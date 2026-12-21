@@ -29,16 +29,17 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   space you mail to someone does not carry your favorites, and theirs never
   reach you. Only page ids are kept, never titles; a page that is deleted drops
   out of the list (and comes back with ⌘Z). A space with a password or the
-  identity seal keeps both lists for the open tab only and writes nothing.
+  identity seal keeps both lists for the open tab only and writes nothing, and
+  setting a password removes what was already stored.
 
 - **A table of contents block.** `/` → Table of contents (also under Text ▾)
   puts a live list of the page's headings in the page; it follows every edit and
   a click scrolls to the heading. In Markdown it is a list of links to GitHub's
   heading anchors under an invisible `<!-- bento:toc -->` marker, which this app
   reads back as the live block rather than a stale list; in a page exported as
-  slides it becomes the agenda. A build from before
-  this one shows the block as the line "Table of contents" and keeps it through
-  a save — checked on a real older build, not assumed.
+  slides it becomes the agenda. A build from before this one shows the block as
+  the line "Table of contents" and keeps it through a save — checked on a real
+  older build, not assumed.
 
 - **A timeline and a workload chart, as view layouts.** The one layout control
   cycles through two more shapes. `gantt` draws a bar per page from its start

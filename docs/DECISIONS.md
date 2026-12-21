@@ -18705,5 +18705,9 @@ and its mutant rig.
 - **Markdown: `<!-- bento:toc -->` (or `<!-- bento:toc text="…" -->` when the line is not the default) followed by
   a list of `[Heading](#github-anchor)` links.** Anchors follow github-slugger, numbered per exported FILE (one
   slugger over every heading the export writes). The importer reads the marker and the anchor-link lines under it
-  back as ONE `toc` block; an anchor list without the marker stays an ordinary list.
+  back as ONE `toc` block; an anchor list without the marker stays an ordinary list. A toc something points at
+  (a review thread, a `#p/<page>/<block>` link) writes its `{#id}` on the MARKER line (blocks.ts `ID_ON_FIRST`):
+  on the last line, the importer read it as a stray bullet holding the toc's id.
+- **Setting a password deletes the space's stored lists at once** (doccmds.ts, beside the versions and the
+  recovery copy), not at the reader's next star.
 - **⇧⌘F stars the page in view.** It fell through to find before (no shift test); ⌘F keeps find.
