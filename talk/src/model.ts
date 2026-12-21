@@ -353,6 +353,58 @@ export function reactionsOf(doc: TalkDoc, messageId: string): Array<{ emoji: str
   return (REACTIONS as readonly string[]).filter((e) => out.has(e)).map((emoji) => ({ emoji, by: out.get(emoji)! }))
 }
 
+/** Every message's reactions, gathered in ONE pass over the map: message id →
+ *  emoji → author ids, in the map's order. A paint or an export reads a row's
+ *  reactions from this (reactionsIn) instead of asking reactionsOf, which
+ *  walks the whole map for each message: at 50,000 messages that walk, once a
+ *  row, was most of the time a post or an export took.
+ *
+ *  It answers exactly what reactionsOf answers, for any key a peer wrote: a key
+ *  is filed under every message id that ends at one of its spaces, as
+ *  reactionsOf's prefix match would find it. */
+export type ReactionIndex = Map<string, Map<string, string[]>>
+const REACTION_SET: ReadonlySet<string> = new Set(REACTIONS)
+const LONGEST_REACTION = Math.max(...REACTIONS.map((e) => e.length))
+
+export function reactionIndex(doc: TalkDoc): ReactionIndex {
+  const out: ReactionIndex = new Map()
+  for (const k of Object.keys(doc.reacts ?? {})) {
+    for (let sp = k.indexOf(' '); sp >= 0;) {
+      const next = k.indexOf(' ', sp + 1)
+      if (next < 0) break
+      // only the fixed reactions are ever shown; look at nothing else
+      if (next - sp - 1 <= LONGEST_REACTION && next > sp + 1) {
+        const emoji = k.slice(sp + 1, next)
+        if (REACTION_SET.has(emoji)) {
+          const id = k.slice(0, sp)
+          let per = out.get(id)
+          if (!per) out.set(id, (per = new Map()))
+          const list = per.get(emoji)
+          if (list) list.push(k.slice(next + 1))
+          else per.set(emoji, [k.slice(next + 1)])
+        }
+      }
+      sp = next
+    }
+  }
+  return out
+}
+
+/** One message's reactions from an index: what reactionsOf(doc, id) returns. */
+export function reactionsIn(index: ReactionIndex, messageId: string): Array<{ emoji: string; by: string[] }> {
+  const per = index.get(messageId)
+  if (!per) return []
+  return (REACTIONS as readonly string[]).filter((e) => per.has(e)).map((emoji) => ({ emoji, by: [...per.get(emoji)!] }))
+}
+
+/** The first message of a channel with each id: what `messages.find` finds,
+ *  for a paint or an export that looks up many parents. */
+export function messageIndex(ch: Channel): Map<string, Message> {
+  const out = new Map<string, Message>()
+  for (const m of ch.messages) if (!out.has(m.id)) out.set(m.id, m)
+  return out
+}
+
 /** A channel name as it is stored: lower case, no spaces, no leading `#`. */
 export function cleanChannelName(name: string): string {
   return name.trim().replace(/^#+/, '').toLowerCase().replace(/\s+/g, '-').replace(/[^\p{L}\p{N}_-]/gu, '').slice(0, 40)

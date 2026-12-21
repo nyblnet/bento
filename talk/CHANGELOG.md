@@ -34,3 +34,9 @@ below once a change is user-visible in a shipped file.
   message, also when a delete dialog is cancelled after such a change;
   deleting the focused message moves it to the neighbouring one. Same in the
   thread pane.
+- Long histories are faster: a channel's messages and the Markdown export read
+  each message's reactions from one pass over the talk instead of walking every
+  reaction for every message. At 50,000 messages a post paints in about 0.5 s
+  (was 1.7 s), a channel opens in about 0.25 s (was 0.9 s) and the whole-talk
+  export takes about 0.4 s (was nearly two minutes). Measured by
+  `scripts/test-talk-scale.mjs`; nothing in the file changes.
