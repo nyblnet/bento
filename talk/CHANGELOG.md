@@ -81,3 +81,6 @@ below once a change is user-visible in a shipped file.
   message back where it was, with its files, its pin, its reactions and the
   replies that point at it, for everyone. The delete itself happens at once,
   so a save in the meantime does not keep the message. No format change.
+- Reactions take any emoji: a picker (search, categories, frequently used) from
+  a message's quick row and from a composer, `:shortcode:` autocomplete, and
+  who reacted on a chip's hover, focus, right-click or long press.

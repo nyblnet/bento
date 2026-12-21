@@ -18758,3 +18758,23 @@ and its mutant rig.
 - **No "undo send".** A delayed send needs an outbox the save, recovery and live paths would all have to treat
   as not-yet-the-talk; delete (now undoable) is how a sent message is taken back. Revisit with a design for that
   outbox, not as a timer in the composer.
+## 2026-12-21 — bento/talk: a reaction is any one emoji (provisional, recommended; unreleased)
+
+- **The `reacts` key is unchanged**: `<message> <emoji> <person>`, one per key, merged per key (`DOC_MAPS`). What
+  changes is which emoji a copy writes: any ONE emoji grapheme, not only the six of `REACTIONS` (now the quick
+  row and the order drawn first). `isReactionEmoji` in `talk/src/model.ts` is the rule: ONE emoji written the
+  way Unicode's fully qualified form writes it (a pictograph, VS16 only on a text-default one, at most one skin
+  tone, tags only on 🏴 as a subdivision flag, ZWJ only between such pieces; a pair of regional indicators; a
+  keycap), one grapheme by `Intl.Segmenter` where there is one, at most 32 UTF-16 units. No space can enter a key
+  that way, so a reaction cannot forge another key, and no invisible tail (a spare VS16, a stray tag, a trailing
+  ZWJ) can make a key that draws like another and splits its chip. The rule is a pattern, so a browser with no
+  segmenter applies it too.
+- **20 different emoji a message**, checked by the copy that reacts, like the pin cap: a race can pass it by one.
+  Joining an emoji already there, and taking one's own back, is always allowed.
+- **Draw order is the quick row, then the earliest `at` of each other emoji, then the emoji's code units**, so
+  every copy draws the same row. A key whose emoji fails the rule is kept, never drawn.
+- **Older builds** (`reactionsOf` filtered to `REACTIONS`) show only the six and keep every other key through
+  load, sync and save; deleting the message drops them as before. Nothing to fold: the map is the same map.
+- **Frequently used emoji are the reader's** (browser storage by `docId`), never in the file. The emoji list
+  (`talk/src/emoji-data.ts`, gemoji's names, MIT) is checked in and bundled: nothing is fetched, no images, the
+  system's emoji font.

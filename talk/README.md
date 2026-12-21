@@ -126,6 +126,19 @@ a password (below), light and dark themes, a phone layout, translations
   opens the hit in its channel. The parser is `src/query.ts`, the search
   `searchTalk()` in `src/model.ts`, the results `src/searchview.ts`. Nothing
   about search is written into the file.
+- **Reactions, any emoji.** The quick row under a message's smile offers six;
+  its **+** opens the picker: every emoji with GitHub/Slack shortcodes, by
+  category, searchable, with this reader's *Frequently used* first (kept in
+  this browser by `docId`, never in the file). The smile button in a composer
+  opens the same picker to write an emoji, and `:` plus two letters offers
+  matching shortcodes (`:fox` → 🦊; a whole `:tada:` becomes 🎉 as it is typed).
+  Hovering, focusing, right-clicking or long-pressing a reaction says who
+  chose it ("Ana, Ben and 3 others reacted with :tada:"). A reaction is exactly
+  one emoji (a flag, a keycap, a skin tone or a ZWJ sequence counts as one),
+  and a message holds 20 different ones (checked by the copy that reacts).
+  The emoji are the system's font and the list is in the file: nothing is
+  fetched. Names and keywords come from gemoji (MIT); `talk/tools/emoji-table.mjs`
+  regenerates `src/emoji-data.ts`.
 - **Mute.** The bell in the channel header mutes the channel for this reader:
   it is dimmed and counts nothing, but a mention of you still shows. It is kept
   in this browser by `docId`, never in the file, and nobody else is told.
@@ -303,7 +316,7 @@ built from the packed table, so it cannot offer a different set.
           "mentions": ["u…"],
           "files": [{ "key": "s…", "name": "plan.pdf", "mime": "application/pdf", "size": 48213 }] } ] } ],
   "assets": { "s…": "data:application/octet-stream;base64,…" },
-  "reacts": { "m… 👍 u…": 1764500000000 },
+  "reacts": { "m… 👍 u…": 1764500000000, "m… 🦊 u…": 1764500001000 },
   "pins": { "m…": { "by": "u…", "at": 1764500000000 } } }
 ```
 
@@ -311,7 +324,12 @@ built from the packed table, so it cannot offer a different set.
   `src/view.ts` builds DOM nodes from that tree with `textContent`. No message
   is ever parsed as HTML.
 - Reactions are one doc-level map with a key per (message, emoji, person), so
-  two people reacting at the same moment both keep theirs.
+  two people reacting at the same moment both keep theirs. The emoji is any
+  ONE emoji grapheme in its fully qualified form (`isReactionEmoji` in
+  `model.ts`): never text, a space, a control or an invisible tail that would
+  draw like another key, at most 32 UTF-16 units. A key whose emoji is not one is kept and
+  not drawn. A build from before any-emoji reactions draws only the quick row's
+  six and keeps every other key through load and save.
 - `pins` is optional and merges the same way, one key per message. `by` is a
   claim and grants nothing. A pin whose message is not here is not listed. It is
   dropped, with the next change, only once that message is known to be deleted:

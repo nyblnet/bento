@@ -51,7 +51,10 @@ import {
   shownFileName, cleanMime, MAX_FILES, MAX_FILE_BYTES, MAX_POOL_BYTES, MAX_FILE_NAME, type NewFile,
   togglePin, isPinned, pinsOf, dropDanglingPins, foldDottedMapKeys, MAX_PINS,
   timeOf, MAX_TIME,
+  isReactionEmoji, MAX_REACTIONS, REACTIONS,
 } from '../talk/src/model.ts'
+import { EMOJI_TABLE } from '../talk/src/emoji-data.ts'
+import { emojiIndex, findEmoji, shortcodeQuery, whoReacted } from '../talk/src/emoji-find.ts'
 import { encodedSize, MAX_BLOB } from '../kernel/src/sync/blobs.ts'
 import { FileKeeper, applyPlan, missingKeys } from '../talk/src/keep.ts'
 import { adoptFile } from '../talk/src/tabfiles.ts'
@@ -730,6 +733,93 @@ console.log('bento/talk — the format\n')
     const byId = msgIndex(ch)
     ok(byId.size === 300 && ch.messages.every((m) => byId.get(m.id) === ch.messages.find((x) => x.id === m.id)), 'messageIndex finds what messages.find finds, the first of a repeated id')
   }
+}
+
+// ---- any emoji as a reaction ------------------------------------------------------------
+// A reaction is ONE emoji grapheme, checked by the reacting copy; the reaction
+// key is `<message> <emoji> <person>`, so a space or a second grapheme would
+// forge or blur a key, and an invisible tail would draw like another key and
+// split its chip. Mutants (by hand, 2026-12-21): EMOJI_SEQ as a bare class of
+// emoji code points (the first version) → every "invisible tail" row goes red;
+// drop the EMOJI_SEQ test → "text", "a space" and "a bidi mark" go red; toggleReact
+// without the MAX_REACTIONS test → "the 21st different emoji is refused" goes red;
+// reactionsOf filtering to REACTIONS again (the old build) → "any emoji is
+// drawn" goes red.
+{
+  console.log('\nany emoji as a reaction')
+  const yes: Array<[string, string]> = [
+    ['🦊', 'a plain pictograph'], ['❤️', 'one with VS16'], ['👍🏽', 'a skin tone'],
+    ['👩‍💻', 'a ZWJ sequence'], ['👨‍👩‍👧‍👦', 'a family'], ['🧑🏿‍🚀', 'a skin-toned ZWJ sequence'],
+    ['🏳️‍🌈', 'the rainbow flag'], ['🇯🇵', 'a country flag'], ['🏴󠁧󠁢󠁳󠁣󠁴󠁿', 'a subdivision flag'],
+    ['1️⃣', 'a keycap'], ['#️⃣', 'the # keycap'], ['©️', 'a text-default symbol with VS16'], ['☺️', 'a text-default smiley with VS16'], ['☝🏽', 'a text-default hand with a skin tone'],
+  ]
+  for (const [e, why] of yes) ok(isReactionEmoji(e), `accepted: ${why} (${e})`)
+  const no: Array<[unknown, string]> = [
+    ['', 'nothing'], ['a', 'a letter'], ['ok', 'text'], ['👍👍', 'two emoji'], ['🇯🇵🇫🇷', 'two flags'],
+    ['🇯', 'a lone regional indicator'], ['🇯a', 'a flag and a letter'], ['👍 ', 'a space'], [' 👍', 'a leading space'],
+    ['👍\n', 'a newline'], ['\u202e👍', 'a bidi mark'], ['👍\u0000', 'a control'], ['1', 'a digit'], ['#', 'a bare #'],
+    ['<script>', 'markup'], ['👍\u200b', 'a zero-width space'], ['🦊' + '\u200d🦊'.repeat(11), 'more than 32 units'],
+    [7, 'a number'], [null, 'null'],
+    // the invisible tails: each would draw like its emoji and split its chip in two
+    ['☺', 'a text-default one without VS16 (☺️ is the reaction)'], ['👍\uFE0F', 'a VS16 an emoji does not need'],
+    ['❤️\uFE0F', 'a second VS16'], ['👍\u200D', 'a trailing ZWJ'], ['\u200D👍', 'a leading ZWJ'], ['👍\u{E0041}', 'a stray tag'],
+    ['👍🏽🏽', 'a second skin tone'], ['👍\uFE0E', 'text presentation'], ['1\u20E3', 'a keycap without VS16'],
+    ['🏻', 'a skin tone alone'], ['🇯🇵\u200D🦊', 'a flag joined to a pictograph'],
+  ]
+  for (const [e, why] of no) ok(!isReactionEmoji(e), `refused: ${why}`)
+  ok(REACTIONS.every((e) => isReactionEmoji(e)), 'every quick-row reaction is one')
+  const seg = new Intl.Segmenter('en', { granularity: 'grapheme' })
+  let bad = 0, n = 0
+  for (const [, lines] of EMOJI_TABLE) for (const line of lines.split('\n')) { n++; const e = line.slice(0, line.indexOf(' ')); if (!isReactionEmoji(e) || [...seg.segment(e)].length !== 1) bad++ }
+  ok(n > 1500 && bad === 0, `every emoji the picker offers can be a reaction (${n})`)
+
+  const d = emptyDoc('Emoji')
+  const m = post(d, GENERAL, ANA, 'hi', undefined, 10)!
+  ok(toggleReact(d, m.id, '🦊', ANA.by, 5) && toggleReact(d, m.id, '👍', BEN.by, 6) && toggleReact(d, m.id, '🇯🇵', BEN.by, 3), 'any emoji is a reaction')
+  ok(reactionsOf(d, m.id).map((r) => r.emoji).join() === '👍,🇯🇵,🦊', 'any emoji is drawn: the quick row first, then by when it was first chosen')
+  ok(!toggleReact(d, m.id, 'ok', ANA.by) && !toggleReact(d, m.id, '👍 u-x', ANA.by) && !toggleReact(d, m.id, '👍', 'u ana'), 'text, a forged key and a spaced author are refused')
+  d.reacts![`${m.id} not-emoji ${ANA.by}`] = 1
+  d.reacts![`${m.id} 🦊 `] = 1
+  ok(reactionsOf(d, m.id).length === 3 && Object.hasOwn(d.reacts!, `${m.id} not-emoji ${ANA.by}`), 'a key that is not one is kept, never drawn')
+  ok(toggleReact(d, m.id, 'not-emoji', ANA.by) && !Object.hasOwn(d.reacts!, `${m.id} not-emoji ${ANA.by}`), 'and its writer can still take it back')
+  const cap = emptyDoc('Cap')
+  const cm = post(cap, GENERAL, ANA, 'many', undefined, 1)!
+  const pool = EMOJI_TABLE[2][1].split('\n').map((l) => l.slice(0, l.indexOf(' ')))
+  let added = 0
+  for (let i = 0; i < MAX_REACTIONS; i++) if (toggleReact(cap, cm.id, pool[i], ANA.by, i)) added++
+  ok(added === MAX_REACTIONS, `${MAX_REACTIONS} different emoji fit on one message`)
+  ok(!toggleReact(cap, cm.id, pool[MAX_REACTIONS], BEN.by), `the ${MAX_REACTIONS + 1}st different emoji is refused`)
+  ok(toggleReact(cap, cm.id, pool[0], BEN.by) && reactionsOf(cap, cm.id)[0].by.length === 2, 'but joining one already there is not')
+  ok(toggleReact(cap, cm.id, pool[0], ANA.by) && toggleReact(cap, cm.id, pool[0], BEN.by) && toggleReact(cap, cm.id, pool[MAX_REACTIONS], BEN.by), 'and once one is gone there is room again')
+
+  // an older build: what this build writes must open there with the keys kept
+  const old = parseDoc(JSON.stringify(d))
+  ok(old.ok && Object.keys(old.doc!.reacts ?? {}).length === Object.keys(d.reacts!).length, 'the reactions map round-trips as it is (an older build keeps what it does not draw)')
+}
+
+// ---- the emoji finder: picker search, :shortcode: and who reacted --------------------------
+// Mutant (by hand, 2026-12-21): shortcodeQuery without the left-boundary test →
+// "a clock time is not a shortcode" goes red; findEmoji ranking keywords
+// first → ":fox ranks the fox first" goes red.
+{
+  console.log('\nthe emoji finder')
+  const idx = emojiIndex()
+  ok(idx.byCode.get('fox_face') === '🦊' && idx.byCode.get('tada') === '🎉' && idx.byCode.get('+1') === '👍', 'shortcodes name their emoji')
+  ok(idx.codeOf.get('🎉') === 'tada' && idx.codeOf.get('👍') === '+1', 'and an emoji its first shortcode')
+  ok(findEmoji('fox', 8)[0]?.emoji === '🦊', ':fox ranks the fox first')
+  ok(findEmoji('tada', 8)[0]?.emoji === '🎉' && findEmoji('party', 8).some((e) => e.emoji === '🎉'), 'a keyword finds it too')
+  ok(findEmoji('zzzznothing', 8).length === 0 && findEmoji('', 8).length === 0, 'nothing matches nothing')
+  ok(shortcodeQuery('hello :fo') === 'fo' && shortcodeQuery(':fox') === 'fox' && shortcodeQuery('(:+1') === '+1', 'a colon and two characters ask')
+  ok(shortcodeQuery('hi :f') === null && shortcodeQuery('at 12:30') === null && shortcodeQuery('http://x') === null && shortcodeQuery('a:bc') === null, 'one character, a clock time, a URL and a word do not')
+  const names = (id: string): string => ({ u1: 'Ana', u2: 'Ben', u3: 'Cy', u4: 'Di', u5: 'Ed' } as Record<string, string>)[id] ?? ''
+  const w = (by: string[]): string => whoReacted(by, '🎉', names, 'u9', {
+    one: (a, e) => `${a} reacted with ${e}`, two: (a, b, e) => `${a} and ${b} reacted with ${e}`,
+    many: (a, b, n, e) => `${a}, ${b} and ${n} others reacted with ${e}`, you: 'You', someone: 'Someone',
+  })
+  ok(w(['u1']) === 'Ana reacted with :tada:', 'one person')
+  ok(w(['u1', 'u9']) === 'You and Ana reacted with :tada:', 'you come first')
+  ok(w(['u1', 'u2', 'u3', 'u4', 'u5']) === 'Ana, Ben and 3 others reacted with :tada:', 'many people: two names and a count')
+  ok(w(['u1', 'u-gone']) === 'Ana and Someone reacted with :tada:', 'a name nobody knows is Someone')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
