@@ -3717,8 +3717,13 @@ export class Editor {
     if (mod && e.shiftKey && e.key.toLowerCase() === 'i') { e.preventDefault(); this.newIssue(); return }
     if (mod && e.key.toLowerCase() === 'z') {
       e.preventDefault()
+      // THE CARET STAYS IN ITS BLOCK. The repaint replaces every host, so ⌘Z
+      // used to leave the focus on <body>: the next keystroke went nowhere,
+      // and ⌘Y — which only redoes from inside a block — could not follow it.
+      const was = this.focused()?.id
       if (e.shiftKey) s.redo(); else s.undo()
       this.paintPage(); this.paintTree()
+      if (was && s.page?.blocks.some((x) => x.id === was)) this.focusBlock(was)
       return
     }
     if (e.key === 'Escape' && this.reading && !this.sealed && !this.overlay && !document.querySelector('.bkm-open')) { e.preventDefault(); this.toggleReading(false); return }
@@ -3753,7 +3758,7 @@ export class Editor {
     if (!b) return
 
     // native undo must never diverge from the store's history
-    if (mod && (e.key.toLowerCase() === 'y')) { e.preventDefault(); s.redo(); this.paintPage(); return }
+    if (mod && (e.key.toLowerCase() === 'y')) { e.preventDefault(); s.redo(); this.paintPage(); if (s.page?.blocks.some((x) => x.id === cur.id)) this.focusBlock(cur.id); return }
 
     // A CODE BLOCK IS TEXT, so the block-editor keymap does not apply to it.
     // Enter is a newline (not a block split), Tab is an indent (not a
