@@ -1091,6 +1091,16 @@ body.ed-row-resizing, body.ed-row-resizing * { cursor: ns-resize; user-select: n
 .ed-about-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .ed-about-actions .ed-btn { max-width: 100%; }
 .ed-about-json { width: 100%; font: 11px/1.4 ui-monospace, Menlo, monospace; }
+/* Slides from outline (outlinedialog.ts): the kernel card sizes to its
+   content, so the field states its own width — a 20-column textarea is no
+   place to paste notes. Monospace: indentation is grammar here. */
+.ed-outline-text {
+  display: block;
+  width: min(520px, calc(100vw - 92px));
+  min-height: 220px;
+  font: 12.5px/1.5 ui-monospace, Menlo, monospace;
+}
+.ed-outline .ed-hint { margin: 10px 0 0; }
 .ed-about-fine {
   font-size: 10.5px;
   line-height: 1.5;

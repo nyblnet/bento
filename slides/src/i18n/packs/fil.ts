@@ -38,6 +38,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'Filipino'
 
 export const strings: Catalog = {
+  "Slides from outline…": "Mga slide mula sa outline…",
+  "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Mag-paste ng outline o Markdown: # pamagat, ## slide, - bullet. Bawat heading ay nagiging slide na kasya ang teksto nito. ⌘Z para i-undo.",
+  "Paste an outline or Markdown here…": "I-paste dito ang outline o Markdown…",
+  "No slides found in that text": "Walang nakitang slide sa tekstong iyon",
   "View": "View",
   "Current slide": "Kasalukuyang slide",
   "Slide thumbnails": "Mga thumbnail ng slide",

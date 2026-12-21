@@ -29,6 +29,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'हिन्दी'
 
 export const strings: Catalog = {
+  "Slides from outline…": "आउटलाइन से स्लाइड…",
+  "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "कोई आउटलाइन या Markdown पेस्ट करें: # शीर्षक, ## स्लाइड, - बुलेट। हर हेडिंग एक ऐसी स्लाइड बनती है जिसमें उसका टेक्स्ट समा जाए। ⌘Z से पहले जैसा।",
+  "Paste an outline or Markdown here…": "यहाँ आउटलाइन या Markdown पेस्ट करें…",
+  "No slides found in that text": "इस टेक्स्ट में कोई स्लाइड नहीं मिली",
   "View": "दृश्य",
   "Current slide": "वर्तमान स्लाइड",
   "Slide thumbnails": "स्लाइड थंबनेल",

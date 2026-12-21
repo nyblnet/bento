@@ -13,6 +13,10 @@ import type { Catalog } from '../../i18n'
 export const label = '한국어'
 
 export const strings: Catalog = {
+  "Slides from outline…": "개요에서 슬라이드 만들기…",
+  "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "개요나 Markdown을 붙여 넣으세요: # 제목, ## 슬라이드, - 글머리 기호. 제목마다 텍스트가 들어맞는 슬라이드가 됩니다. ⌘Z로 실행 취소.",
+  "Paste an outline or Markdown here…": "여기에 개요나 Markdown을 붙여 넣으세요…",
+  "No slides found in that text": "이 텍스트에서 슬라이드를 찾지 못했습니다",
   "View": "보기",
   "Current slide": "현재 슬라이드",
   "Slide thumbnails": "슬라이드 미리보기 이미지",

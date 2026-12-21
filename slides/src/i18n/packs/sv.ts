@@ -18,6 +18,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'Svenska'
 
 export const strings: Catalog = {
+  "Slides from outline…": "Bilder från disposition…",
+  "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Klistra in en disposition eller Markdown: # rubrik, ## bild, - punkter. Varje rubrik blir en bild som texten får plats på. ⌘Z ångrar.",
+  "Paste an outline or Markdown here…": "Klistra in en disposition eller Markdown här…",
+  "No slides found in that text": "Inga bilder hittades i texten",
   "View": "Visa",
   "Current slide": "Aktuell bild",
   "Slide thumbnails": "Bildminiatyrer",

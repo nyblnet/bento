@@ -21,6 +21,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'Dansk'
 
 export const strings: Catalog = {
+  "Slides from outline…": "Dias fra disposition…",
+  "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Sæt en disposition eller Markdown ind: # titel, ## dias, - punkter. Hver overskrift bliver et dias, som teksten passer ind i. ⌘Z fortryder.",
+  "Paste an outline or Markdown here…": "Sæt en disposition eller Markdown ind her…",
+  "No slides found in that text": "Ingen dias fundet i den tekst",
   "View": "Visning",
   "Current slide": "Aktuelt dias",
   "Slide thumbnails": "Diasminiaturer",

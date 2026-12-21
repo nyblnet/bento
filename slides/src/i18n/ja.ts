@@ -4,6 +4,10 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Slides from outline…": "アウトラインからスライドを作成…",
+  "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "アウトラインまたは Markdown を貼り付けます: # タイトル、## スライド、- 箇条書き。見出しごとに、テキストが収まるスライドになります。⌘Z で元に戻せます。",
+  "Paste an outline or Markdown here…": "アウトラインまたは Markdown をここに貼り付け…",
+  "No slides found in that text": "このテキストにはスライドが見つかりません",
   "View": "表示",
   "Current slide": "現在のスライド",
   "Slide thumbnails": "スライドのサムネイル",

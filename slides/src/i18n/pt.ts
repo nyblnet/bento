@@ -7,6 +7,10 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "Slides from outline…": "Slides a partir de um esboço…",
+  "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Cole um esboço ou Markdown: # título, ## slide, - marcadores. Cada título vira um slide em que o texto cabe. ⌘Z desfaz.",
+  "Paste an outline or Markdown here…": "Cole um esboço ou Markdown aqui…",
+  "No slides found in that text": "Nenhum slide encontrado nesse texto",
   "View": "Exibir",
   "Current slide": "Slide atual",
   "Slide thumbnails": "Miniaturas dos slides",

@@ -20,6 +20,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'Polski'
 
 export const strings: Catalog = {
+  "Slides from outline…": "Slajdy z konspektu…",
+  "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Wklej konspekt lub Markdown: # tytuł, ## slajd, - punktory. Każdy nagłówek staje się slajdem, na którym mieści się jego tekst. ⌘Z cofa.",
+  "Paste an outline or Markdown here…": "Wklej tutaj konspekt lub Markdown…",
+  "No slides found in that text": "Nie znaleziono slajdów w tym tekście",
   "View": "Widok",
   "Current slide": "Bieżący slajd",
   "Slide thumbnails": "Miniatury slajdów",

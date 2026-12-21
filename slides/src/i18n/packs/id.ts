@@ -19,6 +19,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'Bahasa Indonesia'
 
 export const strings: Catalog = {
+  "Slides from outline…": "Slide dari kerangka…",
+  "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Tempelkan kerangka atau Markdown: # judul, ## slide, - poin. Setiap judul menjadi slide yang memuat teksnya dengan pas. ⌘Z untuk mengurungkan.",
+  "Paste an outline or Markdown here…": "Tempelkan kerangka atau Markdown di sini…",
+  "No slides found in that text": "Tidak ada slide dalam teks itu",
   "View": "Tampilan",
   "Current slide": "Slide saat ini",
   "Slide thumbnails": "Thumbnail slide",

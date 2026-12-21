@@ -4,6 +4,10 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Slides from outline…": "Diapositive da una scaletta…",
+  "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Incolla una scaletta o del Markdown: # titolo, ## diapositiva, - elenchi puntati. Ogni intestazione diventa una diapositiva in cui il testo sta. ⌘Z annulla.",
+  "Paste an outline or Markdown here…": "Incolla qui una scaletta o del Markdown…",
+  "No slides found in that text": "Nessuna diapositiva trovata in questo testo",
   "View": "Vista",
   "Current slide": "Diapositiva attuale",
   "Slide thumbnails": "Miniature delle diapositive",

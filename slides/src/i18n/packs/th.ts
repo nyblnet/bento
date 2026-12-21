@@ -23,6 +23,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'ไทย'
 
 export const strings: Catalog = {
+  "Slides from outline…": "สไลด์จากเค้าร่าง…",
+  "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "วางเค้าร่างหรือ Markdown: # ชื่อเรื่อง, ## สไลด์, - สัญลักษณ์แสดงหัวข้อย่อย แต่ละหัวข้อจะกลายเป็นสไลด์ที่ข้อความพอดี ⌘Z เพื่อเลิกทำ",
+  "Paste an outline or Markdown here…": "วางเค้าร่างหรือ Markdown ที่นี่…",
+  "No slides found in that text": "ไม่พบสไลด์ในข้อความนั้น",
   "View": "มุมมอง",
   "Current slide": "สไลด์ปัจจุบัน",
   "Slide thumbnails": "ภาพขนาดย่อของสไลด์",

@@ -20,6 +20,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'Türkçe'
 
 export const strings: Catalog = {
+  "Slides from outline…": "Ana hattan slaytlar…",
+  "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Bir ana hat veya Markdown yapıştırın: # başlık, ## slayt, - madde işaretleri. Her başlık, metninin sığdığı bir slayt olur. ⌘Z geri alır.",
+  "Paste an outline or Markdown here…": "Ana hattı veya Markdown’ı buraya yapıştırın…",
+  "No slides found in that text": "Bu metinde slayt bulunamadı",
   "View": "Görünüm",
   "Current slide": "Geçerli slayt",
   "Slide thumbnails": "Slayt küçük resimleri",

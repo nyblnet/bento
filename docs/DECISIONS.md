@@ -18677,3 +18677,18 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — Slides from an outline: the grammar, the build path, no autofit field
+
+- **The grammar is fixed in `slides/src/outline.ts`'s header** and held by `scripts/test-slides-outline.ts`:
+  H = the shallowest heading level; with H+1 present, H is the title slide (first) or a section divider (later)
+  and H+1 a content slide; otherwise every H is content; deeper headings are bold body lines. `---`/`***`/`___`
+  end a slide; no headings and no separators means PowerPoint outline mode (flush = title, indented = bullet).
+  Fences are verbatim; `Notes:`/`???` start speaker notes; a `>`-only body is a quote slide. Image-only lines are
+  dropped, never fetched. Other tools that turn text into slides (an outline pane, an agent path) should parse
+  with `parseOutline`, not a second grammar.
+- **Built through compact.ts** (`layout` + `role` + `md`, then the untrusted gate), so element ids are the
+  layouts' own and outline slides morph like picker-inserted ones. compact.ts's layOut stacks TEXT donors only:
+  code, table and image blocks (phase 2) must be built directly with deterministic ids, not through it.
+- **No autofit field.** Fit writes ordinary `fontSize` values and continuation slides; the format is unchanged,
+  so older builds open these decks exactly. A live, re-fitting text box would be a format change of its own.

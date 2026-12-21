@@ -25,6 +25,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'فارسی'
 
 export const strings: Catalog = {
+  "Slides from outline…": "اسلایدها از طرح کلی…",
+  "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "یک طرح کلی یا Markdown بچسبانید: ‏# عنوان، ‏## اسلاید، ‏- گلوله‌ها. هر سرفصل اسلایدی می‌شود که متنش در آن جا می‌شود. با ⌘Z واگرد می‌شود.",
+  "Paste an outline or Markdown here…": "یک طرح کلی یا Markdown را اینجا بچسبانید…",
+  "No slides found in that text": "در این متن اسلایدی پیدا نشد",
   "View": "نما",
   "Current slide": "اسلاید فعلی",
   "Slide thumbnails": "تصاویر بندانگشتی اسلایدها",

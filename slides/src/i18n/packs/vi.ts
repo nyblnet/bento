@@ -19,6 +19,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'Tiếng Việt'
 
 export const strings: Catalog = {
+  "Slides from outline…": "Trang chiếu từ dàn ý…",
+  "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Dán dàn ý hoặc Markdown: # tiêu đề, ## trang chiếu, - gạch đầu dòng. Mỗi đề mục thành một trang chiếu vừa với nội dung của nó. ⌘Z để hoàn tác.",
+  "Paste an outline or Markdown here…": "Dán dàn ý hoặc Markdown vào đây…",
+  "No slides found in that text": "Không tìm thấy trang chiếu nào trong văn bản đó",
   "View": "Hiển thị",
   "Current slide": "Trang chiếu hiện tại",
   "Slide thumbnails": "Hình thu nhỏ trang chiếu",

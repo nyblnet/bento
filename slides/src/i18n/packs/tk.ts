@@ -45,6 +45,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'Türkmen'
 
 export const strings: Catalog = {
+  "Slides from outline…": "Meýilnamadan slaýdlar…",
+  "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Meýilnamany ýa-da Markdown-y goýuň: # sözbaşy, ## slaýd, - bellikler. Her sözbaşy teksti sygýan slaýda öwrülýär. ⌘Z yzyna gaýtarýar.",
+  "Paste an outline or Markdown here…": "Meýilnamany ýa-da Markdown-y şu ýere goýuň…",
+  "No slides found in that text": "Bu tekstde slaýd tapylmady",
   "View": "Görnüş",
   "Current slide": "Häzirki slaýd",
   "Slide thumbnails": "Slaýdlaryň kiçi suratlary",

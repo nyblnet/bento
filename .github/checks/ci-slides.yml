@@ -279,6 +279,13 @@ jobs:
         # ⌘C then ⌘V onto another slide keeps the element's position; onto the
         # source slide it steps +20 and cascades (#569).
         run: node scripts/test-slides-paste-position-browser.mjs
+      - name: Slides from outline in Chromium
+        # ⌘K → Slides from outline…: a Markdown deck lands after the current
+        # slide's states, nothing overflows (validate() and rendered
+        # geometry), a long body splits, one ⌘Z undoes it all; an outline
+        # pasted into the slide list makes slides, onto the canvas a text
+        # box; a read-only copy offers none of it.
+        run: node scripts/test-slides-outline-browser.mjs
       - name: Save queue in Chromium
         # Real ⌘S and auto-save with the file write held open: an edit made
         # during a write stays dirty, writes never overlap, the dot goes out

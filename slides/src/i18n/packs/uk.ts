@@ -29,6 +29,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'Українська'
 
 export const strings: Catalog = {
+  "Slides from outline…": "Слайди зі структури…",
+  "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Вставте структуру або Markdown: # заголовок, ## слайд, - маркери. Кожен заголовок стає слайдом, на якому вміщується його текст. ⌘Z скасовує.",
+  "Paste an outline or Markdown here…": "Вставте сюди структуру або Markdown…",
+  "No slides found in that text": "У цьому тексті не знайдено слайдів",
   "View": "Вигляд",
   "Current slide": "Поточний слайд",
   "Slide thumbnails": "Мініатюри слайдів",
