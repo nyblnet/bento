@@ -17,7 +17,7 @@
 // place that already has the tests for it.
 
 // `.ts` extensions ON PURPOSE: node resolves this module directly for the rig.
-import { type SpacesDoc, type Page, type Block, repairId, pageAssetKeys } from './model.ts'
+import { type SpacesDoc, type Page, type Block, repairId, pageAssetKeys, refTarget } from './model.ts'
 import { designAssetKeys, designSource } from './designs.ts'
 import { esc } from './sanitize.ts'
 import { isPageRef } from './embed.ts'
@@ -176,8 +176,12 @@ export function extractSpace(
   const pages: Page[] = doc.pages.filter((p) => inSet.has(p.id)).map((p) => clone(p))
 
   let unlinked = 0
-  const target = (id: string): { id: string } | { text: string } =>
-    inSet.has(id) ? { id } : { text: titleOf.get(id) ?? id }
+  // A BLOCK LINK (`#p/<page>/<block>`) travels with its PAGE: the block is
+  // on that page, so it is in the extract exactly when the page is.
+  const target = (raw: string): { id: string } | { text: string } => {
+    const at = refTarget(raw, (id) => titleOf.has(id))
+    return inSet.has(at.page) ? { id: raw } : { text: titleOf.get(at.page) ?? at.page }
+  }
 
   for (const p of pages) {
     // A DESIGN INHERITED FROM A PAGE THAT DOES NOT TRAVEL is pinned on the page
@@ -218,6 +222,7 @@ export function extractSpace(
         b.html = literalLink(titleOf.get(String(b.page)) ?? String(b.page), '')
         delete b.page
         delete b.anchor
+        delete b.block
       }
     }
   }
@@ -380,9 +385,13 @@ export function planGraft(
   // ---- links ---------------------------------------------------------------
   let relinked = 0
   let dropped = 0
-  const target = (id: string): { id: string } | { text: string } => {
-    if (!arrived.has(id)) return { text: titleOf.get(id) ?? id }
-    return { id: idMap.get(id) ?? id }
+  // A block link follows BOTH renames — its page's and its block's — or a
+  // grafted `[[Plan#^decision]]` would land on the page and lose the block.
+  const target = (raw: string): { id: string } | { text: string } => {
+    const at = refTarget(raw, (id) => titleOf.has(id))
+    if (!arrived.has(at.page)) return { text: titleOf.get(at.page) ?? at.page }
+    const pid = idMap.get(at.page) ?? at.page
+    return { id: at.block ? `${pid}/${idMap.get(at.block) ?? at.block}` : pid }
   }
   for (const p of pages) {
     for (const b of p.blocks) {
@@ -401,12 +410,15 @@ export function planGraft(
         if (arrived.has(ref)) {
           const next = idMap.get(ref) ?? ref
           if (next !== ref) { b.page = next; relinked++ }
+          // a one-block embed names a block id too, and it may have been renamed
+          if (typeof b.block === 'string' && idMap.has(b.block) && idMap.get(b.block) !== b.block) b.block = idMap.get(b.block)
         } else {
           dropped++
           b.type = 'p'
           b.html = literalLink(titleOf.get(ref) ?? ref, '')
           delete b.page
           delete b.anchor
+          delete b.block
         }
       }
     }

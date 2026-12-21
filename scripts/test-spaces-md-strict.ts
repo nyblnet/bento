@@ -527,8 +527,16 @@ console.log('\nblock ids: {#id} on the blocks something points at')
 {
   const target = b('p', 'linked to')
   const t = trip({ blocks: [b('p', `see <a href="#p/${PAGE}/${target.id}">there</a>`), target] })
-  ok(t.md.includes(`linked to {#${target.id}}`) && t.back[1].id === target.id,
-    'a #p/<page>/<block> link makes its target carry {#id}', t.md)
+  // OBSIDIAN'S SPELLING since block references (src/blockrefs.ts): the link is
+  // `[[Page#^id|words]]` and its target carries ` ^id` — which Obsidian
+  // resolves, and which the importer reads back to the SAME id, as `{#id}` did.
+  ok(t.md.includes(`linked to ^${target.id}`) && t.md.includes(`[[${TITLE}#^${target.id}|there]]`) && t.back[1].id === target.id,
+    'a #p/<page>/<block> link makes its target carry ^id, and the id comes back', t.md)
+  // the LINK resolves where every wikilink does — planImport, once pages exist
+  const plan = planImport([{ path: `${TITLE}.md`, text: `# ${TITLE}\n\n${t.md}` }], { rootTitle: 'R' })
+  const page = plan.pages.find((p) => p.title === TITLE)!
+  ok(page.blocks[0].html === `see <a href="#p/${page.id}/${target.id}">there</a>` && page.blocks[1].id === target.id,
+    '…and the link comes back as a link to that block', JSON.stringify(page.blocks))
 }
 {
   const t = trip({ blocks: [on2(b('table', '')), on2(b('divider'))] })

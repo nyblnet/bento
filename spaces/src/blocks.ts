@@ -22,7 +22,7 @@
 
 import type { Block } from './model'
 import { effectiveParents, tableOf, writeTable, linkCard } from './model.ts'
-import { anchorOf, embedToMd } from './embed.ts'
+import { anchorOf, blockOf, embedToMd } from './embed.ts'
 import type { IconName } from './icons'
 
 export interface BlockSpec {
@@ -302,7 +302,7 @@ export const SPECS: BlockSpec[] = [
     // into a plain link — so a vault lost every embed on the way in and the
     // export had nothing to write back. The two halves are one round trip and
     // scripts/test-spaces-model.ts asserts it in both directions.
-    toMd: (b, _text, _indent, ctx) => [embedToMd(ctx.titleOf(String(b.page)), anchorOf(b))],
+    toMd: (b, _text, _indent, ctx) => [embedToMd(ctx.titleOf(String(b.page)), anchorOf(b), blockOf(b))],
   },
   {
     // A LINK TO SOMEWHERE ON THE WEB — the outward-facing sibling of pagelink.

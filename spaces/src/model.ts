@@ -728,9 +728,17 @@ export interface SpaceIndex {
   /** page id → child pages in order; '' = root */
   children: Map<string, Page[]>
   block: Map<string, { block: Block; pageId: string }>
-  /** target page id → the blocks that link to it */
-  backlinks: Map<string, Array<{ pageId: string; blockId: string }>>
+  /**
+   * target page id → the blocks that link to it. `toBlock` is set when the
+   * reference names ONE BLOCK of that page (`#p/<page>/<block>`, or an embed
+   * with `block`) — the page is still the key, so every reader that only asks
+   * "what links to this page" keeps working and counts block links too.
+   */
+  backlinks: Map<string, Backlink[]>
 }
+
+/** One reference INTO a page: where it is, and which block of the page it names. */
+export interface Backlink { pageId: string; blockId: string; toBlock?: string }
 
 /**
  * A table's cells as one string, for scanning only.
@@ -762,13 +770,26 @@ const LINK_RE = /href="#p\/([^"]+)"/g
  * feature that makes a wiki worth having quietly failed on exactly the links a
  * newer build would write.
  *
- * `pages` is passed so an author-supplied id CONTAINING a slash still wins:
+ * `isPage` is passed so an author-supplied id CONTAINING a slash still wins:
  * minted ids never contain one, but nothing stops a hand-written file.
+ *
+ * Split into the page it names and, when it has one, the block. THE ONE SPLIT — the backlink index, navigation, the validator, the
+ * exports and the extract/graft rewrite all ask this, so a block link cannot
+ * mean one thing to the panel and another to the click.
+ *
+ * The whole remainder wins when it is itself a page; otherwise the LAST slash
+ * divides page from block.
  */
-function linkTarget(raw: string, pages: Map<string, Page>): string {
-  if (pages.has(raw)) return raw
+export function refTarget(raw: string, isPage: (id: string) => boolean): { page: string; block?: string } {
+  if (isPage(raw)) return { page: raw }
   const cut = raw.lastIndexOf('/')
-  return cut > 0 ? raw.slice(0, cut) : raw
+  if (cut <= 0 || cut === raw.length - 1) return { page: raw }
+  return { page: raw.slice(0, cut), block: raw.slice(cut + 1) }
+}
+
+/** The PAGE segment alone — the backlink index's key. */
+function linkTarget(raw: string, pages: Map<string, Page>): string {
+  return refTarget(raw, (id) => pages.has(id)).page
 }
 
 const pushInto = <T>(m: Map<string, T[]>, k: string, v: T) => {
@@ -840,7 +861,7 @@ export function buildIndex(doc: SpacesDoc): SpaceIndex {
   const page = new Map<string, Page>()
   const children = new Map<string, Page[]>()
   const block = new Map<string, { block: Block; pageId: string }>()
-  const backlinks = new Map<string, Array<{ pageId: string; blockId: string }>>()
+  const backlinks = new Map<string, Backlink[]>()
 
   for (const p of doc.pages) page.set(p.id, p)
   for (const p of doc.pages) {
@@ -867,7 +888,8 @@ export function buildIndex(doc: SpacesDoc): SpaceIndex {
       const linkSrc = b.html || (Array.isArray(b.rows) ? tableCellsText(b.rows) : '')
       if (linkSrc) {
         for (const m of linkSrc.matchAll(LINK_RE)) {
-          pushInto(backlinks, linkTarget(m[1], page), { pageId: p.id, blockId: b.id })
+          const toBlock = refTarget(m[1], (id) => page.has(id)).block
+          pushInto(backlinks, linkTarget(m[1], page), { pageId: p.id, blockId: b.id, ...(toBlock ? { toBlock } : {}) })
         }
       }
       // AN EMBED IS A REFERENCE, so it backlinks exactly as a pagelink does.
@@ -877,7 +899,9 @@ export function buildIndex(doc: SpacesDoc): SpaceIndex {
       // somewhere else. Leaving embeds out would make the one reference you
       // most need to be warned about the one the panel does not list.
       if (isPageRef(b)) {
-        pushInto(backlinks, String(b.page), { pageId: p.id, blockId: b.id })
+        // an embed of ONE block (embed.ts `blockOf`) names that block too
+        const one = b.type === 'embed' && typeof b.block === 'string' && b.block ? b.block : undefined
+        pushInto(backlinks, String(b.page), { pageId: p.id, blockId: b.id, ...(one ? { toBlock: one } : {}) })
       }
     }
   }

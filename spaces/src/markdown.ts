@@ -19,9 +19,10 @@
 import { type Block, type Page, uid, writeTable, linkCard, linkCardHtml } from './model.ts'
 import { esc, externalHref } from './sanitize.ts'
 import { takeDefinitions, mergeNotes, renameRefs } from './footnotes.ts'
-import { parseEmbedLine, linkEmbeds } from './embed.ts'
+import { parseEmbedLine, linkEmbeds, headingsOf } from './embed.ts'
 import { keepClasses, PALETTE } from './marks.ts'
 import { readDesignFrontMatter } from './designs.ts'
+import { blockPreview } from './blockrefs.ts'
 
 /** A tab indents four columns. Nothing here depends on the exact number; it
  *  only has to be the same everywhere so nesting is consistent. */
@@ -129,8 +130,14 @@ export function inlineHtml(src: string): string {
   // it stays what it can be here — a link to the note.
   s = s.replace(/!?\[\[([^\]]+)\]\]/g, (_m, inner: string) => {
     const [target, alias] = splitOnce(inner, '|')
+    // `[[Note#^abc123]]` with no alias SHOWS the note's name: the `^abc123` is
+    // an address, and an address is not words anybody wrote to be read.
+    // `[[#Heading]]` (same note) shows the heading; a same-note `[[#^id]]`
+    // is given its block's words once it resolves (planImport).
+    const caret = /^(.*?)#\^[A-Za-z0-9-]+$/.exec(target.trim())
+    const shown = alias ?? (caret ? caret[1] || target : /^#[^^]/.test(target.trim()) ? target.trim().slice(1) : target)
     return hold(`<a href="${WIKI_SCHEME}${encodeURIComponent(target.trim())}">`) +
-      (alias ?? target).trim() + hold('</a>')
+      shown.trim() + hold('</a>')
   })
 
   // an inline image cannot be a block, and the model has no inline <img>: keep
@@ -244,7 +251,19 @@ export interface ParsedNote {
    * markdown and in this model (src/footnotes.ts).
    */
   footnotes?: Record<string, string>
+  /**
+   * Obsidian block anchors — ` ^name` ending a line, or `^name` alone on the
+   * line after a table, fence or quote — by NAME, to the block each one marks.
+   * Absent when the note has none. The marker itself never reaches the block's
+   * text; planImport resolves `[[Note#^name]]` and `![[Note#^name]]` through
+   * this, after the import's id pass has settled every block id.
+   */
+  carets?: Map<string, Block>
 }
+
+/** An Obsidian block-anchor name: letters, digits and dashes (Obsidian's own
+ *  rule), bounded. Anything else after a `^` is just text. */
+export const CARET_NAME = /^[A-Za-z0-9-]{1,64}$/
 
 const mk = (type: string, extra: Partial<Block> = {}): Block => ({ id: uid('b'), type, ...extra })
 
@@ -578,7 +597,7 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
     let j = i
     while (j < lines.length && !lines[j].trim()) j++
     const m = /^ {0,3}#\s+(.+?)\s*#*$/.exec(lines[j] ?? '')
-    if (m) { title = plainText(m[1]); i = j + 1 }
+    if (m) { title = plainText(m[1].replace(/\s+\^[A-Za-z0-9-]{1,64}$/, '')); i = j + 1 }
   }
 
   /** open list levels, innermost last */
@@ -615,6 +634,11 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
   let touched: Block | null = null
   /** the id a line carried, waiting for that line to finish */
   let pendingId: string | null = null
+  /** the Obsidian ` ^name` a line carried, likewise */
+  let pendingCaret: string | null = null
+  const carets = new Map<string, Block>()
+  /** blocks that took an id from `{#id}` — an explicit id outranks a ^name */
+  const ided = new WeakSet<Block>()
   const add = (b: Block, parent?: string): Block => {
     if (parent) b.parent = parent
     blocks.push(b)
@@ -630,15 +654,36 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
    * has already given out stays with its first holder: a paragraph another
    * editor duplicated keeps its words and gets a fresh id.
    */
+  const rename = (blk: Block, id: string) => {
+    taken.add(id)
+    const old = blk.id
+    blk.id = id
+    for (const e of stack) if (e.id === old) e.id = id
+    for (const b of blocks) if (b.parent === old) b.parent = id
+  }
+  /**
+   * Record an Obsidian ` ^name` against the block it marks. The first block
+   * to use a name keeps it (Obsidian resolves the first too). The NAME also
+   * becomes the block's id when it can be one — this app's own export writes
+   * ` ^<id>`, so a space that goes out and comes back keeps its block ids, and
+   * the comment threads and links keyed on them — exactly as `{#id}` does, and
+   * under the same rules: a plain identifier, free in this note, never a name
+   * Object.prototype has, and never over an id `{#id}` gave explicitly.
+   */
+  const nameCaret = (name: string, blk: Block) => {
+    if (carets.has(name)) return
+    carets.set(name, blk)
+    if (/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(name) && !(name in Object.prototype) && !taken.has(name) && !ided.has(blk)) {
+      rename(blk, name)
+    }
+  }
   const settleId = () => {
     const id = pendingId
     pendingId = null
-    if (!id || !touched || taken.has(id)) return
-    taken.add(id)
-    const old = touched.id
-    touched.id = id
-    for (const e of stack) if (e.id === old) e.id = id
-    for (const b of blocks) if (b.parent === old) b.parent = id
+    const caret = pendingCaret
+    pendingCaret = null
+    if (id && touched && !taken.has(id)) { rename(touched, id); ided.add(touched) }
+    if (caret && touched) nameCaret(caret, touched)
   }
   // NOT model.isRemote(): that answers "would loading this touch the network",
   // where a relative path counts as remote. The question here is different —
@@ -680,7 +725,32 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
       touched = null
     }
 
-    if (!body) { para = null; quote = null; pendingId = null; continue }
+    // AN OBSIDIAN BLOCK ANCHOR — ` ^name` ending a line, or `^name` alone on
+    // the line after a block Obsidian cannot suffix (a table, a fence, a
+    // quote). Taken off before anything reads the line, so the marker never
+    // becomes visible text, and held like `{#id}` until the line's block
+    // exists. Not on a fence, a table row or a raw html line, where a caret
+    // is content.
+    if (!/^(`{3,}|~{3,}|\||<)/.test(body)) {
+      const cm = /^(?:(.*\S)\s+)?\^([A-Za-z0-9-]{1,64})$/.exec(body)
+      if (cm && cm[1] === undefined) {
+        // ALONE: it names the block just above, at its outermost level — the
+        // table, the fence, the quote or callout, not a line inside one
+        const byId = new Map(blocks.map((b) => [b.id, b]))
+        let root = blocks[blocks.length - 1]
+        for (let k = 0; root?.parent && byId.has(root.parent) && k < 64; k++) root = byId.get(root.parent)!
+        if (root) nameCaret(cm[2], root)
+        para = null; quote = null
+        continue
+      }
+      if (cm) {
+        body = cm[1]
+        pendingCaret = cm[2]
+        if (!idm) touched = null
+      }
+    }
+
+    if (!body) { para = null; quote = null; pendingId = null; pendingCaret = null; continue }
 
     // fenced code — taken whole, so nothing inside is interpreted
     const fence = /^(`{3,}|~{3,})\s*(\S*)/.exec(body)
@@ -939,9 +1009,14 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
     const emb = parseEmbedLine(body)
     if (emb) {
       para = null
+      // ONE BLOCK (`![[Note#^name]]`) carries the name in its placeholder, so
+      // the same wikilink sweep resolves it to `#p/<page>/<block>`; `block`
+      // marks it as wanted until linkEmbeds reads the answer back.
+      const ref = emb.block ? `${emb.target}#^${emb.block}` : emb.target
       add(mk('embed', {
-        html: `<a href="${WIKI_SCHEME}${encodeURIComponent(emb.target)}">${esc(emb.target)}</a>`,
+        html: `<a href="${WIKI_SCHEME}${encodeURIComponent(ref)}">${esc(emb.target)}</a>`,
         ...(emb.anchor ? { anchor: emb.anchor } : {}),
+        ...(emb.block ? { block: emb.block } : {}),
       }), ownerFor(indent))
       continue
     }
@@ -985,6 +1060,7 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
     tables,
     // absent when the file had none — a default is never stored (PLATFORM §3)
     ...(Object.keys(footnotes).length ? { footnotes } : {}),
+    ...(carets.size ? { carets } : {}),
   }
 }
 
@@ -1253,6 +1329,20 @@ export function planImport(
 
   // ---- wikilinks, once every page exists ----------------------------------
   const { index, collisions } = linkIndex(src, parsed, filePage, tops.size === 1 ? [...tops][0] : '')
+  // Where a `#^name` or `#Heading` lands: the BLOCK, on a page of this import.
+  // Read after the id pass above, so a renamed block is found by its new id.
+  const caretsOf = new Map<string, Map<string, Block>>()
+  for (const f of src) {
+    const c = parsed.get(f.path)!.carets
+    if (c) caretsOf.set(filePage.get(f.path)!.id, c)
+  }
+  const byId = new Map(pages.map((p) => [p.id, p]))
+  const linkTo = (here: Page, target: string): string | undefined => {
+    const key = linkKey(target)
+    // `[[#^name]]` / `[[#Heading]]` — Obsidian's link within the same note
+    const pid = key ? index.get(key) ?? opts.resolveExisting?.(key) : target.trim().startsWith('#') ? here.id : undefined
+    return pid ? refInto(byId.get(pid), pid, target, caretsOf.get(pid)) : undefined
+  }
   for (const page of pages) {
     const pl = resolvePageLinks(page.blocks, (target) =>
       index.get(linkKey(target)) ?? opts.resolveExisting?.(linkKey(target)))
@@ -1260,8 +1350,13 @@ export function planImport(
     stats.dangling += pl.dangling
     for (const b of page.blocks) {
       if (!b.html) continue
-      const r = resolveWikilinks(b.html, (target) =>
-        index.get(linkKey(target)) ?? opts.resolveExisting?.(linkKey(target)))
+      const r = resolveWikilinks(b.html, (target) => linkTo(page, target))
+      // a same-note `[[#^id]]` had no words but its address: give it the
+      // block's own, the way a link made in the editor reads
+      r.html = r.html.replace(/<a href="#p\/([^"/]+)\/([^"]+)">#\^[A-Za-z0-9-]+<\/a>/g, (m, pid: string, bid: string) => {
+        const words = blockPreview(byId.get(pid)?.blocks.find((x) => x.id === bid), 60)
+        return words ? `<a href="#p/${pid}/${bid}">${esc(words)}</a>` : m
+      })
       b.html = r.html
       stats.linked += r.linked
       stats.dangling += r.dangling
@@ -1354,8 +1449,29 @@ function linkIndex(
   return { index, collisions: collisions.size }
 }
 
+/**
+ * A wikilink's `#…` fragment, resolved onto the page it named: `#^name` to the
+ * block that ` ^name` marked, `#Heading` (the LAST of `#A#B`, as Obsidian
+ * nests them) to that heading block, by the name-matching rule an embed's
+ * section uses. Either one that finds nothing lands on the page — a link
+ * that still goes somewhere, never a dead one. A page outside this import
+ * (`page` undefined) has no blocks to look in, so it is the page.
+ */
+function refInto(page: Page | undefined, pid: string, target: string, carets?: Map<string, Block>): string {
+  const hash = target.indexOf('#')
+  if (hash < 0 || !page) return pid
+  const frag = target.slice(hash + 1).trim()
+  if (frag.startsWith('^')) {
+    const blk = carets?.get(frag.slice(1))
+    return blk && page.blocks.includes(blk) ? `${pid}/${blk.id}` : pid
+  }
+  const want = (frag.split('#').pop() ?? '').replace(/\s+/g, ' ').trim().toLowerCase()
+  const h = want ? headingsOf(page).find((x) => x.text.toLowerCase() === want) : undefined
+  return h ? `${pid}/${h.id}` : pid
+}
+
 /** Wikilink targets ignore case, a `.md` suffix, and a `#heading`/`^block`
- *  anchor — the model has no in-page anchors, so those land on the page. */
+ *  fragment — which `refInto` reads separately, once the page is known. */
 const linkKey = (raw: string): string =>
   raw.replace(/^\.?\//, '').replace(/[#^].*$/, '').replace(/\.(md|markdown)$/i, '')
     .trim().toLowerCase()

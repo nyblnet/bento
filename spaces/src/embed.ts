@@ -27,6 +27,7 @@
 // blank. Absent key = old behaviour; a default is never stored.
 
 import type { Block, Page, SpacesDoc } from './model.ts'
+import { effectiveParents, descendantsOf } from './model.ts'
 
 /**
  * How many pages deep an embed chain is followed.
@@ -68,7 +69,7 @@ export function anchorOf(b: Block): string | undefined {
  * heading name and thrown away — so a tag strip plus the five entities `esc`
  * writes is exactly the job, and it keeps this module importable by node.
  */
-function plain(html: unknown): string {
+export function plain(html: unknown): string {
   // A TAG CONTRIBUTES NOTHING, not a space — `## Roll<b>out</b>` is the
   // heading "Rollout", which is what `textContent` says and what the author
   // typed as `## Roll**out**`. Substituting a space instead would make a
@@ -82,7 +83,11 @@ function plain(html: unknown): string {
  *  would decode twice and turn stored text into a tag. */
 const decodeEntities = (s: string): string =>
   s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
-    .replace(/&#0*39;/g, "'").replace(/&apos;/g, "'").replace(/&amp;/g, '&')
+    .replace(/&#0*39;/g, "'").replace(/&apos;/g, "'")
+    // the browser writes a typed trailing space as `&nbsp;` (the editor's own
+    // link insertions end with one), and it is a space to anybody reading
+    .replace(/&nbsp;|&#0*160;|&#x0*a0;/gi, ' ')
+    .replace(/&amp;/g, '&')
 
 /** Heading names match the way a wikilink target does: case- and
  *  whitespace-insensitive. `## Getting started` is `[[Page#getting started]]`. */
@@ -155,13 +160,36 @@ export function headingsOf(page: Page): Array<{ id: string; level: number; text:
   return out
 }
 
+/**
+ * The ONE block an embed shows instead of a page or a section, or undefined.
+ *
+ * `block` is ADDITIVE (docs/DECISIONS.md, block references): a build that
+ * predates it never reads the key, so it shows the whole source page under the
+ * same attributed header — more than was asked for, never less, and the key
+ * survives its save untouched because unknown fields round-trip. The embed's
+ * `html` fallback links `#p/<page>/<block>`, which every build since the
+ * resolver learned the two-segment form navigates to the page.
+ */
+export function blockOf(b: Block): string | undefined {
+  return b.type === 'embed' && typeof b.block === 'string' && b.block.trim() ? b.block.trim() : undefined
+}
+
+/** The block `id` on `page` and everything nested under it, in page order —
+ *  what "embed that block" shows. Null when the block is not on the page. */
+export function blockWithChildren(page: Page, id: string): Block[] | null {
+  const at = page.blocks.find((b) => b.id === id)
+  if (!at) return null
+  const kids = descendantsOf(page, id)
+  return [at, ...page.blocks.filter((b) => kids.has(b.id))]
+}
+
 /** Why an embed has nothing to show. Each one RENDERS as a named placeholder —
  *  a blank box tells the reader nothing and looks like a bug in the app. */
-export type EmbedProblem = 'no-target' | 'missing' | 'cycle' | 'depth' | 'no-section'
+export type EmbedProblem = 'no-target' | 'missing' | 'cycle' | 'depth' | 'no-section' | 'no-block'
 
 export type EmbedView =
-  | { ok: true; page: Page; blocks: Block[]; anchor?: string }
-  | { ok: false; why: EmbedProblem; target: string; anchor?: string; page?: Page }
+  | { ok: true; page: Page; blocks: Block[]; anchor?: string; block?: string; key: string }
+  | { ok: false; why: EmbedProblem; target: string; anchor?: string; block?: string; page?: Page }
 
 /**
  * What one embed block shows, given where the renderer already is.
@@ -180,15 +208,80 @@ export function viewEmbed(b: Block, doc: SpacesDoc, chain: readonly string[] = [
   // by page id: `target` is document data and an object would answer
   // `__proto__` and `toString` with something that is not a page.
   const page = doc.pages.find((p) => p.id === target)
-  if (!page) return { ok: false, why: 'missing', target, ...(anchor ? { anchor } : {}) }
+  const one = blockOf(b)
+  if (!page) return { ok: false, why: 'missing', target, ...(anchor ? { anchor } : {}), ...(one ? { block: one } : {}) }
+  // ONE BLOCK is keyed `page/block` in the chain, not by its page: a page may
+  // embed one of its OWN blocks (Obsidian's `![[#^id]]`), which is no loop
+  // unless that block's subtree reaches back — and then the same key, or the
+  // whole page, is already on the chain.
+  if (one) {
+    const key = `${target}/${one}`
+    if (chain.includes(key)) return { ok: false, why: 'cycle', target, page, block: one }
+    if (chain.length > EMBED_MAX_DEPTH) return { ok: false, why: 'depth', target, page, block: one }
+    const cut = blockWithChildren(page, one)
+    if (cut) return { ok: true, page, blocks: cut, block: one, key }
+    // A STALE `block`, left by a build that predates it: that build's picker
+    // re-points `page` and rewrites the html to `#p/<page>` without the block
+    // — it has never heard of the key, so it cannot clear it. A gone block
+    // whose own fallback names the PAGE alone is that case, and the embed
+    // means what the last writer meant: the page.
+    if (!String(b.html ?? '').includes(`#p/${target}"`)) return { ok: false, why: 'no-block', target, page, block: one }
+  }
   if (chain.includes(target)) return { ok: false, why: 'cycle', target, page, ...(anchor ? { anchor } : {}) }
   if (chain.length > EMBED_MAX_DEPTH) return { ok: false, why: 'depth', target, page, ...(anchor ? { anchor } : {}) }
   if (anchor) {
     const cut = sectionOf(page, anchor)
     if (!cut) return { ok: false, why: 'no-section', target, anchor, page }
-    return { ok: true, page, blocks: cut, anchor }
+    return { ok: true, page, blocks: cut, anchor, key: target }
   }
-  return { ok: true, page, blocks: page.blocks }
+  return { ok: true, page, blocks: page.blocks, key: target }
+}
+
+/**
+ * Does this embed, followed through every embed it shows, come back to show
+ * itself? — the validator's question for a ONE-BLOCK embed, answered exactly.
+ *
+ * Content is addressed by key: `P` is a whole page (a section counts as the
+ * page — the same over-approximation `embedReaches` makes), `P/B` one block
+ * and its subtree. The embed lives in its page and in every block above it,
+ * and it loops when the walk from its target reaches any of those. Visited-set
+ * breadth-first, so a file that already cycles cannot hang it.
+ */
+export function embedLoops(doc: SpacesDoc, host: Page, e: Block): boolean {
+  const keyOf = (b: Block): string | null => {
+    if (b.type !== 'embed' || typeof b.page !== 'string' || !b.page) return null
+    const one = blockOf(b)
+    return one ? `${b.page}/${one}` : b.page
+  }
+  const start = keyOf(e)
+  if (!start) return false
+  const home = new Set<string>([host.id])
+  const eff = effectiveParents(host)
+  const guard = new Set<string>()
+  for (let a: string | undefined = e.id; a !== undefined && !guard.has(a); a = eff.get(a)) {
+    guard.add(a)
+    home.add(`${host.id}/${a}`)
+  }
+  const byId = new Map(doc.pages.map((p) => [p.id, p]))
+  const content = (key: string): Block[] => {
+    if (byId.has(key)) return byId.get(key)!.blocks
+    const cut = key.lastIndexOf('/')
+    const page = cut > 0 ? byId.get(key.slice(0, cut)) : undefined
+    return page ? blockWithChildren(page, key.slice(cut + 1)) ?? [] : []
+  }
+  const seen = new Set<string>()
+  const queue = [start]
+  while (queue.length) {
+    const k = queue.shift()!
+    if (home.has(k)) return true
+    if (seen.has(k)) continue
+    seen.add(k)
+    for (const b of content(k)) {
+      const next = keyOf(b)
+      if (next && !seen.has(next)) queue.push(next)
+    }
+  }
+  return false
 }
 
 /**
@@ -234,7 +327,7 @@ export function embedReaches(doc: SpacesDoc, from: string, to: string): boolean 
  * owns the image-extension list. Adding a second copy of that list here is how
  * the two would come to disagree.
  */
-export function parseEmbedLine(line: string): { target: string; anchor?: string } | null {
+export function parseEmbedLine(line: string): { target: string; anchor?: string; block?: string } | null {
   const m = /^!\[\[([^\]]+)\]\]$/.exec(line.trim())
   if (!m) return null
   // `|alias` is Obsidian's display text. An embed shows the page, so there is
@@ -243,18 +336,23 @@ export function parseEmbedLine(line: string): { target: string; anchor?: string 
   const whole = (bar < 0 ? m[1] : m[1].slice(0, bar)).trim()
   const hash = whole.indexOf('#')
   const target = (hash < 0 ? whole : whole.slice(0, hash)).trim()
-  // `^block-id` is Obsidian's block anchor. This model has no block anchors, so
-  // the embed lands on the page — the same rule linkKey already applies to
-  // links, rather than a second, quieter one.
-  const anchor = hash < 0 ? '' : whole.slice(hash + 1).replace(/^\^.*$/, '').trim()
+  // `^block-id` is Obsidian's block anchor: an embed of ONE block, carried
+  // out as `block` (the NAME as the note wrote it) and resolved to a block id
+  // by planImport once every page exists. It is never a section name.
+  const frag = hash < 0 ? '' : whole.slice(hash + 1).trim()
+  const caret = /^\^([A-Za-z0-9-]{1,64})$/.exec(frag)
+  const anchor = frag.startsWith('^') ? '' : frag
   if (!target) return null
-  return { target, ...(anchor ? { anchor } : {}) }
+  return { target, ...(anchor ? { anchor } : {}), ...(caret ? { block: caret[1] } : {}) }
 }
 
 /** An embed as the markdown it was imported from. The exporter's half of the
  *  round trip: `![[Title]]`, or `![[Title#Section]]`. */
-export function embedToMd(title: string | undefined, anchor: string | undefined): string {
+export function embedToMd(title: string | undefined, anchor: string | undefined, block?: string): string {
   const name = (title ?? '?').trim() || '?'
+  // ONE BLOCK is Obsidian's `![[Page#^id]]`; the target carries ` ^id` in the
+  // same export (about.ts toMarkdown), which is what makes the pair resolve.
+  if (block) return `![[${name}#^${block}]]`
   return `![[${name}${anchor ? `#${anchor}` : ''}]]`
 }
 
@@ -281,7 +379,25 @@ export function linkEmbeds(pages: Page[]): { linked: number; dropped: number } {
     for (const b of p.blocks) {
       if (b.type !== 'embed') continue
       const m = /href="#p\/([^"]+)"/.exec(String(b.html ?? ''))
-      if (m) { b.page = decodeEntities(m[1]); linked++; continue }
+      // A `![[Note#^id]]` whose note arrived but whose ^id did not resolve
+      // came back as a link to the PAGE (planImport); showing the whole page
+      // where one block was asked for would be a different embed, so it stays
+      // the paragraph holding that link — the words the vault had, live.
+      const wanted = typeof b.block === 'string'
+      delete b.block
+      if (m) {
+        const raw = decodeEntities(m[1])
+        const isPage = pages.some((p) => p.id === raw)
+        const cut = raw.lastIndexOf('/')
+        if (!isPage && cut > 0) {
+          b.page = raw.slice(0, cut)
+          b.block = raw.slice(cut + 1)
+          delete b.anchor
+          linked++
+          continue
+        }
+        if (!wanted) { b.page = raw; linked++; continue }
+      }
       dropped++
       b.type = 'p'
       delete b.page
