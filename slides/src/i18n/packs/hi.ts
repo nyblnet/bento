@@ -34,6 +34,7 @@ export const strings: Catalog = {
   "Add an icon…": "आइकन जोड़ें…",
   "Icons": "आइकन",
   "Search icons": "आइकन खोजें",
+  "1 icon": "1 आइकन",
   "{n} icons": "{n} आइकन",
   "No icons match": "कोई आइकन मेल नहीं खाता",
   "Arrows": "तीर",

@@ -34,6 +34,7 @@ export const strings: Catalog = {
   "Add an icon…": "إضافة أيقونة…",
   "Icons": "الأيقونات",
   "Search icons": "البحث في الأيقونات",
+  "1 icon": "أيقونة واحدة",
   "{n} icons": "عدد الأيقونات: {n}",
   "No icons match": "لا توجد أيقونات مطابقة",
   "Arrows": "أسهم",

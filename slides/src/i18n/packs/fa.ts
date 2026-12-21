@@ -30,6 +30,7 @@ export const strings: Catalog = {
   "Add an icon…": "افزودن نماد…",
   "Icons": "نمادها",
   "Search icons": "جست‌وجوی نمادها",
+  "1 icon": "یک نماد",
   "{n} icons": "تعداد نمادها: {n}",
   "No icons match": "هیچ نمادی مطابقت ندارد",
   "Arrows": "پیکان‌ها",

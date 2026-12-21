@@ -102,7 +102,8 @@ const prefix = (q: string, toks: string[]) => toks.some((w) => w.startsWith(q))
  */
 export function searchIcons(query: string, cat: IconCat | null, label: (c: IconCat) => string = (c) => CAT_LABEL[c]()): LibIcon[] {
   const pool = cat ? catIcons(cat) : libIcons()
-  const q = normalise(query).split(/\s+/).filter(Boolean)
+  // hyphens split too, so an icon's own name ('arrow-right', 'trash-2') finds it
+  const q = normalise(query).split(/[\s\-]+/).filter(Boolean)
   if (!q.length) return pool
   const joined = q.join('-')
   const labels = new Map<IconCat, string>()

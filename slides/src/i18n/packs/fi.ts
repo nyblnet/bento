@@ -31,6 +31,7 @@ export const strings: Catalog = {
   "Add an icon…": "Lisää kuvake…",
   "Icons": "Kuvakkeet",
   "Search icons": "Hae kuvakkeita",
+  "1 icon": "1 kuvake",
   "{n} icons": "Kuvakkeita: {n}",
   "No icons match": "Yksikään kuvake ei vastaa hakua",
   "Arrows": "Nuolet",

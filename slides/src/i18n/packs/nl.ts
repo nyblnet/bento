@@ -22,6 +22,7 @@ export const strings: Catalog = {
   "Add an icon…": "Pictogram toevoegen…",
   "Icons": "Pictogrammen",
   "Search icons": "Pictogrammen zoeken",
+  "1 icon": "1 pictogram",
   "{n} icons": "{n} pictogrammen",
   "No icons match": "Geen pictogrammen gevonden",
   "Arrows": "Pijlen",

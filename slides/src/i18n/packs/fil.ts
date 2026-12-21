@@ -43,6 +43,7 @@ export const strings: Catalog = {
   "Add an icon…": "Magdagdag ng icon…",
   "Icons": "Mga icon",
   "Search icons": "Maghanap ng icon",
+  "1 icon": "1 icon",
   "{n} icons": "{n} icon",
   "No icons match": "Walang tumugmang icon",
   "Arrows": "Mga arrow",

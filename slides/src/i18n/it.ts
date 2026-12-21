@@ -9,6 +9,7 @@ export const it: Catalog = {
   "Add an icon…": "Aggiungi un’icona…",
   "Icons": "Icone",
   "Search icons": "Cerca icone",
+  "1 icon": "1 icona",
   "{n} icons": "{n} icone",
   "No icons match": "Nessuna icona corrisponde",
   "Arrows": "Frecce",

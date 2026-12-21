@@ -9,6 +9,7 @@ export const fr: Catalog = {
   "Add an icon…": "Ajouter une icône…",
   "Icons": "Icônes",
   "Search icons": "Rechercher des icônes",
+  "1 icon": "1 icône",
   "{n} icons": "{n} icônes",
   "No icons match": "Aucune icône ne correspond",
   "Arrows": "Flèches",

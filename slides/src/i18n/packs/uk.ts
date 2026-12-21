@@ -34,6 +34,7 @@ export const strings: Catalog = {
   "Add an icon…": "Додати значок…",
   "Icons": "Значки",
   "Search icons": "Пошук значків",
+  "1 icon": "1 значок",
   "{n} icons": "Значків: {n}",
   "No icons match": "Немає відповідних значків",
   "Arrows": "Стрілки",

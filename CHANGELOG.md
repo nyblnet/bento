@@ -18,9 +18,9 @@ pre-1.0.
   at the slide's centre in the accent colour, recolour when the theme changes,
   and resize and morph like any shape. They use two new optional shape fields,
   `strokeCap` and `strokeJoin` (round ends and corners); an older version
-  draws them with square ends. The path tools (Corner, Smooth, Close path) no
-  longer appear for a path made of several parts, where they would have merged
-  its parts.
+  draws them with square ends. The path tools (Corner, Smooth, Close path) and
+  the line-end tips no longer appear for a path made of several parts, where
+  they would have merged its parts or put arrowheads on its seams.
 
 ## [1.3.2] — 2026-12-10
 

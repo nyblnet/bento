@@ -9,6 +9,7 @@ export const ja: Catalog = {
   "Add an icon…": "アイコンを追加…",
   "Icons": "アイコン",
   "Search icons": "アイコンを検索",
+  "1 icon": "1 個のアイコン",
   "{n} icons": "{n} 個のアイコン",
   "No icons match": "一致するアイコンはありません",
   "Arrows": "矢印",

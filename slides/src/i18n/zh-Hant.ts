@@ -9,6 +9,7 @@ export const zhHant: Catalog = {
   "Add an icon…": "新增圖示…",
   "Icons": "圖示",
   "Search icons": "搜尋圖示",
+  "1 icon": "1 個圖示",
   "{n} icons": "{n} 個圖示",
   "No icons match": "沒有相符的圖示",
   "Arrows": "箭頭",

@@ -34,6 +34,21 @@ function tileSvg(d: string): SVGSVGElement {
   return svg
 }
 
+/**
+ * A held Enter keeps repeating after the pick: focus is back on the Icon
+ * button, whose native Enter activation would reopen the picker, and the next
+ * repeat would pick again — one press, several icons. Swallow Enter repeats
+ * until the key comes up.
+ */
+function swallowHeldEnter(): void {
+  const down = (e: KeyboardEvent) => { if (e.key === 'Enter' && e.repeat) { e.preventDefault(); e.stopImmediatePropagation() } }
+  const up = (e: KeyboardEvent) => { if (e.key === 'Enter') done() }
+  const done = () => { window.removeEventListener('keydown', down, true); window.removeEventListener('keyup', up, true); window.removeEventListener('blur', done) }
+  window.addEventListener('keydown', down, true)
+  window.addEventListener('keyup', up, true)
+  window.addEventListener('blur', done)
+}
+
 export interface IconPickerOpts { onPick: (icon: LibIcon) => void }
 
 export function openIconPicker(opts: IconPickerOpts): void {
@@ -112,11 +127,12 @@ export function openIconPicker(opts: IconPickerOpts): void {
     for (const i of results) grid.appendChild(tiles.get(i.name)!)
     grid.scrollTop = 0
     setActive(results.length ? tiles.get(results[0].name)! : null)
-    status.textContent = results.length ? t('{n} icons', { n: String(results.length) }) : t('No icons match')
+    status.textContent = results.length === 1 ? t('1 icon') : results.length ? t('{n} icons', { n: String(results.length) }) : t('No icons match')
   }
 
   function pick(icon: LibIcon) {
     dlg.close()
+    swallowHeldEnter()
     opts.onPick(icon)
   }
 
@@ -140,7 +156,8 @@ export function openIconPicker(opts: IconPickerOpts): void {
     const target = e.target as Element
     if (target === q) {
       if (e.key === 'ArrowDown' && results.length) { e.preventDefault(); setActive(visible()[0], true) }
-      else if (e.key === 'Enter') { e.preventDefault(); if (results.length) pick(results[0]) }
+      // a held Enter repeats: one press, one icon (the repeat would reopen and pick again)
+      else if (e.key === 'Enter') { e.preventDefault(); if (results.length && !e.repeat) pick(results[0]) }
       return
     }
     const tile = target.closest?.('.ed-iconpick-tile') as HTMLButtonElement | null

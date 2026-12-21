@@ -9,6 +9,7 @@ export const de: Catalog = {
   "Add an icon…": "Symbol hinzufügen…",
   "Icons": "Symbole",
   "Search icons": "Symbole suchen",
+  "1 icon": "1 Symbol",
   "{n} icons": "{n} Symbole",
   "No icons match": "Keine passenden Symbole",
   "Arrows": "Pfeile",

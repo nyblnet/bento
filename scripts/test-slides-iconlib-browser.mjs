@@ -9,7 +9,8 @@
 //      tooltip; the picker is NOT built until it is opened.
 //   2. It opens a centred modal: search focused, 200+ tiles drawn with round
 //      caps; typing filters (rocket first), ↓ enters the grid, → moves to the
-//      next tile, Enter inserts.
+//      next tile, Enter inserts. One result reads "1 icon"; an icon's own
+//      hyphenated name ("arrow-up-right") finds it.
 //   3. The insert is ONE element — a path shape in the deck's accent BY
 //      REFERENCE, round caps/joins in the rendered svg, selected, centred on
 //      the slide (getBoundingClientRect), with a visibly drawn path.
@@ -17,7 +18,8 @@
 //      `modified`); redo restores it.
 //   5. Moveable's box takes an icon — for a single-subpath upstream icon
 //      (check) too — never the line/bezier editors or the path bar; a drag
-//      of the se handle grows it with the ratio locked.
+//      of the se handle grows it with the ratio locked. The inspector offers
+//      no line-end tips for it (its subpath ends are seams).
 //   6. Keys in the picker never reach the canvas: arrows do not nudge the
 //      selected element, Esc closes, focus returns to the button.
 //   7. A category chip is pressed and filters to that category.
@@ -26,8 +28,10 @@
 //      strokeCap/strokeJoin/pathBox.
 //  10. A read-only (reader) copy offers no Icon button or command, and a
 //      forced click opens nothing.
-//  11. At phone width the button is in the ＋ menu, the sheet fits the
-//      screen and tiles are 44px touch targets.
+//  11. A held Enter (repeats) inserts one icon and does not reopen the picker.
+//  12. At phone width the button is in the ＋ menu, the sheet fits the
+//      screen, tiles are 44px touch targets, the category chips are one
+//      sideways-scrolling row and filtering does not move the search field.
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -108,7 +112,13 @@ try {
     return { first: vis[0]?.dataset.icon, n: vis.length, status: document.querySelector('.ed-iconpick-status').textContent }
   })
   ok(found.first === 'rocket' && found.status.includes(String(found.n)), `"rocket" puts rocket first and the status counts (${found.first}; ${found.status})`)
+  ok(found.n !== 1 || found.status === '1 icon', `one result reads in the singular (${found.n}: "${found.status}")`)
   for (let i = 0; i < 6; i++) await p.keyboard.press('Backspace')
+  await p.keyboard.type('arrow-up-right')
+  await p.waitForTimeout(100)
+  const own = await p.evaluate(() => [...document.querySelectorAll('.ed-iconpick-tile')].filter((t) => !t.hidden)[0]?.dataset.icon)
+  ok(own === 'arrow-up-right', `an icon's own hyphenated name finds it first (${own})`)
+  for (let i = 0; i < 14; i++) await p.keyboard.press('Backspace')
   await p.keyboard.type('arrow')
   await p.keyboard.press('ArrowDown')
   const t1 = await p.evaluate(() => document.activeElement?.dataset.icon)
@@ -177,6 +187,8 @@ try {
       pathbar: (() => { const b = document.querySelector('.ed-pathbar'); return !!b && b.getBoundingClientRect().width > 0 && getComputedStyle(b).display !== 'none' })(),
     }))
     ok(el.name === name && ui.handles > 0 && !ui.line && !ui.bez && !ui.pathbar, `${name}: Moveable's handles, no line/bezier editor, no path bar (${JSON.stringify(ui)})`)
+    // an icon's subpath ends are seams, not line ends: no start/end tips row
+    ok(await p.evaluate(() => !document.querySelector('.ed-tips')), `${name}: the inspector offers no line-end tips`)
   }
   {
     const heart = (await els()).at(-1)
@@ -300,7 +312,23 @@ try {
     await r.close()
   }
 
-  console.log('\n11. phone width\n')
+  console.log('\n11. a held Enter inserts once\n')
+  {
+    await p.evaluate(() => document.activeElement?.blur())
+    const n0 = (await els()).length
+    await p.click('[data-cmd="insert-icon"]')
+    await p.waitForSelector('.ed-iconpick')
+    await p.keyboard.type('star')
+    // Playwright marks every keydown after the first as a repeat, as a held key is
+    for (let i = 0; i < 6; i++) { await p.keyboard.down('Enter'); await p.waitForTimeout(40) }
+    await p.keyboard.up('Enter')
+    await p.waitForTimeout(300)
+    const n1 = (await els()).length
+    ok(n1 === n0 + 1, `one icon for one held press (${n1 - n0})`)
+    ok(!(await p.$('.ed-iconpick')), 'and the picker did not reopen')
+  }
+
+  console.log('\n12. phone width\n')
   {
     const ph = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
     await ph.route(/^https?:/, (r) => r.abort())
@@ -332,6 +360,20 @@ try {
     })
     ok(fit.l >= 0 && fit.r <= 390 && fit.t >= 0 && fit.b <= fit.h + 0.5, `the sheet fits the screen (${fit.l}..${fit.r} × ${fit.t.toFixed(0)}..${fit.b.toFixed(0)})`)
     ok(fit.minW >= 44 && fit.minH >= 44, `tiles are 44px touch targets (${fit.minW.toFixed(1)}×${fit.minH.toFixed(1)})`)
+    const chips = await q.evaluate(() => {
+      const c = document.querySelector('.ed-iconpick-cats')
+      const tops = new Set([...c.children].map((b) => Math.round(b.getBoundingClientRect().top)))
+      return { rows: tops.size, scrolls: c.scrollWidth > c.clientWidth, grid: document.querySelector('.ed-iconpick-grid').getBoundingClientRect().height }
+    })
+    ok(chips.rows === 1 && chips.scrolls, `the category chips are one row that scrolls sideways (${JSON.stringify(chips)})`)
+    const gridH = async () => q.evaluate(() => document.querySelector('.ed-iconpick-q').getBoundingClientRect().top)
+    const top0 = await gridH()
+    await q.locator('.ed-iconpick-q').fill('rocket')
+    await q.waitForTimeout(150)
+    const top1 = await gridH()
+    ok(Math.abs(top1 - top0) < 1, `filtering does not move the search field (${top0.toFixed(0)} → ${top1.toFixed(0)})`)
+    await q.locator('.ed-iconpick-q').fill('')
+    await q.waitForTimeout(150)
     const n0 = await q.evaluate(() => window.bento.doc.slides[0].elements.length)
     await q.locator('.ed-iconpick-tile[data-icon="star"]').tap()
     await q.waitForTimeout(250)

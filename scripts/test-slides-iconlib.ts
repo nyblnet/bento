@@ -143,6 +143,9 @@ const el = lib.iconElement(rocket, doc)
   const ar = names(lib.searchIcons('arrow r', null))
   ok(ar[0] === 'arrow-right' && ar.includes('arrow-right-left'), `"arrow r" ranks arrow-right first (${ar.slice(0, 4).join(', ')})`)
   ok(lib.searchIcons('zzqx', null).length === 0, 'nonsense finds nothing')
+  // an icon's own (hyphenated) name finds it first: the name Lucide users know
+  for (const n of ['arrow-right', 'dollar-sign', 'arrow-up-right']) ok(lib.searchIcons(n, null)[0]?.name === n, `its own name "${n}" finds it first`)
+  ok(names(lib.searchIcons('e-mail', null)).includes('mail'), '"e-mail" finds mail')
   const money = icons.filter((i) => i.cats.includes('money')).map((i) => i.name)
   const moneyListed = names(lib.searchIcons('', 'money'))
   ok(moneyListed[0] === 'dollar-sign' && moneyListed.at(-1) === 'landmark' && [...moneyListed].sort().join() === [...money].sort().join(),

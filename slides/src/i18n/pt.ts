@@ -12,6 +12,7 @@ export const pt: Catalog = {
   "Add an icon…": "Adicionar um ícone…",
   "Icons": "Ícones",
   "Search icons": "Pesquisar ícones",
+  "1 icon": "1 ícone",
   "{n} icons": "{n} ícones",
   "No icons match": "Nenhum ícone corresponde",
   "Arrows": "Setas",

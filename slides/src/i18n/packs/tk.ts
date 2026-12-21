@@ -50,6 +50,7 @@ export const strings: Catalog = {
   "Add an icon…": "Nyşan goş…",
   "Icons": "Nyşanlar",
   "Search icons": "Nyşanlary gözle",
+  "1 icon": "1 nyşan",
   "{n} icons": "{n} nyşan",
   "No icons match": "Laýyk nyşan ýok",
   "Arrows": "Peýkamlar",

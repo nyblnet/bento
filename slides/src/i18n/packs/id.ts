@@ -24,6 +24,7 @@ export const strings: Catalog = {
   "Add an icon…": "Tambahkan ikon…",
   "Icons": "Ikon",
   "Search icons": "Cari ikon",
+  "1 icon": "1 ikon",
   "{n} icons": "{n} ikon",
   "No icons match": "Tidak ada ikon yang cocok",
   "Arrows": "Panah",

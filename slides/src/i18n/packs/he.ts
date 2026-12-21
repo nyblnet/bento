@@ -27,6 +27,7 @@ export const strings: Catalog = {
   "Add an icon…": "הוספת סמל…",
   "Icons": "סמלים",
   "Search icons": "חיפוש סמלים",
+  "1 icon": "סמל אחד",
   "{n} icons": "סמלים: {n}",
   "No icons match": "אין סמלים תואמים",
   "Arrows": "חצים",

@@ -18,6 +18,7 @@ export const strings: Catalog = {
   "Add an icon…": "아이콘 추가…",
   "Icons": "아이콘",
   "Search icons": "아이콘 검색",
+  "1 icon": "아이콘 1개",
   "{n} icons": "아이콘 {n}개",
   "No icons match": "일치하는 아이콘 없음",
   "Arrows": "화살표",

@@ -9,6 +9,7 @@ export const zhHans: Catalog = {
   "Add an icon…": "添加图标…",
   "Icons": "图标",
   "Search icons": "搜索图标",
+  "1 icon": "1 个图标",
   "{n} icons": "{n} 个图标",
   "No icons match": "没有匹配的图标",
   "Arrows": "箭头",

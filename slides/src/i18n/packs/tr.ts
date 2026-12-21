@@ -25,6 +25,7 @@ export const strings: Catalog = {
   "Add an icon…": "Simge ekle…",
   "Icons": "Simgeler",
   "Search icons": "Simge ara",
+  "1 icon": "1 simge",
   "{n} icons": "{n} simge",
   "No icons match": "Eşleşen simge yok",
   "Arrows": "Oklar",

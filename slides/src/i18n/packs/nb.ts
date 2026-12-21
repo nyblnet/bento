@@ -28,6 +28,7 @@ export const strings: Catalog = {
   "Add an icon…": "Legg til et ikon…",
   "Icons": "Ikoner",
   "Search icons": "Søk etter ikoner",
+  "1 icon": "1 ikon",
   "{n} icons": "{n} ikoner",
   "No icons match": "Ingen ikoner passer",
   "Arrows": "Piler",

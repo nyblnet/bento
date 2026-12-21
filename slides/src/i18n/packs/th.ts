@@ -28,6 +28,7 @@ export const strings: Catalog = {
   "Add an icon…": "เพิ่มไอคอน…",
   "Icons": "ไอคอน",
   "Search icons": "ค้นหาไอคอน",
+  "1 icon": "1 ไอคอน",
   "{n} icons": "{n} ไอคอน",
   "No icons match": "ไม่มีไอคอนที่ตรงกัน",
   "Arrows": "ลูกศร",

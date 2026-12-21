@@ -18701,8 +18701,9 @@ and its mutant rig.
   single-subpath icon (check, heart, star, …). It draws nothing, but the line and bezier editors decline
   compound paths, so Moveable's resize/rotate box takes every icon. The path bar (Corner/Smooth/Symmetric/
   Close) now also hides for compound paths — its node tools would merge the subpaths (they already did, for
-  boolean results). Known oddity kept to keep the diff small: an icon's `d` does not end in `z`, so the Shape
-  section offers line-end tips for it.
+  boolean results). The Shape section's line-end tips (start/end) hide for compound paths too: an icon's `d`
+  does not end in `z`, and tips would land on every subpath seam. Still open: the Stroke section treats an open
+  path as a line (`isLine`), so an icon's stroke cannot be removed, only recoloured or thinned.
 - **Search is English names and tags plus TRANSLATED category names.** The ~290 icon names and their tags are
   not translated (≈9k strings across 30 catalogues, and the shell budget); the 15 category labels are, and a
   query matches them by substring (so CJK works unsegmented). Tiles are named in English.

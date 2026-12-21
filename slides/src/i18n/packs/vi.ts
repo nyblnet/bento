@@ -24,6 +24,7 @@ export const strings: Catalog = {
   "Add an icon…": "Thêm biểu tượng…",
   "Icons": "Biểu tượng",
   "Search icons": "Tìm biểu tượng",
+  "1 icon": "1 biểu tượng",
   "{n} icons": "{n} biểu tượng",
   "No icons match": "Không có biểu tượng phù hợp",
   "Arrows": "Mũi tên",
