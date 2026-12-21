@@ -67,6 +67,18 @@
 //      the line while it is dragged, never the document. Turned shapes have
 //      their dots. A newer build's drawing cannot get in by Replace from JSON,
 //      bento.loadDoc or a kept copy, and opens read-only.
+//   Z. PICTURES. A PNG pasted as a clipboard file becomes one picture whose
+//      src is the SHA-256 of its bytes, measured on screen at its size; the
+//      same bytes pasted again reuse the asset; two files dropped land in a
+//      row where they fell, as one step; a 3,000 px photo is kept at 2,048
+//      (its decoded size) and the person is told; a hostile SVG is kept as a
+//      PNG and nothing in it runs; a file that is not a picture is refused.
+//      A resize keeps the proportions and Shift frees them. Shapes → Image…
+//      chooses files. The SVG export holds every picture as a data: URL; a
+//      copy carries pictures into another drawing, and a forged one brings
+//      none. Saved and opened again every picture is drawn and decodes; the
+//      save dropped what nothing names, and kept what undo could bring back.
+//      Hostile pictures in a file make no image, href, handler or request.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -123,6 +135,12 @@
 //   P. in canvas.ts: do not wake the lines near a moved shape, pass router 1,
 //      or leave the dots upright; in store.ts: skip frozenBy in replaceDoc or
 //      in the constructor; in autosave.ts: ignore its answer -> P goes red.
+//   Z. each of these turns Z red: in imagein.ts, keep the picture at its own
+//      size (no downscale); key it by a random value instead of its hash;
+//      keep the SVG markup instead of the PNG drawn from it. In canvas.ts,
+//      drop the lockAspect call. In main.ts, take the clip's assets without
+//      adoptAssets' hash check; skip dropUnusedPictures in file(). In svg.ts,
+//      write the href without safeImageHref.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -1789,6 +1807,259 @@ try {
       `a kept copy of ours is offered and restores; a newer build's is not offered, and not thrown away by opening the file (${JSON.stringify([wrote, ours, changed, theirs])})`)
     ok([...requests, ...o.requests, ...l.requests, ...k.requests].length === 0 && [...errors, ...o.errors, ...l.errors, ...k.errors].length === 0, `no request and no page error (${JSON.stringify([errors, o.errors, l.errors, k.errors])})`)
     await k.ctx.close()
+    await ctx.close()
+  }
+
+  // ─────────────────────────────────────────────────────────────── Z. pictures
+  if (section('Z. pictures')) {
+    const { ctx, p, requests, errors } = await fresh()
+    // a picture made in the page: a PNG of w x h, `seed` drawn into it; noise makes one that does not compress
+    const make = (w, h, seed, noise = false) => p.evaluate(async ([w, h, seed, noise]) => {
+      const c = document.createElement('canvas')
+      c.width = w; c.height = h
+      const g = c.getContext('2d')
+      g.fillStyle = `hsl(${seed * 47 % 360} 70% 55%)`
+      g.fillRect(0, 0, w, h)
+      g.fillStyle = '#fff'
+      g.fillRect(w * 0.1, h * 0.1, w * 0.3, h * 0.3)
+      if (noise) {
+        const d = g.getImageData(0, 0, w, h)
+        let x = seed * 2654435761 >>> 0
+        for (let i = 0; i < d.data.length; i += 4) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; d.data[i] = x & 255; d.data[i + 1] = (x >> 8) & 255; d.data[i + 2] = (x >> 16) & 255 }
+        g.putImageData(d, 0, 0)
+      }
+      const b = await new Promise((r) => c.toBlob(r, 'image/png'))
+      window.__made = window.__made || []
+      window.__made.push(new File([b], `picture-${seed}.png`, { type: 'image/png' }))
+      const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', await b.arrayBuffer()))
+      return { i: window.__made.length - 1, size: b.size, key: 'sha256-' + [...hash].map((v) => v.toString(16).padStart(2, '0')).join('') }
+    }, [w, h, seed, noise])
+    const pictures = (q = p) => q.evaluate(() => window.bento.store.page.shapes.filter((s) => s.kind === 'image').map((s) => JSON.parse(JSON.stringify(s))))
+    const assets = (q = p) => q.evaluate(() => Object.keys(window.bento.doc.assets ?? {}))
+    const depth = () => p.evaluate(() => window.bento.store.undoDepth)
+    /** paste `files` (indexes into __made) and/or text the way a browser hands a paste over */
+    const paste = (q, idx, text = '') => q.evaluate(([idx, text]) => {
+      window.bento.canvas.root.focus()
+      const dt = new DataTransfer()
+      for (const i of idx) dt.items.add(window.__made[i])
+      if (text) dt.setData('text/plain', text)
+      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+    }, [idx, text])
+    const until = (q, n) => q.waitForFunction((n) => window.bento.store.page.shapes.filter((s) => s.kind === 'image').length === n, n, { timeout: 15000 }).then(() => frames(q))
+    /** what a picture's node shows: its box on screen, and its <image> */
+    const shown = (q, id) => q.evaluate((id) => {
+      const n = [...document.querySelectorAll('.d-world .d-item')].find((x) => x.dataset.id === id)
+      const im = n?.querySelector('image')
+      const r = (e) => { const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height } }
+      return n ? { box: r(n), image: im ? r(im) : null, href: im?.getAttribute('href') ?? null } : null
+    }, id)
+    const naturalOf = (q, key) => q.evaluate(async (key) => {
+      const img = new Image()
+      img.src = window.bento.doc.assets[key]
+      await img.decode()
+      return { w: img.naturalWidth, h: img.naturalHeight, type: window.bento.doc.assets[key].slice(5, window.bento.doc.assets[key].indexOf(';')) }
+    }, key)
+
+    await p.evaluate(() => { window.bento.store.change(() => { window.bento.store.page.shapes.length = 0 }); window.bento.canvas.setCamera({ x: -720, y: -450, z: 1 }) })
+    await frames(p)
+
+    // pasted: one picture, kept once by the hash of its bytes, drawn at its size in the middle of the view
+    const a = await make(300, 200, 1)
+    const d0 = await depth()
+    await paste(p, [a.i])
+    await until(p, 1)
+    const [one] = await pictures()
+    const keys1 = await assets()
+    const s1 = await shown(p, one.id)
+    const mid = await toClient(p, await p.evaluate(() => { const v = window.bento.canvas.viewBox(); return { x: v.x + v.w / 2, y: v.y + v.h / 2 } }))
+    ok(one.src === a.key && keys1.length === 1 && keys1[0] === a.key && one.w === 300 && one.h === 200 && await depth() === d0 + 1,
+      `a pasted PNG is one picture, its src the SHA-256 of its bytes, kept once, at its own size, in one undo step (${JSON.stringify([one, keys1])})`)
+    ok(s1 && near(s1.box.w, 300) && near(s1.box.h, 200) && s1.image && near(s1.image.w, 300) && near(s1.image.h, 200) && near(s1.box.x + 150, mid.x) && near(s1.box.y + 100, mid.y) && /^blob:/.test(s1.href),
+      `it is drawn, measured on screen, 300 x 200 in the middle of the view, from a blob: URL (${JSON.stringify(s1)})`)
+    ok(await p.evaluate(() => [...window.bento.store.selection].length) === 1, 'and it is selected')
+
+    // pasted again: a second picture, the same bytes kept once
+    await paste(p, [a.i])
+    await until(p, 2)
+    const two = await pictures()
+    ok(two.length === 2 && two[1].src === a.key && (await assets()).length === 1 && await depth() === d0 + 2, `the same bytes pasted again add a picture and reuse the asset (${(await assets()).length} kept)`)
+
+    // dropped: two files land in a row around the point they were dropped at, as one step
+    const b = await make(200, 100, 2), c = await make(100, 100, 3)
+    const at = await toClient(p, { x: -200, y: 260 })
+    const d1 = await depth()
+    await p.evaluate(([idx, x, y]) => {
+      const dt = new DataTransfer()
+      for (const i of idx) dt.items.add(window.__made[i])
+      const root = window.bento.canvas.root
+      root.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, clientX: x, clientY: y, bubbles: true, cancelable: true }))
+      root.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, clientX: x, clientY: y, bubbles: true, cancelable: true }))
+    }, [[b.i, c.i], at.x, at.y])
+    await until(p, 4)
+    const dropped = (await pictures()).slice(2)
+    const row = dropped.length === 2 && dropped[0].y + dropped[0].h / 2 === 260 && dropped[1].y + dropped[1].h / 2 === 260 && dropped[1].x > dropped[0].x + dropped[0].w
+      && near((dropped[0].x + dropped[1].x + dropped[1].w) / 2, -200, 1)
+    ok(row && dropped[0].src === b.key && dropped[1].src === c.key && (await assets()).length === 3 && await depth() === d1 + 1, `two dropped files land in a row centred where they were dropped, in one step (${JSON.stringify(dropped.map((s) => [s.x, s.y, s.w, s.h]))})`)
+    await p.evaluate(() => window.bento.store.undo())
+    await frames(p)
+    ok((await pictures()).length === 2, 'one undo takes both away')
+    await p.evaluate(() => window.bento.store.redo())
+    await frames(p)
+
+    // too big: a 3000 x 1500 photo is kept at 2048 x 1024 and placed at 640 x 320
+    const big = await make(3000, 1500, 4, true)
+    await paste(p, [big.i])
+    await until(p, 5)
+    const huge = (await pictures())[4]
+    const nat = await naturalOf(p, huge.src)
+    const toast = await p.locator('.d-toast').textContent()
+    ok(nat.w === 2048 && nat.h === 1024 && huge.w === 640 && huge.h === 320 && huge.src !== big.key && /smaller/.test(toast),
+      `a picture longer than 2,048 px is kept at 2,048 (natural ${nat.w} x ${nat.h}, ${nat.type}), placed at ${huge.w} x ${huge.h}, and the person is told (${JSON.stringify(toast)})`)
+    const kb = await p.evaluate((k) => window.bento.doc.assets[k].length * 0.75 / 1024, huge.src)
+    ok(kb < big.size / 1024 && kb <= 8192, `and it is smaller than it came (${Math.round(big.size / 1024)} KB → ${Math.round(kb)} KB)`)
+
+    // an SVG is cleaned and turned into a PNG: its script never runs, its addresses are never asked for
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="120" height="60" onload="window.__pwned=1">
+      <script>window.__pwned=2</script><rect width="120" height="60" fill="#2F6FED"/>
+      <image href="https://example.com/beacon.png" width="10" height="10"/><image xlink:href="http://example.com/b2.png" width="10" height="10"/>
+      <foreignObject width="50" height="50"><iframe xmlns="http://www.w3.org/1999/xhtml" src="javascript:parent.__pwned=3"></iframe></foreignObject>
+      <rect width="10" height="10" style="fill:url(https://example.com/f.svg#x)"/><a href="javascript:window.__pwned=4"><text y="40">hi</text></a></svg>`
+    const si = await p.evaluate((svg) => window.__made.push(new File([svg], 'hostile.svg', { type: 'image/svg+xml' })) - 1, svg)
+    await paste(p, [si])
+    await until(p, 6)
+    const fromSvg = (await pictures())[5]
+    const sv = await naturalOf(p, fromSvg.src)
+    const kept = await p.evaluate(() => Object.values(window.bento.doc.assets).map((v) => v.slice(0, 30)))
+    ok(sv.type === 'image/png' && sv.w === 1024 && sv.h === 512 && fromSvg.w === 640 && fromSvg.h === 320 && kept.every((v) => !/svg/.test(v)) && await p.evaluate(() => window.__pwned) === undefined,
+      `an SVG is kept as a PNG drawn from it (${sv.type}, ${sv.w} x ${sv.h}); no SVG is kept and nothing in it ran (${JSON.stringify(kept)})`)
+
+    // not a picture: refused, said, nothing changes
+    const n5 = (await items(p)).length
+    const hi = await p.evaluate(() => window.__made.push(new File(['<html><script>parent.__pwned=5</script></html>'], 'page.png', { type: 'image/png' })) - 1)
+    await paste(p, [hi])
+    await p.waitForFunction(() => /not a picture/.test(document.querySelector('.d-toast')?.textContent ?? ''), null, { timeout: 5000 }).catch(() => {})
+    ok((await items(p)).length === n5 && /not a picture/.test(await p.locator('.d-toast').textContent()) && await p.evaluate(() => window.__pwned) === undefined, 'a file named .png that is not one is refused, and the person is told')
+
+    // its proportions are kept while it is resized; Shift frees them
+    const resize = async (id, by, shift) => {
+      await p.evaluate((id) => { window.bento.select([id]); window.bento.canvas.root.focus() }, id)
+      await frames(p)
+      const s = await item(p, id)
+      const corner = await toClient(p, { x: s.x + s.w, y: s.y + s.h })
+      if (shift) await p.keyboard.down('Shift')
+      await drag(p, corner, { x: corner.x + by.x, y: corner.y + by.y }, 6)
+      if (shift) await p.keyboard.up('Shift')
+      return item(p, id)
+    }
+    await p.evaluate(() => window.bento.canvas.setCamera({ x: -720, y: -450, z: 1 }))
+    const r0 = await item(p, one.id)
+    const r1 = await resize(one.id, { x: 120, y: 10 }, false)
+    const r2 = await resize(one.id, { x: 0, y: 90 }, true)
+    ok(Math.abs(r1.w / r1.h - 1.5) < 0.02 && r1.w > r0.w && r1.x === r0.x && r1.y === r0.y, `a corner drag keeps 3:2 and the opposite corner (${[r0.w, r0.h]} → ${[r1.w, r1.h]})`)
+    ok(near(r2.w, r1.w, 0.01) && r2.h > r1.h + 40, `with Shift the proportions are free (${[r1.w, r1.h]} → ${[r2.w, r2.h]})`)
+    const crop = await shown(p, one.id)
+    ok(crop && near(crop.image.w, r2.w) && near(crop.image.h, r2.h), 'the picture still fills its box: it is cut to it, never spilt over it')
+
+    // chosen from the menu
+    const chooser = p.waitForEvent('filechooser')
+    await p.locator('.d-bar .bkm-trigger[aria-label="Shapes"]').click()
+    await p.getByRole('menuitem', { name: 'Image…' }).click()
+    const fc = await chooser
+    const gif = Buffer.from('R0lGODlhAQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs=', 'base64')
+    await fc.setFiles([{ name: 'dot.gif', mimeType: 'image/gif', buffer: gif }])
+    await until(p, 7)
+    const g = (await pictures())[6]
+    const gk = 'sha256-' + (await import('node:crypto')).createHash('sha256').update(gif).digest('hex')
+    ok(fc.isMultiple() && g.src === gk && await p.evaluate((k) => window.bento.doc.assets[k].startsWith('data:image/gif;base64,'), gk), 'Shapes → Image… chooses files; a small GIF is kept byte for byte')
+
+    // the SVG export holds every picture whole and refers to nothing outside it
+    const out = await p.evaluate(() => window.bento.exportSvg())
+    const hrefs = [...out.matchAll(/<image href="([^"]*)"/g)].map((m) => m[1])
+    ok(hrefs.length === 7 && hrefs.every((h) => /^data:image\/(png|gif|webp|jpeg);base64,/.test(h)) && !/blob:|https?:\/\/(?!www\.w3\.org\/2000\/svg")/.test(out),
+      `the SVG export draws all ${hrefs.length} pictures from data: URLs, and has no blob: or outside address`)
+
+    // copied into another drawing: the pictures come with their items
+    await p.evaluate(() => window.bento.select([window.bento.store.page.shapes.find((s) => s.kind === 'image').id]))
+    const clip = await p.evaluate(() => window.bento.canvas.copyText())
+    const other = await fresh()
+    await other.p.evaluate(() => { window.__made = [] })
+    await paste(other.p, [], clip)
+    await until(other.p, 1)
+    const op = (await pictures(other.p))[0]
+    const got = await shown(other.p, op.id)
+    ok(op.src === a.key && (await assets(other.p)).includes(a.key) && got?.image && /^blob:/.test(got.href), 'copied and pasted into another drawing, a picture brings its bytes, and is drawn there')
+    const forged = JSON.parse(clip)
+    forged.assets = { [a.key]: await p.evaluate((k) => window.bento.doc.assets[k], b.key) }
+    const o2 = await fresh()
+    await paste(o2.p, [], JSON.stringify(forged))
+    await until(o2.p, 1)
+    ok((await assets(o2.p)).length === 0 && (await shown(o2.p, (await pictures(o2.p))[0].id)).image === null, 'a paste whose bytes do not hash to their key brings no picture: the item shows an empty frame')
+    await other.ctx.close()
+    await o2.ctx.close()
+
+    // saved and opened again: every picture is there and drawn; what nothing names is not saved
+    await p.evaluate(([orphan]) => { window.bento.doc.assets[orphan.k] = orphan.v }, [{ k: `sha256-${'0'.repeat(64)}`, v: await p.evaluate((k) => window.bento.doc.assets[k], c.key) }])
+    const deleted = (await pictures())[3]
+    await p.evaluate((id) => { window.bento.select([id]); window.bento.canvas.deleteSelection() }, deleted.id)
+    const file = join(dir, 'pictures.bento.html')
+    writeFileSync(file, await p.evaluate(() => window.bento.file()))
+    const saved = JSON.parse(blockOf(readFileSync(file, 'utf8')))
+    ok(!saved.assets[`sha256-${'0'.repeat(64)}`] && saved.assets[c.key], 'a save drops a picture nothing names, and keeps one a deleted item that undo can bring back names')
+    const re = await fresh(pathToFileURL(file).href)
+    await frames(re.p)
+    await re.p.evaluate(() => window.bento.fit())
+    await frames(re.p)
+    const back = await pictures(re.p)
+    const drawn = []
+    for (const s of back) drawn.push(await shown(re.p, s.id))
+    const z = await re.p.evaluate(() => window.bento.canvas.cam.z)
+    ok(back.length === 6 && back.every((s, i) => drawn[i]?.image && /^blob:/.test(drawn[i].href) && near(drawn[i].image.w, s.w * z, 1) && near(drawn[i].image.h, s.h * z, 1)),
+      `opened again, all ${back.length} pictures are there and drawn at their size (${JSON.stringify(drawn.map((d) => d && [Math.round(d.image?.w ?? 0), Math.round(d.image?.h ?? 0)]))})`)
+    const decoded = await re.p.evaluate(() => Promise.all([...document.querySelectorAll('.d-world image')].map((im) => new Promise((r) => {
+      const i = new Image(); i.onload = () => r(i.naturalWidth > 0); i.onerror = () => r(false); i.src = im.getAttribute('href')
+    }))))
+    ok(decoded.length === 6 && decoded.every(Boolean), 'and every one of them decodes')
+    await re.ctx.close()
+
+    // hostile pictures in a file: nothing dangerous is drawn, no handler, nothing asked of the network
+    const bad = await p.evaluate(() => {
+      const d = JSON.parse(window.bento.serialize())
+      const k = (c) => 'sha256-' + c.repeat(64)
+      const pic = (id, src, x) => ({ id, kind: 'image', x, y: 0, w: 100, h: 80, src })
+      d.assets = {
+        [k('a')]: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" onload="parent.__pwned=6"><script>parent.__pwned=7</script></svg>'),
+        [k('b')]: 'data:text/html;base64,' + btoa('<script>parent.__pwned=8</script>'),
+        [k('c')]: 'https://example.com/tracker.png',
+        [k('d')]: 'javascript:parent.__pwned=9',
+        [k('e')]: 'data:image/png;base64,iVBORw0KGgo="onload="parent.__pwned=10',
+      }
+      d.pages = [{ id: 'p-1', name: 'P', shapes: [
+        pic('j', 'javascript:parent.__pwned=11', 0), pic('h', 'http://example.com/a.png', 120), pic('q', `${k('a')}"onload="parent.__pwned=12`, 240),
+        pic('a', k('a'), 360), pic('b', k('b'), 480), pic('c', k('c'), 600), pic('d', k('d'), 720), pic('e', k('e'), 840),
+      ] }]
+      window.bento.loadDoc(JSON.stringify(d))
+      return d.pages[0].shapes.length
+    })
+    await frames(p)
+    await p.evaluate(() => window.bento.fit())
+    await frames(p)
+    await p.waitForTimeout(300)
+    const scan = await p.evaluate(() => {
+      const all = [...document.querySelectorAll('.d-world *')]
+      return {
+        nodes: document.querySelectorAll('.d-world .d-item').length,
+        images: all.filter((n) => n.localName === 'image').length,
+        handlers: all.flatMap((n) => [...n.attributes]).filter((a) => /^on/i.test(a.name)).length,
+        hrefs: all.flatMap((n) => [...n.attributes]).filter((a) => /href|src/i.test(a.name)).length,
+        foreign: all.filter((n) => !['svg', 'g', 'path', 'rect', 'text', 'tspan', 'image'].includes(n.localName)).map((n) => n.localName),
+        pwned: window.__pwned,
+      }
+    })
+    const exp = await p.evaluate(() => window.bento.exportSvg())
+    ok(bad === 8 && scan.nodes === 8 && scan.images === 0 && scan.hrefs === 0 && scan.handlers === 0 && scan.foreign.length === 0 && scan.pwned === undefined && !/<image|javascript:|text\/html|svg\+xml|example\.com/.test(exp),
+      `8 hostile pictures (javascript:, http:, a quote, SVG, HTML, an address and a broken PNG as assets) draw empty frames: no image, href, handler or script, here or in the export (${JSON.stringify(scan)})`)
+
+    ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
     await ctx.close()
   }
 } finally {

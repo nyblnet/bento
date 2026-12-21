@@ -11,6 +11,14 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Image": "圖片",
+  "Image…": "圖片…",
+  "PNG, JPEG, WebP, GIF or SVG; paste or drop one too": "PNG、JPEG、WebP、GIF 或 SVG；也可以貼上或拖放",
+  "That file is not a picture bento/draw can add. PNG, JPEG, WebP, GIF and SVG work.": "該檔案不是 bento/draw 可以加入的圖片。支援 PNG、JPEG、WebP、GIF 和 SVG。",
+  "That picture is too large to add, even made smaller. Nothing was changed.": "該圖片即使縮小後仍然太大。未做任何變更。",
+  "That picture could not be read. Nothing was changed.": "無法讀取該圖片。未做任何變更。",
+  "A large picture was made smaller, to {px} px on its longest side.": "一張較大的圖片已縮小，最長邊為 {px} px。",
+  "The pictures in this drawing now take {size} MB. A file this large is slow to open and to send.": "此繪圖中的圖片現在共佔 {size} MB。這麼大的檔案開啟和傳送都會很慢。",
   " (downloads a copy)": "（會下載一份副本）",
   "(no text)": "（無文字）",
   "About bento/draw": "關於 bento/draw",

@@ -144,6 +144,17 @@ export class Store {
   get undoDepth(): number { return this.undoStack.length }
   get undoBytes(): number { return this.bytes }
 
+  /** Every item JSON undo and redo could bring back, handed to `fn` one at a
+   *  time: what a save asks before it drops a picture nothing names
+   *  (images.ts pruneAssets), so ⌘Z after a save still finds it. */
+  eachInHistory(fn: (json: string) => void): void {
+    for (const step of [...this.undoStack, ...this.redoStack]) {
+      if (step.t === 'items') {
+        for (const side of [step.before, step.after]) for (const v of Object.values(side)) if (v) fn(v)
+      } else for (const p of step.stash.values()) fn(JSON.stringify(p.shapes))
+    }
+  }
+
   // ───────────────────────────────────────────────────────────── changes
 
   private shadowOf(page: Page): Map<string, string> {

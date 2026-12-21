@@ -103,3 +103,13 @@ runs:
       # key and the catalogue file it belongs in.
       shell: bento-step {0}
       run: node scripts/test-draw-i18n.ts
+
+    - name: Draw pictures rig
+      # A picture is the one thing in a drawing written into an href. Only a
+      # checked raster data: URL may be drawn, a src only names an asset by
+      # the hash of its bytes, a pasted picture must hash to its key, and a
+      # save drops only what nothing and no undo step names. If this goes
+      # red, a file or a paste can make the reader fetch an address or run
+      # an SVG, or a save can lose a picture somebody can still undo back.
+      shell: bento-step {0}
+      run: node scripts/test-draw-images.ts

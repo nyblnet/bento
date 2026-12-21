@@ -36,6 +36,8 @@ import { starterDoc } from './starter.ts'
 import { savedNow, wireAutosave } from './autosave.ts'
 import { buildDrawPreview } from './preview.ts'
 import { ImportError, readDrawio, type Imported, type Lost } from './io/drawio.ts'
+import { insertImages, isPictureFile } from './imagein.ts'
+import { adoptAssets, keysIn, pruneAssets } from './images.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -92,6 +94,7 @@ const ICON = {
   save: icon('<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>'),
   tools: icon('<path d="M4 20l1.2-4.2L16.5 4.5l3 3L8.2 18.8z"/><path d="M14 7l3 3"/>'),
   style: icon('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>'),
+  image: icon('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5L5 20"/>'),
   mark: '<svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><rect x="3" y="3" width="26" height="26" rx="7" fill="currentColor"/><path d="M10 21h5v-10h7" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="10" cy="21" r="2.4" fill="#fff"/><circle cx="22" cy="11" r="2.4" fill="#fff"/></svg>',
 }
 
@@ -302,6 +305,10 @@ function mount(doc: DrawDoc, repaired: string[]): void {
           if (g.childElementCount) list.append(el('div', 'd-caption', t(title)), g)
         }
         none.textContent = list.childElementCount ? '' : t('No shape matches.')
+        // the picture row stays out of a search that is not for it
+        const forPic = want.every((w) => plain([t('Image'), 'image picture photo screenshot'].join(' ')).includes(w))
+        if (forPic) menu.append(pic)
+        else pic.remove()
       }
       find.addEventListener('input', paint)
       find.addEventListener('keydown', (e) => {
@@ -309,6 +316,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
         // these move the caret here, and the menu must not take them
         if (e.key === 'Home' || e.key === 'End') e.stopPropagation()
       })
+      // a picture comes from a file: its row sits under the shapes
+      const pic = shapesMenu.item(t('Image…'), () => pickImages(), { icon: ICON.image })
+      pic.classList.add('d-pic')
       menu.append(find, list, none)
       paint()
       // a touch screen would answer with its keyboard, over the shapes
@@ -377,6 +387,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     fill: () => {
       more.item(t('Save a copy…'), () => void save(true))
       more.separator()
+      more.item(t('Image…'), () => pickImages(), { off: store.readOnly, hint: t('PNG, JPEG, WebP, GIF or SVG; paste or drop one too') })
       more.item(t('Export page as SVG'), () => exportSvg(false))
       more.item(t('Export selection as SVG'), () => exportSvg(true), { off: !store.selection.size })
       more.item(t('Copy the page as text'), () => void copy(describe(store.doc), t('Copied as text')))
@@ -746,6 +757,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
 
   // ── saving
   async function save(forcePicker = false): Promise<void> {
+    dropUnusedPictures()
     const rev = store.revision
     let result: Awaited<ReturnType<typeof saveFile>>
     try { result = await saveFile(store.doc, forcePicker) } catch (e) {
@@ -828,6 +840,57 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     })
     dlg.open()
   }
+
+  // ── pictures
+  /** Before a save: the pictures that no item and no undo or redo step names
+   *  are not written. Not an edit, and nothing else moves. */
+  function dropUnusedPictures(): void {
+    if (store.readOnly) return
+    const keep = new Set<string>()
+    store.eachInHistory((json) => keysIn(json, keep))
+    pruneAssets(store.doc, keep)
+  }
+
+  /** Pictures at a page point, or in the middle of what is on screen. */
+  async function addPictures(files: Blob[], at?: { x: number; y: number }): Promise<string[]> {
+    if (store.readOnly || !files.length) return []
+    const v = canvas.viewBox()
+    const got = await insertImages(store, files, at ?? { x: v.x + v.w / 2, y: v.y + v.h / 2 }, toast)
+    if (got.ids.length) canvas.root.focus({ preventScroll: true })
+    return got.ids
+  }
+
+  function pickImages(): void {
+    if (store.readOnly) return
+    const input = el('input')
+    input.type = 'file'
+    input.multiple = true
+    input.accept = 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml,.png,.jpg,.jpeg,.webp,.gif,.svg'
+    input.addEventListener('change', () => { void addPictures([...input.files ?? []]) })
+    input.click()
+  }
+
+  // a file dropped on the canvas: pictures where they fall, a draw.io file imported
+  stage.addEventListener('dragover', (e) => {
+    if (!e.dataTransfer?.types.includes('Files')) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = store.readOnly ? 'none' : 'copy'
+    if (store.readOnly) return
+    canvas.root.classList.add('d-drop')
+  })
+  stage.addEventListener('dragleave', (e) => { if (!stage.contains(e.relatedTarget as Node | null)) canvas.root.classList.remove('d-drop') })
+  stage.addEventListener('drop', (e) => {
+    canvas.root.classList.remove('d-drop')
+    // never the browser's own drop, which would open the file in this tab
+    e.preventDefault()
+    const files = [...e.dataTransfer?.files ?? []]
+    if (store.readOnly || !files.length) return
+    const drawio = files.find((f) => /\.(drawio|xml)$/i.test(f.name))
+    if (drawio) { void importDrawio(drawio); return }
+    const pics = files.filter(isPictureFile)
+    if (!pics.length) { toast(t('That file is not a picture bento/draw can add. PNG, JPEG, WebP, GIF and SVG work.')); return }
+    void addPictures(pics, canvas.toPage(e.clientX, e.clientY))
+  })
 
   // ── import
   function pickDrawio(): void {
@@ -1038,9 +1101,18 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   document.addEventListener('paste', (e) => {
     if (typing() || store.readOnly) return
     const text = e.clipboardData?.getData('text/plain') ?? ''
+    const ours = text.startsWith('{"__bento":"draw-clip"')
+    // a picture (a screenshot, an image copied from a page) comes before
+    // text, unless the text is our own items
+    const pics = ours ? [] : [...e.clipboardData?.files ?? []].filter(isPictureFile)
+    if (pics.length) { e.preventDefault(); void addPictures(pics); return }
     if (!text) return
     e.preventDefault()
-    canvas.pasteText(text)
+    if (!ours || !text.includes('"assets"')) { canvas.pasteText(text); return }
+    // another drawing's pictures come along, each one checked against its key
+    let assets: unknown
+    try { assets = (JSON.parse(text) as { assets?: unknown }).assets } catch { /* pasted as it is */ }
+    void adoptAssets(store.doc, assets).then(() => canvas.pasteText(text), () => canvas.pasteText(text))
   })
   // Leaving with unsaved work should cost a prompt: a drawing that edits
   // itself has no server-side copy to fall back on.
@@ -1062,10 +1134,12 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     save: (picker = false) => save(picker),
     serialize: () => JSON.stringify(store.doc),
     /** the whole file as a save would write it now (encrypted, if a password is set) */
-    file: () => serializeAuto(store.doc),
+    file: () => { dropUnusedPictures(); return serializeAuto(store.doc) },
     loadDoc,
     /** add a draw.io file's pages: a Blob in, what came and what was lost out (null if refused) */
     importDrawio,
+    /** add pictures (Blobs) in a row centred on a page point; returns their ids */
+    addPictures,
     /** the drawing as text: each shape and what it connects to */
     describe: () => describe(store.doc),
     /** the current page (or the selection) as a standalone SVG document */

@@ -41,6 +41,8 @@ import { routerFor } from './scene.ts'
 import { Grid } from './spatial.ts'
 import { FONT, LINE_HEIGHT, edgeMarkup, itemsBounds, labelLayout, pageSvg, shapeMarkup, type Measure } from './svg.ts'
 import { t } from './i18n.ts'
+import { AssetUrls } from './imagein.ts'
+import { assetRefs, lockAspect } from './images.ts'
 
 export type Tool = { t: 'select' } | { t: 'pan' } | { t: 'place'; kind: string } | { t: 'edge' }
 
@@ -170,6 +172,10 @@ export class Canvas {
   private clip = ''
   /** id → item for the page shown; dropped whenever the model may have moved */
   private lookup: Map<string, Item> | null = null
+  /** the pictures, as blob: URLs (imagein.ts) */
+  private urls = new AssetUrls(() => this.store.doc.assets)
+  /** the markup each shape's node holds, so a move does not set it again */
+  private drawn = new WeakMap<SVGSVGElement, string>()
 
   constructor(private store: Store, host: HTMLElement, private hooks: CanvasHooks) {
     const root = (this.root = document.createElement('div'))
@@ -335,6 +341,8 @@ export class Canvas {
     }
     const b = grow(shapeBounds(it), 4 + lookOf(it).sw)
     if (it.kind === 'frame') return { x: b.x, y: b.y - 26, w: b.w, h: b.h + 26 }
+    // a picture's caption hangs below it
+    if (it.kind === 'image' && it.text) return { x: b.x, y: b.y, w: b.w, h: b.h + 30 + (it.text.split('\n').length - 1) * 20 }
     return b
   }
 
@@ -476,7 +484,9 @@ export class Canvas {
     node.style.left = `${it.x}px`
     node.style.top = `${it.y}px`
     node.style.transform = it.rot ? `rotate(${it.rot}deg)` : ''
-    node.innerHTML = shapeMarkup(it, this.measure)
+    // svg.ts escapes every character that comes from the drawing
+    const markup = shapeMarkup(it, this.measure, this.urls.href)
+    if (this.drawn.get(node) !== markup) { node.innerHTML = markup; this.drawn.set(node, markup) }
     node.setAttribute('aria-label', `${it.text?.trim() || t('(no text)')}, ${t(kindOf(it.kind).name)}`)
   }
 
@@ -534,7 +544,10 @@ export class Canvas {
       const deep = x >= tol && x <= s.w - tol && y >= tol && y <= s.h - tol
       return inside && !deep
     }
+    // a picture is hit anywhere on it, and on its caption
+    if (s.kind === 'image' && s.text && x >= 0 && x <= s.w && y > s.h && y <= s.h + 30) return true
     if (x < -tol || x > s.w + tol || y < -tol || y > s.h + tol) return false
+    if (s.kind === 'image') return true
     const look = lookOf(s)
     if (look.fill !== 'none' && look.fill !== 'transparent') return true
     if (s.kind === 'text' || s.text) return true
@@ -969,6 +982,8 @@ export class Canvas {
       if (d.dir.includes('e')) x1 = Math.max(px, x0 + GRID)
       if (d.dir.includes('n')) y0 = Math.min(py, y1 - GRID)
       if (d.dir.includes('s')) y1 = Math.max(py, y0 + GRID)
+      // a picture keeps its proportions; Shift frees them (and crops)
+      if (o.kind === 'image' && !e.shiftKey) ({ x0, y0, x1, y1 } = lockAspect(o, d.dir, x0, y0, x1, y1, GRID))
       s.w = x1 - x0; s.h = y1 - y0
       if (rot) {
         const c = turn({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, mid, rot)
@@ -1363,7 +1378,11 @@ export class Canvas {
     for (const e of this.page.shapes) if (isEdge(e) && this.store.selection.has(e.id)) ids.add(e.id)
     const items = this.page.shapes.filter((s) => ids.has(s.id))
     if (!items.length) return ''
-    this.clip = JSON.stringify({ __bento: 'draw-clip', v: 1, items })
+    // the pictures travel with their items, so they paste into another drawing
+    const all = this.store.doc.assets
+    const assets: Record<string, string> = {}
+    if (all) for (const k of assetRefs(items)) if (Object.hasOwn(all, k)) assets[k] = all[k]
+    this.clip = JSON.stringify({ __bento: 'draw-clip', v: 1, items, ...(Object.keys(assets).length ? { assets } : {}) })
     return this.clip
   }
 
@@ -1428,6 +1447,8 @@ export class Canvas {
     if (ids) for (const id of this.store.selection) ids.add(id)
     return pageSvg(this.page, (e) => this.routeOf(e), this.measure, {
       ids, bg: this.page.bg ?? null, title: `${this.store.doc.title} · ${this.page.name}`,
+      // the pictures go in whole: an exported SVG refers to nothing outside it
+      assets: (k) => { const a = this.store.doc.assets; return a && Object.hasOwn(a, k) ? a[k] : undefined },
     }).svg
   }
 

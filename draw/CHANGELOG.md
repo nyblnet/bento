@@ -103,5 +103,16 @@ The first slice: one person, one file, diagrams and a whiteboard.
   draw its connectors differently.
 - **A drawing from a newer version cannot replace the open one.** Replace from
   JSON now refuses it, with a reason. Opened as a file, it can be viewed.
+- **Pictures.** Paste a screenshot, drop image files on the canvas (they
+  land where you drop them, side by side), or choose Shapes → Image…. PNG,
+  JPEG, WebP and GIF are kept inside the file; an SVG is cleaned and kept as
+  a PNG drawn from it, so nothing in it can run. A picture longer than
+  2,048 px is made smaller, and you are told; one too large even then is
+  refused. The same picture added twice is kept once. Resizing keeps a
+  picture's proportions, and Shift frees them, cropping it. Double-click to
+  give it a caption. Pictures travel with a copy into another drawing, are
+  in the SVG export, and are shown as empty frames in the still for file
+  managers. A save leaves out pictures nothing uses. Dropping a draw.io file
+  on the canvas imports it.
 - **Not in this version.** No live collaboration, and no importer but
   draw.io's.

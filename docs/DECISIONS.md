@@ -18677,3 +18677,34 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/draw: pictures are content-keyed assets, and only rasters are kept
+
+Provisional (recommended) until bento/draw's first release. Additive to
+format version 1: an older build draws a picture as a rectangle and keeps it.
+
+- **An item of kind `image` names an asset; it never holds an address.**
+  `src` is a key of the doc-level `assets` map. A `src` that is not a key is
+  removed when the file is read (a repair, reported), and `svg.ts` checks
+  again before drawing.
+- **The key is `sha256-` and the hex SHA-256 of the bytes kept.** The same
+  picture is kept once, and two copies adding it at the same time write the
+  same key with the same value, so the map merges per key without a
+  conflict when sync is wired. A picture that arrives with a paste is taken
+  only when its bytes hash to its key, and never replaces one already kept.
+- **Only PNG, JPEG, WebP and GIF are kept, as base64 `data:` URLs whose first
+  bytes match their type, at most 8 MB each.** SVG is never kept: it is
+  cleaned by `kernel/src/svgsafe.ts` and kept as a PNG drawn from it through
+  an `<img>`. Pictures are downscaled to 2,048 px on insert.
+- **Pruned on save only.** A save drops `sha256-` assets that no item and no
+  undo or redo step names, so ⌘Z after a save still finds the picture. Keys
+  of any other form are a later build's and are never dropped.
+- **A picture covers its box and is cut to it** (`preserveAspectRatio`
+  `xMidYMid slice`): resizing out of proportion (Shift) crops, it never
+  stretches. Its label is a caption under it.
+- **The one `href` svg.ts writes** is a picture's: a checked raster `data:`
+  URL, or on the canvas only a `blob:` URL the page minted from one. The
+  file's still draws pictures as empty frames.
+
+Guarded by `scripts/test-draw-images.ts` and section Z of
+`scripts/test-draw-editor-browser.mjs`.

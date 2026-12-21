@@ -11,6 +11,14 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Image": "画像",
+  "Image…": "画像…",
+  "PNG, JPEG, WebP, GIF or SVG; paste or drop one too": "PNG、JPEG、WebP、GIF、SVG。貼り付けやドロップでも追加できます",
+  "That file is not a picture bento/draw can add. PNG, JPEG, WebP, GIF and SVG work.": "このファイルは bento/draw で追加できる画像ではありません。PNG、JPEG、WebP、GIF、SVG に対応しています。",
+  "That picture is too large to add, even made smaller. Nothing was changed.": "この画像は縮小しても大きすぎます。何も変更されていません。",
+  "That picture could not be read. Nothing was changed.": "この画像を読み込めませんでした。何も変更されていません。",
+  "A large picture was made smaller, to {px} px on its longest side.": "大きな画像を長辺 {px} px に縮小しました。",
+  "The pictures in this drawing now take {size} MB. A file this large is slow to open and to send.": "この図の画像は合計 {size} MB になりました。これほど大きなファイルは開くのも送るのも遅くなります。",
   " (downloads a copy)": " (コピーをダウンロードします)",
   "(no text)": "(テキストなし)",
   "About bento/draw": "bento/draw について",

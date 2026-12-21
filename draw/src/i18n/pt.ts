@@ -11,6 +11,14 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "Image": "Imagem",
+  "Image…": "Imagem…",
+  "PNG, JPEG, WebP, GIF or SVG; paste or drop one too": "PNG, JPEG, WebP, GIF ou SVG; também pode colar ou largar uma",
+  "That file is not a picture bento/draw can add. PNG, JPEG, WebP, GIF and SVG work.": "Esse ficheiro não é uma imagem que o bento/draw possa adicionar. PNG, JPEG, WebP, GIF e SVG funcionam.",
+  "That picture is too large to add, even made smaller. Nothing was changed.": "Essa imagem é demasiado grande, mesmo reduzida. Nada foi alterado.",
+  "That picture could not be read. Nothing was changed.": "Não foi possível ler essa imagem. Nada foi alterado.",
+  "A large picture was made smaller, to {px} px on its longest side.": "Uma imagem grande foi reduzida para {px} px no lado mais comprido.",
+  "The pictures in this drawing now take {size} MB. A file this large is slow to open and to send.": "As imagens deste desenho ocupam agora {size} MB. Um ficheiro tão grande é lento a abrir e a enviar.",
   " (downloads a copy)": " (baixa uma cópia)",
   "(no text)": "(sem texto)",
   "About bento/draw": "Sobre o bento/draw",
