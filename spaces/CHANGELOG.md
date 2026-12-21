@@ -32,8 +32,12 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   you can open or dismiss, once; a system notification too, but only if you
   turn that on from **Upcoming…** — nothing asks for permission on its own.
   There is no server, so reminders ring only while the file is open in a
-  browser, and the app says so where you set them. Which reminders you have
-  already seen is kept in this browser, never in the file.
+  browser, and the app says so where you set them. A reminder missed while the
+  file was closed rings when you next open it, if that is within a week; older
+  ones stay in the file as dates but do not ring, so a file someone mails you
+  does not greet you with its whole past. Which reminders you have already
+  seen is kept in this browser, never in the file. Left open overnight, the
+  chips relabel themselves: yesterday's **Tomorrow** reads **Today**.
 
   **Upcoming.** Today's journal entry lists what is due and coming up this
   week, every journal entry lists the lines anywhere in the space that mention

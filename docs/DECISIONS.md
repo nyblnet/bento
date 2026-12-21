@@ -18705,7 +18705,9 @@ and its mutant rig.
 - **Reminders ring only while the file is open**, and the UI says so; there is no server and none is implied.
   The record of which reminders a reader has seen is reader-local (`localStorage`, keyed by `docId`), never in
   the file. A system notification needs a permission granted from an explicit click in Upcoming; nothing
-  prompts on load.
+  prompts on load. A reminder this reader has not seen rings on open only if it came due within the last
+  seven days (`RING_WINDOW_MS`, the same week Upcoming lists): a mailed or year-old file must not ring its
+  whole past at once.
 - **Markdown.** A date exports as `[[YYYY-MM-DD]]` (the journal entry's own title, and Obsidian's daily note),
   then the time, with `⏰` before a reminder; a person stays `@Name`. Importing `[[YYYY-MM-DD]]` stays a page
   link (or the literal wikilink), never a guessed date mention.

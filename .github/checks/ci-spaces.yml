@@ -67,6 +67,10 @@ jobs:
         # pick is one ⌘Z; "meet me @ home" loses no words; a date opens its
         # journal entry, made on that click; a reminder rings once on a mocked
         # clock (page.clock) and nothing asks for notification permission.
+        # Also: a pick still replaces its @ after the blur's #tag settle or a
+        # repaint replaced the line; AltGr (Ctrl+Alt) @ opens the picker; ⏎ on
+        # a chip in reading view opens it and edits nothing; a file left open
+        # past midnight relabels its chips.
         run: node scripts/test-spaces-mentions-browser.mjs
       - name: An encrypted space opens (one password gate, no loader failure)
         run: node scripts/test-spaces-encrypted-browser.mjs

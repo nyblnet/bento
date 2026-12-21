@@ -1196,11 +1196,6 @@ export class Editor {
     this.openJournal(stepDay(String(cur.journal), n))
   }
 
-  /**
-   * The narrow contract src/templateui.ts gets — the store operations it
-   * needs, and nothing else. Rebuilt on every read so `page` is never a stale
-   * reference to a page that has since been deleted.
-   */
   /** What the @-mention module may do, and nothing else (atmentionui.ts). */
   private get atHost(): AtHost {
     const s = this.store
@@ -1228,6 +1223,11 @@ export class Editor {
     }
   }
 
+  /**
+   * The narrow contract src/templateui.ts gets — the store operations it
+   * needs, and nothing else. Rebuilt on every read so `page` is never a stale
+   * reference to a page that has since been deleted.
+   */
   private get templateHost(): TemplateHost {
     const s = this.store
     return {
@@ -3863,7 +3863,9 @@ export class Editor {
     }
     // `@` — a date, a person or a page (atmentionui.ts). Asked BEFORE the
     // character lands; the picker opens a turn later, once it has.
-    if (e.key === '@' && !mod && this.at.wantsPicker(b.type)) {
+    // `|| altKey`: on Windows AltGr IS Ctrl+Alt, and AltGr is how @ is typed
+    // on the German, French, Spanish, Italian and Portuguese layouts.
+    if (e.key === '@' && (!mod || e.altKey) && this.at.wantsPicker(b.type)) {
       setTimeout(() => this.at.openPicker(cur.id, cur.host), 0)
       return
     }

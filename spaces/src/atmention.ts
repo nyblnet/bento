@@ -569,6 +569,21 @@ const NAME_OK = (n: string): boolean =>
   n.length >= 1 && n.length <= 64 && !/[@#\n\r\t<>]/.test(n) && !/^\d+$/.test(n) && !n.startsWith(' ') && !n.endsWith(' ')
 
 /**
+ * A presence colour, or '' when it is not a plain one.
+ *
+ * A peer's colour is whatever their copy announced — the kernel passes any
+ * string through — and the chip assigns it to `style.background`. Only `#hex`,
+ * `rgb()` and `hsl()` with no nested parentheses get through, so a peer can
+ * never choose a `url(…)` this reader's browser would fetch.
+ */
+export function safeColor(c: unknown): string {
+  return typeof c === 'string' && /^(#[0-9a-f]{3,8}|(rgb|hsl)a?\([0-9.,%\s/a-z-]{1,60}\))$/i.test(c) ? c : ''
+}
+
+/** At most this many known people — far more than any team, few enough to scan. */
+export const MAX_PEOPLE = 400
+
+/**
  * The people a space knows, derived and never stored: every value of a person
  * field, every comment author, and whoever the caller adds (the reader's own
  * name, people live in the session). Deduplicated case-insensitively, first
@@ -578,7 +593,9 @@ export function knownPeople(doc: SpacesDoc, extra: readonly string[] = []): stri
   const out: string[] = []
   const seen = new Set<string>()
   const add = (raw: unknown) => {
-    if (typeof raw !== 'string') return
+    // bounded: every `@` in a line is tried against every name, and comment
+    // authors come from the file
+    if (typeof raw !== 'string' || out.length >= MAX_PEOPLE) return
     const n = raw.trim().replace(/\s+/g, ' ')
     if (!NAME_OK(n)) return
     const k = n.toLowerCase()
@@ -684,9 +701,22 @@ export function upcoming(doc: SpacesDoc, now: Date = new Date(), days = 14): Upc
   return { due, soon }
 }
 
-/** Reminders that have come due and this reader has not been shown. */
+/** How far back a reminder this reader has not seen still rings: the week Upcoming lists. */
+export const RING_WINDOW_MS = 7 * 86400000
+
+/**
+ * Reminders that have come due and this reader has not been shown.
+ *
+ * Only those due within RING_WINDOW_MS: a file mailed to you, or one you open
+ * after a year, must not greet you with every reminder it ever held. Older
+ * ones are still in the file and still read as dates; they just do not ring.
+ */
 export function dueReminders(doc: SpacesDoc, now: number, fired: ReadonlySet<string>): DatedMention[] {
-  return datedMentions(doc).filter((m) => m.when.remind && dueAt(m.when) <= now && !fired.has(m.key))
+  return datedMentions(doc).filter((m) => {
+    if (!m.when.remind || fired.has(m.key)) return false
+    const at = dueAt(m.when)
+    return at <= now && now - at <= RING_WINDOW_MS
+  })
 }
 
 /** The next instant a reminder rings, after `now`, or undefined. */

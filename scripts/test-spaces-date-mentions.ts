@@ -27,6 +27,7 @@
 import {
   tokenOf, scanDates, scanPeople, scanMentions, parseWhen, relLabel, absLabel, dueAt, dayDiff, weekday,
   knownPeople, datedMentions, upcoming, dueReminders, nextDue, pagesForPerson, mentionsForMd, REMIND, type When,
+  safeColor, MAX_PEOPLE,
 } from '../spaces/src/atmention.ts'
 import { todayISO, stepDay } from '../spaces/src/journal.ts'
 import { canonicalMarks, htmlToMd } from '../spaces/src/marks.ts'
@@ -245,8 +246,12 @@ const iso = (w: When[]): string[] => w.map((x) => x.iso)
   eq(datedMentions(two).map((m) => m.text), ['Kickoff was; retro on @2027-01-12. Notes in Welcome', 'Kickoff was @2026-12-18; retro on. Notes in Welcome'],
     'each mention\'s line keeps the OTHER tokens (the UI labels them) and a link\'s words')
   const t = NOW.getTime()
-  eq(dueReminders(doc, t, new Set()).map((m) => m.blockId), ['b1', 'b5', 'b6'], 'at 10:00, 07:00 and 09:30 have rung (and the old one)')
-  eq(dueReminders(doc, t, new Set([all[0].key])).map((m) => m.blockId), ['b5', 'b6'], 'a reminder this reader was shown does not ring again')
+  eq(dueReminders(doc, t, new Set()).map((m) => m.blockId), ['b1', 'b5'], 'at 10:00, 07:00 and 09:30 have rung')
+  ok(!dueReminders(doc, t, new Set()).some((m) => m.blockId === 'b6'),
+    'a reminder that came due seven weeks ago does not ring when the file is opened — a mailed or year-old file does not greet you with its whole past')
+  eq(dueReminders(doc, dueAt({ iso: '2026-11-01', time: '09:00' }) + 6 * 86400000, new Set()).map((m) => m.blockId), ['b6'],
+    '…while one missed by less than a week (the file was closed) still rings on the next open')
+  eq(dueReminders(doc, t, new Set([all[0].key])).map((m) => m.blockId), ['b5'], 'a reminder this reader was shown does not ring again')
   eq(nextDue(doc, t), dueAt({ iso: '2026-12-22', time: '09:00' }), 'the next to ring is tomorrow at nine')
   const u = upcoming(doc, NOW, 14)
   eq(u.due.map((m) => m.blockId), ['b1', 'b5'], 'Upcoming: what rang this week, newest first; a month-old one is not news')
@@ -276,6 +281,21 @@ const iso = (w: When[]): string[] => w.map((x) => x.iso)
   const ms = mentionsOf(doc, buildIndex(doc), 'j')
   eq(ms.map((m) => m.matched), ['2026-12-21'], 'the journal title is offered as an unlinked mention in prose, never inside a date token')
   ok(ms.every((m) => m.htmlStart > doc.pages[1].blocks[0].html!.indexOf('—')), '…and the one offered is the bare date after the dash')
+}
+
+// ---- hostile people: colours from peers, and how many names a file can hand us --------
+{
+  eq(['#e5484d', 'hsl(210 60% 50%)', 'rgb(1, 2, 3)', 'rgba(1,2,3,.5)'].map(safeColor), ['#e5484d', 'hsl(210 60% 50%)', 'rgb(1, 2, 3)', 'rgba(1,2,3,.5)'],
+    'a plain presence colour is kept')
+  eq(['url(https://x.example/t.png)', 'red;background:url(//x)', 'hsl(var(--x))', 'rgb(1,2,3) url(//x)', 'expression(alert(1))', '', 42, null].map(safeColor),
+    ['', '', '', '', '', '', '', ''], 'a peer\'s colour that is not a plain colour (url(), a nested function, a second declaration) is refused')
+  const authors = Array.from({ length: MAX_PEOPLE + 600 }, (_, i) => ({ id: `c${i}`, author: `Person ${i}`, text: 'x', at: 0 }))
+  const many = load([{ id: 'p', title: 'P', comments: authors, blocks: [{ id: 'b', type: 'p', html: 'x' }] }])
+  eq(knownPeople(many, ['Me']).length, MAX_PEOPLE, `a file with a thousand comment authors yields at most ${MAX_PEOPLE} known people`)
+  eq(knownPeople(many, ['Me'])[0], 'Me', '…and the reader\'s own name, added first, is always among them')
+  const t0 = performance.now()
+  scanPeople('@x '.repeat(20000), knownPeople(many))
+  ok(performance.now() - t0 < 2000, 'twenty thousand @ against the capped list stays bounded')
 }
 
 // ---- Markdown ----------------------------------------------------------------------

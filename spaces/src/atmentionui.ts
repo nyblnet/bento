@@ -29,7 +29,7 @@ import type { Store } from './store.ts'
 import type { Page } from './model.ts'
 import {
   type When, parseWhen, relLabel, absLabel, tokenOf, scanMentions, scanDates, knownPeople, upcoming, dueReminders,
-  pagesForPerson, dayDiff, dueAt, datedMentions, type DatedMention,
+  pagesForPerson, dayDiff, dueAt, datedMentions, safeColor, type DatedMention,
 } from './atmention.ts'
 import { journalFor, todayISO } from './journal.ts'
 import { namesOf } from './mentions.ts'
@@ -55,7 +55,8 @@ export function setPeopleSource(fn: () => Person[]): void { peopleSource = fn }
  * page, in every copy, for every reader.
  */
 export function personColor(p: Person): string {
-  return p.color || `hsl(${CARD_HUES[hashId(p.name.toLowerCase()) % CARD_HUES.length]} 55% 46%)`
+  // a peer's colour is whatever their copy announced (atmention.ts safeColor)
+  return safeColor(p.color) || `hsl(${CARD_HUES[hashId(p.name.toLowerCase()) % CARD_HUES.length]} 55% 46%)`
 }
 
 const initialOf = (name: string): string => [...(name || '?').trim()][0] ?? '?'
@@ -98,35 +99,55 @@ export interface ChipOpts { printing?: boolean; editable?: boolean }
 
 /** A date chip for a token. */
 export function dateChip(raw: string, w: When, o: ChipOpts = {}): HTMLElement {
-  const loc = dateLocale()
   const chip = document.createElement('span')
   chip.className = AT_CLASS + ' sp-at-date'
   chip.contentEditable = 'false'
   chip.dataset.at = w.iso
   chip.textContent = raw
-  const diff = dayDiff(todayISO(), w.iso)
-  if (w.remind) chip.classList.add('sp-at-remind')
-  if (diff === 0) chip.classList.add('sp-at-today')
-  else if (diff < 0) chip.classList.add('sp-at-past')
-  if (w.remind && dueAt(w) <= Date.now()) chip.classList.add('sp-at-rang')
-  const label = o.printing ? absLabel(w, loc) : relLabel(w, new Date(), loc)
-  const full = absLabel(w, loc)
-  chip.title = w.remind ? `${full} · ${t('Reminder — rings while this file is open')}` : full
   chip.setAttribute('role', 'link')
-  chip.setAttribute('aria-label', w.remind ? t('Reminder: {when}', { when: full }) : full)
   if (!o.editable) chip.tabIndex = 0
+  // print reads absolute ("Tuesday, December 22, 2026"), and stays so
+  if (o.printing) chip.dataset.abs = '1'
   try {
     const root = chip.attachShadow({ mode: 'open' })
     styleChip(root)
-    const ico = document.createElement('span')
-    ico.className = 'i'
-    ico.innerHTML = w.remind ? ICONS.bell : ICONS.calendar
-    const l = document.createElement('span')
-    l.className = 'l'
-    l.textContent = label
-    root.append(ico, l)
+    root.append(el('span', 'i'), el('span', 'l'))
   } catch { /* no shadow DOM: the token shows as itself, which is still right */ }
+  paintDate(chip, w, o)
   return chip
+}
+
+/**
+ * Everything about a date chip that depends on WHEN it is read: the label,
+ * the today/past/rang classes, the hover. Separate from building it so a
+ * file left open past midnight can relabel its chips in place (refreshDates)
+ * — "Tomorrow" must not still say so the next morning.
+ */
+function paintDate(chip: HTMLElement, w: When, o: ChipOpts = {}): void {
+  const loc = dateLocale()
+  const now = new Date()
+  const diff = dayDiff(todayISO(now), w.iso)
+  chip.classList.toggle('sp-at-remind', !!w.remind)
+  chip.classList.toggle('sp-at-today', diff === 0)
+  chip.classList.toggle('sp-at-past', diff < 0)
+  chip.classList.toggle('sp-at-rang', !!w.remind && dueAt(w) <= now.getTime())
+  const full = absLabel(w, loc)
+  chip.title = w.remind ? `${full} · ${t('Reminder — rings while this file is open')}` : full
+  chip.setAttribute('aria-label', w.remind ? t('Reminder: {when}', { when: full }) : full)
+  const root = chip.shadowRoot
+  if (!root) return
+  const ico = root.querySelector<HTMLElement>('.i')
+  if (ico) ico.innerHTML = w.remind ? ICONS.bell : ICONS.calendar
+  const l = root.querySelector<HTMLElement>('.l')
+  if (l) l.textContent = o.printing ? full : relLabel(w, now, loc)
+}
+
+/** Relabel every date chip on screen against the clock as it is now. */
+export function refreshDates(scope: ParentNode = document): void {
+  for (const chip of scope.querySelectorAll<HTMLElement>('.' + AT_CLASS + '.sp-at-date')) {
+    const hit = scanDates(chip.textContent ?? '')[0]
+    if (hit) paintDate(chip, hit.when, { printing: chip.dataset.abs === '1' })
+  }
 }
 
 /** A person chip — the presence dot, then the name. */
@@ -248,6 +269,10 @@ export class AtMentions {
   private peopleCache: Person[] = []
   private timer: ReturnType<typeof setInterval> | undefined
   private toast: HTMLElement | null = null
+  /** the reader's day at the last check, to relabel chips when it turns */
+  private day = ''
+  /** a picker is open: the line's blur must not redraw chips under its @ */
+  private picking = false
 
   constructor(host: AtHost) {
     this.host = host
@@ -278,19 +303,27 @@ export class AtMentions {
       e.stopPropagation()
       this.activate(chip)
     })
-    main.addEventListener('keydown', (e) => {
+    // A chip is focusable only where nothing is editable (reading view, a
+    // read-only file), and Enter on it must OPEN it. On `window`, capture
+    // phase: the editor's own keymap listens on the document in the capture
+    // phase, finds the chip's line by `[data-edit]` and treats ⏎ as "split
+    // this block" — measured in reading view, Tab to a date and ⏎ emptied the
+    // line into a new block. Window capture runs first and keeps the key.
+    window.addEventListener('keydown', (e) => {
       const chip = e.target as HTMLElement
-      if ((e.key === 'Enter' || e.key === ' ') && chip.classList?.contains(AT_CLASS)) {
+      if ((e.key === 'Enter' || e.key === ' ') && chip instanceof HTMLElement && chip.classList.contains(AT_CLASS) &&
+          main.contains(chip) && !chip.isContentEditable) {
         e.preventDefault()
+        e.stopPropagation()
         this.activate(chip)
       }
-    })
+    }, true)
     // A token typed by hand becomes a chip when the caret leaves the line —
     // the tag rule (chips settle on blur, never mid-run). `focusout` follows
     // the editor's own `blur`, so this sees the line after it is canonical.
     main.addEventListener('focusout', (e) => {
       const host = e.target as HTMLElement
-      if (host.isContentEditable && (host.dataset?.edit || host.dataset?.cell)) {
+      if (!this.picking && host.isContentEditable && (host.dataset?.edit || host.dataset?.cell)) {
         decorateAt(host, { editable: true })
       }
     })
@@ -390,9 +423,48 @@ export class AtMentions {
     // anything typed after the @ before this opened (a fast typist) seeds the filter
     const typed = text.slice(at + 1, r.startOffset)
     if (/\s/.test(typed)) return
-    const spot = { node: node as Text, start: at, end: r.startOffset }
+    // WHERE THE @ IS, AS A TEXT OFFSET INTO THE HOST — never a node reference.
+    // Opening the picker blurs the line, and the editor's blur (canonicalize,
+    // the #tag settle's normalize) replaces text nodes; so does a
+    // collaborator's edit, which repaints the page while this is open. A held
+    // node was then detached, and the pick landed at the END of a stale copy:
+    // "#urgent ship @" became "#urgent ship @@2026-12-22" (measured). An
+    // offset (DOM text equals model text — chips carry their token) survives
+    // both, and the live host is looked up again by block id.
+    const offset = (() => { const rr = document.createRange(); rr.setStart(host, 0); rr.setEnd(node, at); return rr.toString().length })()
+    const want = '@' + typed
     const anchor = r.getBoundingClientRect()
     const s = this.host.store
+    this.picking = true
+
+    /** The line as it is NOW: the same element, or its repaint. */
+    const live = (): HTMLElement | null => {
+      if (host.isConnected) return host
+      const h = document.querySelector<HTMLElement>(`[data-edit="${CSS.escape(blockId)}"]`)
+      return h?.isContentEditable ? h : null
+    }
+    /** The `@query` in `h`, if it is still where it was. */
+    const locate = (h: HTMLElement, again = true): { node: Text; at: number } | null => {
+      h.normalize()
+      const walker = document.createTreeWalker(h, NodeFilter.SHOW_TEXT)
+      let pos = 0
+      for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+        if (offset < pos + n.length) {
+          const i = offset - pos
+          if (n.data.slice(i, i + want.length) !== want) return null
+          // a repaint may have drawn "@Ada" as a chip around our @: take it apart
+          const chip = n.parentElement?.closest<HTMLElement>('.' + AT_CLASS)
+          if (chip && h.contains(chip)) {
+            if (!again) return null
+            chip.replaceWith(document.createTextNode(chip.textContent ?? ''))
+            return locate(h, false)
+          }
+          return { node: n, at: i }
+        }
+        pos += n.length
+      }
+      return null
+    }
 
     const pop = el('div', 'sp-pop sp-atpop')
     pop.setAttribute('role', 'dialog')
@@ -415,15 +487,20 @@ export class AtMentions {
     let items: Item[] = []
     let sel2 = 0
 
-    const refocus = () => {
-      host.focus()
+    const caretAt = (h: HTMLElement, place: (rr: Range) => void) => {
+      h.focus()
       const c = getSelection()
-      if (c && spot.node.isConnected) {
-        const rr = document.createRange()
-        rr.setStart(spot.node, Math.min(spot.end, spot.node.length))
-        rr.collapse(true)
-        c.removeAllRanges(); c.addRange(rr)
-      }
+      if (!c) return
+      const rr = document.createRange()
+      place(rr)
+      rr.collapse(true)
+      c.removeAllRanges(); c.addRange(rr)
+    }
+    const commitFrom = (h: HTMLElement) => {
+      s.commit(() => {
+        const blk = s.block(blockId)
+        if (blk) blk.html = sanitizeInline(readInline(h))
+      }, { structure: false })
     }
     // NOTHING TYPED IS EVER SWALLOWED. "meet me @ home" opens this picker at
     // the @, and the words after it land in the filter; when it closes without
@@ -433,54 +510,68 @@ export class AtMentions {
     const bail = (focusBack = true) => {
       if (closed) return
       closed = true
+      this.picking = false
       this.host.closeOverlay()
-      // a space at the end of a line collapses unless it is a no-break one —
-      // what the browser itself inserts when you type it there
-      const extra = find.value.slice(typed.length).replace(/ $/, '\u00a0')
-      if (extra && spot.node.isConnected && !this.host.readOnly()) {
-        spot.node.insertData(Math.min(spot.end, spot.node.length), extra)
-        spot.end += extra.length
-        s.commit(() => {
-          const blk = s.block(blockId)
-          if (blk) blk.html = readInline(host)
-        }, { structure: false })
+      const h = live()
+      if (!h) return
+      const spot = locate(h)
+      const extra = find.value.startsWith(typed) ? find.value.slice(typed.length) : ''
+      let caret: { node: Node; at: number } | null = spot ? { node: spot.node, at: spot.at + want.length } : null
+      if (extra && !this.host.readOnly()) {
+        const tail = !!spot && (h.textContent ?? '').length > offset + want.length
+        // a space at the end of a line collapses unless it is a no-break one —
+        // what the browser itself inserts when you type it there
+        const words = !tail ? extra.replace(/ $/, '\u00a0') : extra
+        if (spot) {
+          spot.node.insertData(spot.at + want.length, words)
+          caret = { node: spot.node, at: spot.at + want.length + words.length }
+        } else {
+          const tn = document.createTextNode(words)
+          h.append(tn)
+          caret = { node: tn, at: tn.length }
+        }
+        commitFrom(h)
       }
-      if (focusBack) refocus()
+      if (focusBack) {
+        const c = caret
+        caretAt(h, (rr) => { if (c && c.node.isConnected) rr.setStart(c.node, Math.min(c.at, (c.node as Text).length)); else { rr.selectNodeContents(h); rr.collapse(false) } })
+      }
     }
 
-    // Replace the `@query` in the line with `node`, then commit ONCE: one pick,
+    // Replace the `@query` in the line with `made`, then commit ONCE: one pick,
     // one undo step, one CRDT text batch.
     const insert = (made: Node) => {
       if (closed) return
       closed = true
+      this.picking = false
       this.host.closeOverlay()
-      const b = s.block(blockId)
-      if (!b || this.host.readOnly()) return
-      const gap = document.createTextNode('\u00a0')
-      if (spot.node.isConnected && spot.node.nodeValue?.[spot.start] === '@') {
+      const h = live()
+      if (!s.block(blockId) || !h || this.host.readOnly()) return
+      const spot = locate(h)
+      // what follows decides the gap: a space already there is enough, a word
+      // needs one, and the end of the line needs one that does not collapse
+      let next = ''
+      if (spot) {
+        next = (h.textContent ?? '').slice(offset + want.length, offset + want.length + 1)
         const rr = document.createRange()
-        rr.setStart(spot.node, spot.start)
-        rr.setEnd(spot.node, Math.min(spot.end, spot.node.length))
+        rr.setStart(spot.node, spot.at)
+        rr.setEnd(spot.node, spot.at + want.length)
         rr.deleteContents()
-        rr.insertNode(gap)
         rr.insertNode(made)
       } else {
-        host.append(made, gap)
+        h.append(made)
       }
-      host.normalize()
-      delete host.dataset.empty
-      s.commit(() => {
-        const blk = s.block(blockId)
-        if (blk) blk.html = sanitizeInline(readInline(host))
-      }, { structure: false })
-      host.focus()
-      const c = getSelection()
-      if (c && gap.isConnected) {
-        const rr = document.createRange()
-        rr.setStart(gap, gap.length)
-        rr.collapse(true)
-        c.removeAllRanges(); c.addRange(rr)
+      let caret: { node: Node; at: number }
+      if (/[ \u00a0]/.test(next) && made.nextSibling?.nodeType === Node.TEXT_NODE) {
+        caret = { node: made.nextSibling, at: 1 }
+      } else {
+        const gap = document.createTextNode(next ? ' ' : '\u00a0')
+        made.parentNode!.insertBefore(gap, made.nextSibling)
+        caret = { node: gap, at: 1 }
       }
+      delete h.dataset.empty
+      commitFrom(h)
+      caretAt(h, (rr) => { if (caret.node.isConnected) rr.setStart(caret.node, caret.at); else { rr.selectNodeContents(h); rr.collapse(false) } })
     }
 
     const icon = (svg: string): HTMLElement => { const i = el('span', 'sp-result-ico'); i.innerHTML = svg; return i }
@@ -638,6 +729,11 @@ export class AtMentions {
 
   /** Ring whatever has come due. Public for the rig's clock. */
   check(): void {
+    // a file left open over midnight: "Tomorrow" becomes "Today" in place,
+    // and a reminder that has rung looks it
+    const day = todayISO()
+    if (this.day !== day || document.querySelector('.sp-at-remind:not(.sp-at-rang)')) refreshDates()
+    this.day = day
     const fired = new Set([...this.fired(), ...this.firedMem])
     const due = dueReminders(this.host.store.doc, Date.now(), fired)
     if (!due.length) return
@@ -761,7 +857,9 @@ export class AtMentions {
     let soon: DatedMention[] = []
     if (iso === todayISO()) {
       const u = upcoming(doc, new Date(), 7)
-      soon = [...u.due.slice(0, 3), ...u.soon].filter((m) => m.when.iso !== iso || m.when.remind)
+      // a line already listed as mentioning today is not listed twice
+      const listed = new Set(onDay.map((m) => m.key))
+      soon = [...u.due.slice(0, 3), ...u.soon].filter((m) => !listed.has(m.key) && (m.when.iso !== iso || m.when.remind))
     }
     if (!onDay.length && !soon.length) return null
     const card = el('section', 'sp-upcoming-card')

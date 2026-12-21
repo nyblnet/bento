@@ -120,6 +120,69 @@ try {
   assert.match((await blockHtml()).replace(/&nbsp;|\u00a0/g, ' '), /meet me @ home/, 'the words typed into the picker come back into the line')
   step('"meet me @ home": the picker closes and the words stay in the line')
 
+  // ---- the @ is found again, whatever replaced the line's nodes meanwhile ---------------
+  // Opening the picker blurs the line; the editor's blur settles #tag chips
+  // (unwrap + normalize) and a collaborator's edit repaints the page. Both
+  // replace the text node the @ was typed into. Measured before the fix: the
+  // pick was appended to a detached copy and the line kept a stray @
+  // ("#urgent ship @@2026-12-22").
+  const lineHtml = (n) => page.evaluate(([id, n]) => window.bento.doc.pages.find((p) => p.id === id).blocks[n]?.html ?? '', [pageId, n])
+  const lastIdx = async () => (await page.evaluate((id) => window.bento.doc.pages.find((p) => p.id === id).blocks.length, pageId)) - 1
+  await page.locator('[data-edit]').last().click()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(150)
+  await page.keyboard.type('#urgent ship ')
+  await page.keyboard.type('@')
+  await page.waitForSelector('.sp-atpop')
+  await page.keyboard.type('tom')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.sp-atpop', { state: 'detached' })
+  await page.waitForTimeout(100)
+  let n = await lastIdx()
+  assert.equal((await lineHtml(n)).replace(/&nbsp;/g, ' '), '#urgent ship @2026-12-22 ', 'a pick in a line with a #tag replaces the @ — no stray @')
+  await page.keyboard.type('then ')
+  await page.keyboard.type('@')
+  await page.waitForSelector('.sp-atpop')
+  await page.keyboard.type('fri')
+  // a remote edit repaints the page while the picker is open (redo with
+  // nothing to redo is exactly a repaint)
+  await page.evaluate(() => window.bento.redo())
+  await page.waitForTimeout(100)
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.sp-atpop', { state: 'detached' })
+  await page.waitForTimeout(100)
+  assert.equal((await lineHtml(n)).replace(/&nbsp;/g, ' '), '#urgent ship @2026-12-22 then @2026-12-25 ', 'a pick after a repaint lands in the live line, where the @ was')
+  step('the pick replaces its @ even after the blur settled #tags or a repaint replaced the line')
+
+  // mid-line: the chip takes the @'s place and one space separates it from the next word
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(150)
+  await page.keyboard.type('Call about it')
+  for (let i = 0; i < 'about it'.length; i++) await page.keyboard.press('ArrowLeft')
+  await page.keyboard.type('@')
+  await page.waitForSelector('.sp-atpop')
+  await page.keyboard.type('tom')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.sp-atpop', { state: 'detached' })
+  await page.waitForTimeout(100)
+  n = await lastIdx()
+  assert.equal((await lineHtml(n)).replace(/&nbsp;/g, ' '), 'Call @2026-12-22 about it', 'mid-line: one space after the chip, none lost, none doubled')
+
+  // AltGr: on Windows it arrives as Ctrl+Alt, and it is how @ is typed on the
+  // de/fr/es/it/pt layouts. The keydown the browser sends, then the character.
+  await page.keyboard.press('End')
+  await page.keyboard.type(' ')
+  await page.evaluate(() => {
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: '@', code: 'KeyQ', ctrlKey: true, altKey: true, bubbles: true, cancelable: true }))
+    document.execCommand('insertText', false, '@')
+  })
+  const altgr = await page.waitForSelector('.sp-atpop', { timeout: 3000 }).then(() => true, () => false)
+  assert.ok(altgr, 'an @ typed with AltGr (Ctrl+Alt on Windows) opens the picker')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.sp-atpop', { state: 'detached' })
+  step('mid-line picks keep one space; AltGr (Ctrl+Alt) @ opens the picker')
+
   // ---- a person -----------------------------------------------------------------
   await page.locator('[data-edit]').last().click()
   await page.keyboard.press('End')
@@ -144,7 +207,8 @@ try {
   const title = await page.locator('[data-page-title]').textContent()
   assert.match(title, /December 22, 2026/, `the journal entry for the 22nd is open (${title})`)
   // and the entry shows the line that mentions its day
-  assert.equal(await page.locator('.sp-upcoming-card .sp-result').count(), 1, 'the entry lists the line that mentions its day')
+  // the three lines that @-mention the 22nd: "Ship it…", "#urgent ship…" and "Call … about it"
+  assert.equal(await page.locator('.sp-upcoming-card .sp-result').count(), 3, 'the entry lists the lines that mention its day')
   step('clicking the date opens the 22nd\'s journal entry, made on that click, listing what mentions it')
 
   // ---- a reminder rings on the (mocked) clock ------------------------------------------
@@ -183,6 +247,8 @@ try {
   await page.keyboard.press('ControlOrMeta+Shift+j')
   await page.waitForSelector('.sp-upcoming-card')
   assert.match(await page.locator('.sp-upcoming-card').textContent(), /call/, "today's entry lists the reminder")
+  const cardRows = await page.locator('.sp-upcoming-card .sp-result strong').allTextContents()
+  assert.equal(new Set(cardRows).size, cardRows.length, `today's entry lists each line once, not under both "mentioned on this day" and "Upcoming" (${JSON.stringify(cardRows)})`)
   await page.locator('.sp-jupcoming').click()
   await page.waitForSelector('.sp-upcoming')
   const up = await page.locator('.sp-upcoming').textContent()
@@ -198,8 +264,27 @@ try {
   await page.waitForTimeout(200)
   const reading = await page.evaluate(() => [...document.querySelectorAll('.sp-at')].map((c) => ({ tab: c.tabIndex, ce: c.isContentEditable, w: c.getBoundingClientRect().width })))
   assert.ok(reading.length >= 3 && reading.every((c) => c.tab === 0 && !c.ce && c.w > 10), `reading view: chips drawn, focusable (${JSON.stringify(reading)})`)
+  // ⏎ on a focused chip OPENS it, and is never the editor's "split this
+  // line": before, the document-level keymap found the chip's [data-edit]
+  // line and split it at a caret that was not there — the line went empty.
+  const linesBefore = await blockHtml()
+  await page.locator('.sp-at-date').first().focus()
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => /December 22, 2026/.test(document.querySelector('[data-page-title]')?.textContent ?? ''))
+  assert.equal(await blockHtml(), linesBefore, 'Enter on a chip in reading view leaves every line of the page as it was')
+  step('reading view draws the chips, each reachable by Tab; Enter opens one and edits nothing')
+  await page.evaluate((id) => { location.hash = '#p/' + id }, pageId)
+  await page.waitForTimeout(200)
   await page.locator('.sp-readtoggle').click()
-  step('reading view draws the chips, each reachable by Tab')
+
+  // ---- a file left open over midnight relabels its chips --------------------------------
+  await page.waitForTimeout(200)
+  const label = () => page.locator('.sp-at-date').first().evaluate((el) => el.shadowRoot?.querySelector('.l')?.textContent)
+  assert.equal(await label(), 'Tomorrow', 'on the 21st the 22nd reads Tomorrow')
+  await page.clock.fastForward('14:00:00')
+  await page.clock.runFor(20_000)
+  assert.equal(await label(), 'Today', 'past midnight the same chip, never repainted, reads Today')
+  step('a file left open past midnight relabels its date chips in place')
 
   assert.deepEqual(errors, [], 'no runtime errors')
   console.log('\nspaces @-mentions: picker, chips, storage, undo, journal, reminders — all in the built shell')
