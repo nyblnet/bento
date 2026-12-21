@@ -15,6 +15,19 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "Footnote": "Nota de rodapé",
+  "Insert footnote (⌘⌥F)": "Inserir nota de rodapé (⌘⌥F)",
+  "Footnotes": "Notas de rodapé",
+  "New footnote": "Nova nota de rodapé",
+  "Footnote {n}": "Nota de rodapé {n}",
+  "Footnote text": "Texto da nota de rodapé",
+  "Enter to save · Esc to cancel": "Enter para salvar · Esc para cancelar",
+  "Footnotes cannot be recorded as tracked changes yet. Turn off Track changes to add or edit one.": "As notas de rodapé ainda não podem ser registradas como alterações controladas. Desative Controlar alterações para adicionar ou editar uma.",
+  "Put the caret where the footnote goes first": "Coloque primeiro o cursor onde a nota de rodapé deve ficar",
+  "A footnote can only go in text": "Uma nota de rodapé só pode ficar no texto",
+  "There is already a footnote here": "Já existe uma nota de rodapé aqui",
+  "No footnotes yet. Press ⌘⌥F to add one at the caret.": "Ainda não há notas de rodapé. Pressione ⌘⌥F para adicionar uma no cursor.",
+  "(empty footnote)": "(nota de rodapé vazia)",
   " (downloads a copy)": " (baixa uma cópia)",
   "(empty paragraph)": "(parágrafo vazio)",
   "(no heading)": "(sem cabeçalho)",

@@ -4,6 +4,19 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Footnote": "脚注",
+  "Insert footnote (⌘⌥F)": "插入脚注 (⌘⌥F)",
+  "Footnotes": "脚注",
+  "New footnote": "新脚注",
+  "Footnote {n}": "脚注 {n}",
+  "Footnote text": "脚注文本",
+  "Enter to save · Esc to cancel": "按 Enter 保存 · 按 Esc 取消",
+  "Footnotes cannot be recorded as tracked changes yet. Turn off Track changes to add or edit one.": "脚注暂时无法记录为修订。请关闭“修订”后再添加或编辑脚注。",
+  "Put the caret where the footnote goes first": "请先将光标放在脚注所在的位置",
+  "A footnote can only go in text": "脚注只能放在文本中",
+  "There is already a footnote here": "此处已有脚注",
+  "No footnotes yet. Press ⌘⌥F to add one at the caret.": "还没有脚注。按 ⌘⌥F 在光标处添加。",
+  "(empty footnote)": "（空脚注）",
   " (downloads a copy)": "（下载副本）",
   "(empty paragraph)": "（空段落）",
   "(no heading)": "（无标题）",

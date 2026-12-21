@@ -4,6 +4,19 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "Footnote": "Nota al pie",
+  "Insert footnote (⌘⌥F)": "Insertar nota al pie (⌘⌥F)",
+  "Footnotes": "Notas al pie",
+  "New footnote": "Nueva nota al pie",
+  "Footnote {n}": "Nota al pie {n}",
+  "Footnote text": "Texto de la nota al pie",
+  "Enter to save · Esc to cancel": "Intro para guardar · Esc para cancelar",
+  "Footnotes cannot be recorded as tracked changes yet. Turn off Track changes to add or edit one.": "Las notas al pie aún no se pueden registrar como cambios controlados. Desactiva el Control de cambios para añadir o editar una.",
+  "Put the caret where the footnote goes first": "Coloca primero el cursor donde va la nota al pie",
+  "A footnote can only go in text": "Una nota al pie solo puede ir en el texto",
+  "There is already a footnote here": "Ya hay una nota al pie aquí",
+  "No footnotes yet. Press ⌘⌥F to add one at the caret.": "Aún no hay notas al pie. Pulsa ⌘⌥F para añadir una en el cursor.",
+  "(empty footnote)": "(nota al pie vacía)",
   " (downloads a copy)": " (descarga una copia)",
   "(empty paragraph)": "(párrafo vacío)",
   "(no heading)": "(sin encabezado)",

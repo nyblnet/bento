@@ -23,6 +23,7 @@ import './find.ts';    // find and replace — panel, ⌘F, replace all
 import './xref.ts';
 import './layout.ts';   // paragraph properties, page setup, page breaks
 import './cite.ts';       // citations, the bibliography and the BibTeX import
+import './footnote.ts';   // footnotes — insert (⌘⌥F), edit and delete; edits in notes.ts
 import './math.ts';      // mathematics: inline formulas and display equations
 
 export {};

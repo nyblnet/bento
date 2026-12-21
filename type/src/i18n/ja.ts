@@ -4,6 +4,19 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Footnote": "脚注",
+  "Insert footnote (⌘⌥F)": "脚注を挿入 (⌘⌥F)",
+  "Footnotes": "脚注",
+  "New footnote": "新しい脚注",
+  "Footnote {n}": "脚注 {n}",
+  "Footnote text": "脚注のテキスト",
+  "Enter to save · Esc to cancel": "Enter で保存 · Esc でキャンセル",
+  "Footnotes cannot be recorded as tracked changes yet. Turn off Track changes to add or edit one.": "脚注はまだ変更履歴として記録できません。脚注を追加・編集するには「変更履歴の記録」をオフにしてください。",
+  "Put the caret where the footnote goes first": "脚注を入れる位置にキャレットを置いてください",
+  "A footnote can only go in text": "脚注はテキストの中にしか置けません",
+  "There is already a footnote here": "ここにはすでに脚注があります",
+  "No footnotes yet. Press ⌘⌥F to add one at the caret.": "脚注はまだありません。⌘⌥F でキャレットの位置に追加できます。",
+  "(empty footnote)": "（空の脚注）",
   " (downloads a copy)": "（コピーをダウンロード）",
   "(empty paragraph)": "（空の段落）",
   "(no heading)": "（見出しなし）",
