@@ -74,7 +74,6 @@ export const zhHans: Catalog = {
   "Code": "代码",
   "Colour": "颜色",
   "Comment on the selected text (⌘⇧M)": "为所选文本添加批注 (⌘⇧M)",
-  "Comment on “{quote}”": "为“{quote}”添加批注",
   "Comments": "批注",
   "Comments hidden": "批注已隐藏",
   "Comments shown": "批注已显示",

@@ -74,7 +74,6 @@ export const zhHant: Catalog = {
   "Code": "程式碼",
   "Colour": "顏色",
   "Comment on the selected text (⌘⇧M)": "為所選文字新增註解 (⌘⇧M)",
-  "Comment on “{quote}”": "為「{quote}」新增註解",
   "Comments": "註解",
   "Comments hidden": "註解已隱藏",
   "Comments shown": "註解已顯示",

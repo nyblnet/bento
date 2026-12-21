@@ -74,7 +74,6 @@ export const ja: Catalog = {
   "Code": "コード",
   "Colour": "色",
   "Comment on the selected text (⌘⇧M)": "選択したテキストにコメント (⌘⇧M)",
-  "Comment on “{quote}”": "「{quote}」にコメント",
   "Comments": "コメント",
   "Comments hidden": "コメントを非表示",
   "Comments shown": "コメントを表示",

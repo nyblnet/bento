@@ -74,7 +74,6 @@ export const de: Catalog = {
   "Code": "Code",
   "Colour": "Farbe",
   "Comment on the selected text (⌘⇧M)": "Ausgewählten Text kommentieren (⌘⇧M)",
-  "Comment on “{quote}”": "„{quote}“ kommentieren",
   "Comments": "Kommentare",
   "Comments hidden": "Kommentare ausgeblendet",
   "Comments shown": "Kommentare angezeigt",

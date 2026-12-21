@@ -76,7 +76,6 @@ export const PACKED: Record<string, ReadonlyArray<string | 0>> = {
   "Comment": ["コメント","评论","留言","Comentar","Commenter","Kommentieren","Commenta","Comentar"],
   "Comment (⌘↩)": ["コメント (⌘↩)","评论 (⌘↩)","留言 (⌘↩)","Comentar (⌘↩)","Commenter (⌘↩)","Kommentieren (⌘↩)","Commenta (⌘↩)","Comentar (⌘↩)"],
   "Comment on the selected text (⌘⇧M)": ["選択したテキストにコメント (⌘⇧M)","为所选文本添加批注 (⌘⇧M)","為所選文字新增註解 (⌘⇧M)","Comentar el texto seleccionado (⌘⇧M)","Commenter le texte sélectionné (⌘⇧M)","Ausgewählten Text kommentieren (⌘⇧M)","Commenta il testo selezionato (⌘⇧M)","Comentar o texto selecionado (⌘⇧M)"],
-  "Comment on “{quote}”": ["「{quote}」にコメント","为“{quote}”添加批注","為「{quote}」新增註解","Comentar «{quote}»","Commenter « {quote} »","„{quote}“ kommentieren","Commenta «{quote}»","Comentar “{quote}”"],
   "Comments": ["コメント","批注","註解","Comentarios","Commentaires","Kommentare","Commenti","Comentários"],
   "Comments hidden": ["コメントを非表示","批注已隐藏","註解已隱藏","Comentarios ocultos","Commentaires masqués","Kommentare ausgeblendet","Commenti nascosti","Comentários ocultos"],
   "Comments shown": ["コメントを表示","批注已显示","註解已顯示","Comentarios visibles","Commentaires affichés","Kommentare angezeigt","Commenti visibili","Comentários visíveis"],

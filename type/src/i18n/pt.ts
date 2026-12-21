@@ -87,7 +87,6 @@ export const pt: Catalog = {
   "Code": "Código",
   "Colour": "Cor",
   "Comment on the selected text (⌘⇧M)": "Comentar o texto selecionado (⌘⇧M)",
-  "Comment on “{quote}”": "Comentar “{quote}”",
   "Comments": "Comentários",
   "Comments hidden": "Comentários ocultos",
   "Comments shown": "Comentários visíveis",
