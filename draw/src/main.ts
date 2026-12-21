@@ -377,19 +377,19 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   bSave.addEventListener('click', () => void save())
 
   presenter = new Presenter(store, canvas)
-  const present = (at: number | 'here' = 0): boolean => {
+  const present = (at: number | 'here' | 'page' = 'page'): boolean => {
     const ok = presenter!.start(at)
     if (!ok) toast(t('Nothing to present yet: draw something first.'))
     return ok
   }
-  const bPresent = button(PRESENT_ICON, () => t('Present (F5)'), () => present(0), () => t('Present'))
+  const bPresent = button(PRESENT_ICON, () => t('Present (F5)'), () => present(), () => t('Present'))
   // on a phone it is in More: the bar there has no room for another button
   bPresent.classList.add('dp-present')
 
   const more = createMenu('', t('More'), {
     alignEnd: true,
     fill: () => {
-      more.item(t('Present (F5)'), () => present(0))
+      more.item(t('Present (F5)'), () => present())
       more.separator()
       more.item(t('Save a copy…'), () => void save(true))
       more.separator()
@@ -1031,9 +1031,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   }
   addEventListener('keydown', (e) => {
     const mod = e.metaKey || e.ctrlKey
-    // F5 as in slides (Shift: from the frame in view); Mod+Enter where F5 is
-    // the hardware's. F5 never reloads the drawing away.
-    if (e.key === 'F5' || (mod && e.key === 'Enter' && !typing())) { e.preventDefault(); present(e.shiftKey ? 'here' : 0); return }
+    // F5 from the open page's first step (Shift: from the frame in view);
+    // Mod+Enter where F5 is the hardware's. F5 never reloads the drawing away.
+    if (e.key === 'F5' || (mod && e.key === 'Enter' && !typing())) { e.preventDefault(); present(e.shiftKey ? 'here' : 'page'); return }
     if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); if (!store.readOnly) void save(e.shiftKey); return }
     if (typing()) return
     if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) store.redo(); else store.undo(); return }
@@ -1104,8 +1104,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     },
     select: (ids: string[]) => store.select(ids),
     fit: () => canvas.fit(),
-    /** present from step `at` (0-based; 'here' = the frame in view); false if there is nothing to present */
-    present: (at: number | 'here' = 0): boolean => presenter!.start(at),
+    /** present from step `at` (0-based; 'here' = the frame in view; 'page' = the open page's first step); false if there is nothing to present */
+    present: (at: number | 'here' | 'page' = 0): boolean => presenter!.start(at),
     /** the talk under way: { step, steps, pageId, frameId, moving, laser }, or null */
     presenting: () => presenter!.state(),
     presenter,

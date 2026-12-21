@@ -79,7 +79,8 @@
 //      at the pointer in screen space, a click with it on points instead of
 //      going on, and it is in neither the drawing nor the saved file. Escape
 //      puts back the camera, page and selection exactly. A page without
-//      frames is one step, whole; Shift+F5 starts at the frame in view;
+//      frames is one step, whole; F5 on another page starts at that page's
+//      first step; Shift+F5 starts at the frame in view;
 //      Ctrl+Enter starts and ends it; F5 in the middle of a drag puts the
 //      drag back and the rest of it moves nothing; an empty drawing says why
 //      it is not presented. No request, no page error. (Chromium only.)
@@ -145,8 +146,9 @@
 //      move; ignore prefers-reduced-motion; draw the laser dot inside the
 //      canvas's world; leave out cancelDrag() in start(); in presentplan.ts
 //      sort frames by storage order or drop
-//      TITLE_ROOM -> AA goes red. (The last two also turn
-//      scripts/test-draw-present.ts red.)
+//      TITLE_ROOM; in main.ts start F5 at step 0 instead of 'page' -> AA goes
+//      red. (The two in presentplan.ts also turn scripts/test-draw-present.ts
+//      red, as does making stepOfPage return 0.)
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -1989,6 +1991,27 @@ try {
     await p.keyboard.press('Escape')
     await frames(p)
     ok((await p.evaluate(() => window.bento.store.pageId)) === 'p1', 'leaving from another page comes back to the page there was')
+
+    // F5 on another page starts at that page's first step, not the drawing's;
+    // so does Ctrl+Enter, and leaving comes back to that page
+    await p.evaluate(() => { window.bento.store.openPage('p2'); window.bento.canvas.root.focus() })
+    await frames(p)
+    await p.keyboard.press('F5')
+    await settled(p)
+    const onP2 = await state(p)
+    await p.keyboard.press('Escape')
+    await frames(p)
+    await p.locator('.d-canvas').focus()
+    await p.keyboard.press('Control+Enter')
+    await settled(p)
+    const onP2b = await state(p)
+    await p.keyboard.press('Escape')
+    await frames(p)
+    const backP2 = await p.evaluate(() => window.bento.store.pageId)
+    await p.evaluate(() => { window.bento.store.openPage('p1') })
+    await frames(p)
+    ok(onP2?.pageId === 'p2' && onP2.step === 3 && onP2b?.step === 3 && backP2 === 'p2',
+      `F5 (and Ctrl+Enter) on the second page starts at its first step, not the first page's (${JSON.stringify([onP2, onP2b?.step, backP2])})`)
 
     // Shift+F5 from the frame in view; Mod+Enter starts and ends it as well
     await p.evaluate(() => window.bento.canvas.fit({ x: 1000, y: 40, w: 600, h: 400 }))

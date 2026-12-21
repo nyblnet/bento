@@ -133,3 +133,14 @@ export function stepHere(steps: readonly Step[], doc: DrawDoc, pageId: string, m
   }
   return best >= 0 ? best : Math.max(0, first)
 }
+
+/** The step F5 starts from: the open page's first step. An empty page (it has
+ *  none) gives the first step of a later page, else the first step there is. */
+export function stepOfPage(steps: readonly Step[], doc: DrawDoc, pageId: string): number {
+  const i = steps.findIndex((s) => s.pageId === pageId)
+  if (i >= 0) return i
+  const from = doc.pages.findIndex((p) => p.id === pageId)
+  if (from < 0) return 0
+  const later = new Set(doc.pages.slice(from + 1).map((p) => p.id))
+  return Math.max(0, steps.findIndex((s) => later.has(s.pageId)))
+}

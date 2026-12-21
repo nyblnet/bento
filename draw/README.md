@@ -210,7 +210,9 @@ on one page and cuts across pages or with reduced motion.
 
 Arrows, Space, Page Up and Down, Backspace, Home and End move through it; a
 number and Enter jumps; a click goes on; on a phone a swipe goes on or back
-and a tap on the left third goes back. Shift+F5 starts at the frame in view.
+and a tap on the left third goes back. F5 (and Ctrl/⌘+Enter, the button and
+More) starts at the first step of the page that is open, so a talk can be
+picked up on page three; Shift+F5 starts at the frame in view.
 L turns on a laser pointer, drawn over the screen and never in the drawing;
 F toggles fullscreen. Escape ends it and puts back the page, camera and
 selection there were. While presenting, a layer over the canvas takes every
@@ -272,7 +274,7 @@ script or a test harness can tell at once what state the file is in:
 | `connect(from, to, extra?)` | Connect two shapes, each given as an id or `{ el, side }`. Returns the connector's id. |
 | `select(ids)` | Select the items with these ids. |
 | `fit()` | Zoom to show the whole page. |
-| `present(at = 0)` | Present from step `at` (0-based), or `'here'` for the frame in view. Already presenting, go to that step. `false` if there is nothing to present. |
+| `present(at = 0)` | Present from step `at` (0-based), `'here'` for the frame in view, or `'page'` for the open page's first step (what F5 does). Already presenting, go to that step. `false` if there is nothing to present. |
 | `presenting()` | The talk under way, `{ step, steps, pageId, frameId, moving, laser }`, or `null`. |
 | `presenter` | The presenter itself (`next()`, `prev()`, `go(i)`, `exit()`, `setLaser(on)`). Internal, and likely to change. |
 | `stats()` | `{ items, mounted, zoom }` for the current page: how many items it has and how many are in the DOM. |

@@ -26,7 +26,7 @@ import { t } from './i18n.ts'
 import { isShape, type Box } from './model.ts'
 import type { Store } from './store.ts'
 import { PAPER, Z_MAX, Z_MIN, type Canvas } from './canvas.ts'
-import { TITLE_ROOM, camAt, camFor, ease, presentSteps, stepBox, stepHere, travelMs, type Cam, type Step } from './presentplan.ts'
+import { TITLE_ROOM, camAt, camFor, ease, presentSteps, stepBox, stepHere, stepOfPage, travelMs, type Cam, type Step } from './presentplan.ts'
 
 const svgIcon = (body: string): string =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`
@@ -102,17 +102,19 @@ export class Presenter {
   }
 
   /**
-   * Present from step `at` (0-based), or from the frame in the middle of the
-   * view ('here'). Already presenting, it goes to that step. False when there
-   * is nothing to present.
+   * Present from step `at` (0-based), from the frame in the middle of the
+   * view ('here'), or from the open page's first step ('page', what F5 does).
+   * Already presenting, it goes to that step. False when there is nothing to
+   * present.
    */
-  start(at: number | 'here' = 0): boolean {
+  start(at: number | 'here' | 'page' = 0): boolean {
     if (this.active) { this.go(typeof at === 'number' ? at : this.at); return true }
     const steps = this.plan()
     if (!steps.length) return false
     const v = this.canvas.viewBox()
     const first = at === 'here'
       ? stepHere(steps, this.store.doc, this.store.pageId, { x: v.x + v.w / 2, y: v.y + v.h / 2 })
+      : at === 'page' ? stepOfPage(steps, this.store.doc, this.store.pageId)
       : Math.min(Math.max(0, Math.floor(Number.isFinite(at) ? at : 0)), steps.length - 1)
     // A gesture under way (F5 pressed mid-drag) keeps its pointer captured by
     // the canvas, so it would go on moving shapes under the talk: put back

@@ -27,8 +27,8 @@ will say so here.
   centred with its title on screen, the rest of the board veiled, and the
   camera glides from one to the next (it cuts with reduced motion, and across
   pages). Arrows, Space, Page Up and Down, Backspace, Home, End, a number and
-  Enter, a click, or a swipe on a phone move through it; Shift+F5 starts at
-  the frame in view; L is a laser pointer with a fading trail; Escape puts
+  Enter, a click, or a swipe on a phone move through it; F5 starts at the
+  open page's first step and Shift+F5 at the frame in view; L is a laser pointer with a fading trail; Escape puts
   the camera, page and selection back as they were. While presenting nothing
   can edit the drawing, and nothing about the talk is saved in the file.
 

@@ -20,11 +20,13 @@
 //           takes a bounded time.
 //   HERE    "present from here" starts at the smallest frame holding the
 //           middle of the view, else at the page's first step.
+//   PAGE    F5 starts at the open page's first step, not the drawing's; an
+//           empty page starts at a later page's first step, else the first.
 //
 // The browser half (the layer, keys, laser, read-only) is section AA of
 // scripts/test-draw-editor-browser.mjs.
 
-import { camAt, camFor, ease, framesInOrder, padFor, presentSteps, stepBox, stepHere, travelMs, TITLE_ROOM } from '../draw/src/presentplan.ts';
+import { camAt, camFor, ease, framesInOrder, padFor, presentSteps, stepBox, stepHere, stepOfPage, travelMs, TITLE_ROOM } from '../draw/src/presentplan.ts';
 import type { DrawDoc, Item, Page } from '../draw/src/model.ts';
 
 let checks = 0, failures = 0;
@@ -169,6 +171,25 @@ H('HERE');
   ok(at('two', 5000, 5000)?.frameId === 'big', 'nothing under the middle: the page\'s first step');
   ok(at('three', 0, 0)?.pageId === 'three' && !at('three', 0, 0)?.frameId, 'a page without frames: itself');
   ok(stepHere(steps, d, 'nope', { x: 0, y: 0 }) === 0, 'a page with no steps: the first step there is');
+}
+
+// ─────────────────────────────────────────────────────────────── page
+H('PAGE');
+{
+  const d = doc([
+    page('one', [F('a', 0, 0, 400, 300), F('b', 500, 0, 400, 300)]),
+    page('empty', []),
+    page('two', [F('c', 0, 0, 400, 300), F('d', 0, 500, 400, 300)]),
+    page('three', [S('s', 0, 0)]),
+  ]);
+  const steps = presentSteps(d);
+  const from = (pageId: string) => steps[stepOfPage(steps, d, pageId)];
+  ok(stepOfPage(steps, d, 'one') === 0, 'on the first page: the first step');
+  ok(from('two')?.frameId === 'c' && stepOfPage(steps, d, 'two') === 2, `on another page: that page's first frame, not the drawing's (${stepOfPage(steps, d, 'two')})`);
+  ok(from('three')?.pageId === 'three' && !from('three')?.frameId, 'on a page without frames: that page, whole');
+  ok(from('empty')?.frameId === 'c', 'on an empty page: the next page that has a step');
+  const tail = doc([page('one', [F('a', 0, 0, 400, 300)]), page('last', [])]);
+  ok(stepOfPage(presentSteps(tail), tail, 'last') === 0 && stepOfPage(presentSteps(tail), tail, 'nope') === 0, 'an empty last page, or a page that is not there: the first step there is');
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`);
