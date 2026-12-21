@@ -78,6 +78,10 @@ const RIGS = [
   { name: 'restore', file: 'scripts/test-spaces-restore.ts', tzs: TZS_TRAIL, bundle: true },
   { name: 'history', file: 'scripts/test-spaces-history.ts', bundle: true },
   { name: 'mentions', file: 'scripts/test-spaces-mentions.ts' },
+  // the command palette: its registry in node, and the palette itself driven
+  // by trusted keys on the built shell
+  { name: 'commands', file: 'scripts/test-spaces-commands.ts' },
+  { name: 'palette-browser', file: 'scripts/test-spaces-palette-browser.mjs' },
   { name: 'size',    file: 'scripts/test-spaces-size.mjs' },
   // Revision tracking has no timezone dependency; the browser rig needs the
   // built spaces shell and Playwright/Chrome (the CI browser job provides both).
