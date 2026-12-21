@@ -168,6 +168,16 @@ The first slice: one person, one file, diagrams and a whiteboard.
   in the menu). Tab still walks the shapes everywhere else, a walk passes
   through a map without adding to it, and Delete removes only the topic
   selected. Auto-layout leaves a map as it is unless you select it.
+- **Import from Excalidraw.** More ▸ Import from Excalidraw… opens a
+  `.excalidraw` drawing as a new page, beside the open ones, or puts a
+  `.excalidrawlib` library's items on the open page, side by side. Shapes
+  copied in Excalidraw can be pasted straight in. Boxes, ellipses, diamonds,
+  sticky notes, frames and free text keep their places, turns, colours and
+  words; text bound to a shape or an arrow becomes its label; arrows stay
+  attached to what they were bound to. Each import is one undo step. Pictures, freehand
+  lines, embedded pages, groups and links are left out and listed; the
+  hand-drawn font and lines are drawn in this app's own, which is said in
+  passing. Nothing in the file is run or fetched.
 - **A picture in file managers.** A saved file carries a still of its first
   page, which thumbnails and preview panes can show. It is at most about
   64 KB: a large drawing is shown without its words, or as its title. A

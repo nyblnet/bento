@@ -27,14 +27,17 @@ What this slice does not have yet, stated plainly:
   session through the relay, and a copy of the file brings somebody in.
   Pointers and the view ride in the kernel's presence selection (see
   `src/presence.ts`) until the kernel has a field for them.
-- **Two importers, draw.io's and Mermaid's, and no exporter to either.**
-  Labels become plain text; pictures, links, data fields, gradients and
-  hidden layers are left out; a shape this app does not have becomes a
-  rectangle. The app lists all of it after an import. "Replace from JSON"
-  takes a `bento/draw` document. The draw.io reader has only been tried on
-  files written by hand in draw.io's format, never yet on one saved by
-  draw.io itself. The Mermaid reader takes flowcharts only (`flowchart` and
-  `graph`); styles, classes, clicks and link styles are left out and listed.
+- **Three importers, draw.io's, Mermaid's and Excalidraw's, and no exporter
+  to any of them.** Labels become plain text; pictures, links, data fields,
+  gradients and hidden layers are left out; a shape this app does not have
+  becomes a rectangle. From Excalidraw, freehand lines, embedded pages and
+  groups are left out too, and its hand-drawn look is drawn clean. The app
+  lists all of it after an import. "Replace from JSON" takes a `bento/draw`
+  document. The draw.io and Excalidraw readers have only been tried on files
+  written by hand in their formats, never yet on one saved by draw.io or
+  Excalidraw themselves. The Mermaid reader takes flowcharts only
+  (`flowchart` and `graph`); styles, classes, clicks and link styles are left
+  out and listed.
 - **Older drawings keep their older lines.** Under rule set 1, connectors run
   through shapes and meet a turned shape at its upright outline. "Re-route
   the connectors" moves a drawing to rule set 2. Frames cannot be turned.

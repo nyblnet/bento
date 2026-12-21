@@ -121,6 +121,14 @@ runs:
       # tree, or lay one map out two ways on two machines.
       shell: bento-step {0}
       run: node scripts/test-draw-mindmap.ts
+    - name: Draw Excalidraw import rig
+      # A .excalidraw file, a library or Excalidraw's clipboard is untrusted:
+      # only known kinds, hex colours, bounded numbers and plain text may reach
+      # an item, bound arrows stay glued, what could not be carried is
+      # reported, and a hostile input is refused by count, never by time. If
+      # this goes red, an import can lose somebody's arrows or labels without
+      # saying so, or let a link or an address from the file into a drawing.
+      run: node scripts/test-draw-excalidraw.ts
 
     - name: Draw static preview rig
       # Every unencrypted save carries a still of the first page for

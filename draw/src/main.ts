@@ -54,6 +54,7 @@ import { wireMindMap, type MindUi } from './mindmap-ui.ts'
 import { insertImages, isPictureFile } from './imagein.ts'
 import { adoptAssets, assetRefs, keysIn, pruneAssets } from './images.ts'
 import { wireTemplates } from './gallery.ts'
+import { wireExcalidraw } from './excalidraw-ui.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -461,6 +462,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     { section: 'file', label: () => (isEncryptionActive() ? t('Change or remove password…') : t('Protect with a password…')), run: passwordDialog, off: ro },
     { section: 'file', label: () => t('Replace from JSON…'), run: replaceDialog, off: ro },
     { section: 'import', label: () => t('Import from draw.io…'), run: pickDrawio, off: ro, hint: () => t('Adds its pages to this drawing') },
+    { section: 'import', label: () => t('Import from Excalidraw…'), run: () => excalidraw.pick(), off: ro, hint: () => t('A drawing adds a page; a library goes on this page') },
     { section: 'import', label: () => t('Add from a picture…'), run: () => images.pick(), off: ro, hint: () => t('A PNG or SVG exported from bento/draw') },
     { section: 'insert', label: () => t('Templates…'), run: () => templates.open(), off: ro },
     { section: 'insert', label: () => t('Image…'), run: () => pickImages(), off: ro, hint: () => t('PNG, JPEG, WebP, GIF or SVG; paste or drop one too') },
@@ -978,6 +980,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   })
 
   // ── import
+  const excalidraw = wireExcalidraw(store, canvas, toast, openingView)
   function pickDrawio(): void {
     const input = el('input')
     input.type = 'file'
@@ -1235,9 +1238,11 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     const go = (): void => { canvas.cancelDrag(); canvas.pasteText(text) }
     void adoptAssets(store.doc, assets, wanted).then(go, go)
   })
+  // shapes copied in Excalidraw arrive as its clipboard JSON (excalidraw-ui.ts);
   // an SVG of ours comes back as its shapes (exportimage.ts); a Mermaid
   // flowchart is drawn, not pasted as one note per line (autolayout.ts)
   const pasteText = (text: string, at?: Pt): void => {
+    if (excalidraw.paste(text)) return
     if (looksSvg(text)) images.addSvgText(text)
     else if (looksLikeMermaid(text)) layout.importMermaid(text)
     else canvas.pasteText(text, at)
@@ -1260,6 +1265,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     if (store.readOnly || !files.length) return
     const drawio = files.find((f) => /\.(drawio|xml)$/i.test(f.name))
     if (drawio) { void importDrawio(drawio); return }
+    // an Excalidraw drawing or library (excalidraw-ui.ts), as its menu row takes it
+    const exc = files.find((f) => /\.excalidraw(lib)?$/i.test(f.name))
+    if (exc) { void excalidraw.importFile(exc, exc.name); return }
     const pics = files.filter(isPictureFile)
     if (!pics.length) { toast(t('That file is not a picture bento/draw can add. PNG, JPEG, WebP, GIF and SVG work.')); return }
     void takePictures(pics, at)
@@ -1333,6 +1341,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     },
     /** add pictures (Blobs) in a row centred on a page point; returns their ids */
     addPictures,
+    /** add a .excalidraw file's page, or a library's items on this page: a Blob in, what came and what was lost out (null if refused) */
+    importExcalidraw: (file: Blob, name?: string) => excalidraw.importFile(file, name),
     /** the drawing as text: each shape and what it connects to */
     describe: () => describe(store.doc),
     /** the current page (or the selection) as a standalone SVG document */

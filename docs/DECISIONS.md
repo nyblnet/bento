@@ -19271,3 +19271,38 @@ templates to bento/draw. What another agent could contradict:
   names two-letter sections after a comma (`DRAW_SECTIONS=JL,AD`).
 
 Guarded by `scripts/test-draw-templates.ts` and section AD of
+## 2026-12-21 — bento/draw: reading Excalidraw drawings
+
+Provisional (recommended). `draw/src/io/excalidraw.ts` follows the draw.io
+reader's rules (built from empty, nothing fetched, refused whole past a limit,
+losses listed, one undo step). What it settles beyond them:
+
+- **Where it lands.** A `.excalidraw` file is a new page beside the open ones,
+  as a draw.io file is. A `.excalidrawlib` library and Excalidraw's clipboard
+  JSON (`{"type":"excalidraw/clipboard"}`, what excalidraw.com copies) land on
+  the OPEN page, centred in the view and selected: a library item is a stencil
+  and a paste is a paste. A library's items sit side by side in one row.
+- **Only hex colours and `transparent`** come in (`#rgb`, `#rrggbb`,
+  `#rrggbbaa`, then svg.ts `safeColor` as well). A named colour or anything
+  else is the default, and counted.
+- **Ends.** A bound arrow end is glued (`el`) and keeps its drawn point as the
+  fallback. Excalidraw's `focus`/`gap` are left to the router. A `fixedPoint`
+  pins the end only on an elbow or a binding whose `mode` is `inside`: within
+  0.02 of a side's middle it is that `side`, else `at`. Excalidraw since its
+  2025 binding rework stores a `fixedPoint` on EVERY binding, and for the
+  default `orbit` mode it is only the point the line aims at (often the
+  shape's middle), so it is not kept: the router finds the outline.
+  Elbow corners are NOT kept as waypoints (both apps derive them); a curved
+  or straight line's middle points are.
+- **The look is not a loss worth a dialog.** Nearly every Excalidraw drawing
+  is hand-drawn in a hand-drawn font, so losing only that (font, roughness,
+  hatching) is said in the toast. Anything else opens the list, which then
+  names everything.
+- **Entry points.** More ▸ "Import from Excalidraw…" (no key), the paste
+  handler in main.ts (Excalidraw JSON before canvas.pasteText), and
+  `window.bento.importExcalidraw(blob, name)`. A drop of a `.excalidraw` file
+  should call that once a drop handler lands on main (two open branches add
+  one); none exists on main today. The command registry (#1224) should take
+  the menu entry as a command; it needs no key.
+
+Guarded by `scripts/test-draw-excalidraw.ts` and section AB of
