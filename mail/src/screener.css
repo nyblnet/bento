@@ -1,0 +1,50 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   bento/mail — the split inbox's tabs and the new senders' cards (screener.ts).
+   The suite's tokens only, so both themes follow. */
+
+.mv-splits {
+  display: flex; align-items: center; gap: 2px;
+  padding: 6px 10px 0; border-bottom: 1px solid var(--line);
+  overflow-x: auto; scrollbar-width: none;
+}
+.mv-splits::-webkit-scrollbar { display: none; }
+.mv-split {
+  flex: none; display: inline-flex; align-items: center; gap: 6px;
+  min-height: 30px; padding: 4px 10px 6px; margin-bottom: -1px;
+  font: inherit; font-size: 12.5px; color: var(--muted);
+  background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0;
+  cursor: pointer; white-space: nowrap;
+}
+.mv-split:hover { color: var(--ink-2); background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.mv-split[aria-selected="true"] { color: var(--ink); font-weight: 650; border-bottom-color: var(--blue); }
+.mv-split:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.mv-split-count {
+  min-width: 18px; padding: 0 5px; border-radius: 9px; line-height: 17px; text-align: center;
+  font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums;
+  color: var(--blue); background: color-mix(in srgb, var(--blue) 14%, transparent);
+}
+.mv-split-add.mv-btn { flex: none; width: 26px; min-width: 26px; min-height: 26px; margin-bottom: 3px; color: var(--muted); }
+
+.mv-side-sub { padding-inline-start: 22px; }
+
+.mv-screen-lead {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 14px; border-bottom: 1px solid var(--line);
+  font-size: 12.5px; color: var(--muted); background: var(--chrome);
+}
+.mv-screen-lead p { margin: 0; flex: 1 1 200px; }
+.mv-screen-card { grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; }
+.mv-screen-who { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.mv-screen-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; color: var(--ink); }
+.mv-screen-addr { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
+.mv-screen-acts { display: flex; align-items: center; gap: 2px; padding-inline-start: 8px; }
+.mv-screen-acts .mv-btn { min-height: 28px; }
+.mv-screen-yes.mv-btn { color: var(--good); font-weight: 650; border-color: color-mix(in srgb, var(--good) 40%, transparent); }
+.mv-screen-yes.mv-btn:hover { background: color-mix(in srgb, var(--good) 12%, transparent); }
+.mv-screen-into.mv-btn { width: 22px; min-width: 22px; color: var(--muted); }
+.mv-screen-no.mv-btn { color: var(--bad); font-weight: 650; border-color: color-mix(in srgb, var(--bad) 35%, transparent); }
+.mv-screen-no.mv-btn:hover { background: color-mix(in srgb, var(--bad) 12%, transparent); }
+.mv-screen-on { margin-top: 10px; }
+.mv-split-q { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); }
+.mv-split-note { font-size: 12.5px; color: var(--muted); }

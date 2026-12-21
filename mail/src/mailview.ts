@@ -50,6 +50,8 @@ import { announce, said } from './announce.ts';
 import { rowLabel, focusLost, paintRoving } from './mail-a11y.ts';
 import { inboxRows, snoozedRows, laterRows, onMove } from './snooze.ts';
 import { mountSnooze, snoozeMarks, sideIcon } from './mail-snooze.ts';
+import { createSplits, LIST_IDS, type ListId } from './screener.ts';
+import { classifier } from './rules.ts';
 
 export { registerMessageCard } from './mail-reader.ts';
 export type { MessageCard } from './mail-reader.ts';
@@ -59,8 +61,9 @@ const ROLE_ICON: Record<FolderRole, string> = { inbox: 'inbox', drafts: 'drafts'
 const WINDOW = 200;
 const PARSE_CACHE = 24;
 
-/** 'snoozed' and 'later' are lists made from the mail, not folders (snooze.ts). */
-type Selection = { kind: 'folder' | 'label' | 'snoozed' | 'later'; id: string };
+/** 'snoozed' and 'later' are lists made from the mail, not folders (snooze.ts);
+ *  'list' is one of the screener's virtual lists (screener.ts). */
+type Selection = { kind: 'folder' | 'label' | 'snoozed' | 'later' | 'list'; id: string };
 type Pane = 'folders' | 'list' | 'reader';
 
 export function mountMailView(root: HTMLElement, ctx: AppContext): View {
@@ -222,6 +225,23 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   rowsBox.tabIndex = -1;
   listPane.append(searchBox, listHead, rowsBox);
 
+  // the split inbox and new-sender screening (screener.ts, rules.ts)
+  const splits = createSplits({
+    ctx, list: rowsBox,
+    me: () => myAddress()?.addr ?? '',
+    tz: () => tz,
+    index: () => index,
+    inboxShown: () => !query && sel.kind === 'folder' && folderById(sel.id)?.role === 'inbox',
+    listShown: () => (!query && sel.kind === 'list' ? sel.id as ListId : null),
+    redraw: () => renderList(),
+    showList: (id) => select({ kind: 'list', id }),
+    target: () => target(),
+    stepPast: (th) => stepPast(th),
+    searchText: () => search.value.trim(),
+    reading: () => !!openMsg,
+  });
+  listPane.insertBefore(splits.strip, rowsBox);
+
   // ── reader pane
   const toolbar = el('div', 'mv-toolbar');
   const scroller = el('div', 'mv-read-scroll');
@@ -294,7 +314,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     for (const f of orderedFolders()) {
       const drafts = f.role === 'drafts';
       const b = item(icon(f.role ? ROLE_ICON[f.role] : 'folder'), folderName(f),
-        drafts ? total.get(f.id) ?? 0 : unread.get(f.id) ?? 0,
+        drafts ? total.get(f.id) ?? 0 : (unread.get(f.id) ?? 0) - (f.role === 'inbox' ? splits.heldUnread() : 0),
         !query && sel.kind === 'folder' && sel.id === f.id, () => select({ kind: 'folder', id: f.id }), !drafts);
       b.dataset.folder = f.id;
       if (f.role) b.dataset.role = f.role;
@@ -306,6 +326,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
           vb.dataset.virtual = v;
           folders.append(vb);
         }
+        // the New senders and Screened out lists sit under the inbox (screener.ts)
+        folders.append(...splits.sideItems(!query && sel.kind === 'list' ? sel.id as ListId : null));
       }
     }
 
@@ -410,12 +432,13 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       const from = prev && prev.index === index && prev.rev === bodiesRev && narrows(prev.q, q) ? prev.rows : index.threads;
       rows = from.filter((th) => th.items.some((it) => matches(q, it.msg, { folder: it.folder, labels, tz, body: bodyOf })));
       lastSearch = { q, rows, index, rev: bodiesRev };
-    } else if (sel.kind === 'label') rows = threadsLabelled(index, sel.id);
+    } else if (sel.kind === 'list') rows = splits.listRows(sel.id as ListId);
+    else if (sel.kind === 'label') rows = threadsLabelled(index, sel.id);
     else if (sel.kind === 'snoozed') rows = snoozedRows(index.threads, Date.now());
     else if (sel.kind === 'later') rows = laterRows(index.threads);
     else {
       rows = threadsIn(index, sel.id);
-      if (folderById(sel.id)?.role === 'inbox') rows = inboxRows(rows, index.threads, Date.now());
+      if (folderById(sel.id)?.role === 'inbox') rows = splits.inboxRows(inboxRows(rows, index.threads, Date.now()));
     }
     rowAt = new Map();
     rows.forEach((th, i) => rowAt.set(th.id, i));
@@ -524,6 +547,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     const now = Date.now();
     const me = myAddress()?.addr ?? '';
     const folder = currentFolder();
+    // the New senders list is cards, one per sender (screener.ts)
+    if (!query && sel.kind === 'list' && sel.id === 'new-senders') return (th) => splits.card(th);
     return (th) => rowFor(th, now, me, folder);
   }
 
@@ -553,6 +578,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
 
   function emptyState(): HTMLElement {
     if (query) return noMatches(queryText);
+    if (sel.kind === 'list') { const none = el('div', 'mv-rows-none'); none.append(...splits.empty(sel.id as ListId)); return none; }
     if (sel.kind === 'snoozed' || sel.kind === 'later') {
       const none = el('div', 'mv-rows-none');
       none.append(el('p', '', sel.kind === 'snoozed'
@@ -575,20 +601,27 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     if (!keep) limit = WINDOW;
     const f = currentFolder();
     if (query) listTitle.textContent = t('Search results');
+    else if (sel.kind === 'list') listTitle.textContent = splits.title(sel.id as ListId);
     else if (sel.kind === 'label') listTitle.textContent = store.doc.labels.find((l) => l.id === sel.id)?.name ?? t('Label');
     else if (sel.kind === 'snoozed') listTitle.textContent = t('Snoozed');
     else if (sel.kind === 'later') listTitle.textContent = t('Reply later');
     else listTitle.textContent = f ? folderName(f) : t('Mail');
     listCount.textContent = rows.length === 1 ? t('1 conversation') : t('{n} conversations', { n: count(rows.length) });
+    if (!query && sel.kind === 'list' && sel.id === 'new-senders') listCount.textContent = rows.length === 1 ? t('1 sender') : t('{n} senders', { n: count(rows.length) });
+    splits.paint();
+    const lead = !query && sel.kind === 'list' ? splits.lead(sel.id as ListId) : null;
     if (keep) {
       const to = Math.min(limit, rows.length);
+      // syncRows keeps only rows: the screener's lead goes back on top after
       syncRows(rowsBox, rows.slice(0, to), (th) => th.id, rowMaker(), dirty, (k) => !rowAt.has(k));
+      if (lead) rowsBox.prepend(lead);
       if (!rows.length) rowsBox.append(emptyState());
       else moreButton(to);
     } else {
       // read before the change, while the layout is clean: setting it forces one
       const scrolled = rowsBox.scrollTop !== 0;
       rowsBox.replaceChildren();
+      if (lead) rowsBox.append(lead);
       if (!rows.length) rowsBox.append(emptyState());
       else appendRows(0, Math.min(limit, rows.length));
       if (scrolled) rowsBox.scrollTop = 0;
@@ -652,6 +685,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
 
   function select(next: Selection) {
     sel = next;
+    if (next.kind === 'folder' && folderById(next.id)?.role === 'inbox') splits.home();
     if (query) { search.value = ''; queryText = ''; query = null; }
     cursorMsg = '';
     setPane('list');
@@ -695,6 +729,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       { label: t('Reply later (l)'), icon: 'later', run: () => ctx.commands.run('mail.later') },
       { label: t('Export .eml'), icon: 'download', tip: t('Save the message exactly as it was received'), run: () => actOnFocused('export') },
       { label: t('Show source'), icon: 'code', run: () => actOnFocused('source') },
+      { label: t('Move sender to…'), icon: 'screen', tip: t('Choose the split their mail goes to, or screen them out'), run: () => { const th = target(); if (th) splits.senderMenu(b, th); } },
     ]));
     const spacer = el('div', 'mv-tool-space');
     toolbar.replaceChildren(back, g1, g2, g3, spacer, more);
@@ -1027,7 +1062,13 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
         store.commit((doc) => {
           let inbox = doc.folders.find((f) => f.role === 'inbox');
           if (!inbox) { inbox = { id: doc.folders.some((f) => f.id === 'f-inbox') ? uid('f') : 'f-inbox', name: 'Inbox', role: 'inbox', messages: [] }; doc.folders.unshift(inbox); }
-          for (const m of res.added) inbox.messages.push(m);
+          // the file's rules label and file new mail as it arrives (rules.ts)
+          const cls = classifier(doc, { me: myAddress()?.addr ?? '', tz });
+          for (const m of res.added) {
+            const v = cls.message(m, inbox);
+            for (const l of v.labels) if (!m.labels.includes(l)) m.labels.push(l);
+            (doc.folders.find((f) => f.id === v.folder) ?? inbox).messages.push(m);
+          }
         }, t('Import'));
       }
       const said: string[] = [];
@@ -1101,7 +1142,10 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       senders = null;
       index = buildThreads(store.doc.folders);
     }
+    // the screener's verdicts are read from the document: worked out again
+    splits.reset();
     if (sel.kind === 'folder' && !folderById(sel.id)) sel = { kind: 'folder', id: store.doc.folders.find((f) => f.role === 'inbox')?.id ?? store.doc.folders[0]?.id ?? '' };
+    if (sel.kind === 'list' && !LIST_IDS.includes(sel.id as ListId)) sel = { kind: 'folder', id: store.doc.folders.find((f) => f.role === 'inbox')?.id ?? store.doc.folders[0]?.id ?? '' };
     if (sel.kind === 'label' && !store.doc.labels.some((l) => l.id === sel.id)) sel = { kind: 'folder', id: store.doc.folders.find((f) => f.role === 'inbox')?.id ?? store.doc.folders[0]?.id ?? '' };
     if (openMsg && !index.of.has(openMsg)) openMsg = '';
     if (cursorMsg && !index.of.has(cursorMsg)) cursorMsg = '';
@@ -1148,6 +1192,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     mail('mail.reply-all', 'write', () => t('Reply all'), ['a'], () => actOnFocused('replyAll')),
     mail('mail.forward', 'write', () => t('Forward'), ['f'], () => actOnFocused('forward')),
     ...snoozing.commands,
+    ...splits.commands(),
     { id: 'file.import-mail', group: 'file', label: () => t('Import mail'), run: () => { ctx.show('mail'); fileInput.click(); } },
     { id: 'file.export-mbox', group: 'file', label: () => t('Export all mail'), run: () => exportMailbox() },
   );
@@ -1174,6 +1219,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
         if (e.key === 'Escape') return closeTop();
         return false;
       }
+      if (splits.key(e)) return true;
       switch (e.key) {
         // the arrow keys scroll an open conversation; j and k always move
         case 'ArrowDown': if (openMsg) return false; moveCursor(1); return true;

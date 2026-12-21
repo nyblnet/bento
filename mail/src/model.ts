@@ -83,6 +83,37 @@ export type StoredEvent = CalEvent;
 
 export interface Calendar { id: string; name: string; color: string; tz: string; events: StoredEvent[] }
 
+/**
+ * A rule: when a message matches, what happens to it. "A rule is a query":
+ * `match.query` is search words (search.ts); `match.from` is an address or
+ * `@domain` (that domain and its subdomains). A rule whose match holds a
+ * condition this build does not know is kept and NEVER applied: it may be
+ * narrower than what this build can read. Unknown fields ride along.
+ * The engine is rules.ts.
+ */
+export interface RuleMatch { from?: string; query?: string; [k: string]: unknown }
+export interface RuleAction {
+  /** a split id: a built-in one (people, news, receipts) or one of `splits[]` */
+  split?: string;
+  label?: string;
+  folder?: string;
+  /** the screening answer for this sender */
+  screen?: 'in' | 'out';
+  [k: string]: unknown;
+}
+export interface Rule { id: string; match: RuleMatch; action: RuleAction; [k: string]: unknown }
+
+/** A split of the inbox the person made. The built-in ones (BUILTIN_SPLITS) are not stored. */
+export interface Split { id: string; name: string; [k: string]: unknown }
+
+/** Screening new senders, a mailbox behaviour. Off unless the file says on. Mail that
+ *  entered the file before `since` (ms) is from senders already let in. */
+export interface ScreeningPref { on: boolean; since: number; [k: string]: unknown }
+
+/** Split ids the app owns; a stored split may not take one. The ids are
+ *  neutral; the names shown live in i18n (screener.ts). */
+export const BUILTIN_SPLITS = ['people', 'news', 'receipts'] as const;
+
 export interface MailDoc {
   format: typeof FORMAT;
   version: number;
@@ -94,7 +125,11 @@ export interface MailDoc {
   folders: Folder[];
   labels: Label[];
   calendars: Calendar[];
-  rules: unknown[];
+  rules: Rule[];
+  /** optional: absent in files written before splits existed */
+  splits?: Split[];
+  /** optional: absent means screening is off */
+  screening?: ScreeningPref;
   templates: unknown[];
   signatures: unknown[];
   [k: string]: unknown;
@@ -527,6 +562,91 @@ function readCalendars(raw: unknown, n: Notes): Calendar[] {
   return out;
 }
 
+const SCREENS = ['in', 'out'] as const;
+
+/** One part of a rule (`match` or `action`): the known text fields kept when
+ *  they are text, unknown fields carried along. A `match` condition of
+ *  another type is KEPT as it is and not reported (`keepBad`), like a
+ *  condition this build does not know: dropping it would leave the rule wider
+ *  than its writer meant, while kept, the engine (rules.ts) never applies the
+ *  rule. A wrong action is dropped and reported: that only does less. */
+function rulePart(v: unknown, known: readonly string[], at: string, n: Notes, keepBad = false): Record<string, unknown> {
+  if (!isObj(v)) {
+    n.repaired.push(`${at} was not an object: read as empty, the rule does nothing`);
+    return {};
+  }
+  const out = unknownOf(v, known, n);
+  const bad: string[] = [];
+  for (const k of known) {
+    if (v[k] === undefined) continue;
+    if (k === 'screen') { const s = SCREENS.find((x) => x === v[k]); if (s) out[k] = s; else bad.push(k); }
+    else if (isId(v[k])) out[k] = v[k];
+    else if (keepBad) out[k] = clean(v[k], n);
+    else bad.push(k);
+  }
+  if (bad.length) n.repaired.push(`${at}: dropped ${bad.join(', ')} of the wrong type`);
+  return out;
+}
+
+/**
+ * The rules. Each needs an id (derived from its position and content when
+ * missing, so every reader derives the same one); a duplicate id is dropped.
+ * A rule with an empty or unreadable match is KEPT (it does nothing; a newer
+ * build may read it).
+ */
+function readRules(raw: unknown, n: Notes): Rule[] {
+  const KEYS = ['id', 'match', 'action'];
+  const list = listOf(raw, 'rules', n);
+  const taken = realIds(list);
+  const seen = new Set<string>();
+  const out: Rule[] = [];
+  list.forEach((r, i) => {
+    const at = `rules[${i}]`;
+    if (!isObj(r)) { n.repaired.push(`${at}: dropped, not an object`); return; }
+    let id: string;
+    if (isId(r.id)) {
+      id = r.id;
+      if (seen.has(id)) { n.repaired.push(`${at}: dropped, duplicate id ${JSON.stringify(id)}`); return; }
+    } else {
+      id = derive(`r-${i}-${hash(JSON.stringify([r.match ?? null, r.action ?? null]))}`, taken);
+      n.repaired.push(`${at}: no id, derived ${id}`);
+    }
+    seen.add(id);
+    out.push({
+      ...unknownOf(r, KEYS, n), id,
+      match: rulePart(r.match, ['from', 'query'], `${at}.match`, n, true) as RuleMatch,
+      action: rulePart(r.action, ['split', 'label', 'folder', 'screen'], `${at}.action`, n) as RuleAction,
+    });
+  });
+  return out;
+}
+
+function readSplits(raw: unknown, n: Notes): Split[] {
+  const seen = new Set<string>(BUILTIN_SPLITS);
+  const out: Split[] = [];
+  listOf(raw, 'splits', n).forEach((s, i) => {
+    if (!isObj(s)) { n.repaired.push(`splits[${i}]: dropped, not an object`); return; }
+    if (!isId(s.id)) { n.repaired.push(`splits[${i}]: dropped, no id`); return; }
+    if (seen.has(s.id)) {
+      n.repaired.push(`splits[${i}]: dropped, ${(BUILTIN_SPLITS as readonly string[]).includes(s.id) ? 'a built-in' : 'duplicate'} id ${JSON.stringify(s.id)}`);
+      return;
+    }
+    seen.add(s.id);
+    if (!isStr(s.name)) n.repaired.push(`splits[${i}]: name was not text, set to the id`);
+    out.push({ ...unknownOf(s, ['id', 'name'], n), id: s.id, name: isStr(s.name) ? s.name : s.id });
+  });
+  return out;
+}
+
+function readScreening(raw: unknown, n: Notes): ScreeningPref | undefined {
+  if (!isObj(raw)) { n.repaired.push('screening was not an object: removed, screening is off'); return undefined; }
+  const on = raw.on === true;
+  if (typeof raw.on !== 'boolean') n.repaired.push('screening.on was not true or false: read as off');
+  const okSince = typeof raw.since === 'number' && Number.isFinite(raw.since) && raw.since >= 0;
+  if (!okSince) n.repaired.push('screening.since was not a time: read as 0');
+  return { ...unknownOf(raw, ['on', 'since'], n), on, since: okSince ? raw.since as number : 0 };
+}
+
 // ───────────────────────────────────────────────────────────── the document
 
 /** A new, empty mailbox. The only path to one is an absent or empty block. */
@@ -587,7 +707,8 @@ export function parseDoc(text: string): ParseResult {
   }
 
   const KEYS = ['format', 'version', 'docId', 'title', 'created', 'modified',
-                'accounts', 'folders', 'labels', 'calendars', 'rules', 'templates', 'signatures'];
+                'accounts', 'folders', 'labels', 'calendars', 'rules', 'templates', 'signatures',
+                'splits', 'screening'];
   let doc: MailDoc;
   try {
     const created = isStr(json.created) ? json.created : (isStr(json.modified) ? json.modified : '');
@@ -602,10 +723,13 @@ export function parseDoc(text: string): ParseResult {
       folders: readFolders(json.folders, n),
       labels: readLabels(json.labels, n),
       calendars: readCalendars(json.calendars, n),
-      rules: clean(listOf(json.rules, 'rules', n), n) as unknown[],
+      rules: readRules(json.rules, n),
       templates: clean(listOf(json.templates, 'templates', n), n) as unknown[],
       signatures: clean(listOf(json.signatures, 'signatures', n), n) as unknown[],
     };
+    // optional, additive: written only once used, so an older file reads unchanged
+    if (json.splits !== undefined) doc.splits = readSplits(json.splits, n);
+    if (json.screening !== undefined) { const s = readScreening(json.screening, n); if (s) doc.screening = s; }
   } catch (e) {
     // the only throw the readers can make: recursion through hostile nesting
     if (e instanceof RangeError) return { ok: false, err: 'shape', detail: 'the document is nested too deeply to read' };
