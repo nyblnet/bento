@@ -230,6 +230,8 @@ export interface MicroStats {
   hung: number;
   /** blocks unwrapped again because their line boundaries had moved */
   reverted: number;
+  /** blocks whose verified outcome was replayed instead of measured (see `outcomes`) */
+  replayed: number;
   /** ms the pass took */
   ms: number;
 }
@@ -346,9 +348,9 @@ export function unhang(root: HTMLElement): void {
  * keep the wrappers they already have and are not touched at all, which is what
  * keeps typing free: an edit re-examines one paragraph, not the document.
  */
-export function applyOptical(host: HTMLElement, enabled: boolean): MicroStats {
+export function applyOptical(host: HTMLElement, enabled: boolean, opts: { measureAll?: boolean } = {}): MicroStats {
   const t0 = performance.now();
-  const stats: MicroStats = { blocks: 0, hung: 0, reverted: 0, ms: 0 };
+  const stats: MicroStats = { blocks: 0, hung: 0, reverted: 0, replayed: 0, ms: 0 };
   if (!enabled) {
     unhang(host);
     for (const el of Array.from(host.querySelectorAll<HTMLElement>('[data-id]'))) delete el.dataset[SIG];
@@ -360,11 +362,28 @@ export function applyOptical(host: HTMLElement, enabled: boolean): MicroStats {
     if (skippable(el)) continue;
     const font = fontOf(el);
     const cs = styleOf(el);
-    const sig = `${el.offsetWidth}|${font}|${cs.textIndent}|${cs.textAlign}|${el.textContent}`;
+    const layout = `${el.offsetWidth}|${font}|${cs.textIndent}|${cs.textAlign}`;
+    const sig = `${layout}|${el.textContent}`;
     if (el.dataset[SIG] === sig) continue;
     stats.blocks++;
     unhang(el);
-    const hung = hangBlock(el, font, cs);
+    // A block the editor re-rendered (Enter re-renders the whole flow) arrives
+    // as fresh DOM with no signature, though its layout may be exactly what was
+    // measured a moment ago. The full key is the UN-HUNG markup plus the
+    // layout inputs — marks change advance widths, so the text alone is not
+    // enough — and an identical key lays out identically, so the verified
+    // outcome is replayed instead of measured again. See replayJobs.
+    const key = `${layout}|${el.innerHTML}`;
+    const known = opts.measureAll ? undefined : outcomes.get(key);
+    let hung: { hung: number; reverted: boolean; jobs: Job[] };
+    if (known) {
+      hung = { hung: wrapJobs(el, known.jobs, docOf(el)), reverted: known.reverted, jobs: known.jobs };
+      outcomes.delete(key); outcomes.set(key, known);   // most recently used last
+      stats.replayed++;
+    } else {
+      hung = hangBlock(el, font, cs);
+      remember(key, { jobs: hung.jobs, reverted: hung.reverted });
+    }
     stats.hung += hung.hung;
     if (hung.reverted) stats.reverted++;
     el.dataset[SIG] = sig;
@@ -474,15 +493,15 @@ function blockLines(el: HTMLElement, cs: CSSStyleDeclaration): BlockLines | null
 }
 
 /** One block. Returns what it did, having already undone it if it went wrong. */
-function hangBlock(el: HTMLElement, font: string, cs: CSSStyleDeclaration): { hung: number; reverted: boolean } {
+function hangBlock(el: HTMLElement, font: string, cs: CSSStyleDeclaration): { hung: number; reverted: boolean; jobs: Job[] } {
   const m = blockLines(el, cs);
-  if (!m) return { hung: 0, reverted: false };
+  if (!m) return { hung: 0, reverted: false, jobs: [] };
   const { lines, text, runs, left, right, firstOf, lastOf } = m;
   const d = docOf(el);
 
   // What to wrap: the last character of each line that reaches the right
   // margin, and the first of each line that starts at the left one.
-  const jobs: Array<{ i: number; shift: number }> = [];
+  const jobs: Job[] = [];
   const want = (i: number, edge: Edge) => {
     const ch = text[i];
     if (!ch || !protrudes(ch, edge)) return;
@@ -494,11 +513,44 @@ function hangBlock(el: HTMLElement, font: string, cs: CSSStyleDeclaration): { hu
     if (Math.abs(lines[k].right - right) <= EDGE_TOL) want(lastOf(k), 'end');
     if (Math.abs(lines[k].left - left) <= EDGE_TOL) want(firstOf(k), 'start');
   }
-  if (!jobs.length) return { hung: 0, reverted: false };
+  if (!jobs.length) return { hung: 0, reverted: false, jobs: [] };
 
   // Wrap from the back, so an earlier job's text-node split cannot move a later
   // job's offsets out from under it.
   jobs.sort((x, y) => y.i - x.i);
+  void runs;
+  const hung = wrapJobs(el, jobs, d);
+  if (!hung) return { hung: 0, reverted: false, jobs: [] };
+
+  // ── the verification. Nothing above is trusted.
+  //
+  // Every line's first AND last character is looked up again and must still be
+  // on that line. One side alone is not enough — see boundariesHeld, which
+  // records the reflow that got through the one-sided version.
+  const after = blockLines(el, cs);
+  if (!after) { unhang(el); return { hung: 0, reverted: true, jobs: [] }; }
+  const lineAt = (i: number): number => {
+    const cy = after.centre(i);
+    if (!isFinite(cy)) return -1;
+    return after.lines.findIndex(l => cy >= l.top - 1 && cy <= l.bottom + 1);
+  };
+  const ks = lines.map((_, k) => k);
+  if (!boundariesHeld(
+        lines.map(r => r.top), after.lines.map(r => r.top),
+        ks.map(k => lineAt(lastOf(k))), ks.map(k => lineAt(firstOf(k))))) {
+    unhang(el);
+    return { hung: 0, reverted: true, jobs: [] };
+  }
+  return { hung, reverted: false, jobs };
+}
+
+/**
+ * Wrap each job's character in a hanging span, from the back (the caller sorts),
+ * and return how many were wrapped. One routine for the measured pass and the
+ * replay, so the two cannot produce different markup for the same jobs.
+ */
+function wrapJobs(el: HTMLElement, jobs: readonly Job[], d: Document): number {
+  const runs = textRuns(el);
   let hung = 0;
   for (const job of jobs) {
     const p = locate(runs, job.i);
@@ -511,28 +563,31 @@ function hangBlock(el: HTMLElement, font: string, cs: CSSStyleDeclaration): { hu
     span.style.left = `${job.shift.toFixed(2)}px`;
     try { r.surroundContents(span); hung++; } catch { /* a mark boundary: skip it */ }
   }
-  if (!hung) return { hung: 0, reverted: false };
+  return hung;
+}
 
-  // ── the verification. Nothing above is trusted.
-  //
-  // Every line's first AND last character is looked up again and must still be
-  // on that line. One side alone is not enough — see boundariesHeld, which
-  // records the reflow that got through the one-sided version.
-  const after = blockLines(el, cs);
-  if (!after) { unhang(el); return { hung: 0, reverted: true }; }
-  const lineAt = (i: number): number => {
-    const cy = after.centre(i);
-    if (!isFinite(cy)) return -1;
-    return after.lines.findIndex(l => cy >= l.top - 1 && cy <= l.bottom + 1);
-  };
-  const ks = lines.map((_, k) => k);
-  if (!boundariesHeld(
-        lines.map(r => r.top), after.lines.map(r => r.top),
-        ks.map(k => lineAt(lastOf(k))), ks.map(k => lineAt(firstOf(k))))) {
-    unhang(el);
-    return { hung: 0, reverted: true };
-  }
-  return { hung, reverted: false };
+/**
+ * Verified outcomes, by everything that decides a block's line layout.
+ *
+ * WHY A REPLAY IS SAFE. The pass's promise is that hanging never moves a line
+ * break, and hangBlock proves it by measuring before and after. The key holds
+ * every input to that measurement — the block's own markup (text, marks,
+ * atoms), its width, face, indent and alignment — so a block with an equal key
+ * lays out exactly as the one that was measured, and the verified result (the
+ * jobs that held, or a revert) is the result. What it saves is the measuring:
+ * one binary search per line, a few hundred range rects per paragraph, which
+ * on a 150-page contract was most of the time an Enter took
+ * (scripts/test-type-perf-browser.mjs).
+ *
+ * Bounded, least recently used out first, so a long session cannot grow it
+ * without limit. Never persisted: it is a cache of rendering, not document.
+ */
+type Job = { i: number; shift: number };
+const outcomes = new Map<string, { jobs: Job[]; reverted: boolean }>();
+const OUTCOMES_MAX = 6000;
+function remember(key: string, v: { jobs: Job[]; reverted: boolean }): void {
+  outcomes.set(key, v);
+  while (outcomes.size > OUTCOMES_MAX) outcomes.delete(outcomes.keys().next().value as string);
 }
 
 /** One line's ink edge, as an offset from the margin it is trying to reach. */
@@ -607,7 +662,7 @@ import type { TypeDoc } from './model.ts';
 export const opticalOn = (doc: Pick<TypeDoc, 'optical'>): boolean => doc.optical !== false;
 
 /** The last pass's numbers, for the status line and for anyone measuring. */
-export let lastPass: MicroStats = { blocks: 0, hung: 0, reverted: 0, ms: 0 };
+export let lastPass: MicroStats = { blocks: 0, hung: 0, reverted: 0, replayed: 0, ms: 0 };
 
 registerPaginated((ctx, _metrics, host) => {
   // The caret is saved and put back around the pass. Wrapping splits a text
@@ -629,7 +684,9 @@ registerReady(ctx => {
     // run a pass over an arbitrary rendered flow — the print document included,
     // which is how the cross-document path (a Range must come from the node's
     // OWN document) is checked without opening a print dialog
-    apply: (host: HTMLElement, on = true) => applyOptical(host, on),
+    // `measureAll` measures every block even where an outcome is remembered —
+    // how a rig proves a replayed pass equals a measured one
+    apply: (host: HTMLElement, on = true, measureAll = false) => applyOptical(host, on, { measureAll }),
     deviation: (host?: HTMLElement) => {
       const el = host ?? document.querySelector<HTMLElement>('.t-paper');
       if (!el) return null;

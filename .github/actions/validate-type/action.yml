@@ -74,6 +74,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-print.ts
 
+    - name: Type long-document rig
+      # The status line recounts every word on every keystroke; model.ts
+      # remembers each block's count. A remembered count must never be stale —
+      # a block edited in place (its text, or the tracked deletions in its marks
+      # array) is recounted — and must actually be remembered, so typing in a
+      # 300-page contract does not pay for every other block.
+      shell: bento-step {0}
+      run: node scripts/test-type-perf.ts
+
     - name: Type theme rig
       # Static checks so a theme cannot rot: both themes define the same
       # roles, the document surface is never themed, and no chrome rule

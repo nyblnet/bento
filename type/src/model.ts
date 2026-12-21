@@ -929,10 +929,29 @@ export const plainText = (doc: TypeDoc): string => doc.body.map(b => b.text).joi
  * reads a block as prose has the same decision to make.
  */
 export const wordCount = (doc: TypeDoc): number =>
-  doc.body.reduce((n, b) => {
-    const t = readerText(b).trim();
-    return n + (t ? t.split(/\s+/).length : 0);
-  }, 0);
+  doc.body.reduce((n, b) => n + blockWords(b), 0);
+
+/**
+ * One block's count, remembered against the block object.
+ *
+ * The status line recounts the whole document on every keystroke, and an edit
+ * touches one block, so every other block is the same object as last time.
+ * The entry is used only while what the count depends on is unchanged — the
+ * text, and where the tracked DELETIONS are (the only marks that change what a
+ * reader sees) — compared by value, so a block edited in place, marks array
+ * included, is recounted rather than misreported.
+ */
+const wordMemo = new WeakMap<Block, { text: string; dels: string; n: number }>();
+function blockWords(b: Block): number {
+  let dels = '';
+  if (b.marks) for (const m of b.marks) if (m.t === 'del') dels += `${m.from}-${m.to},`;
+  const memo = wordMemo.get(b);
+  if (memo && memo.text === b.text && memo.dels === dels) return memo.n;
+  const t = readerText(b).trim();
+  const n = t ? t.split(/\s+/).length : 0;
+  wordMemo.set(b, { text: b.text, dels, n });
+  return n;
+}
 
 /**
  * `b.text` with tracked deletions removed — the prose a reader sees.
