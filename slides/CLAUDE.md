@@ -366,7 +366,12 @@ anim, charts, i18n, sync), shared by every app.
   unless B rescued text, which keeps its readable colour. A tile's preview
   (`previewDoc`) IS the click on a copy of the whole deck — polarity and
   copies' mains are the whole deck's call, never one slide's. No format
-  fields (docs/DECISIONS.md 2026-12-21). Rigs: test-slides-themes.ts, test-slides-themes-browser.mjs.
+  fields (docs/DECISIONS.md 2026-12-21). The gallery (DOM) adds, inside the
+  same commit and on each tile's preview, `fitAfterRestyle`: text that fitted
+  and overflows after the face swap shrinks (measure.ts, ≤ 30%). The dialog
+  runs ⌘Z / ⇧⌘Z / ⌘Y on the store itself and stops them: the editor's undo
+  command waits while a `.bkd-overlay` is up.
+  Rigs: test-slides-themes.ts, test-slides-themes-browser.mjs.
 - **Comments**: `Slide.comments` threads (author/at/text/replies/resolved) —
   saved in the file, editor-only (canvas markers + thread popover via
   editor/comments.ts; never in present/print). Anchors: element id, POINT

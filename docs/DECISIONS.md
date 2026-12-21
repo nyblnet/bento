@@ -18712,3 +18712,15 @@ and its mutant rig.
   the grey it replaced. Callers pass `paletteOf(doc)` to `builtinLayouts` to get the deck's colours.
 - **Theme names are proper nouns** (Classic, Bento, Paper, Swiss, Mint, Midnight, Ember, Terminal) and are not
   translated.
+
+## 2026-12-21 — Slides theme gallery: its own undo keys; a restyle may shrink text to keep it in its box
+
+- **The theme gallery runs ⌘Z / ⇧⌘Z / ⌘Y itself** (`store.undo()`/`redo()`, then repaints its tiles) and stops
+  the event. The editor's undo command is gated on `canvasFree` (no modal up), and the kernel dialog's
+  `.bkd-overlay` is in that modal set (claude/slides-dialog-keys), so passing the key through would undo
+  nothing; passing it AND handling it would undo twice. Other dialogs that want undo-while-open do the same.
+- **A restyle may shrink text that it alone made overflow.** In the gallery's commit (one undo step, also on the
+  tile's preview), text that fitted its box before and would not after the face swap gets the largest
+  `fontSize` (2% steps, down to 70%) that fits, measured through measure.ts as `validate()` does. Text that
+  overflowed already, or would need more, is left alone. It is not undone by a later theme (a size is not a
+  theme value); ⌘Z is. `applyTheme` stays DOM-free; the fit lives in `editor/themegallery.ts`.

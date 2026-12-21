@@ -15,14 +15,16 @@
 //      and the tile reads as the deck's theme.
 //   3. ⌘Z after Done restores the deck exactly (one step); ⇧⌘Z re-applies.
 //   4. The keyboard drives it: focus starts on the deck's theme, arrows move,
-//      Enter applies; the dialog's keys never reach the canvas behind it.
+//      Enter applies; the dialog's keys never reach the canvas behind it —
+//      ⌘Z / ⇧⌘Z / ⌘Y included: the gallery runs them on the store itself.
 //   5. ⌘K "Themes…" and the slide panel's button open the same dialog.
 //   6. A read-only copy offers none of it.
 //   7. At 390px, left-to-right and right-to-left, nothing scrolls sideways.
 //   8. On the starter deck (its slides sit on its ink, so a theme goes in
 //      the other way round) a tile shows the slide exactly as the click then
 //      draws it on the canvas — measured, not read from the model — and a
-//      second click on the same tile is no undo step.
+//      second click on the same tile is no undo step. No theme leaves text
+//      that fitted overflowing its box (validate(), measured).
 import { fileURLToPath } from 'node:url'
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
 import { join } from 'node:path'
@@ -184,8 +186,24 @@ try {
       'keys in the dialog do not reach the canvas')
     await p.keyboard.press('Enter'); await p.waitForTimeout(300)
     ok(await p.evaluate(() => window.bento.doc.theme.background) === '#F2F0EA', 'Enter applies the focused theme')
+    // the editor's own undo command waits while a dialog is up, so the
+    // gallery runs ⌘Z itself: it must never ALSO reach the document (one
+    // press, one step — not none once the dialog is modal, not two today)
+    await p.evaluate(() => {
+      window.__undoKeys = 0
+      document.addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && /^[zy]$/i.test(e.key)) window.__undoKeys++ })
+    })
     await p.keyboard.press(`${MOD}+z`); await p.waitForTimeout(300)
     ok(strip(await p.evaluate(() => window.bento.doc)) === snap, '⌘Z works with the gallery open')
+    ok(await p.evaluate(() => window.__undoKeys) === 0, '…handled by the gallery, never also by the editor behind it')
+    await p.keyboard.press(`${MOD}+Shift+z`); await p.waitForTimeout(300)
+    ok(await p.evaluate(() => window.bento.doc.theme.background) === '#F2F0EA', '⇧⌘Z re-applies it with the gallery open')
+    await p.keyboard.press(`${MOD}+z`); await p.waitForTimeout(300)
+    await p.keyboard.press(`${MOD}+y`); await p.waitForTimeout(300)
+    ok(await p.evaluate(() => window.bento.doc.theme.background) === '#F2F0EA', `${MOD === 'Meta' ? '⌘' : 'Ctrl+'}Y redoes too`)
+    ok(await p.$eval('.ed-theme-tile[data-theme="bento"]', (t) => t.getAttribute('aria-pressed')) === 'true', '…and the tile of the redone theme reads as the deck\'s')
+    await p.keyboard.press(`${MOD}+z`); await p.waitForTimeout(300)
+    ok(strip(await p.evaluate(() => window.bento.doc)) === snap && await p.evaluate(() => window.__undoKeys) === 0, 'one step per press, all of them the gallery\'s')
     ok(await p.$eval('.ed-theme-tile[data-theme="classic"]', (t) => t.getAttribute('aria-pressed')) === 'true', '…and the tiles follow it')
     await closeDialog(p)
     ok(!(await p.$('.ed-themes')), 'Escape closes it')
@@ -296,6 +314,20 @@ try {
       back.push(canon(await sp.evaluate(() => window.bento.doc)) === orig)
     }
     ok(back.join() === 'false,false,true', `three clicks that changed the deck are three ⌘Z back to the starter (${back})`)
+    // every theme leaves the starter's text in its boxes: a heading face that
+    // sets wider (Classic, Swiss, Terminal wrapped slide 3's 130px "100%")
+    // must not leave text overflowing that fitted — measured by validate()
+    const overflowing = () => sp.evaluate(async () => {
+      await document.fonts.ready
+      return window.bento.validate().findings.filter((f) => f.code === 'text-overflow').map((f) => f.element).sort()
+    })
+    const before = await overflowing()
+    for (const id of ['classic', 'bento', 'paper', 'swiss', 'mint', 'midnight', 'ember', 'terminal']) {
+      await sp.click(`.ed-theme-tile[data-theme="${id}"]`); await sp.waitForTimeout(300)
+      const now = await overflowing()
+      const added = now.filter((x) => !before.includes(x))
+      ok(added.length === 0, `${id}: no text that fitted the starter overflows (measured${added.length ? ': ' + added.join(' ') : ''})`)
+    }
     await st.ctx.close()
   })
 

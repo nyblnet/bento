@@ -15,6 +15,8 @@ import { t } from '../i18n'
 import { fieldContext, renderSlide } from '../render'
 import { injectFonts } from '../fonts'
 import type { Store } from '../store'
+import type { BentoDoc, TextElement } from '../model'
+import { measureElements } from '../measure'
 import { ALL_THEME_FACES, BUILTIN_THEMES, applyTheme, previewDoc, themeMatches } from '../themes'
 
 export interface ThemeGalleryOpts {
@@ -31,6 +33,48 @@ function injectPreviewFonts(store: Store) {
   const own = store.doc.fonts ?? []
   const extra = ALL_THEME_FACES().filter((f) => !own.some((x) => x.family.toLowerCase() === f.family.toLowerCase()))
   injectFonts({ ...store.doc, fonts: [...own, ...extra] })
+}
+
+/** the deck's text with content (what validate() measures for overflow) */
+function textsOf(doc: BentoDoc): TextElement[] {
+  const out: TextElement[] = []
+  for (const s of doc.slides) for (const el of s.elements) if (el.type === 'text' && el.html?.trim()) out.push(el)
+  return out
+}
+const fits = (m: { fits?: boolean; overflow?: number }) => m.fits !== false || (m.overflow ?? 0) <= 1
+
+/** Ids of the text boxes whose content fits them now, measured as rendered. */
+export function fittingTexts(doc: BentoDoc): Set<string> {
+  const els = textsOf(doc)
+  const ok = new Set<string>()
+  measureElements(els, doc).forEach((m, i) => { if (fits(m)) ok.add(els[i].id) })
+  return ok
+}
+
+/** a restyle shrinks a line by at most this much; past it the text is the author's to fix */
+const MIN_FIT = 0.7
+
+/**
+ * After a restyle, text that fitted its box and no longer does — a wider
+ * heading face wraps a 130px "100%" onto a second line — gets a smaller size,
+ * the largest (in 2% steps, to 70%) that fits again, measured through the
+ * renderer (measure.ts, as validate() does). Called inside the theme's
+ * commit, so the theme and the fit are one undo step. Text that overflowed
+ * already, or would need more than that shrink, is left as it is.
+ */
+export function fitAfterRestyle(doc: BentoDoc, fittedBefore: Set<string>): number {
+  const els = textsOf(doc).filter((el) => fittedBefore.has(el.id))
+  const now = measureElements(els, doc)
+  let fixed = 0
+  els.forEach((el, i) => {
+    if (fits(now[i]) || typeof el.fontSize !== 'number') return
+    const size = el.fontSize
+    for (let k = 0.98; k >= MIN_FIT - 1e-9; k -= 0.02) {
+      const trial = Math.floor(size * k)
+      if (fits(measureElements([{ ...el, fontSize: trial }], doc)[0])) { el.fontSize = trial; fixed++; return }
+    }
+  })
+  return fixed
 }
 
 let opener: ((store: Store) => void) | null = null
@@ -60,6 +104,7 @@ export function openThemeGallery(store: Store, opts: ThemeGalleryOpts = {}) {
   const tiles: HTMLButtonElement[] = []
   const slide = store.slide
   const fields = fieldContext(store.doc, slide)
+  const fittedNow = fittingTexts(store.doc)
   for (const th of BUILTIN_THEMES) {
     const item = document.createElement('div')
     item.setAttribute('role', 'listitem')
@@ -69,6 +114,7 @@ export function openThemeGallery(store: Store, opts: ThemeGalleryOpts = {}) {
     tile.dataset.theme = th.id
     // the preview: the current slide in this theme, drawn by the real renderer
     const preview = previewDoc(store.doc, slide, th)
+    fitAfterRestyle(preview, fittedNow) // the tile is the click: same fit as the commit
     const scale = TILE_W / preview.size.width
     const box = document.createElement('div')
     box.className = 'ed-theme-thumb'
@@ -106,7 +152,8 @@ export function openThemeGallery(store: Store, opts: ThemeGalleryOpts = {}) {
       const was = JSON.stringify(dry)
       applyTheme(dry, th)
       if (JSON.stringify(dry) === was) { refresh(); return }
-      store.commit(() => { applyTheme(store.doc, th) })
+      const fitted = fittingTexts(store.doc)
+      store.commit(() => { applyTheme(store.doc, th); fitAfterRestyle(store.doc, fitted) })
       injectPreviewFonts(store)
       opts.toast?.(t('Theme “{name}” applied — ⌘Z undoes', { name: th.name }))
       refresh()
@@ -152,11 +199,24 @@ export function openThemeGallery(store: Store, opts: ThemeGalleryOpts = {}) {
   done.addEventListener('click', () => dlg.close())
   // A key pressed in the dialog is the dialog's: the editor's document-level
   // handler would otherwise type a letter into a selected text box behind it,
-  // or nudge the selection with an arrow. ⌘Z / ⇧⌘Z still reach it — undoing
-  // the theme just tried is the point.
+  // or nudge the selection with an arrow. ⌘Z / ⇧⌘Z / ⌘Y are handled HERE,
+  // on the store itself — undoing the theme just tried is the point, and the
+  // editor's own undo command waits while any dialog is up (its MODAL set),
+  // so passing the key through would do nothing once that includes this one,
+  // and twice if both ran.
   dlg.root.addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && /^[zy]$/i.test(e.key)) return
     e.stopPropagation()
+    if (!(e.metaKey || e.ctrlKey) || e.altKey) return
+    const k = e.key.toLowerCase()
+    const redo = (e.shiftKey && k === 'z') || (!e.shiftKey && k === 'y')
+    if (!redo && !(k === 'z' && !e.shiftKey)) return
+    e.preventDefault()
+    if (store.readOnly) return
+    if (redo) store.redo(); else store.undo()
+    // the doc listener repaints which tile is the deck's; the faces the
+    // restored theme names are loaded again for the canvas behind
+    injectPreviewFonts(store)
+    refresh()
   })
   dlg.open()
   ;(tiles.find((x) => x.getAttribute('aria-pressed') === 'true') ?? tiles[0]).focus()

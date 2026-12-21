@@ -18,8 +18,10 @@ pre-1.0.
   once; colours you chose yourself stay as they are (see-through ones too),
   each tile shows exactly what clicking it will do, clicking the theme the deck
   already has changes nothing, text that would become hard
-  to read on its new background is given a readable theme colour, and one ⌘Z
-  takes the whole restyle back. Works offline, and older versions of Bento open
+  to read on its new background is given a readable theme colour, a big number
+  that a wider font would push onto a second line is set a little smaller so it
+  still fits its box, and one ⌘Z (also while the gallery is open) takes the
+  whole restyle back. Works offline, and older versions of Bento open
   a restyled deck with the same colours. The built-in layouts now follow the
   deck's theme too, so a new slide on a dark deck comes out dark; their grey
   text is now the deck's text colour, slightly faded, which on a white slide
