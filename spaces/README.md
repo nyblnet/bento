@@ -88,6 +88,8 @@ load contract and format additivity.
 | `src/assets.ts` | content-addressed images and clips, and the image downscale |
 | `src/assets.ts` | content-addressed images and the downscale |
 | `src/portable.ts` | the two exits: a page out as its own space, another space in under a page |
+| `src/columns.ts` | blocks side by side — the `columns`/`column` model: every gesture as one pure operation over a page's blocks, widths as per-column weights |
+| `src/columnsui.ts` | the editor's half of columns: the side drop, the gap handle, the keys inside a column |
 | `src/todeck.ts` | a page out as a **`bento/slides` document** — the mapping, and what it says it dropped. Pure and DOM-free |
 | `src/about.ts` | updates, language, password, exports |
 | `src/i18n/` | per-locale catalogs; `packed.ts` is generated and is what ships |

@@ -14,6 +14,41 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
 
 ## [Unreleased]
 
+- **Columns: blocks side by side.** Drag a block by its handle onto the left
+  or right edge of another and the two become columns — a blue line on that
+  edge shows where it will land. Drop onto the edge of a block that is already
+  in a column and it becomes a new column beside it, up to five. `/columns` (or
+  Text ▾ in the bar) makes a layout of two, three or four empty columns, and
+  turns the line you typed it on into the first thing in column one. Drag the
+  gap between two columns to make one wider; click the gap for *Add a column*,
+  *Make the columns even*, *Unwrap the columns* and *Delete the columns*.
+  Dragging the last block out of a column takes the empty column away, and a
+  layout left with one column turns back into plain blocks. Each of these is
+  one step for ⌘Z.
+
+  Inside a column the keys stay put: ↑ ↓ ← → walk on into the next column,
+  Tab nests a line under the one above it in the same column, ⇧⇥ never moves a
+  line out (it says so), and ⌫ never merges a line into the column beside it —
+  on a column's only, empty line it removes that column. On a phone the columns
+  stack, column one first; reading view, embeds and print keep them side by
+  side where they fit. Markdown carries them as Pandoc fenced divs —
+  `::: columns`, then `::: column` (or `::: {.column width="40%"}` when the
+  widths differ) for each, closed by `:::` — and a deck made from the page puts
+  them side by side on one slide.
+
+  **The format gains two block types, `columns` and `column`**, and a `weight`
+  on each column for its width. Everything inside a column is an ordinary
+  block, so search, links, comments and collaboration treat it like any other;
+  two people typing in two columns at once both keep their words. A space
+  saved with columns and opened in an **older version** shows every block,
+  in order — column one's, then column two's — with an empty line where each
+  column began, and saving it there keeps the columns intact for the next
+  version that can draw them.
+
+- **A line indented with Tab stays inside its box.** Tab under a paragraph in
+  a callout used to draw the line outside the callout; it is now drawn in
+  place, where it was typed.
+
 - **A timeline and a workload chart, as view layouts.** The one layout control
   cycles through two more shapes. `gantt` draws a bar per page from its start
   date to its due date, with today marked and overdue work outlined; `workload`
