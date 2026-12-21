@@ -12,6 +12,25 @@ There is no server, so a break here would be permanent.
 bento.page; the versions are tagged development milestones, and the README's
 status is the authority. The first published version will say so here.
 
+## [Unreleased]
+
+- **An Excel file opens as a spreadsheet.** Import Excel (and dropping a
+  .xlsx) used to turn every worksheet into a dataset, so a model lost its
+  layout: the title in A1 became a column name and the `=SUM` under the
+  figures became a data row. Now a worksheet that is not one clean table
+  arrives as a spreadsheet with every cell where Excel had it: formulas live
+  in place (Excel's last value and the formula text are kept where dash has
+  no equivalent function yet), number, date and time formats, bold, italic,
+  underline, colours, fills, borders, alignment and wrap, column widths, row
+  heights, the frozen pane and data validation on its own range. A clean
+  table (a header over rows of one type each, no formulas) and every Excel
+  table still arrive as datasets, and so does a sheet over 200,000 filled
+  cells. Export to .xlsx now writes spreadsheets too, with their formulas,
+  formats, widths and heights, so the file goes back to Excel intact.
+- **Accounting-formatted numbers import as numbers.** The `@` in the text
+  section of Excel's accounting format (`…;_(@_)`) was read as "this column is
+  text".
+
 ## [0.3.0] — unreleased
 
 The version that came out of watching somebody use 0.2.0.
