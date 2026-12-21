@@ -22,7 +22,11 @@
 //   6. prefers-reduced-motion is honoured on both screens.
 //   7. Escape ends the show, closes the audience window, and the workbook is
 //      byte-identical to before presenting (presenting mutates nothing).
-//   8. Negative control: the single-screen "Present ▸" also blanks on B.
+//   6b. Keys the show does not map (Delete, typing, Enter, Ctrl+Z, Ctrl+V, Tab)
+//      never reach the grid behind the presenter: focus stays in the show and
+//      the workbook is unchanged.
+//   8. Negative control: the single-screen "Present ▸" also blanks on B, and
+//      swallows stray keys the same way.
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -208,6 +212,22 @@ try {
   console.log('\n6. reduced motion')
   ok(p.reduce && (await audState()).reduce, 'prefers-reduced-motion puts both screens in reduce-motion')
 
+  // ---- 6b. stray keys never reach the workbook behind the presenter
+  console.log('\n6b. unmapped keys stay in the show')
+  await page.bringToFront()
+  await page.evaluate(() => document.querySelector('.ds-pv')?.focus())
+  for (const k of ['Delete', 'Backspace', 'x', 'Enter', '1', 'Enter', 'Control+z', 'Control+v', 'F2', '=', 'Enter']) await page.keyboard.press(k)
+  await page.waitForTimeout(150)
+  let focusIn = await page.evaluate(() => !!document.activeElement?.closest('.ds-pv'))
+  ok(focusIn, 'after Delete/Backspace/typing/Enter/Ctrl+Z/Ctrl+V the focus is still in the presenter, not a grid cell')
+  ok(await page.locator('.dg-editing').count() === 0, 'no grid cell went into edit mode behind the presenter')
+  ok((await pv()).count === 'Step 2 of 3', 'the stray keys did not move the show')
+  for (let i = 0; i < 25; i++) await page.keyboard.press('Tab')
+  focusIn = await page.evaluate(() => !document.activeElement || document.activeElement === document.body || !!document.activeElement.closest('.ds-pv'))
+  ok(focusIn, 'Tab cannot walk focus out of the presenter onto the toolbar behind it')
+  const mid = await page.evaluate(() => JSON.stringify({ ...window.bento.doc, modified: undefined }))
+  ok(mid === before, 'the workbook is unchanged by the stray keys')
+
   // ---- 7. Escape
   console.log('\n7. Escape ends the show')
   await page.bringToFront()
@@ -234,8 +254,12 @@ try {
   ok(cover, 'B blanks the single-screen show')
   const noNotesHere = await page.evaluate((ns) => !ns.some((n) => document.querySelector('.ds-overlay').outerHTML.includes(n.slice(0, 14))), NOTES_ALL)
   ok(noNotesHere, 'the single-screen show (the projected one) carries no notes')
+  for (const k of ['Delete', 'x', 'Enter', 'Control+z']) await page.keyboard.press(k)
+  ok(await page.locator('.ds-overlay').count() === 1 && await page.locator('.dg-editing').count() === 0, 'stray keys stay in the single-screen show')
   await page.keyboard.press('Escape')
   ok(await page.locator('.ds-overlay').count() === 0, 'Escape ends it')
+  const end = await page.evaluate(() => JSON.stringify({ ...window.bento.doc, modified: undefined }))
+  ok(end === before, 'the single-screen show left the workbook unchanged too')
 
   ok(errors.length === 0, `no page errors${errors.length ? ' — ' + errors.join('; ') : ''}`)
 } catch (e) {

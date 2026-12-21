@@ -26,6 +26,10 @@ status is the authority. The first published version will say so here.
   Home/End, B black screen, W white screen, M reduced motion, Esc to finish.
   Reduced motion is honoured on both screens. Older builds keep the notes
   when they re-save the file.
+- **While a story is on screen, the keyboard belongs to the show.** A key the
+  show does not use — Delete, typing, Enter, Ctrl+Z, a paste — used to fall
+  through to the grid behind it and could edit the workbook mid-presentation.
+  Now it goes nowhere, and Tab stays inside the show.
 
 ## [0.3.0] — unreleased
 
