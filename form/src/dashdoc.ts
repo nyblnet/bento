@@ -42,8 +42,8 @@
 
 import { newDocId, questions } from './model.ts'
 import type { FormDoc, Item, Option, Response } from './model.ts'
-import { isRealDate } from './logic.ts'
-import { LEAD_HEADS, answerOf, counted, headOf, isoUTC, optionHead, uniqueHeads } from './results.ts'
+import { isRealDate, varsList } from './logic.ts'
+import { LEAD_HEADS, answerOf, counted, headOf, isoUTC, optionHead, uniqueHeads, varHead, varMemo } from './results.ts'
 
 const DASH_FORMAT = 'bento/dash'
 const DASH_VERSION = 1
@@ -151,12 +151,15 @@ function dateUTC(at: number): string | null {
  */
 export function toDashDoc(doc: FormDoc): object {
   const rows = counted(doc)
+  const varsFor = varMemo(doc)
   const drafts: Draft[] = [
     { head: LEAD_HEADS.response, type: 'text', cell: (r) => String(r.rid) },
     { head: LEAD_HEADS.submitted, type: 'date', cell: (r) => dateUTC(r.at) },
     { head: `${LEAD_HEADS.submitted} (UTC)`, type: 'text', cell: (r) => isoUTC(r.at) || null },
     { head: LEAD_HEADS.revision, type: 'text', cell: (r) => String(r.rev) },
     ...questions(doc).flatMap(draftsOf),
+    // calculated variables: a number column each, as in the CSV
+    ...varsList(doc).map((v): Draft => ({ head: varHead(v), type: 'number', cell: (r) => varsFor(r)[v.id] ?? null })),
   ]
   const names = uniqueHeads(drafts.map((d) => d.head))
 

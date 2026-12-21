@@ -14,7 +14,7 @@
 //   4. A STORED ANSWER OF THE WRONG TYPE COUNTS AS NO ANSWER.
 
 import { FORMAT, type FormDoc, type Item, type Response } from '../form/src/model.ts'
-import { counted, summarize, toCSV } from '../form/src/results.ts'
+import { counted, summarize, summarizeVars, toCSV } from '../form/src/results.ts'
 import { OTHER_ID } from '../form/src/model.ts'
 
 let checks = 0, failures = 0
@@ -287,6 +287,40 @@ H('CSV: the new types, exactly')
   ok(plain === 'response,submitted,revision,Name,Pet,Likes: Tea,Likes: Coffee,Likes: Water,Age,Rating,When,City,Why', 'a form without "Other" gains no column')
   const odd = toCSV(newForm([resp('a', 0, { rk: ['a', 'b'], g: { r1: 'zz' }, gm: { r1: ['zz'] }, ok: 'no', yn: 'maybe', c: 'gone', m: [] })])).split('\r\n')[1]
   ok(odd === 'a,2026-11-30T12:00:00Z,rev1,,,,,,,,,,,,,,,,,', 'answers of the wrong shape export as empty cells, never as FALSE or 0')
+}
+
+H('calculations: a computed column per variable, and a stat block')
+{
+  const items: Item[] = [
+    { id: 'size', type: 'choice', label: 'Size', options: [{ id: 's', label: 'Small', add: { price: 10 } }, { id: 'l', label: 'Large', add: { price: 20.5 } }] },
+    { id: 'extra', type: 'multi', label: 'Extras', options: [{ id: 'c', label: 'Cheese', add: { price: 1.25 } }, { id: 'h', label: 'Ham', add: { price: 2 } }] },
+    { id: 'qty', type: 'number', label: 'Qty', addAnswer: { n: 1 } },
+  ]
+  const d: FormDoc = {
+    ...form(items, [
+      resp('a', 0, { size: 's', extra: ['c'], qty: 2 }),
+      resp('b', 1, { size: 'l', extra: ['c', 'h'] }),
+      resp('t', 2, { size: 'l', qty: 99 }, { test: true }),
+      resp('c', 3, { qty: 'x', size: 'gone' }),
+    ]),
+    vars: [{ id: 'price', name: 'Price', start: 5 }, { id: 'n', name: '=Count' }, { id: 'u', name: '' }],
+  }
+  const csv = toCSV(d)
+  const want = [
+    'response,submitted,revision,Size,Extras: Cheese,Extras: Ham,Qty,Price,\'=Count,u',
+    'a,2026-11-30T12:00:00Z,rev1,Small,TRUE,FALSE,2,16.25,2,0',
+    'b,2026-11-30T12:01:00Z,rev1,Large,TRUE,TRUE,,28.75,0,0',
+    'c,2026-11-30T12:03:00Z,rev1,,,,,5,0,0',
+    '',
+  ].join('\r\n')
+  ok(csv === want, 'each variable is a numeric column after the questions, named by its name (defused; its id when unnamed); the test response is left out')
+  if (csv !== want) console.log(J(csv), '\n', J(want))
+  const sv = summarizeVars(d)
+  ok(J(sv.map((x) => [x.v.id, x.n, x.mean, x.median, x.min, x.max])) === J([
+    ['price', 3, (16.25 + 28.75 + 5) / 3, 16.25, 5, 28.75], ['n', 3, 2 / 3, 0, 0, 2], ['u', 3, 0, 0, 0, 0],
+  ]), 'summarizeVars: mean, median, lowest and highest over the counted responses')
+  ok(summarizeVars(form(items, [])).length === 0, 'a form without variables has no stat blocks')
+  ok(!toCSV(form(items, [resp('a', 0, {})])).includes('Price'), 'and no computed column')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)

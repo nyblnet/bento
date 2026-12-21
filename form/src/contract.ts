@@ -61,6 +61,15 @@ import type { Store } from './store.ts'
 //       condition on a missing question (endingCondMissing, `item` = the
 //       ending's id), and a page no path can reach (pageUnreachable, best
 //       effort). Branching warnings name the page's id in `item`.
+//       Calculations: a condition, `{{var:…}}` token or add map naming a
+//       variable that is not there (varMissing), a variable nothing changes
+//       (varUnused, `item` = the variable's id).
+//   varsOf(doc, answers): Record<varId, number>
+//       each variable's start plus what the answers ON THE PATH add: an
+//       option's `add` when it is chosen (each ticked option of a multi),
+//       `addYes` / `addNo`, and answer x `addAnswer` for a number, scale or
+//       rating. Rounded to 12 significant digits.
+//   storedVars(doc, answers): the same over a stored response, logic not re-run.
 //   ratingMax(item): number         the top of a rating (1..max)
 //   hasOther(item): boolean         whether the question offers "Other"
 
@@ -76,6 +85,7 @@ export interface Score { got: number; max: number; per: Record<string, ItemScore
 
 export type LintCode = 'noLabel' | 'fewOptions' | 'noRows' | 'condMissing' | 'condLater' | 'noQuestions'
   | 'flowMissing' | 'flowBack' | 'flowCondMissing' | 'flowCondLater' | 'endingCondMissing' | 'pageUnreachable'
+  | 'varMissing' | 'varUnused'
 export interface Lint { item?: string; code: LintCode }
 
 // ───────────────────────────────────────────────────────────────── seal.ts
@@ -198,6 +208,9 @@ export interface Submitted {
   /** the id of the ending these answers reached (endingFor); set by fill
    *  mode itself, so a redraw after Submit shows the same ending */
   ending?: string
+  /** every calculated variable's value for these answers (varsOf); set by
+   *  fill mode itself, for the `{{var:…}}` tokens of the screen after Submit */
+  vars?: Record<string, number>
 }
 
 export interface FillOpts {

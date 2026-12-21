@@ -82,16 +82,29 @@ export const RATING_MIN_MAX = 3
 export const RATING_MAX_MAX = 10
 export const RATING_DEFAULT_MAX = 5
 
+/** What choosing something adds to the form's calculations (`FormDoc.vars`):
+ *  variable id -> the number added. Plain numbers, never an expression. */
+export type Adds = Record<string, number>
+
 export interface Option {
   id: string
   label: string
+  /** choice / multi / dropdown: what choosing this option adds. */
+  add?: Adds
+  [extra: string]: unknown
 }
 
 export const COND_OPS = ['is', 'isNot', 'has', 'lt', 'gt', 'answered', 'empty'] as const
 export type CondOp = typeof COND_OPS[number]
 
 /** One test on an earlier answer. `v` is an option id for choices, text or a
- *  number otherwise; `answered` and `empty` take none. */
+ *  number otherwise; `answered` and `empty` take none.
+ *
+ *  `q` may instead name a calculation: VAR_PREFIX + the variable's id
+ *  (`var:score`). `:` is outside the safe-id alphabet, so such a `q` can never
+ *  be a question's id. Only `is`, `lt` and `gt` are meant for a variable; an
+ *  older build reads the reference as an unanswered question, for which all
+ *  three are false. */
 export interface Cond {
   q: string
   op: CondOp
@@ -137,8 +150,37 @@ export interface Item {
    *  compared trimmed and case-insensitively; or the number as text). */
   points?: number
   correct?: string[]
+  /** Calculations. yesno: what answering Yes / No adds. number, scale,
+   *  rating: the answer times each factor is added (`addAnswer`). */
+  addYes?: Adds
+  addNo?: Adds
+  addAnswer?: Adds
   [extra: string]: unknown
 }
+
+/** A calculated variable: a running total the answers add to (Tally's
+ *  calculations, Typeform's outcome score). It starts at `start` (default 0). */
+export interface Var {
+  id: string
+  name: string
+  start?: number
+  [extra: string]: unknown
+}
+
+/** The prefix a condition's `q` carries when it tests a variable, and the
+ *  token `{{var:<id>}}` an ending or the confirmation shows its value with. */
+export const VAR_PREFIX = 'var:'
+export const varRef = (id: string): string => `${VAR_PREFIX}${id}`
+/** The variable id a condition's `q` names, or undefined for a question. */
+export const varOfRef = (q: unknown): string | undefined =>
+  typeof q === 'string' && q.startsWith(VAR_PREFIX) ? q.slice(VAR_PREFIX.length) : undefined
+/** `{{var:<id>}}`. Recall's `{{<item id>}}` cannot match it (a colon is not
+ *  in an item id), so the two never read each other's tokens. */
+export const VAR_TOKEN_RE = /\{\{var:([A-Za-z0-9_-]{1,64})\}\}/g
+
+/** The item-level maps of what an answer adds, by the types that use them. */
+export const ADD_KEYS = ['addYes', 'addNo', 'addAnswer'] as const
+export const ADD_ANSWER_TYPES: readonly ItemType[] = ['number', 'scale', 'rating']
 
 /** A logic jump: when `if` holds after the respondent finishes the page,
  *  go to `to` (a LATER page's id, or 'submit'). Anything else is ignored. */
@@ -255,6 +297,8 @@ export interface FormDoc {
   policy?: string
   /** Endings (respondent-visible; NOT in revisionText). */
   endings?: Ending[]
+  /** Calculated variables (respondent-visible: fill mode computes them). */
+  vars?: Var[]
   [extra: string]: unknown
 }
 
@@ -271,6 +315,10 @@ export const MAX_TEXT_ANSWER = 20_000
 /** Jump rules one page may hold, and endings one form may hold. */
 export const MAX_JUMPS = 50
 export const MAX_ENDINGS = 20
+/** Calculated variables one form may hold, and the size of a number one
+ *  option or factor adds (either way). */
+export const MAX_VARS = 20
+export const MAX_ADD = 1e9
 /** A sealed envelope's plaintext, before padding. An import refuses more. */
 export const MAX_RESPONSE_BYTES = 256 * 1024
 /** What one collector file holds: this many envelopes and this much JSON. */
@@ -433,6 +481,7 @@ export function parseDoc(text: string): ParseResult {
   })
   if (count > MAX_ITEMS) return { ok: false, err: 'shape', detail: 'The form inside this file has too many questions to open.' }
   readFlow(doc, repaired, claim)
+  readVars(doc, repaired)
 
   if (doc.responses !== undefined && !isObj(doc.responses)) { delete doc.responses; repaired.push('responses') }
   if (doc.collect !== undefined && (!isObj(doc.collect) || typeof doc.collect.pub !== 'string')) {
@@ -500,6 +549,61 @@ function readFlow(doc: FormDoc, repaired: string[], claim: (want: unknown, fallb
     if (e.showIf !== undefined && !isObj(e.showIf)) { delete e.showIf; repaired.push(`${where}: showIf`) }
   })
   doc.endings = kept
+}
+
+const isAddable = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= MAX_ADD
+
+/** An `add` map as it may be kept: safe variable ids, bounded finite numbers,
+ *  at most MAX_VARS of them. undefined when nothing is left. */
+function cleanAdds(v: unknown): Adds | undefined {
+  if (!isObj(v)) return undefined
+  const out: Adds = {}
+  let n = 0
+  for (const k of Object.keys(v)) {
+    if (n >= MAX_VARS) break
+    if (isSafeId(k) && isAddable(v[k])) { out[k] = v[k] as number; n++ }
+  }
+  return n ? out : undefined
+}
+
+/**
+ * Calculations, read like the rest: a variable that is not an object, or
+ * beyond MAX_VARS, is dropped; a missing or repeated id is renumbered by
+ * position (`v<n>`); a non-string name becomes ''; a start that is not a
+ * bounded number is dropped. An `add` map keeps only safe ids with bounded
+ * finite numbers. A map naming a variable that is not there is KEPT (lint
+ * warns; it adds to nothing). All reported.
+ */
+function readVars(doc: FormDoc, repaired: string[]): void {
+  const fixAdds = (o: Record<string, unknown>, key: string, where: string): void => {
+    if (o[key] === undefined) return
+    const kept = cleanAdds(o[key])
+    const was = isObj(o[key]) ? Object.keys(o[key] as object).length : -1
+    if (!kept) { delete o[key]; repaired.push(`${where}: ${key}`); return }
+    if (Object.keys(kept).length !== was) repaired.push(`${where}: ${key}`)
+    o[key] = kept
+  }
+  doc.pages.forEach((page, pi) => page.items.forEach((item, ii) => {
+    const where = `page ${pi + 1} item ${ii + 1}`
+    for (const key of ADD_KEYS) fixAdds(item, key, where)
+    if (Array.isArray(item.options)) item.options.forEach((o, oi) => fixAdds(o, 'add', `${where} option ${oi + 1}`))
+  }))
+  if (doc.vars === undefined) return
+  if (!Array.isArray(doc.vars)) { delete doc.vars; repaired.push('vars'); return }
+  const was = doc.vars.length
+  const kept = (doc.vars as unknown[]).filter(isObj).slice(0, MAX_VARS) as unknown as Var[]
+  if (kept.length !== was) repaired.push(`vars: ${was - kept.length} dropped`)
+  const seen = new Set<string>()
+  kept.forEach((v, vi) => {
+    const where = `variable ${vi + 1}`
+    let id = isSafeId(v.id) && !seen.has(v.id) ? v.id : `v${vi + 1}`
+    while (seen.has(id)) id += 'x'
+    seen.add(id)
+    if (id !== v.id) { v.id = id; repaired.push(`${where}: id`) }
+    if (typeof v.name !== 'string') { v.name = ''; repaired.push(`${where}: name`) }
+    if (v.start !== undefined && !isAddable(v.start)) { delete v.start; repaired.push(`${where}: start`) }
+  })
+  doc.vars = kept
 }
 
 // ───────────────────────────────────────────────────────────────── copies
@@ -577,7 +681,9 @@ const canonical = (v: unknown): string => {
 }
 
 /** What the revision covers: the questions as BOTH copies hold them. The
- *  answer key is left out even when it travels, so turning feedback on or off
+ *  answer key and what answers add to the calculations (`add`, `addYes`,
+ *  `addNo`, `addAnswer`) are left out: re-weighting a score must not mark
+ *  every response as from an earlier version. The answer key is left out even when it travels, so turning feedback on or off
  *  does not orphan responses. Branching (`jumps`, `next`) lives on the pages
  *  and so is covered: it decides which questions a response could answer.
  *  `endings` are not: they are what the respondent reads after Submit, and
@@ -585,7 +691,11 @@ const canonical = (v: unknown): string => {
 export function revisionText(doc: FormDoc): string {
   const pages = doc.pages.map((p) => ({
     ...p,
-    items: p.items.map((i) => { const { correct: _c, points: _p, ...rest } = i; return rest }),
+    items: p.items.map((i) => {
+      const { correct: _c, points: _p, addYes: _y, addNo: _n, addAnswer: _a, ...rest } = i
+      if (Array.isArray(rest.options)) rest.options = rest.options.map((o) => { if (!isObj(o)) return o; const { add: _d, ...r } = o; return r as Option })
+      return rest
+    }),
   }))
   return canonical({ format: FORMAT, pages })
 }

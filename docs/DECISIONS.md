@@ -18704,3 +18704,44 @@ Owner: bento/form. Unreleased.
 - **Copies.** Jumps, next and endings travel in the form and collector copies (respondents need them);
   nothing about them is owner-only.
 
+## 2026-12-21 — bento/form: calculations (variables, option scores) are additive data
+
+Owner: bento/form. Unreleased. Stacked on the branching entry above.
+
+- **Format (additive, version stays 1).** `FormDoc.vars?: Array<{ id, name, start? }>` (at most
+  `MAX_VARS` = 20); `Option.add?: { [varId]: number }` on choice / multi / dropdown options;
+  `Item.addYes?` / `Item.addNo?` (same shape) on a yes/no question; `Item.addAnswer?` (same shape) on a
+  number, scale or rating, where the ANSWER times the factor is added. Values are finite numbers with
+  `|n| <= MAX_ADD` (1e9). No expressions, no strings that are evaluated: a variable is its start plus a
+  sum. Yes/no uses two item-level maps rather than virtual options so no option list is invented for it.
+- **What counts.** `logic.ts varsOf(doc, answers)` sums over the answers on the respondent's path
+  only (a hidden question or a page off the path adds nothing), and rounds to 12 significant digits so
+  `0.1 + 0.2` is `0.3`. Results use `storedVars`, the same sum over a stored response WITHOUT
+  re-running the logic (results.ts rule 3).
+- **Conditions on a variable.** A `Cond` whose `q` is `var:<varId>` tests the variable, with `is`,
+  `lt` or `gt` against a number. `:` is outside the safe-id alphabet, so it can never be a question id.
+  An OLDER build reads it as a condition on an unknown question, which is unanswered: `is`, `lt` and
+  `gt` are then false (an outcome ending does not show, the confirmation does; a var-gated question or
+  page stays hidden; a var-based jump falls through to the next rule). `isNot` would read as TRUE there,
+  so the builder never offers it for a variable and logic.ts treats it as false. The older lint flags it
+  as a condition on a missing question (harmless). A condition reads the variable as it stands from the
+  answers BEFORE it, like a condition on a question; an ending reads the whole path.
+- **Display.** `{{var:<varId>}}` in an ending's title or text or in `settings.confirm` is filled at
+  render, as text (textContent), with the value in the reader's number format; an unknown variable
+  reads `___`. Recall (#1211) resolves `{{<itemId>}}`, whose pattern cannot match `var:…` (a colon is
+  not in an id), so each leaves the other's tokens alone and they combine in one text in either order.
+  Fill mode keeps the values on the submitted response's screen state (`Submitted.vars`), never in the
+  sealed answers.
+- **parseDoc.** Variables that are not objects or past the bound are dropped; a missing or repeated
+  id is renumbered by position (`v<n>`); a non-string name becomes `''`; a bad start is dropped. An add
+  map keeps only safe ids with bounded finite numbers and is dropped when nothing is left. All reported.
+  A map or condition naming a variable that does not exist is DATA, not damage: kept, linted
+  (`varMissing`), adds to nothing. `varUnused` flags a variable no answer changes.
+- **Revision.** `add`, `addYes`, `addNo` and `addAnswer` are left out of `revisionText`, like the answer
+  key: re-weighting a score must not mark every collected response as answering an earlier version.
+  `vars` is top-level and so outside it too. A condition or jump on a variable lives on a page or item
+  and IS covered (it decides which questions a response could answer).
+- **Copies.** Variables and add maps travel in the form and collector copies: fill mode computes the
+  outcome. They are not owner-only, so a personality quiz's weights are readable in the file it is
+  answered in (as an instant-feedback quiz's key is).
+

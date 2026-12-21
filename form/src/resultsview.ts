@@ -18,7 +18,9 @@
 
 import { t } from './i18n.ts'
 import { OPTION_TYPES, OTHER_ID, formRev, optionLabel, questions, responseList, type Item, type Response } from './model.ts'
-import { counted, summarize } from './results.ts'
+import { counted, summarize, summarizeVars, varHead, varMemo } from './results.ts'
+import type { VarSummary } from './results.ts'
+import { varsList } from './logic.ts'
 import { MAX_COLLECTOR_FILE_CHARS } from './collectorfile.ts'
 import { cleanAnswer, otherText } from './logic.ts'
 import type { ImportReport, ItemSummary, OptionCount, ResultsOpts, Unmount } from './contract.ts'
@@ -382,6 +384,27 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
     return sec
   }
 
+  /** A calculated variable's stat block (results.ts summarizeVars). */
+  function varSection(s: VarSummary): HTMLElement {
+    const sec = h('section', 'fm-res-q fm-res-var')
+    const head = h('h3', 'fm-res-q-h', varHead(s.v))
+    head.dir = 'auto'
+    sec.append(head, h('p', 'fm-res-dim', t('Responses: {n}', { n: s.n })))
+    if (!s.n) return sec
+    const dl = h('dl', 'fm-res-stats')
+    const pairs: [string, number | undefined][] = [
+      [t('Mean'), s.mean], [t('Median'), s.median], [t('Lowest'), s.min], [t('Highest'), s.max],
+    ]
+    for (const [name, v] of pairs) {
+      if (typeof v !== 'number') continue
+      const cell = h('div')
+      cell.append(h('dt', undefined, name), h('dd', undefined, fmt(v)))
+      dl.append(cell)
+    }
+    sec.append(dl)
+    return sec
+  }
+
   const scoreOf = (r: Response): { got: number; max: number } | null => {
     try { return o.scoreOf(r) } catch { return null }
   }
@@ -403,6 +426,11 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
       }
     }
     for (const s of summarize(doc)) out.push(summarySection(s))
+    const vars = summarizeVars(doc)
+    if (vars.length) {
+      out.push(h('h2', 'fm-res-q-h fm-res-calc-h', t('Calculations')))
+      for (const s of vars) out.push(varSection(s))
+    }
     return out
   }
 
@@ -427,6 +455,9 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
     }
     col(t('Submitted'))
     qs.forEach((q, i) => col(q.label.trim() || t('Question {n}', { n: i + 1 }), true))
+    const vars = varsList(doc)
+    const varsFor = varMemo(doc)
+    for (const v of vars) col(varHead(v), true)
     if (scores.size) col(t('Score'))
     col(t('Test'))
     col(t('Delete'))
@@ -445,6 +476,10 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
         const td = h('td', undefined, answerText(q, r))
         td.dir = 'auto'
         tr.append(td)
+      }
+      for (const v of vars) {
+        const n = varsFor(r)[v.id]
+        tr.append(h('td', 'fm-res-num', typeof n === 'number' ? fmt(n) : ''))
       }
       if (scores.size) {
         const s = scores.get(r.rid)

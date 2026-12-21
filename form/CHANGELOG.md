@@ -15,6 +15,23 @@ from every earlier version, and unknown fields are preserved. Versions follow
 
 bento/form has not been released yet.
 
+- **Calculations and outcome scores.** Settings has a Calculations section:
+  add a variable ("Score", "Total", "Cat points"), give it a start, and each
+  choice, checkbox and dropdown option gets an "Adds" row, a yes/no question
+  "Yes adds" / "No adds", and a number, scale or rating "The answer times this
+  adds". Only the answers the respondent was shown count: a skipped page adds
+  nothing. Every condition editor (show if, after this page, endings) lists
+  the calculations after the questions, so an ending can be "show when Cat
+  points is more than 1" (a personality quiz) and a page can be skipped by
+  score. `{{var:<id>}}` in an ending's title or text, or in the confirmation
+  message, shows the value after Submit ("Your total: 42"). Results gain a
+  column per calculation in the Responses table, the CSV and the bento/dash
+  export, and a mean / median / lowest / highest block in Summary. The builder
+  warns about a calculation nothing adds to and about a reference to one that
+  is gone. New optional fields `FormDoc.vars`, `Option.add`, `Item.addYes`,
+  `Item.addNo` and `Item.addAnswer`, and conditions whose `q` is
+  `var:<id>`; plain numbers only, never an expression (DECISIONS.md
+  2026-12-21).
 - **Branching and endings.** After each page the builder offers "After this
   page": rules of the form "If [question] [is] [answer] go to [a later page |
   Submit]", and where to go otherwise. A yes/no, choice or dropdown question
