@@ -1257,14 +1257,16 @@ try {
     await tp.keyboard.press('Enter')
     await tp.waitForSelector('.fm-gallery-card', { timeout: 3000 }).catch(() => {})
     await tp.keyboard.press('ArrowRight') // Customer feedback
-    const dl = tp.waitForEvent('download', { timeout: 8000 }).catch(() => null)
+    // (on a build without the gallery there is nothing to wait for: the rows below go red at once)
+    const gallery = await tp.locator('.fm-gallery-card').count() > 0
+    const dl = gallery ? tp.waitForEvent('download', { timeout: 8000 }).catch(() => null) : null
     await tp.keyboard.press('Enter')
     const got = await dl
     const written = got ? readFileSync(await got.path(), 'utf8') : ''
     const BLOCK = /<script type="application\/bento\+json" id="bento-doc">([^<]*)<\/script>/
     let doc = null
     try { doc = JSON.parse(BLOCK.exec(written)[1]) } catch { /* the check below says so */ }
-    await tp.waitForFunction(() => /New form/.test(document.querySelector('.fm-status')?.textContent ?? ''), null, { timeout: 3000 }).catch(() => {})
+    if (gallery) await tp.waitForFunction(() => /New form/.test(document.querySelector('.fm-status')?.textContent ?? ''), null, { timeout: 3000 }).catch(() => {})
     const after = await tp.evaluate(() => ({ docId: window.bento.doc.docId, title: window.bento.doc.title, status: document.querySelector('.fm-status')?.textContent ?? '', gallery: !!document.querySelector('.fm-gallery-card') }))
     ok(!!doc && doc.title === 'Customer feedback' && doc.docId !== openId && !!doc.collect?.pub && !!doc.collect?.priv && !doc.copy && !doc.responses,
       `Enter on a card writes a new owner file: that template's title, a new docId and a key of its own (${got?.suggestedFilename() ?? 'no download'}; "${doc?.title}")`)
@@ -1281,9 +1283,10 @@ try {
     watch(pp, 'templates (phone)')
     await pp.goto(SHELL)
     await pp.waitForFunction(() => window.bento?.doc)
-    await pp.locator('.fm-notice button', { hasText: 'Start from a template…' }).click()
-    await pp.waitForSelector('.fm-gallery-card')
+    await pp.locator('.fm-notice button', { hasText: 'Start from a template…' }).click({ timeout: 3000 }).catch(() => {})
+    await pp.waitForSelector('.fm-gallery-card', { timeout: 3000 }).catch(() => {})
     const fit = await pp.evaluate(() => {
+      if (!document.querySelector('.fm-gallery-card')) return { card: [0, 0], vw: innerWidth, cols: 0 }
       const card = document.querySelector('.fm-gallery-card').getBoundingClientRect()
       const tiles = [...document.querySelectorAll('.fm-tpl')].map((c) => c.getBoundingClientRect())
       return {
@@ -1297,7 +1300,7 @@ try {
     if (process.env.FORM_SHOTS) await pp.screenshot({ path: `${process.env.FORM_SHOTS}/templates-phone.png` })
     ok(fit.card[0] >= 0 && fit.card[1] <= fit.vw && fit.docW <= fit.vw && fit.cols === 1 && fit.minH >= 44 && fit.inside && fit.clear,
       `at 390x844 the gallery fits the screen, one card per row, each at least 44px tall, none under the Cancel row (${JSON.stringify(fit)})`)
-    await pp.locator('.fm-tpl[data-template="quiz"]').scrollIntoViewIfNeeded()
+    await pp.locator('.fm-tpl[data-template="quiz"]').scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {})
     ok(await pp.locator('.fm-tpl[data-template="quiz"]').isVisible(), 'and a card further down can be scrolled to')
     await pp.close()
   }
