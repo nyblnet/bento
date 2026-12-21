@@ -41,8 +41,11 @@ import { routerFor } from './scene.ts'
 import { Grid } from './spatial.ts'
 import { FONT, LINE_HEIGHT, edgeMarkup, itemsBounds, labelLayout, pageSvg, shapeMarkup, type Measure } from './svg.ts'
 import { t } from './i18n.ts'
+import { voterId, voteTotal } from './workshop.ts'
 
 export type Tool = { t: 'select' } | { t: 'pan' } | { t: 'place'; kind: string } | { t: 'edge' }
+  /** dot voting (workshopui.ts takes the clicks on shapes; empty paper pans) */
+  | { t: 'vote' }
 
 export interface Camera { x: number; y: number; z: number }
 
@@ -143,6 +146,8 @@ export class Canvas {
   small = false
   /** snap moves, sizes and new shapes to the grid (Alt suspends it) */
   snap = true
+  /** an SVG export carries the dot votes (workshop.ts); the reader's choice */
+  exportVotes = false
 
   private world: HTMLElement
   private overlay: SVGSVGElement
@@ -476,8 +481,9 @@ export class Canvas {
     node.style.left = `${it.x}px`
     node.style.top = `${it.y}px`
     node.style.transform = it.rot ? `rotate(${it.rot}deg)` : ''
-    node.innerHTML = shapeMarkup(it, this.measure)
-    node.setAttribute('aria-label', `${it.text?.trim() || t('(no text)')}, ${t(kindOf(it.kind).name)}`)
+    node.innerHTML = shapeMarkup(it, this.measure, { votes: true, me: voterId() })
+    const dots = voteTotal(it)
+    node.setAttribute('aria-label', `${it.text?.trim() || t('(no text)')}, ${t(kindOf(it.kind).name)}${dots ? `, ${t('Dots: {n}', { n: String(dots) })}` : ''}`)
   }
 
   private paper(): string {
@@ -781,7 +787,7 @@ export class Canvas {
       }
     }
 
-    if (e.button === 1 || e.button === 2 || this.spaceDown || this.tool.t === 'pan') {
+    if (e.button === 1 || e.button === 2 || this.spaceDown || this.tool.t === 'pan' || this.tool.t === 'vote') {
       this.drag = { k: 'pan', sx: e.clientX, sy: e.clientY, cx: this.cam.x, cy: this.cam.y }
       this.setCursor()
       return
@@ -1427,7 +1433,7 @@ export class Canvas {
     const ids = selectionOnly && this.store.selection.size ? this.withMembers(this.store.selection) : undefined
     if (ids) for (const id of this.store.selection) ids.add(id)
     return pageSvg(this.page, (e) => this.routeOf(e), this.measure, {
-      ids, bg: this.page.bg ?? null, title: `${this.store.doc.title} · ${this.page.name}`,
+      ids, bg: this.page.bg ?? null, title: `${this.store.doc.title} · ${this.page.name}`, votes: this.exportVotes,
     }).svg
   }
 

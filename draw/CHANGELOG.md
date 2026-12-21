@@ -103,5 +103,18 @@ The first slice: one person, one file, diagrams and a whiteboard.
   draw its connectors differently.
 - **A drawing from a newer version cannot replace the open one.** Replace from
   JSON now refuses it, with a reason. Opened as a file, it can be viewed.
+- **Workshop tools for retros and brainstorms.** Under More: a dot vote
+  (Shift+D) gives everyone the same number of dots for a page; click a
+  sticky note or any shape to add one of yours, Shift-click to take one
+  back, and a badge shows each item's total. Ending the vote ranks the
+  results; Clear votes is one undo step. Votes are saved in the drawing (one
+  count per voter, under a random id this browser keeps) and appear in an
+  SVG export only if you choose. A facilitator timer (Shift+T: 1, 3, 5 or 10
+  minutes, or your own) counts down in a small pill, pauses, takes another
+  minute, and ends with a soft chime and an announcement; it is not saved.
+  Cluster by colour lays the selected sticky notes, or all of them, out in
+  tidy grids side by side, one per colour, optionally in frames named after
+  the colour, clear of other shapes, in one undo step. A copy of a voted
+  note carries no votes. Older versions keep the votes and do not show them.
 - **Not in this version.** No live collaboration, and no importer but
   draw.io's.

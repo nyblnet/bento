@@ -67,6 +67,21 @@
 //      the line while it is dragged, never the document. Turned shapes have
 //      their dots. A newer build's drawing cannot get in by Replace from JSON,
 //      bento.loadDoc or a kept copy, and opens read-only.
+//   AK. WORKSHOP TOOLS. Shift+D asks for the dots and starts a vote; three
+//      real clicks across two notes are three dots, stored per voter, shown
+//      as badges (their DOM text, measured into each note's top right
+//      corner), one undo step each, selecting nothing; the fourth is refused
+//      in words and changes nothing; Shift-click takes one back. Escape ends
+//      the vote with the ranking (a colleague's dots counted, ties sharing a
+//      rank in reading order); a row shows its note. An SVG export has the
+//      dots only when asked. Clear votes is one undo step. The timer, on
+//      Playwright's paused clock: the presets, a custom time refused and
+//      accepted, the countdown, a pause, the end on time (not a tenth of a
+//      second early) with the pill, the assertive announcement and one
+//      chime; nothing of it in the file. Cluster by colour from the menu:
+//      seven notes in three colours land side by side with no overlap, clear
+//      of a shape in the way, framed and named, in one undo step. Every
+//      dialog and bar gives the canvas back the focus; no request is made.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -123,6 +138,12 @@
 //   P. in canvas.ts: do not wake the lines near a moved shape, pass router 1,
 //      or leave the dots upright; in store.ts: skip frozenBy in replaceDoc or
 //      in the constructor; in autosave.ts: ignore its answer -> P goes red.
+//   AK. in workshopui.ts: drop the dotsUsed check in vote() and the budget
+//      check in workshop.ts castVote (the fourth dot lands); select the note
+//      on a vote click; clear with one store.change per item; drop the
+//      assertive announcement in tick(); in workshop.ts planClusters, ignore
+//      the obstacles; in canvas.ts draw(), leave out `votes: true` (no
+//      badges); in canvas.ts exportSvg, pass `votes: true` -> AK goes red.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -137,7 +158,7 @@ const ONLY = process.env.DRAW_SECTIONS || '' // e.g. JL: for a short run by hand
 const engine = (await import(process.env.PLAYWRIGHT_MODULE || 'playwright'))[ENGINE]
 
 let checks = 0, failures = 0
-const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
+const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`); return !!c }
 const SHELL_URL = process.env.DRAW_SHELL || new URL('../draw/dist-single/Bento_Draw.bento.html', import.meta.url).href
 const GATE = fileURLToPath(new URL('./shell-gate.mjs', import.meta.url))
 
@@ -202,7 +223,13 @@ const blockOf = (html) => /<script type="application\/bento\+json" id="bento-doc
 /** Start a section; false when this engine does not run it, which is said. */
 const near = (a, b, by = 1.5) => Math.abs(a - b) <= by
 const section = (name) => {
-  const runs = (ONLY ? ONLY.includes(name[0]) : true) && (!WEBKIT || 'JNOP'.includes(name[0]))
+  // DRAW_SECTIONS=JL runs J and L; after a comma, whole names: JL,AD,Xb runs
+  // J, L, AD and Xb (a name is also matched whole anywhere in the list)
+  // (DRAW_SECTIONS=AC runs A, C and AC)
+  const id = name.slice(0, name.indexOf('.'))
+  const names = ONLY.split(',').map((x) => x.trim())
+  const picked = !ONLY || names.includes(id) || (id.length === 1 && names[0].includes(id))
+  const runs = picked && (!WEBKIT || (id.length === 1 && 'JNOP'.includes(id)))
   console.log(`\n${name}${runs ? '' : `  NOT RUN (${WEBKIT ? 'webkit runs only J, N, O and P' : `DRAW_SECTIONS=${ONLY}`})`}`)
   return runs
 }
@@ -1791,6 +1818,198 @@ try {
     await k.ctx.close()
     await ctx.close()
   }
+  // ─────────────────────────────────────── AK. workshop: votes, timer, clusters
+  if (section('AK. workshop tools')) await (async () => {
+    const { ctx, p, requests, errors } = await fresh()
+    const ws = () => p.evaluate(() => {
+      const w = window.bento.workshop
+      return { voting: w.voting, dots: w.dots, tool: window.bento.canvas.tool.t, depth: window.bento.store.undoDepth, focus: document.activeElement === window.bento.canvas.root }
+    })
+    const votes = () => p.evaluate(() => Object.fromEntries(window.bento.store.page.shapes.filter((s) => s.votes).map((s) => [s.id, JSON.parse(JSON.stringify(s.votes))])))
+    /** what each mounted note's badge says, and where it is drawn against its note */
+    const badges = () => p.evaluate(() => Object.fromEntries([...document.querySelectorAll('.d-world .d-item')].flatMap((n) => {
+      const texts = [...n.querySelectorAll('text')].filter((x) => x.getAttribute('font-weight') === '700')
+      if (!texts.length) return []
+      const box = n.getBoundingClientRect(), t = texts[0].getBoundingClientRect()
+      return [[n.dataset.id, { text: texts[0].textContent, inTopRight: t.width > 4 && t.right <= box.right + 0.5 && t.left > box.left + box.width / 2 && t.top >= box.top && t.bottom < box.top + 40 }]]
+    })))
+    const click = async (id) => { const m = await midOf(p, id); await p.mouse.click(m.x, m.y); await frames(p) }
+
+    // starting, by its key: a dialog that asks how many dots, and gives the canvas back
+    await p.locator('.d-canvas').focus()
+    await p.keyboard.press('Shift+D')
+    await p.waitForSelector('.bkd-card', { timeout: 3000 }).catch(() => {})
+    const asked = await p.evaluate(() => [document.querySelector('.bkd-title')?.textContent, document.activeElement?.getAttribute('type'), document.activeElement?.value])
+    ok(asked[0] === 'Start a dot vote' && asked[1] === 'number' && asked[2] === '3', `Shift+D asks for the dots per person, three by default, in a focused field (${JSON.stringify(asked)})`)
+    // a build without the workshop has nothing more to drive: said, not thrown
+    if (!ok(await p.evaluate(() => !!window.bento.workshop), 'window.bento.workshop is there')) { await ctx.close(); return }
+    await p.keyboard.press('Enter')
+    await frames(p)
+    const s0 = await ws()
+    ok(s0.voting && s0.dots === 3 && s0.tool === 'vote' && s0.focus && await p.locator('.d-ws-vote').isVisible(),
+      `Enter starts it: the vote tool, the bar shown, the canvas focused (${JSON.stringify(s0)})`)
+
+    // three dots across two notes, by real clicks
+    await click('n1'); await click('n1'); await click('n2')
+    const me = await p.evaluate(() => window.bento.workshop.voter)
+    const v1 = await votes()
+    ok(isDeepStrictEqual(v1, { n1: { [me]: 2 }, n2: { [me]: 1 } }), `three clicks are three dots, stored per voter (${JSON.stringify(v1)})`)
+    const b1 = await badges()
+    ok(b1.n1?.text === '2' && b1.n2?.text === '1' && b1.n1.inTopRight && b1.n2.inTopRight && Object.keys(b1).length === 2,
+      `each note shows its count, drawn in its top right corner (${JSON.stringify(b1)})`)
+    const s1 = await ws()
+    ok(s1.depth === s0.depth + 3 && s1.focus && await p.locator('.d-ws-left').textContent() === 'Dots left: 0 of 3', `each dot is one undo step and the bar counts down (${s1.depth - s0.depth}; ${await p.locator('.d-ws-left').textContent()})`)
+    const sel1 = await p.evaluate(() => [...window.bento.store.selection])
+    ok(sel1.length === 0 && await p.locator('.d-props').isHidden(), `a vote selects nothing, so no bar covers the board (${JSON.stringify(sel1)})`)
+
+    // the fourth is refused, and says so
+    await click('n3')
+    const v2 = await votes()
+    const told = await p.locator('.d-toast').textContent()
+    ok(isDeepStrictEqual(v2, v1) && (await ws()).depth === s1.depth && /All your dots are placed \(3\)/.test(told) && await p.locator('.d-toast').isVisible(),
+      `a fourth dot is refused with a message, and nothing changes (${JSON.stringify(told)})`)
+
+    // Shift-click takes one back; the freed dot can go elsewhere
+    await p.keyboard.down('Shift'); await click('n1'); await p.keyboard.up('Shift')
+    await click('n3')
+    // a colleague's votes, as a shared file brings them
+    await p.evaluate(() => window.bento.store.change(() => { window.bento.store.page.shapes.find((s) => s.id === 'n3').votes.colleague = 2 }))
+    await frames(p)
+    const v3 = await votes()
+    ok(isDeepStrictEqual(v3, { n1: { [me]: 1 }, n2: { [me]: 1 }, n3: { colleague: 2, [me]: 1 } }), `Shift-click took one back and it went to another note (${JSON.stringify(v3)})`)
+    const b3 = await badges()
+    ok(b3.n1?.text === '1' && b3.n3?.text === '3', `the badges follow (${JSON.stringify(b3)})`)
+
+    // Escape ends it with the ranking: most first, a tie in reading order
+    await p.keyboard.press('Escape')
+    await p.waitForSelector('.bkd-card .d-ws-row', { timeout: 3000 })
+    const rows = await p.evaluate(() => [...document.querySelectorAll('.bkd-card .d-ws-row')].map((r) => [r.querySelector('.d-ws-rankno').textContent, r.querySelector('.d-ws-words').textContent.slice(0, 12), r.querySelector('.d-ws-count').textContent]))
+    const words = await p.evaluate(() => Object.fromEntries(['n1', 'n2', 'n3'].map((id) => [id, window.bento.store.page.shapes.find((s) => s.id === id).text.slice(0, 12)])))
+    ok(isDeepStrictEqual(rows, [['1', words.n3, 'Dots: 3'], ['2', words.n1, 'Dots: 1'], ['2', words.n2, 'Dots: 1']]),
+      `the results rank the notes, ties sharing a rank in reading order (${JSON.stringify(rows)})`)
+    const s2 = await ws()
+    ok(!s2.voting && s2.tool === 'select' && await p.locator('.d-ws-vote').isHidden(), `the vote is over: the select tool is back and the bar gone (${JSON.stringify(s2)})`)
+    // choosing a row shows that note
+    await p.locator('.bkd-card .d-ws-row').nth(2).click()
+    await frames(p)
+    const shown = await p.evaluate(() => [[...window.bento.store.selection], document.activeElement === window.bento.canvas.root, !!document.querySelector('.bkd-card')])
+    ok(isDeepStrictEqual(shown, [['n2'], true, false]), `a row closes the results, selects its note and gives the canvas the focus (${JSON.stringify(shown)})`)
+
+    // exports leave the votes out unless asked
+    const inSvg = async () => [...(await p.evaluate(() => window.bento.exportSvg())).matchAll(/font-size="12" font-weight="700"[^>]*>(\d+)</g)].map((m) => m[1]).sort()
+    const out0 = await inSvg()
+    await p.getByRole('button', { name: 'More', exact: true }).click()
+    await p.getByRole('menuitem', { name: 'Votes in SVG exports: left out' }).click()
+    const out1 = await inSvg()
+    ok(out0.length === 0 && isDeepStrictEqual(out1, ['1', '1', '3']), `an SVG export has no dots until the reader asks for them (${JSON.stringify([out0, out1])})`)
+
+    // clearing is one undo step
+    const before = await votes()
+    const d0 = (await ws()).depth
+    await p.getByRole('button', { name: 'More', exact: true }).click()
+    await p.getByRole('menuitem', { name: 'Vote results…' }).click()
+    await p.locator('.bkd-card').getByRole('button', { name: 'Clear votes' }).click()
+    await frames(p)
+    const cleared = [await votes(), (await ws()).depth, await badges(), await p.evaluate(() => document.activeElement === window.bento.canvas.root)]
+    await p.keyboard.press('Control+z')
+    await frames(p)
+    const back = [await votes(), await badges()]
+    ok(isDeepStrictEqual(cleared[0], {}) && cleared[1] === d0 + 1 && Object.keys(cleared[2]).length === 0 && cleared[3],
+      `Clear votes removes every dot and badge in one undo step, and gives the canvas the focus (${JSON.stringify(cleared)})`)
+    ok(isDeepStrictEqual(back[0], before) && back[1].n3?.text === '3', `one undo brings every vote back (${JSON.stringify(back)})`)
+
+    // ── the timer, on a clock the rig drives
+    // installed, then paused: from here time moves only when the rig says
+    await p.clock.install()
+    await p.clock.pauseAt(await p.evaluate(() => Date.now()) + 1000)
+    await p.locator('.d-canvas').focus()
+    await p.keyboard.press('Shift+T')
+    await p.waitForSelector('.bkd-card .d-ws-preset', { timeout: 3000 })
+    const presets = await p.locator('.bkd-card .d-ws-preset').allTextContents()
+    // a custom time typed wrong is refused in words, typed right it starts
+    await p.locator('.bkd-card input[type=text]').fill('2:75')
+    await p.keyboard.press('Enter')
+    const err = await p.locator('.bkd-card .d-err').textContent()
+    await p.locator('.bkd-card input[type=text]').fill('1:30')
+    await p.keyboard.press('Enter')
+    const clockText = () => p.locator('.d-ws-clock').textContent()
+    const t0 = [await clockText(), await p.evaluate(() => document.activeElement === window.bento.canvas.root)]
+    ok(isDeepStrictEqual(presets, ['1 min', '3 min', '5 min', '10 min']) && /like 5 or 2:30/.test(err) && t0[0] === '1:30' && t0[1],
+      `the timer offers 1, 3, 5 and 10 minutes, refuses "2:75", starts at 1:30 and gives the canvas the focus (${JSON.stringify([presets, err, t0])})`)
+    await p.clock.runFor(31_000)
+    const t1 = await clockText()
+    await p.locator('.d-ws-timer').getByRole('button', { name: 'Pause the timer' }).click()
+    await p.clock.runFor(20_000)
+    const t2 = await clockText()
+    await p.locator('.d-ws-timer').getByRole('button', { name: 'Resume the timer' }).click()
+    ok(t1 === '0:59' && t2 === '0:59' && await p.locator('.d-ws-up').textContent() === '', `it counts down, and stands still while paused (${JSON.stringify([t1, t2])})`)
+    const alarm = () => p.evaluate(() => [...document.querySelectorAll('[aria-live="assertive"]')].map((x) => x.textContent).join('|'))
+    const a0 = await alarm()
+    await p.clock.runFor(58_900)
+    const t3 = [await clockText(), (await p.evaluate(() => window.bento.workshop.timer())).state]
+    await p.clock.runFor(400)
+    const done = await p.evaluate(() => ({ ...window.bento.workshop.timer(), cls: document.querySelector('.d-ws-timer').className, up: document.querySelector('.d-ws-up').textContent }))
+    const a1 = await alarm()
+    ok(t3[1] === 'running' && t3[0] === '0:01' && done.state === 'done' && done.text === '0:00' && /\bdone\b/.test(done.cls) && done.up === 'Time is up',
+      `it ends on time, not before, and the pill says so (${JSON.stringify([t3, done])})`)
+    ok(!a0.includes('Time is up') && a1.includes('Time is up') && done.chimes === 1, `the end is announced in an assertive live region and chimes once (${JSON.stringify([a0, a1, done.chimes])})`)
+    await p.locator('.d-ws-timer').getByRole('button', { name: 'Dismiss the timer' }).click()
+    ok(await p.locator('.d-ws-timer').isHidden() && await p.evaluate(() => document.activeElement === window.bento.canvas.root), 'dismissed, the pill goes and the canvas has the focus')
+    const fileHasTimer = /timer|endsAt/i.test(await p.evaluate(() => window.bento.serialize()))
+    ok(!fileHasTimer, 'the timer is not in the drawing')
+    ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
+    await ctx.close()
+
+    // ── clustering by colour, from the menu
+    const c = await fresh()
+    await c.p.evaluate(() => {
+      const d = JSON.parse(window.bento.serialize())
+      const st = (id, x, y, fill) => ({ id, kind: 'sticky', x, y, w: 160, h: 160, text: id, ...(fill ? { fill } : {}) })
+      d.pages = [{ id: 'p-1', name: 'Retro', shapes: [
+        st('y1', 0, 0), st('b1', 120, 60, '#B5D8FF'), st('p1', 260, 10, '#FFC2D9'), st('y2', 60, 140), st('b2', 400, 100, '#B5D8FF'),
+        st('y3', 300, 220), st('p2', 20, 300, '#FFC2D9'),
+        { id: 'wall', kind: 'rect', x: 600, y: -40, w: 200, h: 120, text: 'in the way' },
+      ] }]
+      window.bento.loadDoc(JSON.stringify(d))
+    })
+    await frames(c.p); await frames(c.p)
+    const cd0 = await c.p.evaluate(() => window.bento.store.undoDepth)
+    const pos0 = await c.p.evaluate(() => JSON.stringify(window.bento.store.page.shapes))
+    await c.p.getByRole('button', { name: 'More', exact: true }).click()
+    await c.p.getByRole('menuitem', { name: 'Cluster sticky notes by colour…' }).click()
+    await c.p.waitForSelector('.bkd-card', { timeout: 3000 })
+    const said = await c.p.locator('.bkd-card .d-hint').textContent()
+    await c.p.locator('.bkd-card').getByRole('button', { name: 'Cluster', exact: true }).click()
+    await frames(c.p); await frames(c.p)
+    const got = await c.p.evaluate(() => {
+      const shapes = window.bento.store.page.shapes
+      const rect = (id) => { const n = [...document.querySelectorAll('.d-world .d-item')].find((x) => x.dataset.id === id); const r = n?.getBoundingClientRect(); return r ? { l: r.left, t: r.top, r: r.right, b: r.bottom } : null }
+      return {
+        depth: window.bento.store.undoDepth,
+        notes: Object.fromEntries(shapes.filter((s) => s.kind === 'sticky').map((s) => [s.id, rect(s.id)])),
+        wall: rect('wall'),
+        frames: shapes.filter((s) => s.kind === 'frame').map((s) => s.text),
+        focus: document.activeElement === window.bento.canvas.root,
+      }
+    })
+    const R = got.notes
+    const allOn = Object.values(R).every(Boolean) && !!got.wall
+    const hits = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b
+    const ids = Object.keys(R)
+    const overlaps = allOn ? ids.flatMap((a, i) => ids.slice(i + 1).filter((b) => hits(R[a], R[b])).map((b) => `${a}/${b}`)) : ['not all on screen']
+    const span = (g) => ({ l: Math.min(...g.map((id) => R[id].l)), r: Math.max(...g.map((id) => R[id].r)) })
+    const ys = allOn ? [span(['y1', 'y2', 'y3']), span(['b1', 'b2']), span(['p1', 'p2'])] : []
+    ok(/All 7 sticky notes on this page will be grouped by colour: 3 group\(s\)/.test(said), `the dialog says what will happen (${JSON.stringify(said)})`)
+    ok(allOn && overlaps.length === 0, `on screen no two notes overlap afterwards (${JSON.stringify(overlaps)})`)
+    ok(allOn && ys[0].r < ys[1].l && ys[1].r < ys[2].l, `yellow, then blue, then pink, side by side (${JSON.stringify(ys.map((x) => [Math.round(x.l), Math.round(x.r)]))})`)
+    ok(allOn && ids.every((id) => !hits(R[id], got.wall)), 'none lands on the shape that was in the way')
+    ok(got.depth === cd0 + 1 && isDeepStrictEqual(got.frames, ['Yellow', 'Blue', 'Pink']) && got.focus, `one undo step, a frame per colour named after it, the canvas focused (${JSON.stringify([got.depth - cd0, got.frames, got.focus])})`)
+    await c.p.keyboard.press('Control+z')
+    await frames(c.p)
+    ok(await c.p.evaluate(() => JSON.stringify(window.bento.store.page.shapes)) === pos0, 'one undo puts every note back and the frames away')
+    ok(c.requests.length === 0 && c.errors.length === 0, `no request and no page error (${JSON.stringify([c.requests, c.errors])})`)
+    await c.ctx.close()
+  })()
 } finally {
   await browser.close()
   rmSync(dir, { recursive: true, force: true })

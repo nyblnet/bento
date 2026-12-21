@@ -439,7 +439,8 @@ export function removeItems(page: Page, ids: ReadonlySet<string>, where?: (edge:
 
 /** Copies of `ids` offset by (dx, dy), with fresh ids. An edge between two
  *  copied shapes joins the copies; an edge to a shape left behind keeps
- *  pointing at the original. Returns the new ids, in z-order. */
+ *  pointing at the original. A copy carries no dot votes. Returns the new
+ *  ids, in z-order. */
 export function duplicateItems(page: Page, ids: ReadonlySet<string>, dx: number, dy: number): string[] {
   const map = new Map<string, string>()
   const src = page.shapes.filter((s) => ids.has(s.id))
@@ -448,6 +449,8 @@ export function duplicateItems(page: Page, ids: ReadonlySet<string>, dx: number,
   for (const s of src) {
     const c = JSON.parse(JSON.stringify(s)) as Item
     c.id = map.get(s.id)!
+    // a copy is a new card: the dots were given to the original (workshop.ts)
+    delete c.votes
     if (isEdge(c)) {
       for (const k of ['from', 'to'] as const) {
         const e = c[k]

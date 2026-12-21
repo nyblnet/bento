@@ -74,6 +74,9 @@ follows. In short:
 - Nothing about the viewer is in the file: pan, zoom, the open page and the
   grid toggle belong to the reader.
 - A frame's members are computed from positions, never stored.
+- An item may carry dot votes, `votes`: one whole count per voter id (a
+  random id each browser keeps), so votes cast at the same time never
+  overwrite each other. A vote's settings and the timer are not in the file.
 - Keys this build does not know are kept through load and save. A kind it
   does not know is drawn as a rectangle and saved back unchanged.
 - New kinds are added to `src/kinds.ts` without a new document version. An

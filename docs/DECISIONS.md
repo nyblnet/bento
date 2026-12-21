@@ -18677,3 +18677,51 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/draw: dot votes, the workshop timer and Cluster by colour
+
+**Context.** `claude/draw-workshop` adds Miro-style facilitation to bento/draw
+(`draw/src/workshop.ts`, `votes.ts`, `workshopui.ts`). One part is a format
+addition and two parts are choices a parallel branch could contradict.
+
+- **Format: `votes` on an item, a map of voter id → whole number of dots.**
+  `{ "kind": "sticky", ..., "votes": { "v3k9x0a1b2c": 2 } }`. Additive: no
+  version bump, an older build keeps the key and does not draw it. Never a
+  stored total, never a list: one key per voter, so two people voting on one
+  note at once write different keys. Under sync that only merges if the engine
+  treats `votes` as a PER-KEY item map; today `shape()` takes per-key maps at
+  the document level only, so the draw sync binding (claude/draw-sync,
+  `DRAW_SHAPE`) must list `votes` as an item-level map before the first
+  shared file, or two simultaneous votes on one note keep one. Until then a
+  vote is an ordinary last-writer-wins register like `fill`.
+- **Reading is strict, writing is clean, loading touches nothing.** Only ids
+  matching `^[A-Za-z0-9_-]{1,40}$` (not `__proto__`, `constructor`,
+  `prototype`) with whole counts 1..20 count; the first 500 voters by id are
+  summed. Casting a vote rewrites that one item's map cleaned and sorted by
+  id; parseDoc does not rewrite it. svg.ts draws the badge from the cleaned
+  total only (numbers, no ids), and an SVG export carries badges only when the
+  reader turns them on (`PageSvgOpts.votes`, default off; the file preview
+  never).
+- **The voter id** is `uid('v')`, random, kept in localStorage under
+  `bento-draw:voter` (per tab when storage is refused). It identifies a
+  browser, not a person, and is never shown.
+- **A copy carries no votes.** `model.ts duplicateItems` (and so paste) drops
+  `votes`: dots were given to the original.
+- **Not in the file: the vote session and the timer.** How many dots a vote
+  gives, whether a vote is open, and the timer are the reader's, per tab, until
+  a sync session exists to hold them; then they belong in the session's
+  awareness/room state, not in the document.
+- **Keys:** Shift+D starts or ends the dot vote, Shift+T opens the timer.
+  Neither is used by claude/draw-commands (V H R O D N T F C A L P M X E W,
+  Shift+V/E/W, Mod+..., Alt+Shift+H/T/V). They are handled on the canvas
+  root today; they move into the command registry as `vote` / `timer`.
+- **Voting is a canvas tool, `{ t: 'vote' }`.** It draws no handles and an
+  empty-paper drag pans; workshopui.ts takes clicks on shapes in the capture
+  phase. Any other tool, or Escape, leaves the vote.
+- **Cluster by colour is deterministic:** palette colours first in palette
+  order, other fills by value; notes in reading order (bands of 40 px, then x,
+  then id); one grid per colour (ceil(sqrt n) columns of the widest note, 16 px
+  gaps), grids 64 px apart from the notes' top-left corner snapped to 8 px;
+  the whole row moves down, never sideways, until it covers no shape that is
+  not moving (frames excepted); optional frames named after the colour, put
+  behind everything. Locked notes stay. One undo step.

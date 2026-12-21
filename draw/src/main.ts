@@ -36,6 +36,7 @@ import { starterDoc } from './starter.ts'
 import { savedNow, wireAutosave } from './autosave.ts'
 import { buildDrawPreview } from './preview.ts'
 import { ImportError, readDrawio, type Imported, type Lost } from './io/drawio.ts'
+import { mountWorkshop } from './workshopui.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -220,8 +221,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   let giving = false
 
   let toolButtons: Array<[HTMLButtonElement, (tool: Tool) => boolean]> = []
+  let toolHook = (_tool: Tool): void => {}
   const canvas = new Canvas(store, stage, {
-    onTool: (tool) => { for (const [b, on] of toolButtons) b.classList.toggle('on', on(tool)) },
+    onTool: (tool) => { for (const [b, on] of toolButtons) b.classList.toggle('on', on(tool)); toolHook(tool) },
     onCamera: (cam) => {
       pct.textContent = `${Math.round(cam.z * 100)}%`
       if (giving || (given && cam.x === given.x && cam.y === given.y && cam.z === given.z)) return
@@ -381,6 +383,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       more.item(t('Export selection as SVG'), () => exportSvg(true), { off: !store.selection.size })
       more.item(t('Copy the page as text'), () => void copy(describe(store.doc), t('Copied as text')))
       more.separator()
+      workshop.fillMenu(more)
+      more.separator()
       more.item(t('Copy document JSON'), () => void copy(JSON.stringify(store.doc, null, 1), t('Copied document JSON')))
       more.item(t('Replace from JSON…'), replaceDialog, { off: store.readOnly })
       more.item(t('Import from draw.io…'), pickDrawio, { off: store.readOnly, hint: t('Adds its pages to this drawing') })
@@ -460,6 +464,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     clearTimeout(toastTimer)
     toastTimer = setTimeout(() => { toastEl.hidden = true }, 2600)
   }
+  // dot voting, the timer, clustering (workshopui.ts)
+  const workshop = mountWorkshop({ store, canvas, stage, toast, say })
+  toolHook = workshop.onTool
 
   function note(msg: string, actions: Array<[string, () => void]>): void {
     const n = el('div', 'd-note')
@@ -1086,6 +1093,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     select: (ids: string[]) => store.select(ids),
     fit: () => canvas.fit(),
     stats: () => canvas.stats(),
+    /** dot votes, the timer and clustering (workshopui.ts) */
+    workshop: workshop.api,
     updates: { version: APP_VERSION },
     // setLocale here also repaints, as the picker in About does
     i18n: { ...i18nApi, setLocale: speak },
