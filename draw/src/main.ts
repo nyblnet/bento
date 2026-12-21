@@ -1167,6 +1167,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       layoutCmd,
       // mind maps (mindmap-ui.ts): Tab and Enter on a topic stay that module's
       // keys (they work inside the label being typed too), so these have none
+      // Share (collab.ts): the dialog, from the palette as from the bar
+      { id: 'share', group: 'file', en: msg('Share'), title: () => t('Share'), run: () => collab.openDialog() },
       { id: 'mind-new', group: 'edit', en: msg('New mind map'), title: () => t('New mind map'), when: () => !store.readOnly, run: () => { mind?.newMap() } },
       {
         id: 'mind-child', group: 'edit', en: msg('Add a child topic'), title: () => t('Add a child topic'),
