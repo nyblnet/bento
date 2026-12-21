@@ -535,6 +535,7 @@ export type ActionId =
   | 'undo' | 'redo'
   | 'import' | 'export' | 'import-xlsx' | 'export-xlsx'
   | 'print'
+  | 'dedupe' | 'trim'
   | 'save' | 'about' | 'help'
 
 /**
@@ -601,6 +602,15 @@ export const ACTIONS: Readonly<Record<ActionId, ActionRule>> = {
     why: (k) => k === 'canvas'
       ? t('A CSV is one header row and one row per row. A spreadsheet has no columns to name — make a range into a dataset first.')
       : t('A CSV is one header row and one row per row, and this sheet has no columns to name.'),
+  },
+  // Data ▸ Remove duplicates / Trim whitespace: both kinds hold cells to clean.
+  dedupe: {
+    on: ['table', 'canvas'],
+    why: () => t('Remove duplicates works on a dataset or a spreadsheet, and this sheet is neither.'),
+  },
+  trim: {
+    on: ['table', 'canvas'],
+    why: () => t('Trim whitespace works on a dataset or a spreadsheet, and this sheet is neither.'),
   },
   // Workbook-scoped, every one of them: they are about the FILE, and the sheet
   // in front of the reader cannot make them wrong. Excel disables none of these

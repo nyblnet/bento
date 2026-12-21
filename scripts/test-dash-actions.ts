@@ -181,8 +181,15 @@ console.log('\nthe matrix')
     'nor on a pivot sheet, nor when the grid points at nothing')
   ok(workbook.every((a) => KINDS.every((k) => actionApplies(a, k))),
     'every workbook action runs whatever is on screen')
-  ok(dataset.length + workbook.length === ACTION_IDS.length,
-    `and between them that is the whole table (${dataset.length} + ${workbook.length} = ${ACTION_IDS.length})`)
+  // CELL tools: both grid kinds hold cells to clean (Data ▸ Remove duplicates,
+  // Trim whitespace), and a pivot or nothing at all holds none.
+  const cells: ActionId[] = ['dedupe', 'trim']
+  ok(cells.every((a) => actionApplies(a, 'table') && actionApplies(a, 'canvas')),
+    'every cell tool runs on a dataset AND a spreadsheet')
+  ok(cells.every((a) => !actionApplies(a, 'pivot') && !actionApplies(a, '')),
+    'and on neither a pivot sheet nor nothing')
+  ok(dataset.length + workbook.length + cells.length === ACTION_IDS.length,
+    `and between them that is the whole table (${dataset.length} + ${workbook.length} + ${cells.length} = ${ACTION_IDS.length})`)
 
   // The two that are easy to get backwards, called out by name. `import-xlsx`
   // ADDS sheets and cannot care what is on screen; `export` (CSV) writes the

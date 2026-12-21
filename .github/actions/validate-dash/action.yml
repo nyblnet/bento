@@ -285,6 +285,16 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-tocolumns.ts
 
+    - name: bento/dash remove duplicates and trim whitespace
+      # Excel's Remove Duplicates comparison, case by case: text
+      # case-insensitive and untrimmed, numbers by underlying value, 1 is not
+      # "1", a date is its serial, blanks match. Rows close up within the
+      # range only, formulas travel with their row, a dataset deletes rows
+      # with their overrides, Excel's message word for word, and one undo
+      # restores the document exactly. Trim: TRIM semantics, text only.
+      shell: bento-step {0}
+      run: node scripts/test-dash-dedupe.ts
+
     - name: bento/dash side panels
       shell: bento-step {0}
       run: node scripts/test-dash-panels.ts
