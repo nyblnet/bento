@@ -201,13 +201,31 @@ export function inlineHtml(src: string): string {
 }
 
 /** Every `$…$`/`$$…$$` in `s` held as escaped text (inlineHtml's first pass
- *  after code spans). A placeholder's NUL can never be inside one. */
+ *  after code spans). A placeholder's NUL can never be inside one.
+ *
+ *  NOT INSIDE AN ADDRESS. A link's destination, an autolink, a raw tag and a
+ *  wikilink (and a raw tag's attributes) are read by the rules below as written, and a formula
+ *  held out of one left its placeholder in the href: `?$filter=a&$top=5` and
+ *  `[[Page $x$]]` came out pointing at NULs. A `$` there is part of the
+ *  address, so those spans are skipped. */
+const ADDRESSES = [
+  /\]\(\s*<?[^\s)>]*>?(?:\s+"[^"]*")?\s*\)/g,
+  // a raw tag only when it carries an attribute: `$a<b$ and c>d` is a formula
+  /<[a-zA-Z][^<>=]*=[^<>]*>/g,
+  /!?\[\[[^\]]+\]\]/g,
+]
 function holdMath(s: string, hold: (html: string) => string): string {
   const hits = scanMath(s)
   if (!hits.length) return s
+  const fenced: Array<[number, number]> = []
+  for (const re of ADDRESSES) for (const m of s.matchAll(re)) fenced.push([m.index!, m.index! + m[0].length])
   let out = ''
   let cut = 0
-  for (const h of hits) { out += s.slice(cut, h.at) + hold(esc(s.slice(h.at, h.end))); cut = h.end }
+  for (const h of hits) {
+    if (fenced.some(([a, b]) => h.at < b && h.end > a)) continue
+    out += s.slice(cut, h.at) + hold(esc(s.slice(h.at, h.end)))
+    cut = h.end
+  }
   return out + s.slice(cut)
 }
 
