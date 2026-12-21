@@ -23,6 +23,7 @@ import { buildMessage, parseMessage, summarize, parseAddressList, binaryToBytes,
 import { sanitizeHtml } from './sanitize.ts';
 import { freeTime, availabilityLines } from './availability.ts';
 import { fmtDay, fmtTime } from './cal-ui.ts';
+import { attachAutocomplete } from './people-complete.ts';
 import { openDialog, confirmDialog, textButton, icon, mem, download, safeName, fullDate, byteSize, exportOut, decoded } from './mail-ui.ts';
 import { route, routeNote, onRouteChange, hold, setActiveSend } from './send.ts';
 
@@ -229,6 +230,10 @@ export function openComposer(ctx: AppContext, init: Draft): void {
 
   const to = line(showList(init.to));
   const cc = line(showList(init.cc));
+  // the people this file knows, offered as To and Cc are typed (people-complete.ts)
+  const mine = () => [from.addr, ...ctx.store.doc.accounts.map((a) => a.address ?? '')];
+  attachAutocomplete(to, ctx.store, mine, t('To'));
+  attachAutocomplete(cc, ctx.store, mine, t('Cc'));
   const subject = line(init.subject);
   subject.spellcheck = true;
   const text = el('textarea', 'mv-input mv-compose-text');

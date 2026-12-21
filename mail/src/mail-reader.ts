@@ -87,13 +87,13 @@ export function saveAttachment(ctx: AppContext, name: string, bytes: Uint8Array)
 const who = (a: Address): string => (a.name ? `${a.name} <${a.addr}>` : a.addr);
 
 /** A hue for an address, so the same sender keeps the same colour. Local arithmetic only. */
-function hue(s: string): number {
+export function hue(s: string): number {
   let h = 0;
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
   return h % 360;
 }
 
-function initial(name: string, addr: string): string {
+export function initial(name: string, addr: string): string {
   const src = (name || addr).trim();
   for (const ch of src) if (/\p{L}|\p{N}/u.test(ch)) return ch.toUpperCase();
   return '?';

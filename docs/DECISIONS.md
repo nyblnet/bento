@@ -19038,3 +19038,23 @@ on top of "server mail is a cache" above.
   Files), Esc with nothing left to clear leaves Files for the folder. Saving a search has a button and a command, no key.
 - Guarded by `scripts/test-mail-model.ts` (format rows), `test-mail-files.ts`
   (fast) and `test-mail-files-browser.mjs` (full).
+
+## 2026-12-21 — bento/mail: people are derived from the file, never stored or looked up (unreleased)
+
+- **Decision.** The contact index (`mail/src/people.ts`) is worked out from the stored messages' From, To, Cc
+  and Bcc headers and thrown away; nothing about people is written to the document (no `contacts` list), and
+  nothing is looked up on a network. Trash, Spam and drafts never make anyone known. The viewer is the given
+  addresses plus whoever wrote the mail in Sent, and is never offered as a person.
+- **Names.** What the viewer called someone (mail they sent) beats what that person calls themselves, which beats
+  what a third party wrote in To or Cc; control and direction-override characters are removed and names are cut
+  to 80 characters before they are shown or written back into a field.
+- **Viewer state.** Whether the person pane is open is localStorage `bento-mail-people-<docId>`; on a phone it
+  opens for one conversation only and never by itself. Key `i` (lower case) is the pane's.
+- **Beside only where it fits.** The pane is a column beside the conversation only from a 1440px-wide window
+  (`BESIDE` in `people-pane.ts`): below that the conversation's message headers collapse to a sliver. Between
+  800px and that it is a drawer over the reader's edge, under its toolbar, with the phone sheet's rules (one
+  conversation, never by itself, Esc closes it).
+- **Addresses.** An address with a separator, quote, bracket or control character in it (`"a,b"@x`) is not a
+  person: written back into a To line it would read as other people.
+- **Starter data.** The starter calendar's Ana Ruiz now has the same address as the starter mail's
+  (`ana@example.org`), so the two halves of a new file agree.

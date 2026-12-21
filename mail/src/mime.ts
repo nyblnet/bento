@@ -1017,6 +1017,23 @@ export function summarize(raw: string): Summary {
   };
 }
 
+/** The people a message names, read from its header block alone: no body is
+ *  walked, so an index over every stored message stays cheap. Never throws. */
+export function headerPeople(raw: string): { from: Address[]; to: Address[]; cc: Address[]; bcc: Address[] } {
+  try {
+    const s = typeof raw === 'string' ? raw : '';
+    const list = parseHeaderBlock(s, 0, s.length, true).list;
+    return {
+      from: parseAddressList(headerAll(list, 'from')),
+      to: parseAddressList(headerAll(list, 'to')),
+      cc: parseAddressList(headerAll(list, 'cc')),
+      bcc: parseAddressList(headerAll(list, 'bcc')),
+    };
+  } catch {
+    return { from: [], to: [], cc: [], bcc: [] };
+  }
+}
+
 // ───────────────────────────── mbox ──────────────────────────────────────────
 
 export function looksLikeMbox(raw: string): boolean {

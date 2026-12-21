@@ -45,6 +45,7 @@ import {
 import { createReader, showSource, type MessageAction } from './mail-reader.ts';
 import { openComposer, myAddress, replyDraft, forwardDraft, editDraft, mailtoDraft } from './mail-compose.ts';
 import { readMailFiles } from './mail-import.ts';
+import { mountPersonPane } from './people-pane.ts';
 import { buildMbox, exportedFolders } from './mail-export.ts';
 import type { Command } from './commands.ts';
 import { announce, said } from './announce.ts';
@@ -288,6 +289,13 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     ctx, index: () => index, target: () => target(), opened: () => openedThread(), open: (th) => openThread(th), tz: () => tz,
   });
   scroller.append(readHead, notes.box, reader.root, replyBar);
+
+  // who the open conversation is with (people-pane.ts)
+  const people = mountPersonPane({
+    ctx, parse, threads: () => index, open: (th) => openThread(th),
+    me: () => [myAddress()?.addr ?? '', ...store.doc.accounts.map((a) => a.address ?? '')],
+    compose: (name, addr) => openComposer(ctx, { to: [{ name, addr }], cc: [], subject: '', text: '' }),
+  }, readPane);
 
   // ───────────────────────────────────────────────────────────── sidebar
   const fileInput = el('input');
@@ -781,7 +789,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       ...(target() ? notes.menu(target()!) : []),
     ]));
     const spacer = el('div', 'mv-tool-space');
-    toolbar.replaceChildren(back, g1, g2, g3, spacer, more);
+    toolbar.replaceChildren(back, g1, g2, g3, spacer, people.button, more);
 
     replyBar.replaceChildren(
       tool('reply', t('Reply (r)'), () => actOnFocused('reply'), t('Reply')),
@@ -797,6 +805,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     toolbar.hidden = !has;
     scroller.hidden = !has;
     emptyRead.hidden = has;
+    people.show(th);
     if (!th) { reader.show('', []); readPane.removeAttribute('aria-labelledby'); readPane.setAttribute('aria-label', t('Reader')); return; }
     const subject = el('h1', 'mv-subject', th.items[0].msg.sum.subject || t('(no subject)'));
     subject.id = 'mv-subject';
@@ -1255,6 +1264,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       enabled: () => files.active(), run: () => { files.saveCursor(); } },
     { id: 'mail.save-search', group: 'go', label: () => t('Save this search'), view: 'mail',
       enabled: () => !!query, run: () => saveSearchDialog(ctx, queryText) },
+    mail('mail.person', 'go', () => t('Show or hide who a conversation is with'), ['i'], () => people.toggle()),
     { id: 'file.import-mail', group: 'file', label: () => t('Import mail'), run: () => { ctx.show('mail'); fileInput.click(); } },
     { id: 'file.export-mbox', group: 'file', label: () => t('Export all mail'), run: () => exportMailbox() },
   );
@@ -1293,6 +1303,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
         case 'ArrowDown': if (openMsg) return false; moveCursor(1); return true;
         case 'ArrowUp': if (openMsg) return false; moveCursor(-1); return true;
         case 'Escape':
+          if (people.closeSheet()) return true;
           if (openMsg) { closeThread(); return true; }
           if (query) { search.value = ''; runSearch(); return true; }
           return false;
