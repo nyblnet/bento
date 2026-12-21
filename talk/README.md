@@ -96,7 +96,8 @@ a password (below), light and dark themes, a phone layout, translations
   ⌘⇧9, ⌘⇧8; Ctrl elsewhere; the same keys work while editing). The same key
   again takes a mark off, and ⌘Z takes a command back. There is no link
   button: an http(s) or mailto address is a link as it is, and the markdown
-  has no `[text](url)`. The ? button lists all of it; *Aa* hides the toolbar,
+  has no `[text](url)`. The toolbar is one Tab stop (the arrow keys move
+  along it). The ? button lists all of it; *Aa* hides the toolbar,
   kept in this browser, never in the file. ↑ in an empty composer edits your
   own last message (in a thread, your last reply there); Esc cancels. A draft
   is kept per channel in this browser.

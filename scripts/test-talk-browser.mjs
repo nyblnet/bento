@@ -1773,6 +1773,67 @@ try {
     ok(fErrors.length === 0, `no page error in this section (${JSON.stringify(fErrors)})`)
     await fc.close()
   }
+
+  // ---- 19. the composer's toolbar, held to what a reader does with it -------------------------------
+  // Found in verification of section 18's feature. The toolbar is ONE stop on
+  // the Tab path (it used to put eight buttons between the paperclip and the
+  // text); the code block button pressed twice takes its block off instead of
+  // fencing it again inside itself; and on Dvorak, whose US E key types `.`,
+  // ⌘. is not ⌘E. Each row goes red on the build before the fixes
+  // (composer.ts without rove(); format.ts before a86c337).
+  {
+    const gc = await browser.newContext({ viewport: { width: 1200, height: 800 } })
+    await gc.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await gc.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    await gc.addInitScript(() => { delete window.showSaveFilePicker; localStorage.setItem('bento-author', 'Ana Example') })
+    const g = await openIn(gc, '/fresh.html')
+    const gErrors = []
+    g.on('pageerror', (e) => gErrors.push(e.message))
+    const at = () => g.evaluate(() => { const a = document.activeElement; return a?.id || (a?.dataset.fmt ? 'fmt:' + a.dataset.fmt : a?.classList.contains('tk-fmt-helpbtn') ? 'help' : a?.tagName) })
+
+    await g.focus('#tkInput')
+    await g.keyboard.press('Shift+Tab')
+    const first = await at()
+    await g.keyboard.press('Shift+Tab')
+    const past = await at()
+    ok(first === 'fmt:bold' && past === 'tkClip', `Shift+Tab from the composer stops on the toolbar once, then leaves it (${first}, then ${past})`)
+    await g.keyboard.press('Tab')
+    const moves = [await at()]
+    for (const k of ['ArrowRight', 'ArrowRight', 'End', 'ArrowRight', 'ArrowLeft', 'Home', 'ArrowLeft']) { await g.keyboard.press(k); moves.push(await at()) }
+    ok(moves.join() === 'fmt:bold,fmt:italic,fmt:strike,help,fmt:bold,help,fmt:bold,help',
+      `the arrows, Home and End move along the toolbar, wrapping at the ends (${moves.join(' ')})`)
+    await g.keyboard.press('Home')
+    await g.keyboard.press('ArrowRight')
+    await g.keyboard.press('Tab')
+    const into = await at()
+    await g.keyboard.press('Shift+Tab')
+    ok(into === 'tkInput' && await at() === 'fmt:italic', `Tab goes on to the text, and Shift+Tab back to the button last used (${into}, ${await at()})`)
+
+    await g.fill('#tkInput', 'x = 1')
+    await g.evaluate(() => { const i = document.getElementById('tkInput'); i.focus(); i.select() })
+    await g.click('#tkComposer .tk-fmt-btn[data-fmt="codeblock"]')
+    const once = await g.inputValue('#tkInput')
+    await g.click('#tkComposer .tk-fmt-btn[data-fmt="codeblock"]')
+    const twice = await g.inputValue('#tkInput')
+    ok(once === '```\nx = 1\n```' && twice === 'x = 1', `the code block button pressed twice gives the text back (${JSON.stringify(once)} → ${JSON.stringify(twice)})`)
+    await g.keyboard.press('Enter')
+    const id = await g.evaluate(() => window.bento.doc.channels[0].messages.at(-1).id)
+    await g.waitForSelector(`#tkList .tk-msg[data-id="${id}"] .tk-text`)
+    ok(await g.$eval(`#tkList .tk-msg[data-id="${id}"] .tk-text`, (n) => !n.querySelector('pre') && n.textContent === 'x = 1'), 'and it is sent as the plain line, no block')
+
+    await g.fill('#tkInput', 'dvorak')
+    const dv = await g.evaluate(() => {
+      const i = document.getElementById('tkInput')
+      i.focus(); i.select()
+      const mac = /Mac|iP(hone|ad|od)/.test(navigator.platform)
+      const e = new KeyboardEvent('keydown', { key: '.', code: 'KeyE', ctrlKey: !mac, metaKey: mac, bubbles: true, cancelable: true })
+      i.dispatchEvent(e)
+      return { value: i.value, prevented: e.defaultPrevented }
+    })
+    ok(dv.value === 'dvorak' && !dv.prevented, `⌘. on Dvorak (the US E key) writes no code and is left to the browser (${JSON.stringify(dv)})`)
+    ok(gErrors.length === 0, `no page error in this section (${JSON.stringify(gErrors)})`)
+    await gc.close()
+  }
 } finally {
   await browser.close()
   server.close()

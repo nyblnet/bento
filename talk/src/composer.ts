@@ -105,6 +105,29 @@ export function wireFormatKeys(input: HTMLTextAreaElement): void {
   })
 }
 
+/**
+ * A toolbar is one stop on the Tab path (WAI-ARIA toolbar): Tab reaches the
+ * button last used, and the arrows, Home and End move between them. Without
+ * it, Shift+Tab from the composer crossed eight buttons to leave it.
+ */
+function rove(bar: HTMLElement, items: HTMLButtonElement[]): void {
+  const at = (b: HTMLButtonElement): void => { for (const x of items) x.tabIndex = x === b ? 0 : -1 }
+  at(items[0])
+  bar.addEventListener('focusin', (e) => { const b = items.find((x) => x === e.target); if (b) at(b) })
+  bar.addEventListener('keydown', (e) => {
+    const i = items.indexOf(e.target as HTMLButtonElement)
+    if (i < 0 || e.altKey || e.ctrlKey || e.metaKey) return
+    const back = getComputedStyle(bar).direction === 'rtl' ? 'ArrowRight' : 'ArrowLeft'
+    const fwd = back === 'ArrowLeft' ? 'ArrowRight' : 'ArrowLeft'
+    const to = e.key === fwd ? (i + 1) % items.length : e.key === back ? (i - 1 + items.length) % items.length
+      : e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : -1
+    if (to < 0) return
+    e.preventDefault()
+    at(items[to])
+    items[to].focus()
+  })
+}
+
 interface Bar { show(on: boolean): void; relabel(): void }
 const bars = new Set<Bar>()
 
@@ -145,6 +168,7 @@ export function wireComposer(form: HTMLFormElement, input: HTMLTextAreaElement):
   help.onmousedown = (e) => e.preventDefault()
   const hint = el('span', 'tk-fmt-hint')
   bar.append(el('span', 'tk-fmt-sep'), help, hint)
+  rove(bar, [...buttons.values(), help])
 
   const toggle = el('button', 'tk-btn tk-icon tk-fmt-toggle')
   toggle.type = 'button'
