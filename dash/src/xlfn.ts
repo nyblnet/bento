@@ -30,6 +30,9 @@ for (const fn of [
   'STDEV.S', 'SWITCH', 'TAKE', 'TEXTAFTER', 'TEXTBEFORE', 'TEXTJOIN', 'TEXTSPLIT', 'TOCOL',
   'TOROW', 'UNIQUE', 'VAR.P', 'VAR.S', 'VSTACK', 'WRAPCOLS', 'WRAPROWS', 'XLOOKUP', 'XMATCH',
   'XOR',
+  // Excel 2010/2013/2016 additions dash computes (the finance/date pack).
+  'AGGREGATE', 'BASE', 'DECIMAL', 'FORECAST.LINEAR', 'ISOWEEKNUM', 'NETWORKDAYS.INTL',
+  'NUMBERVALUE', 'PERCENTRANK.INC', 'RANK.AVG', 'UNICHAR', 'UNICODE', 'WORKDAY.INTL',
 ]) PREFIX[fn] = '_xlfn.'
 // The two "worksheet" functions carry a second prefix, and only these two.
 PREFIX.FILTER = '_xlfn._xlws.'

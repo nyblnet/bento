@@ -302,7 +302,16 @@ export interface CellRecalc {
    * the cell is output rather than input.
    */
   spills: Map<string, SpillClaim>
+  /**
+   * position key → the address a HYPERLINK formula in that cell points at, as
+   * the formula computed it (unvalidated text — the grid's `safeLink` decides
+   * whether it is ever opened). Only cells whose formula names HYPERLINK.
+   */
+  links?: Map<string, string>
 }
+
+/** Does this formula name HYPERLINK, so a link-mode evaluation is worth running? */
+export const namesHyperlink = (src: string): boolean => /HYPERLINK\s*\(/i.test(src)
 
 export interface SpillClaim {
   /** the cell key of the formula that produced this value */
@@ -740,7 +749,7 @@ export interface CellResult {
 export function evalCellArray(
   src: string,
   read: (r: ScopedRef) => Cell,
-  opts: { now?: string; cols?: Map<string, Vec>; scope?: RefScope; at?: { row: number; col: number } } = {},
+  opts: { now?: string; cols?: Map<string, Vec>; scope?: RefScope; at?: { row: number; col: number }; link?: boolean } = {},
 ): CellResult {
   const one = (v: Cell): CellResult => ({ value: v, rows: 1, cols: 1 })
   const { expr, deps } = bindRefs(formulaBody(src), opts.scope)
@@ -771,7 +780,7 @@ export function evalCellArray(
 
   // `array`: a vector here is a RANGE, not a column of rows — so
   // `CONCAT(B1:B3)` joins the three, as Excel does. `at` is this cell, for ROW().
-  const out = evaluate(expr, { cols, n: 1, now: opts.now, array: true, at: opts.at })
+  const out = evaluate(expr, { cols, n: 1, now: opts.now, array: true, at: opts.at, link: opts.link })
   if (out.length <= 1) return one(out[0] ?? null)
   const shape = vecShape(out)
   return { value: out[0] ?? null, rows: shape.rows, cols: shape.cols, cells: out }
@@ -973,6 +982,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
     order: string[]
     cycles: string[]
     claims: Map<string, SpillClaim>
+    links: Map<string, string>
   }
 
   const anySpill = sheets.some((s) => s.source.spill)
@@ -1070,6 +1080,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
     }
 
     const values = new Map<string, Cell>()
+    const links = new Map<string, string>()
     const left = new Map<string, number>()
     const queue: string[] = []
     for (const [k, n] of needs) {
@@ -1183,6 +1194,14 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
         now, cols: vectorsOf(f.at), scope: scopeOf(f.at), at: { row: f.row, col: f.col },
       })
       values.set(k, res.value)
+      // A HYPERLINK cell is evaluated a second time in link mode, so the
+      // address is whatever the formula computes — `HYPERLINK(A1, "Open")`.
+      if (namesHyperlink(f.src)) {
+        const to = evalCellArray(f.src, readerOf(f.at), {
+          now, cols: vectorsOf(f.at), scope: scopeOf(f.at), at: { row: f.row, col: f.col }, link: true,
+        }).value
+        if (typeof to === 'string' && to) links.set(k, to)
+      }
       if (res.cells && sheets[f.at]?.source.spill) {
         const a: Attempt = {
           k, at: f.at, row: f.row, col: f.col, rows: res.rows, cols: res.cols, cells: res.cells,
@@ -1246,7 +1265,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
       if (!settled.has(k)) { cycles.push(k); values.set(k, ERR_CYCLE()) }
     }
 
-    return { values, order, cycles, claims }
+    return { values, order, cycles, claims, links }
   }
 
   /** Do two passes agree about where every spill landed? */
@@ -1296,6 +1315,10 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
     out.get(keyed[Number(id.slice(0, id.indexOf(NODE_SEP)))])
   const cellOf = (id: string): string => id.slice(id.indexOf(NODE_SEP) + 1)
   for (const [id, v] of pass.values) bucket(id)?.values.set(cellOf(id), v)
+  for (const [id, to] of pass.links) {
+    const b = bucket(id)
+    if (b) (b.links ??= new Map()).set(cellOf(id), to)
+  }
   for (const id of pass.order) bucket(id)?.order.push(cellOf(id))
   for (const id of pass.cycles) bucket(id)?.cycles.push(cellOf(id))
   for (const [id, c] of pass.claims) {

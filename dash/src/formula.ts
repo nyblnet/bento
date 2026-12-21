@@ -39,6 +39,11 @@ import {
   type Temporal,
 } from './datetime.ts'
 import { formatTemporalValue } from './format.ts'
+import {
+  failed, fit, slope, intercept, rsq, steyx, rate, nper, ipmt, ppmt, cumulative, sln, ddb, db,
+  effect, nominal, xnpv, xirr, mirr, weekNum, isoWeek, yearfrac, days360, base, decimal, roman,
+  weekendMask, offDay, type Fit, type Num,
+} from './finmath.ts'
 
 export type Cell = number | string | boolean | null | FormulaError
 export type Vec = Cell[]
@@ -1131,7 +1136,7 @@ const SCALAR: Record<string, (a: Cell[]) => Cell> = {
 export const VOLATILE = new Set(['TODAY', 'NOW'])
 
 /** Dispatched by name in `callFn`: two per-row dates and one unbroadcast holiday list. */
-const WORKDAYS = ['NETWORKDAYS', 'WORKDAY']
+const WORKDAYS = ['NETWORKDAYS', 'WORKDAY', 'NETWORKDAYS.INTL', 'WORKDAY.INTL']
 
 /** Dispatched by name in `callFn`: they read where a reference IS (`position`). */
 const POSITIONAL = ['ROW', 'COLUMN', 'ROWS', 'COLUMNS']
@@ -1160,6 +1165,12 @@ export interface EvalCtx {
   scope?: ReadonlyMap<string, Cell | Vec | Lambda>
   /** How many LAMBDA calls deep this evaluation is — see `LAMBDA_DEPTH`. */
   depth?: number
+  /**
+   * LINK MODE: HYPERLINK returns its link_location instead of its label, so
+   * the same formula evaluated twice says what a cell SHOWS and where it GOES.
+   * Only cellformula.ts sets it, and only for a formula that names HYPERLINK.
+   */
+  link?: boolean
 }
 
 /**
@@ -1917,6 +1928,366 @@ const SHAPED: Record<string, (a: Array<Cell | Vec>) => Cell | Vec> = {
   },
 }
 
+// --- finance, date fractions, regression, bases: the fourth pack ---------------
+//
+// The arithmetic is finmath.ts's, pure and checked number by number against
+// Excel in scripts/test-dash-finance-date-fns.ts. What lives here is only the
+// READING of arguments: which are numbers, which are dates, which are ranges,
+// and which are optional with what default — Excel's, every one.
+
+/** A finmath refusal as the FormulaError a cell shows. */
+const fin = (v: Num | string): Cell => (failed(v) ? new FormulaError(v.e, v.why) : v)
+
+/**
+ * The numeric arguments of a function, with Excel's defaults for the optional
+ * ones (`undefined` in `defaults` = required). An argument not written takes
+ * its default; one written as a blank cell is 0, as everywhere else.
+ */
+function numArgs(name: string, a: Cell[], defaults: Array<number | undefined>): number[] | FormulaError {
+  const out: number[] = []
+  for (let i = 0; i < defaults.length; i++) {
+    if (a[i] === undefined) {
+      const d = defaults[i]
+      if (d === undefined) return ERR.value(`${name} needs at least ${defaults.filter((x) => x === undefined).length} arguments`)
+      out.push(d)
+      continue
+    }
+    const n = num(a[i])
+    if (isErr(n)) return n
+    out.push(n)
+  }
+  return out
+}
+
+/** A date argument as a whole day number, or the error explaining why not. */
+const dayArg = (v: Cell): number | FormulaError => {
+  if (isErr(v)) return v
+  const d = asDate(v)
+  return d ? Math.floor(d.days) : notDate(v)
+}
+
+/**
+ * The (x, y) pairs SLOPE, INTERCEPT, RSQ, STEYX and FORECAST read. The two
+ * ranges must be the same size (#N/A otherwise, Excel's), an error in either
+ * propagates, and a position where either is not a number drops the pair.
+ */
+function pairsOf(ysArg: Cell | Vec | undefined, xsArg: Cell | Vec | undefined): Fit | FormulaError {
+  const yv = asVec(ysArg ?? null)
+  const xv = asVec(xsArg ?? null)
+  if (yv.length !== xv.length) {
+    return new FormulaError('#N/A', `the y range has ${yv.length} cells and the x range ${xv.length}; they pair up one to one`)
+  }
+  const bad = yv.find(isErr) ?? xv.find(isErr)
+  if (bad) return bad
+  const xs: number[] = []
+  const ys: number[] = []
+  for (let i = 0; i < yv.length; i++) {
+    if (typeof yv[i] === 'number' && typeof xv[i] === 'number') { ys.push(yv[i] as number); xs.push(xv[i] as number) }
+  }
+  if (!xs.length) return new FormulaError('#DIV/0!', 'there are no pairs of numbers to fit a line through')
+  return fit(xs, ys)
+}
+
+/** Read one argument of an annuity function set; `type` is 0 or 1 by truth. */
+const ann = (name: string, a: Cell[], d: Array<number | undefined>, f: (n: number[]) => Num | string): Cell => {
+  const n = numArgs(name, a, d)
+  return isErr(n) ? n : fin(f(n))
+}
+
+/** Seven-flag weekend of NETWORKDAYS.INTL / WORKDAY.INTL, or its refusal. */
+const weekendOf = (v: Cell | Vec | undefined): boolean[] | FormulaError => {
+  if (v !== undefined && isVec(v)) v = v[0] ?? null
+  if (isErr(v)) return v
+  if (typeof v === 'boolean') return ERR.value('the weekend is a number or a string like "0000011"')
+  const m = weekendMask(v as number | string | null | undefined)
+  return failed(m) ? new FormulaError(m.e, m.why) : m
+}
+
+Object.assign(SCALAR, {
+  RATE: (a: Cell[]) => ann('RATE', a, [undefined, undefined, undefined, 0, 0, 0.1],
+    ([n, p, pv, f, t, g]) => rate(n, p, pv, f, t, g)),
+  NPER: (a: Cell[]) => ann('NPER', a, [undefined, undefined, undefined, 0, 0],
+    ([r, p, pv, f, t]) => nper(r, p, pv, f, t)),
+  IPMT: (a: Cell[]) => ann('IPMT', a, [undefined, undefined, undefined, undefined, 0, 0],
+    ([r, per, n, pv, f, t]) => ipmt(r, per, n, pv, f, t)),
+  PPMT: (a: Cell[]) => ann('PPMT', a, [undefined, undefined, undefined, undefined, 0, 0],
+    ([r, per, n, pv, f, t]) => ppmt(r, per, n, pv, f, t)),
+  CUMIPMT: (a: Cell[]) => ann('CUMIPMT', a, [undefined, undefined, undefined, undefined, undefined, undefined],
+    ([r, n, pv, s, e, t]) => cumulative(false, r, n, pv, s, e, t)),
+  CUMPRINC: (a: Cell[]) => ann('CUMPRINC', a, [undefined, undefined, undefined, undefined, undefined, undefined],
+    ([r, n, pv, s, e, t]) => cumulative(true, r, n, pv, s, e, t)),
+  SLN: (a: Cell[]) => ann('SLN', a, [undefined, undefined, undefined], ([c, s, l]) => sln(c, s, l)),
+  DDB: (a: Cell[]) => ann('DDB', a, [undefined, undefined, undefined, undefined, 2],
+    ([c, s, l, p, f]) => ddb(c, s, l, p, f)),
+  DB: (a: Cell[]) => ann('DB', a, [undefined, undefined, undefined, undefined, 12],
+    ([c, s, l, p, m]) => db(c, s, l, p, m)),
+  EFFECT: (a: Cell[]) => ann('EFFECT', a, [undefined, undefined], ([r, p]) => effect(r, p)),
+  NOMINAL: (a: Cell[]) => ann('NOMINAL', a, [undefined, undefined], ([r, p]) => nominal(r, p)),
+  /** `WEEKNUM(date, [return_type])` — Excel's system 1 by default, 21 for ISO. */
+  WEEKNUM: (a: Cell[]) => {
+    const d = dayArg(a[0]); if (isErr(d)) return d
+    const t = a[1] === undefined || a[1] === null ? 1 : num(a[1]); if (isErr(t)) return t
+    return fin(weekNum(d, t))
+  },
+  ISOWEEKNUM: (a: Cell[]) => { const d = dayArg(a[0]); return isErr(d) ? d : isoWeek(d) },
+  /** `YEARFRAC(start, end, [basis])` — all five of Excel's day-count bases. */
+  YEARFRAC: (a: Cell[]) => {
+    const s = dayArg(a[0]); if (isErr(s)) return s
+    const e = dayArg(a[1]); if (isErr(e)) return e
+    const b = a[2] === undefined || a[2] === null ? 0 : num(a[2]); if (isErr(b)) return b
+    return fin(yearfrac(s, e, b))
+  },
+  /** `DAYS360(start, end, [method])` — FALSE (default) is the US method, TRUE the European. */
+  DAYS360: (a: Cell[]) => {
+    const s = dayArg(a[0]); if (isErr(s)) return s
+    const e = dayArg(a[1]); if (isErr(e)) return e
+    if (isErr(a[2])) return a[2]
+    return days360(s, e, a[2] === undefined ? false : bool(a[2]))
+  },
+  BASE: (a: Cell[]) => ann('BASE', a, [undefined, undefined, 0], ([n, r, m]) => base(n, r, m)),
+  DECIMAL: (a: Cell[]) => {
+    if (isErr(a[0])) return a[0]
+    const r = num(a[1] ?? null); if (isErr(r)) return r
+    return fin(decimal(str(a[0]), r))
+  },
+  /** `ROMAN(number)` — the classic form only; Excel's concise forms 1–4 are refused, not approximated. */
+  ROMAN: (a: Cell[]) => {
+    const n = num(a[0]); if (isErr(n)) return n
+    if (a[1] !== undefined) {
+      const f = num(a[1]); if (isErr(f)) return f
+      if (f !== 0 && a[1] !== true) return ERR.value('dash writes the classic form of ROMAN (form 0); the concise forms 1–4 are not built yet')
+    }
+    return fin(roman(n))
+  },
+  /** `NUMBERVALUE(text, [decimal_separator], [group_separator])` — locale-free number reading. */
+  NUMBERVALUE: (a: Cell[]) => {
+    const v = a[0]
+    if (isErr(v)) return v
+    if (typeof v === 'number') return v
+    const dec = a[1] === undefined ? '.' : str(a[1])[0]
+    const grp = a[2] === undefined ? ',' : str(a[2])[0]
+    if (!dec || (grp !== undefined && dec === grp)) return ERR.value('the decimal and group separators must be two different characters')
+    let s = str(v ?? null).replace(/\s+/g, '')
+    if (s === '') return 0
+    let pct = 0
+    while (s.endsWith('%')) { pct++; s = s.slice(0, -1) }
+    const parts = s.split(dec)
+    if (parts.length > 2) return ERR.value(`"${str(v)}" has more than one decimal separator`)
+    if (grp !== undefined && parts[1]?.includes(grp)) return ERR.value(`"${str(v)}" has a group separator after the decimal one`)
+    const whole = grp === undefined ? parts[0] : parts[0].split(grp).join('')
+    const t = parts.length === 2 ? `${whole}.${parts[1]}` : whole
+    if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(t)) return ERR.value(`"${str(v)}" is not a number`)
+    return Number(t) / 100 ** pct
+  },
+  UNICHAR: (a: Cell[]) => {
+    const n = num(a[0]); if (isErr(n)) return n
+    const c = Math.trunc(n)
+    if (c < 1 || c > 0x10ffff) return ERR.value('UNICHAR takes a code point from 1 to 1114111')
+    if (c >= 0xd800 && c <= 0xdfff) return ERR.na()
+    return String.fromCodePoint(c)
+  },
+  UNICODE: (a: Cell[]) => {
+    if (isErr(a[0])) return a[0]
+    const s = str(a[0])
+    return s === '' ? ERR.value('UNICODE needs a character') : s.codePointAt(0)!
+  },
+  /**
+   * `HYPERLINK(link_location, [friendly_name])` — the cell SHOWS the friendly
+   * name (or the location when there is none). Which address it opens is read
+   * by a second evaluation in link mode (`EvalCtx.link`, `HYPERLINK_TARGET`),
+   * and the grid opens it only when it is http, https or mailto.
+   */
+  HYPERLINK: (a: Cell[]) => {
+    if (isErr(a[0])) return a[0]
+    if (a[1] === undefined) return a[0] ?? 0
+    return a[1] === null ? 0 : a[1]
+  },
+} satisfies Record<string, (a: Cell[]) => Cell>)
+
+/** HYPERLINK in link mode: the address, not the label. */
+const HYPERLINK_TARGET = (a: Cell[]): Cell => (isErr(a[0]) ? a[0] : str(a[0] ?? null))
+
+Object.assign(RAW, {
+  /** `XNPV(rate, values, dates)` — dates are dash dates (ISO), one per value. */
+  XNPV: (a: Array<Cell | Vec>) => {
+    const r = num(a[0] as Cell); if (isErr(r)) return r
+    const cf = datedFlows(a[1], a[2]); if (isErr(cf)) return cf
+    return fin(xnpv(r, cf.values, cf.days))
+  },
+  /** `XIRR(values, dates, [guess])` — Newton from 10%, 100 iterations, #NUM! if it does not settle. */
+  XIRR: (a: Array<Cell | Vec>) => {
+    const cf = datedFlows(a[0], a[1]); if (isErr(cf)) return cf
+    const g = a[2] === undefined ? 0.1 : num(a[2] as Cell); if (isErr(g)) return g
+    return fin(xirr(cf.values, cf.days, g))
+  },
+  MIRR: (a: Array<Cell | Vec>) => {
+    const vals = asVec(a[0] ?? null)
+    const bad = vals.find(isErr); if (bad) return bad
+    const fr = num(a[1] as Cell); if (isErr(fr)) return fr
+    const rr = num(a[2] as Cell); if (isErr(rr)) return rr
+    return fin(mirr(nums([a[0]]), fr, rr))
+  },
+  SLOPE: (a: Array<Cell | Vec>) => { const f = pairsOf(a[0], a[1]); return isErr(f) ? f : fin(slope(f)) },
+  INTERCEPT: (a: Array<Cell | Vec>) => { const f = pairsOf(a[0], a[1]); return isErr(f) ? f : fin(intercept(f)) },
+  RSQ: (a: Array<Cell | Vec>) => { const f = pairsOf(a[0], a[1]); return isErr(f) ? f : fin(rsq(f)) },
+  STEYX: (a: Array<Cell | Vec>) => { const f = pairsOf(a[0], a[1]); return isErr(f) ? f : fin(steyx(f)) },
+  /**
+   * `PERCENTRANK.INC(array, x, [significance])` — x's rank as a fraction,
+   * interpolated between neighbours and TRUNCATED (not rounded) to
+   * `significance` digits, Excel's. Outside the range of the data is #N/A.
+   */
+  'PERCENTRANK.INC': (a: Array<Cell | Vec>) => {
+    const s = nums([a[0]]).sort((p, q) => p - q)
+    const x = num(a[1] as Cell); if (isErr(x)) return x
+    const sig = a[2] === undefined ? 3 : num(a[2] as Cell); if (isErr(sig)) return sig
+    const digits = Math.trunc(sig)
+    if (digits < 1) return new FormulaError('#NUM!', 'significance is at least 1 digit')
+    const n = s.length
+    if (!n) return new FormulaError('#NUM!', 'there are no numbers to rank against')
+    if (x < s[0] || x > s[n - 1]) return new FormulaError('#N/A', `${x} is outside the range of the data`)
+    if (n === 1) return 1
+    let lo = 0
+    while (lo < n && s[lo] < x) lo++
+    const rank = s[lo] === x ? lo / (n - 1) : (lo - 1 + (x - s[lo - 1]) / (s[lo] - s[lo - 1])) / (n - 1)
+    const f = 10 ** digits
+    return Math.floor(Number((rank * f).toPrecision(12))) / f
+  },
+  /** `RANK.AVG(number, ref, [order])` — ties share the AVERAGE of their ranks. */
+  'RANK.AVG': (a: Array<Cell | Vec>) => {
+    const v = num(a[0] as Cell); if (isErr(v)) return v
+    const list = nums([a[1]])
+    const asc = a[2] !== undefined && num(a[2] as Cell) !== 0
+    let before = 0
+    let same = 0
+    for (const x of list) {
+      if (x === v) same++
+      else if (asc ? x < v : x > v) before++
+    }
+    return same ? before + (same + 1) / 2 : ERR.na()
+  },
+} satisfies Record<string, (a: Array<Cell | Vec>) => Cell>)
+RAW.PERCENTRANK = RAW['PERCENTRANK.INC']
+
+/** XIRR/XNPV's flows and their dates, position by position; any bad one refuses. */
+function datedFlows(vArg: Cell | Vec | undefined, dArg: Cell | Vec | undefined): { values: number[]; days: number[] } | FormulaError {
+  const vs = asVec(vArg ?? null)
+  const ds = asVec(dArg ?? null)
+  if (vs.length !== ds.length) {
+    return new FormulaError('#NUM!', `there are ${vs.length} values and ${ds.length} dates; each value needs its date`)
+  }
+  const values: number[] = []
+  const days: number[] = []
+  for (let i = 0; i < vs.length; i++) {
+    const v = vs[i]; const d = ds[i]
+    if (isErr(v)) return v
+    if (isErr(d)) return d
+    if (typeof v !== 'number') return ERR.value(`value ${i + 1} is not a number`)
+    const day = dayArg(d)
+    if (isErr(day)) return day
+    values.push(v); days.push(day)
+  }
+  return { values, days }
+}
+
+/**
+ * TREND / GROWTH over one x: the fitted line (or exponential) at `new_x`.
+ * `known_x` defaults to 1, 2, 3…; `new_x` to `known_x`; `const` FALSE forces
+ * the line through the origin (GROWTH: b = 1). The result has new_x's shape.
+ */
+function trendOf(growth: boolean, a: Array<Cell | Vec>): Cell | Vec {
+  const name = growth ? 'GROWTH' : 'TREND'
+  const yv = asVec(a[0] ?? null)
+  const bad = yv.find(isErr); if (bad) return bad
+  if (yv.some((y) => typeof y !== 'number')) return ERR.value(`${name}'s known_y's must all be numbers`)
+  const xv: Vec = a[1] === undefined ? yv.map((_, i) => i + 1) : asVec(a[1])
+  if (xv.length !== yv.length) return new FormulaError('#REF!', `${name}: known_y's and known_x's are different sizes`)
+  if (xv.some((x) => typeof x !== 'number')) return ERR.value(`${name}'s known_x's must all be numbers`)
+  let ys = yv as number[]
+  const xs = xv as number[]
+  if (growth) {
+    if (ys.some((y) => y <= 0)) return new FormulaError('#NUM!', 'GROWTH fits an exponential, so every known_y must be positive')
+    ys = ys.map(Math.log)
+  }
+  const useConst = a[3] === undefined ? true : bool(a[3] as Cell)
+  let m: number
+  let b: number
+  if (useConst) {
+    const f = fit(xs, ys)
+    const s = slope(f)
+    if (failed(s)) { m = 0; b = f.my } else { m = s; b = f.my - s * f.mx }
+  } else {
+    let sxy = 0; let sxx = 0
+    for (let i = 0; i < xs.length; i++) { sxy += xs[i] * ys[i]; sxx += xs[i] * xs[i] }
+    if (sxx === 0) return ERR.div0()
+    m = sxy / sxx; b = 0
+  }
+  const at1 = (x: Cell): Cell => {
+    if (isErr(x)) return x
+    const n = num(x); if (isErr(n)) return n
+    const y = m * n + b
+    return growth ? Math.exp(y) : y
+  }
+  const nx = a[2] === undefined ? xv : a[2]
+  return isVec(nx) ? carryShape(nx.map(at1), nx) : at1(nx)
+}
+
+const AGGREGATE_FNS: Record<number, string> = {
+  1: 'AVERAGE', 2: 'COUNT', 3: 'COUNTA', 4: 'MAX', 5: 'MIN', 6: 'PRODUCT', 7: 'STDEV',
+  8: 'STDEVP', 9: 'SUM', 10: 'VAR', 11: 'VARP', 12: 'MEDIAN', 13: 'MODE',
+}
+
+Object.assign(SHAPED, {
+  /** `FORECAST(x, known_y, known_x)` — the least-squares line at x; x may be an array. */
+  FORECAST: (a: Array<Cell | Vec>) => {
+    const f = pairsOf(a[1], a[2]); if (isErr(f)) return f
+    const b = slope(f); if (failed(b)) return fin(b)
+    const one = (x: Cell): Cell => {
+      const n = num(x); return isErr(n) ? n : f.my - b * f.mx + b * n
+    }
+    const x = a[0] ?? null
+    return isVec(x) ? carryShape(x.map(one), x) : one(x)
+  },
+  TREND: (a: Array<Cell | Vec>) => trendOf(false, a),
+  GROWTH: (a: Array<Cell | Vec>) => trendOf(true, a),
+  /**
+   * `AGGREGATE(function_num, options, ref1, [ref2 | k])` — SUBTOTAL that can
+   * also IGNORE ERRORS, which is what people use it for. Functions 1–17;
+   * options 0–7, where 2, 3, 6 and 7 skip error values and 1, 3, 5 and 7 skip
+   * rows a filter has hidden (dash has no hand-hidden rows — see SUBTOTAL).
+   * 18 and 19 (the .EXC percentiles, which dash does not have) are refused.
+   */
+  AGGREGATE: (a: Array<Cell | Vec>) => {
+    const k = num(a[0] as Cell); if (isErr(k)) return k
+    const o = num(a[1] as Cell); if (isErr(o)) return o
+    const fnN = Math.trunc(k)
+    const opt = Math.trunc(o)
+    if (fnN < 1 || fnN > 19) return ERR.value(`AGGREGATE's function_num is 1 to 19, not ${k}`)
+    if (opt < 0 || opt > 7) return ERR.value(`AGGREGATE's options are 0 to 7, not ${o}`)
+    if (fnN > 17) return ERR.value('AGGREGATE 18 and 19 are PERCENTILE.EXC and QUARTILE.EXC, which dash does not have yet')
+    if (a.length < 3) return ERR.value('AGGREGATE needs something to total')
+    const skipHidden = opt % 2 === 1
+    const skipErrors = opt === 2 || opt === 3 || opt === 6 || opt === 7
+    const pick = (v: Cell | Vec): Vec => {
+      const seen = skipHidden ? visibleIn(v) : asVec(v)
+      return skipErrors ? seen.filter((x) => !isErr(x)) : seen
+    }
+    if (fnN <= 13) {
+      const vec = a.slice(2).flatMap(pick)
+      const name = AGGREGATE_FNS[fnN]
+      if (!COUNTING.has(name)) { const bad = vec.find(isErr); if (bad) return bad }
+      return AGG[name](vec)
+    }
+    const vec = pick(a[2])
+    const bad = vec.find(isErr); if (bad) return bad
+    if (a[3] === undefined) return ERR.value(`AGGREGATE ${fnN} needs its k argument`)
+    const list = vec.filter((x): x is number => typeof x === 'number')
+    if (fnN === 14 || fnN === 15) return nth(list, a[3] as Cell, fnN === 14)
+    const q = num(a[3] as Cell); if (isErr(q)) return q
+    return percentile(list, fnN === 16 ? q : Math.trunc(q) / 4)
+  },
+} satisfies Record<string, (a: Array<Cell | Vec>) => Cell | Vec>)
+SHAPED['FORECAST.LINEAR'] = SHAPED.FORECAST
+
 function textAroundArgs(after: boolean, a: Array<Cell | Vec>): Cell | Vec {
   const fn = after ? 'TEXTAFTER' : 'TEXTBEFORE'
   const delims = delimsOf(a[1])
@@ -2196,7 +2567,7 @@ function holidaySet(v: Cell | Vec | undefined): Set<number> {
 const isWeekend = (day: number): boolean => { const wd = partsOf({ kind: 'date', days: day }).wd; return wd === 0 || wd === 6 }
 
 /** `NETWORKDAYS(start, end, [holidays])` — Mon–Fri between, both ends counted. */
-function networkDays(s: Cell, e: Cell, hol: Set<number>): Cell {
+function networkDays(s: Cell, e: Cell, hol: Set<number>, mask?: boolean[]): Cell {
   const a = asDate(s); const b = asDate(e)
   if (!a) return notDate(s); if (!b) return notDate(e)
   let lo = Math.floor(a.days); let hi = Math.floor(b.days)
@@ -2204,12 +2575,13 @@ function networkDays(s: Cell, e: Cell, hol: Set<number>): Cell {
   if (sign < 0) [lo, hi] = [hi, lo]
   if (hi - lo > 100_000) return new FormulaError('#NUM!', 'NETWORKDAYS counts at most 100,000 days')
   let n = 0
-  for (let d = lo; d <= hi; d++) if (!isWeekend(d) && !hol.has(d)) n++
+  const off = mask ? (d: number) => offDay(d, mask) : isWeekend
+  for (let d = lo; d <= hi; d++) if (!off(d) && !hol.has(d)) n++
   return sign * n
 }
 
 /** `WORKDAY(start, days, [holidays])` — the working day `days` working days on. */
-function workDay(s: Cell, k: Cell, hol: Set<number>): Cell {
+function workDay(s: Cell, k: Cell, hol: Set<number>, mask?: boolean[]): Cell {
   const a = asDate(s)
   if (!a) return notDate(s)
   const n = num(k)
@@ -2218,7 +2590,10 @@ function workDay(s: Cell, k: Cell, hol: Set<number>): Cell {
   if (left > 100_000) return new FormulaError('#NUM!', 'WORKDAY moves at most 100,000 days')
   const step = n < 0 ? -1 : 1
   let d = Math.floor(a.days)
-  while (left > 0) { d += step; if (!isWeekend(d) && !hol.has(d)) left-- }
+  // Excel: a week with no working day in it is #VALUE! for WORKDAY.INTL
+  if (mask && mask.every(Boolean)) return ERR.value('a weekend of all seven days leaves no working day to land on')
+  const off = mask ? (x: number) => offDay(x, mask) : isWeekend
+  while (left > 0) { d += step; if (!off(d) && !hol.has(d)) left-- }
   return isoDay(d)
 }
 
@@ -2557,15 +2932,24 @@ function callFn(node: Node & { k: 'call' }, ctx: EvalCtx): Cell | Vec {
   }
   // The holidays argument is a LIST, never broadcast against; the two dates
   // are per row, so a column expression `NETWORKDAYS(Start, End)` works.
-  if (name === 'NETWORKDAYS' || name === 'WORKDAY') {
+  if (WORKDAYS.includes(name)) {
     const args = node.args.map((x) => evalNode(x, ctx))
-    if (args.length < 2) return ERR.value(`${name} needs a start and an ${name === 'WORKDAY' ? 'number of days' : 'end date'}`)
-    const hol = holidaySet(args[2])
-    const f = name === 'NETWORKDAYS' ? networkDays : workDay
+    const isWork = name.startsWith('WORKDAY')
+    if (args.length < 2) return ERR.value(`${name} needs a start and an ${isWork ? 'number of days' : 'end date'}`)
+    // The .INTL forms put a WEEKEND argument before the holidays.
+    const intl = name.endsWith('.INTL')
+    let mask: boolean[] | undefined
+    if (intl) {
+      const m = weekendOf(args[2])
+      if (isErr(m)) return m
+      mask = m
+    }
+    const hol = holidaySet(args[intl ? 3 : 2])
+    const f = isWork ? workDay : networkDays
     const [s, e] = args
-    if (!isVec(s) && !isVec(e)) return f(s, e, hol)
+    if (!isVec(s) && !isVec(e)) return f(s, e, hol, mask)
     const width = Math.max(isVec(s) ? s.length : 0, isVec(e) ? e.length : 0)
-    return carryShape(Array.from({ length: width }, (_, i) => f(at(s, i), at(e, i), hol)), s, e)
+    return carryShape(Array.from({ length: width }, (_, i) => f(at(s, i), at(e, i), hol, mask)), s, e)
   }
   // Where a reference IS, not what it holds — cellformula.ts stamps `__at`.
   if (POSITIONAL.includes(name)) return position(name, node.args, ctx)
@@ -2719,7 +3103,8 @@ function callFn(node: Node & { k: 'call' }, ctx: EvalCtx): Cell | Vec {
   const raw = RAW[name]
   if (raw) return raw(node.args.map((x) => evalNode(x, ctx)))
 
-  const fn = SCALAR[name]
+  // Link mode (`EvalCtx.link`): HYPERLINK answers with WHERE it goes.
+  const fn = name === 'HYPERLINK' && ctx.link ? HYPERLINK_TARGET : SCALAR[name]
   if (!fn) return ERR.name(name)
 
   const args = node.args.map((a) => evalNode(a, ctx))
