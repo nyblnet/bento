@@ -284,7 +284,11 @@ export function installContextMenus(host: CtxHost): CtxApi {
     const m = host.blockMenu(id, anchor, {
       returnFocus: back,
       extra: (mm) => {
-        if (text) {
+        // Colour only where there is prose to colour: a code block's host holds
+        // TEXT (formatbar.ts markable refuses it for the same reason), and an
+        // empty block has nothing for the mark to cover
+        const blk = s.block(id)
+        if (text && blk?.type !== 'code' && textLength(parseRuns(String(blk?.html ?? '')))) {
           const c = row(mm, { icon: ICONS.palette, label: t('Colour'), run: () => {
             queueMicrotask(() => firstRow(colourMenu(id, anchor, back)))
           } })
@@ -594,27 +598,43 @@ export function installContextMenus(host: CtxHost): CtxApi {
     input.focus()
     input.select()
     let done = false
-    const finish = (keep: boolean) => {
+    // `back`: Enter and Escape hand focus back to the row. Leaving the field
+    // by a click elsewhere (blur) must NOT — focus already went where the
+    // reader clicked, and pulling it back to the tree would lose that caret.
+    const finish = (keep: boolean, back: boolean) => {
       if (done) return
       done = true
       const v = input.value.trim()
       input.replaceWith(label)
       ;(a as HTMLAnchorElement).draggable = wasDrag
-      a.focus()
+      if (back) a.focus()
+      // blur runs BEFORE focusout, so the tree still thinks it has focus; the
+      // repaint below would then hand focus to the repainted row (tree())
+      else inTree = false
       if (keep && v && v !== page.title) {
         s.commit(() => { const p = s.index.page.get(pageId); if (p) p.title = v })
-        host.repaint()
-        refocusRow(pageId)
+        if (back) { host.repaint(); refocusRow(pageId) }
+        else {
+          // Clicked away into the page. The page repaints too (its title, a
+          // breadcrumb or a link block may show the name), and that replaces
+          // the text the click is putting a caret in — so a turn later, once
+          // the press has landed, carry the caret across: block and offset.
+          setTimeout(() => {
+            const kept = caretIn(host.main())
+            host.repaint()
+            if (kept) restoreCaret(host.main(), kept)
+          }, 0)
+        }
       }
     }
     // the field is inside the row's link: its clicks must not open the page
     input.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation() })
     input.addEventListener('keydown', (e) => {
       e.stopPropagation()
-      if (e.key === 'Enter') { e.preventDefault(); finish(true) }
-      else if (e.key === 'Escape') { e.preventDefault(); finish(false) }
+      if (e.key === 'Enter') { e.preventDefault(); finish(true, true) }
+      else if (e.key === 'Escape') { e.preventDefault(); finish(false, true) }
     })
-    input.addEventListener('blur', () => finish(true))
+    input.addEventListener('blur', () => finish(true, false))
   }
 
   function tree(list: HTMLElement): void {
@@ -748,6 +768,37 @@ export function installContextMenus(host: CtxHost): CtxApi {
   s.on('tree', labelMain)
 
   return { tree: (list) => { tree(list); labelMain() } }
+}
+
+/** Where the caret is inside `scope`'s editable text: the host's id and a character offset. */
+function caretIn(scope: HTMLElement): { id: string; off: number } | null {
+  const sel = getSelection()
+  const ae = document.activeElement
+  if (!sel?.rangeCount || !(ae instanceof HTMLElement) || !scope.contains(ae)) return null
+  const id = ae.dataset.edit
+  if (!id || !ae.contains(sel.anchorNode)) return null
+  const r = document.createRange()
+  r.selectNodeContents(ae)
+  r.setEnd(sel.anchorNode!, sel.anchorOffset)
+  return { id, off: r.toString().length }
+}
+
+/** Put the caret back at a character offset in the repainted host of that id. */
+function restoreCaret(scope: HTMLElement, at: { id: string; off: number }): void {
+  const host = scope.querySelector<HTMLElement>(`[data-edit="${CSS.escape(at.id)}"]`)
+  if (!host) return
+  host.focus()
+  const walk = document.createTreeWalker(host, NodeFilter.SHOW_TEXT)
+  let left = at.off
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    const len = n.textContent?.length ?? 0
+    if (left <= len) {
+      const sel = getSelection()
+      sel?.collapse(n, left)
+      return
+    }
+    left -= len
+  }
 }
 
 /** The palette name the WHOLE block's text carries under `tag`, '' for none, null when mixed. */

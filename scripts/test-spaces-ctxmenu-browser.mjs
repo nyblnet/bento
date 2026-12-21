@@ -63,6 +63,7 @@ try {
       { id: 'rig-table', type: 'view', html: 'As a table', layout: 'table', groupBy: 'status' },
       { id: 'rig-cv', type: 'canvas', html: 'Rig canvas' },
       { id: 'rig-card', type: 'p', html: 'first card', parent: 'rig-cv', x: 4, y: 6 },
+      { id: 'rig-code', type: 'code', html: 'let answer = 42', lang: 'js' },
     )
     return window.bento.loadDoc(JSON.stringify(doc))
   })
@@ -256,6 +257,28 @@ try {
   await undo()
   ok(await pagesJson() === before, 'one ⌘Z restores the name')
 
+  // Leaving the field by CLICKING into the page renames too, and focus stays
+  // where the click put it — the tree must not pull it back.
+  await p.evaluate(() => document.querySelector('.sp-tree [data-tree-page="sd-inbox"]').focus())
+  await p.keyboard.press('F2')
+  await p.waitForTimeout(60)
+  await p.keyboard.press(`${MOD}+a`)
+  await p.keyboard.type('Clicked away')
+  const into = await p.evaluate(() => {
+    const h = [...document.querySelectorAll('.sp-main [data-edit]')].find((x) => x.textContent.length > 20)
+    const r = h.getBoundingClientRect()
+    return { id: h.dataset.edit, x: Math.round(r.left + 20), y: Math.round(r.top + Math.min(10, r.height / 2)) }
+  })
+  await p.mouse.click(into.x, into.y)
+  await p.waitForTimeout(W)
+  ok(await p.evaluate(() => window.bento.doc.pages.find((x) => x.id === 'sd-inbox').title === 'Clicked away'), 'a click elsewhere renames the page')
+  const fz = await p.evaluate(() => document.activeElement?.dataset?.edit ?? document.activeElement?.dataset?.treePage ?? document.activeElement?.tagName)
+  ok(fz === into.id, `…and focus stays in the text that was clicked (${fz} vs ${into.id})`)
+  ok(await p.evaluate(() => { const s = getSelection(); return !!s?.rangeCount && document.activeElement.contains(s.anchorNode) }),
+    '…with the caret inside it (the repaint carried it across)')
+  await undo()
+  ok(await pagesJson() === before, 'one ⌘Z restores the name')
+
   // ---- a board card, a table row, a canvas -------------------------------------------
   console.log('\na card, a table row, a canvas')
   await go('sd-tracker')
@@ -326,6 +349,21 @@ try {
     `…whose corner is where the click was (card ${Math.round(added.left)},${Math.round(added.top)} vs ${cv.x},${cv.y})`)
   await undo()
   ok(await pagesJson() === before, 'one ⌘Z removes it')
+
+  // A code block holds TEXT, not inline html: no Colour row (the format bar
+  // refuses marks there for the same reason), the rest of the block menu stays.
+  const code = await p.evaluate(() => {
+    const el = document.querySelector('.sp-main [data-block-id="rig-code"] code')
+    el.scrollIntoView({ block: 'center' })
+    const r = el.getBoundingClientRect()
+    return { x: Math.round(r.left + 20), y: Math.round(r.top + r.height / 2) }
+  })
+  await p.mouse.click(code.x, code.y, { button: 'right' })
+  await p.waitForTimeout(W)
+  m = await menu()
+  ok(m && m.label === 'Block options' && m.rows.includes('Duplicate') && !m.rows.includes('Colour'),
+    `a code block's menu has no Colour row (${m?.rows.join(' | ')})`)
+  await esc()
 
   // A PHONE: the same contextmenu (Android sends one for a long press) opens the
   // same menu as a bottom sheet, inside the screen.

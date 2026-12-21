@@ -138,6 +138,18 @@ ok(copies.every((c) => c.blocks[1].parent === c.blocks[0].id), 'a nested block p
 ok(copies[0].journal === undefined && copies[0].aliases === undefined && copies[0].comments === undefined, 'journal date, aliases and threads do not travel')
 ok(copies[0].created === undefined && copies[0].edited === undefined, 'created/edited do not travel')
 ok(pages[1].title === 'B' && pages[1].blocks[0].id === 'b-b1' && pages[1].journal === '2026-12-21', 'the original is untouched')
+// block-level threads, the journal's home page and an archived subpage
+const thread = [{ id: 'c1', author: 'x', at: '2026-01-01', text: 'hi' }] as never
+const deep: Page[] = [
+  pg('h', undefined, { journalHome: true, archived: true, blocks: [{ id: 'h-b1', type: 'p', html: 'x', comments: thread }] }),
+  pg('i', 'h'),
+  pg('j', 'h', { archived: true }),
+]
+const dd = duplicatePages(deep, 'h', { pageId: () => `Q${++n}`, blockId: () => `C${++n}`, title: (x) => `${x} (copy)` })
+ok(dd[0].blocks[0].comments === undefined && deep[0].blocks[0].comments !== undefined, 'a BLOCK\'s threads do not travel either (the original keeps them)')
+ok(dd[0].journalHome === undefined, 'the journal\'s home page is not duplicated as a second home')
+ok(dd[0].archived === undefined, 'the copy of an archived page is in the sidebar')
+ok(dd[1].archived === undefined && dd[2].archived === true, 'an archived SUBPAGE stays archived in the copy')
 ok(duplicateIndex(pages, 'b') === 2, 'the copy goes straight after the original')
 ok(duplicateIndex(pages, 'zz') === pages.length, 'an unknown page appends')
 

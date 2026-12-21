@@ -61,8 +61,15 @@ export interface DuplicateOpts {
  *             second page claiming the same day would make "today" ambiguous
  *   aliases   an alias names ONE page; two pages answering to it makes every
  *             [[alias]] link resolve to whichever is found first
- *   comments  a thread is a conversation that happened on the original
+ *   comments  a thread is a conversation that happened on the original —
+ *             the page's AND its blocks' (Block.comments), or one thread id
+ *             would answer from two pages
+ *   journalHome  one page holds the journal (journal.ts); a copy is not it
  *   created/edited  the copy is new
+ *   archived  on the ROOT only: the copy of an archived page is a page someone
+ *             just asked for. An archived SUBPAGE stays archived in the copy —
+ *             it was out of the sidebar on purpose, and duplicating its parent
+ *             must not put it back.
  * Only the root copy gets the new title; subpages keep theirs, as in Notion.
  */
 export function duplicatePages(pages: readonly Page[], id: string, o: DuplicateOpts): Page[] {
@@ -78,13 +85,16 @@ export function duplicatePages(pages: readonly Page[], id: string, o: DuplicateO
     delete copy.journal
     delete copy.aliases
     delete copy.comments
+    delete copy.journalHome
     delete copy.created
     delete copy.edited
-    delete copy.archived
+    if (x === id) delete copy.archived
     const blockMap = new Map<string, string>()
-    for (const b of copy.blocks) blockMap.set(b.id, o.blockId())
-    copy.blocks = copy.blocks.map((b: Block) => {
+    const blocks = Array.isArray(copy.blocks) ? copy.blocks : []
+    for (const b of blocks) blockMap.set(b.id, o.blockId())
+    copy.blocks = blocks.map((b: Block) => {
       const nb = { ...b, id: blockMap.get(b.id)! }
+      delete nb.comments
       if (nb.parent && blockMap.has(nb.parent)) nb.parent = blockMap.get(nb.parent)
       return nb
     })
