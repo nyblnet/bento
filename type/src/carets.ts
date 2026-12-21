@@ -24,6 +24,7 @@
 
 import { isNoteAtom } from './render.ts';
 import { registerPaginated } from './features.ts';
+import { t } from './i18n.ts';
 import { decodePeerCaret, safeColor, safeName } from './caretpos.ts';
 import type { Store } from './store.ts';
 import type { Peer } from './sync/session.ts';
@@ -134,7 +135,7 @@ export function mountCarets(session: PeerSource, store: Store, paper: HTMLElemen
       bar.style.cssText = `left:${x - 1}px;top:${y}px;height:${rect.height}px`;
       const flag = document.createElement('div');
       flag.className = 't-rc-flag';
-      flag.textContent = safeName(p.name);
+      flag.textContent = safeName(p.name, t('Guest'));
       const near = Math.abs(hoverX - rect.left) < 14 && hoverY > rect.top - 18 && hoverY < rect.bottom + 4;
       if (since < FLAG_MS || near) flag.classList.add('on');
       bar.appendChild(flag);

@@ -87,6 +87,7 @@ ok(safeColor('var(--x)') === '#7a7a7a', 'var() is refused');
 ok(safeColor(42) === '#7a7a7a', 'a number is refused');
 ok(safeName('  Ada  ') === 'Ada', 'a name is trimmed');
 ok(safeName('') === 'Guest' && safeName(undefined) === 'Guest', 'no name is Guest');
+ok(safeName('', 'Gast') === 'Gast' && safeName('  ', 'Gast') === 'Gast', 'the fallback is the translated one the caller passes');
 ok(safeName('x'.repeat(500)).length === 40, 'a name is bounded');
 ok(safeName('Ada\u202eevil') === 'Adaevil', 'bidi overrides are removed');
 

@@ -74,8 +74,12 @@ export function safeColor(c: unknown): string {
   return '#7a7a7a';
 }
 
-/** A peer's display name, bounded: it is drawn on the page. */
-export function safeName(n: unknown): string {
+/**
+ * A peer's display name, bounded: it is drawn on the page. `fallback` is for a
+ * peer with no name, and is passed in already translated (`t('Guest')` at the
+ * call site, at render time) — this module stays DOM- and i18n-free.
+ */
+export function safeName(n: unknown, fallback = 'Guest'): string {
   const s = typeof n === 'string' ? n.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '').trim() : '';
-  return (s || 'Guest').slice(0, 40);
+  return (s || fallback).slice(0, 40);
 }
