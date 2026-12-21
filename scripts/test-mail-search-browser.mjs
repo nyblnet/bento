@@ -132,6 +132,21 @@ try {
   await p.waitForSelector('.mv-subject')
   const note = await p.locator('.mv-hits').textContent().catch(() => null)
   ok(note === '3 matches', `the reader counts the matches in the conversation: the subject and the text (${note})`)
+  // The conversation stays open while the search changes: its count follows.
+  const retype = async (query) => {
+    await p.keyboard.press('/')
+    await p.keyboard.press('ControlOrMeta+a')
+    await p.keyboard.press('Backspace')
+    if (query) await p.keyboard.type(query)
+    await p.keyboard.press('Enter')
+    await p.waitForTimeout(50)
+    return p.locator('.mv-hits').allTextContents()
+  }
+  const renote = await retype('numbers')
+  ok(JSON.stringify(renote) === '["1 match"]' && await p.locator('.mv-subject').isVisible(),
+    `a new search with the conversation open recounts it, never keeping the last search's count (${JSON.stringify(renote)})`)
+  const cleared = await retype('')
+  ok(cleared.length === 0, `clearing the search takes the count away (${JSON.stringify(cleared)})`)
   await p.keyboard.press('Escape')
   await search('cc:mei')
   await p.locator('.mv-row', { hasText: 'Board pack' }).click()

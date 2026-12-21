@@ -66,3 +66,13 @@ export function matchNote(items: ThreadMessage[], q: Query | null, body: (id: st
   note.title = t('Matches for your search in the subject, the senders and the message text');
   return note;
 }
+
+/** Put the reader's count for `q` in `meta` (its heading's line under the
+ *  subject), replacing the one already there: a new query, a cleared search
+ *  or late body text must never leave the count of an earlier search. */
+export function paintMatchNote(meta: Element | null, items: ThreadMessage[] | null, q: Query | null, body: (id: string) => string | undefined): void {
+  if (!meta) return;
+  meta.querySelector('.mv-hits')?.remove();
+  const note = items ? matchNote(items, q, body) : null;
+  if (note) meta.append(note);
+}

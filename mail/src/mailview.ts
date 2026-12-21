@@ -32,7 +32,7 @@ import {
   type Thread, type ThreadIndex, type ThreadMessage,
 } from './thread.ts';
 import { parseQuery, matches, bodyText, type Query } from './search.ts';
-import { markRow, matchNote } from './search-ui.ts';
+import { markRow, paintMatchNote } from './search-ui.ts';
 import {
   icon, iconButton, textButton, openDialog, confirmDialog, openMenu, closeTop, overlayOpen,
   listDate, fullDate, count, download, safeName, mem, hex, LABEL_COLORS, type MenuItem, exportOut, decoded } from './mail-ui.ts';
@@ -159,7 +159,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
         for (const id of Array.from(bodies.keys())) if (!live.has(id)) bodies.delete(id);
       }
       // a search that was waiting on body text gets its late hits
-      if (added && query) renderList(true);
+      if (added && query) { renderList(true); paintHits(); }
     };
     idle(step);
   }
@@ -519,7 +519,9 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     query = q && q.terms.length ? q : null;
     renderList();
     renderSide();
+    paintHits();
   }
+  function paintHits() { paintMatchNote(readHead.querySelector('.mv-subject-meta'), openedThread()?.items ?? null, query, bodyOf); }
   search.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = window.setTimeout(runSearch, 110); });
   search.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); runSearch(); rowsBox.focus(); }
@@ -607,8 +609,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       meta.append(chip);
     }
     if (th.items.length > 1) meta.append(el('span', 'mv-subject-n', t('{n} messages', { n: count(th.items.length) })));
-    const hits = matchNote(th.items, query, bodyOf);
-    if (hits) meta.append(hits);
+    paintMatchNote(meta, th.items, query, bodyOf);
     readHead.replaceChildren(subject, meta);
     toolbar.querySelector('.mv-tool-star')?.setAttribute('aria-pressed', String(threadStarred(th)));
     reader.show(th.id, th.items);
