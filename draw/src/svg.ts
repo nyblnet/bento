@@ -44,6 +44,7 @@ import { EDGE, kindOf, lookOf, textBoxOf, type Look } from './kinds.ts'
 import { brushOf, inkShapePath } from './ink.ts'
 import { ASSET_KEY, isImageDataUrl } from './images.ts'
 import { hash32, seed2, wobble } from './sketch.ts'
+import { votesOf } from './votes.ts'
 
 /** The label font. System fonts only: a drawing never fetches a font, and an
  *  exported SVG draws with whatever the reader's machine has. */
@@ -434,13 +435,46 @@ function imageMarkup(s: Shape, asset: AssetHref | undefined, measure: Measure): 
   return faded(out, look.opacity)
 }
 
+/** What a shape is drawn with besides itself. */
+export interface ShapeOpts {
+  /** draw its dot votes as a badge (workshop.ts); off in an export unless the
+   *  person asks for them */
+  votes?: boolean
+  /** the voter id whose own dots the badge marks */
+  me?: string
+}
+
+/**
+ * The dot-vote badge: a pill in the shape's top right corner with the number
+ * of dots, ringed when `me` has one there. NUMBERS ONLY reach the output: the
+ * count is summed from cleaned whole numbers (votes.ts) and the voter ids
+ * never leave this function.
+ */
+export function voteBadge(s: Shape, me?: string): string {
+  const votes = votesOf(s)
+  let total = 0
+  for (const v of votes.values()) total += v
+  if (total <= 0) return ''
+  const label = total > 999 ? '999+' : String(Math.floor(total))
+  const h = 22
+  const w = Math.max(h, label.length * 7.6 + 12)
+  const x = Math.max(0, fin(s.w) - w - 6)
+  const y = 6
+  const mine = !!me && (votes.get(me) ?? 0) > 0
+  let out = `<g>`
+  out += `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${h}" rx="${h / 2}" fill="#2F6FED" stroke="#FFFFFF" stroke-width="1.5"/>`
+  if (mine) out += `<rect x="${n(x + 3)}" y="${n(y + 3)}" width="${n(w - 6)}" height="${h - 6}" rx="${(h - 6) / 2}" fill="none" stroke="#FFFFFF" stroke-width="1.5"/>`
+  out += `<text x="${n(x + w / 2)}" y="${n(y + 15.5)}" font-family="${FONT}" font-size="12" font-weight="700" text-anchor="middle" fill="#FFFFFF">${label}</text>`
+  return out + '</g>'
+}
+
 /**
  * One shape, in its OWN coordinates (0…w, 0…h): the outline, then the label.
  * No outer <svg> and no rotation, the caller places and rotates it. Nothing
  * for hit testing is added: that is done from the model, not from the DOM.
  * `asset` resolves a picture's key (absent: pictures are drawn as frames).
  */
-export function shapeMarkup(s0: Shape, measure: Measure, asset?: AssetHref): string {
+export function shapeMarkup(s0: Shape, measure: Measure, asset?: AssetHref, opts: ShapeOpts = {}): string {
   const s = sane(s0)
   if (s.kind === 'image') return imageMarkup(s, asset, measure)
   const kind = kindOf(s.kind)
@@ -459,7 +493,8 @@ export function shapeMarkup(s0: Shape, measure: Measure, asset?: AssetHref): str
     ? `<path d="${d}"${paint.attrs} stroke="none"/>` + hand
     : `<path d="${d}"${paint.attrs} stroke="${stroke}" stroke-width="${n(look.sw)}" stroke-linejoin="round"${dashAttrs(look.dash, look.sw)}/>`)
   out += labelMarkup(s, measure, safeColor(look.color, kind.color))
-  return faded(out, look.opacity)
+  // the badge is not faded with the shape: a dot is read at full strength
+  return faded(out, look.opacity) + (opts.votes ? voteBadge(s, opts.me) : '')
 }
 
 function labelMarkup(s: Shape, measure: Measure, color: string): string {
@@ -666,6 +701,9 @@ export interface PageSvgOpts {
   pad?: number
   /** a colour behind everything; absent or null = transparent */
   bg?: string | null
+  /** draw dot votes (workshop.ts) as badges; absent = not, an export leaves
+   *  them out unless the person asks for them */
+  votes?: boolean
   /** read out by assistive technology as the picture's name and description */
   title?: string
   desc?: string
@@ -696,7 +734,7 @@ export function pageSvg(page: Page, route: (e: Edge) => Routed, measure: Measure
     if ('edge' in d) { svg += edgeMarkup(d.edge, d.routed, measure, plate); continue }
     const s = sane(d.shape)
     const rot = isNum(s.rot) && s.rot % 360 !== 0 ? ` rotate(${n(s.rot)} ${n(s.w / 2)} ${n(s.h / 2)})` : ''
-    svg += `<g transform="translate(${n(s.x)} ${n(s.y)})${rot}">${shapeMarkup(s, measure, opts.assets)}</g>`
+    svg += `<g transform="translate(${n(s.x)} ${n(s.y)})${rot}">${shapeMarkup(s, measure, opts.assets, { votes: opts.votes === true })}</g>`
   }
   return { svg: svg + '</svg>', box }
 }

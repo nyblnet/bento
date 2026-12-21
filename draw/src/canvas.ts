@@ -51,7 +51,11 @@ import { assetRefs, captionBounds, lockAspect } from './images.ts'
 import { POINTER_FRESH_MS, freeSpot, overlaps } from './place.ts'
 import { rebaseText } from './textmerge.ts'
 
+import { voterId, voteTotal } from './workshop.ts'
+
 export type Tool = { t: 'select' } | { t: 'pan' } | { t: 'place'; kind: string } | { t: 'edge' } | InkTool
+  /** dot voting (workshopui.ts takes the clicks on shapes; empty paper pans) */
+  | { t: 'vote' }
 
 export interface Camera { x: number; y: number; z: number }
 
@@ -166,6 +170,8 @@ export class Canvas {
   readonly ink: InkTools
   /** gives a new shape or connector the viewer's style (stylebar.ts) */
   decorate: ((it: Item) => void) | null = null
+  /** an SVG export carries the dot votes (workshop.ts); the reader's choice */
+  exportVotes = false
 
   private world: HTMLElement
   private overlay: SVGSVGElement
@@ -611,9 +617,10 @@ export class Canvas {
     node.style.top = `${it.y}px`
     node.style.transform = it.rot ? `rotate(${it.rot}deg)` : ''
     // svg.ts escapes every character that comes from the drawing
-    const markup = shapeMarkup(it, this.measure, this.urls.href)
+    const markup = shapeMarkup(it, this.measure, this.urls.href, { votes: true, me: voterId() })
     if (this.drawn.get(node) !== markup) { node.innerHTML = markup; this.drawn.set(node, markup) }
-    node.setAttribute('aria-label', `${it.text?.trim() || t('(no text)')}, ${t(kindOf(it.kind).name)}`)
+    const dots = voteTotal(it)
+    node.setAttribute('aria-label', `${it.text?.trim() || t('(no text)')}, ${t(kindOf(it.kind).name)}${dots ? `, ${t('Dots: {n}', { n: String(dots) })}` : ''}`)
   }
 
   /** The colour the page is drawn on. */
@@ -1059,7 +1066,7 @@ export class Canvas {
       }
     }
 
-    if (e.button === 1 || e.button === 2 || this.spaceDown || this.tool.t === 'pan') {
+    if (e.button === 1 || e.button === 2 || this.spaceDown || this.tool.t === 'pan' || this.tool.t === 'vote') {
       this.drag = { k: 'pan', sx: e.clientX, sy: e.clientY, cx: this.cam.x, cy: this.cam.y }
       this.setCursor()
       return
@@ -1858,7 +1865,7 @@ export class Canvas {
    *  for nothing. */
   exportSvg(selectionOnly = false, bg: string | null = this.page.bg ?? null): string {
     return pageSvg(this.page, (e) => this.routeOf(e), this.measure, {
-      ids: this.exportIds(selectionOnly), bg, title: `${this.store.doc.title} · ${this.page.name}`,
+      ids: this.exportIds(selectionOnly), bg, title: `${this.store.doc.title} · ${this.page.name}`, votes: this.exportVotes,
       // the pictures go in whole: an exported SVG refers to nothing outside it
       assets: (k) => { const a = this.store.doc.assets; return a && Object.hasOwn(a, k) ? a[k] : undefined },
     }).svg

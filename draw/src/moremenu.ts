@@ -64,6 +64,9 @@ export interface MoreItem {
   off?: () => boolean
   /** left out now */
   show?: () => boolean
+  /** (integration) rows a feature writes itself into the kernel menu, as
+   *  workshopui.ts fillMenu does; `label` and `run` are then unused */
+  fill?: (menu: Menu) => void
 }
 
 export interface MoreMenu {
@@ -117,6 +120,13 @@ export function createMoreMenu(canvas: HTMLElement): MoreMenu {
         group.setAttribute('aria-labelledby', head.id)
         group.append(head)
         for (const r of here) {
+          if (r.fill) {
+            // the rows it writes land at the popup's end: move them into this section
+            const before = new Set(popup.children)
+            r.fill(more)
+            for (const c of [...popup.children]) if (!before.has(c)) group.append(c)
+            continue
+          }
           const b = more.item(r.label(), () => { r.run(); focusBack(canvas, popup) }, { off: r.off?.(), hint: r.hint?.() })
           if (r.key) appendKey(b, r.key)
           group.append(b)

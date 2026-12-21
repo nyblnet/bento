@@ -192,6 +192,14 @@ runs:
       # it, or an insert that is more than one undo step.
       shell: bento-step {0}
       run: node scripts/test-draw-templates.ts
+    - name: Draw workshop rig
+      # Dot votes are a key in the file: a hostile file's votes must count
+      # for nothing it does not say, a vote must keep to its budget and write
+      # back a clean map, and the ranking must be the same for everyone. Also
+      # the timer's state machine and the golden layout of Cluster by colour.
+      # Red here means a file can inflate or forge a vote, or a cluster lands
+      # notes on each other.
+      run: node scripts/test-draw-workshop.ts
 
     - name: Draw i18n rig
       # One catalogue per locale in the generator's LOCALES: every t() and

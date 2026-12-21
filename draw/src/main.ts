@@ -65,6 +65,7 @@ import { threadsOf } from './comments.ts'
 import { writeDrawio } from './io/drawio-out.ts'
 import { readVsdx, VsdxError, type VsdxImported, type VsdxLost } from './io/vsdx.ts'
 import { mountLibrary } from './libpanel.ts'
+import { mountWorkshop } from './workshopui.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -264,6 +265,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   let presenter: Presenter | undefined
   let toolButtons: Array<[HTMLButtonElement, (tool: Tool) => boolean]> = []
   let mind: MindUi | null = null
+  let toolHook = (_tool: Tool): void => {}
   let comments: CommentsUI | null = null
   let paintInk = (): void => {}
   let minimap: Minimap | null = null // made with the stage's chrome, below
@@ -273,7 +275,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   let repaintStyle = (): void => {}
   const canvas = new Canvas(store, stage, {
     onLabel: (id) => mind?.onLabel(id),
-    onTool: (tool) => { for (const [b, on] of toolButtons) b.classList.toggle('on', on(tool)); paintInk(); repaintStyle(); comments?.toolChanged() },
+    onTool: (tool) => { for (const [b, on] of toolButtons) b.classList.toggle('on', on(tool)); paintInk(); repaintStyle(); comments?.toolChanged(); toolHook(tool) },
     onCamera: (cam) => {
       comments?.onCamera()
       pct.textContent = `${Math.round(cam.z * 100)}%`
@@ -534,6 +536,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     { section: 'arrange', label: () => t('Re-route the connectors…'), run: rerouteDialog, off: ro, show: () => store.doc.router < NEW_ROUTER },
     { section: 'insert', label: () => t('Add a comment'), key: 'Shift+C', run: () => comments?.add(), off: ro },
     { section: 'view', label: () => t('Comments'), run: () => comments?.togglePanel() },
+    // dot voting, the timer, clustering (workshopui.ts writes its own rows)
+    { section: 'arrange', label: () => '', run: () => {}, fill: (m) => workshop.fillMenu(m) },
     { section: 'view', label: () => t('Present'), key: 'F5', run: () => present() },
     { section: 'view', label: () => t('Find on the canvas'), key: 'Mod+F', run: () => find.open() },
     { section: 'view', label: () => t('Minimap'), key: 'Alt+Shift+M', run: () => minimap?.toggle() },
@@ -633,6 +637,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   comments.onMode((on) => { bComment.classList.toggle('on', on); bComment.setAttribute('aria-pressed', String(on)) })
   comments.onPanel((open) => { bComments.classList.toggle('on', open); bComments.setAttribute('aria-pressed', String(open)) })
   bComment.setAttribute('aria-pressed', 'false')
+  // dot voting, the timer, clustering (workshopui.ts)
+  const workshop = mountWorkshop({ store, canvas, stage, toast, say })
+  toolHook = workshop.onTool
 
   function note(msg: string, actions: Array<[string, () => void]>): void {
     const n = el('div', 'd-note')
@@ -1325,6 +1332,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       // the shape library (libpanel.ts): Alt+L, and Alt+Shift+L to add the selection
       { id: 'library', group: 'view', en: msg('Library'), title: () => t('Library'), keys: ['Alt+L'], scope: 'app', run: () => library.toggle() },
       { id: 'library-add', group: 'edit', en: msg('Add the selection to the library…'), title: () => t('Add the selection to the library…'), keys: ['Alt+Shift+L'], scope: 'app', when: () => store.selection.size > 0, run: () => library.addSelection() },
+      // dot voting and the timer (workshopui.ts): Shift+D, Shift+T
+      ...workshop.commands,
       // Share (collab.ts): the dialog, from the palette as from the bar
       { id: 'share', group: 'file', en: msg('Share'), title: () => t('Share'), run: () => collab.openDialog() },
       { id: 'templates', group: 'file', en: msg('Templates…'), title: () => t('Templates…'), when: () => !store.readOnly, run: () => templates.open() },
@@ -1560,6 +1569,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     presenting: () => presenter!.state(),
     presenter,
     stats: () => canvas.stats(),
+    /** dot votes, the timer and clustering (workshopui.ts) */
+    workshop: workshop.api,
     updates: { version: APP_VERSION },
     // setLocale here also repaints, as the picker in About does
     i18n: { ...i18nApi, setLocale: speak },
