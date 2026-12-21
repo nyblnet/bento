@@ -503,8 +503,9 @@ export function lint(doc: FormDoc): Lint[] {
       recalls(item.help, item.id, pos)
       if (item.type === 'hidden') {
         // a hidden field is named by its param; its label stays empty on purpose
+        // a name that is another item's id would fill that item instead (recall.ts prefillAnswers)
         if (!isSafeId(item.param)) say('noParam', item.id)
-        else if (params.has(item.param)) say('paramTaken', item.id)
+        else if (params.has(item.param) || (at.has(item.param) && item.param !== item.id)) say('paramTaken', item.id)
         else params.add(item.param)
       } else if (item.type !== 'note') {
         if (typeof item.label !== 'string' || !item.label.trim()) say('noLabel', item.id)

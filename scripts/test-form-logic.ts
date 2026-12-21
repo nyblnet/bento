@@ -509,6 +509,12 @@ H('recall and hidden fields: lint')
     { id: 'h4', type: 'hidden', label: '', param: 'no spaces' },
   ], { settings: { confirm: 'Bye {{nobody}} {{d}}' } })) === 'a:recallLater b:recallLater c:recallMissing d:recallMissing h2:paramTaken h3:noParam h4:noParam -:recallMissing',
   'a token naming a later question or itself, a missing question or a text block, a hidden field without a usable or unique name; a hidden field\'s empty label is not a fault')
+  // a link names a question by its id, so a hidden field called like one would fill that question instead
+  ok(tags(one([
+    { id: 'age', type: 'number', label: 'Age' },
+    { id: 'h', type: 'hidden', label: '', param: 'age' },
+    { id: 'self', type: 'hidden', label: '', param: 'self' },
+  ])) === 'h:paramTaken', 'a hidden field named like another question\'s id is a clash; named like its own id is not')
 }
 
 H('hidden fields: answers and validation')
@@ -549,6 +555,10 @@ H('prefill: the URL fragment, bounded and validated')
   ok(prefillFragment(d, { nm: 'A&B', likes: ['a', 'b'], src: 'x y', ok: 'yes', nope: '1' }) === '#nm=A%26B&likes=a&likes=b&from=x%20y',
     'the builder\'s link ending: encoded, a multi repeated, a hidden field by its param, a consent never')
   ok(J(prefillAnswers(d, readFragment(prefillFragment(d, { pet: 'c', likes: ['b'], src: 'q' })))) === '{"pet":"c","likes":["b"],"src":"q"}', 'and it reads back as it was written')
+  const dt = one([{ id: 'dd', type: 'date', label: 'Day' }, { id: 'tt', type: 'time', label: 'At' }])
+  ok(J(prefillAnswers(dt, readFragment('#dd=notadate&tt=25:99'))) === '{}' && J(prefillAnswers(dt, readFragment('#dd=2026-02-30&tt=9:00'))) === '{}'
+    && J(prefillAnswers(dt, readFragment('#dd=2026-12-21&tt=09:30'))) === '{"dd":"2026-12-21","tt":"09:30"}',
+  'a date or a time is filled in only when its box can show it: a malformed one would be an error on a field that looks empty')
   ok(freeParam(d) === 'field1' && freeParam(one([{ id: 'h', type: 'hidden', label: '', param: 'field1' }])) === 'field2', 'a new hidden field gets a name nobody uses')
 }
 

@@ -514,6 +514,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     }, 64)
     input.setAttribute('aria-describedby', hint.id)
     input.spellcheck = false
+    input.dir = 'ltr'
     soft.push(() => setText(hint, t('Respondents never see this field. A link ending like #{name}=value fills it in, and the value is kept with the answers.', { name: paramOf(item) })))
     const box = h('div')
     box.append(field(t('Name in the link'), input), hint)

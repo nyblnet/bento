@@ -51,7 +51,8 @@
 //      the owner's CSV; a recalled answer follows typing on its page, shows on
 //      the next, and markup in it stays text; a draft wins over the link;
 //      "Insert answer…" by keyboard at 390px; the "Prefilled link…" dialog;
-//      and on a collector the next person gets the link's values afresh.
+//      and on a collector the next person gets the link's values afresh, and
+//      the confirmation waiting for them recalls nothing of the last person.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -1321,7 +1322,17 @@ try {
     await dlg.getByLabel('Hidden field: src').fill('mail out')
     await dlg.getByLabel('Size').selectOption({ label: 'Small' })
     const frag = await dlg.locator('.fm-prefill-out').inputValue()
-    ok(frag === '#src=mail%20out&r-size=s', `the dialog writes the link ending, choices by option id (${frag})`)
+    const outDir = await dlg.locator('.fm-prefill-out').evaluate((e) => {
+      // under a right-to-left page, as an Arabic or Hebrew owner has it
+      const html = document.documentElement
+      const was = html.getAttribute('dir')
+      html.setAttribute('dir', 'rtl')
+      const dir = getComputedStyle(e).direction
+      if (was === null) html.removeAttribute('dir')
+      else html.setAttribute('dir', was)
+      return dir
+    })
+    ok(frag === '#src=mail%20out&r-size=s' && outDir === 'ltr', `the dialog writes the link ending, choices by option id, left to right in any language (${frag}, ${outDir})`)
     await owner.keyboard.press('Escape')
     await owner.setViewportSize({ width: 1280, height: 900 })
 
@@ -1337,6 +1348,9 @@ try {
     await col.locator('[data-fill] button', { hasText: /^Next$/ }).click()
     await col.locator('[data-fill] button[type="submit"]').click()
     await col.waitForSelector('.fm-fill-done[data-phase="kept"]', { timeout: 5000 })
+    // the screen now waits for the next person: the confirmation recalls nothing of this one
+    const kept = await col.evaluate(() => ({ head: document.querySelector('.fm-fill-done .fm-fill-title')?.textContent, alice: document.body.innerText.includes('Alice') }))
+    ok(kept.head === 'Thank you, ___.' && !kept.alice, `a collector's confirmation recalls no answer for the next person to read (${JSON.stringify(kept)})`)
     await col.locator('[data-next-person]').click()
     const next = await col.evaluate(() => ({ name: document.querySelector('[data-item="r-name"] input')?.value, city: document.querySelector('[data-item="r-city"] .fm-fill-label')?.textContent, page: document.documentElement.outerHTML.includes('Alice') }))
     ok(next.name === 'Guest' && next.city === 'Nice to meet you, Guest. Your city?' && !next.page,

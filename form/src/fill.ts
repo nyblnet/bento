@@ -161,7 +161,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
   const confirmation = (): string => {
     const tpl = doc.settings?.confirm?.trim()
     if (!tpl) return t('Your answers are sealed.')
-    return confirmText ?? recall(tpl, null)
+    return confirmText ?? recall(tpl, null, o.collector ? {} : undefined)
   }
 
   function scheduleDraft(): void {
@@ -1054,8 +1054,10 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     if (!check('all')) return
     const clean = cleanAnswers(doc, answers)
     // the confirmation may recall an answer: resolved now, from what is sealed
+    // On a collector it recalls nothing: the screen waits for the next
+    // person, who must not read this one's answers on it (rule 6).
     const tpl = doc.settings?.confirm?.trim()
-    confirmText = tpl ? recall(tpl, null, clean) : null
+    confirmText = tpl ? recall(tpl, null, o.collector ? {} : clean) : null
     if (o.preview) { showPreviewDone(); return }
     busy = true
     if (submitBtn) submitBtn.disabled = true

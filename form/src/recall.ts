@@ -27,7 +27,7 @@
 
 import { OPTION_TYPES, OTHER_ID, RECALL_RE, hasRecall, isSafeId, optionLabel, otherKey, recallRefs } from './model.ts'
 import type { Answer, Answers, FormDoc, Item } from './model.ts'
-import { cleanAnswer, hasOther } from './logic.ts'
+import { cleanAnswer, hasOther, isRealDate, isTime } from './logic.ts'
 
 // ───────────────────────────────────────────────────────────────── recall
 
@@ -217,7 +217,11 @@ export function prefillAnswers(doc: FormDoc, pairs: Array<[string, string]>): An
         if (Object.hasOwn(out, item.id)) continue
         const cap = typeof item.maxLength === 'number' && Number.isInteger(item.maxLength) && item.maxLength > 0 ? item.maxLength : PREFILL_MAX_VALUE
         if (v.length > cap) continue
-        value = cleanAnswer(item, v)
+        // a date or time box cannot show a malformed value: the respondent
+        // would meet an error on a field that looks empty
+        if (item.type === 'date' && !isRealDate(v.trim())) continue
+        if (item.type === 'time' && !isTime(v.trim())) continue
+        value = cleanAnswer(item, item.type === 'date' ? v.trim() : v)
       }
     }
     if (value !== undefined) out[item.id] = value

@@ -18699,5 +18699,9 @@ and its mutant rig.
   not tamper-proof: anyone holding the link can read or change it.
 - **Collector rule.** On "Next person" or "Clear and start over" every answer, recalled text and resolved
   confirmation is dropped, and the link's values are read again from `location.hash`, never carried from the
-  previous person's edits.
+  previous person's edits. A collector's confirmation recalls no answer at all (its tokens read as `___`): that
+  screen stays up for whoever comes next.
+- **Names in a link do not clash.** A hidden field's `param` may not be another hidden field's name nor another
+  item's id (`paramTaken`), since a link names a visible question by its id. A date or time is prefilled only when
+  it is well formed: its box cannot show anything else.
 

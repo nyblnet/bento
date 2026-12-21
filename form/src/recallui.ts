@@ -122,6 +122,8 @@ export function openPrefillDialog(doc: FormDoc, nameOf: (item: Item) => string):
   out.type = 'text'
   out.readOnly = true
   out.spellcheck = false
+  // a link reads left to right in every language
+  out.dir = 'ltr'
   out.setAttribute('aria-label', t('Link ending'))
   const status = h('p', 'fm-prefill-status')
   status.setAttribute('role', 'status')

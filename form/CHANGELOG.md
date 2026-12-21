@@ -30,7 +30,8 @@ bento/form has not been released yet.
   already typed wins, values are checked like any answer, and the file never
   writes the ending. "Prefilled link…" in Settings builds that ending. On a
   collector each new person starts from the link's values again, never from
-  the last person's edits. Results and exports keep the raw label: the screen
+  the last person's edits, and the confirmation left on screen for them
+  recalls nothing. Results and exports keep the raw label: the screen
   reads a token as `[Q2]`, the CSV keeps `{{id}}`.
 - **Responses as a bento/dash workbook.** The owner file's menu gains "Copy
   responses for bento/dash" and "Save responses as a bento/dash data file…":
