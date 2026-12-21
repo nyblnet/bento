@@ -38,6 +38,8 @@ import type { Catalog } from '../../i18n'
 export const label = 'Filipino'
 
 export const strings: Catalog = {
+  "This size no longer fits the text": "Hindi na kasya ang teksto sa laking ito",
+  "Fit now": "Ipagkasya ngayon",
   "Shrink text on overflow": "Paliitin ang teksto kapag umapaw",
   "Shrunk from {base} pt to {size} pt to fit": "Pinaliit mula {base} pt hanggang {size} pt para magkasya",
   "Still overflows at the smallest size": "Umaapaw pa rin sa pinakamaliit na laki",

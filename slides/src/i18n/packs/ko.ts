@@ -13,6 +13,8 @@ import type { Catalog } from '../../i18n'
 export const label = '한국어'
 
 export const strings: Catalog = {
+  "This size no longer fits the text": "이 크기는 더 이상 텍스트에 맞지 않습니다",
+  "Fit now": "지금 맞추기",
   "Shrink text on overflow": "넘치면 텍스트 축소",
   "Shrunk from {base} pt to {size} pt to fit": "맞추기 위해 {base}pt에서 {size}pt로 줄였습니다",
   "Still overflows at the smallest size": "가장 작은 크기에서도 여전히 넘칩니다",

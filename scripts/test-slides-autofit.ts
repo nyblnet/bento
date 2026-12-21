@@ -269,6 +269,87 @@ console.log('\n9. fonts not loaded yet')
   ok(el(s).fontSize < 40, 'and fits with what the browser has')
 }
 
+console.log('\n11. a merge that no longer fits: said, and Fit now')
+{
+  const s = new Store(deck([box('a', 'short')]) as any)
+  AF.wireAutofit(s, measure as any)
+  s.commit(() => { el(s).html = MID })
+  const fitted = el(s).fontSize
+  // a collaborator's height change arrives as a remote op: nobody refits
+  el(s).h = 60; s.emit('doc')
+  ok(el(s).fontSize === fitted, 'a remote op never refits (the size stays as merged)')
+  const [f] = AF.fitSizes([el(s)], s.doc, measure as any)
+  ok(f.size !== el(s).fontSize, `the size that fits differs from the stored one (${f.size} vs ${fitted}): the inspector can say so`)
+  const steps = (s as any).undoStack.length
+  const pre = content(s.doc)
+  AF.refitNow(s, ['a'])
+  ok(el(s).fontSize === f.size && el(s).h === 60, `Fit now writes the fitting size (${el(s).fontSize}), the box unchanged`)
+  ok(el(s).autofit.base === 40, 'and keeps the author\'s base (not a hand-set size)')
+  ok((s as any).undoStack.length === steps + 1, 'as its own undo step')
+  s.undo()
+  ok(content(s.doc) === pre, 'which one undo takes back')
+  const ro = new Store(deck([box('a', MID)]) as any)
+  AF.wireAutofit(ro, measure as any)
+  ro.readOnly = true
+  const snap = J(ro.doc)
+  AF.refitNow(ro, ['a'])
+  ok(J(ro.doc) === snap, 'read-only: Fit now writes nothing')
+}
+
+console.log('\n12. a base far above the stored size')
+{
+  const s = new Store(deck([box('a', 'short', { fontSize: 20, autofit: { mode: 'shrink', base: 4000 } })]) as any)
+  AF.wireAutofit(s, measure as any)
+  ok(AF.autofitBase(el(s)) <= 20 / AF.AUTOFIT_DEEPEST + 1e-6, `the base a fit starts from is held to fontSize / ${AF.AUTOFIT_DEEPEST} (${AF.autofitBase(el(s))})`)
+  s.commit(() => { el(s).html = 'short!' })
+  ok(el(s).fontSize <= 20 / AF.AUTOFIT_DEEPEST + 1e-6, `one keystroke cannot jump to the stored base (${el(s).fontSize}, not 2400)`)
+  ok(el(s).fontSize * 2 === Math.round(el(s).fontSize * 2), 'and lands on the 0.5px grid')
+  const legit = box('b', 'x', { fontSize: 24, autofit: { mode: 'shrink', base: 40 } })
+  ok(AF.autofitBase(legit as any) === 40, 'a box at its floor keeps its full base (24 = 60% of 40)')
+}
+
+console.log('\n13. a fit waiting for fonts outlives remote ops')
+{
+  const s = new Store(deck([box('a', 'short'), box('b', 'other')]) as any)
+  const queue: Array<() => void> = []
+  let loaded = false
+  AF.wireAutofit(s, measure as any, { ready: () => loaded, settleLater: (retry) => { queue.push(retry) } })
+  s.commit(() => { el(s).html = MID })
+  ok(el(s).fontSize === 40 && queue.length === 1, 'pending while the font loads')
+  el(s, 'b').html = 'remote edit'; s.emit('doc') // a collaborator's op on another box
+  loaded = true
+  queue.shift()!()
+  ok(el(s).fontSize < 40, `the retry still fits it after a remote op (${el(s).fontSize})`)
+  const u = new Store(deck([box('a', 'short')]) as any)
+  const q2: Array<() => void> = []
+  let l2 = false
+  AF.wireAutofit(u, measure as any, { ready: () => l2, settleLater: (retry) => { q2.push(retry) } })
+  u.commit(() => { el(u).html = MID })
+  u.undo()
+  l2 = true
+  const after = J(u.doc)
+  q2.shift()!()
+  ok(J(u.doc) === after, 'undone before the fonts settled: the retry writes nothing (and does not touch)')
+  const w = new Store(deck([box('a', 'short')]) as any)
+  const q3: Array<() => void> = []
+  let l3 = false
+  AF.wireAutofit(w, measure as any, { ready: () => l3, settleLater: (retry) => { q3.push(retry) } })
+  w.commit(() => { el(w).html = 'still short' })
+  const stamp = J(w.doc)
+  l3 = true
+  q3.shift()!()
+  ok(J(w.doc) === stamp, 'a retry whose fit changes nothing does not bump modified (no sync op)')
+}
+
+console.log('\n14. the heading face is a fit input')
+{
+  const d = deck([box('a', 'x', { role: 'title' }), box('b', 'x')]) as Doc
+  const [t0, b0] = d.slides[0].elements.map((e: Doc) => AF.fitSignature(e, d as any))
+  d.theme.headingFamily = 'Georgia'
+  ok(AF.fitSignature(d.slides[0].elements[0], d as any) !== t0, 'theme.headingFamily changes the signature of a title box')
+  ok(AF.fitSignature(d.slides[0].elements[1], d as any) === b0, 'and not of a body box with its own font')
+}
+
 console.log('\n10. renderers draw the stored size')
 for (const f of ['slides/src/render.ts', 'slides/src/present.ts', 'slides/src/measure.ts']) {
   ok(!/autofit/i.test(readFileSync(join(root, f), 'utf8')), `${f} never reads autofit`)

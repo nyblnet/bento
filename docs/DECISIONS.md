@@ -18709,3 +18709,16 @@ and its mutant rig.
   (writing would read as a hand edit and drop the binding, or become a hidden override); a main is fitted and
   its copies follow through derive.
 
+- **Concurrent edits are said, not silently refit.** If one person types in a box while another resizes it,
+  each field merges last-writer-wins and the merged `fontSize` may not fit the merged text and height; no
+  replica refits on a remote op, so it stays that way. The inspector measures the box and, when the size that
+  fits differs from the stored one, says "This size no longer fits the text" with a **Fit now** button
+  (`autofit.ts refitNow`: a local commit, its own undo step) instead of claiming the text was shrunk to fit.
+- **The base a fit starts from is bounded by the stored size.** No fit ever goes below 60% of its base, so a
+  stored `base` above `fontSize / 0.6` cannot have come from a fit (a stale or crafted file, or an older build
+  that lowered the size). `autofitBase` uses `min(base, fontSize / 0.6)` — computed, never written — so one
+  keystroke can never jump a box to whatever size the file names.
+- **A fit waiting for fonts survives remote ops.** A box changed locally while its font loads is remembered
+  with the signature it had; the retry fits it only while that signature still holds (an undo, or someone
+  else's edit of that box, drops it), and announces (touch) only when it wrote something. The theme's
+  `headingFamily` is a fit input alongside `fontFamily`.

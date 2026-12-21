@@ -41,6 +41,10 @@ export const AUTOFIT_MIN_PX = 12
 /** the smallest title size at a 1280-wide slide */
 export const AUTOFIT_MIN_TITLE_PX = 14
 
+/** The deepest any fit goes: the body floor's share of the base (titles keep
+ *  more). So a box this build fitted always has fontSize >= DEEPEST × base. */
+export const AUTOFIT_DEEPEST = 0.6
+
 /** Content height per element, measured at each element's OWN fontSize. */
 export type MeasureBatch = (els: TextElement[]) => number[]
 
@@ -75,6 +79,23 @@ export function autofitActive(el: TextElement): el is TextElement & { autofit: A
 /** Could be switched on (or off) by the author. */
 export function autofitEligible(el: TextElement): boolean {
   return el.type === 'text' && !sizeOwnedElsewhere(el)
+}
+
+/**
+ * The base a fit starts from. A box this build fitted can never sit below
+ * DEEPEST × base, so a stored base above fontSize / DEEPEST did not come from
+ * a fit: a stale or crafted file (or an older build that lowered the size).
+ * Fitting from it would turn one keystroke into a jump to any size the file
+ * names; it is held to the largest base the current size could be a fit of.
+ * Computed, never written: a pure function of the stored fields.
+ */
+export function autofitBase(el: TextElement): number {
+  const base = el.autofit?.base
+  if (typeof base !== 'number' || !(base > 0)) return el.fontSize
+  const most = el.fontSize / AUTOFIT_DEEPEST
+  if (base <= most + 1e-6) return base
+  // held to the grid below it, so a fit from it never writes an off-grid size
+  return Math.max(el.fontSize, Math.floor(most / AUTOFIT_STEP + 1e-9) * AUTOFIT_STEP)
 }
 
 /** Switch on: the size the author sees now becomes the base. */
@@ -114,7 +135,7 @@ export function autofitGrid(floor: number, base: number): number[] {
  */
 export function fitSizes(els: TextElement[], doc: BentoDoc, measure: MeasureBatch): Array<{ size: number; over: number }> {
   const width = doc.size?.width ?? 1280
-  const out: Array<{ size: number; over: number }> = els.map((el) => ({ size: el.autofit?.base ?? el.fontSize, over: 0 }))
+  const out: Array<{ size: number; over: number }> = els.map((el) => ({ size: el.autofit ? autofitBase(el) : el.fontSize, over: 0 }))
   const at = (el: TextElement, size: number): TextElement => ({ ...el, fontSize: size })
   // round 0: everything at its base
   const todo: number[] = []
@@ -177,6 +198,9 @@ export function fitSignature(el: TextElement, doc: BentoDoc): string {
     parts.push(`${key}=${key === 'html' ? fnv(String(v ?? '')) : JSON.stringify(v)}`)
   }
   if (!el.fontFamily) parts.push(`theme=${doc.theme?.fontFamily ?? ''}`)
+  // the theme's heading face (#1245 makes headings follow it): a deck-wide
+  // heading font change refits the boxes it can reach
+  if (!el.fontFamily || (!!el.role && TITLE_ROLES.has(el.role))) parts.push(`heading=${doc.theme?.headingFamily ?? ''}`)
   if (doc.fonts?.length) parts.push(`fonts=${fnv(JSON.stringify(doc.fonts.map((f) => [f.family, f.weight ?? '', f.style ?? ''])))}`)
   parts.push(`w=${doc.size?.width ?? 1280}`)
   return parts.join('|')
@@ -213,6 +237,12 @@ export function wireAutofit(store: Store, measure: MeasureBatch, hooks: {
   settleLater?: (retry: () => void) => void
 } = {}): () => void {
   const mem = new Map<string, { sig: string; size: number }>()
+  /** boxes this replica changed while their font was still loading, with the
+   *  signature they had then. Kept across remote ops (which re-record `mem`):
+   *  the retry fits a box only while its inputs are still the ones this
+   *  replica's own edit left — after an undo, or someone else's edit of that
+   *  box, the signature differs and the pending fit is dropped. */
+  const pendingFit = new Map<string, string>()
   const record = () => {
     mem.clear()
     for (const { key, el } of activeBoxes(store.doc)) mem.set(key, { sig: fitSignature(el, store.doc), size: el.fontSize })
@@ -222,12 +252,15 @@ export function wireAutofit(store: Store, measure: MeasureBatch, hooks: {
   // collab join snapshot): what it holds is what it is — remember, write nothing
   let replaced = false
   let waiting = false
-  /** the retry after fonts settle measures whatever the browser has: a face
-   *  that failed to load must not keep the loop waiting (and touching) forever */
-  let settling = false
-  const offReplace = store.on('replace', () => { record(); replaced = true })
-  const offDoc = store.on('doc', () => {
-    if (replaced || !store.announcingLocal || store.readOnly) { replaced = false; record(); return }
+
+  /**
+   * One pass over the deck, writing into it in place. `settling`: the retry
+   * after fonts settle measures whatever the browser has (a face that failed
+   * to load must not keep the loop waiting forever). `force`: keys to refit
+   * even though nothing they depend on moved (the inspector's "Fit now").
+   * Returns the ids it wrote, and whether any box is waiting for its font.
+   */
+  const pass = (settling: boolean, force?: Set<string>): { ids: string[]; pending: boolean } => {
     const doc = store.doc
     const boxes = activeBoxes(doc)
     const seen = new Set<string>()
@@ -240,8 +273,16 @@ export function wireAutofit(store: Store, measure: MeasureBatch, hooks: {
       const prior = mem.get(key)
       const sig = fitSignature(el, doc)
       const sizeMoved = !!prior && el.fontSize !== prior.size
-      if (prior && !sizeMoved && prior.sig === sig) continue // nothing this box depends on moved
-      if (!settling && hooks.ready && !hooks.ready(el)) { pending = true; continue } // measured later, memory untouched
+      const owed = pendingFit.get(key)
+      if (owed !== undefined && owed !== sig) pendingFit.delete(key) // undone, or someone else edited it
+      const forced = force?.has(key) || pendingFit.has(key)
+      if (prior && !sizeMoved && prior.sig === sig && !forced) continue // nothing this box depends on moved
+      if (!settling && hooks.ready && !hooks.ready(el)) { // measured later, memory untouched
+        pending = true
+        pendingFit.set(key, sig)
+        continue
+      }
+      pendingFit.delete(key)
       // the author's own size (or an older build's larger one) is the new base
       if (sizeMoved || el.fontSize > el.autofit.base) {
         if (el.autofit.base !== el.fontSize) { el.autofit.base = el.fontSize; ids.push(el.id) }
@@ -250,6 +291,7 @@ export function wireAutofit(store: Store, measure: MeasureBatch, hooks: {
       mem.set(key, { sig, size: el.fontSize })
     }
     for (const key of [...mem.keys()]) if (!seen.has(key)) mem.delete(key)
+    for (const key of [...pendingFit.keys()]) if (!seen.has(key)) pendingFit.delete(key)
     if (refit.length) {
       const fits = fitSizes(refit.map((b) => b.el), doc, measure)
       refit.forEach(({ key, el }, n) => {
@@ -258,16 +300,51 @@ export function wireAutofit(store: Store, measure: MeasureBatch, hooks: {
         mem.set(key, { sig: mem.get(key)!.sig, size: el.fontSize })
       })
     }
+    return { ids, pending }
+  }
+
+  const offReplace = store.on('replace', () => { record(); pendingFit.clear(); replaced = true })
+  const offDoc = store.on('doc', () => {
+    if (replaced || !store.announcingLocal || store.readOnly) {
+      if (replaced) pendingFit.clear()
+      replaced = false
+      record()
+      return
+    }
+    const { ids, pending } = pass(false)
     if (pending && hooks.settleLater && !waiting) {
       waiting = true
       hooks.settleLater(() => {
         waiting = false
-        if (store.readOnly) return
-        settling = true
-        try { store.touch() } finally { settling = false }
+        if (store.readOnly || !pendingFit.size) return
+        // fit first, announce only what changed: a retry that writes nothing
+        // must not bump `modified` or send a sync op
+        const done = pass(true)
+        if (done.ids.length) { store.touch(); hooks.changed?.(done.ids) }
       })
     }
     if (ids.length) hooks.changed?.(ids)
   })
-  return () => { offReplace(); offDoc() }
+  const refitter = (elementIds: string[]) => {
+    const want = new Set(elementIds)
+    const keys = new Set(activeBoxes(store.doc).filter(({ el }) => want.has(el.id) && store.slide?.elements.includes(el)).map((b) => b.key))
+    if (!keys.size || store.readOnly) return
+    let ids: string[] = []
+    store.commit(() => { ids = pass(true, keys).ids })
+    if (ids.length) hooks.changed?.(ids)
+  }
+  refitters.set(store, refitter)
+  return () => { offReplace(); offDoc(); if (refitters.get(store) === refitter) refitters.delete(store) }
+}
+
+const refitters = new WeakMap<Store, (ids: string[]) => void>()
+
+/**
+ * Fit these boxes on the current slide now, as their own undo step — for a box
+ * whose size no longer matches its text because two people changed it at once
+ * (each merged field is last-writer-wins, and no replica refits on a remote
+ * op). A local commit like any other edit, so the actor-only rule holds.
+ */
+export function refitNow(store: Store, elementIds: string[]): void {
+  refitters.get(store)?.(elementIds)
 }

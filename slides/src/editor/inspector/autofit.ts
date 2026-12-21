@@ -7,7 +7,7 @@ import type { PropsPanel } from '../panels'
 import type { TextElement } from '../../model'
 import { t } from '../../i18n'
 import { measureElements } from '../../measure'
-import { autofitActive, autofitEligible, disableAutofit, enableAutofit, fitSizes } from '../../autofit'
+import { autofitActive, autofitBase, autofitEligible, disableAutofit, enableAutofit, fitSizes, refitNow } from '../../autofit'
 import { row, toggle } from './fields'
 
 /** pt as the Size field shows it (1pt = 4/3 px), one decimal */
@@ -29,21 +29,38 @@ export function buildAutofit(p: PropsPanel, el: TextElement): void {
     return
   }
   if (!autofitActive(el)) return
-  const base = el.autofit.base
-  // measured at build time, as Fit height to text is: does even the smallest
-  // size leave text running past the box?
+  const base = autofitBase(el)
+  // measured at build time, as Fit height to text is: what size fits now?
   const [fit] = fitSizes([el], p.store.doc, (els) => measureElements(els, p.store.doc).map((m) => m.height))
-  const over = !!fit && fit.over > 1 && el.fontSize <= fit.size
+  // the stored size is not the one that fits: two people changed this box at
+  // once (each field merged last-writer-wins, and no copy refits on someone
+  // else's op), or the file came that way. Say so, never claim it fits.
+  const stale = !!fit && fit.size !== el.fontSize
+  const over = !!fit && !stale && fit.over > 1
   const shrunk = el.fontSize < base
-  if (!shrunk && !over) return
-  const note = shrunk ? t('Shrunk from {base} pt to {size} pt to fit', { base: pt(base), size: pt(el.fontSize) }) : ''
-  if (note) line.title = note
+  if (!shrunk && !over && !stale) return
+  const note = shrunk && !stale ? t('Shrunk from {base} pt to {size} pt to fit', { base: pt(base), size: pt(el.fontSize) }) : ''
   const hint = document.createElement('p')
   hint.className = 'ed-hint ed-status ed-autofit-status' // a state line, not help: never folded behind '?'
-  hint.textContent = note
-  if (over) {
-    hint.classList.add('ed-autofit-over')
-    hint.textContent = [note, t('Still overflows at the smallest size')].filter(Boolean).join(' · ')
+  if (stale) {
+    hint.classList.add('ed-autofit-over', 'ed-autofit-stale')
+    hint.textContent = t('This size no longer fits the text')
+    line.title = hint.textContent
+    if (!p.store.readOnly) {
+      const fix = document.createElement('button')
+      fix.type = 'button'
+      fix.className = 'ed-btn ed-autofit-refit'
+      fix.textContent = t('Fit now')
+      fix.addEventListener('click', () => refitNow(p.store, [el.id]))
+      hint.append(' ', fix)
+    }
+  } else {
+    if (note) line.title = note
+    hint.textContent = note
+    if (over) {
+      hint.classList.add('ed-autofit-over')
+      hint.textContent = [note, t('Still overflows at the smallest size')].filter(Boolean).join(' · ')
+    }
   }
   p.host.appendChild(hint)
 }

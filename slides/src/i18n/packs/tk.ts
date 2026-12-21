@@ -45,6 +45,8 @@ import type { Catalog } from '../../i18n'
 export const label = 'Türkmen'
 
 export const strings: Catalog = {
+  "This size no longer fits the text": "Bu ölçeg indi tekste laýyk gelenok",
+  "Fit now": "Häzir laýyklaşdyr",
   "Shrink text on overflow": "Dolanda teksti kiçelt",
   "Shrunk from {base} pt to {size} pt to fit": "Sygmagy üçin {base} pt-dan {size} pt-a çenli kiçeldildi",
   "Still overflows at the smallest size": "Iň kiçi ölçegde-de henizem dolýar",

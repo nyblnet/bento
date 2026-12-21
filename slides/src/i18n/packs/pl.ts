@@ -20,6 +20,8 @@ import type { Catalog } from '../../i18n'
 export const label = 'Polski'
 
 export const strings: Catalog = {
+  "This size no longer fits the text": "Ten rozmiar nie pasuje już do tekstu",
+  "Fit now": "Dopasuj teraz",
   "Shrink text on overflow": "Zmniejsz tekst przy przepełnieniu",
   "Shrunk from {base} pt to {size} pt to fit": "Zmniejszono z {base} pt do {size} pt, aby się zmieścił",
   "Still overflows at the smallest size": "Nadal wychodzi poza pole przy najmniejszym rozmiarze",

@@ -4,6 +4,8 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "This size no longer fits the text": "此字号已不再适合文本",
+  "Fit now": "立即适应",
   "Shrink text on overflow": "溢出时缩小文字",
   "Shrunk from {base} pt to {size} pt to fit": "已从 {base} pt 缩小到 {size} pt 以适应",
   "Still overflows at the smallest size": "缩到最小字号仍然溢出",

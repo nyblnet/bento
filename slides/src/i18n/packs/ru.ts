@@ -21,6 +21,8 @@ import type { Catalog } from '../../i18n'
 export const label = 'Русский'
 
 export const strings: Catalog = {
+  "This size no longer fits the text": "Этот размер больше не подходит для текста",
+  "Fit now": "Подогнать сейчас",
   "Shrink text on overflow": "Сжимать текст при переполнении",
   "Shrunk from {base} pt to {size} pt to fit": "Уменьшено с {base} pt до {size} pt, чтобы поместилось",
   "Still overflows at the smallest size": "Не помещается даже при наименьшем размере",

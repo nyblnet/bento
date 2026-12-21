@@ -4,6 +4,8 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "This size no longer fits the text": "このサイズではテキストが収まらなくなりました",
+  "Fit now": "今すぐ合わせる",
   "Shrink text on overflow": "はみ出す場合はテキストを縮小",
   "Shrunk from {base} pt to {size} pt to fit": "収まるように {base} pt から {size} pt に縮小しました",
   "Still overflows at the smallest size": "最小サイズでもまだはみ出しています",

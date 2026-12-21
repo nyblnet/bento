@@ -22,6 +22,8 @@ import type { Catalog } from '../../i18n'
 export const label = 'Bahasa Melayu'
 
 export const strings: Catalog = {
+  "This size no longer fits the text": "Saiz ini tidak lagi muat dengan teks",
+  "Fit now": "Muatkan sekarang",
   "Shrink text on overflow": "Kecilkan teks apabila melimpah",
   "Shrunk from {base} pt to {size} pt to fit": "Dikecilkan daripada {base} pt kepada {size} pt supaya muat",
   "Still overflows at the smallest size": "Masih melimpah pada saiz terkecil",

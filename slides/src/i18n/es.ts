@@ -4,6 +4,8 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "This size no longer fits the text": "Este tamaño ya no se ajusta al texto",
+  "Fit now": "Ajustar ahora",
   "Shrink text on overflow": "Reducir el texto al desbordarse",
   "Shrunk from {base} pt to {size} pt to fit": "Reducido de {base} pt a {size} pt para que quepa",
   "Still overflows at the smallest size": "Sigue desbordándose con el tamaño más pequeño",

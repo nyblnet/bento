@@ -15,9 +15,12 @@ pre-1.0.
   text on overflow (or ⌘K, "Shrink text on overflow") and the text gets
   smaller as you type, paste or narrow the box, and grows back to the size
   you chose when there is room again. It stops at a readable minimum (60% of
-  your size for body text, 70% for titles, never below 12 pt-equivalent on a
-  1280-wide slide); past that the inspector says the text still overflows.
-  Each change is one undo step. Older versions of Bento show the fitted size.
+  your size for body text, 70% for titles, never below 12 px (9 pt) for body
+  text or 14 px (10.5 pt) for titles on a 1280-wide slide); past that the
+  inspector says the text still overflows. If two people change the same box
+  at once and its size no longer fits, the inspector says so and offers Fit
+  now. Each change is one undo step. Older versions of Bento show the fitted
+  size.
 
 ## [1.3.2] — 2026-12-10
 

@@ -18,6 +18,8 @@ import type { Catalog } from '../../i18n'
 export const label = 'Svenska'
 
 export const strings: Catalog = {
+  "This size no longer fits the text": "Den här storleken passar inte längre texten",
+  "Fit now": "Anpassa nu",
   "Shrink text on overflow": "Krymp text vid överflöde",
   "Shrunk from {base} pt to {size} pt to fit": "Krympt från {base} pt till {size} pt för att få plats",
   "Still overflows at the smallest size": "Flödar fortfarande över vid minsta storleken",

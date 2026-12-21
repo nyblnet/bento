@@ -23,6 +23,8 @@ import type { Catalog } from '../../i18n'
 export const label = 'ไทย'
 
 export const strings: Catalog = {
+  "This size no longer fits the text": "ขนาดนี้ไม่พอดีกับข้อความอีกต่อไป",
+  "Fit now": "ปรับให้พอดีตอนนี้",
   "Shrink text on overflow": "ย่อข้อความเมื่อล้น",
   "Shrunk from {base} pt to {size} pt to fit": "ย่อจาก {base} pt เป็น {size} pt ให้พอดี",
   "Still overflows at the smallest size": "ยังล้นอยู่แม้ใช้ขนาดเล็กที่สุด",

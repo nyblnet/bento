@@ -26,6 +26,8 @@ import type { Catalog } from '../../i18n'
 export const label = 'Suomi'
 
 export const strings: Catalog = {
+  "This size no longer fits the text": "Tämä koko ei enää sovi tekstille",
+  "Fit now": "Sovita nyt",
   "Shrink text on overflow": "Pienennä tekstiä ylivuodossa",
   "Shrunk from {base} pt to {size} pt to fit": "Pienennetty {base} pt:stä {size} pt:hen, jotta se mahtuu",
   "Still overflows at the smallest size": "Vuotaa yli vielä pienimmässäkin koossa",

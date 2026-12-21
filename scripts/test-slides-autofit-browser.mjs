@@ -21,7 +21,9 @@
 //      around it;
 //   9. present mode draws the same text height as the editor;
 //  10. the same deck without the flag (an older build) draws identically;
-//  11. a read-only copy cannot switch it, and writes nothing.
+//  11. a read-only copy cannot switch it, and writes nothing;
+//  12. a size that no longer fits its text (a concurrent merge) is said, and
+//      Fit now fits it as one undo step.
 //
 // Geometry is read with getBoundingClientRect (never style read-back), the
 // tab's visibility is checked, and selection waits a frame before any drag.
@@ -321,6 +323,26 @@ try {
   await r.keyboard.press('Escape')
   ok(canon(await r.evaluate(() => JSON.parse(JSON.stringify(window.bento.doc.slides)))) === opened, 'nothing was written')
   await r.close()
+
+  console.log('\n12. a size that no longer fits (a merge, or a file that came that way)\n')
+  // what two people editing one box at once can leave: the flag on, fontSize
+  // the merge's, and text that overflows at it. Nobody refits on arrival.
+  await load([text('m', LONG, { autofit: AF, h: 460 })])
+  await select('m')
+  const m0 = await el('m')
+  ok(m0.fontSize === 40, 'arrives as it is (nothing refits on open)')
+  const stale = p.locator('.ed-props .ed-autofit-stale')
+  ok(await stale.count() === 1 && /no longer fits/.test(await stale.textContent()), `the inspector says the size no longer fits (${await stale.textContent().catch(() => '')})`)
+  ok(!(await p.locator('.ed-props .ed-autofit-status').allTextContents()).some((s) => /Shrunk from/.test(s)), 'and never claims it was shrunk to fit')
+  const before12 = await content()
+  await p.locator('.ed-props .ed-autofit-refit').click(); await p.waitForTimeout(250)
+  const m1 = await el('m')
+  ok(m1.fontSize < 40 && m1.fontSize > 24 && m1.h === 460 && m1.autofit.base === 40, `Fit now fits it (${m1.fontSize}), box and base unchanged`)
+  const g12 = await geom('m')
+  ok(!!g12 && g12.overBy <= 2, 'and the rendered text sits inside the box')
+  ok(await p.locator('.ed-props .ed-autofit-stale').count() === 0, 'the warning is gone')
+  await undo()
+  ok(await content() === before12, 'one undo takes it back')
 
   ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } finally {
