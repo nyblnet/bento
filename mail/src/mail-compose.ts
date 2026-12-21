@@ -19,6 +19,8 @@ import type { Folder, StoredMessage } from './model.ts';
 import { uid } from './model.ts';
 import { buildMessage, parseMessage, summarize, parseAddressList, binaryToBytes, type Address, type ParsedMessage } from './mime.ts';
 import { sanitizeHtml } from './sanitize.ts';
+import { freeTime, availabilityLines } from './availability.ts';
+import { fmtDay, fmtTime } from './cal-ui.ts';
 import { openDialog, confirmDialog, textButton, icon, mem, download, safeName, fullDate, byteSize, exportOut, decoded } from './mail-ui.ts';
 
 const FROM_KEY = 'bento-mail-from';
@@ -271,6 +273,36 @@ export function openComposer(ctx: AppContext, init: Draft): void {
     ctx.toast(t('Saved to Drafts'));
   };
 
+  /** Share availability (availability.ts): the free time in the next working days, as lines at the cursor. */
+  const AVAIL_DAYS = 5;
+  const insertAvailability = () => {
+    const tz = ctx.viewerTz();
+    const free = freeTime(ctx.store.doc.calendars.flatMap((c) => c.events), { now: Date.now(), tz, days: AVAIL_DAYS, me: [from.addr] });
+    const lines = availabilityLines(free, tz, { day: (d) => fmtDay(d, { weekday: 'short', day: 'numeric', month: 'short' }), time: (ms) => fmtTime(ms, tz) });
+    if (!lines.length) { ctx.toast(t('No free time in the next {n} working days', { n: AVAIL_DAYS })); return; }
+    const at = text.selectionStart ?? text.value.length, end = text.selectionEnd ?? at;
+    const before = text.value.slice(0, at), after = text.value.slice(end);
+    const block = `${before && !before.endsWith('\n') ? '\n' : ''}${lines.join('\n')}\n${after && !after.startsWith('\n') ? '\n' : ''}`;
+    const was = { value: text.value, at, end };
+    text.value = before + block + after;
+    const caret = before.length + block.length;
+    text.focus();
+    text.setSelectionRange(caret, caret);
+    // setting the value wipes the field's own undo; until the text is changed
+    // again, Ctrl+Z (⌘Z) takes the insert back
+    availUndo = { ...was, inserted: text.value };
+  };
+  let availUndo: { value: string; at: number; end: number; inserted: string } | null = null;
+  text.addEventListener('keydown', (e) => {
+    if (!availUndo || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z') return;
+    const u = availUndo;
+    availUndo = null;
+    if (text.value !== u.inserted) return;
+    e.preventDefault();
+    text.value = u.value;
+    text.setSelectionRange(u.at, u.end);
+  });
+
   const dlg = openDialog({
     title: init.title ?? t('New message'), cls: 'mv-compose', body, cancel: t('Discard'),
     mayDismiss: () => {
@@ -279,6 +311,7 @@ export function openComposer(ctx: AppContext, init: Draft): void {
       return false;
     },
     actions: [
+      { label: t('Insert availability'), tip: t('Your free time in the next five working days, from your calendars'), run: () => { insertAvailability(); return false; } },
       {
         label: t('Download .eml'), tip: t('A file any mail program can open and send'),
         run: () => {

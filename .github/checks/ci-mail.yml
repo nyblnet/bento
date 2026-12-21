@@ -68,6 +68,8 @@ jobs:
         # The built shell: create, edit, move and resize (in another zone), one
         # date of a series, and a round trip through .ics. Markup in an .ics is
         # shown as text and requests nothing. Phone width and both themes.
+        # Quick add by keys (n, words, Enter) drawn at its time; Insert
+        # availability writes the free time into a message.
         run: node scripts/test-mail-calendar-browser.mjs
 
   mail-boot-browser:
@@ -176,3 +178,19 @@ jobs:
         run: node scripts/test-mail-invite-browser.mjs
       - name: The same rows on WebKit
         run: BENTO_BROWSER=webkit node scripts/test-mail-invite-browser.mjs
+
+  mail-quickadd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Mail quick add and availability rig
+        # One line of words into an event draft the store keeps: dates,
+        # weekdays, times and ranges, the am/pm defaults, durations, zones,
+        # repeats, places, the wall clock across a DST change. The free time
+        # in the next working days: busy is not transparent, cancelled or
+        # declined; working hours in the viewer's zone; bounded on hostile input.
+        run: node scripts/test-mail-quickadd.ts
