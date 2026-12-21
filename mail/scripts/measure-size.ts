@@ -17,7 +17,7 @@
 // HTML newsletters with an inline logo per sender, base64 attachments whose
 // bytes are random, so they compress like the JPEGs, PDFs and zips they stand
 // for), summarizes every message with the app's own mime.ts summarize(), and
-// measures four ways to keep them:
+// measures five ways to keep them:
 //
 //   today   the format as it is: `raw` in the #bento-doc JSON. Save is the
 //           app's real outgoing('doc') + JSON.stringify + the kernel's `<`
@@ -31,6 +31,8 @@
 //           decoded to bytes, named by SHA-256 (so repeats are stored once)
 //           and kept in its own data block, base86; the message keeps a
 //           deflated skeleton plus the cuts. Open parses #bento-doc only.
+//   shelves blobs, and the skeletons move too, into blocks of 500 messages;
+//           #bento-doc keeps summaries, flags, labels and a pointer.
 //
 // Times are wall clock on this machine, one run, no warm-up beyond what is
 // stated; memory is the heap + external growth after a forced GC. A cell

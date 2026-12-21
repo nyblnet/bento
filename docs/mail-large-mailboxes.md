@@ -251,12 +251,24 @@ mechanism, so it is not part of the format.
   decoded bytes. `<id>` is base64url SHA-256 (43 characters) for an
   unprotected file, a keyed id for a protected one (below).
 - **References have one syntax**, `blob:<id>`, wherever they appear. Garbage
-  collection on save keeps every blob block named by any string anywhere in
-  the document, unknown fields included, so a later version that references
-  blobs from a field this one does not know (an event's attachment, a draft)
-  keeps them alive through an older v2 build. Unknown blocks with either
-  prefix that nothing names are kept for one more save, then dropped, and
-  each drop is reported.
+  collection on save keeps every blob named by a ROOT, and the roots are:
+  every `cuts` entry of every live shelf (a shelf is live while a message's
+  `src` names it; the cuts sit in the shelf, not in `#bento-doc`, so a
+  collector that scanned only `#bento-doc` would delete every attachment), and
+  every string anywhere in `#bento-doc`, unknown fields included, that is
+  EXACTLY `blob:` plus an id (a whole-string match, never a substring), so a
+  later version that references blobs from a field this one does not know (an
+  event's attachment, a draft) keeps them alive through an older v2 build.
+  Fields that carry text taken from a message (`sum` and its subject, names,
+  addresses and snippet) are never roots: otherwise a hostile message whose
+  subject is `blob:<sha256 of a known attachment>` would keep that attachment
+  in the file after the person deleted every message that carried it. (Under
+  a password the ids are keyed, so a sender cannot name one at all.) A later
+  version that names blocks any other way must bump the format version. A
+  sealed file's shelves are opened to read their cuts; the collector runs
+  where the plaintext already is (in memory, at save). Unknown blocks with
+  either prefix that no root names are kept for one more save, then dropped,
+  and each drop is reported.
 - **Repair is deterministic and reported.** A missing or unreadable shelf
   entry or blob does not drop the message: it keeps its summary and a
   `lost: "source"` or `lost: "part"` note, the reader shows that the source
@@ -356,7 +368,7 @@ Today the heap holds every source (159 MB for a 77 MB file in Chromium), and
 the DOM keeps the block's text besides, and the pristine shell captured at
 boot is a third copy. With shelves the heap holds summaries (1.2 MB per
 1,000 messages measured), the blocks stay DOM text until read, and the
-pristine capture must leave them out (kernel change K3).
+pristine capture, taken before the parser reaches them, holds none of them (kernel change K3).
 
 ## Kernel changes this needs (for the coordinator)
 
@@ -370,16 +382,33 @@ small PR, landed before mail uses it.
   `</script` count check runs per part. The reconnect conflict check
   (`file.text()` then `embeddedDocBlock`) reads only up to the end of
   `#bento-doc` (`file.slice(0, n).text()`, growing `n`), which works because
-  blocks are written after it.
+  blocks are written after it. Self-update writes the whole file too:
+  `serializeDocInto` (`buildUpdatedFile` in `kernel/src/update.ts`),
+  `writeUpdatedFile`, `writeUpdatedFileAs` and `writeBackupBeside` take parts
+  as well, or updating a large mailbox fails exactly where saving it did.
 - **K2. Blocks managed by id prefix** (`registerShellBlocks`). Today it clears
   every block of the declared TYPES; blob and shelf blocks are
   `application/bento+json`, the type of `#bento-doc`, so clearing by type
   would delete the document. Add `{ idPrefix, place: 'end' }`: clear and
   re-declare only blocks whose id has the prefix, and write them at the end
   of `<body>`, after the payload scripts. The provider may hand back the live
-  element's text for an unchanged block instead of a copy.
-- **K3. `capturePristine` leaves managed blocks out** of its clone, or the
-  pristine copy doubles a multi-GB file in memory.
+  element's text for an unchanged block instead of a copy. This changes the
+  byte order PLATFORM.md section 1 writes down (`... #bento-doc -> splash ->
+  compressed payloads`): the same kernel PR amends it to "then managed data
+  blocks, last". Gate 1 does not constrain the order of data blocks, but the
+  host corpora (`home/fixtures/gate1/`) gain a file with trailing blocks.
+- **K3. The boot reads blocks the parser has not reached yet.** The app
+  mounts, and `capturePristine` clones the document, before
+  DOMContentLoaded, so with blocks written last the pristine clone holds none
+  of them (by construction, which is what keeps it from doubling a multi-GB
+  file in memory; the kernel keeps it so, and never re-captures later), and
+  `readShellBlocks` at mount sees none either. So: the block provider, every
+  save, autosave and recovery snapshot, and a self-update wait until
+  `document.readyState !== 'loading'` before they serialize, and the provider
+  reads the blocks only then. A save that serialized while the parser was
+  still reading a 2.5 GB file (17 s measured) would write a file missing every
+  block not yet parsed. A rig holds this: a large file, a save issued at
+  mount, and every block present in what is written.
 - **K4. Sealed blocks** (`save.ts`, next to `encryptBody` and `sealBody`):
   `sealBlock(id, text)` and `openBlock(id, text)` under the active password or
   identity seal (one derivation per save, IV per block, AAD = docId + id),

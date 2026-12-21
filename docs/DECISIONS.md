@@ -18698,8 +18698,13 @@ Design and measurements in `docs/mail-large-mailboxes.md`, numbers from
   a v1 build must refuse such a file, which its version check does, on screen,
   with nothing changed. Small mailboxes stay version 1. A missing block never
   drops a message (summary kept, loss reported). References are one syntax,
-  `blob:<id>`, found anywhere in the document, so garbage collection cannot
-  drop a blob a newer field names.
+  `blob:<id>`; garbage collection's roots are every live shelf's cuts and any
+  whole string `blob:<id>` in `#bento-doc` outside message-derived text, so it
+  cannot drop a blob a newer field names and a hostile subject cannot pin one.
+- **Blocks are written last, so a save waits for the parser**: the app mounts
+  before the parser reaches them, and a save, autosave or update serializes
+  only once `document.readyState !== 'loading'`. PLATFORM section 1's byte
+  order is amended by the kernel PR that does it.
 - **`outgoing()` runs before compression**: at ingest on the source and the
   decoded parts (a token inside a base64 attachment becomes visible), and again
   for messages checked before a token was added. Under a password every block
