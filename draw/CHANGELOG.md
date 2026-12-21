@@ -275,6 +275,19 @@ The first slice: one person, one file, diagrams and a whiteboard.
   the drawing (and in the middle when the view has no room, never off
   screen). A picture's style bar offers its outline, not a fill, and
   text styles only once it has a caption.
+- **Templates, inside the file.** More › Templates… opens a gallery of nine
+  starting points with live previews: a flowchart, a swimlane process, an org
+  chart, a retrospective, a kanban board, a user journey, a mind map, a system
+  architecture and a database diagram. They are made by the app itself, so
+  they work offline, and their words are in the language you have chosen. On
+  an empty page a template goes on that page, which offers the gallery itself;
+  anywhere else it gets a page of its own, named after it. Either way it is
+  one undo step, the view moves to show it, and its connectors are glued. The
+  arrow keys, a letter and Enter choose one without a mouse.
+- **A new welcome drawing.** Its notes are a short tour of what is real today:
+  sticky notes and templates, connectors that follow, saving into the file
+  and its password, and getting around the paper and its pages. It is in your
+  language.
 - **Not in this version.** No live collaboration, and no importer but
   draw.io's.
 - **Not in this version.** No importer but draw.io's.

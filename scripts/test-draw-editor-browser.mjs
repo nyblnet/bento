@@ -239,8 +239,19 @@
 //      selection and pointer (which do arrive) draw no ring and no cursor, and
 //      the people list says "You (another tab)" with nobody to follow.
 //
+//  AD. TEMPLATES. In German, an empty page offers the gallery; it is chosen
+//      from by keyboard alone (arrows, a letter, Enter), and the retrospective
+//      lands on that page in German, as one undo step, with the camera fitted
+//      to it (measured on screen) and the keys back on the canvas. From the
+//      More menu on a page with a drawing, a template gets a page of its own
+//      and the drawing is left alone. Escape inserts nothing; asked twice at
+//      once, it opens once. Nothing is asked
+//      of the network. The shell's size is printed (DRAW_BASE_SHELL names a
+//      base build to print the difference against), never asserted.
+//
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
-// those sections, by hand. Both say what they did not run.
+// those sections, by hand (two-letter sections after a comma: DRAW_SECTIONS=,AD).
+// Both say what they did not run.
 //
 // Mutations, each run and judged by exit code:
 //   A. make Canvas.endAt return the free point where it now returns
@@ -483,7 +494,10 @@ const blockOf = (html) => /<script type="application\/bento\+json" id="bento-doc
 /** Start a section; false when this engine does not run it, which is said. */
 const near = (a, b, by = 1.5) => Math.abs(a - b) <= by
 const section = (name) => {
-  const runs = (ONLY ? ONLY.includes(name[0]) : true) && (!WEBKIT || 'JNOP'.includes(name[0]))
+  // one letter, or two after Z: DRAW_SECTIONS=JL,AD runs J, L and AD
+  const key = name.slice(0, name.indexOf('.'))
+  const [singles = '', ...doubles] = ONLY.split(',')
+  const runs = (ONLY ? (key.length === 1 ? singles.includes(key) : doubles.includes(key)) : true) && (!WEBKIT || 'JNOP'.includes(key))
   console.log(`\n${name}${runs ? '' : `  NOT RUN (${WEBKIT ? 'webkit runs only J, N, O and P' : `DRAW_SECTIONS=${ONLY}`})`}`)
   return runs
 }
@@ -4994,6 +5008,126 @@ try {
     } finally {
       server.close()
     }
+  }
+
+  // ─────────────────────────────────────────────────────── AD. templates
+  if (section('AD. templates')) {
+    const { ctx, p, requests, errors } = await fresh()
+    const T = (en) => p.evaluate((en) => window.bento.i18n.t(en), en)
+    await p.evaluate(() => window.bento.i18n.setLocale('de'))
+    const [addPage, gallery, retroName, kanbanName, flowName] = await Promise.all(['Add a page', 'Templates…', 'Retrospective', 'Kanban board', 'Flowchart'].map(T))
+    ok(gallery !== 'Templates…' && retroName === 'Retrospektive', `the words are German (${gallery}, ${retroName})`)
+    const card = () => p.evaluate(() => {
+      const c = document.querySelector('.d-start')
+      const r = c?.getBoundingClientRect()
+      return { shown: !!c && !c.hidden && r.width > 0 && r.height > 0, text: c?.textContent ?? '' }
+    })
+    const c0 = await card()
+    ok(!c0.shown, 'a page with a drawing on it shows no empty-page card')
+    await p.click(`button[aria-label="${addPage}"]`)
+    await frames(p)
+    const c1 = await card()
+    ok(c1.shown && c1.text.includes('Diese Seite ist leer'), `a new, empty page offers the templates, in German (${JSON.stringify(c1.text)})`)
+    const page = await p.evaluate(() => ({ id: window.bento.store.pageId, n: window.bento.doc.pages.length, depth: window.bento.store.undoDepth }))
+    await p.click('.d-start button', { timeout: 5000 })
+    await frames(p)
+    const focus = () => p.evaluate(() => {
+      const a = document.activeElement
+      return { id: a?.dataset?.id ?? null, name: a?.querySelector?.('.d-tpl-name')?.textContent ?? null, canvas: a === window.bento.canvas.root, dialog: !!document.querySelector('[role="dialog"]') }
+    })
+    const f0 = await focus()
+    const tiles = await p.evaluate(() => [...document.querySelectorAll('.d-tpl')].map((b) => ({ id: b.dataset.id, svg: b.querySelectorAll('svg text').length })))
+    ok(f0.dialog && f0.id === 'flowchart' && tiles.length === 9 && tiles.every((x) => x.svg > 0), `the gallery opens on its first template, nine live thumbnails with their words (${JSON.stringify(f0)}; ${tiles.length})`)
+    for (let i = 0; i < 3; i++) await p.keyboard.press('ArrowRight')
+    const f1 = await focus()
+    ok(f1.id === 'retro' && f1.name === retroName, `three presses of → reach ${retroName} (${JSON.stringify(f1)})`)
+    await p.keyboard.press(kanbanName[0].toLowerCase())
+    const f2 = await focus()
+    await p.keyboard.press('ArrowLeft')
+    const f3 = await focus()
+    ok(f2.id === 'kanban' && f3.id === 'retro', `a letter jumps to the next name it starts (${f2.id}), ← goes back (${f3.id})`)
+    await p.keyboard.press('Enter')
+    await frames(p)
+    await frames(p)
+    const got = await p.evaluate(() => {
+      const s = window.bento.store
+      const root = window.bento.canvas.root.getBoundingClientRect()
+      const ids = s.page.shapes.map((x) => x.id)
+      const rects = ids.map((id) => [...document.querySelectorAll('.d-world .d-item')].find((n) => n.dataset.id === id)?.getBoundingClientRect()).filter(Boolean)
+      const u = rects.length ? rects.reduce((a, r) => ({ l: Math.min(a.l, r.left), t: Math.min(a.t, r.top), r: Math.max(a.r, r.right), b: Math.max(a.b, r.bottom) }), { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity }) : null
+      return {
+        page: s.pageId, pages: window.bento.doc.pages.length, depth: s.undoDepth, n: ids.length, mounted: rects.length,
+        texts: s.page.shapes.map((x) => x.text).filter(Boolean), root: { l: root.left, t: root.top, r: root.right, b: root.bottom }, u,
+        canvas: document.activeElement === window.bento.canvas.root, dialog: !!document.querySelector('[role="dialog"]'),
+      }
+    })
+    ok(!got.dialog && got.page === page.id && got.pages === page.n && got.n >= 9 && got.depth === page.depth + 1,
+      `Enter puts the retrospective on that page, ${got.n} items in one undo step (${got.depth - page.depth} step)`)
+    ok(got.texts.includes('Lief gut') && got.texts.includes('Maßnahmen') && got.texts.includes('Team-Retrospektive') && !got.texts.includes('Went well'), `its words are German (${got.texts.slice(0, 4).join(', ')})`)
+    const u = got.u
+    const inView = u && u.l >= got.root.l && u.t >= got.root.t && u.r <= got.root.r && u.b <= got.root.b
+    const share = u ? Math.max((u.r - u.l) / (got.root.r - got.root.l), (u.b - u.t) / (got.root.b - got.root.t)) : 0
+    ok(got.mounted === got.n && inView && share > 0.6, `the camera fits it: all ${got.mounted} items are on screen and fill ${Math.round(share * 100)}% of it (${JSON.stringify(u)})`)
+    ok(got.canvas, 'the keys are back on the canvas')
+    ok(!(await card()).shown, 'and the empty-page card is gone')
+    await p.keyboard.press('Control+z')
+    await frames(p)
+    const un = await p.evaluate(() => ({ n: window.bento.store.page.shapes.length, page: window.bento.store.pageId }))
+    ok(un.n === 0 && un.page === page.id && (await card()).shown, `one undo takes all of it away, and the card is back (${un.n} items)`)
+    await p.keyboard.press('Control+Shift+z')
+    await frames(p)
+    ok((await p.evaluate(() => window.bento.store.page.shapes.length)) === got.n, 'one redo brings it back')
+
+    // from the menu, on the page with the welcome drawing on it
+    await p.click('.d-pages .d-tab >> nth=0')
+    await frames(p)
+    const first = await p.evaluate(() => ({ id: window.bento.store.pageId, json: JSON.stringify(window.bento.store.page.shapes), pages: window.bento.doc.pages.length }))
+    const more = await T('More')
+    await p.click(`button.bkm-trigger[aria-label="${more}"]`)
+    await p.getByRole('menuitem', { name: gallery }).click()
+    await frames(p)
+    const hint = await p.evaluate(() => document.querySelector('.d-tpl-body .d-hint')?.textContent)
+    ok(/neue Seite/.test(hint ?? ''), `the gallery says where it goes: ${JSON.stringify(hint)}`)
+    await p.keyboard.press('Escape')
+    await frames(p)
+    const esc = await p.evaluate(() => ({ pages: window.bento.doc.pages.length, dialog: !!document.querySelector('[role="dialog"]'), canvas: document.activeElement === window.bento.canvas.root }))
+    ok(esc.pages === first.pages && !esc.dialog && esc.canvas, `Escape closes it, inserts nothing, and gives the canvas the keys (${JSON.stringify(esc)})`)
+    // asked twice (a script, a key and a click in one frame), it opens once:
+    // two stacked galleries were closed together by one Escape
+    await p.evaluate(() => { window.bento.templates.open(); window.bento.templates.open() })
+    await frames(p)
+    const twice = await p.evaluate(() => document.querySelectorAll('.d-tpl-card').length)
+    await p.keyboard.press('Escape')
+    await frames(p)
+    const after = await p.evaluate(() => document.querySelectorAll('.d-tpl-card').length)
+    await p.evaluate(() => window.bento.templates.open())
+    await frames(p)
+    const again = await p.evaluate(() => document.querySelectorAll('.d-tpl-card').length)
+    await p.keyboard.press('Escape')
+    await frames(p)
+    ok(twice === 1 && after === 0 && again === 1, `opened twice at once, there is one gallery, and it opens again once closed (${twice}, ${after}, ${again})`)
+    await p.click(`button.bkm-trigger[aria-label="${more}"]`)
+    await p.getByRole('menuitem', { name: gallery }).click()
+    await frames(p)
+    await p.click('.d-tpl[data-id="flowchart"]')
+    await frames(p)
+    await frames(p)
+    const fl = await p.evaluate((firstId) => {
+      const d = window.bento.doc
+      const pg = d.pages.find((x) => x.id === window.bento.store.pageId)
+      return { pages: d.pages.length, name: pg.name, open: pg.id !== firstId, n: pg.shapes.length, first: JSON.stringify(d.pages.find((x) => x.id === firstId).shapes), depth: window.bento.store.undoDepth }
+    }, first.id)
+    ok(fl.pages === first.pages + 1 && fl.open && fl.name === flowName && fl.n > 0, `a click puts the flowchart on a new page named "${fl.name}", and opens it`)
+    ok(fl.first === first.json, 'the welcome drawing is left as it was')
+    await p.keyboard.press('Control+z')
+    await frames(p)
+    ok((await p.evaluate(() => window.bento.doc.pages.length)) === first.pages, 'one undo takes that page away')
+    ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
+    await ctx.close()
+
+    const size = readFileSync(fileURLToPath(SHELL_URL)).length
+    const base = process.env.DRAW_BASE_SHELL ? readFileSync(process.env.DRAW_BASE_SHELL).length : null
+    console.log(`  info  the shell is ${size} bytes${base === null ? '' : `, ${size - base >= 0 ? '+' : ''}${size - base} against ${process.env.DRAW_BASE_SHELL}`}`)
   }
 } finally {
   await browser.close()

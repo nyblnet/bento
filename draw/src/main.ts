@@ -53,6 +53,7 @@ import type { Dir } from './layout.ts'
 import { wireMindMap, type MindUi } from './mindmap-ui.ts'
 import { insertImages, isPictureFile } from './imagein.ts'
 import { adoptAssets, assetRefs, keysIn, pruneAssets } from './images.ts'
+import { wireTemplates } from './gallery.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -461,6 +462,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     { section: 'file', label: () => t('Replace from JSON…'), run: replaceDialog, off: ro },
     { section: 'import', label: () => t('Import from draw.io…'), run: pickDrawio, off: ro, hint: () => t('Adds its pages to this drawing') },
     { section: 'import', label: () => t('Add from a picture…'), run: () => images.pick(), off: ro, hint: () => t('A PNG or SVG exported from bento/draw') },
+    { section: 'insert', label: () => t('Templates…'), run: () => templates.open(), off: ro },
     { section: 'insert', label: () => t('Image…'), run: () => pickImages(), off: ro, hint: () => t('PNG, JPEG, WebP, GIF or SVG; paste or drop one too') },
     { section: 'insert', label: () => t('New mind map'), run: () => mind?.newMap(), off: ro, hint: () => t('Tab adds a child topic, Enter a sibling') },
     { section: 'insert', label: () => t('Add a child topic'), run: () => { const it = [...store.selection][0]; if (it) mind?.addChild(it) }, off: () => !mind?.canAddChild(), hint: () => t('Tab adds a child topic, Enter a sibling') },
@@ -538,6 +540,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   )
   foot.append(pages, pagesMenu.root, el('span', 'd-grow'), zoom)
   stage.append(props, foot)
+  const templates = wireTemplates(store, canvas, stage)
+  say(templates.relabel)
 
   let toastTimer: ReturnType<typeof setTimeout> | undefined
   const toastEl = el('div', 'd-toast')
@@ -1169,6 +1173,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       // keys (they work inside the label being typed too), so these have none
       // Share (collab.ts): the dialog, from the palette as from the bar
       { id: 'share', group: 'file', en: msg('Share'), title: () => t('Share'), run: () => collab.openDialog() },
+      { id: 'templates', group: 'file', en: msg('Templates…'), title: () => t('Templates…'), when: () => !store.readOnly, run: () => templates.open() },
       { id: 'mind-new', group: 'edit', en: msg('New mind map'), title: () => t('New mind map'), when: () => !store.readOnly, run: () => { mind?.newMap() } },
       {
         id: 'mind-child', group: 'edit', en: msg('Add a child topic'), title: () => t('Add a child topic'),
@@ -1360,6 +1365,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       run: (id: string) => commands.run(id),
       openMenuAt: (x: number, y: number) => !!commands.openMenuAt(x, y),
     },
+    /** open the templates gallery, or insert one by id ('flowchart', 'retro', …) */
+    templates: { open: templates.open, insert: templates.insert },
     fit: () => canvas.fit(),
     stats: () => canvas.stats(),
     updates: { version: APP_VERSION },

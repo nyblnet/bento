@@ -19236,3 +19236,38 @@ every saved sync state is minted under these names; changing one forks a drawing
 - **Two tabs of a never-shared drawing keep in step over BroadcastChannel.** Intended (2026-12-21,
   live.ts "dormant by default"): it never leaves the browser and dials no relay, which editor-rig
   sections X and Xc assert by counting requests.
+## 2026-12-21 — bento/draw: templates are code, and their words are the reader's
+
+`draw/src/templates.ts` (with the gallery in `draw/src/gallery.ts`) adds nine
+templates to bento/draw. What another agent could contradict:
+
+- **A template is a function, never a stored drawing.** Each builds its items
+  through a two-verb kit (`s` for a shape, `e` for a glued connector), so the
+  gallery is a few kilobytes of the shell and needs no network. No JSON blobs,
+  no fetched catalogue. A template uses only kinds in `kinds.ts` and plain hex
+  colours; nothing about templates is in the format, and no key was added to
+  it.
+- **Words go through `t()` when a template is built**, so it lands in the
+  reader's language, and from then on they are document content: switching the
+  language later does not rewrite a drawing. The welcome drawing
+  (`starter.ts`) now does the same. Its ids, its 14 shapes and 21 items and
+  its single page are unchanged, because rigs on main and on open branches
+  name them.
+- **Fresh ids, fixed coordinates.** Every insert mints new ids (`uid`); the
+  layout is constant. Connectors are glued at both ends with the fallback point
+  on the shape, so connector routing stays derived.
+- **Where it goes, as one undo step.** On an empty page, on that page, at the
+  template's own coordinates; on any other page, a new page named after the
+  template ("Kanban board", then "Kanban board 2"), so nothing drawn moves or is
+  covered. The view then fits it (on a phone, as a drawing opens there).
+- **Entry points:** More › Templates…, a card on an empty page of an editable
+  drawing (it lets clicks through to the paper but for its button), and
+  `window.bento.templates.{open, insert}`. **No key is bound**: the letters
+  and chords free on main are spoken for on `claude/draw-commands`, so the
+  command registry should list it as a palette and menu entry (`templates`,
+  group `file`) when the two meet.
+- **The editor rig's two-letter sections.** Section AD is the first after Z.
+  `section()` keys on the letters before the full stop, and `DRAW_SECTIONS`
+  names two-letter sections after a comma (`DRAW_SECTIONS=JL,AD`).
+
+Guarded by `scripts/test-draw-templates.ts` and section AD of

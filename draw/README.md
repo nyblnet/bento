@@ -167,13 +167,15 @@ save makes permanent. A file made by a newer build (a higher `version` or
 | `src/inkbar.ts` | The drawing tools' bar: tool, colour and size. |
 | `src/main.ts` | Boot order, the password gate, the chrome around the canvas, save, and `window.bento`. |
 | `src/autosave.ts` | The copy the browser keeps between saves, and the gate a restored copy passes through. |
-| `src/starter.ts` | The welcome drawing a fresh file opens with. |
+| `src/starter.ts` | The welcome drawing a fresh file opens with: a short tour, in the reader's language. |
 | `src/layout.ts` | A layered layout for directed graphs (cycles broken, layers, crossings reduced, positions), and a tidy tree for mind maps: boxes in, corners out. Pure, deterministic, integer. |
 | `src/tidy.ts` | "Auto-layout": which shapes move (connected groups not already in order), where they go (long chains snake into lines), and what happens to their connectors, as a plan applied in one edit. |
 | `src/io/mermaid.ts` | Reads a Mermaid flowchart into laid-out items and a list of what was lost. |
 | `src/autolayout.ts` | The chrome for the Mermaid import and Auto-layout: the dialogs, the paste, `Shift+L`, bringing the result into view, and Auto-layout as a command a registry can list. |
 | `src/mindmap.ts` | Mind maps: what a topic and a branch are, adding a child or a sibling, fitting a topic to its label, and laying a map out with `tree`. Pure. |
 | `src/mindmap-ui.ts` | The keys (Tab, Enter, Shift+Tab on a topic), the "+" past a selected topic, and the commands behind "New mind map". |
+| `src/templates.ts` | The templates: each a small function that builds a drawing, with words through `t()`, fresh ids and fixed coordinates; their thumbnails; and putting one in the drawing as one undo step. |
+| `src/gallery.ts` | The templates gallery (the kernel's dialog) and the card an empty page offers it from. |
 | `src/i18n.ts` | Facade over the kernel's i18n engine. No catalogs yet. |
 | `src/styles.css` | The chrome and canvas styles. |
 
@@ -193,6 +195,7 @@ node scripts/test-draw-mermaid.ts   # reading Mermaid flowcharts, hostile text i
 node scripts/test-draw-layout.ts    # the layout and Auto-layout: golden corners, determinism, no overlaps, what is left be
 node scripts/test-draw-mindmap.ts   # the tree layout and mind-map edits: golden corners, determinism, no overlaps
 node scripts/test-draw-preview.ts   # the still of the first page in a saved file
+node scripts/test-draw-templates.ts # the templates and the welcome drawing
 node scripts/test-draw-i18n.ts      # every interface string, in every language
 node scripts/test-draw-quick.ts     # where a quick-connect copy goes, and that it is one step
 node scripts/test-draw-ink.ts       # freehand ink: the stored points, the outline, hostile lists
@@ -326,6 +329,8 @@ script or a test harness can tell at once what state the file is in:
 | `add(kind, x, y, text?, extra?)` | Add a shape centred on a page point. Returns its id. |
 | `connect(from, to, extra?)` | Connect two shapes, each given as an id or `{ el, side }`. Returns the connector's id. |
 | `select(ids)` | Select the items with these ids. |
+| `templates.open()` | Open the templates gallery. |
+| `templates.insert(id)` | Insert a template (`'flowchart'`, `'swimlane'`, `'org'`, `'retro'`, `'kanban'`, `'journey'`, `'mindmap'`, `'architecture'`, `'erd'`), as the gallery does. Returns `{ pageId, ids }`, or `null` when the drawing is locked. |
 | `fit()` | Zoom to show the whole page. |
 | `stats()` | `{ items, mounted, zoom }` for the current page: how many items it has and how many are in the DOM. |
 | `sync` | The live-collaboration session, or `null` for a copy that may send nothing. Internal, and likely to change. |

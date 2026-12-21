@@ -79,6 +79,7 @@ export const ENTRIES = [
   { rig: 'test-draw-commands.ts', tier: 'fast', why: 'draw\'s one list of commands, pure node and under a second: every printed chord pressed, the menus, the palette\'s order, lock' },
   { rig: 'test-draw-embed.ts', tier: 'fast', why: 'draw\'s picture embedding: pure PNG chunk and SVG metadata functions in node, about 1 s with its inflate bomb' },
   { rig: 'test-draw-ink.ts', tier: 'fast', why: 'draw\'s freehand ink format and outline, node only (about 1 s): a stroke\'s outline is part of how a saved file looks' },
+  { rig: 'test-draw-templates.ts', tier: 'fast', why: 'draw\'s templates and welcome drawing, pure node: nine small builds, their routes and thumbnails, and a store undo (well under a second)' },
   { rig: 'test-form-browser.mjs', args: /\s--collector\b/, tier: 'full', why: 'the collector\'s slow rows: several windows over one file, a 5,000-response file, and saves that do not finish (about 40 s); the fast step keeps one two-window row' },
   { rig: 'test-form-password-browser.mjs', tier: 'full', why: 'a browser rig beyond form\'s one headless load: the password gate, encrypted saves and the plain form copy, with two 3 s waits on the recovery snapshot (9 s)' },
 
