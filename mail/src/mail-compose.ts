@@ -184,7 +184,8 @@ export function mailtoDraft(href: string): Draft {
 
 // ─────────────────────────────────────────────────────────── the composer
 
-function draftsFolder(folders: Folder[]): Folder {
+/** The Drafts folder, made when the file has none. */
+export function draftsFolder(folders: Folder[]): Folder {
   let f = folders.find((x) => x.role === 'drafts');
   if (!f) {
     let id = 'f-drafts';

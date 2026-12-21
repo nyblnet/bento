@@ -22,17 +22,22 @@
 //
 // Remote content is blocked by default: an <img> pointing at the network is
 // dropped and counted. When the reader allows it for a message, images load
-// directly from this device (there is no proxy), and one-pixel images stay
-// blocked because their only purpose is to report the open. A style never
-// loads anything, even then: it could carry a tracker past that check.
+// directly from this device (there is no proxy), and trackers stay blocked:
+// one-pixel and hidden images, and images from known tracking hosts
+// (trackers.ts), because their only purpose is to report the open. A style
+// never loads anything, even then: it could carry a tracker past that check.
+
+import { classifyImage, type TrackerHit } from './trackers.ts';
 
 export interface SafeHtml {
   /** allowlisted markup for the frame body */
   html: string;
   /** remote images that were not loaded */
   blocked: number;
-  /** tracking-sized images dropped even when remote content is allowed */
+  /** tracking images dropped even when remote content is allowed */
   trackers: number;
+  /** each of them: who runs it when known, its host, and why it is one */
+  found: TrackerHit[];
   /** the message's links, in order. The markup holds no href: `<a data-link="3">`
    *  is links[2], and the reader opens it only after showing where it goes */
   links: Array<{ href: string; text: string }>;
@@ -135,22 +140,7 @@ export function safeSheet(css: string): string {
   return write(sheet.cssRules, 0);
 }
 
-const dim = (v: string | null): number => {
-  if (v == null) return NaN;
-  const m = /^\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*$/.exec(v);
-  return m ? Number(m[1]) : NaN;
-};
-
-function isTracker(el: Element): boolean {
-  const w = dim(el.getAttribute('width'));
-  const h = dim(el.getAttribute('height'));
-  if (w <= 2 && h <= 2) return true;
-  const style = (el.getAttribute('style') ?? '').toLowerCase();
-  const sw = /(?:^|;)\s*width\s*:\s*([^;]+)/.exec(style);
-  const sh = /(?:^|;)\s*height\s*:\s*([^;]+)/.exec(style);
-  if (sw && sh && dim(sw[1]) <= 2 && dim(sh[1]) <= 2) return true;
-  return /display\s*:\s*none|visibility\s*:\s*hidden/.test(style);
-}
+const MAX_FOUND = 200;
 
 /** http, https or mailto, absolute; anything else is not a link. */
 export function safeHref(raw: string): string {
@@ -160,7 +150,7 @@ export function safeHref(raw: string): string {
 }
 
 export function sanitizeHtml(source: string, opts: SanitizeOptions): SafeHtml {
-  const res: SafeHtml = { html: '', blocked: 0, trackers: 0, links: [] };
+  const res: SafeHtml = { html: '', blocked: 0, trackers: 0, found: [], links: [] };
   let src: Document;
   try { src = new DOMParser().parseFromString(source, 'text/html'); }
   catch { return res; }
@@ -214,7 +204,8 @@ export function sanitizeHtml(source: string, opts: SanitizeOptions): SafeHtml {
         }
         else if (/^data:/i.test(raw)) use = DATA_IMAGE.test(raw) ? raw : '';
         else if (/^https?:\/\//i.test(raw)) {
-          if (isTracker(el)) { res.trackers++; continue; }
+          const hit = classifyImage(raw, { width: el.getAttribute('width'), height: el.getAttribute('height'), style: el.getAttribute('style') });
+          if (hit) { res.trackers++; if (res.found.length < MAX_FOUND) res.found.push(hit); continue; }
           if (opts.remote) { try { use = new URL(raw).href; } catch { use = ''; } }
           else res.blocked++;
         }

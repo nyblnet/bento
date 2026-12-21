@@ -18713,3 +18713,28 @@ Design and measurements in `docs/mail-large-mailboxes.md`, numbers from
   and written after the payloads, a pristine shell without them, sealed
   blocks, recovery for large documents, base86 in the kernel), each its own
   kernel PR. Mail lands v2 before its first release.
+
+## 2026-12-21 — bento/mail: trackers are classified by name and never loaded; unsubscribe sends only on a dialog (unreleased)
+
+- **A tracker never loads, even after "Load for this message".** sanitize.ts
+  drops it before the frame sees it: images of 2px or less or hidden, images
+  from a short built-in list of tracking-only hosts and paths
+  (`mail/src/trackers.ts`), and known pixel path shapes. Host and path text
+  only, nothing looked up. A host that also serves newsletter pictures
+  (mcusercontent.com, hubspotusercontent, Marketing Cloud's image.*.exct.net,
+  go.pardot.com) is never on the list, or allowing images would break the
+  newsletter: such a company is named by its pixel path instead. A long
+  address is still judged by its host. The reader names who runs them and lists
+  hosts, never paths.
+- **Unsubscribe (RFC 2369/8058) acts only from a dialog naming the host.**
+  One-click needs https and a `List-Unsubscribe-Post` of exactly
+  `List-Unsubscribe=One-Click`; it is one `fetch` POST with `credentials:
+  'omit'`, `mode: 'no-cors'`, `referrerPolicy: 'no-referrer'`,
+  `redirect: 'follow'` (no-cors refuses any other redirect mode; a redirect
+  turns the POST into a bodiless GET, still cookieless). Offline, nothing is
+  tried. http is never posted to: it is a page to open. A mailto: becomes a
+  draft in Drafts for review. Header URIs are validated strictly (no userinfo,
+  no port, named public hosts only: never .localhost, .local, .internal,
+  .home.arpa and the like, so a header cannot aim the POST at a device on the
+  reader's own network; one plain address). Under a served host's CSP
+  (`connect-src` closed) the POST fails and says the host could not be reached.

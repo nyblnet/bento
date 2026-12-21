@@ -103,3 +103,12 @@ runs:
       # listed. Reading one changes nothing. Also the day shown beside it.
       shell: bento-step {0}
       run: node scripts/test-mail-invite.ts
+
+    - name: Mail trackers and unsubscribe rig
+      # Which remote images only report the open (tiny, hidden, a known
+      # tracking host at any size, a pixel path) and who runs them; an
+      # ordinary newsletter picture is not one. List-Unsubscribe and its
+      # one-click Post header: https only for one-click, never http; a mailto:
+      # with one plain address; hostile values refused, in linear time.
+      shell: bento-step {0}
+      run: node scripts/test-mail-trackers.ts
