@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
+  "This action won’t work on multiple selections.": "Diese Aktion kann nicht für Mehrfachauswahlen ausgeführt werden.",
   "Merge": "Zusammenführen",
   "Merge & centre": "Verbinden und zentrieren",
   "Merge across": "Verbinden über",

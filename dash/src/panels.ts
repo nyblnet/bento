@@ -418,7 +418,7 @@ export function mountPanels(host: PanelsHost): Panels {
           value: grid.cursorValue(),
           merge: {
             touches: grid.selectionTouchesMerge(),
-            range: grid.sel.isRange() || grid.sel.extra.length > 0,
+            range: grid.sel.isRange() && grid.sel.extra.length === 0,
             run: (mode) => { grid.mergeSelection(mode); render(true) },
             unmerge: () => { grid.unmergeSelection(); render(true) },
           },

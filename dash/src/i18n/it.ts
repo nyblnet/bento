@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const it: Catalog = {
+  "This action won’t work on multiple selections.": "Questa azione non può essere eseguita su selezioni multiple.",
   "Merge": "Unisci",
   "Merge & centre": "Unisci e centra",
   "Merge across": "Unisci celle orizzontalmente",

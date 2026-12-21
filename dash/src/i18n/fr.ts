@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const fr: Catalog = {
+  "This action won’t work on multiple selections.": "Cette action ne peut pas être appliquée à des sélections multiples.",
   "Merge": "Fusionner",
   "Merge & centre": "Fusionner et centrer",
   "Merge across": "Fusionner sur plusieurs colonnes",

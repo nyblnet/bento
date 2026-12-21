@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "This action won’t work on multiple selections.": "この操作は複数の選択範囲に対して実行できません。",
   "Merge": "結合",
   "Merge & centre": "セルを結合して中央揃え",
   "Merge across": "横方向に結合",

@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "This action won’t work on multiple selections.": "這個動作無法在多重選取範圍上執行。",
   "Merge": "合併",
   "Merge & centre": "跨欄置中",
   "Merge across": "跨欄合併",

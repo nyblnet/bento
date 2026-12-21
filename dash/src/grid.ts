@@ -46,7 +46,7 @@ import { readEntryNumber } from './import.ts'
 import { viewerDecimal } from './format.ts'
 import { cellFormulaProblem } from './cellformula.ts'
 import {
-  cutsMerge, expandBox, mergeAt, mergesOf, planMerge, planUnmerge, touchesMerge,
+  cutsMerge, expandBox, isHiddenByMerge, mergeAt, mergesOf, planMerge, planUnmerge, touchesMerge,
   type Merge, type MergeMode,
 } from './merge.ts'
 // The data-validation stylesheet is imported HERE rather than in datavalid.ts,
@@ -2497,6 +2497,10 @@ export class Grid {
       if (a.kind === 'move' && a.unit === 'cell' && !a.extend) this.leaveMerge(a.dr, a.dc)
       else if (a.kind === 'tab') this.leaveMerge(0, a.back ? -1 : 1)
       else if (a.kind === 'enter') this.leaveMerge(a.back ? -1 : 1, 0)
+      if ((a.kind === 'tab' || a.kind === 'enter') && this.cycleOverMerges(a.kind === 'tab', a.back)) {
+        this.scrollIntoView(); this.paint(); this.announce()
+        return true
+      }
       else if (a.kind === 'move' && a.unit === 'cell' && a.extend && this.extendPastMerge(a.dr, a.dc)) {
         this.scrollIntoView(); this.paint(); this.announce()
         return true
@@ -3073,6 +3077,29 @@ export class Grid {
   }
 
   /**
+   * Tab or Enter INSIDE a selected range that holds merges. The range cycles
+   * (select.ts `cycle`) one cell at a time, and a step onto a covered cell
+   * would be snapped straight back to its anchor at the next paint — so the
+   * cursor never left the merge and never wrapped. Excel walks a merge as ONE
+   * stop: keep stepping past covered cells to the next cell that is not one.
+   * Answers whether it moved the cursor (only for a range with merges in it).
+   */
+  private cycleOverMerges(across: boolean, back: boolean): boolean {
+    const s = this.canvas
+    if (!s || !this.sel.isRange()) return false
+    const ms = mergesOf(s)
+    const b = normalize(this.sel.active)
+    if (!ms.length || !touchesMerge(ms, b)) return false
+    const cells = (b.bottom - b.top + 1) * (b.right - b.left + 1)
+    for (let k = 0; k < cells; k++) {
+      if (across) this.sel.tab(back)
+      else this.sel.enter(back)
+      if (!isHiddenByMerge(ms, this.sel.cursor.row, this.sel.cursor.col)) break
+    }
+    return true
+  }
+
+  /**
    * Shift+arrow over merges. A step that the snap would undo — shrinking a
    * selection back INTO a merge it must keep whole — steps again, until the
    * selection really changes or the sheet ends. Answers whether it handled
@@ -3128,7 +3155,9 @@ export class Grid {
   /** Is anything in the selection merged? What the panel's Unmerge asks. */
   selectionTouchesMerge(): boolean {
     const s = this.canvas
-    return !!s && touchesMerge(mergesOf(s), this.sel.bounds())
+    if (!s) return false
+    const ms = mergesOf(s)
+    return this.sel.ranges().some((r) => touchesMerge(ms, normalize(r)))
   }
 
   /**
@@ -3140,6 +3169,12 @@ export class Grid {
   mergeSelection(mode: MergeMode, confirmLoss: (msg: string) => boolean = (m) => window.confirm(m)): boolean {
     const s = this.canvas
     if (!s || this.store.readOnly) return false
+    // ⌘-clicked ranges: Excel refuses, and merging their BOUNDING BOX would
+    // swallow every cell between them that nobody selected.
+    if (this.sel.extra.length) {
+      this.onNotice?.([t('This action won’t work on multiple selections.')])
+      return false
+    }
     const plan = planMerge(s, this.sel.bounds(), mode)
     if (!plan) return false
     if (plan.discards > 0 && !confirmLoss(t('Merging cells only keeps the upper-left value and discards other values.'))) return false
@@ -3156,11 +3191,15 @@ export class Grid {
     return true
   }
 
-  /** Unmerge every merge the selection touches. One commit. */
+  /**
+   * Unmerge every merge the selection touches — each RANGE of it, never the
+   * box around ⌘-clicked ranges, which would unmerge cells nobody selected.
+   * One commit.
+   */
   unmergeSelection(): boolean {
     const s = this.canvas
     if (!s || this.store.readOnly) return false
-    const p = planUnmerge(s, this.sel.bounds())
+    const p = planUnmerge(s, this.sel.ranges().map((r) => normalize(r)))
     if (!p) return false
     this.store.commit(p)
     this.paint()
@@ -3453,8 +3492,12 @@ export class Grid {
         // recorded, no homing, and Enter after a row of typing sat in the last
         // column typed. Measured: Gadget⇥3⏎ left the cursor on row 3 col B.
         this.leaveMerge(move === 'down' ? 1 : move === 'up' ? -1 : 0, move === 'right' ? 1 : move === 'left' ? -1 : 0)
-        if (move === 'right' || move === 'left') this.sel.tab(move === 'left')
-        else this.sel.enter(move === 'up')
+        const across = move === 'right' || move === 'left'
+        const back = move === 'left' || move === 'up'
+        if (!this.cycleOverMerges(across, back)) {
+          if (across) this.sel.tab(back)
+          else this.sel.enter(back)
+        }
         this.scrollIntoView()
       }
       this.paint()

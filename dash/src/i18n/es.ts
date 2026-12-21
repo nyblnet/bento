@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const es: Catalog = {
+  "This action won’t work on multiple selections.": "Esta acción no funcionará en selecciones múltiples.",
   "Merge": "Combinar",
   "Merge & centre": "Combinar y centrar",
   "Merge across": "Combinar horizontalmente",
