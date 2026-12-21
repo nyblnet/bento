@@ -18,15 +18,19 @@
 //      choose where to go; a destination that is not a LATER page (itself,
 //      an earlier one, a missing one) is ignored and the next rule decides,
 //      so a loop cannot exist. A page off the path is hidden (rule 2).
-//   4. NOTHING HERE TRUSTS A SHAPE. The document came from a file and the
+//   4. A CALCULATION READS WHAT IS SHOWN. A variable (`doc.vars`) is its
+//      start plus what the SHOWN answers add, so a page off the path adds
+//      nothing (rule 2); a condition on a variable reads only the answers
+//      before it, like a condition on a question (rule 1).
+//   5. NOTHING HERE TRUSTS A SHAPE. The document came from a file and the
 //      answers may have come from a stranger: a malformed condition is false,
 //      a wrong-typed answer is no answer.
 
 import {
-  HAS_OPTIONS, ITEM_TYPES, MAX_ENDINGS, MAX_JUMPS, MAX_TEXT_ANSWER, isRealDate, OPTION_TYPES, OTHER_ID, OTHER_TYPES, RATING_DEFAULT_MAX, RATING_MAX_MAX, RATING_MIN_MAX,
-  SUBMIT, otherKey,
+  ADD_ANSWER_TYPES, ADD_KEYS, HAS_OPTIONS, ITEM_TYPES, MAX_ADD, MAX_ENDINGS, MAX_JUMPS, MAX_TEXT_ANSWER, MAX_VARS, OPTION_TYPES, OTHER_ID, OTHER_TYPES,
+  RATING_DEFAULT_MAX, RATING_MAX_MAX, RATING_MIN_MAX, SUBMIT, VAR_TOKEN_RE, isRealDate, isSafeId, otherKey, varOfRef,
 } from './model.ts'
-import type { Answer, Answers, Cond, Ending, FormDoc, Item, MatrixAnswer, Page, ShowIf } from './model.ts'
+import type { Answer, Answers, Cond, Ending, FormDoc, Item, MatrixAnswer, ShowIf, Var } from './model.ts'
 import type { ItemScore, Lint, LintCode, Problem, Score } from './contract.ts'
 import { dateRange, minLengthOf, patternMatches, patternUnusable, pickRange } from './rules.ts'
 
@@ -173,9 +177,11 @@ function equals(item: Item, a: Answer, v: unknown): boolean {
   return OPTION_TYPES.includes(item.type) ? a === String(v) : norm(a) === norm(String(v))
 }
 
-function holds(c: unknown, known: Known): boolean {
+function holds(c: unknown, known: Known, doc: FormDoc): boolean {
   if (!c || typeof c !== 'object') return false
   const { q, op, v } = c as Cond
+  const vid = varOfRef(q)
+  if (vid !== undefined) return varHolds(doc, known, vid, op, v)
   const hit = typeof q === 'string' ? known.get(q) : undefined
   switch (op) {
     case 'answered': return !!hit
@@ -196,18 +202,19 @@ function holds(c: unknown, known: Known): boolean {
   }
 }
 
-function shown(showIf: unknown, known: Known): boolean {
+function shown(showIf: unknown, known: Known, doc: FormDoc): boolean {
   if (!showIf || typeof showIf !== 'object') return true
   const { all, any } = showIf as ShowIf
-  if (Array.isArray(all) && !all.every((c) => holds(c, known))) return false
-  if (Array.isArray(any) && any.length && !any.some((c) => holds(c, known))) return false
+  if (Array.isArray(all) && !all.every((c) => holds(c, known, doc))) return false
+  if (Array.isArray(any) && any.length && !any.some((c) => holds(c, known, doc))) return false
   return true
 }
 
 /** The index of the page to go to after page `i` (rule 3): the first jump
  *  that holds and names a later page, else `next` when it names one, else
  *  the page after. `pages.length` means Submit. */
-function after(pages: Page[], i: number, known: Known): number {
+function after(doc: FormDoc, i: number, known: Known): number {
+  const pages = doc.pages
   const page = pages[i]
   const dest = (to: unknown): number | undefined => {
     if (to === SUBMIT) return pages.length
@@ -219,7 +226,7 @@ function after(pages: Page[], i: number, known: Known): number {
     for (const jump of page.jumps.slice(0, MAX_JUMPS)) {
       if (!isPlain(jump) || !isPlain(jump.if)) continue
       const to = dest(jump.to)
-      if (to !== undefined && shown(jump.if, known)) return to
+      if (to !== undefined && shown(jump.if, known, doc)) return to
     }
   }
   return dest(page.next) ?? i + 1
@@ -239,11 +246,11 @@ function walk(doc: FormDoc, answers: Answers): { ids: Set<string>; path: string[
   for (let i = 0; i < doc.pages.length; ) {
     const page = doc.pages[i]
     // a page whose own condition fails passes the walk on to the page after it
-    if (!shown(page.showIf, known)) { i++; continue }
+    if (!shown(page.showIf, known, doc)) { i++; continue }
     ids.add(page.id)
     path.push(page.id)
     for (const item of page.items) {
-      if (!shown(item.showIf, known)) continue
+      if (!shown(item.showIf, known, doc)) continue
       ids.add(item.id)
       const value = cleanAnswer(item, own(given, item.id))
       if (value === undefined) continue
@@ -253,7 +260,7 @@ function walk(doc: FormDoc, answers: Answers): { ids: Set<string>; path: string[
         if (typeof text === 'string' && text.trim() !== '') others.set(item.id, text)
       }
     }
-    i = after(doc.pages, i, known)
+    i = after(doc, i, known)
   }
   return { ids, path, known, others }
 }
@@ -272,7 +279,7 @@ const endingsOf = (doc: FormDoc): Ending[] =>
  *  only the answers on the path. undefined = the confirmation message. */
 export function endingFor(doc: FormDoc, answers: Answers): Ending | undefined {
   const { known } = walk(doc, answers)
-  return endingsOf(doc).find((e) => shown(e.showIf, known))
+  return endingsOf(doc).find((e) => shown(e.showIf, known, doc))
 }
 
 /** The ids of the pages AND items shown for these answers. */
@@ -303,6 +310,101 @@ export function otherText(item: Item, answers: unknown): string | undefined {
   const text = own(answers, otherKey(item.id))
   return typeof text === 'string' && text.trim() !== '' ? text : undefined
 }
+
+// ───────────────────────────────────────────────────────────────── calculations
+
+/** The variables that are well-formed enough to compute, at most MAX_VARS,
+ *  each id once. */
+export function varsList(doc: FormDoc): Var[] {
+  const seen = new Set<string>()
+  return (Array.isArray(doc.vars) ? doc.vars : []).slice(0, MAX_VARS).filter((v): v is Var => {
+    if (!isPlain(v) || !isSafeId(v.id) || seen.has(v.id)) return false
+    seen.add(v.id)
+    return true
+  })
+}
+
+const addable = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= MAX_ADD
+
+/** Twelve significant digits: what float sums such as 0.1 + 0.2 should have
+ *  been. The value a condition compares and the results show. */
+export const roundVar = (n: number): number => (Number.isFinite(n) ? Number(n.toPrecision(12)) : 0)
+
+/** What one answer adds: [map, multiplier] pairs, read by own keys. */
+function addsFor(item: Item, value: Answer): Array<[unknown, number]> {
+  const out: Array<[unknown, number]> = []
+  if (OPTION_TYPES.includes(item.type)) {
+    const ids = new Set(Array.isArray(value) ? value : [value])
+    for (const o of Array.isArray(item.options) ? item.options : []) if (isPlain(o) && ids.has(o.id)) out.push([o.add, 1])
+  } else if (item.type === 'yesno') {
+    out.push([value === 'yes' ? item.addYes : value === 'no' ? item.addNo : undefined, 1])
+  } else if (ADD_ANSWER_TYPES.includes(item.type) && typeof value === 'number') {
+    out.push([item.addAnswer, value])
+  }
+  return out
+}
+
+/** Every variable's value over these (item, answer) pairs. */
+function sumVars(doc: FormDoc, pairs: Iterable<{ item: Item; value: Answer }>): Record<string, number> {
+  const vars = varsList(doc)
+  const total = new Map<string, number>(vars.map((v) => [v.id, addable(v.start) ? v.start : 0]))
+  for (const { item, value } of pairs) {
+    for (const [map, times] of addsFor(item, value)) {
+      if (!isPlain(map)) continue
+      for (const id of total.keys()) {
+        const n = own(map, id)
+        if (!addable(n)) continue
+        const add = n * times
+        if (Number.isFinite(add)) total.set(id, (total.get(id) as number) + add)
+      }
+    }
+  }
+  const out: Record<string, number> = {}
+  for (const [id, n] of total) out[id] = roundVar(n)
+  return out
+}
+
+function varHolds(doc: FormDoc, known: Known, id: string, op: unknown, v: unknown): boolean {
+  const n = toNum(v)
+  if (!Number.isFinite(n) || (op !== 'is' && op !== 'lt' && op !== 'gt')) return false
+  const vars = sumVars(doc, known.values())
+  if (!Object.hasOwn(vars, id)) return false
+  const x = vars[id]
+  return op === 'is' ? x === roundVar(n) : op === 'lt' ? x < n : x > n
+}
+
+/** Each variable's value for these answers (rule 4): its start plus what the
+ *  answers on the respondent's path add. Keyed by variable id. */
+export function varsOf(doc: FormDoc, answers: Answers): Record<string, number> {
+  return sumVars(doc, walk(doc, answers).known.values())
+}
+
+/** The same over a STORED response, without re-running the logic: what was
+ *  collected is what counts (results.ts rule 3). A response only ever holds
+ *  answers that were shown, so for an unchanged form the two agree. */
+export function storedVars(doc: FormDoc, answers: unknown): Record<string, number> {
+  const pairs: Array<{ item: Item; value: Answer }> = []
+  if (isPlain(answers)) {
+    for (const page of doc.pages) for (const item of page.items) {
+      const value = cleanAnswer(item, own(answers, item.id))
+      if (value !== undefined) pairs.push({ item, value })
+    }
+  }
+  return sumVars(doc, pairs)
+}
+
+/** `{{var:<id>}}` in an ending or the confirmation, filled in with `show`'s
+ *  words for the value; an unknown variable reads as `blank`. The result is
+ *  plain text for textContent. */
+export function fillVars(text: string, vals: Record<string, number> | undefined, show: (n: number) => string, blank = '___'): string {
+  if (!text.includes('{{var:')) return text
+  return text.replace(new RegExp(VAR_TOKEN_RE.source, 'g'), (_m, id: string) =>
+    vals && Object.hasOwn(vals, id) && typeof vals[id] === 'number' ? show(vals[id]) : blank)
+}
+
+/** The variable ids a text shows, in order. */
+export const varTokens = (text: unknown): string[] =>
+  typeof text === 'string' ? [...text.matchAll(new RegExp(VAR_TOKEN_RE.source, 'g'))].map((m) => m[1]) : []
 
 // ───────────────────────────────────────────────────────────────── validation
 
@@ -526,6 +628,7 @@ export function lint(doc: FormDoc): Lint[] {
     if (!showIf || typeof showIf !== 'object') return
     const { all, any } = showIf as ShowIf
     for (const c of [...(Array.isArray(all) ? all : []), ...(Array.isArray(any) ? any : [])]) {
+      if (varOfRef(condQ(c)) !== undefined) continue // calcLint's
       const where = c && typeof c === 'object' && typeof c.q === 'string' ? at.get(c.q) : undefined
       if (where === undefined) say('condMissing', owner)
       else if (where >= pos) say('condLater', owner)
@@ -548,7 +651,55 @@ export function lint(doc: FormDoc): Lint[] {
     }
   }
   flowLint(doc, at, say)
+  calcLint(doc, say)
   return out
+}
+
+/**
+ * The calculation warnings: a condition, a `{{var:…}}` token or an add map
+ * naming a variable that is not there (varMissing; `item` = the question,
+ * page or ending, none for the confirmation message), and a variable no
+ * answer changes (varUnused; `item` = the variable's id).
+ */
+function calcLint(doc: FormDoc, say: (code: LintCode, item?: string) => void): void {
+  const ids = new Set(varsList(doc).map((v) => v.id))
+  const changed = new Set<string>()
+  const adds = (map: unknown, owner: string): void => {
+    if (!isPlain(map)) return
+    for (const k of Object.keys(map)) {
+      if (!ids.has(k)) say('varMissing', owner)
+      else if (addable(map[k]) && map[k] !== 0) changed.add(k)
+    }
+  }
+  const refs = (showIf: unknown, owner: string): void => {
+    for (const c of condsOf(showIf)) {
+      const id = varOfRef(condQ(c))
+      if (id !== undefined && !ids.has(id)) say('varMissing', owner)
+    }
+  }
+  for (const page of doc.pages) {
+    refs(page.showIf, page.id)
+    for (const jump of Array.isArray(page.jumps) ? page.jumps : []) if (isPlain(jump)) refs(jump.if, page.id)
+    for (const item of page.items) {
+      refs(item.showIf, item.id)
+      for (const key of ADD_KEYS) adds(item[key], item.id)
+      for (const o of Array.isArray(item.options) ? item.options : []) if (isPlain(o)) adds(o.add, item.id)
+    }
+  }
+  for (const e of Array.isArray(doc.endings) ? doc.endings : []) {
+    if (!isPlain(e) || typeof e.id !== 'string') continue
+    refs(e.showIf, e.id)
+    if ([...varTokens(e.title), ...varTokens(e.text)].some((id) => !ids.has(id))) say('varMissing', e.id)
+  }
+  if (varTokens(doc.settings?.confirm).some((id) => !ids.has(id))) say('varMissing')
+  for (const v of varsList(doc)) if (!changed.has(v.id)) say('varUnused', v.id)
+}
+
+/** Whether an add map holds anything for this variable (the builder's view). */
+export const addsTo = (map: unknown, id: string): number | undefined => {
+  if (!isPlain(map)) return undefined
+  const n = own(map, id)
+  return addable(n) ? n : undefined
 }
 
 const condsOf = (showIf: unknown): unknown[] => {
@@ -594,6 +745,7 @@ function flowLint(doc: FormDoc, at: Map<string, number>, say: (code: LintCode, i
       if (to !== undefined) targets.push(to)
       for (const c of condsOf(jump.if)) {
         const q = condQ(c)
+        if (varOfRef(q) !== undefined) continue // calcLint's
         const where = q === undefined ? undefined : at.get(q)
         if (where === undefined) say('flowCondMissing', page.id)
         else if (where >= end) say('flowCondLater', page.id)
@@ -606,6 +758,7 @@ function flowLint(doc: FormDoc, at: Map<string, number>, say: (code: LintCode, i
     if (!isPlain(e) || typeof e.id !== 'string') continue
     for (const c of condsOf(e.showIf)) {
       const q = condQ(c)
+      if (varOfRef(q) !== undefined) continue // calcLint's
       if (q === undefined || !at.has(q)) say('endingCondMissing', e.id)
     }
   }

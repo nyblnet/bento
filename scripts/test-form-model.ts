@@ -22,7 +22,7 @@
 import {
   FORMAT, ITEM_TYPES, MAX_OPTIONS, MAX_TEXT_ANSWER, OTHER_ID, VERSION, newItem, otherKey, isSafeId,
   MAX_SEALED, MAX_SEALED_BYTES, absorbSealed, holdsSealed, appendSealed, collectorCopy, duplicateAsNew, isOwnerFile, readSealed, sealedFull, sealingId,
-  parseDoc, respondentCopy, formRev, readAnswer, readResponse, acceptResponse, responseList, MAX_ENDINGS, MAX_JUMPS,
+  parseDoc, respondentCopy, formRev, readAnswer, readResponse, acceptResponse, responseList, MAX_ENDINGS, MAX_JUMPS, MAX_VARS, MAX_ADD,
   type FormDoc, type Response,
 } from '../form/src/model.ts'
 import { starterDoc } from '../form/src/starter.ts'
@@ -631,6 +631,73 @@ H('branching and endings: kept, repaired, reported, carried, revised')
   ok(await formRev(owner({ pages: [{ ...pages()[0], jumps: [JUMP] }, pages()[1]] })) !== rev, 'a jump is part of it')
   ok(await formRev(owner({ pages: [{ ...pages()[0], next: 'submit' }, pages()[1]] })) !== rev, 'a next is part of it')
   ok(await formRev(respondentCopy(flow())!) === await formRev(flow()), 'owner file and form copy agree with branching and endings')
+}
+
+H('calculations: kept, repaired, reported, carried, revised')
+{
+  const VARS = [{ id: 's', name: 'Score', start: 2, unit: 'pts' }, { id: 't', name: 'Total' }]
+  const calc = (over: Record<string, unknown> = {}) => owner({
+    vars: VARS,
+    pages: [
+      { ...pages()[0], items: [
+        pages()[0].items[0],
+        { id: 'q2', type: 'choice', label: 'Colour', options: [{ id: 'o1', label: 'Red', add: { s: 3 } }, { id: 'o2', label: 'Blue', add: { s: -1, t: 0.5 } }], correct: ['o2'], points: 3 },
+        { id: 'yn', type: 'yesno', label: 'Ok?', addYes: { t: 4 }, addNo: { s: 1 } },
+      ], jumps: [{ if: { all: [{ q: 'var:s', op: 'gt', v: 3 }] }, to: 'submit' }] },
+      { ...pages()[1], items: [pages()[1].items[0], { id: 'q4', type: 'number', label: 'How many', addAnswer: { t: 2 } }] },
+    ],
+    endings: [{ id: 'e1', text: 'You got {{var:s}}', showIf: { all: [{ q: 'var:s', op: 'gt', v: 7 }] } }],
+    settings: { confirm: 'Total: {{var:t}}' },
+    ...over,
+  })
+  const good = parseDoc(J(calc()))
+  ok(good.ok && good.repaired.length === 0, 'valid variables and add maps need no repair')
+  ok(good.ok && J(good.doc.vars) === J(VARS) && J(good.doc.pages[0].items[1].options?.[1].add) === J({ s: -1, t: 0.5 }) &&
+    J(good.doc.pages[1].items[1].addAnswer) === J({ t: 2 }), 'variables (unknown keys too) and every add map are kept')
+  const dangling = parseDoc(J(calc({ vars: [VARS[1]] })))
+  ok(dangling.ok && dangling.repaired.length === 0 && J(dangling.doc.pages[0].items[1].options?.[0].add) === J({ s: 3 }),
+    'an add naming a variable that is not there is data, not damage: kept (lint warns)')
+
+  const bad = parseDoc(J(owner({
+    vars: [{ id: 's', name: 7, start: 'x' }, 'junk', { id: 's', name: 'dup' }, { name: 'no id', start: MAX_ADD * 10 }],
+    pages: [{ ...pages()[0], items: [
+      { id: 'q2', type: 'choice', label: 'C', options: [{ id: 'o1', label: 'A', add: { s: 'NaN', 'bad id!': 1, t: 2 } }, { id: 'o2', label: 'B', add: [1] }] },
+      { id: 'yn', type: 'yesno', label: 'Y', addYes: 'x', addNo: { s: Infinity } },
+    ] }],
+  })))
+  ok(bad.ok, 'malformed calculations never refuse the file')
+  if (bad.ok) {
+    const d = bad.doc
+    ok(J(d.vars?.map((v) => [v.id, v.name, v.start ?? null])) === J([['s', '', null], ['v2', 'dup', null], ['v3', 'no id', null]]),
+      'variables: junk dropped, a duplicate or missing id renumbered by position, a bad name or start repaired')
+    const items = d.pages[0].items
+    ok(J(items[0].options?.[0].add) === J({ t: 2 }) && items[0].options?.[1].add === undefined && items[1].addYes === undefined && items[1].addNo === undefined,
+      'an add map keeps only safe ids with bounded finite numbers; one left empty, or not a map, is dropped')
+    ok(J(bad.repaired) === J(['page 1 item 1 option 1: add', 'page 1 item 1 option 2: add', 'page 1 item 2: addYes', 'page 1 item 2: addNo',
+      'vars: 1 dropped', 'variable 1: name', 'variable 1: start', 'variable 2: id', 'variable 3: id', 'variable 3: start']), `every repair is reported (${bad.repaired.join(', ')})`)
+  }
+  const many = parseDoc(J(owner({ vars: Array.from({ length: MAX_VARS + 4 }, (_, i) => ({ id: `v${i}`, name: 'n' })) })))
+  ok(many.ok && many.doc.vars?.length === MAX_VARS && many.repaired.includes('vars: 4 dropped'), 'variables are bounded, and the cut is reported')
+  const notList = parseDoc(J(owner({ vars: { id: 's' } })))
+  ok(notList.ok && notList.doc.vars === undefined && notList.repaired.includes('vars'), 'variables that are not a list are dropped and reported')
+  const clash = parseDoc(J(owner({ vars: [{ id: 'q2', name: 'same as a question' }, { id: 'p1', name: 'same as a page' }] })))
+  ok(clash.ok && J(clash.doc.vars?.map((v) => v.id)) === J(['v1', 'v2']) && clash.repaired.includes('variable 1: id') && clash.repaired.includes('variable 2: id'),
+    `a variable id a question or page already holds is renumbered and reported: the builder and lint address them all by id (${clash.ok ? J(clash.doc.vars) : ''})`)
+
+  const copy = respondentCopy(calc())!
+  ok(J(copy.vars) === J(VARS) && J(copy.pages[0].items[1].options?.[0].add) === J({ s: 3 }) && J(copy.pages[0].items[2].addYes) === J({ t: 4 }) &&
+    copy.settings?.confirm === 'Total: {{var:t}}', 'the form copy carries the variables and what answers add (fill mode computes them)')
+  ok(copy.pages[0].items[1].correct === undefined && copy.pages[0].items[1].options?.[1].add !== undefined, 'stripping the answer key leaves the add maps')
+  ok(J(collectorCopy(calc())!.vars) === J(VARS), 'and so does a collector copy')
+
+  const rev = await formRev(calc())
+  const reweighted = calc()
+  reweighted.pages[0].items[1].options![0].add = { s: 30 }
+  reweighted.pages[0].items[2].addYes = { s: 1 }
+  delete reweighted.pages[1].items[1].addAnswer
+  ok(await formRev(reweighted) === rev && await formRev(calc({ vars: [] })) === rev, 're-weighting an answer or changing the variables orphans no response (not in the revision)')
+  ok(await formRev(calc({ pages: pages() })) === await formRev(owner()), 'a form with add maps has the revision of the same form without them')
+  ok(await formRev(respondentCopy(calc())!) === rev, 'owner file and form copy agree with calculations')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)

@@ -316,5 +316,19 @@ H('the later question types: typed where dash has a type, text otherwise')
     'a ranking and a grid arrive as the stored answer in text; an address starting with = stays text')
 }
 
+H('calculations: a number column per variable, as in the CSV')
+{
+  const items: Item[] = [
+    { id: 'size', type: 'choice', label: 'Size', options: [{ id: 's', label: 'Small', add: { price: 10 } }, { id: 'l', label: 'Large', add: { price: 20.5 } }] },
+    { id: 'qty', type: 'number', label: 'Qty', addAnswer: { price: 0.5 } },
+  ]
+  const d: FormDoc = { ...form(items, [resp('a', 0, { size: 's', qty: 2 }), resp('b', 1, { size: 'l' })]), vars: [{ id: 'price', name: 'Total' }] }
+  const l = land(d)
+  clean(l, 'a form with a calculation')
+  ok(names(l.sheet).at(-1) === 'Total' && types(l.sheet).at(-1) === 'number', 'the variable is the last column, a number, named by its name')
+  ok(J(col(l.sheet, 'Total')) === J([11, 20.5]), 'its values are the computed totals')
+  ok(J(names(l.sheet).slice(4)) === J(toCSV(d).split('\r\n')[0].split(',').slice(3)), 'the same headers as the CSV')
+}
+
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)
 process.exit(failures ? 1 : 0)

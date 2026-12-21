@@ -24,7 +24,7 @@ import {
   ITEM_TYPES, MAX_TEXT_ANSWER, OTHER_ID, otherKey, readAnswer,
   type Answer, type Answers, type Ending, type Item, type MatrixAnswer, type Page,
 } from './model.ts'
-import { cleanAnswers, endingFor, hasOther, ratingMax, scaleRange, validate, visibleIds } from './logic.ts'
+import { cleanAnswers, endingFor, fillVars, hasOther, ratingMax, scaleRange, validate, varsList, varsOf, visibleIds } from './logic.ts'
 import { dateRange, isClosed } from './rules.ts'
 import type { FillOpts, Problem, Submitted, Unmount } from './contract.ts'
 import { trustLine } from './trust.ts'
@@ -1003,7 +1003,8 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     if (!check('all')) return
     const clean = cleanAnswers(doc, answers)
     const end = endingFor(doc, clean)
-    if (o.preview) { showPreviewDone(end); return }
+    const vals = varsList(doc).length ? varsOf(doc, clean) : undefined
+    if (o.preview) { showPreviewDone(end, vals); return }
     // it may have closed while this person was answering
     if (isClosed(doc, Date.now())) { host.replaceChildren(closedScreen(doc)); return }
     busy = true
@@ -1013,6 +1014,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
       if (dead) return
       // kept on the response the host holds, so a redraw shows the same ending
       if (end) done.ending = end.id
+      if (vals) done.vars = vals
       clearTimeout(draftTimer)
       draftTimer = undefined
       try { o.saveDraft(null) } catch { /* nothing to show */ }
@@ -1044,28 +1046,33 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
   const endingById = (id: string | undefined): Ending | undefined =>
     id === undefined ? undefined : (Array.isArray(doc.endings) ? doc.endings : []).find((e) => e?.id === id)
 
+  /** Author text after Submit with its `{{var:…}}` tokens filled in: plain
+   *  text, for textContent only. */
+  const withVars = (text: string, vals: Record<string, number> | undefined): string =>
+    fillVars(text, vals, (n) => n.toLocaleString(undefined, { maximumFractionDigits: 2 }))
+
   /** The heading after Submit: the ending's title, else the confirmation. */
-  const doneTitle = (e: Ending | undefined): string =>
-    (typeof e?.title === 'string' ? e.title.trim() : '') || doc.settings?.confirm?.trim() || t('Your answers are sealed.')
+  const doneTitle = (e: Ending | undefined, vals?: Record<string, number>): string =>
+    withVars((typeof e?.title === 'string' ? e.title.trim() : '') || doc.settings?.confirm?.trim() || '', vals).trim() || t('Your answers are sealed.')
 
   /** The ending's own words under the heading (author text: textContent). */
-  function endingText(e: Ending | undefined): HTMLElement[] {
+  function endingText(e: Ending | undefined, vals?: Record<string, number>): HTMLElement[] {
     if (!e || typeof e.text !== 'string' || !e.text.trim()) return []
-    const p = h('p', 'fm-fill-ending', e.text)
+    const p = h('p', 'fm-fill-ending', withVars(e.text, vals))
     p.dir = 'auto'
     p.dataset.ending = ''
     return [p]
   }
 
-  function showPreviewDone(end?: Ending): void {
+  function showPreviewDone(end?: Ending, vals?: Record<string, number>): void {
     const box = h('div', 'fm-fill-done')
-    const head = h('h1', 'fm-fill-title', doneTitle(end))
+    const head = h('h1', 'fm-fill-title', doneTitle(end, vals))
     head.dir = 'auto'
     head.tabIndex = -1
     const again = h('button', 'fm-btn', t('Start over'))
     again.type = 'button'
     again.addEventListener('click', startOver)
-    box.append(head, ...endingText(end), h('p', 'fm-fill-mode', t('This is a preview. Nothing was sealed or saved.')), again)
+    box.append(head, ...endingText(end, vals), h('p', 'fm-fill-mode', t('This is a preview. Nothing was sealed or saved.')), again)
     host.replaceChildren(box)
     head.focus()
   }
@@ -1112,14 +1119,14 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     const acts = h('div', 'fm-fill-nav')
     acts.append(next, retry, exp)
     const end = endingById(s.ending)
-    box.append(head, ...endingText(end))
+    box.append(head, ...endingText(end, s.vars))
     if (s.score) box.append(h('p', 'fm-fill-score', t('You scored {got} of {max}', { got: s.score.got, max: s.score.max })))
     box.append(says, checked, acts)
 
     const update = (): void => {
       const st = c.state()
       box.dataset.phase = st.phase
-      const title = st.phase === 'kept' ? doneTitle(end)
+      const title = st.phase === 'kept' ? doneTitle(end, s.vars)
         : st.phase === 'saving' ? t('Saving…') : t('Not saved yet')
       if (head.textContent !== title) head.textContent = title
       const words = st.phase === 'kept' ? t('They are kept sealed on this device. Nobody using it can read them.')
@@ -1144,10 +1151,10 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
   function showDone(s: Submitted): void {
     const box = h('div', 'fm-fill-done')
     const end = endingById(s.ending)
-    const head = h('h1', 'fm-fill-title', doneTitle(end))
+    const head = h('h1', 'fm-fill-title', doneTitle(end, s.vars))
     head.dir = 'auto'
     head.tabIndex = -1
-    box.append(head, ...endingText(end))
+    box.append(head, ...endingText(end, s.vars))
 
     const receipt = h('p', 'fm-fill-receipt')
     receipt.append(t('Receipt:'), ' ', h('code', undefined, s.rid))

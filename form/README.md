@@ -89,6 +89,11 @@ jump rules ("if this answer, go to that page or Submit") and its default
 destination choose where the respondent goes, only ever forward, and the
 pages skipped are not asked, validated or kept. Endings replace the
 confirmation message with the first one whose condition holds.
+Calculations (a score, a price, a personality type) are plain data too: each
+option, yes/no answer or number adds a number to a named variable, conditions
+and endings can test it ("show this ending when the score is more than 7"),
+`{{var:<id>}}` shows it after Submit, and it is a column of its own in the
+results, the CSV and the bento/dash hand-off. No expressions, no code.
 
 The responses leave as CSV or as a typed hand-off to bento/dash
 (`src/dashdoc.ts`): a complete `bento/dash` document with one dataset, a row

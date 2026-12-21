@@ -15,7 +15,7 @@
 //      it is removed.
 
 import { FORMAT, MAX_TEXT_ANSWER, OTHER_ID, type Answers, type FormDoc, type Item, type Page } from '../form/src/model.ts'
-import { visibleIds, cleanAnswers, validate, score, lint, ratingMax, otherText, isTime, isEmail, isWebUrl, isPhone, pathOf, endingFor } from '../form/src/logic.ts'
+import { visibleIds, cleanAnswers, validate, score, lint, ratingMax, otherText, isTime, isEmail, isWebUrl, isPhone, pathOf, endingFor, varsOf, storedVars, fillVars } from '../form/src/logic.ts'
 import { compilePattern, safeShape, patternCap, isClosed, afterClosing, PATTERN_PRESETS } from '../form/src/rules.ts'
 
 let checks = 0, failures = 0
@@ -708,6 +708,100 @@ H('branching: lint')
   ok(tags(form([{ id: 'p1', items: [q('a')] }], {
     endings: [{ id: 'e1', text: 'x', showIf: { all: [{ q: 'gone', op: 'answered' }] } }, { id: 'e2', text: 'y', showIf: { all: [{ q: 'a', op: 'answered' }] } }],
   })) === 'e1:endingCondMissing', 'an ending condition on a missing question')
+}
+
+H('calculations: sums')
+{
+  const d = one([
+    { id: 'pick', type: 'choice', label: 'Pick', options: [{ id: 'a', label: 'A', add: { s: 3, t: 1 } }, { id: 'b', label: 'B', add: { s: -1 } }] },
+    { id: 'many', type: 'multi', label: 'Many', options: [{ id: 'x', label: 'X', add: { s: 2 } }, { id: 'y', label: 'Y', add: { s: 5 } }, { id: 'z', label: 'Z' }] },
+    { id: 'drop', type: 'dropdown', label: 'Drop', options: [{ id: 'd1', label: 'D1', add: { t: 10 } }, { id: 'd2', label: 'D2' }] },
+    { id: 'yn', type: 'yesno', label: 'YN', addYes: { s: 100 }, addNo: { t: -4 } },
+    { id: 'qty', type: 'number', label: 'Qty', addAnswer: { t: 2.5 } },
+    { id: 'sc', type: 'scale', label: 'Scale', min: 1, max: 5, addAnswer: { s: 1 } },
+    { id: 'rt', type: 'rating', label: 'Rating', addAnswer: { s: -0.1 } },
+  ], { vars: [{ id: 's', name: 'Score' }, { id: 't', name: 'Total', start: 7 }] })
+  ok(J(varsOf(d, {})) === J({ s: 0, t: 7 }), 'no answers: each variable is its start (default 0)')
+  ok(J(varsOf(d, { pick: 'a' })) === J({ s: 3, t: 8 }), 'a chosen option adds to every variable it names')
+  ok(varsOf(d, { many: ['x', 'y', 'z'] }).s === 7, 'a multi adds once per ticked option')
+  ok(varsOf(d, { drop: 'd1' }).t === 17, 'a dropdown option adds')
+  ok(J(varsOf(d, { yn: 'yes' })) === J({ s: 100, t: 7 }) && J(varsOf(d, { yn: 'no' })) === J({ s: 0, t: 3 }), 'yes/no adds addYes or addNo')
+  ok(varsOf(d, { qty: 4 }).t === 17 && varsOf(d, { qty: '4' }).t === 17, 'a number adds the answer times its factor')
+  ok(varsOf(d, { sc: 4 }).s === 4 && varsOf(d, { sc: 9 }).s === 0, 'a scale adds its step; an off-scale step adds nothing')
+  ok(varsOf(d, { rt: 3 }).s === -0.3, 'float noise is rounded away (3 x -0.1 = -0.3)')
+  ok(varsOf(d, { pick: 'nope', many: 'x', yn: 'maybe' }).s === 0, 'an answer that is not an answer adds nothing')
+  const odd = one([{ id: 'c', type: 'choice', label: 'C', options: [{ id: 'a', label: 'A', add: { s: 'NaN', ['__proto__']: 5, u: 1e12, v: Infinity } as never }] }],
+    { vars: [{ id: 's', name: 'S' }, { id: 'u', name: 'U' }, { id: 'v', name: 'V' }, null, { id: 's', name: 'again' }] })
+  ok(J(varsOf(odd, { c: 'a' })) === J({ s: 0, u: 0, v: 0 }), 'a non-number, an out-of-bounds or infinite add is ignored; a repeated or broken variable is skipped')
+}
+
+H('calculations: hidden and off-path answers add nothing')
+{
+  const d = form([
+    { id: 'p1', items: [
+      { id: 'go', type: 'yesno', label: 'Go?', addYes: { s: 1 } },
+      { id: 'hid', type: 'number', label: 'Hidden', addAnswer: { s: 10 }, showIf: { all: [{ q: 'go', op: 'is', v: 'yes' }] } },
+    ], jumps: [{ if: { all: [{ q: 'go', op: 'is', v: 'no' }] }, to: 'p3' }] },
+    { id: 'p2', items: [{ id: 'mid', type: 'choice', label: 'Mid', options: [{ id: 'm', label: 'M', add: { s: 50 } }] }] },
+    { id: 'p3', items: [{ id: 'end', type: 'number', label: 'End', addAnswer: { s: 1 } }] },
+  ], { vars: [{ id: 's', name: 'S' }] })
+  ok(varsOf(d, { go: 'yes', hid: 2, mid: 'm', end: 3 }).s === 74, 'every shown answer on the path adds (1 + 20 + 50 + 3)')
+  ok(varsOf(d, { go: 'no', hid: 2, mid: 'm', end: 3 }).s === 3, 'a hidden question and a page off the path add nothing')
+  ok(storedVars(d, { go: 'no', mid: 'm', end: 3 }).s === 53, 'storedVars sums what a stored response holds without re-running the logic')
+}
+
+H('calculations: conditions on variables')
+{
+  const vars = [{ id: 's', name: 'Score' }]
+  const d = form([
+    { id: 'p1', items: [
+      { id: 'a', type: 'choice', label: 'A', options: [{ id: 'hi', label: 'Hi', add: { s: 8 } }, { id: 'lo', label: 'Lo', add: { s: 2 } }] },
+      { id: 'big', type: 'note', label: '', showIf: { all: [{ q: 'var:s', op: 'gt', v: 7 }] } },
+      { id: 'two', type: 'note', label: '', showIf: { all: [{ q: 'var:s', op: 'is', v: 2 }] } },
+      { id: 'small', type: 'note', label: '', showIf: { all: [{ q: 'var:s', op: 'lt', v: 5 }] } },
+      { id: 'bad', type: 'note', label: '', showIf: { all: [{ q: 'var:s', op: 'isNot', v: 99 }] } },
+      { id: 'gone', type: 'note', label: '', showIf: { all: [{ q: 'var:zz', op: 'lt', v: 100 }] } },
+      { id: 'b', type: 'number', label: 'B', addAnswer: { s: 1 } },
+    ], jumps: [{ if: { all: [{ q: 'var:s', op: 'gt', v: 20 }] }, to: 'p3' }] },
+    { id: 'p2', items: [{ id: 'c', type: 'text', label: 'C' }] },
+    { id: 'p3', items: [{ id: 'd', type: 'text', label: 'D' }] },
+  ], {
+    vars,
+    endings: [
+      { id: 'top', title: 'Top', text: 'Score {{var:s}}', showIf: { all: [{ q: 'var:s', op: 'gt', v: 7 }] } },
+      { id: 'rest', text: 'Keep going' },
+    ],
+  })
+  ok(vis(d, { a: 'hi' }) === 'p1 a big b p2 c p3 d', 'gt on a variable shows; lt does not')
+  ok(vis(d, { a: 'lo' }) === 'p1 a two small b p2 c p3 d', 'is and lt on a variable')
+  ok(!vis(d, {}).includes('bad') && !vis(d, {}).includes('gone'), 'isNot is not a variable comparison (false, as in an older build); a missing variable is false')
+  ok(vis(d, { a: 'lo', b: 1 }).includes('small'), 'a condition reads the variable as it stands BEFORE it (b comes later)')
+  ok(J(pathOf(d, { a: 'hi', b: 13 })) === J(['p1', 'p3']) && J(pathOf(d, { a: 'hi', b: 12 })) === J(['p1', 'p2', 'p3']), 'a jump on a variable: > 20 skips page 2')
+  ok(endingFor(d, { a: 'hi' })?.id === 'top' && endingFor(d, { a: 'lo' })?.id === 'rest', 'an outcome ending on a variable')
+  ok(endingFor(d, { a: 'lo', b: 6 })?.id === 'top', 'an ending reads the variable over every answer on the path')
+  const show = (n: number) => String(n)
+  ok(fillVars('Your total: {{var:s}}!', varsOf(d, { a: 'hi', b: 34 }), show) === 'Your total: 42!', 'fillVars fills a token with the value')
+  ok(fillVars('{{var:zz}} / {{s}} / {{var:s}}', { s: 1 }, show) === '___ / {{s}} / 1', 'an unknown variable is a blank; a recall token is left alone')
+  ok(fillVars('{{var:s}}', undefined, show, '') === '', 'no values: the token reads as the blank given')
+}
+
+H('calculations: lint')
+{
+  const tags = (d: FormDoc) => lint(d).map((l) => `${l.item ?? '-'}:${l.code}`).join(' ')
+  const vars = [{ id: 's', name: 'Score' }]
+  ok(tags(one([{ id: 'a', type: 'choice', label: 'A', options: [{ id: 'x', label: 'X', add: { s: 1 } }, { id: 'y', label: 'Y' }], showIf: { all: [{ q: 'var:s', op: 'gt', v: 1 }] } }], { vars })) === '',
+    'a variable a choice changes, tested in a condition, raises nothing (no condMissing)')
+  ok(tags(one([{ id: 'a', type: 'text', label: 'A' }], { vars })) === 's:varUnused', 'a variable no answer changes')
+  ok(tags(one([{ id: 'a', type: 'yesno', label: 'A', addYes: { s: 0 } }], { vars })) === 's:varUnused', 'adding 0 does not count as a change')
+  ok(tags(form([{ id: 'p1', items: [
+    { id: 'a', type: 'number', label: 'A', addAnswer: { s: 1, gone: 2 } },
+    { id: 'b', type: 'text', label: 'B', showIf: { all: [{ q: 'var:nope', op: 'gt', v: 1 }] } },
+  ], jumps: [{ if: { all: [{ q: 'var:nope', op: 'gt', v: 1 }] }, to: 'submit' }] }], {
+    vars,
+    settings: { confirm: 'Total {{var:what}}' },
+    endings: [{ id: 'e1', text: '{{var:x}}' }, { id: 'e2', text: 'ok {{var:s}}', showIf: { all: [{ q: 'var:y', op: 'lt', v: 1 }] } }],
+  })) === 'p1:varMissing a:varMissing b:varMissing e1:varMissing e2:varMissing -:varMissing',
+    'a missing variable in an add map, a condition, a jump, an ending token, an ending condition and the confirmation')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)

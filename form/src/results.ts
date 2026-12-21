@@ -18,11 +18,13 @@
 //   4. THE CSV IS OPENED BY SPREADSHEETS. A text cell that a spreadsheet
 //      would run as a formula is defused with a leading apostrophe; numeric
 //      columns stay real numbers.
+//   5. A CALCULATION IS A COLUMN OF ITS OWN, after the questions', named by
+//      the variable's name and holding a number (logic.ts storedVars).
 
 import { OTHER_ID, questions, responseList } from './model.ts'
-import type { Answer, FormDoc, Item, MatrixAnswer, Response } from './model.ts'
+import type { Answer, FormDoc, Item, MatrixAnswer, Response, Var } from './model.ts'
 import type { Bin, ItemSummary, Nps, OptionCount, RankMean, ResultsFilter, RowSummary, Timeline } from './contract.ts'
-import { cleanAnswer, hasOther, otherText, ratingMax, scaleRange } from './logic.ts'
+import { cleanAnswer, hasOther, otherText, ratingMax, scaleRange, storedVars, varsList } from './logic.ts'
 
 /** The fixed rows of the summary. English here (this module is pure); a view
  *  translates them by id. The CSV uses OTHER_LABEL as it is. */
@@ -225,6 +227,45 @@ function stats(nums: number[]): Pick<ItemSummary, 'mean' | 'median' | 'min' | 'm
   }
 }
 
+/** A calculated variable's column and summary head: its name, or its id. */
+export const varHead = (v: Var): string => (typeof v.name === 'string' && v.name.trim() ? v.name : v.id)
+
+/** Each counted response's variables, oldest first (rule 5). */
+export function varRows(doc: FormDoc, rs: Response[] = counted(doc)): Array<Record<string, number>> {
+  return rs.map((r) => storedVars(doc, r.answers))
+}
+
+/** storedVars once per response, however many variable columns ask. */
+export function varMemo(doc: FormDoc): (r: Response) => Record<string, number> {
+  const memo = new Map<Response, Record<string, number>>()
+  return (r) => {
+    let v = memo.get(r)
+    if (!v) { v = storedVars(doc, r.answers); memo.set(r, v) }
+    return v
+  }
+}
+
+export interface VarSummary {
+  v: Var
+  n: number
+  mean?: number
+  median?: number
+  min?: number
+  max?: number
+}
+
+/** One stat block per calculated variable, in its order: mean, median,
+ *  lowest and highest over the counted responses. */
+export function summarizeVars(doc: FormDoc, filter?: ResultsFilter): VarSummary[] {
+  const vars = varsList(doc)
+  if (!vars.length) return []
+  const rows = varRows(doc, counted(doc, filter))
+  return vars.map((v) => {
+    const nums = rows.map((r) => r[v.id]).filter((n) => typeof n === 'number' && Number.isFinite(n))
+    return { v, n: nums.length, ...stats(nums) }
+  })
+}
+
 /** One summary per question, in form order, over the responses the filter keeps. */
 export function summarize(doc: FormDoc, filter?: ResultsFilter): ItemSummary[] {
   const rs = counted(doc, filter)
@@ -415,11 +456,13 @@ function columnsOf(item: Item): Column[] {
  * importer keys columns by name.
  */
 export function toCSV(doc: FormDoc, filter?: ResultsFilter): string {
+  const varsFor = varMemo(doc)
   const cols: Column[] = [
     { head: LEAD_HEADS.response, cell: (r) => text(String(r.rid)) },
     { head: LEAD_HEADS.submitted, cell: (r) => isoUTC(r.at) },
     { head: LEAD_HEADS.revision, cell: (r) => text(String(r.rev)) },
     ...questions(doc).flatMap(columnsOf),
+    ...varsList(doc).map((v): Column => ({ head: varHead(v), cell: (r) => String(varsFor(r)[v.id] ?? '') })),
   ]
   const heads = uniqueHeads(cols.map((c) => c.head)).map(text)
   const lines = [heads.join(',')]

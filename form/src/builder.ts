@@ -20,9 +20,10 @@ import { t } from './i18n.ts'
 import {
   HAS_OPTIONS, ITEM_TYPES, OPTION_TYPES, OTHER_ID, OTHER_TYPES, MAX_ITEMS, MAX_LABEL, MAX_OPTIONS, MAX_PAGES, MAX_TEXT_ANSWER, PATTERN_MAX,
   MAX_ENDINGS, MAX_JUMPS, RATING_DEFAULT_MAX, RATING_MAX_MAX, RATING_MIN_MAX, SUBMIT, allItems, newItem, uid,
-  type Cond, type CondOp, type Ending, type Item, type ItemType, type Option, type Page, type ShowIf,
+  ADD_ANSWER_TYPES, ADD_KEYS, MAX_ADD, MAX_VARS, varOfRef, varRef,
+  type Adds, type Cond, type CondOp, type Ending, type Item, type ItemType, type Option, type Page, type ShowIf, type Var,
 } from './model.ts'
-import { hasOther, lint, ratingMax } from './logic.ts'
+import { addsTo, hasOther, lint, ratingMax, varsList } from './logic.ts'
 import { PATTERN_PRESETS, compilePattern, dropRules, isClosed, presetOf, type PatternPreset } from './rules.ts'
 import type { BuilderOpts, Lint, Unmount } from './contract.ts'
 
@@ -99,7 +100,16 @@ function retype(item: Item, type: ItemType): void {
   dropRules(item)
   if (type === 'note') delete item.required
   if (!GRADED.includes(type)) { delete item.points; delete item.correct }
+  // what an answer adds belongs to the kind of answer
+  if (type !== 'yesno') { delete item.addYes; delete item.addNo }
+  if (!ADD_ANSWER_TYPES.includes(type)) delete item.addAnswer
+  if (!OPTION_TYPES.includes(type) && Array.isArray(item.options)) for (const o of item.options) delete o.add
 }
+
+/** The comparisons a calculation offers. An older build reads a condition on
+ *  a calculation as one on an unanswered question, for which these three are
+ *  all false (`is not` would be true, so it is not offered). */
+const VAR_OPS: CondOp[] = ['is', 'lt', 'gt']
 
 /** A copy under fresh ids (rule 3): it is a new question, and its answers
  *  must never be read as the original's. */
@@ -304,6 +314,8 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     if (l.code === 'noQuestions') return t('This form has no questions yet')
     const flow = flowLintText(l)
     if (flow) return flow
+    const calc = calcLintText(l)
+    if (calc) return calc
     const item = l.item ? allItems(doc).find((i) => i.id === l.item) : undefined
     const pageAt = l.item ? doc.pages.findIndex((p) => p.id === l.item) : -1
     const name = item ? nameOf(item) : pageAt >= 0 ? t('Page {n}', { n: pageAt + 1 }) : t('A question')
@@ -373,26 +385,8 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
       row.setAttribute('role', 'group')
       row.setAttribute('aria-label', t('Condition {n}', { n: ri + 1 }))
 
-      const at = order.findIndex((q) => q.id === cond.q)
-      const offered = at >= 0 && at < upTo
-      const target = at >= 0 ? order[at] : undefined
-      const qText = (q: Item): string => `${num.get(q.id) ?? ''}. ${nameOf(q)}`
-      const qNames = order.slice(0, upTo).map(qText)
-      // a condition on a missing or later question is shown for what it is, not silently repointed
-      if (!offered) qNames.push(at >= 0 ? t('(a later question)') : t('(a missing question)'))
-      const qSel = select(`${k}:q`, qNames, offered ? at : upTo, (i) => {
-        const q = order[i]
-        if (!q || i >= upTo) return
-        change(() => {
-          cond.q = q.id
-          if (!opsFor(q).includes(cond.op)) cond.op = opsFor(q)[0]
-          delete cond.v
-        })
-      })
-      qSel.setAttribute('aria-label', t('Question'))
-      soft.push(() => { for (let i = 0; i < upTo; i++) if (qSel.options[i]) setText(qSel.options[i], qText(order[i])) })
-
-      const ops = opsFor(offered ? target : undefined)
+      const { qSel, target: offeredTarget, seen: target, isVar } = qSelect(k, cond, order, upTo)
+      const ops = isVar ? [...VAR_OPS] : opsFor(offeredTarget)
       if (!ops.includes(cond.op)) ops.unshift(cond.op)
       const opSel = select(`${k}:op`, ops.map(opName), ops.indexOf(cond.op), (i) => change(() => {
         cond.op = ops[i]
@@ -403,7 +397,14 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
 
       if (cond.op !== 'answered' && cond.op !== 'empty') {
         const valueName = t('Value')
-        if (target && OPTION_TYPES.includes(target.type)) {
+        if (isVar) {
+          const v = numInput(`${k}:v`, typeof cond.v === 'number' ? cond.v : parseNum(String(cond.v ?? '')), (n) => edit(() => {
+            if (n === undefined) delete cond.v
+            else cond.v = n
+          }))
+          v.setAttribute('aria-label', valueName)
+          row.append(v)
+        } else if (target && OPTION_TYPES.includes(target.type)) {
           // "Other" can be tested like any option; its id is the reserved one
           const opts: Option[] = [...(target.options ?? []), ...(hasOther(target) ? [{ id: OTHER_ID, label: t('Other') }] : [])]
           const cur = opts.findIndex((x) => x.id === cond.v)
@@ -456,6 +457,189 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     return box
   }
 
+  /**
+   * The [question] select of one condition: the first `upTo` questions of
+   * `order`, then the calculations (in a group of their own, so they read as
+   * what they are). A condition on a missing or later question, or a missing
+   * calculation, is shown for what it is, not silently repointed.
+   */
+  function qSelect(k: string, cond: Cond, order: Item[], upTo: number, refocus?: string): { qSel: HTMLSelectElement; target: Item | undefined; seen: Item | undefined; isVar: boolean } {
+    const vars = varsList(store.doc)
+    const vid = varOfRef(cond.q)
+    const vi = vid === undefined ? -1 : vars.findIndex((v) => v.id === vid)
+    const at = vid === undefined ? order.findIndex((q) => q.id === cond.q) : -1
+    const offered = at >= 0 && at < upTo
+    const qText = (q: Item): string => `${num.get(q.id) ?? ''}. ${nameOf(q)}`
+    const names = order.slice(0, upTo).map(qText)
+    const known = offered || vi >= 0
+    if (!known) names.push(vid !== undefined ? t('(a missing calculation)') : at >= 0 ? t('(a later question)') : t('(a missing question)'))
+    const base = names.length
+    names.push(...vars.map(varName))
+    const qSel = select(`${k}:q`, names, offered ? at : vi >= 0 ? base + vi : upTo, (i) => {
+      const q = i < upTo ? order[i] : undefined
+      const v = i >= base ? vars[i - base] : undefined
+      if (!q && !v) return
+      change(() => {
+        if (q) {
+          cond.q = q.id
+          if (!opsFor(q).includes(cond.op)) cond.op = opsFor(q)[0]
+        } else if (v) {
+          // from a question, "is more than" is the usual test of a score
+          if (vid === undefined || !VAR_OPS.includes(cond.op)) cond.op = 'gt'
+          cond.q = varRef(v.id)
+        }
+        delete cond.v
+      }, refocus)
+    })
+    if (vars.length) {
+      const group = h('optgroup')
+      group.label = t('Calculations')
+      const picked = qSel.selectedIndex
+      group.append(...[...qSel.options].slice(base))
+      qSel.append(group)
+      qSel.selectedIndex = picked
+    }
+    qSel.setAttribute('aria-label', vars.length ? t('Question or calculation') : t('Question'))
+    soft.push(() => {
+      for (let i = 0; i < upTo; i++) if (qSel.options[i]) setText(qSel.options[i], qText(order[i]))
+      vars.forEach((v, j) => { if (qSel.options[base + j]) setText(qSel.options[base + j], varName(v)) })
+    })
+    // `target` is the question when it is offered; `seen` also when it comes later
+    return { qSel, target: offered ? order[at] : undefined, seen: at >= 0 ? order[at] : undefined, isVar: vi >= 0 }
+  }
+
+  // ───────────────────────────────────────────────────────────── calculations
+  //
+  // Self-contained: the Calculations editor in Settings and the "adds to"
+  // rows under an option, a yes/no question and a number, scale or rating.
+
+  const varName = (v: Var): string => {
+    const raw = typeof v.name === 'string' ? v.name.trim().replace(/\s+/g, ' ') : ''
+    return raw ? (raw.length > NAME_MAX ? `${raw.slice(0, NAME_MAX)}…` : raw) : t('Untitled calculation')
+  }
+
+  /** The variables, each with its name, its start, the token that shows it,
+   *  and Remove; then "Add calculation". */
+  function calcEditor(): HTMLElement {
+    const doc = store.doc
+    const vars = Array.isArray(doc.vars) ? doc.vars : []
+    const box = h('div', 'fm-calc')
+    box.setAttribute('role', 'group')
+    box.setAttribute('aria-label', t('Calculations'))
+    box.append(h('h3', 'fm-build-h', t('Calculations')),
+      h('p', 'fm-build-hint', t('A calculation adds up what the answers are worth: a score, a price, a personality type. Set what each answer adds on the question, test it in a condition or an ending, and show it after Submit with its token.')))
+    vars.forEach((v, vi) => {
+      if (!v || typeof v !== 'object') return
+      const row = h('div', 'fm-calc-var')
+      row.setAttribute('role', 'group')
+      row.setAttribute('aria-label', t('Calculation {n}', { n: vi + 1 }))
+      row.dataset.var = String(vi)
+      const name = textInput(`${v.id}|label`, typeof v.name === 'string' ? v.name : '', (x) => edit(() => { v.name = x }), 120)
+      const start = numInput(`${v.id}|start`, typeof v.start === 'number' ? v.start : undefined, (n) => edit(() => {
+        if (n === undefined || n === 0 || Math.abs(n) > MAX_ADD) delete v.start
+        else v.start = n
+      }))
+      start.placeholder = '0'
+      const token = h('code', 'fm-calc-token', `{{var:${v.id}}}`)
+      const show = h('span', 'fm-calc-show')
+      show.append(h('span', 'fm-build-cap', t('Show it with')), token)
+      row.append(
+        field(t('Calculation name'), name),
+        field(t('Starts at'), start, 'fm-build-narrow'),
+        show,
+        button(`${v.id}|del`, t('Remove'), () => {
+          const rest = vars.filter((_, i) => i !== vi)
+          const near = rest[Math.min(vi, rest.length - 1)]
+          change(() => {
+            if (rest.length) store.doc.vars = rest
+            else delete store.doc.vars
+            // what answers add to it goes with it; a condition on it stays, and lint says so
+            for (const item of allItems(store.doc)) {
+              for (const key of ADD_KEYS) dropAdd(item, key, v.id)
+              if (Array.isArray(item.options)) for (const o of item.options) dropAdd(o, 'add', v.id)
+            }
+          }, near ? `${near.id}|label` : 'form|var:add')
+        }, () => t('Remove calculation: {name}', { name: varName(v) }), 'fm-quiet fm-danger'),
+      )
+      box.append(row)
+    })
+    const add = button('form|var:add', t('Add calculation'), () => {
+      const v: Var = { id: uid('v'), name: t('Calculation {n}', { n: vars.length + 1 }) }
+      change(() => { store.doc.vars = [...vars, v] }, `${v.id}|label`)
+    }, undefined, 'fm-quiet')
+    if (vars.length >= MAX_VARS) add.disabled = true
+    box.append(add)
+    return box
+  }
+
+  function dropAdd(o: Record<string, unknown>, key: string, id: string): void {
+    const m = o[key]
+    if (!m || typeof m !== 'object' || Array.isArray(m) || !Object.hasOwn(m, id)) return
+    delete (m as Adds)[id]
+    if (!Object.keys(m).length) delete o[key]
+  }
+
+  /**
+   * One row of "adds to" inputs: a number per calculation, stored in
+   * `holder[key]` under the variable's id. Empty or 0 removes the entry. A
+   * number past MAX_ADD removes it too (never the shorter number typed on the
+   * way to it), and the field says so. null while the
+   * form has no calculations.
+   */
+  function addsRow(k: string, holder: Record<string, unknown>, key: string, caption: string, aria: (calc: string) => string): HTMLElement | null {
+    const vars = varsList(store.doc)
+    if (!vars.length) return null
+    const row = h('div', 'fm-calc-adds')
+    row.setAttribute('role', 'group')
+    row.append(h('span', 'fm-calc-cap', caption))
+    soft.push(() => setAttr(row, 'aria-label', caption))
+    for (const v of vars) {
+      const input = numInput(`${k}:add:${v.id}`, addsTo(holder[key], v.id), (n) => {
+        const ok = n === undefined || Math.abs(n) <= MAX_ADD
+        if (ok) input.removeAttribute('aria-invalid')
+        else input.setAttribute('aria-invalid', 'true')
+        edit(() => {
+          const cur = holder[key]
+          const m: Adds = cur && typeof cur === 'object' && !Array.isArray(cur) ? cur as Adds : {}
+          // a number too big adds nothing (not what was typed before it)
+          if (!ok || n === undefined || n === 0) delete m[v.id]
+          else m[v.id] = n
+          if (Object.keys(m).length) holder[key] = m
+          else delete holder[key]
+        })
+      })
+      input.placeholder = '0'
+      input.classList.add('fm-calc-in')
+      soft.push(() => setAttr(input, 'aria-label', aria(varName(v))))
+      const l = h('label', 'fm-calc-one')
+      const name = h('span', 'fm-calc-name')
+      soft.push(() => setText(name, varName(v)))
+      l.append(name, input)
+      row.append(l)
+    }
+    return row
+  }
+
+  /** What a yes/no, number, scale or rating answer adds (its options' rows
+   *  are listEditor's). null when there is nothing to show. */
+  function itemAdds(item: Item): HTMLElement | null {
+    if (item.type === 'yesno') {
+      const yes = addsRow(`${item.id}|yes`, item, 'addYes', t('Yes adds'),
+        (calc) => once(t('Yes adds to {calc}: {name}', slots('calc', 'name')), { calc, name: nameOf(item) }))
+      const no = addsRow(`${item.id}|no`, item, 'addNo', t('No adds'),
+        (calc) => once(t('No adds to {calc}: {name}', slots('calc', 'name')), { calc, name: nameOf(item) }))
+      if (!yes || !no) return null
+      const box = h('div', 'fm-calc-item')
+      box.append(yes, no)
+      return box
+    }
+    if (ADD_ANSWER_TYPES.includes(item.type)) {
+      return addsRow(`${item.id}|answer`, item, 'addAnswer', t('The answer times this adds'),
+        (calc) => once(t('The answer times this adds to {calc}: {name}', slots('calc', 'name')), { calc, name: nameOf(item) }))
+    }
+    return null
+  }
+
   // ───────────────────────────────────────────────────────────── branching
   //
   // Self-contained: the "After this page" editor, the per-question "go to a
@@ -487,24 +671,8 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
   /** The controls of one condition, [question] [comparison] [value?],
    *  offering the first `upTo` questions of `order` (as condEditor does). */
   function condControls(k: string, cond: Cond, order: Item[], upTo: number): HTMLElement[] {
-    const at = order.findIndex((q) => q.id === cond.q)
-    const offered = at >= 0 && at < upTo
-    const target = offered ? order[at] : undefined
-    const qText = (q: Item): string => `${num.get(q.id) ?? ''}. ${nameOf(q)}`
-    const qNames = order.slice(0, upTo).map(qText)
-    if (!offered) qNames.push(at >= 0 ? t('(a later question)') : t('(a missing question)'))
-    const qSel = select(`${k}:q`, qNames, offered ? at : upTo, (i) => {
-      const q = order[i]
-      if (!q || i >= upTo) return
-      change(() => {
-        cond.q = q.id
-        if (!opsFor(q).includes(cond.op)) cond.op = opsFor(q)[0]
-        delete cond.v
-      }, `${k}:q`)
-    })
-    qSel.setAttribute('aria-label', t('Question'))
-    soft.push(() => { for (let i = 0; i < upTo; i++) if (qSel.options[i]) setText(qSel.options[i], qText(order[i])) })
-    const ops = opsFor(target)
+    const { qSel, target, isVar } = qSelect(k, cond, order, upTo, `${k}:q`)
+    const ops = isVar ? [...VAR_OPS] : opsFor(target)
     if (!ops.includes(cond.op)) ops.unshift(cond.op)
     const opSel = select(`${k}:op`, ops.map(opName), ops.indexOf(cond.op), (i) => change(() => {
       cond.op = ops[i]
@@ -519,12 +687,12 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
         if (i > 0 && ids[i - 1] !== undefined) cond.v = ids[i - 1]
         else delete cond.v
       }))
-    if (target && OPTION_TYPES.includes(target.type)) {
+    if (!isVar && target && OPTION_TYPES.includes(target.type)) {
       const opts: Option[] = [...(target.options ?? []), ...(hasOther(target) ? [{ id: OTHER_ID, label: t('Other') }] : [])]
       v = choose(opts.map((x) => x.label), opts.map((x) => x.id))
     } else if (target?.type === 'yesno') {
       v = choose([t('Yes'), t('No')], ['yes', 'no'])
-    } else if (target && (target.type === 'number' || target.type === 'scale' || target.type === 'rating')) {
+    } else if (isVar || (target && (target.type === 'number' || target.type === 'scale' || target.type === 'rating'))) {
       v = numInput(`${k}:v`, typeof cond.v === 'number' ? cond.v : parseNum(String(cond.v ?? '')), (n) => edit(() => {
         if (n === undefined) delete cond.v
         else cond.v = n
@@ -712,6 +880,11 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
   function condWords(s: unknown): string {
     const c = single(s)
     if (!c) return noConds(s) ? t('always') : t('conditions set outside this editor hold')
+    const vid = varOfRef(c.q)
+    if (vid !== undefined) {
+      const v = varsList(store.doc).find((x) => x.id === vid)
+      return `${v ? varName(v) : t('(a missing calculation)')} ${opName(c.op)} ${c.v === undefined ? '…' : String(c.v)}`
+    }
     const q = allItems(store.doc).find((i) => i.id === c.q)
     const name = q ? nameOf(q) : t('(a missing question)')
     if (c.op === 'answered' || c.op === 'empty') return `${name} ${opName(c.op)}`
@@ -764,6 +937,24 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     paint()
     soft.push(paint)
     return box
+  }
+
+  /** The words of a calculation warning, or null for any other code. */
+  function calcLintText(l: Lint): string | null {
+    const doc = store.doc
+    if (l.code === 'varUnused') {
+      const v = varsList(doc).find((x) => x.id === l.item)
+      return t('No answer changes {name} yet', { name: v ? varName(v) : t('A calculation') })
+    }
+    if (l.code !== 'varMissing') return null
+    if (!l.item) return t('The confirmation message shows a calculation that does not exist')
+    const item = allItems(doc).find((i) => i.id === l.item)
+    const page = doc.pages.find((p) => p.id === l.item)
+    const ei = (Array.isArray(doc.endings) ? doc.endings : []).findIndex((e) => e?.id === l.item)
+    const e = ei >= 0 ? doc.endings?.[ei] : undefined
+    const title = typeof e?.title === 'string' ? e.title.trim() : ''
+    const name = item ? nameOf(item) : page ? pageName(page) : e ? title || t('Ending {n}', { n: ei + 1 }) : t('A question')
+    return t('{name} uses a calculation that does not exist', { name })
   }
 
   /** The words of a branching warning, or null for any other code. */
@@ -875,6 +1066,11 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
       }, () => w.remove(optName(i)), 'fm-quiet')
       row.append(up, down, del)
       box.append(row)
+      if (kind === 'option' && OPTION_TYPES.includes(item.type)) {
+        const adds = addsRow(k, opt, 'add', t('Adds'),
+          (calc) => once(t('{option} adds to {calc}', slots('option', 'calc')), { option: optName(i), calc }))
+        if (adds) box.append(adds)
+      }
     })
 
     const add = button(addKey, w.add, () => {
@@ -1305,6 +1501,8 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     if (rules) el.append(rules)
 
     if (quiz && isQuestion(item) && GRADED.includes(item.type)) el.append(quizEditor(item))
+    const adds = itemAdds(item)
+    if (adds) el.append(adds)
 
     const cond = condEditor(id, item, false, order, upTo)
     if (cond) el.append(cond)
@@ -1385,7 +1583,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
       })),
       closingEditor(),
     )
-    settings.append(endingsEditor(allItems(doc).filter(isQuestion)))
+    settings.append(calcEditor(), endingsEditor(allItems(doc).filter(isQuestion)))
     col.append(settings)
 
     const order = allItems(doc).filter(isQuestion)

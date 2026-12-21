@@ -82,6 +82,11 @@
 //      chart drawn large and measured, a code pasted while presenting moving
 //      the count on screen, Hide answers, Tab kept inside, Esc giving focus
 //      back, the filter applied with tests left out, and a phone held upright.
+//  19. calculations: a variable and an option score added by keyboard; a
+//      personality quiz with two outcome endings on the variable shows each
+//      one for the right answers, the score filled in; the owner's CSV,
+//      summary and table carry the computed value; a price form answered by
+//      keyboard at 390px says "Your total: 42".
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -2401,6 +2406,159 @@ try {
       ok(false, `present: the rows stopped at a control that is not there (${String(e?.message ?? e).split('\n')[0]})`)
     }
     await pr.close()
+  }
+
+  // ---- 19. calculations: a variable and an option score built by keyboard;
+  // a personality quiz whose two outcome endings each come up; a price form
+  // answered by keyboard at 390px that shows "Your total: 42"
+  try {
+    const co = await context.newPage()
+    co.setDefaultTimeout(4000)
+    watch(co, 'calculations owner')
+    await co.goto(SHELL)
+    await co.waitForFunction(() => window.bento?.doc)
+    await co.waitForFunction(() => !!window.bento.doc.collect?.priv, null, { timeout: 5000 }).catch(() => {})
+    const k = (key) => co.locator(`[data-k="${key}"]`)
+    const focusedKey = () => co.evaluate(() => document.activeElement?.dataset.k ?? '')
+    const lintText = () => co.locator('.fm-build-lint').innerText().catch(() => '')
+    ok(await co.evaluate(() => window.bento.loadDoc({
+      format: 'bento/form', version: 1, docId: '00000000-0000-4000-8000-00000000ca1c', title: 'Which pet are you?',
+      collect: { ...window.bento.doc.collect },
+      pages: [{ id: 'c1', items: [
+        { id: 'c-day', type: 'choice', label: 'A perfect Sunday', options: [{ id: 'c-nap', label: 'A long nap' }, { id: 'c-run', label: 'A long run' }] },
+        { id: 'c-food', type: 'choice', label: 'Dinner', options: [{ id: 'c-fish', label: 'Fish' }, { id: 'c-meat', label: 'Anything' }] },
+      ] }],
+    })) === true, 'loadDoc takes a two-question quiz')
+
+    // a variable, by keyboard
+    ok(await co.locator('[data-k$=":add:"]').count() === 0 && await co.locator('.fm-calc-adds').count() === 0, 'no "adds" rows while the form has no calculation')
+    await k('form|var:add').focus()
+    await co.keyboard.press('Enter')
+    const vid = await co.evaluate(() => window.bento.doc.vars?.[0]?.id ?? '')
+    ok(!!vid && await focusedKey() === `${vid}|label`, `Add calculation adds one and focuses its name (${vid}, focus ${await focusedKey()})`)
+    await co.keyboard.press('ControlOrMeta+a')
+    await co.keyboard.type('Cat points')
+    ok(await co.evaluate(() => JSON.stringify(window.bento.doc.vars)) === JSON.stringify([{ id: vid, name: 'Cat points' }]), 'the name is typed in')
+    ok(/No answer changes Cat points yet/.test(await lintText()), `a calculation nothing adds to is flagged (${JSON.stringify(await lintText())})`)
+    ok(await co.locator('.fm-calc-token').first().textContent() === `{{var:${vid}}}`, 'its token is shown to copy into an ending')
+    // an option score, by keyboard: Tab from the option's label reaches nothing else first
+    const addKey = `c-day|opt:c-nap:add:${vid}`
+    ok(await k(addKey).count() === 1 && await k(addKey).getAttribute('aria-label') === 'A long nap adds to Cat points',
+      `each option has an "adds" field named for the option and the calculation (${await k(addKey).getAttribute('aria-label')})`)
+    await k(addKey).focus()
+    await co.keyboard.type('1')
+    await k(`c-food|opt:c-fish:add:${vid}`).focus()
+    await co.keyboard.type('1')
+    const adds = await co.evaluate(() => JSON.stringify(window.bento.doc.pages[0].items.map((i) => i.options.map((o) => o.add ?? null))))
+    ok(adds === JSON.stringify([[{ [vid]: 1 }, null], [{ [vid]: 1 }, null]]), `typed scores land on the options (${adds})`)
+    ok(!/No answer changes/.test(await lintText()), 'and the warning goes')
+    // a number past the bound keeps nothing, not the shorter number typed on the way to it
+    const bigKey = `c-day|opt:c-run:add:${vid}`
+    await k(bigKey).focus()
+    await co.keyboard.type('1e12')
+    const big = await co.evaluate(() => JSON.stringify(window.bento.doc.pages[0].items[0].options[1].add ?? null))
+    ok(big === 'null' && await k(bigKey).getAttribute('aria-invalid') === 'true' && await focusedKey() === bigKey,
+      `a score too big to keep is not stored (not even "1e1" typed before it), the field says so, focus stays (${big})`)
+    for (let i = 0; i < 4; i++) await co.keyboard.press('Backspace')
+
+    // an outcome ending whose condition tests the calculation, by keyboard
+    await k('form|ending:add').focus()
+    await co.keyboard.press('Enter')
+    const eid = await co.evaluate(() => window.bento.doc.endings?.[0]?.id ?? '')
+    await co.keyboard.type('You are a cat')
+    await co.keyboard.press('Tab')
+    await co.keyboard.type(`Cat points: {{var:${vid}}} of 2`)
+    await k(`${eid}|cond:add`).focus()
+    await co.keyboard.press('Enter')
+    const groups = await k(`${eid}|cond:0:q`).evaluate((s) => [...s.querySelectorAll('optgroup')].map((g) => `${g.label}: ${[...g.children].map((o) => o.textContent).join()}`))
+    ok(JSON.stringify(groups) === JSON.stringify(['Calculations: Cat points']), `the question list offers the calculation, marked (${JSON.stringify(groups)})`)
+    await k(`${eid}|cond:0:q`).focus()
+    await co.keyboard.press('End')
+    ok(await focusedKey() === `${eid}|cond:0:q`, 'choosing it keeps focus on the select')
+    const ops = await k(`${eid}|cond:0:op`).evaluate((s) => [...s.options].map((o) => o.textContent).join('|'))
+    ok(ops === 'is|is less than|is more than', `a calculation offers is, less than, more than (${ops})`)
+    await k(`${eid}|cond:0:v`).focus()
+    await co.keyboard.type('1')
+    const cond = await co.evaluate(() => JSON.stringify(window.bento.doc.endings[0].showIf))
+    ok(cond === JSON.stringify({ all: [{ q: `var:${vid}`, op: 'gt', v: 1 }] }), `the ending shows when Cat points > 1 (${cond})`)
+    await k('form|ending:add').focus()
+    await co.keyboard.press('Enter')
+    await co.keyboard.type('You are a dog')
+    ok(await co.locator('.fm-build-lint').isHidden(), `nothing to fix (${JSON.stringify(await lintText())})`)
+    const quizFile = join(tmp, 'pet-quiz.bento.html')
+    writeFileSync(quizFile, await co.evaluate(() => window.bento.serializeCopy()))
+
+    // the quiz, answered twice on a phone: each outcome comes up
+    const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })
+    phone.on('request', (r) => requests.push(r.url()))
+    await phone.route(/^https?:/, (r) => r.abort())
+    contexts.push(phone)
+    const take = async (file, picks) => {
+      const p = await phone.newPage()
+      p.setDefaultTimeout(4000)
+      watch(p, 'calculations form')
+      await p.goto(pathToFileURL(file).href)
+      await p.waitForFunction(() => window.bento?.doc)
+      for (const [item, label] of picks) await p.locator(`[data-item="${item}"] label`, { hasText: label }).click()
+      await p.locator('[data-fill] button[type="submit"]').click()
+      await p.waitForSelector('[data-response-code]', { state: 'attached', timeout: 5000 }).catch(() => {})
+      const out = await p.evaluate(() => ({
+        title: document.querySelector('.fm-fill-done .fm-fill-title')?.textContent ?? '',
+        text: document.querySelector('[data-ending]')?.textContent ?? '',
+        code: document.querySelector('[data-response-code]')?.value ?? '',
+      }))
+      return { p, ...out }
+    }
+    const cat = await take(quizFile, [['c-day', 'A long nap'], ['c-food', 'Fish']])
+    ok(cat.title === 'You are a cat' && cat.text === 'Cat points: 2 of 2', `nap + fish: the cat ending, with the score filled in (${JSON.stringify({ ...cat, p: 0, code: !!cat.code })})`)
+    await cat.p.close()
+    const dog = await take(quizFile, [['c-day', 'A long nap'], ['c-food', 'Anything']])
+    ok(dog.title === 'You are a dog', `nap + anything (1 point, not more than 1): the dog ending (${dog.title})`)
+    await dog.p.close()
+    const got = await co.evaluate((codes) => window.bento.importResponses(codes), [cat.code, dog.code])
+    const csv = (await co.evaluate(() => window.bento.toCSV())).split(/\r?\n/).filter(Boolean)
+    ok(got.added === 2 && csv[0].endsWith(',Cat points') && csv.slice(1).map((l) => l.split(',').at(-1)).sort().join() === '1,2',
+      `the owner's CSV has a Cat points column with each response's score (${JSON.stringify(csv)})`)
+    await co.locator('[data-tab="results"]').click()
+    const stat = await co.locator('.fm-res-var').innerText().catch(() => '')
+    ok(/Cat points/.test(stat) && /Mean\s*1\.5/.test(stat) && /Highest\s*2/.test(stat), `the summary has a stat block for it (${JSON.stringify(stat)})`)
+    await co.locator('.fm-res-tab', { hasText: 'Responses' }).click()
+    const head = await co.locator('.fm-res-table thead th').allTextContents()
+    ok(head.includes('Cat points'), `the responses table has a computed column (${JSON.stringify(head)})`)
+
+    // a price form, answered by keyboard alone: the total on the done screen
+    ok(await co.evaluate(() => window.bento.loadDoc({
+      format: 'bento/form', version: 1, docId: '00000000-0000-4000-8000-0000000c0575', title: 'Order',
+      collect: { ...window.bento.doc.collect },
+      vars: [{ id: 'total', name: 'Total' }],
+      settings: { confirm: 'Your total: {{var:total}}' },
+      pages: [{ id: 'o1', items: [
+        { id: 'o-qty', type: 'number', label: 'How many tickets?', required: true, addAnswer: { total: 10 } },
+        { id: 'o-park', type: 'yesno', label: 'Parking?', addYes: { total: 2 } },
+      ] }],
+    })) === true, 'loadDoc takes a price form')
+    const priceFile = join(tmp, 'order.bento.html')
+    writeFileSync(priceFile, await co.evaluate(() => window.bento.serializeCopy()))
+    const fp = await phone.newPage()
+    fp.setDefaultTimeout(4000)
+    watch(fp, 'price form')
+    await fp.goto(pathToFileURL(priceFile).href)
+    await fp.waitForFunction(() => window.bento?.doc)
+    await fp.locator('[data-item="o-qty"] input').focus()
+    await fp.keyboard.type('4')
+    await fp.keyboard.press('Tab')
+    await fp.keyboard.press('Space')
+    ok(await fp.locator('[data-item="o-park"] input[type="radio"]').first().isChecked(), 'Tab then Space picks Yes')
+    await fp.locator('[data-item="o-qty"] input').focus()
+    await fp.keyboard.press('Enter')
+    await fp.waitForSelector('[data-response-code]', { state: 'attached', timeout: 5000 }).catch(() => {})
+    const total = await fp.locator('.fm-fill-done .fm-fill-title').textContent().catch(() => '')
+    ok(total === 'Your total: 42', `4 tickets at 10 and parking at 2: "Your total: 42" after Submit (${total})`)
+    ok(await fp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scroll at 390px')
+    await fp.close()
+    await co.close()
+  } catch (e) {
+    ok(false, `calculations ran to the end (${e.message.split('\n')[0]})`)
   }
 
   // ---- and through all of it
