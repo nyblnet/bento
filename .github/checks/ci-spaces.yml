@@ -61,6 +61,15 @@ jobs:
         # the shared field look and amber focus ring in light, dark and
         # OS-dark, never the UA's dress. "Also known as" shipped in it.
         run: node scripts/test-spaces-fields-browser.mjs
+      - name: Two pages side by side in Chromium (spaces)
+        # Trusted input on the built shell: Ctrl-click a link opens it in a
+        # second pane to the right (getBoundingClientRect), the divider drag
+        # resizes by what the hand moved, a reload restores the split for this
+        # reader, typing in either pane edits its page and the same page in
+        # both stays in step, undo lands in the pane it belongs to, no id is
+        # duplicated, × and Ctrl+\ close, a phone gets a peek with Back, and a
+        # sealed space (build:sealtest) stores nothing.
+        run: node scripts/test-spaces-split-browser.mjs
       - name: An encrypted space opens (one password gate, no loader failure)
         run: node scripts/test-spaces-encrypted-browser.mjs
       - name: Spaces recovery banner and recovery-off notice in Chromium

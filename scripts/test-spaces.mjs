@@ -93,6 +93,8 @@ const RIGS = [
   { name: 'sealed-browser', file: 'scripts/test-spaces-sealed-browser.mjs' },
   // drives the BUILT shell in Chrome; self-skips outside CI without one
   { name: 'chrome',  file: 'scripts/test-spaces-chrome.ts' },
+  { name: 'split',   file: 'scripts/test-spaces-split.ts' },
+  { name: 'split-browser', file: 'scripts/test-spaces-split-browser.mjs' },
 ]
 
 // A rig that exists but is not listed here would never run locally, and the

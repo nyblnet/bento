@@ -91,6 +91,8 @@ export const ENTRIES = [
 
   // ---- over 5 s on GitHub's runner (CI run of c5aa4b91, 2026-11-28)
   { rig: 'test-spaces-chrome.ts', tier: 'full', why: '116 s: spaces chrome in a real browser, every surface' },
+  { rig: 'test-spaces-split.ts', tier: 'fast', why: 'kept fast beside its browser rig below: the side-by-side rules in plain node, no build and no browser (0.1 s)' },
+  { rig: 'test-spaces-split-browser.mjs', tier: 'full', why: '12 s: side-by-side pages in a real browser — three window sizes, a reload, and a sealed boot pair' },
   { rig: 'test-home-web-build.mjs', tier: 'full', why: '65 s: builds home/web several ways' },
   { rig: 'test-home-web.mjs', tier: 'full', why: '50 s: home/web in a browser' },
   { rig: 'test-home-bridge.ts', tier: 'full', why: '31 s: the host bridge end to end' },
