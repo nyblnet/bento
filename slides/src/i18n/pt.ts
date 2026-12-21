@@ -10,7 +10,7 @@ export const pt: Catalog = {
   "1 use": "1 uso",
   "Replace fonts…": "Substituir fontes…",
   "Replace fonts": "Substituir fontes",
-  "Swap one font for another on every slide, in one step. ⌘Z undoes.": "Troque uma fonte por outra em todos os slides, num só passo. ⌘Z desfaz.",
+  "Swap one font for another on every slide, in one step. ⌘Z undoes.": "Troque uma fonte por outra em todos os slides, de uma só vez. ⌘Z desfaz.",
   "Keep": "Manter",
   "{n} uses": "{n} usos",
   "Slides {list}": "Slides {list}",
