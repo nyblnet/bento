@@ -15,8 +15,9 @@
 //
 // Keys: typing filters; ↓ (or Enter, which picks the first match) leaves the
 // field; the arrows, Home and End walk the rows; Enter or a click picks;
-// Escape, Tab out or a press outside closes. Picking or Escape gives the focus
-// back to `home` (the canvas). Every word is set with textContent; an icon is
+// Tab moves between the field and the rows; Escape or a press outside closes,
+// and a resize places it again. Picking or Escape gives the focus back to
+// `home` (the canvas). Every word is set with textContent; an icon is
 // our own markup, from kinds.ts paths, never the drawing's.
 
 import './kindpicker.css'
@@ -119,7 +120,7 @@ export function openKindPicker(x: number, y: number, above: number, opts: Picker
     done = true
     openPicker = null
     document.removeEventListener('pointerdown', onDown, true)
-    removeEventListener('resize', onAway)
+    removeEventListener('resize', place)
     removeEventListener('blur', onAway)
     wrap.remove()
     if (refocus && opts.home.isConnected) opts.home.focus({ preventScroll: true })
@@ -160,20 +161,25 @@ export function openKindPicker(x: number, y: number, above: number, opts: Picker
   paint()
   wrap.style.visibility = 'hidden'
   document.body.append(wrap)
-  // below the point, or above the selection; never off the window
-  const pad = 8
-  const vw = innerWidth, vh = innerHeight
-  const room = Math.max(vh - y - pad, above - pad)
-  pop.style.maxHeight = `${Math.max(160, Math.min(600, room))}px`
-  const r = pop.getBoundingClientRect()
-  const top = y + r.height <= vh - pad ? y : Math.max(pad, above - r.height)
-  pop.style.left = `${Math.round(Math.max(pad, Math.min(x - r.width / 2, vw - pad - r.width)))}px`
-  pop.style.top = `${Math.round(top)}px`
+  // below the point, or above the selection; never off the window. Placed
+  // again, not closed, when the window changes size: on a phone the
+  // on-screen keyboard that the search field calls up is a resize.
+  function place(): void {
+    const pad = 8
+    const vw = innerWidth, vh = innerHeight
+    const room = Math.max(vh - y - pad, above - pad)
+    pop.style.maxHeight = `${Math.max(120, Math.min(600, room, vh - pad * 2))}px`
+    const r = pop.getBoundingClientRect()
+    const top = y + r.height <= vh - pad ? y : Math.max(pad, Math.min(above, vh - pad) - r.height)
+    pop.style.left = `${Math.round(Math.max(pad, Math.min(x - r.width / 2, vw - pad - r.width)))}px`
+    pop.style.top = `${Math.round(Math.max(pad, top))}px`
+  }
+  place()
   wrap.style.visibility = ''
   // the kind in force is in view, wherever its group is in the list
   list.querySelector<HTMLElement>('[aria-checked="true"]')?.scrollIntoView?.({ block: 'nearest' })
   document.addEventListener('pointerdown', onDown, true)
-  addEventListener('resize', onAway)
+  addEventListener('resize', place)
   addEventListener('blur', onAway)
   openPicker = { close }
   find.focus({ preventScroll: true })

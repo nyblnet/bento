@@ -233,6 +233,7 @@ export const PACKED: Record<string, ReadonlyArray<string | 0>> = {
   "Server": ["サーバー","服务器","伺服器","Servidor","Serveur","Server","Server","Servidor"],
   "Set password": ["パスワードを設定","设置密码","設定密碼","Establecer contraseña","Définir le mot de passe","Passwort festlegen","Imposta password","Definir senha"],
   "Shapes": ["図形","形状","形狀","Formas","Formes","Formen","Forme","Formas"],
+  "Shapes without text stay as they were ({n}).": ["テキストのない図形はそのままです（{n}）。","没有文字的形状保持不变（{n}）。","沒有文字的形狀保持不變（{n}）。","Las formas sin texto se quedan como estaban ({n}).","Les formes sans texte restent inchangées ({n}).","Formen ohne Text bleiben unverändert ({n}).","Le forme senza testo restano come erano ({n}).","As formas sem texto ficam como estavam ({n})."],
   "Shift-click": ["Shift+クリック","Shift+点按","Shift+按一下","Shift+clic","Shift+clic","Shift+Klick","Shift+clic","Shift+clique"],
   "Shift-drag": ["Shift+ドラッグ","Shift+拖动","Shift+拖曳","Shift+arrastrar","Shift+glisser","Shift+Ziehen","Shift+trascina","Shift+arrastar"],
   "Slate": ["スレート","石板灰","石板灰","Pizarra","Ardoise","Schiefer","Ardesia","Ardósia"],

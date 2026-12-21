@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Shapes without text stay as they were ({n}).": "テキストのない図形はそのままです（{n}）。",
   "Change shape": "図形を変更",
   "Change shape…": "図形を変更…",
   "Find a shape…": "図形を検索…",

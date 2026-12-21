@@ -18817,7 +18817,9 @@ have it. Stacked on the command registry (#1224) and arrange (#1225).
   does not know is a newer build's and may not be a box: never changed. **A
   kind added later that has no box outline must have no `set` or be named in
   `NO_SWAP`.** Connectors are never candidates. Locked candidates are left and
-  counted (the person is told); a read-only drawing offers nothing.
+  counted (the person is told); a read-only drawing offers nothing. A shape
+  with no `text` does not become `text` (free text is only its words; the
+  editor never leaves an empty one behind): it is left and counted too.
 - **Commands, no new key:** `change-shape` ("Change shape…", palette and the
   top row of the submenu: opens the searchable kind picker,
   `draw/src/kindpicker.ts`) and `shape-<kind>` for every target (menu-only:

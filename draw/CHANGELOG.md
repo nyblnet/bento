@@ -123,9 +123,10 @@ The first slice: one person, one file, diagrams and a whiteboard.
   a kind from its group (each shown with its outline), or "Find a shape…" to
   search by name; the palette's "Change shape…" opens the same picker. It
   applies to every selected shape at once in one undo step, and keeps the
-  text, the colours, the size, the turn and the connectors, which now meet
-  the new outline. Frames are never changed, locked shapes are left as they
-  are (a note says how many), and a read-only drawing does not offer it.
+  text, the colours you chose, the size, the turn and the connectors, which
+  now meet the new outline. Frames are never changed, locked shapes are left
+  as they are, and so is a shape without words asked to become Text (a note
+  says how many); a read-only drawing does not offer it.
 - **Tool keys** follow Excalidraw where the letter was free: A also takes the
   connector, beside C and L. 1 and 2 still fit the page and the selection.
 - **Keys work from the first press.** The canvas has the focus as soon as

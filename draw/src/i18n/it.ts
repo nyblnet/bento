@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Shapes without text stay as they were ({n}).": "Le forme senza testo restano come erano ({n}).",
   "Change shape": "Cambia forma",
   "Change shape…": "Cambia forma…",
   "Find a shape…": "Cerca una forma…",

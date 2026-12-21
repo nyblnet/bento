@@ -116,7 +116,10 @@
 //      arrows walk, Escape changes nothing, and each gives the focus back to
 //      the canvas. A locked shape and a frame in the selection are left, and
 //      a note says so; a frame's menu has no Change shape; a read-only file
-//      offers none and its commands refuse.
+//      offers none and its commands refuse. A window made smaller (a phone's
+//      keyboard) keeps the picker open and on screen, and it still picks.
+//      Text on a shape without words leaves it a rectangle (never an
+//      invisible box), with no undo step, and a note says so.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -198,6 +201,9 @@
 //      do not give the focus back to `home` -> AM goes red (Escape). In swap.ts
 //      changeKind, change a locked shape too -> AM goes red (and so does
 //      test-draw-swap.ts).
+//      In kindpicker.ts, close on resize again -> AM goes red (the smaller
+//      window). In swap.ts, make blankForKind false -> AM goes red (Text) and
+//      so does test-draw-swap.ts.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -2480,6 +2486,7 @@ try {
         { id: 'pin', kind: 'edge', from: { el: 'a', side: 'right', x: 140, y: 40 }, to: { el: 'q', side: 'left', x: 300, y: 40 } },
         { id: 'ride', kind: 'edge', route: 'straight', from: { el: 'q', x: 370, y: 40 }, to: { x: 600, y: 220 } },
         R('L', 0, 260, { locked: true, text: 'Locked' }), { id: 'F', kind: 'frame', x: 600, y: 300, w: 300, h: 200, text: 'Frame' },
+        R('B', 200, 260),
       ])
       await p.waitForTimeout(100)
       await frames(p)
@@ -2606,6 +2613,43 @@ try {
       await frames(p)
       ok(await p.evaluate(() => !!document.querySelector('.d-ctx-root') && ![...document.querySelectorAll('.d-ctx-root .d-ctx-text')].some((x) => x.textContent === 'Change shape')), 'a frame\'s menu has no Change shape')
       await p.keyboard.press('Escape')
+
+      // a window that changes size (a phone's keyboard, called up by the
+      // field) moves the picker back on screen; it does not close it
+      await p.keyboard.press('Escape')
+      await p.evaluate(() => window.bento.select(['q']))
+      await frames(p)
+      await p.evaluate(() => window.bento.commands.run('change-shape'))
+      await frames(p)
+      await p.setViewportSize({ width: 1440, height: 380 })
+      await frames(p)
+      const shrunk = await p.evaluate(() => {
+        const w = document.querySelector('.d-kindpick .d-shapes')
+        if (!w) return null
+        const r = w.getBoundingClientRect()
+        return { focus: document.activeElement?.classList.contains('d-find'), inside: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, h: Math.round(r.height) }
+      })
+      ok(shrunk?.focus && shrunk.inside, `a smaller window keeps the picker open, inside it, with its field focused (${JSON.stringify(shrunk)})`)
+      await p.keyboard.type('hexag')
+      await p.keyboard.press('Enter')
+      await frames(p)
+      ok(await kindOf('q') === 'hexagon', 'and it still picks')
+      await p.setViewportSize({ width: 1440, height: 900 })
+      await frames(p)
+
+      // free text is only its words: a shape without any stays as it was
+      await p.evaluate(() => { document.querySelector('.d-toast').textContent = ''; window.bento.select([]) })
+      await frames(p)
+      const d2 = await depth()
+      const bm = await midOf(p, 'B')
+      await p.mouse.click(bm.x, bm.y, { button: 'right' })
+      await frames(p)
+      await openSub('Change shape')
+      await openSub('Whiteboard')
+      ok(await clickRow('shape-text'), 'Whiteboard › Text is a row for a shape without words')
+      const blankNote = await p.evaluate(() => { const n = document.querySelector('.d-toast'); return n.hidden ? '' : n.textContent })
+      ok(await kindOf('B') === 'rect' && await depth() === d2 && /without text.*\(1\)/.test(blankNote),
+        `it does not become an invisible text box: it stays a rectangle, no undo step, and a note says so (${blankNote})`)
 
       await p.keyboard.press('Escape')
     } catch (e) {

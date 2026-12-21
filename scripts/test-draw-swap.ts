@@ -14,7 +14,8 @@
 //      byte; every selected candidate changes, nothing else does.
 //   3. WHAT IS REFUSED. Frames, connectors, unknown kinds and locked items
 //      are left as they were; the locked ones are counted; a frame or an
-//      unknown kind is never a target.
+//      unknown kind is never a target. A shape without words does not become
+//      free text (an invisible box), and is counted.
 //   4. ONE UNDO STEP, through the store and through the command: undo gives
 //      the rectangle back. A read-only drawing offers nothing; a selection of
 //      locked shapes dims it and the menu says what it left.
@@ -70,7 +71,7 @@ H('2. only the kind changes')
   const p = pg(full, R('b', 300, 20), R('c', 600, 20))
   const before = J(p.shapes)
   const r = changeKind(p, S('a', 'b'), 'decision')
-  ok(J(r) === J({ changed: ['a', 'b'], locked: [] }), `both selected shapes change (${J(r)})`)
+  ok(J(r) === J({ changed: ['a', 'b'], locked: [], blank: [] }), `both selected shapes change (${J(r)})`)
   const want = JSON.parse(before) as Shape[]
   want[0].kind = 'decision'
   want[1].kind = 'decision'
@@ -93,7 +94,7 @@ H('3. what is refused')
   ok(!swappable(by(p, 'F')) && !swappable(by(p, 'I')) && !swappable(by(p, 'e')) && swappable(by(p, 'L')), 'frame, ink and connector are not swappable; locked is, and is then refused')
   ok(!canSwap(p, S('F', 'I', 'e')) && canSwap(p, S('L')) && !canSwapNow(p, S('L')) && canSwapNow(p, S('a', 'L')), 'applies to a locked box, but cannot run on locked boxes alone')
   const r = changeKind(p, S('a', 'L', 'F', 'I', 'e'), 'ellipse')
-  ok(J(r) === J({ changed: ['a'], locked: ['L'] }), `the shape changes, the locked one is counted (${J(r)})`)
+  ok(J(r) === J({ changed: ['a'], locked: ['L'], blank: [] }), `the shape changes, the locked one is counted (${J(r)})`)
   const after = JSON.parse(before) as Item[]
   after[0].kind = 'ellipse'
   ok(J(p.shapes) === J(after), 'the locked box, the frame, the ink and the connector are exactly as they were')
@@ -101,6 +102,12 @@ H('3. what is refused')
   ok(changeKind(q, S('a'), 'frame').changed.length === 0 && changeKind(q, S('a'), 'ink').changed.length === 0
     && changeKind(q, S('a'), 'edge').changed.length === 0 && changeKind(q, S('a'), 'constructor').changed.length === 0 && by(q, 'a').kind === 'rect',
   'a shape never becomes a frame, an unknown kind, a connector or a prototype name')
+  // free text is only its words: a shape with none would be an invisible box
+  const w = pg(R('a', 0, 0), R('b', 200, 0, { text: 'Hi' }), R('c', 400, 0, { text: '' }))
+  const rt = changeKind(w, S('a', 'b', 'c'), 'text')
+  ok(J(rt) === J({ changed: ['b'], locked: [], blank: ['a', 'c'] }) && by(w, 'a').kind === 'rect' && by(w, 'c').kind === 'rect' && by(w, 'b').kind === 'text',
+    `a shape with words becomes free text; one without stays as it was, and is counted (${J(rt)})`)
+  ok(changeKind(w, S('a'), 'sticky').changed.length === 1, 'and a shape without words may still become any box (a sticky note)')
 }
 
 /** A store and the command list, as test-draw-commands.ts builds them. */
@@ -144,6 +151,13 @@ H('4. one undo step')
   cmd('shape-ellipse').run()
   ok(by(store.page, 'b').kind === 'ellipse' && by(store.page, 'L').kind === 'rect' && ran.some((r) => /^toast .*\(1\)/.test(r)),
     `the locked one stays a rectangle, and a note says one was left (${J(ran)})`)
+  // a shape without words does not become free text, and the person is told
+  store.select(['a', 'b'])
+  ran.length = 0
+  cmd('shape-text').run()
+  ok(by(store.page, 'a').kind === 'text' && by(store.page, 'b').kind === 'ellipse' && ran.some((r) => /^toast Shapes without text .*\(1\)/.test(r)),
+    `Text: the shape with words becomes free text, the one without stays, and a note says so (${J(ran)})`)
+  store.undo()
   store.select(['L'])
   ok(cmd('change-shape').when!() && !applies(cmd('change-shape')) && !applies(cmd('shape-ellipse')), 'a locked shape alone: Change shape is shown, dimmed')
   store.select(['F'])

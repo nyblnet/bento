@@ -429,9 +429,13 @@ export function drawCommands(env: Env): Command[] {
       when: swapping, enabled: swapNow,
       checked: () => { const c = swapCandidates(page(), store.selection); return c.length > 0 && c.every((s) => s.kind === kind) },
       run: back(() => {
-        let locked = 0
-        store.change(() => { locked = changeKind(page(), store.selection, kind).locked.length })
-        if (locked) env.toast(t('Locked shapes stay as they were ({n}).', { n: String(locked) }))
+        let left = { locked: 0, blank: 0 }
+        store.change(() => { const r = changeKind(page(), store.selection, kind); left = { locked: r.locked.length, blank: r.blank.length } })
+        const note = [
+          left.locked ? t('Locked shapes stay as they were ({n}).', { n: String(left.locked) }) : '',
+          left.blank ? t('Shapes without text stay as they were ({n}).', { n: String(left.blank) }) : '',
+        ].filter(Boolean).join(' ')
+        if (note) env.toast(note)
       }),
     })
   }

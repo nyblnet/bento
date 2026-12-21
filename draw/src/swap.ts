@@ -63,18 +63,25 @@ export function swapCurrent(page: Page, sel: ReadonlySet<string>): string | null
   return c.length && c.every((s) => s.kind === c[0].kind) ? c[0].kind : null
 }
 
+/** Free text is only its words: a shape with none would become an invisible
+ *  box, which the editor never leaves behind (canvas.ts closeEditor), so it
+ *  does not become `text`. */
+export const blankForKind = (s: Shape, kind: string): boolean => kind === 'text' && !s.text
+
 /**
  * Make every selected, unlocked candidate a `kind`. Mutates the page; the
  * caller wraps it in store.change, so it is one undo step. `changed` lists
  * the ids whose kind changed, `locked` the candidates left alone because
- * they are locked. A kind that may not be swapped into changes nothing.
+ * they are locked, `blank` those left because they have no words to be free
+ * text. A kind that may not be swapped into changes nothing.
  */
-export function changeKind(page: Page, sel: ReadonlySet<string>, kind: string): { changed: string[]; locked: string[] } {
-  const out = { changed: [] as string[], locked: [] as string[] }
+export function changeKind(page: Page, sel: ReadonlySet<string>, kind: string): { changed: string[]; locked: string[]; blank: string[] } {
+  const out = { changed: [] as string[], locked: [] as string[], blank: [] as string[] }
   if (!swapKind(kind)) return out
   for (const s of swapCandidates(page, sel)) {
-    if (s.locked) { if (s.kind !== kind) out.locked.push(s.id); continue }
     if (s.kind === kind) continue
+    if (s.locked) { out.locked.push(s.id); continue }
+    if (blankForKind(s, kind)) { out.blank.push(s.id); continue }
     s.kind = kind
     out.changed.push(s.id)
   }
