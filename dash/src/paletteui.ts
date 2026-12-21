@@ -92,6 +92,20 @@ export function installPalette(host: PaletteHost): { open: () => void } {
   const open = (): void => {
     if (openBox) return
     shut()
+    // A CELL BEING EDITED IS COMMITTED FIRST, the way leaving it any other way
+    // commits it (grid.ts: `cell.onblur = () => finish(true)`). Not doing so
+    // left the palette stuck: focusing the field blurred the cell, the cell's
+    // commit handed focus back to the grid, and the field never had it — so
+    // typing went into the sheet behind a modal that no key could close. A
+    // commit the cell REFUSES (validation, a formula that does not parse)
+    // keeps the editor and its reason on screen, and the palette stays shut:
+    // the edit is the thing to finish first, as in Excel, whose dialogs do not
+    // open over a cell in Edit mode.
+    const editing = document.activeElement as HTMLElement | null
+    if (editing?.isContentEditable) {
+      editing.blur()
+      if ((document.activeElement as HTMLElement | null)?.isContentEditable) return
+    }
     const opener = document.activeElement as HTMLElement | null
     const overlay = document.createElement('div')
     overlay.className = 'dx-cmdk-overlay'
@@ -221,7 +235,14 @@ export function installPalette(host: PaletteHost): { open: () => void } {
     // event there stops nothing the browser does by default — typed letters
     // still land in the field.
     const trap = (e: KeyboardEvent): void => {
-      if (!box.contains(e.target as Node)) return
+      if (!box.contains(e.target as Node)) {
+        // Focus is somewhere it should not be while a modal is up. Never a
+        // trap with no exit: Esc and the toggle still close the box.
+        if (e.key === 'Escape' || keyToAction(e)?.kind === 'palette') {
+          e.preventDefault(); e.stopPropagation(); close(true)
+        }
+        return
+      }
       e.stopPropagation()
       if (e.isComposing || e.keyCode === 229) return    // Enter ends an IME composition
       if (keyToAction(e)?.kind === 'palette') { e.preventDefault(); close(true) }
@@ -242,6 +263,9 @@ export function installPalette(host: PaletteHost): { open: () => void } {
     openBox = { close }
     paint()
     input.focus()
+    // Belt and braces for the stuck-open case above: a dialog whose field could
+    // not take focus is a modal nobody can type into. Take it down at once.
+    if (document.activeElement !== input) close(false)
   }
 
   /** Shut the bar's dropdowns and the floating menus before the palette covers them. */
