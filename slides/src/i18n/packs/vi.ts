@@ -19,6 +19,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'Tiếng Việt'
 
 export const strings: Catalog = {
+  "Some text is still too long for its box": "Một phần văn bản vẫn quá dài so với khung của nó",
   "Slides from outline…": "Trang chiếu từ dàn ý…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Dán dàn ý hoặc Markdown: # tiêu đề, ## trang chiếu, - gạch đầu dòng. Mỗi đề mục thành một trang chiếu vừa với nội dung của nó. ⌘Z để hoàn tác.",
   "Paste an outline or Markdown here…": "Dán dàn ý hoặc Markdown vào đây…",

@@ -18,10 +18,12 @@ pre-1.0.
   a quote slide, and `Notes:` the speaker notes. Nothing is sent anywhere and
   no account is needed: the same text always gives the same slides. Text that
   would not fit is made a little smaller, and a list that is still too long
-  carries on to a next slide with the same title, so nothing runs off a
-  slide. Pasting an outline after clicking in the slide list does the same;
-  pasted onto the slide it is a text box, as before. The new slides go in
-  after the current one, and ⌘Z takes them all back in one step. Files made
+  carries on to a next slide with the same title, even for a very long
+  paste. A title too long for its slide is shortened with "…", and its full
+  text goes to the speaker notes. If some text still cannot fit (one line
+  longer than a whole slide), Bento says so. Pasting an outline after
+  clicking in the slide list does the same; pasted onto the slide it is a
+  text box, as before. The new slides go in after the current one, and ⌘Z takes them all back in one step. Files made
   this way open in older versions of Bento unchanged.
 
 ## [1.3.2] — 2026-12-10

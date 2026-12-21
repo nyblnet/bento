@@ -31,7 +31,7 @@ async function fontsSettled(ms = 1500): Promise<void> {
  * its states, so a parent is never parted from them). One commit = one undo
  * step. Null when there is nothing to add or the deck is read-only.
  */
-export async function addOutlineSlides(store: Store, text: string): Promise<{ at: number; n: number } | null> {
+export async function addOutlineSlides(store: Store, text: string): Promise<{ at: number; n: number; overflowing: number } | null> {
   if (store.readOnly) return null
   const outline = parseOutline(text)
   if (!outline.length) return null
@@ -40,7 +40,7 @@ export async function addOutlineSlides(store: Store, text: string): Promise<{ at
   if (!built.length) return null
   await fontsSettled()
   if (store.readOnly) return null // the deck went read-only while fonts loaded
-  const { slides } = fitSlides(
+  const { slides, overflowing } = fitSlides(
     built,
     (els) => measureElements(els, store.doc).map((m) => m.overflow ?? 0),
     () => uid('slide'),
@@ -49,7 +49,7 @@ export async function addOutlineSlides(store: Store, text: string): Promise<{ at
   const unit = unitOf(all, parentOf(all, store.currentIndex))
   const at = (unit.length ? Math.max(...unit) : store.currentIndex) + 1
   store.commit(() => { store.doc.slides.splice(at, 0, ...(slides as Slide[])) }, 'slides')
-  return { at, n: slides.length }
+  return { at, n: slides.length, overflowing }
 }
 
 /**

@@ -13,6 +13,7 @@ import type { Catalog } from '../../i18n'
 export const label = '한국어'
 
 export const strings: Catalog = {
+  "Some text is still too long for its box": "일부 텍스트가 아직 상자에 비해 너무 깁니다",
   "Slides from outline…": "개요에서 슬라이드 만들기…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "개요나 Markdown을 붙여 넣으세요: # 제목, ## 슬라이드, - 글머리 기호. 제목마다 텍스트가 들어맞는 슬라이드가 됩니다. ⌘Z로 실행 취소.",
   "Paste an outline or Markdown here…": "여기에 개요나 Markdown을 붙여 넣으세요…",

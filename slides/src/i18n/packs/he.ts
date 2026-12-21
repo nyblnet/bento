@@ -22,6 +22,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'עברית'
 
 export const strings: Catalog = {
+  "Some text is still too long for its box": "חלק מהטקסט עדיין ארוך מדי לתיבה שלו",
   "Slides from outline…": "שקופיות מתוך מתאר…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "הדביקו מתאר או Markdown: ‏# כותרת, ‏## שקופית, ‏- תבליטים. כל כותרת הופכת לשקופית שהטקסט שלה נכנס בה. ⌘Z מבטל את הפעולה.",
   "Paste an outline or Markdown here…": "הדביקו כאן מתאר או Markdown…",

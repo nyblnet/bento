@@ -29,6 +29,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'Українська'
 
 export const strings: Catalog = {
+  "Some text is still too long for its box": "Частина тексту все ще не вміщується у свою рамку",
   "Slides from outline…": "Слайди зі структури…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Вставте структуру або Markdown: # заголовок, ## слайд, - маркери. Кожен заголовок стає слайдом, на якому вміщується його текст. ⌘Z скасовує.",
   "Paste an outline or Markdown here…": "Вставте сюди структуру або Markdown…",

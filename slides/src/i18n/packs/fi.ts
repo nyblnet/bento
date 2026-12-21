@@ -26,6 +26,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'Suomi'
 
 export const strings: Catalog = {
+  "Some text is still too long for its box": "Osa tekstistä on yhä liian pitkä ruutuunsa",
   "Slides from outline…": "Diat jäsennyksestä…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Liitä jäsennys tai Markdown: # otsikko, ## dia, - luettelomerkit. Jokaisesta otsikosta tulee dia, johon sen teksti mahtuu. ⌘Z kumoaa.",
   "Paste an outline or Markdown here…": "Liitä jäsennys tai Markdown tähän…",

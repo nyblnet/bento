@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Some text is still too long for its box": "一部のテキストがまだボックスに収まりません",
   "Slides from outline…": "アウトラインからスライドを作成…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "アウトラインまたは Markdown を貼り付けます: # タイトル、## スライド、- 箇条書き。見出しごとに、テキストが収まるスライドになります。⌘Z で元に戻せます。",
   "Paste an outline or Markdown here…": "アウトラインまたは Markdown をここに貼り付け…",

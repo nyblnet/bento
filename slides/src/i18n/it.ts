@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Some text is still too long for its box": "Parte del testo è ancora troppo lunga per la sua casella",
   "Slides from outline…": "Diapositive da una scaletta…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Incolla una scaletta o del Markdown: # titolo, ## diapositiva, - elenchi puntati. Ogni intestazione diventa una diapositiva in cui il testo sta. ⌘Z annulla.",
   "Paste an outline or Markdown here…": "Incolla qui una scaletta o del Markdown…",

@@ -73,7 +73,7 @@ export const ENTRIES = [
   { rig: 'test-form-password-browser.mjs', tier: 'full', why: 'a browser rig beyond form\'s one headless load: the password gate, encrypted saves and the plain form copy, with two 3 s waits on the recovery snapshot (9 s)' },
 
   { rig: 'test-slides-brand-browser.mjs', tier: 'full', why: 'about 33 s here: fourteen page loads (old files with markup or a malformed brand, sync ops, light and dark, save and reopen) and the inspector driven through the file picker. The rules themselves are in test-slides-brand.ts (fast)' },
-  { rig: 'test-slides-outline-browser.mjs', tier: 'full', why: 'about 11 s here: two page loads (an editable deck and a reader copy), the dialog driven through ⌘K, the File menu and ⌘Enter, and every new slide visited for its rendered geometry. The grammar, build and fit are fast rows in test-slides-outline.ts' },
+  { rig: 'test-slides-outline-browser.mjs', tier: 'full', why: 'about 12 s here: two page loads (an editable deck and a reader copy), the dialog driven through ⌘K, the File menu and ⌘Enter, and every new slide visited for its rendered geometry, plus three timed long pastes. The grammar, build and fit are fast rows in test-slides-outline.ts' },
   { rig: 'test-mail-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for mail, its only one: starts the built shell and opens a hostile message' },
   { rig: 'test-mail-reader-browser.mjs', tier: 'full', why: 'every reader row, on two engines; it took 7 s on CI with fewer rows' },
   { rig: 'test-mail-calendar-browser.mjs', tier: 'full', why: 'the calendar view driven by hand: about 8 s here (including any wait for a test slot), and only a calendar change reaches what it guards' },

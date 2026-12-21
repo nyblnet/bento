@@ -19,7 +19,12 @@
 //   5. Text with no slides in it: the button says so, the dialog stays open,
 //      the deck is unchanged.
 //   6. ⌘/Ctrl+Enter applies from the field; the File menu has the row.
-//   7. A read-only (reader) copy: no command, no File menu row, and a paste
+//   7. A long paste stays fast and fitted: 400 bullets under one heading
+//      land within a time bound (the split's measuring was cubic: 10 s for
+//      this, 93 s for 800), with no text-overflow; a title too long even at
+//      its floor is cut with … (no overflow, its text in the notes); a single
+//      line too long for an empty slide is reported in the toast.
+//   8. A read-only (reader) copy: no command, no File menu row, and a paste
 //      into its slide list adds nothing.
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -188,7 +193,39 @@ try {
   await p.waitForTimeout(150)
   ok(!(await p.$('.bkd-card')) && (await ids()).length === n1, 'Escape closes it, nothing added')
 
-  console.log('\n7. a read-only deck\n')
+  console.log('\n7. a long paste\n')
+  const pasteTimed = async (text) => {
+    await thumb(0)
+    const n = (await ids()).length
+    const t0 = Date.now()
+    await p.evaluate((text) => {
+      const dt = new DataTransfer(); dt.setData('text/plain', text)
+      document.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }))
+    }, text)
+    await p.waitForFunction((n) => window.bento.doc.slides.length > n, n, { timeout: 60000 })
+    const ms = Date.now() - t0
+    await p.waitForTimeout(200)
+    const now = await ids()
+    const added = now.slice(1, 1 + now.length - n)
+    const toast = await p.evaluate(() => [...document.querySelectorAll('.ed-toast')].map((x) => x.textContent).join(' | '))
+    const overflow = await p.evaluate((added) => window.bento.validate().findings.filter((f) => added.includes(f.slide) && f.code === 'text-overflow').length, added)
+    return { ms, added, toast, overflow }
+  }
+  const big = await pasteTimed('## Huge\n' + Array.from({ length: 400 }, (_, i) => `- item ${i} with some words`).join('\n'))
+  ok(big.ms < 4000, `400 bullets under one heading are fitted in ${big.ms} ms (bound 4000; it was ~10 s)`)
+  ok(big.added.length >= 10 && big.overflow === 0 && !/too long/.test(big.toast), `${big.added.length} slides, none overflowing, no warning ("${big.toast}")`)
+  await p.keyboard.press(`${MOD}+z`); await p.waitForTimeout(300)
+  const titleText = 'Supercalifragilisticexpialidocious '.repeat(12).trim()
+  const lt = await pasteTimed('## ' + titleText + '\n- ' + 'word '.repeat(60))
+  const ltSlide = await p.evaluate((id) => window.bento.doc.slides.find((s) => s.id === id), lt.added[0])
+  const ltTitle = ltSlide.elements.find((e) => e.id === 'ltc-title')?.html ?? ''
+  ok(lt.overflow === 0 && ltTitle.endsWith('…') && ltSlide.notes.includes(titleText), `a title too long at its floor is cut with …, nothing overflows, its text is in the notes (${lt.overflow} overflowing)`)
+  await p.keyboard.press(`${MOD}+z`); await p.waitForTimeout(300)
+  const one = await pasteTimed('## One line\n' + 'word '.repeat(1500))
+  ok(/too long/.test(one.toast), `a line too long for an empty slide is reported ("${one.toast}")`)
+  await p.keyboard.press(`${MOD}+z`); await p.waitForTimeout(300)
+
+  console.log('\n8. a read-only deck\n')
   const doc = await p.evaluate(() => { const d = JSON.parse(JSON.stringify(window.bento.doc)); d.collab = { role: 'reader', on: false }; return d })
   const shell = readFileSync(SHELL, 'utf8')
   const open = '<script type="application/bento+json" id="bento-doc">'

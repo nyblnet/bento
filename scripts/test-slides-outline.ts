@@ -12,7 +12,9 @@
 //     fenced `# x` or `---` stays body text; Notes:/??? go to the speaker
 //     notes and nowhere else; a `>` body with `— Name` is a quote slide; CRLF
 //     and tabs; the 300-slide cap; front matter; the paste detector's
-//     negatives (a sentence, a #hashtag, JSON).
+//     negatives (a sentence, a #hashtag, JSON, a code comment, a script).
+//     Its edges: `Note:` (singular) stays on the slide, `– Name` attributes
+//     a quote, a setext `===` is a heading, outline mode drops images.
 //   - The build: layout element ids (so slides morph), deterministic output
 //     for a counter id source, nothing dropped by the untrusted gate (and the
 //     gate is a fixed point), markup escaped, {{page}} kept raw, RTL text
@@ -20,7 +22,12 @@
 //   - The fit, with a fake measurer: a slightly long body shrinks and stays
 //     at or above its floor; a 40-bullet body splits onto continuation slides
 //     whose lines concatenate to the original, with the same element ids and
-//     title; a long title shrinks and is never split.
+//     title; a long title shrinks and is never split, and one too long even
+//     at its floor is cut at a word with `…`, its full text in the notes.
+//     A 2000-bullet body: every part fits, no bullet lost, the measuring
+//     bounded per slide (it was cubic), and the gate's 64 KB html limit
+//     never reached. Past the continuation cap, and for one line too long
+//     for an empty slide, the result says `overflowing` (the editor tells).
 //   - The insertion point the editor uses keeps a parent with its states.
 
 import { readFileSync } from 'node:fs'
@@ -28,7 +35,7 @@ import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import {
   parseOutline, looksLikeOutline, outlineToSlides, fitSlides, fitFloor, OUTLINE_LIMITS, OUTLINE_LAYOUT,
-  type OverflowFn,
+  truncateHtml, htmlToPlain, type OverflowFn,
 } from '../slides/src/outline.ts'
 import { newDoc, type Slide, type TextElement } from '../slides/src/model.ts'
 import { sanitizeSlide, withDropReport } from '../slides/src/untrusted.ts'
@@ -99,6 +106,21 @@ ok(!looksLikeOutline('hello\nworld\nagain'), 'flush lines with nothing indented 
 ok(!looksLikeOutline('#hashtag'), 'a #hashtag is not')
 ok(!looksLikeOutline('{"__bento":"clip","kind":"slides","slides":[]}'), 'a JSON clip is not')
 ok(!looksLikeOutline('```\n# code comment\n```'), 'a heading inside a fence is not')
+ok(!looksLikeOutline('# TODO fix this\nx = 1'), 'a code comment over a line of code is not')
+ok(!looksLikeOutline('#!/bin/bash\n# install\nnpm ci'), 'a shell script is not')
+ok(looksLikeOutline('# Plan\n- one\n- two'), 'a # heading over bullets still is')
+
+console.log('\nthe grammar\'s edges\n')
+const noteSing = parseOutline('## Pricing\n- Plans start at $5\nNote: prices exclude VAT\n- Enterprise on request')
+ok(noteSing[0].body.join('|') === '- Plans start at $5|Note: prices exclude VAT|- Enterprise on request' && !noteSing[0].notes,
+  `a "Note:" line (singular) stays on the slide (${noteSing[0].body.join('|')})`)
+const enQuote = parseOutline('## Q\n> Simplicity is the ultimate sophistication\n– Leonardo')
+ok(enQuote[0].kind === 'quote' && enQuote[0].attribution === '— Leonardo', `an en-dash attribution makes a quote slide (${enQuote[0].kind})`)
+const setext = parseOutline('Deck\n=====\nA subtitle\n\n## One\n- a')
+ok(setext.length === 2 && setext[0].kind === 'title' && setext[0].title === 'Deck' && setext[0].subtitle === 'A subtitle',
+  `a setext === underline is a # heading (${setext.map((x) => x.kind + ':' + x.title).join(' ')})`)
+const pptImg = parseOutline('Intro\n  - point\n![logo](http://x/y.png)\n  - more')
+ok(!JSON.stringify(pptImg).includes('!['), 'outline mode leaves image-only lines out too')
 
 console.log('\nbuild\n')
 const built = build(deckMd)
@@ -171,6 +193,39 @@ const f3 = fitSlides(bigTitle, fake, fitId)
 const t3 = text(f3.slides[0], 'ltc-title')!
 ok(f3.slides.length === 1 && t3.html === t0.html, 'a long title is never split')
 ok(t3.fontSize < t0.fontSize && t3.fontSize >= fitFloor(t0), `it shrinks to its floor at most (${t0.fontSize} → ${t3.fontSize})`)
+ok(truncateHtml('<b>one two</b> three', 1) === '<b>one…</b>' && truncateHtml('a <a href="https://x.y/">b c</a> d', 2) === 'a <a href="https://x.y/">b…</a>',
+  'truncateHtml cuts at a word and closes what it opened')
+ok(htmlToPlain('A &amp; B<br><b>C</b>&nbsp;D') === 'A & B\nC D', 'htmlToPlain: tags out, entities decoded')
+
+const hugeTitleText = 'A very long title that keeps going '.repeat(20).trim()
+const hugeTitle = build('## ' + hugeTitleText + '\n- x\nNotes: said aloud')
+const f4 = fitSlides(hugeTitle, fake, fitId)
+const t4 = text(f4.slides[0], 'ltc-title')!
+ok(fake([t4])[0] <= 1 && t4.html.endsWith('…') && t4.fontSize === fitFloor(text(hugeTitle[0], 'ltc-title')!),
+  `a title too long at its floor is cut with … so it fits (${t4.html.length} of ${hugeTitleText.length} chars)`)
+ok(f4.slides[0].notes === 'said aloud\n\n' + hugeTitleText && f4.truncated === 1 && f4.overflowing === 0, 'its full text goes to the speaker notes, after the notes it had')
+
+// a long body: the split measures a bounded number of boxes per part,
+// however long the body (measuring every prefix was cubic and froze the tab)
+let measured = 0
+const counting: OverflowFn = (els) => { measured += els.length; return fake(els) }
+const many = Array.from({ length: 2000 }, (_, i) => `- item ${i} with some words`)
+const manyBuilt = build('## Many\n' + many.join('\n'))
+const f5 = fitSlides(manyBuilt, counting, fitId)
+const parts5 = f5.slides.map((s) => text(s, 'ltc-body')!)
+ok(parts5.every((b) => fake([b])[0] <= 1) && f5.overflowing === 0, `2000 bullets: every part fits (${f5.slides.length} slides)`)
+ok(parts5.map((b) => b.html).join('<br>').split('<br>').length === 2000, 'and every bullet is on exactly one of them')
+ok(measured <= 12 * f5.slides.length, `the measuring is bounded: ${measured} boxes for ${f5.slides.length} slides`)
+const gate5 = withDropReport(() => manyBuilt.map((s) => sanitizeSlide(s)))
+ok(manyBuilt.length > 1 && gate5.dropped.length === 0, `a body past the gate's 64 KB html limit is built in parts, so the gate drops nothing (${manyBuilt.length} parts)`)
+
+const tiny = Array.from({ length: 3000 }, () => '- a')
+const f6 = fitSlides(build('## Tiny\n' + tiny.join('\n')), fake, fitId)
+ok(f6.overflowing > 0 && f6.slides.map((s) => text(s, 'ltc-body')!.html).join('<br>').split('<br>').length === 3000,
+  `past ${OUTLINE_LIMITS.splitsPerSlide} continuations the rest stays on the last one, counted as overflowing (${f6.overflowing}), no line lost`)
+const oneLine = fitSlides(build('## One line\n' + 'word '.repeat(1200)), fake, fitId)
+ok(oneLine.overflowing > 0, `a single line too long for an empty slide is counted as overflowing (${oneLine.overflowing})`)
+
 const mixedFit = fitSlides([...build(deckMd), ...long], fake, fitId)
 ok(mixedFit.slides.slice(0, 5).map((s) => s.id).join() === 's1,s2,s3,s4,s5' && mixedFit.slides.length === 5 + f2.slides.length, 'continuations go right after their own slide')
 

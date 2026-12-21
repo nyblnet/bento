@@ -45,6 +45,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'Türkmen'
 
 export const strings: Catalog = {
+  "Some text is still too long for its box": "Tekstiň bir bölegi henizem öz gutusy üçin gaty uzyn",
   "Slides from outline…": "Meýilnamadan slaýdlar…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Meýilnamany ýa-da Markdown-y goýuň: # sözbaşy, ## slaýd, - bellikler. Her sözbaşy teksti sygýan slaýda öwrülýär. ⌘Z yzyna gaýtarýar.",
   "Paste an outline or Markdown here…": "Meýilnamany ýa-da Markdown-y şu ýere goýuň…",

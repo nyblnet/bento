@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Some text is still too long for its box": "部分文字仍然太长，超出了文本框",
   "Slides from outline…": "从大纲生成幻灯片…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "粘贴大纲或 Markdown：# 标题，## 幻灯片，- 项目符号。每个标题生成一张能容纳其文字的幻灯片。⌘Z 可撤销。",
   "Paste an outline or Markdown here…": "在此粘贴大纲或 Markdown…",

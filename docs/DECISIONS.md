@@ -18684,7 +18684,10 @@ and its mutant rig.
   H = the shallowest heading level; with H+1 present, H is the title slide (first) or a section divider (later)
   and H+1 a content slide; otherwise every H is content; deeper headings are bold body lines. `---`/`***`/`___`
   end a slide; no headings and no separators means PowerPoint outline mode (flush = title, indented = bullet).
-  Fences are verbatim; `Notes:`/`???` start speaker notes; a `>`-only body is a quote slide. Image-only lines are
+  Fences are verbatim; `Notes:`/`Speaker notes:`/`???` start speaker notes (`Note:`, singular, is ordinary slide
+  text: it is too common inside content to steal the rest of a body); a `>`-only body is a quote slide, `— Name` or
+  `– Name` attributing it (an en dash is not a bullet). A setext `===` underline is a `#` heading; a `---`
+  underline is NOT a setext heading but a slide break, as decks mean it. Image-only lines are
   dropped, never fetched. Other tools that turn text into slides (an outline pane, an agent path) should parse
   with `parseOutline`, not a second grammar.
 - **Built through compact.ts** (`layout` + `role` + `md`, then the untrusted gate), so element ids are the
@@ -18692,3 +18695,6 @@ and its mutant rig.
   code, table and image blocks (phase 2) must be built directly with deterministic ids, not through it.
 - **No autofit field.** Fit writes ordinary `fontSize` values and continuation slides; the format is unchanged,
   so older builds open these decks exactly. A live, re-fitting text box would be a format change of its own.
+  Text other than a body (a title, a quote) still too long at its floor is cut at a word with `…`, its full text
+  appended to the speaker notes; nothing over the untrusted gate's 64 KB html/notes limit is ever built (a body
+  goes over several slides in 8 000-character parts), because the gate drops such a field whole.

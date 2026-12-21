@@ -354,8 +354,13 @@ anim, charts, i18n, sync), shared by every app.
   slides morph. Fit is measured BEFORE the one `'slides'` commit (fonts.ready
   raced 1.5 s) with measure.ts — the instrument validate()'s `text-overflow`
   uses: shrink 8% steps to a floor, then split the body onto continuation
-  slides. compact.ts's layOut stacks TEXT donors only — code/table/image
-  blocks must bypass it. A paste makes slides only after a click in the
+  slides; a title still too long is cut with `…` (full text to the notes).
+  The split measures only prefixes that COULD fit (a box holds at most
+  h / (size × lineHeight) lines), around the last part's length first —
+  measuring every prefix of the remainder was cubic (800 bullets froze the
+  tab 93 s). Keep html under the gate's 64 KB (it drops the field whole):
+  bodies are built in 8 000-character parts. compact.ts's layOut stacks
+  TEXT donors only — code/table/image blocks must bypass it. A paste makes slides only after a click in the
   slide list (`inSlideList`: the thumbnails are not focusable) and only when
   `looksLikeOutline` says so; on the canvas the same text is a text box.
 - **Comments**: `Slide.comments` threads (author/at/text/replies/resolved) —
