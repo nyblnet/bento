@@ -41,6 +41,13 @@ export interface Fix {
   from: number;
   to: number;
   text: string;
+  /**
+   * The text the fix replaces, as it was when linted (set on BLOCK findings,
+   * in model terms). Applying checks it first: a peer's edit, or anything
+   * that lands between lint and click, can move the words under stale
+   * offsets, and splicing there would delete the wrong text.
+   */
+  was?: string;
 }
 
 export interface Finding {
@@ -489,7 +496,8 @@ export function lintBlock(b: Block, lang = 'en', kinds: ReadonlySet<FindingKind>
     const g: Finding = { ...f, from, to };
     delete g.fix;
     if (f.fix && contiguous(f.fix.from, f.fix.to)) {
-      g.fix = { from: toModel(f.fix.from), to: f.fix.to === f.fix.from ? toModel(f.fix.from) : endModel(f.fix.to), text: f.fix.text };
+      const from = toModel(f.fix.from), to = f.fix.to === f.fix.from ? from : endModel(f.fix.to);
+      g.fix = { from, to, text: f.fix.text, was: b.text.slice(from, to) };
     }
     out.push(g);
   }

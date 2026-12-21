@@ -128,6 +128,24 @@ try {
   const undone = await p.evaluate(() => window.bento.doc.body.find((b) => b.id === 'sc1').text)
   ok(undone === TEXT, 'one undo restores it exactly')
 
+  // ── a stale fix is refused: the words moved under the painted offsets
+  //    (a peer's edit, landing inside the repaint debounce)
+  const stale = await p.evaluate(() => {
+    const sc = window.__bentoStyleCheck
+    sc.paintNow()
+    const rows = sc.findings().filter((f) => f.block === 'sc1')
+    const i = rows.findIndex((f) => f.kind === 'filler')
+    // shift the paragraph by a few characters, as a remote edit would, and
+    // apply BEFORE the debounced repaint can refresh the findings
+    window.bento.store.commit((d) => { const b = d.body.find((x) => x.id === 'sc1'); b.text = 'Now: ' + b.text })
+    const before = window.bento.doc.body.find((x) => x.id === 'sc1').text
+    const applied = sc.apply('sc1', i)
+    return { applied, same: window.bento.doc.body.find((x) => x.id === 'sc1').text === before }
+  })
+  ok(!stale.applied && stale.same, 'a fix whose words have moved since linting is refused, and the text is untouched')
+  await p.keyboard.press('Control+z')
+  await p.waitForTimeout(300)
+
   // ── a tracked document records the fix as a tracked change
   await p.evaluate(() => {
     const d = structuredClone(window.bento.doc)

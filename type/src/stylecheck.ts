@@ -174,12 +174,17 @@ export function applyFix(ctx: FeatureContext, blockId: string, f: Finding): bool
     if (i < 0) return;
     const prev = d.body[i];
     if (fix.to > prev.text.length || fix.from < 0 || fix.from > fix.to) return;
+    // The words under the offsets must still be the words that were linted.
+    // If anything moved them since (a peer's edit inside the repaint debounce,
+    // a scripted apply), do nothing: the repaint below shows fresh findings.
+    if (fix.was === undefined || prev.text.slice(fix.from, fix.to) !== fix.was) return;
     const next = spliceText(prev, fix.from, fix.to - fix.from, fix.text);
     d.body[i] = tracking(d) ? trackEdit(prev, next, knownAuthor() || 'Anonymous', new Date().toISOString()) : next;
     done = true;
   }, { scope: { block: blockId } });
   ctx.store.breakRun();
   if (done) { ctx.editor.render(); ctx.refresh(); }
+  else paint();
   return done;
 }
 

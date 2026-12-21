@@ -118,6 +118,8 @@ H('on a block: tracked deletions, code, math');
   const b2: Block = { id: 'b', kind: 'para', text: 'old text. It is very good.', marks: [{ t: 'del', from: 0, to: 10, by: 'x', at: '' }] };
   const f2 = lintBlock(b2).find(x => x.kind === 'filler')!;
   ok(b2.text.slice(f2.from, f2.to) === 'very' && !!f2.fix, 'offsets after a deletion are shifted back to the model');
+  ok(f2.fix!.was === b2.text.slice(f2.fix!.from, f2.fix!.to) && f2.fix!.was === 'very ',
+     'a block fix records the model text it replaces, so a stale fix can be refused');
   const after = spliceText(b2, f2.fix!.from, f2.fix!.to - f2.fix!.from, f2.fix!.text);
   ok(after.text === 'old text. It is good.' && after.marks?.[0].to === 10, 'the fix applies to the model and the deletion mark is untouched');
   ok(lintBlock({ id: 'c', kind: 'para', text: 'if very then', marks: [{ t: 'code', from: 0, to: 12 }] }).length === 0, 'nothing inside code');
