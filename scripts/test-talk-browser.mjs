@@ -138,11 +138,13 @@
 //  19. The undo toast is seen where the delete was made: on a phone, over the
 //      full-screen thread pane a reply was deleted from (its Undo is the
 //      topmost element and a tap on it works); and clear of the "N new ↓"
-//      pill, which sits in the same spot, when both are up.
+//      pill, which sits in the same spot, when both are up. And Ctrl+Z is
+//      the Z key on a layout without Latin letters too.
 // Mutation for 19, by hand: drop the toast's z-index back to 20 → "on top of
 // the pane" and "a tap on its Undo there" go red; drop the
 // `.tk-newpill:not([hidden]) ~ .tk-toast` rule → "stands clear of it" goes
-// red (2026-12-21, both at once: exactly those 3 rows).
+// red (2026-12-21, both at once: exactly those 3 rows). Matching e.key alone
+// in undotoast.ts → the Cyrillic row goes red.
 
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
@@ -1804,6 +1806,11 @@ try {
       return { pill: true, toast: true, overlap: !(a.bottom <= b.top || b.bottom <= a.top || a.right <= b.left || b.right <= a.left) }
     })
     ok(boxes.pill && boxes.toast && boxes.overlap === false, `with "N new ↓" up, the toast stands clear of it (${JSON.stringify(boxes)})`)
+    // a layout without Latin letters: Ctrl + the key in Z's place is still its Undo
+    await A.evaluate(() => { document.activeElement?.blur?.(); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'я', code: 'KeyZ', ctrlKey: true, bubbles: true, cancelable: true })) })
+    await A.waitForFunction((id) => window.bento.doc.channels[0].messages.some((m) => m.id === id), mine, { timeout: 3000 }).catch(() => {})
+    ok(await A.evaluate((id) => window.bento.doc.channels[0].messages.some((m) => m.id === id), mine) && (await A.$$('.tk-toast')).length === 0,
+      'on a Cyrillic layout (key я, code KeyZ), Ctrl+Z still undoes the delete')
     ok(perrors.length === 0, `and no page error on the way (${JSON.stringify(perrors)})`)
     await wc.close()
   }

@@ -50,7 +50,10 @@ export class MessageUndo {
     this.mount = mount
     this.status = status
     document.addEventListener('keydown', (e) => {
-      if (!this.held || e.defaultPrevented || e.altKey || e.shiftKey || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z') return
+      // the Z key by its letter, or by its place where the layout has no
+      // Latin letters (Cyrillic, Greek…: e.key is 'я', e.code is still KeyZ)
+      const z = e.key.toLowerCase() === 'z' || (!/^[a-z]$/i.test(e.key) && e.code === 'KeyZ')
+      if (!this.held || e.defaultPrevented || e.altKey || e.shiftKey || !(e.metaKey || e.ctrlKey) || !z) return
       const on = e.target as HTMLElement | null
       if (on?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return
       if (document.querySelector('.bkd-overlay')) return
