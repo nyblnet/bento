@@ -216,7 +216,11 @@ try {
     ok(!(await events()).some((e) => e.title === 'Offsite'), 'and closing it adds nothing')
   } catch (e) {
     ok(false, `quick add: ${String(e.message).split('\n')[0]}`)
-    for (let i = 0; i < 3; i++) await p.keyboard.press('Escape')
+    for (let i = 0; i < 3; i++) {
+      await p.keyboard.press('Escape')
+      // a written message asks before it is thrown away
+      if (await p.locator('.mv-dialog button', { hasText: 'Discard' }).count()) await p.locator('.mv-dialog button', { hasText: 'Discard' }).last().click()
+    }
     await p.evaluate(() => window.bento.show('calendar'))
   }
 
@@ -256,7 +260,11 @@ try {
     await p.evaluate(() => window.bento.show('calendar'))
   } catch (e) {
     ok(false, `insert availability: ${String(e.message).split('\n')[0]}`)
-    for (let i = 0; i < 3; i++) await p.keyboard.press('Escape')
+    for (let i = 0; i < 3; i++) {
+      await p.keyboard.press('Escape')
+      // a written message asks before it is thrown away
+      if (await p.locator('.mv-dialog button', { hasText: 'Discard' }).count()) await p.locator('.mv-dialog button', { hasText: 'Discard' }).last().click()
+    }
     await p.evaluate(() => window.bento.show('calendar'))
   }
 
