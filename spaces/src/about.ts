@@ -567,14 +567,12 @@ function shortStamp(iso: string): string {
 }
 
 /**
- * Every page as one Markdown file.
- *
- * The renderer already emits semantic tags, so the mapping is direct — which
- * is the payoff for having refused divs-with-classes in the first place.
+ * What the Markdown exporter asks the document — the one answer, shared by
+ * the download (below) and a copied range of blocks (clipboard.ts), so a
+ * board copied out says exactly what the same board downloaded says.
  */
-export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
-  const out: string[] = []
-  const ctx: MdCtx = {
+export function markdownContext(store: Store): MdCtx {
+  return {
     titleOf: (id) => store.index.page.get(id)?.title,
     // THE SAME converter every other block's text goes through, handed to the
     // one type whose text is not a single string. A table with its own inline
@@ -630,6 +628,17 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
       }))
     },
   }
+}
+
+/**
+ * Every page as one Markdown file.
+ *
+ * The renderer already emits semantic tags, so the mapping is direct — which
+ * is the payoff for having refused divs-with-classes in the first place.
+ */
+export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
+  const out: string[] = []
+  const ctx = markdownContext(store)
   // ONE traversal, store.tree() — not a second walk over index.children.
   // That second walk is how a page-tree CYCLE dropped pages out of the export
   // while they sat in the file: neither page is reachable from the root, so
