@@ -16,6 +16,23 @@ status is the authority. The first published version will say so here.
 
 The version that came out of watching somebody use 0.2.0.
 
+- **A chart in a cell: `=SPARKLINE(data, [options])`.** Google Sheets'
+  function, with its options: `charttype` line (default), column, winloss or
+  bar; `color`, `negcolor`, `highcolor`, `lowcolor`, `firstcolor`,
+  `lastcolor`, `color1`/`color2` (bar), `axis`/`axiscolor`, `linewidth`,
+  `ymin`/`ymax`, `max` (bar), `empty` ("zero"/"ignore"), `nan`
+  ("convert"/"ignore") and `rtl`. Options are written as Sheets writes them —
+  `{"charttype","column";"color","red"}` — or as a two-column range of names
+  and values. The cell's value is blank, so a formula reading it, a CSV and a
+  copy see an empty cell. The drawing follows the theme until a colour is
+  given, and a colour that is not a colour (a `url()`, a quote) is ignored.
+  It draws on spreadsheet sheets; nested inside another function (`IF(…,
+  SPARKLINE(…))`) it is blank. Excel has no SPARKLINE: an xlsx export keeps
+  the formula text, with no value, and says so.
+- **Array constants: `={1,2;3,4}`.** Excel's constant syntax — `,` between
+  columns, `;` between rows, constants only — spills on a spreadsheet and
+  works inside any function: `=SUM({1,2,3})` is 6.
+
 - **Pivot tables have a field editor, and open like any sheet.** Click a
   pivot's tab and it shows where the grid was, with its fields in the
   properties panel: drag a column (or pick it) into Rows, Columns, Values or
