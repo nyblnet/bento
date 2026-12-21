@@ -91,8 +91,10 @@ const state = (p) => p.evaluate(() => {
 
 async function palette(p, query, chord = 'Control+k') {
   await p.keyboard.press(chord)
-  await p.waitForSelector('.dx-cmdk', { timeout: 3000 })
-  if (query) await p.keyboard.type(query)
+  // A palette that never opens is a FAILED ROW below, not a crash here: every
+  // check reads `state()`, which reports `open: false`.
+  const opened = await p.waitForSelector('.dx-cmdk', { timeout: 3000 }).then(() => true, () => false)
+  if (query && opened) await p.keyboard.type(query)
   await p.waitForTimeout(50)
   return state(p)
 }
@@ -147,6 +149,7 @@ console.log('Ctrl+K, freeze, insert sheet')
     const addr = (c) => [c.closest('[aria-rowindex]')?.getAttribute('aria-rowindex'), c.getAttribute('aria-colindex')]
     const find = ([r, col]) => sc.querySelector(`[aria-rowindex="${r}"] [aria-colindex="${col}"]`)
     const fz0 = sc.querySelector('[role="gridcell"].dg-frozen')
+    if (!fz0) return { moved: 0, fz: 'none frozen', free: null }
     const free0 = [...sc.querySelectorAll('[role="gridcell"]')].find((c) =>
       !c.classList.contains('dg-frozen') && c.getBoundingClientRect().left > fz0.getBoundingClientRect().right + 150)
     const fa = addr(fz0), fb = free0 ? addr(free0) : null
@@ -252,9 +255,9 @@ console.log('Ctrl+K, freeze, insert sheet')
 
   // ============================================================ 8 · dark mode
   console.log('dark mode')
-  const bgLight = await (async () => { await palette(p, ''); return p.evaluate(() => getComputedStyle(document.querySelector('.dx-cmdk')).backgroundColor) })()
+  const bgLight = await (async () => { await palette(p, ''); return p.evaluate(() => { const b = document.querySelector('.dx-cmdk'); return b ? getComputedStyle(b).backgroundColor : 'no box' }) })()
   await p.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
-  const bgDark = await p.evaluate(() => getComputedStyle(document.querySelector('.dx-cmdk')).backgroundColor)
+  const bgDark = await p.evaluate(() => { const b = document.querySelector('.dx-cmdk'); return b ? getComputedStyle(b).backgroundColor : 'no box' })
   const surf = await p.evaluate(() => { const d = document.createElement('div'); d.style.background = 'var(--surface)'; document.body.append(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c })
   ok(bgLight !== bgDark && bgDark === surf, `the box follows the theme (${bgLight} → ${bgDark})`)
   await p.keyboard.press('Escape')
@@ -274,8 +277,8 @@ console.log('Japanese')
   await p.keyboard.press('Control+a')
   await p.keyboard.type('freeze')
   const s2 = await state(p)
-  ok(s2.first === 'freeze' && s2.rows[0].name === 'この列までを固定', 'the English word finds the same row')
-  ok(await p.evaluate(() => document.querySelector('.dx-cmdk-input').placeholder === 'コマンドを入力…'), 'the field’s prompt is Japanese')
+  ok(s2.first === 'freeze' && s2.rows[0]?.name === 'この列までを固定', 'the English word finds the same row')
+  ok(await p.evaluate(() => document.querySelector('.dx-cmdk-input')?.placeholder === 'コマンドを入力…'), 'the field’s prompt is Japanese')
   await p.keyboard.press('Escape')
   ok(errors.length === 0, `no page errors (${errors.join(' | ')})`)
   await ctx.close()
