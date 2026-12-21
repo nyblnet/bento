@@ -33,8 +33,10 @@ const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 let checks = 0
 let failures = 0
+let last = '(none)'
 function ok(cond, msg) {
   checks++
+  last = msg
   if (!cond) { failures++; console.log(`  FAIL  ${msg}`) } else console.log(`  ok    ${msg}`)
 }
 
@@ -49,7 +51,7 @@ try {
   // A wait that never resolves is a FAILED ROW, not a crash: on a build
   // without the palette the first ⇧⌘P times out here, and that must read as
   // red (scripts/lib/red-on-base.mjs), not as "proves nothing".
-  ok(false, `stopped: ${String(e?.message ?? e).split('\n')[0]}`)
+  ok(false, `stopped after the row "${last}": ${String(e?.message ?? e).split('\n')[0]}`)
 } finally {
   await browser.close()
 }
