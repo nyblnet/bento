@@ -108,6 +108,16 @@ The first slice: one person, one file, diagrams and a whiteboard.
 - **Lock.** Lock a shape or a connector (⇧⌘L, or the menu) and it cannot be
   moved, resized, turned, edited or deleted until it is unlocked; it can
   still be selected, and a small lock says so.
+- **Arrange and group.** Select a few things and right-click for Arrange:
+  align their left sides, centres, right sides, tops, middles or bottoms
+  (Alt+Shift+A, H, D, W, V, S), distribute them with equal gaps
+  (Alt+Shift+X, Y), arrange them in a grid (Alt+Shift+T), or give them the
+  same width, height or
+  size. A single shape lines up inside its frame. Each is one undo step;
+  connectors follow, frames bring what they hold, and locked shapes stay put.
+  ⌘G groups and ⇧⌘G ungroups: a click on a member selects the whole group,
+  and Ctrl-click or a double-click picks one member. Older versions open a
+  grouped drawing and keep its groups.
 - **Tool keys** follow Excalidraw where the letter was free: A also takes the
   connector, beside C and L. 1 and 2 still fit the page and the selection.
 - **Keys work from the first press.** The canvas has the focus as soon as

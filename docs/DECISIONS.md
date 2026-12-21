@@ -18745,3 +18745,52 @@ Provisional (recommended), until bento/draw's first release.
 
 Guarded by `scripts/test-draw-commands.ts` and section Tb of
 `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw: arrange, and groups as a flat string
+
+Provisional (recommended), until bento/draw's first release.
+
+- **`group` is a format addition, a string on each member** (`ItemBase.group`).
+  Every item on a page with the same string is one group; members are
+  computed, never listed, for the reason a frame's are (a stored list makes
+  leaving a group a move between two lists, which a merge sees as delete plus
+  insert). Grouping writes a fresh string on every item it takes, so
+  regrouping overwrites: there are no nested groups. Ungrouping removes the
+  key. A copy (duplicate, paste) gets a new string of its own; one member
+  copied alone gets none (a group of one is no group).
+- **Older builds keep it.** It is an unknown key to them, kept through load
+  and save (model.ts); they select members one at a time, and a copy they
+  make joins the original's group. No version bump.
+- **A click selects the whole group; ⌘/Ctrl-click or a double-click picks one
+  member** (also out of the group already selected), and a second
+  double-click edits its text. A marquee that takes a
+  member takes its group (except a locked member it did not reach). Shift
+  takes a whole group in or out.
+- **Arrange works on units**: a group is one rigid unit, other shapes are one
+  each, connectors follow. A selection that is exactly one group arranges its
+  members (there is nothing else to line it up with). One unit lines up in
+  the innermost frame it sits in, and with no frame nothing moves. Turned
+  shapes are measured by their turned bounds. A frame brings what it holds.
+  Locked shapes never move; in Align their box still counts, in Distribute
+  and the grid they are left out. Match size takes the largest selected shape;
+  an upright shape keeps its corner, a turned one its middle.
+- **Keys: Alt+Shift and a letter, never Alt alone.** Alt+Shift+A, H, D, W,
+  V, S align left, centre, right, top, middle, bottom (Figma's Option
+  letters, with Shift on every platform); Alt+Shift+X and Y distribute
+  across and down; Alt+Shift+T arranges in a grid; ⌘G and ⇧⌘G group and
+  ungroup. Alt alone is the browser's on Windows and Linux (Alt+D the
+  address bar in Chrome and Firefox, Alt+H, V, S Firefox's menus), so no
+  command takes Alt and a letter alone (`scripts/test-draw-commands.ts`
+  asserts it). Taken elsewhere, so not for this: Alt+Shift+M (the minimap),
+  Alt+Arrow and ⌘+Arrow (quick-connect), Shift+L (Tidy up). On a Mac,
+  Option+letter types a character, so an Alt chord matches the key's place
+  (`KeyboardEvent.code`).
+- **"Arrange in a grid", not "Tidy"** (command `arrange-grid`): the
+  auto-layout's "Tidy up" is another feature, and the two names must not
+  compete in the palette.
+- **The arrange actions are commands** (`align-left` …, `match-size`,
+  `group`, `ungroup`) in `draw/src/commands.ts`; a Format panel's Arrange
+  section calls them by id.
+
+Guarded by `scripts/test-draw-arrange.ts`, `scripts/test-draw-commands.ts`
+and sections U and Ub of `scripts/test-draw-editor-browser.mjs`.
