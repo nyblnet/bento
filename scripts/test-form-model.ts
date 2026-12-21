@@ -580,6 +580,9 @@ H('calculations: kept, repaired, reported, carried, revised')
   ok(many.ok && many.doc.vars?.length === MAX_VARS && many.repaired.includes('vars: 4 dropped'), 'variables are bounded, and the cut is reported')
   const notList = parseDoc(J(owner({ vars: { id: 's' } })))
   ok(notList.ok && notList.doc.vars === undefined && notList.repaired.includes('vars'), 'variables that are not a list are dropped and reported')
+  const clash = parseDoc(J(owner({ vars: [{ id: 'q2', name: 'same as a question' }, { id: 'p1', name: 'same as a page' }] })))
+  ok(clash.ok && J(clash.doc.vars?.map((v) => v.id)) === J(['v1', 'v2']) && clash.repaired.includes('variable 1: id') && clash.repaired.includes('variable 2: id'),
+    `a variable id a question or page already holds is renumbered and reported: the builder and lint address them all by id (${clash.ok ? J(clash.doc.vars) : ''})`)
 
   const copy = respondentCopy(calc())!
   ok(J(copy.vars) === J(VARS) && J(copy.pages[0].items[1].options?.[0].add) === J({ s: 3 }) && J(copy.pages[0].items[2].addYes) === J({ t: 4 }) &&

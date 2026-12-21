@@ -1398,6 +1398,14 @@ try {
     const adds = await co.evaluate(() => JSON.stringify(window.bento.doc.pages[0].items.map((i) => i.options.map((o) => o.add ?? null))))
     ok(adds === JSON.stringify([[{ [vid]: 1 }, null], [{ [vid]: 1 }, null]]), `typed scores land on the options (${adds})`)
     ok(!/No answer changes/.test(await lintText()), 'and the warning goes')
+    // a number past the bound keeps nothing, not the shorter number typed on the way to it
+    const bigKey = `c-day|opt:c-run:add:${vid}`
+    await k(bigKey).focus()
+    await co.keyboard.type('1e12')
+    const big = await co.evaluate(() => JSON.stringify(window.bento.doc.pages[0].items[0].options[1].add ?? null))
+    ok(big === 'null' && await k(bigKey).getAttribute('aria-invalid') === 'true' && await focusedKey() === bigKey,
+      `a score too big to keep is not stored (not even "1e1" typed before it), the field says so, focus stays (${big})`)
+    for (let i = 0; i < 4; i++) await co.keyboard.press('Backspace')
 
     // an outcome ending whose condition tests the calculation, by keyboard
     await k('form|ending:add').focus()

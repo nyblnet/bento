@@ -18733,7 +18733,8 @@ Owner: bento/form. Unreleased. Stacked on the branching entry above.
   Fill mode keeps the values on the submitted response's screen state (`Submitted.vars`), never in the
   sealed answers.
 - **parseDoc.** Variables that are not objects or past the bound are dropped; a missing or repeated
-  id is renumbered by position (`v<n>`); a non-string name becomes `''`; a bad start is dropped. An add
+  id is renumbered by position (`v<n>`), and so is an id a page, question or ending already holds
+  (one id namespace: the builder's fields and lint's links address all four by id); a non-string name becomes `''`; a bad start is dropped. An add
   map keeps only safe ids with bounded finite numbers and is dropped when nothing is left. All reported.
   A map or condition naming a variable that does not exist is DATA, not damage: kept, linted
   (`varMissing`), adds to nothing. `varUnused` flags a variable no answer changes.

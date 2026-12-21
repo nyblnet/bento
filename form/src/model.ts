@@ -481,7 +481,7 @@ export function parseDoc(text: string): ParseResult {
   })
   if (count > MAX_ITEMS) return { ok: false, err: 'shape', detail: 'The form inside this file has too many questions to open.' }
   readFlow(doc, repaired, claim)
-  readVars(doc, repaired)
+  readVars(doc, repaired, claim)
 
   if (doc.responses !== undefined && !isObj(doc.responses)) { delete doc.responses; repaired.push('responses') }
   if (doc.collect !== undefined && (!isObj(doc.collect) || typeof doc.collect.pub !== 'string')) {
@@ -569,12 +569,14 @@ function cleanAdds(v: unknown): Adds | undefined {
 /**
  * Calculations, read like the rest: a variable that is not an object, or
  * beyond MAX_VARS, is dropped; a missing or repeated id is renumbered by
- * position (`v<n>`); a non-string name becomes ''; a start that is not a
+ * position (`v<n>`), and so is one a page, question or ending already holds
+ * (one namespace: the builder and lint address all four by id); a non-string
+ * name becomes ''; a start that is not a
  * bounded number is dropped. An `add` map keeps only safe ids with bounded
  * finite numbers. A map naming a variable that is not there is KEPT (lint
  * warns; it adds to nothing). All reported.
  */
-function readVars(doc: FormDoc, repaired: string[]): void {
+function readVars(doc: FormDoc, repaired: string[], claim: (want: unknown, fallback: string) => string): void {
   const fixAdds = (o: Record<string, unknown>, key: string, where: string): void => {
     if (o[key] === undefined) return
     const kept = cleanAdds(o[key])
@@ -593,12 +595,9 @@ function readVars(doc: FormDoc, repaired: string[]): void {
   const was = doc.vars.length
   const kept = (doc.vars as unknown[]).filter(isObj).slice(0, MAX_VARS) as unknown as Var[]
   if (kept.length !== was) repaired.push(`vars: ${was - kept.length} dropped`)
-  const seen = new Set<string>()
   kept.forEach((v, vi) => {
     const where = `variable ${vi + 1}`
-    let id = isSafeId(v.id) && !seen.has(v.id) ? v.id : `v${vi + 1}`
-    while (seen.has(id)) id += 'x'
-    seen.add(id)
+    const id = claim(v.id, `v${vi + 1}`)
     if (id !== v.id) { v.id = id; repaired.push(`${where}: id`) }
     if (typeof v.name !== 'string') { v.name = ''; repaired.push(`${where}: name`) }
     if (v.start !== undefined && !isAddable(v.start)) { delete v.start; repaired.push(`${where}: start`) }

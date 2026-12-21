@@ -579,7 +579,8 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
   /**
    * One row of "adds to" inputs: a number per calculation, stored in
    * `holder[key]` under the variable's id. Empty or 0 removes the entry. A
-   * number past MAX_ADD is not stored; the field says so. null while the
+   * number past MAX_ADD removes it too (never the shorter number typed on the
+   * way to it), and the field says so. null while the
    * form has no calculations.
    */
   function addsRow(k: string, holder: Record<string, unknown>, key: string, caption: string, aria: (calc: string) => string): HTMLElement | null {
@@ -594,11 +595,11 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
         const ok = n === undefined || Math.abs(n) <= MAX_ADD
         if (ok) input.removeAttribute('aria-invalid')
         else input.setAttribute('aria-invalid', 'true')
-        if (!ok) return
         edit(() => {
           const cur = holder[key]
           const m: Adds = cur && typeof cur === 'object' && !Array.isArray(cur) ? cur as Adds : {}
-          if (n === undefined || n === 0) delete m[v.id]
+          // a number too big adds nothing (not what was typed before it)
+          if (!ok || n === undefined || n === 0) delete m[v.id]
           else m[v.id] = n
           if (Object.keys(m).length) holder[key] = m
           else delete holder[key]
