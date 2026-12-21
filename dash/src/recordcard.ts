@@ -13,7 +13,10 @@
 // (grid.ts), the function the in-cell editor commits through, so "1,200" in a
 // money column, a `reject` rule's refusal sentence and "typing over a formula
 // removes it" are one rule spelled once. Each commit is one `runEdit` + `endRun`
-// — one undo step per field, exactly one grid entry's worth.
+// — one undo step per field, exactly one grid entry's worth. A text field
+// commits when it is left or on Enter; a DATE field too, never on 'change'
+// (Chrome fires one per keystroke that leaves a valid date). Escape CANCELS
+// the draft and closes, as the grid editor's Escape does.
 //
 // IT HOLDS NO RECORD OF ITS OWN. The record is the row under the grid's cursor,
 // read fresh on every build: the panel rebuilds on every document and selection
@@ -91,7 +94,9 @@ export interface RecordField {
   index: number
   editor: FieldEditor
   hidden: boolean
-  /** the stored (or computed) value */
+  /** true when the cell holds its OWN formula (`cells[key].f`) */
+  formula: boolean
+  /** the value the GRID displays: a cell formula's result, an override, a computed or stored value */
   value: unknown
   /** what the editor shows: the ENTERED form, or a cell formula's source */
   entered: string
@@ -99,9 +104,18 @@ export interface RecordField {
   shown: string
 }
 
-/** Every field of one record, in column order, hidden ones included. */
+/**
+ * Every field of one record, in column order, hidden ones included.
+ *
+ * The value is read in the grid's own order (grid.ts, the row paint): a cell
+ * formula's result first, then a value override, then the computed column,
+ * then the stored vector — so the card can never print a number the grid does
+ * not. `formulaValue` is the grid's `cellFormulaValueAt`; without it (no
+ * recalc yet) a formula cell falls back to the stored value, as the grid does.
+ */
 export function recordFields(
   sheet: TableSheet, rid: number, computed?: ReadonlyMap<string, ArrayLike<unknown>>,
+  formulaValue?: (rid: number, colId: string) => unknown,
 ): RecordField[] {
   const row = rowOfRid(sheet, rid)
   if (row < 0) return []
@@ -109,13 +123,27 @@ export function recordFields(
   return sheet.columns.map((col, index) => {
     const editor = fieldEditor(col)
     const comp = computed?.get(col.id)
-    const value = editor === 'computed' ? comp?.[row] ?? null : readCell(sheet.data[col.id], row)
-    const f = sheet.cells?.[`${col.id}:${rid}`]?.f
-    const entered = typeof f === 'string' ? f : datasetEntered(value, col)
+    const over = sheet.cells?.[`${col.id}:${rid}`]
+    const f = typeof over?.f === 'string' && over.f !== '' ? over.f : undefined
+    const fv = f !== undefined ? formulaValue?.(rid, col.id) : undefined
+    const value = fv !== undefined ? fv
+      : editor === 'computed' ? comp?.[row] ?? null
+        : over && 'v' in over ? over.v
+          : readCell(sheet.data[col.id], row)
+    const entered = f !== undefined ? f : datasetEntered(value, col)
     let shown = ''
     try { shown = formatValue(value, col) } catch { shown = value == null ? '' : String(value) }
-    return { col, index, editor, hidden: hidden.has(col.id), value, entered, shown }
+    return { col, index, editor, hidden: hidden.has(col.id), formula: f !== undefined, value, entered, shown }
   })
+}
+
+/**
+ * The input a field is typed into. A date picker only for a plain ISO date: a
+ * native date input DROPS any value it cannot parse, so a cell formula's
+ * `=…` source or a non-ISO date would render blank in one.
+ */
+export function inputKind(f: Pick<RecordField, 'editor' | 'formula' | 'value'>): 'date' | 'text' {
+  return f.editor === 'date' && !f.formula && pickableDate(f.value) ? 'date' : 'text'
 }
 
 /** The comments anchored to any cell of this record. */
@@ -161,6 +189,16 @@ export function mountRecordCard(host: RecordCardHost): RecordCard {
 
   /** Uncommitted text, by column position, so a rebuild cannot eat a draft. */
   let refusal: { index: number; why: string; typed: string } | null = null
+  /**
+   * True while the card is being closed by Escape. Escape CANCELS, as it does
+   * in the grid's editor (and as the refusal sentence promises): moving focus
+   * back to the grid blurs the field, and a blur must not save the draft.
+   */
+  let discarding = false
+  /** Per field of the current build: put the field back to its stored form. */
+  let reverts: Array<() => void> = []
+  /** Per text/date control of the current build: commit its draft, true when nothing is left refused. */
+  const flushers = new WeakMap<HTMLElement, () => boolean>()
 
   function sheet(): TableSheet | null {
     if (grid.isCanvas) return null
@@ -189,8 +227,15 @@ export function mountRecordCard(host: RecordCardHost): RecordCard {
   function close(focusGrid = true): void {
     if (!isOpen()) return
     refusal = null
-    panels.setOverride(null)
-    if (focusGrid) grid.focusGrid()
+    discarding = true
+    try {
+      for (const r of reverts) r()
+      reverts = []
+      panels.setOverride(null)
+      if (focusGrid) grid.focusGrid()
+    } finally {
+      discarding = false
+    }
   }
 
   function go(step: 1 | -1): void {
@@ -199,6 +244,11 @@ export function mountRecordCard(host: RecordCardHost): RecordCard {
     const next = stepRow(grid.sel.cursor.row, step, viewRows(s))
     if (next < 0) return
     const a = document.activeElement as HTMLElement | null
+    // A draft in the focused field is committed before the record changes —
+    // and a refused one keeps the card where it is, with the sentence showing,
+    // exactly as the grid's editor will not move off a refused entry.
+    const flush = a ? flushers.get(a) : undefined
+    if (flush && !flush()) return
     const fi = a?.closest<HTMLElement>('[data-fi]')?.dataset.fi
     const nav = a?.dataset.nav
     refusal = null
@@ -229,6 +279,7 @@ export function mountRecordCard(host: RecordCardHost): RecordCard {
 
   function build(panel: HTMLElement, s: TableSheet, rid: number): void {
     const ro = store.readOnly
+    reverts = []
     const row = grid.sel.cursor.row
     const total = viewRows(s)
 
@@ -276,7 +327,7 @@ export function mountRecordCard(host: RecordCardHost): RecordCard {
     )
     root.appendChild(bar)
 
-    for (const f of recordFields(s, rid, grid.computed as ReadonlyMap<string, ArrayLike<unknown>>)) {
+    for (const f of fieldsOf(s, rid)) {
       field(root, s, rid, f, ro)
     }
 
@@ -284,6 +335,10 @@ export function mountRecordCard(host: RecordCardHost): RecordCard {
 
     root.addEventListener('keydown', (e) => onKey(e))
   }
+
+  const fieldsOf = (s: TableSheet, rid: number): RecordField[] =>
+    recordFields(s, rid, grid.computed as ReadonlyMap<string, ArrayLike<unknown>>,
+      (r, c) => grid.cellFormulaValueAt(r, c))
 
   function field(root: HTMLElement, s: TableSheet, rid: number, f: RecordField, ro: boolean): void {
     const label = f.hidden ? t('{name} (hidden)', { name: f.col.name }) : f.col.name
@@ -324,7 +379,7 @@ export function mountRecordCard(host: RecordCardHost): RecordCard {
       ctl = kit.check(f.value === true, (v) => { commit(v ? 'TRUE' : 'FALSE') })
     } else {
       ctl = document.createElement('input')
-      ctl.type = f.editor === 'date' && pickableDate(f.value) ? 'date' : 'text'
+      ctl.type = inputKind(f)
       ctl.spellcheck = false
       ctl.value = f.entered
       if (f.editor === 'number') ctl.inputMode = 'decimal'
@@ -340,23 +395,34 @@ export function mountRecordCard(host: RecordCardHost): RecordCard {
         ctl.setAttribute('list', list.id)
       }
       let base = f.entered
-      const tryCommit = (): void => {
-        if (ctl.value === base) return
-        if (commit(ctl.value)) {
+      const input = ctl
+      const tryCommit = (): boolean => {
+        if (discarding || input.value === base) return true
+        // A date picker half typed over (`02/03/` with no year yet) reports
+        // '' — committing that would CLEAR the cell. Leave it to be finished.
+        if (input.validity?.badInput) return false
+        if (commit(input.value)) {
           // The panel does not rebuild under a focused field (panels.ts
           // `editing`), so the field shows the stored value's entered form
           // itself — `1,200` typed reads back as the grid would show it.
           const live = sheet()
-          const now = live ? recordFields(live, rid, grid.computed as ReadonlyMap<string, ArrayLike<unknown>>)[f.index] : undefined
-          base = now?.entered ?? ctl.value
-          ctl.value = base
-        } else {
-          ctl.focus()
+          const now = live ? fieldsOf(live, rid)[f.index] : undefined
+          base = now?.entered ?? input.value
+          input.value = base
+          return true
         }
+        input.focus()
+        return false
       }
-      ctl.addEventListener('change', tryCommit)
-      ctl.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') { e.preventDefault(); tryCommit(); ctl.select?.() }
+      flushers.set(input, tryCommit)
+      reverts.push(() => { input.value = base })
+      // A DATE commits when it is left (blur) or on Enter, never on 'change':
+      // Chrome fires 'change' for every keystroke that leaves a valid date, so
+      // typing the year 2027 would write 0002, 0020 and 0202 first — four undo
+      // steps and four synced ops for one entry. Text fires 'change' on leave.
+      input.addEventListener(input.type === 'date' ? 'blur' : 'change', () => { tryCommit() })
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); if (tryCommit()) input.select?.() }
       })
     }
     ctl.id = `drc-f-${f.index}`
@@ -367,7 +433,9 @@ export function mountRecordCard(host: RecordCardHost): RecordCard {
     r.dataset.fi = String(f.index)
     r.classList.add('drc-field')
     if (f.hidden) r.classList.add('drc-hidden')
-    if (f.editor === 'number' && f.shown && f.shown !== f.entered) {
+    // What the grid PRINTS, under the field, whenever the typed form differs:
+    // a money column's £1,200, or a cell formula's result next to its source.
+    if ((f.editor === 'number' || f.formula) && f.shown && f.shown !== f.entered) {
       const fmt = document.createElement('p')
       fmt.className = 'dp-note drc-shown'
       fmt.id = `drc-shown-${f.index}`

@@ -16,7 +16,11 @@
 //      sorted order, not the file's — and the card follows it;
 //   5. a hidden column is still listed, and marked;
 //   6. the ⤢ in a hovered row's gutter opens that row's record;
-//   7. a comment added in the card lands on that record and is listed there.
+//   7. a comment added in the card lands on that record and is listed there;
+//   8. (review findings) typing a date's year writes NOTHING until the field is
+//      left or Enter is pressed, and then exactly one undo step; Escape DISCARDS
+//      a draft rather than saving it; a cell with its own formula shows its
+//      source in a text input and the grid's result beside it.
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 let checks = 0
@@ -201,6 +205,87 @@ console.log('\n5 · hidden columns, the gutter ⤢, and a comment')
     `the comment is anchored to this record (${JSON.stringify(saved.map((c) => c.anchor))})`)
   ok(await page.evaluate(() => [...document.querySelectorAll('.drc-comment .drc-text')].some((e) => e.textContent === 'Check this deal')),
     'and is listed in the card')
+  ok(errors.length === 0, `no page errors${errors.length ? ' — ' + errors.join('; ') : ''}`)
+  await ctx.close()
+}
+
+console.log('\n6 · a date commits once, when it is finished')
+{
+  const { ctx, page, errors } = await fresh()
+  await select(page, 1, 0)
+  await page.keyboard.press(' ')
+  await page.waitForTimeout(150)
+  const date = page.locator('.drc .drc-field', { has: page.locator('span:text-is("Closed")') }).locator('input')
+  ok(await date.getAttribute('type') === 'date' && await date.inputValue() === '2026-02-03', 'control: Closed is a date picker on 2026-02-03')
+  const closed = () => page.evaluate(() => window.bento.doc.sheets[0].data.closed.v[1])
+  await date.focus()
+  // the year segment: month → day → year
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  const seen = []
+  for (const k of '2027') { await page.keyboard.type(k); await page.waitForTimeout(40); seen.push(await closed()) }
+  ok(await date.inputValue() === '2027-02-03', `control: the picker now holds 2027-02-03 (${await date.inputValue()})`)
+  ok(seen.every((v) => v === '2026-02-03'), `typing the year wrote nothing while it was half typed (${seen.join(', ')})`)
+  await date.press('Enter')
+  await page.waitForTimeout(150)
+  ok(await closed() === '2027-02-03', `Enter commits the finished date (${await closed()})`)
+  await page.evaluate(() => window.bento.undo())
+  await page.waitForTimeout(120)
+  ok(await closed() === '2026-02-03', `ONE undo takes the whole entry back (${await closed()})`)
+  // leaving the field (blur) commits too — once
+  await date.focus()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.type('2028')
+  ok(await closed() === '2026-02-03', 'control: a second year typed, nothing written yet')
+  await page.locator('.drc .drc-field', { has: page.locator('span:text-is("Owner")') }).locator('input').click()
+  await page.waitForTimeout(150)
+  ok(await closed() === '2028-02-03', `leaving the field commits it (${await closed()})`)
+  await page.evaluate(() => window.bento.undo())
+  await page.waitForTimeout(120)
+  ok(await closed() === '2026-02-03', `…as one undo step (${await closed()})`)
+
+  console.log('\n7 · Escape discards a draft')
+  const region = page.locator('.drc .drc-field', { has: page.locator('span:text-is("Region")') }).locator('input')
+  await region.click()
+  await region.fill('DRAFTX')
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(150)
+  ok(await page.$('.drc') === null, 'Escape closed the card')
+  ok(!(await page.evaluate(() => JSON.stringify(window.bento.doc.sheets[0].data))).includes('DRAFTX'), 'the draft was NOT written to the document')
+  ok(await page.evaluate(() => document.activeElement?.classList.contains('dg-cell') && document.activeElement.closest('.dg-row')?.dataset.row === '1'),
+    "focus is back on the row's cell")
+  ok(errors.length === 0, `no page errors${errors.length ? ' — ' + errors.join('; ') : ''}`)
+  await ctx.close()
+}
+
+console.log('\n8 · a cell with its own formula')
+{
+  const { ctx, page, errors } = await fresh(() => {
+    const doc = JSON.parse(JSON.stringify(window.bento.doc))
+    const sh = doc.sheets[0]
+    const rid = sh.rids[0][0] + 1
+    sh.cells = { ...(sh.cells ?? {}), [`value:${rid}`]: { f: '=1+1' }, [`closed:${rid}`]: { f: '="2027-05-05"' } }
+    window.bento.loadDoc(JSON.stringify(doc))
+  })
+  const gridValue = await page.$eval(cellSel(1, 3), (e) => e.textContent.trim())
+  const gridClosed = await page.$eval(cellSel(1, 4), (e) => e.textContent.trim())
+  ok(gridValue === '£2', `control: the grid shows the formula's result (${gridValue})`)
+  await select(page, 1, 0)
+  await page.keyboard.press(' ')
+  await page.waitForTimeout(150)
+  const note = (label) => page.evaluate((l) => {
+    const r = [...document.querySelectorAll('.drc .drc-field')].find((x) => x.firstElementChild?.textContent.trim() === l)
+    const id = r?.querySelector('input')?.getAttribute('aria-describedby')
+    return id ? document.getElementById(id)?.textContent ?? '' : ''
+  }, label)
+  const fields = await cardFields(page)
+  const v = fields.find((f) => f.label === 'Value')
+  const c = fields.find((f) => f.label === 'Closed')
+  ok(v?.value === '=1+1', `Value edits the formula's source (${v?.value})`)
+  ok(await note('Value') === gridValue, `and prints the grid's result beside it, not the stale stored value (${await note('Value')})`)
+  ok(c?.kind === 'text' && c.value === '="2027-05-05"', `Closed is a text field holding the source, not a blank date picker (${c?.kind} ${c?.value})`)
+  ok(await note('Closed') === gridClosed, `and prints the grid's result (${await note('Closed')} = ${gridClosed})`)
   ok(errors.length === 0, `no page errors${errors.length ? ' — ' + errors.join('; ') : ''}`)
   await ctx.close()
 }

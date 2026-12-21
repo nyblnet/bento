@@ -1857,6 +1857,17 @@ export class Grid {
     el.hidden = false
   }
 
+  /**
+   * A dataset cell formula's computed value, by rid — undefined when the cell
+   * holds no formula (or the sheet is a canvas). The record card reads it so a
+   * field with its own `=…` shows what the grid shows, not the stale stored value.
+   */
+  cellFormulaValueAt(rid: number, colId: string): unknown {
+    if (this.canvas) return undefined
+    const r = dataRow(this.sheet, rid)
+    return r < 0 ? undefined : this.cellFormulaValue(r, colId)
+  }
+
   /** The value under the cursor — the properties panel's format sample. */
   cursorValue(): unknown {
     return this.valueAt(this.sel.cursor.row, this.sel.cursor.col)

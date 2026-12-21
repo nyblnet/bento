@@ -32,7 +32,7 @@ const { Store } = await import('../dash/src/store.ts')
 const { Grid, datasetWrite } = await import('../dash/src/grid.ts')
 const { violationOf, columnRule } = await import('../dash/src/datavalid.ts')
 const {
-  fieldEditor, choiceOptions, recordFields, recordComments, stepRow, pickableDate,
+  fieldEditor, choiceOptions, recordFields, recordComments, stepRow, pickableDate, inputKind,
 } = await import('../dash/src/recordcard.ts')
 
 let checks = 0, failures = 0
@@ -67,7 +67,7 @@ const FIXTURE = JSON.stringify({
       cap: { enc: 'raw', v: [1, 2, 3] },
       secret: { enc: 'raw', v: ['x', 'y', 'z'] },
     },
-    cells: { 'qty:2': { f: '=1+1' } },
+    cells: { 'qty:2': { f: '=1+1' }, 'cap:1': { f: '=1+1' }, 'when:1': { f: '="2027-05-05"' } },
     comments: [
       { id: 'c1', anchor: { kind: 'cell', col: 'name', rid: 2 }, author: 'P', at: '2026-01-01T00:00:00Z', text: 'on row 2' },
       { id: 'c2', anchor: { kind: 'cell', col: 'qty', rid: 3 }, author: 'P', at: '2026-01-01T00:00:00Z', text: 'on row 3' },
@@ -118,6 +118,37 @@ console.log('\nwhat the card shows for one record')
   ok(JSON.stringify(choiceOptions(s, by('stage').col)) === '["Won","Open","Lost"]', 'a list rule offers its list, in its order')
   const cm = recordComments(s, 2).map((c) => c.id)
   ok(JSON.stringify(cm) === '["c1"]', `the record's comments are the cell threads on its rid, nothing else (${cm})`)
+}
+
+console.log('\na cell with its OWN formula shows what the grid shows')
+{
+  // Review finding: the card read the STORED value of a formula cell, so a
+  // number field's note printed the stale value and a date field got the
+  // `=…` source pushed into a native date input, which renders it blank.
+  const doc = load()
+  dom.doc.body.children = []
+  const host = dom.doc.createElement('div')
+  dom.doc.body.appendChild(host)
+  const store = new Store(doc)
+  const grid = new Grid({ el: host as never, store, sheetId: 's1' })
+  const scroll = host.querySelector('.dg-scroll')!
+  scroll.clientHeight = 600; scroll.clientWidth = 1400
+  grid.setSheet('s1')
+  const s = store.doc.sheets[0] as never as { columns: Array<{ id: string; hidden?: boolean }> }
+  const f = recordFields(s as never, 1, grid.computed as never, (r: number, c: string) => grid.cellFormulaValueAt(r, c))
+  const by = (id: string) => f.find((x) => x.col.id === id)!
+  const vis = s.columns.filter((c) => !c.hidden)
+  const gridValue = (colId: string): unknown => { grid.sel.moveTo(0, vis.findIndex((c) => c.id === colId)); return grid.cursorValue() }
+  ok(by('cap').formula && by('cap').entered === '=1+1', 'the field is marked a formula and edits its source')
+  ok(by('cap').value === 2 && gridValue('cap') === 2, `its value is the formula's RESULT, the grid's (${String(by('cap').value)}), not the stored 1`)
+  ok(by('cap').shown === '2', `and the printed note is the result (${by('cap').shown})`)
+  ok(by('when').value === '2027-05-05' && gridValue('when') === '2027-05-05', `a date formula's value is its result (${String(by('when').value)})`)
+  ok(inputKind(by('when')) === 'text', 'a date cell with a formula is a TEXT input, so its `=…` source is not dropped by a date picker')
+  ok(inputKind(by('name')) === 'text' && inputKind({ editor: 'date', formula: false, value: '2026-01-02' }) === 'date'
+    && inputKind({ editor: 'date', formula: false, value: '2 Jan' }) === 'text', 'a plain ISO date still gets the picker; a non-ISO one does not')
+  ok(!by('name').formula && !by('amt').formula, 'a plain cell is not marked a formula')
+  ok(grid.cellFormulaValueAt(1, 'name') === undefined && grid.cellFormulaValueAt(99, 'cap') === undefined,
+    'cellFormulaValueAt is undefined off a formula and off the sheet')
 }
 
 console.log('\nprevious / next walk the VISIBLE rows')
