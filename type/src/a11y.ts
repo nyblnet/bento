@@ -69,8 +69,13 @@ const usable = (b: HTMLElement): boolean =>
 
 /** The menu's items: the buttons that are its rows (and nothing nested deeper
  *  inside a row, like a swatch inside a row's own popover). */
+const ROW = 'button, [role="menuitem"], [role="menuitemcheckbox"], label';
+/** …also inside a `role="group"` section (a File menu may wrap each section
+ *  in one, named after its caption), in document order — querySelectorAll
+ *  returns them that way, so arrows and typeahead walk straight through. */
 const itemsOf = (menu: HTMLElement): HTMLElement[] =>
-  [...menu.querySelectorAll<HTMLElement>(':scope > button, :scope > [role="menuitem"], :scope > [role="menuitemcheckbox"], :scope > label')]
+  [...menu.querySelectorAll<HTMLElement>(
+    ROW.split(', ').flatMap(r => [`:scope > ${r}`, `:scope > [role="group"] > ${r}`]).join(', '))]
     .filter(usable);
 
 /** The button that opens a menu: the first button directly in its wrapper. */
@@ -100,7 +105,14 @@ function wireEditor(ctx: FeatureContext): void {
  *  (one Tab stop for the whole menu: arrows move within it). */
 function decorateMenu(menu: HTMLElement): void {
   menu.setAttribute('role', 'menu');
-  for (const kid of [...menu.children] as HTMLElement[]) {
+  decorateRows(menu);
+}
+
+/** The rows of a menu, or of one `role="group"` section inside it. A group
+ *  keeps its own role and name; its rows are decorated like any other. */
+function decorateRows(parent: HTMLElement): void {
+  for (const kid of [...parent.children] as HTMLElement[]) {
+    if (kid.getAttribute('role') === 'group') { decorateRows(kid); continue; }
     if (kid.matches('button, label')) {
       if (!kid.getAttribute('role') || kid.hasAttribute(MENU_ITEM_MARK)) {
         // a row that already says it is a checkbox item keeps saying so

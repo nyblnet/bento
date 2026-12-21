@@ -144,6 +144,42 @@ try {
     ok(closed && a.id === 'mark', `Esc closes and returns focus to the wordmark (focus: ${a.tag}#${a.id})`)
     ok(await p.evaluate(() => document.getElementById('mark').getAttribute('aria-expanded') === 'false'), '…and the trigger says it is collapsed')
 
+    // Rows inside role="group" sections (a File menu may wrap each section in
+    // one, named after its caption): decorated, and walked in document order.
+    await p.focus('#mark')
+    await p.keyboard.press('Enter')
+    await p.waitForTimeout(100)
+    const g = await p.evaluate(async () => {
+      const menu = document.getElementById('fileMenu')
+      const rows = [...menu.querySelectorAll(':scope > button')]
+      // the first two existing rows move into a group, and a second group of
+      // two fresh rows goes at the end
+      const g1 = document.createElement('div'); g1.setAttribute('role', 'group'); g1.setAttribute('aria-label', 'First')
+      menu.insertBefore(g1, rows[0]); g1.append(rows[0], rows[1])
+      const g2 = document.createElement('div'); g2.setAttribute('role', 'group'); g2.setAttribute('aria-label', 'Probe')
+      for (const name of ['Quokka probe', 'Zebra probe']) {
+        const b = document.createElement('button'); b.type = 'button'; b.textContent = name; g2.appendChild(b)
+      }
+      menu.appendChild(g2)
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+      const probes = [...g2.children]
+      return { roles: probes.map((b) => b.getAttribute('role')), tab: probes.map((b) => b.tabIndex), groupRole: g2.getAttribute('role'), first: rows[0].textContent.trim(), second: rows[1].textContent.trim(), third: rows[2]?.textContent.trim() }
+    })
+    ok(g.roles.every((r) => r === 'menuitem') && g.tab.every((x) => x === -1) && g.groupRole === 'group',
+      `rows inside a role=group section are menu items out of the Tab order, and the group keeps its role (${JSON.stringify(g.roles)})`)
+    await p.keyboard.press('Home')
+    ok((await activeInfo(p)).text === g.first, `Home lands on the first grouped row (${g.first})`)
+    await p.keyboard.press('ArrowDown'); await p.keyboard.press('ArrowDown')
+    ok((await activeInfo(p)).text === g.third, `↓ walks out of a group into the next row, in document order (${g.third})`)
+    await p.keyboard.press('End')
+    ok((await activeInfo(p)).text === 'Zebra probe', `End reaches the last row of the last group (${(await activeInfo(p)).text})`)
+    await p.keyboard.press('ArrowUp')
+    ok((await activeInfo(p)).text === 'Quokka probe', '↑ moves within a group')
+    await p.keyboard.press('Home'); await p.keyboard.press('q')
+    ok((await activeInfo(p)).text === 'Quokka probe', 'typeahead finds a grouped row')
+    await p.keyboard.press('Escape')
+    ok((await activeInfo(p)).id === 'mark', 'Esc from a grouped row returns to the trigger')
+
     // ↓ on a closed trigger opens it
     await p.focus('#saveMore')
     await p.keyboard.press('ArrowDown')
