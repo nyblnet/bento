@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "This workbook is already live.": "このブックはすでにライブです。",
   "Command palette": "コマンドパレット",
   "Command palette — search every action by name": "コマンドパレット — すべての操作を名前で検索",
   "New dataset": "新しいデータセット",

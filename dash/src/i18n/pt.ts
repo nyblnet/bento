@@ -20,6 +20,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "This workbook is already live.": "Esta pasta de trabalho já está ao vivo.",
   "Command palette": "Paleta de comandos",
   "Command palette — search every action by name": "Paleta de comandos — busque qualquer ação pelo nome",
   "New dataset": "Novo conjunto de dados",

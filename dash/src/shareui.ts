@@ -297,7 +297,7 @@ export class ShareUi {
       pop.append(this.action(ICONS.broadcast, t('Go live'),
         t('Connect to the live session without saving a new copy — copies you sent earlier will meet you there.'), () => {
           this.close()
-          void this.goLive().then(() => this.host.toast(t('Live — send someone the file to bring them in')))
+          this.goLiveNow()
         }, 'golive'))
     } else {
       pop.append(this.action(ICONS.stop, t('Stop sharing'), t('This copy goes offline; the others carry on'), () => {
@@ -336,6 +336,26 @@ export class ShareUi {
     b.append(menuLabel(label, hint, b))
     b.addEventListener('click', run)
     return b
+  }
+
+  /**
+   * Why the menu's "Go live" is not offered right now — '' when it is. The
+   * same three tests `render` makes before it adds the row (offline mode, a
+   * copy that cannot write, a session already on), so the command palette
+   * greys exactly when the menu leaves the row out.
+   */
+  goLiveRefusal(): string {
+    const st = this.state()
+    if (st === 'offline') return t('Offline mode is on — nothing leaves this computer.')
+    if (!canWrite(this.host.store.doc)) return t('This is a view-only copy — it follows the live session but can’t change this workbook.')
+    if (st !== 'off') return t('This workbook is already live.')
+    return ''
+  }
+
+  /** The menu's "Go live" row: on, then say so. The palette calls this too. */
+  goLiveNow(): void {
+    if (this.goLiveRefusal()) return
+    void this.goLive().then(() => this.host.toast(t('Live — send someone the file to bring them in')))
   }
 
   /** Turn the live session on (idempotent). Sharing a live copy calls it first. */

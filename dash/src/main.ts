@@ -1908,11 +1908,13 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       },
       condFmt: () => panels?.reveal(t('Conditional formatting')),
       validation: () => panels?.reveal(t('Validation')),
-      goLive: () => { void share.goLive() },
+      // the Share menu's own row, its gate and its toast (shareui.ts)
+      goLive: () => share.goLiveNow(),
     },
     can: {
       freeze: () => (palCol() ? '' : t('This action needs a dataset sheet, and the sheet on screen is not one.')),
       unfreeze: () => { const c = palCol(); return c && readFrozen(c.sheet).cols > 0 ? '' : t('No columns are frozen.') },
+      goLive: () => share.goLiveRefusal(),
     },
   })
   // FORMAT, on a phone: the properties panel's own toggle, from the bar.

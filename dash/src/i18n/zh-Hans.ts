@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "This workbook is already live.": "此工作簿已在实时协作中。",
   "Command palette": "命令面板",
   "Command palette — search every action by name": "命令面板 — 按名称搜索任何操作",
   "New dataset": "新建数据集",
