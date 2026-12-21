@@ -18794,3 +18794,58 @@ Provisional (recommended), until bento/draw's first release.
 
 Guarded by `scripts/test-draw-arrange.ts`, `scripts/test-draw-commands.ts`
 and sections U and Ub of `scripts/test-draw-editor-browser.mjs`.
+## 2026-12-21 — bento/draw: quick-connect, its keys and what a shape's dot does
+
+Provisional (recommended).
+
+- **A shape's connect dots are arrows** on every shape that can grow a step:
+  not frames, not free text (left empty it removes itself, which would leave a
+  connector to nothing), not locked shapes, never in a read-only drawing.
+  Sticky notes and kinds this build does not know are included. Pressed, an
+  arrow adds a copy of the shape that way, joined from side to side by an
+  elbow connector, as ONE undo step, and opens the copy's label. Pulled, it
+  connects as the dot did, except that let go on empty paper it now adds the
+  copy there instead of leaving a connector with a free end. A free end is
+  still drawn with the Connector tool (C). A frame keeps its plain dots.
+- **Keys.** `Ctrl`+arrow (`Cmd`+arrow on a Mac, where the OS takes
+  `Ctrl`+arrow) is the arrow press; `Alt`+arrow selects the joined shape
+  nearest that way. Plain and `Shift`+arrows still nudge. Neither combination
+  was bound in draw before. Another agent adding keys: these four pairs are
+  taken.
+- **Where the copy goes is a pure, deterministic rule** (`draw/src/quick.ts`):
+  80 px (ten grid steps) past the side, on the source's middle line, upright,
+  with the source's size, kind and look but never its words, turn, lock or
+  id. A spot within 16 px of another shape (frames aside) is skipped along the
+  direction; when a neighbour is already joined that way, copies stack beside
+  it across the direction instead. Nothing about it is stored: the file gets
+  an ordinary shape and an ordinary connector, so no format change.
+- **A turned shape.** An arrow sits on the shape's own side and its copy goes
+  the way that side faces on the page, to the nearest quarter turn; the
+  connector leaves from the shape's own side that faces the copy (so
+  `Ctrl`+Right on a shape turned 90 degrees glues to its `top`). Under rule
+  set 1, which meets a turned shape as if upright, the sides are read upright.
+
+Guarded by `scripts/test-draw-quick.ts` and section S of
+
+## 2026-12-21 — bento/draw: quick-connect fix pass (keys kept from the browser, the copy is shown)
+
+Provisional (recommended). Follows the quick-connect entry above.
+
+- **`Alt`+Left/Right and `Ctrl`/`Cmd`+Left/Right are the drawing's** whenever
+  the canvas, or the bare page with no field focused, has the focus: they are
+  `preventDefault`ed even when they do nothing (nothing selected, nothing
+  joined that way), because they are the browser's Back and Forward and would
+  leave an unsaved drawing. In a text field they are the field's. A command
+  registry taking over these keys must keep that.
+- **A quick copy is shown.** After the copy is made the camera pans the least
+  it must, zoom untouched, so the copy and its open label sit 24 px (16 on a
+  phone) inside the view and clear of a phone's 76 px bottom bar
+  (`panToShow` in `draw/src/quick.ts`, rule 4). Not `reveal()`, which
+  centres.
+- **The copy's label opens already editing**, so a plain Enter on it while it
+  is empty is swallowed (the habit "Enter edits the label" otherwise starts
+  the label with an empty line, which drew it half a line low). Nothing is
+  copied from the source that changes label layout; the copy carries no
+  `text`.
+
+Guarded by `scripts/test-draw-quick.ts` (8) and section S of

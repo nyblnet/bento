@@ -95,6 +95,7 @@ export const it: Catalog = {
   "or": "o",
   "No shortcut matches.": "Nessuna scorciatoia corrisponde.",
   "On a Mac, Ctrl is ⌘.": "Su un Mac, Ctrl è ⌘.",
+  "Nothing is connected that way": "Nulla è collegato in quella direzione",
   " (downloads a copy)": " (scarica una copia)",
   "(no text)": "(senza testo)",
   "About bento/draw": "Informazioni su bento/draw",

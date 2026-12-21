@@ -22,7 +22,8 @@
 // canvas.ts onKey: Space (pan while held), Escape (cancel a drag, drop the
 // tool, the waypoint, then the selection), Tab (walk the shapes), the arrows
 // (nudge the waypoint, the selection or the camera), Delete on a chosen
-// waypoint and Enter with a shape in hand. The sheet lists them as prose
+// waypoint, Enter with a shape in hand, and quick-connect's Ctrl/Cmd+arrow
+// and Alt+arrow. The sheet lists them as prose
 // (`GESTURES`). ⌘C, ⌘X and ⌘V are the browser's own copy, cut and paste
 // events (main.ts), so their commands are `native`: printed, never dispatched.
 //
@@ -445,6 +446,8 @@ export function drawCommands(env: Env): Command[] {
 export const GESTURES: Array<{ group: Group; en: string; keys?: string[]; words?: string[] }> = [
   { group: 'edit', en: msg('Move the selection (Shift: 1 px at a time)'), keys: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] },
   { group: 'edit', en: msg('Walk the shapes in reading order'), keys: ['Tab', 'Shift+Tab'] },
+  { group: 'connector', en: msg('Add a connected copy that way'), keys: ['Mod+ArrowLeft', 'Mod+ArrowRight', 'Mod+ArrowUp', 'Mod+ArrowDown'] },
+  { group: 'connector', en: msg('Go to the connected shape that way'), keys: ['Alt+ArrowLeft', 'Alt+ArrowRight', 'Alt+ArrowUp', 'Alt+ArrowDown'] },
   { group: 'edit', en: msg('Put back what a drag started, drop the tool, then the selection'), keys: ['Escape'] },
   { group: 'edit', en: msg('Add to the selection, or take out'), words: [msg('Shift-click')] },
   { group: 'arrange', en: msg('Pick one item of a group'), words: [msg('Ctrl-click'), msg('Double-click')] },

@@ -95,6 +95,14 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-draw-preview.ts
 
+    - name: Draw quick-connect rig
+      # Where a shape's arrow (or Ctrl/Cmd+arrow) puts its connected copy, what
+      # the copy carries, and that the copy and its connector are one undo
+      # step. If this goes red, a copy can land on another shape, take a
+      # shape's words or lock, or need two undos to take back.
+      shell: bento-step {0}
+      run: node scripts/test-draw-quick.ts
+
     - name: Draw i18n rig
       # One catalogue per locale in the generator's LOCALES: every t() and
       # msg() string in draw/src is in every one of them, every {placeholder}

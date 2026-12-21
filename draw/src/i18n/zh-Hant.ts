@@ -95,6 +95,7 @@ export const zhHant: Catalog = {
   "or": "或",
   "No shortcut matches.": "沒有相符的快速鍵。",
   "On a Mac, Ctrl is ⌘.": "在 Mac 上，Ctrl 即 ⌘。",
+  "Nothing is connected that way": "該方向上沒有連接的內容",
   " (downloads a copy)": "（會下載一份副本）",
   "(no text)": "（無文字）",
   "About bento/draw": "關於 bento/draw",

@@ -68,6 +68,23 @@ The first slice: one person, one file, diagrams and a whiteboard.
   waypoints, drag a waypoint to move it, and double-click it to remove it. By
   keyboard: `E` goes to the next connector, `Shift+W` adds a waypoint, `W`
   picks one, the arrow keys move it and Delete removes it.
+- **Build a flowchart without leaving the keyboard or the shape.** A
+  selected or hovered shape shows an arrow outside each side. Press one, or
+  `Ctrl`+arrow (`Cmd`+arrow on a Mac), and a copy of the shape appears 80 px
+  that way, joined by a connector, selected and ready for its label; it is
+  one undo step. Hovering an arrow outlines where the copy will go. A spot
+  another shape is in is skipped, and a second copy in the same direction
+  goes beside the first. Pull an arrow onto a shape to connect to it, or onto
+  empty paper to put the copy there. `Alt`+arrow walks to the shape joined in
+  that direction. Frames, free text, locked shapes and read-only drawings
+  have no arrows; on a touch screen they are larger. On a turned shape each
+  arrow adds its copy the way it points, joined from the side that faces it.
+  When the copy would land off screen (often, on a phone) the view pans just
+  far enough to show it and its open label, zoom unchanged. An Enter pressed
+  on the copy's already open label no longer starts it with an empty line,
+  and a tap on an arrow keeps that label open. With the canvas focused,
+  `Alt`+Left/Right and `Ctrl`/`Cmd`+Left/Right never act as the browser's
+  Back or Forward, even when nothing is selected.
 - **Pinch to zoom** on a touch screen. Two fingers also pan. Handles are
   easier to catch with a finger.
 - **Import from draw.io.** Opens `.drawio` and `.xml` files, and SVG and PNG

@@ -43,6 +43,7 @@ import { Grid } from './spatial.ts'
 import { snapToGuides, type Snap } from './guides.ts'
 import { FONT, LINE_HEIGHT, edgeMarkup, itemsBounds, labelLayout, pageSvg, shapeMarkup, type Measure } from './svg.ts'
 import { t } from './i18n.ts'
+import { dropBox, linkedShapes, panToShow, quickBox, quickConnect, quickable, sideOfKey, toward, turnSide } from './quick.ts'
 
 export type Tool = { t: 'select' } | { t: 'pan' } | { t: 'place'; kind: string } | { t: 'edge' }
 
@@ -71,7 +72,8 @@ type Dir = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
 
 type Handle =
   | { k: 'resize'; dir: Dir; x: number; y: number }
-  | { k: 'connect'; side: Side; x: number; y: number }
+  /** `quick`: an arrow that also adds a connected copy (quick.ts) */
+  | { k: 'connect'; side: Side; x: number; y: number; quick?: string }
   | { k: 'end'; which: 'from' | 'to'; x: number; y: number }
   | { k: 'rotate'; x: number; y: number }
   /** waypoint `i` of the selected connector; `add` puts a new one there */
@@ -85,7 +87,7 @@ type Drag =
        *  box, and the boxes of the shapes on screen that are not moving */
       guide?: { box: Box; others: Box[] } | null }
   | { k: 'resize'; id: string; dir: Dir; orig: Shape; start: Pt }
-  | { k: 'connect'; edge: Edge; fresh: boolean; which: 'from' | 'to'; orig: string | null }
+  | { k: 'connect'; edge: Edge; fresh: boolean; which: 'from' | 'to'; orig: string | null; quick?: { src: string; side: Side; p: Pt } }
   | { k: 'rotate'; id: string; orig: string; rot: number; a0: number }
   | { k: 'way'; id: string; i: number; add: boolean; orig: string; start: Pt; moved: boolean }
   | { k: 'place'; kind: string; p: Pt; snap: boolean }
@@ -170,6 +172,10 @@ export class Canvas {
   /** smart guides while dragging (Alt suspends them, as it does the grid) */
   guides = true
   private hover: string | null = null
+  /** the quick-connect arrow under the pointer: its copy is previewed */
+  private quickHover: { src: string; side: Side } | null = null
+  /** a finger is the pointer: the arrows are drawn larger */
+  private coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
   private target: string | null = null
   /** the waypoint the keyboard acts on; only meaningful through `activeWay()` */
   private way: { id: string; i: number } | null = null
@@ -211,6 +217,7 @@ export class Canvas {
     root.addEventListener('keydown', (e) => this.onKey(e))
     root.addEventListener('keyup', (e) => { if (e.key === ' ') { this.spaceDown = false; this.setCursor() } })
     root.addEventListener('contextmenu', (e) => e.preventDefault())
+    root.addEventListener('pointerleave', () => { if (this.setQuickHover(null)) this.paintOverlay() })
     new ResizeObserver(() => { this.applyCamera() }).observe(root)
 
     store.on('doc', () => this.onDoc())
@@ -582,7 +589,8 @@ export class Canvas {
     let bestD = Infinity
     for (const h of this.handles) {
       const d = Math.hypot(h.x - sx, h.y - sy)
-      if (d <= (touch ? 16 : h.k === 'connect' ? 9 : 8) && d < bestD) { best = h; bestD = d }
+      const quick = h.k === 'connect' && !!h.quick
+      if (d <= (touch ? (quick ? 20 : 16) : quick ? 11 : h.k === 'connect' ? 9 : 8) && d < bestD) { best = h; bestD = d }
     }
     return best
   }
@@ -698,6 +706,7 @@ export class Canvas {
       const pts = this.ghost.routed.flat.map((p) => { const q = this.toScreen(p); return `${q.x},${q.y}` }).join(' ')
       out += `<polyline class="d-ghost" points="${pts}"/>`
     }
+    out += this.quickPreview()
     // every number above is computed here; no text from the drawing is in it
     this.overlay.innerHTML = out
   }
@@ -720,10 +729,112 @@ export class Canvas {
       const ox = p.x + dx - mid2.x, oy = p.y + dy - mid2.y
       const x = mid2.x + ox * turned.c - oy * turned.s, y = mid2.y + ox * turned.s + oy * turned.c
       if (s.w * z < 24 && s.h * z < 24) continue
+      if (quickable(s) && !this.store.readOnly) {
+        // an arrow: pulled, it connects; pressed, it adds a connected copy
+        const on = this.quickHover?.src === s.id && this.quickHover.side === side
+        const r = this.coarse ? 10 : 7
+        const k = r / 7
+        const deg = ({ top: -90, right: 0, bottom: 90, left: 180 } as const)[side] + (s.rot ?? 0)
+        this.handles.push({ k: 'connect', side, x, y, quick: s.id })
+        out += `<circle class="d-h d-h-connect d-h-quick${on ? ' on' : ''}" cx="${x}" cy="${y}" r="${r}"/>`
+          + `<path class="d-h-glyph" d="M${-2.5 * k} ${-3.5 * k}L${3 * k} 0L${-2.5 * k} ${3.5 * k}Z" transform="translate(${x} ${y}) rotate(${deg})"/>`
+        continue
+      }
       this.handles.push({ k: 'connect', side, x, y })
       out += `<circle class="d-h d-h-connect" cx="${x}" cy="${y}" r="5"/>`
     }
     return out
+  }
+
+  /** Hover a quick arrow, or none; true when that changed. */
+  private setQuickHover(to: { src: string; side: Side } | null): boolean {
+    const was = this.quickHover
+    if (was?.src === to?.src && was?.side === to?.side) return false
+    this.quickHover = to
+    return true
+  }
+
+  /** Where a quick copy would go: under the hovered arrow, or at the pointer
+   *  while one is pulled over empty paper. A dashed outline, in screen px. */
+  private quickPreview(): string {
+    let box: Box | null = null
+    const d = this.drag
+    if (d?.k === 'connect' && d.quick) {
+      const src = shapeOf(this.page, d.quick.src)
+      const a = this.ghost?.routed.a
+      const far = a && Math.hypot(d.quick.p.x - a.x, d.quick.p.y - a.y) * this.cam.z >= 40
+      if (src && far && !this.target) box = dropBox(src, d.quick.p, (v) => snapV(v, this.snap))
+    } else if (!d && this.quickHover) {
+      const q = this.quickHover
+      const src = shapeOf(this.page, q.src)
+      if (src && this.handles.some((h) => h.k === 'connect' && h.quick === q.src && h.side === q.side)) {
+        box = quickBox(src, turnSide(q.side, this.quickRot(src)), this.shapesNear, linkedShapes(this.page, src.id))
+      }
+    }
+    if (!box) return ''
+    const a = this.toScreen(box)
+    return `<rect class="d-quick-ghost" x="${a.x}" y="${a.y}" width="${box.w * this.cam.z}" height="${box.h * this.cam.z}" rx="3"/>`
+  }
+
+  /**
+   * Quick-connect (quick.ts): a copy of `src` (default: the one selected
+   * shape) toward `side`, joined to it, as one undo step; then its label is
+   * edited. `box` puts the copy there instead (a drop). False when the shape
+   * cannot grow one.
+   */
+  quickAdd(side: Side, src: Item | null = this.single(), box: Box | null = null): boolean {
+    // not while a gesture is under way: its half-moved shapes would be
+    // recorded in this step
+    if (this.store.readOnly || this.drag || !quickable(src)) return false
+    let made: string | null = null
+    this.store.change(() => {
+      made = quickConnect(this.page, src, side, { shape: uid('s'), edge: uid('e') }, this.shapesNear, box ?? undefined, this.quickRot(src)).shape.id
+    })
+    if (!made) return false
+    this.store.select([made])
+    this.editText(made)
+    // the label is already open: an Enter out of habit ("Enter edits") would
+    // start it with an empty line, which sinks the words half a line
+    const ta = this.editing?.ta
+    ta?.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !ta.value) e.preventDefault() })
+    this.showQuick(made)
+    return true
+  }
+
+  /** Rule 4 of quick.ts: the least pan, zoom kept, that shows the new copy
+   *  and its open label with a margin, above a phone's bottom bar. */
+  private showQuick(id: string): void {
+    const it = itemOf(this.page, id)
+    if (!it) return
+    const z = this.cam.z
+    let b = this.boundsOf(it)
+    const ta = this.editing?.id === id ? this.editing.ta.getBoundingClientRect() : null
+    if (ta && ta.width) {
+      const r = this.root.getBoundingClientRect()
+      const x = this.cam.x + (ta.left - r.left) / z, y = this.cam.y + (ta.top - r.top) / z
+      b = unionBox([b, { x, y, w: ta.width / z, h: ta.height / z }]) ?? b
+    }
+    const m = (this.small ? 16 : 24) / z
+    const at = panToShow(this.viewBox(), b, { left: m, top: m, right: m, bottom: (this.small ? 76 : 24) / z })
+    if (at.x !== this.cam.x || at.y !== this.cam.y) this.setCamera({ ...at, z })
+  }
+
+  /** The turn quick-connect reads a shape's sides by: none under rule set 1,
+   *  which meets a turned shape where it would be upright. */
+  private quickRot(s: Shape): number {
+    return this.store.doc.router < 2 ? 0 : (s.rot ?? 0)
+  }
+
+  /** Alt+arrow: select the shape joined to the selected one that lies nearest
+   *  that way, or say there is none. */
+  walkToward(side: Side): boolean {
+    const one = this.single()
+    if (!one || !isShape(one)) return false
+    const to = toward(one, side, linkedShapes(this.page, one.id))
+    if (!to) { this.live.textContent = t('Nothing is connected that way'); return true }
+    this.store.select([to.id])
+    this.reveal(to.id)
+    return true
   }
 
   /** A handle on each waypoint, and between each two (or an end and one) a
@@ -866,7 +977,11 @@ export class Canvas {
     }
     if (h?.k === 'connect') {
       const src = one && isShape(one) ? one : shapeOf(this.page, this.hover ?? undefined)
-      if (src) { this.startConnect({ el: src.id, side: h.side, x: p.x, y: p.y }, p); return }
+      if (src) {
+        this.startConnect({ el: src.id, side: h.side, x: p.x, y: p.y }, p)
+        if (h.quick === src.id && this.drag?.k === 'connect') this.drag.quick = { src: src.id, side: h.side, p }
+        return
+      }
     }
 
     const it = this.hit(p)
@@ -973,7 +1088,9 @@ export class Canvas {
       // hovering a shape offers its connect dots
       if (this.tool.t !== 'select' || this.store.readOnly) return
       const r = this.root.getBoundingClientRect()
-      if (this.handleAt(e.clientX - r.left, e.clientY - r.top)) { this.root.style.cursor = 'crosshair'; return }
+      const h = this.handleAt(e.clientX - r.left, e.clientY - r.top)
+      if (this.setQuickHover(h?.k === 'connect' && h.quick ? { src: h.quick, side: h.side } : null)) this.paintOverlay()
+      if (h) { this.root.style.cursor = h.k === 'connect' && h.quick ? 'pointer' : 'crosshair'; return }
       this.setCursor()
       const it = this.hit(p, { shapesOnly: true })
       let id = it?.id ?? null
@@ -1072,6 +1189,7 @@ export class Canvas {
       return
     }
     if (d.k === 'connect') {
+      if (d.quick) d.quick.p = p
       const other = d.which === 'to' ? d.edge.from : d.edge.to
       d.edge[d.which] = this.endAt(p, null)
       // a connector from a shape to itself is drawn only on purpose: by ending
@@ -1150,6 +1268,24 @@ export class Canvas {
       if (!d.fresh) { this.store.change(() => {}); this.paintOverlay(); return }
       const r = this.route(d.edge)
       const long = Math.hypot(r.b.x - r.a.x, r.b.y - r.a.y) * this.cam.z >= 12 || (d.edge.from.el && d.edge.from.el === d.edge.to.el)
+      if (d.quick && !d.edge.to.el) {
+        // pressed: a copy where the rules put it; pulled onto empty paper: a
+        // copy there (quick.ts)
+        const src = shapeOf(this.page, d.quick.src)
+        const moved = Math.hypot(d.quick.p.x - r.a.x, d.quick.p.y - r.a.y) * this.cam.z >= 40
+        // the arrow is on the shape's own side: on a turned shape it points
+        // that side's way on the page
+        const added = !!src && this.quickAdd(turnSide(d.quick.side, this.quickRot(src)), src, moved ? dropBox(src, d.quick.p, (v) => snapV(v, this.snap)) : null)
+        if (added && e.pointerType === 'touch') {
+          // the mousedown a browser sends after a tap would take the focus
+          // back from the copy's open label, closing it
+          const keep = (m: MouseEvent): void => m.preventDefault()
+          this.root.addEventListener('mousedown', keep, { capture: true, once: true })
+          setTimeout(() => this.root.removeEventListener('mousedown', keep, { capture: true }), 1000)
+        }
+        this.paintOverlay()
+        return
+      }
       if (long) {
         // a glued end keeps where it was drawn, for the day its shape is gone
         const keep = (end: End, at: Pt): End => (end.el ? { ...end, x: Math.round(at.x), y: Math.round(at.y) } : end)
@@ -1595,6 +1731,14 @@ export class Canvas {
       else this.store.select([])
       done(); return
     }
+    // Ctrl/Cmd+arrow adds a connected copy that way; Alt+arrow walks the
+    // connections (quick.ts). Like the plain arrows they depend on the
+    // canvas's state, so they stay here rather than in commands.ts; the sheet
+    // lists them in GESTURES. Both are the canvas's whether they act or not:
+    // Alt+Left and Cmd+Left are the browser's Back, which would leave the drawing.
+    const toSide = sideOfKey(key)
+    if (toSide && mod && !e.altKey && !e.shiftKey) { e.preventDefault(); if (this.quickAdd(toSide)) done(); return }
+    if (toSide && e.altKey && !mod && !e.shiftKey) { e.preventDefault(); if (this.walkToward(toSide)) done(); return }
     if (!mod && !e.altKey) {
       if ((key === 'Delete' || key === 'Backspace') && this.activeWay()) { this.removeWay(); done(); return }
       if (key === 'Enter' && this.tool.t === 'place' && !this.store.readOnly) {

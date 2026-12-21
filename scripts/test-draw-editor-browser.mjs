@@ -111,6 +111,23 @@
 //      Alt+Shift+D lines the right sides up on screen; the ? sheet lists
 //      Arrange in a grid, Align right and Distribute with Shift+Alt, and no
 //      "Tidy".
+//   S. QUICK-CONNECT. A selected shape's right arrow, pressed, adds a copy of
+//      it 80 px to the right (where hovering outlined it), joined from side to
+//      side, selected with its label open, as one undo step that one undo
+//      takes back; Ctrl+arrow does the same, and a second copy that way stacks
+//      beside the first; a spot another shape is in is skipped. Alt+arrow
+//      walks the connections and says so, moving nothing. Pulled onto a shape
+//      an arrow only connects; onto empty paper it adds the copy there. A
+//      locked shape, a frame and a read-only drawing show no arrows; a finger
+//      reaches further than a mouse. On a shape turned a quarter the arrow
+//      drawn below adds the copy below, and Ctrl+arrow joins from the side
+//      that faces that way. Ctrl+arrow mid-drag adds and records nothing.
+//      The copy's label is drawn where the source's is, an Enter pressed on
+//      its open label notwithstanding. With nothing selected Alt/Ctrl/Cmd+
+//      Left/Right on the canvas or bare page are kept from the browser (its
+//      Back), never in a text field. At 390 px a copy past the edge or under
+//      the bottom bar is panned into view, label and all, zoom kept; a tap
+//      on an arrow leaves the copy's label open.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -186,6 +203,17 @@
 //   Ub. red on base: the build before the fix pass aligns on Alt+D and holds
 //      it back, and its sheet says Tidy into a grid, so its rows fail. Give
 //      align-right its Alt+D back in commands.ts -> Ub goes red.
+//   S. in canvas.ts: draw plain dots where quickable() holds; wrap the copy
+//      and its connector in two store changes; skip editText after quickAdd;
+//      drop the Alt+arrow binding; skip the quickable() test in quickAdd;
+//      give a finger the mouse's reach for them; pass the handle's own side
+//      as the page direction (no turnSide); drop the `this.drag` test in
+//      quickAdd; drop the empty-label Enter guard in quickAdd, or call
+//      reveal() in place of showQuick(); preventDefault only when quickAdd or
+//      walkToward act; return false at the top of menus.ts forward(), which
+//      hands the bare page's keys to the canvas; drop the touch mousedown guard in onUp. In quick.ts: drop
+//      the sibling stacking or the isFree check, or glue from the page
+//      direction (no sideFacingDir) -> S goes red.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -1659,6 +1687,334 @@ try {
     ok(png.type === 'data:image/png' && png.covered > 0.2 && png.covered < 0.7, `the SVG becomes a PNG in the browser (${JSON.stringify(png)})`)
     ok([...requests, ...q.requests].length === 0 && [...errors, ...q.errors].length === 0, `no request and no page error (${JSON.stringify([requests, errors, q.errors])})`)
     await q.ctx.close()
+    await ctx.close()
+  }
+
+  // ───────────────────────────────────────────────────── S. quick-connect
+  if (section('S. quick-connect')) {
+    const { ctx, p, requests, errors } = await fresh()
+    const box = (id, x, y, more = {}) => ({ id, kind: 'rect', x, y, w: 120, h: 80, text: id, ...more })
+    const link = (id, a, b) => ({ id, kind: 'edge', from: { el: a, x: 0, y: 0 }, to: { el: b, x: 0, y: 0 } })
+    const put = async (q, shapes, sel = ['a']) => {
+      await q.evaluate((shapes) => {
+        const d = JSON.parse(window.bento.serialize())
+        d.pages = [{ id: 'p-1', name: 'S', shapes }]
+        window.bento.loadDoc(JSON.stringify(d))
+      }, shapes)
+      await frames(q); await frames(q)
+      await q.evaluate((sel) => { window.bento.canvas.setCamera({ x: -300, y: -300, z: 1 }); window.bento.select(sel); window.bento.canvas.root.focus() }, sel)
+      await frames(q)
+    }
+    /** The quick arrows on screen, top, right, bottom, left, in viewport px. */
+    const arrows = (q) => q.evaluate(() => [...document.querySelectorAll('.d-overlay .d-h-quick')].map((c) => { const r = c.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, r: r.width / 2 } }))
+    /** arrow `i`, or a point off the canvas when there is none, so a build
+     *  without arrows fails the rows below instead of stopping the run */
+    const arrow = (list, i) => list[i] ?? { x: 2, y: 2, r: 0 }
+    const state = (q) => q.evaluate(() => ({ depth: window.bento.store.undoDepth, sel: [...window.bento.store.selection], editing: document.activeElement?.classList.contains('d-edit') ?? false, live: document.querySelector('.d-sr')?.textContent ?? '' }))
+    const fresh2 = (all, before) => all.filter((x) => !before.some((b) => b.id === x.id))
+    const shapeOf = (list) => list.find((x) => x.kind !== 'edge')
+    const edgeOf = (list) => list.find((x) => x.kind === 'edge')
+
+    // pressing the right arrow: a copy 80 px to the right, joined, one step,
+    // with its label open for typing; what the hover previewed is where it lands
+    await put(p, [box('a', 0, 0, { fill: '#FFE08A', sw: 3 })])
+    const four = await arrows(p)
+    const s0 = await state(p)
+    await p.mouse.move(arrow(four, 1).x, arrow(four, 1).y)
+    await frames(p)
+    const ghost = await p.evaluate(() => { const g = document.querySelector('.d-overlay .d-quick-ghost')?.getBoundingClientRect(); return g ? { x: g.x, y: g.y, w: g.width, h: g.height } : null })
+    const want = await toClient(p, { x: 200, y: 0 })
+    await p.mouse.down(); await p.mouse.up()
+    await frames(p)
+    const all1 = await items(p)
+    const made = fresh2(all1, [{ id: 'a' }])
+    const c = shapeOf(made), e = edgeOf(made)
+    const s1 = await state(p)
+    const onScreen = c ? await rectOf(p, c.id) : null
+    ok(four.length === 4 && !!ghost && near(ghost.x, want.x, 2) && near(ghost.y, want.y, 2) && near(ghost.w, 120, 2),
+      `a selected shape shows four arrows, and hovering one outlines where its copy will go (${JSON.stringify([four.length, ghost, want])})`)
+    ok(made.length === 2 && c?.kind === 'rect' && c.x === 200 && c.y === 0 && c.w === 120 && c.h === 80 && c.fill === '#FFE08A' && c.sw === 3 && c.text === undefined
+      && !!onScreen && near(onScreen.x, want.x, 2) && near(onScreen.w, 120, 2),
+      `pressing the right arrow adds a copy of the same kind, size and look, 80 px to the right, drawn there (${JSON.stringify([c, onScreen])})`)
+    ok(e?.from.el === 'a' && e.from.side === 'right' && e.to.el === c?.id && e.to.side === 'left' && e.route === undefined,
+      `joined by an elbow connector from the right side to the copy's left (${JSON.stringify(e)})`)
+    ok(s1.depth === s0.depth + 1 && isDeepStrictEqual(s1.sel, [c?.id]) && s1.editing,
+      `as one undo step, with the copy selected and its label open for typing (${JSON.stringify([s0.depth, s1])})`)
+    await p.keyboard.press('Escape')
+    await p.keyboard.press('Control+z')
+    await frames(p)
+    const undone = await items(p)
+    ok(undone.length === 1 && undone[0].id === 'a', `one undo takes the copy and its connector away together (${undone.map((x) => x.id)})`)
+
+    // Ctrl+arrow does the same; a second one that way stacks beside the first
+    await p.evaluate(() => { window.bento.select(['a']); window.bento.canvas.root.focus() })
+    await frames(p)
+    await p.keyboard.press('Control+ArrowDown')
+    await frames(p)
+    const k1 = await state(p)
+    await p.keyboard.type('Two')
+    await p.keyboard.press('Escape')
+    await p.evaluate(() => { window.bento.select(['a']); window.bento.canvas.root.focus() })
+    await frames(p)
+    await p.keyboard.press('Control+ArrowDown')
+    await frames(p)
+    await p.keyboard.press('Escape')
+    const all2 = await items(p)
+    const downs = all2.filter((x) => x.kind === 'rect' && x.id !== 'a')
+    const downEdges = all2.filter((x) => x.kind === 'edge')
+    ok(k1.editing && downs.length === 2 && downs[0].x === 0 && downs[0].y === 160 && downs[0].text === 'Two' && downs[1].x === 160 && downs[1].y === 160
+      && downEdges.length === 2 && downEdges.every((x) => x.from.el === 'a' && x.from.side === 'bottom' && x.to.side === 'top'),
+      `Ctrl+Down adds a joined copy below, label open; a second one goes beside the first, not on it (${JSON.stringify(downs.map((x) => [x.x, x.y, x.text]))})`)
+
+    // a spot taken by an unrelated shape is skipped
+    await put(p, [box('a', 0, 0), box('x', 210, 10, { w: 40, h: 40 })])
+    await p.keyboard.press('Control+ArrowRight')
+    await frames(p)
+    await p.keyboard.press('Escape')
+    const skip = shapeOf(fresh2(await items(p), [{ id: 'a' }, { id: 'x' }]))
+    ok(skip?.x === 400 && skip.y === 0, `a spot another shape is in is skipped: the copy goes one step further (${JSON.stringify(skip && [skip.x, skip.y])})`)
+
+    // Alt+arrow walks the connections, says where it is, and moves nothing
+    await put(p, [box('a', 0, 0), box('b', 400, 0), box('c', 0, 240), link('e1', 'a', 'b'), link('e2', 'c', 'a')])
+    const before = await items(p)
+    const w0 = (await state(p)).depth
+    await p.keyboard.press('Alt+ArrowRight')
+    await frames(p)
+    const w1 = await state(p)
+    await p.keyboard.press('Alt+ArrowLeft')
+    await frames(p)
+    const w2 = await state(p)
+    await p.keyboard.press('Alt+ArrowDown')
+    await frames(p)
+    const w3 = await state(p)
+    await p.keyboard.press('Alt+ArrowUp')
+    await p.keyboard.press('Alt+ArrowUp')
+    await frames(p)
+    const w4 = await state(p)
+    ok(isDeepStrictEqual(w1.sel, ['b']) && /^b, Rectangle/.test(w1.live) && isDeepStrictEqual(w2.sel, ['a']) && isDeepStrictEqual(w3.sel, ['c']) && isDeepStrictEqual(w4.sel, ['a']),
+      `Alt+arrow walks to the joined shape that way, either way round, and announces it (${JSON.stringify([w1.sel, w1.live, w2.sel, w3.sel, w4.sel])})`)
+    await p.keyboard.press('Alt+ArrowUp')
+    await frames(p)
+    const w5 = await state(p)
+    ok(isDeepStrictEqual(w5.sel, ['a']) && w5.live === 'Nothing is connected that way' && w5.depth === w0 && isDeepStrictEqual(await items(p), before),
+      `with nothing joined that way it says so; walking never moves or records anything (${JSON.stringify(w5)})`)
+
+    // pulled from an arrow: onto a shape, a connector only; onto empty paper,
+    // a copy there; either is one step
+    await put(p, [box('a', 0, 0), box('b', 400, 0)])
+    const pull = await arrows(p)
+    const d0 = (await state(p)).depth
+    await drag(p, arrow(pull, 1), await midOf(p, 'b'), 8)
+    const onto = fresh2(await items(p), [{ id: 'a' }, { id: 'b' }])
+    await p.evaluate(() => { window.bento.select(['a']); window.bento.canvas.root.focus() })
+    await frames(p)
+    const pull2 = await arrows(p)
+    await drag(p, arrow(pull2, 2), await toClient(p, { x: 61, y: 337 }), 8)
+    await frames(p)
+    const all3 = await items(p)
+    const dropped = fresh2(all3, [{ id: 'a' }, { id: 'b' }, ...onto])
+    const dc = shapeOf(dropped), de = edgeOf(dropped)
+    const d1 = (await state(p)).depth
+    await p.keyboard.press('Escape')
+    ok(onto.length === 1 && onto[0].kind === 'edge' && onto[0].from.el === 'a' && onto[0].to.el === 'b',
+      `pulled onto another shape, an arrow draws a connector to it and adds no shape (${JSON.stringify(onto)})`)
+    ok(dropped.length === 2 && dc?.x === 0 && dc.y === 296 && de?.from.el === 'a' && de.from.side === 'bottom' && de.to.el === dc.id && de.to.side === 'top' && d1 === d0 + 2,
+      `pulled onto empty paper, it adds a copy centred where it was let go, on the grid, joined, as one step (${JSON.stringify([dc && [dc.x, dc.y], de, d1 - d0])})`)
+
+    // a shape turned a quarter: the arrow drawn below it adds the copy below,
+    // joined from the shape's own side that faces down; Ctrl+Right joins from
+    // the side that faces right (its own top)
+    await put(p, [box('a', 0, 0, { rot: 90 })])
+    const turnedArrows = await arrows(p)
+    const lowest = turnedArrows.reduce((m, x) => (x.y > m.y ? x : m), arrow(turnedArrows, 0))
+    await p.mouse.move(lowest.x, lowest.y)
+    await frames(p)
+    await p.mouse.down(); await p.mouse.up()
+    await frames(p)
+    await p.keyboard.press('Escape')
+    const tMade = fresh2(await items(p), [{ id: 'a' }])
+    const tc = shapeOf(tMade), te = edgeOf(tMade)
+    await put(p, [box('a', 0, 0, { rot: 90 })])
+    await p.keyboard.press('Control+ArrowRight')
+    await frames(p)
+    await p.keyboard.press('Escape')
+    const kMade = fresh2(await items(p), [{ id: 'a' }])
+    const kc = shapeOf(kMade), ke = edgeOf(kMade)
+    ok(turnedArrows.length === 4 && tc?.x === 0 && tc.y === 180 && te?.from.side === 'right' && te.to.side === 'top'
+      && kc?.x === 180 && kc.y === 0 && ke?.from.side === 'top' && ke.to.side === 'left',
+      `on a shape turned a quarter, the arrow drawn below adds the copy below, and Ctrl+Right joins from the side that faces right (${JSON.stringify([tc && [tc.x, tc.y], te?.from.side, kc && [kc.x, kc.y], ke?.from.side])})`)
+
+    // Ctrl+arrow in the middle of dragging a shape adds nothing and records
+    // nothing: the half-moved shape is not written into a quick step
+    await put(p, [box('a', 0, 0)])
+    const md0 = (await state(p)).depth
+    const am = await midOf(p, 'a')
+    await p.mouse.move(am.x, am.y); await p.mouse.down()
+    await p.mouse.move(am.x + 40, am.y + 40, { steps: 4 })
+    await p.keyboard.press('Control+ArrowRight')
+    await frames(p)
+    const midDrag = (await items(p)).length
+    await p.keyboard.press('Escape')
+    await p.mouse.up()
+    await frames(p)
+    const md1 = await state(p)
+    const back = await item(p, 'a')
+    ok(midDrag === 1 && (await items(p)).length === 1 && md1.depth === md0 && back?.x === 0 && back.y === 0,
+      `Ctrl+arrow while a shape is being dragged adds nothing, and Escape still puts the shape back unrecorded (${JSON.stringify([midDrag, md1.depth - md0, back && [back.x, back.y]])})`)
+
+    // what may not grow a copy: a locked shape, a frame, a drawing that is read-only
+    await put(p, [box('a', 0, 0, { locked: true }), { id: 'f', kind: 'frame', x: 300, y: 0, w: 300, h: 200 }])
+    const lockedArrows = (await arrows(p)).length
+    await p.keyboard.press('Control+ArrowRight')
+    await frames(p)
+    await p.evaluate(() => { window.bento.select(['f']); window.bento.canvas.root.focus() })
+    await frames(p)
+    const frameArrows = (await arrows(p)).length
+    const frameDots = await p.evaluate(() => document.querySelectorAll('.d-overlay .d-h-connect').length)
+    await p.keyboard.press('Control+ArrowRight')
+    await frames(p)
+    const n2 = (await items(p)).length
+    await put(p, [box('a', 0, 0)])
+    await p.evaluate(() => { window.bento.store.doc.readonly = true })
+    const roFile = join(dir, 'quick-readonly.bento.html')
+    writeFileSync(roFile, await p.evaluate(() => window.bento.file()))
+    const ro = await fresh(pathToFileURL(roFile).href)
+    await ro.p.evaluate(() => { window.bento.canvas.setCamera({ x: -300, y: -300, z: 1 }); window.bento.select(['a']); window.bento.canvas.root.focus() })
+    await frames(ro.p)
+    const m = await midOf(ro.p, 'a')
+    await ro.p.mouse.move(m.x, m.y)
+    await frames(ro.p)
+    const roArrows = (await arrows(ro.p)).length
+    await ro.p.keyboard.press('Control+ArrowRight')
+    await frames(ro.p)
+    const roItems = (await items(ro.p)).length
+    const roOn = await ro.p.evaluate(() => window.bento.store.readOnly)
+    ok(lockedArrows === 0 && frameArrows === 0 && frameDots === 4 && n2 === 2 && roOn && roArrows === 0 && roItems === 1,
+      `a locked shape, a frame (which keeps its connect dots) and a read-only drawing show no arrows, and Ctrl+arrow adds nothing (${JSON.stringify([lockedArrows, frameArrows, frameDots, n2, roOn, roArrows, roItems])})`)
+    await ro.ctx.close()
+
+    // a finger reaches an arrow from further away than a mouse does
+    const t = await (async () => {
+      const tctx = await browser.newContext({ viewport: { width: 1024, height: 768 }, hasTouch: true })
+      await tctx.route(/^https?:/, (r) => r.abort())
+      const tp = await tctx.newPage()
+      const terr = []
+      tp.on('pageerror', (er) => terr.push(er.message))
+      await tp.goto(SHELL_URL)
+      await tp.waitForFunction(() => window.bento?.doc)
+      await put(tp, [box('a', 0, 0)])
+      const ar = await arrows(tp)
+      // a mouse 18 px past the right arrow is on empty paper
+      await tp.mouse.click(arrow(ar, 1).x + 18, arrow(ar, 1).y)
+      await frames(tp)
+      const byMouse = (await items(tp)).length
+      await tp.evaluate(() => { window.bento.select(['a']); window.bento.canvas.root.focus() })
+      await frames(tp)
+      const ar2 = await arrows(tp)
+      await tp.touchscreen.tap(arrow(ar2, 1).x + 18, arrow(ar2, 1).y)
+      await frames(tp)
+      const tapped = fresh2(await items(tp), [{ id: 'a' }])
+      const r = { byMouse, radius: arrow(ar2, 1).r, tapped: tapped.map((x) => x.kind), at: shapeOf(tapped) && [shapeOf(tapped).x, shapeOf(tapped).y], terr }
+      await tctx.close()
+      return r
+    })()
+    ok(t.byMouse === 1 && t.radius >= 9.5 && isDeepStrictEqual(t.tapped.sort(), ['edge', 'rect']) && isDeepStrictEqual(t.at, [200, 0]) && t.terr.length === 0,
+      `on a touch screen the arrows are larger, and a tap 18 px off one still adds the copy, where a mouse click there does not (${JSON.stringify(t)})`)
+
+    // the copy's words sit where the source's do: an Enter pressed out of
+    // habit on its already open label does not start it with an empty line
+    await put(p, [box('a', 0, 0, { text: 'Step' })])
+    await p.keyboard.press('Control+ArrowRight')
+    await frames(p)
+    await p.keyboard.press('Enter')
+    await p.keyboard.type('Step')
+    await p.keyboard.press('Escape')
+    await frames(p)
+    const lab = await p.evaluate(() => window.bento.store.page.shapes.filter((x) => x.kind === 'rect').map((x) => {
+      const n = [...document.querySelectorAll('.d-world .d-item')].find((d) => d.dataset.id === x.id)
+      const box = n.getBoundingClientRect(), tx = n.querySelector('text')?.getBoundingClientRect()
+      return { text: x.text, dy: tx ? tx.y - box.y : null, h: tx?.height ?? null }
+    }))
+    ok(lab.length === 2 && lab[1].text === 'Step' && lab[0].dy !== null && lab[1].dy !== null && near(lab[0].dy, lab[1].dy, 0.5) && near(lab[0].h, lab[1].h, 0.5),
+      `a copy's label is drawn where its source's is, an Enter on the open label notwithstanding (${JSON.stringify(lab)})`)
+
+    // with nothing selected, Alt/Ctrl+Left/Right on the canvas or the bare
+    // page are still the drawing's, never the browser's Back; in a field
+    // they are the field's
+    await put(p, [box('a', 0, 0)], [])
+    const prevented = await p.evaluate(() => {
+      const fire = (at, init) => { const ev = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }); at.dispatchEvent(ev); return ev.defaultPrevented }
+      const root = window.bento.canvas.root
+      root.focus()
+      // the canvas's own handler keeps them, read as the event leaves the
+      // canvas: before the window's guard in main.ts can mask it
+      let left = null
+      const leave = (ev) => { left = ev.defaultPrevented }
+      root.parentElement.addEventListener('keydown', leave)
+      const onCanvas = [['ArrowLeft', 'altKey'], ['ArrowRight', 'altKey'], ['ArrowLeft', 'ctrlKey'], ['ArrowLeft', 'metaKey']].map(([key, m]) => { left = null; return fire(root, { key, [m]: true }) && left === true })
+      root.parentElement.removeEventListener('keydown', leave)
+      root.blur()
+      const onBody = [document.activeElement === document.body, fire(document.body, { key: 'ArrowLeft', altKey: true }), fire(document.body, { key: 'ArrowRight', metaKey: true })]
+      const field = document.createElement('input')
+      document.body.append(field)
+      field.focus()
+      const inField = fire(field, { key: 'ArrowLeft', altKey: true }) || fire(field, { key: 'ArrowLeft', ctrlKey: true })
+      field.remove()
+      root.focus()
+      return { onCanvas, onBody, inField, sel: window.bento.store.selection.size, n: window.bento.store.page.shapes.length }
+    })
+    ok(prevented.onCanvas.every(Boolean) && prevented.onBody.every(Boolean) && !prevented.inField && prevented.sel === 0 && prevented.n === 1,
+      `with nothing selected, Alt+Left/Right and Ctrl/Cmd+Left/Right are kept from the browser on the canvas and the bare page, and left alone in a text field (${JSON.stringify(prevented)})`)
+
+    // on a phone, a copy that would land past the screen's edge is brought
+    // into view: the least pan, zoom kept, the copy and its label clear of
+    // the edges and of the bottom bar
+    const ph = await (async () => {
+      const pctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+      await pctx.route(/^https?:/, (r) => r.abort())
+      const pp = await pctx.newPage()
+      const perr = []
+      pp.on('pageerror', (er) => perr.push(er.message))
+      await pp.goto(SHELL_URL)
+      await pp.waitForFunction(() => window.bento?.doc)
+      await put(pp, [box('a', 0, 0)])
+      // the source at the right of the screen, a copy below would be under the bar
+      await pp.evaluate(() => { const r = window.bento.canvas.root.getBoundingClientRect(); window.bento.canvas.setCamera({ x: -(r.width - 140), y: -(r.height - 200), z: 1 }) })
+      await frames(pp)
+      const before = await pp.evaluate(() => ({ ...window.bento.canvas.cam }))
+      const ar = await arrows(pp)
+      await pp.touchscreen.tap(arrow(ar, 1).x, arrow(ar, 1).y)
+      await frames(pp)
+      const right = await pp.evaluate(() => {
+        const c = window.bento.canvas, root = c.root.getBoundingClientRect(), foot = document.querySelector('.d-foot')?.getBoundingClientRect()
+        const id = [...window.bento.store.selection][0]
+        const r = [...document.querySelectorAll('.d-world .d-item')].find((n) => n.dataset.id === id)?.getBoundingClientRect()
+        const ta = document.querySelector('.d-edit')?.getBoundingClientRect()
+        return { id, root: { l: root.left, r: root.right, t: root.top }, footTop: foot?.top ?? root.bottom, shape: r && { l: r.left, r: r.right, t: r.top, b: r.bottom }, ta: ta && { l: ta.left, r: ta.right, t: ta.top, b: ta.bottom }, z: c.cam.z, cam: { ...c.cam } }
+      })
+      await pp.keyboard.press('Escape')
+      await pp.evaluate(() => { window.bento.select(['a']); window.bento.canvas.root.focus() })
+      await frames(pp)
+      await pp.keyboard.press('Control+ArrowDown')
+      await frames(pp)
+      const down = await pp.evaluate(() => {
+        const c = window.bento.canvas, foot = document.querySelector('.d-foot')?.getBoundingClientRect(), root = c.root.getBoundingClientRect()
+        const id = [...window.bento.store.selection][0]
+        const r = [...document.querySelectorAll('.d-world .d-item')].find((n) => n.dataset.id === id)?.getBoundingClientRect()
+        const ta = document.querySelector('.d-edit')?.getBoundingClientRect()
+        return { footTop: foot?.top ?? root.bottom, shape: r && { t: r.top, b: r.bottom }, ta: ta && { t: ta.top, b: ta.bottom }, z: c.cam.z }
+      })
+      await pctx.close()
+      return { before, right, down, perr }
+    })()
+    const inside = (b, o) => !!b && b.l >= o.root.l + 15 && b.r <= o.root.r - 15 && b.t >= o.root.t + 15 && b.b <= o.footTop
+    ok(!!ph.right.shape && inside(ph.right.shape, ph.right) && inside(ph.right.ta, ph.right) && ph.right.z === ph.before.z
+      && ph.right.shape.r >= ph.right.root.r - 16 - 12 && ph.right.cam.y === ph.before.y,
+      `at 390 px, a copy that would land past the right edge is panned into view, with its label, 16 px in, by the least move and at the same zoom (${JSON.stringify(ph.right)})`)
+    ok(!!ph.down.shape && ph.down.shape.b <= ph.down.footTop - 8 && !!ph.down.ta && ph.down.ta.b <= ph.down.footTop && ph.down.z === ph.before.z && ph.perr.length === 0,
+      `at 390 px, a copy below the bottom bar is panned up clear of it, label and all (${JSON.stringify(ph.down)})`)
+
+    ok(requests.length === 0 && errors.length === 0 && ro.requests.length === 0 && ro.errors.length === 0, `no request and no page error (${JSON.stringify([errors, ro.errors])})`)
     await ctx.close()
   }
 

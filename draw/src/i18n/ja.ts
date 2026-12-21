@@ -95,6 +95,7 @@ export const ja: Catalog = {
   "or": "または",
   "No shortcut matches.": "一致するショートカットはありません。",
   "On a Mac, Ctrl is ⌘.": "Mac では Ctrl の代わりに ⌘ を使います。",
+  "Nothing is connected that way": "その方向には何もつながっていません",
   " (downloads a copy)": " (コピーをダウンロードします)",
   "(no text)": "(テキストなし)",
   "About bento/draw": "bento/draw について",
