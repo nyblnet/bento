@@ -165,6 +165,16 @@ try {
   d = await doc()
   ok(folderOf(d, 'q') === 'inbox' && d.blocks.length === 0, 'three undos take back Not spam, the block and the report')
 
+  // undoing the report withdraws the offer: Shift+B must not then block the
+  // sender of a report the person took back
+  await goFolder('inbox')
+  ok(await cursorTo('q'), 'the cursor on the prize mail again')
+  await p.keyboard.press('!')
+  ok(await p.locator('.mv-offer:not([hidden])').count() === 1, '! offers to block again')
+  await p.keyboard.press('Control+z')
+  d = await doc()
+  ok(folderOf(d, 'q') === 'inbox' && await p.locator('.mv-offer:not([hidden])').count() === 0, 'undoing the report takes the offer down with it')
+
   // ── the sheet lists the keys
   await p.keyboard.press('?')
   const sheet = await p.evaluate(() => [...document.querySelectorAll('.m-sheet-row .m-sheet-label')].map((n) => n.textContent))

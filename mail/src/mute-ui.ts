@@ -72,6 +72,10 @@ export function mountMuteUi(d: MuteUiDeps): MuteUi {
     offerTimer = window.setTimeout(hideOffer, OFFER_MS);
   }
   function hideOffer() { offered = ''; offer.hidden = true; clearTimeout(offerTimer); }
+  // The offer stands on the report it follows: once that is undone (or the
+  // document replaced), Shift+B must not block someone the person has just
+  // taken the report back from.
+  store.on((_doc, why) => { if (offered && (why === 'undo' || why === 'redo' || why === 'replace')) hideOffer(); });
 
   const liveItems = (th: Thread) => th.items.filter((it) => !isApart(it.folder));
   const movable = (th: Thread) => th.items.filter((it) => it.folder.role !== 'sent' && it.folder.role !== 'drafts');
