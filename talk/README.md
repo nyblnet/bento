@@ -93,6 +93,26 @@ a password (below), light and dark themes, a phone layout, translations
 - **Mute.** The bell in the channel header mutes the channel for this reader:
   it is dimmed and counts nothing, but a mention of you still shows. It is kept
   in this browser by `docId`, never in the file, and nobody else is told.
+- **What asks for your attention.** All of it is the reader's, from the read
+  marks this browser keeps by `docId`; none of it is in the file.
+  - The tab title follows Slack: `(N)` when N unread messages mention you,
+    `*` when anything else is unread in a channel you did not mute. An
+    installed app's badge shows the same (a number, or a mark).
+  - *About → Notify me of mentions and replies…* (off until you turn it on;
+    the browser asks for permission on that click) shows a desktop
+    notification while the tab is in the background for a message that
+    mentions you or replies to yours. It is the sender's name and the text
+    with its markdown dropped, cut short, one per channel at a time; clicking
+    it opens the message. A muted channel never notifies.
+  - Opening a channel draws a "New" line above the first message you had not
+    read. When that line is above what is shown, a bar says how many are new,
+    with *Jump to first unread* and *Mark as read*. More than a screen up in a
+    channel, *Jump to present* goes back to the newest. Shift+Esc marks every
+    channel read.
+  - **A password-protected talk says nothing**: the title stays `bento/talk`,
+    there is no badge, and a notification reads only "New mention" or "New
+    reply". A notification leaves the page: the system keeps it, and may show
+    it on a locked screen or another device.
 
 ### Markdown export
 
@@ -124,7 +144,8 @@ forgotten password leaves a file nobody can open.
   while a password is set, the one an earlier session left for this talk is
   deleted when the password is set and when a sealed file is opened, and none
   is offered.
-- **The tab and the file name go neutral** (`bento/talk`) while it is set.
+- **The tab and the file name go neutral** (`bento/talk`) while it is set,
+  with no unread count, and a notification names nobody and quotes nothing.
 - **Scripting.** At the gate `window.bento` is `{ format, locked: true }`.
   After unlocking, `serialize()` — the unencrypted path — throws, and
   `serializeAuto()` returns the bytes a save writes (a promise; it works on an
@@ -164,7 +185,8 @@ built from the packed table, so it cannot offer a different set.
 - **Who wrote what is a claim.** A message's author is whatever the sending copy
   says. Anyone who can write can edit or delete any message through the
   document. Do not use a talk with people you would not hand an editable file.
-- **Private channels, calls, notifications while closed.** Not yet.
+- **Private channels, calls, notifications while the file is closed.** Not
+  yet: a notification needs the talk open in a tab.
 - **Long histories.** The whole conversation lives in the document, and the
   sync session compares the whole document on every change. Fine for thousands
   of messages; not yet measured beyond that.

@@ -19,3 +19,9 @@ from every earlier version, and unknown fields are preserved. Versions follow
 bento/talk has not been released yet. Work before the first release is
 summarised in that release's entry rather than tracked here — add a block
 below once a change is user-visible in a shipped file.
+
+- Attention: an unread mark or mention count in the tab title and the app
+  badge, opt-in desktop notifications for mentions and replies while the tab
+  is hidden, a "N new messages" bar with *Jump to first unread*, *Jump to
+  present*, and Shift+Esc to mark everything read. Reader-local; a
+  password-protected talk stays neutral.

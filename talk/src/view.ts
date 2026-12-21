@@ -19,7 +19,6 @@ import { createMenu, type Menu } from '../../kernel/src/ui/menu.ts'
 import '../../kernel/src/ui/menu.css'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import '../../kernel/src/ui/dialog.css'
-import { isBodySealed } from '../../kernel/src/save.ts'
 import { parse, plain, type Block, type Inline } from './md.ts'
 import {
   REACTIONS, channelOf, post, editMessage, deleteMessage, toggleReact, reactionsOf, addChannel,
@@ -29,9 +28,10 @@ import {
 } from './model.ts'
 import { fileList, fileStamp, readFile, sizeText, sweepFiles } from './files.ts'
 import type { Store } from './store.ts'
+import { Attention, wireJumps } from './attentionui.ts'
 import {
   me, authorId, authorName, setAuthorName, markRead, unreadCount, mentionCount, lastRead, rememberChannel,
-  rememberedChannel, draft, setDraft, isMuted, setMuted,
+  rememberedChannel, draft, setDraft, isMuted, setMuted, markAllRead,
 } from './viewer.ts'
 
 export type LiveState = 'off' | 'connecting' | 'open' | 'closed'
@@ -208,6 +208,8 @@ export class View {
   private pendingNew = 0
   /** one relabel function per banner on screen */
   private banners = new Set<() => void>()
+  /** the tab title's count, the app badge, notifications (attentionui.ts) */
+  private attention: Attention
 
   constructor(root: HTMLElement, host: ViewHost) {
     this.root = root
@@ -232,6 +234,17 @@ export class View {
     this.store.on('view', () => this.onView())
     this.store.on('dirty', () => this.paintChrome())
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.maybeRead() })
+    // what asks for the reader's attention (attentionui.ts): before the first paint
+    this.attention = new Attention(this.store, {
+      reading: () => this.atEnd() && !document.hidden,
+      reveal: (channelId, id) => this.reveal(channelId, id),
+      markAllRead: () => this.markAllRead(),
+    })
+    wireJumps({
+      scroll: this.$('tkScroll'), list: this.$('tkList'), pill: this.$('tkNew'),
+      toEnd: () => { this.scrollToEnd(); this.clearNewPill(); this.maybeRead() },
+      dismissNew: () => { this.newFrom = channelOf(this.store.doc, this.store.channelId)?.messages.at(-1)?.id; this.paintList(false) },
+    })
     this.paint(true)
     this.scrollToEnd()
     this.maybeRead()
@@ -423,7 +436,7 @@ export class View {
     title.title = t('Name of this talk')
     title.setAttribute('aria-label', t('Name of this talk'))
     // neutral while sealed, like the saved file's own <title> and its filename
-    document.title = isBodySealed() ? 'bento/talk' : `${doc.title} — bento/talk`
+    this.attention.paint()
 
     const save = this.$('tkSave')
     save.textContent = this.store.dirty ? t('Save') + ' •' : t('Save')
@@ -638,6 +651,7 @@ export class View {
       li.appendChild(b)
       return li
     }))
+    this.attention.paint()
   }
 
   private paintPeople(): void {
@@ -1080,6 +1094,24 @@ export class View {
     row.scrollIntoView({ block: 'center' })
     row.classList.add('flash')
     window.setTimeout(() => row.classList.remove('flash'), 1400)
+  }
+
+  /** Open a channel at one of its messages (a notification was clicked). */
+  reveal(channelId: string, id: string): void {
+    if (!channelOf(this.store.doc, channelId)) return
+    if (this.store.channelId !== channelId) this.store.openChannel(channelId)
+    else if (this.query) { this.query = ''; this.$<HTMLInputElement>('tkSearch').value = ''; this.paintList(false) }
+    this.jumpTo(id)
+  }
+
+  /** Shift+Esc: every channel is read, and the "New" line goes. */
+  private markAllRead(): void {
+    markAllRead(this.store.doc)
+    this.newFrom = lastRead(this.store.doc.docId, this.store.channelId)
+    this.clearNewPill()
+    this.paintList(false)
+    this.paintChannels()
+    this.status(t('Everything is marked as read'))
   }
 
   // ───────────────────────────────────────────────────────────── actions

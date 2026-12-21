@@ -427,3 +427,25 @@ button, input, textarea, select { font: inherit; color: inherit; }
   .tk-side { transition: none; }
   .tk-msg.flash { animation: none; }
 }
+
+/* attention (attentionui.ts): the reader's notification switch, the bar over
+   a channel opened with unread messages above, and the Jump to present pill */
+.tk-form .tk-check { flex-direction: row; align-items: flex-start; gap: 8px; cursor: pointer; }
+.tk-form .tk-check input { width: auto; flex: none; margin: 2px 0 0; padding: 0; }
+.tk-check-row { display: flex; flex-direction: column; gap: 4px; }
+.tk-check-row .tk-dim:empty { display: none; }
+.tk-unreadbar {
+  position: absolute; z-index: 5; inset-inline: 12px; margin-top: 6px;
+  display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 12px; border-radius: 10px;
+  background: var(--bad); color: #fff; font-size: 12px; font-weight: 600;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
+}
+.tk-unreadbar[hidden] { display: none; }
+.tk-unreadbar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-unreadbar button {
+  flex: none; border: 0; border-radius: 7px; padding: 3px 8px; cursor: pointer;
+  background: rgb(255 255 255 / 0.18); color: inherit; font: inherit;
+}
+.tk-unreadbar button:hover { background: rgb(255 255 255 / 0.3); }
+.tk-unreadbar button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.tk-newpill:not([hidden]) ~ .tk-present { display: none; }

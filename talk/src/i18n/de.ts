@@ -8,6 +8,19 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
+  "1 file": "1 Datei",
+  "1 new message": "1 neue Nachricht",
+  "Everything is marked as read": "Alles ist als gelesen markiert",
+  "Jump to first unread": "Zur ersten ungelesenen",
+  "Jump to present": "Zur Gegenwart",
+  "Mark as read": "Als gelesen markieren",
+  "New mention": "Neue Erwähnung",
+  "New reply": "Neue Antwort",
+  "Notifications are turned off for this page in the browser’s settings.": "Benachrichtigungen sind für diese Seite in den Browsereinstellungen ausgeschaltet.",
+  "Notify me of mentions and replies while this tab is in the background": "Bei Erwähnungen und Antworten benachrichtigen, während dieser Tab im Hintergrund ist",
+  "This browser cannot show notifications.": "Dieser Browser kann keine Benachrichtigungen anzeigen.",
+  "{n} files": "{n} Dateien",
+  "{n} new messages": "{n} neue Nachrichten",
   "(edited)": "(bearbeitet)",
   "1 reply": "1 Antwort",
   "1 reply · last reply {time}": "1 Antwort · letzte Antwort {time}",

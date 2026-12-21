@@ -11,6 +11,19 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "1 file": "1 arquivo",
+  "1 new message": "1 nova mensagem",
+  "Everything is marked as read": "Tudo marcado como lido",
+  "Jump to first unread": "Ir para a primeira não lida",
+  "Jump to present": "Ir para o presente",
+  "Mark as read": "Marcar como lida",
+  "New mention": "Nova menção",
+  "New reply": "Nova resposta",
+  "Notifications are turned off for this page in the browser’s settings.": "As notificações desta página estão desativadas nas configurações do navegador.",
+  "Notify me of mentions and replies while this tab is in the background": "Avisar-me de menções e respostas enquanto esta aba estiver em segundo plano",
+  "This browser cannot show notifications.": "Este navegador não pode mostrar notificações.",
+  "{n} files": "{n} arquivos",
+  "{n} new messages": "{n} novas mensagens",
   "(edited)": "(editado)",
   "1 reply": "1 resposta",
   "1 reply · last reply {time}": "1 resposta · última resposta {time}",

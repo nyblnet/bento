@@ -18677,3 +18677,27 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/talk: attention signals are the reader's, and a sealed talk says nothing (provisional, recommended; unreleased)
+
+- **Nothing new in the file.** The tab title's count, the app badge, the
+  notification switch and Shift+Esc's "everything read" all come from, or
+  write, the read marks this browser keeps by `docId` (`talk/src/viewer.ts`).
+  The format does not change.
+- **The title follows Slack:** `(N) ` for unread messages that mention the
+  reader (muted channels included, as their sidebar badge is), `* ` for any
+  other unread in a channel not muted, nothing otherwise. Not Discord's
+  all-unread count: a number for every message in a busy talk is never zero
+  and soon ignored.
+- **Notifications are opt-in per talk and per browser**, asked for by the
+  click that turns them on and never before. Only a mention of the reader or
+  a reply to the reader's message, only while the tab is hidden, never from a
+  muted channel, and only for what arrived after the talk was opened (a
+  message its sender dates over 15 minutes back is history, not news). The
+  body is plain text (`md.ts plain`), one line, cut short.
+- **A sealed talk (`isBodySealed`) stays neutral everywhere this leaks**: the
+  title is `bento/talk`, no badge is set, and a notification says only "New
+  mention" / "New reply" under `bento/talk`. A notification leaves the page
+  for the system's history, lock screen and other devices, out of reach of
+  the password. Guarded by `scripts/test-talk-attention.ts` and section 18 of
+  `scripts/test-talk-browser.mjs`.

@@ -8,6 +8,19 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "1 file": "1 個檔案",
+  "1 new message": "1 則新訊息",
+  "Everything is marked as read": "已全部標為已讀",
+  "Jump to first unread": "跳到第一則未讀",
+  "Jump to present": "跳到最新",
+  "Mark as read": "標為已讀",
+  "New mention": "新的提及",
+  "New reply": "新的回覆",
+  "Notifications are turned off for this page in the browser’s settings.": "此頁面的通知已在瀏覽器設定中關閉。",
+  "Notify me of mentions and replies while this tab is in the background": "此分頁在背景時，有人提及或回覆我時通知我",
+  "This browser cannot show notifications.": "此瀏覽器無法顯示通知。",
+  "{n} files": "{n} 個檔案",
+  "{n} new messages": "{n} 則新訊息",
   "(edited)": "（已編輯）",
   "1 reply": "1 則回覆",
   "1 reply · last reply {time}": "1 則回覆 · 最後回覆 {time}",
