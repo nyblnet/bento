@@ -90,6 +90,7 @@ import {
   internAsset, prepareImage, humanBytes, IMAGE_EMBED_BUDGET, MEDIA_EMBED_BUDGET, blobToDataUri,
 } from './assets'
 import { setTabTitle } from './tabtitle.ts'
+import { openPalette, type EditorHost } from './palette.ts'
 
 const CTRL = navigator.platform.toLowerCase().includes('mac') ? 'metaKey' : 'ctrlKey'
 
@@ -3678,6 +3679,9 @@ export class Editor {
     // `!e.shiftKey`: ⇧⌘S is strikethrough, and this branch had no shift test,
     // so without it the save dialog opened every time someone struck text out.
     if (mod && e.key.toLowerCase() === 's' && !e.shiftKey) { e.preventDefault(); this.onSave?.(); return }
+    // ⇧⌘P — every command, by name (palette.ts). Before ⌘P, which has no
+    // shift test of its own and would print.
+    if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p') { e.preventDefault(); this.openPalette(); return }
     if (mod && e.key.toLowerCase() === 'p') { e.preventDefault(); this.openPrint(); return }
     // ⌘/ — the block menu, and THE ONLY KEYBOARD ROUTE TO IT. The menu hangs
     // off the gutter grip, the gutter is hover-revealed, and Tab inside a
@@ -4178,6 +4182,7 @@ export class Editor {
         ['↑ ↓', t('Between blocks, and between the lines of one')],
         ['← →', t('Off the edge of a block, into the next')],
         [M('mod', 'K'), t('Search all pages, with nothing selected')],
+        [M('shift', 'mod', 'P'), t('Every command, by name')],
         [M('mod', 'F'), t('Find and replace')],
         [M('alt', 'mod', 'N'), t('New page')],
         [M('shift', 'mod', 'J'), t("Today's journal")],
@@ -4216,6 +4221,12 @@ export class Editor {
         grid.append(g)
       }
       card.append(grid)
+      // THE WAY TO THE REST: this sheet lists keys, the palette every command
+      const all = el('button', 'sp-btn sp-keys-all', t('All commands…'))
+      ;(all as HTMLButtonElement).type = 'button'
+      all.append(el('kbd', 'sp-mkbd', M('shift', 'mod', 'P')))
+      all.addEventListener('click', () => this.openPalette())
+      card.append(all)
     }, { wide: true, className: 'sp-keys' })
   }
 
@@ -4379,7 +4390,7 @@ export class Editor {
   }
 
   /** ⌘K — search every page, including collapsed toggles and archived pages. */
-  openSearch(): void {
+  openSearch(initial = ''): void {
     const s = this.store
     this.openOverlay(t('Search this space'), (card, close) => {
       const input = document.createElement('input')
@@ -4387,6 +4398,9 @@ export class Editor {
       input.placeholder = t('Search all pages…')
       const results = el('ul', 'sp-results')
       const run = () => {
+        // `>` ASKS FOR A COMMAND instead of a page, as in VS Code: the
+        // palette takes over with whatever follows it (palette.ts).
+        if (input.value.startsWith('>')) { close(); this.openPalette(input.value.slice(1)); return }
         const q = input.value.trim().toLowerCase()
         results.innerHTML = ''
         if (!q) return
@@ -4471,6 +4485,7 @@ export class Editor {
         else if (e.key === 'Enter') rows()[at]?.click()
       })
       card.append(input, results)
+      if (initial) { input.value = initial; queueMicrotask(run) }
     }, { top: true })
   }
 
@@ -6463,6 +6478,63 @@ export class Editor {
         row(m, { icon: ICONS.canvas, label: t('Export page as slides…'),
           desc: t('The page as a bento/slides deck, ready to paste into Bento Slides'), run: () => this.openExportDeck() })
       },
+    }
+  }
+
+  /** ⇧⌘P, or `>` in ⌘K: every command, by name (palette.ts, commands.ts). */
+  openPalette(query = ''): void { openPalette(this.cmdHost(), query) }
+
+  /** What the palette's commands reach — one call each into what already exists. */
+  private cmdHost(): EditorHost {
+    const ed = this
+    const s = this.store
+    // the block the caret was in, captured NOW: the palette's input is about
+    // to take the focus, and `focused()` would find nothing after that
+    const blockId = this.focused()?.id ?? this.caretBlock()?.id ?? null
+    const titleAt = () => this.main.querySelector<HTMLElement>('[data-page-title]') ?? this.main
+    return {
+      store: s, blockId,
+      get reading() { return ed.reading },
+      get sealed() { return ed.sealed },
+      insertItem: (item) => this.insertItem(item),
+      setType: (id, type) => this.setType(id, type),
+      duplicateBlock: (id) => this.duplicateBlock(id),
+      moveBlockBefore: (id, target) => this.moveBefore(id, target),
+      moveBlockAfter: (id, target) => this.moveBlock(id, target),
+      deleteBlock: (id) => this.deleteBlock(id),
+      blockMenu: (id) => this.openBlockMenu(id, this.main.querySelector<HTMLElement>(
+        `[data-block-id="${CSS.escape(id)}"] > .sp-gutter > .sp-ghost[draggable]`) ?? this.main),
+      comment: (id) => this.comments.openNew(id),
+      newPage: (parent) => this.newPage(parent),
+      newIssue: () => this.newIssue(),
+      renamePage: () => afterPaint(() => { const h = titleAt(); h.focus(); selectAll(h) }),
+      deletePage: (id) => this.deletePage(id),
+      makeIssue: (id) => this.makeIssue(id),
+      saveAsTemplate: (id) => { const p = s.index.page.get(id); if (p) savePageAsTemplate(this.templateHost, p) },
+      templates: () => openTemplates(this.templateHost),
+      pageDesign: (id) => this.openPageDesign(id, titleAt()),
+      reparentPage: (id, parent) => this.reparentPage(id, parent),
+      pageLabel: (p) => this.pageLabel(p),
+      save: () => this.onSave?.(),
+      print: () => this.openPrint(),
+      readingCopy: () => { void this.saveReadingCopy() },
+      toggleReading: () => this.toggleReading(),
+      togglePane: () => this.togglePane(),
+      toggleInsp: () => this.toggleInsp(),
+      openGraph: () => this.openGraph(),
+      openSearch: (q) => this.openSearch(q),
+      openFind: () => this.openFind(),
+      openJournal: () => this.openJournal(),
+      stepJournal: (n) => this.stepJournal(n),
+      goToPage: (id) => s.goToPage(id),
+      openHelp: () => this.openHelp(),
+      openAbout: () => this.openAbout(),
+      chooseLanguage: (code) => this.chooseLanguage(code),
+      repaint: () => this.repaint(),
+      notice: (msg) => this.notice(msg),
+      docHost: () => this.docHost(),
+      exportDeck: () => this.openExportDeck(),
+      closeOverlay: () => this.closeOverlay(),
     }
   }
 
