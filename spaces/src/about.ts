@@ -573,8 +573,16 @@ function shortStamp(iso: string): string {
  * is the payoff for having refused divs-with-classes in the first place.
  */
 export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
-  const out: string[] = []
-  const ctx: MdCtx = {
+  return markdownOf(store, markdownCtx(store), opts)
+}
+
+/**
+ * What the exporter asks the document while it writes blocks out — shared by
+ * the whole-space export and by a block selection's ⌘C (blocksel.ts), so a
+ * copied board reads exactly as the exported one does.
+ */
+export function markdownCtx(store: Store): MdCtx {
+  return {
     titleOf: (id) => store.index.page.get(id)?.title,
     // THE SAME converter every other block's text goes through, handed to the
     // one type whose text is not a single string. A table with its own inline
@@ -630,6 +638,10 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
       }))
     },
   }
+}
+
+function markdownOf(store: Store, ctx: MdCtx, opts: { page?: string }): string {
+  const out: string[] = []
   // ONE traversal, store.tree() — not a second walk over index.children.
   // That second walk is how a page-tree CYCLE dropped pages out of the export
   // while they sat in the file: neither page is reachable from the root, so
@@ -651,34 +663,7 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
   const walk = () => {
     for (const { page, depth } of one ? [{ page: one, depth: 0 }] : store.tree()) {
       out.push(`${'#'.repeat(Math.min(depth + 1, 6))} ${page.title}`, '')
-      // Indent, blockquote markers and what separates one block from the next
-      // are properties of the TREE, not of a block, so they come from the
-      // registry in one pass (blocks.ts mdLayout).
-      const layout = mdLayout(page.blocks)
-      page.blocks.forEach((b, i) => {
-        const { quote, indent, sep, close } = layout[i]
-        const text = htmlToMd(b.html ?? '')
-        // From the block registry, so a new type exports correctly the moment
-        // it is declared. An UNKNOWN type — a file written by a newer build —
-        // falls through to its text, which is the honest default.
-        const spec = SPEC.get(b.type)
-        const own = (spec?.toMd ? spec.toMd(b, text, indent, ctx) : [text]).flatMap((l) => l.split('\n'))
-        const lines = anchored.has(b.id) ? withBlockId(b, own) : own
-        // PER LINE, not per returned element. A spec returns ELEMENTS, and an
-        // element can hold newlines: a code block's body is one multi-line
-        // string, and htmlToMd turns <br> into a newline in ordinary text. Any
-        // such child inside a callout left its 2nd..nth lines unquoted, which
-        // ENDS the blockquote — the GitHub alert stops there, a nested fence is
-        // left unterminated, and the rest of the callout falls out of the box
-        // as broken prose. The callout's own toMd split on \n; nothing else did.
-        //
-        // An empty line inside a quote must be a bare '>', never '> ' and never
-        // blank: a blank line closes the blockquote.
-        out.push(...lines.flatMap((l) => l.split('\n')).map((l) => (l ? quote + l : quote.trimEnd())))
-        // the `</details>` of every fold that ends at this block (blocks.ts)
-        for (const c of close) out.push(c.line ? c.quote + c.line : c.quote.trimEnd())
-        out.push(sep)
-      })
+      out.push(...blocksToMd(page.blocks, ctx, anchored))
       // FOOTNOTE DEFINITIONS, AFTER THE PAGE THEY BELONG TO.
       //
       // Per page, not once at the end, because markdown scopes a definition to
@@ -697,6 +682,45 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
   // A page's note names only a design that page sets ITSELF; the whole-space
   // file names the space's and carries the registry every page draws on.
   return [...designFrontMatter(store.doc, one?.id), ...out].join('\n').replace(/\n{3,}/g, '\n\n')
+}
+
+/**
+ * Blocks → Markdown lines: one page's body in the export, or the blocks a
+ * selection copies (blocksel.ts). The blocks are in pre-order; one whose
+ * parent is not among them is written at the top level, so a copied child
+ * reads as a block of its own rather than as an indented orphan.
+ */
+export function blocksToMd(blocks: Block[], ctx: MdCtx, anchored: ReadonlySet<string> = new Set()): string[] {
+  const out: string[] = []
+  // Indent, blockquote markers and what separates one block from the next
+  // are properties of the TREE, not of a block, so they come from the
+  // registry in one pass (blocks.ts mdLayout).
+  const layout = mdLayout(blocks)
+  blocks.forEach((b, i) => {
+    const { quote, indent, sep, close } = layout[i]
+    const text = htmlToMd(b.html ?? '')
+    // From the block registry, so a new type exports correctly the moment
+    // it is declared. An UNKNOWN type — a file written by a newer build —
+    // falls through to its text, which is the honest default.
+    const spec = SPEC.get(b.type)
+    const own = (spec?.toMd ? spec.toMd(b, text, indent, ctx) : [text]).flatMap((l) => l.split('\n'))
+    const lines = anchored.has(b.id) ? withBlockId(b, own) : own
+    // PER LINE, not per returned element. A spec returns ELEMENTS, and an
+    // element can hold newlines: a code block's body is one multi-line
+    // string, and htmlToMd turns <br> into a newline in ordinary text. Any
+    // such child inside a callout left its 2nd..nth lines unquoted, which
+    // ENDS the blockquote — the GitHub alert stops there, a nested fence is
+    // left unterminated, and the rest of the callout falls out of the box
+    // as broken prose. The callout's own toMd split on \n; nothing else did.
+    //
+    // An empty line inside a quote must be a bare '>', never '> ' and never
+    // blank: a blank line closes the blockquote.
+    out.push(...lines.flatMap((l) => l.split('\n')).map((l) => (l ? quote + l : quote.trimEnd())))
+    // the `</details>` of every fold that ends at this block (blocks.ts)
+    for (const c of close) out.push(c.line ? c.quote + c.line : c.quote.trimEnd())
+    out.push(sep)
+  })
+  return out
 }
 
 /**
