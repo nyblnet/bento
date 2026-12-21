@@ -284,15 +284,30 @@ console.log('\n=== positive controls: real packages and honest layouts ===')
   const n = sheets.doc?.sheets?.length ?? sheets.sheets?.length ?? 0
   ok(n >= 1, `an .xlsx from dash's exporter still imports through dash's importer (${n} sheet(s))`)
 
-  // just under the DEFAULT total: 255 MiB across a few distinct entries (zeros
-  // deflate to almost nothing on disk, and each entry is its own stream)
-  const near = Array.from({ length: 5 }, (_, i) => deflated(`n${i}.bin`, new Uint8Array(51 * MB)))
+  // The DEFAULT total, at its boundary, from the directory alone (inflating
+  // 256 MiB here would make this rig too slow for the quick check): exactly
+  // MAX_TOTAL_BYTES declared passes the limit and is refused only later, for
+  // the size lie; one byte more is refused by the limit.
+  const MAXT = (Z as Record<string, unknown>).MAX_TOTAL_BYTES as number | undefined
+  ok(MAXT === 256 * MB, `the default total is 256 MiB (${MAXT})`)
+  const pair = [0, 1].map((i) => deflated(`d${i}.bin`, enc.encode(`d${i}`)))
+  const exact = craft(pair, [{ ...central(pair[0], 0), usize: 128 * MB }, { ...central(pair[1], 1), usize: 128 * MB }])
+  checks++
+  try { await readZip(exact); failures++; console.log('  FAIL  a 256 MiB size lie was read') }
+  catch (e) {
+    if (e instanceof ZipError && (e as { limit?: string }).limit === undefined && /truncated or damaged/.test((e as Error).message))
+      console.log('  ok    exactly 256 MiB declared passes the default total (refused later only for the size lie)')
+    else { failures++; console.log(`  FAIL  exactly 256 MiB declared: ${(e as Error)?.name} ${(e as Error)?.message}`) }
+  }
+  const over = craft(pair, [{ ...central(pair[0], 0), usize: 128 * MB }, { ...central(pair[1], 1), usize: 128 * MB + 1 }])
+  await refused('256 MiB + 1 byte declared is refused by the default total', 'total', () => readZip(over))
+
+  // large but legal, just under a cap, with real content that really inflates
+  const near = Array.from({ length: 4 }, (_, i) => deflated(`n${i}.bin`, new Uint8Array(4 * MB - (i === 3 ? 1 : 0)).fill(i + 7)))
   const nearArc = craft(near, near.map((l, i) => central(l, i)))
-  const t0 = Date.now()
-  const nearParts = await readZip(nearArc)
-  ok(nearParts.size === 5 && [...nearParts.values()].reduce((s, d) => s + d.length, 0) === 255 * MB,
-    `255 MiB of real content, just under the default total, still reads (${Date.now() - t0} ms)`)
-  nearParts.clear()
+  const nearParts = await readZip(nearArc, { maxTotalBytes: 16 * MB })
+  ok(nearParts.size === 4 && [...nearParts.values()].reduce((s, d) => s + d.length, 0) === 16 * MB - 1,
+    'positive control: 16 MiB − 1 byte of real content reads under a 16 MiB total')
 
   // a streaming producer: general-purpose bit 3 and data descriptors after each
   // entry's data. The descriptor sits between one entry's data and the next
