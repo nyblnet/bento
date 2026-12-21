@@ -238,7 +238,7 @@ function fillOpts(doc: FormDoc, preview: boolean): FillOpts {
       const envelope = await seal(payload, { docId: sealingId(doc), pub })
       // Only a practice quiz grades itself: otherwise the key is not in this copy.
       const s = keyTravels(doc) ? scoreAnswers(doc, answers) : null
-      return { envelope, code: encodeCode(envelope), rid, ...(s ? { score: { got: s.got, max: s.max } } : {}) }
+      return { envelope, code: encodeCode(envelope), rid, at: payload.at, ...(s ? { score: { got: s.got, max: s.max } } : {}) }
     },
     saveResponseFile: (s: Submitted): void => {
       downloadFile(encodeFile(s.envelope), `${fileBase(doc.title)} response${RESPONSE_FILE_EXT}`)

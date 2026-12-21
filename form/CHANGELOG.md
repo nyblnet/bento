@@ -18,13 +18,13 @@ bento/form has not been released yet.
 - **A thumbnail, paper, a receipt, and the trust line.** Every saved form
   copy and collector carries a still for file managers that run no script
   (Finder, Files, preview panes): the title, the description and the first
-  page's first questions, options as bullets. An owner file's still is its
+  page's first questions, options (a grid's rows) as bullets. An owner file's still is its
   title and question count only (never an answer, a label or the key), and a
   password-protected owner file carries none. "Print blank form…" (the owner
   menu, and a printer button in a form copy's header) prints every page and
   question as paper: empty circles, boxes, ruled lines, numbered scales, a
   grid for a matrix. After Submit, "Print my answers" prints the questions and
-  the answers given, with no e-mail needed. A form copy and a collector now say
+  the answers given and the time they were sealed, with no e-mail needed. A form copy and a collector now say
   "Your answers are sealed: only the form's owner can read them." with the
   collection key's fingerprint, and the owner's Results shows the same
   fingerprint to compare. No format change.

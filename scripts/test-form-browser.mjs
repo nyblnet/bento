@@ -1302,8 +1302,13 @@ try {
     await fillP.locator('[data-item="k-tx"] input').fill(ANSWER)
     await fillP.locator('[data-item="k-ch"] label', { hasText: 'Pie' }).click()
     await fillP.locator('[data-fill] button', { hasText: /^Next$/ }).click()
+    // sealed on one day and printed on another: the receipt says when it was sealed
+    const SEALED_AT = Date.UTC(2026, 2, 4, 12), PRINTED_AT = Date.UTC(2026, 8, 17, 12)
+    await fillP.clock.setFixedTime(SEALED_AT)
     await fillP.locator('[data-fill] button[type="submit"]').click()
     await fillP.waitForSelector('[data-response-code]', { state: 'attached', timeout: 5000 }).catch(() => {})
+    await fillP.clock.setFixedTime(PRINTED_AT)
+    const [sealedDay, printedDay] = await fillP.evaluate(([a, b]) => [new Date(a).toLocaleDateString('en'), new Date(b).toLocaleDateString('en')], [SEALED_AT, PRINTED_AT])
     const code = await fillP.evaluate(() => document.querySelector('[data-response-code]')?.value ?? '')
     await fillP.emulateMedia({ media: 'print' })
     await fillP.locator('[data-print-receipt]').click()
@@ -1311,6 +1316,8 @@ try {
     ok(receipt.kind === 'receipt' && receipt.shown && receipt.app === 'none' && receipt.text.includes(ANSWER) && receipt.text.includes('Pie') && receipt.text.includes('Your name')
       && !receipt.text.includes(code.slice(-24)) && !receipt.text.includes('Allergies'),
     `after Submit, Print my answers prints the questions answered and the answers given, not the response code (${JSON.stringify(receipt.text?.slice(0, 160))})`)
+    ok(receipt.text?.includes(sealedDay) && !receipt.text?.includes(printedDay),
+      `the receipt gives the time the answers were sealed, not the time it was printed (${sealedDay}, not ${printedDay})`)
     await fillP.evaluate(() => window.dispatchEvent(new Event('afterprint')))
     ok(await fillP.locator('.fm-print').count() === 0, 'and the receipt is gone after printing')
     await fillP.emulateMedia({ media: 'screen' })

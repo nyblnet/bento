@@ -59,7 +59,9 @@ export function previewContent(doc: FormDoc): PreviewContent {
   if (isOwnerFile(doc)) return { kind: 'owner', title, count: questions(doc).length }
   const first = (doc.pages[0]?.items ?? []).filter(known)
   const qs = first.slice(0, PREVIEW_QUESTIONS).map((i): PreviewQuestion => {
-    const opts = HAS_OPTIONS.includes(i.type) && Array.isArray(i.options) ? i.options : []
+    // a grid is answered row by row: its rows are what it asks about
+    const list = i.type === 'matrix' ? i.rows : i.options
+    const opts = HAS_OPTIONS.includes(i.type) && Array.isArray(list) ? list : []
     return {
       label: cut(i.label, MAX_LABEL),
       required: !!i.required,
@@ -75,13 +77,21 @@ const FONT = `-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue
 function el(tag: string, css: string, text?: string): HTMLElement {
   const e = document.createElement(tag)
   e.style.cssText = css
-  if (text !== undefined) e.textContent = text
+  if (text !== undefined) {
+    e.textContent = text
+    // author text in any script: each line finds its own direction
+    e.dir = 'auto'
+  }
   return e
 }
 
 /** The element the kernel puts in the file, or null for none. */
 export function buildFormPreview(doc: FormDoc): HTMLElement | null {
-  if (isBodySealed()) return null
+  // The OWNER file under a password gets none. A form copy or collector saved
+  // from it is written plain (main.ts writeCopy) and holds nothing the password
+  // guards, so this module does not veto it; today the kernel still does,
+  // since its veto reads the window's password flag rather than the copy's.
+  if (isBodySealed() && isOwnerFile(doc)) return null
   const c = previewContent(doc)
   const host = el('div', `position:fixed;left:0;top:0;width:100%;height:100%;z-index:2147483000;overflow:hidden;background:#f5f7fa;color:#1e2a3a;font-family:${FONT};display:flex;justify-content:center;align-items:flex-start;padding:6vh 5vw;box-sizing:border-box`)
   const card = el('div', 'width:100%;max-width:640px;background:#ffffff;border:1px solid #e3e8ef;border-top:8px solid #f7a600;border-radius:14px;padding:28px 32px;box-sizing:border-box;box-shadow:0 2px 10px rgba(30,42,58,0.06)')

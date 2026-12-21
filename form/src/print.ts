@@ -24,7 +24,7 @@
 // node (fill.ts rule 1).
 
 import './print.css'
-import { t } from './i18n.ts'
+import { locale, t } from './i18n.ts'
 import { ITEM_TYPES, OTHER_ID, type Answers, type FormDoc, type Item, type Option } from './model.ts'
 import { ratingMax, scaleRange } from './logic.ts'
 import { answerText } from './resultsview.ts'
@@ -80,6 +80,8 @@ function writeBox(hint: string, wide = false): HTMLElement {
 function blankItem(item: Item, n: number): HTMLElement {
   const q = h('section', 'fm-pr-q')
   q.dataset.prItem = item.id
+  // the question's own text sets its side, marks and options included
+  q.dir = 'auto'
   if (item.type === 'note') {
     const p = h('p', 'fm-pr-note', item.label)
     p.dir = 'auto'
@@ -207,12 +209,14 @@ export function blankSheet(doc: FormDoc): HTMLElement {
 
 /** What one person answered, for their own records. */
 export function receiptSheet(doc: FormDoc, answers: Answers, rid: string, at = new Date()): HTMLElement {
+  let when: string
+  try { when = at.toLocaleString(locale()) } catch { when = at.toLocaleString() }
   const sheet = h('div', 'fm-print')
   sheet.dataset.printSheet = 'receipt'
   sheet.setAttribute('aria-hidden', 'true')
   sheetHead(doc, sheet)
   const meta = h('p', 'fm-pr-hint')
-  meta.append(t('Your answers, as sealed on {when}.', { when: at.toLocaleString() }), ' ', t('Receipt:'), ' ', h('code', undefined, rid))
+  meta.append(t('Your answers, as sealed on {when}.', { when }), ' ', t('Receipt:'), ' ', h('code', undefined, rid))
   sheet.append(meta)
   const list = h('dl', 'fm-pr-answers')
   for (const page of doc.pages) for (const item of page.items) {

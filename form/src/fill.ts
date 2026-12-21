@@ -1167,7 +1167,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
       const print = h('button', 'fm-btn', t('Print my answers'))
       print.type = 'button'
       print.dataset.printReceipt = ''
-      print.addEventListener('click', () => printSheet(receiptSheet(doc, given, s.rid)))
+      print.addEventListener('click', () => printSheet(receiptSheet(doc, given, s.rid, s.at ? new Date(s.at) : undefined)))
       more.append(print)
     }
     more.append(again)

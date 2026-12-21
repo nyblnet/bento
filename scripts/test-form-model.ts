@@ -500,6 +500,11 @@ H('the thumbnail still shows a copy\'s first questions, and an owner file\'s tit
     && c.questions[0].options.length === PREVIEW_OPTIONS && c.questions[0].more === 2 && c.more === 1 && c.description === 'Owner-only words'
     && !J(c).includes('A note') && !J(c).includes('On page two'),
   `a form copy: the first page's first questions, options cut with a count, no note, nothing from page two (${J(c)})`)
+  const grid = previewContent({ ...respondentCopy(owner)!, pages: [{ id: 'p1', items: [
+    { id: 'g', type: 'matrix', label: 'Grid', rows: [{ id: 'r1', label: 'Food' }, { id: 'r2', label: 'Venue' }], options: [{ id: 'c1', label: 'Bad' }, { id: 'c2', label: 'Good' }] },
+  ] }] })
+  ok(grid.kind === 'copy' && J(grid.questions[0].options) === J(['Food', 'Venue']),
+    `a grid shows the rows it asks about, not its column headings (${J(grid)})`)
   const col = previewContent({ ...collectorCopy(owner)!, sealed: [{ v: 1, ct: SECRET } as unknown as Envelope] })
   ok(col.kind === 'copy' && !J(col).includes(SECRET), 'a collector: the same, and nothing of what it collected')
 }

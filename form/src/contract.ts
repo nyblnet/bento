@@ -180,6 +180,9 @@ export interface Submitted {
    *  printed receipt (print.ts). Set by fill mode on a form copy, never on a
    *  collector; never stored, never sent. */
   answers?: Answers
+  /** when the answers were sealed (ms), for the same receipt: the time inside
+   *  the envelope, not the time Print was pressed */
+  at?: number
 }
 
 export interface FillOpts {
