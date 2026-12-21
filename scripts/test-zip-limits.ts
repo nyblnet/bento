@@ -159,6 +159,38 @@ console.log('\n=== a header that lies about its size ===')
   }
 }
 
+console.log('\n=== damage is a ZipError, never a bare RangeError ===')
+{
+  // a central record whose ZIP64 extra field runs off the end of the file
+  const l = deflated('x.xml', enc.encode('<x/>'))
+  const arc = craft([l], [{ ...central(l, 0), usize: 0xffffffff }])
+  const v = new DataView(arc.buffer, arc.byteOffset)
+  const cd = v.getUint32(arc.length - 22 + 16, true)
+  v.setUint16(cd + 30, 0xfff0, true) // extra length far past the end
+  checks++
+  try { await readZip(arc); failures++; console.log('  FAIL  an extra field past the end was read') }
+  catch (e) {
+    if (e instanceof ZipError) console.log(`  ok    an extra field past the end is a ZipError (${(e as Error).message.slice(0, 60)})`)
+    else { failures++; console.log(`  FAIL  an extra field past the end threw ${(e as Error)?.name}, not a ZipError`) }
+  }
+}
+
+console.log('\n=== a raised per-entry ceiling raises the default total ===')
+{
+  // declared 300 MiB in one entry, with maxEntryBytes raised to 512 MiB: the
+  // total must not silently stay at 256 MiB. Refused only for the size lie,
+  // after the directory checks pass (the stream is tiny).
+  const l = deflated('big.bin', enc.encode('tiny'))
+  const arc = craft([l], [{ ...central(l, 0), usize: 300 * MB }])
+  checks++
+  try { await readZip(arc, { maxEntryBytes: 512 * MB }); failures++; console.log('  FAIL  a 300 MiB lie was read') }
+  catch (e) {
+    const limit = (e as { limit?: string }).limit
+    if (e instanceof ZipError && limit === undefined) console.log('  ok    a caller allowing 512 MiB per entry is not held to the 256 MiB default total')
+    else { failures++; console.log(`  FAIL  threw ${(e as Error)?.name} (${limit ?? ''}): ${(e as Error)?.message}`) }
+  }
+}
+
 console.log('\n=== the entry count ===')
 {
   const tiny = [0, 1, 2, 3, 4, 5].map((i) => deflated(`t${i}`, enc.encode(`t${i}`)))
@@ -203,14 +235,17 @@ console.log('\n=== safeEntryPath ===')
 {
   const f = safeEntryPath ?? (() => { throw new Error('safeEntryPath is not exported') })
   const bad = ['', '/etc/passwd', '//host/share/x', 'C:/Windows/x', 'c:x', '../x', 'a/../../x', 'a/..', 'a\\..\\x',
-    'xl\\media\\a.png', 'a\0b', 'a\nb', '/', '//', './', 'a/\x7f']
+    'xl\\media\\a.png', 'a\0b', 'a\nb', '/', '//', './', 'a/\x7f',
+    // C1 controls and bidi overrides; Windows strips a trailing dot or space,
+    // so '.. ' resolves to '..'; a colon is a drive or an NTFS stream
+    'a/\u0085/b', 'evil\u202egnp.exe', 'a/.. /x', 'a/... /b', 'a/b./c', 'a.txt:ads', 'a/C:/x']
   for (const n of bad) {
     let r: string | null | undefined
     try { r = f(n) } catch (e) { r = undefined; void e }
     ok(r === null, `refused: ${JSON.stringify(n)} (${r === undefined ? 'missing or threw' : JSON.stringify(r)})`)
   }
   const good: Array<[string, string]> = [['xl/media/a.png', 'xl/media/a.png'], ['word//media/./b.jpg', 'word/media/b.jpg'],
-    ['[Content_Types].xml', '[Content_Types].xml'], ['xl/', 'xl'], ['a..b/c', 'a..b/c'], ['__proto__', '__proto__']]
+    ['[Content_Types].xml', '[Content_Types].xml'], ['xl/', 'xl/'], ['xl/media/', 'xl/media/'], ['a..b/c', 'a..b/c'], ['__proto__', '__proto__']]
   for (const [n, want] of good) {
     let r: string | null | undefined
     try { r = f(n) } catch { r = undefined }

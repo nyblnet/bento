@@ -88,20 +88,25 @@ export class ZipLimitError extends ZipError {
  * An entry name as a safe relative path, or null if it is not one.
  *
  * readZip never touches a filesystem; this is for an importer that maps entry
- * names to paths or keys (media folders, an unpacked tree). Refused: an empty
- * name, an absolute path (`/x`, `C:x`, `//host`), a backslash anywhere (a
- * Windows separator smuggled past a `/` split), a NUL or other control
- * character, and any `..` segment. Empty and `.` segments are dropped, so
- * `xl//media/./a.png` comes back as `xl/media/a.png`; a name that is only
- * separators comes back null.
+ * names to paths or keys (media folders, an unpacked tree). Refused:
+ * - an empty name, or an absolute one (`/x`, `//host`);
+ * - a backslash anywhere (a Windows separator smuggled past a `/` split);
+ * - a colon anywhere (a drive letter `C:`, or an NTFS stream `a.txt:ads`);
+ * - C0 and C1 control characters, NUL included, and bidi overrides (a name
+ *   that displays as something it is not);
+ * - any `..` segment, and any segment ending in a dot or a space, which Windows
+ *   strips, so `.. ` would resolve to `..`.
+ * Empty and `.` segments are dropped (`xl//media/./a.png` → `xl/media/a.png`).
+ * A trailing `/` is kept, so a directory entry never collapses onto a file of
+ * the same name. A name that is only separators comes back null.
  */
 export function safeEntryPath(name: string): string | null {
   if (typeof name !== 'string' || !name) return null
-  if (/[\x00-\x1f\x7f\\]/.test(name)) return null
-  if (name.startsWith('/') || /^[A-Za-z]:/.test(name)) return null
+  if (/[\x00-\x1f\x7f-\x9f\\:\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(name)) return null
+  if (name.startsWith('/')) return null
   const segs = name.split('/').filter((x) => x !== '' && x !== '.')
-  if (!segs.length || segs.some((x) => x === '..')) return null
-  return segs.join('/')
+  if (!segs.length || segs.some((x) => x === '..' || /[. ]$/.test(x))) return null
+  return segs.join('/') + (name.endsWith('/') ? '/' : '')
 }
 
 const SIG_LOCAL = 0x04034b50
@@ -219,7 +224,8 @@ function findEocd(v: DataView, len: number): number {
 export interface ReadZipOpts {
   /** per-entry output ceiling (default MAX_ENTRY_BYTES) */
   maxEntryBytes?: number
-  /** ceiling on the summed output of every entry read (default MAX_TOTAL_BYTES) */
+  /** ceiling on the summed output of every entry read (default MAX_TOTAL_BYTES,
+   *  or maxEntryBytes if that is larger) */
   maxTotalBytes?: number
   /** ceiling on the number of entries in the archive (default MAX_ENTRIES) */
   maxEntries?: number
@@ -249,57 +255,24 @@ interface CdEntry {
   wanted: boolean
 }
 
-/**
- * Read an archive into its parts.
- *
- * CRCs ARE VERIFIED. It costs one extra pass over data we have just inflated
- * anyway, and it converts the entire class of "the file was truncated by a mail
- * gateway / a partial download / a bad USB stick" from *silently short data*
- * into a refusal. Silently short data in a spreadsheet importer means a column
- * that stops early and a total that is wrong by exactly the missing rows, and
- * nothing on screen says so.
- *
- * NOTHING IS INFLATED UNTIL THE WHOLE CENTRAL DIRECTORY HAS PASSED. The entry
- * count, the summed DECLARED output of the wanted entries, and the layout (no
- * two entries' local data may overlap) are checked first, from structure alone.
- * Overlap is how a few-MB archive declares gigabytes honestly: many entries
- * pointing at one shared deflate stream, each one under every per-entry cap.
- * Then, while inflating, each entry is capped at the smallest of its declared
- * size, the per-entry ceiling and what is left of the total budget, so a header
- * that lies is stopped mid-stream rather than after the allocation.
- */
-export async function readZip(bytes: Uint8Array, opts: ReadZipOpts = {}): Promise<ZipParts> {
-  const ceiling = opts.maxEntryBytes ?? MAX_ENTRY_BYTES
-  const maxTotal = opts.maxTotalBytes ?? MAX_TOTAL_BYTES
-  const maxEntries = opts.maxEntries ?? MAX_ENTRIES
+/** Phase 1 of readZip: every central record, checked, nothing inflated. A
+ *  record or extra field that points outside the file is damage, and is
+ *  reported as such rather than as a bare RangeError from a DataView read. */
+function parseDirectory(
+  bytes: Uint8Array, v: DataView, count: number, cdOffset: number, opts: ReadZipOpts, maxTotal: number,
+): CdEntry[] {
+  try {
+    return walkDirectory(bytes, v, count, cdOffset, opts, maxTotal)
+  } catch (e) {
+    if (e instanceof RangeError) throw new ZipError('the ZIP central directory points outside the file — it is damaged')
+    throw e
+  }
+}
+
+function walkDirectory(
+  bytes: Uint8Array, v: DataView, count: number, cdOffset: number, opts: ReadZipOpts, maxTotal: number,
+): CdEntry[] {
   const ratioFloor = opts.ratioFloor ?? 1024 * 1024
-  if (bytes.length < 22) throw new ZipError('this file is too small to be a ZIP archive')
-  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  const eocd = findEocd(v, bytes.length)
-
-  let count = u16(v, eocd + 10)
-  let cdOffset = u32(v, eocd + 16)
-
-  // ZIP64 — reading only. Both markers must be honoured: an archive with more
-  // than 65535 parts saturates the count, one over 4 GB saturates the offset,
-  // and Excel writes ZIP64 for either. Missing this reads the central directory
-  // from offset 0xFFFFFFFF, i.e. off the end, and the file "is not a ZIP".
-  if (count === 0xffff || cdOffset === 0xffffffff) {
-    const loc = eocd - 20
-    if (loc < 0 || u32(v, loc) !== SIG_EOCD64_LOC) {
-      throw new ZipError('this archive claims ZIP64 sizes but carries no ZIP64 locator')
-    }
-    const at = u64(v, loc + 8)
-    if (u32(v, at) !== SIG_EOCD64) throw new ZipError('the ZIP64 central directory record is missing')
-    count = u64(v, at + 32)
-    cdOffset = u64(v, at + 48)
-  }
-  // Before the loop: a count of millions costs nothing to declare.
-  if (count > maxEntries) {
-    throw new ZipLimitError('entries', `this archive has ${count} entries; the limit is ${maxEntries}`)
-  }
-
-  // ---- phase 1: the central directory, structure only ----------------------
   const entries: CdEntry[] = []
   let declared = 0
   let p = cdOffset
@@ -360,6 +333,61 @@ export async function readZip(bytes: Uint8Array, opts: ReadZipOpts = {}): Promis
     entries.push({ name, method, crc, csize, usize, local, dataAt, wanted })
     p += 46 + nameLen + extraLen + commentLen
   }
+  return entries
+}
+
+/**
+ * Read an archive into its parts.
+ *
+ * CRCs ARE VERIFIED. It costs one extra pass over data we have just inflated
+ * anyway, and it converts the entire class of "the file was truncated by a mail
+ * gateway / a partial download / a bad USB stick" from *silently short data*
+ * into a refusal. Silently short data in a spreadsheet importer means a column
+ * that stops early and a total that is wrong by exactly the missing rows, and
+ * nothing on screen says so.
+ *
+ * NOTHING IS INFLATED UNTIL THE WHOLE CENTRAL DIRECTORY HAS PASSED. The entry
+ * count, the summed DECLARED output of the wanted entries, and the layout (no
+ * two entries' local data may overlap) are checked first, from structure alone.
+ * Overlap is how a few-MB archive declares gigabytes honestly: many entries
+ * pointing at one shared deflate stream, each one under every per-entry cap.
+ * Then, while inflating, each entry is capped at the smallest of its declared
+ * size, the per-entry ceiling and what is left of the total budget, so a header
+ * that lies is stopped mid-stream rather than after the allocation.
+ */
+export async function readZip(bytes: Uint8Array, opts: ReadZipOpts = {}): Promise<ZipParts> {
+  const ceiling = opts.maxEntryBytes ?? MAX_ENTRY_BYTES
+  // A caller that raised the per-entry ceiling is not silently held to a lower total.
+  const maxTotal = opts.maxTotalBytes ?? Math.max(MAX_TOTAL_BYTES, ceiling)
+  const maxEntries = opts.maxEntries ?? MAX_ENTRIES
+  if (bytes.length < 22) throw new ZipError('this file is too small to be a ZIP archive')
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const eocd = findEocd(v, bytes.length)
+
+  let count = u16(v, eocd + 10)
+  let cdOffset = u32(v, eocd + 16)
+
+  // ZIP64 — reading only. Both markers must be honoured: an archive with more
+  // than 65535 parts saturates the count, one over 4 GB saturates the offset,
+  // and Excel writes ZIP64 for either. Missing this reads the central directory
+  // from offset 0xFFFFFFFF, i.e. off the end, and the file "is not a ZIP".
+  if (count === 0xffff || cdOffset === 0xffffffff) {
+    const loc = eocd - 20
+    if (loc < 0 || u32(v, loc) !== SIG_EOCD64_LOC) {
+      throw new ZipError('this archive claims ZIP64 sizes but carries no ZIP64 locator')
+    }
+    const at = u64(v, loc + 8)
+    if (at + 56 > bytes.length || u32(v, at) !== SIG_EOCD64) throw new ZipError('the ZIP64 central directory record is missing')
+    count = u64(v, at + 32)
+    cdOffset = u64(v, at + 48)
+  }
+  // Before the loop: a count of millions costs nothing to declare.
+  if (count > maxEntries) {
+    throw new ZipLimitError('entries', `this archive has ${count} entries; the limit is ${maxEntries}`)
+  }
+
+  // ---- phase 1: the central directory, structure only ----------------------
+  const entries = parseDirectory(bytes, v, count, cdOffset, opts, maxTotal)
 
   // No two entries may share bytes. A real archive lays entries end to end
   // (a data descriptor, when present, follows the data and precedes the next

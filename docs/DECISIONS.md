@@ -18697,7 +18697,17 @@ and its mutant rig.
   writes them past 65,535 parts) and `scripts/test-dash-zip.ts` reads a 70,001-entry archive to prove it.
   Ratio is opt-in because deflate on repetitive XML legitimately runs into the hundreds; convert's own
   preflight (200:1 above 1 MiB) stays where it is.
-- **Compatibility.** Every existing caller gets the defaults with no code change. One behaviour change to
-  note: convert's preflight allows 300 MiB declared, so a .pptx declaring 256–300 MiB now stops in readZip;
-  convert can pass its own `maxTotalBytes` if that range matters. type, talk, spaces and draw keep their own
-  guards for now and can become thin wrappers over these options.
+- **Compatibility.** Every existing caller gets the defaults with no code change, and that IS a behaviour
+  change: an archive whose parts together pass 256 MiB, none of them alone, used to open and is now refused
+  (a .pptx with three 100 MB videos, say). In practice convert's preflight already refuses any input over
+  100 MB, and media does not compress, so such a .pptx never reached readZip; its 300 MiB declared-total
+  limit does let a .pptx declaring 256–300 MiB through to a refusal here, and convert can pass its own
+  `maxTotalBytes` if that range matters. A caller that raises `maxEntryBytes` gets a default total at least
+  that large, never a silent lower one. Refusals of different faults can now arrive in a different order
+  (the whole-directory checks run before a later entry's encryption or method error). type, talk, spaces and
+  draw keep their own guards for now and can become thin wrappers over these options.
+- **safeEntryPath** also refuses a colon (drive letters, NTFS streams), C1 controls and bidi overrides, and a
+  segment ending in a dot or space (Windows strips them, so `.. ` resolves to `..`), and keeps a trailing `/`
+  so a directory entry never collapses onto a file of the same name.
+- **Damage stays a ZipError.** A central record, extra field or ZIP64 offset that points outside the file
+  used to throw a bare RangeError from a DataView read; callers that catch `instanceof ZipError` missed it.
