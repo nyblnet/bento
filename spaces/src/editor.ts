@@ -90,6 +90,7 @@ import {
   internAsset, prepareImage, humanBytes, IMAGE_EMBED_BUDGET, MEDIA_EMBED_BUDGET, blobToDataUri,
 } from './assets'
 import { setTabTitle } from './tabtitle.ts'
+import { handlePaste, handleCopy, copyBlock, type ClipHost } from './clipboard.ts'
 
 const CTRL = navigator.platform.toLowerCase().includes('mac') ? 'metaKey' : 'ctrlKey'
 
@@ -657,6 +658,11 @@ export class Editor {
     this.syncHistoryButtons()
     this.syncDirty()
     document.addEventListener('keydown', (e) => this.onKey(e), true)
+    // Copy and cut of whole BLOCKS (clipboard.ts). On the document, because a
+    // copy the block menu asks for is raised at the menu, outside the page;
+    // a copy inside one line of text is left to the browser there.
+    document.addEventListener('copy', (e) => { handleCopy(e, this.clipHost(), false) })
+    document.addEventListener('cut', (e) => { handleCopy(e, this.clipHost(), true) })
     // A POINTER ENDS THE VERTICAL RUN. Found in the browser, not by reading the
     // code: the goal column was cleared by every key except ↑ and ↓ and by
     // nothing else, so after clicking somewhere new the first ↓ still aimed at
@@ -1645,6 +1651,9 @@ export class Editor {
       { icon: 'down', label: t('Move down'), off: si < 0 || si >= sibs.length - 1,
         run: () => { if (si >= 0 && si < sibs.length - 1) this.moveBlock(id, sibs[si + 1].id) } },
       { icon: 'copy', label: t('Duplicate'), run: () => this.duplicateBlock(id) },
+      // the block and what it holds, as Markdown, as rich text and as blocks
+      // another space takes whole (clipboard.ts)
+      { icon: 'markdown', label: t('Copy'), run: () => { if (copyBlock(id)) this.status(t('Copied')) } },
       // The gutter holds two controls and a phone fits one, so commenting
       // lives in the menu BOTH of them open — which is also the touch sheet.
       { icon: 'comment', label: t('Comment'), run: () => this.comments.openNew(id) },
@@ -2906,9 +2915,11 @@ export class Editor {
       })
     }
 
-    // an image can arrive by paste or by drop, not only through a menu
+    // an image can arrive by paste or by drop, not only through a menu —
+    // and text, html or another space's blocks arrive as blocks (clipboard.ts)
     view.addEventListener('paste', (e) => {
       const cur = this.blockAt(document.activeElement)
+      if (handlePaste(e, this.clipHost())) return
       if (e.clipboardData?.files?.length) {
         e.preventDefault()
         void this.fileFromTransfer(e.clipboardData, cur?.id)
@@ -3588,6 +3599,16 @@ export class Editor {
   }
 
   // ---- editing ------------------------------------------------------------
+  /** What clipboard.ts needs from the editor: the store, the page, a repaint. */
+  private clipHost(): ClipHost {
+    return {
+      store: this.store, main: this.main,
+      paint: () => this.paintPage(),
+      notice: (m) => this.notice(m),
+      editable: () => !this.store.readOnly && !this.reading,
+    }
+  }
+
   private blockAt(node: Node | null): { id: string; host: HTMLElement } | null {
     const host = (node instanceof HTMLElement ? node : node?.parentElement)?.closest<HTMLElement>('[data-edit]')
     return host ? { id: host.dataset.edit!, host } : null

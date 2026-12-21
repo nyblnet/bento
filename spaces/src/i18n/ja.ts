@@ -11,6 +11,10 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Copy": "コピー",
+  "That paste could not be read": "貼り付けた内容を読み取れませんでした",
+  "Pasted the first {n} blocks — the rest was too long for one paste": "最初の {n} ブロックを貼り付けました — 残りは一度に貼り付けるには長すぎます",
+  "Pictures from the web were kept as links — nothing was downloaded": "Web 上の画像はリンクとして残しました — 何もダウンロードしていません",
   "A card for an address you type": "入力したアドレスのカード",
   "A card that opens a page": "ページを開くカード",
   "A daily entry can be saved as a template too — its date is not saved with it.": "日次のページもテンプレートとして保存できます。その日付は保存されません。",

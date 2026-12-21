@@ -11,6 +11,10 @@
 import type { Catalog } from '../i18n'
 
 export const zh_Hant: Catalog = {
+  "Copy": "複製",
+  "That paste could not be read": "無法讀取貼上的內容",
+  "Pasted the first {n} blocks — the rest was too long for one paste": "已貼上前 {n} 個區塊 — 其餘內容太長，無法一次貼上",
+  "Pictures from the web were kept as links — nothing was downloaded": "網頁上的圖片已保留為連結 — 未下載任何內容",
   "A card for an address you type": "為你輸入的網址產生的卡片",
   "A card that opens a page": "開啟某個頁面的卡片",
   "A daily entry can be saved as a template too — its date is not saved with it.": "每日條目也可以儲存為範本——它的日期不會一起儲存。",
