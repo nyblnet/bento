@@ -4,6 +4,18 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "1 use": "1 utilisation",
+  "Replace fonts…": "Remplacer les polices…",
+  "Replace fonts": "Remplacer les polices",
+  "Swap one font for another on every slide, in one step. ⌘Z undoes.": "Remplacez une police par une autre sur toutes les diapositives, en une seule étape. ⌘Z annule.",
+  "Keep": "Conserver",
+  "{n} uses": "{n} utilisations",
+  "Slides {list}": "Diapositives {list}",
+  "Layouts": "Dispositions",
+  "Not embedded": "Non intégrée",
+  "Viewers who do not have this font installed see the next font in its list.": "Les personnes qui n’ont pas cette police installée voient la police suivante de sa liste.",
+  "Use an embedded font": "Utiliser une police intégrée",
+  "{n} places now use the new fonts — ⌘Z undoes": "{n} emplacements utilisent maintenant les nouvelles polices — ⌘Z annule",
   "View": "Affichage",
   "Current slide": "Diapositive actuelle",
   "Slide thumbnails": "Miniatures des diapositives",

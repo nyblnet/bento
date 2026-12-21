@@ -21,6 +21,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Dansk'
 
 export const strings: Catalog = {
+  "1 use": "1 anvendelse",
+  "Replace fonts…": "Erstat skrifttyper…",
+  "Replace fonts": "Erstat skrifttyper",
+  "Swap one font for another on every slide, in one step. ⌘Z undoes.": "Skift én skrifttype ud med en anden på alle dias i ét trin. ⌘Z fortryder.",
+  "Keep": "Behold",
+  "{n} uses": "{n} anvendelser",
+  "Slides {list}": "Dias {list}",
+  "Layouts": "Layouts",
+  "Not embedded": "Ikke indlejret",
+  "Viewers who do not have this font installed see the next font in its list.": "Seere, der ikke har denne skrifttype installeret, ser den næste skrifttype på listen.",
+  "Use an embedded font": "Brug en indlejret skrifttype",
+  "{n} places now use the new fonts — ⌘Z undoes": "{n} steder bruger nu de nye skrifttyper — ⌘Z fortryder",
   "View": "Visning",
   "Current slide": "Aktuelt dias",
   "Slide thumbnails": "Diasminiaturer",

@@ -32,6 +32,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'বাংলা'
 
 export const strings: Catalog = {
+  "1 use": "১টি ব্যবহার",
+  "Replace fonts…": "ফন্ট প্রতিস্থাপন…",
+  "Replace fonts": "ফন্ট প্রতিস্থাপন",
+  "Swap one font for another on every slide, in one step. ⌘Z undoes.": "এক ধাপে প্রতিটি স্লাইডে একটি ফন্টের বদলে আরেকটি বসান। ⌘Z পূর্বাবস্থায় ফেরায়।",
+  "Keep": "রাখুন",
+  "{n} uses": "{n}টি ব্যবহার",
+  "Slides {list}": "স্লাইড {list}",
+  "Layouts": "লেআউট",
+  "Not embedded": "এমবেড করা নয়",
+  "Viewers who do not have this font installed see the next font in its list.": "যাঁদের এই ফন্ট ইনস্টল করা নেই তাঁরা তালিকার পরের ফন্টটি দেখবেন।",
+  "Use an embedded font": "এমবেড করা ফন্ট ব্যবহার করুন",
+  "{n} places now use the new fonts — ⌘Z undoes": "{n}টি জায়গা এখন নতুন ফন্ট ব্যবহার করছে — ⌘Z পূর্বাবস্থায় ফেরায়",
   "View": "দৃশ্য",
   "Current slide": "বর্তমান স্লাইড",
   "Slide thumbnails": "স্লাইডের থাম্বনেইল",

@@ -45,6 +45,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Türkmen'
 
 export const strings: Catalog = {
+  "1 use": "1 gezek ulanylýar",
+  "Replace fonts…": "Şriftleri çalyş…",
+  "Replace fonts": "Şriftleri çalyş",
+  "Swap one font for another on every slide, in one step. ⌘Z undoes.": "Bir şrifti ähli slaýdlarda bir ädimde başgasy bilen çalyşyň. ⌘Z yzyna gaýtarýar.",
+  "Keep": "Galdyr",
+  "{n} uses": "{n} gezek ulanylýar",
+  "Slides {list}": "Slaýdlar {list}",
+  "Layouts": "Ýerleşişler",
+  "Not embedded": "Içine salynmadyk",
+  "Viewers who do not have this font installed see the next font in its list.": "Bu şrift gurnalmadyk tomaşaçylar sanawdaky indiki şrifti görýär.",
+  "Use an embedded font": "Içine salnan şrifti ulan",
+  "{n} places now use the new fonts — ⌘Z undoes": "{n} ýer indi täze şriftleri ulanýar — ⌘Z yzyna gaýtarýar",
   "View": "Görnüş",
   "Current slide": "Häzirki slaýd",
   "Slide thumbnails": "Slaýdlaryň kiçi suratlary",

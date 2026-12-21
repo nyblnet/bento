@@ -7,6 +7,18 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "1 use": "1 uso",
+  "Replace fonts…": "Substituir fontes…",
+  "Replace fonts": "Substituir fontes",
+  "Swap one font for another on every slide, in one step. ⌘Z undoes.": "Troque uma fonte por outra em todos os slides, num só passo. ⌘Z desfaz.",
+  "Keep": "Manter",
+  "{n} uses": "{n} usos",
+  "Slides {list}": "Slides {list}",
+  "Layouts": "Layouts",
+  "Not embedded": "Não incorporada",
+  "Viewers who do not have this font installed see the next font in its list.": "Quem não tiver esta fonte instalada vê a fonte seguinte da lista.",
+  "Use an embedded font": "Usar uma fonte incorporada",
+  "{n} places now use the new fonts — ⌘Z undoes": "{n} lugares usam agora as novas fontes — ⌘Z desfaz",
   "View": "Exibir",
   "Current slide": "Slide atual",
   "Slide thumbnails": "Miniaturas dos slides",

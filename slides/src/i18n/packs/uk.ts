@@ -29,6 +29,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Українська'
 
 export const strings: Catalog = {
+  "1 use": "1 використання",
+  "Replace fonts…": "Замінити шрифти…",
+  "Replace fonts": "Замінити шрифти",
+  "Swap one font for another on every slide, in one step. ⌘Z undoes.": "Замініть один шрифт іншим на всіх слайдах за один крок. ⌘Z скасовує.",
+  "Keep": "Залишити",
+  "{n} uses": "Використань: {n}",
+  "Slides {list}": "Слайди {list}",
+  "Layouts": "Макети",
+  "Not embedded": "Не вбудований",
+  "Viewers who do not have this font installed see the next font in its list.": "Глядачі, у яких цей шрифт не встановлено, побачать наступний шрифт зі списку.",
+  "Use an embedded font": "Використати вбудований шрифт",
+  "{n} places now use the new fonts — ⌘Z undoes": "Нові шрифти тепер у {n} місцях — ⌘Z скасовує",
   "View": "Вигляд",
   "Current slide": "Поточний слайд",
   "Slide thumbnails": "Мініатюри слайдів",

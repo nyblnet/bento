@@ -29,6 +29,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'العربية'
 
 export const strings: Catalog = {
+  "1 use": "استخدام واحد",
+  "Replace fonts…": "استبدال الخطوط…",
+  "Replace fonts": "استبدال الخطوط",
+  "Swap one font for another on every slide, in one step. ⌘Z undoes.": "استبدل خطًا بآخر في كل الشرائح بخطوة واحدة. ⌘Z للتراجع.",
+  "Keep": "إبقاء",
+  "{n} uses": "{n} استخدامات",
+  "Slides {list}": "الشرائح {list}",
+  "Layouts": "التخطيطات",
+  "Not embedded": "غير مضمّن",
+  "Viewers who do not have this font installed see the next font in its list.": "من لم يثبّت هذا الخط يرى الخط التالي في قائمته.",
+  "Use an embedded font": "استخدام خط مضمّن",
+  "{n} places now use the new fonts — ⌘Z undoes": "{n} مواضع تستخدم الآن الخطوط الجديدة — ⌘Z للتراجع",
   "View": "عرض",
   "Current slide": "الشريحة الحالية",
   "Slide thumbnails": "الصور المصغرة للشرائح",

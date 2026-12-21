@@ -4,6 +4,18 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "1 use": "使用 1 處",
+  "Replace fonts…": "取代字型…",
+  "Replace fonts": "取代字型",
+  "Swap one font for another on every slide, in one step. ⌘Z undoes.": "一步將所有投影片上的某種字型換成另一種。⌘Z 可復原。",
+  "Keep": "保留",
+  "{n} uses": "使用 {n} 處",
+  "Slides {list}": "投影片 {list}",
+  "Layouts": "版面配置",
+  "Not embedded": "未內嵌",
+  "Viewers who do not have this font installed see the next font in its list.": "未安裝此字型的觀看者會看到其清單中的下一個字型。",
+  "Use an embedded font": "使用內嵌字型",
+  "{n} places now use the new fonts — ⌘Z undoes": "{n} 處現已使用新字型 — ⌘Z 可復原",
   "View": "檢視",
   "Current slide": "目前投影片",
   "Slide thumbnails": "投影片縮圖",

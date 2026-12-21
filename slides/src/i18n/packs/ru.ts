@@ -21,6 +21,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Русский'
 
 export const strings: Catalog = {
+  "1 use": "1 использование",
+  "Replace fonts…": "Заменить шрифты…",
+  "Replace fonts": "Заменить шрифты",
+  "Swap one font for another on every slide, in one step. ⌘Z undoes.": "Замените один шрифт другим на всех слайдах за один шаг. ⌘Z отменяет.",
+  "Keep": "Оставить",
+  "{n} uses": "Использований: {n}",
+  "Slides {list}": "Слайды {list}",
+  "Layouts": "Макеты",
+  "Not embedded": "Не встроен",
+  "Viewers who do not have this font installed see the next font in its list.": "Зрители, у которых этот шрифт не установлен, увидят следующий шрифт из списка.",
+  "Use an embedded font": "Использовать встроенный шрифт",
+  "{n} places now use the new fonts — ⌘Z undoes": "Новые шрифты теперь в {n} местах — ⌘Z отменяет",
   "View": "Вид",
   "Current slide": "Текущий слайд",
   "Slide thumbnails": "Миниатюры слайдов",

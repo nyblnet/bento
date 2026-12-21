@@ -4,6 +4,18 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "1 use": "1 か所で使用",
+  "Replace fonts…": "フォントを置換…",
+  "Replace fonts": "フォントを置換",
+  "Swap one font for another on every slide, in one step. ⌘Z undoes.": "すべてのスライドで、あるフォントを別のフォントに一度に置き換えます。⌘Z で元に戻せます。",
+  "Keep": "変更しない",
+  "{n} uses": "{n} か所で使用",
+  "Slides {list}": "スライド {list}",
+  "Layouts": "レイアウト",
+  "Not embedded": "埋め込まれていません",
+  "Viewers who do not have this font installed see the next font in its list.": "このフォントをインストールしていない閲覧者には、リスト内の次のフォントで表示されます。",
+  "Use an embedded font": "埋め込みフォントを使う",
+  "{n} places now use the new fonts — ⌘Z undoes": "{n} か所が新しいフォントになりました — ⌘Z で元に戻せます",
   "View": "表示",
   "Current slide": "現在のスライド",
   "Slide thumbnails": "スライドのサムネイル",

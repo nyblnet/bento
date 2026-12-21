@@ -408,6 +408,10 @@ anim, charts, i18n, sync), shared by every app.
   "Sync from parent" (id-lineage merge — generators must emit deterministic
   element ids for it and for cross-state morphs); slide deletion cascades states
   and clears inbound links after confirm; `[`/`]` collapse the side panels.
+- **Replace fonts** — `src/fontswap.ts` (DOM-free: `fontsInDeck`, `swapFirst`,
+  `replaceFonts`, `embeddedTarget`) + `src/editor/fontswap.ts` (the dialog, File
+  ▸ Replace fonts… / ⌘K). One commit; bound literals follow their token, '' boxes
+  keep inheriting, no chaining. Rules in docs/DECISIONS.md 2026-12-21.
 - **Keys are commands**: every keyed editor action is one entry in the
   `commands` list (editor.ts; the type, `dispatch`, `titleFor` and the ⌘K
   palette live in editor/commands.ts). keydown dispatches through it in list

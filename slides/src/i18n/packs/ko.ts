@@ -13,6 +13,18 @@ import type { Catalog } from '../../i18n'
 export const label = '한국어'
 
 export const strings: Catalog = {
+  "1 use": "1곳에서 사용",
+  "Replace fonts…": "글꼴 바꾸기…",
+  "Replace fonts": "글꼴 바꾸기",
+  "Swap one font for another on every slide, in one step. ⌘Z undoes.": "모든 슬라이드에서 한 글꼴을 다른 글꼴로 한 번에 바꿉니다. ⌘Z로 되돌립니다.",
+  "Keep": "유지",
+  "{n} uses": "{n}곳에서 사용",
+  "Slides {list}": "슬라이드 {list}",
+  "Layouts": "레이아웃",
+  "Not embedded": "포함되지 않음",
+  "Viewers who do not have this font installed see the next font in its list.": "이 글꼴이 설치되지 않은 사용자에게는 목록의 다음 글꼴로 표시됩니다.",
+  "Use an embedded font": "포함된 글꼴 사용",
+  "{n} places now use the new fonts — ⌘Z undoes": "이제 {n}곳에서 새 글꼴을 사용합니다 — ⌘Z로 되돌립니다",
   "View": "보기",
   "Current slide": "현재 슬라이드",
   "Slide thumbnails": "슬라이드 미리보기 이미지",

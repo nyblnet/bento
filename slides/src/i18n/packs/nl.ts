@@ -17,6 +17,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Nederlands'
 
 export const strings: Catalog = {
+  "1 use": "1 keer gebruikt",
+  "Replace fonts…": "Lettertypen vervangen…",
+  "Replace fonts": "Lettertypen vervangen",
+  "Swap one font for another on every slide, in one step. ⌘Z undoes.": "Vervang een lettertype door een ander op elke dia, in één stap. ⌘Z maakt het ongedaan.",
+  "Keep": "Behouden",
+  "{n} uses": "{n} keer gebruikt",
+  "Slides {list}": "Dia's {list}",
+  "Layouts": "Indelingen",
+  "Not embedded": "Niet ingesloten",
+  "Viewers who do not have this font installed see the next font in its list.": "Kijkers die dit lettertype niet hebben geïnstalleerd, zien het volgende lettertype uit de lijst.",
+  "Use an embedded font": "Ingesloten lettertype gebruiken",
+  "{n} places now use the new fonts — ⌘Z undoes": "{n} plaatsen gebruiken nu de nieuwe lettertypen — ⌘Z maakt het ongedaan",
   "View": "Weergave",
   "Current slide": "Huidige dia",
   "Slide thumbnails": "Diaminiaturen",

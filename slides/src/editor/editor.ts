@@ -19,6 +19,7 @@ import { CHART_PRESETS } from '../charts'
 import { cssColor, renderSlide, renderThumbnail } from '../render'
 import { printPages } from '../printpages'
 import { openExportImagesDialog } from './exportimages'
+import { openReplaceFontsDialog } from './fontswap'
 import { adoptComponents, components, detach, mainsLost, makeComponent, promoteCopy, resetOverrides } from '../components'
 import { goToMain, selectedComponent } from './inspector/component'
 import { activeMode, bindToken, modesOf } from '../tokens'
@@ -1297,6 +1298,7 @@ export class Editor {
     item(ICONS.compress, t('Compress pictures in this deck…'),
       t('Re-encodes every photo already in the deck at up to 2560 px; screenshots and logos stay sharp. Undo restores them until you save.'),
       () => void this.compressDeckPictures(), 'compress-images')
+    if (!this.store.readOnly) item(ICONS.text, t('Replace fonts…'), t('Swap one font for another on every slide, in one step. ⌘Z undoes.'), () => this.replaceFonts(), 'replace-fonts')
     sep()
     cap(t('Advanced'))
     item(ICONS.code, t('Copy document JSON'),
@@ -3932,6 +3934,7 @@ export class Editor {
       { id: 'preferences', label: 'Preferences', keys: `${MOD},`, scope: 'always', inField: true, match: (ev, mod) => mod && ev.key === ',', run: () => this.openPreferences() },
       { id: 'doc-props', label: 'Document properties…', scope: 'always', run: () => this.openDocProps() },
       { id: 'version-history', label: 'Version history…', scope: 'always', run: () => void this.openVersionHistory() },
+      { id: 'replace-fonts', label: 'Replace fonts…', scope: 'always', when: writable, run: () => this.replaceFonts() },
       { id: 'export-images', label: 'Export slides as images…', scope: 'always', run: () => this.exportImages() },
       { id: 'import-pptx', label: 'Import PowerPoint…', scope: 'always', run: () => { window.open(IMPORT_PPTX_URL, '_blank', 'noopener,noreferrer') } },
       { id: 'export-pptx', label: 'Export for PowerPoint…', scope: 'always', run: () => { window.open(EXPORT_PPTX_URL, '_blank', 'noopener,noreferrer') } },
@@ -4975,6 +4978,14 @@ export class Editor {
       this.toast(t('{n} pictures compressed — {before} → {after}', { n: String(applied), before: fmtBytes(run.before), after: fmtBytes(run.after) }))
     })
     dlg.open()
+  }
+
+  /** File ▸ Replace fonts…: every family the deck uses, swapped deck-wide in
+   *  one commit (editor/fontswap.ts, ../fontswap.ts). */
+  private replaceFonts() {
+    if (this.store.readOnly) return
+    this.canvas.commitTextEdit()
+    openReplaceFontsDialog(this.store, (m) => this.toast(m))
   }
 
   toast(message: string, action?: { label: string; run: () => void }, kind?: string) {

@@ -38,6 +38,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Filipino'
 
 export const strings: Catalog = {
+  "1 use": "1 gamit",
+  "Replace fonts…": "Palitan ang mga font…",
+  "Replace fonts": "Palitan ang mga font",
+  "Swap one font for another on every slide, in one step. ⌘Z undoes.": "Ipalit ang isang font sa iba sa bawat slide, sa isang hakbang. Ina-undo ng ⌘Z.",
+  "Keep": "Panatilihin",
+  "{n} uses": "{n} gamit",
+  "Slides {list}": "Mga slide {list}",
+  "Layouts": "Mga layout",
+  "Not embedded": "Hindi naka-embed",
+  "Viewers who do not have this font installed see the next font in its list.": "Makikita ng mga manonood na walang naka-install na font na ito ang susunod na font sa listahan nito.",
+  "Use an embedded font": "Gumamit ng naka-embed na font",
+  "{n} places now use the new fonts — ⌘Z undoes": "{n} lugar ang gumagamit na ngayon ng mga bagong font — ina-undo ng ⌘Z",
   "View": "View",
   "Current slide": "Kasalukuyang slide",
   "Slide thumbnails": "Mga thumbnail ng slide",

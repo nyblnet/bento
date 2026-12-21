@@ -25,6 +25,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'فارسی'
 
 export const strings: Catalog = {
+  "1 use": "۱ کاربرد",
+  "Replace fonts…": "جایگزینی قلم‌ها…",
+  "Replace fonts": "جایگزینی قلم‌ها",
+  "Swap one font for another on every slide, in one step. ⌘Z undoes.": "یک قلم را در همهٔ اسلایدها، در یک گام، با قلمی دیگر عوض کنید. ⌘Z برمی‌گرداند.",
+  "Keep": "نگه‌داشتن",
+  "{n} uses": "{n} کاربرد",
+  "Slides {list}": "اسلایدهای {list}",
+  "Layouts": "چیدمان‌ها",
+  "Not embedded": "جاسازی‌نشده",
+  "Viewers who do not have this font installed see the next font in its list.": "بینندگانی که این قلم را نصب نکرده‌اند قلم بعدی فهرست را می‌بینند.",
+  "Use an embedded font": "استفاده از قلم جاسازی‌شده",
+  "{n} places now use the new fonts — ⌘Z undoes": "اکنون {n} جا از قلم‌های جدید استفاده می‌کنند — ⌘Z برمی‌گرداند",
   "View": "نما",
   "Current slide": "اسلاید فعلی",
   "Slide thumbnails": "تصاویر بندانگشتی اسلایدها",

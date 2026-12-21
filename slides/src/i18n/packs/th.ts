@@ -23,6 +23,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'ไทย'
 
 export const strings: Catalog = {
+  "1 use": "ใช้ 1 แห่ง",
+  "Replace fonts…": "แทนที่ฟอนต์…",
+  "Replace fonts": "แทนที่ฟอนต์",
+  "Swap one font for another on every slide, in one step. ⌘Z undoes.": "เปลี่ยนฟอนต์หนึ่งเป็นอีกฟอนต์ในทุกสไลด์ในขั้นตอนเดียว ⌘Z เพื่อเลิกทำ",
+  "Keep": "คงไว้",
+  "{n} uses": "ใช้ {n} แห่ง",
+  "Slides {list}": "สไลด์ {list}",
+  "Layouts": "เค้าโครง",
+  "Not embedded": "ไม่ได้ฝัง",
+  "Viewers who do not have this font installed see the next font in its list.": "ผู้ชมที่ไม่ได้ติดตั้งฟอนต์นี้จะเห็นฟอนต์ถัดไปในรายการ",
+  "Use an embedded font": "ใช้ฟอนต์ที่ฝังไว้",
+  "{n} places now use the new fonts — ⌘Z undoes": "ตอนนี้ {n} แห่งใช้ฟอนต์ใหม่แล้ว — ⌘Z เพื่อเลิกทำ",
   "View": "มุมมอง",
   "Current slide": "สไลด์ปัจจุบัน",
   "Slide thumbnails": "ภาพขนาดย่อของสไลด์",

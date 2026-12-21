@@ -19,6 +19,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Tiếng Việt'
 
 export const strings: Catalog = {
+  "1 use": "1 lần dùng",
+  "Replace fonts…": "Thay phông chữ…",
+  "Replace fonts": "Thay phông chữ",
+  "Swap one font for another on every slide, in one step. ⌘Z undoes.": "Đổi một phông chữ sang phông khác trên mọi trang chiếu, chỉ trong một bước. ⌘Z để hoàn tác.",
+  "Keep": "Giữ nguyên",
+  "{n} uses": "{n} lần dùng",
+  "Slides {list}": "Trang chiếu {list}",
+  "Layouts": "Bố cục",
+  "Not embedded": "Chưa nhúng",
+  "Viewers who do not have this font installed see the next font in its list.": "Người xem chưa cài phông chữ này sẽ thấy phông chữ kế tiếp trong danh sách.",
+  "Use an embedded font": "Dùng phông chữ đã nhúng",
+  "{n} places now use the new fonts — ⌘Z undoes": "{n} chỗ giờ dùng phông chữ mới — ⌘Z để hoàn tác",
   "View": "Hiển thị",
   "Current slide": "Trang chiếu hiện tại",
   "Slide thumbnails": "Hình thu nhỏ trang chiếu",

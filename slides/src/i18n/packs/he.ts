@@ -22,6 +22,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'עברית'
 
 export const strings: Catalog = {
+  "1 use": "שימוש אחד",
+  "Replace fonts…": "החלפת גופנים…",
+  "Replace fonts": "החלפת גופנים",
+  "Swap one font for another on every slide, in one step. ⌘Z undoes.": "החלפת גופן אחד באחר בכל השקפים, בצעד אחד. ⌘Z מבטל.",
+  "Keep": "להשאיר",
+  "{n} uses": "{n} שימושים",
+  "Slides {list}": "שקפים {list}",
+  "Layouts": "פריסות",
+  "Not embedded": "לא מוטמע",
+  "Viewers who do not have this font installed see the next font in its list.": "צופים שהגופן הזה אינו מותקן אצלם יראו את הגופן הבא ברשימה שלו.",
+  "Use an embedded font": "שימוש בגופן מוטמע",
+  "{n} places now use the new fonts — ⌘Z undoes": "{n} מקומות משתמשים עכשיו בגופנים החדשים — ⌘Z מבטל",
   "View": "תצוגה",
   "Current slide": "השקופית הנוכחית",
   "Slide thumbnails": "תמונות ממוזערות של שקופיות",

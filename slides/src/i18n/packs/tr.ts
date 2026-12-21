@@ -20,6 +20,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Türkçe'
 
 export const strings: Catalog = {
+  "1 use": "1 kullanım",
+  "Replace fonts…": "Yazı tiplerini değiştir…",
+  "Replace fonts": "Yazı tiplerini değiştir",
+  "Swap one font for another on every slide, in one step. ⌘Z undoes.": "Bir yazı tipini tüm slaytlarda tek adımda başka biriyle değiştirin. ⌘Z geri alır.",
+  "Keep": "Koru",
+  "{n} uses": "{n} kullanım",
+  "Slides {list}": "Slaytlar {list}",
+  "Layouts": "Düzenler",
+  "Not embedded": "Gömülü değil",
+  "Viewers who do not have this font installed see the next font in its list.": "Bu yazı tipi yüklü olmayan izleyiciler listedeki sonraki yazı tipini görür.",
+  "Use an embedded font": "Gömülü yazı tipi kullan",
+  "{n} places now use the new fonts — ⌘Z undoes": "{n} yer artık yeni yazı tiplerini kullanıyor — ⌘Z geri alır",
   "View": "Görünüm",
   "Current slide": "Geçerli slayt",
   "Slide thumbnails": "Slayt küçük resimleri",

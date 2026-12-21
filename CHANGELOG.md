@@ -11,6 +11,11 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Replace fonts.** File ▸ Replace fonts… (or ⌘K) lists every font in the
+  deck, where it is used, and which are not embedded; swap any for another
+  everywhere in one step, keeping design-token bindings; ⌘Z undoes. A font
+  viewers may not have gets a one-click switch to a font carried in the file.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing

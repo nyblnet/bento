@@ -23,6 +23,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Norsk bokmål'
 
 export const strings: Catalog = {
+  "1 use": "1 bruk",
+  "Replace fonts…": "Erstatt skrifter…",
+  "Replace fonts": "Erstatt skrifter",
+  "Swap one font for another on every slide, in one step. ⌘Z undoes.": "Bytt én skrift med en annen på alle lysbilder i ett steg. ⌘Z angrer.",
+  "Keep": "Behold",
+  "{n} uses": "{n} bruk",
+  "Slides {list}": "Lysbilder {list}",
+  "Layouts": "Oppsett",
+  "Not embedded": "Ikke innebygd",
+  "Viewers who do not have this font installed see the next font in its list.": "Seere som ikke har denne skriften installert, ser neste skrift i listen.",
+  "Use an embedded font": "Bruk en innebygd skrift",
+  "{n} places now use the new fonts — ⌘Z undoes": "{n} steder bruker nå de nye skriftene — ⌘Z angrer",
   "View": "Visning",
   "Current slide": "Gjeldende lysbilde",
   "Slide thumbnails": "Lysbildeminiatyrer",

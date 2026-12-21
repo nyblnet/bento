@@ -18,6 +18,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Svenska'
 
 export const strings: Catalog = {
+  "1 use": "1 användning",
+  "Replace fonts…": "Ersätt typsnitt…",
+  "Replace fonts": "Ersätt typsnitt",
+  "Swap one font for another on every slide, in one step. ⌘Z undoes.": "Byt ett typsnitt mot ett annat på alla bilder i ett steg. ⌘Z ångrar.",
+  "Keep": "Behåll",
+  "{n} uses": "{n} användningar",
+  "Slides {list}": "Bilder {list}",
+  "Layouts": "Layouter",
+  "Not embedded": "Inte inbäddat",
+  "Viewers who do not have this font installed see the next font in its list.": "Den som inte har typsnittet installerat ser nästa typsnitt i listan.",
+  "Use an embedded font": "Använd ett inbäddat typsnitt",
+  "{n} places now use the new fonts — ⌘Z undoes": "{n} ställen använder nu de nya typsnitten — ⌘Z ångrar",
   "View": "Visa",
   "Current slide": "Aktuell bild",
   "Slide thumbnails": "Bildminiatyrer",

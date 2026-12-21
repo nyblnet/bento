@@ -26,6 +26,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Suomi'
 
 export const strings: Catalog = {
+  "1 use": "1 käyttö",
+  "Replace fonts…": "Korvaa fontit…",
+  "Replace fonts": "Korvaa fontit",
+  "Swap one font for another on every slide, in one step. ⌘Z undoes.": "Vaihda fontti toiseen kaikilla dioilla yhdellä kertaa. ⌘Z kumoaa.",
+  "Keep": "Säilytä",
+  "{n} uses": "{n} käyttöä",
+  "Slides {list}": "Diat {list}",
+  "Layouts": "Asettelut",
+  "Not embedded": "Ei upotettu",
+  "Viewers who do not have this font installed see the next font in its list.": "Katsojat, joilla tätä fonttia ei ole asennettuna, näkevät luettelon seuraavan fontin.",
+  "Use an embedded font": "Käytä upotettua fonttia",
+  "{n} places now use the new fonts — ⌘Z undoes": "{n} kohtaa käyttää nyt uusia fontteja — ⌘Z kumoaa",
   "View": "Näkymä",
   "Current slide": "Nykyinen dia",
   "Slide thumbnails": "Diojen pikkukuvat",

@@ -20,6 +20,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Polski'
 
 export const strings: Catalog = {
+  "1 use": "1 użycie",
+  "Replace fonts…": "Zamień czcionki…",
+  "Replace fonts": "Zamień czcionki",
+  "Swap one font for another on every slide, in one step. ⌘Z undoes.": "Zamień jedną czcionkę na inną na wszystkich slajdach w jednym kroku. ⌘Z cofa.",
+  "Keep": "Zachowaj",
+  "{n} uses": "Użycia: {n}",
+  "Slides {list}": "Slajdy {list}",
+  "Layouts": "Układy",
+  "Not embedded": "Nieosadzona",
+  "Viewers who do not have this font installed see the next font in its list.": "Osoby bez zainstalowanej tej czcionki zobaczą następną czcionkę z jej listy.",
+  "Use an embedded font": "Użyj osadzonej czcionki",
+  "{n} places now use the new fonts — ⌘Z undoes": "Miejsca z nowymi czcionkami: {n} — ⌘Z cofa",
   "View": "Widok",
   "Current slide": "Bieżący slajd",
   "Slide thumbnails": "Miniatury slajdów",

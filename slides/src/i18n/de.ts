@@ -4,6 +4,18 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "1 use": "1 Verwendung",
+  "Replace fonts…": "Schriften ersetzen…",
+  "Replace fonts": "Schriften ersetzen",
+  "Swap one font for another on every slide, in one step. ⌘Z undoes.": "Eine Schrift auf allen Folien in einem Schritt durch eine andere ersetzen. ⌘Z macht es rückgängig.",
+  "Keep": "Beibehalten",
+  "{n} uses": "{n} Verwendungen",
+  "Slides {list}": "Folien {list}",
+  "Layouts": "Layouts",
+  "Not embedded": "Nicht eingebettet",
+  "Viewers who do not have this font installed see the next font in its list.": "Wer diese Schrift nicht installiert hat, sieht die nächste Schrift aus ihrer Liste.",
+  "Use an embedded font": "Eingebettete Schrift verwenden",
+  "{n} places now use the new fonts — ⌘Z undoes": "{n} Stellen verwenden jetzt die neuen Schriften — ⌘Z macht es rückgängig",
   "View": "Ansicht",
   "Current slide": "Aktuelle Folie",
   "Slide thumbnails": "Folienminiaturen",

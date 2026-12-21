@@ -22,6 +22,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Bahasa Melayu'
 
 export const strings: Catalog = {
+  "1 use": "1 penggunaan",
+  "Replace fonts…": "Ganti fon…",
+  "Replace fonts": "Ganti fon",
+  "Swap one font for another on every slide, in one step. ⌘Z undoes.": "Tukar satu fon dengan fon lain pada setiap slaid, dalam satu langkah. ⌘Z membuat asal.",
+  "Keep": "Kekalkan",
+  "{n} uses": "{n} penggunaan",
+  "Slides {list}": "Slaid {list}",
+  "Layouts": "Susun atur",
+  "Not embedded": "Tidak dibenamkan",
+  "Viewers who do not have this font installed see the next font in its list.": "Penonton yang tidak memasang fon ini akan melihat fon seterusnya dalam senarainya.",
+  "Use an embedded font": "Guna fon terbenam",
+  "{n} places now use the new fonts — ⌘Z undoes": "{n} tempat kini menggunakan fon baharu — ⌘Z membuat asal",
   "View": "Paparan",
   "Current slide": "Slaid semasa",
   "Slide thumbnails": "Lakaran kenit slaid",

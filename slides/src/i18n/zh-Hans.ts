@@ -4,6 +4,18 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "1 use": "使用 1 处",
+  "Replace fonts…": "替换字体…",
+  "Replace fonts": "替换字体",
+  "Swap one font for another on every slide, in one step. ⌘Z undoes.": "一步将所有幻灯片上的某种字体换成另一种。⌘Z 可撤销。",
+  "Keep": "保留",
+  "{n} uses": "使用 {n} 处",
+  "Slides {list}": "幻灯片 {list}",
+  "Layouts": "版式",
+  "Not embedded": "未嵌入",
+  "Viewers who do not have this font installed see the next font in its list.": "未安装此字体的观看者将看到其列表中的下一个字体。",
+  "Use an embedded font": "使用嵌入字体",
+  "{n} places now use the new fonts — ⌘Z undoes": "{n} 处现已使用新字体 — ⌘Z 可撤销",
   "View": "视图",
   "Current slide": "当前幻灯片",
   "Slide thumbnails": "幻灯片缩略图",
