@@ -73,6 +73,8 @@ try {
     await ctx.addInitScript(() => { try { localStorage.setItem('bento-slideshow-started', '1') } catch {} })
     await ctx.route(/^https?:/, (r) => r.abort())
     const p = await ctx.newPage()
+    // a missing control fails its row in seconds, not Playwright's 30
+    p.setDefaultTimeout(5000)
     p.on('pageerror', (e) => errors.push(e.message))
     p.on('dialog', (d) => d.dismiss())
     await p.goto('file://' + (file ?? SHELL))
