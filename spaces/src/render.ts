@@ -1775,9 +1775,8 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
     // A ROLLUP stores nothing, so "carries it" means its relation applies;
     // and every relation that points INTO these rows adds a read-only column
     // for the way back, after the stored ones (relations.ts).
-    const keys = fieldsOf(doc).filter((f) => f.vt === 'rollup'
-      ? rows.some((r) => rollupApplies(rctx, r.page, f))
-      : rows.some((r) => r.values.has(f.key))).map((f) => f.key)
+    const keys = fieldsOf(doc).map((f) => f.key).filter((k) => rows.some((r) => r.values.has(k))
+      || (fieldByKey(doc, k)?.vt === 'rollup' && rows.some((r) => rollupApplies(rctx, r.page, fieldByKey(doc, k)!))))
     const backs = fieldsOf(doc).filter((f) => f.vt === 'relation'
       && rows.some((r) => linkedFrom(rctx, r.page.id, f.key).length))
     const wrap = document.createElement('div')
@@ -1894,28 +1893,11 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
         // A RELATION CELL is its chips, which navigate, and — with an editor —
         // the cell button beside them that opens the picker. The chips are
         // OUTSIDE the button: a link inside a button is neither.
-        if (f?.vt === 'relation') {
-          const pages = pagesOf(rctx, v)
-          const pair = document.createElement('span')
-          pair.className = 'sp-view-rel'
-          if (pages.length) pair.appendChild(chipRow(pages, true))
-          if (opts.editable) {
-            const cell = document.createElement('button')
-            cell.type = 'button'
-            cell.className = 'sp-view-cell sp-rel-edit'
-            cell.dataset.cellPage = r.page.id
-            cell.dataset.cellField = k
-            cell.title = t('Change {field}', { field: f.label })
-            cell.setAttribute('aria-label', t('Change {field}', { field: f.label }))
-            if (pages.length) cell.innerHTML = ICONS.plus
-            else fill(cell, undefined, undefined)
-            pair.appendChild(cell)
-          } else if (!pages.length) {
-            fill(pair, undefined, undefined)
-          }
-          td.appendChild(pair)
-          tr.appendChild(td)
-          continue
+        const relPages = f?.vt === 'relation' ? pagesOf(rctx, v) : null
+        const relRow = relPages ? document.createElement('span') : null
+        if (relRow && relPages) {
+          relRow.className = 'sp-view-rel'
+          if (relPages.length) relRow.appendChild(chipRow(relPages, true))
         }
         // A CELL IS A CONTROL where there is an editor — a real <button>, so it
         // is in the tab order and answers Enter and Space without a key handler
@@ -1940,10 +1922,20 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
             // an address is capped and may end in an ellipsis (styles.css), so
             // its tooltip is the whole of it; the name stays the control's
             if (isLinkType(f.vt) && typeof v === 'string' && v) cell.title = v
-            fill(cell, f, v)
+            // a relation's button is a quiet "+" beside its chips, or the dash
+            if (relPages) {
+              cell.classList.add('sp-rel-edit')
+              if (relPages.length) cell.innerHTML = ICONS.plus
+              else fill(cell, undefined, undefined)
+            } else {
+              fill(cell, f, v)
+            }
           }
           const open = isLinkType(f.vt) ? openMark(f, v) : null
-          if (open) {
+          if (relRow) {
+            relRow.appendChild(cell)
+            td.appendChild(relRow)
+          } else if (open) {
             // the address and its way out stay on one line together
             const pair = document.createElement('span')
             pair.className = 'sp-view-addr'
@@ -1954,6 +1946,9 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
           }
         } else if (box) {
           td.appendChild(box)
+        } else if (relRow && relPages) {
+          if (!relPages.length) fill(relRow, undefined, undefined)
+          td.appendChild(relRow)
         } else {
           fill(td, f, v)
         }
