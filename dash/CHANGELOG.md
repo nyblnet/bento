@@ -26,8 +26,10 @@ The version that came out of watching somebody use 0.2.0.
   signature with the argument you are on in bold — commas in strings, nested
   calls and `{arrays}` do not count — and F4 cycles the reference at the
   caret `A1` → `$A$1` → `A$1` → `$A1` → `A1`, both ends of a range and
-  sheet-qualified references included, as in Excel. Clicking a cell to put
-  its address in the formula works exactly as before. Nothing in the file
+  sheet-qualified references included, as in Excel. Clicking a cell or
+  using the arrow keys to put its address in the formula works exactly as
+  before: only typing opens the list, so pointing at `G10` (which is inside
+  `LOG10`) never pops it up over the reference. Nothing in the file
   changes. (`scripts/test-dash-fnhint.ts`, `scripts/test-dash-fnassist-browser.mjs`)
 
 - **Pivot tables have a field editor, and open like any sheet.** Click a

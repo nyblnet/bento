@@ -182,13 +182,20 @@ export function attachFormulaAssist(
     setAria()
   }
 
-  const refresh = (): void => {
+  // ONLY TYPING OPENS THE LIST. Every other re-read (a caret move, a click,
+  // focus, F4, and above all grid.ts point mode writing `G10` after ↓ or a
+  // click) may update or close a list that is already open, never open one.
+  // Pointed addresses can spell a function's middle — G1, G10, OG1, OG10 are
+  // all inside LOG10 — and a list opened over them took the next ↑/↓ (and
+  // then Enter/Tab) away from the pointer. Excel likewise offers the list
+  // only as you type a name.
+  const refresh = (mayOpen = false): void => {
     const el = editor
     if (!el) return
     const at = readCaret(el)
     if (!at || !/^\s*=/.test(at.text)) { hideList(); hideTip(); return }
     if (dismissed !== null && dismissed !== at.text) dismissed = null
-    const c = dismissed === null ? completionAt(at.text, at.caret) : null
+    const c = dismissed === null && (mayOpen || !list.hidden) ? completionAt(at.text, at.caret) : null
     if (c) {
       const same = comp && comp.items.join() === c.items.join()
       comp = c
@@ -267,7 +274,7 @@ export function attachFormulaAssist(
     const el = editorOf(e.target)
     if (!el) return
     if (editor !== el) { close(); editor = el }
-    refresh()
+    refresh(e.type === 'input')
   }
   root.addEventListener('input', later, true)
   root.addEventListener('keyup', (e) => {
@@ -283,7 +290,7 @@ export function attachFormulaAssist(
   }, true)
   // Pointing at a cell (grid.ts point mode) rewrites the editor from a
   // mousedown elsewhere; re-read once the gesture ends.
-  document.addEventListener('mouseup', () => { if (editor) requestAnimationFrame(refresh) })
+  document.addEventListener('mouseup', () => { if (editor) requestAnimationFrame(() => refresh()) })
 
   // A row is chosen on MOUSEDOWN, with the default prevented, so the editor
   // never loses focus (a blur there is a commit).

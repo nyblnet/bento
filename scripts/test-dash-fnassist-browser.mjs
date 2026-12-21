@@ -19,6 +19,8 @@
 //     the edit, a second Escape cancels it;
 //   · a substring-only list (=Total → SUBTOTAL) does not take Enter;
 //   · a mouse click on a row inserts it; the formula bar has the same help;
+//   · pointing at G10 with ↓ or a click (G10 is inside LOG10) opens no list,
+//     so the arrows keep pointing and Enter commits the reference;
 //   · the list follows the theme (surface token differs light vs dark).
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
@@ -185,6 +187,42 @@ try {
   await page.waitForTimeout(200)
   ok((await stored('E18'))?.f === '=ROUND($E$13,0)', `the bar commits the formula (${JSON.stringify(await stored('E18'))})`)
   ok((await cellAt(17, 4).textContent()).trim() === '5', 'and the cell computes 5')
+
+  // ---- pointing at an address that spells part of a function name. G1, G10,
+  // OG1 and OG10 are all inside LOG10; a list opened over the pointed address
+  // used to take the next ↓ away from the pointer (and Enter/Tab then wrote
+  // LOG10( over the reference).
+  await cellAt(7, 6).click()                      // G8
+  await page.keyboard.type('=SUM(')
+  await page.waitForTimeout(50)
+  for (let i = 0; i < 4; i++) { await page.keyboard.press('ArrowDown'); await page.waitForTimeout(30) }
+  await page.waitForTimeout(50)
+  ok(await editorText() === '=SUM(G12', `↓ ×4 from G8 points through G10 to G12 (${await editorText()})`)
+  ok(!(await listState()).open, 'no function list opened over the pointed G10/G11/G12')
+  await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowUp')
+  await page.waitForTimeout(50)
+  ok(await editorText() === '=SUM(G10' && !(await listState()).open, `↑ ×2 back to G10, still no list (${await editorText()})`)
+  await page.keyboard.type(')')
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(200)
+  ok((await stored('G8'))?.f === '=SUM(G10)', `Enter commits the pointed G10, not LOG10( (${JSON.stringify(await stored('G8'))})`)
+  // the mouse: click G10 while pointing
+  await cellAt(8, 6).click()                      // G9
+  await page.keyboard.type('=SUM(')
+  await cellAt(9, 6).click()                      // G10
+  await page.waitForTimeout(100)
+  ok(await editorText() === '=SUM(G10' && !(await listState()).open, `clicking G10 points it with no list (${await editorText()})`)
+  await page.keyboard.press('ArrowDown')
+  await page.waitForTimeout(50)
+  ok(await editorText() === '=SUM(G11', `…and ↓ keeps pointing (${await editorText()})`)
+  await page.keyboard.press('Escape'); await page.waitForTimeout(100)
+  // typing a name that LOOKS like an address still offers the list (LOG1 → LOG10)
+  await cellAt(8, 6).click()
+  await page.keyboard.type('=LOG1')
+  await page.waitForTimeout(50)
+  L = await listState()
+  ok(L.open && L.items.includes('LOG10'), `typing =LOG1 still offers LOG10 (${JSON.stringify(L.items)})`)
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await page.waitForTimeout(100)
 
   // ---- theme: the list is drawn from tokens
   await cellAt(18, 4).click()
