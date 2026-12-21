@@ -1,0 +1,47 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+
+/* bento/talk — the ⌘K switcher (palette.ts). The shared dialog's card, near
+   the top of the window as every quick switcher is, in the talk's own tokens
+   (styles.css): nothing here defines a colour of its own. */
+
+.bkd-overlay.tk-pal-overlay { align-items: flex-start; padding-top: min(14vh, 120px); }
+.bkd-card.tk-pal-card {
+  width: min(600px, 100%); max-width: min(600px, 100%);
+  padding: 0; overflow: hidden;
+}
+.tk-pal { display: flex; flex-direction: column; min-height: 0; max-height: min(70vh, 560px); }
+.tk-pal-input {
+  flex: none; width: 100%; padding: 14px 18px; border: 0; border-bottom: 1px solid var(--line);
+  background: var(--field); color: var(--ink); font-size: 16px; outline: none;
+}
+.tk-pal-input::placeholder { color: var(--muted); }
+.tk-pal-list { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 6px; list-style: none; }
+.tk-pal-opt {
+  display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px;
+  cursor: pointer; color: var(--ink-2);
+}
+.tk-pal-opt[aria-selected="true"] { background: var(--chrome-2); color: var(--ink); }
+.tk-pal-icon {
+  flex: none; width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center;
+  background: var(--chrome); color: var(--muted); font-weight: 650;
+}
+.tk-pal-main { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; overflow: hidden; }
+.tk-pal-label { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.tk-pal-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12.5px; }
+.tk-pal-message .tk-pal-label { font-weight: 400; flex: 0 1 auto; }
+.tk-pal-keys { flex: none; display: flex; gap: 4px; }
+.tk-pal-keys kbd {
+  font: inherit; font-size: 11px; padding: 1px 6px; border-radius: 5px;
+  border: 1px solid var(--line); background: var(--chrome); color: var(--muted);
+}
+.tk-pal-kind { flex: none; color: var(--muted); font-size: 11px; min-width: 56px; text-align: end; }
+.tk-pal-empty { padding: 14px 10px; color: var(--muted); }
+.tk-pal-foot {
+  flex: none; padding: 7px 18px; border-top: 1px solid var(--line);
+  background: var(--chrome); color: var(--muted); font-size: 11.5px;
+}
+@media (max-width: 640px) {
+  .bkd-overlay.tk-pal-overlay { padding: 8px; }
+  .tk-pal-kind, .tk-pal-keys { display: none; }
+}

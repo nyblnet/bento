@@ -73,3 +73,12 @@ runs:
       # back and must hold exactly the real channels and days.
       shell: bento-step {0}
       run: node scripts/test-talk-export.ts
+
+    - name: Talk commands and the ⌘K switcher
+      # The one command list behind the keys and the quick switcher: ranking
+      # (prefix > word start > inside > letters in order), the recent-first
+      # empty list, the #/@/> filters, key specs that match only their own
+      # modifiers, the channel walk that wraps and skips, and names, topics and
+      # messages that come out of the entries as the exact text that went in.
+      shell: bento-step {0}
+      run: node scripts/test-talk-palette.ts

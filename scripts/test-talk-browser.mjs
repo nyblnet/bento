@@ -121,6 +121,17 @@
 // Mutation for 14, same way: in talk/src/view.ts paintChannels, make the muted
 // branch show nothing (drop its mention badge) → "a mention still shows" goes
 // red.
+//
+//  18. ⌘K opens the quick switcher (palette.ts), no longer the search box: a
+//      modal dialog with a combobox over a listbox, the channel opened last
+//      first; typing part of a channel's name and Enter opens it, a command
+//      runs from the keyboard and with the mouse, Esc gives focus back; the
+//      search keeps its own key (⌘⇧F) and a row; Alt+↑/↓ walk the channels
+//      and Alt+Shift+↑/↓ the unread ones, with Ben's message live through the
+//      relay; a person and a channel whose names are markup are text in it.
+//
+// Mutation for 18, same way: in talk/src/palette.ts row(), set the label with
+// innerHTML instead of textContent → the two hostile-name rows go red.
 
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
@@ -1616,6 +1627,165 @@ try {
     const unlocked = { answers: await ask(id, key), asks: await asker.evaluate(() => window.heard.length) }
     ok(unlocked.answers && unlocked.asks > 0, `unlocked, the same tab does both, so the silence before was the gate's (${JSON.stringify(unlocked)})`)
     await c.close()
+  }
+
+  // ---- 18. the ⌘K switcher and the channel keys ----------------------------------------------------------
+  {
+    const w18 = relayWorld()
+    const peer18 = async () => {
+      const c = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+      await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+      await c.addInitScript(() => { delete window.showSaveFilePicker })
+      await w18.attach(c)
+      return c
+    }
+    const ac = await peer18(), a = await openIn(ac, '/fresh.html')
+    await named(a, 'Ana Example')
+    const alpha = await a.evaluate(() => window.bento.addChannel('alpha'))
+    const beta = await a.evaluate(() => window.bento.addChannel('beta'))
+    await a.evaluate((id) => window.bento.open(id), beta)
+    await a.evaluate(() => window.bento.open('c-general'))
+    const labels = (pg) => pg.$$eval('#tkPalList [role=option] .tk-pal-label', (ns) => ns.map((n) => n.textContent))
+    const focused = (pg) => pg.evaluate(() => document.activeElement?.id)
+    const chan = (pg) => pg.evaluate(() => window.bento.channel)
+    const shut = async (pg) => (await pg.$('.tk-pal-card')) === null
+
+    await a.focus('#tkInput')
+    await a.keyboard.press('ControlOrMeta+k')
+    const shape = await a.evaluate(() => {
+      const card = document.querySelector('.tk-pal-card'), i = document.activeElement
+      return card && {
+        role: card.getAttribute('role'), modal: card.getAttribute('aria-modal'), name: card.getAttribute('aria-label'),
+        focus: i?.id, combo: i?.getAttribute('role'), list: document.getElementById(i?.getAttribute('aria-controls') ?? '')?.getAttribute('role'),
+        active: i?.getAttribute('aria-activedescendant'), selected: document.querySelector('#tkPalList [aria-selected=true]')?.id,
+        search: document.querySelector('#tkSearch') === i,
+      }
+    })
+    ok(shape?.role === 'dialog' && shape.modal === 'true' && !!shape.name && shape.focus === 'tkPalInput' && shape.combo === 'combobox' && shape.list === 'listbox'
+      && shape.active === 'tkPalOpt0' && shape.selected === 'tkPalOpt0' && !shape.search,
+    `⌘K opens the switcher, no longer the search box: a modal dialog, focus in a combobox over a listbox, the first option active (${JSON.stringify(shape)})`)
+    const empty = await labels(a)
+    ok(empty.slice(0, 3).join() === 'beta,alpha,general', `empty, it lists the channel opened last first and the open one last (${empty.slice(0, 3)})`)
+    await a.keyboard.press('Escape')
+    ok(await shut(a) && await focused(a) === 'tkInput', 'Esc closes it and gives focus back to the composer')
+    await a.focus('#tkSearch')
+    await a.keyboard.press('ControlOrMeta+k')
+    await a.keyboard.press('Escape')
+    ok(await shut(a) && await focused(a) === 'tkSearch', 'and back to the search box, when that is where ⌘K was pressed')
+
+    await a.focus('#tkInput')
+    await a.keyboard.press('ControlOrMeta+k')
+    await a.keyboard.type('alp')
+    await a.keyboard.press('Enter')
+    ok(await shut(a) && await chan(a) === alpha && await a.$eval('#tkChName', (n) => n.textContent.includes('alpha')), 'typing part of a channel name and Enter opens that channel')
+    await a.keyboard.press('ControlOrMeta+k')
+    await a.keyboard.press('Enter')
+    ok(await chan(a) === 'c-general', '⌘K then Enter goes back to the channel before')
+    await a.keyboard.press('ControlOrMeta+k')
+    await a.keyboard.type('gen')
+    await a.keyboard.press('ArrowDown')
+    await a.keyboard.press('ArrowUp')
+    ok((await labels(a))[0] === 'general' && await a.$eval('#tkPalInput', (n) => n.getAttribute('aria-activedescendant')) === 'tkPalOpt0', 'the arrows move the active option and come back')
+    await a.keyboard.press('Escape')
+
+    // a command, from the keyboard and with the mouse
+    const theme0 = await a.evaluate(() => document.documentElement.dataset.theme)
+    await a.keyboard.press('ControlOrMeta+k')
+    await a.keyboard.type(theme0 === 'dark' ? '>light theme' : '>dark theme')
+    await a.keyboard.press('Enter')
+    const theme1 = await a.evaluate(() => document.documentElement.dataset.theme)
+    ok(theme1 && theme1 !== theme0, `a command runs from the switcher: the theme switches (${theme0} → ${theme1})`)
+    await a.keyboard.press('ControlOrMeta+k')
+    await a.keyboard.type(theme1 === 'dark' ? '>light theme' : '>dark theme')
+    await a.keyboard.press('Enter')
+    await a.keyboard.press('ControlOrMeta+k')
+    await a.keyboard.type('new chan')
+    await a.locator('#tkPalList [role=option]', { hasText: 'New channel' }).click()
+    await a.waitForSelector('.bkd-card input', { timeout: 3000 }).catch(() => {})
+    await a.fill('.bkd-card input', 'gamma')
+    await a.press('.bkd-card input', 'Enter')
+    const gamma = await a.evaluate(() => window.bento.doc.channels.find((c) => c.name === 'gamma')?.id)
+    ok(!!gamma && await chan(a) === gamma, 'a command picked with the mouse runs: New channel asks for a name and opens the channel')
+
+    // search stays reachable: its own key, and a row of the switcher
+    await a.focus('#tkInput')
+    await a.keyboard.press('ControlOrMeta+Shift+f')
+    ok(await focused(a) === 'tkSearch', '⌘⇧F (Ctrl+Shift+F) focuses the search box, the job ⌘K used to do')
+    await a.evaluate(() => window.bento.post('the quarterly numbers are in'))
+    await a.focus('#tkInput')
+    await a.keyboard.press('ControlOrMeta+k')
+    await a.keyboard.type('quarterly')
+    const hits = await a.$$eval('#tkPalList [role=option]', (ns) => ns.map((n) => n.className.replace(/.*tk-pal-/, '')))
+    await a.locator('#tkPalList .tk-pal-search').click()
+    ok(hits.includes('message') && hits.at(-1) === 'search' && await a.$eval('#tkSearch', (n) => n.value) === 'quarterly' && (await a.$$('#tkList .tk-hit')).length === 1,
+      `a typed word offers the messages it finds and a row that runs the full search (${hits})`)
+    await a.fill('#tkSearch', '')
+    await a.press('#tkSearch', 'Escape')
+
+    // Alt+↑/↓ walk the channels, wrapping
+    await a.evaluate(() => window.bento.open('c-general'))
+    const walk = []
+    for (const k of ['Alt+ArrowDown', 'Alt+ArrowDown', 'Alt+ArrowUp', 'Alt+ArrowUp', 'Alt+ArrowUp']) { await a.keyboard.press(k); walk.push(await chan(a)) }
+    ok(walk.join() === [alpha, beta, alpha, 'c-general', gamma].join(), `Alt+↓ and Alt+↑ step through the channels and wrap (${walk.map((id) => id.slice(0, 6))})`)
+    // #gamma holds Ana's own message, and ↑ in her empty composer edits it: Alt+↑ is not ↑
+    await a.fill('#tkInput', '')
+    await a.focus('#tkInput')
+    await a.keyboard.press('Alt+ArrowUp')
+    ok(await chan(a) === beta && await a.$('.tk-editbox') === null, 'Alt+↑ in an empty composer walks the channels; it does not start editing the last message')
+
+    // two people: what Ben writes, Ana's keys and switcher find
+    await a.evaluate(() => window.bento.open('c-general'))
+    await a.keyboard.press('Alt+Shift+ArrowDown')
+    ok(await chan(a) === 'c-general', 'with nothing unread elsewhere, Alt+Shift+↓ stays put')
+    await a.click('#tkLive')
+    await a.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
+    pages.set('/invite18.html', await downloadOf(a, () => menuItem(a, 'Save an invite copy…')))
+    const bc = await peer18(), b = await openIn(bc, '/invite18.html')
+    await b.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
+    const evil = '<img src=x onerror="window.__pwned=1">Ben'
+    await named(b, evil)
+    const bens = await b.evaluate((id) => window.bento.post('the draft is ready', id), beta)
+    await a.waitForFunction((id) => window.bento.doc.channels.find((c) => c.id === id)?.messages.length === 1, beta, { timeout: 8000 }).catch(() => {})
+    await a.focus('#tkInput')
+    await a.keyboard.press('ControlOrMeta+k')
+    const row = await a.$eval('#tkPalList .tk-pal-channel:has(.tk-badge)', (n) => ({ name: n.querySelector('.tk-pal-label').textContent, n: n.querySelector('.tk-badge').textContent })).catch(() => null)
+    ok(row?.name === 'beta' && row.n === '1', `Ben's message in #beta shows as its unread count in Ana's switcher (${JSON.stringify(row)})`)
+    await a.keyboard.press('Escape')
+    await a.keyboard.press('Alt+Shift+ArrowDown')
+    ok(await chan(a) === beta, 'Alt+Shift+↓ goes past #alpha, which has nothing unread, to #beta')
+    await a.keyboard.press('Alt+Shift+ArrowUp')
+    ok(await chan(a) === beta, 'and once it is read, Alt+Shift+↑ finds no other')
+    await a.evaluate(() => window.bento.open('c-general'))
+    await a.focus('#tkInput')
+    await a.keyboard.press('ControlOrMeta+k')
+    await a.keyboard.type('@onerror')
+    const person = await a.$$eval('#tkPalList .tk-pal-person .tk-pal-label', (ns) => ns.map((n) => n.textContent))
+    ok(person.length === 1 && person[0] === evil, `a person is found by a part of their name, and a name made of markup is its own text (${JSON.stringify(person)})`)
+    await a.keyboard.press('Enter')
+    await a.waitForTimeout(100)
+    ok(await chan(a) === beta && await a.$eval(`#tkList .tk-msg[data-id="${bens}"]`, (n) => n.classList.contains('flash')).catch(() => false),
+      'Enter on a person opens the channel of their newest message and shows it')
+
+    // a channel name from someone else's file, made of markup
+    const hostile = '<img src=x onerror="window.__pwned=2"><b>x</b>'
+    await a.evaluate((name) => {
+      const d = window.bento.read()
+      d.channels.push({ id: 'c-evil', name, topic: '<script>window.__pwned=3</script>', messages: [] })
+      window.bento.loadDoc(d)
+    }, hostile)
+    await a.focus('#tkInput')
+    await a.keyboard.press('ControlOrMeta+k')
+    await a.keyboard.type('#onerror')
+    const evilRow = await a.$eval('#tkPalList', (n) => ({
+      label: n.querySelector('.tk-pal-label')?.textContent, detail: n.querySelector('.tk-pal-detail')?.textContent,
+      made: n.querySelectorAll('img, b, script').length,
+    }))
+    await a.waitForTimeout(200)
+    const pwned = [await a.evaluate(() => window.__pwned), await b.evaluate(() => window.__pwned)]
+    ok(evilRow.label === hostile && evilRow.detail === '<script>window.__pwned=3</script>' && evilRow.made === 0 && pwned.every((x) => x === undefined),
+      `a channel name and topic made of markup are text in the switcher, and nothing ran (${JSON.stringify({ ...evilRow, pwned })})`)
+    await a.keyboard.press('Escape')
+    await ac.close(); await bc.close()
   }
 } finally {
   await browser.close()
