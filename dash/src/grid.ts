@@ -45,6 +45,7 @@ import { coerceInput, enteredForm, enteredNumber, isTextFormat, DATE_PATTERN } f
 import { readEntryNumber } from './import.ts'
 import { viewerDecimal } from './format.ts'
 import { cellFormulaProblem } from './cellformula.ts'
+import { openLink, safeLink } from './hyperlink.ts'
 // The data-validation stylesheet is imported HERE rather than in datavalid.ts,
 // because this is the file that emits the markup it styles and because
 // datavalid.ts is also read by xlsx.ts, whose rig runs in node with no css
@@ -99,6 +100,7 @@ const rowCount = (s: TableSheet) => s.rids.reduce((n, [, c]) => n + c, 0)
 
 /** Shared empty map, so "no cell formulas" costs no allocation on every paint. */
 const EMPTY_CELLS: ReadonlyMap<string, unknown> = new Map()
+const EMPTY_LINKS: ReadonlyMap<string, string> = new Map()
 
 /** Canonical row index → rid. The inverse of `dataRow`, ignoring the view. */
 function ridForDataRow(sheet: TableSheet, r: number): number {
@@ -573,6 +575,8 @@ export class Grid {
   cycles: string[] = []
   /** per-cell formula results, keyed by CANONICAL position (see cellformula.ts) */
   private cellValues: ReadonlyMap<string, unknown> = EMPTY_CELLS
+  /** Where each HYPERLINK cell points, unvalidated — see `cvLinkAt`. */
+  private cellLinks: ReadonlyMap<string, string> = EMPTY_LINKS
   /** the selection model — visible positions, never rids (see select.ts) */
   sel!: Selection
   filters: ColumnFilter[] = []
@@ -2692,6 +2696,7 @@ export class Grid {
       ? recalcWorkbook(workbookSources(this.store.doc), this.store.doc.modified).get(s.id)
       : undefined
     this.cellValues = rc?.values ?? EMPTY_CELLS
+    this.cellLinks = rc?.links ?? EMPTY_LINKS
     const used = canvasUsed(s)
     const sp = rc ? spillExtent(rc) : { rows: 0, cols: 0 }
     this.cvUsed = { rows: Math.max(used.rows, sp.rows), cols: Math.max(used.cols, sp.cols) }
@@ -2806,6 +2811,16 @@ export class Grid {
     return this.cellValues.has(k) ? this.cellValues.get(k) : undefined
   }
 
+  /**
+   * The address a HYPERLINK cell may open, or null. Validated HERE, at the
+   * moment it is needed (hyperlink.ts `safeLink`): only http, https and mailto
+   * become links, and the address never enters the grid's markup.
+   */
+  private cvLinkAt(row: number, col: number): string | null {
+    if (this.cellLinks === EMPTY_LINKS) return null
+    return safeLink(this.cellLinks.get(cellKey(row, col)))
+  }
+
   /** What a canvas cell SHOWS — a formula's result, else the stored value. */
   private cvValueAt(row: number, col: number): unknown {
     const s = this.canvas
@@ -2908,13 +2923,18 @@ export class Grid {
         const dvCls = (why !== null ? ` ${INVALID_CLASS}` : '') + (rule && hasDropdown(rule) ? ' dv-list' : '')
         const dvArrow = rule && hasDropdown(rule) ? DROPDOWN_HTML : ''
         const dvTitle = why !== null ? ` title="${esc(why)}"` : ''
+        // A HYPERLINK cell: styled as a link, with a small ↗ to open it. The
+        // markup carries NO address — the click reads it back (`cvLinkAt`).
+        const linked = cell?.f !== undefined && this.cvLinkAt(i, c) !== null
         cells.push(
-          `<div class="dg-cell${cell?.note ? ' dg-noted' : ''}${isErr(v) ? ' dg-err' : ''}` +
+          `<div class="dg-cell${linked ? ' dg-link' : ''}${cell?.note ? ' dg-noted' : ''}${isErr(v) ? ' dg-err' : ''}` +
           `${inSel ? ' dg-sel' : ''}${isCursor ? ' dg-cursor' : ''}${hit}${dvCls}"${dvTitle} ` +
           `role="gridcell" aria-colindex="${ariaColIndex(c)}" aria-selected="${inSel}" ` +
           `tabindex="${isCursor ? 0 : -1}" ` +
           `data-ci="${c}" data-key="${key}" style="${st}">` +
-          `<span class="dg-v">${esc(canvasShown(cell, v))}</span>${dvArrow}</div>`)
+          `<span class="dg-v">${esc(canvasShown(cell, v))}</span>${dvArrow}` +
+          (linked ? `<span class="dg-linkgo" role="link" title="${esc(t('Open link (or Ctrl+click the cell)'))}">↗</span>` : '') +
+          '</div>')
       }
       body.push(
         `<div class="dg-row" role="row" aria-rowindex="${ariaRowIndex(i)}" data-row="${i}" style="top:${rs.top(i)}px${hst}">` +
@@ -3093,6 +3113,10 @@ export class Grid {
       el.onmousedown = (e) => {
         if (e.button !== 0) return
         e.preventDefault?.()   // keep focusGrid's focus — see the dataset cell's mousedown
+        // HYPERLINK: the ↗, or Ctrl/Cmd + click on the cell, opens it (Excel's
+        // own "Ctrl+click to follow"); a plain click still just selects.
+        const onGo = !!(e.target as HTMLElement | null)?.closest?.('.dg-linkgo')
+        if ((onGo || e.ctrlKey || e.metaKey) && openLink(this.cvLinkAt(row, ci))) return
         if (e.shiftKey) this.sel.extendTo(row, ci)
         else this.sel.moveTo(row, ci)
         this.paint(); this.announce(); this.focusGrid()
