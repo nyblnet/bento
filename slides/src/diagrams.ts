@@ -464,6 +464,51 @@ const GENERATORS: Record<DiagramKind, Gen> = {
 }
 
 /**
+ * Labels in the order the eye reads them, which is the order a screen reader
+ * reads layers in: a cycle (item 1 at the right, the last at the left) or a
+ * timeline (labels alternating above and below the axis) emitted by index
+ * would read in a different order than shown. Recursive XY-cut, as layout is
+ * read: split at the widest band of empty space running right across the
+ * labels — a horizontal band first (top before bottom), else a column gutter
+ * (start side first: left, or right when mirrored) — and recurse; labels no
+ * band separates read top to bottom, then from the start side. Only the order
+ * changes: ids stay t{i}, so morph pairing and "item i" are untouched.
+ */
+function readingOrder(labels: SlideElement[], mirror: boolean): SlideElement[] {
+  const out: SlideElement[] = []
+  const widest = (set: SlideElement[], axis: 'x' | 'y'): number | null => {
+    const lo = (e: SlideElement) => (axis === 'y' ? e.y : e.x)
+    const hi = (e: SlideElement) => (axis === 'y' ? e.y + e.h : e.x + e.w)
+    const sorted = [...set].sort((a, b) => lo(a) - lo(b))
+    let reach = hi(sorted[0]), size = -Infinity, at: number | null = null
+    for (let i = 1; i < sorted.length; i++) {
+      const gap = lo(sorted[i]) - reach
+      if (gap > 0 && gap > size) { size = gap; at = (reach + lo(sorted[i])) / 2 }
+      reach = Math.max(reach, hi(sorted[i]))
+    }
+    return at
+  }
+  const visit = (set: SlideElement[]) => {
+    if (set.length > 1) {
+      for (const axis of ['y', 'x'] as const) {
+        const at = widest(set, axis)
+        if (at === null) continue
+        const mid = (e: SlideElement) => (axis === 'y' ? e.y + e.h / 2 : e.x + e.w / 2)
+        const before = set.filter((e) => mid(e) < at), after = set.filter((e) => mid(e) >= at)
+        const [first, second] = axis === 'x' && mirror ? [after, before] : [before, after]
+        visit(first)
+        visit(second)
+        return
+      }
+    }
+    const start = (e: SlideElement) => (mirror ? -(e.x + e.w) : e.x)
+    out.push(...[...set].sort((a, b) => a.y - b.y || start(a) - start(b)))
+  }
+  if (labels.length) visit(labels)
+  return out
+}
+
+/**
  * The elements of one diagram, in paint order: shapes, then connectors, then
  * labels. Deterministic for given options; connectors arrive already routed.
  */
@@ -478,7 +523,7 @@ export function generateDiagram(o: DiagramOpts): SlideElement[] {
   }
   const { back, links, labels } = GENERATORS[o.kind](c)
   for (const l of labels) (l as TextElement).fontSize = c.font
-  const els = [...back, ...links, ...labels]
+  const els = [...back, ...links, ...readingOrder(labels, !!o.mirror)]
   routeConnectors({ elements: els } as Slide)
   return els
 }

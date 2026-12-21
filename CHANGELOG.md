@@ -19,7 +19,9 @@ pre-1.0.
   theme and palette changes. Duplicate the slide, move or restyle the parts,
   and present with Morph to animate between the two. It fits portrait and
   square slides too. ⌘Z removes it in one step, and older versions of Bento
-  show it exactly as drawn.
+  show it exactly as drawn. A screen reader reads its labels in the order you
+  see them — top to bottom, then across — even round a cycle or along a
+  timeline whose labels alternate above and below the line.
 
 ## [1.3.2] — 2026-12-10
 

@@ -333,6 +333,38 @@ console.log('\n7. right-to-left\n')
   ok(chev.filter((e) => e.type === 'shape').every((e) => e.flipX === true) && chev.filter((e) => e.type === 'text').every((e) => !e.flipX), 'mirrored chevrons point left; their text is never flipped')
 }
 
+console.log('\n7b. labels are layered in reading order\n')
+{
+  // A screen reader reads layer order; the eye reads top to bottom, then from
+  // the start side (left, or right on a right-to-left slide). Every kind's
+  // labels are emitted in that order, so a cycle or an alternating timeline
+  // is not flagged 'Read in a different order than shown'; ids stay t{i}.
+  const bad: string[] = []
+  let runs = 0
+  for (const size of [{ width: 1280, height: 720 }, { width: 720, height: 1280 }, { width: 1024, height: 768 }, { width: 1080, height: 1080 }, { width: 794, height: 1123 }]) {
+    const doc = deck()
+    doc.size = size
+    for (const { kind, min, max } of DIAGRAM_KINDS) for (let n = min; n <= max; n++) for (const mirror of [false, true]) {
+      runs++
+      const labels = gen(doc, kind, n, { mirror }).filter((e) => e.type === 'text')
+      // every pair: a label wholly above another in the same column comes
+      // first, and one wholly on the start side of another in the same row
+      const over = (a0: number, a1: number, b0: number, b1: number) => a0 < b1 && b0 < a1
+      const end = (e: SlideElement) => (mirror ? -e.x : e.x + e.w)
+      const start = (e: SlideElement) => (mirror ? -(e.x + e.w) : e.x)
+      outer: for (let i = 0; i < labels.length; i++) for (let j = i + 1; j < labels.length; j++) {
+        const a = labels[i], b = labels[j]
+        const above = b.y + b.h <= a.y && over(a.x, a.x + a.w, b.x, b.x + b.w)
+        const before = end(b) <= start(a) && over(a.y, a.y + a.h, b.y, b.y + b.h)
+        if (above || before) { bad.push(`${size.width}×${size.height} ${kind}/${n}${mirror ? ' rtl' : ''}: ${labels.map((e) => e.id.slice(10)).join(',')}`); break outer }
+      }
+      const ids = new Set(labels.map((e) => e.id))
+      for (let i = 0; i < labels.length; i++) if (!ids.has(`dg-test-1-t${i}`)) { bad.push(`${kind}/${n}: t${i} missing`); break }
+    }
+  }
+  ok(bad.length === 0, `${runs} diagrams: labels top to bottom, then from the start side, ids kept${bad.length ? ' — ' + bad.slice(0, 4).join('; ') : ''}`)
+}
+
 console.log('\n8. through the Store\n')
 {
   const doc = deck()
