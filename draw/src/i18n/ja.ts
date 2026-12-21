@@ -409,4 +409,7 @@ export const ja: Catalog = {
   "Text colour": "文字の色",
   "Format": "書式",
   "Drag to resize; double-click to reset": "ドラッグでサイズ変更、ダブルクリックで元に戻す",
+  "Add a connected copy that way": "その方向に接続したコピーを追加",
+  "Go to the connected shape that way": "その方向の接続先の図形へ移動",
+  "Duplicate (⌘D)": "複製 (⌘D)",
 }

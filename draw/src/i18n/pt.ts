@@ -409,4 +409,7 @@ export const pt: Catalog = {
   "Text colour": "Cor do texto",
   "Format": "Formatar",
   "Drag to resize; double-click to reset": "Arraste para redimensionar; clique duas vezes para redefinir",
+  "Add a connected copy that way": "Adicionar uma cópia ligada nessa direção",
+  "Go to the connected shape that way": "Ir para a forma ligada nessa direção",
+  "Duplicate (⌘D)": "Duplicar (⌘D)",
 }
