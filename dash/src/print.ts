@@ -70,14 +70,15 @@
 //
 // ═══ WHAT IS NOT HERE ════════════════════════════════════════════════════════
 //
-// No page numbers, and that decision is UNCHANGED after being re-argued.
-// `@page { @bottom-right { content: counter(page) } }` is CSS Paged Media and
-// no browser implements the margin boxes; the system print dialog's own
-// headers and footers are where page numbers come from, and inventing a second
-// set that disagrees with them is worse than none. What was wrong was not the
-// decision but the SILENCE around it — a reader who wants "Page 3 of 40" was
-// left to conclude the feature is missing rather than that it lives one dialog
-// along, so the Print dialog now says where to find it.
+// No page numbers BY DEFAULT. A sheet's own PAGE SETUP (pagesetup.ts) can
+// carry an Excel header and footer — `Page &P of &N` — and those print through
+// `@page` margin boxes on a NAMED page per sheet: Chromium paints margin boxes,
+// `counter(page)` and `counter(pages)` since M131 (the build this ships against
+// is far past it, and the browser rig reads the numbers back out of a real
+// PDF). An engine without margin boxes prints the sheet without them, which is
+// what every engine did before. Without a setup the system print dialog's own
+// headers and footers remain where page numbers come from, and the Print
+// dialog says so.
 //
 // WHAT THE PAGE HEADER DOES CARRY, on every page rather than once per sheet:
 // the sheet name, the workbook title, the view sentence and the DATE. It is
@@ -115,6 +116,9 @@ import { cellKey, recalcWorkbook, workbookSources } from './cellformula.ts'
 import type {
   CanvasCell, CanvasSheet, Column, DashDoc, Sheet, TableSheet,
 } from './model.ts'
+import {
+  fitsToPages, marginBoxCss, parseArea, parseTitleRows, readPageSetup, type PageSetup,
+} from './pagesetup.ts'
 
 // --- paper -------------------------------------------------------------------
 
@@ -130,6 +134,8 @@ export interface Paper {
 export const PAPERS: readonly Paper[] = [
   { id: 'a4', label: 'A4', w: 210, h: 297 },
   { id: 'letter', label: 'Letter', w: 215.9, h: 279.4 },
+  // US Legal — Excel's third paper, and what a long ledger is printed on.
+  { id: 'legal', label: 'Legal', w: 215.9, h: 355.6 },
   { id: 'a3', label: 'A3', w: 297, h: 420 },
 ] as const
 
@@ -203,6 +209,10 @@ const ROW_H = 18
 const HEAD_H = 24
 /** The row-number gutter. Narrower than the grid's 52px — no selection to show. */
 const GUTTER_W = 34
+const _GUTTER_W = GUTTER_W
+/** Per-row border allowance (px, unscaled) in the fit-to-height arithmetic:
+ *  a collapsed 0.5px rule does not shrink with the type. */
+const ROW_RULE = 0.6
 /** The sheet caption block above each table, for the page-count estimate. */
 const CAPTION_H = 46
 
@@ -258,16 +268,32 @@ export interface ColumnPlan {
  */
 const KEEP_BUDGET = 0.4
 
+/** Slack (px) on every "does it fit" comparison. A fit-to-pages scale is
+ *  computed as `avail / natural`, and `natural * that` can come back one ulp
+ *  over `avail` — which, without slack, demoted a fitted sheet to `split`
+ *  and pushed its last column onto a page of its own. A thousandth of a
+ *  pixel is invisible on paper and far above float noise. */
+const FIT_EPS = 1e-3
+
 export function planColumns(
   widths: number[], avail: number, mode: WideMode, keep: number[] = [],
+  /** PAGE SETUP: `gutter` 0 when row headings are off; `scale` a scale the
+   *  sheet's own setup chose (custom % or fit-to-pages), which replaces the
+   *  mode's — blocks are then cut at that scale, as `split` cuts at 1. */
+  o: { gutter?: number; scale?: number } = {},
 ): ColumnPlan {
   const all = widths.map((_, i) => i)
   if (!widths.length) return { scale: 1, blocks: [[]], repeated: [] }
+  const GUTTER_W = o.gutter ?? _GUTTER_W
   const sum = (list: number[]): number =>
     list.reduce((n, i) => n + widths[i], 0)
   const natural = GUTTER_W + sum(all)
+  if (o.scale !== undefined && Number.isFinite(o.scale) && o.scale > 0) {
+    if (natural * o.scale <= avail + FIT_EPS) return { scale: o.scale, blocks: [all], repeated: [] }
+    mode = 'split'
+  }
 
-  if (natural <= avail && mode !== 'split') return { scale: 1, blocks: [all], repeated: [] }
+  if (natural <= avail + FIT_EPS && mode !== 'split') return { scale: 1, blocks: [all], repeated: [] }
   if (mode === 'fit') {
     // Asked for one page wide, and no floor: the reader said so. Still never
     // clipped — the scale is exact, so the last column lands on the paper.
@@ -277,9 +303,9 @@ export function planColumns(
   // AUTO shrinks to the floor first and splits only if that was not enough.
   // SPLIT never shrinks: the reader asked for actual size.
   const scale = mode === 'split'
-    ? 1
+    ? (o.scale !== undefined && Number.isFinite(o.scale) && o.scale > 0 ? o.scale : 1)
     : Math.max(MIN_SCALE, Math.min(1, avail / natural))
-  if (mode === 'auto' && natural * scale <= avail) {
+  if (mode === 'auto' && natural * scale <= avail + FIT_EPS) {
     return { scale, blocks: [all], repeated: [] }
   }
 
@@ -298,7 +324,7 @@ export function planColumns(
     // A repeated column rides every block; it must not also be placed on its
     // own, or it would print twice on the block it belongs to.
     if (repeated.includes(i)) continue
-    if (cur.length && width + w > avail) {
+    if (cur.length && width + w > avail + FIT_EPS) {
       blocks.push(cur)
       cur = []
       width = fixed
@@ -470,13 +496,109 @@ interface Metrics {
   gutter: number
 }
 
-const metricsFor = (scale: number): Metrics => ({
-  scale,
-  font: Math.round(FONT_PX * scale * 10) / 10,
-  row: Math.max(9, Math.round(ROW_H * scale)),
-  head: Math.max(12, Math.round(HEAD_H * scale)),
-  gutter: Math.max(16, Math.round(GUTTER_W * scale)),
-})
+const r2 = (n: number): number => Math.round(n * 100) / 100
+
+/** `tight`: the scale is a PAGE SETUP's (fit to pages, a custom %), so the
+ *  legibility floors go — the author asked for this size, and a floor would
+ *  push a sheet fitted to one page onto two. `gutter` 0: headings are off. */
+const metricsFor = (scale: number, tight = false, gutter = GUTTER_W): Metrics => tight
+  ? {
+    scale,
+    font: Math.max(1, Math.round(FONT_PX * scale * 10) / 10),
+    row: r2(ROW_H * scale),
+    head: r2(HEAD_H * scale),
+    gutter: gutter ? r2(gutter * scale) : 0,
+  }
+  : {
+    scale,
+    font: Math.round(FONT_PX * scale * 10) / 10,
+    row: Math.max(9, Math.round(ROW_H * scale)),
+    head: Math.max(12, Math.round(HEAD_H * scale)),
+    gutter: gutter ? Math.max(16, Math.round(GUTTER_W * scale)) : 0,
+  }
+
+/**
+ * One sheet's print settings: the job's options with the sheet's own page
+ * setup laid over them field by field (`resolveSetup`).
+ */
+export interface Effective {
+  opts: PrintOptions
+  setup: PageSetup
+  box: { w: number; h: number }
+  grid: boolean
+  headings: boolean
+}
+
+/**
+ * The sheet's `pageSetup` over the dialog's options. A field the sheet sets
+ * wins — it is the author's, and it travels with the file the way Excel's
+ * Page Setup does; a field it does not set is the reader's choice. The scope
+ * and the caption header are always the reader's: they are about this job.
+ */
+export function resolveSetup(opts: PrintOptions, raw: unknown): Effective {
+  const setup = readPageSetup(raw)
+  const o: PrintOptions = {
+    ...opts,
+    paper: setup.paper ?? opts.paper,
+    orientation: setup.orientation ?? opts.orientation,
+    margin: setup.margins ?? opts.margin,
+  }
+  return {
+    opts: o, setup, box: pageBox(o),
+    grid: setup.gridlines !== false,
+    headings: setup.headings !== false,
+  }
+}
+
+/**
+ * The column plan for one sheet under its setup.
+ *
+ * `body` is the unscaled height of the rows plus the column heading row, and
+ * `rows` how many rows that is — the fit-to-height arithmetic needs both,
+ * because a collapsed border does not shrink with the type (`ROW_RULE`).
+ */
+function planFor(
+  eff: Effective, widths: number[], keep: number[], rows: number, body: number,
+): ColumnPlan & { tight: boolean } {
+  const gutter = eff.headings ? GUTTER_W : 0
+  const ps = eff.setup
+  if (fitsToPages(ps)) {
+    const fw = ps.fitWidth ?? 0
+    const fh = ps.fitHeight ?? 0
+    const natW = gutter + widths.reduce((n, w) => n + w, 0)
+    let s = 1
+    if (fw > 0 && natW > 0) s = Math.min(s, (fw * eff.box.w) / natW)
+    if (fh > 0 && body > 0) {
+      const fixed = (eff.opts.header ? CAPTION_H : 0) + (rows + 2) * ROW_RULE
+      // 3% slack for the renderer's own rounding: a sheet "fitted" to one
+      // page that spills one row onto a second has failed at the one thing
+      // it was asked to do.
+      s = Math.min(s, Math.max(0.01, ((fh * eff.box.h) * 0.97 - fixed) / body))
+    }
+    return { ...planColumns(widths, eff.box.w, 'split', keep, { gutter, scale: s }), tight: true }
+  }
+  if (ps.scale !== undefined) {
+    return { ...planColumns(widths, eff.box.w, 'split', keep, { gutter, scale: ps.scale / 100 }), tight: true }
+  }
+  return { ...planColumns(widths, eff.box.w, eff.opts.wide, keep, { gutter }), tight: false }
+}
+
+/** The `<section>` attributes for one printed block: its named page, and the
+ *  vertical centring when the block fits on one page. */
+function sectionOpen(eff: Effective, page: string, height: number): string {
+  let st = page ? `page:${page};` : ''
+  if (eff.setup.centerV && height <= eff.box.h) {
+    st += `display:flex;flex-direction:column;justify-content:center;min-height:${Math.floor(eff.box.h - 4)}px;`
+  }
+  return `<section class="dxpr-sheet"${st ? ` style="${st}"` : ''}>`
+}
+
+/** The `<table>` class and style for one block. */
+function tableOpen(eff: Effective, extraClass: string, width: number, font: number): string {
+  const cls = `dxpr-t${extraClass}${eff.grid ? '' : ' dxpr-nogrid'}`
+  const centre = eff.setup.centerH ? 'margin-left:auto;margin-right:auto;' : ''
+  return `<table class="${cls}" style="width:${width}px;font-size:${font}px;${centre}">`
+}
 
 /** The caption over one table: sheet name, what the view is, which columns. */
 function caption(
@@ -499,6 +621,13 @@ function caption(
  * pin the date could not assert on the markup at all, and a printout is not the
  * place to discover the one impure line.
  */
+const safeDate = (d: Date): string => {
+  try { return d.toLocaleDateString() } catch { return d.toISOString().slice(0, 10) }
+}
+const safeTime = (d: Date): string => {
+  try { return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) } catch { return d.toISOString().slice(11, 16) }
+}
+
 const stamp = (when: Date): string => {
   try {
     return when.toLocaleString(undefined,
@@ -520,8 +649,8 @@ const stamp = (when: Date): string => {
  * would be laid out against the column widths and hyphenate the workbook title
  * into the row-number gutter.
  */
-function captionRow(cols: number, inner: string): string {
-  return `<tr class="dxpr-caprow"><th colspan="${cols + 1}">${inner}</th></tr>`
+function captionRow(cols: number, inner: string, gutter = true): string {
+  return `<tr class="dxpr-caprow"><th colspan="${cols + (gutter ? 1 : 0)}">${inner}</th></tr>`
 }
 
 /** "Columns 9–14 of 22", or '' when the sheet fitted in one block. */
@@ -535,8 +664,9 @@ const blockLabel = (from: number, to: number, total: number, split: boolean): st
  * with no window anywhere in it.
  */
 function tableMarkup(
-  doc: DashDoc, view: SheetView, opts: PrintOptions, box: { w: number }, when: string,
+  doc: DashDoc, view: SheetView, eff: Effective, page: string, when: string,
 ): { html: string; rows: number; blocks: number } {
+  const opts = eff.opts
   const sheet = view.sheet as TableSheet
   const hidden = hiddenSet(sheet)
   const vis = sheet.columns.filter((c) => !hidden.has(c.id))
@@ -546,20 +676,24 @@ function tableMarkup(
 
   if (!vis.length || !n) {
     return {
-      html: `<section class="dxpr-sheet">${opts.header ? caption(doc, sheet.name, view.status ?? '', '', when) : ''}` +
+      html: `${sectionOpen(eff, page, Infinity)}${opts.header ? caption(doc, sheet.name, view.status ?? '', '', when) : ''}` +
         `<p class="dxpr-empty">${esc(t('Nothing to print — this sheet is empty.'))}</p></section>`,
       rows: 0, blocks: 1,
     }
   }
 
-  const plan = planColumns(
-    vis.map(colW), box.w, opts.wide,
+  const plan = planFor(
+    eff, vis.map(colW),
     // The frozen columns are the sheet's own answer to "which columns must stay
     // in view when the rest scrolls away", so they are the right ones to repeat
     // when the rest goes onto another page.
     Array.from({ length: Math.min(readFrozen(sheet).cols, vis.length) }, (_, i) => i),
+    n + (sheet.totals ? 1 : 0), (n + (sheet.totals ? 1 : 0)) * ROW_H + HEAD_H,
   )
-  const m = metricsFor(plan.scale)
+  const m = metricsFor(plan.scale, plan.tight, eff.headings ? GUTTER_W : 0)
+  const g = eff.headings
+  const cw = (w: number): number => (plan.tight ? r2(w * m.scale) : Math.round(w * m.scale))
+  const blockH = (opts.header ? CAPTION_H : 0) + m.head + (n + (sheet.totals ? 1 : 0)) * (m.row + ROW_RULE)
   const rids = expandRids(sheet)
 
   // Conditional formats over the WHOLE column, exactly as the grid evaluates
@@ -601,21 +735,21 @@ function tableMarkup(
     // The ABSOLUTE index in `sheet.columns`, which is what a cell formula's
     // position is counted in — hidden columns included (grid.ts says why).
     const absolute = block.map((i) => sheet.columns.indexOf(vis[i]))
-    const width = m.gutter + columns.reduce((w, c) => w + Math.round(colW(c) * m.scale), 0)
+    const width = m.gutter + columns.reduce((w, c) => w + cw(colW(c)), 0)
 
     const parts: string[] = []
-    parts.push(`<section class="dxpr-sheet">`)
-    parts.push(`<table class="dxpr-t" style="width:${width}px;font-size:${m.font}px">`)
-    parts.push(`<colgroup><col style="width:${m.gutter}px">` +
-      columns.map((c) => `<col style="width:${Math.round(colW(c) * m.scale)}px">`).join('') +
+    parts.push(sectionOpen(eff, page, blockH))
+    parts.push(tableOpen(eff, '', width, m.font))
+    parts.push(`<colgroup>${g ? `<col style="width:${m.gutter}px">` : ''}` +
+      columns.map((c) => `<col style="width:${cw(colW(c))}px">`).join('') +
       `</colgroup>`)
 
     parts.push('<thead>')
     if (opts.header) {
       parts.push(captionRow(columns.length, caption(doc, sheet.name, view.status ?? '',
-        blockLabel(block[0], block[block.length - 1], vis.length, multi), when)))
+        blockLabel(block[0], block[block.length - 1], vis.length, multi), when), g))
     }
-    parts.push(`<tr style="height:${m.head}px"><th class="dxpr-g"></th>` +
+    parts.push(`<tr style="height:${m.head}px">${g ? '<th class="dxpr-g"></th>' : ''}` +
       columns.map((c) =>
         `<th><span class="dxpr-h">${esc(c.name || c.id)}</span>` +
         // The same argument expression grid.ts's header uses, deliberately: the
@@ -643,7 +777,7 @@ function tableMarkup(
       }
       // The gutter carries the VISIBLE row number, which is what the grid shows
       // and what a reader would call out — not the rid, which is identity.
-      parts.push(`<tr style="height:${m.row}px"><td class="dxpr-g">${i + 1}</td>${cells.join('')}</tr>`)
+      parts.push(`<tr style="height:${m.row}px">${g ? `<td class="dxpr-g">${i + 1}</td>` : ''}${cells.join('')}</tr>`)
     }
 
     // THE TOTALS ROW, over the rows the filter leaves showing. Same `aggregate`
@@ -665,7 +799,7 @@ function tableMarkup(
           `<span class="dxpr-agg">${esc(label)}</span> ${esc(shown)}</td>`
       })
       parts.push(`<tr class="dxpr-tot" style="height:${m.row}px">` +
-        `<td class="dxpr-g"></td>${tds.join('')}</tr>`)
+        `${g ? '<td class="dxpr-g"></td>' : ''}${tds.join('')}</tr>`)
     }
     parts.push('</tbody></table></section>')
     out.push(parts.join(''))
@@ -683,21 +817,52 @@ function tableMarkup(
  * because here the grid paints them.
  */
 function canvasMarkup(
-  doc: DashDoc, view: SheetView, opts: PrintOptions, box: { w: number }, when: string,
+  doc: DashDoc, view: SheetView, eff: Effective, page: string, when: string,
 ): { html: string; rows: number; blocks: number } {
+  const opts = eff.opts
   const sheet = view.sheet as CanvasSheet
   const used = canvasUsed(sheet)
-  if (!used.rows || !used.cols) {
+  // THE PRINT AREA, clamped to the used range: an area of A1:XFD1048576 in a
+  // file is a billion empty cells, and a printout is not where that is paid
+  // for. Empty rows and columns past the data print nothing in Excel either.
+  const area = parseArea(eff.setup.printArea)
+  const top = area ? area.top : 0
+  const left = area ? area.left : 0
+  const bottom = area ? Math.min(area.bottom, used.rows - 1) : used.rows - 1
+  const right = area ? Math.min(area.right, used.cols - 1) : used.cols - 1
+  if (!used.rows || !used.cols || bottom < top || right < left) {
     return {
-      html: `<section class="dxpr-sheet">${opts.header ? caption(doc, sheet.name, '', '', when) : ''}` +
+      html: `${sectionOpen(eff, page, Infinity)}${opts.header ? caption(doc, sheet.name, '', '', when) : ''}` +
         `<p class="dxpr-empty">${esc(t('Nothing to print — this sheet is empty.'))}</p></section>`,
       rows: 0, blocks: 1,
     }
   }
 
-  const widths = Array.from({ length: used.cols }, (_, c) => canvasColW(sheet, c))
-  const plan = planColumns(widths, box.w, opts.wide)
-  const m = metricsFor(plan.scale)
+  // ROWS TO REPEAT AT TOP (Excel's Print Titles). They ride the `<thead>`, so
+  // the renderer repeats them on every page by the same `table-header-group`
+  // rule that repeats the column letters, and they leave the body — a title
+  // row inside the area prints once at the top of page one, not twice.
+  const titles = parseTitleRows(eff.setup.titleRows)
+  const titleRows: number[] = []
+  if (titles) for (let r = titles.top; r <= titles.bottom; r++) titleRows.push(r)
+  const titleSet = new Set(titleRows)
+  const bodyRows: number[] = []
+  for (let r = top; r <= bottom; r++) if (!titleSet.has(r)) bodyRows.push(r)
+
+  const cols: number[] = []
+  for (let c = left; c <= right; c++) cols.push(c)
+  const widths = cols.map((c) => canvasColW(sheet, c))
+  const allRows = [...titleRows, ...bodyRows]
+  const bodyH = allRows.reduce((n, r) => n + canvasRowH(sheet, r), 0) + (eff.headings ? HEAD_H : 0)
+  const plan = planFor(eff, widths, [], allRows.length, bodyH)
+  const m = metricsFor(plan.scale, plan.tight, eff.headings ? GUTTER_W : 0)
+  const g = eff.headings
+  const cw = (w: number): number => (plan.tight ? r2(w * m.scale) : Math.round(w * m.scale))
+  const rh = (r: number): number => (plan.tight
+    ? r2(canvasRowH(sheet, r) * m.scale)
+    : Math.max(9, Math.round(canvasRowH(sheet, r) * m.scale)))
+  const blockH = (opts.header ? CAPTION_H : 0) + (g ? m.head : 0) +
+    allRows.reduce((n, r) => n + rh(r) + ROW_RULE, 0)
   const multi = plan.blocks.length > 1
 
   const valueAt = (r: number, c: number, cell: CanvasCell | undefined): unknown => {
@@ -706,45 +871,52 @@ function canvasMarkup(
     return cell && 'v' in cell ? cell.v : null
   }
 
+  const rowHtml = (r: number, block: number[], tag: 'td' | 'th'): string => {
+    const cells = block.map((i) => {
+      const c = cols[i]
+      const cell = sheet.cells[canvasKey(r, c)]
+      const v = valueAt(r, c, cell)
+      let st = `text-align:${canvasAlign(cell, v)};`
+      const bg = styleColor(cell?.bg)
+      const fg = styleColor(cell?.color)
+      if (bg) st += `background:${bg};`
+      if (fg) st += `color:${fg};`
+      if (cell?.bold) st += 'font-weight:600;'
+      const cls = [tag === 'th' ? 'dxpr-tcell' : '', isErr(v) ? 'dxpr-err' : ''].filter(Boolean).join(' ')
+      return `<${tag} style="${st}"${cls ? ` class="${cls}"` : ''}>` +
+        `${esc(canvasShown(cell, v))}${cell?.note ? '<span class="dxpr-note">•</span>' : ''}</${tag}>`
+    })
+    return `<tr${tag === 'th' ? ' class="dxpr-trow"' : ''} style="height:${rh(r)}px">` +
+      `${g ? `<td class="dxpr-g">${r + 1}</td>` : ''}${cells.join('')}</tr>`
+  }
+
   const out: string[] = []
   plan.blocks.forEach((block) => {
-    const width = m.gutter + block.reduce((w, c) => w + Math.round(widths[c] * m.scale), 0)
+    const width = m.gutter + block.reduce((w, i) => w + cw(widths[i]), 0)
     const parts: string[] = []
-    parts.push(`<section class="dxpr-sheet">`)
-    parts.push(`<table class="dxpr-t dxpr-cv" style="width:${width}px;font-size:${m.font}px">`)
-    parts.push(`<colgroup><col style="width:${m.gutter}px">` +
-      block.map((c) => `<col style="width:${Math.round(widths[c] * m.scale)}px">`).join('') +
+    parts.push(sectionOpen(eff, page, blockH))
+    parts.push(tableOpen(eff, ' dxpr-cv', width, m.font))
+    parts.push(`<colgroup>${g ? `<col style="width:${m.gutter}px">` : ''}` +
+      block.map((i) => `<col style="width:${cw(widths[i])}px">`).join('') +
       `</colgroup>`)
     parts.push('<thead>')
     if (opts.header) {
       parts.push(captionRow(block.length, caption(doc, sheet.name, '',
-        blockLabel(block[0], block[block.length - 1], used.cols, multi), when)))
+        blockLabel(block[0], block[block.length - 1], cols.length, multi), when), g))
     }
-    parts.push(`<tr style="height:${m.head}px"><th class="dxpr-g"></th>` +
-      block.map((c) => `<th class="dxpr-g">${esc(colToLetters(c))}</th>`).join('') +
-      `</tr></thead><tbody>`)
-
-    for (let r = 0; r < used.rows; r++) {
-      const cells = block.map((c) => {
-        const cell = sheet.cells[canvasKey(r, c)]
-        const v = valueAt(r, c, cell)
-        let st = `text-align:${canvasAlign(cell, v)};`
-        const bg = styleColor(cell?.bg)
-        const fg = styleColor(cell?.color)
-        if (bg) st += `background:${bg};`
-        if (fg) st += `color:${fg};`
-        if (cell?.bold) st += 'font-weight:600;'
-        return `<td style="${st}"${isErr(v) ? ' class="dxpr-err"' : ''}>` +
-          `${esc(canvasShown(cell, v))}${cell?.note ? '<span class="dxpr-note">•</span>' : ''}</td>`
-      })
-      const h = Math.max(9, Math.round(canvasRowH(sheet, r) * m.scale))
-      parts.push(`<tr style="height:${h}px"><td class="dxpr-g">${r + 1}</td>${cells.join('')}</tr>`)
+    if (g) {
+      parts.push(`<tr style="height:${m.head}px"><th class="dxpr-g"></th>` +
+        block.map((i) => `<th class="dxpr-g">${esc(colToLetters(cols[i]))}</th>`).join('') +
+        `</tr>`)
     }
+    for (const r of titleRows) parts.push(rowHtml(r, block, 'th'))
+    parts.push('</thead><tbody>')
+    for (const r of bodyRows) parts.push(rowHtml(r, block, 'td'))
     parts.push('</tbody></table></section>')
     out.push(parts.join(''))
   })
 
-  return { html: out.join(''), rows: used.rows, blocks: plan.blocks.length }
+  return { html: out.join(''), rows: allRows.length, blocks: plan.blocks.length }
 }
 
 export interface Printable {
@@ -773,17 +945,37 @@ export function buildPrintable(
   /** the moment on the page header. An ARGUMENT so this stays pure — see `stamp`. */
   now: Date = new Date(),
 ): Printable {
-  const box = pageBox(opts)
   const when = opts.header ? stamp(now) : ''
   const parts: string[] = []
+  const named: string[] = []
   let rows = 0
   let blocks = 0
   let pages = 0
 
-  for (const view of views) {
+  views.forEach((view, vi) => {
+    // A sheet with a page setup gets a NAMED PAGE of its own, so one job can
+    // print a landscape Legal budget beside a portrait A4 list, each with its
+    // own header and footer. A sheet without one prints on the job's `@page`
+    // exactly as before — which is also why the rule list below is unchanged
+    // for every workbook that has never had a setup.
+    const raw = (view.sheet as unknown as Record<string, unknown>).pageSetup
+    const eff = resolveSetup(opts, raw)
+    const box = eff.box
+    let page = ''
+    if (Object.keys(eff.setup).length) {
+      page = `dxp${vi}`
+      const p = paperOf(eff.opts.paper)
+      const sz = eff.opts.orientation === 'landscape' ? `${p.h}mm ${p.w}mm` : `${p.w}mm ${p.h}mm`
+      const d = new Date(now.getTime())
+      named.push(`@page ${page}{size:${sz};margin:${marginOf(eff.opts)}mm;` +
+        marginBoxCss(eff.setup.header, eff.setup.footer, {
+          sheet: view.sheet.name || '', file: doc.title || '',
+          date: safeDate(d), time: safeTime(d),
+        }) + `}`)
+    }
     const built = view.sheet.kind === 'canvas'
-      ? canvasMarkup(doc, view, opts, box, when)
-      : tableMarkup(doc, view, opts, box, when)
+      ? canvasMarkup(doc, view, eff, page, when)
+      : tableMarkup(doc, view, eff, page, when)
     parts.push(built.html)
     rows += built.rows
     blocks += built.blocks
@@ -794,14 +986,16 @@ export function buildPrintable(
     // says so, which is the difference between an estimate and a constant.
     const perPage = Math.max(1,
       Math.floor((box.h - (opts.header ? CAPTION_H : 0) - HEAD_H) / ROW_H))
-    pages += built.blocks * Math.max(1, Math.ceil(built.rows / perPage))
-  }
+    pages += fitsToPages(eff.setup) && (eff.setup.fitHeight ?? 0) > 0
+      ? built.blocks * eff.setup.fitHeight!
+      : built.blocks * Math.max(1, Math.ceil(built.rows / perPage))
+  })
 
   const p = paperOf(opts.paper)
   const size = opts.orientation === 'landscape' ? `${p.h}mm ${p.w}mm` : `${p.w}mm ${p.h}mm`
   return {
     html: parts.join(''),
-    pageCss: `@page{size:${size};margin:${marginOf(opts)}mm}`,
+    pageCss: `@page{size:${size};margin:${marginOf(opts)}mm}${named.join('')}`,
     rows,
     blocks,
     sheets: views.length,
@@ -893,6 +1087,9 @@ export interface PrintHost {
   store: Store
   /** the sheet the grid is showing, and its computed columns */
   shown: () => { id: string; computed?: Map<string, Vec> } | null
+  /** opens the sheet's Page setup (pagesetupui.ts). Optional, and a callback
+   *  rather than an import: that dialog returns here when it closes. */
+  pageSetup?: () => void
 }
 
 /** Everything the dialog needs to describe a job, without building it. */
@@ -1015,7 +1212,20 @@ export function openPrintDialog(host: PrintHost): void {
   const pageNums = document.createElement('p')
   pageNums.className = 'dx-ask-hint'
   pageNums.textContent = t('Page numbers come from your browser’s own print dialog — turn on its headers and footers there.')
-  card.append(pageNums)
+  // A sheet with its own page setup: say that it wins over the selects above
+  // for the fields it sets, and drop the page-number note when the setup
+  // prints its own header or footer.
+  const shownId = host.shown()?.id
+  const shownSheet = host.store.doc.sheets.find((s) => s.id === shownId)
+  const own = readPageSetup((shownSheet as unknown as Record<string, unknown> | undefined)?.pageSetup)
+  if (Object.keys(own).length) {
+    const ownNote = document.createElement('p')
+    ownNote.className = 'dx-ask-hint'
+    ownNote.dataset.pgs = 'own'
+    ownNote.textContent = t('This sheet has its own page setup; the choices it makes win over the ones above.')
+    card.append(ownNote)
+  }
+  if (!own.header && !own.footer) card.append(pageNums)
 
   const foot = document.createElement('div')
   foot.className = 'dx-ask-foot'
@@ -1023,6 +1233,14 @@ export function openPrintDialog(host: PrintHost): void {
   cancel.type = 'button'
   cancel.className = 'dx-btn'
   cancel.textContent = t('Cancel')
+  if (host.pageSetup && shownSheet) {
+    const setup = document.createElement('button')
+    setup.type = 'button'
+    setup.className = 'dx-btn dx-print-setup'
+    setup.textContent = t('Page setup…')
+    setup.addEventListener('click', () => { close(); host.pageSetup!() })
+    foot.append(setup)
+  }
   foot.append(cancel, ok)
   card.append(foot)
 

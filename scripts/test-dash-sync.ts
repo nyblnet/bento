@@ -609,6 +609,27 @@ const cellAt = (r: Replica, col: string, rid: number): unknown => {
   ok(cellAt(B, 'region', 1) === 'LATAM' && cellAt(B, 'region', 4) === 'JAPAN', 'both strings landed on B')
 }
 {
+  // PAGE SETUP (dash/src/pagesetup.ts) is one whole value per sheet through
+  // `setSheetProps`: two people changing it at once keep ONE setup, the same
+  // one on both sides, and clearing it reaches the peer as a delete. A GUARD,
+  // not a fix: the generic setSheetProps path already carries it on main, and
+  // this row keeps a future special case from breaking that.
+  console.log('page setup: concurrent writes converge on one setup, a clear reaches the peer…')
+  const [A, B] = pair()
+  const oa = A.commit([{ op: 'setSheetProps', sheet: 's1', props: { pageSetup: { orientation: 'landscape', titleRows: '1:1' } } }])
+  const ob = B.commit([{ op: 'setSheetProps', sheet: 's1', props: { pageSetup: { paper: 'legal', footer: '&CPage &P of &N' } } }])
+  A.receive(ob)
+  B.receive(oa)
+  ok(A.fingerprint() === B.fingerprint(), 'page setup race converged')
+  const psA = (sheet1(A) as unknown as Record<string, unknown>).pageSetup
+  const psB = (sheet1(B) as unknown as Record<string, unknown>).pageSetup
+  ok(!!psA && stable(psA) === stable(psB), `one page setup on both sides (${stable(psA)})`)
+  const od = A.commit([{ op: 'setSheetProps', sheet: 's1', props: {}, drop: ['pageSetup'] }])
+  B.receive(od)
+  ok(A.fingerprint() === B.fingerprint(), 'page setup clear converged')
+  ok(!('pageSetup' in sheet1(B)), 'the clear removed the key on the peer')
+}
+{
   console.log('row RGA: concurrent inserts at the same anchor converge…')
   const [A, B] = pair()
   const oa = A.commit([{ op: 'insertRows', sheet: 's1', rids: [1001], at: [3], values: { amount: [7] } }])

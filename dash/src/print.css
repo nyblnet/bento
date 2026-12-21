@@ -134,6 +134,20 @@
      printout somebody signs off without seeing the caveat. */
   .dxpr-note { color: #a11; font-size: 0.8em; vertical-align: super; }
   .dxpr-empty { font-size: 12px; color: #444; padding: 8px 0; }
+
+  /* PAGE SETUP (pagesetup.ts). Gridlines off: the rules go, the cells stay
+     where they were — transparent rather than removed, so a column does not
+     move by half a pixel between the two settings. The caption's own rule
+     line is not a gridline and stays. */
+  .dxpr-nogrid td,
+  .dxpr-nogrid .dxpr-trow th { border-color: transparent; }
+  /* Rows to repeat at top: cells of the sheet that ride the thead. They must
+     read as the author's rows, not as column headings. */
+  .dxpr-trow th {
+    background: transparent;
+    font-weight: 400;
+    border-bottom: 0.5px solid #999;
+  }
 }
 
 /* --- the dialog ------------------------------------------------------------
@@ -143,3 +157,5 @@
 .dx-print-card select.dx-ask-in {
   cursor: pointer;
 }
+/* Page setup… sits at the left of the footer, apart from Cancel and Print. */
+.dx-print-card .dx-print-setup { margin-right: auto; }

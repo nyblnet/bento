@@ -543,6 +543,17 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-print.ts
 
+    - name: dash page setup
+      # Excel's Page Setup as an additive sheet field (pagesetup.ts). Every
+      # value is range-checked on read and a header reaches CSS only as an
+      # escaped string; print area, rows to repeat at top (in the thead, so
+      # they repeat), headings, gridlines, centring, custom scale and fit to
+      # pages are properties of the printout's markup; a workbook without a
+      # setup prints byte-for-byte as before; the xlsx print elements go out
+      # in schema order and come back.
+      shell: bento-step {0}
+      run: node scripts/test-dash-pagesetup.ts
+
     - name: dash grid frontier
       # What exists below a dataset's last row: exactly one appender, with
       # the ruled lattice stopping at the data. The grid used to LOOK like an
