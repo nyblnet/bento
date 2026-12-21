@@ -664,6 +664,56 @@ export function storyKeyAction(e: { key: string; metaKey?: boolean; ctrlKey?: bo
 export const toggleBlank = (now: '' | 'black' | 'white', key: 'black' | 'white'): '' | 'black' | 'white' =>
   now === key ? '' : key
 
+const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'Fn'])
+
+/**
+ * Give a show the WHOLE keyboard of `win` while it is up. `onKey` handles the
+ * mapped keys; every other key, and every paste or cut, is stopped here, in the
+ * window's capture phase — ahead of the document listeners (main.ts hands any
+ * key from a non-field target to the grid), so a stray keystroke during a
+ * presentation can never type into, delete from or undo the workbook behind
+ * the overlay. Unmapped keys keep their browser default (F11, ⌘R, ⌘W still
+ * work), except command-modified ones, whose defaults here would act on the
+ * page behind the show (⌘S save-page, ⌘P print). Bare modifiers pass. A key
+ * typed into a real field inside `root` stays the field's, and focus that
+ * leaves `root` is pulled back to it. Returns the undo.
+ */
+export function claimKeyboard(win: Window, root: HTMLElement, onKey: (e: KeyboardEvent) => void): () => void {
+  const inField = (e: Event): boolean => {
+    const tgt = e.target as HTMLElement | null
+    return !!tgt && root.contains(tgt) && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)
+  }
+  const key = (e: KeyboardEvent) => {
+    if (inField(e)) return
+    onKey(e)
+    if (e.defaultPrevented) { e.stopPropagation(); return }
+    if (MODIFIER_KEYS.has(e.key)) return
+    e.stopPropagation()
+    if (e.ctrlKey || e.metaKey) e.preventDefault()
+  }
+  const clip = (e: Event) => {
+    if (inField(e)) return
+    e.stopPropagation()
+    e.preventDefault()
+  }
+  // Tab must not walk focus out of the show onto the toolbar behind it, where
+  // Enter would press a button that edits the workbook.
+  const focus = (e: FocusEvent) => {
+    const tgt = e.target as Node | null
+    if (root.isConnected && tgt && !root.contains(tgt)) root.focus()
+  }
+  win.addEventListener('keydown', key, true)
+  win.addEventListener('paste', clip, true)
+  win.addEventListener('cut', clip, true)
+  win.addEventListener('focusin', focus, true)
+  return () => {
+    win.removeEventListener('focusin', focus, true)
+    win.removeEventListener('keydown', key, true)
+    win.removeEventListener('paste', clip, true)
+    win.removeEventListener('cut', clip, true)
+  }
+}
+
 // --- the stage: one step, painted into one box --------------------------------
 
 export interface StoryStage {
@@ -931,7 +981,7 @@ export function presentStory(opts: PresentOpts): StoryPlayer | null {
   // transition by dragging a window edge.
   const onResize = () => { if (!closed) render(false) }
   window.addEventListener('resize', onResize)
-  document.addEventListener('keydown', onKey, true)
+  const releaseKeys = claimKeyboard(window, overlay, onKey)
 
   const onFsChange = () => {
     // Leaving fullscreen ENDS the show, the way it does in slides — dropping
@@ -945,7 +995,7 @@ export function presentStory(opts: PresentOpts): StoryPlayer | null {
     if (closed) return
     closed = true
     stage.destroy()
-    document.removeEventListener('keydown', onKey, true)
+    releaseKeys()
     document.removeEventListener('fullscreenchange', onFsChange)
     window.removeEventListener('resize', onResize)
     if (document.fullscreenElement === overlay) void document.exitFullscreen?.().catch(() => {})

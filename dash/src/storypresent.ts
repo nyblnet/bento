@@ -29,7 +29,7 @@ import type { Story, StoryStep } from './model.ts'
 import type { Store } from './store.ts'
 import {
   createStage, paintCaption, reduceMotionNow, setMotionPref, sheetOf,
-  storyKeyAction, toggleBlank, type StoryStage,
+  claimKeyboard, storyKeyAction, toggleBlank, type StoryStage,
 } from './story.ts'
 import { t } from './i18n.ts'
 
@@ -161,11 +161,8 @@ export function openPresenterView(opts: PresenterOpts): StoryPresenter | null {
   const onKey = (e: KeyboardEvent) => {
     const act = storyKeyAction(e)
     if (!act) return
-    // a key typed into a field is the field's (there are none today; cheap insurance)
-    const tgt = e.target as HTMLElement | null
-    if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA')) return
+    // (fields, unmapped keys and the grid behind: claimKeyboard's job)
     e.preventDefault()
-    e.stopPropagation()
     if (act === 'exit') close()
     else if (act === 'next') goTo(index + 1)
     else if (act === 'prev') goTo(index - 1)
@@ -220,7 +217,7 @@ export function openPresenterView(opts: PresenterOpts): StoryPresenter | null {
       if (ad.fullscreenElement) void ad.exitFullscreen?.().catch(() => {})
       else void r.requestFullscreen?.().catch(() => {})
     }
-    ad.addEventListener('keydown', onKey, true)
+    const releaseKeys = claimKeyboard(win, r, onKey)
     win.addEventListener('resize', onResize)
     r.addEventListener('dblclick', onDbl)
     return {
@@ -228,7 +225,7 @@ export function openPresenterView(opts: PresenterOpts): StoryPresenter | null {
       dispose: () => {
         stage.destroy()
         try {
-          ad.removeEventListener('keydown', onKey, true)
+          releaseKeys()
           win.removeEventListener('resize', onResize)
           r.removeEventListener('dblclick', onDbl)
         } catch { /* window already gone */ }
@@ -355,7 +352,7 @@ export function openPresenterView(opts: PresenterOpts): StoryPresenter | null {
 
   const onResize = () => { if (!closed) { curStage.refresh(); if (steps[index + 1]) nextStage.refresh() } }
   window.addEventListener('resize', onResize)
-  d.addEventListener('keydown', onKey, true)
+  const releaseKeys = claimKeyboard(window, root, onKey)
   const onUnload = () => close()
   window.addEventListener('pagehide', onUnload)
 
@@ -365,7 +362,7 @@ export function openPresenterView(opts: PresenterOpts): StoryPresenter | null {
     window.clearInterval(ticker)
     curStage.destroy()
     nextStage.destroy()
-    d.removeEventListener('keydown', onKey, true)
+    releaseKeys()
     window.removeEventListener('resize', onResize)
     window.removeEventListener('pagehide', onUnload)
     if (aud) {
