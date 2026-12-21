@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Arrange in a grid": "按网格排列",
   "Insert": "插入",
   "Import": "导入",
   "Export": "导出",
@@ -23,7 +24,6 @@ export const zhHans: Catalog = {
   "Align bottom": "底端对齐",
   "Distribute horizontally": "水平均匀分布",
   "Distribute vertically": "垂直均匀分布",
-  "Tidy into a grid": "整理为网格",
   "Match width": "匹配宽度",
   "Match height": "匹配高度",
   "Match size": "匹配大小",

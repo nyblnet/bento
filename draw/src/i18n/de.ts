@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "Arrange in a grid": "In einem Raster anordnen",
   "Insert": "Einfügen",
   "Import": "Importieren",
   "Export": "Exportieren",
@@ -23,7 +24,6 @@ export const de: Catalog = {
   "Align bottom": "Unten ausrichten",
   "Distribute horizontally": "Horizontal verteilen",
   "Distribute vertically": "Vertikal verteilen",
-  "Tidy into a grid": "In einem Raster anordnen",
   "Match width": "Gleiche Breite",
   "Match height": "Gleiche Höhe",
   "Match size": "Gleiche Größe",

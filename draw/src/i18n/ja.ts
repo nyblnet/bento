@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Arrange in a grid": "グリッド状に配置",
   "Insert": "挿入",
   "Import": "読み込み",
   "Export": "書き出し",
@@ -23,7 +24,6 @@ export const ja: Catalog = {
   "Align bottom": "下揃え",
   "Distribute horizontally": "左右に等間隔で配置",
   "Distribute vertically": "上下に等間隔で配置",
-  "Tidy into a grid": "グリッドに整列",
   "Match width": "幅を揃える",
   "Match height": "高さを揃える",
   "Match size": "サイズを揃える",

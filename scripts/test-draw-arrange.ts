@@ -22,8 +22,8 @@
 //   6. ONE UNDO STEP each, through the store.
 
 import {
-  align, canAlign, canDistribute, canGroup, canTidy, canUngroup, distribute, expandGroups, group, groupMembers, matchSize, tidy,
-  ungroup, unitsOf, wholeGroup, TIDY_GAP,
+  align, canAlign, canDistribute, canGroup, canArrangeGrid, canUngroup, distribute, expandGroups, group, groupMembers, matchSize, arrangeGrid,
+  ungroup, unitsOf, wholeGroup, GRID_GAP,
 } from '../draw/src/arrange.ts'
 import { FORMAT, ROUTER, VERSION, duplicateItems, parseDoc, type DrawDoc, type Edge, type Item, type Page, type Shape } from '../draw/src/model.ts'
 import { Store } from '../draw/src/store.ts'
@@ -111,16 +111,16 @@ H('2. distribute')
   ok(pos(tie, 'a', 'b', 'c') === J([[0, 0], [40, 0], [100, 0]]), `a tie on the start is broken by the middle, then page order (${pos(tie, 'a', 'b', 'c')})`)
 }
 
-H('3. tidy')
+H('3. arrange in a grid')
 {
   const p = pg(R('t4', 300, 300, 40, 40), R('t3', 0, 300, 80, 40), R('t2', 300, 0, 60, 100), R('t1', 0, 0, 100, 60))
-  ok(TIDY_GAP === 24 && canTidy(p, S('t1', 't2', 't3', 't4')) && tidy(p, S('t1', 't2', 't3', 't4')), 'tidy runs on four')
+  ok(GRID_GAP === 24 && canArrangeGrid(p, S('t1', 't2', 't3', 't4')) && arrangeGrid(p, S('t1', 't2', 't3', 't4')), 'arrange in a grid runs on four')
   ok(pos(p, 't1', 't2', 't3', 't4') === J([[0, 20], [144, 0], [10, 154], [154, 154]]), `two columns of 100 px cells 24 apart, each centred, in reading order (${pos(p, 't1', 't2', 't3', 't4')})`)
   const five = pg(...[0, 1, 2, 3, 4].map((i) => R(`u${i}`, i * 500, 0, 20, 20)))
-  tidy(five, S('u0', 'u1', 'u2', 'u3', 'u4'))
+  arrangeGrid(five, S('u0', 'u1', 'u2', 'u3', 'u4'))
   ok(pos(five, 'u0', 'u1', 'u2', 'u3', 'u4') === J([[0, 0], [44, 0], [88, 0], [0, 44], [44, 44]]), `five go in three columns (${pos(five, 'u0', 'u1', 'u2', 'u3', 'u4')})`)
   const l = pg(R('a', 0, 0, 20, 20), R('b', 500, 0, 20, 20, { locked: true }), R('c', 900, 0, 20, 20))
-  tidy(l, S('a', 'b', 'c'))
+  arrangeGrid(l, S('a', 'b', 'c'))
   ok(pos(l, 'a', 'b', 'c') === J([[0, 0], [500, 0], [44, 0]]), `a locked shape keeps its place and takes no cell (${pos(l, 'a', 'b', 'c')})`)
 }
 

@@ -37,7 +37,7 @@ import type { Item, Pt, RouteKind, Tip } from './model.ts'
 import { isEdge, isShape, itemOf, uid } from './model.ts'
 import { kindOf } from './kinds.ts'
 import {
-  align, canAlign, canDistribute, canGroup, canMatch, canTidy, canUngroup, distribute, group, matchSize, tidy, ungroup,
+  align, canAlign, canDistribute, canGroup, canArrangeGrid, canMatch, canUngroup, distribute, arrangeGrid, group, matchSize, ungroup,
   type AlignHow,
 } from './arrange.ts'
 import { msg } from './msg.ts'
@@ -219,7 +219,7 @@ export type MenuRow = string | 'sep' | { sub: string; ids: string[] }
 /** The Arrange submenu. */
 const ARRANGE = [
   'align-left', 'align-center', 'align-right', 'sep', 'align-top', 'align-middle', 'align-bottom', 'sep',
-  'distribute-x', 'distribute-y', 'tidy', 'sep', 'match-width', 'match-height', 'match-size',
+  'distribute-x', 'distribute-y', 'arrange-grid', 'sep', 'match-width', 'match-height', 'match-size',
 ]
 
 const TIPS: Array<[Tip, string]> = [['none', msg('No tip')], ['arrow', msg('Arrow')], ['triangle', msg('Triangle')], ['dot', msg('Dot')], ['diamond', msg('Diamond')], ['bar', msg('Bar')]]
@@ -380,19 +380,21 @@ export function drawCommands(env: Env): Command[] {
     run: () => { const on = !allLocked(); canvas.setProps({ locked: on ? true : undefined }) },
   })
 
-  // align, distribute, tidy, match: arrange.ts, each one undo step
+  // align, distribute, a grid, match: arrange.ts, each one undo step
   const page = () => store.page
   const arrange = (fn: () => boolean) => back(() => { store.change(() => { fn() }) })
   const aligns: Array<[AlignHow, string, string]> = [
-    ['left', msg('Align left'), 'Alt+A'], ['center', msg('Align centres'), 'Alt+H'], ['right', msg('Align right'), 'Alt+D'],
-    ['top', msg('Align top'), 'Alt+W'], ['middle', msg('Align middles'), 'Alt+V'], ['bottom', msg('Align bottom'), 'Alt+S'],
+    // Alt+Shift, never Alt alone: Alt+D is the address bar in Chrome and
+    // Firefox on Windows and Linux, and Alt+H, V or S open Firefox's menus
+    ['left', msg('Align left'), 'Alt+Shift+A'], ['center', msg('Align centres'), 'Alt+Shift+H'], ['right', msg('Align right'), 'Alt+Shift+D'],
+    ['top', msg('Align top'), 'Alt+Shift+W'], ['middle', msg('Align middles'), 'Alt+Shift+V'], ['bottom', msg('Align bottom'), 'Alt+Shift+S'],
   ]
   for (const [how, en, key] of aligns) {
     add({ id: `align-${how}`, group: 'arrange', en, keys: [key], when: () => editable() && canAlign(page(), store.selection), run: arrange(() => align(page(), store.selection, how)) })
   }
-  add({ id: 'distribute-x', group: 'arrange', en: msg('Distribute horizontally'), keys: ['Alt+Shift+H'], when: () => editable() && canDistribute(page(), store.selection), run: arrange(() => distribute(page(), store.selection, 'x')) })
-  add({ id: 'distribute-y', group: 'arrange', en: msg('Distribute vertically'), keys: ['Alt+Shift+V'], when: () => editable() && canDistribute(page(), store.selection), run: arrange(() => distribute(page(), store.selection, 'y')) })
-  add({ id: 'tidy', group: 'arrange', en: msg('Tidy into a grid'), keys: ['Alt+Shift+T'], when: () => editable() && canTidy(page(), store.selection), run: arrange(() => tidy(page(), store.selection)) })
+  add({ id: 'distribute-x', group: 'arrange', en: msg('Distribute horizontally'), keys: ['Alt+Shift+X'], when: () => editable() && canDistribute(page(), store.selection), run: arrange(() => distribute(page(), store.selection, 'x')) })
+  add({ id: 'distribute-y', group: 'arrange', en: msg('Distribute vertically'), keys: ['Alt+Shift+Y'], when: () => editable() && canDistribute(page(), store.selection), run: arrange(() => distribute(page(), store.selection, 'y')) })
+  add({ id: 'arrange-grid', group: 'arrange', en: msg('Arrange in a grid'), keys: ['Alt+Shift+T'], when: () => editable() && canArrangeGrid(page(), store.selection), run: arrange(() => arrangeGrid(page(), store.selection)) })
   add({ id: 'match-width', group: 'arrange', en: msg('Match width'), when: () => editable() && canMatch(page(), store.selection), run: arrange(() => matchSize(page(), store.selection, 'width')) })
   add({ id: 'match-height', group: 'arrange', en: msg('Match height'), when: () => editable() && canMatch(page(), store.selection), run: arrange(() => matchSize(page(), store.selection, 'height')) })
   add({ id: 'match-size', group: 'arrange', en: msg('Match size'), when: () => editable() && canMatch(page(), store.selection), run: arrange(() => matchSize(page(), store.selection, 'size')) })

@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Arrange in a grid": "依格狀排列",
   "Insert": "插入",
   "Import": "匯入",
   "Export": "匯出",
@@ -23,7 +24,6 @@ export const zhHant: Catalog = {
   "Align bottom": "靠下對齊",
   "Distribute horizontally": "水平均分",
   "Distribute vertically": "垂直均分",
-  "Tidy into a grid": "整理成格狀",
   "Match width": "統一寬度",
   "Match height": "統一高度",
   "Match size": "統一大小",

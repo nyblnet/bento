@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
 //
-// Arrange: align, distribute, tidy, match sizes, and groups. Pure functions
+// Arrange: align, distribute, arrange in a grid, match sizes, and groups. Pure functions
 // over a page and a selection, like model.ts's actions: the store runs each
 // inside one change (one undo step), the rig runs them directly, and the
 // commands (commands.ts) are how the app reaches them.
@@ -40,8 +40,8 @@ export type AlignHow = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom'
 export type Axis = 'x' | 'y'
 export type Match = 'width' | 'height' | 'size'
 
-/** The gap tidy leaves between cells, px: three grid steps. */
-export const TIDY_GAP = 24
+/** The gap arrangeGrid leaves between cells, px: three grid steps. */
+export const GRID_GAP = 24
 
 const groupOf = (it: Item | undefined): string | undefined => (typeof it?.group === 'string' && it.group ? it.group : undefined)
 
@@ -198,13 +198,13 @@ export function distribute(page: Page, ids: ReadonlySet<string>, axis: Axis): bo
 export const canDistribute = (page: Page, ids: ReadonlySet<string>): boolean => movable(page, ids).length >= 3
 
 /**
- * Tidy into a grid: as many columns as the square root of the count, rounded
- * up; every cell as large as the largest unit, TIDY_GAP apart; each unit
+ * Arrange in a grid: as many columns as the square root of the count, rounded
+ * up; every cell as large as the largest unit, GRID_GAP apart; each unit
  * centred in its cell; the grid starts at the selection's top left. Units are
  * taken in reading order (rows of 40 px, then left to right). Locked units
  * stay where they are and take no cell.
  */
-export function tidy(page: Page, ids: ReadonlySet<string>, gap = TIDY_GAP): boolean {
+export function arrangeGrid(page: Page, ids: ReadonlySet<string>, gap = GRID_GAP): boolean {
   const units = movable(page, ids)
   if (units.length < 2) return false
   units.sort((a, b) => Math.round(a.box.y / 40) - Math.round(b.box.y / 40) || a.box.x - b.box.x || a.box.y - b.box.y || a.first - b.first)
@@ -222,7 +222,7 @@ export function tidy(page: Page, ids: ReadonlySet<string>, gap = TIDY_GAP): bool
   return moved
 }
 
-export const canTidy = (page: Page, ids: ReadonlySet<string>): boolean => movable(page, ids).length >= 2
+export const canArrangeGrid = (page: Page, ids: ReadonlySet<string>): boolean => movable(page, ids).length >= 2
 
 const selShapes = (page: Page, ids: ReadonlySet<string>): Shape[] => page.shapes.filter((s): s is Shape => isShape(s) && ids.has(s.id))
 

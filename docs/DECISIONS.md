@@ -18772,15 +18772,25 @@ Provisional (recommended), until bento/draw's first release.
   the innermost frame it sits in, and with no frame nothing moves. Turned
   shapes are measured by their turned bounds. A frame brings what it holds.
   Locked shapes never move; in Align their box still counts, in Distribute
-  and Tidy they are left out. Match size takes the largest selected shape;
+  and the grid they are left out. Match size takes the largest selected shape;
   an upright shape keeps its corner, a turned one its middle.
-- **Keys** (Figma's): Alt+A, H, D, W, V, S align left, centre, right, top,
-  middle, bottom; Alt+Shift+H and V distribute; Alt+Shift+T tidies; ⌘G and
-  ⇧⌘G group and ungroup. On a Mac, Option+letter types a character, so an
-  Alt chord matches the key's place (`KeyboardEvent.code`).
+- **Keys: Alt+Shift and a letter, never Alt alone.** Alt+Shift+A, H, D, W,
+  V, S align left, centre, right, top, middle, bottom (Figma's Option
+  letters, with Shift on every platform); Alt+Shift+X and Y distribute
+  across and down; Alt+Shift+T arranges in a grid; ⌘G and ⇧⌘G group and
+  ungroup. Alt alone is the browser's on Windows and Linux (Alt+D the
+  address bar in Chrome and Firefox, Alt+H, V, S Firefox's menus), so no
+  command takes Alt and a letter alone (`scripts/test-draw-commands.ts`
+  asserts it). Taken elsewhere, so not for this: Alt+Shift+M (the minimap),
+  Alt+Arrow and ⌘+Arrow (quick-connect), Shift+L (Tidy up). On a Mac,
+  Option+letter types a character, so an Alt chord matches the key's place
+  (`KeyboardEvent.code`).
+- **"Arrange in a grid", not "Tidy"** (command `arrange-grid`): the
+  auto-layout's "Tidy up" is another feature, and the two names must not
+  compete in the palette.
 - **The arrange actions are commands** (`align-left` …, `match-size`,
   `group`, `ungroup`) in `draw/src/commands.ts`; a Format panel's Arrange
   section calls them by id.
 
 Guarded by `scripts/test-draw-arrange.ts`, `scripts/test-draw-commands.ts`
-and section U of `scripts/test-draw-editor-browser.mjs`.
+and sections U and Ub of `scripts/test-draw-editor-browser.mjs`.

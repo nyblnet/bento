@@ -110,8 +110,9 @@ The first slice: one person, one file, diagrams and a whiteboard.
   still be selected, and a small lock says so.
 - **Arrange and group.** Select a few things and right-click for Arrange:
   align their left sides, centres, right sides, tops, middles or bottoms
-  (Alt+A, H, D, W, V, S), distribute them with equal gaps (Alt+Shift+H, V),
-  tidy them into a grid (Alt+Shift+T), or give them the same width, height or
+  (Alt+Shift+A, H, D, W, V, S), distribute them with equal gaps
+  (Alt+Shift+X, Y), arrange them in a grid (Alt+Shift+T), or give them the
+  same width, height or
   size. A single shape lines up inside its frame. Each is one undo step;
   connectors follow, frames bring what they hold, and locked shapes stay put.
   ⌘G groups and ⇧⌘G ungroups: a click on a member selects the whole group,

@@ -91,13 +91,18 @@
 //      the end of a row, Ctrl off a Mac (no name or tooltip says ⌘); a
 //      touch-only tablet shows no key hint.
 //   U. ARRANGE AND GROUPS. A marquee and the menu's Arrange › Align top line
-//      three shapes up on screen in one step; Alt+Shift+H leaves equal gaps;
+//      three shapes up on screen in one step; Alt+Shift+X leaves equal gaps;
 //      ⌘G draws one box round the group; a click takes the group, a drag
 //      moves it whole, a double-click picks a member and the next edits it,
 //      Ctrl-click picks one, also out of the group already selected; a copy
 //      is a new group; ⇧⌘G and undo; one shape lines up in its frame, and
-//      alone has no Arrange; the palette runs Tidy; the saved file keeps the
-//      groups.
+//      alone has no Arrange; the palette runs Arrange in a grid; the saved
+//      file keeps the groups.
+//   Ub. THE ARRANGE KEYS, CLEAR OF THE BROWSER'S. Alt+D, H, V and S (the
+//      address bar, Firefox's menus) move nothing and are not held back;
+//      Alt+Shift+D lines the right sides up on screen; the ? sheet lists
+//      Arrange in a grid, Align right and Distribute with Shift+Alt, and no
+//      "Tidy".
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -170,6 +175,9 @@
 //      no group box, so its rows go red there. In canvas.ts onDown, drop the
 //      branch that lets Ctrl-click pick a member of the selected group -> U
 //      goes red.
+//   Ub. red on base: the build before the fix pass aligns on Alt+D and holds
+//      it back, and its sheet says Tidy into a grid, so its rows fail. Give
+//      align-right its Alt+D back in commands.ts -> Ub goes red.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -2146,12 +2154,12 @@ try {
         `they line up at the top, in the model and on screen, in one undo step (${JSON.stringify(tops.map((r) => Math.round(r.y)))})`)
 
       // by keyboard: distribute across, equal gaps on screen
-      await p.keyboard.press('Alt+Shift+H')
+      await p.keyboard.press('Alt+Shift+X')
       await frames(p)
       const rs = await Promise.all(['a', 'b', 'c'].map((id) => rectOf(p, id)))
       const g1 = rs[1].x - (rs[0].x + rs[0].w), g2 = rs[2].x - (rs[1].x + rs[1].w)
       ok(JSON.stringify(await xs('a', 'b', 'c')) === JSON.stringify([[0, 0], [220, 0], [400, 0]]) && near(g1, g2, 1) && g1 > 10,
-        `Alt+Shift+H spaces them with equal gaps (${Math.round(g1)} and ${Math.round(g2)} px on screen)`)
+        `Alt+Shift+X spaces them with equal gaps (${Math.round(g1)} and ${Math.round(g2)} px on screen)`)
 
       // group, and what a click, a drag, a double-click and Ctrl-click do to it
       await p.keyboard.press('Control+g')
@@ -2241,17 +2249,58 @@ try {
       await p.evaluate(() => window.bento.select(['a', 'z', 's']))
       await p.evaluate(() => window.bento.canvas.root.focus())
       await p.keyboard.press('Control+k')
-      await p.keyboard.type('tidy')
+      await p.keyboard.type('arrange in a grid')
       await p.keyboard.press('Enter')
       await frames(p)
       const tidied = await xs('z', 's')
-      ok(tidied[0][0] !== 0 || tidied[0][1] !== 400, `the palette finds and runs Tidy into a grid (${JSON.stringify(tidied)})`)
+      ok(tidied[0][0] !== 0 || tidied[0][1] !== 400, `the palette finds and runs Arrange in a grid (${JSON.stringify(tidied)})`)
       const saved = await p.evaluate(() => window.bento.file())
       const block = JSON.parse(blockOf(saved).replace(/\\u003c/g, '<'))
       const kept = block.pages[0].shapes.filter((s) => s.group === grp.g).map((s) => s.id).sort()
       ok(JSON.stringify(kept) === JSON.stringify(['a', 'ab', 'b', 'c']), `the saved file keeps the group on each member (${JSON.stringify(kept)})`)
       ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
     } catch (e) { ok(false, `section U stopped: ${e.message.split('\n')[0]}`) }
+    await ctx.close()
+  }
+
+  // ──────────────────────────── Ub. the arrange keys, clear of the browser's
+  if (section('Ub. the arrange keys, clear of the browser\'s')) {
+    const { ctx, p, requests, errors } = await fresh()
+    try {
+      const R = (id, x, y, w, h) => ({ id, kind: 'rect', x, y, w, h, text: id.toUpperCase() })
+      await p.evaluate((shapes) => window.bento.loadDoc(JSON.stringify({ format: 'bento/draw', version: 1, docId: 'arr2', title: 'Arrange', router: 2, pages: [{ id: 'p-1', name: 'P', shapes }] })), [
+        R('a', 0, 0, 100, 60), R('b', 200, 40, 60, 100), R('c', 400, 10, 80, 40),
+      ])
+      await p.waitForTimeout(100)
+      await frames(p)
+      // what the app did with a press: a listener after the app's, on the window
+      await p.evaluate(() => { window.__held = []; addEventListener('keydown', (e) => { if (e.altKey && e.key !== 'Alt' && e.key !== 'Shift') window.__held.push(e.defaultPrevented) }) })
+      const rights = async () => Promise.all(['a', 'b', 'c'].map(async (id) => { const r = await rectOf(p, id); return Math.round(r.x + r.w) }))
+      await p.evaluate(() => { window.bento.select(['a', 'b', 'c']); window.bento.canvas.root.focus() })
+      await frames(p)
+      const before = await rights()
+      const depth = await p.evaluate(() => window.bento.store.undoDepth)
+      for (const k of ['Alt+D', 'Alt+H', 'Alt+V', 'Alt+S']) await p.keyboard.press(k)
+      await frames(p)
+      const held = await p.evaluate(() => window.__held.splice(0))
+      ok(JSON.stringify(await rights()) === JSON.stringify(before) && await p.evaluate(() => window.bento.store.undoDepth) === depth && held.length === 4 && held.every((x) => !x),
+        `Alt+D, H, V and S are left to the browser: nothing moves and no press is held back (${JSON.stringify(held)})`)
+      await p.evaluate(() => window.bento.canvas.root.focus())
+      await p.keyboard.press('Alt+Shift+D')
+      await frames(p)
+      const after = await rights()
+      ok(after.every((x) => near(x, after[0], 1)) && after[0] !== before[0],
+        `Alt+Shift+D lines their right sides up on screen (${JSON.stringify(before)} → ${JSON.stringify(after)})`)
+      // the sheet says what the keys are, and the grid is not a "Tidy"
+      await p.keyboard.press('?')
+      await frames(p)
+      const sheet = await p.evaluate(() => [...document.querySelectorAll('.bkd-overlay [aria-label]')].map((n) => n.getAttribute('aria-label')))
+      const line = (w) => sheet.find((x) => x.startsWith(`${w}:`)) ?? ''
+      ok(/Shift Alt T$/.test(line('Arrange in a grid')) && /Shift Alt D$/.test(line('Align right')) && /Shift Alt X$/.test(line('Distribute horizontally')) && !sheet.some((x) => /^Tidy/.test(x)),
+        `the sheet lists Arrange in a grid, Align right and Distribute with Shift+Alt (${JSON.stringify([line('Arrange in a grid'), line('Align right'), line('Distribute horizontally')])})`)
+      await p.keyboard.press('Escape')
+      ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
+    } catch (e) { ok(false, `section Ub stopped: ${e.message.split('\n')[0]}`) }
     await ctx.close()
   }
 
