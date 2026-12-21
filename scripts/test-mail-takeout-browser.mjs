@@ -70,6 +70,7 @@ try {
   const sum = await p.locator('.mv-takeout .mv-takeout-sum').textContent()
   ok(sum === '7 messages, 4 labels, 1 starred, 3 unread', `a Takeout file says what it holds before anything is added (${JSON.stringify(sum)})`)
   ok(await total() === 0, 'and nothing is in the file yet')
+  ok(await p.locator('.mv-progress').isHidden(), 'the reading progress (and its Cancel, which no longer does anything) is gone while it asks')
   await p.keyboard.press('Escape')
   await p.locator('.mv-takeout').waitFor({ state: 'detached' })
   ok(await total() === 0 && /cancelled/i.test(await toast()), 'Esc closes it and adds nothing')

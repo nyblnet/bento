@@ -850,7 +850,9 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
         cancelled: () => cancelImport,
       });
       if (res.cancelled) { ctx.toast(t('Import cancelled. Nothing was added.')); return; }
-      // a Google Takeout export says what it holds and is added only on Import (takeout-ui.ts)
+      // a Google Takeout export says what it holds and is added only on Import (takeout-ui.ts);
+      // the reading is over, so its progress (and its Cancel) goes before the question
+      if (res.takeout) progress.hidden = true;
       if (res.takeout && !(await askTakeout(res.takeout, res.skipped, res.added.length - res.takeout.messages))) {
         ctx.toast(t('Import cancelled. Nothing was added.'));
         return;

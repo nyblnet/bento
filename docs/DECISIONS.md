@@ -18681,7 +18681,8 @@ and its mutant rig.
 ## 2026-12-21 — bento/mail: a Google Takeout import (unreleased)
 
 - **Detection.** An imported mbox message carrying Gmail's `X-Gmail-Labels` header is a Takeout message (the first
-  such header wins; Takeout writes its own at the top). Any such message makes the import ask first, with a summary
+  such header wins; Takeout writes its own at the top; one below the first `Received` header is the sender's and is
+  not read, so a stranger's message in an Apple Mail or Thunderbird export cannot place, star or label itself). Any such message makes the import ask first, with a summary
   (messages, labels, starred, unread); other `.mbox` and `.eml` imports are added at once, to the inbox, as before.
 - **What a Gmail label means.** Trash, Spam, Inbox, Drafts, Sent, in that precedence, pick the folder (a missing
   folder of that role is added); none of them means Archive. `Starred` is the star; `Unread` means unread and every

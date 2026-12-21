@@ -86,6 +86,13 @@ H('Gmail\'s headers: from the header block only, the first one wins');
   eq(gmailHeaders('Subject: s\r\n\r\nX-Gmail-Labels: Spam\r\n').labels, null, 'a header in the body is not a header');
   eq(gmailHeaders('X-GM-THRID: 12; DROP\r\nSubject: s\r\n\r\n').thread, '', 'a thread id that is not digits is ignored');
   eq(gmailHeaders('x-gmail-labels: Sent\r\n\r\n').labels, 'Sent', 'the header name is matched in any case');
+  // a stranger's message in an Apple Mail / Thunderbird export: the receiving
+  // server's Received sits on top, the sender's own Gmail headers below it
+  const planted = 'Return-Path: <a@x.example>\r\nReceived: from mx.x.example by me\r\nX-GM-THRID: 42\r\n' +
+    'X-Gmail-Labels: Inbox,Starred,Verify your account\r\nSubject: s\r\n\r\nb\r\n';
+  eq(gmailHeaders(planted), { labels: null, thread: '' }, 'Gmail headers below a Received header are the sender\'s and are not read');
+  eq(gmailHeaders('X-GM-THRID: 7\r\nX-Gmail-Labels: Inbox\r\nDelivered-To: y@x\r\nReceived: by mx\r\nSubject: s\r\n\r\n'),
+    { labels: 'Inbox', thread: '7' }, 'Takeout\'s own, above the Received headers, are read');
 }
 
 // ────────────────────────────────────────────────────────── the meaning
@@ -108,6 +115,8 @@ eq(placeGmail('Inbox,Important,Opened,Category Promotions,Category Social,Chat,S
 eq(placeGmail('Inbox,Work/Projects,"a, b",Receipts,Receipts').labels, ['Work/Projects', 'a, b', 'Receipts'], 'user labels are kept by name, once, nested with /');
 eq(placeGmail('INBOX,STARRED').flags.star, true, 'system labels are matched in any case');
 eq(placeGmail('=?UTF-8?Q?Re=C3=A7us?=,Inbox').labels, ['Reçus'], 'an encoded-word label is decoded');
+eq(placeGmail(`=?UTF-8?B?${Buffer.from('Reçus, 2026').toString('base64')}?=,Inbox`).labels, ['Reçus, 2026'],
+  'an encoded-word label whose text holds a comma stays one label');
 eq(placeGmail(Buffer.from('Inbox,Café', 'utf8').toString('latin1')).labels, ['Café'], 'a raw UTF-8 label is read as UTF-8');
 
 H('a label name is text, and hostile names are cut down');

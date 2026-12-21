@@ -58,7 +58,11 @@ export interface GmailHeaders {
 /**
  * Gmail's two headers, from the message's header block only. The FIRST of
  * each counts: Takeout writes its own at the top, so a copy the sender put
- * further down cannot override it.
+ * further down cannot override it. And only ABOVE the first Received header:
+ * every server a message passes adds its Received on top, so anything below
+ * one the sender could have written. A stranger's message in an Apple Mail or
+ * Thunderbird export that carries its own X-Gmail-Labels therefore does not
+ * turn that import into a Gmail one, star itself, or bring labels in.
  */
 export function gmailHeaders(raw: string): GmailHeaders {
   const out: GmailHeaders = { labels: null, thread: '' };
@@ -86,6 +90,7 @@ export function gmailHeaders(raw: string): GmailHeaders {
       const colon = raw.indexOf(':', pos);
       if (colon > pos && colon < le) {
         const name = raw.slice(pos, colon).trim().toLowerCase();
+        if (name === 'received') break;                    // below here, the sender wrote it
         if (name === 'x-gmail-labels' && !gotL) cur = 'l';
         else if (name === 'x-gm-thrid' && !gotT) cur = 't';
         if (cur) val = raw.slice(colon + 1, Math.min(le, colon + 1 + VALUE_MAX));
@@ -189,9 +194,9 @@ export function placeGmail(value: string): GmailPlacement {
   const labels: string[] = [];
   const seen = new Set<string>();
   let over = 0;
-  let decoded = utf8(value);
-  if (decoded.includes('=?')) { try { decoded = decodeWords(decoded); } catch { /* keep it as read */ } }
-  for (const item of splitGmailLabels(decoded)) {
+  // split first, decode each item after: an encoded word can hold a comma or a quote
+  for (let item of splitGmailLabels(utf8(value))) {
+    if (item.includes('=?')) { try { item = decodeWords(item); } catch { /* keep it as read */ } }
     const name = cleanLabelName(item);
     if (!name) continue;
     const low = name.toLowerCase();
