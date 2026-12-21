@@ -96,7 +96,8 @@ a password (below), light and dark themes, a phone layout, translations
   live counts and bars, your own vote marked, and the names of who chose an
   option on hover. In a single-choice poll a new vote replaces your old one;
   pressing your vote again takes it back. A `/poll` without a question and
-  two options is not sent. A view-only or reading copy shows the results and
+  two options, or with more than 10 options or one over 200 characters, is
+  not sent: it stays in the composer. A view-only or reading copy shows the results and
   cannot vote. Two people voting at the same moment both count. The options
   are fixed once posted (an edit changes the text only), deleting the poll
   deletes its votes, and the Markdown export writes the results. A vote is a
