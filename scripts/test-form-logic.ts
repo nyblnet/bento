@@ -1106,6 +1106,11 @@ H('where languages (#1253) meet endings, closing, validation (#1184, #1180) and 
   const parsed = parseDoc(JSON.stringify({ ...d, endings: [{ id: 'e1', text: 'x', tr: { de: { title: 5, text: 'ok' }, 'not a code!': {} } }] }))
   ok(parsed.ok && J(parsed.doc.endings![0].tr) === J({ de: { text: 'ok' } }) && parsed.repaired.some((r) => r.startsWith('ending 1: tr')),
     `an ending's translations are repaired like the rest (${parsed.ok ? J(parsed.repaired) : ''})`)
+  const q = one([{ id: 'yn', type: 'yesno', label: 'Sky blue?', correct: ['yes'], feedbackRight: 'Right!', feedbackWrong: 'Look up.' }], { languages: ['en', 'fr'] })
+  ok(setEntry(q, 'fr', 'item:yn:feedbackRight', 'Bravo !') && setEntry(q, 'fr', 'item:yn:feedbackWrong', 'Regardez en haut.')
+    && entries(q, 'fr').some((e) => e.key === 'item:yn:feedbackWrong'), 'a quiz question\'s feedback (#1278) is a translator\'s entry')
+  const fr = localize(q, 'fr').pages[0].items[0]
+  ok(fr.feedbackRight === 'Bravo !' && fr.feedbackWrong === 'Regardez en haut.', 'and a French reader is told it in French')
   removeLanguage(d, 'de')
   ok(d.endings![0].tr === undefined && !J(d).includes('Geschlossen'), 'removing a language removes its endings and closed message too')
 }

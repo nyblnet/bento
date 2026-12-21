@@ -902,7 +902,21 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
     }
     if (doc.quiz?.on) {
       const sc = scoreOf(r)
-      if (sc) parts.push(h('p', 'fm-res-score', t('Score: {got} of {max}', { got: fmt(sc.got), max: fmt(sc.max) })))
+      if (sc) {
+        const line = h('p', 'fm-res-score', t('Score: {got} of {max}', { got: fmt(sc.got), max: fmt(sc.max) }))
+        // the table's Score report…, here for the response on screen
+        const rep = h('button', 'fm-btn fm-res-report', t('Score report…'))
+        rep.type = 'button'
+        rep.dataset.k = 'one-report'
+        rep.setAttribute('aria-label', t('Score report for the response submitted {when}', { when }))
+        rep.addEventListener('click', () => {
+          const live = store.doc.responses?.[r.rid]
+          const now = live && scoreOf(live)
+          if (live && now) openScoreReport(store.doc, live, now, o.saveScoreReport ? () => o.saveScoreReport?.(live) : undefined)
+        })
+        line.append(' ', rep)
+        parts.push(line)
+      }
     }
     const dl = h('dl', 'fm-res-answers')
     questions(doc).forEach((q, qi) => {

@@ -64,6 +64,8 @@ function where(e: Entry, num: Map<string, number>): string {
     case 'confirm': return t('Confirmation message')
     case 'closed': return t('Message when closed')
     case 'patternHint': return `${of} · ${t('Message when the answer does not match')}`
+    case 'feedbackRight': return `${of} · ${t('Feedback when right')}`
+    case 'feedbackWrong': return `${of} · ${t('Feedback when wrong')}`
     case 'endingTitle': return `${t('Ending {n}', { n: e.page })} · ${t('Ending title')}`
     case 'endingText': return `${t('Ending {n}', { n: e.page })} · ${t('Ending text')}`
     case 'page': return t('Page {n} title', { n: e.page })

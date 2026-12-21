@@ -19,6 +19,7 @@
 //   page:<pageId>
 //   item:<itemId>:label   item:<itemId>:help
 //   item:<itemId>:minLabel   item:<itemId>:maxLabel   item:<itemId>:patternHint
+//   item:<itemId>:feedbackRight   item:<itemId>:feedbackWrong
 //   item:<itemId>:option:<optionId>   item:<itemId>:row:<rowId>
 //   ending:<endingId>:title   ending:<endingId>:text
 //
@@ -154,6 +155,8 @@ export function localize(doc: FormDoc, lang: string): FormDoc {
       if (typeof item.minLabel === 'string') item.minLabel = pick(item.minLabel, x.minLabel)
       if (typeof item.maxLabel === 'string') item.maxLabel = pick(item.maxLabel, x.maxLabel)
       if (typeof item.patternHint === 'string') item.patternHint = pick(item.patternHint, x.patternHint)
+      if (typeof item.feedbackRight === 'string') item.feedbackRight = pick(item.feedbackRight, x.feedbackRight)
+      if (typeof item.feedbackWrong === 'string') item.feedbackWrong = pick(item.feedbackWrong, x.feedbackWrong)
       for (const o of item.options ?? []) o.label = pick(o.label, own(x.options, o.id))
       for (const r of item.rows ?? []) r.label = pick(r.label, own(x.rows, r.id))
     }
@@ -164,6 +167,7 @@ export function localize(doc: FormDoc, lang: string): FormDoc {
 // ───────────────────────────────────────────────────────────── entries
 
 export type EntryKind = 'title' | 'description' | 'confirm' | 'closed' | 'page' | 'label' | 'help' | 'minLabel' | 'maxLabel' | 'patternHint' | 'option' | 'row'
+  | 'feedbackRight' | 'feedbackWrong'
   | 'endingTitle' | 'endingText'
 
 /** One string a translator sees: its key, what kind of string it is, where it
@@ -213,6 +217,9 @@ export function entries(doc: FormDoc, lang: string): Entry[] {
         add(`${at}maxLabel`, 'maxLabel', pi + 1, item.maxLabel, x?.maxLabel, false, item)
       }
       if (typeof item.pattern === 'string' && item.pattern) add(`${at}patternHint`, 'patternHint', pi + 1, item.patternHint, x?.patternHint, false, item)
+      // a quiz's feedback reaches the reader only when the key travels with the copy
+      add(`${at}feedbackRight`, 'feedbackRight', pi + 1, item.feedbackRight, x?.feedbackRight, true, item)
+      add(`${at}feedbackWrong`, 'feedbackWrong', pi + 1, item.feedbackWrong, x?.feedbackWrong, true, item)
     }
   })
   add('confirm', 'confirm', 0, doc.settings?.confirm, d?.confirm, true)
@@ -284,7 +291,7 @@ export function setEntry(doc: FormDoc, lang: string, key: string, text: string):
     const page = doc.pages.find((p) => p.id === pageM[1])
     return page ? put(page, 'title') : false
   }
-  const m = /^item:([A-Za-z0-9_-]+):(label|help|minLabel|maxLabel|patternHint|option|row)(?::([A-Za-z0-9_-]+))?$/.exec(key)
+  const m = /^item:([A-Za-z0-9_-]+):(label|help|minLabel|maxLabel|patternHint|feedbackRight|feedbackWrong|option|row)(?::([A-Za-z0-9_-]+))?$/.exec(key)
   if (!m) return false
   const item = doc.pages.flatMap((p) => p.items).find((i) => i.id === m[1])
   if (!item) return false

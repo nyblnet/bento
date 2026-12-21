@@ -257,7 +257,8 @@ function fillOpts(doc: FormDoc, preview: boolean, content?: ContentPicker | null
       const payload: SealedPayload = { rid, at: Date.now(), rev, answers, ...(content ? { lang: content.current() } : {}) }
       const envelope = await seal(payload, { docId: sealingId(doc), pub })
       // Only a practice quiz grades itself: otherwise the key is not in this copy.
-      const s = keyTravels(doc) ? scoreAnswers(doc, answers) : null
+      // graded on the words the reader saw: their language's feedback (lang.ts)
+      const s = keyTravels(doc) ? scoreAnswers(content ? content.view() : doc, answers) : null
       // the question by question review never stays on a collector: the next person would see it
       const review = s && doc.copy !== 'collector' ? { review: { answers, per: s.per } } : {}
       return { envelope, code: encodeCode(envelope), rid, at: payload.at, ...(s ? { score: { got: s.got, max: s.max }, ...review } : {}) }

@@ -265,6 +265,9 @@ export interface ItemTr {
   maxLabel?: string
   /** text / paragraph: the words shown when an answer does not match its pattern */
   patternHint?: string
+  /** quiz: what the person answering is told when right / wrong */
+  feedbackRight?: string
+  feedbackWrong?: string
   [extra: string]: unknown
 }
 
@@ -834,7 +837,7 @@ function repairLanguages(doc: FormDoc, repaired: string[]): void {
   map(doc as Record<string, unknown>, '', ['title', 'description', 'confirm', 'closed'], [])
   doc.pages.forEach((page, pi) => {
     map(page, `page ${pi + 1}: `, ['title'], [])
-    page.items.forEach((item, ii) => map(item, `page ${pi + 1} item ${ii + 1}: `, ['label', 'help', 'minLabel', 'maxLabel', 'patternHint'], ['options', 'rows']))
+    page.items.forEach((item, ii) => map(item, `page ${pi + 1} item ${ii + 1}: `, ['label', 'help', 'minLabel', 'maxLabel', 'patternHint', 'feedbackRight', 'feedbackWrong'], ['options', 'rows']))
   })
   if (Array.isArray(doc.endings)) doc.endings.forEach((e, ei) => { if (isObj(e)) map(e, `ending ${ei + 1}: `, ['title', 'text'], []) })
 }
@@ -867,7 +870,20 @@ export function respondentCopy(doc: FormDoc): FormDoc | null {
   copy.collect = { v: 1, pub: doc.collect.pub }
   copy.copy = 'form'
   if (!keyTravels(doc)) {
-    for (const page of copy.pages) for (const item of page.items) for (const k of KEY_FIELDS) delete item[k]
+    for (const page of copy.pages) for (const item of page.items) {
+      for (const k of KEY_FIELDS) delete item[k]
+      // the feedback's translations are the key's too: they may say the answer
+      if (isObj(item.tr)) {
+        for (const code of Object.keys(item.tr)) {
+          const e = item.tr[code]
+          if (!isObj(e)) continue
+          delete e.feedbackRight
+          delete e.feedbackWrong
+          if (!Object.keys(e).length) delete item.tr[code]
+        }
+        if (!Object.keys(item.tr).length) delete item.tr
+      }
+    }
   }
   delete copy.readonly
   delete copy.template

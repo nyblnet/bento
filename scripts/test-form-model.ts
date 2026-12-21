@@ -222,6 +222,20 @@ H('quiz feedback travels exactly as the answer key does')
   ok(await formRev(withFb({ on: true })) === await formRev(plain), 'feedback is not part of the revision: adding it orphans no response')
   ok(await formRev(respondentCopy(withFb({ on: true }))!) === await formRev(withFb({ on: true })), 'graded owner file and its form copy still agree on the revision')
   ok(KEY_FIELDS.includes('feedbackRight') && KEY_FIELDS.includes('feedbackWrong'), 'KEY_FIELDS names both feedback fields')
+  // where content languages (#1253) meet the feedback: its translations are the key's too
+  const withTr = (quiz: Record<string, unknown>): FormDoc => {
+    const d = withFb(quiz)
+    d.languages = ['en', 'de']
+    Object.assign(d.pages[0].items[1], { tr: { de: { label: 'Frage', feedbackRight: 'DE-RIGHT-blau', feedbackWrong: 'DE-WRONG-rot' } } })
+    return d
+  }
+  const gTr = respondentCopy(withTr({ on: true }))!
+  ok(!J(gTr).includes('DE-RIGHT') && !J(gTr).includes('DE-WRONG') && J(gTr.pages[0].items[1].tr) === J({ de: { label: 'Frage' } }),
+    `a graded quiz: no translated feedback either, the translated label stays (${J(gTr.pages[0].items[1].tr)})`)
+  const pTr = respondentCopy(withTr({ on: true, feedback: true }))!
+  ok(J(pTr.pages[0].items[1].tr) === J({ de: { label: 'Frage', feedbackRight: 'DE-RIGHT-blau', feedbackWrong: 'DE-WRONG-rot' } }),
+    'a practice quiz: the translated feedback travels with the key')
+  ok(await formRev(withTr({ on: true })) === await formRev(plain), 'translated feedback is not part of the revision either')
 
   // the load repairs: a non-string goes, an over-long text is cut, both reported
   const d = owner()

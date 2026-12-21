@@ -17,8 +17,11 @@
 //      ONE response, the one it reports on.
 
 import { t, locale } from './i18n.ts'
-import { OPTION_TYPES, OTHER_ID, optionLabel, questions, type FormDoc, type Item, type Response } from './model.ts'
-import { cleanAnswer, otherText } from './logic.ts'
+import { OPTION_TYPES, OTHER_ID, optionLabel, questions, type Answers, type FormDoc, type Item, type Response } from './model.ts'
+import { cleanAnswer, cleanAnswers, otherText } from './logic.ts'
+import { isSignature, readFile, typedName } from './attach.ts'
+import { sizeText } from './fillattach.ts'
+import { positions, resolveRecall } from './recall.ts'
 import type { ItemScore } from './contract.ts'
 
 /** The saved report's policy: nothing loads, nothing runs; its own style only. */
@@ -36,6 +39,18 @@ export function answerText(item: Item, all: unknown): string {
     }
     return OPTION_TYPES.includes(item.type) ? optionLabel(item, String(v)) : String(v)
   }
+  // a signature is "Signed", or the name typed; a file its name and size:
+  // never the strokes or the bytes (attach.ts), on screen, on paper or in a report
+  if (item.type === 'signature') {
+    if (!isSignature(a)) return ''
+    const name = typedName(a)
+    return name === null ? t('Signed') : t('Signed by typing: {name}', { name })
+  }
+  if (item.type === 'file') {
+    const f = readFile(a)
+    return f ? `${f.name} (${sizeText(f.size)})` : ''
+  }
+  if (item.type === 'hidden') return typeof a === 'string' ? a : ''
   if (item.type === 'yesno' || item.type === 'consent') return a === 'yes' ? t('Yes') : a === 'no' ? t('No') : ''
   if (item.type === 'ranking') {
     // an order that is not a full one is not an answer (logic.ts), so it is not shown as one
@@ -86,14 +101,21 @@ export function reviewList(doc: FormDoc, answers: unknown, per: Record<string, I
     return e
   }
   const list = el('ol', 'fm-quiz-review')
+  // a label that recalls an answer reads with this person's answer (recall.ts)
+  let given: Answers = {}
+  try { given = answers && typeof answers === 'object' ? cleanAnswers(doc, answers as Answers) : {} } catch { given = {} }
+  const pos = positions(doc)
+  const words = { yes: t('Yes'), no: t('No'), other: t('Other') }
   questions(doc).forEach((item, i) => {
+    // a hidden field was never shown to the person this is for (DECISIONS.md 2026-12-21)
+    if (item.type === 'hidden') return
     const s = Object.hasOwn(per, item.id) ? per[item.id] : undefined
     const said = answerText(item, answers)
     if (!s && (!opts.all || !said)) return
     const li = el('li', `fm-quiz-item ${s ? (s.right ? 'fm-quiz-right' : 'fm-quiz-wrong') : 'fm-quiz-ungraded'}`)
     li.dataset.item = item.id
     if (s) li.dataset.right = String(s.right)
-    const q = el('h3', 'fm-quiz-q', item.label.trim() || t('Question {n}', { n: i + 1 }))
+    const q = el('h3', 'fm-quiz-q', resolveRecall(doc, item.label, given, pos.get(item.id) ?? null, words).trim() || t('Question {n}', { n: i + 1 }))
     q.dir = 'auto'
     li.append(q)
     if (s) {
