@@ -374,3 +374,28 @@ jobs:
         # the rows built as text, a match count in the reader, and nothing
         # marked inside the sealed message frame.
         run: node scripts/test-mail-search-browser.mjs
+
+  mail-notes-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Notes, renamed subjects and merged conversations, by key, saved in the file
+        # A note written with w is in the saved file and the file opened again
+        # shows it; search finds it. ⇧T renames, ⇧M merges, Unmerge splits,
+        # each one undo step, and no message's source changes. A note or a
+        # subject holding markup is text.
+        run: node scripts/test-mail-notes-browser.mjs

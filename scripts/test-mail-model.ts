@@ -564,5 +564,40 @@ H('recovery copies are paced by what they cost (recoverygate.ts copyDelay)');
   same(withoutRemote(plain), plain, 'a document with nothing synced is written as it is');
 }
 
+H('conversation annotations (doc.threads) are additive and repaired deterministically');
+{
+  const fresh = load(base());
+  ok(!('threads' in fresh.doc) && fresh.repaired.length === 0, 'a file written before annotations reads with none, and no repair');
+  ok(!('threads' in emptyDoc()), 'a new mailbox starts with none, so it is written as before');
+  const good = [{ key: 'a1@example.org', note: 'Call Ana', subject: 'Budget', merge: ['c1@example.org'], pinnedBy: { who: 'x' } }];
+  const r = load(base({ threads: good }));
+  same(r.repaired, [], 'a well-formed entry needs no repair');
+  same(r.doc.threads, good, 'its note, subject, merges and an unknown field all survive');
+  same(JSON.parse(JSON.stringify(forFile(r.doc))).threads, good, 'and are written back as they were');
+  const messy = [
+    'not an object', { note: 'no key' }, { key: '' },
+    { key: 'k1', note: 7, subject: ['x'], merge: 'k2' },
+    { key: 'k2', merge: ['k3', 4, '', 'k3', 'k2'] },
+    { key: 'k1', note: 'second', subject: 'S', merge: ['k9'], extra: 1 },
+    { key: 'k1', note: 'third' },
+  ];
+  const a = load(base({ threads: messy })), b = load(base({ threads: messy }));
+  same(a.doc.threads, b.doc.threads, 'the same bytes give the same annotations');
+  same(a.repaired, b.repaired, 'and the same report');
+  same(a.doc.threads, [
+    { key: 'k1', note: 'second\n\nthird', subject: 'S', merge: ['k9'], extra: 1 },
+    { key: 'k2', merge: ['k3'] },
+  ], 'entries with no key go; wrong types go; a second entry for a key is folded into the first, notes joined; merges are keys, once, never the entry itself');
+  ok(a.repaired.length === 7 && a.repaired.every((m) => /^threads\[\d\]/.test(m)), `every repair is reported, by position (${a.repaired.length})`);
+  const notList = load(base({ threads: { key: 'x' } }));
+  ok(notList.doc.threads?.length === 0 && notList.repaired.some((m) => /threads was not a list/.test(m)), 'a threads field that is not a list reads as empty, reported');
+  const proto = load(JSON.parse('{"format":"bento/mail","version":1,"docId":"d","title":"t","created":"","modified":"","accounts":[],"folders":[],"labels":[],"calendars":[],"rules":[],"templates":[],"signatures":[],"threads":[{"key":"k","__proto__":{"polluted":1},"x":{"__proto__":{"polluted":2}}}]}'));
+  ok((proto.doc.threads![0] as Record<string, unknown>).polluted === undefined && ({} as Record<string, unknown>).polluted === undefined, 'no key in an annotation can set a prototype');
+  const store = new Store(load(base({ threads: good })).doc);
+  store.commit((d) => { d.threads![0].note = 'changed'; }, 'Edit note');
+  store.undo();
+  ok(store.doc.threads![0].note === 'Call Ana', 'undo restores an annotation');
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`);
 if (failures) process.exit(1);

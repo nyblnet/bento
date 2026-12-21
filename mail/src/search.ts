@@ -5,6 +5,7 @@
 //
 //   from:ana  to:ben  subject:"board pack"  has:attachment  has:invite
 //   is:unread  is:starred  is:snoozed  is:later  in:sent  label:travel
+//   note:budget  has:note
 //   before:2026-12-01  after:2026/11/01  older_than:2y  newer_than:3d
 //   cc:mei  bcc:ben  list:news.example.org  filename:pdf  larger:5M
 //   "exact words"  -newsletter  from:ana OR from:bo  {ana bo}  (a OR b) -c
@@ -20,6 +21,10 @@
 // in the subject, the sender, the recipients and the snippet, and, when the
 // caller supplies it, the body text. Matching is by lowercase substring, which
 // works for scripts that do not put spaces between words.
+//
+// A conversation's own note and the subject a person gave it (annotations.ts)
+// are searched as well: free text and `subject:` find the new subject, free
+// text and `note:` find the note, `has:note` finds every annotated one.
 //
 // A search covers every folder except Trash and Spam unless an `in:` term
 // says where to look (`in:anywhere` looks in all of them).
@@ -43,7 +48,7 @@ import type { Folder, Label, StoredMessage } from './model.ts';
 import { searchHeads, attachmentNames } from './mime.ts';
 
 export type Op = 'text' | 'from' | 'to' | 'subject' | 'has' | 'is' | 'in' | 'label' | 'before' | 'after'
-  | 'cc' | 'bcc' | 'list' | 'filename' | 'larger' | 'smaller' | 'older_than' | 'newer_than';
+  | 'cc' | 'bcc' | 'list' | 'filename' | 'larger' | 'smaller' | 'older_than' | 'newer_than' | 'note';
 
 export interface Term {
   op: Op;
@@ -78,11 +83,15 @@ export interface MatchContext {
   body?: (id: string) => string | undefined;
   /** what "today" is for older_than:/newer_than: (default: the clock) */
   now?: number;
+  /** lowercased: the note on the message's conversation, '' for none */
+  note?: string;
+  /** lowercased: the subject the person gave the conversation, '' for none */
+  subject?: string;
 }
 
 const OPS = new Set<string>(['from', 'to', 'subject', 'has', 'is', 'in', 'label', 'before', 'after',
-  'cc', 'bcc', 'list', 'filename', 'larger', 'smaller', 'size', 'older_than', 'newer_than']);
-const HAS = new Set(['attachment', 'attachments', 'invite', 'invitation', 'calendar']);
+  'cc', 'bcc', 'list', 'filename', 'larger', 'smaller', 'size', 'older_than', 'newer_than', 'note']);
+const HAS = new Set(['attachment', 'attachments', 'invite', 'invitation', 'calendar', 'note', 'notes']);
 const IS = new Set(['unread', 'read', 'starred', 'unstarred', 'draft', 'snoozed', 'later']);
 const MAX_TERMS = 40;
 /** groups inside groups, at most; deeper, a bracket is a letter */
@@ -349,7 +358,8 @@ function relOf(term: Term, ctx: MatchContext): number {
 function hit(term: Term, m: StoredMessage, ctx: MatchContext): boolean {
   const v = term.value;
   switch (term.op) {
-    case 'text': return hay(m).includes(v) || (ctx.body?.(m.id)?.includes(v) ?? false);
+    case 'text': return hay(m).includes(v) || (ctx.body?.(m.id)?.includes(v) ?? false)
+      || !!ctx.note?.includes(v) || !!ctx.subject?.includes(v);
     case 'from': return `${m.sum.fromName}\n${m.sum.from}`.toLowerCase().includes(v);
     case 'to': return m.sum.to.join('\n').toLowerCase().includes(v) || heads(m).cc!.includes(v);
     case 'cc': return heads(m).cc!.includes(v);
@@ -361,8 +371,9 @@ function hit(term: Term, m: StoredMessage, ctx: MatchContext): boolean {
     case 'filename': return files(m).some((f) => f.includes(v));
     case 'larger': return m.raw.length > term.bytes!;
     case 'smaller': return m.raw.length < term.bytes!;
-    case 'subject': return m.sum.subject.toLowerCase().includes(v);
-    case 'has': return v.startsWith('attachment') ? m.sum.att > 0 : m.sum.cal;
+    case 'subject': return m.sum.subject.toLowerCase().includes(v) || !!ctx.subject?.includes(v);
+    case 'note': return !!ctx.note?.includes(v);
+    case 'has': return v.startsWith('attachment') ? m.sum.att > 0 : v.startsWith('note') ? !!ctx.note : m.sum.cal;
     case 'is':
       if (v === 'unread') return !m.flags.seen && !m.flags.draft;
       if (v === 'read') return !!m.flags.seen;

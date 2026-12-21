@@ -52,6 +52,7 @@ block like every Bento document.
 | `splits[]` | optional. The inbox splits the person made, `{ id, name }`; `people`, `news` and `receipts` are built in and not stored (their names on screen come from i18n) |
 | `screening` | optional. `{ on, since }`: screening new senders is off unless this says on; mail that entered the file before `since` is from senders already let in |
 | `templates[]`, `signatures[]` | reserved lists |
+| `threads[]` | optional, absent until the first one: `{ key, note?, subject?, merge? }`, what a person added to a conversation (a private note, a subject of their own, keys of conversations merged into it). Keyed by Message-ID, never by a computed thread id (`src/annotations.ts`). Never changes a message |
 
 Three rules the format is built on:
 
@@ -94,6 +95,7 @@ Three rules the format is built on:
   time parser ("tomorrow 9am", "in 3 days", "dec 24") in the viewer's zone, the
   presets, and when a conversation comes back. Pure. `src/mail-snooze.ts` is its
   picker, markers and keys (`h`, `b`, `l`).
+- `src/annotations.ts`: which conversation a note, a renamed subject or a hand merge belongs to, from Message-IDs alone; `src/mail-notes.ts` is the mail view's side of it (the note field, the rename dialog, the merge picker, `w`, `⇧T`, `⇧M`).
 - `src/main.ts`: boot order (configure, capture the pristine shell, theme, read,
   parse), save wiring, and the `window.bento` scripting surface
   (`doc`, `store`, `save()`, `serialize()`, `loadDoc(json)`, `i18n`).

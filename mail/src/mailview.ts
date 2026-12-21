@@ -53,6 +53,7 @@ import { inboxRows, snoozedRows, laterRows, onMove } from './snooze.ts';
 import { mountSnooze, snoozeMarks, sideIcon } from './mail-snooze.ts';
 import { createSplits, LIST_IDS, type ListId } from './screener.ts';
 import { classifier } from './rules.ts';
+import { createNotes } from './mail-notes.ts';
 
 export { registerMessageCard } from './mail-reader.ts';
 export type { MessageCard } from './mail-reader.ts';
@@ -266,7 +267,10 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     folderName,
     currentFolderId: () => currentFolder()?.id ?? '',
   }, scroller);
-  scroller.append(readHead, reader.root, replyBar);
+  const notes = createNotes({
+    ctx, index: () => index, target: () => target(), opened: () => openedThread(), open: (th) => openThread(th), tz: () => tz,
+  });
+  scroller.append(readHead, notes.box, reader.root, replyBar);
 
   // ───────────────────────────────────────────────────────────── sidebar
   const fileInput = el('input');
@@ -431,7 +435,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       const labels = store.doc.labels;
       const prev = lastSearch;
       const from = prev && prev.index === index && prev.rev === bodiesRev && narrows(prev.q, q) ? prev.rows : index.threads;
-      rows = from.filter((th) => th.items.some((it) => matches(q, it.msg, { folder: it.folder, labels, tz, body: bodyOf })));
+      rows = from.filter((th) => { const n = notes.search(th); return th.items.some((it) => matches(q, it.msg, { folder: it.folder, labels, tz, body: bodyOf, ...n })); });
       lastSearch = { q, rows, index, rev: bodiesRev };
     } else if (sel.kind === 'list') rows = splits.listRows(sel.id as ListId);
     else if (sel.kind === 'label') rows = threadsLabelled(index, sel.id);
@@ -478,11 +482,14 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     if (th.items.some((it) => it.msg.sum.cal)) { const c = icon('calendar', 13); c.classList.add('mv-mark'); const s = el('span', 'mv-mark-box'); s.title = t('Has an invitation'); s.append(c); marks.append(s); }
     if (th.items.some((it) => it.msg.sum.att > 0)) { const s = el('span', 'mv-mark-box'); s.title = t('Has an attachment'); s.append(icon('clip', 13)); marks.append(s); }
     marks.prepend(...snoozeMarks(th, now, tz));
+    const noted = notes.rowMark(th);
+    if (noted) marks.append(noted);
     const date = el('time', 'mv-row-date', listDate(th.latest, tz, now));
     date.title = fullDate(th.latest, tz);
     top.append(marks, date);
 
-    const subject = el('div', 'mv-row-subject', th.items[0].msg.sum.subject || t('(no subject)'));
+    const subject = el('div', 'mv-row-subject', notes.subject(th));
+    if (notes.of(th).subject) subject.title = t('Original subject: {subject}', { subject: th.items[0].msg.sum.subject || t('(no subject)') });
     const snip = el('div', 'mv-row-snip');
     const ids = new Set<string>();
     for (const it of th.items) for (const l of it.msg.labels) ids.add(l);
@@ -734,6 +741,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       { label: t('Export .eml'), icon: 'download', tip: t('Save the message exactly as it was received'), run: () => actOnFocused('export') },
       { label: t('Show source'), icon: 'code', run: () => actOnFocused('source') },
       { label: t('Move sender to…'), icon: 'screen', tip: t('Choose the split their mail goes to, or screen them out'), run: () => { const th = target(); if (th) splits.senderMenu(b, th); } },
+      ...(target() ? notes.menu(target()!) : []),
     ]));
     const spacer = el('div', 'mv-tool-space');
     toolbar.replaceChildren(back, g1, g2, g3, spacer, more);
@@ -773,6 +781,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     if (th.items.length > 1) meta.append(el('span', 'mv-subject-n', t('{n} messages', { n: count(th.items.length) })));
     paintMatchNote(meta, th.items, query, bodyOf);
     readHead.replaceChildren(subject, meta);
+    notes.head(th, subject, meta);
     toolbar.querySelector('.mv-tool-star')?.setAttribute('aria-pressed', String(threadStarred(th)));
     reader.show(th.id, th.items);
   }
@@ -1134,9 +1143,13 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     const hadFocus = view.contains(document.activeElement);
     tz = ctx.viewerTz();
     lastSearch = null;
+    notes.reset();
+    // conversations joined by hand (mail-notes.ts): a move is patched only
+    // when there are none, since moveInThreads knows only the references
+    const joins = notes.joins(store.doc);
     let fast = false;
     if (h && !h.move) fast = true;
-    else if (h?.move) {
+    else if (h?.move && !joins.length) {
       const { role, folderId, ids } = h.move;
       const dest = role ? store.doc.folders.find((f) => f.role === role) : folderById(folderId);
       fast = !!dest && moveInThreads(index, dest, ids);
@@ -1145,7 +1158,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     }
     if (!fast) {
       senders = null;
-      index = buildThreads(store.doc.folders);
+      index = buildThreads(store.doc.folders, joins);
     }
     // the screener's verdicts are read from the document: worked out again
     splits.reset();
@@ -1198,6 +1211,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     mail('mail.forward', 'write', () => t('Forward'), ['f'], () => actOnFocused('forward')),
     ...snoozing.commands,
     ...splits.commands(),
+    ...notes.commands(),
     { id: 'file.import-mail', group: 'file', label: () => t('Import mail'), run: () => { ctx.show('mail'); fileInput.click(); } },
     { id: 'file.export-mbox', group: 'file', label: () => t('Export all mail'), run: () => exportMailbox() },
   );

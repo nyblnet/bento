@@ -114,6 +114,21 @@ export interface ScreeningPref { on: boolean; since: number; [k: string]: unknow
  *  neutral; the names shown live in i18n (screener.ts). */
 export const BUILTIN_SPLITS = ['people', 'news', 'receipts'] as const;
 
+/**
+ * What a person added to a conversation (annotations.ts): a private note, a
+ * subject of their own, the conversations they joined to it by hand. Keyed by
+ * a Message-ID (or `id:` and a stored id), never by a computed thread id.
+ * Unknown fields ride along.
+ */
+export interface ThreadNote {
+  key: string;
+  note?: string;
+  subject?: string;
+  /** keys of conversations joined to this one */
+  merge?: string[];
+  [k: string]: unknown;
+}
+
 export interface MailDoc {
   format: typeof FORMAT;
   version: number;
@@ -132,6 +147,8 @@ export interface MailDoc {
   screening?: ScreeningPref;
   templates: unknown[];
   signatures: unknown[];
+  /** per-conversation annotations (annotations.ts); absent until the first one */
+  threads?: ThreadNote[];
   [k: string]: unknown;
 }
 
@@ -621,6 +638,45 @@ function readRules(raw: unknown, n: Notes): Rule[] {
   return out;
 }
 
+/**
+ * Conversation annotations. An entry needs a key; without one it belongs to
+ * nothing and is dropped. A known field of the wrong type is dropped; a second
+ * entry under the same key is folded into the first (its note appended, its
+ * merges added, a subject kept only if the first has none), so nothing a
+ * person wrote is lost to a duplicate. Absent stays absent: a file with no
+ * annotations round-trips byte for byte.
+ */
+function readThreadNotes(raw: unknown, n: Notes): ThreadNote[] {
+  const KEYS = ['key', 'note', 'subject', 'merge'];
+  const out: ThreadNote[] = [];
+  const byKey = new Map<string, ThreadNote>();
+  listOf(raw, 'threads', n, false).forEach((e, i) => {
+    const at = `threads[${i}]`;
+    if (!isObj(e)) { n.repaired.push(`${at}: dropped, not an object`); return; }
+    if (!isId(e.key)) { n.repaired.push(`${at}: dropped, no key`); return; }
+    const bad: string[] = [];
+    const entry: ThreadNote = { ...unknownOf(e, KEYS, n), key: e.key };
+    if (isStr(e.note)) { if (e.note) entry.note = e.note; } else if (e.note !== undefined) bad.push('note');
+    if (isStr(e.subject)) { if (e.subject) entry.subject = e.subject; } else if (e.subject !== undefined) bad.push('subject');
+    let extra = 0;
+    if (Array.isArray(e.merge)) {
+      const uniq = Array.from(new Set(e.merge.filter(isId))).filter((k) => k !== e.key);
+      extra = e.merge.length - uniq.length;
+      if (uniq.length) entry.merge = uniq;
+    } else if (e.merge !== undefined) bad.push('merge');
+    if (bad.length) n.repaired.push(`${at}: dropped ${bad.join(', ')} of the wrong type`);
+    if (extra) n.repaired.push(`${at}: dropped ${extra} merge key(s) that were not keys, repeated, or its own`);
+    const first = byKey.get(e.key);
+    if (!first) { byKey.set(e.key, entry); out.push(entry); return; }
+    if (entry.note) first.note = first.note ? `${first.note}\n\n${entry.note}` : entry.note;
+    if (entry.subject && !first.subject) first.subject = entry.subject;
+    if (entry.merge) first.merge = Array.from(new Set([...(first.merge ?? []), ...entry.merge]));
+    for (const k of Object.keys(entry)) if (!KEYS.includes(k) && !Object.hasOwn(first, k)) first[k] = entry[k];
+    n.repaired.push(`${at}: a second entry for the same conversation, folded into the first`);
+  });
+  return out;
+}
+
 function readSplits(raw: unknown, n: Notes): Split[] {
   const seen = new Set<string>(BUILTIN_SPLITS);
   const out: Split[] = [];
@@ -708,7 +764,7 @@ export function parseDoc(text: string): ParseResult {
 
   const KEYS = ['format', 'version', 'docId', 'title', 'created', 'modified',
                 'accounts', 'folders', 'labels', 'calendars', 'rules', 'templates', 'signatures',
-                'splits', 'screening'];
+                'splits', 'screening', 'threads'];
   let doc: MailDoc;
   try {
     const created = isStr(json.created) ? json.created : (isStr(json.modified) ? json.modified : '');
@@ -730,6 +786,7 @@ export function parseDoc(text: string): ParseResult {
     // optional, additive: written only once used, so an older file reads unchanged
     if (json.splits !== undefined) doc.splits = readSplits(json.splits, n);
     if (json.screening !== undefined) { const s = readScreening(json.screening, n); if (s) doc.screening = s; }
+    if (json.threads !== undefined) doc.threads = readThreadNotes(json.threads, n);
   } catch (e) {
     // the only throw the readers can make: recursion through hostile nesting
     if (e instanceof RangeError) return { ok: false, err: 'shape', detail: 'the document is nested too deeply to read' };
