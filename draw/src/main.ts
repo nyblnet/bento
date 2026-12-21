@@ -373,6 +373,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   })
   const bComments = button(ICON.comments, () => t('Comments'), () => comments?.togglePanel(), () => t('Comments'))
   bComments.setAttribute('aria-pressed', 'false')
+  bComments.classList.add('d-comments-btn')
 
   const SETS: Array<[NonNullable<(typeof KINDS)[string]['set']>, string]> = [
     ['basic', msg('Basic')], ['flow', msg('Flowchart')], ['uml', msg('UML')], ['net', msg('Network and cloud')],
@@ -1373,6 +1374,11 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   // F5 never reloads the drawing away.
   addEventListener('keydown', (e) => {
     if (e.key === 'F5' && typing()) { e.preventDefault(); present(e.shiftKey ? 'here' : 'page'); return }
+    // Alt+Left/Right and Cmd/Ctrl+Left/Right belong to the canvas (quick-
+    // connect); with no field focused they must not be the browser's Back
+    const mod = e.metaKey || e.ctrlKey
+    const at = document.activeElement
+    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && mod !== e.altKey && !e.shiftKey && (!at || at === document.body || at === canvas.root)) e.preventDefault()
     // Find's ⌘F is a command on the canvas (findbar.ts); in its own bar it
     // stays Find's, and the browser's own Find stays everywhere else
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f' && find.root.contains(document.activeElement)) { e.preventDefault(); find.open() }

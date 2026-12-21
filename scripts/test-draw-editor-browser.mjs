@@ -470,8 +470,8 @@
 //      as the page direction (no turnSide); drop the `this.drag` test in
 //      quickAdd; drop the empty-label Enter guard in quickAdd, or call
 //      reveal() in place of showQuick(); preventDefault only when quickAdd or
-//      walkToward act; return false at the top of menus.ts forward(), which
-//      hands the bare page's keys to the canvas; drop the touch mousedown guard in onUp. In quick.ts: drop
+//      walkToward act; drop the Alt/Cmd+Left/Right line in main.ts's window
+//      keydown; drop the touch mousedown guard in onUp. In quick.ts: drop
 //      the sibling stacking or the isFree check, or glue from the page
 //      direction (no sideFacingDir) -> S goes red.
 //   V. in exportimage.ts: skip pngWithScene in png(), draw the paper when
@@ -2487,7 +2487,8 @@ try {
     const choose = async () => {
       await o.p.locator('.d-bar .bkm-trigger').last().focus()
       await o.p.keyboard.press('ArrowDown')
-      for (let i = 0; i < 20 && await o.p.evaluate(() => document.activeElement.textContent) !== 'Re-route the connectors…'; i++) await o.p.keyboard.press('ArrowDown')
+      // (integration: the More menu holds every branch's rows, more than 20)
+      for (let i = 0; i < 80 && await o.p.evaluate(() => document.activeElement.textContent) !== 'Re-route the connectors…'; i++) await o.p.keyboard.press('ArrowDown')
       await o.p.keyboard.press('Enter')
       await o.p.waitForSelector('[role="dialog"]')
     }

@@ -520,6 +520,12 @@ body.d-scrubbing, body.d-scrubbing * { cursor: ew-resize !important; }
   .d-inkhint { max-width: none; flex: 1 0 100%; }
 }
 
+/* (integration) the bar holds every branch's buttons: the two side panels
+   that came last, Comments and the Library, show their icon only (their name
+   is the tooltip and the aria-label), so Save and More stay on the first row
+   at 1440 px */
+.d-bar .d-comments-btn .d-label, .d-bar .d-lib-btn .d-label { display: none; }
+
 /* quick-connect (quick.ts): an arrow outside each side of the shape, and a
    dashed outline where its copy would go */
 .d-h-quick { fill: #2f6fed; stroke: #fff; stroke-width: 1.5; }
