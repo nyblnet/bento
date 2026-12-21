@@ -425,6 +425,10 @@ const cell = (r: Replica, a1: string, sheet = 'c1'): CanvasCell | undefined => c
   ok(isHiddenByMerge(ms, 2, 1), 'B3 — where the concurrent value landed — is covered, so it shows and computes as empty')
 }
 {
+  // KNOWN LIMIT, not a goal: the losing merge's DISCARDED values stay
+  // discarded (they were cleared by their own cell writes, which do not lose).
+  // docs/DECISIONS.md 2026-12-21 (merged cells) records it and the fix it
+  // needs; this row holds only that both replicas agree.
   console.log('two people merge DIFFERENT ranges of one sheet at once — one list wins, on both…')
   const [A, B] = pair()
   const oa = A.commit(planMerge(cv(A.doc, 'c1')!, { top: 0, left: 2, bottom: 0, right: 3 }, 'cells')!.patches)

@@ -5,7 +5,9 @@
 // and row numbers, never by reading back a style this code wrote), a click
 // anywhere in it selects the whole merge, arrows step over it as Excel's do,
 // typing edits the anchor, a formula reads a covered cell as empty, a merge
-// whose anchor is scrolled off still paints, and one ⌘Z takes it all back.
+// whose anchor is scrolled off still paints, one ⌘Z takes it all back, Tab
+// and Enter inside a selected range walk a merge as one stop and wrap, and a
+// ⌘-click multiple selection is refused rather than merged as one box.
 //
 //   npm run build:single --prefix dash && node scripts/test-dash-merge-browser.mjs
 //
@@ -206,6 +208,42 @@ try {
   s = await sheet()
   const banner = await page.evaluate(() => document.body.innerText.includes('To do this, all the merged cells need to be the same size.'))
   ok(!s.cells.B9 && banner, `fill down into a merge is refused, and says why (B9 ${JSON.stringify(s.cells.B9)}, message shown: ${banner})`)
+
+  // ---- Tab / Enter INSIDE a selected range that holds a merge: the merge is
+  // ONE stop, and the cursor wraps — it used to step onto a covered cell, be
+  // snapped back to the anchor at the next paint, and never leave.
+  await page.evaluate(() => window.bento.commit({ op: 'setCanvasCells', sheet: 'm', cells: { B13: { v: 'a' }, C13: { v: 'b' }, B15: { v: 'c' }, B16: { v: 'd' } } }))
+  ok(await page.evaluate(() => window.bento.merge('cells', 'C13:D13')) && await page.evaluate(() => window.bento.merge('cells', 'B16:B17')),
+    'C13:D13 and B16:B17 merged (nothing to discard)')
+  await page.waitForTimeout(150)
+  await page.locator('.dg-row[data-row="12"] .dg-cell[data-ci="1"]').click()
+  // ONE shift+→: it takes the whole merge, so the range is already B13:D13
+  await page.keyboard.press('Shift+ArrowRight')
+  const tabs = []
+  for (let i = 0; i < 4; i++) { await page.keyboard.press('Tab'); tabs.push((await cursorAt())?.col) }
+  ok(JSON.stringify(tabs) === JSON.stringify([2, 1, 2, 1]),
+    `Tab in B13:D13 with C13:D13 merged walks B → merge → B → merge (columns ${JSON.stringify(tabs)}, want [2,1,2,1])`)
+  await page.locator('.dg-row[data-row="14"] .dg-cell[data-ci="1"]').click()
+  await page.keyboard.press('Shift+ArrowDown')
+  const enters = []
+  for (let i = 0; i < 4; i++) { await page.keyboard.press('Enter'); enters.push((await cursorAt())?.row) }
+  ok(JSON.stringify(enters) === JSON.stringify([15, 14, 15, 14]),
+    `Enter in B15:B17 with B16:B17 merged walks B15 → merge → B15 → merge (rows ${JSON.stringify(enters)}, want [15,14,15,14])`)
+
+  // ---- ⌘-click two columns: Excel refuses to merge a multiple selection,
+  // and merging the box around them would take every column between
+  await page.keyboard.press('Escape')
+  const before = JSON.stringify((await sheet()).merges)
+  const asked = dialogs.length
+  await page.locator('.dg-h[data-ci="5"]').click()
+  await page.locator('.dg-h[data-ci="7"]').click({ modifiers: ['Control'] })
+  await page.waitForTimeout(150)
+  ok(await page.evaluate(() => window.bento.merge('cells')) === false, 'Merge cells over columns F and H ⌘-selected is refused')
+  ok(JSON.stringify((await sheet()).merges) === before && dialogs.length === asked, 'no merge was made, and nothing was asked')
+  const said = await page.evaluate(() => document.body.innerText.includes('This action won’t work on multiple selections.'))
+  ok(said, 'and Excel’s sentence says why')
+  const disabled = await page.locator('button[data-merge="cells"]').evaluateAll((bs) => bs.length > 0 && bs.every((b) => b.disabled))
+  ok(disabled, 'the panel’s merge buttons are off for a multiple selection')
 
   ok(errors.length === 0, `no page errors (${errors.join(' | ') || 'none'})`)
 } catch (e) {

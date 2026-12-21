@@ -20,6 +20,12 @@
 //                 `merges` key included (absent before → absent after).
 //   FORMULAS      a reference to a covered, non-anchor cell reads EMPTY —
 //                 whatever a peer or an import left stored there (Excel).
+//   SPILL         an array result may not land on a merge (#SPILL!, Excel).
+//   ⌘-CLICK       Unmerge over several ranges touches only what each range
+//                 touches, never the box around them.
+//   SHIFT         `shiftMerges` — rows/columns inserted or deleted move,
+//                 grow, shrink or drop merges by Excel's rules.
+//   XLSX          `<mergeCells>` written and read back (xlsx.ts codec).
 //   ADDITIVITY    the file this build writes opens in the REAL previous build
 //                 (git archive of the commit this feature branched from), is
 //                 edited there, and saved back with `merges` intact — the
@@ -45,8 +51,10 @@ registerHooks({
 
 const {
   cutsMerge, expandBox, isHiddenByMerge, mergeAt, mergeRef, mergesOf, parseMergeRef,
-  planMerge, planUnmerge, readMerge,
+  planMerge, planUnmerge, readMerge, shiftMerges,
 } = await import('../dash/src/merge.ts')
+const xlsx = await import('../dash/src/xlsx.ts')
+const { mergeCellsXml, mergesFromXlsx } = xlsx
 const { applyPatch } = await import('../dash/src/store.ts')
 const { cellKey, recalcWorkbook, workbookSources } = await import('../dash/src/cellformula.ts')
 const { parseDoc } = await import('../dash/src/model.ts')
@@ -191,6 +199,69 @@ console.log('\nformulas')
   ok(at('E5') === 10, `=B2 reads the anchor (got ${J(at('E5'))})`)
   const un = recalcWorkbook(workbookSources(docOf(sheetOf(s.cells)))).get('s')!.values
   ok(un.get(cellKey(0, 4)) === 100, 'without the merge the same cell reads 99 again — the rule is the merge, not the data')
+}
+
+{
+  // SPILL INTO A MERGE. Excel: "Spill range has merged cell" — #SPILL!, never a
+  // write through it. The probe that found it: =F1:F3 in A1 with A2:B3 merged
+  // spilled 2 into the anchor and 3 into covered A3, which =A3 then read.
+  const s = sheetOf({
+    F1: { v: 1 }, F2: { v: 2 }, F3: { v: 3 }, A1: { f: '=F1:F3' }, D1: { f: '=A3' },
+    H1: { f: '=F1:F2' }, H5: { v: 'x' }, K1: { f: '=SUM(F1:F3)' },
+  }, [{ r0: 1, c0: 0, r1: 2, c1: 1 }, { r0: 0, c0: 7, r1: 0, c1: 8 }, { r0: 0, c0: 10, r1: 1, c1: 10 }])
+  const v = recalcWorkbook(workbookSources(docOf(s))).get('s')!.values
+  const err = (x: unknown) => (x as { code?: string } | null)?.code ?? (typeof x === 'string' ? x : J(x))
+  ok(err(v.get(cellKey(0, 0))) === '#SPILL!', `=F1:F3 over the merge A2:B3 is #SPILL! (got ${J(v.get(cellKey(0, 0)))})`)
+  ok(!v.has(cellKey(1, 0)) && !v.has(cellKey(2, 0)), 'and nothing is written into the merge — not the anchor A2, not covered A3')
+  ok(v.get(cellKey(0, 3)) === null || v.get(cellKey(0, 3)) === undefined || v.get(cellKey(0, 3)) === 0,
+    `=A3 still reads covered A3 as empty (got ${J(v.get(cellKey(0, 3)))})`)
+  ok(err(v.get(cellKey(0, 7))) === '#SPILL!', `an array formula IN a merged anchor (H1 of H1:I1) cannot spill out of it (got ${J(v.get(cellKey(0, 7)))})`)
+  ok(v.get(cellKey(0, 10)) === 6, `a one-cell result in a merged anchor (K1 of K1:K2) is fine (got ${J(v.get(cellKey(0, 10)))})`)
+  const un = recalcWorkbook(workbookSources(docOf(sheetOf(s.cells)))).get('s')!.values
+  ok(un.get(cellKey(1, 0)) === 2 && un.get(cellKey(2, 0)) === 3, 'without the merges the same formula spills, so the rule is the merge')
+}
+
+// ---------------------------------------------------------------- unmerge per range
+console.log('\nunmerge, ⌘-click ranges')
+{
+  const s = sheetOf({}, [{ r0: 0, c0: 0, r1: 0, c1: 1 }, { r0: 2, c0: 2, r1: 3, c1: 3 }, { r0: 6, c0: 0, r1: 6, c1: 2 }])
+  const p = planUnmerge(s, [{ top: 0, left: 0, bottom: 0, right: 0 }, { top: 6, left: 2, bottom: 6, right: 2 }])
+  ok(p !== null && p.op === 'setSheetProps' && J((p as { props: { merges?: unknown } }).props.merges) === J([{ r0: 2, c0: 2, r1: 3, c1: 3 }]),
+    `A1 and C7 ⌘-selected unmerge A1:B1 and A7:C7 only — C3:D4, between them, stays (${J(p)})`)
+}
+
+// ---------------------------------------------------------------- rows/cols shift
+console.log('\nrows and columns inserted or deleted (shiftMerges)')
+{
+  const B2D3 = { r0: 1, c0: 1, r1: 2, c1: 3 }
+  const sh = (axis: 'row' | 'col', at: number, n: number, list: unknown[] = [B2D3]) => J(shiftMerges(list, axis, at, n))
+  ok(sh('row', 0, 1) === J([{ r0: 2, c0: 1, r1: 3, c1: 3 }]), 'a row inserted above B2:D3 moves it to B3:D4 — with its anchor’s value')
+  ok(sh('row', 1, 1) === J([{ r0: 2, c0: 1, r1: 3, c1: 3 }]), 'a row inserted AT its first row shifts it whole')
+  ok(sh('row', 2, 2) === J([{ r0: 1, c0: 1, r1: 4, c1: 3 }]), 'two rows inserted inside it grow it to B2:D5 (Excel)')
+  ok(sh('row', 3, 1) === 'null', 'a row inserted below it changes nothing (null)')
+  ok(sh('col', 0, 1) === J([{ r0: 1, c0: 2, r1: 2, c1: 4 }]), 'a column inserted at A moves it to C2:E3')
+  ok(sh('col', 2, -1) === J([{ r0: 1, c0: 1, r1: 2, c1: 2 }]), 'deleting column C shrinks it to B2:C3')
+  ok(sh('row', 0, -1) === J([{ r0: 0, c0: 1, r1: 1, c1: 3 }]), 'deleting row 1 moves it up to B1:D2')
+  ok(sh('row', 1, -2) === J([]), 'deleting both its rows removes it')
+  ok(sh('col', 1, -2, [B2D3, { r0: 5, c0: 1, r1: 5, c1: 2 }]) === J([{ r0: 1, c0: 1, r1: 2, c1: 1 }]),
+    'deleting columns B:C leaves B2:B3 of the first and drops B6:C6 entirely')
+  ok(sh('row', 2, -1, [{ r0: 1, c0: 0, r1: 2, c1: 0 }]) === J([]), 'shrunk to one cell, a merge is no merge — gone')
+  ok(sh('row', 0, 1, [{ ...B2D3, future: 'kept' }, { r0: 'junk' }]) === J([{ r0: 2, c0: 1, r1: 3, c1: 3, future: 'kept' }, { r0: 'junk' }]),
+    'unknown fields ride along and an unreadable entry is kept verbatim')
+}
+
+// ---------------------------------------------------------------- xlsx
+console.log('\nxlsx <mergeCells> codec')
+{
+  const xml = mergeCellsXml(sheetOf({}, [{ r0: 0, c0: 0, r1: 0, c1: 2 }, { r0: 1, c0: 1, r1: 2, c1: 3 }, { r0: 0, c0: 1, r1: 0, c1: 1 }]))
+  ok(xml === '<mergeCells count="2"><mergeCell ref="A1:C1"/><mergeCell ref="B2:D3"/></mergeCells>',
+    `export writes each valid merge once, as Excel spells it (${xml})`)
+  ok(mergeCellsXml(sheetOf({})) === '', 'no merges, no element — an empty <mergeCells> is one Excel repairs')
+  const read = xlsx._internals.readSheetCells(`<worksheet><sheetData/>${xml}</worksheet>`, []).merges
+  const back = mergesFromXlsx(read)
+  ok(J(back) === J([{ r0: 0, c0: 0, r1: 0, c1: 2 }, { r0: 1, c0: 1, r1: 2, c1: 3 }]), `and import reads it back to the same merges (${J(back)})`)
+  ok(J(mergesFromXlsx(['$B$2:$C$3', 'C3:D4', 'Z9', 'nonsense', 'E1:E2'])) === J([{ r0: 1, c0: 1, r1: 2, c1: 2 }, { r0: 0, c0: 4, r1: 1, c1: 4 }]),
+    'import tolerates $, drops a one-cell ref, junk, and an overlap (the earlier entry wins)')
 }
 
 // ---------------------------------------------------------------- additivity
