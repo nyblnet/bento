@@ -68,7 +68,7 @@ const items = (menu: HTMLElement): HTMLButtonElement[] =>
  * `keyboard`: it was opened by a key, so the first row takes the focus (a
  * pointer user gets the focus on the menu itself, and no ring).
  */
-export function openCtxMenu(x: number, y: number, rows: CtxRow[], opts: { label: string; keyboard?: boolean; restore?: HTMLElement | null }): HTMLElement | null {
+export function openCtxMenu(x: number, y: number, rows: CtxRow[], opts: { label: string; keyboard?: boolean; restore?: HTMLElement | null; above?: number }): HTMLElement | null {
   closeCtxMenu()
   const list = tidy(rows)
   if (!list.length) return null
@@ -182,7 +182,9 @@ export function openCtxMenu(x: number, y: number, rows: CtxRow[], opts: { label:
   menus[0] = root
   root.style.visibility = 'hidden'
   document.body.append(root)
-  place(root, x, y)
+  // `above`: where its bottom goes when it does not fit below (the top of
+  // the selection it was opened for, so it never covers it)
+  place(root, x, y, x, opts.above ?? y)
   root.style.visibility = ''
 
   // Dismissal, in the capture phase, so a press anywhere closes the menu
@@ -229,16 +231,16 @@ export function openCtxMenu(x: number, y: number, rows: CtxRow[], opts: { label:
 /**
  * Put a menu at (x, y), flipped back inside the window when it would hang off
  * an edge: to the other side of `flipX` (a submenu flips to the left of its
- * row), or up from y. Flipping rather than clamping keeps the pointer outside
+ * row), or up from `flipY`. Flipping rather than clamping keeps the pointer outside
  * the menu, so the next click does not land on a row by accident.
  */
-function place(menu: HTMLElement, x: number, y: number, flipX = x): void {
+function place(menu: HTMLElement, x: number, y: number, flipX = x, flipY = y): void {
   const m = menu.getBoundingClientRect()
   const pad = 8
   const vw = innerWidth, vh = innerHeight
   let left = x, top = y
   if (left + m.width > vw - pad) left = flipX - m.width
-  if (top + m.height > vh - pad) top = Math.max(pad, y - m.height)
+  if (top + m.height > vh - pad) top = Math.max(pad, flipY - m.height)
   if (m.height > vh - pad * 2) {
     top = pad
     menu.style.maxHeight = `${vh - pad * 2}px`

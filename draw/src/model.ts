@@ -74,6 +74,10 @@ export interface ItemBase {
   align?: Align
   opacity?: number
   locked?: boolean
+  /** The group it belongs to: every item with the same string is one group.
+   *  Members are computed, never listed (arrange.ts). Added after the first
+   *  slice: an older build keeps it and ignores it. */
+  group?: string
   [extra: string]: unknown
 }
 
@@ -444,10 +448,14 @@ export function duplicateItems(page: Page, ids: ReadonlySet<string>, dx: number,
   const map = new Map<string, string>()
   const src = page.shapes.filter((s) => ids.has(s.id))
   for (const s of src) map.set(s.id, uid(isEdge(s) ? 'e' : 's'))
+  // copies of a group are a new group of their own, never more of the old one
+  const groups = new Map<string, string>()
+  for (const s of src) if (typeof s.group === 'string' && !groups.has(s.group)) groups.set(s.group, uid('g'))
   const made: string[] = []
   for (const s of src) {
     const c = JSON.parse(JSON.stringify(s)) as Item
     c.id = map.get(s.id)!
+    if (typeof c.group === 'string') c.group = groups.get(c.group)
     if (isEdge(c)) {
       for (const k of ['from', 'to'] as const) {
         const e = c[k]

@@ -112,3 +112,12 @@ runs:
       # goes red, a shortcut the app shows does something else, or nothing.
       shell: bento-step {0}
       run: node scripts/test-draw-commands.ts
+
+    - name: Draw arrange rig
+      # Align, distribute, tidy, match and groups, as exact coordinates: turned
+      # shapes by their turned bounds, locked shapes still, frames carrying
+      # what they hold, a group as one unit, and the group key kept through a
+      # save. If this goes red, Arrange puts shapes in the wrong place or a
+      # copy joins the group it was copied from.
+      shell: bento-step {0}
+      run: node scripts/test-draw-arrange.ts

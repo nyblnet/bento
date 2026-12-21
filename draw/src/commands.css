@@ -107,6 +107,10 @@
 .d-keysheet-name { min-width: 0; }
 .d-keysheet-mod:empty { display: none; }
 
+/* ————— a whole group selected (canvas.ts paintOverlay): one box around it */
+.d-group-box { fill: none; stroke: #2f6fed; stroke-width: 1; stroke-dasharray: 5 4; }
+@media (forced-colors: active) { .d-group-box { stroke: Highlight; } }
+
 /* ————— the lock on a locked item (canvas.ts paintOverlay) —————
    On the paper, so fixed colours that read on any paper, as the handles are */
 .d-lock rect { fill: #1e2a3a; stroke: #fff; stroke-width: 1; }

@@ -73,9 +73,9 @@ export function wireCommands(given: Given): Commands {
 
   /** the page and drawing the open menu was made for */
   let openFor: { page: string; doc: object } | null = null
-  const show = (x: number, y: number, item: Item | null, at: Pt, keyboard: boolean): HTMLElement | null => {
+  const show = (x: number, y: number, item: Item | null, at: Pt, keyboard: boolean, above?: number): HTMLElement | null => {
     here = at
-    const m = openCtxMenu(x, y, rowsOf(MENUS[menuFor(item, store.selection)]), { label: t('Menu'), keyboard, restore: canvas.root })
+    const m = openCtxMenu(x, y, rowsOf(MENUS[menuFor(item, store.selection)]), { label: t('Menu'), keyboard, restore: canvas.root, above })
     openFor = m ? { page: store.pageId, doc: store.doc } : null
     return m
   }
@@ -106,7 +106,9 @@ export function wireCommands(given: Given): Commands {
     const x = r.left + Math.min(Math.max(s.x, 8), r.width - 8)
     const y = r.top + Math.min(Math.max(s.y + (b ? 6 : 0), 8), r.height - 8)
     const first = [...store.selection].map((id) => itemOf(store.page, id)).find(Boolean) ?? null
-    return show(x, y, first, at, true)
+    // too low for the menu: it goes above the selection instead
+    const above = b ? r.top + Math.max(canvas.toScreen({ x: b.x, y: b.y }).y - 6, 8) : undefined
+    return show(x, y, first, at, true, above)
   }
 
   // ── the pointer
@@ -121,7 +123,11 @@ export function wireCommands(given: Given): Commands {
     canvas.cancelDrag()
     openMenuAt(f.x, f.y)
   }
+  /** the last press of any button: a Mac's Ctrl-click is a right-click that
+   *  arrives as a left press */
+  let last = { x: 0, y: 0, at: -1e9 }
   root.addEventListener('pointerdown', (e) => {
+    last = { x: e.clientX, y: e.clientY, at: performance.now() }
     if (e.button === 2) press = { x: e.clientX, y: e.clientY, moved: false, up: false, pending: false }
     if (e.pointerType !== 'touch') return
     // a second finger is a pinch, never a press
@@ -149,6 +155,7 @@ export function wireCommands(given: Given): Commands {
     if (ctxMenuIsOpen() && performance.now() - ctxMenuOpenedAt() < 400) return
     if (press && !press.up) { press.pending = true; return }
     if (press) { const p = press; press = null; if (!p.moved) openMenuAt(e.clientX, e.clientY); return }
+    if (performance.now() - last.at < 800 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 6) { openMenuAt(e.clientX, e.clientY); return }
     openMenu()
   })
 

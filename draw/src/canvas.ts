@@ -38,6 +38,7 @@ import { kindOf, lookOf, newShape, textBoxOf } from './kinds.ts'
 import { distToRoute, pointAlong, routeEdge } from './router.ts'
 import { anchorOf, sinCos } from './router2.ts'
 import { routerFor } from './scene.ts'
+import { expandGroups, groupMembers, wholeGroup } from './arrange.ts'
 import { Grid } from './spatial.ts'
 import { FONT, LINE_HEIGHT, edgeMarkup, itemsBounds, labelLayout, pageSvg, shapeMarkup, type Measure } from './svg.ts'
 import { t } from './i18n.ts'
@@ -615,6 +616,14 @@ export class Canvas {
         out += `<g class="d-lock" transform="translate(${q.x - 8} ${q.y - 8})"><rect width="16" height="16" rx="4"/><path d="M5.6 7.4V6a2.4 2.4 0 0 1 4.8 0v1.4M4.6 7.4h6.8v4.8H4.6z"/></g>`
       }
     }
+    // a whole group is drawn as one: a dashed box around all of it
+    if (wholeGroup(page, sel)) {
+      const b = this.contentBounds(sel)
+      if (b) {
+        const a = this.toScreen({ x: b.x, y: b.y })
+        out += `<rect class="d-group-box" x="${a.x - 6}" y="${a.y - 6}" width="${b.w * z + 12}" height="${b.h * z + 12}" rx="4"/>`
+      }
+    }
     const editable = !this.store.readOnly && this.tool.t === 'select' && !this.editing
     if (one && editable && !this.drag) {
       if (isEdge(one)) {
@@ -844,7 +853,9 @@ export class Canvas {
     }
     const sel = this.store.selection
     const toggle = e.shiftKey
-    if (!sel.has(it.id)) this.store.select(toggle ? [...sel, it.id] : [it.id])
+    // a click takes the whole group; ⌘/Ctrl-click one member (arrange.ts)
+    const pick = e.metaKey || e.ctrlKey ? [it.id] : groupMembers(this.page, it.id)
+    if (!sel.has(it.id)) this.store.select(toggle ? [...sel, ...pick] : pick)
     if (ro) return
     const ids = this.withMembers(this.store.selection)
     const orig = new Map<string, string>()
@@ -1063,14 +1074,17 @@ export class Canvas {
           const b = isEdge(it) ? this.routeOf(it).box : shapeBounds(it)
           if (b.x >= box.x && b.y >= box.y && b.x + b.w <= box.x + box.w && b.y + b.h <= box.y + box.h) ids.push(id)
         }
-        this.store.select(ids)
+        this.store.select(expandGroups(this.page, ids, true))
       }
       this.paintOverlay()
       return
     }
     if (d.k === 'move') {
       if (d.moved) this.store.change(() => {})
-      else if (d.toggle && d.picked) this.store.select([...this.store.selection].filter((id) => id !== d.picked))
+      else if (d.toggle && d.picked) {
+        const out = new Set(groupMembers(this.page, d.picked))
+        this.store.select([...this.store.selection].filter((id) => !out.has(id)))
+      }
       this.paintOverlay()
       return
     }
@@ -1120,6 +1134,9 @@ export class Canvas {
     const h = this.handleAt(e.clientX - r.left, e.clientY - r.top)
     if (h?.k === 'way' && !h.add) { this.setWay({ id: this.single()!.id, i: h.i }); this.removeWay(); return }
     const it = this.hit(p)
+    // inside a selected group, the first double-click picks the member; the
+    // next one edits it
+    if (it && this.store.selection.size > 1 && groupMembers(this.page, it.id).length > 1) { this.store.select([it.id]); return }
     if (it) { this.store.select([it.id]); this.editText(it.id); return }
     // a double click on empty paper is the fastest way to a note
     const s = newShape(uid('s'), 'sticky', snapV(p.x, this.snap), snapV(p.y, this.snap))

@@ -34,8 +34,12 @@
 import type { Canvas, Tool } from './canvas.ts'
 import type { Store } from './store.ts'
 import type { Item, Pt, RouteKind, Tip } from './model.ts'
-import { isEdge, isShape, itemOf } from './model.ts'
+import { isEdge, isShape, itemOf, uid } from './model.ts'
 import { kindOf } from './kinds.ts'
+import {
+  align, canAlign, canDistribute, canGroup, canMatch, canTidy, canUngroup, distribute, group, matchSize, tidy, ungroup,
+  type AlignHow,
+} from './arrange.ts'
 import { msg } from './msg.ts'
 import { t } from './i18n.ts'
 
@@ -102,12 +106,17 @@ export function parseChord(chord: string): Chord {
  *  is ignored. A digit is between: on a French keyboard the digit row types
  *  digits only with Shift, so a chord without Shift takes the digit either
  *  way, and one with Shift needs it. */
-export function matches(chord: string, e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>): boolean {
+export function matches(chord: string, e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'> & { code?: string }): boolean {
   const c = parseChord(chord)
   if ((e.metaKey || e.ctrlKey) !== c.mod || e.altKey !== c.alt) return false
   if (NAMED.has(c.key)) return e.key === c.key && e.shiftKey === c.shift
-  if (/^\d$/.test(c.key)) return e.key === c.key && (e.shiftKey || !c.shift)
-  if (/^[a-z]$/i.test(c.key)) return e.key.toLowerCase() === c.key.toLowerCase() && e.shiftKey === c.shift
+  if (/^[a-z0-9]$/i.test(c.key)) {
+    const digit = /\d/.test(c.key)
+    if (digit ? c.shift && !e.shiftKey : e.shiftKey !== c.shift) return false
+    // Option+A on a Mac types å: with Alt, the key's place is what counts
+    const code = digit ? `Digit${c.key}` : `Key${c.key.toUpperCase()}`
+    return e.key.toLowerCase() === c.key.toLowerCase() || (c.alt && e.code === code)
+  }
   return e.key === c.key
 }
 
@@ -203,8 +212,15 @@ export function rank(cmds: readonly Command[], query: string, recent: readonly s
 
 // ──────────────────────────────────────────────────────────────── menus
 
-/** A row of a context menu: a command id, a separator, or a submenu. */
+/** A row of a context menu: a command id, a separator, or a submenu (whose
+ *  ids may hold separators too). */
 export type MenuRow = string | 'sep' | { sub: string; ids: string[] }
+
+/** The Arrange submenu. */
+const ARRANGE = [
+  'align-left', 'align-center', 'align-right', 'sep', 'align-top', 'align-middle', 'align-bottom', 'sep',
+  'distribute-x', 'distribute-y', 'tidy', 'sep', 'match-width', 'match-height', 'match-size',
+]
 
 const TIPS: Array<[Tip, string]> = [['none', msg('No tip')], ['arrow', msg('Arrow')], ['triangle', msg('Triangle')], ['dot', msg('Dot')], ['diamond', msg('Diamond')], ['bar', msg('Bar')]]
 const ROUTES: Array<[RouteKind, string]> = [['elbow', msg('Elbow')], ['straight', msg('Straight')], ['curve', msg('Curve')]]
@@ -215,18 +231,19 @@ const HERE = ['rect', 'round', 'ellipse', 'diamond', 'sticky', 'text', 'frame']
 /** What a right-click offers, by what is under the pointer. A row whose
  *  command does not apply is left out, and so is a submenu left empty. */
 export const MENUS: Record<'shape' | 'edge' | 'many' | 'paper', MenuRow[]> = {
-  shape: ['edit-label', 'sep', 'cut', 'copy', 'paste', 'duplicate', 'sep', 'front', 'back', 'lock', 'sep', 'fit-selection', 'sep', 'delete'],
+  shape: ['edit-label', 'sep', 'cut', 'copy', 'paste', 'duplicate', 'sep', { sub: msg('Arrange'), ids: ARRANGE }, 'front', 'back', 'ungroup', 'lock', 'sep', 'fit-selection', 'sep', 'delete'],
   edge: [
     'edit-label', 'add-waypoint',
     { sub: msg('Route'), ids: ROUTES.map(([r]) => `route-${r}`) },
     { sub: msg('Start tip'), ids: TIPS.map(([v]) => `start-${v}`) },
     { sub: msg('End tip'), ids: TIPS.map(([v]) => `end-${v}`) },
-    'sep', 'cut', 'copy', 'duplicate', 'sep', 'front', 'back', 'lock', 'sep', 'delete',
+    'sep', 'cut', 'copy', 'duplicate', 'sep', 'front', 'back', 'ungroup', 'lock', 'sep', 'delete',
   ],
   many: [
     'cut', 'copy', 'paste', 'duplicate', 'sep',
+    { sub: msg('Arrange'), ids: ARRANGE },
     { sub: msg('Route'), ids: ROUTES.map(([r]) => `route-${r}`) },
-    'front', 'back', 'lock', 'sep', 'fit-selection', 'sep', 'delete',
+    'group', 'ungroup', 'front', 'back', 'lock', 'sep', 'fit-selection', 'sep', 'delete',
   ],
   paper: [
     'paste', 'select-all', 'sep',
@@ -363,6 +380,28 @@ export function drawCommands(env: Env): Command[] {
     run: () => { const on = !allLocked(); canvas.setProps({ locked: on ? true : undefined }) },
   })
 
+  // align, distribute, tidy, match: arrange.ts, each one undo step
+  const page = () => store.page
+  const arrange = (fn: () => boolean) => back(() => { store.change(() => { fn() }) })
+  const aligns: Array<[AlignHow, string, string]> = [
+    ['left', msg('Align left'), 'Alt+A'], ['center', msg('Align centres'), 'Alt+H'], ['right', msg('Align right'), 'Alt+D'],
+    ['top', msg('Align top'), 'Alt+W'], ['middle', msg('Align middles'), 'Alt+V'], ['bottom', msg('Align bottom'), 'Alt+S'],
+  ]
+  for (const [how, en, key] of aligns) {
+    add({ id: `align-${how}`, group: 'arrange', en, keys: [key], when: () => editable() && canAlign(page(), store.selection), run: arrange(() => align(page(), store.selection, how)) })
+  }
+  add({ id: 'distribute-x', group: 'arrange', en: msg('Distribute horizontally'), keys: ['Alt+Shift+H'], when: () => editable() && canDistribute(page(), store.selection), run: arrange(() => distribute(page(), store.selection, 'x')) })
+  add({ id: 'distribute-y', group: 'arrange', en: msg('Distribute vertically'), keys: ['Alt+Shift+V'], when: () => editable() && canDistribute(page(), store.selection), run: arrange(() => distribute(page(), store.selection, 'y')) })
+  add({ id: 'tidy', group: 'arrange', en: msg('Tidy into a grid'), keys: ['Alt+Shift+T'], when: () => editable() && canTidy(page(), store.selection), run: arrange(() => tidy(page(), store.selection)) })
+  add({ id: 'match-width', group: 'arrange', en: msg('Match width'), when: () => editable() && canMatch(page(), store.selection), run: arrange(() => matchSize(page(), store.selection, 'width')) })
+  add({ id: 'match-height', group: 'arrange', en: msg('Match height'), when: () => editable() && canMatch(page(), store.selection), run: arrange(() => matchSize(page(), store.selection, 'height')) })
+  add({ id: 'match-size', group: 'arrange', en: msg('Match size'), when: () => editable() && canMatch(page(), store.selection), run: arrange(() => matchSize(page(), store.selection, 'size')) })
+  add({
+    id: 'group', group: 'arrange', en: msg('Group'), keys: ['Mod+G'], when: () => editable() && canGroup(page(), store.selection),
+    run: arrange(() => group(page(), store.selection, uid('g')).length > 0),
+  })
+  add({ id: 'ungroup', group: 'arrange', en: msg('Ungroup'), keys: ['Mod+Shift+G'], when: () => editable() && canUngroup(page(), store.selection), run: arrange(() => ungroup(page(), store.selection)) })
+
   // ── view
   add({ id: 'fit', group: 'view', en: msg('Fit the page'), keys: ['1'], scope: 'app', run: () => canvas.fit() })
   add({ id: 'fit-selection', group: 'view', en: msg('Fit the selection'), keys: ['2'], scope: 'app', when: has, run: () => canvas.fit(canvas.contentBounds(store.selection)) })
@@ -406,6 +445,7 @@ export const GESTURES: Array<{ group: Group; en: string; keys?: string[]; words?
   { group: 'edit', en: msg('Walk the shapes in reading order'), keys: ['Tab', 'Shift+Tab'] },
   { group: 'edit', en: msg('Put back what a drag started, drop the tool, then the selection'), keys: ['Escape'] },
   { group: 'edit', en: msg('Add to the selection, or take out'), words: [msg('Shift-click')] },
+  { group: 'arrange', en: msg('Pick one item of a group'), words: [msg('Ctrl-click'), msg('Double-click')] },
   { group: 'edit', en: msg('A new sticky note'), words: [msg('Double-click the paper')] },
   { group: 'edit', en: msg('Keep a drag to one direction'), words: [msg('Shift-drag')] },
   { group: 'edit', en: msg('Drag without the grid'), words: [msg('Alt-drag')] },

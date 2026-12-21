@@ -21,6 +21,9 @@
 //   6. LOCK. Lock and Unlock are one command whose words follow the
 //      selection; it is one undo step, and locked items are kept out of
 //      what moves, copies and deletes.
+//   7. ARRANGE. Its keys (Option+A on a Mac types å, so with Alt the key's
+//      place counts), when each applies, one undo step each, and the
+//      Arrange submenu of a selection.
 
 import { Store } from '../draw/src/store.ts'
 import { FORMAT, ROUTER, VERSION, isEdge, type DrawDoc, type Item, type Shape } from '../draw/src/model.ts'
@@ -208,7 +211,7 @@ H('5. the menus')
 {
   const { store, cmds } = rig()
   const ids = new Set(cmds.map((c) => c.id))
-  const missing = Object.values(MENUS).flat().flatMap((r) => (typeof r === 'string' ? (r === 'sep' ? [] : [r]) : r.ids)).filter((id) => !ids.has(id))
+  const missing = Object.values(MENUS).flat().flatMap((r) => (typeof r === 'string' ? [r] : r.ids)).filter((id) => id !== 'sep' && !ids.has(id))
   ok(missing.length === 0, `every row names a command (${J(missing)})`)
   const a = store.page.shapes.find((s) => s.id === 'a')!
   const ab = store.page.shapes.find((s) => s.id === 'ab')!
@@ -250,6 +253,39 @@ H('6. lock')
   ok(['a', 'b'].every((id) => !('locked' in store.page.shapes.find((s) => s.id === id)!)), 'unlocking removes the key: unlocked is the default and is not written')
   store.undo()
   ok(['a', 'b'].every((id) => store.page.shapes.find((s) => s.id === id)!.locked === true), 'undo locks them again')
+}
+
+H('7. arrange')
+{
+  const { store, cmds } = rig()
+  const cmd = (id: string): Command => cmds.find((c) => c.id === id)!
+  const mac = { key: 'å', code: 'KeyA', metaKey: false, ctrlKey: false, shiftKey: false, altKey: true }
+  ok(matches('Alt+A', mac) && !matches('A', mac) && !matches('Alt+A', { ...mac, code: 'KeyS' }), 'Option+A on a Mac (å) is Alt+A, by the key\'s place')
+  ok(matches('Alt+Shift+H', { key: 'Ó', code: 'KeyH', metaKey: false, ctrlKey: false, shiftKey: true, altKey: true }), 'and Option+Shift+H is Alt+Shift+H')
+  store.select(['a'])
+  ok(!applies(cmd('align-left')) && !applies(cmd('distribute-x')) && !applies(cmd('group')), 'one shape outside a frame: nothing to align, distribute or group')
+  store.select(['a', 'b'])
+  ok(applies(cmd('align-left')) && !applies(cmd('distribute-x')) && applies(cmd('tidy')) && applies(cmd('group')) && !applies(cmd('ungroup')), 'two: align, tidy, group; distribute needs three')
+  store.select(['a', 'b', 'ab'])
+  const depth = store.undoDepth
+  let e = press('Alt+W')
+  ok(dispatch(cmds, e, { canvas: true, typing: false }) && store.undoDepth === depth, 'Alt+W with everything already at the top changes nothing')
+  e = press('Alt+D')
+  ok(dispatch(cmds, e, { canvas: true, typing: false }) && e.prevented && J(store.page.shapes.filter((x) => x.kind === 'rect').map((x) => (x as Shape).x)) === J([300, 300, 600])
+    && store.undoDepth === depth + 1, 'Alt+D aligns the selection right, in one undo step; the shape outside it stays')
+  e = press('Mod+G')
+  ok(dispatch(cmds, e, { canvas: true, typing: false }) && e.prevented, '⌘G groups')
+  const g = store.page.shapes.find((x) => x.id === 'a')!.group
+  ok(typeof g === 'string' && ['a', 'b', 'ab'].every((id) => store.page.shapes.find((x) => x.id === id)!.group === g) && !applies(cmd('group')) && applies(cmd('ungroup')),
+    'all three share one new group; grouping again is not offered, ungrouping is')
+  e = press('Mod+Shift+G')
+  ok(dispatch(cmds, e, { canvas: true, typing: false }) && store.page.shapes.every((x) => !('group' in x)), '⇧⌘G ungroups, and the key goes')
+  store.select([])
+  e = press('Mod+G')
+  ok(dispatch(cmds, e, { canvas: true, typing: false }) && e.prevented, '⌘G with nothing to group is still held back from the browser\'s Find')
+  const arrange = MENUS.many.find((r): r is { sub: string; ids: string[] } => typeof r === 'object' && r.sub === 'Arrange')
+  ok(!!arrange && ['align-left', 'align-bottom', 'distribute-x', 'distribute-y', 'tidy', 'match-width', 'match-height', 'match-size'].every((id) => arrange.ids.includes(id))
+    && MENUS.many.includes('group') && MENUS.many.includes('ungroup'), 'a selection\'s menu has Arrange, Group and Ungroup')
 }
 
 console.log(`\ntest-draw-commands: ${checks - failures}/${checks} checks passed${failures ? `, ${failures} FAILED` : ''}`)
