@@ -18720,3 +18720,30 @@ and its mutant rig.
 - **Printed sheets are transient DOM** (`form/src/print.ts`): built at Print, marked `data-bento-transient`,
   removed on `afterprint` (or before the next sheet). The receipt holds the answers as sealed, from memory, on a
   form copy only, never on a collector (fill.ts rule 6).
+
+## 2026-12-21 — bento/form: response validation rules and closing a form (owner: bento/form)
+
+- **Format, additive.** New optional item fields: `minPick` / `maxPick` (multi, whole numbers >= 1; equal means
+  exactly), `minLength`, `pattern`, `patternHint` (text / paragraph), `integer: true` (number), `minDate` /
+  `maxDate` (date, `YYYY-MM-DD`, inclusive). New optional `settings` fields: `closed`, `closesAt` (ISO date-time),
+  `closedMessage`. An older build keeps them as unknown data and does not enforce them. They travel in the form
+  and collector copies (they are the respondent's to meet); `respondentCopy()` strips nothing new.
+- **Repairs.** `parseDoc` drops a rule of the wrong type or out of range and reports it (`page N item M: <field>`,
+  `settings.<field>`); a minimum above its maximum drops both (which one the author meant cannot be known), except
+  `minLength` above an existing `maxLength`, which drops only `minLength` so the cap an older build enforced stays.
+- **A pattern is data, never trusted.** At most 200 characters; compiled as `new RegExp('^(?:' + p + ')$', 'u')`
+  inside try/catch, against the trimmed answer, never on one longer than `MAX_TEXT_ANSWER`. A pattern that does
+  not compile, has unbalanced parentheses (which would escape the anchoring wrapper), a back-reference, or a
+  repeat (other than `?`) around a group that varies inside (a repeat of no fixed count, or an alternation) is not
+  used: fill mode accepts the answer and the builder lints `badPattern`. An uncompilable pattern is KEPT by parseDoc
+  (a newer engine may read it). Polynomial backtracking (`\d*\d*\d*x`) is bounded by the shape: with `k` unbounded
+  repeats and bounded choices multiplying to `f`, the pattern is only run on an answer of at most `n` characters,
+  `f * n^k / k! <= 1e7` (about 0.1 s); a longer answer is accepted unchecked, and a shape allowing fewer than 32
+  characters is not used at all. The presets are `\p{Nd}+`, `[\p{L}\p{M}]+`, `[\p{L}\p{M}\p{Nd}]+`, so they work
+  in any script.
+- **A rule never makes a form unanswerable.** `minPick` above what the question offers asks for all of it.
+- **Closing is advisory.** It lives in each copy as it was when the copy was made, and the respondent's clock
+  decides `closesAt`; the owner's Preview shows a notice and still lets the owner try the form; the owner's
+  Results mark a response whose `at` is after `closesAt` as "after closing (by the respondent's clock, which may
+  be wrong)". `settings` are outside `revisionText`, so closing never orphans collected responses; item rules
+  are inside it, like `maxLength`.

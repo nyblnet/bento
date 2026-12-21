@@ -42,7 +42,8 @@ import type { Store } from './store.ts'
 //   lint(doc): Lint[]
 //       what the builder warns about: a question with no label, a choice,
 //       ranking or matrix with fewer than two options, a matrix with no rows,
-//       a condition naming a missing or LATER question.
+//       a condition naming a missing or LATER question, a text question
+//       whose pattern fill mode will not use.
 //   ratingMax(item): number         the top of a rating (1..max)
 //   hasOther(item): boolean         whether the question offers "Other"
 
@@ -51,12 +52,19 @@ export type ProblemCode =
   | 'badTime' | 'badEmail' | 'badUrl' | 'badPhone'
   /** "Other" is chosen and its text is empty */
   | 'otherEmpty'
+  /** validation rules (rules.ts). multi: fewer than `minPick` / more than
+   *  `maxPick` ticked. text / paragraph: shorter than `minLength`; does not
+   *  match `pattern` (an unusable pattern is never reported). number: not a
+   *  whole number when `integer`. date: before `minDate` / after `maxDate`. */
+  | 'tooFew' | 'tooMany' | 'tooShort' | 'noMatch' | 'notInteger' | 'tooEarly' | 'tooLate'
 export interface Problem { item: string; code: ProblemCode }
 
 export interface ItemScore { got: number; max: number; right: boolean }
 export interface Score { got: number; max: number; per: Record<string, ItemScore> }
 
-export type LintCode = 'noLabel' | 'fewOptions' | 'noRows' | 'condMissing' | 'condLater' | 'noQuestions'
+/** badPattern: a text question's `pattern` does not compile, or has a shape
+ *  that could backtrack without bound; fill mode does not use it. */
+export type LintCode = 'noLabel' | 'fewOptions' | 'noRows' | 'condMissing' | 'condLater' | 'noQuestions' | 'badPattern'
 export interface Lint { item?: string; code: LintCode }
 
 // ───────────────────────────────────────────────────────────────── seal.ts

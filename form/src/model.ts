@@ -131,6 +131,21 @@ export interface Item {
   maxLabel?: string
   /** text / paragraph */
   maxLength?: number
+  /** text / paragraph: the fewest characters (trimmed) an answer may have. */
+  minLength?: number
+  /** text / paragraph: a regular expression SOURCE (at most PATTERN_MAX
+   *  characters) the whole trimmed answer must match, and the author's words
+   *  shown when it does not. Data, never trusted: see rules.ts. */
+  pattern?: string
+  patternHint?: string
+  /** multi: the fewest and most options that may be ticked (equal = exactly). */
+  minPick?: number
+  maxPick?: number
+  /** number: whole numbers only. */
+  integer?: boolean
+  /** date: the earliest and latest date allowed, YYYY-MM-DD, inclusive. */
+  minDate?: string
+  maxDate?: string
   showIf?: ShowIf
   /** Quiz, OWNER-ONLY unless the quiz gives instant feedback: the points this
    *  item is worth and what counts as right (option ids; or accepted text,
@@ -189,6 +204,12 @@ export interface Settings {
   confirm?: string
   /** Show "Page 2 of 4". Default on. */
   progress?: boolean
+  /** The form takes no more responses (rules.ts rule 4: advisory, per copy). */
+  closed?: boolean
+  /** An ISO date-time after which it takes none, by the respondent's clock. */
+  closesAt?: string
+  /** What a closed form says instead of its questions. */
+  closedMessage?: string
   [extra: string]: unknown
 }
 
@@ -238,6 +259,8 @@ export const MAX_ITEMS = 500
 export const MAX_OPTIONS = 200
 export const MAX_LABEL = 2000
 export const MAX_TEXT_ANSWER = 20_000
+/** The longest regular expression source an item's `pattern` may hold. */
+export const PATTERN_MAX = 200
 /** A sealed envelope's plaintext, before padding. An import refuses more. */
 export const MAX_RESPONSE_BYTES = 256 * 1024
 /** What one collector file holds: this many envelopes and this much JSON. */
@@ -313,6 +336,49 @@ export const responseList = (doc: FormDoc): Response[] =>
   Object.values(doc.responses ?? {}).sort((a, b) => a.at - b.at || (a.rid < b.rid ? -1 : 1))
 
 // ───────────────────────────────────────────────────────────────── loading
+
+const DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+/** A real calendar date written YYYY-MM-DD (the value of a date input). */
+export function isRealDate(s: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s)
+  if (!m) return false
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3])
+  if (y < 1 || mo < 1 || mo > 12 || d < 1) return false
+  const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)
+  return d <= (mo === 2 && leap ? 29 : DAYS[mo - 1])
+}
+
+const posInt = (v: unknown, max: number): boolean =>
+  typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= max
+
+/** The validation rules of one item (rules.ts): a value of the wrong type or
+ *  out of range is dropped; a minimum above its maximum drops both. Checked
+ *  on every type, so a rule left on a retyped item is still well formed. A
+ *  pattern that does not compile is KEPT (it may be a newer engine's syntax);
+ *  fill mode ignores it and the builder warns. */
+function repairRules(item: Item, where: string, repaired: string[]): void {
+  const drop = (k: string): void => { delete item[k]; repaired.push(`${where}: ${k}`) }
+  for (const k of ['minPick', 'maxPick']) if (item[k] !== undefined && !posInt(item[k], MAX_OPTIONS + 1)) drop(k)
+  if (typeof item.minPick === 'number' && typeof item.maxPick === 'number' && item.minPick > item.maxPick) { drop('minPick'); drop('maxPick') }
+  if (item.minLength !== undefined && !posInt(item.minLength, MAX_TEXT_ANSWER)) drop('minLength')
+  if (typeof item.minLength === 'number' && posInt(item.maxLength, MAX_TEXT_ANSWER) && item.minLength > (item.maxLength as number)) drop('minLength')
+  if (item.pattern !== undefined && (typeof item.pattern !== 'string' || item.pattern.length > PATTERN_MAX)) drop('pattern')
+  if (item.patternHint !== undefined && (typeof item.patternHint !== 'string' || item.patternHint.length > MAX_LABEL)) drop('patternHint')
+  if (item.integer !== undefined && typeof item.integer !== 'boolean') drop('integer')
+  for (const k of ['minDate', 'maxDate']) if (item[k] !== undefined && !(typeof item[k] === 'string' && isRealDate(item[k] as string))) drop(k)
+  if (typeof item.minDate === 'string' && typeof item.maxDate === 'string' && item.minDate > item.maxDate) { drop('minDate'); drop('maxDate') }
+}
+
+/** The closing fields of `settings`: the wrong type or an unreadable time is dropped. */
+function repairClosing(doc: FormDoc, repaired: string[]): void {
+  const s = doc.settings
+  if (!isObj(s)) return
+  const drop = (k: string): void => { delete s[k]; repaired.push(`settings.${k}`) }
+  if (s.closed !== undefined && typeof s.closed !== 'boolean') drop('closed')
+  if (s.closesAt !== undefined && (typeof s.closesAt !== 'string' || s.closesAt.length > 64 || !Number.isFinite(Date.parse(s.closesAt)))) drop('closesAt')
+  if (s.closedMessage !== undefined && (typeof s.closedMessage !== 'string' || s.closedMessage.length > MAX_LABEL)) drop('closedMessage')
+}
 
 export type ParseResult =
   | { ok: true; doc: FormDoc; repaired: string[]; frozen?: 'version' }
@@ -396,11 +462,13 @@ export function parseDoc(text: string): ParseResult {
       }
       if (HAS_OPTIONS.includes(item.type)) list('options', 'option', 'o')
       if (item.type === 'matrix') list('rows', 'row', 'r')
+      repairRules(item, where, repaired)
     })
   })
   if (count > MAX_ITEMS) return { ok: false, err: 'shape', detail: 'The form inside this file has too many questions to open.' }
 
   if (doc.responses !== undefined && !isObj(doc.responses)) { delete doc.responses; repaired.push('responses') }
+  repairClosing(doc, repaired)
   if (doc.collect !== undefined && (!isObj(doc.collect) || typeof doc.collect.pub !== 'string')) {
     // a form copy with no usable key cannot seal: say so rather than guess
     if (doc.copy === 'form' || doc.copy === 'collector') return { ok: false, err: 'shape', detail: 'This form has lost the key its answers are sealed with. Ask its owner for a fresh copy.' }

@@ -19,10 +19,11 @@
 //      a wrong-typed answer is no answer.
 
 import {
-  HAS_OPTIONS, ITEM_TYPES, MAX_TEXT_ANSWER, OPTION_TYPES, OTHER_ID, OTHER_TYPES, RATING_DEFAULT_MAX, RATING_MAX_MAX, RATING_MIN_MAX, otherKey,
+  HAS_OPTIONS, ITEM_TYPES, MAX_TEXT_ANSWER, isRealDate, OPTION_TYPES, OTHER_ID, OTHER_TYPES, RATING_DEFAULT_MAX, RATING_MAX_MAX, RATING_MIN_MAX, otherKey,
 } from './model.ts'
 import type { Answer, Answers, Cond, FormDoc, Item, MatrixAnswer, ShowIf } from './model.ts'
 import type { ItemScore, Lint, LintCode, Problem, Score } from './contract.ts'
+import { dateRange, minLengthOf, patternMatches, patternUnusable, pickRange } from './rules.ts'
 
 // ───────────────────────────────────────────────────────────────── answers
 
@@ -255,17 +256,8 @@ export function otherText(item: Item, answers: unknown): string | undefined {
 
 // ───────────────────────────────────────────────────────────────── validation
 
-const DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
-
 /** A real calendar date written YYYY-MM-DD (the value of a date input). */
-export function isRealDate(s: string): boolean {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s)
-  if (!m) return false
-  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3])
-  if (y < 1 || mo < 1 || mo > 12 || d < 1) return false
-  const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)
-  return d <= (mo === 2 && leap ? 29 : DAYS[mo - 1])
-}
+export { isRealDate }
 
 const isBlank = (v: unknown): boolean =>
   v === undefined || v === null || (typeof v === 'string' && v.trim() === '') || (Array.isArray(v) && v.length === 0) ||
@@ -319,11 +311,16 @@ function problemOf(item: Item, v: unknown): Problem['code'] | null {
       if (typeof v !== 'string') return item.required ? 'required' : null
       const cap = typeof item.maxLength === 'number' && Number.isInteger(item.maxLength) && item.maxLength > 0
         ? Math.min(item.maxLength, MAX_TEXT_ANSWER) : MAX_TEXT_ANSWER
-      return v.length > cap ? 'tooLong' : null
+      if (v.length > cap) return 'tooLong'
+      // characters as a person counts them: code points, not UTF-16 units
+      const min = minLengthOf(item)
+      if (min !== null && [...v.trim()].length < min) return 'tooShort'
+      return patternMatches(item, v) ? null : 'noMatch'
     }
     case 'number': {
       const n = toNum(v)
       if (!Number.isFinite(n)) return 'notNumber'
+      if (item.integer === true && !Number.isInteger(n)) return 'notInteger'
       if (typeof item.min === 'number' && n < item.min) return 'tooSmall'
       if (typeof item.max === 'number' && n > item.max) return 'tooLarge'
       return null
@@ -334,8 +331,11 @@ function problemOf(item: Item, v: unknown): Problem['code'] | null {
       const { min, max } = scaleRange(item)
       return n < min ? 'tooSmall' : n > max ? 'tooLarge' : null
     }
-    case 'date':
-      return typeof v === 'string' && isRealDate(v.trim()) ? null : 'badDate'
+    case 'date': {
+      if (typeof v !== 'string' || !isRealDate(v.trim())) return 'badDate'
+      const { min, max } = dateRange(item)
+      return min !== null && v.trim() < min ? 'tooEarly' : max !== null && v.trim() > max ? 'tooLate' : null
+    }
     case 'time':
       return typeof v === 'string' && isTime(v.trim()) ? null : 'badTime'
     case 'email':
@@ -362,7 +362,10 @@ function problemOf(item: Item, v: unknown): Problem['code'] | null {
       return typeof v === 'string' && choiceIds(item).has(v) ? null : 'badOption'
     case 'multi': {
       const ids = choiceIds(item)
-      return Array.isArray(v) && v.every((x) => typeof x === 'string' && ids.has(x)) ? null : 'badOption'
+      if (!Array.isArray(v) || !v.every((x) => typeof x === 'string' && ids.has(x))) return 'badOption'
+      const { min, max } = pickRange(item, ids.size)
+      const n = new Set(v).size
+      return min !== null && n < min ? 'tooFew' : max !== null && n > max ? 'tooMany' : null
     }
     default:
       return null
@@ -488,6 +491,7 @@ export function lint(doc: FormDoc): Lint[] {
         if (typeof item.label !== 'string' || !item.label.trim()) say('noLabel', item.id)
         if (HAS_OPTIONS.includes(item.type) && (Array.isArray(item.options) ? item.options.length : 0) < 2) say('fewOptions', item.id)
         if (item.type === 'matrix' && !rowsOf(item).length) say('noRows', item.id)
+        if ((item.type === 'text' || item.type === 'paragraph') && patternUnusable(item)) say('badPattern', item.id)
       }
       conds(item.showIf, item.id, pos)
       pos++

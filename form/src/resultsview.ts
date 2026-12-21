@@ -29,6 +29,7 @@ import { MAX_COLLECTOR_FILE_CHARS } from './collectorfile.ts'
 import { cleanAnswer, hasOther, otherText } from './logic.ts'
 import { ownerKeyLine } from './trust.ts'
 import type { ImportReport, ItemSummary, OptionCount, ResultsFilter, ResultsOpts, Unmount } from './contract.ts'
+import { afterClosing } from './rules.ts'
 
 const TEXTS_SHOWN = 50
 /** A collector file holds thousands of responses and the shell around them;
@@ -680,6 +681,8 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
       const when = Number.isFinite(r.at) ? new Date(r.at).toLocaleString() : t('Unknown time')
       const th = h('th', undefined, when)
       th.scope = 'row'
+      // the time is the respondent's own clock, so this is a claim, and it says so
+      if (afterClosing(doc, r.at)) th.append(h('span', 'fm-res-late', t("After closing (by the respondent's clock, which may be wrong)")))
       tr.append(th)
       for (const q of qs) {
         const td = h('td', undefined, answerText(q, r))

@@ -16,6 +16,7 @@
 
 import { FORMAT, MAX_TEXT_ANSWER, OTHER_ID, type Answers, type FormDoc, type Item, type Page } from '../form/src/model.ts'
 import { visibleIds, cleanAnswers, validate, score, lint, ratingMax, otherText, isTime, isEmail, isWebUrl, isPhone } from '../form/src/logic.ts'
+import { compilePattern, safeShape, patternCap, isClosed, afterClosing, PATTERN_PRESETS } from '../form/src/rules.ts'
 
 let checks = 0, failures = 0
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
@@ -456,6 +457,131 @@ H('new types: lint')
     { ...GRID, id: 'e' }, { ...RANK, id: 'f' },
     { id: 'h', type: 'yesno', label: 'x' }, { id: 'i', type: 'consent', label: '' },
   ])) === 'a:fewOptions b:fewOptions c:noRows d:fewOptions d:noRows i:noLabel', 'fewOptions for a ranking or a grid with under two options; noRows for a grid with none; noLabel for a consent with no statement')
+}
+
+H('validation rules: how many boxes are ticked')
+{
+  const M = (over: Record<string, unknown>) => one([{ id: 'm', type: 'multi', label: 'M', options: opts('a', 'b', 'c', 'd'), ...over }])
+  const two = M({ minPick: 2 })
+  ok(codes(two, { m: ['a'] }) === 'm:tooFew', 'minPick 2: one ticked is tooFew')
+  ok(codes(two, { m: ['a', 'b'] }) === '' && codes(two, { m: ['a', 'b', 'c'] }) === '', 'minPick 2: two or three ticked pass (control)')
+  ok(codes(two, {}) === '', 'a rule does not make an optional question required: nothing ticked passes')
+  ok(codes(M({ minPick: 2, required: true }), {}) === 'm:required', 'required and empty is still `required`, not tooFew')
+  ok(codes(two, { m: ['a', 'a'] }) === 'm:tooFew', 'the same option twice counts once')
+  const most = M({ maxPick: 2 })
+  ok(codes(most, { m: ['a', 'b', 'c'] }) === 'm:tooMany' && codes(most, { m: ['a', 'b'] }) === '', 'maxPick 2: three is tooMany, two passes')
+  const exact = M({ minPick: 2, maxPick: 2 })
+  ok(codes(exact, { m: ['a'] }) === 'm:tooFew' && codes(exact, { m: ['a', 'b', 'c'] }) === 'm:tooMany' && codes(exact, { m: ['c', 'd'] }) === '',
+    'minPick = maxPick asks for exactly that many')
+  ok(codes(M({ minPick: 9 }), { m: ['a', 'b', 'c', 'd'] }) === '' && codes(M({ minPick: 9 }), { m: ['a', 'b', 'c'] }) === 'm:tooFew',
+    'a minimum above what is offered asks for all of them, never the impossible')
+  const oth = one([{ id: 'm', type: 'multi', label: 'M', other: true, options: opts('a', 'b'), minPick: 3 }])
+  ok(codes(oth, { m: ['a', 'b', OTHER_ID], 'm~other': 'x' }) === '' && codes(oth, { m: ['a', 'b'] }) === 'm:tooFew', '"Other" counts as a pick, and as one of the options offered')
+  ok(codes(M({ minPick: 3, maxPick: 2 }), { m: ['a'] }) === '', 'a minimum above the maximum is no rule at all (parseDoc drops both)')
+  ok(codes(M({ minPick: 'two' }), { m: ['a'] }) === '' && codes(M({ minPick: 1.5 }), { m: [] }) === '', 'a non-integer limit is ignored')
+}
+
+H('validation rules: text length and pattern')
+{
+  const T = (over: Record<string, unknown>, type = 'text') => one([{ id: 't', type, label: 'T', ...over } as Item])
+  const short = T({ minLength: 3 })
+  ok(codes(short, { t: 'ab' }) === 't:tooShort' && codes(short, { t: 'abc' }) === '', 'minLength 3: two characters are tooShort, three pass')
+  ok(codes(short, { t: '  ab  ' }) === 't:tooShort', 'spaces around an answer do not count towards its length')
+  ok(codes(short, { t: '😀😀😀' }) === '' && codes(short, { t: '😀😀' }) === 't:tooShort', 'length is counted in characters as a person reads them (code points), not UTF-16 units')
+  ok(codes(T({ minLength: 3 }, 'paragraph'), { t: 'ab' }) === 't:tooShort', 'a paragraph takes minLength too')
+  ok(codes(T({ minLength: 3, maxLength: 4 }), { t: 'abcde' }) === 't:tooLong', 'too long is still tooLong')
+  const digits = T({ pattern: PATTERN_PRESETS.digits })
+  ok(codes(digits, { t: '12345' }) === '' && codes(digits, { t: '12a45' }) === 't:noMatch', 'the Digits preset: digits pass, a letter is noMatch')
+  ok(codes(digits, { t: ' 123 ' }) === '', 'the pattern reads the trimmed answer')
+  ok(codes(digits, { t: '123\nabc' }) === 't:noMatch' && codes(T({ pattern: 'a' }), { t: 'xax' }) === 't:noMatch', 'the pattern must match the WHOLE answer, not a part of it')
+  const letters = T({ pattern: PATTERN_PRESETS.letters })
+  ok(codes(letters, { t: 'Ünïcødé日本' }) === '' && codes(letters, { t: 'abc1' }) === 't:noMatch', 'the Letters preset is Unicode-aware (\\p{L} with the u flag)')
+  ok(codes(T({ pattern: PATTERN_PRESETS.alnum }), { t: 'Zürich2026' }) === '' && codes(T({ pattern: PATTERN_PRESETS.alnum }), { t: 'a-b' }) === 't:noMatch', 'the Letters and digits preset')
+  ok(codes(T({ pattern: '[A-Z]{2}[0-9]{4}', patternHint: 'Like AB1234' }), { t: 'AB1234' }) === '' && codes(T({ pattern: '[A-Z]{2}[0-9]{4}' }), { t: 'AB123' }) === 't:noMatch', 'a custom pattern')
+  ok(codes(T({ pattern: 'a)|(b' }), { t: 'abcdef' }) === '', 'a pattern that would escape its anchoring wrapper is not used')
+  ok(codes(T({ pattern: '([a-' }), { t: 'anything' }) === '' && compilePattern('([a-') === null, 'an invalid pattern is ignored at fill time')
+  ok(codes(T({ pattern: 1234 }), { t: 'x' }) === '', 'a pattern that is not text is ignored')
+  ok(codes(T({ pattern: '\\d+' }), { t: '' }) === '', 'an empty answer to an optional question is never matched')
+  const evil = T({ pattern: '(a+)+b' })
+  const t0 = Date.now()
+  ok(codes(evil, { t: 'a'.repeat(5000) }) === '' && Date.now() - t0 < 200, `a catastrophic-backtracking pattern ((a+)+b) is refused, not run: 5000 characters answered in ${Date.now() - t0} ms`)
+  for (const p of ['(a|aa)*c', '(?:x(a|b))+', '(a*)*', '(\\d+){2,}', '(a)\\1', '(?<n>a)\\k<n>']) ok(compilePattern(p) === null, `unsafe shape refused: ${p}`)
+  for (const p of ['[A-Z]{2}[0-9]{4}', '(\\+\\d{1,3} )?\\d+', '(abc)+', '(\\d{3}-){2}\\d{4}', '[(|)]+', '\\p{Lu}\\p{Ll}*', '[^\\]]+']) ok(compilePattern(p) !== null, `safe shape kept: ${p}`)
+  ok(!safeShape('(a') && !safeShape('a)') && !safeShape('[a') && !safeShape('a\\'), 'unbalanced parentheses, an open class or a trailing backslash are refused')
+  // the length cap: a pattern is never run on more than MAX_TEXT_ANSWER characters
+  const huge = 'a'.repeat(MAX_TEXT_ANSWER + 1)
+  ok(codes(T({ pattern: '[0-9]+' }), { t: huge }) === 't:tooLong', 'past the length cap the answer is tooLong and the pattern is not run')
+  const t1 = Date.now()
+  ok(codes(T({ pattern: '[a-z]+' }), { t: 'a'.repeat(MAX_TEXT_ANSWER) }) === '' && Date.now() - t1 < 200, `a safe pattern on an answer at the cap stays fast (${Date.now() - t1} ms)`)
+  ok(compilePattern('x'.repeat(201)) === null, 'a pattern longer than 200 characters is not used')
+  // polynomial backtracking: a run of unbounded repeats is only run on as long an answer as its shape can read in good time
+  for (const [p, mk] of [
+    ['\\d*\\d*\\d*\\d*\\d*\\d*x', (n: number) => '1'.repeat(n)],
+    ['.*.*.*.*.*.*.*', (n: number) => 'a'.repeat(n) + '\nb'],
+    ['\\w+\\w+\\w+y', (n: number) => 'a'.repeat(n)],
+  ] as Array<[string, (n: number) => string]>) {
+    const cap = patternCap(p)
+    ok(cap >= 32 && cap < 1000, `${p}: its shape caps the answers it reads (${cap} characters)`)
+    const t2 = Date.now()
+    const atCap = codes(T({ pattern: p }), { t: mk(cap - 2) })
+    const tAt = Date.now() - t2
+    ok(atCap === 't:noMatch' && tAt < 1500, `${p}: an answer at its cap is still checked (noMatch) in ${tAt} ms`)
+    const t3 = Date.now()
+    const past = codes(T({ pattern: p }), { t: mk(MAX_TEXT_ANSWER - 10) })
+    ok(past === '' && Date.now() - t3 < 200, `${p}: an answer past its cap is not run (${Date.now() - t3} ms; without the cap this hangs the page)`)
+  }
+  for (const p of ['(?:a{1,40}){1,40}', '(a?){26}a{26}', '(a|b){3}', 'a{1,1000}a{1,1000}a{1,1000}', '\\d*\\d*\\d*\\d*\\d*\\d*\\d*\\d*x']) ok(compilePattern(p) === null, `a shape that backtracks too much even on short answers is refused: ${p}`)
+  ok(patternCap('[0-9]+') === MAX_TEXT_ANSWER && patternCap('[^@\\s]+@[^@\\s]+\\.[^@\\s]+') > 254, 'one repeat reads up to the length cap; an e-mail-like shape reads any real address')
+  // the presets work in any alphabet
+  ok(codes(T({ pattern: PATTERN_PRESETS.letters }), { t: 'हिन्दी' }) === '' && codes(T({ pattern: PATTERN_PRESETS.letters }), { t: 'كَتَبَ' }) === '',
+    'Letters only accepts letters with their marks (Devanagari vowel signs, Arabic harakat)')
+  ok(codes(T({ pattern: PATTERN_PRESETS.digits }), { t: '٢٠٢٦' }) === '' && codes(T({ pattern: PATTERN_PRESETS.digits }), { t: '½' }) === 't:noMatch',
+    'Digits only accepts any script\'s digits, not other numerals')
+  ok(codes(T({ pattern: PATTERN_PRESETS.alnum }), { t: 'नमस्ते२०' }) === '', 'Letters and digits works in any alphabet')
+}
+
+H('validation rules: whole numbers and dates')
+{
+  const N = one([{ id: 'n', type: 'number', label: 'N', integer: true }])
+  ok(codes(N, { n: 2.5 }) === 'n:notInteger' && codes(N, { n: 3 }) === '' && codes(N, { n: '4' }) === '', 'integer: 2.5 is notInteger, 3 and "4" pass')
+  ok(codes(one([{ id: 'n', type: 'number', label: 'N' }]), { n: 2.5 }) === '', 'without integer a fraction passes (control)')
+  ok(codes(one([{ id: 'n', type: 'number', label: 'N', integer: true, min: 1 }]), { n: 0.5 }) === 'n:notInteger', 'notInteger is said before the range')
+  const D = one([{ id: 'd', type: 'date', label: 'D', minDate: '2026-01-10', maxDate: '2026-01-20' }])
+  ok(codes(D, { d: '2026-01-09' }) === 'd:tooEarly' && codes(D, { d: '2026-01-21' }) === 'd:tooLate', 'before minDate is tooEarly, after maxDate tooLate')
+  ok(codes(D, { d: '2026-01-10' }) === '' && codes(D, { d: '2026-01-20' }) === '' && codes(D, { d: '2026-01-15' }) === '', 'both ends are inclusive')
+  ok(codes(D, { d: '2026-02-30' }) === 'd:badDate', 'a date that does not exist is still badDate')
+  ok(codes(one([{ id: 'd', type: 'date', label: 'D', minDate: '2026-02-30' }]), { d: '2000-01-01' }) === '', 'an unreal bound is ignored')
+  ok(codes(one([{ id: 'd', type: 'date', label: 'D', minDate: '2026-03-01', maxDate: '2026-01-01' }]), { d: '2026-02-01' }) === '', 'a minimum after the maximum is no rule at all')
+}
+
+H('validation rules: a hidden question\'s rules do not apply')
+{
+  const d = one([
+    { id: 'go', type: 'yesno', label: 'Go' },
+    { id: 'm', type: 'multi', label: 'M', options: opts('a', 'b'), minPick: 2, showIf: { all: [{ q: 'go', op: 'is', v: 'yes' }] } },
+  ])
+  ok(codes(d, { go: 'no', m: ['a'] }) === '' && codes(d, { go: 'yes', m: ['a'] }) === 'm:tooFew', 'a rule on a hidden question is not checked; shown, it is')
+}
+
+H('validation rules: lint')
+{
+  const tags = (d: FormDoc) => lint(d).map((l) => `${l.item ?? '-'}:${l.code}`).join(' ')
+  ok(tags(one([
+    { id: 'a', type: 'text', label: 'x', pattern: '([a-' },
+    { id: 'b', type: 'paragraph', label: 'x', pattern: '(a+)+$' },
+    { id: 'c', type: 'text', label: 'x', pattern: '[0-9]+' },
+    { id: 'e', type: 'number', label: 'x', pattern: '([a-' },
+  ])) === 'a:badPattern b:badPattern', 'an invalid or unsafe pattern on a text or paragraph is linted badPattern; a good one, or one on another type, is not')
+}
+
+H('closing: the switch, the time, and the respondent\'s clock')
+{
+  const at = Date.parse('2026-12-24T12:00:00Z')
+  ok(!isClosed(one([]), at) && isClosed(one([], { settings: { closed: true } }), at), 'closed: true closes; no settings is open')
+  const timed = one([], { settings: { closesAt: '2026-12-24T12:00:00.000Z' } })
+  ok(!isClosed(timed, at - 1) && isClosed(timed, at) && isClosed(timed, at + 1), 'closesAt closes at that instant and after it')
+  ok(!isClosed(one([], { settings: { closesAt: 'soon' } }), at) && !isClosed(one([], { settings: { closed: 'yes' } }), at), 'an unreadable time or a non-boolean switch does not close')
+  ok(afterClosing(timed, at + 60_000) && !afterClosing(timed, at - 60_000) && !afterClosing(one([]), at), 'a response timed after closesAt is marked; before, or with no closing time, it is not')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)
