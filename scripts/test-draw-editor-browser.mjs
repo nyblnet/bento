@@ -2917,8 +2917,8 @@ try {
         dup: [...document.querySelectorAll('.d-keysheet-row')].find((r) => r.querySelector('.d-keysheet-name').textContent === 'Duplicate')?.querySelector('.d-keys').textContent,
         groups: [...document.querySelectorAll('.d-keysheet-group h3')].map((h) => h.textContent),
       }))
-      ok(sheet.title === 'Keyboard shortcuts' && sheet.rows === sheet.keyed + 11 && sheet.dup === 'CtrlD' && sheet.groups.join() === 'Tools,Edit,Connectors,Arrange,View,File,Help',
-        `? opens the sheet: every command with keys and eleven gestures, by group (${JSON.stringify(sheet)})`)
+      ok(sheet.title === 'Keyboard shortcuts' && sheet.rows === sheet.keyed + 14 && sheet.dup === 'CtrlD' && sheet.groups.join() === 'Tools,Edit,Connectors,Arrange,View,File,Help',
+        `? opens the sheet: every command with keys and fourteen gestures (integration: quick-connect's two and the mind map's), by group (${JSON.stringify(sheet)})`)
       await p.keyboard.type('ctrl shift l')
       const found = await p.evaluate(() => [...document.querySelectorAll('.d-keysheet-row .d-keysheet-name')].map((n) => n.textContent))
       ok(JSON.stringify(found) === '["Lock or unlock"]', `its field finds a row by its keys (${JSON.stringify(found)})`)
@@ -3359,7 +3359,7 @@ try {
       }
     })
     ok(more.bottom <= more.vh && more.scrolls, `the More menu ends inside a 500 px window and scrolls (bottom ${Math.round(more.bottom)} of ${more.vh})`)
-    ok(JSON.stringify(more.sections) === JSON.stringify(['file', 'import', 'export', 'view', 'help']) && more.loose === 0 && more.named,
+    ok(JSON.stringify(more.sections) === JSON.stringify(['file', 'insert', 'import', 'export', 'arrange', 'view', 'help'])  /* integration: every branch's rows */ && more.loose === 0 && more.named,
       `its rows are in named sections, in order (${JSON.stringify(more.sections)}, ${more.loose} outside one)`)
     await p.keyboard.press('ArrowUp') // from no row: the last
     await frames(p)
@@ -3390,7 +3390,7 @@ try {
     await p.click('.d-bar [aria-label="More"]')
     const hints = await p.evaluate(() => [...document.querySelectorAll('.bkm-open .d-more-key')].map((k) => k.textContent))
     const labels = await p.evaluate(() => [...document.querySelectorAll('[aria-label], [title]')].flatMap((n) => [n.getAttribute('aria-label'), n.getAttribute('title')]).filter(Boolean))
-    ok(JSON.stringify(hints) === JSON.stringify(['Ctrl+Shift+S', 'Ctrl+K', '?']) && !/[⌘⇧]/.test(more.text) && !/\(⌘/.test(more.text),
+    ok(JSON.stringify(hints) === JSON.stringify(['Ctrl+Shift+S', 'Alt+L', 'Shift+Alt+L', 'Shift+C', 'Shift+C', 'Shift+L', 'F5', 'Ctrl+F', 'Shift+Alt+M', 'Ctrl+K', '?'])  /* integration: every branch's keyed rows */ && !/[⌘⇧]/.test(more.text) && !/\(⌘/.test(more.text),
       `the More menu shows keys at the end of a row, as the right-click menu does (${JSON.stringify(hints)})`)
     ok(labels.every((l) => !/[⌘⇧]/.test(l)) && labels.includes('Undo (Ctrl+Z)'), `no name or tooltip says ⌘ off a Mac; Undo says Ctrl+Z (${JSON.stringify(labels.filter((l) => /[⌘⇧]|Ctrl/.test(l)))})`)
     await p.keyboard.press('Escape')
@@ -4818,13 +4818,14 @@ try {
       ok(notes.length === 3 && nb.every((b) => b && !lap(b, db) && !lap(b, kb)), `pasted lines become notes beside the drawing and the picture, on neither (${notes.length} notes)`)
 
       // the bar for a picture offers what shows on a picture: no fill, no text without a caption
+      // (integration: wider than a phone that bar is draw-format-panel's Format panel)
       const barFor = async (ids) => {
         await p.evaluate((ids) => window.bento.select(ids), ids)
         await frames(p)
         return p.evaluate(() => {
-          const props = document.querySelector('.d-props')
+          const props = document.querySelector('.d-format')
           const named = (re) => [...props.querySelectorAll('[aria-label]')].some((n) => re.test(n.getAttribute('aria-label')))
-          return { shown: !props.hidden, fill: named(/^Fill/), line: named(/^Line/), text: named(/^(Smaller text|Larger text|Bold|Text alignment)$/), turn: named(/^Turn/) }
+          return { shown: props.checkVisibility(), fill: named(/^Fill/), line: named(/^Line/), text: named(/^(Smaller text|Larger text|Bold|Text alignment)$/), turn: named(/^Turn/) }
         })
       }
       const lone = await barFor([lastPic])
@@ -4834,7 +4835,7 @@ try {
       ok(captioned.text && !captioned.fill, `with a caption, its text can be styled; still no fill (${JSON.stringify(captioned)})`)
       const mixed = await barFor([lastPic, diagram])
       const fillWas = await p.evaluate((id) => window.bento.store.page.shapes.find((s) => s.id === id).fill, lastPic)
-      await p.locator('.d-props [aria-label="Fill: Blue"], .d-props [aria-label^="Fill: "]:not([aria-label="Fill: None"])').first().click()
+      await p.locator('.d-format [aria-label="Fill: Blue"], .d-format [aria-label^="Fill: "]:not([aria-label="Fill: None"])').first().click()
       await frames(p)
       const filled = await p.evaluate(([pid, did]) => { const g = (id) => window.bento.store.page.shapes.find((s) => s.id === id); return { pic: g(pid).fill, dg: g(did).fill } }, [lastPic, diagram])
       ok(mixed.fill && filled.pic === fillWas && typeof filled.dg === 'string', `a fill picked with a shape beside it colours the shape, never the picture (${JSON.stringify({ mixed, filled })})`)

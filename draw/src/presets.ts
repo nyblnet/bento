@@ -70,10 +70,11 @@ export function applySize(it: Item, p: SizePreset): void {
 
 /** Kinds a fill style is offered for: ones with an inside to paint. A sticky
  *  note is its colour, free text has no inside, a frame holds other things. */
-export const takesFill = (it: Item): boolean => it.kind !== 'edge' && !['sticky', 'text', 'frame'].includes(it.kind)
+// (integration) nor a picture (draw-images: it covers its inside) or a stroke (draw-ink: all line)
+export const takesFill = (it: Item): boolean => it.kind !== 'edge' && !['sticky', 'text', 'frame', 'image', 'ink'].includes(it.kind)
 
 /** Kinds the Sketch look is offered for: anything with a line. */
-export const takesSketch = (it: Item): boolean => !['sticky', 'text'].includes(it.kind)
+export const takesSketch = (it: Item): boolean => !['sticky', 'text', 'image', 'ink'].includes(it.kind)
 
 /** The fill style an item shows. The fill colour wins over a solid or half
  *  style (kinds.ts filled): a shape with no fill colour shows "none". */

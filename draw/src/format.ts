@@ -246,8 +246,11 @@ export function createFormat(deps: FormatDeps): Format {
     }
     input.addEventListener('change', () => { const v = read(); if (v === null) show(value); else commit(v) })
     input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { input.blur(); return }
-      if (e.key === 'Escape') { show(value); input.blur(); return }
+      // (integration) the key is the field's: once it blurs, the focus is on
+      // <body>, where draw-commands' forward() would hand it to the canvas
+      // (Enter would open the label, Escape drop the selection)
+      if (e.key === 'Enter') { e.preventDefault(); input.blur(); return }
+      if (e.key === 'Escape') { e.preventDefault(); show(value); input.blur(); return }
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         e.preventDefault()
         const v = clampV((read() ?? value ?? 0) + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1))
@@ -330,7 +333,7 @@ export function createFormat(deps: FormatDeps): Format {
       name.dir = 'auto'
       name.setAttribute('aria-label', t('Page name'))
       name.addEventListener('change', () => { const v = name.value.trim(); if (v && v !== page.name) deps.renamePage(v) })
-      name.addEventListener('keydown', (e) => { if (e.key === 'Enter') name.blur() })
+      name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); name.blur() } })
       b.append(row(t('Name'), name))
       const bg = page.bg ?? PAPER
       const paper = (v: string): void => {
@@ -392,14 +395,18 @@ export function createFormat(deps: FormatDeps): Format {
     )
     a.append(bar)
 
-    // FILL: shapes only
-    if (shapes.length) {
+    // FILL: shapes only. (integration) A picture covers its fill (draw-images)
+    // and a stroke is all line (draw-ink): neither is offered one
+    const unfillable = (it: Item): boolean => it.kind === 'image' || it.kind === 'ink'
+    const filled = shapes.filter((s) => !unfillable(s))
+    const fillable = (it: Item): boolean => isShape(it) && !unfillable(it)
+    if (filled.length) {
       const f = section('fill', t('Fill'))
-      const stickies = shapes.every((s) => s.kind === 'sticky')
+      const stickies = filled.every((s) => s.kind === 'sticky')
       const list: Array<[string, string]> = stickies ? STICKY_COLORS.map((c) => [c.fill, c.name]) : FILLS
-      const cur = agreed(shapes, (s) => lookOf(s).fill.toLowerCase()) ?? ''
-      f.append(swatches(t('Fill'), list, cur, false, (v) => canvas.setProps({ fill: v }, onlyShapes),
-        (v, key) => canvas.setProps({ fill: v }, onlyShapes, key)))
+      const cur = agreed(filled, (s) => lookOf(s).fill.toLowerCase()) ?? ''
+      f.append(swatches(t('Fill'), list, cur, false, (v) => canvas.setProps({ fill: v }, fillable),
+        (v, key) => canvas.setProps({ fill: v }, fillable, key)))
     }
 
     // LINE: colour, pattern and weight
@@ -443,7 +450,9 @@ export function createFormat(deps: FormatDeps): Format {
       }
     }
 
-    // TEXT: size, weight, alignment, colour
+    // TEXT: size, weight, alignment, colour; (integration) a picture's words
+    // are a caption it may not have, and a stroke has none
+    if (!items.some((it) => !unfillable(it) || !!it.text?.trim())) return
     const x = section('text', t('Text'))
     const sizeRow = el('div', 'd-fline')
     const size = agreed(items, (it) => lookOf(it).size)
