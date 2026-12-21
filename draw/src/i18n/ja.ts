@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "What they do": "行動",
   "A team as a tree: who leads, and who reports to whom.": "チームをツリーで：誰が率い、誰が誰に報告するか。",
   "Actions": "アクション",
   "Analyst": "アナリスト",

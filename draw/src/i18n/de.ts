@@ -11,9 +11,10 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "What they do": "Handlungen",
   "A team as a tree: who leads, and who reports to whom.": "Ein Team als Baum: wer leitet und wer wem berichtet.",
   "Actions": "Maßnahmen",
-  "Analyst": "Analyse",
+  "Analyst": "Analyst:in",
   "App server": "App-Server",
   "Asks how to share": "Fragt, wie man teilt",
   "Book the room": "Raum buchen",
@@ -27,7 +28,7 @@ export const de: Catalog = {
   "Customer": "Kunde",
   "Database diagram": "Datenbankdiagramm",
   "Design lead": "Leitung Design",
-  "Designer": "Design",
+  "Designer": "Designer:in",
   "Diagrams and a whiteboard, in one file": "Diagramme und ein Whiteboard, in einer Datei",
   "Director": "Leitung",
   "Discover": "Entdecken",
@@ -35,7 +36,7 @@ export const de: Catalog = {
   "Double-click the paper for a sticky note. Paste a list: one note per line. More › Templates… has ready-made boards.": "Doppelklicken Sie auf das Papier für eine Haftnotiz. Fügen Sie eine Liste ein: eine Notiz pro Zeile. Mehr › Vorlagen… hat fertige Boards.",
   "Draft the slides": "Folien entwerfen",
   "End": "Ende",
-  "Engineer": "Entwicklung",
+  "Engineer": "Entwickler:in",
   "Engineering lead": "Leitung Entwicklung",
   "Feeling": "Gefühl",
   "File storage": "Dateispeicher",

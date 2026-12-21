@@ -15,7 +15,8 @@
 //      behind everything.
 //   4. FRESH IDS, FIXED LAYOUT. Two builds share no id and are otherwise the
 //      same; every connector routes, the same way twice.
-//   5. THE READER'S LANGUAGE. Built in German, the words are German.
+//   5. THE READER'S LANGUAGE. Built in German, the words are German; in
+//      every language, a word with two meanings has two translations.
 //   6. SMALL. What all of them build together is bounded.
 //   7. THUMBNAILS. Each is drawn by svg.ts without throwing, and holds no
 //      script, handler or address, even from hostile words and colours.
@@ -35,6 +36,7 @@ import { estimate, safeColor } from '../draw/src/svg.ts'
 import { routerFor } from '../draw/src/scene.ts'
 import { Store } from '../draw/src/store.ts'
 import { setLocale } from '../draw/src/i18n.ts'
+import { PACKED_LOCALES } from '../draw/src/i18n/packed.ts'
 
 let checks = 0, failures = 0
 const ok = (c: unknown, m: string): void => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
@@ -129,6 +131,21 @@ H('5. the reader\'s language')
   ok(retro.includes('Lief gut') && retro.includes('Maßnahmen') && !retro.includes('Went well'), `built in German, the retrospective is in German (${retro.slice(0, 3).join(', ')})`)
   ok(flow.includes('ja') && flow.includes('nein') && flow.includes('Start'), `and so are a flowchart's connector labels (${flow.join(', ')})`)
   ok(en.includes('Went well'), 'built again in English, it is in English')
+  // one English word, two meanings, one translation: the journey's row of
+  // what the person does once borrowed the kanban's "Doing" column, and read
+  // "in progress" in every language
+  const clash: string[] = []
+  for (const loc of ['en', ...PACKED_LOCALES]) {
+    setLocale(loc)
+    const row = buildTemplate(TEMPLATES.find((x) => x.id === 'journey')!).find((i) => isShape(i) && i.kind === 'text')?.text
+    const column = buildTemplate(TEMPLATES.find((x) => x.id === 'kanban')!).find((i) => isShape(i) && i.kind === 'frame' && i.x > 0 && i.x < 400)?.text
+    if (!row || row === column) clash.push(`${loc} ${row}`)
+  }
+  setLocale('de')
+  const people = buildTemplate(TEMPLATES.find((x) => x.id === 'org')!).map((i) => i.text).filter(Boolean).slice(4)
+  setLocale('en')
+  ok(!clash.length, `in every language the journey's "what they do" row is not the kanban's "Doing" column (${clash.join(', ')})`)
+  ok(people.join() === 'Designer:in,Entwickler:in,Entwickler:in,Analyst:in', `the org chart's people are people in German, not departments (${people.join(', ')})`)
 }
 
 H('6. small')

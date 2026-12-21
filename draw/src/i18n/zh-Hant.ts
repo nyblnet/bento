@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "What they do": "行為",
   "A team as a tree: who leads, and who reports to whom.": "以樹狀呈現團隊：誰來領導，誰向誰匯報。",
   "Actions": "行動",
   "Analyst": "分析師",

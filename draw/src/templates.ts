@@ -137,7 +137,9 @@ export const TEMPLATES: readonly Template[] = [
   {
     id: 'journey', name: msg('User journey'), blurb: msg('Stages across the top; what the person does, and how they feel.'),
     build(k) {
-      k.s('text', -160, 116, 136, 40, t('Doing'), BOLD)
+      // its own words, not the kanban's 'Doing' column: in most languages that
+      // one reads "in progress", and this row is what the person does
+      k.s('text', -160, 116, 136, 40, t('What they do'), BOLD)
       k.s('text', -160, 280, 136, 40, t('Feeling'), BOLD)
       const stages = [t('Discover'), t('Sign up'), t('First use'), t('Get help'), t('Come back')]
       const doing = [t('Hears about it from a friend'), t('Makes an account'), t('Makes a first drawing'), t('Asks how to share'), t('Opens it again next week')]
