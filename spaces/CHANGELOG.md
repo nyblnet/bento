@@ -14,6 +14,34 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
 
 ## [Unreleased]
 
+- **Diagrams, written in Mermaid and drawn in the page.** Insert ▸ Diagram (or
+  `/diagram`, or ```` ```mermaid ```` and a space) adds a flowchart. Click it to
+  edit its Mermaid source in a monospace box above the drawing, which redraws a
+  moment after you stop typing; press Escape or Done, or click away, to close
+  it. A half-typed line never blanks the picture: the last drawing that worked
+  stays, dimmed, and the line that could not be read is named under the
+  source. The reading view, print and a sealed copy show only the drawing, in
+  the reader's light or dark theme and the page's design; colours set in the
+  source (`style A fill:#…`) are kept, with label ink chosen to read on them.
+
+  Flowcharts are what is drawn — `flowchart`/`graph` in any direction, the
+  node shapes, edge labels, dotted and thick links, subgraphs and `style`
+  colours. Another kind of Mermaid diagram (a sequence diagram, a pie) is kept
+  exactly as written and shown as its source with a note, never as a broken
+  picture.
+
+  **The source is the block's text**, so two people typing into one diagram at
+  once merge like two people typing in one paragraph, and one typing run is
+  one undo. **A Markdown export writes it as a ```` ```mermaid ```` fence**,
+  which GitHub and Obsidian draw, and importing one brings it back as a
+  diagram. **Exported to a bento/slides deck, a diagram is real slides
+  shapes, text and connectors** — every node can be moved and restyled there,
+  and the arrows stay attached — rather than a picture of a diagram.
+
+  **Older builds lose nothing.** A build that predates diagrams shows the
+  source as text, one statement to a line, and saves the block back unchanged
+  — checked against a build of the previous main, not asserted.
+
 - **A timeline and a workload chart, as view layouts.** The one layout control
   cycles through two more shapes. `gantt` draws a bar per page from its start
   date to its due date, with today marked and overdue work outlined; `workload`

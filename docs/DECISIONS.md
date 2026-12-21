@@ -18677,3 +18677,29 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/spaces: the `diagram` block — Mermaid source in `html`, one escaped line per `<br>`
+
+- **A new block type, `diagram`** (spaces/src/blocks.ts, `diagram/`, `diagramedit.ts`). Its Mermaid source is the
+  block's `html`, so the kernel CRDT merges two people's typing in it as text (SPACES_SHAPE's `text` is `html`);
+  a separate field would have been a last-writer-wins register. This settles the reserved row in
+  docs/spaces-agents.md ("```mermaid … is a `code` block with `lang: "mermaid"` today"): a ```` ```mermaid ````
+  fence now imports as a `diagram` block, and a diagram exports as that fence. A `code` block that already has
+  `lang: "mermaid"` stays a code block; only new imports change.
+- **The stored form is each source line escaped (`&`, `<`, `>`) and the lines joined with `<br>`**, not a raw `\n`
+  as a code block has. Why: a build without the type renders an unknown block's html inline (render.ts
+  `default:`), where `\n` collapses to a space and a whole flowchart became one run-on line. `<br>` is in every
+  build's inline allowlist, so an older build shows the source one statement to a line and saves the block back
+  byte for byte — checked by splicing a diagram space into a build of the previous main, and held by
+  scripts/test-spaces-diagram.ts (load → save) and scripts/test-spaces-diagram-browser.mjs (an unknown type
+  holding a diagram's html renders three line boxes and re-serializes unchanged). A literal `<br>` in the source
+  (Mermaid's label break) is text, stored `&lt;br&gt;`. Readers are lenient: a raw `\n` is a line break and any
+  other tag is dropped with its text kept (diagram/source.ts). Agents writing `html` by hand should follow the
+  stored form.
+- **Drawn as an inline svg built with createElementNS from mermaid.ts's elements** — the same shapes, text and
+  connectors a page sends to a bento/slides deck, so the page and the deck cannot disagree. On the page each
+  connector end is pulled from the node's bounding box onto its outline (diamond, circle, hexagon…); the deck keeps
+  mermaid.ts's box ends, which slides re-routes on its first edit. Owner: spaces. The kernel need (a shape-aware
+  `borderPoint`) is unchanged from the 2026-10-09 entry.
+- **Only flowcharts draw.** Another Mermaid kind is kept verbatim and shown as its source with a note; a deck
+  carries it as monospace text with the `diagram-source` note.
