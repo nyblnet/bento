@@ -18677,3 +18677,26 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/mail: one live region, a list with one tab stop, arrows are the calendar's day cursor (unreleased)
+
+- **One live region.** Everything mail says to a screen reader without moving focus goes through
+  `announce()` (`mail/src/announce.ts`), one polite visually hidden region. The toast is drawn for the eye and
+  is NOT a live region: `ctx.toast()` hands its text to `announce()`, so a toast is read once. Actions with no
+  toast (star, mark unread, labels, delete for good) announce directly. Do not give a toast, a menu or any
+  other element role=status or aria-live for the same news (an undo button on the toast is fine: it is not a
+  live region).
+- **The conversation list is a listbox with a roving tabindex.** One option is in the Tab order (the cursor
+  row); aria-selected follows the cursor, aria-current marks the open conversation; every option carries
+  aria-posinset/aria-setsize of the whole list because it is drawn in windows. The row's star is out of the Tab
+  order (`s` stars). A multiselect must keep a single tab stop (aria-multiselectable, selection in
+  aria-selected), not one per row.
+- **In the calendar's month and week views, the arrows move a day cursor; PageUp/PageDown change the period.**
+  ← and → no longer step the period there (they still do in the agenda, which has no grid). Month is
+  role=grid of gridcells named "Monday 21 December, 3 events"; the event chips over it are mouse-only
+  (aria-hidden, tabindex -1) and Enter on a day lists them as real buttons. The sidebar's mini month is
+  mouse-only for the same reason. Keys: do not bind Home, End, PageUp or PageDown to anything else in the
+  calendar view.
+- **Enter and Space on a focused button outside the lists belong to that button** (views.ts' global keydown
+  returns before any single-key command). Commands bound to Enter (`mail.open`) run only from the list or the
+  page.

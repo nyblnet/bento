@@ -1,0 +1,32 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   bento/mail — what assistive technology and motion preferences need, in one
+   place: the live region (announce.ts), and no movement for a viewer who
+   asked the system for less. */
+
+/* the live region: in the accessibility tree, not on screen */
+.m-live {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+
+/* the keyboard cursor in the calendar grid (calview.ts) */
+.cal-mcell:focus-visible, .cal-wk-day:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+
+/* REDUCED MOTION. Every transition and animation in mail, whichever sheet it
+   is written in (styles.css, mailview.css, calview.css, invite.css), ends at
+   once. Zero, not a hair above it: nothing waits on a transitionend. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* the week view's day headings are a one-row grid; the row only groups them,
+   the heading's own grid still lays them out */
+.cal-wk-hrow { display: contents; }

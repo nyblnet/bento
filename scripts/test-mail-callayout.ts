@@ -24,6 +24,10 @@
 //   4. AN EDIT LANDS WHERE IT WAS AIMED. "This event" is an override or an
 //      exclusion, "all events" moves the series on its wall clock, and an
 //      event with attendees bumps its sequence when its time changes.
+//
+//   5. THE KEYBOARD'S DAY CURSOR (cal-a11y.ts). Where each key takes it, when
+//      a step leaves the drawn period, and what a day cell is called; the
+//      browser half is in test-mail-a11y-browser.mjs.
 
 import assert from 'node:assert';
 import {
@@ -36,6 +40,7 @@ import {
 } from '../mail/src/cal-edit.ts';
 import { expand, instantToWall, zonedToInstant, type CalEvent } from '../mail/src/ical.ts';
 import { starterEvents } from '../mail/src/calstarter.ts';
+import { countByDay, cursorStep, dayInView, dayLabel } from '../mail/src/cal-a11y.ts';
 
 let checks = 0, failures = 0;
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`); } else console.log(`  ok    ${m}`); };
@@ -374,6 +379,27 @@ H('the starter calendar');
   const nz = starterEvents(U('2026-12-03T10:30'), 'Pacific/Auckland');
   eq(nz.find((e) => e.title === 'Lunch with Sam')?.start, '2026-12-03T12:30', '"today" is the viewer\'s today (23:30 on the 3rd in Auckland)');
   eq(starterEvents(U('2026-12-03T11:30'), 'Pacific/Auckland').find((e) => e.title === 'Lunch with Sam')?.start, '2026-12-04T12:30', 'and an hour later it is their tomorrow');
+}
+
+H('the keyboard\'s day cursor (cal-a11y.ts)');
+{
+  const d = (s: string) => dayOfWall(s);
+  const mon = d('2026-12-21');
+  eq(cursorStep('ArrowRight', 'month', mon, mon, 7), d('2026-12-22'), '→ is the next day');
+  eq(cursorStep('ArrowDown', 'month', mon, mon, 7), d('2026-12-28'), '↓ in month is a week on');
+  eq(cursorStep('ArrowDown', 'week', mon, mon, 7), null, '↓ in week is not a day step: it walks the day\'s events');
+  eq(cursorStep('End', 'month', d('2026-12-23'), mon, 7), d('2026-12-27'), 'End is the last day of the week');
+  eq(cursorStep('End', 'week', d('2026-12-23'), d('2026-12-23'), 3), d('2026-12-25'), 'and of the drawn span when the week view shows fewer days');
+  eq(cursorStep('PageDown', 'month', d('2027-01-31'), d('2027-01-25'), 7), d('2027-02-28'), 'PageDown keeps the date, or the month\'s last day when it has no such date');
+  eq(cursorStep('PageUp', 'week', mon, mon, 7), d('2026-12-14'), 'PageUp in week is a week back');
+  eq(cursorStep('ArrowLeft', 'agenda', mon, mon, 7), null, 'the agenda has no day cursor');
+  ok(dayInView(d('2026-12-31'), 'month', mon, mon, 7) && !dayInView(d('2027-01-01'), 'month', mon, mon, 7), 'month draws its own month: the next month\'s first is a step off it');
+  ok(dayInView(d('2026-12-27'), 'week', mon, mon, 7) && !dayInView(d('2026-12-28'), 'week', mon, mon, 7), 'week draws its span');
+  eq(countByDay([{ startDay: mon - 2, endDay: mon }, { startDay: mon, endDay: mon }, { startDay: mon + 6, endDay: mon + 9 }], mon, 7), [2, 0, 0, 0, 0, 0, 1],
+    'an event is counted on every drawn day it covers, and only those');
+  eq(dayLabel('Monday 21 December', 2, true), 'Monday 21 December, today, 2 events', 'a cell\'s name: the date, today, the count');
+  eq(dayLabel('Tuesday 22 December', 1, false), 'Tuesday 22 December, 1 event', 'one event');
+  eq(dayLabel('Wednesday 23 December', 0, false), 'Wednesday 23 December, no events', 'none');
 }
 
 const elapsed = Date.now() - T0;
