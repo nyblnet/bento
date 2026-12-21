@@ -36,6 +36,7 @@ import { ICONS, type IconName } from './icons'
 import { applyDesign, resolvePageDesign, type Resolved } from './designs.ts'
 import { renderCanvasHead, placeCard } from './canvas.ts'
 import { viewEmbed, anchorOf } from './embed.ts'
+import { blockPreview } from './blockrefs.ts'
 import { markRefs, notesOnPage, noteOf, noteId, refId, type PageNotes } from './footnotes.ts'
 import { renderChartBlock } from './charts.ts'
 
@@ -768,7 +769,22 @@ function renderEmbed(el: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpts
   const head = document.createElement(view.page ? 'a' : 'div')
   head.className = 'sp-embed-src'
   const anchor = anchorOf(b)
-  if (view.page) {
+  if (view.page && view.block) {
+    // ONE BLOCK: the header names where it lives and IS the way there — the
+    // link is `#p/<page>/<block>`, which the editor follows to the source and
+    // flashes (blockrefsui.ts). A block that is gone links its page.
+    box.classList.add('sp-embed-one')
+    const shown = view.ok ? blockPreview(view.blocks[0], 48) : ''
+    ;(head as HTMLAnchorElement).href = view.ok ? `#p/${view.page.id}/${view.block}` : `#p/${view.page.id}`
+    head.textContent = shown ? `${view.page.title} › ${shown}` : view.page.title
+    head.setAttribute('aria-label', t('Jump to the source of this block on {page}', { page: view.page.title }))
+    head.title = t('Jump to source')
+    const go = document.createElement('span')
+    go.className = 'sp-embed-go'
+    go.setAttribute('aria-hidden', 'true')
+    go.textContent = '↗'
+    head.appendChild(go)
+  } else if (view.page) {
     ;(head as HTMLAnchorElement).href = `#p/${view.page.id}`
     head.textContent = anchor ? `${view.page.title} › ${anchor}` : view.page.title
     head.setAttribute('aria-label', t('Embedded from {page}', { page: view.page.title }))
@@ -785,7 +801,8 @@ function renderEmbed(el: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpts
       view.why === 'cycle' ? t('This embed is inside itself — the loop stops here.')
         : view.why === 'depth' ? t('Embeds are not followed deeper than this.')
           : view.why === 'no-section' ? t('No section named {name} on this page.', { name: view.anchor ?? '' })
-            : t('This embed points at a page that is not here.')
+            : view.why === 'no-block' ? t('The block this embed showed is no longer on this page.')
+              : t('This embed points at a page that is not here.')
     box.appendChild(note)
     el.appendChild(box)
     return
@@ -796,7 +813,8 @@ function renderEmbed(el: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpts
   body.appendChild(renderBlocks({ ...view.page, blocks: view.blocks }, doc, {
     ...opts,
     editable: false,
-    embedChain: [...(opts.embedChain ?? []), view.page.id],
+    // the view's KEY: the page, or `page/block` for one block (embed.ts)
+    embedChain: [...(opts.embedChain ?? []), view.key],
   }))
   for (const node of body.querySelectorAll<HTMLElement>('[data-block-id]')) {
     delete node.dataset.blockId

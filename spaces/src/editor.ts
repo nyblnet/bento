@@ -14,6 +14,8 @@ import {
   parseDoc, uid,
 } from './model'
 import { CommentsUi, commentBadge } from './comments.ts'
+import { BlockRefsUi, fillRefRows, refHint } from './blockrefsui.ts'
+import { blockHref, linkWords } from './blockrefs.ts'
 import * as collabUi from './collabui.ts'
 import { syncNoticeText } from './syncnotice.ts'
 import { Store } from './store'
@@ -242,6 +244,8 @@ export class Editor {
   private newPageMenu: Menu | null = null
   /** review threads — markers in the end margin, badges in the tree */
   private comments: CommentsUi
+  /** block references: copy, follow, the counts and the grouped backlinks */
+  private refs!: BlockRefsUi
   private format!: FormatBar
   onSave: (() => void) | null = null
   onSaveAs: ((suffix: string) => void) | null = null
@@ -286,6 +290,15 @@ export class Editor {
       // else.
       this.inspClosed = localStorage.getItem('bento-sp-insp-closed') !== '0'
     } catch { /* storage throws on a locked-down origin; the defaults are fine */ }
+    // BEFORE build(): the first page paint draws the backlinks panel through it.
+    // Everything it is handed is read lazily, when a page is painted.
+    this.refs = new BlockRefsUi({
+      store: this.store,
+      main: () => this.main,
+      popover: (anchor, build) => this.popover(anchor, (pop) => build(pop, () => this.closeOverlay())),
+      status: (msg, ms) => this.status(msg, ms),
+      editable: () => !this.store.readOnly && !this.reading,
+    })
     this.build()
     // AFTER build(): `main` exists by then, and the marker layer is painted
     // into whatever the page paint just produced.
@@ -1425,6 +1438,7 @@ export class Editor {
     // renderer, which print and the reading view share, has never heard of
     // them at all.
     if (!this.reading) this.comments?.refresh()
+    if (!this.reading) this.refs?.refresh()
     this.painting = false
   }
 
@@ -1569,9 +1583,9 @@ export class Editor {
     // nothing — never a card pointing at no page.
     // …and so is an embed: its own picker (a page, or one section of it)
     if (item.type === 'embed') {
-      this.insertEmbed(at?.id ?? page.id, (pageId, anchor) => {
+      this.insertEmbed(at?.id ?? page.id, (pageId, anchor, block) => {
         const fresh = make()
-        this.embedFields(fresh, pageId, anchor)
+        this.embedFields(fresh, pageId, anchor, block)
         put(fresh)
       })
       return
@@ -1645,6 +1659,9 @@ export class Editor {
       { icon: 'down', label: t('Move down'), off: si < 0 || si >= sibs.length - 1,
         run: () => { if (si >= 0 && si < sibs.length - 1) this.moveBlock(id, sibs[si + 1].id) } },
       { icon: 'copy', label: t('Duplicate'), run: () => this.duplicateBlock(id) },
+      // Notion's key for it. A link to THIS block, which opens the page
+      // scrolled to it, and pastes into Markdown as [[Page#^id]].
+      { icon: 'link', label: t('Copy link to block'), kbd: keys('alt', 'shift', 'L'), run: () => this.refs.copyLink(id) },
       // The gutter holds two controls and a phone fits one, so commenting
       // lives in the menu BOTH of them open — which is also the touch sheet.
       { icon: 'comment', label: t('Comment'), run: () => this.comments.openNew(id) },
@@ -2906,6 +2923,8 @@ export class Editor {
       })
     }
 
+    // a pasted block link becomes a link (src/blockrefsui.ts)
+    view.addEventListener('paste', (e) => this.refs.onPaste(e))
     // an image can arrive by paste or by drop, not only through a menu
     view.addEventListener('paste', (e) => {
       const cur = this.blockAt(document.activeElement)
@@ -3088,7 +3107,7 @@ export class Editor {
       // navigates to its page instead of doing nothing at all
       e.preventDefault()
       const id = this.resolveAnchor(href)
-      if (id) s.goToPage(id)
+      if (id) { s.goToPage(id); this.refs.reveal(href) }
     })
   }
 
@@ -3489,30 +3508,8 @@ export class Editor {
 
   /** What links here — derived, never stored. */
   private backlinks(pageId: string): HTMLElement {
-    const s = this.store
-    const refs = s.index.backlinks.get(pageId) ?? []
-    const box = el('section', 'sp-backlinks')
-    if (!refs.length) return box
-    box.append(el('h2', 'sp-backlinks-h', t('Linked from')))
-    const seen = new Set<string>()
-    const ul = el('ul', 'sp-backlink-list')
-    for (const r of refs) {
-      if (seen.has(r.pageId)) continue
-      seen.add(r.pageId)
-      const from = s.index.page.get(r.pageId)
-      if (!from) continue
-      const li = document.createElement('li')
-      const a = document.createElement('a')
-      a.href = `#p/${from.id}`
-      a.textContent = from.title || t('Untitled')
-      a.addEventListener('click', (e) => { e.preventDefault(); s.goToPage(from.id) })
-      const snippet = textOf(s.index.block.get(r.blockId)?.block.html).slice(0, 120)
-      li.append(a)
-      if (snippet) li.append(el('span', 'sp-snippet', snippet))
-      ul.append(li)
-    }
-    box.append(ul)
-    return box
+    // grouped by the block each reference names — src/blockrefsui.ts
+    return this.refs.panel(pageId)
   }
 
   /**
@@ -3690,6 +3687,13 @@ export class Editor {
           `[data-block-id="${CSS.escape(at.id)}"] > .sp-gutter > .sp-ghost[draggable]`)
         : null
       if (at) { e.preventDefault(); this.openBlockMenu(at.id, grip ?? this.main) }
+      return
+    }
+    // ⌥⇧L — copy a link to the block holding the caret (Notion's key). By
+    // `code`: ⌥ turns the L into another letter on a Mac layout.
+    if (!mod && e.altKey && e.shiftKey && e.code === 'KeyL') {
+      const at = this.focused() ?? this.cellAt(document.activeElement)
+      if (at) { e.preventDefault(); this.refs.copyLink(at.id) }
       return
     }
     if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); this.openFind(); return }
@@ -4163,6 +4167,8 @@ export class Editor {
         [M('mod', '/'), t('Block options — type, list, indent')],
         ['/', t('The block menu, on an empty line')],
         ['[[', t('Link to another page')],
+        ['[[ Page#^', t('Link to one block of a page')],
+        [M('alt', 'shift', 'L'), t('Copy a link to this block')],
         [`${M('mod', 'Z')} / ${M('shift', 'mod', 'Z')}`, t('Undo, redo')],
       ]],
       [t('Formatting'), [
@@ -4651,23 +4657,31 @@ export class Editor {
    * A section returned to "the whole page" DELETES `anchor` rather than
    * storing an empty one — a default is never bytes in the file (PLATFORM §3).
    */
-  private applyEmbed(blockId: string, pageId: string, anchor?: string): void {
+  private applyEmbed(blockId: string, pageId: string, anchor?: string, block?: string): void {
     const s = this.store
     s.commit(() => {
       const b = s.block(blockId)
-      if (b) this.embedFields(b, pageId, anchor)
+      if (b) this.embedFields(b, pageId, anchor, block)
     })
     this.paintPage()
   }
 
-  /** An embed's fields, written together: what it shows, and its readable `html`. */
-  private embedFields(b: Block, pageId: string, anchor?: string): void {
+  /**
+   * An embed's fields, written together: what it shows, and its readable `html`.
+   * ONE BLOCK (`block`) links the block in its fallback, so a build that
+   * predates `block` still offers the way to exactly the block that was meant.
+   */
+  private embedFields(b: Block, pageId: string, anchor?: string, block?: string): void {
     const target = this.store.index.page.get(pageId)
     b.type = 'embed'
     b.page = pageId
-    if (anchor) b.anchor = anchor
+    if (anchor && !block) b.anchor = anchor
     else delete b.anchor
-    b.html = `<a href="#p/${pageId}">${escapeHtml(target?.title || t('Untitled'))}</a>`
+    if (block) b.block = block
+    else delete b.block
+    b.html = block
+      ? `<a href="${escapeHtml(blockHref(pageId, block))}">${escapeHtml(linkWords(this.store.doc, pageId, block))}</a>`
+      : `<a href="#p/${pageId}">${escapeHtml(target?.title || t('Untitled'))}</a>`
   }
 
   /**
@@ -4680,10 +4694,11 @@ export class Editor {
    * `sectionOf` matches against, so a section you can pick here is a section
    * that resolves.
    */
-  private insertEmbed(blockId: string, then?: (pageId: string, anchor?: string) => void): void {
+  private insertEmbed(blockId: string, then?: (pageId: string, anchor?: string, block?: string) => void): void {
     // the bar makes the block only once a page is chosen (insertItem); the /
     // menu converts the block it was opened on
-    const pick = (pageId: string, anchor?: string) => then ? then(pageId, anchor) : this.applyEmbed(blockId, pageId, anchor)
+    const pick = (pageId: string, anchor?: string, block?: string) =>
+      then ? then(pageId, anchor, block) : this.applyEmbed(blockId, pageId, anchor, block)
     const s = this.store
     if (s.readOnly || this.reading) return
     this.openOverlay(t('Embed a page'), (card, close) => {
@@ -4705,6 +4720,13 @@ export class Editor {
         list.append(li)
       }
       const run = () => {
+        // `Page#^` — ONE BLOCK of a page (this page's own included: Obsidian's
+        // `![[#^id]]`); `Page#` — a heading, which is a section embed
+        if (fillRefRows(list, s, input.value, (c) => {
+          close()
+          if (c.kind === 'block') pick(c.pageId, undefined, c.blockId)
+          else pick(c.pageId, c.label)
+        }, { exclude: blockId, noHereHeadings: true })) return
         const q = input.value.trim().toLowerCase()
         list.innerHTML = ''
         for (const p of s.doc.pages) {
@@ -4725,7 +4747,7 @@ export class Editor {
         if (!list.childElementCount) list.append(el('li', 'sp-noresult', t('No page matches')))
       }
       input.addEventListener('input', run)
-      card.append(input, list)
+      card.append(input, list, refHint(true))
       run()
       setTimeout(() => input.focus(), 0)
     }, { top: true })
@@ -4864,18 +4886,26 @@ export class Editor {
       input.className = 'sp-find'
       input.placeholder = t('Find or create a page…')
       const list = el('ul', 'sp-results')
-      const choose = (pageId: string, title: string) => {
+      const choose = (pageId: string, title: string, href = `#p/${pageId}`) => {
         close()
         if (then) { then(pageId); return }
         if (!host) return
         // the two "[" that opened the picker are not content
         const html = (host.innerHTML ?? '').replace(/\[?\[$/, '')
-        const link = `<a href="#p/${pageId}">${escapeHtml(title)}</a>&nbsp;`
+        const link = `<a href="${escapeHtml(href)}">${escapeHtml(title)}</a>&nbsp;`
         s.commit(() => { const b = s.block(blockId); if (b) b.html = sanitizeInline(html + link) })
         this.paintPage()
         this.focusBlock(blockId)
       }
       const run = () => {
+        // `[[Page#` — a heading of that page; `[[Page#^` — one block of it
+        // (src/blockrefsui.ts). Inline links only: a card is a whole page.
+        if (!then && fillRefRows(list, s, input.value, (c) =>
+          choose(c.pageId, linkWords(s.doc, c.pageId, c.blockId, s.pageId), blockHref(c.pageId, c.blockId)))) {
+          at = 0
+          mark()
+          return
+        }
         const q = input.value.trim().toLowerCase()
         list.innerHTML = ''
         for (const p of s.doc.pages) {
@@ -4936,6 +4966,7 @@ export class Editor {
         else if (e.key === 'Enter' && n) { e.preventDefault(); rows()[at]?.click() }
       })
       card.append(input, list)
+      if (!then) card.append(refHint())
       run()
     }, { top: true })
   }
@@ -6525,7 +6556,7 @@ export class Editor {
 
   private fromHash(): void {
     const id = this.resolveAnchor(location.hash)
-    if (id) this.store.goToPage(id, { push: false })
+    if (id) { this.store.goToPage(id, { push: false }); this.refs?.reveal(location.hash) }
   }
 
   repaint(): void { this.paintTree(); this.paintPage() }
