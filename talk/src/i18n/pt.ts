@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "Unknown time": "Hora desconhecida",
   "(edited)": "(editado)",
   "1 reply": "1 resposta",
   "1 reply · last reply {time}": "1 resposta · última resposta {time}",

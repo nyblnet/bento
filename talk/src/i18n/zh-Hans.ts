@@ -8,6 +8,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "Unknown time": "时间未知",
   "(edited)": "（已编辑）",
   "1 reply": "1 条回复",
   "1 reply · last reply {time}": "1 条回复 · 最后回复 {time}",

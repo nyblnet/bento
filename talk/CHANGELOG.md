@@ -19,3 +19,9 @@ from every earlier version, and unknown fields are preserved. Versions follow
 bento/talk has not been released yet. Work before the first release is
 summarised in that release's entry rather than tracked here — add a block
 below once a change is user-visible in a shipped file.
+
+- A message, edit, pin or reaction whose time a Date cannot hold (such as
+  `1e300`, written by a peer or into a file by hand) no longer stops the talk
+  from being drawn: it is shown as "Unknown time", sorts as the oldest in
+  search and the pin list, exports under "No date", and stays in the file as
+  it was written.

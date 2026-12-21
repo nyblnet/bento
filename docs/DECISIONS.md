@@ -18677,3 +18677,21 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/talk: a time a Date cannot hold is unknown, and kept as written (provisional, recommended; unreleased)
+
+- **The case.** A message's `at` and `edited`, a pin's `at` and a reaction's
+  time are the sending copy's numbers, and JSON carries any finite one. On
+  `1e300` the view threw (`toISOString`), so one peer or one hand-made file
+  stopped the channel from being drawn for everyone.
+- **One test, `timeOf` in talk/src/model.ts.** A finite number within ±8.64e15
+  ms is itself; anything else is 0, "unknown", which is what parseDoc already
+  makes of a time that is not a number. The view (talk/src/when.ts), search,
+  the pin list and the Markdown export all ask it. Unknown is shown as
+  "Unknown time", orders as the oldest, and exports under "No date".
+- **Nothing is rewritten.** parseDoc still repairs only non-numbers; a number
+  out of range stays in the file exactly as written (additivity), and a newer
+  build that gives such numbers a meaning loses nothing.
+- **The export now dates a time before 1970**, as the view does. It used to
+  call any time at or below 0 "No date"; the two now agree on which times are
+  known.

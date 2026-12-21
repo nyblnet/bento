@@ -52,7 +52,7 @@
 // autolinks). Not covered: syntax only some readers add, such as `$$` maths.
 
 import { plain } from './md.ts'
-import { filesOf, humanBytes, isPinned, reactionsOf, shownFileName, type Channel, type Message, type TalkDoc } from './model.ts'
+import { filesOf, humanBytes, isPinned, reactionsOf, shownFileName, timeOf, type Channel, type Message, type TalkDoc } from './model.ts'
 
 export interface ExportOpts {
   /** Only this channel. An id no channel has exports the title alone. */
@@ -69,9 +69,10 @@ export const QUOTE_CHARS = 80
 
 const two = (n: number): string => String(n).padStart(2, '0')
 
-/** A usable `at`: a real moment a Date can hold. 0 is parseDoc's "unknown". */
-const dated = (at: unknown): at is number =>
-  typeof at === 'number' && Number.isFinite(at) && at > 0 && at <= 8.64e15
+/** A usable `at`: a real moment a Date can hold, the same test the view
+ *  makes (model.ts timeOf), so the two agree on which times are known.
+ *  0 is parseDoc's "unknown". */
+const dated = (at: unknown): at is number => timeOf(at) !== 0
 
 /** `2026-11-30`, in UTC. */
 const dayKey = (at: number): string => new Date(at).toISOString().slice(0, 10)

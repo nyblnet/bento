@@ -23,6 +23,10 @@
 //                underlines, fences by CommonMark's rule, HTML block starts,
 //                live `[`), and the headings found must be exactly the real
 //                channels and days.
+//   TIMES        message, edit and pin times a Date cannot hold (1e300,
+//                -1e300, just past 8.64e15) export under "No date" with no
+//                clock and parse back to the real structure; a time before
+//                1970 is dated, as the view dates it.
 //   FUZZ         2,000 seeded talks built from the hostile alphabet, each
 //                parsed back the same way.
 //
@@ -279,6 +283,31 @@ console.log('bento/talk — the Markdown export\n')
   ok(o.includes('### No date\n\n#### Someone\n\nno time\n\n#### Ana\n\nfar') && same(scan(o).headings, ['# Launch plan', '## #general', '### No date']),
     'a message with no usable time is listed under "No date", with no clock time, and a nameless author is "Someone"')
   ok(!toMarkdown(odd, { since: 1 }).includes('no time'), 'and since leaves it out')
+}
+
+// ---- hostile times ------------------------------------------------------------------
+// A time is a peer's number. One a Date cannot hold must neither throw nor
+// forge a heading; one it can hold, before 1970 included, is dated as the view
+// dates it (both ask model.ts timeOf).
+{
+  const d = fixed()
+  d.channels[0].messages = [
+    { id: 'h1', by: 'u', name: 'Ana', at: 1e300, text: 'far', edited: -1e300 },
+    { id: 'h2', by: 'u', name: 'Ben', at: -1e300, text: 'neg' },
+    { id: 'h3', by: 'u', name: 'Ana', at: 8.64e15 + 1, text: 'just past', edited: 1e300 },
+    { id: 'h4', by: 'u', name: 'Ben', at: -86_400_000, text: 'before 1970' },
+    { id: 'h5', by: 'u', name: 'Ana', at: at(30, 12, 0), text: 'real' },
+  ]
+  d.pins = { h1: { by: 'u', at: 1e300 }, h5: { by: 'u', at: -1e300 } }
+  let md = ''
+  let threw = ''
+  try { md = toMarkdown(d, { channelId: GENERAL }) + toMarkdown(d, { since: at(30, 0, 0) }) } catch (e) { threw = String(e) }
+  ok(!threw, `an export of times a Date cannot hold does not throw (${threw || 'no error'})`)
+  const one = threw ? '' : toMarkdown(d, { channelId: GENERAL })
+  const s = scan(one)
+  ok(same(s.headings, ['# Launch plan', '## #general', '### No date', '### Wednesday, 1969-12-31', '### Monday, 2026-11-30']) && clean(s)
+    && same(s.authors, ['Ana (edited) (pinned)', 'Ben', 'Ana (edited)', 'Ben · 00:00', 'Ana · 12:00 (pinned)']),
+    `and parses back to its real structure: one "No date" for the three, no clock time on them, the rest dated (${JSON.stringify([s.headings, s.authors])})`)
 }
 
 // ---- hostile text ------------------------------------------------------------------

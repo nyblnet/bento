@@ -25,7 +25,7 @@ import {
   REACTIONS, channelOf, post, editMessage, deleteMessage, toggleReact, reactionsOf, addChannel,
   renameChannel, setTopic, deleteChannel, search, threadRoots, threadOf, people, mentionsOf, mentionIds,
   splitMentions, filesOf, fileRefusal, poolBytes, shownFileName, MAX_FILES, MAX_FILE_BYTES, MAX_POOL_BYTES,
-  togglePin, isPinned, pinsOf, MAX_PINS, type Channel, type Message, type Author, type NewFile,
+  togglePin, isPinned, pinsOf, MAX_PINS, timeOf, type Channel, type Message, type Author, type NewFile,
 } from './model.ts'
 import { fileList, fileStamp, readFile, sizeText, sweepFiles } from './files.ts'
 import type { Store } from './store.ts'
@@ -33,6 +33,7 @@ import {
   me, authorId, authorName, setAuthorName, markRead, unreadCount, mentionCount, lastRead, rememberChannel,
   rememberedChannel, draft, setDraft, isMuted, setMuted,
 } from './viewer.ts'
+import { dayKey, dayLabel, clock, stamp, timeEl } from './when.ts'
 
 export type LiveState = 'off' | 'connecting' | 'open' | 'closed'
 export type CopyKind = 'copy' | 'invite' | 'viewonly' | 'reading' | 'fresh'
@@ -778,7 +779,7 @@ export class View {
         newDrawn = true
       }
       const cont = !!prev && prev.by === m.by && prev.name === m.name && !m.re
-        && dayKey(prev.at) === day && m.at - prev.at < 5 * 60_000
+        && dayKey(prev.at) === day && timeOf(m.at) - timeOf(prev.at) < 5 * 60_000
         && want[want.length - 1]?.classList.contains('tk-msg')
       const reacts = reactionsOf(doc, m.id)
       const parent = m.re ? ch.messages.find((x) => x.id === m.re) : undefined
@@ -857,7 +858,7 @@ export class View {
       b.type = 'button'
       const top = el('div', 'tk-meta')
       top.appendChild(el('b', 'tk-name', message.name || t('Someone')))
-      top.appendChild(el('span', 'tk-time', (dayLabel(message.at) + ' ' + clock(message.at)).trim()))
+      top.appendChild(el('span', 'tk-time', stamp(message.at)))
       b.appendChild(top)
       b.appendChild(el('div', 'tk-text', gist(message, 240)))
       b.onclick = () => {
@@ -913,9 +914,7 @@ export class View {
     if (!cont) {
       const meta = el('div', 'tk-meta')
       meta.appendChild(el('b', 'tk-name', m.name || t('Someone')))
-      const tm = el('time', 'tk-time', clock(m.at))
-      if (m.at) { tm.dateTime = new Date(m.at).toISOString(); tm.title = new Date(m.at).toLocaleString() }
-      meta.appendChild(tm)
+      meta.appendChild(timeEl(m.at, 'tk-time'))
       body.appendChild(meta)
     }
     if (m.re && !opts.noQuote) {
@@ -957,7 +956,7 @@ export class View {
     }
     if (opts.thread) {
       const { n, last } = opts.thread
-      const when = dayKey(last) === dayKey(Date.now()) ? clock(last) : (dayLabel(last) + ' ' + clock(last)).trim()
+      const when = dayKey(last) && dayKey(last) === dayKey(Date.now()) ? clock(last) : stamp(last)
       const open = el('button', 'tk-thread-link', n === 1
         ? t('1 reply · last reply {time}', { time: when })
         : t('{n} replies · last reply {time}', { n, time: when }))
@@ -1054,7 +1053,7 @@ export class View {
       b.type = 'button'
       const top = el('div', 'tk-meta')
       top.appendChild(el('b', 'tk-name', message.name || t('Someone')))
-      top.appendChild(el('span', 'tk-time', '#' + channel.name + ' · ' + dayLabel(message.at) + ' ' + clock(message.at)))
+      top.appendChild(el('span', 'tk-time', '#' + channel.name + ' · ' + stamp(message.at)))
       b.appendChild(top)
       b.appendChild(el('div', 'tk-text', gist(message, 240)))
       b.onclick = () => {
@@ -1606,21 +1605,3 @@ function followImages(scroll: HTMLElement): void {
 
 /** A message in a few words: its text, or the name of what it carries. */
 const gist = (m: Message, max: number): string => plain(m.text, max) || shownFileName(filesOf(m)[0]?.name).slice(0, max)
-
-const dayKey = (at: number): string => {
-  const d = new Date(at)
-  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
-}
-
-function dayLabel(at: number): string {
-  if (!at) return ''
-  const d = new Date(at)
-  const today = new Date()
-  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
-  if (dayKey(at) === dayKey(today.getTime())) return t('Today')
-  if (dayKey(at) === dayKey(yesterday.getTime())) return t('Yesterday')
-  return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' })
-}
-
-const clock = (at: number): string =>
-  at ? new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : ''

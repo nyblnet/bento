@@ -417,7 +417,8 @@ const readPin = (v: unknown): Pin | undefined =>
 export const isPinned = (doc: TalkDoc, messageId: string): boolean =>
   !!doc.pins && Object.hasOwn(doc.pins, messageId) && !!readPin(doc.pins[messageId])
 
-/** A channel's pinned messages, the newest pin first. A pin whose message is
+/** A channel's pinned messages, the newest pin first (a pin whose time a Date
+ *  cannot hold counts as the oldest: timeOf). A pin whose message is
  *  not in the channel is not listed. Equal times fall back to the message id,
  *  so every copy lists them in one order. */
 export function pinsOf(doc: TalkDoc, channelId: string): Pinned[] {
@@ -430,7 +431,7 @@ export function pinsOf(doc: TalkDoc, channelId: string): Pinned[] {
     const pin = readPin(pins[message.id])
     if (pin) out.push({ message, ...pin })
   }
-  return out.sort((a, b) => b.at - a.at || (a.message.id < b.message.id ? -1 : a.message.id > b.message.id ? 1 : 0))
+  return out.sort((a, b) => timeOf(b.at) - timeOf(a.at) || (a.message.id < b.message.id ? -1 : a.message.id > b.message.id ? 1 : 0))
 }
 
 /** Pins of messages that were DELETED are removed. They are already not listed
@@ -794,6 +795,23 @@ export function mentionIds(text: string, picks: Author[]): string[] {
 
 // ───────────────────────────────────────────────────────────────── reading
 
+/** The furthest a Date reaches either side of the epoch, in ms (ECMAScript's
+ *  time value range). */
+export const MAX_TIME = 8.64e15
+
+/**
+ * A peer-supplied time as a moment a Date can hold, or 0: "unknown", as
+ * parseDoc already makes a time that is not a number.
+ *
+ * Every time in a talk is a claim by the copy that wrote it, and JSON carries
+ * any finite number: `1e300` is one, and `new Date(1e300).toISOString()`
+ * throws. Whatever formats or orders a message's, a pin's or a reaction's
+ * time goes through this, so no such number can stop the talk from being
+ * drawn. The stored value is never changed: the file keeps what was written.
+ */
+export const timeOf = (at: unknown): number =>
+  typeof at === 'number' && Number.isFinite(at) && Math.abs(at) <= MAX_TIME ? at : 0
+
 export interface SearchHit { channel: Channel; message: Message }
 
 /** Every message whose text or author contains every word of `query`. Runs
@@ -809,7 +827,8 @@ export function search(doc: TalkDoc, query: string, limit = 200): SearchHit[] {
       if (words.every((w) => hay.includes(w))) out.push({ channel, message })
     }
   }
-  out.sort((a, b) => b.message.at - a.message.at)
+  // an unknown time sorts as the oldest
+  out.sort((a, b) => timeOf(b.message.at) - timeOf(a.message.at))
   return out.slice(0, limit)
 }
 
