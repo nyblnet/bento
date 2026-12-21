@@ -187,6 +187,12 @@ const fileLine = (name: unknown): string => {
 
 const NAME_MAX = 60
 
+/** A time a Date can hold. An export's number can be anything, and a time
+ *  past ±8.64e15 ms is finite yet makes `new Date(at).toISOString()` throw,
+ *  which would take the channel's rendering and the Markdown export with it. */
+const MAX_TIME = 8.64e15
+export const validTime = (n: number): boolean => Number.isFinite(n) && Math.abs(n) <= MAX_TIME
+
 // ───────────────────────────────────────────────────────────────── the ZIP
 
 export interface ZipEntry { name: string; method: number; csize: number; size: number; offset: number }
@@ -389,7 +395,7 @@ async function readSlack(zip: Zip): Promise<PlanChannel[]> {
         if (!isObj(m)) continue
         const key = str(m.ts)
         const at = tsMs(m.ts)
-        if (!key || !Number.isFinite(at)) continue
+        if (!key || !validTime(at)) continue
         const uidS = str(m.user) || str(m.bot_id)
         const user = users.get(uidS)
         const prof = isObj(m.user_profile) ? m.user_profile : {}
@@ -407,7 +413,7 @@ async function readSlack(zip: Zip): Promise<PlanChannel[]> {
         const thread = str(m.thread_ts)
         if (thread && thread !== key) pm.reKey = thread
         const ed = isObj(m.edited) ? tsMs(m.edited.ts) : NaN
-        if (Number.isFinite(ed)) pm.edited = ed
+        if (validTime(ed)) pm.edited = ed
         messages.push(pm)
       }
     }
@@ -429,7 +435,7 @@ function readDiscord(v: Record<string, unknown>): PlanChannel[] {
     const a = isObj(m.author) ? m.author : {}
     const key = str(m.id)
     const at = Date.parse(str(m.timestamp))
-    if (!key || !Number.isFinite(at)) continue
+    if (!key || !validTime(at)) continue
     const names = new Map<string, string>()
     for (const x of Array.isArray(m.mentions) ? m.mentions : []) {
       if (isObj(x) && str(x.id)) names.set(str(x.id), oneLine(str(x.nickname) || str(x.name), NAME_MAX))
@@ -445,13 +451,13 @@ function readDiscord(v: Record<string, unknown>): PlanChannel[] {
     const pm: PlanMessage = {
       key, at,
       by: importedAuthorId('discord', '', str(a.id) || str(a.name)),
-      name: oneLine(str(a.nickname) || str(a.name), NAME_MAX),
+      name: oneLine(str(a.nickname) || str(a.name), NAME_MAX) || oneLine(a.id, NAME_MAX) || 'Discord',
       text: lines.filter(Boolean).join('\n'),
     }
     const ref = isObj(m.reference) ? str(m.reference.messageId) : ''
     if (ref) pm.reKey = ref
     const ed = Date.parse(str(m.timestampEdited))
-    if (Number.isFinite(ed)) pm.edited = ed
+    if (validTime(ed)) pm.edited = ed
     messages.push(pm)
   }
   const name = str(ch.name) || str(guild.name) || 'discord'
@@ -470,7 +476,8 @@ interface WaLine { a: number; b: number; c: number; h: number; mi: number; s: nu
 
 function waHeader(line: string): WaLine | null {
   const m = WA_IOS.exec(line) ?? WA_ANDROID.exec(line)
-  if (!m) return null
+  // a clock no phone writes is not a header: the line is a message's text
+  if (!m || +m[4] > 24 || +m[5] > 59 || (m[6] !== undefined && +m[6] > 59)) return null
   return { a: +m[1], b: +m[2], c: +m[3], h: +m[4], mi: +m[5], s: m[6] ? +m[6] : 0, ampm: (m[7] ?? '').replace(/[.\s]/g, '').toLowerCase(), rest: m[8] }
 }
 
@@ -499,12 +506,16 @@ export function readWhatsApp(src: string, fileName: string): PlanChannel[] {
   if (dayFirst === null && !ymd) dayFirst = !heads.some((h) => h?.ampm)
   const messages: PlanMessage[] = []
   let last: PlanMessage | null = null
-  heads.forEach((h, i) => {
+  heads.forEach((h0, i) => {
+    let h = h0
+    const ymdOf = (x: WaLine): number[] => (ymd ? [x.a, x.b, x.c] : dayFirst ? [x.c, x.b, x.a] : [x.c, x.a, x.b])
+    // a date no calendar holds (month 13, day 0) is a message's text, not a header
+    if (h) { const [, mo0, d0] = ymdOf(h); if (mo0 < 1 || mo0 > 12 || d0 < 1 || d0 > 31) h = null }
     if (!h) {
       if (last) last.text += '\n' + lines[i]
       return
     }
-    const [y, mo, d] = ymd ? [h.a, h.b, h.c] : dayFirst ? [h.c, h.b, h.a] : [h.c, h.a, h.b]
+    const [y, mo, d] = ymdOf(h)
     const year = y < 100 ? 2000 + y : y
     let hour = h.h % 24
     if (h.ampm === 'pm' && hour < 12) hour += 12
@@ -564,11 +575,11 @@ function readTelegram(v: Record<string, unknown>): PlanChannel[] {
       if (!isObj(m) || (m.type !== undefined && m.type !== 'message')) continue
       const key = str(m.id)
       const at = tgTime(m.date_unixtime, m.date)
-      if (!key || !Number.isFinite(at)) continue
+      if (!key || !validTime(at)) continue
       const lines = [body(tgText(m.text))]
       const file = str(m.file_name) || (str(m.file) && !str(m.file).startsWith('(') ? str(m.file) : '') || str(m.photo)
       if (file && !file.startsWith('(')) lines.push(fileLine(file))
-      const who = oneLine(m.from, NAME_MAX) || oneLine(chat.name, NAME_MAX)
+      const who = oneLine(m.from, NAME_MAX) || oneLine(chat.name, NAME_MAX) || 'Telegram'
       const pm: PlanMessage = {
         key, at, name: who,
         by: importedAuthorId('telegram', '', str(m.from_id) || who),
@@ -577,7 +588,7 @@ function readTelegram(v: Record<string, unknown>): PlanChannel[] {
       const re = str(m.reply_to_message_id)
       if (re) pm.reKey = re
       const ed = tgTime(m.edited_unixtime, m.edited)
-      if (Number.isFinite(ed) && (str(m.edited_unixtime) || str(m.edited))) pm.edited = ed
+      if (validTime(ed) && (str(m.edited_unixtime) || str(m.edited))) pm.edited = ed
       messages.push(pm)
     }
     out.push({ name: str(chat.name) || str(chat.type) || 'telegram', messages })

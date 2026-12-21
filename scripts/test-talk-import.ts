@@ -355,5 +355,33 @@ console.log('bento/talk — importing another messenger\'s history\n')
     'importedFrom names only the four sources')
 }
 
+// ---- times and names a Date or a row cannot hold ---------------------------------------
+// An export's numbers are someone else's: a time past ±8.64e15 ms is finite, yet
+// `new Date(at).toISOString()` throws on it, which takes the channel's rendering
+// and the Markdown export down. Such a message is left out; such an edit time
+// is not kept. A WhatsApp header with a clock or a date no phone writes is read
+// as text, not as a new message. A nameless author still gets a name.
+{
+  const tg = plan(await readHistory(enc.encode(J({ name: 'c', messages: [
+    { id: 1, type: 'message', date_unixtime: '99999999999999', from: 'a', text: 'from the far future' },
+    { id: 2, type: 'message', date_unixtime: '1700000000', edited_unixtime: '9999999999999999', from: 'a', text: 'kept' },
+  ] })), 'result.json'))
+  const ms = tg.channels[0].messages
+  ok(ms.length === 1 && ms[0].text === 'kept' && ms[0].edited === undefined,
+    'a time no Date can hold drops its message (Telegram), and an edit time past it is not kept')
+  const sl = plan(await readHistory(zip([
+    { name: 'users.json', data: J([]) },
+    { name: 'c/2024-01-01.json', data: J([{ user: 'U1', ts: '1e14', text: 'huge' }, { user: 'U1', ts: '1700000000.000100', text: 'fine' }]) },
+  ]), 's.zip'))
+  ok(sl.channels[0].messages.map((m) => m.text).join() === 'fine', 'and the same for a Slack ts')
+  const every = [...tg.channels, ...sl.channels].flatMap((c) => c.messages)
+  ok(every.every((m) => { try { new Date(m.at).toISOString(); return true } catch { return false } }), 'every imported time renders')
+  const wa = plan(await readHistory(enc.encode('[99/99/2020, 99:99] Ana: not a header\n[01/02/2020, 10:00] Ana: ok\n13/13/2020, 10:00 - Bo: nor this\n'), 'c.txt'))
+  ok(wa.channels[0].messages.length === 1 && wa.channels[0].messages[0].text === 'ok\n13/13/2020, 10:00 - Bo: nor this',
+    'a WhatsApp header with an impossible clock or date is text, not a message')
+  const dc = plan(await readHistory(enc.encode(J({ channel: { name: 'c' }, messages: [{ id: '1', timestamp: '2024-01-01T00:00:00Z', content: 'hi', author: {} }] })), 'd.json'))
+  ok(dc.channels[0].messages[0].name === 'Discord', 'a Discord author with no name or id is named for the source, not left blank')
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)
