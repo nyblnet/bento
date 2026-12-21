@@ -97,6 +97,12 @@ ok(PREVIEW_BUDGET > 0 && PREVIEW_BUDGET <= 64 * 1024, `the budget is bounded (${
   ok(c.files === 1 && c.gist === '' && !JSON.stringify(c).includes('secret-plan') && !JSON.stringify(c).includes('base64'),
     'a file is counted, never named, and its bytes are nowhere')
   ok([...e.gist].length <= 140 && e.gist.endsWith('…'), `a long message is cut (${[...e.gist].length} characters)`)
+  const astral = emptyDoc('T')
+  setPreviewText(astral, true)
+  post(astral, GENERAL, ANA, '😀'.repeat(10) + 'a'.repeat(119) + '😀'.repeat(20), undefined, 1)
+  const cut = previewModel(astral).messages[0].gist
+  ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(cut) && cut.endsWith('😀…'),
+    `a cut never splits an emoji into a lone surrogate (written as U+FFFD) (${JSON.stringify(cut.slice(-4))})`)
 }
 
 // ---- many channels, odd documents -------------------------------------------------------

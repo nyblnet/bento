@@ -483,7 +483,7 @@ ok(TALK_SHAPE.maps.has('pins'), 'pins are a per-key map')
   const quiet = local(old, (d) => { post(d, GENERAL, BEN, 'from the older copy', undefined, 12) })
   ok(!quiet.some((o) => o.op === 'set' && String((o as { k?: string }).k) === 'previewText'), 'a copy from before the field never sends it')
   const back = parseDoc(JSON.stringify(old.doc))
-  ok(back.ok && back.doc.previewText === old.doc.previewText, `and its saved file keeps whatever it holds (${JSON.stringify(old.doc.previewText)})`)
+  ok(old.doc.previewText === true && back.ok && back.doc.previewText === true, `it applies the choice from the wire, and its saved file keeps it (${JSON.stringify(old.doc.previewText)})`)
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

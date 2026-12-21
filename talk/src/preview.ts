@@ -131,7 +131,10 @@ export function previewModel(doc: TalkDoc, messages = PREVIEW_MESSAGES): Preview
     for (let i = act.messages.length - 1; i >= 0 && out.length < messages; i--) {
       const m = act.messages[i]
       const files = Array.isArray(m.files) ? m.files.length : 0
-      const gist = line(plain(typeof m.text === 'string' ? m.text : '', GIST_MAX + 1), GIST_MAX)
+      // plain() cuts by UTF-16 unit and could split a surrogate pair (a lone
+      // half is written as U+FFFD); it is asked not to cut, and line() cuts
+      // by code point
+      const gist = line(plain(typeof m.text === 'string' ? m.text : '', Infinity), GIST_MAX)
       if (!gist && !files) continue
       const name = line(m.name, NAME_MAX) || '?'
       out.unshift({ name, initial: [...name][0].toUpperCase(), tone: tone(String(m.by ?? '')), gist, files })

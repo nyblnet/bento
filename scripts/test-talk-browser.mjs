@@ -1700,6 +1700,19 @@ try {
       'in the file\'s bytes every <, > and & a peer typed is an entity, and nothing opens a tag')
     ok(!raw.includes('**') && !raw.includes('data:') && !raw.includes('base64'), 'markdown is stripped, and nothing embedded rides along')
 
+    // a channel name as a peer's copy can write it: addChannel cleans the names
+    // this copy makes, but the name a file or the wire carries is whatever was
+    // written there
+    const RAW_CHAN = `x<img src=x onerror="__pv=4">'&"`
+    const prevName = await w.evaluate((n) => { const ch = window.bento.doc.channels[1]; const was = ch.name; ch.name = n; return was }, RAW_CHAN)
+    const rawSave = await saveOf(w)
+    const rc0 = await probe(w, rawSave)
+    const rawBytes = rawSave.slice(rawSave.indexOf('<div data-bento-preview'), rawSave.indexOf('<scr' + 'ipt data-bento-preview'))
+    ok(rc0?.chans.includes('#' + RAW_CHAN) && rc0.tags.every((t) => ['b', 'div', 'span', 'style'].includes(t)) && !rc0.values.includes('__pv') &&
+      rawBytes.includes('x&lt;img src=x onerror="__pv=4"&gt;\'&amp;"') && !/<img/i.test(rawBytes),
+      `a channel name a peer wrote unclean is text too, its markup entities in the bytes (${JSON.stringify(rc0?.chans)})`)
+    await w.evaluate((n) => { window.bento.doc.channels[1].name = n }, prevName)
+
     // what a thumbnailer sees, and what a reader sees, of that file
     pages.set('/pv-on.html', on)
     const still = await browser.newContext({ viewport: { width: 800, height: 600 }, javaScriptEnabled: false })
@@ -1742,7 +1755,8 @@ try {
     const sealedCopy = await downloadOf(r, () => menuItem(r, 'Save a reading copy…'))
     ok(count(sealedCopy) === 0 && !/TANGERINE/.test(sealedCopy), 'nor does a copy taken while sealed')
     await r.click('#tkMark')
-    ok(await r.locator('#tkPreviewText').isDisabled(), 'and About says a password-protected talk has no file preview')
+    ok(await r.locator('#tkPreviewText').isDisabled() && await r.locator('.tk-preview-pref .tk-dim').textContent() === 'A password-protected talk has no file preview.',
+      'and About says a password-protected talk has no file preview')
     await r.locator('.bkd-actions .tk-primary').click()
 
     // opting out again
