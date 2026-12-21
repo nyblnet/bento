@@ -52,6 +52,11 @@
 //      never the document; the Individual view paged by keyboard (mirrored
 //      right to left), searched, marked and deleted; print emulation showing
 //      the summary without the app's chrome, and one response alone.
+//  13. the template gallery: opened from the menu by keyboard alone, arrows,
+//      Home, End and Escape; Enter on a card downloads a NEW owner file with
+//      that template's title, a new docId and a key of its own, while the
+//      open form stays; and at 390x844 it fits, one card per row, none of it
+//      under the Cancel row.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -1438,6 +1443,110 @@ try {
       ok(false, `results: the rows stopped at a control that is not there (${String(e?.message ?? e).split('\n')[0]})`)
     }
     await res.close()
+  }
+
+  // ---- 13. the template gallery: by keyboard from the menu, a NEW file, and on a phone
+  {
+    // a browser with no save picker downloads, so the file written is the download
+    const g = await newContext()
+    await g.addInitScript(() => { delete window.showSaveFilePicker })
+    const tp = await g.newPage()
+    watch(tp, 'templates')
+    await tp.goto(SHELL)
+    await tp.waitForFunction(() => window.bento?.doc)
+    const openId = await tp.evaluate(() => window.bento.doc.docId)
+    const openTitle = await tp.evaluate(() => window.bento.doc.title)
+    ok(await tp.locator('.fm-notice button', { hasText: 'Start from a template…' }).count() === 1,
+      'a fresh starter offers "Start from a template…"')
+    // keyboard only: focus the menu, ArrowDown opens it, walk to the row, Enter
+    await tp.locator('.fm-right .bkm-trigger').focus()
+    await tp.keyboard.press('ArrowDown')
+    let row = ''
+    for (let i = 0; i < 30 && row !== 'New form from template…'; i++) {
+      row = await tp.evaluate(() => document.activeElement?.querySelector('.bkm-text')?.textContent ?? '')
+      if (row !== 'New form from template…') await tp.keyboard.press('ArrowDown')
+    }
+    await tp.keyboard.press('Enter')
+    await tp.waitForSelector('.fm-gallery-card', { timeout: 3000 }).catch(() => {})
+    const opened = await tp.evaluate(() => ({
+      cards: document.querySelectorAll('.fm-gallery-card .fm-tpl').length,
+      modal: document.querySelector('.fm-gallery-card')?.getAttribute('aria-modal'),
+      focus: document.activeElement?.dataset?.template ?? '',
+      text: [...document.querySelectorAll('.fm-tpl')].map((c) => c.textContent).join(' | '),
+    }))
+    ok(row === 'New form from template…' && opened.cards >= 8 && opened.modal === 'true' && opened.focus === 'rsvp',
+      `the menu row opens the gallery by keyboard: a modal with ${opened.cards} cards, the first focused (${opened.focus})`)
+    ok(/Customer feedback/.test(opened.text) && /Quiz/.test(opened.text) && /\d+ questions/.test(opened.text),
+      'each card has a name, a description and a question count')
+    // the arrows move focus between cards; Escape closes and gives focus back
+    await tp.keyboard.press('ArrowRight')
+    const right = await tp.evaluate(() => document.activeElement?.dataset?.template)
+    await tp.keyboard.press('End')
+    const end = await tp.evaluate(() => document.activeElement?.dataset?.template)
+    await tp.keyboard.press('Home')
+    await tp.keyboard.press('ArrowDown')
+    const down = await tp.evaluate(() => document.activeElement?.dataset?.template)
+    await tp.keyboard.press('Escape')
+    const closed = await tp.evaluate(() => ({ open: !!document.querySelector('.fm-gallery-card'), focus: document.activeElement?.className ?? '' }))
+    ok(right === 'feedback' && end === 'picnic' && down !== 'rsvp' && !!down && !closed.open && /bkm-trigger/.test(closed.focus),
+      `arrows, Home and End move between cards; Escape closes and focus goes back to the menu (${JSON.stringify({ right, end, down, closed })})`)
+
+    // again, and Enter on a card: a download of a NEW owner file
+    await tp.locator('.fm-right .bkm-trigger').focus()
+    await tp.keyboard.press('ArrowDown')
+    for (let i = 0; i < 30; i++) {
+      if (await tp.evaluate(() => document.activeElement?.querySelector('.bkm-text')?.textContent) === 'New form from template…') break
+      await tp.keyboard.press('ArrowDown')
+    }
+    await tp.keyboard.press('Enter')
+    await tp.waitForSelector('.fm-gallery-card', { timeout: 3000 }).catch(() => {})
+    await tp.keyboard.press('ArrowRight') // Customer feedback
+    // (on a build without the gallery there is nothing to wait for: the rows below go red at once)
+    const gallery = await tp.locator('.fm-gallery-card').count() > 0
+    const dl = gallery ? tp.waitForEvent('download', { timeout: 8000 }).catch(() => null) : null
+    await tp.keyboard.press('Enter')
+    const got = await dl
+    const written = got ? readFileSync(await got.path(), 'utf8') : ''
+    const BLOCK = /<script type="application\/bento\+json" id="bento-doc">([^<]*)<\/script>/
+    let doc = null
+    try { doc = JSON.parse(BLOCK.exec(written)[1]) } catch { /* the check below says so */ }
+    if (gallery) await tp.waitForFunction(() => /New form/.test(document.querySelector('.fm-status')?.textContent ?? ''), null, { timeout: 3000 }).catch(() => {})
+    const after = await tp.evaluate(() => ({ docId: window.bento.doc.docId, title: window.bento.doc.title, status: document.querySelector('.fm-status')?.textContent ?? '', gallery: !!document.querySelector('.fm-gallery-card') }))
+    ok(!!doc && doc.title === 'Customer feedback' && doc.docId !== openId && !!doc.collect?.pub && !!doc.collect?.priv && !doc.copy && !doc.responses,
+      `Enter on a card writes a new owner file: that template's title, a new docId and a key of its own (${got?.suggestedFilename() ?? 'no download'}; "${doc?.title}")`)
+    ok(after.docId === openId && after.title === openTitle && !after.gallery && /New form "Customer feedback" saved/.test(after.status),
+      `the open form is not replaced, and the status line says where the new one went ("${after.status}")`)
+    ok(!!doc && doc.collect.pub !== (await tp.evaluate(() => window.bento.doc.collect?.pub)), 'the new form\'s key is not the open form\'s')
+    await tp.close()
+
+    // on a phone: the gallery fits the screen and its cards are touch-sized
+    const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true })
+    await phone.route(/^https?:/, (r) => r.abort())
+    contexts.push(phone)
+    const pp = await phone.newPage()
+    watch(pp, 'templates (phone)')
+    await pp.goto(SHELL)
+    await pp.waitForFunction(() => window.bento?.doc)
+    await pp.locator('.fm-notice button', { hasText: 'Start from a template…' }).click({ timeout: 3000 }).catch(() => {})
+    await pp.waitForSelector('.fm-gallery-card', { timeout: 3000 }).catch(() => {})
+    const fit = await pp.evaluate(() => {
+      if (!document.querySelector('.fm-gallery-card')) return { card: [0, 0], vw: innerWidth, cols: 0 }
+      const card = document.querySelector('.fm-gallery-card').getBoundingClientRect()
+      const tiles = [...document.querySelectorAll('.fm-tpl')].map((c) => c.getBoundingClientRect())
+      return {
+        card: [Math.round(card.left), Math.round(card.right)], vw: innerWidth, docW: document.documentElement.scrollWidth,
+        cols: new Set(tiles.map((r) => Math.round(r.left))).size,
+        minH: Math.min(...tiles.map((r) => r.height)), inside: tiles.every((r) => r.left >= card.left && r.right <= card.right),
+        // the cards scroll inside the body; they never run on under Cancel
+        clear: document.querySelector('.fm-gallery').getBoundingClientRect().bottom <= document.querySelector('.fm-gallery-card .bkd-actions').getBoundingClientRect().top + 0.5,
+      }
+    })
+    if (process.env.FORM_SHOTS) await pp.screenshot({ path: `${process.env.FORM_SHOTS}/templates-phone.png` })
+    ok(fit.card[0] >= 0 && fit.card[1] <= fit.vw && fit.docW <= fit.vw && fit.cols === 1 && fit.minH >= 44 && fit.inside && fit.clear,
+      `at 390x844 the gallery fits the screen, one card per row, each at least 44px tall, none under the Cancel row (${JSON.stringify(fit)})`)
+    await pp.locator('.fm-tpl[data-template="quiz"]').scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {})
+    ok(await pp.locator('.fm-tpl[data-template="quiz"]').isVisible(), 'and a card further down can be scrolled to')
+    await pp.close()
   }
 
   // ---- and through all of it

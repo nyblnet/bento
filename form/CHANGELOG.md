@@ -38,6 +38,20 @@ bento/form has not been released yet.
   Printing Results gives a clean summary without the app's chrome, and
   "Print this response" prints just the one.
 
+- **Start from a template.** "New form from template…" in the owner file's
+  menu (and "Start from a template…" on the sample form a fresh shell opens
+  with) opens a gallery of eight ready-made forms: event RSVP, customer
+  feedback (a 0 to 10 score with follow-ups that depend on it), job
+  application, order form, a graded quiz with an answer key, a health intake
+  with consent, a course evaluation and the team picnic sign-up. Each card
+  shows a name, a line on what it asks and how many questions; the arrow keys,
+  Home and End move between cards, Enter chooses, Escape closes, and on a phone
+  the gallery is a scrolling sheet. Choosing writes a NEW owner file (its own
+  docId and its own key, minted as "Duplicate as new form…" does) and says so;
+  the form open now is never replaced. Every template gets fresh ids each time,
+  with its conditions and answer key following them. The new file is written
+  without the open file's password: it holds nothing that password guards.
+
 - **Responses as a bento/dash workbook.** The owner file's menu gains "Copy
   responses for bento/dash" and "Save responses as a bento/dash data file…":
   the counted responses as one dataset with typed columns (numbers, dates,

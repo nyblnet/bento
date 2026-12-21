@@ -18692,3 +18692,15 @@ and its mutant rig.
   They sit over the existing text bar lists and are aria-hidden (or a `role="img"` with a summary in words
   where no list carries the numbers). If a shared kernel chart module ever exists, this is the module to fold
   into it.
+
+## 2026-12-21 — bento/form: a form from a template is a new, plain owner file
+
+- **Owner: bento/form.** No format change: a template is an ordinary `bento/form` document built by
+  `form/src/templates.ts` with fresh ids on every call (conditions and answer keys rewritten to follow them).
+- **A new file, never the open one.** "New form from template…" writes a NEW owner file with its own docId and a
+  collection key minted the way "Duplicate as new form…" mints one. It never replaces the open document, not
+  even the fresh sample form, so nothing typed into a window is lost to a template.
+- **No password carried over.** "Duplicate as new form…" writes under the open file's password because the
+  duplicate holds that file's questions. A template holds none of them, so it is written plain
+  (`serializeFile`), under its own title as the file name, and the status line says it has no password. An
+  owner who wants one sets it in the new file.

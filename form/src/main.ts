@@ -45,6 +45,7 @@ import {
 } from './contract.ts'
 import { Store } from './store.ts'
 import { starterDoc } from './starter.ts'
+import { openGallery } from './gallery.ts'
 import { score as scoreAnswers } from './logic.ts'
 import { mintCollectKey, seal, open as openEnvelope, encodeCode, encodeFile, encodeFileMany, readEnvelopes } from './seal.ts'
 import { envelopesFromFileText, looksLikeHtml, readCollectorFile, MAX_COLLECTOR_FILE_CHARS } from './collectorfile.ts'
@@ -1071,6 +1072,34 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
       : t('New form saved. Open that file to use it; you are still in the original.'))
   }
 
+  /** A template from the gallery: a NEW owner file, like a duplicate (its own
+   *  docId and a key minted the same way), never the open form. It is written
+   *  without this file's password: it holds nothing that password guards. */
+  const fromTemplate = async (doc: FormDoc): Promise<void> => {
+    try {
+      const key = await mintCollectKey()
+      doc.collect = { v: 1, pub: key.pub, priv: key.priv }
+    } catch {
+      status(t('This browser could not make a key for the new form.'))
+      return
+    }
+    try {
+      const ok = await writeUpdatedFileAs(serializeFile(doc), doc, { suggestedName: `${fileBase(doc.title).replace(/\s+/g, '_')}.bento.html` })
+      if (ok) {
+        status(isBodySealed()
+          ? t('New form "{title}" saved, without this file\'s password. Open that file to use it; you are still in this one.', { title: doc.title })
+          : t('New form "{title}" saved. Open that file to use it; you are still in this one.', { title: doc.title }), 9000)
+      }
+    } catch (err) {
+      status(t('Could not save: {why}', { why: (err as Error)?.message ?? String(err) }))
+    }
+  }
+  const templates = (): void => openGallery((doc) => { void fromTemplate(doc) }, menu.trigger)
+  // A fresh starter says where the templates are, once.
+  if (fromStarter && !frozen) {
+    notice(notices, t('This is a sample form. Change it, or start from a template.'), { label: t('Start from a template…'), run: templates })
+  }
+
   // ─────────────────────────────────────────────────────────── responses
 
   const importTexts = async (texts: string[]): Promise<ImportReport> => {
@@ -1218,6 +1247,7 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
       hint: t('One device, many people: it cannot read what it collects'), off: locked && !store.doc.collect?.pub,
     })
     menu.item(t('Duplicate as new form…'), () => { void duplicate() }, { hint: t('The same questions, a new identity, no answers') })
+    menu.item(t('New form from template…'), templates, { hint: t('A ready-made form, written to a new file') })
     menu.separator()
     password.menuItems(menu)
     menu.separator()
