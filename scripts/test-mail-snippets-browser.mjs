@@ -263,7 +263,7 @@ try {
     await p.locator('.mv-row').first().click()
     await p.keyboard.press(`${MOD}+Comma`)
     await p.waitForSelector('.m-prefs')
-    await p.locator('.m-prefs button', { hasText: 'Manage' }).focus()
+    await p.locator('.m-prefs button', { hasText: /^Manage…$/ }).focus()
     await p.keyboard.press('Enter')
     ok(await p.locator('.m-snip-dialog').count() === 1, 'Preferences opens the same sheet from the keyboard')
     await p.keyboard.press('Escape')

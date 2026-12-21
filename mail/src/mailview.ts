@@ -396,7 +396,10 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
 
     const scroll = el('div', 'mv-side-scroll');
     scroll.append(folders, ...searches, labelsHead, labels);
-    const was = side.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
+    // only a folder picked with the KEYBOARD keeps focus: after a click, j / k
+    // and Enter belong to the list, not to the button that was clicked
+    const act = document.activeElement as HTMLElement | null;
+    const was = act && side.contains(act) && act.matches(':focus-visible') ? act : null;
     side.replaceChildren(top, scroll, foot);
     // a folder picked with the keyboard keeps focus across the redraw
     const again = was?.dataset.folder ? folders.querySelector<HTMLElement>(`[data-folder="${CSS.escape(was.dataset.folder)}"]`)

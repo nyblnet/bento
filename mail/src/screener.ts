@@ -410,10 +410,6 @@ export function createSplits(d: SplitsDeps): Splits {
     const a = document.activeElement;
     return !!a && d.list.contains(a);
   };
-  const onNothing = (): boolean => {
-    const a = document.activeElement;
-    return !a || a === document.body || a === document.documentElement;
-  };
 
   const targetVerdict = (): ThreadVerdict | null => { const th = d.target(); return th ? verdict(th) : null; };
 
@@ -435,10 +431,9 @@ export function createSplits(d: SplitsDeps): Splits {
     },
     title(id) { return id === 'new-senders' ? t('New senders') : t('Screened out'); },
     key(e) {
-      // j and k start keyboard work on the list: the focus goes there too (the
-      // key still runs), so Tab then changes split
-      // (not while a conversation is open: the arrow keys scroll it)
-      if ((e.key === 'j' || e.key === 'k') && onNothing() && d.inboxShown() && !d.reading()) { d.list.focus({ preventScroll: true }); return false; }
+      // j and k start keyboard work on the list: with nothing focused,
+      // mailview's moveCursor puts the focus on the cursor row (the list's one
+      // tab stop), so Tab then changes split
       if (e.key !== 'Tab' || !d.inboxShown() || !onList()) return false;
       step(e.shiftKey ? -1 : 1);
       return true;

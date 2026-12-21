@@ -68,7 +68,9 @@ try {
     window.bento.loadDoc(JSON.stringify(d))
   }, MESSAGES)
   await p.waitForSelector('.mv-row')
-  ok(await p.locator('.mv-row').count() === 4, 'the four conversations are listed')
+  // the split inbox (screener.ts) lists the mailing-list one under Newsletters, not People
+  ok(await p.locator('.mv-row').count() === 3 && await p.evaluate(() => window.bento.doc.folders.find((f) => f.role === 'inbox').messages.length) === 4,
+    'the four conversations are in the inbox (People lists three)')
 
   const subjects = () => p.evaluate(() => [...document.querySelectorAll('.mv-row-subject')].map((n) => n.textContent).sort())
   // Search as a person does: / to the field, the query typed key by key, Enter.
@@ -97,7 +99,7 @@ try {
     const got = await search(query)
     ok(JSON.stringify(got) === JSON.stringify(want), `typed ${JSON.stringify(query)}: ${JSON.stringify(got)}`)
   }
-  ok(await p.evaluate(() => document.activeElement?.classList.contains('mv-rows')), 'Enter in the field moves to the results')
+  ok(await p.evaluate(() => !!document.activeElement?.closest('.mv-rows')), 'Enter in the field moves to the results')
 
   // ── the matched words, marked as text
   await search('lisbon OR porto')

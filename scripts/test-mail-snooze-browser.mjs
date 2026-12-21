@@ -88,6 +88,9 @@ try {
   await p.keyboard.press('Escape')
 
   // ── a preset by keyboard: Down, Enter is "Tomorrow"
+  // (the inbox picked afresh: with the list's focus kept after the search
+  // (mail-a11y.ts), the cursor would already be on its first row)
+  await p.click('.mv-side-item[data-role="inbox"]')
   await p.keyboard.press('j')
   await p.keyboard.press('h')
   await p.keyboard.press('ArrowDown')
