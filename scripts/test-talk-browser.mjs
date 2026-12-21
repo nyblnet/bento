@@ -1662,7 +1662,7 @@ try {
     // the picker, from the message's quick row
     let picked = ''
     try {
-      await a.hover(row)
+      await a.hover(row, quick)
       await a.click(`${row} .tk-act-react`, quick)
       await a.click(`${row} .tk-picker .tk-picker-more`, quick)
       await a.fill('.tk-emoji-pop .tk-emoji-search', 'fox', quick)
@@ -1691,7 +1691,7 @@ try {
     const tipB = await b.$eval('#tkWho', (n) => (n.hidden ? '' : n.textContent)).catch(() => '')
     ok(tipB === 'You and Ana Example reacted with :fox_face:', `a right-click (a long press on a phone) says it too, without toggling (${JSON.stringify(tipB)})`)
     ok(await b.evaluate((id) => Object.keys(window.bento.doc.reacts ?? {}).filter((k) => k.startsWith(id + ' 🦊 ')).length, id) === 2, 'the right-click took nothing back')
-    await b.focus(`${row} .tk-chip:first-of-type`).catch(() => {})
+    await b.focus(`${row} .tk-chip:first-of-type`, quick).catch(() => {})
     ok(await b.$eval('#tkWho', (n) => !n.hidden).catch(() => false), 'focusing a chip from the keyboard shows it as well')
 
     // window.bento.react: one emoji, and room for it
@@ -1722,12 +1722,12 @@ try {
     await a.$eval('#tkInput', (n) => n.setSelectionRange(1, 1))
     await a.click('#tkEmoji', quick).catch(() => {})
     await a.fill('.tk-emoji-pop .tk-emoji-search', 'rocket', quick).catch(() => {})
-    await a.press('.tk-emoji-pop .tk-emoji-search', 'Enter').catch(() => {})
+    await a.press('.tk-emoji-pop .tk-emoji-search', 'Enter', quick).catch(() => {})
     ok(await a.$eval('#tkInput', (n) => n.value) === 'a🚀b', 'the composer\'s emoji button inserts at the caret')
     await a.click('#tkEmoji', quick).catch(() => {})
     const freq = await a.$$eval('.tk-emoji-pop [data-cat="freq"] .tk-emoji', (ns) => ns.map((n) => n.textContent)).catch(() => [])
     ok(['🦊', '🚀'].every((e) => freq.includes(e)), `the picker lists what this reader used first, under Frequently used (${freq.join('')})`)
-    await a.press('.tk-emoji-pop .tk-emoji-search', 'Escape').catch(() => {})
+    await a.press('.tk-emoji-pop .tk-emoji-search', 'Escape', quick).catch(() => {})
     ok(await a.$$eval('.tk-emoji-pop', (n) => n.length) === 0, 'Esc closes it')
     const saved18 = await a.evaluate(() => window.bento.serialize())
     ok(!saved18.includes('bento-talk:emoji') && !saved18.includes('tk-emoji'), 'what the reader used is not in the file')
