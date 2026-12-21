@@ -103,3 +103,12 @@ runs:
       # listed. Reading one changes nothing. Also the day shown beside it.
       shell: bento-step {0}
       run: node scripts/test-mail-invite.ts
+
+    - name: Mail snooze rig
+      # What time a person meant ("tomorrow 9am", "mon", "in 3 days", "2h",
+      # "dec 24") in the viewer's zone, through clock changes, and null for
+      # anything half understood. When a snoozed conversation comes back (at
+      # its time, or early on a reply), when a reminder does (no reply) or
+      # ends quietly (a reply came), and that time passing is not an undo step.
+      shell: bento-step {0}
+      run: node scripts/test-mail-snooze.ts

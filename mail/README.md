@@ -44,6 +44,7 @@ block like every Bento document.
 | `accounts[]` | where mail comes from: `{ id, kind, name, address?, session?, color? }`, `kind` one of `local`, `jmap`, `graph`, `gmail`, `imap`. **Descriptors only** |
 | `folders[]` | `{ id, name, role?, messages[] }`; `role` is one of `inbox`, `archive`, `sent`, `drafts`, `trash`, `spam`, at most one folder each |
 | `folders[].messages[]` | `{ id, raw, sum, flags, labels, added }`. `raw` is the message's RFC 5322 source, untouched, as a binary string (char codes 0 to 255). `sum` is the summary a list needs without parsing `raw` again (from, to, subject, date, snippet, Message-ID, references, attachment count, whether it carries a calendar part) |
+| `folders[].messages[].snooze`, `.remind`, `.later`, `.back` | optional, written by `src/snooze.ts` on every message of a conversation: `snooze` and `remind` are `{ wall, tz, set }` (a wall time `YYYY-MM-DDTHH:MM`, the IANA zone it was picked in, the instant it was set); `later` is `{ set }`; `back` is `{ why, at }`, the marker on a conversation that came back by itself. Read from messages outside Trash and Spam. Malformed ones are dropped and reported; an older build keeps them as unknown fields |
 | `labels[]` | `{ id, name, color? }` |
 | `calendars[]` | `{ id, name, color, tz, events[] }`; an event is an object with a string `id` for now |
 | `rules[]`, `templates[]`, `signatures[]` | reserved lists |
@@ -73,6 +74,10 @@ Three rules the format is built on:
   `<main id="m-main">` the views mount into. DOM APIs and `textContent` only.
 - `src/i18n.ts`: the kernel's i18n engine with no catalogs yet; every interface
   string already goes through `t()`.
+- `src/snooze.ts`: snooze, remind me if no reply, Reply later: the natural-language
+  time parser ("tomorrow 9am", "in 3 days", "dec 24") in the viewer's zone, the
+  presets, and when a conversation comes back. Pure. `src/mail-snooze.ts` is its
+  picker, markers and keys (`h`, `b`, `l`).
 - `src/main.ts`: boot order (configure, capture the pristine shell, theme, read,
   parse), save wiring, and the `window.bento` scripting surface
   (`doc`, `store`, `save()`, `serialize()`, `loadDoc(json)`, `i18n`).
