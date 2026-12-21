@@ -341,6 +341,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-zip-bomb.ts
 
+    - name: ZIP whole-archive limits rig
+      # The per-entry cap did not bound an archive: many central records can
+      # point at one small deflate stream, each under every per-entry cap, so a
+      # few-KB .xlsx/.docx/.pptx declared and inflated to gigabytes. Total
+      # output, entry count and overlapping entry data are refused before
+      # anything inflates; safeEntryPath refuses names that escape a folder.
+      shell: bento-step {0}
+      run: node scripts/test-zip-limits.ts
+
     - name: relay protocol — one wire format, two clients
       # dash's online.ts is a PORT of the transport slides uses (now moving
       # into kernel/). The two files are separate text that nobody diffs, and

@@ -56,6 +56,54 @@ export class ZipBombError extends ZipError {
  *  `maxEntryBytes` to readZip (convert's preflight sits below this). */
 export const MAX_ENTRY_BYTES = 256 * 1024 * 1024
 
+/** The default ceiling on the SUM of every entry's output. The per-entry cap
+ *  alone does not bound an archive: many entries can each stay under it, and
+ *  entries whose data spans overlap can share one compressed stream, so a
+ *  few-MB file declares and inflates to gigabytes. 256 MiB is far above any
+ *  real OPC package a browser tab can use and below where the tab dies. */
+export const MAX_TOTAL_BYTES = 256 * 1024 * 1024
+
+/** The default ceiling on the number of entries. Real packages have dozens to a
+ *  few thousand parts; each entry costs a central-directory parse and a Map
+ *  slot, so an archive of millions of empty entries is a CPU and memory attack
+ *  even with no data at all. Above 65,535 on purpose: the reader honours the
+ *  ZIP64 entry count, which Excel writes past that many parts, and
+ *  scripts/test-dash-zip.ts reads a 70,001-entry archive to prove it. */
+export const MAX_ENTRIES = 100_000
+
+/** Thrown when an archive as a whole passes a limit: too many entries, too much
+ *  total output, overlapping entry data, or (when asked for) a compression ratio
+ *  no document part has. A ZipError subclass, so every existing `instanceof
+ *  ZipError` refusal path already handles it. `limit` names which. */
+export class ZipLimitError extends ZipError {
+  readonly limit: 'entries' | 'total' | 'overlap' | 'ratio'
+  constructor(limit: ZipLimitError['limit'], message: string) {
+    super(message)
+    this.name = 'ZipLimitError'
+    this.limit = limit
+  }
+}
+
+/**
+ * An entry name as a safe relative path, or null if it is not one.
+ *
+ * readZip never touches a filesystem; this is for an importer that maps entry
+ * names to paths or keys (media folders, an unpacked tree). Refused: an empty
+ * name, an absolute path (`/x`, `C:x`, `//host`), a backslash anywhere (a
+ * Windows separator smuggled past a `/` split), a NUL or other control
+ * character, and any `..` segment. Empty and `.` segments are dropped, so
+ * `xl//media/./a.png` comes back as `xl/media/a.png`; a name that is only
+ * separators comes back null.
+ */
+export function safeEntryPath(name: string): string | null {
+  if (typeof name !== 'string' || !name) return null
+  if (/[\x00-\x1f\x7f\\]/.test(name)) return null
+  if (name.startsWith('/') || /^[A-Za-z]:/.test(name)) return null
+  const segs = name.split('/').filter((x) => x !== '' && x !== '.')
+  if (!segs.length || segs.some((x) => x === '..')) return null
+  return segs.join('/')
+}
+
 const SIG_LOCAL = 0x04034b50
 const SIG_CD = 0x02014b50
 const SIG_EOCD = 0x06054b50
@@ -166,6 +214,41 @@ function findEocd(v: DataView, len: number): number {
   throw new ZipError('this file does not end in a ZIP central directory — it is not an .xlsx')
 }
 
+/** Options for readZip. Every limit has a safe default, so a caller that
+ *  passes nothing is protected. */
+export interface ReadZipOpts {
+  /** per-entry output ceiling (default MAX_ENTRY_BYTES) */
+  maxEntryBytes?: number
+  /** ceiling on the summed output of every entry read (default MAX_TOTAL_BYTES) */
+  maxTotalBytes?: number
+  /** ceiling on the number of entries in the archive (default MAX_ENTRIES) */
+  maxEntries?: number
+  /** refuse an entry over `ratioFloor` bytes whose declared size exceeds this
+   *  multiple of its compressed size. Off unless given: deflate on repetitive
+   *  XML legitimately runs high, so only an app that knows its parts sets it. */
+  maxRatio?: number
+  /** the size below which `maxRatio` is not judged (default 1 MiB) */
+  ratioFloor?: number
+  /** read only the entries this returns true for; the rest are never inflated
+   *  and do not count toward `maxTotalBytes`. Every entry is still parsed and
+   *  checked for overlap, which is structural. */
+  want?: (name: string) => boolean
+  /** told about each entry `want` declined */
+  onSkip?: (name: string, reason: 'unwanted') => void
+}
+
+interface CdEntry {
+  name: string
+  method: number
+  crc: number
+  csize: number
+  usize: number
+  /** where the entry's local header starts, and where its data starts/ends */
+  local: number
+  dataAt: number
+  wanted: boolean
+}
+
 /**
  * Read an archive into its parts.
  *
@@ -175,12 +258,21 @@ function findEocd(v: DataView, len: number): number {
  * into a refusal. Silently short data in a spreadsheet importer means a column
  * that stops early and a total that is wrong by exactly the missing rows, and
  * nothing on screen says so.
+ *
+ * NOTHING IS INFLATED UNTIL THE WHOLE CENTRAL DIRECTORY HAS PASSED. The entry
+ * count, the summed DECLARED output of the wanted entries, and the layout (no
+ * two entries' local data may overlap) are checked first, from structure alone.
+ * Overlap is how a few-MB archive declares gigabytes honestly: many entries
+ * pointing at one shared deflate stream, each one under every per-entry cap.
+ * Then, while inflating, each entry is capped at the smallest of its declared
+ * size, the per-entry ceiling and what is left of the total budget, so a header
+ * that lies is stopped mid-stream rather than after the allocation.
  */
-export async function readZip(
-  bytes: Uint8Array,
-  opts: { maxEntryBytes?: number } = {},
-): Promise<ZipParts> {
+export async function readZip(bytes: Uint8Array, opts: ReadZipOpts = {}): Promise<ZipParts> {
   const ceiling = opts.maxEntryBytes ?? MAX_ENTRY_BYTES
+  const maxTotal = opts.maxTotalBytes ?? MAX_TOTAL_BYTES
+  const maxEntries = opts.maxEntries ?? MAX_ENTRIES
+  const ratioFloor = opts.ratioFloor ?? 1024 * 1024
   if (bytes.length < 22) throw new ZipError('this file is too small to be a ZIP archive')
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const eocd = findEocd(v, bytes.length)
@@ -202,11 +294,17 @@ export async function readZip(
     count = u64(v, at + 32)
     cdOffset = u64(v, at + 48)
   }
+  // Before the loop: a count of millions costs nothing to declare.
+  if (count > maxEntries) {
+    throw new ZipLimitError('entries', `this archive has ${count} entries; the limit is ${maxEntries}`)
+  }
 
-  const parts: ZipParts = new Map()
+  // ---- phase 1: the central directory, structure only ----------------------
+  const entries: CdEntry[] = []
+  let declared = 0
   let p = cdOffset
   for (let i = 0; i < count; i++) {
-    if (u32(v, p) !== SIG_CD) throw new ZipError('the ZIP central directory is damaged')
+    if (p + 46 > bytes.length || u32(v, p) !== SIG_CD) throw new ZipError('the ZIP central directory is damaged')
     const flags = u16(v, p + 8)
     const method = u16(v, p + 10)
     const crc = u32(v, p + 16)
@@ -243,12 +341,42 @@ export async function readZip(
       }
     }
 
-    if (u32(v, local) !== SIG_LOCAL) throw new ZipError(`"${name}" does not start with a ZIP local header`)
+    if (local + 30 > bytes.length || u32(v, local) !== SIG_LOCAL) throw new ZipError(`"${name}" does not start with a ZIP local header`)
     // The LOCAL header's own name/extra lengths, never the central copy's:
     // Excel writes a ZIP64 extra field into one and not the other, and using
     // the wrong pair starts the data a few bytes early. The symptom is an
     // inflate error on a file every other tool opens.
     const dataAt = local + 30 + u16(v, local + 26) + u16(v, local + 28)
+    const wanted = opts.want ? opts.want(name) : true
+    if (wanted) {
+      declared += usize
+      if (declared > maxTotal) {
+        throw new ZipLimitError('total', `this archive declares more than ${maxTotal} bytes of content; the limit is ${maxTotal}`)
+      }
+      if (opts.maxRatio !== undefined && usize > ratioFloor && usize > opts.maxRatio * Math.max(csize, 1)) {
+        throw new ZipLimitError('ratio', `"${name}" declares ${usize} bytes from ${csize} compressed, past the ${opts.maxRatio}:1 limit`)
+      }
+    }
+    entries.push({ name, method, crc, csize, usize, local, dataAt, wanted })
+    p += 46 + nameLen + extraLen + commentLen
+  }
+
+  // No two entries may share bytes. A real archive lays entries end to end
+  // (a data descriptor, when present, follows the data and precedes the next
+  // header, so it never makes honest entries overlap); the only reason two
+  // central records point into one span is to inflate the same stream twice.
+  const spans = entries.map((e) => [e.local, e.dataAt + e.csize, e.name] as const).sort((a, b) => a[0] - b[0])
+  for (let i = 1; i < spans.length; i++) {
+    if (spans[i][0] < spans[i - 1][1]) {
+      throw new ZipLimitError('overlap', `"${spans[i][2]}" overlaps "${spans[i - 1][2]}" in the archive — refusing it as a possible decompression bomb`)
+    }
+  }
+
+  // ---- phase 2: inflate the wanted entries ---------------------------------
+  const parts: ZipParts = new Map()
+  let total = 0
+  for (const { name, method, crc, csize, usize, dataAt, wanted } of entries) {
+    if (!wanted) { opts.onSkip?.(name, 'unwanted'); continue }
     const raw = bytes.subarray(dataAt, dataAt + csize)
 
     let data: Uint8Array
@@ -261,13 +389,18 @@ export async function readZip(
       // arrive as a ZipError naming the part, or the refusal is not a refusal.
       // The cap is the DECLARED size (a legitimate entry inflates to exactly
       // that), floored by the hard ceiling for an archive that declares a huge
-      // one. A crafted archive that UNDER-declares — the bomb — expands past its
-      // own declared usize and trips the cap long before memory is gone.
-      const cap = Math.min(usize, ceiling)
+      // one, and by what is left of the total budget. A crafted archive that
+      // UNDER-declares — the bomb — expands past its own declared usize and
+      // trips the cap long before memory is gone.
+      const left = maxTotal - total
+      const cap = Math.min(usize, ceiling, left)
       try {
         data = await inflateRaw(raw, cap)
       } catch (e) {
         if (e instanceof ZipBombError) {
+          if (cap === left && left < Math.min(usize, ceiling)) {
+            throw new ZipLimitError('total', `"${name}" takes the archive past ${maxTotal} bytes of content — refusing it as a possible decompression bomb`)
+          }
           throw new ZipError(`"${name}" expands past its ${cap}-byte cap — refusing it as a possible decompression bomb`)
         }
         throw new ZipError(`"${name}" could not be decompressed — the file is damaged or truncated`)
@@ -277,11 +410,14 @@ export async function readZip(
     if (data.length !== usize) {
       throw new ZipError(`"${name}" unpacked to ${data.length} bytes but the directory says ${usize} — the file is truncated or damaged`)
     }
+    total += data.length
+    if (total > maxTotal) {
+      throw new ZipLimitError('total', `this archive's content passes ${maxTotal} bytes — refusing it as a possible decompression bomb`)
+    }
     if (crc32(data) !== crc) {
       throw new ZipError(`"${name}" failed its checksum — the file is damaged, and reading it anyway would give you data that is wrong without looking wrong`)
     }
     parts.set(name, data)
-    p += 46 + nameLen + extraLen + commentLen
   }
   return parts
 }

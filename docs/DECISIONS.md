@@ -18677,3 +18677,27 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — kernel: readZip caps the whole archive, not just each entry
+
+- **Decision.** `readZip` (kernel/src/convert/zip.ts) parses and checks the whole central directory before
+  inflating anything, and refuses with `ZipLimitError` (a `ZipError`, `limit` naming which) when:
+  the entry count passes `maxEntries` (default `MAX_ENTRIES` = 100,000); the summed DECLARED size of the
+  entries being read passes `maxTotalBytes` (default `MAX_TOTAL_BYTES` = 256 MiB); or two entries' local data
+  spans overlap. While inflating, each entry is capped at the smallest of its declared size, the per-entry
+  ceiling and what is left of the total. `maxRatio` exists but is OFF by default. `want`/`onSkip` read only
+  the named entries (skipped ones are never inflated and do not count toward the total; overlap is still
+  checked across all). `safeEntryPath(name)` gives an importer a relative path or null.
+- **Why.** The per-entry cap did not bound an archive. Many central records can point at one local header,
+  so one ~8 KB deflate stream is inflated once per record, each under every per-entry cap: a few-KB file
+  declared and inflated to gigabytes. Overlap is refused outright because honest writers lay entries end to
+  end (a data descriptor sits between one entry's data and the next header, so it never overlaps).
+- **The defaults.** 256 MiB total matches the existing per-entry ceiling: far above any OPC package a tab
+  can use, below where a tab dies. 100,000 entries, not 50,000: the reader honours ZIP64 entry counts (Excel
+  writes them past 65,535 parts) and `scripts/test-dash-zip.ts` reads a 70,001-entry archive to prove it.
+  Ratio is opt-in because deflate on repetitive XML legitimately runs into the hundreds; convert's own
+  preflight (200:1 above 1 MiB) stays where it is.
+- **Compatibility.** Every existing caller gets the defaults with no code change. One behaviour change to
+  note: convert's preflight allows 300 MiB declared, so a .pptx declaring 256–300 MiB now stops in readZip;
+  convert can pass its own `maxTotalBytes` if that range matters. type, talk, spaces and draw keep their own
+  guards for now and can become thin wrappers over these options.
