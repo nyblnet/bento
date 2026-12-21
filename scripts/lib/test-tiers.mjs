@@ -67,6 +67,7 @@ export const ENTRIES = [
   { rig: 'test-dash-gate-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for dash: boots behind its gate (2 s)' },
   { rig: 'test-dash-placedgrid.ts', tier: 'fast', why: 'placed-table paint and write decisions in node, no browser (0.7 s here)' },
   { rig: 'test-dash-tableize.ts', tier: 'fast', why: 'Format as table / Convert to range decisions in node, no browser (under a second here)' },
+  { rig: 'test-dash-tableize-browser.mjs', tier: 'full', why: 'a browser rig beyond dash\'s one headless load: about 5 s here (a typed block, dialogs, undo/redo). Every decision it draws from is a fast row in test-dash-tableize.ts' },
   { rig: 'test-dash-placedgrid-browser.mjs', tier: 'full', why: 'a browser rig beyond dash\'s one headless load: 7 s here (a 100k-row table placed and scrolled, two loads, an Insert dialog). Every decision it draws from is a fast row in test-dash-placedgrid.ts' },
   { rig: 'test-type-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for type (3 s)' },
   { rig: 'test-talk-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for talk: boots from file://, posts, reopens its saved copy (2 s)' },
