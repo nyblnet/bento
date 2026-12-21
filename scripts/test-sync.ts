@@ -119,6 +119,13 @@ class Replica {
   }
   flush(): Op[] {
     const ops = this.state.diff(JSON.parse(this.shadow), this.doc, { text: true })
+    // As SyncSession.flush does (kernel/src/sync/session.ts, restoreReborn): a
+    // slide this copy just (re)inserted gets back the elements other copies
+    // added to it while it was deleted here. Every other copy restores them
+    // when the insert arrives; without this the rig's own copy did not, and
+    // reported a divergence the shipped session never has (seed 488 of 3000).
+    const reborn = ops.flatMap((o) => (o.op === 'ins' && o.kind === 'slide' ? [o.id] : []))
+    if (reborn.length) this.state.restoreLimbo(this.doc, reborn)
     this.shadow = JSON.stringify(this.doc)
     this.log.push(...ops)
     return ops
