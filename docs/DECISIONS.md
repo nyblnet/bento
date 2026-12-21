@@ -18700,7 +18700,9 @@ and its mutant rig.
 - **Single choice is enforced by the voting copy**: a vote removes that
   person's other keys for the poll. Two of one person's copies voting at once
   can still leave two keys; the tally counts one, their latest (on equal
-  times, the lower option), so every copy counts the same.
+  times, the lower option), so every copy counts the same. Pressing an option
+  acts on what the tally counts, not on which keys exist: the counted one is
+  taken back (all their keys go), any other becomes their only vote.
 - **Deleting the message drops its votes**, and so does deleting its channel;
   a fresh talk carries none. A vote that races its poll's delete leaves a key
   nothing counts, as a reaction does (not tidied, unlike a pin).

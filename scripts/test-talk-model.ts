@@ -655,6 +655,27 @@ console.log('bento/talk — the format\n')
   const kept = parseDoc(newer)
   ok(kept.ok && JSON.stringify(kept.doc) === newer, 'what a newer build adds to a poll, and a vote this build cannot place, are kept through load and save')
 }
+{
+  // a single choice acts on what is COUNTED: two of one person's copies raced
+  // and left two keys, the later (counted) on B, the stale one on A
+  const d = emptyDoc('Raced')
+  const p = createPoll(d, GENERAL, ANA, 'Q', ['A', 'B', 'C'], false, undefined, 1)!
+  const raced = (): void => { d.votes = { [voteKey(p.id, 0, ANA.by)]: 10, [voteKey(p.id, 1, ANA.by)]: 20 } }
+  const shown = (): string => tally(d, p.id)!.options.map((o) => o.by.length).join()
+  raced()
+  ok(shown() === '0,1,0' && vote(d, p.id, 1, ANA.by, 30) && shown() === '0,0,0' && Object.keys(d.votes!).length === 0,
+    `pressing the option a raced person's vote is counted on takes it back: every key of theirs goes, the stale one does not take over (${shown()})`)
+  raced()
+  ok(vote(d, p.id, 0, ANA.by, 30) && shown() === '1,0,0' && Object.keys(d.votes!).join() === voteKey(p.id, 0, ANA.by),
+    `pressing the option with their stale, uncounted key makes it their only vote, not a take-back (${shown()})`)
+  // a peer's megabyte option costs no more than a 200-character one
+  const huge = emptyDoc('Huge')
+  huge.channels[0].messages = [{ id: 'h', by: 'u', name: 'n', at: 1, text: 'Q', poll: { q: 'Q', options: Array(10).fill(' x'.repeat(500_000)) } as never }]
+  const t0 = performance.now()
+  for (let i = 0; i < 20; i++) pollOf(huge.channels[0].messages[0])
+  const ms = performance.now() - t0
+  ok(ms < 200 && [...pollOf(huge.channels[0].messages[0])!.options[0]].length === MAX_POLL_OPTION, `a poll whose options are megabytes is read in a bounded time (${ms.toFixed(0)} ms for 20 reads), cut to ${MAX_POLL_OPTION}`)
+}
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)

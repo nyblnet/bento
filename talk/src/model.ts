@@ -512,7 +512,8 @@ export const MAX_POLL_OPTION = 200
 export const MAX_POLL_QUESTION = 300
 
 const oneLine = (s: string, max: number): string =>
-  [...s.replace(/[\r\n\t]+/g, ' ').replace(UNSEEN, '').replace(/\s+/g, ' ').trim()].slice(0, max).join('')
+  // (cut first: a peer's option may be megabytes, and this runs on every paint)
+  [...s.slice(0, max * 4).replace(/[\r\n\t]+/g, ' ').replace(UNSEEN, '').replace(/\s+/g, ' ').trim()].slice(0, max).join('')
 
 export const voteKey = (messageId: string, option: number, by: string): string => `${messageId} ${option} ${by}`
 
@@ -609,9 +610,19 @@ export function vote(doc: TalkDoc, messageId: string, option: number, by: string
   if (doc.votes !== undefined && !isObj(doc.votes)) delete doc.votes
   const map = (doc.votes ??= {})
   const k = voteKey(messageId, option, by)
-  if (Object.hasOwn(map, k)) { delete map[k]; return true }
-  if (!poll.multi) for (let i = 0; i < poll.options.length; i++) delete map[voteKey(messageId, i, by)]
-  map[k] = now
+  if (poll.multi) {
+    if (Object.hasOwn(map, k)) delete map[k]
+    else map[k] = now
+    return true
+  }
+  // Single choice: what this person has now is what tally() COUNTS, not which
+  // keys exist. Two of their copies racing can leave a second, uncounted key;
+  // pressing the counted option takes the vote back (every key of theirs
+  // goes), and pressing any other one, even the uncounted one, makes it their
+  // only vote.
+  const counted = tally(doc, messageId)?.options[option]?.by.includes(by) ?? false
+  for (let i = 0; i < poll.options.length; i++) delete map[voteKey(messageId, i, by)]
+  if (!counted) map[k] = now
   return true
 }
 
