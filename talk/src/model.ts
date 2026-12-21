@@ -37,6 +37,11 @@
 //    copy applies to the document itself, not a filter on what is shown: a
 //    message older than its channel's ttl is deleted (expire()), so no saved
 //    file or copy holds it (docs/DECISIONS.md "disappearing messages").
+// 7. An ARCHIVED channel is the talk's too, and a field of the channel
+//    (`archived: { by, at }`), not a map: the engine already keeps a channel's
+//    props one register per key, and an archive is one fact about one channel.
+//    A post racing an archive is a child node beside a prop, so both land.
+//    What a reader STARRED is rule 2's (viewer.ts).
 //
 // Formats are additive (docs/PLATFORM.md §3): every key this build does not
 // know is kept through load and save.
@@ -116,11 +121,16 @@ export interface Channel {
    *  come from different people's changes. Shown, never obeyed. */
   ttlSet?: TtlSet
   messages: Message[]
+  /** Archived: out of the channel list, read-only on screen, everything kept.
+   *  A CLAIM of who did it, as `Pin.by` is. See rule 7. */
+  archived?: Archive
   [extra: string]: unknown
 }
 
 /** Who last set a channel's disappearing messages, to what, and when. */
 export interface TtlSet { ttl: number; by: string; at: number; [extra: string]: unknown }
+/** Who archived a channel (a claim) and when (their clock). */
+export interface Archive { by: string; at: number }
 
 /** A pinned message: who pinned it (a CLAIM, as `Message.by` is) and when
  *  (their clock). */
@@ -551,6 +561,45 @@ export function deleteChannel(doc: TalkDoc, id: string): boolean {
   if (doc.pins) for (const m of ch.messages) if (Object.hasOwn(doc.pins, m.id)) delete doc.pins[m.id]
   for (const m of ch.messages) dropVotes(doc, m.id)
   dropUnusedAssets(doc, ch.messages.flatMap((m) => filesOf(m).map((f) => f.key)))
+  return true
+}
+
+// ───────────────────────────────────────────────────────────────── archive
+//
+// Archiving takes a channel out of the list and its composer off the screen,
+// and keeps everything: its messages, pins, reactions and files stay, search
+// still finds them, and Unarchive puts it back as it was. Delete is still the
+// way to remove a channel.
+//
+// IT IS NOT A LOCK. post() into an archived channel succeeds: through
+// `window.bento`, from an older build that does not know the field (it shows
+// the channel as a normal one and keeps the field through its saves), and from
+// anyone whose post crossed the archive in flight. A refusal here could not be
+// enforced on those copies, so the format says only "archived" and the UI is
+// what stops writing. `archived` is whatever a peer wrote: an entry that is
+// not an object is not an archive (and is kept, as any unknown value is).
+
+/** The channel's archive, or undefined when it is not archived. */
+export const archiveOf = (ch: Channel): Archive | undefined => readPin(ch.archived)
+export const isArchived = (ch: Channel): boolean => !!archiveOf(ch)
+
+/** Archive a channel. Refused when it is already archived, and when it is the
+ *  last channel that is not: a talk with nowhere to write is not one (the rule
+ *  deleteChannel follows). Two people can still race to archive the last two;
+ *  the screen then offers Unarchive. */
+export function archiveChannel(doc: TalkDoc, id: string, by: string, now = Date.now()): boolean {
+  const ch = channelOf(doc, id)
+  if (!ch || isArchived(ch)) return false
+  if (!doc.channels.some((c) => c.id !== id && !isArchived(c))) return false
+  ch.archived = { by, at: now }
+  return true
+}
+
+/** Put an archived channel back in the list. */
+export function unarchiveChannel(doc: TalkDoc, id: string): boolean {
+  const ch = channelOf(doc, id)
+  if (!ch || !isArchived(ch)) return false
+  delete ch.archived
   return true
 }
 

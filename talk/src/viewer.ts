@@ -38,7 +38,7 @@ export function setAuthorName(name: string): void { lsSet(NAME_KEY, name.trim().
 
 export const me = (): Author => ({ by: authorId(), name: authorName() || 'Guest' })
 
-interface Marks { read: Record<string, string>; channel?: string; drafts?: Record<string, string>; muted?: Record<string, true>; notify?: true }
+interface Marks { read: Record<string, string>; channel?: string; drafts?: Record<string, string>; muted?: Record<string, true>; notify?: true; starred?: Record<string, true> }
 
 const key = (docId: string): string => `bento-talk-view-${docId}`
 const load = (docId: string): Marks => {
@@ -129,4 +129,27 @@ export function setNotify(docId: string, on: boolean): void {
 /** Everything in every channel is read (Shift+Esc). */
 export function markAllRead(doc: TalkDoc): void {
   for (const c of doc.channels) markRead(doc, c.id)
+}
+
+/** Has this reader starred the channel? A starred channel is listed first,
+ *  under Starred. Like mute it is the reader's: kept in this browser by
+ *  `docId`, never in the file, and nobody else is told. */
+export const isStarred = (docId: string, channelId: string): boolean => {
+  const starred = load(docId).starred
+  return !!starred && typeof starred === 'object' && Object.hasOwn(starred, channelId) && starred[channelId] === true
+}
+/** Every channel this reader starred, read once (the sidebar asks about each
+ *  channel on every paint). */
+export function starredIds(docId: string): Set<string> {
+  const starred = load(docId).starred
+  if (!starred || typeof starred !== 'object') return new Set()
+  return new Set(Object.keys(starred).filter((id) => starred[id] === true))
+}
+export function setStarred(docId: string, channelId: string, on: boolean): void {
+  const m = load(docId)
+  const starred = m.starred && typeof m.starred === 'object' ? m.starred : {}
+  if (on) starred[channelId] = true
+  else delete starred[channelId]
+  m.starred = starred
+  save(docId, m)
 }

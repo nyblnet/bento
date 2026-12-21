@@ -18943,3 +18943,24 @@ the poll rows of `scripts/test-talk-export.ts`, and section 18 of
   not announced but are listed; at most three announcements in 20 s.
 - `presencetoasts.ts` and the vouch state machine are now copied in two apps; they belong in `kernel/src/ui`
   (a serialized kernel change).
+## 2026-12-21 — bento/talk: an archived channel is the talk's, and it is not a lock (provisional, recommended; unreleased)
+
+- **`archived: { by, at }` is an optional field of a CHANNEL**, not a doc-level
+  map. The sync engine already keeps a parent node's props one register per
+  (channel, key), so archiving one channel cannot lose another's archive, and
+  a post racing it is a child node beside the prop: both land
+  (`scripts/test-talk-sync.ts`). `DOC_MAPS` and `TALK_FIELDS` do not change.
+  `by` is a claim, as a pin's is; a value that is not an object is not an
+  archive and is kept as written.
+- **Archiving is refused in the UI only.** `post()` into an archived channel
+  succeeds (`window.bento`, an older build, a post in flight): a refusal in the
+  model could not bind those copies, so the format says "archived" and the
+  screen stops writing (composer replaced, message controls off). Unarchive
+  restores the channel exactly; delete stays available. The last channel that
+  is not archived cannot be archived (checked by the copy that archives, so a
+  race can archive every channel; the screen then offers Unarchive).
+- **Older builds show an archived channel as a normal one** and keep the field
+  through their saves (unknown keys are preserved). A fresh talk keeps which
+  channels are archived: it keeps the channels.
+- **Starred is viewer state**, in the browser by `docId` beside mute, never in
+  the file.

@@ -15,7 +15,8 @@
 
 import { t } from './i18n.ts'
 import { plain } from './md.ts'
-import { searchTalk, timeOf, filesOf, shownFileName, type Message, type SearchHit, type TalkDoc } from './model.ts'
+import { searchTalk, timeOf, isArchived, filesOf, shownFileName, type Message, type SearchHit, type TalkDoc } from './model.ts'
+import { archivedTag } from './sidebar.ts'
 import { matchRanges, snippet, dayOf } from './query.ts'
 
 /** A string with its ranges wrapped in <mark>, as text nodes. */
@@ -212,6 +213,8 @@ export function paintSearchResults(list: HTMLElement, p: SearchPaint): void {
         who.appendChild(marked(name, matchRanges(name, terms)))
         top.appendChild(who)
         top.appendChild(node('span', 'tk-time', clock(h.message.at)))
+        // an archived channel's message is found, and says so (sidebar.ts)
+        if (isArchived(h.channel)) top.appendChild(archivedTag())
         b.appendChild(top)
         const sn = snippet(shown(h.message), terms, 240)
         const text = node('div', 'tk-text')

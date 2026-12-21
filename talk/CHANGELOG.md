@@ -108,3 +108,10 @@ below once a change is user-visible in a shipped file.
   and what vouches for who they are ("not verified" until an identity service
   can be asked), and "Ana joined" / "Ana left", said once per real arrival
   and departure.
+- **Starred, Archived and Browse channels.** Star a channel (for you, kept in
+  this browser) to list it first under Starred. Archive a channel (for
+  everyone) to take it out of the list into a folded Archived group: it opens
+  read-only with "This channel is archived · Unarchive", keeps every message,
+  and search still finds them. *Browse channels* lists every channel by last
+  activity, archived ones marked, with a filter box. Files gain an optional
+  `archived: { by, at }` on a channel; older builds show it as a normal channel.

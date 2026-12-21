@@ -59,6 +59,18 @@
 //             talk/src/model.ts bornAt, return `m.edited ?? m.at` first → "an edit
 //             does not restart" goes red; drop the reacts loop in expire →
 //             "its reactions go" goes red.
+//   ARCHIVE   `archived` is an optional field of a channel, `{ by, at }`:
+//             archive and unarchive, the last open channel stays open, post()
+//             into an archived channel is NOT refused (the UI is what stops
+//             writing, model.ts), search still finds its messages, a file
+//             with or without the field loads byte for byte, and a value that
+//             is not an object is not an archive and is kept.
+//   SIDEBAR   channels.ts: the Starred / channels / Archived groups, and the
+//             channel browser's order (last activity) and filter.
+//
+// Mutant for ARCHIVE (by hand, 2026-12-21, judged by exit code): in
+// talk/src/channels.ts sidebarGroups, test `starred` before `archiveOf` → "an
+// archived channel is under Archived even when starred" goes red.
 
 
 import {
@@ -76,6 +88,9 @@ import {
 } from '../talk/src/model.ts'
 import { EMOJI_TABLE } from '../talk/src/emoji-data.ts'
 import { emojiIndex, findEmoji, shortcodeQuery, whoReacted } from '../talk/src/emoji-find.ts'
+  archiveChannel, unarchiveChannel, isArchived, archiveOf,
+} from '../talk/src/model.ts'
+import { sidebarGroups, channelInfos, filterChannels } from '../talk/src/channels.ts'
 import { encodedSize, MAX_BLOB } from '../kernel/src/sync/blobs.ts'
 import { FileKeeper, applyPlan, missingKeys } from '../talk/src/keep.ts'
 import { adoptFile } from '../talk/src/tabfiles.ts'
@@ -1077,6 +1092,91 @@ console.log('bento/talk — the format\n')
   d.reacts = { [`${m.id} 👍 u-ben`]: 1, 'mGone 👍 u-ben': 2, 'mLate 👍 u-ana': 3 }
   const left = danglingReacts(d, (id) => id === 'mGone')
   ok(JSON.stringify(left) === JSON.stringify(['mGone 👍 u-ben']), 'a reaction to a message known to be deleted is found; one that may be early is not')
+}
+
+// ---- archive: a field of the channel, the talk's ---------------------------------------
+{
+  const d = emptyDoc('Arch')
+  const side = addChannel(d, 'side')!
+  const m = post(d, side.id, ANA, 'kept in the archive', undefined, 50)!
+  togglePin(d, m.id, ANA.by, 51)
+  ok(!isArchived(side) && archiveOf(side) === undefined, 'a channel is not archived until someone archives it')
+  ok(archiveChannel(d, side.id, ANA.by, 60) && isArchived(side) && JSON.stringify(side.archived) === JSON.stringify({ by: ANA.by, at: 60 }),
+    'archiveChannel writes `archived: { by, at }` on the channel')
+  ok(!archiveChannel(d, side.id, BEN.by, 61) && side.archived!.by === ANA.by, 'archiving it again changes nothing')
+  ok(side.messages.length === 1 && isPinned(d, m.id), 'an archived channel keeps its messages and its pins')
+  ok(!archiveChannel(d, GENERAL, ANA.by, 62) && !isArchived(d.channels[0]), 'the last channel that is not archived cannot be archived')
+  const into = post(d, side.id, BEN, 'posted into the archive', undefined, 63)
+  ok(!!into && side.messages.length === 2,
+    'post() into an archived channel is NOT refused: older builds and in-flight posts write there too, so the UI is what stops writing')
+  ok(search(d, 'archive').some((h) => h.channel.id === side.id && h.message.id === m.id), 'search still finds a message in an archived channel')
+  ok(unarchiveChannel(d, side.id) && !isArchived(side) && !('archived' in side), 'unarchiving removes the field')
+  ok(!unarchiveChannel(d, side.id) && !unarchiveChannel(d, 'c-none'), 'and unarchiving what is not archived changes nothing')
+  ok(archiveChannel(d, GENERAL, ANA.by, 70), 'with another channel open, the first one can be archived too')
+  ok(deleteChannel(d, GENERAL) && d.channels.length === 1, 'an archived channel can still be deleted')
+}
+{
+  const d = emptyDoc('Arch file')
+  const side = addChannel(d, 'old-project')!
+  post(d, side.id, ANA, 'hello', undefined, 5)
+  archiveChannel(d, side.id, ANA.by, 9)
+  const text = JSON.stringify(d)
+  const back = parseDoc(text)
+  ok(back.ok && JSON.stringify(back.doc) === text && back.repaired.length === 0, 'a file with an archived channel loads byte for byte')
+  const plain = emptyDoc('No archive')
+  ok(JSON.stringify((parseDoc(JSON.stringify(plain)) as { doc: TalkDoc }).doc) === JSON.stringify(plain), 'and a file without the field is unchanged')
+  const odd = JSON.parse(text) as TalkDoc
+  ;(odd.channels[1] as Record<string, unknown>).archived = true
+  const oddBack = parseDoc(JSON.stringify(odd))
+  ok(oddBack.ok && oddBack.doc.channels[1].archived === (true as unknown) && !isArchived(oddBack.doc.channels[1]),
+    'an `archived` that is not an object is not an archive, and is kept as written')
+  ok(isArchived(duplicateAsNew(d, false).channels[1]), 'Start a fresh talk keeps which channels are archived (the channels are kept, the messages are not)')
+  ok(isArchived(readingCopy(d).channels[1]) && isArchived(forClipboard(d).channels[1]), 'and every copy carries it')
+}
+
+// ---- sidebar: groups, the browser's order and filter -------------------------------------
+{
+  const d = emptyDoc('Side')
+  const a = addChannel(d, 'alpha')!, b = addChannel(d, 'beta')!, c = addChannel(d, 'gamma')!
+  setTopic(d, b.id, 'Quarterly PLANNING notes')
+  archiveChannel(d, c.id, ANA.by, 1)
+  const stars = new Set([b.id, c.id])
+  const g = sidebarGroups(d, (id) => stars.has(id))
+  const names = (l: { name: string }[]): string => l.map((x) => x.name).join()
+  ok(names(g.starred) === 'beta' && names(g.channels) === 'general,alpha' && names(g.archived) === 'gamma',
+    `starred first, then the rest in the talk's order, archived apart (${names(g.starred)} | ${names(g.channels)} | ${names(g.archived)})`)
+  ok(!g.starred.includes(c) && g.archived.includes(c), 'an archived channel is under Archived even when starred')
+  ok(g.starred.length + g.channels.length + g.archived.length === d.channels.length, 'and every channel is in exactly one group')
+
+  post(d, a.id, ANA, 'a1', undefined, 100)
+  post(d, c.id, ANA, 'c1', undefined, 300)
+  post(d, a.id, ANA, 'a2', undefined, 200)
+  const infos = channelInfos(d)
+  ok(infos.map((i) => i.channel.name).join() === 'gamma,alpha,general,beta',
+    `the browser lists the most recently active first, quiet ones in the talk's order (${infos.map((i) => i.channel.name).join()})`)
+  const al = infos.find((i) => i.channel.id === a.id)!
+  ok(al.count === 2 && al.last === 200 && !al.archived && infos[0].archived, 'with each channel\'s message count, last activity and whether it is archived')
+  ok(filterChannels(infos, '').length === 4, 'an empty filter keeps every channel')
+  ok(filterChannels(infos, '#ALP').map((i) => i.channel.name).join() === 'alpha', 'the filter matches the name, ignoring case and a leading #')
+  ok(filterChannels(infos, 'planning quarterly').map((i) => i.channel.name).join() === 'beta', 'and every word of it, against the topic too')
+  ok(filterChannels(infos, 'zzz').length === 0, 'and nothing when nothing matches')
+  const junk = emptyDoc('Junk')
+  ;(junk.channels[0] as Record<string, unknown>).topic = 42
+  junk.channels[0].messages.push({ id: 'mx', by: '', name: '', at: Number.NaN, text: 'x' })
+  ok(channelInfos(junk)[0].last === 0 && filterChannels(channelInfos(junk), 'gen').length === 1, 'a peer\'s odd topic or clock does not break the browser')
+}
+{
+  // a peer's clock is a claim: one a Date cannot show must neither put its
+  // channel first nor print as "Invalid Date" or 1 January 1970
+  const d = emptyDoc('Clocks')
+  const far = addChannel(d, 'far')!, neg = addChannel(d, 'neg')!
+  post(d, GENERAL, ANA, 'real', undefined, 1_700_000_000_000)
+  post(d, far.id, ANA, 'from the year 10^300', undefined, 1e300)
+  post(d, neg.id, ANA, 'before 1970', undefined, -5)
+  const infos = channelInfos(d)
+  ok(infos[0].channel.id === GENERAL && infos.find((i) => i.channel.id === far.id)!.last === 0 && infos.find((i) => i.channel.id === neg.id)!.last === 0,
+    `a clock a Date cannot hold (1e300, before 1970) counts as no time, so it neither leads the browser nor shows a bogus date (${infos.map((i) => i.channel.name + ':' + i.last).join()})`)
+  ok(infos.find((i) => i.channel.id === far.id)!.count === 1, 'and its messages are still counted')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

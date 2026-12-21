@@ -47,6 +47,12 @@
 // Two people changing the setting at once leave both copies agreeing, and the
 // change told (`ttlSet`) names the person whose value is in force or nobody;
 // a second mutant, who and when as separate fields, names the wrong person.
+//
+// ARCHIVE is a field of the channel, which the engine keeps one register per
+// (channel, key): an archive racing a post into that channel, a rename, and
+// another archive or an unarchive all converge, and the post is kept. The
+// first row also pins the op itself (one `set` of `archived` on the channel),
+// so a change that moved the field elsewhere is seen here first.
 
 import { messageGone, SyncState, TALK_SHAPE, SyncEngine, shape } from '../talk/src/sync/crdt.ts'
 import type { Op } from '../talk/src/sync/crdt.ts'
@@ -57,6 +63,7 @@ import {
   togglePin, pinsOf, isPinned, dropDanglingPins, parseDoc,
   createPoll, vote, tally, pollOf,
   setTtl, ttlChange, ttlOf, expire, danglingReacts, DAY,
+  archiveChannel, unarchiveChannel, isArchived, channelOf,
 } from '../talk/src/model.ts'
 import { TALK_FIELDS, DOC_MAPS } from '../talk/src/docclass.ts'
 import { readHistory, applyImport } from '../talk/src/import.ts'
@@ -809,6 +816,47 @@ ok(TALK_SHAPE.maps.has('votes'), 'poll votes are a per-key map')
   ok(!quiet.some((o) => o.op === 'set' && String((o as { k?: string }).k) === 'previewText'), 'a copy from before the field never sends it')
   const back = parseDoc(JSON.stringify(old.doc))
   ok(old.doc.previewText === true && back.ok && back.doc.previewText === true, `it applies the choice from the wire, and its saved file keeps it (${JSON.stringify(old.doc.previewText)})`)
+}
+
+// ---- archive: a field of the channel, racing a post, a rename, an unarchive ------------
+{
+  const s = seed()
+  const side = addChannel(s, 'project')!
+  post(s, side.id, BEN, 'before', undefined, 1100)
+  const [a, b] = pair(s)
+  const oa = local(a, (d) => { archiveChannel(d, side.id, ANA.by, 2000) })
+  const ob = local(b, (d) => { post(d, side.id, BEN, 'crossed the archive', undefined, 2000) })
+  ok(oa.length === 1 && oa[0].op === 'set' && (oa[0] as { k: string }).k === 'archived', 'an archive is one set of the channel\'s `archived`')
+  deliver(a, ob); deliver(b, oa)
+  ok(view(a.doc) === view(b.doc), 'Ana archiving a channel while Ben posts into it converges')
+  ok([a, b].every((r) => isArchived(channelOf(r.doc, side.id)!) && texts(r.doc, side.id).join() === 'before,crossed the archive'),
+    'with both kept on both: the channel archived, and Ben\'s message in it')
+}
+{
+  const s = seed()
+  const side = addChannel(s, 'project')!
+  const [a, b] = pair(s)
+  const oa = local(a, (d) => { archiveChannel(d, side.id, ANA.by, 2000) })
+  const ob = local(b, (d) => { renameChannel(d, side.id, 'project-2024') })
+  deliver(a, ob); deliver(b, oa)
+  ok(view(a.doc) === view(b.doc) && isArchived(channelOf(a.doc, side.id)!) && channelOf(a.doc, side.id)!.name === 'project-2024',
+    'an archive and a rename of the same channel at once both land')
+}
+{
+  const s = seed()
+  const side = addChannel(s, 'project')!
+  archiveChannel(s, side.id, ANA.by, 1500)
+  const [a, b] = pair(s)
+  const oa = local(a, (d) => { unarchiveChannel(d, side.id) })
+  const ob = local(b, (d) => { post(d, side.id, BEN, 'still here', undefined, 2000) })
+  deliver(a, ob); deliver(b, oa)
+  ok(view(a.doc) === view(b.doc) && !isArchived(channelOf(b.doc, side.id)!) && texts(b.doc, side.id).join() === 'still here',
+    'an unarchive racing a post converges, unarchived, with the post')
+  const [c, e] = pair(s)
+  const oc = local(c, (d) => { unarchiveChannel(d, side.id) })
+  const oe = local(e, (d) => { unarchiveChannel(d, side.id); archiveChannel(d, side.id, BEN.by, 2100) })
+  deliver(c, oe); deliver(e, oc)
+  ok(view(c.doc) === view(e.doc), 'an unarchive racing a re-archive converges to one answer on both')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

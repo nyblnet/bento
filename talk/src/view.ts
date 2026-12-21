@@ -33,6 +33,7 @@ import { EmojiUi } from './emoji.ts'
 import { createPoll, parsePollCommand, vote, MAX_POLL_OPTIONS, MAX_POLL_OPTION, type Poll } from './model.ts'
 import { askPoll, labelPollButtons, pollButton, pollCard, pollSig, textIsQuestion } from './poll.ts'
 import { openImport, importBadge } from './importui.ts'
+import { Sidebar } from './sidebar.ts'
 import type { Store } from './store.ts'
 import type { ViewActions } from './commands.ts'
 import { Attention, wireJumps } from './attentionui.ts'
@@ -644,6 +645,9 @@ export class View {
 
   // ───────────────────────────────────────────────────────────── sidebar
 
+  /** Starred, Archived and the channel browser (sidebar.ts) */
+  private side?: Sidebar
+
   private paintChannels(): void {
     this.activity?.paint()
     const ul = this.$('tkChannels')
@@ -688,6 +692,7 @@ export class View {
       li.appendChild(b)
       return li
     }))
+    ;(this.side ??= new Sidebar(this.root, { store: this.store, status: (w) => this.status(w), repaint: () => this.paintChannels() })).arrange(ul)
     this.attention.paint()
   }
 

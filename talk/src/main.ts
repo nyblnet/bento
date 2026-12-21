@@ -39,6 +39,7 @@ import { messageGone } from './sync/crdt.ts'
 import { FileKeeper, applyPlan, missingKeys } from './keep.ts'
 import { TabFiles, adoptFile } from './tabfiles.ts'
 import { inviteCopy, readerCopy, readingCopy, duplicateAsNew, forClipboard, isOwner, isReaderCopy, stampSync } from './share.ts'
+import { archiveChannel, unarchiveChannel } from './model.ts'
 import { View, type CopyKind, type LiveState, type PeerInfo } from './view.ts'
 import { installPalette } from './palette.ts'
 import { me, authorId } from './viewer.ts'
@@ -772,6 +773,10 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     /** vote for option `option` of poll `id`, or take that vote back */
     vote: (id: string, option: number) => !!act(() => vote(store.doc, id, option, me().by)),
     addChannel: (name: string) => act(() => addChannel(store.doc, name))?.id ?? null,
+    /** archive a channel for everyone (out of the list, read-only on screen,
+     *  nothing deleted), or put it back. post() into one still works: model.ts */
+    archive: (channelId: string) => !!act(() => archiveChannel(store.doc, channelId, me().by)),
+    unarchive: (channelId: string) => !!act(() => unarchiveChannel(store.doc, channelId)),
     /** the message ids of the thread `id` is in, its root first */
     thread: (id: string): string[] => threadOf(store.doc, id).map((m) => m.id),
     /** the talk as Markdown, the string the menu's export downloads: UTC,
