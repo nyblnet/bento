@@ -18677,3 +18677,41 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/draw: one list of commands, and its keys
+
+Provisional (recommended), until bento/draw's first release.
+
+- **A command is declared once** (`draw/src/commands.ts`): id, words, keys,
+  when it applies, what it does. The keys, the right-click menu, the ⌘K
+  palette and the ? sheet all read that list; the menu names rows by command
+  id (`MENUS`). A format panel, an Arrange section or a toolbar that wants an
+  action calls the command by id rather than writing it again.
+- **The keys are data.** A command's chords (`'Mod+Shift+L'`) are what is
+  printed and what is matched, so a shortcut cannot show one key and answer
+  to another. Shift counts for letters, digits and named keys, never for
+  punctuation (`?`, `<`, `>`), which keyboards type differently. A ⌘/Ctrl
+  chord the app declares is held back from the browser even when its command
+  does not apply (⌘D with nothing selected is not a bookmark).
+  `scripts/test-draw-commands.ts` presses every printed chord.
+- **Only keys that depend on the canvas's state stay in canvas.ts**: Space,
+  Escape, Tab, the arrows, Delete on a chosen waypoint and Enter with a shape
+  in hand. No command may claim them.
+- **The tool letters** are V select, H pan, R rectangle, O ellipse,
+  D diamond, N sticky note, T text, F frame, and C, A or L the connector
+  (A is Excalidraw's arrow, added beside the letters draw already had).
+  E and W walk connectors and waypoints. **Digits are not tools**: 1 fits the
+  page and 2 the selection, as in Figma, so Excalidraw's number keys are not
+  copied. ⌘K and / open the palette, ? the sheet, ⇧⌘L locks or unlocks,
+  Shift+F10 and the menu key open the menu for the selection.
+- **A right-drag pans; a right-click without a drag opens the menu.** Since
+  browsers send `contextmenu` on the press on some systems and after the
+  release on others, a press that has not been let go waits for its release.
+  A finger held still for 550 ms opens it on a touch screen.
+- **Lock is the existing `locked` flag**, no format change: a locked item can
+  be selected (and its menu says Unlock) but is never moved, resized, turned,
+  edited, cut, duplicated or deleted, and the marquee and Select all pass it
+  by. Unlocked is the absence of the key.
+
+Guarded by `scripts/test-draw-commands.ts` and section T of
+`scripts/test-draw-editor-browser.mjs`.

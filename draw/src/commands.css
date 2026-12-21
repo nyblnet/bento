@@ -1,0 +1,125 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   bento/draw — the right-click menu, the command palette, the shortcuts sheet
+   and the lock badge (ctxmenu.ts, palette.ts, shortcuts.ts, canvas.ts).
+
+   Chrome, so it is themed with the app's tokens (styles.css); it measures as
+   the kernel's menus do (menu.css), so a right-click menu and a bar menu are
+   the same kind of thing to the eye. `--surface` comes from the Format
+   panel's tokens where they exist, else `--field`. */
+
+/* ————— the context menu ————— */
+.d-ctx {
+  position: fixed; z-index: 900;
+  display: flex; flex-direction: column;
+  min-width: 210px; max-width: min(320px, calc(100vw - 16px));
+  padding: 5px;
+  background: var(--surface, var(--field));
+  color: var(--ink-2);
+  border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: var(--pop-shadow);
+  font-size: 13px;
+  outline: none;
+  user-select: none; -webkit-user-select: none;
+}
+.d-ctx-item {
+  display: flex; align-items: center; gap: 8px;
+  width: 100%; min-height: 30px; padding: 5px 9px 5px 4px;
+  font: inherit; color: inherit; text-align: start;
+  background: none; border: 0; border-radius: 7px; cursor: pointer;
+}
+.d-ctx-item:hover:not(:disabled), .d-ctx-item:focus-visible, .d-ctx-item[aria-expanded="true"] { background: var(--chrome-2); color: var(--ink); }
+.d-ctx-item:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.d-ctx-item:disabled { opacity: 0.45; cursor: default; }
+.d-ctx-mark { flex: 0 0 16px; text-align: center; font-size: 12px; color: var(--ink); }
+.d-ctx-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-ctx-item kbd, .d-ctx-arrow {
+  flex: none; margin-inline-start: 18px;
+  font: 11.5px/1 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: var(--muted);
+  background: none; border: 0; padding: 0;
+}
+.d-ctx-arrow { font-size: 15px; margin-inline-start: 12px; }
+[dir="rtl"] .d-ctx-arrow { transform: scaleX(-1); }
+.d-ctx-danger { color: var(--bad); }
+.d-ctx-danger:hover:not(:disabled), .d-ctx-danger:focus-visible { color: var(--bad); }
+.d-ctx-sep { height: 1px; margin: 4px 6px; background: var(--line); }
+
+/* ————— keycaps, shared by the palette and the sheet ————— */
+.d-keys { display: inline-flex; align-items: center; gap: 3px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
+.d-keys kbd {
+  display: inline-grid; place-items: center; min-width: 21px; height: 21px; padding: 0 5px;
+  font: 600 11px/1 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: var(--ink-2);
+  background: var(--chrome); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px;
+  white-space: nowrap;
+}
+.d-keys-or { color: var(--muted); font-size: 11px; margin: 0 3px; }
+
+/* ————— the command palette ————— */
+.d-cmdk-overlay {
+  position: fixed; inset: 0; z-index: 950;
+  display: flex; justify-content: center; align-items: flex-start;
+  padding: min(14vh, 120px) 16px 16px;
+  background: rgb(20 30 45 / 0.28);
+}
+.d-cmdk {
+  display: flex; flex-direction: column;
+  width: min(560px, 100%); max-height: min(70vh, 520px);
+  background: var(--surface, var(--field)); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--pop-shadow);
+  overflow: hidden;
+}
+.d-cmdk-input {
+  flex: none; width: 100%; height: 48px; padding: 0 16px;
+  font: inherit; font-size: 15px; color: var(--ink);
+  background: none; border: 0; border-bottom: 1px solid var(--line); outline: none;
+}
+.d-cmdk-list { list-style: none; margin: 0; padding: 6px; overflow: auto; overscroll-behavior: contain; }
+.d-cmdk-row {
+  display: flex; align-items: center; gap: 10px;
+  min-height: 34px; padding: 5px 10px; border-radius: 7px; cursor: pointer;
+  color: var(--ink-2);
+}
+.d-cmdk-row[aria-selected="true"] { background: var(--chrome-2); color: var(--ink); }
+.d-cmdk-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-cmdk-group { flex: none; font-size: 11.5px; color: var(--muted); }
+.d-cmdk-empty { padding: 14px 10px; color: var(--muted); }
+
+/* ————— the shortcuts sheet ————— */
+.bkd-card.d-keysheet-card { width: min(640px, 100%); max-width: min(640px, 100%); }
+/* the list scrolls, never the card: the search stays on top, Done at the foot */
+.d-keysheet { display: flex; flex-direction: column; gap: 10px; min-width: min(560px, 80vw); min-height: 0; flex: 1 1 auto; overflow: hidden; }
+.d-keysheet-search {
+  flex: none; width: 100%; height: 32px; padding: 0 10px;
+  font: inherit; color: var(--ink); background: var(--field);
+  border: 1px solid var(--line); border-radius: 7px;
+}
+.d-keysheet-search:focus { outline: 2px solid var(--blue); outline-offset: -1px; }
+.d-keysheet-list { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; columns: 2 260px; column-gap: 24px; padding-inline-end: 4px; }
+.d-keysheet-group { break-inside: avoid; margin-bottom: 12px; }
+.d-keysheet-group h3 {
+  margin: 0 0 4px; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted);
+}
+.d-keysheet-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 28px; padding: 3px 0; border-bottom: 1px solid var(--line);
+  color: var(--ink-2); font-size: 12.5px; break-inside: avoid;
+}
+.d-keysheet-name { min-width: 0; }
+.d-keysheet-mod:empty { display: none; }
+
+/* ————— the lock on a locked item (canvas.ts paintOverlay) —————
+   On the paper, so fixed colours that read on any paper, as the handles are */
+.d-lock rect { fill: #1e2a3a; stroke: #fff; stroke-width: 1; }
+.d-lock path { fill: none; stroke: #fff; stroke-width: 1.4; stroke-linejoin: round; }
+
+@media (max-width: 700px) {
+  .d-ctx-item { min-height: 44px; font-size: 15px; }
+  .d-ctx-item kbd { display: none; }
+  .d-cmdk-overlay { padding-top: 12px; }
+  .d-keysheet-list { columns: 1; }
+}
+@media (forced-colors: active) {
+  .d-ctx, .d-cmdk { border-color: CanvasText; }
+  .d-cmdk-row[aria-selected="true"] { outline: 2px solid Highlight; }
+}
+@media print { .d-ctx, .d-cmdk-overlay { display: none !important; } }

@@ -36,6 +36,7 @@ import { starterDoc } from './starter.ts'
 import { savedNow, wireAutosave } from './autosave.ts'
 import { buildDrawPreview } from './preview.ts'
 import { ImportError, readDrawio, type Imported, type Lost } from './io/drawio.ts'
+import { wireCommands } from './menus.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -229,6 +230,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       cams[store.pageId] = { x: cam.x, y: cam.y, z: cam.z }
       saveView()
     },
+    onKey: (e) => commands.canvasKey(e),
   })
   if (saved.snap === false) canvas.snap = false
   canvas.small = phone.matches
@@ -395,6 +397,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
         setTheme(order[(order.indexOf(themeChoice()) + 1) % order.length])
       })
       more.separator()
+      more.item(t('Command palette (⌘K)'), () => commands.run('palette'))
+      more.item(t('Keyboard shortcuts (?)'), () => commands.run('shortcuts'))
       more.item(t('About bento/draw'), aboutDialog)
     },
   })
@@ -1013,12 +1017,31 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     const a = document.activeElement
     return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || (a as HTMLElement).isContentEditable)
   }
-  addEventListener('keydown', (e) => {
-    const mod = e.metaKey || e.ctrlKey
-    if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); if (!store.readOnly) void save(e.shiftKey); return }
-    if (typing()) return
-    if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) store.redo(); else store.undo(); return }
-    if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); store.redo() }
+  // every other key, the right-click menu, the palette and the ? sheet: one
+  // list of commands (commands.ts, menus.ts)
+  const commands = wireCommands({
+    store, canvas,
+    save: (picker) => void save(picker),
+    exportSvg, importDrawio: pickDrawio, newPage, renamePage: renameDialog,
+    toggleOutline: () => bOutline.click(),
+    outlineOpen: () => !outline.hidden,
+    toggleSnap: () => { canvas.snap = !canvas.snap; saveView() },
+    copy: (cut) => {
+      if (cut && store.readOnly) return
+      const text = canvas.copyText()
+      if (!text) return
+      void navigator.clipboard?.writeText(text).catch(() => { /* the tab keeps its own copy */ })
+      if (cut) canvas.deleteSelection()
+    },
+    paste: (at) => {
+      if (store.readOnly) return
+      // the clipboard may say no (a file:// page, a refused permission): the
+      // tab's own last copy is pasted then
+      const own = (): void => canvas.pasteText(canvas.lastCopied(), at)
+      const read = navigator.clipboard?.readText?.()
+      if (!read) { own(); return }
+      void read.then((text) => (text ? canvas.pasteText(text, at) : own()), own)
+    },
   })
   document.addEventListener('copy', (e) => {
     if (typing()) return
@@ -1084,6 +1107,12 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       return e.id
     },
     select: (ids: string[]) => store.select(ids),
+    /** every command (commands.ts): its id and words; run one by id, or open the menus */
+    commands: {
+      list: () => commands.list.map((c) => ({ id: c.id, title: c.title(), keys: c.keys ?? [], applies: (c.when?.() ?? true) && (c.enabled?.() ?? true) })),
+      run: (id: string) => commands.run(id),
+      openMenuAt: (x: number, y: number) => !!commands.openMenuAt(x, y),
+    },
     fit: () => canvas.fit(),
     stats: () => canvas.stats(),
     updates: { version: APP_VERSION },

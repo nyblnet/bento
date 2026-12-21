@@ -67,6 +67,17 @@
 //      the line while it is dragged, never the document. Turned shapes have
 //      their dots. A newer build's drawing cannot get in by Replace from JSON,
 //      bento.loadDoc or a kept copy, and opens read-only.
+//   T. COMMANDS. A right-click on a shape, a connector and empty paper opens
+//      that one's menu (the thing clicked is selected; paper clears it); a
+//      row runs its command in one undo step; a right-drag pans and opens
+//      nothing; Add here puts a shape where the menu was opened; a submenu
+//      is walked by keyboard; Shift+F10 opens the selection's menu under it
+//      and Escape closes only the menu. Lock shows a badge on the corner,
+//      takes the handles away, refuses a drag, Delete and Enter, dims those
+//      rows and says Unlock; ⇧⌘L and undo. ⌘K and / open the palette, which
+//      runs by name and gives the focus back; ? opens the sheet with every
+//      keyed command; tool letters; a long press by a finger. In the audit
+//      language every word of all three is wrapped.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -123,6 +134,8 @@
 //   P. in canvas.ts: do not wake the lines near a moved shape, pass router 1,
 //      or leave the dots upright; in store.ts: skip frozenBy in replaceDoc or
 //      in the constructor; in autosave.ts: ignore its answer -> P goes red.
+//   T. red on base: the build before commands.ts has no menu, palette, sheet
+//      or lock badge, so every row but the pan goes red there.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -1789,6 +1802,240 @@ try {
       `a kept copy of ours is offered and restores; a newer build's is not offered, and not thrown away by opening the file (${JSON.stringify([wrote, ours, changed, theirs])})`)
     ok([...requests, ...o.requests, ...l.requests, ...k.requests].length === 0 && [...errors, ...o.errors, ...l.errors, ...k.errors].length === 0, `no request and no page error (${JSON.stringify([errors, o.errors, l.errors, k.errors])})`)
     await k.ctx.close()
+    await ctx.close()
+  }
+
+  // ──────────────────────────── T. the right-click menu, the palette, the sheet
+  if (section('T. commands: the menu, the palette, the sheet, lock')) {
+    const { ctx, p, requests, errors } = await fresh()
+    const menuRows = () => p.evaluate(() => [...document.querySelectorAll('.d-ctx-root .d-ctx-item')].map((b) => b.dataset.cmd ?? b.querySelector('.d-ctx-text').textContent))
+    const menuOpen = () => p.evaluate(() => document.querySelectorAll('.d-ctx').length)
+    const sel = () => p.evaluate(() => [...window.bento.store.selection])
+    const cam = () => p.evaluate(() => ({ ...window.bento.canvas.cam }))
+    const clickRow = async (cmd) => {
+      const r = await p.evaluate((cmd) => { const b = document.querySelector(`.d-ctx [data-cmd="${cmd}"]`); if (!b) return null; const q = b.getBoundingClientRect(); return { x: q.x + q.width / 2, y: q.y + q.height / 2 } }, cmd)
+      if (!r) return false
+      await p.mouse.click(r.x, r.y)
+      await frames(p)
+      return true
+    }
+
+    // a right-click on a shape: it is selected, and the menu is a shape's
+    let check = await midOf(p, 'check')
+    await p.mouse.click(check.x, check.y, { button: 'right' })
+    await frames(p)
+    const rows = await menuRows()
+    ok(JSON.stringify(await sel()) === '["check"]' && JSON.stringify(rows) === JSON.stringify(['edit-label', 'cut', 'copy', 'paste', 'duplicate', 'front', 'back', 'lock', 'fit-selection', 'delete']),
+      `a right-click on a shape selects it and opens a shape's menu (${JSON.stringify(rows)})`)
+    const n0 = (await items(p)).length
+    const depth0 = await p.evaluate(() => window.bento.store.undoDepth)
+    ok(await clickRow('duplicate'), 'its Duplicate row is pressed')
+    const after = await items(p)
+    const copy = after.find((x) => !['check'].includes(x.id) && x.text === 'Validate cart')
+    ok(after.length === n0 + 1 && !!copy && (await sel())[0] === copy.id && await menuOpen() === 0 && await p.evaluate(() => window.bento.store.undoDepth) === depth0 + 1,
+      `it made one copy, selected it, in one undo step, and the menu closed (${after.length - n0} new)`)
+    await p.keyboard.press('Control+z')
+    await frames(p)
+
+    // a right-drag pans and opens nothing
+    const c0 = await cam()
+    await p.mouse.move(1200, 760)
+    await p.mouse.down({ button: 'right' })
+    for (let i = 1; i <= 6; i++) await p.mouse.move(1200 - i * 20, 760 - i * 10)
+    await p.mouse.up({ button: 'right' })
+    await frames(p)
+    const c1 = await cam()
+    ok(c1.x > c0.x + 50 && await menuOpen() === 0, `a right-drag pans the canvas and opens no menu (${c0.x} → ${c1.x})`)
+
+    // on empty paper: the paper's menu, and Add here puts a shape where it was opened
+    const spot = { x: 1180, y: 720 }
+    const page = await p.evaluate((s) => window.bento.canvas.toPage(s.x, s.y), spot)
+    await p.mouse.click(spot.x, spot.y, { button: 'right' })
+    await frames(p)
+    const paper = await menuRows()
+    ok(paper[0] === 'paste' && paper.includes('select-all') && paper.includes('fit') && paper.includes('shortcuts') && (await sel()).length === 0,
+      `a right-click on empty paper clears the selection and opens the paper's menu (${JSON.stringify(paper)})`)
+    const sub = await p.evaluate(() => { const b = document.querySelector('.d-ctx-root [aria-haspopup="menu"]'); const r = b.getBoundingClientRect(); return { x: r.x + 30, y: r.y + r.height / 2 } })
+    await p.mouse.move(sub.x, sub.y)
+    await frames(p)
+    ok(await clickRow('add-ellipse'), 'Add here › Ellipse is reached by pointing')
+    const made = (await items(p)).find((x) => x.kind === 'ellipse')
+    ok(!!made && Math.abs(made.x + made.w / 2 - page.x) <= 8 && Math.abs(made.y + made.h / 2 - page.y) <= 8 && (await sel())[0] === made.id,
+      `the ellipse is centred where the menu was opened (${made && [made.x + made.w / 2, made.y + made.h / 2]} vs ${[Math.round(page.x), Math.round(page.y)]})`)
+    await p.keyboard.press('Delete')
+
+    // on a connector: its route and tips, by keyboard inside the menu
+    const e5 = await toClient(p, { x: 544, y: 364 })
+    await p.mouse.click(e5.x, e5.y, { button: 'right' })
+    await frames(p)
+    const erows = await menuRows()
+    ok(JSON.stringify(await sel()) === '["e5"]' && erows.includes('Route') && erows.includes('End tip') && erows.at(-1) === 'delete', `a right-click on a connector opens a connector's menu (${JSON.stringify(erows)})`)
+    await p.evaluate(() => [...document.querySelectorAll('.d-ctx-root .d-ctx-item')].find((b) => b.textContent.startsWith('Route')).focus())
+    await p.keyboard.press('ArrowRight')
+    await frames(p)
+    const radios = await p.evaluate(() => [...document.querySelectorAll('.d-ctx[data-level="1"] [role="menuitemradio"]')].map((b) => `${b.dataset.cmd}:${b.getAttribute('aria-checked')}`))
+    const focused = await p.evaluate(() => document.activeElement?.dataset.cmd)
+    ok(JSON.stringify(radios) === JSON.stringify(['route-elbow:true', 'route-straight:false', 'route-curve:false']) && focused === 'route-elbow',
+      `→ opens the Route submenu at its first row, Elbow marked as the route (${JSON.stringify(radios)}, focus ${focused})`)
+    await p.keyboard.press('ArrowDown')
+    await p.keyboard.press('Enter')
+    await frames(p)
+    ok((await item(p, 'e5')).route === 'straight' && await menuOpen() === 0, 'the arrows and Enter choose Straight, and the menu closes')
+    ok(await p.evaluate(() => document.activeElement === window.bento.canvas.root), 'the focus is back on the canvas')
+
+    // the keyboard: Shift+F10 opens the selection's menu at the selection
+    await p.evaluate(() => window.bento.select(['pay']))
+    await p.evaluate(() => window.bento.canvas.root.focus())
+    await p.keyboard.press('Shift+F10')
+    await frames(p)
+    const kb = await p.evaluate(() => {
+      const m = document.querySelector('.d-ctx-root')?.getBoundingClientRect()
+      const n = [...document.querySelectorAll('.d-world .d-item')].find((x) => x.dataset.id === 'pay').getBoundingClientRect()
+      return { first: document.activeElement?.dataset.cmd, m: m && { x: m.x, y: m.y }, n: { l: n.left, r: n.right, b: n.bottom } }
+    })
+    ok(kb.first === 'edit-label' && kb.m && kb.m.y >= kb.n.b - 1 && kb.m.y <= kb.n.b + 40 && kb.m.x >= kb.n.l - 1 && kb.m.x <= kb.n.r,
+      `Shift+F10 opens the menu under the selected shape, its first row focused (${JSON.stringify(kb)})`)
+    await p.keyboard.press('Escape')
+    await frames(p)
+    ok(await menuOpen() === 0 && JSON.stringify(await sel()) === '["pay"]' && await p.evaluate(() => document.activeElement === window.bento.canvas.root),
+      'Escape closes the menu and only the menu: the selection stays, and the canvas has the focus')
+
+    // lock: by the menu, a badge on the overlay, and it holds still
+    await p.keyboard.press('1')
+    await frames(p)
+    check = await midOf(p, 'check')
+    await p.mouse.click(check.x, check.y, { button: 'right' })
+    await frames(p)
+    await clickRow('lock')
+    const locked = await item(p, 'check')
+    const badge = await p.evaluate(() => { const b = document.querySelector('.d-overlay .d-lock'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width } })
+    const box = await rectOf(p, 'check')
+    ok(locked.locked === true && !!badge && near(badge.x, box.x + box.w, 2) && near(badge.y, box.y, 2) && badge.w >= 14,
+      `Lock sets locked, and a lock badge sits on the shape's top right corner (${JSON.stringify([badge, box])})`)
+    const handles = await p.evaluate(() => document.querySelectorAll('.d-overlay .d-h').length)
+    ok(handles === 0, `a locked shape offers no handle to size, turn or connect it (${handles})`)
+    await drag(p, check, { x: check.x + 120, y: check.y + 60 })
+    const still = await item(p, 'check')
+    await p.keyboard.press('Delete')
+    await p.keyboard.press('Enter')
+    await frames(p)
+    ok(still.x === locked.x && still.y === locked.y && !!(await item(p, 'check')) && await p.evaluate(() => !document.querySelector('.d-edit')),
+      'it cannot be dragged, deleted or edited, but it stays selected')
+    await p.mouse.click(check.x, check.y, { button: 'right' })
+    await frames(p)
+    const unlockRow = await p.evaluate(() => document.querySelector('.d-ctx [data-cmd="lock"] .d-ctx-text')?.textContent)
+    const offRows = await p.evaluate(() => [...document.querySelectorAll('.d-ctx [data-cmd]:disabled')].map((b) => b.dataset.cmd))
+    ok(unlockRow === 'Unlock' && JSON.stringify(offRows) === JSON.stringify(['edit-label', 'cut', 'copy', 'duplicate', 'delete']),
+      `its menu offers Unlock, and dims what a locked shape refuses (${unlockRow}; ${JSON.stringify(offRows)})`)
+    await p.keyboard.press('Escape')
+    await p.keyboard.press('Control+Shift+L')
+    await frames(p)
+    ok(!('locked' in (await item(p, 'check'))) && await p.evaluate(() => !document.querySelector('.d-overlay .d-lock')), '⇧⌘L unlocks it, and the badge goes')
+    const ldepth = await p.evaluate(() => window.bento.store.undoDepth)
+    await p.keyboard.press('Control+z')
+    ok((await item(p, 'check')).locked === true && await p.evaluate(() => window.bento.store.undoDepth) === ldepth - 1, 'undo locks it again, in one step')
+    await p.keyboard.press('Control+z')
+
+    // the palette
+    await p.evaluate(() => window.bento.select(['check']))
+    await p.evaluate(() => window.bento.canvas.root.focus())
+    const order0 = (await items(p)).map((x) => x.id)
+    await p.keyboard.press('Control+k')
+    await frames(p)
+    const pal = await p.evaluate(() => ({ open: !!document.querySelector('.d-cmdk'), focus: document.activeElement?.className, n: document.querySelectorAll('.d-cmdk-row').length }))
+    ok(pal.open && pal.focus === 'd-cmdk-input' && pal.n > 20, `⌘K opens the palette with its field focused (${JSON.stringify(pal)})`)
+    await p.keyboard.type('bring front')
+    const top = await p.evaluate(() => document.querySelector('.d-cmdk-row[aria-selected="true"]')?.dataset.cmd)
+    await p.keyboard.press('Enter')
+    await frames(p)
+    const order1 = (await items(p)).map((x) => x.id)
+    ok(top === 'front' && order1.at(-1) === 'check' && order0.at(-1) !== 'check' && await p.evaluate(() => !document.querySelector('.d-cmdk') && document.activeElement === window.bento.canvas.root),
+      `"bring front" and Enter bring the shape to the front, close the palette and give the focus back (${top})`)
+    await p.keyboard.press('/')
+    await frames(p)
+    await p.keyboard.type('zzzq')
+    const none = await p.evaluate(() => document.querySelector('.d-cmdk-empty')?.textContent)
+    await p.keyboard.press('Escape')
+    ok(none === 'No command matches.' && await p.evaluate(() => !document.querySelector('.d-cmdk')), `/ opens it too; nothing found says so; Escape closes it (${none})`)
+    await p.click('.d-title')
+    await p.keyboard.press('End')
+    await p.keyboard.type('/?')
+    ok(await p.evaluate(() => !document.querySelector('.d-cmdk, .bkd-overlay') && document.querySelector('.d-title').value.endsWith('/?')), '/ and ? typed in the title are characters')
+    await p.keyboard.press('Escape')
+    await p.evaluate(() => { const t = document.querySelector('.d-title'); t.value = t.value.replace(/\/\?$/, ''); window.bento.canvas.root.focus() })
+
+    // the sheet: every key the commands print, and the canvas's own
+    await p.keyboard.press('?')
+    await frames(p)
+    const sheet = await p.evaluate(() => ({
+      title: document.querySelector('[role="dialog"] h2')?.textContent, rows: document.querySelectorAll('.d-keysheet-row').length,
+      keyed: window.bento.commands.list().filter((c) => c.keys.length).length,
+      dup: [...document.querySelectorAll('.d-keysheet-row')].find((r) => r.querySelector('.d-keysheet-name').textContent === 'Duplicate')?.querySelector('.d-keys').textContent,
+      groups: [...document.querySelectorAll('.d-keysheet-group h3')].map((h) => h.textContent),
+    }))
+    ok(sheet.title === 'Keyboard shortcuts' && sheet.rows === sheet.keyed + 10 && sheet.dup === 'CtrlD' && sheet.groups.join() === 'Tools,Edit,Connectors,Arrange,View,File,Help',
+      `? opens the sheet: every command with keys and ten gestures, by group (${JSON.stringify(sheet)})`)
+    await p.keyboard.type('ctrl shift l')
+    const found = await p.evaluate(() => [...document.querySelectorAll('.d-keysheet-row .d-keysheet-name')].map((n) => n.textContent))
+    ok(JSON.stringify(found) === '["Lock or unlock"]', `its field finds a row by its keys (${JSON.stringify(found)})`)
+    await p.keyboard.press('Escape')
+    ok(await p.evaluate(() => !!document.querySelector('.bkd-overlay') && document.querySelector('.d-keysheet-search').value === ''), 'Escape empties the field first')
+    await p.keyboard.press('Escape')
+    ok(await p.evaluate(() => !document.querySelector('.bkd-overlay') && document.activeElement === window.bento.canvas.root), 'and then closes the sheet, the focus back on the canvas')
+
+    // the tool letters
+    await p.keyboard.press('Escape')
+    await p.keyboard.press('r')
+    const at = { x: 1150, y: 780 }
+    const where = await p.evaluate((s) => window.bento.canvas.toPage(s.x, s.y), at)
+    await p.mouse.click(at.x, at.y)
+    await frames(p)
+    const r = (await items(p)).find((x) => x.kind === 'rect' && Math.abs(x.x + x.w / 2 - where.x) < 16 && Math.abs(x.y + x.h / 2 - where.y) < 16)
+    await p.keyboard.press('a')
+    const tool = await p.evaluate(() => window.bento.canvas.tool.t)
+    ok(!!r && tool === 'edge', `R then a click places a rectangle; A takes the connector (${JSON.stringify(r && [r.x, r.y])}, ${tool})`)
+    await p.keyboard.press('Escape')
+
+    // a long press with a finger opens the menu, and moves nothing
+    const sorry = await midOf(p, 'sorry')
+    const s0 = await item(p, 'sorry')
+    await p.evaluate((q) => window.bento.canvas.root.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: q.x, clientY: q.y, button: 0, buttons: 1, bubbles: true, cancelable: true })), sorry)
+    await p.evaluate((q) => window.bento.canvas.root.dispatchEvent(new PointerEvent('pointermove', { pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: q.x + 3, clientY: q.y + 2, button: -1, buttons: 1, bubbles: true, cancelable: true })), sorry)
+    await p.waitForTimeout(700)
+    const lp = await menuRows()
+    await p.evaluate((q) => window.bento.canvas.root.dispatchEvent(new PointerEvent('pointerup', { pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: q.x + 3, clientY: q.y + 2, button: 0, buttons: 0, bubbles: true, cancelable: true })), sorry)
+    await frames(p)
+    const s1 = await item(p, 'sorry')
+    ok(lp[0] === 'edit-label' && JSON.stringify(await sel()) === '["sorry"]' && s1.x === s0.x && s1.y === s0.y && await menuOpen() === 1,
+      `a finger held still opens the shape's menu, moves nothing, and the menu stays when it lifts (${JSON.stringify(lp.slice(0, 2))})`)
+    await p.keyboard.press('Escape')
+
+    // in the audit language every word of the menu, the palette and the sheet is wrapped
+    await p.evaluate(() => window.bento.i18n.setLocale('x-pseudo'))
+    const loose = []
+    await p.mouse.click(check.x, check.y, { button: 'right' })
+    await frames(p)
+    const words = () => p.evaluate(() => {
+      const out = []
+      for (const n of document.querySelectorAll('.d-ctx *, .d-cmdk *, .bkd-overlay *')) {
+        if (n.tagName === 'KBD') continue
+        for (const a of ['aria-label', 'placeholder', 'title']) if (n.getAttribute(a)) out.push(n.getAttribute(a))
+        for (const c of n.childNodes) if (c.nodeType === 3 && c.data.trim()) out.push(c.data.trim())
+      }
+      return out
+    })
+    const plain = (x) => !x.includes('⟦') && !/^(✓|›|or)$/.test(x)
+    for (const w of await words()) if (plain(w)) loose.push(w)
+    await p.keyboard.press('Escape')
+    await p.keyboard.press('Control+k')
+    for (const w of await words()) if (plain(w)) loose.push(w)
+    await p.keyboard.press('Escape')
+    await p.keyboard.press('?')
+    const sheetWords = await words()
+    for (const w of sheetWords) if (plain(w) && !/^[A-Za-z]$/.test(w)) loose.push(w)
+    await p.keyboard.press('Escape')
+    ok(sheetWords.length > 50 && loose.length === 0, `in the audit language every word of the menu, the palette and the sheet goes through t() (not: ${JSON.stringify(loose)})`)
+    ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
     await ctx.close()
   }
 } finally {
