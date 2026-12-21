@@ -4,13 +4,17 @@
 // Search over the mail in the file: a query language and a matcher.
 //
 //   from:ana  to:ben  subject:"board pack"  has:attachment  has:invite
-//   is:unread  is:starred  in:sent  label:travel
+//   is:unread  is:starred  in:sent  label:travel  note:budget  has:note
 //   before:2026-12-01  after:2026-11-01  "exact words"  -newsletter
 //
 // Everything is AND; a leading "-" negates one term. Free text is looked for
 // in the subject, the sender, the recipients and the snippet, and, when the
 // caller supplies it, the body text. Matching is by lowercase substring, which
 // works for scripts that do not put spaces between words.
+//
+// A conversation's own note and the subject a person gave it (annotations.ts)
+// are searched as well: free text and `subject:` find the new subject, free
+// text and `note:` find the note, `has:note` finds every annotated one.
 //
 // A search covers every folder except Trash and Spam unless an `in:` term
 // says where to look (`in:anywhere` looks in all of them).
@@ -22,7 +26,7 @@
 
 import type { Folder, Label, StoredMessage } from './model.ts';
 
-export type Op = 'text' | 'from' | 'to' | 'subject' | 'has' | 'is' | 'in' | 'label' | 'before' | 'after';
+export type Op = 'text' | 'from' | 'to' | 'subject' | 'has' | 'is' | 'in' | 'label' | 'before' | 'after' | 'note';
 
 export interface Term {
   op: Op;
@@ -43,10 +47,14 @@ export interface MatchContext {
   tz: string;
   /** lowercased body text for a message id, when it has been indexed */
   body?: (id: string) => string | undefined;
+  /** lowercased: the note on the message's conversation, '' for none */
+  note?: string;
+  /** lowercased: the subject the person gave the conversation, '' for none */
+  subject?: string;
 }
 
-const OPS = new Set<string>(['from', 'to', 'subject', 'has', 'is', 'in', 'label', 'before', 'after']);
-const HAS = new Set(['attachment', 'attachments', 'invite', 'invitation', 'calendar']);
+const OPS = new Set<string>(['from', 'to', 'subject', 'has', 'is', 'in', 'label', 'before', 'after', 'note']);
+const HAS = new Set(['attachment', 'attachments', 'invite', 'invitation', 'calendar', 'note', 'notes']);
 const IS = new Set(['unread', 'read', 'starred', 'unstarred', 'draft']);
 const MAX_TERMS = 40;
 
@@ -177,11 +185,13 @@ function dayOf(term: Term, tz: string): number {
 function hit(term: Term, m: StoredMessage, ctx: MatchContext): boolean {
   const v = term.value;
   switch (term.op) {
-    case 'text': return hay(m).includes(v) || (ctx.body?.(m.id)?.includes(v) ?? false);
+    case 'text': return hay(m).includes(v) || (ctx.body?.(m.id)?.includes(v) ?? false)
+      || !!ctx.note?.includes(v) || !!ctx.subject?.includes(v);
     case 'from': return `${m.sum.fromName}\n${m.sum.from}`.toLowerCase().includes(v);
     case 'to': return m.sum.to.join('\n').toLowerCase().includes(v);
-    case 'subject': return m.sum.subject.toLowerCase().includes(v);
-    case 'has': return v.startsWith('attachment') ? m.sum.att > 0 : m.sum.cal;
+    case 'subject': return m.sum.subject.toLowerCase().includes(v) || !!ctx.subject?.includes(v);
+    case 'note': return !!ctx.note?.includes(v);
+    case 'has': return v.startsWith('attachment') ? m.sum.att > 0 : v.startsWith('note') ? !!ctx.note : m.sum.cal;
     case 'is':
       if (v === 'unread') return !m.flags.seen && !m.flags.draft;
       if (v === 'read') return !!m.flags.seen;

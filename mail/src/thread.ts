@@ -15,6 +15,11 @@
 // never reappears inside a conversation, and junk can never attach itself to a
 // real one by quoting its Message-ID.
 //
+// HAND JOINS. A person may merge two conversations (annotations.ts keeps the
+// merge in the file). They arrive here as pairs of keys, a Message-ID or
+// `id:` and a stored id, and join exactly like a shared reference would, in
+// the ordinary key space only: a hand join never reaches Trash or Spam.
+//
 // Pure: no DOM, so the rig runs it under node. Nothing here copies a message.
 
 import type { Folder, StoredMessage } from './model.ts';
@@ -43,7 +48,7 @@ export const isApart = (f: Folder): boolean => f.role === 'trash' || f.role === 
 /** When a message is dated; one with no usable Date header sorts by when it was added. */
 export const when = (m: StoredMessage): number => (m.sum.date > 0 ? m.sum.date : m.added || 0);
 
-export function buildThreads(folders: Folder[]): ThreadIndex {
+export function buildThreads(folders: Folder[], joins: ReadonlyArray<readonly [string, string]> = []): ThreadIndex {
   // union-find over reference keys, path-halving, by index
   const index = new Map<string, number>();
   const parent: number[] = [];
@@ -69,6 +74,10 @@ export function buildThreads(folders: Folder[]): ThreadIndex {
       all.push({ item: { msg, folder }, n });
     }
   }
+
+  // a key as annotations.ts writes it, as a node of the ordinary key space
+  const keyNode = (k: string): number => node(k.startsWith('id:') ? `s:${k.slice(3)}` : `i:${k}`);
+  for (const [a, b] of joins) if (a && b) union(keyNode(a), keyNode(b));
 
   const byRoot = new Map<number, ThreadMessage[]>();
   for (const { item, n } of all) {

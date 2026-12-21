@@ -18677,3 +18677,22 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/mail: conversation annotations are keyed by Message-ID (provisional, recommended; unreleased)
+
+- **Decision.** A note, a person's own subject and a hand merge on a conversation are stored in an optional
+  top-level `doc.threads: [{ key, note?, subject?, merge? }]`, absent until the first one (a file with none is
+  written exactly as before). Unknown fields on an entry ride along; `parseDoc` drops entries without a key,
+  fields of the wrong type, and folds a second entry for the same key into the first (notes joined), each
+  reported.
+- **The key.** Conversations are computed by `thread.ts` on every load and have no id in the file, so an entry is
+  keyed by a Message-ID: a new one takes the conversation's root (the first id the oldest message references,
+  else its own Message-ID, else `id:` + the stored message id). An entry belongs to EVERY conversation holding
+  its key as a message's own id or as a reference, so it survives the root being deleted, an older message
+  arriving, and a reply joining two conversations. When several match, file order decides: the first carries
+  the subject, notes show joined, and the next edit writes to the first and clears the rest.
+- **Merges** are `merge: [key]` on the merged conversation's entry; `buildThreads(folders, joins)` unions them
+  like a shared reference, in the ordinary key space only (never Trash or Spam). Unmerge removes every hand
+  join inside the conversation. None of the three ever touches `raw` or `sum`: a renamed subject is display
+  only (search reads both).
+- **Keys (mail view):** `w` note, `⇧T` rename, `⇧M` merge into…; Unmerge is a More-menu item.

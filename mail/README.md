@@ -47,6 +47,7 @@ block like every Bento document.
 | `labels[]` | `{ id, name, color? }` |
 | `calendars[]` | `{ id, name, color, tz, events[] }`; an event is an object with a string `id` for now |
 | `rules[]`, `templates[]`, `signatures[]` | reserved lists |
+| `threads[]` | optional, absent until the first one: `{ key, note?, subject?, merge? }`, what a person added to a conversation (a private note, a subject of their own, keys of conversations merged into it). Keyed by Message-ID, never by a computed thread id (`src/annotations.ts`). Never changes a message |
 
 Three rules the format is built on:
 
@@ -73,6 +74,7 @@ Three rules the format is built on:
   `<main id="m-main">` the views mount into. DOM APIs and `textContent` only.
 - `src/i18n.ts`: the kernel's i18n engine with no catalogs yet; every interface
   string already goes through `t()`.
+- `src/annotations.ts`: which conversation a note, a renamed subject or a hand merge belongs to, from Message-IDs alone; `src/mail-notes.ts` is the mail view's side of it (the note field, the rename dialog, the merge picker, `w`, `⇧T`, `⇧M`).
 - `src/main.ts`: boot order (configure, capture the pristine shell, theme, read,
   parse), save wiring, and the `window.bento` scripting surface
   (`doc`, `store`, `save()`, `serialize()`, `loadDoc(json)`, `i18n`).

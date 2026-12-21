@@ -3,7 +3,7 @@
 // Copyright (c) 2026 The Bento authors
 // bento/mail conversations and search rig.  node scripts/test-mail-thread.ts
 //
-// Two pure modules decide what a person sees in the list, and both read mail
+// Three pure modules decide what a person sees in the list, and all read mail
 // a stranger wrote:
 //
 //   1. mail/src/thread.ts: WHICH MESSAGES ARE ONE CONVERSATION. By reference
@@ -12,6 +12,10 @@
 //      reappears inside a thread and junk cannot join one by quoting its id.
 //   2. mail/src/search.ts: WHAT A QUERY MATCHES. Every operator, negation,
 //      phrases, day edges in a stated zone, and the body index.
+//   3. mail/src/annotations.ts: WHICH CONVERSATION A NOTE, A SUBJECT OR A
+//      HAND MERGE BELONGS TO, from Message-IDs alone, so it survives a reload
+//      and the conversation changing around it. A merge is a join thread.ts
+//      makes like a shared reference, never in Trash or Spam.
 //
 // The messages are real sources built by buildMessage and summarized by
 // summarize, so the rows run on what the app would store.
@@ -22,6 +26,8 @@ import type { Folder, Label, StoredMessage } from '../mail/src/model.ts';
 import { buildThreads, threadsIn, threadsLabelled, threadUnread, threadStarred } from '../mail/src/thread.ts';
 import { parseQuery, matches, dayStart, bodyText, type MatchContext } from '../mail/src/search.ts';
 import { starterMail } from '../mail/src/mailstarter.ts';
+import { threadKey, threadKeys, annotationIndex, resolve, joinsOf, setNote, setSubject, merge, unmerge } from '../mail/src/annotations.ts';
+import { emptyDoc, type MailDoc } from '../mail/src/model.ts';
 
 let checks = 0, failures = 0;
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`); } else console.log(`  ok    ${m}`); };
@@ -275,6 +281,97 @@ H('the body index');
   eq(bodyText('  Plain TEXT  ', '<p>ignored</p>'), '  plain text  ', 'bodyText prefers the plain part, lowercased');
   eq(bodyText('', '<style>p{color:red}</style><p>Hello&nbsp;<b>World</b> &amp; all</p><script>x()</script>'), ' hello world & all ', 'HTML is read as text: tags, style and script content gone');
   ok(bodyText('', '<'.repeat(200_000)).length <= 40_000 && bodyText('x'.repeat(100_000), '').length === 40_000, 'body text is capped, and hostile markup costs one pass');
+}
+
+// ───────────────────────────────────────────── notes, subjects and merges
+
+H('a hand merge joins two conversations, and only those');
+{
+  const a1 = msg({ id: 'a1', mid: 'a1@x', at: T0 });
+  const a2 = msg({ id: 'a2', mid: 'a2@x', irt: 'a1@x', refs: ['a1@x'], at: T0 + HOUR });
+  const b1 = msg({ id: 'b1', mid: 'b1@x', at: T0 + 2 * HOUR });
+  const c1 = msg({ id: 'c1', mid: '', at: T0 + 3 * HOUR });
+  c1.sum.msgid = '';
+  const inbox = folder('in', 'inbox', [a1, a2, b1, c1]);
+  const plain = buildThreads([inbox]);
+  eq(plain.threads.length, 3, 'three conversations before any merge');
+  const merged = buildThreads([inbox], [['b1@x', 'a1@x']]);
+  eq(merged.threads.length, 2, 'a join by Message-ID makes two of them one');
+  eq(ids(merged.of.get('b1')!.items), ['a1', 'a2', 'b1'], 'oldest first, with the combined count');
+  eq(merged.of.get('b1')!.id, 'a1', 'named after its oldest message, as any thread');
+  eq(buildThreads([inbox], [['id:c1', 'a2@x']]).of.get('c1')!.items.length, 3, 'a message with no Message-ID is joined by its stored id');
+  eq(buildThreads([inbox], [['nobody@x', 'b1@x']]).threads.length, 3, 'a join naming a message the file does not hold changes nothing');
+  eq(buildThreads([inbox], [['', ''], ['b1@x', '']]).threads.length, 3, 'empty keys are ignored');
+  const t1 = msg({ id: 't1', mid: 't1@x', at: T0 + 4 * HOUR });
+  const withTrash = buildThreads([inbox, folder('tr', 'trash', [t1])], [['t1@x', 'a1@x']]);
+  eq(withTrash.of.get('t1')!.items.length, 1, 'a join never reaches Trash: deleted mail stays out of the conversation');
+  const before = JSON.stringify(inbox);
+  buildThreads([inbox], [['b1@x', 'a1@x']]);
+  eq(JSON.stringify(inbox), before, 'building threads with joins changes no message');
+}
+
+H('annotations are keyed by Message-ID and found from any message in the conversation');
+{
+  const a1 = msg({ id: 'a1', mid: 'a1@x', at: T0 });
+  const a2 = msg({ id: 'a2', mid: 'a2@x', irt: 'a1@x', refs: ['a1@x'], at: T0 + HOUR });
+  const a3 = msg({ id: 'a3', mid: 'a3@x', irt: 'a2@x', refs: ['a1@x', 'a2@x'], at: T0 + 2 * HOUR });
+  const b1 = msg({ id: 'b1', mid: 'b1@x', at: T0 + 3 * HOUR });
+  const doc: MailDoc = { ...emptyDoc(), folders: [folder('in', 'inbox', [a1, a2, a3, b1])] };
+  const ix = () => buildThreads(doc.folders, joinsOf(doc));
+  const A = () => ix().of.get('a1')!, B = () => ix().of.get('b1')!;
+  const of = (th: ReturnType<typeof A>) => resolve(th, annotationIndex(doc), doc);
+  eq(threadKey(A()), 'a1@x', 'a new annotation takes the root Message-ID');
+  setNote(doc, A(), 'Call Ana  \n');
+  eq(doc.threads, [{ key: 'a1@x', note: 'Call Ana' }], 'a note is one entry, trailing space trimmed');
+  eq(of(A()).note, 'Call Ana', 'and is found');
+  eq(of(B()).note, '', 'only on its own conversation');
+  // the root is deleted: the replies still name it
+  doc.folders[0].messages = doc.folders[0].messages.filter((m) => m.id !== 'a1');
+  eq(of(ix().of.get('a2')!).note, 'Call Ana', 'it stays when the root message is deleted, found through References');
+  eq(threadKey(ix().of.get('a2')!), 'a1@x', 'and the conversation still keys to its root');
+  doc.folders[0].messages.unshift(a1);
+  // a reply that arrives without the root keys by its own reference
+  const lone = msg({ id: 'r1', mid: 'r1@x', irt: 'zz@x', refs: ['zz@x'], at: T0 });
+  eq(threadKey(buildThreads([folder('in', 'inbox', [lone])]).threads[0]), 'zz@x', 'a reply whose root never arrived keys by the root it names');
+  const nomid = msg({ id: 'n1', mid: '', at: T0 }); nomid.sum.msgid = '';
+  const nt = buildThreads([folder('in', 'inbox', [nomid])]).threads[0];
+  eq([threadKey(nt), [...threadKeys(nt)]], ['id:n1', ['id:n1']], 'a message with no Message-ID keys by its stored id');
+
+  setSubject(doc, A(), '  Budget  ');
+  eq(of(A()).subject, 'Budget', 'a subject of your own, trimmed');
+  eq(doc.folders[0].messages.find((m) => m.id === 'a1')!.sum.subject, 'Hello', 'the mail keeps its subject');
+  setSubject(doc, A(), '');
+  eq(doc.threads, [{ key: 'a1@x', note: 'Call Ana' }], 'clearing it removes the field');
+
+  setNote(doc, B(), 'Lunch');
+  ok(merge(doc, B(), A()), 'merge B into A');
+  eq(ix().threads.length, 1, 'they are one conversation');
+  const both = of(A());
+  ok(both.merged, 'which says it was merged by hand');
+  eq(both.note, 'Call Ana\n\nLunch', 'both notes show, in file order');
+  setNote(doc, A(), 'One note');
+  eq(doc.threads!.map((e) => [e.key, e.note ?? '']), [['a1@x', 'One note'], ['b1@x', '']], 'the next edit writes to the first entry and clears the others');
+  ok(!merge(doc, A(), A()), 'a conversation is not merged into itself');
+  ok(unmerge(doc, A()), 'unmerge');
+  eq(ix().threads.length, 2, 'splits it again');
+  eq(doc.threads, [{ key: 'a1@x', note: 'One note' }], 'an entry left with nothing in it goes');
+  setNote(doc, A(), '');
+  ok(!('threads' in doc), 'and with no annotation left, the document has none, as before');
+  const t1 = msg({ id: 't1', mid: 't1@x', at: T0 });
+  const trashed = buildThreads([folder('tr', 'trash', [t1]), ...doc.folders]);
+  ok(!merge(doc, trashed.of.get('t1')!, A()), 'mail in Trash is not merged');
+}
+
+H('search reads the note and the new subject');
+{
+  const base = ctx(INBOX, 'UTC');
+  const with_ = (q: string, note: string, subject = '') => matches(parseQuery(q), PLAIN, { ...base, note, subject });
+  ok(with_('note:budget', 'call about the budget'), 'note: finds a word in the note');
+  ok(!with_('note:dinner', ''), 'note: never reads the message');
+  ok(with_('budget', 'call about the budget'), 'free text finds the note');
+  ok(with_('has:note', 'x') && !with_('has:note', ''), 'has:note');
+  ok(with_('subject:board', '', 'board pack') && with_('subject:dinner', '', 'board pack'), 'subject: finds the new subject and still the original');
+  ok(with_('-budget', '') && !with_('-budget', 'budget'), 'negation reads the note too');
 }
 
 // ─────────────────────────────────────────────────────── the starter mail

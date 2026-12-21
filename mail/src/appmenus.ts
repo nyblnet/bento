@@ -45,6 +45,7 @@ const SEARCH_ROWS = (): Array<[string, string]> => [
   ['is:unread', t('Unread (is:starred for starred)')],
   ['in:sent', t('In one folder (in:anywhere includes Trash)')],
   ['label:travel', t('With a label')],
+  ['note:budget', t('Words in your note on a conversation (has:note for every one with a note)')],
   ['after:2026-11-01', t('On or after a day (before: for earlier)')],
   ['-newsletter', t('Without a word')],
 ];
