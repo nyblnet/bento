@@ -11,6 +11,23 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Present results": "Presenta i risultati",
+  "Hide answers": "Nascondi le risposte",
+  "Show answers": "Mostra le risposte",
+  "Exit": "Esci",
+  "response": "risposta",
+  "responses": "risposte",
+  "answer": "risposta",
+  "answers": "risposte",
+  "Answers are sealed: only this file can read them.": "Le risposte sono sigillate: solo questo file può leggerle.",
+  "Paste or drop response codes at any time to add them.": "Incolla o trascina qui i codici di risposta in qualsiasi momento per aggiungerli.",
+  "Mean {mean} · Median {median}": "Media {mean} · Mediana {median}",
+  "The newest {shown} of {n}.": "Le {shown} più recenti su {n}.",
+  "Question {n} of {m}": "Domanda {n} di {m}",
+  "Answers are hidden.": "Le risposte sono nascoste.",
+  "No answers yet.": "Ancora nessuna risposta.",
+  "{n} / {m}": "{n} / {m}",
+  "Slide {n} of {m}": "Diapositiva {n} di {m}",
   "Responses per year": "Risposte all'anno",
   "% promoters minus % detractors": "% di promotori meno % di detrattori",
   "Answer": "Risposta",
