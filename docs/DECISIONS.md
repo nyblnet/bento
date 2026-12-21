@@ -18677,3 +18677,21 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/mail: triage speed, auto-advance, and what an edit may share (unreleased)
+
+- **Archive or delete of the OPEN conversation opens the next one** (the row below, else the one above), as
+  Superhuman does. Opening it reads it, and that read is folded into the SAME commit as the archive, so one undo
+  takes back the one thing the person did. Archive from the list keeps the cursor on the next row, as before.
+- **A commit from mailview may carry a hint** (what it touched, what it moved where). The refresh then patches
+  the conversations (`thread.ts` `moveInThreads`, which refuses, and so forces a rebuild, whenever a rebuild
+  could differ: anything out of Trash or Spam, part of a conversation into them, or a merge there) and redraws
+  only the touched rows (`listsync.ts`). A commit without a hint (undo, import, drafts, other views, other
+  branches' features) rebuilds everything as before. New code that commits needs no hint to be correct.
+- **Undo snapshots share each message's `sum`** with the live document (`store.ts` clone). A summary is
+  REPLACED when the source changes, never edited in place; search.ts already caches by its identity. Code that
+  mutates `m.sum.*` in place would corrupt undo: replace the object instead.
+- **Search runs on the next frame, not after a pause**, and narrows the previous results when the new query
+  can only match a subset (`search.ts` `narrows`: positive text/from/to/subject terms only).
+- Guarded by `scripts/test-mail-speed-browser.mjs` (keypress-to-paint p50/p95 on 20,000 messages) and the
+  moveInThreads/narrows rows of `scripts/test-mail-thread.ts`.

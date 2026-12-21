@@ -176,3 +176,28 @@ jobs:
         run: node scripts/test-mail-invite-browser.mjs
       - name: The same rows on WebKit
         run: BENTO_BROWSER=webkit node scripts/test-mail-invite-browser.mjs
+
+  mail-speed-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Keypress to paint on 20,000 messages, inbox zero, and the row that collapses out
+        # j/k, Enter, e (list and reader), #, search as you type and a folder
+        # switch, each timed in the page from the key to the frame after the
+        # paint, p50 and p95 under bounds scaled by a calibration loop. Archive
+        # and delete really move the mail and one undo takes one back.
+        run: node scripts/test-mail-speed-browser.mjs

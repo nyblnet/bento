@@ -16,6 +16,10 @@
 // A MAILBOX IS BIG. The list draws a window of rows and grows as it is
 // scrolled; a file with ten thousand messages builds its conversations in a
 // few milliseconds from the stored summaries and never reads a body to do it.
+// An archive, a delete, a star or a read does not even do that: the commit
+// says what it touched, the conversations are patched and only those rows are
+// redrawn (thread.ts moveInThreads, listsync.ts). scripts/test-mail-speed-
+// browser.mjs holds keypress to paint on 20,000 messages to bounds.
 //
 // Nothing a message says is ever parsed as markup in this document: see
 // mail-reader.ts for how a body is shown.
@@ -28,10 +32,12 @@ import type { Folder, FolderRole, Label, MailDoc, StoredMessage } from './model.
 import { uid } from './model.ts';
 import { parseMessage, binaryToBytes, type ParsedMessage } from './mime.ts';
 import {
-  buildThreads, threadsIn, threadsLabelled, threadUnread, threadStarred, isApart,
+  buildThreads, threadsIn, threadsLabelled, threadUnread, threadStarred, isApart, moveInThreads,
   type Thread, type ThreadIndex, type ThreadMessage,
 } from './thread.ts';
-import { parseQuery, matches, bodyText, type Query } from './search.ts';
+import { parseQuery, matches, bodyText, narrows, type Query } from './search.ts';
+import { syncRows } from './listsync.ts';
+import { inboxZero, noMatches, nothingHere } from './emptystate.ts';
 import {
   icon, iconButton, textButton, openDialog, confirmDialog, openMenu, closeTop, overlayOpen,
   listDate, fullDate, count, download, safeName, mem, hex, LABEL_COLORS, type MenuItem, exportOut, decoded } from './mail-ui.ts';
@@ -68,6 +74,16 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   let openMsg = '';
   let importing = false;
   let tz = ctx.viewerTz();
+
+  // ─────────────────────────────── speed: what a commit of ours touched
+  // An action that knows what it changed says so before it commits, and the
+  // refresh that follows patches the conversations and the rows it touched
+  // instead of rebuilding twenty thousand messages' worth (thread.ts
+  // moveInThreads, listsync.ts). Any other change (undo, an import, a draft,
+  // another view's commit) carries no hint and rebuilds everything, as before.
+  type Hint = { touched: string[]; move?: { ids: Set<string>; role: FolderRole | null; folderId: string } };
+  let hint: Hint | null = null;
+  const commitWith = (h: Hint, fn: () => void) => { hint = h; try { fn(); } finally { hint = null; } };
 
   // Role names are the app's words, in the viewer's language; other folders
   // carry the name the person gave them.
@@ -124,6 +140,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   // Memory only, never written to the document: it is derived, it is large,
   // and for a password-protected file it would be plaintext on disk.
   const bodies = new Map<string, { n: number; text: string }>();
+  let bodiesRev = 0;
   let indexing = false;
   const idle: (fn: (d?: { timeRemaining(): number }) => void) => void =
     typeof requestIdleCallback === 'function'
@@ -145,6 +162,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
           if (have && have.n === m.raw.length) continue;
           const p = parseMessage(m.raw);
           bodies.set(m.id, { n: m.raw.length, text: bodyText(p.text, p.html) });
+          bodiesRev++;
           added++;
           if (!more()) { idle(step); return; }
         }
@@ -362,11 +380,16 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   }
 
   // ─────────────────────────────────────────────────────────────── list
+  /** the last search's results: typing one more letter only looks again at these */
+  let lastSearch: { q: Query; rows: Thread[]; index: ThreadIndex; rev: number } | null = null;
   function computeRows() {
     if (query) {
       const q = query;
       const labels = store.doc.labels;
-      rows = index.threads.filter((th) => th.items.some((it) => matches(q, it.msg, { folder: it.folder, labels, tz, body: bodyOf })));
+      const prev = lastSearch;
+      const from = prev && prev.index === index && prev.rev === bodiesRev && narrows(prev.q, q) ? prev.rows : index.threads;
+      rows = from.filter((th) => th.items.some((it) => matches(q, it.msg, { folder: it.folder, labels, tz, body: bodyOf })));
+      lastSearch = { q, rows, index, rev: bodiesRev };
     } else if (sel.kind === 'label') rows = threadsLabelled(index, sel.id);
     else rows = threadsIn(index, sel.id);
     rowAt = new Map();
@@ -443,18 +466,29 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       if (!n.dataset.key) continue;
       n.classList.toggle('mv-cursor', n.dataset.key === cur);
       n.classList.toggle('mv-open', n.dataset.key === open);
-      n.setAttribute('aria-selected', String(n.dataset.key === open));
+      const on = String(n.dataset.key === open);
+      // unchanged attributes are not written: each write restyles the row
+      if (n.getAttribute('aria-selected') !== on) n.setAttribute('aria-selected', on);
     }
   }
 
-  function appendRows(from: number, to: number) {
+  function rowMaker(): (th: Thread) => HTMLElement {
     const now = Date.now();
     const me = myAddress()?.addr ?? '';
     const folder = currentFolder();
+    return (th) => rowFor(th, now, me, folder);
+  }
+
+  function appendRows(from: number, to: number) {
+    const make = rowMaker();
     const frag = document.createDocumentFragment();
-    for (let i = from; i < to; i++) frag.append(rowFor(rows[i], now, me, folder));
+    for (let i = from; i < to; i++) frag.append(make(rows[i]));
     rowsBox.querySelector('.mv-more')?.remove();
     rowsBox.append(frag);
+    moreButton(to);
+  }
+
+  function moreButton(to: number) {
     if (to < rows.length) {
       const more = textButton(t('Show more ({n} left)', { n: count(rows.length - to) }), () => grow(), 'mv-more');
       rowsBox.append(more);
@@ -469,28 +503,38 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     paintMarks();
   }
 
-  /** Redraw the list. `keep` holds the scroll position and the window size. */
-  function renderList(keep = false) {
+  function emptyState(): HTMLElement {
+    if (query) return noMatches(queryText);
+    const totalMail = store.doc.folders.reduce((n, x) => n + x.messages.length, 0);
+    const f = currentFolder();
+    if (totalMail && f?.role === 'inbox') { const now = Date.now(); return inboxZero(listDate(now, tz, now), fullDate(now, tz)); }
+    return nothingHere(!totalMail);
+  }
+
+  /** Redraw the list. `keep` holds the scroll position and the window size,
+   *  and updates the rows in place: only those in `dirty` (thread ids; null
+   *  for all) are rebuilt, and a conversation that left collapses out. */
+  function renderList(keep = false, dirty: Set<string> | null = null) {
     computeRows();
-    const top = keep ? rowsBox.scrollTop : 0;
     if (!keep) limit = WINDOW;
     const f = currentFolder();
     if (query) listTitle.textContent = t('Search results');
     else if (sel.kind === 'label') listTitle.textContent = store.doc.labels.find((l) => l.id === sel.id)?.name ?? t('Label');
     else listTitle.textContent = f ? folderName(f) : t('Mail');
     listCount.textContent = rows.length === 1 ? t('1 conversation') : t('{n} conversations', { n: count(rows.length) });
-    rowsBox.replaceChildren();
-    if (!rows.length) {
-      const none = el('div', 'mv-rows-none');
-      const totalMail = store.doc.folders.reduce((n, x) => n + x.messages.length, 0);
-      if (query) none.append(el('p', '', t('Nothing matches this search.')));
-      else if (!totalMail) {
-        none.append(el('p', 'mv-rows-none-lead', t('This mailbox is empty.')),
-          el('p', '', t('Drop .eml or .mbox files here, or use Import.')));
-      } else none.append(el('p', '', t('Nothing here.')));
-      rowsBox.append(none);
-    } else appendRows(0, Math.min(limit, rows.length));
-    rowsBox.scrollTop = top;
+    if (keep) {
+      const to = Math.min(limit, rows.length);
+      syncRows(rowsBox, rows.slice(0, to), (th) => th.id, rowMaker(), dirty, (k) => !rowAt.has(k));
+      if (!rows.length) rowsBox.append(emptyState());
+      else moreButton(to);
+    } else {
+      // read before the change, while the layout is clean: setting it forces one
+      const scrolled = rowsBox.scrollTop !== 0;
+      rowsBox.replaceChildren();
+      if (!rows.length) rowsBox.append(emptyState());
+      else appendRows(0, Math.min(limit, rows.length));
+      if (scrolled) rowsBox.scrollTop = 0;
+    }
     paintMarks();
   }
 
@@ -507,18 +551,28 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     if (limit < rows.length && rowsBox.scrollTop + rowsBox.clientHeight > rowsBox.scrollHeight - 600) grow();
   }, { passive: true });
 
-  let searchTimer = 0;
+  // Search as you type, with no pause: in the next frame, so letters typed
+  // faster than a frame are one search. The timer is for a tab that runs no
+  // frames. Typing on narrows the last results (search.ts narrows).
+  let searchTimer = 0, searchFrame = 0;
   function runSearch() {
     clearTimeout(searchTimer);
+    cancelAnimationFrame(searchFrame);
     const text = search.value.trim();
     if (text === queryText) return;
+    const had = !!query;
     queryText = text;
     const q = text ? parseQuery(text) : null;
     query = q && q.terms.length ? q : null;
     renderList();
-    renderSide();
+    if (had !== !!query) renderSide();
   }
-  search.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = window.setTimeout(runSearch, 110); });
+  search.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    cancelAnimationFrame(searchFrame);
+    searchFrame = requestAnimationFrame(runSearch);
+    searchTimer = window.setTimeout(runSearch, 100);
+  });
   search.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); runSearch(); rowsBox.focus(); }
     else if (e.key === 'Escape') {
@@ -623,6 +677,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     setPane('reader');
     renderReader();
     paintMarks();
+    prefetch(1);
     // Opening is reading. After the reader has drawn, so what was unread is
     // still shown open.
     const unread = th.items.filter((it) => !it.msg.flags.seen && !it.msg.flags.draft).map((it) => it.msg.id);
@@ -643,7 +698,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
 
   function setFlags(ids: string[], flags: { seen?: boolean; star?: boolean }, label: string) {
     const set = new Set(ids);
-    store.commit((doc) => eachMessage(doc, set, (m) => { Object.assign(m.flags, flags); }), label);
+    commitWith({ touched: ids }, () => store.commit((doc) => eachMessage(doc, set, (m) => { Object.assign(m.flags, flags); }), label));
   }
 
   function toggleStar(th: Thread) {
@@ -669,19 +724,49 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     return rest.length ? rest : th.items;
   }
 
-  /** Leave the conversation that is about to go, with the cursor on the next one. */
-  function stepPast(th: Thread) {
+  /**
+   * Leave the conversation that is about to go, with the cursor on the next
+   * one. If it was open, the next one opens in its place, drawn now, before
+   * the commit; what that opening reads is returned, for the caller to mark
+   * read IN THE SAME COMMIT, so one undo takes back the one thing done.
+   */
+  function stepPast(th: Thread): string[] {
     const i = rowAt.get(th.id);
     const next = i === undefined ? undefined : rows[i + 1] ?? rows[i - 1];
-    cursorMsg = next ? next.items[next.items.length - 1].msg.id : '';
-    if (openedThread() === th) { openMsg = ''; setPane('list'); }
+    const last = next?.items[next.items.length - 1].msg;
+    cursorMsg = last ? last.id : '';
+    if (openedThread() !== th) return [];
+    if (!next || !last || (next.items.length === 1 && last.flags.draft)) { openMsg = ''; setPane('list'); return []; }
+    openMsg = last.id;
+    renderReader();
+    prefetch(1);
+    return next.items.filter((it) => !it.msg.flags.seen && !it.msg.flags.draft).map((it) => it.msg.id);
+  }
+  const markSeen = (doc: MailDoc, ids: string[]) => { if (ids.length) eachMessage(doc, new Set(ids), (m) => { m.flags.seen = true; }); };
+
+  /** Parse, in idle time, the conversation `ahead` rows past the cursor (and
+   *  the cursor's own), so opening it does not wait for the MIME parser. */
+  function prefetch(ahead: number) {
+    const cur = cursorThread();
+    const i = cur ? rowAt.get(cur.id) : undefined;
+    if (i === undefined) return;
+    const want = [rows[i], rows[i + ahead]].filter((x): x is Thread => !!x);
+    idle(() => {
+      for (const th of want) {
+        for (const it of th.items) {
+          if (it === th.items[th.items.length - 1] || (!it.msg.flags.seen && !it.msg.flags.draft)) {
+            if (index.of.get(it.msg.id) === th) parse(it.msg);
+          }
+        }
+      }
+    });
   }
 
   function moveTo(th: Thread, items: ThreadMessage[], role: FolderRole | null, folderId: string, label: string, done: string) {
     const ids = new Set(items.filter((it) => (role ? it.folder.role !== role : it.folder.id !== folderId)).map((it) => it.msg.id));
     if (!ids.size) return;
-    stepPast(th);
-    store.commit((doc) => {
+    const seen = stepPast(th);
+    commitWith({ touched: [...ids, ...seen], move: { ids, role, folderId } }, () => store.commit((doc) => {
       let dest = role ? doc.folders.find((f) => f.role === role) : doc.folders.find((f) => f.id === folderId);
       if (!dest) {
         if (!role) throw new Error('bento/mail: the folder is gone');
@@ -698,7 +783,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
         f.messages = keep;
       }
       dest.messages.push(...moved);
-    }, label);
+      markSeen(doc, seen);
+    }, label));
     ctx.toast(done);
   }
 
@@ -719,9 +805,10 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       ids.size === 1 ? t('This message will be removed from the file.') : t('These {n} messages will be removed from the file.', { n: count(ids.size) }),
       t('Delete for good'),
       () => {
-        stepPast(th);
+        const seen = stepPast(th);
         store.commit((doc) => {
           for (const f of doc.folders) if (f.messages.some((m) => ids.has(m.id))) f.messages = f.messages.filter((m) => !ids.has(m.id));
+          markSeen(doc, seen);
         }, t('Delete for good'));
       }, true);
   }
@@ -753,7 +840,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       if (!n) { err.textContent = t('Give the folder a name.'); name.focus(); return false; }
       if (store.doc.folders.some((f) => folderName(f).toLowerCase() === n.toLowerCase())) { err.textContent = t('There is already a folder with that name.'); name.focus(); return false; }
       const ids = new Set(items.map((it) => it.msg.id));
-      stepPast(th);
+      const seen = stepPast(th);
       // creating the folder and filing into it is one thing the person did
       store.commit((doc) => {
         let id = uid('f');
@@ -766,6 +853,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
           f.messages = keep;
         }
         doc.folders.push(dest);
+        markSeen(doc, seen);
       }, t('Move'));
       ctx.toast(t('Moved to {folder}. Undo with ⌘Z.', { folder: n }));
     };
@@ -775,11 +863,11 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
 
   function setLabel(th: Thread, labelId: string, on: boolean) {
     const ids = new Set(th.items.map((it) => it.msg.id));
-    store.commit((doc) => eachMessage(doc, ids, (m) => {
+    commitWith({ touched: [...ids] }, () => store.commit((doc) => eachMessage(doc, ids, (m) => {
       const has = m.labels.includes(labelId);
       if (on && !has) m.labels.push(labelId);
       else if (!on && has) m.labels = m.labels.filter((x) => x !== labelId);
-    }), on ? t('Add label') : t('Remove label'));
+    }), on ? t('Add label') : t('Remove label')));
   }
 
   function labelMenu(anchor: HTMLElement) {
@@ -906,28 +994,43 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     paintMarks();
     const esc = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(th.id) : th.id.replace(/["\\]/g, '\\$&');
     rowsBox.querySelector(`.mv-row[data-key="${esc}"]`)?.scrollIntoView({ block: 'nearest' });
+    prefetch(0);
   }
 
   // ─────────────────────────────────────────────────────────── refresh
-  function refresh() {
+  function refresh(h: Hint | null = null) {
     tz = ctx.viewerTz();
-    senders = null;
-    index = buildThreads(store.doc.folders);
+    lastSearch = null;
+    let fast = false;
+    if (h && !h.move) fast = true;
+    else if (h?.move) {
+      const { role, folderId, ids } = h.move;
+      const dest = role ? store.doc.folders.find((f) => f.role === role) : folderById(folderId);
+      fast = !!dest && moveInThreads(index, dest, ids);
+      // who is "someone you know" leaves out Trash and Spam
+      if (fast && isApart(dest!)) senders = null;
+    }
+    if (!fast) {
+      senders = null;
+      index = buildThreads(store.doc.folders);
+    }
     if (sel.kind === 'folder' && !folderById(sel.id)) sel = { kind: 'folder', id: store.doc.folders.find((f) => f.role === 'inbox')?.id ?? store.doc.folders[0]?.id ?? '' };
     if (sel.kind === 'label' && !store.doc.labels.some((l) => l.id === sel.id)) sel = { kind: 'folder', id: store.doc.folders.find((f) => f.role === 'inbox')?.id ?? store.doc.folders[0]?.id ?? '' };
     if (openMsg && !index.of.has(openMsg)) openMsg = '';
     if (cursorMsg && !index.of.has(cursorMsg)) cursorMsg = '';
     if (!openMsg && view.dataset.pane === 'reader') setPane('list');
     renderSide();
-    renderList(true);
+    renderList(true, fast ? new Set(h!.touched.map((id) => index.of.get(id)?.id ?? '')) : null);
     renderReader();
     indexBodies();
   }
 
   store.on((_doc, why) => {
     if (why === 'saved') return;
-    if (why === 'replace') { openMsg = ''; cursorMsg = ''; parsed.clear(); bodies.clear(); }
-    refresh();
+    const h = why === 'commit' ? hint : null;
+    hint = null;
+    if (why === 'replace') { openMsg = ''; cursorMsg = ''; parsed.clear(); bodies.clear(); bodiesRev++; }
+    refresh(h);
   });
 
   buildToolbar();

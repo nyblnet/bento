@@ -9,7 +9,7 @@
 
 import { el } from './chrome.ts';
 import { t, locale } from './i18n.ts';
-import { wallTime } from './search.ts';
+import { wallTime, dayStart } from './search.ts';
 import type { AppContext } from './ctx.ts';
 import { outgoing, HeldTokenError } from './outgoing.ts';
 import { bytesToBinary, type ParsedMessage } from './mime.ts';
@@ -53,7 +53,12 @@ const PATHS: Record<string, string[]> = {
 
 const SVG = 'http://www.w3.org/2000/svg';
 
+// A list draws an icon or two per row: each is built once, then copied.
+const iconMade = new Map<string, SVGSVGElement>();
 export function icon(name: string, size = 16): SVGSVGElement {
+  const key = `${name}|${size}`;
+  const made = iconMade.get(key);
+  if (made) return made.cloneNode(true) as SVGSVGElement;
   const svg = document.createElementNS(SVG, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('width', String(size));
@@ -70,6 +75,7 @@ export function icon(name: string, size = 16): SVGSVGElement {
     p.setAttribute('d', d);
     svg.appendChild(p);
   }
+  iconMade.set(key, svg.cloneNode(true) as SVGSVGElement);
   return svg;
 }
 
@@ -262,12 +268,27 @@ function dateFormat(kind: string, tz: string, o: Intl.DateTimeFormatOptions): In
   return f;
 }
 
+/** Where today and this year begin and end in `tz`, worked out once per `now`:
+ *  a list then dates each row by comparing numbers, not by asking Intl. */
+let todayFor = { now: NaN, tz: '', d0: 0, d1: 0, y0: 0, y1: 0 };
+function today(now: number, tz: string) {
+  if (todayFor.now === now && todayFor.tz === tz) return todayFor;
+  const w = wallTime(now, tz);
+  const next = new Date(Date.UTC(w.y, w.mo - 1, w.d + 1));
+  todayFor = {
+    now, tz,
+    d0: dayStart(w.y, w.mo, w.d, tz), d1: dayStart(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate(), tz),
+    y0: dayStart(w.y, 1, 1, tz), y1: dayStart(w.y + 1, 1, 1, tz),
+  };
+  return todayFor;
+}
+
 /** A list date: the time today, the day this year, the full date before that. */
 export function listDate(ms: number, tz: string, now: number): string {
   if (!(ms > 0)) return '';
-  const a = wallTime(ms, tz), b = wallTime(now, tz);
-  if (a.y === b.y && a.mo === b.mo && a.d === b.d) return dateFormat('time', tz, { hour: 'numeric', minute: '2-digit' }).format(ms);
-  if (a.y === b.y) return dateFormat('day', tz, { month: 'short', day: 'numeric' }).format(ms);
+  const b = today(now, tz);
+  if (ms >= b.d0 && ms < b.d1) return dateFormat('time', tz, { hour: 'numeric', minute: '2-digit' }).format(ms);
+  if (ms >= b.y0 && ms < b.y1) return dateFormat('day', tz, { month: 'short', day: 'numeric' }).format(ms);
   return dateFormat('date', tz, { year: 'numeric', month: 'short', day: 'numeric' }).format(ms);
 }
 
@@ -279,8 +300,16 @@ export function fullDate(ms: number, tz: string): string {
   }).format(ms);
 }
 
+// One formatter per language: making an Intl.NumberFormat costs more than
+// drawing the row it is for, and a list draws hundreds.
+const numbers = new Map<string, Intl.NumberFormat>();
 export function count(n: number): string {
-  try { return new Intl.NumberFormat(intlLocale()).format(n); } catch { return String(n); }
+  try {
+    const key = locale();
+    let f = numbers.get(key);
+    if (!f) numbers.set(key, f = new Intl.NumberFormat(intlLocale()));
+    return f.format(n);
+  } catch { return String(n); }
 }
 
 export function byteSize(n: number): string {
