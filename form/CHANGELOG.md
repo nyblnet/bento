@@ -30,7 +30,8 @@ bento/form has not been released yet.
   that an owner file opened by an older build still keeps it. A file's name
   and a typed name never carry direction marks that could disguise them, a
   long or CJK typed name is fitted into the box, and a refused pick on an
-  optional file question never blocks Submit.
+  optional file question never blocks Submit. The file card's hints read at
+  4.5:1 or more in dark mode too.
 
 - **Responses as a bento/dash workbook.** The owner file's menu gains "Copy
   responses for bento/dash" and "Save responses as a bento/dash data file…":

@@ -57,3 +57,9 @@
 .fm-res-files { flex-direction: column; }
 .fm-res-file { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .fm-res-file-name { font-weight: 600; overflow-wrap: anywhere; }
+
+/* ————— build: the file question's hints ————— */
+/* A placeholder is a hint to read, not a decoration: the browser's own grey
+   fell under 4.5:1 on the dark field (the file question's largest size). The
+   muted ink passes in both themes. */
+.fm-input::placeholder { color: var(--muted); opacity: 1; }
