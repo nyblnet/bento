@@ -47,3 +47,12 @@
 }
 .t-cmt-composer.sheet textarea, .t-cmt-composer.sheet .t-cmt-name { font-size: 16px; } /* no iOS zoom-on-focus */
 .t-cmt-composer.sheet .btns button { min-height: 44px; font-size: 14px; }
+
+/* the same name field in a reply box (comments.ts threadActions), when no
+   name is known yet — instead of window.prompt() */
+.acts .t-cmt-name {
+  box-sizing: border-box; width: 100%; margin-bottom: 5px;
+  font: inherit; font-size: 12px; color: var(--ink);
+  background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 4px 7px;
+}
+.acts .t-cmt-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

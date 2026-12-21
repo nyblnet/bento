@@ -189,6 +189,35 @@ try {
   ok(errors.length === 0, `no page errors (${errors.join(' | ')})`)
   await p.context().close()
 
+  // ─────────────────────────────────────────────── no name yet: a REPLY asks inline too
+  const r = await boot(browser, { width: 1600, height: 1000 }, { author: false })
+  await r.p.evaluate(() => window.bento.store.commit((d) => {
+    d.comments = { c1: { id: 'c1', block: 'b1', from: 22, to: 29, quote: '30 days',
+      messages: [{ id: 'm1', author: 'Eve', at: '2026-12-01T10:00:00Z', text: 'Should this be 45 days?' }] } }
+  }))
+  const card = await r.p.waitForSelector('.t-cmt-layer:not(.t-cmt-compose-host) .t-cmt-card[data-thread="c1"]', { timeout: 3000 }).catch(() => null)
+  ok(!!card, '(the thread shows in the margin)')
+  if (card) {
+    await r.p.waitForTimeout(200)   // the margin repaints after the commit
+    await r.p.locator('.t-cmt-layer:not(.t-cmt-compose-host) .t-cmt-card[data-thread="c1"] .what').click()
+    const field = await r.p.waitForSelector('.t-cmt-card[data-thread="c1"] .acts .t-cmt-name', { timeout: 2000 }).then(() => true, () => false)
+    ok(field, 'with no name set, an open thread\'s reply box shows an inline name field')
+    await r.p.click('.t-cmt-card[data-thread="c1"] .acts .t-cmt-name')
+    ok(await r.p.evaluate(() => !!document.querySelector('.t-cmt-card[data-thread="c1"].on')), 'clicking into the name field keeps the thread open')
+    await r.p.keyboard.type('Rui')
+    await r.p.click('.t-cmt-card[data-thread="c1"] .acts textarea')
+    await r.p.keyboard.type('45 is fine')
+    await r.p.click('.t-cmt-card[data-thread="c1"] .acts .btns button:first-child')
+    const rep = await r.p.evaluate(() => ({ m: window.bento.doc.comments.c1.messages, me: localStorage.getItem('bento-author'), prompts: window.__prompts }))
+    ok(rep.m.length === 2 && rep.m[1].author === 'Rui' && rep.m[1].text === '45 is fine', 'posting the reply works, signed with the typed name')
+    ok(rep.me === 'Rui', 'and the name is remembered')
+    ok(rep.prompts === 0, 'replying with no name set never calls window.prompt')
+    ok(await r.p.evaluate(() => !document.querySelector('.t-cmt-card[data-thread="c1"] .acts .t-cmt-name')),
+      'once a name is known, the reply box no longer asks')
+  }
+  ok(r.errors.length === 0, `no page errors on the reply path (${r.errors.join(' | ')})`)
+  await r.p.context().close()
+
   // ─────────────────────────────────────────────── no name yet: asked in the card
   const n = await boot(browser, { width: 1600, height: 1000 }, { author: false })
   await select(n.p, 'b1', 22, 29)

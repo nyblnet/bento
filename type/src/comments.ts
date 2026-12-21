@@ -936,7 +936,7 @@ function buildCard(ctx: FeatureContext, th: CommentThread): HTMLElement {
   card.addEventListener('mousedown', e => {
     // not `click`: mousedown beats the selection change, so opening a card
     // cannot be mistaken for the author clicking into the paper
-    if ((e.target as HTMLElement).closest('button, textarea')) return;
+    if ((e.target as HTMLElement).closest('button, textarea, input')) return;
     e.preventDefault();
     select(ctx, th.id === selected ? null : th.id);
   });
@@ -949,6 +949,20 @@ function buildCard(ctx: FeatureContext, th: CommentThread): HTMLElement {
 function threadActions(ctx: FeatureContext, th: CommentThread): HTMLElement {
   const box = document.createElement('div');
   box.className = 'acts';
+  // No name known yet? Ask for it HERE, in a field in the reply box, rather
+  // than through authorName()'s window.prompt() — the same inline field the
+  // new-comment composer uses. No comment path calls prompt() any more.
+  let nameField: HTMLInputElement | null = null;
+  if (!knownAuthor()) {
+    nameField = document.createElement('input');
+    nameField.type = 'text';
+    nameField.className = 't-cmt-name';
+    nameField.placeholder = t('Your name');
+    nameField.setAttribute('aria-label', t('Your name'));
+    nameField.autocomplete = 'name';
+    nameField.maxLength = 80;
+    box.appendChild(nameField);
+  }
   const input = document.createElement('textarea');
   input.rows = 2;
   input.placeholder = t('Reply…');
@@ -960,7 +974,13 @@ function threadActions(ctx: FeatureContext, th: CommentThread): HTMLElement {
   send.addEventListener('click', () => {
     const text = input.value.trim();
     if (!text) return;
-    mutateThread(ctx, th.id, cur => addReply(cur, authorName(), text));
+    let who = knownAuthor();
+    if (!who && nameField) {
+      who = nameField.value.trim();
+      if (who) setAuthorName(who);
+    }
+    // NOT t(): the name becomes CONTENT in the file (see authorName()).
+    mutateThread(ctx, th.id, cur => addReply(cur, who || 'Anonymous', text));
     input.value = '';
   });
   const res = document.createElement('button');
@@ -1069,7 +1089,7 @@ export function startComment(ctx: FeatureContext): void {
   if (!blk) return;
   const req: CommentRequest = { block: blk.id, from, to, quote: blk.text.slice(from, to) };
   if (composer) { composer(ctx, req); return; }
-  // Fallback only: no composer registered.
+  // Fallback only: no composer registered (a build without composer.ts).
   const who = authorName();
   const text = typeof prompt === 'function'
     ? (prompt(t('Comment on “{quote}”', { quote: req.quote.slice(0, 60) })) ?? '').trim()
@@ -1153,7 +1173,7 @@ registerPanel({
           card.appendChild(gone);
         }
         card.addEventListener('click', e => {
-          if ((e.target as HTMLElement).closest('.acts, button, textarea')) return;
+          if ((e.target as HTMLElement).closest('.acts, button, textarea, input')) return;
           select(ctx, th.id === selected ? null : th.id);
         });
         if (th.id === selected) {
