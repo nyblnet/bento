@@ -85,6 +85,23 @@ function testDoc(base) {
   return doc
 }
 
+/** Open the .docx the way any zip reader would, and parse every XML part. */
+const DOCX_PY = `
+import sys, zipfile, xml.dom.minidom
+z = zipfile.ZipFile(sys.argv[1])
+bad = z.testzip()
+names = z.namelist()
+xmlbad = []
+for n in names:
+    if n.endswith('.xml') or n.endswith('.rels'):
+        try: xml.dom.minidom.parseString(z.read(n))
+        except Exception as e: xmlbad.append(n)
+d = z.read('word/document.xml').decode('utf-8')
+heads = all(('w:val="Heading%d"' % i) in d for i in (1, 2, 3))
+media = len([n for n in names if n.startswith('word/media/')])
+print('|'.join([str(bad), names[0], str(len(xmlbad)), str(d.count('<w:drawing>')), str(heads), str(media), str('Alpha task' in d)]))
+`
+
 const pngSize = (buf) => ({ w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) })
 
 /** Open a downloaded picture in the page and count what it paints. */
@@ -273,21 +290,9 @@ try {
       await page.locator('[aria-modal="true"] .sp-export-kids').check()
       const docx = await download(page, () => page.locator('[aria-modal="true"] button', { hasText: /^Export$/ }).click())
       ok(docx.name === 'Export-test.docx' && docx.buf.subarray(0, 2).toString() === 'PK', `Save ▾ → Export page as Word (.docx)… downloads a ZIP (${docx.name}, ${docx.buf.length} bytes)`)
-      const py = spawnSync('python3', ['-I', '-c', `
-  import sys, zipfile, xml.dom.minidom
-  z = zipfile.ZipFile(sys.argv[1])
-  bad = z.testzip()
-  names = z.namelist()
-  xmlbad = []
-  for n in names:
-      if n.endswith('.xml') or n.endswith('.rels'):
-          try: xml.dom.minidom.parseString(z.read(n))
-          except Exception as e: xmlbad.append(n)
-  d = z.read('word/document.xml').decode('utf-8')
-  print('|'.join([str(bad), names[0], str(len(xmlbad)), str(d.count('<w:drawing>')), str(all(('w:val="Heading%d"' % i) in d for i in (1,2,3))), str(len([n for n in names if n.startswith('word/media/')])), str('Alpha task' in d)]))
-  `, docx.file], { encoding: 'utf8' })
+      const py = spawnSync('python3', ['-I', '-c', DOCX_PY, docx.file], { encoding: 'utf8' })
       const f = py.stdout.trim().split('|')
-      ok(py.status === 0 && f[0] === 'None', `python's zipfile tests it clean (${f[0] ?? py.stderr.trim().slice(-160)})`)
+      ok(py.status === 0 && f[0] === 'None', `python's zipfile tests it clean (${py.status === 0 ? f[0] : `exit ${py.status}: ${(py.stderr || String(py.error ?? '')).trim().slice(-200)}`})`)
       ok(f[1] === '[Content_Types].xml' && f[2] === '0', `content types first, every XML part parses (${f[2]} bad)`)
       ok(+f[3] >= 3 && +f[5] >= 3 && f[4] === 'True' && f[6] === 'True', `Heading 1–3, the sub-pages, and ${f[3]} pictures (photo, board, timeline) with ${f[5]} media parts`)
     })
