@@ -353,7 +353,7 @@ anim, charts, i18n, sync), shared by every app.
   `builtinLayouts(size, palette)`'s second argument to get the deck's colours
   (the picker and Start from scratch do; compact.ts still passes none, and the
   boot derive resolves them).
-- **Themes** (`src/themes.ts`, dialog `editor/themegallery.ts`): eight built-in
+- **Themes** (`src/themes.ts`, dialog `editor/themegallery.ts`): twelve built-in
   themes; `applyTheme` restyles the deck in ONE commit — legacy layout literals
   bound on their own ids, exact-match adoption of OPAQUE palette colours (role
   ordered; only on a deck `galleryStyled` says no theme has styled yet — on a
@@ -371,6 +371,21 @@ anim, charts, i18n, sync), shared by every app.
   and overflows after the face swap shrinks (measure.ts, ≤ 30%). The dialog
   runs ⌘Z / ⇧⌘Z / ⌘Y on the store itself and stops them: the editor's undo
   command waits while a `.bkd-overlay` is up.
+  **Backdrops (part 2)**: four themes lay up to three locked, full-bleed
+  shapes at the BOTTOM of every slide on the page slot (tx1 on an inverted
+  deck) or bg2 — ids `theme-backdrop`, `-glow`, `-motif` with
+  `role:'backdrop'` (model.ts `BACKDROP_IDS`/`isBackdrop`) are RESERVED and
+  theme-owned: a swap replaces or removes them (an author who unlocks and
+  edits one loses that on the next theme), a manual slide background drops
+  them, `layoutElementIds` counts them so an undressed `applyLayout` drops
+  them rather than paint them over content (pass layouts through
+  `dressLayouts` to carry them), and page-size edits call `fitBackdrops`.
+  Not `slide.background`: a ref flattens a gradient string to one hex.
+  **The hover preview is DOM-only** (`canvas.showThemePreview` over the
+  surface, fed a `previewDoc` copy): never commit, touch or mutate
+  `store.doc` on that path — `Store.foldLocal` folds any unannounced in-place
+  mutation into the previous undo step, so a "harmless" write leaks into undo
+  and sync.
   Rigs: test-slides-themes.ts, test-slides-themes-browser.mjs.
 - **Comments**: `Slide.comments` threads (author/at/text/replies/resolved) —
   saved in the file, editor-only (canvas markers + thread popover via

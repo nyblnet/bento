@@ -7,7 +7,7 @@
 //
 // WHAT THIS PROVES, on the shipped single file and a deck made by the OLD
 // built-in layouts (literal colours, no theme refs):
-//   1. File ▸ Themes… opens a dialog of eight tiles, each the current slide
+//   1. File ▸ Themes… opens a dialog of twelve tiles, each the current slide
 //      drawn in its theme (measured: the previews' backgrounds differ, and
 //      each preview is a real, visible box).
 //   2. A click restyles the canvas — the title's RENDERED colour is the
@@ -25,6 +25,15 @@
 //      draws it on the canvas — measured, not read from the model — and a
 //      second click on the same tile is no undo step. No theme leaves text
 //      that fitted overflowing its box (validate(), measured).
+//   9. LIVE PREVIEW (themes part 2): hovering a tile, or arrowing to it,
+//      draws the current slide in that theme over the canvas — the same box,
+//      the theme's ink and backdrop, measured — while the document, the
+//      sync channel, IndexedDB, the unsaved dot and a second tab on the same
+//      file see nothing at all; leaving the grid, Esc or a click put it away;
+//      the deck's own theme shows nothing; ⌘Z in the dialog recomputes it.
+//      The card docks beside the slide over a clear scrim (a phone's sheet
+//      leaves the slide's top in view). An applied backdrop is on the
+//      canvas, locked: a click on it selects nothing.
 import { fileURLToPath } from 'node:url'
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
 import { join } from 'node:path'
@@ -116,7 +125,7 @@ try {
   await run(async () => {
     ok(await openFromFile(p), 'File ▸ Themes… opens the gallery')
     const n = await p.$$eval('.ed-themes .ed-theme-tile', (t) => t.length)
-    ok(n === 8, `eight tiles (${n})`)
+    ok(n === 12, `twelve tiles (${n})`)
     ok(await p.$eval('.bkd-card', (c) => c.getAttribute('role') === 'dialog' && !!c.getAttribute('aria-labelledby')), 'a labelled modal dialog')
     const bgs = await p.$$eval('.ed-theme-thumb > *', (s) => s.map((x) => getComputedStyle(x).backgroundColor))
     ok(new Set(bgs).size >= 6, `the previews are drawn in their themes (${new Set(bgs).size} distinct backgrounds)`)
@@ -270,6 +279,7 @@ try {
       await m.p.keyboard.type('Themes'); await m.p.waitForTimeout(150)
       await m.p.keyboard.press('Enter')
       ok(await m.p.waitForSelector('.ed-themes', { timeout: 3000 }).then(() => true, () => false), `${dir}: the gallery opens at 390px`)
+      ok(!(await m.p.$('.ed-theme-preview')), `${dir}: opened from the keyboard, its first focus previews nothing (only a move does)`)
       const fit = await m.p.evaluate(() => {
         const card = document.querySelector('.bkd-card'), grid = document.querySelector('.ed-themes-grid')
         const r = card.getBoundingClientRect()
@@ -284,6 +294,12 @@ try {
       })
       ok(fit.page && fit.card && fit.grid && fit.tiles, `${dir}: nothing scrolls sideways (${JSON.stringify(fit)})`)
       ok(fit.cols, `${dir}: tiles sit side by side, not one long column`)
+      const above = await m.p.evaluate(() => {
+        const card = document.querySelector('.bkd-card').getBoundingClientRect()
+        const slide = document.querySelector('.ed-stage-scale > .bento-slide').getBoundingClientRect()
+        return { card: Math.round(card.top), slide: Math.round(slide.top), h: Math.round(slide.height) }
+      })
+      ok(above.card >= above.slide + Math.min(40, above.h / 2), `${dir}: the sheet leaves the slide's top in view, for the preview (sheet at ${above.card}, slide at ${above.slide})`)
       await m.ctx.close()
     })
   }
@@ -322,13 +338,159 @@ try {
       return window.bento.validate().findings.filter((f) => f.code === 'text-overflow').map((f) => f.element).sort()
     })
     const before = await overflowing()
-    for (const id of ['classic', 'bento', 'paper', 'swiss', 'mint', 'midnight', 'ember', 'terminal']) {
+    for (const id of ['classic', 'bento', 'paper', 'swiss', 'mint', 'midnight', 'ember', 'terminal', 'aurora', 'dune', 'blueprint', 'bloom']) {
       await sp.click(`.ed-theme-tile[data-theme="${id}"]`); await sp.waitForTimeout(300)
       const now = await overflowing()
       const added = now.filter((x) => !before.includes(x))
       ok(added.length === 0, `${id}: no text that fitted the starter overflows (measured${added.length ? ': ' + added.join(' ') : ''})`)
     }
     await st.ctx.close()
+  })
+
+
+  console.log('\n9. the live preview: on the canvas, and nowhere else\n')
+  await run(async () => {
+    // the fixture as a FILE with a fixed docId, opened twice: two tabs on one
+    // deck sync over BroadcastChannel, so the second shows what reaches peers
+    const tmp = await open(1280)
+    const doc = await fixture(tmp.p)
+    await tmp.ctx.close()
+    doc.docId = 'themes-preview-' + process.pid
+    const shell = readFileSync(SHELL, 'utf8')
+    const tag = '<script type="application/bento+json" id="bento-doc">'
+    const at = shell.indexOf(tag) + tag.length
+    const file = join(mkdtempSync(join(tmpdir(), 'bento-themes-')), 'two.bento.html')
+    writeFileSync(file, shell.slice(0, at) + JSON.stringify(doc).replace(/</g, '\\u003c') + shell.slice(shell.indexOf('</' + 'script>', at)))
+    const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+    await ctx2.addInitScript(() => {
+      try { localStorage.setItem('bento-slideshow-started', '1') } catch {}
+      // what leaves this tab: ops on the sync channel (presence is not an
+      // edit and runs on its own clock), and every IndexedDB write
+      window.__ops = 0
+      const post = BroadcastChannel.prototype.postMessage
+      BroadcastChannel.prototype.postMessage = function (m) { if (m && m.t === 'ops') window.__ops++; return post.call(this, m) }
+      window.__idb = 0
+      for (const k of ['put', 'add']) {
+        const f = IDBObjectStore.prototype[k]
+        IDBObjectStore.prototype[k] = function (...a) { window.__idb++; return f.apply(this, a) }
+      }
+    })
+    await ctx2.route(/^https?:/, (r) => r.abort())
+    const tab = async () => {
+      const q = await ctx2.newPage()
+      q.setDefaultTimeout(5000)
+      q.on('pageerror', (e) => errors.push(e.message))
+      q.on('dialog', (d) => d.dismiss())
+      await q.goto('file://' + file)
+      await q.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-topbar') && !document.getElementById('bento-splash'))
+      await q.waitForTimeout(400)
+      return q
+    }
+    const a = await tab(), peer = await tab()
+    await a.bringToFront()
+    ok(await a.evaluate(() => document.visibilityState) === 'visible', 'the previewing tab is visible')
+    const inkOf = (q, sel) => q.$eval(sel, (e) => getComputedStyle(e.querySelector('*') ?? e).color).catch(() => null)
+    const CANVAS_TITLE = '.ed-stage-scale > .bento-slide [data-el-id="lt-title"]'
+    const PREVIEW = '.ed-stage-scale > .ed-theme-preview'
+    const peerInk0 = await inkOf(peer, CANVAS_TITLE)
+    const canvasInk0 = await inkOf(a, CANVAS_TITLE)
+    if (!(await openFromFile(a))) { ok(false, 'the gallery opens'); await ctx2.close(); return }
+    await a.waitForTimeout(300)
+    const before = await a.evaluate(() => ({ doc: JSON.stringify(window.bento.doc), ops: window.__ops, idb: window.__idb }))
+
+    // 1. hover shows it, in the canvas slide's own box
+    await a.hover('.ed-theme-tile[data-theme="aurora"]'); await a.waitForTimeout(200)
+    const shown = await a.$(PREVIEW)
+    ok(!!shown, 'hovering Aurora draws the slide in Aurora on the canvas')
+    if (!shown) { await ctx2.close(); return }
+    const geo = await a.evaluate(() => {
+      const r = (x) => { const b = x?.getBoundingClientRect(); return b ? [b.left, b.top, b.width, b.height] : null }
+      const slide = document.querySelector('.ed-stage-scale > .bento-slide')
+      const pv = document.querySelector('.ed-stage-scale > .ed-theme-preview')
+      const bd = pv.querySelector('[data-el-id="theme-backdrop"]')
+      return { slide: r(slide), pv: r(pv), bd: r(bd) }
+    })
+    const near = (x, y) => !!x && !!y && x.every((v, i) => Math.abs(v - y[i]) <= 1)
+    ok(near(geo.pv, geo.slide), `…over the canvas slide, box for box (${geo.pv?.map(Math.round)} vs ${geo.slide?.map(Math.round)})`)
+    ok(near(geo.bd, geo.slide), `…with Aurora's backdrop filling it (${geo.bd?.map(Math.round)})`)
+    const pvInk = await inkOf(a, `${PREVIEW} [data-el-id="lt-title"]`)
+    ok(pvInk === 'rgb(234, 240, 255)', `…its title in Aurora's ink (${pvInk})`)
+    ok(await inkOf(a, CANVAS_TITLE) === canvasInk0, '…while the slide under it is unchanged')
+
+    // 2. nothing else sees it
+    await a.waitForTimeout(3000) // past the autosave debounce
+    const during = await a.evaluate(() => ({ doc: JSON.stringify(window.bento.doc), ops: window.__ops, idb: window.__idb, dirty: document.querySelector('.ed-dirty')?.classList.contains('on') }))
+    ok(during.doc === before.doc, 'the document is byte for byte what it was (modified included)')
+    ok(during.ops === before.ops && during.idb === before.idb && !during.dirty, `no op on the sync channel, no IndexedDB write, no unsaved dot (ops ${before.ops}→${during.ops}, idb ${before.idb}→${during.idb})`)
+    ok(await inkOf(peer, CANVAS_TITLE) === peerInk0, `the other tab on the deck sees nothing (${peerInk0})`)
+
+    // 3. leaving the grid puts it away
+    await a.mouse.move(400, 400); await a.waitForTimeout(150)
+    ok(!(await a.$(PREVIEW)) && await inkOf(a, CANVAS_TITLE) === canvasInk0, `moving off the tiles takes it away; the canvas is the deck's again (${await inkOf(a, CANVAS_TITLE)})`)
+
+    // 8. docked beside the slide over a clear scrim
+    const dock = await a.evaluate(() => {
+      const card = document.querySelector('.bkd-card').getBoundingClientRect(), s = document.querySelector('.ed-stage-scale > .bento-slide').getBoundingClientRect()
+      const cx = s.left + s.width / 2, cy = s.top + s.height / 2
+      const bg = getComputedStyle(document.querySelector('.bkd-overlay')).backgroundColor
+      const alpha = /rgba?\([^)]*?,\s*([\d.]+)\)$/.exec(bg)?.[1]
+      return { centre: cx >= card.left && cx <= card.right && cy >= card.top && cy <= card.bottom, overlap: Math.max(0, s.right - card.left) / s.width, alpha: bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent' ? 0 : alpha === undefined ? 1 : Number(alpha) }
+    })
+    ok(!dock.centre && dock.alpha <= 0.05, `the card docks clear of the slide's centre over a clear scrim (scrim alpha ${dock.alpha}, ${Math.round(dock.overlap * 100)}% of the slide under the card)`)
+
+    // 4. the keyboard: an arrow previews, Esc puts it away and changes nothing
+    await a.focus('.ed-theme-tile[data-theme="classic"]')
+    await a.keyboard.press('ArrowRight'); await a.waitForTimeout(150)
+    ok(await a.evaluate(() => document.activeElement?.dataset?.theme) === 'bento' && await inkOf(a, `${PREVIEW} [data-el-id="lt-title"]`) === 'rgb(13, 27, 46)',
+      `an arrow to Bento previews Bento (${await inkOf(a, `${PREVIEW} [data-el-id="lt-title"]`)})`)
+    await a.keyboard.press('Escape'); await a.waitForTimeout(150)
+    ok(!(await a.$('.ed-themes')) && !(await a.$(PREVIEW)), 'Esc closes the gallery and takes the preview with it')
+    ok(await a.evaluate(() => JSON.stringify(window.bento.doc)) === before.doc, '…and the document is untouched')
+
+    // 5. Enter commits: the theme, no overlay, one ⌘Z back
+    await openFromFile(a); await a.waitForTimeout(200)
+    await a.focus('.ed-theme-tile[data-theme="classic"]')
+    await a.keyboard.press('ArrowRight'); await a.waitForTimeout(100)
+    await a.keyboard.press('Enter'); await a.waitForTimeout(400)
+    const entered = { bg: await a.evaluate(() => window.bento.doc.theme.background), pv: !!(await a.$(PREVIEW)) }
+    ok(entered.bg === '#F2F0EA' && !entered.pv, `Enter applies Bento and the preview gives way to the real slide (${JSON.stringify(entered)})`)
+    await a.waitForTimeout(600)
+    ok(await inkOf(peer, CANVAS_TITLE) === 'rgb(13, 27, 46)', '…which the other tab does see (the channel works: the silence above was real)')
+    await a.keyboard.press(`${MOD}+z`); await a.waitForTimeout(300)
+    ok(canon(await a.evaluate(() => window.bento.doc)) === canon(JSON.parse(before.doc)), 'one ⌘Z restores the deck exactly')
+
+    // 6. the deck's own theme previews nothing
+    await a.click('.ed-theme-tile[data-theme="bento"]'); await a.waitForTimeout(300)
+    await a.mouse.move(400, 400); await a.waitForTimeout(100)
+    await a.hover('.ed-theme-tile[data-theme="bento"]'); await a.waitForTimeout(150)
+    const own = !!(await a.$(PREVIEW))
+    await a.hover('.ed-theme-tile[data-theme="paper"]'); await a.waitForTimeout(150)
+    ok(!own && !!(await a.$(PREVIEW)), "hovering the deck's own theme shows nothing (and the next tile does)")
+    await a.keyboard.press(`${MOD}+z`); await a.waitForTimeout(300)
+
+    // 7. an undo under the pointer recomputes it
+    await a.click('.ed-theme-tile[data-theme="aurora"]'); await a.waitForTimeout(400)
+    ok(!(await a.$(PREVIEW)), 'once applied, the hovered Aurora previews nothing (the deck wears it)')
+    await a.keyboard.press(`${MOD}+z`); await a.waitForTimeout(300)
+    ok(!!(await a.$(PREVIEW)) && await inkOf(a, `${PREVIEW} [data-el-id="lt-title"]`) === 'rgb(234, 240, 255)', '⌘Z with the pointer on Aurora: the preview comes back, computed afresh')
+    await a.click('.ed-theme-tile[data-theme="aurora"]'); await a.waitForTimeout(400)
+    await a.click('.bkd-actions .ed-btn'); await a.waitForTimeout(200)
+    ok(!(await a.$('.ed-themes')) && !(await a.$(PREVIEW)), 'Done closes it, nothing left on the canvas')
+
+    // 9. the applied backdrop: on the canvas and the thumbnails, locked
+    const bd = await a.evaluate(() => {
+      const s = document.querySelector('.ed-stage-scale > .bento-slide'), b = s.querySelector('[data-el-id="theme-backdrop"]')
+      const r = (x) => { const q = x.getBoundingClientRect(); return [q.left, q.top, q.width, q.height] }
+      return b ? { locked: b.dataset.locked === '1', b: r(b), s: r(s), thumb: !!document.querySelector('.ed-thumb [data-el-id="theme-backdrop"]') } : null
+    })
+    ok(!!bd && bd.locked && near(bd.b, bd.s), `Aurora's backdrop is on the canvas, locked, filling the slide${bd ? '' : ' (missing)'}`)
+    ok(!!bd?.thumb, '…and in the slide thumbnails')
+    await a.evaluate(() => document.activeElement?.blur())
+    const box = await a.$eval('.ed-stage-scale > .bento-slide', (s) => { const r = s.getBoundingClientRect(); return { x: r.left + r.width * 0.9, y: r.top + r.height * 0.9 } })
+    await a.mouse.click(box.x, box.y); await a.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())))
+    await a.waitForTimeout(100)
+    ok((await a.evaluate(() => window.bento.selection)).length === 0, 'a click on it selects nothing')
+    await ctx2.close()
   })
 
   ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`)

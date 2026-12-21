@@ -1608,9 +1608,22 @@ export function applyLayout(
   return out
 }
 
-/** Every element id owned by any known layout (built-ins + the document's). */
+/**
+ * The ids a theme's backdrop (themes.ts dressSlide) puts at the bottom of a
+ * slide: locked, full-bleed shapes with `role: 'backdrop'`, every colour a
+ * theme ref. Reserved: the same ids on every slide (so they never morph and
+ * collaborators applying the same theme meet on the same CRDT nodes).
+ */
+export const BACKDROP_IDS = ['theme-backdrop', 'theme-backdrop-glow', 'theme-backdrop-motif'] as const
+/** Is this element one of a theme's backdrop layers? Id AND role, so an author's own element never is. */
+export const isBackdrop = (el: { id: string; role?: string }): boolean =>
+  el.role === 'backdrop' && (BACKDROP_IDS as readonly string[]).includes(el.id)
+
+/** Every element id owned by any known layout (built-ins + the document's).
+ *  The backdrop's ids count as layout-owned: a layout without one drops the
+ *  slide's backdrop rather than painting it above the layout's content. */
 export function layoutElementIds(doc: BentoDoc): Set<string> {
-  const ids = new Set<string>()
+  const ids = new Set<string>(BACKDROP_IDS)
   for (const ly of [...builtinLayouts(), ...(doc.layouts ?? [])]) {
     for (const e of ly.elements) ids.add(e.id)
   }

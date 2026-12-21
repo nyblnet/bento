@@ -31,6 +31,15 @@
 //      nothing new; previewDoc leaves its input alone.
 //   7. Through the Store it is ONE undo step, and redo brings it back.
 //   8. A read-only store does not apply it.
+//   9. BACKDROPS: a theme with one lays its locked, full-bleed layers at the
+//      bottom of every slide on its page or emphasis colour (the inverted
+//      starter's ink slides included) and nowhere else; every colour is a
+//      ref whose literal is the palette's, so a palette edit recolours them;
+//      another theme replaces or removes them and nothing else; a dressed
+//      layout carries one through applyLayout and an undressed one drops it;
+//      a page-size change refits them; the element ceiling is respected; the
+//      paste sanitiser keeps them byte for byte; two collaborators applying
+//      the same theme at once converge on one backdrop per slide.
 
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -39,7 +48,11 @@ import {
   applyChartPalette, builtinLayouts, defaultChart, defaultShape, defaultTable, defaultText, instantiateLayout, newDoc, parseDoc,
   type BentoDoc, type Slide, type SlideElement,
 } from '../slides/src/model.ts'
-import { paletteOf, parseThemeRef, resolveRef } from '../slides/src/palette.ts'
+import { keepAlpha, paletteOf, parseThemeRef, resolveRef } from '../slides/src/palette.ts'
+import { applyLayout, layoutElementIds } from '../slides/src/model.ts'
+import { LIMITS, sanitizeSlide } from '../slides/src/untrusted.ts'
+import { MODEL_KEYS } from '../slides/src/modelkeys.generated.ts'
+import { SyncState } from '../slides/src/sync/crdt.ts'
 import { BUILTIN_FONTS } from '../slides/src/fonts.ts'
 import { derive, deriveMemory } from '../slides/src/derive.ts'
 import { validateDoc } from '../slides/src/validate.ts'
@@ -52,6 +65,11 @@ import { Store } from '../slides/src/store.ts'
 const themesModule: typeof import('../slides/src/themes.ts') =
   await import(pathToFileURL(resolve(process.cwd(), 'slides/src/themes.ts')).href)
 const { BUILTIN_THEMES, LEGACY_LAYOUT_LITERALS, applyTheme, previewDoc, themeMatches, firstFamily, galleryStyled } = themesModule
+// part 2 (backdrops): read off the module, so a tree without them fails its rows, not the bundle
+const { dressLayouts, fitBackdrops } = themesModule as unknown as {
+  dressLayouts?: (doc: BentoDoc, layouts: Slide[]) => Slide[]
+  fitBackdrops?: (doc: BentoDoc) => boolean
+}
 
 let checks = 0
 let failures = 0
@@ -89,7 +107,7 @@ const SYSTEM = new Set(['-apple-system', 'helvetica', 'helvetica neue', 'georgia
 
 console.log('\n1. every theme is legible\n')
 {
-  ok(BUILTIN_THEMES.length === 8, `eight themes (${BUILTIN_THEMES.length})`)
+  ok(BUILTIN_THEMES.length === 12, `twelve themes (${BUILTIN_THEMES.length})`)
   ok(new Set(BUILTIN_THEMES.map((t) => t.id)).size === BUILTIN_THEMES.length, 'ids are unique')
   for (const th of BUILTIN_THEMES) {
     const p = th.palette
@@ -110,6 +128,62 @@ console.log('\n1. every theme is legible\n')
     for (const f of th.faces ?? []) ok(f.asset in BUILTIN_FONTS, `${th.id}: face ${f.asset} is built in`)
   }
   ok(themeMatches(newDoc(), theme('classic')), 'a new deck is Classic')
+  // which theme a deck wears is read from its look: no two may look alike
+  const alike: string[] = []
+  for (const a of BUILTIN_THEMES) {
+    const d = newDoc()
+    applyTheme(d, a)
+    for (const b of BUILTIN_THEMES) if (b !== a && themeMatches(d, b)) alike.push(`${a.id}~${b.id}`)
+  }
+  ok(alike.length === 0, `no two themes share a fingerprint${alike.length ? ': ' + alike.join(', ') : ''}`)
+
+  // the backdrops: every stop, with the glow and the pattern over it at their
+  // strongest, held to the same rules as the flat colour (independent maths)
+  type Layer = { base: { angle: number; shift: number }; glow?: { alpha: string }; motif?: { ink: string; alpha: string } }
+  const withBackdrop = BUILTIN_THEMES.filter((t) => (t as { backdrop?: unknown }).backdrop)
+  ok(withBackdrop.length >= 3, `at least three themes carry a backdrop (${withBackdrop.map((t) => t.id).join(', ')})`)
+  /** HSL lightness shift, as the palette defines it, re-derived here */
+  const shift = (hex: string, k: number) => {
+    const [r, g, b] = rgb(hex).map((v) => v / 255)
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn
+    let h = 0, sat = 0
+    if (d) {
+      sat = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn)
+      h = mx === r ? ((g - b) / d + (g < b ? 6 : 0)) / 6 : mx === g ? ((b - r) / d + 2) / 6 : ((r - g) / d + 4) / 6
+    }
+    const t = k / 100
+    const nl = Math.max(0, Math.min(1, t > 0 ? l + (1 - l) * t : l + l * t))
+    const q = nl < 0.5 ? nl * (1 + sat) : nl + sat - nl * sat, pp = 2 * nl - q
+    const hue = (x: number) => { if (x < 0) x += 1; if (x > 1) x -= 1; return x < 1 / 6 ? pp + (q - pp) * 6 * x : x < 1 / 2 ? q : x < 2 / 3 ? pp + (q - pp) * (2 / 3 - x) * 6 : pp }
+    const out = sat ? [hue(h + 1 / 3), hue(h), hue(h - 1 / 3)] : [nl, nl, nl]
+    return '#' + out.map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('')
+  }
+  const over = (top: string, alpha: string, under: string) => {
+    const a = parseInt(alpha, 16) / 255
+    const [t, u] = [rgb(top), rgb(under)]
+    return '#' + t.map((c, i) => Math.round(a * c + (1 - a) * u[i]).toString(16).padStart(2, '0')).join('')
+  }
+  /** every surface a word can sit on: each stop, alone and under the glow and the pattern */
+  const surfaces = (slot: string, layer: Layer, ink: string, accent: string) => {
+    const out: string[] = []
+    for (const stop of [slot, shift(slot, layer.base.shift)]) {
+      out.push(stop)
+      if (layer.glow) out.push(over(accent, layer.glow.alpha, stop))
+      if (layer.motif) out.push(over(layer.motif.ink === 'ink' ? ink : accent, layer.motif.alpha, stop))
+    }
+    return out
+  }
+  for (const th of withBackdrop) {
+    const p = th.palette
+    const bd = (th as unknown as { backdrop: { page: Layer; emphasis?: Layer } }).backdrop
+    const min = (fg: string, bgs: string[]) => Math.min(...bgs.map((b) => contrast(fg, b)))
+    const page = surfaces(p.bg1, bd.page, p.tx1, p.accent1)
+    ok(min(p.tx1, page) >= 7, `${th.id}: ink ≥ 7 on every stop of the page backdrop (${min(p.tx1, page).toFixed(2)})`)
+    ok(min(th.chart[0], page) >= 3, `${th.id}: the first chart colour ≥ 3 on every page stop (${min(th.chart[0], page).toFixed(2)})`)
+    const emph = surfaces(p.bg2, bd.emphasis ?? { base: { angle: 0, shift: 0 } }, p.tx2, p.accent1)
+    ok(min(p.tx2, emph) >= 4.5 && min('#FFFFFF', emph) >= 4.5, `${th.id}: Text 2 and white ≥ 4.5 on every emphasis stop (${min(p.tx2, emph).toFixed(2)}, ${min('#FFFFFF', emph).toFixed(2)})`)
+    ok(min(p.accent1, emph) >= 3, `${th.id}: accent 1 ≥ 3 on every emphasis stop (${min(p.accent1, emph).toFixed(2)})`)
+  }
 }
 
 console.log('\n2. built-in layouts carry refs and follow the palette\n')
@@ -406,10 +480,13 @@ console.log('\n5b. text that read well still reads\n')
   const b0 = [...readable(STARTER).entries()]
   for (const a of BUILTIN_THEMES) {
     const lost: string[] = [], notFixed: string[] = []
+    // the starter in A, built once per A and copied per B (the starter is slow to restyle)
+    const inA = starterCopy()
+    applyTheme(inA, a)
+    const inAJson = json(inA)
     for (const b of BUILTIN_THEMES) {
       if (b === a) continue
-      const d = starterCopy()
-      applyTheme(d, a)
+      const d = JSON.parse(inAJson) as BentoDoc
       applyTheme(d, b)
       applyTheme(d, a)
       const back = json(d)
@@ -475,6 +552,223 @@ console.log('\n8. read-only\n')
   const snap = json(store.doc)
   store.commit(() => applyTheme(store.doc, theme('ember')))
   ok(json(store.doc) === snap, 'a read-only store does not restyle')
+}
+
+
+console.log('\n9. backdrops\n')
+{
+  const AURORA = theme('aurora'), DUNE = theme('dune')
+  const W = 1280, H = 720
+  // the reserved ids, written out here: a rename is a format break this rig should see
+  const BACKDROP_IDS = ['theme-backdrop', 'theme-backdrop-glow', 'theme-backdrop-motif'] as const
+  ok(BACKDROP_IDS.every((id) => layoutElementIds(newDoc()).has(id)), 'the backdrop ids count as layout-owned (an undressed layout drops them)')
+  const isBd = (e: SlideElement) => e.role === 'backdrop' && (BACKDROP_IDS as readonly string[]).includes(e.id)
+  const slotOf = (s: Slide) => parseThemeRef(s.themeRefs?.background ?? '')
+  /** the colour leaves of a backdrop layer: [path, value] */
+  const leaves = (e: SlideElement): Array<[string, string]> => {
+    const x = e as unknown as { fill?: string; stroke?: string; fillGradient?: { stops: Array<{ color: string }> } }
+    const out: Array<[string, string]> = []
+    if (x.fill && x.fill !== 'transparent') out.push(['fill', x.fill])
+    if (x.stroke && x.stroke !== 'transparent') out.push(['stroke', x.stroke])
+    x.fillGradient?.stops.forEach((st, i) => out.push([`fillGradient.stops.${i}.color`, st.color]))
+    return out
+  }
+  /** every leaf bound, its literal what its ref resolves to now */
+  const refsTrue = (d: BentoDoc) => {
+    const pal = paletteOf(d), bad: string[] = []
+    let n = 0
+    for (const s of d.slides) for (const e of s.elements.filter(isBd)) for (const [path, v] of leaves(e)) {
+      n++
+      const ref = e.themeRefs?.[path]
+      const want = ref && parseThemeRef(ref) ? keepAlpha(v, resolveRef(ref, pal)!) : null
+      if (!want || want.toLowerCase() !== v.toLowerCase()) bad.push(`${s.id}/${e.id}.${path}=${v} (${ref})`)
+    }
+    return { n, bad }
+  }
+
+  // the legacy deck, Aurora on
+  const d = legacyDeck()
+  const before = clone(d)
+  const res = applyTheme(d, AURORA) as { backdrops?: number }
+  const dressed = d.slides.filter((s) => s.elements[0]?.id === 'theme-backdrop')
+  const want = d.slides.filter((s) => ['bg1', 'bg2'].includes(slotOf(s)?.slot ?? '') && !slotOf(s)?.shift)
+  ok(want.length === 5 && dressed.length === want.length, `every slide on Background 1 or 2 starts with the backdrop (${dressed.length}/${want.length})`)
+  ok((res.backdrops ?? 0) > 0, `applyTheme counts the layers it laid (${res.backdrops})`)
+  const geomOk = dressed.every((s) => s.elements.filter(isBd).every((e) => e.locked === true && e.x === 0 && e.y === 0 && e.w === W && e.h === H && e.rotation === 0 && e.opacity === 1))
+  ok(dressed.length > 0 && geomOk, 'each layer is locked, role backdrop, and covers the slide exactly')
+  const bdIdx = dressed.map((s) => s.elements.map((e, i) => (isBd(e) ? i : -1)).filter((i) => i >= 0).join())
+  ok(dressed.length > 0 && bdIdx.every((x, i) => x === (dressed[i].elements.filter(isBd).length === 2 ? '0,1' : '0')), `the layers are at the bottom, in order (${[...new Set(bdIdx)].join(' / ')})`)
+  const sec = d.slides.find((s) => s.id === 's-sec')!
+  ok(sec.elements.some((e) => e.id === 'theme-backdrop-glow') && (sec.elements[0] as { fill?: string }).fill === AURORA.palette.bg2, 'the section slide wears the emphasis backdrop, on Background 2')
+  const rt = refsTrue(d)
+  ok(rt.n >= 15 && rt.bad.length === 0, `every colour of every layer carries a ref and is its literal (${rt.n} leaves${rt.bad.length ? '; ' + rt.bad.slice(0, 4).join(', ') : ''})`)
+  const authors = (x: BentoDoc) => x.slides.map((s) => s.elements.filter((e) => !isBd(e)).map((e) => e.id).join())
+  ok(json(authors(d)) === json(authors(before)), "the author's elements keep their order")
+  {
+    const e2 = clone(d)
+    for (const s of e2.slides) s.elements = s.elements.filter((e) => !isBd(e))
+    const plain = legacyDeck()
+    applyTheme(plain, theme('midnight'))
+    applyTheme(plain, AURORA)
+    ok(canon(e2.slides.map((s) => s.elements.map((e) => e.id))) === canon(plain.slides.map((s) => s.elements.filter((e) => !isBd(e)).map((e) => e.id))), '…and nothing else is added')
+  }
+  // unbound and author-coloured slides get none
+  {
+    const x = legacyDeck()
+    x.slides[0].background = '#12AB34'
+    x.slides[4].background = 'linear-gradient(90deg, #000000, #ffffff)'
+    applyTheme(x, AURORA)
+    ok(!x.slides[0].elements.some(isBd) && !x.slides[4].elements.some(isBd), "a slide in the author's own colour or gradient gets no backdrop")
+  }
+  // the inverted starter: its ink slides are its pages
+  {
+    const st = starterCopy()
+    applyTheme(st, AURORA)
+    const ink = st.slides.filter((s) => slotOf(s)?.slot === 'tx1' && !slotOf(s)?.shift)
+    const ok1 = ink.length > 0 && ink.every((s) => s.elements[0]?.id === 'theme-backdrop')
+    const dark = ink.every((s) => lum(((s.elements[0] as { fill?: string }).fill ?? '#ffffff').slice(0, 7)) < 0.2)
+    ok(ok1 && dark, `the inverted starter: its ${ink.length} ink slides wear the page backdrop, dark`)
+    const paper = st.slides.filter((s) => slotOf(s)?.slot === 'bg1')
+    ok(paper.every((s) => !s.elements.some(isBd)), `…and its ${paper.length} paper slides (the minority) stay flat`)
+    const r2 = refsTrue(st)
+    ok(r2.n > 0 && r2.bad.length === 0, `…every layer's colour bound and resolved (${r2.n} leaves)`)
+  }
+  // a palette edit afterwards recolours them: they are bound, not painted
+  {
+    const x = clone(d)
+    x.theme.accent = '#FF0066'
+    x.theme.background = '#101010'
+    derive(x, deriveMemory(x))
+    const r3 = refsTrue(x)
+    const page = x.slides.find((s) => s.id === 's-title')!
+    const glow = page.elements.find((e) => e.id === 'theme-backdrop-glow') as unknown as { fillGradient: { stops: Array<{ color: string }> } }
+    ok(r3.n > 0 && r3.bad.length === 0 && (page.elements[0] as { fill?: string }).fill?.toLowerCase() === '#101010' && glow.fillGradient.stops[0].color.toLowerCase() === '#ff006640',
+      `a palette edit re-resolves every stop, alpha kept (${glow?.fillGradient.stops[0].color})`)
+  }
+  // swaps
+  {
+    const x = clone(d)
+    applyTheme(x, theme('classic'))
+    const y = legacyDeck()
+    applyTheme(y, theme('classic'))
+    ok(!x.slides.some((s) => s.elements.some(isBd)) && canon(x) === canon(y), 'Aurora → Classic removes every backdrop, and nothing else differs from Classic alone')
+    const z = clone(d)
+    const once = json(z)
+    applyTheme(z, AURORA)
+    ok(json(z) === once, 'Aurora twice is Aurora once')
+    applyTheme(z, DUNE)
+    ok(z.slides.filter((s) => s.elements[0]?.id === 'theme-backdrop').length === 5 && z.slides.every((s) => s.elements.filter(isBd).length <= 2), 'Aurora → Dune replaces the backdrop on the same slides')
+    applyTheme(z, AURORA)
+    ok(canon(z) === canon(d), 'Aurora → Dune → Aurora is Aurora')
+  }
+  // layouts
+  {
+    if (!dressLayouts) ok(false, 'themes.ts exports dressLayouts')
+    else {
+      const lys = dressLayouts(d, builtinLayouts(d.size, paletteOf(d)))
+      const title = lys.find((l) => l.id === 'layout-title')!, section = lys.find((l) => l.id === 'layout-section')!
+      ok(title.elements[0]?.id === 'theme-backdrop' && section.elements[0]?.id === 'theme-backdrop', 'dressLayouts gives the built-ins the deck\'s backdrop')
+      ok(json(builtinLayouts(d.size, paletteOf(d))) === json(builtinLayouts(d.size, paletteOf(d))) && !builtinLayouts(d.size).some((l) => l.elements.some(isBd)), '…as copies: the built-ins themselves stay plain')
+      // a page slide re-laid on the section layout: one backdrop, the section's
+      const x = clone(d)
+      const s = x.slides[0]
+      s.elements = applyLayout(s, section, layoutElementIds(x))
+      const bds = s.elements.filter(isBd)
+      ok(bds.length === section.elements.filter(isBd).length && s.elements[0].id === 'theme-backdrop' && (s.elements[0] as { fill?: string }).fill === AURORA.palette.bg2,
+        'a dressed layout applied: exactly its backdrop, at the bottom, in its colours')
+      // an undressed one (other callers of applyLayout) drops it: never left above the content
+      const y = clone(d)
+      const s2 = y.slides[0]
+      s2.elements = applyLayout(s2, builtinLayouts(y.size, paletteOf(y)).find((l) => l.id === 'layout-title')!, layoutElementIds(y))
+      ok(!s2.elements.some(isBd), 'an undressed layout applied drops the backdrop rather than paint it over the content')
+      const ins = clone(d)
+      ins.slides.push(instantiateLayout(title))
+      // (its backdrop: the built-ins' faces are another matter, #1245's)
+      const layers = () => json(ins.slides.map((q) => q.elements.filter(isBd)))
+      const was = layers()
+      applyTheme(ins, AURORA)
+      ok(ins.slides.at(-1)!.elements[0]?.id === 'theme-backdrop' && layers() === was, "a slide inserted from a dressed layout already wears the theme's backdrop")
+      ok(dressLayouts(legacyDeck(), builtinLayouts()).every((l, i) => json(l) === json(builtinLayouts()[i])), 'on a deck with no backdrop theme the layouts are untouched')
+    }
+  }
+  // page size
+  {
+    if (!fitBackdrops) ok(false, 'themes.ts exports fitBackdrops')
+    else {
+      const x = clone(d)
+      x.size = { width: 1080, height: 1080 }
+      const changed = fitBackdrops(x)
+      const all = x.slides.flatMap((s) => s.elements.filter(isBd))
+      ok(changed && all.length > 0 && all.every((e) => e.w === 1080 && e.h === 1080), 'a page-size change refits every backdrop to the new page')
+      ok(fitBackdrops(x) === false, '…and refitting again changes nothing')
+      const y = legacyDeck()
+      y.size = { width: 1080, height: 1080 }
+      ok(fitBackdrops(y) === false, 'a deck without backdrops is left alone')
+    }
+  }
+  // the element ceiling
+  {
+    const x = legacyDeck()
+    const full = x.slides[0]
+    while (full.elements.length < LIMITS.elements) full.elements.push(defaultShape('rect', { id: `f${full.elements.length}` }))
+    applyTheme(x, AURORA)
+    ok(!full.elements.some(isBd) && full.elements.length === LIMITS.elements, `a slide at the element ceiling (${LIMITS.elements}) gets no backdrop`)
+  }
+  // the paste path keeps them byte for byte
+  {
+    const s = d.slides.find((q) => q.id === 's-title')!
+    const back = sanitizeSlide(clone(s))
+    ok(!!back && canon(back.elements.filter(isBd)) === canon(s.elements.filter(isBd)) && s.elements.filter(isBd).length === 2, 'sanitizeSlide (the paste path) keeps every backdrop layer, every value')
+    const m = d.slides.find((q) => q.id === 's-title')!
+    const dune = clone(legacyDeck())
+    applyTheme(dune, DUNE)
+    const motif = dune.slides[0].elements.find((e) => e.id === 'theme-backdrop-motif')
+    const back2 = sanitizeSlide(clone(dune.slides[0]))
+    ok(!!motif && canon(back2?.elements.find((e) => e.id === 'theme-backdrop-motif')) === canon(motif), '…the pattern path included')
+    void m
+  }
+  // two collaborators apply it at once
+  {
+    const base = legacyDeck()
+    const mk = (actor: string) => {
+      const doc = clone(base)
+      const st = new SyncState(actor)
+      st.adopt(doc as never)
+      return { doc, st, shadow: json(doc) }
+    }
+    const a = mk('aaaa'), b = mk('bbbb')
+    const flush = (r: ReturnType<typeof mk>) => { const ops = r.st.diff(JSON.parse(r.shadow), r.doc as never, { text: true }); r.shadow = json(r.doc); return ops }
+    applyTheme(a.doc, AURORA)
+    applyTheme(b.doc, AURORA)
+    const oa = flush(a), ob = flush(b)
+    a.st.apply(a.doc as never, ob)
+    b.st.apply(b.doc as never, oa)
+    const one = a.doc.slides.every((s) => BACKDROP_IDS.every((id) => s.elements.filter((e) => e.id === id).length <= 1))
+    ok(canon(a.doc) === canon(b.doc), 'two copies applying Aurora at once converge')
+    ok(one && a.doc.slides.filter((s) => s.elements[0]?.id === 'theme-backdrop').length === 5, '…with exactly one of each layer per slide, at the bottom')
+    // then one swaps to Dune while the other is still on Aurora: field sets, one backdrop
+    applyTheme(a.doc, DUNE)
+    const oc = flush(a)
+    b.st.apply(b.doc as never, oc)
+    ok(canon(a.doc) === canon(b.doc) && b.doc.slides.every((s) => s.elements.filter((e) => e.id === 'theme-backdrop').length <= 1), 'a swap to Dune reaches the other copy as one backdrop per slide')
+  }
+  // every key a layer carries is one the format defines
+  {
+    const keys = MODEL_KEYS.element.shape as readonly string[]
+    const odd = d.slides.flatMap((s) => s.elements.filter(isBd)).flatMap((e) => Object.keys(e).filter((k) => !keys.includes(k)))
+    ok(odd.length === 0 && d.slides.some((s) => s.elements.some(isBd)), `every key on a layer is a shape key of the format${odd.length ? ': ' + [...new Set(odd)].join(', ') : ''}`)
+  }
+}
+
+console.log('\n10. a backdrop theme is one undo step\n')
+{
+  const store = new Store(legacyDeck())
+  const snap = json(store.doc)
+  store.commit(() => applyTheme(store.doc, theme('aurora')))
+  const laid = store.doc.slides.filter((s) => s.elements.some((e) => e.role === 'backdrop')).length
+  store.undo()
+  const strip = (s: string) => { const o = JSON.parse(s); delete o.modified; return JSON.stringify(o) }
+  ok(laid === 5 && strip(json(store.doc)) === strip(snap), `undo after Aurora restores the deck exactly, backdrops gone (${laid} slides had one)`)
 }
 
 // type-only use, so the import is checked

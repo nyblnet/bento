@@ -18724,3 +18724,41 @@ and its mutant rig.
   `fontSize` (2% steps, down to 70%) that fits, measured through measure.ts as `validate()` does. Text that
   overflowed already, or would need more, is left alone. It is not undone by a later theme (a size is not a
   theme value); ⌘Z is. `applyTheme` stays DOM-free; the fit lives in `editor/themegallery.ts`.
+
+## 2026-12-21 — Theme backdrops are theme-owned locked elements, not a format field; previews are render-only
+
+- **Why not `slide.background`.** It can hold a CSS gradient, but a theme ref on it is one palette slot written
+  over the WHOLE string (palette.ts `writePath`), so the first derive pass flattens a ref-bound gradient to one
+  hex, and an unbound one never follows the palette. Shapes already carry ref-bound gradient stops
+  (`fillGradient.stops.N.color`, alpha kept through `keepAlpha` and the `' /a'` mark), radial included (an older
+  shell draws the stops linear). So `slide.background` stays exactly as the theme gallery leaves it (flat, bound
+  to its slot) and a backdrop is up to three shapes. No new doc field, no model, untrusted, modelkeys or schema
+  change: older shells see ordinary locked shapes with hex literals and keep every key.
+- **Reserved ids plus a role.** `theme-backdrop` (base gradient; its opaque `fill` is the slot colour, what
+  `surfaceUnder` and an older eye read), `theme-backdrop-glow` (radial accent wash to alpha 0) and
+  `theme-backdrop-motif` (a stroked arcs or grid path built from `doc.size`), each `role: 'backdrop'`,
+  `locked: true`, full-bleed, at the bottom of the slide. Same ids on every slide: they never morph, and two
+  collaborators applying the same theme write the same CRDT nodes (`slideId U+001F elementId`) with equal
+  values, so they converge on one backdrop per slide. `isBackdrop` needs id AND role.
+- **Dress rule by background slot.** A theme with a `backdrop` dresses every slide, state and doc layout whose
+  `themeRefs.background` is exactly (unshifted) the page slot (`bg1`, or `tx1` on an inverted deck) or `bg2`
+  (when the theme has an emphasis backdrop). Author colours, gradients, pictures, shifted refs, and slides at
+  `LIMITS.elements` get none. Deterministic, so twice is once and A → B → A is A.
+- **Removal on swap; drop on a manual background.** Every restyle first removes the backdrop; a theme without
+  one leaves none. Setting a slide's background in the slide panel drops its backdrop in the same commit (the
+  author's colour must show); a later theme click re-dresses it only if the background is slot-bound again.
+  A backdrop an author unlocks and edits is still theme-owned and is replaced by the next theme.
+- **`layoutElementIds` includes `BACKDROP_IDS`.** `applyLayout` paints unconsumed leftovers ABOVE the layout,
+  so a backdrop left over from an undressed layout would cover the content; as a known layout id it is dropped
+  instead. The picker, Start from scratch and Apply layout pass the built-ins through `dressLayouts`, which
+  carries the deck's backdrop (matched by id, so it stays at index 0 in the layout's colours). Other slide
+  makers (outline, templates, diagrams, suggested layouts) drop it until the next theme click: follow-up for
+  them is to call `dressLayouts`.
+- **Page size refits in the same commit** (`fitBackdrops`, only inside the user's edit, never in derive).
+- **The live preview never touches the store.** Hovering or arrowing to a tile draws `previewDoc` (a copy)
+  over the canvas surface (`canvas.showThemePreview`): no commit, touch, dirty or op, so no autosave and
+  nothing for peers. `Store.foldLocal` would fold any unannounced in-place mutation of `store.doc` into the
+  previous undo step, so the path must stay write-free; the browser rig proves it (doc bytes, sync ops,
+  IndexedDB writes, the unsaved dot, a second tab). The card docks beside the slide over a clear scrim.
+- **New themes keep fingerprints distinct** (background, ink, accent 1, body face), so `themeMatches` /
+  `galleryStyled` never confuse two; a "variant" never reuses another theme's palette.

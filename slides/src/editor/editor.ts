@@ -69,6 +69,7 @@ import { deletePlan, expand, moveBlock, parents as selParents, range as selRange
 import { dryRun, applyCompress, type DryRun } from './compressdeck'
 import { createDialog } from '../../../kernel/src/ui/dialog.ts'
 import { openThemeGallery, setThemeGalleryOpener } from './themegallery'
+import { dressLayouts } from '../themes'
 import { paletteOf, setColor } from '../palette'
 import '../../../kernel/src/ui/dialog.css'
 import { PresenceToasts } from './presencetoasts'
@@ -1383,7 +1384,7 @@ export class Editor {
   private startFromScratch() {
     const n = this.store.doc.slides.length
     if (!window.confirm(t('Replace all {n} slides with one blank slide? ⌘Z undoes this.', { n: String(n) }))) return
-    const blank = builtinLayouts(this.store.doc.size, paletteOf(this.store.doc)).find((l) => l.id === 'layout-blank')
+    const blank = dressLayouts(this.store.doc, builtinLayouts(this.store.doc.size, paletteOf(this.store.doc))).find((l) => l.id === 'layout-blank')
     if (!blank) return
     this.canvas.commitTextEdit() // a live text edit would commit ONTO the new slide
     this.store.commit(() => {
@@ -1394,7 +1395,11 @@ export class Editor {
   /** The theme gallery: restyle the whole deck, one click = one undo step. */
   private openThemes() {
     if (this.store.readOnly) return
-    openThemeGallery(this.store, { beforeApply: () => this.canvas.commitTextEdit(), toast: (m) => this.toast(m) })
+    openThemeGallery(this.store, {
+      beforeApply: () => this.canvas.commitTextEdit(),
+      toast: (m) => this.toast(m),
+      preview: (d, f) => this.canvas.showThemePreview(d, f),
+    })
   }
 
   /** A sealed hand-out: present-only player file, no editor, no live session. */
@@ -2322,7 +2327,7 @@ export class Editor {
       t.textContent = i18nT('Apply layout to this slide')
       pick.appendChild(t)
     }
-    const sections: Array<[string, Slide[], boolean]> = [[t('Built-in'), builtinLayouts(doc.size, paletteOf(doc)), false]]
+    const sections: Array<[string, Slide[], boolean]> = [[t('Built-in'), dressLayouts(doc, builtinLayouts(doc.size, paletteOf(doc))), false]]
     if (doc.layouts?.length) sections.push([t('This document'), doc.layouts, true])
     for (const [label, layouts, custom] of sections) {
       const h = div('ed-layoutpick-h')

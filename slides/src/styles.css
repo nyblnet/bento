@@ -1708,6 +1708,29 @@ body.ed-row-resizing, body.ed-row-resizing * { cursor: ns-resize; user-select: n
   margin-inline-start: -3px;
 }
 .ed-theme-swatches > span:first-child { margin-inline-start: 0; }
+/* the live preview: hovering (or arrowing to) a tile draws the current slide
+   in that theme on the canvas (canvas.showThemePreview), so the card docks
+   at the inline end over a clear scrim on a wide screen, and on a phone the
+   sheet stops short of the slide's top */
+@media (min-width: 701px) {
+  /* one column of tiles, about as wide as the properties panel it covers,
+     so the whole canvas stays in view */
+  .bkd-overlay.ed-themes-overlay { justify-content: flex-end; align-items: stretch; padding: 12px; }
+  .ed-themes-overlay .ed-themes-card { width: 228px; max-height: 100%; padding: 16px 14px; display: flex; flex-direction: column; }
+  .ed-themes-overlay .ed-themes { min-height: 0; flex: 1 1 auto; }
+  .ed-themes-overlay .ed-themes-intro { font-size: 12px; }
+  .ed-themes-overlay .ed-themes-grid { grid-template-columns: minmax(0, 1fr); max-height: none; flex: 1 1 auto; min-height: 0; }
+}
+@media (max-width: 700px) {
+  /* the slide sits mid-screen: a sheet this tall leaves most of it in view */
+  .ed-themes-overlay .ed-themes-card { max-height: 42vh; display: flex; flex-direction: column; }
+  .ed-themes-overlay .ed-themes-intro { display: none; }
+  .ed-themes-overlay .ed-themes { min-height: 0; flex: 1 1 auto; }
+  .ed-themes-overlay .ed-themes-grid { max-height: none; flex: 1 1 auto; min-height: 0; }
+}
+.bkd-overlay.ed-themes-overlay { background: transparent; }
+.ed-theme-preview { position: absolute; inset-block-start: 0; left: 0; overflow: hidden; pointer-events: none; }
+.ed-theme-previewing .moveable-control-box { visibility: hidden; }
 
 /* slide-insertion gaps between sidebar thumbnails */
 .ed-insertgap {
