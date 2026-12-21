@@ -56,6 +56,14 @@ a password (below), light and dark themes, a phone layout, translations
   claim by the copy that sent it, exactly as the author is: it changes how a
   message is drawn and nothing else.
 
+- **Focus stays put.** A message is redrawn whenever what it shows changes
+  (a reaction, anyone's, arriving live; a pin; an edit; a thread's count; a
+  file's bytes). A keyboard or screen-reader user whose focus was on it keeps
+  it: on the same control of the new row (each carries a `data-ctl` key such
+  as `pin` or `react:👍`, compared as text), on the row itself, on the
+  neighbouring message when it was deleted, else on the composer. The thread
+  pane does the same (`src/focuskeep.ts`).
+
 - **Files.** The paperclip, a paste or a drop onto a composer attaches files
   to the next message: up to 4 a message, 7 MB a file, 16 MB of files a talk.
   - The bytes are in the document's asset pool, once per content; a message

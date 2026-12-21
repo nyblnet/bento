@@ -69,6 +69,17 @@
 //      delete during the upload or the download leaves nothing. Also drag and
 //      drop, the refusals, and the thread's composer.
 //
+//  18. the focus survives a row's repaint (talk/src/focuskeep.ts): a row is
+//      redrawn as a new node when a reaction, a pin, an edit or a delete
+//      changes it. A reaction chip a keyboard user is on keeps the focus when
+//      a PEER's reaction to the same message arrives live; the Pin button
+//      keeps it when the pin is made with the keyboard; a peer's edit leaves
+//      it on the control it was on; deleting the focused message puts it on
+//      the neighbouring row; the thread pane's rows keep it too. Each row
+//      also proves the node WAS replaced, so it cannot pass by no repaint.
+//      Mutation (by hand, 2026-12-21): in view.ts paintList drop the
+//      restoreFocus() call → the four channel rows go red (focus on <body>).
+//
 //  14. pins and mute: a message is pinned from its own controls, marked,
 //      counted in the header and listed newest first; picking one from the
 //      list jumps to it; Ben's pin reaches Ana live. A muted channel shows no
@@ -1616,6 +1627,113 @@ try {
     const unlocked = { answers: await ask(id, key), asks: await asker.evaluate(() => window.heard.length) }
     ok(unlocked.answers && unlocked.asks > 0, `unlocked, the same tab does both, so the silence before was the gate's (${JSON.stringify(unlocked)})`)
     await c.close()
+  }
+  // ---- 18. the focus survives a row's repaint -------------------------------------------------------
+  // Two people, live. Ana is a keyboard user: each row puts her focus on a
+  // control of a message, then something redraws that message's row.
+  {
+    const w = relayWorld()
+    const mk = async (tag, name) => {
+      const c = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+      await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+      await c.addInitScript((n) => { delete window.showSaveFilePicker; localStorage.setItem('bento-author', n) }, name)
+      await w.attach(c, tag)
+      return c
+    }
+    const ac = await mk('ana', 'Ana Example'), a = await openIn(ac, '/fresh.html')
+    await a.click('#tkLive')
+    await a.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
+    pages.set('/invite18.html', await downloadOf(a, () => menuItem(a, 'Save an invite copy…')))
+    const bc = await mk('ben', 'Ben Example'), b = await openIn(bc, '/invite18.html')
+    await b.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
+
+    const ids = await a.evaluate(() => ['one-18', 'two-18', 'three-18'].map((x) => window.bento.post(x)))
+    await b.waitForFunction((n) => window.bento.doc.channels[0].messages.filter((m) => m.text.endsWith('-18')).length === n, 3, { timeout: 8000 })
+    const benMsg = await b.evaluate(() => window.bento.post('ben-18'))
+    await a.waitForFunction((id) => !!document.querySelector(`#tkList .tk-msg[data-id="${id}"]`), benMsg, { timeout: 8000 })
+    await a.evaluate((id) => window.bento.react(id, '👍'), ids[1])
+    await b.waitForFunction((id) => (window.bento.doc.reacts ? Object.keys(window.bento.doc.reacts).length : 0) > 0, ids[1], { timeout: 8000 })
+    const rowSel = (id) => `#tkList .tk-msg[data-id="${id}"]`
+    // what has the focus now: its row's message id, what it is, and whether it is the node marked before
+    const focus = (pg) => pg.evaluate(() => {
+      const x = document.activeElement
+      const row = x?.closest?.('.tk-msg')
+      return {
+        id: row?.dataset.id ?? null, tag: x?.tagName, onRow: x === row,
+        ctl: x?.dataset?.ctl ?? null, cls: x?.className ?? '', label: x?.getAttribute?.('aria-label') ?? null,
+        pressed: x?.getAttribute?.('aria-pressed') ?? null, chip: x?.classList?.contains('tk-chip') ? x.textContent : null,
+        replaced: !!window.__was && window.__was !== x && !window.__was.isConnected,
+      }
+    })
+    const mark = (pg) => pg.evaluate(() => { window.__was = document.activeElement })
+    // a row's controls are drawn while it is hovered or holds the focus; a
+    // control that is not drawn cannot take the focus, so the row is hovered
+    // to draw it, the control focused, and the pointer moved off the list:
+    // from then on only the focus keeps the bar drawn, as for a keyboard user
+    const reach = async (pg, row, ctl) => { await pg.hover(row); await pg.locator(row + ctl).focus(); await pg.mouse.move(1, 1) }
+
+    // (a) a reaction chip, and a peer's reaction to the same message arrives
+    await a.locator(rowSel(ids[1]) + ' .tk-chip').focus()
+    await a.keyboard.press('Shift+Tab')   // reached by the keyboard: off the chip and back
+    await a.keyboard.press('Tab')
+    await mark(a)
+    const before = await focus(a)
+    await b.evaluate((id) => window.bento.react(id, '👍'), ids[1])
+    await a.waitForFunction((sel) => document.querySelector(sel + ' .tk-chip .tk-chip-n')?.textContent === '2', rowSel(ids[1]), { timeout: 8000 }).catch(() => {})
+    const chip = await focus(a)
+    ok(before.chip?.startsWith('👍') && chip.id === ids[1] && chip.chip === '👍2' && chip.ctl === before.ctl && chip.replaced,
+      `a peer's reaction redraws the row under a focused reaction chip, and the focus stays on that chip (${JSON.stringify({ before: before.chip, after: chip })})`)
+
+    // (b) Pin, with the keyboard alone: no pointer over the list, so the new
+    // row's action bar is drawn only once the focus is back inside it
+    await a.mouse.move(1, 1)
+    for (let i = 0; i < 8 && !(await a.evaluate(() => document.activeElement?.classList.contains('tk-act-pin'))); i++) await a.keyboard.press('Tab')
+    const onPin = await focus(a)
+    await mark(a)
+    await a.keyboard.press('Enter')
+    await a.waitForFunction((sel) => document.querySelector(sel)?.classList.contains('pinned'), rowSel(ids[1]), { timeout: 4000 }).catch(() => {})
+    const pin = await focus(a)
+    ok(onPin.id === ids[1] && /tk-act-pin/.test(onPin.cls) && pin.id === ids[1] && /tk-act-pin/.test(pin.cls) && pin.pressed === 'true' && pin.replaced,
+      `pinning with the keyboard keeps the focus on the (new) Pin button, now pressed (${JSON.stringify({ tabbedTo: onPin.cls, after: pin })})`)
+    await a.keyboard.press('Enter')   // and unpinning
+    await a.waitForFunction((sel) => !document.querySelector(sel)?.classList.contains('pinned'), rowSel(ids[1]), { timeout: 4000 }).catch(() => {})
+    const unpin = await focus(a)
+    ok(unpin.id === ids[1] && /tk-act-pin/.test(unpin.cls) && unpin.pressed === 'false', `and unpinning it again too (${JSON.stringify(unpin)})`)
+
+    // (c) a peer edits the message whose Reply button has the focus
+    await reach(a, rowSel(benMsg), ' .tk-act[aria-label="Reply"]')
+    await mark(a)
+    await b.evaluate((id) => window.bento.edit(id, 'ben-18, edited'), benMsg)
+    await a.waitForFunction((sel) => document.querySelector(sel + ' .tk-text')?.textContent.includes('edited'), rowSel(benMsg), { timeout: 8000 }).catch(() => {})
+    const edit = await focus(a)
+    ok(edit.id === benMsg && edit.label === 'Reply' && edit.replaced, `a peer's edit redraws the row, and the focus stays on its Reply button (${JSON.stringify(edit)})`)
+
+    // (d) delete the focused message: the focus goes to the row after it
+    const order = await a.$$eval('#tkList > .tk-msg', (ns) => ns.map((n) => n.dataset.id))
+    const at = order.indexOf(ids[2])
+    const next = order[at + 1] ?? order[at - 1]
+    await reach(a, rowSel(ids[2]), ' .tk-act[aria-label="Delete"]')
+    await a.keyboard.press('Enter')
+    await a.waitForSelector('.bkd-card .tk-danger')
+    await a.keyboard.press('Enter')   // the dialog opens on its Delete button
+    await a.waitForFunction((sel) => !document.querySelector(sel), rowSel(ids[2]), { timeout: 4000 }).catch(() => {})
+    const del = await focus(a)
+    ok(del.id === next && del.onRow && await a.evaluate((id) => !window.bento.doc.channels[0].messages.some((m) => m.id === id), ids[2]),
+      `deleting the focused message puts the focus on the neighbouring message (${JSON.stringify({ want: next, got: del })})`)
+
+    // (e) the thread pane: its root's Pin button has the focus, and a peer reacts to the root
+    await a.evaluate((id) => window.bento.post('in-thread-18', undefined, id), ids[0])
+    await a.locator(rowSel(ids[0]) + ' .tk-thread-link').click()
+    await a.waitForSelector('#tkThreadList .tk-msg')
+    const paneSel = `#tkThreadList .tk-msg[data-id="${ids[0]}"]`
+    await reach(a, paneSel, ' .tk-act-pin')
+    await mark(a)
+    await b.evaluate((id) => window.bento.react(id, '🎉'), ids[0])
+    await a.waitForFunction((sel) => !!document.querySelector(sel + ' .tk-chip'), paneSel, { timeout: 8000 }).catch(() => {})
+    const pane = await a.evaluate(() => ({ inPane: !!document.activeElement?.closest('#tkThreadList'), pin: document.activeElement?.classList.contains('tk-act-pin'), id: document.activeElement?.closest('.tk-msg')?.dataset.id, replaced: !!window.__was && !window.__was.isConnected }))
+    ok(pane.inPane && pane.pin && pane.id === ids[0] && pane.replaced, `in the thread pane too, a peer's reaction leaves the focus on the control it was on (${JSON.stringify(pane)})`)
+
+    await ac.close(); await bc.close()
   }
 } finally {
   await browser.close()

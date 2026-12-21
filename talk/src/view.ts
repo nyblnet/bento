@@ -28,6 +28,7 @@ import {
   togglePin, isPinned, pinsOf, MAX_PINS, type Channel, type Message, type Author, type NewFile,
 } from './model.ts'
 import { fileList, fileStamp, readFile, sizeText, sweepFiles } from './files.ts'
+import { holdFocus, keepDrawn, restoreFocus } from './focuskeep.ts'
 import type { Store } from './store.ts'
 import {
   me, authorId, authorName, setAuthorName, markRead, unreadCount, mentionCount, lastRead, rememberChannel,
@@ -391,6 +392,7 @@ export class View {
   }
 
   private focusInput(): void { if (!this.store.readOnly) this.$<HTMLTextAreaElement>('tkInput').focus() }
+  private focusThreadInput(): void { if (this.store.readOnly) this.focusInput(); else this.$<HTMLTextAreaElement>('tkThreadInput').focus() }
 
   private noteTyping(on: boolean): void {
     window.clearTimeout(this.typingTimer)
@@ -799,6 +801,8 @@ export class View {
       prev = m
     })
     for (const id of [...this.rows.keys()]) if (!live.has(id)) this.rows.delete(id)
+    // a replaced or moved row drops the focus on <body>: hold it (focuskeep.ts)
+    const held = holdFocus(list)
 
     // place the wanted nodes with as few moves as the change needs
     let at = list.firstChild
@@ -808,6 +812,7 @@ export class View {
     }
     while (at) { const next = at.nextSibling; list.removeChild(at); at = next }
 
+    restoreFocus(list, held, () => this.focusInput())
     if (mine || wasAtEnd) this.scrollToEnd()
     else if (before > Number(list.dataset.count ?? before)) {
       this.pendingNew += before - Number(list.dataset.count)
@@ -925,6 +930,7 @@ export class View {
         re.appendChild(el('b', '', parent.name || t('Someone')))
         re.appendChild(el('span', '', gist(parent, 90)))
         re.onclick = () => this.jumpTo(parent.id)
+        re.dataset.ctl = 'quote'
       } else {
         re.appendChild(el('span', '', t('a message that was deleted')))
         re.disabled = true
@@ -951,6 +957,7 @@ export class View {
         chip.appendChild(el('span', 'tk-chip-n', String(r.by.length)))
         chip.disabled = this.store.readOnly
         chip.onclick = () => this.react(m.id, r.emoji)
+        chip.dataset.ctl = 'react:' + r.emoji // compared as a string, never a selector
         bar.appendChild(chip)
       }
       body.appendChild(bar)
@@ -964,15 +971,19 @@ export class View {
       open.type = 'button'
       open.title = t('Open thread')
       open.onclick = () => this.openThread(m.id)
+      open.dataset.ctl = 'thread'
       body.appendChild(open)
     }
     art.appendChild(body)
 
     if (!this.store.readOnly && !editing) {
       const acts = el('div', 'tk-acts')
-      const act = (icon: string, tip: string, run: () => void): HTMLButtonElement => {
+      // each control names what it does (data-ctl), so the focus finds it
+      // again when the row is redrawn (focuskeep.ts)
+      const act = (icon: string, tip: string, run: () => void, ctl: string): HTMLButtonElement => {
         const b = el('button', 'tk-act')
         b.type = 'button'
+        b.dataset.ctl = ctl
         b.innerHTML = icon // a constant from ICON
         b.title = tip
         b.setAttribute('aria-label', tip)
@@ -987,21 +998,24 @@ export class View {
         for (const e of REACTIONS) {
           const b = el('button', '', e)
           b.type = 'button'
-          b.onclick = () => { pick.remove(); this.react(m.id, e) }
+          // react first: the repaint finds the focus here, on the emoji, and
+          // puts it on the reaction's chip (removing the picker first drops it)
+          b.onclick = () => { this.react(m.id, e); pick.remove() }
+          b.dataset.ctl = 'pick:' + e
           pick.appendChild(b)
         }
         acts.appendChild(pick)
-      })
+      }, 'react')
       smile.classList.add('tk-act-react')
       // in the pane every reply answers the thread: Reply is its composer
-      act(ICON.reply, t('Reply'), () => (opts.pane ? this.$<HTMLTextAreaElement>('tkThreadInput').focus() : this.setReply(m.id)))
-      const pin = act(ICON.pin, t('Pin'), () => this.pin(m.id))
+      act(ICON.reply, t('Reply'), () => (opts.pane ? this.$<HTMLTextAreaElement>('tkThreadInput').focus() : this.setReply(m.id)), 'reply')
+      const pin = act(ICON.pin, t('Pin'), () => this.pin(m.id), 'pin')
       pin.classList.add('tk-act-pin')
       pin.setAttribute('aria-pressed', String(!!opts.pinned))
       if (opts.pinned) pin.title = t('Unpin')
       if (own) {
-        act(ICON.edit, t('Edit'), () => { this.editing = m.id; this.editingPane = !!opts.pane; this.paintList(false); this.paintThread(false) })
-        act(ICON.bin, t('Delete'), () => this.confirmDelete(ch, m))
+        act(ICON.edit, t('Edit'), () => { this.editing = m.id; this.editingPane = !!opts.pane; this.paintList(false); this.paintThread(false) }, 'edit')
+        act(ICON.bin, t('Delete'), () => this.confirmDelete(ch, m), 'delete')
       }
       art.appendChild(acts)
     }
@@ -1193,11 +1207,14 @@ export class View {
     const msgs = this.threadId && ch ? threadOf(doc, this.threadId) : []
     // the root is gone (deleted, or its channel is): there is no thread to show
     if (!ch || !msgs.length || msgs[0].id !== this.threadId || !ch.messages.includes(msgs[0])) {
+      // the thread went away under the focus (its root deleted): the channel's composer
+      const lost = !!this.threadId && pane.contains(document.activeElement)
       this.threadId = null
       this.paneRows.clear()
       pane.hidden = true
       this.root.classList.remove('tk-thread-open')
       this.$('tkThreadList').replaceChildren()
+      if (lost && (!document.activeElement || document.activeElement === document.body)) this.focusInput()
       return
     }
     pane.hidden = false
@@ -1245,8 +1262,10 @@ export class View {
       }
     })
     for (const id of [...this.paneRows.keys()]) if (!live.has(id)) this.paneRows.delete(id)
+    const held = holdFocus(this.$('tkThreadList'))
     place(this.$('tkThreadList'), want)
     if (mine || wasAtEnd) scroll.scrollTop = scroll.scrollHeight
+    restoreFocus(this.$('tkThreadList'), held, () => this.focusThreadInput())
   }
 
   private sendThread(): void {
@@ -1494,8 +1513,15 @@ export class View {
   }
 
   private confirmDelete(_ch: Channel, m: Message): void {
+    // the focus is on this message's Delete button: the dialog hands it back
+    // there, and the delete then moves it to a neighbouring row (focuskeep.ts)
+    const from = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const list = from?.closest<HTMLElement>('#tkList, #tkThreadList') ?? null
+    const held = list ? holdFocus(list) : null
+    if (from && held) keepDrawn(from)
     this.confirm(t('Delete this message?'), gist(m, 160), t('Delete'), () => {
       this.store.commit(() => { deleteMessage(this.store.doc, m.id) })
+      if (list) restoreFocus(list, held, () => (list.id === 'tkThreadList' ? this.focusThreadInput() : this.focusInput()))
     })
   }
 

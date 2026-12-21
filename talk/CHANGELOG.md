@@ -19,3 +19,9 @@ from every earlier version, and unknown fields are preserved. Versions follow
 bento/talk has not been released yet. Work before the first release is
 summarised in that release's entry rather than tracked here — add a block
 below once a change is user-visible in a shipped file.
+
+- The keyboard focus survives a message being redrawn: a reaction (anyone's,
+  arriving live), a pin, an edit, a new reply or a file's bytes arriving no
+  longer drop it on the page. It stays on the same control of the message;
+  deleting the focused message moves it to the neighbouring one. Same in the
+  thread pane.
