@@ -946,6 +946,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     mail('mail.delete', 'triage', () => t('Delete'), ['#'], () => remove()),
     mail('mail.star', 'triage', () => t('Star or unstar'), ['s'], () => { const th = target(); if (th) toggleStar(th); }),
     mail('mail.unread', 'triage', () => t('Mark as unread'), ['u'], () => markUnread()),
+    mail('mail.unsubscribe', 'triage', () => t('Unsubscribe from this list'), ['U'],
+      () => { if (!(openedThread() && reader.unsubscribe())) ctx.toast(t('Open a message from a mailing list to unsubscribe.')); }),
     mail('mail.compose', 'write', () => t('New message'), ['c'], () => openComposer(ctx, { to: [], cc: [], subject: '', text: '' })),
     mail('mail.reply', 'write', () => t('Reply'), ['r'], () => actOnFocused('reply')),
     mail('mail.reply-all', 'write', () => t('Reply all'), ['a'], () => actOnFocused('replyAll')),

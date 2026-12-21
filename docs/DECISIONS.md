@@ -18677,3 +18677,24 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/mail: trackers are classified by name and never loaded; unsubscribe sends only on a dialog (unreleased)
+
+- **A tracker never loads, even after "Load for this message".** sanitize.ts
+  drops it before the frame sees it: images of 2px or less or hidden, images
+  from a short built-in list of tracking-only hosts and paths
+  (`mail/src/trackers.ts`), and known pixel path shapes. Host and path text
+  only, nothing looked up. A host that also serves newsletter pictures
+  (mcusercontent.com, hubspotusercontent) is never on the list, or allowing
+  images would break the newsletter. The reader names who runs them and lists
+  hosts, never paths.
+- **Unsubscribe (RFC 2369/8058) acts only from a dialog naming the host.**
+  One-click needs https and a `List-Unsubscribe-Post` of exactly
+  `List-Unsubscribe=One-Click`; it is one `fetch` POST with `credentials:
+  'omit'`, `mode: 'no-cors'`, `referrerPolicy: 'no-referrer'`,
+  `redirect: 'follow'` (no-cors refuses any other redirect mode; a redirect
+  turns the POST into a bodiless GET, still cookieless). Offline, nothing is
+  tried. http is never posted to: it is a page to open. A mailto: becomes a
+  draft in Drafts for review. Header URIs are validated strictly (no userinfo,
+  no port, named hosts only, one plain address). Under a served host's CSP
+  (`connect-src` closed) the POST fails and says the host could not be reached.

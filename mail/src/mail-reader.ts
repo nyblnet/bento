@@ -17,6 +17,9 @@
 //     or rendered, apart from small images the HTML itself refers to by cid.
 //   - the sender's ADDRESS is always on screen. A display name is whatever the
 //     sender typed.
+//   - tracking images are never loaded, even with images allowed, and the
+//     line that says so names who runs them when known (mail-privacy.ts).
+//     List mail gets an Unsubscribe button; nothing is sent without a dialog.
 
 import { el } from './chrome.ts';
 import { t } from './i18n.ts';
@@ -28,6 +31,8 @@ import { messageFrame } from './frame.ts';
 import type { ThreadMessage } from './thread.ts';
 import { when } from './thread.ts';
 import { icon, iconButton, textButton, openDialog, openMenu, fullDate, listDate, byteSize, count, download, safeName, exportOut } from './mail-ui.ts';
+import { listUnsubscribe } from './unsubscribe.ts';
+import { trackerLine, showTrackers, unsubscribe, unsubscribeTip } from './mail-privacy.ts';
 
 export type MessageAction = 'reply' | 'replyAll' | 'forward' | 'export' | 'source' | 'edit' | 'star';
 
@@ -60,6 +65,8 @@ export interface Reader {
   show(key: string, items: ThreadMessage[]): void;
   /** the message Reply and the other per-message actions apply to */
   focused(): ThreadMessage | null;
+  /** offer to unsubscribe from the focused message's list; false when it is not list mail */
+  unsubscribe(): boolean;
 }
 
 const CID_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
@@ -306,6 +313,12 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
     if (p.cc.length) whoBox.append(people(t('Cc'), p.cc));
     if (p.bcc.length) whoBox.append(people(t('Bcc'), p.bcc));
 
+    const list = !msg.flags.draft && !(msg.sum.from && msg.sum.from === env.me()) ? listUnsubscribe(p.headers) : null;
+    if (list) {
+      const b = textButton(t('Unsubscribe'), () => unsubscribe(env.ctx, list), 'mv-unsub');
+      b.title = `${unsubscribeTip(list)} (U)`;
+      side.append(b);
+    }
     if (msg.flags.draft) side.append(iconButton('edit', t('Edit draft'), () => env.act('edit', item)));
     else side.append(iconButton('reply', t('Reply (r)'), () => env.act('reply', item)));
     const more = iconButton('more', t('More'), () => openMenu(more, [
@@ -352,9 +365,10 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
         notices.append(notice('remote', 'image', text, [once]));
       }
       if (safe.trackers > 0) {
-        notices.append(notice('trackers', 'info', safe.trackers === 1
-          ? t('1 tracking image was removed')
-          : t('{n} tracking images were removed', { n: count(safe.trackers) })));
+        const { found, trackers } = safe;
+        const details = textButton(t('Details'), () => showTrackers(found, trackers), 'mv-notice-btn');
+        details.title = t('Which trackers, and why');
+        notices.append(notice('trackers', 'info', trackerLine(found, trackers), [details]));
       }
       body.append(messageFrame(safe, remote));
       const links = linkList(safe.links);
@@ -437,6 +451,14 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
     },
     focused() {
       return items.find((it) => it.msg.id === focusedId) ?? items[items.length - 1] ?? null;
+    },
+    unsubscribe() {
+      const it = items.find((x) => x.msg.id === focusedId) ?? items[items.length - 1];
+      if (!it || it.msg.flags.draft) return false;
+      const list = listUnsubscribe(env.parse(it.msg).headers);
+      if (!list) return false;
+      unsubscribe(env.ctx, list);
+      return true;
     },
   };
 }
