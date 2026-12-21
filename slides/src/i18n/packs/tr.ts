@@ -20,6 +20,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Türkçe'
 
 export const strings: Catalog = {
+  "Find": "Bul",
+  "Find and replace": "Bul ve değiştir",
+  "Replace with": "Şununla değiştir",
+  "Replace": "Değiştir",
+  "Replace all": "Tümünü değiştir",
+  "Match case": "Büyük/küçük harf duyarlı",
+  "Whole words": "Tam sözcükler",
+  "Use a regular expression": "Normal ifade kullan",
+  "{n} of {total}": "{n} / {total}",
+  "No results": "Sonuç yok",
+  "Not a valid pattern": "Geçerli bir desen değil",
+  "Replaced: {n}": "Değiştirilen: {n}",
   "View": "Görünüm",
   "Current slide": "Geçerli slayt",
   "Slide thumbnails": "Slayt küçük resimleri",

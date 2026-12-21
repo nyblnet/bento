@@ -415,6 +415,16 @@ anim, charts, i18n, sync), shared by every app.
   menu's hints and the ? sheet's one-command rows read their keys from it.
   ⌘C, Delete/Backspace, the arrows and Esc stay hand-coded in the keydown
   handler because they branch on canvas state.
+- **Find and replace** (⌘F, ⌥⌘F / Ctrl+H): the search is `findreplace.ts`
+  (DOM-free, `scripts/test-slides-find.ts`), the bar `editor/findbar.ts`.
+  canvas.ts stops keydown at a contenteditable, so ⌘F while a box or cell is
+  being edited is taken by a window CAPTURE listener scoped to
+  `.ed-stage-scale [contenteditable]` only; everywhere else the `find`
+  commands (inField) dispatch it. ⌘G is Find next only inside the bar (it is
+  Group on the canvas). Fields and formulas are protected spans, comments are
+  find-only, Replace all is one commit. Canvas highlights use the CSS Custom
+  Highlight API over the canvas's own text nodes, skipped for a box whose
+  html holds a field or a formula (its rendered text differs).
 - **Panel accordion**: every `.ed-section` header is retrofitted into a
   collapsible group after each rebuild (panels.applyAccordion) — open state
   persisted per title in localStorage; Presenting/Interactivity/Layout

@@ -25,6 +25,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'فارسی'
 
 export const strings: Catalog = {
+  "Find": "یافتن",
+  "Find and replace": "یافتن و جایگزینی",
+  "Replace with": "جایگزینی با",
+  "Replace": "جایگزینی",
+  "Replace all": "جایگزینی همه",
+  "Match case": "تطبیق بزرگی و کوچکی حروف",
+  "Whole words": "کل واژه",
+  "Use a regular expression": "استفاده از عبارت باقاعده",
+  "{n} of {total}": "{n} از {total}",
+  "No results": "نتیجه‌ای نیست",
+  "Not a valid pattern": "الگوی معتبری نیست",
+  "Replaced: {n}": "جایگزین‌شده: {n}",
   "View": "نما",
   "Current slide": "اسلاید فعلی",
   "Slide thumbnails": "تصاویر بندانگشتی اسلایدها",

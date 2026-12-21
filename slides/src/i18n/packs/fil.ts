@@ -38,6 +38,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Filipino'
 
 export const strings: Catalog = {
+  "Find": "Hanapin",
+  "Find and replace": "Hanapin at palitan",
+  "Replace with": "Palitan ng",
+  "Replace": "Palitan",
+  "Replace all": "Palitan lahat",
+  "Match case": "Itugma ang laki ng titik",
+  "Whole words": "Buong salita",
+  "Use a regular expression": "Gumamit ng regular expression",
+  "{n} of {total}": "{n} sa {total}",
+  "No results": "Walang resulta",
+  "Not a valid pattern": "Hindi wastong pattern",
+  "Replaced: {n}": "Napalitan: {n}",
   "View": "View",
   "Current slide": "Kasalukuyang slide",
   "Slide thumbnails": "Mga thumbnail ng slide",

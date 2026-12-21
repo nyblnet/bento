@@ -20,6 +20,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Polski'
 
 export const strings: Catalog = {
+  "Find": "Znajdź",
+  "Find and replace": "Znajdź i zamień",
+  "Replace with": "Zamień na",
+  "Replace": "Zamień",
+  "Replace all": "Zamień wszystko",
+  "Match case": "Uwzględniaj wielkość liter",
+  "Whole words": "Całe wyrazy",
+  "Use a regular expression": "Użyj wyrażenia regularnego",
+  "{n} of {total}": "{n} z {total}",
+  "No results": "Brak wyników",
+  "Not a valid pattern": "Nieprawidłowy wzorzec",
+  "Replaced: {n}": "Zamieniono: {n}",
   "View": "Widok",
   "Current slide": "Bieżący slajd",
   "Slide thumbnails": "Miniatury slajdów",

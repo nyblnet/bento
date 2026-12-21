@@ -19,6 +19,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Bahasa Indonesia'
 
 export const strings: Catalog = {
+  "Find": "Cari",
+  "Find and replace": "Cari dan ganti",
+  "Replace with": "Ganti dengan",
+  "Replace": "Ganti",
+  "Replace all": "Ganti semua",
+  "Match case": "Cocokkan huruf besar/kecil",
+  "Whole words": "Seluruh kata",
+  "Use a regular expression": "Gunakan ekspresi reguler",
+  "{n} of {total}": "{n} dari {total}",
+  "No results": "Tidak ada hasil",
+  "Not a valid pattern": "Pola tidak valid",
+  "Replaced: {n}": "Diganti: {n}",
   "View": "Tampilan",
   "Current slide": "Slide saat ini",
   "Slide thumbnails": "Thumbnail slide",

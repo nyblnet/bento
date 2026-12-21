@@ -29,6 +29,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Українська'
 
 export const strings: Catalog = {
+  "Find": "Знайти",
+  "Find and replace": "Знайти й замінити",
+  "Replace with": "Замінити на",
+  "Replace": "Замінити",
+  "Replace all": "Замінити все",
+  "Match case": "Враховувати регістр",
+  "Whole words": "Цілі слова",
+  "Use a regular expression": "Використати регулярний вираз",
+  "{n} of {total}": "{n} з {total}",
+  "No results": "Нічого не знайдено",
+  "Not a valid pattern": "Недійсний шаблон",
+  "Replaced: {n}": "Замінено: {n}",
   "View": "Вигляд",
   "Current slide": "Поточний слайд",
   "Slide thumbnails": "Мініатюри слайдів",

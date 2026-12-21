@@ -4,6 +4,18 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Find": "検索",
+  "Find and replace": "検索と置換",
+  "Replace with": "置換後の文字列",
+  "Replace": "置換",
+  "Replace all": "すべて置換",
+  "Match case": "大文字と小文字を区別",
+  "Whole words": "単語単位",
+  "Use a regular expression": "正規表現を使用",
+  "{n} of {total}": "{n} / {total}",
+  "No results": "見つかりません",
+  "Not a valid pattern": "無効なパターンです",
+  "Replaced: {n}": "置換した数: {n}",
   "View": "表示",
   "Current slide": "現在のスライド",
   "Slide thumbnails": "スライドのサムネイル",

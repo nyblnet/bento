@@ -327,6 +327,19 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-slides-fields.ts
 
+    - name: Find and replace rig
+      # slides/src/findreplace.ts, DOM-free: literal, case, whole-word and
+      # regex queries; rich text read as a person sees it (across inline
+      # tags, never across a line); field tokens and formulas never found;
+      # an escaped replacement that keeps the first character's formatting;
+      # deck order through text, cells, code, charts, notes and comments
+      # (found, never replaced); Replace all agrees with components after
+      # derive; a stale hit is refused.
+      shell: bento-step {0}
+      run: |
+        slides/node_modules/.bin/esbuild scripts/test-slides-find.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-slides-find.mjs"
+        node "$RUNNER_TEMP/test-slides-find.mjs"
+
     - name: Typed bullets become lists rig
       # editor/bullets.ts bulletsToLists: glyph lines become real <ul><li>
       # at commit (hanging indent), nesting by indent, untouched otherwise,

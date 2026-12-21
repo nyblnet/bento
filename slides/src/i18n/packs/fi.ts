@@ -26,6 +26,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Suomi'
 
 export const strings: Catalog = {
+  "Find": "Etsi",
+  "Find and replace": "Etsi ja korvaa",
+  "Replace with": "Korvaa tekstillä",
+  "Replace": "Korvaa",
+  "Replace all": "Korvaa kaikki",
+  "Match case": "Sama kirjainkoko",
+  "Whole words": "Kokonaiset sanat",
+  "Use a regular expression": "Käytä säännöllistä lauseketta",
+  "{n} of {total}": "{n}/{total}",
+  "No results": "Ei tuloksia",
+  "Not a valid pattern": "Virheellinen hakulauseke",
+  "Replaced: {n}": "Korvattu: {n}",
   "View": "Näkymä",
   "Current slide": "Nykyinen dia",
   "Slide thumbnails": "Diojen pikkukuvat",

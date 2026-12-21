@@ -22,6 +22,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'עברית'
 
 export const strings: Catalog = {
+  "Find": "חיפוש",
+  "Find and replace": "חיפוש והחלפה",
+  "Replace with": "להחליף ב",
+  "Replace": "החלפה",
+  "Replace all": "החלפת הכול",
+  "Match case": "התאמת רישיות",
+  "Whole words": "מילים שלמות",
+  "Use a regular expression": "שימוש בביטוי רגולרי",
+  "{n} of {total}": "{n} מתוך {total}",
+  "No results": "אין תוצאות",
+  "Not a valid pattern": "תבנית לא תקינה",
+  "Replaced: {n}": "הוחלפו: {n}",
   "View": "תצוגה",
   "Current slide": "השקופית הנוכחית",
   "Slide thumbnails": "תמונות ממוזערות של שקופיות",

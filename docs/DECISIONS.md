@@ -18677,3 +18677,23 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — Slides: find and replace (what it touches, and what it never does)
+
+- **⌘F is the editor's.** In the slides editor ⌘F (Ctrl+F) opens Bento's find bar, not the browser's: the
+  browser's find sees one slide, never the notes, tables or other slides, and cannot replace. Replace is ⌥⌘F on
+  a Mac and Ctrl+H elsewhere (Office's and Google's). Never Ctrl+Alt+F: that is AltGr+F on many layouts and
+  would swallow typed characters. ⌘G stays Group on the canvas; it means Find next only while focus is in the bar.
+- **Fields and formulas are protected.** A match that touches a field token (`{{page}}`, `{{date:…}}`, the
+  pattern render.ts resolves) or a formula (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`, maths/delimiters.ts's rules) is
+  dropped: it is never found and never changed. Search covers what the model stores, not resolved values.
+- **Comments are find-only.** They are other people's words. Locked and hidden elements, hidden slides and
+  states are searched and replaced (a lock is a canvas-picking aid, not a content lock). A non-text element's
+  carried `html`, placeholders, names, alt text and `doc.layouts` are not searched.
+- **Linked charts.** A chart with `source.tableId` takes its categories, legend and series names from its table
+  on every change, so those are skipped; its title is searched. The table is searched through its cells.
+- **Rich text.** A match may run across inline tags but never across a line or block; the replacement goes
+  where the match starts (the first character's formatting wins, as in Word) and is escaped, so it never makes
+  markup. No format change: replace only rewrites strings in existing fields, inside one `store.commit`.
+- **The query is never persisted.** The query and replacement live in memory only (a sealed deck's words must
+  not reach storage); only the three toggles are remembered (`bento-find-opts`).

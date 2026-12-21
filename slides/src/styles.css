@@ -876,6 +876,64 @@ body.ed-scrubbing, body.ed-scrubbing * { cursor: ew-resize; }
 .ed-notes-grip { position: absolute; inset-inline: 0; top: -3px; height: 6px; cursor: ns-resize; touch-action: none; z-index: 5; transition: background .12s ease .08s; }
 .ed-notes-grip:hover, body.ed-row-resizing .ed-notes-grip { background: color-mix(in srgb, var(--blue) 45%, transparent); }
 .ed-notespane.closed .ed-notes-grip { display: none; }
+/* ————— FIND AND REPLACE (editor/findbar.ts) — ⌘F, ⌥⌘F / Ctrl+H ——————————————
+   A card floating at the top inline-end of the canvas, in the zoom pill's
+   surface, hairline and shadow. Logical insets keep it on the end side in
+   RTL; at a phone's width the toggles wrap under the query rather than
+   pushing the bar off the canvas. Matches on the slide are painted with the
+   CSS Custom Highlight API over the canvas's own text nodes (no markup is
+   added to the slide); the current one wears the accent. */
+.ed-find {
+  position: absolute; top: 8px; inset-inline-end: 16px; z-index: 11;
+  display: flex; flex-direction: column; gap: 6px;
+  width: 380px; max-width: calc(100% - 32px); padding: 6px;
+  background: var(--surface); color: var(--ink);
+  border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: 0 6px 20px rgb(20 30 45 / 0.14);
+  animation: var(--ed-pop-in);
+}
+.ed-find[hidden], .ed-find [hidden] { display: none; }
+.ed-find-row { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; min-width: 0; }
+.ed-find-field { position: relative; flex: 1 1 140px; min-width: 0; display: flex; }
+.ed-find-q, .ed-find-r { flex: 1; min-width: 0; height: 28px; }
+.ed-find-q { padding-inline-end: 76px; }
+.ed-find-miss .ed-find-q:not(:focus-visible) { border-color: var(--danger); }
+.ed-find-count {
+  position: absolute; inset-inline-end: 8px; top: 50%; transform: translateY(-50%);
+  max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none;
+  font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--muted);
+}
+.ed-find-miss .ed-find-count { color: var(--danger); }
+.ed-find-opts { display: flex; gap: 2px; }
+.ed-find-btn {
+  flex: none; display: inline-grid; place-items: center; min-width: 28px; height: 28px; padding: 0 4px;
+  font: 600 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink-2);
+  background: transparent; border: 1px solid transparent; border-radius: 6px; cursor: pointer;
+}
+.ed-find-btn:hover:not(:disabled) { background: var(--chrome-2); }
+.ed-find-btn:disabled { opacity: .4; cursor: default; }
+.ed-find-btn:focus-visible, .ed-find .ed-btn:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -1px; }
+.ed-find-opt[aria-pressed='true'] {
+  color: var(--accent-ink);
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+.ed-find-expand svg { transition: transform .15s ease; }
+.ed-find-expand[aria-expanded='true'] svg { transform: rotate(90deg); }
+:root[dir='rtl'] .ed-find-expand svg { transform: scaleX(-1); }
+:root[dir='rtl'] .ed-find-expand[aria-expanded='true'] svg { transform: rotate(90deg); }
+/* the Replace row lines up under the query, past the chevron */
+.ed-find-rrow { gap: 4px; padding-inline-start: 30px; }
+.ed-find-rrow .ed-btn { padding: 4px 9px; height: 28px; font-size: 12.5px; border-color: var(--line); }
+.ed-find-rrow .ed-btn:disabled { opacity: .45; cursor: default; background: transparent; }
+.ed-find-where { padding-inline: 32px 4px; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .ed-find { animation: none; } .ed-find-expand svg { transition: none; } }
+::highlight(bento-find) { background-color: color-mix(in srgb, var(--accent) 32%, transparent); }
+::highlight(bento-find-current) { background-color: var(--accent); color: var(--accent-on); }
+/* a hit in the speaker notes: the pane says where to look */
+.ed-notespane.ed-find-flash { animation: ed-find-flash .7s ease; }
+@keyframes ed-find-flash { 0%, 60% { box-shadow: inset 0 0 0 2px var(--accent); } 100% { box-shadow: inset 0 0 0 2px transparent; } }
+@media (prefers-reduced-motion: reduce) { .ed-notespane.ed-find-flash { animation: none; outline: 2px solid var(--accent); outline-offset: -2px; } }
 /* The pane's one control (notespane.ts): a round toggle at the head of the
    bottom-end cluster, [notes] [Slideshow] [zoom], wearing the pills' surface,
    hairline and shadow at their height. It stays put whether the pane is open

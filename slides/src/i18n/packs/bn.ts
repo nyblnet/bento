@@ -32,6 +32,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'বাংলা'
 
 export const strings: Catalog = {
+  "Find": "খুঁজুন",
+  "Find and replace": "খুঁজুন ও প্রতিস্থাপন করুন",
+  "Replace with": "এর সাথে প্রতিস্থাপন",
+  "Replace": "প্রতিস্থাপন",
+  "Replace all": "সব প্রতিস্থাপন",
+  "Match case": "বড়/ছোট হাতের অক্ষর মেলান",
+  "Whole words": "পুরো শব্দ",
+  "Use a regular expression": "রেগুলার এক্সপ্রেশন ব্যবহার করুন",
+  "{n} of {total}": "{total}টির মধ্যে {n}",
+  "No results": "কোনো ফলাফল নেই",
+  "Not a valid pattern": "বৈধ প্যাটার্ন নয়",
+  "Replaced: {n}": "প্রতিস্থাপিত: {n}",
   "View": "দৃশ্য",
   "Current slide": "বর্তমান স্লাইড",
   "Slide thumbnails": "স্লাইডের থাম্বনেইল",

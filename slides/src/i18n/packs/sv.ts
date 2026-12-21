@@ -18,6 +18,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Svenska'
 
 export const strings: Catalog = {
+  "Find": "Sök",
+  "Find and replace": "Sök och ersätt",
+  "Replace with": "Ersätt med",
+  "Replace": "Ersätt",
+  "Replace all": "Ersätt alla",
+  "Match case": "Matcha versaler/gemener",
+  "Whole words": "Hela ord",
+  "Use a regular expression": "Använd ett reguljärt uttryck",
+  "{n} of {total}": "{n} av {total}",
+  "No results": "Inga resultat",
+  "Not a valid pattern": "Inte ett giltigt mönster",
+  "Replaced: {n}": "Ersatt: {n}",
   "View": "Visa",
   "Current slide": "Aktuell bild",
   "Slide thumbnails": "Bildminiatyrer",

@@ -17,6 +17,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Nederlands'
 
 export const strings: Catalog = {
+  "Find": "Zoeken",
+  "Find and replace": "Zoeken en vervangen",
+  "Replace with": "Vervangen door",
+  "Replace": "Vervangen",
+  "Replace all": "Alles vervangen",
+  "Match case": "Hoofdlettergevoelig",
+  "Whole words": "Hele woorden",
+  "Use a regular expression": "Een reguliere expressie gebruiken",
+  "{n} of {total}": "{n} van {total}",
+  "No results": "Geen resultaten",
+  "Not a valid pattern": "Geen geldig patroon",
+  "Replaced: {n}": "Vervangen: {n}",
   "View": "Weergave",
   "Current slide": "Huidige dia",
   "Slide thumbnails": "Diaminiaturen",

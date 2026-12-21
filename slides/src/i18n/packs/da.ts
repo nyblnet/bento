@@ -21,6 +21,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Dansk'
 
 export const strings: Catalog = {
+  "Find": "Søg",
+  "Find and replace": "Søg og erstat",
+  "Replace with": "Erstat med",
+  "Replace": "Erstat",
+  "Replace all": "Erstat alle",
+  "Match case": "Forskel på store og små bogstaver",
+  "Whole words": "Hele ord",
+  "Use a regular expression": "Brug et regulært udtryk",
+  "{n} of {total}": "{n} af {total}",
+  "No results": "Ingen resultater",
+  "Not a valid pattern": "Ikke et gyldigt mønster",
+  "Replaced: {n}": "Erstattet: {n}",
   "View": "Visning",
   "Current slide": "Aktuelt dias",
   "Slide thumbnails": "Diasminiaturer",

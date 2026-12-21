@@ -4,6 +4,18 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Find": "尋找",
+  "Find and replace": "尋找及取代",
+  "Replace with": "取代為",
+  "Replace": "取代",
+  "Replace all": "全部取代",
+  "Match case": "大小寫須相符",
+  "Whole words": "全字拼寫須相符",
+  "Use a regular expression": "使用規則運算式",
+  "{n} of {total}": "第 {n} 個，共 {total} 個",
+  "No results": "沒有結果",
+  "Not a valid pattern": "不是有效的模式",
+  "Replaced: {n}": "已取代：{n}",
   "View": "檢視",
   "Current slide": "目前投影片",
   "Slide thumbnails": "投影片縮圖",
