@@ -84,6 +84,10 @@ follows. In short:
   connectors between two topics, parent to child. Which topic is the root, the
   tree and its direction are read from those, never stored. An older build
   keeps the key and draws the topic as the shape it is.
+- Review comments are a doc-level map, `comments`, one entry per message
+  keyed by id (`src/comments.ts`). A thread has a page, a point and,
+  optionally, the item it is about; a reply names its thread in `parent`.
+  Comments are never drawn into the drawing, an export or the still.
 - Keys this build does not know are kept through load and save. A kind it
   does not know is drawn as a rectangle and saved back unchanged.
 - New kinds are added to `src/kinds.ts` without a new document version. An
@@ -164,6 +168,9 @@ save makes permanent. A file made by a newer build (a higher `version` or
 | `src/collab.ts` | The Share button, the faces of who is here, and the Share dialog. |
 | `src/presence.ts` | Other people's pointers and selections on the canvas, and following one of them. |
 | `src/tabs.ts` | Which "people" are this same browser in another tab: their actor ids, kept in this browser's own storage. |
+| `src/store.ts` | The open drawing: its events, the selection, and undo that stores changes instead of whole documents. |
+| `src/comments.ts` | Review comments: the format, its bounds and order, and the pure actions over it. |
+| `src/commentsui.ts` | The comment pins over the canvas, a thread's popover, the Comments panel and the Comment tool. |
 | `src/canvas.ts` | The unbounded canvas seen through a camera, and every gesture on it. Only what is on screen is in the DOM. |
 | `src/ink.ts` | Freehand ink with no DOM: the stored point list, its simplification, the outline, and hit, eraser and lasso tests. |
 | `src/inktools.ts` | The pen, highlighter, eraser and lasso gestures the canvas hands over to. |
@@ -196,6 +203,7 @@ node scripts/test-draw-svg.ts       # the SVG writer and its escaping
 node scripts/test-draw-store.ts     # the store and change-based undo
 node scripts/test-draw-sync.ts      # the sync binding: frozen names, seeded convergence, the remote path
 node scripts/test-draw-present.ts   # a drawing presented: the order of its steps and the camera
+node scripts/test-draw-comments.ts  # review comments: hostile maps, order, anchors, undo
 node scripts/test-draw-drawio.ts    # reading draw.io files, hostile ones included
 node scripts/test-draw-mermaid.ts   # reading Mermaid flowcharts, hostile text included
 node scripts/test-draw-layout.ts    # the layout and Auto-layout: golden corners, determinism, no overlaps, what is left be

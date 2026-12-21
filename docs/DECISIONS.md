@@ -19459,3 +19459,52 @@ with a fill style, and a size wiped a hand-given line off free text.
   set (`presets.ts applySize`/`sizeOf`).
 
 Guarded by `scripts/test-draw-svg.ts` (style presets section) and section AE of
+## 2026-12-21 — bento/draw: review comments are a doc-level map, one entry per message
+
+Provisional until bento/draw's first release (recommended). Guarded by
+`scripts/test-draw-comments.ts` and section AG of
+
+- **Shape.** `doc.comments` is a map keyed by comment id. An entry is
+  `{ id, author, at, text }` (the suite's field names: slides' `Comment`,
+  spaces' `CommentEntry`; `at` is an ISO time, `text` and `author` plain
+  text). A THREAD also has `page`, `x`, `y` (page coordinates), optionally
+  `el` (the item it is about) and `resolved`. A REPLY is its own entry with
+  `parent` (the thread's id) and nothing else of the thread's. Additive: an
+  older build keeps the map as an unknown key; a key this build does not know
+  is kept on an entry.
+- **Why a map and separate replies.** It is built for per-key merging: when
+  draw syncs, `comments` should be in `DOC_MAPS` (each entry one value), so
+  two people commenting, two replies at once, or a resolve racing a reply all
+  land. bento/type had to keep `comments` one register because a shipped build
+  already synced it that way (2026-10-15); draw has shipped nothing, so it can
+  start per key. **The draw sync branch's `DRAW_FIELDS` (`docclass.ts`) must
+  class `comments`** (content: it travels with the drawing and to readers, as
+  type's do) **and list it in `DOC_MAPS`**; tsc forces the first on merge.
+- **Anchor.** The pin rides on `el` while that item exists on the thread's
+  page (a shape's top right corner by its bounds, a connector's label point)
+  and otherwise sits at `x`, `y`. The store moves `x`, `y` to where the item
+  last was whenever an item leaves (a delete, or the undo of its add) and
+  keeps `el`, so undoing the delete puts the pin back on it. A thread on a
+  deleted page is listed and keeps its words. A remote delete (later, sync)
+  leaves the point the thread was written at or last settled to.
+- **Bounds, from a hostile file.** 2,000 entries (the first in file order), 4,000
+  characters of text, 80 of name (one line), ids `^[A-Za-z][A-Za-z0-9_-]{0,63}$`
+  (so `__proto__` can never be a key). Dropped and cut entries are reported as
+  repairs. A reply whose thread is missing is kept and not listed.
+- **One order.** Threads by page (page order; none last), then `at`, then id,
+  compared as code units (never localeCompare); replies by `at`, then id. Pin
+  numbers are per page in that order, and a resolved thread keeps its number.
+- **Undo.** Adding, replying, resolving, reopening and deleting are each one
+  undo step (`Store.changeComments`), as in slides. A step records only the
+  entries it changed.
+- **Never the drawing.** svg.ts never reads the map, so a comment is not in the
+  canvas markup, an SVG export or the still. Pins are chrome over the canvas,
+  hidden in present mode (`body.dp-on`) and print.
+- **The name is the reader's.** Asked once and kept by the browser under
+  `bento-author`, the key slides uses, never taken from the network. A claim,
+  not an identity.
+- **Keys.** Shift+C comments on the selection, or turns on the Comment tool
+  when nothing is selected (C stays the connector; draw-commands' registry
+  does not bind Shift+C). In the tool, a click places the comment on the shape
+  under it or at the point, and Enter places it in the middle of the view.
+

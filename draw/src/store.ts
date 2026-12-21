@@ -38,11 +38,12 @@
 // WHAT UNDO NEVER MOVES: identity and mode. `docId`, `readonly`, `template`
 // and any capability a later build adds are the open file's. ⌘Z means "undo
 // what I drew", not "undo who this file is". Steps only ever touch `title`,
-// `router` (re-routing is an edit), the page list and the items, so that holds
-// by construction.
+// `router` (re-routing is an edit), the page list, the items and the review
+// comments, so that holds by construction.
 
 import type { DrawDoc, Item, Page } from './model.ts'
 import { FIRST_PAGE, frozenBy } from './model.ts'
+import { settleRemoved } from './comments.ts'
 
 type Fn = () => void
 
@@ -63,6 +64,8 @@ export interface Change {
    *  or removed), the keys it changed. A running gesture folds them into what
    *  it would put back. */
   keys?: Map<string, Set<string>>
+  /** the review comments changed (and nothing else did) */
+  comments?: boolean
 }
 
 /** The drawing as it was just before somebody else's change landed: per page,
@@ -70,6 +73,8 @@ export interface Change {
 export interface RemoteMark {
   pages: Map<string, Map<string, string>>
   meta: string
+  /** (integration) the review comments, so a remote change to them repaints their UI */
+  comments?: string
   pageId: string
   pageIndex: number
 }
@@ -138,7 +143,16 @@ interface DocStep {
   bytes: number
 }
 
-type Step = ItemStep | DocStep
+/** Review comments (comments.ts): id → JSON, or null when absent. */
+interface CommentStep {
+  t: 'comments'
+  before: Record<string, string | null>
+  after: Record<string, string | null>
+  at: number
+  bytes: number
+}
+
+type Step = ItemStep | DocStep | CommentStep
 
 /** Steps kept, and the memory they may hold between them. */
 const MAX_STEPS = 300
@@ -219,7 +233,7 @@ export class Store {
     for (const step of [...this.undoStack, ...this.redoStack]) {
       if (step.t === 'items') {
         for (const side of [step.before, step.after]) for (const v of Object.values(side)) if (v) fn(v)
-      } else for (const p of step.stash.values()) fn(JSON.stringify(p.shapes))
+      } else if (step.t === 'doc') for (const p of step.stash.values()) fn(JSON.stringify(p.shapes))
     }
   }
 
@@ -286,6 +300,7 @@ export class Store {
       step.bytes += (orderBefore.length + orderAfter.length) * 12
     }
     this.shadow.set(page.id, after)
+    this.settle(page.id, step.before, step.after)
     if (!ids.size && !order) return false
     this.push(step)
     this.announce({ pageId: page.id, ids, order, full: false })
@@ -316,6 +331,40 @@ export class Store {
     for (const id of stash.keys()) this.shadow.delete(id)
     this.clampPage()
     this.announce({ pageId: null, ids: new Set(), order: false, full: true })
+    return true
+  }
+
+  /** Threads about an item this step removed keep the point where it was. */
+  private settle(pageId: string, before: Record<string, string | null>, after: Record<string, string | null>): void {
+    if (!this.doc.comments) return
+    const gone = new Map<string, Item>()
+    for (const [id, json] of Object.entries(after)) if (json === null && before[id]) gone.set(id, JSON.parse(before[id]!) as Item)
+    settleRemoved(this.doc, pageId, gone, this.doc.pages.find((p) => p.id === pageId))
+  }
+
+  /**
+   * Change the review comments (comments.ts) as this person: one undo step,
+   * as in slides, where a comment is an edit like any other. Only the entries
+   * that changed are recorded. Refused on a locked copy.
+   */
+  changeComments(fn: () => void): boolean {
+    if (this.readOnly) return false
+    const snap = (): Map<string, string> => new Map(Object.entries(this.doc.comments ?? {}).map(([k, v]) => [k, JSON.stringify(v)]))
+    const was = snap()
+    fn()
+    if (this.doc.comments && !Object.keys(this.doc.comments).length) delete this.doc.comments
+    const now = snap()
+    const step: CommentStep = { t: 'comments', before: {}, after: {}, at: Date.now(), bytes: 0 }
+    for (const id of new Set([...was.keys(), ...now.keys()])) {
+      const a = was.get(id) ?? null, b = now.get(id) ?? null
+      if (a === b) continue
+      step.before[id] = a
+      step.after[id] = b
+      step.bytes += (a?.length ?? 0) + (b?.length ?? 0)
+    }
+    if (!step.bytes) return false
+    this.push(step)
+    this.announce({ pageId: this.pageId, ids: new Set(), order: false, full: false, comments: true })
     return true
   }
 
@@ -355,6 +404,16 @@ export class Store {
     const step = from.pop()
     if (!step) return false
     to.push(step)
+    if (step.t === 'comments') {
+      const map = (this.doc.comments ??= {})
+      for (const [id, json] of Object.entries(step[side])) {
+        if (json === null) delete map[id]
+        else map[id] = JSON.parse(json)
+      }
+      if (!Object.keys(map).length) delete this.doc.comments
+      this.announce({ pageId: this.pageId, ids: new Set(), order: false, full: false, comments: true })
+      return true
+    }
     const other = side === 'before' ? 'after' : 'before'
     if (step.t === 'doc') {
       this.travelDoc(step, step[side], step[other])
@@ -392,6 +451,7 @@ export class Store {
     const ids = order ?? live
     const next: Item[] = mergeOrder(ids, live, new Set(byId.keys())).map((id) => byId.get(id)!)
     page.shapes = next
+    this.settle(page.id, side === 'before' ? step.after : step.before, want)
     this.shadow.delete(page.id)
     this.shadowOf(page)
     const touched = new Set(Object.keys(want))
@@ -455,7 +515,7 @@ export class Store {
       for (const it of p.shapes) m.set(it.id, JSON.stringify(it))
       pages.set(p.id, m)
     }
-    return { pages, meta: JSON.stringify(skeletonOf(this.doc)), pageId: this.pageId, pageIndex: this.doc.pages.findIndex((p) => p.id === this.pageId) }
+    return { pages, meta: JSON.stringify(skeletonOf(this.doc)), comments: JSON.stringify(this.doc.comments ?? null), pageId: this.pageId, pageIndex: this.doc.pages.findIndex((p) => p.id === this.pageId) }
   }
 
   /**
@@ -553,7 +613,8 @@ export class Store {
       const meta = (sk: Skeleton): string => JSON.stringify(sk.pages.find((p) => p.id === this.pageId) ?? null)
       if (meta(JSON.parse(mark.meta) as Skeleton) !== meta(skeletonOf(this.doc))) full = true
     }
-    this.lastChange = { pageId: this.pageId, ids, order, full, pages, keys: edited }
+    const comments = mark.comments !== undefined && JSON.stringify(this.doc.comments ?? null) !== mark.comments
+    this.lastChange = { pageId: this.pageId, ids, order, full, pages, keys: edited, ...(comments ? { comments } : {}) }
     return this.clampRemote(mark.pageIndex)
   }
 

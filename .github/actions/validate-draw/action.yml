@@ -221,3 +221,11 @@ runs:
       # an SVG, or a save can lose a picture somebody can still undo back.
       shell: bento-step {0}
       run: node scripts/test-draw-images.ts
+    - name: Draw comments rig
+      # Review comments arrive in a file somebody else wrote: the map is read
+      # bounded and typed, threads come out in one order on every machine, a
+      # thread outlives the item it is about, and each change is one exact
+      # undo step. If this goes red, a hostile file can plant a comment the
+      # app cannot bound, two readers number the threads differently, or
+      # deleting a shape throws its comments away.
+      run: node scripts/test-draw-comments.ts

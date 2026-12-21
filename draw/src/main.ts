@@ -60,6 +60,8 @@ import { wireExcalidraw } from './excalidraw-ui.ts'
 import { PRESENT_ICON, Presenter } from './present.ts'
 import { createFind } from './findbar.ts'
 import { MAP_ICON, createMinimap, type Minimap } from './minimap.ts'
+import { CommentsUI } from './commentsui.ts'
+import { threadsOf } from './comments.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -128,6 +130,8 @@ const ICON = {
   eraser: icon('<path d="M7 21l-4-4a2 2 0 0 1 0-3L13 4a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3l-9 9z"/><path d="M8 9l7 7M7 21h14"/>'),
   lasso: icon('<path d="M8 16.6C5 15.8 3 13.6 3 11c0-4 4-7 9-7s9 3 9 7-4 7-9 7c-.9 0-1.8-.1-2.6-.3"/><circle cx="7" cy="17.5" r="1.8"/><path d="M6.4 19.2C6 20.4 5 21.4 4 22"/>'),
   image: icon('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5L5 20"/>'),
+  comment: icon('<path d="M4 5h16v11H10l-4 4v-4H4z"/><path d="M12 8v5M9.5 10.5h5"/>'),
+  comments: icon('<path d="M4 5h16v11H10l-4 4v-4H4z"/><path d="M8 9h8M8 12h5"/>'),
 }
 
 /** What the chrome that is built ONCE says: run when it is built, and again
@@ -257,6 +261,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   let presenter: Presenter | undefined
   let toolButtons: Array<[HTMLButtonElement, (tool: Tool) => boolean]> = []
   let mind: MindUi | null = null
+  let comments: CommentsUI | null = null
   let paintInk = (): void => {}
   let minimap: Minimap | null = null // made with the stage's chrome, below
   // the style this viewer's new shapes get (stylebar.ts); kept by this browser for every drawing
@@ -265,8 +270,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   let repaintStyle = (): void => {}
   const canvas = new Canvas(store, stage, {
     onLabel: (id) => mind?.onLabel(id),
-    onTool: (tool) => { for (const [b, on] of toolButtons) b.classList.toggle('on', on(tool)); paintInk(); repaintStyle() },
+    onTool: (tool) => { for (const [b, on] of toolButtons) b.classList.toggle('on', on(tool)); paintInk(); repaintStyle(); comments?.toolChanged() },
     onCamera: (cam) => {
+      comments?.onCamera()
       pct.textContent = `${Math.round(cam.z * 100)}%`
       mind?.sync()
       // a talk's camera is not where the reader was
@@ -355,6 +361,12 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   { const k = el('span', 'd-key', 'P'); k.setAttribute('aria-hidden', 'true'); bDraw.append(k) }
   toolButtons.push([bDraw, isInkTool])
   bSelect.classList.add('on')
+  // review comments (commentsui.ts): the tool, and the panel of every thread
+  const bComment = button(ICON.comment, () => t('Comment (Shift+C)'), () => {
+    if (comments?.placing) { comments.setPlacing(false); canvas.root.focus() } else comments?.tool()
+  })
+  const bComments = button(ICON.comments, () => t('Comments'), () => comments?.togglePanel(), () => t('Comments'))
+  bComments.setAttribute('aria-pressed', 'false')
 
   const SETS: Array<[NonNullable<(typeof KINDS)[string]['set']>, string]> = [
     ['basic', msg('Basic')], ['flow', msg('Flowchart')], ['uml', msg('UML')], ['net', msg('Network and cloud')],
@@ -513,6 +525,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     { section: 'arrange', label: () => t('Auto-layout, left to right'), run: () => layout.autoLayout('LR'), off: ro },
     // only for a drawing that still has older rules: it keeps them until asked
     { section: 'arrange', label: () => t('Re-route the connectors…'), run: rerouteDialog, off: ro, show: () => store.doc.router < NEW_ROUTER },
+    { section: 'insert', label: () => t('Add a comment'), key: 'Shift+C', run: () => comments?.add(), off: ro },
+    { section: 'view', label: () => t('Comments'), run: () => comments?.togglePanel() },
     { section: 'view', label: () => t('Present'), key: 'F5', run: () => present() },
     { section: 'view', label: () => t('Find on the canvas'), key: 'Mod+F', run: () => find.open() },
     { section: 'view', label: () => t('Minimap'), key: 'Alt+Shift+M', run: () => minimap?.toggle() },
@@ -530,15 +544,16 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   say(() => menuTip(more.trigger, t('More')))
 
   if (store.readOnly) {
-    bar.append(mark, title, el('span', 'd-sep'), bSelect, bPan, bOutline, el('span', 'd-grow'), status, bPresent, more.root)
+    bar.append(mark, title, el('span', 'd-sep'), bSelect, bPan, bOutline, bComments, el('span', 'd-grow'), status, bPresent, more.root)
+    bComments.classList.add('d-wide')
   } else {
     bar.append(
       mark, title, el('span', 'd-sep'),
-      bSelect, bPan, shapesMenu.root, bSticky, bText, bFrame, bEdge, bDraw, toolsMenu.root, el('span', 'd-sep'),
-      bUndo, bRedo, el('span', 'd-sep'), bOutline,
+      bSelect, bPan, shapesMenu.root, bSticky, bText, bFrame, bEdge, bDraw, bComment, toolsMenu.root, el('span', 'd-sep'),
+      bUndo, bRedo, el('span', 'd-sep'), bOutline, bComments,
       el('span', 'd-grow'), status, bPresent, bSave, more.root,
     )
-    for (const b of [bSelect, bPan, bSticky, bText, bFrame, bEdge, bDraw, bRedo, bOutline]) b.classList.add('d-wide')
+    for (const b of [bSelect, bPan, bSticky, bText, bFrame, bEdge, bDraw, bComment, bRedo, bOutline, bComments]) b.classList.add('d-wide')
   }
 
   // ── what floats over the stage
@@ -603,6 +618,11 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   }
   // pictures of the drawing, and the drawing back out of them
   const images = imageExport({ store, canvas, toast, copyText: (text, said) => copy(text, said) })
+
+  comments = new CommentsUI({ store, canvas, stage, main, toast })
+  comments.onMode((on) => { bComment.classList.toggle('on', on); bComment.setAttribute('aria-pressed', String(on)) })
+  comments.onPanel((open) => { bComments.classList.toggle('on', open); bComments.setAttribute('aria-pressed', String(open)) })
+  bComment.setAttribute('aria-pressed', 'false')
 
   function note(msg: string, actions: Array<[string, () => void]>): void {
     const n = el('div', 'd-note')
@@ -899,6 +919,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     paintPages()
     paintProps()
     paintOutline()
+    comments?.paint()
+    comments?.paintPanel()
   }
 
   if (frozen === 'router') toast(t('This drawing uses newer connector rules than this version knows. It is open read-only.'))
@@ -1238,6 +1260,10 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       // finding your way (findbar.ts, minimap.ts)
       { id: 'find', group: 'view', en: msg('Find on the canvas'), title: () => t('Find on the canvas'), keys: ['Mod+F'], run: () => find.open() },
       { id: 'minimap', group: 'view', en: msg('Minimap'), title: () => t('Minimap'), keys: ['Alt+Shift+M'], scope: 'app', run: () => { minimap?.toggle() } },
+      // review comments (commentsui.ts): Shift+C, as C alone is the connector;
+      // Escape and Enter while placing stay that module's
+      { id: 'comment', group: 'edit', en: msg('Add a comment'), title: () => t('Add a comment'), keys: ['Shift+C'], when: () => !store.readOnly, run: () => { if (comments?.placing) comments.setPlacing(false); else comments?.add() } },
+      { id: 'comments-panel', group: 'view', en: msg('Comments'), title: () => t('Comments'), run: () => { comments?.togglePanel() } },
       // Share (collab.ts): the dialog, from the palette as from the bar
       { id: 'share', group: 'file', en: msg('Share'), title: () => t('Share'), run: () => collab.openDialog() },
       { id: 'templates', group: 'file', en: msg('Templates…'), title: () => t('Templates…'), when: () => !store.readOnly, run: () => templates.open() },
@@ -1454,6 +1480,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     find,
     /** the minimap: on, show(on), toggle(), frame() (page to map) */
     minimap,
+    /** review comments: the threads in their one order, and the UI (pins, popover, panel) */
+    threads: () => threadsOf(store.doc),
+    comments,
     fit: () => canvas.fit(),
     /** present from step `at` (0-based; 'here' = the frame in view; 'page' = the open page's first step); false if there is nothing to present */
     present: (at: number | 'here' | 'page' = 0): boolean => presenter!.start(at),

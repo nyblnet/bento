@@ -44,6 +44,8 @@ export const DRAW_FIELDS = {
   pages: 'content',
   assets: 'content',
   blobs: 'content',
+  // review comments (comments.ts): content, merged per comment id (DOC_MAPS)
+  comments: 'content',
 } satisfies Record<DeclaredKeys<DrawDoc>, FieldClass>
 
 /** tsc fails here if the fields classed 'mode' stop being exactly the kernel's
@@ -52,8 +54,9 @@ const _modeOk: ModeFieldsOk<typeof DRAW_FIELDS> = true
 void _modeOk
 
 /** Doc-level keys merged PER KEY by the sync engine rather than as one value,
- *  beyond the kernel's own `assets` and `blobs`. None yet.
+ *  beyond the kernel's own `assets` and `blobs`: `comments` (comments.ts), one
+ *  entry per message keyed by id, so two people commenting at once both land.
  *
  *  ADDING A NAME HERE CHANGES WHAT SYNCS for every copy already shared: a
  *  replica that does not list it receives `<name>.<key>` as a literal key. */
-export const DOC_MAPS = [] as const
+export const DOC_MAPS = ['comments'] as const
