@@ -20,6 +20,14 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "Merge": "Mesclar",
+  "Merge & centre": "Mesclar e centralizar",
+  "Merge across": "Mesclar através",
+  "Merge cells": "Mesclar células",
+  "Unmerge cells": "Desfazer mesclagem",
+  "Merging cells only keeps the upper-left value and discards other values.": "Mesclar células mantém apenas o valor superior esquerdo e descarta os outros valores.",
+  "We can’t do that to a merged cell.": "Não é possível fazer isso em uma célula mesclada.",
+  "To do this, all the merged cells need to be the same size.": "Para fazer isso, todas as células mescladas precisam ter o mesmo tamanho.",
   "(Blanks)": "(Vazios)",
   "(Select all)": "(Selecionar tudo)",
   "(blank)": "(vazio)",

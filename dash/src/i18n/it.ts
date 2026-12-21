@@ -7,6 +7,14 @@
 import type { Catalog } from '../i18n.ts'
 
 export const it: Catalog = {
+  "Merge": "Unisci",
+  "Merge & centre": "Unisci e centra",
+  "Merge across": "Unisci celle orizzontalmente",
+  "Merge cells": "Unisci celle",
+  "Unmerge cells": "Dividi celle",
+  "Merging cells only keeps the upper-left value and discards other values.": "L’unione delle celle mantiene solo il valore in alto a sinistra ed elimina gli altri.",
+  "We can’t do that to a merged cell.": "Impossibile eseguire questa operazione su una cella unita.",
+  "To do this, all the merged cells need to be the same size.": "Per eseguire questa operazione, tutte le celle unite devono avere le stesse dimensioni.",
   "(Blanks)": "(Vuote)",
   "(Select all)": "(Seleziona tutto)",
   "(blank)": "(vuoto)",

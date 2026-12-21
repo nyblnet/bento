@@ -7,6 +7,14 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "Merge": "合并",
+  "Merge & centre": "合并后居中",
+  "Merge across": "跨越合并",
+  "Merge cells": "合并单元格",
+  "Unmerge cells": "取消单元格合并",
+  "Merging cells only keeps the upper-left value and discards other values.": "合并单元格时，仅保留左上角的值，其他值将被丢弃。",
+  "We can’t do that to a merged cell.": "无法对合并单元格执行此操作。",
+  "To do this, all the merged cells need to be the same size.": "若要执行此操作，所有合并单元格的大小必须相同。",
   "(Blanks)": "（空白）",
   "(Select all)": "（全选）",
   "(blank)": "（空白）",
