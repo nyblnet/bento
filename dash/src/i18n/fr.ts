@@ -7,6 +7,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const fr: Catalog = {
+  "Sparkline": "Graphique sparkline",
+  "Cells on “{sheet}” use SPARKLINE, which Excel doesn’t have. The formulas were exported as written, with no value, and Excel shows #NAME? there until they are replaced with its own sparklines (Insert ▸ Sparklines).": "Des cellules de « {sheet} » utilisent SPARKLINE, qu’Excel ne connaît pas. Les formules ont été exportées telles quelles, sans valeur, et Excel y affiche #NAME? jusqu’à ce qu’elles soient remplacées par ses propres graphiques sparkline (Insertion ▸ Graphiques sparkline).",
   "(Blanks)": "(Vides)",
   "(Select all)": "(Tout sélectionner)",
   "(blank)": "(vide)",
