@@ -107,6 +107,24 @@ ok(empty.text === '```\n\n```' && empty.caret === '```\n|\n```', 'an empty block
 const before = run('a|b', 'codeblock')
 ok(before.text === 'a\n```\n\n```\nb' && parse(before.text).some((b) => b.t === 'pre'), `a block at a caret mid-line closes on its own line too (${j(before.text)})`)
 ok(run('[```\nk\n```]', 'codeblock').text === 'k', 'a whole block selected comes out of its fences')
+// pressed twice, as a toolbar is: the second press has what the first left
+// selected (the block's text, not its fences) and must take the block away,
+// not fence it again inside itself
+{
+  for (const src of ['[x = 1]', 'look: [x = 1\ny = 2]', 'a [b] c']) {
+    const value = src.replace('[', '').replace(']', '')
+    const e1 = applyFormat(value, src.indexOf('['), src.indexOf(']') - 1, 'codeblock')
+    const once = editedText(value, e1)
+    const e2 = applyFormat(once, e1.selStart, e1.selEnd, 'codeblock')
+    const twice = editedText(once, e2)
+    ok(!twice.includes('```') && twice.replace(/\s/g, '') === value.replace(/\s/g, '') && twice.slice(e2.selStart, e2.selEnd) === once.slice(e1.selStart, e1.selEnd),
+      `code block pressed twice on ${j(src)} takes the fences away again (${j(once)} → ${j(twice)})`)
+  }
+  const inner = run('```js\n[x]\n```', 'codeblock')
+  ok(inner.text === 'x', `the text of a block with a language, selected, comes out of its fences (${j(inner.text)})`)
+  const fake = run('```\n[a\n```\nb]\n```', 'codeblock')
+  ok(fake.text.split('\n').filter((l) => /^```/.test(l)).length > 2, `a selection that itself holds a closing fence is not taken for a block's text (${j(fake.text)})`)
+}
 
 const q = run('first\nse[cond\nthi]rd', 'quote')
 ok(q.text === 'first\n> second\n> third' && shape(parse(q.text)) === 'p[text] quote[text] quote[text]', `quote takes every line the selection touches (${j(q.text)})`)
@@ -167,6 +185,11 @@ ok(new Set(FORMATS.map((f) => f.code + f.shift)).size === FORMATS.length, 'no tw
 ok(formatForKey({ key: 'b', code: 'KeyN', shiftKey: false, altKey: false }, true) === 'bold'
   && formatForKey({ key: 'x', code: 'KeyB', shiftKey: false, altKey: false }, true) === undefined,
   'a letter is the letter the layout types (Dvorak ⌘B is bold, the US B key typing x is not)')
+// Dvorak types `.` on the US E key, `,` on W and `'` on Q: ⌘. is not code
+ok(formatForKey({ key: '.', code: 'KeyE', shiftKey: false, altKey: false }, true) === undefined
+  && formatForKey({ key: '>', code: 'KeyE', shiftKey: true, altKey: false }, true) === undefined
+  && formatForKey({ key: ',', code: 'KeyB', shiftKey: false, altKey: false }, true) === undefined,
+  'a letter key that types punctuation on this layout (Dvorak ⌘.) is no command')
 ok(formatForKey({ key: 'и', code: 'KeyB', shiftKey: false, altKey: false }, true) === 'bold'
   && formatForKey({ key: '(', code: 'Digit9', shiftKey: true, altKey: false }, true) === 'quote',
   'a key with no Latin letter, and a digit under Shift, go by the key\'s place')

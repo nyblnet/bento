@@ -47,7 +47,12 @@ export const FORMATS: readonly FormatCommand[] = [
 export function formatForKey(e: { key: string; code: string; shiftKey: boolean; altKey: boolean }, mod: boolean): FormatId | undefined {
   if (!mod || e.altKey) return undefined
   const letter = /^[a-z]$/i.test(e.key) ? e.key.toUpperCase() : ''
-  return FORMATS.find((f) => f.shift === e.shiftKey && (letter && /^Key/.test(f.code) ? f.key === letter : f.code === e.code))?.id
+  // a letter of another script: the key's place stands in for its letter. A
+  // key that types punctuation does not (Dvorak types `.` on the US E key,
+  // and ⌘. is not ⌘E)
+  const script = !letter && /^\p{L}$/u.test(e.key)
+  return FORMATS.find((f) => f.shift === e.shiftKey
+    && (/^Key/.test(f.code) ? (letter ? f.key === letter : script && f.code === e.code) : f.code === e.code))?.id
 }
 
 /** Replace [from, to) with `text`, then select [selStart, selEnd). */
@@ -128,6 +133,17 @@ function block(value: string, start: number, end: number): FormatEdit {
   // off: the selection is a whole fenced block
   const fenced = /^```[^\n]*\n([\s\S]*)\n```\s*$/.exec(sel)
   if (fenced) return { from: start, to: end, text: fenced[1], selStart: start, selEnd: start + fenced[1].length }
+  // off: the selection is what a block holds, its fences on the lines around
+  // it (what this command leaves selected, so pressed again it takes it back)
+  if (start > 0 && value[start - 1] === '\n' && value.slice(end, end + 4) === '\n```') {
+    const open = value.lastIndexOf('\n', start - 2) + 1
+    const close = value.indexOf('\n', end + 1)
+    const shut = close < 0 ? value.length : close
+    if (/^```[^\n]*$/.test(value.slice(open, start - 1)) && /^```\s*$/.test(value.slice(end + 1, shut))
+      && !sel.split('\n').some((l) => /^```\s*$/.test(l))) {
+      return { from: open, to: shut, text: sel, selStart: open, selEnd: open + sel.length }
+    }
+  }
   let to = end
   if (sel.endsWith('\n')) { sel = sel.slice(0, -1); to-- }
   const before = start > 0 && value[start - 1] !== '\n' ? '\n' : ''
