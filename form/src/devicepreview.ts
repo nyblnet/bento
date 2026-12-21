@@ -154,14 +154,16 @@ export function mountDevicePreview(
     const at = DEVICES.indexOf((e.target as HTMLElement).dataset?.device as Device)
     if (at < 0) return
     const rtl = getComputedStyle(group).direction === 'rtl'
-    let to = -1
+    // null: not a key the group answers. -1 is a real step back from the
+    // first option, and wraps to the last like a step on from the last does.
+    let to: number | null = null
     if (e.key === 'ArrowRight') to = at + (rtl ? -1 : 1)
     else if (e.key === 'ArrowLeft') to = at + (rtl ? 1 : -1)
     else if (e.key === 'ArrowDown') to = at + 1
     else if (e.key === 'ArrowUp') to = at - 1
     else if (e.key === 'Home') to = 0
     else if (e.key === 'End') to = DEVICES.length - 1
-    if (to === -1) return
+    if (to === null) return
     e.preventDefault()
     choose(DEVICES[(to + DEVICES.length) % DEVICES.length], true)
   })

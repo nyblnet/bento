@@ -1286,6 +1286,21 @@ try {
         `ArrowLeft goes back to Tablet: 768px, wide enough for the grid's table (${JSON.stringify({ c: tab.checked, w: tab.screenW, t: tab.tables })})`)
       await dev.keyboard.press('ArrowRight')
 
+      // the arrows wrap both ways, and follow the reading direction
+      const onNow = () => dev.evaluate(() => [document.querySelector('.fm-dev-opt[aria-checked="true"]')?.dataset.device, document.activeElement?.dataset?.device].join('/'))
+      await dev.keyboard.press('Home')
+      const atHome = await onNow()
+      await dev.keyboard.press('ArrowLeft')
+      const wrapBack = await onNow()
+      await dev.evaluate(() => { document.documentElement.dir = 'rtl' })
+      await dev.keyboard.press('ArrowLeft')
+      const rtlNext = await onNow()
+      await dev.keyboard.press('ArrowRight')
+      const rtlBack = await onNow()
+      await dev.evaluate(() => { document.documentElement.dir = 'ltr' })
+      ok(atHome === 'desktop/desktop' && wrapBack === 'mobile/mobile' && rtlNext === 'desktop/desktop' && rtlBack === 'mobile/mobile',
+        `Home goes to Desktop; ArrowLeft from Desktop wraps to Mobile; right to left, ArrowLeft goes on to Desktop and ArrowRight back to Mobile (${[atHome, wrapBack, rtlNext, rtlBack].join(', ')})`)
+
       // Dark: the next tab stop, toggled with the keyboard
       const lightBg = (await measure()).screenBg
       await dev.keyboard.press('Tab')
