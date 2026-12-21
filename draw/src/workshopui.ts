@@ -7,9 +7,10 @@
 //
 // HOW IT SITS ON THE CANVAS WITHOUT OWNING IT. Voting is a canvas tool
 // (`{ t: 'vote' }`) only so the canvas draws no handles and offers no connect
-// dots while it is on, and so an empty-paper drag pans. Clicking a shape is
-// taken here, in the CAPTURE phase on the canvas root, before the canvas
-// would select or move it; everything else reaches the canvas as usual.
+// dots while it is on, and so every drag pans and a pinch zooms. A CLICK on a
+// shape (pressed and released in place, one pointer) is the vote: watched
+// here, in the CAPTURE phase on the canvas root, while the press goes on to
+// the canvas as a pan that never moved.
 // Choosing any other tool, or Escape, leaves the vote.
 //
 // WHAT IS NOT IN THE FILE: how many dots a vote gives, whether a vote is open,
@@ -74,6 +75,8 @@ const ls = {
 const DOTS_KEY = 'bento-draw:vote-dots'
 const CHIME_KEY = 'bento-draw:timer-chime'
 const FRAMES_KEY = 'bento-draw:cluster-frames'
+/** How far, in screen pixels, a press may travel and still be a click. */
+const CLICK_SLOP = 6
 
 /** What a shape is called in a list: its words, else its kind. */
 const nameOf = (s: Shape): string => {
@@ -194,18 +197,40 @@ export function mountWorkshop(env: WorkshopEnv): Workshop {
     const it = canvas.hit(canvas.toPage(e.clientX, e.clientY), { shapesOnly: true })
     return it && isShape(it) ? it : null
   }
+  // A dot is a CLICK: pressed and let go on one shape without travelling.
+  // The press itself goes on to the canvas, whose vote tool pans, so a drag
+  // over a board full of notes moves the view and a pinch zooms it: neither
+  // is a vote. A second finger calls the press off.
+  let press: { id: string; pid: number; x: number; y: number; back: boolean } | null = null
+  const down = new Set<number>()
   root.addEventListener('pointerdown', (e) => {
+    down.add(e.pointerId)
+    if (down.size > 1) { press = null; return }
     if (!voting || canvas.tool.t !== 'vote' || e.button !== 0) return
     const s = shapeAt(e)
-    if (!s) return // empty paper: the canvas pans
-    e.preventDefault()
-    e.stopImmediatePropagation()
-    root.focus({ preventScroll: true })
     // not selected: a vote is not an edit, and the selection's bar would
     // cover the board being voted on
-    if (e.shiftKey || e.altKey) unvote(s.id)
-    else vote(s.id)
+    press = s ? { id: s.id, pid: e.pointerId, x: e.clientX, y: e.clientY, back: e.shiftKey || e.altKey } : null
   }, true)
+  root.addEventListener('pointermove', (e) => {
+    if (press?.pid === e.pointerId && Math.hypot(e.clientX - press.x, e.clientY - press.y) > CLICK_SLOP) press = null
+  }, true)
+  // a pointer let go anywhere is no longer down (seen first, on the window)
+  for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, (e) => { down.delete(e.pointerId) }, true)
+  const release = (e: PointerEvent): void => {
+    const p = press
+    if (!p || p.pid !== e.pointerId) return
+    press = null
+    if (e.type !== 'pointerup' || !voting || canvas.tool.t !== 'vote') return
+    if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > CLICK_SLOP) return
+    // still the same shape under the pointer (the view did not move it away)
+    if (shapeAt(e)?.id !== p.id) return
+    root.focus({ preventScroll: true })
+    if (p.back) unvote(p.id)
+    else vote(p.id)
+  }
+  root.addEventListener('pointerup', release, true)
+  root.addEventListener('pointercancel', release, true)
   root.addEventListener('dblclick', (e) => { if (voting && shapeAt(e)) e.stopImmediatePropagation() }, true)
 
   const typing = (): boolean => {

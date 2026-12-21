@@ -51,6 +51,17 @@ export function voteTotal(it: unknown): number {
   return n
 }
 
-/** The dots `voter` has on an item. */
-export const votesBy = (it: unknown, voter: string): number => votesOf(it).get(voter) ?? 0
+/** The dots `voter` has on an item: their own entry, read directly, so a
+ *  voter past the MAX_VOTERS counted for the badge still has every dot of
+ *  theirs counted against their budget. */
+export function votesBy(it: unknown, voter: string): number {
+  if (!isVoterId(voter)) return 0
+  const raw = it && typeof it === 'object' ? (it as { votes?: unknown }).votes : undefined
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !Object.hasOwn(raw, voter)) return 0
+  return cleanCount((raw as Record<string, unknown>)[voter])
+}
+
+/** A key that may be copied into a fresh object without touching its
+ *  prototype. */
+export const isPlainKey = (k: string): boolean => !FORBIDDEN_KEYS.has(k)
 

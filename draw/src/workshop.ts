@@ -25,14 +25,14 @@
 //
 //   A file is somebody else's: `votesOf` reads only what can be a vote (a
 //   plain id, a whole number from 1 to MAX_DOTS) and ignores the rest. The
-//   file itself is not rewritten on load; a vote cast here rewrites that
-//   one item's map, cleaned.
+//   file itself is not rewritten on load; a vote cast here rewrites only the
+//   caster's own entry on that item, and leaves every other entry as it was.
 
 import type { Box, Page, Shape } from './model.ts'
 import { isShape, shapeBounds, uid } from './model.ts'
 import { STICKY_COLORS, lookOf } from './kinds.ts'
 import { safeColor } from './svg.ts'
-import { MAX_DOTS, isVoterId, votesBy, votesOf, voteTotal } from './votes.ts'
+import { MAX_DOTS, isPlainKey, isVoterId, votesBy, votesOf, voteTotal } from './votes.ts'
 
 // ──────────────────────────────────────────────────────────────── votes
 
@@ -51,13 +51,24 @@ export function dotsUsed(page: Page, voter: string): number {
 /** Does any item on the page carry a vote? */
 export const hasVotes = (page: Page): boolean => page.shapes.some((it) => isShape(it) && voteTotal(it) > 0)
 
-/** Write an item's cleaned votes back, or remove the key when none are left. */
-function writeVotes(it: Shape, votes: Map<string, number>): void {
-  if (!votes.size) { delete it.votes; return }
-  // sorted by id, so the same votes are always the same bytes
-  const o: Record<string, number> = {}
-  for (const k of [...votes.keys()].sort()) o[k] = votes.get(k)!
-  it.votes = o
+/**
+ * Set `voter`'s own entry on an item to `n` dots (0 removes it), and touch
+ * NOTHING else in the map: another voter's entry stays exactly as the file
+ * has it, even one this build would not count (an id or a count a newer
+ * build allows, a voter past MAX_VOTERS). Under sync that is also the per-key
+ * write the merge needs. Keys come out sorted, so the same votes are always
+ * the same bytes; only prototype-named keys, which no build writes, are left
+ * out.
+ */
+function writeOwn(it: Shape, voter: string, n: number): void {
+  const raw = it.votes && typeof it.votes === 'object' && !Array.isArray(it.votes) ? it.votes as Record<string, unknown> : {}
+  const keys = new Set(Object.keys(raw).filter(isPlainKey))
+  if (n > 0) keys.add(voter)
+  else keys.delete(voter)
+  const o: Record<string, unknown> = {}
+  for (const k of [...keys].sort()) o[k] = k === voter ? n : raw[k]
+  if (keys.size) it.votes = o
+  else delete it.votes
 }
 
 export type CastResult = 'ok' | 'none-left' | 'not-shape' | 'bad-voter'
@@ -71,22 +82,20 @@ export function castVote(page: Page, id: string, voter: string, dots: number): C
   const it = page.shapes.find((s) => s.id === id)
   if (!it || !isShape(it)) return 'not-shape'
   if (dotsUsed(page, voter) >= Math.min(Math.max(1, Math.floor(dots) || 1), MAX_DOTS)) return 'none-left'
-  const votes = votesOf(it)
-  votes.set(voter, (votes.get(voter) ?? 0) + 1)
-  writeVotes(it, votes)
+  const mine = votesBy(it, voter)
+  if (mine >= MAX_DOTS) return 'none-left'
+  writeOwn(it, voter, mine + 1)
   return 'ok'
 }
 
 /** Take back one of `voter`'s dots from item `id`. False if they had none there. */
 export function retractVote(page: Page, id: string, voter: string): boolean {
+  if (!isVoterId(voter)) return false
   const it = page.shapes.find((s) => s.id === id)
   if (!it || !isShape(it)) return false
-  const votes = votesOf(it)
-  const mine = votes.get(voter) ?? 0
+  const mine = votesBy(it, voter)
   if (!mine) return false
-  if (mine > 1) votes.set(voter, mine - 1)
-  else votes.delete(voter)
-  writeVotes(it, votes)
+  writeOwn(it, voter, mine - 1)
   return true
 }
 
@@ -332,8 +341,12 @@ export function planClusters(notes: Shape[], frames: boolean, obstacles: Box[] =
     return a < b ? -1 : a > b ? 1 : 0
   })
   const snap = (v: number): number => Math.round(v / SNAP) * SNAP
-  const x0 = snap(Math.min(...notes.map((s) => s.x)))
-  const y0 = snap(Math.min(...notes.map((s) => s.y)))
+  // laid out by what each note covers, its turn included (a note turned 45°
+  // takes 1.4 times its width), so turned notes never overlap
+  const bounds = new Map(notes.map((s) => [s.id, shapeBounds(s)]))
+  const bx = (s: Shape): Box => bounds.get(s.id)!
+  const x0 = snap(Math.min(...notes.map((s) => bx(s).x)))
+  const y0 = snap(Math.min(...notes.map((s) => bx(s).y)))
   const pad = frames ? FRAME_PAD : 0
   const plan: ClusterPlan = { moves: new Map(), groups: [] }
   let x = x0
@@ -341,14 +354,16 @@ export function planClusters(notes: Shape[], frames: boolean, obstacles: Box[] =
     const g = byFill.get(fill)!
     const cols = Math.ceil(Math.sqrt(g.length))
     const rows = Math.ceil(g.length / cols)
-    const cw = Math.max(...g.map((s) => s.w))
-    const ch = Math.max(...g.map((s) => s.h))
+    const cw = Math.ceil(Math.max(...g.map((s) => bx(s).w)))
+    const ch = Math.ceil(Math.max(...g.map((s) => bx(s).h)))
     g.forEach((s, i) => {
       const c = i % cols, r = Math.floor(i / cols)
-      // centred in its cell, so notes of different sizes still line up
+      const b = bx(s)
+      // centred in its cell, so notes of different sizes still line up; the
+      // shape's own x/y sits (s.x - b.x) inside what it covers
       plan.moves.set(s.id, {
-        x: x + pad + c * (cw + CLUSTER_GAP) + Math.round((cw - s.w) / 2),
-        y: y0 + pad + r * (ch + CLUSTER_GAP) + Math.round((ch - s.h) / 2),
+        x: x + pad + c * (cw + CLUSTER_GAP) + Math.round((cw - b.w) / 2 + (s.x - b.x)),
+        y: y0 + pad + r * (ch + CLUSTER_GAP) + Math.round((ch - b.h) / 2 + (s.y - b.y)),
       })
     })
     const w = cols * cw + (cols - 1) * CLUSTER_GAP + pad * 2

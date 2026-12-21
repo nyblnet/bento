@@ -82,6 +82,11 @@
 //      seven notes in three colours land side by side with no overlap, clear
 //      of a shape in the way, framed and named, in one undo step. Every
 //      dialog and bar gives the canvas back the focus; no request is made.
+//      While voting, a drag that starts on a note pans and a pinch over a
+//      note zooms (real touches), neither casting a dot; a tap is a dot. A
+//      dot touches only the voter's own entry: a newer build's entries on
+//      the note are kept byte for byte through a vote, a take-back, a save
+//      and a reopen. Turned notes, clustered, do not overlap on screen.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -143,7 +148,11 @@
 //      on a vote click; clear with one store.change per item; drop the
 //      assertive announcement in tick(); in workshop.ts planClusters, ignore
 //      the obstacles; in canvas.ts draw(), leave out `votes: true` (no
-//      badges); in canvas.ts exportSvg, pass `votes: true` -> AK goes red.
+//      badges); in canvas.ts exportSvg, pass `votes: true`; in workshopui.ts
+//      cast the dot on pointerdown (or ignore the travel or a second
+//      finger); in workshop.ts write the voter's map back cleaned (writeOwn
+//      -> votesOf); lay clusters out by s.w/s.h instead of shapeBounds -> AK
+//      goes red.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -2009,6 +2018,84 @@ try {
     ok(await c.p.evaluate(() => JSON.stringify(window.bento.store.page.shapes)) === pos0, 'one undo puts every note back and the frames away')
     ok(c.requests.length === 0 && c.errors.length === 0, `no request and no page error (${JSON.stringify([c.requests, c.errors])})`)
     await c.ctx.close()
+
+    // ── gestures while voting, turned notes, and a file's foreign votes
+    // A dot is a click: a drag that starts on a note pans, a pinch over notes
+    // zooms, and neither casts a dot (a board full of notes must still move).
+    // In Chromium, real touches through the browser's own input path.
+    const g = await fresh()
+    await g.p.evaluate(() => {
+      const d = JSON.parse(window.bento.serialize())
+      d.pages = [{ id: 'p-1', name: 'Board', shapes: [
+        { id: 'big', kind: 'sticky', x: 0, y: 0, w: 900, h: 600, text: 'big' },
+        // a colleague on a newer build: an id and a count this build does not count
+        { id: 'far', kind: 'sticky', x: 1000, y: 0, w: 160, h: 160, text: 'far', votes: { 'future@id': 5, other: 40, keep: { n: 2 } } },
+      ] }]
+      window.bento.loadDoc(JSON.stringify(d))
+      window.bento.canvas.fit()
+      window.bento.workshop.startVote(3, false)
+    })
+    await frames(g.p); await frames(g.p)
+    const gv = () => g.p.evaluate(() => JSON.stringify(window.bento.store.page.shapes.map((s) => s.votes ?? null)))
+    const gcam = () => g.p.evaluate(() => ({ ...window.bento.canvas.cam }))
+    const gd0 = await g.p.evaluate(() => window.bento.store.undoDepth)
+    const v0 = await gv(), cam0 = await gcam()
+    const bm = await midOf(g.p, 'big')
+    await drag(g.p, bm, { x: bm.x + 120, y: bm.y + 80 })
+    const cam1 = await gcam()
+    ok(await gv() === v0 && await g.p.evaluate(() => window.bento.store.undoDepth) === gd0 && near(cam0.x - cam1.x, 120 / cam0.z, 2) && near(cam0.y - cam1.y, 80 / cam0.z, 2),
+      `a drag that starts on a note pans the view and casts no dot (${JSON.stringify([cam0, cam1, await gv()])})`)
+    const cdp = await g.ctx.newCDPSession(g.p)
+    const tch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map((q, id) => ({ x: q.x, y: q.y, id })) })
+    const m2 = await midOf(g.p, 'big')
+    await tch('touchStart', [{ x: m2.x - 40, y: m2.y }])
+    await tch('touchStart', [{ x: m2.x - 40, y: m2.y }, { x: m2.x + 40, y: m2.y }])
+    // the first finger holds still, so only the second finger tells this from a tap
+    for (let i = 1; i <= 5; i++) await tch('touchMove', [{ x: m2.x - 40, y: m2.y }, { x: m2.x + 40 + i * 24, y: m2.y }])
+    await tch('touchEnd', [])
+    await frames(g.p)
+    const cam2 = await gcam()
+    ok(await gv() === v0 && await g.p.evaluate(() => window.bento.store.undoDepth) === gd0 && cam2.z > cam1.z * 1.3,
+      `a pinch over a note zooms and casts no dot (zoom ${cam1.z.toFixed(2)} → ${cam2.z.toFixed(2)}; ${await gv()})`)
+    await g.p.evaluate(() => window.bento.canvas.fit())
+    await frames(g.p)
+    const m3 = await midOf(g.p, 'big')
+    await tch('touchStart', [m3]); await tch('touchEnd', [])
+    await frames(g.p)
+    const me2 = await g.p.evaluate(() => window.bento.workshop.voter)
+    ok(await g.p.evaluate((me) => window.bento.store.page.shapes[0].votes?.[me] === 1, me2), `a tap on a note is a dot (${await gv()})`)
+    // the colleague's entries this build cannot count are kept, byte for byte, through a vote, a take-back and a save
+    const mf = await midOf(g.p, 'far')
+    await g.p.mouse.click(mf.x, mf.y); await frames(g.p)
+    const afterCast = await g.p.evaluate(() => JSON.stringify(window.bento.store.page.shapes[1].votes))
+    ok(afterCast === JSON.stringify({ 'future@id': 5, keep: { n: 2 }, other: 40, [me2]: 1 }), `a dot on a note touches only your own entry; a newer build's entries are kept as they were (${afterCast})`)
+    await g.p.keyboard.down('Shift'); await g.p.mouse.click(mf.x, mf.y); await g.p.keyboard.up('Shift'); await frames(g.p)
+    const html = await g.p.evaluate(() => window.bento.file())
+    const kept = join(dir, 'votes.bento.html')
+    writeFileSync(kept, html)
+    await g.ctx.close()
+    const r = await fresh(pathToFileURL(kept).href)
+    const reopened = await r.p.evaluate(() => JSON.stringify(window.bento.store.page.shapes.map((s) => s.votes ?? null)))
+    ok(reopened === JSON.stringify([{ [me2]: 1 }, { 'future@id': 5, keep: { n: 2 }, other: 40 }]), `saved and opened again, every vote is there (${reopened})`)
+    // turned notes clustered: a gap apart on screen, by what they cover
+    await r.p.evaluate(() => {
+      const d = JSON.parse(window.bento.serialize())
+      const st = (id, x, rot) => ({ id, kind: 'sticky', x, y: 0, w: 200, h: 200, text: id, ...(rot ? { rot } : {}) })
+      d.pages = [{ id: 'p-1', name: 'Turned', shapes: [st('t1', 0, 45), st('t2', 400, 45), st('t3', 800, 0), st('t4', 1200, 30)] }]
+      window.bento.loadDoc(JSON.stringify(d))
+      window.bento.workshop.cluster(false)
+    })
+    await frames(r.p); await frames(r.p)
+    const tr = await r.p.evaluate(() => Object.fromEntries(['t1', 't2', 't3', 't4'].map((id) => {
+      const n = [...document.querySelectorAll('.d-world .d-item')].find((x) => x.dataset.id === id)
+      const b = n.getBoundingClientRect()
+      return [id, { l: b.left, t: b.top, r: b.right, b: b.bottom }]
+    })))
+    const tids = Object.keys(tr)
+    const tHits = tids.flatMap((a, i) => tids.slice(i + 1).filter((b) => tr[a].l < tr[b].r && tr[b].l < tr[a].r && tr[a].t < tr[b].b && tr[b].t < tr[a].b).map((b) => `${a}/${b}`))
+    ok(tHits.length === 0, `clustered turned notes do not overlap on screen (${JSON.stringify(tHits)})`)
+    ok(r.requests.length === 0 && r.errors.length === 0, `no request and no page error (${JSON.stringify([r.requests, r.errors])})`)
+    await r.ctx.close()
   })()
 } finally {
   await browser.close()

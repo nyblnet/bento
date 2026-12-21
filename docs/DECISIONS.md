@@ -18725,3 +18725,26 @@ addition and two parts are choices a parallel branch could contradict.
   the whole row moves down, never sideways, until it covers no shape that is
   not moving (frames excepted); optional frames named after the colour, put
   behind everything. Locked notes stay. One undo step.
+
+## 2026-12-21 — bento/draw: a vote writes only its own entry; a dot is a click (amends the entry above)
+
+**Context.** Adversarial review of `claude/draw-workshop` before its PR.
+
+- **Supersedes "casting a vote rewrites that one item's map cleaned".** A vote
+  or take-back now writes ONLY the caster's own key in `votes`; every other
+  key is kept exactly as the file has it, including entries this build does
+  not count (an id outside `^[A-Za-z0-9_-]{1,40}$`, a count over 20, a
+  non-number a newer build might store) and voters past the 500 summed for
+  the badge. Rewriting the whole map cleaned silently deleted a colleague's or
+  a newer build's data the first time anyone voted on that note, which breaks
+  format additivity (PLATFORM.md); it is also the per-key write a sync merge
+  needs. Keys stay sorted; only `__proto__`/`constructor`/`prototype` keys are
+  dropped (no build writes them). A voter's own budget reads their own entry
+  directly (`votesBy`), so it is never hidden by the 500-voter cap.
+- **A dot is a click, not a press.** While voting, a press on a shape goes on
+  to the canvas as a pan; the dot is cast on release only if one pointer went
+  down and it travelled at most 6 screen px. A drag over a board of notes
+  pans and a pinch zooms, neither casts a dot (before, the press itself
+  voted, so a pinch over notes spent two dots and a drag could not pan).
+- **Cluster lays notes out by their turned bounds** (`shapeBounds`), so a
+  turned note never overlaps its neighbour; unturned layouts are unchanged.

@@ -11,8 +11,9 @@
 //      fractional, stringly-typed, prototype-named and wrongly-shaped values
 //      do not. A file listing thousands of voters costs a bounded sum.
 //   2. CASTING keeps to the budget (the fourth of three dots is refused),
-//      takes back only the voter's own dots, writes a cleaned map, and
-//      clearing removes the key. The file is not rewritten on load.
+//      takes back only the voter's own dots, writes ONLY the voter's own
+//      entry (every other entry, even one this build cannot count, is kept as
+//      the file has it), and clearing removes the key. The file is not rewritten on load.
 //   3. THE TALLY is deterministic: most dots first, a tie in reading order,
 //      shared ranks; the same whatever the array order.
 //   4. THE TIMER: durations people type, the clock text, and the state
@@ -23,7 +24,7 @@
 //   6. THE BADGE (svg.ts) writes numbers only, and an export leaves votes
 //      out unless asked.
 
-import { parseDoc, emptyDoc, frameMembers, isShape, duplicateItems } from '../draw/src/model.ts';
+import { parseDoc, emptyDoc, frameMembers, isShape, duplicateItems, shapeBounds } from '../draw/src/model.ts';
 import type { Page, Shape, Item } from '../draw/src/model.ts';
 import {
   MAX_DOTS, MAX_VOTERS, cleanCount, votesOf, voteTotal, votesBy, castVote, retractVote, clearVotes, dotsUsed,
@@ -83,10 +84,27 @@ console.log('\n2. casting keeps to the budget');
   ok(castVote(page, 'b', 'half', 0.5) === 'ok' && castVote(page, 'b', 'half', 0.5) === 'none-left', 'a budget under one is one');
   ok(castVote(page, 'b', 'big', 1e9) === 'ok' && dotsUsed(page, 'big') === 1, `a budget over ${MAX_DOTS} is ${MAX_DOTS}`);
 
-  // a hostile map is cleaned when a vote is written into it; other voters' valid dots are kept
-  const dirty = pageOf([sticky('h', 0, 0, { votes: JSON.parse('{"__proto__":9,"them":2,"neg":-4,"str":"5","huge":1e9}') })]);
+  // A vote writes ONLY the voter's own entry: every other entry stays exactly
+  // as the file has it, even one this build does not count (a newer build's
+  // id or count, or plain junk), so casting a dot never loses anyone else's
+  // data. Keys come out sorted; a prototype-named key, which no build writes,
+  // is the one thing left out.
+  const dirty = pageOf([sticky('h', 0, 0, { votes: JSON.parse('{"__proto__":9,"them":2,"neg":-4,"str":"5","huge":1e9,"future@id":3,"obj":{"n":2}}') })]);
   castVote(dirty, 'h', 'me', 3);
-  ok(JSON.stringify(dirty.shapes[0].votes) === JSON.stringify({ huge: MAX_DOTS, me: 1, them: 2 }), `a vote writes the map back cleaned, sorted by id (${JSON.stringify(dirty.shapes[0].votes)})`);
+  ok(JSON.stringify(dirty.shapes[0].votes) === JSON.stringify({ 'future@id': 3, huge: 1e9, me: 1, neg: -4, obj: { n: 2 }, str: '5', them: 2 }) && Object.getPrototypeOf(dirty.shapes[0].votes) === Object.prototype,
+    `a vote writes only its own entry, sorted by id; every other entry is kept as it was (${JSON.stringify(dirty.shapes[0].votes)})`);
+  ok(voteTotal(dirty.shapes[0]) === MAX_DOTS + 2 + 1, `what is kept still counts only as a vote can (${voteTotal(dirty.shapes[0])})`);
+  ok(retractVote(dirty, 'h', 'me') && JSON.stringify(dirty.shapes[0].votes) === JSON.stringify({ 'future@id': 3, huge: 1e9, neg: -4, obj: { n: 2 }, str: '5', them: 2 }),
+    'taking it back removes only that entry, and leaves the rest of the map');
+  const lone = pageOf([sticky('l', 0, 0, { votes: { me: 40 } })]);
+  ok(retractVote(lone, 'l', 'me') && eq(lone.shapes[0].votes, { me: 19 }), `an own entry over ${MAX_DOTS} counts as ${MAX_DOTS}, and one is taken from that`);
+  // a voter whose id sorts past the first MAX_VOTERS still has every dot of theirs counted against their budget
+  const crowd: Record<string, number> = {};
+  for (let i = 0; i < MAX_VOTERS; i++) crowd[`a${String(i).padStart(4, '0')}`] = 1;
+  const busy = pageOf([sticky('c', 0, 0, { votes: crowd }), sticky('d', 300, 0)]);
+  const late = [castVote(busy, 'c', 'zz', 2), castVote(busy, 'c', 'zz', 2), castVote(busy, 'd', 'zz', 2)];
+  ok(eq(late, ['ok', 'ok', 'none-left']) && dotsUsed(busy, 'zz') === 2 && Object.keys(busy.shapes[0].votes as object).length === MAX_VOTERS + 1,
+    `a voter past the first ${MAX_VOTERS} on a note keeps to their budget (${late}), and no one's entry is dropped`);
 
   const dup = pageOf([sticky('d', 0, 0, { votes: { me: 2 }, fill: '#B5D8FF' })]);
   const [copy] = duplicateItems(dup, new Set(['d']), 10, 10);
@@ -245,6 +263,18 @@ console.log('\n5. clustering by colour');
   const framed = pageOf([{ id: 'f', kind: 'frame', x: 0, y: 0, w: 1000, h: 400 } as Shape, ...notes]);
   ok(eq(clusterable(framed, new Set(['f'])).map((s) => s.id).sort(), ['b1', 'g1', 'y1', 'y2', 'y4']), 'a selected frame brings the notes inside it');
   ok(planClusters([notes[0]], true) === null && planClusters([], false) === null, 'fewer than two notes: no plan');
+  // turned notes are laid out by what they cover: a note at 45 degrees takes
+  // 1.4 times its width, and must not overlap its neighbour
+  const turned = [sticky('t1', 0, 0, { rot: 45 }), sticky('t2', 400, 0, { rot: 45 }), sticky('t3', 800, 0), sticky('t4', 1200, 0, { rot: 30 })];
+  const tp = pageOf(turned.map((x) => ({ ...x })));
+  applyClusters(tp, planClusters(clusterable(tp, null), false)!);
+  const tb = (tp.shapes as Shape[]).map(shapeBounds);
+  let crossed = 0;
+  for (let i = 0; i < tb.length; i++) for (let j = i + 1; j < tb.length; j++) {
+    const a = tb[i], b = tb[j];
+    if (a.x < b.x + b.w + CLUSTER_GAP - 1 && b.x < a.x + a.w + CLUSTER_GAP - 1 && a.y < b.y + b.h + CLUSTER_GAP - 1 && b.y < a.y + a.h + CLUSTER_GAP - 1) crossed++;
+  }
+  ok(crossed === 0 && (tp.shapes as Shape[]).every((x, i) => x.rot === turned[i].rot), `turned notes are a gap apart by what they cover, and keep their turn (${JSON.stringify(tb.map((b) => [Math.round(b.x), Math.round(b.y), Math.round(b.w)]))})`);
   const bare = planClusters(picked, false)!;
   ok(bare.moves.get('y1')!.x === 68 && bare.moves.get('y1')!.y === 40 && bare.groups[0].box.x === 48, 'without frames the grid starts at the corner itself');
 }
