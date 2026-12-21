@@ -37,7 +37,7 @@ import {
 import { bucketField } from './workload.ts'
 import { isChecked, columnIdOf, valueOfColumn, initialValue } from './fieldkinds.ts'
 import { valueInput, typePicker, keepFocus } from './fieldui.ts'
-import { titleResolver, dropRelation } from './relations.ts'
+import { titleResolver, dropRelation, relationRefsTo, relCtx } from './relations.ts'
 import { relationPicker, fieldExtras, relationValueSelect } from './relationui.ts'
 import { nextSpan } from './calendar.ts'
 import {
@@ -5174,7 +5174,8 @@ export class Editor {
     const page = s.index.page.get(pageId)
     if (!page) return
     if (s.doc.pages.length <= 1) { this.notice(t('A space needs at least one page')); return }
-    const inbound = (s.index.backlinks.get(pageId) ?? []).length
+    // …and every relation that names it, which stops showing it (relations.ts)
+    const inbound = (s.index.backlinks.get(pageId) ?? []).length + relationRefsTo(s.doc, new Set([pageId]))
     const kids = s.doc.pages.filter((p) => p.parent === pageId).length
     const parts = [t('Delete “{name}”?', { name: page.title || t('Untitled') })]
     if (inbound) parts.push(t('{n} link(s) to it will stop working.', { n: inbound }))
@@ -6297,9 +6298,11 @@ export class Editor {
       host.append(toc)
     }
 
+    // one relation context for every page printed (render.ts RenderOpts.relCtx)
+    const rel = relCtx(s.doc)
     for (const page of pages) {
       host.append(renderPage(page, s.doc, {
-        editable: false, forceOpen: true, printing: true,
+        editable: false, forceOpen: true, printing: true, relCtx: rel,
         titleOf: (id) => s.index.page.get(id)?.title,
         allowRemote: (src) => this.allowedRemote.has(src),
       }))

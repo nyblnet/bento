@@ -178,6 +178,26 @@ export function linkedFrom(ctx: RelCtx, pageId: string, rel: string): Page[] {
   return inverseIndex(ctx, rel).get(pageId) ?? []
 }
 
+/**
+ * How many relation values, on pages that are NOT in `gone`, name a page that
+ * is — what deleting those pages does to relations. A delete keeps the ids
+ * (see the header), but they stop showing, so the confirmation and
+ * `removePage`'s `links` count them with the inline links that go dead.
+ */
+export function relationRefsTo(doc: SpacesDoc, gone: ReadonlySet<string>): number {
+  const rels = relationFields(doc)
+  if (!rels.length || !gone.size) return 0
+  let n = 0
+  for (const p of doc.pages) {
+    if (!p || gone.has(p.id)) continue
+    const values = valuesOf(p)
+    for (const f of rels) {
+      for (const id of relIds(values.get(f.key))) if (gone.has(id)) n++
+    }
+  }
+  return n
+}
+
 /** What the target pages call the way back. */
 export function backLabel(f: FieldSpec): string {
   const own = typeof f.back === 'string' ? f.back.trim() : ''

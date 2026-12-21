@@ -586,7 +586,7 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
     propMd: (b: Block) => {
       const f = fieldByKey(store.doc, String((b as { key?: unknown }).key ?? ''))
       if (f?.vt !== 'relation') return undefined
-      return [`**${f.label}:** ${relationMd(rctx, (b as { value?: unknown }).value)}`]
+      return [`**${String(f.label ?? f.key)}:** ${relationMd(rctx, (b as { value?: unknown }).value)}`]
     },
     // THE SAME converter every other block's text goes through, handed to the
     // one type whose text is not a single string. A table with its own inline

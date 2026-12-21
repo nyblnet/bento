@@ -267,8 +267,13 @@ export function relationPicker(host: PickerHost): { el: HTMLElement; focus: () =
     // Backspace in an empty search takes the LAST page off — the tag-input
     // gesture, and the only keyboard path to a removal that is not a Tab trip
     else if (e.key === 'Backspace' && !input.value) {
+      // the last page SHOWN, not the last id: an id whose page was deleted is
+      // drawn nowhere, and taking it off would be a keypress (and an undo
+      // step) that visibly does nothing
       const now = ids()
-      if (now.length) { e.preventDefault(); write(now.slice(0, -1)) }
+      const live = pagesOf(relCtx(host.doc()), now)
+      const last = live[live.length - 1]
+      if (last) { e.preventDefault(); write(now.filter((id) => id !== last.id)) }
     }
   })
   paint()

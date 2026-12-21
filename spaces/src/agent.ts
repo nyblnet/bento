@@ -43,7 +43,7 @@ import {
 } from './fields.ts'
 import { coerceValue, hrefOf, isLinkType, isChecked, initialValue, relIds } from './fieldkinds.ts'
 import {
-  relCtx, danglingIds, outOfScope, rollupSpecOf, relationField, titleResolver, titleIn, type RelCtx,
+  relCtx, danglingIds, outOfScope, rollupSpecOf, relationField, titleResolver, titleIn, relationRefsTo, type RelCtx,
 } from './relations.ts'
 
 // ---------------------------------------------------------------------------
@@ -1366,6 +1366,8 @@ export function planRemovePage(doc: SpacesDoc, id: string, opts: RemovePageOpts 
   for (const gone of doomed) {
     for (const ref of ix.backlinks.get(gone) ?? []) if (!doomed.has(ref.pageId)) links++
   }
+  // a relation naming a removed page stops showing it too (relations.ts)
+  links += relationRefsTo(doc, doomed)
 
   return {
     ok: true, removed: [...doomed], rehomed: rehome.length, links,

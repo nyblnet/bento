@@ -49,6 +49,14 @@ import { renderChartBlock } from './charts.ts'
 export interface RenderOpts {
   /** editable per-block hosts (the editor); false for reader/print */
   editable?: boolean
+  /**
+   * One relation context (relations.ts) shared by a caller that renders MANY
+   * pages of one unchanging document — printing the space. Each page's
+   * worked-out lines (the way back, rollups) otherwise rebuild it, which makes
+   * printing N pages cost N whole-document walks. Omit it everywhere else: a
+   * context is a snapshot, and the editor's document changes between renders.
+   */
+  relCtx?: RelCtx
   /** resolve a page id to its title, for link chips and pagelink blocks */
   titleOf?: (pageId: string) => string | undefined
   /**
@@ -166,7 +174,7 @@ export function renderBlocks(page: Page, doc: SpacesDoc, opts: RenderOpts = {}):
   // strip, after every stored value, and the strip exists for them even on a
   // page that stores none: a project nobody has given a property still lists
   // the tasks that name it.
-  const computed = computedRows(page, doc)
+  const computed = computedRows(page, doc, opts.relCtx ?? relCtx(doc))
   if (head > 0 || computed.length) {
     strip = document.createElement('div')
     strip.className = 'sp-props'

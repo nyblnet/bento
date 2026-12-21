@@ -23,6 +23,7 @@ import { esc } from './sanitize.ts'
 import { isPageRef } from './embed.ts'
 import { allNotes, mergeNotes, renameRefs } from './footnotes.ts'
 import { projectForCopy } from '../../kernel/src/docfields.ts'
+import { relIds } from './fieldkinds.ts'
 import { SPACES_FIELDS } from './docclass.ts'
 
 /** An `<a href="#p/…">` in a block, however many attributes it carries. */
@@ -43,6 +44,51 @@ const PAGE_LINK = /<a\s([^>]*?)href="#p\/([^"]*)"([^>]*)>([\s\S]*?)<\/a>/g
 function literalLink(name: string, label: string): string {
   const shown = esc(name)
   return label === shown || !label ? `[[${shown}]]` : `[[${shown}|${label}]]`
+}
+
+/**
+ * The keys of a document's RELATION fields — whose prop values are page ids
+ * (relations.ts). Read off the raw schema: this module stays free of fields.ts.
+ */
+function relationKeys(doc: SpacesDoc): Set<string> {
+  const out = new Set<string>()
+  const fields = (doc as { fields?: unknown }).fields
+  if (Array.isArray(fields)) {
+    for (const f of fields) {
+      if (f && typeof f === 'object' && (f as { vt?: unknown }).vt === 'relation' && typeof (f as { key?: unknown }).key === 'string') {
+        out.add((f as { key: string }).key)
+      }
+    }
+  }
+  return out
+}
+
+/**
+ * A RELATION VALUE IS A LIST OF PAGE REFERENCES, and follows the pages exactly
+ * as a link does: an id that travelled takes its new name, and one that did
+ * not is DROPPED — the same reason a link to it becomes text: left in, it
+ * names nothing here, or, after a graft, a STRANGER page that happens to hold
+ * that id. The block's readable html still names every page by title, so
+ * nothing the author can read is lost. Returns how many ids changed and how
+ * many were dropped; leaves a value it cannot read as ids alone.
+ */
+function remapRelation(
+  b: Block, keys: Set<string>, map: (id: string) => string | null,
+): { changed: number; cut: number } {
+  if (b.type !== 'prop' || !keys.has(String((b as { key?: unknown }).key ?? ''))) return { changed: 0, cut: 0 }
+  const raw = (b as { value?: unknown }).value
+  if (!Array.isArray(raw) && typeof raw !== 'string') return { changed: 0, cut: 0 }
+  let changed = 0
+  let cut = 0
+  const next: string[] = []
+  for (const id of relIds(raw)) {
+    const to = map(id)
+    if (to === null) { cut++; continue }
+    if (to !== id) changed++
+    if (!next.includes(to)) next.push(to)
+  }
+  if (changed || cut) (b as { value?: unknown }).value = next
+  return { changed, cut }
 }
 
 /**
@@ -178,6 +224,7 @@ export function extractSpace(
   let unlinked = 0
   const target = (id: string): { id: string } | { text: string } =>
     inSet.has(id) ? { id } : { text: titleOf.get(id) ?? id }
+  const rels = relationKeys(doc)
 
   for (const p of pages) {
     // A DESIGN INHERITED FROM A PAGE THAT DOES NOT TRAVEL is pinned on the page
@@ -203,6 +250,7 @@ export function extractSpace(
         b.html = r.html
         unlinked += r.cut
       }
+      unlinked += remapRelation(b, rels, (id) => (inSet.has(id) ? id : null)).cut
       if (isPageRef(b) && !inSet.has(String(b.page))) {
         // a pagelink IS its target; with the target gone there is no block left
         // to be, so it becomes the same honest text an inline link becomes.
@@ -384,6 +432,8 @@ export function planGraft(
     if (!arrived.has(id)) return { text: titleOf.get(id) ?? id }
     return { id: idMap.get(id) ?? id }
   }
+  // the relations the ARRIVING space declares: their values are its page ids
+  const rels = relationKeys(incoming)
   for (const p of pages) {
     for (const b of p.blocks) {
       if (b.html) {
@@ -392,6 +442,9 @@ export function planGraft(
         dropped += r.cut
         relinked += r.changed
       }
+      const rr = remapRelation(b, rels, (id) => (arrived.has(id) ? (idMap.get(id) ?? id) : null))
+      dropped += rr.cut
+      relinked += rr.changed
       // Both kinds of page reference, by the one predicate — an embed grafted
       // into another space that kept pointing at the ORIGINAL space's page id
       // would render "that page is not here" in a document where the page
