@@ -33,6 +33,7 @@ import { t } from './i18n.ts'
 import { buildTagIndex, pageHasTag } from './tags.ts'
 import { passesClauses, clauseCount, type Clause } from './query.ts'
 import { isChecked, checkWord, columnIdOf } from './fieldkinds.ts'
+import { valueField } from './formula.ts'
 
 /** What a field holds. Deliberately few: every one costs an editor and a
  *  permanent commitment, and a tracker needs exactly these.
@@ -42,6 +43,8 @@ import { isChecked, checkWord, columnIdOf } from './fieldkinds.ts'
  *  with each, are written down in fieldkinds.ts. */
 export type FieldType = 'select' | 'person' | 'number' | 'date' | 'text' | 'labels'
   | 'checkbox' | 'url' | 'email' | 'phone'
+  // COMPUTED, never stored on a page: formula.ts, docs/DECISIONS.md 2026-12-21
+  | 'formula'
 
 /**
  * What each type is called to somebody choosing one. Keys are the model's
@@ -69,13 +72,14 @@ export function fieldTypeLabel(vt: FieldType): string {
     case 'url': return t('URL')
     case 'email': return t('Email')
     case 'phone': return t('Phone')
+    case 'formula': return t('Formula')
     default: return t('Text')
   }
 }
 
 /** The types a new field can be, in the order the picker offers them. */
 export const FIELD_TYPES: FieldType[] = [
-  'text', 'select', 'number', 'date', 'person', 'labels', 'checkbox', 'url', 'email', 'phone',
+  'text', 'select', 'number', 'date', 'person', 'labels', 'checkbox', 'url', 'email', 'phone', 'formula',
 ]
 
 export interface FieldOption {
@@ -101,6 +105,8 @@ export interface FieldSpec {
   options?: FieldOption[]
   /** shown on a new issue when nothing is chosen */
   def?: string
+  /** a `formula` field's expression, as typed (formula.ts) */
+  formula?: string
 }
 
 /**
@@ -284,10 +290,13 @@ export interface ViewFilter {
   where?: Clause[]
   /** the `where` list is ORed rather than ANDed. Reaches no other key. */
   any?: boolean
+  /** conditions on FORMULA fields, read as part of `where` (query.ts
+   *  storeClauses says why they are kept apart) */
+  computed?: Clause[]
 }
 
 /** Filter keys this build can evaluate. */
-const FILTER_KEYS = new Set(['is', 'open', 'where', 'any'])
+const FILTER_KEYS = new Set(['is', 'open', 'where', 'any', 'computed'])
 
 /**
  * Filter keys from a NEWER build.
@@ -441,7 +450,8 @@ function rank(f: FieldSpec | undefined, v: unknown): Rank {
 export function sortRows(doc: SpacesDoc, rows: IssueRow[], sort: unknown): IssueRow[] {
   const keys: Array<{ f: FieldSpec; dir?: 'asc' | 'desc' }> = []
   for (const s of Array.isArray(sort) ? sort : []) {
-    const f = fieldByKey(doc, String((s as ViewSort)?.key ?? ''))
+    // a formula sorts as what it RETURNS — numbers numerically, dates in order
+    const f = valueField(fieldsOf(doc), fieldByKey(doc, String((s as ViewSort)?.key ?? '')))
     // a key this build does not know is skipped, never guessed at — the view
     // then shows the order it had, which is the honest fallback
     if (f) keys.push({ f, dir: (s as ViewSort)?.dir })
