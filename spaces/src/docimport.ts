@@ -242,9 +242,11 @@ function googleDocs(doc: Document, stats: ReadStats): void {
     if (host && host.tagName === 'LI') host.append(el)
     open.push({ level, list: el })
   }
-  // Title and Subtitle are paragraphs with a class
+  // Title and Subtitle are paragraphs with a class: an h1 and an h2, and
+  // the page's title below when the Title opens the document
   for (const p of [...body.querySelectorAll('p.title, p.subtitle')]) {
     const hx = doc.createElement(p.classList.contains('title') ? 'h1' : 'h2')
+    if (p.classList.contains('title')) hx.setAttribute('data-bento-title', '')
     hx.append(...p.childNodes)
     p.replaceWith(hx)
   }
@@ -268,10 +270,10 @@ function fromWebPage(text: string, resolve: (src: string) => Picture | null): Re
   // LibreOffice's page header and footer: a page number is not content
   for (const el of [...doc.body.querySelectorAll('div[title="header"], div[title="footer"], [style*="mso-element:header"], [style*="mso-element:footer"]')]) el.remove()
   let title = (doc.querySelector('title')?.textContent ?? '').replace(/\s+/g, ' ').trim()
-  // a Title that opens the page is the page's title (Google Docs' `p.title`
-  // became an h1 above; Word's is MsoTitle)
-  const firstEl = [...doc.body.querySelectorAll('h1, p, h2, ul, ol, table')].find((e) => (e.textContent ?? '').trim())
-  if (firstEl && (firstEl.matches('.MsoTitle') || (google && firstEl.tagName === 'H1' && !doc.body.querySelectorAll('h1')[1]))) {
+  // a Title-styled paragraph that opens the page is the page's title
+  // (Word's MsoTitle; Google Docs' p.title, marked before it became an h1)
+  const firstEl = [...doc.body.querySelectorAll('h1, h2, h3, p, ul, ol, table, pre, blockquote')].find((e) => (e.textContent ?? '').trim())
+  if (firstEl && (firstEl.matches('.MsoTitle') || firstEl.hasAttribute('data-bento-title'))) {
     title = (firstEl.textContent ?? '').replace(/\s+/g, ' ').trim()
     firstEl.remove()
   }
@@ -451,6 +453,7 @@ export async function importDocuments(host: DocImportHost, picked: PickedDoc[], 
     // THE security gate, run once over every block, as every import does
     for (const b of bl) {
       if (b.html) b.html = sanitizeInline(b.html)
+      if (typeof b.caption === 'string') b.caption = sanitizeInline(b.caption)
       if (b.type === 'table') { const tb = tableOf(b); writeTable(b, { ...tb, rows: tb.rows.map((r) => r.map((c) => sanitizeInline(c))) }) }
     }
     for (const [label, html] of Object.entries(one.pasted.footnotes ?? {})) one.pasted.footnotes![label] = sanitizeInline(html)

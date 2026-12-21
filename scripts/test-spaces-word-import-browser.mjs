@@ -341,6 +341,14 @@ try {
     await closeReport()
   })
 
+  await section('a document title wins over its one heading', async () => {
+    await drop([{ name: 'export.html', type: 'text/html', data: te.encode('<html><head><title>Doc name</title></head><body class="c1 doc-content"><h1>Only heading</h1><p>Body text</p></body></html>') }])
+    await report().waitFor()
+    const pg = await pageNamed('Doc name')
+    eq(pg?.blocks.map((b) => [b.type, b.html]), [['h1', 'Only heading'], ['p', 'Body text']], 'titled by <title>; the opening heading stays content')
+    await closeReport()
+  })
+
   await section('LibreOffice and pandoc html, with its picture dropped beside it', async () => {
     await drop([{ name: 'minutes.html', type: 'text/html', data: te.encode(LO_HTML) }, { name: 'pic.png', type: 'image/png', data: png(40, 30, [90, 90, 90]) }])
     await report().waitFor()
