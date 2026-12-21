@@ -242,13 +242,17 @@ export class Canvas {
 
   /** Where a `w` × `h` group that is added without a place lands (its
    *  centre, on the page): under the pointer when it moved over the canvas
-   *  lately, else the free spot nearest the middle of the view (place.ts). */
+   *  lately, else the free spot nearest the middle of the view and wholly
+   *  in it, else the middle (place.ts). */
   placeFor(w: number, h: number): Pt {
     const p = this.pointer
     const r = this.root.getBoundingClientRect()
     if (p && performance.now() - p.t < POINTER_FRESH_MS && p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom) return this.toPage(p.x, p.y)
     const v = this.viewBox()
-    return freeSpot({ x: v.x + v.w / 2, y: v.y + v.h / 2 }, w, h, (b) => this.shapesNear(b).some((s) => overlaps(shapeBounds(s), b)))
+    // a spot off screen is no spot: the reader would see nothing arrive, so
+    // only spots wholly in view count, and with none the middle is used
+    const out = (b: Box): boolean => b.x < v.x || b.y < v.y || b.x + b.w > v.x + v.w || b.y + b.h > v.y + v.h
+    return freeSpot({ x: v.x + v.w / 2, y: v.y + v.h / 2 }, w, h, (b) => out(b) || this.shapesNear(b).some((s) => overlaps(shapeBounds(s), b)))
   }
 
   /** "Fit the page" on a phone may need to go further out than zooming does. */

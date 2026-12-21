@@ -116,8 +116,9 @@ The first slice: one person, one file, diagrams and a whiteboard.
   managers. A save leaves out pictures nothing uses. Dropping a draw.io file
   on the canvas imports it. Whatever is pasted (a picture, lines of text,
   copied items) lands under the pointer when it is over the canvas, and
-  otherwise on the free spot nearest the middle of the view, never on top
-  of the drawing. A picture's style bar offers its outline, not a fill, and
+  otherwise on the free spot in view nearest its middle, never on top of
+  the drawing (and in the middle when the view has no room, never off
+  screen). A picture's style bar offers its outline, not a fill, and
   text styles only once it has a caption.
 - **Not in this version.** No live collaboration, and no importer but
   draw.io's.

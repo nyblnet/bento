@@ -10,7 +10,9 @@
 //     lately: the reader pointed at the spot (Canvas.placeFor).
 //   - Otherwise near the middle of the view, but never ON the drawing: the
 //     free spot nearest the middle, found here. Pasting a screenshot must not
-//     bury the diagram under it.
+//     bury the diagram under it. The canvas counts a spot outside the view as
+//     taken (an addition nobody sees arrive is lost), so with no room in view
+//     it lands in the middle, as before.
 //   - DETERMINISTIC. The same drawing and view give the same spot: the
 //     candidates are a fixed grid around the middle, tried nearest first, ties
 //     broken by a fixed turn order, never by chance or timing.
@@ -46,10 +48,12 @@ function order(rings: number): Array<[number, number]> {
  * When nothing within reach is clear, `centre`.
  */
 export function freeSpot(centre: Pt, w: number, h: number, taken: (b: Box) => boolean, opts: { rings?: number; margin?: number } = {}): Pt {
-  const rings = opts.rings ?? 16
+  const rings = opts.rings ?? 24
   const margin = opts.margin ?? 16
   const sw = Number.isFinite(w) && w > 0 ? w : 1, sh = Number.isFinite(h) && h > 0 ? h : 1
-  const step = Math.max(20, Math.ceil(Math.max(sw, sh) / 2 / 20) * 20)
+  // a quarter of the larger side: fine enough to find the gap beside a
+  // diagram in a bounded view (half the size stepped over it)
+  const step = Math.max(20, Math.ceil(Math.max(sw, sh) / 4 / 20) * 20)
   for (const [i, j] of order(rings)) {
     const c = { x: centre.x + i * step, y: centre.y + j * step }
     const box = { x: c.x - sw / 2 - margin, y: c.y - sh / 2 - margin, w: sw + margin * 2, h: sh + margin * 2 }

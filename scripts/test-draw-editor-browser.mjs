@@ -85,7 +85,8 @@
 //      over 1 MB is kept byte for byte, still moving. A paste lands under
 //      the pointer after a click on empty paper; with the pointer away and
 //      the middle of the view taken, on the nearest free spot in view, the
-//      same spot each time (pasted text too), never over the drawing. A
+//      same spot each time (pasted text too), never over the drawing, and
+//      with no room in view in the middle, never off screen. A
 //      picture's bar offers no fill, and no text without a caption; a fill
 //      picked beside a shape does not reach the picture.
 //
@@ -152,7 +153,8 @@
 //      write the href without safeImageHref; adopt every asset of a clip
 //      (no `wanted`); leave out the `settle` (canvas.cancelDrag) passed to
 //      insertImages. In canvas.ts, index a picture's caption below it,
-//      unturned; forget the pointer (placeFor) or skip freeSpot. In
+//      unturned; forget the pointer (placeFor), skip freeSpot, or let it
+//      pick a spot outside the view. In
 //      imagein.ts, re-encode a moving picture over 1 MB. In main.ts, offer
 //      Fill or the text buttons for a picture alone.
 import { execFileSync } from 'node:child_process'
@@ -2239,6 +2241,25 @@ try {
       await frames(p)
       const filled = await p.evaluate(([pid, did]) => { const g = (id) => window.bento.store.page.shapes.find((s) => s.id === id); return { pic: g(pid).fill, dg: g(did).fill } }, [lastPic, diagram])
       ok(mixed.fill && filled.pic === fillWas && typeof filled.dg === 'string', `a fill picked with a shape beside it colours the shape, never the picture (${JSON.stringify({ mixed, filled })})`)
+
+      // no room in view (a band fills it top to bottom), the pointer away: the paste lands
+      // in view (the middle), never on the free spot just off screen nobody sees
+      await p.mouse.move(bar.x, bar.y)
+      await p.mouse.move(bar.x + 1, bar.y)
+      await p.evaluate(() => {
+        const S = window.bento.store
+        S.change(() => { S.page.shapes = [{ id: 'wall', kind: 'process', x: -3000, y: -480, w: 6000, h: 960, text: 'wall' }] })
+        window.bento.select([])
+        window.bento.canvas.setCamera({ x: -720, y: -420, z: 1 })
+      })
+      await frames(p)
+      await paste(p, [], 'seen')
+      await frames(p)
+      const seen = await p.evaluate(() => window.bento.store.page.shapes.find((s) => s.kind === 'sticky' && s.text === 'seen')?.id)
+      const sb = seen ? await boxOn(seen) : null
+      const view2 = await p.evaluate(() => window.bento.canvas.root.getBoundingClientRect().toJSON())
+      ok(sb && sb.x >= view2.x && sb.x + sb.w <= view2.right && sb.y >= view2.y && sb.y + sb.h <= view2.bottom,
+        `with no free spot in view, a paste lands in view, not off screen (${JSON.stringify({ sb, view2 })})`)
     }
 
     ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)

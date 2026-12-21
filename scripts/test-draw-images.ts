@@ -27,7 +27,8 @@
 //      turns with its picture.
 //   7. PLACEMENT. Something added without a place lands on the middle of the
 //      view when that is clear, else on the nearest clear spot (with a
-//      margin), the same one every time; never on the drawing.
+//      margin), the same one every time; never on the drawing. Its grid is
+//      fine enough to find the gap beside a diagram in a bounded view.
 //   Also: a moving picture (GIF, animated PNG or WebP) is told from a still
 //   one, and a clip of any number of pictures brings exactly those its items
 //   name.
@@ -38,7 +39,8 @@
 // make lockAspect return the free box; have mayMove answer false; let
 // adoptAssets ignore `wanted`, or cap how many it looks at; leave the
 // rotation out of captionBounds; have freeSpot return the middle always, or
-// try its spots in an order that is not nearest first.
+// try its spots in an order that is not nearest first, or step by half the
+// size (too coarse for a bounded view).
 
 import { createHash, randomBytes } from 'node:crypto'
 import { crc32, deflateSync } from 'node:zlib'
@@ -326,6 +328,14 @@ H('7. where an addition lands (place.ts)')
   ok(all.x === 5 && all.y === 5, 'with no room anywhere within reach, the middle')
   const odd = freeSpot({ x: 0, y: 0 }, Number.NaN, 0, taken)
   ok(Number.isFinite(odd.x) && Number.isFinite(odd.y), `a size that is not a number still gives a finite spot (${JSON.stringify(odd)})`)
+  // a bounded view (the canvas counts a spot off screen as taken): the gap
+  // beside a diagram in a 1440 x 855 view is found for a 360 x 360 group
+  const view = { x: -720, y: -420, w: 1440, h: 855 }
+  const inner = [{ x: -250, y: -150, w: 500, h: 300 }]
+  const out = (b: { x: number; y: number; w: number; h: number }): boolean => b.x < view.x || b.y < view.y || b.x + b.w > view.x + view.w || b.y + b.h > view.y + view.h
+  const gap = freeSpot({ x: 0, y: 7 }, 360, 360, (b) => out(b) || inner.some((s) => overlaps(s, b)))
+  const gb = { x: gap.x - 196, y: gap.y - 196, w: 392, h: 392 }
+  ok(!out(gb) && !inner.some((s) => overlaps(s, gb)), `in a bounded view the gap beside the diagram is found, not missed for the middle (${JSON.stringify(gap)})`)
   ok(!overlaps({ x: 0, y: 0, w: 10, h: 10 }, { x: 10, y: 0, w: 10, h: 10 }) && overlaps({ x: 0, y: 0, w: 10, h: 10 }, { x: 9, y: 9, w: 10, h: 10 }), 'boxes that only touch do not overlap; ones that share area do')
   ok(POINTER_FRESH_MS >= 10_000, 'the pointer counts for a while after it last moved')
 }

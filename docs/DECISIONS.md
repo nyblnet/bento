@@ -18715,7 +18715,8 @@ Guarded by `scripts/test-draw-images.ts` and section Z of
   chosen from a file land through `Canvas.placeFor(w, h)`: under the pointer
   when it moved over the canvas within the last minute (cleared when it
   leaves the canvas), else on the free spot nearest the middle of the view
-  (`draw/src/place.ts freeSpot`, asking the spatial index, a 16 px margin,
+  that lies wholly in view, and in the middle when there is none (never off
+  screen, where the reader would see nothing arrive) (`draw/src/place.ts freeSpot`, asking the spatial index, a 16 px margin,
   nearest first in a fixed turn order: deterministic). A drop still lands
   where it falls. Features that add things (templates, Mermaid import, ink,
   quick-connect) should call `placeFor` rather than the view's middle, so
