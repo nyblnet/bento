@@ -18677,3 +18677,15 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/form: a form from a template is a new, plain owner file
+
+- **Owner: bento/form.** No format change: a template is an ordinary `bento/form` document built by
+  `form/src/templates.ts` with fresh ids on every call (conditions and answer keys rewritten to follow them).
+- **A new file, never the open one.** "New form from template…" writes a NEW owner file with its own docId and a
+  collection key minted the way "Duplicate as new form…" mints one. It never replaces the open document, not
+  even the fresh sample form, so nothing typed into a window is lost to a template.
+- **No password carried over.** "Duplicate as new form…" writes under the open file's password because the
+  duplicate holds that file's questions. A template holds none of them, so it is written plain
+  (`serializeFile`), under its own title as the file name, and the status line says it has no password. An
+  owner who wants one sets it in the new file.
