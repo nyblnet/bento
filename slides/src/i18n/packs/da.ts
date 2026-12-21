@@ -21,6 +21,19 @@ import type { Catalog } from '../../i18n'
 export const label = 'Dansk'
 
 export const strings: Catalog = {
+  "New from template…": "Ny fra skabelon…",
+  "New from template": "Ny fra skabelon",
+  "Use template": "Brug skabelon",
+  "Add its slides": "Tilføj dens dias",
+  "Use template replaces every slide and the theme; the deck keeps its name and live session. Add its slides puts them after this slide. ⌘Z undoes either.": "Brug skabelon erstatter alle dias og temaet; præsentationen beholder sit navn og sin livesession. Tilføj dens dias sætter dem ind efter dette dias. ⌘Z fortryder begge dele.",
+  "{n} slides": "{n} dias",
+  "Added {n} slides — ⌘Z undoes": "{n} dias tilføjet — ⌘Z fortryder",
+  "Pitch deck": "Pitch-præsentation",
+  "Project status": "Projektstatus",
+  "Lesson": "Lektion",
+  "Product launch": "Produktlancering",
+  "Research talk": "Forskningsoplæg",
+  "Retrospective": "Retrospektiv",
   "View": "Visning",
   "Current slide": "Aktuelt dias",
   "Slide thumbnails": "Diasminiaturer",

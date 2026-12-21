@@ -13,6 +13,19 @@ import type { Catalog } from '../../i18n'
 export const label = '한국어'
 
 export const strings: Catalog = {
+  "New from template…": "템플릿으로 새로 만들기…",
+  "New from template": "템플릿으로 새로 만들기",
+  "Use template": "템플릿 사용",
+  "Add its slides": "슬라이드 추가",
+  "Use template replaces every slide and the theme; the deck keeps its name and live session. Add its slides puts them after this slide. ⌘Z undoes either.": "‘템플릿 사용’은 모든 슬라이드와 테마를 바꿉니다. 프레젠테이션의 이름과 실시간 세션은 유지됩니다. ‘슬라이드 추가’는 이 슬라이드 뒤에 넣습니다. 둘 다 ⌘Z로 실행 취소할 수 있습니다.",
+  "{n} slides": "슬라이드 {n}장",
+  "Added {n} slides — ⌘Z undoes": "슬라이드 {n}장을 추가했습니다 — ⌘Z로 실행 취소",
+  "Pitch deck": "투자 피치",
+  "Project status": "프로젝트 현황",
+  "Lesson": "수업",
+  "Product launch": "제품 출시",
+  "Research talk": "연구 발표",
+  "Retrospective": "회고",
   "View": "보기",
   "Current slide": "현재 슬라이드",
   "Slide thumbnails": "슬라이드 미리보기 이미지",

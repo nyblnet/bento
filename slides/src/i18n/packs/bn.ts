@@ -32,6 +32,19 @@ import type { Catalog } from '../../i18n'
 export const label = 'বাংলা'
 
 export const strings: Catalog = {
+  "New from template…": "টেমপ্লেট থেকে নতুন…",
+  "New from template": "টেমপ্লেট থেকে নতুন",
+  "Use template": "টেমপ্লেট ব্যবহার করুন",
+  "Add its slides": "এর স্লাইডগুলো যোগ করুন",
+  "Use template replaces every slide and the theme; the deck keeps its name and live session. Add its slides puts them after this slide. ⌘Z undoes either.": "টেমপ্লেট ব্যবহার করলে সব স্লাইড ও থিম বদলে যায়; ডেকের নাম ও লাইভ সেশন একই থাকে। স্লাইডগুলো যোগ করলে সেগুলো এই স্লাইডের পরে বসে। দুটোই ⌘Z দিয়ে আনডু করা যায়।",
+  "{n} slides": "{n}টি স্লাইড",
+  "Added {n} slides — ⌘Z undoes": "{n}টি স্লাইড যোগ হয়েছে — ⌘Z দিয়ে আনডু করুন",
+  "Pitch deck": "পিচ ডেক",
+  "Project status": "প্রকল্পের অবস্থা",
+  "Lesson": "পাঠ",
+  "Product launch": "পণ্য উন্মোচন",
+  "Research talk": "গবেষণা উপস্থাপনা",
+  "Retrospective": "রেট্রোস্পেক্টিভ",
   "View": "দৃশ্য",
   "Current slide": "বর্তমান স্লাইড",
   "Slide thumbnails": "স্লাইডের থাম্বনেইল",

@@ -547,6 +547,14 @@ jobs:
         # ⌘K opens, filters, runs, closes; the keys that moved into the command
         # list still work, and not while typing in a field.
         run: node scripts/test-slides-command-palette-browser.mjs
+      - name: Deck templates in Chromium
+        if: ${{ !cancelled() }}
+        # New from template…: File, ⌘K and the New-slide picker open the
+        # gallery; Use template on every template keeps docId, title and live
+        # session, measures no overflow and undoes in one step; Add its slides
+        # lands after the current unit in the deck's colours, fits 4:3, undoes
+        # in one step; a phone gets two columns; a read-only deck offers none.
+        run: node scripts/test-slides-templates-browser.mjs
       - name: Canvas feedback in Chromium
         if: ${{ !cancelled() }}
         # The modifier line, the transform pill, morph pairing (badge, ghost,

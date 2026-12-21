@@ -4,6 +4,19 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "New from template…": "從範本新增…",
+  "New from template": "從範本新增",
+  "Use template": "使用範本",
+  "Add its slides": "加入其投影片",
+  "Use template replaces every slide and the theme; the deck keeps its name and live session. Add its slides puts them after this slide. ⌘Z undoes either.": "「使用範本」會取代所有投影片與主題；簡報的名稱與即時協作工作階段保持不變。「加入其投影片」會將它們插入目前投影片之後。兩者皆可用 ⌘Z 復原。",
+  "{n} slides": "{n} 張投影片",
+  "Added {n} slides — ⌘Z undoes": "已加入 {n} 張投影片 — ⌘Z 可復原",
+  "Pitch deck": "募資簡報",
+  "Project status": "專案進度",
+  "Lesson": "課程",
+  "Product launch": "產品發表",
+  "Research talk": "研究報告",
+  "Retrospective": "迭代回顧",
   "View": "檢視",
   "Current slide": "目前投影片",
   "Slide thumbnails": "投影片縮圖",

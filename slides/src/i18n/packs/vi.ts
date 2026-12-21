@@ -19,6 +19,19 @@ import type { Catalog } from '../../i18n'
 export const label = 'Tiếng Việt'
 
 export const strings: Catalog = {
+  "New from template…": "Tạo mới từ mẫu…",
+  "New from template": "Tạo mới từ mẫu",
+  "Use template": "Dùng mẫu",
+  "Add its slides": "Thêm các trang chiếu của mẫu",
+  "Use template replaces every slide and the theme; the deck keeps its name and live session. Add its slides puts them after this slide. ⌘Z undoes either.": "Dùng mẫu sẽ thay mọi trang chiếu và chủ đề; bản trình bày giữ nguyên tên và phiên trực tiếp. Thêm các trang chiếu của mẫu sẽ chèn chúng sau trang chiếu này. ⌘Z hoàn tác cả hai.",
+  "{n} slides": "{n} trang chiếu",
+  "Added {n} slides — ⌘Z undoes": "Đã thêm {n} trang chiếu — ⌘Z để hoàn tác",
+  "Pitch deck": "Bài gọi vốn",
+  "Project status": "Tình trạng dự án",
+  "Lesson": "Bài học",
+  "Product launch": "Ra mắt sản phẩm",
+  "Research talk": "Báo cáo nghiên cứu",
+  "Retrospective": "Họp nhìn lại",
   "View": "Hiển thị",
   "Current slide": "Trang chiếu hiện tại",
   "Slide thumbnails": "Hình thu nhỏ trang chiếu",

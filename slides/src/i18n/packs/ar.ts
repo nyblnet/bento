@@ -29,6 +29,19 @@ import type { Catalog } from '../../i18n'
 export const label = 'العربية'
 
 export const strings: Catalog = {
+  "New from template…": "جديد من قالب…",
+  "New from template": "جديد من قالب",
+  "Use template": "استخدام القالب",
+  "Add its slides": "إضافة شرائحه",
+  "Use template replaces every slide and the theme; the deck keeps its name and live session. Add its slides puts them after this slide. ⌘Z undoes either.": "«استخدام القالب» يستبدل كل الشرائح والسمة، ويحتفظ العرض التقديمي باسمه وجلسته المباشرة. «إضافة شرائحه» يضعها بعد هذه الشريحة. للتراجع عن أيٍّ منهما اضغط ⌘Z.",
+  "{n} slides": "{n} شرائح",
+  "Added {n} slides — ⌘Z undoes": "أُضيفت {n} شرائح — للتراجع اضغط ⌘Z",
+  "Pitch deck": "عرض للمستثمرين",
+  "Project status": "حالة المشروع",
+  "Lesson": "درس",
+  "Product launch": "إطلاق منتج",
+  "Research talk": "عرض بحثي",
+  "Retrospective": "مراجعة ختامية",
   "View": "عرض",
   "Current slide": "الشريحة الحالية",
   "Slide thumbnails": "الصور المصغرة للشرائح",

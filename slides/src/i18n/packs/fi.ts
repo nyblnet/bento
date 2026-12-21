@@ -26,6 +26,19 @@ import type { Catalog } from '../../i18n'
 export const label = 'Suomi'
 
 export const strings: Catalog = {
+  "New from template…": "Uusi mallipohjasta…",
+  "New from template": "Uusi mallipohjasta",
+  "Use template": "Käytä mallipohjaa",
+  "Add its slides": "Lisää sen diat",
+  "Use template replaces every slide and the theme; the deck keeps its name and live session. Add its slides puts them after this slide. ⌘Z undoes either.": "Käytä mallipohjaa korvaa kaikki diat ja teeman; esitys säilyttää nimensä ja live-istuntonsa. Lisää sen diat lisää ne tämän dian jälkeen. ⌘Z kumoaa kumman tahansa.",
+  "{n} slides": "{n} diaa",
+  "Added {n} slides — ⌘Z undoes": "{n} diaa lisätty — ⌘Z kumoaa",
+  "Pitch deck": "Sijoittajaesitys",
+  "Project status": "Projektin tilanne",
+  "Lesson": "Oppitunti",
+  "Product launch": "Tuotelanseeraus",
+  "Research talk": "Tutkimusesitelmä",
+  "Retrospective": "Retrospektiivi",
   "View": "Näkymä",
   "Current slide": "Nykyinen dia",
   "Slide thumbnails": "Diojen pikkukuvat",

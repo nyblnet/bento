@@ -19,6 +19,7 @@ import { CHART_PRESETS } from '../charts'
 import { cssColor, renderSlide, renderThumbnail } from '../render'
 import { printPages } from '../printpages'
 import { openExportImagesDialog } from './exportimages'
+import { openTemplateGallery } from './templategallery'
 import { adoptComponents, components, detach, mainsLost, makeComponent, promoteCopy, resetOverrides } from '../components'
 import { goToMain, selectedComponent } from './inspector/component'
 import { activeMode, bindToken, modesOf } from '../tokens'
@@ -1271,6 +1272,8 @@ export class Editor {
     const sep = () => into.appendChild(tag(div('ed-menu-sep')))
     // every group under a caption — all or none
     cap(t('New'))
+    // the dialog explains itself; a tooltip here would say the same twice
+    if (!this.store.readOnly) item(ICONS.catalog, t('New from template…'), '', () => this.openTemplates(), 'new-from-template')
     item(ICONS.template, t('Start from scratch…'),
       t('Replace every slide with one blank slide. Keeps the deck’s theme, name and live session — ⌘Z undoes.'),
       () => this.startFromScratch(), 'start-scratch')
@@ -2345,6 +2348,14 @@ export class Editor {
       }
       pick.appendChild(grid)
     }
+    // a whole starter deck is a bigger "new slide": its slides land at this gap
+    if (action.kind === 'insert' && !this.store.readOnly) {
+      const more = document.createElement('button')
+      more.className = 'ed-btn ed-layoutpick-more'
+      more.textContent = t('New from template…')
+      more.addEventListener('click', () => { pick.remove(); this.openTemplates(action.at) })
+      pick.appendChild(more)
+    }
     // Open beside the anchor, clamped on-screen. The bottom-of-sidebar button
     // used to open the picker upward from itself, which pushed a picker with
     // a handful of custom layouts above the viewport (measured: top = -7px at
@@ -2681,6 +2692,14 @@ export class Editor {
     window.addEventListener('afterprint', cleanup)
     // give the freshly-inserted images a beat to decode before printing
     setTimeout(() => window.print(), 250)
+  }
+
+  /** Complete starter decks: use one, or add its slides (editor/templategallery.ts).
+   *  `at` is the layout picker's insert gap, when opened from there. */
+  private openTemplates(at?: number) {
+    if (this.store.readOnly) return
+    this.canvas.commitTextEdit()
+    openTemplateGallery(this.store, { toast: (m) => this.toast(m), beforeApply: () => this.canvas.commitTextEdit(), at })
   }
 
   /** Slides as PNG/JPEG files (discussions #243, #261) — editor/exportimages.ts. */
@@ -3939,6 +3958,7 @@ export class Editor {
       { id: 'copy-json', label: 'Copy document JSON', scope: 'always', run: () => void this.copyDocJson() },
       { id: 'copy-compact-json', label: 'Copy compact JSON (for agents)', scope: 'always', run: () => void this.copyDocJson(true) },
       { id: 'replace-json', label: 'Replace from JSON…', scope: 'always', when: writable, run: () => this.openReplaceJson() },
+      { id: 'new-from-template', label: 'New from template…', scope: 'always', when: writable, run: () => this.openTemplates() },
       { id: 'start-scratch', label: 'Start from scratch…', scope: 'always', when: writable, run: () => this.startFromScratch() },
       { id: 'save-copy', label: 'Save a copy…', scope: 'always', run: () => void this.save(true) },
       { id: 'language', label: 'Language', scope: 'always', run: () => this.openPreferences() },

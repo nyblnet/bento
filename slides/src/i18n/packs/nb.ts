@@ -23,6 +23,19 @@ import type { Catalog } from '../../i18n'
 export const label = 'Norsk bokmål'
 
 export const strings: Catalog = {
+  "New from template…": "Ny fra mal…",
+  "New from template": "Ny fra mal",
+  "Use template": "Bruk mal",
+  "Add its slides": "Legg til lysbildene",
+  "Use template replaces every slide and the theme; the deck keeps its name and live session. Add its slides puts them after this slide. ⌘Z undoes either.": "Bruk mal erstatter alle lysbilder og temaet; presentasjonen beholder navnet og live-økten. Legg til lysbildene setter dem inn etter dette lysbildet. ⌘Z angrer begge deler.",
+  "{n} slides": "{n} lysbilder",
+  "Added {n} slides — ⌘Z undoes": "{n} lysbilder lagt til — ⌘Z angrer",
+  "Pitch deck": "Pitch-presentasjon",
+  "Project status": "Prosjektstatus",
+  "Lesson": "Undervisningstime",
+  "Product launch": "Produktlansering",
+  "Research talk": "Forskningsforedrag",
+  "Retrospective": "Retrospektiv",
   "View": "Visning",
   "Current slide": "Gjeldende lysbilde",
   "Slide thumbnails": "Lysbildeminiatyrer",

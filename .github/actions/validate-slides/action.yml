@@ -421,6 +421,17 @@ runs:
         slides/node_modules/.bin/esbuild scripts/test-slides-agent-decks.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-slides-agent-decks.mjs"
         node "$RUNNER_TEMP/test-slides-agent-decks.mjs"
 
+    - name: Deck templates rig
+      # slides/src/decktemplates.ts ("New from template…"): every template
+      # builds at 16:9 and 4:3 into a document the gate keeps whole, with no
+      # validate() finding, a palette fixed point, fresh ids, tpl-* layouts
+      # and built-in fonts only; the gallery never writes innerHTML and
+      # applies through the gate with the live deck.
+      shell: bento-step {0}
+      run: |
+        slides/node_modules/.bin/esbuild scripts/test-slides-templates.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-slides-templates.mjs"
+        node "$RUNNER_TEMP/test-slides-templates.mjs"
+
     - name: Compact layouts and roles rig
       # A compact slide names a layout and its elements carry roles: the
       # layout's frames through model.ts applyLayout (the editor's own

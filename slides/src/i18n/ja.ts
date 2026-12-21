@@ -4,6 +4,19 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "New from template…": "テンプレートから新規作成…",
+  "New from template": "テンプレートから新規作成",
+  "Use template": "テンプレートを使用",
+  "Add its slides": "スライドを追加",
+  "Use template replaces every slide and the theme; the deck keeps its name and live session. Add its slides puts them after this slide. ⌘Z undoes either.": "「テンプレートを使用」はすべてのスライドとテーマを置き換えます。プレゼンテーションの名前とライブセッションはそのまま残ります。「スライドを追加」はこのスライドの後ろに挿入します。どちらも ⌘Z で元に戻せます。",
+  "{n} slides": "{n} 枚のスライド",
+  "Added {n} slides — ⌘Z undoes": "{n} 枚のスライドを追加しました — ⌘Z で元に戻せます",
+  "Pitch deck": "ピッチ資料",
+  "Project status": "プロジェクト状況報告",
+  "Lesson": "授業",
+  "Product launch": "製品発表",
+  "Research talk": "研究発表",
+  "Retrospective": "振り返り",
   "View": "表示",
   "Current slide": "現在のスライド",
   "Slide thumbnails": "スライドのサムネイル",

@@ -21,6 +21,19 @@ import type { Catalog } from '../../i18n'
 export const label = 'Русский'
 
 export const strings: Catalog = {
+  "New from template…": "Создать из шаблона…",
+  "New from template": "Создать из шаблона",
+  "Use template": "Использовать шаблон",
+  "Add its slides": "Добавить его слайды",
+  "Use template replaces every slide and the theme; the deck keeps its name and live session. Add its slides puts them after this slide. ⌘Z undoes either.": "«Использовать шаблон» заменяет все слайды и тему; у презентации остаются её название и сеанс совместной работы. «Добавить его слайды» вставляет их после этого слайда. ⌘Z отменяет и то и другое.",
+  "{n} slides": "Слайдов: {n}",
+  "Added {n} slides — ⌘Z undoes": "Добавлено слайдов: {n} — ⌘Z отменяет",
+  "Pitch deck": "Питч для инвесторов",
+  "Project status": "Статус проекта",
+  "Lesson": "Урок",
+  "Product launch": "Запуск продукта",
+  "Research talk": "Научный доклад",
+  "Retrospective": "Ретроспектива",
   "View": "Вид",
   "Current slide": "Текущий слайд",
   "Slide thumbnails": "Миниатюры слайдов",

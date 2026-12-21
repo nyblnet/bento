@@ -4,6 +4,19 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "New from template…": "从模板新建…",
+  "New from template": "从模板新建",
+  "Use template": "使用模板",
+  "Add its slides": "添加其幻灯片",
+  "Use template replaces every slide and the theme; the deck keeps its name and live session. Add its slides puts them after this slide. ⌘Z undoes either.": "“使用模板”会替换所有幻灯片和主题；演示文稿的名称和实时协作会话保持不变。“添加其幻灯片”会将它们插入到当前幻灯片之后。两者都可用 ⌘Z 撤销。",
+  "{n} slides": "{n} 张幻灯片",
+  "Added {n} slides — ⌘Z undoes": "已添加 {n} 张幻灯片 — ⌘Z 可撤销",
+  "Pitch deck": "融资路演",
+  "Project status": "项目进展",
+  "Lesson": "课程",
+  "Product launch": "产品发布",
+  "Research talk": "研究报告",
+  "Retrospective": "迭代回顾",
   "View": "视图",
   "Current slide": "当前幻灯片",
   "Slide thumbnails": "幻灯片缩略图",

@@ -23,6 +23,19 @@ import type { Catalog } from '../../i18n'
 export const label = 'ไทย'
 
 export const strings: Catalog = {
+  "New from template…": "สร้างใหม่จากเทมเพลต…",
+  "New from template": "สร้างใหม่จากเทมเพลต",
+  "Use template": "ใช้เทมเพลต",
+  "Add its slides": "เพิ่มสไลด์ของเทมเพลต",
+  "Use template replaces every slide and the theme; the deck keeps its name and live session. Add its slides puts them after this slide. ⌘Z undoes either.": "ใช้เทมเพลตจะแทนที่ทุกสไลด์และธีม งานนำเสนอยังคงชื่อและเซสชันสดเดิม เพิ่มสไลด์ของเทมเพลตจะแทรกต่อจากสไลด์นี้ ทั้งสองแบบกด ⌘Z เพื่อเลิกทำได้",
+  "{n} slides": "{n} สไลด์",
+  "Added {n} slides — ⌘Z undoes": "เพิ่ม {n} สไลด์แล้ว — ⌘Z เพื่อเลิกทำ",
+  "Pitch deck": "พิตช์เด็ค",
+  "Project status": "สถานะโครงการ",
+  "Lesson": "บทเรียน",
+  "Product launch": "เปิดตัวผลิตภัณฑ์",
+  "Research talk": "นำเสนองานวิจัย",
+  "Retrospective": "ทบทวนหลังสปรินต์",
   "View": "มุมมอง",
   "Current slide": "สไลด์ปัจจุบัน",
   "Slide thumbnails": "ภาพขนาดย่อของสไลด์",

@@ -18677,3 +18677,22 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — slides: deck templates are compact TS data with English content; applying keeps identity
+
+- **What a template is.** `slides/src/decktemplates.ts` holds six starter decks as data in the compact authoring
+  shape (layout + role + markdown; explicit frames for charts and tables), built on demand by `buildTemplate(id,
+  size)` through `expandDoc` and `resolveThemeRefs`. No format change: a built template is an ordinary document
+  whose colours are palette-bound literals and whose own layouts are the built-ins re-coloured under `tpl-*` ids
+  (element ids kept). Faces are the shell's `builtin:` fonts or system stacks only, so a template adds no bytes.
+- **Content is English; names are localised.** Template text is placeholder content the author overwrites, and
+  once applied it is document content (PLATFORM.md §8: locale never enters the document). Localising it would be
+  about 300 strings × 30 catalogues against the shell's byte budget. Only the six template names go through
+  `t()` (in `editor/templategallery.ts`). A feature that generates deck content (outline → deck, the assistant)
+  should not assume otherwise from this precedent, nor localise these templates piecemeal.
+- **Applying keeps identity.** "Use template" goes through `parseDocInputReport(json, { live })` and
+  `store.replaceDoc` — the Replace-from-JSON contract: docId, collab, readonly and template stay the open deck's,
+  and so do its title, meta and present settings; one ⌘Z. It never mints a docId (that is "Duplicate as new
+  deck"). "Add its slides" inserts through `clipboard.ts insertSlides` after the current slide's unit (never
+  between a parent and its states), then re-derives only the inserted slides' refs against the destination
+  palette (PowerPoint's "use destination theme"); layouts are not imported on insert.

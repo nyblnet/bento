@@ -38,6 +38,19 @@ import type { Catalog } from '../../i18n'
 export const label = 'Filipino'
 
 export const strings: Catalog = {
+  "New from template…": "Bago mula sa template…",
+  "New from template": "Bago mula sa template",
+  "Use template": "Gamitin ang template",
+  "Add its slides": "Idagdag ang mga slide nito",
+  "Use template replaces every slide and the theme; the deck keeps its name and live session. Add its slides puts them after this slide. ⌘Z undoes either.": "Pinapalitan ng Gamitin ang template ang bawat slide at ang tema; nananatili ang pangalan at live session ng deck. Inilalagay ng Idagdag ang mga slide nito ang mga ito pagkatapos ng slide na ito. ⌘Z para i-undo ang alinman.",
+  "{n} slides": "{n} slide",
+  "Added {n} slides — ⌘Z undoes": "Naidagdag ang {n} slide — ⌘Z para i-undo",
+  "Pitch deck": "Pitch deck",
+  "Project status": "Status ng proyekto",
+  "Lesson": "Aralin",
+  "Product launch": "Paglulunsad ng produkto",
+  "Research talk": "Talakayang pampananaliksik",
+  "Retrospective": "Retrospective",
   "View": "View",
   "Current slide": "Kasalukuyang slide",
   "Slide thumbnails": "Mga thumbnail ng slide",

@@ -45,6 +45,19 @@ import type { Catalog } from '../../i18n'
 export const label = 'Türkmen'
 
 export const strings: Catalog = {
+  "New from template…": "Şablondan täze…",
+  "New from template": "Şablondan täze",
+  "Use template": "Şablony ulan",
+  "Add its slides": "Onuň slaýdlaryny goş",
+  "Use template replaces every slide and the theme; the deck keeps its name and live session. Add its slides puts them after this slide. ⌘Z undoes either.": "Şablony ulan ähli slaýdlary we temany çalşyrýar; prezentasiýa adyny we göni sessiýasyny saklaýar. Onuň slaýdlaryny goş olary şu slaýdyň yzyna goýýar. ⌘Z ikisini hem yzyna gaýtarýar.",
+  "{n} slides": "{n} slaýd",
+  "Added {n} slides — ⌘Z undoes": "{n} slaýd goşuldy — ⌘Z yzyna gaýtarýar",
+  "Pitch deck": "Maýadarlar üçin prezentasiýa",
+  "Project status": "Taslamanyň ýagdaýy",
+  "Lesson": "Sapak",
+  "Product launch": "Önümiň çykarylyşy",
+  "Research talk": "Ylmy çykyş",
+  "Retrospective": "Retrospektiwa",
   "View": "Görnüş",
   "Current slide": "Häzirki slaýd",
   "Slide thumbnails": "Slaýdlaryň kiçi suratlary",

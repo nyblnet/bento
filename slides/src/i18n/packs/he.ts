@@ -22,6 +22,19 @@ import type { Catalog } from '../../i18n'
 export const label = 'עברית'
 
 export const strings: Catalog = {
+  "New from template…": "חדש מתבנית…",
+  "New from template": "חדש מתבנית",
+  "Use template": "שימוש בתבנית",
+  "Add its slides": "הוספת השקופיות שלה",
+  "Use template replaces every slide and the theme; the deck keeps its name and live session. Add its slides puts them after this slide. ⌘Z undoes either.": "״שימוש בתבנית״ מחליף את כל השקופיות ואת ערכת הנושא; המצגת שומרת על שמה ועל הסשן החי. ״הוספת השקופיות שלה״ מוסיף אותן אחרי השקופית הזו. ⌘Z מבטל כל אחת מהפעולות.",
+  "{n} slides": "{n} שקופיות",
+  "Added {n} slides — ⌘Z undoes": "נוספו {n} שקופיות — ⌘Z לביטול",
+  "Pitch deck": "מצגת למשקיעים",
+  "Project status": "סטטוס פרויקט",
+  "Lesson": "שיעור",
+  "Product launch": "השקת מוצר",
+  "Research talk": "הרצאת מחקר",
+  "Retrospective": "רטרוספקטיבה",
   "View": "תצוגה",
   "Current slide": "השקופית הנוכחית",
   "Slide thumbnails": "תמונות ממוזערות של שקופיות",

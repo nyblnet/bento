@@ -4,6 +4,19 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "New from template…": "Nuovo da modello…",
+  "New from template": "Nuovo da modello",
+  "Use template": "Usa modello",
+  "Add its slides": "Aggiungi le sue diapositive",
+  "Use template replaces every slide and the theme; the deck keeps its name and live session. Add its slides puts them after this slide. ⌘Z undoes either.": "Usa modello sostituisce tutte le diapositive e il tema; la presentazione mantiene nome e sessione dal vivo. Aggiungi le sue diapositive le inserisce dopo questa. ⌘Z annulla entrambe le azioni.",
+  "{n} slides": "{n} diapositive",
+  "Added {n} slides — ⌘Z undoes": "{n} diapositive aggiunte — ⌘Z annulla",
+  "Pitch deck": "Pitch per investitori",
+  "Project status": "Stato del progetto",
+  "Lesson": "Lezione",
+  "Product launch": "Lancio di prodotto",
+  "Research talk": "Presentazione di ricerca",
+  "Retrospective": "Retrospettiva",
   "View": "Vista",
   "Current slide": "Diapositiva attuale",
   "Slide thumbnails": "Miniature delle diapositive",

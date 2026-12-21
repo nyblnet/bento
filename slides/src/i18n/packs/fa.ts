@@ -25,6 +25,19 @@ import type { Catalog } from '../../i18n'
 export const label = 'فارسی'
 
 export const strings: Catalog = {
+  "New from template…": "جدید از قالب…",
+  "New from template": "جدید از قالب",
+  "Use template": "استفاده از قالب",
+  "Add its slides": "افزودن اسلایدهایش",
+  "Use template replaces every slide and the theme; the deck keeps its name and live session. Add its slides puts them after this slide. ⌘Z undoes either.": "«استفاده از قالب» همهٔ اسلایدها و پوسته را جایگزین می‌کند؛ نام ارائه و جلسهٔ زنده‌اش حفظ می‌شود. «افزودن اسلایدهایش» آن‌ها را بعد از این اسلاید می‌گذارد. هر دو با ⌘Z واگرد می‌شوند.",
+  "{n} slides": "{n} اسلاید",
+  "Added {n} slides — ⌘Z undoes": "{n} اسلاید افزوده شد — با ⌘Z واگرد می‌شود",
+  "Pitch deck": "ارائه به سرمایه‌گذار",
+  "Project status": "وضعیت پروژه",
+  "Lesson": "درس",
+  "Product launch": "معرفی محصول",
+  "Research talk": "ارائهٔ پژوهشی",
+  "Retrospective": "بازنگری",
   "View": "نما",
   "Current slide": "اسلاید فعلی",
   "Slide thumbnails": "تصاویر بندانگشتی اسلایدها",

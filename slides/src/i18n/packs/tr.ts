@@ -20,6 +20,19 @@ import type { Catalog } from '../../i18n'
 export const label = 'Türkçe'
 
 export const strings: Catalog = {
+  "New from template…": "Şablondan yeni…",
+  "New from template": "Şablondan yeni",
+  "Use template": "Şablonu kullan",
+  "Add its slides": "Slaytlarını ekle",
+  "Use template replaces every slide and the theme; the deck keeps its name and live session. Add its slides puts them after this slide. ⌘Z undoes either.": "Şablonu kullan tüm slaytları ve temayı değiştirir; sunu adını ve canlı oturumunu korur. Slaytlarını ekle onları bu slaydın arkasına koyar. ⌘Z ikisini de geri alır.",
+  "{n} slides": "{n} slayt",
+  "Added {n} slides — ⌘Z undoes": "{n} slayt eklendi — ⌘Z geri alır",
+  "Pitch deck": "Yatırımcı sunumu",
+  "Project status": "Proje durumu",
+  "Lesson": "Ders",
+  "Product launch": "Ürün lansmanı",
+  "Research talk": "Araştırma sunumu",
+  "Retrospective": "Retrospektif",
   "View": "Görünüm",
   "Current slide": "Geçerli slayt",
   "Slide thumbnails": "Slayt küçük resimleri",

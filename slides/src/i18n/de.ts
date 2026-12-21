@@ -4,6 +4,19 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "New from template…": "Neu aus Vorlage…",
+  "New from template": "Neu aus Vorlage",
+  "Use template": "Vorlage verwenden",
+  "Add its slides": "Folien hinzufügen",
+  "Use template replaces every slide and the theme; the deck keeps its name and live session. Add its slides puts them after this slide. ⌘Z undoes either.": "„Vorlage verwenden“ ersetzt alle Folien und das Design; die Präsentation behält Namen und Live-Sitzung. „Folien hinzufügen“ fügt sie nach dieser Folie ein. ⌘Z macht beides rückgängig.",
+  "{n} slides": "{n} Folien",
+  "Added {n} slides — ⌘Z undoes": "{n} Folien hinzugefügt — ⌘Z macht rückgängig",
+  "Pitch deck": "Pitch-Deck",
+  "Project status": "Projektstatus",
+  "Lesson": "Unterrichtsstunde",
+  "Product launch": "Produkteinführung",
+  "Research talk": "Forschungsvortrag",
+  "Retrospective": "Retrospektive",
   "View": "Ansicht",
   "Current slide": "Aktuelle Folie",
   "Slide thumbnails": "Folienminiaturen",

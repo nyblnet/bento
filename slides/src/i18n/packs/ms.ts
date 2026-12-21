@@ -22,6 +22,19 @@ import type { Catalog } from '../../i18n'
 export const label = 'Bahasa Melayu'
 
 export const strings: Catalog = {
+  "New from template…": "Baharu daripada templat…",
+  "New from template": "Baharu daripada templat",
+  "Use template": "Guna templat",
+  "Add its slides": "Tambah slaidnya",
+  "Use template replaces every slide and the theme; the deck keeps its name and live session. Add its slides puts them after this slide. ⌘Z undoes either.": "Guna templat menggantikan semua slaid dan tema; persembahan mengekalkan nama dan sesi langsungnya. Tambah slaidnya meletakkannya selepas slaid ini. ⌘Z membuat asal kedua-duanya.",
+  "{n} slides": "{n} slaid",
+  "Added {n} slides — ⌘Z undoes": "{n} slaid ditambah — ⌘Z untuk buat asal",
+  "Pitch deck": "Pitch pelabur",
+  "Project status": "Status projek",
+  "Lesson": "Pelajaran",
+  "Product launch": "Pelancaran produk",
+  "Research talk": "Pembentangan penyelidikan",
+  "Retrospective": "Retrospektif",
   "View": "Paparan",
   "Current slide": "Slaid semasa",
   "Slide thumbnails": "Lakaran kenit slaid",
