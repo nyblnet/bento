@@ -27,7 +27,10 @@ bento/form has not been released yet.
   text) and offer each file as a Download, saved byte for byte under a safe
   name and never opened inline. The CSV and the bento/dash workbook say
   "signed" and the file's name. Format: additive; a file answer is shaped so
-  that an owner file opened by an older build still keeps it.
+  that an owner file opened by an older build still keeps it. A file's name
+  and a typed name never carry direction marks that could disguise them, a
+  long or CJK typed name is fitted into the box, and a refused pick on an
+  optional file question never blocks Submit.
 
 - **Responses as a bento/dash workbook.** The owner file's menu gains "Copy
   responses for bento/dash" and "Save responses as a bento/dash data file…":

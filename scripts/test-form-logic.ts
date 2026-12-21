@@ -497,6 +497,19 @@ H('signature and file: the answer grammar (attach.ts)')
     && A2.acceptsFile(item({ accept: ['image/*'] }), 'p', 'image/png') && !A2.acceptsFile(item({ accept: ['image/png'] }), 'p.png', 'image/jpeg')
     && J(A2.parseAccept('pdf, .JPG image/* <b> ,,')) === J(['.pdf', '.jpg', 'image/*']),
   'accept: extensions, exact and wildcard MIME types; nothing means any file; the builder\'s text is read leniently and junk dropped')
+  // review: what is checked when a file is picked is what is stored and validated
+  const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  ok(A2.cleanMime(DOCX) === 'application/octet-stream' && J(A2.parseAccept(`.docx ${DOCX} application/pdf`)) === J(['.docx', 'application/pdf']),
+    'a MIME type too long to store (so stored as octet-stream) is not offered as an accepted type: picked and sent are judged alike')
+  const longName = A2.cleanFileName(`${'\u00e9'.repeat(300)}.pdf`)
+  ok(longName.length === A2.MAX_FILE_NAME && longName.endsWith('.pdf') && A2.acceptsFile(item({ accept: ['.pdf'] }), longName, 'application/pdf')
+    && A2.cleanFileName(`${'\u{1F600}'.repeat(200)}.pdf`).length <= A2.MAX_FILE_NAME && !/[\ud800-\udbff]\.pdf$/.test(A2.cleanFileName(`${'\u{1F600}'.repeat(200)}.pdf`)),
+  'a name cut to fit keeps its extension, so a file accepted by it when picked is still accepted when sent; no half surrogate is left at the cut')
+  const spoof = A2.encodeFile({ name: 'invoice\u202Efdp.exe', type: 'application/pdf', size: 3, data: 'YWJj' })
+  const raw = { ...spoof, name: ['invoice\u202Efdp.exe'] }
+  ok(A2.readFile(spoof)?.name === 'invoicefdp.exe' && A2.readFile(raw)?.name === 'invoicefdp.exe' && A2.safeDownloadName('a\u202Egnp.exe') === 'agnp.exe'
+    && A2.typedSig('Ada\tLove\u2067lace') === 'typed:AdaLovelace' && A2.isSignature(A2.typedSig('Ada\tLovelace')) && A2.typedName('typed:\u202Eevil') === 'evil',
+  'direction marks never reach a file name, a download name or a typed name shown to the owner; a pasted tab cannot make a typed signature invalid')
   ok(A2.fileMax(item()) === A2.MAX_FILE_BYTES && A2.fileMax(item({ maxSize: 2048 })) === 2048 && A2.fileMax(item({ maxSize: 10 ** 9 })) === A2.MAX_FILE_BYTES && A2.fileMax(item({ maxSize: 1.5 })) === A2.MAX_FILE_BYTES,
     'maxSize is honoured within 1..MAX_FILE_BYTES and ignored otherwise')
   ok(A2.safeDownloadName('../../etc/passwd') === '_.._etc_passwd' && A2.safeDownloadName('...') === 'file' && A2.safeDownloadName('a<b>:"c".pdf') === 'a_b___c_.pdf',

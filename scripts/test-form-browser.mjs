@@ -50,7 +50,9 @@
 //      imported into the owner file: the same strokes drawn there as SVG and
 //      the file downloaded byte for byte under a safe name; the CSV says
 //      "signed" and the file's name, defused; at 390px and by keyboard alone,
-//      a typed name signs and a file is picked, removed and picked again.
+//      a typed name signs and a file is picked, removed and picked again; a
+//      long or CJK typed name is measured inside the pad, and a refused pick
+//      on an optional file question does not stop Submit.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -1108,6 +1110,7 @@ try {
         { id: 's-who', type: 'text', label: 'Who' },
         { id: 's-sig', type: 'signature', label: 'Sign here', required: true },
         { id: 's-file', type: 'file', label: 'Your receipt', required: true, accept: ['.bin', 'image/png'], maxSize: 4096 },
+        { id: 's-opt', type: 'file', label: 'Anything else', accept: ['.pdf'] },
       ] }],
     }))
     await owner.locator('[data-tab="build"]').click()
@@ -1128,9 +1131,22 @@ try {
     await page.waitForFunction(() => window.bento?.doc)
     await page.locator('[data-item="s-who"] input').fill('Mouse Signer')
 
+    // a long typed name, and a wide one, is fitted into the pad: measured, not read back
+    const nameIn = page.locator('[data-item="s-sig"] .fm-sig-name')
+    const fit = []
+    for (const nm of ['Maria Fernanda de los Angeles Gutierrez-Villanueva y Castellanos de la Torre Montenegro Saavedra', '\u5c71\u7530\u592a\u90ce\u5c71\u7530\u592a\u90ce\u5c71\u7530\u592a\u90ce\u5c71\u7530\u592a\u90ce']) {
+      await nameIn.fill(nm, { timeout: 5000 }) // on a build without the pad this fails fast, red
+      fit.push(await page.locator('[data-item="s-sig"]').evaluate((el) => {
+        const tr = el.querySelector('svg text').getBoundingClientRect(), pr = el.querySelector('[data-sig-pad]').getBoundingClientRect()
+        return { w: Math.round(tr.width), pad: Math.round(pr.width), inside: tr.left >= pr.left && tr.right <= pr.right }
+      }))
+    }
+    ok(fit.every((f) => f.inside && f.w > f.pad * 0.5), `a long typed name and a wide (CJK) one are drawn inside the pad (${JSON.stringify(fit)})`)
+    await page.locator('[data-item="s-sig"] .fm-fill-clear').click()
+
     // draw with the mouse: two strokes across the pad (trusted input: pointer events)
     const pad = page.locator('[data-item="s-sig"] [data-sig-pad]')
-    const box = await pad.boundingBox()
+    const box = await pad.boundingBox({ timeout: 5000 })
     await page.mouse.move(box.x + box.width * 0.1, box.y + box.height * 0.6)
     await page.mouse.down()
     for (let i = 1; i <= 20; i++) await page.mouse.move(box.x + box.width * (0.1 + i * 0.035), box.y + box.height * (0.6 - Math.sin(i / 3) * 0.35))
@@ -1168,17 +1184,20 @@ try {
     ok(chip.includes(FNAME) && /1\.5 KB/.test(chip) && /Remove/.test(chip) && await errOf() === '',
       `a file that fits is attached: its name, its size and Remove are shown, the error is gone (${JSON.stringify(chip)})`)
     if (SHOTS) await page.screenshot({ path: join(SHOTS, 'signature-fill.png'), fullPage: true })
+    // an optional file question: a refused pick is said at once, and does not stop the form being sent
+    await page.locator('[data-item="s-opt"] input[type="file"]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hi') })
+    const optErr = await page.locator('[data-item="s-opt"] .fm-fill-err').evaluate((e) => (e.hidden ? '' : e.textContent))
 
     await page.locator('[data-fill] button[type="submit"]').click()
     await page.waitForSelector('[data-response-code]', { state: 'attached', timeout: 5000 }).catch(() => {})
     const code = await page.evaluate(() => document.querySelector('[data-response-code]')?.value ?? '')
-    ok(code.length > 2000, `Submit seals the signature and the file into one response code (${code.length} characters)`)
+    ok(code.length > 2000 && /not accepted/.test(optErr), `Submit seals the signature and the file into one response code (${code.length} characters), though a file was refused for the optional question ("${optErr}")`)
     await page.close()
 
     const got = await owner.evaluate((c) => window.bento.importResponses([c]), code)
     const csv = (await owner.evaluate(() => window.bento.toCSV())).split(/\r?\n/).filter(Boolean)
     const row = csv.find((l) => l.includes('Mouse Signer')) ?? ''
-    ok(got.added === 1 && csv[0].endsWith('Who,Sign here,Your receipt') && row.endsWith(`Mouse Signer,signed,"'=HYPERLINK(""x"").bin"`),
+    ok(got.added === 1 && csv[0].endsWith('Who,Sign here,Your receipt,Anything else') && row.endsWith(`Mouse Signer,signed,"'=HYPERLINK(""x"").bin",`),
       `the owner file imports it; the CSV says "signed" and the file's name, defused (${JSON.stringify(row)})`)
 
     await owner.locator('[data-tab="results"]').click()

@@ -18697,3 +18697,12 @@ and its mutant rig.
 - **Results never render a file.** It is a name, a size and a Download of `application/octet-stream` under a
   sanitised name. CSV and the bento/dash hand-off carry `signed` / blank and the file's name (defused), never
   strokes or bytes.
+- **What is checked is what is stored (review, same day).** A stored file name and a typed name hold no control
+  or bidirectional-control characters (`U+200E/F`, `U+202A-E`, `U+2066-9`): writers strip them, readers drop them
+  from what is shown and from download names, so `invoice\u202Efdp.exe` can never read as `invoiceexe.pdf`. A name
+  cut to 255 keeps its extension. `accept` only lists MIME types short enough to be stored (type and subtype of
+  at most 31 characters each, else a file is stored as `application/octet-stream`); a file pick is judged by the
+  name and type it will be stored under. A refused pick is said at once but is not a problem of the answer: an
+  optional file question left empty, or holding the earlier good file, still submits. Shown older-build
+  behaviour, checked against origin/main's single file: it imports a response with both answers and keeps them
+  byte for byte through its own save, counting the question as "0 answered" and leaving its CSV cells blank.

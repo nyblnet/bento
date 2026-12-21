@@ -25,7 +25,7 @@ import {
   type Answer, type Answers, type Item, type MatrixAnswer, type Page,
 } from './model.ts'
 import { cleanAnswers, hasOther, ratingMax, scaleRange, validate, visibleIds } from './logic.ts'
-import type { FillOpts, Problem, ProblemCode, Submitted, Unmount } from './contract.ts'
+import type { FillOpts, Problem, Submitted, Unmount } from './contract.ts'
 import { acceptText, fileControl, signatureControl, sizeText } from './fillattach.ts'
 import { fileMax } from './attach.ts'
 
@@ -63,8 +63,6 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
   const problems = new Map<string, string>()
   /** number fields holding text the browser could not read as a number */
   const badNumber = new Set<string>()
-  /** file questions whose last pick was refused before it was read */
-  const refused = new Map<string, ProblemCode>()
   const nodes = new Map<string, QNode>()
 
   let dead = false
@@ -160,7 +158,6 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
   function renderPage(): void {
     dropNodes()
     badNumber.clear()
-    refused.clear()
     itemsEl?.replaceChildren()
     syncPage()
   }
@@ -283,8 +280,6 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     // A number field with unreadable text has an empty value, so the pure
     // validator cannot see it; the browser can.
     for (const id of badNumber) if (vis.has(id)) found.set(id, { item: id, code: 'notNumber' })
-    // a refused file never became an answer: the pure validator cannot see it either
-    for (const [id, code] of refused) if (vis.has(id) && !found.has(id)) found.set(id, { item: id, code })
 
     const list: { item: Item; text: string }[] = []
     for (const page of doc.pages) {
@@ -898,12 +893,9 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
         const ctl = make({
           item, fs, base, label: labelOf(item), current: cur,
           set: (v) => setAnswer(item.id, v),
-          refuse: (code) => {
-            if (code) refused.set(item.id, code)
-            else refused.delete(item.id)
-            // a refused pick is said at once: nothing was attached
-            nodes.get(item.id)?.setError(code ? message({ item: item.id, code }, item) : null)
-          },
+          // a refused pick is said at once and attaches nothing; what is
+          // attached (or nothing, for an optional question) is still the answer
+          refuse: (code) => nodes.get(item.id)?.setError(code ? message({ item: item.id, code }, item) : null),
         })
         invalid = [fs]
         focusEl = () => ctl.focus()
@@ -1073,7 +1065,6 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     // the fields still hold what was typed, so they go too
     dropNodes()
     badNumber.clear()
-    refused.clear()
     const box = h('div', 'fm-fill-done')
     const head = h('h1', 'fm-fill-title')
     head.dir = 'auto'

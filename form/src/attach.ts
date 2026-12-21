@@ -112,14 +112,23 @@ export function sigPath(strokes: readonly (readonly (readonly number[])[])[]): s
   return out
 }
 
-/** The answer for a name typed to sign. */
-export const typedSig = (name: string): string => `${SIG_TYPED}${name.trim().slice(0, SIG_MAX_NAME)}`
+/** Control characters, which no name holds, and the bidirectional controls,
+ *  with which a stranger's text could show one thing and be another
+ *  ("invoice\u202Efdp.exe" reads as "invoiceexe.pdf"). */
+const UNSHOWN = /[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g
+const CONTROL = /[\u0000-\u001f\u007f]/
 
-/** The name in a typed signature, or null when it is not one. */
+/** The answer for a name typed to sign: a pasted tab or a direction mark
+ *  never makes a signature that the validator then refuses. */
+export const typedSig = (name: string): string => `${SIG_TYPED}${name.replace(UNSHOWN, '').trim().slice(0, SIG_MAX_NAME)}`
+
+/** The name in a typed signature, or null when it is not one. A stranger's
+ *  direction marks are left out of what is shown. */
 export function typedName(v: unknown): string | null {
   if (typeof v !== 'string' || !v.startsWith(SIG_TYPED)) return null
   const name = v.slice(SIG_TYPED.length)
-  return name.trim() && name.length <= SIG_MAX_NAME && !/[\u0000-\u001f\u007f]/.test(name) ? name : null
+  if (!name.trim() || name.length > SIG_MAX_NAME || CONTROL.test(name)) return null
+  return name.replace(UNSHOWN, '').trim() || null
 }
 
 /** Whether a value is a signature: drawn or typed, exactly. */
@@ -159,11 +168,19 @@ const pieces = (s: string): string[] => {
   return out
 }
 
-/** A file's name as it may be stored: no control characters, no longer than MAX_FILE_NAME. */
-export const cleanFileName = (name: string): string =>
-  name.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, MAX_FILE_NAME) || 'file'
+/** A file's name as it may be stored: no control or direction characters, no
+ *  longer than MAX_FILE_NAME, and a name cut to fit keeps its extension (the
+ *  question may accept files by it). */
+export function cleanFileName(name: string): string {
+  const s = name.replace(UNSHOWN, '').trim()
+  if (s.length <= MAX_FILE_NAME) return s || 'file'
+  const ext = /\.[^.]{1,16}$/.exec(s)?.[0] ?? ''
+  // no half of a surrogate pair left at the cut
+  return s.slice(0, MAX_FILE_NAME - ext.length).replace(/[\ud800-\udbff]$/, '') + ext
+}
 
-/** A MIME type as it may be stored. */
+/** A MIME type as it may be stored: one an older build keeps (64 characters
+ *  at most), or application/octet-stream. */
 export const cleanMime = (type: string): string => (MIME_RE.test(type) ? type.toLowerCase() : OCTET)
 
 /** The answer for a file (rule 3). */
@@ -204,11 +221,12 @@ export function readFile(v: unknown): FileData | null {
     if (data.length > want) return null
   }
   const full = name.join('')
-  if (!full || full.length > MAX_FILE_NAME || /[\u0000-\u001f\u007f]/.test(full)) return null
+  if (!full || full.length > MAX_FILE_NAME || CONTROL.test(full)) return null
   if (data.length !== want || !B64_RE.test(data)) return null
   const pad = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0
   if (data.length / 4 * 3 - pad !== n) return null
-  return { name: full, type, size: n, data }
+  // a stranger's direction marks are not shown, nor saved in a download name
+  return { name: full.replace(UNSHOWN, '') || 'file', type, size: n, data }
 }
 
 /** The file types a question accepts, lower case: extensions (".pdf") and
@@ -219,7 +237,9 @@ export function acceptList(item: Item): string[] {
   for (const a of item.accept) {
     if (typeof a !== 'string') continue
     const s = a.trim().toLowerCase()
-    if ((/^\.[a-z0-9][a-z0-9_-]{0,15}$/.test(s) || /^[a-z]+\/(\*|[a-z0-9][a-z0-9.+-]{0,62})$/.test(s)) && !out.includes(s)) out.push(s)
+    // a MIME type no longer than one a file answer can store (cleanMime), or
+    // a file of that type would be taken when picked and refused when sent
+    if ((/^\.[a-z0-9][a-z0-9_-]{0,15}$/.test(s) || /^[a-z0-9]{1,31}\/\*$/.test(s) || MIME_RE.test(s)) && !out.includes(s)) out.push(s)
     if (out.length >= MAX_ACCEPT) break
   }
   return out
@@ -267,7 +287,7 @@ export function b64ToBytes(b64: string): Uint8Array {
 /** A name a download may safely carry: no folders, no control or reserved
  *  characters, no leading dot, not empty. */
 export function safeDownloadName(name: string): string {
-  const s = name.replace(/[\u0000-\u001f\u007f<>:"/\\|?*]/g, '_').replace(/^[.\s]+/, '').trim().slice(0, 120)
+  const s = name.replace(UNSHOWN, '').replace(/[\u0000-\u001f\u007f<>:"/\\|?*]/g, '_').replace(/^[.\s]+/, '').trim().slice(0, 120)
   return s || 'file'
 }
 

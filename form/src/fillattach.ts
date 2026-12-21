@@ -21,7 +21,7 @@ import { t } from './i18n.ts'
 import type { Answer, Item } from './model.ts'
 import type { ProblemCode } from './contract.ts'
 import {
-  SIG_H, SIG_MAX_NAME, SIG_W, acceptList, acceptsFile, bytesToB64, encodeFile, fileMax, parseSigPath, readFile, sigPath,
+  SIG_H, SIG_MAX_NAME, SIG_W, acceptList, acceptsFile, bytesToB64, cleanFileName, cleanMime, encodeFile, fileMax, parseSigPath, readFile, sigPath,
   typedName, typedSig, type Point, type Strokes,
 } from './attach.ts'
 
@@ -57,7 +57,18 @@ export function sigArt(strokes: Strokes | null, name: string | null): SVGSVGElem
   art.append(path)
   if (name) {
     const text = svg('text', { class: 'fm-sig-typed', x: String(SIG_W / 2), y: '128', 'text-anchor': 'middle' })
-    text.setAttribute('font-size', String(Math.max(18, Math.min(64, Math.floor(1000 / Math.max(1, name.length))))))
+    // a name is fitted to the box: by an estimate of its width in ems (a wide
+    // character, CJK for one, is a whole em), and when even the smallest size
+    // would not fit, squeezed into it
+    let ems = 0
+    for (const ch of name) ems += /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]|[\ud840-\ud8bf]/.test(ch) ? 1 : 0.55
+    const room = SIG_W - 60
+    const size = Math.max(18, Math.min(64, Math.floor(room / Math.max(1, ems))))
+    text.setAttribute('font-size', String(size))
+    if (ems * size > room) {
+      text.setAttribute('textLength', String(room))
+      text.setAttribute('lengthAdjust', 'spacingAndGlyphs')
+    }
     text.textContent = name
     art.append(text)
   }
@@ -240,7 +251,8 @@ export function fileControl(o: AttachHost): AttachControl {
     input.value = ''
     if (!file) return
     // rule 3: judged before it is read
-    if (!acceptsFile(item, file.name, file.type)) { o.refuse('fileType'); return }
+    // by the name and type it will be stored under: what the validator reads
+    if (!acceptsFile(item, cleanFileName(file.name), cleanMime(file.type))) { o.refuse('fileType'); return }
     if (file.size > fileMax(item)) { o.refuse('fileTooLarge'); return }
     void file.arrayBuffer().then((buf) => {
       const v = encodeFile({ name: file.name, type: file.type, size: buf.byteLength, data: bytesToB64(new Uint8Array(buf)) })

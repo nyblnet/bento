@@ -25,7 +25,7 @@
 .fm-sig-ink { fill: none; stroke: var(--ink); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
 .fm-sig-typed { fill: var(--ink); font-family: "Segoe Script", "Bradley Hand", "Snell Roundhand", cursive; font-style: italic; }
 .fm-sig-tools { display: flex; justify-content: flex-end; max-width: 600px; }
-.fm-sig-type { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; max-width: 600px; }
+.fm-sig-type { display: flex; flex-direction: column; gap: 4px; margin-block-start: 6px; max-width: 600px; }
 .fm-sig-name-label { color: var(--ink-2); font-size: 15px; }
 
 /* ————— fill: file ————— */
@@ -52,7 +52,7 @@
   border: 1px solid var(--line); border-radius: 6px; background: var(--surface);
 }
 .fm-res-sig .fm-sig-ink { stroke-width: 4; }
-.fm-res-sigs, .fm-res-files { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.fm-res-sigs, .fm-res-files { list-style: none; margin: 0; margin-block-start: 8px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .fm-res-sigs .fm-res-sig { width: 210px; }
 .fm-res-files { flex-direction: column; }
 .fm-res-file { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
