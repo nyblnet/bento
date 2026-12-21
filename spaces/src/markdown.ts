@@ -597,6 +597,12 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
    * `</details>` rather than at the end of a blockquote.
    */
   const folds: Array<{ depth: number }> = []
+  /**
+   * Open `::: columns` / `::: column` fenced divs, innermost last: what each
+   * one is, its block, and how deep `stack` was before it opened. Like a fold,
+   * a div ends at an explicit closer — a bare `:::` — and nothing else.
+   */
+  const divs: Array<{ kind: 'columns' | 'column'; id: string; depth: number }> = []
   /** canvases read from a `bento-canvas` fence, and the card positions each
    *  one carries — the cards themselves are the blocks that follow it */
   const canvases: Array<{ block: Block; cards: Array<[number, number] | null> }> = []
@@ -660,6 +666,7 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
       stack.length = alerts.pop()!.depth
       // a fold left open inside the box ends with it
       while (folds.length && folds[folds.length - 1].depth > stack.length) folds.pop()
+      while (divs.length && divs[divs.length - 1].depth > stack.length) divs.pop()
       para = null; quote = null; alertText = null
     }
     const ownText = alertText
@@ -763,6 +770,47 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
       // deep heading to a paragraph would lose the outline entirely
       add(mk(`h${Math.min(head[1].length, 3)}`, { html: inlineHtml(head[2]) }), ownerFor(indent))
       continue
+    }
+
+    // COLUMNS — the Pandoc fenced divs this app's exporter writes (blocks.ts
+    // `columns`): `::: columns` opens a layout, `::: column` (or Pandoc's
+    // `::: {.column width="40%"}`) a column inside it, and a bare `:::` closes
+    // the innermost. ONLY these two classes are read: any other `:::` line —
+    // an admonition, a `:::hero` some other tool wrote — stays the text it
+    // was, and so does a closer with nothing open. No attribute is copied; the
+    // one value read is a width, as a number.
+    const div = /^:{3,}\s*(.*?)\s*:*$/.exec(body)
+    if (div) {
+      const spec = div[1]
+      const cls = /^\{\s*\.(columns?)\b[^}]*\}$/.exec(spec)?.[1] ?? /^(columns?)$/.exec(spec)?.[1]
+      const top = divs[divs.length - 1]
+      if (cls === 'columns') {
+        para = null; quote = null
+        const l = add(mk('columns', { html: '' }), ownerFor(indent))
+        divs.push({ kind: 'columns', id: l.id, depth: stack.length })
+        stack.push({ indent: indent - 0.5, id: l.id })
+        continue
+      }
+      if (cls === 'column' && top) {
+        para = null; quote = null
+        // a column opened while the last one is still open closes it first —
+        // the closer a hand-written file most often forgets
+        if (top.kind === 'column') { stack.length = Math.min(stack.length, top.depth); divs.pop() }
+        const layout = divs[divs.length - 1]
+        if (layout?.kind === 'columns') {
+          const w = /\bwidth\s*=\s*"?\s*(\d{1,3}(?:\.\d+)?)\s*%?/.exec(spec)
+          const pct = w ? Math.min(100, Math.max(1, Number(w[1]))) : undefined
+          const c = add(mk('column', { html: '', ...(pct !== undefined ? { weight: pct / 100 } : {}) }), layout.id)
+          divs.push({ kind: 'column', id: c.id, depth: stack.length })
+          stack.push({ indent: indent - 0.5, id: c.id })
+          continue
+        }
+      }
+      if (!spec && top) {
+        para = null; quote = null
+        stack.length = Math.min(stack.length, divs.pop()!.depth)
+        continue
+      }
     }
 
     // A `<details>` FOLD is a toggle. GitHub renders it, Obsidian renders it,
