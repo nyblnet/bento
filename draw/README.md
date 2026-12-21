@@ -132,6 +132,8 @@ save makes permanent. A file made by a newer build (a higher `version` or
 | `src/svg.ts` | Items to SVG markup. The one renderer, for the canvas and the SVG export, and where escaping is enforced. |
 | `src/store.ts` | The open drawing: its events, the selection, and undo that stores changes instead of whole documents. |
 | `src/quick.ts` | Quick-connect: where a shape's arrow (or Ctrl+arrow) puts a connected copy, and where Alt+arrow walks. Pure. |
+| `src/drop.ts` | Drag out to create: what the kind picker offers when an arrow is let go on empty paper, and where the chosen shape and its connector go. Pure. |
+| `src/droppicker.ts` | That picker: chrome built from constants, keyboard and touch, and the viewer's recent kinds (in the browser, never the file). |
 | `src/canvas.ts` | The unbounded canvas seen through a camera, and every gesture on it. Only what is on screen is in the DOM. |
 | `src/main.ts` | Boot order, the password gate, the chrome around the canvas, save, and `window.bento`. |
 | `src/autosave.ts` | The copy the browser keeps between saves, and the gate a restored copy passes through. |
@@ -153,6 +155,7 @@ node scripts/test-draw-drawio.ts    # reading draw.io files, hostile ones includ
 node scripts/test-draw-preview.ts   # the still of the first page in a saved file
 node scripts/test-draw-i18n.ts      # every interface string, in every language
 node scripts/test-draw-quick.ts     # where a quick-connect copy goes, and that it is one step
+node scripts/test-draw-drop.ts      # what the drop picker offers, and where the chosen shape goes
 ```
 
 The browser rigs drive the built file with Playwright, so build first

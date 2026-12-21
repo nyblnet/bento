@@ -11,6 +11,8 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "Add a connected shape": "Adicionar uma forma ligada",
+  "Same as this shape": "Igual a esta forma",
   "Nothing is connected that way": "Nada está ligado nessa direção",
   " (downloads a copy)": " (baixa uma cópia)",
   "(no text)": "(sem texto)",

@@ -103,6 +103,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-draw-quick.ts
 
+    - name: Draw drag-out-to-create rig
+      # What the kind picker offers when an arrow is let go on empty paper,
+      # that the viewer's remembered kinds are read as untrusted, and where the
+      # chosen shape and its connector go, as one undo step. If this goes red,
+      # the picker can offer a frame or free text, a stored list can put any
+      # string in it, or a chosen shape can land on its source.
+      shell: bento-step {0}
+      run: node scripts/test-draw-drop.ts
+
     - name: Draw i18n rig
       # One catalogue per locale in the generator's LOCALES: every t() and
       # msg() string in draw/src is in every one of them, every {placeholder}

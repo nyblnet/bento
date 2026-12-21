@@ -11,6 +11,8 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Add a connected shape": "接続した図形を追加",
+  "Same as this shape": "この図形と同じ",
   "Nothing is connected that way": "その方向には何もつながっていません",
   " (downloads a copy)": " (コピーをダウンロードします)",
   "(no text)": "(テキストなし)",

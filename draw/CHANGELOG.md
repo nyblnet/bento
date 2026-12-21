@@ -85,6 +85,18 @@ The first slice: one person, one file, diagrams and a whiteboard.
   and a tap on an arrow keeps that label open. With the canvas focused,
   `Alt`+Left/Right and `Ctrl`/`Cmd`+Left/Right never act as the browser's
   Back or Forward, even when nothing is selected.
+- **Drag out to create, and choose what.** Pull a shape's arrow onto empty
+  paper and let go: a small picker opens there with eight kinds, the shape's
+  own kind first, then the kinds you chose last, then rectangle, decision,
+  start or end, ellipse, sticky note and more. Hovering or moving to one
+  outlines it at the drop point. Choose with a click, a tap, the arrow keys
+  and Enter, or the digits 1 to 8: that shape is added there (its own kind at
+  the source's size and look, another kind at its usual size), joined to the
+  source, selected with its label open, as one undo step. Escape, Ctrl+Z or a
+  press anywhere else cancels and adds nothing. A plain press on an arrow
+  still adds a copy at once. The kinds you choose are remembered in this
+  browser for every drawing, never in the file. On a phone the picker has
+  44 px buttons in two rows and stays on screen, above the bottom bar.
 - **Pinch to zoom** on a touch screen. Two fingers also pan. Handles are
   easier to catch with a finger.
 - **Import from draw.io.** Opens `.drawio` and `.xml` files, and SVG and PNG

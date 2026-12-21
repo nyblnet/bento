@@ -11,6 +11,8 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Add a connected shape": "新增連接的形狀",
+  "Same as this shape": "與此形狀相同",
   "Nothing is connected that way": "該方向上沒有連接的內容",
   " (downloads a copy)": "（會下載一份副本）",
   "(no text)": "（無文字）",

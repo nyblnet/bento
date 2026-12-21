@@ -18735,3 +18735,45 @@ Provisional (recommended). Follows the quick-connect entry above.
 
 Guarded by `scripts/test-draw-quick.ts` (8) and section S of
 `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw: drag out to create (a kind picker where an arrow is let go)
+
+Provisional (recommended). Follows the two quick-connect entries above.
+
+- **An arrow pulled onto empty paper asks what to add.** Let go there and a
+  picker opens at the drop point (`draw/src/droppicker.ts`); nothing is added
+  or recorded until a kind is chosen, and Escape, `Ctrl`/`Cmd`+Z or a press
+  elsewhere cancels with no change. Choosing adds the shape and its connector
+  as ONE undo step, through `Canvas.quickAdd` with a kind. A plain press on
+  an arrow, and `Ctrl`/`Cmd`+arrow, still add the same-kind copy at once,
+  with no picker. A drop on or by the source (where quick-connect falls back
+  to its placing rules) opens no picker either.
+- **What it offers is a pure rule** (`draw/src/drop.ts`): the source's kind
+  first (a kind this build does not know included, copied as it is and named
+  "Same as this shape", its name never put in the DOM), then the viewer's
+  last choices newest first, then rect, decision, terminator, ellipse, sticky,
+  data, document, round; eight at most, each once. **Never a frame and never
+  free text**: a connector is never glued to free text (`Canvas.endAt`), and
+  free text left empty removes itself, leaving a connector to nothing. Free
+  text was in the brief for this feature and was left out for that reason.
+- **The chosen shape.** The source's own kind is a quick copy (size and look,
+  never words, turn or lock). Another kind takes its kind's default size and
+  carries NOTHING from the source (no fill, stroke or unknown keys), as the
+  shapes menu would place it. Centred on the drop point, snapped; pushed
+  straight out of the source's margin (`QUICK_CLEAR / 2`) when it would come
+  closer. Joined from the arrow's side to its side facing the source, elbow,
+  no route stored. No format change: the file gets an ordinary shape and an
+  ordinary connector.
+- **Recent kinds are the viewer's**: `localStorage['bento-draw-recent-kinds']`,
+  one list for every drawing, at most four, through the kernel's `lsGet` /
+  `lsSet` (never throws), and read as untrusted (only kinds this build offers
+  survive). Never in the file.
+- **Keys.** None new on the canvas or the window. Inside the open picker the
+  arrows, Home/End, Tab, Enter/Space, Escape and the digits 1 to 8 are the
+  picker's: it stops their propagation, so a command registry's app-scope
+  `1`/`2` (fit) and plain arrows (nudge) never see them. `Ctrl`/`Cmd`+S is let
+  through (it still saves). A registry taking over the canvas's keys must not
+  take keys from a focused `.d-pick`.
+
+Guarded by `scripts/test-draw-drop.ts` and section AN of
+`scripts/test-draw-editor-browser.mjs`.
