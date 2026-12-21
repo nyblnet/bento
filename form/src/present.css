@@ -98,8 +98,8 @@
 .fm-pr-fill { display: block; height: 100%; border-radius: inherit; background: var(--fm-series, var(--blue)); }
 
 .fm-pr-heat { overflow-x: auto; }
-.fm-pr .fm-ch-heat { font-size: 1em; }
-.fm-pr .fm-ch-heat td { height: 2.2em; min-width: 3em; }
+.fm-pr .fm-ch-heat { font-size: 1.15em; }
+.fm-pr .fm-ch-heat td { height: 2.6em; min-width: 4.5em; }
 
 .fm-pr-wall {
   margin: 0; padding: 0; list-style: none;

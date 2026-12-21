@@ -142,6 +142,8 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
       filter: () => ({ ...filter }),
       opener: presentBtn,
       ingest: async (texts, files) => {
+        // an import of Results' own still running would turn this one away
+        while (busy && !dead) await new Promise((r) => setTimeout(r, 40))
         if (files.length) await importFiles(files)
         else await importTexts(texts)
         return live.textContent ?? ''

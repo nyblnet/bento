@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Contact details are not shown to the room.": "联系方式不会向现场展示。",
   "Present results": "演示结果",
   "Hide answers": "隐藏答案",
   "Show answers": "显示答案",

@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "Contact details are not shown to the room.": "Kontaktdaten werden dem Publikum nicht gezeigt.",
   "Present results": "Ergebnisse präsentieren",
   "Hide answers": "Antworten ausblenden",
   "Show answers": "Antworten zeigen",

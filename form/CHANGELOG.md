@@ -22,13 +22,17 @@ bento/form has not been released yet.
   them", then one slide per question with its label large, its count of
   answers and its chart at presentation size (columns, the Net Promoter
   Score, ranking bars, the grid as a heatmap), and for text questions a wall
-  of the newest twelve answers, each clipped and shown as text. Slides'
+  of the newest twelve answers, each clipped and shown as text, a new one
+  coming in at the head as the oldest leaves. Email and phone answers are
+  contact details for the owner, not the room: their slide shows the count
+  and never the answers. Slides'
   keys: Right / Space / PageDown on, Left / PageUp back (the arrows mirrored
   right to left), Home / End, Esc leaves and hands focus back to the button;
   Tab stays inside. "Hide answers" keeps the question and its count and
   hides the chart until it is pressed again. Response codes pasted anywhere,
   or files dropped, while presenting are imported through Results and the
-  slide on screen updates in place, its count and columns growing with a
+  slide on screen updates in place (codes pasted in quick succession are
+  taken one after another, none turned away), its count and columns growing with a
   short transition that reduced motion turns off, so an organiser can
   collect codes at an event and show the tally. The Results filter applies,
   and test responses are always left out. Light and dark, high contrast and

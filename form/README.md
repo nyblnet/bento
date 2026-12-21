@@ -79,7 +79,8 @@ that the CSV and bento/dash exports follow and that is never saved; printing
 Results gives a clean summary, or a single response. **Present results**
 (`src/present.ts`) shows the summary to a room, one question per slide with
 its chart drawn large, and takes response codes pasted or dropped while it is
-on screen, so a tally can grow live at an event; test responses never appear.
+on screen, so a tally can grow live at an event; test responses never appear,
+and email and phone answers are counted but never shown to the room.
 
 Answers are keyed by question id and option id, never by label, so renaming or
 reordering a question does not corrupt what was collected. Conditions ("show

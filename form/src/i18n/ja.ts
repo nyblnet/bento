@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Contact details are not shown to the room.": "連絡先は会場には表示されません。",
   "Present results": "結果を発表",
   "Hide answers": "回答を隠す",
   "Show answers": "回答を表示",

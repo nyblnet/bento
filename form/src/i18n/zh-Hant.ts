@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Contact details are not shown to the room.": "聯絡資料不會向現場展示。",
   "Present results": "簡報結果",
   "Hide answers": "隱藏答案",
   "Show answers": "顯示答案",

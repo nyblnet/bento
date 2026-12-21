@@ -1605,6 +1605,38 @@ try {
     await pr.keyboard.press('Escape')
     await pr.setViewportSize({ width: 1280, height: 900 })
     ok(phone.wide === 0 && phone.small === 0 && phone.bars === 3 && phone.barIn, `at 390 x 844 the slide and its controls fit, every button at least 44 px (${JSON.stringify(phone)})`)
+
+    // (h) codes pasted in quick succession all count, contact details stay off
+    // the screen, and a new text answer comes in at the head of the wall
+    await pr.evaluate(() => {
+      const d = structuredClone(window.bento.doc)
+      d.pages[0].items.push({ id: 'em', type: 'email', label: 'Email' })
+      window.bento.loadDoc(d)
+    })
+    await R.locator('[data-k="present"]').click()
+    await pr.keyboard.press('End')
+    const before = Object.keys(await pr.evaluate(() => window.bento.doc.responses)).length
+    const quick = [await sealOne(20), await sealOne(21)]
+    // the extra answer: an email, sealed like any other
+    const mail = encodeCode(await seal({ rid: 'pr22', at: new Date(2026, 11, 3, 10, 0).getTime(), rev: 'r', answers: { em: 'someone@example.org', why: 'Freshest reason' } }, { docId: made.docId, pub: made.pub }))
+    await pr.evaluate((cs) => {
+      for (const t of cs) {
+        const dt = new DataTransfer()
+        dt.setData('text/plain', t)
+        document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+      }
+    }, [...quick, mail])
+    await pr.waitForFunction((n) => Object.keys(window.bento.doc.responses).length >= n + 3, before, { timeout: 8000 }).catch(() => {})
+    const burst = await pr.evaluate(() => ({ n: Object.keys(window.bento.doc.responses).length, count: document.querySelector('[data-present] .fm-pr-count')?.dataset.n,
+      text: document.querySelector('[data-present] .fm-pr-slide')?.innerText ?? '', head: document.querySelector('[data-present] .fm-pr-h')?.textContent }))
+    ok(burst.n === before + 3 && burst.head === 'Email' && burst.count === '1',
+      `three codes pasted back to back, faster than one can be opened, all count (${before} -> ${burst.n}, Email answered ${burst.count})`)
+    ok(!/someone@example\.org/.test(burst.text) && /not shown to the room/.test(burst.text),
+      `an email answer is counted on its slide and never shown to the room (${JSON.stringify(burst.text.slice(0, 160))})`)
+    await pr.keyboard.press('ArrowLeft')
+    const fresh = await pr.evaluate(() => [...document.querySelectorAll('[data-present] .fm-pr-card')].map((c) => c.textContent))
+    ok(fresh[0] === 'Freshest reason' && fresh.length === 12, `the wall leads with the newest answer (${JSON.stringify(fresh.slice(0, 2))}, ${fresh.length} cards)`)
+    await pr.keyboard.press('Escape')
     ok(outside().length === 0 && sockets.length === 0, 'presenting made no request')
     } catch (e) {
       ok(false, `present: the rows stopped at a control that is not there (${String(e?.message ?? e).split('\n')[0]})`)

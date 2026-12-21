@@ -20,6 +20,11 @@
 //   5. THE KEYS ARE SLIDES' KEYS. Right / Space / PageDown next, Left / PageUp
 //      back (the arrows mirrored right to left), Home / End, Esc leaves and
 //      gives focus back to the button that opened it. No single-letter keys.
+//   6. A ROOM IS NOT THE OWNER. Email and phone answers are contact details
+//      a respondent gave the owner, not the audience: their slide shows the
+//      count and never the answers.
+//   7. NO CODE IS DROPPED. Pastes and drops are handed on one at a time, in
+//      the order they came, so codes pasted in quick succession all count.
 
 import { t } from './i18n.ts'
 import { OTHER_ID, questions, type Item } from './model.ts'
@@ -66,6 +71,8 @@ function countLabel(item: Item, c: OptionCount): string {
 }
 
 const CATEGORICAL: readonly Item['type'][] = ['choice', 'dropdown', 'yesno', 'multi', 'consent']
+/** Rule 6: answers that are contact details stay off the screen. */
+export const PRIVATE_TYPES: readonly Item['type'][] = ['email', 'phone']
 
 /** Open the presentation over the page. Returns the function that closes it. */
 export function openPresent(o: PresentOpts): () => void {
@@ -231,6 +238,10 @@ export function openPresent(o: PresentOpts): () => void {
       wrap.append(table)
       box.append(wrap)
     }
+    if (PRIVATE_TYPES.includes(type)) {
+      box.append(h('p', 'fm-pr-veil fm-pr-private', t('Contact details are not shown to the room.')))
+      return box
+    }
     const texts = s.texts?.length ? s.texts : s.otherTexts
     if (texts?.length) {
       const wall = h('ul', 'fm-pr-wall')
@@ -264,6 +275,9 @@ export function openPresent(o: PresentOpts): () => void {
 
   // ───────────────────────────────────────────────────────────── painting
 
+  /** The cards on the wall now, so a live redraw can bring the new ones in. */
+  const cardsNow = (): Set<string> => new Set([...stage.querySelectorAll('.fm-pr-card')].map((c) => c.textContent ?? ''))
+
   /** Heights of the columns on screen now, so a live redraw can grow them. */
   function heights(): number[] {
     return [...stage.querySelectorAll<SVGRectElement>('.fm-ch-col')].map((g) => {
@@ -276,6 +290,7 @@ export function openPresent(o: PresentOpts): () => void {
     const ids = slideIds()
     at = Math.max(0, Math.min(ids.length - 1, at))
     const before = live ? heights() : []
+    const oldCards = live ? cardsNow() : new Set<string>()
     const oldN = live ? stage.querySelector<HTMLElement>('[data-n]')?.dataset.n : undefined
     const slide = ids[at] === 'title' ? titleSlide() : questionSlide(ids[at], at, ids.length - 1)
     stage.replaceChildren(slide)
@@ -289,14 +304,17 @@ export function openPresent(o: PresentOpts): () => void {
     if (lost === nextBtn && nextBtn.disabled) prevBtn.focus()
     hideBtn.setAttribute('aria-pressed', String(hidden))
     hideBtn.textContent = hidden ? t('Show answers') : t('Hide answers')
-    if (live) animate(before, oldN)
+    if (live) animate(before, oldN, oldCards)
   }
 
   /** Rule 4: grow the columns from where they were, and mark a changed count. */
-  function animate(before: number[], oldN: string | undefined): void {
+  function animate(before: number[], oldN: string | undefined, oldCards: Set<string>): void {
     const num = stage.querySelector<HTMLElement>('[data-n]')
     const changed = !!num && oldN !== undefined && num.dataset.n !== oldN
     if (changed) num.classList.add('fm-pr-bump')
+    // the wall turns over: a new answer comes in at the head, the oldest leaves
+    const fresh = oldCards.size ? [...stage.querySelectorAll<HTMLElement>('.fm-pr-card')].filter((c) => !oldCards.has(c.textContent ?? '')) : []
+    for (const c of fresh) c.classList.add('fm-pr-new')
     if (reduce.matches || typeof Element.prototype.animate !== 'function') return
     if (changed) num.querySelector('.fm-pr-num')?.animate([{ transform: 'scale(1.25)' }, { transform: 'scale(1)' }], { duration: 420, easing: 'ease-out' })
     const after = [...stage.querySelectorAll<SVGRectElement>('.fm-ch-col')]
@@ -308,6 +326,7 @@ export function openPresent(o: PresentOpts): () => void {
       if (!h1 || Math.abs(h1 - h0) < 0.5) return
       bar.animate([{ transform: `scaleY(${h0 / h1})` }, { transform: 'scaleY(1)' }], { duration: 480, easing: 'cubic-bezier(.2,.8,.2,1)' })
     })
+    for (const c of fresh) c.animate([{ opacity: 0, transform: 'translateY(-0.6em)' }, { opacity: 1, transform: 'none' }], { duration: 360, easing: 'ease-out' })
   }
 
   function go(i: number): void {
@@ -355,9 +374,13 @@ export function openPresent(o: PresentOpts): () => void {
     else if (!e.shiftKey && (a === last || !overlay.contains(a))) { e.preventDefault(); first.focus() }
   }
 
+  // rule 7: one hand-off at a time, in order
+  let queue: Promise<unknown> = Promise.resolve()
   const ingest = (texts: string[], files: File[]): void => {
     status.textContent = t('Opening…')
-    void o.ingest(texts, files).then((line) => { if (!closed) status.textContent = line })
+    queue = queue
+      .then(() => (closed ? '' : o.ingest(texts, files)))
+      .then((line) => { if (!closed && line) status.textContent = line }, () => { /* Results reported it */ })
   }
 
   // Rule 3: a paste anywhere while presenting is an import. Capture, so the
