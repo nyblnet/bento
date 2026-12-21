@@ -19,7 +19,9 @@
 //   3. THE FORMULA DIALOG checks syntax as you type (`Value * 2 +`), lists the
 //      functions with signatures, narrows to the word being typed, inserts on
 //      Enter, and accepts the starter's own id-written formula on edit.
-//   4. A NEW SHEET IS NAMED "Sheet3", of either kind.
+//   4. ＋ ADDS A GRID: one click makes a spreadsheet "Sheet{n+1}" and focuses
+//      A1 (control: typing lands in A1); Shift+F11 does the same; ▾ and a
+//      right-click on ＋ still reach "New table (dataset)". Names are Sheet{n}.
 //   5. KEYBOARD: Tab from the page walks top bar → grid → panel → sheet tabs,
 //      every stop showing a 2px --accent-ink ring (slides' ring); Enter on a
 //      focused top-bar button presses it; F6 walks the regions; Tab at the
@@ -218,21 +220,82 @@ try {
     await ctx.close()
   })
 
-  // ---------------------------------------------------------- 4. sheet names
-  console.log('\n4. new sheet names\n')
+  // ------------------------------------------------- 4. ＋ adds a grid; names
+  // ＋ used to open a dataset-or-spreadsheet chooser whose plain choice was a
+  // DATASET. It now adds a spreadsheet at once, as Excel and Sheets do; the
+  // chooser is one step aside (▾, or right-click on ＋). The old row clicked
+  // the chooser's rows off ＋ itself — that is what changed, so it now reaches
+  // the same two kinds through ▾ and still demands "Sheet{n+1}", "Sheet{n+2}".
+  console.log('\n4. ＋ adds a grid with A1 focused; new sheet names\n')
+  const sheetsOf = (page) => page.evaluate(() => window.bento.doc.sheets.map((s) => ({ id: s.id, name: s.name, kind: s.kind ?? 'table' })))
+  const focusAt = (page) => page.evaluate(() => {
+    const el = document.activeElement
+    const row = el?.closest?.('.dg-row')?.getAttribute('data-row') ?? null
+    return { row, ci: el?.getAttribute?.('data-ci') ?? null, cursor: !!el?.classList?.contains('dg-cursor'), menu: !!document.querySelector('.dx-tab-menu') }
+  })
   await section(async () => {
-    const { ctx, page } = await open('en')
-    const before = await page.evaluate(() => window.bento.doc.sheets.map((s) => s.name))
-    for (const [i, kind] of [[1, 'spreadsheet'], [0, 'dataset']]) {
-      await page.locator('.dx-tab-add').click()
-      await page.locator('.dx-tab-menu-row').nth(i).click()
+    const { ctx, page, errors } = await open('en')
+    const before = await sheetsOf(page)
+    const n = before.length
+    await page.locator('.dx-tab-add').click()
+    await page.waitForTimeout(200)
+    const after = await sheetsOf(page)
+    const added = after.slice(n)
+    const showing = await page.evaluate(() => document.querySelector('.dx-tab[aria-selected="true"]')?.getAttribute('data-sheet') ?? null)
+    ok(added.length === 1 && added[0].kind === 'canvas' && added[0].name === `Sheet${n + 1}`,
+      `one click on ＋ adds a spreadsheet (canvas) sheet named "Sheet${n + 1}" (added ${JSON.stringify(added)})`)
+    ok(added.length === 1 && showing === added[0].id, `and it is the sheet on screen (active tab ${showing})`)
+    const f = await focusAt(page)
+    ok(!f.menu, 'no chooser opened on a plain click')
+    ok(f.cursor && f.row === '0' && f.ci === '0', `A1 has the focus (row ${f.row}, column ${f.ci}, cursor ${f.cursor})`)
+    // the control: focus on A1 is real only if typing lands in A1
+    await page.keyboard.type('42')
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(150)
+    const a1 = await page.evaluate((id) => window.bento.doc.sheets.find((s) => s.id === id)?.cells?.A1 ?? null, added[0]?.id)
+    ok(a1 && (a1.v === 42 || a1.v === '42' || a1.value === 42), `typing straight after ＋ writes A1 of the new sheet (${JSON.stringify(a1)})`)
+
+    // Shift+F11 is Excel's and Sheets' "insert worksheet": the same as ＋
+    await page.keyboard.press('Shift+F11')
+    await page.waitForTimeout(200)
+    const k = (await sheetsOf(page)).slice(n + 1)
+    const fk = await focusAt(page)
+    ok(k.length === 1 && k[0].kind === 'canvas' && k[0].name === `Sheet${n + 2}` && fk.cursor && fk.row === '0' && fk.ci === '0',
+      `Shift+F11 adds "Sheet${n + 2}", a spreadsheet, with A1 focused (${JSON.stringify(k)})`)
+    ok(errors.length === 0, `no page errors (${errors.join(' | ')})`)
+    await ctx.close()
+  })
+  await section(async () => {
+    const { ctx, page, errors } = await open('en')
+    const before = await sheetsOf(page)
+    const n = before.length
+    // ▾ offers both kinds; the dataset path still works
+    await page.locator('.dx-tab-add-more').click()
+    const rows = await page.locator('.dx-tab-menu-row .dx-tab-menu-title').allTextContents()
+    ok(rows.join(' | ') === 'New spreadsheet | New table (dataset)', `▾ beside ＋ offers both kinds (${rows.join(' | ')})`)
+    for (const kind of ['canvas', 'table']) {
+      if (kind !== 'canvas') await page.locator('.dx-tab-add-more').click()
+      await page.locator(`.dx-tab-menu-row[data-kind="${kind}"]`).click()
       await page.waitForTimeout(200)
     }
-    const after = await page.evaluate(() => window.bento.doc.sheets.map((s) => s.name))
-    const added = after.slice(before.length)
-    const n = before.length
-    ok(added[0] === `Sheet${n + 1}` && added[1] === `Sheet${n + 2}`,
-      `a new spreadsheet then a new dataset on a workbook of ${n} are "Sheet${n + 1}", "Sheet${n + 2}" (got ${added.join(', ')})`)
+    const added = (await sheetsOf(page)).slice(n)
+    ok(added[0]?.name === `Sheet${n + 1}` && added[1]?.name === `Sheet${n + 2}`,
+      `a new spreadsheet then a new dataset on a workbook of ${n} are "Sheet${n + 1}", "Sheet${n + 2}" (got ${added.map((a) => a.name).join(', ')})`)
+    ok(added[0]?.kind === 'canvas' && added[1]?.kind === 'table', `and they are a spreadsheet and a dataset (${added.map((a) => a.kind).join(', ')})`)
+    const cols = await page.evaluate((id) => window.bento.doc.sheets.find((s) => s.id === id)?.columns?.length ?? 0, added[1]?.id)
+    ok(cols > 0 && await page.locator('.dg-th, .dg-head .dg-cell, [role="columnheader"]').count() > 0,
+      `"New table (dataset)" opens a dataset with typed columns (${cols} columns)`)
+    // right-click (long-press) on ＋ is the other way to the chooser
+    await page.locator('.dx-tab-add').click({ button: 'right' })
+    const viaCtx = await page.locator('.dx-tab-menu-row[data-kind="table"]').count()
+    ok(viaCtx === 1, 'right-click on ＋ opens the same chooser, with "New table (dataset)"')
+    if (viaCtx) {
+      await page.locator('.dx-tab-menu-row[data-kind="table"]').click()
+      await page.waitForTimeout(200)
+    }
+    const last = (await sheetsOf(page)).slice(n + 2)
+    ok(last.length === 1 && last[0].kind === 'table' && last[0].name === `Sheet${n + 3}`, `and it adds a dataset "Sheet${n + 3}" (${JSON.stringify(last)})`)
+    ok(errors.length === 0, `no page errors (${errors.join(' | ')})`)
     await ctx.close()
   })
 
