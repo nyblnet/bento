@@ -170,6 +170,7 @@ const source: Block[] = [
 {
   const json = toInternal(source, doc)
   ok(!json.includes('private'), 'review threads never go onto the clipboard')
+  ok(!json.includes('doc-a') && !('from' in JSON.parse(json)), 'nor the space\'s docId: a stable fingerprint every app could read')
   const r = fromInternal(json, { pageExists: (id) => id === 'pa' })!
   ok(!!r, 'the flavour reads back')
   eq(r.blocks.map((b) => b.type), source.map((b) => b.type), 'every type comes back as itself')

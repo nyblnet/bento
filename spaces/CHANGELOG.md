@@ -23,7 +23,8 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   text — from Google Docs, Word, Notion, GitHub and ordinary web pages, and
   from Markdown pasted as plain text. Plain text that is not Markdown becomes
   one paragraph per line; a single line pasted into a sentence still goes in
-  at the caret, as it always did.
+  at the caret, as it always did. ⇧⌘V (Ctrl+Shift+V) pastes as plain text:
+  the lines as they are, Markdown left as typed.
 
   The paste splits the line at the caret and puts the blocks in between, and
   the whole paste is **one ⌘Z**. Lines pasted into a list item become items of

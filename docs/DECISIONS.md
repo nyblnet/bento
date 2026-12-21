@@ -18688,7 +18688,8 @@ and its mutant rig.
   `data:` picture (interned into `assets`, as an inserted image is) or an `asset:` the payload carries becomes an
   image block. A mailed space must not gain a remote load because someone pasted a web page into it.
 - **The bento flavour is an interchange format, and v1 is permanent.** MIME `application/x-bento-spaces+json`,
-  payload `{ bento: "spaces-blocks", v: 1, from?: docId, blocks, assets?, footnotes? }`. Every later build keeps
+  payload `{ bento: "spaces-blocks", v: 1, from?, blocks, assets?, footnotes? }` (`from` is reserved and NOT
+  written: the docId would be a stable fingerprint on a clipboard every app can read). Every later build keeps
   reading v1; a payload with another `v` is not read (the paste falls back to html and Markdown, which every copy
   also carries). The reader REBUILDS each block from a per-type field allowlist (`CARRY` in paste.ts), mints
   fresh ids, keeps a `parent` only when it names an earlier block of the payload, sanitizes all html, and keeps a

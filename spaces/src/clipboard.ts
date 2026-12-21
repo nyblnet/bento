@@ -26,7 +26,7 @@ import { htmlToMd } from './marks.ts'
 import { nameIndex, nameKey } from './mentions.ts'
 import { t } from './i18n'
 import {
-  BENTO_MIME, fromHtml, fromInternal, fromText, toHtml, toInternal, toMarkdown, spliceInto,
+  BENTO_MIME, fromHtml, fromInternal, fromPlain, fromText, toHtml, toInternal, toMarkdown, spliceInto,
   mergeFootnotes, cutBlocks, copyOf, withDescendants, type Pasted, type Covered, type Landing,
 } from './paste.ts'
 import { placeNewCard } from './canvas.ts'
@@ -90,6 +90,22 @@ function land(host: ClipHost, at: Landing): void {
   else { requestAnimationFrame(once); setTimeout(once, 120) }
 }
 
+/**
+ * Was this paste asked for as PLAIN TEXT — ⇧⌘V (or ⌥⇧⌘V) / Ctrl+Shift+V? The browser
+ * already hands such a paste only text/plain, but nothing on the event says
+ * which key raised it, and plain text is otherwise read as Markdown when it
+ * looks like Markdown. So the key is noted as it goes down, and a paste in
+ * the same moment is taken line for line.
+ */
+let plainKeyAt = 0
+const plainAsked = (): boolean => Date.now() - plainKeyAt < 1000
+if (typeof document !== 'undefined') {
+  document.addEventListener('keydown', (e) => {
+    // every ⌘V notes itself, so a plain ⌘V right after a ⇧⌘V is not plain
+    if ((e.metaKey || e.ctrlKey) && (e.key === 'v' || e.key === 'V' || e.code === 'KeyV')) plainKeyAt = e.shiftKey ? Date.now() : 0
+  }, true)
+}
+
 /** What a paste could read on this clipboard, in order of fidelity. */
 function readClipboard(host: ClipHost, dt: DataTransfer): Pasted | null {
   const s = host.store
@@ -99,13 +115,14 @@ function readClipboard(host: ClipHost, dt: DataTransfer): Pasted | null {
     pageExists: (id: string) => s.index.page.has(id),
     assetExists: (key: string) => typeof s.doc.assets?.[key] === 'string',
   }
+  const plain = plainAsked()
   // 1. another space (or this one): lossless, and rebuilt field by field
-  const internal = dt.getData(BENTO_MIME)
+  const internal = plain ? '' : dt.getData(BENTO_MIME)
   if (internal) {
     const got = fromInternal(internal, ctx)
     if (got) return got
   }
-  const html = dt.getData('text/html')
+  const html = plain ? '' : dt.getData('text/html')
   const text = dt.getData('text/plain')
   // 2. rich text — unless it is only a picture, which the file path takes
   if (html) {
@@ -122,7 +139,8 @@ function readClipboard(host: ClipHost, dt: DataTransfer): Pasted | null {
   }
   // 3. plain text: Markdown when it reads as Markdown, else a paragraph a line
   if (text) {
-    const got = fromText(text, ctx)
+    // ⇧⌘V is "paste as plain text": the lines as they are, no Markdown read in
+    const got = plain ? fromPlain(text) : fromText(text, ctx)
     return got.blocks.length ? got : null
   }
   return null
@@ -148,7 +166,8 @@ export function handlePaste(e: ClipboardEvent, host: ClipHost): boolean {
   const range = sel && sel.rangeCount ? sel.getRangeAt(0) : null
   if (!range || !el.contains(range.startContainer) || !el.contains(range.endContainer)) return false
   const text = dt.getData('text/plain')
-  const internal = dt.getData(BENTO_MIME)
+  const plain = plainAsked()
+  const internal = plain ? '' : dt.getData(BENTO_MIME)
 
   // SOURCE CODE TAKES TEXT. A code block's html is its text, so a paste there
   // is the clipboard's plain text and nothing else, whatever else it carries.
@@ -174,7 +193,7 @@ export function handlePaste(e: ClipboardEvent, host: ClipHost): boolean {
 
   // One line of plain text with no richer flavour: the browser's own insert,
   // inside the typing run — what a paste of a word has always done.
-  if (!internal && !dt.getData('text/html') && !/[\r\n]/.test(text.trim())) return false
+  if (!internal && (plain || !dt.getData('text/html')) && !/[\r\n]/.test(text.trim())) return false
 
   const pasted = readClipboard(host, dt)
   if (!pasted || !pasted.blocks.length) return false

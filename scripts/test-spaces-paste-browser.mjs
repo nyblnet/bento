@@ -233,6 +233,21 @@ try {
     eq((await blocksOf(page)).length, 2, 'no block was made')
 
   })
+  await section('shell: ⇧⌘V pastes the lines as they are, ⌘V reads the Markdown', async () => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await seed(page, [{ id: 'v1', type: 'p', html: '' }, { id: 'v2', type: 'p', html: '' }])
+    await settle(page)
+    await page.evaluate(() => navigator.clipboard.writeText('# not a heading\n- not a bullet'))
+    await page.locator('[data-edit="v1"]').click()
+    await page.keyboard.press('Control+Shift+v')
+    await settle(page)
+    eq((await blocksOf(page)).map((b) => [b.type, b.html]), [['p', '# not a heading'], ['p', '- not a bullet'], ['p', '']], 'a trusted Ctrl+Shift+V: two lines of text, the Markdown left as typed')
+    await page.locator('[data-edit="v2"]').click()
+    await page.keyboard.press('Control+v')
+    await settle(page)
+    eq((await blocksOf(page)).slice(2).map((b) => [b.type, b.html]), [['h1', 'not a heading'], ['bullet', 'not a bullet']], 'a trusted Ctrl+V of the same text: a heading and a bullet')
+
+  })
   await section('shell: a code block takes text only', async () => {
     await seed(page, [{ id: 'c1', type: 'code', html: 'x = 1', lang: 'py' }, { id: 'c2', type: 'p', html: 'after' }])
     await settle(page)

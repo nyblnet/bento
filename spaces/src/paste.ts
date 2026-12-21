@@ -977,7 +977,10 @@ export function toInternal(blocks: Block[], doc: SpacesDoc): string {
     }
   }
   const payload: Payload = {
-    bento: 'spaces-blocks', v: 1, from: doc.docId, blocks: out,
+    // NOT the space's docId (`from` is reserved and unread): a clipboard is
+    // readable by every app, and a stable id for the document is a
+    // fingerprint nothing on the reading side needs
+    bento: 'spaces-blocks', v: 1, blocks: out,
     ...(Object.keys(assets).length ? { assets } : {}),
     ...(Object.keys(footnotes).length ? { footnotes } : {}),
   }
@@ -996,8 +999,7 @@ const num = (v: unknown, lo: number, hi: number): number | undefined =>
  * block of the same payload, the type's allowed fields only, each checked for
  * type and range, every piece of html through the inline sanitizer, and an
  * address only when it is local (`asset:` the payload carries, or `data:`).
- * The payload's own id for its space (`from`) is read only to know whether a
- * page link may still point somewhere here.
+ * A page link or embed is kept only when this space has that page.
  */
 export function fromInternal(json: string, ctx: PasteContext = {}): Pasted | null {
   if (!json || json.length > LIMITS.internal) return null
