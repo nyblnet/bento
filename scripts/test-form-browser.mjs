@@ -52,6 +52,10 @@
 //      header, no English left in fill mode under the audit locale, and a
 //      form copy saved from a German window identical in its <html> and
 //      <body> tags to the shell, with no language in its document.
+//  12. the keyboard shortcuts sheet: "?" outside a text field and the More
+//      menu open it, with the current mode's keys and this platform's
+//      modifier; "?" typed into a field stays a question mark. (The full
+//      accessibility audit is scripts/test-form-a11y-browser.mjs.)
 //
 // Never skips: with no browser the import below throws and the rig fails.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -1195,6 +1199,46 @@ try {
   ok(deSave.lang === 'de' && typeof deCopy.html === 'string' && tags(deCopy.html) === shellTags && !/\sdir=/.test(tags(deCopy.html))
     && langKeys.length === 0,
   `a form copy saved from a German window carries no lang or dir change and no locale (window lang "${deSave.lang}"; saved ${tags(deCopy.html)}; shell ${shellTags}; language keys in the document ${JSON.stringify(langKeys)})`)
+
+  // ---- 12. the keyboard shortcuts sheet ("?" outside a text field, and the More menu)
+  {
+    const sheetOf = (page) => page.evaluate(() => ({
+      groups: [...document.querySelectorAll('.bkd-card [data-shortcuts] h3')].map((h) => h.textContent),
+      keys: [...document.querySelectorAll('.bkd-card [data-shortcuts] [data-keys]')].map((k) => k.dataset.keys),
+      title: document.querySelector('.bkd-card[role="dialog"] .bkd-title')?.textContent ?? '',
+    }))
+    const mod = process.platform === 'darwin' ? '⌘' : 'Ctrl'
+    await owner.locator('[data-tab="build"]').click()
+    await owner.locator('[data-tab="build"]').focus()
+    await owner.keyboard.press('Shift+Slash')
+    const built = await sheetOf(owner)
+    ok(built.title === 'Keyboard shortcuts' && built.groups.join() === 'General,Building' && built.keys.includes(`${mod} S`) && built.keys.includes('?'),
+      `"?" on the Build tab opens the shortcuts sheet: General and Building, ${mod} for this platform (${JSON.stringify(built)})`)
+    await owner.keyboard.press('Escape')
+    ok(await owner.evaluate(() => !document.querySelector('[data-shortcuts]') && document.activeElement?.dataset.tab === 'build'), 'Escape closes it and focus is back on the tab')
+    await owner.locator('.fm-right [aria-haspopup]').click()
+    const keysItem = owner.locator('[role="menuitem"]', { hasText: 'Keyboard shortcuts' })
+    if (await keysItem.count()) await keysItem.click()
+    else await owner.keyboard.press('Escape')
+    ok((await sheetOf(owner)).groups.join() === 'General,Building', 'the More menu opens the same sheet')
+    await owner.keyboard.press('Escape')
+
+    const page = await context.newPage()
+    watch(page, 'shortcuts')
+    await page.goto(pathToFileURL(copyFile).href)
+    await page.waitForFunction(() => window.bento?.doc)
+    const field = page.locator('[data-item="q-name"] input')
+    await field.focus()
+    await page.keyboard.type('?')
+    const typed = { value: await field.inputValue(), open: await page.locator('[data-shortcuts]').count() }
+    await field.fill('')
+    await page.evaluate(() => document.activeElement.blur())
+    await page.keyboard.press('Shift+Slash')
+    const filled = await sheetOf(page)
+    ok(typed.value === '?' && typed.open === 0 && filled.groups.join() === 'General,Filling in' && !filled.keys.includes(`${mod} S`),
+      `in a form copy "?" typed in a field is a question mark; outside one it lists the filling-in keys and no Save (${JSON.stringify({ typed, ...filled })})`)
+    await page.close()
+  }
 
   // ---- and through all of it
   ok(errors.length === 0, `no page or console error in any window (${JSON.stringify(errors)})`)

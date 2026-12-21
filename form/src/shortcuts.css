@@ -1,0 +1,39 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+
+   The keyboard shortcuts sheet (shortcuts.ts), in the kernel dialog. Slides'
+   sheet is the look: a group heading, then rows of name · keycaps. Logical
+   properties only, so a right-to-left reader gets it mirrored. */
+
+.fm-keys-card { inline-size: min(560px, 100%); }
+.fm-keys { display: flex; flex-direction: column; }
+.fm-keys-group {
+  margin: 14px 0 4px; font-size: 12px; font-weight: 650; letter-spacing: 0.02em;
+  text-transform: uppercase; color: var(--muted);
+}
+.fm-keys-group:first-child { margin-block-start: 0; }
+.fm-keys-list { list-style: none; margin: 0; padding: 0; }
+.fm-keys-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  min-block-size: 36px; padding-block: 6px; border-block-end: 1px solid var(--line);
+  font-size: 14px; color: var(--ink);
+}
+.fm-keys-list .fm-keys-row:last-child { border-block-end: 0; }
+.fm-keys-name { min-inline-size: 0; line-height: 1.35; }
+.fm-keys-keys { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; flex: none; max-inline-size: 50%; }
+.fm-keys-chord { display: inline-flex; gap: 3px; }
+.fm-keys-or { font-size: 12px; color: var(--muted); padding-inline: 2px; }
+.fm-keys kbd {
+  display: inline-block; min-inline-size: 22px; padding: 2px 6px; box-sizing: border-box;
+  font: 600 12px/18px ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif; text-align: center;
+  color: var(--ink); background: var(--chrome-2); border: 1px solid var(--line);
+  border-block-end-width: 2px; border-radius: 5px;
+}
+.fm-keys-card .bkd-actions .fm-primary { min-block-size: 44px; min-inline-size: 88px; }
+@media (max-width: 480px) {
+  .fm-keys-row { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .fm-keys-keys { max-inline-size: none; justify-content: flex-start; }
+}
+.fm-keys-card .fm-keys { overflow-y: auto; overscroll-behavior: contain; margin-inline: -6px; padding-inline: 6px; border-radius: 6px; }
+.fm-keys-card .fm-keys:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.fm-keys-card .bkd-actions { flex: none; }

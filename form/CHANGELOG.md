@@ -15,6 +15,18 @@ from every earlier version, and unknown fields are preserved. Versions follow
 
 bento/form has not been released yet.
 
+- **Keyboard shortcuts sheet, and an accessibility audit.** Press "?"
+  (anywhere but a text field) or choose "Keyboard shortcuts" in the More menu
+  for a sheet of the keys that work in the view on screen: General, then
+  Building, Filling in or Results, with Ctrl or ⌘ as this computer has it.
+  Form copies and collectors open it with "?" too. No single-letter shortcut
+  was added. Fixed on the way: a date or time field lost its focus ring on
+  its last stop (and showed nothing under forced colours), the results' panel
+  never showed one, and the form's title in the bar now takes its own
+  direction in a right-to-left language. A new browser rig audits every view
+  for names, ids, Tab order, focus rings, target size, reflow, direction and
+  contrast in light and dark.
+
 - **Responses as a bento/dash workbook.** The owner file's menu gains "Copy
   responses for bento/dash" and "Save responses as a bento/dash data file…":
   the counted responses as one dataset with typed columns (numbers, dates,
