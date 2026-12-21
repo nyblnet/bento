@@ -1188,6 +1188,10 @@ export interface CommentReply {
   /** ISO 8601, UTC. The reader's locale formats it; the file never carries one. */
   at: string
   text: string
+  /** ISO time of the last edit of `text`; absent = never edited. Additive. */
+  edited?: string
+  /** names @mentioned in `text`, as typed — plain strings, never markup. Additive. */
+  mentions?: string[]
   [extra: string]: unknown
 }
 
@@ -1205,6 +1209,13 @@ export interface Comment {
    * interface produces no diff for every other reader to notice.
    */
   resolved?: boolean
+  /** who resolved it and when — written with `resolved`, removed with it. Additive. */
+  resolvedBy?: string
+  resolvedAt?: string
+  /** ISO time of the last edit of `text`; absent = never edited. Additive. */
+  edited?: string
+  /** names @mentioned in `text`, as typed — plain strings, never markup. Additive. */
+  mentions?: string[]
   /**
    * What the anchor NAMED when the comment was written — the column's name, the
    * 1-based row, and the cell's value as it was DISPLAYED.

@@ -154,6 +154,7 @@
 
 import { applyPatch, readCell, type Patch } from '../store.ts'
 import { APPEARANCE_FIELDS } from '../model.ts'
+import { applyCommentPart, cmNode, isCmNode, mintComment, parkThread, reconcileComments, remotePart } from './commentsync.ts'
 import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnData, DashDoc, Sheet, TableSheet } from '../model.ts'
 
 /**
@@ -1146,6 +1147,21 @@ export class DashSync {
         this.setReg(DOC_NODE, 'title', [o.l, o.a])
         break
       }
+      case 'setComment': {
+        // Per-PART registers on a virtual thread node — see commentsync.ts.
+        const sets = mintComment(doc, p)
+        if (!sets) { this.unsynced = true; break }
+        const n = cmNode(p.sheet, p.id)
+        if (p.comment === undefined && sets.length) {
+          const sheet = doc.sheets.find((s) => s.id === p.sheet) as { comments?: Array<{ id?: unknown }> } | undefined
+          parkThread(this, n, sheet?.comments?.find((c) => c && c.id === p.id))
+        }
+        for (const [k, v] of sets) {
+          const o = push<SetOp>({ ...this.stamp(), op: 'set', n, k, ...(v === undefined ? {} : { v: clone(v) }) })
+          this.setReg(n, k, [o.l, o.a])
+        }
+        break
+      }
       default:
         // applySteps / refreshBinding (the store refuses both today), or a
         // patch op a future build minted. Never silently dropped: the session
@@ -1227,6 +1243,7 @@ export class DashSync {
     const res: ApplyResult = { changed: false, structure: false }
     for (const op of ops) this.applyOne(doc, op, res)
     this.reconcileParked(doc)
+    if (reconcileComments(this, doc)) res.changed = true
     if (res.structure) this.rematerialize(doc)
     this.snapRids(doc)
     return res
@@ -1357,6 +1374,7 @@ export class DashSync {
     }
     for (const node of Object.keys(this.pending)) this.drainPending(doc, node, res)
     this.reconcileParked(doc)
+    if (reconcileComments(this, doc)) res.changed = true
     if (res.structure) this.rematerialize(doc)
     this.snapRids(doc)
     return res
@@ -1372,6 +1390,7 @@ export class DashSync {
     // the same keys, so a stray register would be inert either way.
     if (node === DOC_NODE && isLocalOnlyDocKey(op.k)) return
     if (older(op.l, op.a, this.reg(node, op.k))) return
+    if (isCmNode(node)) { this.applyCm(doc, op, res); return }
     if (node === DOC_NODE) {
       this.setReg(node, op.k, [op.l, op.a])
       writeDocKey(doc, op.k, op.v)
@@ -1412,6 +1431,25 @@ export class DashSync {
     writeKey(target, op.k, op.v)
     res.changed = true
     if (node[0] === 's') res.structure = true // sheet name/frozen/condfmt all relayout
+  }
+
+  /**
+   * One part of a comment thread (commentsync.ts). The sheet is the only real
+   * node involved, so its liveness is the only gate: a dead sheet advances the
+   * register and draws nothing (a sheet delete beats everything inside it,
+   * §6.3), an unseen one parks the op, and a part older than the sheet's
+   * (re)birth is superseded by the payload that birth carried — `cvc`'s rules.
+   */
+  private applyCm(doc: DashDoc, op: SetOp, res: ApplyResult): void {
+    const node = op.n!
+    const sn = shNode(nodeSheet(node))
+    const sheetHere = doc.sheets.some((s) => s.id === nodeSheet(node))
+    if (!sheetHere && !this.dead(sn)) { this.pend(sn, op); return }
+    this.setReg(node, op.k, [op.l, op.a])
+    const birth = this.births[sn]
+    if (birth && !newer(op.l, op.a, birth)) return
+    if (!sheetHere || this.dead(sn)) return
+    if (applyCommentPart(this, doc, node, op.k, op.v, [op.l, op.a])) res.changed = true
   }
 
   // --- cells ----------------------------------------------------------------
@@ -2516,6 +2554,16 @@ export class DashSync {
           if (b && !regNewer(rr, b)) continue // superseded by a whole-node assignment
         }
         if (node[0] === 'r') { this.mergeCellReg(doc, rdoc, rstate, node, key, rr); continue }
+        if (isCmNode(node)) {
+          // A comment part: its value lives in the remote thread (or in the
+          // remote stash, when the thread is gone over there).
+          const sh = shNode(nodeSheet(node))
+          const sb = this.births[sh]
+          if ((sb && !regNewer(rr, sb)) || this.dead(sh)) continue
+          const got = remotePart(rdoc, rstate.stash, node, key, rr)
+          if (got.found && applyCommentPart(this, doc, node, key, got.v, rr)) res.changed = true
+          continue
+        }
         // A spreadsheet cell/size lives in the sheet's own sparse maps, not in
         // a property of the sheet object — the generic write below would put
         // `"g␟B7": …` at the top level of the sheet and every reader of the
@@ -2538,6 +2586,7 @@ export class DashSync {
       }
     }
     this.reconcileParked(doc)
+    if (reconcileComments(this, doc)) res.changed = true
     if (res.structure) this.rematerialize(doc)
     this.snapRids(doc)
     return res
@@ -2964,6 +3013,8 @@ export function committable(doc: DashDoc, p: Patch): boolean {
     // this gate asks is "is the target still there?", and for a sheet-level op
     // the target is a sheet.
     case 'setSheetProps': return doc.sheets.some((s) => s.id === p.sheet)
+    // a thread lives on a sheet of any kind; the sheet is the target
+    case 'setComment': return doc.sheets.some((s) => s.id === p.sheet)
     // `applyPatch` REFUSES a `reorderSheets` that is not a permutation of the
     // current list, and it is right to — an id left out would delete a sheet.
     // But an undo replaying an order minted before a collaborator added or

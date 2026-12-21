@@ -298,7 +298,25 @@ export interface FlatComment {
   at: string
   text: string
   resolved: boolean
-  replies: Array<{ author: string; at: string; text: string }>
+  /** who resolved it, when it was resolved (absent while open) */
+  resolvedBy?: string
+  resolvedAt?: string
+  /** when the first comment's text was last edited */
+  edited?: string
+  /** names @mentioned anywhere in the thread */
+  mentions?: string[]
+  replies: Array<{ id?: string; author: string; at: string; text: string; edited?: string }>
+}
+
+/** Every name a thread's entries recorded as @mentioned. */
+const threadMentions = (c: Comment): string[] => {
+  const out: string[] = []
+  for (const e of [c, ...(c.replies ?? [])]) {
+    for (const n of Array.isArray(e?.mentions) ? e.mentions : []) {
+      if (typeof n === 'string' && !out.includes(n)) out.push(n)
+    }
+  }
+  return out
 }
 
 /**
@@ -332,7 +350,15 @@ export function flatComments(doc: DashDoc): FlatComment[] {
         at: c.at,
         text: c.text,
         resolved: c.resolved === true,
-        replies: (c.replies ?? []).map((x) => ({ author: x.author, at: x.at, text: x.text })),
+        ...(c.resolved === true && typeof c.resolvedBy === 'string' ? { resolvedBy: c.resolvedBy } : {}),
+        ...(c.resolved === true && typeof c.resolvedAt === 'string' ? { resolvedAt: c.resolvedAt } : {}),
+        ...(typeof c.edited === 'string' ? { edited: c.edited } : {}),
+        ...(threadMentions(c).length ? { mentions: threadMentions(c) } : {}),
+        replies: (c.replies ?? []).map((x) => ({
+          ...(typeof x.id === 'string' ? { id: x.id } : {}),
+          author: x.author, at: x.at, text: x.text,
+          ...(typeof x.edited === 'string' ? { edited: x.edited } : {}),
+        })),
       })
     }
   }
@@ -346,28 +372,21 @@ export function flatComments(doc: DashDoc): FlatComment[] {
 // and the agent API, so a comment written by assignment would be an edit with
 // no inverse and no op.
 //
-// They all ride on `setSheetProps`, which writes the WHOLE array as one value.
-// That has a real cost and it is stated rather than hidden: the inverse carries
-// the previous array (so a workbook of 500 threads makes ~75KB undo entries,
-// against a 24MB cap), and under collaboration the array is ONE last-writer-
-// wins register — two people adding a thread at the same instant keep one. That
-// is the same documented compromise slides' table `rows` makes. The fix is a
-// per-comment op keyed by id, exactly as `setView` is keyed by view id; it is
-// named in the report and is a drop-in replacement for `writeComments` below.
+// ONE THREAD PER PATCH (`setComment`, keyed by id), never the whole array. The
+// whole-array `setSheetProps` this used to write carried every thread in every
+// inverse (~75KB per keystroke at 500 threads) and was ONE last-writer-wins
+// register under collaboration, so a reply racing a Resolve kept one of the
+// two. The engine now splits each thread into parts (sync/commentsync.ts):
+// body, resolution, and one register per reply — so a reply and a resolve
+// made at the same instant both survive.
+//
+// Every factory starts from the RAW entry for its id and spreads it, so a
+// field this build has never heard of (a newer build's, a hand edit's) rides
+// through untouched — the additivity invariant (PLATFORM §3) in the one place
+// nobody would look for it. Entries this build cannot read are never touched
+// at all, because nothing rewrites the array any more.
 
-/**
- * THE FACTORIES BELOW REWRITE THE WHOLE ARRAY, so they must start from the RAW
- * one and not from `sheetComments`.
- *
- * `sheetComments` skips anything it cannot read — an entry from a newer build
- * with a shape this one does not recognise, or a hand edit. Mapping the READ
- * list back over the field would then delete every one of those as a side
- * effect of somebody clicking Reply: silent loss of another build's data, which
- * is precisely the additivity invariant (PLATFORM §3), failing in the one place
- * nobody would look for it. So entries are matched by id and passed through
- * untouched otherwise.
- */
-const rawComments = (sheet: TableSheet): unknown[] => {
+const rawComments = (sheet: Sheet): unknown[] => {
   const raw = (sheet as { comments?: unknown }).comments
   return Array.isArray(raw) ? raw : []
 }
@@ -375,14 +394,11 @@ const rawComments = (sheet: TableSheet): unknown[] => {
 const idOf = (c: unknown): string | undefined =>
   isObj(c) && typeof c.id === 'string' ? c.id : undefined
 
-/** Set the array, or DROP the key when it empties — an additive field that
- *  means "no comments" must be ABSENT, or adding and deleting one leaves the
- *  workbook changed and every reader diffs it. `freezeAt` states the same rule. */
-function writeComments(sheet: TableSheet, next: unknown[]): Patch {
-  return next.length
-    ? { op: 'setSheetProps', sheet: sheet.id, props: { comments: next } }
-    : { op: 'setSheetProps', sheet: sheet.id, props: {}, drop: ['comments'] }
-}
+const rawThread = (sheet: Sheet, id: string): Comment | undefined =>
+  rawComments(sheet).find((c) => idOf(c) === id) as Comment | undefined
+
+const put = (sheet: Sheet, id: string, comment?: Comment): Patch =>
+  ({ op: 'setComment', sheet: sheet.id, id, ...(comment ? { comment } : {}) })
 
 /** A fresh id. Random, never derived: two replicas must not mint the same one. */
 export function commentId(): string {
@@ -395,7 +411,7 @@ export function commentId(): string {
 /** Mint a comment, capturing what its anchor named at the time. */
 export function newComment(
   sheet: TableSheet, anchor: CommentAnchor, author: string, text: string,
-  computed?: Map<string, unknown[]>,
+  computed?: Map<string, unknown[]>, known: readonly string[] = [],
 ): Comment {
   const r = resolveAnchor(sheet, anchor)
   const was: NonNullable<Comment['was']> = {}
@@ -403,54 +419,256 @@ export function newComment(
   if (typeof r.row === 'number') was.row = r.row + 1
   const v = anchorValue(sheet, r, computed)
   if (v) was.value = v.length > WAS_CHARS ? `${v.slice(0, WAS_CHARS - 1)}…` : v
+  const mentions = mentionedNames(text, known)
   return {
     id: commentId(), anchor, author, text,
     at: new Date().toISOString(),
     ...(Object.keys(was).length ? { was } : {}),
+    ...(mentions.length ? { mentions } : {}),
   }
 }
 
-export function addCommentPatch(sheet: TableSheet, c: Comment): Patch {
-  return writeComments(sheet, [...rawComments(sheet), c])
+export function addCommentPatch(sheet: Sheet, c: Comment): Patch {
+  return put(sheet, c.id, c)
 }
 
 /** Nothing to reply to returns NOTHING — `commit([])` still pushes an undo
  *  entry, and a ⌘Z that visibly does nothing is a bug report (rowcol.ts). */
 export function replyPatch(
-  sheet: TableSheet, id: string, author: string, text: string,
+  sheet: Sheet, id: string, author: string, text: string, known: readonly string[] = [],
 ): Patch | null {
-  if (!sheetComments(sheet).some((c) => c.id === id)) return null
-  const reply: CommentReply = { id: commentId(), author, text, at: new Date().toISOString() }
-  return writeComments(sheet, rawComments(sheet).map((c) => {
-    if (idOf(c) !== id) return c
-    const t2 = c as Comment
-    return { ...t2, replies: [...(t2.replies ?? []), reply] }
-  }))
+  const cur = rawThread(sheet, id)
+  if (!cur || !sheetComments(sheet).some((c) => c.id === id)) return null
+  const mentions = mentionedNames(text, known)
+  const reply: CommentReply = {
+    id: commentId(), author, text, at: new Date().toISOString(),
+    ...(mentions.length ? { mentions } : {}),
+  }
+  return put(sheet, id, { ...cur, replies: [...(cur.replies ?? []), reply] })
 }
 
 /**
  * Resolve or reopen.
  *
- * Reopening DELETES the key rather than writing `false`. In memory the two are
- * the same; in the FILE they are not, and `resolved: false` would accumulate on
- * every thread anybody ever ticked, in every saved copy, forever — the argument
- * `setHidden` makes for `hidden`, with the wire hazard reversed: this key never
- * has to travel as a delete, because the whole array is rewritten anyway.
+ * Resolving records WHO and WHEN (`resolvedBy`/`resolvedAt`, as Sheets' and
+ * Excel's "Resolved by Sam" line does). Reopening DELETES all three keys
+ * rather than writing `false`: in memory the two are the same; in the FILE
+ * `resolved: false` would accumulate on every thread anybody ever ticked, in
+ * every saved copy, forever — so resolve → reopen is byte-identical.
  */
-export function setResolvedPatch(sheet: TableSheet, id: string, resolved: boolean): Patch | null {
-  const cur = sheetComments(sheet).find((c) => c.id === id)
+export function setResolvedPatch(
+  sheet: Sheet, id: string, resolved: boolean, by = '',
+): Patch | null {
+  const cur = rawThread(sheet, id)
   if (!cur || (cur.resolved === true) === resolved) return null
-  return writeComments(sheet, rawComments(sheet).map((c) => {
-    if (idOf(c) !== id) return c
-    if (resolved) return { ...(c as Comment), resolved: true }
-    const { resolved: _drop, ...rest } = c as Comment
-    return rest as Comment
-  }))
+  const { resolved: _r, resolvedBy: _b, resolvedAt: _a, ...rest } = cur
+  if (!resolved) return put(sheet, id, rest as Comment)
+  return put(sheet, id, {
+    ...rest, resolved: true,
+    ...(by ? { resolvedBy: by } : {}), resolvedAt: new Date().toISOString(),
+  } as Comment)
 }
 
-export function deleteCommentPatch(sheet: TableSheet, id: string): Patch | null {
-  if (!sheetComments(sheet).some((c) => c.id === id)) return null
-  return writeComments(sheet, rawComments(sheet).filter((c) => idOf(c) !== id))
+export function deleteCommentPatch(sheet: Sheet, id: string): Patch | null {
+  if (!rawThread(sheet, id)) return null
+  return put(sheet, id)
+}
+
+/**
+ * Edit the text of the thread's first comment (`reply` omitted) or of one
+ * reply. Stamps `edited` so every reader sees "(edited)" — a sentence that
+ * changed after somebody answered it has to say so. Unchanged text, or an
+ * entry that is not there, returns null.
+ */
+export function editCommentPatch(
+  sheet: Sheet, id: string, text: string, reply?: string, known: readonly string[] = [],
+): Patch | null {
+  const cur = rawThread(sheet, id)
+  const t2 = text.trim()
+  if (!cur || !t2) return null
+  const mentions = mentionedNames(t2, known)
+  const stamp = <T extends { text: string; mentions?: string[] }>(e: T): T => {
+    const { mentions: _m, ...rest } = e
+    return { ...rest, text: t2, edited: new Date().toISOString(), ...(mentions.length ? { mentions } : {}) } as unknown as T
+  }
+  if (reply === undefined) {
+    if (cur.text === t2) return null
+    return put(sheet, id, stamp(cur))
+  }
+  const reps = cur.replies ?? []
+  const at = reps.findIndex((r) => r && r.id === reply)
+  if (at < 0 || reps[at].text === t2) return null
+  return put(sheet, id, { ...cur, replies: reps.map((r, i) => (i === at ? stamp(r) : r)) })
+}
+
+/** Delete one reply. The thread stays — deleting the first comment is
+ *  deleting the thread, which is `deleteCommentPatch`. */
+export function deleteReplyPatch(sheet: Sheet, id: string, reply: string): Patch | null {
+  const cur = rawThread(sheet, id)
+  const reps = cur?.replies ?? []
+  if (!cur || !reps.some((r) => r && r.id === reply)) return null
+  const next = reps.filter((r) => !(r && r.id === reply))
+  const { replies: _x, ...rest } = cur
+  return put(sheet, id, (next.length ? { ...rest, replies: next } : rest) as Comment)
+}
+
+// --- @mentions ---------------------------------------------------------------
+//
+// DASH HAS NO ACCOUNTS. A mention is therefore of a NAME — one already seen in
+// this workbook as a comment author, or a collaborator's presence name — and
+// it notifies nobody: its only effects are a chip in the thread and the
+// panel's "Mentions me" filter, matched against the name this browser
+// comments as.
+//
+// EVERY NAME IS ATTACKER-CONTROLLED. Authors come from the file and from peers;
+// presence names come off the wire. So the parser returns SEGMENTS — plain
+// strings tagged text or mention — and the renderer builds them with
+// textContent. Nothing here produces markup, and nothing a name contains (a
+// `<`, a quote, an `@`, a newline, a right-to-left override) can become an
+// element or an attribute.
+
+/** Longest name that can be mentioned — a name is not a paragraph. */
+const NAME_MAX = 64
+
+/** A name fit to offer in the picker: trimmed, single-line, control and
+ *  bidi-override characters removed, bounded. '' when nothing is left. */
+export function cleanName(name: unknown): string {
+  if (typeof name !== 'string') return ''
+  // C0/C1 controls and the bidi embedding/override/isolate marks: a name must
+  // not be able to reorder the text around it in the thread.
+  const n = name.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ')
+    .replace(/\s+/g, ' ').trim()
+  return n.length > NAME_MAX ? n.slice(0, NAME_MAX).trim() : n
+}
+
+/** Every name that can be @mentioned: comment and reply authors anywhere in
+ *  the workbook, then `extra` (live presence), de-duplicated case-insensitively
+ *  in first-seen order. */
+export function knownNames(doc: DashDoc, extra: readonly string[] = []): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  const add = (n: unknown): void => {
+    const c = cleanName(n)
+    if (!c || seen.has(c.toLowerCase())) return
+    seen.add(c.toLowerCase())
+    out.push(c)
+  }
+  for (const sheet of doc.sheets) {
+    for (const c of sheetComments(sheet)) {
+      add(c.author)
+      for (const r of c.replies ?? []) add(r?.author)
+      for (const m of c.mentions ?? []) add(m)
+    }
+  }
+  for (const n of extra) add(n)
+  return out
+}
+
+export type MentionSegment = { text: string; mention?: false } | { text: string; mention: true; name: string }
+
+/** Is `c` a character that may FOLLOW a name (so "@Sam" does not match "@Samantha")? */
+const isBoundary = (c: string | undefined): boolean => c === undefined || !/[\p{L}\p{N}_]/u.test(c)
+
+/**
+ * Split text into plain runs and @mentions of KNOWN names, longest name first
+ * ("@Ann Lee" beats "@Ann"), case-insensitive. An "@" that names nobody stays
+ * plain text. `segments.map(s => s.text).join('') === text`, always.
+ */
+export function parseMentions(text: string, names: readonly string[]): MentionSegment[] {
+  const list = [...new Set(names.map(cleanName).filter(Boolean))].sort((a, b) => b.length - a.length)
+  const out: MentionSegment[] = []
+  let plain = ''
+  let i = 0
+  while (i < text.length) {
+    const ch = text[i]
+    const prev = i > 0 ? text[i - 1] : undefined
+    if (ch === '@' && isBoundary(prev)) {
+      const rest = text.slice(i + 1)
+      const low = rest.toLowerCase()
+      const hit = list.find((n) => low.startsWith(n.toLowerCase()) && isBoundary(rest[n.length]))
+      if (hit) {
+        if (plain) out.push({ text: plain })
+        plain = ''
+        out.push({ text: text.slice(i, i + 1 + hit.length), mention: true, name: hit })
+        i += 1 + hit.length
+        continue
+      }
+    }
+    plain += ch
+    i++
+  }
+  if (plain) out.push({ text: plain })
+  return out
+}
+
+/** The names a text mentions, in order, de-duplicated. */
+export function mentionedNames(text: string, names: readonly string[]): string[] {
+  const out: string[] = []
+  for (const s of parseMentions(text, names)) {
+    if (s.mention && !out.some((n) => n.toLowerCase() === s.name.toLowerCase())) out.push(s.name)
+  }
+  return out
+}
+
+/** Does this thread mention `me` anywhere — its first comment or a reply? */
+export function mentionsName(c: Comment, me: string): boolean {
+  const m = cleanName(me).toLowerCase()
+  if (!m) return false
+  const hit = (e: { text?: unknown; mentions?: unknown }): boolean =>
+    (Array.isArray(e.mentions) && e.mentions.some((n) => cleanName(n).toLowerCase() === m))
+    || (typeof e.text === 'string' && mentionedNames(e.text, [me]).length > 0)
+  return hit(c) || (c.replies ?? []).some((r) => !!r && hit(r))
+}
+
+/** The prefix being typed after an "@" right before the caret, or null. */
+export function mentionQuery(text: string, caret: number): { start: number; query: string } | null {
+  const before = text.slice(0, caret)
+  const at = before.lastIndexOf('@')
+  if (at < 0 || !isBoundary(at > 0 ? before[at - 1] : undefined)) return null
+  const q = before.slice(at + 1)
+  // a name may hold spaces ("Ann Lee"), never a line break, and is short
+  if (q.length > NAME_MAX || /[\n@]/.test(q)) return null
+  return { start: at, query: q }
+}
+
+/** Known names matching what is typed after "@": prefix matches first, then
+ *  names with a word starting there. Case-insensitive. */
+export function mentionMatches(names: readonly string[], query: string, limit = 6): string[] {
+  const q = query.toLowerCase()
+  const pre = names.filter((n) => n.toLowerCase().startsWith(q))
+  const word = names.filter((n) => !pre.includes(n) && n.toLowerCase().split(/\s+/).some((w) => w.startsWith(q)))
+  return [...pre, ...word].slice(0, limit)
+}
+
+// --- the panel's filter ------------------------------------------------------
+
+export type ThreadStatus = 'open' | 'resolved' | 'all'
+
+export interface ThreadFilter {
+  status: ThreadStatus
+  /** a sheet id, or '' for every sheet */
+  sheet: string
+  /** only threads that @mention this name ('' = no such filter) */
+  mentioning: string
+}
+
+/** The workbook's threads the panel shows: filtered, open before resolved,
+ *  newest activity first within each. */
+export function filterThreads(flat: FlatComment[], f: ThreadFilter, doc: DashDoc): FlatComment[] {
+  const bySheet = new Map(doc.sheets.map((s) => [s.id, s]))
+  const out = flat.filter((c) => {
+    if (f.status === 'open' && c.resolved) return false
+    if (f.status === 'resolved' && !c.resolved) return false
+    if (f.sheet && c.sheet !== f.sheet) return false
+    if (f.mentioning) {
+      const raw = sheetComments(bySheet.get(c.sheet)).find((x) => x.id === c.id)
+      if (!raw || !mentionsName(raw, f.mentioning)) return false
+    }
+    return true
+  })
+  const last = (c: FlatComment): string =>
+    c.replies.reduce((m, r) => (r.at > m ? r.at : m), c.at)
+  return out.sort((a, b) => Number(a.resolved) - Number(b.resolved) || (last(a) < last(b) ? 1 : last(a) > last(b) ? -1 : 0))
 }
 
 // --- who is commenting -------------------------------------------------------
