@@ -18753,3 +18753,35 @@ on top of "server mail is a cache" above.
   already exists as bytes. A sync then shows it in Sent, and the local draft,
   if any, is removed in one named step.
 - Guarded by `scripts/test-mail-jmap-browser.mjs` (the send rows).
+
+## 2026-12-21 — bento/mail: an invitation answer is sent through the account it was sent to (provisional, recommended; unreleased)
+
+Settled with invitation replies over JMAP (`mail/src/invite.ts`, `send.ts`),
+on top of "sending is send-now" and "what an invitation may do to the
+calendar" above.
+
+- **Who answers.** The first attendee address of the invitation that a
+  connected account can send as (the viewer's own From first when it is one
+  of them), else the viewer's own From if an account sends as it. The same
+  route as the composer's Send (sync.ts `sender()`): signed in, submission
+  offered, an Identity for the address.
+- **With such an account, Accept / Maybe / Decline send.** The calendar change
+  is one named step ("Answer invitation"); the reply waits in the Undo send
+  hold ("Sending your reply…"). Undo (button, `z`, ⌘Z) during the hold takes
+  back both: nothing is requested, and the calendar is as it was (the step is
+  undone, or put back as a named step if other edits came after). After the
+  hold it is submitted once; a failure puts it in Drafts with a status, as
+  for any message. If the answer was undone another way during the hold, the
+  reply is not sent. A second answer to the same event during the hold
+  replaces the first: only one reply ever goes.
+- **Without one, nothing changes:** the reply is a draft in the same step, and
+  the card says "Your reply is saved as a draft; connect an account to send it".
+- **The reply** is RFC 5546 REPLY: ORGANIZER, the one ATTENDEE answering with
+  PARTSTAT, UID, SEQUENCE, RECURRENCE-ID for one date, a fresh DTSTAMP, and
+  an optional note as COMMENT and body text (text only). It goes To the
+  organiser only, never the other attendees, and through `outgoing()` like
+  the composer's Send.
+- **Nothing is sent on open**, and an update, a cancellation, a move or a
+  decline that removes a stored event still asks first.
+- Guarded by `scripts/test-mail-jmap-browser.mjs` (the invitation rows) and
+  `scripts/test-mail-invite-browser.mjs` (no account: a draft, with a note).

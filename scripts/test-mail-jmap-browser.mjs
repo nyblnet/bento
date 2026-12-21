@@ -38,12 +38,21 @@
 //     Authorization, and a sync shows it in Sent; a server refusal puts it in
 //     Drafts with a status; a draft sent is removed in one named step; a
 //     message holding the token is never sent; closing the tab during the
-//     hold sends nothing.
+//     hold sends nothing;
+//   - an invitation addressed to the account's identity: the card says the
+//     answer goes through the account; Accept (from the keyboard, with a
+//     note) holds the reply with "Sending your reply…", and after the hold
+//     exactly one EmailSubmission whose upload is an RFC 5546 REPLY with one
+//     ATTENDEE (me, PARTSTAT=ACCEPTED), the UID, SEQUENCE, DTSTAMP and the
+//     note, to the organiser only; Undo within the hold sends nothing and
+//     puts the answer back to NEEDS-ACTION in one step.
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { startJmapMock } from './lib/jmap-mock.mjs'
+import { buildMessage, parseMessage } from '../mail/src/mime.ts'
+import { parseIcs } from '../mail/src/ical.ts'
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const SHELL = process.env.MAIL_SHELL || new URL('../mail/dist-single/Bento_Mail.bento.html', import.meta.url).href
@@ -320,6 +329,103 @@ try {
   await p.waitForFunction(() => window.bento.doc.folders.find((f) => f.role === 'sent')?.messages.some((m) => m.acct && m.sum.subject === 'Refused one'))
   ok(true, 'and it is in Sent')
 
+  H('invitation: Accept sends the reply through the account, once')
+  const ORG = 'org@example.org'
+  const invIcs = (uid, title) => ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//x//EN', 'METHOD:REQUEST', 'BEGIN:VEVENT',
+    `UID:${uid}`, 'DTSTAMP:20261201T080000Z', 'DTSTART;TZID=Europe/Berlin:20261203T100000', 'DURATION:PT1H', 'SEQUENCE:2', `SUMMARY:${title}`, 'LOCATION:Room 4',
+    `ORGANIZER;CN=Olu:mailto:${ORG}`, 'ATTENDEE;CN=Bo;PARTSTAT=ACCEPTED:mailto:bo@example.org', 'ATTENDEE;CN=Me;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:me@mock.test',
+    'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n')
+  const invite = (uid, title, n) => buildMessage({ from: { name: 'Olu', addr: ORG }, to: [{ name: '', addr: 'me@mock.test' }, { name: 'Bo', addr: 'bo@example.org' }],
+    subject: `Invitation: ${title}`, text: 'Please come.', date: Date.UTC(2026, 11, 1, n), messageId: `${uid}.msg`, calendar: { method: 'REQUEST', text: invIcs(uid, title) } })
+  // Already in the calendar, unanswered (the same version, so answering asks nothing more).
+  const seed = (uid, title) => p.evaluate(({ uid, title, ORG }) => window.bento.store.commit((d) => {
+    d.calendars[0].events.push({ id: `e-${uid}`, uid, title, start: '2026-12-03T10:00', tz: 'Europe/Berlin', dur: 'PT1H', allDay: false, seq: 2, location: 'Room 4',
+      organizer: { addr: ORG, name: 'Olu' }, attendees: [{ addr: 'bo@example.org', name: 'Bo', status: 'accepted' }, { addr: 'me@mock.test', name: 'Me', status: 'needs-action', rsvp: true }] })
+  }, 'rig seed'), { uid, title, ORG })
+  const partstat = (uid) => p.evaluate((uid) => window.bento.doc.calendars.flatMap((c) => c.events).filter((e) => e.uid === uid).map((e) => e.attendees.find((a) => a.addr === 'me@mock.test')?.status).join(), uid)
+  const openInvite = async (subject) => {
+    await p.evaluate(() => window.bento.commands.run('mail.sync'))
+    await p.waitForSelector('.m-sync[data-state="connected"]')
+    await p.locator('.mv-side-item', { hasText: 'Inbox' }).first().click()
+    await p.locator('.mv-row', { hasText: subject }).click()
+    await p.locator('.iv-card').waitFor()
+  }
+  await seed('rsvp-1@example.org', 'Roadmap review')
+  S.addEmail(invite('rsvp-1@example.org', 'Roadmap review', 9), { mailbox: 'inbox' })
+  await openInvite('Invitation: Roadmap review')
+  const rs0 = sends(), drafts0 = await p.evaluate(() => window.bento.doc.folders.find((f) => f.role === 'drafts').messages.filter((m) => !m.acct).length)
+  const where = await p.locator('.iv-where').textContent()
+  ok(/goes to the organiser through Work, as me@mock\.test/.test(where), `opening it sends nothing, and the card says the answer goes through the account (${where})`)
+  const subs0 = S.submissions.length
+  ok(await partstat('rsvp-1@example.org') === 'needs-action', 'opening it changed nothing')
+  await p.locator('.iv-card .iv-btn', { hasText: 'Add a note' }).focus()
+  await p.keyboard.press('Enter')
+  await p.keyboard.type('Glad to; bringing the numbers.')
+  for (let i = 0; i < 6 && await p.evaluate(() => document.activeElement?.textContent) !== 'Accept'; i++) await p.keyboard.press('Shift+Tab')
+  ok(await p.evaluate(() => document.activeElement?.textContent) === 'Accept', 'Shift+Tab from the note reaches Accept')
+  await p.keyboard.press('Enter')
+  await p.locator('.m-sendbar').waitFor()
+  ok(/Sending your reply/.test(await p.locator('.m-sendbar').textContent()), `Accept holds the reply: the toast says it is sending, with Undo (${await p.locator('.m-sendbar').textContent()})`)
+  ok(await partstat('rsvp-1@example.org') === 'accepted' && await p.evaluate(() => window.bento.store.undoLabel) === 'Answer invitation', 'the calendar answer is applied at once, as one named step')
+  ok(sends().sub === rs0.sub && sends().up === rs0.up, 'and nothing is requested during the hold')
+  const rapi0 = api().length
+  await p.clock.fastForward(5100)
+  await p.locator('.m-toast', { hasText: 'Reply sent' }).waitFor()
+  await p.waitForTimeout(300)
+  const rs1 = sends()
+  ok(rs1.sub === rs0.sub + 1 && rs1.up === rs0.up + 1 && S.submissions.length === subs0 + 1, `after the hold, exactly one upload and one EmailSubmission (${JSON.stringify([rs0, rs1, subs0, S.submissions.length])})`)
+  const sub = S.submissions.at(-1)
+  ok(JSON.stringify(sub.envelope.rcptTo.map((r) => r.email)) === JSON.stringify([ORG]) && sub.identityId === 'I1', `sent as the account's identity, to the organiser only (${JSON.stringify(sub.envelope.rcptTo)})`)
+  const rraw = [...S.blobs.values()].at(-1).bytes.toString('latin1')
+  const rp = parseMessage(rraw)
+  const rcal = rp.calendar[0]
+  const rics = rcal ? parseIcs(rcal.text) : null
+  const rev0 = rics?.events[0]
+  const unfold = (rcal?.text ?? '').replace(/\r?\n[ \t]/g, '')
+  ok(/Content-Type: text\/calendar; method=REPLY/i.test(rraw) && rcal?.method === 'REPLY' && rics?.method === 'REPLY', 'the upload has a text/calendar; method=REPLY part, METHOD:REPLY')
+  ok(rev0?.uid === 'rsvp-1@example.org' && rev0.seq === 2 && /\nDTSTAMP:\d{8}T\d{6}Z/.test(unfold) && rev0.organizer?.addr === ORG, 'with the UID, SEQUENCE, a DTSTAMP and the ORGANIZER')
+  ok(JSON.stringify(rev0?.attendees?.map((a) => [a.addr, a.status])) === JSON.stringify([['me@mock.test', 'accepted']]) && /PARTSTAT=ACCEPTED/.test(unfold) && !unfold.includes('bo@example.org'),
+    `exactly one ATTENDEE, me, PARTSTAT=ACCEPTED; the other attendee is not in it (${JSON.stringify(rev0?.attendees)})`)
+  ok(/\nCOMMENT:Glad to\\; bringing the numbers\./.test(unfold) && /Glad to; bringing the numbers\./.test(rp.text), `the note is a COMMENT and body text (${JSON.stringify(unfold.match(/COMMENT.*/)?.[0])} ${JSON.stringify(rp.text)})`)
+  ok(rp.to.map((a) => a.addr).join() === ORG && rp.cc.length === 0 && !/^(?:To|Cc):.*bo@example\.org/im.test(rraw) && rp.from[0]?.addr === 'me@mock.test', 'To is the organiser only, From is me')
+  ok(rp.subject === 'Accepted: Roadmap review' && rp.inReplyTo === 'rsvp-1@example.org.msg', `a reply to the invitation (${rp.subject})`)
+  ok(!rraw.includes(TOKEN) && mock.requests.every((r) => !r.url.includes(TOKEN) && !(r.body ?? '').includes(TOKEN)), 'and no token anywhere but Authorization')
+  ok(await p.evaluate(() => window.bento.doc.folders.find((f) => f.role === 'drafts').messages.filter((m) => !m.acct).length) === drafts0, 'no draft is left behind')
+  ok(await partstat('rsvp-1@example.org') === 'accepted' && await p.evaluate(() => window.bento.store.undoLabel) === 'Answer invitation', 'the answer stays in the calendar')
+  await p.waitForTimeout(1500)
+  ok(S.submissions.length === subs0 + 1 && methods(rapi0).filter((m) => m === 'EmailSubmission/set').length === 1, 'and it was submitted once, never again')
+
+  H('invitation: Undo within the hold sends nothing and takes the answer back')
+  await seed('rsvp-2@example.org', 'Budget sync')
+  S.addEmail(invite('rsvp-2@example.org', 'Budget sync', 10), { mailbox: 'inbox' })
+  await openInvite('Invitation: Budget sync')
+  const us0 = sends(), usubs0 = S.submissions.length
+  const ulabel = await p.evaluate(() => window.bento.store.undoLabel)
+  await p.locator('.iv-card .iv-btn', { hasText: /^Maybe$/ }).click()
+  await p.locator('.m-sendbar').waitFor()
+  ok(await partstat('rsvp-2@example.org') === 'tentative', 'Maybe: tentative in the calendar during the hold')
+  await p.locator('.m-sendbar-undo').focus()
+  await p.keyboard.press('z')
+  await p.locator('.m-toast', { hasText: 'Reply not sent' }).waitFor()
+  ok(await p.locator('.m-sendbar').isHidden(), 'z takes it back: the toast goes')
+  ok(await partstat('rsvp-2@example.org') === 'needs-action' && await p.evaluate(() => window.bento.store.undoLabel) === ulabel, `and the answer is back to NEEDS-ACTION in one step (${await partstat('rsvp-2@example.org')})`)
+  await p.clock.fastForward(6000)
+  await p.waitForTimeout(400)
+  ok(sends().sub === us0.sub && sends().up === us0.up && S.submissions.length === usubs0, `past the hold, no submission and no upload (${JSON.stringify(sends())})`)
+  // A second answer while the first waits replaces it: only the last goes.
+  await p.locator('.iv-card .iv-btn', { hasText: /^Accept$/ }).click()
+  await p.locator('.m-sendbar').waitFor()
+  await p.locator('.iv-card .iv-btn', { hasText: /^Decline$/ }).click()
+  // declining removes a stored event: that still asks first, as without an account
+  await p.locator('.iv-confirm button', { hasText: /^Remove$/ }).click()
+  await p.waitForTimeout(100)
+  ok(await partstat('rsvp-2@example.org') === '' && await p.locator('.m-sendbar').textContent().then((x) => !/messages/.test(x)), 'a second answer during the hold replaces the first: one reply waits')
+  await p.clock.fastForward(5100)
+  await p.locator('.m-toast', { hasText: 'Reply sent' }).waitFor()
+  await p.waitForTimeout(300)
+  const last = parseIcs(parseMessage([...S.blobs.values()].at(-1).bytes.toString('latin1')).calendar[0].text).events[0]
+  ok(S.submissions.length === usubs0 + 1 && last.attendees[0].status === 'declined', `exactly one submission, the Decline (${S.submissions.length - usubs0}, ${last.attendees[0].status})`)
+
   H('send: a message holding the token is never sent')
   const up2 = sends().up
   await compose('dee@example.org', 'Leaky', `the key is ${TOKEN}`)
@@ -400,7 +506,8 @@ try {
   await q.keyboard.type(TOKEN.slice(6))
   await q.keyboard.press('Enter')
   await q.waitForSelector('.m-sync[data-state="connected"]')
-  ok(await remote(q).then((r) => r.inbox?.length === 3), 'signing in brings the mail back')
+  // two messages, Fresh news, and the two invitations
+  ok(await remote(q).then((r) => r.inbox?.length === 5), 'signing in brings the mail back')
 
   H('remove')
   await q.locator('.m-acct-acts button', { hasText: 'Remove' }).click()

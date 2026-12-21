@@ -8,7 +8,9 @@
 //   1. the card shows the organiser's address and says the sender is not
 //      verified; opening it changes nothing;
 //   2. Accept, Maybe and Decline each take a click, and write the event (or
-//      not) and a reply draft;
+//      not) and a reply draft; with no account to send from, the card says
+//      the reply is a draft, and a note added goes into it as COMMENT and
+//      body text (the sent reply is scripts/test-mail-jmap-browser.mjs');
 //   3. an update to a stored event lists what would change, on the card and in
 //      a dialog, a note of the person's own included. Esc changes nothing,
 //      the second click applies it, and one undo takes it back. Declining or
@@ -25,7 +27,8 @@
 //   9. markup in every field is text, and nothing runs or is requested.
 //
 // Every request is aborted and recorded. BENTO_BROWSER=webkit runs WebKit.
-import { buildMessage, summarize } from '../mail/src/mime.ts'
+import { buildMessage, summarize, parseMessage } from '../mail/src/mime.ts'
+import { parseIcs } from '../mail/src/ical.ts'
 
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const ENGINE = process.env.BENTO_BROWSER === 'webkit' ? webkit : chromium
@@ -94,6 +97,26 @@ try {
     const s = await state()
     ok(s.events.length === n && s.events[0]?.mine === status && J(s.drafts) === J([subject]) && await dialog() === null, `${button}: one click, ${n ? 'the event' : 'no event'} and the reply draft (${J(s)})`)
   }
+
+  H('no account: the reply is a draft, with a note')
+  await open(mail())
+  ok(await p.locator('.iv-where').textContent() === 'Your reply is saved as a draft; connect an account to send it.', 'with no account to send from, the card says the reply will be a draft')
+  ok(await p.locator('.iv-note').isHidden(), 'the note field waits behind Add a note')
+  await p.locator('.iv-card .iv-btn', { hasText: 'Add a note' }).click()
+  ok(await p.evaluate(() => document.activeElement?.classList.contains('iv-note')), 'Add a note opens the field, focused')
+  await p.keyboard.type('Running 5 min late; <b>sorry</b>')
+  await p.keyboard.press('Enter')
+  await p.keyboard.type('Second line')
+  ok((await state()).drafts.length === 0, 'typing a note (Enter included) answers nothing')
+  await click('Accept')
+  await p.waitForTimeout(150)
+  const noted = await p.evaluate(() => window.bento.doc.folders.find((f) => f.role === 'drafts')?.messages.map((m) => m.raw) ?? [])
+  const np = noted.length === 1 ? parseMessage(noted[0]) : null
+  const nev = np?.calendar[0] ? parseIcs(np.calendar[0].text) : null
+  ok(nev?.method === 'REPLY' && /\nCOMMENT:Running 5 min late\\; <b>sorry<\/b>\\nSecond line\r?\n/.test(np.calendar[0].text.replace(/\r?\n[ \t]/g, '')),
+    `the draft's REPLY carries the note as COMMENT, as text (${JSON.stringify(np?.calendar[0]?.text.match(/COMMENT[^\r]*/)?.[0])})`)
+  ok(/Running 5 min late; <b>sorry<\/b>\nSecond line/.test(np?.text ?? '') && !np?.html, 'and as the body text, never markup')
+  ok(np?.to.map((a) => a.addr).join() === ORG && nev?.events[0].attendees?.length === 1 && nev.events[0].attendees[0].status === 'accepted', 'to the organiser only, with one ATTENDEE')
 
   H('an update to an event already in the calendar')
   const update = mail({ seq: 2, start: '20261203T140000', place: 'Room 9' })
