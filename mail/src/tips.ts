@@ -69,9 +69,15 @@ function describe(commands: Commands, node: HTMLElement): { label: string; key: 
   const title = node.dataset.mTitle ?? node.getAttribute('title') ?? node.getAttribute('aria-label') ?? '';
   if (c) {
     const key = commands.keyText(id);
-    // the button's own words when it has them ("Star", "Reply"), minus the key
-    const own = title.replace(/\s*\([^()]{1,6}\)$/, '').split('\n')[0];
-    return { label: own || c.label(), key };
+    // the button's own words when they name the action with its key
+    // ("Star (s)", "Reply (r)"), minus the key; otherwise the command's name,
+    // with a title that says something else (Today's date) on a second line
+    const first = title.split('\n')[0];
+    const keyed = /\s*\([^()]{1,6}\)$/.exec(first);
+    if (keyed && first.slice(0, keyed.index)) return { label: first.slice(0, keyed.index), key };
+    const name = c.label();
+    const extra = first && !name.toLocaleLowerCase().includes(first.toLocaleLowerCase()) ? `\n${first}` : '';
+    return { label: name + extra, key };
   }
   const m = /^(.*?)\s*\(([^()]{1,6})\)$/.exec(title);
   return m ? { label: m[1], key: m[2] } : { label: title, key: '' };

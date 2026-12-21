@@ -202,7 +202,8 @@ try {
       const ymd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
       window.bento.store.commit((d) => {
         if (!d.calendars.length) d.calendars.push({ id: 'c-x', name: 'Cal', color: '#3B82F6', tz: '', events: [] })
-        d.calendars[0].events.push({ id: 'e-ctx', uid: 'ctx@test', title: 'Ctx event', start: `${ymd}T10:00`, tz: 'Europe/Berlin', dur: 'PT1H', allDay: false, seq: 0 })
+        d.calendars[0].events.push({ id: 'e-ctx', uid: 'ctx@test', title: 'Ctx event', start: `${ymd}T10:00`, tz: 'Europe/Berlin', dur: 'PT1H', allDay: false, seq: 0,
+          organizer: { addr: 'chidi@example.org', name: 'Chidi' }, attendees: [{ addr: 'me@example.org', name: 'Me', status: 'accepted' }] })
       }, 'test')
     })
     await p.click('.cal-bar [data-mode="month"]')
@@ -216,6 +217,9 @@ try {
     ok(await count() === 2, 'Duplicate makes a second one')
     const ids = await p.evaluate(() => window.bento.doc.calendars.flatMap((c) => c.events).filter((e) => e.title === 'Ctx event').map((e) => e.uid))
     ok(ids[0] !== ids[1], 'with its own UID')
+    const twin = await p.evaluate(() => window.bento.doc.calendars.flatMap((c) => c.events).find((e) => e.title === 'Ctx event' && e.id !== 'e-ctx'))
+    ok(twin && !twin.organizer && twin.attendees?.every((a) => a.status === 'needs-action'),
+      `the copy is a new event of yours: no organiser, nobody has answered it (${JSON.stringify([twin?.organizer, twin?.attendees])})`)
     await p.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z')
     await p.locator('.cal-ev[data-ev="e-ctx"]').first().click({ button: 'right' })
     await p.locator('.m-ctx-root .m-ctx-item', { hasText: 'Delete' }).click()
@@ -307,7 +311,14 @@ try {
     await q.locator('.cal-bar [data-act="new"]').hover()
     await q.waitForSelector('.m-tip:not([hidden])')
     ok(/New event/.test(await q.locator('.m-tip').textContent()) && (await q.locator('.m-tip .m-tip-key').textContent()) === 'n', `the calendar's New event says n (${await q.locator('.m-tip').textContent()})`)
-    await q.mouse.move(5, 890)
+    await q.mouse.move(5, 690)
+    await q.waitForSelector('.m-tip', { state: 'hidden' })
+    // Today's own title is the date: the tooltip names the action first
+    await q.locator('.cal-bar [data-act="today"]').hover()
+    await q.waitForSelector('.m-tip:not([hidden])')
+    const today = await q.locator('.m-tip .m-tip-label').textContent()
+    ok(/^Go to today\n/.test(today) && (await q.locator('.m-tip .m-tip-key').textContent()) === 't', `Today's tooltip says Go to today, then the date, with t (${JSON.stringify(today)})`)
+    await q.mouse.move(5, 690)
     await q.close()
   })
 

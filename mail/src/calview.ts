@@ -1139,6 +1139,10 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
         const copy = draftEvent(live.start, live.dur, live.allDay, live.tz || tz());
         const twin: CalEvent = { ...structuredClone(live), id: copy.id, uid: copy.uid, seq: 0 };
         delete twin.stamp;
+        // a copy is a new event of your own: nobody has answered it, and
+        // whoever organised the original did not organise this one
+        delete twin.organizer;
+        if (twin.attendees) twin.attendees = twin.attendees.map((a) => ({ ...a, status: 'needs-action' as const }));
         while (cal.events.some((e) => e.id === twin.id)) twin.id = uid('e');
         cal.events.push(twin);
       }, t('Duplicate event'));
