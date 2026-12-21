@@ -40,6 +40,8 @@ import { openComposer, myAddress, replyDraft, forwardDraft, editDraft, mailtoDra
 import { readMailFiles } from './mail-import.ts';
 import { buildMbox, exportedFolders } from './mail-export.ts';
 import type { Command } from './commands.ts';
+import { announce, said } from './announce.ts';
+import { rowLabel, focusLost, paintRoving } from './mail-a11y.ts';
 
 export { registerMessageCard } from './mail-reader.ts';
 export type { MessageCard } from './mail-reader.ts';
@@ -190,10 +192,12 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   const toFolders = iconButton('back', t('Folders'), () => setPane('folders'));
   toFolders.classList.add('mv-narrow-only');
   const listTitle = el('h2', 'mv-list-title');
+  listTitle.id = 'mv-list-title';
   const listCount = el('span', 'mv-list-count');
   listHead.append(toFolders, listTitle, listCount);
   const rowsBox = el('div', 'mv-rows');
   rowsBox.setAttribute('role', 'listbox');
+  rowsBox.setAttribute('aria-labelledby', listTitle.id);
   rowsBox.tabIndex = -1;
   listPane.append(searchBox, listHead, rowsBox);
 
@@ -299,7 +303,12 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
 
     const scroll = el('div', 'mv-side-scroll');
     scroll.append(folders, labelsHead, labels);
+    const was = side.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
     side.replaceChildren(top, scroll, foot);
+    // a folder picked with the keyboard keeps focus across the redraw
+    const again = was?.dataset.folder ? folders.querySelector<HTMLElement>(`[data-folder="${CSS.escape(was.dataset.folder)}"]`)
+      : was?.dataset.label ? labels.querySelector<HTMLElement>(`[data-label="${CSS.escape(was.dataset.label)}"]`) : null;
+    again?.focus({ preventScroll: true });
   }
 
   function labelDialog(label: Label | null) {
@@ -432,7 +441,13 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     star.title = starred ? t('Remove star') : t('Add star (s)');
     star.setAttribute('aria-label', star.title);
     star.append(icon('star', 15));
+    star.tabIndex = -1;
     row.append(el('span', 'mv-row-dot'), main, star);
+    row.tabIndex = -1;
+    row.setAttribute('aria-label', rowLabel({
+      who: whoText, subject: subject.textContent ?? '', date: date.title, unread, starred, messages: th.items.length,
+      attachment: th.items.some((it) => it.msg.sum.att > 0), invitation: th.items.some((it) => !!it.msg.sum.cal), draft: th.items.some((it) => it.msg.flags.draft),
+    }));
     return row;
   }
 
@@ -443,8 +458,16 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       if (!n.dataset.key) continue;
       n.classList.toggle('mv-cursor', n.dataset.key === cur);
       n.classList.toggle('mv-open', n.dataset.key === open);
-      n.setAttribute('aria-selected', String(n.dataset.key === open));
+      n.setAttribute('aria-selected', String(n.dataset.key === cur));
+      if (n.dataset.key === open) n.setAttribute('aria-current', 'true'); else n.removeAttribute('aria-current');
     }
+    paintRoving(rowsBox, cur);
+  }
+
+  /** Put focus on the row under the cursor (the list's one tab stop). */
+  function focusRow() {
+    const stop = paintRoving(rowsBox, index.of.get(cursorMsg)?.id ?? '');
+    stop?.focus({ preventScroll: true });
   }
 
   function appendRows(from: number, to: number) {
@@ -452,7 +475,12 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     const me = myAddress()?.addr ?? '';
     const folder = currentFolder();
     const frag = document.createDocumentFragment();
-    for (let i = from; i < to; i++) frag.append(rowFor(rows[i], now, me, folder));
+    for (let i = from; i < to; i++) {
+      const row = rowFor(rows[i], now, me, folder);
+      row.setAttribute('aria-posinset', String(i + 1));
+      row.setAttribute('aria-setsize', String(rows.length));
+      frag.append(row);
+    }
     rowsBox.querySelector('.mv-more')?.remove();
     rowsBox.append(frag);
     if (to < rows.length) {
@@ -472,6 +500,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   /** Redraw the list. `keep` holds the scroll position and the window size. */
   function renderList(keep = false) {
     computeRows();
+    const hadFocus = rowsBox.contains(document.activeElement);
     const top = keep ? rowsBox.scrollTop : 0;
     if (!keep) limit = WINDOW;
     const f = currentFolder();
@@ -492,6 +521,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     } else appendRows(0, Math.min(limit, rows.length));
     rowsBox.scrollTop = top;
     paintMarks();
+    if (hadFocus) focusRow();
   }
 
   rowsBox.addEventListener('click', (e) => {
@@ -502,6 +532,15 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     if (!th) return;
     if (target.closest('.mv-star')) { toggleStar(th); return; }
     openThread(th);
+  });
+  // focus on a row puts the cursor there; focus on the box goes to the cursor row
+  rowsBox.addEventListener('focusin', (e) => {
+    const row = (e.target as Element).closest<HTMLElement>('.mv-row');
+    if (e.target === rowsBox) { focusRow(); return; }
+    if (row?.dataset.key && row.dataset.key !== cursorThread()?.id) {
+      const th = index.of.get(row.dataset.key);
+      if (th) { cursorMsg = th.items[th.items.length - 1].msg.id; paintMarks(); }
+    }
   });
   rowsBox.addEventListener('scroll', () => {
     if (limit < rows.length && rowsBox.scrollTop + rowsBox.clientHeight > rowsBox.scrollHeight - 600) grow();
@@ -589,8 +628,11 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     toolbar.hidden = !has;
     scroller.hidden = !has;
     emptyRead.hidden = has;
-    if (!th) { reader.show('', []); return; }
+    if (!th) { reader.show('', []); readPane.removeAttribute('aria-labelledby'); readPane.setAttribute('aria-label', t('Reader')); return; }
     const subject = el('h1', 'mv-subject', th.items[0].msg.sum.subject || t('(no subject)'));
+    subject.id = 'mv-subject';
+    readPane.removeAttribute('aria-label');
+    readPane.setAttribute('aria-labelledby', subject.id);
     const meta = el('div', 'mv-subject-meta');
     const ids = new Set<string>();
     for (const it of th.items) for (const l of it.msg.labels) ids.add(l);
@@ -623,6 +665,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     setPane('reader');
     renderReader();
     paintMarks();
+    // on a phone the list is put away: focus goes to the conversation, not to nothing
+    if (focusLost(document.activeElement)) { readPane.tabIndex = -1; readPane.focus({ preventScroll: true }); }
     // Opening is reading. After the reader has drawn, so what was unread is
     // still shown open.
     const unread = th.items.filter((it) => !it.msg.flags.seen && !it.msg.flags.draft).map((it) => it.msg.id);
@@ -630,10 +674,12 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   }
 
   function closeThread() {
+    const back = readPane.contains(document.activeElement) || focusLost(document.activeElement);
     openMsg = '';
     setPane('list');
     renderReader();
     paintMarks();
+    if (back) focusRow();
   }
 
   // ───────────────────────────────────────────────────────────── actions
@@ -647,8 +693,10 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   }
 
   function toggleStar(th: Thread) {
-    if (threadStarred(th)) setFlags(th.items.filter((it) => it.msg.flags.star).map((it) => it.msg.id), { star: false }, t('Remove star'));
+    const on = !threadStarred(th);
+    if (!on) setFlags(th.items.filter((it) => it.msg.flags.star).map((it) => it.msg.id), { star: false }, t('Remove star'));
     else setFlags([th.items[th.items.length - 1].msg.id], { star: true }, t('Add star'));
+    announce(on ? said.starred() : said.unstarred());
   }
 
   function markUnread() {
@@ -659,6 +707,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     const id = real[real.length - 1].msg.id;
     if (openedThread() === th) { openMsg = ''; setPane('list'); }
     setFlags([id], { seen: false }, t('Mark unread'));
+    announce(said.unread());
   }
 
   /** The messages Archive and Move act on: those in the folder being looked at, or all that are not sent or drafts. */
@@ -705,7 +754,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   function archive() {
     const th = target();
     if (!th) return;
-    moveTo(th, movable(th), 'archive', '', t('Archive'), t('Archived. Undo with ⌘Z.'));
+    moveTo(th, movable(th), 'archive', '', t('Archive'), t('Archived 1 conversation. Undo with ⌘Z.'));
   }
 
   function remove() {
@@ -723,6 +772,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
         store.commit((doc) => {
           for (const f of doc.folders) if (f.messages.some((m) => ids.has(m.id))) f.messages = f.messages.filter((m) => !ids.has(m.id));
         }, t('Delete for good'));
+        announce(said.deleted(ids.size));
       }, true);
   }
 
@@ -780,6 +830,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       if (on && !has) m.labels.push(labelId);
       else if (!on && has) m.labels = m.labels.filter((x) => x !== labelId);
     }), on ? t('Add label') : t('Remove label'));
+    const name = store.doc.labels.find((l) => l.id === labelId)?.name ?? '';
+    announce(on ? said.labelled(name) : said.unlabelled(name));
   }
 
   function labelMenu(anchor: HTMLElement) {
@@ -904,12 +956,14 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     const th = rows[i];
     cursorMsg = th.items[th.items.length - 1].msg.id;
     paintMarks();
+    if (rowsBox.contains(document.activeElement) || focusLost(document.activeElement)) focusRow();
     const esc = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(th.id) : th.id.replace(/["\\]/g, '\\$&');
     rowsBox.querySelector(`.mv-row[data-key="${esc}"]`)?.scrollIntoView({ block: 'nearest' });
   }
 
   // ─────────────────────────────────────────────────────────── refresh
   function refresh() {
+    const hadFocus = view.contains(document.activeElement);
     tz = ctx.viewerTz();
     senders = null;
     index = buildThreads(store.doc.folders);
@@ -922,6 +976,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     renderList(true);
     renderReader();
     indexBodies();
+    // what had focus went away with what it was on (an archived conversation's toolbar): back to the list
+    if (hadFocus && !root.hidden && focusLost(document.activeElement)) focusRow();
   }
 
   store.on((_doc, why) => {

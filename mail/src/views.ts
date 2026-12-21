@@ -14,6 +14,7 @@ import { mountMailView } from './mailview.ts';
 import { mountCalendarView } from './calview.ts';
 import { Commands, withKey } from './commands.ts';
 import { overlayOpen } from './mail-ui.ts';
+import { announce, speakUndo } from './announce.ts';
 import { openFileMenu, openSaveMenu, openHelpMenu, openShortcuts, openPreferences, openAbout } from './appmenus.ts';
 
 const NAMES: ViewName[] = ['mail', 'calendar'];
@@ -36,8 +37,9 @@ export function mountViews(store: Store, chrome: Chrome, save: (forcePicker?: bo
   const views = {} as Record<ViewName, View>;
   let current: ViewName = mem.get(key) === 'calendar' ? 'calendar' : 'mail';
 
+  // drawn for the eye; read aloud once, through announce() (announce.ts)
   const toastBox = el('div', 'm-toast');
-  toastBox.setAttribute('role', 'status');
+  speakUndo(store);
   toastBox.hidden = true;
   let toastTimer = 0;
 
@@ -48,6 +50,7 @@ export function mountViews(store: Store, chrome: Chrome, save: (forcePicker?: bo
     toast(text) {
       toastBox.textContent = text;
       toastBox.hidden = false;
+      announce(text);
       clearTimeout(toastTimer);
       toastTimer = window.setTimeout(() => { toastBox.hidden = true; }, 4000);
     },
@@ -116,6 +119,8 @@ export function mountViews(store: Store, chrome: Chrome, save: (forcePicker?: bo
       return;
     }
     if (typing || mod || e.altKey) return;
+    // Enter and Space on a focused control outside the lists are that control's own (a bar button, a menu item)
+    if ((e.key === 'Enter' || e.key === ' ') && target?.closest('button, a[href], summary, [role="button"], [role^="menuitem"]') && !target.closest('[role="listbox"], [role="grid"]')) return;
     // The view's own hand-coded keys first: the arrows and Esc branch on what
     // is open, and an open dialog keeps every other key for itself.
     if (views[current].key?.(e)) { e.preventDefault(); return; }

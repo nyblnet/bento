@@ -39,6 +39,7 @@ import {
 } from './cal-ui.ts';
 import { commitTimeChange, draftEvent, openEditor, type EditorDeps } from './cal-editor.ts';
 import { openQuickAdd } from './cal-quickadd.ts';
+import { countByDay, cursorStep, dayInView, dayLabel } from './cal-a11y.ts';
 
 type Mode = 'month' | 'week' | 'agenda';
 
@@ -95,6 +96,8 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
   const tz = (): string => ctx.viewerTz();
   const today = (): number => dayOfInstant(Date.now(), tz());
   let anchor = today();
+  /** the keyboard's day cursor (cal-a11y.ts): always a day that is drawn */
+  let focusDay = anchor;
   let miniMonth = anchor;
   let agendaDays = 90;
   let narrow = false;
@@ -117,6 +120,16 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
   scrim.addEventListener('click', () => { sideOpen = false; paintChrome(); });
   main.append(notesBox, stage);
   body.append(side, scrim, main);
+  // a day or an event focused any way (a click, Tab) is where the day cursor is:
+  // the next arrow steps from it, and Enter opens it (cal-a11y.ts)
+  stage.addEventListener('focusin', (e) => {
+    const n = e.target as HTMLElement;
+    const day = n.closest<HTMLElement>('[role="gridcell"][data-day]')?.dataset.day
+      ?? (n.classList.contains('cal-block') ? n.closest<HTMLElement>('.cal-daycol[data-day]')?.dataset.day : undefined);
+    if (!day) return;
+    focusDay = dayOfWall(day);
+    for (const c of Array.from(stage.querySelectorAll<HTMLElement>('[role="gridcell"]'))) c.tabIndex = c.dataset.day === day ? 0 : -1;
+  });
   const fileIn = el('input');
   fileIn.type = 'file';
   fileIn.multiple = true;
@@ -218,7 +231,7 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
     return range(anchor, anchor + agendaDays - 1);
   }
 
-  function go(day: number) { anchor = day; miniMonth = day; agendaDays = 90; render(); }
+  function go(day: number) { anchor = day; focusDay = day; miniMonth = day; agendaDays = 90; render(); }
   function step(dir: number) {
     if (mode === 'month') {
       const [y, m] = civilFromDay(addMonths(anchor, dir));
@@ -344,15 +357,25 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
     const items = collect(dayStart(grid.start, vtz), dayStart(grid.start + 42, vtz), 64);
     const now = today();
     const box = el('div', 'cal-month');
+    box.setAttribute('role', 'grid');
+    box.setAttribute('aria-label', fmtDay(anchor, { month: 'long', year: 'numeric' }));
     const head = el('div', 'cal-mhead');
-    for (let i = 0; i < 7; i++) head.append(el('div', 'cal-mwd', fmtDay(grid.start + i, { weekday: narrow ? 'narrow' : 'short' })));
+    head.setAttribute('role', 'row');
+    for (let i = 0; i < 7; i++) {
+      const wd = el('div', 'cal-mwd', fmtDay(grid.start + i, { weekday: narrow ? 'narrow' : 'short' }));
+      wd.setAttribute('role', 'columnheader');
+      wd.setAttribute('aria-label', fmtDay(grid.start + i, { weekday: 'long' }));
+      head.append(wd);
+    }
     box.append(head);
+    const perDay = countByDay(items, grid.start, 42);
     const rowH = Math.max(0, (stage.clientHeight - 30) / 6);
     const cap = rowH ? Math.max(1, Math.min(12, Math.floor((rowH - 30) / 22))) : 3;
     const rowItems: RowItem[] = items.map((it, id) => ({ id, startDay: it.startDay, endDay: it.endDay, bar: it.bar, order: it.occ.start }));
     for (let r = 0; r < 6; r++) {
       const first = grid.start + r * 7;
       const row = el('div', 'cal-mrow');
+      row.setAttribute('role', 'row');
       row.style.setProperty('--cal-lanes', String(cap));
       const lay = narrow ? null : placeWeekRow(rowItems, first, 7, cap);
       for (let c = 0; c < 7; c++) {
@@ -363,7 +386,12 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
         cell.dataset.day = ymd(day);
         if (dm !== m) cell.classList.add('cal-out');
         if (day === now) cell.classList.add('cal-today');
-        const num = button('cal-daynum', () => { anchor = day; miniMonth = day; setMode('week'); });
+        cell.setAttribute('role', 'gridcell');
+        cell.setAttribute('aria-label', dayLabel(fmtDay(day, { weekday: 'long', day: 'numeric', month: 'long' }), perDay[day - grid.start], day === now));
+        if (day === now) cell.setAttribute('aria-current', 'date');
+        cell.tabIndex = day === focusDay ? 0 : -1;
+        const num = button('cal-daynum', () => { anchor = day; focusDay = day; miniMonth = day; setMode('week'); });
+        num.tabIndex = -1;
         num.textContent = dd === 1 && !narrow ? fmtDay(day, { day: 'numeric', month: 'short' }) : String(dd);
         num.title = fmtDay(day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
         cell.append(num);
@@ -388,6 +416,9 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
           if (p.hidden) continue;
           const it = items[p.id];
           const b = chip(it, it.bar ? 'cal-bar-ev' : 'cal-chip');
+          // for the mouse: the cell's name counts it, and Enter lists it (cal-a11y.ts)
+          b.tabIndex = -1;
+          b.setAttribute('aria-hidden', 'true');
           b.style.gridColumn = `${p.col0 + 1} / ${p.col1 + 2}`;
           b.style.gridRow = String(p.lane + 2);
           if (p.contL) b.classList.add('cal-cont-l');
@@ -406,6 +437,8 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
           const day = first + c;
           const b = button('cal-more', () => dayList(day, b.getBoundingClientRect()));
           b.textContent = t('+{n} more', { n });
+          b.tabIndex = -1;
+          b.setAttribute('aria-hidden', 'true');
           b.style.gridColumn = String(c + 1);
           b.style.gridRow = String(cap + 1);
           b.dataset.day = ymd(day);
@@ -473,21 +506,33 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
 
     // the head: zone names over the gutters, then one heading per day
     const head = el('div', 'cal-wk-head');
+    head.setAttribute('role', 'grid');
+    head.setAttribute('aria-label', periodTitle());
+    const headRow = el('div', 'cal-wk-hrow');
+    headRow.setAttribute('role', 'row');
+    head.append(headRow);
     const zones = tz2 ? [tz2, vtz] : [vtz];
     for (const z of zones) {
       const c = el('div', 'cal-wk-corner', fmtOffset(z, from + 12 * HOUR_MS));
       c.title = z.replace(/_/g, ' ');
-      head.append(c);
+      c.setAttribute('aria-hidden', 'true');
+      headRow.append(c);
     }
     const overflow = new Array<number>(n).fill(0);
     const heads: HTMLElement[] = [];
+    const perDay = countByDay(items, first, n);
     days.forEach((d) => {
       const h = el('div', 'cal-wk-day');
       if (d.day === now) h.classList.add('cal-today');
       h.append(el('span', 'cal-wk-wd', fmtDay(d.day, { weekday: 'short' })), el('span', 'cal-wk-num', fmtDay(d.day, { day: 'numeric' })));
       h.title = fmtDay(d.day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+      h.dataset.day = ymd(d.day);
+      h.setAttribute('role', 'gridcell');
+      h.setAttribute('aria-label', dayLabel(fmtDay(d.day, { weekday: 'long', day: 'numeric', month: 'long' }), perDay[d.day - first], d.day === now));
+      if (d.day === now) h.setAttribute('aria-current', 'date');
+      h.tabIndex = d.day === focusDay ? 0 : -1;
       heads.push(h);
-      head.append(h);
+      headRow.append(h);
     });
 
     // the all-day row: all-day events, and timed ones a day long or longer
@@ -795,6 +840,7 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
     mn.textContent = '›'; mn.title = t('Next month'); mn.setAttribute('aria-label', mn.title);
     mh.append(el('span', 'cal-mini-title', fmtDay(dayFromCivil(y, m, 1), { month: 'long', year: 'numeric' })), mp, mn);
     const mg = el('div', 'cal-mini-grid');
+    mg.setAttribute('aria-hidden', 'true');
     for (let i = 0; i < 7; i++) mg.append(el('span', 'cal-mini-wd', fmtDay(grid.start + i, { weekday: 'narrow' })));
     const now = today();
     let lo = anchor, hi = anchor;
@@ -804,6 +850,8 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
       const b = button('cal-mini-day', () => { sideOpen = false; go(day); });
       b.textContent = String(dd);
       b.dataset.day = ymd(day);
+      // for the mouse: the keyboard and assistive technology have the main grid (cal-a11y.ts)
+      b.tabIndex = -1;
       if (dm !== m) b.classList.add('cal-out');
       if (day === now) b.classList.add('cal-today');
       if (day >= lo && day <= hi) b.classList.add('cal-sel');
@@ -1095,11 +1143,74 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
     const w = root.clientWidth;
     if (w > 0) narrow = w < NARROW;
     wk = null;
+    // the cursor stays on a drawn day; focus in the grid survives the redraw
+    const had = document.activeElement as HTMLElement | null;
+    const hadFocus = !!had && stage.contains(had);
+    const hadEv = hadFocus && had.classList.contains('cal-block') ? `${had.dataset.ev}|${had.dataset.key}` : '';
+    if (!inView(focusDay)) focusDay = inView(today()) ? today() : mode === 'month' ? (() => { const [y, m] = civilFromDay(anchor); return dayFromCivil(y, m, 1); })() : weekFirst();
     renderNotes();
     paintChrome();          // sets the layout classes the stage is measured under
     if (mode === 'month') renderMonth(); else if (mode === 'week') renderWeek(); else renderAgenda();
     renderSide();
     paintChrome();          // the title and the "not all shown" notice depend on what was gathered
+    if (hadFocus && !stage.contains(document.activeElement)) {
+      const ev = hadEv ? [...stage.querySelectorAll<HTMLElement>('.cal-block')].find((b) => `${b.dataset.ev}|${b.dataset.key}` === hadEv) : undefined;
+      if (ev) ev.focus({ preventScroll: true }); else focusCursor();
+    }
+  }
+
+  // ─────────────────────────────────────────────── the keyboard's day cursor
+  const inView = (day: number): boolean => dayInView(day, mode, anchor, weekFirst(), weekSpan());
+  const cursorCell = (): HTMLElement | null => stage.querySelector<HTMLElement>(`[role="gridcell"][data-day="${ymd(focusDay)}"]`);
+
+  /** Focus the cursor day's cell, and make it the grid's one tab stop. */
+  function focusCursor(): boolean {
+    const cell = cursorCell();
+    if (!cell) return false;
+    for (const c of Array.from(stage.querySelectorAll<HTMLElement>('[role="gridcell"]'))) c.tabIndex = c === cell ? 0 : -1;
+    cell.focus({ preventScroll: true });
+    return true;
+  }
+
+  /** Move the cursor to `day`, moving the period when it is not drawn. */
+  function moveCursor(day: number) {
+    focusDay = day;
+    if (!inView(day)) { anchor = day; miniMonth = day; agendaDays = 90; render(); }
+    focusCursor();
+  }
+
+  /** Enter on a day: the day's events when it has some, otherwise a new one on it. */
+  function openDay() {
+    const cell = cursorCell();
+    const vtz = tz();
+    if (!cell) return;
+    if (collect(dayStart(focusDay, vtz), dayStart(focusDay + 1, vtz), 64).length) dayList(focusDay, cell.getBoundingClientRect());
+    else newEvent(ymd(focusDay), 'P1D', true);
+  }
+
+  /** The cursor keys, in month and week. True when the key was the cursor's. */
+  function cursorKey(e: KeyboardEvent): boolean {
+    if (mode === 'agenda') return false;
+    const a = document.activeElement as HTMLElement | null;
+    const onBlock = a && stage.contains(a) && a.classList.contains('cal-block') ? a : null;
+    if (mode === 'week' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      // up and down walk the cursor day's events; up from the first is the day again
+      // from an event: its own day's column, and that day becomes the cursor
+      const col = onBlock?.closest<HTMLElement>('.cal-daycol') ?? stage.querySelector<HTMLElement>(`.cal-daycol[data-day="${ymd(focusDay)}"]`);
+      if (onBlock && col?.dataset.day) focusDay = dayOfWall(col.dataset.day);
+      const blocks = col ? Array.from(col.querySelectorAll<HTMLElement>('.cal-block')) : [];
+      const at = onBlock ? blocks.indexOf(onBlock) : -1;
+      const next = e.key === 'ArrowDown' ? blocks[at + 1] : at > 0 ? blocks[at - 1] : null;
+      if (next) { next.focus({ preventScroll: true }); next.scrollIntoView({ block: 'nearest' }); }
+      else if (e.key === 'ArrowUp') focusCursor();
+      return true;
+    }
+    if ((e.key === 'Enter' || e.key === ' ') && a?.getAttribute('role') === 'gridcell' && stage.contains(a)) { openDay(); return true; }
+    const first = mode === 'month' ? weekStartOf(focusDay, weekStart()) : weekFirst();
+    const to = cursorStep(e.key, mode, focusDay, first, weekSpan());
+    if (to === null) return false;
+    moveCursor(to);
+    return true;
   }
 
   store.on(() => { cacheKey = ''; if (!dragging) render(); });
@@ -1131,8 +1242,10 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
     cal('cal.agenda', () => t('Agenda'), ['a'], () => setMode('agenda')),
     cal('cal.quick', () => t('Quick add event'), ['n'], () => quickAdd()),
     cal('cal.new', () => t('New event'), ['N'], () => newEvent()),
-    { id: 'cal.prev', group: 'calendar', label: () => t('Previous period'), shown: '←', view: 'calendar', run: () => step(-1) },
-    { id: 'cal.next', group: 'calendar', label: () => t('Next period'), shown: '→', view: 'calendar', run: () => step(1) },
+    { id: 'cal.prev', group: 'calendar', label: () => t('Previous period'), shown: 'PgUp', view: 'calendar', run: () => step(-1) },
+    { id: 'cal.next', group: 'calendar', label: () => t('Next period'), shown: 'PgDn', view: 'calendar', run: () => step(1) },
+    { id: 'cal.cursor', group: 'calendar', label: () => t('Move between days and events'), shown: '← → ↑ ↓', view: 'calendar', run: () => { if (!focusCursor()) moveCursor(focusDay); } },
+    { id: 'cal.open-day', group: 'calendar', label: () => t('Open the day, or add an event to it'), shown: '↵', view: 'calendar', run: () => openDay() },
     { id: 'file.import-ics', group: 'file', label: () => t('Import calendar'), run: () => { ctx.show('calendar'); fileIn.click(); } },
     { id: 'file.export-ics', group: 'file', label: () => t('Export calendars'), run: () => {
       const visible = store.doc.calendars.filter((c) => !hidden.has(c.id));
@@ -1149,10 +1262,12 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
         if (sideOpen) { sideOpen = false; paintChrome(); return true; }
         return false;
       }
-      if (overlayOpen()) return false;
+      if (overlayOpen() || e.defaultPrevented) return false;
+      if (cursorKey(e)) return true;
+      // the agenda has no grid: the arrows and the page keys change the period
       switch (e.key) {
-        case 'ArrowLeft': step(-1); return true;
-        case 'ArrowRight': step(1); return true;
+        case 'ArrowLeft': case 'PageUp': step(-1); return true;
+        case 'ArrowRight': case 'PageDown': step(1); return true;
         default: return false;
       }
     },
