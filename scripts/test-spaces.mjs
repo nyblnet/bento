@@ -92,7 +92,7 @@ const RIGS = [
   // nothing readable in IndexedDB, no preview, neutral tab title, no notice
   { name: 'sealed-browser', file: 'scripts/test-spaces-sealed-browser.mjs' },
   // present a page: where it splits into slides, and the follow-me token
-  { name: 'present', file: 'scripts/test-spaces-present.ts', bundle: true },
+  { name: 'present', file: 'scripts/test-spaces-present.ts' },
   // …and the show itself in the built shell (`--full` for every row)
   { name: 'present-browser', file: 'scripts/test-spaces-present-browser.mjs' },
   // drives the BUILT shell in Chrome; self-skips outside CI without one

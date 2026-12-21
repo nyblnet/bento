@@ -4,11 +4,12 @@
 // bento/spaces present mode, the pure half — where a page splits into slides,
 // and the presence token a presenter carries for follow-me.
 //
-//   node scripts/test-spaces.mjs present
+//   node scripts/test-spaces-present.ts      # or: node scripts/test-spaces.mjs present
 //
-// (Bundled, not run directly: presentplan.ts reaches fields.ts, which imports
-// './model' without an extension, and node's strip-only loader will not
-// follow that. The runner and CI bundle it through esbuild first.)
+// (Run directly, through scripts/lib/ts-resolve-hooks.mjs: presentplan.ts
+// reaches fields.ts, which imports './model' without an extension. Not
+// bundled, so a base without the present modules fails to load them BY NAME,
+// which is what check.mjs --red-on-base reads as "did not exist on base".)
 //
 // WHAT THIS PROVES.
 //   1. THE SPLIT. h1 and h2 open a slide and are ON it; a divider opens one and
@@ -28,11 +29,14 @@
 //      only while a show is being given.
 //   4. NOTHING IS WRITTEN. Planning a page leaves the document byte-identical.
 
-import { planSlides, type PresentSlide } from '../spaces/src/presentplan.ts'
-import { PRESENT_MARK, presentMark, readPresentMark, setPresenting, presentingSel } from '../spaces/src/presentmark.ts'
-import { pageToDeck } from '../spaces/src/todeck.ts'
-import { starterDoc } from '../spaces/src/starter.ts'
+import { register } from 'node:module'
+import type { PresentSlide } from '../spaces/src/presentplan.ts'
 import type { Page, Block } from '../spaces/src/model.ts'
+register('./lib/ts-resolve-hooks.mjs', import.meta.url)
+const { planSlides } = await import('../spaces/src/presentplan.ts')
+const { PRESENT_MARK, presentMark, readPresentMark, setPresenting, presentingSel } = await import('../spaces/src/presentmark.ts')
+const { pageToDeck } = await import('../spaces/src/todeck.ts')
+const { starterDoc } = await import('../spaces/src/starter.ts')
 
 let checks = 0
 let failures = 0

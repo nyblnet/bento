@@ -352,10 +352,8 @@ runs:
       # page. Also: a heading's children travel with it, empty slides are
       # dropped and a lone heading is not, the fields strip rides on the
       # title slide, planning writes nothing, and the follow-me token in a
-      # peer's presence refuses every malformed shape. (Bundled: fields.ts
-      # imports './model' extensionless.)
+      # peer's presence refuses every malformed shape. Run directly: it
+      # registers scripts/lib/ts-resolve-hooks.mjs for the app's
+      # extensionless imports.
       shell: bento-step {0}
-      run: |
-        slides/node_modules/.bin/esbuild scripts/test-spaces-present.ts --bundle --platform=node --format=esm \
-          --outfile="$RUNNER_TEMP/test-spaces-present.mjs"
-        node "$RUNNER_TEMP/test-spaces-present.mjs"
+      run: node scripts/test-spaces-present.ts
