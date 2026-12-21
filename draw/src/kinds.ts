@@ -378,7 +378,8 @@ export interface Look {
 export type FillStyle = 'none' | 'semi' | 'solid' | 'hatch'
 export const FILL_STYLES: readonly FillStyle[] = ['none', 'semi', 'solid', 'hatch']
 
-/** What a solid, half or hatched fill paints when the fill colour is none. */
+/** What a fill style puts back when it is chosen for a shape whose fill
+ *  colour is none and whose kind has none of its own either (presets.ts). */
 export const STYLE_FILL = FILL
 
 export function lookOf(it: ItemBase): Look {
@@ -403,10 +404,13 @@ export function lookOf(it: ItemBase): Look {
 const bare = (c: string): boolean => /^(none|transparent)$/i.test(c.trim())
 
 /** Is the inside of a shape painted? An unpainted one is hit on its edge and
- *  its label only (canvas.ts). */
+ *  its label only (canvas.ts). The fill COLOUR wins over a solid or half fill
+ *  style: "No fill" chosen from the swatches empties the shape, whatever
+ *  style it had (svg.ts paints the same way). Hatch lines are painted even
+ *  with no colour behind them. */
 export function filled(look: Look): boolean {
   if (look.fillStyle === 'none') return false
-  if (look.fillStyle) return true
+  if (look.fillStyle === 'hatch') return true
   return !bare(look.fill)
 }
 

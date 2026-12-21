@@ -35,7 +35,7 @@
 
 import type { Box, Edge, Page, Pt, Routed, Shape } from './model.ts'
 import { isEdge, shapeBounds, unionBox } from './model.ts'
-import { EDGE, STYLE_FILL, kindOf, lookOf, textBoxOf, type Look } from './kinds.ts'
+import { EDGE, kindOf, lookOf, textBoxOf, type Look } from './kinds.ts'
 import { hash32, seed2, wobble } from './sketch.ts'
 
 /** The label font. System fonts only: a drawing never fetches a font, and an
@@ -340,11 +340,10 @@ const HATCH = 8
  */
 function paintOf(id: unknown, look: Look, kindFill: string, kindStroke: string): { attrs: string; defs: string } {
   const base = safeColor(look.fill, kindFill)
-  const strong = bare(base) ? STYLE_FILL : base
+  // the fill colour wins: a solid or half fill with no colour is no fill (kinds.ts filled)
   switch (look.fillStyle) {
     case 'none': return { attrs: ' fill="none"', defs: '' }
-    case 'solid': return { attrs: ` fill="${strong}"`, defs: '' }
-    case 'semi': return { attrs: ` fill="${strong}" fill-opacity="0.5"`, defs: '' }
+    case 'semi': return { attrs: bare(base) ? ` fill="${base}"` : ` fill="${base}" fill-opacity="0.5"`, defs: '' }
     case 'hatch': {
       const st = safeColor(look.stroke, kindStroke)
       const line = bare(st) ? EDGE.stroke : st

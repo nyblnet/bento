@@ -18725,3 +18725,28 @@ and its mutant rig.
 
 Guarded by `scripts/test-draw-svg.ts` (style presets section) and section AE
 of `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw: the fill colour wins over a solid or half fill style
+
+Amends the style-presets entry just above (still provisional, before bento/draw's
+first release), after review found the "No fill" swatch did nothing to a shape
+with a fill style, and a size wiped a hand-given line off free text.
+
+- **The fill colour wins.** `fillStyle: 'solid' | 'semi'` with a fill colour of
+  none or transparent paints NOTHING and is hit as hollow (svg.ts `paintOf`,
+  kinds.ts `filled`). It no longer paints the shapes' grey. `hatch` still draws
+  its lines with no colour behind them; `fillStyle: 'none'` is still hollow.
+- **The UI writes "none" as `fill: 'none'`**, the key every build reads, not
+  `fillStyle: 'none'` (presets.ts `applyFillStyle`). So an older build draws it
+  hollow too (before, it drew such shapes filled), and choosing a colour
+  swatch after it fills the shape again. A file that says `fillStyle: 'none'`
+  is still read as hollow.
+- **Choosing semi, solid or hatch on a shape with no fill colour** removes its
+  `fill` (the kind's colour comes back; the shapes' grey for a kind with none),
+  so the choice is visible.
+- **Sizes leave a lineless kind's line alone.** Sticky notes and free text have
+  sw 0 by default; S/M/L/XL scale only their label and keep any `sw` the owner
+  set (`presets.ts applySize`/`sizeOf`).
+
+Guarded by `scripts/test-draw-svg.ts` (style presets section) and section AE of
+`scripts/test-draw-editor-browser.mjs`.

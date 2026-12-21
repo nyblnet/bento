@@ -73,7 +73,10 @@
 //      is a <pattern> the shape's own node holds and its fill names, and it
 //      survives a save and a reopen. The Sketch look put on a selection of two
 //      is one undo step. A sketched, unfilled shape is hit on its CLEAN
-//      outline and not through its middle. Nothing asks the network.
+//      outline and not through its middle. "No fill" from the colour swatches
+//      empties a semi-transparent shape (drawn, shown and hit as hollow), and
+//      a size on free text keeps the line its owner gave it. Nothing asks the
+//      network.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand (a two-letter section, such as AE, runs when its
@@ -134,7 +137,9 @@
 //   AE. drop `this.decorate?.(s)` from Canvas.place, keep the props bar hidden
 //      with nothing selected, write the hatch without its <pattern>, restyle
 //      each item in its own store.change, or hit-test by `look.fill` again
-//      -> AE goes red.
+//      -> AE goes red. In svg.ts paint a semi fill with no colour in the
+//      shapes' grey, or in presets.ts applySize delete `sw` on a lineless
+//      kind -> AE goes red.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -1912,6 +1917,39 @@ try {
     const onFilled = await p.evaluate(() => [...window.bento.store.selection])
     ok(sketched.join() === 'hol,two' && onEdge.join() === 'hol' && inMiddle.length === 0 && onFilled.join() === 'two',
       `a sketched shape is hit at its clean outline, an unfilled one not through its middle (${JSON.stringify([sketched, onEdge, inMiddle, onFilled])})`)
+
+    // the fill colour swatches keep working after a fill style: "No fill" empties a half-filled shape
+    await p.evaluate(() => window.bento.select(['two']))
+    await frames(p)
+    await press(p, '.d-props [aria-label="Fill style: Semi-transparent"]')
+    await frames(p)
+    const bodyFill = () => p.evaluate(() => {
+      const b = [...document.querySelectorAll('.d-world .d-item')].find((x) => x.dataset.id === 'two')?.querySelector(':scope > path')
+      return [b?.getAttribute('fill') ?? null, b?.getAttribute('fill-opacity') ?? null]
+    })
+    const half = await bodyFill()
+    await press(p, '.d-props [aria-label="Fill: No fill"]')
+    await frames(p)
+    const emptied = await bodyFill()
+    const pressedNone = await p.locator('.d-props [aria-label="Fill style: No fill"]').getAttribute('aria-pressed', { timeout: 5000 }).catch(() => null)
+    await p.evaluate(() => window.bento.select([]))
+    await frames(p)
+    await p.mouse.click(filledMid.x, filledMid.y)
+    await frames(p)
+    const throughEmpty = await p.evaluate(() => [...window.bento.store.selection])
+    ok(half[1] === '0.5' && emptied[0] === 'none' && emptied[1] === null && pressedNone === 'true' && throughEmpty.length === 0,
+      `"No fill" from the swatches empties a semi-transparent shape, says so, and it is hit as hollow (${JSON.stringify([half, emptied, pressedNone, throughEmpty])})`)
+
+    // a size on free text keeps the line its owner gave it
+    await p.evaluate(() => {
+      window.bento.store.change(() => { window.bento.store.page.shapes.push({ id: 'tx', kind: 'text', x: 0, y: 700, w: 200, h: 40, text: 'words', stroke: '#1E2A3A', sw: 1.5 }) })
+      window.bento.select(['tx'])
+    })
+    await frames(p)
+    await press(p, '.d-props [aria-label="Size: Large"]')
+    await frames(p)
+    const tx = await item(p, 'tx')
+    ok(tx.sw === 1.5 && tx.size === 21, `Large on free text with a line keeps the line (${JSON.stringify(tx)})`)
     ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
     await ctx.close()
   }

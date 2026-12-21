@@ -36,7 +36,7 @@
 // Routes are built by hand: the rig must not depend on router.ts.
 
 import type { Box, Edge, Item, Page, Routed, Shape } from '../draw/src/model.ts';
-import { KINDS, STYLE_FILL, filled, lookOf } from '../draw/src/kinds.ts';
+import { KINDS, filled, lookOf } from '../draw/src/kinds.ts';
 import {
   FONT, estimate, esc, safeColor, wrapLines, labelLayout, shapeMarkup, edgeMarkup, pageSvg, itemsBounds, hatchId,
 } from '../draw/src/svg.ts';
@@ -839,7 +839,9 @@ H('style presets: fill styles, the Sketch look, sizes');
   const fillOf = (over: Record<string, unknown>): Record<string, string> => paths(shapeMarkup(shape(over), estimate))[0].attrs;
   ok(fillOf({ fillStyle: 'none' }).fill === 'none', 'none: no fill');
   ok(fillOf({ fillStyle: 'semi', fill: '#B5D8FF' }).fill === '#B5D8FF' && fillOf({ fillStyle: 'semi', fill: '#B5D8FF' })['fill-opacity'] === '0.5', 'semi: the fill at half');
-  ok(fillOf({ fillStyle: 'solid', kind: 'frame' }).fill === STYLE_FILL && fillOf({ fillStyle: 'semi', fill: 'none' }).fill === STYLE_FILL, 'solid or semi with no fill colour paints the shapes\' grey');
+  // the fill colour wins: "No fill" from the swatches empties a solid or half shape
+  ok(fillOf({ fillStyle: 'solid', kind: 'frame' }).fill === 'none' && fillOf({ fillStyle: 'semi', fill: 'none' }).fill === 'none' && !('fill-opacity' in fillOf({ fillStyle: 'semi', fill: 'none' })),
+    'solid or semi with no fill colour paints nothing, as "No fill" says');
   const plainRect = shapeMarkup(shape({}), estimate);
   ok(['<b>', 'gradient', 42, null, {}, 'HATCH', ''].every((f) => shapeMarkup(shape({ fillStyle: f }), estimate) === plainRect), 'an unknown fill style draws exactly as none was given');
   ok(shapeMarkup(shape({ fillStyle: 'solid' }), estimate) === plainRect, 'solid on a filled shape is what it always was');
@@ -865,6 +867,8 @@ H('style presets: fill styles, the Sketch look, sizes');
   ok(!hostileBad, `hostile colours and ids give a hatch with an id of [a-z0-9_] and nothing else${hostileBad ? ` -> ${hostileBad}` : ''}`);
   ok(!filled(lookOf(shape({ fillStyle: 'none' }))) && filled(lookOf(shape({ fill: 'none', fillStyle: 'hatch' }))) && !filled(lookOf(shape({ kind: 'frame' }))) && filled(lookOf(shape({ fillStyle: 'bogus' }))),
     'what counts as filled for hit testing follows the fill style');
+  ok(!filled(lookOf(shape({ fill: 'none', fillStyle: 'semi' }))) && !filled(lookOf(shape({ fill: 'transparent', fillStyle: 'solid' }))) && filled(lookOf(shape({ fillStyle: 'semi' }))),
+    'a solid or half fill style with no fill colour is hit as hollow, as it is drawn');
 
   // ── an older build: the keys are kept
   const doc = { format: 'bento/draw', version: 1, router: 2, docId: 'd', title: 'T', pages: [{ id: 'p', name: 'P', shapes: [
@@ -889,6 +893,22 @@ H('style presets: fill styles, the Sketch look, sizes');
   ok(!('fillStyle' in fs) && fillStyleOf(fs) === 'solid', 'a fill style the shape already has is not written');
   applyFillStyle(fs, 'hatch');
   ok(fs.fillStyle === 'hatch', 'another one is');
+  // "none" is the fill every build reads, and the swatches go on working after a fill style
+  const fn = shape({ fill: '#FFE08A' }); applyFillStyle(fn, 'none');
+  ok(fn.fill === 'none' && !('fillStyle' in fn) && fillStyleOf(fn) === 'none', `No fill is written as fill "none", which an older build draws hollow too (${JSON.stringify(fn)})`);
+  applyFillStyle(fn, 'semi');
+  ok(!('fill' in fn) && fn.fillStyle === 'semi' && fillStyleOf(fn) === 'semi' && filled(lookOf(fn)), `a fill style on a shape with no colour gives it back its kind's colour (${JSON.stringify(fn)})`);
+  fn.fill = 'none'; // the "No fill" swatch
+  ok(fillStyleOf(fn) === 'none' && paths(shapeMarkup(fn, estimate))[0].attrs.fill === 'none', 'and the "No fill" swatch after it empties the shape');
+  fn.fill = '#B5D8FF'; // a colour swatch
+  ok(fillStyleOf(fn) === 'semi' && paths(shapeMarkup(fn, estimate))[0].attrs['fill-opacity'] === '0.5', 'a colour after that is half again');
+  const fz = shape({ fill: 'transparent' }); applyFillStyle(fz, 'solid');
+  ok(!('fill' in fz) && fillStyleOf(fz) === 'solid', 'Solid on a transparent shape fills it with its kind\'s colour');
+  // a lineless kind keeps the line its owner gave it
+  const tl = shape({ kind: 'text', stroke: '#000000', sw: 1.5 }); applySize(tl, 'xl');
+  ok(tl.sw === 1.5 && tl.size === 27 && sizeOf(tl) === 'xl', `XL on free text with a line keeps the line and is XL (${JSON.stringify(tl)})`);
+  applySize(tl, 'm');
+  ok(tl.sw === 1.5 && !('size' in tl) && sizeOf(tl) === 'm', 'and M after it still keeps the line');
   const fr = shape({ kind: 'frame' }); applyFillStyle(fr, 'hatch'); applySketch(fr, true);
   ok(!('fillStyle' in fr) && fr.look === 'sketch', 'a frame takes the Sketch look and no fill style');
   ok(JSON.stringify(readStyle({ size: '<x>', fill: 'url(x)', sketch: 'yes' })) === JSON.stringify(PLAIN) && JSON.stringify(readStyle(null)) === JSON.stringify(PLAIN),
