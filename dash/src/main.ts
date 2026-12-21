@@ -34,6 +34,8 @@ import { putRecovery, pruneOld, onRecoveryOff, recoveryOff } from '../../kernel/
 import { FileWriteBack } from './writeback.ts'
 import { mountAbout, openAbout, openSettings, rememberVersion, checkAtLaunch } from './about.ts'
 import { runSql, sqlRows } from './sql.ts'
+import { openSqlPanel } from './sqlpanel.ts'
+import { refuseDerivedWrites } from './derived.ts'
 import { mountPanels, KIT, type Panels } from './panels.ts'
 import { installStory, closeStoryEditor } from './story.ts'
 import { Dashboard } from './dashboard.ts'
@@ -355,6 +357,11 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // A template mints a fresh docId on open; a read-only copy locks the store
   // (and with it the title field, which reads store.readOnly below).
   adoptOpenedDoc(doc, store)
+  // A query result is recomputed from its source on every paint (derived.ts),
+  // so typing into it would be an edit the next recompute discards. Refused
+  // HERE, before the sync session's hook, so a refused write is never sent.
+  store.beforePatch(refuseDerivedWrites(store, () =>
+    toast(t('This sheet is a query result and recomputes from its source. Edit the source, or change the query with Data ▸ SQL query…'))))
 
   const app = document.getElementById('app')!
   app.innerHTML =
@@ -423,6 +430,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // PAPER IS AN EXPORT, and it belongs with the other three — print.ts says
     // why that needed a page builder rather than a stylesheet.
     barBtn('print', ICON.print, t('Print…'), t('Print the view, or save it as a PDF (⌘P)')) +
+    `<div class="dx-menu-sep"></div>` +
+    barBtn('sql', ICON.data, t('SQL query…'), t('Ask the workbook a question in SQL; the answer can become a live table')) +
     `</div></div>` +
     // Share mounts here (shareui.ts) — between the tools and Save, as in slides.
     `<span class="dx-share-slot"></span>` +
@@ -1426,6 +1435,14 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   store.on('doc', () => { cvValues = null; syncBridge() })
   syncBridge()
 
+
+  app.querySelector('[data-act="sql"]')!.addEventListener('click', () => {
+    openSqlPanel({
+      store,
+      current: () => { const s = shownSheet(); return s && s.kind === 'table' ? s : null },
+      open: (id) => grid.setSheet(id),
+    })
+  })
 
   app.querySelector('[data-act="import-xlsx"]')!.addEventListener('click', () => {
     void pickXlsx(store, findingsEl, grid)
