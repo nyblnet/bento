@@ -21,8 +21,21 @@
 // A GOOGLE TAKEOUT mbox is recognised by Gmail's X-Gmail-Labels header
 // (takeout.ts): each such message carries where it goes, its star and read
 // state and its labels by name, in `gmail`, and placeImport files it so.
+//
+// THE FILE IS HOSTILE. A message over a cap of mime.ts IMPORT_CAPS (50 MB, 1,000
+// header fields, a 1 MB field, 2 MB of headers, nesting 20 deep, 1,000 parts)
+// is skipped whole and counted in `rejected`; a message that runs past 50 MB
+// without the next "From " line is skipped while it streams, so the import
+// never holds more than about 50 MB of one message.
+//
+// IT MUST STILL SAVE (capacity.ts). Given `fit`, the import keeps only what
+// the file can hold and still be saved: the NEWEST messages, by their Date
+// header (no date counts as oldest; the same date, the later in the file is
+// newer). Once one is left out, every older one is too, so what comes in is
+// all the mail from some date on. Those left out are counted in `leftOut`.
 
-import { summarize, splitMbox, looksLikeMbox, bytesToBinary } from './mime.ts';
+import { summarize, splitMbox, looksLikeMbox, bytesToBinary, screenMessage, IMPORT_CAPS } from './mime.ts';
+import { add, messageCost, savedChars, IMPORT_SLACK, ZERO, type Cost } from './capacity.ts';
 import { uid } from './model.ts';
 import type { MailDoc, MessageSummary, StoredMessage } from './model.ts';
 import { gmailHeaders, placeGmail, labelFor, folderFor, MAX_NEW_LABELS, type GmailPlacement } from './takeout.ts';
@@ -41,6 +54,24 @@ export interface ImportResult {
   gmail: Array<GmailPlacement | null>;
   /** what a Takeout import holds, for the question before it is added; null when no message carried Gmail's labels */
   takeout: TakeoutSummary | null;
+  /** messages over a cap of IMPORT_CAPS (too large or malformed), skipped */
+  rejected: number;
+  /** new messages left out because the file could not be saved with them (`fit`) */
+  leftOut: number;
+}
+
+/** What the file can still hold (capacity.ts): an import keeps the newest messages that fit. */
+export interface ImportFit {
+  /** what the document costs now (capacity.ts docCost) */
+  base: Cost;
+  password: boolean;
+  /** the most the saved file may be, in characters */
+  limit: number;
+}
+
+/** Would a document costing `c` save within `fit`, with room for the folders and labels an import adds? */
+export function fits(fit: ImportFit, c: Cost): boolean {
+  return savedChars(c, fit.password) + IMPORT_SLACK <= fit.limit;
 }
 
 export interface TakeoutSummary {
@@ -163,15 +194,60 @@ function lastBoundary(raw: string): number {
   return 0;
 }
 
+/** The first place in `raw` after 0 where an mbox message starts (a "From " line after an empty one), or -1. */
+function firstBoundary(raw: string): number {
+  let i = raw.indexOf('\nFrom ');
+  while (i >= 0) {
+    if (i > 0) {
+      const a = raw.charCodeAt(i - 1);
+      if (a === 10 || (a === 13 && i > 1 && raw.charCodeAt(i - 2) === 10)) return i + 1;
+    }
+    i = raw.indexOf('\nFrom ', i + 1);
+  }
+  return -1;
+}
+
+/** A min-heap of indices, oldest first: by date, then by place in the file. */
+class Oldest {
+  private h: number[] = [];
+  private date: number[];
+  constructor(date: number[]) { this.date = date; }
+  private less(a: number, b: number): boolean { return this.date[a] < this.date[b] || (this.date[a] === this.date[b] && a < b); }
+  get size(): number { return this.h.length; }
+  push(i: number): void {
+    const h = this.h;
+    h.push(i);
+    let k = h.length - 1;
+    while (k > 0) { const p = (k - 1) >> 1; if (!this.less(h[k], h[p])) break; [h[k], h[p]] = [h[p], h[k]]; k = p; }
+  }
+  pop(): number {
+    const h = this.h;
+    const top = h[0];
+    const last = h.pop()!;
+    if (h.length) {
+      h[0] = last;
+      let k = 0;
+      for (;;) {
+        const l = 2 * k + 1, r = l + 1;
+        let m = k;
+        if (l < h.length && this.less(h[l], h[m])) m = l;
+        if (r < h.length && this.less(h[r], h[m])) m = r;
+        if (m === k) break;
+        [h[k], h[m]] = [h[m], h[k]];
+        k = m;
+      }
+    }
+    return top;
+  }
+}
+
 export async function readMailFiles(
-  files: File[], known: Set<string>, takenIds: Set<string>, hooks: ImportHooks, chunk = CHUNK,
+  files: File[], known: Set<string>, takenIds: Set<string>, hooks: ImportHooks, chunk = CHUNK, fit?: ImportFit,
 ): Promise<ImportResult> {
-  const res: ImportResult = { added: [], skipped: 0, notMail: [], calendars: 0, cancelled: false, gmail: [], takeout: null };
+  const res: ImportResult = { added: [], skipped: 0, notMail: [], calendars: 0, cancelled: false, gmail: [], takeout: null, rejected: 0, leftOut: 0 };
   const now = Date.now();
   let done = 0, total = 0;
   let last = performance.now();
-  const newLabels = new Set<string>();
-  let leftOut = 0;
   const breathe = async (): Promise<boolean> => {
     if (performance.now() - last < SLICE_MS) return true;
     hooks.progress(done, total);
@@ -180,8 +256,19 @@ export async function readMailFiles(
     if (hooks.cancelled()) { res.cancelled = true; return false; }
     return true;
   };
+  // every message read in, by place: null once left out
+  const kept: Array<StoredMessage | null> = [];
+  const places: Array<GmailPlacement | null> = [];
+  const dates: number[] = [];
+  const costs: Cost[] = [];
+  const oldest = new Oldest(dates);
+  let keptCost: Cost = ZERO;
+  let cutoff = -1;                       // the newest message left out for room, by place
+  let sawGmail = false;
+  const older = (a: number, b: number) => dates[a] < dates[b] || (dates[a] === dates[b] && a < b);
   const take = (raw: string) => {
     done++;
+    if (screenMessage(raw)) { res.rejected++; return; }
     const sum: MessageSummary = summarize(raw);
     const key = dupKey(sum.msgid, raw);
     if (known.has(key)) { res.skipped++; return; }
@@ -193,25 +280,54 @@ export async function readMailFiles(
     let g: GmailPlacement | null = null;
     if (gh.labels !== null) {
       g = placeGmail(gh.labels);
-      leftOut += g.over;
-      // the import as a whole creates at most MAX_NEW_LABELS labels
-      g.labels = g.labels.filter((name) => {
-        if (newLabels.has(name)) return true;
-        if (newLabels.size >= MAX_NEW_LABELS) { leftOut++; return false; }
-        newLabels.add(name);
-        return true;
-      });
+      sawGmail = true;
       if (gh.thread) sum.gthr = gh.thread;
-      const tk = res.takeout ??= { messages: 0, labels: 0, starred: 0, unread: 0, labelsLeftOut: 0 };
-      tk.messages++;
-      if (g.flags.star) tk.starred++;
-      if (!g.flags.seen) tk.unread++;
     }
-    res.added.push({ id, raw, sum, flags: {}, labels: [], added: now });
-    res.gmail.push(g);
+    const m: StoredMessage = { id, raw, sum, flags: {}, labels: [], added: now };
+    const at = kept.length;
+    kept.push(m);
+    places.push(g);
+    dates.push(Number.isFinite(sum.date) ? sum.date : 0);
+    if (!fit) return;
+    // newest first: older than one already left out is left out too
+    if (cutoff >= 0 && older(at, cutoff)) { kept[at] = null; places[at] = null; costs.push(ZERO); res.leftOut++; return; }
+    const c = messageCost({ ...m, flags: g ? g.flags : {} }, g ? g.labels.length : 0);
+    costs.push(c);
+    keptCost = add(keptCost, c);
+    oldest.push(at);
+    while (oldest.size && !fits(fit, add(fit.base, keptCost))) {
+      const out = oldest.pop();
+      const oc = costs[out];
+      keptCost = { json: keptCost.json - oc.json, lt: keptCost.lt - oc.lt, utf8: keptCost.utf8 - oc.utf8 };
+      kept[out] = null; places[out] = null;
+      res.leftOut++;
+      if (cutoff < 0 || older(cutoff, out)) cutoff = out;
+    }
   };
   const finish = () => {
-    if (res.takeout) { res.takeout.labels = newLabels.size; res.takeout.labelsLeftOut = leftOut; }
+    // the import as a whole creates at most MAX_NEW_LABELS labels, counted over what is kept, in file order
+    const newLabels = new Set<string>();
+    let labelsOut = 0;
+    const tk: TakeoutSummary = { messages: 0, labels: 0, starred: 0, unread: 0, labelsLeftOut: 0 };
+    kept.forEach((m, i) => {
+      if (!m) return;
+      const g = places[i];
+      if (g) {
+        labelsOut += g.over;
+        g.labels = g.labels.filter((name) => {
+          if (newLabels.has(name)) return true;
+          if (newLabels.size >= MAX_NEW_LABELS) { labelsOut++; return false; }
+          newLabels.add(name);
+          return true;
+        });
+        tk.messages++;
+        if (g.flags.star) tk.starred++;
+        if (!g.flags.seen) tk.unread++;
+      }
+      res.added.push(m);
+      res.gmail.push(g);
+    });
+    if (sawGmail) { tk.labels = newLabels.size; tk.labelsLeftOut = labelsOut; res.takeout = tk; }
   };
 
   for (const file of files) {
@@ -228,8 +344,22 @@ export async function readMailFiles(
       let carry = '';
       let at = 0;
       let any = false;
+      let skipping = false;        // inside a message over the size cap: read on to the next "From " line
       const size = file.size;
       while (at < size || carry) {
+        if (skipping) {
+          if (at >= size) { carry = ''; break; }
+          let piece: string;
+          try { piece = await readSlice(file, at, Math.min(size, at + chunk)); }
+          catch { carry = ''; break; }
+          at += piece.length;
+          const buf = carry + piece;
+          const b = firstBoundary(buf);
+          if (b < 0) carry = buf.slice(-8);                     // enough to see a "\r\n\r\nFrom " cut in two
+          else { carry = buf.slice(b); skipping = false; }
+          if (!(await breathe())) return res;
+          continue;
+        }
         let buf = carry;
         if (at < size) {
           let piece: string;
@@ -239,7 +369,14 @@ export async function readMailFiles(
           buf += piece;
         }
         const cut = at < size ? lastBoundary(buf) : buf.length;
-        if (cut === 0 && at < size) { carry = buf; continue; }     // one message longer than a chunk: read on
+        if (cut === 0 && at < size) {
+          if (buf.length <= IMPORT_CAPS.message) { carry = buf; continue; }     // one message longer than a chunk: read on
+          // longer than any message an import takes: skip it, holding none of it
+          done++; res.rejected++; any = true;
+          skipping = true;
+          carry = buf.slice(-8);
+          continue;
+        }
         const part = splitMbox(cut === buf.length ? buf : buf.slice(0, cut));
         carry = cut === buf.length ? '' : buf.slice(cut);
         // an estimate of the whole from what has been read, corrected at the end
@@ -254,6 +391,10 @@ export async function readMailFiles(
       }
       if (!any && !res.notMail.includes(file.name)) res.notMail.push(file.name);
       total = done;
+      continue;
+    }
+    if (file.size > IMPORT_CAPS.message) {
+      if (looksLikeMessage(head)) { done++; res.rejected++; } else res.notMail.push(file.name);
       continue;
     }
     let raw: string;

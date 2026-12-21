@@ -7,12 +7,13 @@
 
 import './styles.css';
 import { configureApp } from '../../kernel/src/app.ts';
-import { capturePristine, readEmbeddedDoc, saveFile } from '../../kernel/src/save.ts';
+import { capturePristine, readEmbeddedDoc, saveFile, isBodySealed } from '../../kernel/src/save.ts';
 import { startTheme } from '../../kernel/src/theme.ts';
 import { t, i18nApi } from './i18n.ts';
 import { parseDoc, FORMAT, type MailDoc } from './model.ts';
 import { outgoing, HeldTokenError } from './outgoing.ts';
 import { Store } from './store.ts';
+import { fill, limitInForce, nearlyFullText, sharedCosts, ENGINE_STRING_MAX } from './capacity.ts';
 import { mountChrome, APP_NAME } from './chrome.ts';
 import { mountViews, viewerTz } from './views.ts';
 import { starterDoc } from './starter.ts';
@@ -92,6 +93,15 @@ async function save(forcePicker = false): Promise<void> {
     return;
   }
   chrome.alert('');
+  // A file past the engine's longest string cannot be made at all
+  // (capacity.ts): say so rather than fail inside the kernel. Near the limit,
+  // say that too, and save.
+  if (fill(out, isBodySealed(), limitInForce(), sharedCosts).chars > ENGINE_STRING_MAX) {
+    chrome.alert(t('Not saved. This mailbox is too big to save as one file. Delete or export some mail, then save again.'));
+    chrome.paintSave();
+    return;
+  }
+  chrome.alert(nearlyFullText(out, isBodySealed(), t));
   const result = await saveFile(out, forcePicker);
   // 'copied' wrote a DIFFERENT file, so the open document is still unsaved.
   if (result === 'saved' || result === 'saved-as' || result === 'downloaded') store.markSaved(rev);

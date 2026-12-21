@@ -206,5 +206,7 @@ jobs:
         # The summary before anything is added, Esc adds nothing, Enter on
         # Import: labels in the sidebar with unread counts, star, unread,
         # Archive, Spam, Gmail's conversations; again adds nothing; one undo
-        # takes it back; a plain .eml imports with no question.
+        # takes it back; a plain .eml imports with no question. Past a lowered
+        # limit: the newest that fit, said first; Save succeeds; none fitting
+        # adds nothing.
         run: node scripts/test-mail-takeout-browser.mjs

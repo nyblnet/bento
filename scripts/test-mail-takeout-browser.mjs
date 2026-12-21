@@ -15,9 +15,23 @@
 //   - importing the same file again adds nothing;
 //   - one undo (⌘Z, named "Import from Gmail") takes the whole import back;
 //   - an ordinary .eml still imports straight to the inbox with no question.
-// The rules themselves (the label list, precedence, caps, streaming, dedup)
-// are in test-mail-takeout.ts (fast).
+// And a file the mailbox cannot hold whole (capacity.ts), with the limit
+// lowered for the test: the page is started with `window.__bentoMailLimit`
+// set by an init script, a hook the app reads only to LOWER its limit
+// (capacity.ts limitInForce). Then:
+//   - a Takeout file bigger than the limit asks first and says how many of
+//     how many will be imported, the newest first; a message nested past the
+//     cap is counted as skipped; Import adds exactly those, the newest;
+//   - the bar says the file is nearly full, and Save then succeeds (a
+//     download, no picker) with a file within the limit;
+//   - a plain .mbox past the limit asks too, and Esc adds nothing;
+//   - when no new message fits, a dialog says nothing was imported.
+// The rules themselves (the label list, precedence, caps, streaming, dedup,
+// the estimator) are in test-mail-takeout.ts, test-mail-import-limits.ts and
+// test-mail-mime.ts (fast).
 import { buildMessage } from '../mail/src/mime.ts'
+import { readFileSync } from 'node:fs'
+import { docCost, savedChars, IMPORT_SLACK } from '../mail/src/capacity.ts'
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const SHELL = process.env.MAIL_SHELL || new URL('../mail/dist-single/Bento_Mail.bento.html', import.meta.url).href
@@ -128,6 +142,83 @@ try {
   await p.locator('.mv-row', { hasText: 'Plain eml' }).waitFor()
   ok(await p.locator('.mv-takeout').count() === 0 && await p.evaluate(() => window.bento.doc.folders.find((f) => f.role === 'inbox').messages.length) === 1,
     'an .eml goes to the inbox with no question')
+
+  // ── a file bigger than the (lowered) limit
+  const big = (i, at) => `X-GM-THRID: ${5000 + i}\r\nX-Gmail-Labels: Inbox,Opened\r\n` + buildMessage({
+    from: { name: 'Big', addr: 'big@example.org' }, to: [{ name: '', addr: 'you@example.com' }],
+    subject: `Big ${i}`, text: `Long letter ${i}. `.repeat(3000), date: at, messageId: `big${i}@g`,
+  })
+  // 80 messages of about 60 KB, written in a shuffled date order
+  const order = Array.from({ length: 80 }, (_, i) => (i * 17) % 80)
+  let deep = 'Content-Type: text/plain\r\n\r\ninner\r\n'
+  for (let d = 0; d < 30; d++) deep = `Content-Type: multipart/mixed; boundary="b${d}"\r\n\r\n--b${d}\r\n${deep}--b${d}--\r\n`
+  const deepMsg = `X-Gmail-Labels: Inbox\r\nFrom: a@x\r\nSubject: deep\r\nMessage-ID: <deep@g>\r\n${deep}`
+  const bigMbox = [...order.map((i) => big(i, T0 + i * 86400_000)), deepMsg].map((m) => `From 1@xxx Mon Nov 30 12:00:00 +0000 2026\r\n${m}\r\n`).join('')
+  const empty = await p.evaluate(() => {
+    const d = JSON.parse(window.bento.serialize())
+    for (const f of d.folders) f.messages = []
+    d.labels = []
+    return JSON.stringify(d)
+  })
+  const LIMIT = savedChars(docCost(JSON.parse(empty)), false) + IMPORT_SLACK + 3_000_000
+  const q = await context.newPage()
+  q.setDefaultTimeout(10000)
+  q.on('pageerror', (e) => errors.push(e.message))
+  const downloads = []
+  q.on('download', (d) => downloads.push(d))
+  await q.addInitScript((limit) => {
+    window.__bentoMailLimit = limit
+    delete window.showSaveFilePicker; delete Window.prototype.showSaveFilePicker
+  }, LIMIT)
+  await q.goto(SHELL)
+  await q.waitForFunction(() => window.bento?.doc)
+  await q.evaluate((json) => window.bento.loadDoc(json), empty)
+  const count2 = () => q.evaluate(() => window.bento.doc.folders.reduce((a, f) => a + f.messages.length, 0))
+  await q.setInputFiles('.mv-file', { name: 'All mail Including Spam and Trash.mbox', mimeType: 'application/mbox', buffer: Buffer.from(bigMbox, 'latin1') })
+  await q.locator('.mv-takeout').waitFor()
+  const room = await q.locator('.mv-takeout .mv-import-room').textContent().catch(() => '')
+  const m = /about ([\d,]+) more messages before it is too big to save\. ([\d,]+) of ([\d,]+) will be imported, the newest first; the rest are left out\./.exec(room ?? '')
+  const keptN = m ? Number(m[2].replace(/,/g, '')) : -1
+  ok(!!m && m[3] === '80' && keptN > 5 && keptN < 80 && m[1] === m[2], `a Takeout file past the limit says how many of how many come in, the newest first (${JSON.stringify(room)})`)
+  const rej = await q.locator('.mv-takeout .mv-import-rejected').textContent().catch(() => '')
+  ok(rej === '1 messages were too large or malformed and were skipped.', `a message nested past the cap is counted as skipped (${JSON.stringify(rej)})`)
+  const sum2 = await q.locator('.mv-takeout .mv-takeout-sum').textContent()
+  ok(sum2.startsWith(`${keptN} messages,`), `the summary counts what comes in (${JSON.stringify(sum2)})`)
+  await q.keyboard.press('Enter')
+  await q.locator('.mv-takeout').waitFor({ state: 'detached' })
+  await q.waitForFunction((n) => window.bento.doc.folders.reduce((a, f) => a + f.messages.length, 0) === n, keptN)
+  const kept = await q.evaluate(() => window.bento.doc.folders.flatMap((f) => f.messages).map((x) => Number(x.sum.msgid.replace(/\D/g, ''))).sort((a, b) => a - b))
+  ok(JSON.stringify(kept) === JSON.stringify(Array.from({ length: keptN }, (_, i) => 80 - keptN + i)), `Import adds exactly the ${keptN} newest (${JSON.stringify(kept)})`)
+  const bar = await q.evaluate(() => { const a = document.querySelector('.m-alert'); return a && !a.hidden ? a.textContent : '' })
+  ok(/nearly as big as a file can be/.test(bar), `the bar says the file is nearly full (${JSON.stringify(bar)})`)
+
+  await q.evaluate(() => window.bento.save())
+  await q.waitForFunction(() => !window.bento.store.dirty).catch(() => {})
+  const saved = downloads.length ? readFileSync(await downloads[0].path(), 'utf8') : ''
+  ok(downloads.length === 1 && !(await q.evaluate(() => window.bento.store.dirty)), 'Save then succeeds: the file is written and the document is saved')
+  ok(saved.length > 0 && saved.length <= LIMIT && kept.every((i) => saved.includes(`big${i}@g`)), `the saved file (${saved.length.toLocaleString()} chars) is within the limit (${LIMIT.toLocaleString()}) and holds every message`)
+  const est = savedChars(docCost(JSON.parse(await q.evaluate(() => window.bento.serialize()))), false)
+  ok(est >= saved.length && est - saved.length < 1_048_576, `the estimate (${est.toLocaleString()}) is above the real file by less than the shell bound`)
+
+  // a plain .mbox past what is left: asks, and Esc adds nothing
+  const n0 = await count2()
+  const plain = (i) => buildMessage({ from: { name: '', addr: 'p@example.org' }, to: [{ name: '', addr: 'you@example.com' }], subject: `Plain ${i}`, text: `Words ${i}. `.repeat(800), date: T0 + i * 1000, messageId: `plain${i}@x` })
+  const plainMbox = Array.from({ length: 30 }, (_, i) => `From 1@xxx Mon Nov 30 12:00:00 +0000 2026\r\n${plain(i)}\r\n`).join('')
+  await q.setInputFiles('.mv-file', { name: 'other.mbox', mimeType: 'application/mbox', buffer: Buffer.from(plainMbox, 'latin1') })
+  await q.locator('.mv-import-fit, .mv-import-full').first().waitFor()
+  const fitText = await q.locator('.mv-import-fit .mv-import-room').textContent().catch(() => '')
+  ok(/of 30 will be imported, the newest first; the rest are left out\./.test(fitText ?? ''), `a plain .mbox past the limit asks first too (${JSON.stringify(fitText)})`)
+  await q.keyboard.press('Escape')
+  await q.locator('.mv-import-fit').waitFor({ state: 'detached' })
+  ok(await count2() === n0, 'Esc adds nothing')
+
+  // nothing fits: a 1 MB letter
+  const huge = buildMessage({ from: { name: '', addr: 'h@example.org' }, to: [{ name: '', addr: 'you@example.com' }], subject: 'Huge', text: 'A long one. '.repeat(90_000), date: T0, messageId: 'huge@x' })
+  await q.setInputFiles('.mv-file', { name: 'huge.eml', mimeType: 'message/rfc822', buffer: Buffer.from(huge, 'latin1') })
+  await q.locator('.mv-import-full').waitFor()
+  const full = await q.locator('.mv-import-full .mv-import-room').textContent()
+  ok(/too big to save with any more mail, so none of the 1 new messages was imported/.test(full) && await count2() === n0, `when nothing fits, it says nothing was imported, and nothing is (${JSON.stringify(full)})`)
+  await q.keyboard.press('Escape')
 
   await p.waitForTimeout(200)
   ok(requests.length === 0, `nothing was requested (${JSON.stringify(requests)})`)

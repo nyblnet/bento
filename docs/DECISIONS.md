@@ -18702,3 +18702,36 @@ and its mutant rig.
 - **Streaming.** An mbox is read in 4 MB slices of the File, cut where a message starts. A 207 MB, 50,000-message
   Takeout read in 5.3 s in headless Chromium with no main-thread gap over 55 ms; under node the peak RSS fell from
   938 MB (whole-file read) to 739 MB.
+
+## 2026-12-21 — bento/mail: an import never leaves a mailbox that cannot be saved (unreleased)
+
+- **Why.** A save makes the document JSON, then the whole file, as one JS string, and V8 caps a string at
+  2^29 - 24 chars (docs/mail-large-mailboxes.md, #1290: today's format fails near 6,600 messages of ordinary mail,
+  about 5,000 under a password). An import that took a file past that left an open mailbox whose every Save failed.
+- **The estimate** (`mail/src/capacity.ts`, pure): the saved file's length in chars, from the document, without
+  making it. Plain: shell + `JSON.stringify(outgoing('doc'))` + 5 per `<` (the kernel's `\u003c` escape); every
+  source is costed in one pass (`"` and `\` 2 chars, `\b\f\n\r\t` 2, other controls 6; chars 0x80-0xFF are not
+  escaped), the rest by stringifying the document with sources emptied. Exact against the kernel's `docText` (0
+  off at 40 and 1,500 messages); the shell is a 1 MiB bound (the built shell is about 130 KB). Password (or an
+  identity seal, `isBodySealed()`): base64 of the UTF-8 bytes of the JSON plus the 16-byte GCM tag, no compression
+  (kernel `encryptBody`/`sealBody`), plus 256 for the envelope's fields: never under the real envelope, 146 over.
+- **The limit.** `LIMIT` = 448 MiB of chars, 7/8 of the engine's cap, with 256 KiB reserved per import for the
+  folders and labels it adds. Measured with real saves (downloads) of the built shell in headless Chromium, 76 KB
+  messages: 5,500 messages (98% of LIMIT) saved, 461,159,037 chars, the estimate 915,041 over (the shell bound);
+  6,200 (111% of LIMIT, 97% of the cap) still saved; 6,400 and 6,450, whose files would pass the cap, are refused
+  before the kernel is called ("Not saved. This mailbox is too big to save as one file…"). The margin covers mail
+  written after an import, and the bar warns from 90% of LIMIT (after an import, and on every Save).
+- **What an import keeps.** Before it commits (Takeout, plain `.mbox`, `.eml`), `readMailFiles` is given what the
+  file costs now and keeps the NEWEST messages that fit, by Date (no date is oldest; the same date, later in the
+  file is newer); once one is left out every older one is too. While streaming it holds at most about the limit:
+  the oldest kept message is dropped as newer ones arrive. The Takeout question, or for a plain import a question of
+  its own, says "This mailbox can hold about N more messages before it is too big to save. K of T will be imported,
+  the newest first; the rest are left out." When nothing fits, a dialog says nothing was imported, and nothing is.
+- **Hostile files (mime.ts `IMPORT_CAPS`).** An import skips WHOLE (a stored source is never cut short) and counts a
+  message over 50 MB, with more than 1,000 header fields, a field over 1 MB unfolded, over 2 MB of headers, MIME
+  nesting deeper than 20, or more than 1,000 entities; the dialog (or the toast) says "N messages were too large or
+  malformed and were skipped". A message that runs past 50 MB with no next `From ` line is skipped while it
+  streams, holding none of it. The parser's own caps (depth 50, 20,000 nodes) stay for mail already stored.
+- **Test hook.** `window.__bentoMailLimit`, set before the app starts, can only LOWER the limit
+  (`limitInForce`); `scripts/test-mail-takeout-browser.mjs` uses it to import past a limit of a few megabytes.
+- **Not a fix for large mailboxes.** This keeps every file saveable; holding a year of mail needs #1290's format.

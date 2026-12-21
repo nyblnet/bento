@@ -80,6 +80,7 @@ export const ENTRIES = [
   { rig: 'test-mail-outgoing-browser.mjs', tier: 'full', why: 'two engines; every way out of mail driven by hand. The exact check itself is in test-mail-grants.ts (fast)' },
   { rig: 'test-mail-invite-browser.mjs', tier: 'full', why: 'two engines; the card clicked by hand. The rules are in test-mail-invite.ts (fast)' },
   { rig: 'test-mail-sanitize-browser.mjs', tier: 'full', why: 'about 17 s here: one page per attack, more than a hundred, so a load cannot be hidden by the next' },
+  { rig: 'test-mail-import-limits.ts', tier: 'fast', why: 'pure node, about two seconds: the saved-size estimator against the real serializer, the fit an import keeps, and hostile mbox caps' },
   { rig: 'test-mail-takeout.ts', tier: 'fast', why: 'pure node, about a second: the Takeout label parser, mapping, caps, streaming and dedup' },
   { rig: 'test-mail-takeout-browser.mjs', tier: 'full', why: 'a second headless load of the mail shell (the quick check keeps one, the boot rig); the rules are in test-mail-takeout.ts (fast)' },
 

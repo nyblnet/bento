@@ -38,7 +38,9 @@ import {
 import { createReader, showSource, type MessageAction } from './mail-reader.ts';
 import { openComposer, myAddress, replyDraft, forwardDraft, editDraft, mailtoDraft } from './mail-compose.ts';
 import { readMailFiles, knownKeys, placeImport } from './mail-import.ts';
-import { askTakeout } from './takeout-ui.ts';
+import { askTakeout, askFit, sayTooFull, type LeftOut } from './takeout-ui.ts';
+import { docCost, limitInForce, sharedCosts, nearlyFullText } from './capacity.ts';
+import { isBodySealed } from '../../kernel/src/save.ts';
 import { buildMbox, exportedFolders } from './mail-export.ts';
 import type { Command } from './commands.ts';
 
@@ -840,6 +842,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     progressFill.style.width = '0%';
     progress.hidden = false;
     try {
+      // what the file can still hold and save (capacity.ts): the import keeps the newest that fit
+      const fit = { base: docCost(store.doc, sharedCosts), password: isBodySealed(), limit: limitInForce() };
       const res = await readMailFiles(files, known, taken, {
         progress(done, total) {
           progressText.textContent = total > 0
@@ -848,12 +852,22 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
           progressFill.style.width = total > 0 ? `${Math.min(100, Math.round((done / total) * 100))}%` : '0%';
         },
         cancelled: () => cancelImport,
-      });
+      }, undefined, fit);
       if (res.cancelled) { ctx.toast(t('Import cancelled. Nothing was added.')); return; }
       // a Google Takeout export says what it holds and is added only on Import (takeout-ui.ts);
       // the reading is over, so its progress (and its Cancel) goes before the question
-      if (res.takeout) progress.hidden = true;
-      if (res.takeout && !(await askTakeout(res.takeout, res.skipped, res.added.length - res.takeout.messages))) {
+      const lo: LeftOut = { kept: res.added.length, forRoom: res.leftOut, rejected: res.rejected };
+      if (res.takeout || res.leftOut) progress.hidden = true;
+      if (res.leftOut && !res.added.length) {
+        // nothing fits: say so, add nothing
+        await sayTooFull(lo);
+        return;
+      }
+      if (res.takeout && !(await askTakeout(res.takeout, res.skipped, res.added.length - res.takeout.messages, lo))) {
+        ctx.toast(t('Import cancelled. Nothing was added.'));
+        return;
+      }
+      if (!res.takeout && res.leftOut && !(await askFit(lo))) {
         ctx.toast(t('Import cancelled. Nothing was added.'));
         return;
       }
@@ -870,6 +884,11 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       if (res.notMail.length === 1) said.push(t('{name} is not a mail file', { name: res.notMail[0] }));
       else if (res.notMail.length > 1) said.push(t('{n} files are not mail files', { n: count(res.notMail.length) }));
       if (res.calendars) said.push(t('Open the calendar to import .ics'));
+      if (res.rejected && !res.takeout && !res.leftOut) said.push(t('{n} messages were too large or malformed and were skipped', { n: count(res.rejected) }));
+      if (res.added.length) {
+        const near = nearlyFullText(store.doc, isBodySealed(), t);
+        if (near) ctx.chrome.alert(near);
+      }
       if (said.length) ctx.toast(said.join(' · '));
     } catch (e) {
       console.warn('bento/mail: import failed', e);
