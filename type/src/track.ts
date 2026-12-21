@@ -29,6 +29,7 @@
 
 import type { Block, TypeDoc } from './model.ts';
 import { spliceText } from './model.ts';
+import { isKnownKind } from './kinds.ts';
 import { normalize, type Mark } from './inline.ts';
 
 /** Is the document recording edits? Absent means no — old files are untracked. */
@@ -48,6 +49,9 @@ export interface Change { block: string; mark: Mark; text: string }
 export function changes(doc: TypeDoc): Change[] {
   const out: Change[] = [];
   for (const b of doc.body) {
+    // a newer build's block kind is read-only here (model.ts isKnownKind):
+    // its tracked changes are that build's to review, not this one's
+    if (!isKnownKind(b.kind)) continue;
     for (const m of b.marks ?? []) {
       if (m.t === 'ins' || m.t === 'del') out.push({ block: b.id, mark: m, text: b.text.slice(m.from, m.to) });
     }
@@ -178,6 +182,7 @@ export function resolve(b: Block, mark: Mark, accept: boolean): Block {
 export function resolveAll(doc: TypeDoc, accept: boolean): void {
   for (let i = 0; i < doc.body.length; i++) {
     let b = doc.body[i];
+    if (!isKnownKind(b.kind)) continue;          // read-only: see changes()
     for (;;) {
       // Re-read the marks each pass: resolving one shifts the offsets of the
       // rest, so a cached list would apply the second change at stale

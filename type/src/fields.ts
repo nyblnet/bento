@@ -103,6 +103,7 @@ import type { Block, TypeDoc } from './model.ts';
 // for why that distinction matters in this particular module.
 import type { Metrics, Page } from './paginate.ts';
 import { rebuild, FIELD_KEYS } from './forward.ts';
+import { isKnownKind } from './kinds.ts';
 
 /**
  * A field: a name, at an offset into the block's text.
@@ -268,6 +269,7 @@ export function bindTokens(
 ): number {
   let n = 0;
   doc.body.forEach((b, i) => {
+    if (!isKnownKind(b.kind)) return;   // a newer build's block kind is read-only (kinds.ts)
     const next = tokensToFields(b, splice);
     if (!next) return;
     n += fieldsOf(next).length - fieldsOf(b).length;

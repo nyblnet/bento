@@ -24,6 +24,10 @@
 import { parseDoc, emptyDoc, plainText, wordCount, type TypeDoc, type Block } from '../type/src/model.ts';
 import * as modelNs from '../type/src/model.ts';
 import { redline } from '../type/src/redline.ts';
+import { findMatches, replaceAll } from '../type/src/find.ts';
+import { changes, resolveAll } from '../type/src/track.ts';
+import { bindTokens } from '../type/src/fields.ts';
+import { spliceText } from '../type/src/model.ts';
 import { normalize, type Mark } from '../type/src/inline.ts';
 import { newKey, newHistorySalt, sign, verify } from '../type/src/canon.ts';
 import { refText } from '../type/src/xref.ts';
@@ -280,6 +284,30 @@ H('7. a block of a KIND a later build wrote is kept, shown read-only, printed as
     ok(!v3.ok, 'a changed word inside the unknown block breaks the signature, as it should');
   }
 
+
+  // nothing that rewrites text may edit it: find & replace, review, {{tokens}}
+  if (p.ok) {
+    const d = JSON.parse(J(p.doc)) as TypeDoc;
+    const k1 = J(d.body[1]);
+    ok(!findMatches(d.body, 'fee').some(m => m.id === 'k1'), 'find does not match inside it (it is read-only)');
+    const r = replaceAll(d.body, 'fee', 'FEE');
+    ok(J(r.body[1]) === k1, 'Replace all leaves it untouched');
+    const t = JSON.parse(J(p.doc)) as TypeDoc;
+    t.track = true;
+    t.body[1].marks = [...(t.body[1].marks ?? []), { t: 'ins', from: 0, to: 5, by: 'newer', at: '2026-01-01' }];
+    t.body[1].text = t.body[1].text.replace('{{x}}', '');
+    t.body[0].marks = [{ t: 'ins', from: 0, to: 7, by: 'me', at: '2026-01-01' }];
+    const tk = J(t.body[1]);
+    ok(changes(t).every(c => c.block !== 'k1') && changes(t).length === 1, 'review does not list its tracked changes');
+    resolveAll(t, false);
+    ok(J(t.body[1]) === tk && t.body[0].text === ' words.', 'reject all resolves the paragraph and leaves it untouched');
+    const f = JSON.parse(J(p.doc)) as TypeDoc;
+    f.body[1].text += ' {{title}}';
+    f.body[0].text += ' {{title}}';
+    const fk = J(f.body[1]);
+    bindTokens(f, spliceText);
+    ok(J(f.body[1]) === fk && !f.body[0].text.includes('{{title}}'), '"Turn {{…}} tokens into fields" converts the paragraph and leaves it untouched');
+  }
   // the redline sees a change inside it
   if (p.ok) {
     const B = JSON.parse(J(p.doc)) as TypeDoc;

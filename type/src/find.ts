@@ -48,6 +48,7 @@
 import { registerKey, registerPanel, registerTool, type FeatureContext } from './features.ts';
 import { t } from './i18n.ts';
 import { spliceText, type Block } from './model.ts';
+import { isKnownKind } from './kinds.ts';
 import { isNoteAtom } from './render.ts';
 
 // ───────────────────────────────────────────────────────────── the search
@@ -121,6 +122,9 @@ export function matchesInText(text: string, query: string, opts: FindOpts = {}):
 export function findMatches(body: readonly Block[], query: string, opts: FindOpts = {}): Match[] {
   const out: Match[] = [];
   body.forEach((b, block) => {
+    // a block of a kind a newer build wrote is READ-ONLY here (model.ts
+    // isKnownKind): not matched, so neither Replace nor Replace all edits it
+    if (!isKnownKind(b.kind)) return;
     for (const [from, to] of matchesInText(b.text, query, opts)) {
       out.push({ block, id: b.id, from, to });
     }
@@ -150,6 +154,7 @@ export function replaceAll(body: readonly Block[], query: string, replacement: s
                            opts: FindOpts = {}): { body: Block[]; count: number } {
   let count = 0;
   const out = body.map(b => {
+    if (!isKnownKind(b.kind)) return b;          // read-only: see findMatches
     const hits = matchesInText(b.text, query, opts);
     if (!hits.length) return b;
     count += hits.length;

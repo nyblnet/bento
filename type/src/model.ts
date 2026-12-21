@@ -114,23 +114,8 @@ export const IMAGE_EMBED_BUDGET = 4 * 1024 * 1024;
 export const SAFE_IMG = /^(data:image\/(png|jpe?g|gif|webp|avif|svg\+xml)[;,]|https?:\/\/|\.{0,2}\/)/i;
 
 /** The list kinds, which are the ones that carry `level` and group when rendered. */
-/** Every block kind THIS build understands. */
-export const KNOWN_KINDS: readonly BlockKind[] = ['para', 'h1', 'h2', 'h3', 'quote', 'ul', 'ol', 'cell', 'image', 'caption', 'toc', 'math', 'embed'];
-
-/**
- * Does this build understand the block's kind?
- *
- * A NEWER build may write a kind this one has never heard of ('callout',
- * 'h4', 'columns' …). parseDoc keeps such a block VERBATIM — kind, text, marks
- * and every field — instead of rewriting it as a paragraph, because rewriting
- * it loses the kind on the next save and breaks every signature over it (the
- * forward-compat rule, docs/DECISIONS.md 2026-12-21). The renderer shows it as
- * a read-only, paragraph-shaped block carrying its words (render.ts
- * renderUnknown); print and the preview print its words as a paragraph; the
- * editor never edits inside it (it is not a TEXT kind there) but can move or
- * delete it whole. This predicate is the one place that question is asked.
- */
-export const isKnownKind = (k: unknown): k is BlockKind => typeof k === 'string' && (KNOWN_KINDS as readonly string[]).includes(k);
+export { KNOWN_KINDS, isKnownKind } from './kinds.ts';
+import { isKnownKind } from './kinds.ts';
 
 /** A kind a later build may have written: short, plain, and not one of ours. */
 const FUTURE_KIND_RE = /^[a-z][a-z0-9_-]{0,31}$/i;
