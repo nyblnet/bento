@@ -32,6 +32,12 @@ export const RECENT_CAP = 10
  */
 export const FAV_CAP = 200
 
+/** Where one space's lists are kept in reader storage (navui.ts). Also
+ *  deleted the moment a password is set (doccmds.ts), with the space's
+ *  versions and recovery copy. */
+export const NAV_PREFIX = 'bento-sp-nav:'
+export const navKey = (docId: string): string => `${NAV_PREFIX}${docId}`
+
 /** The reader-local navigation state for one space. Page ids only. */
 export interface NavState {
   fav: string[]

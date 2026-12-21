@@ -421,6 +421,35 @@ try {
 
   })
 
+  // ==== 5b. a password set mid-session ============================================
+  // Setting a password clears the space's versions and recovery copy at once
+  // (doccmds.ts); its stored lists go with them, not at the next star.
+  await section('a password set on an open space removes its stored lists at once', async () => {
+    const ctx = await newContext()
+    await ctx.route(/^https?:/, (r) => r.abort())
+    const docId = `${DOC_ID}-pw`
+    const { page, errors } = await openSpace(ctx, shellWith(spaceDoc(docId), SHELL, 'pw.bento.html'))
+    const stored = () => page.evaluate((k) => localStorage.getItem(k), `bento-sp-nav:${docId}`)
+    await page.hover(treeRow('pb'))
+    await page.click(`${treeRow('pb')} .sp-rowstar`)
+    ok(/"pb"/.test((await stored()) ?? ''), 'control: before the password, the star is stored')
+    await page.locator('.sp-savemenu').click()
+    await page.getByText('Encrypt with password…', { exact: true }).click()
+    const pw = page.locator('input[type=password]')
+    await pw.nth(0).fill('correct horse')
+    await pw.nth(1).fill('correct horse')
+    await pw.nth(1).press('Enter')
+    await page.waitForFunction(() => document.querySelectorAll('input[type=password]').length === 0)
+    ok((await stored()) === null, 'setting the password deletes this space\'s stored lists', await stored())
+    await page.click(treeRow('pd'))
+    await page.hover(treeRow('pd'))
+    await page.click(`${treeRow('pd')} .sp-rowstar`)
+    ok((await stored()) === null && JSON.stringify(await favTitles(page)) === '["Second page","Fourth page"]',
+      'and from then on the lists are kept in memory only', [await stored(), await favTitles(page)])
+    ok(errors.length === 0, 'no page errors', errors)
+    await ctx.close()
+  })
+
   // ==== 6. sealed ===============================================================
   await section('a sealed space keeps its lists in memory', async () => {
     const sealedDoc = spaceDoc(`${DOC_ID}-s`)

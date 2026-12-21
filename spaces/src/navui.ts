@@ -29,7 +29,7 @@ import { ICONS } from './icons.ts'
 import { row, keys, type Menu } from './menus.ts'
 import {
   type NavState, type Heading, parseNav, emptyNav, pushRecent, toggleFav, moveFav,
-  isFav, livePages, outlineOf, activeHeading,
+  isFav, livePages, outlineOf, activeHeading, navKey, NAV_PREFIX,
 } from './nav.ts'
 import { scrollToHeading, refreshTocs } from './toc.ts'
 import { lsGet, lsSet, lsJson, lsSetJson, lsDel } from '../../kernel/src/storage.ts'
@@ -116,7 +116,7 @@ export class NavUi {
 
   // ---- the lists ------------------------------------------------------------
 
-  private key(): string { return `bento-sp-nav:${this.host.store.doc.docId}` }
+  private key(): string { return navKey(this.host.store.doc.docId) }
 
   private read(): NavState {
     if (isBodySealed()) return this.state
@@ -548,7 +548,6 @@ export class NavUi {
  * used. The kernel facade has no way to list keys, so this enumerates
  * localStorage itself, inside the same guard the facade uses.
  */
-const NAV_PREFIX = 'bento-sp-nav:'
 const KEEP_SPACES = 100
 function forgetOldSpaces(current: string): void {
   try {
