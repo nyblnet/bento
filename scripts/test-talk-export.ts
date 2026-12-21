@@ -26,7 +26,8 @@
 //   TIMES        message, edit and pin times a Date cannot hold (1e300,
 //                -1e300, just past 8.64e15) export under "No date" with no
 //                clock and parse back to the real structure; a time before
-//                1970 is dated, as the view dates it.
+//                1970 is dated, as the view dates it, and the very edges a
+//                Date holds (±8.64e15) are headed by their whole day.
 //   FUZZ         2,000 seeded talks built from the hostile alphabet, each
 //                parsed back the same way.
 //
@@ -308,6 +309,17 @@ console.log('bento/talk — the Markdown export\n')
   ok(same(s.headings, ['# Launch plan', '## #general', '### No date', '### Wednesday, 1969-12-31', '### Monday, 2026-11-30']) && clean(s)
     && same(s.authors, ['Ana (edited) (pinned)', 'Ben', 'Ana (edited)', 'Ben · 00:00', 'Ana · 12:00 (pinned)']),
     `and parses back to its real structure: one "No date" for the three, no clock time on them, the rest dated (${JSON.stringify([s.headings, s.authors])})`)
+  // the very edges a Date holds are dated to the DAY: toISOString writes such
+  // a year with a sign and six digits, so a fixed slice would cut it short
+  const e = fixed()
+  e.channels[0].messages = [
+    { id: 'e1', by: 'u', name: 'Ana', at: 8.64e15, text: 'last day' },
+    { id: 'e2', by: 'u', name: 'Ben', at: 8.64e15 - 40 * 86_400_000, text: 'forty days before' },
+    { id: 'e3', by: 'u', name: 'Ana', at: -8.64e15, text: 'first day' },
+  ]
+  const edge = scan(toMarkdown(e, { channelId: GENERAL }))
+  ok(same(edge.headings, ['# Launch plan', '## #general', '### Saturday, +275760-09-13', '### Monday, +275760-08-04', '### Tuesday, -271821-04-20']) && clean(edge),
+    `a time at the edge of what a Date holds is headed by its whole day, sign and all (${JSON.stringify(edge.headings)})`)
 }
 
 // ---- hostile text ------------------------------------------------------------------

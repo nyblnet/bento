@@ -29,7 +29,13 @@ export function dayLabel(at: unknown): string {
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
   if (dayKey(v) === dayKey(today.getTime())) return t('Today')
   if (dayKey(v) === dayKey(yesterday.getTime())) return t('Yesterday')
-  return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' })
+  // a year before 1 is written with its era: without it, 1 BC and AD 2 would
+  // both read as a bare positive year
+  return d.toLocaleDateString(undefined, {
+    weekday: 'short', day: 'numeric', month: 'short',
+    year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric',
+    era: d.getFullYear() < 1 ? 'short' : undefined,
+  })
 }
 
 /** The local time of day; '' for an unknown time. */

@@ -25,3 +25,6 @@ below once a change is user-visible in a shipped file.
   from being drawn: it is shown as "Unknown time", sorts as the oldest in
   search and the pin list, exports under "No date", and stays in the file as
   it was written.
+- The Markdown export heads a message at the far edge of what a Date holds
+  (a year past 9999 or before 0) with its whole day, not just its month, and
+  the view writes a year before 1 with its era.

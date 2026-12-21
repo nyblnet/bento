@@ -78,13 +78,15 @@
 //  15. Export as Markdown… downloads one channel or every channel, each equal
 //      to what window.bento.markdown() returns, and in English under another
 //      interface language.
-
+//
 //  18. a time a Date cannot hold (1e300, -1e300, just past 8.64e15) — a
 //      message's, its edit's, a pin's, a reaction's, a thread reply's — is
 //      shown as "Unknown time": the talk opens with no page error, every
 //      message is on screen, search, the pin list, the thread line and the
 //      Markdown export all work, and the saved file keeps the numbers as
-//      they were written.
+//      they were written. The very edges a Date holds (±8.64e15) are dated,
+//      a year before 1 with its era, and search puts every unknown time
+//      below every real one, a time before 1970 included.
 //
 // Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
 // insert a text part with insertAdjacentHTML instead of a text node → both
@@ -1643,6 +1645,10 @@ try {
       { id: 'h-far', by: 'u-ana', name: 'Ana', at: 1e300, edited: -1e300, text: 'needle far' },
       { id: 'h-neg', by: 'u-ben', name: 'Ben', at: -1e300, text: 'needle neg', re: 'h-real' },
       { id: 'h-past', by: 'u-ana', name: 'Ana', at: 8.64e15 + 1, text: 'needle past' },
+      { id: 'h-max', by: 'u-ben', name: 'Ben', at: 8.64e15, text: 'edge max' },
+      { id: 'h-min', by: 'u-ben', name: 'Ben', at: -8.64e15, text: 'edge min' },
+      { id: 'h-old', by: 'u-ana', name: 'Ana', at: -1e12, text: 'edge old' },
+      { id: 'h-what', by: 'u-ana', name: 'Ana', at: 1e300, text: 'edge unknown' },
     ] }]
     doc.pins = { 'h-far': { by: 'u-ben', at: 1e300 }, 'h-real': { by: 'u-ben', at: now } }
     doc.reacts = { 'h-far 👍 u-ben': 1e300 }
@@ -1674,6 +1680,20 @@ try {
     const hits = await h.$$eval('#tkList .tk-hit', (ns) => ns.map((n) => [n.querySelector('.tk-text')?.textContent, n.querySelector('.tk-time')?.textContent]))
     ok(herr.length === 0 && hits.length === 4 && hits[0][0] === 'needle real' && hits.slice(1).every(([, w]) => /Unknown time$/.test(w)),
       `search finds all four, the dated one first, the others marked "Unknown time" (${JSON.stringify(hits)}; errors ${JSON.stringify(herr)})`)
+    await h.fill('#tkSearch', '')
+    await h.waitForSelector('#tkList .tk-msg[data-id="h-max"]', { timeout: 5000 }).catch(() => {})
+    const edgeDays = await h.evaluate(() => ['h-max', 'h-min'].map((id) => {
+      let n = document.querySelector(`#tkList .tk-msg[data-id="${id}"]`)
+      while (n && !n.classList.contains('tk-day')) n = n.previousElementSibling
+      return n?.textContent ?? null
+    }))
+    ok(/275760/.test(edgeDays[0] ?? '') && /271822/.test(edgeDays[1] ?? '') && /BC|B\.C\./.test(edgeDays[1] ?? '') && !/BC|B\.C\./.test(edgeDays[0] ?? ''),
+      `the very edges a Date holds are dated, a year before 1 with its era (${JSON.stringify(edgeDays)})`)
+    await h.fill('#tkSearch', 'edge')
+    await h.waitForFunction(() => document.querySelectorAll('#tkList .tk-hit').length === 4, null, { timeout: 5000 }).catch(() => {})
+    const edgeHits = await h.$$eval('#tkList .tk-hit .tk-text', (ns) => ns.map((n) => n.textContent))
+    ok(edgeHits.join() === 'edge max,edge old,edge min,edge unknown',
+      `search puts an unknown time below every real one, one before 1970 and the earliest a Date holds included (${JSON.stringify(edgeHits)})`)
     await h.fill('#tkSearch', '')
     await h.click('#tkPins', { timeout: 5000 }).catch(() => {})
     const pinned = await h.$$eval('.tk-pinlist .tk-hit', (ns) => ns.map((n) => [n.querySelector('.tk-text')?.textContent, n.querySelector('.tk-time')?.textContent]))

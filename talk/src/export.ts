@@ -74,8 +74,10 @@ const two = (n: number): string => String(n).padStart(2, '0')
  *  0 is parseDoc's "unknown". */
 const dated = (at: unknown): at is number => timeOf(at) !== 0
 
-/** `2026-11-30`, in UTC. */
-const dayKey = (at: number): string => new Date(at).toISOString().slice(0, 10)
+/** `2026-11-30`, in UTC. A year outside 0–9999 keeps its sign and six
+ *  digits (`+275760-09-13`, `-000001-02-10`), as toISOString writes it, and
+ *  still ends at the day: a fixed slice would cut such a key to the month. */
+const dayKey = (at: number): string => { const iso = new Date(at).toISOString(); return iso.slice(0, iso.indexOf('T')) }
 
 function dayHeading(at: number): string {
   const d = new Date(at)
