@@ -220,7 +220,7 @@ export function installContextMenus(host: CtxHost): CtxApi {
     pressOnSelection = false
     if (native || !tgt) return
     e.preventDefault()
-    open(tgt, at(e.clientX, e.clientY), false)
+    open(tgt, at(e.clientX, e.clientY))
   })
 
   // Shift+F10 and the ContextMenu key: the focused thing, under the caret or
@@ -234,7 +234,7 @@ export function installContextMenus(host: CtxHost): CtxApi {
     e.preventDefault()
     e.stopPropagation()
     keyOpenedAt = performance.now()
-    open(tgt, keyAnchor(tgt), true)
+    open(tgt, keyAnchor(tgt))
   })
 
   /** Under the caret when there is one in the target, else under the thing itself. */
@@ -259,7 +259,7 @@ export function installContextMenus(host: CtxHost): CtxApi {
     m?.menu.querySelector<HTMLElement>('.bkm-item:not([aria-disabled="true"])')?.focus()
   }
 
-  function open(tgt: Target, anchor: DOMRect, viaKey: boolean): void {
+  function open(tgt: Target, anchor: DOMRect): void {
     let m: Menu | null = null
     if (tgt.kind === 'block') m = blockMenu(tgt, anchor)
     else if (tgt.kind === 'page') m = pageMenu(tgt.id, anchor)
@@ -270,7 +270,6 @@ export function installContextMenus(host: CtxHost): CtxApi {
     // only when focus was inside the menu). A pointer never sees the ring:
     // :focus-visible stays off after a mouse press.
     if (m) firstRow(m)
-    if (viaKey && m) m.menu.dataset.via = 'key'
   }
 
   // ---- a block ----------------------------------------------------------------
