@@ -47,6 +47,14 @@ jobs:
         # Real UI and serialization, offline; delayed mock writes expose save races.
         run: |
           node scripts/test-spaces-save-browser.mjs
+      - name: The Trash in Chromium (spaces)
+        # Trusted input on the built shell: a page's ⋯ → Move to Trash takes
+        # it and its subpage out of the tree (rows measured gone), the link to
+        # it is drawn struck through with "in Trash" (the link's box measured
+        # wider, the model untouched), ⌘Z/⌘⇧Z are one step each, the panel
+        # restores it in place with its subpage indented, Delete forever and
+        # Empty trash ask first and come back with one ⌘Z.
+        run: node scripts/test-spaces-trash-browser.mjs
       - name: A sealed space writes nothing readable (spaces, Chromium)
         # The build:sealtest shell booted identity-sealed through the shared
         # helper, plus a password space: no recovery snapshot or version in
