@@ -18701,7 +18701,9 @@ and its mutant rig.
   elements, attributes and CSS properties and functions (`parseMathML`), refuses the whole formula on anything
   else, and builds DOM with `createElementNS`/`createTextNode`. Every formula in the engine's fixtures (1,738) passes;
   `scripts/test-spaces-math.ts` holds both halves. Limits before the engine: 10,000 characters a block, 1,000 inline,
-  brace nesting 64; after it, 400,000 characters of MathML, 20,000 elements, depth 160. Rendering is lenient, as
+  brace nesting 64; after it, 400,000 characters of MathML, 20,000 elements, depth 160, and a size bound
+  (`mathFits`): no length past 24em forwards or 6em backwards, no type more than 6.25× the text around it (the
+  engine's whole corpus stays under 3.5em). Rendering is lenient, as
   slides renders (2026-09-24); a malformed formula shows its source, monospace, and the editor says why.
 - **Keys.** In an equation's source ⏎ is done (on to a new line after it) and ⇧⏎ is the newline a multi-line
   formula needs; ⇧⌘E (Notion's key) wraps a selection as `$…$`. In an editable block a formula is a chip whose

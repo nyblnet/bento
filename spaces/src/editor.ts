@@ -3782,6 +3782,9 @@ export class Editor {
     // (never while an input method is composing: its ⏎ picks a candidate)
     if (b.type === 'math' && e.key === 'Enter' && !e.shiftKey && !mod && !e.isComposing) { e.preventDefault(); this.leaveMath(cur.id); return }
     if (b.type === 'math' && e.key === 'Escape') { e.preventDefault(); cur.host.blur(); return }
+    // ⌫ at the start of a formula never pours its TeX into the line above (an
+    // EMPTY equation still turns back into a paragraph, below, as code does)
+    if (b.type === 'math' && e.key === 'Backspace' && atStart(cur.host) && (cur.host.textContent ?? '') !== '') { e.preventDefault(); return }
     if (b.type === 'code' || b.type === 'math') {
       // Shift is not a modifier here: there is no "soft break" in source code,
       // so both Enters are the same newline.

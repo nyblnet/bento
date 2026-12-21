@@ -18,6 +18,7 @@
 //      the closing `$` with the model unchanged; a price never becomes maths;
 //   4. ⇧⌘E turns a selection into `$…$` in one undo step;
 //   5. clicking a chip unfolds it back to text; leaving the block redraws it;
+//      ⌫ at the start of an equation's source never merges it into the line above;
 //   6. the reading view draws only the maths (no source field anywhere), and
 //      a save writes the source and never a chip.
 import assert from 'node:assert/strict'
@@ -211,6 +212,19 @@ try {
     ok(bs.find((b) => b.id === 'b1').html.startsWith('Euler wrote $e^{i\\pi} + 1 = 0 - 1$'), 'editing inside it edits the source', bs.find((b) => b.id === 'b1'))
     const redrawn = await box(page, '[data-edit="b1"] .sp-imath')
     ok(!!redrawn && redrawn.w > 30, 'leaving the block draws it again', redrawn)
+
+    // ---- 5b. ⌫ at the start of a formula's source keeps the formula
+    // (it used to merge the TeX into the paragraph above, like any text block)
+    const beforeBs = JSON.stringify(await blocks(page))
+    await page.click('[data-block-id="b2"] .sp-math-view')
+    await settle(page, 120)
+    await page.keyboard.press('Home')
+    await page.keyboard.press('Backspace')
+    await settle(page, 250)
+    ok(JSON.stringify(await blocks(page)) === beforeBs && await page.evaluate(() => document.activeElement?.dataset.edit) === 'b2',
+      '⌫ at the start of an equation\'s source leaves the page as it was, caret still in the source')
+    await page.click('[data-edit="b5"]')
+    await settle(page, 150)
 
     // ---- 6. reading view and the saved file
     const saved = await page.evaluate(() => window.bento.serialize())

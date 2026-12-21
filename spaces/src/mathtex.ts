@@ -58,6 +58,14 @@ export const MATHML_MAX = 400000
 export const MATH_NODES_MAX = 20000
 /** element nesting in one formula's tree */
 export const MATH_TREE_DEPTH_MAX = 160
+/** how far one length in a formula may reach, in ems of the text around it:
+ *  forwards (`\hspace`, `\kern`, a stretched delimiter) and backwards (a
+ *  negative kern, which pulls what follows over what came before) */
+export const MATH_REACH_MAX = 24
+export const MATH_PULL_MAX = 6
+/** how much bigger than the text around it a formula's type may grow
+ *  (`\Huge` is 2.488; two nested are allowed, three are not) */
+export const MATH_SCALE_MAX = 6.25
 
 export type MathProblem = 'too-long' | 'too-deep' | 'too-large'
 
@@ -196,6 +204,7 @@ function compute(raw: string, display: boolean): MathResult {
   if (ml.length > MATHML_MAX) return { ok: false, why: 'too-large' }
   const tree = parseMathML(ml)
   if (!tree) return { ok: false, why: 'unsafe' }
+  if (!mathFits(tree)) return { ok: false, why: 'too-large' }
   return { ok: true, tree, unknown: ml.includes('bento-math-unknown') }
 }
 
@@ -363,6 +372,58 @@ export function parseMathML(ml: string): MathTree | null {
   }
   if (stack.length !== 1 || root.kids.length !== 1 || typeof root.kids[0] === 'string') return null
   return root.kids[0] as MathTree
+}
+
+// ---- how big a formula may draw ---------------------------------------------------
+//
+// The allowlist says WHAT a formula may say; this says how LARGE. A length is
+// the author's number (`\hspace{3000em}`, `\kern-30em`, `\Huge` nested ten
+// deep), and on a page it is layout: 3,000em of `mspace` made the page scroll
+// 48,000px sideways, a negative kern pulled a formula out of sight (or over the prose before it),
+// and compounded `\Huge` asks the rasterizer for glyphs thousands of pixels
+// tall. Nothing in the engine's own corpus reaches past 3.5em, so the bounds
+// below refuse only what no one types by hand; a refused formula shows its
+// source and says it is too large.
+
+const EM_PER: Record<string, number> = {
+  em: 1, ex: 0.5, px: 1 / 16, pt: 0.1, pc: 1.2, bp: 0.1004, mu: 1 / 18, mm: 0.2845, cm: 2.845, in: 7.227,
+}
+const LENGTH = /(-?(?:\d+\.?\d*|\.\d+))(em|ex|px|pt|pc|bp|mu|mm|cm|in)(?![a-z])/gi
+
+/** every length in a value, in ems of the surrounding text, inside the bounds */
+function reachOk(value: string, scale: number): boolean {
+  for (const m of value.matchAll(LENGTH)) {
+    const em = parseFloat(m[1]) * EM_PER[m[2].toLowerCase()] * scale
+    if (!(em <= MATH_REACH_MAX && em >= -MATH_PULL_MAX)) return false
+  }
+  return true
+}
+
+/** a style's font-size as a factor of its parent's (1 when it sets none) */
+function fontFactor(style: string): number {
+  const m = /(?:^|;)\s*font-size\s*:\s*([\d.]+)(em|%)/i.exec(style)
+  if (!m) return 1
+  const n = parseFloat(m[1])
+  return m[2] === '%' ? n / 100 : n
+}
+
+/** Does a checked tree draw within the bounds above? */
+export function mathFits(t: MathTree, scale = 1): boolean {
+  let s = scale
+  const style = t.attrs.find(([k]) => k === 'style')?.[1]
+  if (style) {
+    s *= fontFactor(style)
+    if (!(s <= MATH_SCALE_MAX)) return false
+  }
+  // an svg's own coordinates are its viewBox's, not lengths on the page
+  if (t.ns === 'm' || t.tag === 'svg') {
+    for (const [k, v] of t.attrs) {
+      // a style's font-size is the scale above; its other lengths are reach
+      if (!reachOk(k === 'style' ? v.replace(/font-size\s*:[^;]*/gi, '') : v, s)) return false
+    }
+  }
+  for (const k of t.kids) if (typeof k !== 'string' && !mathFits(k, s)) return false
+  return true
 }
 
 /** Every element and attribute in a tree — what the rig holds to the allowlist. */

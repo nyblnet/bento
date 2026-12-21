@@ -828,8 +828,10 @@ button.sp-callout-chip:hover { text-decoration: underline; text-underline-offset
    source and whose drawing is in a shadow root (maths.ts): a click unfolds it
    back into text. `$$…$$` in a line is display maths, on its own line. */
 .sp-imath { white-space: nowrap; }
-.sp-imath[contenteditable='false'] { cursor: pointer; border-radius: 4px; padding: 0 1px; }
-.sp-imath[contenteditable='false']:hover { background: var(--chrome-2); }
+/* no padding: a chip sits in the line exactly where its formula would, so
+   "mc², done" keeps its comma close; the hover tint reaches out by a shadow */
+.sp-imath[contenteditable='false'] { cursor: pointer; border-radius: 3px; }
+.sp-imath[contenteditable='false']:hover { background: var(--chrome-2); box-shadow: 0 0 0 2px var(--chrome-2); }
 .sp-imath-d { display: block; text-align: center; white-space: normal; margin: 6px 0; overflow-x: auto; }
 
 /* ————— syntax colours —————

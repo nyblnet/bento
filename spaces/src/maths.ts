@@ -319,6 +319,8 @@ export function settleInline(host: HTMLElement): void {
 export function liveMath(host: HTMLElement, e: Event): boolean {
   const data = (e as InputEvent).data
   if (typeof data !== 'string' || !data.endsWith('$')) return false
+  // never under an input method: rewriting the text it is composing breaks it
+  if ((e as InputEvent).isComposing) return false
   const sel = getSelection()
   if (!sel || !sel.rangeCount || !sel.isCollapsed) return false
   const node = sel.anchorNode

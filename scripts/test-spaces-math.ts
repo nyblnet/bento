@@ -18,10 +18,12 @@
 //   3. HOSTILE TeX IS HARMLESS AND BOUNDED. `\href{javascript:…}`, `<script>`,
 //      a CSS-bearing colour, 100,000 characters, 4,000 nested braces, a macro
 //      bomb and a seeded fuzz never throw, never put an author string in an
-//      attribute outside the allowlist, and finish in bounded time.
+//      attribute outside the allowlist, and finish in bounded time; a length
+//      or a size past what anyone types (\hspace{3000em}, \kern-30em, \Huge
+//      compounded) is refused rather than laid out across the page.
 //   4. MARKDOWN, BOTH WAYS. `$$…$$` lines import as an equation block and
 //      export back the same; `$…$` keeps its TeX away from the emphasis rules;
-//      prices import as prose.
+//      prices import as prose; a `$` inside a link's address stays address.
 //   5. THE DECK. An equation goes to bento/slides as `$$…$$` in a text
 //      element, and slides' own resolver finds and renders it there.
 //   6. AN OLDER BUILD. With `math` taken out of the registry — exactly what a
@@ -33,7 +35,7 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   scanMath, mathEndingAt, texToTree, parseMathML, safeStyle, texLimit, walkTree, treeText,
-  escSource, sourceOf, MATH_BLOCK_MAX, MATH_INLINE_MAX, type MathTree,
+  escSource, sourceOf, mathFits, MATH_BLOCK_MAX, MATH_INLINE_MAX, type MathTree,
 } from '../spaces/src/mathtex.ts'
 import { renderMath } from '../slides/src/maths/index.ts'
 import { resolveMathHtml } from '../slides/src/maths/delimiters.ts'
@@ -98,10 +100,11 @@ for (const [src, display] of corpus) {
   const ml = renderMath(src, { display, lenient: true })
   if (!ml) continue
   rendered++
-  if (!parseMathML(ml)) refused.push(src)
+  const tree = parseMathML(ml)
+  if (!tree || !mathFits(tree)) refused.push(src)
 }
 ok(rendered > 1500, `the engine renders the fixture corpus (${rendered} formulas)`)
-ok(refused.length === 0, `every one of them passes the allowlist (${refused.length} refused)`, refused.slice(0, 5))
+ok(refused.length === 0, `every one of them passes the allowlist and the size bounds (${refused.length} refused)`, refused.slice(0, 5))
 
 H('2b. the allowlist: everything else is refused')
 const M = (body: string) => `<math xmlns="http://www.w3.org/1998/Math/MathML">${body}</math>`
@@ -174,6 +177,21 @@ const cases: Array<[string, boolean, (r: ReturnType<typeof texToTree>) => boolea
   ['\\frac{a', true, (r) => !r.ok && r.why !== '', 'an unclosed brace says why'],
   ['', true, (r) => !r.ok && r.why === 'empty', 'empty is not an error, it is empty'],
   ['a'.repeat(MATH_INLINE_MAX + 1), false, (r) => !r.ok && r.why === 'too-long', 'the inline limit is tighter than the block one'],
+  // LAYOUT, not markup: each of these rendered, passed the allowlist and, on a
+  // page, made the column scroll 48,000px sideways, hid the formula behind a
+  // negative kern, or asked for glyphs hundreds of ems tall
+  ['\\hspace{3000em}x', false, (r) => !r.ok && r.why === 'too-large', '\\hspace{3000em}: refused as too large'],
+  ['\\kern 100em x', true, (r) => !r.ok && r.why === 'too-large', '\\kern 100em: refused as too large'],
+  ['\\mkern 9000mu x', true, (r) => !r.ok && r.why === 'too-large', '\\mkern 9000mu: refused (mu are counted)'],
+  ['\\hspace{100cm}x', true, (r) => !r.ok && r.why === 'too-large', '\\hspace{100cm}: refused (cm are counted)'],
+  ['\\overset{\\hspace{90em}}{x}', true, (r) => !r.ok && r.why === 'too-large', 'a long space hidden in a script: refused'],
+  ['\\kern-30em \\text{PAY HERE}', false, (r) => !r.ok && r.why === 'too-large', 'a negative kern that pulls the formula away: refused'],
+  ['\\Huge\\Huge\\Huge\\Huge x', false, (r) => !r.ok && r.why === 'too-large', '\\Huge compounded four deep: refused'],
+  ['\\Huge{\\Huge{\\hspace{5em}}}', false, (r) => !r.ok && r.why === 'too-large', 'a space under a large size counts at its drawn size'],
+  // …and the ordinary uses still draw
+  ['\\hspace{2cm}x\\!y\\quad z', true, (r) => r.ok, 'control: \\hspace{2cm}, \\! and \\quad draw'],
+  ['\\Huge\\Huge x', true, (r) => r.ok, 'control: \\Huge twice draws'],
+  ['\\Bigg( \\frac{a}{b} \\Bigg)', true, (r) => r.ok, 'control: \\Bigg delimiters draw'],
 ]
 for (const [src, display, test, msg] of cases) {
   let r: ReturnType<typeof texToTree> | null = null
@@ -221,6 +239,18 @@ ok(inl === 'So $a_1 * b_2$ and $\\{x\\}$, at $5 and <em>$10</em>.',
   '$…$ is held away from emphasis and backslash escapes; a price is not', inl)
 ok(inlineHtml('`$x$` in code') === '<code>$x$</code> in code', 'a formula inside a code span stays code')
 ok(inlineHtml('$a < b$') === '$a &lt; b$', 'a formula is still escaped as text')
+// A `$` IN AN ADDRESS IS THE ADDRESS: a formula held out of a link's
+// destination left its placeholder (NULs) in the href
+for (const [md, want, why] of [
+  ['[see $a$](https://x.com/p?q=$b$c)', '<a href="https://x.com/p?q=$b$c">see $a$</a>', 'a link whose address has $…$ keeps its address'],
+  ['[[Page $x$]]', '<a href="#w/Page%20%24x%24">Page $x$</a>', 'a wikilink to a page named with $…$ keeps its target'],
+  ['<a href="https://x/$a$b">l</a>', '<a href="https://x/$a$b">l</a>', 'a raw link\'s href keeps its $…$'],
+  ['<https://x.com/?$f=a&$t=1>', '<a href="https://x.com/?$f=a&amp;$t=1">https://x.com/?$f=a&amp;$t=1</a>', 'an autolink keeps its $…$'],
+  ['$x<y$ and z>w', '$x&lt;y$ and z&gt;w', 'control: a `<` in a formula with a `>` later is still a formula, not a tag'],
+] as const) {
+  const got = inlineHtml(md)
+  ok(got === want && !got.includes('\u0000'), why, got)
+}
 const mathSpec = SPEC.get('math')!
 for (const src of ['\\frac{a}{b}', 'a &= b \\\\\n&< c', '\\{x\\} * y_1', 'typst: a/b']) {
   const html = escSource(src)

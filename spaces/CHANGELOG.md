@@ -24,7 +24,9 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   stays prose. Typst (`typst:` first) and chemistry (`\ce{…}`) work too — the
   same engine bento/slides uses, built into the file, with nothing fetched.
   A formula with a mistake shows its source and says what is wrong instead of
-  vanishing. Markdown carries both ways: `$$…$$` blocks and `$…$`, as
+  vanishing, and so does one that asks for an absurd size (`\hspace{3000em}`)
+  rather than stretching the page sideways. Markdown carries both ways:
+  `$$…$$` blocks and `$…$`, as
   Obsidian and GitHub write them, and a page sent to bento/slides keeps its
   formulas. An older copy of the app shows an equation as its TeX source, and
   saving there keeps it.
