@@ -67,3 +67,11 @@ below once a change is user-visible in a shipped file.
   its first few, with *Mark as read*. Picking an item opens it (a reply in its
   thread). Computed from the talk and your read marks; nothing is written into
   the file. A muted channel shows only what mentions you.
+- **Saved items, reminders and links to a message.** A bookmark in a
+  message's controls saves it for later; *Saved items*, above the channels,
+  lists what you saved and opens any of them. *⋯ → Remind me* in 20 minutes,
+  1 hour, 3 hours or tomorrow at 9:00 shows a banner while the file is open
+  (one missed while it was closed shows when it is next opened). *Copy link
+  to message* copies `#m=<id>`: the talk file opened with it goes to that
+  message. Saved items and reminders are yours, kept in this browser, never in
+  the file.

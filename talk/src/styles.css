@@ -477,3 +477,21 @@ mark.tk-hl { padding: 0 1px; border-radius: 3px; background: rgb(247 166 0 / 0.3
 .tk-unreadbar button:hover { background: rgb(255 255 255 / 0.3); }
 .tk-unreadbar button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
 .tk-newpill:not([hidden]) ~ .tk-present { display: none; }
+
+/* ————— saved for later, reminders, message links (saved.ts) ————— */
+.tk-saved-nav { padding-bottom: 4px; }
+.tk-saved-icon { display: inline-flex; }
+.tk-saved-n { flex: none; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--chrome-2); color: var(--ink-2); font-size: 11px; font-weight: 700; text-align: center; }
+.tk-act-save[aria-pressed="true"] { color: var(--accent-text); }
+.tk-later { position: relative; }
+.tk-later.tk-up > .bkm-menu { top: auto; bottom: calc(100% + var(--bkm-gap, 6px)); }
+.tk-later > .bkm-menu { min-width: 230px; }
+.tk-savedlist > .tk-dim { margin: 0 10px 6px; }
+.tk-saved-item { display: flex; align-items: flex-start; gap: 4px; }
+.tk-saved-item .tk-hit { flex: 1; min-width: 0; border-radius: 8px; padding-inline: 10px; }
+.tk-saved-item .tk-hit:disabled { cursor: default; }
+.tk-saved-item.gone .tk-hit:hover { background: none; }
+.tk-saved-item .tk-text { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.tk-saved-remove { flex: none; margin-top: 6px; }
+.tk-saved-when { margin-top: 2px; color: var(--accent-text); font-size: 12px; font-weight: 600; }
+.tk-saved-empty { padding: 8px 10px; }

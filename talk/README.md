@@ -167,6 +167,24 @@ a password (below), light and dark themes, a phone layout, translations
   channel brings only what mentions you, as its badge does. While the pane is
   over a channel, that channel is not marked read. Esc closes it, and
   ⌘/Ctrl K closes it on the way to the search box.
+- **Saved items and reminders.** The bookmark in a message's controls saves
+  it for this reader; *Saved items*, above the channels, lists what was saved,
+  newest first, and opens the message in its channel. A message no longer in
+  the talk is listed as deleted and stays until it is removed. *⋯ → Remind
+  me* (20 minutes, 1 hour, 3 hours, tomorrow at 9:00) saves the message too
+  and shows a banner at that time while the file is open; one that came due
+  while it was closed shows when the file is next opened. There are no
+  notifications outside the page. Both are kept in this browser by `docId`
+  (message ids and times, never text), never in the file, and nobody else is
+  told. A locked copy (reading, view-only, a newer build's) draws no message
+  controls, so nothing new is saved there; its list still opens.
+- **Links to a message.** *⋯ → Copy link to message* copies `#m=<id>`. A file
+  does not know its own address on someone else's disk, so the link is only
+  the fragment: put after the talk file's address, it opens that file at the
+  message (its channel, scrolled to it and highlighted), and so does changing
+  the hash of an open file. Only exactly `#m=` and 1-64 letters, digits, `-`
+  or `_` is read; a message whose id is anything else is offered no link, and
+  an id not in the talk is said, not guessed at.
 
 ### Markdown export
 
@@ -296,7 +314,8 @@ built from the packed table, so it cannot offer a different set.
   content's hash and always stored as `application/octet-stream`. `mime` and
   `size` are what the sender said and decide nothing. `blobs` is the kernel's:
   where a live talk's large files are, for a copy that lacks the bytes.
-- What a reader has read, which channels they muted, their open channel, their open thread, their draft
+- What a reader has read, which channels they muted, what they saved and
+  asked to be reminded of, their open channel, their open thread, their draft
   and their name are in the browser's storage or in memory, never in the
   document.
 - `src/sync/crdt.ts` binds the shared sync engine to this shape: `channels` are
@@ -323,6 +342,7 @@ node ../scripts/test-talk-md.ts             # message text is data, never markup
 node ../scripts/test-talk-sync.ts           # the messenger on the sync engine
 node ../scripts/test-talk-export.ts         # the Markdown export, and what a peer cannot forge in it
 node ../scripts/test-talk-palette.ts        # the command list and the ⌘K switcher's ranking
+node ../scripts/test-talk-saved.ts          # saved items, reminders and #m= links: the reader's rules
 node ../scripts/test-talk-boot-browser.mjs  # the built shell boots and saves (needs Playwright)
 node ../scripts/test-talk-browser.mjs       # the UI, and two people live through the relay code
 node ../scripts/test-talk-scale.mjs         # 10,000 and 50,000 messages: times and budgets (about 25 s)
