@@ -1697,9 +1697,9 @@ try {
     // the switch: in About, off until clicked; the browser is asked only then
     await a.click('#tkMark')
     const before18 = await a.evaluate(() => ({ checked: document.querySelector('#tkNotify')?.checked, asked: window.__asked }))
-    await a.locator('#tkNotify').click()
-    await a.waitForFunction(() => document.querySelector('#tkNotify').checked && window.__asked === 1, null, { timeout: 3000 }).catch(() => {})
-    const after18 = await a.evaluate(() => ({ checked: document.querySelector('#tkNotify').checked, asked: window.__asked }))
+    await a.locator('#tkNotify').click({ timeout: 3000 }).catch(() => {})
+    await a.waitForFunction(() => document.querySelector('#tkNotify')?.checked && window.__asked === 1, null, { timeout: 3000 }).catch(() => {})
+    const after18 = await a.evaluate(() => ({ checked: document.querySelector('#tkNotify')?.checked, asked: window.__asked }))
     await a.locator('.bkd-actions .tk-primary').click()
     ok(before18.checked === false && before18.asked === 0 && after18.checked && after18.asked === 1,
       `notifications are off until the reader turns them on in About, and permission is asked by that click alone (${JSON.stringify([before18, after18])})`)
@@ -1740,7 +1740,7 @@ try {
 
     // clicking the notification comes back to the message
     await a.evaluate((id) => window.bento.open(id), loud)
-    await a.evaluate(() => { window.__hide(false); window.__live[0].onclick() })
+    await a.evaluate(() => { window.__hide(false); window.__live[0]?.onclick?.() })
     await a.waitForTimeout(300)
     const back = await a.evaluate(() => ({ channel: window.bento.channel, flash: !!document.querySelector('#tkList .tk-msg.flash .tk-at') }))
     ok(back.channel === 'c-general' && back.flash, `clicking it opens the channel at the message (${JSON.stringify(back)})`)
@@ -1752,30 +1752,30 @@ try {
     await a.waitForFunction((id) => window.bento.doc.channels.find((c) => c.id === id).messages.length === 61, loud, { timeout: 8000 })
     await a.click(ch(loud))
     await a.waitForSelector('#tkUnreadBar:not([hidden])', { timeout: 3000 }).catch(() => {})
-    const div = await a.evaluate(() => { const d = document.querySelector('#tkList .tk-day.tk-new'); return { next: d?.nextElementSibling?.dataset.id, bar: document.querySelector('#tkUnreadBar').hidden ? null : document.querySelector('#tkUnreadBar span').textContent } })
+    const div = await a.evaluate(() => { const d = document.querySelector('#tkList .tk-day.tk-new'); return { next: d?.nextElementSibling?.dataset.id, bar: document.querySelector('#tkUnreadBar:not([hidden]) span')?.textContent ?? null } })
     ok(div.next === firstNew && div.bar === '60 new messages',
       `opening it draws the "New" line right above the first unread message, and a bar says how many are above (${JSON.stringify(div)})`)
-    await a.click('#tkUnreadBar .tk-unreadbar-jump')
+    await a.click('#tkUnreadBar .tk-unreadbar-jump', { timeout: 3000 }).catch(() => {})
     await a.waitForTimeout(200)
     const jumped = await a.evaluate(() => {
-      const d = document.querySelector('#tkList .tk-day.tk-new').getBoundingClientRect(), s = document.querySelector('#tkScroll').getBoundingClientRect()
-      return { onScreen: d.top >= s.top - 1 && d.bottom <= s.bottom + 1, bar: document.querySelector('#tkUnreadBar').hidden }
+      const d = document.querySelector('#tkList .tk-day.tk-new')?.getBoundingClientRect() ?? { top: -1e6, bottom: -1e6 }, s = document.querySelector('#tkScroll').getBoundingClientRect()
+      return { onScreen: d.top >= s.top - 1 && d.bottom <= s.bottom + 1, bar: document.querySelector('#tkUnreadBar')?.hidden }
     })
     ok(jumped.onScreen && jumped.bar, `Jump to first unread brings the line into view and puts the bar away (${JSON.stringify(jumped)})`)
 
     // far up: Jump to present; something arriving: the "N new" pill instead
-    ok(await a.$eval('#tkPresent', (n) => !n.hidden && n.textContent === 'Jump to present ↓' && n.getBoundingClientRect().width > 0),
+    ok(await a.$eval('#tkPresent', (n) => !n.hidden && n.textContent === 'Jump to present ↓' && n.getBoundingClientRect().width > 0).catch(() => false),
       'up in the history, a pill offers Jump to present')
     await b.evaluate((id) => window.bento.post('one more', id), loud)
     await a.waitForSelector('#tkNew:not([hidden])', { timeout: 8000 }).catch(() => {})
-    const pills = await a.evaluate(() => ({ fresh: document.querySelector('#tkNew').textContent, present: getComputedStyle(document.querySelector('#tkPresent')).display }))
+    const pills = await a.evaluate(() => ({ fresh: document.querySelector('#tkNew').textContent, present: document.querySelector('#tkPresent') ? getComputedStyle(document.querySelector('#tkPresent')).display : 'absent' }))
     ok(pills.fresh === '1 new ↓' && pills.present === 'none', `a message arriving meanwhile shows its own pill, and only that one (${JSON.stringify(pills)})`)
-    await a.click('#tkNew')
+    await a.click('#tkNew', { timeout: 3000 }).catch(() => {})
     await a.evaluate(() => { document.querySelector('#tkScroll').scrollTop = 0 })
     await a.waitForSelector('#tkPresent:not([hidden])', { timeout: 3000 }).catch(() => {})
-    await a.click('#tkPresent')
+    await a.click('#tkPresent', { timeout: 3000 }).catch(() => {})
     await a.waitForTimeout(200)
-    const end = await a.evaluate(() => { const s = document.querySelector('#tkScroll'); return { atEnd: s.scrollHeight - s.scrollTop - s.clientHeight < 48, hidden: document.querySelector('#tkPresent').hidden } })
+    const end = await a.evaluate(() => { const s = document.querySelector('#tkScroll'); return { atEnd: s.scrollHeight - s.scrollTop - s.clientHeight < 48, hidden: document.querySelector('#tkPresent')?.hidden } })
     ok(end.atEnd && end.hidden, `Jump to present goes to the newest message and the pill goes (${JSON.stringify(end)})`)
 
     // Shift+Esc: everything read
