@@ -23,6 +23,10 @@
 //  · THE AGENT SURFACE. setField takes page ids and refuses ids that are not
 //    pages (or outside the field's scope); validate() reports dangling ids,
 //    a stale readable form, an unusable rollup.
+//  · A RELATION IS A REFERENCE. Deleting a page counts the relations naming
+//    it; a relation's html is no "unlinked mention"; a page extracted as its
+//    own space, or a space grafted into this one, carries relation ids the
+//    way it carries links (renamed with the pages, dropped when not there).
 //  · WHAT AN OLDER BUILD DOES. Frozen copies of the functions a build that
 //    predates relations runs over a field type it does not know — taken from
 //    origin/claude/spaces-field-types @ 72a482c, the commit this branch stacks
@@ -36,7 +40,7 @@ register('data:text/javascript,' + encodeURIComponent(
   "export async function load(u, c, n) { return u.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : n(u, c) }"))
 import type { SpacesDoc, Page, Block } from '../spaces/src/model.ts'
 import type { FieldSpec, IssueRow } from '../spaces/src/fields.ts'
-const { parseDoc } = await import('../spaces/src/model.ts')
+const { parseDoc, buildIndex } = await import('../spaces/src/model.ts')
 const { starterDoc } = await import('../spaces/src/starter.ts')
 const {
   propHtml, sortRows, passesFilter, fieldTypeLabel, FIELD_TYPES, viewRows,
@@ -46,10 +50,12 @@ const { relIds, wikiTitle, relationText, coerceValue, chipText, initialValue, va
 const {
   relCtx, pagesOf, danglingIds, linkedFrom, backLabel, targetsOf, outOfScope, rollupOf, rollupApplies,
   rollupSpecOf, computedOf, relationColumns, inColumn, dropRelation, relationMd, computedMd, isDone,
-  rollupFnsFor, fmtNumber, exportGroups, labelFor, titleResolver,
+  rollupFnsFor, fmtNumber, exportGroups, labelFor, titleResolver, relationRefsTo,
 } = await import('../spaces/src/relations.ts')
 const { opsFor, fieldOpLabel, clausePasses, clauseSummary } = await import('../spaces/src/query.ts')
-const { validateDoc, planSetField, planNewIssue, issuesReport } = await import('../spaces/src/agent.ts')
+const { validateDoc, planSetField, planNewIssue, issuesReport, planRemovePage } = await import('../spaces/src/agent.ts')
+const { mentionsOf } = await import('../spaces/src/mentions.ts')
+const { planGraft, extractSpace } = await import('../spaces/src/portable.ts')
 const { toMarkdown } = await import('../spaces/src/about.ts')
 const { workloadModel } = await import('../spaces/src/workload.ts')
 const { pageToDeck } = await import('../spaces/src/todeck.ts')
@@ -436,6 +442,74 @@ section('the agent surface')
   ok(q({ project: 'web' }) === 't1,t2', 'issues({ project: id }) is membership')
   ok(q({ project: ['docs'] }) === 't2,t3' && q({ project: null }) === 't4', 'any-of a list, and null for "names no page"')
   ok(titleResolver(doc)('web') === 'Website relaunch' && titleResolver(doc)('nope') === undefined, 'titleResolver: a title, or undefined for no page')
+}
+
+// ---------------------------------------------------------------------------
+section('a relation is a reference: deleting, mentions, moving pages between spaces')
+// ---------------------------------------------------------------------------
+{
+  // DELETING a page counts the relations that stop showing it, beside the
+  // inline links: "this will break N links" is the fact the delete turns on
+  const doc = fixture()
+  ok(relationRefsTo(doc, new Set(['web'])) === 2, 'two relation values name Website relaunch (t1, t2)')
+  ok(relationRefsTo(doc, new Set(['docs', 't2'])) === 1,
+    'a page deleted WITH the one that names it is not counted (t2 goes too; t3 still names docs)')
+  const rm = planRemovePage(doc, 'web')
+  ok(rm.ok && rm.links === 2, `removePage reports the relations to it in \`links\` (${rm.ok ? rm.links : rm.err})`)
+
+  // a relation's html names its pages as words — it is DERIVED from the value,
+  // so it is not prose to offer for linking
+  const ix = buildIndex(doc)
+  const m = mentionsOf(doc, ix, 'web')
+  ok(!m.some((x) => x.fromBlock.endsWith('-project')),
+    `a project lists no "unlinked mention" in its tasks' relation html (${m.map((x) => x.fromBlock).join(',') || 'none'})`)
+  const doc2 = fixture()
+  page(doc2, 't4').blocks.push({ id: 't4-q', type: 'p', html: 'Ask about the Website relaunch.' } as Block)
+  ok(mentionsOf(doc2, buildIndex(doc2), 'web').some((x) => x.fromBlock === 't4-q'),
+    'while a mention in prose is still found')
+
+  // GRAFT: a space arriving here renames the page ids that collide, and its
+  // relation values follow the rename exactly as its links do — never left
+  // naming a STRANGER page of this space that holds the old id
+  const host = fixture()
+  const incoming = fixture()
+  const plan = planGraft(host, incoming)
+  const g = (id: string) => plan.pages.find((p) => p.title === TITLES[id])!
+  const gv = (id: string) => (g(id).blocks.find((b) => (b as { key?: string }).key === 'project') as { value?: unknown }).value
+  const newWeb = g('web').id
+  const newDocs = g('docs').id
+  ok(newWeb !== 'web' && newDocs !== 'docs', `the colliding project ids were renamed (${newWeb}, ${newDocs})`)
+  ok(JSON.stringify(gv('t2')) === JSON.stringify([newWeb, newDocs]),
+    `a grafted task's relation names the grafted projects by their NEW ids (${JSON.stringify(gv('t2'))})`)
+  ok(!JSON.stringify(plan.pages.map((p) => p.blocks)).includes('"web"'), 'no grafted relation still names the host\'s "web"')
+  const t3see = (g('t3').blocks.find((b) => (b as { key?: string }).key === 'see') as { value?: unknown }).value
+  ok(JSON.stringify(t3see) === JSON.stringify([g('t1').id]), 'a second relation field follows the rename too')
+  // an id whose page did not travel is dropped; the html still names it
+  const lone = fixture()
+  lone.pages = lone.pages.filter((p) => p.id !== 'docs')
+  const plan2 = planGraft(fixture(), lone)
+  const t2b = plan2.pages.find((p) => p.title === TITLES.t2)!.blocks.find((b) => (b as { key?: string }).key === 'project') as Block & { value?: unknown }
+  ok(JSON.stringify(t2b.value) === JSON.stringify([plan2.pages.find((p) => p.title === TITLES.web)!.id]),
+    `an id that did not arrive is dropped, not left to land on a host page (${JSON.stringify(t2b.value)})`)
+  ok(t2b.html === 'Project: [[Website relaunch]], [[Docs overhaul]]', 'and the readable html still names it by title')
+  // a field the arriving space does NOT call a relation is left alone, even
+  // when the host does: its values are not ids
+  const textual = fixture()
+  ;(textual as { fields?: FieldSpec[] }).fields = FIELDS.filter((f) => f.key !== 'project')
+  page(textual, 't1').blocks.find((b) => (b as { key?: string }).key === 'project')!.value = 'Q3 plan' as never
+  const plan3 = planGraft(fixture(), textual)
+  const t1b = plan3.pages.find((p) => p.title === TITLES.t1)!.blocks.find((b) => (b as { key?: string }).key === 'project') as Block & { value?: unknown }
+  ok(t1b.value === 'Q3 plan', `a value the arriving space does not call a relation is untouched (${JSON.stringify(t1b.value)})`)
+
+  // EXTRACT: a page leaving as its own space keeps the relations among the
+  // pages that travel and drops the ids of pages that stayed behind
+  const src = fixture()
+  page(src, 'web').blocks.push({ id: 'wx', type: 'prop', key: 'see', value: ['docs', 'home'], html: 'See also: [[Docs overhaul]], [[Home]]' } as Block)
+  const ex = extractSpace(src, 'projects', { docId: 'x', subtree: true })
+  const wx = ex.doc.pages.find((p) => p.id === 'web')!.blocks.find((b) => b.id === 'wx') as Block & { value?: unknown }
+  ok(JSON.stringify(wx.value) === '["docs"]', `an extract keeps the relation to a page that travelled and drops the rest (${JSON.stringify(wx.value)})`)
+  ok(wx.html === 'See also: [[Docs overhaul]], [[Home]]', 'with the readable html untouched')
+  ok(danglingIds(relCtx(ex.doc), wx.value).length === 0, 'so the extract has no dangling relation ids')
 }
 
 // ---------------------------------------------------------------------------

@@ -29,7 +29,11 @@
 //   7. the reading view draws the chips as links and no edit button;
 //   8. "New property" offers Relation and Rollup, shows each one's settings,
 //      and a rollup made there shows up worked out on the project at once;
-//   9. no anchor anywhere leaves the allowlist, and no page id is drawn as text.
+//   9. no anchor anywhere leaves the allowlist, and no page id is drawn as text;
+//  10. a relation is a reference: its readable form is no "unlinked mention",
+//      deleting a page it names says so in the warning, and Backspace in the
+//      picker takes off the last page SHOWN (never an id whose page is gone);
+//  11. printing the whole space draws every page's way back and rollups.
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -387,6 +391,73 @@ try {
         const text = await p.locator('.sp-page').innerText()
         ok(!/(^|[\s,])(t[1-4]|web|docs)(,|$|\s)/m.test(text), `no page id is drawn as text on ${id}`)
       }
+    })
+
+    // ---- 10. a relation is a reference ----------------------------------------
+    await step('10. deleting, mentions, a deleted page in the picker', async () => {
+      // the project lists its tasks in the header; their relation html (which
+      // names it as words) is NOT offered as an "unlinked mention" to link
+      await go(p, 'web')
+      const mentions = await p.locator('.sp-mentions li').allTextContents()
+      ok(!mentions.some((m) => /Project:/.test(m)), `no relation's readable form is an "unlinked mention" (${mentions.length})`)
+      // a page DELETED from the page menu warns about the relations naming it
+      let said = ''
+      const grab = (d) => { said = d.message() }
+      p.on('dialog', grab)
+      await p.evaluate(() => document.querySelector('.sp-rowmore') && [...document.querySelectorAll('a')].find((a) => a.getAttribute('href') === '#p/docs')?.scrollIntoView())
+      const row = p.locator('a[href="#p/docs"]:has(.sp-rowmore)').first()
+      await row.hover()
+      await row.locator('.sp-rowmore').click()
+      await p.locator('button', { hasText: /^Delete/ }).filter({ visible: true }).first().click()
+      await p.waitForTimeout(200)
+      p.off('dialog', grab)
+      ok(/2 link\(s\) to it will stop working/.test(said), `the delete warning counts the two tasks that name it (${JSON.stringify(said)})`)
+      ok(await p.evaluate(() => window.bento.doc.pages.some((x) => x.id === 'docs')), 'and dismissing it deletes nothing')
+      // Backspace in the picker takes off the last page SHOWN, not an id whose
+      // page is gone (which would be a keypress that visibly does nothing)
+      await p.evaluate(() => {
+        const d = JSON.parse(JSON.stringify(window.bento.doc))
+        d.pages.find((x) => x.id === 't3').blocks.find((b) => b.key === 'project').value = ['web', 'docs', 'gone']
+        return window.bento.loadDoc(JSON.stringify(d))
+      })
+      await go(p, 't3')
+      await clickCenter(p, '.sp-prop[data-field="project"] button.sp-rel-edit')
+      await p.locator('.sp-relpick').waitFor()
+      ok(await p.locator('.sp-relpick-cur .sp-relchip').count() === 2, 'the picker shows the two pages that exist, not the gone id')
+      await p.keyboard.press('Backspace')
+      await p.waitForTimeout(180)
+      v = await valueOf(p, 't3', 'project')
+      ok(JSON.stringify(v?.value) === '["web","gone"]', `Backspace takes off Docs overhaul, the last one SHOWN (${JSON.stringify(v?.value)})`)
+      ok(await p.locator('.sp-relpick-cur .sp-relchip').count() === 1, 'and the picker shows one page left')
+      await p.keyboard.press('Escape')
+      await undo(p)
+      v = await valueOf(p, 't3', 'project')
+      ok(JSON.stringify(v?.value) === '["web","docs","gone"]', 'one undo restores it')
+    })
+
+    // ---- 11. printing the whole space -------------------------------------------
+    await step('11. printing the whole space draws the worked-out lines', async () => {
+      // print() is stubbed: what is measured is the tree printNow builds, which
+      // shares ONE relation context across every page (render.ts relCtx)
+      await p.evaluate(() => { window.__printed = null; window.print = () => {
+        const root = document.querySelector('.sp-printroot')
+        window.__printed = root ? [...root.querySelectorAll('.sp-prop-computed')].map((r) =>
+          `${r.closest('[data-page-id], article')?.querySelector('.sp-title')?.textContent}|${r.dataset.field}|${r.textContent.trim()}`) : null
+      } })
+      // what the screen shows for the project, which the paper must match
+      await go(p, 'web')
+      const shown = (await rollupText(p))?.trim()
+      await go(p, 'home')
+      // the app's own shortcut (editor.ts: mod+P opens the print dialog)
+      await p.keyboard.press('Control+p')
+      await p.waitForTimeout(200)
+      await p.locator('button', { hasText: 'Print…' }).filter({ visible: true }).first().click()
+      await p.waitForTimeout(300)
+      const printed = await p.evaluate(() => window.__printed)
+      ok(Array.isArray(printed) && printed.some((x) => /^Website relaunch\|project\|Tasks/.test(x))
+        && printed.some((x) => x === `Website relaunch|progress|Progress${shown}`)
+        && printed.some((x) => /^Docs overhaul\|project\|Tasks/.test(x)),
+      `every printed project carries its way back and its rollup, as on screen (${shown}; ${JSON.stringify(printed)})`)
     })
     await ctx.close()
   }

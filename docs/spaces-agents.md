@@ -479,7 +479,11 @@ phase is `done`), `sum`, `avg`, `min`, `max` (a number `of`), `earliest`,
 or, with `back`, every page something points at — and the Markdown export
 writes its worked-out text (`**Progress:** 50%`). A relation exports as
 `**Project:** [[Website relaunch]]`, by the pages' titles at export time; an id
-whose page has been deleted is skipped everywhere and reported by `validate()`.
+whose page has been deleted is skipped everywhere and reported by `validate()`. A
+page that leaves as its own space keeps the relation ids of pages that travel
+with it and drops the rest; a space imported into this one renames colliding
+ids in relation values exactly as in links (the readable html keeps every
+title either way).
 
 **`value` is the option `id`; `html` is the readable form, and you write BOTH.**
 `html` is what an older build, a file-manager thumbnail, a `grep` and the
@@ -836,7 +840,9 @@ spliced in exactly where the words are rather than found again by string search
 
 It never reports a name inside a code block, a code span, a link that already
 exists, a URL or a mail address; nor in a block that already links to the
-target; nor in the page's own text; nor as part of a longer word. Names under
+target; nor in the page's own text; nor in a property's readable form (a `prop`
+block's html is rewritten from its value on every write — a relation's names
+its pages as `[[Title]]`); nor as part of a longer word. Names under
 three characters (two, for a name written in Han, kana or Hangul) are not
 scanned for at all.
 
@@ -925,7 +931,9 @@ bento.removePage(id, {descendants: false})
 ```
 By default the pages inside it move up a level rather than disappearing with it;
 `{descendants: true}` takes the subtree. `links` in the result counts the
-inbound links that just went dead. Removing every page is refused.
+inbound links that just went dead, relation values naming a removed page
+included (their ids are kept, and skipped, see `relation-dangling`). Removing
+every page is refused.
 
 ### The tracker verbs, exactly
 

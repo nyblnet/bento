@@ -36,7 +36,9 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   a relation (a card linked to two projects is in both columns, and dragging it
   moves it from one to the other), and tables add the rollup and the way back as
   columns. A page that is deleted simply drops out of every relation that named
-  it.
+  it, and the delete warning counts those relations with its links. A page
+  saved as its own space, or a space brought into another, keeps its relations
+  pointing at the right pages.
 
   **Markdown and older versions.** A relation exports as Obsidian-style
   `[[Page]]` links, by the pages' current titles, and the way back and each

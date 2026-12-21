@@ -18750,6 +18750,16 @@ and its mutant rig.
   validate() reports `prop-html-stale` (warning) on relations, because its `propHtml` writes `String(value)`; following
   its fix rewrites only `html`. Here, a relation's html that names old titles is `prop-html-stale` at **info**: a rename
   makes it stale without making it wrong, and the next write refreshes it.
+- **A relation value is a page reference, wherever references are handled** (verifier, same day). Extracting a page
+  as its own space drops the ids of pages that did not travel; grafting a space into another renames them with the
+  page ids (`planGraft`'s idMap) and drops ids of pages that did not arrive — the treatment a `#p/` link gets, for its
+  reason: a kept id names nothing, or after a graft a STRANGER page holding that id. Only fields the SOURCE document
+  declares `relation` are touched; the readable html keeps every title. Deleting a page counts relation values naming
+  it in the confirmation and in `removePage`'s `links`. A `prop` block's html is derived, so it is never offered as an
+  "unlinked mention" (mentions.ts) — a relation's `[[Title]]` would otherwise list every task on its project.
+- **Older build re-measured on origin/main @ 2fffc69d** (no checkbox type either): the same as 72a482c — ids shown as
+  text, board in "Other", `prop-html-stale` warnings on relations, and the fields and every relation array kept byte
+  for byte through an edit in it and a reload here.
 - **Not decided here.** Formulas, files, per-collection schemas (brief item 5 step c), a relation that limits itself to
   one page (Notion's "limit 1"), and mapping Notion's exported relations onto this type in the Notion importer (it maps
   them to labels today; a follow-up can map them here).
