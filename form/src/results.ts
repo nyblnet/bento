@@ -22,6 +22,7 @@ import { OTHER_ID, questions, responseList } from './model.ts'
 import type { Answer, FormDoc, Item, MatrixAnswer, Response } from './model.ts'
 import type { ItemSummary, OptionCount, RankMean, RowSummary } from './contract.ts'
 import { cleanAnswer, hasOther, otherText, ratingMax, scaleRange } from './logic.ts'
+import { readFile } from './attach.ts'
 
 /** The fixed rows of the summary. English here (this module is pure); a view
  *  translates them by id. The CSV uses OTHER_LABEL as it is. */
@@ -224,6 +225,12 @@ function columnsOf(item: Item): Column[] {
         },
       }))
     }
+    case 'signature':
+      // the strokes are no use in a spreadsheet: whether it was signed is
+      return [{ head: label, cell: (r) => (answerOf(item, r) !== undefined ? 'signed' : '') }]
+    case 'file':
+      // the name only; the bytes stay in the owner file
+      return [{ head: label, cell: (r) => text(readFile(answerOf(item, r))?.name ?? '') }]
     case 'number':
     case 'scale':
     case 'rating':

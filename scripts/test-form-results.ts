@@ -15,6 +15,7 @@
 
 import { FORMAT, type FormDoc, type Item, type Response } from '../form/src/model.ts'
 import { counted, summarize, toCSV } from '../form/src/results.ts'
+import { encodeFile } from '../form/src/attach.ts'
 import { OTHER_ID } from '../form/src/model.ts'
 
 let checks = 0, failures = 0
@@ -287,6 +288,26 @@ H('CSV: the new types, exactly')
   ok(plain === 'response,submitted,revision,Name,Pet,Likes: Tea,Likes: Coffee,Likes: Water,Age,Rating,When,City,Why', 'a form without "Other" gains no column')
   const odd = toCSV(newForm([resp('a', 0, { rk: ['a', 'b'], g: { r1: 'zz' }, gm: { r1: ['zz'] }, ok: 'no', yn: 'maybe', c: 'gone', m: [] })])).split('\r\n')[1]
   ok(odd === 'a,2026-11-30T12:00:00Z,rev1,,,,,,,,,,,,,,,,,', 'answers of the wrong shape export as empty cells, never as FALSE or 0')
+}
+
+H('signature and file columns')
+{
+  const file = (name: string) => encodeFile({ name, type: 'text/plain', size: 3, data: 'YWJj' })
+  const d = form([
+    { id: 's', type: 'signature', label: 'Signed' },
+    { id: 'f', type: 'file', label: 'Upload' },
+  ], [
+    resp('r1', 0, { s: 'M1 1L5 5', f: file('=cmd|calc.txt') }),
+    resp('r2', 1, { s: 'typed:Ada', f: file('notes, final.txt') }),
+    resp('r3', 2, { s: 'M1 1"/><script>', f: { name: ['x'], type: 'a/b', size: '9', d0: ['YWJj'] } }),
+  ])
+  ok(toCSV(d) === 'response,submitted,revision,Signed,Upload\r\n'
+    + 'r1,2026-11-30T12:00:00Z,rev1,signed,\'=cmd|calc.txt\r\n'
+    + 'r2,2026-11-30T12:01:00Z,rev1,signed,"notes, final.txt"\r\n'
+    + 'r3,2026-11-30T12:02:00Z,rev1,,\r\n',
+  'CSV: "signed" or blank for a signature; the file\'s name, defused and quoted; a forged path or a broken file is blank')
+  const sum = summarize(d)
+  ok(sum[0].answered === 2 && sum[1].answered === 2 && !sum[0].texts && !sum[1].texts, 'the summary counts the valid ones and carries no stroke or byte as text')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)

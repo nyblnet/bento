@@ -21,6 +21,7 @@
 import { FORMAT, type FormDoc, type Item, type Response } from '../form/src/model.ts'
 import { toCSV } from '../form/src/results.ts'
 import { toDashDoc } from '../form/src/dashdoc.ts'
+import { encodeFile } from '../form/src/attach.ts'
 import {
   FORMAT as DASH_FORMAT, FORMAT_VERSION as DASH_VERSION, parseDoc, rowCount,
   type DashDoc, type TableSheet,
@@ -238,7 +239,7 @@ H('an item type this build does not know degrades to text')
     { id: 'name', type: 'text', label: 'Name' },
     { id: 'rank', type: 'ranking', label: 'Rank these', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] },
     { id: 'grid', type: 'matrix', label: 'Grid', options: 'not an array' },
-    { id: 'sig', type: 'signature', label: '' },
+    { id: 'sig', type: 'hologram', label: '' },
     { id: 'pet', type: 'choice', label: 'Pet', options: 'gone' },
     { id: 'likes', type: 'multi', label: 'Likes' },
   ] as unknown as Item[]
@@ -314,6 +315,21 @@ H('the later question types: typed where dash has a type, text otherwise')
     `their values ${J([col(l.sheet, 'Coming'), col(l.sheet, 'Stars'), col(l.sheet, 'Agree')])}`)
   ok(col(l.sheet, 'Email')[0] === '=x@example.com' && col(l.sheet, 'Rank')[0] === '["b","a"]' && col(l.sheet, 'Grid')[0] === '{"r1":"g"}',
     'a ranking and a grid arrive as the stored answer in text; an address starting with = stays text')
+}
+
+H('a signature and a file: what the dataset gets')
+{
+  const file = encodeFile({ name: '=evil().txt', type: 'text/plain', size: 3, data: 'YWJj' })
+  const d = form([{ id: 's', type: 'signature', label: 'Sig' }, { id: 'f', type: 'file', label: 'Doc' }], [
+    resp('r1', 0, { s: 'M1 1L2 2', f: file }),
+    resp('r2', 1, { s: 'typed:Ada' }),
+    resp('r3', 2, { s: '<svg onload=x>', f: { name: 'x' } }),
+  ])
+  const l = land(d)
+  clean(l, 'signature and file')
+  ok(J(types(l.sheet).slice(4)) === J(['text', 'text']) && J(col(l.sheet, 'Sig')) === J(['signed', 'signed', null]) && J(col(l.sheet, 'Doc')) === J(['=evil().txt', null, null])
+    && !l.json.includes('YWJj') && !l.json.includes('M1 1'),
+  'a signature is "signed" or blank, a file its name as text; no stroke and no byte reaches the dataset')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)

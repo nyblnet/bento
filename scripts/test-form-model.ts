@@ -26,6 +26,7 @@ import {
   type FormDoc, type Response,
 } from '../form/src/model.ts'
 import { starterDoc } from '../form/src/starter.ts'
+import * as attach from '../form/src/attach.ts'
 import type { Envelope } from '../form/src/contract.ts'
 import { mintCollectKey, seal, open, encodeFileMany, readEnvelopes } from '../form/src/seal.ts'
 import { envelopesFromFileText, looksLikeHtml, readCollectorFile, MAX_COLLECTOR_FILE_CHARS } from '../form/src/collectorfile.ts'
@@ -475,6 +476,37 @@ H('a collector file handed back is read as text')
   const ver = (version: unknown) => { const x = readCollectorFile(page(block(esc({ ...c, version }))), real.docId); return x.ok && x.newer }
   ok(ver(VERSION) === false && ver(VERSION + 1) === true && ver(undefined) === true, 'a newer version, or none, is marked as not to be written over')
   ok(readCollectorFile(page(block(esc({ ...c, docId: 'anything-at-all' }))), real.docId).ok, 'the file\'s own docId is not what ties it to the form')
+}
+
+H('signature and file: additive, and they survive an older build')
+{
+  const items = [
+    { id: 's', type: 'signature', label: 'Sign' },
+    { id: 'f', type: 'file', label: 'Scan', accept: ['.pdf'], maxSize: 4096 },
+    { id: 'x', type: 'paragraph', label: 'Notes' },
+  ]
+  const text = J({ format: FORMAT, version: 1, docId: 'd-sig', title: 't', pages: [{ id: 'p1', items }], collect: { v: 1, pub: 'k', priv: 'p' } })
+  const r = parseDoc(text)
+  ok(r.ok && r.repaired.length === 0 && J(r.doc) === text && VERSION === 1, 'a form with a signature and a file question parses unchanged at version 1, nothing repaired')
+  const copy = r.ok ? respondentCopy(r.doc) : null
+  ok(J(copy?.pages[0].items[1]) === J(items[1]), 'the form copy carries the file question\'s accept and maxSize')
+  ok(Object.keys(newItem('signature')).sort().join() === 'id,label,type' && Object.keys(newItem('file')).sort().join() === 'id,label,type', 'new signature and file items carry no default field')
+
+  // The largest file answer, a long drawn signature and a long text: through
+  // readAnswer and readResponse (unchanged from the build before these types,
+  // so an older owner file keeps them as they are), then sealed and opened.
+  const file = attach.encodeFile({ name: 'scan.pdf', type: 'application/pdf', size: attach.MAX_FILE_BYTES, data: attach.bytesToB64(new Uint8Array(attach.MAX_FILE_BYTES).fill(200)) })
+  const sig = attach.sigPath([Array.from({ length: 3000 }, (_, i) => [(i * 7) % 600, (i * 13) % 200])])
+  ok(J(readAnswer(file)) === J(file) && readAnswer(sig) === sig && sig.length > 10_000, 'readAnswer keeps the largest file answer and a long signature as they are')
+  if (r.ok) {
+    const answers = { s: sig, f: file, x: 'y'.repeat(20_000) }
+    const back = readResponse(r.doc, { rid: 'r1', at: 1, rev: 'v', answers })
+    ok(J(back?.answers) === J(answers), 'readResponse keeps all three')
+    const key = await mintCollectKey()
+    const env = await seal({ rid: 'r1', at: 1, rev: 'v', answers }, { docId: 'd-sig', pub: key.pub })
+    const opened = await open(env, { docId: 'd-sig', priv: key.priv })
+    ok(J(readResponse(r.doc, opened)?.answers) === J(answers), 'a response that big still seals into one envelope and opens back whole')
+  }
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)

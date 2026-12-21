@@ -43,6 +43,7 @@
 import { newDocId, questions } from './model.ts'
 import type { FormDoc, Item, Option, Response } from './model.ts'
 import { isRealDate } from './logic.ts'
+import { readFile } from './attach.ts'
 import { LEAD_HEADS, answerOf, counted, headOf, isoUTC, optionHead, uniqueHeads } from './results.ts'
 
 const DASH_FORMAT = 'bento/dash'
@@ -126,6 +127,10 @@ function draftsOf(item: Item): Draft[] {
         },
       }]
     }
+    case 'signature':
+      return [{ head, type: 'text', cell: (r) => (answerOf(item, r) !== undefined ? 'signed' : null) }]
+    case 'file':
+      return [{ head, type: 'text', cell: (r) => readFile(answerOf(item, r))?.name ?? null }]
     case 'multi':
       return optionsOf(item).map((o): Draft => ({
         head: optionHead(item, o),

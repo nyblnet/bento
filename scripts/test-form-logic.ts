@@ -15,6 +15,7 @@
 //      it is removed.
 
 import { FORMAT, MAX_TEXT_ANSWER, OTHER_ID, type Answers, type FormDoc, type Item, type Page } from '../form/src/model.ts'
+import * as attach from '../form/src/attach.ts'
 import { visibleIds, cleanAnswers, validate, score, lint, ratingMax, otherText, isTime, isEmail, isWebUrl, isPhone } from '../form/src/logic.ts'
 
 let checks = 0, failures = 0
@@ -456,6 +457,73 @@ H('new types: lint')
     { ...GRID, id: 'e' }, { ...RANK, id: 'f' },
     { id: 'h', type: 'yesno', label: 'x' }, { id: 'i', type: 'consent', label: '' },
   ])) === 'a:fewOptions b:fewOptions c:noRows d:fewOptions d:noRows i:noLabel', 'fewOptions for a ranking or a grid with under two options; noRows for a grid with none; noLabel for a consent with no statement')
+}
+
+H('signature and file: the answer grammar (attach.ts)')
+{
+  const A2 = attach
+  ok(J(A2.parseSigPath('M10 20L30 40M0 0L600 200')) === J([[[10, 20], [30, 40]], [[0, 0], [600, 200]]]), 'a drawn path parses into its strokes')
+  const junk = ['', 'L1 2', 'M1 2 L3 4', 'M1,2L3 4', 'M601 2', 'M1 201', 'M1 2Z', 'M-1 2', 'M1.5 2', 'M01 2', 'm1 2', 'M1 2L3', 'M1 2"/><script>alert(1)</script>',
+    'M1 2\nL3 4', ' M1 2', `M1 1${'L1 1'.repeat(5000)}`, 12, null, ['M1 2'], { d: 'M1 2' }]
+  ok(junk.every((v) => A2.parseSigPath(v) === null), `the path grammar refuses everything else: ${junk.length} near misses, markup, decimals, Z, out of the box, too long`)
+  const big = Array.from({ length: 40 }, (_, s) => Array.from({ length: 400 }, (_, i) => [i * 1.5 + 0.4, 100 + Math.sin(i + s) * 90]))
+  const path = A2.sigPath(big)
+  ok(path.length <= A2.SIG_MAX_CHARS && A2.parseSigPath(path) !== null && path.startsWith('M0 '), `sigPath rounds, clamps and stays within ${A2.SIG_MAX_CHARS} characters, and what it writes parses (${path.length})`)
+  const one = A2.sigPath([Array.from({ length: 5000 }, (_, i) => [(i * 7) % 600, (i * 13) % 200])])
+  ok(one.length > A2.SIG_MAX_CHARS - 20 && one.length <= A2.SIG_MAX_CHARS && A2.parseSigPath(one)?.length === 1, `one stroke too long for the budget is cut where the budget ends, not dropped (${one.length})`)
+  ok(A2.sigPath([[[5.4, 5.6]]]) === 'M5 6L5 6' && A2.sigPath([[[-50, 900]]]) === 'M0 200L0 200' && A2.sigPath([]) === '', 'a dot is a zero-length line; points are clamped into the box; no strokes is no path')
+  ok(A2.typedSig('  Ada Lovelace ') === 'typed:Ada Lovelace' && A2.typedName('typed:Ada') === 'Ada' && A2.typedName('typed:   ') === null
+    && A2.typedName('typed:a\u0000b') === null && A2.typedName(`typed:${'x'.repeat(201)}`) === null && A2.isSignature('typed:Ada') && !A2.isSignature('Ada'),
+  'a typed signature is the prefix and the name: blank, control characters and over-long names are not one')
+
+  const bytes = new Uint8Array(1000).map((_, i) => (i * 7) % 256)
+  const f = A2.encodeFile({ name: 'scan.pdf', type: 'application/pdf', size: bytes.length, data: A2.bytesToB64(bytes) })
+  const back = A2.readFile(f)!
+  ok(J(Object.keys(f)) === J(['name', 'type', 'size', 'd0']) && back.name === 'scan.pdf' && back.size === 1000 && J([...A2.b64ToBytes(back.data)]) === J([...bytes]),
+    'a file answer round-trips: name, type, size and every byte')
+  const max = A2.encodeFile({ name: `${'n'.repeat(300)}.bin`, type: 'x', size: A2.MAX_FILE_BYTES, data: A2.bytesToB64(new Uint8Array(A2.MAX_FILE_BYTES)) })
+  ok(Object.keys(max).length < 200 && Object.values(max).every((v) => typeof v === 'string' ? v.length <= 64 : v.length <= 200 && v.every((x) => x.length <= 64))
+    && A2.readFile(max)?.name.length === 255 && A2.readFile(max)?.type === 'application/octet-stream',
+  'the largest file is grid-shaped: under 200 keys, every string at most 64, every list at most 200 (what an older readAnswer keeps); the name is cut to 255, an odd type becomes octet-stream')
+  const bad = [
+    { ...f, size: '999' }, { ...f, size: '01000' }, { ...f, size: 1000 }, { ...f, type: 'pdf' }, { ...f, extra: 'x' }, { ...f, d1: [] },
+    { ...f, d0: [...(f.d0 as string[]).slice(0, -1), '!!!!'] }, { ...f, name: [] }, { ...f, name: ['a\u0001'] }, { ...f, name: 'scan.pdf' },
+    { name: ['a'], type: 'a/b', size: String(A2.MAX_FILE_BYTES + 1) }, 'scan.pdf', ['a'], null,
+  ]
+  ok(bad.every((v) => A2.readFile(v) === null), `readFile refuses ${bad.length} near misses: a wrong size, a stray key, broken base64, a bad name, over the limit`)
+
+  const item = (over: Partial<Item> = {}): Item => ({ id: 'f', type: 'file', label: 'F', ...over })
+  ok(A2.acceptsFile(item(), 'x.exe', '') && A2.acceptsFile(item({ accept: ['.PDF'] }), 'A.pdf', '') && !A2.acceptsFile(item({ accept: ['.pdf'] }), 'a.pdf.exe', '')
+    && A2.acceptsFile(item({ accept: ['image/*'] }), 'p', 'image/png') && !A2.acceptsFile(item({ accept: ['image/png'] }), 'p.png', 'image/jpeg')
+    && J(A2.parseAccept('pdf, .JPG image/* <b> ,,')) === J(['.pdf', '.jpg', 'image/*']),
+  'accept: extensions, exact and wildcard MIME types; nothing means any file; the builder\'s text is read leniently and junk dropped')
+  ok(A2.fileMax(item()) === A2.MAX_FILE_BYTES && A2.fileMax(item({ maxSize: 2048 })) === 2048 && A2.fileMax(item({ maxSize: 10 ** 9 })) === A2.MAX_FILE_BYTES && A2.fileMax(item({ maxSize: 1.5 })) === A2.MAX_FILE_BYTES,
+    'maxSize is honoured within 1..MAX_FILE_BYTES and ignored otherwise')
+  ok(A2.safeDownloadName('../../etc/passwd') === '_.._etc_passwd' && A2.safeDownloadName('...') === 'file' && A2.safeDownloadName('a<b>:"c".pdf') === 'a_b___c_.pdf',
+    'a download name has no folders, no reserved characters and no leading dot')
+}
+
+H('signature and file: clean, validate, score')
+{
+  const bytes = (n: number) => attach.bytesToB64(new Uint8Array(n))
+  const file = (name: string, n: number, type = '') => attach.encodeFile({ name, type, size: n, data: bytes(n) })
+  const d = one([
+    { id: 's', type: 'signature', label: 'S', required: true },
+    { id: 'f', type: 'file', label: 'F', required: true, accept: ['.pdf'], maxSize: 2000 },
+  ])
+  ok(codes(d, {}) === 's:required f:required', 'a required signature and a required file')
+  ok(codes(d, { s: 'M1 1L2 2', f: file('a.pdf', 100) }) === '' && codes(d, { s: 'typed:Ada', f: file('a.pdf', 100) }) === '', 'a drawn or a typed signature, and a file that fits, are fine')
+  ok(codes(d, { s: 'Ada', f: file('a.exe', 100) }) === 's:badSignature f:fileType', 'a signature in neither form is badSignature; a type not accepted is fileType')
+  ok(codes(d, { s: 'M1 1', f: file('a.pdf', 2001) }) === 'f:fileTooLarge' && codes(d, { s: 'M1 1', f: { name: ['a.pdf'] } }) === 'f:badFile', 'over the question\'s size is fileTooLarge; a broken answer is badFile')
+  const three = one([1, 2, 3].map((n) => ({ id: `f${n}`, type: 'file', label: '' } as Item)))
+  const big = { f1: file('a', attach.MAX_FILE_BYTES), f2: file('b', attach.MAX_FILE_BYTES), f3: file('c', 10) }
+  ok(codes(three, { f1: big.f1, f3: big.f3 }) === '' && codes(three, big) === 'f3:filesTooLarge',
+    'files that each fit but not together: filesTooLarge, on the last one answered')
+  ok(attach.answersBytes(cleanAnswers(three, { f1: big.f1, f3: big.f3 })) <= attach.MAX_ANSWERS_BYTES, 'and the largest file allowed leaves room in one sealed response')
+  ok(J(cleanAnswers(d, { s: 'M1 1"/><x', f: { ...file('a.pdf', 3), extra: '1' } })) === '{}' && J(Object.keys(cleanAnswers(d, { s: 'typed:Ada', f: file('a.pdf', 3) }))) === J(['s', 'f']),
+    'cleanAnswers keeps only an exact signature and an exact file answer')
+  const quiz = one([{ id: 's', type: 'signature', label: '', correct: ['typed:Ada'] }], { quiz: { on: true } })
+  ok(score(quiz, { s: 'typed:Ada' })!.per.s.right === false, 'a signature is never "right", even with a key typed by hand')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)

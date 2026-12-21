@@ -51,6 +51,12 @@ export type ProblemCode =
   | 'badTime' | 'badEmail' | 'badUrl' | 'badPhone'
   /** "Other" is chosen and its text is empty */
   | 'otherEmpty'
+  /** a signature that is neither a drawn path nor a typed name (attach.ts) */
+  | 'badSignature'
+  /** a file answer that is not one; a file of a type the question does not
+   *  accept; a file over the question's size; files that together do not
+   *  fit one sealed response (reported on the last file answered) */
+  | 'badFile' | 'fileType' | 'fileTooLarge' | 'filesTooLarge'
 export interface Problem { item: string; code: ProblemCode }
 
 export interface ItemScore { got: number; max: number; right: boolean }

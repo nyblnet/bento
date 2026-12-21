@@ -25,7 +25,9 @@ import {
   type Answer, type Answers, type Item, type MatrixAnswer, type Page,
 } from './model.ts'
 import { cleanAnswers, hasOther, ratingMax, scaleRange, validate, visibleIds } from './logic.ts'
-import type { FillOpts, Problem, Submitted, Unmount } from './contract.ts'
+import type { FillOpts, Problem, ProblemCode, Submitted, Unmount } from './contract.ts'
+import { acceptText, fileControl, signatureControl, sizeText } from './fillattach.ts'
+import { fileMax } from './attach.ts'
 
 const DRAFT_DELAY = 400
 /** The text beside "Other" is a few words, not an essay. */
@@ -61,6 +63,8 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
   const problems = new Map<string, string>()
   /** number fields holding text the browser could not read as a number */
   const badNumber = new Set<string>()
+  /** file questions whose last pick was refused before it was read */
+  const refused = new Map<string, ProblemCode>()
   const nodes = new Map<string, QNode>()
 
   let dead = false
@@ -156,6 +160,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
   function renderPage(): void {
     dropNodes()
     badNumber.clear()
+    refused.clear()
     itemsEl?.replaceChildren()
     syncPage()
   }
@@ -239,6 +244,8 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
         if (item?.type === 'matrix') return t('Answer every row.')
         if (item?.type === 'ranking') return t('Put these in order, or tick "Keep this order".')
         if (item?.type === 'consent') return t('Tick the box to continue.')
+        if (item?.type === 'signature') return t('Sign in the box, or type your name.')
+        if (item?.type === 'file') return t('Choose a file to upload.')
         if (item?.type === 'choice' || item?.type === 'dropdown' || item?.type === 'scale' ||
             item?.type === 'yesno' || item?.type === 'rating') return t('Choose an option.')
         return t('This question needs an answer.')
@@ -258,6 +265,11 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
       case 'badUrl': return t('Enter a web address that starts with http:// or https://.')
       case 'badPhone': return t('Enter a phone number: digits, spaces and + - ( ) only, with at least 6 digits.')
       case 'otherEmpty': return t('Say what your other answer is.')
+      case 'badSignature': return t('Sign again: draw in the box, or type your name.')
+      case 'badFile': return t('This file could not be read. Choose it again.')
+      case 'fileType': return item ? t('This type of file is not accepted. Choose one of: {types}.', { types: acceptText(item) }) : t('This type of file is not accepted.')
+      case 'fileTooLarge': return t('This file is too large. Choose a file of {size} or less.', { size: sizeText(item ? fileMax(item) : 0) })
+      case 'filesTooLarge': return t('Your files together are too large to send. Remove one, or choose smaller files.')
       default: return t('Check this answer.')
     }
   }
@@ -271,6 +283,8 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     // A number field with unreadable text has an empty value, so the pure
     // validator cannot see it; the browser can.
     for (const id of badNumber) if (vis.has(id)) found.set(id, { item: id, code: 'notNumber' })
+    // a refused file never became an answer: the pure validator cannot see it either
+    for (const [id, code] of refused) if (vis.has(id) && !found.has(id)) found.set(id, { item: id, code })
 
     const list: { item: Item; text: string }[] = []
     for (const page of doc.pages) {
@@ -877,6 +891,24 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
         focusEl = () => (inputs.find((i) => i.checked) ?? inputs[0] ?? fs).focus()
         break
       }
+      case 'signature':
+      case 'file': {
+        const fs = group('group')
+        const make = item.type === 'signature' ? signatureControl : fileControl
+        const ctl = make({
+          item, fs, base, label: labelOf(item), current: cur,
+          set: (v) => setAnswer(item.id, v),
+          refuse: (code) => {
+            if (code) refused.set(item.id, code)
+            else refused.delete(item.id)
+            // a refused pick is said at once: nothing was attached
+            nodes.get(item.id)?.setError(code ? message({ item: item.id, code }, item) : null)
+          },
+        })
+        invalid = [fs]
+        focusEl = () => ctl.focus()
+        break
+      }
       default: {
         const input = h('input')
         input.type = 'text'
@@ -1041,6 +1073,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     // the fields still hold what was typed, so they go too
     dropNodes()
     badNumber.clear()
+    refused.clear()
     const box = h('div', 'fm-fill-done')
     const head = h('h1', 'fm-fill-title')
     head.dir = 'auto'

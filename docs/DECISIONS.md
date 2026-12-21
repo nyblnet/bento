@@ -18677,3 +18677,23 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/form: signature and file answers (owner: bento/form)
+
+- **Two item types, additive at version 1.** `signature` and `file` join `ITEM_TYPES`. A file item may carry
+  `accept` (extensions like `.pdf` or MIME types like `image/png`, `image/*`; absent = any) and `maxSize` (bytes,
+  1..128 KiB; absent = 128 KiB). Older builds show either as a note, and keep the fields (unknown fields rule).
+- **A signature answer is a string.** Either SVG path data in a fixed 600 x 200 box using only `M` and `L` with
+  whole numbers (`M12 40L13 41…`, at most 16 KiB), or `typed:` followed by the name typed to sign (at most 200
+  characters). A path never starts with `t`. Readers parse it with a strict grammar (`form/src/attach.ts`
+  parseSigPath) and draw only what they rebuilt from the numbers; anything else is no answer.
+- **A file answer is grid-shaped on purpose.** `{ name: [64-char pieces], type: "<mime>", size: "<decimal>",
+  d0, d1, …: [64-char pieces of base64, at most 200 per key] }`. That is exactly the shape `readAnswer` already
+  keeps for a matrix answer (safe-id keys, strings of at most 64, lists of at most 200), so a response carrying a
+  file survives an import into an owner file opened by an OLDER build instead of being dropped (`{name, type,
+  size, data}` with one long base64 string would be). No envelope change: the largest file (128 KiB) leaves room
+  in one `MAX_RESPONSE_BYTES` (256 KiB) response, and validation refuses answers whose JSON would not fit
+  (`filesTooLarge`, on the last file answered).
+- **Results never render a file.** It is a name, a size and a Download of `application/octet-stream` under a
+  sanitised name. CSV and the bento/dash hand-off carry `signed` / blank and the file's name (defused), never
+  strokes or bytes.

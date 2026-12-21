@@ -46,6 +46,11 @@
 //      nothing; and the moment the lock and the wait's timer meet, a permission
 //      prompt, a closed window and a browser with no locks.
 //  10. (with --collector) the language picker is off while a response is being sealed.
+//  12. a signature drawn with the mouse and a small file attached, sealed,
+//      imported into the owner file: the same strokes drawn there as SVG and
+//      the file downloaded byte for byte under a safe name; the CSV says
+//      "signed" and the file's name, defused; at 390px and by keyboard alone,
+//      a typed name signs and a file is picked, removed and picked again.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -1092,6 +1097,151 @@ try {
     const summary = await owner.locator('[data-results]').innerText()
     ok(/Coffee\s*\(average 1\)/.test(summary) && /Food/.test(summary) && /Something else/.test(summary) && /Agreed/.test(summary),
       'the summary shows the average rank, the grid rows, the "Other" text and the consent count')
+  }
+  // ---- 12. a signature and a small file, sealed end to end
+  {
+    const SHOTS = process.env.FORM_SHOTS || ''
+    const loaded = await owner.evaluate(() => window.bento.loadDoc({
+      format: 'bento/form', version: 1, docId: '00000000-0000-4000-8000-00000000519a', title: 'Sign and attach',
+      collect: { ...window.bento.doc.collect },
+      pages: [{ id: 'p1', items: [
+        { id: 's-who', type: 'text', label: 'Who' },
+        { id: 's-sig', type: 'signature', label: 'Sign here', required: true },
+        { id: 's-file', type: 'file', label: 'Your receipt', required: true, accept: ['.bin', 'image/png'], maxSize: 4096 },
+      ] }],
+    }))
+    await owner.locator('[data-tab="build"]').click()
+    ok(loaded === true && await owner.locator('[data-builder] button', { hasText: /^Signature$/ }).count() > 0
+      && await owner.locator('[data-builder] button', { hasText: /^File upload$/ }).count() > 0,
+    'the builder offers Signature and File upload')
+    const fileCard = owner.locator('[data-builder] [data-item="s-file"]')
+    const editor = { accept: await fileCard.locator('input').evaluateAll((l) => l.map((i) => i.value)) }
+    ok(editor.accept.includes('.bin, image/png') && editor.accept.includes('4'),
+      `the file card shows its accepted types and its largest size in KB (${JSON.stringify(editor)})`)
+    if (SHOTS) await fileCard.screenshot({ path: join(SHOTS, 'signature-builder.png') })
+    const sigFile = join(tmp, 'sign.bento.html')
+    writeFileSync(sigFile, await owner.evaluate(() => window.bento.serializeCopy()))
+
+    const page = await context.newPage()
+    watch(page, 'sign and attach')
+    await page.goto(pathToFileURL(sigFile).href)
+    await page.waitForFunction(() => window.bento?.doc)
+    await page.locator('[data-item="s-who"] input').fill('Mouse Signer')
+
+    // draw with the mouse: two strokes across the pad (trusted input: pointer events)
+    const pad = page.locator('[data-item="s-sig"] [data-sig-pad]')
+    const box = await pad.boundingBox()
+    await page.mouse.move(box.x + box.width * 0.1, box.y + box.height * 0.6)
+    await page.mouse.down()
+    for (let i = 1; i <= 20; i++) await page.mouse.move(box.x + box.width * (0.1 + i * 0.035), box.y + box.height * (0.6 - Math.sin(i / 3) * 0.35))
+    await page.mouse.up()
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.2)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.8, { steps: 6 })
+    await page.mouse.up()
+    const drawn = await pad.evaluate((el) => {
+      const p = el.querySelector('path')
+      const r = p.getBoundingClientRect(), pr = el.getBoundingClientRect()
+      return { d: p.getAttribute('d'), w: r.width, h: r.height, padW: pr.width }
+    })
+    ok(/^M\d+ \d+(L\d+ \d+)+M\d+ \d+(L\d+ \d+)+$/.test(drawn.d) && drawn.w > drawn.padW * 0.5 && drawn.h > 20,
+      `drawing with the mouse leaves two strokes on the pad, measured on screen (${drawn.w.toFixed(0)}x${drawn.h.toFixed(0)}px of ${drawn.padW.toFixed(0)}; ${drawn.d.length} chars)`)
+
+    // a file: refused before it is read when it is the wrong type or too large
+    const fileIn = page.locator('[data-item="s-file"] input[type="file"]')
+    const errOf = () => page.locator('[data-item="s-file"] .fm-fill-err').evaluate((e) => (e.hidden ? '' : e.textContent))
+    await fileIn.setInputFiles({ name: 'tool.exe', mimeType: 'application/x-msdownload', buffer: Buffer.from('MZ') })
+    const wrongType = await errOf()
+    await fileIn.setInputFiles({ name: 'big.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(5000, 7) })
+    await page.waitForFunction(() => /too large/.test(document.querySelector('[data-item="s-file"] .fm-fill-err')?.textContent ?? ''))
+    const tooBig = await errOf()
+    ok(/not accepted.*\.bin, image\/png/.test(wrongType) && /too large\. Choose a file of 4 KB or less/.test(tooBig)
+      && await page.locator('[data-item="s-file"] [data-file-chip]').isHidden(),
+    `a wrong type and a file over the limit are refused at once and nothing is attached ("${wrongType}" / "${tooBig}")`)
+
+    // every byte value, and a name a spreadsheet would run
+    const bytes = Buffer.from(Array.from({ length: 1500 }, (_, i) => (i * 37 + 11) % 256))
+    const FNAME = '=HYPERLINK("x").bin'
+    await fileIn.setInputFiles({ name: FNAME, mimeType: '', buffer: bytes })
+    await page.waitForFunction(() => !document.querySelector('[data-item="s-file"] [data-file-chip]')?.hidden)
+    const chip = await page.locator('[data-item="s-file"] [data-file-chip]').innerText()
+    ok(chip.includes(FNAME) && /1\.5 KB/.test(chip) && /Remove/.test(chip) && await errOf() === '',
+      `a file that fits is attached: its name, its size and Remove are shown, the error is gone (${JSON.stringify(chip)})`)
+    if (SHOTS) await page.screenshot({ path: join(SHOTS, 'signature-fill.png'), fullPage: true })
+
+    await page.locator('[data-fill] button[type="submit"]').click()
+    await page.waitForSelector('[data-response-code]', { state: 'attached', timeout: 5000 }).catch(() => {})
+    const code = await page.evaluate(() => document.querySelector('[data-response-code]')?.value ?? '')
+    ok(code.length > 2000, `Submit seals the signature and the file into one response code (${code.length} characters)`)
+    await page.close()
+
+    const got = await owner.evaluate((c) => window.bento.importResponses([c]), code)
+    const csv = (await owner.evaluate(() => window.bento.toCSV())).split(/\r?\n/).filter(Boolean)
+    const row = csv.find((l) => l.includes('Mouse Signer')) ?? ''
+    ok(got.added === 1 && csv[0].endsWith('Who,Sign here,Your receipt') && row.endsWith(`Mouse Signer,signed,"'=HYPERLINK(""x"").bin"`),
+      `the owner file imports it; the CSV says "signed" and the file's name, defused (${JSON.stringify(row)})`)
+
+    await owner.locator('[data-tab="results"]').click()
+    await owner.locator('.fm-res-tab').nth(1).click()
+    const art = await owner.locator('[data-results] table [data-sig] svg path').first().evaluate((p) => {
+      const r = p.getBoundingClientRect()
+      return { d: p.getAttribute('d'), w: r.width, h: r.height, ns: p.namespaceURI }
+    })
+    ok(art.d === drawn.d && art.w > 60 && art.h > 8 && art.ns === 'http://www.w3.org/2000/svg',
+      `the Responses table draws the same strokes as an SVG, measured on screen (${art.w.toFixed(0)}x${art.h.toFixed(0)}px)`)
+    const dlBtn = owner.locator('[data-results] table button', { hasText: /^Download$/ })
+    const dl = owner.waitForEvent('download')
+    await dlBtn.click()
+    const download = await dl
+    const back = readFileSync(await download.path())
+    ok(Buffer.compare(back, bytes) === 0 && download.suggestedFilename() === '=HYPERLINK(_x_).bin',
+      `Download saves the file byte for byte, under a safe name (${back.length} bytes as "${download.suggestedFilename()}")`)
+    if (SHOTS) await owner.screenshot({ path: join(SHOTS, 'signature-results.png'), fullPage: true })
+
+    // a phone, and the keyboard alone: type to sign, pick, remove and pick a file, submit
+    const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })
+    contexts.push(phone)
+    phone.on('request', (r) => requests.push(r.url()))
+    await phone.route(/^https?:/, (r) => r.abort())
+    const mob = await phone.newPage()
+    watch(mob, 'sign on a phone')
+    await mob.goto(pathToFileURL(sigFile).href)
+    await mob.waitForFunction(() => window.bento?.doc)
+    const tabTo = async (pred) => {
+      for (let i = 0; i < 30; i++) {
+        await mob.keyboard.press('Tab')
+        if (await mob.evaluate(pred)) return true
+      }
+      return false
+    }
+    const toName = await tabTo(() => document.activeElement?.classList.contains('fm-sig-name'))
+    await mob.keyboard.type('Grace Keyboard')
+    const typedArt = await mob.locator('[data-item="s-sig"] svg text').evaluate((e) => ({ text: e.textContent, w: e.getBoundingClientRect().width }))
+    const toFile = await tabTo(() => document.activeElement?.type === 'file')
+    const [chooser] = await Promise.all([mob.waitForEvent('filechooser'), mob.keyboard.press('Space')])
+    await chooser.setFiles({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from([137, 80, 78, 71, 1, 2, 3]) })
+    await mob.waitForFunction(() => !document.querySelector('[data-item="s-file"] [data-file-chip]')?.hidden)
+    const toRemove = await tabTo(() => /^Remove/.test(document.activeElement?.getAttribute('aria-label') ?? ''))
+    await mob.keyboard.press('Enter')
+    const removed = await mob.evaluate(() => ({ hidden: document.querySelector('[data-item="s-file"] [data-file-chip]')?.hidden, focus: document.activeElement?.type }))
+    const [again] = await Promise.all([mob.waitForEvent('filechooser'), mob.keyboard.press('Space')])
+    await again.setFiles({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from([137, 80, 78, 71, 9]) })
+    await mob.waitForFunction(() => !document.querySelector('[data-item="s-file"] [data-file-chip]')?.hidden)
+    const wide = await mob.evaluate(() => ({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth, pad: document.querySelector('[data-sig-pad]').getBoundingClientRect().width, pick: document.querySelector('.fm-fill-file-pick').getBoundingClientRect().height }))
+    if (SHOTS) await mob.screenshot({ path: join(SHOTS, 'signature-phone.png'), fullPage: true })
+    ok(toName && typedArt.text === 'Grace Keyboard' && typedArt.w > 50 && toFile && toRemove && removed.hidden === true && removed.focus === 'file'
+      && wide.scroll <= wide.inner && wide.pad > 300 && wide.pick >= 44,
+    `at 390px, by keyboard alone: typing a name signs (drawn ${typedArt.w.toFixed(0)}px wide), a file is picked, removed (focus back on the picker) and picked again; no sideways scroll, 44px targets (${JSON.stringify({ toName, toFile, toRemove, removed, wide })})`)
+    await tabTo(() => document.activeElement?.type === 'submit')
+    await mob.keyboard.press('Enter')
+    await mob.waitForSelector('[data-response-code]', { state: 'attached', timeout: 5000 }).catch(() => {})
+    const code2 = await mob.evaluate(() => document.querySelector('[data-response-code]')?.value ?? '')
+    const got2 = await owner.evaluate((c) => window.bento.importResponses([c]), code2)
+    await owner.locator('.fm-res-tab').nth(0).click()
+    const summary = await owner.locator('[data-results]').innerText()
+    const typedOwner = await owner.locator('[data-results] [data-sig] svg text').allTextContents()
+    ok(got2.added === 1 && typedOwner.includes('Grace Keyboard') && /photo\.png/.test(summary) && /=HYPERLINK/.test(summary),
+      `the owner imports it too; the summary draws the typed name and lists both files (${JSON.stringify({ got2, typedOwner })})`)
   }
   // ---- 8. the reader's language, and a file that never learns it
   const openIn = async (ctx, url, name) => {

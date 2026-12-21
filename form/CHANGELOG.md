@@ -15,6 +15,20 @@ from every earlier version, and unknown fields are preserved. Versions follow
 
 bento/form has not been released yet.
 
+- **Signature and file-upload questions, sealed end to end.** Two new
+  question types. A **Signature** is drawn in a box with a mouse, finger or
+  pen, or signed by typing a name (the keyboard way), with Clear. A **File
+  upload** takes one small file (up to 128 KB, or less as the owner sets, of
+  the types the owner lists): the respondent sees its name and size and can
+  remove it; a wrong type or a file too large is refused before it is read.
+  Both travel inside the sealed response, so only the owner file can read
+  them, with no account and no cloud drive. The owner's results draw each
+  signature (rebuilt from strictly parsed numbers, never from the stored
+  text) and offer each file as a Download, saved byte for byte under a safe
+  name and never opened inline. The CSV and the bento/dash workbook say
+  "signed" and the file's name. Format: additive; a file answer is shaped so
+  that an owner file opened by an older build still keeps it.
+
 - **Responses as a bento/dash workbook.** The owner file's menu gains "Copy
   responses for bento/dash" and "Save responses as a bento/dash data file…":
   the counted responses as one dataset with typed columns (numbers, dates,
