@@ -8,6 +8,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "It cannot stop anyone keeping what they saw before then: a screenshot, copied text, an export, or a copy saved by an older version.": "期限より前に見た内容を誰かが残すこと（スクリーンショット、コピーしたテキスト、エクスポート、古いバージョンで保存したコピー）は防げません。",
   "1 day": "1 日",
   "{n} days": "{n} 日",
   "1 hour": "1 時間",

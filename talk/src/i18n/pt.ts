@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "It cannot stop anyone keeping what they saw before then: a screenshot, copied text, an export, or a copy saved by an older version.": "Não impede ninguém de guardar o que viu antes disso: uma captura de tela, um texto copiado, uma exportação ou uma cópia salva por uma versão anterior.",
   "1 day": "1 dia",
   "{n} days": "{n} dias",
   "1 hour": "1 hora",

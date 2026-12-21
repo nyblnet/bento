@@ -235,6 +235,10 @@ export function openTtl(store: Store, channelId: string): void {
   limit.className = 'tk-dim'
   limit.textContent = t('Everyone’s copy deletes them by its own clock. A copy opened by an older version of bento/talk keeps them until a newer one opens it.')
   body.append(limit)
+  const kept = document.createElement('p')
+  kept.className = 'tk-dim'
+  kept.textContent = t('It cannot stop anyone keeping what they saw before then: a screenshot, copied text, an export, or a copy saved by an older version.')
+  body.append(kept)
 
   const cancel = document.createElement('button')
   cancel.type = 'button'

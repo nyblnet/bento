@@ -121,6 +121,12 @@ a password (below), light and dark themes, a phone layout, translations
     newer build opens that file or merges with it. A reading copy cannot write:
     it hides what has expired since it was made and leaves its file as it is.
     A newer build's file (opened read-only) is not touched.
+  - **Known limit: it cannot take back what someone already saw.** Disappearing
+    messages delete text from the talk and from every file this build writes
+    afterwards. They cannot stop a participant from keeping what they saw
+    before it expired: a screenshot, copied text, a Markdown export or a copy
+    saved before the deadline, or a copy saved by an older build. No messenger
+    can, and a file you hand someone is theirs to keep.
 
 ### Markdown export
 

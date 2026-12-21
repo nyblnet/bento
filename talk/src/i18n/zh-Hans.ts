@@ -8,6 +8,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "It cannot stop anyone keeping what they saw before then: a screenshot, copied text, an export, or a copy saved by an older version.": "它无法阻止任何人保留在此之前看到的内容：截图、复制的文字、导出文件，或由旧版本保存的副本。",
   "1 day": "1 天",
   "{n} days": "{n} 天",
   "1 hour": "1 小时",
