@@ -66,7 +66,13 @@ export function blockPreview(b: Block | undefined, max = 80): string {
   }
   if (!text) text = plain(b.caption ?? b.alt ?? b.title ?? '')
   text = text.replace(/\s+/g, ' ').trim()
-  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text
+  if (text.length <= max) return text
+  // at a WORD boundary when there is one in the last stretch: these words
+  // become a link's text, and "the band beh…" reads as a typo for good
+  let cut = text.slice(0, max - 1)
+  const space = cut.lastIndexOf(' ')
+  if (space >= max * 0.6) cut = cut.slice(0, space)
+  return `${cut.trimEnd()}…`
 }
 
 /**
@@ -211,8 +217,14 @@ export function blockRefCounts(index: Pick<SpaceIndex, 'backlinks' | 'page'>, pa
 
 // ---- Markdown --------------------------------------------------------------
 
-/** An id Obsidian can carry after a `^`: letters, digits and dashes. */
-export const CARET_OK = /^[A-Za-z0-9-]{1,64}$/
+/**
+ * An id Obsidian can carry after a `^`: letters, digits and dashes — and not
+ * a short one with no letter in it, which is how `E = mc ^2` and `x ^-1` read.
+ * ONE rule for both directions: the importer (markdown.ts) takes only these
+ * as anchors, so the exporter writes ` ^id` only for these, and any other id
+ * keeps `{#id}`, which comes back the same.
+ */
+export const CARET_OK = /^(?=[^A-Za-z]*[A-Za-z]|.{4})[A-Za-z0-9-]{1,64}$/
 /** A page title a `[[wikilink]]` can spell — the pagelink exporter's rule. */
 const wikiSafe = (s: string): boolean => !!s && s.trim() === s && /^[^[\]|#^\n]+$/.test(s)
 

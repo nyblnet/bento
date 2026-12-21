@@ -737,6 +737,35 @@ console.log('\nblock references: Obsidian\'s [[Page#^id]], ![[Page#^id]] and ^id
     ])
     const md5 = exportOf(d5)
     ok(md5.includes('[[A#^h2x|x]]') && md5.includes('## same ^h2x'), 'a heading whose name is not unique is linked by ^id', md5)
+
+    // an id that would read back as an EXPONENT (`^12`) is never written as one
+    const d6 = mkDoc([
+      { id: 'pa', title: 'A', blocks: [blk('12', 'p', 'twelve')] },
+      { id: 'pb', title: 'B', blocks: [blk('l', 'p', '<a href="#p/pa/12">x</a>')] },
+    ])
+    const md6 = exportOf(d6)
+    ok(/^twelve$/m.test(md6) && md6.includes('[x](#p/pa/12)') && !md6.includes('^12'),
+      'a short digit id is never written ` ^12` (it would come back as words): the link keeps its href form', md6)
+  }
+  // A TARGET OBSIDIAN CANNOT MARK, there and back: a fence inside a toggle
+  // carries `{#id}` while its link is still `[[Page#^id]]` — the importer must
+  // land that link on the block, not drop it to the page
+  {
+    const doc = mkDoc([
+      { id: 'pa', title: 'Alpha', blocks: [
+        blk('a-tg', 'toggle', 'Fold'),
+        blk('a-code', 'code', 'let x = 1', { parent: 'a-tg' }),
+        blk('a-tg2', 'toggle', 'Empty fold'),
+      ] },
+      { id: 'pb', title: 'Beta', blocks: [blk('b-1', 'p', '<a href="#p/pa/a-code">c</a> and <a href="#p/pa/a-tg2">t</a>')] },
+    ])
+    const md = exportOf(doc)
+    const parts = md.split(/\n(?=# )/).map((x) => x.trim()).filter(Boolean)
+    const plan = planImport(parts.map((text) => ({ path: `V/${/^# (.+)$/m.exec(text)![1]}.md`, text })), { rootTitle: 'V' })
+    const alpha = plan.pages.find((p) => p.title === 'Alpha')!
+    const beta = plan.pages.find((p) => p.title === 'Beta')!
+    ok(md.includes('{#a-code}') && String(beta.blocks[0].html) === `<a href="#p/${alpha.id}/a-code">c</a> and <a href="#p/${alpha.id}/a-tg2">t</a>`,
+      'a link to a nested fence and to an empty toggle comes back to THOSE blocks', `${md}\n${beta.blocks[0].html}`)
   }
   // …and back in, one note per page as a vault holds them
   {

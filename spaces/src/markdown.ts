@@ -22,7 +22,7 @@ import { takeDefinitions, mergeNotes, renameRefs } from './footnotes.ts'
 import { parseEmbedLine, linkEmbeds, headingsOf } from './embed.ts'
 import { keepClasses, PALETTE } from './marks.ts'
 import { readDesignFrontMatter } from './designs.ts'
-import { blockPreview } from './blockrefs.ts'
+import { blockPreview, CARET_OK } from './blockrefs.ts'
 
 /** A tab indents four columns. Nothing here depends on the exact number; it
  *  only has to be the same everywhere so nesting is consistent. */
@@ -260,10 +260,6 @@ export interface ParsedNote {
    */
   carets?: Map<string, Block>
 }
-
-/** An Obsidian block-anchor name: letters, digits and dashes (Obsidian's own
- *  rule), bounded. Anything else after a `^` is just text. */
-export const CARET_NAME = /^[A-Za-z0-9-]{1,64}$/
 
 const mk = (type: string, extra: Partial<Block> = {}): Block => ({ id: uid('b'), type, ...extra })
 
@@ -639,9 +635,15 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
   const carets = new Map<string, Block>()
   /** blocks that took an id from `{#id}` — an explicit id outranks a ^name */
   const ided = new WeakSet<Block>()
+  /** blocks already renamed from a ^name */
+  const named = new WeakSet<Block>()
+  /** every block of this note by its CURRENT id — kept in step by add and
+   *  rename, so an alone `^name` finds its outermost block without a rescan */
+  const byId = new Map<string, Block>()
   const add = (b: Block, parent?: string): Block => {
     if (parent) b.parent = parent
     blocks.push(b)
+    byId.set(b.id, b)
     touched = b
     return b
   }
@@ -658,6 +660,8 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
     taken.add(id)
     const old = blk.id
     blk.id = id
+    if (byId.get(old) === blk) byId.delete(old)
+    byId.set(id, blk)
     for (const e of stack) if (e.id === old) e.id = id
     for (const b of blocks) if (b.parent === old) b.parent = id
   }
@@ -673,8 +677,12 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
   const nameCaret = (name: string, blk: Block) => {
     if (carets.has(name)) return
     carets.set(name, blk)
-    if (/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(name) && !(name in Object.prototype) && !taken.has(name) && !ided.has(blk)) {
+    // ONE id per block, from its FIRST name: a list item marked on its own
+    // line and again by an alone `^name` after its list keeps the first,
+    // which is the one this app's export writes; the second still resolves
+    if (/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(name) && !(name in Object.prototype) && !taken.has(name) && !ided.has(blk) && !named.has(blk)) {
       rename(blk, name)
+      named.add(blk)
     }
   }
   const settleId = () => {
@@ -732,11 +740,14 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
     // exists. Not on a fence, a table row or a raw html line, where a caret
     // is content.
     if (!/^(`{3,}|~{3,}|\||<)/.test(body)) {
-      const cm = /^(?:(.*\S)\s+)?\^([A-Za-z0-9-]{1,64})$/.exec(body)
+      const found = /^(?:(.*\S)\s+)?\^([A-Za-z0-9-]{1,64})$/.exec(body)
+      // `E = mc ^2`, `x ^-1`: a short name with no letter in it is an
+      // EXPONENT someone typed, not an anchor — Obsidian mints six characters
+      // and a person names one in words — so it stays text, never dropped.
+      const cm = found && CARET_OK.test(found[2]) ? found : null
       if (cm && cm[1] === undefined) {
         // ALONE: it names the block just above, at its outermost level — the
         // table, the fence, the quote or callout, not a line inside one
-        const byId = new Map(blocks.map((b) => [b.id, b]))
         let root = blocks[blocks.length - 1]
         for (let k = 0; root?.parent && byId.has(root.parent) && k < 64; k++) root = byId.get(root.parent)!
         if (root) nameCaret(cm[2], root)
@@ -1462,8 +1473,13 @@ function refInto(page: Page | undefined, pid: string, target: string, carets?: M
   if (hash < 0 || !page) return pid
   const frag = target.slice(hash + 1).trim()
   if (frag.startsWith('^')) {
-    const blk = carets?.get(frag.slice(1))
-    return blk && page.blocks.includes(blk) ? `${pid}/${blk.id}` : pid
+    const name = frag.slice(1)
+    // the ` ^name` marker first; else a block that arrived carrying `{#name}`
+    // — the export's spelling for a target Obsidian cannot mark (a fence in a
+    // toggle, say) while its link is still written `[[Page#^name]]`
+    const blk = carets?.get(name)
+    if (blk && page.blocks.includes(blk)) return `${pid}/${blk.id}`
+    return page.blocks.some((b) => b.id === name) ? `${pid}/${name}` : pid
   }
   const want = (frag.split('#').pop() ?? '').replace(/\s+/g, ' ').trim().toLowerCase()
   const h = want ? headingsOf(page).find((x) => x.text.toLowerCase() === want) : undefined

@@ -18700,11 +18700,16 @@ and its mutant rig.
   `![[Page#^id]]`, and the target as ` ^id` on its last line (text blocks) or `^id` alone on the line after it
   (a top-level table, fence, image…). A link to a heading whose name is unique on its page exports as
   `[[Page#Heading]]` and needs no marker. Where Obsidian cannot spell it (a title with `[ ] | # ^`, an id with
-  `_`, a nested non-text block) the old `[words](#p/…)` link and `{#id}` stay. This replaces `{#id}` for link
+  `_` or a short all-digit id like `12`, which an importer must read as an exponent) the old `[words](#p/…)`
+  link and `{#id}` stay. A nested non-text block (a fence in a toggle) cannot carry a ` ^id` either: it keeps
+  `{#id}` while its link is still `[[Page#^id]]` (Obsidian opens the note), and the importer resolves `#^id`
+  to a block that arrived with `{#id}` as well as to a ` ^id` marker. This replaces `{#id}` for link
   targets that can carry `^id`; `{#id}` remains for comment anchors and the fallbacks, and the importer reads
   both to the same id.
 - **Imported `^name`s map to block ids without a new field.** The name becomes the block's id when it can be one
   (a plain identifier free in the space), exactly as `{#id}` already did, so this app's own export round-trips
   its ids; otherwise (a digit-first Obsidian id, a collision with an earlier note or the space) the block keeps a
   fresh id and the note's links are resolved through the per-note name map, first holder wins. The `^name` text
-  never stays in a block. No block-alias field was added: the format is unchanged for imports.
+  never stays in a block — except a name of under four characters with no letter (`E = mc ^2`, `x ^-1`),
+  which is an exponent somebody typed and stays words (`blockrefs.ts CARET_OK`, one rule for import and export;
+  Obsidian mints six characters). No block-alias field was added: the format is unchanged for imports.

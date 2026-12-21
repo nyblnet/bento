@@ -35,8 +35,9 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   **Obsidian's block references survive the trip both ways.** Importing a vault
   reads ` ^id` markers, `[[Note#^id]]`, `[[Note#Heading]]`, `[[#^id]]` and
   `![[Note#^id]]` into real block links and embeds, and the `^id` never stays
-  behind as text; exporting writes them back the same way. Two notes using the
-  same `^id` each keep their own.
+  behind as text (an exponent such as `E = mc ^2` stays as written); exporting
+  writes them back the same way. Two notes using the same `^id` each keep their
+  own.
 
   Nothing new is stored for a link. An embed of one block adds one optional
   key, `block`; an older build shows the whole source page there instead and

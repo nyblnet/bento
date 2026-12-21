@@ -27,7 +27,7 @@ import { planImport, parseNote } from '../spaces/src/markdown.ts'
 import { buildIndex, parseDoc, refTarget, defaultTheme, type Block, type Page, type SpacesDoc } from '../spaces/src/model.ts'
 import { viewEmbed, embedLoops, blockOf, parseEmbedLine, embedToMd, EMBED_MAX_DEPTH } from '../spaces/src/embed.ts'
 import {
-  readRef, blockHref, groupBacklinks, blockRefCounts, refCandidates, linkWords, blockPreview,
+  readRef, blockHref, groupBacklinks, blockRefCounts, refCandidates, linkWords, blockPreview, CARET_OK,
   wikiRef, wikiBlockLinks, referencedBlocks, withCaret,
 } from '../spaces/src/blockrefs.ts'
 import { validateDoc, outlineDoc } from '../spaces/src/agent.ts'
@@ -143,7 +143,10 @@ console.log('\n3. what [[Page# and [[Page#^ offer')
   ok(linkWords(doc, 'pa', 'a-p') === 'The decision: ship on Friday.' && linkWords(doc, 'pa', 'a-empty') === 'Alpha' && linkWords(doc, 'pa', 'nope') === 'Alpha',
     'a block link reads as the block\'s words, else the page title')
   ok(blockPreview(blk('x', 'p', 'a &amp; b &lt;c&gt;&nbsp;d &amp;nbsp;')) === 'a & b <c> d &nbsp;', 'a preview decodes entities, a no-break space included, and only once (it is shown as text)')
-  ok(blockPreview(blk('x', 'p', 'word '.repeat(40)), 20).length === 20, 'a preview is bounded')
+  const cut = blockPreview(blk('x', 'p', 'word '.repeat(40)), 20)
+  ok(cut.length <= 20 && cut.length >= 12 && cut.endsWith('…'), 'a preview is bounded, and says it was cut', cut)
+  ok(cut === 'word word word…', '…at a word boundary — these words become a link\'s text, and "wor…" would stay in it', cut)
+  ok(blockPreview(blk('x', 'p', 'x'.repeat(40)), 20) === `${'x'.repeat(19)}…`, '…and mid-word only when there is no boundary to cut at')
 }
 
 // ---- 4. embed one block ---------------------------------------------------------
@@ -295,6 +298,34 @@ console.log('\n6. Markdown in — an Obsidian vault')
   ok(parsed.title === 'T' && parsed.blocks[0].id === 'p1' && parsed.carets?.get('p1') === parsed.blocks[0], 'the title line sheds a ^ too; carets map names to blocks')
   ok(JSON.stringify(parseEmbedLine('![[Note#^abc123]]')) === '{"target":"Note","block":"abc123"}', 'parseEmbedLine reads a ^block, never as a section')
   ok(parseEmbedLine('![[Note#^bad id]]')?.block === undefined, '…and only an Obsidian-shaped one')
+
+  // AN EXPONENT IS NOT AN ANCHOR: a short name with no letter, ending a line,
+  // is how `E = mc ^2` reads in a note that never came from Obsidian. Taking
+  // it as a marker would delete the author's words.
+  const math = parseNote('E = mc ^2\n\nthe inverse x ^-1\n\nyear ^2026\n', 'M')
+  ok(math.blocks[0].html === 'E = mc ^2' && math.blocks[1].html === 'the inverse x ^-1', 'E = mc ^2 and x ^-1 keep their exponents as words', JSON.stringify(math.blocks))
+  ok(math.blocks[2].html === 'year' && math.carets?.has('2026'), '…while a four-character digit name is still an anchor (Obsidian mints six)', JSON.stringify(math.blocks))
+  ok(CARET_OK.test('a') && CARET_OK.test('1a2b3c') && CARET_OK.test('2026') && !CARET_OK.test('2') && !CARET_OK.test('-1') && !CARET_OK.test('a_b'),
+    'CARET_OK, the exporter\'s rule, is the importer\'s: it never writes a ^ that would come back as words')
+
+  // A `{#id}` TARGET answers `#^id` too: the export writes `{#id}` where
+  // Obsidian cannot mark the block (a fence inside a toggle) but still spells
+  // its link `[[Page#^id]]`, so the round trip must not drop to the page.
+  const curly = planImport([
+    { path: 'W/A.md', text: '# A\n\n<details>\n<summary>Fold</summary>\n\n``` {#fence-in}\nlet x = 1\n```\n\n</details>\n' },
+    { path: 'W/B.md', text: '# B\n\nsee [[A#^fence-in|the fence]]\n\n![[A#^fence-in]]\n' },
+  ], { rootTitle: 'W' })
+  const ca = curly.pages.find((p) => p.title === 'A')!
+  const cb = curly.pages.find((p) => p.title === 'B')!
+  const fence = ca.blocks.find((b) => b.type === 'code')!
+  ok(fence?.id === 'fence-in' && String(cb.blocks[0].html).includes(`href="#p/${ca.id}/fence-in"`),
+    '[[A#^id]] lands on a block that arrived carrying {#id}', JSON.stringify([fence, cb.blocks[0]]))
+  ok(cb.blocks[1]?.type === 'embed' && cb.blocks[1].block === 'fence-in', '…and ![[A#^id]] embeds it', JSON.stringify(cb.blocks[1]))
+
+  // an alone ^name climbs to the OUTERMOST block by the ids as they are NOW —
+  // after the line above it renamed its own block from a ^name
+  const climb = parseNote('- top item ^toplist\n  - kid\n\n^whole\n', 'C')
+  ok(climb.blocks[0].id === 'toplist' && climb.carets?.get('whole') === climb.blocks[0], 'an alone ^name finds the renamed outer block', JSON.stringify(climb.blocks))
 }
 
 // ---- 7. extract and graft -----------------------------------------------------------
