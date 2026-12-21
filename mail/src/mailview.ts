@@ -590,6 +590,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       tool('forward', t('Forward (f)'), () => actOnFocused('forward')),
     );
     const more = tool('more', t('More'), (b) => openMenu(b, [
+      { label: t('Remind me if no reply (b)'), icon: 'bell', run: () => ctx.commands.run('mail.remind') },
+      { label: t('Reply later (l)'), icon: 'later', run: () => ctx.commands.run('mail.later') },
       { label: t('Export .eml'), icon: 'download', tip: t('Save the message exactly as it was received'), run: () => actOnFocused('export') },
       { label: t('Show source'), icon: 'code', run: () => actOnFocused('source') },
     ]));

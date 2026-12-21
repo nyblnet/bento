@@ -36,7 +36,7 @@
 import { zonedToInstant, instantToWall } from './ical.ts';
 import { dayOfInstant, dowOf, ymd, civilFromDay, dayFromCivil, daysInMonth, addMonths, MIN_MS, HOUR_MS } from './callayout.ts';
 import type { Folder, MailDoc, StoredMessage, PickedTime, CameBack } from './model.ts';
-import { isApart, when, type Thread, type ThreadIndex } from './thread.ts';
+import { isApart, type Thread, type ThreadIndex } from './thread.ts';
 
 /** A time as a person picked it: wall time and zone (model.ts). */
 export type Timed = PickedTime;
@@ -318,9 +318,12 @@ export const backOf = (th: Thread): Back | null => field(th, 'back');
 /** Snoozed and not yet due: out of the inbox. */
 export const snoozedNow = (th: Thread, now: number): boolean => { const s = snoozeOf(th); return !!s && instantOf(s) > now; };
 
-/** Has someone other than the viewer written in the conversation since `since`? */
+/** Has someone other than the viewer written in the conversation since
+ *  `since`? Judged by when a message reached the file (`added`), never by the
+ *  Date its sender wrote: a stranger's clock, or a message dated next year,
+ *  must not end a snooze the moment it is set. */
 export function repliedSince(th: Thread, since: number, mine: IsMine): boolean {
-  return th.items.some((it) => !isApart(it.folder) && !mine(it.msg, it.folder) && (it.msg.added > since || when(it.msg) > since));
+  return th.items.some((it) => !isApart(it.folder) && !mine(it.msg, it.folder) && it.msg.added > since);
 }
 
 /** Where a conversation sorts in the inbox: when it came back, if it did (or

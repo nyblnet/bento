@@ -18689,9 +18689,12 @@ and its mutant rig.
 - **Snoozed is not a folder.** A snoozed conversation stays filed where it is; the inbox list leaves it out until
   its time. "Snoozed" and "Reply later" in the sidebar are lists computed from these fields. A conversation that
   came back (`back`) is shown in the inbox even if none of its mail is filed there (a reminder on mail in Sent),
-  until it is opened or archived.
+  until it is archived (`e`, which then only clears the marker) or moved. Opening it clears the marker only when
+  it has mail in the inbox; one that is there only by its marker keeps it, so it never drops out of the inbox
+  while it is being read.
 - **Coming back.** A snooze ends at its time, or early when someone other than the viewer writes (a message
-  added or dated after `set`). A reminder at its time comes back marked "No reply" if no one else has written,
+  added to the file after `set`; the sender's Date header is not trusted, so mail dated in the future does not end
+  a snooze). A reminder at its time comes back marked "No reply" if no one else has written,
   and ends quietly if someone has. Moving to Trash or Spam ends all of it.
 - **Time passing is not an undo step.** The wake is applied with `Store.settle()`, which changes the document
   and every undo and redo snapshot alike and records no step: ⌘Z still takes back what the person did last, and

@@ -231,6 +231,19 @@ H('someone writing brings a snoozed conversation back early; the viewer writing 
     'a reply that arrived after the snooze was set (even one dated earlier) brings it back now');
 }
 
+H('a message dated in the future is not a reply');
+{
+  // a stranger's clock is wrong, or a sender dates mail next year: it was in the file before the snooze
+  const d = mailbox([msg({ id: 'f', at: NOW + 300 * 24 * HOUR, added: NOW - HOUR })]);
+  setField(d, idsOf(d, 'f'), 'snooze', timed(tomorrow9, NOW));
+  eq(dueWakes(buildThreads(d.folders), NOW + 30 * 1000, mine), [], 'a snooze on mail dated next year does not end the moment it is set');
+  eq(inbox(d, NOW + MIN), [], 'and it stays out of the inbox');
+  const r = mailbox([], [msg({ id: 's', from: ME })]);
+  r.folders[0].messages.push(msg({ id: 'old', from: 'ben@example.com', mid: 'old@x', irt: 's@x', at: NOW + 300 * 24 * HOUR, added: NOW - HOUR }));
+  setField(r, idsOf(r, 's', 'old'), 'remind', timed(tomorrow9, NOW));
+  eq(dueWakes(buildThreads(r.folders), DUE, mine).map((x) => [x.field, x.then]), [['remind', 'back']], 'nor does it cancel a reminder: no one has written since it was set');
+}
+
 H('remind me if no reply');
 {
   // I wrote; it is only in Sent

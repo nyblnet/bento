@@ -210,9 +210,13 @@ export function mountSnooze(o: {
       ctx.toast(t('Archived. Undo with ⌘Z.'));
       return true;
     },
-    /** Opening a conversation that came back: it has been seen, the marker goes. */
+    /** Opening a conversation that came back and has mail in the inbox: it
+     *  has been seen, the marker goes and it stays in the inbox. One that is
+     *  in the inbox only because of its marker (a reminder on mail in Sent, a
+     *  snooze on archived mail) keeps it: opening it to reply must not drop
+     *  it from the inbox while it is being read. It goes with e, or a move. */
     opened(th) {
-      if (backOf(th)) store.settle((doc) => setField(doc, ids(th), 'back', null));
+      if (backOf(th) && th.items.some((it) => it.folder.role === 'inbox')) store.settle((doc) => setField(doc, ids(th), 'back', null));
     },
   };
 }
