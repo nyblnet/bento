@@ -29,6 +29,11 @@ status is the authority. The first published version will say so here.
   first, smallest first, or data order; Top N keeps ties at the cut, and the
   totals are of the items shown. All of these are new optional fields on the
   pivot: an older dash opens the file and shows the plain pivot.
+- **Show a pivot value plain and as a percentage side by side.** ⧉ on a value
+  adds it again with another calculation (Sum of Revenue next to Sum of
+  Revenue as % of grand total), and the header names which is which. A sort
+  or Top N follows the value it ranks by — changing Sum to Max keeps it,
+  removing the value clears it — and a menu picks which value it ranks by.
 
 ## [0.3.0] — unreleased
 

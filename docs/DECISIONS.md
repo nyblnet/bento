@@ -18684,7 +18684,13 @@ Two optional fields on the pivot spec, nothing else: `PivotValue.showAs`
 (`{ mode, base?, baseLevel? }`, Excel's Show Values As) and
 `PivotSpec.fieldOpts`, a map keyed by COLUMN ID (never position) of
 `{ group?: DateLevel[], sort?: { dir, by? }, top?: { n, bottom?, by? } }`,
-where `by` names a value by `{ col, fn }`. Options that are off are spelled by
+where `by` names a value by `{ col, fn, showAs? }` (`showAs` = the referenced
+value's mode; absent = the plain one). Every editor operation that changes or
+removes the referenced value carries `by` with it (a new aggregate re-points
+it; removal clears the sort/Top N); a `by` naming no value is reported as a
+`missing-value` finding and not applied. Values rule 2 is now column +
+function + Show Values As mode, so "Sum of X" and "Sum of X (% of grand
+total)" can sit side by side, as Excel's most common layout does. Options that are off are spelled by
 absence, so switching one off returns the spec byte-identical. An older build
 spreads both through (readPivotSpec) and draws the base pivot. Conventions
 settled: a date-grouped field is one axis level per grouping level, ordered
