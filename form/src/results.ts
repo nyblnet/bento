@@ -22,6 +22,7 @@ import { OTHER_ID, questions, responseList } from './model.ts'
 import type { Answer, FormDoc, Item, MatrixAnswer, Response } from './model.ts'
 import type { ItemSummary, OptionCount, RankMean, RowSummary } from './contract.ts'
 import { cleanAnswer, hasOther, otherText, ratingMax, scaleRange } from './logic.ts'
+import { isMultilingual } from './lang.ts'
 
 /** The fixed rows of the summary. English here (this module is pure); a view
  *  translates them by id. The CSV uses OTHER_LABEL as it is. */
@@ -160,7 +161,16 @@ export const headOf = (item: Item): string =>
 export const optionHead = (item: Item, o: { label: string }): string => `${headOf(item)}: ${o.label}`
 
 /** The columns every export opens with, before the questions'. */
-export const LEAD_HEADS = { response: 'response', submitted: 'submitted', revision: 'revision' } as const
+export const LEAD_HEADS = { response: 'response', submitted: 'submitted', revision: 'revision', language: 'language' } as const
+
+/** Whether the exports carry a `language` column: the form is in several
+ *  languages, or a response says which one it was given in. A form in one
+ *  language exports exactly as before. */
+export const hasLanguageColumn = (doc: FormDoc): boolean =>
+  isMultilingual(doc) || counted(doc).some((r) => typeof r.lang === 'string')
+
+/** The content language a response was given in, as its code, or ''. */
+export const languageOf = (r: Response): string => (typeof r.lang === 'string' ? r.lang : '')
 
 /** Headers made unique, in order: a repeat gains " (2)", " (3)"… An importer
  *  keys columns by name. Shared by the CSV and the bento/dash hand-off. */
@@ -244,6 +254,7 @@ export function toCSV(doc: FormDoc): string {
     { head: LEAD_HEADS.response, cell: (r) => text(String(r.rid)) },
     { head: LEAD_HEADS.submitted, cell: (r) => isoUTC(r.at) },
     { head: LEAD_HEADS.revision, cell: (r) => text(String(r.rev)) },
+    ...(hasLanguageColumn(doc) ? [{ head: LEAD_HEADS.language, cell: (r: Response) => text(languageOf(r)) }] : []),
     ...questions(doc).flatMap(columnsOf),
   ]
   const heads = uniqueHeads(cols.map((c) => c.head)).map(text)

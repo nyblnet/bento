@@ -43,6 +43,12 @@
 //      snapshot and remembered save handle, so a collector opened in the
 //      owner's browser could overwrite either. Answers are sealed to
 //      sealingId(), never straight to `docId`.
+//   8. TRANSLATIONS ARE CONTENT BESIDE THE TEXT, NEVER IN PLACE OF IT.
+//      `languages` names the content languages (the first is the one the
+//      base fields are written in); `tr` on the document, a page or an item
+//      holds the other languages' words, keyed by language and, for options
+//      and rows, by id. They are left out of the revision: answers are keyed
+//      by id, so a translation never changes what a response means.
 
 import type { Envelope } from './contract.ts'
 
@@ -137,6 +143,8 @@ export interface Item {
    *  compared trimmed and case-insensitively; or the number as text). */
   points?: number
   correct?: string[]
+  /** Rule 8: this item's words in other content languages. */
+  tr?: Record<string, ItemTr>
   [extra: string]: unknown
 }
 
@@ -145,6 +153,34 @@ export interface Page {
   title?: string
   items: Item[]
   showIf?: ShowIf
+  /** Rule 8: the page title in other content languages. */
+  tr?: Record<string, PageTr>
+  [extra: string]: unknown
+}
+
+/** An item in one other language. Absent or empty = the base text shows. */
+export interface ItemTr {
+  label?: string
+  help?: string
+  /** option id -> label */
+  options?: Record<string, string>
+  /** matrix row id -> label */
+  rows?: Record<string, string>
+  minLabel?: string
+  maxLabel?: string
+  [extra: string]: unknown
+}
+
+export interface PageTr {
+  title?: string
+  [extra: string]: unknown
+}
+
+export interface DocTr {
+  title?: string
+  description?: string
+  /** settings.confirm */
+  confirm?: string
   [extra: string]: unknown
 }
 
@@ -172,6 +208,9 @@ export interface Response {
   answers: Answers
   /** Marked by the owner as a test; left out of the summary and the export. */
   test?: boolean
+  /** The content language the form was answered in (rule 8), when it had
+   *  several. Says nothing about the answers, which are ids. */
+  lang?: string
   [extra: string]: unknown
 }
 
@@ -225,6 +264,10 @@ export interface FormDoc {
   readonly?: boolean
   template?: boolean
   policy?: string
+  /** Rule 8: the content languages, base first (BCP 47 codes). */
+  languages?: string[]
+  /** Rule 8: the title, description and confirmation in other languages. */
+  tr?: Record<string, DocTr>
   [extra: string]: unknown
 }
 
@@ -243,6 +286,12 @@ export const MAX_RESPONSE_BYTES = 256 * 1024
 /** What one collector file holds: this many envelopes and this much JSON. */
 export const MAX_SEALED = 5000
 export const MAX_SEALED_BYTES = 32 * 1024 * 1024
+/** Content languages a form may name, and translations one object may hold. */
+export const MAX_LANGUAGES = 24
+
+/** A content language code: a BCP 47 shape, short, and never a prototype key. */
+export const isLangCode = (v: unknown): v is string =>
+  typeof v === 'string' && v.length <= 35 && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8}){0,4}$/.test(v)
 
 // ───────────────────────────────────────────────────────────────── ids
 
@@ -399,6 +448,7 @@ export function parseDoc(text: string): ParseResult {
     })
   })
   if (count > MAX_ITEMS) return { ok: false, err: 'shape', detail: 'The form inside this file has too many questions to open.' }
+  repairLanguages(doc, repaired)
 
   if (doc.responses !== undefined && !isObj(doc.responses)) { delete doc.responses; repaired.push('responses') }
   if (doc.collect !== undefined && (!isObj(doc.collect) || typeof doc.collect.pub !== 'string')) {
@@ -429,6 +479,60 @@ export function parseDoc(text: string): ParseResult {
     if (doc.collects !== undefined) { delete doc.collects; repaired.push('collects') }
   }
   return frozen ? { ok: true, doc, repaired, frozen } : { ok: true, doc, repaired }
+}
+
+// ───────────────────────────────────────────────────────────────── languages
+
+const okText = (v: unknown): boolean => typeof v === 'string' && v.length <= MAX_LABEL
+
+/**
+ * Rule 8, on load: `languages` is a list of distinct codes, and every `tr` is
+ * a map of language code to an object whose known fields are bounded text
+ * (options and rows: safe id -> text). Anything else is dropped, entry by
+ * entry, in file order, and reported; unknown fields inside an entry stay.
+ */
+function repairLanguages(doc: FormDoc, repaired: string[]): void {
+  if (doc.languages !== undefined) {
+    const raw = doc.languages
+    const seen = new Set<string>()
+    const kept = Array.isArray(raw)
+      ? raw.filter((c): c is string => {
+        if (!isLangCode(c) || seen.has(c.toLowerCase())) return false
+        seen.add(c.toLowerCase())
+        return true
+      }).slice(0, MAX_LANGUAGES)
+      : []
+    if (!Array.isArray(raw) || kept.length !== raw.length) repaired.push('languages')
+    if (kept.length) doc.languages = kept
+    else delete doc.languages
+  }
+  const map = (holder: Record<string, unknown>, where: string, fields: readonly string[], lists: readonly string[]): void => {
+    if (holder.tr === undefined) return
+    if (!isObj(holder.tr)) { delete holder.tr; repaired.push(`${where}tr`); return }
+    const tr = holder.tr
+    let n = 0
+    for (const code of Object.keys(tr)) {
+      const entry = tr[code]
+      if (!isLangCode(code) || !isObj(entry) || ++n > MAX_LANGUAGES) { delete tr[code]; repaired.push(`${where}tr ${code.slice(0, 40)}`); continue }
+      for (const f of fields) {
+        if (entry[f] !== undefined && !okText(entry[f])) { delete entry[f]; repaired.push(`${where}tr ${code} ${f}`) }
+      }
+      for (const f of lists) {
+        const list = entry[f]
+        if (list === undefined) continue
+        if (!isObj(list)) { delete entry[f]; repaired.push(`${where}tr ${code} ${f}`); continue }
+        let m = 0
+        for (const id of Object.keys(list)) {
+          if (!isSafeId(id) || !okText(list[id]) || ++m > MAX_OPTIONS) { delete list[id]; repaired.push(`${where}tr ${code} ${f} ${id.slice(0, 64)}`) }
+        }
+      }
+    }
+  }
+  map(doc as Record<string, unknown>, '', ['title', 'description', 'confirm'], [])
+  doc.pages.forEach((page, pi) => {
+    map(page, `page ${pi + 1}: `, ['title'], [])
+    page.items.forEach((item, ii) => map(item, `page ${pi + 1} item ${ii + 1}: `, ['label', 'help', 'minLabel', 'maxLabel'], ['options', 'rows']))
+  })
 }
 
 // ───────────────────────────────────────────────────────────────── copies
@@ -507,12 +611,16 @@ const canonical = (v: unknown): string => {
 
 /** What the revision covers: the questions as BOTH copies hold them. The
  *  answer key is left out even when it travels, so turning feedback on or off
- *  does not orphan responses. */
+ *  does not orphan responses. Translations are left out too (rule 8): a
+ *  response given in any language answers the same ids. */
 export function revisionText(doc: FormDoc): string {
-  const pages = doc.pages.map((p) => ({
-    ...p,
-    items: p.items.map((i) => { const { correct: _c, points: _p, ...rest } = i; return rest }),
-  }))
+  const pages = doc.pages.map((p) => {
+    const { tr: _t, ...page } = p
+    return {
+      ...page,
+      items: p.items.map((i) => { const { correct: _c, points: _p, tr: _tr, ...rest } = i; return rest }),
+    }
+  })
   return canonical({ format: FORMAT, pages })
 }
 
@@ -665,7 +773,7 @@ export function readAnswer(v: unknown): Answer | undefined {
  */
 export function readResponse(doc: FormDoc, payload: unknown): Response | null {
   if (!isObj(payload)) return null
-  const { rid, at, rev, answers } = payload
+  const { rid, at, rev, answers, lang } = payload
   if (!isSafeId(rid) || typeof at !== 'number' || !Number.isFinite(at) || typeof rev !== 'string' || rev.length > 64) return null
   if (!isObj(answers)) return null
   const known = new Set<string>()
@@ -688,7 +796,8 @@ export function readResponse(doc: FormDoc, payload: unknown): Response | null {
     const a = readAnswer(v)
     if (a !== undefined) clean[k] = a
   }
-  return { rid, at, rev, answers: clean }
+  // the language it was answered in: kept only as a well-formed code
+  return isLangCode(lang) ? { rid, at, rev, answers: clean, lang } : { rid, at, rev, answers: clean }
 }
 
 /** Put a response into the owner file. The same `rid` again replaces the

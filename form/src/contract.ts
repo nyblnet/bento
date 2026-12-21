@@ -10,6 +10,7 @@
 //   results.ts      summaries and CSV                        (pure)
 //   collectorfile.ts  the envelopes inside a collector file  (pure)
 //   dashdoc.ts      the responses as a bento/dash document   (pure)
+//   lang.ts         content languages: pick, resolve, edit   (pure)
 //   fill.ts         fill mode: the form people answer        (DOM)
 //   builder.ts      the owner's editor                       (DOM)
 //   resultsview.ts  the owner's results                      (DOM)
@@ -108,6 +109,9 @@ export interface SealedPayload {
   at: number
   rev: string
   answers: Answers
+  /** the content language it was answered in, when the form has several
+   *  (model.ts rule 8); older builds leave it out, and older readers drop it */
+  lang?: string
 }
 
 export const RESPONSE_FILE_EXT = '.bento-response'

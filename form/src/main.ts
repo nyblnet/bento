@@ -53,6 +53,8 @@ import { mountFill } from './fill.ts'
 import { mountBuilder } from './builder.ts'
 import { mountResults } from './resultsview.ts'
 import { passwordGate, passwordFeature } from './password.ts'
+import { contentPicker, type ContentPicker } from './langpicker.ts'
+import { openTranslate } from './translate.ts'
 
 // Baked from package.json by the build (vite `define`). Read here rather than
 // from the kernel's update module, which this slice deliberately leaves out.
@@ -217,7 +219,7 @@ function refuse(detail: string): void {
  * Preview alike. `doc` is the document being answered: the revision and the
  * seal are bound to exactly what the respondent was shown.
  */
-function fillOpts(doc: FormDoc, preview: boolean): FillOpts {
+function fillOpts(doc: FormDoc, preview: boolean, content?: ContentPicker | null): FillOpts {
   const draftKey = `bento-form-draft-${doc.docId}`
   return {
     doc,
@@ -227,7 +229,7 @@ function fillOpts(doc: FormDoc, preview: boolean): FillOpts {
       if (!pub) throw new Error('This form has no collection key.')
       const rev = await formRev(doc)
       const rid = uid('r')
-      const payload: SealedPayload = { rid, at: Date.now(), rev, answers }
+      const payload: SealedPayload = { rid, at: Date.now(), rev, answers, ...(content ? { lang: content.current() } : {}) }
       const envelope = await seal(payload, { docId: sealingId(doc), pub })
       // Only a practice quiz grades itself: otherwise the key is not in this copy.
       const s = keyTravels(doc) ? scoreAnswers(doc, answers) : null
@@ -268,6 +270,16 @@ function paintLanguages(lang: HTMLSelectElement): void {
   }
 }
 
+/** The header's language select changed: the form's own languages when it
+ *  has several (langpicker.ts), else the chrome's. Returns whether to redraw. */
+function pickLanguage(lang: HTMLSelectElement, content: ContentPicker | null): boolean {
+  if (content) return content.choose(lang.value)
+  if (lang.value === locale()) return false
+  setLocale(lang.value)
+  applyDirection()
+  return true
+}
+
 /** Run a submit with the language picker off: a redraw while a response is
  *  being sealed would put the answers back, to be sent in a second time. */
 async function holdingLanguage<T>(lang: HTMLSelectElement, run: () => Promise<T>): Promise<T> {
@@ -304,9 +316,10 @@ function bootFill(doc: FormDoc, frozen?: 'version'): void {
   const main = h('main', 'fm-fillmain')
   page.append(head, notices, main)
   app.replaceChildren(page)
-  document.title = doc.title || 'bento/form'
+  const content = contentPicker(doc)
+  document.title = content?.view().title || doc.title || 'bento/form'
 
-  const base = fillOpts(doc, false)
+  const base = fillOpts(doc, false, content)
   /** the response sealed in this window, kept so that a change of language on
    *  the page that hands it back does not lose it */
   let sealed: Submitted | null = null
@@ -319,7 +332,8 @@ function bootFill(doc: FormDoc, frozen?: 'version'): void {
   /** Everything this page says in the reader's language. Runs at boot and
    *  again whenever the language changes. */
   const paint = (): void => {
-    paintLanguages(lang)
+    if (content) content.paint(lang)
+    else paintLanguages(lang)
     notices.replaceChildren()
     if (frozen) notice(notices, t('This form was made with a newer version of bento/form. Some questions may not appear here; ask its sender which version to use.'))
     // Fill mode keeps its answers across the remount by its own draft seam:
@@ -327,12 +341,12 @@ function bootFill(doc: FormDoc, frozen?: 'version'): void {
     // sealed is handed back as it was; sealing it twice would make two.
     const done = sealed && main.querySelector('.fm-fill-done') ? sealed : null
     unmount?.()
-    unmount = mountFill(main, done ? { ...opts, resume: done } : opts)
+    const shown = content ? { ...opts, doc: content.view() } : opts
+    unmount = mountFill(main, done ? { ...shown, resume: done } : shown)
   }
   lang.onchange = () => {
-    if (lang.value === locale()) return
-    setLocale(lang.value)
-    applyDirection()
+    if (!pickLanguage(lang, content)) return
+    if (content) document.title = content.view().title || 'bento/form'
     paint()
     lang.focus()
   }
@@ -673,7 +687,9 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
     if (!(await exclusive(fileHolds))) { dirty = true; paint() }
   }
 
-  const base = fillOpts(doc, false)
+  const content = contentPicker(doc)
+  if (content) document.title = content.view().title || document.title
+  const base = fillOpts(doc, false, content)
   // NOTHING A PERSON TYPED IS EVER STORED UNSEALED. A change of language draws
   // the form again, and what was typed crosses that redraw in `held`: taken
   // only while `redrawing`, emptied by the mount that follows. A copy kept any
@@ -716,7 +732,8 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
   let unmount: Unmount | null = null
   /** Everything this page says in the reader's language, as in bootFill. */
   const draw = (): void => {
-    paintLanguages(lang)
+    if (content) content.paint(lang)
+    else paintLanguages(lang)
     relabel(saveBtn, t('Save'))
     relabel(handBtn, t('Save responses…'))
     handBtn.title = t('Save the sealed responses as a file for the form\'s owner')
@@ -727,13 +744,12 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
     paint()
     redrawing = true
     try { unmount?.() } finally { redrawing = false }
-    unmount = mountFill(main, current ? { ...opts, resume: current } : opts)
+    const shown = content ? { ...opts, doc: content.view() } : opts
+    unmount = mountFill(main, current ? { ...shown, resume: current } : shown)
     held = null
   }
   lang.onchange = () => {
-    if (lang.value === locale()) return
-    setLocale(lang.value)
-    applyDirection()
+    if (!pickLanguage(lang, content)) return
     draw()
     lang.focus()
   }
@@ -1212,6 +1228,7 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
       hint: t('One device, many people: it cannot read what it collects'), off: locked && !store.doc.collect?.pub,
     })
     menu.item(t('Duplicate as new form…'), () => { void duplicate() }, { hint: t('The same questions, a new identity, no answers') })
+    menu.item(t('Translate…'), () => openTranslate({ store, status }), { hint: t('The form in other languages, for people to answer in theirs') })
     menu.separator()
     password.menuItems(menu)
     menu.separator()

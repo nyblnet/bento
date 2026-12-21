@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+//
+// The language choice in a form copy's header, for a form written in several
+// languages (model.ts rule 8, lang.ts). The header's select then lists the
+// FORM's languages, each named in itself, instead of the chrome's; choosing
+// one changes the questions and, where bento/form has a catalog for it, the
+// buttons and messages too.
+//
+// The first choice is the reader's: one they made before for this form (kept
+// in this browser, never in the file), else the best match of the browser's
+// languages, else the form's base language.
+
+import { lsGet, lsSet } from '../../kernel/src/storage.ts'
+import { t, locale, setLocale, localeChoices, applyDirection } from './i18n.ts'
+import { bestLanguage, chromeLocaleFor, contentLanguages, isMultilingual, languageName, localize } from './lang.ts'
+import type { FormDoc } from './model.ts'
+
+export interface ContentPicker {
+  /** the content language showing */
+  current(): string
+  /** the form as the reader of that language sees it */
+  view(): FormDoc
+  /** list the form's languages in the select */
+  paint(select: HTMLSelectElement): void
+  /** switch to `code`; returns false when it is already showing */
+  choose(code: string): boolean
+}
+
+/** A picker for this form, or null when it is in one language. */
+export function contentPicker(doc: FormDoc): ContentPicker | null {
+  if (!isMultilingual(doc)) return null
+  const langs = contentLanguages(doc)
+  const key = `bento-form-lang-${doc.docId}`
+  const saved = lsGet(key)
+  let current = saved && langs.includes(saved) ? saved : bestLanguage(langs, navigator.languages ?? [navigator.language])
+  let shown: FormDoc | null = null
+  return {
+    current: () => current,
+    view: () => (shown ??= localize(doc, current)),
+    paint(select) {
+      select.title = t('Language')
+      select.setAttribute('aria-label', t('Language'))
+      select.replaceChildren()
+      for (const code of langs) {
+        const o = document.createElement('option')
+        o.textContent = languageName(code)
+        o.value = code
+        o.lang = code
+        o.selected = code === current
+        select.append(o)
+      }
+    },
+    choose(code) {
+      if (code === current || !langs.includes(code)) return false
+      current = code
+      shown = null
+      lsSet(key, code)
+      const chrome = chromeLocaleFor(code, localeChoices().map((c) => c.code))
+      if (chrome && chrome !== locale()) {
+        setLocale(chrome)
+        applyDirection()
+      }
+      return true
+    },
+  }
+}

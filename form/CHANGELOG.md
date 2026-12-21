@@ -15,6 +15,20 @@ from every earlier version, and unknown fields are preserved. Versions follow
 
 bento/form has not been released yet.
 
+- **Forms in several languages.** ⋯ → "Translate…" opens a side-by-side grid:
+  the base text of every string the form shows (title, description, page
+  titles, questions, help, options, matrix rows, scale ends, confirmation)
+  with its translation beside it, a count of what is still to do per language,
+  and "Copy for translation" / "Paste translation…" as JSON for a translator
+  or an AI. A form copy's header then lists the form's own languages, each
+  named in itself; it opens in the reader's browser language when the form
+  has it, and switching changes the questions and, where bento/form has a
+  catalog, the buttons too. A string not yet translated shows its original.
+  Answers are still keyed by id, so responses in every language are counted
+  together; each records its language, shown in Results and as a `language`
+  column in the CSV and the bento/dash hand-off. Format: `languages` and `tr`
+  (additive; left out of the revision).
+
 - **Responses as a bento/dash workbook.** The owner file's menu gains "Copy
   responses for bento/dash" and "Save responses as a bento/dash data file…":
   the counted responses as one dataset with typed columns (numbers, dates,

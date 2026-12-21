@@ -43,7 +43,7 @@
 import { newDocId, questions } from './model.ts'
 import type { FormDoc, Item, Option, Response } from './model.ts'
 import { isRealDate } from './logic.ts'
-import { LEAD_HEADS, answerOf, counted, headOf, isoUTC, optionHead, uniqueHeads } from './results.ts'
+import { LEAD_HEADS, answerOf, counted, hasLanguageColumn, headOf, isoUTC, languageOf, optionHead, uniqueHeads } from './results.ts'
 
 const DASH_FORMAT = 'bento/dash'
 const DASH_VERSION = 1
@@ -156,6 +156,7 @@ export function toDashDoc(doc: FormDoc): object {
     { head: LEAD_HEADS.submitted, type: 'date', cell: (r) => dateUTC(r.at) },
     { head: `${LEAD_HEADS.submitted} (UTC)`, type: 'text', cell: (r) => isoUTC(r.at) || null },
     { head: LEAD_HEADS.revision, type: 'text', cell: (r) => String(r.rev) },
+    ...(hasLanguageColumn(doc) ? [{ head: LEAD_HEADS.language, type: 'text' as const, cell: (r: Response) => languageOf(r) || null }] : []),
     ...questions(doc).flatMap(draftsOf),
   ]
   const names = uniqueHeads(drafts.map((d) => d.head))

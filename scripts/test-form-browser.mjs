@@ -46,6 +46,13 @@
 //      nothing; and the moment the lock and the wait's timer meet, a permission
 //      prompt, a closed window and a browser with no locks.
 //  10. (with --collector) the language picker is off while a response is being sealed.
+//  12. a form in several CONTENT languages: a form copy opened by a German
+//      browser shows the German questions and options, the header's picker
+//      lists the form's languages and switching to English switches both the
+//      content and the chrome; a German and an English response import and
+//      summarise together, with a language column; the owner's Translate
+//      view is opened and a label translated by keyboard alone, and at
+//      390x844 it is one column with no sideways scroll.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -82,8 +89,8 @@ try {
   /** A browser profile of its own (its own localStorage), under the same
    *  guards. `lang` is the reader's stored language choice, set before any
    *  page script runs: 'bento-lang' is the key kernel/src/i18n.ts reads. */
-  const newContext = async (lang) => {
-    const c = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+  const newContext = async (lang, opts = {}) => {
+    const c = await browser.newContext({ viewport: { width: 1280, height: 900 }, ...opts })
     c.on('request', (r) => requests.push(r.url()))
     await c.route(/^https?:/, (r) => r.abort())
     await c.routeWebSocket(/.*/, (ws) => { sockets.push(ws.url()); ws.close() })
@@ -1195,6 +1202,169 @@ try {
   ok(deSave.lang === 'de' && typeof deCopy.html === 'string' && tags(deCopy.html) === shellTags && !/\sdir=/.test(tags(deCopy.html))
     && langKeys.length === 0,
   `a form copy saved from a German window carries no lang or dir change and no locale (window lang "${deSave.lang}"; saved ${tags(deCopy.html)}; shell ${shellTags}; language keys in the document ${JSON.stringify(langKeys)})`)
+
+  // ---- 12. a form in several content languages
+  {
+    const SHOTS = process.env.FORM_SHOTS || ''
+    const ML = {
+      format: 'bento/form', version: 1, docId: '00000000-0000-4000-8000-0000000011a6', title: 'Team lunch',
+      description: 'Tell us what you like.',
+      languages: ['en', 'de'],
+      tr: { de: { title: 'Teamessen', description: 'Sagen Sie uns, was Sie mögen.' } },
+      pages: [{ id: 'p1', items: [
+        { id: 'q-col', type: 'choice', label: 'Favourite colour', required: true,
+          options: [{ id: 'red', label: 'Red' }, { id: 'blue', label: 'Blue' }],
+          tr: { de: { label: 'Lieblingsfarbe', options: { red: 'Rot', blue: 'Blau' } } } },
+        { id: 'q-why', type: 'text', label: 'Why?', tr: { de: {} } },
+      ] }],
+    }
+    const loaded = await owner.evaluate((d) => window.bento.loadDoc({ ...d, collect: { ...window.bento.doc.collect } }), ML)
+    ok(loaded === true, 'the owner file takes a form in English and German')
+    const mlFile = join(tmp, 'team-lunch.bento.html')
+    writeFileSync(mlFile, await owner.evaluate(() => window.bento.serializeCopy()))
+    const mlUrl = pathToFileURL(mlFile).href
+    const seen = (page) => page.evaluate(() => ({
+      title: document.querySelector('.fm-fill-title')?.textContent ?? '',
+      label: document.querySelector('[data-item="q-col"] .fm-fill-label')?.textContent ?? '',
+      opts: [...document.querySelectorAll('[data-item="q-col"] .fm-fill-opt')].map((l) => l.textContent.trim()).join('|'),
+      why: document.querySelector('[data-item="q-why"] .fm-fill-label')?.textContent ?? '',
+      picker: [...document.querySelectorAll('.fm-lang option')].map((o) => `${o.value}=${o.textContent}${o.selected ? '*' : ''}`).join('|'),
+      submit: document.querySelector('[data-fill] button[type="submit"]')?.textContent ?? '',
+      lang: document.documentElement.lang,
+    }))
+    // by position, not by its words: on a build without content languages the
+    // words differ, and the rows above, not a stuck click, should say so
+    const submitCode = async (page, nth) => {
+      await page.locator('[data-item="q-col"] .fm-fill-opt').nth(nth).click({ timeout: 3000 }).catch(() => {})
+      await page.locator('[data-fill] button[type="submit"]').click()
+      await page.waitForSelector('[data-response-code]', { state: 'attached', timeout: 5000 }).catch(() => {})
+      return page.evaluate(() => document.querySelector('[data-response-code]')?.value ?? '')
+    }
+
+    // a German browser, no language ever chosen
+    const deCtx = await newContext('', { locale: 'de-DE' })
+    const deP = await openIn(deCtx, mlUrl, 'multilingual (de browser)')
+    const de1 = await seen(deP)
+    ok(de1.title === 'Teamessen' && de1.label.startsWith('Lieblingsfarbe') && de1.opts === 'Rot|Blau' && de1.why.startsWith('Why?'),
+      `a German browser sees the German title, question and options, and an untranslated question falls back to English (${JSON.stringify(de1)})`)
+    ok(de1.picker === 'en=English|de=Deutsch*' && de1.lang === 'de' && de1.submit === 'Absenden',
+      `the header lists the form's languages, each in itself, German chosen, and the chrome is German (${JSON.stringify(de1)})`)
+    // switch to English in the header: the questions AND the chrome follow
+    await deP.locator('.fm-lang').selectOption('en')
+    const en1 = await seen(deP)
+    ok(en1.title === 'Team lunch' && en1.label.startsWith('Favourite colour') && en1.opts === 'Red|Blue' && en1.submit === 'Submit' && en1.lang === 'en' && en1.picker.endsWith('de=Deutsch'),
+      `choosing English in the header switches the content and the chrome (${JSON.stringify(en1)})`)
+    // the choice is remembered for this form in this browser
+    await deP.reload()
+    await deP.waitForFunction(() => window.bento?.doc)
+    ok((await seen(deP)).label.startsWith('Favourite colour'), 'and is still English after a reload')
+    // keyboard only: the picker is reached and changed with the keys
+    await deP.locator('.fm-lang').focus()
+    await deP.keyboard.press('ArrowDown')
+    await deP.waitForFunction(() => document.querySelector('[data-item="q-col"] .fm-fill-label')?.textContent?.startsWith('Lieblingsfarbe'), null, { timeout: 3000 }).catch(() => {})
+    const kb = await seen(deP)
+    ok(kb.label.startsWith('Lieblingsfarbe') && await deP.evaluate(() => document.activeElement?.classList.contains('fm-lang')), `the language is changed from the keyboard, and focus stays on the picker (${kb.label})`)
+    const deCode = await submitCode(deP, 1)
+
+    // an English reader answers too
+    const enCtx = await newContext('', { locale: 'en-GB' })
+    const enP = await openIn(enCtx, mlUrl, 'multilingual (en browser)')
+    ok((await seen(enP)).label.startsWith('Favourite colour'), 'an English browser sees the base text')
+    const enCode = await submitCode(enP, 1)
+    ok(deCode.length > 40 && enCode.length > 40, 'both readers get a response code')
+    const got = await owner.evaluate((c) => window.bento.importResponses(c), [deCode, enCode])
+    const csv = (await owner.evaluate(() => window.bento.toCSV())).split(/\r?\n/).filter(Boolean)
+    ok(got.added === 2 && got.rejected === 0, `the owner imports the German and the English response (${JSON.stringify(got)})`)
+    ok(csv[0].startsWith('response,submitted,revision,language,Favourite colour,') && csv.slice(1).map((l) => l.split(',').slice(3, 5).join(':')).filter((x) => x !== ':').sort().join(' ') === 'de:Blue en:Blue',
+      `they merge by id: one column, the English label, and a language column, blank for the responses that came before (${JSON.stringify(csv)})`)
+    await owner.locator('[data-tab="results"]').click()
+    await owner.waitForSelector('.fm-res-langs', { timeout: 2000 }).catch(() => {})
+    const summary = await owner.evaluate(() => ({
+      langs: document.querySelector('.fm-res-langs')?.textContent ?? '',
+      text: document.querySelector('[data-results]')?.textContent ?? '',
+    }))
+    ok(/German: 1/.test(summary.langs) && /English: 1/.test(summary.langs), `the summary says which languages the answers came in (${summary.langs})`)
+
+    // the Translate view, by keyboard alone
+    await owner.locator('[data-tab="build"]').click()
+    const trigger = owner.locator('.fm-bar [aria-haspopup="menu"]')
+    await trigger.focus()
+    await owner.keyboard.press('Enter')
+    let found = false
+    for (let i = 0; i < 30 && !found; i++) {
+      await owner.keyboard.press('ArrowDown')
+      found = await owner.evaluate(() => (document.activeElement?.textContent ?? '').startsWith('Translate…'))
+    }
+    await owner.keyboard.press('Enter')
+    await owner.waitForSelector('.fm-tr-card', { timeout: 3000 }).catch(() => {})
+    const opened = await owner.evaluate(() => ({
+      open: !!document.querySelector('.fm-tr-card[role="dialog"]'),
+      into: document.querySelector('[data-k="into"]')?.value ?? '',
+      progress: document.querySelector('.fm-tr-progress')?.textContent ?? '',
+      rows: document.querySelectorAll('.fm-tr-grid [role="listitem"]').length,
+      dirs: [...document.querySelectorAll('.fm-tr-input')].every((i) => i.dir === 'auto' && i.lang === 'de'),
+    }))
+    ok(found && opened.open && opened.into === 'de' && opened.progress === '5 of 6 translated' && opened.rows === 6 && opened.dirs,
+      `Translate… opens from the menu by keyboard: German, 5 of 6 strings translated, every string a row, inputs lang=de dir=auto (${JSON.stringify(opened)})`)
+    // focus starts on the one string still to translate; Tab goes round the
+    // view (a focus trap) and comes back to it
+    const startsOn = await owner.evaluate(() => document.activeElement?.dataset?.k ?? '')
+    let tabs = 0
+    let reached = false
+    for (; tabs < 40 && !reached; tabs++) {
+      await owner.keyboard.press('Tab')
+      reached = await owner.evaluate(() => document.activeElement?.dataset?.k === 'item:q-why:label')
+    }
+    ok(startsOn === 'item:q-why:label' && reached && tabs > 5, `the view opens on the first untranslated string, and Tab walks every control and comes back to it (${startsOn}, ${tabs} tabs)`)
+    await owner.keyboard.type('Warum?')
+    const typed = await owner.evaluate(() => ({
+      tr: window.bento.doc.pages[0].items[1].tr?.de?.label,
+      progress: document.querySelector('.fm-tr-progress')?.textContent ?? '',
+      todo: document.querySelectorAll('.fm-tr-todo').length,
+    }))
+    ok(reached && typed.tr === 'Warum?' && typed.progress === '6 of 6 translated' && typed.todo === 0,
+      `a label is translated by Tab and typing: the document holds it and the progress counts it (${JSON.stringify(typed)})`)
+    await owner.keyboard.press('Escape')
+    ok(await owner.locator('.fm-tr-card').count() === 0, 'Escape closes the view')
+    // the translation reaches the next form copy
+    writeFileSync(mlFile, await owner.evaluate(() => window.bento.serializeCopy()))
+    const deP2 = await openIn(await newContext('', { locale: 'de-DE' }), mlUrl, 'multilingual again (de)')
+    ok((await seen(deP2)).why.startsWith('Warum?'), 'and the next form copy shows it to a German reader')
+
+    // a phone: the view is one column and nothing scrolls sideways
+    const phone = await newContext('en', { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true })
+    const po = await openIn(phone, SHELL, 'owner (phone)')
+    await po.waitForFunction(() => !!window.bento.doc.collect?.priv, null, { timeout: 5000 }).catch(() => {})
+    await po.evaluate((d) => window.bento.loadDoc({ ...d, collect: { ...window.bento.doc.collect } }), ML)
+    await po.locator('.fm-bar [aria-haspopup="menu"]').click()
+    await po.locator('.bkm-item', { hasText: 'Translate…' }).click({ timeout: 3000 }).catch(() => {})
+    await po.waitForSelector('.fm-tr-card', { timeout: 3000 }).catch(() => {})
+    const geo = await po.evaluate(() => {
+      const card = document.querySelector('.fm-tr-card')
+      const row = [...document.querySelectorAll('.fm-tr-grid [role="listitem"]')][1]
+      if (!card || !row) return { open: false }
+      const src = row.querySelector('.fm-tr-src').getBoundingClientRect()
+      const inp = row.querySelector('.fm-tr-input').getBoundingClientRect()
+      return {
+        cardW: card.getBoundingClientRect().width, sideways: card.scrollWidth - card.clientWidth, page: document.documentElement.scrollWidth,
+        stacked: inp.top >= src.bottom - 1, inputH: inp.height, inputW: inp.width,
+      }
+    })
+    ok(geo.cardW <= 390 && geo.sideways <= 0 && geo.page <= 390 && geo.stacked && geo.inputH >= 44 && geo.inputW > 300,
+      `at 390x844 the Translate view is one column, inputs full width and 44px tall, no sideways scroll (${JSON.stringify(geo)})`)
+    if (SHOTS) await po.screenshot({ path: join(SHOTS, 'languages-translate-phone.png') })
+    const pf = await openIn(await newContext('', { locale: 'de-DE', viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 }), mlUrl, 'multilingual (phone)')
+    const pfGeo = await pf.evaluate(() => ({ page: document.documentElement.scrollWidth, lang: document.querySelector('.fm-lang').getBoundingClientRect().height }))
+    ok(pfGeo.page <= 390, `the form copy with its language picker fits a phone (${JSON.stringify(pfGeo)})`)
+    if (SHOTS && geo.cardW) {
+      await pf.screenshot({ path: join(SHOTS, 'languages-fill-phone.png') })
+      await owner.locator('.fm-bar [aria-haspopup="menu"]').click()
+      await owner.locator('.bkm-item', { hasText: 'Translate…' }).click()
+      await owner.waitForSelector('.fm-tr-card')
+      await owner.screenshot({ path: join(SHOTS, 'languages-translate-desktop.png') })
+      await owner.keyboard.press('Escape')
+    }
+  }
 
   // ---- and through all of it
   ok(errors.length === 0, `no page or console error in any window (${JSON.stringify(errors)})`)

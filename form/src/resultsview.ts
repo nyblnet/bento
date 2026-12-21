@@ -16,9 +16,10 @@
 //      a delete asks first.
 //   4. NEVER COLOUR ALONE: every bar carries its count and its share as text.
 
-import { t } from './i18n.ts'
+import { t, locale } from './i18n.ts'
 import { OPTION_TYPES, OTHER_ID, formRev, optionLabel, questions, responseList, type Item, type Response } from './model.ts'
-import { counted, summarize } from './results.ts'
+import { counted, hasLanguageColumn, languageOf, summarize } from './results.ts'
+import { languageName } from './lang.ts'
 import { MAX_COLLECTOR_FILE_CHARS } from './collectorfile.ts'
 import { cleanAnswer, otherText } from './logic.ts'
 import type { ImportReport, ItemSummary, OptionCount, ResultsOpts, Unmount } from './contract.ts'
@@ -402,6 +403,14 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
         out.push(h('p', 'fm-res-score', t('Average score: {got} of {max}', { got: fmt(got), max: fmt(max) })))
       }
     }
+    // a form in several languages: which ones its answers came in (they are
+    // counted together below, since answers are ids)
+    if (hasLanguageColumn(doc)) {
+      const by = new Map<string, number>()
+      for (const r of rs) { const l = languageOf(r); by.set(l, (by.get(l) ?? 0) + 1) }
+      const parts = [...by].sort((a, b) => b[1] - a[1]).map(([l, n]) => `${l ? languageName(l, locale()) : t('Not recorded')}: ${n}`)
+      out.push(h('p', 'fm-res-dim fm-res-langs', t('Answered in: {list}', { list: parts.join(' · ') })))
+    }
     for (const s of summarize(doc)) out.push(summarySection(s))
     return out
   }
@@ -426,6 +435,8 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
       headRow.append(th)
     }
     col(t('Submitted'))
+    const langCol = hasLanguageColumn(doc)
+    if (langCol) col(t('Language'))
     qs.forEach((q, i) => col(q.label.trim() || t('Question {n}', { n: i + 1 }), true))
     if (scores.size) col(t('Score'))
     col(t('Test'))
@@ -441,6 +452,7 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
       const th = h('th', undefined, when)
       th.scope = 'row'
       tr.append(th)
+      if (langCol) { const l = languageOf(r); tr.append(h('td', 'fm-res-lang', l ? languageName(l, locale()) : '')) }
       for (const q of qs) {
         const td = h('td', undefined, answerText(q, r))
         td.dir = 'auto'
