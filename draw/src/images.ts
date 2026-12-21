@@ -272,8 +272,27 @@ export function cleanAssets(doc: WithAssets, repaired: string[]): void {
   if (doc.assets === undefined) return
   if (!isAssets(doc.assets)) { delete doc.assets; repaired.push('assets'); return }
   for (const [k, v] of Object.entries(doc.assets)) {
-    if (typeof v !== 'string') { delete doc.assets[k]; repaired.push(`asset ${k.slice(0, 80)}`) }
+    if (typeof v !== 'string' || !decodable(v)) { delete doc.assets[k]; repaired.push(`asset ${k.slice(0, 80)}`) }
   }
+}
+
+/**
+ * A `data:` value that cannot be decoded is damage, never a later build's
+ * value: no build can read it. It is removed, because the sync session hands
+ * every `data:` asset to the kernel's blob offload, which decodes it (atob, or
+ * decodeURIComponent for a plain one) and would throw on it. Any other string
+ * is left alone.
+ */
+function decodable(v: string): boolean {
+  if (!v.startsWith('data:')) return true
+  const m = /^data:[^;,]*(;base64)?,/.exec(v)
+  if (!m) return false
+  const body = v.slice(m[0].length)
+  try {
+    if (m[1]) atob(body)
+    else decodeURIComponent(body)
+    return true
+  } catch { return false }
 }
 
 export function cleanImageItem(it: { kind: string; src?: unknown }, where: string, repaired: string[]): void {

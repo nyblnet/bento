@@ -179,6 +179,10 @@ H('3. the file')
     ok(r.doc.assets![KEY] === png && r.doc.assets!['font-later'] === 'kept by a later build' && r.doc.assets!['sha256-bad'] === 'data:text/html,x' && !('bad' in r.doc.assets!),
       'an assets entry this build would not draw is kept (a later build may own it); one that is not a string is not')
   }
+  const r4 = parseDoc(baseDoc([], { 'sha256-b64': 'data:image/png;base64,@@not base64@@', 'sha256-pct': 'data:text/plain,100%', 'sha256-nocomma': 'data:image/png', [KEY]: png, 'sha256-plain': 'data:text/plain,a%20b' }))
+  ok(r4.ok && !('sha256-b64' in r4.doc.assets!) && !('sha256-pct' in r4.doc.assets!) && !('sha256-nocomma' in r4.doc.assets!) &&
+    r4.doc.assets![KEY] === png && r4.doc.assets!['sha256-plain'] === 'data:text/plain,a%20b' && r4.repaired.includes('asset sha256-b64'),
+    'a data: asset that cannot be decoded (bad base64, a stray %, no comma) is removed and reported; a decodable one is kept')
   const r2 = parseDoc(baseDoc([], 'not a map'))
   const r3 = parseDoc(baseDoc([], [png]))
   ok(r2.ok && !('assets' in r2.doc) && r2.repaired.includes('assets') && r3.ok && !('assets' in r3.doc), 'an assets value that is not a map is removed, and reported')
