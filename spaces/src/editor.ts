@@ -3744,7 +3744,9 @@ export class Editor {
       if (was && s.page?.blocks.some((x) => x.id === was)) this.focusBlock(was)
       return
     }
-    if (e.key === 'Escape' && this.reading && !this.sealed && !this.overlay && !document.querySelector('.bkm-open')) { e.preventDefault(); this.toggleReading(false); return }
+    // …unless the Esc is the find bar's own: that one closes the bar, and the
+    // reader stays reading (one key, one thing undone)
+    if (e.key === 'Escape' && this.reading && !this.sealed && !this.overlay && !document.querySelector('.bkm-open') && !(e.target as Element | null)?.closest?.('.sp-findbar')) { e.preventDefault(); this.toggleReading(false); return }
     if (this.overlay) return // the overlay owns the keyboard while it is open
 
     // A TABLE CELL IS NOT A BLOCK HOST, so the block keymap below does not
@@ -6069,7 +6071,7 @@ export class Editor {
     q.setAttribute('aria-label', t('Find'))
 
     const rep = document.createElement('input')
-    rep.className = 'sp-find'
+    rep.className = 'sp-find sp-findrep'
     rep.placeholder = t('Replace with…')
     rep.setAttribute('aria-label', t('Replace with'))
 
@@ -6137,7 +6139,8 @@ export class Editor {
 
     const replaceAll = () => {
       const needle = q.value
-      if (!needle || !hits.length) return
+      // reading view changes nothing; its stylesheet hides the replace pair
+      if (this.reading || !needle || !hits.length) return
       if (!confirm(t('Replace {n} occurrence(s) across the whole space?', { n: hits.length }))) return
       // ONE commit for the whole sweep: a replace-all a user has to undo forty
       // times is not undoable in any sense they care about
@@ -6154,6 +6157,9 @@ export class Editor {
       this.status(t('Replaced'))
     }
 
+    const repAll = mk('replace', t('Replace all'), replaceAll)
+    repAll.classList.add('sp-findrep')
+
     q.addEventListener('input', scan)
     q.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); jump(e.shiftKey ? -1 : 1) }
@@ -6163,7 +6169,7 @@ export class Editor {
 
     bar.append(q, mk('arrowUp', t('Previous (⇧⏎)'), () => jump(-1)),
       mk('arrowDown', t('Next (⏎)'), () => jump(1)), count,
-      rep, mk('replace', t('Replace all'), replaceAll),
+      rep, repAll,
       mk('close', t('Close'), () => bar.remove()))
     this.root.append(bar)
     q.focus()

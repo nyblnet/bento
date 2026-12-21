@@ -385,10 +385,16 @@ console.log('\ninline formatting\n')
 console.log('\nreading view\n')
 {
   const { ids, pageId } = await fresh('Reading', [{ type: 'p', html: 'Read me' }, { type: 'p', html: '' }])
-  // an edit made just before, so there is something ⌘Z could take back
+  // Something for BOTH ⌘Z and ⇧⌘Z to act on, each checked on its own: an edit
+  // typed and then undone leaves " now" on the redo stack and the page's own
+  // making on the undo stack. (Pressed as a pair and checked once, an undo and
+  // a redo cancel out, and a reading view that obeyed both would pass.)
   await focusEnd(ids[0])
   await p.keyboard.type(' now')
   await until((x) => htmlOf(x) === 'Read me now', ids[0])
+  await p.keyboard.press(`${MOD}+z`)
+  await until((x) => htmlOf(x) === 'Read me', ids[0])
+  const settle = () => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))))
   const before = await model((pg) => JSON.stringify(window.blocksOn(pg)), pageId)
   const pages = await model(() => window.bento.doc.pages.length)
   await p.locator('.sp-readtoggle').click()
@@ -408,24 +414,49 @@ console.log('\nreading view\n')
   await p.keyboard.press('/')
   // the keys a reader's hand can still reach: undo, redo, new page, new
   // issue, today's journal entry (which makes the page when it is missing)
+  const unchanged = async () => { await settle(); return await model((pg) => JSON.stringify(window.blocksOn(pg)), pageId) === before }
   await p.keyboard.press(`${MOD}+z`)
+  ok(await unchanged(), '⌘Z undoes nothing in reading view')
   await p.keyboard.press(`${MOD}+Shift+z`)
+  ok(await unchanged(), '⇧⌘Z redoes nothing in reading view (" now" waits on the redo stack)')
+  await p.keyboard.press(`${MOD}+y`)
+  ok(await unchanged(), '⌘Y redoes nothing either')
   await p.keyboard.press(`${MOD}+Alt+n`)
   await p.keyboard.press(`${MOD}+Shift+i`)
   await p.keyboard.press(`${MOD}+Shift+j`)
   // every key above is handled synchronously; a frame lets any repaint land
-  await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))))
+  await settle()
   const after = await model((pg) => JSON.stringify(window.blocksOn(pg)), pageId)
   ok(after === before, 'typing, ⏎, ⌫ and ⌘B change nothing in reading view')
   ok(await p.locator('.sp-pop[role=listbox]').count() === 0, '  and / opens no block menu')
   ok(await model(() => window.bento.doc.pages.length) === pages && await until((pg) => !!document.querySelector(`[data-page-title="${pg}"]`), pageId),
     '  nor do ⌘Z, ⇧⌘Z, ⌘⌥N, ⇧⌘I or ⇧⌘J: no undo, no new page, issue or journal entry, still on this page')
+  // ⌘F still finds in reading view, but Replace all is an edit: the pair is
+  // not drawn, and the button refuses even if it is reached
+  await p.keyboard.press(`${MOD}+f`)
+  ok(await until(() => document.activeElement?.matches('.sp-findbar input[aria-label="Find"]') ?? false), '⌘F opens the find bar in reading view')
+  await p.keyboard.type('Read')
+  ok(await until(() => /found/.test(document.querySelector('.sp-findcount')?.textContent ?? '')), '  and finds')
+  const repBoxes = await p.evaluate(() => [...document.querySelectorAll('.sp-findbar input[aria-label="Replace with"], .sp-findbar button[aria-label="Replace all"]')]
+    .map((n) => n.getBoundingClientRect()).map((r) => r.width * r.height))
+  ok(repBoxes.length === 2 && repBoxes.every((a) => a === 0), `  but draws no Replace field or Replace all button (areas ${repBoxes.join(', ')})`)
+  p.once('dialog', (d) => d.accept())
+  await p.evaluate(() => {
+    document.querySelector('.sp-findbar input[aria-label="Replace with"]').value = 'Wrote'
+    document.querySelector('.sp-findbar button[aria-label="Replace all"]').click()
+  })
+  ok(await unchanged(), '  and Replace all, reached anyway, changes nothing')
+  await p.locator('.sp-findbar input[aria-label="Find"]').focus()
+  await p.keyboard.press('Escape')
+  ok(await until(() => !document.querySelector('.sp-findbar')), 'Esc in the find bar closes it')
+  ok(!!(await p.locator('.sp-app.sp-reading').count()), '  and only it: the reader is still in reading view')
   await p.keyboard.press('Escape')
   ok(await until(() => !document.querySelector('.sp-reading')), 'Esc leaves reading view')
   const editableAgain = await p.evaluate((id) => document.querySelector(`[data-edit="${id}"]`)?.isContentEditable, ids[0])
   ok(editableAgain === true, '  and the page is editable again')
-  await p.keyboard.press(`${MOD}+z`)
-  ok(await until((x) => htmlOf(x) === 'Read me', ids[0]), '  where ⌘Z works again: the edit from before reading is taken back')
+  await focusEnd(ids[0])
+  await p.keyboard.press(`${MOD}+Shift+z`)
+  ok(await until((x) => htmlOf(x) === 'Read me now', ids[0]), '  where ⇧⌘Z works again: the edit undone before reading comes back')
 }
 
 ok(errors.length === 0, `no uncaught error in the page${errors.length ? ': ' + errors.join(' | ') : ''}`)

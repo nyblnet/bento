@@ -1635,6 +1635,7 @@ a.sp-embed-src:hover { color: var(--ink); text-decoration: underline; }
 .sp-app.sp-reading .sp-newsplit,
 .sp-app.sp-reading .sp-rowmore,
 .sp-app.sp-reading .sp-gutter,
+.sp-app.sp-reading .sp-findrep,
 .sp-app.sp-reading .sp-pageicon { display: none !important; }
 
 /* A SEALED READING COPY (`doc.readonly`) has no editing to go back to, so the
