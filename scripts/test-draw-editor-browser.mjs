@@ -1867,197 +1867,202 @@ try {
     }, id)
 
     ok(loaded === true && (await p.evaluate(() => window.bento.store.pageId)) === 'p-1', 'a drawing of two pages is open on its first')
-    await p.focus('.d-canvas')
-    await p.keyboard.press('Control+f')
-    const opened = await p.evaluate(() => ({ open: window.bento.find.isOpen, focus: document.activeElement?.className, label: document.activeElement?.getAttribute('aria-label'),
-      live: document.querySelector('.d-findn')?.getAttribute('aria-live'), role: document.querySelector('.d-findbar')?.getAttribute('role') }))
-    ok(opened.open && opened.focus === 'd-findq' && !!opened.label && opened.live === 'polite' && opened.role === 'search',
-      `Ctrl+F on the canvas opens a labelled find bar with its count in a live region, and the field has the focus (${JSON.stringify(opened)})`)
-    await p.keyboard.type('cafe')
-    await p.waitForFunction(() => window.bento.find.state().count === '1 of 3', null, { timeout: 5000 }).catch(() => {})
-    let s = await state()
-    ok(s.count === '1 of 3' && s.page === 'p-1' && isDeepStrictEqual(s.sel, ['a1']),
-      `"cafe" finds "Café menu", "far CAFE" and "Second cafe" on both pages; the first is selected (${JSON.stringify(s)})`)
-    await settled()
-    const rings = await p.evaluate(() => document.querySelectorAll('.d-overlay .d-found').length)
-    ok(rings >= 1, `the matches on this page have a ring (${rings})`)
+    const has = await p.evaluate(() => typeof window.bento.find?.state === 'function' && typeof window.bento.minimap?.frame === 'function' && !!document.querySelector('.d-findbar') && !!document.querySelector('.d-map'))
+    ok(has, 'the app has a find bar and a minimap (window.bento.find, window.bento.minimap)')
+    if (!has) await ctx.close()
+    else {
+      await p.focus('.d-canvas')
+      await p.keyboard.press('Control+f')
+      const opened = await p.evaluate(() => ({ open: window.bento.find.isOpen, focus: document.activeElement?.className, label: document.activeElement?.getAttribute('aria-label'),
+        live: document.querySelector('.d-findn')?.getAttribute('aria-live'), role: document.querySelector('.d-findbar')?.getAttribute('role') }))
+      ok(opened.open && opened.focus === 'd-findq' && !!opened.label && opened.live === 'polite' && opened.role === 'search',
+        `Ctrl+F on the canvas opens a labelled find bar with its count in a live region, and the field has the focus (${JSON.stringify(opened)})`)
+      await p.keyboard.type('cafe')
+      await p.waitForFunction(() => window.bento.find.state().count === '1 of 3', null, { timeout: 5000 }).catch(() => {})
+      let s = await state()
+      ok(s.count === '1 of 3' && s.page === 'p-1' && isDeepStrictEqual(s.sel, ['a1']),
+        `"cafe" finds "Café menu", "far CAFE" and "Second cafe" on both pages; the first is selected (${JSON.stringify(s)})`)
+      await settled()
+      const rings = await p.evaluate(() => document.querySelectorAll('.d-overlay .d-found').length)
+      ok(rings >= 1, `the matches on this page have a ring (${rings})`)
 
-    await p.keyboard.press('Enter')
-    await settled()
-    s = await state()
-    let seen = await onScreen('far')
-    ok(s.count === '2 of 3' && isDeepStrictEqual(s.sel, ['far']) && seen.ok, `Enter goes to the next one, far across the page, and shows it (${JSON.stringify([s, seen])})`)
-    ok(seen.z >= 0.8 - 1e-9 && seen.z <= 1.5, `at a zoom its words can be read at, and no closer than 1.5 (${seen.z})`)
+      await p.keyboard.press('Enter')
+      await settled()
+      s = await state()
+      let seen = await onScreen('far')
+      ok(s.count === '2 of 3' && isDeepStrictEqual(s.sel, ['far']) && seen.ok, `Enter goes to the next one, far across the page, and shows it (${JSON.stringify([s, seen])})`)
+      ok(seen.z >= 0.8 - 1e-9 && seen.z <= 1.5, `at a zoom its words can be read at, and no closer than 1.5 (${seen.z})`)
 
-    await p.keyboard.press('Enter')
-    await settled()
-    s = await state()
-    seen = await onScreen('b1')
-    ok(s.count === '3 of 3' && s.page === 'p-2' && isDeepStrictEqual(s.sel, ['b1']) && seen.ok,
-      `the next one is on the other page: the page is switched, the match selected and shown (${JSON.stringify([s, seen])})`)
-    const tabs = await p.evaluate(() => [...document.querySelectorAll('.d-tab[aria-selected="true"]')].map((t) => t.textContent))
-    ok(isDeepStrictEqual(tabs, ['Two']), `the page tabs say so (${JSON.stringify(tabs)})`)
+      await p.keyboard.press('Enter')
+      await settled()
+      s = await state()
+      seen = await onScreen('b1')
+      ok(s.count === '3 of 3' && s.page === 'p-2' && isDeepStrictEqual(s.sel, ['b1']) && seen.ok,
+        `the next one is on the other page: the page is switched, the match selected and shown (${JSON.stringify([s, seen])})`)
+      const tabs = await p.evaluate(() => [...document.querySelectorAll('.d-tab[aria-selected="true"]')].map((t) => t.textContent))
+      ok(isDeepStrictEqual(tabs, ['Two']), `the page tabs say so (${JSON.stringify(tabs)})`)
 
-    await p.keyboard.press('Shift+Enter')
-    await settled()
-    s = await state()
-    ok(s.count === '2 of 3' && s.page === 'p-1' && isDeepStrictEqual(s.sel, ['far']), `Shift+Enter goes back, across the pages (${JSON.stringify(s)})`)
-    await p.keyboard.press('ArrowDown')
-    await p.keyboard.press('ArrowDown')
-    await settled()
-    s = await state()
-    ok(s.count === '1 of 3' && isDeepStrictEqual(s.sel, ['a1']), `the arrows step too, and the last wraps to the first (${JSON.stringify(s)})`)
+      await p.keyboard.press('Shift+Enter')
+      await settled()
+      s = await state()
+      ok(s.count === '2 of 3' && s.page === 'p-1' && isDeepStrictEqual(s.sel, ['far']), `Shift+Enter goes back, across the pages (${JSON.stringify(s)})`)
+      await p.keyboard.press('ArrowDown')
+      await p.keyboard.press('ArrowDown')
+      await settled()
+      s = await state()
+      ok(s.count === '1 of 3' && isDeepStrictEqual(s.sel, ['a1']), `the arrows step too, and the last wraps to the first (${JSON.stringify(s)})`)
 
-    await p.fill('.d-findq', 'RÉSUMÉ')
-    await p.waitForFunction(() => window.bento.find.state().query === 'RÉSUMÉ', null, { timeout: 5000 }).catch(() => {})
-    await settled()
-    s = await state()
-    ok(s.n === 2 && s.count === '1 of 2' && isDeepStrictEqual(s.sel, ['a3']), `case and accents do not matter either way: "RÉSUMÉ" finds "resume plan" and "Résumé" (${JSON.stringify(s)})`)
-    await p.fill('.d-findq', 'zzz-nothing')
-    await p.waitForFunction(() => window.bento.find.state().query === 'zzz-nothing', null, { timeout: 5000 }).catch(() => {})
-    s = await state()
-    ok(s.n === 0 && s.count === 'No matches' && isDeepStrictEqual(s.sel, ['a3']), `no match says so, and leaves the selection (${JSON.stringify(s)})`)
-    await p.fill('.d-findq', 'cafe')
-    await p.waitForFunction(() => window.bento.find.state().query === 'cafe', null, { timeout: 5000 }).catch(() => {})
-    await p.keyboard.press('Enter')
-    await settled()
-    await p.keyboard.press('Escape')
-    await frames(p)
-    const closed = await p.evaluate(() => ({ open: window.bento.find.isOpen, focus: document.activeElement === window.bento.canvas.root,
-      sel: [...window.bento.store.selection], rings: document.querySelectorAll('.d-overlay .d-found').length }))
-    ok(!closed.open && closed.focus && isDeepStrictEqual(closed.sel, ['far']) && closed.rings === 0,
-      `Escape closes it, the canvas has the focus back, the last match stays selected and the rings go (${JSON.stringify(closed)})`)
-    const mark1 = await p.evaluate(() => ({ depth: window.bento.store.undoDepth, rev: window.bento.store.revision, doc: window.bento.serialize() }))
-    ok(mark1.depth === mark0.depth && mark1.rev === mark0.rev && mark1.doc === mark0.doc, `searching edited nothing: no undo step, no revision, the same document (${mark0.depth} → ${mark1.depth})`)
+      await p.fill('.d-findq', 'RÉSUMÉ')
+      await p.waitForFunction(() => window.bento.find.state().query === 'RÉSUMÉ', null, { timeout: 5000 }).catch(() => {})
+      await settled()
+      s = await state()
+      ok(s.n === 2 && s.count === '1 of 2' && isDeepStrictEqual(s.sel, ['a3']), `case and accents do not matter either way: "RÉSUMÉ" finds "resume plan" and "Résumé" (${JSON.stringify(s)})`)
+      await p.fill('.d-findq', 'zzz-nothing')
+      await p.waitForFunction(() => window.bento.find.state().query === 'zzz-nothing', null, { timeout: 5000 }).catch(() => {})
+      s = await state()
+      ok(s.n === 0 && s.count === 'No matches' && isDeepStrictEqual(s.sel, ['a3']), `no match says so, and leaves the selection (${JSON.stringify(s)})`)
+      await p.fill('.d-findq', 'cafe')
+      await p.waitForFunction(() => window.bento.find.state().query === 'cafe', null, { timeout: 5000 }).catch(() => {})
+      await p.keyboard.press('Enter')
+      await settled()
+      await p.keyboard.press('Escape')
+      await frames(p)
+      const closed = await p.evaluate(() => ({ open: window.bento.find.isOpen, focus: document.activeElement === window.bento.canvas.root,
+        sel: [...window.bento.store.selection], rings: document.querySelectorAll('.d-overlay .d-found').length }))
+      ok(!closed.open && closed.focus && isDeepStrictEqual(closed.sel, ['far']) && closed.rings === 0,
+        `Escape closes it, the canvas has the focus back, the last match stays selected and the rings go (${JSON.stringify(closed)})`)
+      const mark1 = await p.evaluate(() => ({ depth: window.bento.store.undoDepth, rev: window.bento.store.revision, doc: window.bento.serialize() }))
+      ok(mark1.depth === mark0.depth && mark1.rev === mark0.rev && mark1.doc === mark0.doc, `searching edited nothing: no undo step, no revision, the same document (${mark0.depth} → ${mark1.depth})`)
 
-    // the browser's own Find is left alone outside the canvas
-    const elsewhere = await p.evaluate(() => {
-      const title = document.querySelector('.d-title')
-      title.focus()
-      let prevented = null
-      const spy = (e) => { if (e.key.toLowerCase() === 'f') prevented = e.defaultPrevented }
-      addEventListener('keydown', spy)
-      title.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }))
-      removeEventListener('keydown', spy)
-      return { prevented, open: window.bento.find.isOpen }
-    })
-    ok(elsewhere.prevented === false && !elsewhere.open, `in the title field, Ctrl+F is the browser's (${JSON.stringify(elsewhere)})`)
+      // the browser's own Find is left alone outside the canvas
+      const elsewhere = await p.evaluate(() => {
+        const title = document.querySelector('.d-title')
+        title.focus()
+        let prevented = null
+        const spy = (e) => { if (e.key.toLowerCase() === 'f') prevented = e.defaultPrevented }
+        addEventListener('keydown', spy)
+        title.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }))
+        removeEventListener('keydown', spy)
+        return { prevented, open: window.bento.find.isOpen }
+      })
+      ok(elsewhere.prevented === false && !elsewhere.open, `in the title field, Ctrl+F is the browser's (${JSON.stringify(elsewhere)})`)
 
-    // ── the minimap
-    await p.focus('.d-canvas')
-    const map0 = await p.evaluate(() => {
-      const m = document.querySelector('.d-map')
-      const b = [...document.querySelectorAll('.d-zoom button')].find((x) => x.getAttribute('aria-pressed') !== null)
-      return { on: window.bento.minimap.on, shown: !!m && !m.hidden && m.getBoundingClientRect().width > 0, hidden: m?.getAttribute('aria-hidden'), name: b?.getAttribute('aria-label'), pressed: b?.getAttribute('aria-pressed') }
-    })
-    ok(map0.on && map0.shown && map0.hidden === 'true' && !!map0.name && map0.pressed === 'true',
-      `a wide window shows the minimap, hidden from assistive technology, with a named toggle that says it is pressed (${JSON.stringify(map0)})`)
-    /** where a page point is on the map, in viewport pixels */
-    const onMap = (pt) => p.evaluate((pt) => {
-      const f = window.bento.minimap.frame()
-      const r = document.querySelector('.d-map canvas').getBoundingClientRect()
-      return { x: r.left + (pt.x - f.x) * f.s + f.ox, y: r.top + (pt.y - f.y) * f.s + f.oy, s: f.s }
-    }, pt)
-    const centre = () => p.evaluate(() => {
-      const c = window.bento.canvas
-      return { x: c.cam.x + c.root.clientWidth / 2 / c.cam.z, y: c.cam.y + c.root.clientHeight / 2 / c.cam.z, z: c.cam.z }
-    })
-    const target = { x: 12000, y: 9000 }
-    const at = await onMap(target)
-    const z0 = (await centre()).z
-    await p.mouse.click(at.x, at.y)
-    await frames(p)
-    let c = await centre()
-    ok(near(c.x, target.x, 1 / at.s) && near(c.y, target.y, 1 / at.s) && c.z === z0,
-      `a click on the map puts that point in the middle of the canvas, at the same zoom (${Math.round(c.x)},${Math.round(c.y)} for ${target.x},${target.y}; one map pixel is ${Math.round(1 / at.s)})`)
+      // ── the minimap
+      await p.focus('.d-canvas')
+      const map0 = await p.evaluate(() => {
+        const m = document.querySelector('.d-map')
+        const b = [...document.querySelectorAll('.d-zoom button')].find((x) => x.getAttribute('aria-pressed') !== null)
+        return { on: window.bento.minimap.on, shown: !!m && !m.hidden && m.getBoundingClientRect().width > 0, hidden: m?.getAttribute('aria-hidden'), name: b?.getAttribute('aria-label'), pressed: b?.getAttribute('aria-pressed') }
+      })
+      ok(map0.on && map0.shown && map0.hidden === 'true' && !!map0.name && map0.pressed === 'true',
+        `a wide window shows the minimap, hidden from assistive technology, with a named toggle that says it is pressed (${JSON.stringify(map0)})`)
+      /** where a page point is on the map, in viewport pixels */
+      const onMap = (pt) => p.evaluate((pt) => {
+        const f = window.bento.minimap.frame()
+        const r = document.querySelector('.d-map canvas').getBoundingClientRect()
+        return { x: r.left + (pt.x - f.x) * f.s + f.ox, y: r.top + (pt.y - f.y) * f.s + f.oy, s: f.s }
+      }, pt)
+      const centre = () => p.evaluate(() => {
+        const c = window.bento.canvas
+        return { x: c.cam.x + c.root.clientWidth / 2 / c.cam.z, y: c.cam.y + c.root.clientHeight / 2 / c.cam.z, z: c.cam.z }
+      })
+      const target = { x: 12000, y: 9000 }
+      const at = await onMap(target)
+      const z0 = (await centre()).z
+      await p.mouse.click(at.x, at.y)
+      await frames(p)
+      let c = await centre()
+      ok(near(c.x, target.x, 1 / at.s) && near(c.y, target.y, 1 / at.s) && c.z === z0,
+        `a click on the map puts that point in the middle of the canvas, at the same zoom (${Math.round(c.x)},${Math.round(c.y)} for ${target.x},${target.y}; one map pixel is ${Math.round(1 / at.s)})`)
 
-    /** is the viewport rectangle drawn where the camera says? Read from the map's pixels. */
-    const rectDrawn = () => p.evaluate(() => {
-      const cv = document.querySelector('.d-map canvas')
-      const g = cv.getContext('2d')
-      const f = window.bento.minimap.frame()
-      const v = window.bento.canvas.viewBox()
-      const k = cv.width / cv.getBoundingClientRect().width
-      const blue = (x, y) => {
-        const d = g.getImageData(Math.round(x * k) - 2, Math.round(y * k) - 2, 5, 5).data
+      /** is the viewport rectangle drawn where the camera says? Read from the map's pixels. */
+      const rectDrawn = () => p.evaluate(() => {
+        const cv = document.querySelector('.d-map canvas')
+        const g = cv.getContext('2d')
+        const f = window.bento.minimap.frame()
+        const v = window.bento.canvas.viewBox()
+        const k = cv.width / cv.getBoundingClientRect().width
+        const blue = (x, y) => {
+          const d = g.getImageData(Math.round(x * k) - 2, Math.round(y * k) - 2, 5, 5).data
+          for (let i = 0; i < d.length; i += 4) if (d[i + 2] > 180 && d[i + 2] - d[i] > 100) return true
+          return false
+        }
+        const x0 = (v.x - f.x) * f.s + f.ox, y0 = (v.y - f.y) * f.s + f.oy
+        const w = v.w * f.s, h = v.h * f.s
+        return { left: blue(x0, y0 + h / 2), top: blue(x0 + w / 2, y0), at: [x0, y0, w, h].map((n) => Math.round(n)) }
+      })
+      const before = await rectDrawn()
+      const c0 = await toClient(p, { x: c.x, y: c.y })
+      await p.mouse.move(c0.x, c0.y)
+      await p.mouse.wheel(0, 900)
+      await p.mouse.wheel(900, 0)
+      await frames(p)
+      await frames(p)
+      const after = await rectDrawn()
+      const moved = after.at[0] !== before.at[0] || after.at[1] !== before.at[1]
+      const stale = await p.evaluate((was) => {
+        const cv = document.querySelector('.d-map canvas'), g = cv.getContext('2d')
+        const k = cv.width / cv.getBoundingClientRect().width
+        const d = g.getImageData(Math.round(was[0] * k) - 1, Math.round((was[1] + was[3] / 2) * k) - 1, 3, 3).data
         for (let i = 0; i < d.length; i += 4) if (d[i + 2] > 180 && d[i + 2] - d[i] > 100) return true
         return false
-      }
-      const x0 = (v.x - f.x) * f.s + f.ox, y0 = (v.y - f.y) * f.s + f.oy
-      const w = v.w * f.s, h = v.h * f.s
-      return { left: blue(x0, y0 + h / 2), top: blue(x0 + w / 2, y0), at: [x0, y0, w, h].map((n) => Math.round(n)) }
-    })
-    const before = await rectDrawn()
-    const c0 = await toClient(p, { x: c.x, y: c.y })
-    await p.mouse.move(c0.x, c0.y)
-    await p.mouse.wheel(0, 900)
-    await p.mouse.wheel(900, 0)
-    await frames(p)
-    await frames(p)
-    const after = await rectDrawn()
-    const moved = after.at[0] !== before.at[0] || after.at[1] !== before.at[1]
-    const stale = await p.evaluate((was) => {
-      const cv = document.querySelector('.d-map canvas'), g = cv.getContext('2d')
-      const k = cv.width / cv.getBoundingClientRect().width
-      const d = g.getImageData(Math.round(was[0] * k) - 1, Math.round((was[1] + was[3] / 2) * k) - 1, 3, 3).data
-      for (let i = 0; i < d.length; i += 4) if (d[i + 2] > 180 && d[i + 2] - d[i] > 100) return true
-      return false
-    }, before.at)
-    ok(before.left && before.top && moved && after.left && after.top && !stale,
-      `the viewport rectangle is drawn where the camera is, and follows a pan (${JSON.stringify([before, after, stale])})`)
+      }, before.at)
+      ok(before.left && before.top && moved && after.left && after.top && !stale,
+        `the viewport rectangle is drawn where the camera is, and follows a pan (${JSON.stringify([before, after, stale])})`)
 
-    // drag the rectangle: the camera follows by the same distance on the page
-    c = await centre()
-    const grip = await onMap(c)
-    await p.mouse.move(grip.x, grip.y)
-    await p.mouse.down()
-    await p.mouse.move(grip.x + 10, grip.y + 6, { steps: 4 })
-    await p.mouse.move(grip.x + 20, grip.y + 12, { steps: 4 })
-    await p.mouse.up()
-    await frames(p)
-    const c2 = await centre()
-    ok(near(c2.x - c.x, 20 / grip.s, 1.5 / grip.s) && near(c2.y - c.y, 12 / grip.s, 1.5 / grip.s),
-      `dragging the rectangle moves the camera with it, from where it was taken (${Math.round(c2.x - c.x)},${Math.round(c2.y - c.y)} for ${Math.round(20 / grip.s)},${Math.round(12 / grip.s)})`)
-    const zA = (await centre()).z
-    await p.mouse.move(grip.x, grip.y)
-    await p.mouse.wheel(0, -300)
-    await frames(p)
-    const zB = (await centre()).z
-    ok(zB > zA, `the wheel over the map zooms the canvas (${zA.toFixed(3)} → ${zB.toFixed(3)})`)
+      // drag the rectangle: the camera follows by the same distance on the page
+      c = await centre()
+      const grip = await onMap(c)
+      await p.mouse.move(grip.x, grip.y)
+      await p.mouse.down()
+      await p.mouse.move(grip.x + 10, grip.y + 6, { steps: 4 })
+      await p.mouse.move(grip.x + 20, grip.y + 12, { steps: 4 })
+      await p.mouse.up()
+      await frames(p)
+      const c2 = await centre()
+      ok(near(c2.x - c.x, 20 / grip.s, 1.5 / grip.s) && near(c2.y - c.y, 12 / grip.s, 1.5 / grip.s),
+        `dragging the rectangle moves the camera with it, from where it was taken (${Math.round(c2.x - c.x)},${Math.round(c2.y - c.y)} for ${Math.round(20 / grip.s)},${Math.round(12 / grip.s)})`)
+      const zA = (await centre()).z
+      await p.mouse.move(grip.x, grip.y)
+      await p.mouse.wheel(0, -300)
+      await frames(p)
+      const zB = (await centre()).z
+      ok(zB > zA, `the wheel over the map zooms the canvas (${zA.toFixed(3)} → ${zB.toFixed(3)})`)
 
-    // a hostile colour never reaches a style, and nothing was asked for
-    const styled = await p.evaluate(() => [...document.querySelectorAll('[style]')].map((n) => n.getAttribute('style')).filter((v) => /url\(|example\.invalid/i.test(v)))
-    ok(styled.length === 0, `no url() colour from the drawing is in any style (${JSON.stringify(styled)})`)
+      // a hostile colour never reaches a style, and nothing was asked for
+      const styled = await p.evaluate(() => [...document.querySelectorAll('[style]')].map((n) => n.getAttribute('style')).filter((v) => /url\(|example\.invalid/i.test(v)))
+      ok(styled.length === 0, `no url() colour from the drawing is in any style (${JSON.stringify(styled)})`)
 
-    // shown or hidden is the reader's, kept by the browser
-    await p.focus('.d-canvas')
-    await p.keyboard.press('Alt+Shift+M')
-    await frames(p)
-    const off = await p.evaluate(() => ({ on: window.bento.minimap.on, hidden: document.querySelector('.d-map').hidden,
-      pressed: document.querySelector('.d-zoom [aria-pressed]')?.getAttribute('aria-pressed'), file: window.bento.serialize().includes('minimap') }))
-    ok(!off.on && off.hidden && off.pressed === 'false' && !off.file, `Alt+Shift+M hides it; the toggle says so; the file knows nothing of it (${JSON.stringify(off)})`)
-    await p.reload()
-    await p.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
-    await frames(p)
-    const kept = await p.evaluate(() => ({ on: window.bento.minimap.on, hidden: document.querySelector('.d-map').hidden }))
-    ok(!kept.on && kept.hidden, `it stays hidden when the file is opened again (${JSON.stringify(kept)})`)
-    await p.click('.d-zoom [aria-pressed]')
-    await frames(p)
-    const back = await p.evaluate(() => ({ on: window.bento.minimap.on, hidden: document.querySelector('.d-map').hidden }))
-    ok(back.on && !back.hidden, `and the button shows it again (${JSON.stringify(back)})`)
+      // shown or hidden is the reader's, kept by the browser
+      await p.focus('.d-canvas')
+      await p.keyboard.press('Alt+Shift+M')
+      await frames(p)
+      const off = await p.evaluate(() => ({ on: window.bento.minimap.on, hidden: document.querySelector('.d-map').hidden,
+        pressed: document.querySelector('.d-zoom [aria-pressed]')?.getAttribute('aria-pressed'), file: window.bento.serialize().includes('minimap') }))
+      ok(!off.on && off.hidden && off.pressed === 'false' && !off.file, `Alt+Shift+M hides it; the toggle says so; the file knows nothing of it (${JSON.stringify(off)})`)
+      await p.reload()
+      await p.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
+      await frames(p)
+      const kept = await p.evaluate(() => ({ on: window.bento.minimap.on, hidden: document.querySelector('.d-map').hidden }))
+      ok(!kept.on && kept.hidden, `it stays hidden when the file is opened again (${JSON.stringify(kept)})`)
+      await p.click('.d-zoom [aria-pressed]')
+      await frames(p)
+      const back = await p.evaluate(() => ({ on: window.bento.minimap.on, hidden: document.querySelector('.d-map').hidden }))
+      ok(back.on && !back.hidden, `and the button shows it again (${JSON.stringify(back)})`)
 
-    ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
-    await ctx.close()
+      ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
+      await ctx.close()
 
-    // a phone starts without it
-    const ph = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
-    await ph.route(/^https?:/, (r) => r.abort())
-    const q = await ph.newPage()
-    await q.goto(SHELL_URL)
-    await q.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
-    const phone = await q.evaluate(() => ({ on: window.bento.minimap.on, hidden: document.querySelector('.d-map').hidden, scroll: document.documentElement.scrollWidth <= innerWidth }))
-    ok(!phone.on && phone.hidden && phone.scroll, `a phone starts without the minimap, and nothing scrolls sideways (${JSON.stringify(phone)})`)
-    await ph.close()
+      // a phone starts without it
+      const ph = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+      await ph.route(/^https?:/, (r) => r.abort())
+      const q = await ph.newPage()
+      await q.goto(SHELL_URL)
+      await q.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
+      const phone = await q.evaluate(() => ({ on: window.bento.minimap.on, hidden: document.querySelector('.d-map').hidden, scroll: document.documentElement.scrollWidth <= innerWidth }))
+      ok(!phone.on && phone.hidden && phone.scroll, `a phone starts without the minimap, and nothing scrolls sideways (${JSON.stringify(phone)})`)
+      await ph.close()
+    }
   }
 } finally {
   await browser.close()
