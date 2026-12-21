@@ -121,15 +121,25 @@ export function bindSwipe(rowsBox: HTMLElement, ctx: AppContext, run: (key: stri
   };
 
   // A swipe ends in a pointerup over the row; the click that may follow is
-  // not a tap and must not open anything.
+  // not a tap and must not open anything. Only that click: the next finger
+  // down is a new gesture, and its tap opens as usual.
+  let unswallow: (() => void) | null = null;
   const swallowClick = () => {
-    const stop = (e: Event) => { e.stopPropagation(); e.preventDefault(); };
-    rowsBox.addEventListener('click', stop, { capture: true, once: true });
-    setTimeout(() => rowsBox.removeEventListener('click', stop, { capture: true }), 450);
+    unswallow?.();
+    const stop = (e: Event) => { e.stopPropagation(); e.preventDefault(); unswallow?.(); };
+    const timer = setTimeout(() => unswallow?.(), 450);
+    rowsBox.addEventListener('click', stop, { capture: true });
+    unswallow = () => { clearTimeout(timer); rowsBox.removeEventListener('click', stop, { capture: true }); unswallow = null; };
   };
 
   rowsBox.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'mouse' || !e.isPrimary || g || settling || busy()) return;
+    if (e.pointerType === 'mouse' || !e.isPrimary) return;
+    unswallow?.();
+    // A new primary pointer means every earlier one has lifted. A gesture
+    // still held here lost its pointerup (its row was redrawn away under the
+    // finger): drop it rather than refuse every swipe after it.
+    if (g) { const old = g; g = null; if (old.intent === 'swipe') tidy(old.row, old.strip); }
+    if (settling || busy()) return;
     const row = (e.target as Element).closest<HTMLElement>('.mv-row');
     if (!row?.dataset.key || row.parentElement !== rowsBox) return;
     g = {

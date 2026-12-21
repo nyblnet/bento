@@ -18691,5 +18691,5 @@ and its mutant rig.
 - **The choice is viewer state.** `localStorage['bento-mail-swipe']` = `{ right, left }`, defaults Archive and
   Delete, never in the file (like the time zone).
 - **Coarse pointers get 44px targets** (`@media (pointer: coarse)`, not a width): a phone's bar keeps Undo and
-  drops the shortcut sheet and Help buttons (About is in the File menu); a tablet upright (coarse, 800 to 1100px)
+  drops the shortcut sheet and Help buttons (About is in the File menu); a tablet upright (coarse, portrait, 800 to 1100px; held sideways it keeps the three panes)
   shows the list and the reader, with the folders behind the list's back button. Desktop layouts are unchanged.

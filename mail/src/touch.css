@@ -72,8 +72,9 @@
 }
 
 /* ── a tablet upright: the list and the reader, the folders behind the
-   list's back button (as on a phone), so the reader is wide enough to read ── */
-@media (pointer: coarse) and (min-width: 800px) and (max-width: 1100px) {
+   list's back button (as on a phone), so the reader is wide enough to read.
+   Upright only: held sideways the three panes fit, as on a desktop ── */
+@media (pointer: coarse) and (orientation: portrait) and (min-width: 800px) and (max-width: 1100px) {
   .mv { grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); }
   .mv > .mv-side, .mv > .mv-list { grid-column: 1; grid-row: 1; }
   .mv > .mv-read { grid-column: 2; grid-row: 1; }

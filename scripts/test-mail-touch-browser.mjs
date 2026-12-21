@@ -167,6 +167,17 @@ try {
       await drag(330, b.y + b.h / 2, -240, 0)
       await settle(p)
       ok(await folderOf(p, S2) === 'trash' && await rowBox(p, S2) === null, 'a left swipe past the threshold moves the conversation to Trash')
+      // triage then open, quickly: the tap right after a swipe is a tap
+      await drag(40, b.y + b.h / 2, 240, 0)
+      await p.waitForFunction(() => !document.querySelector('.mv-swipe'))
+      await p.waitForTimeout(60)
+      const next = await p.evaluate(() => document.querySelectorAll('.mv-row .mv-row-subject')[1].textContent)
+      const nb = await rowBox(p, next)
+      await p.touchscreen.tap(160, nb.y + nb.h / 2)
+      await p.waitForTimeout(150)
+      ok(await p.evaluate(() => window.bento.doc.folders.find((f) => f.role === 'archive')?.messages.length ?? 0) === 1 &&
+        await p.evaluate(() => document.querySelector('.mv')?.dataset.pane) === 'reader' && await p.locator('.mv-subject').textContent() === next,
+        `a swipe archives, and a tap a moment later opens the next conversation (${next}; ${await p.evaluate(() => document.querySelector(".mv")?.dataset.pane)} ${await p.locator(".mv-subject").textContent().catch(() => "")} ${await p.evaluate(() => window.bento.doc.folders.find((f) => f.role === "archive")?.messages.length)}): only the swipe's own click is swallowed`)
   })
 
   await section('iPhone 13: sizes, a tap, the composer', devices['iPhone 13'], {}, async ({ p }) => {
@@ -232,6 +243,10 @@ try {
           return { list: w('.mv-list'), read: w('.mv-read') }
         })
         ok(panes.list >= 280 && panes.read >= 440, `the list and a reader wide enough to read side by side (${JSON.stringify(panes)})`)
+        if (/landscape/.test(name)) {
+          const side = await p.evaluate(() => document.querySelector('.mv-side').getBoundingClientRect().width)
+          ok(side >= 150 && (await smallTargets(p, '.mv-side-item')).length === 0, `held sideways the folders stay beside the list, each a 44px target (${Math.round(side)}px wide)`)
+        }
         ok((await smallTargets(p, TARGETS)).length === 0, `every button in the bar, the toolbar, the list and the rows is at least 44px (${JSON.stringify(await smallTargets(p, TARGETS))})`)
         ok((await overflow(p)).length === 0, `nothing is past the edge of the screen (${JSON.stringify(await overflow(p))})`)
         // swiping another row archives that one, never the open conversation
