@@ -99,3 +99,8 @@ below once a change is user-visible in a shipped file.
   result.json, says what it holds, and adds it as new channels. Imported
   messages keep their authors' names and times and are marked "imported".
   Also `window.bento.importHistory(bytes, name, { dryRun })`.
+- **A saved talk has a thumbnail.** File managers that draw a file without
+  running it (Finder and Quick Look, iOS Files, bento/home) now show the talk's
+  name and channels instead of the loading screen. The latest messages appear
+  in it only if you turn on *About → Show messages in the file preview*, kept in
+  the file as `previewText`. A password-protected talk has no preview.

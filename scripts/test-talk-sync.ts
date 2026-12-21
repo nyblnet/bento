@@ -58,8 +58,9 @@ import {
   createPoll, vote, tally, pollOf,
   setTtl, ttlChange, ttlOf, expire, danglingReacts, DAY,
 } from '../talk/src/model.ts'
-import { TALK_FIELDS } from '../talk/src/docclass.ts'
+import { TALK_FIELDS, DOC_MAPS } from '../talk/src/docclass.ts'
 import { readHistory, applyImport } from '../talk/src/import.ts'
+import { setPreviewText } from '../talk/src/preview.ts'
 
 let failures = 0
 let checks = 0
@@ -770,6 +771,44 @@ ok(TALK_SHAPE.maps.has('votes'), 'poll votes are a per-key map')
   ok(!!imp && imp.messages.length === 2 && imp.messages.every((m) => (m.imported as { from?: string } | undefined)?.from === 'discord')
     && imp.messages[1].re === imp.messages[0].id && texts(b.doc).includes('posted while ana imported'),
   'both survive: the imported channel arrives whole, `imported` and `re` included, and the concurrent post stays')
+}
+
+// ---- the file-preview choice: a doc-level value that syncs ------------------------
+// `previewText` (talk/src/preview.ts) is classed content, so it is a whole-value
+// register on the doc node: a change reaches every copy, a message posted at
+// the same moment survives beside it, and a copy on a build from before the
+// field applies it and keeps it through its save without ever sending it.
+{
+  ok(TALK_SHAPE.classes?.previewText === 'content', 'the file-preview choice is content on the shape (it syncs)')
+  const [a, b] = pair(seed())
+  const oa = local(a, (d) => { setPreviewText(d, true) })
+  const ob = local(b, (d) => { post(d, GENERAL, BEN, 'posted while ana changed the preview', undefined, 3000) })
+  ok(oa.length === 1 && oa[0].op === 'set', 'opting in is one doc-level set')
+  deliver(a, ob); deliver(b, oa)
+  ok(a.doc.previewText === true && b.doc.previewText === true, 'two writers at once: the choice reaches the other copy')
+  ok(texts(a.doc).includes('posted while ana changed the preview') && texts(b.doc).length === 2, 'and the message written at the same moment survives on both')
+  ok(view(a.doc) === view(b.doc), 'on both replicas, alike')
+}
+{
+  const [a, b] = pair(seed())
+  const oa = local(a, (d) => { setPreviewText(d, true) })
+  const ob = local(b, (d) => { setPreviewText(d, false) })
+  deliver(a, ob); deliver(b, oa)
+  ok(typeof a.doc.previewText === 'boolean' && view(a.doc) === view(b.doc), `two people setting it opposite ways at once converge on one value (${a.doc.previewText})`)
+}
+{
+  const { previewText: _pt, ...BEFORE } = TALK_FIELDS
+  void _pt
+  const OLD = shape('channels', 'messages', 'text', DOC_MAPS, BEFORE as typeof TALK_FIELDS)
+  class Old extends SyncEngine { constructor(actor: string) { super(actor, OLD) } }
+  const s = seed()
+  const [a] = pair(s)
+  const [, old] = pair(s, Old)
+  deliver(old, local(a, (d) => { setPreviewText(d, true) }))
+  const quiet = local(old, (d) => { post(d, GENERAL, BEN, 'from the older copy', undefined, 12) })
+  ok(!quiet.some((o) => o.op === 'set' && String((o as { k?: string }).k) === 'previewText'), 'a copy from before the field never sends it')
+  const back = parseDoc(JSON.stringify(old.doc))
+  ok(old.doc.previewText === true && back.ok && back.doc.previewText === true, `it applies the choice from the wire, and its saved file keeps it (${JSON.stringify(old.doc.previewText)})`)
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

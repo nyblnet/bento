@@ -18897,3 +18897,25 @@ the poll rows of `scripts/test-talk-export.ts`, and section 18 of
   1 MB ceiling), and the kernel drops a refused change for the others, so the copies would diverge. Import is
   refused while a live session is on, until the session can send a large change in parts (a kernel change, not
   made here). The history starts read for the importing reader (viewer state, never in the file).
+## 2026-12-21 — bento/talk: the file preview, and messages in it are opt-in (provisional, recommended; unreleased)
+
+- **What.** bento/talk registers a static preview with the kernel (`talk/src/preview.ts` → `registerPreview`),
+  under every rule slides set: shell furniture, not document data; script-free; one constant `<style>`; replaced on
+  every save; none for a sealed talk (the kernel's veto, plus a second check in the builder). It draws the title and
+  the channel names, in the suite's light palette, and the last four messages of the most recently active channel
+  (by sender clock) as author + one line of plain text (`md.ts plain`, 140 characters) — never an image, a link, a
+  file's name or bytes. Budget 16 KB, falling back to fewer messages, then none.
+- **Ruling needed (maintainer): messages are OPT-IN.** A thumbnail shows message text to anyone who can browse the
+  folder, without opening the file — a privacy exposure a messenger's users would not expect. So the default draws
+  the title and channels only; *About → Show messages in the file preview* turns messages on. Recommended; the
+  alternative (on by default) is one line in `previewShowsMessages`.
+- **Format (additive).** `previewText?: boolean` at the top level of the talk, classed `content` in
+  `TALK_FIELDS`: the choice is the talk's, so it syncs as one whole-value register (two writers at once converge
+  on one value), every copy (reading, view-only, invite) carries it, and a copy that cannot write shows it
+  disabled. Only `true` means yes; absent, `false` or any other value (a newer build's shape) means title and
+  channels only, and is kept as it is. Turning it off writes `false`, not a delete. An older build keeps the key
+  through load and save, applies it from the wire, and never emits it (allowlist sync). Not a `DOC_MAPS` map: it
+  has one value, nothing to merge per key.
+- **Escaping.** Peer text reaches the preview only as text nodes; the kernel's serializer writes `&`, `<`, `>` as
+  entities. Quotes in a text node are inert and left as characters; no peer text is ever in an attribute or the
+  style sheet (asserted by `scripts/test-talk-browser.mjs` 18).

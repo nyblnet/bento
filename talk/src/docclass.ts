@@ -37,6 +37,9 @@ export const TALK_FIELDS = {
   reacts: 'content',
   pins: 'content',
   votes: 'content',
+  // whether the file's thumbnail shows messages (preview.ts): the talk's, so
+  // every copy carries it and a live change reaches everyone
+  previewText: 'content',
   assets: 'content',
   blobs: 'content',
 } satisfies Record<DeclaredKeys<TalkDoc>, FieldClass>

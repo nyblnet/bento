@@ -537,3 +537,9 @@ mark.tk-hl { padding: 0 1px; border-radius: 3px; background: rgb(247 166 0 / 0.3
 }
 .tk-import-sum { font-weight: 600; font-size: 15px; }
 .tk-import-names { overflow-wrap: anywhere; }
+
+/* About: what the file's thumbnail shows (preview.ts). A file-level choice,
+   so it sits with the file's facts rather than the reader's preferences. */
+.tk-preview-pref { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-block: 1px solid var(--line); }
+.tk-form label.tk-check { flex-direction: row; align-items: center; gap: 8px; font-size: 14px; color: var(--ink); }
+.tk-form label.tk-check input { width: auto; margin: 0; padding: 0; accent-color: var(--accent); }

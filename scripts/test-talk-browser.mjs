@@ -75,6 +75,14 @@
 //      unread count but still shows a mention of the reader; the mute survives
 //      a reload and is in no byte of the file.
 //
+//  34. the file's thumbnail preview: one per save, followed by its remover;
+//      the title and channels by default, the latest messages only after
+//      About's "Show messages in the file preview"; a peer's markup is text
+//      (entities in the bytes, no element, no attribute); drawn with
+//      scripting off and gone for a reader; replaced on the next save; the
+//      same on a reading copy; absent from a sealed save, also after a
+//      preview was written; gone again on opting out.
+//
 //  15. Export as Markdown… downloads one channel or every channel, each equal
 //      to what window.bento.markdown() returns, and in English under another
 //      interface language.
@@ -3660,6 +3668,152 @@ try {
     ok(res.summary === '1 channel, 1 message from Telegram' && sum19 === '1 channel, 1 message from Discord' && bar19 === 'Imported 1 message into 1 channel.',
       `one message reads "1 channel, 1 message", not "1 messages" (${JSON.stringify([res.summary, sum19, bar19])})`)
     await c19.close()
+  }
+
+  // ---- 34. the file's thumbnail preview ---------------------------------------------------------------
+  // What a file manager (scripting off) is shown for a saved talk: the title
+  // and the channels, and the latest messages only when the talk opted in.
+  // Everything in it a peer wrote is TEXT in static HTML, it is absent from a
+  // sealed save (also after a preview was written), and a save replaces it.
+  {
+    const c = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+    await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await c.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    // (short enough to be shown whole: a name is cut at 40 characters, a message at 140)
+    const EVIL_NAME = `M<img src=x onerror="__pv=1">"'&amp;`
+    await c.addInitScript((n) => { delete window.showSaveFilePicker; localStorage.setItem('bento-author', n) }, EVIL_NAME)
+    const SAY = 'GIST-TANGERINE-58 <img src=x onerror="__pv=2"></style><style>p{display:none}</style><scr' + 'ipt>__pv=3</scr' + 'ipt> "dq" \'sq\' & **bold**'
+    const CHAN = 'plans<b>x</b>&"\''
+    const saveOf = (pg) => downloadOf(pg, () => pg.click('#tkSave'))
+    const count = (html) => (html.match(/data-bento-preview/g) ?? []).length
+    /** the preview host, parsed (never run) in a page, as data */
+    const probe = (pg, html) => pg.evaluate((h) => {
+      const d = new DOMParser().parseFromString(h, 'text/html')
+      const host = d.querySelector('div[data-bento-preview]')
+      if (!host) return null
+      const all = [...host.querySelectorAll('*')]
+      const remover = host.nextElementSibling
+      return {
+        html: host.outerHTML,
+        text: host.textContent,
+        tags: [...new Set(all.map((n) => n.tagName.toLowerCase()))].sort(),
+        attrs: [...new Set(all.flatMap((n) => [...n.attributes].map((a) => a.name)))].sort(),
+        values: all.flatMap((n) => [...n.attributes].map((a) => a.value)).join('\n'),
+        styles: host.querySelectorAll('style').length,
+        removerNext: !!remover && remover.tagName === 'SCRIPT' && remover.hasAttribute('data-bento-preview'),
+        title: host.querySelector('.tkp-title')?.textContent,
+        chans: [...host.querySelectorAll('.tkp-ch')].map((n) => n.textContent),
+        msgs: [...host.querySelectorAll('.tkp-msg')].map((n) => ({ name: n.querySelector('.tkp-name')?.textContent, text: n.querySelector('.tkp-text')?.textContent })),
+      }
+    }, html)
+
+    const w = await openIn(c, '/fresh.html')
+    const chanName = await w.evaluate(({ chan, say }) => {
+      const id = window.bento.addChannel(chan)
+      window.bento.post(say, id)
+      window.bento.doc.title = 'Q4 <launch> & "plans"'
+      return window.bento.doc.channels.find((c) => c.id === id).name
+    }, { chan: CHAN, say: SAY })
+    const off = await saveOf(w)
+    const a = await probe(w, off)
+    ok(!!a && count(off) === 3 && a.removerNext, `a saved talk carries one preview, followed at once by its remover (${count(off)} markers)`)
+    ok(a?.title === 'Q4 <launch> & "plans"' && a.chans.includes('#' + chanName) && a.chans.length === 2,
+      `it shows the talk's title and its channels, as text (${JSON.stringify(a?.chans)})`)
+    ok(a?.msgs.length === 0 && !a.text.includes('GIST-TANGERINE') && !a.text.includes('M<img'),
+      'by default it shows no message and no author: the talk never opted in')
+
+    // opting in: About, a real click on the checkbox
+    await w.click('#tkMark')
+    const box = w.locator('#tkPreviewText')
+    ok(await box.isVisible() && !(await box.isChecked()) && !(await box.isDisabled()), 'About shows "Show messages in the file preview", off')
+    await box.click()
+    await w.locator('.bkd-actions .tk-primary').click()
+    ok(await w.evaluate(() => window.bento.doc.previewText === true) && await w.$eval('#tkSave', (n) => n.textContent.includes('•')),
+      'checking it writes previewText: true into the talk and marks it unsaved')
+    const on = await saveOf(w)
+    const b = await probe(w, on)
+    const mine = b?.msgs.at(-1)
+    ok(mine?.name === EVIL_NAME && mine.text === SAY.replace(/\*\*bold\*\*/, 'bold'),
+      `opted in, the latest message is shown with its author, both as the characters typed (${JSON.stringify(mine)})`)
+    ok(b?.tags.every((t) => ['b', 'div', 'span', 'style'].includes(t)) && b.styles === 1,
+      `hostile text made no element: only our own tags, one style (${b?.tags})`)
+    ok(b?.attrs.every((n) => ['class', 'dir'].includes(n)) && !/GIST|M<|plans|launch|__pv/.test(b.values),
+      `no on* or other attribute, and nothing a peer wrote in any attribute (${b?.attrs})`)
+    const raw = on.slice(on.indexOf('<div data-bento-preview'), on.indexOf('<scr' + 'ipt data-bento-preview'))
+    ok(raw.includes('GIST-TANGERINE-58 &lt;img src=x') && raw.includes('&lt;/style&gt;&lt;style&gt;') && raw.includes('&lt;scr' + 'ipt&gt;') &&
+      raw.includes('&amp; ') && raw.includes('M&lt;img') && !/<img|<scr/i.test(raw) && (raw.match(/<style/g) ?? []).length === 1,
+      'in the file\'s bytes every <, > and & a peer typed is an entity, and nothing opens a tag')
+    ok(!raw.includes('**') && !raw.includes('data:') && !raw.includes('base64'), 'markdown is stripped, and nothing embedded rides along')
+
+    // a channel name as a peer's copy can write it: addChannel cleans the names
+    // this copy makes, but the name a file or the wire carries is whatever was
+    // written there
+    const RAW_CHAN = `x<img src=x onerror="__pv=4">'&"`
+    const prevName = await w.evaluate((n) => { const ch = window.bento.doc.channels[1]; const was = ch.name; ch.name = n; return was }, RAW_CHAN)
+    const rawSave = await saveOf(w)
+    const rc0 = await probe(w, rawSave)
+    const rawBytes = rawSave.slice(rawSave.indexOf('<div data-bento-preview'), rawSave.indexOf('<scr' + 'ipt data-bento-preview'))
+    ok(rc0?.chans.includes('#' + RAW_CHAN) && rc0.tags.every((t) => ['b', 'div', 'span', 'style'].includes(t)) && !rc0.values.includes('__pv') &&
+      rawBytes.includes('x&lt;img src=x onerror="__pv=4"&gt;\'&amp;"') && !/<img/i.test(rawBytes),
+      `a channel name a peer wrote unclean is text too, its markup entities in the bytes (${JSON.stringify(rc0?.chans)})`)
+    await w.evaluate((n) => { window.bento.doc.channels[1].name = n }, prevName)
+
+    // what a thumbnailer sees, and what a reader sees, of that file
+    pages.set('/pv-on.html', on)
+    const still = await browser.newContext({ viewport: { width: 800, height: 600 }, javaScriptEnabled: false })
+    await still.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    const sp = await still.newPage()
+    await sp.goto(ORIGIN + '/pv-on.html')
+    const shown = await sp.evaluate(() => {
+      const t = document.querySelector('.tkp-msg:last-child .tkp-text')
+      const r = t?.getBoundingClientRect()
+      return { text: t?.textContent, w: r?.width ?? 0, h: r?.height ?? 0, imgs: document.querySelectorAll('[data-bento-preview] img').length, z: getComputedStyle(document.querySelector('.tkp')).position }
+    })
+    ok(shown.text === SAY.replace(/\*\*bold\*\*/, 'bold') && shown.w > 50 && shown.h > 10 && shown.imgs === 0 && shown.z === 'fixed',
+      `with scripting off the preview is drawn over the page, messages as text (${shown.w}×${shown.h})`)
+    await still.close()
+    const r = await openIn(c, '/pv-on.html')
+    ok(await r.evaluate(() => document.querySelectorAll('[data-bento-preview]').length === 0 && window.__pv === undefined),
+      'a reader never has it: the remover took it out, and nothing in it ran')
+    const again = await saveOf(r)
+    ok(count(again) === 3 && (await probe(r, again))?.msgs.length === b.msgs.length, `a second save REPLACES the preview, never stacks another (${count(again)} markers)`)
+
+    // copies follow the same rules
+    const reading = await downloadOf(r, () => menuItem(r, 'Save a reading copy…'))
+    const rc = await probe(r, reading)
+    ok(count(reading) === 3 && rc?.msgs.at(-1)?.text === mine.text, 'a reading copy carries the same preview, the choice with it')
+    pages.set('/pv-reading.html', reading)
+    const ro = await openIn(c, '/pv-reading.html')
+    await ro.click('#tkMark')
+    ok(await ro.locator('#tkPreviewText').isChecked() && await ro.locator('#tkPreviewText').isDisabled(), 'its reader sees the choice, and cannot change it')
+    await ro.close()
+
+    // a password set AFTER a preview was written: the next save drops it
+    await r.click('#tkMark')
+    await r.locator('.bkd-card button', { hasText: 'Set a password…' }).click()
+    for (const i of [0, 1]) await r.locator('.bkd-card input[type=password]').nth(i).fill('pear tree orchard')
+    await r.locator('.bkd-actions .tk-primary').click()
+    await r.waitForFunction(() => window.bento.sealed === true)
+    const sealed = await saveOf(r)
+    ok(count(sealed) === 0 && !/GIST-TANGERINE|TANGERINE|Q4 &lt;launch|plans&lt;b/.test(sealed),
+      'a password set after a preview was written: the sealed save has no preview, no title, no channel and no message in it')
+    const sealedCopy = await downloadOf(r, () => menuItem(r, 'Save a reading copy…'))
+    ok(count(sealedCopy) === 0 && !/TANGERINE/.test(sealedCopy), 'nor does a copy taken while sealed')
+    await r.click('#tkMark')
+    ok(await r.locator('#tkPreviewText').isDisabled() && await r.locator('.tk-preview-pref .tk-dim').textContent() === 'A password-protected talk has no file preview.',
+      'and About says a password-protected talk has no file preview')
+    await r.locator('.bkd-actions .tk-primary').click()
+
+    // opting out again
+    await w.click('#tkMark')
+    await w.locator('#tkPreviewText').click()
+    await w.locator('.bkd-actions .tk-primary').click()
+    const out = await saveOf(w)
+    const o = await probe(w, out)
+    ok(o?.msgs.length === 0 && !o.text.includes('TANGERINE') && o.chans.length === 2 && await w.evaluate(() => window.bento.doc.previewText === false),
+      'unchecked, the next save shows the title and channels only (previewText: false)')
+    ok(await w.evaluate(() => window.__pv === undefined), 'nothing a peer wrote ran anywhere in this section')
+    await c.close()
   }
 } finally {
   await browser.close()

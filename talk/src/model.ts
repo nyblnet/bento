@@ -141,6 +141,9 @@ export interface TalkDoc {
   pins?: Record<string, Pin>
   /** `"<messageId> <optionIndex> <by>"` → when (voter's clock). See rule 5. */
   votes?: Record<string, number>
+  /** May the file's thumbnail show the latest messages (preview.ts)? Only
+   *  `true` does; absent, or anything else, shows the title and channels. */
+  previewText?: boolean
   assets?: Record<string, string>
   blobs?: Record<string, BlobRef>
   collab?: CollabCreds

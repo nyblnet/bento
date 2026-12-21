@@ -136,3 +136,11 @@ runs:
       # are capped and counted. Fixtures are built in the rig, ZIPs included.
       shell: bento-step {0}
       run: node scripts/test-talk-import.ts
+    - name: Talk file preview
+      # What a file manager's thumbnail of a saved talk is made of: the title
+      # and channels, and the latest messages ONLY when the talk opted in
+      # (`previewText: true`, nothing else counts as yes); a message reduced to
+      # one plain line, a file counted and never named; every copy carries the
+      # choice. The drawing and the sealed-talk veto: test-talk-browser.mjs 18.
+      shell: bento-step {0}
+      run: node scripts/test-talk-preview.ts
