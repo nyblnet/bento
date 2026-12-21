@@ -485,6 +485,38 @@ with it and drops the rest; a space imported into this one renames colliding
 ids in relation values exactly as in links (the readable html keeps every
 title either way).
 
+**Page types (collections).** A page can be a **Task**, a **Project**, a
+**Book**: `doc.types` is a map by type id, and a page names its type in its own
+`type` key.
+
+```json
+"types": {
+  "ty-task": { "name": "Task", "icon": "todo", "color": "#5B8DEF",
+               "fields": ["status", "priority", "due"],
+               "template": "tpl-…", "parent": "p-tasks", "overview": "p-tasks" }
+},
+"pages": [{ "id": "p-1", "title": "Write the spec", "type": "ty-task", "blocks": [ … ] }]
+```
+
+A type is a **name, a look and an ordered SUBSET of `doc.fields`** — never a
+second schema: the Status on a Task and the Status on a Bug are one field with
+one set of options. `fields` lists the keys the page shows, in order;
+`template` (a `doc.templates` id) is what a new page of the type starts from;
+`parent` is where new pages of it go; `overview` is the page holding the table of
+all of them. Every key but `name` is optional, and an empty one is ABSENT, never
+`""` or `[]`. A typed page shows its type's fields, in the type's order, and
+**keeps every other value**, drawn behind "More properties" — a type never
+removes a value, and neither does changing or clearing one. A page with no
+`type` behaves exactly as before. Use the verbs (`putType`, `setType`,
+`newPage(…, { type })`, below) rather than writing the keys by hand: they seed a
+value block for each of the type's fields and keep the map well-formed.
+
+In Markdown a page's type is front matter — `type: Task` — in a single page's
+export, and a `**Page type:** Task` line under each page in a whole-space
+export. Importing a note whose front matter says `type: Task` gives the page
+the space's type of that name (any case); a type the space does not have is
+kept as the front matter it came as.
+
 **`value` is the option `id`; `html` is the readable form, and you write BOTH.**
 `html` is what an older build, a file-manager thumbnail, a `grep` and the
 markdown export see, and it is *all* they see — a value written without it is
@@ -548,8 +580,11 @@ being rolled into some other day. Month names, weekday names and the first day
 of the week come from the reader's locale at display time; nothing formatted is
 ever stored.
 A view's `source` says which pages it holds: `{ "has": "<fieldKey>" }`,
-`{ "under": "<pageId>" }`, or `{ "tag": "<tagKey>" }`. Absent means the
-backlog. The tag key is **lower-case** and reaches nested tags, so
+`{ "under": "<pageId>" }`, `{ "tag": "<tagKey>" }`, or `{ "type": "<typeId>" }`
+(the pages of a type — a table of them has the type's fields as its columns, in
+the type's order, empty ones included). Several keys are ANDed. Absent means
+the backlog. A relation field's `to` takes the same keys, so
+`"to": { "type": "ty-project" }` limits it to Projects. The tag key is **lower-case** and reaches nested tags, so
 `{"tag":"project"}` also holds the pages carrying `#project/bento`.
 
 ### Tags
@@ -802,6 +837,13 @@ Severity is meant literally, so that a clean document is silent: **`validate()`
 reports nothing at all on the space a fresh file opens with**, and the rig
 enforces that. If you get findings, they are about your document.
 
+Page types add `type-dangling` (**warning**: a page names a type `doc.types`
+does not declare — it shows as an ordinary page, every value kept),
+`type-unknown-field` (**warning**: a type lists a field key the schema lacks;
+it is skipped), `type-malformed` (**warning**: an entry with no name, or
+`doc.types` that is not a map), and `type-bad-template` / `type-bad-parent`
+(**info**: a template, home page or overview that is not there).
+
 It only reads. A finding is advice, never a refusal — `parseDoc` remains the
 thing that decides whether a document opens at all.
 
@@ -816,8 +858,9 @@ The whole space in one call instead of one `getPage` per page:
 ```js
 bento.outline()
 // { title, docId, pages, blocks, words,
-//   tree: [{ id, title, depth, parent?, icon?, archived?, home?,
-//            blocks, words, headings: [{id, level, text}], links: [pageId] }] }
+//   tree: [{ id, title, depth, parent?, icon?, archived?, home?, type?,
+//            blocks, words, headings: [{id, level, text}], links: [pageId] }],
+//   types?: [{ id, name, icon?, color?, fields, template?, parent?, overview?, pages }] }
 ```
 
 In sidebar order (depth-first). Headings carry their **block id**, so what comes
@@ -1001,6 +1044,30 @@ and `parent` are the page's; every other key is a **field key**, and one that is
 not in the schema is refused rather than parked on the page (an unknown key in
 an argument is a typo, not additivity). It does not navigate — make twenty and
 the person's cursor stays where it was.
+`type` (or `pageType`, which always means the page type — use it when the space
+has a FIELD called `type`, which `type` then keeps meaning) makes the issue a
+page of that type: by id or name, with the type's fields seeded beside the
+issue fields, in the type's home page unless `parent` says otherwise.
+
+### Page types, exactly
+
+```js
+bento.types()
+// [{ id: 'ty-task', name: 'Task', icon, color, fields: ['status', 'due'], template?, parent?, overview?, pages: 12 }]
+bento.putType({ name: 'Book', fields: ['author', 'rating'], icon: 'book', color: '#A97BE0' })
+// → {ok:true, id:'ty-book', created:true}   (pass `id` to redefine one — the entry is replaced whole)
+bento.setType(pageId, 'Book')        // by name or id → {ok:true, pageId, type:'ty-book', added:[blockIds]}
+bento.setType(pageId, null)          // clear it — every value stays
+bento.newPage('Dune', parentId?, { type: 'Book' })   // → the new page's id, or null
+bento.removeType('Book')             // → {ok:true, id, untyped: n} — its pages become ordinary pages
+```
+Each is one undoable step. `putType` refuses a field key the schema does not
+declare (`no-such-field`), a colour that is not `#rrggbb`, and a `parent`,
+`overview` or `template` that does not exist; `setType` and `newPage` refuse a
+type that does not exist (`no-such-type`, which lists the ones that do).
+`setType` adds a value block for each of the type's fields the page lacks and
+names them in `added`; it removes nothing. `newPage` with a type follows the
+type's template and home page, exactly as the page list's ＋ does.
 
 ### Triage, worked
 
