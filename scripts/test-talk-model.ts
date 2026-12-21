@@ -85,11 +85,10 @@ import {
   isReactionEmoji, MAX_REACTIONS, REACTIONS,
   createPoll, vote, tally, pollOf, parsePollCommand, cleanPoll, voteKey, MAX_POLL_OPTIONS, MAX_POLL_OPTION,
   setTtl, ttlOf, ttlChange, expire, expiring, danglingReacts, DAY, TTL_CHOICES, MIN_TTL, FUTURE_SLACK,
+  archiveChannel, unarchiveChannel, isArchived, archiveOf,
 } from '../talk/src/model.ts'
 import { EMOJI_TABLE } from '../talk/src/emoji-data.ts'
 import { emojiIndex, findEmoji, shortcodeQuery, whoReacted } from '../talk/src/emoji-find.ts'
-  archiveChannel, unarchiveChannel, isArchived, archiveOf,
-} from '../talk/src/model.ts'
 import { sidebarGroups, channelInfos, filterChannels } from '../talk/src/channels.ts'
 import { encodedSize, MAX_BLOB } from '../kernel/src/sync/blobs.ts'
 import { FileKeeper, applyPlan, missingKeys } from '../talk/src/keep.ts'
@@ -748,7 +747,7 @@ console.log('bento/talk — the format\n')
     const rnd = (): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 }
     const ids: string[] = ['', 'a b', 'a', 'b', 'a  b', '👍', 'm 👍']
     for (let i = 0; i < 300; i++) ids.push(post(d, GENERAL, i % 2 ? ANA : BEN, 'm' + i, undefined, i)!.id)
-    const emojis = ['👍', '❤️', '😂', '🎉', '👀', '✅', '<b>', '', 'x y', '👍👍']
+    const emojis = ['👍', '❤️', '😂', '🎉', '👀', '✅', '🦊', '👩‍💻', '<b>', '', 'x y', '👍👍']
     const reacts: Record<string, number> = {}
     for (let i = 0; i < 2000; i++) {
       const id = ids[Math.floor(rnd() * ids.length)]

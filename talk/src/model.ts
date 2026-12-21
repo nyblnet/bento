@@ -474,26 +474,32 @@ export function reactionsOf(doc: TalkDoc, messageId: string): Array<{ emoji: str
  *  It answers exactly what reactionsOf answers, for any key a peer wrote: a key
  *  is filed under every message id that ends at one of its spaces, as
  *  reactionsOf's prefix match would find it. */
-export type ReactionIndex = Map<string, Map<string, string[]>>
-const REACTION_SET: ReadonlySet<string> = new Set(REACTIONS)
-const LONGEST_REACTION = Math.max(...REACTIONS.map((e) => e.length))
+export type ReactionIndex = Map<string, Map<string, { by: string[]; first: number }>>
 
 export function reactionIndex(doc: TalkDoc): ReactionIndex {
   const out: ReactionIndex = new Map()
-  for (const k of Object.keys(doc.reacts ?? {})) {
+  const map = doc.reacts ?? {}
+  // any emoji is a reaction (isReactionEmoji): ask once per distinct string
+  const seen = new Map<string, boolean>()
+  const isEmoji = (e: string): boolean => {
+    let v = seen.get(e)
+    if (v === undefined) seen.set(e, (v = isReactionEmoji(e)))
+    return v
+  }
+  for (const k of Object.keys(map)) {
     for (let sp = k.indexOf(' '); sp >= 0;) {
       const next = k.indexOf(' ', sp + 1)
       if (next < 0) break
-      // only the fixed reactions are ever shown; look at nothing else
-      if (next - sp - 1 <= LONGEST_REACTION && next > sp + 1) {
+      if (next > sp + 1 && next - sp - 1 <= 32 && next + 1 < k.length) {
         const emoji = k.slice(sp + 1, next)
-        if (REACTION_SET.has(emoji)) {
+        if (isEmoji(emoji)) {
           const id = k.slice(0, sp)
           let per = out.get(id)
           if (!per) out.set(id, (per = new Map()))
-          const list = per.get(emoji)
-          if (list) list.push(k.slice(next + 1))
-          else per.set(emoji, [k.slice(next + 1)])
+          const when = typeof map[k] === 'number' && Number.isFinite(map[k]) ? map[k] : Infinity
+          const hit = per.get(emoji)
+          if (hit) { hit.by.push(k.slice(next + 1)); hit.first = Math.min(hit.first, when) }
+          else per.set(emoji, { by: [k.slice(next + 1)], first: when })
         }
       }
       sp = next
@@ -502,11 +508,16 @@ export function reactionIndex(doc: TalkDoc): ReactionIndex {
   return out
 }
 
-/** One message's reactions from an index: what reactionsOf(doc, id) returns. */
+/** One message's reactions from an index: what reactionsOf(doc, id) returns,
+ *  in its order (the quick row first, then by first use, then by code). */
 export function reactionsIn(index: ReactionIndex, messageId: string): Array<{ emoji: string; by: string[] }> {
   const per = index.get(messageId)
   if (!per) return []
-  return (REACTIONS as readonly string[]).filter((e) => per.has(e)).map((emoji) => ({ emoji, by: [...per.get(emoji)!] }))
+  const quick = REACTIONS as readonly string[]
+  const rank = (e: string): number => { const i = quick.indexOf(e); return i < 0 ? quick.length : i }
+  return [...per]
+    .sort(([a, x], [b, y]) => rank(a) - rank(b) || (x.first === y.first ? 0 : x.first < y.first ? -1 : 1) || (a < b ? -1 : a > b ? 1 : 0))
+    .map(([emoji, r]) => ({ emoji, by: [...r.by] }))
 }
 
 /** The first message of a channel with each id: what `messages.find` finds,
