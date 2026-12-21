@@ -113,6 +113,9 @@ export const threadStarred = (t: Thread): boolean => t.items.some((it) => !!it.m
  *   - out of Trash or Spam: rebuild (the message may join a conversation);
  *   - into Trash or Spam: only whole conversations, and only when none of
  *     their keys is already used by a message in `dest` (else they would merge);
+ *   - a tie in time (a moved message dated as another of its conversation,
+ *     or a touched conversation ending when a neighbour does): rebuild, since
+ *     buildThreads orders ties by file order and a move changes that;
  *   - anything else: only the folder each moved message is in changes.
  * The single archive or delete of the open conversation is the common case,
  * and it costs the size of that conversation instead of the mailbox.
@@ -127,6 +130,17 @@ export function moveInThreads(index: ThreadIndex, dest: Folder, ids: Set<string>
     let list = touched.get(th);
     if (!list) touched.set(th, list = []);
     list.push(it);
+  }
+  // buildThreads breaks ties in time by file order, which a move changes:
+  // a moved message dated the same as another of its conversation, or a
+  // touched conversation ending when a neighbour does, is rebuilt.
+  for (const [th, list] of touched) {
+    for (const it of list) {
+      const w = when(it.msg);
+      for (const o of th.items) if (o !== it && when(o.msg) === w) return false;
+    }
+    const k = index.threads.indexOf(th);
+    if (k < 0 || index.threads[k - 1]?.latest === th.latest || index.threads[k + 1]?.latest === th.latest) return false;
   }
   if (isApart(dest)) {
     const keys = new Set<string>();

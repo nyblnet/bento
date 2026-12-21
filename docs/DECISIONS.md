@@ -18685,7 +18685,8 @@ and its mutant rig.
   takes back the one thing the person did. Archive from the list keeps the cursor on the next row, as before.
 - **A commit from mailview may carry a hint** (what it touched, what it moved where). The refresh then patches
   the conversations (`thread.ts` `moveInThreads`, which refuses, and so forces a rebuild, whenever a rebuild
-  could differ: anything out of Trash or Spam, part of a conversation into them, or a merge there) and redraws
+  could differ: anything out of Trash or Spam, part of a conversation into them, a merge there, or a tie in time,
+  which buildThreads breaks by file order) and redraws
   only the touched rows (`listsync.ts`). A commit without a hint (undo, import, drafts, other views, other
   branches' features) rebuilds everything as before. New code that commits needs no hint to be correct.
 - **Undo snapshots share each message's `sum`** with the live document (`store.ts` clone). A summary is

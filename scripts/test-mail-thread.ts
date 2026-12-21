@@ -337,6 +337,36 @@ H('into Trash: whole conversations, no merge; otherwise rebuild');
   ok(!moveAndPatch(w5.ix, w5.folders, w5.archive, ['nope']), 'an id the index does not know is not patched');
 }
 
+H('a tie in time is never patched: a rebuild orders ties by where the mail is filed');
+{
+  // Dates have one-second resolution: a reply and its original in the same
+  // second, or two conversations ending in the same second, are ordinary.
+  // buildThreads breaks such ties by file order, which a move changes.
+  const q = msg({ id: 'q', mid: 'q@x', at: T0 });
+  const p = msg({ id: 'p', mid: 'p@x', irt: 'q@x', refs: ['q@x'], at: T0 });
+  const inbox = folder('in', 'inbox', [q]), archive = folder('arch', 'archive', [p]);
+  const folders = [inbox, archive];
+  const ix = buildThreads(folders);
+  const patched = moveAndPatch(ix, folders, archive, ['q']);
+  ok(!patched || JSON.stringify(shape(ix)) === JSON.stringify(shape(buildThreads(folders))),
+    'two messages of one conversation in the same second: patched only if a rebuild agrees (thread id and order)');
+
+  const a = msg({ id: 'ta', mid: 'ta@x', at: T0 + HOUR });
+  const b = msg({ id: 'tb', mid: 'tb@x', at: T0 + HOUR });
+  const in2 = folder('in', 'inbox', [a, b]), ar2 = folder('arch', 'archive', []);
+  const f2 = [in2, ar2];
+  const ix2 = buildThreads(f2);
+  const patched2 = moveAndPatch(ix2, f2, ar2, ['ta']);
+  ok(!patched2 || JSON.stringify(shape(ix2)) === JSON.stringify(shape(buildThreads(f2))),
+    'two conversations ending in the same second: patched only if a rebuild orders them the same');
+
+  const c = msg({ id: 'tc', mid: 'tc@x', at: T0 + 2 * HOUR });
+  const d = msg({ id: 'td', mid: 'td@x', at: T0 + 3 * HOUR });
+  const in3 = folder('in', 'inbox', [c, d]), ar3 = folder('arch', 'archive', []);
+  const ix3 = buildThreads([in3, ar3]);
+  ok(moveAndPatch(ix3, [in3, ar3], ar3, ['tc']), 'without a tie the same move is still patched');
+}
+
 H('typing on narrows the last search');
 {
   const q = (s: string) => parseQuery(s);

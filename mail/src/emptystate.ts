@@ -50,7 +50,7 @@ export function noMatches(query: string): HTMLElement {
   const box = el('div', 'mv-rows-none mv-nomatch');
   box.setAttribute('role', 'status');
   box.append(el('p', 'mv-rows-none-lead', t('No conversations match')), el('p', 'mv-empty-query', query),
-    el('p', 'mv-empty-hint', t('Try fewer words, or an operator: from:, to:, subject:, has:attachment, is:unread, before:2026-12-01. Trash and Spam are searched only with in:anywhere.')));
+    el('p', 'mv-empty-hint', t('Try fewer words, or an operator: from:, to:, subject:, has:attachment, is:unread, before:2026-12-01. Trash and Spam are searched only with in:trash, in:spam or in:anywhere.')));
   return box;
 }
 
