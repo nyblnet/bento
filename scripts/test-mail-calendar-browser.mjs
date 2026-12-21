@@ -19,7 +19,13 @@
 //   6. export, then import into an empty document: the same events;
 //   7. phone width (390 px): no sideways page scroll, the dialog fits, and
 //      creating works; dark theme: the colours really painted change, and text
-//      keeps a readable contrast with what is behind it.
+//      keeps a readable contrast with what is behind it;
+//   8. the view keys, pressed: d is one column (today's event measured at its
+//      hour), x three, w seven, m the month; the ? sheet lists them; / searches
+//      every calendar (a series, a hidden calendar), ↓ and Enter show the hit
+//      in the grid, focused and on screen; Esc clears; a markup title in the
+//      results is text; a fresh viewer at 390 px opens on the day, at
+//      1280 px on the month, and a mode chosen at 390 px is kept.
 //
 // Mutations (Chromium, each judged by exit code on a build that succeeded and
 // changed: a mutant that does not compile leaves the previous build in place,
@@ -267,6 +273,118 @@ try {
   for (const [name, t] of [['light', light], ['dark', dark]]) {
     ok(Object.values(t.ratios).every((r) => r >= 4.5), `${name}: text has at least 4.5:1 contrast (${JSON.stringify(t.ratios)})`)
   }
+
+  H('view keys and event search')
+  await p.emulateMedia({ colorScheme: 'light' })
+  await load([
+    { id: 'e-today', uid: 'today@x', title: 'Standing order', start: '2026-12-02T14:00', tz: 'Europe/Berlin', dur: 'PT1H', allDay: false, seq: 0 },
+    { id: 'e-dent', uid: 'dent@x', title: 'Check-up', location: 'Dentist on Main Street', start: '2026-12-15T16:30', tz: 'Europe/Berlin', dur: 'PT45M', allDay: false, seq: 0 },
+    { id: 'e-week', uid: 'week@x', title: 'Weekly review', start: '2026-11-02T09:00', tz: 'Europe/Berlin', dur: 'PT30M', allDay: false, seq: 0, rrule: 'FREQ=WEEKLY;COUNT=8', notes: 'agenda in the wiki' },
+    { id: 'e-pwn', uid: 'pwn@x', title: `${PWN}findme`, start: '2026-12-04T08:00', tz: 'Europe/Berlin', dur: 'PT1H', allDay: false, seq: 0 },
+  ])
+  await mode('month')
+  await p.locator('.cal-period').click()
+  const cols = () => p.evaluate(() => [...document.querySelectorAll('.cal-stage .cal-daycol')].map((c) => c.dataset.day))
+  await p.keyboard.press('d')
+  await p.waitForTimeout(50)
+  const dayCols = await cols()
+  const geo = await p.evaluate(() => {
+    const c = document.querySelector('.cal-daycol')?.getBoundingClientRect(), b = document.querySelector('.cal-block[data-ev="e-today"]')?.getBoundingClientRect()
+    return b && c ? { dy: b.top - c.top, w: b.width, cw: c.width } : null
+  })
+  ok(JSON.stringify(dayCols) === '["2026-12-02"]' && await p.evaluate(() => document.querySelector('[data-mode="day"]')?.getAttribute('aria-pressed')) === 'true', `d shows one column, today's (${JSON.stringify(dayCols)})`)
+  ok(geo && Math.abs(geo.dy - 14 * HOUR) < 3 && geo.cw > 600, `today's 14:00 event is drawn at 14:00 in a column the width of the grid (${JSON.stringify(geo)})`)
+  await p.keyboard.press('x')
+  await p.waitForTimeout(50)
+  ok(JSON.stringify(await cols()) === '["2026-12-02","2026-12-03","2026-12-04"]', `x shows three columns from today (${JSON.stringify(await cols())})`)
+  await p.keyboard.press('ArrowRight')
+  await p.waitForTimeout(50)
+  ok((await cols())[0] === '2026-12-05', `→ in 3 days moves three days (${(await cols())[0]})`)
+  await p.keyboard.press('t')
+  await p.keyboard.press('w')
+  await p.waitForTimeout(50)
+  ok((await cols()).length === 7, 'w is the whole week again')
+  await p.keyboard.press('m')
+  await p.waitForTimeout(50)
+  ok(await p.locator('.cal-stage .cal-month').count() === 1, 'm the month')
+  const kept = await p.evaluate(() => JSON.parse(localStorage.getItem(`bento-mail-cal-${window.bento.doc.docId}`) || '{}').mode)
+  ok(kept === 'month' && !(await p.evaluate(() => window.bento.serialize())).includes('"3day"'), `the mode is viewer state, kept beside the file, not in it (${kept})`)
+  await p.keyboard.press('?')
+  await p.waitForSelector('.m-sheet')
+  const sheet = await p.locator('.m-sheet').textContent()
+  ok(['Day', '3 days', 'Week', 'Month', 'Agenda', 'Search events', 'Go to today'].every((w) => sheet.includes(w)), 'the ? sheet lists the view keys and the search')
+  await p.keyboard.press('Escape')
+  await p.waitForTimeout(50)
+
+  // search: d first, so Enter must show the hit's own day
+  await p.keyboard.press('d')
+  await p.evaluate(() => { document.querySelector('.cal-cal-box')?.click() })   // hide the only calendar: search still finds it
+  await p.waitForTimeout(50)
+  await p.keyboard.press('/')
+  ok(await p.evaluate(() => document.activeElement?.dataset.field) === 'cal-search', '/ puts the cursor in the search field')
+  await p.keyboard.type('dentist')
+  await p.waitForTimeout(50)
+  const found = await p.evaluate(() => [...document.querySelectorAll('.cal-hit')].map((b) => [b.dataset.ev, b.dataset.day, b.querySelector('.cal-ev-title').textContent]))
+  ok(JSON.stringify(found) === '[["e-dent","2026-12-15","Check-up"]]', `"dentist" lists the one event that says it, by its place (${JSON.stringify(found)})`)
+  await p.keyboard.press('Enter')
+  await p.waitForTimeout(100)
+  const landed = await p.evaluate(() => {
+    const a = document.activeElement, r = a?.getBoundingClientRect(), wk = document.querySelector('.cal-week')?.getBoundingClientRect()
+    return { cols: [...document.querySelectorAll('.cal-daycol')].map((c) => c.dataset.day), ev: a?.dataset.ev, field: document.querySelector('[data-field="cal-search"]')?.value,
+      onScreen: !!(r && wk && r.top >= wk.top && r.bottom <= wk.bottom), hidden: !document.querySelector('.cal-cal-box')?.checked }
+  })
+  ok(JSON.stringify(landed.cols) === '["2026-12-15"]' && landed.ev === 'e-dent' && landed.onScreen && landed.field === '' && !landed.hidden,
+    `Enter shows its day, the event focused and scrolled into view, its calendar shown again (${JSON.stringify(landed)})`)
+  await p.keyboard.press('/')
+  await p.keyboard.type('wiki')
+  await p.waitForTimeout(50)
+  const weekly = await p.evaluate(() => [...document.querySelectorAll('.cal-hit')].map((b) => b.dataset.day))
+  const active = await p.evaluate(() => document.querySelector('.cal-hit.cal-active')?.dataset.day)
+  ok(weekly.length === 8 && active === '2026-12-07', `a weekly series is every date of it (${weekly.length}), the list opening on the next one (${active})`)
+  await p.keyboard.press('ArrowDown')
+  await p.keyboard.press('Enter')
+  await p.waitForTimeout(100)
+  ok(JSON.stringify(await cols()) === '["2026-12-14"]' && await p.evaluate(() => document.activeElement?.dataset.key) === '2026-12-14T09:00', '↓ then Enter shows the date after it')
+  await p.keyboard.press('/')
+  await p.keyboard.type('findme')
+  await p.waitForTimeout(50)
+  const pwn = await p.evaluate(() => ({ text: document.querySelector('.cal-hit .cal-ev-title')?.textContent, made: document.querySelectorAll('#app img, body > img').length }))
+  ok(pwn.text === `${PWN}findme` && pwn.made === 0, `a markup title in the results is its characters (${pwn.made} elements made)`)
+  await p.keyboard.press('Escape')
+  await p.waitForTimeout(50)
+  ok(await p.locator('.cal-hit').count() === 0 && (await cols()).length === 1 && await p.evaluate(() => document.querySelector('[data-field="cal-search"]')?.value) === '', 'Esc clears the search and the day is back')
+  await p.waitForTimeout(200)
+  ok(await p.evaluate(() => typeof window.PWNED) === 'undefined', 'nothing ran')
+
+  H('a fresh viewer: the width picks the first mode')
+  for (const [w, want] of [[390, 'day'], [1280, 'month']]) {
+    const c2 = await browser.newContext({ viewport: { width: w, height: 800 }, timezoneId: 'Europe/Berlin', locale: 'en-GB' })
+    await c2.route(/^https?:/, (r) => { requests.push(r.request().url()); return r.abort() })
+    const q = await c2.newPage()
+    q.on('pageerror', (e) => errors.push(e.message))
+    await q.clock.setFixedTime(NOW)
+    await q.goto(SHELL)
+    await q.waitForFunction(() => window.bento?.doc)
+    await q.evaluate(() => window.bento.show('calendar'))
+    await q.waitForTimeout(150)
+    const seen = await q.evaluate(() => ({ pressed: document.querySelector('.cal-modes [aria-pressed="true"]')?.dataset.mode, cols: document.querySelectorAll('.cal-stage .cal-daycol').length, page: document.documentElement.scrollWidth }))
+    ok(seen.pressed === want && (want !== 'day' || seen.cols === 1) && seen.page <= w, `${w} px: opens on ${want} (${JSON.stringify(seen)})`)
+    if (w === 390) {
+      await q.locator('.cal-period').click()
+      await q.keyboard.press('m')
+      // the same file opened again in this browser (a fresh page, the same docId)
+      const same = await q.evaluate(() => window.bento.serialize())
+      const q2 = await c2.newPage()
+      await q2.clock.setFixedTime(NOW)
+      await q2.goto(SHELL)
+      await q2.waitForFunction(() => window.bento?.doc)
+      await q2.evaluate((json) => { window.bento.loadDoc(json); window.bento.show('calendar') }, same)
+      await q2.waitForTimeout(150)
+      ok(await q2.evaluate(() => document.querySelector('.cal-modes [aria-pressed="true"]')?.dataset.mode) === 'month', 'a mode chosen on a phone is kept over the width, for that file')
+    }
+    await c2.close()
+  }
+
 
   H('phone width')
   await p.setViewportSize({ width: 390, height: 800 })
