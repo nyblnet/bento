@@ -72,8 +72,10 @@ const talk = {
   ],
 }
 const other = { id: 'p-other', title: 'Second page', blocks: [blk('h1', 'Only section'), blk('p', 'Text.')] }
+// a page nobody named, holding only a heading nobody typed into
+const blank = { id: 'p-blank', title: '', blocks: [blk('h1', ''), blk('p', '')] }
 const SECTIONS = 6 // title, intro, Agenda, Details, after the rule, Long
-const base = { format: 'bento/spaces', version: 1, docId: 'rig-present-space', title: 'Present rig', home: 'p-talk', pages: [talk, other] }
+const base = { format: 'bento/spaces', version: 1, docId: 'rig-present-space', title: 'Present rig', home: 'p-talk', pages: [talk, other, blank] }
 const splice = (doc) => {
   const open = '<script type="application/bento+json" id="bento-doc">'
   const i = shell.indexOf(open) + open.length, j = shell.indexOf('</' + 'script>', i)
@@ -285,6 +287,14 @@ try {
     ok(s?.title === 'Second page' && s.count === '1 / 2', `…which presents THAT page (${s?.title}, ${s?.count})`)
     await press(p, 'Escape', 300)
     ok(await p.evaluate(() => document.querySelector('.sp-page .sp-title')?.textContent) === 'Second page', 'and Esc lands on it')
+    // an untitled page with only an empty heading: ONE slide, under the
+    // app's word for an untitled page — never a blank slide
+    await p.evaluate(() => { location.hash = '#p/p-blank' })
+    await p.waitForTimeout(200)
+    await press(p, 'Control+Alt+KeyP', 300)
+    s = await state(p)
+    ok(s?.count === '1 / 1' && s.title === 'Untitled' && s.titleRect?.w > 0, `an untitled page presents under "Untitled", and its empty heading makes no blank slide (${s?.count}, ${JSON.stringify(s?.title)})`)
+    await press(p, 'Escape', 300)
     await p.evaluate(() => { location.hash = '#p/p-talk' })
     await p.waitForTimeout(200)
 
@@ -307,9 +317,44 @@ try {
         ok(f?.count === `3 / ${SECTIONS}` && /Agenda/.test(f.text), `the follower moves when the presenter does (${f?.count})`)
         const chip = await q.evaluate(() => document.querySelector('.sp-pres-chip')?.textContent)
         ok(/^Following /.test(chip ?? ''), `and says whom it follows (${chip})`)
+        // a key of the follower's own detaches it: the presenter moves on
+        // without it, and the chip offers the way back
+        await press(q, 'ArrowRight', 150)
+        // the presenter: onto Details, its toggle's build step, then on to 5
+        await press(p, 'ArrowRight', 60); await press(p, 'ArrowRight', 60); await press(p, 'ArrowRight', 60)
+        await p.waitForTimeout(1500)
+        f = await state(q)
+        const back = await q.evaluate(() => document.querySelector('.sp-pres-chip')?.textContent)
+        ok(f?.count === `4 / ${SECTIONS}` && back === 'Follow presenter', `a key of the viewer's own detaches it: it stays on its slide (${f?.count}) and offers "${back}"`)
+        // the HUD is up while the pointer moves (it leaves when still)
+        await q.mouse.move(500, 300, { steps: 2 }); await q.waitForTimeout(250)
+        await q.click('.sp-pres-chip')
+        await q.waitForFunction((want) => document.querySelector('.sp-pres-count')?.textContent === want, `5 / ${SECTIONS}`, { timeout: 3000 }).catch(() => {})
+        ok((await state(q))?.count === `5 / ${SECTIONS}`, `the chip re-attaches it, to where the presenter is now (${(await state(q))?.count})`)
         await press(p, 'Escape', 100)
         await q.waitForFunction(() => !document.querySelector('.sp-pres'), null, { timeout: 7000 }).catch(() => {})
         ok(await q.evaluate(() => !document.querySelector('.sp-pres')), 'the presenter ends; the follower\'s show ends with it')
+
+        // A VIEWER IS NOT A PRESENTER. A follower that looks around on its
+        // own must not announce a show of its own: were it to, the presenter's
+        // tab would be invited to follow its own audience once its show ends
+        // (and every other follower offered a second presenter).
+        await p.bringToFront()
+        await press(p, 'Control+Alt+KeyP', 300)
+        await q.waitForSelector('.sp-pres-invite', { timeout: 8000 }).catch(() => {})
+        if (await q.$('.sp-pres-invite')) {
+          await q.click('.sp-pres-invite-go')
+          await q.waitForTimeout(300)
+          await press(q, 'ArrowRight', 150)
+          await press(q, 'ArrowRight', 150)
+          await press(p, 'Escape', 100)
+          await p.waitForTimeout(2000)
+          const leak = await p.evaluate(() => document.querySelector('.sp-pres-invite')?.textContent ?? null)
+          const stay = await q.evaluate(() => ({ up: !!document.querySelector('.sp-pres'), chip: document.querySelector('.sp-pres-chip')?.hidden }))
+          ok(leak === null, `a follower browsing on its own announces nothing: the presenter's tab is not invited to follow it (${leak})`)
+          ok(stay.up && stay.chip === true, `the browsing viewer keeps its show, with nothing left to re-follow (${JSON.stringify(stay)})`)
+          await press(q, 'Escape', 150)
+        } else ok(false, 'the second show is offered to the other tab too')
       }
       await q.close()
     }

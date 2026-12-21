@@ -228,23 +228,31 @@ export class Presenter {
 
   // --- follow-me ------------------------------------------------------------
 
-  /** The first peer (by actor) presenting a page this copy has. */
-  private presenter(): { actor: string; name: string; pageId: string; index: number } | null {
+  /**
+   * A peer presenting a page this copy has: `actor` when that one still is
+   * (the presenter a show follows, or followed), else the first one found.
+   * Asking for THE followed presenter matters once two people present at the
+   * same time: "the first one" is then whichever the peer list happens to
+   * list first, and a follower must not lose its presenter to that order.
+   */
+  private presenter(actor?: string): { actor: string; name: string; pageId: string; index: number } | null {
     const s = this.host.store
     const peers = (this.session?.peers() ?? []) as Array<{ actor: string; name: string; slide: string; sel: unknown; away?: boolean }>
+    let first: { actor: string; name: string; pageId: string; index: number } | null = null
     for (const p of peers) {
       const mark = readPresentMark(p.sel)
       if (!mark || !s.index.page.has(p.slide)) continue
-      return { actor: p.actor, name: String(p.name || '').slice(0, 60) || t('Guest'), pageId: p.slide, index: mark.index }
+      const found = { actor: p.actor, name: String(p.name || '').slice(0, 60) || t('Guest'), pageId: p.slide, index: mark.index }
+      if (!actor || p.actor === actor) return found
+      first ??= found
     }
-    return null
+    return actor ? null : first
   }
 
   private onPeers(): void {
     const show = this.show
-    const p = this.presenter()
     if (show?.following) {
-      const still = p && p.actor === show.following.actor ? p : null
+      const still = this.presenter(show.following.actor)
       if (!still) {
         show.exit()
         this.host.notice(t('The presentation has ended'))
@@ -256,10 +264,11 @@ export class Presenter {
     if (show?.lastPresenter) {
       // a viewer looking around: keep "Follow presenter" pointing at where
       // the presenter is — or take it away once they have stopped
-      if (p && p.actor === show.lastPresenter.actor) show.notePresenter(p.pageId, p.index)
+      const was = this.presenter(show.lastPresenter.actor)
+      if (was) show.notePresenter(was.pageId, was.index)
       else show.forgetPresenter()
     }
-    this.syncInvite(p)
+    this.syncInvite()
   }
 
   /** Show, refresh or remove the "{name} is presenting" offer. */
@@ -331,6 +340,17 @@ class Show {
   private off: Array<() => void> = []
   /** set while this show tracks a presenter; cleared by a key of the viewer's own */
   following: { actor: string; name: string } | null
+  /**
+   * This tab is GIVING the show (it was not opened to follow somebody). Only
+   * a show given here is announced in presence: a follower who looks around
+   * on their own (a key of theirs detaches them) is still a VIEWER, and if
+   * their show carried the token every other follower would be offered them
+   * as a second presenter — and the presenter's own tab, once its show ended,
+   * would be invited to follow its own audience.
+   */
+  private readonly giving: boolean
+  /** the `index/total` presence last carried, so an edit re-announces only a change */
+  private announced = ''
   /** the presenter this show followed, so "Follow presenter" can re-attach */
   lastPresenter: { actor: string; name: string; pageId?: string; index?: number } | null
 
@@ -344,6 +364,7 @@ class Show {
   ) {
     this.following = follow
     this.lastPresenter = follow
+    this.giving = !follow
     this.build()
     this.plan()
     this.go(Math.max(0, Math.min(at, this.slides.length - 1)), true)
@@ -478,12 +499,17 @@ class Show {
     this.render(open, !first)
     this.layout()
     this.paintHud()
-    if (!this.following) {
-      setPresenting({ index: this.index, total: this.slides.length })
-      // presence is pushed on the store's selection event (sync/session.ts
-      // presenceEvents); nothing selects anything, the beat just goes now
-      this.host.store.emit('selection')
-    }
+    this.announce()
+  }
+
+  /** Put this slide in presence — for a show given here, never one followed. */
+  private announce(): void {
+    if (!this.giving || this.exited) return
+    this.announced = `${this.index}/${this.slides.length}`
+    setPresenting({ index: this.index, total: this.slides.length })
+    // presence is pushed on the store's selection event (sync/session.ts
+    // presenceEvents); nothing selects anything, the beat just goes now
+    this.host.store.emit('selection')
   }
 
   private render(open: boolean, animate: boolean): void {
@@ -522,7 +548,16 @@ class Show {
       art.querySelector('.sp-title')?.remove()
       art.querySelectorAll('.sp-cover').forEach((c) => c.remove())
       art.classList.remove('sp-has-cover')
-    } else if (page.icon) {
+    } else {
+      // An untitled page presents under the word the app shows for it
+      // elsewhere (the tree, the editor's placeholder), never a blank slide
+      const ttl = art.querySelector<HTMLElement>('.sp-title')
+      if (ttl && !String(page.title ?? '').trim()) {
+        ttl.textContent = t('Untitled')
+        ttl.classList.add('sp-pres-notitle')
+      }
+    }
+    if (slide.kind === 'title' && page.icon) {
       const ico = el('div', 'sp-pres-icon')
       ico.setAttribute('aria-hidden', 'true')
       ico.innerHTML = this.host.pageIcon(page.icon)
@@ -864,6 +899,10 @@ class Show {
     }
     if (open.size) this.fit()
     this.paintHud()
+    // an edit can add or remove a section: followers clamp to the new count.
+    // Only then — a peer's typing redraws this slide at typing speed, and
+    // presence is worth a beat per slide, not per keystroke.
+    if (this.announced !== `${this.index}/${this.slides.length}`) this.announce()
   }
 
   // --- the way out ----------------------------------------------------------
@@ -881,7 +920,7 @@ class Show {
     if (document.fullscreenElement === this.overlay) document.exitFullscreen().catch(() => {})
     this.overlay.remove()
     if (this.app) this.app.inert = false
-    if (!this.following) {
+    if (this.giving) {
       setPresenting(null)
       this.host.store.emit('selection')
     }
