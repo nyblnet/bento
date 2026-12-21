@@ -213,6 +213,26 @@ try {
   const dup = await downloadOf(owner, () => menuItem(owner, 'Duplicate as new form…'))
   ok(parsed(dup.html)?.format === 'bento/enc' && leaks(dup.html).length === 0,
     'the duplicate saved at the same moment IS an envelope: the password was held when the form copy was written plain')
+  // a form from a template copies nothing from this file, so it is written plain
+  // (docs/DECISIONS.md 2026-12-21), says so, and leaves this file's password held
+  // (on a build without the gallery nothing downloads: the rows below go red at once)
+  await owner.click('.fm-right .bkm-trigger')
+  const hasRow = await owner.locator('.bkm-item', { hasText: 'New form from template…' }).count() > 0
+  await owner.keyboard.press('Escape')
+  const tpl = hasRow
+    ? await downloadOf(owner, async () => {
+      await menuItem(owner, 'New form from template…')
+      await owner.locator('.fm-tpl[data-template="intake"]').click()
+    })
+    : { html: '', name: '' }
+  const tplDoc = parsed(tpl.html)
+  await owner.waitForFunction(() => /without this file's password/.test(document.querySelector('.fm-status')?.textContent ?? ''), null, { timeout: 3000 }).catch(() => {})
+  const tplSaid = await owner.evaluate(() => document.querySelector('.fm-status')?.textContent ?? '')
+  ok(tplDoc?.format === 'bento/form' && tplDoc.title === 'Health intake and consent' && tplDoc.docId !== docId && !!tplDoc.collect?.priv
+    && tplDoc.collect.priv !== priv && [NAME, NAME2, TITLE, priv, PASS, '"responses"'].every((x) => !tpl.html.includes(x)) && !tpl.name.includes('Quince') && /without this file's password/.test(tplSaid),
+  `a form from a template, made in a protected file, is a plain owner file with a key of its own and nothing of this file's, and the status line says it has no password (${tplDoc?.format}, ${tpl.name}, "${tplSaid}")`)
+  const after = await saveOf(owner)
+  ok(parsed(after.html)?.format === 'bento/enc' && leaks(after.html).length === 0, 'and this file still saves under its password afterwards')
   const copyFile = join(tmp, 'sent-form.bento.html')
   writeFileSync(copyFile, copy.html)
   const three = await answer(copyFile, 'Third Person')
