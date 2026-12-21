@@ -90,6 +90,8 @@ import {
   internAsset, prepareImage, humanBytes, IMAGE_EMBED_BUDGET, MEDIA_EMBED_BUDGET, blobToDataUri,
 } from './assets'
 import { setTabTitle } from './tabtitle.ts'
+import { moveToTrash, trashSideRow, trashBanner, watchTrashLinks, type TrashHost } from './trashui.ts'
+import { withoutTrash } from './trash.ts'
 
 const CTRL = navigator.platform.toLowerCase().includes('mac') ? 'metaKey' : 'ctrlKey'
 
@@ -1070,7 +1072,7 @@ export class Editor {
     // Archived pages are OUT OF THE WAY, never invisible: they are still
     // searchable and linkable, and someone about to share the file needs to be
     // able to see what is going with it.
-    const archived = s.doc.pages.filter((p) => p.archived)
+    const archived = s.live().filter((p) => p.archived)
     if (archived.length) {
       const det = document.createElement('details')
       det.className = 'sp-archived'
@@ -1108,6 +1110,12 @@ export class Editor {
       det.append(al)
       this.sidebar.append(det)
     }
+
+    // THE TRASH, at the foot of the list (trashui.ts); and the struck-through
+    // look of a link to a deleted page, re-derived with the tree
+    const bin = trashSideRow(this.trashHost, () => this.closeDrawer())
+    if (bin) this.sidebar.append(bin)
+    ;(this.trashLinks ??= watchTrashLinks(s)).refresh()
 
     // dropping on the empty area below the tree makes a page top-level again
     list.addEventListener('dragover', (e) => e.preventDefault())
@@ -1215,6 +1223,21 @@ export class Editor {
       menu: (anchor, label, fill) => { this.menuAt(anchor, label, fill) },
     }
   }
+
+  /** The narrow contract src/trashui.ts gets, rebuilt on every read. */
+  private get trashHost(): TrashHost {
+    const s = this.store
+    return {
+      store: s,
+      get locked() { return s.readOnly },
+      dialog: (title, build) => { this.openOverlay(title, build) },
+      notice: (msg) => this.notice(msg),
+      repaint: () => this.repaint(),
+      sharing: () => !!this.collab && this.collab.state() !== 'off' && this.collab.state() !== 'offline',
+      pageIcon: (icon) => pageIcon(icon),
+    }
+  }
+  private trashLinks?: ReturnType<typeof watchTrashLinks>
 
   newPage(parent?: string): void {
     const page = newPage(t('Untitled'))
@@ -1327,8 +1350,10 @@ export class Editor {
       trail.unshift(owner.id)
       if (trail.length > 4) break
     }
+    // a page in the Trash is shown read-only, under its band (trashui.ts)
+    const binned = s.index.trashed.has(page.id)
     const view = renderPage(page, s.doc, {
-      editable: !s.readOnly && !this.reading,
+      editable: !s.readOnly && !this.reading && !binned,
       titleOf: (id) => s.index.page.get(id)?.title,
       allowRemote: (src) => this.allowedRemote.has(src),
       readerWidth: readerWidth(),
@@ -1338,7 +1363,7 @@ export class Editor {
     this.pageRoot = view
     // the icon lives beside the title, where changing it is discoverable
     const inner = view.querySelector('.sp-page-inner')
-    if (inner && !s.readOnly && !this.reading) {
+    if (inner && !s.readOnly && !this.reading && !binned) {
       const pick = document.createElement('button')
       pick.className = 'sp-pageicon'
       pick.type = 'button'
@@ -1406,6 +1431,8 @@ export class Editor {
       })
       view.querySelector('.sp-page-inner')?.prepend(crumb)
     }
+    const band = binned ? trashBanner(this.trashHost, page.id) : null
+    if (band) view.querySelector('.sp-page-inner')?.prepend(band)
     this.main.append(view)
     this.wire(view)
     view.querySelector('.sp-page-inner')?.append(this.backlinks(page.id))
@@ -2748,7 +2775,7 @@ export class Editor {
     })
 
     for (const node of view.querySelectorAll<HTMLElement>('[data-block-id]')) {
-      if (!s.readOnly && !this.reading) this.addGutter(node, node.dataset.blockId!)
+      if (!s.readOnly && !this.reading && !s.index.trashed.has(s.pageId)) this.addGutter(node, node.dataset.blockId!)
     }
 
     for (const host of view.querySelectorAll<HTMLElement>('[data-edit]')) {
@@ -4397,7 +4424,7 @@ export class Editor {
         // the tag and how much of the space carries it.
         if (q.startsWith('#')) { runTags(q.slice(1)); return }
         let n = 0
-        for (const p of s.doc.pages) {
+        for (const p of s.live()) {
           const hits: string[] = []
           if (p.title.toLowerCase().includes(q)) hits.push(p.title)
           // ⌘K FINDS A PAGE BY ITS ALIASES. An alias that reaches the `[[…]]`
@@ -4707,7 +4734,7 @@ export class Editor {
       const run = () => {
         const q = input.value.trim().toLowerCase()
         list.innerHTML = ''
-        for (const p of s.doc.pages) {
+        for (const p of s.live()) {
           // A PAGE CANNOT EMBED ITSELF, so it is not offered. The renderer
           // stops that loop safely either way; offering it would be offering a
           // placeholder.
@@ -4878,7 +4905,7 @@ export class Editor {
       const run = () => {
         const q = input.value.trim().toLowerCase()
         list.innerHTML = ''
-        for (const p of s.doc.pages) {
+        for (const p of s.live()) {
           // `[[` FINDS A PAGE BY ITS ALIASES TOO — the third of the three
           // places an alias has to reach (the resolver, ⌘K, here). Typing
           // `[[NYC` must offer the page titled "New York", or the alias only
@@ -5134,39 +5161,18 @@ export class Editor {
       }
 
       m.separator()
-      row(m, { icon: ICONS.trash, label: t('Delete…'), hint: t('Links to it become dead'),
-        run: () => this.deletePage(pageId) })
+      row(m, { icon: ICONS.trash, label: t('Move to Trash'), hint: t('Restore it from the Trash at the foot of the page list'),
+        off: s.readOnly || s.index.trashed.has(pageId), run: () => this.deletePage(pageId) })
     })
   }
 
   /**
-   * Delete a page.
-   *
-   * Its children are re-homed to ITS parent rather than deleted with it —
-   * removing a middle page should not silently take a subtree the author was
-   * not looking at. Inbound links are counted in the confirmation, because
-   * "this will break 4 links" is the fact that decides it.
+   * Delete a page: to the Trash, with everything under it (trashui.ts). It
+   * stays in the file — links to it read "in Trash" rather than going dead —
+   * until it is restored or the Trash is emptied; one ⌘Z either way.
    */
   private deletePage(pageId: string): void {
-    const s = this.store
-    const page = s.index.page.get(pageId)
-    if (!page) return
-    if (s.doc.pages.length <= 1) { this.notice(t('A space needs at least one page')); return }
-    const inbound = (s.index.backlinks.get(pageId) ?? []).length
-    const kids = s.doc.pages.filter((p) => p.parent === pageId).length
-    const parts = [t('Delete “{name}”?', { name: page.title || t('Untitled') })]
-    if (inbound) parts.push(t('{n} link(s) to it will stop working.', { n: inbound }))
-    if (kids) parts.push(t('{n} page(s) inside it move up a level.', { n: kids }))
-    if (!confirm(parts.join('\n'))) return
-    s.commit(() => {
-      for (const p of s.doc.pages) if (p.parent === pageId) {
-        if (page.parent) p.parent = page.parent
-        else delete p.parent
-      }
-      s.doc.pages.splice(s.doc.pages.findIndex((p) => p.id === pageId), 1)
-      if (s.doc.home === pageId) delete s.doc.home
-    })
-    this.repaint()
+    moveToTrash(this.trashHost, pageId)
   }
 
   // ---- images --------------------------------------------------------------
@@ -5763,9 +5769,9 @@ export class Editor {
       // Built from the REAL export, not described in the abstract — the same
       // choice openExportSpace makes, and for the same reason: the counts have
       // to move as the choice does or they are decoration.
-      let out = pageToDeck(s.doc, pick.value)
+      let out = pageToDeck(withoutTrash(s.doc), pick.value)
       const recount = (): void => {
-        out = pageToDeck(s.doc, pick.value)
+        out = pageToDeck(withoutTrash(s.doc), pick.value)
         summary.textContent = t('{n} slide(s).', { n: out.slides })
         losses.textContent = ''
         if (!out.notes.length) return
@@ -6062,7 +6068,7 @@ export class Editor {
       hits = []
       at = -1
       if (needle) {
-        for (const p of s.doc.pages) {
+        for (const p of s.live()) {
           for (const b of p.blocks) {
             const n = countOutsideTags(b.html, needle)
             for (let i = 0; i < n; i++) hits.push({ pageId: p.id, blockId: b.id })
@@ -6105,7 +6111,7 @@ export class Editor {
       // ONE commit for the whole sweep: a replace-all a user has to undo forty
       // times is not undoable in any sense they care about
       s.commit(() => {
-        for (const p of s.doc.pages) {
+        for (const p of s.live()) {
           for (const b of p.blocks) {
             if (!countOutsideTags(b.html, needle)) continue
             b.html = replaceOutsideTags(b.html!, needle, rep.value)
@@ -6195,7 +6201,7 @@ export class Editor {
         })
         return b
       }
-      const pageCount = s.doc.pages.filter((p) => !p.archived).length
+      const pageCount = s.live().filter((p) => !p.archived).length
       scope.append(
         choice(t('The whole space'), t('{n} pages, in sidebar order, with a contents page', { n: pageCount }), true, () => { whole = true }),
         choice(t('This page only'), s.page?.title || t('Untitled'), false, () => { whole = false }),

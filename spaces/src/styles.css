@@ -3186,3 +3186,68 @@ body.sp-canvas-dragging { user-select: none; cursor: grabbing; }
 .sp-dsg-cols input[type='color'] { width: 44px; }
 @media (max-width: 720px) { .sp-dsg-panel { top: auto; height: 62vh; inset-inline: 8px; width: auto; } }
 @media print { .sp-dsg-panel { display: none !important; } }
+
+/* ————— the Trash (trashui.ts) —————
+   Slides' language: the sidebar row is a tree row like any other, the panel is
+   the kernel dialog with ⌘K's result rows, and nothing is red until a button
+   would destroy something. A link or a card to a deleted page is struck
+   through and muted, and SAYS "in Trash" — colour alone tells a screen reader
+   and a printout nothing. Inline links get the same look from the stylesheet
+   trashui.ts writes, never from a class (their markup is the model). */
+.sp-trash-side { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 8px; }
+.sp-trash-open {
+  width: 100%; border: 0; background: transparent; font-family: inherit; cursor: pointer; text-align: start;
+  color: var(--muted);
+}
+.sp-trash-open:hover { color: var(--ink-2); }
+.sp-trash-open > span:nth-child(2) { flex: 1 1 auto; }
+.sp-trash-count {
+  flex: 0 0 auto; min-width: 18px; padding: 0 5px; border-radius: 9px;
+  background: var(--chrome-2); color: var(--muted);
+  font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums;
+}
+.sp-trash-open .sp-tree-ico svg { width: 15px; height: 15px; }
+
+.sp-trash-list { max-height: min(52vh, 460px); overflow: auto; margin-top: 4px; }
+.sp-trash-row { display: flex; align-items: center; gap: 6px; border-radius: 8px; }
+.sp-trash-row:hover { background: var(--pop-hover); }
+.sp-trash-row .sp-result { flex: 1 1 auto; min-width: 0; }
+.sp-trash-row .sp-result:hover { background: transparent; }
+.sp-trash-row .sp-result-txt { min-width: 0; }
+.sp-trash-row .sp-result-ico svg { width: 16px; height: 16px; }
+.sp-trash-acts { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; padding-inline-end: 4px; }
+.sp-trash .sp-trash-restore { font-size: 12.5px; padding: 3px 10px; border: 1px solid var(--line); background: var(--surface); }
+.sp-trash .sp-trash-restore:hover { background: var(--chrome-2); }
+.sp-trash-del { padding: 4px 6px; color: var(--muted); }
+.sp-trash-del svg { width: 15px; height: 15px; }
+.sp-trash-del:hover { color: var(--c-red); background: color-mix(in srgb, var(--c-red) 10%, transparent); }
+.sp-trash-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin: 10px 4px 0; padding-top: 10px; border-top: 1px solid var(--line);
+}
+.sp-trash-foot:empty { display: none; }
+.sp-trash-size { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.sp-trash-empty { color: var(--c-red); border: 1px solid color-mix(in srgb, var(--c-red) 30%, transparent); font-size: 12.5px; padding: 3px 10px; }
+.sp-trash-empty:hover { background: color-mix(in srgb, var(--c-red) 10%, transparent); }
+
+.sp-trash-band {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin: 0 0 18px; padding: 9px 12px; border-radius: var(--radius);
+  background: var(--chrome); border: 1px solid var(--line); color: var(--ink-2); font-size: 13.5px;
+}
+.sp-trash-band-ico { display: flex; color: var(--muted); }
+.sp-trash-band-ico svg { width: 16px; height: 16px; }
+.sp-trash-band-txt { flex: 1 1 14em; min-width: 0; }
+.sp-trash-band .sp-btn { font-size: 12.5px; padding: 3px 10px; }
+.sp-trash-band .sp-primary { padding: 4px 12px; }
+.sp-trash-del-text { color: var(--muted); }
+.sp-trash-del-text:hover { color: var(--c-red); }
+
+.sp-pagecard.sp-in-trash { color: var(--muted); font-weight: 500; }
+.sp-pagecard.sp-in-trash .sp-trash-title { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 70%, transparent); }
+.sp-embed-src.sp-in-trash { text-decoration: line-through; }
+.sp-trash-tag {
+  display: inline-block; margin-inline-start: auto; padding: 0 6px; border-radius: 4px;
+  background: var(--chrome-2); color: var(--muted); font-size: 11px; font-weight: 500; line-height: 1.6;
+}
+@media print { .sp-trash-band, .sp-trash-side { display: none !important; } }
