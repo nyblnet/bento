@@ -8,6 +8,19 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "After a day": "某天之後",
+  "Before a day": "某天之前",
+  "From a person": "來自某人",
+  "In a channel": "在某頻道中",
+  "In a thread": "在討論串中",
+  "Mentions me": "提及我",
+  "Narrow the search with a filter. Dates are YYYY-MM-DD, your local day.": "用篩選條件縮小搜尋範圍。日期格式為 YYYY-MM-DD，以你的當地日期計算。",
+  "Not understood: {list}": "無法辨識：{list}",
+  "On a day": "某一天",
+  "Search filters": "搜尋篩選",
+  "Showing the newest {n}.": "顯示最新的 {n} 筆。",
+  "With a file": "含檔案",
+  "With a link": "含連結",
   "(edited)": "（已編輯）",
   "1 reply": "1 則回覆",
   "1 reply · last reply {time}": "1 則回覆 · 最後回覆 {time}",

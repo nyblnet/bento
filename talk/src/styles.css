@@ -275,6 +275,33 @@ button, input, textarea, select { font: inherit; color: inherit; }
 }
 .tk-hit:hover { background: var(--hover); }
 
+/* ————— search results and filters (searchview.ts) ————— */
+.tk-search-bad { margin-top: 4px; color: var(--bad); font-size: 12px; }
+.tk-search-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.tk-search-chip {
+  padding: 2px 8px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface);
+  color: var(--ink-2); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; cursor: pointer;
+}
+.tk-search-chip:hover { background: var(--hover); color: var(--ink); }
+.tk-search-chip:focus-visible, .tk-hit:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.tk-search-tips {
+  position: absolute; z-index: 25; inset-inline-end: 16px; width: min(380px, calc(100% - 32px));
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.14); color: var(--muted); font-size: 12px;
+}
+.tk-search-tips .tk-search-chips { margin-top: 6px; }
+.tk-search-ch { margin: 14px 20px 0; font-size: 13px; font-weight: 650; }
+.tk-search-group .tk-day { padding-top: 6px; }
+.tk-result { border-bottom: 1px solid var(--line); }
+.tk-result .tk-hit { border-bottom: 0; }
+.tk-ctx {
+  display: flex; gap: 6px; padding: 3px 20px 3px 32px; color: var(--muted); font-size: 12px; opacity: 0.8;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.tk-ctx-name { flex: none; font-weight: 600; }
+.tk-ctx-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+mark.tk-hl { padding: 0 1px; border-radius: 3px; background: rgb(247 166 0 / 0.32); color: inherit; }
+
 /* ————— threads and mentions ————— */
 .tk-thread-link {
   display: inline-block; margin: 2px 0 3px; padding: 1px 6px; border: 0; border-radius: 6px;

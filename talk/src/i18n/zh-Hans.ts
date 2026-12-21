@@ -8,6 +8,19 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "After a day": "某天之后",
+  "Before a day": "某天之前",
+  "From a person": "来自某人",
+  "In a channel": "在某频道中",
+  "In a thread": "在话题中",
+  "Mentions me": "提到我",
+  "Narrow the search with a filter. Dates are YYYY-MM-DD, your local day.": "用筛选条件缩小搜索范围。日期格式为 YYYY-MM-DD，按你的本地日期计算。",
+  "Not understood: {list}": "无法识别：{list}",
+  "On a day": "某一天",
+  "Search filters": "搜索筛选",
+  "Showing the newest {n}.": "显示最新的 {n} 条。",
+  "With a file": "含文件",
+  "With a link": "含链接",
   "(edited)": "（已编辑）",
   "1 reply": "1 条回复",
   "1 reply · last reply {time}": "1 条回复 · 最后回复 {time}",

@@ -19,3 +19,10 @@ from every earlier version, and unknown fields are preserved. Versions follow
 bento/talk has not been released yet. Work before the first release is
 summarised in that release's entry rather than tracked here — add a block
 below once a change is user-visible in a shipped file.
+
+- Search filters, as in Slack: `from:`, `in:#`, `has:file|link|pin|reaction`,
+  `is:thread`, `mentions:me` (or `@me`), `before:`/`after:`/`on:` a
+  `YYYY-MM-DD` (the reader's local day), and "quoted phrases"; case and
+  accents are ignored. Results are grouped by channel and day, the matches are
+  highlighted, and each hit shows the message before and after it. Filter
+  chips under the search box insert them. Nothing about the file changes.

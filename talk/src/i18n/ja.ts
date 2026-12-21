@@ -8,6 +8,19 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "After a day": "指定日より後",
+  "Before a day": "指定日より前",
+  "From a person": "送信者",
+  "In a channel": "チャンネル内",
+  "In a thread": "スレッド内",
+  "Mentions me": "自分へのメンション",
+  "Narrow the search with a filter. Dates are YYYY-MM-DD, your local day.": "フィルターで検索を絞り込めます。日付は YYYY-MM-DD 形式（あなたの現地の日付）です。",
+  "Not understood: {list}": "解釈できません: {list}",
+  "On a day": "指定日",
+  "Search filters": "検索フィルター",
+  "Showing the newest {n}.": "新しい順に {n} 件を表示しています。",
+  "With a file": "ファイルあり",
+  "With a link": "リンクあり",
   "(edited)": "（編集済み）",
   "1 reply": "返信 1 件",
   "1 reply · last reply {time}": "返信 1 件 · 最後の返信 {time}",

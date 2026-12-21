@@ -73,3 +73,13 @@ runs:
       # back and must hold exactly the real channels and days.
       shell: bento-step {0}
       run: node scripts/test-talk-export.ts
+
+    - name: Talk search
+      # The query language (from: in: has: is:thread mentions: before: after:
+      # on:, quoted names and phrases) parses whatever is typed without
+      # throwing and matches it literally, never as a pattern; days are the
+      # reader's (two injected zones); and each filter finds exactly its
+      # messages, with the ranges to highlight and one message of context on
+      # each side.
+      shell: bento-step {0}
+      run: node scripts/test-talk-search.ts

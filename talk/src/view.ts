@@ -23,11 +23,12 @@ import { isBodySealed } from '../../kernel/src/save.ts'
 import { parse, plain, type Block, type Inline } from './md.ts'
 import {
   REACTIONS, channelOf, post, editMessage, deleteMessage, toggleReact, reactionsOf, addChannel,
-  renameChannel, setTopic, deleteChannel, search, threadRoots, threadOf, people, mentionsOf, mentionIds,
+  renameChannel, setTopic, deleteChannel, threadRoots, threadOf, people, mentionsOf, mentionIds,
   splitMentions, filesOf, fileRefusal, poolBytes, shownFileName, MAX_FILES, MAX_FILE_BYTES, MAX_POOL_BYTES,
   togglePin, isPinned, pinsOf, MAX_PINS, type Channel, type Message, type Author, type NewFile,
 } from './model.ts'
 import { fileList, fileStamp, readFile, sizeText, sweepFiles } from './files.ts'
+import { paintSearchResults, wireSearchBox } from './searchview.ts'
 import type { Store } from './store.ts'
 import {
   me, authorId, authorName, setAuthorName, markRead, unreadCount, mentionCount, lastRead, rememberChannel,
@@ -370,6 +371,7 @@ export class View {
     }
 
     this.buildThread()
+    wireSearchBox(searchBox)
 
     document.addEventListener('keydown', (e) => {
       const mod = e.metaKey || e.ctrlKey
@@ -1042,31 +1044,19 @@ export class View {
   }
 
   private paintSearch(): void {
-    const list = this.$('tkList')
-    const hits = search(this.store.doc, this.query)
     this.rows.clear()
-    const head = el('div', 'tk-search-head', hits.length
-      ? t('{n} result(s) for “{q}”', { n: hits.length, q: this.query.trim() })
-      : t('Nothing found for “{q}”', { q: this.query.trim() }))
-    const out: HTMLElement[] = [head]
-    for (const { channel, message } of hits) {
-      const b = el('button', 'tk-hit')
-      b.type = 'button'
-      const top = el('div', 'tk-meta')
-      top.appendChild(el('b', 'tk-name', message.name || t('Someone')))
-      top.appendChild(el('span', 'tk-time', '#' + channel.name + ' · ' + dayLabel(message.at) + ' ' + clock(message.at)))
-      b.appendChild(top)
-      b.appendChild(el('div', 'tk-text', gist(message, 240)))
-      b.onclick = () => {
-        this.store.openChannel(channel.id)
+    paintSearchResults(this.$('tkList'), {
+      doc: this.store.doc,
+      query: this.query,
+      me: authorId(),
+      pick: (channelId, messageId) => {
+        this.store.openChannel(channelId)
         this.query = ''
         this.$<HTMLInputElement>('tkSearch').value = ''
         this.paintList(false)
-        this.jumpTo(message.id)
-      }
-      out.push(b)
-    }
-    list.replaceChildren(...out)
+        this.jumpTo(messageId)
+      },
+    })
   }
 
   private jumpTo(id: string): void {

@@ -79,6 +79,15 @@
 //      to what window.bento.markdown() returns, and in English under another
 //      interface language.
 //
+//  18. search filters: the empty box offers them as chips; from:, from:"a
+//      quoted name", in:#, has:file, before:/after:, mentions:me and an
+//      accent-blind word each find exactly their messages; results are
+//      grouped by channel and day with every match in a <mark> and the
+//      neighbouring message as context; a hostile message and name stay
+//      text inside a hit and its highlight; a pattern-looking query is
+//      characters; an unreadable filter is named; Down then Enter opens the
+//      hit in its channel.
+//
 // Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
 // insert a text part with insertAdjacentHTML instead of a text node → both
 // rows of 3 go red (an img and a script element appear).
@@ -1616,6 +1625,96 @@ try {
     const unlocked = { answers: await ask(id, key), asks: await asker.evaluate(() => window.heard.length) }
     ok(unlocked.answers && unlocked.asks > 0, `unlocked, the same tab does both, so the silence before was the gate's (${JSON.stringify(unlocked)})`)
     await c.close()
+  }
+
+  // ---- 18. search filters, grouped results, highlights, context ---------------------------------------
+  {
+    const EVIL = '<img src=x onerror="window.__pwned18=1">'
+    const day = (d, h) => Date.UTC(2026, 10, d, h, 0)
+    pages.set('/search18.html', withDoc(shell, {
+      format: 'bento/talk', version: 1, docId: 'doc-search-rig', title: 'Search',
+      channels: [
+        { id: 'c-general', name: 'general', messages: [
+          { id: 's1', by: 'u-ana', name: 'Ana Lopez', at: day(10, 9), text: 'Quarterly numbers are in' },
+          { id: 's2', by: 'u-ben', name: 'Ben', at: day(10, 10), text: 'the numbers look fine', re: 's1' },
+          { id: 's3', by: 'u-evil', name: EVIL, at: day(11, 9), text: EVIL + ' needle ' + EVIL },
+          { id: 's4', by: 'u-ana', name: 'Ana Lopez', at: day(20, 9), text: 'the plan, attached', files: [{ key: 'kmissing', name: 'plan.pdf', mime: 'application/pdf', size: 3 }] },
+          { id: 's5', by: 'u-cy', name: 'Cy', at: day(21, 9), text: 'ping @Me', mentions: ['u-me18'] },
+        ] },
+        { id: 'c-design', name: 'design', messages: [
+          { id: 'd1', by: 'u-ben', name: 'Ben', at: day(12, 9), text: 'mockups: the numbers page' },
+          { id: 'd2', by: 'u-ana', name: 'Ana Lopez', at: day(13, 9), text: 'Café notes' },
+        ] },
+      ],
+    }))
+    const sc = await browser.newContext({ viewport: { width: 1200, height: 800 }, timezoneId: 'UTC' })
+    await sc.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await sc.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    await sc.addInitScript(() => { localStorage.setItem('bento-talk-author-id', 'u-me18'); localStorage.setItem('bento-author', 'Me') })
+    const s = await openIn(sc, '/search18.html')
+    const sErrors = []
+    s.on('pageerror', (e) => sErrors.push(e.message))
+    const hitIds = () => s.$$eval('#tkList .tk-hit', (ns) => ns.map((n) => n.dataset.id).sort().join())
+    const query = async (q) => {
+      await s.fill('#tkSearch', q)
+      await s.waitForFunction(() => !!document.querySelector('#tkList .tk-search-head'))
+      return hitIds()
+    }
+
+    await s.click('#tkSearch')
+    const tips = await s.$eval('#tkSearchTips', (n) => [...n.querySelectorAll('.tk-search-chip')].map((b) => b.textContent)).catch(() => [])
+    ok(tips.includes('from:') && tips.includes('in:#') && tips.includes('has:file') && tips.includes('before:') && tips.includes('after:'),
+      `the focused, empty search box offers the filters (${tips.join(' ')})`)
+    await s.locator('#tkSearchTips .tk-search-chip', { hasText: 'has:file' }).click()
+    await s.waitForSelector('#tkList .tk-hit')
+    ok(await s.$eval('#tkSearch', (n) => n.value) === 'has:file ' && await hitIds() === 's4', `a chip writes its filter into the box and searches: has:file finds the message with a file (${await hitIds()})`)
+    ok(await s.evaluate(() => !document.getElementById('tkSearchTips')), 'and the hints give way to the results')
+
+    ok(await query('from:ana') === 'd2,s1,s4', `from:ana finds Ana Lopez's messages in every channel (${await hitIds()})`)
+    ok(await query('from:"Ana Lopez" numbers') === 's1', 'from:"a quoted name" with a word')
+    ok(await query('in:#design') === 'd1,d2', `in:#design finds that channel's only (${await hitIds()})`)
+    ok(await query('before:2026-11-11') === 's1,s2', `before: a date excludes that day and after (${await hitIds()})`)
+    ok(await query('after:2026-11-12 from:ana') === 'd2,s4', `after: with from: (${await hitIds()})`)
+    ok(await query('mentions:me') === 's5', 'mentions:me is this reader\'s mentions')
+    ok(await query('cafe') === 'd2', 'an unaccented word finds the accented one')
+
+    await query('numbers')
+    const groups = await s.$$eval('#tkList .tk-search-group', (gs) => gs.map((g) => ({ ch: g.querySelector('.tk-search-ch').textContent, days: g.querySelectorAll('.tk-day').length, hits: g.querySelectorAll('.tk-hit').length })))
+    ok(groups.length === 2 && groups[0].ch === '#design' && groups[1].ch === '#general' && groups[1].days === 1 && groups[1].hits === 2 && groups[0].days === 1,
+      `results are grouped by channel (newest first) and by day (${JSON.stringify(groups)})`)
+    const marks = await s.$$eval('#tkList .tk-hit mark.tk-hl', (ms) => ms.map((m) => m.textContent))
+    ok(marks.length === 3 && marks.every((m) => m.toLowerCase() === 'numbers'), `every match is highlighted in a <mark> (${JSON.stringify(marks)})`)
+    const ctx = await s.$$eval('#tkList .tk-ctx', (cs) => cs.map((c) => c.textContent))
+    ok(ctx.some((c) => c.includes('needle')) && ctx.some((c) => c.includes('Café notes')),
+      `each hit shows the message after it as dimmed context (${JSON.stringify(ctx)})`)
+
+    await query('needle')
+    const hostile = await s.$eval('#tkList', (n) => ({
+      img: n.querySelectorAll('img').length,
+      mark: [...n.querySelectorAll('mark')].map((m) => m.textContent),
+      text: n.querySelector('.tk-hit .tk-text')?.textContent ?? '',
+      name: n.querySelector('.tk-hit .tk-name')?.textContent ?? '',
+      onlyText: [...n.querySelectorAll('.tk-hit mark')].every((m) => m.childNodes.length === 1 && m.firstChild.nodeType === 3),
+    }))
+    ok(hostile.img === 0 && hostile.text.includes('<img') && hostile.name === EVIL && await s.evaluate(() => window.__pwned18 === undefined),
+      `markup in a hit's text and name is shown as text, makes no element and runs nothing (img ${hostile.img})`)
+    ok(hostile.mark.join() === 'needle' && hostile.onlyText, 'and the highlight around it holds only text')
+    await query('(?<=x)[a-')
+    ok(await s.$eval('#tkList .tk-search-head', (n) => n.textContent.includes('Nothing found')), 'a query that looks like a pattern is searched as characters, and finds nothing')
+
+    await query('before:soon numbers')
+    ok(await s.$eval('#tkList .tk-search-bad', (n) => n.textContent.includes('before:soon')).catch(() => false), 'a filter it cannot read is named, not silently applied')
+
+    // Enter on a hit opens it in its channel (jumpTo)
+    await query('in:design mockups')
+    await s.press('#tkSearch', 'ArrowDown')
+    ok(await s.evaluate(() => document.activeElement?.classList.contains('tk-hit')), 'Down from the box goes to the first result')
+    await s.keyboard.press('Enter')
+    await s.waitForSelector('#tkList .tk-msg[data-id="d1"]')
+    const jumped = await s.evaluate(() => ({ q: document.getElementById('tkSearch').value, name: document.getElementById('tkChName').textContent, flash: !!document.querySelector('#tkList .tk-msg[data-id="d1"].flash') }))
+    ok(jumped.q === '' && jumped.name === '#design' && jumped.flash, `Enter on a result opens its channel at the message (${JSON.stringify(jumped)})`)
+    ok(sErrors.length === 0, `no page error (${JSON.stringify(sErrors)})`)
+    await sc.close()
   }
 } finally {
   await browser.close()

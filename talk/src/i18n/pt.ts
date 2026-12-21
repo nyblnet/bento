@@ -11,6 +11,19 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "After a day": "Depois de um dia",
+  "Before a day": "Antes de um dia",
+  "From a person": "De uma pessoa",
+  "In a channel": "Em um canal",
+  "In a thread": "Em uma conversa",
+  "Mentions me": "Me mencionam",
+  "Narrow the search with a filter. Dates are YYYY-MM-DD, your local day.": "Refine a busca com um filtro. As datas são AAAA-MM-DD, no seu dia local.",
+  "Not understood: {list}": "Não entendido: {list}",
+  "On a day": "Em um dia",
+  "Search filters": "Filtros de busca",
+  "Showing the newest {n}.": "Mostrando os {n} mais recentes.",
+  "With a file": "Com arquivo",
+  "With a link": "Com link",
   "(edited)": "(editado)",
   "1 reply": "1 resposta",
   "1 reply · last reply {time}": "1 resposta · última resposta {time}",
