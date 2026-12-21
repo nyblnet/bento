@@ -28,7 +28,7 @@ import {
   togglePin, isPinned, pinsOf, MAX_PINS, type Channel, type Message, type Author, type NewFile,
 } from './model.ts'
 import { fileList, fileStamp, readFile, sizeText, sweepFiles } from './files.ts'
-import { createPoll, parsePollCommand, vote, type Poll } from './model.ts'
+import { createPoll, parsePollCommand, vote, MAX_POLL_OPTIONS, MAX_POLL_OPTION, type Poll } from './model.ts'
 import { askPoll, labelPollButtons, pollButton, pollCard, pollSig, textIsQuestion } from './poll.ts'
 import type { Store } from './store.ts'
 import {
@@ -1118,9 +1118,10 @@ export class View {
 
   /** Post a poll from the composer's command or its dialog. A command that
    *  is not a poll is said so and kept in the composer, never sent as text. */
-  private sendPoll(poll: Poll | 'bad', re?: string, input?: HTMLTextAreaElement): void {
+  private sendPoll(poll: Poll | 'bad' | 'long', re?: string, input?: HTMLTextAreaElement): void {
     if (this.store.readOnly) return
     if (poll === 'bad') { this.status(t('A poll needs a question and at least 2 different options: /poll Question? | Option A | Option B')); return }
+    if (poll === 'long') { this.status(t('A poll has at most {n} options of {max} characters each.', { n: MAX_POLL_OPTIONS, max: MAX_POLL_OPTION })); return }
     if (!authorName()) { this.askName(() => this.sendPoll(poll, re, input)); return }
     this.store.commit(() => { createPoll(this.store.doc, this.store.channelId, me(), poll.q, poll.options, !!poll.multi, re) })
     if (input) {

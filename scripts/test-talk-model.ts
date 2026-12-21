@@ -568,6 +568,11 @@ console.log('bento/talk — the format\n')
     'the command with no question, or fewer than two options, is refused (and not sent as text)')
   ok(parsePollCommand('hello /poll a | b | c') === null && parsePollCommand('/polling | a | b') === null && parsePollCommand('/pol a|b|c') === null,
     'anything else is an ordinary message')
+  const eleven = '/poll Q | ' + Array.from({ length: MAX_POLL_OPTIONS + 1 }, (_, i) => `o${i}`).join(' | ')
+  const ten = '/poll Q | ' + Array.from({ length: MAX_POLL_OPTIONS }, (_, i) => `o${i}`).join(' | ')
+  const ok10 = parsePollCommand(ten)
+  ok(parsePollCommand(eleven) === 'long' && parsePollCommand(`/poll Q | a | ${'y'.repeat(MAX_POLL_OPTION + 1)}`) === 'long' && typeof ok10 === 'object' && ok10?.options.length === MAX_POLL_OPTIONS,
+    `a command with more than ${MAX_POLL_OPTIONS} options, or one over ${MAX_POLL_OPTION} characters, is refused as too long, never posted with options dropped or cut`)
   const long = cleanPoll('Q\nwith\u202e lines', Array.from({ length: 14 }, (_, i) => `o${i}` + 'x'.repeat(300)))
   ok(!!long && long.q === 'Q with lines' && long.options.length === MAX_POLL_OPTIONS && long.options.every((o) => [...o].length === MAX_POLL_OPTION),
     `a poll keeps ${MAX_POLL_OPTIONS} options of at most ${MAX_POLL_OPTION} characters, on one line, with no bidi override`)

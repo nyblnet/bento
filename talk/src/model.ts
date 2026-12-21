@@ -555,13 +555,19 @@ export function cleanPoll(q: string, options: string[], multi = false): Poll | n
  * The composer's command: `/poll Question? | Option A | Option B`, and
  * `/poll+ …` for a poll where everyone may pick several. Returns null when the
  * text is not the command at all (it is then an ordinary message), 'bad' when
- * it is the command without a question and two options.
+ * it is the command without a question and two options, 'long' when it has
+ * more than MAX_POLL_OPTIONS options or one longer than MAX_POLL_OPTION (the
+ * dialog refuses those too: what a person typed is never silently dropped).
  */
-export function parsePollCommand(text: string): Poll | 'bad' | null {
+export function parsePollCommand(text: string): Poll | 'bad' | 'long' | null {
   const m = /^\/poll(\+?)(?:\s+|$)([\s\S]*)$/.exec(text.trim())
   if (!m) return null
   const [q, ...options] = m[2].split('|')
-  return cleanPoll(q ?? '', options, m[1] === '+') ?? 'bad'
+  const poll = cleanPoll(q ?? '', options, m[1] === '+')
+  if (!poll) return 'bad'
+  const typed = new Set(options.map((o) => o.trim()).filter(Boolean))
+  if (typed.size > MAX_POLL_OPTIONS || [...typed].some((o) => [...o].length > MAX_POLL_OPTION)) return 'long'
+  return poll
 }
 
 /** Post a poll. The message's text is the question, so a build that does not

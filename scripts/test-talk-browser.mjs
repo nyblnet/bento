@@ -1765,6 +1765,14 @@ try {
     await a.waitForTimeout(100)
     const er = await a.$eval(`#tkList .tk-msg[data-id="${eq}"]`, (n) => ({ text: !!n.querySelector('.tk-text'), edited: !!n.querySelector('.tk-poll-head .tk-edited') }))
     ok(!er.text && er.edited, `a poll edited back to its question shows the question once and still marks it edited (${JSON.stringify(er)})`)
+    // a command with too many options is refused, not posted with some dropped
+    const n18 = await a.evaluate(() => window.bento.doc.channels[0].messages.length)
+    const eleven = '/poll Too many? | ' + Array.from({ length: 11 }, (_, i) => `o${i}`).join(' | ')
+    await send(a, eleven)
+    await a.waitForTimeout(100)
+    ok(await a.evaluate(() => window.bento.doc.channels[0].messages.length) === n18 && await a.inputValue('#tkInput') === eleven && /at most 10 options/.test(await a.$eval('#tkStatus', (n) => n.textContent)),
+      'a /poll with eleven options is not posted with one dropped: it stays in the composer and the status says the limit')
+    await a.fill('#tkInput', '')
     await ac.close(); await bc.close(); await vc.close()
   }
 } finally {
