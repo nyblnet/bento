@@ -767,6 +767,17 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-placed-refs.ts
 
+    - name: dash — a table placed on a grid draws and edits as the table
+      # What each grid cell inside a placed table shows (header names, values,
+      # calculated columns, totals — the same read formulas take), and where a
+      # write goes: typing, paste, fill and Delete reach the TABLE through
+      # setCells with the column's coercion, never the grid cell hidden under
+      # it; =SUM(Sales[Amount]) and an A1 ref recompute. Insert > Table's new
+      # table, a parse round trip, `placed` converging as one LWW register, and
+      # a 100k-row window.
+      shell: bento-step {0}
+      run: node scripts/test-dash-placedgrid.ts
+
     - name: dash — a colour from the document draws only as a colour
       # Each paint path (conditional-format fill and text colour, colour-scale
       # stops, data bars, chart binding colours, dashboard tile SVG and legend)
