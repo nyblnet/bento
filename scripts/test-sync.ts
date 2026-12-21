@@ -1529,10 +1529,125 @@ const castCount = (d: Doc) =>
   }
 }
 {
+  // A text op that reaches an element LACKING the text key: the set that
+  // created the key has not arrived, or it lost to the generation (a seed
+  // out-ranks the register it was derived from). The generation is the text
+  // either way, so it is written; it used to be merged and never written, and
+  // the late set then lost to it, so that copy never showed the text at all.
+  console.log('text generation reaching an element that lacks the text key…')
+  const SETTERS = ['zzzzzzzz', 'k3j9a8b1', 'aaaaaaaa', '4f8a2c1e']
+  const e0 = (d: Doc) => d.slides[0].elements[0]
+  const html = (r: Replica) => ('html' in e0(r.doc) ? e0(r.doc).html : '(no key)')
+  const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x))
+  const keyless = (actor: string) => {
+    const r = new Replica(actor)
+    delete e0(r.doc).html
+    r.state = new (r.state.constructor as any)(actor)
+    r.state.adopt(r.doc)
+    r.shadow = JSON.stringify(r.doc)
+    return r
+  }
+  const snap = (from: Replica, into: Replica) => {
+    into.state.mergeSnapshot(into.doc, copy(from.doc), copy(from.state.toJSON()))
+    into.shadow = JSON.stringify(into.doc)
+  }
+  const all = (label: string, want: string, ...rs: Replica[]) => {
+    const got = rs.map(html)
+    ok(got.every((h) => h === want), `${label}: every copy reads "${want}" (${got.map((h) => `"${h}"`).join(' ')})`)
+    ok(rs.every((r) => r.stateFingerprint() === rs[0].stateFingerprint()), `${label}: sync state converged`)
+  }
+  for (const a of SETTERS) {
+    const tag = `setter ${a}`
+    {
+      // the edit before the set that created the key, then the set
+      const A = keyless(a), B = keyless('bbbbbbbb'), C = keyless('cccccccc')
+      const set = A.mutate((d) => (e0(d).html = 'x'))
+      ok(set.length === 1 && (set[0] as any).op === 'set', `${tag}: absent → string really is a set`)
+      B.receive(set)
+      const typed = B.mutate((d) => (e0(d).html += 'y'))
+      C.receive(typed)
+      ok(html(C) === 'xy', `text before its key: the copy without the key shows the text at once, ${tag} ("${html(C)}")`)
+      C.receive(set)
+      A.receive(typed)
+      all(`text before its key, then the set, ${tag}`, 'xy', A, B, C)
+    }
+    {
+      // the set first, then the edit: unchanged behaviour (control)
+      const A = keyless(a), B = keyless('bbbbbbbb'), C = keyless('cccccccc')
+      const set = A.mutate((d) => (e0(d).html = 'x'))
+      B.receive(set)
+      C.receive(set)
+      const typed = B.mutate((d) => (e0(d).html += 'y'))
+      C.receive(typed)
+      A.receive(typed)
+      all(`the set, then text, ${tag}`, 'xy', A, B, C)
+    }
+    {
+      // snapshot merge into and out of a copy that holds the edit but not the key
+      const A = keyless(a), B = keyless('bbbbbbbb'), C = keyless('cccccccc'), D = keyless('dddddddd')
+      const set = A.mutate((d) => (e0(d).html = 'x'))
+      B.receive(set)
+      const typed = B.mutate((d) => (e0(d).html += 'y'))
+      C.receive(typed)
+      snap(C, D)
+      ok(html(D) === 'xy', `snapshot from a keyless copy holding the edit writes the text, ${tag} ("${html(D)}")`)
+      snap(A, C)
+      snap(C, A)
+      snap(B, D)
+      all(`snapshot merges with a keyless copy, ${tag}`, 'xy', A, B, C, D)
+    }
+    {
+      // a peer removed the key at the seed's own lamport, concurrently with the
+      // edit: the generation out-ranks that removal everywhere
+      const A = new Replica(a), B = new Replica('bbbbbbbb'), C = new Replica('mmmmmmmm')
+      const set = A.mutate((d) => (e0(d).html = 'x'), false)
+      B.receive(set)
+      const del = C.mutate((d) => { delete e0(d).html })
+      const typed = B.mutate((d) => (e0(d).html += 'y'))
+      ok((del[0] as any).l === (typed[0] as any).sd[0], `${tag}: the removal really ties the seed's lamport`)
+      A.receive(del)
+      A.receive(typed)
+      C.receive(typed)
+      C.receive(set)
+      B.receive(del)
+      all(`a removal at the seed's lamport loses to the edit, ${tag}`, 'xy', A, B, C)
+    }
+    {
+      // positive control: a LATER removal still wins, and a stale edit after it
+      // does not bring the key back
+      const A = new Replica(a), B = new Replica('bbbbbbbb'), C = new Replica('mmmmmmmm')
+      const t1 = B.mutate((d) => (e0(d).html += 'y'))
+      A.receive(t1)
+      C.receive(t1)
+      const del = A.mutate((d) => { delete e0(d).html })
+      const stale = B.mutate((d) => (e0(d).html += 'w'))
+      C.receive(stale)
+      C.receive(del)
+      B.receive(del)
+      A.receive(stale)
+      all(`a later removal wins over stale text, ${tag}`, '(no key)', A, B, C)
+    }
+  }
+}
+{
   // The random runs above never send a whole-value text set and name every
   // actor below 'h'. These do both: some flushes diff text as a set, actor ids
-  // sort on both sides of 'h'.
-  console.log('random convergence with whole-value text sets and actors above "h"…')
+  // sort on both sides of 'h'. And some edits change an element's type between
+  // text and shape, which removes or creates the text key, so text ops meet
+  // elements that lack it.
+  console.log('random convergence with whole-value text sets, key-absent elements and actors above "h"…')
+  const typeFlip = (rnd: () => number) => (d: Doc) => {
+    const els = d.slides.flatMap((x: any) => x.elements)
+    if (!els.length) return
+    const el = els[Math.floor(rnd() * els.length)]
+    if ('html' in el) {
+      el.type = 'shape'
+      delete el.html
+    } else {
+      el.type = 'text'
+      el.html = `t${Math.floor(rnd() * 100)}`
+    }
+  }
   const SEEDS = parseInt(process.env.TIE_SEEDS ?? '60', 10)
   const NAMES = [['z0', 'z1', 'z2'], ['k0', 'a1', 'z2'], ['4f', 'q9', 'm3']]
   let bad = 0
@@ -1545,7 +1660,7 @@ const castCount = (d: Doc) =>
     for (let s = 0; s < 120; s++) {
       if (rnd() < 0.45) {
         const i = Math.floor(rnd() * N)
-        const ops = reps[i].mutate(randomMutation(reps[i], rnd), rnd() >= 0.2)
+        const ops = reps[i].mutate(rnd() < 0.12 ? typeFlip(rnd) : randomMutation(reps[i], rnd), rnd() >= 0.2)
         if (ops.length) for (let t = 0; t < N; t++) if (t !== i) queues.get(`${i}>${t}`)!.push(ops)
       } else {
         const edges = [...queues.entries()].filter(([, q]) => q.length)
