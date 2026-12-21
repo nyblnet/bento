@@ -18695,7 +18695,8 @@ and its mutant rig.
   `tags` → `#tags` in the prose (DECISIONS 2026-09-10: a tag is the `#` in the text, nothing else), only if every
   tag is one this app can spell; `aliases` → `page.aliases`. Configuration keys (`cssclass(es)`, `publish`,
   `permalink`, `layout`, `title`, `design(s)`) are never mapped. Database CSV columns use the same engine with a
-  select threshold of 2.
+  select threshold of 2. Frontmatter keys are decided most-used first and add at most 100 new fields per import
+  (`MAX_FRONT_FIELDS`); a key past that stays yaml, which is lossless.
 - **A Notion database is a page with a table view of the pages under it** (`source: { under }`, a selector views
   already had), the rows are pages with `prop` blocks, and the CSV order is the page order. No new block type, page
   key or document key: everything an import writes, a build from before this change already reads. The node rig

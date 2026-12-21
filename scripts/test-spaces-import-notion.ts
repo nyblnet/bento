@@ -160,7 +160,8 @@ ok(notes.blocks.some((b) => (b.html ?? '').includes(`#p/${home.id}`)), 'a `../` 
 ok(homeHtml.includes('[[Gone page]]'), 'a page missing from the export stays as [[Its title]] text')
 eq(n.report.danglingNames, ['Gone page'], 'and the report names it')
 ok(homeHtml.includes('<code>[Notes](Notes%20aaaabbbbccccddddeeeeffff00001111.md)</code>'), 'a link inside inline code is left exactly as written')
-ok(homeHtml.includes('[report.pdf](Home/report.pdf)'), 'an attachment link stays Markdown, under its id-free name')
+ok(homeHtml.includes('the report is <code>Home/report.pdf</code>.'), 'an attachment link becomes its file name, id-free, in code — not raw [x](y) text')
+ok(!homeHtml.includes('](Home/report.pdf)'), '…and no Markdown punctuation is left in the prose')
 const img = home.blocks.find((b) => b.type === 'image')
 // `diagram (1).png`: Notion leaves parentheses unencoded in a link, and the
 // link has to survive them (the `(1)` is how Notion names a second image)

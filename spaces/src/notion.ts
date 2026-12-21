@@ -177,6 +177,13 @@ const safeSeg = (s: string): string => s.replace(/[|[\]#^]/g, ' ').replace(/\s+/
 const encPath = (p: string): string =>
   '/' + p.split('/').map((s) => encodeURIComponent(s).replace(/\(/g, '%28').replace(/\)/g, '%29')).join('/')
 
+/** A Markdown code span holding `s` exactly, whatever backticks it has. */
+const codeSpan = (s: string): string => {
+  const runs = s.match(/`+/g) ?? []
+  const fence = '`'.repeat(Math.max(0, ...runs.map((r) => r.length)) + 1)
+  return runs.length ? `${fence} ${s} ${fence}` : `${fence}${s}${fence}`
+}
+
 const decodeRef = (ref: string): string => {
   try { return decodeURIComponent(ref) } catch { return ref }
 }
@@ -277,9 +284,14 @@ function rewriteLinks(
       const hit = orig === null ? undefined : lookup(orig)
       if (hit?.kind === 'media') {
         // an image keeps its place under its new name; any other file is an
-        // ATTACHMENT, which a space does not keep (the report lists it), and
-        // stays the Markdown it was — under the name it would have arrived as
-        return bang ? `![${label}](${encPath(hit.path)}${title})` : `[${label}](${encPath(hit.path).slice(1)})`
+        // ATTACHMENT, which a space does not keep (the report lists it). Its
+        // link would lead nowhere and, left as Markdown, read as raw
+        // `[x](y)` punctuation in the prose — so it becomes its words and the
+        // file's name, under the name it would have arrived as
+        if (bang) return `![${label}](${encPath(hit.path)}${title})`
+        const file = codeSpan(hit.path)
+        const said = label.trim()
+        return !said || said === baseOf(hit.path) ? file : `${label} (${file})`
       }
       if (bang) return m
       const target = hit?.kind === 'note' ? hit.path.replace(/\.[^.\/]+$/, '') : ''

@@ -20,7 +20,8 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   folder of its children become one page with its subpages under it; links
   between pages (Notion writes them as relative, %20-encoded paths) become
   real page links; images inside the export are embedded like any other
-  imported image. **A database arrives as a database:** its CSV becomes a page
+  imported image, and other attachments (a PDF, a recording) are named in the
+  text and in the report rather than carried. **A database arrives as a database:** its CSV becomes a page
   holding a table view, with one page per row carrying the row's values as
   typed properties — a "Status" column lands on the tracker's own Status (so
   "In progress" is In progress), dates are dates (a date range gets a start
