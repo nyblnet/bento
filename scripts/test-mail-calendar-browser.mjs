@@ -139,111 +139,126 @@ try {
   ok((await event(dragged.id)).title === 'Dragged out', 'one undo takes the whole edit back')
 
   H('quick add')
-  // n opens a one-line field; the words become an event, shown before it is
-  // added; Enter adds it as one undo step and the grid shows it where it is.
-  await load([])
-  await mode('week')
-  await p.locator('.cal-stage').click({ position: { x: 5, y: 5 } }).catch(() => {})
-  await p.evaluate(() => document.activeElement?.blur())
-  await p.keyboard.press('n')
-  await p.waitForSelector('.cal-quickadd [data-field="quick"]')
-  ok(await p.evaluate(() => document.activeElement?.getAttribute('data-field') === 'quick'), 'n opens quick add with the field focused')
-  await p.keyboard.type('Lunch with Ana fri 1pm 90m')
-  const preview = await p.locator('.cal-qa-preview').innerText()
-  ok(preview.includes('Lunch with Ana') && preview.includes('Fri 4 Dec, 13:00–14:30 · Europe/Berlin'), `the preview says what will be added, as typed (${JSON.stringify(preview)})`)
-  ok((await events()).length === 0, 'and nothing is added while typing')
-  await p.keyboard.press('Enter')
-  await p.waitForSelector('.cal-quickadd', { state: 'detached' })
-  const quick = (await events())[0]
-  ok((await events()).length === 1 && quick.title === 'Lunch with Ana' && quick.start === '2026-12-04T13:00' && quick.dur === 'PT1H30M' && quick.tz === 'Europe/Berlin' && !quick.allDay && /@bento\.mail$/.test(quick.uid),
-    `Enter adds it: Friday 13:00 for 90 minutes in the viewer's zone (${JSON.stringify(quick && [quick.title, quick.start, quick.dur, quick.tz])})`)
-  ok(await p.evaluate(() => window.bento.store.undoLabel) === 'Quick add event', 'as one named step')
-  const qBlock = await box(`.cal-block[data-ev="${quick.id}"]`)
-  const qCol = await box('.cal-daycol[data-day="2026-12-04"]')
-  ok(qBlock && Math.abs(qBlock.y - qCol.y - 13 * HOUR) < 3 && Math.abs(qBlock.height - 1.5 * HOUR) < 4 && qBlock.x >= qCol.x - 1 && qBlock.x < qCol.x + qCol.width,
-    `and it is drawn in Friday's column from 13:00, 90 minutes tall (${qBlock && Math.round(qBlock.y - qCol.y)} px, ${qBlock && Math.round(qBlock.height)} px)`)
-  ok(await p.evaluate((id) => document.activeElement?.getAttribute('data-ev') === id, quick.id), 'the new event has the focus')
-  await p.evaluate(() => window.bento.store.undo())
-  ok((await events()).length === 0, 'one undo takes it back')
+  // A section that cannot start (on a build without the feature) is a red
+  // row, not a crash, and the rows after it still run.
+  try {
+    // n opens a one-line field; the words become an event, shown before it is
+    // added; Enter adds it as one undo step and the grid shows it where it is.
+    await load([])
+    await mode('week')
+    await p.evaluate(() => document.activeElement?.blur())
+    await p.keyboard.press('n')
+    await p.waitForSelector('.cal-quickadd [data-field="quick"]', { timeout: 3000 })
+    ok(await p.evaluate(() => document.activeElement?.getAttribute('data-field') === 'quick'), 'n opens quick add with the field focused')
+    await p.keyboard.type('Lunch with Ana fri 1pm 90m')
+    const preview = await p.locator('.cal-qa-preview').innerText()
+    ok(preview.includes('Lunch with Ana') && preview.includes('Fri 4 Dec, 13:00–14:30 · Europe/Berlin'), `the preview says what will be added, as typed (${JSON.stringify(preview)})`)
+    ok((await events()).length === 0, 'and nothing is added while typing')
+    await p.keyboard.press('Enter')
+    await p.waitForSelector('.cal-quickadd', { state: 'detached' })
+    const quick = (await events())[0]
+    ok((await events()).length === 1 && quick.title === 'Lunch with Ana' && quick.start === '2026-12-04T13:00' && quick.dur === 'PT1H30M' && quick.tz === 'Europe/Berlin' && !quick.allDay && /@bento\.mail$/.test(quick.uid),
+      `Enter adds it: Friday 13:00 for 90 minutes in the viewer's zone (${JSON.stringify(quick && [quick.title, quick.start, quick.dur, quick.tz])})`)
+    ok(await p.evaluate(() => window.bento.store.undoLabel) === 'Quick add event', 'as one named step')
+    const qBlock = await box(`.cal-block[data-ev="${quick.id}"]`)
+    const qCol = await box('.cal-daycol[data-day="2026-12-04"]')
+    ok(qBlock && Math.abs(qBlock.y - qCol.y - 13 * HOUR) < 3 && Math.abs(qBlock.height - 1.5 * HOUR) < 4 && qBlock.x >= qCol.x - 1 && qBlock.x < qCol.x + qCol.width,
+      `and it is drawn in Friday's column from 13:00, 90 minutes tall (${qBlock && Math.round(qBlock.y - qCol.y)} px, ${qBlock && Math.round(qBlock.height)} px)`)
+    ok(await p.evaluate((id) => document.activeElement?.getAttribute('data-ev') === id, quick.id), 'the new event has the focus')
+    await p.evaluate(() => window.bento.store.undo())
+    ok((await events()).length === 0, 'one undo takes it back')
 
-  await p.evaluate(() => document.activeElement?.blur())
-  await p.keyboard.press('n')
-  await p.waitForSelector('.cal-quickadd')
-  await p.keyboard.type('Thrown away tomorrow 9am')
-  await p.keyboard.press('Escape')
-  ok(await p.locator('.cal-quickadd').count() === 0 && (await events()).length === 0, 'Esc closes quick add and adds nothing')
+    await p.evaluate(() => document.activeElement?.blur())
+    await p.keyboard.press('n')
+    await p.waitForSelector('.cal-quickadd')
+    await p.keyboard.type('Thrown away tomorrow 9am')
+    await p.keyboard.press('Escape')
+    ok(await p.locator('.cal-quickadd').count() === 0 && (await events()).length === 0, 'Esc closes quick add and adds nothing')
 
-  // another zone, and a jump: the grid goes to the event's week
-  await p.keyboard.press('n')
-  await p.waitForSelector('.cal-quickadd')
-  await p.keyboard.type('Flight to Lisbon dec 28 07:40 Europe/Lisbon')
-  const far = await p.locator('.cal-qa-when').innerText()
-  ok(far.includes('Mon 28 Dec, 07:40–08:40 · Europe/Lisbon') && far.includes('08:40–09:40 Berlin'), `a stated zone is kept, and the viewer's own times shown beside it (${JSON.stringify(far)})`)
-  await p.keyboard.press('Enter')
-  await p.waitForSelector('.cal-quickadd', { state: 'detached' })
-  const flight = (await events()).find((e) => e.title === 'Flight to Lisbon')
-  const fBlock = await box(`.cal-block[data-ev="${flight?.id}"]`)
-  const fCol = await box('.cal-daycol[data-day="2026-12-28"]')
-  ok(flight?.start === '2026-12-28T07:40' && flight?.tz === 'Europe/Lisbon' && fBlock && fCol && Math.abs(fBlock.y - fCol.y - (8 + 40 / 60) * HOUR) < 3,
-    `stored on Lisbon's clock, and the grid jumped to that week and draws it at 08:40 Berlin (${flight?.start} ${flight?.tz}, ${fBlock && fCol && Math.round(fBlock.y - fCol.y)} px)`)
+    // another zone, and a jump: the grid goes to the event's week
+    await p.keyboard.press('n')
+    await p.waitForSelector('.cal-quickadd')
+    await p.keyboard.type('Flight to Lisbon dec 28 07:40 Europe/Lisbon')
+    const far = await p.locator('.cal-qa-when').innerText()
+    ok(far.includes('Mon 28 Dec, 07:40–08:40 · Europe/Lisbon') && far.includes('08:40–09:40 Berlin'), `a stated zone is kept, and the viewer's own times shown beside it (${JSON.stringify(far)})`)
+    await p.keyboard.press('Enter')
+    await p.waitForSelector('.cal-quickadd', { state: 'detached' })
+    const flight = (await events()).find((e) => e.title === 'Flight to Lisbon')
+    const fBlock = await box(`.cal-block[data-ev="${flight?.id}"]`)
+    const fCol = await box('.cal-daycol[data-day="2026-12-28"]')
+    ok(flight?.start === '2026-12-28T07:40' && flight?.tz === 'Europe/Lisbon' && fBlock && fCol && Math.abs(fBlock.y - fCol.y - (8 + 40 / 60) * HOUR) < 3,
+      `stored on Lisbon's clock, and the grid jumped to that week and draws it at 08:40 Berlin (${flight?.start} ${flight?.tz}, ${fBlock && fCol && Math.round(fBlock.y - fCol.y)} px)`)
 
-  await p.keyboard.press('t')
-  await p.keyboard.press('n')
-  await p.waitForSelector('.cal-quickadd')
-  await p.keyboard.type('Standup every weekday 9:15 at <b>Room</b>')
-  await p.keyboard.press('Enter')
-  await p.waitForSelector('.cal-quickadd', { state: 'detached' })
-  const standup = (await events()).find((e) => e.title === 'Standup')
-  ok(standup?.rrule === 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR' && standup?.start === '2026-12-03T09:15' && standup?.location === '<b>Room</b>',
-    `a repeat and a place (${JSON.stringify(standup && [standup.start, standup.rrule, standup.location])})`)
-  const rep = await p.evaluate(() => ({ fri: document.querySelectorAll('.cal-daycol[data-day="2026-12-04"] .cal-block').length, b: document.querySelectorAll('#app b:not(.m-logo-word)').length, mode: document.querySelector('[data-mode][aria-pressed="true"]')?.dataset.mode }))
-  ok(rep.fri >= 1 && rep.b === 0, `it repeats in the grid, and the place made no element (${JSON.stringify(rep)})`)
+    await p.keyboard.press('t')
+    await p.keyboard.press('n')
+    await p.waitForSelector('.cal-quickadd')
+    await p.keyboard.type('Standup every weekday 9:15 at <b>Room</b>')
+    await p.keyboard.press('Enter')
+    await p.waitForSelector('.cal-quickadd', { state: 'detached' })
+    const standup = (await events()).find((e) => e.title === 'Standup')
+    ok(standup?.rrule === 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR' && standup?.start === '2026-12-03T09:15' && standup?.location === '<b>Room</b>',
+      `a repeat and a place (${JSON.stringify(standup && [standup.start, standup.rrule, standup.location])})`)
+    const rep = await p.evaluate(() => ({ fri: document.querySelectorAll('.cal-daycol[data-day="2026-12-04"] .cal-block').length, b: document.querySelectorAll('#app b:not(.m-logo-word)').length, mode: document.querySelector('[data-mode][aria-pressed="true"]')?.dataset.mode }))
+    ok(rep.fri >= 1 && rep.b === 0, `it repeats in the grid, and the place made no element (${JSON.stringify(rep)})`)
 
-  await p.evaluate(() => document.activeElement?.blur())
-  await p.keyboard.press('N')
-  await p.waitForSelector('.cal-editor')
-  ok(true, 'Shift+N still opens the full New event dialog')
-  await p.keyboard.press('Escape')
-  await p.keyboard.press('n')
-  await p.waitForSelector('.cal-quickadd')
-  await p.keyboard.type('Offsite jan 5-7')
-  await p.keyboard.press('Shift+Enter')
-  await p.waitForSelector('.cal-editor')
-  ok(await field('title').inputValue() === 'Offsite' && await field('startDate').inputValue() === '2027-01-05', 'Shift+Enter opens the full editor on the same draft')
-  await p.keyboard.press('Escape')
-  ok(!(await events()).some((e) => e.title === 'Offsite'), 'and closing it adds nothing')
+    await p.evaluate(() => document.activeElement?.blur())
+    await p.keyboard.press('N')
+    await p.waitForSelector('.cal-editor')
+    ok(true, 'Shift+N still opens the full New event dialog')
+    await p.keyboard.press('Escape')
+    await p.keyboard.press('n')
+    await p.waitForSelector('.cal-quickadd')
+    await p.keyboard.type('Offsite jan 5-7')
+    await p.keyboard.press('Shift+Enter')
+    await p.waitForSelector('.cal-editor')
+    ok(await field('title').inputValue() === 'Offsite' && await field('startDate').inputValue() === '2027-01-05', 'Shift+Enter opens the full editor on the same draft')
+    await p.keyboard.press('Escape')
+    ok(!(await events()).some((e) => e.title === 'Offsite'), 'and closing it adds nothing')
+  } catch (e) {
+    ok(false, `quick add: ${String(e.message).split('\n')[0]}`)
+    for (let i = 0; i < 3; i++) await p.keyboard.press('Escape')
+    await p.evaluate(() => window.bento.show('calendar'))
+  }
 
   H('insert availability')
-  // A free/busy summary from the calendars into a message: busy is what is
-  // not transparent, not declined; working hours 9 to 17 in the viewer's zone.
-  await load([
-    { id: 'a1', uid: 'a1@x', title: 'Busy', start: '2026-12-03T09:00', tz: 'Europe/Berlin', dur: 'PT1H', allDay: false, seq: 0 },
-    { id: 'a2', uid: 'a2@x', title: 'NY call', start: '2026-12-03T06:00', tz: 'America/New_York', dur: 'PT2H', allDay: false, seq: 0 },
-    { id: 'a3', uid: 'a3@x', title: 'Free', start: '2026-12-03T11:00', tz: 'Europe/Berlin', dur: 'PT1H', allDay: false, seq: 0, x: [['TRANSP', 'TRANSPARENT']] },
-    { id: 'a4', uid: 'a4@x', title: 'Declined', start: '2026-12-04T09:00', tz: 'Europe/Berlin', dur: 'PT8H', allDay: false, seq: 0, attendees: [{ addr: 'you@example.com', name: '', status: 'declined' }] },
-    { id: 'a5', uid: 'a5@x', title: 'Holiday', start: '2026-12-07', tz: '', dur: 'P1D', allDay: true, seq: 0 },
-  ])
-  await p.evaluate(() => { localStorage.setItem('bento-mail-from', 'Me <you@example.com>'); window.bento.show('mail') })
-  await p.evaluate(() => document.activeElement?.blur())
-  await p.keyboard.press('c')
-  await p.waitForSelector('.mv-compose')
-  await p.fill('.mv-compose textarea', 'Hi Bo,\n')
-  await p.locator('.mv-compose textarea').press('End')
-  await p.locator('.mv-compose button', { hasText: 'Insert availability' }).click()
-  const body = await p.locator('.mv-compose textarea').inputValue()
-  const want = [
-    'Hi Bo,',
-    'Wed 2 Dec: 10:00–17:00 (Europe/Berlin)',
-    'Thu 3 Dec: 10:00–12:00, 14:00–17:00 (Europe/Berlin)',
-    'Fri 4 Dec: 09:00–17:00 (Europe/Berlin)',
-    'Mon 7 Dec: 09:00–17:00 (Europe/Berlin)',
-    'Tue 8 Dec: 09:00–17:00 (Europe/Berlin)',
-  ].join('\n')
-  ok(body.startsWith(want), `the next five working days' free time is inserted as text (${JSON.stringify(body)})`)
-  await p.keyboard.press('Escape')
-  if (await p.locator('.mv-compose').count()) await p.locator('.mv-dialog button', { hasText: 'Discard' }).last().click()
-  await p.waitForTimeout(100)
-  await p.evaluate(() => window.bento.show('calendar'))
+  // A section that cannot start (on a build without the feature) is a red
+  // row, not a crash, and the rows after it still run.
+  try {
+    // A free/busy summary from the calendars into a message: busy is what is
+    // not transparent, not declined; working hours 9 to 17 in the viewer's zone.
+    await load([
+      { id: 'a1', uid: 'a1@x', title: 'Busy', start: '2026-12-03T09:00', tz: 'Europe/Berlin', dur: 'PT1H', allDay: false, seq: 0 },
+      { id: 'a2', uid: 'a2@x', title: 'NY call', start: '2026-12-03T06:00', tz: 'America/New_York', dur: 'PT2H', allDay: false, seq: 0 },
+      { id: 'a3', uid: 'a3@x', title: 'Free', start: '2026-12-03T11:00', tz: 'Europe/Berlin', dur: 'PT1H', allDay: false, seq: 0, x: [['TRANSP', 'TRANSPARENT']] },
+      { id: 'a4', uid: 'a4@x', title: 'Declined', start: '2026-12-04T09:00', tz: 'Europe/Berlin', dur: 'PT8H', allDay: false, seq: 0, attendees: [{ addr: 'you@example.com', name: '', status: 'declined' }] },
+      { id: 'a5', uid: 'a5@x', title: 'Holiday', start: '2026-12-07', tz: '', dur: 'P1D', allDay: true, seq: 0 },
+    ])
+    await p.evaluate(() => { localStorage.setItem('bento-mail-from', 'Me <you@example.com>'); window.bento.show('mail') })
+    await p.evaluate(() => document.activeElement?.blur())
+    await p.keyboard.press('c')
+    await p.waitForSelector('.mv-compose')
+    await p.fill('.mv-compose textarea', 'Hi Bo,\n')
+    await p.locator('.mv-compose textarea').press('End')
+    await p.locator('.mv-compose button', { hasText: 'Insert availability' }).click({ timeout: 3000 })
+    const body = await p.locator('.mv-compose textarea').inputValue()
+    const want = [
+      'Hi Bo,',
+      'Wed 2 Dec: 10:00–17:00 (Europe/Berlin)',
+      'Thu 3 Dec: 10:00–12:00, 14:00–17:00 (Europe/Berlin)',
+      'Fri 4 Dec: 09:00–17:00 (Europe/Berlin)',
+      'Mon 7 Dec: 09:00–17:00 (Europe/Berlin)',
+      'Tue 8 Dec: 09:00–17:00 (Europe/Berlin)',
+    ].join('\n')
+    ok(body.startsWith(want), `the next five working days' free time is inserted as text (${JSON.stringify(body)})`)
+    await p.keyboard.press('Escape')
+    if (await p.locator('.mv-compose').count()) await p.locator('.mv-dialog button', { hasText: 'Discard' }).last().click()
+    await p.waitForTimeout(100)
+    await p.evaluate(() => window.bento.show('calendar'))
+  } catch (e) {
+    ok(false, `insert availability: ${String(e.message).split('\n')[0]}`)
+    for (let i = 0; i < 3; i++) await p.keyboard.press('Escape')
+    await p.evaluate(() => window.bento.show('calendar'))
+  }
 
   H('move and resize by dragging')
   await load([{ id: 'e-ny', uid: 'ny@x', title: 'New York call', start: '2026-12-03T04:00', tz: 'America/New_York', dur: 'PT1H', allDay: false, seq: 0 }])   // 10:00 Berlin
