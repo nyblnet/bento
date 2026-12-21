@@ -17,7 +17,10 @@
 import type { TableSheet } from './model.ts'
 import './chartedit.css'
 import type { PanelKit } from './cellprops.ts'
-import { axisFormat, chartHeading, isOrdered, lineRefused, type ChartBinding } from './chart.ts'
+import {
+  axisFormat, chartHeading, isOrdered, lineRefused, CHART_TYPES, chartTypeOf, withChartType,
+  seriesTypeOf, onSecondary, type ChartBinding, type ChartType,
+} from './chart.ts'
 import { t } from './i18n.ts'
 
 const PALETTE = ['#F7A600', '#5B8DEF', '#2FB47C', '#E1616C', '#8B6FD3', '#3FA9B8']
@@ -34,8 +37,9 @@ export interface ChartEditHost {
   set(next: ChartBinding): void
 }
 
-const kindLabel = (k: ChartBinding['kind']): string =>
-  k === 'bar' ? t('Bar') : k === 'line' ? t('Line') : k === 'pie' ? t('Pie') : t('Scatter')
+const kindLabel = (k: ChartType): string =>
+  k === 'bar' ? t('Bar') : k === 'line' ? t('Line') : k === 'pie' ? t('Pie')
+    : k === 'area' ? t('Area') : k === 'donut' ? t('Donut') : k === 'combo' ? t('Combo') : t('Scatter')
 
 const aggLabel = (a: NonNullable<ChartBinding['aggregate']>): string =>
   a === 'sum' ? t('Sum') : a === 'avg' ? t('Average') : a === 'count' ? t('Count') : t('None — one point per row')
@@ -55,12 +59,18 @@ export function buildChartEditor(o: ChartEditHost): void {
   const disable = <E extends HTMLInputElement | HTMLSelectElement>(e: E): E => { e.disabled = ro; return e }
 
   kit.section(host, t('Chart'))
-  const kinds: Array<ChartBinding['kind']> = ['bar', 'line', 'pie', 'scatter']
-  const type = disable(kit.select(kinds.map((k) => [k, kindLabel(k)] as const), b.kind, (v) => {
+  const current = chartTypeOf(b)
+  const types: Array<readonly [string, string]> = CHART_TYPES.map((k) => [k, kindLabel(k)] as const)
+  // A kind from a later build is offered back under its own name, so the file
+  // keeps it until somebody picks something else — never rewritten on sight.
+  if (!current) types.push([String(b.kind), t('{kind} (drawn as bars)', { kind: String(b.kind) })])
+  const type = disable(kit.select(types, current ?? String(b.kind), (v) => {
     // Choosing another type forgets a permission given for the line: "draw a
     // line anyway" was said about a line, and a pie that later becomes a line
-    // again has to be asked again.
-    set({ kind: v as ChartBinding['kind'] }, ['allowLine'])
+    // again has to be asked again. `withChartType` drops it, and a combo's
+    // per-series choices with it.
+    if (!(CHART_TYPES as readonly string[]).includes(v) || ro) return
+    o.set(withChartType(b, v as ChartType))
   }))
   type.classList.add('dce-type')
   kit.row(host, t('Type'), type)
@@ -129,10 +139,51 @@ export function buildChartEditor(o: ChartEditHost): void {
       const colors = { ...(b.colors ?? {}) }
       delete colors[id]
       const next: Partial<ChartBinding> = { series: b.series.filter((s) => s !== id) }
-      if (Object.keys(colors).length) set({ ...next, colors }); else set(next, ['colors'])
+      const drop: Array<keyof ChartBinding> = []
+      if (Object.keys(colors).length) next.colors = colors; else drop.push('colors')
+      // a removed series' combo choices go with it
+      if (b.seriesType && id in b.seriesType) {
+        const st = { ...b.seriesType }
+        delete st[id]
+        if (Object.keys(st).length) next.seriesType = st; else drop.push('seriesType')
+      }
+      if (b.secondary?.includes(id)) {
+        const sec = b.secondary.filter((s) => s !== id)
+        if (sec.length) next.secondary = sec; else drop.push('secondary')
+      }
+      set(next, drop)
     })
     row.append(colour, name, rm)
     host.append(row)
+    // A COMBO picks per series, the way Excel's "Change Chart Type" grid does:
+    // the plot type, and whether it goes on the secondary axis.
+    if (current === 'combo') {
+      const sub = document.createElement('div')
+      sub.className = 'dce-combo'
+      sub.dataset.col = id
+      const plot = kit.select([['bar', t('Bar')], ['line', t('Line')]], seriesTypeOf(b, id), (v) => {
+        if (v === 'bar' || v === 'line') set({ seriesType: { ...(b.seriesType ?? {}), [id]: v } })
+      })
+      plot.className = 'dce-plot'
+      plot.disabled = ro
+      plot.title = t('Chart type of {name}', { name: nameOf(id) })
+      plot.setAttribute('aria-label', plot.title)
+      const lab = document.createElement('label')
+      lab.className = 'dce-axis2'
+      const cb = kit.check(onSecondary(b, id), (v) => {
+        const now = (b.secondary ?? []).filter((s) => s !== id && b.series.includes(s))
+        const next = v ? [...now, id] : now
+        if (next.length) set({ secondary: next }); else set({}, ['secondary'])
+      })
+      cb.disabled = ro
+      cb.title = t('Put {name} on the secondary axis', { name: nameOf(id) })
+      cb.setAttribute('aria-label', cb.title)
+      const txt = document.createElement('span')
+      txt.textContent = t('Secondary axis')
+      lab.append(cb, txt)
+      sub.append(plot, lab)
+      host.append(sub)
+    }
   })
   if (!ro) {
     const left = sheet.columns.filter((c) => MEASURE.has(c.type) && !b.series.includes(c.id) && c.id !== b.x)
@@ -149,10 +200,14 @@ export function buildChartEditor(o: ChartEditHost): void {
   // --- axis -------------------------------------------------------------------
   if (b.kind !== 'pie') {
     kit.section(host, t('Axis'))
-    const ax = axisFormat(sheet, b.series)
-    kit.readonlyRow(host, t('Values'), ax.mixed
+    const right = b.series.filter((id) => onSecondary(b, id))
+    const left = b.series.filter((id) => !right.includes(id))
+    const two = right.length > 0 && left.length > 0
+    const says = (ax: ReturnType<typeof axisFormat>): string => ax.mixed
       ? t('Plain numbers — the series do not share a format')
-      : ax.pattern ? t('{pattern}, from the column', { pattern: ax.pattern }) : t('Plain numbers'))
+      : ax.pattern ? t('{pattern}, from the column', { pattern: ax.pattern }) : t('Plain numbers')
+    kit.readonlyRow(host, t('Values'), says(axisFormat(sheet, two ? left : b.series)))
+    if (two) kit.readonlyRow(host, t('Secondary axis'), says(axisFormat(sheet, right)))
     kit.readonlyRow(host, t('Categories'), isOrdered(sheet.columns.find((c) => c.id === b.x))
       ? t('In order')
       : t('No order — as they appear in the sheet'))

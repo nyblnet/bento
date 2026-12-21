@@ -7,6 +7,13 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "Area": "面积图",
+  "Donut": "圆环图",
+  "Combo": "组合图",
+  "{kind} (drawn as bars)": "{kind}（以柱形绘制）",
+  "Chart type of {name}": "{name} 的图表类型",
+  "Put {name} on the secondary axis": "将 {name} 放在次坐标轴上",
+  "Secondary axis": "次坐标轴",
   "(Blanks)": "（空白）",
   "(Select all)": "（全选）",
   "(blank)": "（空白）",
