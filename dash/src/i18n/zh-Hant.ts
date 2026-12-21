@@ -7,6 +7,15 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "Format the selection as a table": "將選取範圍格式化為表格",
+  "A table can’t overlap another table.": "表格不能與另一個表格重疊。",
+  "This range has no header row, and the row above it is not empty. Add a row of column names, or make room above the range.": "此範圍沒有標題列，且其上方的列不是空的。請加入一列欄名，或在範圍上方留出空間。",
+  "A table needs a row of data under its header. Untick “My table has headers” to use this row as data.": "表格的標題下至少需要一列資料。取消勾選「我的表格有標題」即可將此列當作資料。",
+  "Create table": "建立表格",
+  "Where is the data for your table?": "表格的資料來源在哪裡？",
+  "My table has headers": "我的表格有標題",
+  "Convert to range": "轉換為範圍",
+  "Do you want to convert the table to a normal range?": "是否要將表格轉換為一般範圍？",
   "Table": "表格",
   "Insert a new table at the selection": "在選取位置插入新表格",
   "Insert table": "插入表格",

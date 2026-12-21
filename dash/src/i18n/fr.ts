@@ -7,6 +7,15 @@
 import type { Catalog } from '../i18n.ts'
 
 export const fr: Catalog = {
+  "Format the selection as a table": "Mettre la sélection sous forme de tableau",
+  "A table can’t overlap another table.": "Un tableau ne peut pas chevaucher un autre tableau.",
+  "This range has no header row, and the row above it is not empty. Add a row of column names, or make room above the range.": "Cette plage n’a pas de ligne d’en-tête, et la ligne au-dessus n’est pas vide. Ajoutez une ligne de noms de colonnes, ou libérez de la place au-dessus de la plage.",
+  "A table needs a row of data under its header. Untick “My table has headers” to use this row as data.": "Un tableau a besoin d’une ligne de données sous son en-tête. Décochez « Mon tableau comporte des en-têtes » pour utiliser cette ligne comme données.",
+  "Create table": "Créer un tableau",
+  "Where is the data for your table?": "Où se trouvent les données de votre tableau ?",
+  "My table has headers": "Mon tableau comporte des en-têtes",
+  "Convert to range": "Convertir en plage",
+  "Do you want to convert the table to a normal range?": "Voulez-vous convertir le tableau en plage normale ?",
   "Table": "Tableau",
   "Insert a new table at the selection": "Insérer un nouveau tableau à la sélection",
   "Insert table": "Insérer un tableau",

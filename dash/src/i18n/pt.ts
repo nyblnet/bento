@@ -20,6 +20,15 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "Format the selection as a table": "Formatar a seleção como tabela",
+  "A table can’t overlap another table.": "Uma tabela não pode se sobrepor a outra tabela.",
+  "This range has no header row, and the row above it is not empty. Add a row of column names, or make room above the range.": "Este intervalo não tem linha de cabeçalho, e a linha acima dele não está vazia. Adicione uma linha com os nomes das colunas ou abra espaço acima do intervalo.",
+  "A table needs a row of data under its header. Untick “My table has headers” to use this row as data.": "Uma tabela precisa de uma linha de dados sob o cabeçalho. Desmarque “Minha tabela tem cabeçalhos” para usar esta linha como dados.",
+  "Create table": "Criar tabela",
+  "Where is the data for your table?": "Onde estão os dados da tabela?",
+  "My table has headers": "Minha tabela tem cabeçalhos",
+  "Convert to range": "Converter em intervalo",
+  "Do you want to convert the table to a normal range?": "Deseja converter a tabela em um intervalo normal?",
   "Table": "Tabela",
   "Insert a new table at the selection": "Inserir uma nova tabela na seleção",
   "Insert table": "Inserir tabela",

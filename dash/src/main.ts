@@ -97,7 +97,8 @@ import { mountComments, flatComments } from './comments.ts'
 import { mountRecovery, recoveryOffNotice } from './recovery.ts'
 import { mountDropOpen } from './dropopen.ts'
 import { Grid, canvasKey, CANVAS_MAX_ROWS, CANVAS_MAX_COLS } from './grid.ts'
-import { insertTableFromSelection, placeTable, type PlaceTableArgs } from './placedui.ts'
+import { placeTable, type PlaceTableArgs } from './placedui.ts'
+import { askConvertToRange, commitConvertToRange, formatOrInsertTable, scriptFormatAsTable, type TableizeHost } from './tableizeui.ts'
 // Paste Special and Text to Columns. Both are DOM-free decisions with their
 // own rigs (scripts/test-dash-pastespecial.ts, scripts/test-dash-tocolumns.ts);
 // what lives in this file is only the gesture that calls them.
@@ -1870,7 +1871,13 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   })
   // COMMENT, the toolbar tool (it was a floating pill over the grid).
   app.querySelector('[data-act="comment"]')!.addEventListener('click', () => comments.commentOnSelection())
-  app.querySelector('[data-act="table"]')!.addEventListener('click', () => insertTableFromSelection(store, grid, toast))
+  // Insert ▸ Table: Format as table over data, a new empty table over nothing (tableizeui.ts)
+  const tableize: TableizeHost = {
+    store, grid, say: toast,
+    report: (f) => showFindings(findingsEl, [...f.filter((x) => x.severity === 'suspicious'), ...f.filter((x) => x.severity !== 'suspicious')]),
+  }
+  app.querySelector('[data-act="table"]')!.addEventListener('click', () => formatOrInsertTable(tableize))
+  grid.onPlacedMenu = (id) => askConvertToRange(tableize, id)
   // FORMAT, on a phone: the properties panel's own toggle, from the bar.
   app.querySelector('.dx-format-btn')!.addEventListener('click', () => panels?.toggle('right'))
   // …AND AN OBVIOUS CLOSE ON THE PANEL ITSELF. On a phone the drawer covers
@@ -1970,6 +1977,15 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // and both of these WRITE CELLS.
     else if (keyToAction(e)?.kind === 'pasteSpecial') { e.preventDefault(); openPasteSpecial() }
     else if (keyToAction(e)?.kind === 'textToColumns') { e.preventDefault(); void textToColumns() }
+    // ⌘T / ctrl+T (and ctrl+L): Format as table — Excel's keys, beside the
+    // other chords that WRITE CELLS. Not from a field or a cell editor.
+    else if (keyToAction(e)?.kind === 'formatTable') {
+      const el = e.target as HTMLElement | null
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
+      if (document.querySelector('.dx-about-back')) return
+      e.preventDefault()
+      formatOrInsertTable(tableize)
+    }
     else {
       // ⌘B / ⌘I / ⌘U. Beside `fill` and for the same reason: `Grid.handleKey`
       // routes motion and clipboard, and a style write is neither — it is a
@@ -2573,6 +2589,10 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     addComment: () => comments.commentOnSelection(),
     /** Place a new table on a grid: `{ on?, at?: 'C3', name?, columns?, rows?, totals?, data? }`. */
     placeTable: (args?: PlaceTableArgs) => placeTable(store, grid, args),
+    /** Format as table: `{ range?: 'A1:C4', header?: boolean }` (default the selection, header guessed). */
+    formatAsTable: (args?: { range?: string; header?: boolean }) => scriptFormatAsTable(store, grid, args),
+    /** Convert to range: the table's name or id. */
+    convertToRange: (table: string) => commitConvertToRange(store, table),
     stats: () => ({ rows: rowCount(store.doc), bytes: docBytes(store.doc), budget: docBudget(canWriteInPlace()) }),
   }
 }

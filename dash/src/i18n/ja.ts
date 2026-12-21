@@ -7,6 +7,15 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Format the selection as a table": "選択範囲をテーブルとして書式設定",
+  "A table can’t overlap another table.": "テーブルを別のテーブルと重ねることはできません。",
+  "This range has no header row, and the row above it is not empty. Add a row of column names, or make room above the range.": "この範囲には見出し行がなく、その上の行も空ではありません。列名の行を追加するか、範囲の上に空きを作ってください。",
+  "A table needs a row of data under its header. Untick “My table has headers” to use this row as data.": "テーブルには見出しの下にデータ行が必要です。この行をデータとして使うには「先頭行をテーブルの見出しとして使用する」のチェックを外してください。",
+  "Create table": "テーブルの作成",
+  "Where is the data for your table?": "テーブルに変換するデータ範囲を指定してください",
+  "My table has headers": "先頭行をテーブルの見出しとして使用する",
+  "Convert to range": "範囲に変換",
+  "Do you want to convert the table to a normal range?": "テーブルを標準の範囲に変換しますか?",
   "Table": "テーブル",
   "Insert a new table at the selection": "選択範囲に新しいテーブルを挿入",
   "Insert table": "テーブルを挿入",
