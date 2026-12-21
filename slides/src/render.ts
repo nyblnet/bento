@@ -5,7 +5,7 @@
 
 import { flagged, frameClip } from './layout'
 import { offlineEnabled, isRemoteUrl, remoteSrcBlocked } from '../../kernel/src/net.ts'
-import type { BentoDoc, EmbedElement, Slide, SlideElement, SvgElement, TableElement } from './model'
+import type { BentoDoc, EmbedElement, ShapeElement, Slide, SlideElement, SvgElement, TableElement } from './model'
 import { morphKey, paginates, isWebUrl, visiblePaint } from './model'
 import { chartSnapshotSvg } from './charts'
 import { shownAt } from './steps'
@@ -578,6 +578,21 @@ export function paintSafeShape<T extends {
 }
 
 /**
+ * strokeCap/strokeJoin: kernel shapeSvg predates them, so they are set on its
+ * output — every drawn node, never a defs/marker/clip/mask child, and never a
+ * cap shapeSvg chose itself (a hollow line tip needs butt). The values are
+ * enums the document gate checked.
+ */
+function strokeEnds(svg: Element, el: ShapeElement) {
+  if (!el.strokeCap && !el.strokeJoin) return
+  for (const n of svg.querySelectorAll('path,line,polyline,polygon,rect,ellipse,circle')) {
+    if (n.closest('defs,marker,clipPath,mask')) continue
+    if (el.strokeCap && !n.hasAttribute('stroke-linecap')) n.setAttribute('stroke-linecap', el.strokeCap)
+    if (el.strokeJoin && !n.hasAttribute('stroke-linejoin')) n.setAttribute('stroke-linejoin', el.strokeJoin)
+  }
+}
+
+/**
  * A chart option for the engine, with every string that could load something
  * removed (the engine writes option colours into svg fill/stroke attributes).
  * A copy; labels, names and template formatters pass unchanged unless they
@@ -765,9 +780,12 @@ export function renderElement(el: SlideElement, doc: BentoDoc, opts: RenderOpts 
       node.appendChild(inner)
       break
     }
-    case 'shape':
-      node.appendChild(shapeSvg(paintSafeShape(el)))
+    case 'shape': {
+      const svg = shapeSvg(paintSafeShape(el))
+      strokeEnds(svg, el)
+      node.appendChild(svg)
       break
+    }
     case 'table':
       node.dataset.table = '1'
       node.innerHTML = renderTableHtml(el, doc)

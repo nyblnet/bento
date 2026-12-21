@@ -793,3 +793,12 @@ runs:
       # the other copies on another tree's engine.
       shell: bento-step {0}
       run: node scripts/test-slides-undo.ts
+    - name: Icon library rig
+      # The vendored Lucide subset is current against the pinned lucide-static
+      # and its ISC/Feather notices ship; every icon is a compound path the
+      # gate accepts; an inserted icon is centred, accent-1 by reference,
+      # round-capped; the gate, model keys and schema keep strokeCap and
+      # strokeJoin; search folds accents and reaches translated category
+      # names; the library stays inside its LZMA size budget.
+      shell: bento-step {0}
+      run: node scripts/test-slides-iconlib.ts

@@ -333,6 +333,15 @@ anim, charts, i18n, sync), shared by every app.
   `path` shapes) with groups — interactivity = linked state slides + morph (filters,
   era sequences), hover = focus-group, motion = fx.loop. Opaque `svg` elements are
   the fallback for geography/static artwork only.
+- **Icon library (Insert ▸ Icon)**: `iconlib.ts` (pure) + `editor/iconpicker.ts`.
+  ~290 Lucide icons vendored as path data by `scripts/build-slides-iconlib.mjs`
+  from the EXACT-pinned `lucide-static` (never hand-edit `iconlib.generated.ts`;
+  its NOTICE/licence checks fail loudly). An icon is an ordinary `path` shape
+  (accent 1 by `themeRefs`, `strokeCap`/`strokeJoin` round — applied in
+  render.ts `strokeEnds` because kernel shapeSvg predates them), made compound
+  by a lone trailing moveto so Moveable's box, not the line/bezier editors,
+  takes it. The picker's card stops every keydown (the canvas listens on
+  document/window). Guards: test-slides-iconlib.ts / -browser.mjs.
 - **Interactive states**: `Slide.stateOf` marks a slide as a hidden variant of another
   slide — skipped by linear navigation (← returns to parent, → continues past it),
   reached by element `link`s, morphing when ids are shared. Authoring: select an

@@ -21,6 +21,7 @@
     "@types/node": "^24.13.2",
     "@types/reveal.js": "^5.2.1",
     "fake-indexeddb": "^6.2.5",
+    "lucide-static": "1.94.0",
     "lzma1": "0.8.0",
     "qrcode": "^1.5.4",
     "terser": "^5.51.2",

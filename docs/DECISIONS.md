@@ -18677,3 +18677,40 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — slides: the icon library (Insert ▸ Icon)
+
+- **Icons are ordinary `path` shapes, not `svg` elements.** An `svg` element's markup cannot carry `themeRefs`
+  and does not morph its colour; a path shape gets the theme reference (`themeRefs.stroke = 'accent1'`, so a
+  palette edit recolours it), Moveable's box, the inspector's stroke controls and box/colour morphs for free.
+  The glyph `d` is not tweened by morph (no shape geometry is), so morphing one icon into a different icon on
+  the same id snaps at the swap.
+- **Two additive fields, `strokeCap` / `strokeJoin`** (`ShapeElement`, enum-gated in untrusted.ts). Lucide's
+  look needs round caps and joins: with SVG's default butt caps its zero-length dots (alert, info, ⋯) vanish and
+  corners grow mitre spikes. Kernel `shapeSvg` (out of the slides zone) never sets them, so render.ts applies
+  them to its output (`strokeEnds`: every drawn node, never a defs/marker/clip/mask child, never over a cap
+  shapeSvg chose itself). One hook covers canvas, thumbnails, present, morph, print, the static preview and SVG
+  export. An older shell ignores the fields: butt caps, the dots vanish, the icon stays recognisable.
+  `convert/` (PPTX export) does not map them yet — follow-up; so does `docs/format.md`.
+- **Strokes stay non-scaling slide px**, like every other shape, initialised to S/12 where S = a sixth of the
+  slide's short side (120 → 10 px on 1280×720: exactly Lucide's 2/24). Old shells draw the right width, the
+  inspector's Stroke width is real px, a stretched icon keeps an even line. Cost: enlarging an icon thins it
+  relatively; Stroke width is the knob. Rejected: pathBox-unit strokes (another field; old shells draw a
+  hairline) and auto-rescaling on resize (hidden magic across every resize path).
+- **Every icon is a compound path.** The generator appends a lone moveto at the icon's start point to a
+  single-subpath icon (check, heart, star, …). It draws nothing, but the line and bezier editors decline
+  compound paths, so Moveable's resize/rotate box takes every icon. The path bar (Corner/Smooth/Symmetric/
+  Close) now also hides for compound paths — its node tools would merge the subpaths (they already did, for
+  boolean results). Known oddity kept to keep the diff small: an icon's `d` does not end in `z`, so the Shape
+  section offers line-end tips for it.
+- **Search is English names and tags plus TRANSLATED category names.** The ~290 icon names and their tags are
+  not translated (≈9k strings across 30 catalogues, and the shell budget); the 15 category labels are, and a
+  query matches them by substring (so CJK works unsegmented). Tiles are named in English.
+- **Supply chain.** `lucide-static` is pinned EXACTLY at 1.94.0 as a slides devDependency;
+  `scripts/build-slides-iconlib.mjs` is its only reader (icon-nodes.json + tags.json, never icons/*.svg, which
+  holds aliases) and fails loudly if the version or the licence changes. The curated list lives in that script.
+  The ISC text and the Feather MIT credit are in the shell's NOTICE comment and THIRD_PARTY_NOTICES.md.
+- **Measured cost.** 294 icons, 3 tags each (4 cost another 0.8 KB for little search gain): the generated
+  module is 16.5 KB LZMA. The built shell grows 24,770 B (712,777 → 737,547) including the picker, its CSS,
+  the NOTICE text and 22 strings in the 8 bundled catalogues. `scripts/test-slides-iconlib.ts` holds the module
+  to 17,000 B LZMA.

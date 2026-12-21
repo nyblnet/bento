@@ -11,6 +11,17 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Icons.** Insert ▸ Icon (or ⌘K "Add an icon…") opens a searchable
+  library of about 290 line icons (Lucide, ISC) built into the file — no
+  internet needed. Search by name, by what an icon means ("launch" finds the
+  rocket) or by category, also in your language ("geld", "お金"). Icons go in
+  at the slide's centre in the accent colour, recolour when the theme changes,
+  and resize and morph like any shape. They use two new optional shape fields,
+  `strokeCap` and `strokeJoin` (round ends and corners); an older version
+  draws them with square ends. The path tools (Corner, Smooth, Close path) no
+  longer appear for a path made of several parts, where they would have merged
+  its parts.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
