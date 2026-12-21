@@ -63,6 +63,8 @@ try {
     return { name: d.suggestedFilename(), path, html: readFileSync(path, 'utf8') }
   }
 
+  // A missing control fails a row (and stops the walk), never the rig unreported.
+  try {
   H('a search, saved as a new mailbox')
   const p = await page(SHELL)
   // A work account (a descriptor), and the invitation's event in the calendar,
@@ -193,6 +195,7 @@ try {
   await t.keyboard.press(`${MOD}+p`)
   ok(await t.evaluate(() => window.__printed) === 3, 'it works from the search field too, as long as a conversation is open')
 
+  } catch (e) { ok(false, `the walk stopped: ${String(e.message).split('\n')[0]}`) }
   ok(requests.length === 0, `nothing was requested (${JSON.stringify(requests)})`)
   ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)
 } finally {

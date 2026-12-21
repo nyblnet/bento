@@ -205,6 +205,7 @@ try {
 
   H('Save as new mailbox')
   p = await start(true)
+  p.setDefaultTimeout(5000)
   await hold(p)
   const handOver = async () => {
     await p.evaluate(() => document.querySelector('.m-alert-x').click())
@@ -213,12 +214,14 @@ try {
     await p.locator('.mh-dialog .mv-primary').click()
     await settle(p)
   }
+  try {
   await handOver()
   const ho = await p.evaluate(() => [window.__picks, window.__written.length, window.bento.store.dirty])
   ok(JSON.stringify(ho) === '[1,1,false]', `control: a clean mailbox is handed over, one file picked and written, and the open one is not marked changed (${ho})`)
   await p.evaluate((token) => window.bento.store.commit((d) => { d.folders.find((f) => f.role === 'inbox').messages[0].sum.subject = `About ${token}` }, 'plant'), TOKEN)
   await handOver()
   await stopped(p, 'Save as new mailbox', 'folders[0].messages[0].sum.subject', JSON.stringify(await p.evaluate(() => [window.__picks, window.__written.length])) === '[1,1]')
+  } catch (e) { ok(false, `Save as new mailbox: ${String(e.message).split('\n')[0]}`) }
   await p.close()
 
   H('.eml and attachments, with the token hidden by base64')
