@@ -7,6 +7,9 @@
 import type { Catalog } from '../i18n.ts'
 
 export const fr: Catalog = {
+  "“{sheet}” came in as a spreadsheet, with its cells, formulas and formatting where Excel had them.": "« {sheet} » a été importée comme feuille de calcul, avec ses cellules, ses formules et sa mise en forme là où Excel les avait.",
+  "“{sheet}” has {n} filled cells, more than a spreadsheet here holds comfortably, so it came in as a dataset: typed columns built for volume.": "« {sheet} » contient {n} cellules remplies, plus qu’une feuille de calcul n’en contient confortablement ici ; elle a donc été importée comme jeu de données : des colonnes typées conçues pour le volume.",
+  "{n} cells of “{sheet}” lie past Excel’s last row or column, so they were not imported.": "{n} cellules de « {sheet} » se trouvent au-delà de la dernière ligne ou colonne d’Excel ; elles n’ont donc pas été importées.",
   "(Blanks)": "(Vides)",
   "(Select all)": "(Tout sélectionner)",
   "(blank)": "(vide)",

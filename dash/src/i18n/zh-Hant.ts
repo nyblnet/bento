@@ -7,6 +7,9 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "“{sheet}” came in as a spreadsheet, with its cells, formulas and formatting where Excel had them.": "「{sheet}」已作為試算表匯入，儲存格、公式與格式都保留在 Excel 中的位置。",
+  "“{sheet}” has {n} filled cells, more than a spreadsheet here holds comfortably, so it came in as a dataset: typed columns built for volume.": "「{sheet}」有 {n} 個已填寫的儲存格，超出了這裡試算表能順暢容納的數量，因此作為資料集匯入：為大量資料設計的型別化欄。",
+  "{n} cells of “{sheet}” lie past Excel’s last row or column, so they were not imported.": "「{sheet}」中有 {n} 個儲存格位於 Excel 最後一列或最後一欄之外，因此未匯入。",
   "(Blanks)": "（空白）",
   "(Select all)": "（全選）",
   "(blank)": "（空白）",

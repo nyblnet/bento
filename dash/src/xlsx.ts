@@ -72,13 +72,24 @@ import {
 } from './cellformula.ts'
 import { FUNCTIONS } from './formula.ts'
 import { t } from './i18n.ts'
-import { TYPE_LABEL } from './format.ts'
+import { TYPE_LABEL, readPattern } from './format.ts'
 import { readCell } from './store.ts'
 import type {
-  CellOverride, Column, ColumnData, ColumnType, DashDoc, DataRule, DefinedName,
-  TableSheet,
+  CanvasCell, CanvasSheet, CellOverride, Column, ColumnData, ColumnType, DashDoc,
+  DataRule, DefinedName, TableSheet,
 } from './model.ts'
-import { columnRule, describeRule, refBox } from './datavalid.ts'
+import { boxRef, canvasRules, columnRule, describeRule, refBox } from './datavalid.ts'
+import { isTemporalPattern, isTimeOnlyPattern } from './datetime.ts'
+
+/**
+ * Excel's sheet bounds — XFD1048576. The same numbers as grid.ts's
+ * `CANVAS_MAX_ROWS` / `CANVAS_MAX_COLS` (spelled again because grid.ts is DOM
+ * code and this module runs in node; scripts/test-dash-xlsx-grid.ts holds the
+ * two pairs equal). a1.ts can SPELL `ZZZ9999999`, so a cell reference in a file
+ * is not proof it is inside the sheet: everything past these is refused.
+ */
+const SHEET_MAX_ROWS = 1_048_576
+const SHEET_MAX_COLS = 16_384
 
 // --- findings ---------------------------------------------------------------
 
@@ -95,14 +106,16 @@ export interface XlsxFinding {
     | 'formula-not-live' | 'hidden-sheet' | 'sheet-skipped' | 'time-of-day'
     | 'leading-blanks' | 'formula-column' | 'chart-dropped' | 'renamed-sheet'
     | 'data-validation' | 'defined-name' | 'header-row' | 'totals-row'
-    | 'cell-format'
+    | 'cell-format' | 'as-spreadsheet' | 'sheet-too-large'
   sheet?: string
   column?: string
   message: string
 }
 
 export interface XlsxImportResult {
-  sheets: TableSheet[]
+  /** `TableSheet`s (datasets) — and, with `layout` other than `'dataset'`,
+   *  `CanvasSheet`s (spreadsheets) where a worksheet is not one clean table. */
+  sheets: Array<TableSheet | CanvasSheet>
   findings: XlsxFinding[]
   /** The workbook's own title, if `docProps/core.xml` carried one. */
   title?: string
@@ -346,6 +359,11 @@ export function classifyFormat(code: string): 'date' | 'time' | 'percent' | 'mon
   let elapsed = false
   for (let i = 0; i < code.length; i++) {
     const c = code[i]
+    // THE FIRST SECTION DECIDES. A code is `positive;negative;zero;text`, and
+    // the `@` in Excel's own accounting format (`…;_(@_)`) only says how a
+    // TEXT value would be drawn — reading it as "this column is text" turned
+    // every accounting-formatted number into a string.
+    if (c === ';') break
     if (c === '"') { const j = code.indexOf('"', i + 1); i = j < 0 ? code.length : j; continue }
     if (c === '\\' || c === '_' || c === '*') { i++; continue }
     if (c === '[') {
@@ -385,6 +403,13 @@ interface Styles {
   xf: string[]
   /** cellXfs index → how the cell is DRAWN, or undefined for plain. */
   look: Array<CellLook | undefined>
+  /**
+   * cellXfs index → horizontal alignment and wrap, or undefined. Kept apart
+   * from `look` on purpose: `look` is what the DATASET import has always
+   * written onto overrides, and only the spreadsheet import (`readGridSheet`)
+   * reads this one, so a dataset import is byte-for-byte what it was.
+   */
+  layout?: Array<{ align?: 'left' | 'center' | 'right'; wrap?: true } | undefined>
 }
 
 /**
@@ -509,6 +534,7 @@ function readStyles(xml: string): Styles {
   const block = element(xml, 'cellXfs')
   const xf: string[] = []
   const look: Array<CellLook | undefined> = []
+  const layout: NonNullable<Styles['layout']> = []
   if (block) {
     for (const e of elements(block.body, 'xf')) {
       const id = Number(attr(e.a, 'numFmtId') ?? 0)
@@ -520,9 +546,22 @@ function readStyles(xml: string): Styles {
       const bg = fills[Number(attr(e.a, 'fillId') ?? 0)]
       if (bg) merged.bg = bg
       look.push(Object.keys(merged).length ? merged : undefined)
+      // `<alignment horizontal="center" wrapText="1"/>`. Only the three
+      // alignments dash draws are read; `general` is the type's own default
+      // (dash's absent field), and fill/justify/distributed have no dash
+      // spelling, so they stay absent rather than become a wrong one.
+      const al = element(e.body, 'alignment')
+      const h = al ? attr(al.a, 'horizontal') ?? '' : ''
+      const align = h === 'left' || h === 'right' || h === 'center' ? h
+        : h === 'centerContinuous' ? 'center' : undefined
+      const wt = al ? attr(al.a, 'wrapText') : undefined
+      const wrap = wt === '1' || wt === 'true'
+      layout.push(align || wrap
+        ? { ...(align ? { align } : {}), ...(wrap ? { wrap: true as const } : {}) }
+        : undefined)
     }
   }
-  return { xf, look }
+  return { xf, look, layout }
 }
 
 /** A stand-in code for the built-ins we classify by id. Only the letters
@@ -606,8 +645,15 @@ interface RawCell {
 function readSheetCells(xml: string, shared: string[]): {
   cells: RawCell[]; merges: string[]; maxCol: number; widths: Map<number, number>
   validations: RawValidation[]; pane: { rows: number; cols: number }
+  /** 0-based row → height in px, for rows the author sized by hand */
+  heights: Map<number, number>
+  /** cells with a style and nothing else — a bordered blank in a form. Capped
+   *  at `CELL_FORMAT_BUDGET`: only the spreadsheet import reads them. */
+  styled: Array<{ row: number; col: number; s: number }>
 } {
   const cells: RawCell[] = []
+  const heights = new Map<number, number>()
+  const styled: Array<{ row: number; col: number; s: number }> = []
   const merges: string[] = []
   const validations: RawValidation[] = []
   const widths = new Map<number, number>()
@@ -618,6 +664,13 @@ function readSheetCells(xml: string, shared: string[]): {
   const data = element(xml, 'sheetData')
   for (const row of elements(data ? data.body : xml, 'row')) {
     const rAttr = Number(attr(row.a, 'r') ?? NaN)
+    // A row the author SIZED (`customHeight="1"`). Excel's `ht` is in points;
+    // dash's row heights are pixels, at 96 dpi a point is 4/3 of one.
+    const ht = Number(attr(row.a, 'ht') ?? NaN)
+    if (attr(row.a, 'customHeight') === '1' && Number.isFinite(ht) && ht > 0 &&
+      Number.isFinite(rAttr) && rAttr >= 1 && rAttr <= SHEET_MAX_ROWS) {
+      heights.set(rAttr - 1, Math.max(4, Math.min(800, Math.round(ht * 4 / 3))))
+    }
     let cursor = -1
     for (const c of elements(row.body, 'c')) {
       const ref = attr(c.a, 'r')
@@ -670,7 +723,10 @@ function readSheetCells(xml: string, shared: string[]): {
       }
 
       // A cell with neither a value nor a formula is styling only.
-      if (v === '' && text === undefined && f === undefined) continue
+      if (v === '' && text === undefined && f === undefined) {
+        if (s > 0 && styled.length < CELL_FORMAT_BUDGET) styled.push({ row: rowIdx, col, s })
+        continue
+      }
       cells.push({ row: rowIdx, col, t, s, v, text, f })
     }
   }
@@ -687,7 +743,10 @@ function readSheetCells(xml: string, shared: string[]): {
     // Excel's width is in "characters of the default font"; dash's is pixels.
     // 7px per character + 5px of padding is the conversion Excel documents.
     const px = Math.round(w * 7 + 5)
-    for (let i = min; i <= (Number.isFinite(max) ? max : min); i++) widths.set(i - 1, px)
+    // Clamped to Excel's own last column: `max="99999999"` in a hostile file
+    // was otherwise a loop of a hundred million map writes.
+    const hi = Math.min(Number.isFinite(max) ? max : min, SHEET_MAX_COLS)
+    for (let i = Math.max(1, min); i <= hi; i++) widths.set(i - 1, px)
   }
   for (const dv of elements(xml, 'dataValidation')) {
     const sqref = attr(dv.a, 'sqref')
@@ -729,7 +788,7 @@ function readSheetCells(xml: string, shared: string[]): {
       pane = { rows: n('ySplit'), cols: n('xSplit') }
     }
   }
-  return { cells, merges, maxCol, widths, validations, pane }
+  return { cells, merges, maxCol, widths, validations, pane, heights, styled }
 }
 
 // --- data validation ----------------------------------------------------------
@@ -1385,7 +1444,36 @@ export interface XlsxImportOpts {
    * value and says so), and a caller that wires the table up says so here.
    */
   names?: boolean
+  /**
+   * WHAT KIND OF SHEET A WORKSHEET BECOMES (docs/DECISIONS.md, 2026-12-21).
+   *
+   *   'dataset'  every worksheet is a dataset — the original behaviour, and
+   *              the default of this FUNCTION so every existing caller and rig
+   *              means what it always meant.
+   *   'auto'     what both import DOORS pass (the menu and the drop). A
+   *              worksheet lands as a dataset only when it IS one clean table
+   *              — see `cleanTable` — and as a spreadsheet (`kind: 'canvas'`)
+   *              otherwise, with its cells where Excel had them, formulas live
+   *              in place, formats, widths, heights and frozen panes.
+   *   'grid'     every worksheet that can be a spreadsheet is one.
+   *
+   * In every mode a worksheet holding an Excel TABLE (ListObject) keeps the
+   * dataset path — that is what a ListObject is — and so does one with more
+   * than `GRID_CELL_LIMIT` cells, which is the volume the dataset kind is for.
+   */
+  layout?: 'dataset' | 'auto' | 'grid'
 }
+
+/**
+ * How many filled cells a worksheet may have and still land as a spreadsheet.
+ *
+ * A spreadsheet stores one JSON object per cell (`CanvasCell`), the right shape
+ * for a model and the wrong one for a 300,000-row extract, which the dataset
+ * kind holds as typed columns (docs/dash-sheet-kinds.md: "Bad at 100k rows").
+ * Past this the worksheet is a dataset whatever `layout` says, and the import
+ * says so.
+ */
+const GRID_CELL_LIMIT = 200_000
 
 const blank = (s: string): boolean => s.trim() === ''
 
@@ -1481,7 +1569,7 @@ export async function importXlsx(
     })
   }
 
-  const sheets: TableSheet[] = []
+  const sheets: Array<TableSheet | CanvasSheet> = []
   const prefix = opts.idPrefix ?? `xl-${Math.floor(Date.now() % 1e8).toString(36)}`
   const usedIds = new Set<string>()
   let n = 0
@@ -1527,8 +1615,36 @@ export async function importXlsx(
         if (tx) tableXml.push(tx)
       }
     }
-    sheets.push(readOneSheet(xml, name, id, shared, styles, epoch1904, findings, opts,
-      { liveNames, drops, tables: tableXml }))
+    const parsed = readSheetCells(xml, shared)
+    const layout = opts.layout ?? 'dataset'
+    const ctx: SheetCtx = { liveNames, drops, tables: tableXml, parsed }
+    if (layout === 'dataset' || tableXml.length) {
+      sheets.push(readOneSheet(xml, name, id, shared, styles, epoch1904, findings, opts, ctx))
+      continue
+    }
+    if (parsed.cells.length > GRID_CELL_LIMIT) {
+      findings.push({
+        code: 'sheet-too-large', sheet: name,
+        message: t('“{sheet}” has {n} filled cells, more than a spreadsheet here holds comfortably, so it came in as a dataset: typed columns built for volume.', { sheet: name, n: parsed.cells.length }),
+      })
+      sheets.push(readOneSheet(xml, name, id, shared, styles, epoch1904, findings, opts, ctx))
+      continue
+    }
+    if (layout === 'auto' && looksTabular(parsed)) {
+      // The trial: read it as a dataset into SCRATCH findings and drops, and
+      // keep that only if the dataset import had nothing to apologise for.
+      const trialFindings: XlsxFinding[] = []
+      const trialDrops = new Map<string, number>()
+      const table = readOneSheet(xml, name, id, shared, styles, epoch1904, trialFindings, opts,
+        { ...ctx, drops: trialDrops })
+      if (cleanTable(table, trialFindings)) {
+        findings.push(...trialFindings)
+        for (const [k, v] of trialDrops) drops.set(k, v)
+        sheets.push(table)
+        continue
+      }
+    }
+    sheets.push(readGridSheet(parsed, name, id, styles, epoch1904, findings, liveNames))
   }
   if (carryNames) shiftNamesForImport(nameImport.names, drops)
 
@@ -1598,6 +1714,8 @@ interface SheetCtx {
   drops: Map<string, number>
   /** the `xl/tables/*.xml` parts this worksheet relates to */
   tables: string[]
+  /** the worksheet already read by `readSheetCells`, so it is scanned once */
+  parsed?: ReturnType<typeof readSheetCells>
 }
 
 function readOneSheet(
@@ -1605,7 +1723,7 @@ function readOneSheet(
   epoch1904: boolean, findings: XlsxFinding[], opts: XlsxImportOpts,
   ctx: SheetCtx,
 ): TableSheet {
-  const { cells, merges, maxCol, widths, validations, pane } = readSheetCells(xml, shared)
+  const { cells, merges, maxCol, widths, validations, pane } = ctx.parsed ?? readSheetCells(xml, shared)
   const table = ctx.tables.length ? readTable(ctx.tables[0]) : null
   if (ctx.tables.length > 1) {
     findings.push({
@@ -1938,6 +2056,365 @@ function readOneSheet(
   } as TableSheet
 }
 
+// --- a worksheet as a SPREADSHEET ----------------------------------------------
+//
+// docs/dash-sheet-kinds.md: ".xlsx import currently lands as a dataset and
+// guesses types. It should land as a spreadsheet — that is what an xlsx IS."
+// An Excel model is a LAYOUT: a title in A1, inputs in B3:B7, a SUM in B9 that
+// points at them. Read as a dataset it loses all three — the title becomes a
+// header, the inputs a column, the SUM a row of data, and every formula is
+// shifted into coordinates that only exist because the header was taken out.
+// So a worksheet that is not one clean table lands as `kind: 'canvas'` with
+// every cell where Excel had it, and NOTHING SHIFTS: B9 is B9, which is why the
+// formulas here never go through `shiftRefsForInsert` the way the dataset ones
+// do.
+
+/**
+ * Cheap evidence, before paying for a trial dataset read: is this worksheet
+ * even SHAPED like a table? A formula, a merged cell or a mostly-empty used
+ * range all say "a model", and the trial would only rediscover it — while
+ * allocating a full column array per column for a sheet that might have one
+ * cell in A1 and one in XFD1048576.
+ */
+function looksTabular(p: ReturnType<typeof readSheetCells>): boolean {
+  if (!p.cells.length || p.merges.length) return false
+  let top = Infinity
+  let bottom = -1
+  for (const c of p.cells) {
+    if (c.f !== undefined) return false
+    if (c.row < top) top = c.row
+    if (c.row > bottom) bottom = c.row
+  }
+  const area = (bottom - top + 1) * (p.maxCol + 1)
+  // A table is mostly full. Half-empty is a layout with gaps in it.
+  return p.cells.length * 2 >= area
+}
+
+/** The dataset findings that mean "this was not one clean table". Any of
+ *  them, and the worksheet lands as a spreadsheet instead. */
+const NOT_A_TABLE = new Set<XlsxFinding['code']>([
+  'mixed-types', 'coerce-failed', 'header-row', 'no-header', 'empty-header',
+  'duplicate-header', 'leading-blanks', 'merged-cells', 'formula-not-live',
+])
+
+/**
+ * THE RULE (docs/DECISIONS.md, 2026-12-21). A worksheet is a dataset when the
+ * dataset reading of it is LOSSLESS AND UNREMARKABLE: a header row, at least
+ * one row under it, every column one type, no formulas, no merges, and no
+ * finding that apologises for the reading. Anything else is a spreadsheet,
+ * because a spreadsheet loses nothing — it is the safe default, and the
+ * dataset is the earned one.
+ */
+function cleanTable(sheet: TableSheet, trial: readonly XlsxFinding[]): boolean {
+  if (!sheet.rids.length || !sheet.columns.length) return false
+  return !trial.some((f) => NOT_A_TABLE.has(f.code))
+}
+
+/** A date/time code dash's own formatter reads the same way Excel does:
+ *  letters, separators and AM/PM only, with the locale tag `[$-409]` gone. */
+function simpleTemporal(code: string): string | undefined {
+  const c = code.replace(/\[\$-[0-9A-Fa-f]+\]/g, '').replace(/\\(.)/g, '$1').trim()
+  return /^(?:[ymdhs]|AM\/PM|[/:.\-, ])+$/i.test(c) && isTemporalPattern(c) ? c : undefined
+}
+
+/**
+ * An Excel number format in dash's pattern vocabulary (cellprops.ts's
+ * presets: `$#,##0.00`, `0.0%`, `#,##0`), or undefined for General.
+ *
+ * Excel's codes are a language — four sections, colours, conditions, padding
+ * (`_)`), fill (`* `), locale-tagged currency (`[$€-407]`) — and dash's
+ * formatter reads one section of prefix, digits and suffix. Passing the raw
+ * code through would print the padding as text (`_("$"* 1,200.00_)`), so the
+ * FIRST section is read for what it means (symbol, grouping, decimals,
+ * percent) and re-spelled. Scientific notation has no dash spelling and stays
+ * General rather than becoming a fixed-point number that hides its exponent.
+ */
+function gridNumberPattern(code: string): string | undefined {
+  if (!code || code === 'General') return undefined
+  let prefix = ''
+  let suffix = ''
+  let body = ''
+  let pct = false
+  for (let i = 0; i < code.length; i++) {
+    const ch = code[i]
+    let lit = ''
+    if (ch === ';') break
+    if (ch === '"') {
+      const j = code.indexOf('"', i + 1)
+      lit = code.slice(i + 1, j < 0 ? code.length : j)
+      i = j < 0 ? code.length : j
+    } else if (ch === '\\') { lit = code[i + 1] ?? ''; i++ }
+    else if (ch === '_' || ch === '*') { i++; continue }
+    else if (ch === '[') {
+      const j = code.indexOf(']', i)
+      const inner = code.slice(i + 1, j < 0 ? code.length : j)
+      i = j < 0 ? code.length : j
+      if (inner.startsWith('$')) lit = inner.slice(1).split('-')[0]
+      else continue
+    } else if (/[#0?,.]/.test(ch)) { body += ch; continue }
+    else if (ch === '%') { pct = true; continue }
+    else if ((ch === 'E' || ch === 'e') && /[+-]/.test(code[i + 1] ?? '')) return undefined
+    else lit = ch
+    if (/[0-9#%]/.test(lit)) return undefined
+    if (body) suffix += lit
+    else prefix += lit
+  }
+  if (!/[#0?]/.test(body)) return undefined
+  const dot = body.indexOf('.')
+  const group = (dot < 0 ? body : body.slice(0, dot)).includes(',')
+  const dp = dot < 0 ? 0 : (body.slice(dot + 1).match(/[#0?]/g) ?? []).length
+  return `${prefix.trim()}${group ? '#,##0' : '0'}${dp ? `.${'0'.repeat(Math.min(dp, 9))}` : ''}${pct ? '%' : ''}${suffix.trimEnd()}`
+}
+
+/** The dash pattern for an Excel code, whatever value it sits on. */
+function patternOf(code: string): string | undefined {
+  const k = classifyFormat(code)
+  if (k === 'text') return '@'
+  if (k === 'date') return simpleTemporal(code) ?? (formatHasTime(code) ? 'yyyy-mm-dd hh:mm' : 'yyyy-mm-dd')
+  if (k === 'time') return simpleTemporal(code) ?? 'hh:mm'
+  return gridNumberPattern(code)
+}
+
+/**
+ * One cell's VALUE and FORMAT as a spreadsheet holds them: numbers stay
+ * numbers (percent NOT multiplied — the second silent disaster), and a date
+ * or time becomes its canonical TEXT with a date pattern stamped, which is how
+ * a spreadsheet cell holds a date (cellprops.ts rule 8; datetime.ts says why
+ * the file never holds a serial).
+ */
+function gridValue(
+  c: RawCell, styles: Styles, epoch1904: boolean,
+): { v?: unknown; format?: string; leap1900?: boolean } {
+  const k = kindOf(c, styles)
+  const code = styles.xf[c.s] ?? ''
+  const n = c.v === '' ? NaN : Number(c.v)
+  switch (k) {
+    case 'blank': return {}
+    case 'error': return { v: c.text ?? c.v }
+    case 'bool': return { v: c.v === '1' || c.v.toLowerCase() === 'true' }
+    case 'text':
+      return { v: c.text ?? c.v, ...(classifyFormat(code) === 'text' ? { format: '@' } : {}) }
+    case 'date': {
+      if (c.t === 'd') {
+        const iso = (c.text ?? c.v).slice(0, 10)
+        return { v: iso, format: 'yyyy-mm-dd' }
+      }
+      if (!Number.isFinite(n)) return { v: c.v }
+      const timed = formatHasTime(code)
+      const iso = serialToIso(n, epoch1904, timed)
+      if (iso === null) return { v: n }
+      const leap1900 = !epoch1904 && Math.floor(n) === 60
+      if (!timed) return { v: iso, format: simpleTemporal(code) ?? 'yyyy-mm-dd', leap1900 }
+      const dt = iso.replace('T', ' ')
+      const short = dt.endsWith(':00') ? dt.slice(0, 16) : dt
+      return {
+        v: short,
+        format: simpleTemporal(code) ?? (short.length > 16 ? 'yyyy-mm-dd hh:mm:ss' : 'yyyy-mm-dd hh:mm'),
+        leap1900,
+      }
+    }
+    case 'time': {
+      // A DURATION past a day (`[h]:mm` over 1.5) is not a time of day, and
+      // dash's time text cannot spell 36:00 — it stays the number it is.
+      if (!Number.isFinite(n) || n < 0 || n >= 1) return { v: Number.isFinite(n) ? n : c.v }
+      const full = clock(n)
+      const short = full.endsWith(':00') ? full.slice(0, 5) : full
+      return { v: short, format: simpleTemporal(code) ?? (short.length > 5 ? 'hh:mm:ss' : 'hh:mm') }
+    }
+    default: {
+      if (!Number.isFinite(n)) return { v: c.v }
+      const format = gridNumberPattern(code)
+      return { v: n, ...(format ? { format } : {}) }
+    }
+  }
+}
+
+/**
+ * One worksheet as a spreadsheet (`CanvasSheet`). Cells keep their Excel
+ * address (`B9`), formulas go live where `liveFormula` says dash computes the
+ * same answer and keep Excel's cached value plus `xlsxF` where it does not —
+ * the dataset path's rule, unchanged, because the gate is about the FORMULA,
+ * not about the kind of sheet it sits on.
+ */
+function readGridSheet(
+  p: ReturnType<typeof readSheetCells>, name: string, id: string, styles: Styles,
+  epoch1904: boolean, findings: XlsxFinding[], liveNames: ReadonlySet<string>,
+): CanvasSheet {
+  const cells: Record<string, CanvasCell> = {}
+  let outside = 0
+  let notLive = 0
+  let painted = 0
+  let paintSkipped = 0
+  let leap = false
+  let lastRow = -1
+  let lastCol = -1
+  const missingFns = new Set<string>()
+  const missingNames = new Set<string>()
+  const inside = (row: number, col: number): boolean =>
+    row >= 0 && col >= 0 && row < SHEET_MAX_ROWS && col < SHEET_MAX_COLS
+
+  // The same appearance budget as a dataset: a workbook whose author coloured
+  // every cell must not become a document that is mostly paint.
+  const paint = (cell: CanvasCell, s: number): boolean => {
+    const look = styles.look[s]
+    const lay = styles.layout?.[s]
+    if (!look && !lay) return false
+    if (painted >= CELL_FORMAT_BUDGET) { paintSkipped++; return false }
+    Object.assign(cell, look ?? {}, lay ?? {})
+    painted++
+    return true
+  }
+
+  for (const c of p.cells) {
+    if (!inside(c.row, c.col)) { outside++; continue }
+    const cell: CanvasCell = {}
+    const val = gridValue(c, styles, epoch1904)
+    if (val.leap1900) leap = true
+    if (c.f !== undefined) {
+      const gate = liveFormula(c.f, liveNames)
+      if (gate.ok) {
+        cell.f = `=${c.f}`
+      } else {
+        if (val.v !== undefined) cell.v = val.v
+        cell.xlsxF = `=${c.f}`
+        notLive++
+        if ('fn' in gate && gate.fn) missingFns.add(gate.fn)
+        if ('name' in gate && gate.name) missingNames.add(gate.name)
+      }
+      // A Text pattern on a formula would make the cell's source read as text
+      // the moment somebody edits it (cellprops.ts rule 1) — so not that one.
+      // A formula with NO cached value (dash's own export writes none) still
+      // has its pattern on the style, and keeps it.
+      const format = val.format ?? (val.v === undefined ? patternOf(styles.xf[c.s] ?? '') : undefined)
+      if (format && format !== '@') cell.format = format
+    } else {
+      if (val.v !== undefined) cell.v = val.v
+      if (val.format) cell.format = val.format
+    }
+    paint(cell, c.s)
+    if (!Object.keys(cell).length) continue
+    cells[`${colToLetters(c.col)}${c.row + 1}`] = cell
+    if (c.row > lastRow) lastRow = c.row
+    if (c.col > lastCol) lastCol = c.col
+  }
+  // A bordered or filled BLANK — the boxes of a form, a shaded input cell.
+  for (const st of p.styled) {
+    if (!inside(st.row, st.col)) continue
+    const key = `${colToLetters(st.col)}${st.row + 1}`
+    if (cells[key]) continue
+    const cell: CanvasCell = {}
+    if (paint(cell, st.s)) {
+      cells[key] = cell
+      if (st.row > lastRow) lastRow = st.row
+      if (st.col > lastCol) lastCol = st.col
+    }
+  }
+
+  // WIDTHS AND HEIGHTS, in pixels, keyed as the grid reads them (`cols.B`,
+  // `rows["7"]`). Only near the used range: a `<col min="5" max="16384">`
+  // styling every column to the right edge is 16,000 entries of nothing.
+  const cols: Record<string, number> = {}
+  for (const [ci, px] of p.widths) {
+    if (ci < 0 || ci > lastCol + 26 || ci >= SHEET_MAX_COLS) continue
+    cols[colToLetters(ci)] = Math.max(32, Math.min(2000, px))
+  }
+  const rows: Record<string, number> = {}
+  for (const [ri, px] of p.heights) {
+    if (ri < 0 || ri > lastRow + 50) continue
+    rows[String(ri + 1)] = px
+  }
+
+  // Data validation keeps its RANGE here — the canvas kind's rules are A1
+  // ranges (`CanvasSheet.validations`), so nothing is widened to a column.
+  const validations: Array<{ ref: string; rule: DataRule }> = []
+  for (const v of p.validations) {
+    if (v.type === 'none' || v.type === '') continue
+    const { rule, lost } = toDataRule(v, epoch1904)
+    const boxes = v.sqref.trim().split(/\s+/)
+      .map((r) => refBox(r.replace(/\$/g, '')))
+      .filter((b): b is NonNullable<typeof b> => !!b && b.bottom < SHEET_MAX_ROWS && b.right < SHEET_MAX_COLS)
+    if (!boxes.length) continue
+    if (!rule) {
+      findings.push({
+        code: 'data-validation', sheet: name,
+        message: t('A data validation rule on {range} of “{sheet}” was not imported: {why}. The cells keep their values, but nothing checks them.', {
+          range: v.sqref, sheet: name,
+          why: lost ?? t('dash has no equivalent of its “{type}” test', { type: v.type }),
+        }),
+      })
+      continue
+    }
+    for (const b of boxes) validations.push({ ref: boxRef(b), rule })
+    if (lost) {
+      findings.push({
+        code: 'data-validation', sheet: name,
+        message: t('A data validation rule on “{sheet}” changed on the way in: {why}.', { sheet: name, why: lost }),
+      })
+    }
+  }
+
+  findings.push({
+    code: 'as-spreadsheet', sheet: name,
+    message: t('“{sheet}” came in as a spreadsheet, with its cells, formulas and formatting where Excel had them.', { sheet: name }),
+  })
+  if (p.merges.length) {
+    findings.push({
+      code: 'merged-cells', sheet: name,
+      message: p.merges.length === 1
+        ? t('“{sheet}” has a merged range ({list}). Its value stays in the top-left cell only, so a heading isn’t repeated across every cell it spanned.', { sheet: name, list: p.merges[0] })
+        : t('“{sheet}” has {n} merged ranges ({list}). Each keeps its value in its top-left cell only, so a heading isn’t repeated across every cell it spanned.', {
+          sheet: name, n: p.merges.length, list: `${p.merges.slice(0, 3).join(', ')}${p.merges.length > 3 ? ', …' : ''}`,
+        }),
+    })
+  }
+  if (outside) {
+    findings.push({
+      code: 'sheet-too-large', sheet: name,
+      message: t('{n} cells of “{sheet}” lie past Excel’s last row or column, so they were not imported.', { n: outside, sheet: name }),
+    })
+  }
+  if (leap) {
+    findings.push({
+      code: 'date-1900-bug', sheet: name,
+      message: t('“{sheet}” contains 29 February 1900, a date Excel shows but that never existed. It was kept as written rather than moved a day.', { sheet: name }),
+    })
+  }
+  if (paintSkipped) {
+    findings.push({
+      code: 'cell-format', sheet: name,
+      message: t('{n} formatted cells in “{sheet}” kept their bold, colour, background and borders; {skipped} more did not, because styling every cell of a long sheet would make the file much larger. All the values are there.', { n: painted, sheet: name, skipped: paintSkipped }),
+    })
+  }
+  if (notLive) {
+    const fns = [...missingFns].slice(0, 4).join(', ')
+    const nms = [...missingNames].slice(0, 4).join(', ')
+    const why = fns ? t('dash doesn’t have {fns} yet', { fns })
+      : nms ? t('dash couldn’t follow {names}', { names: nms })
+        : t('references to other sheets or outside data')
+    findings.push({
+      code: 'formula-not-live', sheet: name,
+      message: notLive === 1
+        ? t('1 formula in “{sheet}” couldn’t be made live ({why}). It shows the value Excel last calculated, and its formula text is kept.', { sheet: name, why })
+        : t('{n} formulas in “{sheet}” couldn’t be made live ({why}). They show the values Excel last calculated, and their formula text is kept.', { n: notLive, sheet: name, why }),
+    })
+  }
+
+  // FROZEN PANES, as sheet ROWS and COLUMNS — on a spreadsheet nothing was
+  // taken out above the data, so Excel's split is the split.
+  const frozen = {
+    rows: Math.min(p.pane.rows, SHEET_MAX_ROWS - 1),
+    cols: Math.min(p.pane.cols, SHEET_MAX_COLS - 1),
+  }
+  return {
+    id, name, kind: 'canvas',
+    cells,
+    ...(Object.keys(cols).length ? { cols } : {}),
+    ...(Object.keys(rows).length ? { rows } : {}),
+    ...(frozen.rows || frozen.cols ? { frozen } : {}),
+    ...(validations.length ? { validations } : {}),
+  }
+}
+
 /** The displayed text of a cell, for header names. */
 function cellText(
   c: RawCell | undefined, _shared: string[], styles: Styles, epoch1904: boolean,
@@ -2111,6 +2588,9 @@ interface Paint {
   bold?: boolean; italic?: boolean; underline?: boolean
   color?: string; bg?: string
   border?: string; borderColor?: string; borderStyle?: string
+  /** written only by the spreadsheet path (`writeGridSheet`), so a dataset's
+   *  export is what it was */
+  align?: 'left' | 'center' | 'right'; wrap?: boolean
 }
 
 /** `#rrggbb` → Excel's opaque ARGB. Anything else is not a colour we wrote. */
@@ -2147,7 +2627,7 @@ class StyleBook {
    *  start at 2. Getting this wrong is the repair dialog. */
   private fills: Array<string | undefined> = [undefined, undefined]
   private borders: Paint[] = [{}]
-  xfs: Array<{ fmt: number; font: number; fill: number; border: number }> =
+  xfs: Array<{ fmt: number; font: number; fill: number; border: number; align?: string; wrap?: boolean }> =
     [{ fmt: 0, font: 0, fill: 0, border: 0 }]
   private seen = new Map<string, number>()
   private fontAt = new Map<string, number>()
@@ -2160,7 +2640,8 @@ class StyleBook {
   at(code: string, paint?: Paint): number {
     const sig = paint
       ? `${paint.bold ? 'b' : ''}${paint.italic ? 'i' : ''}${paint.underline ? 'u' : ''}` +
-        `|${paint.color ?? ''}|${paint.bg ?? ''}|${paint.border ?? ''}|${paint.borderColor ?? ''}|${paint.borderStyle ?? ''}`
+        `|${paint.color ?? ''}|${paint.bg ?? ''}|${paint.border ?? ''}|${paint.borderColor ?? ''}|${paint.borderStyle ?? ''}` +
+        (paint.align || paint.wrap ? `|${paint.align ?? ''}|${paint.wrap ? 'w' : ''}` : '')
       : ''
     const key = `${code}|${sig}`
     const hit = this.seen.get(key)
@@ -2175,6 +2656,8 @@ class StyleBook {
       font: this.font(paint),
       fill: this.fill(paint),
       border: this.border(paint),
+      ...(paint?.align ? { align: paint.align } : {}),
+      ...(paint?.wrap ? { wrap: true } : {}),
     }) - 1
     this.seen.set(key, at)
     return at
@@ -2245,7 +2728,10 @@ class StyleBook {
       `<cellXfs count="${this.xfs.length}">${this.xfs.map((x) =>
         `<xf numFmtId="${x.fmt}" fontId="${x.font}" fillId="${x.fill}" borderId="${x.border}" xfId="0"` +
         `${x.fmt ? ' applyNumberFormat="1"' : ''}${x.font ? ' applyFont="1"' : ''}` +
-        `${x.fill ? ' applyFill="1"' : ''}${x.border ? ' applyBorder="1"' : ''}/>`).join('')}</cellXfs>` +
+        `${x.fill ? ' applyFill="1"' : ''}${x.border ? ' applyBorder="1"' : ''}` +
+        (x.align || x.wrap
+          ? ` applyAlignment="1"><alignment${x.align ? ` horizontal="${x.align}"` : ''}${x.wrap ? ' wrapText="1"' : ''}/></xf>`
+          : '/>')).join('')}</cellXfs>` +
       '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
       '<dxfs count="0"/></styleSheet>'
   }
@@ -2333,7 +2819,9 @@ export async function exportXlsx(
   const strings = new Strings()
   const taken = new Set<string>()
 
-  const tables = doc.sheets.filter((s): s is TableSheet => s.kind === 'table')
+  // Datasets AND spreadsheets, in the order the tabs show them.
+  const tables = doc.sheets.filter((s): s is TableSheet | CanvasSheet =>
+    s.kind === 'table' || s.kind === 'canvas')
   if (!tables.length) {
     findings.push({ code: 'sheet-skipped', message: t('This workbook has no datasets to export.') })
   }
@@ -2351,7 +2839,9 @@ export async function exportXlsx(
       })
     }
     names.push(name)
-    const written = writeSheet(sheet, styles, strings, opts, findings, sheetXml.length)
+    const written = sheet.kind === 'canvas'
+      ? writeGridSheet(sheet, styles, strings, findings)
+      : writeSheet(sheet, styles, strings, opts, findings, sheetXml.length)
     sheetXml.push(written.xml)
     tableXml.push(written.table)
   }
@@ -2427,7 +2917,7 @@ export async function exportXlsx(
  * field can hold anything an older or hand-edited build put there, and
  * anything unreadable means "not frozen".
  */
-function readFrozenPane(sheet: TableSheet): { rows: number; cols: number } {
+function readFrozenPane(sheet: TableSheet | CanvasSheet): { rows: number; cols: number } {
   const f = sheet.frozen
   if (typeof f !== 'object' || f === null || Array.isArray(f)) return { rows: 0, cols: 0 }
   const o = f as Record<string, unknown>
@@ -2620,6 +3110,149 @@ function writeSheet(
   }
 }
 
+/**
+ * A spreadsheet's number pattern as an Excel format code. dash's patterns ARE
+ * Excel's for dates, times, `@` and the digits; the one difference is the
+ * prefix and suffix, which dash reads literally and Excel only accepts bare
+ * for a few characters (`$`, `-`, space…). So any other literal is quoted —
+ * `£#,##0.00` goes out as `"£"#,##0.00`, which `gridNumberPattern` reads back
+ * as `£#,##0.00`.
+ */
+function excelPattern(fmt: unknown): string {
+  if (typeof fmt !== 'string' || !fmt) return ''
+  if (fmt === '@' || isTemporalPattern(fmt)) return fmt
+  const p = readPattern(fmt)
+  if (!p.digits) return ''
+  const q = (x: string): string => (!x ? '' : x === '$' ? '$'
+    : x.length > 1 && x.startsWith('"') && x.endsWith('"') ? x : `"${x.replace(/"/g, '')}"`)
+  const digits = `${p.group ? '#,##0' : '0'}${p.dp ? `.${'0'.repeat(p.dp)}` : ''}`
+  return `${q(p.prefix)}${digits}${p.pct ? '%' : ''}${q(p.suffix)}`
+}
+
+const TIME_TEXT = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/
+
+/** A spreadsheet cell's value as SpreadsheetML: a date or time TEXT under a
+ *  date or time pattern goes out as the serial Excel stores, so Excel sees a
+ *  date and not a string that looks like one. */
+function gridValueXml(ref: string, style: number, v: unknown, fmt: unknown, strings: Strings): string {
+  if (typeof v === 'string' && isTemporalPattern(fmt)) {
+    const tm = TIME_TEXT.exec(v.trim())
+    if (tm && isTimeOnlyPattern(fmt)) {
+      const frac = (Number(tm[1]) * 3600 + Number(tm[2]) * 60 + Number(tm[3] ?? 0)) / 86400
+      if (frac < 1) return `<c r="${ref}" s="${style}"><v>${frac}</v></c>`
+    }
+    const serial = isoToSerial(v)
+    if (serial !== null) return `<c r="${ref}" s="${style}"><v>${serial}</v></c>`
+  }
+  return valueCell(ref, style, v, 'number', strings)
+}
+
+/**
+ * A spreadsheet (`kind: 'canvas'`) as a worksheet: every cell at its own
+ * address, formulas as formulas (no shift — a spreadsheet's B9 is Excel's
+ * B9), the source an import could not make live (`xlsxF`) with the value it
+ * cached, number patterns, appearance, alignment, wrap, column widths, row
+ * heights, frozen panes and range validation rules.
+ */
+function writeGridSheet(
+  sheet: CanvasSheet, styles: StyleBook, strings: Strings, findings: XlsxFinding[],
+): { xml: string; table?: string } {
+  const byRow = new Map<number, Array<{ col: number; cell: CanvasCell }>>()
+  let lastRow = 0
+  let lastCol = 0
+  const src = typeof sheet.cells === 'object' && sheet.cells ? sheet.cells : {}
+  for (const [key, cell] of Object.entries(src)) {
+    const pos = parseRef(key)
+    if (!pos || pos.row >= SHEET_MAX_ROWS || pos.col >= SHEET_MAX_COLS) continue
+    if (!cell || typeof cell !== 'object') continue
+    let list = byRow.get(pos.row)
+    if (!list) byRow.set(pos.row, (list = []))
+    list.push({ col: pos.col, cell })
+    if (pos.row > lastRow) lastRow = pos.row
+    if (pos.col > lastCol) lastCol = pos.col
+  }
+
+  // Row heights the author set, px → points.
+  const heights = new Map<number, number>()
+  for (const [k, px] of Object.entries(sheet.rows ?? {})) {
+    const r = Number(k) - 1
+    const h = Number(px)
+    if (!Number.isInteger(r) || r < 0 || r >= SHEET_MAX_ROWS || !Number.isFinite(h) || h <= 0) continue
+    heights.set(r, Math.round(h * 0.75 * 100) / 100)
+    if (!byRow.has(r)) byRow.set(r, [])
+  }
+
+  const out: string[] = []
+  for (const r of [...byRow.keys()].sort((a, b) => a - b)) {
+    const ht = heights.get(r)
+    const cells: string[] = []
+    for (const { col, cell } of byRow.get(r)!.sort((a, b) => a.col - b.col)) {
+      const ref = `${colToLetters(col)}${r + 1}`
+      const code = excelPattern(cell.format)
+      const paint: Paint | undefined = paintOf(cell as CellOverride)
+      const align = cell.align === 'left' || cell.align === 'center' || cell.align === 'right' ? cell.align : undefined
+      const look: Paint | undefined = align || cell.wrap === true
+        ? { ...(paint ?? {}), ...(align ? { align } : {}), ...(cell.wrap === true ? { wrap: true } : {}) }
+        : paint
+      const style = code || look ? styles.at(code, look) : 0
+      const live = typeof cell.f === 'string' && cell.f ? cell.f : undefined
+      const kept = !live && typeof cell.xlsxF === 'string' && cell.xlsxF ? cell.xlsxF : undefined
+      if (live) {
+        // No cached value: dash computes it on paint and never stores it, and
+        // `fullCalcOnLoad` makes every consumer compute it on open.
+        cells.push(`<c r="${ref}" s="${style}"><f>${escapeXml(live.replace(/^=/, ''))}</f></c>`)
+        continue
+      }
+      if (kept) {
+        const v = cell.v
+        const f = `<f>${escapeXml(kept.replace(/^=/, ''))}</f>`
+        if (typeof v === 'number' && Number.isFinite(v)) cells.push(`<c r="${ref}" s="${style}">${f}<v>${v}</v></c>`)
+        else if (typeof v === 'boolean') cells.push(`<c r="${ref}" s="${style}" t="b">${f}<v>${v ? 1 : 0}</v></c>`)
+        else if (typeof v === 'string' && v) cells.push(`<c r="${ref}" s="${style}" t="str">${f}<v>${escapeXml(v)}</v></c>`)
+        else cells.push(`<c r="${ref}" s="${style}">${f}</c>`)
+        continue
+      }
+      const x = gridValueXml(ref, style, cell.v, cell.format, strings)
+      // A styled blank keeps its box: an empty `<c>` carrying only `s`.
+      if (x) cells.push(x)
+      else if (style) cells.push(`<c r="${ref}" s="${style}"/>`)
+    }
+    const rowAttr = ht !== undefined ? ` ht="${ht}" customHeight="1"` : ''
+    if (cells.length || rowAttr) out.push(`<row r="${r + 1}"${rowAttr}>${cells.join('')}</row>`)
+  }
+
+  const widths = Object.entries(sheet.cols ?? {})
+    .map(([k, px]) => ({ c: lettersToCol(k), px: Number(px) }))
+    .filter((w) => w.c >= 0 && w.c < SHEET_MAX_COLS && Number.isFinite(w.px) && w.px > 0)
+    .sort((a, b) => a.c - b.c)
+    .map((w) => `<col min="${w.c + 1}" max="${w.c + 1}" width="${Math.max(1, (w.px - 5) / 7).toFixed(2)}" customWidth="1"/>`)
+    .join('')
+
+  const fz = readFrozenPane(sheet)
+  const rowsF = Math.min(fz.rows, SHEET_MAX_ROWS - 1)
+  const colsF = Math.min(fz.cols, SHEET_MAX_COLS - 1)
+  const pane = rowsF || colsF
+    ? `<pane${colsF ? ` xSplit="${colsF}"` : ''}${rowsF ? ` ySplit="${rowsF}"` : ''}` +
+      ` topLeftCell="${colToLetters(colsF)}${rowsF + 1}"` +
+      ` activePane="${rowsF && colsF ? 'bottomRight' : rowsF ? 'bottomLeft' : 'topRight'}" state="frozen"/>`
+    : ''
+
+  const dv = canvasRules(sheet)
+    .map((e) => ruleXml(e.rule, e.ref, sheet.name, e.ref, findings))
+    .filter(Boolean)
+
+  return {
+    xml: `${DECL}<worksheet xmlns="${MAIN_NS}" xmlns:r="${REL_NS}">` +
+      `<dimension ref="A1:${colToLetters(lastCol)}${lastRow + 1}"/>` +
+      `<sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews>` +
+      '<sheetFormatPr defaultRowHeight="15"/>' +
+      (widths ? `<cols>${widths}</cols>` : '') +
+      `<sheetData>${out.join('')}</sheetData>` +
+      (dv.length ? `<dataValidations count="${dv.length}">${dv.join('')}</dataValidations>` : '') +
+      '</worksheet>',
+  }
+}
+
 const TOTALS_XLSX: Record<string, string> = {
   sum: 'sum', avg: 'average', count: 'count', min: 'min', max: 'max',
 }
@@ -2691,69 +3324,79 @@ function writeValidations(
   cols.forEach((col, i) => {
     const rule = columnRule(col)
     if (!rule) return
-    const sqref = `${colToLetters(i)}2:${colToLetters(i)}${rows + 1}`
-    const common = ` allowBlank="${rule.blank === false ? 0 : 1}"` +
-      ` errorStyle="${rule.on === 'reject' ? 'stop' : 'warning'}"` +
-      ` error="${escapeXml(rule.message ?? describeRule(rule))}"` +
-      ` errorTitle="${escapeXml(sheetName)}"`
-    if (rule.kind === 'list') {
-      const body = (rule.list ?? []).join(',')
-      // Excel's own limit, and it counts the quotes.
-      if (body.length + 2 > 255) {
-        findings.push({
-          code: 'data-validation', sheet: sheetName, column: col.name,
-          message: t('“{column}” has a list rule of {n} values — longer than the 255 characters Excel allows — so it was not exported rather than cut short.', { column: col.name, n: (rule.list ?? []).length }),
-        })
-        return
-      }
-      // `showDropDown` is the INVERSION noted on the import side: 1 HIDES it.
-      out.push(`<dataValidation type="list" sqref="${sqref}"${rule.noDropdown ? ' showDropDown="1"' : ''}${common}>` +
-        `<formula1>"${escapeXml(body)}"</formula1></dataValidation>`)
-      return
-    }
-    if (rule.kind === 'formula') {
-      if (!rule.formula) return
-      out.push(`<dataValidation type="custom" sqref="${sqref}"${common}>` +
-        `<formula1>${escapeXml(rule.formula.replace(/^=/, ''))}</formula1></dataValidation>`)
-      return
-    }
-    const type = rule.kind === 'number' ? 'decimal'
-      : rule.kind === 'date' ? 'date'
-        : rule.kind === 'textLength' ? 'textLength' : null
-    if (!type) return
-    const bound = (b: number | string | undefined): string | null => {
-      if (b === undefined) return null
-      if (rule.kind === 'date') {
-        const serial = typeof b === 'number' ? b : isoToSerial(String(b))
-        return serial === null ? null : String(serial)
-      }
-      const n = Number(b)
-      return Number.isFinite(n) ? String(n) : null
-    }
-    const lo = bound(rule.min)
-    const hi = bound(rule.max)
-    // An UNBOUNDED rule ("must be a number", no min or max) has no Excel
-    // spelling at all — every `decimal` validation carries an operator and at
-    // least one formula. It is dropped rather than invented, because inventing
-    // a bound is inventing a refusal.
-    if (lo === null && hi === null) {
-      findings.push({
-        code: 'data-validation', sheet: sheetName, column: col.name,
-        message: rule.kind === 'date'
-          ? t('“{column}” must be a date, with no lower or upper limit. Excel’s data validation always needs a limit, so this rule was not exported.', { column: col.name })
-          : rule.kind === 'number'
-            ? t('“{column}” must be a number, with no lower or upper limit. Excel’s data validation always needs a limit, so this rule was not exported.', { column: col.name })
-            : t('“{column}” has a text-length rule with no lower or upper limit. Excel’s data validation always needs a limit, so this rule was not exported.', { column: col.name }),
-      })
-      return
-    }
-    const op = lo !== null && hi !== null ? 'between'
-      : lo !== null ? 'greaterThanOrEqual' : 'lessThanOrEqual'
-    const f1 = lo !== null ? lo : hi!
-    out.push(`<dataValidation type="${type}" operator="${op}" sqref="${sqref}"${common}>` +
-      `<formula1>${f1}</formula1>${op === 'between' ? `<formula2>${hi}</formula2>` : ''}</dataValidation>`)
+    const x = ruleXml(rule, `${colToLetters(i)}2:${colToLetters(i)}${rows + 1}`, sheetName, col.name, findings)
+    if (x) out.push(x)
   })
   return out.length ? `<dataValidations count="${out.length}">${out.join('')}</dataValidations>` : ''
+}
+
+/**
+ * One dash rule as one `<dataValidation>` over `sqref`, or '' when Excel has
+ * no spelling for it (the finding says so). Shared by the dataset writer,
+ * where a rule covers a column, and the spreadsheet writer, where it covers
+ * the A1 range it was set on; `column` is what a finding calls it.
+ */
+function ruleXml(
+  rule: DataRule, sqref: string, sheetName: string, column: string, findings: XlsxFinding[],
+): string {
+  const common = ` allowBlank="${rule.blank === false ? 0 : 1}"` +
+    ` errorStyle="${rule.on === 'reject' ? 'stop' : 'warning'}"` +
+    ` error="${escapeXml(rule.message ?? describeRule(rule))}"` +
+    ` errorTitle="${escapeXml(sheetName)}"`
+  if (rule.kind === 'list') {
+    const body = (rule.list ?? []).join(',')
+    // Excel's own limit, and it counts the quotes.
+    if (body.length + 2 > 255) {
+      findings.push({
+        code: 'data-validation', sheet: sheetName, column,
+        message: t('“{column}” has a list rule of {n} values — longer than the 255 characters Excel allows — so it was not exported rather than cut short.', { column, n: (rule.list ?? []).length }),
+      })
+      return ''
+    }
+    // `showDropDown` is the INVERSION noted on the import side: 1 HIDES it.
+    return (`<dataValidation type="list" sqref="${sqref}"${rule.noDropdown ? ' showDropDown="1"' : ''}${common}>` +
+      `<formula1>"${escapeXml(body)}"</formula1></dataValidation>`)
+  }
+  if (rule.kind === 'formula') {
+    if (!rule.formula) return ''
+    return (`<dataValidation type="custom" sqref="${sqref}"${common}>` +
+      `<formula1>${escapeXml(rule.formula.replace(/^=/, ''))}</formula1></dataValidation>`)
+  }
+  const type = rule.kind === 'number' ? 'decimal'
+    : rule.kind === 'date' ? 'date'
+      : rule.kind === 'textLength' ? 'textLength' : null
+  if (!type) return ''
+  const bound = (b: number | string | undefined): string | null => {
+    if (b === undefined) return null
+    if (rule.kind === 'date') {
+      const serial = typeof b === 'number' ? b : isoToSerial(String(b))
+      return serial === null ? null : String(serial)
+    }
+    const n = Number(b)
+    return Number.isFinite(n) ? String(n) : null
+  }
+  const lo = bound(rule.min)
+  const hi = bound(rule.max)
+  // An UNBOUNDED rule ("must be a number", no min or max) has no Excel
+  // spelling at all — every `decimal` validation carries an operator and at
+  // least one formula. It is dropped rather than invented, because inventing
+  // a bound is inventing a refusal.
+  if (lo === null && hi === null) {
+    findings.push({
+      code: 'data-validation', sheet: sheetName, column,
+      message: rule.kind === 'date'
+        ? t('“{column}” must be a date, with no lower or upper limit. Excel’s data validation always needs a limit, so this rule was not exported.', { column })
+        : rule.kind === 'number'
+          ? t('“{column}” must be a number, with no lower or upper limit. Excel’s data validation always needs a limit, so this rule was not exported.', { column })
+          : t('“{column}” has a text-length rule with no lower or upper limit. Excel’s data validation always needs a limit, so this rule was not exported.', { column }),
+    })
+    return ''
+  }
+  const op = lo !== null && hi !== null ? 'between'
+    : lo !== null ? 'greaterThanOrEqual' : 'lessThanOrEqual'
+  const f1 = lo !== null ? lo : hi!
+  return (`<dataValidation type="${type}" operator="${op}" sqref="${sqref}"${common}>` +
+    `<formula1>${f1}</formula1>${op === 'between' ? `<formula2>${hi}</formula2>` : ''}</dataValidation>`)
 }
 
 /**
