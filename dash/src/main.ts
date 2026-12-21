@@ -38,6 +38,7 @@ import { mountPanels, KIT, type Panels } from './panels.ts'
 import { installStory, closeStoryEditor } from './story.ts'
 import { Dashboard } from './dashboard.ts'
 import { SyncSession } from './sync/session.ts'
+import { mountPresence } from './presenceui.ts'
 import { ShareUi } from './shareui.ts'
 import { readingCopy, inviteCopy, readerCopy, type ShareKind } from './share.ts'
 import { installTopbar, shutMenus } from './topbar.ts'
@@ -1694,11 +1695,22 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // THE SHARE BUTTON AND ITS POPOVER (shareui.ts) — spaces' panel: your name,
   // People, Share a copy, and an explicit Go live. It replaced a one-click
   // "Start live session" chip that went live with no popover at all.
+  // LIVE PRESENCE (presenceui.ts): peers' selections over the grid, their dots
+  // on the tabs, avatars to follow. Our own selection goes out on every move,
+  // deduped and throttled by the session — view state, never the document.
+  const presence = mountPresence({ session: sync, grid, store, toast, goToSheet: (id: string) => grid.setSheet(id) })
+  const sendSel = () => sync.setSelection(grid.showingId(), grid.presenceSel())
+  const selMoved = grid.onSelectionChange
+  grid.onSelectionChange = (summary, ref, value) => { selMoved?.(summary, ref, value); sendSel() }
+  const sheetMoved = grid.onSheetChange
+  grid.onSheetChange = (id) => { sheetMoved?.(id); sendSel() }
+  sendSel()
   const share = new ShareUi({
     store,
     session: sync,
     toast,
     goToSheet: (id: string) => grid.setSheet(id),
+    follow: (actor: string) => presence.follow(actor),
     shareCopy: async (kind: ShareKind) => {
       if (kind === 'reading') {
         await writeExport(readingCopy(store.doc), 'viewonly',
@@ -1721,6 +1733,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     },
   })
   app.querySelector('.dx-share-slot')!.replaceWith(share.wrap)
+  share.wrap.before(presence.avatars)
   // A workbook that ARRIVED shared — a saved file with its session on, an
   // invite, a view-only copy — rejoins its room. A fresh workbook and a
   // template do not: `shareEligible` is false until the reader shares.

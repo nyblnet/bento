@@ -7,6 +7,9 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "Follow {name}": "跟隨 {name}",
+  "Following {name} — click or type to stop": "正在跟隨 {name} — 點擊或輸入即可停止",
+  "People here": "在場的人",
   "(Blanks)": "（空白）",
   "(Select all)": "（全選）",
   "(blank)": "（空白）",

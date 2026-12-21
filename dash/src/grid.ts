@@ -33,6 +33,7 @@ import {
 import { buildOrder, type ColumnFilter } from './filter.ts'
 import { evaluateRules, condCellCss, dataBarHtml, type CellStyle } from './condfmt.ts'
 import { colToLetters, formatRef, parseRef } from './a1.ts'
+import type { PresenceSel } from './sync/presence.ts'
 import { acceptsRef, refText, type Pos } from './pointref.ts'
 import { t } from './i18n.ts'
 import { resizeColumn, autoFitWidth, hiddenSet, readFrozen, insertRowsAt } from './rowcol.ts'
@@ -74,6 +75,9 @@ import {
  * anything that renders before the grid mounts.
  */
 const ROW_H = 20
+
+/** A rectangle on the sizer, in px — what an overlay positions by. */
+export interface PeerRect { left: number; top: number; width: number; height: number }
 const GUTTER_W = 52
 const OVERSCAN = 8
 /**
@@ -2407,6 +2411,75 @@ export class Grid {
 
   /** Fires after every repaint — how an overlay knows to re-place its markers. */
   onPaint?: () => void
+
+  // --- live presence (presenceui.ts draws; this only answers geometry) -----
+  //
+  // A peer's cursor is IDENTITY on a dataset (rid + column id) and an A1
+  // position on a spreadsheet — see dash/src/sync/presence.ts for why. These
+  // three convert between that and this reader's own view; the overlay itself
+  // is presenceui's, re-attached after every paint through `onPaint`.
+
+  /** Where this reader is, as presence: cursor and active range. */
+  presenceSel(): PresenceSel | null {
+    const cur = this.sel.cursor
+    const b = normalize(this.sel.active)
+    if (this.isCanvas) return { k: 'cv', r: cur.row, c: cur.col, r0: b.top, c0: b.left, r1: b.bottom, c1: b.right }
+    let s: TableSheet
+    try { s = this.sheet } catch { return null }
+    const vis = cols(s)
+    const rid = ridAt(this.store, s, cur.row)
+    const rid0 = ridAt(this.store, s, b.top)
+    const rid1 = ridAt(this.store, s, b.bottom)
+    const col = vis[cur.col]?.id, col0 = vis[b.left]?.id, col1 = vis[b.right]?.id
+    if (rid < 0 || rid0 < 0 || rid1 < 0 || !col || !col0 || !col1) return null
+    return { k: 'tb', rid, col, rid0, col0, rid1, col1 }
+  }
+
+  /** A presence selection → (row, col) boxes in THIS reader's view, or null if off it. */
+  private presenceBoxes(p: PresenceSel): { box: Box; cur: Box } | null {
+    if (p.k === 'cv') {
+      if (!this.isCanvas) return null
+      const box = { top: Math.min(p.r0, p.r1), bottom: Math.max(p.r0, p.r1), left: Math.min(p.c0, p.c1), right: Math.max(p.c0, p.c1) }
+      return { box, cur: { top: p.r, bottom: p.r, left: p.c, right: p.c } }
+    }
+    let s: TableSheet
+    try { s = this.sheet } catch { return null }
+    const order = this.store.order[s.id]
+    const rowOf = (rid: number): number => {
+      const d = dataRow(s, rid)
+      return d < 0 ? -1 : order ? order.indexOf(d) : d
+    }
+    const vis = cols(s)
+    const colOf = (id: string): number => vis.findIndex((c) => c.id === id)
+    const r = rowOf(p.rid), c = colOf(p.col)
+    if (r < 0 || c < 0) return null // filtered out or hidden here: nothing to point at
+    const cur = { top: r, bottom: r, left: c, right: c }
+    const r0 = rowOf(p.rid0), r1 = rowOf(p.rid1), c0 = colOf(p.col0), c1 = colOf(p.col1)
+    const box = r0 < 0 || r1 < 0 || c0 < 0 || c1 < 0
+      ? cur
+      : { top: Math.min(r0, r1, r), bottom: Math.max(r0, r1, r), left: Math.min(c0, c1, c), right: Math.max(c0, c1, c) }
+    return { box, cur }
+  }
+
+  /** A peer's selection as rectangles on the sizer (the overlay's coordinates). */
+  presenceRects(p: PresenceSel): { box: PeerRect; cur: PeerRect } | null {
+    const b = this.presenceBoxes(p)
+    if (!b) return null
+    const place = (x: Box) => (this.isCanvas ? this.canvasRect(x) : this.datasetRect(x))
+    const box = place(b.box), cur = place(b.cur)
+    return box && cur ? { box, cur } : null
+  }
+
+  /** Follow: put this reader's cursor on a peer's, scrolled into view. */
+  revealPresence(p: PresenceSel): boolean {
+    const b = this.presenceBoxes(p)
+    if (!b) return false
+    this.revealCell(b.cur.top, b.cur.left)
+    return true
+  }
+
+  /** The `.dg-sizer` the overlay lives in (its children are rebuilt by every paint). */
+  get sizerEl(): HTMLElement { return this.table }
 
   /**
    * The status bar's aggregate over the selection — the number people select

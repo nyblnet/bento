@@ -7,6 +7,9 @@
 import type { Catalog } from '../i18n.ts'
 
 export const fr: Catalog = {
+  "Follow {name}": "Suivre {name}",
+  "Following {name} — click or type to stop": "Vous suivez {name} — cliquez ou tapez pour arrêter",
+  "People here": "Personnes présentes",
   "(Blanks)": "(Vides)",
   "(Select all)": "(Tout sélectionner)",
   "(blank)": "(vide)",

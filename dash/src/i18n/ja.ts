@@ -7,6 +7,9 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Follow {name}": "{name} をフォロー",
+  "Following {name} — click or type to stop": "{name} をフォロー中 — クリックか入力で解除",
+  "People here": "参加中のユーザー",
   "(Blanks)": "（空白）",
   "(Select all)": "（すべて選択）",
   "(blank)": "(空白)",
