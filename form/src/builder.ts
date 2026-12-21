@@ -758,6 +758,8 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
       const words = [t('Any text'), t('Digits only'), t('Letters only'), t('Letters and digits'), t('Custom pattern')]
       row.append(field(t('Answer format'), select(`${id}|format`, words, kinds.indexOf(cur), (i) => {
         const k = kinds[i]
+        // focus stays on the select: arrowing through its options must not
+        // carry the person off it (the pattern field is the next Tab stop)
         change(() => {
           if (k === 'custom') {
             // a preset stays as the starting point of the custom pattern
@@ -767,7 +769,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
             if (k === 'none') { delete item.pattern; delete item.patternHint }
             else item.pattern = PATTERN_PRESETS[k]
           }
-        }, k === 'custom' ? `${id}|pattern` : `${id}|format`)
+        }, `${id}|format`)
       }), 'fm-build-mid'))
       if (cur === 'custom') {
         const hint = h('p', 'fm-build-hint', t('A regular expression the whole answer must match, for example [A-Z]{2}[0-9]{4}.'))

@@ -25,10 +25,14 @@
 //   1. A PATTERN IS DATA, NEVER TRUSTED. It is compiled inside try/catch, with
 //      the `u` flag, wrapped so it must match the whole answer. A pattern that
 //      does not compile, that would escape its wrapping, or whose shape can
-//      backtrack without bound (an unbounded repeat around a group that itself
-//      repeats or alternates; a back-reference) is NOT USED: fill mode accepts
-//      the answer and the builder warns ('badPattern'). It is never run on an
-//      answer longer than MAX_TEXT_ANSWER.
+//      backtrack exponentially (a repeat around a group that itself varies,
+//      by a repeat of no fixed count or an alternation; a back-reference) is
+//      NOT USED: fill mode accepts the answer and the builder warns
+//      ('badPattern'). It is never run on an answer longer than MAX_TEXT_ANSWER, nor on one longer than its shape
+//      can read in about a tenth of a second (patternCap: a run of unbounded
+//      repeats like `\d*\d*\d*x` backtracks polynomially); such an answer
+//      is accepted unchecked. A shape that cannot read even CAP_FLOOR
+//      characters in that time is not used at all.
 //   2. A RULE CAN NEVER MAKE A FORM UNANSWERABLE. A minimum number of picks
 //      larger than what the question offers asks for all of them.
 //   3. REPAIRS live in model.ts parseDoc (the format): a value of the wrong
@@ -43,10 +47,13 @@ import { MAX_OPTIONS, MAX_TEXT_ANSWER, PATTERN_MAX, isRealDate } from './model.t
 import type { FormDoc, Item } from './model.ts'
 
 /** The builder's ready-made patterns. `custom` is the author's own. */
+// Letters include the marks that complete them (Devanagari vowel signs,
+// Arabic harakat, combining accents), and digits are any script's, so each
+// preset works in any alphabet.
 export const PATTERN_PRESETS = {
-  digits: '[0-9]+',
-  letters: '\\p{L}+',
-  alnum: '[\\p{L}\\p{N}]+',
+  digits: '\\p{Nd}+',
+  letters: '[\\p{L}\\p{M}]+',
+  alnum: '[\\p{L}\\p{M}\\p{Nd}]+',
 } as const
 export type PatternPreset = keyof typeof PATTERN_PRESETS
 
@@ -58,48 +65,73 @@ export function presetOf(pattern: string): PatternPreset | 'custom' {
 
 // ───────────────────────────────────────────────────────────────── patterns
 
-/** Read a {n}, {n,} or {n,m} quantifier at `i`; its length and whether it is unbounded. */
-function brace(p: string, i: number): { len: number; open: boolean } | null {
-  const m = /^\{(\d+)(,(\d*))?\}/.exec(p.slice(i))
-  if (!m) return null
-  return { len: m[0].length, open: m[2] !== undefined && m[3] === '' }
-}
+/** A quantifier: its length in the source (with a lazy `?`), whether it
+ *  repeats without bound, how many counts it chooses between, and whether it
+ *  can repeat its atom more than once. */
+interface Quant { len: number; open: boolean; span: number; many: boolean }
 
-/** The quantifier at `i`, if any: its length (with a lazy `?`) and whether it repeats without bound. */
-function quantAt(p: string, i: number): { len: number; open: boolean } | null {
+/** The quantifier at `i`, if any. */
+function quantAt(p: string, i: number): Quant | null {
   const c = p[i]
-  let q: { len: number; open: boolean } | null = null
-  if (c === '*' || c === '+') q = { len: 1, open: true }
-  else if (c === '?') q = { len: 1, open: false }
-  else if (c === '{') q = brace(p, i)
+  let q: Quant | null = null
+  if (c === '*' || c === '+') q = { len: 1, open: true, span: 1, many: true }
+  else if (c === '?') q = { len: 1, open: false, span: 2, many: false }
+  else if (c === '{') {
+    const m = /^\{(\d+)(,(\d*))?\}/.exec(p.slice(i))
+    if (m) {
+      const lo = Number(m[1])
+      const open = m[2] !== undefined && m[3] === ''
+      const hi = m[2] === undefined ? lo : open ? Infinity : Number(m[3])
+      q = { len: m[0].length, open, span: open ? 1 : Math.max(1, hi - lo + 1), many: hi > 1 }
+    }
+  }
   if (q && p[i + q.len] === '?') q.len++
   return q
 }
 
+/** The most steps a pattern may take on one answer, as estimated by
+ *  `patternCap`: about a tenth of a second in a phone's browser. */
+const STEP_BUDGET = 1e7
+/** A pattern whose estimate only allows answers shorter than this is not used. */
+const CAP_FLOOR = 32
+
 /**
- * Whether a pattern's SHAPE is safe to run on a stranger's text: parentheses
- * balance (so the anchoring wrapper cannot be escaped), no back-reference, and
- * no unbounded repeat around a group that repeats or alternates inside, the
- * shapes that backtrack exponentially. Deliberately conservative: a pattern
- * it refuses can always be written in a safe way (`[ab]+` for `(a|b)+`).
+ * A pattern's SHAPE, read without running it: null when it is not safe to run
+ * on a stranger's text, else how many unbounded repeats it has (`open`) and
+ * the product of its bounded choices (`fixed`), which `patternCap` turns into
+ * the longest answer it may be run on.
+ *
+ * Not safe: unbalanced parentheses (the anchoring wrapper could be escaped),
+ * a back-reference, or a group that varies inside (a repeat whose count is
+ * not fixed, or an alternation) repeated more than once, the shapes that
+ * backtrack exponentially (`(a+)+`, `(a|aa)*`, `(a{1,9}){1,9}`). Deliberately
+ * conservative: a pattern it refuses can always be written in a safe way
+ * (`[ab]+` for `(a|b)+`).
  */
-export function safeShape(p: string): boolean {
-  /** per open group: does it repeat or alternate inside */
-  const stack: Array<{ rep: boolean }> = [{ rep: false }]
+export function patternShape(p: string): { open: number; fixed: number } | null {
+  /** per open group: does it vary inside, and its alternatives so far */
+  const stack: Array<{ vary: boolean; alts: number }> = [{ vary: false, alts: 1 }]
+  let open = 0
+  let fixed = 1
+  /** a quantifier on a plain atom */
+  const counted = (q: Quant): void => {
+    if (q.open) open++
+    else fixed *= q.span
+  }
   let i = 0
   while (i < p.length) {
     const c = p[i]
     const top = stack[stack.length - 1]
     if (c === '\\') {
       const n = p[i + 1]
-      if (n === undefined) return false
+      if (n === undefined) return null
       // \1..\9 and \k<name> refer back to text already matched
-      if (/[1-9]/.test(n) || n === 'k') return false
+      if (/[1-9]/.test(n) || n === 'k') return null
       i += 2
       // \p{..} / \u{..} carry their braces with them
       if ((n === 'p' || n === 'P' || n === 'u') && p[i] === '{') {
         const end = p.indexOf('}', i)
-        if (end < 0) return false
+        if (end < 0) return null
         i = end + 1
       }
     } else if (c === '[') {
@@ -108,31 +140,34 @@ export function safeShape(p: string): boolean {
       if (p[j] === '^') j++
       if (p[j] === ']') j++
       while (j < p.length && p[j] !== ']') j += p[j] === '\\' ? 2 : 1
-      if (j >= p.length) return false
+      if (j >= p.length) return null
       i = j + 1
     } else if (c === '(') {
-      stack.push({ rep: false })
+      stack.push({ vary: false, alts: 1 })
       i++
       if (p[i] === '?') {
         // (?: (?= (?! (?<= (?<! (?<name>
         const m = /^\?(?::|=|!|<=|<!|<[A-Za-z_$][\w$]*>)/.exec(p.slice(i))
-        if (!m) return false
+        if (!m) return null
         i += m[0].length
       }
       continue
     } else if (c === ')') {
-      if (stack.length < 2) return false
+      if (stack.length < 2) return null
       const inner = stack.pop()!
+      fixed *= inner.alts
       i++
       const q = quantAt(p, i)
       if (q) {
-        if (q.open && inner.rep) return false
+        if (q.many && inner.vary) return null
+        counted(q)
         i += q.len
       }
-      if (inner.rep || q) stack[stack.length - 1].rep = true
+      if (inner.vary || (q && (q.open || q.span > 1))) stack[stack.length - 1].vary = true
       continue
     } else if (c === '|') {
-      top.rep = true
+      top.vary = true
+      top.alts++
       i++
       continue
     } else {
@@ -141,12 +176,35 @@ export function safeShape(p: string): boolean {
     // a quantifier after an atom
     const q = quantAt(p, i)
     if (q) {
-      top.rep = true
+      if (q.open || q.span > 1) top.vary = true
+      counted(q)
       i += q.len
     }
   }
-  return stack.length === 1
+  if (stack.length !== 1) return null
+  fixed *= stack[0].alts
+  return Number.isFinite(fixed) ? { open, fixed } : null
 }
+
+/**
+ * The longest answer a pattern of this shape may be run on: `n` such that
+ * fixed * n^open / open! stays within STEP_BUDGET (the backtracking a flat
+ * run of `open` unbounded repeats can do), at most MAX_TEXT_ANSWER. An answer
+ * longer than this is not checked against the pattern, like one past the
+ * length cap. 0 when the shape is not safe or allows less than CAP_FLOOR.
+ */
+export function patternCap(p: string): number {
+  const s = patternShape(p)
+  if (!s) return 0
+  if (s.open === 0) return s.fixed <= STEP_BUDGET ? MAX_TEXT_ANSWER : 0
+  let fact = 1
+  for (let k = 2; k <= s.open; k++) fact *= k
+  const n = Math.floor(Math.pow((STEP_BUDGET * fact) / s.fixed, 1 / s.open))
+  return n < CAP_FLOOR ? 0 : Math.min(n, MAX_TEXT_ANSWER)
+}
+
+/** Whether a pattern's shape is safe to run (see patternShape / patternCap). */
+export const safeShape = (p: string): boolean => patternCap(p) > 0
 
 const compiled = new Map<string, RegExp | null>()
 
@@ -170,10 +228,13 @@ export const patternUnusable = (item: Item): boolean =>
   typeof item.pattern === 'string' && item.pattern !== '' && compilePattern(item.pattern) === null
 
 /** Whether a text answer matches its item's pattern. True when there is no
- *  usable pattern (rule 1) or the answer is past the length cap. */
+ *  usable pattern (rule 1) or the answer is past the length cap, or past
+ *  what the pattern's shape can read in good time (patternCap). */
 export function patternMatches(item: Item, answer: string): boolean {
   const re = compilePattern(item.pattern)
   if (!re || answer.length > MAX_TEXT_ANSWER) return true
+  // the shape bounds how long an answer the pattern can read in good time
+  if (answer.trim().length > patternCap(item.pattern as string)) return true
   return re.test(answer.trim())
 }
 

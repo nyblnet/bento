@@ -18690,9 +18690,14 @@ and its mutant rig.
   `minLength` above an existing `maxLength`, which drops only `minLength` so the cap an older build enforced stays.
 - **A pattern is data, never trusted.** At most 200 characters; compiled as `new RegExp('^(?:' + p + ')$', 'u')`
   inside try/catch, against the trimmed answer, never on one longer than `MAX_TEXT_ANSWER`. A pattern that does
-  not compile, has unbalanced parentheses (which would escape the anchoring wrapper), a back-reference, or an
-  unbounded repeat around a group that itself repeats or alternates is not used: fill mode accepts the answer and
-  the builder lints `badPattern`. An uncompilable pattern is KEPT by parseDoc (a newer engine may read it).
+  not compile, has unbalanced parentheses (which would escape the anchoring wrapper), a back-reference, or a
+  repeat (other than `?`) around a group that varies inside (a repeat of no fixed count, or an alternation) is not
+  used: fill mode accepts the answer and the builder lints `badPattern`. An uncompilable pattern is KEPT by parseDoc
+  (a newer engine may read it). Polynomial backtracking (`\d*\d*\d*x`) is bounded by the shape: with `k` unbounded
+  repeats and bounded choices multiplying to `f`, the pattern is only run on an answer of at most `n` characters,
+  `f * n^k / k! <= 1e7` (about 0.1 s); a longer answer is accepted unchecked, and a shape allowing fewer than 32
+  characters is not used at all. The presets are `\p{Nd}+`, `[\p{L}\p{M}]+`, `[\p{L}\p{M}\p{Nd}]+`, so they work
+  in any script.
 - **A rule never makes a form unanswerable.** `minPick` above what the question offers asks for all of it.
 - **Closing is advisory.** It lives in each copy as it was when the copy was made, and the respondent's clock
   decides `closesAt`; the owner's Preview shows a notice and still lets the owner try the form; the owner's

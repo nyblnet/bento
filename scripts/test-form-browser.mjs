@@ -1306,6 +1306,19 @@ try {
     await cp.waitForFunction(() => window.bento?.doc)
     ok(await cp.locator('[data-closed]', { hasText: 'This form is no longer accepting responses.' }).count() === 1
       && await cp.locator('[data-fill]').count() === 0, 'a closing time already past closes it, with the default words')
+    // a collector file of a closed form is closed the same way (the collector carries the settings too)
+    await loadRules({ closed: true, closedMessage: hostile })
+    const closedCol = join(tmp, 'closed-collector.bento.html')
+    writeFileSync(closedCol, await owner.evaluate(() => window.bento.serializeCollector()))
+    await cp.goto(pathToFileURL(closedCol).href)
+    await cp.waitForFunction(() => window.bento?.doc)
+    const colShut = await cp.evaluate(() => ({
+      msg: document.querySelector('[data-closed] .fm-fill-closed-msg')?.textContent ?? '',
+      inputs: document.querySelectorAll('[data-fill], [data-closed] input').length,
+      pwned: window.__pwned === 1,
+    }))
+    ok(colShut.msg === hostile && colShut.inputs === 0 && !colShut.pwned, `a closed collector file shows the closed message as text and no questions (${colShut.inputs} inputs)`)
+    await loadRules({ closesAt: '2020-01-01T00:00:00.000Z' })
 
     // the owner's Preview of a closed form says so and still lets them try it
     await owner.locator('[data-tab="preview"]').click()
@@ -1338,8 +1351,15 @@ try {
     const was = await owner.evaluate(() => document.activeElement?.selectedOptions?.[0]?.textContent)
     await owner.keyboard.press('ArrowUp')
     const fmt = await owner.evaluate(() => ({ p: window.bento.doc.pages[1].items[0].pattern, hint: window.bento.doc.pages[1].items[0].patternHint, focus: document.activeElement?.dataset.k }))
-    ok(was === 'Custom pattern' && fmt.p === '[\\p{L}\\p{N}]+' && fmt.focus === 'v-t|format' && /like AB1234/.test(fmt.hint ?? ''),
+    ok(was === 'Custom pattern' && fmt.p === '[\\p{L}\\p{M}\\p{Nd}]+' && fmt.focus === 'v-t|format' && /like AB1234/.test(fmt.hint ?? ''),
       `the answer-format select, by keyboard: a custom pattern shows as "${was}", one arrow picks the Letters and digits preset (${fmt.p}), focus stays (${fmt.focus}), the hint is kept`)
+    // arrowing on to "Custom pattern" opens the pattern field but leaves focus on the select; Tab reaches the field
+    await owner.keyboard.press('ArrowDown')
+    const cust = await owner.evaluate(() => ({ focus: document.activeElement?.dataset.k, field: document.querySelector('[data-k="v-t|pattern"]')?.value }))
+    await owner.keyboard.press('Tab')
+    const next = await owner.evaluate(() => document.activeElement?.dataset.k)
+    ok(cust.focus === 'v-t|format' && cust.field === '[\\p{L}\\p{M}\\p{Nd}]+' && next === 'v-t|pattern',
+      `arrowing to "Custom pattern" keeps focus on the select (${cust.focus}), the field starts from the preset (${cust.field}), and Tab goes to it (${next})`)
     // Accept responses, ticked off by the keyboard: the doc closes and the builder says so
     await owner.locator('[data-k="form|accepting"]').focus()
     await owner.keyboard.press('Space')
@@ -1347,6 +1367,27 @@ try {
     ok(sw.closed === true && sw.status, 'unticking "Accept responses" closes the form and the builder says what that means')
     await owner.keyboard.press('Space')
     ok(await owner.evaluate(() => window.bento.doc.settings?.closed) === undefined, 'ticking it again reopens it, leaving no field behind')
+    // "Close on", typed by keyboard alone: the document keeps the instant, and the builder says the form is closed
+    await owner.locator('[data-k="form|closesAt"]').focus()
+    await owner.keyboard.type('01022020')
+    await owner.keyboard.press('ArrowRight')
+    await owner.keyboard.type('1200P')
+    const when = await owner.evaluate(() => ({
+      at: window.bento.doc.settings?.closesAt, want: new Date('2020-01-02T12:00').toISOString(),
+      status: document.querySelector('.fm-build-closed')?.hidden === false, focus: document.activeElement?.dataset.k,
+    }))
+    ok(when.at === when.want && when.status && when.focus === 'form|closesAt', `"Close on" set by keyboard is stored as the instant (${when.at}), the builder says it is closed, focus stays`)
+    // right to left: the rules group's heading sits at the inline start (the right), measured, not read back
+    const rtl = await owner.evaluate(() => {
+      document.documentElement.dir = 'rtl'
+      const card = document.querySelector('[data-item="v-m"]').getBoundingClientRect()
+      const head = document.querySelector('[data-item="v-m"] .fm-build-rules-h').getBoundingClientRect()
+      const min = document.querySelector('[data-k="v-m|minPick"]').getBoundingClientRect()
+      const max = document.querySelector('[data-k="v-m|maxPick"]').getBoundingClientRect()
+      document.documentElement.dir = 'ltr'
+      return { gap: card.right - head.right, half: card.width / 2, order: min.left > max.left }
+    })
+    ok(rtl.gap < rtl.half && rtl.order, `in a right-to-left page the rules heading starts on the right (${Math.round(rtl.gap)}px from the edge) and "Fewest" comes before "Most" reading right to left`)
     await owner.locator('[data-k="v-m|minPick"]').scrollIntoViewIfNeeded()
     await owner.locator('.fm-build-settings').screenshot({ path: process.env.FORM_SHOTS ? join(process.env.FORM_SHOTS, 'validation-settings.png') : join(tmp, 's.png') })
     await owner.locator('[data-item="v-m"]').screenshot({ path: process.env.FORM_SHOTS ? join(process.env.FORM_SHOTS, 'validation-builder.png') : join(tmp, 'b.png') })

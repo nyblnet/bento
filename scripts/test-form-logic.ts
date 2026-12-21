@@ -16,7 +16,7 @@
 
 import { FORMAT, MAX_TEXT_ANSWER, OTHER_ID, type Answers, type FormDoc, type Item, type Page } from '../form/src/model.ts'
 import { visibleIds, cleanAnswers, validate, score, lint, ratingMax, otherText, isTime, isEmail, isWebUrl, isPhone } from '../form/src/logic.ts'
-import { compilePattern, safeShape, isClosed, afterClosing, PATTERN_PRESETS } from '../form/src/rules.ts'
+import { compilePattern, safeShape, patternCap, isClosed, afterClosing, PATTERN_PRESETS } from '../form/src/rules.ts'
 
 let checks = 0, failures = 0
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
@@ -514,6 +514,30 @@ H('validation rules: text length and pattern')
   const t1 = Date.now()
   ok(codes(T({ pattern: '[a-z]+' }), { t: 'a'.repeat(MAX_TEXT_ANSWER) }) === '' && Date.now() - t1 < 200, `a safe pattern on an answer at the cap stays fast (${Date.now() - t1} ms)`)
   ok(compilePattern('x'.repeat(201)) === null, 'a pattern longer than 200 characters is not used')
+  // polynomial backtracking: a run of unbounded repeats is only run on as long an answer as its shape can read in good time
+  for (const [p, mk] of [
+    ['\\d*\\d*\\d*\\d*\\d*\\d*x', (n: number) => '1'.repeat(n)],
+    ['.*.*.*.*.*.*.*', (n: number) => 'a'.repeat(n) + '\nb'],
+    ['\\w+\\w+\\w+y', (n: number) => 'a'.repeat(n)],
+  ] as Array<[string, (n: number) => string]>) {
+    const cap = patternCap(p)
+    ok(cap >= 32 && cap < 1000, `${p}: its shape caps the answers it reads (${cap} characters)`)
+    const t2 = Date.now()
+    const atCap = codes(T({ pattern: p }), { t: mk(cap - 2) })
+    const tAt = Date.now() - t2
+    ok(atCap === 't:noMatch' && tAt < 1500, `${p}: an answer at its cap is still checked (noMatch) in ${tAt} ms`)
+    const t3 = Date.now()
+    const past = codes(T({ pattern: p }), { t: mk(MAX_TEXT_ANSWER - 10) })
+    ok(past === '' && Date.now() - t3 < 200, `${p}: an answer past its cap is not run (${Date.now() - t3} ms; without the cap this hangs the page)`)
+  }
+  for (const p of ['(?:a{1,40}){1,40}', '(a?){26}a{26}', '(a|b){3}', 'a{1,1000}a{1,1000}a{1,1000}', '\\d*\\d*\\d*\\d*\\d*\\d*\\d*\\d*x']) ok(compilePattern(p) === null, `a shape that backtracks too much even on short answers is refused: ${p}`)
+  ok(patternCap('[0-9]+') === MAX_TEXT_ANSWER && patternCap('[^@\\s]+@[^@\\s]+\\.[^@\\s]+') > 254, 'one repeat reads up to the length cap; an e-mail-like shape reads any real address')
+  // the presets work in any alphabet
+  ok(codes(T({ pattern: PATTERN_PRESETS.letters }), { t: 'हिन्दी' }) === '' && codes(T({ pattern: PATTERN_PRESETS.letters }), { t: 'كَتَبَ' }) === '',
+    'Letters only accepts letters with their marks (Devanagari vowel signs, Arabic harakat)')
+  ok(codes(T({ pattern: PATTERN_PRESETS.digits }), { t: '٢٠٢٦' }) === '' && codes(T({ pattern: PATTERN_PRESETS.digits }), { t: '½' }) === 't:noMatch',
+    'Digits only accepts any script\'s digits, not other numerals')
+  ok(codes(T({ pattern: PATTERN_PRESETS.alnum }), { t: 'नमस्ते२०' }) === '', 'Letters and digits works in any alphabet')
 }
 
 H('validation rules: whole numbers and dates')

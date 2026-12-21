@@ -26,9 +26,12 @@ bento/form has not been released yet.
   (yours, or a default) instead of its questions, while the owner's Preview
   still lets you try it. Results mark responses timed after the closing time,
   and say that the time is the respondent's clock. Patterns are checked for
-  shapes that could hang a respondent's browser and are not used if unsafe;
-  the builder says which. Older builds open these files and simply do not
-  enforce the rules.
+  shapes that could hang a respondent's browser and are not used if unsafe
+  (the builder says which); a pattern with several open-ended repeats is only
+  run on answers as long as it can read in about a tenth of a second. The
+  digits, letters and letters-and-digits formats accept any script's digits
+  and letters, including the marks that complete them. Older builds open
+  these files and simply do not enforce the rules.
 
 - **Responses as a bento/dash workbook.** The owner file's menu gains "Copy
   responses for bento/dash" and "Save responses as a bento/dash data file…":
