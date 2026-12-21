@@ -24,6 +24,7 @@
 
 import { FORMAT, FORMAT_VERSION } from './model'
 import { MODEL_KEYS } from './modelkeys.generated'
+import { BRAND_LOGO_MAX } from './brand'
 import { ELEMENT_CHECKS, SLIDE_CHECKS, REQUIRED_KEYS, LIMITS, objectSchema, type JsonSchema } from './untrusted'
 
 export const SCHEMA_URL = 'https://bento.page/schema/slides.json'
@@ -63,6 +64,9 @@ function elementSchema(type: string, $defs: Record<string, JsonSchema>): JsonSch
   const s = objectSchema(keys, ELEMENT_CHECKS, ['type', 'id', ...(REQUIRED_KEYS[type] ?? [])])
   const props = s.properties as Record<string, JsonSchema>
   props.type = { const: type }
+  if (type !== 'text' && props.html) {
+    props.html = { ...props.html, description: 'kept by a type change (a text box that became this element keeps an empty text field); empty unless the element is text; never drawn' }
+  }
   for (const key of HOISTED) {
     if (!(key in props)) continue
     const name = `prop-${key}`
@@ -85,11 +89,28 @@ export function buildSchema(version: string): JsonSchema {
   $defs.theme = obj(MODEL_KEYS.theme, {
     background: color('slide background'), color: color('body text colour'), accent: color('accent colour'),
     fontFamily: { type: 'string', maxLength: LIMITS.fontStack, description: 'CSS font-family stack for body text' },
+    codeFontFamily: { type: 'string', maxLength: LIMITS.fontStack, description: 'CSS font-family stack for code blocks; absent = fontFamily' },
     headingFamily: { type: 'string', maxLength: LIMITS.fontStack, description: 'display face for headings; absent = fontFamily' },
     palette: obj(MODEL_KEYS.themePalette, Object.fromEntries(MODEL_KEYS.themePalette.map((k) => [k, color(`brand slot ${k}`)]))),
     chartPalette: { type: 'array', maxItems: 64, items: color('series colour') },
     table: { $ref: '#/$defs/tableStyle' },
     codePalette: obj(MODEL_KEYS.themeCodePalette, Object.fromEntries(MODEL_KEYS.themeCodePalette.map((k) => [k, color('token colour')]))),
+    tokens: obj(MODEL_KEYS.themeTokens, {
+      modes: { type: 'array', maxItems: 16, items: str(64) },
+      mode: str(64, 'the active mode; absent = the first'),
+      set: { type: 'object', maxProperties: 500, description: 'token name → {type, values: mode → value}; bound with themeRefs "$name"', additionalProperties: {
+        type: 'object', required: ['type', 'values'], additionalProperties: false, properties: {
+          type: { enum: ['color', 'number', 'fontFamily', 'fontSize', 'shadow', 'opacity'] },
+          values: { type: 'object', additionalProperties: { type: ['string', 'number', 'object'], description: 'a shadow token holds {x, y, blur, color}' } },
+        } } },
+    }, ['set']),
+    morphPathColor: color('blueprint morph path colour; absent = classic blueprint blue'),
+    morphExitColor: color('blueprint morph disappearing-token colour; absent = architectural redline'),
+    brand: obj(MODEL_KEYS.themeBrand, {
+      logo: { type: 'string', maxLength: BRAND_LOGO_MAX, pattern: '^data:image/', description: 'topbar logo picture, held inline: a "data:image/…" URI (an SVG logo is data:image/svg+xml); drawn as an image, never as markup' },
+      logoDark: { type: 'string', maxLength: BRAND_LOGO_MAX, pattern: '^data:image/', description: 'dark-chrome variant of logo, same form; falls back to logo' },
+      name: str(LIMITS.scalar, 'topbar wordmark label; omit for default "bento/slides", empty string for mark only'),
+    }),
   }, ['background', 'color', 'accent', 'fontFamily'])
   $defs.doc = obj(MODEL_KEYS.doc, {
     format: { const: FORMAT },
@@ -102,6 +123,7 @@ export function buildSchema(version: string): JsonSchema {
     present: obj(MODEL_KEYS.present, {
       numberHidden: { type: 'boolean' }, slideNumber: { type: 'boolean' }, controls: { type: 'boolean' }, progress: { type: 'boolean' },
       morphSeconds: { type: 'number', minimum: 0, maximum: 60 },
+      typeWriterSeconds: { type: 'number', minimum: 0.08, maximum: 1, description: 'typewriter: seconds per character (absent = 0.08)' },
     }),
     slides: { type: 'array', minItems: 1, maxItems: LIMITS.slides, items: { $ref: '#/$defs/slide' } },
     layouts: { type: 'array', maxItems: LIMITS.slides, items: { $ref: '#/$defs/slide' }, description: 'slide templates' },

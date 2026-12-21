@@ -1,0 +1,111 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# bento/id directory — id.bento.page (layer 1 of bento/id).
+# Deploy is the MAINTAINER's (needs the id.bento.page DNS and the SES account first):
+#   npx wrangler secret put DIR_KEY_JWK   # the directory's ONLINE P-256 signing key (JWK, private), for the countersign once it lands — never the release key
+#   npx wrangler secret put CHALLENGE_KEY # 32+ random characters: seals the single-use roster challenges
+#   npx wrangler secret put SES_ACCESS_KEY_ID     # an IAM key allowed ses:SendEmail on the sending identity and configuration set only
+#   npx wrangler secret put SES_SECRET_ACCESS_KEY # its secret
+#   (and set SES_REGION, MAIL_FROM, SES_CONFIGURATION_SET, SES_EVENTS_TOPIC_ARN below; README "Mail")
+#   npx wrangler secret put LOG_KEY_JWK   # the roster log's Ed25519 checkpoint key (private JWK), minted offline with logkeys.mjs; never the release key nor DIR_KEY_JWK
+#   npx wrangler secret put VRF_KEY       # the roster log's VRF secret (32-byte P-256 scalar, base64url), minted with logkeys.mjs
+#   npx wrangler secret put DIR_PQ_KEY    # the directory's post-quantum seal key: a 32-byte ML-DSA-65 seed (base64url), minted OFFLINE; never the release key nor DIR_KEY_JWK (src/pqseal.js)
+#   (and set MIN_COUNTERSIGN_AT and LOG_WITNESSES below: the log and every countersign fail closed until they read)
+#   npx wrangler deploy
+# Rotating DIR_KEY_JWK: first add the old key's public point to DIR_RETIRED_KEYS ({"<old kid>": "<raw point b64u>"}, README).
+# Local:
+#   npx wrangler dev --var DEV:1 --var MAILER:log --var DIR_KID:dev-1 --var DIR_KEY_JWK:"$(cat dev-key.jwk)" --var CHALLENGE_KEY:"$(openssl rand -hex 32)"
+name = "bento-id-directory"
+main = "src/worker.js"
+compatibility_date = "2026-07-01"
+# ML-DSA-65 in WebCrypto (src/pqseal.js): without this flag workerd refuses the
+# algorithm ("Unrecognized key generation algorithm").
+compatibility_flags = ["webcrypto_modern_algorithms"]
+
+routes = [{ pattern = "id.bento.page", custom_domain = true }]
+
+[vars]
+# Amazon SES (ses.js) and its bounce/complaint events (sns.js). Empty = every
+# send refused and every event answered 503: they fail closed until the
+# maintainer fills them in. The region is an AWS region name (e.g. eu-west-1).
+SES_REGION = ""
+MAIL_FROM = ""
+SES_CONFIGURATION_SET = ""
+SES_EVENTS_TOPIC_ARN = ""
+DIR_KID = "dir-1"
+# The post-quantum seals (src/pqseal.js): ML-DSA-65 under DIR_PQ_KEY, named
+# DIR_PQ_KID, beside every check-in's countersign. OFF until every host that
+# resolves identity proofs runs a kernel that accepts the proof's pq field (an
+# older one refuses the whole proof). Only "on" turns it on. The deploy order is
+# the maintainer's: deploy with "on", wait 24 hours (every live browser has
+# checked in, so every live chain and certificate is sealed), and only then
+# deploy the agents that REQUIRE the seals.
+PQ_SEALS = "off"
+DIR_PQ_KID = "pq-1"
+# The public halves of the current and next directory keys, for /v1/keys
+# (diagnosis only: clients trust the list shipped in the signed release).
+DIR_PUBKEYS = "[]"
+MAILER = "ses"
+# Incident records published by hand, [{"id","from","to"}] (ms; "to" null while
+# open): a break-glass beside the ones the incident lever stores. Every browser
+# check-in and status answer carries both, each signed as the kernel's inc.
+# text, and bento/home drops a key made inside one. A list that does not read
+# answers 500, and an id published in both places does too.
+INCIDENTS = "[]"
+# The incident lever's public key (src/lever.js): a raw P-256 point, base64url.
+# Its private half is the MAINTAINER's, minted OFFLINE (`node lever.mjs keygen
+# --out <path>`), never the release key and never DIR_KEY_JWK. Empty: the lever
+# route answers 403 and nothing can pull it. Setting it, and deploying the
+# ObIndex migration below, are the maintainer's.
+LEVER_PUBKEY = ""
+# The roster transparency log (src/rosterlog.js). The origin and key name are
+# permanent: a change is a NEW log (.../v2), and the log answers 500 to every
+# op while its genesis leaf no longer matches (origin, VRF key, log key, floor).
+LOG_ORIGIN = "id.bento.page/roster-log/v1"
+LOG_KEY_NAME = "id.bento.page/roster-log/v1"
+# The minimum countersign date, epoch ms: nothing the directory signs or logs
+# may carry an earlier time. Empty: the log answers 500 (fail closed). Set once
+# at launch by the maintainer; it is written into the genesis leaf for good,
+# never lowered, and a raise means a new log.
+MIN_COUNTERSIGN_AT = ""
+# Cosigning witnesses, [{"name","vkey","url"}]: a C2SP tlog-witness each, its
+# vkey a cosignature/v1 (type 0x04) verifier key, its url the submission
+# prefix (https). Empty is allowed (appends never wait on a witness), but at
+# least one witness off this Cloudflare account is a launch requirement.
+LOG_WITNESSES = "[]"
+
+[[durable_objects.bindings]]
+name = "LEDGER"
+class_name = "Ledger"
+
+[[durable_objects.bindings]]
+name = "ROSTER"
+class_name = "Roster"
+
+# The incident lever's day index of ob=1 accounts and its incident records (src/obindex.js)
+[[durable_objects.bindings]]
+name = "OBINDEX"
+class_name = "ObIndex"
+
+# The roster transparency log (src/rosterlog.js), one instance named "log"
+[[durable_objects.bindings]]
+name = "ROSTER_LOG"
+class_name = "RosterLog"
+
+# Never deployed, so the migrations were rewritten rather than extended: the
+# first design's Address object (typed-code bindings) is gone, and v1 no longer
+# creates it. Once anything is deployed, migrations only ever grow.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Ledger"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Roster"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["ObIndex"]
+
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = ["RosterLog"]

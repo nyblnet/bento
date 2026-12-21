@@ -1,0 +1,42 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   bento/mail — the invitation card. */
+
+.iv-card {
+  display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 0;
+  margin: 0 14px 12px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--field); overflow: hidden;
+}
+.iv-main { padding: 14px 16px; min-width: 0; }
+.iv-kind { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--blue); }
+.iv-kind.iv-cancel { color: var(--bad); }
+.iv-title { margin: 2px 0 10px; font-size: 17px; line-height: 1.25; overflow-wrap: anywhere; }
+.iv-row { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; padding: 2px 0; }
+.iv-key { color: var(--muted); }
+.iv-val { overflow-wrap: anywhere; }
+.iv-state { margin-top: 8px; font-weight: 600; color: var(--good); }
+.iv-warn { margin-top: 8px; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--warnc) 16%, var(--field)); }
+.iv-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
+.iv-btn { border: 1px solid var(--line); border-radius: 8px; min-height: 30px; padding: 4px 12px; }
+.iv-btn.iv-primary { background: var(--ink); color: var(--chrome); border-color: var(--ink); }
+.iv-pick { font: inherit; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 8px; min-height: 30px; padding: 2px 6px; margin-inline-start: auto; max-width: 14ch; }
+.iv-day { padding: 14px 16px; border-inline-start: 1px solid var(--line); background: color-mix(in srgb, var(--ink) 3%, var(--field)); min-width: 0; }
+.iv-day-head { font-weight: 600; margin-bottom: 8px; }
+.iv-line { display: grid; grid-template-columns: 8px max-content minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 3px 6px; border-radius: 6px; }
+.iv-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); align-self: center; }
+.iv-line-time { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.iv-line-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iv-this { background: color-mix(in srgb, var(--blue) 14%, transparent); font-weight: 600; }
+.iv-this .iv-dot { background: var(--blue); }
+.iv-clash { background: color-mix(in srgb, var(--bad) 12%, transparent); }
+.iv-day-foot { margin-top: 8px; color: var(--muted); }
+.iv-clash-text { color: var(--bad); font-weight: 600; }
+.iv-sender { margin-top: 8px; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.iv-diff { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.iv-diff-head { font-weight: 600; }
+.iv-changes { margin: 6px 0 0; padding-inline-start: 18px; max-height: 240px; overflow: auto; }
+.iv-change { overflow-wrap: anywhere; padding: 1px 0; }
+@media (max-width: 800px) {
+  .iv-card { grid-template-columns: minmax(0, 1fr); }
+  .iv-day { border-inline-start: 0; border-top: 1px solid var(--line); }
+}

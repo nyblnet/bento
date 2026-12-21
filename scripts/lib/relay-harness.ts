@@ -18,11 +18,12 @@ class FakeResponse {
   body: unknown
   webSocket: unknown
   headers: Map<string, string>
-  constructor(body: unknown, init: { status?: number; headers?: Record<string, string>; webSocket?: unknown } = {}) {
+  constructor(body: unknown, init: { status?: number; headers?: Record<string, string> | Headers; webSocket?: unknown } = {}) {
     this.body = body
     this.status = init.status ?? 200
     this.webSocket = init.webSocket
-    this.headers = new Map(Object.entries(init.headers ?? {}))
+    // the worker's outer fetch passes a Headers, whose entries are not own keys
+    this.headers = new Map(init.headers instanceof Headers ? [...init.headers] : Object.entries(init.headers ?? {}))
   }
   async text() {
     return typeof this.body === 'string' ? this.body : ''

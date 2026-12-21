@@ -69,6 +69,7 @@ import java.util.concurrent.Executors
 class EditorActivity : Activity() {
 
     companion object {
+
         const val EXTRA_URI = "page.bento.home.URI"
         private const val TAG = "BentoTray"
         private const val REQ_EXPORT = 1
@@ -93,6 +94,16 @@ class EditorActivity : Activity() {
     private var docUri: Uri? = null
     private var docName: String = "document.bento.html"
     private var bytes: ByteArray = ByteArray(0)
+
+    /**
+     * Gate 1's answer for the bytes being served (bento/connect A2), set with
+     * them. GENUINE carries the release's hash-pinned CSP, which every response
+     * for the document now sends. UNKNOWN sends none and is served exactly as
+     * before: it never borrows a release's policy. Read from WebView's IO thread.
+     */
+    private class Served(val bytes: ByteArray, val gate1: Gate1.Verdict)
+    /** The bytes and their verdict, published TOGETHER: a response can never pair one file's bytes with another's CSP. */
+    @Volatile private var served = Served(ByteArray(0), Gate1.Verdict.Unknown("not yet checked"))
 
     /**
      * Can saves land on the open document, or must every one become a Save-As?
@@ -199,12 +210,15 @@ class EditorActivity : Activity() {
             // Decoding and hashing a multi-megabyte deck belongs here, off the
             // main thread, not in the origin decision that follows.
             val facts = data?.let { factsOf(uri, it) }
+            val verdict = data?.let { ReleaseHistory.verdict(this, it) }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (data == null) {
                     fatal(getString(R.string.err_open))
                 } else {
                     bytes = data
+                    served = Served(data, verdict!!)
+                    applySealedPrivacy(data)
                     Recents.touch(this, uri, docName)
                     chooseOrigin(facts!!) { origin ->
                         if (isFinishing || isDestroyed) return@chooseOrigin
@@ -368,11 +382,10 @@ class EditorActivity : Activity() {
                 // iOS scheme handler. A self-contained document has no
                 // subresources by definition, and diverging here would mean a
                 // file that works on one host and not the other.
-                return WebResourceResponse(
-                    "text/html", "utf-8", 200, "OK",
-                    mapOf("Content-Length" to bytes.size.toString()),
-                    ByteArrayInputStream(bytes)
-                )
+                val now = served
+                val headers = mutableMapOf("Content-Length" to now.bytes.size.toString())
+                (now.gate1 as? Gate1.Verdict.Genuine)?.let { headers["Content-Security-Policy"] = it.csp }
+                return WebResourceResponse("text/html", "utf-8", 200, "OK", headers, ByteArrayInputStream(now.bytes))
             }
 
             override fun shouldOverrideUrlLoading(
@@ -408,6 +421,9 @@ class EditorActivity : Activity() {
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 openDocumentVended = false
                 exportTargets.clear()
+                // a new page says nothing yet; only the file speaks until it does
+                pageSealed = false
+                applySealedPrivacy()
             }
         }
 
@@ -466,7 +482,7 @@ class EditorActivity : Activity() {
         // Capabilities first, then the shared bridge, in one injected script:
         // bridge.js advertises the per-document store to the page ONLY when
         // the host declares it here, so a host without one never offers it.
-        val src = "window.__bentoHostCaps = ['store'];\n" +
+        val src = "window.__bentoHostCaps = ['store', 'seal'];\n" +
             assets.open("bridge.js").use { it.readBytes().toString(Charsets.UTF_8) }
         WebViewCompat.addDocumentStartJavaScript(web, src, rules)
     }
@@ -612,6 +628,12 @@ class EditorActivity : Activity() {
         }
         val id = m.optInt("id", -1)
         when (m.optString("op")) {
+            "seal.state" -> {
+                // Fire-and-forget. The page can only ADD blanking (security):
+                // see applySealedPrivacy.
+                pageSealed = m.optBoolean("sealed", false)
+                applySealedPrivacy()
+            }
             "begin" -> {
                 if (!openDocumentVended && canWriteInPlace) {
                     openDocumentVended = true
@@ -728,6 +750,36 @@ class EditorActivity : Activity() {
      */
     private fun targetsOpenDocument(name: String?) = openDocumentVended && name == docName
 
+    /**
+     * Neutral recents while a sealed document is open (threat model §30.6): an
+     * encrypted or identity-sealed file gets no app-switcher snapshot, since the
+     * snapshot is a picture of the unlocked content. Decided from the bytes this
+     * host opened or just wrote, OR from the page's own "sealed" signal (bridge
+     * 'seal'), which arrives the moment a password is set — before any save. API 33+; below that the only tool is FLAG_SECURE, which
+     * also blocks screenshots, so it is an opt-in there and not set here.
+     */
+    private fun applySealedPrivacy(data: ByteArray) {
+        val head = String(data, 0, minOf(data.size, DocumentIndex.HEAD_CHARS), Charsets.UTF_8)
+        fileSealed = DocumentIndex.isEncrypted(head)
+        applySealedPrivacy()
+    }
+
+    /** The file the host opened or last wrote is sealed. */
+    private var fileSealed = false
+    /** The page says the document is sealed (a password set, not yet saved). */
+    private var pageSealed = false
+
+    /**
+     * Blank while EITHER says sealed. The page's signal can only add: a page
+     * claiming "unsealed" never re-enables the snapshot of a file the host
+     * knows is sealed. It comes back only once both say unsealed — the file
+     * was written unsealed AND the page reports so.
+     */
+    private fun applySealedPrivacy() {
+        if (Build.VERSION.SDK_INT < 33) return
+        setRecentsScreenshotEnabled(!(fileSealed || pageSealed))
+    }
+
     private fun writeInPlace(id: Int, text: String) {
         val uri = docUri ?: return reply(id, false, "no document")
         val data = text.toByteArray()
@@ -738,9 +790,12 @@ class EditorActivity : Activity() {
             // docless document's claim tracks its new content. Computed on this
             // thread — an autosave writes megabytes every few seconds.
             val f = if (err == null) factsOf(uri, data) else null
+            val v = if (err == null) ReleaseHistory.verdict(this, data) else null
             runOnUiThread {
                 if (err == null) {
                     bytes = data
+                    served = Served(data, v!!)
+                    applySealedPrivacy(data)
                     OriginIndex.record(this, f!!.uri,
                         DocumentOrigin.Claim(originHost.substringBefore('.'), f.docId, f.contentSha256))
                 }

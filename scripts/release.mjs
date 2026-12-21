@@ -5,6 +5,8 @@
 // the complete static site for bento.page into ./site/.
 //
 //   node scripts/release.mjs [--app slides|spaces|dash] [--no-build] [--key path] [--out dir]
+//                            [--mark-unsafe <version> --ref <advisory id>]...
+//                            [--home-web --frame-origin <url> [--home-web-out dir] [--home-web-dev] [--home-web-first] [--home-web-identity]]
 //
 // ONE RELEASE BUILDS ONE APP, and `site/` is mirrored authoritatively — so the
 // site is SEEDED from the published tree first and this build overwrites only
@@ -35,18 +37,46 @@
 // rebuild producing different bytes than what was signed.)
 
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spliceDoc } from './guestbook-deck.mjs'
 import { gateShell } from './shell-gate.mjs'
 import { APPS, RELEASE_MARKER, tagFor } from './apps.mjs'
+import { homeWebOptions, homeWebKey, prepareHomeWebOut, publishedHistories, homeWebBuildArgs, servedListCheck, servedListArgs, identityCheck } from './home-web-release.mjs'
+import { releasePublicKey, verifyEnvelope } from './sign-payload.mjs'
+import { liveHistoryProblem, unknownArg } from './lib/release-history.mjs'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const args = process.argv.slice(2)
 const opt = (name, fallback) => {
   const i = args.indexOf(`--${name}`)
   return i >= 0 && args[i + 1] ? args[i + 1] : fallback
+}
+
+// A flag nobody reads must never pass for a successful release (a mark
+// misspelt, or written --mark-unsafe=1.2.3, would silently not be signed).
+const stray = unknownArg(args, {
+  values: ['app', 'key', 'out', 'frame-origin', 'home-web-out', 'mark-unsafe', 'ref'],
+  flags: ['no-build', 'print-notes', 'allow-missing-published', 'home-web', 'home-web-dev', 'home-web-first', 'home-web-identity'],
+})
+if (stray) {
+  console.error(`✗ ${stray}; nothing was built or signed`)
+  process.exit(1)
+}
+
+// The security floor: earlier releases THIS release fixes, signed into the
+// history as unsafe marks (scripts/sign-history.mjs). Checked here, before
+// anything is built, and again by the signer against the hosts' grammar.
+const markArgs = args.flatMap((a, i) => (a === '--mark-unsafe' || a === '--ref' ? [a, args[i + 1]] : []))
+if (markArgs.some((v, i) => i % 2 === 1 && (!v || v.startsWith('--')))) {
+  console.error('✗ --mark-unsafe and --ref each take a value')
+  process.exit(1)
+}
+if (markArgs.includes('--mark-unsafe') !== markArgs.includes('--ref')) {
+  console.error('✗ --mark-unsafe needs --ref <advisory id> (and --ref needs --mark-unsafe)')
+  process.exit(1)
 }
 
 const appKey = opt('app', 'slides')
@@ -85,6 +115,40 @@ const published = process.env.BENTO_SITE_DIR
   ? resolve(process.env.BENTO_SITE_DIR)
   : resolve(root, '..', 'bento-site')
 
+// bento/home in the browser (home/web), OPT-IN: --home-web builds it from the
+// histories this release leaves in the site, for every published app, into a
+// directory OUTSIDE the site (nothing deploys it). It needs the maintainer's
+// --frame-origin, which has no default (scripts/home-web-release.mjs).
+//
+// Order matters. The option refusals come first. Then the output is checked
+// (never inside or around the site or the published tree; only the site
+// folder itself may be created by then) and emptied, so an earlier development
+// or test-key build never survives a later refusal; then the key and esbuild
+// are checked; the published histories are checked once the site
+// is seeded. All of that is before anything is signed. The one check on an
+// input left for after signing is the history this release signs, which
+// verifies whenever the signing key is the release key (checked here).
+let homeWeb = null
+let homeWebKeyFile = null
+try {
+  homeWeb = homeWebOptions({ args, opt, site })
+  if (homeWeb) {
+    prepareHomeWebOut({ site, out: homeWeb.out, published })
+    homeWeb.devKey = homeWebKey({ keyPath: opt('key', null), releaseKey: releasePublicKey, dev: homeWeb.dev })
+    const esbuild = process.env.ESBUILD || join(root, 'slides/node_modules/.bin/esbuild')
+    if (!existsSync(esbuild)) throw new Error(`home/web needs esbuild, not found at ${esbuild} (npm ci --prefix slides, or set ESBUILD)`)
+    // --home-web-identity: the kernel's pinned directory keys, or nothing is signed
+    await identityCheck({ root, opts: homeWeb })
+  }
+} catch (e) {
+  console.error(`✗ ${e.message}`)
+  process.exit(1)
+}
+if (homeWeb?.devKey) {
+  homeWebKeyFile = join(mkdtempSync(join(tmpdir(), 'bento-home-web-key-')), 'test-key.json')
+  writeFileSync(homeWebKeyFile, JSON.stringify(homeWeb.devKey))
+}
+
 // `--print-notes` shows exactly what this release would sign into the manifest,
 // then exits. Nothing is built, staged, wiped or signed.
 //
@@ -97,6 +161,34 @@ if (args.includes('--print-notes')) {
   console.log(`${app.appId} v${version} — from ${changelogPath()}\n`)
   console.log(releaseNotesString(sections) ?? '(no notes — the changelog has no section for this version)')
   process.exit(0)
+}
+
+// RELEASE CHECK GATE. Pull requests merge on the quick check (scripts/check.mjs
+// --affected), which runs only what each diff reaches, fast tier. A release
+// ships files nobody can recall, so it waits for the release check, run here on
+// this machine: every step, in every tier, that the diff since this app's
+// previous release tag reaches (node scripts/sweep.mjs --release <app>), or a
+// whole full-tier run of the commit. The commit being released must have a
+// green one, and the tree must BE that commit (a tracked change since would
+// release something nothing checked). The conformance gate below runs on
+// every release regardless. A rehearsal (--out, scripts/test-release-channel.mjs)
+// signs with a throwaway key and publishes nothing, so it is not held.
+if (!args.includes('--out')) {
+  const head = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+  const dirty = execFileSync('git', ['-C', root, 'status', '--porcelain', '--untracked-files=no'], { encoding: 'utf8' }).trim()
+  if (dirty) {
+    console.error(`✗ tracked files differ from HEAD (${head.slice(0, 9)}):\n${dirty}\n  The release check checked a commit; release that commit, from a clean checkout of its tag.`)
+    process.exit(1)
+  }
+  const { isGreen, readResult, summaryLine, SWEEPS } = await import('./sweep.mjs')
+  const scoped = readResult(head, SWEEPS, `release-${appKey}`)
+  if (!isGreen(head, SWEEPS, appKey)) {
+    console.error(`✗ ${head.slice(0, 9)} has no green release check for ${appKey} (${summaryLine(scoped ?? readResult(head)).replace(/^sweep: /, '')}).\n` +
+      `  Run it first, on this machine:  node scripts/sweep.mjs --release ${appKey} ${head}\n` +
+      '  A release waits for it because a shipped file cannot be recalled.')
+    process.exit(1)
+  }
+  console.log(`• ${summaryLine(scoped?.ok ? scoped : readResult(head))}`)
 }
 
 if (!args.includes('--no-build')) {
@@ -142,6 +234,27 @@ if (existsSync(published)) {
   process.exit(1)
 }
 
+// LIVE HISTORY GATE. The history this release extends comes from the published
+// tree. A clone that lags the live site would sign a history without the later
+// releases and marks, so it must hold everything the live one does, checked
+// before anything is signed. A rehearsal (--out) publishes nothing and is not held.
+if (!args.includes('--out')) {
+  const heldFile = join(site, `releases/${app.dir}/history.json`)
+  const problem = await liveHistoryProblem({
+    app: app.appId,
+    heldText: existsSync(heldFile) ? readFileSync(heldFile, 'utf8') : null,
+    fetchLive: async () => {
+      const r = await fetch(`https://bento.page/releases/${app.dir}/history.json?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(20_000) })
+      return { status: r.status, text: await r.text() }
+    },
+    verify: (text) => verifyEnvelope(text, releasePublicKey()),
+  })
+  if (problem) {
+    console.error(`✗ ${problem}; nothing has been signed`)
+    process.exit(1)
+  }
+}
+
 mkdirSync(join(site, `releases/${app.dir}`), { recursive: true })
 mkdirSync(join(site, app.dir), { recursive: true })
 
@@ -165,10 +278,42 @@ if (app.agents && existsSync(join(root, app.agents))) {
   )
 }
 
+// bento/home in the browser: every published app's history, as seeded, must be
+// one the home/web build will take (published apps each have one, each
+// verifies against the key the build carries), checked BEFORE signing. The app
+// being released may have none yet; its new history is checked by the build.
+if (homeWeb) {
+  let seeded
+  try { seeded = publishedHistories(site, APPS, appKey) } catch (e) { console.error(`✗ home/web: ${e.message}`); process.exit(1) }
+  if (seeded.length) {
+    try {
+      execFileSync('node', homeWebBuildArgs({ root, opts: homeWeb, histories: seeded, devKeyFile: homeWebKeyFile, check: true }), { stdio: 'inherit' })
+    } catch {
+      console.error('✗ home/web: a published history would be refused (above); nothing has been signed')
+      process.exit(1)
+    }
+  }
+  // the tripwire's release list: the published one to build on (or --home-web-first), before signing
+  try { servedListCheck({ site, opts: homeWeb, releaseKey: releasePublicKey }) } catch (e) { console.error(`✗ home/web: ${e.message}; nothing has been signed`); process.exit(1) }
+}
+
 // CONFORMANCE GATE — old updaters are frozen code; every release must
 // satisfy the splice contract they rely on. The gate itself lives in
 // scripts/shell-gate.mjs (shared with CI, which runs it on every PR build).
 gateShell(join(site, `releases/${app.dir}/${app.shell}`))
+
+// PINS GATE (K4, security §18 / §36). Derive the release's pins from its OWN
+// bytes, a real file it saved, and boot it under them while driving its UI.
+// Any mismatch, any executable inline script in a saved file other than the
+// pinned loader and remover, or any refusal beyond the loader's two designed
+// fallbacks exits non-zero, and nothing below is signed. It needs Playwright
+// and Chromium (PLAYWRIGHT_MODULE, CHROME_PATH). Without them the pins can't be
+// checked, so the release stops there too: there's no unchecked path.
+const pinsDir = mkdtempSync(join(tmpdir(), 'bento-pins-'))
+const pinsPath = join(pinsDir, 'pins.json')
+const stagedShell = join(site, `releases/${app.dir}/${app.shell}`)
+console.log('• deriving and checking the release pins (derive-pins.mjs)…')
+execFileSync('node', [join(root, 'scripts/derive-pins.mjs'), stagedShell, '--out', pinsPath], { stdio: 'inherit' })
 
 const key = opt('key', null)
 
@@ -293,8 +438,32 @@ const signArgs = [
 ]
 if (notes) signArgs.push('--notes', notes)
 if (notesFrom) signArgs.push('--notes-from', JSON.stringify(notesFrom))
+signArgs.push('--pins', pinsPath)
 if (key) signArgs.push('--key', key)
 execFileSync('node', signArgs, { stdio: 'inherit' })
+
+// THE RELEASE HISTORY (K4): the published history plus this release, signed
+// with the same key. The held history came in with the seed from the live
+// tree, and sign-history verifies its signature before building on it. The
+// FIRST history is seeded by backfilling every earlier signed release from the
+// live repository's git history, each shell checked against its own manifest.
+{
+  const historyPath = join(site, `releases/${app.dir}/history.json`)
+  const historyArgs = [join(root, 'scripts/sign-history.mjs'), '--app', app.appId, '--version', version,
+    '--shell', stagedShell, '--pins', pinsPath, '--out', historyPath]
+  if (existsSync(historyPath)) historyArgs.push('--held', historyPath)
+  else if (existsSync(join(published, '.git'))) {
+    const seed = join(pinsDir, 'seed.json')
+    console.log('• first release history: backfilling every earlier signed release (backfill-history.mjs)…')
+    execFileSync('node', [join(root, 'scripts/backfill-history.mjs'), '--site', published, '--dir', app.dir, '--app', app.appId, '--out', seed], { stdio: 'inherit' })
+    historyArgs.push('--seed', seed)
+  } else {
+    console.log('⚠ no published history and no live repository to backfill from: the history starts at this release')
+  }
+  if (key) historyArgs.push('--key', key)
+  historyArgs.push(...markArgs)
+  execFileSync('node', historyArgs, { stdio: 'inherit' })
+}
 
 // Language packs, for the apps that have a signed channel. build-i18n.mjs and
 // sign-packs.mjs are slides-hardcoded end to end (docs/i18n-packs.md), so an
@@ -369,6 +538,17 @@ if (app.ownsSiteContent) {
   mkdirSync(join(site, 'skills/bento-deck'), { recursive: true })
   cpSync(skillSrc, join(site, 'skills/bento-deck/SKILL.md'))
   execFileSync('zip', ['-q', '-X', '-o', 'bento-slides.zip', 'bento-slides/SKILL.md'], { cwd: join(site, 'skills') })
+
+  // /tools/bento-edit.mjs: the supported way to edit a shared deck's file
+  // outside Bento (docs/agents.md, File harness). scripts/bento-edit.ts and
+  // the engine it uses, bundled into one dependency-free file for Node, so an
+  // agent without this repo can fetch and run it.
+  const toolEsbuild = process.env.ESBUILD || join(root, 'slides/node_modules/.bin/esbuild')
+  if (!existsSync(toolEsbuild)) { console.error(`✗ bento-edit needs esbuild, not found at ${toolEsbuild} (npm ci --prefix slides, or set ESBUILD)`); process.exit(1) }
+  mkdirSync(join(site, 'tools'), { recursive: true })
+  execFileSync(toolEsbuild, [join(root, 'scripts/bento-edit.ts'), '--bundle', '--platform=node', '--format=esm', '--log-level=warning',
+    `--banner:js=// bento-edit ${tagFor(app, version)}: edit a saved bento/slides file outside Bento (MIT; source: scripts/bento-edit.ts)`,
+    `--outfile=${join(site, 'tools/bento-edit.mjs')}`], { stdio: 'inherit' })
 
   // MIT license — travels to the public site repo so the published tree carries it.
   cpSync(join(root, 'LICENSE'), join(site, 'LICENSE'))
@@ -456,10 +636,24 @@ writeFileSync(
   JSON.stringify({ app: appKey, appId: app.appId, version, at: new Date().toISOString() }, null, 2) + '\n',
 )
 
+// bento/home in the browser: built from the histories the site now holds (this
+// release's, plus every published app's from the seed), only when asked.
+if (homeWeb) {
+  const histories = publishedHistories(site, APPS)
+  const devKeyFile = homeWebKeyFile
+  console.log(`• home/web: ${homeWeb.dev ? 'DEVELOPMENT ' : ''}build with ${histories.map((h) => h.appId).join(', ')} histories, frame ${homeWeb.frameOrigin} → ${homeWeb.out} (not deployed)`)
+  execFileSync('node', homeWebBuildArgs({ root, opts: homeWeb, histories, devKeyFile }), { stdio: 'inherit' })
+  // the list the bento/home extension's tripwire checks home.bento.page against, signed
+  // into the site: publish the site (and so the list) BEFORE deploying this build
+  console.log(`• home/web: signing the bento/home release list${homeWeb.first ? ' (the first)' : ''} → releases/home-web/served.json`)
+  execFileSync('node', servedListArgs({ root, site, opts: homeWeb, keyPath: opt('key', null) }), { stdio: 'inherit' })
+}
+
 console.log(`\nSite assembled for ${app.appId} v${version}:`)
 execFileSync('find', [site, '-type', 'f'], { stdio: 'inherit' })
 console.log(
   `\nNext (docs/RELEASING.md):\n` +
   `  git push origin ${tagFor(app, version)}      # the GitHub release is created FOR the tag\n` +
-  `  node scripts/publish-site.mjs "release ${tagFor(app, version)}"`,
+  `  node scripts/publish-site.mjs "release ${tagFor(app, version)}"` +
+  (homeWeb ? `\n  # then, and only then, deploy ${homeWeb.out} (the site now carries its release list)` : ''),
 )

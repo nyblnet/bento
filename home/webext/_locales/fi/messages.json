@@ -847,5 +847,167 @@
   },
   "saTaken": {
     "message": "”$1” on jo olemassa. Valitse toinen nimi."
+  },
+  "setIdTitle": {
+    "message": "Bento ID"
+  },
+  "setIdSub": {
+    "message": "Henkilöllisyytesi jakamista ja reaaliaikaisia asiakirjoja varten. Se on tässä selaimessa; käyttöönotto luo pääsyavaimen ja palautuskoodin, joilla saat sen takaisin."
+  },
+  "setIdNone": {
+    "message": "Tässä selaimessa ei ole vielä Bento ID:tä."
+  },
+  "setIdCreate": {
+    "message": "Luo Bento ID…"
+  },
+  "setIdLocal": {
+    "message": "Bento ID on otettu käyttöön tässä selaimessa. Seuraavaksi vahvistat sähköpostiosoitteesi."
+  },
+  "idSetupTitle": {
+    "message": "Luo Bento ID"
+  },
+  "idSetupLead": {
+    "message": "Bento ID:n avulla ne, joiden kanssa jaat, tietävät että kyse on sinusta. Käyttöönotto luo pääsyavaimen ja palautuskoodin, joilla saat sen takaisin toisella laitteella."
+  },
+  "idSetupLight": {
+    "message": "Selainlaajennuksessa avaimesi säilytetään tässä selainprofiilissa. Laajennuksen poistaminen poistaa ne, joten pidä pääsyavaimesi ja palautuskoodisi tallessa."
+  },
+  "idSetupLabel": {
+    "message": "Tämän selaimen nimi"
+  },
+  "idSetupLabelDefault": {
+    "message": "Chrome"
+  },
+  "idSetupGo": {
+    "message": "Ota pääsyavain käyttöön"
+  },
+  "idWorking": {
+    "message": "Odotetaan pääsyavaintasi…"
+  },
+  "idDeriving": {
+    "message": "Luodaan palautuskoodia ($1/2)…"
+  },
+  "idCodeTitle": {
+    "message": "Palautuskoodisi"
+  },
+  "idCodeLead": {
+    "message": "Kirjoita se ylös tai tulosta se ja säilytä turvallisessa paikassa. Se näytetään vain tämän kerran, ja se on tiesi takaisin, jos menetät pääsyavaimesi."
+  },
+  "idCodeConfirm": {
+    "message": "Kirjoita koodi vahvistaaksesi, että se on tallessa"
+  },
+  "idCodePrint": {
+    "message": "Tulosta"
+  },
+  "idCodeSaved": {
+    "message": "Olen tallentanut sen"
+  },
+  "idCodeMismatch": {
+    "message": "Tämä ei ole yllä näkyvä koodi. Tarkista se ja yritä uudelleen."
+  },
+  "idCodeTypo": {
+    "message": "Koodissa on kirjoitusvirhe: merkki on väärä tai puuttuu."
+  },
+  "idNoPrf": {
+    "message": "Pääsyavaimesi ei voi avata Bento ID:täsi muilla laitteilla, joten tämä palautuskoodi on ainoa tiesi takaisin."
+  },
+  "idNoCode": {
+    "message": "Tämä laite ei voi luoda palautuskoodia, joten pääsyavain on ainoa tiesi takaisin: jos menetät sen, menetät tämän Bento ID:n. Voit luoda palautuskoodin myöhemmin toisella laitteella."
+  },
+  "idDoneTitle": {
+    "message": "Bento ID on otettu käyttöön"
+  },
+  "idDoneLead": {
+    "message": "Se on valmis tässä selaimessa. Seuraavaksi vahvistat sähköpostiosoitteesi."
+  },
+  "idDone": {
+    "message": "Valmis"
+  },
+  "idErrCancelled": {
+    "message": "Pääsyavainpyyntö peruttiin tai se vanhentui. Pidä tämä ikkuna edessä ja yritä uudelleen."
+  },
+  "idErrPermission": {
+    "message": "Pääsyavaimesi tarvitsee pääsyn sivustoon bento.page. Salli se, kun Chrome kysyy, ja yritä uudelleen."
+  },
+  "idErrFailed": {
+    "message": "Jokin meni pieleen, eikä mitään tallennettu. Yritä uudelleen."
+  },
+  "idErrNoWayBack": {
+    "message": "Mitään ei otettu käyttöön: pääsyavaimesi ei voi avata Bento ID:täsi eikä tämä laite voi luoda palautuskoodia, joten takaisin ei olisi mitään tietä."
+  },
+  "setIdServe": {
+    "message": "Avaa Bento ID:llä (esikatselu)",
+    "description": "Library settings, Bento ID section: checkbox, off by default; turns on the preview of opening documents with a Bento ID."
+  },
+  "setIdServeNote": {
+    "message": "Lisää asiakirjan valikkoon ”Avaa Bento ID:llä”: asiakirja avautuu suojatulle sivulle, joka voi käyttää Bento ID:täsi. Tiedoston kaksoisnapsautus ei muutu.",
+    "description": "Library settings: note under that checkbox."
+  },
+  "menuOpenWithId": {
+    "message": "Avaa Bento ID:llä",
+    "description": "Library: an item in a document card's menu (only when the preview is on)."
+  },
+  "twMismatchTitle": {
+    "message": "bento/home ei tarjoa Bento-julkaisua"
+  },
+  "twMismatchBody": {
+    "message": "Koodi, jonka home.bento.page lähetti tälle selaimelle, ei vastaa mitään Benton allekirjoittamaa julkaisua. Sulje välilehti äläkä avaa siellä asiakirjoja. Napsauta nähdäksesi tiedot."
+  },
+  "twOldTitle": {
+    "message": "bento/home tarjoaa vanhempaa julkaisua"
+  },
+  "twOldBody": {
+    "message": "Koodi, jonka home.bento.page lähetti tälle selaimelle, on aito Bento-julkaisu, mutta ei uusin."
+  },
+  "twListTitle": {
+    "message": "bento/homen julkaisuluettelo ei ole aito"
+  },
+  "twListBody": {
+    "message": "bento.page lähetti julkaisuluettelon, jota Bento ei ole allekirjoittanut, joten home.bento.pagea ei voi tarkistaa. Napsauta nähdäksesi tiedot."
+  },
+  "twBadgeTitle": {
+    "message": "bento/home ei vastaa allekirjoitettua julkaisua"
+  },
+  "twPageTitle": {
+    "message": "bento/home: koodin tarkistus"
+  },
+  "twPageLead": {
+    "message": "Tämä laajennus vertaa koodia, jonka home.bento.page lähettää selaimellesi, julkaisuihin, jotka Bento allekirjoittaa offline-julkaisuavaimellaan. Se vain ilmoittaa: se ei ole muuttanut tai estänyt mitään."
+  },
+  "twPageDo": {
+    "message": "Sulje bento/home-välilehti äläkä avaa, muokkaa tai tallenna siellä asiakirjoja ennen kuin asia on selvitetty. Tarkistus ei muuta levylläsi olevia tiedostoja."
+  },
+  "twPageReport": {
+    "message": "Ilmoita asiasta luottamuksellisesti alla olevien tietojen kanssa:"
+  },
+  "twPageReportLink": {
+    "message": "Ilmoita Bentolle"
+  },
+  "twPageCopy": {
+    "message": "Kopioi tiedot"
+  },
+  "twPageCopied": {
+    "message": "Kopioitu"
+  },
+  "twPageRecent": {
+    "message": "Viimeisimmät tarkistukset"
+  },
+  "twPageNone": {
+    "message": "Tarkistuksia ei ole vielä tallennettu."
+  },
+  "twPageNotFound": {
+    "message": "Tätä tarkistusta ei ole tallennettu."
+  },
+  "twPageListNone": {
+    "message": "Allekirjoitettua julkaisuluetteloa ei vielä ole: home.bento.pagea ei ole koskaan tarkistettu."
+  },
+  "twPageListHeld": {
+    "message": "Tarkistetaan julkaisuluetteloa nro $1 vasten, haettu $2."
+  },
+  "twNeverTitle": {
+    "message": "bento/homea ei ole tarkistettu"
+  },
+  "twNeverBody": {
+    "message": "Tämä laajennus ei ole saanut haettua Benton allekirjoittamaa julkaisuluetteloa 3 päivään, joten home.bento.pagen lähettämää koodia ei ole tarkistettu."
   }
 }

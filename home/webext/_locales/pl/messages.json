@@ -847,5 +847,167 @@
   },
   "saTaken": {
     "message": "„$1” już istnieje. Wybierz inną nazwę."
+  },
+  "setIdTitle": {
+    "message": "Bento ID"
+  },
+  "setIdSub": {
+    "message": "Twoja tożsamość do udostępniania i dokumentów na żywo. Jest w tej przeglądarce; konfiguracja tworzy klucz dostępu i kod odzyskiwania, dzięki którym ją odzyskasz."
+  },
+  "setIdNone": {
+    "message": "W tej przeglądarce nie ma jeszcze Bento ID."
+  },
+  "setIdCreate": {
+    "message": "Utwórz Bento ID…"
+  },
+  "setIdLocal": {
+    "message": "Twój Bento ID jest skonfigurowany w tej przeglądarce. Następny krok to potwierdzenie adresu e-mail."
+  },
+  "idSetupTitle": {
+    "message": "Utwórz Bento ID"
+  },
+  "idSetupLead": {
+    "message": "Dzięki Bento ID osoby, z którymi coś udostępniasz, wiedzą, że to Ty. Konfiguracja tworzy klucz dostępu i kod odzyskiwania, by można go było odzyskać na innym urządzeniu."
+  },
+  "idSetupLight": {
+    "message": "W rozszerzeniu przeglądarki Twoje klucze są przechowywane w tym profilu przeglądarki. Usunięcie rozszerzenia je kasuje, więc dobrze przechowuj klucz dostępu i kod odzyskiwania."
+  },
+  "idSetupLabel": {
+    "message": "Nazwa tej przeglądarki"
+  },
+  "idSetupLabelDefault": {
+    "message": "Chrome"
+  },
+  "idSetupGo": {
+    "message": "Skonfiguruj klucz dostępu"
+  },
+  "idWorking": {
+    "message": "Czekam na Twój klucz dostępu…"
+  },
+  "idDeriving": {
+    "message": "Tworzenie kodu odzyskiwania ($1 z 2)…"
+  },
+  "idCodeTitle": {
+    "message": "Twój kod odzyskiwania"
+  },
+  "idCodeLead": {
+    "message": "Zapisz go lub wydrukuj i przechowuj w bezpiecznym miejscu. Jest pokazywany tylko ten jeden raz i jest Twoją drogą powrotu, jeśli stracisz klucz dostępu."
+  },
+  "idCodeConfirm": {
+    "message": "Wpisz kod, aby potwierdzić, że go masz"
+  },
+  "idCodePrint": {
+    "message": "Drukuj"
+  },
+  "idCodeSaved": {
+    "message": "Zapisałem(-am) go"
+  },
+  "idCodeMismatch": {
+    "message": "To nie jest kod pokazany powyżej. Sprawdź go i spróbuj ponownie."
+  },
+  "idCodeTypo": {
+    "message": "Kod zawiera literówkę: jeden znak jest błędny lub go brakuje."
+  },
+  "idNoPrf": {
+    "message": "Twój klucz dostępu nie może odblokować Bento ID na innych urządzeniach, więc ten kod odzyskiwania jest Twoją jedyną drogą powrotu."
+  },
+  "idNoCode": {
+    "message": "To urządzenie nie może utworzyć kodu odzyskiwania, więc klucz dostępu jest Twoją jedyną drogą powrotu: jeśli go stracisz, stracisz ten Bento ID. Kod odzyskiwania możesz utworzyć później na innym urządzeniu."
+  },
+  "idDoneTitle": {
+    "message": "Twój Bento ID jest skonfigurowany"
+  },
+  "idDoneLead": {
+    "message": "Jest gotowy w tej przeglądarce. Następny krok to potwierdzenie adresu e-mail."
+  },
+  "idDone": {
+    "message": "Gotowe"
+  },
+  "idErrCancelled": {
+    "message": "Prośba o klucz dostępu została anulowana lub wygasła. Trzymaj to okno na wierzchu i spróbuj ponownie."
+  },
+  "idErrPermission": {
+    "message": "Twój klucz dostępu potrzebuje dostępu do bento.page. Zezwól, gdy Chrome zapyta, i spróbuj ponownie."
+  },
+  "idErrFailed": {
+    "message": "Coś poszło nie tak i nic nie zostało zapisane. Spróbuj ponownie."
+  },
+  "idErrNoWayBack": {
+    "message": "Nic nie zostało skonfigurowane: klucz dostępu nie może odblokować Bento ID, a to urządzenie nie może utworzyć kodu odzyskiwania, więc nie byłoby drogi powrotu."
+  },
+  "setIdServe": {
+    "message": "Otwórz z Bento ID (wersja próbna)",
+    "description": "Library settings, Bento ID section: checkbox, off by default; turns on the preview of opening documents with a Bento ID."
+  },
+  "setIdServeNote": {
+    "message": "Dodaje „Otwórz z Bento ID” do menu dokumentu: dokument otwiera się na chronionej stronie, która może używać Twojego Bento ID. Dwukrotne kliknięcie pliku działa bez zmian.",
+    "description": "Library settings: note under that checkbox."
+  },
+  "menuOpenWithId": {
+    "message": "Otwórz z Bento ID",
+    "description": "Library: an item in a document card's menu (only when the preview is on)."
+  },
+  "twMismatchTitle": {
+    "message": "bento/home nie udostępnia wydania Bento"
+  },
+  "twMismatchBody": {
+    "message": "Kod, który home.bento.page wysłała do tej przeglądarki, nie pasuje do żadnego wydania podpisanego przez Bento. Zamknij tę kartę i nie otwieraj tam dokumentów. Kliknij, aby zobaczyć szczegóły."
+  },
+  "twOldTitle": {
+    "message": "bento/home udostępnia starsze wydanie"
+  },
+  "twOldBody": {
+    "message": "Kod, który home.bento.page wysłała do tej przeglądarki, to autentyczne wydanie Bento, ale nie najnowsze."
+  },
+  "twListTitle": {
+    "message": "Lista wydań bento/home nie jest autentyczna"
+  },
+  "twListBody": {
+    "message": "bento.page wysłała listę wydań, która nie jest podpisana przez Bento, więc nie można sprawdzić home.bento.page. Kliknij, aby zobaczyć szczegóły."
+  },
+  "twBadgeTitle": {
+    "message": "bento/home nie pasuje do podpisanego wydania"
+  },
+  "twPageTitle": {
+    "message": "Sprawdzenie kodu bento/home"
+  },
+  "twPageLead": {
+    "message": "To rozszerzenie porównuje kod, który home.bento.page wysyła do Twojej przeglądarki, z wydaniami podpisanymi przez Bento jego kluczem wydań przechowywanym offline. Tylko zgłasza: niczego nie zmieniło ani nie zablokowało."
+  },
+  "twPageDo": {
+    "message": "Zamknij kartę bento/home i nie otwieraj, nie edytuj ani nie zapisuj tam dokumentów, dopóki sprawa się nie wyjaśni. Sprawdzenie nie zmienia plików na Twoim dysku."
+  },
+  "twPageReport": {
+    "message": "Zgłoś to poufnie, dołączając poniższe szczegóły:"
+  },
+  "twPageReportLink": {
+    "message": "Zgłoś do Bento"
+  },
+  "twPageCopy": {
+    "message": "Kopiuj szczegóły"
+  },
+  "twPageCopied": {
+    "message": "Skopiowano"
+  },
+  "twPageRecent": {
+    "message": "Ostatnie sprawdzenia"
+  },
+  "twPageNone": {
+    "message": "Nie zapisano jeszcze żadnych sprawdzeń."
+  },
+  "twPageNotFound": {
+    "message": "Tego sprawdzenia nie ma w zapisie."
+  },
+  "twPageListNone": {
+    "message": "Brak podpisanej listy wydań: home.bento.page nigdy nie zostało sprawdzone."
+  },
+  "twPageListHeld": {
+    "message": "Sprawdzanie według listy wydań nr $1, pobranej $2."
+  },
+  "twNeverTitle": {
+    "message": "bento/home nie zostało sprawdzone"
+  },
+  "twNeverBody": {
+    "message": "To rozszerzenie od 3 dni nie może pobrać podpisanej listy wydań Bento, więc kod wysyłany przez home.bento.page nie został sprawdzony."
   }
 }

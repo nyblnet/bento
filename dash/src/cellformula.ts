@@ -57,8 +57,8 @@
 // rows together, and that is a wrong number that looks like a right one.
 
 import {
-  evaluate, isErr, recalc, spillError, vecShape, FormulaError,
-  type Cell, type Shaped, type Vec,
+  evaluate, isErr, recalc, spillError, syntaxProblem, vecShape, FormulaError,
+  type Cell, type Shaped, type SyntaxProblem, type Vec,
 } from './formula.ts'
 import {
   expandRange, formatRef, isNameLike, mapNames, mapRefs, rewriteFormulaRefs,
@@ -66,7 +66,10 @@ import {
   type CellRef, type RangeRef, type ShiftScope,
 } from './a1.ts'
 import { readCell } from './store.ts'
-import type { CanvasCell, CanvasSheet, DefinedName, Sheet, TableSheet } from './model.ts'
+import type { CanvasCell, CanvasSheet, DashDoc, DefinedName, Sheet, TableSheet } from './model.ts'
+import { judgePlacements, type Judged } from './placement.ts'
+import { overlaySource, type PlacedRead } from './placedsource.ts'
+import { desugar, tableIndex } from './structured.ts'
 
 /** A position, plus the sheet it is on when the reference named one. */
 export type ScopedRef = CellRef & { sheet?: string }
@@ -161,6 +164,13 @@ export interface SheetSource {
    * the caller declined to pass. See `ERR_SHEET`.
    */
   detached?: boolean
+  /**
+   * OPTIONAL. Desugar structured references (`Sales[Amount]`) in a formula at
+   * `row` of this sheet into A1, from where every table is RIGHT NOW. Applied
+   * once per formula before it is bound; the document keeps what was written.
+   * See structured.ts.
+   */
+  structured?(src: string, row: number): string
 }
 
 // --- what the `1` of `A1` counts --------------------------------------------
@@ -735,6 +745,29 @@ export function evalCellArray(
   return { value: out[0] ?? null, rows: shape.rows, cols: shape.cols, cells: out }
 }
 
+/**
+ * Would this cell formula PARSE? null when it would; otherwise why not, with
+ * the place it went wrong spelled as the author wrote it.
+ *
+ * ENTRY ONLY — the cell editor and the formula bar ask before committing
+ * (finding 3.4). A formula already in a file is never refused: it evaluates,
+ * forgivingly, as it always has. References are swapped for placeholders that
+ * read as plain words (they are what `bindRefs` would swap them for), so the
+ * grammar is formula.ts's own and the only thing this adds is the swap back.
+ */
+export function cellFormulaProblem(src: string, scope: RefScope = NO_SHEETS): SyntaxProblem | null {
+  const named = expandNames(formulaBody(src), scope.names)
+  if (named.cycle !== undefined) return null          // evaluates to its own error
+  // `#REF!` is a reference that was deleted — a formula, not a typo
+  if (named.expr.includes(REF_ERR)) return null
+  const texts: string[] = []
+  const expr = mapRefs(named.expr, (u) => { texts.push(u.text); return `_ref${texts.length - 1}_` })
+  const why = syntaxProblem(expr)
+  if (!why) return null
+  const back = why.near.match(/^_ref(\d+)_$/)
+  return back ? { ...why, near: texts[Number(back[1])] ?? why.near } : why
+}
+
 // --- ordering ---------------------------------------------------------------
 
 /** How much of a rectangle a source occupies, when it has no opinion of its own. */
@@ -879,7 +912,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
   const formulas = new Map<string, { at: number; row: number; col: number; src: string }>()
   sheets.forEach((s, i) => {
     for (const f of formulasOf(s.source)) {
-      formulas.set(node(i, f.row, f.col), { at: i, row: f.row, col: f.col, src: f.src })
+      formulas.set(node(i, f.row, f.col), { at: i, row: f.row, col: f.col, src: s.structured ? s.structured(f.src, f.row) : f.src })
     }
   })
 
@@ -1585,6 +1618,29 @@ export function workbookSources(
   // hundred-thousand-row datasets pays a set of strings and nothing else.
   const namesFor = (shadow?: ReadonlySet<string>): NameScope =>
     documentNames(doc.names, shadow)
+  // The table's computed columns: the caller's cache, else a real recalc, and
+  // only when something reads them. One definition for both places a table is
+  // read from — its own sheet, and a grid it is placed on.
+  // Memoised per table, so a placed table read from its own sheet AND from its
+  // grid recalculates once, not twice.
+  const compMemo = new Map<string, { v: Map<string, Vec> | undefined }>()
+  const compFor = (t: TableSheet) => (): Map<string, Vec> | undefined => {
+    let m = compMemo.get(t.id)
+    if (!m) {
+      m = { v: computed?.(t) ?? (t.columns.some((c) => c.formula) ? recalc(t, doc.modified).values : undefined) }
+      compMemo.set(t.id, m)
+    }
+    return m.v
+  }
+  const judged = doc.sheets ? judgePlacements(doc as DashDoc).honoured : new Map<string, Judged>()
+  const tables = tableIndex({ sheets: doc.sheets ?? [] } as DashDoc, judged)
+  const structuredOn = (sheetId: string) => (src: string, row: number): string =>
+    desugar(tables, src, { sheetId, row })
+  const placedReads = (gridId: string): PlacedRead[] =>
+    [...judged.values()].filter((j) => j.at.on === gridId).map((j) => {
+      const comp = compFor(j.table)
+      return { judged: j, source: tableCellSource(j.table, comp), vectors: () => columnVectors(j.table, comp) }
+    })
   return (doc.sheets ?? []).map((s): SheetSource => {
     if (s.kind === 'table') {
       const t = s as TableSheet
@@ -1603,9 +1659,7 @@ export function workbookSources(
       // only because `tableCellSource` resolves this LAZILY — a workbook of
       // 100k-row datasets pays nothing for the ones no formula reaches, which
       // is nearly all of them, and pays once for the ones it does.
-      const comp = () => computed?.(t) ?? (t.columns.some((c) => c.formula)
-        ? recalc(t, doc.modified).values
-        : undefined)
+      const comp = compFor(t)
       const shadow = new Set<string>()
       for (const c of t.columns) {
         shadow.add(c.id.toLowerCase())
@@ -1616,17 +1670,20 @@ export function workbookSources(
         name: t.name,
         source: tableCellSource(t, comp),
         vectors: () => columnVectors(t, comp),
+        structured: structuredOn(t.id),
         kind: 'dataset',
         names: namesFor(shadow),
       }
     }
     if (s.kind === 'canvas') {
       // A spreadsheet has no columns to shadow anything: nothing is named but
-      // the cells, and a cell address can never be a defined name.
+      // the cells, and a cell address can never be a defined name. Tables
+      // placed on it are read in place of the cells under them (placedsource.ts).
       return {
         id: s.id,
         name: s.name,
-        source: canvasCellSource(s as CanvasSheet),
+        source: overlaySource(canvasCellSource(s as CanvasSheet), placedReads(s.id)),
+        structured: structuredOn(s.id),
         names: namesFor(),
         kind: 'spreadsheet',
       }

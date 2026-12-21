@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+//
+// Document state, undo, and the unsaved flag.
+//
+// Undo is snapshot-based with a cap, and the snapshots SHARE the message
+// sources. A mailbox is mostly `raw` strings, megabytes of them; strings are
+// immutable, so a structural copy (new objects and arrays, the same string
+// values) costs the size of the index rather than the size of the mail. A
+// JSON round trip would copy every message on every edit.
+//
+// Pure: no DOM, so the rig can run it under node.
+
+import type { MailDoc } from './model.ts';
+import { FROM_LIVE } from '../../kernel/src/docfields.ts';
+
+export type StoreEvent = 'commit' | 'undo' | 'redo' | 'replace' | 'saved';
+export type Listener = (doc: MailDoc, why: StoreEvent) => void;
+
+interface Snap { doc: MailDoc; label: string }
+
+const LIMIT = 100;
+
+/** A structural copy: containers are new, strings are shared. */
+function clone<T>(v: T): T {
+  if (Array.isArray(v)) return v.map(clone) as unknown as T;
+  if (v && typeof v === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(v)) {
+      if (k === '__proto__') continue;
+      out[k] = clone((v as Record<string, unknown>)[k]);
+    }
+    return out as T;
+  }
+  return v;
+}
+
+/**
+ * Undo and redo move CONTENT. The open file's identity and capability
+ * (kernel FROM_LIVE: docId, collab, readonly, template) stay the live
+ * document's, so no snapshot can bring back an old id or a revoked key.
+ */
+function keepLive(restored: MailDoc, live: MailDoc): MailDoc {
+  const r = restored as Record<string, unknown>;
+  const l = live as Record<string, unknown>;
+  for (const k of FROM_LIVE) {
+    if (Object.hasOwn(l, k) && l[k] !== undefined) r[k] = l[k];
+    else delete r[k];
+  }
+  return restored;
+}
+
+export class Store {
+  #doc: MailDoc;
+  #undo: Snap[] = [];
+  #redo: Snap[] = [];
+  #listeners = new Set<Listener>();
+  #dirty = false;
+  #rev = 0;
+
+  constructor(doc: MailDoc) { this.#doc = doc; }
+
+  get doc(): MailDoc { return this.#doc; }
+  /** True from the first change until `markSaved()`. */
+  get dirty(): boolean { return this.#dirty; }
+  /** Counts every change. A save notes it before writing and hands it back to
+   *  `markSaved`, so an edit made while the write was in flight stays unsaved. */
+  get rev(): number { return this.#rev; }
+  get canUndo(): boolean { return this.#undo.length > 0; }
+  get canRedo(): boolean { return this.#redo.length > 0; }
+  /** What the next undo / redo would take back or reapply ('' when unnamed or none). */
+  get undoLabel(): string { return this.#undo.at(-1)?.label ?? ''; }
+  get redoLabel(): string { return this.#redo.at(-1)?.label ?? ''; }
+
+  /** Subscribe; returns the unsubscribe. */
+  on(fn: Listener): () => void { this.#listeners.add(fn); return () => this.#listeners.delete(fn); }
+  #emit(why: StoreEvent) { if (why !== 'saved') this.#rev++; for (const fn of this.#listeners) fn(this.#doc, why); }
+
+  #push(label: string) {
+    this.#undo.push({ doc: clone(this.#doc), label });
+    if (this.#undo.length > LIMIT) this.#undo.shift();
+    this.#redo.length = 0;
+  }
+
+  /**
+   * Mutate the document in place, as one undo step. `label` names the step
+   * for an Undo menu. If the mutator throws, the document is put back and
+   * nothing is recorded.
+   */
+  commit(mutator: (doc: MailDoc) => void, label = ''): void {
+    const before = clone(this.#doc);
+    try { mutator(this.#doc); }
+    catch (e) { this.#doc = before; throw e; }
+    this.#undo.push({ doc: before, label });
+    if (this.#undo.length > LIMIT) this.#undo.shift();
+    this.#redo.length = 0;
+    this.#doc.modified = new Date().toISOString();
+    this.#dirty = true;
+    this.#emit('commit');
+  }
+
+  /** Replace the whole document (loadDoc, Replace from JSON), undoably. */
+  replace(doc: MailDoc, label = ''): void {
+    this.#push(label);
+    this.#doc = doc;
+    this.#dirty = true;
+    this.#emit('replace');
+  }
+
+  undo(): boolean {
+    const s = this.#undo.pop();
+    if (!s) return false;
+    this.#redo.push({ doc: clone(this.#doc), label: s.label });
+    this.#doc = keepLive(s.doc, this.#doc);
+    this.#dirty = true;
+    this.#emit('undo');
+    return true;
+  }
+
+  redo(): boolean {
+    const s = this.#redo.pop();
+    if (!s) return false;
+    this.#undo.push({ doc: clone(this.#doc), label: s.label });
+    this.#doc = keepLive(s.doc, this.#doc);
+    this.#dirty = true;
+    this.#emit('redo');
+    return true;
+  }
+
+  /** The document reached its file. Pass the `rev` read before the write began:
+   *  if the document has changed since, it is still unsaved. */
+  markSaved(rev: number = this.#rev): void {
+    if (rev === this.#rev) this.#dirty = false;
+    this.#emit('saved');
+  }
+}

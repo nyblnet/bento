@@ -44,6 +44,7 @@ import * as docstore from './store.js'
 import { resolveFileGrant, dropFileGrant, declined, downloadsDir, downloadsRelative, writeViaDownloads, downloadsUnusable, setDownloadsUnusable, defaultDeps as defaultFileGrantDeps } from './filegrant.js'
 import { recentOpened } from './db.js'
 import * as saveas from './saveas.js'
+import { tripwireObserve, tripwireEarly, installTripwire } from './tripwire.js'
 
 /** Same-named files the extension knows at OTHER paths: opened documents and the library's last scan. */
 async function knownTwins(path) {
@@ -643,6 +644,26 @@ export function serveAssistantPort(port) {
   })
 }
 
+// ---------------------------------------------------------------- served documents
+//
+// bento/connect W2: a document opened WITH identity runs in the extension's
+// sandbox page, so its ⌘S reaches the worker from the host page
+// (serve/serve.js), not from a file:// content script. Only that page may ask,
+// and it names the path it opened; the write then goes exactly as a file://
+// page's would (resolveAny on that path's URL), so the same grants and doors
+// apply and nothing new is reachable.
+async function serveWrite(sender, payload) {
+  const ours = sender?.id === chrome.runtime.id && typeof sender.url === 'string' && sender.url.startsWith(chrome.runtime.getURL('src/serve/serve.html'))
+  if (!ours) return { ok: false, reason: 'not the served-document host' }
+  const path = payload?.path
+  if (typeof path !== 'string' || !path.startsWith('/') || !path.endsWith('.bento.html') || path.includes('\u0000')) return { ok: false, reason: 'bad path' }
+  const as = { url: 'file://' + path.split('/').map(encodeURIComponent).join('/'), frameId: 0 }
+  const text = typeof payload?.text === 'string' ? payload.text : ''
+  const r = await write(as, text)
+  if (r?.ok) noteSaved(as, text)
+  return r
+}
+
 // ---------------------------------------------------------------- the offer
 //
 // A ⌘S that nothing covers is the moment to ask, once: the page's `claim`
@@ -817,6 +838,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
       : msg?.op === 'save.status' ? saveStatus(sender, msg.url)
       : msg?.op === 'save.rebadge' ? (async () => { const tabs = await chrome.tabs.query({ url: 'file:///*.bento.html' }).catch(() => []); for (const tb of tabs) await badgeTab(tb.id, { url: tb.url, frameId: 0, tab: tb }); return { ok: true } })()
       : msg?.op === 'write' ? write(sender, msg.payload?.text ?? '').then((r) => { if (r?.ok) noteSaved(sender, msg.payload?.text ?? ''); return r })
+      : msg?.op === 'serve.write' ? serveWrite(sender, msg.payload)
       : msg?.op === 'backup' ? backup(sender, msg.payload?.text ?? '', msg.payload?.name)
       : msg?.op === 'assistant.consent' ? recordConsent(sender, msg)
       : typeof msg?.op === 'string' && msg.op.startsWith('assistant.') ? assistantOp(msg.op, sender, msg.payload)
@@ -825,6 +847,8 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
       : msg?.op === 'saveas.answered' ? Promise.resolve(saveasAnswered(sender, msg))
       : msg?.op === 'saveas.drop' ? saveas.drop(topPath(sender), msg.payload, saveasDeps(sender))
       : typeof msg?.op === 'string' && msg.op.startsWith('store.') ? storeOp(msg.op, sender, msg.payload)
+      : msg?.op === 'tripwire.observe' ? tripwireObserve(sender, msg.payload)
+      : msg?.op === 'tripwire.early' ? tripwireEarly(sender, msg.payload)
       : Promise.resolve({ ok: false, reason: 'unknown op' })
     run.then((r) => {
       sendResponse(r)
@@ -836,6 +860,10 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
     }, (e) => sendResponse({ ok: false, reason: String(e?.message || e) }))
     return true // async response
   })
+
+  // The tripwire (tripwire.js): its webRequest and notification listeners must
+  // be registered here, at the top level, or an evicted worker misses them.
+  installTripwire()
 
   chrome.runtime.onConnect.addListener((port) => {
     if (port.name === PORT) serveAssistantPort(port)

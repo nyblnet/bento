@@ -6,7 +6,8 @@
 // for every fixture. The collector (withDropReport) is an observation hook;
 // this is the proof it observes and never changes.
 //
-//   node scripts/test-gate-parity.ts      (needs origin/main fetched)
+//   node scripts/test-gate-parity.ts      (locally it needs origin/main in the
+//   clone and fails without it; only CI fetches, scripts/lib/ci-fetch.mjs)
 //
 // HOW. main's slides/src/untrusted.ts is taken from git at rig time
 // (`git show origin/main:…`), written beside the branch's copy so its
@@ -28,6 +29,7 @@ import { execFileSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { mainCommit } from './lib/ci-fetch.mjs'
 
 let failures = 0
 let checks = 0
@@ -44,8 +46,8 @@ const out = join(tmpdir(), `bento-gate-parity-${process.pid}`)
 // ---- main's gate, frozen at rig time --------------------------------------
 // GIT= lets a machine whose `git` on PATH is a shim point at a real binary
 const GIT = process.env.GIT ?? 'git'
-const mainSrc = execFileSync(GIT, ['show', 'origin/main:slides/src/untrusted.ts'], { cwd: root, encoding: 'utf8' })
-const mainSha = execFileSync(GIT, ['rev-parse', '--short', 'origin/main'], { cwd: root, encoding: 'utf8' }).trim()
+const mainSha = mainCommit(root)
+const mainSrc = execFileSync(GIT, ['show', `${mainSha}:slides/src/untrusted.ts`], { cwd: root, encoding: 'utf8' })
 writeFileSync(mainCopy, mainSrc)
 const bundle = (entry: string, name: string) => {
   const file = join(out, name)
@@ -75,7 +77,12 @@ const add = (name: string, slide: unknown) => slides.push([name, slide])
 
 // real decks
 const { starterDoc } = await import(pathToFileURL(bundle(join(root, 'slides/src/starterdeck.ts'), 'starter.mjs')).href)
-starterDoc().slides.forEach((s: unknown, i: number) => add(`starter/${i}`, s))
+// The starter deck is written in THIS branch's format, so main's gate is no
+// oracle for it (it drops every key the format added since): it goes through
+// the collector check below, against this branch's own gate, and not the
+// main comparison.
+const branchOnly = new Set<string>()
+starterDoc().slides.forEach((s: unknown, i: number) => { add(`starter/${i}`, s); branchOnly.add(`starter/${i}`) })
 for (const f of readdirSync(join(root, 'scripts/fixtures/compact-decks')).filter((f) => f.endsWith('.json'))) {
   JSON.parse(readFileSync(join(root, 'scripts/fixtures/compact-decks', f), 'utf8')).slides.forEach((s: unknown, i: number) => add(`${f}/${i}`, s))
 }
@@ -153,7 +160,8 @@ const noCode = (v: unknown): unknown => {
 const isCode = (e: unknown) => !!e && typeof e === 'object' && (e as { type?: unknown }).type === 'code'
 const j = (v: unknown) => JSON.stringify(v === undefined ? null : noCode(v))
 let same = 0, elementsCompared = 0
-for (const [name, slide] of slides) {
+const shared = slides.filter(([name]) => !branchOnly.has(name))
+for (const [name, slide] of shared) {
   const a = j(branchGate.sanitizeSlide(slide))
   const b = j(mainGate.sanitizeSlide(slide))
   if (a === b) same++
@@ -166,25 +174,27 @@ for (const [name, slide] of slides) {
     if (ea !== eb) ok(false, `element in ${name}: branch and main disagree\n    branch: ${ea.slice(0, 300)}\n    main:   ${eb.slice(0, 300)}`)
   }
 }
-ok(same === slides.length, `${same}/${slides.length} slide fixtures byte-identical through both gates (${elementsCompared} elements compared individually)`)
-ok(slides.length >= 45 && elementsCompared >= 250, `fixture count: ${slides.length} slides, ${elementsCompared} elements`)
+ok(same === shared.length, `${same}/${shared.length} slide fixtures byte-identical through both gates (${elementsCompared} elements compared individually)`)
+ok(shared.length >= 25 && elementsCompared >= 250, `fixture count: ${slides.length} slides, ${elementsCompared} elements`)
 // ---- and with the collector ON: the report may differ, the DOCUMENT must not
+// — measured against this branch's gate with the collector OFF, the one thing
+// the hook can change, so every fixture qualifies, the starter deck included.
 const { withDropReport } = branchGate as unknown as { withDropReport: <T>(fn: () => T) => { result: T; dropped: Array<{ path: string }> } }
 let sameOn = 0, elementsOn = 0, drops = 0
 for (const [name, slide] of slides) {
   const { result, dropped } = withDropReport(() => branchGate.sanitizeSlide(slide))
   drops += dropped.length
-  if (j(result) === j(mainGate.sanitizeSlide(slide))) sameOn++
-  else ok(false, `slide ${name}: with the collector ON the branch's document differs from main's`)
+  if (j(result) === j(branchGate.sanitizeSlide(slide))) sameOn++
+  else ok(false, `slide ${name}: with the collector ON the document differs from the collector OFF`)
   const els = (slide as { elements?: unknown }).elements
   if (Array.isArray(els)) for (const e of els) {
     if (isCode(e)) continue
     elementsOn++
     const on = withDropReport(() => branchGate.sanitizeElement(e)).result
-    if (j(on) !== j(mainGate.sanitizeElement(e))) ok(false, `element in ${name}: with the collector ON the branch's element differs from main's`)
+    if (j(on) !== j(branchGate.sanitizeElement(e))) ok(false, `element in ${name}: with the collector ON the element differs from the collector OFF`)
   }
 }
-ok(sameOn === slides.length, `collector ON: ${sameOn}/${slides.length} slide fixtures still byte-identical to main (${elementsOn} elements individually); ${drops} drops reported along the way`)
+ok(sameOn === slides.length, `collector ON: ${sameOn}/${slides.length} slide fixtures byte-identical to the collector OFF (${elementsOn} elements individually); ${drops} drops reported along the way`)
 ok(drops > 50, 'the report is not empty — the hook observed; it did not decide')
 // nesting: an inner report must not truncate the outer one's paths
 const nested = withDropReport(() => {

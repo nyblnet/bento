@@ -590,8 +590,11 @@ const clampDuration = (v: unknown): number => {
   return Math.min(MAX_DURATION, Math.max(0.05, n))
 }
 
+// Quotes too: a step's id and caption are document data and land in
+// attributes (`data-id="…"`, `value="…"`).
 const esc = (s: string): string =>
   String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;')
 
 /**
  * Present the story full screen.
@@ -919,6 +922,14 @@ export function openStoryEditor(src: StorySource): HTMLElement {
   return el
 }
 
+/** Close the story editor if it is open. True when there was one to close. */
+export function closeStoryEditor(): boolean {
+  const el = document.querySelector('.ds-editor')
+  if (!el) return false
+  el.remove()
+  return true
+}
+
 /** Wire a topbar button. Returns a detach, for symmetry with the rest of dash. */
 export function installStory(src: StorySource & { button: HTMLElement }): () => void {
   const onClick = () => { openStoryEditor(src) }
@@ -948,3 +959,6 @@ export function installStory(src: StorySource & { button: HTMLElement }): () => 
 //    truthful.
 //  * LINE AND SCATTER STEPS CUT when a filter changes the categories. See
 //    `canMorph`.
+
+/** For the rigs. */
+export const _internals = { esc }

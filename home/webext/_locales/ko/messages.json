@@ -847,5 +847,167 @@
   },
   "saTaken": {
     "message": "“$1” 파일이 이미 있습니다. 다른 이름을 고르세요."
+  },
+  "setIdTitle": {
+    "message": "Bento ID"
+  },
+  "setIdSub": {
+    "message": "공유와 실시간 문서를 위한 내 ID입니다. 이 브라우저에 저장되며, 설정할 때 패스키와 복구 코드를 만들어 나중에 되찾을 수 있습니다."
+  },
+  "setIdNone": {
+    "message": "이 브라우저에는 아직 Bento ID가 없습니다."
+  },
+  "setIdCreate": {
+    "message": "Bento ID 만들기…"
+  },
+  "setIdLocal": {
+    "message": "이 브라우저에 Bento ID가 설정되었습니다. 다음은 이메일 확인입니다."
+  },
+  "idSetupTitle": {
+    "message": "Bento ID 만들기"
+  },
+  "idSetupLead": {
+    "message": "Bento ID로 공유 상대는 그것이 나라는 것을 알 수 있습니다. 설정할 때 패스키와 복구 코드를 만들어 다른 기기에서도 되찾을 수 있습니다."
+  },
+  "idSetupLight": {
+    "message": "브라우저 확장 프로그램에서는 키가 이 브라우저 프로필에 보관됩니다. 확장 프로그램을 삭제하면 키도 지워지므로 패스키와 복구 코드를 잘 보관하세요."
+  },
+  "idSetupLabel": {
+    "message": "이 브라우저의 이름"
+  },
+  "idSetupLabelDefault": {
+    "message": "Chrome"
+  },
+  "idSetupGo": {
+    "message": "패스키 설정"
+  },
+  "idWorking": {
+    "message": "패스키를 기다리는 중…"
+  },
+  "idDeriving": {
+    "message": "복구 코드를 만드는 중($1/2)…"
+  },
+  "idCodeTitle": {
+    "message": "복구 코드"
+  },
+  "idCodeLead": {
+    "message": "적어 두거나 인쇄해서 안전한 곳에 보관하세요. 이번 한 번만 표시되며, 패스키를 잃어버렸을 때 되찾는 방법입니다."
+  },
+  "idCodeConfirm": {
+    "message": "보관했는지 확인하기 위해 코드를 입력하세요"
+  },
+  "idCodePrint": {
+    "message": "인쇄"
+  },
+  "idCodeSaved": {
+    "message": "보관했습니다"
+  },
+  "idCodeMismatch": {
+    "message": "위에 표시된 코드가 아닙니다. 확인하고 다시 시도하세요."
+  },
+  "idCodeTypo": {
+    "message": "코드에 오타가 있습니다. 문자가 틀렸거나 빠졌습니다."
+  },
+  "idNoPrf": {
+    "message": "이 패스키로는 다른 기기에서 Bento ID를 잠금 해제할 수 없으므로 이 복구 코드가 유일하게 되찾는 방법입니다."
+  },
+  "idNoCode": {
+    "message": "이 기기에서는 복구 코드를 만들 수 없으므로 패스키가 유일하게 되찾는 방법입니다. 패스키를 잃어버리면 이 Bento ID도 잃게 됩니다. 복구 코드는 나중에 다른 기기에서 만들 수 있습니다."
+  },
+  "idDoneTitle": {
+    "message": "Bento ID가 설정되었습니다"
+  },
+  "idDoneLead": {
+    "message": "이 브라우저에서 사용할 준비가 되었습니다. 다음은 이메일 주소 확인입니다."
+  },
+  "idDone": {
+    "message": "완료"
+  },
+  "idErrCancelled": {
+    "message": "패스키 요청이 취소되었거나 시간이 초과되었습니다. 이 창을 앞에 둔 채 다시 시도하세요."
+  },
+  "idErrPermission": {
+    "message": "패스키에는 bento.page 접근 권한이 필요합니다. Chrome이 물으면 허용한 뒤 다시 시도하세요."
+  },
+  "idErrFailed": {
+    "message": "문제가 발생해 아무것도 저장되지 않았습니다. 다시 시도하세요."
+  },
+  "idErrNoWayBack": {
+    "message": "아무것도 설정되지 않았습니다. 이 패스키로는 Bento ID를 잠금 해제할 수 없고 이 기기에서는 복구 코드도 만들 수 없어, 되찾을 방법이 없게 됩니다."
+  },
+  "setIdServe": {
+    "message": "Bento ID로 열기(미리 보기)",
+    "description": "Library settings, Bento ID section: checkbox, off by default; turns on the preview of opening documents with a Bento ID."
+  },
+  "setIdServeNote": {
+    "message": "문서 메뉴에 ‘Bento ID로 열기’를 추가합니다. 문서가 Bento ID를 사용할 수 있는 보호된 페이지에서 열립니다. 파일을 더블클릭하는 동작은 바뀌지 않습니다.",
+    "description": "Library settings: note under that checkbox."
+  },
+  "menuOpenWithId": {
+    "message": "Bento ID로 열기",
+    "description": "Library: an item in a document card's menu (only when the preview is on)."
+  },
+  "twMismatchTitle": {
+    "message": "bento/home이 Bento 릴리스를 제공하지 않고 있습니다"
+  },
+  "twMismatchBody": {
+    "message": "home.bento.page가 이 브라우저에 보낸 코드가 Bento가 서명한 어떤 릴리스와도 일치하지 않습니다. 그 탭을 닫고 그곳에서 문서를 열지 마세요. 자세한 내용을 보려면 클릭하세요."
+  },
+  "twOldTitle": {
+    "message": "bento/home이 이전 릴리스를 제공하고 있습니다"
+  },
+  "twOldBody": {
+    "message": "home.bento.page가 이 브라우저에 보낸 코드는 진짜 Bento 릴리스이지만 최신 릴리스는 아닙니다."
+  },
+  "twListTitle": {
+    "message": "bento/home 릴리스 목록이 진짜가 아닙니다"
+  },
+  "twListBody": {
+    "message": "bento.page가 Bento의 서명이 없는 릴리스 목록을 보내서 home.bento.page를 확인할 수 없습니다. 자세한 내용을 보려면 클릭하세요."
+  },
+  "twBadgeTitle": {
+    "message": "bento/home이 서명된 릴리스와 일치하지 않았습니다"
+  },
+  "twPageTitle": {
+    "message": "bento/home 코드 확인"
+  },
+  "twPageLead": {
+    "message": "이 확장 프로그램은 home.bento.page가 브라우저에 보내는 코드를 Bento가 오프라인 릴리스 키로 서명한 릴리스와 비교합니다. 알려 주기만 할 뿐, 아무것도 바꾸거나 차단하지 않았습니다."
+  },
+  "twPageDo": {
+    "message": "bento/home 탭을 닫고, 원인이 밝혀질 때까지 그곳에서 문서를 열거나 편집하거나 저장하지 마세요. 이 확인은 디스크의 파일을 바꾸지 않습니다."
+  },
+  "twPageReport": {
+    "message": "아래 세부 정보와 함께 비공개로 신고해 주세요:"
+  },
+  "twPageReportLink": {
+    "message": "Bento에 신고"
+  },
+  "twPageCopy": {
+    "message": "세부 정보 복사"
+  },
+  "twPageCopied": {
+    "message": "복사됨"
+  },
+  "twPageRecent": {
+    "message": "최근 확인"
+  },
+  "twPageNone": {
+    "message": "아직 기록된 확인이 없습니다."
+  },
+  "twPageNotFound": {
+    "message": "그 확인 기록이 없습니다."
+  },
+  "twPageListNone": {
+    "message": "아직 서명된 릴리스 목록이 없습니다. home.bento.page는 한 번도 확인되지 않았습니다."
+  },
+  "twPageListHeld": {
+    "message": "릴리스 목록 #$1($2에 가져옴)과 비교하고 있습니다."
+  },
+  "twNeverTitle": {
+    "message": "bento/home이 확인되지 않았습니다"
+  },
+  "twNeverBody": {
+    "message": "이 확장 프로그램이 3일 동안 Bento의 서명된 릴리스 목록을 가져오지 못해서 home.bento.page가 보내는 코드를 확인하지 못했습니다."
   }
 }

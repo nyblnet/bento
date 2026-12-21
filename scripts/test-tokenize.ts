@@ -94,5 +94,29 @@ check('newlines only in whitespace/comment/string kinds', [...carriers].every((k
 check('multiline block comment exists (consumers must split)', carriers.has('c'))
 check('multiline triple string exists (consumers must split)', carriers.has('s'))
 
+// 4. DELIMITERS NEVER FUSE — brackets and separators stay single-character
+//    tokens so paired-bracket morphs work, while multi-character operators and
+//    delimiter-prefixed comments stay intact.
+{
+  const vals = (src: string, lang: string) => tokenize(src, lang).map((t) => t.v)
+  check('adjacent delimiters split: fn() { Ok(()) }',
+    JSON.stringify(vals('fn() { Ok(()) }', 'rust')) ===
+    JSON.stringify(['fn', '(', ')', ' ', '{', ' ', 'Ok', '(', '(', ')', ')', ' ', '}']))
+  check('delimiters split from operators/separators: foo()?.bar();',
+    JSON.stringify(vals('foo()?.bar();', 'js')) ===
+    JSON.stringify(['foo', '(', ')', '?.', 'bar', '(', ')', ';']))
+  check('closing delimiters split: [{a: [1, 2]}];',
+    JSON.stringify(vals('[{a: [1, 2]}];', 'js')) ===
+    JSON.stringify(['[', '{', 'a', ':', ' ', '[', '1', ',', ' ', '2', ']', '}', ']', ';']))
+  check('multi-char operators stay cohesive: a === b => a != b',
+    vals('a === b => a != b', 'js').includes('===') &&
+    vals('a === b => a != b', 'js').includes('=>') &&
+    vals('a === b => a != b', 'js').includes('!='))
+  check('delimiter-prefixed comments still tokenize as comments',
+    tokenize('(* ocaml *)', 'ocaml').every((t) => t.t === 'c') &&
+    tokenize('{- haskell -}', 'haskell').every((t) => t.t === 'c') &&
+    tokenize('; lisp', 'lisp').every((t) => t.t === 'c'))
+}
+
 console.log(FAILS.length ? `\n${FAILS.length} FAILED` : `\nall passed — ${Object.keys(LANGS).length} language tables`)
 process.exit(FAILS.length ? 1 : 0)

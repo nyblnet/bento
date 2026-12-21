@@ -3,15 +3,23 @@
 // Shared model → DOM renderer. One code path draws slides everywhere:
 // editor canvas, sidebar thumbnails, and Reveal.js sections.
 
+import { flagged, frameClip } from './layout'
 import { offlineEnabled, isRemoteUrl, remoteSrcBlocked } from '../../kernel/src/net.ts'
 import type { BentoDoc, EmbedElement, Slide, SlideElement, SvgElement, TableElement } from './model'
-import { morphKey, paginates, isWebUrl } from './model'
+import { morphKey, paginates, isWebUrl, visiblePaint } from './model'
 import { chartSnapshotSvg } from './charts'
+import { shownAt } from './steps'
 import { renderMath as mathsLite, mathError } from './maths/index.ts'
 import { resolveMathHtml } from './maths/delimiters.ts'
 import { renderCodeInto } from './code'
 import { formatDate } from './datefmt'
 import { cropImgStyle, isIdentityCrop } from './crop'
+import { SLIDE_CHECKS, checkElementProp } from './untrusted'
+// the shared svg sanitizer (kernel/src/svgsafe.ts, lifted from here): names
+// re-exported so callers and rigs keep importing them from the renderer, and
+// cssDecodeIdentEscapes is the SAME decoder the colour gate below reads with
+import { SVG_TAGS, svgAttrAllowed, svgHrefAllowed, svgUrlRefsAllowed, sanitizeSvgCss, cssDecodeIdentEscapes, cleanSvgChildren } from '../../kernel/src/svgsafe.ts'
+export { SVG_TAGS, svgAttrAllowed, svgHrefAllowed, svgUrlRefsAllowed, sanitizeSvgCss }
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
@@ -30,6 +38,9 @@ export interface RenderOpts {
    *  "spaces" for `$ x^2 $`). Thumbnails, present, print and the static
    *  preview never pass it, so the hint never leaves the editor. */
   mathHint?: (what: string) => string
+  /** PRINT only: draw the slide at this click step (elements above it
+   *  hidden). Absent draws every element — the final state. */
+  step?: number
 }
 
 /** Values dynamic field tokens resolve against, computed per slide. */
@@ -254,8 +265,8 @@ export function applyElementFrame(node: HTMLElement, el: SlideElement) {
 // diagrams render shapes through one engine. Re-exported here so render.ts stays
 // the import site (present.ts imports gradientLineCoords; renderElement below uses
 // shapeSvg and cssLinearGradient) and the pixels are unchanged.
-import { cssLinearGradient, shapeSvg } from '../../kernel/src/shape.ts'
-export { cssLinearGradient, gradientLineCoords, shapeSvg } from '../../kernel/src/shape.ts'
+import { cssGradient, shapeSvg } from '../../kernel/src/shape.ts'
+export { cssGradient, cssLinearGradient, gradientLineCoords, radialGeom, shapeSvg } from '../../kernel/src/shape.ts'
 
 // --- math ($…$ → MathML) -----------------------------------------------------
 
@@ -442,386 +453,6 @@ function stripAllTags(html: string): string {
 // System Access handle ⌘S writes through, so "the document can run script" is
 // the document AND the file on disk.
 
-/**
- * The svg vocabulary an untrusted diagram may use. AN ALLOWLIST, and that is
- * the whole point of this rewrite.
- *
- * The first version of this sanitizer named five tags and three attributes,
- * and a verifier walked through the gap five ways in Chrome 141 (2026-08-09):
- * `<form action="javascript:…">` under a full-slide transparent submit button
- * (ONE click anywhere on the slide), `<button formaction="javascript:…">`,
- * `<meta http-equiv="refresh">` — which actually navigated the reader's page
- * off to an attacker host, and which the html parser lets break out of foreign
- * content so `<svg><rect/><meta …></svg>` reaches the body too — `<base href>`
- * (a media `src` is documented as possibly relative, so retargeting resolution
- * is a live fetch), and `<link rel=stylesheet>`. Not one of those is on this
- * list, so not one of them had to be named, and neither does whatever the next
- * browser ships.
- *
- * Sized against the content that exists: every svg asset in `starterdeck.ts`
- * (userSpaceOnUse patterns, feTurbulence + feColorMatrix grain, feGaussianBlur
- * bokeh, radialGradient auroras) draws unchanged through it. NO html tag is on
- * the list — an svg element's markup is svg, and the html tags that reach it
- * are exactly the carriers: `foreignObject` children, and the foreign-content
- * breakout list, which is where `meta` came from. A diagram that wants a name
- * added here is a one-line change; a diagram that wants `<form>` is not a
- * diagram. An element not on the list is REMOVED WHOLE rather than unwrapped:
- * unwrapping would spill a refused element's text onto the slide, and "refuse"
- * is the rule this list exists to state.
- *
- * `template` is on nobody's list twice over — its children live in `.content`,
- * not `childNodes`, so the walk below would never have seen them while
- * `importNode(n, true)` copied them wholesale.
- */
-export const SVG_TAGS = new Set([
-  // structure. `style` stays: it cannot execute, its text is run through
-  // sanitizeSvgCss, and sanitizeSvg SCOPES it to the element instance (hard-won
-  // detail #7) so its rules cannot leak into every other svg on the page.
-  // That scoping is passed IN — the sanitizer has no element to name on its
-  // own. An earlier version of this comment credited scopeCss directly, which
-  // was false: scopeCss's only caller took `el.css`, the model field, and the
-  // markup path below was never scoped at all.
-  'svg', 'g', 'defs', 'symbol', 'use', 'switch', 'desc', 'title', 'metadata', 'style', 'view', 'a',
-  // shapes and text
-  'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon',
-  'text', 'tspan', 'textpath', 'image',
-  // paint servers, clipping, masking
-  'lineargradient', 'radialgradient', 'stop', 'pattern', 'solidcolor',
-  'clippath', 'mask', 'marker',
-  // filters
-  'filter', 'feblend', 'fecolormatrix', 'fecomponenttransfer', 'fecomposite',
-  'feconvolvematrix', 'fediffuselighting', 'fedisplacementmap', 'fedistantlight',
-  'fedropshadow', 'feflood', 'fefunca', 'fefuncb', 'fefuncg', 'fefuncr',
-  'fegaussianblur', 'feimage', 'femerge', 'femergenode', 'femorphology',
-  'feoffset', 'fepointlight', 'fespecularlighting', 'fespotlight', 'fetile',
-  'feturbulence',
-  // SMIL — judged by what they WRITE, see the attributeName rule below
-  'animate', 'animatemotion', 'animatetransform', 'set', 'mpath',
-])
-
-/** SMIL: these can WRITE an attribute, so they are judged by their target. */
-const SVG_ANIM = new Set(['animate', 'set', 'animatetransform', 'animatemotion'])
-
-/**
- * Attributes an untrusted svg may keep. Same argument as SVG_TAGS: `action`,
- * `formaction`, `http-equiv`, `srcdoc` and every `on*` are refused because they
- * were never permitted, not because a list enumerates them.
- *
- * Matched case-INSENSITIVELY, which is what makes the html parser's foreign-
- * content case fixups (`viewBox`, `attributeName`, `stdDeviation`,
- * `patternUnits`) line up with the lowercase entries here.
- */
-const SVG_ATTRS = new Set([
-  // core
-  'id', 'class', 'style', 'lang', 'xml:lang', 'xml:space', 'xmlns', 'xmlns:xlink',
-  'role', 'title', 'version', 'baseprofile', 'tabindex', 'media', 'type', 'target',
-  'href', 'xlink:href',
-  // geometry
-  'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'width', 'height',
-  'd', 'points', 'pathlength', 'dx', 'dy', 'rotate', 'textlength', 'lengthadjust',
-  'transform', 'transform-origin', 'transform-box', 'viewbox', 'preserveaspectratio', 'zoomandpan',
-  // coordinate systems, paint servers, markers
-  'refx', 'refy', 'markerwidth', 'markerheight', 'markerunits', 'orient',
-  'gradientunits', 'gradienttransform', 'spreadmethod', 'fx', 'fy', 'fr', 'offset',
-  'patternunits', 'patterncontentunits', 'patterntransform', 'clippathunits',
-  'maskunits', 'maskcontentunits', 'primitiveunits', 'filterunits',
-  'startoffset', 'method', 'spacing', 'side',
-  'systemlanguage', 'requiredfeatures', 'requiredextensions',
-  // presentation
-  'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-linecap',
-  'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset',
-  'stroke-opacity', 'opacity', 'color', 'color-interpolation', 'color-interpolation-filters',
-  'display', 'visibility', 'overflow', 'cursor', 'pointer-events', 'shape-rendering',
-  'text-rendering', 'image-rendering', 'vector-effect', 'paint-order', 'mix-blend-mode',
-  'isolation', 'font', 'font-family', 'font-size', 'font-size-adjust', 'font-stretch',
-  'font-style', 'font-variant', 'font-weight', 'letter-spacing', 'word-spacing',
-  'text-anchor', 'text-decoration', 'dominant-baseline', 'alignment-baseline',
-  'baseline-shift', 'writing-mode', 'direction', 'unicode-bidi', 'white-space',
-  'clip', 'clip-path', 'clip-rule', 'mask', 'marker', 'marker-start', 'marker-mid',
-  'marker-end', 'filter', 'stop-color', 'stop-opacity', 'flood-color', 'flood-opacity',
-  'lighting-color', 'enable-background',
-  // filter primitives
-  'in', 'in2', 'result', 'mode', 'values', 'tablevalues', 'slope', 'intercept',
-  'amplitude', 'exponent', 'operator', 'k1', 'k2', 'k3', 'k4', 'order', 'kernelmatrix',
-  'divisor', 'bias', 'targetx', 'targety', 'edgemode', 'kernelunitlength', 'preservealpha',
-  'surfacescale', 'diffuseconstant', 'specularconstant', 'specularexponent', 'scale',
-  'xchannelselector', 'ychannelselector', 'stddeviation', 'radius', 'basefrequency',
-  'numoctaves', 'seed', 'stitchtiles', 'azimuth', 'elevation', 'pointsatx', 'pointsaty',
-  'pointsatz', 'limitingconeangle', 'z',
-  // SMIL timing
-  'attributename', 'attributetype', 'from', 'to', 'by', 'dur', 'begin', 'end', 'min',
-  'max', 'restart', 'repeatcount', 'repeatdur', 'calcmode', 'keytimes', 'keysplines',
-  'keypoints', 'path', 'additive', 'accumulate', 'origin',
-])
-
-/**
- * `data-*` names this renderer, its editor and the kernel read. An author svg
- * carrying one would answer a `[data-el-id="…"]` lookup that is already
- * ambiguous between the canvas and the sidebar thumbnails (hard-won detail #3),
- * so the open `data-*` door below stops short of them.
- *
- * `data-bento` is reserved as a PREFIX, not as one name: the shell's own marks
- * are `data-bento-transient` (kernel `serializeBody` deletes those nodes from
- * the clone it saves) and `data-bento-preview` (which save.ts removes
- * unconditionally, replace-never-append). Reserving the exact string only would
- * have left an author element able to answer either query.
- */
-const SVG_DATA_RESERVED = /^data-(el-id|flip-id|slide-id|autoplay|r|c)$|^data-bento/
-
-/**
- * `aria-*` is open-ended by design and inert; `data-*` is how a diagram's own
- * `<style>` selects its parts. Everything else is the list.
- *
- * Exported for `scripts/test-sanitize.ts` — this is a pure decision, so it is
- * pinned in node while the walk that applies it is measured in a browser.
- */
-export function svgAttrAllowed(name: string): boolean {
-  const n = name.toLowerCase()
-  if (n.startsWith('aria-')) return true
-  if (n.startsWith('data-')) return !SVG_DATA_RESERVED.test(n)
-  return SVG_ATTRS.has(n)
-}
-
-/**
- * Tags whose href may leave this document. An `<image>` or `<feImage>` paints
- * a picture and an `<a>` navigates on a click the reader made; every other
- * href in svg (`use`, `pattern`, gradient inheritance, `mpath`, `textPath`)
- * pulls a SUBTREE out of the target document, which is both a fetch and a
- * trust boundary.
- */
-const SVG_HREF_REMOTE = new Set(['a', 'image', 'feimage'])
-
-/**
- * May an untrusted svg keep this href?
- *
- * Same-document fragments must survive — gradients, markers and `<use>` all
- * paint through `url(#…)`, and dropping those refs is what would render a
- * diagram blank. Beyond that only the tags above, and only http(s) or a
- * `data:image/` (which the browser loads script-disabled). Everything else
- * goes: `javascript:` obviously, but the bare relative form too, because
- * `//host/x` is relative as well and is a network fetch out of a file the
- * reader believes is self-contained (PLATFORM §1).
- *
- * ASCII whitespace and control characters come out before the test, because a
- * browser ignores them inside a scheme: `java&#9;script:alert(1)` navigates.
- *
- * Exported for `scripts/test-sanitize.ts`: the walk below needs a DOM, this
- * decision does not. `tag` defaults to the permissive case so a caller asking
- * only "is this url shape allowed anywhere" gets that answer.
- */
-export function svgHrefAllowed(value: string, tag = 'image'): boolean {
-  const v = value.replace(/[\u0000-\u0020]/g, '').toLowerCase()
-  if (v.startsWith('#')) return true
-  if (!SVG_HREF_REMOTE.has(tag.toLowerCase())) return false
-  return /^https?:/.test(v) || v.startsWith('data:image/')
-}
-
-/** Every `url(…)` target in a CSS-ish string, quotes and padding removed. */
-function urlTargets(value: string): string[] {
-  return Array.from(cssDecodeIdentEscapes(value).matchAll(/url\(\s*(['"]?)([^'")]*)\1\s*\)/gi))
-    .map((m) => m[2].replace(/[\u0000-\u0020]/g, '').toLowerCase())
-}
-
-
-/**
- * CSS escapes that spell IDENTIFIER characters, decoded: `\75 ` is `u`, `\72`
- * is `r`, `\l` is `l`. The browser decodes escapes inside an ident before it
- * decides what the token is, so a check over the raw text has to read the
- * letters the browser will read. Escapes for anything else (`\28` for a
- * paren, `\22` for a quote) are left as they are: inside an ident they are
- * just part of the name, never syntax, and decoding them here would invent
- * syntax the browser never sees.
- */
-function cssDecodeIdentEscapes(css: string): string {
-  return css.replace(/\\([0-9a-fA-F]{1,6})[ \t\n\r\f]?|\\([^\n\r\f0-9a-fA-F])/g, (m, hexs: string | undefined, ch: string | undefined) => {
-    const c = hexs ? String.fromCodePoint(Math.min(parseInt(hexs, 16), 0x10ffff)) : ch!
-    return /^[-\w]$/.test(c) || c.codePointAt(0)! >= 0x80 ? c : m
-  })
-}
-
-/**
- * The CSS functions an untrusted svg sheet or style value may call, as an
- * ALLOWLIST, for the reason the at-rules below are one. A function that takes
- * an image can fetch, and some take the address as a bare string with no
- * `url(` in it; a list of the dangerous ones would be one browser release from
- * incomplete. Everything a diagram draws with is here: colour, maths,
- * transforms, gradients, filters, shapes, easing, grid sizing, font-face
- * descriptors, custom properties. `url` is policed on its own (in-document
- * `#` and `data:image/` targets only).
- */
-const CSS_FN_ALLOWED = new Set([
-  'rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch', 'oklab', 'oklch', 'color', 'color-mix', 'light-dark',
-  'calc', 'min', 'max', 'clamp', 'round', 'mod', 'rem', 'abs', 'sign', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2', 'pow', 'sqrt', 'hypot', 'log', 'exp',
-  'var', 'env',
-  'translate', 'translatex', 'translatey', 'translatez', 'translate3d', 'rotate', 'rotatex', 'rotatey', 'rotatez', 'rotate3d',
-  'scale', 'scalex', 'scaley', 'scalez', 'scale3d', 'skew', 'skewx', 'skewy', 'matrix', 'matrix3d', 'perspective',
-  'cubic-bezier', 'steps', 'linear',
-  'linear-gradient', 'radial-gradient', 'conic-gradient', 'repeating-linear-gradient', 'repeating-radial-gradient', 'repeating-conic-gradient',
-  '-webkit-linear-gradient', '-webkit-radial-gradient', '-webkit-repeating-linear-gradient', '-webkit-repeating-radial-gradient',
-  'blur', 'brightness', 'contrast', 'drop-shadow', 'grayscale', 'hue-rotate', 'invert', 'opacity', 'saturate', 'sepia',
-  'circle', 'ellipse', 'inset', 'polygon', 'path', 'rect', 'xywh', 'ray',
-  'counter', 'counters', 'minmax', 'repeat', 'fit-content', 'local', 'format', 'tech', 'selector',
-  'url',
-])
-
-/** A function call in CSS text: a name (letters, escapes, non-ASCII) then `(`.
- *  `pre` is the character before it, so a caller can tell a call written
- *  straight after a colon. */
-const CSS_FN_CALL = /(^|[^\w\\-])((?:[-\w]|\\[\s\S]|[^\x00-\x7f])+)\(/g
-
-/**
- * Selector pseudo-classes and pseudo-elements that take an argument. After a
- * colon, a name on THIS list is a selector (`:not(`, `::part(`), not a value;
- * none of them can fetch. Every other call after a colon is a value
- * (`fill:rgb(`, `width:calc(`) and is judged by CSS_FN_ALLOWED like any other.
- * The text pass used to spare EVERY colon-preceded call, which left
- * `prop:fn(` with no space to the CSSOM check alone — caught there in every
- * browser, but this pass is meant to fail closed on its own.
- */
-const CSS_PSEUDO_FNS = new Set([
-  'not', 'is', 'where', 'has', 'matches', '-webkit-any', '-moz-any',
-  'nth-child', 'nth-last-child', 'nth-of-type', 'nth-last-of-type', 'nth-col', 'nth-last-col',
-  'lang', 'dir', 'host', 'host-context', 'state', 'active-view-transition-type',
-  'slotted', 'part', 'cue', 'cue-region', 'highlight',
-  'view-transition-group', 'view-transition-image-pair', 'view-transition-old', 'view-transition-new',
-])
-
-/** May this sheet call `name`? `pre` is the character in front of it. */
-function cssCallAllowed(pre: string, name: string): boolean {
-  if (name.includes('\\')) return false
-  const n = name.toLowerCase()
-  return CSS_FN_ALLOWED.has(n) || (pre === ':' && CSS_PSEUDO_FNS.has(n))
-}
-
-/**
- * Neutralise every function call a sheet may not make: RENAMED to one no
- * browser implements, so the declaration it sits in is invalid and CSS drops
- * it (the same fail-closed move as the at-rules). A name still holding an
- * escape after decoding is refused on sight.
- */
-function cssRefuseFunctions(css: string): string {
-  return css.replace(CSS_FN_CALL, (m, pre: string, name: string) =>
-    cssCallAllowed(pre, name) ? m : `${pre}bento-refused(`)
-}
-
-/** Does this CSS text carry a fetch — an off-list function, or a url() to
- *  anything but `#…` / `data:image/…`? Escapes are decoded first. */
-function cssFetches(text: string): boolean {
-  const t = cssDecodeIdentEscapes(text)
-  if (urlTargets(t).some((u) => !(u.startsWith('#') || u.startsWith('data:image/')))) return true
-  return Array.from(t.matchAll(CSS_FN_CALL)).some((m) => !cssCallAllowed(m[1], m[2]))
-}
-
-/**
- * The browser's own reading of a sheet, where there is a browser. A
- * constructed CSSStyleSheet is parsed but never applied, so nothing in it
- * loads, and its rules serialise CANONICALLY: escapes decoded, a bare-string
- * image function written with `url(…)`. Every top-level rule's cssText (which
- * carries its nested rules: @media, @supports, @layer, nesting) is checked for
- * a fetch the text filter missed. There should never be one; if there is, the
- * whole sheet is dropped rather than trusted. `null` = no CSSOM here (the node
- * rigs), where the text filter, which fails closed on its own, is the answer.
- */
-function cssomFindsFetch(css: string): boolean | null {
-  if (typeof CSSStyleSheet === 'undefined') return null
-  try {
-    const sheet = new CSSStyleSheet()
-    sheet.replaceSync(css)
-    return Array.from(sheet.cssRules).some((r) => cssFetches(r.cssText))
-  } catch {
-    return true // the browser would not parse it: keep none of it
-  }
-}
-
-/**
- * `url(#grad)` is the gradient/marker idiom every diagram is built on;
- * `url(https://…)` in the same attribute is a live fetch out of a self-
- * contained file, and a read receipt for a mailed deck. So attribute values
- * are checked for their url targets, not just their scheme — `fill`,
- * `filter`, `clip-path`, `mask` and `style` all take one.
- *
- * Exported for `scripts/test-sanitize.ts`.
- */
-export function svgUrlRefsAllowed(value: string, attr = ''): boolean {
-  const n = attr.toLowerCase()
-  const allowed = (t: string) => t.startsWith('#') || t.startsWith('data:image/')
-  // aria-* and data-* are text, never parsed as CSS: an accessible label that
-  // reads "f(x) = 2" is not a function call, so only a url() is looked at
-  if (n.startsWith('aria-') || n.startsWith('data-')) return urlTargets(value).every(allowed)
-  if (cssFetches(value)) return false
-  // `style` is a declaration block: where there is a browser, its own parse
-  // (on a detached element, which loads nothing) is checked too
-  if (n === 'style' && typeof document !== 'undefined') {
-    const probe = document.createElement('div')
-    probe.style.cssText = value
-    if (cssFetches(probe.style.cssText)) return false
-  }
-  return true
-}
-
-/**
- * At-rules an untrusted sheet may keep — layout, motion and typography, which
- * is what a diagram's own CSS is for.
- *
- * An ALLOWLIST, and the reason is measured. The first pass cut `@import` by
- * name; Chrome 141 fetched anyway (2026-08-09 — the probe server logged the
- * request), because a CSS at-keyword is an IDENT and an ident may be written
- * with escapes: `@\69mport "https://…";` is the same at-rule and matches no
- * regex spelling `import`. `@im\port` and `@\49MPORT` are two more spellings of
- * it, and there is no end to that list — so the question asked here is which
- * at-rules are WANTED.
- *
- * It also covers the fetch spelled as a bare string, which the url() rewrite
- * below cannot see: `@import "https://…"` has no `url(` in it.
- */
-const CSS_AT_ALLOWED = new Set([
-  'media', 'supports', 'layer', 'container', 'scope', 'page', 'starting-style',
-  'font-face', 'font-feature-values', 'counter-style', 'property',
-  'keyframes', '-webkit-keyframes', '-moz-keyframes',
-])
-
-/**
- * CSS an untrusted svg may carry, in a `<style>` element or in the model's
- * `css` field. Neutralised rather than refused: a diagram's rules are how it
- * draws, so dropping the sheet costs the artwork, while dropping one fetch
- * costs nothing that was legitimate.
- *
- * A refused at-rule is RENAMED to one no browser implements rather than cut
- * out. CSS error recovery discards an unknown at-rule whole — its prelude, and
- * its block if it has one — so the payload goes and the rest of the sheet still
- * parses, and this stays a string rewrite with no brace matching in it. It is
- * also what makes the missing-semicolon form (`@import "x.css"` with a newline
- * where the `;` should be) a non-case: the parser, not this regex, decides
- * where the at-rule ends.
- *
- * An external `url()` is the same fetch with different syntax (`@font-face`
- * src, `background-image`, `fill`) — rewritten to `none`, which is a valid
- * value everywhere url() is legal, so a sheet stays parseable. Both are the
- * no-CDN rule (PLATFORM §1) and, for a deck sent by mail, a read receipt with
- * the reader's IP on it.
- *
- * The at-keyword scan requires the `@` to start a token, so an `@` inside a
- * value (`content:"a@b"`) is left alone.
- */
-export function sanitizeSvgCss(css: string): string {
-  const atFiltered = css.replace(/(^|[\s{};,)])@([-\w\\]+)/g, (_m, pre: string, kw: string) =>
-    // Written plainly AND wanted. An escape inside the keyword is refused on
-    // sight: nobody spells `@media` as `@\6dedia`, so decoding one would only
-    // be a second chance to disagree with the browser about what the ident says.
-    (/^-?[a-zA-Z][-\w]*$/.test(kw) && CSS_AT_ALLOWED.has(kw.toLowerCase())
-      ? `${pre}@${kw}`
-      : `${pre}@bento-refused `))
-  // Function names are read the way the browser reads them — escapes decoded —
-  // before anything is judged, then every function off the allowlist is
-  // refused, then url() targets are checked on the decoded text.
-  const fnFiltered = cssRefuseFunctions(cssDecodeIdentEscapes(atFiltered))
-  const out = fnFiltered.replace(/url\(\s*(['"]?)([^'")]*)\1\s*\)/gi, (m, _q: string, target: string) => {
-    const v = String(target).replace(/[\u0000-\u0020]/g, '').toLowerCase()
-    return v.startsWith('#') || v.startsWith('data:image/') ? m : 'none'
-  })
-  // …and where there is a browser, its own parse is the last word
-  return cssomFindsFetch(out) === true ? '' : out
-}
 
 /**
  * Author svg markup → nodes this document can safely hold.
@@ -856,60 +487,11 @@ export function sanitizeSvg(markup: string, scope: string): DocumentFragment {
   const out = document.createDocumentFragment()
   if (!markup) return out
   const parsed = new DOMParser().parseFromString(markup, 'text/html')
-
-  const walk = (node: Node) => {
-    for (const child of Array.from(node.childNodes)) {
-      if (child.nodeType === Node.TEXT_NODE) continue
-      if (child.nodeType !== Node.ELEMENT_NODE) { child.remove(); continue }
-      const el = child as Element
-      const tag = el.localName.toLowerCase()
-      if (!SVG_TAGS.has(tag)) { el.remove(); continue }
-
-      let gone = false
-      for (const attr of Array.from(el.attributes)) {
-        const name = attr.name.toLowerCase()
-        if (!svgAttrAllowed(name)) { el.removeAttribute(attr.name); continue }
-        if (SVG_ANIM.has(tag) && name === 'attributename') {
-          // An animation WRITES an attribute, and it writes it long after this
-          // walk has finished — so it is judged by its target. Anything off the
-          // allowlist (`onclick`, `formaction`) is refused here even though
-          // Blink declines to apply an on* through SMIL today: the refusal must
-          // not rest on a browser's restraint. `href`/`style` ARE on the
-          // allowlist and still refused, because their values are policed once,
-          // below, and an animation is a second chance to set them.
-          const target = attr.value.trim().toLowerCase()
-          if (!svgAttrAllowed(target) || /(^|:)(href|style)$/.test(target)) { gone = true; break }
-          continue
-        }
-        if (!svgUrlRefsAllowed(attr.value, name) || (name === 'style' && /@import|expression\s*\(/i.test(attr.value))) {
-          el.removeAttribute(attr.name)
-          continue
-        }
-        if (name !== 'href' && name !== 'xlink:href') continue
-        if (svgHrefAllowed(attr.value, tag)) continue
-        // a <use> IS its href, and one that cannot be resolved in-document
-        // instances a subtree from a document that is not ours to trust; a dead
-        // <a> or <image> is merely inert, so it keeps its place in the layout.
-        if (tag === 'use') { gone = true; break }
-        el.removeAttribute(attr.name)
-      }
-      if (gone) { el.remove(); continue }
-
-      if (tag === 'style') {
-        // Assigning textContent also discards any element children, which the
-        // html parser really does build here: inside foreign content the
-        // tokenizer stays in the data state, so `<svg><style><img src=x
-        // onerror=…></style>` parses that img as an ELEMENT, not as css text.
-        // Scoped as well as sanitized. An svg <style> applies DOCUMENT-WIDE, so
-        // one diagram's rules reach every other svg on the page — the exact
-        // hazard scopeCss exists for, which until now only `el.css` got.
-        el.textContent = scopeCss(sanitizeSvgCss(el.textContent ?? ''), scope)
-        continue
-      }
-      walk(el)
-    }
-  }
-  walk(parsed.body)
+  // Scoped as well as sanitized. An svg <style> applies DOCUMENT-WIDE, so one
+  // diagram's rules would reach every other svg on the page — the exact hazard
+  // scopeCss exists for, which once only `el.css` got.
+  // (the walk sanitizes each sheet itself; this hook only scopes it)
+  cleanSvgChildren(parsed.body, { scopeStyle: (css) => scopeCss(css, scope) })
   // importNode, not a bare append: the nodes live in the inert parsed document,
   // and relying on DOM4's implicit adopt is a trap for the next edit.
   for (const n of Array.from(parsed.body.childNodes)) out.appendChild(document.importNode(n, true))
@@ -945,14 +527,85 @@ export function cssColor(v: unknown, fallback: string): string {
   const s = v.trim()
   if (!s || s.length > 48) return fallback
   if (!/^[#a-zA-Z0-9(),.%\s/-]+$/.test(s)) return fallback
-  if (/url\s*\(|expression|@|\\/i.test(s)) return fallback
+  if (/expression|@|\\/i.test(s) || CSS_NOT_A_COLOUR.test(s)) return fallback
   return s
+}
+
+/**
+ * Functions a colour never needs and a fetch or an indirection does: url() and
+ * the image functions load, var()/env()/attr() pull a value the gate never saw,
+ * paint()/element() reach outside the value. A colour written with any of them
+ * is not a colour, so it never reaches a sink.
+ */
+const CSS_NOT_A_COLOUR = /\b(url|image-set|-webkit-image-set|image|cross-fade|element|paint|env|attr|var)\s*\(/i
+
+/**
+ * An svg paint (`fill`, `stroke`, `stop-color`) from the document. The only
+ * url() a paint may carry is a LOCAL paint server, `url(#id)` (gradients and
+ * patterns are drawn that way); anything else goes through cssColor, so an
+ * external paint server, which the browser fetches, never reaches the
+ * attribute.
+ */
+export function svgPaint(v: unknown, fallback: string): string {
+  if (typeof v !== 'string') return fallback
+  const s = v.trim()
+  if (/^url\(\s*#[-\w.:]+\s*\)$/.test(s) || s === 'none') return s
+  return cssColor(s, fallback)
+}
+
+/**
+ * A shape's paint, gated: what the shape sinks (render, and present's morph,
+ * which tweens fill/stroke/stop-color straight into attributes) receive
+ * instead of the model's own strings. A copy; the model is untouched.
+ */
+type Gradientish = { stops?: Array<{ color?: unknown }> }
+export const safeGradient = <G extends Gradientish>(g: G): G =>
+  ({ ...g, stops: g.stops!.map((s) => ({ ...s, color: cssColor(s.color, 'transparent') })) })
+
+export function paintSafeShape<T extends {
+  fill?: unknown; stroke?: unknown; fillGradient?: Gradientish; strokeGradient?: Gradientish
+  fills?: Array<{ color: unknown; gradient?: Gradientish }>; strokes?: Array<{ color: unknown; gradient?: Gradientish }>
+}>(el: T): T {
+  const out = { ...el }
+  if ('fill' in el) out.fill = svgPaint(el.fill, 'transparent')
+  if ('stroke' in el) out.stroke = svgPaint(el.stroke, 'transparent')
+  if (el.fillGradient?.stops) out.fillGradient = safeGradient(el.fillGradient)
+  if (el.strokeGradient?.stops) out.strokeGradient = safeGradient(el.strokeGradient)
+  // the layers' paint reaches the same svg attributes, so it passes the same gate
+  if (el.fills) out.fills = el.fills.map((l) => ({ ...l, color: svgPaint(l.color, 'transparent'), ...(l.gradient?.stops ? { gradient: safeGradient(l.gradient) } : {}) }))
+  if (el.strokes) out.strokes = el.strokes.map((l) => ({ ...l, color: svgPaint(l.color, 'transparent'), ...(l.gradient?.stops ? { gradient: safeGradient(l.gradient) } : {}) }))
+  return out
+}
+
+/**
+ * A chart option for the engine, with every string that could load something
+ * removed (the engine writes option colours into svg fill/stroke attributes).
+ * A copy; labels, names and template formatters pass unchanged unless they
+ * carry a fetching function, which no legitimate one does.
+ */
+export function fetchFreeOption<T>(v: T): T {
+  // judged as the svg attribute's CSS parser will read it: escapes decoded, so
+  // `u\rl(` and `\75 rl(` are the url( they spell
+  if (typeof v === 'string') return (CSS_NOT_A_COLOUR.test(cssDecodeIdentEscapes(v)) ? '' : v) as T
+  if (Array.isArray(v)) return v.map(fetchFreeOption) as T
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fetchFreeOption(x)])) as T
+  return v
 }
 
 /** A model number as a CSS length: finite and in range, or the fallback. */
 export function cssNum(v: unknown, fallback: number, max = 4096): number {
   const n = Number(v)
   return Number.isFinite(n) ? Math.min(Math.max(n, 0), max) : fallback
+}
+
+/**
+ * An `object-fit` keyword from the document, or the fallback. It is written
+ * into a `cssText` string, so anything but one of the keywords is not passed
+ * on. An image's fallback is `fill`, which is what a browser drew for a
+ * missing or unreadable value before; media's is `contain`, its default.
+ */
+export function cssFit(v: unknown, fallback: string): string {
+  return v === 'contain' || v === 'cover' || v === 'fill' || v === 'none' || v === 'scale-down' ? v : fallback
 }
 
 /**
@@ -1044,6 +697,7 @@ export function renderTableHtml(el: TableElement, doc: BentoDoc): string {
  * re-targeted without disturbing the stable identity used everywhere else.
  */
 export function renderElement(el: SlideElement, doc: BentoDoc, opts: RenderOpts = {}): HTMLElement {
+  el = visiblePaint(el) // the inspector's eye: paint switched off but kept
   const node = document.createElement('div')
   node.className = `bento-el bento-el-${el.type}`
   node.dataset.elId = el.id
@@ -1051,6 +705,7 @@ export function renderElement(el: SlideElement, doc: BentoDoc, opts: RenderOpts 
   if (el.link) node.dataset.link = el.link
   if (el.group) node.dataset.group = el.group
   if (el.showOnHover) node.dataset.showOnHover = el.showOnHover
+  if (el.alt && ALT_TYPES.has(el.type)) { node.setAttribute('role', 'img'); node.setAttribute('aria-label', el.alt) }
   applyElementFrame(node, el)
 
   switch (el.type) {
@@ -1073,7 +728,7 @@ export function renderElement(el: SlideElement, doc: BentoDoc, opts: RenderOpts 
       inner.style.fontWeight = String(el.fontWeight)
       const cg = el.colorGradient
       if (cg && cg.stops && cg.stops.length) {
-        inner.style.backgroundImage = cssLinearGradient(cg)
+        inner.style.backgroundImage = cssGradient(safeGradient(cg))
         inner.style.setProperty('-webkit-background-clip', 'text')
         inner.style.setProperty('background-clip', 'text')
         inner.style.color = 'transparent'
@@ -1104,13 +759,14 @@ export function renderElement(el: SlideElement, doc: BentoDoc, opts: RenderOpts 
         } else {
           inner.textContent = el.placeholder
           inner.style.opacity = '0.38'
+          inner.dataset.placeholder = '1'
         }
       }
       node.appendChild(inner)
       break
     }
     case 'shape':
-      node.appendChild(shapeSvg(el))
+      node.appendChild(shapeSvg(paintSafeShape(el)))
       break
     case 'table':
       node.dataset.table = '1'
@@ -1130,13 +786,13 @@ export function renderElement(el: SlideElement, doc: BentoDoc, opts: RenderOpts 
         node.style.borderRadius = `${el.radius}px`
         img.style.cssText = cropImgStyle(el.crop)
       } else {
-        img.style.cssText = `width:100%;height:100%;object-fit:${el.fit};border-radius:${el.radius}px;display:block`
+        img.style.cssText = `width:100%;height:100%;object-fit:${cssFit(el.fit, 'fill')};border-radius:${cssNum(el.radius, 0)}px;display:block`
       }
       node.appendChild(img)
       break
     }
     case 'media': {
-      const radius = el.radius ?? 0
+      const radius = cssNum(el.radius, 0)
       if (opts.svgAsImage) {
         // thumbnails: a cheap still — poster (video) or an icon chip, never a
         // live media element.
@@ -1146,7 +802,7 @@ export function renderElement(el: SlideElement, doc: BentoDoc, opts: RenderOpts 
           const img = document.createElement('img')
           const posterSrc = assetSrc(doc, el.poster)
           if (posterSrc) img.src = posterSrc
-          img.style.cssText = `width:100%;height:100%;object-fit:${el.fit ?? 'contain'};display:block`
+          img.style.cssText = `width:100%;height:100%;object-fit:${cssFit(el.fit, 'contain')};display:block`
           still.appendChild(img)
         } else {
           still.style.color = el.kind === 'video' ? '#ffffff' : '#5e7699'
@@ -1197,7 +853,7 @@ export function renderElement(el: SlideElement, doc: BentoDoc, opts: RenderOpts 
       video.playsInline = true
       video.preload = 'metadata'
       if (el.autoplay) video.dataset.autoplay = '1' // presence is the flag — see the audio case
-      video.style.cssText = `width:100%;height:100%;object-fit:${el.fit ?? 'contain'};border-radius:${radius}px;display:block;background:#0b0f14` + inert
+      video.style.cssText = `width:100%;height:100%;object-fit:${cssFit(el.fit, 'contain')};border-radius:${radius}px;display:block;background:#0b0f14` + inert
       if (!el.src) {
         const ph = document.createElement('div')
         ph.style.cssText = `width:100%;height:100%;border-radius:${radius}px;display:flex;align-items:center;justify-content:center;background:#0b0f14;color:#8fa0b6;font-size:14px`
@@ -1213,7 +869,7 @@ export function renderElement(el: SlideElement, doc: BentoDoc, opts: RenderOpts 
       // instance (mountLiveCharts) for tooltips/zoom. Kept as innerHTML so
       // print and thumbnails need no chart runtime at render time.
       node.dataset.chart = '1'
-      node.innerHTML = chartSnapshotSvg(el)
+      node.innerHTML = chartSnapshotSvg({ ...el, option: fetchFreeOption(el.option) })
       const csvg = node.querySelector('svg')
       if (csvg) {
         csvg.setAttribute('preserveAspectRatio', 'none')
@@ -1226,7 +882,10 @@ export function renderElement(el: SlideElement, doc: BentoDoc, opts: RenderOpts 
       if (opts.svgAsImage) {
         // thumbnails: one <img> instead of thousands of svg nodes
         const img = document.createElement('img')
-        img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markup)
+        // markup written for inline use may omit the namespace, which an svg
+        // LOADED AS AN IMAGE cannot do without: it would draw as a broken picture
+        const standalone = markup.replace(/^(\s*<svg\b)(?![^>]*\sxmlns=)/, '$1 xmlns="http://www.w3.org/2000/svg"')
+        img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(standalone)
         img.draggable = false
         img.style.cssText = 'width:100%;height:100%;object-fit:contain;display:block'
         node.appendChild(img)
@@ -1312,7 +971,7 @@ export function renderElement(el: SlideElement, doc: BentoDoc, opts: RenderOpts 
       inner.className = 'bento-text-inner'
       inner.dir = 'auto'
       inner.style.fontSize = `${el.fontSize}px`
-      inner.style.fontFamily = el.fontFamily || doc.theme.fontFamily
+      inner.style.fontFamily = codeFontStack(el.fontFamily, doc)
       inner.style.textAlign = el.align
       inner.style.lineHeight = String(el.lineHeight)
       inner.style.width = '100%'
@@ -1338,10 +997,53 @@ export function renderElement(el: SlideElement, doc: BentoDoc, opts: RenderOpts 
       break
     }
   }
+  // Mirrored content (flipX/flipY): the box stays put, what is drawn in it is
+  // mirrored about its centre. On the content, not the frame, so the frame's
+  // transform (rotation, and the morph and fx tweens) is left alone.
+  flipContent(node, el)
   // Every element type funnels through here, so this is the one place that
   // sees author markup after it has been built into DOM.
   stripRemoteRefs(node)
   return node
+}
+
+/** Elements that ARE a picture to assistive technology and so take `alt`.
+ *  Text reads as itself; media, tables and embeds have controls and cells of
+ *  their own, which role="img" would hide. */
+export const ALT_TYPES = new Set<SlideElement['type']>(['shape', 'image', 'svg', 'chart'])
+
+/** An element's mirror as a CSS transform ('' when it has none). */
+export const flipOf = (el: { flipX?: boolean; flipY?: boolean }) =>
+  el.flipX || el.flipY ? `scale(${el.flipX ? -1 : 1}, ${el.flipY ? -1 : 1})` : ''
+
+/** Mirror a rendered node's content (flipX/flipY). Anything that rewrites the
+ *  content after render — the show's live charts, a crop morph — calls this
+ *  again, or the mirror is lost (the show would disagree with the editor). */
+export function flipContent(node: Element, el: { flipX?: boolean; flipY?: boolean }) {
+  const flip = flipOf(el)
+  if (!flip) return
+  for (const c of node.children) {
+    const s = (c as HTMLElement | SVGElement).style
+    s.transform = s.transform ? `${s.transform} ${flip}` : flip
+  }
+}
+
+/**
+ * The font stack a code element is drawn in: its own, else the deck's
+ * theme.codeFontFamily, else the deck's body font. theme.codeFontFamily is held
+ * to the rule an element's fontFamily meets on open, paste and live edit,
+ * applied again here where it is drawn; a value that fails it is skipped.
+ */
+export function codeFontStack(own: unknown, doc: Pick<BentoDoc, 'theme'>): string {
+  if (typeof own === 'string' && own !== '') return own
+  const code = doc.theme?.codeFontFamily
+  if (typeof code === 'string' && code !== '' && checkElementProp('code', 'fontFamily', code).ok) return code
+  return doc.theme?.fontFamily ?? ''
+}
+
+/** A slide background the colour rule accepts (a colour or a gradient), or none. */
+export function slideBackground(v: unknown): string {
+  return typeof v === 'string' && v !== '' && SLIDE_CHECKS.background(v) !== undefined ? v : ''
 }
 
 /** Render a full slide surface (background + elements) at model coordinates. */
@@ -1351,9 +1053,22 @@ export function renderSlide(slide: Slide, doc: BentoDoc, opts: RenderOpts = {}):
   surface.dataset.slideId = slide.id
   surface.style.width = `${doc.size.width}px`
   surface.style.height = `${doc.size.height}px`
-  surface.style.background = slide.background
+  // the colour rule a slide background is held to on open and on paste, applied
+  // again where it is drawn
+  surface.style.background = slideBackground(slide.background)
   const fields = opts.fields ?? fieldContext(doc, slide)
-  for (const el of slide.elements) surface.appendChild(renderElement(el, doc, { ...opts, fields }))
+  const byId = new Map(slide.elements.map((e) => [e.id, e]))
+  // a hidden element (Layers' eye) is drawn nowhere: canvas, thumbnails, the show, print
+  const hidden = flagged(slide, 'hidden') // a hidden frame hides what is inside it
+  for (const el of slide.elements) {
+    if (hidden.has(el.id)) continue
+    if (opts.step !== undefined && !shownAt(el, opts.step)) continue
+    const node = renderElement(el, doc, { ...opts, fields })
+    // a child of a clipping frame (layout.ts) shows only what lies inside it
+    const clip = frameClip(el, byId)
+    if (clip) node.style.clipPath = clip
+    surface.appendChild(node)
+  }
   return surface
 }
 

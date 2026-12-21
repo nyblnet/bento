@@ -880,5 +880,167 @@
   },
   "saTaken": {
     "message": "“$1” já existe. Escolha outro nome."
+  },
+  "setIdTitle": {
+    "message": "Bento ID"
+  },
+  "setIdSub": {
+    "message": "Sua identidade para compartilhar e para documentos ao vivo. Ela fica neste navegador; a configuração cria uma chave de acesso e um código de recuperação para você recuperá-la."
+  },
+  "setIdNone": {
+    "message": "Ainda não há um Bento ID neste navegador."
+  },
+  "setIdCreate": {
+    "message": "Criar seu Bento ID…"
+  },
+  "setIdLocal": {
+    "message": "Seu Bento ID está configurado neste navegador. O próximo passo é verificar seu e-mail."
+  },
+  "idSetupTitle": {
+    "message": "Criar seu Bento ID"
+  },
+  "idSetupLead": {
+    "message": "Seu Bento ID é como as pessoas com quem você compartilha sabem que é você. A configuração cria uma chave de acesso e um código de recuperação, para recuperá-lo em outro dispositivo."
+  },
+  "idSetupLight": {
+    "message": "Na extensão do navegador, suas chaves ficam neste perfil do navegador. Remover a extensão as apaga, então guarde bem sua chave de acesso e seu código de recuperação."
+  },
+  "idSetupLabel": {
+    "message": "Nome deste navegador"
+  },
+  "idSetupLabelDefault": {
+    "message": "Chrome"
+  },
+  "idSetupGo": {
+    "message": "Configurar uma chave de acesso"
+  },
+  "idWorking": {
+    "message": "Aguardando sua chave de acesso…"
+  },
+  "idDeriving": {
+    "message": "Criando seu código de recuperação ($1 de 2)…"
+  },
+  "idCodeTitle": {
+    "message": "Seu código de recuperação"
+  },
+  "idCodeLead": {
+    "message": "Anote ou imprima e guarde em um lugar seguro. Ele só aparece desta vez e é o seu caminho de volta se você perder sua chave de acesso."
+  },
+  "idCodeConfirm": {
+    "message": "Digite o código para confirmar que você o tem"
+  },
+  "idCodePrint": {
+    "message": "Imprimir"
+  },
+  "idCodeSaved": {
+    "message": "Já guardei"
+  },
+  "idCodeMismatch": {
+    "message": "Esse não é o código mostrado acima. Confira e tente de novo."
+  },
+  "idCodeTypo": {
+    "message": "Esse código tem um erro: um caractere está errado ou faltando."
+  },
+  "idNoPrf": {
+    "message": "Sua chave de acesso não consegue desbloquear seu Bento ID em outros dispositivos, então este código de recuperação é seu único caminho de volta."
+  },
+  "idNoCode": {
+    "message": "Este dispositivo não consegue criar um código de recuperação, então sua chave de acesso é seu único caminho de volta: se você a perder, perde este Bento ID. Você pode criar um código de recuperação depois, em outro dispositivo."
+  },
+  "idDoneTitle": {
+    "message": "Seu Bento ID está configurado"
+  },
+  "idDoneLead": {
+    "message": "Ele está pronto neste navegador. O próximo passo é verificar seu endereço de e-mail."
+  },
+  "idDone": {
+    "message": "Concluir"
+  },
+  "idErrCancelled": {
+    "message": "A solicitação da chave de acesso foi cancelada ou expirou. Mantenha esta janela à frente e tente de novo."
+  },
+  "idErrPermission": {
+    "message": "Sua chave de acesso precisa de acesso a bento.page. Permita quando o Chrome pedir e tente de novo."
+  },
+  "idErrFailed": {
+    "message": "Algo deu errado e nada foi salvo. Tente de novo."
+  },
+  "idErrNoWayBack": {
+    "message": "Nada foi configurado: sua chave de acesso não consegue desbloquear seu Bento ID e este dispositivo não consegue criar um código de recuperação, então não haveria caminho de volta."
+  },
+  "setIdServe": {
+    "message": "Abrir com Bento ID (prévia)",
+    "description": "Library settings, Bento ID section: checkbox, off by default; turns on the preview of opening documents with a Bento ID."
+  },
+  "setIdServeNote": {
+    "message": "Adiciona “Abrir com Bento ID” ao menu de um documento: o documento abre em uma página protegida que pode usar seu Bento ID. Clicar duas vezes em um arquivo não muda.",
+    "description": "Library settings: note under that checkbox."
+  },
+  "menuOpenWithId": {
+    "message": "Abrir com Bento ID",
+    "description": "Library: an item in a document card's menu (only when the preview is on)."
+  },
+  "twMismatchTitle": {
+    "message": "bento/home não está servindo uma versão do Bento"
+  },
+  "twMismatchBody": {
+    "message": "O código que home.bento.page enviou a este navegador não corresponde a nenhuma versão assinada pelo Bento. Feche essa aba e não abra documentos nela. Clique para ver os detalhes."
+  },
+  "twOldTitle": {
+    "message": "bento/home está servindo uma versão mais antiga"
+  },
+  "twOldBody": {
+    "message": "O código que home.bento.page enviou a este navegador é uma versão autêntica do Bento, mas não a mais recente."
+  },
+  "twListTitle": {
+    "message": "A lista de versões do bento/home não é autêntica"
+  },
+  "twListBody": {
+    "message": "bento.page enviou uma lista de versões que não foi assinada pelo Bento, então não é possível verificar home.bento.page. Clique para ver os detalhes."
+  },
+  "twBadgeTitle": {
+    "message": "bento/home não corresponde a uma versão assinada"
+  },
+  "twPageTitle": {
+    "message": "Verificação do código do bento/home"
+  },
+  "twPageLead": {
+    "message": "Esta extensão compara o código que home.bento.page envia ao seu navegador com as versões que o Bento assina com sua chave de publicação offline. Ela apenas informa: não alterou nem bloqueou nada."
+  },
+  "twPageDo": {
+    "message": "Feche a aba do bento/home e não abra, edite nem salve documentos nela até que isso seja esclarecido. A verificação não altera arquivos no seu disco."
+  },
+  "twPageReport": {
+    "message": "Informe de forma privada, com os detalhes abaixo:"
+  },
+  "twPageReportLink": {
+    "message": "Informar ao Bento"
+  },
+  "twPageCopy": {
+    "message": "Copiar detalhes"
+  },
+  "twPageCopied": {
+    "message": "Copiado"
+  },
+  "twPageRecent": {
+    "message": "Verificações recentes"
+  },
+  "twPageNone": {
+    "message": "Nenhuma verificação registrada ainda."
+  },
+  "twPageNotFound": {
+    "message": "Essa verificação não está no registro."
+  },
+  "twPageListNone": {
+    "message": "Ainda não há lista de versões assinada: home.bento.page nunca foi verificado."
+  },
+  "twPageListHeld": {
+    "message": "Verificando com a lista de versões nº $1, obtida em $2."
+  },
+  "twNeverTitle": {
+    "message": "bento/home não foi verificado"
+  },
+  "twNeverBody": {
+    "message": "Esta extensão não consegue obter a lista de versões assinada do Bento há 3 dias, então o código que home.bento.page envia não foi verificado."
   }
 }

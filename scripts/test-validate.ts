@@ -153,9 +153,9 @@ ok(r.findings.some((f) => f.code === 'overridden-enter-fx' && f.element === 'dup
 // exactly the person with the typeface installed. Two gallery templates shipped
 // naming Instrument Sans and carrying nothing; on this machine they LOOKED
 // right. Only the document can be checked, never the local font list.
-const fontDoc = (fontFamily: string, fonts: unknown = null): BentoDoc => ({
+const fontDoc = (fontFamily: string, fonts: unknown = null, codeFontFamily?: string): BentoDoc => ({
   ...clean, fonts,
-  theme: { accent: '#F7A600', fontFamily },
+  theme: { accent: '#F7A600', fontFamily, ...(codeFontFamily !== undefined ? { codeFontFamily } : {}) },
 } as any)
 const named = (d: BentoDoc) => validateDoc(d, { measure: false })
   .findings.filter((f) => f.code === 'font-not-embedded')
@@ -172,6 +172,29 @@ for (const stack of [
   "ui-monospace, 'SF Mono', Menlo, monospace",
 ]) {
   ok(named(fontDoc(stack)).length === 0, `a system stack is not reported (${stack.split(',')[0]})`)
+}
+{
+  const uncarried = named(fontDoc('system-ui, sans-serif', null, "'JetBrains Mono', monospace"))
+  ok(uncarried.length === 1 && uncarried[0].path === 'theme.codeFontFamily',
+    'a codeFontFamily named in the theme but not carried in doc.fonts is reported at theme.codeFontFamily')
+  ok(named(fontDoc('system-ui, sans-serif',
+    [{ family: 'JetBrains Mono', asset: 'font-jb' }], "'JetBrains Mono', monospace")).length === 0,
+    'the same codeFontFamily carried in doc.fonts produces no finding')
+  ok(named(fontDoc('system-ui, sans-serif', null, "ui-monospace, 'SF Mono', Menlo, monospace")).length === 0,
+    'a system monospace codeFontFamily stack produces no finding')
+  const codeElDoc = (fontFamily: string, fonts: unknown = null): BentoDoc => ({
+    ...clean, fonts,
+    slides: [{
+      id: 's1', name: 'one', background: '#FFF', transition: 'fade', notes: '', elements: [
+        { id: 'c1', type: 'code', x: 96, y: 100, w: 600, h: 200, rotation: 0, opacity: 1,
+          content: 'x = 1', fontSize: 24, fontFamily, color: '#111', align: 'left', valign: 'middle', lineHeight: 1.25 },
+      ],
+    }],
+  } as any)
+  ok(named(codeElDoc("'Fira Code', monospace")).length === 1,
+    'a code element naming an uncarried font is reported')
+  ok(named(codeElDoc("'Fira Code', monospace", [{ family: 'Fira Code', asset: 'font-fira' }])).length === 0,
+    'a code element whose font IS carried produces no finding')
 }
 
 // ------------------------------------------------- chart false-positive guard
@@ -243,8 +266,16 @@ ok(secretsFound(withCollab({ room: 'r1', key: 'k', writerPriv: 'X' })).length ==
   'a writer private key is reported')
 ok(secretsFound(withCollab({ room: 'r1', key: 'k', invite: { pub: 'a', priv: 'b' } })).length === 1,
   'invite delegation material is reported')
-ok(secretsFound(withCollab({ room: 'r1', key: 'k', role: 'reader' })).length === 0,
-  'a reader copy — room and read key, no private material — is NOT reported')
+ok(secretsFound(withCollab({ room: 'wss://x/d/wABC', key: 'k', role: 'reader', writerPub: 'P' })).length === 1,
+  'a read-only copy is reported — its room key reads the room live')
+ok(/read-only copy still carries the room key/.test(secretsFound(withCollab({ room: 'wss://x/d/wABC', key: 'k', role: 'reader' }))[0]?.message ?? ''),
+  'and the message says a read-only copy is not key-free')
+ok(/unsigned room/.test(secretsFound(withCollab({ room: 'wss://x/d/rLEGACY', key: 'k' }))[0]?.message ?? ''),
+  'a legacy (unsigned) room key is reported as write access')
+ok(secretsFound(withCollab({ room: 'wss://x/d/wABC', key: 'k', audience: { invite: { pub: 'a', priv: 'b', role: 'audience', sig: 's' }, key: 'show' } })).length === 1,
+  'the audience ticket store is reported')
+ok(secretsFound(withCollab({ on: false })).length === 0,
+  'a collab block with no key material is not reported')
 ok(secretsFound(clean).length === 0, 'a deck that was never shared is not reported')
 ok(validateDoc(withCollab({ room: 'r1', key: 'k', ownerPriv: 'X' }), { measure: false }).ok,
   'carrying your own room keys is never an error — it is how a working file works')

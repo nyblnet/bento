@@ -11,6 +11,7 @@
 // length. See docs/collab-design.md.
 
 import type { Op, SyncStateJSON } from './crdt.ts'
+import { isOp } from './crdt.ts'
 import type { Frame, HostStore, RefusalCode, SyncDoc, SyncSession, Transport } from './session.ts'
 import { lsGet, lsSet } from '../storage.ts'
 import { docStore, getJSON, setJSON } from '../docstore.ts'
@@ -20,6 +21,7 @@ import { offlineEnabled } from '../update.ts'
 // so the offline switch cannot be forgotten — see GHSA-5c3x-xqp6-g94r.
 import { netWebSocket, SandboxedError, sharedStorageOrigin } from '../net.ts'
 import { appConfig } from '../app.ts'
+import { b64u } from './blobs.ts'
 
 /** the app's store, structurally — see session.ts HostStore */
 type Store = HostStore
@@ -27,19 +29,6 @@ type Store = HostStore
 export const DEFAULT_SYNC_HOST = 'wss://sync.bento.page'
 const SNAP_EVERY = 200 // ops between encrypted snapshot uploads
 
-const b64u = {
-  enc(bytes: Uint8Array): string {
-    let s = ''
-    for (const b of bytes) s += String.fromCharCode(b)
-    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-  },
-  dec(s: string): Uint8Array {
-    const b = atob(s.replace(/-/g, '+').replace(/_/g, '/'))
-    const out = new Uint8Array(b.length)
-    for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i)
-    return out
-  },
-}
 
 export function mintRoomKey(): string {
   const bytes = new Uint8Array(32)
@@ -104,6 +93,11 @@ const unstored = new Map<string, { pub: string; priv: string }>()
  *  presence beat reads it synchronously. */
 export function cachedMemberPub(docId: string): string | undefined {
   return (memberCache.get(docId) ?? unstored.get(docId))?.pub
+}
+
+/** The same identity with its private half, for signing presence key proofs. */
+export function cachedMemberIdentity(docId: string): { pub: string; priv: string } | undefined {
+  return memberCache.get(docId) ?? unstored.get(docId)
 }
 
 /** This device's member identity for a doc — minted once, NEVER in the file
@@ -253,7 +247,7 @@ export type OnlineStatus = 'connecting' | 'open' | 'closed'
 /** A frame written to (or parked for) the relay. `ops` is set for persisted op
  *  batches — the only frames the relay acks, and the only ones whose refusal
  *  has to reach the session (an unsendable op must leave the resend log). */
-type Outbound = { id: string; text: string; ops: Op[] | null; bytes: number; tries: number }
+type Outbound = { id: string; text: string; ops: Op[] | null; bytes: number; tries: number; snap?: boolean }
 
 let frameSeq = 0
 /** Short opaque per-frame id. Emitted FIRST in the envelope so the relay can
@@ -297,7 +291,29 @@ export class OnlineTransport implements Transport {
   private paused = false
   private pauseTimer: ReturnType<typeof setTimeout> | null = null
   private lastLimitNotice = 0
-  private static readonly ACK_WINDOW = 64
+  /** Edits waiting to go out, in order, once each. They go as ONE frame at a
+   *  time: the next goes only when this one is acked, so an ack can only mean this
+   *  frame, and edits made meanwhile share the next frame. The session's log holds
+   *  every one of them, so nothing here is the only copy. */
+  private edits = new Map<string, Op>()
+  private building = false
+  private nextEditAt = 0
+  private editTimer: ReturnType<typeof setTimeout> | null = null
+  private ackTimer: ReturnType<typeof setTimeout> | null = null
+  private stalls = 0
+  /** The final text of an edit frame, encrypted and signed. One edit larger than
+   *  this goes on its own. The relay takes 1,900,000; a smaller frame also gets
+   *  through a slow connection between two keepalives. */
+  static EDIT_FRAME = 500_000
+  /** The relay takes 200 frames (it drops the rest without a reply) and 8 MiB per
+   *  10 s from one connection, and presence counts too. This leaves it a third. */
+  static EDIT_GAP_MS = 75
+  static EDIT_BYTES_PER_MS = 600
+  /** How long an ack may take, plus a millisecond for each 20 characters. */
+  static ACK_WAIT_MS = 20_000
+  /** Reconnects in a row for a missing ack. After that the edits stay in the log
+   *  for the next reconnect. */
+  static MAX_STALLS = 3
   private static readonly MAX_RETRIES = 4
   private closed = false
   private backoff = 800
@@ -350,6 +366,8 @@ export class OnlineTransport implements Transport {
       /** an audience socket was closed by the relay (4001 end/grace, 4002
        *  not-live, 4003 show-full, 1008 revoked) */
       onShowClosed?: (code: number) => void
+      /** a key was revoked in this room (the relay's note, or our own revoke) */
+      onRevoked?: (pub: string) => void
     },
     private auth?: AuthSpec,
   ) {
@@ -392,6 +410,14 @@ export class OnlineTransport implements Transport {
   }
   private writeReadyP: Promise<void>
   private resolveWriteReady: () => void = () => {}
+  /** THIS connection's possession proof, while it is outstanding. A writer in
+   *  a signed room sends snapshots and op batches only once its key is proven,
+   *  so both wait on this. Opened when the socket opens; settles on `wt`
+   *  (proven), on a `ready` without a challenge (an older relay), on a failed
+   *  signature, on a dropped socket, or after PROOF_WAIT_MS. Op batches parked
+   *  meanwhile go out, in order, when it settles. */
+  private proofP: Promise<void> | null = null
+  private settleProof: () => void = () => {}
   private roomName = ''
   private tokValue = ''
   private originValue = ''
@@ -486,7 +512,7 @@ export class OnlineTransport implements Transport {
     this.setStatus('connecting')
     let ws: WebSocket
     try {
-      ws = netWebSocket(`${this.url}&since=${this.lastSeq()}`)
+      ws = netWebSocket(`${this.url}&since=${this.lastSeq()}`, { relay: true })
     } catch (e) {
       // A sandboxed embed (Teams/SharePoint preview) refuses every socket at
       // the net chokepoint, permanently and identically — retrying would only
@@ -507,6 +533,12 @@ export class OnlineTransport implements Transport {
       // is the log's job anyway (session.onRelayReady re-sends what the room lacks).
       this.awaitingAck = []
       this.setStatus('open')
+      if (this.signKey && this.signedRoom && !this.audienceMode) this.openProof()
+      // Edits made while away go out together at `ready`, from the log. Waiting
+      // presence is out of date, and enough of it would use up the frame limit.
+      this.edits.clear()
+      this.stopAckWait()
+      this.queue = this.queue.filter((o) => o.snap)
       for (const out of this.queue.splice(0)) this.write(out)
       this.startHeartbeat(ws)
       this.hooks.onOpen()
@@ -519,7 +551,10 @@ export class OnlineTransport implements Transport {
     const drop = (ev?: { code?: number }) => {
       if (this.ws !== ws) return
       this.stopHeartbeat()
+      this.stopAckWait()
       this.ws = null
+      // a proof that can no longer arrive; the waiting snapshot sees no socket
+      this.settleProof()
       this.setStatus('closed')
       // Broadcast close codes carry meaning: the relay closed an audience
       // socket deliberately. 4001 end/grace and 1008 revoked are TERMINAL —
@@ -571,13 +606,25 @@ export class OnlineTransport implements Transport {
    * ack, the peer stayed behind, its `need`/vv catch-up asked for the very
    * same op, and the sender re-sent the identical doomed frame forever.
    *
-   * 'rate-limited' is transient — back off and retry. Everything else is
-   * permanent for that frame: it goes up to the session, which forgets the ops
-   * so the loop cannot restart, and tells the user what they just lost.
+   * 'rate-limited' is transient — back off and retry. 'too-large', 'room-full'
+   * and 'storage-failed' go up to the session, which tells the user. Only
+   * 'too-large' is permanent for the edit: the session forgets those ops so the
+   * loop cannot restart (a frame of several edits is first sent again, smaller).
+   * A full room or failed storage is not the edit's fault: the session keeps
+   * the ops in its log, and the next reconnect sends them again.
    */
   private handleRefusal(env: RefusedEnv) {
+    // A refused fork snapshot is not dropped: its contributions live only in
+    // this replica's doc values and registers, so live peers would otherwise
+    // not get them until a reload. Send it again later.
+    const fork = env.k ? this.forkSent.get(env.k) : undefined
+    if (fork) {
+      this.forkSent.delete(env.k!)
+      this.retryFork(fork, env.code ?? '')
+      if (env.code !== 'rate-limited' && env.code !== 'too-large') return
+    }
     if (env.code === 'rate-limited') {
-      this.throttle(typeof env.retryInMs === 'number' ? env.retryInMs : 10_000)
+      this.throttle(typeof env.retryInMs === 'number' ? env.retryInMs : 10_000, env.k)
       return
     }
     // Not in RefusalCode on purpose: it never reaches SyncNotice (nothing was
@@ -600,7 +647,18 @@ export class OnlineTransport implements Transport {
       return
     }
     const culprit = this.matchRefused(env)
-    if (culprit) this.awaitingAck = this.awaitingAck.filter((o) => o !== culprit)
+    if (culprit) {
+      this.awaitingAck = this.awaitingAck.filter((o) => o !== culprit)
+      this.stopAckWait()
+      if (env.code === 'too-large' && culprit.ops!.length > 1) {
+        // a relay with a smaller limit: smaller frames from now on, these edits first
+        this.frameMax = Math.min(this.frameMax, culprit.text.length) >> 1
+        this.edits = new Map([...culprit.ops!.map((o) => [`${o.a}:${o.s}`, o] as const), ...this.edits])
+        this.pump()
+        return
+      }
+      this.pump()
+    }
     console.warn(`[bento-sync] relay refused a frame (${env.code})`, env)
     // No matched op for a whole-frame refusal = the frame was a snapshot (ops
     // are tracked and matched by id; snapshots are never acked). Lets the editor
@@ -635,19 +693,23 @@ export class OnlineTransport implements Transport {
   /** Rate limited: hold everything for the window, then replay what we sent
    *  into it. Un-acked frames may or may not have landed — re-sending is safe
    *  (the CRDT dedups by actor:seq) and losing them silently is not. */
-  private throttle(ms: number) {
+  private throttle(ms: number, id?: string) {
     const wait = Math.min(Math.max(ms, 1000), 60_000)
-    const retryable = this.awaitingAck.filter((o) => ++o.tries <= OnlineTransport.MAX_RETRIES)
-    // past the retry cap we stop re-sending, but the op is NOT dropped: it
-    // stays in the session log for the next `need`/reconnect to carry.
-    this.awaitingAck = []
-    this.queue = [...retryable, ...this.queue]
+    // When the relay names some other frame, ours still gets its own answer.
+    if (!id || this.awaitingAck.some((o) => o.id === id)) {
+      this.stopAckWait()
+      const mine = this.awaitingAck.splice(0)
+      const again = mine.filter((o) => ++o.tries <= OnlineTransport.MAX_RETRIES)
+      if (again.length < mine.length) { this.stall(); return } // still in the session's log
+      this.queue = [...again, ...this.queue]
+    }
     if (this.pauseTimer) clearTimeout(this.pauseTimer)
     this.paused = true
     this.pauseTimer = setTimeout(() => {
       this.pauseTimer = null
       this.paused = false
       for (const out of this.queue.splice(0)) this.write(out)
+      this.pump()
     }, wait)
     // transient and self-healing, so say it at most once a minute
     const now = Date.now()
@@ -659,7 +721,14 @@ export class OnlineTransport implements Transport {
 
   /** write now, or park it (disconnected, or inside a rate-limit backoff) */
   private write(out: Outbound) {
+    if (out.ops && this.proofP) { this.park(out); return }
     if (!this.paused && this.ws && this.ws.readyState === WebSocket.OPEN) {
+      if (out.ops && this.awaitingAck.length) {
+        // One edit frame in flight, always: this one goes after that one's ack,
+        // first in line, and the ack wait running stays the only one.
+        this.edits = new Map([...out.ops.map((o) => [`${o.a}:${o.s}`, o] as const), ...this.edits])
+        return
+      }
       try {
         this.ws.send(out.text)
       } catch {
@@ -668,11 +737,74 @@ export class OnlineTransport implements Transport {
       }
       if (out.ops) {
         this.awaitingAck.push(out)
-        if (this.awaitingAck.length > OnlineTransport.ACK_WINDOW) this.awaitingAck.shift()
+        this.nextEditAt = Date.now() + Math.max(OnlineTransport.EDIT_GAP_MS, out.text.length / OnlineTransport.EDIT_BYTES_PER_MS)
+        this.stopAckWait() // a safety net: unreachable while the one-frame guard above holds
+        this.ackTimer = setTimeout(() => this.stall(), OnlineTransport.ACK_WAIT_MS + out.text.length / 20)
       }
       return
     }
     this.park(out)
+  }
+
+  // --- edits, one frame at a time ---------------------------------------------
+
+  private frameMax = OnlineTransport.EDIT_FRAME
+  private editHead: Frame | null = null
+
+  /** Send the next edit frame, if nothing is in its way. */
+  private pump() {
+    const ws = this.ws
+    if (this.building || !this.edits.size || this.awaitingAck.length || this.queue.some((o) => o.ops)) return
+    if (this.paused || this.proofP || this.inReplay || this.editTimer || ws?.readyState !== WebSocket.OPEN) return
+    const wait = this.nextEditAt - Date.now()
+    if (wait > 0) {
+      this.editTimer = setTimeout(() => { this.editTimer = null; this.pump() }, wait)
+      return
+    }
+    this.building = true
+    void this.buildEdits().catch(() => null).then((out) => {
+      this.building = false
+      // anything that changed meanwhile starts over: nothing has left `edits` yet
+      if (!out || this.ws !== ws || this.paused || this.proofP || this.inReplay) { if (out) this.pump(); return }
+      for (const o of out.ops!) this.edits.delete(`${o.a}:${o.s}`)
+      this.write(out)
+    })
+  }
+
+  /** The first edits that fit in one frame, by the size of its final text. */
+  private async buildEdits(): Promise<Outbound | null> {
+    const ops: Op[] = []
+    let size = 0
+    for (const op of this.edits.values()) { // a first guess: encryption and base64 add a third
+      size += (JSON.stringify(op).length * 4) / 3
+      if (ops.length && size > this.frameMax) break
+      ops.push(op)
+    }
+    for (let n = ops.length; ; n >>= 1) {
+      const part = ops.slice(0, n)
+      const enc = await this.encrypt(JSON.stringify({ ...this.editHead, ops: part }))
+      if (!enc) return null
+      const id = nextFrameId()
+      const env: Record<string, unknown> = { k: id, p: 1, ...enc }
+      // sign the ciphertext so the relay verifies authorship while blind.
+      if (this.signKey) env.g = await signFrame(this.signKey, enc.i, enc.d)
+      const text = JSON.stringify(env)
+      if (text.length <= this.frameMax || n === 1) return { id, text, ops: part, bytes: enc.i.length + enc.d.length, tries: 0 }
+    }
+  }
+
+  private stopAckWait() {
+    if (this.ackTimer) { clearTimeout(this.ackTimer); this.ackTimer = null }
+  }
+
+  /** No ack: the relay dropped the frame, or the connection is dead. A new
+   *  connection sends what the room lacks, and no late ack can be mistaken for
+   *  another frame's. */
+  private stall() {
+    this.stopAckWait()
+    if (this.stalls++ < OnlineTransport.MAX_STALLS) { this.ws?.close(); return }
+    this.awaitingAck = []
+    this.pump()
   }
 
   private park(out: Outbound) {
@@ -701,6 +833,7 @@ export class OnlineTransport implements Transport {
     // the owner revoked a key; if it's OURS, stand down for good (the relay
     // refuses our reconnects anyway — don't retry into a wall of 403s)
     if (env.ctl === 'revoked') {
+      if (typeof env.p === 'string' && env.p) this.hooks.onRevoked?.(env.p)
       if (env.p && env.p === this.myPub) {
         console.info('[bento-sync] this copy’s access was revoked by the owner')
         this.close()
@@ -719,6 +852,7 @@ export class OnlineTransport implements Transport {
     if (env.ctl === 'wt') {
       if (typeof env.wt === 'string') this.writeTicket = env.wt
       this.resolveWriteReady()
+      this.settleProof()
       return
     }
     // the relay would not take a frame and said so (v1.0.9 relay and later;
@@ -732,7 +866,12 @@ export class OnlineTransport implements Transport {
     if (env.ctl === 'audcount') { if (typeof env.n === 'number') this.hooks.onShowCount?.(env.n); return }
     if (env.ctl === 'ack' || env.ctl === 'ready') {
       // one ack = the oldest un-acked persisted frame landed
-      if (env.ctl === 'ack') this.awaitingAck.shift()
+      if (env.ctl === 'ack') {
+        this.awaitingAck.shift()
+        this.stopAckWait()
+        this.stalls = 0
+        this.pump()
+      }
       if (typeof env.q === 'number') {
         this.saveSeq(env.q)
         this.maybeSnapshot(env.q)
@@ -753,11 +892,14 @@ export class OnlineTransport implements Transport {
         // in both cases uploads take the room token and there is nothing to
         // wait for, so writes are released now.
         if (typeof env.c === 'string' && this.signKey && this.roomName) {
+          if (!this.proofP) this.openProof()
           void this.prove(env.c)
         } else {
           this.resolveWriteReady()
+          this.settleProof()
         }
         this.inReplay = false
+        this.edits.clear() // onReady sends them again, in log order
         const wantSnap = this.hooks.onReady(this.replaySeen, env.q ?? 0)
         this.replaySeen = new Set()
         // fresh rooms and just-merged forks get a snapshot immediately so
@@ -811,7 +953,7 @@ export class OnlineTransport implements Transport {
     // without its stamp.
     if ((frame.t === 'ops' || frame.t === 'snap') && !this.vouched(env)) return
     if (this.inReplay && frame.t === 'ops') {
-      for (const op of frame.ops) this.replaySeen.add(`${op.a}:${op.s}`)
+      for (const op of frame.ops) if (isOp(op)) this.replaySeen.add(`${op.a}:${op.s}`)
     }
     this.onFrame(frame)
   }
@@ -847,8 +989,30 @@ export class OnlineTransport implements Transport {
     } catch {
       // cannot sign → we are effectively a reader; do not hold writes forever
       this.resolveWriteReady()
+      this.settleProof()
     }
   }
+
+  /** Start waiting on this connection's proof (see `proofP`). */
+  private openProof() {
+    this.settleProof()
+    let done!: () => void
+    const p = new Promise<void>((r) => { done = r })
+    const timer = setTimeout(() => this.settleProof(), OnlineTransport.PROOF_WAIT_MS)
+    this.proofP = p
+    this.settleProof = () => {
+      clearTimeout(timer)
+      if (this.proofP === p) this.proofP = null
+      this.settleProof = () => {}
+      done()
+      // the op batches parked behind the proof, in the order they were sent
+      if (!this.paused && this.ws && this.ws.readyState === WebSocket.OPEN) {
+        for (const out of this.queue.splice(0)) this.write(out)
+        this.pump()
+      }
+    }
+  }
+  static PROOF_WAIT_MS = 10_000
 
   private snapInFlight = false
 
@@ -863,6 +1027,9 @@ export class OnlineTransport implements Transport {
     if (this.snapInFlight) return
     this.snapInFlight = true
     try {
+      // The snapshot goes after this socket's proof, not alongside it. Taken
+      // after the wait, so it covers at least `q`.
+      if (this.proofP) await this.proofP
       const snap = this.hooks.getSnapshot()
       const text = await this.encrypt(JSON.stringify(snap))
       if (text && this.ws && this.ws.readyState === WebSocket.OPEN) {
@@ -951,32 +1118,68 @@ export class OnlineTransport implements Transport {
     // wire (the relay would drop it, but not sending it is the guarantee). The
     // keepalive ping is not a protocol frame and is left alone.
     if (this.audienceMode) return
+    if (frame.t === 'ops') {
+      if (this.ws?.readyState !== WebSocket.OPEN) return // `ready` sends them, from the log
+      this.editHead = frame
+      for (const o of frame.ops) this.edits.set(`${o.a}:${o.s}`, o)
+      this.pump()
+      return
+    }
     void (async () => {
       const enc = await this.encrypt(JSON.stringify(frame))
       if (!enc) return
       let env: Record<string, unknown> = enc
-      let ops: Op[] | null = null
       const id = nextFrameId()
-      if (frame.t === 'ops') {
-        env = { k: id, p: 1, ...enc }
-        // sign the ciphertext so the relay verifies authorship while blind.
-        if (this.signKey) env.g = await signFrame(this.signKey, enc.i, enc.d)
-        ops = frame.ops
-      } else if (frame.t === 'snap' && this.signKey) {
+      if (frame.t === 'snap' && this.signKey) {
         // A rejoining fork's snapshot is ephemeral (never persisted) but it
         // REPLACES what every live peer holds — the same authority as an op
         // batch, and it used to travel unsigned. Sign it so the relay can
         // vouch for it; peers now refuse a `snap` it hasn't stamped.
-        env = { ...enc, g: await signFrame(this.signKey, enc.i, enc.d) }
+        // Named (`k`) so a refusal can be matched to it and the fork sent
+        // again later (see retryFork).
+        env = { k: id, ...enc, g: await signFrame(this.signKey, enc.i, enc.d) }
+        this.forkSent.set(id, frame)
+        if (this.forkSent.size > 16) this.forkSent.delete(this.forkSent.keys().next().value!)
       }
       // remember what rode in the frame so a refusal can name it
-      this.write({ id, text: JSON.stringify(env), ops, bytes: enc.i.length + enc.d.length, tries: 0 })
+      this.write({ id, text: JSON.stringify(env), ops: null, bytes: enc.i.length + enc.d.length, tries: 0, snap: frame.t === 'snap' })
     })()
+  }
+
+  /** Frames of fork snapshots sent on this transport, by frame id (recent 16). */
+  private forkSent = new Map<string, Frame>()
+  private forkRetryTimer: ReturnType<typeof setTimeout> | null = null
+  private forkRetryMs = 0
+  /** first wait before a refused fork snapshot is sent again; doubles per
+   *  refusal up to FORK_RETRY_MAX_MS */
+  static FORK_RETRY_MS = 60_000
+  static FORK_RETRY_MAX_MS = 3_600_000
+
+  /** Send a refused fork snapshot again after a backoff, as the CURRENT
+   *  snapshot (it may have moved on). Not for `too-large`: the same deck
+   *  would not fit next time either. */
+  private retryFork(frame: Frame, code: string) {
+    if (this.closed) return
+    if (code === 'too-large') {
+      console.warn('[bento-sync] relay refused this copy’s fork snapshot as too large')
+      return
+    }
+    this.forkRetryMs = Math.min(Math.max(OnlineTransport.FORK_RETRY_MS, this.forkRetryMs * 2), OnlineTransport.FORK_RETRY_MAX_MS)
+    if (this.forkRetryTimer) clearTimeout(this.forkRetryTimer)
+    this.forkRetryTimer = setTimeout(() => {
+      this.forkRetryTimer = null
+      if (this.closed) return
+      const s = this.hooks.getSnapshot()
+      this.send({ ...frame, doc: s.doc, state: s.state } as Frame)
+    }, this.forkRetryMs)
   }
 
   close() {
     this.closed = true
     if (this.pauseTimer) { clearTimeout(this.pauseTimer); this.pauseTimer = null }
+    if (this.editTimer) { clearTimeout(this.editTimer); this.editTimer = null }
+    this.stopAckWait()
+    if (this.forkRetryTimer) { clearTimeout(this.forkRetryTimer); this.forkRetryTimer = null }
     this.stopHeartbeat()
     this.ws?.close()
     this.ws = null
@@ -990,6 +1193,7 @@ export class OnlineTransport implements Transport {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false
     const g = await signText(ownerPriv, `rev.${pub}`)
     this.ws.send(JSON.stringify({ ctl: 'revoke', p: pub, o: ownerPub, g }))
+    this.hooks.onRevoked?.(pub)
     return true
   }
 }
@@ -1068,6 +1272,7 @@ export function joinFromDoc(session: SyncSession, store: Store): OnlineTransport
       onShowCheckpoint: () => session.showCheckpoint(),
       onShowCount: (n) => session.showCount(n),
       onShowClosed: (code) => session.showClosed(code),
+      onRevoked: (pub) => session.noteRevoked(pub),
     }, auth)
     return active
   })

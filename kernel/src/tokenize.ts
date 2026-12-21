@@ -99,7 +99,7 @@ export const LANGS: Record<string, Lang> = {
 
 export type Tok = { t: 'c' | 's' | 'n' | 'k' | 'f' | 'p' | 'x' | 'a' | 'd'; v: string }
 
-const W = /[A-Za-z_$]/, WD = /[\w$]/, D = /[0-9]/
+const W = /[A-Za-z_$]/, WD = /[\w$]/, D = /[0-9]/, DELIM = /[(){}[\],;]/
 
 export function tokenize(src: string, langId: string): Tok[] {
   if (langId === 'diff' || langId === 'patch') return tokenizeLines(src, false)
@@ -132,8 +132,11 @@ export function tokenize(src: string, langId: string): Tok[] {
       push(kw.has(L.ci ? w.toLowerCase() : w) ? 'k' : src[k] === '(' ? 'f' : 'x', w)
       i = j; continue
     }
-    // punctuation / operators
-    let j = i; while (j < src.length && /[^\w\s$]/.test(src[j]) && !lm.some((m) => src.startsWith(m, j)) && !(L.block && src.startsWith(L.block[0], j)) && !L.str.includes(src[j])) j++
+    // delimiters stay single-character tokens so adjacent brackets/separators
+    // like `()`, `})`, `};`, `],` never fuse (preserving paired-bracket morphs)
+    if (DELIM.test(c)) { push('p', c); i++; continue }
+    // punctuation / operators (stop before comments, strings, and delimiters)
+    let j = i; while (j < src.length && /[^\w\s$]/.test(src[j]) && !DELIM.test(src[j]) && !lm.some((m) => src.startsWith(m, j)) && !(L.block && src.startsWith(L.block[0], j)) && !L.str.includes(src[j])) j++
     if (j === i) j++
     push('p', src.slice(i, j)); i = j
   }

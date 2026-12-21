@@ -1,0 +1,192 @@
+# validate, home slice: home/: rigs shared by every native host and the extension (launch handle, per-document store, legacy-origin inspector, tray mark, document-index corpus).
+#
+# Read by scripts/check.mjs (2026-11-28): `validate` runs the steps a diff reaches, the release full check runs them all. Until then, .github/workflows/ci.yml runs this
+# action as steps INSIDE that one job, on the same runner, after the slices
+# listed before it there — so what earlier slices installed and built is on
+# disk here. A failing step here fails `validate` and blocks the merge.
+#
+# Add a new rig's step to the slice of the zone that owns the rig, at the
+# end. Every `run:` needs `shell: bento-step {0}`: GitHub refuses a composite
+# step with no shell, and bento-step (scripts/ci/) fails the step if a rig
+# reports a skip CI does not allow (scripts/lib/ci-skips.mjs). A step here
+# counts as registered for scripts/test-ci-registered.ts.
+
+name: validate-home
+description: validate, home slice (runs inside the required validate job)
+runs:
+  using: composite
+  steps:
+    - name: home launch handle rig
+      # A page in a native host held no file handle until its first save, so
+      # autosave never wrote the file. home/bridge.js now hands it over through
+      # launchQueue — lazily, so documents from older runtimes keep their first
+      # silent save — and a launch request the host cannot meet is refused,
+      # never turned into an export. Runs the real bridge against a fake host.
+      shell: bento-step {0}
+      run: node scripts/test-home-launch.mjs
+
+    - name: home per-document store rig
+      # The shared bridge relays the kernel's per-document store
+      # (kernel/src/docstore.ts) to a native host, which keeps the recovery
+      # copy and the member key out of the page's own web storage. Driven end
+      # to end here: the real bridge, the real kernel client, a fake host. It
+      # proves the store appears ONLY when the native side declares it — a
+      # store advertised and then refused would lose the member key on every
+      # reload — and that bytes round-trip as a Uint8Array the kernel accepts.
+      shell: bento-step {0}
+      run: node scripts/test-home-docstore.mjs
+
+    - name: home identity calls rig
+      # bento/id B1: home/bridge.js turns a host's declared 'identity' capability
+      # into the frozen window.__bentoIdentity object kernel/src/identity.ts
+      # accepts, and relays whoami / sign / resolve. Runs the real bridge and the
+      # real kernel detector against a fake host: no capability, no agent;
+      # every refusal word passes through ('reauth' included); a malformed reply
+      # is 'unavailable', never a half-trusted object.
+      shell: bento-step {0}
+      run: node scripts/test-home-identity.mjs
+
+    - name: home legacy-origin inspector rig
+      # Before an Android document adopts the storage it used under the old
+      # per-path origins, an inspector page reports which documents own data
+      # there. This runs that script as it ships (extracted from
+      # DocumentOrigin.kt) against kernel-shaped storage: every app's autosave
+      # attributed, bento-handles by key, and anything it cannot tie to a
+      # document — including bento-blobcache, which holds plaintext media —
+      # refusing adoption. The JVM tests cover the decision; only this covers
+      # the script.
+      shell: bento-step {0}
+      run: node scripts/test-home-inspector.mjs
+
+    - name: tray mark is one source
+      # tray-icon.svg is the only drawing of the mark. Everything else is
+      # generated from it: the Android launcher vectors (which have no <rect>,
+      # so each rounded corner becomes opaque path data nobody would diff), and
+      # the iOS asset catalog — the mark plus the four brand colours the app's
+      # chrome reads by name. A hex value retyped into Swift is a value that can
+      # disagree with the logo while looking almost right, which is the kind of
+      # wrong nothing notices. This fails if any of it drifts.
+      shell: bento-step {0}
+      run: node home/assets/make-icons.mjs --check
+
+    - name: document index conformance corpus
+      # home/fixtures/ is the corpus all three hosts answer — the JS reference
+      # here, the Kotlin port under Gradle, the Swift port in the rig above.
+      # This is the JS side of it, and it is the reference the other two are
+      # diffed against, so a break here is a break in the thing they agree
+      # with. It went unregistered and then unnoticed: the tray→home rename
+      # left it importing ../tray/doc-index.mjs, and a rig nobody runs cannot
+      # report its own import failure.
+      shell: bento-step {0}
+      run: node scripts/test-doc-index.mjs
+
+    - name: gate 1 oracle in Android WebView
+      # Gate1.kt's GENUINE verdicts loaded in Android's own WebView, which must
+      # run only the release's loader and remover; and Gate1.kt diffed against
+      # the reference on kernel's generated near-miss documents. Needs an emulator or device, so it
+      # skips here (scripts/lib/ci-skips.mjs); run it locally against one.
+      shell: bento-step {0}
+      run: node scripts/test-home-android-gate1-oracle.mjs
+
+    - name: bento/home in your browser (stage 1), Chromium
+      # home/web: a static library page that verifies a file's code against the
+      # signed release history (kernel gate 1) and runs only that verified shell,
+      # in a sandboxed frame on a separate site. Builds it against local origins
+      # and drives it with the frozen slides 1.2.10 release: a file runs only in
+      # its own verified release; tampered, forked and newer-than-held files never
+      # run; the channel refresh takes only a correctly signed append-only history;
+      # every request is on the allow-list with a planted request seen from each
+      # source; the frame page refuses to boot outside the library; the frame
+      # cannot download; a frame that navigates away is closed. WebKit and
+      # Firefox run in ci-home.yml (home-web-engines).
+      shell: bento-step {0}
+      run: node scripts/test-home-web.mjs
+
+    - name: shells point to bento.page, never depend on it
+      # Every app shell built above, and the frozen 1.2.10 release: every
+      # bento.page address, including inside the compressed runtime, is on an
+      # allow-list (release channel, relay, directory, hint links); no navigation
+      # sink takes one; nothing tests the page's host; and each shell boots from
+      # file:// with every request refused. Planted controls prove the scan
+      # reaches the payload.
+      shell: bento-step {0}
+      run: node scripts/test-shell-standalone.mjs
+
+    - name: bento/home in your browser, production build and release wiring
+      # home/web/build.mjs without --dev refuses, instead of warning about, each
+      # development seam: no --history, --key (a test key), and any history the
+      # library would refuse (another key, tampered, two for one app); the good
+      # release build is the positive control. release.mjs
+      # --home-web refuses with nothing signed: no --frame-origin, output inside
+      # the site, a non-release key without --home-web-dev, no esbuild, and
+      # (once seeded) a published app without a history or with one the build
+      # would refuse; a failed run leaves no earlier build in its
+      # output. A rehearsal release bundles exactly the histories it signed and
+      # seeded, with nothing of home/web in the site.
+      shell: bento-step {0}
+      run: node scripts/test-home-web-build.mjs
+
+    - name: bento/home in your browser, where a release may put the home/web build
+      # release.mjs --home-web empties its output before building, and the
+      # output must never be inside or around the site (mirrored to bento.page)
+      # or the published tree the next release copies in. Containment is by
+      # folder identity (device and inode), so a symlink, a case variant, a
+      # `..hw` child or the macOS /System/Volumes/Data firmlink cannot hide one
+      # folder in another. The firmlink row exists only on macOS: here it
+      # prints an allowed skip, and the macOS job in ci-home-ios.yml runs it,
+      # with its positive control beside it.
+      shell: bento-step {0}
+      run: node scripts/test-home-web-out.mjs
+    - name: bento/home in your browser (stage 3) offline worker, kill switch, install, Chromium
+      # The library's service worker (library origin only) caches exactly the
+      # build's files, each checked against its pin, under a cache named for the
+      # build's content hash; it answers only when the network fails and keeps
+      # no document. A returning visit opens offline; a document opened offline
+      # says it needs a connection. The kill switch: a signed status that lists
+      # this build stops the page, unregisters the worker and deletes its
+      # caches, and the next load is clean; a bad signature, another payload or
+      # a replayed older status fails closed. The manifest makes it installable.
+      # WebKit and Firefox run in ci-home.yml (home-web-offline-engines).
+      shell: bento-step {0}
+      run: node scripts/test-home-web-offline.mjs
+
+    - name: bento/home 404 page rig
+      # The library host answers every path it does not serve with the build's
+      # script-free 404.html and status 404, never index.html (which would run
+      # the library's code at any path a link names). What the build emits, how
+      # home/web/serve.mjs answers an unknown path, how the release list
+      # describes the page.
+      shell: bento-step {0}
+      run: |
+        node scripts/test-home-web-404.mjs
+
+    - name: home status signer rig
+      # The kill switch's status (sign-home-status.mjs) is signed from the
+      # tripwire's release list (served.json), the one source of what is
+      # withdrawn: a status that disagrees with the list is refused, nothing
+      # written. Two real development builds, throwaway keys.
+      shell: bento-step {0}
+      run: node scripts/test-home-status-sign.mjs
+
+    - name: bento/home in your browser (stage 2) saving, Chromium
+      # The document's own save, through the frame's showSaveFilePicker and the
+      # session port, written by the library from the bytes it verified: the
+      # document's data put back into the served release, judged again by gate 1.
+      # Real slides 1.2.10 and 1.3.0 files through an OPFS handle: the written
+      # file passes shell-gate and opens from file:// in a fresh profile with
+      # every request aborted; a frame posting another release's file still
+      # writes the served code; a language pack survives byte for byte; an
+      # encrypted deck stays encrypted; no recovery copy and nothing on the
+      # library origin's storage survives a write; a read-only verdict makes zero
+      # writes; the chip; saves only from the session port. WebKit and Firefox
+      # run in ci-home.yml (home-web-writeback-engines).
+      shell: bento-step {0}
+      run: node scripts/test-home-web-writeback.mjs
+
+    - name: bento/home is opt-in, the apex crawl
+      # Page-as-app T7's crawl: nothing under site-src (a meta refresh, a script
+      # redirect, a form, a Refresh or Location header, a redirect rule) moves a
+      # person into home.bento.page without a click. Planted controls prove the
+      # crawl finds each kind.
+      shell: bento-step {0}
+      run: node scripts/test-home-web-apex-crawl.mjs
