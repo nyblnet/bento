@@ -11,6 +11,21 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "Freehand stroke": "Trait à main levée",
+  "Draw (P)": "Dessiner (P)",
+  "Pen (P)": "Stylo (P)",
+  "Highlighter (M)": "Surligneur (M)",
+  "Eraser (X)": "Gomme (X)",
+  "Lasso select (Shift+V)": "Sélection au lasso (Shift+V)",
+  "Drawing tools": "Outils de dessin",
+  "Colour": "Couleur",
+  "Size": "Taille",
+  "Thin": "Fin",
+  "Medium": "Moyen",
+  "Thick": "Épais",
+  "Extra thick": "Très épais",
+  "Drag across strokes to erase them.": "Faites glisser sur les traits pour les effacer.",
+  "Draw around what you want to select.": "Entourez ce que vous voulez sélectionner.",
   " (downloads a copy)": " (télécharge une copie)",
   "(no text)": "(sans texte)",
   "About bento/draw": "À propos de bento/draw",

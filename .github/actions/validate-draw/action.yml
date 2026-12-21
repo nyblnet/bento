@@ -103,3 +103,13 @@ runs:
       # key and the catalogue file it belongs in.
       shell: bento-step {0}
       run: node scripts/test-draw-i18n.ts
+
+    - name: Draw freehand ink rig
+      # A stroke is one flat list of whole numbers fitted to its box, and its
+      # outline is part of what a file looks like. Pins the encoding, the
+      # simplification and the outline (only arithmetic, in hundredths), and
+      # bounds hostile point lists. If this goes red, a saved stroke could
+      # draw differently, a hostile one could hang a render, or a build
+      # before ink could lose one.
+      shell: bento-step {0}
+      run: node scripts/test-draw-ink.ts

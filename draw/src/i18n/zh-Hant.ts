@@ -11,6 +11,21 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Freehand stroke": "手繪筆畫",
+  "Draw (P)": "繪製 (P)",
+  "Pen (P)": "鋼筆 (P)",
+  "Highlighter (M)": "螢光筆 (M)",
+  "Eraser (X)": "橡皮擦 (X)",
+  "Lasso select (Shift+V)": "套索選取 (Shift+V)",
+  "Drawing tools": "繪圖工具",
+  "Colour": "顏色",
+  "Size": "大小",
+  "Thin": "細",
+  "Medium": "中",
+  "Thick": "粗",
+  "Extra thick": "特粗",
+  "Drag across strokes to erase them.": "在筆畫上拖曳即可擦除。",
+  "Draw around what you want to select.": "圈出要選取的內容。",
   " (downloads a copy)": "（會下載一份副本）",
   "(no text)": "（無文字）",
   "About bento/draw": "關於 bento/draw",

@@ -82,6 +82,13 @@ follows. In short:
   of steps that gives both its path and its `hull`, the polygon connectors
   meet. **Never give a hull to a kind that has shipped:** it would move the
   connectors of drawings that exist (`test-draw-router.ts` holds the first 21).
+- A freehand stroke is a shape of kind `'ink'` whose points are one flat
+  list of whole numbers, `ink: [x, y, pressure, ...]`, fitted to its box when
+  drawn, so moving or resizing the box moves or scales the stroke.
+  `brush: 'highlighter'` draws it wide and see-through; `stroke` and `sw` are
+  its colour and width. Its outline (`src/ink.ts`) is computed with
+  arithmetic and square roots only, so every engine draws the same bytes.
+  Connectors are not routed around ink.
 - There is no PNG export. An exported SVG has no outside references, so a
   browser can turn it into one.
 
@@ -132,6 +139,9 @@ save makes permanent. A file made by a newer build (a higher `version` or
 | `src/svg.ts` | Items to SVG markup. The one renderer, for the canvas and the SVG export, and where escaping is enforced. |
 | `src/store.ts` | The open drawing: its events, the selection, and undo that stores changes instead of whole documents. |
 | `src/canvas.ts` | The unbounded canvas seen through a camera, and every gesture on it. Only what is on screen is in the DOM. |
+| `src/ink.ts` | Freehand ink with no DOM: the stored point list, its simplification, the outline, and hit, eraser and lasso tests. |
+| `src/inktools.ts` | The pen, highlighter, eraser and lasso gestures the canvas hands over to. |
+| `src/inkbar.ts` | The drawing tools' bar: tool, colour and size. |
 | `src/main.ts` | Boot order, the password gate, the chrome around the canvas, save, and `window.bento`. |
 | `src/autosave.ts` | The copy the browser keeps between saves, and the gate a restored copy passes through. |
 | `src/starter.ts` | The welcome drawing a fresh file opens with. |
@@ -151,6 +161,7 @@ node scripts/test-draw-store.ts     # the store and change-based undo
 node scripts/test-draw-drawio.ts    # reading draw.io files, hostile ones included
 node scripts/test-draw-preview.ts   # the still of the first page in a saved file
 node scripts/test-draw-i18n.ts      # every interface string, in every language
+node scripts/test-draw-ink.ts       # freehand ink: the stored points, the outline, hostile lists
 ```
 
 The browser rigs drive the built file with Playwright, so build first

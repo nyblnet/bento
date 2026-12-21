@@ -32,6 +32,8 @@ import { NEW_ROUTER } from './model.ts'
 import { KINDS, STICKY_COLORS, kindOf, lookOf, newShape } from './kinds.ts'
 import { Store } from './store.ts'
 import { Canvas, type Tool } from './canvas.ts'
+import { createInkBar } from './inkbar.ts'
+import { isInkTool } from './inktools.ts'
 import { starterDoc } from './starter.ts'
 import { savedNow, wireAutosave } from './autosave.ts'
 import { buildDrawPreview } from './preview.ts'
@@ -92,6 +94,10 @@ const ICON = {
   save: icon('<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>'),
   tools: icon('<path d="M4 20l1.2-4.2L16.5 4.5l3 3L8.2 18.8z"/><path d="M14 7l3 3"/>'),
   style: icon('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>'),
+  pen: icon('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>'),
+  highlighter: icon('<path d="M9 11l-5 5v3h5l5-5"/><path d="M9 11l7-7 4 4-7 7z"/><path d="M3 22h9"/>'),
+  eraser: icon('<path d="M7 21l-4-4a2 2 0 0 1 0-3L13 4a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3l-9 9z"/><path d="M8 9l7 7M7 21h14"/>'),
+  lasso: icon('<path d="M8 16.6C5 15.8 3 13.6 3 11c0-4 4-7 9-7s9 3 9 7-4 7-9 7c-.9 0-1.8-.1-2.6-.3"/><circle cx="7" cy="17.5" r="1.8"/><path d="M6.4 19.2C6 20.4 5 21.4 4 22"/>'),
   mark: '<svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><rect x="3" y="3" width="26" height="26" rx="7" fill="currentColor"/><path d="M10 21h5v-10h7" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="10" cy="21" r="2.4" fill="#fff"/><circle cx="22" cy="11" r="2.4" fill="#fff"/></svg>',
 }
 
@@ -220,8 +226,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   let giving = false
 
   let toolButtons: Array<[HTMLButtonElement, (tool: Tool) => boolean]> = []
+  let paintInk = (): void => {}
   const canvas = new Canvas(store, stage, {
-    onTool: (tool) => { for (const [b, on] of toolButtons) b.classList.toggle('on', on(tool)) },
+    onTool: (tool) => { for (const [b, on] of toolButtons) b.classList.toggle('on', on(tool)); paintInk() },
     onCamera: (cam) => {
       pct.textContent = `${Math.round(cam.z * 100)}%`
       if (giving || (given && cam.x === given.x && cam.y === given.y && cam.z === given.z)) return
@@ -236,6 +243,14 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   // a still of the first page in every save; the kernel keeps it out of an
   // encrypted one
   registerPreview((d) => buildDrawPreview(d as unknown as DrawDoc, canvas.measure))
+  // the pen's, highlighter's, eraser's and lasso's bar, over the canvas
+  const inkBar = createInkBar({
+    canvas, icons: { pen: ICON.pen, highlighter: ICON.highlighter, eraser: ICON.eraser, lasso: ICON.lasso },
+    readOnly: () => store.readOnly, load: (k) => lsJson(k, {}), keep: (k, v) => lsSetJson(k, v),
+  })
+  paintInk = inkBar.paint
+  say(() => inkBar.paint())
+  stage.append(inkBar.root)
 
   // ── the bar
   const mark = el('span', 'd-mark')
@@ -263,6 +278,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   const bText = tool(ICON.text, () => t('Text (T)'), { t: 'place', kind: 'text' }, placing('text'))
   const bFrame = tool(ICON.frame, () => t('Frame (F)'), { t: 'place', kind: 'frame' }, placing('frame'))
   const bEdge = tool(ICON.edge, () => t('Connector (C)'), { t: 'edge' }, (x) => x.t === 'edge')
+  // draws with the brush last used; the bar it opens has the other three
+  const bDraw = button(ICON.pen, () => t('Draw (P)'), () => { canvas.setTool({ t: 'ink', brush: inkBar.brush() }); canvas.root.focus() })
+  toolButtons.push([bDraw, isInkTool])
   bSelect.classList.add('on')
 
   const SETS: Array<[NonNullable<(typeof KINDS)[string]['set']>, string]> = [
@@ -344,6 +362,10 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       row(ICON.text, t('Text (T)'), { t: 'place', kind: 'text' }, placing('text'))
       row(ICON.frame, t('Frame (F)'), { t: 'place', kind: 'frame' }, placing('frame'))
       row(ICON.edge, t('Connector (C)'), { t: 'edge' }, (x) => x.t === 'edge')
+      row(ICON.pen, t('Pen (P)'), { t: 'ink', brush: 'pen' }, (x) => x.t === 'ink' && x.brush === 'pen')
+      row(ICON.highlighter, t('Highlighter (M)'), { t: 'ink', brush: 'highlighter' }, (x) => x.t === 'ink' && x.brush === 'highlighter')
+      row(ICON.eraser, t('Eraser (X)'), { t: 'erase' }, (x) => x.t === 'erase')
+      row(ICON.lasso, t('Lasso select (Shift+V)'), { t: 'lasso' }, (x) => x.t === 'lasso')
       toolsMenu.separator()
       toolsMenu.item(t('Redo (⇧⌘Z)'), () => { store.redo(); canvas.root.focus() }, { icon: ICON.redo, off: !store.canRedo })
       toolsMenu.item(t('Outline: the page as a list'), () => { bOutline.click(); toolsMenu.trigger.focus() }, { icon: ICON.outline, selected: !outline.hidden })
@@ -351,7 +373,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   })
   toolsMenu.trigger.innerHTML = ICON.tools
   say(() => menuTip(toolsMenu.trigger, t('Tools')))
-  toolButtons.push([toolsMenu.trigger, (x) => x.t === 'pan' || x.t === 'edge' || (x.t === 'place' && ['sticky', 'text', 'frame'].includes(x.kind))])
+  toolButtons.push([toolsMenu.trigger, (x) => x.t === 'pan' || x.t === 'edge' || isInkTool(x) || (x.t === 'place' && ['sticky', 'text', 'frame'].includes(x.kind))])
 
   const bUndo = button(ICON.undo, () => t('Undo (⌘Z)'), () => { store.undo(); canvas.root.focus() })
   const bRedo = button(ICON.redo, () => t('Redo (⇧⌘Z)'), () => { store.redo(); canvas.root.focus() })
@@ -406,11 +428,11 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   } else {
     bar.append(
       mark, title, el('span', 'd-sep'),
-      bSelect, bPan, shapesMenu.root, bSticky, bText, bFrame, bEdge, toolsMenu.root, el('span', 'd-sep'),
+      bSelect, bPan, shapesMenu.root, bSticky, bText, bFrame, bEdge, bDraw, toolsMenu.root, el('span', 'd-sep'),
       bUndo, bRedo, el('span', 'd-sep'), bOutline,
       el('span', 'd-grow'), status, bSave, more.root,
     )
-    for (const b of [bSelect, bPan, bSticky, bText, bFrame, bEdge, bRedo, bOutline]) b.classList.add('d-wide')
+    for (const b of [bSelect, bPan, bSticky, bText, bFrame, bEdge, bDraw, bRedo, bOutline]) b.classList.add('d-wide')
   }
 
   // ── what floats over the stage
@@ -633,12 +655,13 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     const look = lookOf(first)
     const onlyShapes = (it: Item): boolean => isShape(it)
     const onlyEdges = (it: Item): boolean => isEdge(it)
-    if (shapes.length) {
+    // a stroke is all line: it has no fill to choose
+    if (shapes.some((s) => s.kind !== 'ink')) {
       const stickies = shapes.every((s) => s.kind === 'sticky')
       const fills: Array<[string, string]> = stickies ? STICKY_COLORS.map((c) => [c.fill, c.name]) : FILLS
       style.append(swatches(t('Fill'), fills, lookOf(shapes[0]).fill, false, (v) => canvas.setProps({ fill: v }, onlyShapes)))
     }
-    style.append(swatches(t('Line'), STROKES.filter(([v]) => v !== 'none' || !edges.length), look.stroke, true, (v) => canvas.setProps({ stroke: v, ...(v !== 'none' && look.sw === 0 ? { sw: 1.5 } : {}) })))
+    style.append(swatches(t('Line'), STROKES.filter(([v]) => v !== 'none' || !(edges.length || shapes.some((s) => s.kind === 'ink'))), look.stroke, true, (v) => canvas.setProps({ stroke: v, ...(v !== 'none' && look.sw === 0 ? { sw: 1.5 } : {}) })))
     style.append(select(t('Line style'), [['solid', msg('Solid')], ['dashed', msg('Dashed')], ['dotted', msg('Dotted')]], look.dash, (v) => canvas.setProps({ dash: v === 'solid' ? undefined : v })))
     if (edges.length) {
       const e = edges[0]

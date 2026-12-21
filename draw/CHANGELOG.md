@@ -103,5 +103,16 @@ The first slice: one person, one file, diagrams and a whiteboard.
   draw its connectors differently.
 - **A drawing from a newer version cannot replace the open one.** Replace from
   JSON now refuses it, with a reason. Opened as a file, it can be viewed.
+- **Freehand ink: pen, highlighter, eraser and lasso.** Press `P` (or the
+  Draw button) and draw. A pen's pressure sets the width; with a mouse or a
+  finger, slower strokes are wider. Ends taper, and a tap leaves a dot. `M`
+  is a wide, see-through highlighter. The bar at the side picks the colour
+  and size. `X` is the eraser: drag across strokes to remove them, in one
+  undo step; it never takes a shape. `Shift+V` is the lasso: draw around what
+  you want selected. A stroke is selected by clicking on its line, moves and
+  resizes like a shape, and is in the SVG export and the file's picture.
+  Each stroke is one undo step. While a pen is in use, a finger pans instead
+  of drawing. Connectors are never routed around ink. An older version shows
+  a stroke as a rectangle and keeps it.
 - **Not in this version.** No live collaboration, and no importer but
   draw.io's.

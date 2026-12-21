@@ -28,6 +28,7 @@
 import type { Box, Edge, Page, Pt, Routed, Shape } from './model.ts'
 import { isEdge, shapeBounds, unionBox } from './model.ts'
 import { EDGE, kindOf, lookOf, textBoxOf } from './kinds.ts'
+import { brushOf, inkShapePath } from './ink.ts'
 
 /** The label font. System fonts only: a drawing never fetches a font, and an
  *  exported SVG draws with whatever the reader's machine has. */
@@ -317,13 +318,30 @@ export function shapeMarkup(s0: Shape, measure: Measure): string {
   const s = sane(s0)
   const kind = kindOf(s.kind)
   const look = lookOf(s)
+  if (s.kind === 'ink') return faded(inkMarkup(s, look.stroke, kind.stroke) + labelMarkup(s, measure, safeColor(look.color, kind.color)), look.opacity)
   let d = kind.path(s.w, s.h)
   if (typeof d !== 'string' || !PATH_OK.test(d)) d = `M0 0H${n(s.w)}V${n(s.h)}H0Z`
   let out = `<path d="${d}" fill="${safeColor(look.fill, kind.fill)}" stroke="${safeColor(look.stroke, kind.stroke)}"`
     + ` stroke-width="${n(look.sw)}" stroke-linejoin="round"${dashAttrs(look.dash, look.sw)}/>`
-  const l = labelLayout(s, measure)
-  out += textMarkup(l.lines, l.x, l.y0, l.lineHeight, l.size, l.anchor, look.bold, safeColor(look.color, kind.color))
+  out += labelMarkup(s, measure, safeColor(look.color, kind.color))
   return faded(out, look.opacity)
+}
+
+function labelMarkup(s: Shape, measure: Measure, color: string): string {
+  const l = labelLayout(s, measure)
+  return textMarkup(l.lines, l.x, l.y0, l.lineHeight, l.size, l.anchor, lookOf(s).bold, color)
+}
+
+/** A freehand stroke: one filled outline (ink.ts), in the stroke colour. A
+ *  highlighter is see-through as a whole, so where it crosses itself it is
+ *  not darker. A colour of nothing would make the stroke impossible to find,
+ *  so it is drawn in the default. */
+function inkMarkup(s: Shape, stroke: string, fallback: string): string {
+  let d = inkShapePath(s)
+  if (!PATH_OK.test(d)) d = ''
+  let color = safeColor(stroke, fallback)
+  if (color === 'none' || color === 'transparent') color = fallback
+  return `<path d="${d}" fill="${color}"${brushOf(s) === 'highlighter' ? ' opacity="0.4"' : ''}/>`
 }
 
 // ────────────────────────────────────────────────────────────────── edges

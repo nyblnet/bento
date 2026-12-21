@@ -11,6 +11,21 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Freehand stroke": "フリーハンドの線",
+  "Draw (P)": "描画 (P)",
+  "Pen (P)": "ペン (P)",
+  "Highlighter (M)": "蛍光ペン (M)",
+  "Eraser (X)": "消しゴム (X)",
+  "Lasso select (Shift+V)": "なげなわ選択 (Shift+V)",
+  "Drawing tools": "描画ツール",
+  "Colour": "色",
+  "Size": "サイズ",
+  "Thin": "細い",
+  "Medium": "中",
+  "Thick": "太い",
+  "Extra thick": "極太",
+  "Drag across strokes to erase them.": "線の上をドラッグして消します。",
+  "Draw around what you want to select.": "選択したいものを囲んでください。",
   " (downloads a copy)": " (コピーをダウンロードします)",
   "(no text)": "(テキストなし)",
   "About bento/draw": "bento/draw について",

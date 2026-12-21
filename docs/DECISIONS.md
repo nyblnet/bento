@@ -18677,3 +18677,54 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/draw: freehand ink
+
+Provisional (recommended) until bento/draw's first release, frozen after it.
+
+- **A stroke is one item of kind `'ink'`, an additive kind** (the rules of
+  "adding shape kinds"): no new version, no hull, not in the palette. Its box
+  is the stroke's bounds and its points are ONE flat key,
+  `ink: [x0, y0, p0, x1, y1, p1, ...]`, whole numbers, pressure 0…255. The
+  points are fitted to the box when drawn (inset by the widest half-width,
+  `padOf(sw)`), so x and y may be in any unit: moving or resizing the box
+  moves or scales the stroke, with nothing else to keep in step. `brush:
+  'highlighter'` draws it wide, flat-ended and see-through; absent is a pen.
+  `stroke` and `sw` are its colour and width, as on any shape. One key,
+  written whole, because a stroke is never edited point by point. `pts` stays
+  the connectors' waypoints.
+- **Stored small.** A stroke is quantised to half a screen pixel where it was
+  drawn and simplified by an iterative Ramer–Douglas–Peucker with a fixed
+  tolerance of one unit, which keeps a point when dropping it would change
+  the width there by as much. At most 10,000 points: `parseDoc` cuts a longer
+  list there, rounds, drops points that are not two finite numbers, holds
+  pressure to 0…255 and reports it; the renderer applies the same bounds to a
+  stroke from a peer or a paste.
+- **The outline is format, like a route.** `draw/src/ink.ts` makes it with
+  + − × ÷ and `sqrt` only, round caps from written-out constants, every
+  coordinate in hundredths. Golden hashes hold it in node
+  (`scripts/test-draw-ink.ts`) and in Chromium (section Y). A change to the
+  outline after release redraws saved strokes, so it is a new rule, not an
+  edit.
+- **Ink is never in a connector's way.** Router rule set 2 skips it, as it
+  skips frames and free text: writing over a diagram must not move its lines.
+  An older build sees a rectangle there and routes around it; that build
+  draws the stroke as a rectangle anyway, and keeps every key (tried: the
+  build before ink opened, duplicated, edited and saved a drawing with pen and
+  highlighter strokes, and this build drew them again unchanged).
+- **Keys.** `P` pen, `M` highlighter, `X` eraser, `Shift+V` lasso. `E` stays
+  "next connector" (it was taken), so the eraser is not on `E` as in other
+  whiteboards. The eraser removes ink only, never shapes or connectors, one
+  undo step per drag; the pen's own eraser end erases with any tool.
+- **The lasso takes** a stroke or connector when every point of its line is
+  inside, a frame when its whole box is, any other shape when the middle of
+  its box is. Candidates come from the spatial index. A lasso that took
+  something hands over to Select.
+- **Palm rejection is per tab:** once a pen has touched the canvas, a finger
+  pans with an ink tool in hand and never draws.
+- **The pen's colour and size are the reader's**, kept in the browser
+  (`bento-draw-ink`), like the grid switch. What a stroke looks like is on
+  the stroke.
+
+Guarded by `scripts/test-draw-ink.ts` and section Y of
+`scripts/test-draw-editor-browser.mjs`.
