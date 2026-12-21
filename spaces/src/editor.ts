@@ -1894,6 +1894,9 @@ export class Editor {
       // there is an affordance that promises something nothing can accept.
       const board = v.querySelector('.sp-board')
       if (!board) continue
+      // a board grouped by a FORMULA has no column a card can be dropped in
+      // (render.ts gives them no data-group): there is no value to give it
+      if (!board.querySelector('[data-group]')) continue
 
       const marks = () => {
         for (const n of v.querySelectorAll('.sp-drop, .sp-dropend, .sp-dropbefore')) {
