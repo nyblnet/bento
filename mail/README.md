@@ -83,7 +83,8 @@ Three rules the format is built on:
   back to Drafts (DECISIONS 2026-12-21, "sending is send-now").
 - `src/sendlater.ts`: Send later, offered only when the account's server can
   hold mail (maxDelayedSend > 0); the server holds it (FUTURERELEASE), never
-  the page or the file. `src/scheduled.ts`: the Scheduled sidebar list (what
+  the page or the file; its preset times are `src/latertime.ts` (pure, worked
+  out again when picked). `src/scheduled.ts`: the Scheduled sidebar list (what
   the server holds, with Cancel send), through `src/sidelists.ts`, the hook
   for sidebar lists that are not folders (DECISIONS 2026-12-21, "send later
   is held by the server").

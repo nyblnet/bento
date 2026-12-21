@@ -530,6 +530,26 @@ try {
     }
   }
 
+  // Send later's presets, in the viewer's zone (mail/src/latertime.ts).
+  H('send later: the preset times');
+  {
+    type Preset = { id: string; at: number };
+    let laterPresets: ((now: number, tz: string) => Preset[]) | null = null;
+    try { ({ laterPresets } = await import('../mail/src/latertime.ts') as { laterPresets: (now: number, tz: string) => Preset[] }); } catch { /* not on this build */ }
+    ok(!!laterPresets, 'the preset times are worked out by a pure module (latertime.ts)');
+    if (laterPresets) {
+      const at = (now: string, tz: string) => laterPresets!(Date.parse(now), tz).map((p) => [p.id, new Date(p.at).toISOString()]);
+      eq(at('2026-12-21T14:00:00Z', 'Europe/Berlin'), [['hour', '2026-12-21T15:00:00.000Z'], ['tomorrow', '2026-12-22T07:00:00.000Z'], ['monday', '2026-12-28T07:00:00.000Z']],
+        'a Monday afternoon in Berlin: in an hour, Tuesday 8:00, and next Monday 8:00 (a week on)');
+      eq(at('2026-12-20T20:00:00Z', 'Europe/Berlin'), [['hour', '2026-12-20T21:00:00.000Z'], ['tomorrow', '2026-12-21T07:00:00.000Z']],
+        'on a Sunday, Monday 8:00 is tomorrow 8:00: offered once, not twice');
+      eq(at('2027-03-27T12:00:30Z', 'Europe/Berlin'), [['hour', '2027-03-27T13:01:00.000Z'], ['tomorrow', '2027-03-28T06:00:00.000Z'], ['monday', '2027-03-29T06:00:00.000Z']],
+        'across the spring clock change, 8:00 is still 8:00 on the wall, and an hour rounds up to the minute');
+      eq(at('2026-12-21T06:30:00Z', 'America/New_York'), [['hour', '2026-12-21T07:30:00.000Z'], ['tomorrow', '2026-12-22T13:00:00.000Z'], ['monday', '2026-12-28T13:00:00.000Z']],
+        'the day is the viewer\'s: at 01:30 on a Monday in New York, tomorrow is Tuesday 8:00 there and Monday is a week on');
+    }
+  }
+
   // ───────────────────────────────────────────────────── token and errors
 
   H('token and errors');

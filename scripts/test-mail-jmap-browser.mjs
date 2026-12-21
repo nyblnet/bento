@@ -48,7 +48,8 @@
 //     nor a custom time past it; the Scheduled list shows the message with
 //     its send time; Cancel send cancels the submission (undoStatus
 //     canceled) and the message is back in Drafts; offline, the list says
-//     the server holds them and shows nothing it cannot vouch for.
+//     the server holds them and shows nothing it cannot vouch for; a sheet
+//     left open for hours still schedules In 1 hour an hour from the pick.
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -512,6 +513,33 @@ try {
     ok(true, 'and a sync shows it in Drafts')
     await w.locator('.m-sched .mv-rows-none').waitFor()
     ok(/Nothing is scheduled/.test(await w.locator('.m-sched').textContent()), 'the Scheduled list is empty')
+
+    // a sheet left open for two hours: In 1 hour is an hour from the pick,
+    // never a time already past (which the server would send at once)
+    await w.keyboard.press('c')
+    await w.locator('.mv-compose .m-later-btn').waitFor()
+    await w.keyboard.type('dee@example.org')
+    await w.keyboard.press('Tab'); await w.keyboard.press('Tab')
+    await w.keyboard.type('Left open')
+    await w.keyboard.press('ControlOrMeta+Shift+Enter')
+    await w.locator('.m-later').waitFor()
+    await ff(2 * 3600000)
+    const stalePick = await w.evaluate(() => Date.now())
+    const subStale = S2.submissions.length
+    ok(await w.evaluate(() => document.activeElement?.dataset.preset) === 'hour', 'the sheet opens on In 1 hour')
+    await w.keyboard.press('Enter')
+    await w.locator('.m-sendbar').waitFor()
+    await ff(5100)
+    await w.locator('.m-toast', { hasText: /Scheduled for|Message sent/ }).waitFor()
+    const staleSub = S2.submissions[subStale]
+    ok(!!staleSub && staleSub.sendAt - stalePick >= 3600000 && S2.undoStatus(staleSub) === 'pending',
+      `left open for two hours, In 1 hour is still an hour from the pick and held (${staleSub && new Date(staleSub.sendAt).toISOString()}, picked ${new Date(stalePick).toISOString()})`)
+    if (staleSub && S2.undoStatus(staleSub) === 'pending') {
+      await w.locator('.m-sched-row', { hasText: 'Left open' }).waitFor()
+      await w.locator('.m-sched-row', { hasText: 'Left open' }).locator('.m-sched-cancel').focus()
+      await w.keyboard.press('Enter')
+      await w.locator('.m-sched-row', { hasText: 'Left open' }).waitFor({ state: 'detached' })
+    }
 
     // schedule again, then go offline: nothing is shown that cannot be vouched for
     await w.keyboard.press('c')
