@@ -19,7 +19,7 @@ import type { Shape } from './model.ts'
 import { uid } from './model.ts'
 import {
   ASSETS_WARN, MAX_ASSET_BYTES, MAX_SIDE, REENCODE_OVER, assetKeyOf, assetsWeight, dataUrlBytes, isImageDataUrl,
-  placeSize, putAsset, rowOf, sniff, toDataUrl, type ImageMime,
+  mayMove, placeSize, putAsset, rowOf, sniff, toDataUrl, type ImageMime,
 } from './images.ts'
 import { t } from './i18n.ts'
 
@@ -120,7 +120,10 @@ export async function prepareImage(file: Blob): Promise<Prepared> {
   const scale = Math.min(1, MAX_SIDE / Math.max(nw, nh))
   let out: { mime: ImageMime; bytes: Uint8Array } = { mime, bytes: await bytesOf(src) }
   let w = nw, h = nh
-  if (scale < 1 || out.bytes.length > REENCODE_OVER) {
+  // a moving picture (a GIF, an animated PNG or WebP) would keep only its
+  // first frame: it is re-encoded only when it must be, too long or too heavy
+  const still = !mayMove(out.bytes, mime)
+  if (scale < 1 || (out.bytes.length > REENCODE_OVER && (still || out.bytes.length > MAX_ASSET_BYTES))) {
     w = Math.max(1, Math.round(nw * scale))
     h = Math.max(1, Math.round(nh * scale))
     const c = document.createElement('canvas')
@@ -168,9 +171,12 @@ export interface Inserted { ids: string[]; refused: Refusal[]; scaled: number }
 /**
  * Add pictures centred on a page point, in a row: one undo step for all of
  * them, and they are selected. What could not be added is counted, never
- * dropped silently; `say` is how the person is told.
+ * dropped silently; `say` is how the person is told. Reading takes a while,
+ * so a gesture may have started meanwhile: `settle` ends it (the canvas puts
+ * it back) just before the step, which would otherwise take in its half-done
+ * state.
  */
-export async function insertImages(store: Store, files: Blob[], at: { x: number; y: number }, say: (msg: string) => void): Promise<Inserted> {
+export async function insertImages(store: Store, files: Blob[], at: { x: number; y: number }, say: (msg: string) => void, settle?: () => void): Promise<Inserted> {
   const res: Inserted = { ids: [], refused: [], scaled: 0 }
   if (store.readOnly) return res
   const ready: Array<Extract<Prepared, { ok: true }>> = []
@@ -182,6 +188,7 @@ export async function insertImages(store: Store, files: Blob[], at: { x: number;
   }
   if (ready.length && !store.readOnly) {
     const boxes = rowOf(ready.map((p) => placeSize(p.w, p.h)), at.x, at.y)
+    settle?.()
     const page = store.page
     store.change(() => {
       ready.forEach((p, i) => {

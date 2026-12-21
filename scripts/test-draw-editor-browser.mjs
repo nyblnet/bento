@@ -79,6 +79,10 @@
 //      none. Saved and opened again every picture is drawn and decodes; the
 //      save dropped what nothing names, and kept what undo could bring back.
 //      Hostile pictures in a file make no image, href, handler or request.
+//      A clip brings only the pictures its items show. A picture that lands
+//      mid-drag puts the drag back first, so its step holds only the picture;
+//      a turned picture's caption is hit where it is drawn; an animated PNG
+//      over 1 MB is kept byte for byte, still moving.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -140,11 +144,14 @@
 //      keep the SVG markup instead of the PNG drawn from it. In canvas.ts,
 //      drop the lockAspect call. In main.ts, take the clip's assets without
 //      adoptAssets' hash check; skip dropUnusedPictures in file(). In svg.ts,
-//      write the href without safeImageHref.
+//      write the href without safeImageHref; adopt every asset of a clip
+//      (no `wanted`); leave out the `settle` (canvas.cancelDrag) passed to
+//      insertImages. In canvas.ts, index a picture's caption below it,
+//      unturned. In imagein.ts, re-encode a moving picture over 1 MB.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { constants, deflateRawSync } from 'node:zlib'
+import { constants, crc32, deflateRawSync, deflateSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -215,6 +222,24 @@ const drag = async (p, from, to, steps = 6) => {
   for (let i = 1; i <= steps; i++) await p.mouse.move(from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps)
   await p.mouse.up()
   await frames(p)
+}
+/** An animated PNG of noise, `frames` frames of w x h: it does not compress, and only an acTL chunk says it moves. */
+function apngOf(w, h, frames) {
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length)
+    const td = Buffer.concat([Buffer.from(type, 'latin1'), data])
+    const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td) >>> 0)
+    return Buffer.concat([len, td, crc])
+  }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2
+  const actl = Buffer.alloc(8); actl.writeUInt32BE(frames, 0)
+  let seq = 0, x = 2463534242
+  const fctl = () => { const b = Buffer.alloc(26); b.writeUInt32BE(seq++, 0); b.writeUInt32BE(w, 4); b.writeUInt32BE(h, 8); b.writeUInt16BE(1, 20); b.writeUInt16BE(4, 22); return b }
+  const pixels = () => { const raw = Buffer.alloc((w * 3 + 1) * h); for (let i = 0; i < raw.length; i++) { if (i % (w * 3 + 1) === 0) continue; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; raw[i] = x & 255 } return deflateSync(raw) }
+  const out = [Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('acTL', actl), chunk('fcTL', fctl()), chunk('IDAT', pixels())]
+  for (let f = 1; f < frames; f++) { out.push(chunk('fcTL', fctl())); const s = Buffer.alloc(4); s.writeUInt32BE(seq++); out.push(chunk('fdAT', Buffer.concat([s, pixels()]))) }
+  out.push(chunk('IEND', Buffer.alloc(0)))
+  return Buffer.concat(out)
 }
 const blockOf = (html) => /<script type="application\/bento\+json" id="bento-doc">([\s\S]*?)<\/script>/.exec(html)?.[1] ?? null
 /** Start a section; false when this engine does not run it, which is said. */
@@ -1983,11 +2008,15 @@ try {
     const clip = await p.evaluate(() => window.bento.canvas.copyText())
     const other = await fresh()
     await other.p.evaluate(() => { window.__made = [] })
-    await paste(other.p, [], clip)
+    // with a genuine picture added to the clip that none of its items shows
+    const stuffed = JSON.parse(clip)
+    stuffed.assets[b.key] = await p.evaluate((k) => window.bento.doc.assets[k], b.key)
+    await paste(other.p, [], JSON.stringify(stuffed))
     await until(other.p, 1)
     const op = (await pictures(other.p))[0]
     const got = await shown(other.p, op.id)
     ok(op.src === a.key && (await assets(other.p)).includes(a.key) && got?.image && /^blob:/.test(got.href), 'copied and pasted into another drawing, a picture brings its bytes, and is drawn there')
+    ok(JSON.stringify(await assets(other.p)) === JSON.stringify([a.key]), 'and only the pictures its items show: one the clip carries but nothing shows is not taken')
     const forged = JSON.parse(clip)
     forged.assets = { [a.key]: await p.evaluate((k) => window.bento.doc.assets[k], b.key) }
     const o2 = await fresh()
@@ -2058,6 +2087,61 @@ try {
     const exp = await p.evaluate(() => window.bento.exportSvg())
     ok(bad === 8 && scan.nodes === 8 && scan.images === 0 && scan.hrefs === 0 && scan.handlers === 0 && scan.foreign.length === 0 && scan.pwned === undefined && !/<image|javascript:|text\/html|svg\+xml|example\.com/.test(exp),
       `8 hostile pictures (javascript:, http:, a quote, SVG, HTML, an address and a broken PNG as assets) draw empty frames: no image, href, handler or script, here or in the export (${JSON.stringify(scan)})`)
+
+    // a picture that lands while a shape is being dragged: the drag is put back first, so the
+    // picture's step holds only the picture, Escape leaves the shape where it was, and redo never moves it
+    await p.evaluate(() => {
+      const S = window.bento.store
+      S.change(() => { S.page.shapes.length = 0; S.page.shapes.push({ id: 'held', kind: 'rect', x: 0, y: 0, w: 100, h: 60 }) })
+      window.bento.canvas.setCamera({ x: -720, y: -450, z: 1 })
+      window.bento.select([])
+    })
+    await frames(p)
+    const grip = await toClient(p, { x: 50, y: 30 })
+    await p.mouse.move(grip.x, grip.y)
+    await p.mouse.down()
+    for (let k = 1; k <= 5; k++) await p.mouse.move(grip.x + 40 * k, grip.y + 20 * k)
+    const midway = await item(p, 'held')
+    const late = await make(40, 40, 11)
+    await p.evaluate((i) => window.bento.addPictures([window.__made[i]], { x: 500, y: 500 }), late.i)
+    await p.keyboard.press('Escape')
+    await p.mouse.up()
+    await frames(p)
+    const held = await item(p, 'held')
+    await p.evaluate(() => window.bento.store.undo())
+    const heldUndone = await item(p, 'held')
+    const gone = (await pictures()).length
+    await p.evaluate(() => window.bento.store.redo())
+    await frames(p)
+    const heldRedone = await item(p, 'held')
+    ok(midway.x === 200 && held.x === 0 && held.y === 0 && heldUndone.x === 0 && gone === 0 && heldRedone.x === 0 && heldRedone.y === 0 && (await pictures()).length === 1,
+      `a picture that lands mid-drag puts the drag back first: its step holds only the picture (dragged to ${midway.x}, then ${held.x}, undone ${heldUndone.x}, redone ${heldRedone.x})`)
+
+    // a turned picture's caption is found where it is drawn: a click on it selects the picture
+    const capId = await p.evaluate(() => {
+      const S = window.bento.store
+      const s = S.page.shapes.find((x) => x.kind === 'image')
+      S.change(() => { S.page.shapes = S.page.shapes.filter((x) => x === s); Object.assign(s, { x: -150, y: -50, w: 300, h: 100, rot: 180, text: 'A caption that is clicked' }) })
+      window.bento.select([])
+      return s.id
+    })
+    await frames(p)
+    const capAt = await p.evaluate(() => { const r = document.querySelector('.d-world text').getBoundingClientRect(); return { x: r.x + r.width * 0.2, y: r.y + r.height / 2, top: r.y } })
+    const picTop = (await shown(p, capId)).box.y
+    await p.mouse.click(capAt.x, capAt.y)
+    await frames(p)
+    ok(capAt.top < picTop && JSON.stringify(await p.evaluate(() => [...window.bento.store.selection])) === JSON.stringify([capId]),
+      'a click on the caption of a picture turned upside down (drawn above it) selects the picture')
+
+    // a moving picture over 1 MB is kept as it came: drawn onto a canvas it would keep one frame
+    const apng = apngOf(600, 600, 2)
+    const moving = await p.evaluate(async (b64) => {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+      const [id] = await window.bento.addPictures([new File([bytes], 'moving.png', { type: 'image/png' })], { x: 0, y: 400 })
+      const s = window.bento.store.page.shapes.find((x) => x.id === id)
+      return { kept: window.bento.doc.assets[s.src] === 'data:image/png;base64,' + b64, w: s.w, h: s.h }
+    }, apng.toString('base64'))
+    ok(apng.length > 1024 * 1024 && moving.kept && moving.w === 600 && moving.h === 600, `an animated PNG of ${Math.round(apng.length / 1024)} KB is kept byte for byte, still moving (${JSON.stringify(moving)})`)
 
     ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
     await ctx.close()

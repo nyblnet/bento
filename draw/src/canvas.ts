@@ -42,7 +42,7 @@ import { Grid } from './spatial.ts'
 import { FONT, LINE_HEIGHT, edgeMarkup, itemsBounds, labelLayout, pageSvg, shapeMarkup, type Measure } from './svg.ts'
 import { t } from './i18n.ts'
 import { AssetUrls } from './imagein.ts'
-import { assetRefs, lockAspect } from './images.ts'
+import { assetRefs, captionBounds, lockAspect } from './images.ts'
 
 export type Tool = { t: 'select' } | { t: 'pan' } | { t: 'place'; kind: string } | { t: 'edge' }
 
@@ -341,9 +341,15 @@ export class Canvas {
     }
     const b = grow(shapeBounds(it), 4 + lookOf(it).sw)
     if (it.kind === 'frame') return { x: b.x, y: b.y - 26, w: b.w, h: b.h + 26 }
-    // a picture's caption hangs below it
-    if (it.kind === 'image' && it.text) return { x: b.x, y: b.y, w: b.w, h: b.h + 30 + (it.text.split('\n').length - 1) * 20 }
+    // a picture's caption hangs below it, and turns with it
+    if (it.kind === 'image' && it.text) return unionBox([b, grow(captionBounds(it, this.captionDepth(it)), 4)])!
     return b
+  }
+
+  /** How far under a picture its caption reaches: every line, wrapped ones too. */
+  private captionDepth(s: Shape): number {
+    const l = labelLayout(s, this.measure)
+    return Math.max(0, l.y0 - s.h) + l.lines.length * l.lineHeight
   }
 
   /** Start again from the model: a page switch, an undo of the page list, a
@@ -545,7 +551,7 @@ export class Canvas {
       return inside && !deep
     }
     // a picture is hit anywhere on it, and on its caption
-    if (s.kind === 'image' && s.text && x >= 0 && x <= s.w && y > s.h && y <= s.h + 30) return true
+    if (s.kind === 'image' && s.text && x >= 0 && x <= s.w && y > s.h && y <= s.h + this.captionDepth(s)) return true
     if (x < -tol || x > s.w + tol || y < -tol || y > s.h + tol) return false
     if (s.kind === 'image') return true
     const look = lookOf(s)

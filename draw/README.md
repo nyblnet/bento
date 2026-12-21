@@ -182,7 +182,9 @@ hostile, so its first bytes, not its name or type, say what it is.
   `doc.assets`, keyed by `sha256-` and the hex SHA-256 of the bytes kept. A
   picture longer than 2,048 px is made smaller; one over 1 MB is re-encoded
   when that makes it smaller (a lossless one stays PNG while that is under
-  2 MB). One still over 8 MB is refused. Past 25 MB of pictures in a drawing,
+  2 MB). A picture that may move (any GIF, an animated PNG or WebP) is
+  re-encoded only when it must be, since a canvas keeps its first frame.
+  One still over 8 MB is refused. Past 25 MB of pictures in a drawing,
   the person is told the file is getting heavy.
 - **SVG is never kept.** It is parsed inert, cleaned by the kernel's
   sanitizer (`kernel/src/svgsafe.ts`, strictest policy), drawn through an

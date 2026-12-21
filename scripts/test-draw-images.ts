@@ -23,17 +23,24 @@
 //   5. PRUNING. A save drops only `sha256-` keys that neither the drawing nor
 //      undo or redo names, wherever in an item the name is.
 //   6. GEOMETRY. A resize keeps a picture's proportions from every handle,
-//      and new pictures are placed in a row around a point.
+//      and new pictures are placed in a row around a point; a caption's band
+//      turns with its picture.
+//   Also: a moving picture (GIF, animated PNG or WebP) is told from a still
+//   one, and a clip of any number of pictures brings exactly those its items
+//   name.
 //
 // Mutations, each turns this rig red: drop the sniff() comparison from
 // isImageDataUrl; let ASSET_KEY accept any string; skip the hash check in
 // adoptAssets; write the href without safeImageHref; prune without `keep`;
-// make lockAspect return the free box.
+// make lockAspect return the free box; have mayMove answer false; let
+// adoptAssets ignore `wanted`, or cap how many it looks at; leave the
+// rotation out of captionBounds.
 
 import { createHash, randomBytes } from 'node:crypto'
+import { crc32, deflateSync } from 'node:zlib'
 import {
-  ASSET_KEY, MAX_ASSET_BYTES, adoptAssets, assetKeyOf, assetRefs, assetsWeight, dataUrlBytes, fromBase64, isImageDataUrl,
-  keysIn, lockAspect, placeSize, pruneAssets, putAsset, rowOf, sha256, sniff, toBase64, toDataUrl,
+  ASSET_KEY, MAX_ASSET_BYTES, adoptAssets, assetKeyOf, assetRefs, assetsWeight, captionBounds, dataUrlBytes, fromBase64, isImageDataUrl,
+  keysIn, lockAspect, mayMove, placeSize, pruneAssets, putAsset, rowOf, sha256, sniff, toBase64, toDataUrl,
 } from '../draw/src/images.ts'
 import { parseDoc, type DrawDoc, type Shape } from '../draw/src/model.ts'
 import { estimate, pageSvg, safeImageHref, shapeMarkup } from '../draw/src/svg.ts'
@@ -51,6 +58,19 @@ const head = (b: number[]): Uint8Array => { const u = new Uint8Array(48); u.set(
 const JPG = head([0xff, 0xd8, 0xff, 0xe0])
 const GIF = head([0x47, 0x49, 0x46, 0x38, 0x39, 0x61])
 const WEBP = head([0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4, 0x57, 0x45, 0x42, 0x50])
+/** A PNG with `frames` animation frames (an acTL chunk before IDAT), or a still one for 0. */
+function apngOf(frames: number): Uint8Array {
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length)
+    const td = Buffer.concat([Buffer.from(type, 'latin1'), data])
+    const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td) >>> 0)
+    return Buffer.concat([len, td, crc])
+  }
+  const ihdr = Buffer.from([0, 0, 0, 1, 0, 0, 0, 1, 8, 0, 0, 0, 0])
+  const actl = Buffer.alloc(8); actl.writeUInt32BE(frames)
+  return new Uint8Array(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr),
+    ...(frames ? [chunk('acTL', actl)] : []), chunk('IDAT', deflateSync(Buffer.from([0, 0]))), chunk('IEND', Buffer.alloc(0))]))
+}
 const nodeKey = (b: Uint8Array): string => `sha256-${createHash('sha256').update(b).digest('hex')}`
 
 H('1. what may be drawn')
@@ -58,6 +78,13 @@ H('1. what may be drawn')
   ok(isImageDataUrl(png), 'a PNG data: URL may be drawn')
   ok(isImageDataUrl(toDataUrl('image/jpeg', JPG)) && isImageDataUrl(toDataUrl('image/gif', GIF)) && isImageDataUrl(toDataUrl('image/webp', WEBP)), 'so may JPEG, GIF and WebP whose bytes are those')
   ok(sniff(pngBytes) === 'image/png' && sniff(JPG) === 'image/jpeg' && sniff(GIF) === 'image/gif' && sniff(WEBP) === 'image/webp' && sniff(new Uint8Array(8)) === null, 'the first bytes say the format')
+  // a moving picture is not flattened to its first frame to be made smaller
+  const apng = apngOf(2)
+  const vp8x = (flags: number) => { const b = head([0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x58, 10, 0, 0, 0, flags]); return b }
+  ok(mayMove(apng, 'image/png') && !mayMove(apngOf(0), 'image/png') && !mayMove(pngBytes, 'image/png') && mayMove(GIF, 'image/gif')
+    && mayMove(vp8x(0x02), 'image/webp') && !mayMove(vp8x(0x10), 'image/webp') && !mayMove(WEBP, 'image/webp') && !mayMove(JPG, 'image/jpeg')
+    && !mayMove(pngBytes.slice(0, 20), 'image/png'),
+    'an animated PNG, an animated WebP and any GIF may move; a still PNG, WebP or JPEG, and a cut-off file, do not')
   const svg = `data:image/svg+xml;base64,${toBase64(new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>'))}`
   const refused: Array<[string, unknown]> = [
     ['an SVG', svg],
@@ -120,6 +147,16 @@ H('2. the key is the content')
   ok(n === 1 && target.assets![jk] === jpg && target.assets![k] === png && !(nodeKey(WEBP) in target.assets!) && Object.keys(target.assets!).length === 2,
     `a pasted picture is taken only when its bytes hash to its key, and never replaces one kept (${n} taken)`)
   ok(await adoptAssets(target, 'x') === 0 && await adoptAssets(target, [png]) === 0 && await adoptAssets(target, null) === 0, 'anything but a map adds nothing')
+
+  // a copy of many pictures loses none of them; a clip brings only what its items show
+  const many: Record<string, string> = {}
+  for (let i = 0; i < 100; i++) { const b = new Uint8Array(JPG); b[40] = i; many[nodeKey(b)] = toDataUrl('image/jpeg', b) }
+  const wantAll = new Set(Object.keys(many))
+  const into: { assets?: Record<string, string> } = {}
+  ok(await adoptAssets(into, many, wantAll) === 100 && Object.keys(into.assets!).length === 100, `a paste of 100 pictures takes all 100 (${Object.keys(into.assets ?? {}).length})`)
+  const only: { assets?: Record<string, string> } = {}
+  const named = new Set(Object.keys(many).slice(0, 3))
+  ok(await adoptAssets(only, many, named) === 3 && Object.keys(only.assets!).every((k) => named.has(k)), 'with the keys its items name, a clip brings only those pictures')
 }
 
 const KEY = nodeKey(pngBytes)
@@ -247,6 +284,10 @@ H('6. geometry')
   ok(w.x1 - w.x0 >= 8 && w.y1 - w.y0 >= 8 && w.x1 === 300, 'a picture never shrinks under the least size')
   ok(JSON.stringify(placeSize(4000, 2000)) === '{"w":640,"h":320}' && JSON.stringify(placeSize(100, 50)) === '{"w":100,"h":50}' && JSON.stringify(placeSize(0, NaN)) === '{"w":320,"h":240}' && placeSize(3000, 2).h === 8,
     'a new picture is placed at its size, its longest side at most 640, never under 8')
+  // the caption band, turned with its picture: under it upright, over it upside down, left of it a quarter turn on
+  const cb = (rot: number) => { const b = captionBounds({ x: 0, y: 0, w: 200, h: 100, rot }, 30); return [b.x, b.y, b.w, b.h].map((v) => Math.round(v)) }
+  ok(JSON.stringify(cb(0)) === '[0,100,200,30]' && JSON.stringify(cb(180)) === '[0,-30,200,30]' && JSON.stringify(cb(90)) === '[20,-50,30,200]',
+    `a caption is found where it is drawn, turned with its picture (${JSON.stringify([cb(0), cb(180), cb(90)])})`)
   const row = rowOf([{ w: 100, h: 50 }, { w: 200, h: 100 }], 0, 0, 20)
   ok(JSON.stringify(row) === '[{"x":-160,"y":-25,"w":100,"h":50},{"x":-40,"y":-50,"w":200,"h":100}]', `several pictures are a row centred on the point (${JSON.stringify(row)})`)
 }

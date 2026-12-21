@@ -108,7 +108,8 @@ The first slice: one person, one file, diagrams and a whiteboard.
   JPEG, WebP and GIF are kept inside the file; an SVG is cleaned and kept as
   a PNG drawn from it, so nothing in it can run. A picture longer than
   2,048 px is made smaller, and you are told; one too large even then is
-  refused. The same picture added twice is kept once. Resizing keeps a
+  refused. An animated GIF, PNG or WebP keeps moving: it is never
+  re-encoded only to be smaller. The same picture added twice is kept once. Resizing keeps a
   picture's proportions, and Shift frees them, cropping it. Double-click to
   give it a caption. Pictures travel with a copy into another drawing, are
   in the SVG export, and are shown as empty frames in the still for file

@@ -64,6 +64,26 @@ export function sniff(b: Uint8Array): ImageMime | null {
 }
 
 /**
+ * May these bytes move? An animated PNG (an `acTL` chunk before the first
+ * `IDAT`), an animated WebP (the VP8X animation flag), and any GIF (one is
+ * not opened to count its frames). Drawing one onto a canvas keeps only its
+ * first frame, so a moving picture is not re-encoded just to be smaller.
+ */
+export function mayMove(b: Uint8Array, mime: ImageMime): boolean {
+  if (mime === 'image/gif') return true
+  if (mime === 'image/webp') return b.length > 20 && b[12] === 0x56 && b[13] === 0x50 && b[14] === 0x38 && b[15] === 0x58 && (b[20] & 0x02) !== 0
+  if (mime !== 'image/png') return false
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength)
+  for (let at = 8; at + 8 <= b.length;) {
+    const type = String.fromCharCode(b[at + 4], b[at + 5], b[at + 6], b[at + 7])
+    if (type === 'acTL') return true
+    if (type === 'IDAT' || type === 'IEND') return false
+    at += 12 + dv.getUint32(at)
+  }
+  return false
+}
+
+/**
  * A data: URL that may be drawn: a raster type on the list, base64 and
  * nothing else (no parameters, no whitespace, no percent-encoding), padded
  * correctly, under the cap, and its bytes really are that type. Everything
@@ -179,12 +199,16 @@ const isAssets = (v: unknown): v is Assets => !!v && typeof v === 'object' && !A
  * Take pictures that arrive with a paste of another drawing's items. Each one
  * is taken only when it may be drawn and its bytes hash to its key, so a
  * paste can never put other bytes under a key this drawing uses; one already
- * here is never replaced. Returns how many were added.
+ * here is never replaced. With `wanted` (the keys the pasted items name),
+ * only those are looked at, however many there are: a clip cannot bring
+ * pictures nothing in it shows, and a copy of many pictures loses none.
+ * Returns how many were added.
  */
-export async function adoptAssets(doc: WithAssets, incoming: unknown, cap = 64): Promise<number> {
+export async function adoptAssets(doc: WithAssets, incoming: unknown, wanted?: ReadonlySet<string>): Promise<number> {
   if (!isAssets(incoming)) return 0
   let n = 0
-  for (const [key, url] of Object.entries(incoming).slice(0, cap)) {
+  for (const [key, url] of Object.entries(incoming)) {
+    if (wanted && !wanted.has(key)) continue
     if (!ASSET_KEY.test(key) || (isAssets(doc.assets) && Object.hasOwn(doc.assets, key))) continue
     const got = dataUrlBytes(url)
     if (!got || await assetKeyOf(got.bytes) !== key) continue
@@ -267,6 +291,24 @@ export function placeSize(w: number, h: number, side = PLACE_SIDE): Size {
   if (!(w > 0) || !(h > 0)) return { w: 320, h: 240 }
   const k = Math.min(1, side / Math.max(w, h))
   return { w: Math.max(8, Math.round(w * k)), h: Math.max(8, Math.round(h * k)) }
+}
+
+/**
+ * Where a picture's caption may paint, in page coordinates: the band `depth`
+ * deep under the picture, in its own coordinates, turned with it. The canvas
+ * indexes it so the caption of a turned picture is found where it is drawn.
+ */
+export function captionBounds(s: { x: number; y: number; w: number; h: number; rot?: number }, depth: number): { x: number; y: number; w: number; h: number } {
+  const r = ((s.rot ?? 0) * Math.PI) / 180
+  const c = Math.cos(r), n = Math.sin(r)
+  const cx = s.w / 2, cy = s.h / 2
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+  for (const [u, v] of [[0, s.h], [s.w, s.h], [0, s.h + depth], [s.w, s.h + depth]]) {
+    const x = s.x + cx + (u - cx) * c - (v - cy) * n
+    const y = s.y + cy + (u - cx) * n + (v - cy) * c
+    x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y)
+  }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
 }
 
 /** Boxes for pictures placed in a row centred on (cx, cy), `gap` apart. */

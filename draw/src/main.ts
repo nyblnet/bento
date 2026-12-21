@@ -37,7 +37,7 @@ import { savedNow, wireAutosave } from './autosave.ts'
 import { buildDrawPreview } from './preview.ts'
 import { ImportError, readDrawio, type Imported, type Lost } from './io/drawio.ts'
 import { insertImages, isPictureFile } from './imagein.ts'
-import { adoptAssets, keysIn, pruneAssets } from './images.ts'
+import { adoptAssets, assetRefs, keysIn, pruneAssets } from './images.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -855,7 +855,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   async function addPictures(files: Blob[], at?: { x: number; y: number }): Promise<string[]> {
     if (store.readOnly || !files.length) return []
     const v = canvas.viewBox()
-    const got = await insertImages(store, files, at ?? { x: v.x + v.w / 2, y: v.y + v.h / 2 }, toast)
+    const got = await insertImages(store, files, at ?? { x: v.x + v.w / 2, y: v.y + v.h / 2 }, toast, () => canvas.cancelDrag())
     if (got.ids.length) canvas.root.focus({ preventScroll: true })
     return got.ids
   }
@@ -1109,10 +1109,12 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     if (!text) return
     e.preventDefault()
     if (!ours || !text.includes('"assets"')) { canvas.pasteText(text); return }
-    // another drawing's pictures come along, each one checked against its key
-    let assets: unknown
-    try { assets = (JSON.parse(text) as { assets?: unknown }).assets } catch { /* pasted as it is */ }
-    void adoptAssets(store.doc, assets).then(() => canvas.pasteText(text), () => canvas.pasteText(text))
+    // another drawing's pictures come along, each one checked against its key;
+    // a gesture begun while they were checked is put back first
+    let assets: unknown, wanted: Set<string> | undefined
+    try { const clip = JSON.parse(text) as { assets?: unknown; items?: unknown }; assets = clip.assets; wanted = assetRefs(clip.items) } catch { /* pasted as it is */ }
+    const go = (): void => { canvas.cancelDrag(); canvas.pasteText(text) }
+    void adoptAssets(store.doc, assets, wanted).then(go, go)
   })
   // Leaving with unsaved work should cost a prompt: a drawing that edits
   // itself has no server-side copy to fall back on.
