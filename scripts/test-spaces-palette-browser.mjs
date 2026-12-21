@@ -23,6 +23,7 @@
 //   6. In reading view, an editing command is listed dimmed with its reason
 //      (aria-disabled) and ⏎ on it changes nothing; a reading command (Go to
 //      page…) still runs, through its second step, and lands on the page.
+//      Move page to… › Top level re-homes a page and one ⌘Z puts it back.
 //   7. The ? sheet links to it; dark mode toggles from it; at phone width the
 //      card fits the column with 44px rows and no sideways scroll.
 //   8. No runtime errors anywhere along the way.
@@ -276,6 +277,30 @@ async function run() {
   ok(await page.evaluate((id) => location.hash.includes(id), target.id), `⏎ goes to “${target.title}”`)
   await page.locator('.sp-readtoggle').first().click()
   await page.waitForFunction(() => !document.querySelector('.sp-app.sp-reading'))
+
+  // a second step that edits: Move page to… › Top level, as one undo step
+  const child = await page.evaluate(() => {
+    const p = window.bento.doc.pages.find((x) => x.parent && !x.archived && x.title.length > 3)
+    return p ? { id: p.id, title: p.title, parent: p.parent } : null
+  })
+  const parentOf = () => page.evaluate((id) => window.bento.doc.pages.find((x) => x.id === id)?.parent ?? null, child.id)
+  await page.evaluate((id) => { location.hash = '#p/' + id }, child.id)
+  await page.waitForFunction((t) => document.querySelector('[data-page-title]')?.textContent === t, child.title)
+  await page.locator('[data-page-title]').click()
+  await page.keyboard.press('ControlOrMeta+Shift+KeyP')
+  await page.waitForSelector('.sp-pal-card')
+  await page.keyboard.type('move page')
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => document.querySelector('.sp-pal-step')?.textContent === 'Move page to…')
+  p = await palette()
+  ok(!p.rows.some((r) => r.text.endsWith(child.title)), 'Move page to… does not offer the page itself')
+  await page.keyboard.type('top level')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.sp-pal-card', { state: 'detached' })
+  ok(await parentOf() === null, `“${child.title}” moved to the top level`)
+  await page.locator('[data-page-title]').click()
+  await page.keyboard.press('ControlOrMeta+z')
+  ok(await parentOf() === child.parent, 'one ⌘Z puts it back under its parent')
 
   // ---- 7b. the ? sheet links to it
   await page.locator('.sp-help').first().click()

@@ -156,7 +156,20 @@ function open(e: EditorHost, o: { query?: string; pick?: PickOpts }): void {
     span.append(kbd, ' ' + what)
     foot.append(span)
   }
-  body.append(input, list, status, foot)
+  // the input's row: in a second step, the command it belongs to sits before
+  // the query, so "tr" is plainly a page to move TO rather than a command
+  const head = document.createElement('div')
+  head.className = 'sp-pal-head'
+  if (pick?.title) {
+    const step = document.createElement('span')
+    step.className = 'sp-pal-step'
+    step.textContent = pick.title
+    step.id = `${id}-step`
+    head.append(step)
+    input.setAttribute('aria-describedby', step.id)
+  }
+  head.append(input)
+  body.append(head, list, status, foot)
 
   const d = createDialog({
     label: t('Command palette'), content: body,

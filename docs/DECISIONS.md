@@ -18677,3 +18677,23 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/spaces: one command registry; the palette is ⇧⌘P and `>` in ⌘K
+
+- **One list.** `spaces/src/commands.ts` declares every command spaces offers — id, label, section, icon,
+  shortcut, `edits` (off when read-only, in reading view or sealed), `enabled`, `run` — and the palette
+  (`spaces/src/palette.ts`) reads it. A new command, from any branch, is added THERE, not only as a menu row, or
+  the palette silently lacks it. Context menus, a rebindable key map and the `?` sheet are meant to read the same
+  list later; until then the existing rows stay where they are and the registry calls the same functions
+  (doccmds.ts exports its row functions for this).
+- **Labels are `label: (t) => t('<English>')`.** Called with t() they paint in the reader's language; called with
+  the identity they give the catalogue key, which the fuzzy match also tries. Written as a literal t() call so
+  `build-spaces-i18n.mjs` sweeps it — a bare string label would ship untranslated, as the block specs once did.
+  `scripts/test-spaces-commands.ts` holds every label, section and off-reason to every catalogue.
+- **Ids are stable** (`section:name`): the reader's recently-used list stores them.
+- **Recently used is reader-local**: localStorage `bento-sp-recent-commands` through the kernel's guarded
+  accessors, never the document (PLATFORM §8's rule for viewer state).
+- **`>` at the start of ⌘K's query is the palette**, as in VS Code; deleting it returns to page search. So ⌘K can no
+  longer search for text that begins with `>`.
+- **Off is shown, not hidden, once you ask.** An empty query lists only what runs; a query also lists matching
+  commands that are off, dimmed with the reason, and ⏎ on one does nothing.

@@ -80,6 +80,8 @@ export interface PickItem {
 }
 
 export interface PickOpts {
+  /** the command this step belongs to, shown before the query */
+  title?: string
   placeholder: string
   items: PickItem[]
   onPick: (id: string) => void
@@ -379,6 +381,7 @@ export function allCommands(): Command[] {
       run: (h) => {
         const id = h.store.pageId
         h.pick({
+          title: h.t('Move page to…'),
           placeholder: h.t('Find a page…'),
           items: [{ id: '', label: h.t('Top level'), icon: 'panelLeft' }, ...pageItems(h, subtreeOf(h.store.doc, id))],
           onPick: (to) => { h.reparentPage(id, to); h.repaint() },
@@ -456,7 +459,7 @@ export function allCommands(): Command[] {
 
   out.push(
     { id: 'go:page', section: 'Go', icon: 'page', label: (t) => t('Go to page…'), keywords: ['open', 'switch'],
-      run: (h) => h.pick({ placeholder: h.t('Find a page…'), items: pageItems(h), onPick: (id) => h.goToPage(id) }) },
+      run: (h) => h.pick({ title: h.t('Go to page…'), placeholder: h.t('Find a page…'), items: pageItems(h), onPick: (id) => h.goToPage(id) }) },
     { id: 'go:search', section: 'Go', icon: 'search', label: (t) => t('Search all pages'), keys: ['mod', 'K'],
       run: (h) => h.openSearch() },
     { id: 'go:back', section: 'Go', icon: 'chevronLeft', label: (t) => t('Back'), keywords: ['history'],
@@ -491,6 +494,7 @@ export function allCommands(): Command[] {
       run: (h) => h.openAbout() },
     { id: 'help:language', section: 'Help', icon: 'globe', label: (t) => t('Language'), keywords: ['locale', 'translate'],
       run: (h) => h.pick({
+        title: h.t('Language'),
         placeholder: h.t('Language'),
         items: h.languages().map((l) => ({ id: l.code, label: l.label, icon: 'globe' as const })),
         onPick: (code) => h.chooseLanguage(code),

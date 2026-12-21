@@ -19,15 +19,29 @@
 }
 .bkd-overlay.sp-pal-overlay { padding-top: 14vh; }
 .sp-pal { display: flex; flex-direction: column; min-height: 0; }
+.sp-pal-head { display: flex; align-items: center; border-bottom: 1px solid var(--line); }
+/* a second step's command, before the query: a quiet chip, slides' tag shape */
+.sp-pal-step {
+  flex: none;
+  margin-inline-start: 12px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+  background: var(--chrome-2);
+  white-space: nowrap;
+}
 .sp-pal-input {
   font: 15px system-ui, sans-serif;
   padding: 14px 16px;
   border: 0;
-  border-bottom: 1px solid var(--line);
   border-radius: 0;
   background: var(--surface);
   color: var(--ink);
   outline: none;
+  flex: 1 1 auto;
+  min-width: 0;
   width: 100%;
   height: auto;
   box-sizing: border-box;
