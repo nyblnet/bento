@@ -1928,6 +1928,17 @@ try {
     const rowsMarked = marked.split('|')
     ok(rowsMarked.length === unmarked.split('|').length && rowsMarked.every((m) => m === "After closing (by the respondent's clock, which may be wrong)"),
       `closed in 2020: every response (all sent today) is marked after closing, saying the clock is the respondent's (${rowsMarked.length} rows: ${rowsMarked[0]})`)
+    // the Individual view (bento/form results) makes the same claim for the one response it shows
+    await owner.locator('.fm-res-tab', { hasText: 'Individual' }).click()
+    const oneLate = await owner.evaluate(() => document.querySelector('.fm-res-one .fm-res-late')?.textContent ?? '')
+    ok(oneLate === "After closing (by the respondent's clock, which may be wrong)",
+      `the Individual view marks the response it shows as after closing, the same words as the table (${JSON.stringify(oneLate)})`)
+    await loadRules({ closesAt: '2099-01-01T00:00:00.000Z' })
+    await owner.evaluate((c) => window.bento.importResponses([c]), code)
+    await owner.locator('[data-tab="results"]').click()
+    await owner.locator('.fm-res-tab', { hasText: 'Individual' }).click()
+    const oneOpen = await owner.evaluate(() => ({ card: !!document.querySelector('.fm-res-one .fm-res-q-h'), late: document.querySelectorAll('.fm-res-one .fm-res-late').length }))
+    ok(oneOpen.card && oneOpen.late === 0, `closing in 2099: the Individual view shows the response and no mark (control) (${JSON.stringify(oneOpen)})`)
     await owner.locator('[data-tab="build"]').click()
   }
 

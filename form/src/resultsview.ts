@@ -821,6 +821,8 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
     const head = h('h3', 'fm-res-q-h', t('Submitted {when}', { when }))
     if (r.test === true) head.append(' ', h('span', 'fm-res-badge', t('Test')))
     const parts: Node[] = [head]
+    // the same claim the table makes: the respondent's clock, which may be wrong
+    if (afterClosing(doc, r.at)) parts.push(h('p', 'fm-res-late', t("After closing (by the respondent's clock, which may be wrong)")))
     if (doc.quiz?.on) {
       const sc = scoreOf(r)
       if (sc) parts.push(h('p', 'fm-res-score', t('Score: {got} of {max}', { got: fmt(sc.got), max: fmt(sc.max) })))
