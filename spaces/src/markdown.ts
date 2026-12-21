@@ -1050,6 +1050,9 @@ export interface ImportStats {
   duplicateNames: number
   tables: number
   remoteImages: number
+  /** the names the `dangling` links asked for, distinct, first 200 — so the
+   *  report can say WHICH notes were missing, not only how many */
+  danglingNames: string[]
 }
 
 export interface ImportPlan {
@@ -1075,6 +1078,9 @@ export interface ImportPlan {
    * file.
    */
   footnotes: Record<string, string>
+  /** each note's page, by its normalised path — how a caller that planned
+   *  something per FILE (a database's rows, notion.ts) finds the page */
+  paths: Map<string, Page>
 }
 
 const normalizePath = (p: string): string =>
@@ -1139,7 +1145,7 @@ export function planImport(
   const usedLabels = new Set(Object.keys(footnotes))
   const stats: ImportStats = {
     files: src.length, pages: 0, blocks: 0, linked: 0, dangling: 0,
-    frontmatter: 0, tables: 0, remoteImages: 0, duplicateNames: 0,
+    frontmatter: 0, tables: 0, remoteImages: 0, duplicateNames: 0, danglingNames: [],
   }
 
   let rootId: string | undefined
@@ -1253,15 +1259,19 @@ export function planImport(
 
   // ---- wikilinks, once every page exists ----------------------------------
   const { index, collisions } = linkIndex(src, parsed, filePage, tops.size === 1 ? [...tops][0] : '')
+  const missing = new Set<string>()
+  const look = (target: string): string | undefined => {
+    const id = index.get(linkKey(target)) ?? opts.resolveExisting?.(linkKey(target))
+    if (!id && missing.size < 200) missing.add(target.replace(/[#^].*$/, '').trim())
+    return id
+  }
   for (const page of pages) {
-    const pl = resolvePageLinks(page.blocks, (target) =>
-      index.get(linkKey(target)) ?? opts.resolveExisting?.(linkKey(target)))
+    const pl = resolvePageLinks(page.blocks, look)
     stats.linked += pl.linked
     stats.dangling += pl.dangling
     for (const b of page.blocks) {
       if (!b.html) continue
-      const r = resolveWikilinks(b.html, (target) =>
-        index.get(linkKey(target)) ?? opts.resolveExisting?.(linkKey(target)))
+      const r = resolveWikilinks(b.html, look)
       b.html = r.html
       stats.linked += r.linked
       stats.dangling += r.dangling
@@ -1292,9 +1302,10 @@ export function planImport(
 
   for (const p of pages) stats.blocks += p.blocks.length
   stats.duplicateNames = collisions
+  stats.danglingNames = [...missing].filter(Boolean)
   stats.pages = pages.length
   return {
-    pages, images, stats, footnotes,
+    pages, images, stats, footnotes, paths: filePage,
     ...(design !== undefined ? { design } : {}),
     ...(Object.keys(designs).length ? { designs } : {}),
   }
