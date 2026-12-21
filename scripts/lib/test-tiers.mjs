@@ -117,6 +117,8 @@ export const ENTRIES = [
   { rig: 'test-directory-roster.ts', tier: 'full', why: '9 s: the directory roster over its full matrix' },
   { rig: 'test-directory-g-rows.ts', tier: 'full', why: '7 s here: security\'s option-G rows on the real directory, among them 17 browser keys renewed to their 7-day cap' },
   { rig: 'test-shell-standalone.mjs', tier: 'full', why: '9 s: every app\'s shell in a browser' },
+  { rig: 'test-dash-recordcard.ts', tier: 'fast', why: 'the record card\'s editor mapping and its write parity with the grid editor: under 1 s, no browser' },
+  { rig: 'test-dash-recordcard-browser.mjs', tier: 'full', why: '7 s here: three page loads of the built dash shell driving the record card by keyboard and mouse; the parity rules are in test-dash-recordcard.ts (fast)' },
   { rig: 'test-sync-spaces-session.ts', tier: 'full', why: '9 s: spaces over the sync session, many schedules' },
   { rig: 'test-spaces-mentions.ts', tier: 'full', why: '8 s: mentions across every page shape' },
   { rig: 'test-spaces-trail.ts', tier: 'full', why: '5 s: bundled, then run in four time zones' },

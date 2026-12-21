@@ -7,6 +7,17 @@
 import type { Catalog } from '../i18n.ts'
 
 export const es: Catalog = {
+  "Record": "Registro",
+  "Record {n} of {total}": "Registro {n} de {total}",
+  "Previous record (K)": "Registro anterior (K)",
+  "Next record (J)": "Registro siguiente (J)",
+  "Close record (Esc)": "Cerrar registro (Esc)",
+  "{name} (hidden)": "{name} (oculta)",
+  "Computed: ={formula}": "Calculada: ={formula}",
+  "Comments": "Comentarios",
+  "No comments on this record yet.": "Aún no hay comentarios en este registro.",
+  "Add a comment": "Añadir un comentario",
+  "Expand record (Space)": "Expandir registro (Espacio)",
   "(Blanks)": "(En blanco)",
   "(Select all)": "(Seleccionar todo)",
   "(blank)": "(en blanco)",

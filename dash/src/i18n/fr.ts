@@ -7,6 +7,17 @@
 import type { Catalog } from '../i18n.ts'
 
 export const fr: Catalog = {
+  "Record": "Enregistrement",
+  "Record {n} of {total}": "Enregistrement {n} sur {total}",
+  "Previous record (K)": "Enregistrement précédent (K)",
+  "Next record (J)": "Enregistrement suivant (J)",
+  "Close record (Esc)": "Fermer l’enregistrement (Échap)",
+  "{name} (hidden)": "{name} (masquée)",
+  "Computed: ={formula}": "Calculée : ={formula}",
+  "Comments": "Commentaires",
+  "No comments on this record yet.": "Aucun commentaire sur cet enregistrement pour l’instant.",
+  "Add a comment": "Ajouter un commentaire",
+  "Expand record (Space)": "Développer l’enregistrement (Espace)",
   "(Blanks)": "(Vides)",
   "(Select all)": "(Tout sélectionner)",
   "(blank)": "(vide)",
