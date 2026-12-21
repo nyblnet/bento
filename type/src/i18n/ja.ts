@@ -4,6 +4,16 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Header & footer…": "ヘッダーとフッター…",
+  "Header & footer": "ヘッダーとフッター",
+  "Header": "ヘッダー",
+  "Footer": "フッター",
+  "Page count": "総ページ数",
+  "Today's date": "今日の日付",
+  "Add a field:": "フィールドを追加:",
+  "Different first page — no header or footer on page 1": "最初のページのみ別指定 — 1ページ目にヘッダーとフッターを表示しない",
+  "Preview — page {n}": "プレビュー — {n} ページ",
+  "Restore default": "既定に戻す",
   " (downloads a copy)": "（コピーをダウンロード）",
   "(empty paragraph)": "（空の段落）",
   "(no heading)": "（見出しなし）",

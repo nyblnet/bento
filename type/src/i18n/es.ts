@@ -4,6 +4,16 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "Header & footer…": "Encabezado y pie de página…",
+  "Header & footer": "Encabezado y pie de página",
+  "Header": "Encabezado",
+  "Footer": "Pie de página",
+  "Page count": "Número total de páginas",
+  "Today's date": "Fecha de hoy",
+  "Add a field:": "Añadir un campo:",
+  "Different first page — no header or footer on page 1": "Primera página diferente: sin encabezado ni pie en la página 1",
+  "Preview — page {n}": "Vista previa: página {n}",
+  "Restore default": "Restablecer predeterminado",
   " (downloads a copy)": " (descarga una copia)",
   "(empty paragraph)": "(párrafo vacío)",
   "(no heading)": "(sin encabezado)",

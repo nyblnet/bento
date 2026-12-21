@@ -74,6 +74,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-print.ts
 
+    - name: Type running-head rig
+      # Header & footer: a document WITHOUT the new `running` field must print
+      # byte-for-byte as before it existed (sha-256 recorded on the base
+      # commit); slot text is untrusted and reaches paper escaped, on one line,
+      # capped; {{page}}/{{pages}} resolve per page through fields.ts; and the
+      # field is content — signed, synced, unknown keys inside it preserved.
+      shell: bento-step {0}
+      run: node scripts/test-type-running.ts
+
     - name: Type theme rig
       # Static checks so a theme cannot rot: both themes define the same
       # roles, the document surface is never themed, and no chrome rule

@@ -4,6 +4,16 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Header & footer…": "頁首與頁尾…",
+  "Header & footer": "頁首與頁尾",
+  "Header": "頁首",
+  "Footer": "頁尾",
+  "Page count": "總頁數",
+  "Today's date": "今天的日期",
+  "Add a field:": "新增欄位：",
+  "Different first page — no header or footer on page 1": "首頁不同 — 第 1 頁不顯示頁首與頁尾",
+  "Preview — page {n}": "預覽 — 第 {n} 頁",
+  "Restore default": "還原預設值",
   " (downloads a copy)": "（下載副本）",
   "(empty paragraph)": "（空段落）",
   "(no heading)": "（無標題）",

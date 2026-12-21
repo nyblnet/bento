@@ -4,6 +4,16 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Header & footer…": "页眉和页脚…",
+  "Header & footer": "页眉和页脚",
+  "Header": "页眉",
+  "Footer": "页脚",
+  "Page count": "总页数",
+  "Today's date": "今天的日期",
+  "Add a field:": "添加字段：",
+  "Different first page — no header or footer on page 1": "首页不同 — 第 1 页不显示页眉和页脚",
+  "Preview — page {n}": "预览 — 第 {n} 页",
+  "Restore default": "恢复默认",
   " (downloads a copy)": "（下载副本）",
   "(empty paragraph)": "（空段落）",
   "(no heading)": "（无标题）",

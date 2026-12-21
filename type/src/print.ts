@@ -32,6 +32,7 @@ import { docStyleCss } from './docstyles.ts';
 import { embedHtml } from './embed.ts';
 import { applyOptical, opticalOn } from './micro.ts';
 import { fieldContext, fillFieldsHtml, pagination } from './fields.ts';
+import { bandText, runsOn, type Running, type Slots } from './runhead.ts';
 
 export interface PrintOptions {
   /** running head text; omitted = the document title */
@@ -120,7 +121,12 @@ sup.t-note { font: 600 9px/1 -apple-system, system-ui, sans-serif; color: #7a520
          letter-spacing: .06em; }
 .t-run.head { top: ${Math.max(28, p.marginTop - 46)}px; }
 .t-run.foot { bottom: ${Math.max(28, p.marginBottom - 46)}px; text-align: center; }
-/* footnotes sit at the FOOT of the page, in the space pagination reserved */
+${doc.running ? `/* a document's own running heads: left, centre and right slots (runhead.ts) */
+.t-run3 { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; }
+.t-run3 > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.t-run3 > span:nth-child(2) { text-align: center; }
+.t-run3 > span:nth-child(3) { text-align: end; }
+` : ''}/* footnotes sit at the FOOT of the page, in the space pagination reserved */
 .t-fn { position: absolute; left: ${p.marginX}px; right: ${p.marginX}px;
         border-top: 1px solid #b9bdc5; padding-top: 5px;
         font: 12px/1.4 "Iowan Old Style",Palatino,Georgia,serif; color: #333; }
@@ -227,6 +233,18 @@ const cssNum = (v: unknown, fallback: number): number => (typeof v === 'number' 
 export function buildPrintDocument(doc: TypeDoc, metrics: Metrics, opts: PrintOptions = {}): string {
   const p = readPage(doc.page as never);    // numbers only (a synced page never passed parseDoc)
   const head = opts.header ?? doc.title;
+  // A document that set its own running heads (runhead.ts). One WITHOUT the
+  // field takes the old branch below, untouched, so its output is byte-for-byte
+  // what it always was — scripts/test-type-running.ts compares the two.
+  const run = doc.running as Running | undefined;
+  const runCtx = run ? fieldContext(doc, pagination()) : null;
+  const total = metrics.pages.length;
+  const band = (cls: 'head' | 'foot', slots: Slots | undefined, n: number): string => {
+    if (!slots || !runCtx) return '';
+    const txt = bandText(slots, runCtx, n, total);
+    if (!txt.l && !txt.c && !txt.r) return '';
+    return `<div class="t-run t-run3 ${cls}"><span>${esc(txt.l)}</span><span>${esc(txt.c)}</span><span>${esc(txt.r)}</span></div>`;
+  };
   // the DOCUMENT's language, not the reader's: a caption label is printed and
   // signed with the author's sentences, so it must not change per reader
   const flow = bodyHtml(doc, docLang(doc));
@@ -253,6 +271,14 @@ export function buildPrintDocument(doc: TypeDoc, metrics: Metrics, opts: PrintOp
     const windowH = isFinite(pg.end) ? pg.end - pg.start : contentH - pg.reserved;
     const window = `<div class="t-flow" style="height:${windowH}px;overflow:hidden">` +
       `<div class="t-body" style="margin-top:${-pg.start}px">${flow}</div></div>`;
+    if (run) {
+      const on = !bare && runsOn(run, pg.n);
+      return `<section class="t-page">` +
+        (on ? band('head', run.head, pg.n) : '') +
+        window + fnHtml +
+        (on && opts.pageNumbers !== false ? band('foot', run.foot, pg.n) : '') +
+        `</section>`;
+    }
     return `<section class="t-page">` +
       (bare ? '' : `<div class="t-run head">${esc(head)}</div>`) +
       window + fnHtml +

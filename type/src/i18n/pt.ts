@@ -15,6 +15,16 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "Header & footer…": "Cabeçalho e rodapé…",
+  "Header & footer": "Cabeçalho e rodapé",
+  "Header": "Cabeçalho",
+  "Footer": "Rodapé",
+  "Page count": "Total de páginas",
+  "Today's date": "Data de hoje",
+  "Add a field:": "Adicionar um campo:",
+  "Different first page — no header or footer on page 1": "Primeira página diferente — sem cabeçalho nem rodapé na página 1",
+  "Preview — page {n}": "Pré-visualização — página {n}",
+  "Restore default": "Restaurar padrão",
   " (downloads a copy)": " (baixa uma cópia)",
   "(empty paragraph)": "(parágrafo vazio)",
   "(no heading)": "(sem cabeçalho)",

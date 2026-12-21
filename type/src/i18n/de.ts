@@ -4,6 +4,16 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "Header & footer…": "Kopf- und Fußzeile…",
+  "Header & footer": "Kopf- und Fußzeile",
+  "Header": "Kopfzeile",
+  "Footer": "Fußzeile",
+  "Page count": "Seitenanzahl",
+  "Today's date": "Heutiges Datum",
+  "Add a field:": "Feld hinzufügen:",
+  "Different first page — no header or footer on page 1": "Erste Seite anders — keine Kopf- oder Fußzeile auf Seite 1",
+  "Preview — page {n}": "Vorschau – Seite {n}",
+  "Restore default": "Standard wiederherstellen",
   " (downloads a copy)": " (lädt eine Kopie herunter)",
   "(empty paragraph)": "(leerer Absatz)",
   "(no heading)": "(keine Überschrift)",

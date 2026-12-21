@@ -22,6 +22,7 @@ import { shiftRefs } from './xref.ts';
 // so the core can call into it without a value-level cycle. See fields.ts.
 import { readFieldRefs, shiftFields, type FieldRef } from './fields.ts';
 import { readThreadsRaw, reconcileThreads } from './comments.ts';
+import { readRunning, type Running } from './runhead.ts';
 
 export const FORMAT = 'bento/type';
 export const VERSION = 1;
@@ -368,6 +369,12 @@ export interface TypeDoc {
    * `false` is stored, because the default carries no information.
    */
   optical?: boolean;
+  /**
+   * Running heads and feet — see runhead.ts. ABSENT MEANS THE DEFAULT (title at
+   * the head, page number at the foot), so every file written before this
+   * existed prints byte-for-byte as it did.
+   */
+  running?: Running;
   revisions: Revision[];
   /** 128-bit, base64url. Salts the history commitment every signature carries.
    *  Minted at first sign, NEVER rotated, never synced (canon.ts newHistorySalt). */
@@ -898,6 +905,12 @@ export function parseDoc(raw: string): ParseResult {
   if (typeof json.historySalt !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(json.historySalt)) delete doc.historySalt;
   // only `false` is a value; anything else — including a junk one — is the default
   if (json.optical === false) doc.optical = false; else delete doc.optical;
+  // running heads: known keys validated (one line, capped), unknown ones kept
+  {
+    const rr = readRunning(json.running);
+    if (rr.running) doc.running = rr.running; else delete doc.running;
+    if (rr.repaired) repaired.push('running head/foot repaired');
+  }
   if (typeof json.docId !== 'string' || !json.docId) repaired.push('minted a missing docId');
   // Comment threads: parse totally, THEN repair. The order matters and the
   // feature's note says why — repairing before an anchor moves would clamp it
