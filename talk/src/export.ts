@@ -10,7 +10,7 @@
 //   · dates and times are UTC, and dates are ISO (`2026-11-30`). A file whose
 //     clock times depended on who clicked would disagree with its own copies;
 //   · the words the export adds — the weekday, "(edited)", "(pinned)", "(a deleted
-//     message)", "Someone" — are ENGLISH whatever language the interface is
+//     message)", "Someone", a poll's "Poll:", "votes", "voted" — are ENGLISH whatever language the interface is
 //     in, and deliberately do not go through t(). They are structure, like
 //     the `#` of a heading: a talk exported by two of its members must not be
 //     two different files.
@@ -23,8 +23,9 @@
 // text it could be forged: a message may hold bold text, so one saying
 // `**Ben** · 09:30` and a paragraph would read as Ben's. No message can make a
 // heading. (A NAME is still whatever its copy claimed, as everywhere in talk.)
-// The small lines under an author (a reply's quote, files, reactions) are
-// plain text: they are under the right author, and a message can imitate them.
+// The small lines under an author (a reply's quote, files, reactions, a
+// poll's results) are plain text: they are under the right author, and a
+// message can imitate them. A poll's question and options are one-liners.
 //
 //   · ONE-LINERS — the title, channel names, topics, display names and the
 //     quoted excerpt of a parent — are plain text: newlines are collapsed and
@@ -52,7 +53,7 @@
 // autolinks). Not covered: syntax only some readers add, such as `$$` maths.
 
 import { plain } from './md.ts'
-import { filesOf, humanBytes, isPinned, messageIndex, reactionIndex, reactionsIn, shownFileName, timeOf, type Message, type TalkDoc } from './model.ts'
+import { filesOf, humanBytes, isPinned, messageIndex, reactionIndex, reactionsIn, shownFileName, tally, timeOf, type Message, type TalkDoc } from './model.ts'
 
 export interface ExportOpts {
   /** Only this channel. An id no channel has exports the title alone. */
@@ -206,6 +207,21 @@ function quoteOf(byId: Map<string, Message>, m: Message): string | null {
   return `> ${nameOf(parent)}: ${line(cut)}`.trimEnd()
 }
 
+/**
+ * A poll and its results: the question on one line, then one list item per
+ * option with its count, each one escaped like every other one-liner (the
+ * list mark is ours; line() escapes one a peer typed). Voters are counted,
+ * not named.
+ */
+function pollLines(r: NonNullable<ReturnType<typeof tally>>): string[] {
+  const n = (k: number): string => `${k} ${k === 1 ? 'vote' : 'votes'}`
+  return [
+    `Poll${r.poll.multi ? ' (several choices)' : ''}: ${line(r.poll.q) || 'untitled'}`, '',
+    ...r.options.map((o) => `- ${line(o.text) || '(empty)'}: ${n(o.by.length)}`), '',
+    `${r.voters} ${r.voters === 1 ? 'person' : 'people'} voted`, '',
+  ]
+}
+
 /** The talk as Markdown: the same string for everyone who exports it. */
 export function toMarkdown(doc: TalkDoc, opts: ExportOpts = {}): string {
   const out: string[] = [`# ${line(doc.title) || 'Untitled talk'}`, '']
@@ -231,8 +247,11 @@ export function toMarkdown(doc: TalkDoc, opts: ExportOpts = {}): string {
       out.push(`#### ${nameOf(m)}${has ? ` · ${clock(m.at)}` : ''}${typeof m.edited === 'number' ? ' (edited)' : ''}${isPinned(doc, m.id) ? ' (pinned)' : ''}`, '')
       const quote = quoteOf(byId, m)
       if (quote) out.push(quote, '')
-      const text = body(m.text)
+      const poll = tally(doc, m.id)
+      // a poll's text is its question, unless someone edited it since
+      const text = poll && m.text.trim() === poll.poll.q ? [] : body(m.text)
       if (text.length) out.push(...text, '')
+      if (poll) out.push(...pollLines(poll))
       // a file is named, never included, and never a link
       for (const f of filesOf(m)) out.push(`Attachment: ${line(shownFileName(f.name)) || 'unnamed file'} (${humanBytes(f.size)})`, '')
       const reacts = reactionsIn(reactIdx, m.id)

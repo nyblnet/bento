@@ -40,6 +40,14 @@
 // Mutant for TIMES (by hand, 2026-12-21, judged by exit code): in
 // talk/src/model.ts timeOf, drop the `Math.abs(at) <= MAX_TIME` test → the
 // timeOf, search and pins rows of TIMES go red.
+//
+//   POLLS     `poll` is an optional, fixed field of a message and `votes` an
+//             optional doc-level map, "<message> <option> <voter>" → when:
+//             the composer's command, what a poll may hold, single and
+//             multiple choice, the tally of whatever a peer wrote, an edit
+//             that leaves the options alone, a delete that takes the votes,
+//             a fresh talk with none, the dotted-key fold, and a file without
+//             either field loading byte for byte.
 
 
 import {
@@ -52,6 +60,7 @@ import {
   togglePin, isPinned, pinsOf, dropDanglingPins, foldDottedMapKeys, MAX_PINS,
   timeOf, MAX_TIME,
   isReactionEmoji, MAX_REACTIONS, REACTIONS,
+  createPoll, vote, tally, pollOf, parsePollCommand, cleanPoll, voteKey, MAX_POLL_OPTIONS, MAX_POLL_OPTION,
 } from '../talk/src/model.ts'
 import { EMOJI_TABLE } from '../talk/src/emoji-data.ts'
 import { emojiIndex, findEmoji, shortcodeQuery, whoReacted } from '../talk/src/emoji-find.ts'
@@ -63,6 +72,7 @@ import { TALK_FIELDS, DOC_MAPS } from '../talk/src/docclass.ts'
 import { activity, activityCount, allUnreads, unreadIn } from '../talk/src/activity.ts'
 import { readerCopy, readingCopy, duplicateAsNew, forClipboard, copyCanWrite, isReaderCopy, isOwner, inviteCopy } from '../talk/src/share.ts'
 
+const findPoll = (d: TalkDoc, id: string): unknown => d.channels.flatMap((c) => c.messages).find((x) => x.id === id)?.poll
 let failures = 0
 let checks = 0
 function ok(cond: boolean, msg: string) {
@@ -192,7 +202,7 @@ console.log('bento/talk — the format\n')
   extra.mystery = 'from a newer build'
 
   for (const k of Object.keys(emptyDoc())) ok(k in TALK_FIELDS, `"${k}" has a field class`)
-  ok(DOC_MAPS.join() === 'reacts,pins' && TALK_FIELDS.reacts === 'content' && TALK_FIELDS.pins === 'content', 'reactions and pins are content, merged per key')
+  ok(DOC_MAPS.join() === 'reacts,pins,votes' && TALK_FIELDS.reacts === 'content' && TALK_FIELDS.pins === 'content' && TALK_FIELDS.votes === 'content', 'reactions, pins and votes are content, merged per key')
 
   ok(isOwner(d) && copyCanWrite(d.collab) && !isReaderCopy(d), 'the copy that made the talk is its owner and can write')
 
@@ -820,6 +830,132 @@ console.log('bento/talk — the format\n')
   ok(w(['u1', 'u9']) === 'You and Ana reacted with :tada:', 'you come first')
   ok(w(['u1', 'u2', 'u3', 'u4', 'u5']) === 'Ana, Ben and 3 others reacted with :tada:', 'many people: two names and a count')
   ok(w(['u1', 'u-gone']) === 'Ana and Someone reacted with :tada:', 'a name nobody knows is Someone')
+}
+
+// ---- polls ----------------------------------------------------------------------------------
+{
+  // the composer's command
+  const cmd = parsePollCommand('/poll Lunch?  | Pizza |  Sushi | Pizza |  ')
+  ok(cmd !== null && cmd !== 'bad' && cmd.q === 'Lunch?' && cmd.options.join() === 'Pizza,Sushi' && cmd.multi === undefined,
+    '`/poll Q | A | B` is a poll: trimmed, a repeated or empty option dropped, one choice')
+  const multi = parsePollCommand('/poll+ Which days? | Mon | Tue')
+  ok(multi !== null && multi !== 'bad' && multi.multi === true, '`/poll+` is a poll where everyone may pick several')
+  ok(parsePollCommand('/poll Only one | A') === 'bad' && parsePollCommand('/poll') === 'bad' && parsePollCommand('/poll | A | B') === 'bad',
+    'the command with no question, or fewer than two options, is refused (and not sent as text)')
+  ok(parsePollCommand('hello /poll a | b | c') === null && parsePollCommand('/polling | a | b') === null && parsePollCommand('/pol a|b|c') === null,
+    'anything else is an ordinary message')
+  const eleven = '/poll Q | ' + Array.from({ length: MAX_POLL_OPTIONS + 1 }, (_, i) => `o${i}`).join(' | ')
+  const ten = '/poll Q | ' + Array.from({ length: MAX_POLL_OPTIONS }, (_, i) => `o${i}`).join(' | ')
+  const ok10 = parsePollCommand(ten)
+  ok(parsePollCommand(eleven) === 'long' && parsePollCommand(`/poll Q | a | ${'y'.repeat(MAX_POLL_OPTION + 1)}`) === 'long' && typeof ok10 === 'object' && ok10?.options.length === MAX_POLL_OPTIONS,
+    `a command with more than ${MAX_POLL_OPTIONS} options, or one over ${MAX_POLL_OPTION} characters, is refused as too long, never posted with options dropped or cut`)
+  const long = cleanPoll('Q\nwith\u202e lines', Array.from({ length: 14 }, (_, i) => `o${i}` + 'x'.repeat(300)))
+  ok(!!long && long.q === 'Q with lines' && long.options.length === MAX_POLL_OPTIONS && long.options.every((o) => [...o].length === MAX_POLL_OPTION),
+    `a poll keeps ${MAX_POLL_OPTIONS} options of at most ${MAX_POLL_OPTION} characters, on one line, with no bidi override`)
+
+  // posting
+  const d = emptyDoc('Polls')
+  const p = createPoll(d, GENERAL, ANA, 'Lunch?', ['Pizza', 'Sushi', 'Tacos'], false, undefined, 10)!
+  ok(!!p && p.text === 'Lunch?' && JSON.stringify(p.poll) === '{"q":"Lunch?","options":["Pizza","Sushi","Tacos"]}' && d.votes === undefined,
+    'a poll is a message whose text is the question (what an older build shows) with a `poll` field; nobody has voted, so there is no votes field')
+  ok(createPoll(d, GENERAL, ANA, 'x', ['only']) === null && createPoll(d, 'c-nope', ANA, 'Q', ['a', 'b']) === null && d.channels[0].messages.length === 1,
+    'a poll with one option, or in no channel, is not posted')
+
+  // single choice
+  ok(vote(d, p.id, 0, ANA.by, 20) && JSON.stringify(d.votes) === JSON.stringify({ [voteKey(p.id, 0, ANA.by)]: 20 }),
+    'a vote is one key of a doc-level map: "<message> <option> <voter>" → when')
+  ok(vote(d, p.id, 0, BEN.by, 21) && vote(d, p.id, 1, ANA.by, 22), 'two people vote, and one changes their mind')
+  let r = tally(d, p.id)!
+  ok(r.options.map((o) => o.by.join('+')).join('|') === `${BEN.by}|${ANA.by}|` && r.voters === 2 && Object.keys(d.votes!).length === 2,
+    'in a single-choice poll a new vote replaces the person\'s other one: the old key is gone')
+  ok(vote(d, p.id, 1, ANA.by, 23) && tally(d, p.id)!.options[1].by.length === 0 && tally(d, p.id)!.voters === 1, 'voting for the same option again takes the vote back')
+  ok(!vote(d, p.id, 3, ANA.by) && !vote(d, p.id, -1, ANA.by) && !vote(d, p.id, 0.5, ANA.by) && !vote(d, p.id, 0, '') && !vote(d, 'm-nope', 0, ANA.by),
+    'an option the poll does not have, a nameless voter, or no such poll: no vote')
+  const plain = post(d, GENERAL, ANA, 'not a poll', undefined, 30)!
+  ok(!vote(d, plain.id, 0, ANA.by) && tally(d, plain.id) === undefined, 'a message without a poll takes no votes and has no tally')
+
+  // multiple choice
+  const m = createPoll(d, GENERAL, BEN, 'Days?', ['Mon', 'Tue', 'Wed'], true, undefined, 40)!
+  ok(m.poll!.multi === true && vote(d, m.id, 0, ANA.by, 41) && vote(d, m.id, 2, ANA.by, 42) && vote(d, m.id, 2, BEN.by, 43), 'in a multiple-choice poll one person picks several')
+  r = tally(d, m.id)!
+  ok(r.options.map((o) => o.by.length).join() === '1,0,2' && r.voters === 2, 'and each counts: 1, 0, 2 votes from 2 people')
+
+  // what a peer wrote
+  d.votes![voteKey(p.id, 2, 'u-cy')] = 50
+  d.votes![voteKey(p.id, 0, 'u-cy')] = 60 // one person, two keys in a single-choice poll (two of their copies raced)
+  d.votes![`${p.id} 7 u-dee`] = 1        // an option the poll does not have
+  d.votes![`${p.id} 01 u-eve`] = 1       // not the way an index is written
+  d.votes![`${p.id} 1 `] = 1             // no voter
+  d.votes![`${p.id} 1 u-fay`] = 'soon' as never
+  r = tally(d, p.id)!
+  ok(r.options.map((o) => o.by.join('+')).join('|') === `${BEN.by}+u-cy|u-fay|` && r.voters === 3,
+    'the tally reads whatever the map holds: two keys of one person count once (their latest), a key that names no option or no voter is no vote')
+  d.votes![voteKey(p.id, 2, 'u-cy')] = 60
+  ok(tally(d, p.id)!.options[0].by.includes('u-cy') && !tally(d, p.id)!.options[2].by.includes('u-cy'), 'and on equal times the first option, so every copy counts the same')
+  const odd = emptyDoc('Odd')
+  odd.channels[0].messages = [
+    { id: 'a', by: 'u', name: 'n', at: 1, text: 'one option', poll: { q: 'Q', options: ['x'] } as never },
+    { id: 'b', by: 'u', name: 'n', at: 1, text: 'a number', poll: { q: 'Q', options: ['x', 7] } as never },
+    { id: 'c', by: 'u', name: 'n', at: 1, text: 'eleven', poll: { q: 'Q', options: Array(11).fill('x') } as never },
+    { id: 'd', by: 'u', name: 'n', at: 1, text: 'a string', poll: 'yes' as never },
+    { id: 'e', by: 'u', name: 'n', at: 1, text: 'long', poll: { q: 'Q\n2', options: ['y'.repeat(500), 'z'], multi: 'yes', extra: 1 } as never },
+  ]
+  ok(['a', 'b', 'c', 'd'].every((id) => pollOf(odd.channels[0].messages.find((x) => x.id === id)!) === undefined),
+    'a poll field with one option, a non-text option, eleven options or no object is not a poll (the message shows its text)')
+  const e = pollOf(odd.channels[0].messages[4])!
+  ok(e.q === 'Q 2' && e.options[0].length === MAX_POLL_OPTION && e.multi === undefined, 'one that is a poll is read as one line, options cut and never dropped, `multi` only when it is true')
+
+  // an edit changes the text only
+  ok(editMessage(d, p.id, 'Lunch today?', 70) && JSON.stringify(findPoll(d, p.id)) === '{"q":"Lunch?","options":["Pizza","Sushi","Tacos"]}' && tally(d, p.id)!.voters === 3,
+    'editing a poll changes its text, never its options or its votes')
+
+  // a delete takes the votes
+  const before = Object.keys(d.votes!).filter((k) => k.startsWith(m.id + ' ')).length
+  ok(before === 3 && deleteMessage(d, p.id) && !Object.keys(d.votes!).some((k) => k.startsWith(p.id + ' ')) && Object.keys(d.votes!).length === 3,
+    'deleting a poll removes its votes, and no other poll\'s')
+  const side = addChannel(d, 'side')!
+  const sp = createPoll(d, side.id, ANA, 'Side?', ['a', 'b'])!
+  vote(d, sp.id, 1, BEN.by)
+  ok(deleteChannel(d, side.id) && !Object.keys(d.votes!).some((k) => k.startsWith(sp.id + ' ')), 'deleting a channel removes the votes of its polls')
+
+  // copies
+  const fresh = duplicateAsNew(d, false)
+  ok(fresh.votes === undefined && !JSON.stringify(fresh).includes(m.id) && Object.keys(duplicateAsNew(d, true).votes!).length === 3 && Object.keys(readingCopy(d).votes!).length === 3,
+    'a fresh talk carries no vote; a copy that keeps the messages keeps their votes')
+
+  // loading
+  const notMap = parseDoc(JSON.stringify({ ...emptyDoc('NotMap'), votes: ['x'] }))
+  ok(notMap.ok && notMap.doc.votes === undefined && notMap.repaired.includes('votes'), 'a votes field that is not a map is dropped on load, and reported')
+  const dotted = parseDoc(JSON.stringify({ ...JSON.parse(JSON.stringify(d)), [`votes.${m.id} 1 u-old`]: 5 }))
+  ok(dotted.ok && dotted.doc.votes![`${m.id} 1 u-old`] === 5 && !(`votes.${m.id} 1 u-old` in dotted.doc) && tally(dotted.doc, m.id)!.options[1].by.join() === 'u-old',
+    'a vote an older shape wrote as a literal "votes.<key>" is folded back into the map, and counted')
+  const withPolls = JSON.stringify(d)
+  const round = parseDoc(withPolls)
+  ok(round.ok && round.repaired.length === 0 && JSON.stringify(round.doc) === withPolls, 'a file with polls and votes loads byte for byte')
+  const newer = '{"format":"bento/talk","version":1,"docId":"d-n","title":"N","channels":[{"id":"c-general","name":"general","messages":[{"id":"m1","by":"u","name":"A","at":5,"text":"Q?","poll":{"q":"Q?","options":["a","b"],"anonymous":true,"closes":99}}]}],"votes":{"m1 0 u":1,"m1 9 u":2}}'
+  const kept = parseDoc(newer)
+  ok(kept.ok && JSON.stringify(kept.doc) === newer, 'what a newer build adds to a poll, and a vote this build cannot place, are kept through load and save')
+}
+{
+  // a single choice acts on what is COUNTED: two of one person's copies raced
+  // and left two keys, the later (counted) on B, the stale one on A
+  const d = emptyDoc('Raced')
+  const p = createPoll(d, GENERAL, ANA, 'Q', ['A', 'B', 'C'], false, undefined, 1)!
+  const raced = (): void => { d.votes = { [voteKey(p.id, 0, ANA.by)]: 10, [voteKey(p.id, 1, ANA.by)]: 20 } }
+  const shown = (): string => tally(d, p.id)!.options.map((o) => o.by.length).join()
+  raced()
+  ok(shown() === '0,1,0' && vote(d, p.id, 1, ANA.by, 30) && shown() === '0,0,0' && Object.keys(d.votes!).length === 0,
+    `pressing the option a raced person's vote is counted on takes it back: every key of theirs goes, the stale one does not take over (${shown()})`)
+  raced()
+  ok(vote(d, p.id, 0, ANA.by, 30) && shown() === '1,0,0' && Object.keys(d.votes!).join() === voteKey(p.id, 0, ANA.by),
+    `pressing the option with their stale, uncounted key makes it their only vote, not a take-back (${shown()})`)
+  // a peer's megabyte option costs no more than a 200-character one
+  const huge = emptyDoc('Huge')
+  huge.channels[0].messages = [{ id: 'h', by: 'u', name: 'n', at: 1, text: 'Q', poll: { q: 'Q', options: Array(10).fill(' x'.repeat(500_000)) } as never }]
+  const t0 = performance.now()
+  for (let i = 0; i < 20; i++) pollOf(huge.channels[0].messages[0])
+  const ms = performance.now() - t0
+  ok(ms < 200 && [...pollOf(huge.channels[0].messages[0])!.options[0]].length === MAX_POLL_OPTION, `a poll whose options are megabytes is read in a bounded time (${ms.toFixed(0)} ms for 20 reads), cut to ${MAX_POLL_OPTION}`)
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

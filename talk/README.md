@@ -38,10 +38,11 @@ talking.
 
 Channels (create, rename, topic, delete), messages with a little markdown,
 replies, threads, @mentions, files, reactions, edit and delete of your own messages, unread marks, search with filters
+replies, threads, @mentions, files, reactions, polls, edit and delete of your own messages, unread marks, search
 across the open talk, who is here now and who is typing, save and recovery,
 a password (below), light and dark themes, a phone layout, translations
 (below), and the scripting surface every bento app has (`window.bento`: `doc`, `read()`, `serialize()`, `loadDoc()`, `post()`,
-`edit()`, `remove()`, `react()`, `addChannel()`, `thread()`, `markdown()`).
+`edit()`, `remove()`, `react()`, `poll()`, `vote()`, `addChannel()`, `thread()`, `markdown()`).
 
 - **Threads.** A reply stays in the channel, quoting its parent. A message
   that has replies also shows "N replies · last reply …", which opens the
@@ -139,6 +140,18 @@ a password (below), light and dark themes, a phone layout, translations
   The emoji are the system's font and the list is in the file: nothing is
   fetched. Names and keywords come from gemoji (MIT); `talk/tools/emoji-table.mjs`
   regenerates `src/emoji-data.ts`.
+- **Polls.** Type `/poll Question? | Option A | Option B` in a composer
+  (`/poll+ …` lets everyone pick several), or use the chart button beside the
+  paperclip. A poll is a card: the question, 2 to 10 options as buttons with
+  live counts and bars, your own vote marked, and the names of who chose an
+  option on hover. In a single-choice poll a new vote replaces your old one;
+  pressing your vote again takes it back. A `/poll` without a question and
+  two options, or with more than 10 options or one over 200 characters, is
+  not sent: it stays in the composer. A view-only or reading copy shows the results and
+  cannot vote. Two people voting at the same moment both count. The options
+  are fixed once posted (an edit changes the text only), deleting the poll
+  deletes its votes, and the Markdown export writes the results. A vote is a
+  claim, as a reaction is.
 - **Mute.** The bell in the channel header mutes the channel for this reader:
   it is dimmed and counts nothing, but a mention of you still shows. It is kept
   in this browser by `docId`, never in the file, and nobody else is told.
@@ -228,6 +241,8 @@ file. `window.bento.markdown({ channelId?, since? })` returns the same string.
   talk shows as plain characters, are escaped, and a code fence left open is
   closed. Names, topics and titles are one line of escaped text.
 - A message's files are named with their size, never included or linked.
+- A poll is written as its question, one list item per option with its count,
+  and how many people voted. Voters are counted, not named.
 - An export is **not encrypted**, also when the talk has a password.
 
 ### A password
@@ -314,10 +329,15 @@ built from the packed table, so it cannot offer a different set.
           "text": "plain text with **light** markdown",
           "re": "m…", "edited": 1764500060000,
           "mentions": ["u…"],
-          "files": [{ "key": "s…", "name": "plan.pdf", "mime": "application/pdf", "size": 48213 }] } ] } ],
+          "files": [{ "key": "s…", "name": "plan.pdf", "mime": "application/pdf", "size": 48213 }] },
+        { "id": "m…", "by": "u…", "name": "Ben", "at": 1764500100000, "text": "Lunch?",
+          "poll": { "q": "Lunch?", "options": ["Pizza", "Sushi"] } } ] } ],
   "assets": { "s…": "data:application/octet-stream;base64,…" },
   "reacts": { "m… 👍 u…": 1764500000000, "m… 🦊 u…": 1764500001000 },
   "pins": { "m…": { "by": "u…", "at": 1764500000000 } } }
+  "reacts": { "m… 👍 u…": 1764500000000 },
+  "pins": { "m…": { "by": "u…", "at": 1764500000000 } },
+  "votes": { "m… 0 u…": 1764500200000 } }
 ```
 
 - A message's `text` is plain text. `src/md.ts` turns it into a small tree and
@@ -335,6 +355,17 @@ built from the packed table, so it cannot offer a different set.
   dropped, with the next change, only once that message is known to be deleted:
   a pin can arrive before its message. A `pins.<id>` key written at the top level by a
   build from before the map is folded back into it on load (`foldDottedMapKeys`).
+- `poll` is optional: `q`, 2 to 10 `options` (each at most 200 characters) and
+  `multi`. The message's `text` is the question too, so a build without polls
+  shows it. The options never change after posting, because a vote names an
+  option by its index. `votes` is a doc-level map like `reacts`, one key per
+  `"<message id> <option index> <author id>"` → when, so concurrent votes
+  merge; a single-choice vote removes the voter's other keys of that poll, and
+  where two of one person's copies raced, the tally counts their latest. A
+  poll field this build cannot read (one option, a non-text option, more than
+  10) is not a poll: the message shows its text. A fresh talk drops `votes`
+  with the messages, and a `votes.<key>` written at the top level by an older
+  build is folded back on load.
 - `re` is the id of the message a reply answers, in the same channel. A thread
   is the root and everything whose `re` chain reaches it; the walk stops at a
   parent that is gone and at a cycle, so any file resolves.

@@ -27,6 +27,14 @@
 // both pins survive", "on both replicas, in one order", "a pin racing an unpin
 // of another message keeps both changes"), and the model rig's "reactions and
 // pins are content, merged per key" with them.
+//
+// VOTES are the third (poll votes, model.ts rule 5). Rows: a poll reaches the
+// other copy whole; two people voting in one poll at once both count; one
+// person switching their single choice leaves one vote everywhere; a vote
+// racing the poll's delete leaves nothing counted; a copy on the shape from
+// before votes writes a literal "votes.<key>" that parseDoc folds back. The
+// mutant (votes classed content, not a map) loses one of two concurrent
+// votes, so the rows measure the binding.
 
 import { messageGone, SyncState, TALK_SHAPE, SyncEngine, shape } from '../talk/src/sync/crdt.ts'
 import type { Op } from '../talk/src/sync/crdt.ts'
@@ -35,6 +43,7 @@ import {
   emptyDoc, post, editMessage, deleteMessage, toggleReact, reactionsOf, addChannel, deleteChannel,
   renameChannel, GENERAL, bytesToAsset, assetBytes, filesOf, type TalkDoc, type NewFile,
   togglePin, pinsOf, isPinned, dropDanglingPins, parseDoc,
+  createPoll, vote, tally, pollOf,
 } from '../talk/src/model.ts'
 import { TALK_FIELDS } from '../talk/src/docclass.ts'
 
@@ -57,10 +66,11 @@ const view = (d: TalkDoc): string => {
     if (!Object.keys(r).length) delete c.reacts
     else c.reacts = Object.fromEntries(Object.keys(r).sort().map((k) => [k, r[k]]))
   }
-  const p = c.pins as Record<string, unknown> | undefined
-  if (p) {
-    if (!Object.keys(p).length) delete c.pins
-    else c.pins = Object.fromEntries(Object.keys(p).sort().map((k) => [k, p[k]]))
+  for (const f of ['pins', 'votes']) {
+    const p = c[f] as Record<string, unknown> | undefined
+    if (!p) continue
+    if (!Object.keys(p).length) delete c[f]
+    else c[f] = Object.fromEntries(Object.keys(p).sort().map((k) => [k, p[k]]))
   }
   return JSON.stringify(c)
 }
@@ -461,6 +471,97 @@ ok(TALK_SHAPE.maps.has('pins'), 'pins are a per-key map')
   ok(got(a.doc) === ['🦊:2', '🏴󠁧󠁢󠁳󠁣󠁴󠁿:1', '👩‍💻:1'].sort().join(' '), `two people adding new emoji at once: every one survives (${got(a.doc)})`)
   const order = (d: TalkDoc): string => reactionsOf(d, id).map((r) => r.emoji).join()
   ok(view(a.doc) === view(b.doc) && got(b.doc) === got(a.doc) && order(a.doc) === order(b.doc), `on both replicas, drawn in one order (${order(a.doc)})`)
+}
+
+// ---- votes: polls on the merge --------------------------------------------------------
+const pollSeed = (): { d: TalkDoc; id: string; multi: string } => {
+  const d = seed()
+  const id = createPoll(d, GENERAL, ANA, 'Lunch?', ['Pizza', 'Sushi'], false, undefined, 1001)!.id
+  const multi = createPoll(d, GENERAL, BEN, 'Days?', ['Mon', 'Tue', 'Wed'], true, undefined, 1002)!.id
+  return { d, id, multi }
+}
+const counts = (d: TalkDoc, id: string): string => tally(d, id)?.options.map((o) => o.by.join('+') || '-').join('|') ?? 'none'
+ok(TALK_SHAPE.maps.has('votes'), 'poll votes are a per-key map')
+{
+  const [a, b] = pair(seed())
+  const op = local(a, (d) => { createPoll(d, GENERAL, ANA, 'Lunch?', ['Pizza', 'Sushi'], true, undefined, 2000) })
+  deliver(b, op)
+  const got = b.doc.channels[0].messages.find((m) => m.text === 'Lunch?')
+  ok(!!got && JSON.stringify(pollOf(got)) === '{"q":"Lunch?","options":["Pizza","Sushi"],"multi":true}' && view(a.doc) === view(b.doc), 'a poll reaches the other copy whole: its question, its options, multiple choice')
+}
+{
+  const { d, id, multi } = pollSeed()
+  const [a, b] = pair(d)
+  const oa = local(a, (x) => { vote(x, id, 0, ANA.by, 10) })
+  const ob = local(b, (x) => { vote(x, id, 1, BEN.by, 11) })
+  ok(oa.length === 1 && oa[0].op === 'set' && (oa[0] as { k: string }).k === `votes.${id} 0 ${ANA.by}`, 'a vote is one set on its own key of the map')
+  deliver(a, ob); deliver(b, oa)
+  ok(counts(a.doc, id) === `${ANA.by}|${BEN.by}` && view(a.doc) === view(b.doc), `two people voting in one poll at once: both votes count, on both copies (${counts(a.doc, id)})`)
+  // and in a multiple-choice poll, the same option at once
+  const ma = local(a, (x) => { vote(x, multi, 2, ANA.by, 20); vote(x, multi, 0, ANA.by, 21) })
+  const mb = local(b, (x) => { vote(x, multi, 2, BEN.by, 22) })
+  deliver(a, mb); deliver(b, ma)
+  ok(counts(a.doc, multi) === `${ANA.by}|-|${ANA.by}+${BEN.by}` && counts(b.doc, multi) === counts(a.doc, multi) && view(a.doc) === view(b.doc),
+    `two people picking the same option of a multiple-choice poll at once both count (${counts(b.doc, multi)})`)
+  // single choice: one person switches; the other copy sees one vote, the new one
+  const sw = local(a, (x) => { vote(x, id, 1, ANA.by, 30) })
+  ok(sw.length === 2, 'switching a single choice is two changes: the old key removed, the new one set')
+  const ob2 = local(b, (x) => { vote(x, id, 0, BEN.by, 31) })
+  deliver(b, sw); deliver(a, ob2)
+  ok(counts(a.doc, id) === `${BEN.by}|${ANA.by}` && counts(b.doc, id) === counts(a.doc, id) && view(a.doc) === view(b.doc) && Object.keys(a.doc.votes!).filter((k) => k.startsWith(id + ' ')).length === 2,
+    `one person switching while another switches too: each counts once, for their new choice, everywhere (${counts(a.doc, id)})`)
+}
+{
+  // one person on two copies voting differently at once: two keys, one count
+  const { d, id } = pollSeed()
+  const [a, b] = pair(d)
+  const oa = local(a, (x) => { vote(x, id, 0, ANA.by, 40) })
+  const ob = local(b, (x) => { vote(x, id, 1, ANA.by, 41) })
+  deliver(a, ob); deliver(b, oa)
+  ok(view(a.doc) === view(b.doc) && tally(a.doc, id)!.voters === 1 && counts(a.doc, id) === `-|${ANA.by}` && counts(b.doc, id) === counts(a.doc, id),
+    'one person voting differently on two copies at once counts once, the same on both (the latest)')
+}
+{
+  // a vote racing the poll's delete
+  const { d, id } = pollSeed()
+  const [a, b] = pair(d)
+  const oa = local(a, (x) => { deleteMessage(x, id) })
+  const ob = local(b, (x) => { vote(x, id, 0, BEN.by, 50) })
+  deliver(a, ob); deliver(b, oa)
+  ok(view(a.doc) === view(b.doc) && tally(a.doc, id) === undefined && !texts(a.doc).includes('Lunch?'), 'a vote racing its poll\'s delete: the poll stays deleted on both, and nothing is counted')
+  const oc = local(a, (x) => { deleteMessage(x, a.doc.channels[0].messages.find((m) => m.text === 'Days?')!.id) })
+  deliver(b, oc)
+  ok(view(a.doc) === view(b.doc) && !Object.keys(b.doc.votes ?? {}).some((k) => !k.startsWith(id + ' ')), 'deleting a poll with no race removes its votes on every copy')
+}
+{
+  // the mutant: votes as ONE value must lose one
+  const WRONG = shape('channels', 'messages', 'text', ['reacts', 'pins'], TALK_FIELDS)
+  class Wrong extends SyncEngine { constructor(actor: string) { super(actor, WRONG) } }
+  const { d, id } = pollSeed()
+  const [a, b] = pair(d, Wrong)
+  const oa = local(a, (x) => { vote(x, id, 0, ANA.by, 10) })
+  const ob = local(b, (x) => { vote(x, id, 1, BEN.by, 11) })
+  deliver(a, ob); deliver(b, oa)
+  const n = tally(a.doc, id)!.voters
+  ok(n === 1 && view(a.doc) === view(b.doc), `mutant (votes not a map) loses a vote: ${n} of 2 survive — so the rows above are measuring the binding`)
+}
+{
+  // a copy on the shape from before votes
+  const { votes: _votes, ...BEFORE_VOTES } = TALK_FIELDS
+  void _votes
+  const OLD = shape('channels', 'messages', 'text', ['reacts', 'pins'], BEFORE_VOTES)
+  class Old extends SyncEngine { constructor(actor: string) { super(actor, OLD) } }
+  const { d, id } = pollSeed()
+  const [a] = pair(d)
+  const [, old] = pair(d, Old)
+  deliver(old, local(a, (x) => { vote(x, id, 1, ANA.by, 10) }))
+  const literal = `votes.${id} 1 ${ANA.by}`
+  ok(Object.hasOwn(old.doc, literal) && old.doc.votes === undefined && old.doc.channels[0].messages.some((m) => m.text === 'Lunch?'),
+    'a copy on the older shape shows the poll as its question and writes the vote as a literal top-level key')
+  const quiet = local(old, (x) => { post(x, GENERAL, BEN, 'from the older copy', undefined, 12) })
+  ok(!quiet.some((o) => o.op === 'set' && String((o as { k?: string }).k).startsWith('votes')), 'and never sends the key back')
+  const reopened = parseDoc(JSON.stringify(old.doc))
+  ok(reopened.ok && !Object.hasOwn(reopened.doc, literal) && counts(reopened.doc, id) === `-|${ANA.by}`, 'opening its saved file with this build folds the vote back into the map: it counts again')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

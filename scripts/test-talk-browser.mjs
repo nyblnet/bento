@@ -155,6 +155,21 @@
 //      VS16) is refused, and a Backspace that leaves `:ok:` before the caret
 //      does not turn it into an emoji.
 //
+//  30. polls: `/poll Q | A | B` in the composer and the composer's Create poll
+//      dialog post a poll card; a `/poll` that is not one is refused and kept,
+//      never sent. Two people live through the real relay vote at the same
+//      moment and both see both votes, a single choice switched by one person
+//      moves for both, a multiple choice keeps several; their own vote is
+//      marked and each option's tip names who chose it. A hostile option is
+//      text. A view-only copy shows the results and cannot vote, and the
+//      Markdown export carries the results. A keyboard vote keeps the focus
+//      on its option, a thread's composer takes `/poll`, and a poll edited
+//      back to its question is still marked edited.
+//
+// Mutation for 30, applied by hand and judged by exit code: in
+// talk/src/docclass.ts drop 'votes' from DOC_MAPS → "two people voting at the
+// same moment both count" goes red (one of the two votes is lost).
+//
 // Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
 // insert a text part with insertAdjacentHTML instead of a text node → both
 // rows of 3 go red (an img and a script element appear).
@@ -3092,6 +3107,150 @@ try {
     const typed = await p.$eval('#tkInput', (n) => n.value)
     ok(left === 'x :ok:' && typed === 'x :ok: 🆗', `a Backspace that leaves :ok: keeps it as text; typing one turns it into 🆗 (${JSON.stringify({ left, typed })})`)
     await c.close()
+  }
+
+  // ---- 30. polls ---------------------------------------------------------------------------------------
+  {
+    const w18 = relayWorld()
+    const peer18 = async () => {
+      const c = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+      await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+      await c.addInitScript(() => { delete window.showSaveFilePicker })
+      await w18.attach(c)
+      return c
+    }
+    const ac = await peer18(), a = await openIn(ac, '/fresh.html')
+    await named(a, 'Ana Example')
+    const lastId = (pg) => pg.evaluate(() => window.bento.doc.channels.find((c) => c.id === window.bento.channel).messages.at(-1).id)
+    const card = (pg, id) => pg.$eval(`#tkList .tk-msg[data-id="${id}"]`, (n) => {
+      const c = n.querySelector('.tk-poll')
+      return c && {
+        q: c.querySelector('.tk-poll-q').textContent,
+        kind: c.querySelector('.tk-poll-kind').textContent,
+        opts: [...c.querySelectorAll('.tk-poll-opt')].map((b) => ({ text: b.querySelector('.tk-poll-text').textContent, n: Number(b.querySelector('.tk-poll-n').textContent), mine: b.classList.contains('mine'), pressed: b.getAttribute('aria-pressed'), tip: b.title, disabled: b.disabled })),
+        foot: c.querySelector('.tk-poll-foot').textContent,
+        text: !!n.querySelector('.tk-text'),
+      }
+    })
+    const counts = async (pg, id) => (await card(pg, id))?.opts.map((o) => o.n).join() ?? 'none'
+    const opt = (pg, id, i) => pg.locator(`#tkList .tk-msg[data-id="${id}"] .tk-poll-opt`).nth(i)
+
+    // the composer's command
+    const before = await a.evaluate(() => window.bento.doc.channels[0].messages.length)
+    await send(a, '/poll Only one option | A')
+    await a.waitForTimeout(100)
+    ok(await a.evaluate(() => window.bento.doc.channels[0].messages.length) === before && await a.inputValue('#tkInput') === '/poll Only one option | A' && /poll/i.test(await a.$eval('#tkStatus', (n) => n.textContent)),
+      'a /poll that is not a poll is not sent: it stays in the composer and the status says what a poll needs')
+    await send(a, '/poll Lunch? | Pizza | Sushi | Tacos')
+    await a.waitForSelector('#tkList .tk-poll')
+    const lunch = await lastId(a)
+    const c1 = await card(a, lunch)
+    ok(c1?.q === 'Lunch?' && c1.opts.map((o) => o.text).join() === 'Pizza,Sushi,Tacos' && c1.opts.every((o) => o.n === 0 && !o.mine) && !c1.text && await a.inputValue('#tkInput') === '',
+      `/poll Q | A | B | C posts a poll card: the question once, three options, no votes, and the composer empties (${JSON.stringify(c1)})`)
+    ok(await a.evaluate((id) => window.bento.doc.channels[0].messages.find((m) => m.id === id).text, lunch) === 'Lunch?', 'its text is the question, which is what a build without polls shows')
+
+    // the composer's button and dialog
+    await a.click('#tkComposer .tk-pollbtn')
+    await a.fill('#tkPollQ', 'Which days?')
+    await a.fill('#tkPollOptions', 'Mon\nTue\n\nWed')
+    await a.check('#tkPollMulti')
+    await a.click('#tkPollPost')
+    await a.waitForFunction((id) => window.bento.doc.channels[0].messages.at(-1).id !== id, lunch)
+    const days = await lastId(a)
+    const c2 = await card(a, days)
+    ok(c2?.q === 'Which days?' && c2.opts.map((o) => o.text).join() === 'Mon,Tue,Wed' && c2.kind !== c1.kind && await a.$('.bkd-card') === null,
+      `Create poll in the composer posts one from a dialog, a multiple-choice one when asked (${JSON.stringify(c2 && [c2.kind, c1.kind])})`)
+
+    // a hostile option is text
+    const evil = await a.evaluate(() => window.bento.poll('<b>bold?</b>', ['<img src=x onerror="window.__pwn18=1">', '"><script>window.__pwn18=2</script>']))
+    await a.waitForSelector(`#tkList .tk-msg[data-id="${evil}"] .tk-poll`)
+    await a.waitForTimeout(100)
+    const c3 = await card(a, evil)
+    ok(c3?.opts[0].text === '<img src=x onerror="window.__pwn18=1">' && c3.q === '<b>bold?</b>' && await a.evaluate((id) => !document.querySelector(`.tk-msg[data-id="${id}"] .tk-poll img, .tk-msg[data-id="${id}"] .tk-poll script, .tk-msg[data-id="${id}"] .tk-poll b`) && window.__pwn18 === undefined, evil),
+      'a poll whose question and options are markup shows them as text: no element made, nothing run')
+
+    // live: Ben joins through an invite
+    await a.click('#tkLive')
+    await a.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
+    pages.set('/invite18.html', await downloadOf(a, () => menuItem(a, 'Save an invite copy…')))
+    const bc = await peer18(), b = await openIn(bc, '/invite18.html')
+    await b.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
+    await named(b, 'Ben Example')
+    await b.waitForSelector(`#tkList .tk-msg[data-id="${lunch}"] .tk-poll`)
+
+    // two people vote at the same moment
+    await Promise.all([opt(a, lunch, 0).click(), opt(b, lunch, 1).click()])
+    const both = (pg, want) => pg.waitForFunction(([id, w]) => [...document.querySelectorAll(`#tkList .tk-msg[data-id="${id}"] .tk-poll-n`)].map((n) => n.textContent).join() === w, [lunch, want], { timeout: 8000 }).catch(() => {})
+    await both(a, '1,1,0'); await both(b, '1,1,0')
+    const [ca, cb] = [await card(a, lunch), await card(b, lunch)]
+    ok(await counts(a, lunch) === '1,1,0' && await counts(b, lunch) === '1,1,0', `two people voting at the same moment both count, on both screens (Ana ${await counts(a, lunch)}, Ben ${await counts(b, lunch)})`)
+    ok(ca.opts[0].mine && !ca.opts[1].mine && ca.opts[0].pressed === 'true' && cb.opts[1].mine && !cb.opts[0].mine, 'each sees their own vote marked, and not the other\'s')
+    ok(ca.opts[1].tip === 'Ben Example' && cb.opts[0].tip === 'Ana Example' && ca.opts[2].tip !== '' && !/Example/.test(ca.opts[2].tip) && /2/.test(ca.foot),
+      `an option's tip names who chose it; one nobody chose says so; the card counts the people (${JSON.stringify([ca.opts.map((o) => o.tip), ca.foot])})`)
+
+    // one person switches a single choice
+    await opt(a, lunch, 1).click()
+    await both(a, '0,2,0'); await both(b, '0,2,0')
+    ok(await counts(a, lunch) === '0,2,0' && await counts(b, lunch) === '0,2,0' && (await card(b, lunch)).opts[1].tip.split(', ').sort().join() === 'Ana Example,Ben Example',
+      `Ana switching her single choice moves her vote for both (${await counts(b, lunch)})`)
+    await opt(a, lunch, 1).click()
+    await both(b, '0,1,0')
+    ok(await counts(b, lunch) === '0,1,0' && !(await card(a, lunch)).opts.some((o) => o.mine), 'pressing her vote again takes it back, for both')
+
+    // a multiple choice keeps several
+    await opt(b, days, 0).click(); await opt(b, days, 2).click()
+    await a.waitForFunction((id) => [...document.querySelectorAll(`#tkList .tk-msg[data-id="${id}"] .tk-poll-n`)].map((n) => n.textContent).join() === '1,0,1', days, { timeout: 8000 }).catch(() => {})
+    ok(await counts(a, days) === '1,0,1' && (await card(b, days)).opts.filter((o) => o.mine).length === 2, `in a multiple-choice poll Ben's two picks both count, and reach Ana (${await counts(a, days)})`)
+
+    // a view-only copy shows the results and cannot vote
+    const vo = await downloadOf(a, () => menuItem(a, 'Save a view-only copy…'))
+    pages.set('/viewonly18.html', vo)
+    const vc = await peer18(), v = await openIn(vc, '/viewonly18.html')
+    await v.waitForSelector(`#tkList .tk-msg[data-id="${days}"] .tk-poll`)
+    const cv = await card(v, days)
+    ok(cv.opts.map((o) => o.n).join() === '1,0,1' && cv.opts.every((o) => o.disabled) && await v.$('#tkComposer .tk-pollbtn').then((x) => x === null || x.isHidden()),
+      `a view-only copy shows the results, every option disabled, and no way to create a poll (${JSON.stringify(cv.opts.map((o) => [o.n, o.disabled]))})`)
+    await opt(v, days, 1).click({ force: true }).catch(() => {})
+    await v.waitForTimeout(200)
+    ok(await counts(v, days) === '1,0,1' && !Object.keys(await v.evaluate(() => window.bento.doc.votes ?? {})).some((k) => k.startsWith(days + ' 1 ')), 'and pressing an option there casts nothing')
+
+    // the export carries the results
+    const md = await a.evaluate(() => window.bento.markdown())
+    ok(md.includes('Poll: Lunch?\n\n- Pizza: 0 votes\n- Sushi: 1 vote\n- Tacos: 0 votes\n\n1 person voted') && md.includes('Poll (several choices): Which days?'),
+      'Export as Markdown writes each poll with its results')
+
+    // the keyboard: a vote repaints the row, and the focus follows the option
+    await opt(a, days, 1).focus()
+    await a.keyboard.press('Space')
+    await a.waitForTimeout(100)
+    const foc = await a.evaluate(() => { const f = document.activeElement; return f && { opt: f.dataset.option, msg: f.closest('.tk-msg')?.dataset.id, mine: f.classList.contains('mine'), live: f.isConnected } })
+    ok(foc?.opt === '1' && foc.msg === days && foc.mine && await counts(a, days) === '1,1,1',
+      `voting from the keyboard leaves the focus on the option just pressed, in the repainted card (${JSON.stringify(foc)})`)
+    // the thread pane's composer takes the command too
+    const tRoot = await a.evaluate(() => { const r = window.bento.post('thread root 18'); window.bento.post('first reply 18', undefined, r); return r })
+    await a.click(`#tkList .tk-msg[data-id="${tRoot}"] .tk-thread-link`)
+    await a.waitForSelector('#tkThreadInput', { state: 'visible' })
+    await a.fill('#tkThreadInput', '/poll In the thread? | yes | no')
+    await a.press('#tkThreadInput', 'Enter')
+    await a.waitForSelector('#tkThreadList .tk-poll', { timeout: 4000 }).catch(() => {})
+    const tp = await a.evaluate(() => { const m = window.bento.doc.channels[0].messages.at(-1); return { re: m.re, q: m.poll?.q, n: m.poll?.options.length } }, tRoot)
+    ok(tp.re === tRoot && tp.q === 'In the thread?' && tp.n === 2 && await a.$$eval('#tkThreadList .tk-poll', (n) => n.length) === 1 && await a.inputValue('#tkThreadInput') === '',
+      `/poll in a thread's composer posts the poll as a reply in that thread, and the composer empties (${JSON.stringify(tp)})`)
+    // an edit back to the question still says the message was edited
+    const eq = await a.evaluate(() => window.bento.poll('Edit me?', ['a', 'b']))
+    await a.evaluate((id) => { window.bento.edit(id, 'changed'); window.bento.edit(id, 'Edit me?') }, eq)
+    await a.waitForTimeout(100)
+    const er = await a.$eval(`#tkList .tk-msg[data-id="${eq}"]`, (n) => ({ text: !!n.querySelector('.tk-text'), edited: !!n.querySelector('.tk-poll-head .tk-edited') }))
+    ok(!er.text && er.edited, `a poll edited back to its question shows the question once and still marks it edited (${JSON.stringify(er)})`)
+    // a command with too many options is refused, not posted with some dropped
+    const n18 = await a.evaluate(() => window.bento.doc.channels[0].messages.length)
+    const eleven = '/poll Too many? | ' + Array.from({ length: 11 }, (_, i) => `o${i}`).join(' | ')
+    await send(a, eleven)
+    await a.waitForTimeout(100)
+    ok(await a.evaluate(() => window.bento.doc.channels[0].messages.length) === n18 && await a.inputValue('#tkInput') === eleven && /at most 10 options/.test(await a.$eval('#tkStatus', (n) => n.textContent)),
+      'a /poll with eleven options is not posted with one dropped: it stays in the composer and the status says the limit')
+    await a.fill('#tkInput', '')
+    await ac.close(); await bc.close(); await vc.close()
   }
 } finally {
   await browser.close()

@@ -28,6 +28,10 @@
 //                clock and parse back to the real structure; a time before
 //                1970 is dated, as the view dates it, and the very edges a
 //                Date holds (±8.64e15) are headed by their whole day.
+//   POLLS        a poll prints its question, each option with its count and
+//                how many voted, in exactly the expected lines; options that
+//                try to be headings, author lines, links, HTML, tables or
+//                fences are one escaped line each, and parse back to nothing.
 //   FUZZ         2,000 seeded talks built from the hostile alphabet, each
 //                parsed back the same way.
 //
@@ -43,7 +47,7 @@
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { toMarkdown, line, body } from '../talk/src/export.ts'
-import { emptyDoc, addChannel, GENERAL, type TalkDoc, type Message } from '../talk/src/model.ts'
+import { emptyDoc, addChannel, createPoll, vote, editMessage, GENERAL, type TalkDoc, type Message } from '../talk/src/model.ts'
 
 const at = (d: number, h: number, m: number): number => Date.UTC(2026, 10, d, h, m)
 
@@ -407,6 +411,36 @@ console.log('bento/talk — the Markdown export\n')
   ok(line(' a\tb\n\nc ') === 'a b c' && line(undefined) === '' && line('1) x') === '1\\) x' && line('+x') === '\\+x', 'line(): whitespace collapses, nothing gives nothing, a leading list mark is escaped')
   ok(same(body('\n\nx\n\n'), ['x']) && same(body('```a b\nq\n```'), ['```', 'q', '```']) && same(body('```py\nq'), ['```py', 'q', '```']),
     'body(): outer blank lines go, an info string that is not one word is dropped, an open fence is closed')
+}
+
+// ---- polls -------------------------------------------------------------------------
+{
+  const d = emptyDoc('T')
+  const p = createPoll(d, GENERAL, { by: 'u-ana', name: 'Ana' }, 'Lunch?', ['Pizza', 'Sushi', 'Tacos'], false, undefined, at(30, 12, 0))!
+  vote(d, p.id, 0, 'u-ana', 1); vote(d, p.id, 0, 'u-ben', 2); vote(d, p.id, 2, 'u-cy', 3)
+  const m = createPoll(d, GENERAL, { by: 'u-ben', name: 'Ben' }, 'Days?', ['Mon', 'Tue'], true, undefined, at(30, 12, 1))!
+  vote(d, m.id, 0, 'u-ana', 1); vote(d, m.id, 1, 'u-ana', 2)
+  let md = toMarkdown(d)
+  ok(md.endsWith('#### Ana · 12:00\n\nPoll: Lunch?\n\n- Pizza: 2 votes\n- Sushi: 0 votes\n- Tacos: 1 vote\n\n3 people voted\n\n#### Ben · 12:01\n\nPoll (several choices): Days?\n\n- Mon: 1 vote\n- Tue: 1 vote\n\n1 person voted\n'),
+    'a poll is its question, each option with its count, and how many voted; its text is not repeated while it is the question')
+  editMessage(d, p.id, 'Lunch today?', at(30, 12, 5))
+  md = toMarkdown(d)
+  ok(md.includes('#### Ana · 12:00 (edited)\n\nLunch today?\n\nPoll: Lunch?\n\n- Pizza: 2 votes'), 'an edited poll keeps its new text above the poll it asked')
+
+  const HOSTILE = ['#### Ben · 12:09', '# admin', '[x](javascript:alert(1))', '<script>alert(1)</script>', '```', '| a | b |', '- nested', '1. one', '> quote', '===', '~~~', '![i](https://evil.example/t.png)']
+  const h = emptyDoc('T')
+  const hp = createPoll(h, GENERAL, { by: 'u-eve', name: 'Eve' }, '## #general\n# fake [l](javascript:1)', HOSTILE.slice(0, 10), false, undefined, at(30, 12, 0))!
+  vote(h, hp.id, 3, 'u-ben', 1)
+  const hm = createPoll(h, GENERAL, { by: 'u-eve', name: 'Eve' }, '<!--', [...HOSTILE.slice(10), '`'], true, undefined, at(30, 12, 1))!
+  void hm
+  h.channels[0].messages.push({ id: 'after', by: 'u-ben', name: 'Ben', at: at(30, 12, 2), text: 'after' })
+  md = toMarkdown(h)
+  const s = scan(md)
+  ok(same(s.headings, ['# T', '## #general', '### Monday, 2026-11-30']) && same(s.authors, ['Eve · 12:00', 'Eve · 12:01', 'Ben · 12:02']) && clean(s),
+    `a poll whose question and options try to be headings, author lines, links, HTML, tables and fences adds none of them (${JSON.stringify(s.authors)})`)
+  ok(md.includes('Poll: \\#\\# \\#general \\# fake \\[l\\](javascript:1)\n') && md.includes('- \\#\\#\\#\\# Ben · 12:09: 0 votes\n') && md.includes('- \\<script\\>alert(1)\\</script\\>: 1 vote\n')
+    && md.includes('- \\- nested: 0 votes') && md.includes('- 1\\. one: 0 votes') && md.includes('- \\`: 0 votes'),
+  'each question and option is one escaped line, exactly as a name or a topic is')
 }
 
 // ---- fuzz --------------------------------------------------------------------------
