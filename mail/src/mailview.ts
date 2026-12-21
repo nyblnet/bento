@@ -175,7 +175,13 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   view.append(side, listPane, readPane);
   root.append(view);
 
-  const setPane = (p: Pane) => { view.dataset.pane = p; };
+  // A conversation the viewer can no longer see (reading pane off, or a phone,
+  // when the list or the folders take its place) is closed: the keys must act
+  // on the row under the cursor, not on a hidden conversation.
+  const setPane = (p: Pane) => {
+    view.dataset.pane = p;
+    if (p !== 'reader' && openMsg && !readPane.getClientRects().length) { openMsg = ''; renderReader(); paintMarks(); }
+  };
 
   // ── list pane
   const searchBox = el('div', 'mv-search');

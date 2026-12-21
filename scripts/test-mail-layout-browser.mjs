@@ -17,7 +17,8 @@
 //      changes the list's width, and the width is remembered.
 //   2. Off: the list takes the width; j, j, Enter opens a conversation in its
 //      place, the list is gone; Esc brings it back with the same row under the
-//      cursor and that row on screen.
+//      cursor and that row on screen. A folder picked while a conversation is
+//      open closes it, so the keys act on the list again.
 //   3. 5,000 conversations: in Comfortable, Compact, and with two preview
 //      lines, rows at row 2,000 (reached by scrolling) are contiguous: no
 //      overlap, no gap. Compact rows are shorter. Two preview lines make rows
@@ -177,6 +178,16 @@ try {
     ok(await p.locator('.mv-row.mv-cursor').getAttribute('data-key') === key, 'with the same row under the cursor')
     const row = await rect('.mv-row.mv-cursor'), box = await rect('.mv-rows')
     ok(row.top >= box.top - 1 && row.bottom <= box.bottom + 1, 'and that row on screen')
+    // a folder picked while a conversation is open: the list takes its place,
+    // and the keys act on the list again, not on the hidden conversation
+    await p.keyboard.press('Enter')
+    await p.locator('.mv-side').getByText('Inbox').first().click()
+    await p.locator('.mv-rows').focus()
+    await p.keyboard.press('ArrowDown')
+    await p.keyboard.press('ArrowDown')
+    ok(await p.locator('.mv-row.mv-cursor .mv-row-subject').textContent().catch(() => null) === 'Conversation 1'
+      && await p.locator('.mv-row.mv-open').count() === 0,
+    'Off: a folder picked while a conversation is open closes it; ↓ ↓ moves the cursor to the second row')
     await choose('Reading pane', 'Right')
   })
 
