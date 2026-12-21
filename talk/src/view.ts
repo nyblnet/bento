@@ -21,7 +21,7 @@ import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import '../../kernel/src/ui/dialog.css'
 import { parse, plain, type Block, type Inline } from './md.ts'
 import {
-  REACTIONS, channelOf, post, editMessage, deleteMessage, toggleReact, reactionIndex, reactionsIn, messageIndex, addChannel,
+  REACTIONS, channelOf, post, editMessage, toggleReact, reactionIndex, reactionsIn, messageIndex, addChannel,
   renameChannel, setTopic, deleteChannel, threadRoots, threadOf, people, mentionsOf, mentionIds,
   splitMentions, filesOf, fileRefusal, poolBytes, shownFileName, MAX_FILES, MAX_FILE_BYTES, MAX_POOL_BYTES,
   togglePin, isPinned, pinsOf, MAX_PINS, timeOf, type Channel, type Message, type Author, type NewFile,
@@ -32,6 +32,7 @@ import { paintSearchResults, wireSearchBox } from './searchview.ts'
 import type { Store } from './store.ts'
 import type { ViewActions } from './commands.ts'
 import { Attention, wireJumps } from './attentionui.ts'
+import { MessageUndo } from './undotoast.ts'
 import {
   me, authorId, authorName, setAuthorName, markRead, unreadCount, mentionCount, lastRead, rememberChannel,
   rememberedChannel, draft, setDraft, isMuted, setMuted, markAllRead,
@@ -324,6 +325,7 @@ export class View {
     for (const input of this.pendBoxes.keys()) this.paintPending(input)
     this.paint(false)
     if (!this.$('tkNew').hidden) this.$('tkNew').textContent = t('{n} new ↓', { n: this.pendingNew })
+    this.undoBar?.relabel()
   }
 
   /** Repaint everything that depends on who is here or how the link is. */
@@ -1613,6 +1615,9 @@ export class View {
     ok.focus()
   }
 
+  /** "Message deleted · Undo" (undotoast.ts), made on the first delete */
+  private undoBar?: MessageUndo
+
   private confirmDelete(_ch: Channel, m: Message): void {
     // the focus is on this message's Delete button: the dialog hands it back
     // there, and the delete then moves it to a neighbouring row (focuskeep.ts)
@@ -1624,7 +1629,8 @@ export class View {
     // cancelled after a peer redrew the row, the dialog cannot hand the focus
     // back (its opener is gone): `back` puts it on the new row's Delete
     this.confirm(t('Delete this message?'), gist(m, 160), t('Delete'), () => {
-      this.store.commit(() => { deleteMessage(this.store.doc, m.id) })
+      this.undoBar ??= new MessageUndo(this.store, this.root.querySelector<HTMLElement>('.tk-chan')!, (s) => this.status(s))
+      this.undoBar.remove(m.id)
       back()
     }, back)
   }

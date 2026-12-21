@@ -224,6 +224,30 @@
 // `$` anchor → "a hash that is not exactly #m=<id> moves nothing" goes red;
 // saved.ts fire() through t(key, vars) instead of fillOnce → "a name that
 // looks like a placeholder stays as written" goes red.
+//
+//  26. "Message deleted · Undo": deleting your own message deletes it at once
+//      (the other tab sees it go, and a save in the window holds none of it)
+//      and shows a toast; Undo, by its button, by Tab + Enter or by ⌘Z/Ctrl+Z
+//      outside a field, puts the SAME message back where it was, with its
+//      file's bytes, its pin, its reaction and its reply's link, in both tabs.
+//      ⌘Z in the composer is the composer's; the toast waits while hovered and
+//      runs out after; once it has, nothing brings the message back and the
+//      saved bytes hold none of it.
+// Mutation for 26, applied by hand and judged by exit code: in
+// talk/src/undotoast.ts undo(), skip the restore (return after close()) →
+// the five rows after the first Undo go red (2026-12-21), and the rig then
+// stops at the next delete, which has no message to delete.
+//
+//  27. The undo toast is seen where the delete was made: on a phone, over the
+//      full-screen thread pane a reply was deleted from (its Undo is the
+//      topmost element and a tap on it works); and clear of the "N new ↓"
+//      pill, which sits in the same spot, when both are up. And Ctrl+Z is
+//      the Z key on a layout without Latin letters too.
+// Mutation for 27, by hand: drop the toast's z-index back to 28 → "on top of
+// the pane" and "a tap on its Undo there" go red; drop the
+// `.tk-newpill:not([hidden]) ~ .tk-toast` rule → "stands clear of it" goes
+// red (2026-12-21, both at once: exactly those 3 rows). Matching e.key alone
+// in undotoast.ts → the Cyrillic row goes red.
 
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
@@ -2749,6 +2773,179 @@ try {
     } finally {
       await c.close()
     }
+  }
+
+  // ---- 26. undo of a deleted message ------------------------------------------------------------------
+  {
+    const uc = await browser.newContext({ viewport: { width: 1200, height: 800 } })
+    await uc.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await uc.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    const u0 = await openIn(uc, '/fresh.html')
+    const uerrors = []
+    await named(u0, 'Ana Undo')
+    await u0.setInputFiles('#tkFile', [{ name: 'notes.bin', mimeType: 'application/octet-stream', buffer: Buffer.from('the bytes of the file') }])
+    await u0.waitForFunction(() => document.querySelectorAll('#tkPending .tk-pend').length === 1, null, { timeout: 8000 }).catch(() => {})
+    await send(u0, 'take me back')
+    await u0.waitForFunction(() => window.bento.doc.channels[0].messages.at(-1)?.text === 'take me back')
+    const uid = await u0.evaluate(() => window.bento.doc.channels[0].messages.at(-1).id)
+    const replyId = await u0.evaluate((id) => { window.bento.post('after it'); window.bento.react(id, '👍'); return window.bento.post('answering it', undefined, id) }, uid)
+    const urow = `#tkList .tk-msg[data-id="${uid}"]`
+    await u0.hover(urow)
+    await u0.click(`${urow} .tk-act-pin`)
+    await u0.waitForFunction((id) => !!window.bento.doc.pins?.[id], uid)
+    pages.set('/undo.html', await u0.evaluate(() => window.bento.serialize()))
+    await u0.close()
+
+    const A = await openIn(uc, '/undo.html')
+    A.on('pageerror', (e) => uerrors.push(e.message))
+    const B = await openIn(uc, '/undo.html')
+    const snap = (pg) => pg.evaluate((id) => {
+      const d = window.bento.doc, ms = d.channels[0].messages, i = ms.findIndex((m) => m.id === id), m = ms[i]
+      const key = m?.files?.[0]?.key
+      return { here: !!m, index: i, prev: ms[i - 1]?.id, text: m?.text, key, bytes: key ? (d.assets?.[key] ?? '').length : 0, pin: !!d.pins?.[id], reacts: Object.keys(d.reacts ?? {}).filter((k) => k.startsWith(id + ' ')).length }
+    }, uid)
+    const was = await snap(A)
+    ok(was.here && was.bytes > 0 && was.pin && was.reacts === 1, `the message to delete carries a file, a pin and a reaction (${JSON.stringify(was)})`)
+    const del = async () => {
+      await A.locator(urow).scrollIntoViewIfNeeded()
+      await A.hover(urow)
+      await A.click(`${urow} .tk-act[aria-label="Delete"]`)
+      await A.click('.bkd-card .tk-danger')
+      await A.waitForSelector('.tk-toast', { timeout: 3000 }).catch(() => {})
+    }
+    const restored = async (pg) => {
+      await pg.waitForFunction((id) => window.bento.doc.channels[0].messages.some((m) => m.id === id), uid, { timeout: 5000 }).catch(() => {})
+      return JSON.stringify(await snap(pg)) === JSON.stringify(was)
+    }
+    const gone = async (pg) => {
+      await pg.waitForFunction((id) => !window.bento.doc.channels[0].messages.some((m) => m.id === id), uid, { timeout: 5000 }).catch(() => {})
+      return !(await snap(pg)).here
+    }
+
+    await del()
+    const toast = await A.$eval('.tk-toast', (n) => ({ text: n.textContent, role: n.getAttribute('role'), act: n.querySelector('.tk-toast-act')?.tagName })).catch(() => null)
+    ok(toast?.role === 'status' && /Message deleted/.test(toast.text) && /Undo/.test(toast.text) && toast.act === 'BUTTON', `a delete shows "Message deleted · Undo", said as a status, its Undo a button (${JSON.stringify(toast)})`)
+    ok(await gone(A) && await gone(B), 'the message is deleted at once, here and in the other tab')
+    const inWindow = await A.evaluate(() => window.bento.serialize())
+    ok(!inWindow.includes('take me back') && !docOf(inWindow).assets?.[was.key] && !docOf(inWindow).pins?.[uid], 'a save while Undo is on offer holds none of it: no text, no file bytes, no pin')
+    await A.locator('.tk-toast-act').click()
+    ok(await restored(A), 'Undo puts the same message back where it was, with its file\'s bytes, its pin and its reaction')
+    ok(await restored(B), 'and the other tab sees it come back, the same in every respect')
+    ok(await A.$eval(urow, (n) => !!n.querySelector('.tk-pinned') && !!n.querySelector('.tk-file, .tk-thumb') && !!n.querySelector('.tk-chip')).catch(() => false), 'on screen too: marked pinned, its file and its reaction chip')
+    ok(await A.evaluate((r) => window.bento.doc.channels[0].messages.find((m) => m.id === r)?.re, replyId) === uid
+      && await A.$eval(`#tkList .tk-msg[data-id="${replyId}"] .tk-re`, (n) => n.textContent.includes('take me back')).catch(() => false), 'its reply quotes it again')
+    ok((await A.$$('.tk-toast')).length === 0 && /Message restored/.test(await A.$eval('#tkStatus', (n) => n.textContent)), 'the toast goes, and the status says it is back')
+
+    // the keyboard: ⌘Z / Ctrl+Z outside a field; in the composer it is the composer's
+    await del()
+    await A.focus('#tkInput')
+    await A.keyboard.type('draft')
+    await A.keyboard.press('ControlOrMeta+z')
+    ok(!(await snap(A)).here && (await A.$$('.tk-toast')).length === 1, 'Ctrl+Z in the composer is the composer\'s own undo: the message stays deleted, the toast stays')
+    await A.evaluate(() => document.activeElement.blur())
+    await A.keyboard.press('ControlOrMeta+z')
+    ok(await restored(A) && await restored(B), 'Ctrl+Z outside a field, while the toast is up, brings it back')
+    await A.fill('#tkInput', '')
+    await del()
+    await A.focus('.tk-toast-act')
+    await A.keyboard.press('Enter')
+    ok(await restored(A), 'the toast\'s Undo is reached and pressed from the keyboard')
+    ok(await A.evaluate(() => document.activeElement?.id) === 'tkInput', 'and the keyboard lands back in the composer, not nowhere')
+
+    // it waits while the pointer is on it, then runs out; after that, nothing brings it back
+    await del()
+    await A.hover('.tk-toast span')
+    await A.waitForTimeout(9000)
+    ok((await A.$$('.tk-toast')).length === 1, 'the toast does not run out while the pointer is on it')
+    // it then has what was left of its time (at least 3 s), not all of it again
+    const left = Date.now()
+    await A.mouse.move(5, 5)
+    await A.waitForFunction(() => !document.querySelector('.tk-toast'), null, { timeout: 10000 }).catch(() => {})
+    const took = Date.now() - left
+    ok((await A.$$('.tk-toast')).length === 0 && took >= 2500 && took < 9500, `and runs out once the pointer has left, after what was left of its time (${took} ms)`)
+    await A.evaluate(() => document.activeElement.blur())
+    await A.keyboard.press('ControlOrMeta+z')
+    await A.waitForTimeout(300)
+    const after = await A.evaluate(() => window.bento.serialize())
+    ok(await gone(A) && await gone(B) && !after.includes('take me back') && !docOf(after).assets?.[was.key], 'then Ctrl+Z does nothing, and the message, its file and its pin are in neither tab nor in the saved bytes')
+    ok(uerrors.length === 0, `and no page error on the way (${JSON.stringify(uerrors)})`)
+    await uc.close()
+  }
+
+  // ---- 27. the undo toast is seen where the delete was made ---------------------------------------------
+  // On a phone the thread pane covers the channel, and the toast lives in the
+  // channel: it must still be on top there. And the "N new ↓" pill holds the
+  // toast's spot: with both up, neither covers the other.
+  {
+    const pc = await browser.newContext({ viewport: { width: 1200, height: 800 } })
+    await pc.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await pc.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    const perrors = []
+    const P = await openIn(pc, '/fresh.html')
+    P.on('pageerror', (e) => perrors.push(e.message))
+    await named(P, 'Ana Phone')
+    await P.setViewportSize({ width: 390, height: 800 })   // named on a wide screen, where #tkMe is not in the drawer
+    const root = await P.evaluate(() => window.bento.post('a root on a phone'))
+    const reply = await P.evaluate((id) => window.bento.post('a reply to delete', undefined, id), root)
+    await P.click(`#tkList .tk-msg[data-id="${root}"] .tk-thread-link`)
+    await P.waitForSelector('#tkThread:not([hidden])')
+    const prow = `#tkThread .tk-msg[data-id="${reply}"]`
+    await P.hover(prow)
+    await P.click(`${prow} .tk-act[aria-label="Delete"]`)
+    await P.click('.bkd-card .tk-danger')
+    await P.waitForSelector('.tk-toast', { timeout: 3000 }).catch(() => {})
+    const onTop = () => P.evaluate(() => {
+      const n = document.querySelector('.tk-toast-act')
+      if (!n) return 'no toast'
+      const r = n.getBoundingClientRect()
+      const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+      return at === n || n.contains(at) ? 'top' : String(at?.className || at?.tagName)
+    })
+    const top = await onTop()
+    ok(top === 'top', `on a phone, a reply deleted in the full-screen thread pane shows its toast on top of the pane (${top})`)
+    await P.click('.tk-toast-act', { timeout: 3000 }).catch(() => {})
+    await P.waitForFunction((id) => window.bento.doc.channels[0].messages.some((m) => m.id === id), reply, { timeout: 3000 }).catch(() => {})
+    ok(await P.evaluate((id) => window.bento.doc.channels[0].messages.some((m) => m.id === id), reply)
+      && await P.$$eval(prow, (ns) => ns.length) === 1, 'and a tap on its Undo there brings the reply back into the pane')
+    await pc.close()
+
+    const wc = await browser.newContext({ viewport: { width: 1200, height: 600 } })
+    await wc.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await wc.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    const w0 = await openIn(wc, '/fresh.html')
+    await named(w0, 'Ana Pill')
+    const mine = await w0.evaluate(() => {
+      const first = window.bento.post('mine, near the top')
+      for (let i = 0; i < 40; i++) window.bento.post('filler ' + i)
+      return first
+    })
+    pages.set('/pill.html', await w0.evaluate(() => window.bento.serialize()))
+    await w0.close()
+    const A = await openIn(wc, '/pill.html')
+    A.on('pageerror', (e) => perrors.push(e.message))
+    const B = await openIn(wc, '/pill.html')
+    const arow = `#tkList .tk-msg[data-id="${mine}"]`
+    await A.locator(arow).scrollIntoViewIfNeeded()
+    await B.evaluate(() => window.bento.post('from the other tab'))
+    await A.waitForSelector('#tkNew:not([hidden])', { timeout: 5000 }).catch(() => {})
+    await A.hover(arow)
+    await A.click(`${arow} .tk-act[aria-label="Delete"]`)
+    await A.click('.bkd-card .tk-danger')
+    await A.waitForSelector('.tk-toast', { timeout: 3000 }).catch(() => {})
+    const boxes = await A.evaluate(() => {
+      const pill = document.getElementById('tkNew'), toast = document.querySelector('.tk-toast')
+      if (!toast || pill.hidden) return { pill: !pill.hidden, toast: !!toast }
+      const a = pill.getBoundingClientRect(), b = toast.getBoundingClientRect()
+      return { pill: true, toast: true, overlap: !(a.bottom <= b.top || b.bottom <= a.top || a.right <= b.left || b.right <= a.left) }
+    })
+    ok(boxes.pill && boxes.toast && boxes.overlap === false, `with "N new ↓" up, the toast stands clear of it (${JSON.stringify(boxes)})`)
+    // a layout without Latin letters: Ctrl + the key in Z's place is still its Undo
+    await A.evaluate(() => { document.activeElement?.blur?.(); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'я', code: 'KeyZ', ctrlKey: true, bubbles: true, cancelable: true })) })
+    await A.waitForFunction((id) => window.bento.doc.channels[0].messages.some((m) => m.id === id), mine, { timeout: 3000 }).catch(() => {})
+    ok(await A.evaluate((id) => window.bento.doc.channels[0].messages.some((m) => m.id === id), mine) && (await A.$$('.tk-toast')).length === 0,
+      'on a Cyrillic layout (key я, code KeyZ), Ctrl+Z still undoes the delete')
+    ok(perrors.length === 0, `and no page error on the way (${JSON.stringify(perrors)})`)
+    await wc.close()
   }
 } finally {
   await browser.close()

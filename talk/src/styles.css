@@ -495,3 +495,30 @@ mark.tk-hl { padding: 0 1px; border-radius: 3px; background: rgb(247 166 0 / 0.3
 .tk-saved-remove { flex: none; margin-top: 6px; }
 .tk-saved-when { margin-top: 2px; color: var(--accent-text); font-size: 12px; font-weight: 600; }
 .tk-saved-empty { padding: 8px 10px; }
+
+/* ————— undo toast (undotoast.ts): slides' .ed-toast with its action ————— */
+/* z-index 35: over a phone's full-screen thread pane (30), where a reply is
+   deleted from, and under the channel drawer (40) */
+.tk-toast {
+  position: absolute; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 35;
+  display: flex; align-items: center; gap: 10px; max-width: calc(100% - 32px);
+  padding: 6px 8px 6px 16px; border-radius: 999px;
+  background: var(--ink); color: var(--surface); font-size: 13px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.2);
+  animation: tk-toast-in 0.25s ease;
+}
+/* the "N new ↓" pill holds the same spot: the toast stands above it */
+.tk-newpill:not([hidden]) ~ .tk-toast { bottom: 116px; }
+.tk-toast > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tk-toast-act {
+  font: inherit; font-weight: 600; color: inherit; background: none; cursor: pointer;
+  border: 1px solid currentColor; border-radius: 999px; padding: 2px 10px;
+}
+.tk-toast-x {
+  font: inherit; font-size: 16px; line-height: 1; color: inherit; opacity: 0.7; cursor: pointer;
+  background: none; border: 0; border-radius: 999px; width: 24px; height: 24px; padding: 0;
+}
+.tk-toast-x:hover { opacity: 1; }
+.tk-toast-act:focus-visible, .tk-toast-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@keyframes tk-toast-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) { .tk-toast { animation: none; } }

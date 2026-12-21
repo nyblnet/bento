@@ -94,6 +94,18 @@ a password (below), light and dark themes, a phone layout, translations
   - If someone deletes another message with the same file while you send yours,
     your copy puts the bytes back. If a message is deleted while its file is
     being sent or fetched, the copies let the bytes go.
+- **Undo a delete.** Deleting your own message shows "Message deleted · Undo"
+  for 8 seconds; it waits while the pointer or the keyboard is on it, and
+  ⌘Z / Ctrl+Z outside a text field is its Undo (in a field the key is the
+  field's own). The delete is real at once: the other copies see the message
+  go, and a save in the window writes the talk without it. Undo is a new
+  change that puts the SAME message back under its id (the sync engine lets an
+  insert out-rank the delete before it), where it was, with its files' bytes,
+  its pin and everyone's reactions, so replies point at it again. What Undo
+  needs is held in this tab's memory only, never in the file or the browser,
+  and is let go when the toast goes. Nothing new is stored in the talk.
+  There is no undo of a send: a message other people may already have read is
+  taken back by deleting it.
 - **Pins.** Anyone who can write can pin or unpin any message from its
   controls. A pinned message is marked, and the channel header shows a count
   that opens the list, newest pin first. Pins are part of the talk, so everyone

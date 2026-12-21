@@ -18740,3 +18740,21 @@ and its mutant rig.
 - **A locked copy draws no message controls** (unchanged), so the bookmark and
   ⋯ are not offered there; its Saved list and links still work.
 - Guarded by `scripts/test-talk-saved.ts` and §18 of `scripts/test-talk-browser.mjs`.
+## 2026-12-21 — bento/talk: undo of a deleted message is the same message re-inserted (provisional, recommended; unreleased)
+
+- **Decision.** Deleting your own message in bento/talk deletes it at once, as before, and shows "Message
+  deleted · Undo" (8 s, paused while hovered or focused; ⌘Z / Ctrl+Z outside a field). Undo is a NEW local
+  change that re-inserts the SAME message (same id, same place, its files' bytes, its pin and every reaction key
+  it had). The sync engine already allows this: an insert stamped after a tombstone out-ranks it
+  (kernel/src/sync/crdt.ts "undo-of-delete is a fresh ins carrying the full node"), so every copy brings the
+  message back under its id and replies' `re`, the pin and the reactions resolve again. `talk/src/undo.ts`,
+  rows in `scripts/test-talk-undo.ts` (alone and on the engine) and section 18 of `scripts/test-talk-browser.mjs`.
+- **Refused: delay the delete (hide locally, commit when the toast expires).** Until then the message would still
+  be in the talk: in a save, in the recovery copy, at every other copy, and a crash or closed tab would keep a
+  message its author deleted. Re-posting under a NEW id was refused too: replies, the pin and the reactions name
+  the old id and would orphan. The cost of the chosen way is that other people see the message go and come back.
+- **No format change.** Nothing new is stored in the talk; what Undo needs is held in the tab's memory only,
+  never in the file or browser storage, and dropped with the toast.
+- **No "undo send".** A delayed send needs an outbox the save, recovery and live paths would all have to treat
+  as not-yet-the-talk; delete (now undoable) is how a sent message is taken back. Revisit with a design for that
+  outbox, not as a timer in the composer.

@@ -117,3 +117,12 @@ runs:
       # strictly, so nothing else in a hash names a message.
       shell: bento-step {0}
       run: node scripts/test-talk-saved.ts
+    - name: Talk undo of a deleted message
+      # "Message deleted · Undo" (talk/src/undo.ts): the delete is real at
+      # once, and Undo puts the SAME message back under its id — its place,
+      # files' bytes, pin and everyone's reactions — alone and on the sync
+      # engine, where the other copy sees it come back, a concurrent pin and
+      # reaction both survive the restore, and out-of-order delivery and a
+      # racing channel delete converge.
+      shell: bento-step {0}
+      run: node scripts/test-talk-undo.ts

@@ -75,3 +75,9 @@ below once a change is user-visible in a shipped file.
   to message* copies `#m=<id>`: the talk file opened with it goes to that
   message. Saved items and reminders are yours, kept in this browser, never in
   the file.
+- **Undo a deleted message.** Deleting your own message shows "Message
+  deleted · Undo" for 8 seconds (longer while the pointer or the keyboard is on
+  it). Undo — its button, or ⌘Z / Ctrl+Z outside a text field — puts the same
+  message back where it was, with its files, its pin, its reactions and the
+  replies that point at it, for everyone. The delete itself happens at once,
+  so a save in the meantime does not keep the message. No format change.
