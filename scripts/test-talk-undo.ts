@@ -12,19 +12,24 @@
 //   · alone: the message comes back where it was, byte for byte, with its
 //     files' bytes, its pin and everyone's reactions; a reply to it resolves
 //     again; the deleted talk holds none of it until then; a file key that
-//     names other bytes by now is not overwritten; a copy that held only a
-//     file's reference gets the reference back; a channel deleted meanwhile,
-//     another talk, or the id already present change nothing;
+//     names other bytes by now is not overwritten; with the message before
+//     it gone, it goes back before the one it preceded, not at its old index;
+//     a copy that held only a file's reference gets the reference back; a
+//     channel deleted meanwhile, another talk, or the id already present
+//     change nothing;
 //   · synced: the other copy, which saw it go, sees it come back under the
 //     same id with its pin and reactions; a pin and a reaction made by someone
-//     else at the same moment both survive the restore; out-of-order delivery
-//     converges; and a restore racing a channel delete converges too.
+//     else at the same moment both survive the restore; a message before it
+//     deleted by someone else meanwhile does not move it; out-of-order
+//     delivery converges; and a restore racing a channel delete converges too.
 // Mutations applied by hand and judged by exit code (2026-12-21): in undo.ts
 // restoreHeld, drop the pin block → 7 rows go red ("its pin is back", the
 // before-the-delete rows alone and synced, "its pin survives the next tidy",
 // "both pins…"); give the message a fresh id (`m.id = 'm-new'`, a re-post) →
 // 11 go red, "the other copy brings it back under the same id" and "its reply
-// target and its mentions are back" among them.
+// target and its mentions are back" among them. Placing it by its old index
+// alone (the first version) → the 3 "before the one it preceded" / "nearest
+// earlier one" rows go red (2026-12-21).
 
 import { messageGone, SyncState, SyncEngine } from '../talk/src/sync/crdt.ts'
 import type { Op } from '../talk/src/sync/crdt.ts'
@@ -98,12 +103,34 @@ console.log('bento/talk — undo of a deleted message\n')
   ok(view(d) === before, 'the second restore really changed nothing')
 }
 {
-  // the message it followed was deleted meanwhile: it goes back at its index
+  // the message it followed was deleted meanwhile: it goes back before the
+  // one it preceded, not at its old index (which is now after that one)
   const { d, id } = seed()
   const held = deleteHeld(d, id)!
   deleteHeld(d, d.channels[0].messages[0].id)
   restoreHeld(d, held)
-  ok(d.channels[0].messages[1]?.id === id, 'with the message before it gone too, it goes back at its old index')
+  ok(d.channels[0].messages.map((m) => m.text).join('|') === 'the one to delete @Ben|after it|answering it',
+    `with the message before it gone too, it goes back before the one it preceded (${d.channels[0].messages.map((m) => m.text).join('|')})`)
+}
+{
+  // the nearest message before it is gone, an earlier one is not: it follows that one
+  const { d, id } = seed()
+  const zero = post(d, GENERAL, BEN, 'zero', undefined, 0)!
+  d.channels[0].messages.unshift(d.channels[0].messages.pop()!)   // 'zero' first
+  const held = deleteHeld(d, id)!
+  deleteHeld(d, d.channels[0].messages[1].id)                     // 'first'
+  post(d, GENERAL, BEN, 'newer', undefined, 9)
+  restoreHeld(d, held)
+  ok(d.channels[0].messages.map((m) => m.text).join('|') === 'zero|the one to delete @Ben|after it|answering it|newer' && d.channels[0].messages[0].id === zero.id,
+    `with the message just before it gone, it follows the nearest earlier one still there (${d.channels[0].messages.map((m) => m.text).join('|')})`)
+}
+{
+  // everything around it is gone: it goes back at its old index, within bounds
+  const { d, id } = seed()
+  const held = deleteHeld(d, id)!
+  for (const m of [...d.channels[0].messages]) deleteHeld(d, m.id)
+  restoreHeld(d, held)
+  ok(d.channels[0].messages.length === 1 && d.channels[0].messages[0].id === id, 'with every message around it gone, it comes back alone in its channel')
 }
 {
   // another message carries the same bytes: they never left, and stay one entry
@@ -207,6 +234,22 @@ const deliver = (r: Replica, ops: Op[]): void => { r.engine.apply(r.doc as never
   ok(view(a.doc) === view(b.doc), 'a restore and a concurrent pin and reaction by someone else converge')
   ok(isPinned(a.doc, id) && isPinned(a.doc, first) && reactionsOf(a.doc, first).length === 1 && reactionsOf(a.doc, id).length === 2,
     'and all of them survive: both pins, the new reaction and the restored ones')
+}
+{
+  // someone else deletes the message before it while the delete and the
+  // restore are on their way: every copy puts it back between the same two
+  const { d, id } = seed()
+  const [a, b] = pair(d)
+  const first = d.channels[0].messages[0].id
+  let held = null as ReturnType<typeof deleteHeld>
+  const del = local(a, (x) => { held = deleteHeld(x, id) })
+  const theirs = local(b, (x) => { deleteHeld(x, first) })
+  deliver(a, theirs)
+  const back = local(a, (x) => { restoreHeld(x, held!) })
+  deliver(b, del); deliver(b, back)
+  const order = (r: Replica): string => r.doc.channels[0].messages.map((m) => m.text).join('|')
+  ok(view(a.doc) === view(b.doc) && order(a) === 'the one to delete @Ben|after it|answering it',
+    `with the message before it deleted by someone else meanwhile, both copies put it back before the one it preceded (${order(a)} / ${order(b)})`)
 }
 {
   // the restore arrives BEFORE the delete it undoes

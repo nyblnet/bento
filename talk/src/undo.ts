@@ -35,8 +35,10 @@ export interface Held {
   /** the talk it was deleted from: never restored into another one */
   docId: string
   channelId: string
-  /** the message it followed ('' when it was the first), and its index then */
-  after: string
+  /** the ids of the messages before it and after it, nearest first, and its
+   *  index then: where it goes back, whichever of them are still there */
+  prev: string[]
+  next: string[]
   index: number
   message: Message
   /** its pin, as it was stored */
@@ -61,7 +63,8 @@ export function deleteHeld(doc: TalkDoc, id: string): Held | null {
   const held: Held = {
     docId: doc.docId,
     channelId: hit.channel.id,
-    after: index > 0 ? hit.channel.messages[index - 1].id : '',
+    prev: hit.channel.messages.slice(0, index).map((m) => m.id).reverse(),
+    next: hit.channel.messages.slice(index + 1).map((m) => m.id),
     index,
     message: clone(hit.message),
     reacts: {},
@@ -111,9 +114,15 @@ export function restoreHeld(doc: TalkDoc, held: Held): 'restored' | 'gone' | 'he
     }
   }
 
-  // where it was: after the message it followed, else at its old index
-  let at = held.after ? ch.messages.findIndex((x) => x.id === held.after) + 1 : 0
-  if (held.after && at === 0) at = Math.min(held.index, ch.messages.length)
+  // where it was: after the nearest message before it that is still here, else
+  // before the nearest one after it, else at its old index. (An index alone
+  // is wrong once a message before it has gone: it would land after a later one.)
+  const pos = new Map(ch.messages.map((x, i) => [x.id, i]))
+  const before = held.prev.find((x) => pos.has(x))
+  const after = before === undefined ? held.next.find((x) => pos.has(x)) : undefined
+  const at = before !== undefined ? pos.get(before)! + 1
+    : after !== undefined ? pos.get(after)!
+      : Math.min(held.index, ch.messages.length)
   ch.messages.splice(at, 0, m)
 
   if (held.pin !== undefined) {
