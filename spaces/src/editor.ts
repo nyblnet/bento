@@ -587,6 +587,23 @@ export class Editor {
 
     this.sidebar = el('nav', 'sp-side')
     this.sidebar.setAttribute('aria-label', t('Pages'))
+    // DROPPING A PAGE BELOW THE TREE MAKES IT TOP-LEVEL AGAIN. Wired ONCE, here,
+    // on the sidebar itself. It used to be wired in paintTree, which empties
+    // and refills this same element on every change: one more drop listener
+    // per repaint, so a single drop ran the move once per paint since boot,
+    // each an undo step of its own. And only the LIST accepted the drag, so the
+    // empty sidebar below it — the place this exists for — refused the drop
+    // (scripts/test-spaces-views-browser.mjs).
+    this.sidebar.addEventListener('dragover', (e) => {
+      if (e.dataTransfer?.types.includes('text/bento-page')) e.preventDefault()
+    })
+    this.sidebar.addEventListener('drop', (e) => {
+      if ((e.target as HTMLElement).closest('.sp-treelink')) return
+      const moved = e.dataTransfer?.getData('text/bento-page')
+      if (!moved) return
+      e.preventDefault()
+      if (this.store.index.page.get(moved)?.parent) this.reparentPage(moved, '')
+    })
     this.main = el('main', 'sp-main')
 
     this.inspector = el('aside', 'sp-insp')
@@ -1109,14 +1126,6 @@ export class Editor {
       this.sidebar.append(det)
     }
 
-    // dropping on the empty area below the tree makes a page top-level again
-    list.addEventListener('dragover', (e) => e.preventDefault())
-    this.sidebar.addEventListener('drop', (e) => {
-      if ((e.target as HTMLElement).closest('.sp-treelink')) return
-      e.preventDefault()
-      const moved = e.dataTransfer?.getData('text/bento-page')
-      if (moved) this.reparentPage(moved, '')
-    })
   }
 
   /** Re-parent a page, refusing a move that would make it its own ancestor. */
