@@ -1501,8 +1501,10 @@ export class Editor {
     placeNewCard(page, fresh)
     s.commit(() => {
       // past what the block folds away (sections.ts belowPlacement)
-      page.blocks.splice(belowPlacement(page.blocks, page.blocks.findIndex((b) => b.id === blockId), this.folds.isFolded(page.id, blockId)), 0, fresh)
+      page.blocks.splice(belowPlacement(page.blocks, page.blocks.findIndex((b) => b.id === blockId)), 0, fresh)
     })
+    // a new line is never born inside a section this reader folded
+    this.folds.reveal(page.id, fresh.id)
     this.paintPage()
     this.focusBlock(fresh.id)
   }
@@ -2620,6 +2622,8 @@ export class Editor {
       }
       page.blocks.splice(at, 0, ...group)
     })
+    // a block dropped under a folded heading lands in its section: open it
+    this.folds.reveal(page.id, moved)
     this.paintPage()
   }
 
@@ -3852,9 +3856,13 @@ export class Editor {
     // and it is also the only thing that makes nesting discoverable without
     // knowing that Tab does it. NOT extended to a SHUT fold: putting the caret
     // inside a shut fold loses the line. An OPEN fold — a toggle or a toggle
-    // heading — goes in too, and a shut one or a section this reader folded
-    // puts the line after what it hides (sections.ts splitPlacement says why).
-    const place = splitPlacement(s.page?.blocks ?? [], s.page?.blocks.indexOf(b) ?? -1, this.folds.isFolded(s.pageId, b.id))
+    // heading — goes in too, and a shut one puts the line after what it hides;
+    // ⏎ at the start of a heading or a fold's title opens a line above it, and
+    // a line landing in a section this reader folded opens the section
+    // (sections.ts splitPlacement says why).
+    const place = splitPlacement(s.page?.blocks ?? [], s.page?.blocks.indexOf(b) ?? -1,
+      !textOf(before).trim() && !!textOf(after).trim())
+    if (place.above) { this.lineAbove(b, place.at); return }
     const into = SPEC.get(b.type)?.container === 'always' || place.into
     const fresh = newBlock(heading || into ? 'p' : b.type, { html: after })
     SPEC.get(fresh.type)?.init?.(fresh)
@@ -3866,8 +3874,22 @@ export class Editor {
       const page = s.page!
       page.blocks.splice(place.at, 0, fresh)
     })
+    // a new line is never born inside a section this reader folded
+    this.folds.reveal(s.pageId, fresh.id)
     this.paintPage()
     this.focusBlock(fresh.id, false)
+  }
+
+  /** ⏎ at the start of a title: an empty line above it, the caret stays. */
+  private lineAbove(b: Block, at: number): void {
+    const s = this.store
+    const fresh = newBlock('p')
+    if (b.parent) fresh.parent = b.parent
+    if (s.page) placeNewCard(s.page, fresh)
+    s.commit(() => { s.page!.blocks.splice(at, 0, fresh) })
+    this.folds.reveal(s.pageId, fresh.id)
+    this.paintPage()
+    this.focusBlock(b.id, false)
   }
 
   private mergeBack(id: string): void {

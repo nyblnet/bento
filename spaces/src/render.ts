@@ -215,8 +215,13 @@ export function renderBlocks(page: Page, doc: SpacesDoc, opts: RenderOpts = {}):
       const body = document.createElement('div')
       body.className = th ? 'sp-th-body' : `sp-${b.type}-body`
       if (container === 'fold' && !(opts.forceOpen || b.open)) body.hidden = true
-      if (th) { body.dataset.foldOf = b.id; node.after(body) }
-      else node.appendChild(body)
+      if (th) {
+        body.dataset.foldOf = b.id
+        // …except as a CARD on a canvas, which is one box placed by itself:
+        // there the body rides inside it, as a toggle card's does
+        if (node.classList.contains('sp-cv-card')) node.appendChild(body)
+        else node.after(body)
+      } else node.appendChild(body)
       stack.push([b.id, body, b.type])
       list = null
     } else if (kind) {

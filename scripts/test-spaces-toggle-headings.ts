@@ -157,22 +157,42 @@ console.log('enter, the shortcut, and turning a heading into a toggle heading')
     B('plain', 'h2', 'Plain'), B('p1', 'p', 'p1'), B('p2', 'p', 'p2'),
     B('end', 'h1', 'End'),
   ]
-  const o = splitPlacement(blocks, at(blocks, 'open'), false)
-  ok(o.into && o.at === 1, '⏎ on an OPEN toggle heading goes in, as its first child')
-  const s = splitPlacement(blocks, at(blocks, 'shut'), false)
+  const o = splitPlacement(blocks, at(blocks, 'open'))
+  ok(o.into && !o.above && o.at === 1, '⏎ on an OPEN toggle heading goes in, as its first child')
+  const s = splitPlacement(blocks, at(blocks, 'shut'))
   ok(!s.into && s.at === at(blocks, 'tog'), '⏎ on a SHUT toggle heading lands after its whole subtree, grandchildren included')
-  const tg = splitPlacement(blocks, at(blocks, 'tog'), false)
+  const tg = splitPlacement(blocks, at(blocks, 'tog'))
   ok(!tg.into && tg.at === at(blocks, 'plain'), '⏎ on a shut toggle lands after its body — never between the toggle and its children')
-  const pf = splitPlacement(blocks, at(blocks, 'plain'), true)
-  ok(!pf.into && pf.at === at(blocks, 'end'), '⏎ on a heading whose section is folded lands after the section')
-  const pu = splitPlacement(blocks, at(blocks, 'plain'), false)
-  ok(!pu.into && pu.at === at(blocks, 'plain') + 1, '⏎ on an open plain heading is unchanged: the next line')
+  // a section is positional: a line put "after" a folded section is IN it
+  // (the next heading is what ends it), so the rule is the plain next line and
+  // the editor opens the fold — never a placement that is born hidden
+  const pu = splitPlacement(blocks, at(blocks, 'plain'))
+  ok(!pu.into && !pu.above && pu.at === at(blocks, 'plain') + 1, '⏎ at the end of a plain heading is the next line, folded or not')
+  const placed = [...blocks.slice(0, at(blocks, 'end')), B('new', 'p', ''), ...blocks.slice(at(blocks, 'end'))]
+  ok(foldedAway(page(placed), new Set(['plain'])).hidden.has('new'),
+    'why: a line put after a folded section and before the next heading is hidden by that fold')
+  // ⏎ at the START of a title with words opens a line above and keeps the title
+  for (const id of ['open', 'shut', 'tog', 'plain']) {
+    const a = splitPlacement(blocks, at(blocks, id), true)
+    ok(a.above && !a.into && a.at === at(blocks, id), `⏎ at the start of "${id}" opens a line above it, the title stays`)
+  }
+  ok(!splitPlacement(blocks, at(blocks, 'p1'), true).above, '⏎ at the start of a paragraph splits as it always did')
   ok(subtreeEnd(blocks, at(blocks, 'p1')) === at(blocks, 'p1') + 1, 'a leaf\'s subtree is itself')
-  ok(belowPlacement(blocks, at(blocks, 'open'), false) === at(blocks, 'shut') &&
-    belowPlacement(blocks, at(blocks, 'shut'), false) === at(blocks, 'tog') &&
-    belowPlacement(blocks, at(blocks, 'plain'), true) === at(blocks, 'end') &&
-    belowPlacement(blocks, at(blocks, 'plain'), false) === at(blocks, 'plain') + 1,
-  '"Add below" lands past a fold\'s body, open or shut, and past a folded section; otherwise on the next line')
+  ok(belowPlacement(blocks, at(blocks, 'open')) === at(blocks, 'shut') &&
+    belowPlacement(blocks, at(blocks, 'shut')) === at(blocks, 'tog') &&
+    belowPlacement(blocks, at(blocks, 'plain')) === at(blocks, 'plain') + 1,
+  '"Add below" lands past a fold\'s body, open or shut; otherwise on the next line (a folded section is opened instead)')
+
+  // a heading that is a CARD on a canvas has no section: the blocks after it
+  // are other cards
+  const cv = page([B('cv', 'canvas', 'Board'), B('ch', 'h2', 'Card', { parent: 'cv' }), B('c2', 'p', 'other card', { parent: 'cv' }),
+    B('c3', 'h3', 'card', { parent: 'cv' })])
+  const cr = sectionRange(cv.blocks, 1)
+  ok(cr.from === cr.to && foldableHeadings(cv).length === 0, 'a heading card on a canvas has no section to fold')
+  const cvb = cv.blocks.map((b) => ({ ...b }))
+  cvb[1].toggle = true
+  applyToggleHeading(cvb, cvb[1], true)
+  ok(cvb[2].parent === 'cv' && cvb[3].parent === 'cv', 'and turning it into a toggle heading takes no other card with it')
 
   ok(toggleHeadingTrigger('quote', '# ') === 'h1' && toggleHeadingTrigger('quote', '## ') === 'h2' &&
     toggleHeadingTrigger('quote', '### ') === 'h3', '`> ` then `# `/`## `/`### ` makes a toggle heading of that level')

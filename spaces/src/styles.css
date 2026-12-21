@@ -828,6 +828,15 @@ button.sp-callout-chip:hover { text-decoration: underline; text-underline-offset
 .sp-b-th > .sp-twist:hover { color: var(--ink-2); }
 .sp-b-th > .sp-text { flex: 1 1 calc(100% - 1.1em); min-width: 0; }
 .sp-th-body { padding-inline-start: 26px; }
+/* a toggle heading CARD on a canvas holds its body (render.ts): a full line
+   under the words, in body type rather than the heading's */
+.sp-b-th > .sp-th-body {
+  flex: 1 0 100%; padding-inline-start: 0; font-weight: 400; font-style: normal;
+  letter-spacing: normal; text-transform: none; color: var(--ink);
+}
+.sp-b-h1.sp-b-th > .sp-th-body { font-size: calc(1em / 1.56); }
+.sp-b-h2.sp-b-th > .sp-th-body { font-size: calc(1em / 1.25); }
+.sp-b-h3.sp-b-th > .sp-th-body { font-size: calc(1em / 1.03); }
 
 /* A SECTION FOLD (foldui.ts) — this reader's, never the document's. The
    chevron sits in the start margin just before the heading's words, where
@@ -848,9 +857,16 @@ button.sp-callout-chip:hover { text-decoration: underline; text-underline-offset
 /* the editor's gutter steps aside for it on a heading that has one */
 @media (min-width: 821px) {
   .sp-b.sp-foldable > .sp-gutter { inset-inline-start: -78px; }
+  /* in a callout the margin is the callout's own padding and border: the
+     chevron goes outside the box, beside the grip, never across the border */
+  .sp-callout-body > .sp-b.sp-foldable > .sp-gutter { inset-inline-start: -96px; }
+  .sp-callout-body > .sp-b > .sp-fold { inset-inline-start: -44px; }
 }
 @media (hover: none) { .sp-fold { opacity: .7; } }
-.sp-fold-away { display: none !important; }
+/* screen only: on paper a folded section prints (and keeps its own layout —
+   a print `display: revert` here would undo every author display, the to-do's
+   flex row among them) */
+@media screen { .sp-fold-away { display: none !important; } }
 /* what a folded section holds, said under its heading — and the way to open it
    where there is no hover to find the chevron with */
 .sp-fold-more {
@@ -1331,8 +1347,8 @@ a.sp-embed-src:hover { color: var(--ink); text-decoration: underline; }
   .sp-tb-tools, .sp-tb-grip { display: none !important; }
   .sp-main { overflow: visible; --sp-pad-x: 0px; --sp-pad-y: 0px; padding: 0; background: #fff; }
   .sp-toggle-body[hidden], .sp-th-body[hidden] { display: block !important; }  /* toggles print OPEN */
-  /* …and so does a section this reader folded on screen: paper has no chevron */
-  .sp-fold-away { display: revert !important; }
+  /* …and so does a section this reader folded on screen (its hiding rule is
+     @media screen): paper has no chevron */
   .sp-fold, .sp-fold-more { display: none !important; }
   .sp-b-h1, .sp-b-h2, .sp-b-h3, .sp-title { break-after: avoid; }
   .sp-b-code, .sp-b-image figure, .sp-b-quote { break-inside: avoid; }

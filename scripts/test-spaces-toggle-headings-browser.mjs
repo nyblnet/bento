@@ -26,8 +26,14 @@
 //   8. Fold all / Unfold all from the page's ⋯ menu;
 //   9. the reading view folds too;
 //  9b. Backspace into a folded section opens it;
+//  9c. ⏎ at the end of a folded heading opens the section and starts the line
+//      directly under the heading — never a line born folded away;
+//  9d. ⏎ at the start of a toggle heading opens a line above, the title stays;
+//  9e. printing a folded section shows it in its own layout;
 //  10. with the `toggle` field gone — what an older build sees — the children
-//      are drawn at the top level, straight after a plain heading.
+//      are drawn at the top level, straight after a plain heading;
+//  11. a toggle heading CARD on a canvas holds its body inside the card, and a
+//      heading card has no section chevron.
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -59,6 +65,7 @@ const BLOCKS = [
   B('h-risk', 'h2', 'Risks', { toggle: true, open: false }),
   B('k1', 'p', 'Sync could diverge under load.', { parent: 'h-risk' }),
   B('h-after', 'h2', 'Afterwards'),
+  B('td', 'todo', 'Book the retro room'),
   B('a1', 'p', 'Retro in the second week, see <a href="#p/p1/g4">the details</a>.'),
 ]
 
@@ -322,6 +329,78 @@ try {
     await page.waitForTimeout(200)
   }
 
+  console.log('9c. ⏎ at the end of a folded heading: the line is under it, and visible')
+  {
+    await caretIn(page, 'h-goals')
+    if (!gone(await heights(page, GOALS), GOALS)) await page.keyboard.press('ControlOrMeta+Enter')
+    await page.waitForTimeout(150)
+    ok(gone(await heights(page, GOALS), GOALS), 'the Goals section is folded')
+    await caretIn(page, 'h-goals')
+    await page.waitForTimeout(150)
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(150)
+    await page.keyboard.type('Right under the heading')
+    await page.waitForTimeout(250)
+    const made = await page.evaluate(() => {
+      const bs = window.bento.doc.pages[0].blocks
+      const i = bs.findIndex((b) => /Right under/.test(b.html))
+      const el = i < 0 ? null : document.querySelector(`.sp-main [data-block-id="${bs[i].id}"]`)
+      return { i, after: bs[i - 1]?.id, h: el ? Math.round(el.getBoundingClientRect().height) : -1, focus: document.activeElement?.dataset?.edit === bs[i]?.id }
+    })
+    ok(made.i > 0 && made.after === 'h-goals' && made.h > 0 && made.focus,
+      'the typed line is the block after the heading, has a box and holds the caret', made)
+    ok(shown(await heights(page, GOALS), GOALS), 'and the section it landed in is open again', await heights(page, GOALS))
+    const left = await page.evaluate(() => localStorage.getItem('bento-sp-folds:rig-toggle-headings'))
+    ok(!/h-goals/.test(left ?? ''), `the reader's stored fold is gone with it (${left})`)
+  }
+
+  console.log('9d. ⏎ at the start of a toggle heading opens a line above it')
+  {
+    const before = await page.evaluate(() => window.bento.doc.pages[0].blocks.findIndex((b) => b.id === 'h-roll'))
+    await caretIn(page, 'h-roll')
+    await page.keyboard.press('Home')
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(250)
+    const r = await page.evaluate(() => {
+      const bs = window.bento.doc.pages[0].blocks
+      const i = bs.findIndex((b) => b.id === 'h-roll')
+      return { i, html: bs[i].html, prev: bs[i - 1]?.html, prevParent: bs[i - 1]?.parent ?? null, kid: bs[i + 1]?.id,
+        focus: document.activeElement?.dataset?.edit }
+    })
+    ok(r.i === before + 1 && r.html === 'Rollout' && r.prev === '' && r.prevParent === null && r.kid === 'r1',
+      'an empty line above; the heading keeps its words and its body', r)
+    ok(r.focus === 'h-roll', `the caret stays in the heading (${r.focus})`)
+    await page.keyboard.press('ControlOrMeta+z')
+    await page.waitForTimeout(200)
+    const n = await page.evaluate(() => window.bento.doc.pages[0].blocks.findIndex((b) => b.id === 'h-roll'))
+    ok(n === before, 'and one ⌘Z takes the line away')
+  }
+
+  console.log('9e. a folded section prints, in its own layout')
+  {
+    const row = (page) => page.evaluate(() => {
+      const el = document.querySelector('.sp-main [data-block-id="td"]')
+      const box = el.querySelector('.sp-check').getBoundingClientRect()
+      const txt = el.querySelector('[data-edit]').getBoundingClientRect()
+      return { h: Math.round(el.getBoundingClientRect().height), sameRow: Math.abs(box.top - txt.top) < txt.height / 2 && box.right <= txt.left }
+    })
+    await page.emulateMedia({ media: 'print' })
+    const open = await row(page)
+    await page.emulateMedia({ media: 'screen' })
+    await caretIn(page, 'h-after')
+    await page.keyboard.press('ControlOrMeta+Enter')
+    await page.waitForTimeout(150)
+    ok(gone(await heights(page, ['td', 'a1']), ['td', 'a1']), 'on screen the Afterwards section is folded')
+    await page.emulateMedia({ media: 'print' })
+    const folded = await row(page)
+    await page.emulateMedia({ media: 'screen' })
+    ok(folded.h > 0 && folded.sameRow && folded.h === open.h,
+      'printed, the folded to-do is there with its box beside its words, exactly as unfolded', { open, folded })
+    await caretIn(page, 'h-after')
+    await page.keyboard.press('ControlOrMeta+Enter')
+    await page.waitForTimeout(150)
+  }
+
   console.log('10. what an older build draws: the same blocks without `toggle`')
   {
     const json = await page.evaluate((blocks) => {
@@ -335,6 +414,48 @@ try {
     const h = await heights(page, ['h-roll', 'r1', 'h-risk', 'k1'])
     const flat = await page.evaluate(() => ['r1', 'k1'].every((id) => !document.querySelector(`.sp-main [data-block-id="${id}"]`).closest('.sp-th-body, .sp-toggle-body')))
     ok(shown(h, ['h-roll', 'r1', 'h-risk', 'k1']) && flat, 'every child is drawn, at the top level, after a plain heading — nothing is lost', h)
+  }
+
+  console.log('11. a toggle heading card on a canvas')
+  {
+    const json = await page.evaluate(() => {
+      const d = structuredClone(window.bento.doc)
+      d.pages[0].blocks = [
+        { id: 'cv', type: 'canvas', html: 'Board' },
+        { id: 'cc1', type: 'p', html: 'A card', parent: 'cv' },
+        { id: 'cth', type: 'h2', html: 'A folding card', parent: 'cv', toggle: true, open: true },
+        { id: 'ck', type: 'p', html: 'inside the folding card', parent: 'cth' },
+        { id: 'chd', type: 'h3', html: 'A heading card', parent: 'cv' },
+        { id: 'cc2', type: 'p', html: 'Another card', parent: 'cv' },
+        { id: 'co', type: 'callout', html: 'A callout', tone: 'note' },
+        { id: 'coh', type: 'h3', html: 'A heading in a callout', parent: 'co' },
+        { id: 'cop', type: 'p', html: 'Its section', parent: 'co' },
+      ]
+      return JSON.stringify(d)
+    })
+    ok(await page.evaluate((j) => window.bento.loadDoc(j), json), 'loaded')
+    await page.waitForTimeout(300)
+    const r = await page.evaluate(() => {
+      const box = (id) => document.querySelector(`.sp-main [data-block-id="${id}"]`).getBoundingClientRect()
+      const card = box('cth'), kid = box('ck')
+      return { inside: kid.height > 0 && kid.top >= card.top && kid.bottom <= card.bottom + 1 && kid.left >= card.left && kid.right <= card.right + 1,
+        chevrons: document.querySelectorAll('.sp-main .sp-fold').length }
+    })
+    ok(r.inside, 'the body is drawn inside its card', r)
+    ok(r.chevrons === 1, 'a heading card has no section to fold (the other cards are not its section) — only the callout\'s heading has a chevron', r)
+    // the callout's heading: its chevron sits outside the callout's box,
+    // between the grip and the border, not across the border
+    const g = await page.locator('.sp-main [data-block-id="coh"]').boundingBox()
+    await page.mouse.move(g.x + 30, g.y + g.height / 2)
+    await page.waitForTimeout(250)
+    const c = await page.evaluate(() => {
+      const box = (sel) => document.querySelector(sel).getBoundingClientRect()
+      const ch = box('.sp-main [data-block-id="coh"] > .sp-fold svg'), co = box('.sp-main [data-block-id="co"]')
+      const grip = [...document.querySelectorAll('.sp-main [data-block-id="coh"] > .sp-gutter > *')].map((x) => x.getBoundingClientRect().right)
+      return { chevron: [Math.round(ch.left), Math.round(ch.right)], callout: Math.round(co.left), grip: Math.round(Math.max(...grip)),
+        op: Number(getComputedStyle(document.querySelector('.sp-main [data-block-id="coh"] > .sp-fold')).opacity) }
+    })
+    ok(c.op > 0.9 && c.chevron[1] <= c.callout && c.chevron[0] >= c.grip, 'in a callout the chevron sits between the grip and the callout\'s border', c)
   }
 
   ok(errors.length === 0, 'no runtime errors', errors)

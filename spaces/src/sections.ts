@@ -30,7 +30,8 @@ import { headingLevel, isToggleHeading, containerOf, HEADING_TYPES } from './blo
 /**
  * The blocks a heading's section covers: indices `[from, to)` in the page's
  * array, `from` being the block after the heading. Empty (`from === to`) for a
- * heading with nothing under it, and for anything that is not a heading.
+ * heading with nothing under it, for a heading that is a card on a canvas,
+ * and for anything that is not a heading.
  *
  * The rule, in the order it is asked of each following block:
  *  · a block outside the heading's own container ends it — a heading inside a
@@ -52,6 +53,10 @@ export function sectionRange(
   const level = headingLevel(h)
   if (!level) return { from: at + 1, to: at + 1 }
   const scope = eff.get(h.id)
+  // A heading ON A CANVAS is a card placed by hand: the blocks after it in the
+  // array are other cards, wherever they were dropped, not its section — and
+  // folding one would make cards across the board vanish.
+  if (scope !== undefined && blocks.find((x) => x.id === scope)?.type === 'canvas') return { from: at + 1, to: at + 1 }
   const inside = (id: string): boolean => {
     if (scope === undefined) return true
     for (let up = eff.get(id); up !== undefined; up = eff.get(up)) if (up === scope) return true
@@ -136,8 +141,12 @@ export function subtreeEnd(blocks: readonly Block[], at: number, eff: ReadonlyMa
 }
 
 /**
- * WHERE ⏎ PUTS THE NEW LINE, for the three cases a fold changes.
+ * WHERE ⏎ PUTS THE NEW LINE, for the cases a fold changes.
  *
+ *  · ⏎ at the very START of a heading or a fold title that has words: an
+ *    empty line ABOVE it, and the words stay where they are (`above: true`).
+ *    Splitting there would move the whole title out — into an open fold's
+ *    body, or past a shut one's — and leave an empty heading behind.
  *  · An OPEN fold (a toggle or a toggle heading that is open): INSIDE, as its
  *    first child — the line appears directly under the title you were typing,
  *    where you are looking, which is Notion's rule. `into: true`.
@@ -147,39 +156,40 @@ export function subtreeEnd(blocks: readonly Block[], at: number, eff: ReadonlyMa
  *    the open container and drew every child at the top level (measured on a
  *    toggle with a body: ⏎ on its title spilled the body out of it). And
  *    inside a shut fold the line would be invisible.
- *  · A heading whose SECTION this reader has folded: after the section, for
- *    the second reason — a line typed into a folded section is a line you
- *    cannot see. Obsidian does the same.
  *
- * Everything else is `at + 1`, unchanged.
+ * Everything else is `at + 1`, unchanged — a heading whose section THIS
+ * READER folded included. A section is positional (sectionRange): any line
+ * placed before the next heading is IN it, "after the section" does not
+ * exist, and a line put there is born folded away with the caret in it. The
+ * editor opens whatever section fold would hide the new line instead
+ * (foldui.ts reveal), so ⏎ at the end of a folded heading unfolds it and
+ * starts the line directly under it, as in a text editor.
  */
 export function splitPlacement(
-  blocks: readonly Block[], at: number, sectionFolded: boolean,
-): { at: number; into: boolean } {
+  blocks: readonly Block[], at: number, atStart = false,
+): { at: number; into: boolean; above: boolean } {
   const b = blocks[at]
-  if (!b) return { at: at + 1, into: false }
-  if (containerOf(b) === 'fold') {
-    if (b.open === true) return { at: at + 1, into: true }
-    return { at: subtreeEnd(blocks, at), into: false }
+  if (!b) return { at: at + 1, into: false, above: false }
+  const fold = containerOf(b) === 'fold'
+  if (atStart && (fold || headingLevel(b))) return { at, into: false, above: true }
+  if (fold) {
+    if (b.open === true) return { at: at + 1, into: true, above: false }
+    return { at: subtreeEnd(blocks, at), into: false, above: false }
   }
-  if (sectionFolded && headingLevel(b) && !isToggleHeading(b)) {
-    return { at: sectionRange(blocks, at).to, into: false }
-  }
-  return { at: at + 1, into: false }
+  return { at: at + 1, into: false, above: false }
 }
 
 /**
  * Where "Add below" (the gutter's ＋, the block menu) puts a new SIBLING: past
- * whatever the block folds away. Directly below a fold's title is between the
- * fold and its body — the body then draws outside it — and directly below a
- * heading whose section this reader folded is inside the folded section, where
- * the new line would be born invisible.
+ * whatever a fold holds. Directly below a fold's title is between the fold and
+ * its body — the body then draws outside it. A heading whose section this
+ * reader folded is `at + 1`, for splitPlacement's reason: the editor opens the
+ * section rather than hide the new line in it.
  */
-export function belowPlacement(blocks: readonly Block[], at: number, sectionFolded: boolean): number {
+export function belowPlacement(blocks: readonly Block[], at: number): number {
   const b = blocks[at]
   if (!b) return at + 1
   if (containerOf(b) === 'fold') return subtreeEnd(blocks, at)
-  if (sectionFolded && headingLevel(b) && !isToggleHeading(b)) return sectionRange(blocks, at).to
   return at + 1
 }
 
