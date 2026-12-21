@@ -4,6 +4,11 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "New comment": "新しいコメント",
+  "Add a comment…": "コメントを追加…",
+  "Comment": "コメント",
+  "Comment (⌘↩)": "コメント (⌘↩)",
+  "The selected text has changed — select it again to comment.": "選択したテキストが変更されました。コメントするにはもう一度選択してください。",
   "No comments match this filter.": "このフィルターに一致するコメントはありません。",
   "All": "すべて",
   "Unresolved": "未解決",

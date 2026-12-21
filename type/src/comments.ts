@@ -762,7 +762,7 @@ function offsetIn(block: HTMLElement, container: Node, offset: number): number {
 const blockEl = (paper: HTMLElement, id: string) =>
   paper.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`);
 
-function rangeFor(paper: HTMLElement, th: CommentThread): Range | null {
+export function rangeFor(paper: HTMLElement, th: Pick<CommentThread, 'block' | 'from' | 'to'>): Range | null {
   const el = blockEl(paper, th.block);
   if (!el) return null;
   const a = pointAt(el, th.from), b = pointAt(el, th.to);
@@ -1013,8 +1013,52 @@ export function select(ctx: FeatureContext, id: string | null): void {
 
 // ─────────────────────────────────────────────────────────────── the feature
 
-/** Comment on the current selection. */
-function addComment(ctx: FeatureContext): void {
+/** What a composer is asked to collect the first message for. */
+export interface CommentRequest { block: string; from: number; to: number; quote: string }
+
+/**
+ * The inline composer — composer.ts — registers itself here.
+ *
+ * A SETTER rather than an import: this module is imported by model.ts and so
+ * by every node rig, and the composer pulls in CSS, which plain Node cannot
+ * load (see the comments.css note above). With no composer registered — a
+ * rig, or a build without it — the old prompt() path below still works.
+ */
+let composer: ((ctx: FeatureContext, req: CommentRequest) => void) | null = null;
+export function setComposer(fn: typeof composer): void { composer = fn; }
+
+/**
+ * Create the thread a composer collected — ONE commit, so one ⌘Z removes it.
+ *
+ * Everything is re-checked HERE, at post time, not when the composer opened:
+ * the copy may have turned view-only meanwhile (a share role arriving late),
+ * or the commented text may have been edited by a peer, in which case the
+ * anchor no longer says what the author was looking at and the post is
+ * refused rather than pinned to different words. Returns why it refused.
+ */
+export function postComment(ctx: FeatureContext, req: CommentRequest, who: string, text: string):
+    'ok' | 'empty' | 'locked' | 'moved' {
+  const body = text.trim();
+  if (!body) return 'empty';
+  if (ctx.store.locked) return 'locked';
+  const blk = ctx.store.block(req.block);
+  if (!blk || req.to > blk.text.length || blk.text.slice(req.from, req.to) !== req.quote) return 'moved';
+  const th = newThread(blk, req.from, req.to, who.trim() || 'Anonymous', body);
+  ctx.store.commit(d => { writeThreads(d, [...readThreadsRaw(d), th]); });
+  selected = th.id;
+  ctx.refresh();
+  return 'ok';
+}
+
+/**
+ * Comment on the current selection — THE one entry point (toolbar, ⌘⇧M, a
+ * context menu). Opens the inline composer when one is registered.
+ */
+export function startComment(ctx: FeatureContext): void {
+  if (ctx.store.locked) {
+    ctx.toast(t('This is a view-only copy — it follows the live session but can’t change the document.'));
+    return;
+  }
   const c = ctx.editor.caret();
   if (!c || c.to === undefined || c.to === c.at) {
     ctx.toast(t('Select some text first, then comment on it'));
@@ -1023,16 +1067,16 @@ function addComment(ctx: FeatureContext): void {
   const from = Math.min(c.at, c.to), to = Math.max(c.at, c.to);
   const blk = ctx.store.block(c.id);
   if (!blk) return;
+  const req: CommentRequest = { block: blk.id, from, to, quote: blk.text.slice(from, to) };
+  if (composer) { composer(ctx, req); return; }
+  // Fallback only: no composer registered.
   const who = authorName();
   const text = typeof prompt === 'function'
-    ? (prompt(t('Comment on “{quote}”', { quote: blk.text.slice(from, to).slice(0, 60) })) ?? '').trim()
+    ? (prompt(t('Comment on “{quote}”', { quote: req.quote.slice(0, 60) })) ?? '').trim()
     : '';
-  if (!text) return;
-  const th = newThread(blk, from, to, who, text);
-  ctx.store.commit(d => { writeThreads(d, [...readThreadsRaw(d), th]); });
-  selected = th.id;
-  ctx.refresh();
+  if (text) postComment(ctx, req, who, text);
 }
+const addComment = startComment;
 
 registerTool({
   id: 'comment',

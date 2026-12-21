@@ -40,6 +40,9 @@ import './review.ts';
 // @mentions, assigning a comment thread to someone, and the Comments panel's
 // filters (assigned to me, mentions me) — on top of comments.ts's hooks.
 import './mentions.ts';
+// the inline composer a new comment is written in — a margin card (a sheet on
+// a phone) instead of window.prompt(); see composer.ts's header.
+import './composer.ts';
 import './redlineview.ts';  // snapshot redlining — own panel host, see its header
 import './compare.ts';      // the same redline against another FILE — a view, never a merge
 // auto-save + crash recovery: a debounced IndexedDB snapshot, a restore
