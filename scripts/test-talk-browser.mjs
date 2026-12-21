@@ -79,6 +79,16 @@
 //      to what window.bento.markdown() returns, and in English under another
 //      interface language.
 //
+//  18. saved for later, links, reminders (saved.ts): the bookmark in a
+//      message's controls saves it, marked and counted; "Saved items" lists
+//      what was saved, newest first, as text whatever it says, and picking one
+//      opens its channel at the message; it is kept by docId in this browser,
+//      never in the file, and another talk sees none of it. Copy link to
+//      message copies `#m=<id>`; the file opened with it, or a hash changed in
+//      an open file, goes to the message; any other hash moves nothing. A
+//      reminder fires at its time (Playwright's clock) and not before, once,
+//      and one that came due while the file was closed shows when it opens.
+//
 // Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
 // insert a text part with insertAdjacentHTML instead of a text node → both
 // rows of 3 go red (an img and a script element appear).
@@ -121,6 +131,12 @@
 // Mutation for 14, same way: in talk/src/view.ts paintChannels, make the muted
 // branch show nothing (drop its mention badge) → "a mention still shows" goes
 // red.
+//
+// Mutations for 18, each alone (2026-12-21): talk/src/saved.ts key() without
+// the docId → "another talk opened in this browser has nothing saved" and
+// "kept by docId" go red; schedule() never sets its timer → "the reminder fires as a banner
+// after 20 minutes" goes red, while the missed one at the next open still
+// passes (that one is the opening check's).
 
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
@@ -1615,6 +1631,147 @@ try {
     await asker.waitForFunction(() => window.heard.length > 0, null, { timeout: 5000 }).catch(() => {})
     const unlocked = { answers: await ask(id, key), asks: await asker.evaluate(() => window.heard.length) }
     ok(unlocked.answers && unlocked.asks > 0, `unlocked, the same tab does both, so the silence before was the gate's (${JSON.stringify(unlocked)})`)
+    await c.close()
+  }
+  // ---- 18. saved for later, links to a message, reminders ------------------------------------------
+  {
+    const c = await browser.newContext({ viewport: { width: 1200, height: 800 } })
+    await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await c.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ORIGIN })
+    // the clock is Playwright's: it runs as a real one until a row moves it on
+    await c.clock.install()
+    // which rows were highlighted: the flash lasts 1.4 s, so it is recorded as
+    // it happens rather than sampled afterwards
+    await c.addInitScript(() => {
+      window.__flashed = []
+      new MutationObserver((ms) => { for (const m of ms) if (m.target.classList?.contains('flash')) window.__flashed.push(m.target.dataset.id) })
+        .observe(document, { attributes: true, attributeFilter: ['class'], subtree: true })
+    })
+    const openAt = async (path) => {
+      const pg = await c.newPage()
+      pg.on('pageerror', (e) => console.log('  (page error) ' + e.message))
+      await pg.goto(ORIGIN + path)
+      await pg.waitForFunction(() => window.bento && window.bento.doc)
+      return pg
+    }
+    const a = await openAt('/fresh.html')
+    await a.click('#tkMe')
+    await a.fill('.bkd-card input', '<img src=x onerror="window.__pwned=18">Ana')
+    await a.press('.bkd-card input', 'Enter')
+    const notes = await a.evaluate(() => window.bento.addChannel('notes'))
+    const hostile = '<img src=x onerror="window.__pwned=18"> <b>bold?</b> keep this'
+    const [kept, nasty] = await a.evaluate(([id, h]) => [window.bento.post('the plan is in the doc', id), window.bento.post(h, id)], [notes, hostile])
+    for (let i = 0; i < 30; i++) await a.evaluate(([id, n]) => window.bento.post('filler ' + n, id), [notes, i])
+    await a.evaluate((id) => window.bento.open(id), notes)
+    const rowOf = (id) => `.tk-msg[data-id="${id}"]`
+    const press = async (pg, id, cls) => {
+      await pg.locator('#tkList ' + rowOf(id)).scrollIntoViewIfNeeded()
+      await pg.hover('#tkList ' + rowOf(id))
+      await pg.click(`#tkList ${rowOf(id)} ${cls}`)
+    }
+    const onScreen = (id) => {
+      const r = document.querySelector(`#tkList .tk-msg[data-id="${id}"]`)?.getBoundingClientRect(), s = document.querySelector('#tkScroll').getBoundingClientRect()
+      return !!r && r.top >= s.top - 1 && r.bottom <= s.bottom + 1
+    }
+    ok(await a.$eval('#tkSavedOpen', (n) => !n.querySelector('.tk-saved-n') && n.closest('#tkNav').firstElementChild.contains(n)),
+      'Saved sits above the channels, with nothing counted yet')
+    await press(a, kept, '.tk-act-save')
+    const saved1 = await a.$eval('#tkList ' + rowOf(kept), (n) => ({ pressed: n.querySelector('.tk-act-save').getAttribute('aria-pressed'), mark: !!n.querySelector('.tk-saved-mark') }))
+    ok(saved1.pressed === 'true' && saved1.mark && await a.$eval('#tkSavedOpen .tk-saved-n', (n) => n.textContent) === '1',
+      `the bookmark in a message's controls saves it: pressed, marked, counted (${JSON.stringify(saved1)})`)
+    await a.waitForTimeout(5)
+    await press(a, nasty, '.tk-act-save')
+    await a.evaluate(() => { document.querySelector('#tkScroll').scrollTop = 1e6 })
+    const away = !(await a.evaluate(onScreen, kept))
+    await a.evaluate(() => window.bento.open('c-general'))
+    await a.click('#tkSavedOpen')
+    const list = await a.$$eval('.tk-savedlist .tk-saved-item', (ns) => ns.map((n) => ({ id: n.dataset.id, name: n.querySelector('.tk-name')?.textContent, where: n.querySelector('.tk-time')?.textContent, text: n.querySelector('.tk-text')?.textContent })))
+    ok(list.map((x) => x.id).join() === [nasty, kept].join() && /#notes/.test(list[1].where) && list[1].text === 'the plan is in the doc',
+      `the Saved list holds both, newest first, with channel, author and words (${JSON.stringify(list.map((x) => [x.where, x.text]))})`)
+    const box = await a.$eval('.tk-savedlist', (n) => ({ img: n.querySelectorAll('img').length, b: n.querySelectorAll('b:not(.tk-name)').length }))
+    ok(list[0].text.includes('<img src=x') && list[0].name.startsWith('<img') && box.img === 0 && box.b === 0 && await a.evaluate(() => window.__pwned === undefined),
+      `a saved message and its author's name are text in the list, whatever they say (${JSON.stringify(box)})`)
+    await a.locator('.tk-savedlist .tk-saved-item .tk-hit').nth(1).click()
+    await a.waitForFunction(onScreen, kept, { timeout: 5000 }).catch(() => {})
+    ok(away && await a.evaluate(() => window.bento.channel) === notes && await a.evaluate(onScreen, kept) && await a.$('.tk-savedlist') === null,
+      'picking one closes the list, opens its channel and brings the message into view')
+
+    // the reader's own: in this browser by docId, never in the file
+    const id18 = await a.evaluate(() => window.bento.doc.docId)
+    const stored = await a.evaluate((d) => localStorage.getItem('bento-talk-saved-' + d), id18)
+    const file18 = await a.evaluate(() => window.bento.serialize())
+    ok(!!stored && stored.includes(kept) && !stored.includes('plan is in') && !file18.includes('bento-talk-saved') && !/"(saved|remind)"/.test(JSON.stringify(docOf(file18))),
+      'what is saved is kept by docId in this browser, as ids and times only, and no byte of it is in the file')
+
+    // the link to a message
+    await press(a, kept, '.tk-act-later')
+    await a.getByRole('menuitem', { name: /Copy link to message/ }).click()
+    await a.waitForFunction(() => /Link copied/.test(document.querySelector('#tkStatus').textContent), null, { timeout: 5000 }).catch(() => {})
+    const clip = await a.evaluate(() => navigator.clipboard.readText())
+    ok(clip === '#m=' + kept, `Copy link to message copies a fragment naming it (${clip})`)
+    await a.evaluate(() => window.bento.open('c-general'))
+    pages.set('/saved18.html', await a.evaluate(() => window.bento.serialize()))
+    const b = await openAt('/saved18.html' + clip)
+    await b.waitForFunction(onScreen, kept, { timeout: 5000 }).catch(() => {})
+    ok(await b.evaluate(() => window.bento.channel) === notes && await b.evaluate(onScreen, kept) && await b.evaluate((id) => window.__flashed.includes(id), kept),
+      'the file opened with that link opens the channel and brings the message into view, highlighted')
+    ok(await b.$eval('#tkList ' + rowOf(kept), (n) => !!n.querySelector('.tk-saved-mark')) && await b.$eval('#tkSavedOpen .tk-saved-n', (n) => n.textContent) === '2',
+      'and the same talk reopened in this browser still has what was saved')
+    const general = await b.evaluate(() => window.bento.doc.channels[0].messages[0].id)
+    await b.evaluate((id) => { location.hash = '#m=' + id }, general)
+    await b.waitForFunction(() => window.bento.channel === 'c-general', null, { timeout: 5000 }).catch(() => {})
+    ok(await b.evaluate(() => window.bento.channel) === 'c-general' && await b.evaluate((id) => window.__flashed.includes(id), general),
+      'a link followed in an open file (hashchange) goes there too')
+    await b.evaluate((id) => window.bento.open(id), notes)
+    for (const bad of ['#m=%3Cimg%3E', '#m=' + kept + '/../x', '#m=' + 'x'.repeat(65), '#mm=' + general]) {
+      await b.evaluate((h) => { location.hash = h }, bad)
+      await b.waitForTimeout(50)
+    }
+    ok(await b.evaluate(() => window.bento.channel) === notes, 'a hash that is not exactly #m=<id> moves nothing')
+    await b.evaluate(() => { location.hash = '#m=mNotInThisTalk1' })
+    await b.waitForFunction(() => /not in this talk/.test(document.querySelector('#tkStatus').textContent), null, { timeout: 3000 }).catch(() => {})
+    ok(await b.evaluate(() => window.bento.channel) === notes && /not in this talk/.test(await b.$eval('#tkStatus', (n) => n.textContent)),
+      'and a well-formed id that is not in this talk is said, not guessed at')
+    await b.close()
+
+    // another talk in the same browser sees none of it
+    const other = await openAt('/fresh.html')
+    ok(await other.evaluate(() => window.bento.doc.docId) !== id18 && await other.$('#tkSavedOpen .tk-saved-n') === null && await other.$('.tk-saved-mark') === null,
+      'another talk opened in this browser has nothing saved')
+    await other.close()
+
+    // reminders: Playwright's clock moves time on, the page's timers with it
+    await a.evaluate((id) => window.bento.open(id), notes)
+    await press(a, kept, '.tk-act-later')
+    await a.getByRole('menuitem', { name: /Remind me in 20 minutes/ }).click()
+    ok(/Reminder set for/.test(await a.$eval('#tkStatus', (n) => n.textContent)) && await a.$('.tk-reminder') === null, 'Remind me in 20 minutes says when, and nothing fires yet')
+    await c.clock.fastForward('19:00')
+    await a.waitForTimeout(100)
+    const early = await a.$('.tk-reminder')
+    await c.clock.fastForward('01:30')
+    await a.waitForSelector('.tk-reminder', { timeout: 3000 }).catch(() => {})
+    const fired = await a.$$eval('.tk-reminder', (ns) => ns.map((n) => ({ id: n.dataset.id, text: n.querySelector('span').textContent })))
+    ok(!early && fired.length === 1 && fired[0].id === kept && /the plan is in the doc/.test(fired[0].text) && /#notes/.test(fired[0].text),
+      `the reminder fires as a banner after 20 minutes and not before (${JSON.stringify(fired)})`)
+    await a.evaluate(() => window.bento.open('c-general'))
+    await a.locator('.tk-reminder .tk-btn', { hasText: 'Show' }).click()
+    await a.waitForFunction(onScreen, kept, { timeout: 5000 }).catch(() => {})
+    ok(await a.evaluate(() => window.bento.channel) === notes && await a.evaluate(onScreen, kept) && await a.$('.tk-reminder') === null,
+      'Show takes the reader to the message, and the banner goes')
+    await c.clock.fastForward('30:00')
+    ok(await a.$('.tk-reminder') === null, 'a reminder fires once')
+    // the hostile message: its reminder is text in the banner, and one due
+    // while the file was closed shows when it is next opened
+    await press(a, nasty, '.tk-act-later')
+    await a.getByRole('menuitem', { name: /Remind me in 1 hour/ }).click()
+    pages.set('/remind18.html', await a.evaluate(() => window.bento.serialize()))
+    await a.close({ runBeforeUnload: false })
+    await c.clock.fastForward('02:00:00')
+    const r = await openAt('/remind18.html')
+    await r.waitForSelector('.tk-reminder', { timeout: 3000 }).catch(() => {})
+    const missed = await r.$$eval('.tk-reminder', (ns) => ns.map((n) => ({ id: n.dataset.id, text: n.querySelector('span').textContent, img: n.querySelectorAll('img').length })))
+    ok(missed.length === 1 && missed[0].id === nasty && missed[0].text.includes('<img src=x') && missed[0].img === 0 && await r.evaluate(() => window.__pwned === undefined),
+      `a reminder that came due while the file was closed shows when it opens, as text (${JSON.stringify(missed)})`)
     await c.close()
   }
 } finally {

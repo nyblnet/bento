@@ -73,3 +73,13 @@ runs:
       # back and must hold exactly the real channels and days.
       shell: bento-step {0}
       run: node scripts/test-talk-export.ts
+
+    - name: Talk saved messages, reminders and links
+      # The reader's own saved list and reminders (talk/src/later.ts): what
+      # comes back from browser storage is untrusted, so only well-formed
+      # entries survive and no id reaches a prototype; save, unsave and the
+      # cap; when each "remind me" choice comes due, and that one due while
+      # the file was closed fires at once; and a `#m=<id>` link is read
+      # strictly, so nothing else in a hash names a message.
+      shell: bento-step {0}
+      run: node scripts/test-talk-saved.ts

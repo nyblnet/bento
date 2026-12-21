@@ -19,3 +19,12 @@ from every earlier version, and unknown fields are preserved. Versions follow
 bento/talk has not been released yet. Work before the first release is
 summarised in that release's entry rather than tracked here — add a block
 below once a change is user-visible in a shipped file.
+
+- **Saved items, reminders and links to a message.** A bookmark in a
+  message's controls saves it for later; *Saved items*, above the channels,
+  lists what you saved and opens any of them. *⋯ → Remind me* in 20 minutes,
+  1 hour, 3 hours or tomorrow at 9:00 shows a banner while the file is open
+  (one missed while it was closed shows when it is next opened). *Copy link
+  to message* copies `#m=<id>`: the talk file opened with it goes to that
+  message. Saved items and reminders are yours, kept in this browser, never in
+  the file.

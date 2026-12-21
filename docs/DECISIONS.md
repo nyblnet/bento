@@ -18677,3 +18677,26 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/talk: saved items and reminders are the reader's; `#m=<id>` links to a message (provisional, recommended; unreleased)
+
+- **Saved items and reminders are viewer state**, like a read mark or a mute:
+  `localStorage` key `bento-talk-saved-<docId>`, `{ v: 1, items: { <message id>: { at, remind? } } }`,
+  message ids and times only, never text (so a sealed talk leaves nothing
+  readable there through it). Nothing is added to the document, so there is no
+  format change and no doc map. A reminder saves its message (Slack's "Later");
+  unsaving drops the reminder. A reminder fires only while the file is open, as
+  an in-page banner; one that came due while it was closed fires at the next
+  open. It is cleared in storage before it is shown, so a second tab of the talk
+  does not show it again. Nothing is surfaced outside the page.
+- **A saved message that is not in the talk is listed as deleted and is never
+  dropped by absence** (the rule of *a missing message is not a deleted one*);
+  the reader removes it.
+- **`#m=<id>` is the message-link fragment** of a talk file, and the only hash
+  talk reads. It is read strictly (`^#m=[A-Za-z0-9_-]{1,64}$`); a message
+  whose id falls outside that set gets no link. The link is only the fragment:
+  a file cannot know its address on another disk. Later features that put
+  state in the hash must not reuse `m=`.
+- **A locked copy draws no message controls** (unchanged), so the bookmark and
+  ⋯ are not offered there; its Saved list and links still work.
+- Guarded by `scripts/test-talk-saved.ts` and §18 of `scripts/test-talk-browser.mjs`.

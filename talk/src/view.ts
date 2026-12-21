@@ -724,6 +724,7 @@ export class View {
     this.paintChannels()
     this.paintPeople()
     this.paintTyping()
+    this.afterPaint?.()
   }
 
   private paintList(mine: boolean): void {
@@ -878,6 +879,18 @@ export class View {
     if (res === 'full') this.status(t('This channel already has {n} pinned messages. Unpin one first.', { n: MAX_PINS }))
   }
 
+  /** What a module outside the view adds to every message row and after
+   *  every paint (saved.ts). Set with `extend`, which redraws the rows. */
+  private rowExtra: ((art: HTMLElement, m: Message, editing: boolean) => void) | null = null
+  private afterPaint: (() => void) | null = null
+  extend(rowExtra: (art: HTMLElement, m: Message, editing: boolean) => void, afterPaint: () => void): void {
+    this.rowExtra = rowExtra
+    this.afterPaint = afterPaint
+    this.rows.clear()
+    this.paneRows.clear()
+    this.paint(false)
+  }
+
   private dividers = new Map<string, HTMLElement>()
   private divider(label: string, key: string, cls = ''): HTMLElement {
     let d = this.dividers.get(key)
@@ -1005,6 +1018,7 @@ export class View {
       }
       art.appendChild(acts)
     }
+    this.rowExtra?.(art, m, editing)
     return art
   }
 
@@ -1080,6 +1094,17 @@ export class View {
     row.scrollIntoView({ block: 'center' })
     row.classList.add('flash')
     window.setTimeout(() => row.classList.remove('flash'), 1400)
+  }
+
+  /** Open the channel a message is in and bring it into view (saved.ts: the
+   *  Saved list, a reminder, a `#m=` link). False if it is not in this talk. */
+  reveal(id: string): boolean {
+    const ch = this.store.doc.channels.find((c) => c.messages.some((m) => m.id === id))
+    if (!ch) return false
+    this.store.openChannel(ch.id)
+    if (this.query) { this.query = ''; this.$<HTMLInputElement>('tkSearch').value = ''; this.paintList(false) }
+    this.jumpTo(id)
+    return true
   }
 
   // ───────────────────────────────────────────────────────────── actions

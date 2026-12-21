@@ -40,6 +40,7 @@ import { TabFiles, adoptFile } from './tabfiles.ts'
 import { inviteCopy, readerCopy, readingCopy, duplicateAsNew, forClipboard, isOwner, isReaderCopy, stampSync } from './share.ts'
 import { View, type CopyKind, type LiveState, type PeerInfo } from './view.ts'
 import { me, authorId } from './viewer.ts'
+import { Saved } from './saved.ts'
 
 // Tell the kernel who this app is — before any kernel module is used.
 configureApp({
@@ -419,6 +420,9 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     // a talk REPLACED under us may carry different credentials
     store.on('doc', tryJoin)
   }
+
+  // saved messages, reminders and `#m=` links: the reader's, never the file's
+  new Saved(document.getElementById('app')!, view, store)
 
   // ─────────────────────────────────────────────────────────── recovery
   //
