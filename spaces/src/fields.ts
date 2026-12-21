@@ -112,8 +112,8 @@ export interface FieldSpec {
   /** shown on a new issue when nothing is chosen */
   def?: string
   /**
-   * RELATION ONLY: which pages it may point at — the same three selectors a
-   * view's `source` has (`has`, `under`, `tag`). Absent means any page.
+   * RELATION ONLY: which pages it may point at — the same selectors a
+   * view's `source` has (`has`, `under`, `tag`, `type`). Absent means any page.
    */
   to?: ViewSource
   /**
@@ -565,11 +565,26 @@ export interface ViewSource {
    * children: `tag: 'project'` selects `#project/bento` too.
    */
   tag?: string
+  /**
+   * pages OF THIS TYPE — `page.type`, a key of `doc.types` (collections.ts).
+   *
+   * The fourth selector, and the first that asks what a page IS rather than
+   * what it carries: `has: 'status'` cannot tell a Task from a Bug when both
+   * have a status, and that is the question a collection exists to answer.
+   * ANDed with the others like they are with each other.
+   *
+   * A build that predates it reports the view through `unknownSourceKeys` —
+   * "chooses its pages in a way this build does not understand" — and shows
+   * the backlog, never an empty board; the key round-trips untouched.
+   */
+  type?: string
 }
+
+const SOURCE_KEYS = new Set(['has', 'under', 'tag', 'type'])
 
 export const unknownSourceKeys = (src: unknown): string[] =>
   !src || typeof src !== 'object' ? []
-    : Object.keys(src as Record<string, unknown>).filter((k) => k !== 'has' && k !== 'under' && k !== 'tag')
+    : Object.keys(src as Record<string, unknown>).filter((k) => !SOURCE_KEYS.has(k))
 
 /** Is this page anywhere below `root`? Cycle-safe, like the tree walk. */
 function isUnder(doc: SpacesDoc, page: Page, root: string): boolean {
@@ -595,7 +610,8 @@ export function viewRows(doc: SpacesDoc, source?: unknown): IssueRow[] {
   const has = typeof src.has === 'string' ? src.has : ''
   const under = typeof src.under === 'string' ? src.under : ''
   const tag = typeof src.tag === 'string' ? src.tag : ''
-  if (!has && !under && !tag) return issuesOf(doc)
+  const type = typeof src.type === 'string' ? src.type : ''
+  if (!has && !under && !tag && !type) return issuesOf(doc)
 
   // Derived here rather than passed in, so `viewRows` keeps the one-argument
   // shape every caller already has — including the node rigs, which have no
@@ -605,6 +621,9 @@ export function viewRows(doc: SpacesDoc, source?: unknown): IssueRow[] {
   const out: IssueRow[] = []
   for (const page of doc.pages) {
     if (page.archived) continue
+    // the page's own `type` register (collections.ts), compared as stored: a
+    // type that has since been removed selects nothing rather than everything
+    if (type && (page as { type?: unknown }).type !== type) continue
     if (under && !isUnder(doc, page, under)) continue
     if (tix && !pageHasTag(tix, page.id, tag)) continue
     const values = valuesOf(page)

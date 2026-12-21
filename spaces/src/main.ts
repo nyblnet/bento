@@ -32,6 +32,7 @@ import {
   validateDoc, outlineDoc, statsDoc,
   planInsertBlocks, planUpdateBlock, planRemoveBlocks, planMoveBlock, planUpdatePage, planRemovePage,
   fieldsReport, issuesReport, planSetField, planNewIssue, commentsReport,
+  typesReport, planSetType, planPutType, planRemoveType, planNewTypedPage,
   plainTitle, badTitle,
   type Plan, type PlanError, type IssueQuery, type CommentQuery,
 } from './agent'
@@ -626,6 +627,16 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version')
       run(planSetField(store.doc, pageId, key, value)),
     newIssue: (spec?: unknown) => run(planNewIssue(store.doc, spec)),
 
+    // ---- page types: a Task, a Project, a Book (collections.ts) ----------
+    /** every type: its name, its fields in order, how many pages are of it */
+    types: () => typesReport(store.doc),
+    /** define or redefine a type — `{ id?, name, fields?, icon?, color?, template?, parent? }` */
+    putType: (spec: unknown) => run(planPutType(store.doc, spec)),
+    /** remove a type; its pages become ordinary pages, every value kept */
+    removeType: (id: string) => run(planRemoveType(store.doc, id)),
+    /** give a page a type by id or name, or `null` to clear it — values are never removed */
+    setType: (pageId: string, type: unknown) => run(planSetType(store.doc, pageId, type)),
+
     /**
      * A page carries one empty paragraph, exactly as the editor's own New page
      * does. A page with no blocks has nothing to put a caret in — no gutter, no
@@ -665,8 +676,15 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version')
       const v = evaluate(String(expr ?? ''), ctx)
       return v ? { value: v.n, text: format(v, locale()) } : null
     },
-    newPage: (title: string, parent?: string) => {
+    newPage: (title: string, parent?: string, opts?: { type?: string }) => {
       if (store.readOnly) return null
+      // OF A TYPE: the editor's own recipe — the type's template, its home
+      // page unless a parent is named, a value for each of its fields. Same
+      // return shape as ever (the id, or null), so a refusal reads like one.
+      if (opts && typeof opts === 'object' && opts.type != null) {
+        const res = run(planNewTypedPage(store.doc, title, parent, opts.type))
+        return res.ok ? res.id : null
+      }
       // A TITLE, not something that stringifies into one. This takes a string
       // where the verbs beside it take an object, so `newPage({ title: 'x' })`
       // is the natural mistake — and it used to make a page called

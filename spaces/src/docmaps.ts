@@ -18,11 +18,15 @@
  * in one week must both keep theirs; as one whole-value register, one of them
  * would silently lose a period and every chart that names it.
  *
+ * `types` (collections.ts) is here for the same reason: two people defining
+ * a Book type and a Meeting type at once must both keep theirs. An entry is
+ * one register — two edits to the SAME type converge on one of them whole.
+ *
  * `trail` is NOT here, and must never be: it is the kernel's `history` class
  * (docclass.ts), which the sync shape skips outright — each replica keeps its
  * own record of what it saw, the way each keeps its own `revisions`.
  */
-export const DOC_MAPS = ['periods'] as const
+export const DOC_MAPS = ['periods', 'types'] as const
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v)
