@@ -5,7 +5,8 @@
 //
 //   node scripts/test-spaces.mjs blockrefs
 //
-// (Bundled, not run directly: about.ts and store.ts import extensionless.)
+// Run directly by node: every module here imports with extensions. The whole
+// Markdown export (about.ts, bundled) is held in test-spaces-md-strict.ts.
 //
 // A link to ONE BLOCK is `#p/<page>/<block>` (no new attribute — every build
 // since the resolver learned the two-segment form navigates it to the page),
@@ -16,15 +17,13 @@
 //   2. the backlink index naming the block, and the panel's grouping;
 //   3. what the `[[Page#` / `[[Page#^` picker offers;
 //   4. an embed of one block: what it shows, its cycle guard, its loop check;
-//   5. Markdown OUT: the wikilink, the ` ^id`, and every fallback;
+//   5. Markdown OUT's pure pieces (the export itself: md-strict);
 //   6. Markdown IN from an Obsidian vault: ^ids stripped and mapped, links and
-//      embeds resolved, collisions, hostile ids, and the round trip;
+//      embeds resolved, collisions, hostile ids;
 //   7. extract and graft carrying block links and one-block embeds;
 //   8. the stored addition (`block`) surviving a load untouched, and degrading.
 
-import { toMarkdown } from '../spaces/src/about.ts'
 import { planImport, parseNote } from '../spaces/src/markdown.ts'
-import { Store } from '../spaces/src/store.ts'
 import { buildIndex, parseDoc, refTarget, defaultTheme, type Block, type Page, type SpacesDoc } from '../spaces/src/model.ts'
 import { viewEmbed, embedLoops, blockOf, parseEmbedLine, embedToMd, EMBED_MAX_DEPTH } from '../spaces/src/embed.ts'
 import {
@@ -204,45 +203,11 @@ console.log('\n4. an embed of one block')
 }
 
 // ---- 5. Markdown OUT ------------------------------------------------------------
-console.log('\n5. Markdown out — Obsidian\'s spelling')
-const exportOf = (doc: SpacesDoc): string => toMarkdown(new Store(doc) as never)
+// The whole export (toMarkdown, which needs a bundle) is held in
+// scripts/test-spaces-md-strict.ts, beside every other Markdown row; these are
+// its pure pieces.
+console.log('\n5. Markdown out — the pure pieces')
 {
-  const doc = fixture()
-  const md = exportOf(doc)
-  ok(md.includes('see [[Alpha#^a-p|the decision]] and again [[Alpha#^a-p|here]]'), 'an inline block link is [[Page#^id|words]]', md)
-  ok(md.includes('The decision: ship on **Friday**. ^a-p'), 'its target carries ^id at the end of its line', md)
-  ok(md.includes('![[Alpha#^a-p]]'), 'a one-block embed is ![[Page#^id]]', md)
-  ok(md.includes('[[Alpha#Risks|its risks]]') && /## Risks(?! \^)/.test(md), 'a link to a unique heading is [[Page#Heading]], and the heading carries no ^', md)
-  ok(md.includes('[page](#p/pa)'), 'a page link is untouched by this', md)
-  ok(md.includes('[a gone one](#p/pa/gone)'), 'a link to a block that does not exist is left as it was, not invented a ^', md)
-  ok(md.includes('also links [[Alpha#^a-p|it]]'), 'every page\'s links are rewritten, not only one page\'s', md)
-
-  const d2 = fixture()
-  d2.pages[1].blocks.push(blk('b-4', 'p', 'the <a href="#p/pa/a-tbl">table</a>'))
-  const md2 = exportOf(d2)
-  ok(/\| Late \| Ana \|\n\n\^a-tbl\n/.test(md2), 'a table target takes ^id ALONE on the line after it (a suffix would break a row)', md2)
-
-  const d3 = mkDoc([
-    { id: 'pa', title: 'Has [brackets]', blocks: [blk('t', 'p', 'target')] },
-    { id: 'pb', title: 'B', blocks: [blk('l', 'p', '<a href="#p/pa/t">x</a>')] },
-  ])
-  const md3 = exportOf(d3)
-  ok(md3.includes('[x](#p/pa/t)') && md3.includes('target {#t}'), 'a title a wikilink cannot spell keeps the old form and {#id}', md3)
-
-  const d4 = mkDoc([
-    { id: 'pa', title: 'A', blocks: [blk('t_1', 'p', 'under score')] },
-    { id: 'pb', title: 'B', blocks: [blk('l', 'p', '<a href="#p/pa/t_1">x</a>')] },
-  ])
-  const md4 = exportOf(d4)
-  ok(md4.includes('under score {#t_1}') && md4.includes('[x](#p/pa/t_1)'), 'an id Obsidian cannot carry after ^ keeps {#id}', md4)
-
-  const d5 = mkDoc([
-    { id: 'pa', title: 'A', blocks: [blk('h1x', 'h2', 'Same'), blk('h2x', 'h2', 'same')] },
-    { id: 'pb', title: 'B', blocks: [blk('l', 'p', '<a href="#p/pa/h2x">x</a>')] },
-  ])
-  const md5 = exportOf(d5)
-  ok(md5.includes('[[A#^h2x|x]]') && md5.includes('## same ^h2x'), 'a heading whose name is not unique is linked by ^id', md5)
-
   ok(wikiBlockLinks('<a href="#p/pa/a-p">a ]] b</a>', fixture()) === '<a href="#p/pa/a-p">a ]] b</a>', 'words that would end a wikilink early keep the old form')
   ok(wikiRef(undefined, 'x') === null, 'wikiRef on no page is null')
   ok([...referencedBlocks(fixture())].sort().join() === 'a-p,a-risk,gone', 'referencedBlocks: links (cells included) and embeds', JSON.stringify([...referencedBlocks(fixture())]))
@@ -330,26 +295,6 @@ console.log('\n6. Markdown in — an Obsidian vault')
   ok(parsed.title === 'T' && parsed.blocks[0].id === 'p1' && parsed.carets?.get('p1') === parsed.blocks[0], 'the title line sheds a ^ too; carets map names to blocks')
   ok(JSON.stringify(parseEmbedLine('![[Note#^abc123]]')) === '{"target":"Note","block":"abc123"}', 'parseEmbedLine reads a ^block, never as a section')
   ok(parseEmbedLine('![[Note#^bad id]]')?.block === undefined, '…and only an Obsidian-shaped one')
-}
-
-// ---- the round trip ---------------------------------------------------------------
-console.log('\n6b. out and back in')
-{
-  const doc = fixture()
-  const md = exportOf(doc)
-  // one note per page, as a vault would hold them
-  const parts = md.split(/\n(?=# )/).map((s) => s.trim()).filter(Boolean)
-  const files = parts.map((text) => ({ path: `V/${/^# (.+)$/m.exec(text)![1]}.md`, text }))
-  const plan = planImport(files, { rootTitle: 'V' })
-  const alpha = plan.pages.find((p) => p.title === 'Alpha')!
-  const beta = plan.pages.find((p) => p.title === 'Beta')!
-  const target = alpha.blocks.find((b) => String(b.html).startsWith('The decision'))!
-  ok(target.id === 'a-p' && !/\^/.test(String(target.html)), 'the target comes back with ITS id and no ^ in its words', JSON.stringify(target))
-  ok(String(beta.blocks[0].html).includes(`href="#p/${alpha.id}/a-p"`), 'the link comes back as a link to that block', String(beta.blocks[0].html))
-  const emb = beta.blocks.find((b) => b.type === 'embed')
-  ok(emb?.page === alpha.id && emb?.block === 'a-p', 'the one-block embed comes back as one', JSON.stringify(emb))
-  const risk = alpha.blocks.find((b) => b.type === 'h2' && b.html === 'Risks')!
-  ok(String(beta.blocks.find((b) => String(b.html).includes('its risks'))?.html).includes(`#p/${alpha.id}/${risk.id}`), 'the heading link lands on the heading')
 }
 
 // ---- 7. extract and graft -----------------------------------------------------------

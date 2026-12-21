@@ -79,8 +79,8 @@ const RIGS = [
   { name: 'history', file: 'scripts/test-spaces-history.ts', bundle: true },
   { name: 'mentions', file: 'scripts/test-spaces-mentions.ts' },
   // block references: links, embeds and backlinks naming ONE block, and the
-  // Obsidian ^id round trip (bundled: about.ts and store.ts are extensionless)
-  { name: 'blockrefs', file: 'scripts/test-spaces-blockrefs.ts', bundle: true },
+  // Obsidian ^id import (the export's rows live in md-strict, which bundles)
+  { name: 'blockrefs', file: 'scripts/test-spaces-blockrefs.ts' },
   { name: 'size',    file: 'scripts/test-spaces-size.mjs' },
   // Revision tracking has no timezone dependency; the browser rig needs the
   // built spaces shell and Playwright/Chrome (the CI browser job provides both).

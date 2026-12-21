@@ -674,5 +674,89 @@ function only(md: string) { return parseNote(md, 'Note').blocks }
   ok(got.length === 1 && got[0].type === 'quote', 'an alert tag that does not OPEN the blockquote is quote text', JSON.stringify(got))
 }
 
+console.log('\nblock references: Obsidian\'s [[Page#^id]], ![[Page#^id]] and ^id (src/blockrefs.ts)')
+{
+  const blk = (id: string, type: string, html = '', extra: Record<string, unknown> = {}): Block => ({ id, type, html, ...extra })
+  const mkDoc = (pages: Page[]): SpacesDoc =>
+    ({ format: 'bento/spaces', version: 1, docId: 'rig', title: 'Rig', theme: defaultTheme(), pages } as SpacesDoc)
+  /** Alpha holds the targets; Beta links and embeds them. */
+  function fixture(): SpacesDoc {
+    return mkDoc([
+      { id: 'pa', title: 'Alpha', blocks: [
+        blk('a-ov', 'h2', 'Overview'),
+        blk('a-p', 'p', 'The decision: ship on <b>Friday</b>.'),
+        blk('a-kid', 'bullet', 'a nested reason', { parent: 'a-p' }),
+        blk('a-risk', 'h2', 'Risks'),
+        blk('a-tbl', 'table', '', { rows: [['Risk', 'Owner'], ['Late', 'Ana']] }),
+        blk('a-prop', 'prop', 'Status: open', { key: 'status', value: 'open' }),
+        blk('a-empty', 'p', ''),
+      ] },
+      { id: 'pb', title: 'Beta', blocks: [
+        blk('b-1', 'p', 'see <a href="#p/pa/a-p">the decision</a> and again <a href="#p/pa/a-p">here</a>'),
+        blk('b-2', 'embed', '<a href="#p/pa/a-p">The decision</a>', { page: 'pa', block: 'a-p' }),
+        blk('b-3', 'p', 'the <a href="#p/pa">page</a>, <a href="#p/pa/a-risk">its risks</a> and <a href="#p/pa/gone">a gone one</a>'),
+      ] },
+      { id: 'pc', title: 'Planning', blocks: [blk('c-1', 'h1', 'Plan heading'), blk('c-2', 'p', 'also links <a href="#p/pa/a-p">it</a>')] },
+      { id: 'pd', title: 'Plan', aliases: ['Roadmap'], blocks: [blk('d-1', 'h2', 'Goals'), blk('d-2', 'p', 'Goal words')] },
+    ])
+  }
+  const exportOf = (doc: SpacesDoc): string => toMarkdown(new Store(doc) as never)
+  {
+    const doc = fixture()
+    const md = exportOf(doc)
+    ok(md.includes('see [[Alpha#^a-p|the decision]] and again [[Alpha#^a-p|here]]'), 'an inline block link is [[Page#^id|words]]', md)
+    ok(md.includes('The decision: ship on **Friday**. ^a-p'), 'its target carries ^id at the end of its line', md)
+    ok(md.includes('![[Alpha#^a-p]]'), 'a one-block embed is ![[Page#^id]]', md)
+    ok(md.includes('[[Alpha#Risks|its risks]]') && /## Risks(?! \^)/.test(md), 'a link to a unique heading is [[Page#Heading]], and the heading carries no ^', md)
+    ok(md.includes('[page](#p/pa)'), 'a page link is untouched by this', md)
+    ok(md.includes('[a gone one](#p/pa/gone)'), 'a link to a block that does not exist is left as it was, not invented a ^', md)
+    ok(md.includes('also links [[Alpha#^a-p|it]]'), 'every page\'s links are rewritten, not only one page\'s', md)
+
+    const d2 = fixture()
+    d2.pages[1].blocks.push(blk('b-4', 'p', 'the <a href="#p/pa/a-tbl">table</a>'))
+    const md2 = exportOf(d2)
+    ok(/\| Late \| Ana \|\n\n\^a-tbl\n/.test(md2), 'a table target takes ^id ALONE on the line after it (a suffix would break a row)', md2)
+
+    const d3 = mkDoc([
+      { id: 'pa', title: 'Has [brackets]', blocks: [blk('t', 'p', 'target')] },
+      { id: 'pb', title: 'B', blocks: [blk('l', 'p', '<a href="#p/pa/t">x</a>')] },
+    ])
+    const md3 = exportOf(d3)
+    ok(md3.includes('[x](#p/pa/t)') && md3.includes('target {#t}'), 'a title a wikilink cannot spell keeps the old form and {#id}', md3)
+
+    const d4 = mkDoc([
+      { id: 'pa', title: 'A', blocks: [blk('t_1', 'p', 'under score')] },
+      { id: 'pb', title: 'B', blocks: [blk('l', 'p', '<a href="#p/pa/t_1">x</a>')] },
+    ])
+    const md4 = exportOf(d4)
+    ok(md4.includes('under score {#t_1}') && md4.includes('[x](#p/pa/t_1)'), 'an id Obsidian cannot carry after ^ keeps {#id}', md4)
+
+    const d5 = mkDoc([
+      { id: 'pa', title: 'A', blocks: [blk('h1x', 'h2', 'Same'), blk('h2x', 'h2', 'same')] },
+      { id: 'pb', title: 'B', blocks: [blk('l', 'p', '<a href="#p/pa/h2x">x</a>')] },
+    ])
+    const md5 = exportOf(d5)
+    ok(md5.includes('[[A#^h2x|x]]') && md5.includes('## same ^h2x'), 'a heading whose name is not unique is linked by ^id', md5)
+  }
+  // …and back in, one note per page as a vault holds them
+  {
+    const doc = fixture()
+    const md = exportOf(doc)
+    // one note per page, as a vault would hold them
+    const parts = md.split(/\n(?=# )/).map((s) => s.trim()).filter(Boolean)
+    const files = parts.map((text) => ({ path: `V/${/^# (.+)$/m.exec(text)![1]}.md`, text }))
+    const plan = planImport(files, { rootTitle: 'V' })
+    const alpha = plan.pages.find((p) => p.title === 'Alpha')!
+    const beta = plan.pages.find((p) => p.title === 'Beta')!
+    const target = alpha.blocks.find((b) => String(b.html).startsWith('The decision'))!
+    ok(target.id === 'a-p' && !/\^/.test(String(target.html)), 'the target comes back with ITS id and no ^ in its words', JSON.stringify(target))
+    ok(String(beta.blocks[0].html).includes(`href="#p/${alpha.id}/a-p"`), 'the link comes back as a link to that block', String(beta.blocks[0].html))
+    const emb = beta.blocks.find((b) => b.type === 'embed')
+    ok(emb?.page === alpha.id && emb?.block === 'a-p', 'the one-block embed comes back as one', JSON.stringify(emb))
+    const risk = alpha.blocks.find((b) => b.type === 'h2' && b.html === 'Risks')!
+    ok(String(beta.blocks.find((b) => String(b.html).includes('its risks'))?.html).includes(`#p/${alpha.id}/${risk.id}`), 'the heading link lands on the heading')
+  }
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed · ${exact} of ${types.length} block types byte-identical`)
 if (failures) process.exit(1)
