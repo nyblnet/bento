@@ -1844,3 +1844,62 @@ button.dx-pitem:hover { background: var(--hover); }
    against a real mouse where it stands; this one has the strip to itself. */
 .dg-canvas .dg-grip { right: 0; width: 6px; }
 .dg-canvas .dg-gutter { position: sticky; }
+
+/* ————— a table placed on a grid (placedgrid.ts, docs/dash-unified.md) —————
+   Excel's default table look, in this app's tokens: a header band carrying the
+   names and type chips, zebra rows, a totals row under a double rule, and one
+   outline round the whole rectangle with the table's name on a tab above it.
+   The frame is ONE element per table, so a 100k-row table costs one node. */
+.dg-cell.dg-pt-h {
+  font-weight: 600;
+  background: var(--accent-wash);
+  display: flex; align-items: center; gap: 6px;
+}
+/* The NAME wins the width; the chip takes what is left and shrinks to an
+   ellipsis (or nothing) in a narrow column, rather than eating the name. */
+.dg-cell.dg-pt-h .dg-v { flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.dg-cell.dg-pt-band:not(.dg-sel):not(.dg-cursor) { background: var(--wash); }
+.dg-cell.dg-pt-t { font-weight: 600; border-top: 2px solid var(--line-strong); }
+.dg-pt-chip {
+  font: 500 10px/1.6 inherit;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 0 4px;
+  cursor: pointer;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  position: relative; z-index: 1;
+}
+.dg-pt-chip:hover { border-color: var(--accent); color: var(--ink); }
+.dg-pt-frame {
+  position: absolute;
+  pointer-events: none;
+  box-sizing: border-box;
+  border: 1.5px solid var(--accent);
+  border-radius: 2px;
+  z-index: 3;
+}
+.dg-pt-name {
+  position: absolute;
+  left: -1.5px;
+  bottom: 100%;
+  pointer-events: auto;
+  font: 600 10.5px/16px inherit;
+  color: var(--accent-ink);
+  background: var(--surface);
+  border: 1.5px solid var(--accent);
+  border-bottom: 0;
+  border-radius: 4px 4px 0 0;
+  padding: 0 6px;
+  max-width: 220px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  cursor: pointer;
+}
+/* A table anchored on row 1 has no room above it: the tab sits inside, right. */
+.dg-pt-name.dg-pt-name-in { bottom: auto; top: 0; left: auto; right: 0; border-radius: 0 0 0 4px; border: 0; }
