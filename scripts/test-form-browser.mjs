@@ -73,6 +73,11 @@
 //      driven by keyboard; a form copy answered at 390px where No jumps past
 //      page 2 (whose required question then blocks nothing), Back walks the
 //      path back, and the matching ending shows as text, kept across a redraw.
+//  17. where those features meet: the printed receipt holds the answers on
+//      the respondent's branching path only, never one typed on a page the
+//      path then skipped; a closed form with endings shows its closed message
+//      and no question or ending; and a form that closes while it is being
+//      answered shows the closed message at Submit, no ending, no code.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -2093,6 +2098,105 @@ try {
     await bo.close()
   } catch (e) {
     ok(false, `branching and endings ran to the end (${e.message.split('\n')[0]})`)
+  }
+
+  // ---- 17. where the features meet: branching, the receipt, endings and closing
+  // The receipt prints the answers on the respondent's path only, and a closed
+  // form shows its message in place of the questions even when it has endings.
+  try {
+    const mo = await context.newPage()
+    mo.setDefaultTimeout(4000)
+    watch(mo, 'meet owner')
+    await mo.goto(SHELL)
+    await mo.waitForFunction(() => window.bento?.doc)
+    await mo.waitForFunction(() => !!window.bento.doc.collect?.priv, null, { timeout: 5000 }).catch(() => {})
+    const meetDoc = (settings) => mo.evaluate((st) => window.bento.loadDoc({
+      format: 'bento/form', version: 1, docId: '00000000-0000-4000-8000-00000000f17e', title: 'Pets again',
+      collect: { ...window.bento.doc.collect },
+      ...(st ? { settings: st } : {}),
+      pages: [
+        { id: 'm1', title: 'You', items: [{ id: 'm-own', type: 'yesno', label: 'Do you have a pet?', required: true }], jumps: [{ if: { all: [{ q: 'm-own', op: 'is', v: 'no' }] }, to: 'm3' }] },
+        { id: 'm2', title: 'Your pet', items: [{ id: 'm-name', type: 'text', label: 'Pet name' }] },
+        { id: 'm3', title: 'Contact', items: [{ id: 'm-mail', type: 'text', label: 'Your town' }] },
+      ],
+      endings: [{ id: 'e-no', title: 'No pet, no problem', text: 'Thanks anyway', showIf: { all: [{ q: 'm-own', op: 'is', v: 'no' }] } }, { id: 'e-yes', title: 'Thanks, pet people' }],
+    }), settings)
+    const copyFile = async (name, settings) => {
+      ok(await meetDoc(settings) === true, `loadDoc takes the branching form (${name})`)
+      const f = join(tmp, `${name}.bento.html`)
+      writeFileSync(f, await mo.evaluate(() => window.bento.serializeCopy()))
+      return f
+    }
+    const open = async (f, label) => {
+      const p = await context.newPage()
+      p.setDefaultTimeout(4000)
+      watch(p, label)
+      await p.goto(pathToFileURL(f).href)
+      await p.waitForFunction(() => window.bento?.doc)
+      return p
+    }
+    const next = (p) => p.locator('[data-fill] button', { hasText: /^Next$/ }).click()
+    const back = (p) => p.locator('[data-fill] button', { hasText: /^Back$/ }).click()
+
+    // the receipt: answer page 2, then go back and take the path that skips it
+    const rp = await open(await copyFile('meet-open', null), 'meet receipt')
+    await rp.locator('[data-item="m-own"] label', { hasText: 'Yes' }).click()
+    await next(rp)
+    await rp.locator('[data-item="m-name"] input').fill('Rex the dog')
+    await back(rp)
+    await rp.locator('[data-item="m-own"] label', { hasText: 'No' }).click()
+    await next(rp)
+    await rp.locator('[data-item="m-mail"] input').fill('Ghent')
+    await rp.locator('[data-fill] button[type="submit"]').click()
+    await rp.waitForSelector('[data-response-code]', { state: 'attached', timeout: 5000 }).catch(() => {})
+    await rp.evaluate(() => {
+      window.__prints = []
+      window.print = () => { const s = document.querySelector('.fm-print'); window.__prints.push({ kind: s?.dataset.printSheet, text: s?.innerText ?? '' }) }
+    })
+    ok(await rp.locator('[data-ending]').innerText().catch(() => '') === 'Thanks anyway', 'the path that skipped page 2 reaches its own ending')
+    await rp.locator('[data-print-receipt]').focus()
+    await rp.keyboard.press('Enter')
+    const rc = (await rp.evaluate(() => window.__prints))[0] ?? {}
+    ok(rc.kind === 'receipt' && rc.text.includes('Do you have a pet?') && rc.text.includes('Ghent') && !rc.text.includes('Rex the dog') && !rc.text.includes('Pet name'),
+      `Print my answers prints the answers on the path taken, not the one typed on the page it skipped (${JSON.stringify(rc.text?.slice(0, 200))})`)
+    await rp.evaluate(() => window.dispatchEvent(new Event('afterprint')))
+    await rp.close()
+
+    // closed, with endings: the closed message replaces the form, no ending, nothing to submit
+    const cp = await open(await copyFile('meet-closed', { closed: true, closedMessage: 'We are full, sorry.' }), 'meet closed')
+    const closed = await cp.evaluate(() => ({
+      msg: document.querySelector('[data-closed] .fm-fill-closed-msg')?.textContent ?? '',
+      items: document.querySelectorAll('[data-fill] [data-item]').length,
+      ending: document.querySelectorAll('[data-ending]').length,
+      submit: document.querySelectorAll('button[type="submit"]').length,
+    }))
+    ok(closed.msg === 'We are full, sorry.' && closed.items === 0 && closed.ending === 0 && closed.submit === 0,
+      `a closed form with endings shows its closed message and nothing else (${JSON.stringify(closed)})`)
+    await cp.close()
+
+    // it closes while this person answers: Submit shows the closed message, not the ending, and seals nothing
+    const SOON = Date.UTC(2030, 0, 1, 12)
+    const lp = await context.newPage()
+    lp.setDefaultTimeout(4000)
+    watch(lp, 'meet closing')
+    await lp.clock.setFixedTime(SOON - 60_000)
+    await lp.goto(pathToFileURL(await copyFile('meet-closing', { closesAt: new Date(SOON).toISOString() })).href)
+    await lp.waitForFunction(() => window.bento?.doc)
+    await lp.locator('[data-item="m-own"] label', { hasText: 'No' }).click()
+    await next(lp)
+    await lp.clock.setFixedTime(SOON + 60_000)
+    await lp.locator('[data-fill] button[type="submit"]').click()
+    const late = await lp.evaluate(() => ({
+      closed: !!document.querySelector('[data-closed]'),
+      ending: document.querySelectorAll('[data-ending]').length,
+      code: document.querySelectorAll('[data-response-code]').length,
+    }))
+    ok(late.closed && late.ending === 0 && late.code === 0,
+      `closing between the first answer and Submit: the closed message, no ending and no response code (${JSON.stringify(late)})`)
+    await lp.close()
+    await mo.close()
+  } catch (e) {
+    ok(false, `where the features meet ran to the end (${e.message.split('\n')[0]})`)
   }
 
   // ---- and through all of it
