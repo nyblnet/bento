@@ -206,8 +206,9 @@ built from the packed table, so it cannot offer a different set.
   is ever parsed as HTML.
 - Reactions are one doc-level map with a key per (message, emoji, person), so
   two people reacting at the same moment both keep theirs. The emoji is any
-  ONE emoji grapheme (`isReactionEmoji` in `model.ts`): never text, a space or
-  a control, at most 32 UTF-16 units. A key whose emoji is not one is kept and
+  ONE emoji grapheme in its fully qualified form (`isReactionEmoji` in
+  `model.ts`): never text, a space, a control or an invisible tail that would
+  draw like another key, at most 32 UTF-16 units. A key whose emoji is not one is kept and
   not drawn. A build from before any-emoji reactions draws only the quick row's
   six and keeps every other key through load and save.
 - `pins` is optional and merges the same way, one key per message. `by` is a

@@ -18682,10 +18682,13 @@ and its mutant rig.
 
 - **The `reacts` key is unchanged**: `<message> <emoji> <person>`, one per key, merged per key (`DOC_MAPS`). What
   changes is which emoji a copy writes: any ONE emoji grapheme, not only the six of `REACTIONS` (now the quick
-  row and the order drawn first). `isReactionEmoji` in `talk/src/model.ts` is the rule: only
-  Extended_Pictographic and Emoji_Component code points, one grapheme by `Intl.Segmenter`, a pictograph, a pair
-  of regional indicators or a keycap, at most 32 UTF-16 units. No space can enter a key that way, so a reaction
-  cannot forge another key. A browser with no segmenter writes only the quick row.
+  row and the order drawn first). `isReactionEmoji` in `talk/src/model.ts` is the rule: ONE emoji written the
+  way Unicode's fully qualified form writes it (a pictograph, VS16 only on a text-default one, at most one skin
+  tone, tags only on 🏴 as a subdivision flag, ZWJ only between such pieces; a pair of regional indicators; a
+  keycap), one grapheme by `Intl.Segmenter` where there is one, at most 32 UTF-16 units. No space can enter a key
+  that way, so a reaction cannot forge another key, and no invisible tail (a spare VS16, a stray tag, a trailing
+  ZWJ) can make a key that draws like another and splits its chip. The rule is a pattern, so a browser with no
+  segmenter applies it too.
 - **20 different emoji a message**, checked by the copy that reacts, like the pin cap: a race can pass it by one.
   Joining an emoji already there, and taking one's own back, is always allowed.
 - **Draw order is the quick row, then the earliest `at` of each other emoji, then the emoji's code units**, so

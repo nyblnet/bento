@@ -126,26 +126,27 @@ export const MAX_REACTIONS = 20
 const SEGMENTER: { segment(s: string): Iterable<unknown> } | null = (() => {
   try { return new Intl.Segmenter(undefined, { granularity: 'grapheme' }) } catch { return null }
 })()
-/** Only the code points an emoji is made of: pictographs, and the pieces that
- *  modify or join them (skin tones, ZWJ, VS16, keycap, regional indicators,
- *  subdivision-flag tags). No letters, spaces, controls or bidi marks. */
-const EMOJI_CHARS = /^[\p{Extended_Pictographic}\p{Emoji_Component}]+$/u
-const KEYCAP = /^[#*0-9]\uFE0F?\u20E3$/u
-const PICTO = /\p{Extended_Pictographic}/u
-const RI = /\p{Regional_Indicator}/gu
+/** One pictograph as Unicode's fully qualified form writes it: one drawn as an
+ *  emoji by default, alone or with a skin tone; the black flag with a
+ *  subdivision tag sequence; one drawn as text by default, with VS16 or a skin
+ *  tone. Nothing else may follow it, so no invisible tail (a second VS16, a
+ *  stray tag, a trailing ZWJ, a second skin tone, a VS16 an emoji does not
+ *  need) can make a key that looks like another's and splits its chip in two. */
+const PICT = String.raw`(?:\u{1F3F4}[\u{E0030}-\u{E0039}\u{E0061}-\u{E007A}]+\u{E007F}|(?=\p{Emoji_Presentation})\p{Extended_Pictographic}\p{Emoji_Modifier}?|(?!\p{Emoji_Presentation})(?=\p{Emoji})\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier}))`
+/** A flag (two regional indicators), a keycap, or pictographs joined by ZWJ. */
+const EMOJI_SEQ = new RegExp(String.raw`^(?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F\u20E3|${PICT}(?:\u200D${PICT})*)$`, 'u')
 
-/** Whether `s` may be a reaction: exactly ONE emoji (one grapheme), whether a
- *  plain pictograph, a ZWJ sequence, a skin-toned one, a flag or a keycap, at
- *  most 32 UTF-16 units. Text, two emoji, a lone letter-like indicator and
- *  anything carrying a control or a space are not. Reaction keys are
- *  `<message> <emoji> <person>`, so a space in an emoji would forge a key. */
+/** Whether `s` may be a reaction: exactly ONE emoji, written the one way the
+ *  fully qualified form writes it: a plain pictograph, a ZWJ sequence, a
+ *  skin-toned one, a flag, a subdivision flag or a keycap, at most 32 UTF-16
+ *  units. Text, two emoji, a lone indicator, a bare digit, anything carrying a
+ *  control, a space or an invisible tail are not. Reaction keys are
+ *  `<message> <emoji> <person>`, so a space in an emoji would forge a key. The
+ *  rule is a pattern, so every engine reads it alike; where a grapheme
+ *  segmenter exists it must also see one grapheme. */
 export function isReactionEmoji(s: unknown): s is string {
-  if (typeof s !== 'string' || !s || s.length > 32 || !EMOJI_CHARS.test(s)) return false
-  const ri = s.match(RI)?.length ?? 0
-  if (!(PICTO.test(s) || ri === 2 || KEYCAP.test(s))) return false
-  if (ri !== 0 && ri !== 2) return false
-  // one grapheme. A browser without a segmenter takes only the quick row
-  if (!SEGMENTER) return (REACTIONS as readonly string[]).includes(s)
+  if (typeof s !== 'string' || !s || s.length > 32 || !EMOJI_SEQ.test(s)) return false
+  if (!SEGMENTER) return true
   let n = 0
   for (const _ of SEGMENTER.segment(s)) if (++n > 1) return false
   return n === 1

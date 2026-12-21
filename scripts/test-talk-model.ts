@@ -552,9 +552,10 @@ console.log('bento/talk — the format\n')
 // ---- any emoji as a reaction ------------------------------------------------------------
 // A reaction is ONE emoji grapheme, checked by the reacting copy; the reaction
 // key is `<message> <emoji> <person>`, so a space or a second grapheme would
-// forge or blur a key. Mutants (by hand, 2026-12-21): isReactionEmoji without
-// the segmenter count → "two emoji" and "a flag and a letter" go red; drop the
-// EMOJI_CHARS test → "text", "a space" and "a bidi mark" go red; toggleReact
+// forge or blur a key, and an invisible tail would draw like another key and
+// split its chip. Mutants (by hand, 2026-12-21): EMOJI_SEQ as a bare class of
+// emoji code points (the first version) → every "invisible tail" row goes red;
+// drop the EMOJI_SEQ test → "text", "a space" and "a bidi mark" go red; toggleReact
 // without the MAX_REACTIONS test → "the 21st different emoji is refused" goes red;
 // reactionsOf filtering to REACTIONS again (the old build) → "any emoji is
 // drawn" goes red.
@@ -564,7 +565,7 @@ console.log('bento/talk — the format\n')
     ['🦊', 'a plain pictograph'], ['❤️', 'one with VS16'], ['👍🏽', 'a skin tone'],
     ['👩‍💻', 'a ZWJ sequence'], ['👨‍👩‍👧‍👦', 'a family'], ['🧑🏿‍🚀', 'a skin-toned ZWJ sequence'],
     ['🏳️‍🌈', 'the rainbow flag'], ['🇯🇵', 'a country flag'], ['🏴󠁧󠁢󠁳󠁣󠁴󠁿', 'a subdivision flag'],
-    ['1️⃣', 'a keycap'], ['#️⃣', 'the # keycap'], ['©️', 'a text-default symbol'], ['☺', 'a bare text-style one'],
+    ['1️⃣', 'a keycap'], ['#️⃣', 'the # keycap'], ['©️', 'a text-default symbol with VS16'], ['☺️', 'a text-default smiley with VS16'], ['☝🏽', 'a text-default hand with a skin tone'],
   ]
   for (const [e, why] of yes) ok(isReactionEmoji(e), `accepted: ${why} (${e})`)
   const no: Array<[unknown, string]> = [
@@ -573,6 +574,11 @@ console.log('bento/talk — the format\n')
     ['👍\n', 'a newline'], ['\u202e👍', 'a bidi mark'], ['👍\u0000', 'a control'], ['1', 'a digit'], ['#', 'a bare #'],
     ['<script>', 'markup'], ['👍\u200b', 'a zero-width space'], ['🦊' + '\u200d🦊'.repeat(11), 'more than 32 units'],
     [7, 'a number'], [null, 'null'],
+    // the invisible tails: each would draw like its emoji and split its chip in two
+    ['☺', 'a text-default one without VS16 (☺️ is the reaction)'], ['👍\uFE0F', 'a VS16 an emoji does not need'],
+    ['❤️\uFE0F', 'a second VS16'], ['👍\u200D', 'a trailing ZWJ'], ['\u200D👍', 'a leading ZWJ'], ['👍\u{E0041}', 'a stray tag'],
+    ['👍🏽🏽', 'a second skin tone'], ['👍\uFE0E', 'text presentation'], ['1\u20E3', 'a keycap without VS16'],
+    ['🏻', 'a skin tone alone'], ['🇯🇵\u200D🦊', 'a flag joined to a pictograph'],
   ]
   for (const [e, why] of no) ok(!isReactionEmoji(e), `refused: ${why}`)
   ok(REACTIONS.every((e) => isReactionEmoji(e)), 'every quick-row reaction is one')
