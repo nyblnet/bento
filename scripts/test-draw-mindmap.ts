@@ -27,6 +27,8 @@
 //      by the box it is drawn in; a child never inherits free text (which the
 //      canvas deletes while empty) or a kind this build does not know; a
 //      label that keeps its topic's size moves no topic the user placed.
+//      Auto-layout (Shift+L) with nothing selected leaves a map be; asked for
+//      a direction, it lays it out.
 //
 // Mutations, each run: take the children in input order (no sort) -> 2, 3
 // and 5 go red; lay out a map with a locked topic -> 5 goes red; skip the
@@ -41,6 +43,7 @@ import { tree, type Dir, type LEdge, type TNode } from '../draw/src/layout.ts'
 import { addChild, addSibling, fitTopic, isTopic, layoutMap, mapOf, newRoot, parentOf } from '../draw/src/mindmap.ts'
 import { isEdge, isShape, shapeBounds, type Edge, type Page, type Shape } from '../draw/src/model.ts'
 import { estimate } from '../draw/src/svg.ts'
+import { planTidy } from '../draw/src/tidy.ts'
 
 let checks = 0, failures = 0
 const ok = (c: unknown, m: string): void => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
@@ -329,6 +332,19 @@ H('5. mind map edits')
   ;(p7.shapes.find((s) => s.id === 'n3') as Shape).kind = 'diamond'
   const kinds = ['n1', 'n2', 'n3'].map((id) => { const got = addChild(p7, id, { topic: `${id}c`, edge: `${id}e` })!.id; return (p7.shapes.find((s) => s.id === got) as Shape).kind })
   eq(kinds, ['round', 'round', 'diamond'], 'under free text, or a kind from a newer build, a child is a rounded rectangle; any other kind is inherited')
+}
+
+H('6. Auto-layout leaves a map be')
+{
+  const pm: Page = { id: 'm', name: 'M', shapes: [] }
+  pm.shapes.push(newRoot(pm, 'R', 0, 0))
+  addChild(pm, 'R', { topic: 'a', edge: 'ea' })
+  addChild(pm, 'R', { topic: 'b', edge: 'eb' })
+  addChild(pm, 'a', { topic: 'a1', edge: 'ea1' })
+  addSibling(pm, 'a1', { topic: 'a2', edge: 'ea2' })
+  const quiet = planTidy(pm, null, 'auto')
+  ok(quiet.groups === 1 && quiet.moves.length === 0 && quiet.edges.length === 0, `with nothing selected, Auto-layout leaves a mind map as its own layout put it (${quiet.moves.length} moves)`)
+  ok(planTidy(pm, null, 'LR').moves.length === 5, 'asked for a direction, it lays the map out like any other diagram')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

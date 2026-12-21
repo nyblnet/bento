@@ -15,8 +15,8 @@
 //     already in order: one a layout would leave where it is (Auto-layout put
 //     it there), or one neat by hand: none of its shapes overlap and every
 //     connector among them runs straight across or straight down, centre to
-//     centre (within ALIGN). So a flow laid out by hand in a U is kept as it
-//     is. Asked for a direction ('TB', 'LR', ...), every group goes that way.
+//     centre (within ALIGN), or a mind map, which lays itself out as a tree.
+//     So a flow laid out by hand in a U is kept as it is. Asked for a direction ('TB', 'LR', ...), every group goes that way.
 //
 // Shapes are laid out with the others in the same frame (the smallest one
 // their centre is in), so a layout never carries a shape out of its frame: the
@@ -317,7 +317,9 @@ function planPass(page: Page, selection: ReadonlySet<string> | null, want: Dir |
   for (const { g, key } of keyed) {
     const ids = new Set(g.map((s) => s.id))
     const mine = edges.filter((e) => ids.has(e.from.el!))
-    if (pageWide && want === 'auto' && neat(g, mine)) continue
+    // a mind map lays itself out (mindmap.ts), as a tree: left be unless asked
+    // (the `mind` key, read here as data: mindmap.ts imports this file)
+    if (pageWide && want === 'auto' && (neat(g, mine) || g.every((s) => (s as Record<string, unknown>).mind === true))) continue
     // what this group must not land on: everything else, where it stands now
     // or has been placed, but the frames it is inside
     const around = new Set<string>()

@@ -109,7 +109,7 @@ The first slice: one person, one file, diagrams and a whiteboard.
   grows from them shares it. Any shape can start a map ("Add a child topic"
   in the menu). Tab still walks the shapes everywhere else, a walk passes
   through a map without adding to it, and Delete removes only the topic
-  selected.
+  selected. Auto-layout leaves a map as it is unless you select it.
 - **A picture in file managers.** A saved file carries a still of its first
   page, which thumbnails and preview panes can show. It is at most about
   64 KB: a large drawing is shown without its words, or as its title. A

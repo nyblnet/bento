@@ -18835,7 +18835,7 @@ Stacked on the Mermaid/Auto-layout entries above (it reuses `draw/src/layout.ts`
   Shift+Tab, Enter, Shift+Enter, **on a topic only**; no letter or Alt key
   (Alt+arrows are quick-connect's walk). When the registry lands, its
   `edit-label` (Enter) must yield to this on a topic, as its Tab walk does.
-- **Layout is an edit** (as Tidy up): `tree` in layout.ts, a tidy tree
+- **Layout is an edit** (as Auto-layout): `tree` in layout.ts, a tidy tree
   (Reingold–Tilford without the spreading pass), depth columns, siblings by
   where they stand across the flow then id, parents centred on first and last
   child, whole pixels, input order never matters. After each add, the map is
