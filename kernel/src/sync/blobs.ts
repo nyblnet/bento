@@ -49,16 +49,27 @@ export const b64u = {
   },
 }
 
-/** `data:<mime>;base64,<payload>` → bytes + mime. Null if not a data URI. */
+/**
+ * `data:<mime>;base64,<payload>` → bytes + mime. Null if not a data URI, or if
+ * its body does not decode. TOTAL: it never throws. An asset is whatever a
+ * shared file carries, and atob (bad base64) and decodeURIComponent (a stray
+ * '%') both throw on it; the session's offload pass calls this on every asset
+ * after every flush, so one malformed data URI used to abort the whole pass,
+ * every time, for every asset in the deck.
+ */
 export function dataUriToBytes(uri: string): { bytes: Uint8Array; mime: string } | null {
   const m = /^data:([^;,]*)(;base64)?,(.*)$/s.exec(uri)
   if (!m) return null
   const mime = m[1] || 'application/octet-stream'
-  if (!m[2]) return { bytes: new TextEncoder().encode(decodeURIComponent(m[3])), mime }
-  const raw = atob(m[3])
-  const bytes = new Uint8Array(raw.length)
-  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)
-  return { bytes, mime }
+  try {
+    if (!m[2]) return { bytes: new TextEncoder().encode(decodeURIComponent(m[3])), mime }
+    const raw = atob(m[3])
+    const bytes = new Uint8Array(raw.length)
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)
+    return { bytes, mime }
+  } catch {
+    return null
+  }
 }
 
 /** bytes → `data:<mime>;base64,…`, chunked so a large asset doesn't blow the
