@@ -15,6 +15,19 @@ from every earlier version, and unknown fields are preserved. Versions follow
 
 bento/form has not been released yet.
 
+- **Building fast.** Type "/" in an empty question (or on a page's Add
+  question button) for a menu of every type that filters as you type; arrows
+  and Enter choose, Esc closes and never takes an IME composition's Esc. Paste
+  several lines into an option and each becomes an option, list markers
+  stripped. Paste an outline ("1. Question?", "- option", "[ ]" for
+  checkboxes, a trailing "*" for required) onto the form or into an empty
+  question and it becomes questions, with a note of how many. Pages can be
+  duplicated, their inner conditions following the copies. In the outline,
+  Ctrl/Cmd-click, Shift-click and Shift+Arrow pick several items for Make
+  required / optional, Move to page…, Duplicate and Delete (which asks with the
+  count); a right-click, Shift+F10 or the context-menu key on a row or a card
+  offers the same. Each action is one undo step. No document format change.
+
 - **Responses as a bento/dash workbook.** The owner file's menu gains "Copy
   responses for bento/dash" and "Save responses as a bento/dash data file…":
   the counted responses as one dataset with typed columns (numbers, dates,
