@@ -34,10 +34,17 @@ const iSnap = tooLarge.indexOf('n.snapshot')
 const iMedia = tooLarge.indexOf('n.media')
 ok(iSnap > 0 && iMedia > 0 && iSnap < iMedia, 'too-large branches on `snapshot` before `media`')
 ok(/if \(n\.snapshot\) return t\('This deck is too large to share live in one piece\./.test(tooLarge), 'a refused snapshot is worded as the deck, not a change')
-ok(/n\.media\s*\?\s*t\('That image is too large/.test(tooLarge) && /: t\('That change is too large/.test(tooLarge), 'the change and image wordings are unchanged')
+ok(/n\.media\s*\?\s*t\('That image is too large/.test(tooLarge) && /: t\('That change is too large/.test(tooLarge), 'a change or an image too large on its own keeps its own wording')
+ok((tooLarge.match(/or your later changes in this session\. Reopen the deck to keep sharing\./g) ?? []).length === 2, 'and both say later changes in this session wait behind it, and how to go on')
 const session = read('kernel/src/sync/session.ts')
 ok(/snapshot\?: boolean/.test(session.slice(session.indexOf('export interface SyncNotice'))), 'the kernel notice carries `snapshot` (#509) — the type is the kernel\'s, not widened here')
 ok(/pendingBlobUploads\(\): number/.test(session), 'the kernel exposes pendingBlobUploads()')
+
+// after a full room or failed storage the change is kept and sent again: no
+// wording may say collaborators won't see it (the session no longer drops it)
+const kept = fn.slice(fn.indexOf("case 'room-full':"), fn.indexOf("case 'rate-limited':"))
+ok(/will be sent again when the session reconnects/.test(kept) && (kept.match(/will be sent again/g) ?? []).length === 2 && !/won’t see it/.test(kept), 'room-full and storage-failed say the change is kept and sent again')
+ok(/permanent: code === 'too-large'/.test(session), 'only too-large is marked permanent in the notice')
 
 console.log('\nthe toast\n')
 const onNotice = editor.slice(editor.indexOf('session.onNotice((n) => {'), editor.indexOf('})', editor.indexOf('session.onNotice((n) => {')) + 2)
@@ -54,7 +61,8 @@ ok(/k === 1 \? t\('1 picture still uploading…'\) : t\('\{n\} pictures still up
 ok(/if \(on && this\.session\) \{/.test(panel), 'only while sharing is on')
 
 console.log('\nthe strings\n')
-const keys = ['This deck is too large to share live in one piece. Your changes are saved in your copy, but a collaborator joining now may not receive the whole deck.',
+const keys = ['That image is too large to share live (about 1 MB max). It’s saved in your copy, but collaborators won’t see it, or your later changes in this session. Reopen the deck to keep sharing.', 'That change is too large to share live (about 1 MB max). It’s saved in your copy, but collaborators won’t see it, or your later changes in this session. Reopen the deck to keep sharing.', 'This live session is full, so your latest change hasn’t reached collaborators yet. It’s kept in your copy and will be sent again when the session reconnects.', 'The live session couldn’t store your latest change, so it hasn’t reached collaborators yet. It’s kept in your copy and will be sent again when the session reconnects.',
+  'This deck is too large to share live in one piece. Your changes are saved in your copy, but a collaborator joining now may not receive the whole deck.',
   '1 picture is still uploading; it will follow.', '{n} pictures are still uploading; they will follow.', '1 picture still uploading…', '{n} pictures still uploading…']
 for (const f of readdirSync(join(root, 'slides/src/i18n')).filter((f) => f.endsWith('.ts') && f !== 'packed.ts' && f !== 'index.ts')) {
   const cat = read(`slides/src/i18n/${f}`)

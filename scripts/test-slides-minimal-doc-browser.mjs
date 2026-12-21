@@ -23,10 +23,11 @@ import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+const { queue, routed, say } = await import('./lib/rig-parallel.mjs')
 
 let checks = 0
 let failures = 0
-function ok(cond, msg) {
+function okDirect(cond, msg) {
   checks++
   if (!cond) { failures++; console.log(`  FAIL  ${msg}`) } else console.log(`  ok    ${msg}`)
 }
@@ -52,6 +53,10 @@ const CASES = {
   'junk slides': { format: 'bento/slides', slides: [7, null, { id: 's2', elements: [null, 3, {}] }] },
 }
 
+// each case is its own page (its own context), and most of a case is the boot
+// splash's hold: cases run side by side (lib/rig-parallel.mjs)
+const ok = routed(okDirect)
+const q = queue()
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 async function boot(doc) {
   const file = join(dir, `d${Math.random().toString(36).slice(2)}.bento.html`)
@@ -68,22 +73,22 @@ async function boot(doc) {
 }
 
 try {
-  console.log('under-specified documents boot\n')
-  for (const [name, doc] of Object.entries(CASES)) {
+  q.head('under-specified documents boot\n')
+  for (const [name, doc] of Object.entries(CASES)) q.run(async () => {
     const r = await boot(doc)
     ok(r.booted && r.errors.length === 0, `${name}${r.errors.length ? ' — ' + r.errors[0].slice(0, 80) : ''}`)
-  }
+  })
 
-  console.log('\nwhat was given is kept\n')
-  {
+  q.head('\nwhat was given is kept\n')
+  q.run(async () => {
     const r = await boot(CASES['partial theme, no size'])
     ok(r.doc?.title === 'p' && r.doc?.theme?.accent === '#ff0000', `title and the given accent survive (${r.doc?.title}, ${r.doc?.theme?.accent})`)
     ok(r.doc?.slides?.[0]?.background === '#123456', 'the slide\'s own background survives')
     ok(typeof r.doc?.theme?.fontFamily === 'string' && r.doc?.size?.width > 0, 'the missing theme keys and size are filled')
-  }
+  })
 
-  console.log('\nformat additivity: what this version does not know survives\n')
-  {
+  q.head('\nformat additivity: what this version does not know survives\n')
+  q.run(async () => {
     const future = {
       format: 'bento/slides', title: 'from a newer Bento', futureDocKey: { a: 1 },
       theme: { background: '#fff', color: '#111', accent: '#f60', fontFamily: 'serif', futureThemeKey: 'x' },
@@ -97,13 +102,14 @@ try {
     const els = r.doc?.slides?.[0]?.elements ?? []
     ok(els.some((e) => e.type === 'hologram' && e.beam === 3), 'an element of an unknown type is kept, whole')
     ok(els.some((e) => e.type === 'text' && e.futureProp === true), 'an unknown property on a known element is kept')
-  }
+  })
 
-  console.log('\ncontrol\n')
-  {
+  q.head('\ncontrol\n')
+  q.run(async () => {
     const r = await boot(null) // the empty block boots the starter deck
     ok(r.booted && r.errors.length === 0 && r.doc?.slides?.length > 10, `the starter deck boots (${r.doc?.slides?.length} slides)`)
-  }
+  })
+  await q.drain(okDirect, 4)
 } finally { await browser.close() }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

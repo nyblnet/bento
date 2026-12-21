@@ -10,9 +10,13 @@ templates, and code.
 If you are using a Node version manager like [fnm](https://github.com/Schniz/fnm), you can do:
 
 ```bash
+fnm install
 fnm use
 ```
-This should bring in the right version of Node.js and npm. Alternatively, you can install **Node 20+** and npm (the build uses Vite 7).
+
+Run this from the repository root so `fnm` can pick up [`.nvmrc`](.nvmrc).
+Alternatively, install that pinned Node.js version and npm directly. Using the
+pin supports both the Vite build and the TypeScript test scripts.
 There is no backend to run and no account to create — the whole app builds to one HTML file.
 
 ```bash
@@ -185,3 +189,12 @@ Security issues are different: please **do not** open a public issue. Follow
 
 By contributing, you agree that your contributions are licensed under the
 project's [MIT License](LICENSE).
+
+**`server/directory/` is the exception.** The bento/id directory service is
+licensed under the [AGPL-3.0-only](server/directory/LICENSE). Contributions to
+it are made under that licence, and they also need a signed contributor
+licence agreement:
+[server/directory/CLA.md](server/directory/CLA.md), which also says how to
+agree. It grants the project the right to relicense those contributions. A
+pull request that changes `server/directory/` waits until its author has
+agreed; nothing else in the repository needs it.

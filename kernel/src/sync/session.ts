@@ -11,6 +11,9 @@
 //   {t:'ops',   a, ops}      op batch
 //   {t:'need',  a, vv}       gap catch-up request (receivers send missing ops)
 //   {t:'p',     a, p}        presence heartbeat   {t:'bye', a}  leave
+//   {t:'idq',   a, to, h}    ask `to` for its identity proof `h` (idproof.ts)
+// hello and p may carry kp (keyproof.ts) and idk/idh/ik/idp (idproof.ts),
+// beside `p`, never inside it.
 //
 // The differ is the whole integration: every local mutation already flows
 // through store.commit/touch → 'doc' event → (debounced) diff against the
@@ -20,6 +23,7 @@
 import {
   SyncEngine,
   SYNC_V,
+  isOp,
   BLOB_INLINE_MAX,
   DOC_NODE,
   type BlobRef,
@@ -33,8 +37,12 @@ import {
 // every consumer meets them through the session.
 export type { BlobRef, CollabCreds, SyncDoc }
 import { putBlob, getBlob, dataUriToBytes, bytesToDataUri, encodedSize, MAX_BLOB } from './blobs.ts'
-import { mintCollab, cachedMemberPub } from './online.ts'
+import { mintCollab, cachedMemberPub, cachedMemberIdentity, importSignKey } from './online.ts'
+import { KeyProofs, signProof, roomIdOf, type KeyProof } from './keyproof.ts'
+import { IdProofs, proofHash, idNonce, idProveText, ID_PROOF_REFRESH_MS, type IdKeyProof } from './idproof.ts'
+import type { IdentityAgent, IdentityProof, PublicIdentity, ResolvedIdentity } from '../identity.ts'
 import { lsGet, lsJson } from '../storage.ts'
+import { copy } from '../documentvalue.ts'
 
 /**
  * The store the session drives, reduced to what it actually touches.
@@ -168,9 +176,11 @@ export interface PresenceInfo {
   sel: string[]
   /** element id currently being text-edited (in-text presence) */
   editing?: string
-  /** v2 fine-grained: the key this copy signs with — key-bound identity */
+  /** v2 fine-grained: the key this copy signs with, as received: ask
+   *  SyncSession.keyProven(actor, pub) before treating it as this peer's key. */
   pub?: string
-  /** capability of this copy, derived locally from its collab material */
+  /** capability of this copy, derived by the SENDER from its collab material.
+   *  A claim as received; nothing in the kernel derives anything from it. */
   role?: 'owner' | 'editor' | 'viewer'
   /** the tab is backgrounded (document.hidden) — the UI can dim the avatar
    *  instead of treating a throttled beat as a departure. Presence only; never
@@ -183,10 +193,14 @@ export interface Peer extends PresenceInfo {
   at: number
 }
 
-interface HelloFrame { t: 'hello'; a: string; vv: Record<string, number>; p: PresenceInfo }
+/** identity in presence (idproof.ts): top-level, never inside `p` */
+interface IdFrameFields { idk?: string; idh?: string; ik?: IdKeyProof; idp?: IdentityProof }
+interface HelloFrame extends IdFrameFields { t: 'hello'; a: string; vv: Record<string, number>; p: PresenceInfo; kp?: KeyProof }
 interface OpsFrame { t: 'ops'; a: string; ops: Op[] }
 interface NeedFrame { t: 'need'; a: string; vv: Record<string, number> }
-interface PresFrame { t: 'p'; a: string; p: PresenceInfo }
+interface PresFrame extends IdFrameFields { t: 'p'; a: string; p: PresenceInfo; kp?: KeyProof }
+/** ask `to` for the identity proof whose hash is `h` */
+interface IdqFrame { t: 'idq'; a: string; to: string; h: string }
 interface ByeFrame { t: 'bye'; a: string }
 /** state-based fork merge: a rejoining offline-edited copy announces itself */
 interface SnapFrame {
@@ -198,7 +212,7 @@ interface SnapFrame {
 /** every frame is stamped with the sync protocol version (`pv: SYNC_V`) by
  * send(); frames without the current pv (old builds, stale relay logs from
  * the bare-id era) are dropped in onFrame — their keys don't interoperate */
-export type Frame = (HelloFrame | OpsFrame | NeedFrame | PresFrame | ByeFrame | SnapFrame) & {
+export type Frame = (HelloFrame | OpsFrame | NeedFrame | PresFrame | ByeFrame | SnapFrame | IdqFrame) & {
   pv?: number
 }
 
@@ -267,7 +281,7 @@ export type RefusalCode = 'too-large' | 'storage-failed' | 'room-full' | 'rate-l
  */
 export interface SyncNotice {
   code: RefusalCode
-  /** true = the change will never reach collaborators; false = retrying */
+  /** true = the change will never reach collaborators (too large); false = kept, and sent again */
   permanent: boolean
   /** how many ops were abandoned (0 when the refused frame wasn't ours to name) */
   ops: number
@@ -313,6 +327,12 @@ function tabActor(): string {
   return Math.random().toString(36).slice(2, 10)
 }
 
+/** The same catch-up is neither asked for nor answered again this soon. Without
+ *  this, one op whose gap never closes kept two copies answering each other. */
+const NEED_REPEAT_MS = 30_000
+/** A refusal that keeps the edit is told at most this often (as the transport
+ *  does for a rate limit). */
+const KEPT_NOTICE_MS = 60_000
 const DIFF_DEBOUNCE_MS = 90
 const HEARTBEAT_MS = 5000
 // The TTL must clear the worst LEGITIMATE beat interval, not a multiple of the
@@ -325,6 +345,15 @@ const HEARTBEAT_MS = 5000
 // gone within 75 s (and instantly on `bye`); backgrounded peers also send
 // `away` so the UI can dim rather than wait.
 const PEER_TTL_MS = 75000
+/** Blob offload backoff for one asset after a failed upload: 5 s, doubling,
+ *  capped at 5 min. Without it every edit re-sent a failing upload. */
+const OFFLOAD_HOLD_MS = 5000
+const OFFLOAD_HOLD_MAX_MS = 5 * 60_000
+/** How long an offload pass waits for the socket's `ready` (write ticket). */
+const OFFLOAD_READY_WAIT_MS = 10_000
+/** One upload's ceiling before it is aborted (see offloadPass). */
+const OFFLOAD_PUT_TIMEOUT_MS = 120_000
+type BlobCredsT = { base: string; room: string; tok: string; rawKey: Uint8Array }
 
 /** Offload once the inline assets TOTAL runs past this, even if no single one is
  *  over BLOB_INLINE_MAX — the "fifty 50 KB icons" deck whose sum overflows a
@@ -367,8 +396,33 @@ export class SyncSession {
   private shadow = ''
   private docId = ''
   private log: Op[] = []
+  private logChanges = 0 // up by one or more at every change to log: its length can repeat
   private transports: Transport[] = []
   private peersMap = new Map<string, Peer>()
+  /** presence key proof: per-actor verification state (keyproof.ts) */
+  private proofs = new KeyProofs()
+  /** bumped per document, so a beat judged for the previous one is discarded */
+  private proofGen = 0
+  /** outgoing presence, in order, behind any proof still being signed */
+  private presQueue: Promise<void> = Promise.resolve()
+  private presPending = 0
+  /** the last proof timestamp this actor sent; strictly increasing */
+  private lastProofT = 0
+  private signKeys = new Map<string, Promise<CryptoKey | null>>()
+  /** identity proofs peers carry in presence: per-actor verification state (idproof.ts) */
+  private ids = new IdProofs()
+  /** this copy's own identity, set only from whoami in THIS open (useIdentity) */
+  private idSelf: { agent: IdentityAgent; pub: string; proof: IdentityProof; hash: string; account: string } | null = null
+  /** bumped whenever idSelf is set or cleared, so a stale whoami or signature is discarded */
+  private idGen = 0
+  /** the current possession proof for idSelf */
+  private idIk: { t: number; g: string; room: string; hash: string } | null = null
+  /** after a refused or failed signature, no new one is asked for before this */
+  private idRetryAt = 0
+  /** the next presence frame carries the proof itself (it changed, or was asked for) */
+  private idSendFull = false
+  private idLastAnswer = 0
+  private idAnswerTimer: ReturnType<typeof setTimeout> | null = null
   private applying = false
   private diffTimer: number | null = null
   private heartbeat: number | null = null
@@ -467,7 +521,14 @@ export class SyncSession {
     this.state.adopt(doc)
     this.shadow = JSON.stringify(doc)
     this.log = []
+    this.logChanges++
     this.peersMap.clear()
+    this.proofs.reset()
+    this.proofGen++
+    // a new open: the identity this copy used and every peer's are forgotten;
+    // the app asks whoami again for this document (consent is per open)
+    this.ids.reset()
+    this.clearIdentity()
     this.emitPeers()
     for (const tr of this.transports) tr.close()
     this.transports = [new BroadcastTransport(this.docId, (f) => this.onFrame(f))]
@@ -494,7 +555,7 @@ export class SyncSession {
     this.makeExtraTransports.push(mk)
     const tr = mk(this.docId, (f) => this.onFrame(f))
     this.transports.push(tr)
-    this.broadcast({ t: 'hello', a: this.actor, vv: this.state.vv, p: this.presence() })
+    this.sendPresence({ t: 'hello', a: this.actor, vv: this.state.vv, p: this.presence() })
     return tr
   }
 
@@ -542,6 +603,38 @@ export class SyncSession {
    * resolve from it with no relay involved at all.
    */
   private async offloadAssets() {
+    // ONE PASS AT A TIME. flush() calls this after every local edit — every
+    // 90 ms during a drag — and a pass awaits a whole upload. Without the latch,
+    // each flush that landed while a large asset's PUT was still in flight
+    // HEAD-checked it (404: not stored yet) and PUT it again, so one picture
+    // became a burst of concurrent writes to ONE object key. R2 refuses
+    // concurrent writes to a key, and the relay answered each refusal with a
+    // 500. A flush during a pass asks for one more pass when this one ends.
+    if (this.offloading) { this.offloadAgain = true; return }
+    this.offloading = true
+    try {
+      do {
+        this.offloadAgain = false
+        await this.offloadPass()
+      } while (this.offloadAgain)
+    } finally {
+      this.offloading = false
+    }
+  }
+
+  private offloading = false
+  private offloadAgain = false
+  /** Per asset key: not before `at`, after `n` failures. A failed upload used
+   *  to be retried on the very next edit, indefinitely. */
+  private offloadHold = new Map<string, { at: number; n: number }>()
+  /** the room the holds above were earned in */
+  private offloadRoom: string | null = null
+  /** How long one upload (HEAD + PUT) may take before it is aborted. Generous:
+   *  an 8 MB asset on a slow link must still finish. An instance field so a rig
+   *  can shorten it. */
+  offloadPutTimeoutMs = OFFLOAD_PUT_TIMEOUT_MS
+
+  private async offloadPass() {
     const doc = this.store.doc
     const assets = doc.assets ?? {}
     const entries = Object.entries(assets)
@@ -549,7 +642,27 @@ export class SyncSession {
       .map(([k, v]) => ({ key: k, len: (v as string).length, offloadable: dataUriToBytes(v as string) !== null }))
     const picks = assetsToOffload(entries, BLOB_INLINE_MAX, INLINE_TOTAL_MAX)
     if (!picks.size) return
-    const creds = this.blobCreds()
+    const src = this.blobSource()
+    // An upload sent before the socket finished `ready` goes out with the room
+    // token instead of the write ticket, and a ticket-latched room 403s it.
+    // Bounded: a relay that never answers must not wedge the latch above.
+    if (src?.tr.writeReady) {
+      const ready = await Promise.race([
+        src.tr.writeReady().then(() => true),
+        new Promise<boolean>((r) => setTimeout(() => r(false), OFFLOAD_READY_WAIT_MS)),
+      ])
+      if (!ready) return // the next edit tries again
+    }
+    // Credentials from the transport that became ready, not whichever one
+    // blobCreds() finds now: a transport swapped during the wait would hand
+    // over a room token that is not yet allowed to write.
+    const creds = src ? ((src.tr as { blobCreds?: () => BlobCredsT | null }).blobCreds?.() ?? null) : null
+    // A different room (rotation, rejoin) starts every asset afresh: a hold
+    // earned against the old room says nothing about the new one.
+    if (creds && creds.room !== this.offloadRoom) {
+      this.offloadHold.clear()
+      this.offloadRoom = creds.room
+    }
     for (const k of picks) {
       const parsed = dataUriToBytes(assets[k] as string)
       if (!parsed) continue // offloadable was true, but be defensive
@@ -558,15 +671,33 @@ export class SyncSession {
         continue
       }
       if (!creds) continue // no relay yet; retry on the next edit
+      const hold = this.offloadHold.get(k)
+      if (hold && Date.now() < hold.at) continue
+      // ABORTED, not merely raced: a PUT that never answers (a half-open socket
+      // after sleep or a network change) would otherwise hold the single-flight
+      // latch for the rest of the session, and a timer that only stopped
+      // waiting would free the latch with the old PUT still in flight, which is
+      // the concurrent same-key write all over again. Aborting ends the request
+      // and lands in the 'network' backoff below.
+      const ac = new AbortController()
+      const timer = setTimeout(() => ac.abort(), this.offloadPutTimeoutMs)
       const res = await putBlob(
-        { base: creds.base, room: creds.room, tok: creds.tok }, creds.rawKey, parsed.bytes,
-      )
+        { base: creds.base, room: creds.room, tok: creds.tok }, creds.rawKey, parsed.bytes, ac.signal,
+      ).finally(() => clearTimeout(timer))
       if (!res.ok) {
         // 'unsupported' = relay has no blob storage. Not an error: small assets
         // still inline, and same-origin tabs resolve from the local cache.
         if (res.reason !== 'unsupported') this.notify(`blob-${res.reason}`, k)
+        // Back off this asset: doubling from 5 s to 5 min. 'room-full' and
+        // 'too-large' are permanent for the room, so they wait the longest.
+        const n = (hold?.n ?? 0) + 1
+        const wait = res.reason === 'room-full' || res.reason === 'too-large'
+          ? OFFLOAD_HOLD_MAX_MS
+          : Math.min(OFFLOAD_HOLD_MS * 2 ** (n - 1), OFFLOAD_HOLD_MAX_MS)
+        this.offloadHold.set(k, { at: Date.now() + wait, n })
         continue
       }
+      this.offloadHold.delete(k)
       this.store.commit(() => {
         const d = this.store.doc
         ;(d.blobs ??= {})[k] = { key: res.key, mime: parsed.mime, size: parsed.bytes.length }
@@ -589,6 +720,7 @@ export class SyncSession {
     const refs = doc.blobs ?? {}
     const creds = this.blobCreds()
     for (const [k, ref] of Object.entries(refs)) {
+      if (typeof ref?.key !== 'string' || typeof ref.mime !== 'string') continue // and try the rest
       if (doc.assets?.[k]) continue // already have the bytes
       if (this.fetching.has(ref.key)) continue
       this.fetching.add(ref.key)
@@ -626,11 +758,15 @@ export class SyncSession {
    *  on rejoin, so even a correctly-assigned hook goes stale. Asking the live
    *  transport list each time cannot drift. */
   private blobCreds(): { base: string; room: string; tok: string; rawKey: Uint8Array } | null {
+    return this.blobSource()?.creds ?? null
+  }
+  /** The transport that can reach a relay, with its credentials right now. */
+  private blobSource(): { tr: Transport; creds: { base: string; room: string; tok: string; rawKey: Uint8Array } } | null {
     for (const tr of this.transports) {
       const f = (tr as { blobCreds?: () => { base: string; room: string; tok: string; rawKey: Uint8Array } | null }).blobCreds
       if (typeof f !== 'function') continue
       const c = f.call(tr)
-      if (c) return c
+      if (c) return { tr, creds: c }
     }
     return null
   }
@@ -650,13 +786,30 @@ export class SyncSession {
       return
     }
     this.shadow = JSON.stringify(this.store.doc)
+    // A slide this copy just (re)inserted gets back the elements others added
+    // to it while it was deleted here (crdt.ts restoreLimbo). They are other
+    // copies' content, already theirs everywhere else: no op, a remote-style
+    // redraw, and the shadow moves with them so no later flush sends them.
+    const reborn = ops.flatMap((o) => (o.op === 'ins' && o.kind === 'slide' ? [o.id] : []))
+    if (reborn.length) this.restoreReborn(reborn)
     // Any large asset the differ just skipped needs its bytes offloaded; the
     // resulting reference syncs on the next flush like an ordinary change.
     void this.offloadAssets()
     if (!ops.length) return
     this.log.push(...ops)
+    this.logChanges++
     this.broadcast({ t: 'ops', a: this.actor, ops })
     if (this.showCfg) this.projectToAudience(ops)
+  }
+
+  private restoreReborn(ids: string[]) {
+    const view = this.host.captureView?.()
+    let changed = false
+    // if it stopped partway, what it did restore must still reach the shadow
+    try { changed = this.state.restoreLimbo(this.store.doc, ids) } catch (err) { changed = true; console.error('[bento-sync] limbo restore failed', err) }
+    if (!changed) return
+    this.applying = true
+    try { this.afterRemoteChange(true, view) } finally { this.applying = false }
   }
 
   /**
@@ -699,19 +852,20 @@ export class SyncSession {
   // --- remote frames --------------------------------------------------------
 
   private onFrame(f: Frame) {
-    if (f.pv !== SYNC_V) return // old-protocol frame (bare-id keys) — ignore
+    if (f.pv !== SYNC_V || typeof f.a !== 'string') return // old-protocol frame (bare-id keys) — ignore
     if (f.a === this.actor) return
     switch (f.t) {
       case 'hello': {
         const newcomer = !this.peersMap.has(f.a)
-        this.touchPeer(f.a, f.p)
+        this.notePresence(f.a, f.p, f.kp, f)
         // answer so the newcomer learns us + catch them up from our log,
         // AND tell them our vv so ops they minted before connecting (which
         // nothing else would push) flow back to us — need→ops terminates
-        this.send({ t: 'p', a: this.actor, p: this.presence() })
+        this.pushPresence()
         this.send({ t: 'need', a: this.actor, vv: this.state.vv })
+        // answered like a `need`: the same request is not answered again soon
         const missing = this.state.missingFor(this.log, f.vv)
-        if (missing.length) this.send({ t: 'ops', a: this.actor, ops: missing })
+        if (missing.length && this.isNew(`${f.a} ${this.logChanges} ${JSON.stringify(f.vv)}`)) this.send({ t: 'ops', a: this.actor, ops: missing })
         // A fork's offline contributions aren't in the log — the log catch-up
         // above can't convey them. We snapshot them ONCE at our own hello, which
         // a peer that joins LATER misses; re-send to each genuinely new peer so
@@ -729,27 +883,49 @@ export class SyncSession {
         break
       case 'need': {
         const missing = this.state.missingFor(this.log, f.vv)
-        if (missing.length) this.send({ t: 'ops', a: this.actor, ops: missing })
+        if (missing.length && this.isNew(`${f.a} ${this.logChanges} ${JSON.stringify(f.vv)}`)) this.send({ t: 'ops', a: this.actor, ops: missing })
         break
       }
       case 'p':
-        this.touchPeer(f.a, f.p)
+        this.notePresence(f.a, f.p, f.kp, f)
+        break
+      case 'idq':
+        this.answerIdq(f)
         break
       case 'snap':
         this.applySnapshot(f.doc, f.state)
         break
-      case 'bye':
-        this.peersMap.delete(f.a)
-        this.emitPeers()
+      case 'bye': {
+        // behind any beat from this actor still being judged, or it would return
+        const gen = this.proofGen
+        void this.proofs.queue(f.a, () => {
+          if (gen !== this.proofGen) return
+          this.proofs.drop(f.a)
+          void this.ids.drop(f.a)
+          this.peersMap.delete(f.a)
+          this.emitPeers()
+        })
         break
+      }
     }
   }
 
+  private recent = new Map<string, number>()
+  private isNew(key: string): boolean {
+    const now = Date.now(), last = this.recent.get(key)
+    if (last !== undefined && Math.abs(now - last) < NEED_REPEAT_MS) return false
+    if (this.recent.size > 20) this.recent.clear() // a key holds a whole vv
+    this.recent.set(key, now)
+    return true
+  }
+
   applyRemote(ops: Op[]) {
+    // nothing else may be logged: every later batch and catch-up reads the log
+    ops = ops.filter(isOp)
     // make sure our own pending edits are diffed first (they pre-date the
     // remote batch locally; LWW settles the rest)
     this.flush()
-    for (const op of ops) if (!this.log.some((o) => o.a === op.a && o.s === op.s)) this.log.push(op)
+    for (const op of ops) if (!this.log.some((o) => o.a === op.a && o.s === op.s)) this.logChanges += this.log.push(op)
     this.applying = true
     // Before the document moves, not after: see captureView on the host shape.
     const view = this.host.captureView?.()
@@ -766,7 +942,7 @@ export class SyncSession {
     // (which reaches applyRemote via applyShowOps) has none and re-projects
     // nothing.
     if (this.showCfg) this.projectToAudience(ops)
-    if (this.state.gappedActors.length) {
+    if (this.state.gapKey && this.isNew(this.state.gapKey)) {
       this.send({ t: 'need', a: this.actor, vv: this.state.vv })
     }
   }
@@ -784,13 +960,19 @@ export class SyncSession {
       this.flush()
       this.applying = true
     }
-    const selChanged = this.host.clampView(view)
+    let selChanged = false
+    this.quietly(() => { selChanged = this.host.clampView(view) })
     this.shadow = JSON.stringify(store.doc)
     store.doc.modified = new Date().toISOString()
     store.setDirty(true)
-    for (const ev of this.host.changeEvents) store.emit(ev)
-    if (structure) for (const ev of this.host.structureEvents) store.emit(ev)
-    if (selChanged) store.emit('selection')
+    for (const ev of this.host.changeEvents) this.quietly(() => store.emit(ev))
+    if (structure) for (const ev of this.host.structureEvents) this.quietly(() => store.emit(ev))
+    if (selChanged) this.quietly(() => store.emit('selection'))
+  }
+
+  /** A view that throws while redrawing must not stop sync. */
+  private quietly(fn: () => void) {
+    try { fn() } catch (err) { console.error('[bento-sync] a view failed', err) }
   }
 
   // --- presence -------------------------------------------------------------
@@ -842,11 +1024,269 @@ export class SyncSession {
   }
 
   private pushPresence() {
-    this.send({ t: 'p', a: this.actor, p: this.presence() })
+    this.sendPresence({ t: 'p', a: this.actor, p: this.presence() })
+  }
+
+  /** The key this copy can prove, when it names one in presence. */
+  private proofSigner(): { pub: string; priv: string } | null {
+    const c = this.store.doc.collab
+    if (!c || c.role === 'reader') return null
+    if (c.v === 2 && c.owner && c.ownerPriv) return { pub: c.owner, priv: c.ownerPriv }
+    if (c.v === 2 && c.invite) return cachedMemberIdentity(this.store.doc.docId) ?? null
+    if (c.writerPub && c.writerPriv) return { pub: c.writerPub, priv: c.writerPriv }
+    return null
+  }
+
+  private signKey(priv: string): Promise<CryptoKey | null> {
+    let k = this.signKeys.get(priv)
+    if (!k) {
+      k = importSignKey(priv).catch(() => null)
+      this.signKeys.set(priv, k)
+    }
+    return k
+  }
+
+  /**
+   * Send a presence frame, with a key proof when this copy holds the key its
+   * presence names. Frames stay in order: one still being signed holds back
+   * the ones after it. A copy with nothing to prove sends at once, as before.
+   */
+  private sendPresence(frame: HelloFrame | PresFrame) {
+    const s = frame.p.pub ? this.proofSigner() : null
+    const room = roomIdOf(this.store.doc.collab?.room)
+    const signable = !!s && s.pub === frame.p.pub && !!room
+    const identity = !!this.idSelf && !!room
+    if (!signable && !identity && this.presPending === 0) { this.send(frame); return }
+    const gen = this.proofGen
+    this.presPending++
+    this.presQueue = this.presQueue.then(async () => {
+      let out: HelloFrame | PresFrame = frame
+      try {
+        const key = signable ? await this.signKey(s!.priv) : null
+        if (key) {
+          const t = Math.max(Date.now(), this.lastProofT + 1)
+          this.lastProofT = t
+          out = { ...frame, kp: await signProof(key, room!, this.actor, s!.pub, t) }
+        }
+      } catch { /* unsigned: still presence, just not proven */ }
+      if (identity) {
+        try { out = { ...out, ...(await this.identityFields(room!, frame.t === 'hello')) } } catch { /* no identity this beat */ }
+      }
+      if (gen === this.proofGen) this.send(out)
+    }).finally(() => { this.presPending-- })
+  }
+
+  // --- identity in presence (idproof.ts) -------------------------------------
+
+  /** How long the agent gets to sign a possession proof before a beat goes without one. */
+  static ID_SIGN_TIMEOUT_MS = 3_000
+  /** An answer to an ask is sent at most this often; asks inside it share one answer. */
+  static ID_ANSWER_COOLDOWN_MS = 5_000
+  /** A possession proof is re-signed once this old; after a refused or failed one (or a
+   *  whoami asked again), nothing new is asked for before this long. A static so rigs
+   *  can shorten it; peers' acceptance windows (idproof.ts) do not read it. */
+  static ID_REFRESH_MS = ID_PROOF_REFRESH_MS
+
+  /**
+   * Carry this person's identity in presence, for THIS open: asks `agent`
+   * whoami (the host's consent decision) and, when it answers an identity with
+   * a proof, sends the proof on the next beat and its hash on every beat after,
+   * each beat with a possession proof the agent signs ('prove'). Nothing is
+   * sent before whoami answers, nor after it answers null; `null` for the
+   * agent stops. Moving to another document clears it. Returns what whoami said.
+   */
+  async useIdentity(agent: IdentityAgent | null): Promise<PublicIdentity | null> {
+    const gen = ++this.idGen
+    this.clearIdentity(false)
+    if (!agent) { this.pushPresence(); return null }
+    let me: PublicIdentity | null = null
+    try { me = await agent.whoami() } catch { me = null }
+    if (gen !== this.idGen) return me
+    const hash = me && typeof me.devicePub === 'string' && me.proof ? await proofHash(me.proof) : null
+    if (gen !== this.idGen) return me
+    if (me && hash) {
+      this.idSelf = { agent, pub: me.devicePub, proof: me.proof!, hash, account: me.accountPub }
+      this.idSendFull = true
+    }
+    this.pushPresence()
+    return me
+  }
+
+  private clearIdentity(bump = true) {
+    if (bump) this.idGen++
+    this.idSelf = null
+    this.idIk = null
+    this.idRetryAt = 0
+    this.idSendFull = false
+    if (this.idAnswerTimer) { clearTimeout(this.idAnswerTimer); this.idAnswerTimer = null }
+  }
+
+  /** The identity fields for one outgoing frame: none when there is no identity or no fresh possession proof. */
+  private async identityFields(room: string, hello: boolean): Promise<IdFrameFields> {
+    let me = this.idSelf
+    if (!me) return {}
+    let gen = this.idGen
+    let ik = this.idIk
+    const now = Date.now()
+    if (!ik || ik.room !== room || ik.hash !== me.hash || now - ik.t > SyncSession.ID_REFRESH_MS) {
+      if (now < this.idRetryAt) return {}
+      let got = await this.signIdKey(me, room)
+      if (gen !== this.idGen) return {}
+      if (got === 'rekey') {
+        // "Confirm it's you": the agent wants a re-authentication ('reauth'), or has
+        // had one and now signs with a NEW device key. Ask whoami again (at most once
+        // per window) and carry what it answers; the cached key is never just swapped.
+        this.idIk = null
+        this.idRetryAt = Date.now() + SyncSession.ID_REFRESH_MS
+        const next = await this.reidentify(me, gen)
+        if (!next) return {}
+        me = next
+        gen = this.idGen
+        got = await this.signIdKey(me, room)
+        if (gen !== this.idGen) return {}
+        // the new key must sign for itself; anything else waits for the next window
+        if (got === 'rekey') got = null
+      }
+      if (!got) { this.idIk = null; this.idRetryAt = Date.now() + SyncSession.ID_REFRESH_MS; return {} }
+      ik = got
+      this.idIk = ik
+    }
+    const out: IdFrameFields = { idk: me.pub, idh: me.hash, ik: { t: ik.t, g: ik.g } }
+    if (hello || this.idSendFull) { out.idp = me.proof; this.idSendFull = false }
+    return out
+  }
+
+  /**
+   * whoami again, after a sign said the device key changed or must. An identity
+   * whose key or proof differs becomes this open's identity (its proof goes out on
+   * the next beat, and peers verify it as they would any: a beat proves the new key
+   * only with a possession proof signed by it). The same key and proof: nothing
+   * changes. null, or no proof: consent is withdrawn, as at useIdentity. ANOTHER
+   * ACCOUNT is withdrawn too, never switched to: the person consented to use the
+   * identity whoami named first (an agent answers whoever is signed in now, and
+   * another tab may have signed someone else in).
+   */
+  private async reidentify(me: NonNullable<SyncSession['idSelf']>, gen: number): Promise<SyncSession['idSelf']> {
+    let who: PublicIdentity | null = null
+    try { who = await me.agent.whoami() } catch { who = null }
+    const hash = who && typeof who.devicePub === 'string' && who.proof ? await proofHash(who.proof) : null
+    // ONE check, after both awaits: a withdrawal (or a fresh useIdentity) during the
+    // re-asked whoami OR the hash lands here. Nothing changes state between the two
+    // awaits, so a second check between them could never decide anything.
+    if (gen !== this.idGen || this.idSelf !== me) return null
+    // an answer naming no account cannot be the consented one (undefined === undefined must not pass)
+    if (!who || !hash || typeof who.accountPub !== 'string' || who.accountPub !== me.account) { this.clearIdentity(); return null }
+    if (who.devicePub === me.pub && hash === me.hash) return null
+    this.idGen++
+    this.idSelf = { agent: me.agent, pub: who.devicePub, proof: who.proof!, hash, account: me.account }
+    this.idIk = null
+    this.idSendFull = true
+    return this.idSelf
+  }
+
+  private lastIdT = 0
+  /** The agent's possession proof for `me` in `room`; null (refused, or no answer in
+   *  time); or 'rekey' when it refused for re-authentication or signed with another key. */
+  private async signIdKey(me: NonNullable<SyncSession['idSelf']>, room: string): Promise<SyncSession['idIk'] | 'rekey'> {
+    const t = Math.max(Date.now(), this.lastIdT + 1)
+    this.lastIdT = t
+    const text = idProveText(await idNonce(room, this.actor, me.pub, me.hash, t), room)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const res = await Promise.race([
+      Promise.resolve().then(() => me.agent.sign('prove', text)).catch(() => null),
+      new Promise<null>((r) => { timer = setTimeout(() => r(null), SyncSession.ID_SIGN_TIMEOUT_MS) }),
+    ]).finally(() => clearTimeout(timer))
+    if (res && res.ok === false && res.reason === 'reauth') return 'rekey'
+    if (res && res.ok === true && typeof res.pub === 'string' && res.pub !== me.pub) return 'rekey'
+    // the key that signed must be the one the proof certifies
+    if (!res || res.ok !== true || res.pub !== me.pub || typeof res.sig !== 'string') return null
+    return { t, g: res.sig, room, hash: me.hash }
+  }
+
+  /** A peer asked for our proof: one answer per cooldown, carrying it on a beat. */
+  private answerIdq(f: IdqFrame) {
+    const me = this.idSelf
+    if (!me || f.to !== this.actor || f.h !== me.hash) return
+    if (this.idAnswerTimer) return // an answer is already due
+    const wait = this.idLastAnswer + SyncSession.ID_ANSWER_COOLDOWN_MS - Date.now()
+    const answer = () => {
+      this.idAnswerTimer = null
+      if (this.idSelf !== me) return
+      this.idLastAnswer = Date.now()
+      this.idSendFull = true
+      this.pushPresence()
+    }
+    if (wait <= 0) answer()
+    else this.idAnswerTimer = setTimeout(answer, wait)
+  }
+
+  /**
+   * The bento/id identity `actor` has PROVEN in this session (A4): its latest
+   * beat proved possession of the key it names, for this room, this actor and
+   * this proof, and the proof whose own hash it named is held. Null otherwise,
+   * and always null for an actor that is not present. A proof is public, so
+   * anyone can copy one: only this answer may be resolved.
+   */
+  peerIdentity(actor: string): { pub: string; proof: IdentityProof } | null {
+    return this.peersMap.has(actor) ? this.ids.peer(actor) : null
+  }
+
+  /** Has `actor` proven, in this session, that it holds the identity key `pub`? */
+  identityProven(actor: string, pub: string): boolean {
+    return this.peersMap.has(actor) && this.ids.proven(actor, pub)
+  }
+
+  /**
+   * Ask `agent` who `actor` is: 'unproven', without asking, unless
+   * peerIdentity has an answer; otherwise the agent's answer to
+   * resolve({pub, proof}), null on any failure. Never throws.
+   */
+  async resolvePeer(actor: string, agent: IdentityAgent): Promise<ResolvedIdentity | null | 'unproven'> {
+    const id = this.peerIdentity(actor)
+    if (!id) return 'unproven'
+    try { return (await agent.resolve({ pub: id.pub, proof: id.proof })) ?? null } catch { return null }
+  }
+
+  /** An incoming beat: judged for its key proof, then recorded, in arrival order. */
+  private notePresence(actor: string, p: PresenceInfo, kp: unknown, f: IdFrameFields) {
+    if (!p || typeof p !== 'object') return
+    const gen = this.proofGen
+    const room = roomIdOf(this.store.doc.collab?.room)
+    void this.proofs.accept(actor, room, p.pub, kp, () => {
+      if (gen === this.proofGen) this.touchPeer(actor, p)
+    })
+    const { idk, idh, ik, idp } = f
+    void this.ids.accept(actor, room, { idk, idh, ik, idp }, (changed, ask) => {
+      if (gen !== this.proofGen) return
+      if (ask) this.send({ t: 'idq', a: this.actor, to: actor, h: ask })
+      if (changed) this.emitPeers()
+    })
+  }
+
+  /**
+   * Has `actor` proven, in this session, that it holds the key `pub`? True only
+   * while that actor is present, its latest beat named `pub` with a valid, fresh
+   * key proof, and no revocation of `pub` has been seen. The presence `pub` and
+   * `role` fields alone never make this true.
+   */
+  keyProven(actor: string, pub: string): boolean {
+    return this.peersMap.has(actor) && this.proofs.proven(actor, pub)
+  }
+
+  /** A revocation of `pub` was seen (the relay's note, or this copy's own). */
+  noteRevoked(pub: string) {
+    this.proofs.revoke(pub)
+    this.emitPeers()
   }
 
   private touchPeer(actor: string, p: PresenceInfo) {
-    this.peersMap.set(actor, { ...p, actor, at: Date.now() })
+    // a key proof belongs on the frame, never in the peer record an app reads
+    const { kp: _kp, idk: _k, idh: _h, ik: _i, idp: _p, ...rest } = p as PresenceInfo & { kp?: unknown; idk?: unknown; idh?: unknown; ik?: unknown; idp?: unknown }
+    // the views read these as they are: one wrong-typed field must not make them throw
+    const { name, color, slide, sel, editing, pub, role } = rest
+    const str = <T>(x: T) => (typeof x === 'string' ? x : undefined)
+    this.peersMap.set(actor, { ...rest, name: str(name) ?? '', color: str(color) ?? '', slide: str(slide) ?? '',
+      sel: Array.isArray(sel) ? sel : [], editing: str(editing), pub: str(pub), role: str(role), actor, at: Date.now() })
     this.emitPeers()
   }
 
@@ -856,6 +1296,8 @@ export class SyncSession {
     for (const [a, p] of this.peersMap) {
       if (p.at < cut) {
         this.peersMap.delete(a)
+        this.proofs.drop(a)
+        void this.ids.drop(a)
         changed = true
       }
     }
@@ -872,7 +1314,7 @@ export class SyncSession {
   }
 
   private emitPeers() {
-    this.peerListeners.forEach((fn) => fn())
+    this.peerListeners.forEach((fn) => this.quietly(fn))
   }
 
   // --- relay refusals -------------------------------------------------------
@@ -975,11 +1417,16 @@ export class SyncSession {
     this.noticeListeners.forEach((fn) => fn(n))
   }
 
+  /** when each kind of kept-edit refusal was last told (see refused) */
+  private lastKeptNotice = new Map<RefusalCode, number>()
+
   /**
-   * A transport reports that the relay refused a frame. For the PERMANENT
-   * codes the named ops can never be delivered, so they leave the resend log.
+   * A transport reports that the relay refused a frame. Only 'too-large' is
+   * permanent: the named ops can never be delivered, so they leave the resend
+   * log. 'room-full' and 'storage-failed' are not the edit's fault: those ops
+   * stay in the log, and the next reconnect sends them again.
    *
-   * Why dropping is the right call, and why it is narrow: `missingFor` answers
+   * Why dropping a too-large edit is the right call, and why it is narrow: `missingFor` answers
    * every peer `need` (and `onRelayReady`) out of `log`, so an op the relay
    * will always refuse would be re-offered, re-sent, re-refused — forever.
    * That loop is the bug this exists to break. The price is real and cannot be
@@ -991,13 +1438,24 @@ export class SyncSession {
    */
   refused(code: RefusalCode, ops: Op[] | null, opts?: { snapshot?: boolean }) {
     const doomed = ops ?? []
-    if (doomed.length) {
+    // Only size is the edit's own fault. A full room or failed storage is not: the
+    // edits stay in the log, and the next reconnect sends them.
+    if (doomed.length && code === 'too-large') {
       const keys = new Set(doomed.map((o) => `${o.a}:${o.s}`))
       this.log = this.log.filter((o) => !keys.has(`${o.a}:${o.s}`))
+      this.logChanges++
+    }
+    // A kept edit is sent again at the next reconnect, and every refusal of it
+    // would say the same thing again: one notice a minute for each code.
+    if (code !== 'too-large') {
+      const now = Date.now(), last = this.lastKeptNotice.get(code)
+      if (last !== undefined && Math.abs(now - last) < KEPT_NOTICE_MS) return
+      this.lastKeptNotice.set(code, now)
     }
     this.emitNotice({
       code,
-      permanent: code !== 'rate-limited',
+      // only a change too large on its own is gone for good; the others stay in the log
+      permanent: code === 'too-large',
       ops: doomed.length,
       ...(this.host.carriesMedia(doomed) ? { media: true } : {}),
       ...(opts?.snapshot ? { snapshot: true } : {}),
@@ -1101,7 +1559,7 @@ export class SyncSession {
 
   /** re-announce (an online transport reconnected) */
   hello() {
-    this.broadcast({ t: 'hello', a: this.actor, vv: this.state.vv, p: this.presence() })
+    this.sendPresence({ t: 'hello', a: this.actor, vv: this.state.vv, p: this.presence() })
     if (this.forkPending) {
       // rejoining offline fork: our contributions live in doc values +
       // restored registers, not ops — a state snapshot is how they travel
@@ -1132,7 +1590,7 @@ export class SyncSession {
   stampInto(doc: SyncDoc) {
     if (!doc.collab || doc.collab.on === false) return
     this.flush()
-    doc.collab.sync = JSON.parse(JSON.stringify(this.state.toJSON()))
+    doc.collab.sync = copy(this.state.toJSON())
   }
 
   // --- plumbing -------------------------------------------------------------

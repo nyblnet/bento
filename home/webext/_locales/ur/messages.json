@@ -847,5 +847,167 @@
   },
   "saTaken": {
     "message": "“$1” پہلے سے موجود ہے۔ کوئی دوسرا نام منتخب کریں۔"
+  },
+  "setIdTitle": {
+    "message": "Bento ID"
+  },
+  "setIdSub": {
+    "message": "شیئرنگ اور لائیو دستاویزات کے لیے آپ کی شناخت۔ یہ اسی براؤزر میں رہتی ہے؛ سیٹ اپ ایک پاس کی اور ایک ریکوری کوڈ بناتا ہے تاکہ آپ اسے واپس لے سکیں۔"
+  },
+  "setIdNone": {
+    "message": "اس براؤزر میں ابھی کوئی Bento ID نہیں۔"
+  },
+  "setIdCreate": {
+    "message": "Bento ID بنائیں…"
+  },
+  "setIdLocal": {
+    "message": "آپ کی Bento ID اس براؤزر میں سیٹ ہو گئی۔ اگلا قدم اپنی ای میل کی تصدیق ہے۔"
+  },
+  "idSetupTitle": {
+    "message": "Bento ID بنائیں"
+  },
+  "idSetupLead": {
+    "message": "آپ کی Bento ID سے وہ لوگ جن کے ساتھ آپ شیئر کرتے ہیں جان لیتے ہیں کہ یہ آپ ہی ہیں۔ سیٹ اپ ایک پاس کی اور ایک ریکوری کوڈ بناتا ہے تاکہ آپ اسے کسی اور آلے پر واپس لے سکیں۔"
+  },
+  "idSetupLight": {
+    "message": "براؤزر ایکسٹینشن میں آپ کی کلیدیں اسی براؤزر پروفائل میں رکھی جاتی ہیں۔ ایکسٹینشن ہٹانے سے وہ مٹ جاتی ہیں، اس لیے اپنی پاس کی اور ریکوری کوڈ سنبھال کر رکھیں۔"
+  },
+  "idSetupLabel": {
+    "message": "اس براؤزر کا نام"
+  },
+  "idSetupLabelDefault": {
+    "message": "Chrome"
+  },
+  "idSetupGo": {
+    "message": "پاس کی سیٹ اپ کریں"
+  },
+  "idWorking": {
+    "message": "آپ کی پاس کی کا انتظار…"
+  },
+  "idDeriving": {
+    "message": "آپ کا ریکوری کوڈ بن رہا ہے ($1 از 2)…"
+  },
+  "idCodeTitle": {
+    "message": "آپ کا ریکوری کوڈ"
+  },
+  "idCodeLead": {
+    "message": "اسے لکھ لیں یا پرنٹ کریں اور کسی محفوظ جگہ رکھیں۔ یہ صرف اسی بار دکھایا جاتا ہے، اور پاس کی کھو جانے پر یہی واپسی کا راستہ ہے۔"
+  },
+  "idCodeConfirm": {
+    "message": "تصدیق کے لیے کوڈ ٹائپ کریں کہ یہ آپ کے پاس ہے"
+  },
+  "idCodePrint": {
+    "message": "پرنٹ"
+  },
+  "idCodeSaved": {
+    "message": "میں نے محفوظ کر لیا"
+  },
+  "idCodeMismatch": {
+    "message": "یہ اوپر دکھایا گیا کوڈ نہیں۔ جانچ کر دوبارہ کوشش کریں۔"
+  },
+  "idCodeTypo": {
+    "message": "کوڈ میں ٹائپنگ کی غلطی ہے: کوئی حرف غلط ہے یا غائب ہے۔"
+  },
+  "idNoPrf": {
+    "message": "آپ کی پاس کی دوسرے آلات پر Bento ID نہیں کھول سکتی، اس لیے یہ ریکوری کوڈ ہی واپسی کا واحد راستہ ہے۔"
+  },
+  "idNoCode": {
+    "message": "یہ آلہ ریکوری کوڈ نہیں بنا سکتا، اس لیے آپ کی پاس کی ہی واپسی کا واحد راستہ ہے: اگر یہ کھو گئی تو یہ Bento ID بھی کھو جائے گی۔ آپ بعد میں کسی اور آلے پر ریکوری کوڈ بنا سکتے ہیں۔"
+  },
+  "idDoneTitle": {
+    "message": "آپ کی Bento ID سیٹ ہو گئی"
+  },
+  "idDoneLead": {
+    "message": "یہ اس براؤزر میں تیار ہے۔ اگلا قدم اپنے ای میل پتے کی تصدیق ہے۔"
+  },
+  "idDone": {
+    "message": "ہو گیا"
+  },
+  "idErrCancelled": {
+    "message": "پاس کی کی درخواست منسوخ ہو گئی یا وقت ختم ہو گیا۔ اس ونڈو کو سامنے رکھیں اور دوبارہ کوشش کریں۔"
+  },
+  "idErrPermission": {
+    "message": "آپ کی پاس کی کو bento.page تک رسائی درکار ہے۔ جب Chrome پوچھے تو اجازت دیں، پھر دوبارہ کوشش کریں۔"
+  },
+  "idErrFailed": {
+    "message": "کچھ غلط ہو گیا اور کچھ محفوظ نہیں ہوا۔ دوبارہ کوشش کریں۔"
+  },
+  "idErrNoWayBack": {
+    "message": "کچھ سیٹ اپ نہیں ہوا: آپ کی پاس کی Bento ID نہیں کھول سکتی اور یہ آلہ ریکوری کوڈ نہیں بنا سکتا، اس لیے واپسی کا کوئی راستہ نہ رہتا۔"
+  },
+  "setIdServe": {
+    "message": "Bento ID کے ساتھ کھولیں (پیش نظارہ)",
+    "description": "Library settings, Bento ID section: checkbox, off by default; turns on the preview of opening documents with a Bento ID."
+  },
+  "setIdServeNote": {
+    "message": "دستاویز کے مینو میں “Bento ID کے ساتھ کھولیں” شامل کرتا ہے: دستاویز ایک محفوظ صفحے میں کھلتی ہے جو آپ کی Bento ID استعمال کر سکتا ہے۔ فائل پر ڈبل کلک کرنے پر کوئی فرق نہیں پڑتا۔",
+    "description": "Library settings: note under that checkbox."
+  },
+  "menuOpenWithId": {
+    "message": "Bento ID کے ساتھ کھولیں",
+    "description": "Library: an item in a document card's menu (only when the preview is on)."
+  },
+  "twMismatchTitle": {
+    "message": "bento/home کوئی Bento ریلیز پیش نہیں کر رہا"
+  },
+  "twMismatchBody": {
+    "message": "home.bento.page نے اس براؤزر کو جو کوڈ بھیجا وہ Bento کی دستخط شدہ کسی بھی ریلیز سے میل نہیں کھاتا۔ وہ ٹیب بند کریں اور وہاں دستاویزات نہ کھولیں۔ تفصیلات کے لیے کلک کریں۔"
+  },
+  "twOldTitle": {
+    "message": "bento/home ایک پرانی ریلیز پیش کر رہا ہے"
+  },
+  "twOldBody": {
+    "message": "home.bento.page نے اس براؤزر کو جو کوڈ بھیجا وہ اصلی Bento ریلیز ہے، مگر سب سے نئی نہیں۔"
+  },
+  "twListTitle": {
+    "message": "bento/home کی ریلیز فہرست اصلی نہیں ہے"
+  },
+  "twListBody": {
+    "message": "bento.page نے ایسی ریلیز فہرست بھیجی جس پر Bento کے دستخط نہیں ہیں، اس لیے home.bento.page کی جانچ نہیں ہو سکتی۔ تفصیلات کے لیے کلک کریں۔"
+  },
+  "twBadgeTitle": {
+    "message": "bento/home کسی دستخط شدہ ریلیز سے میل نہیں کھایا"
+  },
+  "twPageTitle": {
+    "message": "bento/home کوڈ کی جانچ"
+  },
+  "twPageLead": {
+    "message": "یہ ایکسٹینشن home.bento.page کی جانب سے آپ کے براؤزر کو بھیجے گئے کوڈ کا موازنہ اُن ریلیزوں سے کرتی ہے جن پر Bento اپنی آف لائن ریلیز کلید سے دستخط کرتا ہے۔ یہ صرف اطلاع دیتی ہے: اس نے کچھ بھی تبدیل یا بلاک نہیں کیا۔"
+  },
+  "twPageDo": {
+    "message": "bento/home کا ٹیب بند کریں، اور جب تک اس کی وضاحت نہ ہو جائے وہاں دستاویزات نہ کھولیں، نہ ترمیم کریں اور نہ محفوظ کریں۔ یہ جانچ آپ کی ڈسک کی فائلیں تبدیل نہیں کرتی۔"
+  },
+  "twPageReport": {
+    "message": "براہ کرم نیچے دی گئی تفصیلات کے ساتھ اس کی نجی طور پر اطلاع دیں:"
+  },
+  "twPageReportLink": {
+    "message": "Bento کو اطلاع دیں"
+  },
+  "twPageCopy": {
+    "message": "تفصیلات کاپی کریں"
+  },
+  "twPageCopied": {
+    "message": "کاپی ہو گیا"
+  },
+  "twPageRecent": {
+    "message": "حالیہ جانچیں"
+  },
+  "twPageNone": {
+    "message": "ابھی تک کوئی جانچ ریکارڈ نہیں ہوئی۔"
+  },
+  "twPageNotFound": {
+    "message": "وہ جانچ ریکارڈ میں نہیں ہے۔"
+  },
+  "twPageListNone": {
+    "message": "ابھی کوئی دستخط شدہ ریلیز فہرست نہیں: home.bento.page کی کبھی جانچ نہیں ہوئی۔"
+  },
+  "twPageListHeld": {
+    "message": "ریلیز فہرست #$1 سے جانچ ہو رہی ہے، جو $2 کو حاصل کی گئی۔"
+  },
+  "twNeverTitle": {
+    "message": "bento/home کی جانچ نہیں ہوئی"
+  },
+  "twNeverBody": {
+    "message": "یہ ایکسٹینشن 3 دن سے Bento کی دستخط شدہ ریلیز فہرست حاصل نہیں کر سکی، اس لیے home.bento.page کے بھیجے گئے کوڈ کی جانچ نہیں ہوئی۔"
   }
 }

@@ -847,5 +847,167 @@
   },
   "saTaken": {
     "message": "Mayroon nang “$1”. Pumili ng ibang pangalan."
+  },
+  "setIdTitle": {
+    "message": "Bento ID"
+  },
+  "setIdSub": {
+    "message": "Ang iyong pagkakakilanlan para sa pagbabahagi at mga live na dokumento. Nasa browser na ito ito; gumagawa ang setup ng passkey at recovery code para mabawi mo ito."
+  },
+  "setIdNone": {
+    "message": "Wala pang Bento ID sa browser na ito."
+  },
+  "setIdCreate": {
+    "message": "Gumawa ng Bento ID…"
+  },
+  "setIdLocal": {
+    "message": "Naka-set up na ang iyong Bento ID sa browser na ito. Susunod, i-verify ang iyong email."
+  },
+  "idSetupTitle": {
+    "message": "Gumawa ng Bento ID"
+  },
+  "idSetupLead": {
+    "message": "Sa iyong Bento ID, nalalaman ng mga kabahagi mo na ikaw talaga iyon. Gumagawa ang setup ng passkey at recovery code para mabawi mo ito sa ibang device."
+  },
+  "idSetupLight": {
+    "message": "Sa browser extension, nakatago ang iyong mga key sa profile ng browser na ito. Kapag inalis ang extension, mabubura ang mga ito, kaya ingatan ang iyong passkey at recovery code."
+  },
+  "idSetupLabel": {
+    "message": "Pangalan ng browser na ito"
+  },
+  "idSetupLabelDefault": {
+    "message": "Chrome"
+  },
+  "idSetupGo": {
+    "message": "Mag-set up ng passkey"
+  },
+  "idWorking": {
+    "message": "Hinihintay ang iyong passkey…"
+  },
+  "idDeriving": {
+    "message": "Ginagawa ang iyong recovery code ($1 sa 2)…"
+  },
+  "idCodeTitle": {
+    "message": "Ang iyong recovery code"
+  },
+  "idCodeLead": {
+    "message": "Isulat o i-print ito at itago sa ligtas na lugar. Ngayon lang ito ipapakita, at ito ang daan mo pabalik kung mawala ang iyong passkey."
+  },
+  "idCodeConfirm": {
+    "message": "I-type ang code para kumpirmahing naitago mo ito"
+  },
+  "idCodePrint": {
+    "message": "I-print"
+  },
+  "idCodeSaved": {
+    "message": "Naitago ko na"
+  },
+  "idCodeMismatch": {
+    "message": "Hindi iyan ang code na ipinakita sa itaas. Suriin at subukang muli."
+  },
+  "idCodeTypo": {
+    "message": "May mali sa pag-type ang code: may maling karakter o may kulang."
+  },
+  "idNoPrf": {
+    "message": "Hindi kayang i-unlock ng iyong passkey ang Bento ID sa ibang device, kaya ang recovery code na ito ang tanging daan pabalik."
+  },
+  "idNoCode": {
+    "message": "Hindi makagawa ng recovery code ang device na ito, kaya ang iyong passkey ang tanging daan pabalik: kapag nawala ito, mawawala rin ang Bento ID na ito. Puwede kang gumawa ng recovery code mamaya sa ibang device."
+  },
+  "idDoneTitle": {
+    "message": "Naka-set up na ang iyong Bento ID"
+  },
+  "idDoneLead": {
+    "message": "Handa na ito sa browser na ito. Susunod, i-verify ang iyong email address."
+  },
+  "idDone": {
+    "message": "Tapos na"
+  },
+  "idErrCancelled": {
+    "message": "Nakansela o nag-time out ang kahilingan sa passkey. Panatilihing nasa harap ang window na ito at subukang muli."
+  },
+  "idErrPermission": {
+    "message": "Kailangan ng iyong passkey ng access sa bento.page. Payagan ito kapag nagtanong ang Chrome, saka subukang muli."
+  },
+  "idErrFailed": {
+    "message": "May nagkaproblema at walang nai-save. Subukang muli."
+  },
+  "idErrNoWayBack": {
+    "message": "Walang na-set up: hindi kayang i-unlock ng iyong passkey ang Bento ID at hindi makagawa ng recovery code ang device na ito, kaya walang magiging daan pabalik."
+  },
+  "setIdServe": {
+    "message": "Buksan gamit ang Bento ID (preview)",
+    "description": "Library settings, Bento ID section: checkbox, off by default; turns on the preview of opening documents with a Bento ID."
+  },
+  "setIdServeNote": {
+    "message": "Nagdadagdag ng “Buksan gamit ang Bento ID” sa menu ng dokumento: bubukas ang dokumento sa isang protektadong page na puwedeng gumamit ng iyong Bento ID. Hindi naaapektuhan ang pag-double-click sa file.",
+    "description": "Library settings: note under that checkbox."
+  },
+  "menuOpenWithId": {
+    "message": "Buksan gamit ang Bento ID",
+    "description": "Library: an item in a document card's menu (only when the preview is on)."
+  },
+  "twMismatchTitle": {
+    "message": "Hindi naghahatid ang bento/home ng release ng Bento"
+  },
+  "twMismatchBody": {
+    "message": "Ang code na ipinadala ng home.bento.page sa browser na ito ay hindi tumutugma sa anumang release na pinirmahan ng Bento. Isara ang tab na iyon at huwag magbukas ng mga dokumento roon. I-click para sa mga detalye."
+  },
+  "twOldTitle": {
+    "message": "Naghahatid ang bento/home ng mas lumang release"
+  },
+  "twOldBody": {
+    "message": "Ang code na ipinadala ng home.bento.page sa browser na ito ay tunay na release ng Bento, pero hindi ang pinakabago."
+  },
+  "twListTitle": {
+    "message": "Hindi tunay ang listahan ng release ng bento/home"
+  },
+  "twListBody": {
+    "message": "Nagpadala ang bento.page ng listahan ng release na hindi pinirmahan ng Bento, kaya hindi masusuri ang home.bento.page. I-click para sa mga detalye."
+  },
+  "twBadgeTitle": {
+    "message": "Hindi tumugma ang bento/home sa isang pinirmahang release"
+  },
+  "twPageTitle": {
+    "message": "Pagsusuri ng code ng bento/home"
+  },
+  "twPageLead": {
+    "message": "Inihahambing ng extension na ito ang code na ipinapadala ng home.bento.page sa iyong browser sa mga release na pinipirmahan ng Bento gamit ang offline na release key nito. Nag-uulat lang ito: wala itong binago o hinarangan."
+  },
+  "twPageDo": {
+    "message": "Isara ang tab ng bento/home, at huwag magbukas, mag-edit o mag-save ng mga dokumento roon hangga't hindi ito naipapaliwanag. Hindi binabago ng pagsusuri ang mga file sa iyong disk."
+  },
+  "twPageReport": {
+    "message": "Pakiulat ito nang pribado, kasama ang mga detalye sa ibaba:"
+  },
+  "twPageReportLink": {
+    "message": "Iulat sa Bento"
+  },
+  "twPageCopy": {
+    "message": "Kopyahin ang mga detalye"
+  },
+  "twPageCopied": {
+    "message": "Nakopya na"
+  },
+  "twPageRecent": {
+    "message": "Mga kamakailang pagsusuri"
+  },
+  "twPageNone": {
+    "message": "Wala pang naitalang pagsusuri."
+  },
+  "twPageNotFound": {
+    "message": "Wala sa talaan ang pagsusuring iyon."
+  },
+  "twPageListNone": {
+    "message": "Wala pang pinirmahang listahan ng release: hindi pa kailanman nasuri ang home.bento.page."
+  },
+  "twPageListHeld": {
+    "message": "Sinusuri gamit ang listahan ng release #$1, kinuha noong $2."
+  },
+  "twNeverTitle": {
+    "message": "Hindi pa nasusuri ang bento/home"
+  },
+  "twNeverBody": {
+    "message": "Hindi makuha ng extension na ito ang pinirmahang listahan ng release ng Bento sa loob ng 3 araw, kaya hindi pa nasusuri ang code na ipinapadala ng home.bento.page."
   }
 }

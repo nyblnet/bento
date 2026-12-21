@@ -1,0 +1,24 @@
+{
+  "app": "bento-oracle",
+  "v": 1,
+  "releases": [
+    {
+      "version": "1.0.0",
+      "sha256": "58ff356be9b5d887cd689533b834976dd67de92d1afad281f5dcb11df36528dc",
+      "at": "2026-10-21T00:00:00.000Z",
+      "pins": {
+        "v": 1,
+        "blocks": {
+          "bento-rt": "89e0c5df6f7582ecdb6bc0afe889ee737e75d3c2c6c2fef9e71f2bc9d04a382e",
+          "bento-rt-css": "b5f92bde69f3b5ce4b30d75e962f29a12d13eb551394bcd1bbd25d264014c457",
+          "loader": "6d7862442d9d0189adf8c398c604aceffc77c011267b9921d5ff97eb99eca13a",
+          "remover": "dc38ca1c6ccb05156750d79f2d70018b25586558c7860d71f41ae8aa491556c8"
+        },
+        "scriptSrc": [
+          "sha256-bXhiRC2dAYmt+MOYxgSs7/x3wBEme5kh1f+X65nsoTo=",
+          "sha256-3DjKHGzLBRVnUNefLXABiyVYZVjHhg1x9BroqkkVVsg="
+        ]
+      }
+    }
+  ]
+}

@@ -91,7 +91,7 @@ runtime (the shipped shell is DEFLATE-compressed, see the v0.7.0 note above; the
 |---|---|---|---|
 | 1 | Head chrome | 0.7 KB | doctype, metas, favicon, title |
 | 2 | NOTICE comment | 2 KB | bundled-library license notices |
-| 3 | **`#bento-doc` data block** | **0 → *n* MB** | **the document** — JSON, `<` escaped; assets are data URIs, so image-heavy decks dominate the file |
+| 3 | **`#bento-doc` data block** | **0 → *n* MB** | **the document** — JSON, `<` escaped; assets are data URIs, so image-heavy decks dominate the file — written LAST, on their own line (`docText`), so a reader can stop before them |
 | 4 | Runtime JS | ~560 KB | app (~120 KB) + Reveal.js + Moveable/Selecto family + charts-lite (in-house SVG charts, replaced ECharts in v0.7.0) |
 | 5 | Runtime CSS | 62 KB | editor + present + print styles |
 | 6 | Splash CSS + body mounts | 2 KB | splash `<style>`/`<div>`, `#app` mount |
@@ -151,7 +151,7 @@ sequenceDiagram
     Note over Browser: editor mounts, DOM mutates freely —<br/>the pristine clone still holds the original bytes
 
     Browser->>Save: ⌘S / Save button
-    Save->>Save: clone pristine → swap #bento-doc content<br/>with JSON.stringify(doc), "<" → "\u003c"
+    Save->>Save: clone pristine → swap #bento-doc content<br/>with docText(doc), "<" → "\u003c"
     Save->>Save: sync <title> · sanity-check script-close count
     alt File System Access API (Chromium)
         Save->>Disk: rewrite the SAME file in place (persistent handle)
@@ -196,11 +196,14 @@ BentoDoc
    └─ elements: SlideElement[]     ← array order = paint order (z)
       ├─ common: id · x y w h · rotation · opacity
       │          fx? · link? · group? · groupId? · showOnHover? · role?
+      │          parentId? · sizing? · locked? · hidden? · alt? · component? · themeRefs?
       ├─ text:  html (sanitized inline: b/i/u/s/code/br/span…) · placeholder? · fontSize · fontFamily
       │         fontWeight · color · align · valign · lineHeight · letterSpacing?
       ├─ shape: shape (rect|ellipse|triangle|arrow|line|path) · fill · fillGradient?
       │         stroke · strokeWidth · strokeStyle? (solid|dashed|dotted) · radius
       │         lineStart?/lineEnd? (none|arrow|dot|bar) · d?/pathBox? (path kind)
+      │         layout? (frame) · fills?/strokes? (stacks) · bool? · radii? · strokeAlign?
+      │         strokeDashes? · flipX?/flipY?
       ├─ image: src ("asset:key" or data URI) · fit · radius
       ├─ svg:   asset?/markup? · css? (scoped per element at render)
       ├─ chart: preset? · option · source? ← ECharts-SHAPED pure-JSON option
@@ -249,7 +252,7 @@ flowchart TB
     ANIM["anim.ts<br/>in-house tween engine"]
     CHARTS["charts.ts<br/>in-house engine: SVG snapshots + live mounts"]
     PRESENT["present.ts<br/>Reveal overlay · morph · fx · states · hover"]
-    ED["editor/*<br/>editor · canvas (Moveable/Selecto) · panels<br/>patheditor · markdown"]
+    ED["editor/*<br/>editor · canvas (Moveable/Selecto) · panels · inspector/*<br/>patheditor · markdown"]
 
     MAIN --> SAVE & STORE & ED
     ED --> STORE & RENDER
@@ -264,7 +267,7 @@ everywhere, which is what keeps WYSIWYG honest:
 
 | Surface | Host | Charts | Notes |
 |---|---|---|---|
-| Editor canvas | `.ed-stage-scale` (CSS-scaled) | static SVG snapshot | Moveable control box mounts *inside* the scale wrapper (see CLAUDE.md gotcha #1) |
+| Editor canvas | `.ed-stage-scale` (CSS-scaled) | static SVG snapshot | Moveable control box mounts *inside* the scale wrapper (see slides/CLAUDE.md hard-won detail 1) |
 | Sidebar thumbnails | per-slide mini surface | snapshot | `svg` elements collapse to `<img>` for cheapness |
 | Present | Reveal.js sections | **live instance** (tooltips, dataZoom) | fx/morph/states run here only |
 | PDF export | `#bento-print`, `@page` 1600×900 | snapshot | state slides excluded |

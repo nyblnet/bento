@@ -847,5 +847,167 @@
   },
   "saTaken": {
     "message": "“$1” موجود بالفعل. اختر اسمًا مختلفًا."
+  },
+  "setIdTitle": {
+    "message": "Bento ID"
+  },
+  "setIdSub": {
+    "message": "هويتك للمشاركة وللمستندات المباشرة. تبقى في هذا المتصفح، وينشئ الإعداد مفتاح مرور ورمز استرداد لتستعيدها."
+  },
+  "setIdNone": {
+    "message": "لا يوجد Bento ID في هذا المتصفح بعد."
+  },
+  "setIdCreate": {
+    "message": "إنشاء Bento ID…"
+  },
+  "setIdLocal": {
+    "message": "تم إعداد Bento ID في هذا المتصفح. الخطوة التالية تأكيد بريدك الإلكتروني."
+  },
+  "idSetupTitle": {
+    "message": "إنشاء Bento ID"
+  },
+  "idSetupLead": {
+    "message": "بفضل Bento ID يعرف من تشاركهم أنك أنت فعلًا. ينشئ الإعداد مفتاح مرور ورمز استرداد لتستعيده على جهاز آخر."
+  },
+  "idSetupLight": {
+    "message": "في إضافة المتصفح تُحفظ مفاتيحك في ملف تعريف هذا المتصفح. إزالة الإضافة تحذفها، لذا احتفظ بمفتاح المرور ورمز الاسترداد في مكان آمن."
+  },
+  "idSetupLabel": {
+    "message": "اسم هذا المتصفح"
+  },
+  "idSetupLabelDefault": {
+    "message": "Chrome"
+  },
+  "idSetupGo": {
+    "message": "إعداد مفتاح مرور"
+  },
+  "idWorking": {
+    "message": "في انتظار مفتاح المرور…"
+  },
+  "idDeriving": {
+    "message": "جارٍ إنشاء رمز الاسترداد ($1 من 2)…"
+  },
+  "idCodeTitle": {
+    "message": "رمز الاسترداد"
+  },
+  "idCodeLead": {
+    "message": "دوّنه أو اطبعه واحفظه في مكان آمن. لا يظهر إلا هذه المرة، وهو طريقك للعودة إن فقدت مفتاح المرور."
+  },
+  "idCodeConfirm": {
+    "message": "اكتب الرمز لتأكيد أنك احتفظت به"
+  },
+  "idCodePrint": {
+    "message": "طباعة"
+  },
+  "idCodeSaved": {
+    "message": "احتفظت به"
+  },
+  "idCodeMismatch": {
+    "message": "هذا ليس الرمز المعروض أعلاه. تحقق منه وحاول مرة أخرى."
+  },
+  "idCodeTypo": {
+    "message": "في الرمز خطأ كتابي: حرف خاطئ أو ناقص."
+  },
+  "idNoPrf": {
+    "message": "لا يستطيع مفتاح المرور فتح Bento ID على أجهزة أخرى، لذا رمز الاسترداد هذا هو طريقك الوحيد للعودة."
+  },
+  "idNoCode": {
+    "message": "لا يستطيع هذا الجهاز إنشاء رمز استرداد، لذا مفتاح المرور هو طريقك الوحيد للعودة: إن فقدته فقدت Bento ID هذا. يمكنك إنشاء رمز استرداد لاحقًا على جهاز آخر."
+  },
+  "idDoneTitle": {
+    "message": "تم إعداد Bento ID"
+  },
+  "idDoneLead": {
+    "message": "إنه جاهز في هذا المتصفح. الخطوة التالية تأكيد عنوان بريدك الإلكتروني."
+  },
+  "idDone": {
+    "message": "تم"
+  },
+  "idErrCancelled": {
+    "message": "أُلغي طلب مفتاح المرور أو انتهت مهلته. أبقِ هذه النافذة في المقدمة وحاول مرة أخرى."
+  },
+  "idErrPermission": {
+    "message": "يحتاج مفتاح المرور إلى الوصول إلى bento.page. اسمح بذلك عندما يسأل Chrome ثم حاول مرة أخرى."
+  },
+  "idErrFailed": {
+    "message": "حدث خطأ ولم يُحفظ شيء. حاول مرة أخرى."
+  },
+  "idErrNoWayBack": {
+    "message": "لم يُعدّ شيء: لا يستطيع مفتاح المرور فتح Bento ID ولا يستطيع هذا الجهاز إنشاء رمز استرداد، فلن يكون هناك طريق للعودة."
+  },
+  "setIdServe": {
+    "message": "الفتح باستخدام Bento ID (معاينة)",
+    "description": "Library settings, Bento ID section: checkbox, off by default; turns on the preview of opening documents with a Bento ID."
+  },
+  "setIdServeNote": {
+    "message": "يضيف «الفتح باستخدام Bento ID» إلى قائمة المستند: يُفتح المستند في صفحة محمية يمكنها استخدام Bento ID. لا يتأثر فتح الملف بالنقر المزدوج.",
+    "description": "Library settings: note under that checkbox."
+  },
+  "menuOpenWithId": {
+    "message": "الفتح باستخدام Bento ID",
+    "description": "Library: an item in a document card's menu (only when the preview is on)."
+  },
+  "twMismatchTitle": {
+    "message": "bento/home لا يقدّم إصدارًا من Bento"
+  },
+  "twMismatchBody": {
+    "message": "الشيفرة التي أرسلها home.bento.page إلى هذا المتصفح لا تطابق أي إصدار وقّعه Bento. أغلق تلك العلامة ولا تفتح مستندات فيها. انقر لعرض التفاصيل."
+  },
+  "twOldTitle": {
+    "message": "bento/home يقدّم إصدارًا أقدم"
+  },
+  "twOldBody": {
+    "message": "الشيفرة التي أرسلها home.bento.page إلى هذا المتصفح إصدار أصلي من Bento، لكنه ليس الأحدث."
+  },
+  "twListTitle": {
+    "message": "قائمة إصدارات bento/home ليست أصلية"
+  },
+  "twListBody": {
+    "message": "أرسل bento.page قائمة إصدارات غير موقّعة من Bento، لذا لا يمكن التحقق من home.bento.page. انقر لعرض التفاصيل."
+  },
+  "twBadgeTitle": {
+    "message": "لم يطابق bento/home أي إصدار موقّع"
+  },
+  "twPageTitle": {
+    "message": "فحص شيفرة bento/home"
+  },
+  "twPageLead": {
+    "message": "تقارن هذه الإضافة الشيفرة التي يرسلها home.bento.page إلى متصفحك بالإصدارات التي يوقّعها Bento بمفتاح الإصدار غير المتصل. إنها تبلّغ فقط: لم تغيّر شيئًا ولم تحظر شيئًا."
+  },
+  "twPageDo": {
+    "message": "أغلق علامة bento/home، ولا تفتح المستندات فيها أو تعدّلها أو تحفظها حتى يتضح السبب. لا يغيّر هذا الفحص الملفات الموجودة على قرصك."
+  },
+  "twPageReport": {
+    "message": "يُرجى الإبلاغ عن ذلك بشكل خاص، مع التفاصيل أدناه:"
+  },
+  "twPageReportLink": {
+    "message": "الإبلاغ إلى Bento"
+  },
+  "twPageCopy": {
+    "message": "نسخ التفاصيل"
+  },
+  "twPageCopied": {
+    "message": "تم النسخ"
+  },
+  "twPageRecent": {
+    "message": "عمليات الفحص الأخيرة"
+  },
+  "twPageNone": {
+    "message": "لم تُسجَّل أي عملية فحص بعد."
+  },
+  "twPageNotFound": {
+    "message": "هذا الفحص غير موجود في السجل."
+  },
+  "twPageListNone": {
+    "message": "لا توجد قائمة إصدارات موقّعة بعد: لم يُفحص home.bento.page قط."
+  },
+  "twPageListHeld": {
+    "message": "يجري الفحص مقابل قائمة الإصدارات رقم $1، التي جُلبت في $2."
+  },
+  "twNeverTitle": {
+    "message": "لم يُفحص bento/home"
+  },
+  "twNeverBody": {
+    "message": "لم تتمكن هذه الإضافة من جلب قائمة إصدارات Bento الموقّعة منذ 3 أيام، لذا لم تُفحص الشيفرة التي يرسلها home.bento.page."
   }
 }

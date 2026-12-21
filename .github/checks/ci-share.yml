@@ -1,0 +1,265 @@
+# NOT A GITHUB WORKFLOW (2026-11-28). GitHub runs only .github/workflows/ci.yml,
+# the quick check. This file is a list of check steps: scripts/check.mjs
+# reads it (with the validate-<zone> actions) and runs its steps locally,
+# the fast tier per change and the full check before a release
+# (scripts/sweep.mjs, which release.mjs requires). A new rig still goes in
+# its zone's validate action or here, and needs a tier (scripts/lib/test-tiers.mjs).
+#
+# CI, share: this zone's own jobs — validate, never release (see ci.yml's header).
+#
+# These jobs are NOT the required check. Only `validate` (ci.yml) gates a
+# merge; a job here reports beside it. Keep each job's id unchanged — the id
+# IS the check name. Add this zone's new jobs here, at the end; never in ci.yml.
+
+name: CI (share)
+
+defaults:
+  run:
+    # Every step fails if a rig in it reports a skip CI does not allow
+    # (scripts/lib/ci-skips.mjs). No job here sets a working-directory, which
+    # this relative path relies on.
+    shell: bash scripts/ci/bento-step {0}
+
+jobs:
+  share-gate:
+    # These jobs are heavy and none is the required check. On a PR they run
+    # only if it changes this zone's own files or carries the `full-ci` label;
+    # on main they always run. See scripts/ci/zone-gate.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/ci
+            scripts/lib/ci-skips.mjs
+          sparse-checkout-cone-mode: false
+      - id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        # home/web (its bento/id agent too) and the stubs its rigs run against are this zone's too (share-home-identity, share-home-web-live)
+        run: scripts/ci/zone-gate '^(server/|home/web/|scripts/test-(signin|directory)-|scripts/test-home-web-identity|scripts/test-home-web-live\.mjs$|scripts/test-id-origins|scripts/check-home-web-hosting|scripts/lib/(id-|directory-keys-pin|relay-(route\.mjs|harness\.ts)$)|\.github/checks/ci-share\.yml$|scripts/ci/zone-gate$)'
+
+  share-signin-browser:
+    needs: share-gate
+    if: needs.share-gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        # WebKit for the COOP rows; Google Chrome comes with the runner image.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium webkit
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Sign-in host popup protocol, Playwright headless shell
+        # The real worker and page at https://signin.id.bento.page, routed in
+        # process, a CDP virtual authenticator, a directory stub verifying with
+        # kernel/src/webauthn.ts, every WebSocket closed. bento/home's request
+        # round-trips; a foreign opener, a reply after the opener navigated
+        # away, noopener, any request but the one enrol shape, a Signal API
+        # request, a request in the URL, COOP same-origin and framing are each
+        # refused, each on its own row.
+        run: node scripts/test-signin-host-browser.mjs
+      - name: Sign-in host popup protocol, Google Chrome
+        run: node scripts/test-signin-host-browser.mjs --chrome
+      - name: Sign-in host protocol rows in every engine (headless shell, WebKit, Chrome)
+        # The rows that need no passkey, in WebKit too (every iOS browser's
+        # engine): two requests posted back to back end refused (WebKit
+        # delivers the second inside the first's await), a foreign opener,
+        # noopener, any other shape and a request in the URL are refused,
+        # invisible labels are refused and real names in any script shown,
+        # and the consent screen keeps its disclaimer.
+        run: node scripts/test-signin-host-engines.mjs --chrome
+      - name: Which COOP values keep the sign-in popup working (Chromium, Chrome, WebKit)
+        # Every value the hosting check allows works in every engine; every
+        # value it refuses severs the opener in at least one. Same-origin-allow-
+        # popups ON THE POPUP severs it in Chromium, which is why the sign-in
+        # host sends no COOP at all.
+        run: node scripts/test-signin-host-coop.mjs --chrome
+      - name: Sign-in host's own pages, Playwright headless shell
+        # /setup, /reset and /account: the REAL directory worker and Roster
+        # object for the routes it has, the contract stub for the sign-in and
+        # sign-out routes it does not have yet, a CDP virtual authenticator.
+        # Opening a mailed link sends nothing and drops the token from the
+        # address bar; a setup is stored only after a sign-in with the new
+        # passkey names the link's address; a reset stores nothing and never
+        # overwrites an older passkey; sign out everywhere needs a member's
+        # passkey; no page answers a message; no dedicated or service worker
+        # starts (a variant that allows workers is the positive control).
+        run: node scripts/test-signin-host-pages.mjs
+      - name: Sign-in host's own pages, Google Chrome
+        run: node scripts/test-signin-host-pages.mjs --chrome
+      - name: Sign-in host's own pages, WebKit (the rows that need no passkey)
+        run: node scripts/test-signin-host-pages.mjs --webkit
+
+  share-directory-void-page:
+    needs: share-gate
+    if: needs.share-gate.outputs.run == 'true'
+    # The void page (server/directory/src/voidpage.js) in a real browser: the
+    # REAL worker and Roster object routed in at https://id.bento.page, every
+    # WebSocket closed. Opening a link sends nothing and drops the token from
+    # the address bar; the buttons follow the link; Cancel, Remove and Undo do
+    # what they say; the CSP stops injected script (with a positive control),
+    # the page cannot be framed, Trusted Types hold.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        # Google Chrome comes with the runner image.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: bento/id void page, Playwright headless shell
+        run: node scripts/test-directory-void-page.mjs
+      - name: bento/id void page, Google Chrome
+        run: node scripts/test-directory-void-page.mjs --chrome
+
+  share-home-identity:
+    needs: share-gate
+    if: needs.share-gate.outputs.run == 'true'
+    # bento/home's bento/id agent (home/web/src/identity.ts), in the real
+    # library built with --identity and the real sign-in host, routed in
+    # process: a CDP virtual authenticator holds the passkey, the directory is
+    # scripts/lib/id-web-directory-stub.mjs (the contract the directory's
+    # routes must match, built on the kernel), and every WebSocket is closed.
+    # The library runs no WebAuthn and never calls the Signal API; W and kx are
+    # non-extractable and fresh at every ceremony; everything is verified with
+    # the kernel's verifiers under the pinned directory keys; a check-in signed
+    # by W renews the 24-hour countersign; "Confirm it's you" a day before the
+    # 7-day cap; incident records and revocations end the sign-in; only the
+    # sign-in host's own window is heard; the policy allows the release channel
+    # and the directory and requires Trusted Types. bento/id starts only once
+    # the kill switch has answered, stops with the page (in every tab of the
+    # build; a stop for another build is ignored), asks the status again before
+    # every hourly check-in, checks in only when the release channel answered,
+    # and a sign-in or sign-out in one tab shows in the others at once. Before them: bento/id's origins are
+    # one set (scripts/lib/id-origins.mjs), every copy pinned to it.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install the bundler and the browser test runtime
+        # esbuild from slides' lockfile (home/web/build.mjs uses it); Playwright pinned
+        # outside app packages, as in share-signin-browser.
+        run: |
+          npm ci --prefix slides
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: bento/id origins are one set (scripts/lib/id-origins.mjs), every copy pinned
+        run: node scripts/test-id-origins.mjs
+      - name: bento/id agent in bento/home, Playwright headless shell
+        run: node scripts/test-home-web-identity.mjs
+      - name: bento/id agent in bento/home, Google Chrome
+        run: node scripts/test-home-web-identity.mjs --chrome
+
+  share-directory-ses:
+    needs: share-gate
+    if: needs.share-gate.outputs.run == 'true'
+    # The directory's real mail (server/directory/src/ses.js) and SES's bounce
+    # and complaint events (sns.js), against a FAKE AWS reached through a
+    # function-typed seam: no AWS account, credential or network. The fake
+    # re-derives every SigV4 signature with node:crypto and the signer is held
+    # to AWS's published example vectors; SNS events are signed with a TEST
+    # key served at the pinned certificate URL. Neither step may skip.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: bento/id directory mail through SES, and SNS bounce events
+        run: node scripts/test-directory-ses.ts
+
+  share-home-web-live:
+    needs: share-gate
+    if: needs.share-gate.outputs.run == 'true'
+    # bento/home's --live build (home/web/build.mjs): the frame's connect-src
+    # gains exactly one relay origin. Policy rows use REAL sockets against a
+    # local server (Playwright's routeWebSocket replaces WebSocket in the page,
+    # so a routed socket never meets the CSP); routed rows serve the REAL relay
+    # Room (scripts/lib/relay-route.mjs over scripts/lib/relay-harness.ts) and
+    # count what a shell attempts, with a positive control that routing sees a
+    # socket from the sandboxed frame. Headless shell, Google Chrome and WebKit,
+    # then Firefox.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install the bundler and the browser test runtime
+        run: |
+          npm ci --prefix slides
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium webkit firefox
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the slides shell ([Lj] signs it as a release that joins)
+        run: npm run build:single --prefix slides
+      - name: live sessions in bento/home, Playwright headless shell
+        run: node scripts/test-home-web-live.mjs
+      - name: live sessions in bento/home, Google Chrome
+        run: node scripts/test-home-web-live.mjs --chrome
+      - name: live sessions in bento/home, WebKit
+        run: BENTO_BROWSER=webkit node scripts/test-home-web-live.mjs
+      - name: live sessions in bento/home, Firefox
+        run: BENTO_BROWSER=firefox node scripts/test-home-web-live.mjs
+      - name: bento/id end to end on test keys (wrangler dev directory, sign-in host, bento/home, a live slides deck)
+        # full tier (scripts/lib/test-tiers.mjs); installs its pinned wrangler once
+        run: node scripts/test-id-local-e2e.mjs
+
+  share-directory-lever:
+    needs: share-gate
+    if: needs.share-gate.outputs.run == 'true'
+    # The incident lever (SD5): the real worker, Roster and ObIndex objects on
+    # a hand clock with a throwaway lever key. Certificates whose ceremony was
+    # inside [t0, t1] at bento/home's request are revoked (sticky, by
+    # 'incident'; the kernel's leverCovers decides, held to every row of
+    # kernel/fixtures/lever-v1.json),
+    # nothing outside it and no ob 0 or absent ob; a waiting ob=1 change is
+    # voided with nobody suspended and no cooldown, a hold respected; "Revert
+    # this change" suspends the passkey a change ADDED (an l link the kernel
+    # verifies), never the one that asked; the day index is written first;
+    # paging and re-runs; the route's key, freshness, nonce and no CORS; the
+    # signed incident records; the maintainer's script's drill and dry run.
+    # D1 (refuse browser enrolment while an incident is open) is one constant
+    # awaiting the maintainer: the rig runs this tree's value and a copy with
+    # it flipped, and this job fails unless both ran.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: bento/id directory incident lever (SD5), both values of INCIDENT_ENROL
+        run: |
+          node scripts/test-directory-lever.ts | tee "$RUNNER_TEMP/lever.log"
+          grep -E '^D1 INCIDENT_ENROL=refuse: [1-9][0-9]* rows ran' "$RUNNER_TEMP/lever.log"
+          grep -E '^D1 INCIDENT_ENROL=allow: [1-9][0-9]* rows ran' "$RUNNER_TEMP/lever.log"
+          # the drill seeds a victim and is refused without the lever acting on it (DR3 the read-back's gate, DR4 the failures)
+          grep -E '^rows: .*\bDR3 [1-9]' "$RUNNER_TEMP/lever.log"
+          grep -E '^rows: .*\bDR4 [1-9]' "$RUNNER_TEMP/lever.log"

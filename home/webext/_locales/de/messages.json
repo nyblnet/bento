@@ -880,5 +880,167 @@
   },
   "saTaken": {
     "message": "„$1“ ist schon vorhanden. Bitte einen anderen Namen wählen."
+  },
+  "setIdTitle": {
+    "message": "Bento ID"
+  },
+  "setIdSub": {
+    "message": "Ihre Identität zum Teilen und für Live-Dokumente. Sie liegt in diesem Browser; bei der Einrichtung entstehen ein Passkey und ein Wiederherstellungscode, mit denen Sie sie zurückbekommen."
+  },
+  "setIdNone": {
+    "message": "In diesem Browser gibt es noch keine Bento ID."
+  },
+  "setIdCreate": {
+    "message": "Bento ID erstellen …"
+  },
+  "setIdLocal": {
+    "message": "Ihre Bento ID ist in diesem Browser eingerichtet. Als Nächstes bestätigen Sie Ihre E-Mail-Adresse."
+  },
+  "idSetupTitle": {
+    "message": "Bento ID erstellen"
+  },
+  "idSetupLead": {
+    "message": "Mit Ihrer Bento ID erkennen die Menschen, mit denen Sie teilen, dass Sie es sind. Bei der Einrichtung entstehen ein Passkey und ein Wiederherstellungscode, damit Sie sie auf einem anderen Gerät zurückbekommen."
+  },
+  "idSetupLight": {
+    "message": "In der Browsererweiterung liegen Ihre Schlüssel in diesem Browserprofil. Wird die Erweiterung entfernt, sind sie gelöscht – bewahren Sie Passkey und Wiederherstellungscode also gut auf."
+  },
+  "idSetupLabel": {
+    "message": "Name für diesen Browser"
+  },
+  "idSetupLabelDefault": {
+    "message": "Chrome"
+  },
+  "idSetupGo": {
+    "message": "Passkey einrichten"
+  },
+  "idWorking": {
+    "message": "Warte auf Ihren Passkey …"
+  },
+  "idDeriving": {
+    "message": "Wiederherstellungscode wird erstellt ($1 von 2) …"
+  },
+  "idCodeTitle": {
+    "message": "Ihr Wiederherstellungscode"
+  },
+  "idCodeLead": {
+    "message": "Schreiben Sie ihn auf oder drucken Sie ihn aus und bewahren Sie ihn sicher auf. Er wird nur dieses eine Mal angezeigt und ist Ihr Weg zurück, falls Sie Ihren Passkey verlieren."
+  },
+  "idCodeConfirm": {
+    "message": "Geben Sie den Code ein, um zu bestätigen, dass Sie ihn haben"
+  },
+  "idCodePrint": {
+    "message": "Drucken"
+  },
+  "idCodeSaved": {
+    "message": "Ich habe ihn gespeichert"
+  },
+  "idCodeMismatch": {
+    "message": "Das ist nicht der oben angezeigte Code. Prüfen Sie ihn und versuchen Sie es erneut."
+  },
+  "idCodeTypo": {
+    "message": "Der Code enthält einen Tippfehler: Ein Zeichen ist falsch oder fehlt."
+  },
+  "idNoPrf": {
+    "message": "Ihr Passkey kann Ihre Bento ID auf anderen Geräten nicht entsperren, daher ist dieser Wiederherstellungscode Ihr einziger Weg zurück."
+  },
+  "idNoCode": {
+    "message": "Dieses Gerät kann keinen Wiederherstellungscode erstellen. Ihr Passkey ist daher Ihr einziger Weg zurück: Verlieren Sie ihn, verlieren Sie diese Bento ID. Einen Wiederherstellungscode können Sie später auf einem anderen Gerät erstellen."
+  },
+  "idDoneTitle": {
+    "message": "Ihre Bento ID ist eingerichtet"
+  },
+  "idDoneLead": {
+    "message": "Sie ist in diesem Browser bereit. Als Nächstes bestätigen Sie Ihre E-Mail-Adresse."
+  },
+  "idDone": {
+    "message": "Fertig"
+  },
+  "idErrCancelled": {
+    "message": "Die Passkey-Anfrage wurde abgebrochen oder ist abgelaufen. Lassen Sie dieses Fenster im Vordergrund und versuchen Sie es erneut."
+  },
+  "idErrPermission": {
+    "message": "Ihr Passkey braucht Zugriff auf bento.page. Erlauben Sie ihn, wenn Chrome fragt, und versuchen Sie es erneut."
+  },
+  "idErrFailed": {
+    "message": "Etwas ist schiefgegangen, und nichts wurde gespeichert. Versuchen Sie es erneut."
+  },
+  "idErrNoWayBack": {
+    "message": "Nichts wurde eingerichtet: Ihr Passkey kann Ihre Bento ID nicht entsperren und dieses Gerät kann keinen Wiederherstellungscode erstellen – es gäbe keinen Weg zurück."
+  },
+  "setIdServe": {
+    "message": "Mit Bento ID öffnen (Vorschau)",
+    "description": "Library settings, Bento ID section: checkbox, off by default; turns on the preview of opening documents with a Bento ID."
+  },
+  "setIdServeNote": {
+    "message": "Fügt dem Menü eines Dokuments „Mit Bento ID öffnen“ hinzu: Das Dokument öffnet sich auf einer geschützten Seite, die deine Bento ID verwenden kann. Doppelklicken auf eine Datei bleibt unverändert.",
+    "description": "Library settings: note under that checkbox."
+  },
+  "menuOpenWithId": {
+    "message": "Mit Bento ID öffnen",
+    "description": "Library: an item in a document card's menu (only when the preview is on)."
+  },
+  "twMismatchTitle": {
+    "message": "bento/home liefert keine Bento-Version aus"
+  },
+  "twMismatchBody": {
+    "message": "Der Code, den home.bento.page an diesen Browser gesendet hat, passt zu keiner von Bento signierten Version. Schließen Sie den Tab und öffnen Sie dort keine Dokumente. Klicken Sie für Details."
+  },
+  "twOldTitle": {
+    "message": "bento/home liefert eine ältere Version aus"
+  },
+  "twOldBody": {
+    "message": "Der Code, den home.bento.page an diesen Browser gesendet hat, ist eine echte Bento-Version, aber nicht die neueste."
+  },
+  "twListTitle": {
+    "message": "Die Versionsliste von bento/home ist nicht echt"
+  },
+  "twListBody": {
+    "message": "bento.page hat eine Versionsliste gesendet, die nicht von Bento signiert ist. Deshalb kann home.bento.page nicht geprüft werden. Klicken Sie für Details."
+  },
+  "twBadgeTitle": {
+    "message": "bento/home passt zu keiner signierten Version"
+  },
+  "twPageTitle": {
+    "message": "bento/home: Code-Prüfung"
+  },
+  "twPageLead": {
+    "message": "Diese Erweiterung vergleicht den Code, den home.bento.page an Ihren Browser sendet, mit den Versionen, die Bento mit seinem Offline-Release-Schlüssel signiert. Sie meldet nur: Sie hat nichts verändert oder blockiert."
+  },
+  "twPageDo": {
+    "message": "Schließen Sie den Tab mit bento/home und öffnen, bearbeiten oder speichern Sie dort keine Dokumente, bis das geklärt ist. Die Prüfung verändert keine Dateien auf Ihrem Datenträger."
+  },
+  "twPageReport": {
+    "message": "Bitte melden Sie es vertraulich, mit den Details unten:"
+  },
+  "twPageReportLink": {
+    "message": "An Bento melden"
+  },
+  "twPageCopy": {
+    "message": "Details kopieren"
+  },
+  "twPageCopied": {
+    "message": "Kopiert"
+  },
+  "twPageRecent": {
+    "message": "Letzte Prüfungen"
+  },
+  "twPageNone": {
+    "message": "Noch keine Prüfungen aufgezeichnet."
+  },
+  "twPageNotFound": {
+    "message": "Diese Prüfung ist nicht aufgezeichnet."
+  },
+  "twPageListNone": {
+    "message": "Noch keine signierte Versionsliste: home.bento.page wurde noch nie geprüft."
+  },
+  "twPageListHeld": {
+    "message": "Geprüft wird mit Versionsliste Nr. $1, abgerufen am $2."
+  },
+  "twNeverTitle": {
+    "message": "bento/home wurde nicht geprüft"
+  },
+  "twNeverBody": {
+    "message": "Diese Erweiterung konnte die signierte Versionsliste von Bento seit 3 Tagen nicht abrufen. Der Code, den home.bento.page sendet, wurde deshalb nicht geprüft."
   }
 }

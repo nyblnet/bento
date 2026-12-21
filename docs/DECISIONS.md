@@ -14,6 +14,19 @@ Decision. Why. Pointers.
 
 ---
 
+## 2026-11-06 — Speaker layout choices stay in the editor session
+
+The existing speaker panes resize through two keyboard-accessible dividers.
+View can hide the current preview, next preview and thumbnail rail to give
+notes the whole content area. Proportions and visibility live in memory in
+`slides/src/speakerlayout.ts`, surviving popup/show restarts within this editor
+but never entering document JSON, sync or saved files. Previews retain the
+deck's aspect ratio and fit their panes; long notes still scroll when needed.
+
+Notes can also be hidden from View. The remaining preview fills its available
+pane; hiding both side panes removes their column and divider. Visibility
+remains independently reversible, including when all content panes are hidden.
+
 ## 2026-10-18 — Native hosts keep a document's recovery copy and member key outside the page
 
 **Decision.** The native hosts provide the per-document store that
@@ -11340,6 +11353,53 @@ shell it serves (gate 1, A2).
 Still for a real phone: TEE and StrongBox residency (the emulator reports
 software keys), and the API 26–29 consent path, which allows biometrics only.
 
+## 2026-10-20 — spaces top bar: Reading view → floating button, Properties out (⋯ and ]), Graph → page-list header, Search stays — maintainer, 2026-10-20
+
+The maintainer ruled that bento/spaces' top bar should come closer to slides'
+(slides is the chrome reference). This supersedes the line in the
+2026-09-26 entry that made Graph "a bar button beside Reading view".
+
+- **Reading view is a floating pill**, shaped as slides' Slideshow pill
+  (`.ed-present-pill`: surface fill, hairline, 999px radius, the same soft
+  shadow, 600 weight, `--chrome` on hover) and placed in slides' corner:
+  bottom-END, 14px in, by a logical inset so RTL mirrors it. It hangs off the
+  page's own end edge (a zero-width box between the page and the properties
+  panel), so it moves with the panel instead of covering it. It is the way out
+  of reading view as well as in, so it stays there while reading. A sealed
+  reading copy has no pill, as it had no bar button.
+- **Properties left the bar.** Where the panel is a column, its chevron is
+  docked flush to the window edge when shut (the 5px-strip problem that once
+  justified a bar button no longer exists), and `]` toggles it. Folded, ⋯
+  keeps the Properties row.
+- **Graph is on the page list's header**, beside ＋ ▾. It is a view of the
+  tree, and it stays there in reading view. `bento.graph()` is unchanged.
+- **Search stays in the bar.** ⋯ no longer lists Reading view or Graph.
+
+test-spaces-chrome reads the pill's values from slides' stylesheet and holds
+the computed pill to them at 1440 and 390. It presses each new home with
+trusted input, and its before/after command walk maps each moved command to
+its new home rather than dropping it.
+
+## 2026-10-18 — Android: no recents snapshot while a sealed document is open
+
+While the open document is password-protected or identity-sealed, the Android
+editor turns off its app-switcher snapshot (`setRecentsScreenshotEnabled(false)`,
+API 33+), so the recents card is blank. The decision comes from the bytes the
+host opened or last wrote (`DocumentIndex.isEncrypted`), so it switches on at
+the save that encrypts the file and back off at the save that removes the
+password. The page can also say so first, over the bridge (`seal` capability,
+`seal.state {sealed}`, fire-and-forget), the moment a password is set and
+before any save lands. It can only ADD blanking: recents stays blank while
+the file OR the page says sealed. It comes back only when the file was
+written unsealed AND the page says unsealed (security). Below API 33 the only tool is `FLAG_SECURE`, which also blocks
+screenshots, so it is not set by default there; it can come later as an
+opt-in setting. Measured on the emulator (API 36), with recents opened from
+Home so the stored snapshot is what shows: a sealed document's card is blank;
+the same file on a build without this change shows its screen; an unsealed
+document's card still shows its content. With the page signal (sent here
+through the same postMessage channel the kernel will use): an unsealed file
+whose page says sealed is blank; a sealed file whose page says unsealed is
+still blank; an unsealed file whose page says unsealed again shows content.
 ## 2026-10-18 — bento/connect on Android: the recovery code and key blobs (Recovery.kt)
 
 The Android port of `kernel/src/recovery.ts` (K2b). It reproduces every byte of
@@ -11439,3 +11499,7181 @@ not yet saved is already a secret. The payload is a bare boolean, fire-and-forge
 and not deduplicated: the host can only ADD blanking, so a missed `true` is the
 only failure and a redundant post costs nothing. Hosts that don't declare
 `'seal'` are sent nothing.
+
+## 2026-10-18 — CI is split by zone; `validate` stays one required job
+
+`.github/workflows/ci.yml` held every CI step, and every zone added its rig at
+the same few places: the end of its section of `validate`, or after the last
+job. So nearly every open PR conflicted with whichever PR merged before it. The
+file is now split by zone, and nothing about merging changes:
+
+- **The required check is still `validate`, and it is still ONE job.** Its
+  steps live in composite actions, one per zone
+  (`.github/actions/validate-<zone>/action.yml`). `ci.yml` runs them in order
+  on the same runner. Each app's slice builds its own shell, and the convert,
+  kernel, home and shared slices run after all four apps, so every step has at
+  least what was installed and built before it ran in the old order. Composite
+  actions were chosen over reusable workflows because reusable workflows would
+  make each zone a separate job. That would rename checks, rebuild every shell
+  once per job, and turn `validate` into an aggregator, where a skipped
+  dependency reads as success.
+- **Jobs outside `validate` live in `.github/workflows/ci-<zone>.yml`**, with
+  their job ids unchanged (the job id is the check name). Like before, they
+  are not required checks.
+- **Where a new rig goes:** at the end of your own zone's slice, or as a job in
+  your zone's `ci-<zone>.yml`. Never in `ci.yml`, which changes only when a
+  slice is added. Composite steps must say `shell:` on every `run:`.
+- `scripts/test-ci-registered.ts` and `test-spaces.mjs --manifest` read all of
+  it through `scripts/lib/ci-files.mjs`. An action counts only if a workflow
+  runs it, and the rig fails on an action nobody uses or a rig-running workflow
+  with no `pull_request` trigger. Those are the two silent holes a split opens.
+
+What this costs: in the Actions UI, a failing `validate` names the zone slice.
+To find the failing step inside it, open that slice's log.
+
+
+## 2026-10-18 — Under CI, a rig that skips fails its step
+
+A rig that can't run what it needs prints a skip line and exits 0, so its step
+went green. Three rigs had skipped in every CI run since they were written:
+encrypted-title (the #742 guard for shipped slides), type preview and type
+font. All three print "skipped: jsdom is not installed", and CI never
+installed jsdom.
+
+- `validate` installs a pinned jsdom at the repo root, as test tooling (it
+  never ships in a document). All three rigs now run.
+- Every rig step runs under `scripts/ci/bento-step`: the `shell:` of every
+  validate slice step, and the default shell of the `ci-<zone>.yml` jobs.
+  It runs the script as `shell: bash` would, then fails the step on any
+  output line that reads as a skip. The one exception is
+  `ci-home-android.yml`, where Gradle prints SKIPPED as a task outcome.
+- **The allowlist** (`ALLOWED_SKIPS` in `scripts/lib/ci-skips.mjs`) names the
+  rig, the exact line and the reason. It holds the dash xlsx/zip interop
+  checks, which need LibreOffice or a real Excel-made workbook, and, on Linux
+  only, the three home/ios Swift rigs, which need Apple frameworks and run for
+  real on a macOS job. An allowed line counts only in its own rig's step.
+- `scripts/test-ci-skips.mjs` is the positive control. It checks the detector
+  against the exact lines from a real main run, and runs the wrapper end to
+  end, including the encrypted-title rig with jsdom hidden, which must turn the
+  step red. It also checks that every allowlist entry's rig still prints its
+  line, and that every rig step in every CI file runs through the wrapper.
+
+## 2026-10-20 — dash: the shell takes slides' chrome (Share popover, measured bar, live language)
+
+Dash's bar, Save menu and sharing now follow slides and spaces, per the rule
+that slides is the chrome reference. Four things a later session could undo
+by accident:
+
+- **Sharing is a popover, and connecting needs eligibility.** The one-click
+  "Start live session" chip is gone; dash/src/shareui.ts is spaces' Share
+  panel. Nothing connects until Go live (or a live copy is sent). A workbook
+  that arrives SHARED — saved with its session on, an invite, a view-only copy
+  — rejoins its room on open through `SyncSession.shareEligible()`, which is
+  what slides and spaces do. Before this, dash never joined on open, so a copy
+  sent to someone stayed offline. A fresh workbook or template still never
+  connects: the keys are minted a beat after boot, so only the eligibility
+  test stands between the first edit and the relay.
+- **Copies for someone else go through the kernel copy table.**
+  dash/src/docclass.ts is dash's field map (exhaustive over DashDoc's declared
+  keys, enforced by tsc); dash/src/share.ts builds the reading copy ('package'),
+  the invite ('invite') and the view-only copy ('reader') with it, so a
+  top-level field this build does not declare is dropped from all three.
+- **The bar is fitted by measuring, not by breakpoints.** dash/src/topbar.ts
+  ports slides' fitTopbar and fold. Below the fold the BAR scrolls, never the
+  document, and the ＋/⋯ menus are position: fixed under it. Widgets parked in
+  ⋯ (Share, 🌐, Data) render inline (CLAUDE.md hard-won 9 and 10).
+- **The language switches live by translating in place.** Slides rebuilds its
+  editor. Dash builds its app once from one template, so re-running boot would
+  mint a second store and sync session, and a reload of a file:// page drops
+  unsaved work. Instead the visible strings are mapped back to their
+  English-as-key source under the old locale and re-translated. Interpolated
+  strings are re-rendered by their owners.
+
+Comments take the accent colour. The violet `--cmt` was dash's own and read as
+a third accent next to amber and the selection blue; slides' comment pins are
+amber.
+
+## 2026-10-20 — dash: a column header click selects; sorting is a command
+
+In dash a click on a column header (dataset name or spreadsheet letter) selects
+the column, shift extends, ⌘/Ctrl adds, and it never sorts. Excel, Sheets,
+Numbers and Airtable all do this, and the old click-to-sort left the selection
+on its screen rectangle, which after the sort held different records. Sorting
+lives in the header's ▾ menu and the right-click menu. Double-clicking a
+dataset column's name renames it in place. A sort or filter now carries the
+selection by ROW identity: whole columns stay whole, single-row ranges move
+with their row, and a taller block collapses to the cursor cell (its rows no
+longer sit together). Point mode inserts a dataset reference in the FILE's
+row and column numbering (`tableCellSource`), not the sorted view's.
+
+## 2026-10-20 — bento/dash: what typing into a spreadsheet cell stores, and text in arithmetic
+
+Typing into a spreadsheet cell (and pasting text into one) goes through
+`cellprops.ts coerceInput`. It was written and tested earlier but never wired:
+grid.ts kept a narrower reader, so `15%` and `$5` were stored as TEXT. The rules
+are in cellprops.ts's header. Two of them changed here:
+
+- **Unambiguous dates are read from typing.** ISO (`2026-03-04`) and a named
+  month (`Mar 4 2026`, `4 March 2026`) store the canonical `YYYY-MM-DD` string
+  and stamp the Date format. A slash date stays text from typing even when the
+  day is over 12. Otherwise `13/2/2026` would be a date and `12/2/2026` one row
+  up would be text. In a cell already formatted Date, every unambiguous spelling
+  is read, as before. The refusal of `3/4/2026` is unchanged.
+- **One digit reader.** `import.ts readEntryNumber` reads typed entry, the
+  formula engine's text coercion, and (through the same digit shapes)
+  `inferColumn`. A field that fits only one decimal convention reads that way
+  for everyone (`3,50` is 3.5). A field that fits both (`1,234`) follows the
+  viewer's locale when typed, because the typist meant something by it. The
+  formula engine always uses '.', import's own tie-break, because a computed
+  value is document data and must not depend on who opens the file.
+
+**Text in arithmetic follows Excel** (formula.ts, the block above `num`). A
+range or reference given to an aggregate counts only its numbers: text, even
+numeric-looking text, and booleans are skipped. This includes the step
+engine's open-coded fast path, which test-dash-steps.ts keeps bit-identical. A
+value written directly as an argument is coerced, and #VALUE! if it is not a
+number (COUNT just doesn't count it). Direct arithmetic coerces text only when
+the whole string reads as a typed number (`"15%"` is 0.15, `"(5)"` is -5).
+Anything else is #VALUE!; the old code read whatever digits were left after
+stripping symbols. Aggregates take every argument (`SUM(1,2,3)` was 1), and
+`%` is a postfix operator (`=10*15%` was 150).
+
+**A cell formula that does not parse is refused at entry**, in the cell editor
+and in the formula bar (`cellFormulaProblem` → `formula.ts syntaxProblem`). It
+is never refused on evaluation: formulas already in a file evaluate as
+leniently as before, because refusing them would put a blank where an answer
+was. The formula bar shows a value cell's ENTERED form (`cellprops.ts
+enteredForm`): `100%`, `$300.50`, or `'15%` for text that would otherwise be
+read back as a number. Re-entering what the bar shows always stores the same
+value again.
+
+Guarded by scripts/test-dash-entryparse.ts and
+scripts/test-dash-entryparse-browser.mjs.
+
+## 2026-10-20 — dash: a pivot opens as a sheet; the chart is edited in the panel
+
+A pivot sheet now OPENS where the grid was (its tab works), and the properties
+panel becomes its field editor — Excel's PivotTable Fields layout. Which pivot
+is up is view state, like which tab is up; the grid stays on its last sheet
+underneath, and `isOpenable` still means "the grid can show it" (tabs.ts takes a
+separate `SheetViews` hook for kinds another owner draws). The pivot's own
+filters are stored in model.ts's `StoredFilter` spelling (`isOneOf` as a
+`values` array, never a Set); a Filters-area field with no `pred` means
+"(All)". A grouping field sits in one of Filters/Columns/Rows; Values may repeat
+a column but not a column-and-function.
+
+The 2D chart is edited in the properties panel while it is selected (clicking
+the plot or Edit), as a slides chart is. New `ChartBinding` fields are additive:
+`title`, `legend`, `colors` (keyed by column id, never position) and
+`allowLine`. A line whose category column has no order (text, enum, bool) is
+drawn as bars unless `allowLine` is set, and the refusal is made in
+`optionFor`, so the panel, a story and a dashboard all refuse alike. The value
+axis takes its label pattern from the series columns only when they all share
+one format; percent axes are scaled by 100.
+
+3D is hidden behind a per-viewer developer flag
+(`localStorage['bento-dash-dev-3d'] = 'on'`), never in the document; viz3d.ts
+stays.
+
+Escape does not leave a pivot: it is a sheet now, and as in Excel you leave a
+sheet by its tab. #808's Escape-closes-Pivot existed for the Pivot side panel
+(review 4.8), which this removes; Escape still closes the Story panel.
+
+## 2026-10-20 — dash: the grid owns Tab only inside itself; F6 walks regions; slides' focus ring
+
+dash's document key handler took every key from every target that was not a
+text field, so Tab moved the grid's cursor from anywhere — the top bar, panel
+and sheet tabs could not be reached by keyboard — and Enter on a focused button
+moved the cursor instead of pressing it. Now: off the grid, Tab is always the
+browser's, and on a focused control Enter, Space and the navigation keys are
+the control's; other keys (a letter typed after clicking a toolbar button, ⌘Z)
+still reach the grid. Inside the grid Tab stays "next cell" (the data-entry
+run every spreadsheet keeps), and at the sheet's first or last column it hands
+the key back to the browser so the grid is not a keyboard trap. F6 / ⇧F6 move
+between top bar, formula bar, grid, panel and sheet tabs, Excel's key for it.
+Focus rings move from --blue to --accent-ink, the token slides' buttons and
+every field already use, with a zero-specificity floor for any reachable
+control that has no ring of its own. This supersedes the --blue choice recorded
+in dash's styles.css comment.
+
+Also settled the same day: a stored `bento-lang` is validated before `Intl`
+sees it (dash/src/i18n.ts `intlLocale`), because the key is shared across every
+file on the origin and a bad value used to stop boot.
+
+## 2026-10-21 — bento/connect K4: release pins and the signed release history
+
+A host that SERVES a document (iOS, Android, desktop, the hosted runtime)
+decides "genuine runtime" by hashing the file's code blocks and serving it under
+a hash-pinned script CSP (security §18). K4 publishes what that needs, per
+release, signed with the release key:
+- **Pins, in the manifest (additively: shipped shells read only
+  app/version/sha256/url):** `pins = { v: 1, blocks: { bento-rt, bento-rt-css,
+  loader, remover }, scriptSrc: [loader, remover] }`. Blocks are sha256 hex of
+  each code block's text; `scriptSrc` is the CSP form. They're derived from the
+  release's OWN bytes: the built shell, and a file it saved through its real ⌘S
+  fallback (`scripts/derive-pins.mjs`). The remover exists only in saved files,
+  and one app's scripting API returns JSON, not a file.
+- **A signed, cumulative history:** `releases/<app>/history.json`, the release
+  envelope over `{ app, v: 1, releases: [{ version, sha256, at, pins }] }`,
+  newest first. It's append-only: a release must be newer than everything held,
+  and a held entry never changes. The first history is backfilled from every
+  earlier release with a signed manifest, each shell checked against its own
+  manifest's sha256 first. For slides that's 66 versions, 0.7.0 to 1.2.9.
+  Earlier shells have no compressed runtime blocks, so they're unknown to hosts.
+- **The host rules (scripts/lib/release-history.mjs, security §36):**
+  - a file matches a release only if ONE entry matches EVERY block, with
+    exactly one block per id. A partial or ambiguous match is UNKNOWN:
+    restricted mode or an update offer, never a borrowed pinned CSP.
+  - a host keeps the newest history it has verified and refuses one that lacks
+    a held entry or rolls its newest version back. (With a well-formed history
+    the second check is implied by the first, and is kept as defence in depth.)
+- **The signing gate:** `release.mjs` refuses to sign on any pins mismatch, on
+  any executable inline script in a saved file other than the pinned loader and
+  remover, and on any CSP refusal while the release is driven under its pins,
+  except the loader's two designed fallbacks (an inline script, then `new
+  Function`). Those are matched on directive AND on a line inside the pinned
+  loader's span: matching on the source file alone excused an injected script.
+  There's no unchecked path. CI runs the same check on every PR's build of all
+  four apps, and the required `validate` job's release rehearsal runs the whole
+  pipeline.
+- **Refusal COLUMNS aren't reliable across Chrome versions.** Chrome Headless
+  Shell 149, Playwright's bundled browser and the one CI runs, reports a script
+  injected right after the loader's `</script>` at column 0, a position INSIDE
+  the loader's span. Chrome 155 reports its real column. So on CI's browser the
+  line-and-column rule alone would excuse that script, and the ONCE-EACH CAP
+  (at most one inline and one eval refusal excused) is what catches it. The cap
+  is the real guard and the column a refinement (security, measured). Rigs
+  identify an injected refusal by its line, with its column matching or 0, and
+  run under the bundled browser as well as system Chrome.
+- **The verdict is a GRAMMAR, not a list of cases (security, 2026-10-21).** A
+  `<script>` is inert only if its type is exactly one of the data types Bento
+  writes (`application/bento+json`, `application/bento+lang`,
+  `bento/deflate-b64`, `bento/deflate-b86`). Everything else is executable,
+  including no type, any JavaScript type, `module`, an unknown type, a
+  differently cased data type, and any `src=`. An executable script must then
+  be exactly the pinned loader or remover by hash. A file carrying `<iframe>`,
+  `<object>`, `<embed>`, `<base>`, a `<meta>` refresh or CSP, an `on*=`
+  attribute, a comment or `<style>` holding a `<script>`, or a data block
+  containing `<` is UNKNOWN. Bento's data blocks never contain `<`: the JSON is
+  escaped and the b64/b86 alphabets exclude it. Every genuine build of the four
+  apps, a real deck with a live embed and an svg diagram, and all 66 backfilled
+  slides releases pass it unchanged. Agreement between the hosts' scanners
+  (Rust, Swift, Kotlin, JS) is K5's shared corpus.
+- **No style pins in phase 1 (security §36a).** The policy is
+  `script-src <pins> blob:; style-src 'unsafe-inline'`. A document's own svg
+  `<style>` (an svg element's `css`, sanitized and scoped) can't be pinned per
+  release: measured, the pinned style policy refused it, which breaks every
+  user diagram with hover or animation. Style injection gives no route to
+  Bento's secrets: keys and the document JSON live in script text, which CSS
+  selectors can't read, and document CSS is sanitized and scoped. So pinning
+  would only remove what the svg element provides on purpose. The style control
+  is the SANITIZER, whose rig covers the obfuscated url() forms with a browser
+  fetch check. The route to style pins later is moving svg CSS into constructed
+  stylesheets (a slides change); collecting the hashes from the browser's own
+  CSP engine under a report-only policy was measured to work.
+## 2026-10-20 — calendar span renamed Agenda (gantt keeps Timeline); calendars prefer Due — maintainer, 2026-10-20
+
+Two rulings on the bento/spaces calendar layout, made by the maintainer.
+
+- **The calendar's second shape is "Agenda" on screen.** It was "Timeline",
+  the word the gantt layout also uses, so the view head could show two
+  different pictures under one name. Only the words changed: the span button
+  reads "Agenda" and its tooltip "Show an agenda"; the gantt layout keeps
+  "Timeline" everywhere (layout button, Insert menu, "Show as a timeline").
+- **The stored value stays `span: "timeline"`.** Files written since the
+  calendar shipped carry it, the format is additive, and renaming the value
+  would open every one of those views as a month grid. Do not "tidy" it to
+  `"agenda"`; a reader that wants the new name gets it from the label, never
+  from the file. `CAL_SPANS` in `spaces/src/calendar.ts` says so beside it.
+- **A calendar prefers Due.** The date a page sits on is: its journal date;
+  else `due`, when the schema declares it as a date field and the page carries
+  a real ISO value; else the other date fields in schema order; else "No
+  date". A task with both a Start and a Due belongs on the day it is due —
+  that is what a calendar of work is opened to answer. `DEFAULT_FIELDS` is
+  NOT reordered: the property strip still shows Start before Due. The order
+  lives in one function, `dateOrderOf`, which both `dateOf` and the hint above
+  the grid read, so the sentence cannot drift from the behaviour.
+
+## 2026-10-20 — Designs: system font stacks or embedded fonts, never web fonts — maintainer, 2026-10-20
+
+Fonts in a bento/spaces design are system font stacks (`FONT_STACKS`) or fonts
+an author embeds in the file (`asset:`). No bundled or downloaded web fonts —
+maintainer, 2026-10-20. This is already how `spaces/src/designs.ts` validates
+fonts: `validFont` accepts a `FONT_STACKS` name, or an `asset:` key that
+resolves to a `data:` font in the document's own assets, and drops anything
+else to the base design's font. It is recorded so that a later change does not
+add a web-font fetch.
+
+## 2026-10-21 — bento/connect K5: one gate-1 verifier, and the corpus every host runs
+
+`kernel/src/gate1.ts` is the ONE gate-1 implementation for every JavaScript
+host (the extension, the hosted runtime) and for the release tooling. The K4
+scripts import its scanner, grammar and host rules rather than carrying copies.
+It hashes with WebCrypto, so it runs in a page, a worker, an extension and node.
+- **`verifyServed(html, history)`** is the PRIMARY path, for a host that serves
+  the bytes it verified (security §17). ONE release must match EVERY block
+  under the grammar (§36 and the 2026-10-21 ruling). The answer carries the CSP
+  to serve under (`hostPolicy`). Unknown never borrows a release's CSP.
+- **`verifyStrict(html, expected)`** is the file:// fallback: vault's strict
+  verifier, signed off in security §15. The final whole-string compare, bound
+  at both ends, is the load-bearing part. Its expectation comes from a genuine
+  saved file of the release (`strictExpectedFrom`). A signed skeleton waits for
+  canonical save, and a file:// result is never grounds for identity (§16).
+- **`home/fixtures/gate1/`** is the conformance corpus: a synthetic app's signed
+  history (with a test key), served rows, the 16 strict tamper rows plus two
+  genuine saves, anti-rollback rows, and an ambiguous-history row. Every row
+  DECLARES its verdict, and the generator refuses to write the corpus if the
+  reference disagrees, so the answers are the rules, not what the JS happens to
+  do. Native hosts (Swift, Kotlin, Rust) port gate 1 and must pass every row.
+  Encodings are stated per field: block pins are sha256 HEX of the block text,
+  `scriptSrc` is `'sha256-'` + BASE64, and the entry `sha256` is HEX of the
+  shell file.
+## 2026-10-21 — bento/connect in the extension: Argon2id is @noble/hashes, and the recovery code is generated from kernel
+
+**Argon2id is `@noble/hashes` 2.4.0, vendored, not hash-wasm.** The recovery
+code is stretched with Argon2id, which WebCrypto lacks, so the extension
+vendors one. hash-wasm was the first choice, but its Argon2id takes no
+associated data, so it can't run the RFC 9106 §5.3 test vector, which has
+some. Security requires that vector. Noble's `argon2idAsync` runs it, equals
+Node's native Argon2id at Bento's parameters, and is pure JavaScript, so the
+extension needs no `'wasm-unsafe-eval'` anywhere. It takes about a second per
+derivation at 64 MiB, which is fine for a code used at setup and recovery.
+
+The files are copied unmodified from the npm tarball, each pinned by sha256 in
+`home/webext/src/id/vendor/noble-hashes/VENDOR.json`. `scripts/test-webext-id.ts`
+recomputes the hashes on every run, then checks RFC 9106, every
+`recovery-v1.json` derivation, and a randomized cross-check against Node's
+native Argon2id. It proves by probe that the 64 MiB block array reads zero
+afterwards. A derivation that can't allocate that memory reports "recovery
+unavailable on this device" and never retries with weaker parameters.
+
+**The recovery code and the key blobs are generated from kernel too.**
+`kernel/src/recovery.ts` now covers everything the extension's hand-written
+`id/blob.js` and `id/recovery.js` did, plus the recovery wrap. So it is
+type-stripped into `id/gen/` like the statements, and the hand-written
+modules are gone: one implementation, held to `recovery-v1.json` by kernel's
+own rig run against the extension's copy.
+
+## 2026-10-18 — bento/connect: the desktop agent's security-key ceremony, and one rule for C libraries (home/desktop/agent)
+
+- **One authenticator stack per platform.**
+  - **Linux** uses the distribution's **libfido2** (Yubico, BSD-2-Clause,
+    minimum 1.12). **Windows** will use only the platform WebAuthn API
+    (`webauthn.dll`), which covers security keys, Windows Hello and phone
+    hybrid: non-admin apps can't reach CTAP-HID keys directly there. libfido2 is
+    never shipped on Windows.
+  - **The PRF → CTAP hmac-secret transform**, SHA-256("WebAuthn PRF" ‖ 0x00 ‖
+    input), is applied exactly once. On Linux the agent applies it before
+    libfido2. On Windows the raw input goes to `webauthn.dll`'s PRF path, which
+    applies it itself. Applying it twice still gives deterministic output, but
+    it never matches what the same key gives on the web.
+- **The desktop's clientDataJSON origin** is exactly `bento-desktop:linux` or
+  `bento-desktop:windows`, never `https://bento.page`. A native app
+  self-asserts its origin; on the web the browser vouches for it, which is where
+  phishing resistance comes from. The fields are type, challenge, origin and
+  crossOrigin, in spec order, with CCDToString escaping and no topOrigin.
+- **C libraries are the distribution's, behind a thin in-tree FFI.** That
+  applies to libfido2 and to the keyring. The keyring moved from the
+  secret-service crate to libsecret, which removed a zbus tree carrying three
+  RustSec "unmaintained" notices. There are no binding crates, no bundled
+  copies and no OpenSSL crate in the shipped graph. Any future bundled build
+  must say so and pin and checksum its source.
+- **Supply chain (`supply-chain-check.sh`).** cargo-deny runs over the shipped
+  graph: a permissive-only licence allow-list, RustSec advisories and
+  crates.io-only sources. A second check proves the test-only authenticator is
+  absent from that graph. Each has a positive control: an LGPL crate, and the
+  testkit as a normal dependency, must both be refused.
+- **The test authenticator is Google's OpenSK** (Apache-2.0, pinned commit and
+  nightly), in a separate test-only crate with our own MIT uhid adapter. An
+  AGPL alternative was rejected even for tests.
+- **The PRF interop rig.** One virtual key and one credential, with an
+  independent WebAuthn client (Yubico python-fido2, BSD-2, hash-pinned) that
+  applies the PRF transform itself, as a browser does. The agent's output must
+  be byte-equal to it. Two mutant builds, double-hash and raw-input-hash, must
+  each fail ON THAT COMPARISON, not by failing to build or to reach the key.
+- **The no-TPM store's wipe** re-counts every item, locked or not, after
+  clearing. Measured: libsecret's clear silently skips items in a locked
+  keyring, so the re-count is what keeps a wipe from reporting success while
+  keys remain.
+
+## 2026-10-21 — bento/connect on Android: gate 1 when serving a document (A2)
+
+The Android editor serves the document's bytes itself, so before serving it
+asks gate 1 (`Gate1.kt`, a port of `kernel/src/gate1.ts`, served path only)
+whether those bytes are one genuine release's.
+
+- **The history.** Each app's signed release history
+  (`releases/<app>/history.json`) is BUNDLED in the APK at build time, from the
+  published site clone (`BENTO_SITE_DIR`, never a URL fetched at build time).
+  It is verified under the release key on first read like any fetched copy, and
+  acts as the floor: acceptHistory only moves forward from it, and a newer
+  bundle (an app update) is adopted only as such a forward move. Refreshes ride
+  ONLY on contacts the person starts: a New document, or "Check for updates"
+  in the documents screen's ⋮ menu. Opening a document never phones home
+  (vault). Reinstalling an older app resets the floor (accepted).
+  Release builds FAIL CLOSED (`checkBundledHistoriesRelease`): for every app
+  with a published manifest, a history must be bundled, verify under the
+  release key (read from `Releases.kt`, its one home), and be at least as new
+  as the manifest. Otherwise the build fails with "no published release history
+  for <app>; publish a release first". Debug builds only warn. Release builds
+  trust the release key alone (`src/release/HistoryKeys.kt`). Debug builds also
+  trust one throwaway test key, absent from the release APK's dex (checked).
+- **The decision.** The bytes are tried against EVERY held app's history, never
+  chosen from the document's `format`. A sealed document says `bento/enc` and
+  a never-saved shell says nothing, but gate 1 is about the runtime. GENUINE
+  serves every response for the document with the release's hash-pinned CSP
+  (`hostPolicy`, byte-identical to the reference). UNKNOWN is served exactly as
+  before, with no CSP, and never borrows one. The bytes and their verdict are
+  published together, so a response can't pair one file's bytes with another's
+  CSP. A save in place re-decides for the new bytes.
+- **The scanner reads start tags as the HTML tokenizer does** (`parseStartTag`,
+  mirroring the reference at #825's head). Whitespace or "/" separates
+  attributes, a quoted value ends one, a leading "=" belongs to a name, and the
+  first duplicate wins. A `<script>` tag with a "/" or a duplicate is refused
+  outright. Case is folded ASCII-only and length-preserving, never with
+  `lowercase()`, which turns 'İ' into two units and shifts every offset after
+  it. Blocks and markup come from ONE walk in document order, never a search
+  for "<script": in `<meta<style><script>…` a browser sees one tag named
+  `meta<style` and then a real script (home-ios's WebKit oracle). Raw-text
+  elements are skipped to their real end tag, and a start tag named outside
+  `[a-z][a-z0-9-]*` is UNKNOWN. End tags are read with the start tag's
+  attribute reader (`</p a="><b c='">` ends at its second ">"), and an end tag
+  carrying attributes or an odd name is UNKNOWN (#834). Every held history is
+  tried, and exactly one must match (`verifyServedHeld`, #842). Planted faults
+  confirm the corpus catches the fold, the separator, the name rule and the
+  end-tag rule.
+- **Measured against the REAL release (slides 1.2.10, its published signed
+  history, the release key).** With that history staged, the release-build
+  check passes and `assembleRelease` bundles it. On the emulator, with ONLY the
+  bundled real history held:
+  - the published fresh shell (empty document block, names no app) is GENUINE;
+  - the same file after a ⌘S save in place is GENUINE;
+  - one byte changed in the loader is UNKNOWN.
+
+  The real history only verifies under the release key, so these can't be the
+  debug test key at work. `Gate1Test` pins the same: the corpus's real release
+  key equals the key `Releases.kt` carries, and the app id is `bento-slides`,
+  never the directory name.
+- **Measured on the emulator.** A history signed with the debug key, pinning a
+  slides build and a file that build saved through ⌘S:
+  - the genuine file boots normally under the pinned CSP, and an injected
+    inline script is blocked (a CSP violation fires);
+  - the same file with one byte changed in the loader is served without a CSP,
+    and the injected script runs;
+  - the genuine file with no history held is served without a CSP.
+
+  The one refusal during the genuine boot is the loader's designed inline
+  attempt; it then boots through `blob:`.
+
+- **An oracle in Android's own WebView** (`scripts/test-home-android-gate1-oracle.mjs`,
+  security). It lifts kernel's mutant generator verbatim from
+  `test-gate1-oracle.mjs`, so the two can't drift, and runs the same fixed seed
+  plus a printed random one. A debug-only Activity gives Gate1.kt's verdict for
+  every mutant, and loads every GENUINE one in a WebView with no CSP. With the
+  glued-tag and end-tag operators (50 end-tag mutants in the last run): 500
+  mutants, Gate1.kt agreeing with the reference on all of them, and all 67
+  GENUINE files running only the loader and remover. The controls
+  confirm the oracle sees an extra script and an executing data block. It
+  needs an emulator, so CI skips it, with the reason recorded in
+  `scripts/lib/ci-skips.mjs`.
+
+Identity is not exposed yet: the verdict is held for the agent bridge (stage 4,
+after security's run of A2).
+
+## 2026-10-24 — One svg sanitizer in kernel; an app's policy only tightens it
+
+kernel/src/svgsafe.ts holds the untrusted-svg sanitizer, lifted verbatim from
+slides' renderer, so there is one implementation to audit instead of one per app.
+Type asked for this, at security's suggestion; slides agreed and named the
+couplings below.
+
+- **Slides' behaviour is the default.** Every policy option refuses more: a tag,
+  an attribute, `data-*`, remote hrefs, or escapes and foreign schemes in a
+  value. No option can add a name to a list. scripts/test-svgsafe-policy-browser.mjs
+  holds that: each option removes what the default keeps, and nothing an option
+  keeps was refused by the default.
+- **`scopeStyle` is required, and it only scopes.** There is no safe default
+  scope for a kept `<style>`, so a caller either passes its scoping (slides:
+  `css => scopeCss(css, scope)`) or `null`, which refuses `<style>` elements and
+  `style` attributes. The walk runs sanitizeSvgCss itself and hands the hook
+  the result, so an app passing `css => css` keeps a sanitized sheet, never a
+  raw one. Without that, this hook would be the one option able to loosen
+  (security's condition on #847).
+- **What stays in the app** is what isn't security: how it parses input into an
+  inert document, and scopeCss (hard-won detail #7).
+- **One decoder.** slides' colour gate reads values through the kernel's
+  `cssDecodeIdentEscapes`, the same function the svg-css path uses. Two copies
+  could disagree about what an escaped `u\72l(` says. Measured: making the
+  kernel's decoder a no-op turns the egress rig red at the chart colour sinks.
+- **render.ts re-exports** SVG_TAGS, svgAttrAllowed, svgHrefAllowed,
+  svgUrlRefsAllowed and sanitizeSvgCss, so callers and rigs keep importing them
+  from the renderer.
+
+## 2026-10-29 — slides: the inspector in Penpot's order; layers beside slides; notes under the canvas
+
+Proposed in a contributor branch (to be split into issues before upstreaming).
+The inspector had grown section by section; its information architecture was
+checked against Keynote (Format | Animate), Google Slides, PowerPoint's
+Selection Pane and Penpot (Design | Prototype, layers on the left).
+
+- **Three tabs, one home per control.** Format (how it looks), Animate (how it
+  moves — Animation, Morph, the slide's Transition), Interact (what it does
+  when pointed at — links, hover). A tab with nothing for the selection says so.
+- **Format opens with a header-less block**, as Penpot's Design tab: one
+  align/order toolbar, blend mode with opacity, then W H X Y, rotation and
+  radius with their labels inside the fields. Then the element's own section,
+  Fill, Stroke, Shadow, Blur — optional layers added and removed from their
+  header's + / − instead of a 'none' in a dropdown — and Layout, which says
+  what a layout role does.
+- **Layers live in the side column** (Slides | Layers), not in the inspector.
+  Group rows; rows and groups rename in place. Names are new optional element
+  keys, display only: `name`, and `groupName` carried by every member because
+  a group is no object of its own (docs/format.md).
+- **Speaker notes moved under the canvas**, where PowerPoint, Keynote and
+  Google Slides keep them; in the slide panel they were invisible while an
+  element was selected.
+- **Numbers scrub from their label** and are held to the field's limits.
+- **D8's help layout** moved from a fixed 128px key column to a per-section
+  `fit-content` grid: long keys (and their translations) spilled over the
+  other column. chrome-rulings checks the right edge against the section grid.
+
+## 2026-10-29 — slides: the Penpot-grade editor revamp — everything new is additive
+
+Carried out from an architecture brief ("Extending Bento", not in the repo), with one rule
+overriding the brief wherever they disagreed: **no format version bump and no
+new element type or shape kind.** Shipped shells switch on `type`/`shape`
+with no default and fail the slide on a kind they do not know (the reason
+`heads: 2` is a property). So every new capability is an optional key on an
+existing element, and an older shell sees an ordinary deck.
+
+- **The inspector is a package.** `editor/panels.ts` keeps the PropsPanel
+  controller (rebuild, tabs, accordion, dispatch, the public verbs); each
+  section's builders live under `editor/inspector/` as functions taking the
+  panel. A moved body changed only `this.` to `p.`.
+- **Auto-layout frames are derived geometry, not a container type.** A frame
+  is a `rect` with `layout` (row/col/grid, gap, pad, justify, align, cols,
+  clip, hug); children name it by `parentId` and may `fill` an axis.
+  `layout.ts` writes each child's box (and a hugging frame's size) into the
+  model, derived without committing exactly like connector routing, so the
+  morph, exporters, thumbnails and old shells read plain positioned
+  elements and lose only `clip`. Main-axis order is current position, so a
+  drag reorders. Cost: in an old shell, moving a frame leaves its children
+  until a current editor re-lays the slide.
+- **Tokens extend the palette contract.** `theme.tokens` (values per mode, an
+  active mode); an element binds with `themeRefs[path] = '$name'` and the
+  literal always stays in place. Hand edits are detected, not declared: a
+  bound literal that disagrees with an unchanged token was edited, so the
+  binding drops — one rule covering the inspector, scripts, pastes and old
+  shells.
+- **Components are Penpot's main/copy on ordinary grouped elements**
+  (`component {id, key, main?, over?}`), copies re-derived on every change
+  like connectors; overrides are detected the same way tokens' hand edits are.
+- **A vector boolean is a computed path that remembers its operands.**
+  `d`/`pathBox` are the result, `bool {op, shapes}` keeps the operands for
+  re-editing. Render-time masks were rejected because old shells would show
+  the raw operands. Geometry is zero-dependency (`vector-bool.ts`); exactly
+  abutting shapes are nudged 1e-4px apart, a known ceiling.
+- **One command list.** Keyed editor actions are declared once (the
+  `commands` list in editor.ts, typed and dispatched by
+  `editor/commands.ts`); keydown dispatches through it, ⌘K searches it, and
+  tooltips read their keys from it. ⌘C, Delete, the arrows and Esc stay in
+  the keydown handler because they branch on canvas state; Copy and Delete
+  are listed for the palette only. Gestures stay prose in the ? sheet.
+- **Numbers are text spinbuttons** so `/` and `*` can be typed; a hand-written
+  parser (`inspector/numexpr.ts`, never eval) evaluates them. A leading
+  `+ * /` is relative, a leading `−` is a negative number. On a
+  multi-selection a differing field shows Mixed and an edit there is a delta
+  per element. Field height stays 26px: the one-field-look rule wins over the
+  brief's 28px.
+- **The colour popover drives the same hidden colour input** the inline row
+  uses, so preview, undo, palette links and opacity keep one path.
+- **Canvas feedback never writes the model**: the modifier line, transform
+  pill, morph ghost and morph preview are overlays.
+- **`locked` and `hidden` are `true`-or-absent element keys.** `locked` is
+  editor-only. `hidden` is honoured by renderSlide everywhere; an older shell
+  draws a hidden element — accepted over a non-additive encoding.
+- **The brief's size budget did not hold**: the shell was 737KB compressed
+  before this work (not 560KB) and 770KB after this first pass.
+
+## 2026-10-29 — slides: the revamp's second pass — tools, paint, polish
+
+- **Tools are commands.** The one-letter tools (V F R O L P T; C stays
+  Comment) live in the command list; the topbar's insert buttons are built
+  from it, so `data-cmd`, the letter badge and the tooltip key cannot drift
+  from the key that runs it. The ? sheet's one-command rows read the same
+  list. The path bar (Corner / Smooth / Symmetric, Close path) is contextual
+  like the boolean group and acts on the last-pressed anchor, or all of them.
+- **Paint grows by optional keys.** Radial is the linear `GradientFill` plus
+  `kind: 'radial'` and `cx/cy/r`; an older shell draws the same stops
+  linearly. `strokeDashes` (wins over `strokeStyle`), `strokeAlign` (absent =
+  the old placement, so every existing deck is pixel-identical) and per-corner
+  `radii` (with `radius` kept at the largest corner) each fall back to what an
+  older shell already draws. `flipX/flipY` mirror the content node, never the
+  frame; an older shell draws unmirrored. The shape renderer change is in
+  `kernel/src/shape.ts` (kernel zone): additive optional `ShapeSpec` fields,
+  spaces and type typecheck against it.
+- **Frames follow live**: during a drag the canvas lays out a shallow copy of
+  the slide and moves nodes, never the model; release commits and layout.ts
+  derives the same boxes. Wrap breaks greedily; children whose cross-axis
+  spans overlap share a line, so a settled layout is a fixed point.
+- **A component copy's position is an offset per instance**; a member moved
+  alone overrides `x`/`y` like any other hand edit.
+- **Names are typed where they appear**, never in `prompt()`.
+- **Canvas affordances never write the model**: gradient knobs commit one
+  checkpoint per drag; hover previews restyle the live node and restore it.
+
+## 2026-10-29 — slides: the revamp's last pass — stacks and the last mile
+
+- **Fill and stroke stacks; the top layer is what an older shell draws.**
+  `fills`/`strokes` (bottom first) are drawn when set; the single-paint keys
+  mirror the top visible layer, derived on boot and every doc change like
+  connector routing. A stack exists only with two or more layers, so
+  single-paint decks are byte-identical. The kernel draws each layer as the
+  one-paint shape it would be alone and merges the nodes rather than growing
+  a second renderer. Refs live per layer (`fills.N.color`) and follow
+  reorders. A stack morphs layer by layer only when both sides have the same
+  layers.
+- **Token types widen** to fontSize, opacity, fontFamily and shadow on the same
+  contract (literal stays; only colours keep the property's own alpha; a
+  shadow compares ignoring key order).
+- **`keepAspectRatio` is an every-element padlock** read through
+  `ratioLocked()`: images keep absent = locked, everything else needs `true`.
+- **OKLCH** flags out-of-gamut only past what 8-bit rounding hides; clipping is
+  per channel.
+- **One entrance for floating surfaces** (`--ed-pop-in`, 120ms) and one fold
+  (`--ed-fold-ms`); reduced motion turns both off.
+- **`alt`** is additive, rendered as `role="img"` + `aria-label`; absent means
+  decorative. Contrast is graded against what lies behind the element's centre.
+- **Unpairing a morph never mutates `id`**: a self-paired element gets a unique
+  `-solo` morph key.
+
+## 2026-10-29 — slides: one derive pass; stack layers win on opening
+
+- **Every derived value runs as one pass, in dependency order**
+  (`slides/src/derive.ts`): palette → tokens → components → layout →
+  connectors → stack fallbacks. Boot, every `doc` event and a document
+  replaced in a running editor all call it. Layout used to run first, before
+  tokens and components — both of which write layout inputs (a number token on
+  `layout.gap`, a main frame's gap reaching its copies) — so such an edit
+  settled only on the next, unrelated event. One pass is now a fixed point.
+- **A replaced document is read like a cold boot.** `store.replaceDoc` emits
+  `replace`, and the editor re-seeds the derive memory (the token signature)
+  from the arriving document. Without it, the memory of the PREVIOUS deck's
+  tokens read as "the tokens moved" and overwrote a bound literal an older
+  shell had edited. Undo/redo keep the memory: they restore this deck's own past.
+- **"Has the main moved?" is in the file, not in a replica's memory.** Each
+  copy keeps `component.sig`, a short hash of the main it last followed. A
+  main that no longer matches has moved (the copy follows); a copy that
+  differs from an unmoved main was edited by hand (an override). A replica
+  that just joined, or a session opening a file an older shell edited, reads
+  the same answer as the one that wrote it. Ceiling: a main AND its copy both
+  edited before the next pass (two older-shell edits, or one collab merge)
+  read as "the main moved", and the copy's edit is overwritten.
+- **Tokens drive only what they can drive.** A `$token` ref sits only on paint,
+  size and spacing properties (`TOKEN_KEYS`, in untrusted.ts beside the rule
+  that enforces it at intake), every token write must pass the property's own
+  gate rule unchanged, and token and mode names never resolve through
+  Object.prototype. Opened files get the token rule a restored snapshot gets.
+- **Stack layers are the truth, also on opening — accepted cost.** A file
+  whose single-paint fallback disagrees with its top visible layer has it
+  rewritten from the layer. That is what a hand- or agent-written deck needs
+  (placeholder fallback keys); the cost is that a colour changed in a shell
+  that predates stacks (which can only change the fallback) is lost when a
+  current shell opens the file. The two cases are indistinguishable in the
+  file, and the agent round-trip is the documented workflow.
+- **A copy's frame is its own.** `parentId` and `sizing` are not re-derived
+  from the main: `instanceOf` translates them once through the copy's ids,
+  and drops them when the frame lies outside the component. A batch of copies
+  (paste, ⌘D, Duplicate, Alt-drag) keeps its frames among its copies through
+  `freshGroups`; a child copied without its frame stays a sibling in it.
+
+## 2026-10-30 — slides: one truth for "will this morph"
+
+The Morph section, the layer badge and the canvas ghost all read
+`morphPartners`: a partner on the slide the show arrives from, under a Morph
+transition. A pair that would only exist under Morph is stated, with Use
+Morph. A morph name is renamed together with its partners on the neighbouring
+slides, because renaming one side alone silently ended the pair. The pairing
+picker names elements by their Layers names and never shows ids. The Preview
+plays the whole slide, including what leaves. Play transition waits a fixed
+700ms before stepping, because the show has no ready signal — a known ceiling.
+## 2026-10-30 — slides: the inspector after the UX audit — Esc keeps, focus survives, toolbars wrap
+
+From docs/audit/ux-pyramid-2026-10-30.md. Amends the 2026-10-29 entries where noted.
+
+- **Esc in the colour popover closes and KEEPS the colour** (amending "Esc
+  undoes the preview burst"). The popover previews live, so what the canvas
+  shows is already applied; an Esc that silently reverted it lost work the
+  user thought was done. ⌘Z takes the whole pick back in one step. Focus
+  returns to the swatch.
+- **Focus survives a rebuild.** Every action inside the panel rebuilds it;
+  PropsPanel.rebuild now remembers the focused control by its name and
+  position and puts focus back, or — when the action replaced it (a + became
+  a −) — on the first control of the same section. One place, not one per
+  call site. Section headers are the fold's buttons (Tab, Enter/Space).
+- **The arrange toolbars wrap at a kind's edge** (align · spacing · size,
+  then order · group · flip · boolean), fixed 24×26 tools: a kind never
+  splits and no tool can be covered or pushed out of the panel. Align and
+  distribute have Figma's keys (⌥A ⌥H ⌥D ⌥W ⌥V ⌥S, ⌃⌥H ⌃⌥V) and line up the
+  boxes elements cover on the slide (rotated bounds). A frame's child offers
+  no align and read-only X/Y — the frame places it.
+- **One Solid | Linear | Radial**, in the popover; the fill row no longer
+  carries a second copy.
+- **A refused number says why** instead of reverting silently; Esc in a
+  number field puts the value back and leaves the field; ⌘Z there is the
+  document's undo. "1,000" and "1.000" are read by the interface language's
+  decimal mark; anything still ambiguous is refused, never guessed.
+- **A multi-selection shows Fill, Stroke and Shadow** when every element has
+  them in the same plain form; a paint stack or gradient stays the element's
+  own and hides the shared section rather than flattening it.
+
+## 2026-10-30 — slides: one home for colours, one token picker, one tab component
+
+- **The Tokens view is the single home for the deck's colours.** Theme colours
+  are its built-in "Theme" group (Background, Text, Accent 1 always; Accent
+  2–6, Background 2, Text 2, Link added with + and removed with −), then the
+  deck's own colour tokens. They still write the palette — the format's
+  palette contract and themeRefs are unchanged. The slide panel's Theme
+  section lists no colour (two lists made "theme" and "tokens" look like two
+  systems); code colours, which are not the brand, get their own section,
+  shown only in a deck with code, folded.
+- **One picker binds any field** (inspector/tokenpicker.ts, after Figma's
+  variables picker and Penpot's tokens panel): search, the theme colours first
+  for colour fields, then tokens grouped by the dotted prefix of their names,
+  each row preview · name · value · ✓, and the actions — make a token from
+  this value, select all using it, detach — as a list at the foot. A colour
+  that already equals a theme colour or token offers to bind its uses to that
+  one instead of minting a twin. A multi-selection binds every element at
+  once and shows the pill when they all share one. Every colour popover offers
+  the same swatches, applied as a ref where the field can follow one.
+- **Names and values are text that edits in place**, in the Tokens view, for
+  components and for modes (chips): a click (or F2) makes it a field, Enter
+  or leaving commits and it is text again, Esc puts it back.
+- **Both bars' tabs are one icon-tab component.** The chosen tab always shows
+  its name; the others show theirs only when every one fits, otherwise all are
+  glyphs at once — never a word cut in half. A panel's minimum width is
+  measured from its tab bar in the current language (editor.ts panelMin), so
+  the resizer stops before the tabs could break; the chevron still collapses.
+- **A slide drag lights the gap where it will land** — a thick accent line —
+  and none where the drop would change nothing; the end of the list is a gap
+  too.
+- **The speaker view uses the app's hints** (the hint system takes its own
+  document; both ways of opening the window mount it once), and a lone key —
+  "(L)", "(→)" — is a key chip.
+## 2026-10-30 — slides: one arrange toolbar; quiet field edges in dark
+
+- **One toolbar line.** Align, then spacing and size (several selected), flip,
+  one "Stacking order" menu (four buttons cost a line; Figma and Penpot keep
+  order out of the design panel too), group, boolean — each kind set off by a
+  hairline. Kinds never split; the bar wraps at a kind's edge only when the
+  panel is too narrow. A single element's nine tools fit the default 264px
+  panel on one line; tools grow to fill a wider one.
+- **Dark-mode fields are sunk wells with a quiet edge** (1.5:1 at rest), lit to
+  3.3:1 under the pointer, with the accent ring on focus — Figma's and
+  Penpot's treatment. A 3.3:1 edge on every resting control (the WCAG 1.4.11
+  reading) turned the dark inspector into a grid of outlines; the trade-off
+  at rest is deliberate, and the accent-contrast rig holds both values.
+
+## 2026-10-30 — slides: reordering inside a frame; Enter hands the keys back; frames named for what they hold
+
+- **A frame's flow order is set by placing, not by a field.** The solver reads
+  order from position (ties by array order), so an explicit reorder — a drop
+  slot, an arrow key, a Layers drag — reorders the siblings in the array,
+  stacks them at the frame's origin and lays the frame out again
+  (`layout.ts moveInFrame` / `reflowByArray`). No format change; the result is
+  a fixed point. A drag shows an insertion bar in the gap it will take; a drop
+  past the frame's edge takes the child out (Figma's rule). Inside a frame the
+  arrows move the child a slot (a grid's ↑/↓ a row) instead of nudging it,
+  since the layout would undo a nudge. Paint order among siblings follows the
+  flow order.
+- **Enter in a number field commits and returns focus to the canvas** (Figma),
+  so ⌘D/⌘Z right after act on the document; Tab still walks the fields; Esc
+  still restores and leaves.
+- **Frames are labelled from their contents**, not a stored "Frame" name: a
+  frame holding text is "Card · <its first words>", a frame of frames is named
+  by its direction ("Row", "Column", "Grid"), an empty one "Frame" — so nesting
+  levels read apart in Layers and the header. ⇧A gives a gap of 16 when the
+  selection's spacing is ≤ 0 (overlapping ⌘D copies).
+- **A component is named at birth** ("Component 3"), so the toast, the
+  inspector header and the Tokens list say the same thing; the header's name
+  is click-to-edit text.
+- **Toasts dock at the top of the canvas** (the canvas's foot holds Slideshow
+  and zoom); presenting clears any toast, and the morph offer goes the moment
+  the slide uses Morph, wherever that was set.
+- **No caption wraps beside its control**: one that would wrap goes above it
+  (the measure pass now stacks at more than one line, not two).
+
+## 2026-10-30 — slides: Move (V) and Select (S) are two tools; one is always pressed
+
+In Move, a press-drag moves what it starts on — and a full-bleed background
+image or shape is something, so a slide built on one could not be
+box-selected at all. Select (S) only selects: a drag anywhere draws the box
+and moves nothing, a click selects, Shift adds; it stays on across
+selections, and Esc lets go of the selection before returning to Move.
+Moving stays Move's job, as in Figma. The tool bar presses exactly one tool
+at a time (Move at rest), so which mode a drag will act in is always on
+screen.
+
+## 2026-10-30 — slides: drag INTO a frame, in Layers and on the canvas
+
+Frames could be made (⇧A, F) and their children reordered, but nothing could
+be put into one afterwards. Now, as in Figma and Penpot: in Layers, a row
+dropped on the middle of a frame row goes inside it (the top and bottom
+quarters still mean above and below), and a row dropped beside a frame's
+child joins that frame at that slot; dropped beside a top-level row, a child
+comes out. On the canvas, dragging over an auto-layout frame outlines it and
+shows the slot bar, and the drop puts the selection inside at that slot.
+⌘/Ctrl held while dragging moves over a frame without dropping in — the same
+modifier that, held at the press, duplicates; a duplicate-drag never drops
+into a frame either. A frame never goes inside itself or anything it holds,
+and a locked frame takes nothing. The frame's whole subtree is laid back into
+the array as one block (frame, then each child's unit in flow order), so
+children always paint above their frame and the solver reads the slot order
+(layout.ts moveIntoFrame / moveOutBeside / canAccept); one undo step each.
+## 2026-10-30 — slides: the top bar's three kinds — Save saves, File acts on the document, the app cluster is the app
+
+Supersedes, for slides, the 2026-09-26 ruling "the Save menu holds the
+file's commands". In use the Save ▾ list had grown to eleven rows of which
+three were saving; the rest were the document's (import, export, history,
+JSON) — and About mixed the app's settings with the document's properties.
+In the words of this change's author, it put "too much responsibility on the
+save menu that is not related to save at all … some are configuration for the
+application itself, while others are related to the file."
+
+- **Save ▾ — saving only**: Save a copy…, Duplicate as new deck…, Save with
+  password… (or Change password… / Save without password). ⌘S is Save.
+- **File — the wordmark**: what acts on the DOCUMENT, one list under
+  captions (one click deep — no flyouts, no hover timing, and the same list
+  fits the phone's ⋯): Start from scratch…, Import PowerPoint… · Export:
+  Print or save as PDF… ⌘P, Export slides as images…, Export for PowerPoint…
+  · Version history…, Document properties… (its own dialog), Compress
+  pictures in this deck… · Advanced: Copy document JSON, Copy compact JSON,
+  Replace from JSON… · About bento/slides.
+- **The app cluster — the corner**: ⌨ Keyboard shortcuts (?), Help (guide on
+  bento.page, what's new, ask or report), ⚙ Preferences (⌘,): appearance,
+  language, the launch update check, shrink photos on insert, offline mode.
+  No loose globe button: the language is a preference.
+- **Kept in sight**: Present, Share, the Save split button, Print (also in
+  File ▸ Export) and the app cluster. Print folds into ⋯ only with the rest
+  at the phone tier.
+- **About is only about**: version and format, the update check, credits.
+
+Every moved command is in the command list (⌘K finds it) with its key.
+Spaces still follows the 2026-09-26 map; porting it is a follow-up, not part
+of this change.
+## 2026-10-30 — slides: Fill, Stroke, Shadow and Blur read as Figma's
+
+Each paint section heads with Figma's ⠿ catalog (the deck's theme colours
+and tokens for that property, with Manage tokens) and +; each paint is a row
+of the field, 👁 and −, the eye and − in one 26px column under the header's
+⠿ and +. The field's own palette button gave way to the ⠿: one entry point
+per section. Hiding a single paint keeps it: additive `fillHidden`,
+`strokeHidden`, `shadowHidden`, `blurHidden` (true or absent), read through
+model.ts `visiblePaint` by the renderer and the morph, and stripped by the
+PowerPoint writer — so the canvas, thumbnails, the show and export all agree.
+An older shell draws the paint (it ignores the key); the value is never
+lost. Stacks keep their per-layer `hidden`. A stack row's blend and dashes
+open on right-click (or the menu key); Alt+↑/↓ moves a layer, the grip shows
+on hover. Stroke's line style and dashes sit behind its sliders button, under
+a Position | Weight row. Shadow and Blur are one row each — a chip opens the
+settings — so a second shadow is still not offered.
+
+## 2026-10-30 — slides: hover shows what a click picks; a copy-drag leaves its original drawn
+
+Hovering the canvas outlines what a click would select, before the click
+(Figma's hover): with no key the outermost frame or the whole group, with ⌘
+(Ctrl) the exact element under the pointer, with Alt the next one down the
+dig — and it follows the key being pressed or released with the pointer
+still. Nothing is outlined over the selection itself. A ⌘-drag copy moves the
+originals and commits the stationary copies on release, as before; for the
+drag, a still, inert clone of each original (its subtree included) stands
+where it was, so the spot copied from is never empty — the copy used to seem
+to vanish and reappear. Esc during a move or copy-drag cancels it: nothing is
+committed and the originals are drawn back where the model has them.
+## 2026-11-02 — bento/connect: directory requests (dreq.), the rotation vouch (rot.), and op-specific consent
+
+Three additions to `kernel/src/statements.ts`, with vectors in
+`kernel/fixtures/identity-v1.json`. They are what the directory needs before
+key rotation, freezing and passkey management can be switched on.
+- **`dreq.<op>.<b64u(address)>.<bindHash>.<challenge>.<arg>`** is every
+  agent-signed request that only the directory verifies, in one layout with a
+  CLOSED op set: `contest`, `freeze`, `status`, `cred-add`, `cred-del`,
+  `rc-enrol`. It is bound to a single-use challenge the directory issued, spent
+  before anything else is checked, rather than to a timestamp, so there is no
+  replay window at all. Each op fixes its arg exactly (empty for freeze and
+  status; otherwise a SHA-256 the directory RECOMPUTES from what it holds, never
+  reads from the request). `cred-add` hashes the exact registration bytes,
+  `sha256(attestationObject ‖ sha256(clientDataJSON))`, not the credential id,
+  so the key under an id cannot be swapped in transit. The inner hash fixes the
+  tail at 32 bytes, so the split between the two parts is bound: under a bare
+  concatenation, moving one byte across the boundary gave the same arg, and
+  safety rested on every directory and host decoding CBOR and JSON strictly.
+  It is WebAuthn's own `authenticatorData ‖ clientDataHash` shape. The signer is the account key of the
+  binding the directory currently serves as authoritative, which during a
+  pending rotation is the OLD one, so a pending key signs no request. While
+  frozen only `status` is accepted; `contest` only while pending; the three
+  credential and recovery ops only while active.
+- **Consent for `cred-add`, `cred-del` and `rc-enrol` names the op.** Those
+  three change who can recover the account, so each also needs a `cns.`, with
+  purposes of the same names whose families are `dreq.cred-add.`,
+  `dreq.cred-del.` and `dreq.rc-enrol.`. Never a bare `dreq.`: the family is a
+  prefix check, so a bare family would let one consent authorise any op.
+  Freeze, contest and status need no consent: they remove power or only read.
+- **`rot.<sha256(next bind)>.<sha256(live bind)>`, signed by the OLD account
+  key, is the rotation vouch**, replacing "the old key also signs the new
+  `bind.` bytes". A signature's meaning belongs in its own bytes, so nothing an
+  account key signs about its own binding can be replayed as a vouch. It
+  carries no challenge, because a client checks it OFFLINE against the binding
+  it pinned. `verifyRotation` requires: next self-signed and in date, same
+  address, seq + 1, next.prev = sha256(pinned), the rot. naming exactly those
+  two hashes in that order, the rot. signed by the pinned key, and next
+  CREATED within the pinned binding's lifetime (± the 5-minute skew), else
+  `stale-vouch`. A key's authority to vouch ends when its binding does:
+  otherwise a key leaked after expiry (a retired device), with a directory
+  serving the chain, turns a pinner's "key changed" warning into a silent
+  follow. The pinned binding is never checked against the current time, so a
+  legitimate chain still verifies after its old binding expires; legitimate
+  rotations always pass, because the directory starts one only from a live
+  binding.
+- **A rotation resolved by the recovery code has no `rot.`**, and pinners warn.
+  That is intended: the old key was reported lost or contested, and no
+  directory-asserted marker may soften the warning.
+- **The new rows are in their own fixture sections** (`dreq`, `rot`,
+  `dreqConsent`), not in `statements`, because host runners dispatch
+  `statements` rows by type and refuse an unknown one. Each host adopts them in
+  its own change.
+
+## 2026-11-02 — bento/connect: kx placement is mode C (a per-device kx and a recovery kx, both required)
+
+The maintainer ruled identity-design §6b: **mode C.** Every `dev.` carries
+that device's own key-agreement key (ECDH P-256) and every `bind.` carries the
+account's RECOVERY kx. This replaces the 2026-10-18 holding rule, under which
+both slots had to stay empty until the ruling.
+
+- **Both slots are REQUIRED, and there is no other mode.** An empty slot is
+  refused with `kx`, as is a value that is not an uncompressed P-256 point or
+  that repeats a signing key of the same certificate. The kernel's mode table
+  (`unruled`/A/B/C) and every host's copy of it are gone, not set to C: a
+  switch that still accepted an empty slot or a 32-byte blob would be a
+  lenient path one call away. `KX_MODE` stays as a constant, `'C'`, for the
+  rigs to assert.
+- **The account blob is exactly 64 bytes**: the account scalar ‖ the recovery
+  kx scalar. Both blobs (PRF and recovery code) carry the same plaintext, and
+  each scalar must be in 1..n−1 and match its directory-signed public half: the
+  account key and the binding's kx slot. A 32-byte account-only plaintext is
+  refused with `length` after it decrypts, never read as a partial key set.
+  `blobs.*.wrongLength` in recovery-v1.json carries 32-, 63-, 65- and 96-byte
+  blobs sealed under the right key and aad, so every host proves it refuses on
+  length rather than failing to decrypt.
+- **A device's own kx never leaves it**; only the recovery kx's scalar travels,
+  in the blobs. The light tier (the extension) generates its device kx
+  non-extractable and re-imports the recovery kx non-extractable after sealing
+  the blobs, as it already did for the account key.
+- **Enrolments made before this ruling are discarded, never migrated.** They
+  have no kx and 32-byte blobs, and nothing under mode C accepts either. The
+  extension's stored identity record moves to v2; a v1 record (or one with no
+  version) reads as none and is deleted, and setup starts again. No upgrade
+  path exists by design: every such enrolment is a test enrolment.
+- **identity-v1.json and recovery-v1.json are regenerated.** identity-v1 drops
+  `kxModeDefault` and every per-row `kxMode` for a top-level `kxMode: "C"`, and
+  every accepted `dev.` and `bind.` fills its slot. recovery-v1's `scalars`
+  rows are now 64-byte plaintexts checked against both public halves. The
+  Swift, Kotlin, Rust and extension ports and their rigs change in the same
+  PR, so no host runs against vectors it cannot pass.
+- **Security's conditions for C (§26c) bind the sharing work that uses the
+  recovery kx, not this format change:** "unwrap once and drop" bounds only a
+  device compromised after the drop; the recovery kx is exactly as safe as the
+  blobs, so blob compromise exposes all history until the next rotation;
+  removing a device as lost or stolen always rotates the recovery kx; history
+  for a new device comes from an existing device re-wrapping to its kx
+  whenever one is reachable, and from the recovery kx only when none is; and
+  the organisation option is pure B (no recovery kx), with escrow elsewhere.
+  Senders wrap to every device kx AND the recovery kx, never the recovery kx
+  alone.
+- **Guarded by mutants.** `scripts/test-kx-mode-mutants.ts` reintroduces ten
+  lenient paths into a copy of kernel/src (an empty slot read as no kx, no
+  point check, a kx equal to a signing key, either certificate ignoring its
+  slot, a 32-byte blob beside a 64-byte one, any length of at least 64, the kx
+  scalar never matched, a missing kx public half skipping the match, a seal
+  without a kx) and requires test-statements or test-recovery to fail on each,
+  after the unmutated copy passes both.
+
+## 2026-11-03 — Android: Bento ID setup (home/android)
+
+Setup is built and reachable only from a dev build (debug, or the minified `releaseCheck`). What it settles, so a
+later change does not undo it by accident:
+
+- **The setup screen has no entry point in a release build.** `SetupActivity` is
+  not exported and nothing launches it, and a release build pins no directory key
+  (the keys are not minted), so the flow refuses before it asks for anything. A
+  dev build exports it and takes the directory URL and a test key from the
+  launching intent. Release behaviour is unchanged until the strings are ruled on
+  and the directory is live.
+- **The account's scalars rest under a Keystore AES key that needs the person for
+  every use.** The account signing key and the two kx keys must move between
+  devices, so they cannot be Keystore keys. They are generated in memory, sealed
+  under an AES-256-GCM key with the consent key's authentication parameters
+  (BiometricPrompt; the device PIN as well from API 30; it survives a new
+  fingerprint), and zeroed. The portable copy is the recovery blob, not this
+  file. Nothing secret reaches disk before the last step, and a process death
+  before then restarts setup.
+- **Order, and what each step refuses.** The memory Argon2id needs and the
+  derivation self-check are checked BEFORE an email is bound; the directory's
+  attestation is checked against a pinned key, by exact kid, and anything but
+  `active` stops setup; the typed recovery code is checked against the one shown,
+  and a device short of memory is reported as that, never as a wrong code. A
+  managed device (any identity managed-config key present) does no identity
+  operation.
+- **The recovery code is enrolled at setup** with an account-signed
+  `dreq.rc-enrol.` over the exact enrolment body, plus the consent key's `cns.`
+  (two fingerprint prompts in all: consent, then sealing). A device with no consent
+  key (API 26–29, no biometric enrolled) finishes setup with the recovery code
+  NOT registered and says so; it is never shown as registered.
+- **The derivation self-check is a known answer** (kernel's recovery-v1
+  `derivations` row) run before binding. The release-APK check builds the
+  minified `releaseCheck` variant, which is release as configured (full R8 optimisation and obfuscation) plus the
+  dev switch, and runs it on a device; its positive control is a build whose R8 rules break
+  a function the check covers, which must read FAIL.
+- **Not ported:** the display `name` and device `label` fields are emitted empty
+  until the Unicode display filter has an Android port. Certificates live a year.
+
+## 2026-11-03 — bento/connect B1: the identity calls in `home/bridge.js` (whoami, sign, resolve)
+
+- **One shared object, built from a declared capability.** A host that has
+  verified the document's bytes (gate 1) declares `window.__bentoHostCaps =
+  ['identity']` ahead of `bridge.js`. The bridge then defines `__bentoIdentity`
+  exactly as `kernel/src/identity.ts` requires: a non-writable, non-configurable
+  data property holding a frozen object of closures with `contract: 1` and the
+  three phase-1 calls. A host that does not declare it, and any subframe, gets no
+  object, so the kernel does what it did before identity existed. `unwrap` and
+  `share` (phase 2) are not defined.
+- **The wire** is the ordinary `call()` channel: `{id, op:'id.whoami'}`,
+  `{id, op:'id.sign', purpose, payload}`, `{id, op:'id.resolve', pub}`. Nothing
+  names the document or a caller; the host knows who is asking. Replies are
+  `(id, ok, value)`; a refusal word is the K1 `SignRefusal`. The bridge re-shapes
+  every reply: a wrong-typed field is a refusal or `null`, an unknown word is
+  `unavailable`, and an `{email}` lookup (phase 2) is answered `null` without
+  leaving the page.
+- **The session limits are the host's, not the bridge's.** Past the idle or
+  overall limit (security §2e B) the host answers `sign` with `reauth` until the
+  person re-authenticates AT THE HOST. The bridge passes the word through, caches
+  nothing and never retries. On desktop the limit is the agent's, and the rig
+  drives the real agent across both limits.
+- **A replaced reply hook cannot redirect replies.** The Android-style transport
+  now calls its reply function directly instead of through `window.__bentoNativeReply`,
+  which page script can overwrite.
+- **Each host routes the `id.*` ops to its own agent and keeps its own gates**
+  (on desktop: this webview's capability, then genuine bytes). No host ships a key
+  store yet, so a host with no account answers `no-identity` (`whoami`, `sign`)
+  and `null` (`resolve`).
+## 2026-11-03 — bento/connect: device linking is one protocol, link v1, with kernel vectors
+
+Linking hands a new device (N) the account key and the recovery kx from a
+device that holds them (H). iOS and Android had designed two different
+pairings; this replaces both with one protocol every pair of hosts runs, and
+fixes its bytes in `kernel/src/link.ts` with a `link` section in
+`kernel/fixtures/identity-v1.json` (security §39.1, which accepted the design
+with seven conditions).
+
+- **The link code is a recovery code in every byte**: 80 random bits, printed
+  `XXXX-XXXX-XXXX-XXXX-C`, parsed by the same forgiving reader. The displayer
+  shows it as a QR and as text; typing it is the no-camera path, not a second
+  protocol. HKDF over the code's 10 bytes (empty salt, infos
+  `bento/id/link/v1/{id,tok,salt}`) gives the slot id, its bearer token (the
+  directory stores the token's SHA-256) and a 32-byte salt that is never sent.
+- **The code is in the key salt.** The displayer writes `lnk0.<E_D>.<H|N>`, the
+  scanner `lnk1.<E_S>`; both compute the transcript
+  t = b64u(SHA-256("lnkt.v1." ‖ id ‖ "." ‖ E_D ‖ "." ‖ E_S ‖ "." ‖ roleD)) and,
+  from the ECDH x-coordinate Z with that salt, `h2n`, `n2h` and the SAS key
+  (infos `bento/id/link/v1/{h2n,n2h,sas}.` ‖ t). The directory relays both
+  ephemerals but never sees the code, so it can derive no key, and an
+  ephemeral it substitutes changes the SAS. A reflected ephemeral (E_S = E_D)
+  gets no transcript.
+- **The SAS is 6 digits that N shows and the person types into H**, never a
+  "do these match?" tap. It is the first 4 bytes of the SAS key, big-endian,
+  mod 10^6, zero-padded. One attempt per slot.
+- **Roles are checked, not trusted.** The scanner proceeds only if exactly one
+  side holds an account. (Hosts must also never start the H side from an
+  `id.bento.page/l#` link; that is UI, not bytes.)
+- **Every sealed message is AES-256-GCM with AAD = `lnka.v1.<t>.<n>`**, the
+  transcript and the message number, on the wire as iv ‖ ciphertext ‖ tag.
+  Each key seals one message in one direction (n2h seals 2, h2n seals 3), and
+  the module picks the key from the number, never the caller.
+- **msg2, N's offer**: `lnk2.<devicePub>.<consentPub|empty>.<kx>.<label|empty>.<platform>.<popDevice>.<popConsent|empty>`.
+  The kx is N's own (mode C). Each key proves possession by signing
+  `lnkp.v1.<t>`; a consent PoP is present exactly when a consent key is.
+- **msg3, H's completion**: `lnk3` and seven lines (H's `dev.` + sig, a `cns.`
+  with purpose `link` and audience `dir` over N's `dev.` text + sig, N's `dev.`
+  + sig, and SEALED = the 64-byte account blob plaintext under h2n). The
+  directory releases it only through `verifyLinkRelease`: the challenge is
+  spent first (every refusal before the spend is `grammar`), the binding must
+  be `active`, H's `dev.` and N's `dev.` must both name the binding's account
+  key, and the consent must verify under H's certified consent key. A
+  light-tier H consents by WebAuthn instead, which this message does not
+  carry. One completion per slot is the directory's rule, not these bytes.
+- **N checks what it was given** (`openFinal`): its `dev.` must name exactly
+  the devicePub, consentPub and kx it offered and the account key of the
+  binding served under a pinned directory key, and both released scalars must
+  match that binding.
+- **No new signed statement family.** `dev.` and `cns.` purpose `link` already
+  existed. The link texts take the prefixes `lnk0`–`lnk3`, `lnkt`, `lnkp` and
+  `lnka` (`LINK_PREFIXES`), which no statement family may use. The `link`
+  section is a new top-level section, so host runners that do not know it yet
+  keep passing until they adopt it.
+- **Guarded by mutants.** `scripts/test-link.ts` recomputes every
+  deterministic row byte for byte and checks every verdict;
+  `scripts/test-link-mutants.ts` reintroduces fifteen lenient paths into a copy
+  of `link.ts` and requires the rig to fail on each.
+## 2026-11-03 — link v1: SEALED carries the account key and the address, and the slot wire is fixed
+
+Two follow-ups to the link v1 entry above, both from porting it to iOS.
+
+- **msg3's SEALED is the 32-byte account scalar and the address, and nothing
+  else.** The first cut sealed the 64-byte recovery blob (account ‖ recovery kx), which handed
+  every newly linked device the recovery kx. That contradicts security §26c.4:
+  the recovery kx is touched as rarely as possible, and when an existing device
+  is reachable the new device's history comes from that device re-wrapping to
+  the new device's own kx, never from unwrapping the recovery kx. Linking always
+  has H present, so it never needs it. H therefore never needs the recovery kx
+  to link a device.
+- **The address travels inside SEALED**: the plaintext is the scalar, then the
+  address in UTF-8, in normal form (it re-normalises to itself under
+  `kernel/src/address.ts`) and at most 254 bytes. A new device otherwise has no
+  way to learn which account it is joining except by a person typing it, and
+  the address must not ride in the QR or the code. So SEALED's length is a
+  bounded range, `SEALED_MIN_LEN` to `SEALED_MAX_LEN` (constants of their own,
+  not derived from the recovery blob's length), and the directory's release
+  check and N's parse refuse anything outside it as `grammar`.
+- **N takes the account key from the binding for THAT address.** `openFinal`
+  requires normal form, then looks the address up and verifies the answer
+  itself: the binding must be for exactly that address, attested `active` under
+  a pinned directory key, and its accountPub must be the received scalar's
+  public key (`unpackAccountScalar`). Its recovery kx plays no part. So H cannot
+  name an address the scalar does not belong to, and the directory cannot answer
+  with some other address's binding. N looks nothing up until SEALED has opened.
+- **N asks before it stores.** `openFinal` returns the address and the binding's
+  name; the host shows `Link this device to <address> (<name>)?` and declining
+  aborts and deletes the slot. A typed address is only a fallback for a failed
+  lookup. This supersedes any host flow that asks for the address up front.
+- **The old 64-byte payload stays in the vectors**, so a host still sealing those
+  bytes fails loudly rather than half-working. Its length is now in range and the
+  directory sees only ciphertext, so the release check passes it and N refuses
+  it, as `address`. A 32-byte scalar that is not the binding's account key
+  (another account's, and the binding's own recovery kx scalar) is `key-mismatch`.
+- **How each message travels on the slot is now part of the contract**
+  (`encodeSlotMsg` / `decodeSlotMsg`): msg0 and msg1 as canonical unpadded
+  base64url of their UTF-8 text, msg2 as its sealed wire unchanged, msg3 as its
+  text unchanged. Decoding refuses padding, set trailing bits, text that is not
+  UTF-8, a byte-order mark (the decoder would otherwise swallow it, giving one
+  text two wires), a msg0 or msg1 sent raw instead of encoded, a message under
+  the wrong number, a msg2 shorter than an iv and a tag, and anything over 4096
+  bytes once decoded. The limit is always on the decoded message, and the
+  directory must count it the same way: for msg2, the sealed bytes rather than
+  their base64url text. Before this, iOS had to
+  choose an encoding that no spec pinned, and two hosts choosing differently
+  would never link. The `link.wire` rows are byte for byte both ways.
+
+## 2026-11-04 — slides: upstream 1.2.11 and 1.2.12 merged into the revamp; where the two met
+
+Merged as is: the 1.2.12 security fix (Reveal's link-preview overlay and
+background iframe cut from the bundle, svgsafe hardening), the release
+bookkeeping, and every 1.2.11 feature the revamp lacked — Indent/Outdent in
+the formatting bar, typed and pasted web addresses become links, pasted runs
+of spaces kept, a typed backslash kept, `- `/`* ` starting a list at once,
+Copy on text with no fontFamily, links and lists round-tripping through
+PowerPoint, the speaker-view work, the formula spring — and the bento/connect
+kernel commits. slides/CLAUDE.md now holds the slides architecture (#853);
+the revamp's notes moved there with it. schema/slides-1.2.10.json is
+upstream's released snapshot again; build-schema now refuses to rewrite a
+released twin, so the revamp's keys live in schema/slides.json until the
+next version.
+
+Where both had built the same thing, one implementation each:
+
+- **Lock (#838 / #864 vs Layers' padlock).** Same key, `locked`, upstream's
+  declaration (boolean, written only when true). One canvas marker,
+  upstream's `data-locked` (the revamp's `ed-locked` class is gone), with its
+  selected-lock outline. Upstream's semantics win: never deleted from the
+  canvas (a mixed selection deletes its unlocked part and keeps the locked one
+  selected), never ghost-cut, reached by Layers or Alt-click — the dig adds
+  locked elements under the point to the painted stack, since a locked node
+  takes no pointer. ⌘L is a command in the list (⌘K, the ? sheet) that yields
+  the chord to the browser when nothing is selected (`yields`). Layers' padlock
+  button stays the UI; upstream's inspector Lock button is not carried, and
+  its strings were dropped as orphans.
+- **Press-and-drag an unselected element (#867 vs ux-canvas).** Upstream's
+  fix won: two timer hops after waitToChangeTarget, measured against croact's
+  second render; the revamp's two-rAF settle is removed (rAF is not ordered
+  against timers). The revamp's frame-aware drag target stays.
+- **A slide dragged to the end (#859 vs the drop line).** The revamp's drop
+  line and end gap stay (they land at the end); upstream's separate end-drop
+  wiring is not carried. Its rig (sidebar-drop-end) runs against the revamp's
+  handler: the synthetic drags now carry a pointer position, since the drop
+  line places a drop by where the pointer is, and the handler, like
+  upstream's, claims only a drag carrying text/bento-slide.
+
+## 2026-11-04 — slides: ⇧A keeps loose-shape cards whole
+
+⇧A already kept frames whole (a selected child whose frame is selected
+rides along, 2026-10-30). A card drawn without frames — a rounded rect with
+a title and a body lying on it — had no such unit, so a marquee over three
+of them and ⇧A laid all nine elements out in one row. Now a plain rect
+(no layout, not rotated) whose box holds other selected elements that paint
+above it is a card: the rect itself becomes a hugging column frame holding
+them, its padding and gap read from where they sat, so its id, paint and
+morph partners stay and it looks as it did. The cards and every other
+selected element are then wrapped in one row with the spacing they had, as
+before; one card alone is just made a frame, nothing wraps it. One undo
+step. A holder is the outermost such rect, so a rect on a rect is one card.
+Only a rect can hold: an ellipse or an image under texts is not a frame, so
+its elements stay loose as before.
+
+## 2026-11-04 — slides: a hex typed where there was no paint comes in at 100%
+
+An auto-layout frame starts with no fill (absent, or the literal
+`transparent`), and typing a colour into it changed nothing visible until
+Opacity was set too — read as the field being broken. Now a 6-digit hex
+typed into such an unpainted fill comes in at 100%; a typed alpha
+(#rrggbbaa, which the field now takes) wins. A fill the user SET to 0% keeps
+its 0% when a hue is typed — 2026-10-29's rule stands, as in Figma, where
+colour and opacity are separate fields. One place: colorField, told by
+colorAlpha whether the value was unpainted.
+
+## 2026-11-04 — slides: a group is entered by double-click, like a frame
+
+A component copy is a group, and a click grows to whole groups, so the
+only ways into a copy were ⌘-click, Alt-dig and Layers — the card inside a
+copy could not be reached to change its corner radius the way a plain card
+is. Groups now follow the frames' rule (2026-10-30, the UX audit's Figma
+selection model): a click picks the whole group, a double-click goes in to
+the member under the pointer (the outermost one in the group, so a copied
+card comes before its texts), and Esc comes back out a level — frame child →
+frame → whole group → nothing. Esc to the whole group also leaves it, so
+the next click picks the group whole again.
+## 2026-11-07 — bento/dash: a date is a value, stored as the ISO text it always was
+
+Dates and times on a dash sheet now compute (`=A4+1`, `=B1-A1`,
+`=TEXT(A4, "dd mmm yyyy")`). What was decided, so nobody re-derives it:
+
+- **The stored form does not change.** A date stays its canonical text in the
+  file: `YYYY-MM-DD`, `YYYY-MM-DD HH:MM[:SS]` (a space; a `T` is read, never
+  written), `HH:MM[:SS]`. The cell's date or time format says what the reader
+  sees. The formula engine reads the text as the moment (`dash/src/datetime.ts`)
+  and writes results back in the same spellings. Excel's serial numbers were
+  rejected: an older dash would have treated them as plain numbers, summing,
+  charting and printing 46085. With text, an older build shows the date, cannot
+  compute with it, and saves it back byte for byte. `test-dash-dates-oldshell.ts`
+  runs the real dash 0.2.0 and 0.3.0 code against the new values.
+- **Arithmetic follows Excel where Excel means something.** A date plus or
+  minus a number is a date. A date minus a date is a number of days. A date
+  plus a time is a datetime. A time minus a time is a number (a fraction of a
+  day, which a Time cell shows as a duration). `date + date`, `number − date`
+  and `date × n` are refused with a reason, never turned into a number. A time
+  of day reads as its fraction of a day in other arithmetic (`A1*24`).
+- **Datetimes are wall-clock, with no zone.** Adding an hour to 01:30 on a
+  spring-forward night gives 02:30.
+- **NOW() and TODAY() read the frozen instant on the viewer's clock.** The
+  instant in the file (`doc.modified`) is the same for everybody. The date and
+  time shown are local to whoever opens it, as in Excel. This replaces "a
+  saved file shows the same date to everyone": that rule printed the raw UTC
+  instant, and showed the wrong date for half the day in the Americas and Asia.
+- **Ambiguous entry is unchanged.** `3/4/2026` is still kept as text. Whether
+  to guess from the locale is a pending maintainer decision.
+- **EDATE clamps to the end of a shorter month**, as Excel does: 31 January +
+  1 month is 28 February.
+
+## 2026-11-08 — A file another program changed is never overwritten
+
+Other programs edit `.bento.html` files in place: scripts, text editors,
+coding tools. A document open with a held File System Access handle rewrote
+its file on every auto-save (2.5 s after an edit), on ⌘S and on "Update this
+file", and each of those silently replaced the other program's edit. Maintainer
+decision, 2026-11-08: detect it and do not write.
+
+- **The signal is the file's own stamp**, `lastModified` and `size` from
+  `handle.getFile()`. It is taken when the handle is adopted (drop, launch
+  queue) and read back after each of our writes; every write through the held
+  handle compares first. A moved value means the write does not happen.
+- **Compared against the value read back, never the clock.** Some file
+  systems round mtime (FAT to 2 s), so a clock-derived stamp would raise false
+  alarms on our own saves. All reads and writes of the held file run one at a
+  time in the kernel, so one of our writes is never mistaken for an outside
+  edit by the next.
+- **Once tripped, the handle stops writing** until the author chooses. The
+  kernel exposes the choice and not the UI: `onFileChangedOnDisk` (the event),
+  `fileChangedOnDisk()`, `keepMineOverDisk()` (accept the disk's stamp as the
+  baseline so the next write overwrites once, deliberately, and tracking
+  resumes) and `readDiskVersion()` (the disk text; writes stay refused until
+  its `accept()`). Each app surfaces it; slides first.
+- **A reconnected handle** (a remembered handle re-permissioned on ⌘S) has no
+  stamp from this session, so the file's `#bento-doc` must still equal the one
+  the page booted with.
+- **What it cannot see:** a host handle whose `getFile()` reports no stamp is
+  written unchecked, as before; an edit landing between our check and our write
+  is lost, as before. Writes to a file just picked (copies, exports, backups)
+  are not checked: the picker already asked. Encrypted documents and the
+  IndexedDB recovery copy are unchanged.
+
+Guards: `scripts/test-disk-change.ts` (fake handle on a 2 s-mtime file
+system, nine mutants and a control) and `scripts/test-disk-change-browser.mjs`
+(real Chromium handles).
+
+## 2026-11-08 — The bento/id directory (`server/directory/`) is AGPL-3.0-only, with a CLA
+
+Maintainer ruling, 2026-11-08. The directory service behind id.bento.page is
+licensed under the GNU Affero General Public License, version 3 only; the rest
+of the repository stays MIT.
+
+- **Why AGPL there:** the directory is a network service, not code that
+  travels inside a document. The AGPL's network clause means anyone who runs a
+  modified copy for others must offer those users its source.
+- **Scope is the directory alone.** `server/directory/` carries its own
+  `LICENSE` (the unmodified FSF text), `AGPL-3.0-only` SPDX headers on every
+  source file and in `wrangler.toml`, and a `package.json` whose only job is
+  the `license` field (plus `"type": "module"`, which its ESM sources already
+  are). The kernel modules it imports (`kernel/src/statements.ts`,
+  `address.ts` and friends) and its rig in `scripts/` stay MIT; MIT code can
+  be combined into AGPL work, and nothing MIT imports the directory except
+  that test rig.
+- **`-only`, not `-or-later`:** the repository has no GPL-family precedent,
+  and `-only` keeps the choice of any future licence version with the project
+  through the CLA rather than handing it to a licence steward in advance.
+- **CLA:** contributions to `server/directory/` need the individual CLA in
+  `server/directory/CLA.md` (adapted from the Apache ICLA v2.2), which grants
+  the project the right to relicense them. Contributions anywhere else need
+  nothing new. Until a CLA bot is installed (a maintainer account action), a
+  contributor agrees by posting the comment the CLA gives on their pull
+  request, and the reviewer checks for it before merging.
+
+Pointers: `server/directory/README.md` "Licence", `CONTRIBUTING.md` "License".
+
+## 2026-10-21 — bento/connect H2: the desktop host's trust store, origins and arming (home/desktop/host, home/desktop/hostcore)
+
+- **The security rules live in a crate with no webview** (`home/desktop/hostcore`),
+  so every one is unit-tested on any machine; the Tauri app (`home/desktop/host`)
+  only wires them to events.
+- **Trust store.** The signed `releases/<app>/history.json` files are bundled at
+  build time (`build.rs` embeds every `*history*.json` under `releases/`, or
+  `BENTO_HISTORIES_DIR`). Embedding is not trusting: each is verified against the
+  pinned release key on first read. The release key is pinned in ONE place
+  (`hostcore::trust::RELEASE_KEY`); a rotation is an app update pinning only the
+  new key. The newest verified history per app is kept in the data directory as
+  the anti-rollback floor; gate 1's `accept_history` decides every replacement,
+  and histories are refreshed only by a user action. A document is genuine only
+  if exactly one release across every app's history matches every block.
+- **Gate 1 runs at every serve, on exactly the bytes served**, and a load arms
+  from that verdict: a reload after a save, or a watchdog-recreated webview,
+  always arms from a fresh verdict on what it actually received.
+- **Arming is a two-step handshake.** A finished load of the document mints a
+  capability and a nonce, PENDING; the shim echoes the nonce and the host arms
+  only if no newer load has started. Every load start revokes. Per-load state
+  resets in the same step that mints.
+- **No Tauri capability file ships.** Page script reaches no core or plugin
+  command; the host's own two commands are gated by the per-load secret.
+- **Envelope documents (format `bento/enc`, password or identity-sealed)** take a
+  path-only origin plus an epoch that rotates when the file is replaced by
+  something the host did not write (Unix: device and inode; the Windows file ID
+  is owed with the Windows host). Never a wipe, never a prompt.
+- **Neutral title while sealed, matching the saved file's title** (§30): the
+  window title of an envelope document is the app name.
+- **The rigs are part of the host**: the `rig` feature (never shipped) adds the
+  probe, a dead drop and a report sink; `rig/check.py` asserts every row, and a
+  deliberately broken capability check fails rigs 2 and 6.
+
+
+## 2026-11-04 — bento/connect H2 on Windows: WebView2 measured on a hosted runner (home/desktop/host)
+
+Measured on GitHub's hosted `windows-latest` (WebView2 runtime 156.0.4314.50), the same rigs as
+Linux, 543 checks passing (read from the job log; each race attempt that lands adds two rows, so
+the total moves between runs). Windows Hello and a real TPM consent key are NOT measured (a hosted runner has
+neither); the Windows key store is an explicit stub that refuses everything until a real-PC session.
+
+- **Per-document origins are distinct origins on WebView2.** A document is served at
+  `http://bento.<24 hex>.localhost/` (wry's custom-protocol form on Windows). Two documents report
+  two different `location.origin`s, and with BOTH forced onto one shared profile directory
+  (`pairshared`, rig only) IndexedDB, BroadcastChannel and cookies are still separate, so the origin
+  alone separates them. The separate-profile fallback (§19e 5) is not needed, and the host still
+  gives each document its own profile directory.
+- **Tauri on Windows treats only `http://bento.localhost` as the app's own origin.** A per-document
+  origin is "remote" to it and every custom command is refused ("not allowed on origin") unless a
+  remote capability names it. **This reverses "no Tauri capability file ships" on Windows only:**
+  `capabilities-windows/documents.json` admits exactly `bento_arm` and `bento_file` to
+  `http://bento.:h([0-9a-f]{24}).localhost/` (`"local": false`), nothing from core or any plugin,
+  and both still demand the load's capability secret. The ACL is a second layer and never the
+  boundary: the capability stays the rule. The pattern is the tight form because the first glob,
+  `http://bento.*.localhost/*`, also matched `bento.evil.localhost` and `bento.a.b.c.localhost`.
+  `bento_id` is not granted, since nothing on Windows can use it until a key store exists. Linux
+  ships none, as before. `release-check.sh` asserts the compiled set exactly (`capcheck.py`). The
+  rig adds two more files (rig commands and `bento_id`; the attacker fixture's origin) that exist
+  only in rig builds, so every rig also has a build without `rig-embed.json` for one scenario:
+  the ACL that ships, refusing an embed that holds the window's own secret.
+- **Embedded frames.** A sandboxed frame (origin null) is refused by Tauri's IPC itself ("Origin
+  header is not a valid URL") even holding the window's own secret; an unsandboxed frame of another
+  origin reaches the host only if the platform ACL admits it (rig only) and is then refused by the
+  secret (no capability / capability refused), with the own-secret control accepted.
+- **`on_navigation` is main-frame only on WebView2.** wry wires it to `NavigationStarting`, never
+  `FrameNavigationStarting`, so "the policy fires for iframes" is true on WebKitGTK alone. On
+  Windows the navigation policy for FRAMES (§19e d4) rests on the document's pinned CSP and nothing
+  else. A genuine document's frame sent to plain http is refused by `frame-src` on both engines; an
+  unknown document has no CSP, so on Windows it can frame http (the rig's d4 row: the frame loaded
+  and the policy never saw it), holding no secret and refused by the ACL. The main-frame half is
+  unchanged.
+- **Origin-Agent-Cluster:** the attribute is `window.originAgentCluster`, and it is `true` on
+  WebView2 (an earlier version of this entry read a misspelt name and called it unexposed).
+  `document.domain = "<hex>.localhost"`, the document's own parent, is a silent no-op under the
+  header, and with the header at `?0` (the rig's negative control) the attribute reads false and
+  the same write takes effect, so these rows can fail. `document.domain = "localhost"` throws
+  SecurityError with or without the header, because a single label can never be set, so it says
+  nothing about the header; it is why §19f(3) holds in substance, since sibling documents share
+  only `localhost`. Cookies set with `Domain=localhost` are refused; the document's own host and
+  its `<hex>.localhost` domain are accepted and invisible to a sibling.
+- **One renderer process per document:** distinct renderer PIDs for two documents, stopping any one
+  (NtSuspendProcess) freezes exactly one document, stopping all freezes both (negative control).
+- **A cancelled navigation reports a finished load on WebView2, and its request still goes out.**
+  Measured per navigation, on a genuine and an unknown document: `http:`, `mailto:` and `blob:`
+  reach `on_navigation`, are cancelled, and each report one finished load at the document's URL
+  with no load start, so any such link in a document does it. `file:` and `data:` never reach the
+  policy and report nothing. WebKitGTK reports no finished load for any of these. The `http:`
+  request also reached the rig's server every time on WebView2, while the page stayed where it
+  was: cancelling stops the commit, not the request, so on Windows "the policy refused it" does
+  not mean "nothing was sent". For `https:` that adds no reach, since an allowed `https:` navigation
+  leaves before its bounce on both engines. Plain `http:` is reach an allowed navigation lacks: a
+  local http-only service gets a GET. An unknown document already has that, having no CSP; for a
+  genuine document it is a bare GET to a URL written in the deck.
+- **One mint per generation (all platforms).** Because of the above, WebView2 reports several
+  finished loads for one generation in ordinary use. `Load::load_finished` now mints once: a repeat while PENDING hands back the same
+  secret and nonce, and a repeat once ARMED does nothing. Without this, the order
+  pending, armed, pending left the host pending under a new secret an armed page ignores, so every
+  later call failed for the rest of the load and the handle and exports were wiped. The rig row is
+  a real save through the host after each blocked navigation and after the bounce, never page state.
+- **Shim change (all platforms):** the shim adopts a capability secret only when `bento_arm`
+  succeeds, and ignores later deliveries once armed. It is needed beside the rule above, not
+  instead of it: alone it fixes only the order pending, pending, armed.
+- **A load's verdict is every serve since the previous load start, ANDed and fixed at this load's
+  start, and the mint consumes it (all platforms).** A serve cannot be tied to a generation, because the main document is served before
+  its load start, which both engines raise at commit. So the old page still holds a live capability
+  after its reload was served, and with an overwriting verdict an unknown document could reload,
+  swap a genuine shell over its own file in that gap, fetch its own URL from the new page, and be
+  armed genuine while its unknown bytes ran (security measured this reaching the agent on
+  WebKitGTK; nothing could sign, since no store is wired). One unknown serve now makes the load
+  unknown, and a serve after the load's start counts only against the next load. The verdict is
+  fixed at the start and not at the mint because the finish is the page's to time on WebView2 (any
+  cancelled navigation reports one): a mint reading the running tally would use up the next load's
+  unknown serve, and a later serve alone would then judge that load (armed genuine in hostcore; no
+  engine has been seen producing that order). The rig scenario is security's race
+  on both engines, read from the host's own arming line (the swap landed between the two serves in
+  9 or 10 of 10 attempts on WebKitGTK and 7 or 8 of 10 on WebView2, and every one armed unknown).
+  The AND has a rig mutant on WebKitGTK: without it the old page's own fetch makes the attacker's
+  bytes arm genuine and reach the agent (measured before the taint below, which now stands behind it
+  too). The take has units only since the taint: its rig row was a saved, reloaded unknown document
+  arming genuine, which no longer happens by design. Fixing the verdict at the start has a unit and a unit mutant only, since no engine
+  has shown the order it guards. It fails closed in one way worth knowing: a page that fetched its
+  own URL while unknown makes its next load unknown too.
+- **The WebKitGTK page cache is off, because a load needs a document serve (Linux).** Going back
+  through history restored a page whole from the page cache: a load start and a finish, and no
+  serve. A serve is the verdict's only evidence and hostcore cannot tell a page's fetch from a
+  document serve, so the restored page was judged on what was fetched before it. Measured on
+  WebKitGTK with the document's `no-store` in place: an unknown document left for https (the bounce
+  makes the history), swapped a genuine shell over its file, fetched its own URL and went back, and
+  its first page came back with its unknown bytes, armed genuine and reached the agent. The shim
+  was no obstacle: the secret passes through the realm's JSON.stringify, so a page can take it,
+  fail the shim's call and echo for itself. `set_enable_page_cache(false)` now runs on every
+  webview, and the host stops if it does not hold. The same scenario now serves the document before
+  the load starts, and removing the setting turns that row red. On WebView2 the same scenario also
+  served the document and reloaded, with no setting; why is not read, so the row is what holds it.
+  This setting is the second layer, not the rule: it proves a negative about one engine build, and
+  the host does not ship the engine (distro WebKitGTK, evergreen WebView2, which has no such
+  setting). What holds without it is the taint below; a rig row turns the cache back on to show that.
+- **A load that started off the document never mints (all platforms).** Security measured a remote
+  https page reaching the agent on WebKitGTK: an unknown document swapped a genuine shell over its
+  file, fetched its own URL so a genuine verdict sat on the books, and sent the main frame to https.
+  The bounce's navigate changed what the engine reported, so that load's finish carried the
+  document's URL, the mint took the verdict, and the secret landed in the https page, whose realm
+  has the shim and Tauri's IPC. `load_started` now takes whether the URL is the document's, and if
+  it is not, the load has no verdict (the tally is still taken). WebView2 reports the https URL at
+  that finish, so the old mint was not reachable that way (measured with the verdict on the books);
+  the row runs on both engines, and the rule's mutants on WebKitGTK alone. The row's page
+  catches a delivery of its own as a control, and must catch no other.
+- **One unknown serve taints the webview, for good (all platforms).** A tainted Load never mints
+  genuine; only a new webview is a new Load. Every route found to a genuine verdict for unknown
+  bytes (the race, the reload before a finish, the restored page, the https page) begins with
+  unknown script running in this webview, and that takes an unknown serve here. So the rule needs no
+  knowledge of which serve was which, and no engine's ordering carries unknown to genuine.
+  Requiring a document serve instead cannot be built: WebKitGTK sends no Sec-Fetch on `bento://`, and
+  an XHR setting the two headers a document request has arrives identical in the handler.
+  Each of the two rules closes what the other does not, and each has a rig mutant showing it: with
+  the first removed the https page still takes the file capability; with the taint removed and the
+  page cache on, an unknown page comes back whole and arms genuine.
+- **The cost, stated: a document re-saved genuine stays unknown until it is opened again.** If an
+  unknown document writes genuine bytes over its own file and reloads, those bytes run and identity
+  stays off in that window; closing and reopening the file arms it genuine (both rig rows). It keeps
+  its file capability throughout, so it opens, edits and saves as before. The watchdog's rebuild
+  counts as a reopen, correctly, since nothing that ran survives it. **A normal user saving a
+  genuine document is not affected:** the taint needs an unknown serve, a document's bytes change
+  only by the host's own write, and a genuine runtime's save is genuine. Measured on the real 1.2.10
+  release: saved by its own serializer and reloaded in the same webview, both loads serve genuine
+  and arm genuine, and identity stays on. A document made by a release newer than the bundled
+  history is unknown before and after, with or without this rule. The residual is a FRESH webview
+  running unknown bytes with no serve, which has nothing to taint it and only a persisted service
+  worker could do. Registering the document as one is refused on both engines: WebView2 refuses it
+  for its MIME type while a real script at that origin registers (the row's control), and WebKitGTK
+  refuses the custom scheme outright, so that half has no accepted control.
+- **A document's URL includes its fragment (all platforms).** The host compared the URL exactly,
+  but a page moves its own fragment without asking: `history.pushState` is invisible on both
+  engines (bento/spaces does it on every page change), and a plain `#x` link is invisible on
+  WebView2 (no policy call, no load start, no finish). WebKitGTK does ask, and the policy refused
+  it: a genuine document's in-page link did nothing on Linux. (An unknown document's URL moved
+  anyway, with the policy's refusal in the log. The cause is the CSP, not the verdict: with the fix
+  removed the genuine document stayed at `''` and the unknown one moved to `#nl`, 4 of 4 runs, and
+  the same genuine document with its CSP header dropped moved too, 3 of 3. So on WebKitGTK refusing
+  a same-document navigation does not bind a page with no CSP; the mechanism is unread. Refusals
+  of cross-document navigations on that same page hold, and a same-document move changes no bytes
+  and starts no load, so arming is untouched.) Once the URL carries
+  a fragment, a reload's does too, and the policy refused that: measured on WebKitGTK with the fix
+  removed, the reload never happens. On WebView2 the same compare is read, not measured; the
+  fixed path is measured on both. `is_document` now takes the part before `#`, for the navigation
+  policy, the bounce and the mint: a fragment never reaches the protocol handler, so it is the same
+  bytes from the same origin. A query is still another URL. The watchdog keeps the exact compare,
+  since `own#x` is usually a same-document navigation that starts no load and it would rebuild a
+  healthy webview; so a reload from a fragment URL has no watchdog, and WebKitGTK's reload stall on
+  an unknown document is unrecovered in that one case.
+- **Windows file ID** (volume serial plus the 128-bit file ID, `GetFileInformationByHandleEx`) now
+  drives the envelope epoch; `GlobalMemoryStatusEx` answers the recovery memory check.
+
+## dash: one grid, tables inside it — replace Excel and do everything Airtable does
+
+2026-10-20, set by the maintainer; confirmed by the maintainer on 2026-11-08,
+after the work behind it was held for that confirmation. dash's direction is
+to replace Excel, and better, AND to do everything Airtable does, and better,
+as ONE product.
+
+This REFINES the 2026-08-11 two-kinds decision rather than reversing it, and
+the tension is stated here so nobody resolves it silently. The two STORAGE
+kinds stay exactly as decided (`canvas` sparse and typed by cell, `table`
+columnar and typed by column), and nothing merges their storage. What changes
+is the SURFACE: a user no longer chooses a kind before typing. Every sheet is a
+grid; a table is an object placed IN a grid (`TableSheet.placed = {on, r, c}`,
+additive; an absent `placed` means the table fills its own sheet, which is every
+Dataset that exists, so there is no migration). The old "bridge between sheets"
+becomes in place: Format as table / Convert to range.
+
+Settled with it, so later work does not contradict them:
+- `A1` into a placed table resolves in STORED row order. View sorts and filters
+  never change what `A1` means.
+- Structured references use Excel's syntax (`T[Col]`, `T[@Col]`, `T[#Totals]`),
+  so tables round-trip through .xlsx as ListObjects with calculated columns.
+- Airtable's layer is a field `kind` BESIDE a base `type` every build knows
+  (never a new `type`: measured, a new type stopped the previous build from
+  booting at all), plus per-table `tableViews`. List-valued cells (link,
+  multi, attachment) use the EXISTING `raw` encoding with array values, never a
+  new encoding, because an unknown encoding breaks old builds' read paths while
+  a raw array degrades to text. A link stores ONE side; its mirror is derived,
+  so the two sides cannot diverge under collab.
+- Lookups and rollups are field kinds with settings, as in Airtable — not
+  formula functions, since `LOOKUP` is already Excel's.
+
+Full design: `docs/dash-unified.md`.
+## 2026-11-08 — Slides: what the author sees when another program changed the file
+
+The slides half of "A file another program changed is never overwritten"
+(same date). A banner names the file and offers two
+choices; until one is made, auto-save keeps its browser recovery copy but does
+not write the file or flash "Saved", and ⌘S answers with "Not saved — … was
+changed by another program" and brings the banner back.
+
+- **"Load the version on disk"** opens the file as it is now, by the same
+  route as a dropped file (block, parse, the open-file guard), as ONE undoable
+  step. The deck as it was goes into Version history first, and the toast says
+  so only when the timeline really has it. Not for a sealed deck on either side
+  (a password now, or one the file gained): that plaintext never reaches
+  IndexedDB, and ⌘Z is the way back. The file is not rewritten after loading.
+- **The file's password wins.** A version on disk that has a password asks for
+  it (a wrong one loads nothing), and later saves are encrypted with it; one
+  whose password was removed is loaded and saved without one. An
+  identity-sealed version cannot be opened from here: the author is told to
+  open the file again.
+- **"Keep mine"** overwrites once, deliberately; the next outside edit is
+  caught again.
+
+Guard: `scripts/test-slides-disk-change-browser.mjs` (the packaged document,
+real file handles through `launchQueue`).
+
+## 2026-11-08 — bento/id option G: the account is a roster of passkeys; kernel verifies their assertions offline
+
+**Decision (maintainer, 2026-11-08).** bento/id adopts "option G": a bento/id
+account is a chained roster of passkeys rather than a single extractable account
+key, and a statement can be signed by a passkey as a WebAuthn assertion whose
+challenge is the SHA-256 of the statement text. Peers verify such a signature
+offline, with WebCrypto alone. The first kernel piece is that verifier
+(`kernel/src/webauthn.ts`); roster and web-device statements and their consent
+purposes follow in later kernel changes.
+
+What the verifier settles, for every port (Swift, Kotlin, Rust, the extension,
+the directory):
+- ES256 over `authenticatorData ‖ SHA-256(clientDataJSON)`, the signature in
+  strict DER. **High-S is normalised, not refused**: about half of real
+  assertions are high-S. The low-S-only rule stays for bento's own statements.
+- clientDataJSON is parsed, never template-matched, tolerating extra keys
+  (Chromium adds one) but **refusing duplicate keys**, compared after
+  unescaping: JSON libraries differ on which duplicate wins.
+- Exact `type` (`webauthn.get`), exact challenge bytes, origin by exact text
+  from a closed list, `crossOrigin` absent or boolean false and no `topOrigin`,
+  exact rpIdHash, UP and UV both set.
+- **The rp id is `id.bento.page`** (maintainer, 2026-11-08). Passkey ceremonies
+  run on a small sign-in host under it, never on `home.bento.page`. The rp id
+  and the accepted origin list are parameters the caller pins: the fixtures
+  accept `https://signin.id.bento.page` and refuse `https://id.bento.page`,
+  `https://home.bento.page`, `https://bento.page` and every other origin. The
+  sign-in host name is not final; regenerating the fixtures for another one is
+  `scripts/gen-webauthn-vectors.mjs --origin <it>`.
+- The signature counter is checked only when the caller holds a stored count:
+  if either is nonzero the new one must be greater, else the assertion is
+  refused (the refusing branch of WebAuthn L3 §7.2). Synced passkeys report 0.
+
+Conformance: `kernel/fixtures/webauthn-v1.json` (real browser assertions plus
+every refusal), `scripts/test-webauthn.ts`, `scripts/test-webauthn-mutants.ts`.
+## 2026-11-08 — bento/connect directory: a start that mails nothing costs nothing (server/directory)
+
+The per-address mail budget (one a minute, 3 a day, 10 a month) is spent only
+by a mail that is actually sent. `bind/start` needs no proof beyond a
+self-signed statement, so anyone can send one for any address with any key.
+When the budget was spent first, a stranger's refused starts (a new key over a
+live binding) used up the address's day, and the holder's own renewal code was
+then never mailed. The budget is now checked last, just before the code is
+minted.
+
+The wider rule this applies: **no cap that a stranger can fill may stop a mail
+the holder depends on.** Residual, accepted: a stranger can still spend the
+budget with starts that really are mailed (an absent or expired binding, or an
+expired one by `delete/start`). Those mails go to the holder, so the spending
+is visible, and anonymous senders cannot be told apart.
+
+Guard: `scripts/test-directory.ts` (the "budget" rows) and
+`scripts/test-directory-mutants.ts` (the budget back in front of each refusal).
+
+## 2026-11-08 — "Check for updates" says one of three things, the worst first
+
+The maintainer set the words the native hosts show when the person checks for
+updates (the only contact with bento.page besides a New document). The menu item
+is "Check for updates". The result is one of:
+
+- "Up to date"
+- "Couldn't reach bento.page"
+- "The reply from bento.page couldn't be verified"
+
+One check covers every app's release history, and **the worst outcome wins**: a
+reply that wouldn't verify beats an unreachable server, which beats up to date.
+A reply that verifies but isn't taken (nothing published yet, or anti-rollback
+refused it) counts as up to date: the held history stands. A check with no
+outcome at all reports "Couldn't reach bento.page", never "Up to date". iOS
+shows the same set under the same rule.
+
+Guard (Android): `ReleaseHistoryTest` checks the strings, the worst-wins rule, and
+the unverified outcome. The signature check is real, run over the frozen slides
+history and a one-byte tamper.
+## 2026-11-03 — bento/id B1 on iOS: the identity calls, answered by the host
+
+`home/ios/IdentityBridge.swift` answers `id.whoami`, `id.sign` and `id.resolve`
+for the shared bridge. It is plain Foundation and CryptoKit so a macOS rig drives
+the code the editor runs; the editor supplies only the two prompts.
+
+- **'identity' is declared per load, after gate 1.** The bridge script is
+  installed twice: with `['store']` before the document's origin is settled, and
+  again, once gate 1 has judged the bytes, with `['store', 'identity']` only for
+  a GENUINE load. An unknown document's page has no agent object. The host also
+  refuses every `id.*` message from a load that did not pass (`unavailable`), so
+  a page that forges the wire gets nothing even with a live session.
+- **Gates run in one order on every call:** genuine, then no identity
+  managed-config key present (O1 deferred, §39.4: `whoami`/`sign` answer
+  `no-identity`, `resolve` nothing; checked per call, so a key added after load
+  still stops it), then the op's own rule.
+- **`whoami` answers nothing until the person agrees for THIS document.** The
+  host's own prompt shows the real address; one prompt however many calls arrive
+  while it is up; a "no" lasts the life of the process, a "yes" is remembered per
+  document origin string. The person's own keys passed to `resolve` need the
+  same consent (they are `whoami`'s answer by another door).
+- **`sign` is purpose-locked and session-bound.** The payload's shape is checked
+  first, before any session or key. Only the routine purposes are served;
+  `invite`/`revoke` are the room owner's key, which in phase 1 lives in the
+  document, so they are `unavailable` and mint nothing. The host owns the limits
+  (1 h idle, 24 h overall, an injectable clock): a use renews the idle clock,
+  never the overall one, and a limit ENDS the session AT the limit (security's
+  ruling): one millisecond short still signs, exactly at it does not. Past either, the answer is `reauth` and it raises
+  ONE device-owner prompt (coalesced; a cancelled prompt is not raised again for
+  30 s). The bridge neither retries nor caches. A session exists only after the
+  person re-authenticates, so the first sign of a run answers `reauth`.
+- **`resolve` is local.** It answers for the person's own keys (after consent) and
+  for a binding the host already holds; an `{email}` query never leaves the page.
+- **Not wired yet:** the profile (name, address, who vouched) comes from the
+  verified binding the setup flow stores, and the pin store for other people's
+  keys; until those land `whoami` answers `no-identity` and `resolve` finds nothing.
+  The consent and re-authentication wording is placeholder text.
+## 2026-11-08 — bento/type: an edit across paragraphs is a model edit
+
+A selection that crosses blocks, or that has an end outside every block (Chrome puts Select All's
+end on the paper itself when a table starts or ends the document), is edited in the model, never left to contentEditable. Left to the browser, deleting or typing over
+it fused the two end paragraphs into one element on screen while `input` read back only the block
+the caret landed in, so the model kept every paragraph and the next render brought them back. The
+same held for forward Delete at a block's end, which the browser joined on screen only.
+
+- **The first block keeps its identity.** The last block's remainder is joined onto it and the
+  blocks between are removed, the rule Backspace at a block's start already followed. Kind and
+  paragraph settings are the first block's. Typed or pasted text lands between the two pieces.
+- **One commit, one undo step** for delete, type-over and Enter over a range. A paste over a range
+  deletes it in the model, then takes the same road as a paste at a caret.
+- **Everything anchored by offset moves with its words**: marks, footnotes, cross-references,
+  citations, fields and comment threads. A footnote, citation or field strictly inside the range
+  goes with it; one exactly at either end stays. A thread on deleted text, or on a block the range
+  removes, is detached (orphan), and one ⌘Z re-attaches it. The old join and split carried only marks and
+  footnotes; a citation after a join was dropped, and after a split stayed on the head at an
+  offset past its end.
+- **Two cases keep the structure** and only clear the selected text: a range that touches a table
+  cell (fusing a cell with a paragraph breaks the grid), and a tracked document (the deletion is
+  recorded as struck text in each block; nothing records a removed paragraph break).
+- **No join with a cell or an atomic block** (picture, formula, contents): Backspace or Delete
+  there does nothing, as at a cell's edge in Word. Backspace onto a picture used to put the
+  paragraph's words in the picture block, where nothing renders them. Backspace at the very start
+  of the document does nothing; the browser used to delete an empty first block's element.
+- A selection boundary on a block ELEMENT counts from that block's start. Chrome's triple-click
+  ends at (next paragraph's element, 0), and the offset count, which only walked the block's
+  children, read that as the whole next paragraph: typing over a triple-clicked paragraph
+  deleted the one after it too.
+- Not covered: IME composition over a range keeps the browser's behaviour, and triple-click
+  (which Chrome extends to the start of the next paragraph) types over the paragraph break, so
+  the next paragraph joins the typed text, as it did on screen before.
+
+Measured with the randomized screen-equals-model rig (keystrokes in a real browser, every step
+compared with a render of the model, plus what each step should have done), 64 seeds × 60 steps
+in both Playwright's headless shell and system Chrome.
+
+## 2026-11-03 — bento/id B1 on the Linux desktop host: a real key store, consent per document, re-auth refused without a verifier
+
+- **The key store is the machine's, never the webview's.** The Linux host holds
+  the device key in the TPM where this user can open one, in the desktop's
+  Secret Service otherwise, and in no other place. The choice is made once at
+  start, TPM first; a machine with a TPM never touches the keyring. Where there
+  is no TPM the host says so, once, the first time the identity is used: any
+  program running as the person can read that key while the keyring is unlocked.
+  Where there is a TPM the key cannot be copied off the machine, though a program
+  running as the person can still ask it to sign while they are signed in.
+- **`whoami` is consent per document.** With nothing to share (no account, or no
+  key on this device) it answers `no-identity` and never asks. Otherwise the
+  first time a document asks, the host asks the person, showing what the
+  document would see (name, address, who vouches). A yes is remembered for that
+  document across launches; a no is remembered until the host exits (there is no
+  screen yet to undo a permanent no, so none is stored). **"Per document" means
+  per file the host opened**, never per docId: consent (and `resolve`) are keyed
+  on the same inputs as the document's origin, the install salt, the canonical
+  path and the docId, hashed, so the book does not list documents either. The
+  docId alone is whatever the file's author wrote: a copy of an allowed document,
+  carrying its docId, at another path, is a different document and is asked
+  again (security's review of #918 reproduced the bare-docId key answering such
+  a copy with no prompt).
+- **`resolve` answers only for a document the person has allowed, and only for
+  keys this host already holds a binding for.** It never prompts (a prompt on
+  `resolve` would let a document spend the person's attention) and never reaches
+  the network; an unknown key and a refused document both read `null`. A key's
+  binding is pinned on first sight; a different binding for the same key reads
+  `changed` and the first stays pinned.
+- **Past the idle or overall limit the host refuses, and says why.** The
+  maintainer's ruling (2026-11-08): on Linux, where polkit cannot ask, re-auth is
+  refused with a clear message, and security keys are the only verifier for v1.
+  An AppImage, the first Linux package, cannot install a polkit action, so on
+  this host there is no polkit path at all, and the security-key verification
+  (a FIDO2 assertion with user verification, which needs a host-drawn PIN field)
+  is not wired yet. Until it is, every re-authentication on Linux is refused:
+  `sign` past the limit stays `reauth`, and the host shows an OK-only notice that
+  nothing was signed and why. A presence prompt ("confirm it's you" with a
+  button) is never offered in its place: it verified nobody, and a same-user
+  program could press it. The notice is reached only by an otherwise valid request
+  (a payload that matches its purpose, a device key present), one at a time, and
+  not shown again for a minute. The agent keeps the seam for a real verifier
+  (`Ui::reauth` answers `Verified`, `Declined` or `NoVerifier`); a verification
+  that spans a lock or a sleep opens nothing.
+- **The book is provisional under option G.** It is plain JSON in the host's
+  data directory (public data only; no key material). Option G (2026-11-08: an
+  account is a passkey roster) retires the signed `bind.` binding that the book's
+  `own` and `seen` entries were shaped around. They stay only as what `whoami`
+  and `resolve` answer from until the kernel's roster format lands; after it they
+  become a cache of verified device certificates and roster entries, never a
+  store of record. Nothing in a shipped build writes them, so a shipped host
+  answers `no-identity` and `null`. The per-document consent list is G-neutral
+  and stays. A same-user program could edit the file and make a name read
+  wrongly, though it can reach no key. No account key is stored anywhere (that
+  work is paused under G).
+- **Linux packaging: AppImage first, Flatpak later** (maintainer, 2026-11-08).
+  The host now links libsecret and libtss2, which the AppImage must carry or
+  require. A Flatpak needs `--system-talk-name=org.freedesktop.login1` for the
+  lock watcher (without it the host reads as blind, which is closed) and the
+  Secret Service portal or talk-name for the key store; neither can install a
+  polkit action, which is why the ruling above does not depend on polkit.
+
+## 2026-11-04 — bento/id on the Linux desktop host: the OS ends a signing session; what polkit can and cannot do for re-auth
+
+**Settled, in code (home/desktop/agent/src/lockgate.rs, home/desktop/host/src/logind.rs).** A
+machine locked or asleep stops signing, and a host that cannot hear the OS does not sign.
+
+- **`Session.Lock`, `LockedHint` and `PrepareForSleep(true)` each end the routine session.**
+  Nothing the OS says opens one: `Unlock` is not listened to and a wake-up does nothing. After
+  any of them the next `sign` is `reauth`.
+- **Blind means closed.** The agent opens no session until every subscription is in place and
+  `LockedHint` has been read. The bus closing, logind leaving the bus or the session going away
+  ends the session and closes it again. While closed, `sign` is `unavailable` and nobody is
+  asked: no answer could help. While locked it is `reauth`, and nobody is asked either.
+- **A verification that spans a lock opens nothing.** The agent hands out a ticket before the
+  host verifies the person. If a lock or a sleep lands meanwhile, the verification is void,
+  because it may not be from the person who is here now; the next sign asks afresh, with no
+  cooldown. Held by the agent's unit rows: the Linux host has no verifier yet (ruling below),
+  so no host prompt exists to span a lock.
+- **The OS's word does not go through the agent's mutex.** The host holds that mutex while a
+  dialog is up, so a lock would wait for the dialog. It is one atomic word that both sides share
+  and the watcher writes directly.
+- **The session is `session/auto`, resolved to its real path.** Measured on real logind (systemd
+  on Debian trixie), from a process in a user app scope, which is where a desktop launches apps:
+  `session/self` is an unknown object and `GetSessionByPID` is `NoSessionForPID`, while `auto`
+  resolves. Signals come from the real path only. The watcher's own code was run there: real
+  `Lock`, real `LockedHint` and a real logind restart all reach the gate. `PrepareForSleep` was
+  not measured on a real logind (no suspend in a container); the rig's fake carries it.
+- **`LockedHint` is read back from logind, never taken from the signal,** so a forged "unlocked"
+  changes nothing. Note that a same-user program can really clear the flag (`SetLockedHint` is
+  open to the session's owner, measured). That opens a prompt, never a session.
+- **Stated residuals.** A desktop whose locker tells logind nothing is not seen: logind's `Lock`
+  fires only for `loginctl lock-session`-style requests, and `LockedHint` only if the locker sets
+  it. The freedesktop screensaver interface is not wired yet. Sleep has no delay inhibitor, so
+  the signal may be handled just after resume instead of just before suspend. A flatpak needs
+  `--system-talk-name=org.freedesktop.login1`; without it the host reads as blind, which is closed.
+
+The sign-timeout gate is still unsigned on Linux: this is the first of the two things it needs.
+
+**Measured, not settled: polkit for re-auth.** polkit 126, real polkitd and PAM, with a `.policy`
+holding `auth_self` for one Bento action. The subject was the caller's own system bus name.
+
+| case | result |
+|---|---|
+| agent present, right password | `authorized=true challenge=false` |
+| wrong password | `authorized=false challenge=false`, PAM failure, about 2 s |
+| agent cancelled | `authorized=false challenge=false` |
+| **no agent at all** | `authorized=false challenge=true`, at once, details empty |
+| action not installed | D-Bus error `Action … is not registered` |
+| two checks in one process, `auth_self` | two password prompts, nothing retained |
+| control: the same, `auth_self_keep` | one prompt, the second check passes on a temporary authorization |
+| subject in a user app scope, agent on the session | reaches the session's agent |
+| a same-user fake agent answering without the password | both response methods refused: "Only uid 0 may invoke this method" |
+| subject is root | `authorized=true challenge=false`, nobody asked |
+| local rule returning YES | `authorized=true challenge=false`, nobody asked |
+
+So polkit gives real verification of the person where an agent runs, and the host never sees the
+password. Four limits:
+- **No agent is detectable and always fails:** `challenge=true` returned immediately, unlike a
+  wrong password or a cancel. It cannot be told from "interaction not allowed", but the host
+  always allows it.
+- **A yes earned and a yes granted look the same.** Root and a local rule answer exactly as a
+  correct password does. That is the machine's administrator speaking, and it is worth stating.
+- **A same-user program can register itself as the agent** for the host and draw a fake password
+  box. It cannot pass without the password, but it can phish it. Same exposure as the stated
+  same-user residual; polkit does not narrow it.
+- **The `.policy` must be installed in `/usr/share/polkit-1/actions`.** A .deb can. An AppImage
+  cannot without root, and a flatpak has no way to (from how those formats work, not measured), so
+  for both the action would read "not registered". A minimal system offered no other `auth_self`
+  action to borrow. Which package formats keep polkit is therefore part of the maintainer's call.
+
+**Ruled (maintainer, 2026-11-08): where polkit cannot ask, refuse with a clear message; security
+keys only for v1.** That is option 2, with option 4 narrowed to security keys. With AppImage the
+first package, polkit cannot ask anywhere this host ships, so the Linux host refuses every
+re-authentication until the security-key verifier lands (see the B1 entry above). The options as
+they were put:
+1. **Presence prompt, stated once at first use** (security's accepted shape: a downgrade of a
+   routine key only). Works everywhere. Anyone at an unlocked machine passes it.
+2. **Refuse.** No routine signing past the limit on those machines. The honest gate; it costs
+   signing on minimal desktops and on any package that cannot ship the `.policy`.
+3. **Lock the screen as the re-auth:** ask logind to lock, and open a session when the desktop's
+   own locker reports unlocked. Needs no `.policy` and no agent, only a locker. Disruptive, and
+   weaker than polkit: a same-user program can set `LockedHint` itself (measured).
+4. **Use a verifier the person already has:** the TPM PIN once it exists (host-drawn field), or a
+   security key with UV. Covers only machines that have one, so it needs 1 or 2 behind it.
+5. **The host's own password field checked through PAM.** Listed for completeness: it breaks
+   "the host never sees it", and security's ruling excludes it.
+
+**Measured, not settled: can the Linux host register a passkey?** Yes with a security key, no
+without one, and the passkey it registers cannot give consent from the native host.
+- **A security key registers.** `fido_linux::make_credential` against a virtual FIDO2 key, wrapped
+  as attestation `none`, passed the directory's own `parseRegistration` (origin
+  `bento-desktop:linux`, UP and UV set, ES256, RP `bento.page`), with wrong-challenge and
+  wrong-origin controls refused. `get_assertion` then found it. A key with a PIN set needs that
+  PIN (`PinRequired` without it).
+- **None of that is wired.** The host does not build the `fido` feature, nothing calls
+  `make_credential`, nothing builds the attestation object, and there is no host-drawn PIN field.
+  The field has the same requirements as the TPM PIN's. Packages need hidraw access and libfido2.
+- **There is no platform passkey on Linux.** Linux has no OS WebAuthn API today (credentialsd is a
+  proposal), libfido2 has no phone transport, and the webview has no WebAuthn: on WebKitGTK 2.50.6,
+  in a secure context, `PublicKeyCredential` and `navigator.credentials` are both undefined
+  (measured). A person with no security key cannot register a passkey through this host at all.
+- **A native registration is not a consent credential on its own.** `bento-desktop:linux` is
+  self-asserted, so the directory accepts it for registration and assertion and refuses it for
+  consent (`consentOrigins` holds `https://bento.page` only; measured). "Then consent by passkey"
+  on a TPM-less or PIN-less Linux machine therefore means the same security key used in a browser
+  on `https://bento.page`, not a ceremony in the host.
+## 2026-11-08 — bento/id option G: the roster chain and its ripening countersign (`ros.`, `rip.`)
+
+**Decision.** A bento/id account's authority is a chain of roster heads, and
+the kernel verifies that chain offline (`kernel/src/roster.ts`, contract
+`kernel/fixtures/roster-v1.json`). This is the second kernel piece of option G,
+after the WebAuthn assertion verifier. The device certificates that hang off a
+roster (`wdev.`, `watt.`, `wren.`, `dev2.`) are reserved prefixes for now and
+come in a later kernel change.
+
+- **`ros.<b64u(address)>.<seq>.<prevHash|empty>.<members>.<dirNonce>.<created>`**
+  names every key that may change the account: passkeys (`pk`), native consent
+  keys (`ck`), at most one recovery key (`rk`), each optionally marked
+  quarantined (`~q`). Members are written in one sorted spelling; a head in any
+  other order is refused. `dirNonce` is the directory challenge the request was
+  bound to, carried in the text so peers can see the binding.
+- **`rip.<sha256(ros text)>.<requestedAt>.<ripenedAt>.<reset 0|1>.<kid>`** is
+  the directory's countersign, issued only when a change ripens. A link without
+  one is not in force, so a change that was voided cannot be shown to an offline
+  peer as if it had taken effect.
+- **The wait is measured on the directory's clock**: ripenedAt − requestedAt ≥
+  72 hours. The requester's `created` is informative and never decides a wait.
+- **Authority.** Setup (seq 0) and a reset carry the directory's countersign
+  alone and install exactly one passkey; peers report a reset. Every other link
+  is proved over its exact text by an unquarantined member of the previous
+  head: a WebAuthn assertion for a passkey (rp `id.bento.page`, the sign-in
+  host's origin, no stored sign count since peers see links out of order), a
+  raw low-S signature for a recovery key. One change per link (one add, one
+  removal, or the recovery key replaced); quarantine marks are never changed by
+  a member. The only immediate member change is a member removing itself while
+  another unquarantined member remains.
+- **Pinning.** A peer that pinned a head verifies onward from it; the pinned
+  head's countersign is re-checked, because its times set every member's age.
+  Ages from a pin past setup are lower bounds.
+
+**Refused until defined (fail closed).** A consent key signing or co-signing a
+roster change (its consent purpose is the next kernel change), any member
+change ripened in under 72 hours other than a self-removal, and links the
+directory makes on a mailbox's authority (a void's quarantine and queued
+removal, its undo, an incident revert), which have no authority marking in
+the format yet.
+
+Guards: `scripts/test-roster.ts` (every row, each accepted row's resulting
+state written by hand, the two-clocks pair, positive controls) and
+`scripts/test-roster-mutants.ts` (each rule loosened in turn must turn the rig
+red).
+
+## 2026-11-04 — A saved document writes its picture data last, on its own line
+
+The `#bento-doc` block was one line of JSON, and `assets` (data URIs) sat in it
+wherever the key happened to fall. One 4K photo made that line megabytes of
+base64 mixed in with the slides. An agent reading the file line by line —
+which is what the Tooling note invites, and it meets the note first — cannot
+stop partway through a line, so it got either a truncated document or the
+whole picture. Measured on a three-slide deck with a 2.5 MB stand-in for one
+4K photo: 15,000 chars of document and 2.5 million of base64 on one line.
+
+- **The layout.** A plain save (`serializeWith`, the plain branch of
+  `encodeDocBody`) now writes `docText(doc)`: compact JSON of everything but
+  `assets`, then a line break, then `"assets":{…}}` — `assets` always the last
+  key. The Tooling note and docs/agents.md tell agents to stop before the line
+  that starts `"assets":`, or to load the JSON and drop the key.
+- **Nothing else changes.** The line break is JSON whitespace: every parser,
+  every older shell and the frozen updaters' splice (§2 asks only for
+  plaintext JSON with `<` escaped) read the same document, and an older shell
+  re-saving it writes one line again. A document without `assets` is exactly
+  `JSON.stringify(doc)`, byte for byte, in every app. Encrypted and sealed
+  bodies are ciphertext and are not laid out.
+- **A writer convention, not a guarantee about every file.** Only a file
+  saved by this version on has the layout. A file last written by an older
+  shell, by the PowerPoint converter or by hand is one line with `assets`
+  wherever it fell, older slides decks can carry inline `data:` sources, and
+  bento/type keeps pictures inline in its document (no top-level `assets`).
+  So the Tooling notes and docs/agents.md say when to expect the second line
+  and to load the JSON with a tool whenever it is not there.
+- **Why not more.** Moving pictures into their own `application/bento+*`
+  blocks would give the same benefit with more machinery and a file older
+  shells cannot read; linking them as files beside the deck would end the
+  one-file promise.
+
+Rig: scripts/test-doc-layout.ts (the layout, the real write path through
+`encodeDocBody`, and a pin that no plain save path stringifies the document
+on its own).
+
+## 2026-11-09 — bento/dash: a document colour passes one check before it is drawn
+
+Every colour a dash workbook carries (conditional-format stops, rule fills and
+text colours, data bars, chart series, a peer's presence colour) is author
+data, and most of the places that paint one build markup as a string. So each
+paint site takes it through `dash/src/color.ts` `safeColor`: an allowlist of
+the characters colour notations use (hex, names, `rgb()`/`hsl()`, `var(--x)`),
+no `url`, `expression`, `@` or backslash, at most 32 characters. A value that
+fails is not drawn — never cleaned or guessed at — and the caller paints its
+own default. It is the rule preview.ts and print.ts already applied, now in one
+place. Escaping the quote alone is not enough inside a `style` attribute: `;`
+and `url(` still reach the CSS.
+New paint sites for document colours call `safeColor`, or set the property
+through the DOM with a value that has passed it.
+
+Rigs: scripts/test-dash-colours.ts (each paint function with a real colour as
+control and non-colours that must draw nothing) and
+scripts/test-dash-colours-browser.mjs (the built grid, hovered).
+
+## 2026-11-09 — bento/id option G: the countersign names the directory's authority (`rip.` auth word and cause)
+
+**Decision.** The roster countersign's `0|1` reset flag is replaced by an
+authority word and a cause:
+`rip.<sha256(ros text)>.<requestedAt>.<ripenedAt>.<auth>.<cause|empty>.<kid>`.
+The contract moves to `kernel/fixtures/roster-v2.json`; version 1 is retired
+before any host read it (its `rip.` texts no longer parse).
+
+- `m` a member's change (and the setup head), `r` a reset: cause empty, rules
+  unchanged.
+- `q` a void that quarantines the member that asked. Immediate. The link
+  carries the voided request (its `ros.` text, signer and proof); the cause is
+  that text's hash. The request must name this link's previous head, its signer
+  must be an unquarantined member of that head, and its proof must verify. The
+  only change is that signer gaining `~q`, and another unquarantined member
+  must remain. So the directory can quarantine only a member that really asked
+  for something.
+- `l` the incident lever's revert. Immediate. The link carries the ripened
+  change it reverts (previous `ros.`, `ros.`, `rip.` and signature); the cause
+  is that change's hash. The cited change must be countersigned by a pinned
+  key, belong to this address, chain to its previous head and add exactly one
+  member; that member, never the requester, is the one quarantined.
+- `x` removal of a quarantined member: follows a `q` or `l` link, cites its
+  head, is requested at the moment it ripened, waits 72 hours, and removes
+  exactly one quarantined member.
+- `u` undo: follows a `q` or `l` link, cites its head, is immediate, and
+  clears exactly one quarantine mark; the member keeps the time it joined.
+
+**Why words, not one flag read off the diff.** The word states what the
+directory claims to be doing, so a diff that does not match is refused rather
+than reinterpreted, a peer can say which act changed an account, and the
+quarantine and the revert need different evidence. The directory gains no
+power to ADD a member: no word adds one, so a member is added only by a member's
+signed change, by setup, or by a reset, all as before.
+
+Also settled in the same change: a member removed and added again counts its
+age from the second addition (the consent-key ripeness rule reads that age); a
+reset's prevHash is checked like any link's; a change requested at exactly the
+previous ripening is allowed; peers keep no stored sign count along a chain;
+with two pinned directory keys, the kid picks the key.
+
+Guards: `scripts/test-roster.ts` (every row with its reason, accepted rows'
+state written by hand, positive controls) and `scripts/test-roster-mutants.ts`
+(each rule loosened in turn must turn the rig red, after the unmutated copy
+passes).
+## 2026-11-09 — bento/home Android: device probes are separate debug-only apps with their own package
+
+Measuring what Android reports for a passkey (the `clientDataJSON` origin a
+native app gets, `android:apk-key-hash:…`) needs an app the relying party's
+`assetlinks.json` admits. That probe lives in `home/android/originprobe`, a
+second application in the Gradle project, not in `:app`'s debug source set:
+
+- **Its own package (`page.bento.probe.origin`).** The statement the rp serves
+  for it names the probe's package and the builder's DEBUG key. Had the probe
+  been a debug activity of `:app`, the statement would have had to name
+  `page.bento.home` with a debug key, admitting any debug build of the real
+  app to the rp's passkeys. A separate package keeps that statement useless
+  to everything but the probe.
+- **No release variant, and nothing in `:app` depends on it.** Credential
+  Manager (`androidx.credentials`) is the probe's dependency only. CI checks
+  it every run: `:app`'s release runtime classpath names neither the module
+  nor Credential Manager, and the R8 release dex carries none of the probe's
+  marks, with the probe's own APK as the control that must show all of them.
+- **Android 14 and up.** Credential Manager is part of the platform there, so
+  the probe needs no Play services client library.
+
+Rig: scripts/test-home-android-probe-excluded.mjs (CI: ci-home-android.yml);
+unit tests in originprobe/src/test.
+## 2026-11-09 — bento/id directory: the passkey roster store (option G), before its countersign
+
+**Decision.** The directory (`server/directory/`, id.bento.page) keeps each
+address's passkey roster in its own Durable Object (`Roster`, `src/roster.js`)
+and enforces the directory's half of option G's rules. It does not yet issue
+the ripening countersign (`rip.`): that waits for the kernel's authority word
+on the countersign, so until then no route serves a roster a peer could
+verify. Each ripened link is stored with its directory times so the
+countersign can be issued for every one later.
+
+- **One constant for the relying party.** `src/passkey.js` `PASSKEY`: rp
+  `id.bento.page`; the only accepted web origin is
+  `https://signin.id.bento.page`, the sign-in host. `https://id.bento.page`
+  (the directory never runs a ceremony), `https://home.bento.page` and
+  `https://bento.page` are not accepted, nor any other name under them. Native
+  origins join the list as each is measured on a device; none is listed yet,
+  so a native ceremony is refused. The rig pins the constant to the kernel's
+  `ROSTER_RP_ID` / `ROSTER_WEB_ORIGINS`, and no other directory source may
+  name the rp or an origin.
+- **Registration is checked by the directory** (the kernel verifies assertions
+  only): strict client data with duplicate keys refused, type
+  `webauthn.create`, the exact directory challenge, an accepted origin, never
+  cross-origin, the exact rp hash, UP and UV, and an ES256 P-256 key. The
+  directory asks for attestation "none" and relies on no attestation
+  signature, so it reads `{clientDataJSON, authenticatorData}` and nothing
+  else.
+- **Assertions** go through the kernel verifier with that credential's stored
+  signature counter: the directory sees one credential's assertions in the
+  order they were made, so it is the caller that passes the counter.
+- **Changes.** A change is asked for by an unquarantined passkey member, by an
+  assertion over the exact new `ros.` text, which names a single-use directory
+  challenge (sealed, bound to the address, spent before any other check). One
+  member added or removed per request; an added passkey brings its own
+  registration over that same challenge. The change waits 72 hours from
+  `requestedAt` on the directory's clock; the requester's `created` is never
+  read. While one change waits, every other request is refused, a self-removal
+  included. A member removing itself takes effect at once only while another
+  unquarantined passkey stays on the roster; otherwise it waits like any other
+  change. Consent-key and recovery-key members are refused until their rules
+  exist.
+- **Setup** takes a 256-bit, single-use setup token and a registration. There
+  is no attempt counter: wrong guesses never spend the real token, and a second
+  setup start adds a token rather than replacing the first.
+- **Log.** Every enrolment and change is logged with the request's `Origin`
+  header, the origin the ceremony ran on, the opener the sign-in host reports,
+  and the time, so an incident window can be queried per address.
+- **Mail.** Every roster mail states the change in words, to the second and
+  with the host class, and lists the whole roster. Roster mail never spends,
+  and is never held back by, the per-address budget that a stranger can fill;
+  only setup-token mail spends that budget.
+- **What id.bento.page answers.** Every response is JSON with `nosniff`, sends
+  `Permissions-Policy: publickey-credentials-get=(), publickey-credentials-create=()`,
+  a CSP with `default-src 'none'` and `frame-ancestors 'none'`, and
+  `X-Frame-Options: DENY`. `/.well-known/webauthn` is not served. The
+  Permissions-Policy does not cover the WebAuthn Signal API, so no page on
+  this host may run script; the one exception will be the void page, under
+  its own CSP.
+
+**Still to come**, each its own change: the countersign at ripening; the void
+page and its two choices (with quarantine, undo and a request cooldown); the
+reset; setup and reset links in mail (the setup-start route); consent-key and
+recovery-key members; account deletion; the incident lever across addresses.
+
+Guards: `scripts/test-directory-roster.ts` (the real worker and Durable Object
+on a hand clock, with real browser registrations and the kernel's real
+assertions) and `scripts/test-directory-mutants.ts` (each rule loosened in turn
+must fail a row).
+
+## 2026-11-09 — bento/home in your browser, stage 1: a web host that runs only verified code (`home/web/`)
+
+bento/home gets a fourth host, a web page (to be served at home.bento.page),
+built in stages. Stage 1 opens and presents, and keeps nothing:
+
+- **Only verified code runs, and only the release it claims.** A picked or dropped file is read on the device
+  (never uploaded), and its code is checked with kernel gate 1
+  (`verifyServedHeld`) against the signed release histories, verified with the
+  release key. A file that matches exactly one release runs in THAT release,
+  its own shell, never a silent upgrade. A file that matches none (tampered, a
+  fork, newer than the history) never runs; on the person's request its
+  document opens read-only in the newest signed release of its app, fetched
+  through the signed manifest and its pin and verified against the history in
+  turn.
+- **The document runs in a sandboxed frame on a separate site.** The frame
+  page's header CSP carries `sandbox`, so it is an opaque origin whoever loads
+  it, names the library in `frame-ancestors`, refuses workers, and pins its one
+  script by hash plus `blob:` for the verified blocks it writes. Its script
+  refuses to boot unless it is opaque, framed, and handed the file by the
+  library's origin, and under a script policy: the library's sandbox attribute
+  alone would make the frame opaque even if a host dropped the header, so the
+  script also refuses when `Function('')` runs. The frame has no `allow-downloads`: every download goes
+  through the library, which in stage 1 gives back only the bytes that
+  verified. The session is a `MessagePort`; a frame that navigates away (it no
+  longer answers a ping on that port) is closed. The frame site serves that one
+  page and nothing else, ever (no service worker). Its domain is a build input
+  (`--frame-origin`); choosing it, and its DNS, are the maintainer's.
+- **Nothing kept; the library talks only to the release channel.** No storage,
+  file handles, service worker, identity or relay in stage 1. The histories are
+  bundled into the build; the channel is asked only when a file does not verify
+  against them, or for the read-only view. That is the library: the document's
+  own content may still load `https:` images, media and embeds, as it does from
+  disk, and a live document is shown as it was last saved, not live.
+- **No security floor yet.** A file in a release with a known script bug runs
+  that release, bug included, inside the opaque frame with no storage, keys or
+  handles to reach. A signed security mark in the history is a stage-2 gate.
+- **The release key is in network-served code.** PLATFORM §6 compiles the key
+  into every file and never reads it from the network. That still holds for
+  files. A session in this page trusts the key in the page bento.page served on
+  that visit, so the page itself is a code-trust root for the files opened in
+  it: opt-in, kept small (budgets in the rig), and stated.
+- **Supersedes, for the web, 2026-08-02 "bento/home is closed".** What changed
+  since: kernel has a per-document store a host can answer (DocStore), a shell
+  boots in an opaque origin, and this host runs a verified signed shell rather
+  than the file's own code unverified. That entry's "a per-document origin, or
+  not at all" is answered by the opaque frame: each document gets a unique
+  origin with no storage, so nothing pools.
+- **Reuse, not copies.** Verification is kernel `gate1.ts`; the signature check
+  is the extension's mirror of the kernel's (`home/webext/src/release.js`,
+  already pinned to the kernel key). Saving (a per-document store over the
+  frame's port) needs a kernel transport and comes in a later stage.
+
+Rigs: `scripts/test-home-web.mjs` (Chromium, WebKit, Firefox),
+`scripts/test-home-web-mutants.mjs` (each mutant red on its own row),
+`scripts/test-shell-standalone.mjs` (every app shell points to bento.page and
+never depends on it). Details: `home/web/README.md`.
+## 2026-11-09 — bento/id option G: a removal or undo names exactly the member the quarantine marked
+
+**Decision.** This replaces "removes exactly one quarantined member" and
+"clears exactly one quarantine mark" in the earlier entry today on the
+authority word. An `x` link must remove, and a `u` link must clear, exactly
+the member that the `q` or `l` link just before it marked: its TARGET.
+
+- A `q` link's target is its voided request's signer; an `l` link's is the one
+  member its cited change added. Each is bound to the link by the link's cause
+  hash, so `x` and `u` need no new field.
+- When the `q` or `l` link is the PINNED head, its target is read from the
+  evidence it carries, and that evidence is re-checked. The pinned
+  countersign covers only the cause hash, while a refetched link's evidence
+  may come from the very party this rule guards against. So a `q`'s voided
+  request must match the cause, be for this address and seq, and its
+  signer's proof over it must verify (the signer field is not covered by the
+  cause). An `l`'s cited change must match the cause, and its previous head
+  must chain to it (the previous head is not covered by the cause either)
+  with exactly one member added. A pinned link without such evidence refuses
+  a following `x` or `u` (`evidence`), and the host refetches the link. **So a host
+  stores a pinned head WHOLE, its voided request or cited change included.**
+- Two `q` links in a row stay legal, and so does a member change after a `q`.
+  A mark left behind that way is never lifted or removed by the directory's
+  word; only a member's own 72-hour change removes it.
+
+**Why.** Before this, after `q` on one member and then `q` on another, an undo
+could clear the FIRST mark, and a removal could take it, at once and from a
+pin as well. A buggy directory, or anyone holding its countersigning key (an
+`l` on anyone, then a `u` on an older mark), could then lift an old quarantine
+without the 72 hours and without showing a reset, and two ports could
+disagree about which member a removal meant. Security's ruling on the change
+that added the authority word set this condition.
+
+Also in the same change, evidence must say what its word claims: the change
+an `l` cites must be countersigned under the word `m` and change no member's
+kind, and the request a `q` voids must be for this address at the next seq.
+The rows went into `roster-v2.json` in place, because no port has copied it
+yet; once one has, a change like this is a new version.
+
+Guards: `scripts/test-roster.ts` and `scripts/test-roster-mutants.ts` (the
+target rule's mutants: the target from the diff ignored, the pin's evidence
+ignored, the pin's evidence read without the cause check, a pin without
+evidence tolerated).
+## 2026-11-09 — bento/id directory: a change waits only once its notice is sent; the typed-code bind routes are retired
+
+Hardening of the passkey roster store (`server/directory/`) before anything
+there is deployed, from security's review of the roster store.
+
+- **The waiting notice gates the 72-hour wait.** The "a change is waiting"
+  mail is the person's only way to learn of a change in time to stop it. If
+  the mailer was down, the change used to be queued anyway and take effect 72
+  hours later, so the first notice the person had was "now in effect". Now the
+  change holds its slot marked as unsent, the notice goes out, and only a
+  notice the mailer accepted lets it wait; otherwise the request fails with
+  503 and nothing is queued. A change still marked unsent (its object stopped
+  mid-send) never takes effect and frees the slot after 10 minutes. The
+  person may then have a notice for a change that never happens, which is the
+  safe side.
+- **Spent challenges are one storage key each.** A request spends its
+  directory challenge before anything else, and that needs no account, so
+  anyone can do it as often as the per-IP limits allow. The spent set was one
+  stored value that grew with every stranger's request, toward the platform's
+  per-value limit, past which every request on that address would fail. Each
+  spent challenge is now its own key, `spent:<issued>:<nonce>`, kept 10
+  minutes (twice a challenge's life) and swept a few at a time by later
+  spends. The rig holds a sustained hour of one spend a second at the last
+  10 minutes' worth.
+- **An unexpected failure answers like everything else.** The worker catches
+  any exception at the top and answers 500 `{error: "internal"}` with the full
+  header set, instead of letting the platform serve its own error page on the
+  passkeys' relying-party host.
+- **The log names keys in full.** Enrolment and change entries carry the
+  whole public key concerned and the whole key that asked, not an 8-hex
+  fingerprint: the incident lever must act on the exact key, and 32 bits can
+  collide. Mail still shows fingerprints, for people.
+- **The typed-code `bind.` routes are retired.** `POST /v1/bind/start` and
+  `/v1/bind/complete` answer 410 for any method and body, and the Address
+  object's code for making a binding is gone. Under option G every mailed
+  confirmation is a link that completes only on the sign-in host, so a typed
+  code on the same host contradicted it. Lookups and deletions still answer
+  for any binding that exists; the removal-code routes (`/v1/delete/start`,
+  `/complete`, for expired bindings only) are unchanged here.
+
+Guards: `scripts/test-directory.ts`, `scripts/test-directory-roster.ts` (rows
+for each rule above, including the four that security's extra mutants showed
+the rig was blind to: a repeated CBOR map key, an origin matched by prefix, a
+request naming another address, and an expired setup token), and
+`scripts/test-directory-mutants.ts` (39 mutants, each loosening one rule, every
+one failing a row).
+
+## 2026-11-09 — bento/id directory: setup by mailed link, and which mail a stranger can hold back
+
+The directory now mails the setup token itself, as a link
+(`POST /v1/roster/setup/start`, `server/directory/src/links.js`).
+
+- **A setup link completes only on the sign-in host, in the browser that
+  opens it.** It points at the sign-in host and carries everything in the
+  fragment (`<sign-in host>/setup#v=1&e=<address>&t=<token>`), which no
+  browser sends to a server. Opening it does nothing: the page asks the
+  person to make a passkey, and only that registration, sent with the token,
+  sets the account up. A mail scanner that fetches the link gets the bare
+  page, cannot make a passkey, and never sees the token, and no route
+  completes anything on a GET. `links.js` is the format's single definition
+  and the sign-in host's contract.
+- **The setup budget holds a link back only while a link it mailed is still
+  live.** Anyone can ask for a setup link for any address, so they can fill
+  that address's budget (3 a day, 10 in 31 days). If a full budget simply
+  refused, ten stranger requests would leave the address unable to set up for
+  weeks with no working link in its inbox. Now, with the budget full and no
+  live link, one link goes anyway, at most one per link life (20 minutes),
+  and a link the mailer refused is withdrawn so it holds nothing back. The
+  route is also limited to 10 starts per IP an hour, and always answers 202.
+- **No mail that reports or stops a change, or recovers an account, ever
+  reads a budget a stranger can fill.** That covers roster mail and, before
+  they exist, reset, void and freeze mail: a stranger who could hold back a
+  reset mail could keep a hostile setup in place indefinitely. Every kind of
+  mail is declared in one table with its class, sending an undeclared kind
+  throws, and the rig checks that each budget is read in one function called
+  from one place.
+- **The sign-in host's routes exist.** `POST /v1/web/challenge` answers a
+  challenge sealed for the web audience (no roster route accepts it);
+  `POST /v1/web/enrol` validates its request (a `wdev.` text, bento/home as
+  the opener, a well-formed assertion) and answers 501 until the kernel
+  defines the `wdev.` statement, storing and countersigning nothing. Both
+  answer CORS to the sign-in host alone, never `*`.
+
+Guards: `scripts/test-directory-roster.ts` (the link format and what does not
+complete it, 31 days of stranger requests with a live link at every moment,
+the per-IP limit, the mail-kind table and where budgets are read, the web
+routes' validation and CORS) and `scripts/test-directory-mutants.ts`.
+## 2026-11-09 — bento/dash: document strings reach markup at both ends checked
+
+Dash builds much of its markup as strings, and a workbook is untrusted input.
+Every value from the document that lands in an attribute is held twice:
+
+- **On open, parseDoc repairs it.** `Column.w` that is not a finite number
+  becomes 130, and one out of range is clamped to 10–4000 (`colW`). A column id
+  that fails `isSafeId` (a quote, angle bracket, ampersand, backtick, backslash
+  or control character, empty, or over 128 characters) is re-minted like a
+  missing id, and its `data`, `cells` and `totals` keys move with it. A row-id
+  run that is not two whole numbers gets a fresh start past every other run;
+  its count is the number it reads as, or 0. Each is reported as a repair, and
+  no column is ever dropped. A frozen file is never rewritten, as before.
+- **At the paint site, it is escaped or coerced anyway**, because a frozen file
+  and a live edit never pass through parseDoc: the grid reads widths only
+  through `colW`, escapes every column id it writes into `data-*` attributes
+  (and `CSS.escape`s it in selectors), and writes row ids as numbers. A
+  dashboard tile's layout goes through `tileStyle` (whole numbers or the
+  default). The `esc` helpers in story.ts, main.ts and gridmenu.ts now escape
+  quotes as well, since they also fill attributes (a story step's id and
+  caption among them).
+
+New markup that carries a document string escapes it with a helper that covers
+quotes, or sets it through the DOM. Rigs: scripts/test-dash-attrs.ts and
+scripts/test-dash-attrs-browser.mjs (live edit, saved file, frozen file).
+
+## 2026-11-09 — bento/id directory: before its first deploy, a day-long link beyond the budget, the first design's routes retired, and post-send writes that check
+
+- **A setup link mailed beyond the budget lives 24 hours** (one inside the
+  budget still lives 20 minutes). This revises the entry above, where a link
+  beyond the budget could go once per 20-minute link life. That kept a live
+  link in the inbox at every moment, but it let a stranger asking every 10
+  minutes send the address about 72 setup mails a day, and at that volume one
+  stranger with a handful of addresses could get our mail paused, and with it
+  every roster and recovery mail. The life of the beyond-budget link is the
+  only limit on such mail, so it now sets the cap: the day's 3 plus one, about
+  4 a day for requests that arrive one after another, and still never a
+  moment without a live link. Requests that arrive together, while a link's
+  mail is still going out, are held by the next rule. The longer life is a
+  longer window for a link that leaks, which the fragment-only link and the
+  setup notice already address; a reset covers a setup someone else
+  completed.
+- **A link whose mail is still going out holds the next one back.** A token
+  is marked mailed only once the mailer answers, and on a Durable Object
+  other requests run while the mail is being sent, so every start that
+  arrived in that window mailed its own day-long link: ten at once meant ten
+  mails, and a burst could be repeated each day. Each token now
+  records when it was minted, and while one is younger than the mailer's
+  timeout plus 5 seconds it holds the next link back as a mailed one would.
+  Older than that and still unconfirmed, it can only be a send that died, so
+  it holds nothing (an unconfirmed link must never hold a mail back for
+  good). A burst now mails one link.
+- **Every route of the first design answers 410**, a preflight included:
+  the typed-code bind routes (already retired), and now `/v1/lookup`, the signed `/v1/delete` and
+  the typed-code `/v1/delete/start` and `/v1/delete/complete`. The deletion
+  mail asked the person to type a code from an email on `id.bento.page`,
+  which contradicts the promise in every other mail that Bento never asks
+  for that; and with no route left that could make a binding, the lookup and
+  deletions could only ever serve bindings that cannot exist. The object
+  that held bindings, the removal-code mail kind and its budget are gone.
+  The directory was never deployed, so its migrations were rewritten rather
+  than extended; from the first deploy on they only grow. Account deletion
+  returns as a mailed link to the sign-in host or a member's assertion. The
+  web deletion page built for those routes (`bento.page/id/delete`, never
+  published) is retired with its rig, and the privacy notice no longer
+  points to it.
+- **What follows a waiting notice's send touches the stored change only if
+  it is still that request's.** A send can outlive the 10 minutes after which
+  an unconfirmed change is dropped, and a later request can then queue its
+  own; once the void page exists, a void can also land mid-send. The success
+  write (marking the change notified) and the failure clean-up (deleting it)
+  now both check that the stored change is still this request's unsent one;
+  otherwise the request answers 409 `superseded` and nothing is written. The
+  mailer call also times out after 30 seconds.
+- **The object's alarm sweeps spent challenges.** Later spends already swept
+  a few each, but an address strangers spent challenges on and then left
+  alone kept those keys for good. Each spend now makes sure an alarm will
+  come when its key may go; the alarm is shared with the 72-hour ripening, so
+  scheduling only ever brings it forward and each run sets it for the
+  earliest thing still to come, so a spend due sooner brings an alarm set for
+  a 72-hour ripening forward.
+
+`setup/start` answers the same bytes in every state, and that, the web
+routes' CORS on a failure, the enrol route's per-IP limit and both link lives
+are now rows. Guards: `scripts/test-directory.ts` (each retired route, every
+method, 410 with nothing mailed or stored), `scripts/test-directory-roster.ts`
+(31 days of a stranger every 10 minutes and 3 days once a minute: at most 4
+mails in any 24 hours with no gap; bursts of 10 and 30 starts during a slow
+send, one link each, under a harness that keeps a Durable Object's input
+gate; hung sends that deliver or fail after a
+later change queued, or after the change was removed; a never-answering
+mailer; the alarm sweep) and `scripts/test-directory-mutants.ts`, now in its
+own CI job.
+
+## 2026-11-09 — Gate 1: `<style>`, `<title>` and `<textarea>` hold no markup, in any context
+
+Gate 1 (`kernel/src/gate1.ts`) reads `<style>`, `<title>` and `<textarea>` as
+text up to their end tag, as HTML does. Inside `<svg>` or `<math>` they are
+foreign content instead: the tokenizer reads tags in them, `<title>` is an HTML
+integration point, and `<img>`, `<meta>`, `<iframe>`, `<embed>` and the other
+breakout tags leave a `<style>`. So `<svg><title><iframe src=…>` passed as
+genuine while a browser loaded the frame (measured in Chromium and WebKit, both
+for that file and for an `<img onerror>` inside `<svg><style>`).
+
+The rule: in those three elements, a `<` before an ASCII letter, `!`, `/` or
+`?` refuses the file, wherever the element sits. A `<` before anything else is
+text in every context and stays allowed.
+
+- **Why refuse rather than track the context.** Knowing whether a tag sits in
+  foreign content takes the tree builder (integration points, the breakout
+  list, `<font>` with attributes, foster parenting in tables), and every host
+  ports gate 1 to its own language. A one-line rule is the same in all five,
+  and it refuses only what Bento never writes: a title is serialized with `<`
+  escaped, and no released stylesheet holds a `<`. Every one of the 70 slides
+  releases in the published history (0.7.0 to 1.2.13) still verifies as
+  genuine, with the same verdicts as before on every shell published to
+  bento.page.
+- **What it replaces.** These elements were checked only for `<script`. Two
+  corpus rows that relied on HTML's reading, `<style>a{}</stylex><b onclick=x>`
+  and its `<title>` twin, are now refused: inside `<svg>`, `<b onclick>` is a
+  real element.
+
+The Swift, Kotlin and Rust ports and the extension's generated copy carry the
+same rule. Rigs: `scripts/test-gate1.ts` (corpus rows for each breakout and for
+`<!`, `</`, `<?`, upper case, plus genuine rows with a `<` that starts no
+markup), `scripts/test-gate1-mutants.ts`, and `scripts/test-gate1-oracle.mjs`,
+which now wraps its payloads in foreign content and runs them in both engines.
+
+## 2026-11-09 — bento/id option G: device certificates made by a passkey (`wdev.`, `dev2.`, `watt.`, `wren.`)
+
+**Decision.** `kernel/src/devices.ts` defines the device certificates of
+option G; `kernel/fixtures/device-v1.json` is the contract.
+
+- **`wdev.`** certifies a browser key (fresh and non-extractable, made per
+  ceremony): `wdev.<devicePub>.<kx>.<b64u(address)>.<rosHash>.<b64u(label)|empty>.<via>.<ceremonyAt>.<dirNonce>`.
+  **`dev2.`** certifies a native device key: the same fields plus the
+  device's hardware consent key after `devicePub` (empty where there is none).
+  K2's `dev.` named an account key, and option G has no account key, so
+  `dev2.` takes `wdev.`'s fields rather than `dev.`'s.
+- **Only a passkey assertion certifies, for now.** The text's `via` is
+  `passkey`. A native consent co-signature (`cns`, route D, purpose `web-add`)
+  and a ripe consent key's own signature (`ck`, purpose `roster`) are both
+  parsed and refused until those purposes are defined (fail closed).
+- **`watt.`** is the directory's logged countersign, and a certificate is in
+  force only beside a current one. A `watt.` lives at most 24 hours. It never
+  reaches past 7 days after the certificate's ORIGINAL ceremony: a renewal is
+  a new `watt.` over the same certificate text, so peers always cap from the
+  original. It is logged no earlier than the ceremony.
+- **Which roster head a certificate may name** (security's ruling): the head
+  H it names must be one the verifier has placed in a verified chain; a fork,
+  or a head older than the pin, is refused. The signer must be an
+  unquarantined passkey of H AND of the current head, with no break in its
+  membership since H. A removal, a quarantine, a re-add or a reset kills the
+  certificate at every peer holding the new head; an undo revives it. The
+  ceremony is no earlier than H. Requiring the current head exactly would kill
+  every browser certificate at every roster change, the directory's own
+  quarantines and undos included; allowing any head the signer was ever in
+  would let a removed passkey's certificates survive. To place H, the roster
+  verifier now returns every head of the links it was given.
+- **The directory owns `ceremonyAt`.** It is the directory's challenge time,
+  and the directory refuses a `wdev.` whose `ceremonyAt` differs, because the
+  7-day cap reads it. A peer cannot check this; it can check that the `watt.`
+  was logged no earlier.
+- **The tier (G1).** Anything authorised by a passkey alone is shown as
+  "(passkey sign-in)", and today that is every certificate. A `dev2.`'s
+  consent key is a CLAIM written by whatever page ran the passkey prompt: one
+  assertion could name the victim's ripe consent key on a certificate for the
+  attacker's own device key (security's review). So a consent key's 72 hours
+  on the roster never promote a certificate by themselves. Native tier will
+  need the consent key's own signature over the `dev2.` text, under a purpose
+  no other consent signature can be replayed as; it arrives with that purpose.
+  One label covers every passkey-only device, because a page can mint a
+  passkey-only `dev2.` too.
+- **`wren.`**, the device key's request for a fresh `watt.`, is checked by the
+  directory only. The kernel ships its parser and signature check, so the
+  directory and every port read one spelling.
+- Labels are at most 40 characters (the sign-in host's limit). `statements.ts`
+  still lists the four prefixes as reserved. Taking them off that list changes
+  a file the browser extension carries a generated copy of, so that move waits
+  for the change in which hosts adopt these certificates.
+
+Guards: `scripts/test-devices.ts` (every row with its reason and tier,
+positive controls, chains from `roster-v2.json`'s builders) and
+`scripts/test-devices-mutants.ts`; `gen-device-vectors.ts --check` in CI.
+## 2026-11-09 — bento/id: the sign-in host is its own small deploy, and answers one request (server/signin)
+
+Passkeys for bento/id belong to the rp `id.bento.page`, and the directory on
+that name never runs a ceremony. The only web page that does is a separate
+sign-in host (working name `signin.id.bento.page`): four static files served
+by a small worker, with no document code and no directory key. It lives in
+`server/signin/`, not in the site tree or the directory, because it must
+deploy alone with credentials that can change nothing else (not bento.page,
+not bento/home, not the directory). Whoever can serve content under the rp
+can use and wipe its passkeys, so this host is kept as small as possible.
+
+bento/home cannot use those passkeys (the browser refuses), so it opens the
+host in a popup. The rules, each pinned by a browser row with a mutant that
+breaks it:
+- **One request shape, from one sender.** A message is accepted only when its
+  origin is `https://home.bento.page` and its source is the window that opened
+  the popup; one per window (a second one voids the first, even one that
+  arrives while the first is still being checked, as WebKit delivers it); and
+  it is exactly
+  `{t:'enrol', W, kx, label}`. Nothing else is ever done because the opener
+  asked: no roster change, no deletion, no Signal API call. Account changes
+  start only from the host's own pages, by the person. Measured: with the
+  allowlist removed, an opener's "add this key" was signed and reached the
+  directory; with a Signal call allowed, the passkey was deleted with no prompt.
+- **Replies go to the literal origin `https://home.bento.page`**, never `'*'`:
+  measured, with `'*'` an opener that had navigated to another site received
+  the signed result.
+- **Nothing is read from the page's URL**, and a popup opened without an
+  opener refuses.
+- **The opener origin shown and logged is the message event's origin**, never
+  a field of the request.
+- **The consent screen never says the key is this browser's.** It cannot know
+  that: an honest and a hostile bento/home produce screens that differ only in
+  the key fingerprint. It names the asking origin and tells the person to
+  approve only if they just asked bento/home to sign in.
+
+Headers, on every response including 404s: a CSP of `default-src 'none'`,
+scripts and styles from `'self'` only, connections to the directory only, and
+`frame-ancestors 'none'` (with `X-Frame-Options: DENY`). **No COOP on the
+sign-in host; bento/home at most `same-origin-allow-popups`.** Measured in
+Chromium and Chrome, `same-origin-allow-popups` on the popup itself cuts
+`window.opener` exactly as `same-origin` does, so "not same-origin" is not a
+strong enough rule for this host. Playwright's
+WebKit kept the opener under every value; Safari on a device is still to be
+checked. No `/.well-known/webauthn`, on this host or on `id.bento.page`.
+
+`server/signin/check-hosting.mjs` checks all of this against the live host
+after every deploy, including that there is no wildcard name under the host or
+the rp. DNS cannot list explicit names, and every name under the rp can use
+and wipe its passkeys, so each deploy also lists the zone's records under
+`id.bento.page` in the DNS provider, by hand. Deploying is the maintainer's.
+The directory API the host calls sits behind one module (`public/directory-client.js`), provisional until the
+directory's roster routes and the kernel's `wdev.` statement are defined.
+
+Rigs: scripts/test-signin-host.mjs (the worker, the page rules, the hosting
+check with a mutant per rule), scripts/test-signin-host-browser.mjs (the
+protocol in Playwright's headless shell and Google Chrome),
+scripts/test-signin-host-engines.mjs (the rows that need no passkey, in
+WebKit too) and scripts/test-signin-host-coop.mjs (COOP in Chromium, Chrome and
+WebKit).
+
+## 2026-11-09 — Gate 1 reads comments the way browsers do
+
+Gate 1 ended a comment at the next `-->`. A browser also ends one at `--!>`,
+and in some places a `<!--` starts no comment at all: inside `<xmp>`,
+`<noembed>`, `<noframes>` and `<noscript>` (raw text while scripting is on),
+after `<plaintext>`, and after a `<![CDATA[` inside `<svg>` or `<math>`, which
+runs to `]]>` rather than to the first `>`. Where gate 1 and the browser
+disagree about what is comment, markup gate 1 reports absent can be present.
+
+- A comment ends at `-->` or `--!>`, whichever comes first.
+- `<xmp>`, `<noembed>`, `<noframes>`, `<noscript>` and `<plaintext>` are
+  refused, and so is any `<!` that is neither a comment nor the doctype.
+  Bento writes none of them: none appears in any of the 100 shells published
+  to bento.page, nor in saved decks.
+- **Comment text is not refused for holding markup.** Every slides shell since
+  0.7.0 carries a tooling comment with `<parent-id>`-style placeholders, so
+  that rule would turn every release unknown. It is not needed either: once
+  the comment's end and the places where a comment can start agree with the
+  browser, its text is inert. Comments are still checked for `<script`, as
+  before.
+
+All 70 slides releases in the published history still verify as genuine,
+and every published shell gets the same verdict as before. The Swift, Kotlin
+and Rust ports and the extension's generated copy carry the same rules. Rigs:
+`scripts/test-gate1.ts`, `scripts/test-gate1-mutants.ts` (a mutant per rule)
+and `scripts/test-gate1-oracle.mjs` (Chromium and WebKit).
+## 2026-11-09 — bento/id directory: the void page, the reset, and the countersign on every link
+
+The directory now issues its countersign (`rip.`) and has the two things
+that make the 72-hour wait mean something: a way to stop a change, and a way
+back in for someone who has lost every passkey. Nothing is deployed.
+
+- **Every link is countersigned when it takes effect, never at request.**
+  The setup head at once, a member's change at ripening, under the kernel's
+  authority words: `m` (setup, member change), `q` (a void that suspends the
+  passkey that asked; cause = the voided request's hash, and the link carries
+  that request with its assertion), `x` (that passkey's removal, requested at
+  the moment of the suspension, 72 hours), `u` (undo of the suspension; cause
+  = the suspension head) and `r` (a reset). The countersign is made before
+  anything is stored, so a missing key (`DIR_KEY_JWK`) stores nothing. The rig
+  runs the stored chain through the kernel's own chain verifier after every
+  kind of link.
+- **The void link.** Every waiting notice carries a link to the void page,
+  `https://id.bento.page/void#v=1&e=<address>&t=<token>&k=<kind>`: a 256-bit
+  single-use token in the fragment, stored only as a hash, with **no count of
+  wrong guesses** (security's G3: a counter would let a stranger who knows the
+  address burn the owner's link; per-IP limits are the only brake). `k` only
+  picks the buttons the page shows; the directory decides from its own record
+  what the token may do, and refuses a choice the link does not offer without
+  spending the token.
+- **Two buttons for a member's change (G4 as amended).** *Cancel this change*
+  drops it at once (a mailer outage never stands in the way) and stops the
+  passkey that asked from asking for another change for 72 hours (G4b); it
+  still signs in. *Cancel, and remove the passkey that asked for it* suspends
+  that passkey at once and queues its removal in the same step; the removal's
+  own notice carries an undo link (G4a), and because that link is the way back
+  the notice must be accepted by the mailer before anything changes. Remove
+  is offered only while another live member would remain (G4c), both in the
+  link and on the directory. The mail names the passkey that asked by its
+  short name and age and says which button to pick. A reset's link offers
+  Cancel only; a queued removal's offers undo only.
+- **The void page** is the one HTML page `id.bento.page` serves (`/void`,
+  with `/void.js` and `/void.css`). It is fixed text; opening it sends nothing
+  and takes the token out of the address bar; only a button press POSTs
+  `/v1/void`. Its headers copy the freeze page security ran (R10) and add to
+  it: script, style and fetch from its own origin only, nothing inline, no
+  framing, no referrer, no caching, WebAuthn off by Permissions-Policy, and
+  Trusted Types with no policy. It calls no WebAuthn and no Signal API.
+- **The reset (G5).** Anyone can ask for a reset link to be mailed to an
+  address that has an account (`/v1/roster/reset/start`, the same 202 in every
+  state, like setup). No budget holds a reset mail back (S2); only a reset
+  link already mailed and still live, or still being mailed, does, and a reset
+  link lives a day, so a stranger can have at most one sent a day. The link
+  completes on the sign-in host by making a new passkey (`/v1/roster/reset`),
+  and the reset then waits 72 hours like any change, with its own void link.
+  It preempts whatever change is waiting (that change's link stops working);
+  while it waits, no other change and no second reset can be queued. When it
+  takes effect the roster is that one new passkey, under the word `r`, and the
+  old passkeys' records go.
+- **Who may stop a reset.** The link in its notice always can. A member may
+  stop it with a passkey only once the account is 14 days old, counted from
+  its setup (a reset does not restart the count); in the first 14 days no
+  member may, so whoever set an account up without the mailbox cannot keep
+  the address. The route (`/v1/roster/reset/void`) enforces the age, the
+  member and its suspension, and then refuses at the last step: what the
+  passkey signs to stop a reset is a kernel statement that does not exist
+  yet, and until it does this fails closed. The head route reports
+  `createdAt` and `newAccount` (younger than 14 days).
+
+Not here yet: the passkey signature that stops a reset (kernel), the route
+that serves the chain to peers, the "seven more days of notices" after a
+reset takes effect, and account deletion. Guards: `scripts/test-directory-roster.ts`
+(the countersign through the kernel's chain verifier after `m`, `q`, `u`, `x`
+and `r` links; twelve stranger guesses then the real token; the per-IP limit;
+the cooldown to the hour; Remove with the mailer down; the undo; Remove
+withheld from a lone member; reset links with the setup budget full, during a
+slow send and after expiry; preemption; the 14-day boundary to the second;
+the page's headers through the hosting check's own rules),
+`scripts/test-directory-void-page.mjs` (the page in a real browser, with
+WebSockets closed: three GETs and no POST on opening, the fragment gone from
+the history entry, each button, an injected script blocked with a positive
+control, framing refused, Trusted Types, an address full of markup shown as
+text; a mutant per rule) and `scripts/test-directory-mutants.ts`.
+
+## 2026-11-10 — bento/id option G: consent keys sign (`roster`, `web-add`), `rk`, the link final, and room left for organisations
+
+**Decision.** The third kernel change of option G. Contracts:
+`roster-v2.json`, `device-v1.json` and `recovery-v1.json` (new rows and
+sections; nothing a host reads today changes meaning).
+
+- **Two consent purposes.** A native consent key (`ck`) signs a `cns.` with
+  purpose `roster` (payload families `ros.`, `dev2.`, `vrs.`: the texts that
+  change who speaks for the account) or `web-add` (`wdev.`: a phone approves a
+  browser). Peers check a co-sign OFFLINE with `verifyCoSign`: the purpose is
+  the one the caller names, the audience is `dir`, the challenge is the
+  dirNonce inside the payload, the co-sign was alive at the directory's own
+  time for the act (a link's requestedAt, a certificate's ceremonyAt) for at
+  most 5 minutes plus the clock skew, and the rp is the caller's parameter.
+  The directory still checks the same text live, spending the challenge.
+- **The roster.** A ck of the previous head may ask for a member change (its
+  cns. is the proof), and any member's change may carry a co-sign from
+  ANOTHER ck of the previous head. A ck is RIPE when it has been a member 72
+  hours at the directory's requestedAt, measured from its `since` in the
+  verified chain (a pin's since is later, so the check only refuses more);
+  the requester's clock never counts. A change signed or co-signed by a ripe
+  ck needs no wait. A co-sign that does not count (unripe, quarantined, a
+  passkey, not a member of the previous head, the requester itself, on a
+  directory act) refuses the link rather than being ignored. These are the
+  mutants security asked for when it ruled the roster.
+- **Native tier is a consent key's signature, never its age.** A `dev2.` via
+  `ck` is a ripe ck's `roster` co-sign over the whole certificate text,
+  devicePub included, and is the only native-tier certificate. A
+  passkey-made `dev2.` stays "(passkey sign-in)" whatever consent key it
+  names, as ruled on #937. A device whose own consent key ripens makes a new
+  certificate that its ck co-signs. A `wdev.` via `cns` (route D) stays a
+  browser. **Every certificate, native included, still needs a current 24 h
+  `watt.`**, so disabling an account, removing a device and the incident lever
+  reach native devices within a day. The 7-day ceremony cap also still applies
+  to native certificates; relaxing it for ck-signed ones would be a new ruling.
+- **`rk`, the recovery key.** The recovery code derives a P-256 key whose
+  public half is a roster member. Because that public half is published, the
+  Argon2id salt is per account (SHA-256 of a label and the address in normal
+  form, first 16 bytes): one guess list cannot be tried against every account
+  at once. The scalar comes from HKDF candidates with a one-byte counter,
+  taking the first in 1..n−1 (rejection sampling, never mod n). A refusal is
+  about 2^-32 per derivation, so the counter rule is pinned in the fixture over
+  given candidates rather than left to luck. Argon2id's parameters and the
+  code are K2b's, unchanged.
+- **The link final under option G** (`link.ts`). Steps 1 to 6 of link v1 (the
+  code, the slot, the transcript, the keys, the SAS, N's offer) are unchanged.
+  In place of the SEALED account scalar, H's ripe consent key co-signs a
+  `dev2.` for N, and msg3 is a new message, `lnkg`: the dev2., H's ck, its
+  cns. and signature, and a seal under h2n with a new AAD (`lnkgs.v1.<t>`) over
+  the hash of those lines. Nothing in it is secret; the seal is what the SAS
+  buys, so the directory cannot swap the certificate. v1's SEALED bytes are
+  untouched, and a v1 final and a G final can never be read as each other.
+  The directory's release check (`verifyLinkReleaseG`) requires the ck to be a
+  ripe member of the current head and the dev2. to carry the challenge it
+  issued. Adding N's own consent key to the roster is an ordinary roster
+  change H's ripe ck signs.
+- **`vrs.`, a member stops a reset**:
+  `vrs.<b64u(address)>.<sha256(reset ros. text)>.<dirNonce>`, signed by an
+  unquarantined member of the head the reset would replace (a passkey
+  assertion, a recovery-key signature, or a ck's roster cns.), over a
+  single-use challenge the directory spends first. The account's 14-day "new"
+  window is judged at the reset's REQUEST time, not when the stop arrives, so
+  a reset begun in an account's first days cannot be stopped later by a key a
+  hostile setup planted. A chain read from a pin has no creation time, and the
+  stop is refused. Peers never see a `vrs.`.
+- **The mailbox state rides in `watt.`**:
+  `watt.<certHash>.<ob>.<mb>.<loggedAt>.<expires>.<kid>`, `mb` = `0` while the
+  address is confirmed, else the time it went unconfirmed (no later than
+  loggedAt). A lapsed mailbox qualifies only the address ("unconfirmed since
+  <date>"), never the account. Inside the countersign every certificate
+  already needs, the person presenting the proof cannot drop it, and agents
+  need no absence rule. The six-field `watt.` merged with the device
+  certificates shipped in no release (no tag contains it) and is now refused.
+- **`ob` after the sign-in host.** Every web ceremony now runs on the sign-in
+  host, so a browser's Origin header no longer separates bento/home's
+  requests. `ob` is 1 when the directory logged the ceremony as made for
+  bento/home (the opener the sign-in host reports) and 0 for a native host.
+  It stays informative: no peer acts on it, and the lever reads the
+  directory's log.
+- **`wret.`, old-key retirement**:
+  `wret.<oldDevicePub>.<newDevicePub>.<b64u(address)>.<dirNonce>`, signed by the
+  OLD browser key at a new ceremony; the directory then refuses further
+  renewals of the old key. A copy of a browser key is cut off by the next honest
+  ceremony, not only by its 7-day cap. Directory-only.
+- **`inc.`, the incident record**: `inc.<id>.<from>.<to|empty>.<issuedAt>.<kid>`,
+  directory-signed, so apps can flag room statements signed inside an incident
+  window (from inclusive, to exclusive; empty `to` while still open). A record
+  revokes nothing by itself.
+- **Room for organisations.** `mgd.`, `vch.`, `ojn.` and `dvc.` are reserved,
+  and every verifier refuses them today. No authority word was added to
+  `rip.`. Consent and roster verifiers take the rp, the origins and the
+  directory keys from the caller, and look a kid up only in the one key map
+  they are given.
+
+**Why.** Security's ruling on the roster asked that the co-sign ride in the
+link as a `roster` cns. over the exact text, with the five mutants above; its
+ruling on device certificates made native tier wait for the consent key's own
+signature (F1); R9 made the rk salt per account and asked for the counter rule
+in the fixtures; its ruling on the directory's reset (C4/C5) asked for the
+member's stop with the age judged at request time. The mailbox state needed a
+signed home that launch-1 peers would read before any host ships `watt.`.
+
+**Ports and callers.** `verifyRosterChain` and `verifyDevice` take an optional
+`consentRp` (`bento`): without it any link or certificate a consent key signs
+is refused as a caller error, and nothing else changes. A directory that builds
+`watt.` passes `mb`. Native hosts port these rows from the same fixtures.
+
+## 2026-11-09 — bento/id directory: hold before the mail, say how a link ended, keep the undo through a reset
+
+Security's review of the void page and the reset set three conditions before
+the directory deploys. These are their answers. Nothing is deployed.
+
+- **A mail never states an act that then fails to happen.** A Remove (from a
+  void link) and a reset send their notice BEFORE they act, because that notice
+  carries the way back. They now put a HOLD on the roster first, for the
+  mailer's timeout plus a margin. While it is on, the waiting change cannot
+  take effect (the alarm skips it and comes back when the hold ends), and a
+  second press of a void link, a reset or a member's request is refused before
+  any mail of its own goes (`busy`, or `pending` for a member). A refused send
+  takes the hold off. Before, a Remove pressed seconds before the deadline
+  could mail "your passkey was suspended" while the change it meant to stop
+  took effect, two presses could mail two undo links of which only one worked,
+  and a reset could mail "a change that was waiting is cancelled" for a change
+  that had just taken effect. A send that outlives its hold (the object
+  stopped mid-send) acts only if nothing changed meanwhile and no one else
+  holds the roster; the hold's owner is checked by id.
+- **A void link whose life ended says how.** The directory remembers the last
+  16 ended void links by their token's hash and answers `late` (what it was
+  for took effect, with the time; `by: 'reset'` when a reset did), `used`, or
+  `preempted` (a reset cancelled the change). The token is 256 bits, so this
+  tells no one but its holder anything. The void page says it plainly ("Too
+  late: this change took effect at ...", naming the email that lists the
+  passkeys now) and never says "Nothing changed" where it cannot know: a lost
+  answer, an unknown link and a used link no longer claim it.
+- **The undo survives a reset (G4a).** A reset no longer cancels a waiting
+  removal of a suspended passkey; it sets it aside. Its undo link keeps
+  working while the reset waits: the passkey comes back at once, and the reset
+  carries on, asked again on the new head, so its 72 hours start again (the
+  kernel's chain takes no link asked for before the link before it took
+  effect; the undo mail gives the new time). If the reset is stopped, the
+  removal waits again at its own time with its own undo link, and takes effect
+  at once if that time has passed. Any other waiting change a reset cancels
+  stays cancelled when the reset is stopped (security's ruling: stopping never
+  applies anything), and the stop mail now says so.
+- **The reset link is single use**, including after its reset was queued and
+  then stopped (a row now pins it).
+- **Wording** (drafts for the maintainer): the waiting notice and the page no
+  longer call an unasked change "usually a page that used your own passkey";
+  the notice for a lone passkey says removing it "would leave the account with
+  no usable passkey (only a reset gets back in)".
+
+Not here (they wait for a kernel statement layout): a member stopping a reset
+with a passkey, and judging the account's age at the reset's request time.
+Guards: `scripts/test-directory-roster.ts` (security's races as rows: Remove
+pressed before the deadline with the alarm firing during its send, two
+Removes, Cancel during a Remove, a reset completed during a change's last
+seconds, two resets on one link, a member request during a reset's send;
+sends that outlive their hold, each way round; Cancel at the deadline and an
+undo after the removal answer `late`; the undo through a reset, the reset
+taking effect after it, a stopped reset restoring the removal before and
+after its time), `scripts/test-directory-void-page.mjs` (the new views in a
+real browser) and `scripts/test-directory-mutants.ts` (a mutant per rule).
+
+## 2026-11-10 — The DocStore over a sandboxed frame's port: possession of the port is the capability
+
+A document that bento/home in a browser runs in its opaque sandboxed frame
+(home/web) gets its per-document store (docstore.ts: the crash-recovery copy and
+the member key) from the library, over a **second `MessagePort` the library
+transfers in the boot handshake** (`kernel/src/docstoreport.ts`). The frame
+offers it once, as `window.__bentoDocStore.take()`; `docStore()` prefers it to
+the window protocol the extension and native hosts speak.
+
+- **The port is the only channel.** An opaque frame's messages all come from
+  origin `null`, and its WindowProxy survives the frame navigating itself, so
+  neither the origin nor the source window can identify a session. The host
+  created the channel and handed one end to the frame it served: holding that
+  end is the capability. The protocol never reads an origin and never posts to
+  a window (a source check in the rig, with a mutant).
+- **Every rule is the host's**, because after the document is written the
+  frame's realm, the frame's own script included, is the document's: a closed
+  op list (`get`, `set`, `list`, `delete`) and name list (`recovery`,
+  `memberkey`), an exact key set per op, request ids that only rise, bytes only
+  as a plain `Uint8Array` over a buffer about its own size, a cap per name (and
+  per open, which binds only once there are more names; a persistent store
+  still needs a cap across all entries, since browsers evict an origin at
+  once), caps on requests in
+  flight and on the rate. Anything else is dropped unanswered and counted; past
+  a limit of drops the session closes. A value over its cap is a well-formed
+  request and is answered `too-large`, so the document stops retrying.
+- **The partition is an entry the host mints per open**, never the docId: a
+  file can claim any docId. The session is also bound to the docId the host
+  read from the file it verified, and a record is returned only to a session
+  bound to the docId it was written under. Only a body in one of the apps'
+  plaintext formats has a docId for this (an allowlist, never "not
+  `bento/enc`"): an encrypted envelope may carry any extra field, a docId
+  included, and still gets `unavailable`. Nothing in a message can name an entry
+  or a docId: such a field makes the message malformed.
+- **Closing an open closes its port**, so a port the document stashed or handed
+  to a popup is answered nothing afterwards, and the next open is a new channel
+  and a new entry.
+- **The channel never writes files.** Saving stays on the host's save path,
+  where the host re-splices the document's data into the shell it verified.
+- **Backward compatible.** A shell built before this never reads
+  `__bentoDocStore`, so under the library it behaves exactly as in stage 1, and
+  `__bentoHost` is not defined there (a shell that saw `ops` with `store` would
+  speak the window protocol to nobody and wait out its timeouts). The splice
+  contract is untouched: nothing here is in the file.
+
+For now the library keeps the store in its page memory for the open and drops
+it at close. Stage 2's per-entry recovery cache in the library's own storage,
+cleared when a write-back succeeds, is a `StoreBackend` for the same
+`serveDocStore`.
+
+Rigs: scripts/test-docstore-port.ts (the protocol over real channels: schema,
+ids, caps, binding, teardown, flow, the client) with
+scripts/test-docstore-port-mutants.ts (19 mutants, each red on the row that
+guards its rule); scripts/test-home-web.mjs's [S7] rows against the real library
+and frame in Chromium, WebKit and Firefox, including a hostile document that
+tries other docIds, forged ops, oversized values, a second take and its port
+stashed in a popup after close, and an encrypted envelope claiming a docId,
+with five more mutants in
+scripts/test-home-web-mutants.mjs.
+## 2026-11-12 — bento/id: the privacy notice describes option G, and a text-only deletion page returns
+
+The draft privacy notice (`site-src/id-privacy.html`, built to
+`bento.page/id/privacy`) still described the first design: exact-address
+lookups, a 13-month expiry, emailed one-time codes and encrypted recovery
+data. It now describes what option G keeps: the passkey list and every
+countersigned version of it (public to anyone who knows the address), the
+setup and reset links (secrets kept only as hashes), the void link's hash
+kept only while its change waits, the roster listed in every mail, the
+record of changes kept for the life of the account, and the per-IP
+fingerprints. Parts that are not running yet (browser sign-ins with 24-hour
+certificates inside a 7-day cap, the yearly one-click mailbox confirmation
+whose lapse removes only the label, the sign-in host's saved address, and
+account deletion) are marked `data-planned`, and the build refuses a planned
+part that does not open with its visible "Planned" label.
+
+The web deletion page retired on 2026-11-09 returns as **text only**
+(`site-src/id-delete.html`, built to `bento.page/id/delete`): the app stores
+ask for a way to request deletion without the app, and the retired page was
+withdrawn for its typed code, not for existing. It explains the queued
+deletion (a passkey, or an emailed link when every passkey is lost; 72 hours;
+a link that stops it) and points to the sign-in host's deletion page, whose
+address is a fact the build takes (`DELETE_URL`, https on bento.page only).
+Both pages are refused for any script, form, input, button, frame, event
+handler or external resource, and for any `__PLACEHOLDER__` left: the
+controller, contact, legal basis, processors, rights, children, what stays
+after a deletion, and how long setup send times are kept are the
+maintainer's, and the pages are not published. Guard:
+`scripts/test-id-pages.mjs`.
+
+## 2026-11-12 — bento/id: the sign-in host's own pages (setup and reset links, sign in, sign out everywhere)
+
+The sign-in host (`server/signin`) gains the pages where account changes start:
+`/setup` and `/reset` (the mailed links), and `/account`. They are separate
+from the popup bento/home opens, which keeps its one request shape.
+
+- **Only an account the person proved here is remembered.** The host stores
+  which account it is signed in to (`bento-id-account`) in one function, with
+  the address the directory answered after verifying a passkey assertion made
+  on the host. A setup link is completed with a new passkey and then confirmed
+  by one sign-in with that passkey; the directory's answer must be the link's
+  address. Nothing is stored from a URL, a message, a typed address or a link,
+  and a reset stores nothing, because its passkey is not on the account until
+  the reset takes effect.
+- **A link page reads only its fragment**, in the directory's format (exactly
+  `v`, `e`, `t`), takes it out of the address bar and the tab's own history
+  entry first, and sends nothing until the person presses the button. The
+  browser's own history still records the full link (measured in Chrome's
+  History database), so a link that was opened but not used stays usable from
+  there until it is used or expires: 20 minutes for a setup link, a day for a
+  reset link. The account page reads nothing
+  from its URL. None of these pages answers a message.
+- **The passkey's user handle names the account's storage**: SHA-256 of the
+  address under the directory's storage label, then 16 random bytes. A
+  discoverable sign-in finds the account by it; the random tail means a new
+  passkey (a reset) never overwrites an older one on the same authenticator.
+  Native hosts making passkeys for this rp must use the same layout.
+- **A raw challenge is always the directory's sealed 40-byte one**, never 32
+  bytes, so a sign-in assertion can never be taken for a signed statement.
+- **Sign out everywhere** is a member's passkey assertion over a text naming
+  the account, asked on the host's own page after a confirmation; the directory
+  then refuses every browser certificate of that account made before it. It
+  takes power away only, so it has no wait. The directory's sign-in and
+  sign-out routes do not exist yet: their contract is the stub the rigs run,
+  and the signed text is provisional until the kernel defines it.
+- **No recovery code on the web**: no page makes, shows or asks for one. The
+  setup page says what a browser-only account loses.
+- **Trusted Types** with no policy are now part of the host's CSP and of the
+  hosting check.
+- **Phone approves this browser (route D)** runs no ceremony, so it is not a
+  page of this host: bento/home shows a code, the person types it into the
+  app, and the app's consent key approves. It waits for the kernel's consent
+  purposes.
+
+Guards: `scripts/test-signin-host.mjs` (the page rules as lints, each with a
+failing source; the hosting check refusing a CSP without Trusted Types),
+`scripts/test-signin-host-pages.mjs` (the real directory worker and object and
+the contract stub, a virtual authenticator in the headless shell and Chrome,
+the no-passkey rows in WebKit; a mutant per rule).
+## 2026-11-09 — bento/home in your browser: a production build refuses development seams; a release builds it only when asked
+
+`home/web/build.mjs` used to warn and carry on when no `--history` was given
+(bundling the frozen slides 1.2.10 history) or when `--key` swapped in a test
+key. A production build now REFUSES each of those, and the mutant hook too;
+they work only behind an explicit `--dev`, which the rigs and the local
+instructions pass. Every build also refuses a history the library would refuse
+at runtime (not verified by the key it carries, tampered, an unknown app, or a
+second one for the same app), so a library page can never ship with a history
+that silently makes every file of an app unverifiable.
+
+`scripts/release.mjs` builds home/web only with `--home-web`, and then needs
+`--frame-origin`: the frame site is a separate domain that does not exist yet
+and is the maintainer's to choose, so there is no default. It bundles the
+`history.json` of every app the staged site publishes (an app with a signed
+manifest; a published app without a history is refused, never skipped), into
+`<site>.home-web/`, outside the mirrored site: nothing deploys it. Every
+refusal below comes before anything is signed. The option refusals come first
+and leave the output as it was: no `--frame-origin`; an output inside the site
+or containing it, or inside the published tree the next release copies in or
+containing it (compared by folder identity, device and inode, so a symlink, a
+case variant or the macOS `/System/Volumes/Data` firmlink cannot hide one in
+the other, and an output path through a symlink to nothing is refused, since
+its target could appear later); and an output that holds anything but an earlier home/web build
+(one whose `build.json` carries the build's own fields). Then the output is emptied, so
+every later refusal leaves no earlier (development or test-key) build behind:
+a signing key that is not the release key (a rehearsal passes
+`--home-web-dev`), `BENTO_HOME_WEB_MUTANT` in the environment, a missing
+esbuild, and, once the site is seeded, a published app with no history or a
+history the build would refuse. The one check on an input that can only run
+after signing is on the history this release signs, and it holds whenever the
+signing key is the release key. Without
+`--home-web` a release is unchanged: a rehearsal slides release before and
+after this change produced the same 69 files (signed payloads and masked
+timestamps compared) and the same log.
+
+Guards: `scripts/test-home-web-build.mjs` (each refusal beside the release
+build as its positive control; the release refusals, each run checked to have
+signed nothing; the history choice; and a rehearsal release with `--home-web`
+that bundles exactly the history it signed and the seeded one) and
+`scripts/test-home-web-build-mutants.mjs` (each refusal removed, red on its
+row), and `scripts/test-home-web-out.mjs` (where the output may go, the
+firmlink row and its mutant on macOS).
+## 2026-11-12 — The bento/home tripwire lives in the extension, checked against a list signed with the release key
+
+bento/home in the browser runs code a server chooses, and a page cannot pin
+its own code. The extension now checks it from outside on every visit to
+`home.bento.page` (and the frame site, once its domain is named): it compares
+what the browser received with a list of releases signed with the **release
+key**, the one key every shipped shell already trusts, and warns loudly on a
+mismatch. It never repairs anything: no reload, no cache cleared, no worker
+unregistered. A tripwire that fixes things also hides them.
+
+- **The list.** `https://bento.page/releases/home-web/served.json`, on the
+  release channel and not on the site it describes. A signed envelope like the
+  app manifests (`{payload, sig}`, ECDSA P-256 over the payload string),
+  typed `bento/home-web/served`, version 1, so no other signed artifact can
+  stand in for it, nor it for them. A `serial` that only goes up (an older
+  list is refused, a different list with the same serial is announced), and
+  the newest releases first, so bytes from an older release are "outdated", not
+  "tampered". Each release lists every file both sites serve at every path,
+  with its sha256, its length, the `<script>` elements of each document in
+  order (inline ones by the hash of their text as the browser parses it), each
+  document's Content-Security-Policy header, and the paths registered as
+  service workers. Written by `scripts/lib/home-web-served.mjs`, signed by
+  `scripts/sign-home-web-served.mjs`, which verifies the held list before
+  building on it and refuses a development or test-key build.
+- **Order of a release:** sign and publish the list with the site, then deploy
+  the library and frame. A deploy the list does not yet hold warns every
+  extension; an older release still served is recorded, and announced quietly
+  only after 72 hours.
+- **What the extension observes.** The parse (each script's text read before
+  the page's code runs, from a `document_start` content script in the isolated
+  world), the bytes from the HTTP cache (the navigation's own response; this
+  fetch does not pass through the page's service worker, measured), the
+  navigation's decoded size, the CSP header (`webRequest`, observing only),
+  and under a worker its registrations and its Cache Storage, hashed.
+- **What it cannot see**, stated where people will read it (the extension's
+  README; corrected after review, entry below): a deploy served only to people
+  without the extension; anything before the report (the hostile code has run
+  by then; the tripwire records, it prevents nothing); response headers a
+  service worker changes; a hostile worker that changes only page text while
+  the network serves the honest worker again; the frame page's bytes; the
+  frame page at all until its domain is named in the extension.
+- **A declared host permission for one origin.** Web access in the extension
+  is otherwise optional and asked per origin; the tripwire's single origin is
+  declared, because a tripwire that has to be switched on is one most people
+  never have. Its one content script carries no bridge and relays nothing.
+
+Guards: `scripts/test-webext-tripwire.ts` (configuration pins, writer against
+reader, the judge, the signing script's refusals),
+`scripts/test-webext-tripwire-browser.mjs` (the unpacked extension in Chromium
+against a local home/web build, with and without a service worker, sockets
+closed) and `scripts/test-webext-tripwire-mutants.mjs` (one mutant per rule,
+each red on the row that guards it).
+
+## 2026-11-12 — The bento/home tripwire, after its security review: early reports, no silent passes, no flood
+
+The review of the tripwire (entry above) broke it by running. What changed:
+
+- **A page that leaves after a script it showed is still on record.** The
+  content script also reports from INSIDE its observer callback, each time a
+  script is first seen, so that message leaves before the script runs. An
+  early report that no full report follows within 10 seconds is judged on its
+  own: a script no release lists, or any flag, is a mismatch. A `blob:` or
+  `about:` document of the library origin (which the library never makes) is
+  observed, judged by the origin the browser says it runs in, and is a
+  mismatch. Not covered: a script inside a declarative shadow root runs before
+  the observer can see it, and can leave with nothing recorded.
+- **Nothing unobserved passes.** On the library without a worker, bytes that
+  cannot be read from the HTTP cache are a mismatch (the honest library is
+  sent `no-cache`, which Chrome stores); a size of 0, or a report sent after
+  30 seconds without the parse ending, is never a pass, on either site
+  (`complete: true` means only that the page left the loading state in time;
+  a visit cut short reports it too). Every wait in the content script is
+  bounded.
+- **No one else can make it shout.** The library is judged only as a
+  top-level page, the frame page only in a frame. A page with no script and no
+  flag at a path no release serves is recorded quietly. Loud warnings come once
+  per origin per browser session; the badge and the record every time.
+- **The record holds every check.** All storage writes go through one chain;
+  observations are capped, going over a cap is a mismatch, and an event too big
+  to store is stored compact. The report page shows the check it was opened
+  for, or says it is not on record.
+- **Shadow roots are markup**, declarative or attached: flagged when the observer next looks, and at report time on every element it ever walked, even one the page removed. What is inside one is not seen.
+- **The format, before its first signing:** a release may be `withdrawn: true`,
+  and serving it is a loud mismatch rather than a quiet "outdated"; a payload
+  carrying `app` is refused. The signer needs the published list (or
+  `--first`) and, for a release, a build for `https://home.bento.page`.
+- **"Never checked" is said:** after three days without a list, a quiet
+  notification, and the report page always names the list in use.
+- **Stated as limits:** the hostile code has run before anything is reported;
+  a worker can change response headers without the tripwire seeing, and with
+  a `no-store` network answer under a worker there is no CSP check at all; the frame
+  page's bytes are never observed; a rolled-back list is only recorded.
+
+- **A release signs the list.** `release.mjs --home-web` signs it into the
+  site (`releases/home-web/served.json`) after building home/web, on top of
+  the published list; `--home-web-first` only for the very first. A missing
+  list without it, `--home-web-first` over a published list, and a development
+  build with the release key are refused before anything is signed, and so is
+  a published list that does not verify against the key the release signs
+  with, or is not a v1 bento/home list.
+
+Guards: the rows and mutants in `scripts/test-webext-tripwire-browser.mjs`,
+`scripts/test-webext-tripwire-mutants.mjs`, `scripts/test-webext-tripwire.ts`,
+`scripts/test-home-web-build.mjs` and `scripts/test-home-web-build-mutants.mjs`.
+
+## 2026-11-14 — bento/id option G: one source for the tier, retirement without a successor, sign-out and deletion texts, the passkey user handle
+
+**Decision.** The fourth kernel change of option G. It closes the conditions
+security left on the third (#949) and settles what the directory and the
+sign-in host were waiting on. Contracts: `identity-v1.json`, `roster-v2.json`,
+`device-v1.json` (new rows and sections; no row a host reads today changes
+verdict) and `recovery-v1.json` (unchanged, now checked in CI).
+
+- **The rows ports copy before they port option G's consent keys.** A new
+  `consentG` section in `identity-v1.json` pins the directory's LIVE check of
+  the two purposes: `roster` covers `ros.`, `dev2.`, `vrs.`, `wout.` and
+  `adel.`, `web-add` covers `wdev.` only, and every cross is refused
+  (`payload-family`). It is a section of its own because host statement
+  runners have a closed purpose set. Roster rows where the directory ripened a
+  change later than it was asked pin that a consent key's ripeness and its
+  co-sign's life are both measured at `requestedAt`, never at `ripenedAt`. The
+  link release check gains rows for a quarantined co-signer, a passkey named as
+  the co-signer, exactly 72 hours (inclusive) and the co-signer being N's own
+  key. Every accepted device row states the `mb` its `watt.` carries, so a port
+  that drops the mailbox state fails rows instead of passing them all.
+  `gen-recovery-vectors.ts` and the `consentG` section gain `--check`, run in
+  CI.
+- **`vouchedBy` is the voucher alone.** It names who vouched
+  (`id.bento.page`, an organisation's domain, a vault id) and nothing else
+  (`isVoucher`). The tier, the mailbox lapse and the managing organisation
+  each travel as their own optional field of `ResolvedIdentity` (`tier`,
+  `unconfirmedSince`, `managedBy`), beside `accountSince`, `rosterChangedAt`,
+  `resetAt` and `revoked`, and the document composes the words. Before this,
+  the agent was told to write "(passkey sign-in)" and ", unconfirmed since
+  <date>" into vouchedBy while the People panel drew its own tag from `tier`:
+  two sources for one fact, which disagree the day a certificate is native,
+  and a lapse found by parsing text can be cut or imitated by the text around
+  it. Absence is not always the weaker claim: a missing `tier` or
+  `accountSince` under-claims (passkey tier, a new account), but a missing
+  `revoked`, `resetAt`, `rosterChangedAt` or `unconfirmedSince` over-claims
+  (not revoked, no recent change, address confirmed). So an agent sends every
+  field that applies, and every relay between the agent and the document
+  (home/bridge.js, each native host's bridge, the extension) must pass all of
+  them through with their types checked; a relay that copies only the
+  original six fields turns a revoked sign-in or a lapsed address into a
+  plain ✓. The per-row `mb` in device-v1.json pins how a `watt.` is parsed,
+  not that an agent reports it; an agent-level row is still to come. No
+  released shell renders vouchedBy, so nothing frozen depends on the old form.
+- **A browser key can retire itself without a successor.** `wret.` takes an
+  EMPTY new key: the old key W signs its own retirement over a challenge the
+  directory issued for it, with no passkey prompt and no new ceremony, and the
+  directory refuses every later renewal of W. The alternative was a host rule
+  (keep a suspect W, sign-only, until the next ceremony), and it is worse on
+  every count. The bound security asked for is that a copy of W dies at most
+  24 hours after the honest browser acts. With the rule, the honest browser
+  can only act at its next ceremony, which may be days away, and must keep
+  storing a key it has stopped trusting. A library whose storage was cleared
+  cannot act at all, so the copy lives to the 7-day cap plus 24 hours. With the
+  empty form the library retires W the moment it stops trusting or keeping it
+  (before deleting it, on finding it extractable, at a local sign-out), so
+  the copy dies within 24 hours of that. A thief holding W can retire it
+  too, which only takes away renewals of a key it stole; the honest browser
+  signs in again with a passkey.
+- **Two member texts the directory checks**, each signed by an unquarantined
+  member of the current head (a passkey's assertion, the recovery key's
+  signature, or a consent key's `roster` co-sign) over a single-use directory
+  challenge, which is spent as soon as the text parses (every refusal before
+  that is `grammar`):
+  `wout.<b64u(address)>.<at>.<dirNonce>` signs every browser out, where `at` is
+  the challenge's issue time and the address must already be in normal form;
+  `adel.<b64u(address)>.<headHash>.<dirNonce>` asks to delete the account and
+  names the head it was asked against. A sign-out has no wait (it only takes
+  power away). The directory cuts off every `wdev.` whose ceremony is at or
+  before the moment it ACCEPTS the sign-out, logs that time beside the signed
+  `at`, and leaves `dev2.` alone. A browser key's last `watt.` still holds at
+  peers for up to 24 hours. A deletion is queued for 72 hours like any change,
+  with a void link mailed to the address. It is carried out only if it was not
+  voided and the head is still the one it names. The way to delete without a
+  passkey is the directory's mailed link, which needs no statement. Two rules
+  are OPEN for the directory's deletion route and not settled here
+  (security's review of #962, D-A1 and D-A2). First, what a void does to the
+  signer: if a void only cancels, a stolen member key re-files the moment its
+  request is voided, the one-change queue stays occupied, and the owner can
+  never remove that key. Second, how a reset meets a waiting deletion: only a
+  reset that ripens first changes the head, so the head check alone does not
+  stop a deletion once a reset is merely requested; the reset request must
+  drop the deletion, never set it aside to be revived if the reset is
+  stopped.
+- **The passkey user handle is a kernel layout.** `user.id` =
+  SHA-256(`bento-dir/1/addr` ‖ LF ‖ the address in normal form) ‖ 16 random
+  bytes, 48 bytes. The first 32 bytes are the account's storage name at the
+  directory and route a discoverable sign-in; the random tail keeps a new
+  passkey from overwriting an older one on the same authenticator. Native
+  hosts that make passkeys for `id.bento.page` must use it, or their passkeys
+  cannot sign in on the sign-in host. The handle is not covered by the
+  assertion's signature, so it only routes and never decides membership.
+
+Guards: `scripts/test-statements.ts` (`consentG`), `scripts/test-roster.ts`
+(the two clocks, `wout.`, `adel.`, the user handle recomputed with
+`node:crypto`), `scripts/test-devices.ts` (`mb` on every accepted row,
+retirement without a successor, the release rows),
+`scripts/test-identity.ts` (`isVoucher`, the `ResolvedIdentity` fields), and
+the mutant rigs `test-roster-mutants.ts` and `test-devices-mutants.ts` (the
+latter also mutates the consent families against `test-statements.ts`).
+## 2026-11-12 — bento/id directory: browser certificates, renewals and the event log's `ob`
+
+The directory now countersigns browser certificates (`server/directory/src/browsers.js`):
+the routes the sign-in host and bento/home call, matching the contract the
+bento/home agent was built against.
+
+- **Challenges.** A browser challenge is sealed for its audience (an
+  enrolment or a renewal) and for the address, and lives 60 seconds. It is
+  spent in the address's object before any other check, so reuse, a failed
+  assertion and the other audience all use it up. Nothing is stored when one
+  is issued, so a stranger who asks for many fills nothing and pushes out
+  nobody's. Asking costs a per-IP lookup, the same budget as `GET
+  /v1/roster` (both answer 404 for an address with no account), and one of 20
+  an hour from that IP for that address, enrolments and renewals counted
+  apart. A check-in is counted per IP per address only once its signature
+  verifies and it carries a challenge the directory issued for that address
+  (anyone can sign a `wren.` with a key of their own), so a check-in without
+  one, from the owner's own network, cannot use up its renewals. There is deliberately no count shared
+  by every caller of an address: a stranger could fill it and stop the
+  owner's browsers renewing.
+- **The head is the latest ripened one.** A change still waiting is never a
+  head, and a change that is due takes effect before the challenge is
+  answered, so a queued change never makes sign-ins fail.
+- **A fresh key per ceremony.** A device key enrols once.
+- **The countersign** lives 24 hours and never past 7 days after the
+  ceremony. A renewal is refused for a key that is unknown, revoked (signed
+  out everywhere, or its passkey removed, suspended or added again since), or
+  past the 7 days.
+- **`ob` means "asked for at bento/home's request"**: the opener the sign-in
+  host reports is bento/home. It is never read from the request's Origin
+  (every web enrolment's Origin is the sign-in host). It is in the countersign
+  and on every event-log entry, kept for the life of the account; nothing
+  decides on it, and the incident lever filters by it. Log entries keep the
+  full public key, not a fingerprint, so the lever acts on the exact key.
+- **Signing out everywhere is a time: the moment it is accepted**, not the
+  time in the text the passkey signed (both are logged). Every browser
+  certificate made by then stops renewing and the status route says
+  `revoked`, and a ceremony whose challenge was issued by then cannot finish
+  after it, so a sign-in already under way cannot undo it. A countersign
+  already issued stays valid for up to 24 hours at a peer that does not ask
+  the status route, and the mail says so.
+  Apps' certificates are untouched. The route checks everything and then
+  answers 501 until the kernel defines the statement a passkey signs for it.
+- **A passkey sign-in on the sign-in host** finds the account from the
+  passkey's 48-byte user handle (its first 32 bytes are the account's storage
+  name), but the handle only routes the request: membership is the account's
+  own record. Its challenge is spent in that account's object, once per
+  account rather than once for everyone (an assertion verifies only under its
+  own account); a handle naming no account is refused before anything is
+  written. A signature counter is stored only over the value the assertion
+  was checked against, so two assertions with one counter never both pass.
+  It logs and mails nothing.
+- **`mb`** (the countersign's mailbox state, from #949) is 0 while the
+  address is confirmed. Every account is confirmed today: the address is
+  proved at setup and nothing asks for it again until the mailbox re-proof is
+  built, which will store the time it went unconfirmed.
+- **Incident records** come from a deploy variable and ride on every
+  check-in and status answer. A list that does not read is an error, never a
+  shorter list.
+- **CORS** is per route: the sign-in host's routes answer only it, bento/home's
+  only it, the rest `*`, and a path that is no route answers with none.
+
+Not here yet: the statement a member signs to sign out everywhere (the
+kernel's), a `dev2.` made by a passkey alone,
+retiring the old key at a new ceremony, and mail for a new browser. Guards:
+`scripts/test-directory-browsers.ts` (the kernel's `verifyDevice` over what a
+check-in returns; each challenge rule with its control) and
+`scripts/test-directory-mutants.ts`.
+## 2026-11-10 — bento/id in bento/home: the browser's agent runs no WebAuthn, and keeps only keys it cannot export
+
+bento/home in the browser (`home/web`) gains its bento/id agent
+(`home/web/src/identity.ts`), off in the build unless `--identity` is given,
+and a development build until the directory's keys are pinned for release: a
+production build (without `--dev`) refuses `--identity` and `--directory-keys`.
+
+- **No WebAuthn in bento/home.** The passkeys belong to rp `id.bento.page`,
+  which `home.bento.page` cannot use, so every ceremony runs on the sign-in
+  host. The library opens it inside the person's click, sends exactly
+  `{t:'enrol', W, kx, label}` to its literal origin, and listens only to that
+  window at that origin. It never calls the WebAuthn Signal API, with any list:
+  a partial list can hide or delete a person's passkeys with no prompt.
+- **Keys the page cannot export, fresh at every ceremony.** `W` (ECDSA P-256)
+  and `kx` (ECDH P-256) are generated non-extractable and kept as `CryptoKey`s
+  in IndexedDB. A held key that can be exported is dropped. Non-extractable
+  does not prove a stored key was never copied (a hostile build can import a
+  copy as non-extractable); what bounds a copy is that each ceremony makes new
+  keys and a certificate lives at most 7 days.
+- **Verified, never believed.** The certificate must be for exactly the keys
+  and label the library sent, and "Confirm it's you" never switches accounts.
+  The roster chain and the certificate with its countersign are checked by the
+  kernel's verifiers (`verifyRosterChain`, `verifyDevice`) under directory keys
+  pinned in the build; a key list from the network is never used.
+- **A check-in never writes back what it no longer holds.** Every tab of the
+  library shares one store, so a check-in writes only over the record it
+  renewed, checked and written in one IndexedDB transaction. If the person
+  signs out, or signs in anew, in this tab or another while a check-in runs,
+  the renewal is dropped and the tab takes what the store holds: on a shared
+  computer, Sign out must stick. Another tab may show the old state until its
+  next check-in, but never writes it back.
+- **24 hours, renewed; 7 days, then "Confirm it's you".** A check-in signed by
+  `W` (`wren.`) renews the countersign on load and every hour. A day before the
+  7-day cap the page asks the person to confirm it's them, which is a new
+  ceremony with new keys.
+- **Incident records and revocations end the sign-in here.** A record that
+  covers the key's ceremony, is still open, or cannot be read deletes the keys
+  (failing closed costs one "Confirm it's you"). Until the kernel defines a
+  signed incident statement, the record arrives in the directory's check-in
+  answer, which can only make the agent drop its keys.
+
+The sign-in host's directory seam now writes the kernel's `wdev.` exactly: the
+challenge it asks for names the account (from the host's own storage, never
+the request) and answers the directory's time and the current roster head.
+With no account saved, the host asks for nothing. The directory routes both
+sides call, with every check in order, are stated in
+`scripts/lib/id-web-directory-stub.mjs`, which the rigs run against until the
+directory serves them.
+
+Rigs: scripts/test-home-web-identity.mjs (the real library and sign-in host, a
+CDP virtual authenticator, every WebSocket closed; headless shell and Google
+Chrome; `--mutants`, one per rule).
+
+## 2026-11-14 — `validate` is two parallel jobs and an aggregator (reverses part of 2026-10-18)
+
+The one `validate` job reached 18–20 minutes and was being cancelled at its
+20-minute limit with no failing step, which blocked merges. Its work now runs as
+two jobs in parallel, and the required check is a third job that reads their
+results:
+
+- **`validate-builds`** runs every slice that builds an app or reads a built
+  shell, in the old order: slides, spaces, dash, type, convert, home-ios, home,
+  home-webext, shared.
+- **`validate-kernel`** runs the kernel slice alone. It is the longest slice
+  (about seven minutes) and needs no app build, only slides' toolchain, jsdom
+  and the pinned browser. Nothing is built on its runner, so a kernel rig that
+  starts reading a built shell must move or build it itself.
+- **`validate`** (the name branch protection requires, unchanged) needs both
+  and runs with `if: always()`. It passes only when both results are
+  `success`. The 2026-10-18 entry rejected an aggregator because a job skipped
+  after a failed dependency reports "skipped", which a required check accepts
+  as passing. `always()` closes that hole: the job always runs, and a failed,
+  cancelled or skipped half fails it.
+
+The rest of 2026-10-18 stands: composite actions per zone, a new rig at the end
+of its zone's slice, other jobs in `ci-<zone>.yml`, and `ci.yml` changes only
+when a slice is added or moved between the two jobs.
+## 2026-11-12 — The People panel's identity tiers (bento/id under the roster design; flag off)
+
+- **Built, flag off.** slides' People panel can say who vouched for a
+  collaborator, from the identity agent's `resolve({ pub })`
+  (`kernel/src/identity.ts`). It runs only when localStorage
+  `bento-people-vouch` is `on` AND the host exposes an agent, and it looks a
+  key up only when `session.keyProven(actor, pub)` says the peer proved it (a
+  presence `pub` is a claim; asking about a claimed key would let a reader
+  wear someone else's ✓). This replaces the earlier flag-off "who vouched"
+  draft, which predated both the session's key proof and the roster design.
+- **What a verified row says.** `✓ via <vouchedBy>`, then "(passkey sign-in)"
+  for every certificate a passkey alone made (the kernel's G1 tier, `tierOf`,
+  which deliberately does not promote on a consent key's age), "new account"
+  for 14 days after setup, and "account changed on <date>" for 7 days after a
+  roster change, or for 30 days after a reset by the directory (maintainer,
+  2026-11-12). A revoked sign-in gets no ✓
+  at all ("this sign-in was revoked"); one revoked by the incident lever also
+  puts a flag on the row for the room OWNER, beside the remove control, because
+  what that key did in the deck may not have been its owner. A changed binding
+  stays "⚠ changed" with no ✓.
+- **A missing field is the weaker claim.** The labels come from optional
+  fields on the answer, additions within contract 1 that hosts do not send
+  yet: `tier` ('native' drops "(passkey sign-in)"; anything else keeps it),
+  `accountSince` (missing or malformed reads as a new account),
+  `rosterChangedAt`, `resetAt`, `revoked` (`true` | 'signout' | 'incident';
+  any other value is "couldn't check", never a ✓) and `managedBy`. So until a
+  host supplies them, every verified row reads "(passkey sign-in)" and "new
+  account": an under-claim, never an over-claim.
+- **vouchedBy's 80-character cut keeps "unconfirmed".** The 80 is the kernel's
+  `VOUCHED_BY_MAX`, imported, so the agent's side and the panel's cannot drift;
+  the panel's decision module imports that constant and nothing else from
+  identity.ts. The agent appends its
+  own qualifiers to `vouchedBy` (", unconfirmed since <date>", later
+  ", managed by <domain>") and localises them. When the whole line does not fit
+  in 80 characters, the panel drops the "managed by" segment first (found by
+  its English wording or by the domain in `managedBy`, so a localised segment
+  is found too), then other middle qualifiers, keeps the last qualifier whole
+  while shortening the voucher, and cuts the end only when nothing else fits.
+- **What a name cannot do.** A name, whether typed in this session or the
+  account's own display name, loses every tick-like mark, and every control,
+  format, private-use, unassigned, separator and default-ignorable character
+  (by Unicode category, plus the Hangul fillers and the Braille blank, which
+  render as blank space).
+  The name sits in its own direction-isolated span that alone takes the
+  ellipsis, so a long or right-to-left name, or one that reads like a voucher,
+  cannot push the real mark or the tags out of sight: they wrap below it. An
+  answer whose fields throw when read is "couldn't check". `managedBy` counts
+  only as a whole domain on word boundaries.
+- The People panel is one source for the tier: `tier` on the answer. The agent
+  is to stop writing tier text into `vouchedBy`.
+- `scripts/test-identity.ts` pins that no app calls the identity agent except
+  this panel, behind its flag: comments removed; static, multi-line and dynamic
+  imports of identity in every app, under any of the extensions the bundler
+  resolves to it; no file but identity.ts naming the `__bentoIdentity` global;
+  and the panel's call and flag read pinned by shape, with fourteen widening
+  mutants that must turn it red. It is a pin over our own code, not a parser:
+  its comment strip is not string-aware, so code placed between a `'/*'` and a
+  `'*/'` string literal would escape it. That limit is accepted and stated in
+  the rig.
+- Guarded by `scripts/test-slides-people-tiers.ts` (rows over the decision
+  module, with twenty-one mutants that must each turn a row red) and
+  `scripts/test-slides-people-tiers-browser.mjs` (the packaged editor, real
+  key proofs, network and WebSockets closed, positions measured with
+  getBoundingClientRect, with owner-flag, proof, cut and layout mutants).
+## 2026-11-14 — The bento/home tripwire: a link from another site is not a warning
+
+MEASURED: a navigation another site started (a link, a popup) is cached under
+a key the tripwire's content-script fetch cannot reach, and that fetch may
+return an older page of the same address instead. With the rule that unread
+bytes on the library are a mismatch (entry above), every link to
+home.bento.page from another site was a loud "unverified" warning, and a stale
+page could be judged in place of the one shown. Now the extension records each
+library navigation's Sec-Fetch-Site (webRequest, observing only). For a
+cross-site navigation the bytes are not judged, and the Cache-Control header it
+got is pinned in the release list like the CSP, so a `no-store` answer cannot
+hide a change. Stated as a limit: on a navigation another site started (a
+link or a popup from outside bento.page, including from a `file://` document
+or a popup a document opens), a same-length change the parse does not flag is
+not seen. Until the element sequence lands (a follow-up, before the first list
+is signed) that includes added elements; after it, text and attribute values.
+The server can tell these visits apart by their Sec-Fetch-Site, so it can serve
+such a change to them alone. Scripts, handlers and the other flags are still
+caught on them. Guards: rows `cross-site-link` and
+`cross-site-no-store` in `scripts/test-webext-tripwire-browser.mjs`, with a
+mutant each.
+
+## 2026-11-12 — bento/home in your browser, stage 3: an offline worker for the library only, a signed kill switch, install
+
+The library (`home/web/`) gains a service worker, a kill switch and a web app
+manifest. What it does not gain matters as much:
+
+- **The worker is the library's, never the frame's.** It runs on the library
+  origin, precaches exactly the build's own files (the page, the manifest, two
+  icons), each checked against a sha256 compiled into the script, all or
+  nothing, under a cache named for their content hash; activating a new worker
+  deletes every other cache. It answers only those paths, network first, and
+  only when the network fails; everything else passes untouched and is never
+  cached. It takes nothing from pages (no message listener), has no
+  `importScripts`, `eval` or dynamic import, and is served with its own
+  `default-src 'none'` policy and `no-cache`, registered with
+  `updateViaCache: 'none'`. Navigation preload is on, and a navigation is
+  answered with the browser's preload response (then the network, then the
+  cache), so it reaches the server as the tab's own navigation, visible to an
+  observer outside the page; a worker fetch would not be. Passing navigations
+  through while `navigator.onLine` was rejected: measured, it loses offline
+  whenever the browser believes it is online and the server is unreachable.
+  The library's CSP names that one script URL, and its
+  one Trusted Types policy passes only that URL. The frame site keeps
+  `worker-src 'none'`; its policy and sandbox are unchanged.
+- **A worker is not a pin.** Network first means the server's current build
+  always wins online, so the worker adds offline and nothing else: it does not
+  bind the library to a signed hash, and a compromised host can still replace
+  it. The library stays the code-trust root the stage-1 entry names.
+- **Offline is the library's, not yet the document's.** The frame page is on
+  another site, which the library's worker cannot serve, so a document opened
+  offline is told it needs a connection. Opening documents offline needs a
+  decision on delivering the frame offline, which would change how its policy
+  arrives; that is not taken here.
+- **The kill switch is a signed status, checked on every load.**
+  `releases/home/status.json`, signed with the release key
+  (`scripts/sign-home-status.mjs`), lists withdrawn builds by the sha256 of the
+  library's script. A listed build stops, in the tab that loads it, before any
+  file opens: it unregisters
+  every worker on its origin, deletes every cache and shows a fixed message;
+  the next online load comes from the server. Unreachable, absent (404) or
+  slower than 8 seconds is no answer (a returning visit must open offline).
+  Anything else that comes back and cannot be trusted (a bad signature, a
+  payload for another app, a `seq` below the highest this browser has seen,
+  any other 200) fails closed, exactly as a withdrawal, wiping the worker and
+  caches; so the release host must answer 404 for a file it does not have. A browser remembers the builds it has seen withdrawn, so a copy
+  served again from any cache (Firefox serves the page from its HTTP cache
+  offline) stops on load even when the status cannot be fetched. This is the
+  one request the library makes on every load, and it goes only to the signed
+  release channel. Its limits, stated: tabs already open keep running a
+  withdrawn build; `at` is not checked, so the `seq` floor protects only a
+  browser that has seen a newer status (a fresh browser takes any older signed
+  status); and offline or installed copies run a withdrawn build until that
+  browser sees the status.
+- **What the kill switch cannot reach:** a build that does not run the check.
+  A hostile deploy can register its own worker at any path; clearing that
+  needs the host to answer `Service-Worker: script` requests with a cleaning
+  worker and to serve a `Clear-Site-Data` reset page, which static `_headers`
+  cannot do. It waits for the hosting move.
+- **Install** is a manifest (start and scope `/`, standalone, 192 and 512 px
+  icons) allowed by an exact `manifest-src`. No file handlers or share target
+  yet.
+- **The tripwire's release list names the worker.** The build writes
+  `serviceWorkers: ["/sw.js"]` to `build.json`, so the list the extension
+  checks against holds the worker and every file it precaches. Navigation
+  preload keeps the navigation's headers visible to it. Left open, for
+  tripwire follow-ups: with a worker in control the tripwire does not require
+  the page's bytes, so CSP and text changes go unseen whenever the response is
+  not HTTP-cacheable (`Vary: *` with `no-cache`, for one); script changes are
+  still caught. And the tripwire trusts the worker by its URL: a server can
+  answer the browser's `Service-Worker: script` request differently from the
+  extension's own fetch of `/sw.js`.
+
+Rigs: `scripts/test-home-web-offline.mjs` (Chromium, WebKit, Firefox; offline
+by `context.setOffline`, with the servers closed where an engine's emulation
+does not hold: WebKit's for worker-controlled navigations, Chromium's for the
+cross-site frame, both measured), its `--mutants` (each red on its own row, in
+a run that completed), and the drill row: withdraw a build, then the next load
+is clean. Details: `home/web/README.md`.
+
+## 2026-11-19 — The slides shell diet: how the table, Reveal, Moveable and the minifier are packed
+
+The editor revamp (PR #897) merged with main built to 926,960 B. Ten commits
+took 136,054 B back, to 790,906 B, with no feature removed and no format
+change. Each figure is the built shell before and after that commit (local,
+node 22). What is settled, so nobody tidies it away:
+
+- **The packed i18n table ships column-major: -40,540 B.**
+  `scripts/build-i18n.mjs` writes one long string per language group
+  (`de`, `fr`, `it`, `es`+`pt`, the key column, `zh-Hans`+`zh-Hant`, `ja`),
+  rows and cells joined by two separator characters chosen at generation time
+  from ones no string uses. `packed.ts` unpacks it at import into the same
+  key -> row table. Row-major interleaved eight languages in three scripts
+  inside deflate's 32 KB window. The group order is measured; do not sort it.
+- **The key column is a hash, not the English string: -11,694 B.** Every key
+  is already in the bundle at its `t('...')` call site. The table stores a
+  5-character, 30-bit hash; the seed is searched until no two catalog keys
+  collide, so catalog strings resolve exactly. A string in no catalog meets a
+  row by chance about once in 840,000. Kernel change: one optional field,
+  `PackedCatalogs.keyOf`; without it the table is keyed by the English string
+  as before, which is what spaces, dash and type still do. Anything that needs
+  the English key universe reads the catalogs, not `Object.keys(PACKED)`.
+  This is its own commit and can be reverted alone.
+- **Dead catalog keys are gated: -19,160 B for the 108 deleted.**
+  `scripts/test-i18n-dead-keys.mjs` (validate-shared) fails when a core
+  catalog key is not a string literal or property name in `slides/src` or
+  `kernel/src`. A key built at run time goes in its `DYNAMIC` list with the
+  place that builds it; the list is empty and should stay short. The 108
+  were removed from the 22 packs too.
+- **Reveal is built from `reveal.js/js/`, pinned to exactly 5.2.1, with
+  eleven controllers stubbed: -24,022 B.** `slides/reveal-lite.ts` replaces
+  autoanimate, scrollview, printview, touch, notes, location, backgrounds,
+  fragments, plugins, overlay and the playback component (and `fitty`) with
+  inert stand-ins, and drops the reveal.css rules only they reach, Reveal's
+  paper stylesheet included. `present.ts` uses none of them. This supersedes
+  the `REVEAL_EDITS` string edits: the preview overlay is absent rather than
+  disarmed (the overlay stand-in keeps the `?` help), and
+  `test-slides-reveal-preview-browser.mjs` still fails on a shell built with
+  the real overlay. Upgrading Reveal means re-reading its `js/` against the
+  stubs and bumping the pin; the build refuses any other version. Using a
+  stubbed feature in `present.ts` means un-stubbing it first. `styles.css`
+  now sets `html, body { height: auto; overflow: visible }` for print itself.
+- **Moveable registers ten ables: -17,342 B.** BeforeRenderable, Default,
+  Snappable, Draggable, Resizable, Rotatable, Groupable, Clickable, DragArea,
+  Renderable (`KEEP_ABLES` in `slides/vite.config.ts`, build only). An able
+  that is not in the list cannot be switched on by a prop: add it there
+  before passing `scalable`, `warpable`, `clippable`, `roundable`,
+  `pinchable` or `originDraggable` in `canvas.ts`.
+- **terser re-mangles identifiers after esbuild: -17,409 B** (with
+  `build.modulePreload: false`). Compress is off and no property is renamed;
+  only local names move, to terser's per-scope naming, which deflate matches
+  better. Property mangling stays off: it renames by name across the bundle
+  and one wrong name is a model key. terser is a slides devDependency.
+- Smaller: dead CSS rules and four unreferenced icons -734 B; one-pass vector
+  booleans -206 B, which also fixes wrong regions for grid-aligned operands
+  that share edges (70 of 1,000 cases in the rig's new check); three
+  duplicated helpers shared -390 B (kernel exports `parseColor` and `b64u`).
+- **Ops zone, every app: -4,557 B on slides, about -3,400 to -3,800 B on
+  spaces, dash and type.** `postbuild-compress.mjs` strips whole-line
+  comments and indentation from the plaintext loader (line breaks kept; token
+  stream identical before and after) and runs zopfli with unlimited block
+  splitting. The loader hash changes on each app's next build.
+
+Not done: the lossless woff2 repack (about 1.2 KB) has no recorded recipe and
+drops name records, so it was left out. The slides `reference` in
+`scripts/size-budgets.json` is now 790,906 B, a local number to be replaced by
+the CI figure.
+
+## 2026-11-20 — bento/slides packs its runtime with LZMA, in base91
+
+Supersedes, for slides, two lines of earlier entries: 2026-08-19 "the format
+does not move" and its "a JS decoder costs more than it saves", and 2026-09-16
+"carries its runtime in base86". Both were right when written. What changed:
+a JavaScript inflater has shipped in every loader since 2026-09-16, so the
+decoder is no longer an added cost (the LZMA decoder is 1,436 B minified
+against the inflater's 2,455), and the editor revamp (#897) put 181 KB on the
+shell, which deflate-side work brought back to 790,985 B and no further.
+
+- **Block type `bento/lzma-b91`**, one new type, not three. Raw LZMA1 with
+  lc=3, lp=0, pb=0 (pb=2 costs about 1 KB on these payloads), preceded by a
+  4-byte little-endian length, no end marker. Carrier base91: printable ASCII
+  0x21–0x7E minus `<` `>` `{`, 13 bits per two characters. `</script`, `<!--`,
+  `-->`, `]]>` and `${` stay unproducible by construction (10,000-buffer rig,
+  as for base86). It keeps `&` `"` `'` `\` `-`, so unlike base86 it is safe as
+  script text only; nothing puts a payload anywhere else.
+- **Measured, slides:** 790,985 B (deflate, base86) → 693,227 B, 29,139 B
+  under the 722,366 B shell that preceded #897. Codec alone 705,353 B; the
+  carrier is worth about 11 KB more. Other apps stay on deflate until each is
+  built and measured; the codec is a per-app flag (`--codec lzma --encoding
+  b91`), and the packer refuses either half without the other.
+- **The encoder is pinned.** `lzma1` 0.8.0, a dependency-free TypeScript port
+  of XZ for Java, an exact-version devDependency of the app. The prototype
+  shelled out to the system `xz`, whose output varies by liblzma version; a
+  signed shell cannot depend on that. Same payload: lzma1 550,886 B, xz 5.4.5
+  `-9e` 550,937 B. Two builds of the same tree are byte-identical (checked on
+  the full slides shell and in the rig). The packer decodes every payload back
+  with BOTH the loader's decoder and lzma1's own before it writes.
+- **The decoder refuses instead of guessing:** a declared length over 256 MiB,
+  a distance before the start of the output, a stream that ends early, and one
+  that ran out of input (which would otherwise decode to bytes of exactly the
+  right length). `test-shell-loader.ts` holds it to the reference decoder on
+  31 inputs and through 400 single-bit corruptions.
+- **Cost: decode time.** 144 ms cold against 64 ms for inflate on the slides
+  runtime. Mount, Chromium, the loader rig's own measurement: 477 ms visible,
+  567 ms in a hidden document, before DOMContentLoaded in both — the property
+  2026-09-16 exists to protect. Three test decks (deflate/base86 as control,
+  lzma/base91, lzma/base86) went to the maintainer for Microsoft Teams and
+  were reported working; which panes, and how many uploads, is not recorded
+  here, and 2026-09-16 found the preview pane varies between uploads.
+- **Hosts first.** The type is in `DATA_TYPES` (kernel `gate1.ts`), the
+  generated webext copy, and the Swift, Kotlin and Rust verifiers; the corpus
+  has three new rows (lzma-b91 is data; lzma-b86 and deflate-b91 are not). An
+  installed host without the type calls an lzma shell UNKNOWN, so webext,
+  iOS, Android, desktop and home.bento.page must ship BEFORE the first slides
+  release built this way. The Rust port passes the corpus here; Swift and
+  Kotlin were edited and not compiled here.
+- **One reader.** `scripts/lib/payload.mjs` decodes every block type; the
+  gate, the standalone and sandbox rigs, the converter's boundary test and
+  `appHash` go through it. Each used to match the types it knew and skip the
+  rest, which on a new type means passing on nothing.
+- **The loader is minified whole** (all apps): 7,984 → about 6,700 B with
+  deflate, 5,646 B with lzma. Its shape is asserted on the authored source
+  (`--loader-source`), its guarantees on the shipped text.
+- **Left open.** The hashed key column (2026-11-19) costs about 2.2 KB under
+  LZMA instead of saving 12 KB, and one run per language beats the paired
+  runs by about 3 KB: the translation table wants re-laying for this codec
+  (measured −5,381 B on a fuller stack), not done here. Firefox and WebKit
+  were not run. The slides `reference` in `scripts/size-budgets.json` is a
+  local figure.
+
+## 2026-11-20 — The slides translation table is laid out for LZMA; hashed keys are withdrawn
+
+Closes the item the entry above left open, and withdraws one bullet of
+2026-11-19 ("hashed keys") for as long as slides is packed with LZMA.
+
+- **Plain English keys again.** The hash commit is reverted whole: the
+  optional `keyOf` field is gone from kernel `i18n.ts`, `t()` looks a string
+  up by itself, and a string that is in no catalog can no longer meet a row
+  by chance (it was about 1 in 840,000).
+- **One run per language**, in the order en, es, pt, it, fr, de, zh-Hans,
+  zh-Hant, ja. The es/pt and zh-Hans/zh-Hant pairs are no longer interleaved.
+- **Why the reversal.** Both were deflate choices. Deflate looks back 32 KB,
+  so a key in the table could not be matched against its `t('…')` call site
+  and a sibling translation had to be put next to its twin. LZMA's window is
+  the whole payload. Measured on the shell one commit earlier, lzma/base91:
+  paired runs + hashed keys 694,464 B; paired + plain 692,224; separate +
+  hashed 691,321; separate + plain 688,993. Row-major, for reference:
+  700,753 plain, 704,217 hashed — so the column layout itself still pays.
+- **Measured here:** 693,227 → 687,722 B (−5,505), which is 34,644 B under
+  the 722,366 B shell that preceded #897.
+- **Same table.** 1,276 keys × 8 locales compared cell by cell against the
+  hashed table: 0 differences. In the built shells, `t()` for every key in
+  ten browser locales (the eight bundled, en, and unbundled nl): 12,780
+  answers, 0 differences from the previous build.
+- **Tied to the codec.** Under deflate this layout is about 15 KB worse than
+  2026-11-19's. If slides goes back to deflate, the table goes back with it;
+  `scripts/build-i18n.mjs` says so where `GROUPS` is defined.
+
+## 2026-11-20 — Zone CI runs on a PR only when its paths changed; `validate` still runs on every PR
+
+Every one of the eleven workflows ran on every pull request, whatever it
+touched: a slides-only PR ran the desktop host rigs on three runners, the iOS
+simulator, the directory mutants. None of those is the required check.
+
+- **`pull_request` in each `ci-<zone>.yml`, and in `pr-build-size.yml`, has a
+  `paths:` filter**: the zone's own tree, what it builds from (`kernel/**`,
+  the shared packer and `scripts/lib/**`), the rigs it runs, and the workflow
+  file itself. The native zones list their fixtures instead of kernel source:
+  they run ports, not the TypeScript.
+- **`ci.yml` has no filter.** It holds `validate`, the one required check
+  (2026-10-18), and runs every zone's slice on every PR as before. A skipped
+  zone workflow leaves nothing pending, because nothing requires it.
+- **`push` to main is not filtered.** Every merge still runs everything; that
+  run is the net for a filter that was too narrow.
+- **A filter is a way to skip silently, so `test-ci-registered.ts` holds
+  three things:** `ci.yml` has no filter; a filtered workflow lists itself;
+  every script a filtered workflow runs matches one of its paths.
+- **What it does not buy:** a PR that changes the kernel or the shared packer
+  still runs nearly everything, and should. #897 is one.
+
+## 2026-11-21 — The heavy zones are gated on a PR; the engine rigs get one retry
+
+Follows the entry above, and replaces its path filter on five workflows.
+A paths filter cannot be overridden by a label, and it had to list `kernel/**`
+to be safe, which meant any kernel change still ran the desktop host on three
+runners, the iOS simulator and the directory mutants.
+
+- **`ci-home-desktop`, `ci-home-ios`, `ci-home-android`, `ci-share` and
+  `ci-home` start with a gate job** (`scripts/ci/zone-gate`). On a pull
+  request the zone's jobs run only if the PR changes the zone's OWN files or
+  carries the **`full-ci`** label; otherwise they are skipped, in seconds. A
+  push to main always runs them. If the changed files cannot be listed, they
+  run.
+- **What is given up:** a kernel or shared-script change no longer runs these
+  zones on the PR. `validate` still runs every zone's node-level slice on the
+  PR, and the merge to main runs the heavy jobs. Label a PR `full-ci` when it
+  should be proven there before merging; a kernel-zone change should be.
+- **The other five workflows keep their path filters** (slides, spaces, dash,
+  type, build size): they are quick and their inputs are easy to list.
+- **`scripts/ci/retry-once`** runs a rig a second time if the first fails,
+  with a warning annotation on the run. It wraps the four home/web engine
+  steps (WebKit and Firefox, stages 1 and 3) and nothing else. Never a mutant
+  run: a mutant that survives once has survived.
+- **Why the retry:** `test-home-web-offline.mjs` timed out on three runs in a
+  row on #897, on a different engine or row each time, and passed on main on
+  both of its runs. #897 changes nothing in it. That is a rig waiting on a
+  real browser under a 10 s limit, and the retry is a stopgap that keeps it
+  visible; the rig's limits are the thing to fix.
+- **Held by `test-ci-registered.ts`:** every job in a gated workflow waits on
+  its gate, the gate's pattern matches the workflow file and the gate script,
+  and `labeled` is among the trigger's types.
+- **Known red on main, not addressed here:** `home-desktop-agent` and
+  `home-desktop-windows` fail at "Desktop host rigs" on main as of
+  2026-11-20 (re-run of the 2026-11-15 commit, which had passed): the rig
+  build leaves no `capabilities.json` for `capcheck.py`.
+
+## 2026-11-21 — "Hosts first" did not bind the first lzma slides release
+
+The 2026-11-20 entry on `bento/lzma-b91` says the hosts must ship before the
+first slides release packed that way, because an installed host without the
+type calls an lzma shell UNKNOWN. That is the rule (PLATFORM §1) and it
+stands. It did not constrain this release: on this date the web extension,
+iOS, Android, desktop and home.bento.page have no users, so there is no
+installed host to misread a file. Slides can be released without waiting for
+them.
+
+Nothing is owed later either. The type is already on the allowlist in every
+host's source on main, so the next build of each accepts it. The ordering
+starts to matter with the NEXT new block type, once any host has users.
+
+## 2026-11-21 — Three CI failures that were not about the code under test
+
+Found while #897 and its follow-up were on CI; none came from either.
+
+- **Desktop host rigs (`home-desktop-agent`, `home-desktop-windows`).** Red
+  on main from about 2026-11-20 with no commit in between. CI's cargo moved a
+  build script's output from `target/debug/build/<package>-<hash>/out` to
+  `target/debug/build/<package>/<hash>/out`. `rig/run.sh` found
+  `capabilities.json` by the first pattern, so it found nothing, copied
+  nothing, and `capcheck.py`'s rows failed. It looks in both now and says so
+  when neither has it. `release-check.sh` asks cargo for `OUT_DIR` and was
+  never affected.
+- **WebKit pages vanishing in the home/web rigs.** The kernel log names
+  `llvmpipe-N` segfaulting at one code offset, on one runner CPU (Xeon
+  Platinum 8573C). `ci-home.yml` sets `LP_NATIVE_VECTOR_WIDTH=128`. This is a
+  mitigation chosen from the evidence, not a proven fix: it can only be
+  confirmed by the crash not recurring on that host. The kernel-log step
+  stays.
+- **`JsonDirectoryTest` on Android, once in five runs.** Its stand-in server
+  was stopped by closing the listening socket, and "nothing listening" was
+  asserted at once. A thread still blocked in `accept()` keeps the socket
+  alive in the kernel, so the next connection could still be answered. Stop
+  now flags, closes, knocks once to wake the accept, and joins the thread.
+
+
+## 2026-11-22 — slides: a translucent palette link is saved in a form older shells leave alone
+
+**Ruling (maintainer): fix before 1.2.14.** The revamp made a field linked to
+a palette slot keep its own opacity when the slot changes (`palette.ts
+keepAlpha`). Every released shell with palette links (1.0.19 to 1.2.13)
+re-derives a linked literal at BOOT as the bare slot colour, so a translucent
+linked field opened there came back solid and was saved solid. Measured on
+main's starter deck in 1.2.13 and 1.2.10: 87 fields, and through two
+component mains their copies as well. Live sync did not carry it (derive is
+never an operation), so the exposure was an older shell opening the
+document: a spliced or rolled-back file, Replace from JSON, a paste, a host
+serving an older shell.
+
+- **The encoding.** A palette ref whose field keeps an opacity of its own gets
+  a trailing ` /a` (`tx2 +70% /a`). The suffix carries no value, the literal
+  holds the alpha. What it does is make the token one that the released
+  parser rejects: all sixteen released palette.ts files share one regex, and
+  it allows nothing after the shift. A shell that cannot parse a ref skips it,
+  so it leaves the translucent literal in place and writes the ref back as it
+  found it (measured in 1.2.13 and 1.2.10). In those shells such a field no
+  longer follows palette edits. That is the degradation chosen over losing
+  its opacity.
+- **Written in one place, only where needed.** `canonicalAlphaRefs` runs in
+  every derive pass, before components and again inside the
+  components/layout settle loop. It marks a ref exactly when this shell's
+  derivation (keepAlpha) differs from the bare slot colour an older shell
+  would write, and unmarks it when they agree again. Only the suffix is
+  touched, so an opaque link keeps its token byte for byte, and a file saved
+  before this fix is marked on opening without a literal changing. The answer
+  is a function of the literal and the palette, so every replica derives the
+  same token. It also runs on opacity edits, which move no palette signature.
+- **Components.** A main's mark reaches its copies with the rest of the main.
+  A copy whose own colour is translucent marks its own ref, which then reads
+  as a copy override like any other.
+- **Intake.** parseThemeRef accepts the suffix, so file open, Replace from
+  JSON and `loadDoc` (full and compact), restored snapshots, paste and live
+  sync all keep it. The colour gate still judges the literal beside it.
+- **Guard.** `scripts/test-slides-alpha-refs.ts` pins the released regex and
+  runs the released derivation over what this build would save. The
+  starter-deck row is the positive control (87 lost in the old form). Four
+  mutants turn rows red.
+
+## 2026-11-22 — slides: the speaker-notes pane starts folded; a toggle beside Slideshow opens it
+
+The maintainer asked for the notes pane under the canvas (#897) to start
+closed for new decks and to take no height when folded, and then for the
+control that reopens it to use space well, be easy to find and use, and look
+right. The first control built was a labelled "Speaker notes" pill in the
+canvas's bottom-start corner; the maintainer did not like it, and it was
+replaced before this shipped.
+
+- **The default is per viewer, not per deck.** With no saved
+  `bento-notes-open` the pane starts folded at every window size (it used to
+  open above 700×600). An explicit open or fold is remembered under that key,
+  as before. "New decks" was read as "anyone who has not chosen yet": a per-deck
+  flag would either enter the format (notes visibility is a viewer
+  preference, like locale and reduced motion, never document state) or need
+  a docId-keyed store that forgets the viewer's choice on every new file.
+- **Folded is zero height.** The header, the rule and the padding fold with
+  the text (a grid row tweened 1fr → 0fr, so the existing .18s ease is kept
+  and reduced motion snaps); the canvas gets the whole column.
+- **One control, in the bottom-end cluster: [notes] [Slideshow] [zoom].** A
+  32px round toggle at the head of the row that already holds Slideshow and
+  zoom, where PowerPoint keeps its Notes button. It does not move or
+  disappear: the same button opens and folds (aria-expanded, aria-controls),
+  and open it wears the armed tool's tint. Three other shapes were built and
+  measured against it in the real shell:
+  - the labelled pill in the opposite corner took a corner of its own, and on
+    a phone a row of its own above the other pills;
+  - a chevron tab docked on the canvas's bottom edge (the side panels' drawer
+    pull) is the smallest, but says nothing about what it opens to someone
+    who has never seen the pane, which now starts folded, and on a phone its
+    44px tap area lands on the Slideshow pill;
+  - a full-width rail with a grabber, opened by a click or a drag, has the
+    same two problems and no label at all.
+  A labelled toggle in the cluster overflows a 390px phone, so it would need
+  the icon-only form anyway; the icon-only form is the one shipped everywhere.
+- **The dot.** Folded, the toggle carries an amber dot when the current
+  slide has notes (blank notes do not count). That is information the pill
+  and the folded pane never gave: which slides still need notes, without
+  opening anything. The tooltip and the button's accessible description say
+  the same in words; open, the notes are on screen and the dot steps aside.
+- **The row stays one row.** Where the canvas is too narrow for it (a 320px
+  phone, a canvas between two open panels, a long localized Slideshow label
+  such as Portuguese at 390px) the Slideshow button drops its visible word
+  and keeps its icon and its accessible name. That is the topbar's rule,
+  hiding text first, and it is measured against the canvas, not a width
+  breakpoint, because the row's width moves with the locale. Only the canvas
+  is observed, so the row changing width cannot re-trigger the check.
+- **Keyboard and touch.** Enter on the toggle opens the pane and puts the
+  caret in the notes; Enter on it again folds, and focus stays on the toggle.
+  On touch the circle stays 32px and a transparent area grows the target to
+  44px inside the 10px gap, so it takes nothing from the Slideshow pill.
+- **Guard.** `scripts/test-slides-notes-pane-browser.mjs` measures the folded
+  height, the canvas gain, the toggle's place, hit-test, tap area and dot at
+  1440×900 and 390×844, and the row's fit at 320px. Mutants that open by
+  default, never tighten the row, widen the tap area onto the Slideshow pill,
+  or never draw the dot each turn rows red.
+
+## 2026-11-22 — bento/id directory: the incident lever (SD5)
+
+- **What it does.** A maintainer-run command over a window [t0, t1] revokes
+  every browser certificate whose ceremony was in the window at bento/home's
+  request (`ob` exactly 1, `ceremonyAt` in [t0, t1] inclusive: the kernel's
+  `leverCovers`, the predicate every peer judges an incident by, so the two
+  cannot disagree; never the record's enrolment `loggedAt` or a renewal, and
+  `kernel/fixtures/lever-v1.json` holds both to the same rows), voids a waiting member
+  change asked for at bento/home's request in the window (as a Cancel: nobody
+  suspended, no cooldown, a hold respected), mails each affected address once
+  with a "Revert this change" link for each change in the window that took
+  effect and added a passkey, and publishes a signed incident record.
+- **The revert never suspends the requester.** It uses the kernel's authority
+  `l`, whose target is the member the cited change ADDED; the removal follows
+  72 hours later under `x`, with the usual undo `u`. The requester may have
+  done nothing wrong: the page that asked did. A change that REMOVED a passkey
+  cannot be reverted this way (no directory word adds a member); the mail says
+  so in words, and a kernel word for it is a separate question.
+- **The window is only as good as `rq`.** `ob` = 1 means the sign-in host
+  reported bento/home as the opener. It selects the lever's window and nothing
+  else decides on it; a hostile sign-in host could report another opener, so
+  the lever is trustworthy only while the sign-in host is honest.
+- **Revocations are sticky.** A lever revocation is stamped on the record
+  (`revokedBy: 'incident'`) and `standing()` reads it before membership: no
+  undo, re-add or new head revives it. A peer that is offline keeps accepting
+  the last countersign until it expires (24 hours at most).
+- **Finding the accounts.** Per-address objects cannot be listed, so a new
+  `ObIndex` object keeps, per UTC day, the storage name (a hash) of every
+  account with an `ob` = 1 event. It is written before anything is stored for
+  the event; a failed write fails the request (over-include, never miss).
+- **Authority.** `POST /v1/lever` takes only a command signed by an OFFLINE
+  lever key (`LEVER_PUBKEY`; never the release key or the directory key),
+  issued within 5 minutes, with a single-use nonce. Empty `LEVER_PUBKEY` turns
+  the route off. No CORS; no public route reaches the Roster's lever op.
+- **Incident records are signed.** Every record a check-in or status answer
+  carries is `{id, from, to, inc, sig}`, `inc` being the kernel's `inc.` text
+  under the directory's online key, never issued with `to` after `issuedAt`.
+  The `INCIDENTS` variable stays as a break-glass beside the stored records;
+  an id in both, or anything that does not read, answers 500.
+- **D1 awaits the maintainer.** While any record is open, a new browser
+  enrolment and its challenge answer 503 `incident`. This is one constant,
+  `INCIDENT_ENROL` in `server/directory/src/browsers.js`, built as `'refuse'`
+  (the recommendation); `'allow'` restores the earlier behaviour. The rig runs
+  both values.
+- **Detection is separate.** The tripwire is one way the maintainer learns to
+  pull the lever; nothing pulls it automatically.
+- **Idempotent by item, not by window.** An account remembers, per incident,
+  which certificates and changes a mail already named, never just "done": a
+  run while the incident is open, then a run over a wider window, must still
+  void a change the hostile page asked for in between and revoke a
+  certificate the first window missed. A void whose mail failed is kept until
+  a mail names it.
+- **An earlier revocation becomes the incident's.** A certificate in the
+  window that was already signed out is re-marked `revokedBy: 'incident'`
+  (keeping its earlier time) and named in the mail: whoever judges a
+  statement it signed must see the incident, and signing out first must not
+  erase that.
+- **The global record store sits behind every limit.** A browser check-in
+  reads the incident records only after its signature, challenge and per-IP
+  charge pass, and before the Roster countersigns or spends anything, so an
+  unreadable store still countersigns nothing.
+- **Asked alongside D1.** Roster changes asked for at bento/home's request
+  are still accepted while an incident is open (the next run voids them).
+  Whether to refuse them under the same constant is part of the maintainer's
+  D1 ruling.
+- **The local drill's mail read-back is gated by a signature, not by the
+  caller's address** (2026-11-23). A local directory logs its mail, so the
+  lever's drill reads the setup link and the incident mail back through a
+  development-only route. `wrangler dev` takes `cf-connecting-ip` from the
+  client, so on a dev directory bound to a LAN address anyone could claim to
+  be 127.0.0.1 and read setup links. Each read-back is therefore signed by the
+  drill key over the address it reads (its own `ldm.` text, never a lever
+  command), fresh and single use, and verified against `LEVER_PUBKEY`; the
+  loopback test stays as a second gate. Every refusal answers as an unknown
+  route given the same body.
+
+## 2026-11-22 — The bento/home tripwire sees the parse as it happens, and a visit cut short is not a tamper warning
+
+Two gaps the security re-check found in the tripwire (entries above), the limit that leaves on links from other sites, a response header nothing checked, and a waiver a service worker could use:
+
+- **The element sequence.** The release list now carries, for each document,
+  the tag names of the elements the parser inserts, in order (without html,
+  head and body, which the parser may imply, and without what a `<template>`
+  holds). The content script sends an early report as the visit starts, and
+  one each time an element or a script is first seen, carrying what is new. A
+  parse that stops being the start of a listed document is a mismatch, whether
+  or not the page goes on to finish: a script hidden in a declarative shadow
+  root runs before the observer can see it, but the elements before it were
+  already reported. The full report's sequence must match a listed document
+  exactly. A report also leaves as the page is left (pagehide), marked so.
+- **A visit cut short.** A report sent after the page was left, after the
+  parse never ended, or with a response that never did, is marked so. If what
+  it shows is the clean start of a listed document, it is 'incomplete',
+  recorded quietly. A script cut short counts as clean only when its text is an
+  exact, strictly shorter prefix of the listed script's: each release publishes
+  its inline scripts' text beside the list (`scripts/<sha256>.js`), fetched
+  only for this check. An honest script cut short is a syntax error if it ever
+  runs, never someone else's code.
+- **Warnings by class.** The one loud warning per origin per session is now
+  one per class: "unverified" (bytes, size or a cache unread, a parse that
+  never ended) and "tampered" (everything else), so a finding of the first
+  kind, which a third party can cause, never silences one of the second.
+- **What a navigation another site started still hides.** The entry above
+  (a link from another site is not a warning) judges those visits on their
+  headers, not their bytes. With the element sequence, an added element on
+  such a visit is a mismatch, so the limit is now: on a navigation another
+  site started (a link or a popup from outside bento.page, including from a
+  `file://` document or a popup a document opens), a same-length change the
+  parse does not flag is not seen, which is text and attribute values. The
+  server can tell these visits apart by their Sec-Fetch-Site, so it can serve
+  such a change to them alone. Scripts, handlers, added elements and the
+  other flags are still caught on them.
+- **A `Refresh` response header is a mismatch.** MEASURED by security: the
+  honest bytes sent with `Refresh: 1; url=<another site>` on a direct visit
+  were judged ok while the tab left for the other site. The honest library
+  never sends one, so the extension records whether the library navigation's
+  response carried a `Refresh` header (webRequest, observing only, beside the
+  CSP and Cache-Control) and any such header is a mismatch. MEASURED while
+  adding it: Chromium acts on the header at the load event, and with
+  `Refresh: 0` the page often leaves before its full report does, so the
+  visit was settled by its early report, which carried no headers, and
+  judged a quiet 'incomplete'. When the full report did arrive, the next
+  navigation had already replaced the frame's webRequest record. So the
+  first early report, sent at `document_start`, reads the header while the
+  record is still this navigation's, and the full report inherits it. A
+  response held open never reaches the load event, so the header never acts
+  on it (measured: the tab stayed). Other response
+  headers (COOP, Link and the rest) are still not checked; that is stated in
+  the extension's README.
+- **Under a worker, unread bytes are waived only when webRequest did not see
+  the navigation.** Security's review of stage 3 (#954) measured that a
+  worker answering navigations hid a text change sent with a header that
+  keeps it out of the HTTP cache (`no-store`, `Vary: *`): the bytes-unread
+  rule was waived for every worker-answered page. With navigation preload
+  (the stage-3 worker's fix), webRequest sees the navigation, which also
+  restores the CSP and Cache-Control checks; the waiver now applies only when
+  it did not (`cspFrom` is not `navigation`). So a preload navigation whose
+  bytes cannot be read is a mismatch, and `Vary: *` no longer hides a change.
+- **The rows run against the build's own worker.** The browser rig used to
+  overwrite the build's `/sw.js` with a cache-first fixture, then serve none
+  by default, so no row ran with the worker that opened the hole. Release A is
+  now the build as it is: every row starts as a first visit (the worker
+  registers), and seven `stage3-*` rows prime a returning visitor (the build's
+  worker active and in control) before a hostile response: a widened CSP,
+  cacheable and `no-store`; one text byte with `Vary: *`, with `no-store`, and
+  with the headers as shipped; and a `no-store` text byte reached from another
+  site. Each asserts the hostile bytes reached the page and ends in a
+  mismatch. Their mutants include the worker built without navigation preload
+  (the rig rebuilds the library with it), which turns the `no-store` rows and
+  the cross-site one into passes. The fixture worker the older rows register
+  is listed in a release of its own.
+
+Guards: the rows and mutants in `scripts/test-webext-tripwire-browser.mjs`,
+`scripts/test-webext-tripwire-mutants.mjs`, `scripts/test-webext-tripwire.ts`
+and `scripts/test-home-web-build.mjs`.
+
+## 2026-11-23 — bento/id directory: real mail through Amazon SES, and a stop list fed by signed SNS events
+
+The directory's mailer was a stub that refused every send under `MAILER =
+"ses"`. It now signs an SES v2 `SendEmail` with Signature Version 4 on
+WebCrypto (`server/directory/src/ses.js`), and SES's bounce and complaint
+events arrive at `POST /v1/mail/events` (`sns.js`). What was settled:
+
+- **"Accepted" is a 200 with a MessageId, nothing else.** A change waits only
+  once its notice was accepted (security's D1), so a 202, a 200 without an id,
+  or any other 4xx is a refusal. A throttle (429) is a refusal too, with no
+  retry inside the sender: retrying is a caller's decision.
+- **Unknown outcomes are never "not sent".** Our own timer aborting the
+  request, a broken connection and a 5xx all carry `code: 'timeout'`, the
+  class callers already treat as "may still arrive" (security's C8). The
+  maintainer's final pick on C8 is still open; this only keeps the ambiguous
+  cases out of the "refused" class, which C8 already forbids.
+- **The topic is pinned, not just the signature.** Anyone can create an SNS
+  topic in the region and subscribe our URL to it, and AWS signs that topic's
+  messages too. So `TopicArn` must equal `SES_EVENTS_TOPIC_ARN` exactly, before
+  the certificate is fetched; the certificate URL is pinned to
+  `sns.<SES_REGION>.amazonaws.com` and its `.pem` path; only SignatureVersion 2.
+- **A stop is a refusal.** A stopped address's refused kinds throw (`code:
+  'suppressed'`) before anything is sent: never a silent drop reported as
+  success. The record lives in the address's own Roster object (named by the
+  address's hash; the record holds no address), so there is no new object
+  class or migration, and the one check is in `deliver()`.
+- **Which kinds a stop refuses is open** (`MAIL_STOP_APPLIES`). Until security
+  rules, only setup links: a stranger's setup requests could provoke a
+  Permanent bounce on a real mailbox, and no stranger-fillable thing may hold
+  back a roster, reset or void mail (G10). How an address leaves the list and
+  how long a record is kept are the maintainer's; neither is built.
+- **SES's own suppression must be off** in the configuration set. Otherwise SES
+  answers 200 and silently drops mail to an address on its list, and
+  "accepted" would stop meaning sent. Only the account can be checked for this,
+  so it is a deploy step, not a rig.
+- **No endpoint override.** The region is regex-pinned because it becomes a
+  hostname; the only way to point the sender elsewhere is a function-typed env
+  seam, which a wrangler var or secret can never be.
+
+Guard: `scripts/test-directory-ses.ts` (a fake AWS that re-derives every
+signature with node:crypto, AWS's published SigV4 example vectors, a TEST SNS
+certificate) and `scripts/test-directory-ses-mutants.ts`, in their own CI job.
+## 2026-11-22 — bento/home's library host answers unknown paths with a script-free 404
+
+Security's review of the tripwire (#956, its D1): a host that answers a path
+it does not serve with `index.html` (Cloudflare Pages does, for a site with no
+`404.html`) runs the library's code at any path a link names, and hands a
+third party a free decoy for the tripwire. So:
+
+- `home/web/build.mjs` writes `library/404.html`: no script, no handler, no
+  shadow root, nothing it loads, and a meta CSP of `default-src 'none'` (a
+  host's 404 response carries no header rule of its own). It is never a copy
+  of `index.html`. Its header rule names `/404.html` only: a `/*` rule would be
+  appended to every path's headers, including the pinned CSP and
+  Cache-Control of `/`.
+- The library host serves it with status 404 for every unknown path; the
+  frame site has none and answers an empty 404. `home/web/README.md` says how
+  (Pages: a top-level `404.html`; Workers static assets: `not_found_handling`).
+  `home/web/serve.mjs` does the same, so the rigs see what production sends.
+- The tripwire records the page quietly at an unlisted path (`unlisted`), and
+  the same page with a script added is a loud mismatch.
+- `scripts/check-id-hosting.mjs --live` gains row `home-404`: a random path on
+  home.bento.page must answer 404 with no `<script>`. bento/home's no-framing
+  row skips that response (header rules apply by path, so the host's 404
+  carries none; the page has nothing to frame).
+
+Guards: `scripts/test-home-web-404.mjs` (with `--mutants`), rows
+`unlisted-404-build` and `unlisted-404-build-script` in
+`scripts/test-webext-tripwire-browser.mjs` (a mutant each), and the
+`home-404` fixtures in `scripts/test-check-id-hosting.mjs`.
+## 2026-11-22 — bento/id directory: a member's passkey stops a reset
+
+The reset-stop route (`/v1/roster/reset/void`) no longer refuses at its last
+step. A member stops a waiting reset with its passkey over the kernel's `vrs.`
+text, which the directory checks with `verifyResetStop` over the chain it
+holds (security's C5 on #944). This supersedes "refuses at the last step" in
+the 2026 entry on who may stop a reset.
+
+- **The age is judged at the reset's FIRST request** (C4, C4′). A reset
+  carries `firstRequestedAt`. When an undo of a set-aside removal asks the
+  reset again (C3), the re-ask keeps that time. The directory refuses
+  `new-account` when the first request came in the account's first 14 days,
+  before it calls the kernel. The kernel is given the RE-ASKED time, because
+  its `order` rule needs a link asked after the head before it. So a reset
+  begun on day 13.9 stays unstoppable by a member even after a day-14.1 undo,
+  and an old account's re-asked reset can still be stopped. This avoids a
+  kernel change (an optional first-request time in `ResetStopOpts`); if
+  security wants the kernel itself to carry it, that is a separate kernel
+  change.
+- **A stop does what the reset's own Cancel does.** The reset is dropped. A
+  removal it set aside waits again at its own time, with its undo link. The
+  reset's link then answers `stopped`. The address is mailed, naming the
+  passkey that stopped it, and the stop is logged (`reset-stop`, with who).
+- **Passkeys only, for now.** A recovery-key or consent-key member is refused
+  by name (`signer-kind`) until their proofs are wired. The signature counter
+  is compared and stored by the directory in the same step, because the
+  kernel's member proof does not compare counters. It is compared and stored
+  only AFTER the kernel accepts: the stop reads the counter from
+  authenticator data nothing has verified yet, so storing it first would let
+  an assertion the kernel refuses (no valid signature needed) set the counter
+  to 2^31 and lock the member's real stops out. A row and a mutant pin that
+  order.
+- The sign-in host's /account page is how a person reaches it: "Stop a
+  waiting reset…" reads the waiting reset from `GET /v1/roster`, shows when it
+  was asked for and when it would take effect, and only on a second press
+  asks for a passkey over the `vrs.` text for that reset. The page's
+  `vrsText` is checked byte for byte against the kernel's `buildVrs`. The
+  directory still judges everything (age, signer, kernel verifier); the page
+  only names the refusal.
+- After a member's stop, the reset's own mailed link opens a "stopped" view
+  on the void page (a passkey stopped it, when, and which email names the
+  passkey), not the neutral "no longer works".
+
+## 2026-11-22 — bento/home: the kill switch's status is signed from the release list, never beside it
+
+Two signed files withdraw a bento/home build, and nothing tied them: the
+release list the tripwire checks (`served.json`) withdraws a release by its
+`at`, the kill switch's status (`status.json`) by build id. Security's review
+of stage 3 (#954, its C3) asked for one source. The build id is derivable
+from the list: it is the sha256 of the library page's one inline script, which
+is `scripts[0].sha256` of the library origin's `/` entry.
+
+- **`scripts/sign-home-status.mjs --served <served.json>`** verifies the
+  list's signature (against the release key, or the signing key's own public
+  half for a rig or rehearsal) and refuses, exit 2 and nothing written, when
+  the status disagrees with it: a release the list withdraws whose build id
+  the status leaves out; a status withdrawing the build the list serves as
+  current; a status withdrawing a build the list carries but does not mark
+  withdrawn. A build the list no longer carries may still be withdrawn.
+  Signing with the release key requires `--served`.
+- **Publish order**, written in `home/web/README.md`: sign and publish the
+  list naming the new release, deploy, then sign and publish the status that
+  withdraws the old build. A status published first fails closed, but stops
+  every tab of a build the host still serves.
+- **Two releases can share a build id** (measured: builds differing only in
+  their library origin do), so withdrawing an older release whose script is
+  the current one's is refused as withdrawing the current build. Such a
+  release is also never counted as one the status leaves out: the signer warns
+  and goes on. Counting it deadlocked the kill switch (security's review of
+  #977, measured): with the list `[A2 current, A withdrawn, C]`, A sharing
+  A2's id, every status was refused, an emergency withdrawal of the unrelated
+  C included. The tripwire's list still flags a page served from A.
+- **A status never starts from nothing with the release key**: `--from <the
+  published status.json>` (signature-verified, against the same key rule as
+  the list) or an explicit `--first` is required. Without it the signer wrote
+  seq 1 and dropped the earlier status's withdrawals; a browser that has seen
+  a later seq ignores a smaller one, so that withdrawal failed open, quietly.
+
+Guard: `scripts/test-home-status-sign.mjs` (two real development builds,
+throwaway keys; `--mutants` turns each refusal off and requires its row red).
+## 2026-11-23 — bento/id: the deletion rules the directory keeps, a void of a deletion can remove its asker, and a deletion record
+
+Settles the two rules the 2026-11-14 entry left open for the directory's
+deletion route (security's review of #962, D-A1 and D-A2), and adds the
+record that D-A4 asked the kernel to reserve before the route is built.
+
+- **Voiding a deletion bars its signer for 72 hours, whatever its kind** (a
+  passkey, the recovery key or a consent key). Without it a stolen member key
+  re-files `adel.` the moment the owner voids it, the one-change-at-a-time
+  queue stays full, and the owner's change removing that key is refused for
+  as long as the thief keeps filing.
+- **The void can also remove the asker.** A `q` link's `voided` may now carry
+  the `adel.` text, its signer and the signer's proof, not only a `ros.`
+  change. The cause is SHA-256 of the adel. text; its address is the
+  account's; its `headHash` must be the link's previous head (read from a
+  pin: the pinned link's own previous hash); the signer is an unquarantined
+  member of that head; its proof covers the exact adel. text. There is no seq
+  to compare, since an adel. is not a head. The rest is a `q` link as before:
+  the asker gains `~q`, another live member remains, and the `x` removal or the
+  `u` undo follows. A peer verifies all of it offline.
+- **A reset request drops a waiting deletion.** It is never set aside to be
+  put back, so stopping the reset does not bring the deletion back. When the
+  wait ends the directory re-checks that the deletion is still the waiting
+  change, was not voided, the head is still the one it names, and no reset is
+  waiting.
+- **`rdel.` is the deletion record**:
+  `rdel.<accountName>.<lastHeadHash>.<lastSeq>.<requestedAt>.<deletedAt>.<m|e|o>.<kid>`,
+  signed by a directory key like `rip.`. It names the account by its storage
+  name (the SHA-256 that starts every passkey user handle), not by the
+  address, so the record kept after a deletion does not hold the address. A
+  member (`m`) or mailbox (`e`) deletion waited 72 hours; an operator's (`o`)
+  need not. The directory signs and stores it BEFORE it removes anything, and
+  serves it where peers fetch the chain. A peer accepts it only for its own
+  pinned head, or for a later head of the same account (a higher seq,
+  requested after the pin ripened), WITHOUT the links in between. That is
+  deliberate, not an oversight: the record can only make a peer show the
+  weaker claim ("deleted", no ✓); whoever holds the directory's online key
+  can already sign an operator record at the pinned head with no wait, so
+  asking for the links adds nothing against that key; and the stronger
+  direction (a new account read as the pinned one continuing) is closed by
+  how a later chain is read after a record. A record requested before the pin ripened
+  belongs to an earlier account at that address and is refused, so an old
+  deletion can never be replayed against a new account. The peer shows
+  "account deleted" with no ✓; a later setup at the address reads as a new
+  account that changed, never as the pinned one continuing and never as a
+  bare "unknown". The retired binding era's `tomb.` is not reused.
+- **`ResolvedIdentity.revoked` gains `'deleted'`.** It is one of the fields
+  whose absence is the stronger claim: a relay that drops it shows a deleted
+  account with a ✓, so every relay between agent and document must forward it.
+- **Still open, the maintainer's**: the no-passkey way to delete (a direct
+  mailed-link deletion, which would need a member's stop statement so it is no
+  faster or less stoppable than a reset, or "reset, then delete"), and how long
+  the directory keeps the record.
+
+Guards: `scripts/test-roster.ts` (the voided-adel chain rows, `deletionRecords`
+with every signature checked valid, `afterDeletion`), `test-roster-mutants.ts`,
+and `scripts/test-identity.ts`.
+## 2026-11-22 — bento/id directory: a mailer timeout is not a refusal
+
+A Remove on the void page sends its "suspended" notice before it acts, and
+answers 503 when the send fails. The mailer is raced against a 30-second
+timeout, and a send that loses that race can still be accepted and delivered
+afterwards: the person then holds a "suspended" mail for a passkey that was
+not suspended, while the page said the mail was not sent. So the directory
+now tells the two apart. `deliver` rejects a timeout with `code: 'timeout'`;
+Remove answers 503 `mail-timeout` for it and 503 `mail` only for a refusal.
+The void page says, on a timeout, that the email may still arrive and that if
+it says a passkey was suspended, it was not: this page is right. Nothing
+changes in either case. Keeping the timed-out mail's undo link alive was the
+other option; it was not taken because the roster is right and only the
+mail's wording is at stake. Guards: the roster rig's P19 row (a mailer that
+delivers after the timer) and the void-page row, each with a mutant.
+## 2026-11-22 — bento/id directory: what it keeps only for a while, and when each goes
+
+The privacy notice's retention sentences were written around two gaps: a
+setup link's send times and an expired setup or reset link's hash were
+deleted only when the same address was asked about again (so, for an address
+asked about once, never), and the per-IP ledger could keep a day's salt and
+counters until a minute after the NEXT day (a request in the first minute of
+a day replaced the pending purge). Now:
+
+- **The Roster object's alarm purges** what is kept only for a while: setup
+  send times 31 days after each (the budget's own window, so nothing the
+  budget reads is lost), an unused setup or reset link's hash at its expiry,
+  and an ended void link's hash 31 days after it ended. Every write of these
+  keys brings the alarm forward with `schedule`, never later. The purge of
+  send times only deletes, so it never changes what the budget allows.
+- **The ended-link keep is 31 days.** The #952 ruling accepted the last-16
+  list as no oracle but set no lifetime. 31 days is longer than any link's
+  life (a removal's undo is 72 hours), so a late click is told what happened
+  for weeks; after it the link answers like one never known, the neutral
+  wording the page already has.
+- **The ledger never pushes its purge later.** Minting a day's salt schedules
+  that day's purge only if it is earlier than the pending one, and each purge
+  re-arms for the day still held. So a day's salt and counters go a minute
+  after the day ends, and the notice says exactly that.
+
+The setup-times sentence in the notice stays the maintainer's placeholder.
+The code now supports "deleted 31 days after it was sent".
+## 2026-11-23 — An identity answer says when it is complete (`ResolvedIdentity.fields`)
+
+- **The problem.** Four of the option-G fields on `ResolvedIdentity`
+  (`revoked`, `resetAt`, `rosterChangedAt`, `unconfirmedSince`) are the
+  STRONGER claim when missing: not revoked, no recent change, address
+  confirmed. A document cannot tell "this does not apply" from "a relay on the
+  way dropped it", and relays that drop them exist today: a host bridge that
+  copies a fixed list of the original six fields turns a revoked sign-in or a
+  lapsed address into a plain ✓. Rules that every relay must forward the
+  fields (2026-11-14 above) bind the relays someone remembers to update; they
+  do nothing for one already built.
+- **The marker.** An answer carries `fields: 'g1'` (`RESOLVED_FIELDS`) only
+  when it holds every G field that applies (`RESOLVED_G1_FIELDS`). The agent
+  sets it when it has filled them; a relay forwards it only together with all
+  of them, type-checked, and never adds one itself. A document draws no ✓ for
+  an answer without it. Because it is a field of the answer, a relay that
+  copies a fixed field list drops it along with everything else, so every
+  older host fails closed whatever its version, with no version check. A
+  host-level capability flag was the alternative and fails open in exactly
+  that case: the host says it is new while one hop behind it is old.
+- **'g1' never changes; a later field set adds its own marker.** An agent
+  that carries every g1 field keeps sending `fields: 'g1'`, for good. Slides
+  shells are frozen inside every saved file and accept exactly `'g1'`, so an
+  agent that replaced it with `'g2'` would turn every row of every file saved
+  before then into "couldn't check", with no fix but breaking the rule back. A
+  later set announces itself with a NEW optional field of its own beside
+  `fields`, never a new value of it. A relay that only knows `g1` forwards
+  `'g1'` with the g1 fields and drops the new marker, so it still cannot vouch
+  for fields it has never seen, and a reader of the later set fails closed
+  through the same relay.
+- Guarded by `scripts/test-identity.ts`: the marker is the last field of
+  `ResolvedIdentity`, `RESOLVED_G1_FIELDS` is exactly the optional fields
+  before it, in order, and the six required fields are unchanged. Mutants that
+  drop a field from the list, add one to the interface only, move the marker,
+  change its value or unfreeze the list each turn a row red, and a row pins the
+  never-changes rule in both identity.ts and this entry.
+
+## 2026-11-23 — The People panel's identity tiers are on wherever there is an agent
+
+Supersedes two bullets of 2026-11-12 "The People panel's identity tiers":
+"Built, flag off" and "vouchedBy's 80-character cut keeps 'unconfirmed'".
+
+- **On by default; the agent is the gate.** slides' People panel asks the
+  identity agent whenever the host exposes one. `identityAgent()` is null on
+  `file://`, on bento.page and in any host without an agent, so there the
+  panel is unchanged: no resolve call and no `.vouch` node, with the People
+  list's HTML identical to the kill-switch run. localStorage
+  `bento-people-vouch` = `off` is a viewer's and QA's kill switch; any other
+  value, or none, leaves the tiers on. Under the kill switch the agent's global
+  is never even read.
+- **No ✓ without the completeness marker.** An answer earns a ✓, or any verified
+  name, only when it carries `fields: 'g1'` (`RESOLVED_FIELDS`, entry above),
+  which says it holds every G field that applies. Without it the row reads
+  "couldn't check", with a tooltip saying the app the file is open in did not
+  pass everything on. That is what makes the switch safe to ship before the
+  directory and the host relays are ready. A relay that copies the original
+  six fields, as home/bridge.js does today, drops the marker with them, so
+  that host shows "couldn't check" and never a ✓ it cannot back. The marker
+  counts only as the answer's OWN data property: one inherited through a
+  prototype (a polluted `Object.prototype`, an answer built on an object that
+  carries it) or an accessor is "couldn't check", since this is the one gate
+  meant to fail closed. A revocation and a changed binding (`changed: true`,
+  "⚠ changed") are shown with or without the marker; both only ever remove
+  the ✓. A changed row says nothing about revocation: an answer that lost
+  `revoked` on the way still reads "⚠ changed", never a ✓.
+- **vouchedBy is never parsed.** The panel accepts it only in the kernel's
+  `isVoucher` shape; anything else, such as a voucher with a qualifier
+  written into it, is "couldn't check". The 80-character cut and its
+  qualifier-keeping rules are gone: the lapse travels as `unconfirmedSince`,
+  and the tier as `tier`. `managedBy` is not shown until organisation
+  identity exists.
+- **"unconfirmed since <date>".** A marked answer with `unconfirmedSince`
+  keeps its ✓ (the sign-in is verified) and gains that tag first, before the
+  tier tags, for as long as the agent sends it; it has no display window. The
+  three fields whose absence is the stronger claim (`resetAt`,
+  `rosterChangedAt`, `unconfirmedSince`) must be absent or a time: any other
+  value present, `null` included, is "couldn't check", never read as absent.
+  A time is a positive integer a `Date` can hold (at most 8.64e15).
+  The display windows run on the viewer's clock, and a reset or roster change
+  dated in its future keeps "account changed on <date>" (the safe direction).
+  A `revoked` value outside the contract (`'deleted'` before that state
+  exists) is "couldn't check", and so is `null`, `0`, `''` or `NaN`: the
+  kernel passes the host's answer through, so the panel is the only place
+  `revoked` is typed, and only absent or `false` means not revoked.
+- **What a production ✓ still waits on.** No row can reach a ✓ in production
+  until a host exposes an agent to documents and forwards every G field plus
+  the marker, the presence carries what the agent needs to map a room key to a
+  bento/id device, and the directory is live. Each of those fails closed
+  here: no agent means no change, and a missing marker or binding means
+  "couldn't check" or "not verified". So a slides release can carry this
+  before any of them.
+- `scripts/test-identity.ts`'s pin now states the invariant as "an agent
+  present and the kill switch unset gate the call; the marker, read as an own
+  data property, gates any ✓; a changed result comes only from changed: true".
+  Mutants that ignore the kill switch, fail it open, remove, comment out or
+  move the marker check after the verified result, read the marker through
+  the prototype, or return a changed result from anything but changed: true
+  each turn it red, beside the fourteen earlier widening mutants. Guarded behaviourally by
+  `scripts/test-slides-people-tiers.ts` (39 mutants) and
+  `scripts/test-slides-people-tiers-browser.mjs`, which measures every mark
+  and tag at 1440, 1000, 760, 390 and 320px. Its ten build mutants include
+  a missing marker check, the agent asked despite the kill switch, a stand-in
+  agent where there is none, the phone popover's viewport cap removed, the
+  unconfirmed tag painted grey, and a changed binding hidden without the
+  marker.
+
+## 2026-11-26 — bento/id: a peer's identity is checked from the certificates it carries (the account anchor, the frame's identity port)
+
+A document in bento/home's sandboxed frame reaches the identity agent over a
+port, and a person's agent answers `resolve` for someone else in the room
+from public certificates that person's document carries. Kernel half; the
+frame client and the library's consent dialog are home/web's.
+
+- **`accountPub` is the account ANCHOR under option G:** `'g:' +
+  base64url(sha256(the exact ros. text at seq 0))` (`roster.ts accountAnchor`),
+  null unless the verified chain starts at seq 0. The name is kept, so no
+  contract bump; no document read `accountPub` as a key.
+- **The anchor is not continuity of the person.** A reset continues the roster
+  chain, so the anchor is the same after every reset, including one by someone
+  who took the mailbox. The continuity signals are `resetAt`, `rosterChangedAt`
+  and `accountSince`, which the document already shows. No host and no
+  document may read "same accountPub" as "same person, nothing changed". A
+  deletion and a new setup at the same address give a new anchor, even with the
+  same passkey, because ros.0 carries the directory's nonce and time.
+- **Peer-carried proofs, verified offline.** `IdentityProof = {device, chain}`
+  (the device certificate with its passkey or consent-key proof and current
+  watt., and the roster chain from seq 0); `PublicIdentity.proof?` and
+  `ResolveQuery {pub, proof?}` are additions within contract 1. There is no
+  directory lookup route for a device key, now or later without a new ruling:
+  it would tell the directory who meets whom, be an enumeration oracle, and add
+  an online dependency.
+- **One verify order** (`identityport.ts createProofResolver`, one per open):
+  the chain from seq 0 under the PINNED directory keys only; the longest
+  chain the open holds for that anchor; the device against that chain, with
+  `cert.devicePub` equal to the queried key and a current watt. under a pinned
+  kid; the lever's predicate; own-account status; `composeResolved`. Every
+  failure answers null and nothing throws across the port.
+- **A peer's revocation reaches others within one watt. lifetime, at most
+  24 hours,** as "not verified": sign out everywhere, account deletion, removal
+  or quarantine of the certifying passkey, and the lever for a resolver that
+  holds no incident record. That holds only while the directory refuses to
+  renew a watt. in each of those cases. Only the agent's own account reports
+  `revoked: 'signout'` or `'deleted'` by name; peers are never polled, since
+  polling is the lookup route under another name.
+- **Residual: a lone peer can hide later links for up to one watt.
+  lifetime.** The presenter chooses the proof, and watt. binds only the
+  certificate, not the current head. So a peer can send a chain that ends at
+  its certificate's head and omit a later removal or quarantine. The resolver
+  judges each device against the longest chain it holds for the anchor, so
+  the omission is caught whenever another member of the same account in the
+  room carries a fresher chain. Two chains for one anchor where neither is a
+  prefix of the other are a fork: null for both, counted. A head hash in
+  watt. would close the residual; it is a format change for later.
+- **`name` and `email` are both the address** from the verified chain, and
+  `vouchedBy` is `id.bento.page`. No signed statement carries a display name
+  under G, and a certificate's label is chosen by the page that asked, so a
+  label of "Mallory" can never become a name shown with ✓.
+- **`revoked: 'incident'` only on the lever's own predicate** (`devices.ts
+  leverCovers`): a wdev., or a dev2. via passkey, with watt. ob = 1, whose
+  ceremonyAt falls inside the window, both ends included (an open window has
+  no end). Only the ceremony: a renewal logged inside the window does not
+  bring a key made before it into the incident, because the lever revokes
+  enrolments made in the window, and the watt.'s loggedAt moves on at the
+  next renewal, so keying on it would revoke a certificate the directory never
+  marked and un-revoke it a day later. A native dev2. that a consent key
+  co-signed is never covered, which matches the lever. The directory's lever
+  keys on the same ceremonyAt (never its record's enrolment time) and should
+  import this one function instead of keeping its own copy; until it does,
+  `kernel/fixtures/lever-v1.json` holds rows both sides must agree on.
+- **`composeResolved` is the only setter of `fields: 'g1'`.**
+  `checkResolved` (the one type-checked relay) keeps the marker only when
+  every G field present passes its type and `accountPub` matches
+  `^g:[A-Za-z0-9_-]{43}$`; it never adds the marker. A K2-era 87-character
+  point still passes as a plain field but never with g1. Both are keyed by
+  `RESOLVED_G1_FIELDS`, so a field added to the list without a rule does not
+  typecheck.
+- **The 64 KiB proof cap is one constant** (`PROOF_MAX_BYTES`, UTF-8 JSON),
+  about 75 roster links. Over it, whoami answers without the proof and resolve
+  answers null, both counted. A checkpoint design is later work and needs its
+  own ruling.
+- **The port (`serveIdentity`) is docstoreport's twin:** closed ops (whoami,
+  sign, resolve), exact key sets, symbol keys and non-plain prototypes
+  refused, rising ids, rate and in-flight caps, drops counted and the session
+  closed at the limit, the entry and docId from the host only, `event.origin`
+  never read. Sign and resolve answer only after whoami returned an identity in
+  that session; before that, sign is 'declined' and resolve null, without
+  asking the agent. A whoami that answered null is final for the session.
+  Invite and revoke are 'unavailable' in phase 1.
+- Guarded by `scripts/test-identityport.ts` (real signatures from the
+  deterministic test keys) and `scripts/test-identityport-mutants.ts`, where
+  each mutant must turn its own row red.
+## 2026-11-22 — bento/id: a browser key retires itself, and a retired key is not a revoked one
+
+The directory now takes the kernel's `wret.` without a successor on
+bento/home's own routes (`POST /v1/home/retire/challenge`,
+`POST /v1/home/retire`, `server/directory/src/retire.js`). bento/home signs
+it with the old key W whenever it stops keeping or trusting W: at a sign-out,
+when a held key fails its check and is dropped, and after a new ceremony
+replaces it. From then on the directory refuses W's renewals, so a copy of W
+taken earlier dies with its last countersign, within 24 hours, instead of
+living to the 7-day cap.
+
+- **Only the empty form.** The form naming a successor is refused (400
+  `successor`). No ceremony carries a retirement: bento/home retires the old
+  key by its own request after the new ceremony has finished. That keeps the
+  enrolment request the sign-in host sends unchanged, never routes a
+  retirement through the sign-in host, and needs no stored ceremony nonce to
+  check a successor against.
+- **Its own challenge audience** (`retire`). A renewal's or an enrolment's
+  challenge used at the retirement route, or the reverse, is spent and
+  refused. The kernel's `verifyWret` runs before the challenge is spent.
+- **Only a browser key this address enrolled.** Anything else (a passkey's
+  key, another account's browser, a key never enrolled) is 403 `unknown`, and
+  nothing is written.
+- **Remembered for the life of the account.** The retirement is its own
+  record (`rt:<key>`), which the certificates' sweep never deletes, so the
+  key can never enrol again after its certificate is swept. Nothing
+  un-retires a key: not a suspension undone, not the incident lever.
+  Retention or account deletion work must leave these records alone (or carry
+  them into whatever the deletion keeps).
+- **Not a revocation.** It touches no other certificate and no sign-out
+  cut-off, and it is not mailed: it happens at every routine sign-out and
+  sign-in. The status route answers a new state, `retired`, never `revoked`,
+  so peers never show a routine renewal as a revoked sign-in. A certificate
+  that is revoked still answers `revoked`: the stronger fact wins. Anything
+  that composes a device's standing for a document must treat `retired` as
+  "not revoked" and must not drop a real `revoked`.
+- **Never a gate at a ceremony.** An enrolment looks only at its own new key,
+  so a browser whose previous key was retired, by its owner or by a thief
+  holding a copy, signs in again with a passkey.
+- **bento/home never waits for it.** The local forget comes first; the
+  retirement is best effort, and a directory that does not answer leaves the
+  sign-out exactly as fast. A check-in answered 403 `retired` ends the
+  sign-in like a revocation, over the record it was made from, so another
+  tab's newer sign-in stands.
+
+## 2026-11-22 — bento/id: sign out everywhere is accepted, at most three a day per account
+
+The directory's `/v1/web/signout` routes no longer answer 501: the kernel's
+`wout.` (`kernel/src/roster.ts` `buildWout`) is the text a member's passkey
+signs, and the directory's own checks (spent first, `at` equal to the
+challenge's, an unquarantined passkey member, the assertion over the exact
+text with its stored counter swapped in one step) match the kernel's
+`verifyWout` row for row. The directory keeps its own pk path rather than
+calling `verifyWout`, because it needs the assertion's counter for that
+swap and spends the challenge earlier, in the address's object.
+
+Security's D-W2 on #962, both halves:
+- **The mail names the signer.** The notice to the address carries the
+  fingerprint of the passkey that signed, so the owner can tell which member
+  key to remove.
+- **Three accepted sign-outs per account in any 24 hours**, whoever signs
+  them and from whichever IP, counted in the account's own object once a
+  member's assertion has verified. Past that, 429 `rate-limited`, and nothing
+  is revoked, logged or mailed. Without it, a stolen member key could keep
+  every browser signed out on a loop until it is removed, which takes at
+  least 72 hours. Removing the key is the cure; the roster change is not
+  held up by the limit. The incident lever is not counted.
+
+The sign-in host's `wout.` text was always these bytes; only its
+"provisional" wording goes.
+
+## 2026-11-23 — bento/id: the directory checks a sign-out with the kernel's verifyWout
+
+The directory's `/v1/web/signout` no longer carries its own copy of the
+`wout.` checks. The address's object spends the challenge, ripens the head,
+reads the account's stored chain (verified with `verifyRosterChain` under the
+directory's own keys) and hands the text and the member's assertion to the
+kernel's `verifyWout`, with the sign-in host as the only origin and
+`spend: () => true`, because the challenge is already spent. Nothing it
+checks is checked again beside it.
+
+Two things stay with the directory, because the kernel's member proof does
+not do them:
+- **The signature counter.** A kernel member proof never compares counters
+  (a peer sees links out of order), so the directory reads the assertion's
+  counter, refuses one that does not move forward (0 over 0 is allowed, for
+  an authenticator that keeps none), and stores it compare-and-set in the same
+  step (security's D6 on #953).
+- **The per-account limit** (D-W2 on #962), counted only after the kernel
+  accepted the assertion and before anything is signed out. The number is a
+  named constant, `BROWSER_LIMITS.signoutsPerDay`.
+
+The answers keep their words: a kernel refusal of the challenge or its time
+is 400 `nonce`, of the text or its address 400 `text`, of the signer 403
+`not-member`, of a suspended one 403 `quarantined`, and an assertion keeps
+its own `assertion-<reason>`. One ordering moves: the text's time is now
+checked after membership, so a wrong time from a passkey that is not a member
+answers 403 `not-member` where it answered 400 `nonce`; the challenge is
+spent either way. Only passkey members can sign out; a recovery key's or a
+consent key's sign-out stays refused until its proof is wired.
+## 2026-11-28 — Per change, the quick check on GitHub; in full, only at release, locally
+
+The maintainer's rule: a change's tests take no more than a minute, and the
+full check runs only at release, on the machine that deploys. Before this, one
+kernel pull request cost about 127 job-minutes over 68 jobs in 12 workflows,
+and the required check alone took 9 to 11 minutes.
+
+- **GitHub runs one workflow.** `.github/workflows/ci.yml` has one job,
+  `validate` (the name branch protection requires), which runs `node
+  scripts/check.mjs --affected HEAD^1` on GitHub's merge commit: only what the
+  pull request's diff reaches. Every other workflow is gone from GitHub. Their
+  steps moved to `.github/checks/*.yml`, step lists GitHub never runs, which
+  the check reads; `pr-build-size` (six builds, far over a minute) and its
+  comment were deleted.
+- **The steps are the check files and the validate actions.** The check
+  (scripts/lib/check-plan.mjs) reads every step of every validate action and
+  check file and runs it as CI did: its text, env and working directory, under
+  the skip rule of scripts/lib/ci-skips.mjs. A rig is registered the one way it
+  was, at the end of its zone's slice (or as a job in a check file). Setup
+  steps (installs, builds, the pinned browser and jsdom) become shared
+  providers, made once.
+- **What a diff reaches** is decided by static imports, literal dynamic
+  imports, string literals naming repo files in node tooling (rigs, scripts,
+  configs; never comments, never bundled app source), the scripts a step names
+  (an esbuild-bundled rig too), a step whose definition changed, and a built
+  shell (`<app>/dist-single`), which reads everything its app's build imports.
+  Steps at distance 0 or 1 run; further ones run nearest first within a time
+  budget. A build runs for each app whose own source changed, else for slides
+  when shared code its build reads changed. What the scan cannot see is tiered
+  full or mapped by hand, never assumed reached.
+- **Tiers, in one file** (scripts/lib/test-tiers.mjs), each entry with its
+  reason: fast (the quick check; the default), full (the release check), deep
+  (a toolchain the release machine lacks: Linux desktop packages, Windows, the
+  Android SDK, Playwright's Firefox on macOS 27). Mutant suites, second browser
+  engines, anything over 5 s on the runner, and browser rigs other than one
+  headless load per app are full. Tests are re-tiered, never deleted:
+  test-ci-registered.ts fails if a rig is in no tier or an entry names no step.
+- **Released-surface invariants are pinned**: when the diff reaches them they
+  run whatever the distance or budget: the splice gate (shell-gate.mjs, the
+  same gate release.mjs runs before signing), CRDT convergence (300 seeds per
+  change, 3000 in the full check), the preview, save and seal escapes, the
+  gate-1 verifier and the signed release history. One invariant rig could not
+  stay: `test-shell-loader.ts` times a hidden tab's splash against a 50 ms
+  bound, and inside the quick check on the runner it measured 51 to 164 ms (5
+  to 12 ms in every sequential run, and when run first), however it was
+  scheduled. It is in the full tier.
+- **The full check runs at release, on the release machine** (`node
+  scripts/sweep.mjs <commit>`): every step of the full tier, in a worktree of
+  its own, the result kept by sha, a failure rerun once alone (marked flaky,
+  still red) and bisected since the last green result. Every step it does not
+  run (the deep tier; a step for another platform) is listed as NOT RUN, never
+  passed over. `release.mjs` refuses to build or sign unless the commit it
+  releases has a green full check and the tree is that commit; its own
+  conformance gate is unchanged. Nothing runs it on a schedule. This is where
+  the model this copies differs (there the full run gates nothing): a shipped
+  Bento file carries its shell and cannot be recalled, so the step that ships
+  waits for the whole check. Merges do not.
+- **Security's named rows and mutants.** Security rulings name rows and mutant
+  suites as approval conditions. Those conditions are met at review, where
+  security runs the named suites on the pull request's head by running them
+  (`node scripts/check.mjs --only <rig>` runs one as CI would), and by the full
+  check a release requires. They are not met per push: most mutant suites are
+  in the full tier, so a green `validate` says nothing about them, and a
+  review that cites CI for one has not run it.
+
+## 2026-11-22 — bento/id directory: a native app's consent key asks and co-signs roster changes
+
+The directory (`server/directory/src/consent.js` and the Roster request op)
+now takes the roster changes the kernel already defines for a consent key
+(`ck`), the `roster` purpose of `cns.`:
+
+- **A consent key asks** with its `cns.` over the exact `ros.` text instead of
+  an assertion. The directory checks it live with the kernel's
+  `verifyConsent`, recomputing the transcript from its own audience (`dir`),
+  the challenge the `ros.` names and the text it is about to apply, with the
+  purpose fixed in code (never read from the request); then it runs the same
+  check a peer will (`memberProof`, timed at the request). Quarantine, the
+  72-hour cooldown after a Cancel, one change at a time and the hold apply
+  exactly as to a passkey.
+- **Ripeness has one source.** A key is ripe once it has been a member for
+  72 hours (inclusive) at the request, by its `since` in the directory's own
+  stored chain run through the kernel's `verifyRosterChain`. Never at
+  ripening, never from the `ros.`'s `created`, and never from a separate
+  table. A co-sign is checked with the request, so a late one cannot shorten
+  a running wait.
+- **A ripe key's request, or any member's request co-signed by another ripe
+  key of the current head, takes effect at once**, countersigned under `m`
+  (no new authority word). The `cns.` and the co-sign are stored in the link
+  and served with it, so every peer's verifier reproduces the skipped wait. A
+  co-sign that does not count (the requester itself, a passkey, a suspended
+  key, a key only in the new head, unripe, expired, malformed, `null`) is
+  refused; nothing falls back to the 72-hour wait.
+- **Notice before act, for immediate changes too.** An immediate change takes
+  the hold, mails its "in effect" notice (the whole roster, the change in
+  words, who asked, the co-signer, the host class) and acts only once the
+  mailer accepted it. Mailer down: nothing changes.
+- **X5.** On an account with a ripe consent key, ANY key added from a
+  browser waits 7 days unless that key co-signs it: a passkey, and a consent
+  key too. A consent key is the more dangerous add (once ripe it acts without
+  a wait), so a browser adding one never waits less than for a passkey; at
+  72 hours it could have joined, ripened and removed every other member
+  inside the 7 days X5 promises. Without a ripe consent key (none at all, or
+  none ripe yet) a browser's add waits 72 hours as before.
+- **Adding a consent key** needs the key's own `cns.` over the `ros.` that
+  adds it, whoever asks (a passkey or another consent key), so nobody can put
+  a key they do not hold on an account. This is the directory's rule (peers
+  see only the chain), confirmed by security's review.
+- **Ripeness survives a key rotation.** The directory reads its own chain
+  with every countersign key it has used: the current one, and the retired
+  ones listed in `DIR_RETIRED_KEYS`. Otherwise a rotation would leave every
+  account holding a consent key unable to change at all.
+- **Every chain check reads the chain the same way.** The sign-out
+  (`verifyWout`) and a member's reset stop (`verifyResetStop`) verify the
+  stored chain with the same options as ripeness (`consent.js` `chainOpts`:
+  these keys and the consent rp), and the stored links carry a consent key's
+  proof and co-sign (`linkOut`). Without that, an account holding a consent
+  key could neither sign out nor stop a reset: its chain would not verify.
+- The log records the asker's kind, the co-signer and the wait taken on every
+  change a consent key asked for or co-signed, or that X5 held (the incident
+  lever's query). A passkey's plain request logs as before.
+
+Route D (a phone approving a browser, `web-add`) is not part of this: it waits
+on a kernel layout for its final message and on security's own review.
+## 2026-11-28 — The release check covers what the release changed, and runs side by side
+
+The maintainer's clarification of the entry above: the full check at release
+tests what changed in that release, and must itself be fast.
+
+- **Scope: the diff since the app's previous release tag.** `node
+  scripts/sweep.mjs --release <app> <commit>` (check.mjs `--release`) runs
+  every step, in every tier, that the diff since the newest earlier tag of
+  that app (`<tagPrefix>vX.Y.Z` from scripts/apps.mjs; the release commit's own
+  tag is skipped) reaches, through the same reach map as the quick check.
+  Unreached steps do not run. Steps this machine cannot run are listed NOT RUN.
+  No earlier tag, or a clone too shallow to see it: it refuses rather than
+  guess. `release.mjs` accepts a green release check of that app for the
+  commit (or a whole full-tier run); its conformance gate runs regardless.
+- **Speed.** Every reached step is scheduled at once, longest first (times
+  from earlier runs), at most 8 side by side, instead of job by job, except
+  jobs whose steps share a device (the iOS simulator), which run in order. Each
+  shell is built once and shared, guarded as a read/write lock so an inline
+  rebuild never deletes a shell another step is reading. A step two jobs both
+  run (same content key) runs once. Passes are cached by content, so a rerun
+  after a fix runs only what the fix touched.
+- **Steps that time things run alone**, after the rest (tiers `alone: true`):
+  test-shell-loader's 50 ms splash row failed side by side and passed alone.
+- **Measured**, cold, on the release Mac. The last slides release (v1.2.13 to
+  v1.3.0: 596 files, 500 steps reached): 27.1 min with the job-by-job full
+  check, 25.8 min scoped and side by side; a release that touches everything
+  gains little, because the machine is the bound (the summed step time
+  doubled when twice as many ran at once). The next slides release (main
+  since v1.3.0, 234 steps): 31.8 min at first, its critical path the directory
+  mutant suite, which had doubled to 320 mutants (three shards of 27 min);
+  in eight shards (the rig's own `--shard`), 19.2 min, green. The critical
+  path is now four browser mutant suites, each one rig run per mutant:
+  test-home-web-mutants 14.8 min, test-home-web-build-mutants 11.6,
+  test-webext-tripwire-mutants 9.3, test-home-web-offline --mutants 8.0. The
+  target is 10 min; reaching it means making those suites faster (sharding
+  them, a small change to each rig, or one browser shared across a suite's
+  mutants). Sharding them was measured on the v1.3.0 diff at 14 side by side
+  and bought nothing there, so it is not in this change.
+- **Not done, and why:** one browser launch shared across rigs, and mutants
+  that reuse one browser, need each rig to accept a browser it did not launch;
+  the rigs own their launches (and their crash handling,
+  scripts/lib/browser-guard.mjs), so that is a change to each rig, not to the
+  check.
+
+## 2026-11-28 — bento/id: a person's identity proof travels in presence, and only a proven key is resolved
+
+The second kernel half of ID3. Once whoami answers an identity in an open, the
+sync session carries that person's public certificates to the room, so another
+person's agent can resolve them offline (`identityport.ts
+createProofResolver`). `kernel/src/sync/idproof.ts`, wired in
+`kernel/src/sync/session.ts`.
+
+- **What travels.** Four optional fields on hello and presence frames, beside
+  the frame's key proof and never inside `p` (the peer record an app reads):
+  `idk` (the identity device key whoami named), `idh` (base64url sha256 of the
+  proof's JSON, on every beat), `idp` (the proof itself: on hello, on the first
+  beat after it changes, and in answer to an ask; never on an ordinary beat),
+  and `ik`, a possession proof. One new frame, `{t:'idq', a, to, h}`, asks a
+  peer for the proof with hash `h`; a receiver asks once per (actor, hash),
+  again only after 30 seconds, and a sender answers at most once every 5
+  seconds (asks inside that share the one answer). Older clients ignore all of
+  it. No crdt.ts change and no relay change: the relay sees ciphertext.
+- **Nothing before consent.** `SyncSession.useIdentity(agent)` asks whoami
+  itself; nothing is carried before it answers, after it answers null, for an
+  identity without a proof, after `useIdentity(null)`, or once the session
+  moves to another document (consent and every peer's identity are per open).
+- **The possession proof is the agent's routine `prove` signature** with the
+  identity key over `prove.<nonce>.<roomId>`, where the nonce is the first 16
+  bytes of sha256 of `idpres.v1.<roomId>.<actor>.<idk>.<idh>.<t>`. It binds the
+  room, the actor, the key, the proof and the time, and the receiver recomputes
+  it. The relay's own `prove.` challenge uses a nonce the relay draws at random
+  per socket, so a presence signature cannot answer it. Freshness is the
+  presence key proof's: within 90 seconds of the receiver's clock and never
+  older than the last accepted one. A sender re-signs every 30 seconds rather
+  than per beat, so a beat may re-send the same `ik`; a receiver takes the same
+  one again only within 45 seconds of first accepting it, on its own clock.
+  A signature the agent refuses,
+  makes with another key, or does not give within 3 seconds leaves that beat
+  without identity fields; presence carries on.
+- **The replay bound, stated.** An `ik` never proves another actor, but actor
+  ids are self-declared, so anyone in the room (readers included) can re-send
+  a beat it saw under the same actor. An `ik` the receiver never accepted is
+  good until 90 seconds past its own time; one it already accepted, for 45
+  seconds after it first did. Once the actor has left (bye, or the presence
+  sweep), only an `ik` strictly newer than the last accepted one proves it
+  again: that state is never evicted (only held proofs are capped, at 64), and
+  the drop is queued behind any beat still being verified for that actor. So
+  after a silent drop, a replayer can keep someone shown present and proven
+  for at most those bounds after their last real beat. While they are present,
+  a replay gains nothing over the presence spoofing `p` already allows. The ask
+  bound sits beside it: a holder re-sends its proof at most once per 5 seconds
+  in all, whoever and however many ask (asks inside that share the one answer),
+  so at most once per 5 seconds per asker too. Any member, readers included,
+  can make it send that one.
+- **What a receiver keeps and asks.** Per-actor state only for actors that
+  proved a key (an unproven frame creates none), and a proof only for a
+  proven (actor, idh) whose own hash matches. Asks go out only after a proven
+  beat (the ask bound is above), and one proven beat for a new (actor, hash)
+  makes each receiver send one ask. The 64-proof cap can be used for denial,
+  never impersonation: a member with an identity key can prove 64 fresh actors
+  and push a present peer's proof out, and that peer shows no identity until
+  it is asked again (within 30 seconds) and answers.
+- **Only a proven key is resolved (A4).** `peerIdentity(actor)` answers only
+  while the actor is present, its latest beat proved the key it names for that
+  proof, and the session holds a proof whose own hash is that `idh`.
+  `resolvePeer(actor, agent)` answers 'unproven' without asking the agent
+  otherwise. A proof copied with someone else's key is never handed out; a
+  proof presented with the presenter's own key resolves to null because the
+  resolver binds the certificate to the queried key.
+- **Privacy.** The proof exposes the address and the account's member history
+  (passkey keys, reset and change times) to every room member, readers
+  included. That is the design; it is sent only after whoami consent in that
+  open. The session sends whoami's proof as the agent gave it (never over
+  64 KiB): every host's agent must type-check it first, as the web port does.
+- **An identity ✓ never implies membership or a role.** Role and write
+  capability stay with the collaboration key and its own proof; a removed
+  member reconnecting as a reader still proves its own identity.
+- Guarded by new rows in `scripts/test-sync-keyproof.ts` (real certificates
+  from the deterministic test keys, the real peer resolver, one per open) and
+  their mutants in `scripts/test-sync-keyproof-mutants.ts`. The rig moves to
+  the full tier: about 11 seconds, mostly waiting for frames to settle.
+## 2026-11-28 — The release check reruns a mutant only when something it depends on changed
+
+The mutant suites are about half the release check's work, and each mutant
+reruns a whole rig. In a release (or full) run, the six slowest suites
+(home-web, home-web-build, webext-tripwire, home-web-offline `--mutants`,
+directory, roster) now decide per mutant, through scripts/lib/mutant-scope.mjs:
+
+- **Cached red:** a mutant killed before under the same content of the
+  mutation, its target files and every file its rig reads (the rig's whole
+  read closure, through the same reach map as the quick check) is not rerun.
+  Only a kill is recorded; a survivor always runs again.
+- **Unchanged since the base:** in a release run, a mutant whose targets and
+  rig closure are all unchanged since the app's previous release tag is not
+  rerun: it was red when that tag was cut.
+- Neither counts as a pass. Each prints `NOT RERUN <name>: <why>`, the suite's
+  summary counts them apart from kills, and a run by hand (or by the quick
+  check) runs every mutant, as before. `--no-cache` reruns them all.
+- **The rule is the rig's closure, not the target file alone.** A narrower
+  rule (rerun only when the edited file changed) was considered and refused:
+  the home/web mutants are applied by home/web/build.mjs, and a release that
+  changed build.mjs but no mutant's target would have skipped every one of
+  them while the code applying them had changed.
+- **One browser per suite was measured and not built.** A Chromium launch takes
+  170 ms against 46 to 57 s for one run of test-home-web.mjs, so sharing it
+  would save under 1%. The run's time is its 78 rows, several waiting 5 to 8 s
+  for a negative. Running only the rows a mutant is judged on (as
+  test-home-web-offline already does) is the lever left; it is a change inside
+  each rig.
+- The quick check's budget for steps beyond distance 1 is 15 s (was 25), and
+  test-identity (7.3 s in a kernel change's quick check) and test-sync-vouch
+  (5.0 s, and one row flaky under parallel load, 7 of 7 alone) are full; the
+  vouch rig runs alone in the release check.
+
+## 2026-11-23 — bento/home web: a `--live` build lets the frame reach one relay; no released shell uses it yet
+
+A live slides session inside bento/home needs the frame (the opaque, sandboxed
+page that runs a verified document) to reach the relay. `home/web/build.mjs`
+gains `--live` (development builds only) and `--sync-origin` (default the
+shipped `wss://sync.bento.page`). With it, the FRAME's `connect-src` gains that
+one origin twice, as `wss:` for the session and `https:` for the encrypted blob
+routes; CSP3's matching of `https:` sources against `wss:` is not relied on, so
+both are listed. The library's policy, the library page and the frame page are
+byte-identical with and without the flag; only the frame's header changes.
+
+- **The relay is fixed at build time.** A document names its relay in its own
+  `collab.room`; the frame's policy is what refuses any other host. Measured
+  with real sockets: another port or host is a `connect-src` violation with no
+  handshake at the server, in Chromium, Chrome and WebKit.
+- **A production build refuses `--live`.** Whether bento/home ships with live
+  sessions on is the maintainer's decision; nothing here presumes it.
+- **No released shell joins from the frame.** Kernel `sandboxed()` (framed AND
+  opaque AND storage-less, the Teams-preview rule) keeps a document off the
+  network there, and the library's frame is all three: slides 1.2.10 opens a
+  live document in a `--live` build and opens no socket. The library's notice
+  therefore still says the document is not live here. Joining needs a kernel
+  change that tells a host's frame from an embedded preview, and a release
+  carrying it; until then the flag only opens the door.
+- **A read-only open carries no session.** An unverifiable file shown in the
+  newest release has `collab` removed before the splice: its credentials would
+  let code the file never chose write to the room. The removal does not look
+  inside a `bento/enc` envelope, and needs not: an encrypted fork's format is
+  `bento/enc`, no app's, so it is never offered read-only (a rig row holds it).
+- **The relay host is checked, not just parsed.** A WHATWG URL host keeps `*`,
+  `;` and `,`, and `--sync-origin` lands in the frame's CSP verbatim: a
+  wildcard source, or a new directive. The build accepts only a lowercase DNS
+  name or an IPv4 / bracketed IPv6 literal, and refuses userinfo.
+- **Rig lesson:** Playwright's `routeWebSocket` replaces `WebSocket` inside the
+  page, so a routed socket never meets the page's CSP (the plain build's frame
+  "reached" the relay with routing on). Policy rows use real sockets against a
+  local server; routed rows (the real Room from the relay harness) only count
+  what a shell attempted.
+
+## 2026-11-23 — bento/home in a browser saves by re-splicing data into the bytes it verified
+
+Stage 2 of home/web (the library page) saves. The rules, so a later change
+does not loosen one by accident:
+
+- **The library never writes the html the frame sends.** The frame is the
+  document's realm. It takes only the data out of a save (the `#bento-doc`
+  text, the other `application/bento+json` and `application/bento+lang`
+  blocks, and the title text), puts it back into the bytes it verified and served for that open,
+  and judges the result with gate 1: it must be the same release the open was
+  served as. Measured while building it: a shell's own save inside the frame
+  is not even a working file, because the frame turned the release's scripts
+  into `blob:` URLs and the shell clones its live page.
+- **The frame's preview markup is never carried, and a sealed body gets a
+  generic title.** Gate 1 compares attribute values as written, so a preview
+  host holding `<meta http-equiv="&#114;efresh">` passes it and still
+  navigates (measured in Chromium and WebKit, scripting on and off). Carrying
+  it would let a briefly compromised frame plant that in the person's own
+  file. And a posted envelope with a plaintext title would leave the title
+  beside the ciphertext. The preview may come back once gate 1 decodes
+  character references in the attributes it inspects.
+- **A save never overwrites a file that changed on disk** since the open read
+  or last wrote it: the library compares the file behind the handle first.
+- **The save transport is the kernel's existing host contract.** The frame
+  polyfills `showSaveFilePicker` (the picker id says what the save is for)
+  and posts the file on the session port. Released shells reach it unchanged;
+  no kernel bytes changed.
+- **Handles live in memory, for one open.** A file opened through the
+  browser's picker (Chromium) is written in place on ⌘S when its own release
+  runs. Persisting handles waits on the maintainer. A file shown read-only in
+  the newest release is never written; its saves become a new file in that
+  release, only when the person asks.
+- **Recovery is per tab until the security floor exists.** The document's
+  store stays in the library's memory past the open, keyed by the hash of the
+  opened bytes (never by docId), and is cleared when a handle write lands, when
+  the exported bytes are opened again, or when the person says they saved.
+  A store that outlives the tab waits on the floor and the persistent-store
+  conditions of its security ruling.
+- **The library budget is 40 KB** (stage 1's was 32 KB): the write-back is
+  about 8 KB of it. Set in the PR that added it, as the budget rule requires.
+- **Guard.** `scripts/test-home-web-writeback.mjs`, in Chromium in `validate`
+  and in WebKit, Firefox and its mutants in `ci-home.yml`.
+
+## 2026-11-22 — bento/home: production identity needs the kernel's pinned keys; the kill switch comes before bento/id
+
+- **The production identity seam.** `home/web/build.mjs --identity` no longer
+  needs `--dev`. A production identity build takes its directory keys from
+  `kernel/src/directory-keys.ts` (`DIRECTORY_KEYS`) and from nowhere else,
+  and only for the library at `https://home.bento.page`. While the kernel pins
+  no keys (today: the module does not exist yet), it is refused with "no
+  pinned directory keys". `--directory-keys` stays a development seam, refused
+  in production with or without `--identity`. `build.json` records the key
+  source and the kids. The unconditional "`--identity` is development only"
+  line was replaced by those two requirements, not deleted.
+- **A release opts in explicitly.** `release.mjs --home-web-identity` (with
+  `--home-web`) passes `--identity`. Without it a release builds no identity,
+  and with it a tree whose kernel pins no keys is refused before anything is
+  signed.
+- **One set of origins.** `scripts/lib/id-origins.mjs` holds the rp id, the
+  directory, the sign-in host, the library and the apex. bento/home's agent and
+  build import it. The copies that cannot import it (the sign-in host's static
+  files and worker, the directory worker, the kernel's roster rules, the release
+  tooling, the hosting rules, the rigs' stubs) keep their literals, and
+  `scripts/test-id-origins.mjs` pins each one. A missing copy fails, it never
+  skips.
+- **The kill switch gates bento/id.** bento/id starts only after the status
+  check answers `current` or `unreachable`. A withdrawn or untrusted build
+  stops bento/id with the page. The tab that sees the stop tells the other
+  tabs of the same build over a `BroadcastChannel`, and they stop too; a stop
+  naming another build is ignored. The worker's Trusted Types policy is made
+  at startup, before the status await. Keys survive a withdrawal.
+- **The status is asked again before every hourly check-in**, not only at
+  load, so a build withdrawn while its tabs stay open stops at the next hour.
+  A check-in, on load or hourly, runs only when the release channel gave an
+  HTTP answer (a 404 counts): a network that blocks `bento.page` but lets
+  `id.bento.page` through gets no check-ins that hour, and the 24-hour
+  countersign lapses if it keeps that up. The sign-in already held still
+  shows; only a new answer lets the next check-in run.
+- **An untrusted status in one tab stops every tab of that build.** That is
+  a denial of service only, and anyone on the network path can already stop
+  each tab separately by serving it a bad status, so it is accepted.
+- **Sign-outs show across tabs at once.** Every write to the agent's store is
+  announced to the other tabs, and so is a tab becoming visible again. Each
+  tab then re-reads the store, so a signed-out address no longer stays on
+  screen until the next hourly check-in.
+- **Guards.** New rows in `scripts/test-home-web-build.mjs` cover the
+  production identity build. They run in a scratch copy of the tree whose
+  kernel pins test keys, because the real module waits on the keys being
+  minted. New rows in `scripts/test-home-web-identity.mjs` cover the gating,
+  the cross-tab stop and notice, the hourly check-in and the hosting check.
+  `scripts/test-id-origins.mjs` covers the origins. Each new rule has a mutant
+  that turns its row red, including the withdrawn and the untrusted cross-tab
+  stop, the build filter on a stop, a stop that arrives during the status
+  check, the hourly re-check, the notice on a new sign-in as well as a
+  sign-out, and `check-home-web-hosting.mjs` finding an `.html` file that
+  `_headers` does not name.
+## 2026-11-28 — A mutant runs only the section it is judged in
+
+A mutant is killed when the row it names goes red. The home/web suite reran the
+whole 78-row browser rig for each of its 19 mutants, about 45 s each, though
+every verdict comes from one row. Following test-home-web-offline.mjs
+(`BENTO_HW3_ONLY`):
+
+- **test-home-web.mjs runs named sections** (`BENTO_HW_ONLY=t2,s7`; the
+  builds always run). Each section prints its key in its header. A key the rig
+  does not have is refused before anything is built, and a requested section
+  that did not run fails the run.
+- **The map is derived, never written.** test-home-web-mutants.mjs first runs
+  the rig unmutated, every section: the positive control, which must pass
+  every row. Each mutant then runs only the section(s) where that run printed
+  its judged row (scripts/lib/row-map.mjs). A judged row the control never
+  printed, or printed red, or printed outside every section, turns the suite
+  red. A mutant run without its row's section cannot show that row red, so it
+  reads SURVIVED and the suite goes red. Both were shown with a deliberately
+  wrong map (a mutant forced into another section; a judged row no run
+  prints).
+- test-webext-tripwire-browser.mjs already ran only a mutant's rows
+  (`TW_ROWS`). test-home-web-build.mjs is not split: the whole rig takes 4.6 s
+  and its sections share setup. Its 33 mutants, each in its own copy of the
+  tree with no browser and nothing timed, now run four at a time.
+- **Steps that boot a built shell in a browser are keyed on the shell's
+  bytes**, with their own reads, rather than on every source its build reads:
+  an edit that builds to the same shell (a comment, a type) no longer reruns
+  every browser rig of that app. An edit that changes the shell reruns them
+  all, as it must. Only those steps: the rule is that the step needs a
+  browser (check-plan.mjs shellKeyed). A step that reads a shell but needs no
+  browser, or that also scans sources (test-frame-sandbox.mjs reads every app's and
+  kernel's sources by a computed path the import graph cannot see; marked
+  `sources: true`), stays keyed on its sources. Security's probe for this, an
+  unused unsandboxed iframe appended to slides/src/main.ts, leaves the shell's
+  bytes unchanged and must still rerun that rig red; test-check.mjs holds it.
+- Each section set a mutant uses also runs once alone, unmutated, and must pass,
+  so a section that came to depend on an earlier one could not turn an
+  alone-red row into a kill.
+- Measured at a load of about 5 to 7: test-home-web-mutants 844 s to 219 s
+  (19/19 killed both ways, control 78/78); test-home-web-build-mutants 166 s
+  to 53 s (33/33).
+
+## 2026-11-28 — Browser mutants run side by side, and a kill must be seen twice
+
+A browser rig run beside others is slower, and a timing row can go red from
+load alone. Red on its judged row is what kills a mutant, so running browser
+mutants side by side could fake a kill. The tripwire, home-web-offline and
+kill-drill suites now run their mutants four at a time
+(`BENTO_MUTANT_JOBS`) through scripts/lib/mutant-guard.mjs:
+
+- a kill counts only when the FAIL is on the mutant's judged row (the
+  tripwire rig now prints `=== row {name}` for each selected row, so a FAIL
+  is traced to its row; the other two already matched the judged row's text);
+- a kill counts only when two independent runs side by side both went red on
+  that row; a mutant red once, or not red, is decided by a run ALONE, with
+  nothing else running, so a survivor is never decided under load;
+- test-check.mjs holds this with a scripted rig: red once then green alone is
+  not a kill, and the alone runs really are alone; a mutant of the guard that
+  counts a single red turns it red.
+
+The directory mutants name no row: a kill is any row of any of its three rigs
+going red. Each mutant now tries first the rig that judges its file (roster.js:
+test-directory-roster.ts, 2.4 s of its 2.5; browsers.js and retire.js:
+test-directory-browsers.ts, 0.6 s), and runs the other two only when that one
+does not kill it, so the verdict is that of all three. A file map alone was
+measured and refused: it lost five kills (four browsers.js mutants are caught
+only by the roster rig, one roster.js mutant only by the browsers rig).
+
+**One machine-wide job budget.** Run side by side inside a release check that
+also ran 8 steps at once, the mutant suites made about 30 heavy processes, and
+every run slowed (build mutants 266 s inside it against 53 s alone; a
+directory shard 414 s against 90 s). The two knobs are now one budget:
+check.mjs, in a release or full run, makes a folder of slots, as many as the
+cores but at most 4 (`--jobs` sets it), and hands it to every step
+(scripts/lib/job-slots.mjs). The quick check runs at most 4 steps at once too.
+Each running step holds one slot. A mutant suite runs its first mutant on its
+step's slot and takes a slot for every further one it runs at once, waiting
+while none is free. While the queue of steps is long, the suites run one mutant
+at a time; as it drains, the long suites widen into the slots the finished
+steps gave back. The guard is unchanged.
+
+**The job budget counts memory too, by measured peaks.** A browser step is not
+one core's worth of anything, and a slot per core let a release run start a
+browser per core on a machine already short of memory (deep in swap, a cold
+run's timings were unusable). So each step also holds its
+weight in MB against a memory budget, and so does every mutant run a suite
+starts beyond its first (scripts/lib/job-memory.mjs). The weights are
+measured, never guessed: every run samples every running step's whole process
+tree once a second (the tree, not the process group, because Playwright starts
+its browser in a group of its own: 6 groups under one small browser rig) and
+keeps its peak in the cache, per step signature. A suite reports how many runs
+it had going at once, and its peak is read per run. A step never measured holds
+an equal share, the budget over the slots, which is what the slots alone did.
+The weight is the larger of the last two peaks, because RSS reads low on a
+machine that is compressing memory. The budget is three quarters of what the
+machine has available when the run starts, at most half of it (`--memory`
+sets it). Waiters are served in order, so a large step is not starved, and one
+larger than the whole budget runs alone. A mutant pool's worker gives up its
+wait, slot and place in the queue alike, once no item is left: otherwise a
+suite waits on its own idle worker, and that worker on a step queued ahead of
+it which waits on the suite (security, #1011; one slot was enough to hang it).
+
+**Every mutant's anchor is checked per change.** Mutant suites run at release
+only, so a change that rewrote a mutant's target text left the mutant unable to
+apply, unseen until the release check: #998 rewrote home/web/src/library.ts and
+test-home-web-host's store-entry-by-docid mutant lost both its anchors on main.
+test-mutant-anchors.mjs (fast tier, about 2 s) asks every suite for its edits,
+and each suite prints them and exits before it runs anything
+(scripts/lib/mutant-anchors.mjs). The rig checks that each edit's text occurs
+exactly once in its target, applying a mutant's edits in order, as its suite
+does. Most suites build a target's path at run time, which the planner cannot
+follow, so the target roots are listed once (mutant-anchors.mjs TARGETS) and
+added to the rig's reads. An edit whose target is outside that list fails, so
+the list cannot go stale. So does a rig that defines mutants without the call,
+unless it is named in the rig's NOT_COVERED list with why: 15 are today, 2 with
+behaviour mutants (no text anchor) and 13 tuple-shaped ones not yet handing
+their anchors over. A suite printing its anchors exits 64, never 0, so the
+variable leaking into a real run fails every suite instead of passing them with
+no mutant run (security, #1011); check.mjs also drops it from every step. One
+edit is named and not checked: the tripwire's manifest edit, which
+anchors in a copy its rig rewrites first. That rig throws if the manifest loses
+the shape it rewrites.
+
+## 2026-11-29 — A host frame declares its relay; the kernel lets the relay socket and blob fetch through, and nothing else
+
+**The problem.** kernel/src/net.ts `sandboxed()` keeps a document off the
+network when it is framed, opaque and storage-less: that is a Microsoft Teams
+preview, and a pane that reports a policy violation is a pane that breaks. The
+bento/home library frame is all three as well, so a live document cannot join
+its session there, though the same file joins from file://. The two cannot be
+told apart from the document's side: both are sandboxed frames with no storage.
+
+**The rule.** The host says so. Before any document can run, a host frame
+installs `window.__bentoHostNet`, an own data property, non-writable and
+non-configurable, holding a frozen plain object with exactly `v: 1` and `relay`
+(null, or an exact `wss:` origin; `ws:` only to a loopback host). The kernel
+reads it once, when net.ts is evaluated, before any content renders; anything
+else (a writable or configurable property, an accessor, an unfrozen or
+non-plain object, an extra key, a wildcard or `;` host, a path, upper case,
+markup that clobbers the name) is no declaration. With one, a sandboxed
+document may make exactly the requests that ask for it (`{ relay: true }`: the
+relay socket in sync/online.ts and the three relay blob requests in
+sync/blobs.ts) to exactly that origin (its `https:` twin for blobs), and only
+after the app has called `allowHostRelay()`. `sandboxed()` itself does not
+change, so update checks, language packs and every other request stay
+refused, and the offline switch still wins. A fetch let through this way never
+follows a redirect (`redirect: 'error'`); the frame's CSP would refuse a hop
+off the relay anyway. The frame's CSP stays the bound: the declaration only
+stops the kernel suppressing itself.
+
+bento/home's frame installs the declaration in every build, first thing,
+naming the relay only in a `--live` build (`--dev` only) and null otherwise,
+so a plain frame cannot be talked into one. If something that ran in the
+frame's realm before its script (an extension, an embedder) already planted a
+non-configurable one, the frame refuses to boot; a configurable one it
+overwrites. dash's own transport calls `netWebSocket(url)` without asking, so
+its socket stays refused in a `--live` frame. Production has no relay until the
+maintainer rules on it; before a production frame gets one, either the release
+floor for live rooms ships or in-place handle writes are off for live opens.
+
+**What it does not do.** A document's own script owns its realm and could make
+the same declaration itself; the guard is against content (markup can only
+clobber a named property, never an own one) and against a loose or late
+declaration, and a forging script gains nothing its own `new WebSocket` would
+not, since the CSP decides. No app calls `allowHostRelay()` yet and no release
+carries this kernel, so no shell joins anything new: slides' join, spaces and
+type opt in in their own changes.
+
+**Measured.** scripts/test-net-hostrelay.ts (56 rows: forgeries, including
+hosts that only start or end with a loopback name, origins including another
+port or scheme, scope, opt-in, late, offline, redirects, an unframed document,
+dash's call) and 31 mutants, each red on its row; scripts/test-home-web-live.mjs `[Ld]` runs this kernel inside the
+real frame (a probe release whose first script records what it finds: the
+declaration already installed and fixed; a real relay socket and blob fetch
+pass, an update check to the release channel the CSP allows is refused by the
+kernel, a url off the declared origin by scheme, port or host spelling is
+refused with no violation, dash's bare call is refused; a declaration planted
+before the frame's script makes the frame refuse; the plain frame refuses the
+relay) and `[Lt]` a non-host sandboxed frame (clobbering markup and a loose
+assignment are no declaration; a host-shaped one made by a script is read, the
+positive control). Five frame mutants are red on their rows; installing the
+declaration right after `document.close()` instead of first is equivalent
+(every document script is a blob: src and runs only after that task).
+
+## 2026-11-29 — bento/id: after a re-authentication the session asks whoami again and carries the new device key
+
+**The problem.** "Confirm it's you" (the agent's re-authentication) leaves the
+agent signing with a NEW device key. The sync session cached the key whoami named
+at `useIdentity` and dropped any possession signature from another key, and it
+never asked whoami again, so a person who re-authenticated stopped being proven in
+the live session until they reopened the file.
+
+**The rule.** When the agent refuses a possession signature with `reauth`, or
+signs it with a key other than the one the session carries, the session asks
+whoami again, at most once per refresh window (`SyncSession.ID_REFRESH_MS`, 30 s).
+If whoami names another key or proof, that becomes this open's identity: the proof
+goes out on the next beat, and the beat carries a possession proof only when the
+NEW key signs it (a re-sign by any other key waits for the next window). The same
+key and proof: nothing changes. null, or no proof: the identity is withdrawn for
+the rest of the open, as a null whoami is anywhere else. ANOTHER ACCOUNT is
+withdrawn too, never switched to: consent was given for the identity whoami named
+first, and an agent answers whoever is signed in now (on the web, another library
+tab may have signed someone else in). An answer that names no account at all
+counts as another one. A withdrawal by the person, or a fresh
+`useIdentity`, while whoami is re-asked or its proof is hashed wins: one check
+after both awaits discards the re-ask. A signature that names no
+key is never used. The cached key is never swapped on the agent's word alone, and
+peers judge the switch as they judge any beat (idproof.ts): the new key is proven
+only by a possession proof signed by it, and resolved only through a proof that
+certifies it.
+
+**Also.** `serveIdentity` counts and reports an answer as served only when it is
+posted: one that finishes after `close()` is neither.
+
+**Measured.** scripts/test-sync-keyproof.ts `[K-ID3b reauth]`: a re-authenticated
+agent's new key is proven and resolved at the peer without reopening; a `reauth`
+refusal asks whoami again, and the person is proven again after confirming; a key
+whoami does not name is never proven, with whoami asked at most once per window; a
+re-sign by the old key is not taken; a null whoami withdraws; another account
+withdraws and is never announced; a withdrawal during the re-asked whoami or the
+hash is not undone, nor a fresh useIdentity by a stale re-ask; a signature naming no
+key is not used; at the receiver, a switch signed by the old key or carrying the
+old proof is not taken. Eleven mutants, each red on its row
+(scripts/test-sync-keyproof-mutants.ts). scripts/test-identityport.ts `[K3 limits]`
+pins the served count, with its mutant.
+
+## 2026-11-23 — bento/id directory: account deletion by a member, queued like any change
+
+The directory now takes a member's `adel.` at `POST /v1/roster/delete` (its
+challenge from `POST /v1/roster/delete/challenge`, sealed for its own
+audience). The retired `/v1/delete*` paths stay 410. The sign-in host's
+account page asks for it after a confirmation screen. It keeps the rules
+settled for the kernel's layout:
+
+- **Queued like a change.** One at a time: refused while anything else
+  waits, including a removal's undo window, and while the roster is held
+  (a Remove or reset notice is going out: otherwise a deletion could slip in
+  under an owner's reset and end it as superseded). It waits 72 hours on the
+  directory's clock, and only once the mailer accepted its waiting notice.
+  The notice says DELETE in words, gives the time to the second and the host
+  class, names the key that asked by name and age, and lists the whole
+  roster. No budget holds it back. A request that names an opener is refused.
+- **The void link** offers Cancel, which bars the asker for 72 hours whatever
+  its kind. It also offers Remove, which suspends the asker with a `q` link
+  carrying the `adel.` and queues its removal with an undo link. Remove is
+  never offered when the asker is the only live member.
+- **A reset request drops a waiting deletion.** It is logged as preempted,
+  never set aside, and stopping the reset does not bring it back.
+- **When the wait ends** the deletion is carried out only if:
+  - it is still the waiting change;
+  - the hold is off;
+  - the head is still the one it named;
+  - its own times say 72 hours passed. A deletion with a missing time never
+    runs.
+
+  The directory signs AND stores the `rdel.` record first, so without the
+  key nothing is removed. Then it removes everything else the account's
+  object holds, the event log included, and keeps only the record. The
+  waiting deletion and the head go last, in one step, so a purge that fails
+  part way leaves the deletion waiting and the next alarm finishes it: the
+  address never answers a bare 404.
+- **Afterwards**, peers get "deleted" with the record, never a bare 404 or
+  `unknown`:
+  - `GET /v1/roster` and the browser head answer 410 `deleted`;
+  - a certificate's status answers `deleted`;
+  - a check-in is refused as `deleted`.
+
+  The browser routes judge this AFTER their ripen (the ripen-first order
+  of the renewal refusals), so the first call after a deletion came due
+  with no alarm run carries the deletion out and answers `deleted` too.
+  A new setup at the address works, and its head carries the earlier record.
+- **The incident lever leaves a deletion alone.** A deletion request that
+  names an opener is refused, so no deletion is asked at bento/home's
+  request: no deletion request enters the lever's day index, a lever run never voids a
+  waiting deletion, a "Revert this change" link pressed while one waits is
+  refused as pending (one change at a time), and the lever skips a deleted
+  account. The lever holds no hold across its incident mail, so a deletion
+  can be carried out while that mail is out: the lever then records nothing
+  as mailed (no mark, no log entry), because the head it read is gone, and
+  nothing of it outlives the purge.
+- **Nothing outlives the deletion but its record.** The account's object
+  notes every day it filed the account under in the lever's day index
+  (before filing it), and the deletion takes the account out of exactly
+  those days' shards before the purge, and nothing else's: the other
+  accounts filed under the same day stay. Those index calls are the
+  deletion's first outgoing requests, so other requests can run while they
+  wait: a deletion is carried out by one run at a time (a request that finds
+  a run under way sees the account still standing), the run holds the
+  roster from when its record is signed (so an owner's Cancel or Remove, a
+  reset or a request meanwhile is refused as busy, never accepted and then
+  overridden), and the days are listed again until none is new. That hold
+  lasts as long as the run, however long its index calls take; the stored
+  hold remains for a run the object loses part way, and once it lapses any
+  request carries the deletion out before it reads the waiting change. A void link minted before the
+  deletion answers `deleted` with its time, never "unknown". The deletion's
+  own ended link sets its retention alarm on every path that carries the
+  deletion out (the alarm's, or any request's ripen).
+- **A text that is not an `adel.` never spends its challenge**, which matches
+  the kernel's grammar rule. Every other check comes after the spend.
+- **Not built, the maintainer's call:** deletion without a passkey (a mailed
+  link would need a member's stop statement to be no faster or less
+  stoppable than a reset), how long the record is kept, and whether the event
+  log should outlive the account. The privacy notice carries both retention
+  facts as placeholders.
+
+Guards: `scripts/test-directory-deletion.ts` and its mutants
+(`test-directory-deletion-mutants.ts`, steps in validate-shared), the deletion rows in
+`test-directory-void-page.mjs` and `test-signin-host-pages.mjs`, and
+`test-id-pages.mjs`.
+## 2026-11-29 — Gate 1 reads judged attribute values as a browser does, and one element per unique id
+
+**The problem.** Gate 1 (kernel/src/gate1.ts, and its Swift, Kotlin, Rust and
+extension copies) read attribute values literally, while a browser decodes
+character references before it compares: an http-equiv spelled with them was not
+recognised. Gate 1 also checked the code blocks by their literal id among
+`<script>`/`<style>` elements only, while the loader finds them with
+`getElementById`, which matches an element of any kind by its decoded id.
+
+**The rule.** A `<meta>` whose http-equiv carries `&` is refused: Bento writes
+none. Exactly one element in the file may carry each of `bento-rt`,
+`bento-rt-css` and `bento-doc`, with ids compared after decoding NUMERIC
+character references (semicolon optional; invalid code points become U+FFFD);
+the code ids' element must be the pinned block. Named references are left alone
+because none can produce one of those ids: checked against the spec's entity
+table, the only one decoding to ASCII letters, digits or "-" is `&fjlig;` ("fj").
+Ids elsewhere may carry references freely, so documents keep opening; before
+adding `bento-doc`, every genuine shell and saved file in the repository was
+measured to carry exactly one.
+
+**Measured.** Fourteen conformance rows (eleven refused, three genuine
+controls), reached by every port; the Rust corpus test fails on them without the
+port's change. scripts/test-gate1-oracle.mjs also asks the browser what
+`getElementById` returns for each code id and whether the page navigated; it
+fails against the previous gate 1 in Chromium and WebKit and passes against this
+one. Nine gate-1 mutants are pinned to their rows.
+
+## 2026-11-29 — Native hosts require exact UTF-8 before gate 1, and refuse any byte-order mark
+
+**Decision.** The iOS and Android hosts judge a document's bytes only when they
+are exactly UTF-8 and do not start with a byte-order mark. Anything else is
+UNKNOWN before gate 1 runs: no pinned CSP, no identity, and the document still
+opens as an unknown one. iOS: `home/ios/ServedBytes.swift` (the text must
+re-encode to the very bytes it came from, and an EF BB BF prefix is refused).
+Android: `ReleaseHistory.judge`/`exactText` (a reporting UTF-8 decoder, and the
+same prefix check).
+
+**Why.** Gate 1 judges text; these hosts serve bytes with `charset=utf-8`. A
+lenient decode (`String(decoding:as:)`, `String(bytes, UTF_8)`) repairs what it
+cannot read with U+FFFD and lets the gate judge that, while a browser honours a
+byte-order mark over the header and decodes the bytes differently. The two
+readings must be the same document, and only exact UTF-8 makes them so.
+Desktop (`from_utf8`) and bento/home on the web (a fatal decoder) already
+required this; the extension serves a string, so nothing is decoded twice.
+
+**The UTF-8 BOM.** It is valid UTF-8, and a browser reads such a file as UTF-8,
+so accepting it would not be unsafe; desktop and the web host accept it today
+(the gate sees a leading U+FEFF). The native hosts refuse it anyway: Bento never
+writes one, and refusing every mark is a rule with no encoding argument in it.
+The hosts differ here only on a file Bento cannot produce.
+
+**Measured.** scripts/test-home-served-bytes.mjs, on the frozen real 1.2.10
+shell and its signed history: a real WKWebView served with `charset=utf-8` reads
+the UTF-16 rows as UTF-16 (so the rows are live); every refusal row is genuine on
+the lenient reading and unknown through ServedBytes; two in-rig mutants (each
+guard removed) turn their rows red; source pins over both hosts' decode paths,
+each with a mutant. scripts/test-home-gate1-host.mjs runs the UTF-16 and UTF-8
+BOM rows in the app on a simulator. Android's rows are `ServedBytesTest`.
+
+## 2026-11-29 — bento/home in a browser: documents ask bento/id through the frame's identity port (development builds only)
+
+The home/web half of ID3: the frame client and the library's consent dialog,
+over the kernel's identity port and peer resolver (entry of 2026-11-26).
+
+- **Development builds only, removed at build time elsewhere.** Only a
+  `--dev --identity --directory-keys` build (test keys; the build refuses a
+  production kid or key in the file) bundles the identity port. Every other
+  build, production included, carries none of its code in the library or the
+  frame, until the security floor exists. Turning it on in production is the
+  maintainer's call, after that floor.
+- **Exactly two ports, or three.** The frame accepts the session and store
+  ports, or, in that build, those plus the identity port, and only then defines
+  `__bentoIdentity` before writing the document: a non-writable,
+  non-configurable data property holding a frozen object of closures over
+  built-ins captured before the document runs. A frame site that accepts
+  three ports must be deployed before any library that sends three.
+- **Holding the port is the capability.** The library adds no window `message`
+  listener for identity; a second frame, the document itself or a
+  cross-origin page it embeds posting identity requests to the library window
+  gets nothing.
+- **Consent is per open, asked once, in the library's own dialog.** Stage 1
+  holds no file handle, so nothing is remembered across opens, and never by
+  docId. The dialog leaves fullscreen first, and again whenever the document
+  re-enters it while the dialog is up (otherwise the document can hide the
+  live dialog and uncover it just before a click it asked for), and it
+  answers nothing while anything is fullscreen, since the browser may refuse
+  or delay that exit. It makes the frame inert under an opaque layer, has no
+  affirmative default focus, keeps Tab on its own buttons, takes the focus
+  back whenever it leaves (an inert cross-origin frame can still take it from
+  its own script), and answers only after 750 ms of quiet: any press or
+  key during the wait, and any focus or visibility change, or entering or
+  leaving fullscreen, starts the wait again, so a stream of clicks or a burst of typing cannot straddle
+  it (one fixed window could be). It names the file by the library's shown
+  name on a line of its own, never inside a sentence, says what the document
+  will see (the address, when the account was set up, when its passkeys were
+  added or removed), and states that a browser sign-in is the light tier. "Not here" is final for the open.
+  Consent is for the account the dialog named, compared by its anchor: when
+  another tab signs in as someone else, that open's whoami answers null and
+  its sign is declined, never handing out the second account.
+- **Routine signing within a session.** `sign` refuses with 'reauth' an hour
+  after the last signature, a day after the ceremony, or when the clock reads
+  earlier than the latest time this browser has read (kept with the sign-in, so
+  a reload does not reset it) or than the directory's last countersign less 5
+  minutes (logged at or after the ceremony, so it holds even with the stored
+  clock gone). "Confirm it's you" from the document's bar is the
+  re-authentication: a new ceremony and a new `W`, which the same open gets.
+- **The agent's own proof carries the chain from seq 0.** The library keeps
+  the chain from setup beside the one from its pin, and a record an older page
+  wrote fetches it with one full check-in (its own account only).
+
+## 2026-11-29 — Gate 1 refuses four markup shapes Bento never writes (not a beacon ban)
+
+**The rule.** A file is not genuine if it carries a `<form>`, any `ping=`
+attribute, an svg `<use>`/`<image>`/`<feImage>` whose `href` or `xlink:href` is
+anything but `#…` or a `data:` URL, or a `<link>` other than a `rel="icon"` with a
+`data:` href. URL values are read as a browser reads them: the tokenizer has
+already made a raw NUL U+FFFD (which the URL parser does not trim), then numeric
+references are decoded, C0 controls and spaces trimmed, and the scheme compared
+case-insensitively. `rel` is trimmed of ASCII whitespace only, as a browser splits
+tokens, so every port agrees exactly.
+
+**What it is not.** Gate 1 does not stop a file from fetching. `<img>` and
+`srcset`, `<picture>`, media `src` and `poster`, `<input type=image>`,
+`background=`, CSS `url()` and svg paint servers all pass and fetch; they are the
+host CSP's to govern (img-src, media-src), and how previews name linked images is
+a preview-design question for slides. The four shapes above are refused because
+Bento never writes them and each is a form post or a request from markup alone.
+
+**Measured.** Before the rule, across the real slides 1.2.10 shell, the 1.3.0
+fixture, all four freshly built shells and each app's own save: none carries any
+of the four, and every slides file carries exactly the data: favicon the exception
+allows. Twenty-one conformance rows (fourteen refused, seven genuine controls),
+reached by every port; the Rust corpus test fails on the refused ones without the
+port's change. scripts/test-gate1-oracle.mjs counts every request a page makes:
+it fails against the previous gate 1 in Chromium and WebKit, passes against this
+one, and shows an allowed-by-design image or medium fetching under a genuine
+verdict. Fourteen gate-1 mutants are pinned to their rows, four of them
+over-refusals red on a genuine control. home/web's build judges its own library
+page with the same rules and excuses exactly one `<link rel="manifest">` ELEMENT
+found by gate 1's own walk.
+
+## 2026-11-29 — Gate 1 refuses a raw NUL anywhere in the file
+
+**The rule.** A file carrying a raw U+0000 anywhere, script, style and data blocks
+included, is not genuine. Bento writes none: its JSON escapes control characters
+(`\u0000` is six ordinary characters), and its runtime payloads use alphabets
+without one. Every tag a UTF-16 misreading of a file could hide carries a NUL, so
+this is defence in depth beside the native hosts' exact-UTF-8 requirement (above),
+not a replacement for it.
+
+**Measured first.** Across 210 files (every tracked HTML file in the repository,
+including the gate-1 corpus and the real 1.2.10 and 1.3.0 shells, the four freshly
+built shells, and each app's own file save): one raw NUL, in the corpus row that
+was already refused. No embedded asset carries one; the "%00" sequences in the
+shells are ordinary characters of the compressed payloads' text encoding.
+
+**Measured after.** Five conformance rows (three refused, two genuine controls:
+the escaped `\u0000` text and a `&#0;` reference in text), reached by every port;
+the Rust corpus test fails on the three without the port's change. Two mutants are
+pinned to their rows. The URL reading's own NUL handling (raw NUL is U+FFFD) is
+kept: its mutant is judged with the file-wide rule off, so it stands on its own.
+
+## 2026-11-29 — Saved files never carry a raw NUL
+
+**The rule.** Where a save writes document text outside the escaped JSON (the
+`<title>` and the first-page preview, in kernel/src/save.ts), a U+0000 is written
+as U+FFFD, the character a browser shows for it. The document keeps the
+character: its data block holds it escaped (`\u0000`), so nothing is lost.
+
+**Why.** Hosts refuse any file carrying a raw NUL (gate 1, above), and document
+text can hold one: Replace from JSON, `loadDoc`, or a collaborator's edit. Before
+this, `outerHTML` wrote it raw into the title (every app, measured) and into
+preview text (spaces, measured), so one such character made the owner's own save
+unknown on every host, and in a shared document it did so for every member's next
+save. The fix is in the writer, not the gate: the gate stays exact.
+
+**Measured.** scripts/test-save-no-nul.mjs: a harness runs the real `save.ts`
+with a preview written through text, an attribute and a comment (seven rows, five
+mutants each red on its row); the built slides and spaces shells save a document
+holding NUL, and gate 1 judges the file the shell's own release. With the
+previous `save.ts` built in, those rows fail on both apps.
+
+
+
+## 2026-11-22 — The bento/home tripwire holds the library's worker to the honest worker's own requests
+
+Security's review of stage 3 (#954, its F-W and C5): the release list names
+`/sw.js`, and the tripwire checks the bytes it fetches itself, but a server can
+answer the browser's own worker fetch (`Service-Worker: script`) with a
+different worker, which the browser installs and runs on every visit while the
+extension's check sees the release's bytes. The installed copy cannot be read.
+What can be seen is what that worker does.
+
+- **Measured (Chromium 149):** webRequest reports the library worker's own
+  requests with `tabId` -1 and the library origin as their initiator; the
+  browser's fetch of the worker script and its update checks are type
+  `script` with `Service-Worker: script` and `Sec-Fetch-Dest: serviceworker`
+  (visible to `onSendHeaders` with `extraHeaders`); the worker's own `fetch()`
+  calls are `xmlhttprequest` with neither; the extension's own fetches carry a
+  `chrome-extension://` initiator. A worker's request to another origin is not
+  reported at all: the extension has host permission for home.bento.page only.
+- **The allowlist.** A request from the library's worker must be a GET with no
+  query (not even a bare `?`), to a path some release in the list serves on
+  the library origin (the served files: a superset of the worker's precache,
+  so the list needs no new field), and the worker script only as the
+  browser's worker-script fetch. Anything else is a mismatch (rule
+  `worker-request`, class "tampered"), recorded as an event of its own and
+  announced like a page's (notification and report tab; no tab to badge),
+  once per kind of request per session. A request with no initiator is
+  recorded as `worker-request-unattributed`, class "unverified": it cannot be
+  tied to the worker or ruled out as it, so it is never allowed in silence.
+  Its request headers are held too (security's review of #983, measured: a
+  worker GET to a listed path carried a header of its own, `x-exfil`, to the
+  server with verdict ok). `Cookie` and `Referer` are forbidden header
+  NAMES whose VALUES a worker still chooses (security's second review of
+  #983, measured: `cookieStore.set` then a GET to a listed path sent the
+  worker's cookie, and `fetch(..., { referrer, referrerPolicy: 'unsafe-url' })`
+  sent the worker's Referer, both with verdict ok), and the honest worker's
+  requests carry neither (its precache fetches omit credentials, and the
+  library's `Referrer-Policy` is `no-referrer`), so either one on a worker
+  request is a finding. The one exception is measured too: the browser's own
+  update check of the worker script (a soft update after a navigation) names
+  the script's own URL as its Referer, a value no worker chooses, and that
+  value is allowed on that request only. A `Cookie` on a library navigation
+  is a mismatch on the page too (rule `request-cookie`; only its presence is
+  recorded, never its value), since a worker-set cookie rides every later
+  request. So
+  home.bento.page must set no cookie of its own, a CDN's included, and no host
+  under bento.page may set a `Domain=bento.page` cookie, which would ride every
+  home.bento.page navigation and make each visit loud (standard cookie
+  scoping, not measured here). A `Cookie` on a FRAMED library document is not
+  flagged. The other
+  forbidden names, `Sec-*` and `Proxy-*` are the browser's: their values are
+  its settings, or one of the few the fetch spec derives from the request's
+  mode and destination, which is the covert channel below. Every other header
+  must be one the honest worker's requests carry, with its value: `Accept: */*`,
+  `Service-Worker: script`, and `Accept-Language` and `User-Agent` equal to
+  what the library's latest document request sent (top-level or framed: a
+  framed library page registers the worker too) (measured: a worker can set
+  Accept and Accept-Language, not User-Agent). Headers not read, or no
+  navigation to hold them to, are findings. And the navigation preload header
+  must be the browser's `true`: a worker's `navigationPreload.setHeaderValue`
+  sends bytes on every later navigation (measured), so any other value is a
+  mismatch on the page, rule `preload-header`.
+  With no list held, nothing is judged (the visits are on record as
+  unchecked).
+- **What it does not do**, stated in both READMEs: it does not verify the
+  worker's bytes, and it sees only what the worker fetches. Without making any
+  request, a cloaked worker can change the text and attribute values of every
+  page it answers (same length, no new element; security measured one text
+  byte changed from the preload response, verdict ok): the CSP and
+  Cache-Control the tripwire reads are the navigation preload's, not the
+  worker's answer. A worker that keeps to the honest worker's requests can
+  still pass data out through which of them it, or the page, makes, and when,
+  and requests to other origins are unseen; seeing those needs host permissions beyond
+  home.bento.page, a store-listing change for the maintainer.
+- **The page's own requests** (security's third review of #983, M6). An
+  attribute value the worker changes can make the BROWSER fetch something:
+  measured (Chromium 149, no DevTools attached, 4 of 4 runs), a cloaked worker
+  answered the navigation from its preload with
+  `href="/manifest.webmanifest?s=…"` (and the viewport attribute shortened to
+  keep the size), let the manifest fetch through, and Chrome's own manifest
+  fetch carried the query to the server, verdict ok. The exact-path
+  `manifest-src` does not stop it: CSP source matching ignores the query.
+  webRequest does see that request, with the tab's id, type `other`, and the
+  library origin as initiator, but neither listener took it (documents only;
+  tabId -1 only). A third listener now takes every other request to the
+  library origin and judges a tab's non-document requests whose initiator is
+  the library origin (or absent: `page-request-unattributed`, class
+  "unverified") by the worker's rules: GET, no query, a path a release
+  serves, and no `Cookie` or `Referer` (the page is `no-referrer`, the
+  manifest fetch omits credentials). The rule is `page-request`, class
+  "tampered", announced on that tab. Its other headers are the browser's: a
+  page with no script of its own cannot set one. One measured exception: the
+  tripwire's own content script re-reads the tab's document URL from the HTTP
+  cache, which webRequest shows as a tab `xmlhttprequest`, so a request to
+  exactly the URL that tab's navigation asked for is not judged on its query
+  or path (without this, an honest visit to `/?from=link` was a loud
+  mismatch). The navigation record is read before anything is awaited
+  (webRequest's `documentUrl` is absent on these requests, measured), since
+  the tab may navigate on while the list is fetched. Two more measured
+  exceptions, both from an honest host's 404 page: Chrome's default
+  `/favicon.ico` fetch (a fixed path; with a query it is still a finding), and
+  a Referer that is the origin or the tab's own document URL (a 404 page has no
+  `no-referrer` policy), values no worker chooses. A request the worker answers itself never reaches webRequest,
+  and its bytes go only to the worker, whose own requests are held.
+
+Guards: rows `c5-honest-worker` (the build's worker, two visits and an update
+check: no finding), `sw-cloak`, `sw-cloak-launder`, `worker-query`,
+`worker-unlisted-path` and `worker-post` in
+`scripts/test-webext-tripwire-browser.mjs`, each with a mutant (the listener
+not registered, the worker-script check off, the query, path and method checks
+off, and the initiator and tab filters dropped, which flags the extension's own
+`/sw.js` read and a page's own requests); unit rows in
+`scripts/test-webext-tripwire.ts`, including an absent initiator and absent
+request headers. Added after security's review of #983: rows
+`worker-header`, `worker-header-held` and `preload-header`, each with a mutant
+(the header hold off, the held values off, the preload value not judged or not
+recorded), and unit rows that route requests through tripwire.js's
+`workerRequestOf` (an absent initiator must come out as
+`worker-request-unattributed`; dropping it is a red mutant). Added after
+security's second review: rows `worker-cookie` and `worker-referer` (the
+cloaked worker's cookie and Referer reach the server; each is a worker-request
+finding, and the cookie also a `request-cookie` mismatch on the next visit)
+and `c5-honest-soft-update` (the honest worker's soft update: no finding),
+each with a mutant (Cookie and Referer back among the browser's names; the
+navigation's cookie not recorded); the browser's update-check Referer not allowed).
+The header set was measured over HTTPS and HTTP/2 too (`TW_H2=1`, a
+throwaway certificate trusted by its SPKI hash; a CI step re-runs the C5 rows
+that way): on the wire Chromium adds `priority` (and `cache-control` and
+`pragma` on some requests), but webRequest with `extraHeaders` does not show
+them, so the extension sees the same names as over HTTP/1.1 and the honest
+worker raises no finding. HTTP/3 was not measured.
+Added after security's third review: rows `page-manifest-query` (the
+rewritten manifest href: a loud `page-request` mismatch), `c5-honest-manifest`
+(two honest visits; the browser's own manifest fetch reaches the server and
+webRequest shows it as a tab request; no finding) and `c5-honest-own-url` (an
+honest visit to `/?from=link`; webRequest shows the content script's re-read;
+no finding), each with a mutant (the listener not registered, the query check
+off, tab requests never routed; manifests held to document paths; the own-URL
+exemption off); `unlisted-404` now also guards the favicon and own-Referer
+exceptions (its mutant drops both: a loud tab on an honest 404); and unit rows for `pageRequestOf` and `pageRequestFailures`
+with an absent initiator, absent headers and an absent navigation record.
+
+**Navigations a library page starts** (security's fourth review of #983, M7).
+Holding the page's fetches left its navigations. A page the worker rewrites can
+make the browser navigate with no request of the page's own and no script:
+measured (Chromium 149), the worker turned the CSP `<meta>` into
+`http-equiv="refresh" content="0;url=/?s=…"` (two attribute values, padded to
+the same length) and a 469-character URL reached the server in the navigation
+preload, verdict ok, no tab; a `Refresh` header the worker added to its answer
+and the worker's own `WindowClient.navigate()` did the same. webRequest shows
+each as a `main_frame` request whose initiator is the library origin, as it
+does the honest Reload button's `location.reload()`; typed, reload, back and
+forward navigations carry no initiator (measured), and the honest library has
+no same-origin links and its worker navigates no client. So a `main_frame` or
+`sub_frame` navigation to the library origin whose initiator IS the library
+origin is held to the page-request URL rules: GET, no query, a path a release
+serves (rule `navigation`, class "tampered", announced on that tab). The one
+exception is a navigation to exactly the URL that tab or frame is on now,
+which is the last library navigation webRequest showed for it (any
+initiator), compared whole, never by a cut prefix; a URL over 8192 characters
+is not remembered, so a reload of it is judged. Navigations with no initiator,
+another site's, or an opaque one are not judged on their URL. Measured, in
+headless and headed Chromium 149: back and forward to a library page made a
+request every time. A back that restored a page from the back/forward cache
+with no request would leave the record stale, and pressing Reload there would
+be a loud finding, never a silent pass.
+
+An opaque-origin library page (a worker-added `sandbox` CSP) is held by the
+page judge's "could not tell" rules (`bytes-unread`, `cache-unread`,
+`workers-unread`; security measured it loud), not by `page-request` or
+`navigation`, which ignore an initiator of `"null"`. Chrome made no manifest
+fetch from such a page; no later change should rely on the request rules for
+this case.
+
+Guards, added after security's fourth review: rows `nav-meta-refresh`,
+`nav-refresh-header` and `nav-client-navigate` (each with a positive control
+that the query reached the server in the navigation, and a loud `navigation`
+mismatch from the URL the tab was on) and `c5-honest-reload` (honest visits to
+`/?from=link` and `/`, each reloaded by the library's own Reload button, whose
+navigations webRequest shows with the library origin as initiator: no
+finding), each with a mutant (the navigation hook not called, the query check
+off, library-initiated navigations never routed, the reload exemption off);
+and unit rows for `navigationOf` and `navigationFailures`, with an absent
+initiator, method, URL and record, and a URL longer than the record cut.
+
+**Navigations that arrive by a redirect; the tripwire's storage keys** (security's
+fifth review of #983, M8 and M9). A worker can send a typed navigation, which
+carries no initiator and so is not judged as one the page started, to a URL of
+its choosing: it answers with `Response.redirect("/?s=…")`. Measured (Chromium
+149): the browser follows it, the redirected leg keeps the absent initiator, the
+navigation preload carries the query to the server, and webRequest shows only an
+aborted first leg (no `onBeforeRedirect`). The document that lands knows: its
+navigation entry's `redirectCount` is 1 (0 on an honest typed visit). The
+content script reads it in its isolated world (the page cannot change it) and
+sends it in both reports, and a library document whose count is above 0 is held
+to the `navigation` rules on the URL it landed on: GET, no query, a path a
+release serves, and never excused as a reload of where the tab was. A server
+redirect to a served path with no query stays quiet (measured: a 301 from
+`/index.html` to `/`). Two cases stay open and are stated in the README: a
+redirected navigation that commits no document (the worker answers the second
+leg with a 204 or a network error page; measured, the query reached the server
+with no finding), and a hop through another origin (`redirectCount` then reads
+0, and the bytes reach that origin first). Catching the first from webRequest
+alone would also flag a site that opens the library and navigates it away twice
+in quick succession, so it waits for a ruling rather than shipping a warning any
+site can trigger.
+
+The record of the URL a tab is on, which the Reload exception reads, shared its
+storage prefix (`twh:`) with the navigation-headers record: the headers listener
+overwrote it and the full report removed it, so once the extension's own worker
+had stopped (Chrome stops an idle one after about 30 seconds) an honest Reload
+of `/?from=link` was a loud finding. It now has its own prefix, and so does the
+page-request marker, which had shared `twp:` with the pending reports. Every
+prefix is exported and a unit row checks that none is a prefix of another. The
+page-request own-URL test now compares whole URLs, as the navigation test does
+(nit n4).
+
+Guards: rows `nav-sw-redirect`, `nav-sw-redirect-net` and
+`nav-sw-redirect-bounce` (the redirect, with the second leg answered from the
+preload, left to the network, and bounced back to `/` by a meta refresh; each
+with a positive control that the query reached the server with no initiator
+and the page counted the redirect), `c5-honest-server-redirect` (a 301 to `/`,
+counted and quiet), `c5-reload-after-stop` (an honest `/?from=link`, the
+extension's worker stopped through the DevTools protocol, then the Reload
+button: quiet, with a control that the worker came back with empty memory and
+the session held the record), and `nav-sub-frame` (a frame the page adds,
+navigated to `/?s=…`: a `sub_frame` finding; nit n5). Each has a mutant.
+
+**Every target of a redirect chain** (security's sixth review of #983, M10).
+Judging the URL a redirected document landed on left every hop before it: a
+worker answered a typed `/` with `Response.redirect("/?s=…")`, then answered that
+leg with a redirect straight back to `/`. Measured (Chromium 149): the server
+received the query in the navigation preload, webRequest showed that leg as a
+`main_frame` request with no initiator, and the page landed on `/` with
+`redirectCount` 2 and a clean verdict. The tripwire now records every library
+`main_frame` leg per tab and frame (bounded, in memory and in the session record
+so it survives the extension's worker stopping), and a document that reports N
+redirects has its last N legs inside its own navigation window judged by the
+`navigation` rules: every redirect target, never the first leg, which the person
+chose. A typed `/index.html?from=link` that the server sends to `/` stays quiet
+(its only target is `/`). A leg the worker answered itself never reached the
+network and carried nothing to the server.
+
+The redirect that commits no document is ruled (same review): accepted for
+launch 1. The worker answers the redirected leg with a 204, or with
+`Response.error()` (a network error page); the bytes reach the server with no
+finding, but every use visibly breaks the navigation, since the library does not
+open, so it is not a silent channel. The `home/web` and extension READMEs name it.
+
+Guards: rows `nav-sw-redirect-chain` and `nav-sw-redirect-chain-net` (the chain,
+the second redirect immediate or after the preload; each with a positive control
+that the query reached the server and that the page landed on `/` with
+`redirectCount` 2), `nav-sw-redirect-chain-stop` (the extension's worker stopped
+mid-chain: the middle leg is read from the session record), and a typed
+`/index.html?from=link` added to `c5-honest-server-redirect` (quiet). Mutants:
+only the final URL judged, only a redirect count of 1 taken, legs not recorded,
+legs never read from the session, and the first leg judged as a target; each
+turns its row red. Unit rows cover `redirectTargetsOf` with an absent
+`timeOrigin`, a leg from an earlier visit, a landing leg webRequest had not yet
+shown, and a leg served twice.
+
+## 2026-11-29 — The tripwire's redirect legs: a whole chain, a missing leg is loud, and legs after landing are not targets
+
+Security's check of #1012 found two ways to push the leg that carried bytes out
+of "the last N legs", both measured silent (the server got `/?s=…`, no
+finding):
+
+- A chain longer than the list. The worker redirects out to `/?s=…`, back to
+  `/`, then `/` to `/` sixteen more times (`redirectCount` 18, under Chromium's
+  limit of 20). The list held 16 legs, so the `/?s=` leg was evicted. Now the
+  list holds 24 (a chain has at most 21 legs), and a document that counts more
+  redirects than there are legs in its window is a finding of its own ("more
+  redirects than legs seen", tampered), never judged on what is left. Measured
+  honest: a server 301 `/index.html` to `/`, repeated (the second time it may
+  come from the browser's cache), stays quiet.
+- A clean leg appended after landing. The same chain, then the worker calls
+  `WindowClient.navigate('/')` the moment the landed client exists; that leg
+  was recorded before the legs were read, so the last two legs were both `/`.
+  Each leg now records whether the library origin started it. Such a
+  navigation carries the library initiator (measured in #983, M7) and is
+  judged by the navigation rule on its own, so library-initiated legs at the
+  END of the list are not this document's redirect targets. A library-initiated
+  leg inside the chain stays a target. Bounding the legs by the document's own
+  commit time (`responseStart`) was the other option, not taken: it compares
+  webRequest's clock with the page's.
+
+Rows: `nav-sw-redirect-cap`, `nav-sw-redirect-pad`, and
+`nav-sw-redirect-chain-landing-stop` (the landing leg held while the
+extension's worker is stopped, so the leg list is read from the session
+record). Mutants: the list held to 16 again; that and the missing-legs rule
+off together; trailing library-initiated legs kept as targets; the leg list's
+session read removed. Each turns its row red. The `oversized` row now polls
+the report page instead of a fixed 500 ms sleep (a red that could only be
+false).
+
+## 2026-11-29 — The tripwire's missing-legs count is taken over the chain, not the padding
+
+Security's second check of #1012 (M13): the longest chain that still lands (19
+redirects; 20 is `ERR_TOO_MANY_REDIRECTS` and commits no document), then a
+burst of `WindowClient.navigate('/')` calls at the landed client. The trailing
+library-initiated legs are not targets, but they still evicted the chain from
+the 24-leg list, and the missing-legs check counted them, so it never fired
+(silent 3 of 3). The count is now taken over the legs left once the trailing
+library-initiated ones are dropped. A consequence, accepted: a redirected
+navigation that the library page itself started is loud too, since its legs
+cannot be told from padding; the honest library starts only `location.reload()`
+of the URL it is on, which no honest server redirects. Row
+`nav-sw-redirect-pad-evict` retries the visit until a burst has evicted the
+`/?s=` leg (the burst races the extension's read; positive controls show the
+leg left the list and the query reached the server), and its mutant (count over
+the whole window) turns it red.
+
+## 2026-11-29 — The tripwire guards the eviction of a redirect leg, not a count of legs
+
+Security's third check of #1012 (F1), a false alarm for an honest user,
+measured: the library is on `/index.html`, the host then starts to 301
+`/index.html` to `/` (a deploy turning on pretty URLs), and the person presses
+the library's Reload button more than a second later. Both legs of that chain
+are library-initiated, so the missing-legs count of the entry above was 0
+against 1 redirect, and the page drew a loud "tampered" finding. No count over
+library-initiated legs can tell a chain the library started from padding after
+a landing. What M11 and M13 need is EVICTION: the leg that carried the bytes
+pushed out of the bounded list. So the list now keeps an eviction marker at its
+head (when the newest leg it pushed out was sent), and a document is loud ("a
+redirect leg evicted unjudged") only when that marker falls in its own
+navigation window. A leg missing for any other reason was answered by the
+worker itself and reached no server. This supersedes the count in the entry
+above. Row `c5-honest-reload-301` (quiet, with the Reload more than a second
+after the visit); mutants: the marker never written (red on
+`nav-sw-redirect-pad-evict`) and the chain count restored (red on the honest
+row).
+
+## 2026-11-29 — bento/id directory: every call to the incident lever's day index is bounded
+
+Each call the directory makes to the lever's day index (`ObIndex`) now fails
+after `OB_TIMEOUT_MS` (the mailer's 30 seconds), below the roster's hold.
+A deletion run whose index call never settles therefore ends while its
+stored hold still stands, and the deletion finishes as any run that ends
+part way does: once the hold lapses, the next request or alarm carries it
+out. Before, such a call held the run, and with it every change to the
+account, open for as long as it hung. An enrolment or a change asked at
+bento/home's request whose index write times out fails, as a failed write
+always has (over-include, never under-include).
+
+Security's option-G rows now include the deletion's void: a deletion a
+stolen member key stages is stopped by the owner's link, wrong tokens never
+burn that link, and no deletion record is signed at request or served
+unless the deletion is carried out.
+
+Guards: `scripts/test-directory-deletion.ts` (the never-settling call) and
+`scripts/test-directory-g-rows.ts` (R1-adel, R1-burn-adel, R-cs-adel), each
+with mutants.
+
+## 2026-11-29 — bento/home in a browser: the bar shows when an open holds the person's bento/id, and takes it back
+
+Follow-up to the identity port. Once a person chooses "Use here", nothing in
+the library said afterwards whether that open had their identity: the dialog
+was gone, and the document can paint anything it likes.
+
+- **A sign in the library's own chrome** ("Your bento/id here: <address>"), a
+  strip of its own under the bar (never in the bar, whose file name the
+  sender chooses; the address wraps and is always whole), shown exactly while
+  the open holds the consent: never before it, never after "Not here", gone
+  when the open closes. The document cannot draw it or hide it.
+- **The library, not the document, decides when it is true.** When this
+  browser stops holding the account the consent named (a sign-out, or another
+  account, in any tab), the open's identity ends for good and the sign goes
+  at once, with no call from the document. The same account signing in again
+  does not bring it back: the person signed out.
+- **"Stop using it" withdraws the identity for the rest of that open:**
+  `whoami` answers null, `sign` is declined and `resolve` answers null, and
+  nothing asks again until the file is opened again (consent stays per open).
+  A signature still being made when it is pressed is not handed out. Stop is
+  per open, like consent: another tab's open of the file keeps its own.
+## 2026-11-29 — slides People panel: the ✓ comes from the identity proven in presence
+
+The People panel no longer looks up a collaborator by the room member key in
+their presence. It asks the session (`resolvePeer`), which asks the host's
+agent only about a bento/id identity that actor proved in this session
+(2026-11-28 entry above, A4), and answers 'unproven' otherwise.
+
+- **The name is the address (security ruling A5).** A verified row shows the
+  answer's `email`, the address in normal form from the verified roster chain.
+  The answer's `name` is never shown: under option G no signed statement
+  carries a display name, and a device label is chosen by whatever page asked.
+- **A ✓ is not membership.** The owner's ✕ remove control still comes from
+  the member key and its own proof (`keyProven`); a proven identity with a
+  claimed member key keeps the "?". The role in a row is the peer's own claim
+  in presence: where an identity agent is present, a role whose member key is
+  not proven reads "Editor (unconfirmed)", "Viewer (unconfirmed)" and so on,
+  for every viewer, so no ✓ stands beside a role nobody proved. With no agent
+  the row is unchanged. A reader's ✓ is shown like anyone's, and resolve is
+  never gated on role (maintainer, 2026-11-29).
+- **Our own identity, once per open.** The editor calls
+  `useIdentity(agent)` once per document, only while the deck is live, so the
+  host's whoami consent is never asked for a deck nobody else can see; Stop
+  sharing withdraws it. No agent, or the `bento-people-vouch` kill switch, and
+  nothing is asked or sent, as before.
+- **No peer is checked before our own consent.** The host resolves peers only
+  after whoami has answered an identity in this open (ruling R3); before that
+  every answer is null. So until then the panel asks nothing, and a peer who
+  proved an identity reads "couldn't check" with "you haven't chosen to use
+  your own identity in this file", never "not verified", which a null would
+  otherwise read as. Nothing is asked while a whoami prompt is pending, so no
+  answer waits behind it and no wait is cached as a failure.
+- **Answers per open.** Kept for one session, document and agent, and all
+  forgotten when a peer shows an identity or proof not seen before in this
+  open: the host's resolver judges each device against the longest chain it
+  holds (A3), so a second device arriving can change the first's answer.
+- **One recheck.** The session marks an actor unproven while it verifies each
+  beat, and the panel is rebuilt inside that window by the same beat's
+  member-key verdict; the identity verdict that follows changes nothing the
+  session reports, so nothing rebuilds the panel again. Measured: the last
+  peer to beat read "not verified" in 11 of 12 samples. A row that was showing
+  a proven identity now keeps its state for 250 ms, timed from when the
+  session first stopped reporting that identity (every beat rebuilds the
+  panel, so a timer per rebuild would never run out), and is checked once more
+  at that deadline; still unproven then, it says so. A row that never proved
+  anything is unproven at once. This is a workaround: it goes once the kernel
+  reports the identity verdict itself.
+- Guarded by `scripts/test-slides-people-tiers.ts` (the address and
+  'unproven' rows, with mutants) and `scripts/test-slides-people-tiers-browser.mjs`
+  (peers carrying real identity possession proofs: unproven, fork, reader,
+  label, membership, whoami once, the recheck, each with a mutant).
+
+## 2026-11-30 — bento/talk: a messenger whose file is the conversation (first slice, unreleased)
+
+`talk/` is a new app zone. Nothing is released; these are the choices its first
+slice bakes in, written down so the next change does not contradict them.
+
+- **One file is one talk.** A talk is a set of channels with one membership,
+  and the same format serves a workspace, a community and two people. Format
+  `bento/talk`, version 1, shell `Bento_Talk.bento.html`, appId `bento-talk`,
+  release path `releases/talk/`. Not registered in `scripts/apps.mjs`: there is
+  no release.
+- **The file is the record; the relay is delivery.** Messages are written to
+  the document first. The relay's log is transport and catch-up (it expires
+  with the room), never the archive. A recovery snapshot holds what arrived
+  since the last save where the browser cannot rewrite the file itself.
+- **The sync shape is `shape('channels', 'messages', 'text')`**, bound once in
+  `talk/src/sync/crdt.ts` and frozen from the first shared file. A message is a
+  child node, so two people posting at once both land in one order on every
+  replica, by position key and never by clock; `at` is the sender's clock and
+  is only shown. The kernel engine, session and transport are used unchanged.
+- **Reactions are a doc-level map, one key per (message, emoji, person)**
+  (`reacts`, in `DOC_MAPS`), not a field of the message. As a message field
+  they are one last-writer-wins value and two concurrent reactions lose one;
+  `scripts/test-talk-sync.ts` carries that as a mutant.
+- **A message is plain text and is never parsed as markup.** `md.ts` turns text
+  into a data tree; the view builds nodes with `textContent`. Links are offered
+  for http, https and mailto only. Nothing is fetched to render a message: no
+  link previews, no remote images or avatars.
+- **Viewer state never enters the file**: read marks, the open channel, drafts
+  and the display name are browser storage keyed by `docId`.
+- **A talk goes live only when its holder starts a live session.** The kernel
+  mints credentials at creation with `on: true`, and a saved file carrying them
+  joins the relay on its next open. For a messenger that would mean a talk
+  nobody shared dialling out when its saved file is reopened, so a talk that
+  has never been live is written with `on: false`; *Start live session* arms
+  it, and from then on every copy joins on open. *Stop sharing* disarms this
+  copy. This is narrower than slides, where saving is itself the opt-in.
+- **No undo stack.** Edit and delete are the explicit undo each message has; a
+  ⌘Z that unsent a message others had read would be worse than none.
+- **`by` is a claim.** The relay checks that a frame came from a member key;
+  the engine applies any writer's op, so a writer can edit or delete any
+  message through the document. The UI offers edit and delete on one's own
+  messages only, which is a courtesy and is documented as one. A talk is for
+  people who would hand each other an editable file until the engine can be
+  given a verified author.
+- **Not in this slice, and said so in `talk/README.md`:** the `bento/enc`
+  password gate (an encrypted talk is refused, never opened as a new one),
+  i18n catalogs (every string already goes through `t()`), private channels,
+  calls, attachments, delivery while closed.
+- **Checks.** The talk rigs are in `.github/actions/validate-talk` (model,
+  message text, the messenger on the sync engine) and `.github/checks/ci-talk.yml`
+  (the headless load, fast tier; the full browser rig, which also runs two
+  browser contexts through `server/sync-worker`'s `Room` over routed sockets).
+  `talk` joins the app lists the check plans from; GitHub's workflow file is
+  unchanged.
+## 2026-11-30 · An identity verdict in presence is recorded in one step
+
+The session used to mark a peer's bento/id identity unproven the moment each
+beat arrived, for as long as that beat took to verify. A member-key verdict
+landing inside that window rebuilt an app's People panel with the identity
+missing, and the identity verdict that followed changed nothing the session
+reports, so no peers event corrected it (slides keeps a 250 ms recheck for
+exactly this; that recheck can go once this ships).
+
+- **While a beat is verified, readers see the previous beat's verdict.** The
+  new verdict (proven or not, and the key and proof hash it names) is written
+  in one step when the beat is judged. A beat that fails ends the earlier
+  verdict when it is judged, as before.
+- **A beat's key is never readable before it is proven.** A beat naming another
+  key leaves the earlier key's verdict in place until it is judged; the new key
+  reads unproven until then.
+- **Nothing changes without an identity agent.** A frame carrying no identity
+  fields is still judged at once, on the same path as before; only frames that
+  carry identity fields (sent only by a copy whose agent answered whoami) take
+  the changed path. Member-key proofs (`keyProven`) are untouched.
+- Guarded by `scripts/test-sync-keyproof.ts` ("[verdict]" rows, including an
+  app reading `peerIdentity` on every peers event) and its mutants.
+
+## 2026-11-30 — bento/form: one format, two copies, and a response that is a sealed envelope
+
+A first slice of bento/form (forms and surveys) lands in `form/`. Unreleased.
+
+- **One format, two copies.** `bento/form` is one document format. The owner
+  file holds the questions, the collection key pair and every response
+  gathered; it boots into the builder. The form copy (`copy: 'form'`) is the
+  same document without the private key, the responses and, unless the quiz
+  gives instant feedback, the answer key; it boots into fill mode and has no
+  path to the builder, because the private key is not in it. `respondentCopy()`
+  in `form/src/model.ts` is the only place that copy is made.
+- **A response is not a document.** Submitting seals the answers to the form's
+  own public key in the respondent's browser: an ephemeral ECDH P-256 key,
+  HKDF-SHA-256 (info `bento/form/seal/v1`), AES-GCM-256, with the form's docId
+  and revision as additional data, padded to a size bucket. Only a holder of
+  the owner file can open it. The key is per form, never an account key, so
+  forms stay unlinkable to each other and need no identity. `v: 1` of the
+  envelope is frozen by a known-answer vector in `scripts/test-form-seal.ts`.
+- **Answers are keyed by item id and option id, never by label**, so a rename,
+  a reorder or a translation cannot corrupt what was collected. Each response
+  records the revision of the question set it answered.
+- **No network code in this slice.** A response travels as a `.bento-response`
+  file or a pasteable code, by whatever channel the sender picks, and the owner
+  file imports it. Collecting online needs a write-only drop on the relay: a
+  relay room replays everything to every socket that can reach it, so a room
+  cannot be the box. That is a kernel-zone change of its own, later.
+- **A quiz says where its key is.** With instant feedback the answer key
+  travels in the form copy (practice); without it the form copy carries no key
+  and only the owner file grades.
+- Guarded by `scripts/test-form-{model,logic,seal,results}.ts` and
+  `scripts/test-form-browser.mjs` (the built shell from `file://`: no request
+  of any kind, the form copy is fill mode only and holds no private key, a
+  response is imported once, refused as a duplicate, and rejected when sealed
+  for another form).
+
+## 2026-11-30 · The People panel's identity recheck is removed
+
+The session now keeps a peer's previous identity verdict while it verifies the
+next beat (entry above), so the slides People panel no longer needs the 250 ms
+recheck it kept for a row that had shown a proven identity ("One recheck",
+2026-11-30). A row reads what the session reports when it is built: a peer
+whose identity is no longer proven reads "not verified" at once, and a peer
+who keeps proving never reads it in between.
+
+- Guarded by `scripts/test-slides-people-tiers-browser.mjs`: the last peer to
+  beat keeps its ✓ across re-beats (red when the session's transient unproven
+  is put back), and a peer whose later beats stop proving reads "not verified"
+  within 300 ms while every peer beats every 100 ms (red when the row keeps its
+  cached answer).
+
+## 2026-11-30 — The tripwire checks the bento/id sign-in host, against a list of its own
+
+The bento/home extension's tripwire now watches `https://signin.id.bento.page`
+too, the page that holds the person's passkey ceremony.
+
+- **A separate signed list, not an entry in bento/home's.** The sign-in host
+  deploys on its own credentials and cadence, so a bento/home release cannot
+  honestly describe it. Its list is `bento/id-signin/served` (same envelope,
+  release key, serial, KEEP, withdrawn and grace rules) at
+  `https://bento.page/releases/id-signin/served.json`. Neither type is
+  accepted in place of the other, the extension picks the list by the page's
+  origin, and each list may describe only its own roles (`signin` for this
+  one, `library`/`frame` for bento/home's).
+- **The list is written from the worker's own map.** `server/signin/src/worker.js`
+  FILES is the whole site and HEADERS the one header set, so the writer
+  (`scripts/lib/signin-served.mjs`) imports both instead of reading a
+  `_headers` file. No worker, ever: the host sends `worker-src 'none'`, a
+  sign-in release that lists one is malformed, and any worker registered on
+  the origin is a mismatch.
+- **Its loaded files are checked, not only its `<script>` elements.** Nearly
+  all of the host's code is in modules its pages import, which no `<script>`
+  names. On the sign-in host only, the observer records what the page fetched
+  from its own origin (resource timing, through an observer started before any
+  page script) and reads each back from the HTTP cache; every one must be a
+  file the release serves, byte for byte, with no query. A file whose bytes
+  could not be read is `loaded-unread` (unverified, never a pass).
+  bento/home's pages read nothing more than before.
+- **Release order:** sign and publish the list (`scripts/sign-signin-served.mjs`,
+  `--held` the published one, or `--first`) BEFORE the host is deployed, as
+  for bento/home.
+
+Not covered: a file fetched after the page's report (a later dynamic import),
+and the worker, page-request and navigation rules, which are about
+bento/home's own worker (the sign-in host has none).
+
+Guards: `scripts/test-webext-tripwire.ts` (the writer against the honest
+worker's answers, the type and role separation, the judge's sign-in rules,
+the signer) and `scripts/test-webext-tripwire-browser.mjs` rows
+`signin-honest`, `signin-module-byte` and `signin-home-list`, with mutants in
+`scripts/test-webext-tripwire-mutants.mjs`.
+## 2026-11-30 · bento/talk: a password, and what a sealed talk's `serialize()` returns
+
+Provisional (recommended). bento/talk now carries the `bento/enc` envelope
+(PLATFORM §4) the way spaces does: a gate on open that publishes
+`window.bento = { format: 'bento/talk', locked: true }`, the password held by
+the kernel (`setEncryptionPassword`) so every write stays encrypted, and
+set / change / remove in the About dialog.
+
+- **The gate has two exits: the document the password opens, or the closed
+  tab.** A wrong password asks again, and so does an envelope no password opens
+  (damaged, or sealed some other way). Neither ever becomes the starter talk,
+  and neither does an envelope whose plaintext is not a readable talk.
+- **`window.bento.serialize()` throws on a sealed talk.** It is the plain path
+  (`serializeFile`), and spaces' `serialize()` returns plaintext shell bytes
+  even when a password is set. talk does not copy that: a script that asks for
+  "the file" and gets the conversation unencrypted, inside bytes that look like
+  a save, has been handed a leak quietly. `serializeAuto()` (spaces' name for
+  it) is the encryption-aware path and is what ⌘S writes; `sealed` says which
+  case a script is in. An unprotected talk's `serialize()` is unchanged.
+- **Copies inherit the password.** Every *Save a … copy* goes through
+  `serializeAuto`, including the invite, view-only, reading and fresh copies.
+  The recipient needs the password as well as the file.
+- **No plaintext in the browser while sealed.** The recovery snapshot is not
+  written; this docId's snapshot is deleted when a password is set and whenever
+  a sealed talk boots; recovery is never offered. The app guards each site
+  itself (`isBodySealed`) rather than leaning on the store's backstop.
+- **Setting or removing a password does not save by itself.** It marks the talk
+  unsaved and says so, as spaces does; the file on disk changes on the next
+  save.
+- **The tab title is neutral while sealed**, matching the saved file's own
+  title and file name.
+- Guarded by `scripts/test-talk-browser.mjs` §9 and the garbage-envelope row in
+  §7, with the mutant named in its header.
+
+## 2026-11-30 · bento/talk: replies stay in the channel, and a mention is a claimed author id
+
+Both provisional (recommended); bento/talk is unreleased.
+
+- **Replies stay in the channel.** A thread is not a place messages move to.
+  A reply is an ordinary message of its channel, drawn there with a quote of
+  its parent, and the thread pane is a second view of the same messages: the
+  root and every message whose `re` chain reaches it. A reader who never opens
+  a thread misses nothing, and a talk exported or read by a tool has one order.
+- **No thread object in the format.** A thread is computed from `re`
+  (`threadRoots` in `talk/src/model.ts`), so the frozen sync shape is untouched
+  and there is no second container to merge. `re` is a peer's text: the walk
+  ends at a parent that is not in the channel (the message that named it is a
+  root) and at a cycle (its root is the member first in the channel, the same
+  on every replica).
+- **`mentions` holds claimed author ids.** An optional, additive
+  `mentions: string[]` on a message carries the `by` ids picked from the `@`
+  list; the text keeps a plain `@Name`. Ids and not names, because a name is
+  not unique and changes; a plain name in the text, because the message must
+  read the same in a build, an export or a tool that knows nothing of the
+  field. Like `by`, a mention is whatever the sending copy says: it decides
+  how a message and a badge are drawn and must never grant anything.
+- **Which thread is open, and what mentions me, are the reader's.** Neither is
+  written into the document; the mention badge is derived from the reader's
+  own author id and read mark.
+- **People here now are named through presence.** To offer someone who has
+  joined and not written yet, a copy puts the author id it writes under in
+  the presence field for a selection (`sel`), which a talk has no other use
+  for. It is a claim, shown only as a name to pick. A dedicated presence field
+  would say this more plainly and needs a kernel change.
+
+## 2026-11-30 — bento/talk: translations (provisional, recommended; unreleased)
+
+bento/talk gets its catalogs before its first release, as the first slice said
+it would. What is settled here, so the next change to `talk/` does not have to
+re-decide it:
+
+- **The language set is bento/type's, and it is derived, never restated.**
+  `LOCALES` in `scripts/build-talk-i18n.mjs` is the list. The About picker is
+  built from the generated `PACKED_LOCALES` (a packed language with no label is
+  a type error), and the browser rig reads the same table for both the
+  languages and the words it expects. No rig, facade or document holds a
+  second copy.
+- **The build script refuses what its siblings skip.** A catalog file missing
+  from `LOCALES`, a `LOCALES` entry with no file, a missing key, a dead key, a
+  changed `{placeholder}` and a `t()` call whose key is not a string literal
+  are all errors, in every mode; `--check` adds a stale `packed.ts`. Keys are
+  swept with the TypeScript parser talk already installs, so a comment that
+  mentions `t()` is not a call.
+- **`pt` is Brazilian in wording**, following bento/slides (see 2026-08-29,
+  the open question on `pt`); `pt-BR` and `pt-PT` both map to it.
+- **A translation reused from another app is reused only in the same sense.**
+  The relay refusals, Save, Cancel, Done, Theme, Dark and the like are
+  bento/slides' wording verbatim. Where the identical English key means
+  something else there, talk says its own thing: slides' "Light" is a font
+  weight, its "New" is "create", its "Edit" is a menu name.
+- **Changing language repaints in place.** `View.relabel()` re-says what is
+  set once (the ⋯ tip and its rows, banners, the reply bar, message rows);
+  banner words are passed as functions for that reason. `window.bento.i18n
+  .setLocale` repaints too, so the pseudo-locale audit exercises the same path
+  as the picker.
+- **Not translated, deliberately or for now:** what people wrote; the starter
+  talk's own messages; the name "Guest" a message is written under when its
+  author set none (it is document content; the People list shows a translated
+  "Guest"); dates and clock times (the browser's locale); and the load
+  refusals `parseDoc` words in `model.ts`, which node rigs import without the
+  i18n runtime.
+- The catalogs are machine-drafted and unreviewed by native speakers.
+
+## 2026-11-30 — bento/talk: files in messages (provisional, recommended; unreleased)
+
+- **Bytes live in the document's asset pool, never in a message.** A message's
+  optional `files` holds `{ key, name, mime, size }`; `key` is the content's
+  hash, so the same file sent twice is stored once, and the pool merges per
+  key, so two people attaching at once both keep theirs. A key already taken
+  by different bytes gets a variant (`key~1`): a pool that trusts a wrong key
+  does not fail, it shows somebody else's file.
+- **Large files use the kernel's blob offload, unchanged.** Over 64 KB, or past
+  256 KB of small files in total, the session uploads an encrypted blob and
+  syncs a reference. A file is at most 7 MB, so it always fits one relay blob;
+  the pool is at most 32 MB, because every save and every synced change handles
+  the whole document. Both limits are checked by the copy that attaches and
+  bound nothing a peer writes.
+- **What a file is comes from its bytes.** Only png, jpeg, gif, webp and avif
+  by their first bytes are drawn, in an `<img>` from a `blob:` URL typed by what
+  was found. The pool stores every file as `application/octet-stream`. SVG is
+  never drawn: it is a document that can carry script and reach the network.
+- **A bento document is download-only.** A frame or a `blob:` URL of it would
+  run as the talk's own origin, with its keys, its storage and, on `file://`,
+  other local files' storage. The card's app and title are read from the bytes
+  as text. Opening it in place is a host's job, where the host decides the
+  frame and its origin; it is not added here without one.
+- **Nothing is fetched on a message's say-so.** A pool value that is not a
+  base64 `data:` URI is not a file. The only bytes a copy collects are the
+  talk's own encrypted blobs, from its own relay.
+- **Known limits.** A large file does not cross between two tabs of a talk that
+  is not live (the tab channel carries no large asset). If someone attaches a
+  file while someone else deletes the last message holding the same bytes, the
+  new message can be left naming bytes nobody holds; it says so. If the message
+  is deleted while its upload is still running, the blob reference can be
+  published after the delete, and copies then keep bytes no message names.
+- **The test harness serves the worker's real blob route.**
+  `scripts/lib/relay-route.mjs` gains `attachBlobs`: the worker's own `fetch`,
+  asking the same Room, over an in-memory bucket in place of R2.
+
+## 2026-11-30 — bento/draw: a connector's path is derived, and the routing rules are part of the format
+
+**Context.** bento/draw (`draw/`, unreleased) is the diagram and whiteboard
+app: a drawing is a list of pages, each an unbounded canvas holding one array
+of items. Three choices in its first slice are ones another app or a later
+agent could contradict, so they are written down here.
+
+- **A connector stores its ends, never its path.** An edge holds `from`, `to`,
+  a routing style and optional waypoints; `draw/src/router.ts` derives the
+  line. Slides stores an anchored connector's computed geometry and re-derives
+  the two endpoints; draw stores none of it. Moving a shape with fifty edges
+  is one edit, and two people moving two shapes can never conflict over a
+  line between them.
+- **So the routing rules are format, and they are versioned.** A better router
+  would redraw files already on disk differently, which breaks "a document
+  renders identically for every viewer" (PLATFORM §8) across versions. The
+  drawing records `router: 1`. A released rule set is frozen; a new one is a
+  new number and the old ones stay in the shell. A file whose `router` is
+  newer than the build opens read-only, like a newer `version`.
+  `scripts/test-draw-router.ts` pins determinism.
+- **A label is plain text.** `text` is never HTML and is never parsed as HTML;
+  it is drawn as escaped SVG text, with formatting per item. Every string from
+  a drawing reaches the page through `draw/src/svg.ts`, which escapes text and
+  validates colours and numbers; `scripts/test-draw-svg.ts` and the editor
+  browser rig hold it to that with hostile input. Per-range formatting, when
+  it comes, is marks over character ranges (the bento/type model), not markup.
+- **Selection reads the model, not the DOM.** Only items the camera can see
+  are mounted, so hit testing, the marquee and snapping go through a spatial
+  index in page coordinates. That is why draw does not use the DOM-measuring
+  selection libraries the slides editor uses: a marquee has to select shapes
+  that have no node.
+- **A frame's contents are computed, not stored.** A shape belongs to a frame
+  when its centre is inside it. A stored parent would make dragging a shape
+  out of a frame a move between two lists, which a merge expresses as delete
+  plus insert and which loses a concurrent edit to the moved shape.
+- **Not wired in this slice:** live collaboration (PLATFORM §10 prefers no
+  wiring to a half-secure one), importers, translated catalogs, and the static
+  first-page preview for file managers. The model is shaped for the shared
+  sync engine (flat properties, one child array per page); the shape is not
+  frozen until the first shared file exists.
+
+## 2026-11-30 — bento/form: a collector is its own document, and holds only ciphertext
+
+Provisional (recommended). `copy: 'collector'` is the form copy plus `sealed`,
+a list of exact-shape response envelopes.
+
+- **It has its own `docId`; `collects` names the form.** Recovery snapshots and
+  remembered save handles are keyed by `docId`. A collector is saved repeatedly
+  with content of its own, so sharing the owner's id could overwrite the owner's
+  snapshot, or the owner file itself, in the same browser. It is a fork, the
+  sanctioned way an id changes (PLATFORM §3). Answers are sealed for
+  `sealingId()` (`collects`), so the frozen v1 seal is unchanged.
+- **Only envelopes are stored, anywhere.** No drafts, autofill off, the answers
+  dropped from the page at Submit, no response code shown. The recovery
+  snapshot holds the same ciphertext, and opening merges it back (union, never
+  replacement) without asking: there is nothing to choose between.
+- **A submit never fails after its response is stored**, because the person
+  would answer again and be counted twice. A full collector refuses first.
+- **The collector file is always written plain**, also from a password-protected
+  owner file: that password must never be needed on a collecting device.
+- **A collector file handed back is scanned as text**, never parsed as HTML or
+  run. Anything ambiguous (two blocks, a block in a comment) is refused; the
+  responses file is the alternative.
+- A later envelope version must go in a new field or behind a format-version
+  bump. A build that does not know a version drops it from `sealed` on load,
+  and a save would then lose it.
+
+## 2026-11-30 — bento/talk: pins are the talk's, mute is the reader's (provisional, recommended; unreleased)
+
+- **`pins` is a doc-level map merged per key**, message id → `{ by, at }`, for
+  the reason `reacts` is: as one value, two people pinning different messages
+  at once would lose one. Any writer can pin or unpin; `by` is a claim. The
+  sync rig holds both halves, with the shape that loses a pin as its mutant.
+- **A pin that races its message's delete leaves an entry** nobody lists, and
+  the next pin, unpin or delete removes it on every copy. The cap (50 a
+  channel) is checked by the copy that pins, so a race can exceed it by one.
+- **Adding a map changes what older copies do with it.** A copy whose shape
+  lacks `pins` writes a literal top-level `pins.<id>`. `parseDoc` folds such
+  keys back for every name in `DOC_MAPS`, never over an entry already in the
+  map. Read `foldDottedMapKeys` before adding another map.
+- **A fresh talk drops pins** with the messages: they carry the old talk's
+  message and author ids. A new doc-level field about messages must be dropped
+  in `duplicateAsNew` too.
+- **Mute is viewer state**, in the browser by `docId`. It hides the unread
+  count and never a mention of the reader.
+
+## 2026-11-30 — bento/draw: how an imported drawing is read
+
+The draw.io reader (`draw/src/io/`) sets the rules for draw's later importers.
+
+- **No DOM.** A small linear XML reader returns plain objects. It knows the
+  five named entities and numeric ones, and refuses an internal DTD subset.
+  HTML labels are flattened by a scanner and never meet an HTML parser.
+- **Items are built from empty.** Only known kinds, checked colours, bounded
+  numbers and plain text reach one, and every id is minted here. Nothing is
+  fetched: pictures and links are left out.
+- **One size budget covers everything a file inflates to**, charged as it
+  inflates. The decompressor is fed 4 KB at a time, because a browser may
+  inflate a whole chunk before handing any of it back. A file past any limit
+  is refused whole, never cut short.
+- **What is lost is reported, never silent**, and an import adds pages in one
+  undo step. It never replaces what is open.
+
+Guarded by `scripts/test-draw-drawio.ts` and the import section of
+`scripts/test-draw-editor-browser.mjs`.
+
+## 2026-11-30 — bento/home in a browser: a deleted account still says so, and a lapsed countersign does not end an open's identity
+
+Two lifecycle breaks the bento/id end-to-end run found in the library's
+identity port (`home/web/src/idport.ts`).
+
+- **A deleted account (PROVISIONAL, the lead's default pending the
+  maintainer).** When this browser stops holding the account an open was
+  given, the open's identity ends (2026-11-29 entry above). That also
+  silenced `resolve`, so a person whose account was deleted never saw their
+  other browsers read "account deleted": the own-account answer (A7) could
+  never be given. Now, when the account the consent named is the one this
+  browser holds as DELETED, `whoami` answers null and `sign` is declined as
+  before, but `resolve` stays, for one answer only: a proof of that same
+  account, marked `deleted`. Every other proof answers null. Any other end
+  (a sign-out, another account, "Stop using it") still ends all three.
+  Residual: if the document asks `whoami` again after the deletion, the
+  kernel's port takes that null as final and stops `resolve` too; the slides
+  session asks `whoami` again only when a signature is refused for
+  re-authentication, which a deleted account's open never gets (it is
+  declined).
+- **A countersign that ran out is not the end of the open's identity.** After
+  a browser sleeps past a day, the document's session can ask `whoami` again
+  before the hourly check-in comes round; the agent had no countersign, the
+  port answered null, and both the port and the document take a null as
+  final, so the ✓ never came back in that open, even after "Confirm it's
+  you". Now a sign-in held here without a countersign checks in first, on
+  the hourly path (kill switch first; at most one asked-for check-in a
+  minute), and `whoami` answers the renewed identity. If it still has none
+  (offline, or the release channel unanswered), an open already given this
+  account is told the identity it already holds, so the document keeps it
+  and asks again later. Nothing new is handed out by that: the proof was
+  given to this open before, and a peer checks its countersign itself.
+- **"Stop" ends it; "unreachable" does not.** Repeating the identity is only
+  for a kill switch that did not answer. Once it has answered that this build
+  must not run (withdrawn, or an answer that cannot be trusted, here or in
+  another tab), the open gets nothing more: `whoami` and `resolve` answer null
+  and `sign` is declined, including an answer already being worked out when
+  the stop came, and no check-in is made. A stop keeps the held sign-in, so
+  "the account is still held" is never enough. Two locks: the page closes the
+  open and its port as it stops, and the port checks for the stop itself.
+- Guarded by `scripts/test-home-web-identity.mjs` (rows [L1] and [D1], with
+  mutants) and the end-to-end rig `scripts/test-id-local-e2e.mjs`.
+
+## 2026-11-30 — Release history: `unsafe` marks (the security floor)
+
+A release found to have a known security problem is MARKED in the signed
+release history, so a host can refuse to run it and offer the release that
+fixes it.
+
+- **The mark lives in the history, not a separate file.** One new optional
+  top-level list `unsafe` in the `history.json` payload, each item exactly
+  `{version, fixed, at, ref}`. `v` stays 1 (additive). A second signed file
+  would need its own type tag, its own anti-rollback state and its own fetch,
+  and could disagree with the history it refers to; inside the history the
+  mark is atomic with the release that fixes it and rides every existing path.
+- **The floor is a set, not a number.** A release is below the floor iff it is
+  marked. `fixed` must be a strictly newer release in the same history, so the
+  newest release can never be marked and "open it in the newest" is always
+  well-defined.
+- **A fix can be marked later.** If the release that fixed an earlier one turns
+  out to have a problem too, it is marked with its own newer fix; the older
+  mark keeps naming it, unchanged. Because every `fixed` is strictly newer, a
+  chain of marks can't loop and always ends at an unmarked release. Requiring
+  an unmarked `fixed` would combine with permanent marks so that a bad fix
+  could never be marked at all.
+- **Strict grammar.** The payload's top-level keys are exactly `app`, `v`,
+  `releases` and the optional `unsafe`; anything else is refused, so a typo
+  can never silently drop a mark. Marks are unique, newest-first, at most 256;
+  `ref` is an advisory id (letters, digits, `.`, `_`, `-`, at most 40), the
+  only mark text a host shows.
+- **A mark is permanent.** `acceptHistory` refuses an incoming history that
+  lacks or changes a held mark, even at the same newest release: a mark may be
+  added without a new release, so "the newest version did not go back" alone
+  would let a replay of the pre-mark history lift it.
+- **The genuine verdict carries the mark.** `verifyServed` and
+  `verifyServedHeld` answer `genuine` with a required `unsafe` field (the mark,
+  or null). Genuine still means "this is our release"; the floor is the host's
+  second question. The type makes a TypeScript host see the field; it does not
+  make any host act on it. At this entry NO host refuses a marked release.
+  bento/home in a browser is the first to enforce marks. The browser extension
+  (plain JavaScript: its `prepare()` reads only `genuine` and would run a marked
+  release) and the native hosts do not: each must refuse marked releases
+  before it launches.
+- **Shipped behaviour is unchanged.** No shipped app imports gate 1, published
+  histories carry no marks and verify exactly as before, and neither the update
+  manifest nor the shipped self-updater changes. Native hosts parse histories
+  leniently today and must port these rules before they offer identity.
+- Guarded by `scripts/test-gate1.ts` (rows G1-G4, G6 over
+  `home/fixtures/gate1/floor/cases.json`, which is not part of the conformance
+  corpus) and five mutants in `scripts/test-gate1-mutants.ts`.
+## 2026-11-30 — bento/talk: a missing message or file is not a deleted one (provisional, recommended; unreleased)
+
+Replaces two "known limits" of *files in messages* and the pin cleanup rule of
+*pins are the talk's*. Changes are ordered per author only, so a pin, a file
+reference or a file can arrive before the message it belongs to. Cleaning up
+on absence deleted valid pins for everyone (reproduced: three copies, one
+late message).
+
+- **A pin is dropped only when its message is known to be deleted.** The sync
+  engine's tombstones say so (`messageGone`), for the message or its channel.
+  The cleanup runs inside local changes, so the map still does not grow.
+- **Only the copy that published a late reference drops it for everyone.**
+  Another person's message with the same bytes may still be on its way. Bytes
+  that arrive with no reference after their message's delete are let go
+  locally, before the differ sees them.
+- **The sender restores.** The copy that sent a message keeps its file's bytes
+  in memory while the message exists. It puts them back if a delete elsewhere
+  took them. If only a large file's reference went, it has the session publish
+  a new one; an old reference belongs to its room and is never put back.
+- **A save over a file never drops bytes that went missing since the talk was
+  opened.** This is judged on the document being written. The quiet save
+  follows the same rule and keeps the recovery copy instead, which first
+  collects what the last one held. Bytes missing at opening do not block, or a
+  talk that lost a file once could never be saved.
+- **Tabs exchange large files over their own channel**
+  (`bento-talk-files-<docId>`), because the session leaves these to the relay.
+  A tab offers only files its messages name. A tab takes only a file it lacks,
+  of a size the session does not carry, whose bytes hash to its key.
+
+- **The pool limit is 16 MB, not 32.** Measured on one fast laptop, median of
+  5 posts in a 300-message talk (Chromium / WebKit): the longest block after a
+  post was 45 / 41 ms at 8 MB, 85 / 72 at 16 and 175 / 143 at 32. At 32 MB,
+  opening took 306 / 354 ms, serializing 50 / 62 ms, and handing all the files
+  to a second tab (its opening included) 313 / 362 ms. The block comes with
+  every message, so it sets the limit. Phones, the file write itself and a
+  live sync over a network were not measured.
+
+**Limits.** Restoring needs the sender's copy to be open, now or later. A
+reference published by someone other than the sender, who then closes the tab
+before cleaning up, stays. The relay still holds a deleted file's encrypted
+blob until the room expires, and a browser may keep its encrypted cached copy:
+there is no route to delete either. An upload already running is not stopped.
+
+## 2026-11-30 — bento/talk: the Markdown export (provisional, recommended; unreleased)
+
+- **An export is a document, not a view.** Times are UTC, dates are ISO, and
+  the words it adds are English, outside `t()`. Otherwise two members
+  exporting one talk would get two different files.
+- **What is literal in talk stays literal in the export.** Talk's own markdown
+  subset passes through. Whatever only a Markdown reader would act on is
+  escaped, behind any quote or list mark: a heading or its underline, a `~~~`
+  fence, `<`, `[`, `|`, an entity, and a backtick with no partner on its line.
+  A fenced block is re-fenced longer than anything inside it and always
+  closed. One-line fields (title, names, topics, quotes) escape every mark.
+- **Authors are headings, not bold text.** An earlier draft wrote
+  `**Ben** · 09:30`, and a message may hold bold text, so anyone could write a
+  line that exported as Ben's. Matching such lines would be a pattern to get
+  around. Nothing in a message can become a heading, so the author line is one
+  (`#### Ben · 09:30`), and the rig checks the exact list of authors. A quote,
+  file or reaction line can still be imitated inside a message, under its real
+  author. Names remain claims.
+- **Files are named, never included or linked. A pin is marked `(pinned)` on
+  the author line.**
+- **The target is CommonMark with GitHub's extensions.** Syntax only some
+  readers add, such as `$$` maths, is not covered.
+- **The rig parses the export back** with its own stricter scanner, on fixed
+  hostile rows and 2,000 seeded talks. It replaces `toPlainText` and its row.
+
+## 2026-11-30 — bento/mail: a message is shown in a frame the app cannot reach into, with no links in it (unreleased)
+
+- **The frame's sandbox is empty.** No script, and an opaque origin, so message
+  content never shares the mailbox's origin, even if something in it ran. The
+  app cannot read the frame, so it cannot measure it or see a click: the frame
+  has a fixed height and scrolls (by keyboard too). Never add
+  `allow-same-origin` to size it, or `allow-scripts`. Its policy, with
+  `default-src 'none'`, is the second layer.
+- **No element in a message has an `href`.** Links are numbered, and the app
+  lists them with their real destinations. Only http and https open, on a
+  confirming click, with noopener and noreferrer; mailto opens a draft.
+  **The sandbox was not enough.** With hrefs put back, modified clicks on a
+  link in the empty-sandbox frame opened three pages and requested the site in
+  Chromium, despite `<base target="_blank">`. In WebKit the same clicks opened
+  none. Measured on Playwright 1.61.1's builds; the reader rig keeps both as
+  rows.
+- **CSS from a message is rebuilt from the browser's parse, never edited as
+  text.** Deleting text joins its neighbours: `ur<l(` became `url(`. The
+  allowlist covers the functions a value may call, not properties. CSS loads
+  nothing, even after the reader allows images.
+- **Remote images are allowed for one drawing of one message, never
+  remembered.** A redraw would fetch them again, so saving a reply told the
+  sender when (a rig row found it); now every redraw starts with them off. `From` is not
+  authenticated: after one "always for this sender", anyone who forges that
+  address gets their images loaded. A per-sender choice needs verified senders
+  first.
+- **A reply or forward quotes text.** The composer has no HTML, so nothing from
+  a message's markup leaves the sealed frame that way.
+
+## 2026-11-30: slides opts in to a host's declared relay
+
+Follows the kernel entry on `window.__bentoHostNet` (#1016), which said no app
+called `allowHostRelay()` yet. Slides now does, once, at boot (#1052).
+
+- **With no declaration nothing changes.** An embedded view (framed, opaque,
+  no storage) opens no socket, as before. No production host declares a
+  relay: bento/home's production frame declares `relay: null`.
+- **In an embedded view the editor does not join another relay by itself.**
+  The share gate and `collab.on` apply as they do everywhere else. The kernel
+  refuses any relay but the declared one on every path, sharing from the Share
+  panel included, so no socket opens. The editor's check only keeps its
+  automatic join (`tryJoin`) from starting a transport the kernel would close
+  at once.
+- **An audience copy joins by its own path** (`audienceMode` in main.ts), not
+  the editor's, so there the kernel's rule on the declaration is what holds it.
+- spaces and type do not opt in yet. dash stays out.
+
+Guarded by `scripts/test-slides-host-relay.mjs` and the `[policy]` rows of
+`scripts/test-net-hostrelay.ts`.
+## 2026-11-30 — bento/mail: what is written out, and what is stored beside a file (provisional, recommended; unreleased)
+
+- **One way out, with an exact check.** `outgoing()` filters account fields
+  (that never stops a save), then looks for each token the page HOLDS in the
+  values, before any bytes exist, and stops the write if it finds one. It is
+  never a guess: a "looks like a token" scan would stop someone saving ordinary
+  mail. Values, not finished text: JSON escapes and `.ics` folds. The bytes
+  are made from the copy it returns, so nothing changes between check and
+  write. A rig lists every way out; a new one fails until it uses this.
+- **The cache has no outbox.** A password has to clear the plain-text cache, so
+  the cache cannot also promise to keep unsent mail.
+- **Turning on a password waits for the clear**, and a clear that fails or is
+  held up is reported, never taken as done. The clear and a marker (only the
+  document's id) are one transaction, and every write checks the marker in its
+  own, so a tab that never heard of the password cannot write plain text back.
+- **On `file://` and opaque origins the cache is memory only**, like sign-ins:
+  local files may share storage. On https an unprotected document's cache is
+  plain text.
+## 2026-11-30 — bento/id directory: the roster transparency log's permanent formats
+
+The directory keeps a transparency log of roster changes from launch. At
+launch it only writes the log and publishes witnessed checkpoints; nothing
+reads it yet, and there is no entry, proof or index route. Leaves are
+permanent, so every format a later client will check is fixed now
+(`server/directory/src/rosterlog.js`, `src/vrf.js`):
+
+- **The account index is a VRF output, never a hash of the address.**
+  idx = ECVRF-P256-SHA256-TAI (RFC 9381, suite 0x01) over
+  `bento-rlog/1/addr\n` + the normalised address + `\n` + the account's
+  generation, under a VRF key of the log's own. The generation is the
+  base64url SHA-256 of the account's first chain link, so an account set up
+  again at a deleted address gets a new index and the deleted account's
+  leaves never link to it (provisional, recommended: the index input is
+  permanent, so it is settled before launch or never). The proof is RFC
+  9381's, unmodified, so anyone holding the chain can check an index belongs
+  to it; without the address and the first link, the index says nothing. The
+  RFC's B.1 vectors are the fixture.
+- **One leaf line, strict grammar.** `rl1.<T>.<idx>.<t1>.<t2>.<commit>`, T one
+  of g (genesis), q (request queued), r (ripening), v (void or cancel), d
+  (deletion record), i (incident record). An unknown type, an extra field, a
+  non-canonical encoding or t1 > t2 is refused. The commit is a salted hash
+  of the statement; per-account salts come from a secret the account's
+  deletion destroys, so after deletion no leaf of it can be opened again.
+- **RFC 6962 tree, C2SP checkpoints and witnesses.** Leaf 0 is a genesis leaf
+  naming the origin, the VRF key, the log key and the minimum countersign
+  date; a configuration that no longer matches it, or a log key name other
+  than the first one, stops every operation rather than silently starting a
+  second log. Checkpoints are C2SP signed
+  notes under an Ed25519 log key, made hourly while the log grows and sent to
+  each configured C2SP witness; a witness that is down never holds back an
+  append or the self-signed checkpoint, and a cosignature is kept only once
+  it verifies and its time is within five minutes of now.
+- **Public reads cannot keep the log busy.** One object takes every leaf, so
+  an anonymous read is served from a copy the isolate keeps for a minute, and
+  a read it has not kept costs the caller's hourly per-IP budget first. Only
+  finished answers are kept: sharing a call in flight would hang every reader
+  when the caller that started it goes away.
+- **Time rules.** No leaf may carry a time before the minimum countersign
+  date, claim a time earlier than now or than the last checkpoint (less a
+  five-minute skew), or lie in the future, except a queued request's ripening
+  time. Judged against now as well because an idle or unreachable log makes
+  no checkpoint, so the last one can be hours old.
+- **Three keys, three purposes.** The log key and the VRF key are minted
+  offline (`server/directory/logkeys.mjs`), separate from the directory's
+  countersign key and the release key.
+- Guarded by `scripts/test-directory-log.ts` (fast tier), with its mutants in
+  `scripts/test-directory-mutants.ts`.
+
+## 2026-11-30 — bento/id directory: a minimum countersign date in every signer
+
+Nothing the directory signs may carry a time before `MIN_COUNTERSIGN_AT`, a
+value the maintainer sets once at launch (`server/directory/src/floor.js`).
+All four signers check every instant their statement carries before signing:
+`rip.` (requested, ripened), `rdel.` (requested, deleted), `inc.` (from, to,
+issued) and `watt.` (mailbox, logged, expires). The sentinels are not times
+and are never checked: `watt.` mailbox 0 (confirmed) and `inc.` to null (an
+open incident). A refusal signs and stores nothing, as a missing countersign
+key does, and a missing or unreadable value refuses every countersign (fail
+closed). A bad clock or a restored backup can therefore never mint a
+pre-launch time, and the same value sits in the roster log's genesis leaf for
+a later client to read. It is never lowered; raising it means a new log.
+Guarded by rows in `scripts/test-directory-roster.ts`,
+`test-directory-deletion.ts`, `test-directory-browsers.ts` and
+`test-directory-log.ts`, each signer with its own mutant. Every rig that runs
+the real directory takes its test value from
+`scripts/lib/directory-log-env.mjs`.
+
+## 2026-11-30 — bento/id directory: the roster log is written before anything is countersigned
+
+The roster transparency log (see the earlier entry on its formats) now takes
+its leaves in the directory's write paths
+(`server/directory/src/roster.js`, `deletion.js`, `lever.js`, `obindex.js`):
+
+- **Log before countersign.** A chain link's ripening leaf is appended before
+  its `rip.` is signed, a deletion record's before its `rdel.`, and every
+  incident record's before its `inc.`, the lever's and the hand-published
+  `INCIDENTS` configuration's alike. If the log refuses or cannot be
+  reached, nothing is signed or stored, exactly as with a missing key.
+  Over-logging is harmless; a countersigned statement the log lacks is the
+  hole this closes.
+- **Requests before their notice.** Each queued change (member change, reset,
+  the removal after a Remove or a lever revert, deletion, and the reset an
+  undo puts back) is appended once its
+  slot is held and before its waiting notice is mailed; a refusal queues
+  nothing and answers as a mailer outage does.
+- **Cancels never wait on the log.** Cancel and a member's stop of a reset
+  append their leaf first but act even if the log is down. Remove, which
+  queues a removal, and an undo, which makes a chain link (and may queue a
+  set-aside reset again), need their leaves like any request: while the log
+  is down they change nothing and answer try-again (503).
+- **An append keeps the account's gate closed.** A call to the log's object
+  would let other requests act on the account while it waits: a Cancel
+  answered "cancelled" that the ripening then overrides, or two setups that
+  each sign a first link. Every per-account append therefore runs in
+  `blockConcurrencyWhile`, bounded at 10 seconds (the platform resets an
+  object that blocks for 30), with its failure caught inside (a throw there
+  resets the object too). Measured under `wrangler dev`: a request that comes
+  in during the append, and during the signing and storing after it, is
+  delivered once the whole step is done. A rig that models the gate must open
+  it on the log call, or it cannot see this.
+- **A log outage at ripening** leaves the change waiting (not in effect; a
+  void still stops it), retries a minute later, and never fails the request
+  that happened to ripen it. A retry after a stop between the append and the
+  stored link reuses the first ripening time, so it logs the same leaf once.
+  The change can still be voided until its link is stored, so the account
+  reuses that time only within five minutes of it, whether or not the first
+  append landed (the log answers a repeated leaf without its time rules); a
+  try the log refused forgets its time at once, and so does a change that is
+  stopped. A ripening is never dated to when an outage began.
+- **Erasure.** Per-account leaves are salted with a secret held in the
+  account's object; deleting the account deletes it, so none of that
+  account's leaves can be opened again. The deletion record, which is
+  published anyway, keeps its own leaf's salt.
+- **Hand-published incident records** (the `INCIDENTS` configuration) are
+  issued when the directory first signs their window, logged before they are
+  signed, and their signed copies kept, so every answer serves one text per
+  window (two first answers at once may log two, and the first one kept is the
+  one served); an edited window is issued again, and a window ending in the future
+  cannot be issued.
+- Guarded by rows in `scripts/test-directory-roster.ts`,
+  `test-directory-deletion.ts` and `test-directory-log.ts`, with mutants in
+  `test-directory-mutants.ts` and `test-directory-deletion-mutants.ts`.
+
+## 2026-11-30 — bento/mail: what an invitation may do to the calendar (provisional, recommended; unreleased)
+
+- **`From` is not proof, and the card says so.** It shows the organiser's
+  address and that the sender is not verified. The rules below stop someone
+  who only knows an event's UID. They do not stop a forged `From`; the person
+  does, by seeing what would change first.
+- **Nothing happens without a click.** If answering would change or remove a
+  stored event, the card lists every difference, fields it does not know
+  included, and a second click does it. If that list no longer holds by then,
+  nothing is done. A person's own note on the event counts as a difference.
+- **A message may change a stored event only if** it is from the STORED
+  organiser, names the same organiser, has a sequence not lower, and is about
+  the same thing (one date never changes a series). Every stored copy must
+  allow it. An event with no organiser is the person's own: no message may
+  change it. One-date changes are refused, not applied, for now.
+
+## 2026-11-30 — A check run locally never changes the clone, and its base is the right commit or it stops
+
+The Gate parity step ran `git fetch --depth=1 origin main`, which CI's
+two-commit checkout needs. `check.mjs` runs CI's steps on people's machines
+too, and there that fetch marked the whole clone shallow, for every worktree
+sharing it. With main's history cut off, `check.mjs --affected` found no
+merge-base with origin/main, fell back to a stale local `main` without saying
+so, and planned from 1,547 changed files instead of 6.
+
+- **Only a checkout CI made may be fetched into** (`scripts/lib/ci-fetch.mjs`,
+  now behind test-gate-parity and test-dash-dates-oldshell). `CI=1` is not
+  enough (people set it), nor are GITHUB_WORKSPACE and RUNNER_TEMP (check.mjs
+  sets both). It takes the runner's own variables AND a clone that is already
+  shallow with no other worktree. Anywhere else a rig uses what the clone has,
+  and fails, never skips, when that is not enough.
+- **The base is never swapped for another.** With none given it is the
+  merge-base with origin/main; with no origin/main, no such commit or no
+  common ancestor, the check stops before running anything (exit 2). It never
+  tries local `main`. The full base sha, where it came from and the number of
+  changed files are printed.
+- **Shallow clones.** No base is computed in one, even when git finds a
+  merge-base: in cut history it can be the wrong one. The stop gives the
+  repair (`git fetch --unshallow origin main`) and warns that it downloads
+  history and changes the clone for every worktree; the check never runs it. A
+  given base that is present is still used, and a local run prints the same
+  warning.
+- **A worktree is safe only once it has this change.** The check runs each
+  checkout's own steps, so an older branch or commit still has the old fetch.
+- `--affected --head REV` takes its default base from REV, not from HEAD.
+- Guarded by the clone rows in `scripts/test-check.mjs`
+  (`scripts/lib/check-clones.mjs`: real clones over file:// only) and their
+  mutants (`--mutants`, full tier).
+
+## 2026-11-30 — bento/form: a collector never overwrites responses it has not read
+
+Provisional (recommended). The collector first merged in #1057 could lose
+responses when it was open in two windows: a first Save wrote over the file
+another window had saved without reading it, that window still counted as
+saved and could not save to the file again, and the save after a Submit ran
+before the browser's copy was merged.
+
+- **Read, take everything in, write, read back.** Before every write the
+  browser's copy and the file are merged into the document (`absorbSealed()`,
+  all or nothing), under one Web Lock shared by the collector's windows. If the
+  union does not fit, that copy is not written over.
+- **Only the same collector is written over**: same form, same `docId`, not a
+  newer format version. Any other non-empty file, and one that cannot be read,
+  is left untouched and let go, so the next Save asks for another file and does
+  not reconnect to the refused one.
+- **A file that changed between the read and the write** is read and merged
+  again, up to three attempts. After that the responses stay in the window,
+  with the warning and a button that saves them as their own file.
+- **"Saved" means a read showed it.** A file or recovery write counts only
+  after it is read back with every response. A download never counts. Any read
+  of the file resets "saved" until a write is confirmed, and both copies are
+  checked again when the window gets focus. Exception: a password-protected
+  collector, which this app never writes, has a file the app cannot read back.
+  It relies on the kernel's own refusal and keeps no recovery copy.
+- **The app picks the file for a first Save**, because the kernel's `saveFile`
+  picks and writes in one step. It uses the kernel's exported picker id and
+  `adoptFileHandle`, with no kernel change.
+- **Not closed, and the README says so:** another device on a synced file, an
+  older build in another window, a program that ignores the lock, and a browser
+  without Web Locks. Without locks, the browser's copy never counts as saved,
+  but a file that is read back still does.
+- **The language picker is off while a response is being sealed**, so a redraw
+  cannot send it twice.
+
+## 2026-11-30 — bento/form: only a collector's WAIT for the window lock is limited
+
+Provisional (recommended). A file or IndexedDB call that never returned while
+one window held the lock left every other window's Submit and Save waiting
+behind it, and a save in progress hid the warning.
+
+- **The lock is never stolen, let go or skipped while a write might still
+  land.** An AbortSignal ends only a waiting request. `started` and `gaveUp`
+  are checked against each other, so a lock that arrives as the wait ends
+  either runs or is handed back unused. A save that never finishes keeps the
+  lock until its window closes.
+- **8 seconds, for the wait and for a window's own save.** Measured with a real
+  file handle (OPFS), IndexedDB and lock: up to 36 ms for a small collector, up
+  to 1.6 s for a 32 MB one on a CPU slowed six times. Network and cloud drives
+  were not measured. Passing the limit shows a warning and cancels nothing.
+- **Submit seals; keeping is separate.** The answers leave the page once they
+  are sealed, and the next screen never leads back to them. A retry stores the
+  envelope already held.
+- **While a window waits, its new response is only in memory.** Writing the
+  recovery copy without the lock could lose another window's response, and one
+  record per response would be a new storage format.
+- **The next person waits** for a response to be read back from the file or the
+  browser's copy, or for somebody to confirm the downloaded file. That
+  confirmation never counts as saved. The download is the existing responses
+  file, which the owner imports by response id, and it never touches the save
+  file. Where there are no locks, nothing waits: as before, one window only.
+
+## 2026-12-01 — bento/draw: how a drawing opens on a phone
+
+Provisional (recommended).
+
+- **Readable before whole.** At phone width (700 px and under) a drawing opens
+  as wide as the screen but never below 80%, from its top left corner, or from
+  its first shape when that corner is empty. One that is readable whole is
+  shown whole. "Fit the page" always shows everything, and may zoom further
+  out than the zoom controls do.
+- **The starting view is worked out, never kept.** Only a move the reader
+  makes is remembered, in the browser. The file holds no view at any width.
+- **Nothing scrolls sideways.** What does not fit goes into a menu, so each
+  command still has a name and a place in the tab order. Page tabs become a
+  menu, which also makes renaming a page possible without a double-click.
+- **Dropdowns draw their own control there.** WebKit ignores `min-height` on
+  a native one and draws it 23 px tall.
+
+Guarded by section N of `scripts/test-draw-editor-browser.mjs`, in Chromium
+and WebKit.
+
+## 2026-12-01 — bento/draw: adding shape kinds
+
+Provisional (recommended).
+
+- **A new kind is not a new version.** The build before these kinds was tried
+  on a file that used them, with fields of their own: it drew rectangles, and
+  after edits, copies, undo and a save every kind and field was still there.
+- **A kind's outline is said once.** `kinds.ts` makes the drawn path and the
+  `hull` connectors meet from the same steps. A hull is for new kinds only:
+  one on an older kind would move existing connectors under router rule set
+  1. A hash of the first 21 kinds' routes, made with the code before hulls,
+  holds that.
+- **All of them are our own drawings.** No vendor's marks or icon sets.
+  Network kinds are a card with a small picture over the label.
+
+Guarded by `scripts/test-draw-router.ts`, `scripts/test-draw-svg.ts` and
+section O of `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-01 — bento/draw: connector rule set 2
+
+**Provisional until bento/draw's first release, frozen after it.**
+
+- **Both turned shapes and going around shapes are rule set 2.** They were
+  planned as 2 and 3. Together, a drawing is re-routed once, and an older
+  build meets one new number, not two. The price is that the whole search is
+  frozen at the same time, so golden routes hold it to exact points in node,
+  Chromium and WebKit.
+- **New drawings get 2. Existing ones keep 1** until the person re-routes
+  them, as one undo step. A file that names no rules gets 1, never the newest.
+- **Rule set 1's line is kept unless it runs through something**, and is also
+  the fallback. With nothing in the way and nothing turned, the two agree
+  byte for byte.
+- **Limits are counts and distances, never time**: 40 shapes near a stretch,
+  4,000 steps for a connector, 600 px out. A time limit would draw different
+  lines on a slower machine. The search is on whole hundredths of a px, equal
+  costs are decided by position, and storage order cannot matter. Turning
+  uses a fixed polynomial, because engines may round sine and cosine
+  differently.
+- **The router number and the shapes nearby are required arguments**, so a
+  caller cannot forget them. A shape that moves wakes every line whose
+  recorded area it leaves or enters; the document is never changed.
+- **An older build draws rule set 2 wrong, and keeps it safe.** The build
+  before this one opened such a file read-only with a notice, drew rule set
+  1's lines, and kept every field, also through "Save a copy". Its Replace
+  from JSON did not check, so there it could be edited. That build cannot be
+  changed. Nothing was lost in a try, and the saved file opened read-only.
+- **One check for every way a whole drawing comes in** (`frozenBy`, asked by
+  `Store`). Opening locks a newer drawing. Replacing with one is refused:
+  letting it in would put it under rules this build does not know, and
+  locking the open drawing would take the person's own file away from them.
+
+Guarded by `scripts/test-draw-router.ts`, `scripts/test-draw-store.ts` and
+section P of `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-11-30: bento/home's live notice follows the connection, not a version (provisional)
+
+A live document opened in bento/home gets a line saying it is not live here.
+With slides joining through a declared relay, that line has to go when the
+document really is live. **Provisional:** asked of the document at runtime.
+
+- **No version list, nothing new in the signed history.** Which release joins
+  is not something the page should guess, and a notice is no reason to change
+  what the release key signs.
+- **"Live" means the relay accepted the connection.** It does not mean the
+  room has caught up or that edits have been saved. A transport that has only
+  started is not live. `bento.sync.online()` is `'open'` only
+  once the relay's socket has opened. For every join but an audience one, the
+  Room makes its 400 and 403 checks, on any credentials presented, before it
+  accepts the socket, so a refused one never opens. It does not wait for the
+  relay's `ready`. Only an audience join can be refused by opening the socket
+  and closing it (4002, 4003), so an audience copy is never asked and keeps the
+  line. A copy joins as audience by its invite's role, so the page reads that
+  as well as the copy's own. The relay can also close a socket it accepted (a
+  revoked key); the next answer brings the line back.
+- **Both ways, by a poll.** The transport's one status callback is the
+  editor's and nothing public carries an event, so the library asks every
+  2 seconds and stops when the open closes. Silence brings the line back. A
+  change shows up to one poll late, and a silent drop only once the document's
+  heartbeat notices.
+- **The answer is untrusted.** Only `true`, for the newest question on this
+  open's port, hides the line. It decides nothing about the relay, writing or
+  identity, and it is asked only where the frame lets a relay through and the
+  open is writable. Apps that do not report keep the line.
+- The line has its own element, so it never overwrites a save message.
+
+Guarded by `scripts/test-home-web-live.mjs` `[Lj]`, `[Lk]`, `[Ln]` and `[L5]`.
+
+## 2026-11-30 — bento/home in a browser: the security floor (marked releases never run)
+
+The library honours the `unsafe` marks in the signed release history.
+
+- **One refresh per visit, at start.** The library fetches every app's signed
+  history from the release channel once per visit, as soon as the kill switch
+  has answered, so a mark published after the build was made reaches this
+  visit. An open waits for it at most 4 s, then judges against what it holds
+  (the histories the build bundles are the floor offline). This reverses "a
+  file from a bundled release costs no request": it now costs the visit's one
+  refresh, and no request of its own.
+- **A marked release never runs.** A genuine file whose release is marked is
+  treated like a file that does not verify: its code never runs, the page says
+  which release and which advisory, and its document is offered read-only in
+  the newest release. The mark is checked again, against the history held at
+  that moment, just before the document's frame is made and again at its
+  handshake, so one that lands while a file opens still stops it.
+- **The newest is the newest.** The release shown must be the newest in the
+  held history, and unmarked. An older manifest is validly signed too, so one
+  replayed by the channel must not choose the release.
+- **A mark that lands after the document starts does not stop its code**, or a
+  relay connection it made: closing the document would lose what the person
+  typed. The page says so at once, the file is not written again, and the next
+  save is refused but held, so Save a copy gets the edits out. Nor does the
+  floor cover a refresh that is blocked or slower than 4 s: opens then use the
+  held histories, live session included. No production frame has a relay
+  today. Before one does, a live session must wait for a fresh history, and a
+  live open must close when its release is marked. Neither is built.
+- **Identity only above the floor, and only fresh.** In an identity-port build,
+  an open gets a port only when it runs the file's own release, writable,
+  unmarked, and this visit's refresh reached the channel for that app. A
+  read-only open (which used to get one) and an open after a failed refresh get
+  none; the port's own hook refuses a marked release again. A port is made only
+  after the visit's one refresh has been taken, so a mark never lands on an
+  open that has one, and there is nothing to close.
+- **Fresh means signed and not behind, not proven current.** Held histories
+  last one visit. On a later visit, a replayed history from before a mark is
+  taken as fresh unless the build bundles the mark, and identity is then
+  offered. Keeping the newest accepted history across visits, or signing a
+  time limit into it, would close this. Provisional (recommended): neither for
+  the first launch, because each deploy rebundles the histories. This limit
+  needs the maintainer's acceptance before launch.
+- Guarded by `scripts/test-home-web.mjs` ([B5] rows), `scripts/test-home-web-writeback.mjs`
+  ([B5 W1], [B5 R1], [B5 R2]) and `scripts/test-home-web-identity.mjs` ([B5 I1]-[B5 I3]), each with
+  a mutant. The library's byte budget goes from 40 KB to 44 KB for it.
+
+## 2026-11-30 — bento/home in a browser: a file of a marked release opens read-only in the newest, and updates on request (M1)
+
+Maintainer ruling M1: bento/home normally runs a file with the release it
+carries; if that release is marked as having a known security problem, the
+file opens read-only in the newest release, and is written only after the
+person accepts the update.
+
+- **No button to open it.** The file is genuine and the person asked to open
+  it, so its document opens read-only in the newest release at once (never
+  its own code), with its live session removed, no file handle and no
+  identity. A notice names the release, the advisory id and the newest
+  version, and offers **Update this file**. If the newest release cannot be
+  fetched or verified, nothing opens and the file is unchanged; the marked
+  code is never a fallback.
+- **An encrypted file is not shown read-only.** Its live session is inside the
+  ciphertext, where it can't be removed, so the newest release would get the
+  room and its keys once unlocked. Only a body in the app's own plaintext
+  format is shown (an allowlist). For anything else nothing runs: the page
+  gives the reason and offers only Update this file.
+- **Update keeps the file's data, not only its document.** On the click, the
+  write-back's own rules (`resplice`) put these into the newest shell: the
+  original document text exactly, live session included; every carried data
+  block (language packs); and the title, or the app's generic title for an
+  encrypted body. The first-page preview is dropped, as in every save from
+  this page. Packs matter because the update writes in place with no backup,
+  so one left out would be lost. The result is judged: it must be the newest
+  release in the held history and unmarked, so a replayed older manifest can
+  neither open a marked file nor update it. It is written in place through the
+  open's handle, never over a file that changed since it was read; without a
+  handle it downloads as a new file. It then opens like any genuine file of
+  the newest release: writable, with its own live credentials and identity
+  eligibility. Unsaved changes made in the read-only view are not carried: the
+  person is asked first.
+- The advisory id is the only mark text shown; the mark ships with the fix, so
+  it discloses nothing new.
+- Guarded by `scripts/test-home-web.mjs` ([B5 H1]-[B5 H3]),
+  `scripts/test-home-web-writeback.mjs` ([B5 H2] through a handle, [B5 H4] to
+  [B5 H9]) and
+  `scripts/test-home-web-identity.mjs` ([B5 I1]), each with a mutant.
+
+## 2026-12-06 — slides: a deck's brand logo is an inline picture, never markup
+
+`doc.theme.brand` (#1082) lets a deck replace the editor top bar's mark and
+wordmark. The bar is the app's own chrome, so what a document puts there is
+held to the narrowest form that does the job.
+
+- **A logo is an image data URI** (`data:image/png|jpeg|webp|gif|avif|svg+xml`),
+  drawn only through an `<img>`. An SVG logo is a `data:image/svg+xml` URI: an
+  image document, so nothing in it reaches the app's page. Raw markup is not a
+  logo source, even sanitized, and neither is a remote URL, any other `data:`
+  type, or an `asset:` reference.
+- **Inline in theme.brand, not in doc.assets.** An older bento/slides prunes,
+  on save, every asset it does not know is referenced, so a logo kept there
+  would be lost the first time an older copy saved a branded deck. Inline, it
+  survives (checked against the 1.3.1 code). The cost: the theme travels whole
+  in a live-sync op, so a logo is capped at 256 KB, which keeps two logos well
+  inside one relay frame.
+- **The name is text, at most 200 characters**, capped on screen at 220px; a
+  logo is 20px tall and at most 140px wide.
+- **Field by field, and malformed is harmless.** A brand whose logo fails keeps
+  its valid name and other logo. Replace from JSON, restore and loadDoc drop a
+  bad field and report it; a file or a peer carrying one (markup, a name that
+  is not a string, a brand that is not an object) keeps the value, per format
+  additivity, and the bar shows the default mark. The inspector edits only the
+  valid fields.
+- **The editor sets it** in the Deck section (Brand name, Logo, Dark logo,
+  Remove brand); the pickers use the image-insert path, so a logo gets the
+  same checks and shrinking as any picture.
+
+Guarded by `scripts/test-slides-brand.ts` and
+`scripts/test-slides-brand-browser.mjs` (and its `--mutants`).
+
+## 2026-12-06 — bento/id: an identity proof has room for a second, post-quantum signature later
+
+An identity proof (`IdentityProof`, the certificates a peer checks offline) is
+parsed with exact key sets, so any field added to it later would make every
+agent built before that field refuse the whole proof and show no identity. The
+proof now reserves one optional field, `pq`, so that a post-quantum signature
+by the directory, beside its P-256 ones, can be added later without that break.
+
+- **Nothing makes or checks a seal yet.** `pq` is a list of 1 to 8 seals, each
+  exactly `{alg, kid, text, sig}`: an algorithm name, the directory key id, the
+  signed text (a kind label, a dot, printable ASCII; at most 1,024 characters)
+  and a base64url signature (at most 11,264 characters). A well-formed `pq` is
+  accepted and ignored, whatever algorithm it names; it never changes an
+  answer, and never makes a proof resolve that would not resolve without it.
+- **A malformed `pq` refuses the proof**, like any other malformed field: a
+  `pq` that is present must be well-formed (a key holding `undefined` is not
+  absence). One seal per algorithm, key and kind, so a later verifier never
+  picks between two. Seals count toward the 64 KiB proof cap.
+- **Post-quantum keys are pinned apart from the P-256 ones**, as
+  `{"<kid>": {alg, pub}}` (`parsePqPins`), so a later algorithm is a new entry,
+  never a new shape. A malformed set stops the resolver from starting. This
+  code verifies no post-quantum algorithm, so a pinned key neither requires a
+  seal nor makes one count; a key whose algorithm an agent cannot verify is
+  never trusted.
+- **A proof without `pq` is judged exactly as before**: checked against the
+  bento/slides 1.3.1 kernel, which also carries a proof with seals to the room
+  unchanged (its parser, which only hosts run, refuses one: the reason for
+  reserving the field before any seal exists).
+
+Guarded by `scripts/test-identityport.ts` (the `[PQ …]` sections) and
+`scripts/test-identityport-mutants.ts`.
+
+## 2026-12-06 — bento/id: the directory seals with ML-DSA-65 beside its P-256 countersign
+
+bento/id's directory countersigns every roster link and every browser
+certificate with P-256. A quantum computer able to break P-256 could forge
+those countersigns for every account at once. So the directory now also signs
+with ML-DSA-65, and peers will require both signatures (hybrid: neither alone
+is enough). This is the directory half; peers' checks come in their own change.
+
+- **Two seals per browser check-in**, each `{alg: "ML-DSA-65", kid, text,
+  sig}`, in the check-in answer's `pq`, which the agent puts in its identity
+  proof's `pq` field unchanged:
+  - `pqc.v1.<n>.<chainHash>.<kid>`, where `chainHash` is base64url SHA-256 of
+    the concatenated SHA-256 of each `rip.` text, over all `n` links from
+    seq 0. Each `rip.` commits to its `ros.`, and each `ros.` to the one before,
+    so one seal binds the whole chain.
+  - `pqw.v1.<b64u(SHA-256(watt))>.<kid>`, over that check-in's `watt.`.
+  - ML-DSA-65, pure, with the context string `bento/id pq seal v1`.
+- **Sealed at check-in, never stored.** Every live browser renews its `watt.`
+  at least every 24 hours, so within 24 hours of the switch going on, every
+  live chain and certificate is sealed by the directory as it stands then.
+  That is the re-attestation before peers require seals; there is no separate
+  pass over stored chains.
+- **Behind a switch that ships off.** Seals are made only while `PQ_SEALS` is
+  exactly `"on"`. An agent built before identity proofs had room for a second
+  signature refuses a proof that carries one, so the switch stays off until
+  every host that resolves proofs runs a kernel that accepts it. While on, a
+  missing or broken key fails the check-in closed: nothing is renewed.
+- **The key** is a 32-byte ML-DSA-65 seed, minted offline by the maintainer
+  (`server/directory/pqkeys.mjs`), held only as the directory's `DIR_PQ_KEY`
+  secret, imported non-extractable, and needs the Workers compatibility flag
+  `webcrypto_modern_algorithms`.
+- **Deploy order (the maintainer's):** deploy the directory with the key and
+  the switch on; wait 24 hours; then deploy the agents that require seals.
+
+Guarded by `scripts/test-directory-browsers.ts` (section 5b).
+
+## 2026-12-06 — bento/id: a peer that pins a post-quantum key requires the directory's seals
+
+The directory can now seal each check-in with ML-DSA-65 beside its P-256
+countersign (previous entry). This is the peer half: `kernel/src/pqseal.ts`,
+called from the identity resolver.
+
+- **The rule.** When an agent pins at least one post-quantum directory key
+  (`directoryPqKeys`) whose algorithm this code verifies (today only
+  ML-DSA-65), a proof resolves only if both seals are present under ONE such
+  pinned kid, and both verify:
+  - a chain seal over exactly the proof's chain, from seq 0;
+  - a device seal over exactly the proof's `watt.`.
+  - The seals must be labelled with that kid and algorithm and signed with the
+    context `bento/id pq seal v1`.
+  - The P-256 checks still run unchanged, so the result is an AND, never an OR.
+- **Pins and seals that count for nothing.** A pin whose algorithm this code
+  does not verify is never trusted and requires nothing. A seal under an
+  unpinned kid or an unverified algorithm is ignored. With no verified pin,
+  seals are not read.
+- **Order.** The seals are checked right after the chain, before it can
+  become (or fork) the anchor's longest chain. A proof that fails them
+  cannot poison the anchor.
+- **Verifier.**
+  - Native WebCrypto is used when `SubtleCrypto.supports` says it can import
+    the key and verify with a context.
+  - Otherwise the host's injected verifier (`pqVerify`) is used. The kernel
+    bundles no post-quantum library; the web host bundles one.
+  - With neither, every proof is null. It is never P-256 alone.
+  - Key and signature lengths are checked before any verifier runs.
+- **Enforcement starts with the pin.** Nothing pins a post-quantum key yet.
+  Pinning one in `kernel/src/directory-keys.ts` is a later kernel change, and
+  it follows the deploy order: deploy the directory with seals switched on,
+  wait 24 hours so every live browser has checked in and been sealed, then
+  release the builds that pin the key.
+
+Guarded by `scripts/test-identityport.ts` ([PQ seals], [PQ verifier], [PQ pins])
+and its mutant rig.
+
+## 2026-12-06 — bento/home: the identity build carries the seals and a pinned ML-DSA verifier
+
+- **The agent carries the directory's seals.** It keeps the seals from the same check-in as its countersign and its
+  chain from seq 0, and puts them in its proof. A check-in that brings none drops them. Seals that would make
+  the proof unparseable are dropped and the proof kept.
+- **The verifier.** The resolver uses the browser's WebCrypto when it verifies ML-DSA-65. Otherwise it uses
+  `@noble/post-quantum`, pinned to exactly 0.7.1 in `home/web/package.json` and its lockfile (ML-DSA only, verify
+  only). A build that resolves proofs refuses any other installed version.
+- **Pins.**
+  - A production identity build pins the kernel's `DIRECTORY_PQ_KEYS` (none yet).
+  - A development port build pins only test keys (`--directory-pq-keys`, beside `--directory-keys`). A
+    production post-quantum kid or key there is refused.
+- **Byte budget (D5).** The identity library, without bundled histories, may be at most what it was before ML-DSA
+  (122,046 bytes), plus 25 KB for the verifier, plus the pinned post-quantum keys themselves. Each pinned key is
+  about 2.6 KB of base64url, which the "+25 KB" estimate did not count.
+- **Known gaps before enforcement (for the pre-launch audit).** Pinning a post-quantum key makes seals required.
+  These two gaps must be closed or accepted before that pin ships:
+  - **Native device certificates (dev2) carry no seals.** Only the web check-in (`/v1/home/checkin`) seals. A
+    native host's proofs would be refused by every peer that requires seals, until natives have a check-in path
+    that seals.
+  - **Only the web check-in seals.** A chain is re-attested only when one of its browsers checks in. An account
+    whose browsers are all offline through the 24-hour wait is sealed at its next check-in. Until then, its proofs
+    are refused by peers that require seals. Nothing else (a link, a deletion record, an incident record) carries
+    a seal.
+- **Known item, not post-quantum (for the pre-launch audit).** The [N3] row in `scripts/test-home-web-identity.mjs`
+  ("Stop using it" withdraws the identity for the rest of the open) does not check that `whoami` answers null after
+  the withdrawal. Removing the `withdrawn` test from idport.ts's whoami leaves that row green, on main as well as
+  here.
+
+## 2026-12-06 — No mutant suites; a change's rows are shown red on base
+
+- **Decision (maintainer).** The repo keeps no mutant suites. Every `scripts/test-*-mutants` rig, the anchor,
+  guard, scope and tree machinery under `scripts/lib/`, the desktop host's `lock-mutants.py`, and every
+  `--mutants` flag and its CI step are gone. This supersedes the earlier entries that ask for mutants, anchored
+  mutants, or "named rows and mutants" as a condition of approval, including the security conditions on #893's
+  lock rig. Those entries stay as history.
+- **What replaces them: red on base.** When a change edits source and also edits a rig that reads that source,
+  `scripts/check.mjs --affected` runs the head's rig against the base's source. It must go red there on a row,
+  or fail to load a file or export that the change adds. If it passes on base, or crashes without a red row, the
+  check fails. A row that held before the change still holds on base, so the rows that go red are the ones the
+  change made meaningful.
+- **Waiver.** A change with no behaviour change (a refactor, or a rig for behaviour that already held) carries
+  `Red-on-base: none — <reason>`, or `Red-on-base: <rig> none — <reason>` for one rig, in the pull request's
+  last commit message (CI fetches only that one; locally every commit since the base counts). It is printed as
+  waived and never counted as shown.
+- **Where it runs.** On a pull request, and locally with `--affected`. Not on a push to main. A rig in the full
+  tier, or one whose base needs a shell build past the run's budget, is listed NOT RUN. The PR body then carries
+  the output of `node scripts/check.mjs --red-on-base <rig>`. `scripts/test-red-on-base.mjs` (fast) holds it,
+  including the control: a changed row that does not reach the change makes the check fail.
+- **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
+  fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
+  per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.

@@ -13,8 +13,8 @@
 //
 // Two render paths, same API as always:
 //   - chartSnapshotSvg(el): static SVG string — editor canvas, thumbs, print.
-//   - mountChart(el, host, fromOption?): live instance — present mode
-//     (tooltips, zoom); with fromOption, animates from that option to its own.
+//   - mountChart(el, host, fromOption?, duration?): live instance — present
+//     mode (tooltips, zoom); with fromOption, animates from that option to its own.
 
 import { anim } from './anim.ts'
 
@@ -737,8 +737,15 @@ const sameShape = (a: Opt, b: Opt): boolean => {
  * Live chart for present mode. Returns a dispose handle. With `fromOption`,
  * the chart animates from that state to its own: same series types tween
  * their values in place; a type change (bar⇄pie) plays a staged sweep.
+ * `duration` (seconds) sets that animation's length; absent = 0.65 in place,
+ * 0.8 staged, as every caller that omits it has always had.
  */
-export function mountChart(el: ChartLike, host: HTMLElement, fromOption?: Record<string, unknown>): () => void {
+export function mountChart(
+  el: ChartLike,
+  host: HTMLElement,
+  fromOption?: Record<string, unknown>,
+  duration?: number,
+): () => void {
   host.innerHTML = ''
   if (getComputedStyle(host).position === 'static') host.style.position = 'relative'
   const w = el.w, h = el.h
@@ -798,7 +805,7 @@ export function mountChart(el: ChartLike, host: HTMLElement, fromOption?: Record
     tipEl.innerHTML =
       (title ? `<b>${escapeHtml(title)}</b><br>` : '') +
       rows.map((r) =>
-        `<span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${r.color};margin-right:5px"></span>` +
+        `<span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${swatchColor(r.color)};margin-right:5px"></span>` +
         `${escapeHtml(r.name)}${r.value !== undefined ? `: <b>${escapeHtml(r.value)}</b>` : ''}`,
       ).join('<br>')
     tipEl.style.display = 'block'
@@ -847,14 +854,14 @@ export function mountChart(el: ChartLike, host: HTMLElement, fromOption?: Record
   if (fromOption && JSON.stringify(fromOption) !== JSON.stringify(option)) {
     if (sameShape(fromOption as Opt, option)) {
       anim.to(clock, {
-        t: 1, duration: 0.65, ease: 'power2.inOut',
+        t: 1, duration: duration ?? 0.65, ease: 'power2.inOut',
         onUpdate: () => draw(lerpOption(fromOption, option, clock.t)),
       } as any)
     } else {
       // staged: hold old frame briefly, then sweep the new type in
       draw(fromOption as Opt)
       anim.to(clock, {
-        t: 1, duration: 0.8, delay: 0.05, ease: 'power2.inOut',
+        t: 1, duration: duration ?? 0.8, delay: 0.05, ease: 'power2.inOut',
         onUpdate: () => {
           const t = clock.t
           if (t < 0.3) {
@@ -882,4 +889,19 @@ export function mountChart(el: ChartLike, host: HTMLElement, fromOption?: Record
 }
 
 const escapeHtml = (s: string): string =>
-  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+
+/**
+ * A series colour for the tooltip swatch, which is written into a quoted
+ * `style` attribute. The option is document data, so the value is held to the
+ * characters colour notations use (the same rule as slides' cssColor and
+ * dash's preview cssColor): no quote, no `;`, no function that loads or
+ * indirects. Anything else shows as no swatch.
+ */
+const NOT_A_COLOUR = /\b(url|image-set|-webkit-image-set|image|cross-fade|element|paint|env|attr|var|expression)\s*\(/i
+export function swatchColor(v: unknown): string {
+  if (typeof v !== 'string') return 'transparent'
+  const s = v.trim()
+  if (!s || s.length > 48 || !/^[#a-zA-Z0-9(),.%\s/-]+$/.test(s) || NOT_A_COLOUR.test(s)) return 'transparent'
+  return s
+}

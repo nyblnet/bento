@@ -4,10 +4,12 @@
 // mutation — the captured copy is what gets re-serialized on save.
 
 import './styles.css'
+import { derive, deriveMemory } from './derive'
 import { anim } from './anim'
-import { configureApp, appConfig } from '../../kernel/src/app.ts'
+import { configureApp } from '../../kernel/src/app.ts'
+import { deckWindowTitle } from './wintitle'
 import { startTheme } from '../../kernel/src/theme.ts'
-import { startNetGuard } from '../../kernel/src/net.ts'
+import { allowHostRelay, startNetGuard } from '../../kernel/src/net.ts'
 import {
   capturePristine, readEmbeddedDoc, serializeFile, serializeAuto, downloadFile,
   suggestedFileName, parseEnvelope, decryptEnvelope, setEncryptionPassword,
@@ -18,7 +20,8 @@ import { buildSlidePreview } from './preview'
 import { APP_VERSION, checkForUpdates, buildUpdatedFile, applyUpdate, sandboxed } from './update'
 import { i18nApi, t, applyDirection } from './i18n'
 import { parseDoc, type BentoDoc, type TextElement } from './model'
-import { compactJson } from './compact'
+import { compactDoc, compactJson } from './compact'
+import { agentCopy } from './envelope'
 import { parseDocInputReport, fitAutoHeights, restack, type LoadReport } from './compactload'
 import { guardOpenedDoc } from './restoregate'
 import type { Dropped } from './untrusted'
@@ -29,8 +32,6 @@ function reportGuard(dropped: Dropped[]) {
 }
 import { validateDoc, type ValidateOpts } from './validate'
 import { buildSchema } from './schema'
-import { resolveThemeRefs } from './palette'
-import { routeAllConnectors } from './connectors'
 import { measureText, measureElement, type TextMeasureSpec } from './measure'
 import { starterDoc } from './starterdeck'
 import { injectFonts } from './fonts'
@@ -72,6 +73,12 @@ startTheme()
 // that did not make the change — which is precisely the set that has an open
 // socket it does not yet know to close (GHSA-5c3x-xqp6-g94r).
 startNetGuard()
+
+// A host that bounds its embedded view's network itself may declare one relay
+// (kernel net.ts hostRelay). Slides opts in: its relay socket and relay blob
+// requests may then reach that relay, and nothing else. Without a declaration
+// this changes nothing.
+allowHostRelay()
 
 // Chrome direction follows the VIEWER's language (Arabic/Hebrew/… get an RTL
 // interface). Deliberately AFTER capturePristine: saves re-serialize the
@@ -148,19 +155,15 @@ async function passwordGate() {
 }
 
 function bootWith(doc: BentoDoc, docIsFresh = false) {
-  // Derive palette-referenced colours once before anything renders. A file
-  // saved by this app already carries correct literals, so this is normally a
-  // no-op — it matters for a document whose JSON was written by hand or by an
-  // agent, where the refs may be right and the literals stale. Editing later
-  // re-derives through the editor's `doc` hook; nothing else would visit a
-  // player file at all.
-  resolveThemeRefs(doc)
-  // Same reason, connectors (#493): a hand- or agent-written deck can name a
-  // connector's from/to elements with endpoints that are stale or placeholder.
-  // The editor re-routes on edits, but nothing routed a slide nobody touched,
-  // and a player or audience file never meets the editor at all. Derived, not
-  // an edit: it does not dirty the deck or make an undo step.
-  routeAllConnectors(doc)
+  // Every derived value once, before anything renders (derive.ts): palette
+  // and token literals, component copies, frame layout, connector endpoints,
+  // stack fallbacks. A file saved by this app already carries them, so this
+  // is normally a no-op — it matters for a deck written by hand or by an
+  // agent (refs right, literals stale; connectors with placeholder endpoints,
+  // #493), for a file an older shell edited, and for a player or audience
+  // file, which never meets the editor at all. Derived, not an edit: it does
+  // not dirty the deck or make an undo step.
+  derive(doc, deriveMemory(doc))
   if (doc.collab?.role === 'audience') audienceMode(doc)
   else if (doc.readonly) playerMode(doc)
   else editorMode(doc, docIsFresh)
@@ -179,7 +182,7 @@ function bootWith(doc: BentoDoc, docIsFresh = false) {
  * the editor. (docs/DECISIONS.md, the broadcast entry.)
  */
 function audienceMode(doc: BentoDoc) {
-  document.title = `${doc.title} — ${appConfig().appName}`
+  document.title = deckWindowTitle(doc.title)
   if (doc.fonts?.length) injectFonts(doc)
   document.getElementById('bento-splash')?.remove()
 
@@ -238,7 +241,7 @@ function audienceMode(doc: BentoDoc) {
  * never expose the editor. Leaving the presentation lands on a minimal card.
  */
 function playerMode(doc: BentoDoc) {
-  document.title = `${doc.title} — ${appConfig().appName}`
+  document.title = deckWindowTitle(doc.title)
   if (doc.fonts?.length) injectFonts(doc)
   document.getElementById('bento-splash')?.remove()
   const card = document.createElement('div')
@@ -265,7 +268,7 @@ function playerMode(doc: BentoDoc) {
 
 function editorMode(doc: BentoDoc, docIsFresh = false) {
 
-document.title = `${doc.title} — ${appConfig().appName}`
+document.title = deckWindowTitle(doc.title)
 
 // Embedded fonts: register @font-face rules from the asset table so text
 // elements can use bundled families in the editor, presenter and thumbnails.
@@ -310,9 +313,27 @@ dismissSplash()
 // document model and serialize the full .bento.html file.
 ;(window as any).bento = {
   format: doc.format,
+  /**
+   * The LIVE document object, exactly as stored — including `collab`, the
+   * deck's sharing keys when it has a live session. For tooling that needs
+   * the whole file. An agent reading the deck uses read() instead: the same
+   * document, with the sharing keys left out.
+   */
   get doc() {
     return store.doc
   },
+  /**
+   * Agent-safe read: a detached copy of the document with the sharing keys
+   * left out (the whole `collab` block, and the envelope of every embedded
+   * document) — the same copy "Copy document JSON" puts on the clipboard.
+   * `{ compact: true }` returns the compact form (defaults omitted). Nothing
+   * an agent does needs the keys: loadDoc keeps the open deck's session.
+   */
+  read(opts?: { compact?: boolean }) {
+    const copy = agentCopy(store.doc)
+    return opts?.compact ? compactDoc(copy) : copy
+  },
+  /** The whole .bento.html file — it carries the deck's sharing keys (see doc). */
   serialize: () => {
     session.stampInto(store.doc)
     return serializeFile(store.doc)
@@ -334,11 +355,16 @@ dismissSplash()
     peers: () => session.peers(),
     flush: () => session.flush(),
     transports: () => session.transportKinds,
-    /** start an online session (mints doc.collab, connects the relay) */
+    /**
+     * Start an online session (mints doc.collab, connects the relay). Returns
+     * status only — `{ started, online }` — never the session block: the keys
+     * stay in the document, where the share copies take them from.
+     */
     share: () => {
       // same guard as editor.goLive(): an audience copy never mints a session
-      if (store.doc.collab?.role !== 'audience') void startSharing(session, store)
-      return store.doc.collab
+      const started = store.doc.collab?.role !== 'audience'
+      if (started) void startSharing(session, store)
+      return { started, online: onlineTransport()?.status ?? 'off' }
     },
     unshare: () => stopSharing(session, store),
     online: () => onlineTransport()?.status ?? 'off',
@@ -382,8 +408,10 @@ dismissSplash()
    * The document as compact JSON: every field equal to what the editor would
    * have inserted left out. The shape an agent should write; loadDoc and
    * "Replace from JSON…" take it back. The FILE is always saved full.
+   * Agent-safe like read(): the sharing keys are left out, as in "Copy
+   * compact JSON".
    */
-  compact: () => compactJson(store.doc),
+  compact: () => compactJson(agentCopy(store.doc)),
   /**
    * Report what the runtime would otherwise swallow: unknown keys, text that
    * overflows its box, elements off the canvas, effects that can never run,
@@ -422,8 +450,9 @@ dismissSplash()
    * apply() downloads it. check(url) accepts an override for testing.
    */
   /** true inside an embedded view (a sandboxed frame — Teams, SharePoint):
-   *  no update check, no network at all from the app; storage does not
-   *  persist. Decided once at boot by kernel net.ts sandboxed(). */
+   *  no update check and no network from the app, except the one relay its
+   *  host may declare (kernel net.ts hostRelay); storage does not persist.
+   *  Decided once at boot by kernel net.ts sandboxed(). */
   sandboxed: sandboxed(),
   updates: {
     version: APP_VERSION,

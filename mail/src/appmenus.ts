@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+//
+// What hangs off the bar: the File menu (on the wordmark), Save's caret, the
+// Help menu, the shortcut sheet and Preferences. Slides' three kinds, kept
+// apart the same way (DECISIONS 2026-10-30): Save ▾ holds only ways to SAVE;
+// the wordmark's File menu is what acts on the DOCUMENT; the corner cluster
+// is the APP, never the document.
+//
+// Every row is built with textContent. Nothing here reads message text.
+
+import { el } from './chrome.ts';
+import { t } from './i18n.ts';
+import { openMenu, openDialog, type MenuItem } from './mail-ui.ts';
+import { setTheme, themeChoice, THEME_CHOICES, type ThemeChoice } from '../../kernel/src/theme.ts';
+import { keyName, type Command, type CommandGroup } from './commands.ts';
+import type { AppContext } from './ctx.ts';
+
+const GROUPS: Array<[CommandGroup, () => string]> = [
+  ['go', () => t('Move around')],
+  ['triage', () => t('Act on a conversation')],
+  ['write', () => t('Write')],
+  ['calendar', () => t('Calendar')],
+  ['app', () => t('App')],
+  ['file', () => t('File')],
+];
+
+/** The kbd chips for one command. */
+function chips(c: Command): HTMLElement {
+  const box = el('span', 'm-keys');
+  const keys = c.shown ? [c.shown] : (c.keys ?? []).map(keyName);
+  keys.forEach((k, i) => {
+    if (i) box.append(el('span', 'm-keys-or', t('or')));
+    box.append(el('kbd', 'm-kbd', k));
+  });
+  return box;
+}
+
+/** The search operators, as the sheet lists them. Words in quotes are typed as they are. */
+const SEARCH_ROWS = (): Array<[string, string]> => [
+  ['from:ana', t('From an address or name')],
+  ['to:ben', t('To or copied to')],
+  ['subject:"board pack"', t('Words in the subject')],
+  ['has:attachment', t('With attachments (has:invite for invitations)')],
+  ['is:unread', t('Unread (is:starred for starred)')],
+  ['in:sent', t('In one folder (in:anywhere includes Trash)')],
+  ['label:travel', t('With a label')],
+  ['after:2026-11-01', t('On or after a day (before: for earlier)')],
+  ['-newsletter', t('Without a word')],
+];
+
+/** The shortcut sheet: every keyed command, by group, and the search words. */
+export function openShortcuts(ctx: AppContext): void {
+  const body: HTMLElement[] = [];
+  const grid = el('div', 'm-sheet');
+  for (const [g, name] of GROUPS) {
+    const cmds = ctx.commands.all().filter((c) => c.group === g && (c.keys?.length || c.shown));
+    if (!cmds.length) continue;
+    const sec = el('section', 'm-sheet-sec');
+    sec.append(el('h3', 'm-sheet-head', name()));
+    for (const c of cmds) {
+      const row = el('div', 'm-sheet-row');
+      row.append(el('span', 'm-sheet-label', c.label()), chips(c));
+      sec.append(row);
+    }
+    grid.append(sec);
+  }
+  const search = el('section', 'm-sheet-sec m-sheet-search');
+  search.append(el('h3', 'm-sheet-head', t('Search')));
+  for (const [op, what] of SEARCH_ROWS()) {
+    const row = el('div', 'm-sheet-row');
+    row.append(el('span', 'm-sheet-label', what), el('code', 'm-sheet-op', op));
+    search.append(row);
+  }
+  grid.append(search);
+  body.push(grid);
+  openDialog({ title: t('Keyboard shortcuts'), cls: 'm-sheet-dialog', body, actions: [], cancel: t('Close') });
+}
+
+const themeText = (c: ThemeChoice): string => ({ auto: t('Auto'), light: t('Light'), dark: t('Dark') })[c];
+
+/** Preferences: how the app looks and reads for this viewer. Never in the file. */
+export function openPreferences(ctx: AppContext): void {
+  const rows: HTMLElement[] = [];
+
+  const appearance = el('div', 'm-pref');
+  appearance.append(el('span', 'm-pref-k', t('Appearance')));
+  const seg = el('div', 'm-seg m-pref-seg');
+  seg.setAttribute('role', 'radiogroup');
+  seg.setAttribute('aria-label', t('Appearance'));
+  const paint = () => {
+    for (const b of seg.querySelectorAll<HTMLButtonElement>('button')) b.setAttribute('aria-checked', String(b.dataset.theme === themeChoice()));
+  };
+  for (const c of THEME_CHOICES) {
+    const b = el('button', 'm-btn m-segbtn', themeText(c));
+    b.type = 'button';
+    b.dataset.theme = c;
+    b.setAttribute('role', 'radio');
+    b.title = c === 'auto' ? t('Follow the system setting') : themeText(c);
+    b.addEventListener('click', () => { setTheme(c); paint(); });
+    seg.append(b);
+  }
+  paint();
+  appearance.append(seg);
+  rows.push(appearance);
+
+  const zone = el('div', 'm-pref');
+  zone.append(el('label', 'm-pref-k', t('Time zone')));
+  const pick = el('select', 'mv-input m-pref-zone');
+  pick.setAttribute('aria-label', t('Time zone'));
+  pick.title = t('Times in mail and the calendar are shown in this zone. Events keep their own.');
+  const system = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  let chosen = '';
+  try { chosen = localStorage.getItem('bento-mail-tz') ?? ''; } catch { /* private mode */ }
+  const auto = el('option', '', t('This device ({zone})', { zone: system.replace(/_/g, ' ') }));
+  auto.value = '';
+  pick.append(auto);
+  let zones: string[] = [];
+  try { zones = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') ?? []; } catch { /* old engine */ }
+  if (chosen && !zones.includes(chosen)) zones.unshift(chosen);
+  for (const z of zones) {
+    const o = el('option', '', z.replace(/_/g, ' '));
+    o.value = z;
+    pick.append(o);
+  }
+  pick.value = chosen;
+  pick.addEventListener('change', () => {
+    try {
+      if (pick.value) localStorage.setItem('bento-mail-tz', pick.value);
+      else localStorage.removeItem('bento-mail-tz');
+    } catch { /* private mode */ }
+    ctx.prefsChanged();
+  });
+  zone.append(pick);
+  rows.push(zone);
+
+  openDialog({ title: t('Preferences'), cls: 'm-prefs', body: rows, actions: [], cancel: t('Done') });
+}
+
+/** About: what this file is. Only about. */
+export function openAbout(): void {
+  const p = (text: string) => el('p', 'mv-dialog-text', text);
+  openDialog({
+    title: t('About bento/mail'),
+    body: [
+      p(t('Mail and calendar in one file. The file you have open is the mailbox: it holds your messages and events with the app that reads them, so it opens anywhere, offline, with nothing installed and no account.')),
+      p(t('Nothing is sent anywhere. Pictures and other remote content in messages stay blocked until you ask for them, and messages are shown in a sealed frame that runs no scripts.')),
+    ],
+    actions: [], cancel: t('Close'),
+  });
+}
+
+/** The File menu, off the wordmark: what acts on the document. */
+export function openFileMenu(ctx: AppContext, anchor: HTMLElement): void {
+  const run = (id: string) => () => { ctx.commands.run(id); };
+  const items: MenuItem[] = [
+    { label: t('Import mail (.eml, .mbox)…'), icon: 'import', run: run('file.import-mail') },
+    { label: t('Import calendar (.ics)…'), icon: 'calendar', run: run('file.import-ics') },
+    { label: t('Export all mail (.mbox)'), icon: 'download', run: run('file.export-mbox'), tip: t('Every message except Trash and Spam, as one file any mail program imports') },
+    { label: t('Export calendars (.ics)'), icon: 'download', run: run('file.export-ics') },
+    { label: t('About bento/mail'), icon: 'info', run: run('app.about') },
+  ];
+  openMenu(anchor, items);
+}
+
+/** Save's caret: only ways to save. */
+export function openSaveMenu(ctx: AppContext, anchor: HTMLElement): void {
+  openMenu(anchor, [
+    { label: t('Save'), icon: 'check', tip: t('Save (⌘S)'), run: () => { ctx.commands.run('file.save'); } },
+    { label: t('Save as…'), icon: 'download', tip: t('Save as a new file (⇧⌘S)'), run: () => { ctx.commands.run('file.save-as'); } },
+  ]);
+}
+
+/** Help: where to learn the app. */
+export function openHelpMenu(ctx: AppContext, anchor: HTMLElement): void {
+  openMenu(anchor, [
+    { label: t('Keyboard shortcuts'), icon: 'keyboard', run: () => { ctx.commands.run('app.shortcuts'); } },
+    { label: t('About bento/mail'), icon: 'info', run: () => { ctx.commands.run('app.about'); } },
+  ]);
+}

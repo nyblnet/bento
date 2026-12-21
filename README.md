@@ -97,8 +97,8 @@ deep dive: [docs/architecture.md](docs/architecture.md).
 
 ## Build from source
 
-Node 20+ and npm are all you need — the app is a single-page build with no
-backend to stand up.
+Use the Node.js version pinned in [`.nvmrc`](.nvmrc) and npm. The app is a
+single-page build with no backend to stand up.
 
 ```bash
 cd slides
@@ -107,8 +107,10 @@ npm run dev            # dev server (http://localhost:5173)
 npm run build:single   # → dist-single/Bento_Slides.bento.html (the product)
 ```
 
-`node scripts/test-sync.ts` runs the CRDT convergence rig. Releases are cut
-locally so the signing key never leaves the maintainer's machine — see
+From the repository root, `node scripts/test-sync.ts` runs the CRDT convergence
+rig. If you are still in `slides/`, use `node ../scripts/test-sync.ts` instead.
+Releases are cut locally so the signing key never leaves the maintainer's
+machine — see
 [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Where to read more
@@ -157,7 +159,9 @@ existing file through the signed update channel.
 ## License
 
 Bento is open source under the [MIT License](LICENSE) — all software here is
-MIT, © 2026 The Bento authors. Bundled runtime components (reveal.js,
+MIT, © 2026 The Bento authors, except the bento/id directory service in
+[`server/directory/`](server/directory/), which is
+[AGPL-3.0-only](server/directory/LICENSE). Bundled runtime components (reveal.js,
 Moveable, Selecto) are MIT; the embedded typefaces (Fraunces, Instrument Sans)
 are OFL; gallery imagery is public-domain (see
 `scripts/gallery-photos/SOURCES.md`). Each component keeps its own license.

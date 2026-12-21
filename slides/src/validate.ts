@@ -22,12 +22,14 @@
 // a DOM (node tooling) the measured checks are skipped and `measured` reports
 // false, rather than guessing.
 
-import type { BentoDoc, Slide, SlideElement, TableElement, TextElement } from './model.ts'
+import type { BentoDoc, CodeElement, Slide, SlideElement, TableElement, TextElement } from './model.ts'
+import { isWebUrl } from './model.ts'
 import { MODEL_KEYS } from './modelkeys.generated.ts'
 import { isRemoteUrl } from '../../kernel/src/net.ts'
 import { measureElements, measureTables } from './measure.ts'
 import { BUILTIN_FONTS } from './fonts.ts'
-import { eachRef, paletteOf, parseThemeRef, resolveRef, _readPath } from './palette.ts'
+import { eachRef, keepAlpha, paletteOf, parseThemeRef, resolveRef, _readPath } from './palette.ts'
+import { tokenName } from './tokens.ts'
 
 export type Severity = 'error' | 'warning' | 'info'
 
@@ -173,18 +175,32 @@ export function validateDoc(doc: BentoDoc, opts: ValidateOpts = {}): ValidateRes
   // the invitation, and that is deliberate.
   //
   // It is also invisible. Nothing on screen and nothing in the JSON's shape says
-  // "this document grants write access to whoever holds it", so anyone handing
+  // "this document opens a live room for whoever holds it", so anyone handing
   // the file to a chat, a ticket or an agent harness is transferring a
   // capability while believing they are sharing a document.
   //
-  // Reported only when PRIVATE material is present: a reader or invite copy has
-  // `collab` and no secrets, and flagging that would be noise. Info, not a
-  // warning — carrying these keys in your own working file is correct.
-  const secrets = (['writerPriv', 'ownerPriv', 'invite'] as const)
-    .filter((k) => (doc.collab as Record<string, unknown> | undefined)?.[k])
-  if (secrets.length) {
+  // Reported whenever the deck carries ANY sharing key. The room key alone is
+  // a capability — it reads the room live (and writes to an unsigned room) —
+  // so read-only copies, invite copies and presenter files are reported too,
+  // each with what its keys grant. Info, not a warning: carrying these keys in
+  // your own working file is correct. read() / Copy document JSON leave them out.
+  const c = doc.collab as Record<string, unknown> | undefined
+  const held = c ? (['key', 'writerPriv', 'ownerPriv', 'invite', 'audience'] as const).filter((k) => c[k]) : []
+  if (c && held.length) {
+    const roomName = typeof c.room === 'string' ? (c.room.split('/d/').pop() ?? '') : ''
+    const unsigned = !!c.key && !roomName.startsWith('w')
+    const grants: string[] = []
+    if (c.ownerPriv) grants.push('the owner key (write, invite and remove members)')
+    if (c.writerPriv) grants.push('a writer key (write)')
+    if (c.invite) grants.push('an invite (join with its role)')
+    if (c.audience) grants.push('the audience ticket store (admit audiences to a show)')
+    if (c.key) grants.push(unsigned
+      ? 'the room key of an unsigned room (read every edit, and write)'
+      : c.role === 'audience'
+        ? 'a show key (watch the live show)'
+        : 'the room key (read every edit live, and what the relay has stored)')
     add({ code: 'collab-secrets-present', severity: 'info', path: 'collab',
-      message: `This deck carries live-session private keys (${secrets.join(', ')}) — anything that receives this file or its JSON can join the room and write to it. Expected in your own working file; strip it (Save → a share copy, or Stop sharing) before handing the deck to a chat, a ticket or an agent.` })
+      message: `This deck carries live-session keys (${held.join(', ')}): ${grants.join('; ')}. Anything that receives this file or its JSON holds the same access${c.role === 'reader' ? ' — a read-only copy still carries the room key' : ''}. Expected in your own working file; before handing the deck to a chat, a ticket or an agent, use window.bento.read() or Save → Copy document JSON, which leave the keys out.` })
   }
 
   const embedded = new Set((doc.fonts ?? []).map((f) => f.family.trim().toLowerCase()))
@@ -200,6 +216,7 @@ export function validateDoc(doc: BentoDoc, opts: ValidateOpts = {}): ValidateRes
       message: `"${stack.split(',')[0].trim()}" is not in doc.fonts, so it renders only for viewers who happen to have it installed — everyone else silently gets the next family in the stack. Embed the woff2 in doc.assets and declare it in doc.fonts.` })
   }
   checkFamily(doc.theme?.fontFamily, { path: 'theme.fontFamily' })
+  checkFamily(doc.theme?.codeFontFamily, { path: 'theme.codeFontFamily' })
   checkFamily(doc.theme?.headingFamily, { path: 'theme.headingFamily' })
 
   // ---- brand palette references --------------------------------------------
@@ -212,6 +229,12 @@ export function validateDoc(doc: BentoDoc, opts: ValidateOpts = {}): ValidateRes
     const palette = paletteOf(doc)
     eachRef(doc, ({ slide, element, path, token }) => {
       const at = { slide: slide.id, ...(element ? { element: element.id } : {}) }
+      const name = tokenName(token)
+      if (name) {
+        if (!(doc.theme.tokens?.set && Object.hasOwn(doc.theme.tokens.set, name))) add({ ...at, code: 'token-unknown', severity: 'warning', path: `themeRefs.${path}`,
+          message: `There is no token "${name}" in theme.tokens, so this value will not follow it. Add the token, or drop the reference.` })
+        return
+      }
       const parsed = parseThemeRef(token)
       if (!parsed) {
         add({ ...at, code: 'theme-ref-malformed', severity: 'warning', path: `themeRefs.${path}`,
@@ -223,8 +246,10 @@ export function validateDoc(doc: BentoDoc, opts: ValidateOpts = {}): ValidateRes
           message: `Palette slot "${parsed.slot}" is empty, so this colour will not follow the palette. Set it in the theme, or drop the reference.` })
         return
       }
-      const want = resolveRef(token, palette)
       const have = _readPath(element ?? slide, path)
+      // a reference names the hue; the colour keeps its own opacity (palette.ts keepAlpha)
+      const base = resolveRef(token, palette)
+      const want = base ? keepAlpha(have, base) : base
       if (typeof have !== 'string') {
         add({ ...at, code: 'theme-ref-dangling', severity: 'warning', path: `themeRefs.${path}`,
           message: `There is no colour at "${path}" for this reference to control — it does nothing. Remove it, or restore the property.` })
@@ -286,6 +311,13 @@ export function validateDoc(doc: BentoDoc, opts: ValidateOpts = {}): ValidateRes
           }
         }
       }
+      // text kept on a box that is not text: never drawn, and nothing in the
+      // editor shows or clears it, so whoever wrote it should know
+      const kept = (el as { html?: unknown }).html
+      if (el.type !== 'text' && typeof kept === 'string' && kept.trim() !== '') {
+        add({ ...at, code: 'hidden-text', severity: 'warning', path: 'html',
+          message: `This ${el.type} element carries text in "html", which is never drawn on a ${el.type}: nobody sees it in the editor and nothing there can clear it, but it stays in the file. Remove it, or put the text in a text element.` })
+      }
       if (el.fx) {
         for (const k of Object.keys(el.fx)) {
           if (!(MODEL_KEYS.fx as readonly string[]).includes(k)) {
@@ -346,7 +378,8 @@ export function validateDoc(doc: BentoDoc, opts: ValidateOpts = {}): ValidateRes
       }
 
       // references -----------------------------------------------------------
-      if (el.link && !slideIds.has(el.link)) {
+      // a web address is a link too (model.ts isWebUrl): it opens in a new tab
+      if (el.link && !slideIds.has(el.link) && !isWebUrl(el.link)) {
         add({ ...at, code: 'broken-link', severity: 'error', path: 'link',
           message: `Links to slide "${el.link}", which does not exist — clicking it does nothing.` })
       }
@@ -387,7 +420,7 @@ export function validateDoc(doc: BentoDoc, opts: ValidateOpts = {}): ValidateRes
         }
       }
 
-      if (el.type === 'text') checkFamily((el as TextElement).fontFamily, at)
+      if (el.type === 'text' || el.type === 'code') checkFamily((el as TextElement | CodeElement).fontFamily, at)
 
       // charts ---------------------------------------------------------------
       if (el.type === 'chart' && el.option) validateChart(el.option as any, at, add)

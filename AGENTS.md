@@ -2,7 +2,8 @@
 
 Guidance for AI coding agents (Claude Code, Codex, Antigravity, …) and human
 contributors. This file is the **tool-agnostic contract**; Claude Code also
-reads `CLAUDE.md` (the deep architecture guide for `slides/`). If your tool
+reads `CLAUDE.md` (repo-wide notes) and `slides/CLAUDE.md` (the deep
+architecture guide for `slides/`). If your tool
 only reads one file, read this one, then follow the pointers.
 
 ## What this project is
@@ -29,8 +30,8 @@ are in `docs/DECISIONS.md` — don't reopen them.
   once (you are probably one of them).
 - `docs/DECISIONS.md` — settled decisions. Don't relitigate them in code;
   append new ones.
-- `CLAUDE.md` — deep architecture + hard-won gotchas, authoritative for
-  `slides/` internals.
+- `slides/CLAUDE.md` — deep architecture + hard-won gotchas, authoritative for
+  `slides/` internals (`kernel/CLAUDE.md` maps its kernel sections).
 - `docs/collab-design.md` — the sync/collab spec + threat model.
 
 ## Hard rules (each one has broken something before)
@@ -90,6 +91,11 @@ are in `docs/DECISIONS.md` — don't reopen them.
     in a browser when it's user-visible. Report failures honestly.
 
 ## Authoring a deck as an agent: the compact form
+
+A deck that has been shared live (`collab.sync` in its `#bento-doc` block) is
+not edited in place: use `scripts/bento-edit.ts` (published as
+`https://bento.page/tools/bento-edit.mjs`), or a later open can put the old
+text back. `docs/agents.md` (File harness) has the commands.
 
 The JSON in `#bento-doc` is the full document: every element carries every
 field, including a dozen defaults no author chose. Write the **compact** form
@@ -194,6 +200,17 @@ node ../scripts/test-sync.ts        # CRDT convergence rig (SEEDS/STEPS/ACTORS e
 node ../scripts/test-preview.ts     # first-page preview rig (encryption veto, output safety)
 node ../scripts/shell-gate.mjs dist-single/Bento_Slides.bento.html   # splice conformance
 ```
+
+Checks, from the repo root:
+
+```sh
+node scripts/check.mjs --affected            # the quick check: what your diff reaches, ~1 min (what CI's `validate` runs)
+node scripts/check.mjs --affected --dry-run  # its plan: what runs, and what it leaves to the sweep
+node scripts/sweep.mjs --release slides <commit>  # the release check (what changed since the last slides tag, every tier); release.mjs needs it green
+```
+
+Test tiers are in `scripts/lib/test-tiers.mjs`, each with a reason. A slow rig
+moves to the full tier there; it is never skipped, weakened or deleted.
 
 ## Check your deck
 

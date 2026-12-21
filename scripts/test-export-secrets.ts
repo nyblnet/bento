@@ -179,7 +179,13 @@ const privateFields = collabFields.filter((f, i) => /Priv$/.test(f) || f === 'in
 ok(collabFields.includes('key') && privateFields.length >= 4 && privateFields.includes('audience'),
   `model.ts declares ${collabFields.length} collab fields, ${privateFields.length} of them private (${privateFields.join(', ')})`)
 
-const stripper = body('stripCollabSecrets')
+// The stripper lives in slides/src/envelope.ts (shared by the editor's exports
+// and window.bento's agent reads); the editor imports it.
+const ENVELOPE = 'slides/src/envelope.ts'
+const stripper = bodies(read(ENVELOPE)).get('stripCollabSecrets') ?? ''
+ok(stripper.length > 0, `${ENVELOPE} defines stripCollabSecrets()`)
+ok(/import \{[^}]*\bstripCollabSecrets\b[^}]*\} from '\.\.\/envelope'/.test(editorSrc),
+  'editor.ts strips through the shared stripCollabSecrets (envelope.ts), not a copy of its own')
 for (const f of privateFields) {
   ok(new RegExp(`delete doc\\.collab\\.${f}\\b`).test(stripper),
     `stripCollabSecrets drops ${f} from a copy that keeps the room`)
@@ -519,7 +525,10 @@ function exportedBody(src: string, name: string): string {
 // reintroduce neither the delete-stripper nor a spread-the-source bypass. (dash's
 // builders live in sync/online.ts — its own guard is below. The cross-app sweep
 // that no builder in ANY app bypasses the allowlist follows it.)
-for (const app of ['spaces', 'type', 'slides']) {
+// dash joined 2026-10-20: its Share popover's whole-document copies live in
+// dash/src/share.ts (behaviour: scripts/test-dash-share.ts); the collab-block
+// builders in sync/online.ts keep their own guard below.
+for (const app of ['spaces', 'type', 'slides', 'dash']) {
   const rel = `${app}/src/share.ts`
   const src = read(rel)
   ok(!/stripCollabSecrets/.test(src), `${rel}: the delete-based stripper is gone — the kernel allowlist replaces it`)
@@ -610,6 +619,7 @@ for (const app of ['spaces', 'type', 'slides']) {
     ['type/src/share.ts', ['readerCopy', 'inviteCopy']],
     ['slides/src/share.ts', ['readerCopy', 'inviteCopy']],
     ['dash/src/sync/online.ts', ['readerCopy', 'inviteCopy']],
+    ['dash/src/share.ts', ['readerCopy', 'inviteCopy']],
   ]
   let bypasses = 0
   for (const [rel, fns] of BUILDERS) {

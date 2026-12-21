@@ -1,0 +1,260 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+//
+// The seams between the modules of bento/form: what the pure modules export,
+// and what the three views take from the boot code. Types only; nothing here
+// runs.
+//
+//   logic.ts        visibility, validation, scoring          (pure)
+//   seal.ts         the sealed response envelope             (WebCrypto)
+//   results.ts      summaries and CSV                        (pure)
+//   collectorfile.ts  the envelopes inside a collector file  (pure)
+//   dashdoc.ts      the responses as a bento/dash document   (pure)
+//   fill.ts         fill mode: the form people answer        (DOM)
+//   builder.ts      the owner's editor                       (DOM)
+//   resultsview.ts  the owner's results                      (DOM)
+//   main.ts         boot, save, the bar, the three tabs      (DOM + kernel)
+
+import type { Answers, FormDoc, Item, Response } from './model.ts'
+import type { Store } from './store.ts'
+
+// ───────────────────────────────────────────────────────────────── logic.ts
+//
+//   visibleIds(doc, answers): Set<string>
+//       ids of the pages AND items shown for these answers. A condition on a
+//       hidden or unanswered question is false (except `empty`, which is true).
+//   cleanAnswers(doc, answers): Answers
+//       only answers to visible questions, of the right type for their item,
+//       with unknown option ids removed and empty values dropped. For a choice
+//       or multi with `other: true` whose answer holds OTHER_ID, the typed
+//       text rides along under otherKey(item.id); otherwise that key is
+//       dropped. A ranking is kept only as a full permutation; a matrix keeps
+//       its known rows and columns.
+//   otherText(item, answers): string | undefined
+//       the text beside "Other" in a stored response, when "Other" is chosen.
+//   validate(doc, answers): Problem[]
+//       over visible questions only, in form order. A required matrix needs
+//       every row answered. The time / email / url / phone checks are FORMAT
+//       checks only: they never reach for the network.
+//   score(doc, answers): Score | null
+//       null when the quiz is off or the document carries no answer key.
+//       A ranking and a matrix are never right: they have no key to match.
+//   lint(doc): Lint[]
+//       what the builder warns about: a question with no label, a choice,
+//       ranking or matrix with fewer than two options, a matrix with no rows,
+//       a condition naming a missing or LATER question.
+//   ratingMax(item): number         the top of a rating (1..max)
+//   hasOther(item): boolean         whether the question offers "Other"
+
+export type ProblemCode =
+  | 'required' | 'tooLong' | 'notNumber' | 'tooSmall' | 'tooLarge' | 'badDate' | 'badOption'
+  | 'badTime' | 'badEmail' | 'badUrl' | 'badPhone'
+  /** "Other" is chosen and its text is empty */
+  | 'otherEmpty'
+export interface Problem { item: string; code: ProblemCode }
+
+export interface ItemScore { got: number; max: number; right: boolean }
+export interface Score { got: number; max: number; per: Record<string, ItemScore> }
+
+export type LintCode = 'noLabel' | 'fewOptions' | 'noRows' | 'condMissing' | 'condLater' | 'noQuestions'
+export interface Lint { item?: string; code: LintCode }
+
+// ───────────────────────────────────────────────────────────────── seal.ts
+//
+//   mintCollectKey(): Promise<{ pub: string; priv: string }>
+//   seal(payload: SealedPayload, to: { docId: string; pub: string }): Promise<Envelope>
+//   open(env: Envelope, key: { docId: string; priv: string }): Promise<unknown | null>
+//       the parsed plaintext, or null for ANY failure (wrong form, wrong key,
+//       tampered, malformed, oversize). Never throws.
+//   encodeCode(env): string          one line of text a person can paste
+//   encodeFile(env): string          the JSON text of a `.bento-response` file
+//   encodeFileMany(envs): string     the same file holding many: a JSON array
+//   readEnvelopes(text): Envelope[]  every envelope found in a pasted text or
+//       a file's text: a file's JSON, one code, or several codes separated by
+//       whitespace. Shape-checked; junk is skipped, never thrown on.
+//   fingerprint(pub): Promise<string>  a short display hash of the collect key
+//
+// The envelope's shape check (isEnvelope) and its bounds live in model.ts: a
+// collector file holds envelopes, so they are part of the format.
+
+// ───────────────────────────────────────────────────────────────── collectorfile.ts
+//
+//   readCollectorFile(text, formId): { ok: true; envelopes; dropped } | { ok: false }
+//       the sealed envelopes of a collector file's TEXT, for the form `formId`
+//       (the owner file's docId; the collector file has its own).
+//       A bounded string scan for the one #bento-doc block; the file is never
+//       parsed as HTML. Not this form's collector file, in any way: ok false.
+//   envelopesFromFileText(text, formId): Envelope[]   the same, [] when unreadable
+//   looksLikeHtml(text): boolean     a file for this module, not a response file
+
+/** `v: 1` is frozen: ephemeral ECDH P-256, HKDF-SHA-256
+ *  (info "bento/form/seal/v1"), AES-GCM-256, AAD = docId + "\n" + rev. */
+export interface Envelope {
+  t: 'bento-form-response'
+  v: 1
+  /** the form's docId */
+  form: string
+  /** the form revision answered (also bound as AAD) */
+  rev: string
+  /** the ephemeral public key, raw P-256 point, base64url */
+  e: string
+  iv: string
+  ct: string
+}
+
+/** What is inside the seal. */
+export interface SealedPayload {
+  rid: string
+  at: number
+  rev: string
+  answers: Answers
+}
+
+export const RESPONSE_FILE_EXT = '.bento-response'
+export const CODE_PREFIX = 'bento-form-response:1:'
+
+// ───────────────────────────────────────────────────────────────── results.ts
+//
+//   summarize(doc): ItemSummary[]   one per question, test responses left out
+//   toCSV(doc): string              RFC 4180, CRLF, a header row; one row per
+//                                   response; shaped for bento/dash's importer.
+//                                   yesno and consent: TRUE / FALSE (consent:
+//                                   TRUE or empty). ranking: a column per
+//                                   option holding its rank. matrix: a column
+//                                   per row (labels joined by "; " when
+//                                   `multiple`). "Other": a `label: Other`
+//                                   column holding the typed text.
+//   counted(doc): Response[]        the responses a summary counts
+//
+// dashdoc.ts
+//
+//   toDashDoc(doc): object          the counted responses as a complete
+//                                   bento/dash document: one dataset, typed
+//                                   columns, the CSV's rows and headers
+
+export interface OptionCount { id: string; label: string; n: number }
+/** ranking: one option's average position (1 = first). */
+export interface RankMean { id: string; label: string; mean: number }
+/** matrix: one row, counted against the columns. */
+export interface RowSummary { id: string; label: string; answered: number; counts: OptionCount[] }
+export interface ItemSummary {
+  item: Item
+  /** responses that answered this question */
+  answered: number
+  /** choice / multi / dropdown: per option, in the item's order, then an
+   *  "Other" row (id OTHER_ID, label 'Other') when the question offers it.
+   *  scale / rating: per step. yesno: ids 'yes' and 'no' (labels 'Yes', 'No').
+   *  consent: one row, id 'yes' (label 'Agreed'). The labels of these fixed
+   *  rows are English; a view translates them by id. */
+  counts?: OptionCount[]
+  /** number / scale / rating */
+  mean?: number
+  median?: number
+  min?: number
+  max?: number
+  /** text / paragraph / date / time / email / url / phone: the answers,
+   *  newest first */
+  texts?: string[]
+  /** choice / multi with "Other": what was typed beside it, newest first */
+  otherTexts?: string[]
+  /** ranking: average rank per option, best (lowest) first; an option nobody
+   *  ranked has no row. Ties keep the item's order. */
+  ranks?: RankMean[]
+  /** matrix: per row, in the item's order */
+  rows?: RowSummary[]
+}
+
+// ───────────────────────────────────────────────────────────────── views
+
+/** What Submit hands back to fill mode. */
+export interface Submitted {
+  envelope: Envelope
+  /** the pasteable form of the same envelope; empty from a collector, which
+   *  keeps the envelope itself and hands nothing back */
+  code: string
+  /** the rid, shown as the receipt */
+  rid: string
+  /** set when the document grades itself (practice quiz) */
+  score?: { got: number; max: number }
+}
+
+export interface FillOpts {
+  doc: FormDoc
+  /** true inside the owner file's Preview tab: Submit validates and shows the
+   *  confirmation, seals nothing, and says it is a preview. */
+  preview: boolean
+  /** Seal these answers. Rejects only on a crypto failure. */
+  submit(answers: Answers): Promise<Submitted>
+  /** Offer the envelope as a `.bento-response` download. */
+  saveResponseFile(s: Submitted): void
+  /** Put text on the clipboard; resolves false when the browser refuses. */
+  copyText(text: string): Promise<boolean>
+  /** A draft in progress, restored on open (viewer state; never in the file). */
+  loadDraft(): Answers | null
+  saveDraft(answers: Answers | null): void
+  /** A response this window already sealed: mount on the page that hands it
+   *  back, not on an empty form. Set when fill mode is drawn again in another
+   *  language after Submit. */
+  resume?: Submitted
+  /** Set on a collector copy: one device, many people. submit() resolves as
+   *  soon as the response is sealed and held; where it is kept is the host's
+   *  business, reported through `state`. The answers are gone from the page by
+   *  then, and the screen that follows never leads back to them. The host
+   *  stores no drafts in this mode. Unmounting always hands it the answers
+   *  through saveDraft, so it can redraw the form in another language with
+   *  them, from memory. */
+  collector?: CollectorHost
+}
+
+/** Where the responses this window holds are. */
+export interface CollectState {
+  /** kept: a read back showed them in the file or the browser's copy.
+   *  saving: a save is under way, within its time limit. unsaved: neither. */
+  phase: 'saving' | 'kept' | 'unsaved'
+  /** every one of them is in a file that was downloaded: not proof it arrived */
+  exported: boolean
+  /** the next person may start */
+  next: boolean
+}
+
+export interface CollectorHost {
+  onNext(): void
+  state(): CollectState
+  /** Called whenever state() may have changed. Returns the unsubscribe. */
+  watch(fn: () => void): () => void
+  /** Try again to keep what is already sealed. Never seals anything. */
+  retry(): void
+  /** Download every sealed response this window holds. */
+  exportAll(): void
+  /** Somebody looked, and the downloaded file is there. */
+  confirmExport(): void
+}
+
+export interface BuilderOpts {
+  store: Store
+}
+
+export interface ImportReport {
+  added: number
+  updated: number
+  duplicate: number
+  /** envelopes for another form, undecryptable, or not a response */
+  rejected: number
+}
+
+export interface ResultsOpts {
+  store: Store
+  /** Open every envelope found in these texts and add what is readable. */
+  importTexts(texts: string[]): Promise<ImportReport>
+  exportCSV(): void
+  /** Grade one response, when the owner file has an answer key. */
+  scoreOf(r: Response): { got: number; max: number } | null
+}
+
+/** Every view is mounted into an element and torn down by the function it
+ *  returns. A view redraws itself on the store's 'doc' event. */
+export type Unmount = () => void
+
+//   fill.ts          export function mountFill(root: HTMLElement, o: FillOpts): Unmount
+//   builder.ts       export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount
+//   resultsview.ts   export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount

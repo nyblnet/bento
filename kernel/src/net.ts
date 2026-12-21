@@ -98,6 +98,90 @@ export const sandboxed = (): boolean => {
 }
 
 /**
+ * THE HOST-FRAME RELAY EXCEPTION. bento/home in a browser runs a document in
+ * a frame that is all three signs above (framed, opaque, storage-less), so
+ * sandboxed() keeps it off the network, and a document with a live session
+ * could not join it there the way the same file does from file://. A host
+ * that bounds the frame's network itself (its frame CSP names exactly one
+ * relay origin) says so by installing a DECLARATION before the document runs:
+ *
+ *   Object.defineProperty(window, '__bentoHostNet',
+ *     { value: Object.freeze({ v: 1, relay: 'wss://sync.example' | null }) })
+ *
+ * (non-writable, non-configurable, non-enumerable). What it buys is narrow:
+ * sandboxed() does not change, so update checks, language packs and every
+ * other request stay refused; only a call that asks for it ({ relay: true },
+ * made by the relay socket in sync/online.ts and the relay blob fetch in
+ * sync/blobs.ts) to exactly the declared origin (wss:, or https: for blobs)
+ * passes, and only once the app has opted in (allowHostRelay). The frame's
+ * CSP stays the bound: the declaration only stops the kernel suppressing
+ * itself. In a Teams-style pane nobody declares anything, so nothing changes.
+ *
+ * What makes a declaration honoured: an OWN data property of the global,
+ * non-writable and non-configurable (a document's markup can only clobber a
+ * NAMED property, which is never own; a sloppy `window.x = …` is writable),
+ * holding a frozen plain object with exactly the keys `v` (1) and `relay`
+ * (null, or an exact wss: origin; ws: only to a loopback host, for a local
+ * relay). Anything else, and any read that throws, is no declaration. It is
+ * read ONCE, when this module is evaluated, which is before any of the
+ * document's content renders: a declaration that appears later is ignored.
+ */
+const HOST_NET = '__bentoHostNet'
+const LOOPBACK = /^(?:127\.\d{1,3}\.\d{1,3}\.\d{1,3}|localhost|\[::1\])$/
+function readHostRelay(): string | null {
+  try {
+    const d = Object.getOwnPropertyDescriptor(globalThis, HOST_NET)
+    if (!d || !('value' in d) || d.writable || d.configurable) return null
+    const v: unknown = d.value
+    if (!v || typeof v !== 'object' || !Object.isFrozen(v)) return null
+    const proto = Object.getPrototypeOf(v)
+    if (proto !== Object.prototype && proto !== null) return null
+    const keys = Reflect.ownKeys(v)
+    if (keys.length !== 2 || !keys.includes('v') || !keys.includes('relay')) return null
+    // through descriptors, so no getter of a forged object ever runs
+    const vd = Object.getOwnPropertyDescriptor(v, 'v')
+    const rd = Object.getOwnPropertyDescriptor(v, 'relay')
+    if (!vd || !('value' in vd) || vd.value !== 1 || !rd || !('value' in rd)) return null
+    const r: unknown = rd.value
+    if (typeof r !== 'string') return null
+    const u = new URL(r)
+    if (u.protocol !== 'wss:' && !(u.protocol === 'ws:' && LOOPBACK.test(u.hostname))) return null
+    if (u.username || u.password || `${u.protocol}//${u.host}` !== r) return null
+    if (!/^[a-z0-9.\-[\]:]+$/.test(u.host)) return null
+    return r
+  } catch {
+    return null
+  }
+}
+const declaredRelay: string | null = readHostRelay()
+let hostRelayJoins = false
+
+/** The relay origin this document's host declared (see above), or null. */
+export const hostRelay = (): string | null => declaredRelay
+
+/**
+ * The app opts in to joining through a host's declared relay. Until an app
+ * calls this, a declaration changes nothing at all.
+ */
+export function allowHostRelay(): void { hostRelayJoins = true }
+
+/** How a request asks for the host-frame relay exception. */
+export interface NetHow { relay?: boolean }
+
+/** May this sandboxed document make THIS relay request? Socket: the declared
+ *  origin itself. Fetch: its http(s) twin (the relay's blob store). */
+function hostRelayPermits(url: string, kind: 'ws' | 'http', how: NetHow): boolean {
+  if (how.relay !== true || !hostRelayJoins || declaredRelay === null) return false
+  try {
+    const u = new URL(url)
+    const want = kind === 'ws' ? declaredRelay : declaredRelay.replace(/^ws(s?):/, 'http$1:')
+    return `${u.protocol}//${u.host}` === want && !u.username && !u.password
+  } catch {
+    return false
+  }
+}
+
+/**
  * Is this document's localStorage / IndexedDB SHARED with other local documents?
  *
  * Chrome gives every `file://` page ONE origin, so one deck's localStorage and
@@ -201,9 +285,15 @@ export function startNetGuard(): void {
 
 // ——— the primitives
 
-/** fetch(), refused when offline and abortable the moment the switch flips. */
-export async function netFetch(input: string | URL, init: RequestInit = {}): Promise<Response> {
-  if (sandboxed()) throw new SandboxedError(String(input))
+/** fetch(), refused when offline and abortable the moment the switch flips.
+ *  `how.relay` asks for the host-frame relay exception (relay blobs only). */
+export async function netFetch(input: string | URL, init: RequestInit = {}, how: NetHow = {}): Promise<Response> {
+  if (sandboxed()) {
+    if (!hostRelayPermits(String(input), 'http', how)) throw new SandboxedError(String(input))
+    // Let through by the host's declaration: never follow a redirect. The frame's
+    // CSP refuses a hop off the relay anyway (measured); this does not lean on it.
+    init = { ...init, redirect: 'error' }
+  }
   if (offlineEnabled()) throw new OfflineError(String(input))
   const ac = new AbortController()
   inFlight.add(ac)
@@ -219,9 +309,10 @@ export async function netFetch(input: string | URL, init: RequestInit = {}): Pro
   }
 }
 
-/** new WebSocket(), refused when offline and closed the moment the switch flips. */
-export function netWebSocket(url: string): WebSocket {
-  if (sandboxed()) throw new SandboxedError(url)
+/** new WebSocket(), refused when offline and closed the moment the switch flips.
+ *  `how.relay` asks for the host-frame relay exception (the relay socket only). */
+export function netWebSocket(url: string, how: NetHow = {}): WebSocket {
+  if (sandboxed() && !hostRelayPermits(url, 'ws', how)) throw new SandboxedError(url)
   if (offlineEnabled()) throw new OfflineError(url)
   const ws = new WebSocket(url)
   sockets.add(ws)

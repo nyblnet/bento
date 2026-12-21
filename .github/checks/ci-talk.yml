@@ -1,0 +1,70 @@
+# NOT A GITHUB WORKFLOW. GitHub runs only .github/workflows/ci.yml, the quick
+# check. This file is a list of check steps: scripts/check.mjs reads it (with
+# the validate-<zone> actions) and runs its steps locally, the fast tier per
+# change and the full check before a release (scripts/sweep.mjs). A new rig
+# goes in its zone's validate action or here, and needs a tier
+# (scripts/lib/test-tiers.mjs).
+#
+# CI, talk: this zone's own step lists — validate, never release.
+#
+# Each job checks out and builds what it needs for itself. Add this zone's
+# new step lists here, at the end; never in ci.yml. Keep each job's id
+# unchanged — the id IS the check name.
+
+name: CI (talk)
+
+defaults:
+  run:
+    # Every step fails if a rig in it reports a skip CI does not allow
+    # (scripts/lib/ci-skips.mjs). No job here sets a working-directory, which
+    # this relative path relies on.
+    shell: bash scripts/ci/bento-step {0}
+
+jobs:
+  talk-boot-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix talk
+          npm run build:single --prefix talk
+      - name: Talk boots from file://, takes a message, and its saved copy reopens
+        # The quick check's headless load for talk: the built shell on the
+        # loader's inline path, offline, and a save round trip.
+        run: node scripts/test-talk-boot-browser.mjs
+
+  talk-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix talk
+          npm run build:single --prefix talk
+      - name: Talk in a browser, alone and live through the real relay code
+        # The composer and every message control; a message is text whatever it
+        # says; a never-live talk stays off the network; locked copies and
+        # refusals; and two people in two browser contexts talking through
+        # server/sync-worker's Room, with nothing readable on the wire.
+        run: node scripts/test-talk-browser.mjs

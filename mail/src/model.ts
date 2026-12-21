@@ -1,0 +1,564 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+//
+// The `bento/mail` document model, format v1. This is the format.
+//
+// One file holds a mailbox: the messages themselves (their RFC 5322 source,
+// untouched), the folders and labels that organise them, and the calendars
+// beside them. Accounts are DESCRIPTORS of where mail comes from, never the
+// means of getting it: a token or a password does not ride in a file that is
+// copied, attached and backed up like any other document.
+//
+// Pure data and pure functions: no DOM, so the rig runs it under node.
+
+import type { CalEvent, Attendee } from './ical.ts';
+import { urlHoldsSecret } from './grants.ts';
+
+export const FORMAT = 'bento/mail';
+export const VERSION = 1;
+
+/**
+ * Where mail comes from. DESCRIPTORS ONLY: parseDoc keeps exactly these keys
+ * and drops every other one on an account, whatever it is called, because a
+ * credential must never ride in a file.
+ */
+export interface Account {
+  id: string;
+  kind: 'local' | 'jmap' | 'graph' | 'gmail' | 'imap';
+  name: string;
+  address?: string;
+  session?: string;
+  color?: string;
+}
+
+export interface MessageSummary {
+  from: string;
+  fromName: string;
+  to: string[];
+  subject: string;
+  date: number;
+  snippet: string;
+  msgid: string;
+  refs: string[];
+  att: number;
+  cal: boolean;
+}
+
+export interface MessageFlags { seen?: boolean; star?: boolean; answered?: boolean; draft?: boolean }
+
+/** `raw` is the RFC 5322 source as a binary string (char codes 0..255). */
+export interface StoredMessage {
+  id: string;
+  raw: string;
+  sum: MessageSummary;
+  flags: MessageFlags;
+  labels: string[];
+  added: number;
+}
+
+export type FolderRole = 'inbox' | 'archive' | 'sent' | 'drafts' | 'trash' | 'spam';
+
+export interface Folder { id: string; name: string; role?: FolderRole; messages: StoredMessage[] }
+
+export interface Label { id: string; name: string; color?: string }
+
+/** An event as the file holds it: the calendar engine's own type (wall time
+ *  plus an IANA zone, never an instant). Validated on load by readEvent. */
+export type StoredEvent = CalEvent;
+
+export interface Calendar { id: string; name: string; color: string; tz: string; events: StoredEvent[] }
+
+export interface MailDoc {
+  format: typeof FORMAT;
+  version: number;
+  docId: string;
+  title: string;
+  created: string;
+  modified: string;
+  accounts: Account[];
+  folders: Folder[];
+  labels: Label[];
+  calendars: Calendar[];
+  rules: unknown[];
+  templates: unknown[];
+  signatures: unknown[];
+  [k: string]: unknown;
+}
+
+export type ParseResult =
+  | { ok: true; doc: MailDoc; repaired: string[] }
+  | { ok: false; err: 'empty' | 'json' | 'shape' | 'format' | 'version'; detail: string };
+
+// ─────────────────────────────────────────────────────────────── constants
+
+const ACCOUNT_KINDS = ['local', 'jmap', 'graph', 'gmail', 'imap'] as const;
+const ROLES = ['inbox', 'archive', 'sent', 'drafts', 'trash', 'spam'] as const;
+const FLAGS = ['seen', 'star', 'answered', 'draft'] as const;
+const ROLE_NAME: Record<FolderRole, string> = {
+  inbox: 'Inbox', archive: 'Archive', sent: 'Sent', drafts: 'Drafts', trash: 'Trash', spam: 'Spam',
+};
+export const LOCAL_ACCOUNT_ID = 'a-local';
+export const DEFAULT_CALENDAR_COLOR = '#3B82F6';
+
+/** A colour a view may interpolate into a style: hex only, so a file cannot
+ *  carry anything else into CSS through a colour field. */
+const HEX = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+/** A binary string: every char code 0..255. */
+const NOT_BINARY = /[^\u0000-ÿ]/;
+
+/**
+ * Keys never copied from a parsed file onto an object of ours. JSON.parse makes
+ * `__proto__` an ordinary OWN property, and assigning it onto another object
+ * (`out[k] = v`) would set that object's prototype instead.
+ */
+const FORBIDDEN = new Set(['__proto__', 'constructor', 'prototype']);
+
+// ───────────────────────────────────────────────────────────────── helpers
+
+export function uid(prefix = 'm'): string {
+  const r = globalThis.crypto?.randomUUID?.();
+  return r ? `${prefix}-${r.slice(0, 8)}` : `${prefix}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+const newDocId = (): string => globalThis.crypto?.randomUUID?.() ?? uid('doc');
+
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === 'object' && !Array.isArray(v);
+const isStr = (v: unknown): v is string => typeof v === 'string';
+const isId = (v: unknown): v is string => typeof v === 'string' && v !== '';
+
+/** FNV-1a, 32 bit, base 36: a short deterministic tag for derived ids. */
+function hash(s: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(36);
+}
+
+/** Repair notes: the list every repair is reported in, and the dropped-key count. */
+interface Notes { repaired: string[]; forbidden: number }
+
+/**
+ * A deep copy of preserved (unknown) data, without the forbidden keys at any
+ * depth. Everything parseDoc keeps that it does not understand goes through
+ * here, so nothing it returns can carry a prototype-setting key.
+ */
+function clean(v: unknown, n: Notes): unknown {
+  if (Array.isArray(v)) return v.map((x) => clean(x, n));
+  if (!isObj(v)) return v;
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(v)) {
+    if (FORBIDDEN.has(k)) { n.forbidden++; continue; }
+    out[k] = clean(v[k], n);
+  }
+  return out;
+}
+
+/** The entries of `o` this version does not know, cleaned, to ride along
+ *  (formats are additive: a newer writer's fields survive an older reader). */
+function unknownOf(o: Record<string, unknown>, known: readonly string[], n: Notes): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(o)) {
+    if (known.includes(k)) continue;
+    if (FORBIDDEN.has(k)) { n.forbidden++; continue; }
+    out[k] = clean(o[k], n);
+  }
+  return out;
+}
+
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter(isStr) : []);
+
+/** The ids a list already carries, so a derived id never takes a real one. */
+function realIds(list: unknown[]): Set<string> {
+  const ids = new Set<string>();
+  for (const v of list) if (isObj(v) && isId(v.id)) ids.add(v.id);
+  return ids;
+}
+
+function derive(base: string, taken: Set<string>): string {
+  let id = base;
+  while (taken.has(id)) id += '~';
+  taken.add(id);
+  return id;
+}
+
+/** `v` as a list; anything else is an empty one, reported. */
+function listOf(v: unknown, what: string, n: Notes, absentIsRepair = true): unknown[] {
+  if (Array.isArray(v)) return v;
+  if (v !== undefined || absentIsRepair) n.repaired.push(`${what} was not a list: read as empty`);
+  return [];
+}
+
+// ─────────────────────────────────────────────────────────────── the parts
+
+function readAccounts(raw: unknown, n: Notes): Account[] {
+  const KEYS = ['id', 'kind', 'name', 'address', 'session', 'color'];
+  const out: Account[] = [];
+  const seen = new Set<string>();
+  listOf(raw, 'accounts', n).forEach((a, i) => {
+    if (!isObj(a)) { n.repaired.push(`accounts[${i}]: dropped, not an object`); return; }
+    if (!isId(a.id)) { n.repaired.push(`accounts[${i}]: dropped, no id`); return; }
+    const kind = ACCOUNT_KINDS.find((k) => k === a.kind);
+    if (!kind) { n.repaired.push(`accounts[${i}]: dropped, unknown kind`); return; }
+    if (seen.has(a.id)) { n.repaired.push(`accounts[${i}]: dropped, duplicate id ${JSON.stringify(a.id)}`); return; }
+    seen.add(a.id);
+    // An ALLOWLIST. The names of what was dropped are reported, never the values.
+    const extra = Object.keys(a).filter((k) => !KEYS.includes(k));
+    if (extra.length) {
+      n.repaired.push(`accounts[${i}]: dropped ${extra.length} key(s) an account may not carry (${extra.map((k) => JSON.stringify(k)).join(', ')})`);
+    }
+    const acc: Account = { id: a.id, kind, name: isStr(a.name) ? a.name : a.id };
+    if (!isStr(a.name)) n.repaired.push(`accounts[${i}]: name was not text, set to the id`);
+    if (isStr(a.address)) acc.address = a.address;
+    if (isStr(a.session)) {
+      // a fixed sentence: the address is never quoted
+      if (urlHoldsSecret(a.session)) n.repaired.push(`accounts[${i}]: dropped a session address that carries a sign-in`);
+      else acc.session = a.session;
+    }
+    if (isStr(a.color) && HEX.test(a.color)) acc.color = a.color;
+    else if (a.color !== undefined) n.repaired.push(`accounts[${i}]: dropped a colour that is not a hex colour`);
+    out.push(acc);
+  });
+  if (!seen.has(LOCAL_ACCOUNT_ID)) {
+    out.unshift({ id: LOCAL_ACCOUNT_ID, kind: 'local', name: 'On this file' });
+    n.repaired.push(`re-added the missing ${LOCAL_ACCOUNT_ID} account`);
+  }
+  return out;
+}
+
+/**
+ * The document as it may be WRITTEN (saved, or serialized for a script). The
+ * account allowlist is applied on the way out as well as on the way in, so a
+ * credential put on an account in memory, by any code or script, still never
+ * reaches a file. It removes; it never refuses the save. The open document is
+ * not changed.
+ */
+export function forFile(doc: MailDoc): MailDoc {
+  return { ...doc, accounts: readAccounts(doc.accounts, { repaired: [], forbidden: 0 }) };
+}
+
+function readSummary(raw: unknown, where: string, n: Notes): MessageSummary {
+  const KEYS = ['from', 'fromName', 'to', 'subject', 'date', 'snippet', 'msgid', 'refs', 'att', 'cal'];
+  const s = isObj(raw) ? raw : {};
+  if (!isObj(raw)) n.repaired.push(`${where}: summary missing, read as empty`);
+  const text = (k: string): string => (isStr(s[k]) ? s[k] as string : '');
+  const num = (k: string): number => (typeof s[k] === 'number' && Number.isFinite(s[k]) ? s[k] as number : 0);
+  return {
+    ...unknownOf(s, KEYS, n),
+    from: text('from'), fromName: text('fromName'), to: strings(s.to),
+    subject: text('subject'), date: num('date'), snippet: text('snippet'),
+    msgid: text('msgid'), refs: strings(s.refs),
+    att: Math.max(0, Math.floor(num('att'))), cal: s.cal === true,
+  };
+}
+
+function readMessages(raw: unknown, where: string, n: Notes): StoredMessage[] {
+  const KEYS = ['id', 'raw', 'sum', 'flags', 'labels', 'added'];
+  const list = listOf(raw, `${where}.messages`, n);
+  const taken = realIds(list);
+  const seen = new Set<string>();
+  const out: StoredMessage[] = [];
+  list.forEach((m, i) => {
+    const at = `${where}.messages[${i}]`;
+    if (!isObj(m)) { n.repaired.push(`${at}: dropped, not an object`); return; }
+    // The source IS the message. Without it, or with something that is not a
+    // byte string, there is nothing to keep.
+    if (!isStr(m.raw)) { n.repaired.push(`${at}: dropped, no source`); return; }
+    if (NOT_BINARY.test(m.raw)) { n.repaired.push(`${at}: dropped, the source is not a byte string`); return; }
+    const sum = readSummary(m.sum, at, n);
+    let id: string;
+    if (isId(m.id)) {
+      id = m.id;
+      if (seen.has(id)) { n.repaired.push(`${at}: dropped, duplicate id ${JSON.stringify(id)}`); return; }
+    } else {
+      id = derive(`m-${i}-${hash(sum.msgid)}`, taken);
+      n.repaired.push(`${at}: no id, derived ${id}`);
+    }
+    seen.add(id);
+    const flags: MessageFlags = {};
+    if (isObj(m.flags)) for (const f of FLAGS) if (typeof m.flags[f] === 'boolean') flags[f] = m.flags[f] as boolean;
+    out.push({
+      ...unknownOf(m, KEYS, n),
+      id, raw: m.raw, sum, flags, labels: strings(m.labels),
+      added: typeof m.added === 'number' && Number.isFinite(m.added) ? m.added : 0,
+    });
+  });
+  return out;
+}
+
+function readFolders(raw: unknown, n: Notes): Folder[] {
+  const KEYS = ['id', 'name', 'role', 'messages'];
+  const list = listOf(raw, 'folders', n);
+  const taken = realIds(list);
+  const seen = new Set<string>();
+  const roles = new Set<string>();
+  const out: Folder[] = [];
+  list.forEach((f, i) => {
+    if (!isObj(f)) { n.repaired.push(`folders[${i}]: dropped, not an object`); return; }
+    let role = ROLES.find((r) => r === f.role);
+    if (f.role !== undefined && !role) n.repaired.push(`folders[${i}]: unknown role removed`);
+    if (role && roles.has(role)) { n.repaired.push(`folders[${i}]: a second ${role} folder, role removed`); role = undefined; }
+    let id: string;
+    if (isId(f.id)) {
+      id = f.id;
+      if (seen.has(id)) { n.repaired.push(`folders[${i}]: dropped, duplicate id ${JSON.stringify(id)}`); return; }
+    } else {
+      id = derive(role ? `f-${role}` : `f-${i}-${hash(isStr(f.name) ? f.name : '')}`, taken);
+      n.repaired.push(`folders[${i}]: no id, derived ${id}`);
+    }
+    seen.add(id);
+    if (role) roles.add(role);
+    const name = isStr(f.name) ? f.name : (role ? ROLE_NAME[role] : id);
+    if (!isStr(f.name)) n.repaired.push(`folders[${i}]: name was not text, set to ${JSON.stringify(name)}`);
+    const folder: Folder = { ...unknownOf(f, KEYS, n), id, name, messages: readMessages(f.messages, `folders[${i}]`, n) };
+    if (role) folder.role = role;
+    out.push(folder);
+  });
+  if (!roles.has('inbox')) {
+    // A folder already called f-inbox with no role IS the inbox, its role lost.
+    const stray = out.find((f) => f.id === 'f-inbox' && !f.role);
+    if (stray) {
+      stray.role = 'inbox';
+      n.repaired.push('f-inbox had lost its role: set to inbox');
+    } else {
+      const id = derive('f-inbox', taken);
+      out.unshift({ id, name: ROLE_NAME.inbox, role: 'inbox', messages: [] });
+      n.repaired.push(`re-added the missing inbox as ${id}`);
+    }
+  }
+  return out;
+}
+
+function readLabels(raw: unknown, n: Notes): Label[] {
+  const KEYS = ['id', 'name', 'color'];
+  const seen = new Set<string>();
+  const out: Label[] = [];
+  listOf(raw, 'labels', n).forEach((l, i) => {
+    if (!isObj(l)) { n.repaired.push(`labels[${i}]: dropped, not an object`); return; }
+    if (!isId(l.id)) { n.repaired.push(`labels[${i}]: dropped, no id`); return; }
+    if (seen.has(l.id)) { n.repaired.push(`labels[${i}]: dropped, duplicate id ${JSON.stringify(l.id)}`); return; }
+    seen.add(l.id);
+    const label: Label = { ...unknownOf(l, KEYS, n), id: l.id, name: isStr(l.name) ? l.name : l.id };
+    if (!isStr(l.name)) n.repaired.push(`labels[${i}]: name was not text, set to the id`);
+    if (isStr(l.color) && HEX.test(l.color)) label.color = l.color;
+    else if (l.color !== undefined) n.repaired.push(`labels[${i}]: dropped a colour that is not a hex colour`);
+    out.push(label);
+  });
+  return out;
+}
+
+/** A wall time as an event stores it: a date, or a date and a time to the minute. */
+const EVENT_START = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?:T(?:[01]\d|2[0-3]):[0-5]\d)?$/;
+const EVENT_STATUS = ['confirmed', 'tentative', 'cancelled'] as const;
+const PART_STATUS = ['needs-action', 'accepted', 'declined', 'tentative'] as const;
+const OVERRIDE_TEXT = ['title', 'start', 'dur', 'location', 'notes'] as const;
+
+/**
+ * One event. It must say WHEN in the form the engine reads (wall time, zone,
+ * duration) and carry both its ids; without those there is nothing to draw
+ * and nothing to match an update against, so it is dropped and reported.
+ * `seq`, `title` and `allDay` are repaired. A known optional field of the
+ * wrong type is dropped (the view and the engine trust these types); unknown
+ * fields ride along.
+ */
+function readEvent(e: Record<string, unknown>, id: string, at: string, n: Notes): StoredEvent | null {
+  const KEYS = ['id', 'uid', 'title', 'start', 'tz', 'dur', 'allDay', 'seq', 'rrule', 'exdates', 'rdates', 'overrides',
+                'location', 'notes', 'url', 'status', 'stamp', 'organizer', 'attendees', 'alarms', 'x'];
+  const missing = (['uid', 'start', 'tz', 'dur'] as const).filter((k) => !isStr(e[k]));
+  if (missing.length) { n.repaired.push(`${at}: dropped, ${missing.join(', ')} ${missing.length > 1 ? 'were' : 'was'} not text`); return null; }
+  if (!isId(e.uid)) { n.repaired.push(`${at}: dropped, an empty uid`); return null; }
+  const start = e.start as string;
+  if (!EVENT_START.test(start)) { n.repaired.push(`${at}: dropped, start is not a date or a date and time`); return null; }
+  const fixed: string[] = [];
+  const dateOnly = start.length === 10;
+  if (!isStr(e.title)) fixed.push('title set to empty');
+  if (typeof e.allDay !== 'boolean') fixed.push(`allDay read from the start (${dateOnly})`);
+  const okSeq = typeof e.seq === 'number' && Number.isFinite(e.seq) && e.seq >= 0;
+  if (!okSeq) fixed.push('seq set to 0');
+  const ev: StoredEvent = {
+    ...unknownOf(e, KEYS, n),
+    id, uid: e.uid as string, title: isStr(e.title) ? e.title : '',
+    start, tz: e.tz as string, dur: e.dur as string,
+    allDay: typeof e.allDay === 'boolean' ? e.allDay : dateOnly,
+    seq: okSeq ? Math.floor(e.seq as number) : 0,
+  };
+  const bad: string[] = [];
+  for (const k of ['rrule', 'location', 'notes', 'url', 'stamp'] as const) {
+    if (isStr(e[k])) ev[k] = e[k] as string; else if (e[k] !== undefined) bad.push(k);
+  }
+  for (const k of ['exdates', 'rdates'] as const) {
+    if (Array.isArray(e[k])) ev[k] = (e[k] as unknown[]).filter(isStr); else if (e[k] !== undefined) bad.push(k);
+  }
+  if (e.status !== undefined) {
+    const st = EVENT_STATUS.find((s) => s === e.status);
+    if (st) ev.status = st; else bad.push('status');
+  }
+  if (isObj(e.overrides)) {
+    const out: NonNullable<CalEvent['overrides']> = {};
+    for (const k of Object.keys(e.overrides)) {
+      const o = e.overrides[k];
+      if (FORBIDDEN.has(k)) { n.forbidden++; continue; }
+      if (!isObj(o)) continue;
+      const item: Record<string, unknown> = {};
+      for (const f of OVERRIDE_TEXT) if (isStr(o[f])) item[f] = o[f];
+      const st = EVENT_STATUS.find((s) => s === o.status);
+      if (st) item.status = st;
+      out[k] = item;
+    }
+    ev.overrides = out;
+  } else if (e.overrides !== undefined) bad.push('overrides');
+  if (isObj(e.organizer) && isStr(e.organizer.addr)) {
+    ev.organizer = { addr: e.organizer.addr, name: isStr(e.organizer.name) ? e.organizer.name : '' };
+  } else if (e.organizer !== undefined) bad.push('organizer');
+  if (Array.isArray(e.attendees)) {
+    const list: Attendee[] = [];
+    for (const a of e.attendees) {
+      if (!isObj(a) || !isStr(a.addr)) continue;
+      const who: Attendee = {
+        ...unknownOf(a, ['addr', 'name', 'status', 'role', 'rsvp'], n),
+        addr: a.addr, name: isStr(a.name) ? a.name : '',
+        status: PART_STATUS.find((s) => s === a.status) ?? 'needs-action',
+      };
+      if (isStr(a.role)) who.role = a.role;
+      if (typeof a.rsvp === 'boolean') who.rsvp = a.rsvp;
+      list.push(who);
+    }
+    ev.attendees = list;
+  } else if (e.attendees !== undefined) bad.push('attendees');
+  if (Array.isArray(e.alarms)) {
+    ev.alarms = e.alarms.filter((a): a is { before: string } => isObj(a) && isStr(a.before))
+      .map((a) => ({ ...unknownOf(a, ['before'], n), before: a.before }));
+  } else if (e.alarms !== undefined) bad.push('alarms');
+  if (Array.isArray(e.x)) {
+    ev.x = e.x.filter((p): p is [string, string] => Array.isArray(p) && p.length === 2 && isStr(p[0]) && isStr(p[1]))
+      .map((p) => [p[0], p[1]]);
+  } else if (e.x !== undefined) bad.push('x');
+  if (bad.length) fixed.push(`dropped ${bad.join(', ')} of the wrong type`);
+  if (fixed.length) n.repaired.push(`${at}: ${fixed.join('; ')}`);
+  return ev;
+}
+
+function readCalendars(raw: unknown, n: Notes): Calendar[] {
+  const KEYS = ['id', 'name', 'color', 'tz', 'events'];
+  const seen = new Set<string>();
+  const out: Calendar[] = [];
+  listOf(raw, 'calendars', n).forEach((c, i) => {
+    if (!isObj(c)) { n.repaired.push(`calendars[${i}]: dropped, not an object`); return; }
+    if (!isId(c.id)) { n.repaired.push(`calendars[${i}]: dropped, no id`); return; }
+    if (seen.has(c.id)) { n.repaired.push(`calendars[${i}]: dropped, duplicate id ${JSON.stringify(c.id)}`); return; }
+    seen.add(c.id);
+    const okColor = isStr(c.color) && HEX.test(c.color);
+    if (!isStr(c.name)) n.repaired.push(`calendars[${i}]: name was not text, set to "Calendar"`);
+    if (!okColor) n.repaired.push(`calendars[${i}]: colour was not a hex colour, set to the default`);
+    if (!isStr(c.tz)) n.repaired.push(`calendars[${i}]: time zone was not text, cleared`);
+    const evSeen = new Set<string>();
+    const events: StoredEvent[] = [];
+    listOf(c.events, `calendars[${i}].events`, n).forEach((e, j) => {
+      const at = `calendars[${i}].events[${j}]`;
+      if (!isObj(e) || !isId(e.id)) { n.repaired.push(`${at}: dropped, not an object with an id`); return; }
+      if (evSeen.has(e.id)) { n.repaired.push(`${at}: dropped, duplicate id ${JSON.stringify(e.id)}`); return; }
+      const ev = readEvent(e, e.id, at, n);
+      if (!ev) return;
+      evSeen.add(e.id);
+      events.push(ev);
+    });
+    out.push({
+      ...unknownOf(c, KEYS, n),
+      id: c.id, name: isStr(c.name) ? c.name : 'Calendar',
+      color: okColor ? c.color as string : DEFAULT_CALENDAR_COLOR,
+      tz: isStr(c.tz) ? c.tz : '', events,
+    });
+  });
+  return out;
+}
+
+// ───────────────────────────────────────────────────────────── the document
+
+/** A new, empty mailbox. The only path to one is an absent or empty block. */
+export function emptyDoc(): MailDoc {
+  const now = new Date().toISOString();
+  const folder = (role: FolderRole): Folder => ({ id: `f-${role}`, name: ROLE_NAME[role], role, messages: [] });
+  return {
+    format: FORMAT, version: VERSION, docId: newDocId(),
+    title: 'Mailbox', created: now, modified: now,
+    accounts: [{ id: LOCAL_ACCOUNT_ID, kind: 'local', name: 'On this file' }],
+    folders: [folder('inbox'), folder('archive'), folder('sent'), folder('drafts'), folder('trash')],
+    labels: [],
+    calendars: [{ id: 'c-home', name: 'Calendar', color: DEFAULT_CALENDAR_COLOR, tz: '', events: [] }],
+    rules: [], templates: [], signatures: [],
+  };
+}
+
+/**
+ * Read a document, repairing what can be repaired from the BYTES ALONE.
+ *
+ * THE LOAD CONTRACT. The result is tagged, never null: a caller that could
+ * fall back to a new mailbox on any failure would present an EMPTY one over a
+ * file it merely could not read, and the first save would write that to disk.
+ * Only an absent or empty block ('empty') may start a new document. Malformed
+ * JSON, another format, and a NEWER version are refusals.
+ *
+ * Repairs are deterministic (the same bytes give the same document, ids
+ * included, every time) and every one is reported in `repaired`. The one
+ * exception is a missing docId, which is minted here, once.
+ *
+ * Unknown fields are PRESERVED, at the top level and on folders, messages,
+ * labels, calendars and events: formats are additive. Accounts are the
+ * exception, an allowlist, because that is where a credential would be.
+ */
+export function parseDoc(text: string): ParseResult {
+  const trimmed = text.trim();
+  if (!trimmed) return { ok: false, err: 'empty', detail: 'the document block is empty' };
+
+  let json: unknown;
+  try { json = JSON.parse(trimmed); }
+  catch (e) { return { ok: false, err: 'json', detail: (e as Error).message }; }
+  if (!isObj(json)) return { ok: false, err: 'shape', detail: 'the document is not an object' };
+
+  if (json.format !== FORMAT) {
+    const found = isStr(json.format) ? json.format : '';
+    return { ok: false, err: 'format', detail: `this file is ${found ? `a ${found} document` : 'not a Bento document'}` };
+  }
+  const n: Notes = { repaired: [], forbidden: 0 };
+  let version = VERSION;
+  if (typeof json.version === 'number' && Number.isInteger(json.version) && json.version >= 1) {
+    if (json.version > VERSION) {
+      return { ok: false, err: 'version',
+               detail: `this mailbox was written by a newer bento/mail (format version ${json.version}; this one reads up to ${VERSION})` };
+    }
+    version = json.version;
+  } else {
+    n.repaired.push(`version was not a format version: read as ${VERSION}`);
+  }
+
+  const KEYS = ['format', 'version', 'docId', 'title', 'created', 'modified',
+                'accounts', 'folders', 'labels', 'calendars', 'rules', 'templates', 'signatures'];
+  let doc: MailDoc;
+  try {
+    const created = isStr(json.created) ? json.created : (isStr(json.modified) ? json.modified : '');
+    doc = {
+      ...unknownOf(json, KEYS, n),
+      format: FORMAT, version,
+      docId: isId(json.docId) ? json.docId : newDocId(),
+      title: isStr(json.title) ? json.title : 'Mailbox',
+      created,
+      modified: isStr(json.modified) ? json.modified : created,
+      accounts: readAccounts(json.accounts, n),
+      folders: readFolders(json.folders, n),
+      labels: readLabels(json.labels, n),
+      calendars: readCalendars(json.calendars, n),
+      rules: clean(listOf(json.rules, 'rules', n), n) as unknown[],
+      templates: clean(listOf(json.templates, 'templates', n), n) as unknown[],
+      signatures: clean(listOf(json.signatures, 'signatures', n), n) as unknown[],
+    };
+  } catch (e) {
+    // the only throw the readers can make: recursion through hostile nesting
+    if (e instanceof RangeError) return { ok: false, err: 'shape', detail: 'the document is nested too deeply to read' };
+    throw e;
+  }
+  if (!isId(json.docId)) n.repaired.push('minted a missing docId');
+  if (!isStr(json.title)) n.repaired.push('title was not text, set to "Mailbox"');
+  if (!isStr(json.created)) n.repaired.push('created was not a date string');
+  if (!isStr(json.modified)) n.repaired.push('modified was not a date string');
+  if (n.forbidden) n.repaired.push(`dropped ${n.forbidden} key(s) named __proto__, constructor or prototype`);
+  return { ok: true, doc, repaired: n.repaired };
+}
