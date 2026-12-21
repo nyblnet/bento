@@ -260,6 +260,24 @@
 //      on screen, between the boxes and not from inside them. Damaged
 //      input changes nothing. No address in any of it is asked for.
 //
+//  AC. FIND AND THE MINIMAP. Ctrl+F on the canvas (and only there) opens a
+//      labelled find bar; "cafe" finds "Café" and "CAFE" on both pages in
+//      reading order, with "n of m" in a live region; Enter, Shift+Enter and
+//      the arrows step across pages, switching the page and selecting each
+//      match, which is then wholly on screen (getBoundingClientRect) at a zoom
+//      from 0.8 to 1.5. Escape gives the canvas the focus back with the match
+//      selected; no undo step, no revision, the same document. A click on the
+//      minimap centres that page point (the camera, from the model); the
+//      viewport rectangle in the map's own pixels follows a pan; dragging it
+//      and the wheel move the camera. Alt+Shift+M hides it, the browser keeps
+//      that (never the file), every window starts without it (at 1024 px it
+//      covers none of the welcome drawing) until the toggle shows it, in the
+//      dark theme it is the app's dark chrome, a kind it does not know or an
+//      unfilled shape is a faint outline (never a solid bar), and a url() colour
+//      in the drawing reaches no style and asks the network for nothing. A
+//      match the minimap floats over is brought out from under it, and Enter
+//      or an arrow while an input method composes does not step.
+//
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand (two-letter sections after a comma: DRAW_SECTIONS=,AD).
 // Both say what they did not run.
@@ -440,6 +458,15 @@
 //      TITLE_ROOM; in main.ts start F5 at step 0 instead of 'page' -> AA goes
 //      red. (The two in presentplan.ts also turn scripts/test-draw-present.ts
 //      red, as does making stepOfPage return 0.)
+//   AC. in findbar.ts go(): leave out store.openPage, or close() without
+//      canvas.root.focus(); in navigate.ts fold(): no normalize('NFKD'); in
+//      minimap.ts lookAt(): centre on p without the half view; in main.ts:
+//      drop minimap?.camera() from onCamera, or take Ctrl+F wherever the
+//      focus is; remember the minimap with lsSetJson left out; in main.ts
+//      drop `covers` from createFind; in findbar.ts drop the isComposing
+//      guard; in minimap.ts start shown on a wide window, paint PAPER rather
+//      than the --map-paper variable, or fill every shape with mapFill
+//      -> AC goes red.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { GOLDEN } from './lib/draw-golden.mjs'
@@ -5667,6 +5694,367 @@ try {
     ok(sw1?.frameId === 'f2' && sw2?.frameId === 'f1', `a swipe left goes on and a swipe right comes back (${sw1?.frameId}, ${sw2?.frameId})`)
     ok(phReq.length === 0 && phErr.length === 0, `no request and no page error on the phone (${JSON.stringify([phReq, phErr])})`)
     await ph.close()
+  }
+
+  // ─────────────────────────────────── AC. finding your way: Find and the minimap
+  if (section('AC. find and the minimap')) {
+    const { ctx, p, requests, errors } = await fresh()
+    const EVIL = 'url(https://example.invalid/'
+    const loaded = await p.evaluate((EVIL) => {
+      const d = JSON.parse(window.bento.serialize())
+      d.pages = [
+        { id: 'p-1', name: 'One', bg: `${EVIL}bg)`, shapes: [
+          { id: 'a1', kind: 'rect', x: 0, y: 0, w: 160, h: 80, text: 'Café menu' },
+          { id: 'a2', kind: 'rect', x: 400, y: 0, w: 160, h: 80, text: 'Other' },
+          { id: 'a3', kind: 'rect', x: 0, y: 200, w: 160, h: 80, text: 'resume plan' },
+          { id: 'h', kind: 'rect', x: 800, y: 0, w: 160, h: 80, text: 'x', fill: `${EVIL}fill)`, stroke: `${EVIL}stroke)` },
+          { id: 'far', kind: 'rect', x: 20000, y: 15000, w: 160, h: 80, text: 'far CAFE', fill: `${EVIL}far)` },
+        ] },
+        { id: 'p-2', name: 'Two', shapes: [
+          { id: 'b2', kind: 'rect', x: 0, y: 0, w: 160, h: 80, text: 'Résumé' },
+          { id: 'b1', kind: 'rect', x: 5000, y: 3000, w: 160, h: 80, text: 'Second cafe' },
+        ] },
+      ]
+      return window.bento.loadDoc(JSON.stringify(d))
+    }, EVIL)
+    await frames(p)
+    // one edit first, so "no undo step" is measured from a depth that is not zero
+    await p.evaluate(() => window.bento.add('rect', 3000, 600, 'unrelated'))
+    await frames(p)
+    const mark0 = await p.evaluate(() => ({ depth: window.bento.store.undoDepth, rev: window.bento.store.revision, doc: window.bento.serialize() }))
+    const state = () => p.evaluate(() => {
+      const s = window.bento.find.state()
+      return { count: s.count, index: s.index, n: s.matches.length, page: window.bento.store.pageId, sel: [...window.bento.store.selection], open: window.bento.find.isOpen }
+    })
+    /** the camera has stopped moving (a glide is a quarter of a second) */
+    const settled = () => p.evaluate(() => new Promise((done) => {
+      let last = '', same = 0
+      const tick = () => {
+        const c = window.bento.canvas.cam
+        const now = `${c.x},${c.y},${c.z}`
+        same = now === last ? same + 1 : 0
+        last = now
+        if (same >= 3) done(); else requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    }))
+    /** is the item wholly on screen, inside the canvas and clear of the find bar? */
+    const onScreen = (id) => p.evaluate((id) => {
+      const n = [...document.querySelectorAll('.d-world .d-item')].find((x) => x.dataset.id === id)
+      if (!n) return { ok: false, why: 'not mounted' }
+      const r = n.getBoundingClientRect(), c = window.bento.canvas.root.getBoundingClientRect()
+      const bar = document.querySelector('.d-findbar')
+      const b = bar && !bar.hidden ? bar.getBoundingClientRect() : null
+      const under = b && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top
+      const inside = r.left >= c.left && r.right <= c.right && r.top >= c.top && r.bottom <= c.bottom
+      return { ok: inside && !under, r: [r.left, r.top, r.width, r.height].map(Math.round), z: window.bento.canvas.cam.z }
+    }, id)
+
+    ok(loaded === true && (await p.evaluate(() => window.bento.store.pageId)) === 'p-1', 'a drawing of two pages is open on its first')
+    const has = await p.evaluate(() => typeof window.bento.find?.state === 'function' && typeof window.bento.minimap?.frame === 'function' && !!document.querySelector('.d-findbar') && !!document.querySelector('.d-map'))
+    ok(has, 'the app has a find bar and a minimap (window.bento.find, window.bento.minimap)')
+    if (!has) await ctx.close()
+    else {
+      await p.focus('.d-canvas')
+      await p.keyboard.press('Control+f')
+      const opened = await p.evaluate(() => ({ open: window.bento.find.isOpen, focus: document.activeElement?.className, label: document.activeElement?.getAttribute('aria-label'),
+        live: document.querySelector('.d-findn')?.getAttribute('aria-live'), role: document.querySelector('.d-findbar')?.getAttribute('role') }))
+      ok(opened.open && opened.focus === 'd-findq' && !!opened.label && opened.live === 'polite' && opened.role === 'search',
+        `Ctrl+F on the canvas opens a labelled find bar with its count in a live region, and the field has the focus (${JSON.stringify(opened)})`)
+      await p.keyboard.type('cafe')
+      await p.waitForFunction(() => window.bento.find.state().count === '1 of 3', null, { timeout: 5000 }).catch(() => {})
+      let s = await state()
+      ok(s.count === '1 of 3' && s.page === 'p-1' && isDeepStrictEqual(s.sel, ['a1']),
+        `"cafe" finds "Café menu", "far CAFE" and "Second cafe" on both pages; the first is selected (${JSON.stringify(s)})`)
+      await settled()
+      const rings = await p.evaluate(() => document.querySelectorAll('.d-overlay .d-found').length)
+      ok(rings >= 1, `the matches on this page have a ring (${rings})`)
+
+      await p.keyboard.press('Enter')
+      await settled()
+      s = await state()
+      let seen = await onScreen('far')
+      ok(s.count === '2 of 3' && isDeepStrictEqual(s.sel, ['far']) && seen.ok, `Enter goes to the next one, far across the page, and shows it (${JSON.stringify([s, seen])})`)
+      ok(seen.z >= 0.8 - 1e-9 && seen.z <= 1.5, `at a zoom its words can be read at, and no closer than 1.5 (${seen.z})`)
+
+      await p.keyboard.press('Enter')
+      await settled()
+      s = await state()
+      seen = await onScreen('b1')
+      ok(s.count === '3 of 3' && s.page === 'p-2' && isDeepStrictEqual(s.sel, ['b1']) && seen.ok,
+        `the next one is on the other page: the page is switched, the match selected and shown (${JSON.stringify([s, seen])})`)
+      const tabs = await p.evaluate(() => [...document.querySelectorAll('.d-tab[aria-selected="true"]')].map((t) => t.textContent))
+      ok(isDeepStrictEqual(tabs, ['Two']), `the page tabs say so (${JSON.stringify(tabs)})`)
+
+      await p.keyboard.press('Shift+Enter')
+      await settled()
+      s = await state()
+      ok(s.count === '2 of 3' && s.page === 'p-1' && isDeepStrictEqual(s.sel, ['far']), `Shift+Enter goes back, across the pages (${JSON.stringify(s)})`)
+      await p.keyboard.press('ArrowDown')
+      await p.keyboard.press('ArrowDown')
+      await settled()
+      s = await state()
+      ok(s.count === '1 of 3' && isDeepStrictEqual(s.sel, ['a1']), `the arrows step too, and the last wraps to the first (${JSON.stringify(s)})`)
+
+      await p.fill('.d-findq', 'RÉSUMÉ')
+      await p.waitForFunction(() => window.bento.find.state().query === 'RÉSUMÉ', null, { timeout: 5000 }).catch(() => {})
+      await settled()
+      s = await state()
+      ok(s.n === 2 && s.count === '1 of 2' && isDeepStrictEqual(s.sel, ['a3']), `case and accents do not matter either way: "RÉSUMÉ" finds "resume plan" and "Résumé" (${JSON.stringify(s)})`)
+      await p.fill('.d-findq', 'zzz-nothing')
+      await p.waitForFunction(() => window.bento.find.state().query === 'zzz-nothing', null, { timeout: 5000 }).catch(() => {})
+      s = await state()
+      ok(s.n === 0 && s.count === 'No matches' && isDeepStrictEqual(s.sel, ['a3']), `no match says so, and leaves the selection (${JSON.stringify(s)})`)
+      await p.fill('.d-findq', 'cafe')
+      await p.waitForFunction(() => window.bento.find.state().query === 'cafe', null, { timeout: 5000 }).catch(() => {})
+      await p.keyboard.press('Enter')
+      await settled()
+      await p.keyboard.press('Escape')
+      await frames(p)
+      const closed = await p.evaluate(() => ({ open: window.bento.find.isOpen, focus: document.activeElement === window.bento.canvas.root,
+        sel: [...window.bento.store.selection], rings: document.querySelectorAll('.d-overlay .d-found').length }))
+      ok(!closed.open && closed.focus && isDeepStrictEqual(closed.sel, ['far']) && closed.rings === 0,
+        `Escape closes it, the canvas has the focus back, the last match stays selected and the rings go (${JSON.stringify(closed)})`)
+      const mark1 = await p.evaluate(() => ({ depth: window.bento.store.undoDepth, rev: window.bento.store.revision, doc: window.bento.serialize() }))
+      ok(mark1.depth === mark0.depth && mark1.rev === mark0.rev && mark1.doc === mark0.doc, `searching edited nothing: no undo step, no revision, the same document (${mark0.depth} → ${mark1.depth})`)
+
+      // the browser's own Find is left alone outside the canvas
+      const elsewhere = await p.evaluate(() => {
+        const title = document.querySelector('.d-title')
+        title.focus()
+        let prevented = null
+        const spy = (e) => { if (e.key.toLowerCase() === 'f') prevented = e.defaultPrevented }
+        addEventListener('keydown', spy)
+        title.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }))
+        removeEventListener('keydown', spy)
+        return { prevented, open: window.bento.find.isOpen }
+      })
+      ok(elsewhere.prevented === false && !elsewhere.open, `in the title field, Ctrl+F is the browser's (${JSON.stringify(elsewhere)})`)
+
+      // ── the minimap
+      await p.focus('.d-canvas')
+      const map0 = await p.evaluate(() => {
+        const m = document.querySelector('.d-map')
+        const b = [...document.querySelectorAll('.d-zoom button')].find((x) => x.getAttribute('aria-pressed') !== null)
+        return { on: window.bento.minimap.on, shown: !!m && !m.hidden && m.getBoundingClientRect().width > 0, hidden: m?.getAttribute('aria-hidden'), name: b?.getAttribute('aria-label'), pressed: b?.getAttribute('aria-pressed') }
+      })
+      ok(!map0.on && !map0.shown && !!map0.name && map0.pressed === 'false',
+        `even a wide window starts without the minimap, its named toggle not pressed: the board's corner is the drawing's (${JSON.stringify(map0)})`)
+      await p.click('.d-zoom [aria-pressed]')
+      await frames(p)
+      await p.focus('.d-canvas')
+      const map1 = await p.evaluate(() => {
+        const m = document.querySelector('.d-map')
+        return { on: window.bento.minimap.on, shown: !!m && !m.hidden && m.getBoundingClientRect().width > 0, hidden: m?.getAttribute('aria-hidden'), pressed: document.querySelector('.d-zoom [aria-pressed]')?.getAttribute('aria-pressed') }
+      })
+      ok(map1.on && map1.shown && map1.hidden === 'true' && map1.pressed === 'true',
+        `the toggle shows it, hidden from assistive technology, and says it is pressed (${JSON.stringify(map1)})`)
+      /** where a page point is on the map, in viewport pixels */
+      const onMap = (pt) => p.evaluate((pt) => {
+        const f = window.bento.minimap.frame()
+        const r = document.querySelector('.d-map canvas').getBoundingClientRect()
+        return { x: r.left + (pt.x - f.x) * f.s + f.ox, y: r.top + (pt.y - f.y) * f.s + f.oy, s: f.s }
+      }, pt)
+      const centre = () => p.evaluate(() => {
+        const c = window.bento.canvas
+        return { x: c.cam.x + c.root.clientWidth / 2 / c.cam.z, y: c.cam.y + c.root.clientHeight / 2 / c.cam.z, z: c.cam.z }
+      })
+      const target = { x: 12000, y: 9000 }
+      const at = await onMap(target)
+      const z0 = (await centre()).z
+      await p.mouse.click(at.x, at.y)
+      await frames(p)
+      let c = await centre()
+      ok(near(c.x, target.x, 1 / at.s) && near(c.y, target.y, 1 / at.s) && c.z === z0,
+        `a click on the map puts that point in the middle of the canvas, at the same zoom (${Math.round(c.x)},${Math.round(c.y)} for ${target.x},${target.y}; one map pixel is ${Math.round(1 / at.s)})`)
+
+      /** is the viewport rectangle drawn where the camera says? Read from the map's pixels. */
+      const rectDrawn = () => p.evaluate(() => {
+        const cv = document.querySelector('.d-map canvas')
+        const g = cv.getContext('2d')
+        const f = window.bento.minimap.frame()
+        const v = window.bento.canvas.viewBox()
+        const k = cv.width / cv.getBoundingClientRect().width
+        const blue = (x, y) => {
+          const d = g.getImageData(Math.round(x * k) - 2, Math.round(y * k) - 2, 5, 5).data
+          for (let i = 0; i < d.length; i += 4) if (d[i + 2] > 180 && d[i + 2] - d[i] > 100) return true
+          return false
+        }
+        const x0 = (v.x - f.x) * f.s + f.ox, y0 = (v.y - f.y) * f.s + f.oy
+        const w = v.w * f.s, h = v.h * f.s
+        return { left: blue(x0, y0 + h / 2), top: blue(x0 + w / 2, y0), at: [x0, y0, w, h].map((n) => Math.round(n)) }
+      })
+      const before = await rectDrawn()
+      const c0 = await toClient(p, { x: c.x, y: c.y })
+      await p.mouse.move(c0.x, c0.y)
+      await p.mouse.wheel(0, 900)
+      await p.mouse.wheel(900, 0)
+      await frames(p)
+      await frames(p)
+      const after = await rectDrawn()
+      const moved = after.at[0] !== before.at[0] || after.at[1] !== before.at[1]
+      const stale = await p.evaluate((was) => {
+        const cv = document.querySelector('.d-map canvas'), g = cv.getContext('2d')
+        const k = cv.width / cv.getBoundingClientRect().width
+        const d = g.getImageData(Math.round(was[0] * k) - 1, Math.round((was[1] + was[3] / 2) * k) - 1, 3, 3).data
+        for (let i = 0; i < d.length; i += 4) if (d[i + 2] > 180 && d[i + 2] - d[i] > 100) return true
+        return false
+      }, before.at)
+      ok(before.left && before.top && moved && after.left && after.top && !stale,
+        `the viewport rectangle is drawn where the camera is, and follows a pan (${JSON.stringify([before, after, stale])})`)
+
+      // drag the rectangle: the camera follows by the same distance on the page
+      c = await centre()
+      const grip = await onMap(c)
+      await p.mouse.move(grip.x, grip.y)
+      await p.mouse.down()
+      await p.mouse.move(grip.x + 10, grip.y + 6, { steps: 4 })
+      await p.mouse.move(grip.x + 20, grip.y + 12, { steps: 4 })
+      await p.mouse.up()
+      await frames(p)
+      const c2 = await centre()
+      ok(near(c2.x - c.x, 20 / grip.s, 1.5 / grip.s) && near(c2.y - c.y, 12 / grip.s, 1.5 / grip.s),
+        `dragging the rectangle moves the camera with it, from where it was taken (${Math.round(c2.x - c.x)},${Math.round(c2.y - c.y)} for ${Math.round(20 / grip.s)},${Math.round(12 / grip.s)})`)
+      const zA = (await centre()).z
+      await p.mouse.move(grip.x, grip.y)
+      await p.mouse.wheel(0, -300)
+      await frames(p)
+      const zB = (await centre()).z
+      ok(zB > zA, `the wheel over the map zooms the canvas (${zA.toFixed(3)} → ${zB.toFixed(3)})`)
+
+      // a hostile colour never reaches a style, and nothing was asked for
+      const styled = await p.evaluate(() => [...document.querySelectorAll('[style]')].map((n) => n.getAttribute('style')).filter((v) => /url\(|example\.invalid/i.test(v)))
+      ok(styled.length === 0, `no url() colour from the drawing is in any style (${JSON.stringify(styled)})`)
+
+      // a match the minimap floats over is not "in view": it is brought out
+      const covered = await p.evaluate(async () => {
+        const c = window.bento.canvas, s = window.bento.store.page.shapes.find((x) => x.id === 'a3')
+        const m = document.querySelector('.d-map').getBoundingClientRect(), r = c.root.getBoundingClientRect()
+        c.setCamera({ x: s.x + s.w / 2 - (m.left + m.width / 2 - r.left), y: s.y + s.h / 2 - (m.top + m.height / 2 - r.top), z: 1 })
+        await new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(d)))
+        const box = () => [...document.querySelectorAll('.d-world .d-item')].find((x) => x.dataset.id === 'a3')?.getBoundingClientRect()
+        const hit = (b) => !!b && b.left < m.right && b.right > m.left && b.top < m.bottom && b.bottom > m.top
+        const was = hit(box())
+        window.bento.find.open()
+        window.bento.find.search('resume plan')
+        return { was }
+      })
+      await settled()
+      const uncovered = await p.evaluate(() => {
+        const m = document.querySelector('.d-map').getBoundingClientRect()
+        const b = [...document.querySelectorAll('.d-world .d-item')].find((x) => x.dataset.id === 'a3')?.getBoundingClientRect()
+        return { sel: [...window.bento.store.selection], under: !b || (b.left < m.right && b.right > m.left && b.top < m.bottom && b.bottom > m.top) }
+      })
+      ok(covered.was && isDeepStrictEqual(uncovered.sel, ['a3']) && !uncovered.under,
+        `a match under the minimap is brought out from under it (${JSON.stringify([covered, uncovered])})`)
+      // an input method's Enter chooses its words; it is not "next match"
+      const ime = await p.evaluate(async () => {
+        window.bento.find.search('cafe')
+        const i0 = window.bento.find.state().index
+        const q = document.querySelector('.d-findq')
+        for (const key of ['Enter', 'ArrowDown']) q.dispatchEvent(new KeyboardEvent('keydown', { key, keyCode: 229, isComposing: true, bubbles: true, cancelable: true }))
+        await new Promise((d) => setTimeout(d, 50))
+        const i1 = window.bento.find.state().index
+        q.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+        const i2 = window.bento.find.state().index
+        window.bento.find.close()
+        return [i0, i1, i2]
+      })
+      ok(ime[0] === ime[1] && ime[2] !== ime[1], `Enter and the arrows while an input method composes do not step; a plain Enter does (${JSON.stringify(ime)})`)
+
+      // shown or hidden is the reader's, kept by the browser
+      await p.focus('.d-canvas')
+      await p.keyboard.press('Alt+Shift+M')
+      await frames(p)
+      const off = await p.evaluate(() => ({ on: window.bento.minimap.on, hidden: document.querySelector('.d-map').hidden,
+        pressed: document.querySelector('.d-zoom [aria-pressed]')?.getAttribute('aria-pressed'), file: window.bento.serialize().includes('minimap') }))
+      ok(!off.on && off.hidden && off.pressed === 'false' && !off.file, `Alt+Shift+M hides it; the toggle says so; the file knows nothing of it (${JSON.stringify(off)})`)
+      await p.reload()
+      await p.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
+      await frames(p)
+      const kept = await p.evaluate(() => ({ on: window.bento.minimap.on, hidden: document.querySelector('.d-map').hidden }))
+      ok(!kept.on && kept.hidden, `it stays hidden when the file is opened again (${JSON.stringify(kept)})`)
+      await p.click('.d-zoom [aria-pressed]')
+      await frames(p)
+      const back = await p.evaluate(() => ({ on: window.bento.minimap.on, hidden: document.querySelector('.d-map').hidden }))
+      ok(back.on && !back.hidden, `and the button shows it again (${JSON.stringify(back)})`)
+
+      ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
+      await ctx.close()
+
+      // a phone starts without it
+      const ph = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+      await ph.route(/^https?:/, (r) => r.abort())
+      const q = await ph.newPage()
+      await q.goto(SHELL_URL)
+      await q.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
+      const phone = await q.evaluate(() => ({ on: window.bento.minimap.on, hidden: document.querySelector('.d-map').hidden, scroll: document.documentElement.scrollWidth <= innerWidth }))
+      ok(!phone.on && phone.hidden && phone.scroll, `a phone starts without the minimap, and nothing scrolls sideways (${JSON.stringify(phone)})`)
+      await ph.close()
+
+      // at 1024 px the welcome drawing is not covered: no minimap until asked
+      const lap = await browser.newContext({ viewport: { width: 1024, height: 768 } })
+      await lap.route(/^https?:/, (r) => r.abort())
+      const l = await lap.newPage()
+      await l.goto(SHELL_URL)
+      await l.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
+      await frames(l)
+      const laptop = await l.evaluate(() => {
+        const m = document.querySelector('.d-map')
+        const mr = m && !m.hidden ? m.getBoundingClientRect() : null
+        const under = mr && mr.width > 0 ? [...document.querySelectorAll('.d-world .d-item')].filter((n) => {
+          const r = n.getBoundingClientRect()
+          return r.left < mr.right && r.right > mr.left && r.top < mr.bottom && r.bottom > mr.top
+        }).length : 0
+        return { on: window.bento.minimap.on, hidden: !!m?.hidden, under }
+      })
+      ok(!laptop.on && laptop.hidden && laptop.under === 0, `at 1024 px the welcome drawing opens with no minimap over any of it (${JSON.stringify(laptop)})`)
+
+      // shown, in the dark theme: the map is the app's dark chrome, and a kind
+      // it does not know (here a newer build's, black-outlined) is a faint
+      // outline, not a solid bar
+      await l.evaluate(() => window.bento.loadDoc(JSON.stringify({ format: 'bento/draw', version: 1, router: 2, title: 'm', pages: [{ id: 'p', name: 'P', shapes: [
+        { id: 'k', kind: 'rect', x: 0, y: 0, w: 400, h: 400, fill: '#FFE08A' },
+        { id: 'u', kind: 'scribble-from-the-future', x: 600, y: 0, w: 400, h: 400, stroke: '#000000', fill: '#000000' },
+        { id: 'n', kind: 'ellipse', x: 1200, y: 0, w: 400, h: 400, fill: 'none', stroke: '#000000', sw: 6 },
+      ] }] })))
+      // the camera well away from the items, so its tinted rectangle is not
+      // over them (after the frame in which the new page is given its view)
+      await frames(l)
+      await l.evaluate(() => { window.bento.minimap.show(true); window.bento.canvas.setCamera({ x: 4000, y: 3000, z: 2 }) })
+      await frames(l)
+      await frames(l)
+      /** the map's pixels: the commonest colour (its paper), and the colour at the middle of each item */
+      const mapPixels = () => l.evaluate(() => {
+        const cv = document.querySelector('.d-map canvas'), g = cv.getContext('2d')
+        const f = window.bento.minimap.frame()
+        const k = cv.width / cv.getBoundingClientRect().width
+        const d = g.getImageData(0, 0, cv.width, cv.height).data
+        const count = new Map()
+        for (let i = 0; i < d.length; i += 4) { const key = `${d[i]},${d[i + 1]},${d[i + 2]}`; count.set(key, (count.get(key) || 0) + 1) }
+        const paper = [...count.entries()].sort((a, b) => b[1] - a[1])[0][0].split(',').map(Number)
+        const at = (id) => {
+          const s = window.bento.store.page.shapes.find((x) => x.id === id)
+          const x = Math.round(((s.x + s.w / 2 - f.x) * f.s + f.ox) * k), y = Math.round(((s.y + s.h / 2 - f.y) * f.s + f.oy) * k)
+          return [...g.getImageData(x, y, 1, 1).data.slice(0, 3)]
+        }
+        return { paper, known: at('k'), unknown: at('u'), unfilled: at('n'), theme: document.documentElement.dataset.theme }
+      })
+      const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+      const same = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 6)
+      const light = await mapPixels()
+      ok(same(light.known, [0xff, 0xe0, 0x8a]) && same(light.unknown, light.paper) && same(light.unfilled, light.paper) && lum(light.paper) > 200,
+        `on the map a known filled shape is its fill; a kind it does not know and an unfilled outline are faint outlines, their middles the paper, never a black block (${JSON.stringify(light)})`)
+      await l.emulateMedia({ colorScheme: 'dark' })
+      await l.waitForFunction(() => document.documentElement.dataset.theme === 'dark', null, { timeout: 5000 }).catch(() => {})
+      await frames(l)
+      await frames(l)
+      const dark = await mapPixels()
+      const dm = await l.evaluate(() => getComputedStyle(document.querySelector('.d-map')).backgroundColor)
+      ok(dark.theme === 'dark' && lum(dark.paper) < 70 && same(dark.known, [0xff, 0xe0, 0x8a]) && same(dark.unknown, dark.paper) && !/247, 248, 250/.test(dm),
+        `in the dark theme the map's paper and box are the app's dark chrome, the drawing's own fill is kept (${JSON.stringify({ dark, box: dm })})`)
+      await lap.close()
+    }
   }
 } finally {
   await browser.close()

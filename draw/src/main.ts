@@ -56,6 +56,8 @@ import { adoptAssets, assetRefs, keysIn, pruneAssets } from './images.ts'
 import { wireTemplates } from './gallery.ts'
 import { wireExcalidraw } from './excalidraw-ui.ts'
 import { PRESENT_ICON, Presenter } from './present.ts'
+import { createFind } from './findbar.ts'
+import { MAP_ICON, createMinimap, type Minimap } from './minimap.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -254,6 +256,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   let toolButtons: Array<[HTMLButtonElement, (tool: Tool) => boolean]> = []
   let mind: MindUi | null = null
   let paintInk = (): void => {}
+  let minimap: Minimap | null = null // made with the stage's chrome, below
   const canvas = new Canvas(store, stage, {
     onLabel: (id) => mind?.onLabel(id),
     onTool: (tool) => { for (const [b, on] of toolButtons) b.classList.toggle('on', on(tool)); paintInk() },
@@ -262,6 +265,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       mind?.sync()
       // a talk's camera is not where the reader was
       if (presenter?.active) return
+      minimap?.camera()
       if (giving || (given && cam.x === given.x && cam.y === given.y && cam.z === given.z)) return
       given = null
       cams[store.pageId] = { x: cam.x, y: cam.y, z: cam.z }
@@ -497,6 +501,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     // only for a drawing that still has older rules: it keeps them until asked
     { section: 'arrange', label: () => t('Re-route the connectors…'), run: rerouteDialog, off: ro, show: () => store.doc.router < NEW_ROUTER },
     { section: 'view', label: () => t('Present'), key: 'F5', run: () => present() },
+    { section: 'view', label: () => t('Find on the canvas'), key: 'Mod+F', run: () => find.open() },
+    { section: 'view', label: () => t('Minimap'), key: 'Alt+Shift+M', run: () => minimap?.toggle() },
     { section: 'view', label: () => (canvas.snap ? t('Snap to grid: on') : t('Snap to grid: off')), run: () => { canvas.snap = !canvas.snap; saveView() } },
     {
       section: 'view',
@@ -559,6 +565,14 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   stage.append(props, foot)
   const templates = wireTemplates(store, canvas, stage)
   say(templates.relabel)
+
+  // ── finding your way: Find (⌘F on the canvas) and the minimap (Alt+Shift+M)
+  const find = createFind({ store, canvas, stage, say, covers: () => (minimap ? [minimap.root] : []) })
+  const bMap = button(MAP_ICON, () => t('Minimap (Alt+Shift+M)'), () => minimap?.toggle())
+  const mapOn = (on: boolean): void => { bMap.classList.toggle('on', on); bMap.setAttribute('aria-pressed', String(on)) }
+  minimap = createMinimap({ store, canvas, stage, onShow: mapOn })
+  mapOn(minimap.on)
+  zoom.append(bMap)
 
   let toastTimer: ReturnType<typeof setTimeout> | undefined
   const toastEl = el('div', 'd-toast')
@@ -1193,6 +1207,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       // from the frame in view, Mod+Enter where F5 is the hardware's
       { id: 'present', group: 'view', en: msg('Present'), title: () => t('Present'), keys: ['F5', 'Mod+Enter'], scope: 'app', run: () => { present('page') } },
       { id: 'present-here', group: 'view', en: msg('Present from the frame in view'), title: () => t('Present from the frame in view'), keys: ['Shift+F5'], scope: 'app', run: () => { present('here') } },
+      // finding your way (findbar.ts, minimap.ts)
+      { id: 'find', group: 'view', en: msg('Find on the canvas'), title: () => t('Find on the canvas'), keys: ['Mod+F'], run: () => find.open() },
+      { id: 'minimap', group: 'view', en: msg('Minimap'), title: () => t('Minimap'), keys: ['Alt+Shift+M'], scope: 'app', run: () => { minimap?.toggle() } },
       // Share (collab.ts): the dialog, from the palette as from the bar
       { id: 'share', group: 'file', en: msg('Share'), title: () => t('Share'), run: () => collab.openDialog() },
       { id: 'templates', group: 'file', en: msg('Templates…'), title: () => t('Templates…'), when: () => !store.readOnly, run: () => templates.open() },
@@ -1228,7 +1245,10 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   // is only its guard inside a text field, where the list leaves keys alone:
   // F5 never reloads the drawing away.
   addEventListener('keydown', (e) => {
-    if (e.key === 'F5' && typing()) { e.preventDefault(); present(e.shiftKey ? 'here' : 'page') }
+    if (e.key === 'F5' && typing()) { e.preventDefault(); present(e.shiftKey ? 'here' : 'page'); return }
+    // Find's ⌘F is a command on the canvas (findbar.ts); in its own bar it
+    // stays Find's, and the browser's own Find stays everywhere else
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f' && find.root.contains(document.activeElement)) { e.preventDefault(); find.open() }
   })
   document.addEventListener('copy', (e) => {
     if (typing()) return
@@ -1402,6 +1422,10 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     },
     /** open the templates gallery, or insert one by id ('flowchart', 'retro', …) */
     templates: { open: templates.open, insert: templates.insert },
+    /** Find on the canvas: open(), search(q), step(back), state(), close() */
+    find,
+    /** the minimap: on, show(on), toggle(), frame() (page to map) */
+    minimap,
     fit: () => canvas.fit(),
     /** present from step `at` (0-based; 'here' = the frame in view; 'page' = the open page's first step); false if there is nothing to present */
     present: (at: number | 'here' | 'page' = 0): boolean => presenter!.start(at),

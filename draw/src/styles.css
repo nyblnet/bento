@@ -509,3 +509,44 @@ body.d-scrubbing, body.d-scrubbing * { cursor: ew-resize !important; }
 .d-canvas.d-drop { box-shadow: inset 0 0 0 3px var(--blue); }
 /* the Shapes menu's picture row sits under the shapes, apart from them */
 .bkm > .bkm-menu.d-shapes > .d-pic { margin-top: 6px; border-top: 1px solid var(--line); border-radius: 0; }
+
+/* ————— finding your way: Find and the minimap (findbar.ts, minimap.ts) —————
+   After the phone block on purpose: each rule here says its own phone width. */
+.d-findbar {
+  position: absolute; z-index: 13; top: 10px; inset-inline-end: 10px;
+  display: flex; align-items: center; gap: 2px; padding: 4px 4px 4px 10px;
+  background: var(--chrome); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--pop-shadow);
+}
+.d-findbar[hidden] { display: none; }
+.d-findico { display: inline-flex; color: var(--muted); }
+.d-findq {
+  width: 200px; font: inherit; color: var(--ink); background: var(--field);
+  border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin-inline-start: 4px;
+}
+.d-findq:focus { border-color: var(--blue); outline: none; }
+.d-findn { font-size: 12px; color: var(--muted); min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.d-findbar.d-none .d-findn { color: var(--bad); }
+.d-findbar .d-btn { min-width: 30px; min-height: 30px; padding: 3px; }
+.d-found { fill: rgb(247 166 0 / 0.10); stroke: #F7A600; stroke-width: 2; }
+.d-found-edge { fill: none; stroke: #F7A600; stroke-width: 6; stroke-opacity: 0.45; stroke-linejoin: round; stroke-linecap: round; }
+
+.d-map {
+  position: absolute; z-index: 9; inset-inline-end: 10px; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 50px);
+  width: 200px; height: 136px; overflow: hidden; cursor: pointer; touch-action: none;
+  border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--pop-shadow); background: var(--map-paper);
+  /* the map is chrome: these are read by minimap.ts and follow the theme */
+  --map-paper: #F7F8FA; --map-ink: rgb(91 107 130 / 0.6); --map-frame: rgb(255 255 255 / 0.55); --map-view: #2F6FED;
+}
+:root[data-theme="dark"] .d-map { --map-paper: #262b34; --map-ink: #8b95a4; --map-frame: rgb(255 255 255 / 0.06); --map-view: #7aa5f5; }
+.d-map[hidden] { display: none; }
+.d-map.d-dragging { cursor: grabbing; }
+.d-map canvas { display: block; width: 100%; height: 100%; }
+
+@media (max-width: 700px) {
+  .d-findbar { inset-inline: 10px; padding-inline-start: 8px; }
+  .d-findq { flex: 1 1 auto; min-width: 0; width: auto; font-size: 16px; min-height: 44px; }
+  .d-findbar .d-btn { min-width: 44px; min-height: 44px; }
+  .d-map { width: 150px; height: 102px; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 62px); }
+}
+@media print { .d-findbar, .d-map { display: none !important; } }
+@media (forced-colors: active) { .d-found, .d-found-edge { stroke: Highlight; } }

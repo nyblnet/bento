@@ -63,6 +63,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-draw-spatial.ts
 
+    - name: Draw navigation rig
+      # What Find matches and in what order, where the camera goes to show a
+      # match (readable, never past 1.5), how the minimap maps a page, and
+      # which colours from a drawing may reach the map. If this goes red, Find
+      # can skip a match, leave a label unreadable, or a file's url() colour
+      # can be painted onto the map.
+      shell: bento-step {0}
+      run: node scripts/test-draw-navigate.ts
+
     - name: Draw SVG writer rig
       # The one place a drawing becomes markup, for the canvas and the export
       # alike. Hostile text, colours, kinds and ids go through every entry

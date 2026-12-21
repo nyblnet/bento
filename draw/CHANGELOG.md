@@ -142,6 +142,18 @@ The first slice: one person, one file, diagrams and a whiteboard.
   Back or Forward, even when nothing is selected.
 - **Pinch to zoom** on a touch screen. Two fingers also pan. Handles are
   easier to catch with a finger.
+- **Find on the canvas, and a minimap.** Ctrl+F (⌘F) while the canvas has
+  focus, or Find in the More menu, searches the labels on every page, whatever
+  their accents or case, and says "2 of 9". Enter and the arrow keys step
+  through the matches in reading order, switching the page when one is on
+  another; each is selected and brought into view at a zoom its words can be
+  read at, and the others on the page have a ring. Escape returns to the
+  canvas with the match still selected. Searching never edits the drawing.
+  The minimap shows the whole page and where you are: Alt+Shift+M or its
+  button in the zoom bar shows it at the bottom right (it starts hidden, and
+  this browser remembers your choice); click or drag on it to go there,
+  scroll over it to zoom. It follows the dark theme, and draws freehand
+  strokes, pictures and shapes it does not know as light outlines.
 - **Import from draw.io.** Opens `.drawio` and `.xml` files, and SVG and PNG
   exports that carry a copy of the diagram. Its pages are added to the drawing
   in one undo step: shapes, connectors still attached, labels, colours and
