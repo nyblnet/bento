@@ -183,6 +183,13 @@ export type Action =
    */
   | { kind: 'save' }
   | { kind: 'help' }
+  /**
+   * ⌘K / ⇧⌘P — the command palette (palette.ts). ⌘K is slides' key for the
+   * same box; ⇧⌘P is the one every code editor taught. Declared here for the
+   * reason the three above are: the shortcut card is generated from this map,
+   * and a key it cannot list is a key nobody finds. paletteui.ts implements it.
+   */
+  | { kind: 'palette' }
   | { kind: 'panel'; side: 'left' | 'right' }
 
 /** Structurally a KeyboardEvent, so a real event passes straight in. */
@@ -319,6 +326,10 @@ export function keyToAction(e: KeyLike): Action | null {
     // Sheets' shortcut-card key, and the one that does not cost a printable
     // character. '?' above is the same verb for people who learned it in slides.
     case '/': return { kind: 'help' }
+    // ⌘P without ⇧ stays print.ts's (it is not in this map: print takes the
+    // browser's own print route too), so only the shifted form is claimed.
+    case 'k': return { kind: 'palette' }
+    case 'p': return shift ? { kind: 'palette' } : null
   }
   return null
 }
