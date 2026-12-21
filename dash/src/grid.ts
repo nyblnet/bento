@@ -47,7 +47,7 @@ import { viewerDecimal } from './format.ts'
 import { cellFormulaProblem } from './cellformula.ts'
 import type { Judged } from './placement.ts'
 import {
-  banded, placedExtent, placedHit, placedList, placedReader, placedTextPatch, routeCanvasWrite,
+  banded, placedExtent, placedHit, placedList, placedReader, placedTextPatch, routeCanvasPatches, routeCanvasWrite,
   type PlacedHit, type PlacedRefusal,
 } from './placedgrid.ts'
 // The data-validation stylesheet is imported HERE rather than in datavalid.ts,
@@ -2107,7 +2107,9 @@ export class Grid {
       for (let r = b.top; r <= b.bottom; r++) {
         const line: Array<{ v: unknown; f?: string }> = []
         for (let c = b.left; c <= b.right; c++) {
-          line.push({ v: this.cvValueAt(r, c), f: cv.cells[canvasKey(r, c)]?.f })
+          // Inside a placed table the clip is what the TABLE shows: the grid
+          // cell hidden under it must not ride out on a copy (placedgrid.ts).
+          line.push({ v: this.cvValueAt(r, c), f: this.placedAt(r, c) ? undefined : cv.cells[canvasKey(r, c)]?.f })
         }
         block.push(line)
       }
@@ -3277,6 +3279,28 @@ export class Grid {
     this.store.commit(axis === 'col'
       ? { op: 'setCanvasSizes', sheet: s.id, cols: { [key]: px } }
       : { op: 'setCanvasSizes', sheet: s.id, rows: { [key]: px } })
+  }
+
+  /** Is (row, col) inside a table placed on the grid on screen? */
+  placedAt(row: number, col: number): boolean {
+    return this.placed.length > 0 && placedHit(this.placed, row, col) !== null
+  }
+
+  /** What a canvas cell SHOWS — inside a placed table, the table's value. */
+  shownAt(row: number, col: number): unknown {
+    return this.cvValueAt(row, col)
+  }
+
+  /**
+   * Canvas patches built outside the grid (Paste Special, Text to Columns, the
+   * Cell panel, ⌘B), routed past the tables placed on it exactly as
+   * `writeCanvas` routes its own — see placedgrid.ts `routeCanvasPatches`.
+   */
+  routeCanvasPatches(patches: Patch | readonly Patch[], how: 'content' | 'look' = 'content'): Patch[] {
+    const list = Array.isArray(patches) ? patches as readonly Patch[] : [patches as Patch]
+    const s = this.canvas
+    if (!s || !this.placed.length) return [...list]
+    return routeCanvasPatches(this.placed, s.id, list, how, coerceForColumn).patches
   }
 
   /** Write cells into a canvas sheet. One patch, one undo step. */

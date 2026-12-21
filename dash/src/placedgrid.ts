@@ -144,6 +144,46 @@ export function routeCanvasWrite(
   return { canvas, patches, dropped }
 }
 
+/**
+ * Route canvas patches built OUTSIDE the grid — Paste Special, Text to
+ * Columns, the Cell panel's number format and appearance, ⌘B — the way
+ * `writeCanvas` routes its own.
+ *
+ * Every `setCanvasCells` on grid `canvasId` is split. `how: 'content'` sends a
+ * value that lands in a table's data cell to the TABLE (`routeCanvasWrite`);
+ * `how: 'look'` writes appearance or a number format, which a placed cell does
+ * not take per cell — its look is the table's banding and its column's format
+ * — so a key inside a table is dropped. Either way the grid cell hidden under
+ * a table is never written: a write nobody can see is the defect this exists
+ * to close. Other patches pass through untouched, in order.
+ */
+export function routeCanvasPatches(
+  list: readonly Judged[], canvasId: string, patches: readonly Patch[], how: 'content' | 'look',
+  coerce: (text: string, type: ColumnType) => unknown,
+): { patches: Patch[]; dropped: number } {
+  if (!list.length) return { patches: [...patches], dropped: 0 }
+  const out: Patch[] = []
+  let dropped = 0
+  for (const p of patches) {
+    if (p.op !== 'setCanvasCells' || p.sheet !== canvasId) { out.push(p); continue }
+    if (how === 'look') {
+      const canvas: Record<string, CanvasCell | null> = {}
+      for (const [key, cell] of Object.entries(p.cells)) {
+        const at = parseRef(key)
+        if (at && placedHit(list, at.row, at.col)) { dropped++; continue }
+        canvas[key] = cell
+      }
+      if (Object.keys(canvas).length) out.push({ ...p, cells: canvas })
+      continue
+    }
+    const r = routeCanvasWrite(list, p.cells, coerce)
+    dropped += r.dropped
+    if (Object.keys(r.canvas).length) out.push({ ...p, cells: r.canvas })
+    out.push(...r.patches)
+  }
+  return { patches: out, dropped }
+}
+
 /** Every honoured table on this grid — the list the paint and the writes share. */
 export const placedList = (doc: DashDoc, canvasId: string): Judged[] => placedOn(doc, canvasId)
 

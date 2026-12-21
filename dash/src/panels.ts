@@ -413,7 +413,9 @@ export function mountPanels(host: PanelsHost): Panels {
           cursor: grid.sel.cursor,
           readOnly: ro(),
           locale: intlLocale(),
-          commit,
+          // a number format or a look is the TABLE's inside a placed table,
+          // never the grid cell hidden under it (placedgrid.ts)
+          commit: (p) => { const r = grid.routeCanvasPatches(p, 'look'); if (r.length) commit(r) },
           rerender: () => render(true),
           value: grid.cursorValue(),
           message: cellMessage,

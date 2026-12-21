@@ -2009,7 +2009,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       const p = stylePatch(canvas, keys, {
         [field]: toggleTarget(keys.map((k) => canvas.cells[k]), field) ? true : null,
       })
-      if (p) store.commit(p)
+      // a placed table's cells take their look from the table, never per cell
+      const routed = p ? grid.routeCanvasPatches(p, 'look') : []
+      if (routed.length) store.commit(routed)
       return
     }
     let sheet: TableSheet
@@ -2082,6 +2084,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
         const line: ClipCell[] = []
         for (let c = b.left; c <= b.right; c++) {
           const key = canvasKey(r, c)
+          // Inside a placed table the clip holds what the TABLE shows, and
+          // nothing of the grid cell hidden under it (placedgrid.ts).
+          if (grid.placedAt(r, c)) { line.push({ r, c, v: grid.shownAt(r, c) }); continue }
           const cell = cv.cells[key]
           const fv = view.computed?.get(cellKey(r, c))
           const look = pickLook(cell as Record<string, unknown> | undefined)
@@ -2289,6 +2294,13 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       showFindings(findingsEl, notes.length ? notes : [{ message: t('Nothing was pasted.') }])
       return
     }
+    // Inside a placed table the paste goes to the TABLE, as the grid's own
+    // paste does; a formats-only paste is not taken there at all.
+    if (cv) patches = grid.routeCanvasPatches(patches, what === 'formats' ? 'look' : 'content')
+    if (!patches.length) {
+      showFindings(findingsEl, [{ message: t('Nothing was pasted.') }])
+      return
+    }
     // ONE commit, so one ⌘Z puts the whole paste back.
     store.commit(patches)
     if (plan.dropped) {
@@ -2354,7 +2366,19 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     const spec: SplitSpec = widths.length ? { widths } : { by: got.by }
 
     if (cv) {
-      const out = planCanvasSplit(cv, { top: b.top, bottom: b.bottom, col: b.left }, spec, canvasKey)
+      // Split what the reader SEES: inside a placed table that is the table's
+      // value, not the grid cell hidden under it.
+      const seen: CanvasSheet = { ...cv, cells: { ...cv.cells } }
+      for (let r = b.top; r <= b.bottom; r++) {
+        if (grid.placedAt(r, b.left)) {
+          const v = grid.shownAt(r, b.left)
+          const key = canvasKey(r, b.left)
+          if (v == null || v === '') delete seen.cells[key]
+          else seen.cells[key] = { v: v as never }
+        }
+      }
+      const out = planCanvasSplit(seen, { top: b.top, bottom: b.bottom, col: b.left }, spec, canvasKey)
+      out.patches = grid.routeCanvasPatches(out.patches)
       if (out.refusal || !out.patches.length) {
         showFindings(findingsEl, [{ message: t('Nothing was split.') }])
         return
@@ -2364,6 +2388,10 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       if (out.overwrites && !window.confirm(
         t('This split writes over {n} cell(s) that already hold something. Replace them?')
           .replace('{n}', String(out.overwrites)))) return
+      if (!out.patches.length) {
+        showFindings(findingsEl, [{ message: t('Nothing was split.') }])
+        return
+      }
       store.commit(out.patches)
       if (out.findings.length) showFindings(findingsEl, out.findings.map((f) => ({ message: f.message })))
       return
