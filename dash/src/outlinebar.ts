@@ -44,7 +44,13 @@ export class OutlineBar {
   private w = 0
   private h = 0
 
-  constructor(host: HTMLElement, private scroller: HTMLElement, private onAct: (a: BarAct) => void) {
+  private scroller: HTMLElement
+  private onAct: (a: BarAct) => void
+
+  // no parameter properties: node's type stripping (the rigs import grid.ts) refuses them
+  constructor(host: HTMLElement, scroller: HTMLElement, onAct: (a: BarAct) => void) {
+    this.scroller = scroller
+    this.onAct = onAct
     this.rowsEl = document.createElement('div')
     this.rowsEl.className = 'ol-bar ol-rows'
     this.colsEl = document.createElement('div')
