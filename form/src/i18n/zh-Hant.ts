@@ -11,6 +11,12 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Preview size": "預覽尺寸",
+  "Desktop": "桌面",
+  "Tablet": "平板",
+  "Mobile": "手機",
+  "Dark": "深色",
+  "Show the form as it looks in dark mode": "查看表單在深色模式下的樣子",
   "(a later question)": "（後面的問題）",
   "(a missing question)": "（已不存在的問題）",
   "(average {n})": "（平均 {n}）",

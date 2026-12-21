@@ -11,6 +11,12 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "Preview size": "Tamanho da pré-visualização",
+  "Desktop": "Computador",
+  "Tablet": "Tablet",
+  "Mobile": "Celular",
+  "Dark": "Escuro",
+  "Show the form as it looks in dark mode": "Mostrar o formulário como fica no modo escuro",
   "(a later question)": "(uma pergunta posterior)",
   "(a missing question)": "(uma pergunta que não existe mais)",
   "(average {n})": "(média {n})",

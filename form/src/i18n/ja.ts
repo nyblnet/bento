@@ -11,6 +11,12 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Preview size": "プレビューのサイズ",
+  "Desktop": "デスクトップ",
+  "Tablet": "タブレット",
+  "Mobile": "モバイル",
+  "Dark": "ダーク",
+  "Show the form as it looks in dark mode": "ダークモードでの表示を確認",
   "(a later question)": "（後ろにある質問）",
   "(a missing question)": "（存在しない質問）",
   "(average {n})": "（平均 {n}）",

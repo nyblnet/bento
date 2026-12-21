@@ -204,6 +204,17 @@ export interface FillOpts {
    *  through saveDraft, so it can redraw the form in another language with
    *  them, from memory. */
   collector?: CollectorHost
+  /** Whether fill lays out for a narrow screen, where that is not the
+   *  window's width: the owner's device preview draws fill into a 390px
+   *  frame on a wide window. Absent: the window's width decides. */
+  narrow?: NarrowSource
+}
+
+/** "Is the screen fill is drawn on narrow?", and word when that changes. */
+export interface NarrowSource {
+  matches(): boolean
+  /** Called whenever matches() may have changed. Returns the unsubscribe. */
+  watch(fn: () => void): () => void
 }
 
 /** Where the responses this window holds are. */

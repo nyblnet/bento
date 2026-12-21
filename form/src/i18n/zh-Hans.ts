@@ -11,6 +11,12 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Preview size": "预览尺寸",
+  "Desktop": "桌面",
+  "Tablet": "平板",
+  "Mobile": "手机",
+  "Dark": "深色",
+  "Show the form as it looks in dark mode": "查看表单在深色模式下的样子",
   "(a later question)": "（后面的问题）",
   "(a missing question)": "（已不存在的问题）",
   "(average {n})": "（平均 {n}）",

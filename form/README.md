@@ -30,6 +30,8 @@ One format (`bento/form`, `src/model.ts`), three copies of it:
 
 - The **owner file** holds the questions, the collection key pair and every
   response gathered so far. It opens into three tabs: Build, Preview, Results.
+  Preview shows the form at Desktop, Tablet (768px) or Mobile (390px) size,
+  light or dark (`src/devicepreview.ts`).
 - The **form copy** (menu → "Save form for respondents…") is the same document
   without the private key, the responses and, unless the quiz gives instant
   feedback, the answer key. It opens straight into fill mode and cannot become

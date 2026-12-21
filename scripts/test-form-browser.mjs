@@ -52,6 +52,9 @@
 //      header, no English left in fill mode under the audit locale, and a
 //      form copy saved from a German window identical in its <html> and
 //      <body> tags to the shell, with no language in its document.
+//  12. the owner's Preview at Desktop, Tablet or Mobile size, chosen by
+//      keyboard: measured widths, fill's narrow layout inside a 390px screen on
+//      a wide window, Dark, kept per viewer across a reload, never in the file.
 //
 // Never skips: with no browser the import below throws and the rig fails.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -1195,6 +1198,134 @@ try {
   ok(deSave.lang === 'de' && typeof deCopy.html === 'string' && tags(deCopy.html) === shellTags && !/\sdir=/.test(tags(deCopy.html))
     && langKeys.length === 0,
   `a form copy saved from a German window carries no lang or dir change and no locale (window lang "${deSave.lang}"; saved ${tags(deCopy.html)}; shell ${shellTags}; language keys in the document ${JSON.stringify(langKeys)})`)
+
+  // ---- 12. the owner's Preview at a device's size
+  // Desktop | Tablet | Mobile, chosen by keyboard: the Mobile screen is 390px
+  // wide by measurement and fill lays out inside it as on a 390px phone (the
+  // grid becomes one group per row, the ranking's buttons share a row under
+  // the name, the narrow title), nothing scrolls sideways, an answer typed in
+  // the preview survives a change of device, Dark repaints the screen only,
+  // the choice outlives a reload, and the document never hears of any of it.
+  {
+    const devCtx = await newContext()
+    // a build without the preview fails these rows quickly rather than waiting out the defaults
+    devCtx.setDefaultTimeout(5000)
+    const dev = await devCtx.newPage()
+    watch(dev, 'device preview')
+    const DEV_DOC = {
+      format: 'bento/form', version: 1, docId: '00000000-0000-4000-8000-00000000de71', title: 'Sizes',
+      pages: [{ id: 'p1', items: [
+        { id: 'd-name', type: 'text', label: 'Name' },
+        { id: 'd-rk', type: 'ranking', label: 'Order', options: [{ id: 'a', label: 'Tea' }, { id: 'b', label: 'Coffee' }] },
+        { id: 'd-g', type: 'matrix', label: 'Grid', rows: [{ id: 'r1', label: 'Food' }, { id: 'r2', label: 'Venue' }], options: [{ id: 'c1', label: 'Bad' }, { id: 'c2', label: 'Good' }] },
+      ] }],
+    }
+    const open = async () => {
+      await dev.waitForFunction(() => window.bento?.doc)
+      await dev.evaluate((d) => window.bento.loadDoc({ ...d, collect: { ...window.bento.doc.collect } }), DEV_DOC)
+      await dev.locator('[data-tab="preview"]').click()
+      await dev.waitForSelector('[data-fill]')
+    }
+    /** what the preview looks like now, all by measurement */
+    const measure = () => dev.evaluate(() => {
+      const rect = (el) => (el ? el.getBoundingClientRect() : null)
+      const screen = document.querySelector('.fm-dev-screen')
+      const g = document.querySelector('[data-item="d-g"]')
+      const row = document.querySelector('[data-item="d-rk"] .fm-fill-rank-row')
+      const name = rect(row?.querySelector('.fm-fill-rank-name'))
+      const btns = [...(row?.querySelectorAll('.fm-fill-rank-btn') ?? [])].map(rect)
+      const radios = [...document.querySelectorAll('[role="radiogroup"] [role="radio"]')]
+      return {
+        checked: radios.filter((r) => r.getAttribute('aria-checked') === 'true').map((r) => r.dataset.device),
+        radios: radios.length,
+        focused: document.activeElement?.dataset?.device ?? null,
+        screenW: Math.round(rect(screen)?.width ?? -1),
+        overflow: screen ? screen.scrollWidth - screen.clientWidth : -1,
+        pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
+        tables: g?.querySelectorAll('table').length ?? -1,
+        groups: g?.querySelectorAll('fieldset fieldset').length ?? -1,
+        // stacked: both buttons on one row under the name, sharing it evenly
+        rankStacked: !!name && btns.length === 2 && btns[0].top >= name.bottom - 1 && Math.abs(btns[0].top - btns[1].top) < 1
+          && Math.abs(btns[0].width - btns[1].width) < 1,
+        rankBeside: !!name && btns.length === 2 && btns[0].top < name.bottom && btns[0].left > name.left,
+        rankBtnH: Math.min(...btns.map((b) => b.height)),
+        titlePx: parseFloat(getComputedStyle(document.querySelector('.fm-fill-title') ?? document.body).fontSize),
+        scheme: screen?.dataset.scheme ?? null,
+        screenBg: screen ? getComputedStyle(screen).backgroundColor : '',
+        bodyBg: getComputedStyle(document.body).backgroundColor,
+        pressed: document.querySelector('.fm-dev-dark')?.getAttribute('aria-pressed') ?? null,
+        optH: Math.min(...[...radios, document.querySelector('.fm-dev-dark')].filter(Boolean).map((b) => b.getBoundingClientRect().height)),
+      }
+    })
+    try {
+      await dev.goto(SHELL)
+      await open()
+      const docBefore = await dev.evaluate(() => JSON.stringify(window.bento.doc))
+      const desk = await measure()
+      ok(desk.radios === 3 && desk.checked.join() === 'desktop' && desk.tables === 1 && desk.groups === 0 && desk.rankBeside && desk.titlePx === 26,
+        `Preview opens at Desktop: a Desktop | Tablet | Mobile radio group, the grid a table, the ranking's buttons beside the name (${JSON.stringify(desk)})`)
+
+      await dev.locator('[data-item="d-name"] input').fill(NAME)
+      // keyboard only: the group is one tab stop, and arrows move and select
+      await dev.locator('.fm-dev-opt[aria-checked="true"]').focus()
+      await dev.keyboard.press('ArrowRight')
+      await dev.keyboard.press('ArrowRight')
+      await dev.waitForFunction(() => document.querySelectorAll('[data-item="d-g"] fieldset fieldset').length === 2, null, { timeout: 3000 })
+      const mob = await measure()
+      ok(mob.checked.join() === 'mobile' && mob.focused === 'mobile' && mob.screenW === 390,
+        `two presses of ArrowRight choose Mobile and keep focus on it; the screen is 390px wide by getBoundingClientRect (${mob.screenW})`)
+      ok(mob.tables === 0 && mob.groups === 2 && mob.rankStacked && !mob.rankBeside && mob.titlePx === 22 && mob.rankBtnH >= 44,
+        `inside it fill lays out as on a 390px phone at a 1280px window: grid one group per row, ranking buttons stacked under the name, 22px title, 44px targets (${JSON.stringify(mob)})`)
+      ok(mob.overflow <= 0 && mob.pageOverflow <= 0, `nothing scrolls sideways inside the screen or on the page (${mob.overflow}, ${mob.pageOverflow})`)
+      ok(await dev.locator('[data-item="d-name"] input').inputValue() === NAME, 'an answer typed in the preview survives the change of device')
+
+      await dev.keyboard.press('ArrowLeft')
+      await dev.waitForFunction(() => document.querySelectorAll('[data-item="d-g"] table').length === 1, null, { timeout: 3000 })
+      const tab = await measure()
+      ok(tab.checked.join() === 'tablet' && tab.screenW === 768 && tab.tables === 1 && tab.overflow <= 0,
+        `ArrowLeft goes back to Tablet: 768px, wide enough for the grid's table (${JSON.stringify({ c: tab.checked, w: tab.screenW, t: tab.tables })})`)
+      await dev.keyboard.press('ArrowRight')
+
+      // Dark: the next tab stop, toggled with the keyboard
+      const lightBg = (await measure()).screenBg
+      await dev.keyboard.press('Tab')
+      ok(await dev.evaluate(() => document.activeElement?.classList.contains('fm-dev-dark')), 'Tab moves from the group to the Dark toggle')
+      await dev.keyboard.press('Space')
+      const drk = await measure()
+      ok(drk.pressed === 'true' && drk.scheme === 'dark' && drk.screenBg !== lightBg && drk.bodyBg !== drk.screenBg,
+        `Dark repaints the screen and not the owner's chrome (${JSON.stringify({ lightBg, dark: drk.screenBg, body: drk.bodyBg })})`)
+
+      const docAfter = await dev.evaluate(() => JSON.stringify(window.bento.doc))
+      const saved = await dev.evaluate(() => window.bento.serialize())
+      ok(docAfter === docBefore && !/fm-dev|"device"|bento-form-preview/.test(docAfter) && !saved.includes('bento-form-preview'),
+        'nothing about the preview size or scheme is written to the document')
+      const stored = await dev.evaluate(() => localStorage.getItem('bento-form-preview'))
+      ok(stored === JSON.stringify({ device: 'mobile', dark: true }), `the choice is this viewer's, in localStorage (${stored})`)
+
+      await dev.reload()
+      await open()
+      const back = await measure()
+      ok(back.checked.join() === 'mobile' && back.screenW === 390 && back.groups === 2 && back.rankStacked && back.scheme === 'dark' && back.pressed === 'true',
+        `after a reload Preview opens at Mobile, dark, already laid out narrow (${JSON.stringify(back)})`)
+
+      // the owner on a phone: the controls fit, take a finger, and nothing scrolls sideways
+      await dev.setViewportSize({ width: 390, height: 844 })
+      await dev.waitForFunction(() => document.documentElement.scrollWidth <= window.innerWidth, null, { timeout: 3000 }).catch(() => {})
+      const phone = await measure()
+      ok(phone.pageOverflow <= 0 && phone.overflow <= 0 && phone.optH >= 44 && phone.screenW <= 390 && phone.screenW > 300 && phone.groups === 2,
+        `on a 390x844 phone the preview fits the width, its controls are 44px tall, fill stays narrow (${JSON.stringify(phone)})`)
+      if (process.env.FORM_SHOTS) {
+        await dev.screenshot({ path: join(process.env.FORM_SHOTS, 'devicepreview-phone.png') })
+        await dev.setViewportSize({ width: 1280, height: 900 })
+        await dev.locator('.fm-dev-dark').click()
+        await dev.screenshot({ path: join(process.env.FORM_SHOTS, 'devicepreview-mobile.png') })
+        await dev.locator('.fm-dev-opt[data-device="tablet"]').click()
+        await dev.screenshot({ path: join(process.env.FORM_SHOTS, 'devicepreview-tablet.png') })
+      }
+    } catch (e) {
+      ok(false, `the device preview could not be driven: ${e.message.split('\n')[0]}`)
+    }
+  }
 
   // ---- and through all of it
   ok(errors.length === 0, `no page or console error in any window (${JSON.stringify(errors)})`)

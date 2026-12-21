@@ -25,7 +25,7 @@ import {
   type Answer, type Answers, type Item, type MatrixAnswer, type Page,
 } from './model.ts'
 import { cleanAnswers, hasOther, ratingMax, scaleRange, validate, visibleIds } from './logic.ts'
-import type { FillOpts, Problem, Submitted, Unmount } from './contract.ts'
+import type { FillOpts, NarrowSource, Problem, Submitted, Unmount } from './contract.ts'
 
 const DRAFT_DELAY = 400
 /** The text beside "Other" is a few words, not an essay. */
@@ -34,6 +34,18 @@ const OTHER_MAX = 500
 const NARROW = '(max-width: 559.98px)'
 
 let mounts = 0
+
+/** The window's width decides narrowness, unless the host says otherwise. */
+function windowNarrow(): NarrowSource {
+  const mql = window.matchMedia(NARROW)
+  return {
+    matches: () => mql.matches,
+    watch: (fn) => {
+      mql.addEventListener('change', fn)
+      return () => mql.removeEventListener('change', fn)
+    },
+  }
+}
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag)
@@ -862,11 +874,9 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
           scroller.append(table)
           holder.replaceChildren(scroller)
         }
-        const mql = window.matchMedia(NARROW)
-        const onWidth = (): void => draw(mql.matches)
-        mql.addEventListener('change', onWidth)
-        dispose = () => mql.removeEventListener('change', onWidth)
-        draw(mql.matches)
+        const width = o.narrow ?? windowNarrow()
+        dispose = width.watch(() => draw(width.matches()))
+        draw(width.matches())
         fs.append(holder)
         if (!required && rows.length && cols.length) {
           const clear = clearButton([])

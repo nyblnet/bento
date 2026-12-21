@@ -17,6 +17,7 @@
 
 import './styles.css'
 import './views.css'
+import './devicepreview.css'
 import '../../kernel/src/ui/menu.css'
 import '../../kernel/src/ui/dialog.css'
 import { configureApp } from '../../kernel/src/app.ts'
@@ -50,6 +51,7 @@ import { envelopesFromFileText, looksLikeHtml, readCollectorFile, MAX_COLLECTOR_
 import { counted, toCSV } from './results.ts'
 import { toDashDoc } from './dashdoc.ts'
 import { mountFill } from './fill.ts'
+import { mountDevicePreview } from './devicepreview.ts'
 import { mountBuilder } from './builder.ts'
 import { mountResults } from './resultsview.ts'
 import { passwordGate, passwordFeature } from './password.ts'
@@ -894,7 +896,9 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     const into = panel[tab]
     into.replaceChildren()
     if (tab === 'build') unmount = mountBuilder(into, { store })
-    else if (tab === 'preview') unmount = mountFill(into, fillOpts(previewDoc(), true))
+    else if (tab === 'preview') {
+      unmount = mountDevicePreview(into, (screen, narrow) => mountFill(screen, { ...fillOpts(previewDoc(), true), narrow }))
+    }
     else unmount = mountResults(into, resultsOpts)
   }
 
