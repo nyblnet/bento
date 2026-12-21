@@ -120,3 +120,9 @@ below once a change is user-visible in a shipped file.
   and saves it and an invite copy for the other person. Nothing about it is
   written into the open talk unless you ask for a note, and a name in that
   note is shown as words, never as a link or formatting.
+- The composer has a formatting toolbar (bold, italic, strikethrough, code, code
+  block, quote, list) with keys for each (⌘B, ⌘I, ⌘⇧X, ⌘E, ⌘⇧E, ⌘⇧9, ⌘⇧8;
+  Ctrl elsewhere), a help card listing what talk's markdown draws, and the
+  Enter / Shift+Enter hint. The toolbar is one Tab stop; the arrow keys move
+  along it. *Aa* hides it, for this reader. ↑ in a thread's
+  empty composer edits your last reply there, as it already did in a channel.

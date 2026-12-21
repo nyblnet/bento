@@ -34,6 +34,7 @@ import { createPoll, parsePollCommand, vote, MAX_POLL_OPTIONS, MAX_POLL_OPTION, 
 import { askPoll, labelPollButtons, pollButton, pollCard, pollSig, textIsQuestion } from './poll.ts'
 import { openImport, importBadge } from './importui.ts'
 import { Sidebar } from './sidebar.ts'
+import { wireComposer, wireFormatKeys, relabelComposers } from './composer.ts'
 import type { Store } from './store.ts'
 import type { ViewActions } from './commands.ts'
 import { Attention, wireJumps } from './attentionui.ts'
@@ -331,6 +332,7 @@ export class View {
     // the thread pane's rows are built once too, and kept while unchanged
     this.paneRows.clear()
     if (this.replyTo) this.setReply(this.replyTo, false)
+    relabelComposers()
     for (const input of this.pendBoxes.keys()) this.paintPending(input)
     this.paint(false)
     if (!this.$('tkNew').hidden) this.$('tkNew').textContent = t('{n} new ↓', { n: this.pendingNew })
@@ -409,6 +411,7 @@ export class View {
     this.wireAttach(form, input, this.$('tkPending'), 'tk')
     this.emo.composerButton(form, input, 'tk')
     this.$('tkClip').after(pollButton(() => askPoll((poll) => this.sendPoll(poll))))
+    wireComposer(form, input) // formatting: toolbar, keys, help (composer.ts)
     // A file dropped BESIDE a composer must not replace this tab with the
     // file: the browser's default for a drop is to navigate to it.
     for (const ev of ['dragover', 'drop']) {
@@ -1121,6 +1124,7 @@ export class View {
       else if (e.key === 'Escape') { e.preventDefault(); done(false) }
     }
     ta.oninput = () => this.grow(ta)
+    wireFormatKeys(ta)
     wrap.appendChild(ta)
     wrap.appendChild(el('span', 'tk-edit-hint', t('Enter to save · Esc to cancel')))
     queueMicrotask(() => { this.grow(ta); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length) })
@@ -1312,6 +1316,7 @@ export class View {
     input.onkeydown = (e) => {
       if (this.atKey(e) || this.emo.key(e)) return
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.sendThread() }
+      else if (e.key === 'ArrowUp' && !input.value) { this.editLastOwn(true); e.preventDefault() }
     }
     input.oninput = () => { this.grow(input); this.noteTyping(!!input.value); this.atInput(input); this.emo.input(input) }
     input.onblur = () => { this.atClose(); this.emo.acClose() }
@@ -1320,6 +1325,7 @@ export class View {
     pending.hidden = true
     this.wireAttach(form, input, pending, 'tkThread')
     this.emo.composerButton(form, input, 'tkThread')
+    wireComposer(form, input)
     followImages(scroll)
     pane.append(head, scroll, pending, form)
   }
@@ -1563,13 +1569,18 @@ export class View {
     if (!done && reactionsOf(this.store.doc, id).length >= MAX_REACTIONS) this.status(t('A message holds at most {n} different reactions.', { n: MAX_REACTIONS }))
   }
 
-  private editLastOwn(): void {
+  /** ↑ in an empty composer: edit your own last message there, the
+   *  channel's or (pane) the open thread's. Someone else's is never offered. */
+  private editLastOwn(pane = false): void {
     const ch = channelOf(this.store.doc, this.store.channelId)
     const self = authorId()
-    const last = ch?.messages.slice().reverse().find((m) => m.by === self)
+    const msgs = pane ? (this.threadId && ch ? threadOf(this.store.doc, this.threadId) : []) : ch?.messages ?? []
+    const last = msgs.slice().reverse().find((m) => m.by === self)
     if (!last) return
     this.editing = last.id
+    this.editingPane = pane
     this.paintList(false)
+    this.paintThread(false)
   }
 
   private setReply(id: string | null, focus = true): void {

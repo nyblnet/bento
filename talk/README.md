@@ -213,6 +213,17 @@ a password (below), light and dark themes, a phone layout, translations
     its invite copy join their own room when opened. A name is still a claim.
   - It is saved **without a password**, also when the open talk has one (that
     password is the open talk's). Set one from the private talk's own About.
+- **Writing.** Enter sends and Shift+Enter breaks the line. A toolbar over
+  each composer writes talk's own markdown around the selection: bold, italic,
+  strikethrough, code, a code block, a quote, a list (⌘B, ⌘I, ⌘⇧X, ⌘E, ⌘⇧E,
+  ⌘⇧9, ⌘⇧8; Ctrl elsewhere; the same keys work while editing). The same key
+  again takes a mark off, and ⌘Z takes a command back. There is no link
+  button: an http(s) or mailto address is a link as it is, and the markdown
+  has no `[text](url)`. The toolbar is one Tab stop (the arrow keys move
+  along it). The ? button lists all of it; *Aa* hides the toolbar,
+  kept in this browser, never in the file. ↑ in an empty composer edits your
+  own last message (in a thread, your last reply there); Esc cancels. A draft
+  is kept per channel in this browser.
 - **Mute.** The bell in the channel header mutes the channel for this reader:
   it is dimmed and counts nothing, but a mention of you still shows. It is kept
   in this browser by `docId`, never in the file, and nobody else is told.
