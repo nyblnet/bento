@@ -23,7 +23,7 @@ import { hiddenSet } from './rowcol.ts'
 import { overrideKeys, type CellRange } from './cellfmt.ts'
 import { rangeKeys } from './cellprops.ts'
 import {
-  dedupeMessage, planCanvasDedupe, planCanvasTrim, planTableDedupe, planTableTrim, trimMessage,
+  clipToUsed, dedupeMessage, planCanvasDedupe, planCanvasTrim, planTableDedupe, planTableTrim, trimMessage,
 } from './dedupe.ts'
 import { t } from './i18n.ts'
 import './dedupe.css'
@@ -98,12 +98,15 @@ function finish(
 function canvasDialog(host: DedupeHost, cv: CanvasSheet): void {
   const { store, grid } = host
   const view = host.canvasView(cv)
-  // A drawn range is obeyed; one cell asks for the block it stands in —
-  // Excel's current region, the same rule the dataset bridge follows.
+  // A drawn range is obeyed up to the sheet's used range (a column-header
+  // click or ⌘A hands over a frontier of empty rows, and Excel clips those);
+  // one cell asks for the block it stands in — Excel's current region, the
+  // same rule the dataset bridge follows.
   const sel = normalize(grid.sel.active)
-  const box: CellBox = sel.top === sel.bottom && sel.left === sel.right
+  const box: CellBox | null = sel.top === sel.bottom && sel.left === sel.right
     ? currentRegion(view, { row: sel.top, col: sel.left })
-    : sel
+    : clipToUsed(cv, sel, view.computed)
+  if (!box) { host.say([dedupeMessage(0, 0)]); return }
   let header = detectHeader(view, box).header
   const on = new Set<string>()
   const items: Array<{ id: string; label: () => string }> = []
@@ -133,8 +136,9 @@ function canvasDialog(host: DedupeHost, cv: CanvasSheet): void {
   finish(d, () => {
     if (!on.size) return t('Select at least one column.')
     const out = planCanvasDedupe(store.doc, cv, box, {
-      header, cols: [...on].map(Number), computed: view.computed,
+      header, cols: [...on].map(Number), computed: view.computed, spills: view.spills,
     })
+    if (out.refusal === 'spill') return t('This range holds part of a spilled array, and part of an array cannot be moved. Copy it and paste values first.')
     if (out.refusal === 'placed-table') return t('A table sits on this range. Remove duplicates from the table itself.')
     if (out.refusal === 'no-rows') return t('There are no rows under the header to compare.')
     if (out.refusal) return t('Select at least one column.')

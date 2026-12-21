@@ -609,7 +609,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // Cached per document change, because the LABEL needs it: a spreadsheet cell
   // holding a formula stores no value, so without the computed map a block of
   // formulas reads as blank and `currentRegion` would stop at its edge.
-  let cvValues: { id: string; values: ReadonlyMap<string, unknown> } | null = null
+  let cvValues: { id: string; values: ReadonlyMap<string, unknown>; spills?: ReadonlyMap<string, unknown> } | null = null
   const canvasView = (cv: CanvasSheet): CanvasView => {
     if (cvValues?.id !== cv.id) {
       // GUARDED ON THIS SHEET HAVING A FORMULA AT ALL, exactly as
@@ -618,19 +618,17 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       // columns for its cell formulas. A workbook with a 100k-row dataset in it
       // would pay that scan to re-letter a label.
       const live = Object.keys(cv.cells).some((k) => isFormula(cv.cells[k]?.f))
-      cvValues = !live ? { id: cv.id, values: new Map() } : {
-        id: cv.id,
-        values: recalcWorkbook(
+      const r = !live ? undefined : recalcWorkbook(
           // The dataset on screen supplies its computed columns, so
           // `=Sales!C2` into a calculated column promotes as its number. The
           // other sheets' are a cache this build does not have — the same gap
           // `Grid.cvRefresh` documents, and the same one call site.
           workbookSources(store.doc, (tb) => (tb.id === grid.showingId() ? grid.computed : undefined)),
           store.doc.modified,
-        ).get(cv.id)?.values ?? new Map(),
-      }
+        ).get(cv.id)
+      cvValues = { id: cv.id, values: r?.values ?? new Map(), spills: r?.spills }
     }
-    return { cells: cv.cells, computed: cvValues.values }
+    return { cells: cv.cells, computed: cvValues.values, spills: cvValues.spills }
   }
 
   /**

@@ -20,6 +20,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "This range holds part of a spilled array, and part of an array cannot be moved. Copy it and paste values first.": "Este intervalo contém parte de uma matriz despejada, e não é possível mover parte de uma matriz. Copie-a e cole primeiro os valores.",
   "Remove duplicates…": "Remover duplicatas…",
   "Delete rows that repeat values in the columns you choose": "Excluir linhas que repetem valores nas colunas escolhidas",
   "Trim whitespace": "Remover espaços",

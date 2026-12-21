@@ -124,16 +124,83 @@ export interface Box { top: number; left: number; bottom: number; right: number 
 
 const a1 = (row: number, col: number): string => formatRef({ row, col, absRow: false, absCol: false })
 
-/** What the cell SHOWS: a formula's computed value, else the stored value. */
+/**
+ * What the cell SHOWS: a formula's computed value, else the stored value — and
+ * for a position with NO stored cell, whatever the computed map holds there,
+ * which is a dynamic array's spilled output. Reading that as blank is how a
+ * column of 5, 5, 7 spilled from `=D2:D4*1` once compared as three blanks.
+ */
 function shown(cv: CanvasSheet, computed: ReadonlyMap<string, unknown> | undefined,
   row: number, col: number): unknown {
   const cell = cv.cells[a1(row, col)]
-  if (!cell) return null
-  if (cell.f !== undefined) {
+  if (!cell || cell.f !== undefined) {
     const got = computed?.get(cellKey(row, col))
     return got === undefined ? null : got
   }
   return 'v' in cell ? cell.v : null
+}
+
+/**
+ * Does `box` touch a spilled array — its anchor or any cell of its output?
+ *
+ * Excel refuses to change part of an array, and Remove duplicates is a change:
+ * a spill's output is not stored anywhere, so a row "moved up" would leave its
+ * spilled cells exactly where they were (the reader sees the wrong values kept
+ * beside the right ones), and moving the anchor drags its whole rectangle,
+ * columns outside the range included. So a range that touches one is refused.
+ *
+ * `spills` is `CellRecalc.spills` (every covered position, anchor included).
+ * Without it, a position that has a computed value and no stored cell is spill
+ * output — the only way such a value can exist.
+ */
+export function touchesSpill(cv: CanvasSheet, box: Box,
+  computed?: ReadonlyMap<string, unknown>, spills?: ReadonlyMap<string, unknown>): boolean {
+  const inBox = (key: string): boolean => {
+    const i = key.indexOf(',')
+    if (i <= 0) return false
+    const col = Number(key.slice(0, i))
+    const row = Number(key.slice(i + 1))
+    return row >= box.top && row <= box.bottom && col >= box.left && col <= box.right
+  }
+  if (spills) for (const k of spills.keys()) if (inBox(k)) return true
+  if (computed) {
+    for (const k of computed.keys()) {
+      if (!inBox(k)) continue
+      const i = k.indexOf(',')
+      if (!cv.cells[a1(Number(k.slice(i + 1)), Number(k.slice(0, i)))]) return true
+    }
+  }
+  return false
+}
+
+/**
+ * Clip a selection to the sheet's USED range, as Excel does for a whole-column
+ * or whole-sheet selection: clicking a column header or pressing ⌘A hands dash
+ * the used rows plus a frontier of empty ones, and those blank rows are not
+ * forty duplicates of each other. Only the bottom and right edges are clipped
+ * — a blank row INSIDE the used range is a row, and two of them are duplicates,
+ * as they are in Excel. Null when the selection lies wholly past the data.
+ */
+export function clipToUsed(cv: CanvasSheet, box: Box,
+  computed?: ReadonlyMap<string, unknown>): Box | null {
+  let maxRow = -1
+  let maxCol = -1
+  const see = (row: number, col: number): void => {
+    if (row > maxRow) maxRow = row
+    if (col > maxCol) maxCol = col
+  }
+  for (const k in cv.cells) { const p = parseRef(k); if (p) see(p.row, p.col) }
+  if (computed) {
+    for (const [k, v] of computed) {
+      if (v === null || v === undefined || v === '') continue
+      const i = k.indexOf(',')
+      if (i > 0) see(Number(k.slice(i + 1)), Number(k.slice(0, i)))
+    }
+  }
+  const bottom = Math.min(box.bottom, maxRow)
+  const right = Math.min(box.right, maxCol)
+  if (bottom < box.top || right < box.left) return null
+  return { top: box.top, left: box.left, bottom, right }
 }
 
 export interface CanvasDedupeOpts {
@@ -143,10 +210,12 @@ export interface CanvasDedupeOpts {
   cols: number[]
   /** computed values of formula cells, keyed by cellformula's `cellKey(row, col)` */
   computed?: ReadonlyMap<string, unknown>
+  /** `CellRecalc.spills`: every position a dynamic array covers */
+  spills?: ReadonlyMap<string, unknown>
 }
 
 export type CanvasDedupe =
-  | { refusal: 'no-columns' | 'no-rows' | 'placed-table'; removed: 0; unique: 0; patches: [] }
+  | { refusal: 'no-columns' | 'no-rows' | 'placed-table' | 'spill'; removed: 0; unique: 0; patches: [] }
   | { refusal?: undefined; removed: number; unique: number; patches: Patch[] }
 
 /**
@@ -175,6 +244,9 @@ export function planCanvasDedupe(doc: DashDoc | null, cv: CanvasSheet, box: Box,
         return { refusal: 'placed-table', removed: 0, unique: 0, patches: [] }
       }
     }
+  }
+  if (touchesSpill(cv, box, opts.computed, opts.spills)) {
+    return { refusal: 'spill', removed: 0, unique: 0, patches: [] }
   }
   const rows: unknown[][] = []
   const asText: boolean[][] = []
@@ -214,7 +286,9 @@ export function planCanvasDedupe(doc: DashDoc | null, cv: CanvasSheet, box: Box,
   for (const k of Object.keys(next)) if (next[k] === null && !cv.cells[k]) delete next[k]
   return {
     removed: scan.removed, unique: scan.unique,
-    patches: [{ op: 'setCanvasCells', sheet: cv.id, cells: next }],
+    // Duplicates that were all blank at the foot move nothing: no empty patch,
+    // so no undo step that undoes nothing.
+    patches: Object.keys(next).length ? [{ op: 'setCanvasCells', sheet: cv.id, cells: next }] : [],
   }
 }
 

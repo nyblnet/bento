@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "This range holds part of a spilled array, and part of an array cannot be moved. Copy it and paste values first.": "この範囲にはスピルした配列の一部が含まれています。配列の一部は移動できません。先にコピーして値として貼り付けてください。",
   "Remove duplicates…": "重複の削除…",
   "Delete rows that repeat values in the columns you choose": "選択した列で値が重複している行を削除します",
   "Trim whitespace": "空白のトリミング",

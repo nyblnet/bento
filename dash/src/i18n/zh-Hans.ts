@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "This range holds part of a spilled array, and part of an array cannot be moved. Copy it and paste values first.": "此区域包含溢出数组的一部分，无法移动数组的一部分。请先复制并粘贴为值。",
   "Remove duplicates…": "删除重复项…",
   "Delete rows that repeat values in the columns you choose": "删除在所选列中值重复的行",
   "Trim whitespace": "修剪空白",
