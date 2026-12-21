@@ -72,6 +72,12 @@ try {
   await p.goto(SHELL)
   await p.waitForFunction(() => window.bento?.doc && document.querySelector('#paper p[data-kind=para]'))
   ok(await p.evaluate(() => document.visibilityState) === 'visible', 'the tab is visible (rAF is not throttled)')
+  // the three rows exist before anything is driven through them (on a build
+  // without the feature this is the red row, not a 30 s click timeout)
+  const labels = await p.evaluate(() => [...document.querySelectorAll('button')].map(b => b.textContent.trim()))
+  const have = ['Import Markdown…', 'Export as Markdown (.md)…', 'Copy as Markdown'].filter(l => labels.includes(l))
+  ok(have.length === 3, `the menu offers Import, Export and Copy as Markdown (${have.length}/3)`)
+  if (have.length < 3) throw new Error('no Markdown rows in the menu')
 
   // ── 1. import into a document with text
   const before = await p.evaluate(() => JSON.stringify(window.bento.doc.body))
@@ -181,6 +187,9 @@ try {
     await p.click('#more')
     await p.screenshot({ path: process.env.SHOT })
   }
+} catch (e) {
+  if (!failures) throw e
+  console.log(`  stopped: ${e.message}`)
 } finally {
   await browser.close()
 }
