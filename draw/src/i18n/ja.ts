@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Nothing is connected that way": "その方向には何もつながっていません",
   " (downloads a copy)": " (コピーをダウンロードします)",
   "(no text)": "(テキストなし)",
   "About bento/draw": "bento/draw について",

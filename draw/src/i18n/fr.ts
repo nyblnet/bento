@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "Nothing is connected that way": "Rien n’est connecté dans cette direction",
   " (downloads a copy)": " (télécharge une copie)",
   "(no text)": "(sans texte)",
   "About bento/draw": "À propos de bento/draw",

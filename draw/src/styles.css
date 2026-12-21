@@ -331,3 +331,15 @@ html, body {
   .d-toast { bottom: 72px; width: max-content; }
   .d-note { flex-wrap: wrap; width: max-content; }
 }
+
+/* quick-connect (quick.ts): an arrow outside each side of the shape, and a
+   dashed outline where its copy would go */
+.d-h-quick { fill: #2f6fed; stroke: #fff; stroke-width: 1.5; }
+.d-h-quick.on { fill: #1d4fc4; }
+.d-h-glyph { fill: #fff; stroke: none; }
+.d-quick-ghost { fill: rgb(47 111 237 / 0.06); stroke: #2f6fed; stroke-width: 1.25; stroke-dasharray: 5 4; }
+@media (forced-colors: active) {
+  .d-h-quick, .d-quick-ghost { stroke: Highlight; }
+  .d-h-quick { fill: Highlight; }
+  .d-h-glyph { fill: Canvas; }
+}

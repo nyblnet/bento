@@ -18677,3 +18677,32 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/draw: quick-connect, its keys and what a shape's dot does
+
+Provisional (recommended).
+
+- **A shape's connect dots are arrows** on every shape that can grow a step:
+  not frames, not free text (left empty it removes itself, which would leave a
+  connector to nothing), not locked shapes, never in a read-only drawing.
+  Sticky notes and kinds this build does not know are included. Pressed, an
+  arrow adds a copy of the shape that way, joined from side to side by an
+  elbow connector, as ONE undo step, and opens the copy's label. Pulled, it
+  connects as the dot did, except that let go on empty paper it now adds the
+  copy there instead of leaving a connector with a free end. A free end is
+  still drawn with the Connector tool (C). A frame keeps its plain dots.
+- **Keys.** `Ctrl`+arrow (`Cmd`+arrow on a Mac, where the OS takes
+  `Ctrl`+arrow) is the arrow press; `Alt`+arrow selects the joined shape
+  nearest that way. Plain and `Shift`+arrows still nudge. Neither combination
+  was bound in draw before. Another agent adding keys: these four pairs are
+  taken.
+- **Where the copy goes is a pure, deterministic rule** (`draw/src/quick.ts`):
+  80 px (ten grid steps) past the side, on the source's middle line, upright,
+  with the source's size, kind and look but never its words, turn, lock or
+  id. A spot within 16 px of another shape (frames aside) is skipped along the
+  direction; when a neighbour is already joined that way, copies stack beside
+  it across the direction instead. Nothing about it is stored: the file gets
+  an ordinary shape and an ordinary connector, so no format change.
+
+Guarded by `scripts/test-draw-quick.ts` and section S of
+`scripts/test-draw-editor-browser.mjs`.
