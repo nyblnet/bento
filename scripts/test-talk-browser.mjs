@@ -1671,13 +1671,17 @@ try {
     const a2 = await openIn(ac, '/side18.html') // a second tab of the same file
     await a.bringToFront()
     const inList = (pg, list) => pg.$$eval(`#${list} .tk-ch`, (ns) => ns.map((n) => n.dataset.id))
+    // a control this section adds may be missing (on a build without it): every
+    // step is bounded and caught, so each row says red rather than the rig stopping
+    const press = (pg, sel, opts) => (opts ? pg.locator(sel, opts) : pg.locator(sel)).first().click({ timeout: 5000 }).catch(() => {})
+    const prop = (pg, sel, fn, dflt = null) => pg.$eval(sel, fn).catch(() => dflt)
     const shown = (pg, sel) => pg.$eval(sel, (n) => !!n && n.getClientRects().length > 0 && getComputedStyle(n).visibility !== 'hidden').catch(() => false)
 
     // star
-    ok(await a.$eval('#tkStarHead', (n) => n.hidden) && (await inList(a, 'tkChannels')).join() === ids.join(), 'with nothing starred there is no Starred group, and every channel is listed')
-    await a.locator('#tkChannels .tk-ch[data-id="c-design"]').click()
-    await a.locator('#tkStar').click()
-    ok(await a.$eval('#tkStar', (n) => n.getAttribute('aria-pressed')) === 'true' && (await inList(a, 'tkStarred')).join() === 'c-design'
+    ok(await prop(a, '#tkStarHead', (n) => n.hidden) && (await inList(a, 'tkChannels')).join() === ids.join(), 'with nothing starred there is no Starred group, and every channel is listed')
+    await press(a, '#tkChannels .tk-ch[data-id="c-design"]')
+    await press(a, '#tkStar')
+    ok(await prop(a, '#tkStar', (n) => n.getAttribute('aria-pressed')) === 'true' && (await inList(a, 'tkStarred')).join() === 'c-design'
       && !(await inList(a, 'tkChannels')).includes('c-design') && await shown(a, '#tkStarHead'),
       'the header\'s star puts the channel under Starred, at the top')
     const saved18 = await a.evaluate(() => window.bento.serialize())
@@ -1688,36 +1692,36 @@ try {
     await again.close({ runBeforeUnload: false })
     const bc = await reader('Ben Example')
     const ben = await openIn(bc, '/side18b.html')
-    ok((await inList(ben, 'tkStarred')).length === 0 && await ben.$eval('#tkStarHead', (n) => n.hidden), 'and another reader of the same file has starred nothing')
+    ok((await inList(ben, 'tkStarred')).length === 0 && await prop(ben, '#tkStarHead', (n) => n.hidden), 'and another reader of the same file has starred nothing')
     await bc.close()
 
     // archive, from the channel's menu
-    await a.locator('#tkChannels .tk-ch[data-id="c-old"]').click()
+    await press(a, '#tkChannels .tk-ch[data-id="c-old"]')
     ok(await shown(a, '#tkComposer') && !(await shown(a, '#tkArchBar')), 'an open channel has its composer')
-    await a.locator('#tkChMenu').click()
-    await a.locator('.bkm-item', { hasText: 'Archive channel' }).click()
-    await a.waitForFunction(() => window.bento.doc.channels.find((c) => c.id === 'c-old').archived)
+    await press(a, '#tkChMenu')
+    await press(a, '.bkm-item', { hasText: 'Archive channel' })
+    await a.waitForFunction(() => window.bento.doc.channels.find((c) => c.id === 'c-old').archived, null, { timeout: 5000 }).catch(() => {})
     const arch = await a.evaluate(() => window.bento.doc.channels.find((c) => c.id === 'c-old').archived)
-    ok(typeof arch.by === 'string' && arch.by.startsWith('u') && typeof arch.at === 'number', `archiving writes who and when on the channel (${JSON.stringify(arch)})`)
-    ok(!(await inList(a, 'tkChannels')).includes('c-old') && (await inList(a, 'tkArchived')).join() === 'c-old' && await a.$eval('#tkArchFold .tk-fold-n', (n) => n.textContent) === '1',
+    ok(typeof arch?.by === 'string' && arch.by.startsWith('u') && typeof arch.at === 'number', `archiving writes who and when on the channel (${JSON.stringify(arch)})`)
+    ok(!(await inList(a, 'tkChannels')).includes('c-old') && (await inList(a, 'tkArchived')).join() === 'c-old' && await prop(a, '#tkArchFold .tk-fold-n', (n) => n.textContent) === '1',
       'the channel leaves the list for the Archived group, which counts it')
-    ok(!(await shown(a, '#tkComposer')) && await shown(a, '#tkArchBar') && await a.$eval('#tkArchBar', (n) => n.textContent.includes('This channel is archived'))
+    ok(!(await shown(a, '#tkComposer')) && await shown(a, '#tkArchBar') && await prop(a, '#tkArchBar', (n) => n.textContent.includes('This channel is archived'))
       && await shown(a, '#tkUnarchive') && await shown(a, '#tkArchTag'),
       'its composer is replaced by "This channel is archived · Unarchive", and the header says Archived')
     const row = '#tkList .tk-msg[data-id="c-old-m0"]'
-    await a.hover(row)
+    await a.hover(row, { timeout: 5000 }).catch(() => {})
     ok(!(await shown(a, `${row} .tk-acts`)), 'its messages offer no reply, reaction, edit or pin')
-    await a.locator(`${row} .tk-chip`).click()
+    await press(a, `${row} .tk-chip`)
     await a.waitForTimeout(100)
     ok(await a.evaluate(() => Object.keys(window.bento.doc.reacts || {}).length) === 1, 'a reaction chip in an archived channel does nothing')
     await a2.waitForFunction(() => window.bento.doc.channels.find((c) => c.id === 'c-old')?.archived, null, { timeout: 5000 }).catch(() => {})
     ok((await inList(a2, 'tkArchived')).join() === 'c-old' && !(await inList(a2, 'tkChannels')).includes('c-old'), 'the archive reaches the second tab of the file')
 
     // the fold, and search
-    await a.locator('#tkChannels .tk-ch[data-id="c-general"]').click()
+    await press(a, '#tkChannels .tk-ch[data-id="c-general"]')
     ok(await shown(a, '#tkComposer') && !(await shown(a, '#tkArchBar')) && !(await shown(a, '#tkArchived'))
-      && await a.$eval('#tkArchFold', (n) => n.getAttribute('aria-expanded')) === 'false', 'leaving it, the composer is back and Archived is folded')
-    await a.locator('#tkArchFold').click()
+      && await prop(a, '#tkArchFold', (n) => n.getAttribute('aria-expanded')) === 'false', 'leaving it, the composer is back and Archived is folded')
+    await press(a, '#tkArchFold')
     ok(await shown(a, '#tkArchived .tk-ch[data-id="c-old"]'), 'and unfolds to show it')
     await a.fill('#tkSearch', 'old-project line 2')
     await a.waitForSelector('#tkList .tk-hit', { timeout: 3000 }).catch(() => {})
@@ -1726,37 +1730,38 @@ try {
     await a.press('#tkSearch', 'Escape')
 
     // unarchive from the bar
-    await a.locator('#tkArchived .tk-ch[data-id="c-old"]').click()
-    await a.locator('#tkUnarchive').click()
-    await a.waitForFunction(() => !window.bento.doc.channels.find((c) => c.id === 'c-old').archived)
-    ok((await inList(a, 'tkChannels')).includes('c-old') && await a.$eval('#tkArchFold', (n) => n.hidden) && await shown(a, '#tkComposer') && !(await shown(a, '#tkArchBar')),
+    await press(a, '#tkArchived .tk-ch[data-id="c-old"]')
+    await press(a, '#tkUnarchive')
+    await a.waitForFunction(() => !window.bento.doc.channels.find((c) => c.id === 'c-old').archived, null, { timeout: 5000 }).catch(() => {})
+    ok((await inList(a, 'tkChannels')).includes('c-old') && await prop(a, '#tkArchFold', (n) => n.hidden) && await shown(a, '#tkComposer') && !(await shown(a, '#tkArchBar')),
       'Unarchive puts it back in the list, with its composer')
-    await a.evaluate(() => window.bento.archive('c-old'))
+    await a.evaluate(() => window.bento.archive?.('c-old'))
 
     // browse
-    await a.locator('#tkBrowse').click()
-    await a.waitForSelector('#tkBrowseList .tk-browse-row')
+    await press(a, '#tkBrowse')
+    await a.waitForSelector('#tkBrowseList .tk-browse-row', { timeout: 5000 }).catch(() => {})
     const listed = await a.$$eval('#tkBrowseList .tk-browse-row', (ns) => ns.map((n) => ({ id: n.dataset.id, archived: !!n.querySelector('.tk-arch-tag'), stats: n.querySelector('.tk-browse-stats').textContent })))
     ok(listed.map((r) => r.id).join() === 'c-design,c-bad,c-general,c-old', `Browse channels lists every channel, the most recently active first (${listed.map((r) => r.id).join()})`)
-    ok(listed.find((r) => r.id === 'c-old').archived && listed.filter((r) => r.archived).length === 1 && /^3 messages · last /.test(listed.find((r) => r.id === 'c-old').stats),
-      `archived ones included and marked, each with its count and last activity (${listed.find((r) => r.id === 'c-old').stats})`)
-    await a.fill('.tk-browse-filter', 'quarterly')
+    const oldRow = listed.find((r) => r.id === 'c-old')
+    ok(!!oldRow?.archived && listed.filter((r) => r.archived).length === 1 && /^3 messages · last /.test(oldRow.stats),
+      `archived ones included and marked, each with its count and last activity (${oldRow?.stats})`)
+    await a.fill('.tk-browse-filter', 'quarterly', { timeout: 5000 }).catch(() => {})
     const filtered = await a.$$eval('#tkBrowseList .tk-browse-row', (ns) => ns.map((n) => n.dataset.id))
     ok(filtered.join() === 'c-design', `the filter box narrows it, by topic too (${filtered.join()})`)
-    await a.press('.tk-browse-filter', 'Enter')
+    await a.press('.tk-browse-filter', 'Enter', { timeout: 5000 }).catch(() => {})
     await a.waitForFunction(() => window.bento.channel === 'c-design' && !document.querySelector('#tkBrowseList'), null, { timeout: 3000 }).catch(() => {})
     ok(await a.evaluate(() => window.bento.channel) === 'c-design' && await a.$('#tkBrowseList') === null, 'Enter opens it and closes the browser')
 
     // hostile names: text everywhere they are shown
-    await a.locator('#tkChannels .tk-ch[data-id="c-bad"]').click()
-    await a.locator('#tkBrowse').click()
-    await a.waitForSelector('#tkBrowseList .tk-browse-row')
+    await press(a, '#tkChannels .tk-ch[data-id="c-bad"]')
+    await press(a, '#tkBrowse')
+    await a.waitForSelector('#tkBrowseList .tk-browse-row', { timeout: 5000 }).catch(() => {})
     const said = await a.evaluate(() => ({
       side: document.querySelector('#tkChannels .tk-ch[data-id="c-bad"] .tk-ch-name').textContent,
       head: document.querySelector('#tkChName').textContent,
       topic: document.querySelector('#tkTopic').textContent,
-      browse: document.querySelector('#tkBrowseList .tk-browse-row[data-id="c-bad"] .tk-browse-name').textContent,
-      browseTopic: document.querySelector('#tkBrowseList .tk-browse-row[data-id="c-bad"] .tk-browse-topic').textContent,
+      browse: document.querySelector('#tkBrowseList .tk-browse-row[data-id="c-bad"] .tk-browse-name')?.textContent,
+      browseTopic: document.querySelector('#tkBrowseList .tk-browse-row[data-id="c-bad"] .tk-browse-topic')?.textContent,
       els: document.querySelectorAll('.tk-side img, .tk-side script, .tk-chan-head img, .tk-chan-head script, .tk-chan-head b, .bkd-card img, .bkd-card script, .tk-browse-topic b').length,
       ran: window.__side,
     }))
