@@ -67,6 +67,13 @@ export class NavUi {
   private state: NavState = emptyNav()
   /** the page last pushed onto Recent, so an edit's 'page' event is not a visit */
   private lastSeen = ''
+  /**
+   * The page the space OPENED on, held in memory until the reader does
+   * something. Opening a file is not a decision to remember it: a fresh,
+   * never-saved space mints a new docId on every load, and writing on boot
+   * left one key per load behind. The first real change writes it too.
+   */
+  private bootVisit = ''
   private dock: HTMLElement | null = null
   private outlineEl: HTMLElement | null = null
   private heads: Heading[] = []
@@ -92,11 +99,16 @@ export class NavUi {
     s.on('page', () => { visit(); this.refresh() })
     s.on('tree', () => this.refresh())
     s.on('doc', () => this.refresh())
-    visit()
+    this.lastSeen = s.pageId
+    this.bootVisit = s.pageId
+    this.state = { ...this.state, recent: pushRecent(this.state.recent, s.pageId) }
+    // a sealed space clears what an unsealed session stored for it, at once
+    if (isBodySealed()) lsDel(this.key())
     // Another tab of the same file starred something: show it here too.
     addEventListener('storage', (e) => {
       if (e.key !== this.key() || isBodySealed()) return
       this.state = this.read()
+      if (this.bootVisit) this.state = { ...this.state, recent: pushRecent(this.state.recent, this.bootVisit) }
       this.host.paintTree()
     })
     addEventListener('resize', this.onResize)
@@ -123,11 +135,14 @@ export class NavUi {
       return
     }
     const exists = (id: string) => this.host.store.index.page.has(id)
-    const next = fn(this.read())
+    let cur = this.read()
+    if (this.bootVisit) { cur = { ...cur, recent: pushRecent(cur.recent, this.bootVisit) }; this.bootVisit = '' }
+    const next = fn(cur)
     // pruned on WRITE, never on display (nav.ts livePages): a page that is gone
     // when the reader next changes the list leaves it then
     this.state = { fav: livePages(next.fav, exists), recent: livePages(next.recent, exists) }
-    lsSetJson(this.key(), this.state)
+    lsSetJson(this.key(), { ...this.state, at: Date.now() })
+    forgetOldSpaces(this.key())
   }
 
   /** The starred pages that still exist, in the reader's order. */
@@ -518,6 +533,33 @@ export class NavUi {
       else if (rr.bottom > lr.bottom) list.scrollTop += rr.bottom - lr.bottom + 8
     }
   }
+}
+
+/**
+ * Keep at most KEEP_SPACES spaces' lists in this browser.
+ *
+ * One key per space ever opened would grow without bound on an origin that is
+ * shared by every file on the disk (`file://`). Past the cap, spaces with no
+ * favorites go first (only a Recent list is lost), then the least recently
+ * used. The kernel facade has no way to list keys, so this enumerates
+ * localStorage itself, inside the same guard the facade uses.
+ */
+const NAV_PREFIX = 'bento-sp-nav:'
+const KEEP_SPACES = 100
+function forgetOldSpaces(current: string): void {
+  try {
+    const ls = globalThis.localStorage
+    const all: Array<{ key: string; stars: boolean; at: number }> = []
+    for (let i = 0; i < ls.length; i++) {
+      const key = ls.key(i)
+      if (!key || !key.startsWith(NAV_PREFIX) || key === current) continue
+      const v = lsJson<{ fav?: unknown; at?: unknown }>(key, {})
+      all.push({ key, stars: Array.isArray(v.fav) && v.fav.length > 0, at: typeof v.at === 'number' ? v.at : 0 })
+    }
+    if (all.length < KEEP_SPACES) return
+    all.sort((a, b) => Number(a.stars) - Number(b.stars) || a.at - b.at)
+    for (const e of all.slice(0, all.length - (KEEP_SPACES - 1))) lsDel(e.key)
+  } catch { /* no storage, or it refused: nothing to tidy */ }
 }
 
 /** The page id a drag carries into the Favorites list: a favorite, or a tree row. */

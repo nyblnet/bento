@@ -114,6 +114,8 @@ try {
   await ctxA.route(/^https?:/, (r) => r.abort())
   let { page, errors } = await openSpace(ctxA)
   ok(!(await page.$('.sp-favs')), 'no Favorites section until something is starred')
+  ok(!(await page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('bento-sp-nav:')))),
+    'opening a space and doing nothing writes nothing (a never-saved space mints a new docId every load)')
 
   await page.hover(treeRow('pb'))
   await page.click(`${treeRow('pb')} .sp-rowstar`)
@@ -167,6 +169,20 @@ try {
   await page.reload()
   await page.waitForFunction(() => window.bento?.doc && document.querySelector('.sp-doctitle'))
   ok(JSON.stringify(await favTitles(page)) === '["Child page","Second page","Handbook"]', 'after a reload, the same profile sees the same favorites in the same order', await favTitles(page))
+
+  // the browser keeps a bounded number of spaces' lists: past 100, those with
+  // no stars go first, then the least recently used — never this space's
+  await page.evaluate(() => {
+    for (let i = 0; i < 120; i++) {
+      localStorage.setItem(`bento-sp-nav:old-${i}`, JSON.stringify({ fav: i === 3 ? ['x'] : [], recent: ['y'], at: i }))
+    }
+  })
+  await page.click(treeRow('pd'))
+  const kept = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('bento-sp-nav:')))
+  ok(kept.length === 100 && kept.includes(`bento-sp-nav:${DOC_ID}`) && kept.includes('bento-sp-nav:old-3') && !kept.includes('bento-sp-nav:old-0'),
+    'at most 100 spaces\' lists are kept: this one, and a starred one, survive; the oldest unstarred go', kept.length)
+  await page.evaluate(() => { for (let i = 0; i < 120; i++) localStorage.removeItem(`bento-sp-nav:old-${i}`) })
+  await page.click(treeRow('pa'))
 
   {
     const fresh = await newContext()

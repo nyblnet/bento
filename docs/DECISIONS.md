@@ -18687,6 +18687,10 @@ and its mutant rig.
   de-duplicated state; Recent ≤ 10, stars ≤ 200). A page that no longer exists is skipped at display and
   pruned only when the reader next changes the list, so ⌘Z or a version restore brings its star back.
   Rationale: a mailed file must not carry one reader's stars, and the bytes must not depend on who last looked.
+- **Opening a space writes nothing.** The page it opened on is held in memory and written with the reader's
+  first real change (a navigation, a star): a never-saved space mints a new docId on every load, and a write on
+  boot left one key per load behind. **At most 100 spaces' lists are kept** per browser origin (on `file://`,
+  every file on the disk): past that, lists with no stars go first, then the least recently used.
 - **A sealed space (`isBodySealed()`: password or identity seal) keeps both lists in memory only** and deletes
   whatever an unsealed session stored under its docId. Ids are not titles, but "nothing about a sealed space
   lingers in plaintext storage" is the rule every other path follows (autosave, versions), and the cost is only
