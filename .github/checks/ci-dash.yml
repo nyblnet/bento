@@ -49,6 +49,13 @@ jobs:
         # through Region unless asked, puts £ on its axis and undoes its title;
         # 3D sits behind a dev flag; the filter checklist shows £4,300.
         run: node scripts/test-dash-pivotchart-browser.mjs
+      - name: Pivot Show Values As and date grouping from the field editor
+        # % of grand total picked in the Values chip makes the cells sum to
+        # 100.00% (undo/redo one step each); Years + Quarters ticked on a date
+        # field lists Qtr1..Qtr4 under each year in time order; running total
+        # asks for a base field; sort and Top 2 from the chip; all of it
+        # survives a save and reopen.
+        run: node scripts/test-dash-pivot-showas-browser.mjs
       - name: A colour from the document draws only as a colour
         # The built grid opens conditional formats whose colours are a real
         # colour (paints the scale, the text and the bars) and then values that
