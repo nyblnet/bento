@@ -33,6 +33,7 @@ import { KINDS, STICKY_COLORS, kindOf, lookOf, newShape } from './kinds.ts'
 import { Store } from './store.ts'
 import { Canvas, type Tool } from './canvas.ts'
 import { starterDoc } from './starter.ts'
+import { wireTemplates } from './gallery.ts'
 import { savedNow, wireAutosave } from './autosave.ts'
 import { buildDrawPreview } from './preview.ts'
 import { ImportError, readDrawio, type Imported, type Lost } from './io/drawio.ts'
@@ -375,6 +376,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   const more = createMenu('', t('More'), {
     alignEnd: true,
     fill: () => {
+      more.item(t('Templates…'), templates.open, { off: store.readOnly })
       more.item(t('Save a copy…'), () => void save(true))
       more.separator()
       more.item(t('Export page as SVG'), () => exportSvg(false))
@@ -448,6 +450,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   )
   foot.append(pages, pagesMenu.root, el('span', 'd-grow'), zoom)
   stage.append(props, foot)
+  const templates = wireTemplates(store, canvas, stage)
+  say(templates.relabel)
 
   let toastTimer: ReturnType<typeof setTimeout> | undefined
   const toastEl = el('div', 'd-toast')
@@ -1084,6 +1088,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       return e.id
     },
     select: (ids: string[]) => store.select(ids),
+    /** open the templates gallery, or insert one by id ('flowchart', 'retro', …) */
+    templates: { open: templates.open, insert: templates.insert },
     fit: () => canvas.fit(),
     stats: () => canvas.stats(),
     updates: { version: APP_VERSION },

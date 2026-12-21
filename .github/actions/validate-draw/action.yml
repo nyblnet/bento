@@ -95,6 +95,14 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-draw-preview.ts
 
+    - name: Draw templates rig
+      # The templates gallery and the welcome drawing. If this goes red, a
+      # template builds a drawing that needs repair, has a loose connector, a
+      # kind this build lacks, overlapping shapes, a thumbnail with markup in
+      # it, or an insert that is more than one undo step.
+      shell: bento-step {0}
+      run: node scripts/test-draw-templates.ts
+
     - name: Draw i18n rig
       # One catalogue per locale in the generator's LOCALES: every t() and
       # msg() string in draw/src is in every one of them, every {placeholder}

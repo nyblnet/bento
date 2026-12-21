@@ -134,7 +134,9 @@ save makes permanent. A file made by a newer build (a higher `version` or
 | `src/canvas.ts` | The unbounded canvas seen through a camera, and every gesture on it. Only what is on screen is in the DOM. |
 | `src/main.ts` | Boot order, the password gate, the chrome around the canvas, save, and `window.bento`. |
 | `src/autosave.ts` | The copy the browser keeps between saves, and the gate a restored copy passes through. |
-| `src/starter.ts` | The welcome drawing a fresh file opens with. |
+| `src/starter.ts` | The welcome drawing a fresh file opens with: a short tour, in the reader's language. |
+| `src/templates.ts` | The templates: each a small function that builds a drawing, with words through `t()`, fresh ids and fixed coordinates; their thumbnails; and putting one in the drawing as one undo step. |
+| `src/gallery.ts` | The templates gallery (the kernel's dialog) and the card an empty page offers it from. |
 | `src/i18n.ts` | Facade over the kernel's i18n engine. No catalogs yet. |
 | `src/styles.css` | The chrome and canvas styles. |
 
@@ -150,6 +152,7 @@ node scripts/test-draw-svg.ts       # the SVG writer and its escaping
 node scripts/test-draw-store.ts     # the store and change-based undo
 node scripts/test-draw-drawio.ts    # reading draw.io files, hostile ones included
 node scripts/test-draw-preview.ts   # the still of the first page in a saved file
+node scripts/test-draw-templates.ts # the templates and the welcome drawing
 node scripts/test-draw-i18n.ts      # every interface string, in every language
 ```
 
@@ -249,6 +252,8 @@ script or a test harness can tell at once what state the file is in:
 | `add(kind, x, y, text?, extra?)` | Add a shape centred on a page point. Returns its id. |
 | `connect(from, to, extra?)` | Connect two shapes, each given as an id or `{ el, side }`. Returns the connector's id. |
 | `select(ids)` | Select the items with these ids. |
+| `templates.open()` | Open the templates gallery. |
+| `templates.insert(id)` | Insert a template (`'flowchart'`, `'swimlane'`, `'org'`, `'retro'`, `'kanban'`, `'journey'`, `'mindmap'`, `'architecture'`, `'erd'`), as the gallery does. Returns `{ pageId, ids }`, or `null` when the drawing is locked. |
 | `fit()` | Zoom to show the whole page. |
 | `stats()` | `{ items, mounted, zoom }` for the current page: how many items it has and how many are in the DOM. |
 | `updates.version` | The app version baked into this build. |
