@@ -209,7 +209,10 @@ function metaOf(host: TrashHost, e: TrashEntry): string {
  * Trash is not shown an empty bin they cannot use.
  */
 export function trashSideRow(host: TrashHost, onOpen: () => void): HTMLElement | null {
-  const n = trashEntries(host.store.doc).length
+  // the entries are the deleted pages themselves — counted, not measured: this
+  // runs on every repaint of the page list
+  let n = 0
+  for (const p of host.store.doc.pages) if (trashMark(p)) n++
   if (host.locked && !n) return null
   const wrap = el('div', 'sp-trash-side')
   const b = el('button', 'sp-treelink sp-trash-open')

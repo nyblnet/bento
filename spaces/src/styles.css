@@ -3214,6 +3214,9 @@ body.sp-canvas-dragging { user-select: none; cursor: grabbing; }
 .sp-trash-row .sp-result { flex: 1 1 auto; min-width: 0; }
 .sp-trash-row .sp-result:hover { background: transparent; }
 .sp-trash-row .sp-result-txt { min-width: 0; }
+/* the second line is the answer to "what happens if I restore this" — it
+   wraps rather than being cut off on a phone */
+.sp-trash-row .sp-result-txt > span { white-space: normal; }
 .sp-trash-row .sp-result-ico svg { width: 16px; height: 16px; }
 .sp-trash-acts { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; padding-inline-end: 4px; }
 .sp-trash .sp-trash-restore { font-size: 12.5px; padding: 3px 10px; border: 1px solid var(--line); background: var(--surface); }
