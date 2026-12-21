@@ -156,6 +156,11 @@ H('5. groups')
   const g2 = copies[0].group
   ok(typeof g2 === 'string' && g2 !== 'g' && copies[1].group === g2 && !('group' in copies[2]) && d.shapes.filter((s) => s.group === 'g').length === 2,
     'a copy of a group is a new group of its own; the originals keep theirs')
+  const solo = pg(R('a', 0, 0, 10, 10, { group: 'g' }), R('b', 50, 0, 10, 10, { group: 'g' }))
+  const made1 = duplicateItems(solo, S('a'), 10, 10)
+  const lone = solo.shapes.find((s) => s.id === made1[0])!
+  ok(made1.length === 1 && !('group' in lone) && solo.shapes.filter((s) => s.group === 'g').length === 2,
+    'one member copied alone (a picked member duplicated, or pasted) is not a group of one: the copy has no group')
 
   const doc: DrawDoc = { format: FORMAT, version: VERSION, docId: 'd', title: 'T', router: ROUTER, pages: [pg(R('a', 0, 0, 10, 10, { group: 'g', zz: 1 }))] }
   const r = parseDoc(JSON.stringify(doc))

@@ -18756,12 +18756,14 @@ Provisional (recommended), until bento/draw's first release.
   leaving a group a move between two lists, which a merge sees as delete plus
   insert). Grouping writes a fresh string on every item it takes, so
   regrouping overwrites: there are no nested groups. Ungrouping removes the
-  key. A copy (duplicate, paste) gets a new string of its own.
+  key. A copy (duplicate, paste) gets a new string of its own; one member
+  copied alone gets none (a group of one is no group).
 - **Older builds keep it.** It is an unknown key to them, kept through load
   and save (model.ts); they select members one at a time, and a copy they
   make joins the original's group. No version bump.
 - **A click selects the whole group; ⌘/Ctrl-click or a double-click picks one
-  member,** and a second double-click edits its text. A marquee that takes a
+  member** (also out of the group already selected), and a second
+  double-click edits its text. A marquee that takes a
   member takes its group (except a locked member it did not reach). Shift
   takes a whole group in or out.
 - **Arrange works on units**: a group is one rigid unit, other shapes are one
