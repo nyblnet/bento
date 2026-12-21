@@ -114,6 +114,10 @@ export class Presenter {
     const first = at === 'here'
       ? stepHere(steps, this.store.doc, this.store.pageId, { x: v.x + v.w / 2, y: v.y + v.h / 2 })
       : Math.min(Math.max(0, Math.floor(Number.isFinite(at) ? at : 0)), steps.length - 1)
+    // A gesture under way (F5 pressed mid-drag) keeps its pointer captured by
+    // the canvas, so it would go on moving shapes under the talk: put back
+    // whatever it had started, before the camera is taken.
+    this.canvas.cancelDrag()
     this.saved = { pageId: this.store.pageId, cam: { ...this.canvas.cam }, selection: [...this.store.selection] }
     const focused = document.activeElement
     if (focused instanceof HTMLElement && focused !== document.body) focused.blur()

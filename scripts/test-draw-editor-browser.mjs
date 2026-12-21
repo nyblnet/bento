@@ -80,8 +80,9 @@
 //      going on, and it is in neither the drawing nor the saved file. Escape
 //      puts back the camera, page and selection exactly. A page without
 //      frames is one step, whole; Shift+F5 starts at the frame in view;
-//      Ctrl+Enter starts and ends it; an empty drawing says why it is not
-//      presented. No request, no page error. (Chromium only.)
+//      Ctrl+Enter starts and ends it; F5 in the middle of a drag puts the
+//      drag back and the rest of it moves nothing; an empty drawing says why
+//      it is not presented. No request, no page error. (Chromium only.)
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand (a list with a comma, DRAW_SECTIONS=AA,J, picks by
@@ -142,7 +143,8 @@
 //  AA. in present.ts: do not stop a key in onKey (undo reaches the store);
 //      leave out setCamera(saved.cam) in exit(); drop the timer that settles a
 //      move; ignore prefers-reduced-motion; draw the laser dot inside the
-//      canvas's world; in presentplan.ts sort frames by storage order or drop
+//      canvas's world; leave out cancelDrag() in start(); in presentplan.ts
+//      sort frames by storage order or drop
 //      TITLE_ROOM -> AA goes red. (The last two also turn
 //      scripts/test-draw-present.ts red.)
 import { execFileSync } from 'node:child_process'
@@ -2041,6 +2043,30 @@ try {
     ok(!arrive.moving && arrive.frameId === 'f2', `with no animation frames the camera still arrives (${JSON.stringify(arrive)})`)
     centredFit(await margins(p, 'f2'), 'frame Two, without frames')
     await p.evaluate(() => window.bento.presenter?.exit())
+
+    // F5 in the middle of a drag: the canvas still holds the pointer, so the
+    // rest of the drag must not move the shape under the talk, nor after it
+    await p.emulateMedia({ reducedMotion: 'reduce' })
+    await p.evaluate(() => { window.bento.store.select([]); window.bento.canvas.setCamera({ x: 0, y: 0, z: 1 }) })
+    await frames(p)
+    const grab0 = await p.evaluate(() => ({ json: window.bento.serialize(), depth: window.bento.store.undoDepth }))
+    const at1 = await midOf(p, 's1')
+    await p.mouse.move(at1.x, at1.y)
+    await p.mouse.down()
+    await p.mouse.move(at1.x + 20, at1.y + 10)
+    await p.mouse.move(at1.x + 40, at1.y + 20)
+    await p.keyboard.press('F5')
+    await frames(p)
+    for (let i = 1; i <= 6; i++) await p.mouse.move(at1.x + 40 + i * 30, at1.y + 20 + i * 10)
+    await p.mouse.up()
+    await frames(p)
+    const grab1 = await p.evaluate(() => ({ json: window.bento.serialize(), depth: window.bento.store.undoDepth, on: !!window.bento.presenting() }))
+    await p.keyboard.press('Escape')
+    await frames(p)
+    const grab2 = await p.evaluate(() => ({ json: window.bento.serialize(), depth: window.bento.store.undoDepth }))
+    ok(grab1.on && grab1.json === grab0.json && grab2.json === grab0.json && grab2.depth === grab0.depth,
+      `F5 mid-drag: the drag is put back and the rest of it moves nothing, during the talk or after (${JSON.stringify([grab0.depth, grab1.on, grab1.json === grab0.json, grab2.json === grab0.json, grab2.depth])})`)
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
 
     // the More menu has it too, and a drawing with nothing in it says so
     await p.getByRole('button', { name: 'More' }).click()
