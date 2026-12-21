@@ -18677,3 +18677,21 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/talk: a reaction is any one emoji (provisional, recommended; unreleased)
+
+- **The `reacts` key is unchanged**: `<message> <emoji> <person>`, one per key, merged per key (`DOC_MAPS`). What
+  changes is which emoji a copy writes: any ONE emoji grapheme, not only the six of `REACTIONS` (now the quick
+  row and the order drawn first). `isReactionEmoji` in `talk/src/model.ts` is the rule: only
+  Extended_Pictographic and Emoji_Component code points, one grapheme by `Intl.Segmenter`, a pictograph, a pair
+  of regional indicators or a keycap, at most 32 UTF-16 units. No space can enter a key that way, so a reaction
+  cannot forge another key. A browser with no segmenter writes only the quick row.
+- **20 different emoji a message**, checked by the copy that reacts, like the pin cap: a race can pass it by one.
+  Joining an emoji already there, and taking one's own back, is always allowed.
+- **Draw order is the quick row, then the earliest `at` of each other emoji, then the emoji's code units**, so
+  every copy draws the same row. A key whose emoji fails the rule is kept, never drawn.
+- **Older builds** (`reactionsOf` filtered to `REACTIONS`) show only the six and keep every other key through
+  load, sync and save; deleting the message drops them as before. Nothing to fold: the map is the same map.
+- **Frequently used emoji are the reader's** (browser storage by `docId`), never in the file. The emoji list
+  (`talk/src/emoji-data.ts`, gemoji's names, MIT) is checked in and bundled: nothing is fetched, no images, the
+  system's emoji font.

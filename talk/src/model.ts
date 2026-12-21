@@ -112,9 +112,44 @@ export interface TalkDoc {
  *  same channel, or the merge keeps both. */
 export const GENERAL = 'c-general'
 
-/** The reactions offered. A short fixed set keeps the map's keys bounded and
- *  the picker one row. */
+/** The quick row: the reactions offered one click away, and the order they are
+ *  drawn in before any other. Any single emoji may be a reaction
+ *  (isReactionEmoji); a build from before that shows only these six and keeps
+ *  every other key it does not draw. */
 export const REACTIONS = ['👍', '❤️', '😂', '🎉', '👀', '✅'] as const
+
+/** How many DIFFERENT emoji one message can carry. Checked by the copy that
+ *  reacts, so two people adding a new one at the same moment can pass it by
+ *  one; a reaction already there can always be joined or taken back. */
+export const MAX_REACTIONS = 20
+
+const SEGMENTER: { segment(s: string): Iterable<unknown> } | null = (() => {
+  try { return new Intl.Segmenter(undefined, { granularity: 'grapheme' }) } catch { return null }
+})()
+/** Only the code points an emoji is made of: pictographs, and the pieces that
+ *  modify or join them (skin tones, ZWJ, VS16, keycap, regional indicators,
+ *  subdivision-flag tags). No letters, spaces, controls or bidi marks. */
+const EMOJI_CHARS = /^[\p{Extended_Pictographic}\p{Emoji_Component}]+$/u
+const KEYCAP = /^[#*0-9]\uFE0F?\u20E3$/u
+const PICTO = /\p{Extended_Pictographic}/u
+const RI = /\p{Regional_Indicator}/gu
+
+/** Whether `s` may be a reaction: exactly ONE emoji (one grapheme), whether a
+ *  plain pictograph, a ZWJ sequence, a skin-toned one, a flag or a keycap, at
+ *  most 32 UTF-16 units. Text, two emoji, a lone letter-like indicator and
+ *  anything carrying a control or a space are not. Reaction keys are
+ *  `<message> <emoji> <person>`, so a space in an emoji would forge a key. */
+export function isReactionEmoji(s: unknown): s is string {
+  if (typeof s !== 'string' || !s || s.length > 32 || !EMOJI_CHARS.test(s)) return false
+  const ri = s.match(RI)?.length ?? 0
+  if (!(PICTO.test(s) || ri === 2 || KEYCAP.test(s))) return false
+  if (ri !== 0 && ri !== 2) return false
+  // one grapheme. A browser without a segmenter takes only the quick row
+  if (!SEGMENTER) return (REACTIONS as readonly string[]).includes(s)
+  let n = 0
+  for (const _ of SEGMENTER.segment(s)) if (++n > 1) return false
+  return n === 1
+}
 
 const rand = (): string => {
   const b = new Uint8Array(9)
@@ -326,31 +361,48 @@ export function deleteMessage(doc: TalkDoc, id: string): boolean {
   return true
 }
 
+/** Add or take back `by`'s `emoji` on a message. Adding needs one emoji
+ *  (isReactionEmoji) and room under MAX_REACTIONS unless that emoji is already
+ *  there; taking back one's own reaction is always allowed. */
 export function toggleReact(doc: TalkDoc, messageId: string, emoji: string, by: string, now = Date.now()): boolean {
-  if (!findMessage(doc, messageId) || !(REACTIONS as readonly string[]).includes(emoji)) return false
+  if (typeof emoji !== 'string' || typeof by !== 'string' || !by || /\s/.test(by) || !findMessage(doc, messageId)) return false
   const k = reactKey(messageId, emoji, by)
   const map = (doc.reacts ??= {})
-  if (Object.hasOwn(map, k)) delete map[k]
-  else map[k] = now
+  if (Object.hasOwn(map, k)) { delete map[k]; return true }
+  if (!isReactionEmoji(emoji)) return false
+  const shown = reactionsOf(doc, messageId)
+  if (!shown.some((r) => r.emoji === emoji) && shown.length >= MAX_REACTIONS) return false
+  map[k] = now
   return true
 }
 
-/** Reactions of one message: emoji → the author ids who chose it, in the
- *  fixed order of REACTIONS. */
+/** Reactions of one message: emoji → the author ids who chose it. The quick
+ *  row's come first in its order, then the others in the order they were
+ *  first chosen (sender's clock, then the emoji, so every copy draws one
+ *  order). A key whose emoji is not one (isReactionEmoji) is kept, never drawn. */
 export function reactionsOf(doc: TalkDoc, messageId: string): Array<{ emoji: string; by: string[] }> {
-  const out = new Map<string, string[]>()
+  const out = new Map<string, { by: string[]; first: number }>()
   const pre = messageId + ' '
-  for (const k of Object.keys(doc.reacts ?? {})) {
+  const map = doc.reacts ?? {}
+  for (const k of Object.keys(map)) {
     if (!k.startsWith(pre)) continue
     const rest = k.slice(pre.length)
     const at = rest.indexOf(' ')
     if (at <= 0) continue
     const emoji = rest.slice(0, at)
-    const list = out.get(emoji) ?? []
-    list.push(rest.slice(at + 1))
-    out.set(emoji, list)
+    const who = rest.slice(at + 1)
+    if (!who || !isReactionEmoji(emoji)) continue
+    const when = typeof map[k] === 'number' && Number.isFinite(map[k]) ? map[k] : Infinity
+    const hit = out.get(emoji) ?? { by: [], first: Infinity }
+    hit.by.push(who)
+    hit.first = Math.min(hit.first, when)
+    out.set(emoji, hit)
   }
-  return (REACTIONS as readonly string[]).filter((e) => out.has(e)).map((emoji) => ({ emoji, by: out.get(emoji)! }))
+  const quick = REACTIONS as readonly string[]
+  const rank = (e: string): number => { const i = quick.indexOf(e); return i < 0 ? quick.length : i }
+  return [...out]
+    .sort(([a, x], [b, y]) => rank(a) - rank(b) || (x.first === y.first ? 0 : x.first < y.first ? -1 : 1) || (a < b ? -1 : a > b ? 1 : 0))
+    .map(([emoji, r]) => ({ emoji, by: r.by }))
 }
 
 /** A channel name as it is stored: lower case, no spaces, no leading `#`. */

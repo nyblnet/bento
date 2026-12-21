@@ -25,9 +25,10 @@ import {
   REACTIONS, channelOf, post, editMessage, deleteMessage, toggleReact, reactionsOf, addChannel,
   renameChannel, setTopic, deleteChannel, search, threadRoots, threadOf, people, mentionsOf, mentionIds,
   splitMentions, filesOf, fileRefusal, poolBytes, shownFileName, MAX_FILES, MAX_FILE_BYTES, MAX_POOL_BYTES,
-  togglePin, isPinned, pinsOf, MAX_PINS, type Channel, type Message, type Author, type NewFile,
+  togglePin, isPinned, pinsOf, MAX_PINS, MAX_REACTIONS, type Channel, type Message, type Author, type NewFile,
 } from './model.ts'
 import { fileList, fileStamp, readFile, sizeText, sweepFiles } from './files.ts'
+import { EmojiUi } from './emoji.ts'
 import type { Store } from './store.ts'
 import {
   me, authorId, authorName, setAuthorName, markRead, unreadCount, mentionCount, lastRead, rememberChannel,
@@ -346,7 +347,7 @@ export class View {
     this.$('tkSend').innerHTML = ICON.send
     form.onsubmit = (e) => { e.preventDefault(); this.send() }
     input.onkeydown = (e) => {
-      if (this.atKey(e)) return
+      if (this.atKey(e) || this.emo.key(e)) return
       // Enter sends, Shift+Enter breaks the line. Not while an IME is composing:
       // that Enter belongs to the candidate window.
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.send() }
@@ -358,11 +359,13 @@ export class View {
       setDraft(this.store.doc.docId, this.store.channelId, input.value)
       this.noteTyping(!!input.value)
       this.atInput(input)
+      this.emo.input(input)
     }
-    input.onblur = () => this.atClose()
+    input.onblur = () => { this.atClose(); this.emo.acClose() }
     input.value = draft(this.store.doc.docId, this.store.channelId)
     this.grow(input)
     this.wireAttach(form, input, this.$('tkPending'), 'tk')
+    this.emo.composerButton(form, input, 'tk')
     // A file dropped BESIDE a composer must not replace this tab with the
     // file: the browser's default for a drop is to navigate to it.
     for (const ev of ['dragover', 'drop']) {
@@ -478,6 +481,7 @@ export class View {
       clip.title = t('Attach files (up to {max} each)', { max: sizeText(MAX_FILE_BYTES) })
       clip.setAttribute('aria-label', t('Attach files'))
     }
+    for (const b of this.root.querySelectorAll<HTMLElement>('.tk-emoji-btn')) this.emo.label(b)
   }
 
   // ───────────────────────────────────────────────────────────── attaching
@@ -951,6 +955,7 @@ export class View {
         chip.appendChild(el('span', 'tk-chip-n', String(r.by.length)))
         chip.disabled = this.store.readOnly
         chip.onclick = () => this.react(m.id, r.emoji)
+        this.emo.who(chip, r.emoji, r.by)
         bar.appendChild(chip)
       }
       body.appendChild(bar)
@@ -990,6 +995,7 @@ export class View {
           b.onclick = () => { pick.remove(); this.react(m.id, e) }
           pick.appendChild(b)
         }
+        pick.appendChild(this.moreReactions(m.id, () => pick.remove()))
         acts.appendChild(pick)
       })
       smile.classList.add('tk-act-react')
@@ -1155,15 +1161,16 @@ export class View {
     form.append(input, send)
     form.onsubmit = (e) => { e.preventDefault(); this.sendThread() }
     input.onkeydown = (e) => {
-      if (this.atKey(e)) return
+      if (this.atKey(e) || this.emo.key(e)) return
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.sendThread() }
     }
-    input.oninput = () => { this.grow(input); this.noteTyping(!!input.value); this.atInput(input) }
-    input.onblur = () => this.atClose()
+    input.oninput = () => { this.grow(input); this.noteTyping(!!input.value); this.atInput(input); this.emo.input(input) }
+    input.onblur = () => { this.atClose(); this.emo.acClose() }
     const pending = el('div', 'tk-pending')
     pending.id = 'tkThreadPending'
     pending.hidden = true
     this.wireAttach(form, input, pending, 'tkThread')
+    this.emo.composerButton(form, input, 'tkThread')
     followImages(scroll)
     pane.append(head, scroll, pending, form)
   }
@@ -1369,8 +1376,33 @@ export class View {
     this.at = null
   }
 
+  /** Any emoji, the picker, the :shortcode: list and "who reacted" (emoji.ts). */
+  private emo = new EmojiUi({
+    docId: () => this.store.doc.docId,
+    readOnly: () => this.store.readOnly,
+    nameOf: (id) => this.known().get(id)?.at(-1) ?? '',
+    self: () => authorId(),
+  })
+
+  /** The quick row's last button: every other emoji, in the picker. */
+  private moreReactions(id: string, done: () => void): HTMLButtonElement {
+    const b = el('button', 'tk-picker-more', '+')
+    b.type = 'button'
+    b.title = t('More reactions')
+    b.setAttribute('aria-label', t('More reactions'))
+    b.setAttribute('aria-haspopup', 'dialog')
+    b.onclick = () => {
+      const anchor = b.closest('.tk-msg')?.querySelector<HTMLElement>('.tk-act-react') ?? b
+      done()
+      this.emo.open(anchor, (emoji) => this.react(id, emoji))
+    }
+    return b
+  }
+
   private react(id: string, emoji: string): void {
-    this.store.commit(() => { toggleReact(this.store.doc, id, emoji, authorId()) })
+    let done = false
+    this.store.commit(() => { done = toggleReact(this.store.doc, id, emoji, authorId()) })
+    if (!done && reactionsOf(this.store.doc, id).length >= MAX_REACTIONS) this.status(t('A message holds at most {n} different reactions.', { n: MAX_REACTIONS }))
   }
 
   private editLastOwn(): void {

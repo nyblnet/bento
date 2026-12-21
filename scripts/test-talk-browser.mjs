@@ -79,6 +79,13 @@
 //      to what window.bento.markdown() returns, and in English under another
 //      interface language.
 //
+//  18. any emoji: the picker opened from a message's quick row finds and
+//      reacts with an emoji that is not in it, which reaches the other person
+//      live; `:fox` and `:tada:` in a composer, its emoji button and the
+//      reader's frequently used; window.bento.react refuses what is not one
+//      emoji and a 21st on a message; a chip says who reacted on hover, focus
+//      and right-click, and a name made of markup stays text there.
+//
 // Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
 // insert a text part with insertAdjacentHTML instead of a text node → both
 // rows of 3 go red (an img and a script element appear).
@@ -117,6 +124,10 @@
 // → the recovery row; keep.ts without `restore` → the small file's race,
 // without `offer` → the large one's, without `drop` → the two delete rows,
 // without `forget` → the download one.
+//
+// Mutation for 18, same way: in talk/src/emoji.ts showTip, set the tip with
+// innerHTML instead of textContent → "a name made of markup is text there" goes
+// red (an img appears and its onerror runs).
 //
 // Mutation for 14, same way: in talk/src/view.ts paintChannels, make the muted
 // branch show nothing (drop its mention badge) → "a mention still shows" goes
@@ -1616,6 +1627,112 @@ try {
     const unlocked = { answers: await ask(id, key), asks: await asker.evaluate(() => window.heard.length) }
     ok(unlocked.answers && unlocked.asks > 0, `unlocked, the same tab does both, so the silence before was the gate's (${JSON.stringify(unlocked)})`)
     await c.close()
+  }
+
+  // ---- 18. any emoji: the picker, :shortcode:, who reacted ---------------------------------------------
+  // Two people live through the real relay. Ana reacts with an emoji that is
+  // not in the quick row, picked from the picker by searching; it reaches Ben.
+  // `:fox` offers the fox in the composer, a whole `:tada:` becomes 🎉, the
+  // composer's emoji button inserts at the caret and the picker remembers what
+  // this reader used. window.bento.react refuses anything that is not one
+  // emoji, and a message's 21st different emoji. Hovering, focusing or
+  // right-clicking a chip says who reacted, and Ben's name, made of markup,
+  // stays text there.
+  {
+    const w18 = relayWorld()
+    const HOSTILE = '<img src=x onerror="window.__pwned=18">Ben'
+    const mk = async (tag, name) => {
+      const c = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+      await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+      await c.addInitScript((n) => { delete window.showSaveFilePicker; localStorage.setItem('bento-author', n) }, name)
+      await w18.attach(c, tag)
+      return c
+    }
+    const ac = await mk('ana', 'Ana Example'), a = await openIn(ac, '/fresh.html')
+    await a.click('#tkLive')
+    await a.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
+    pages.set('/invite18.html', await downloadOf(a, () => menuItem(a, 'Save an invite copy…')))
+    const bc = await mk('ben', HOSTILE), b = await openIn(bc, '/invite18.html')
+    await b.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
+    const id = await a.evaluate(() => window.bento.post('react to me'))
+    await b.waitForFunction((id) => window.bento.doc.channels[0].messages.some((m) => m.id === id), id, { timeout: 8000 })
+    const row = `#tkList .tk-msg[data-id="${id}"]`
+    const quick = { timeout: 4000 }
+
+    // the picker, from the message's quick row
+    let picked = ''
+    try {
+      await a.hover(row)
+      await a.click(`${row} .tk-act-react`, quick)
+      await a.click(`${row} .tk-picker .tk-picker-more`, quick)
+      await a.fill('.tk-emoji-pop .tk-emoji-search', 'fox', quick)
+      picked = await a.locator('.tk-emoji-pop .tk-emoji').first().textContent(quick)
+      await a.locator('.tk-emoji-pop .tk-emoji').first().click(quick)
+    } catch { /* the rows below say what is missing */ }
+    const reactsA = await a.evaluate(() => Object.keys(window.bento.doc.reacts ?? {}))
+    ok(picked === '🦊' && reactsA.some((k) => k.startsWith(id + ' 🦊 ')) && await a.$$eval('.tk-emoji-pop', (n) => n.length) === 0,
+      `"+" in the quick row opens the picker, a search finds the fox and picking it reacts and closes it (${JSON.stringify({ picked, reactsA })})`)
+    await b.waitForFunction((r) => [...document.querySelectorAll(r + ' .tk-chip')].some((c) => c.textContent.startsWith('🦊')), row, { timeout: 8000 }).catch(() => {})
+    const chipB = await b.$$eval(`${row} .tk-chip`, (ns) => ns.map((n) => n.textContent))
+    ok(chipB.includes('🦊1'), `it reaches Ben live as a chip (${JSON.stringify(chipB)})`)
+
+    // Ben joins it with a real click; both chips say who
+    const foxB = b.locator(`${row} .tk-chip`, { hasText: '🦊' })
+    await foxB.click(quick).catch(() => {})
+    await a.waitForFunction((r) => [...document.querySelectorAll(r + ' .tk-chip')].some((c) => c.textContent === '🦊2'), row, { timeout: 8000 }).catch(() => {})
+    await a.locator(`${row} .tk-chip`, { hasText: '🦊' }).hover(quick).catch(() => {})
+    const tipA = await a.$eval('#tkWho', (n) => ({ text: n.textContent, hidden: n.hidden, kids: n.children.length })).catch(() => null)
+    ok(tipA && !tipA.hidden && tipA.text === `You and ${HOSTILE} reacted with :fox_face:`,
+      `hovering the chip says who reacted, the reader first (${JSON.stringify(tipA?.text)})`)
+    ok(tipA && tipA.kids === 0 && await a.evaluate(() => !document.querySelector('#tkWho img, .tk-reacts img') && window.__pwned === undefined),
+      'and a name made of markup is text there: no element, nothing runs')
+    await b.mouse.move(5, 5)
+    await foxB.click({ button: 'right', ...quick }).catch(() => {})
+    const tipB = await b.$eval('#tkWho', (n) => (n.hidden ? '' : n.textContent)).catch(() => '')
+    ok(tipB === 'You and Ana Example reacted with :fox_face:', `a right-click (a long press on a phone) says it too, without toggling (${JSON.stringify(tipB)})`)
+    ok(await b.evaluate((id) => Object.keys(window.bento.doc.reacts ?? {}).filter((k) => k.startsWith(id + ' 🦊 ')).length, id) === 2, 'the right-click took nothing back')
+    await b.focus(`${row} .tk-chip:first-of-type`).catch(() => {})
+    ok(await b.$eval('#tkWho', (n) => !n.hidden).catch(() => false), 'focusing a chip from the keyboard shows it as well')
+
+    // window.bento.react: one emoji, and room for it
+    const refused = await a.evaluate((id) => ['ok', '👍👍', '👍 u-forged', '🇯', '\u202e👍', '<b>'].map((e) => window.bento.react(id, e)), id)
+    const kept = await a.evaluate(() => Object.keys(window.bento.doc.reacts ?? {}).length)
+    ok(refused.every((r) => r === false) && kept === 2, `window.bento.react refuses what is not one emoji (${JSON.stringify(refused)}, ${kept} keys)`)
+    ok(await a.evaluate((id) => window.bento.react(id, '👩🏽‍🚀') && window.bento.react(id, '🇯🇵') && window.bento.react(id, '1️⃣'), id), 'and takes a skin-toned ZWJ sequence, a flag and a keycap')
+    const cap = await a.evaluate((id) => {
+      const m = window.bento.post('a crowded message')
+      const pool = ['🐶', '🐱', '🐭', '🐹', '🐰', '🦊', '🐻', '🐼', '🐨', '🐯', '🦁', '🐮', '🐷', '🐸', '🐵', '🐔', '🐧', '🐦', '🐤', '🦆', '🦅']
+      return pool.map((e) => window.bento.react(m, e))
+    }, id)
+    ok(cap.filter(Boolean).length === 20 && cap[20] === false, `a message holds 20 different emoji; the 21st is refused (${cap.filter(Boolean).length} taken)`)
+
+    // the composer: :shortcode:, a whole :code:, the emoji button, frequently used
+    await a.fill('#tkInput', 'hi :fox')
+    await a.waitForSelector('.tk-shortcodes .tk-mention', quick).catch(() => {})
+    const offered = await a.$$eval('.tk-shortcodes .tk-mention', (ns) => ns.map((n) => n.textContent)).catch(() => [])
+    await a.press('#tkInput', 'Enter')
+    const after = await a.$eval('#tkInput', (n) => n.value)
+    ok(offered[0] === '🦊:fox_face:' && after === 'hi 🦊', `:fox offers the fox first and Enter puts it in the composer, unsent (${JSON.stringify({ offered: offered.slice(0, 3), after })})`)
+    await a.fill('#tkInput', 'at 12:30 ok')
+    ok(await a.$$eval('.tk-shortcodes', (n) => n.length) === 0, 'a clock time offers nothing')
+    await a.fill('#tkInput', '')
+    await a.type('#tkInput', 'party :tada:')
+    ok(await a.$eval('#tkInput', (n) => n.value) === 'party 🎉', 'a whole :tada: becomes 🎉 as it is typed')
+    await a.fill('#tkInput', 'ab')
+    await a.$eval('#tkInput', (n) => n.setSelectionRange(1, 1))
+    await a.click('#tkEmoji', quick).catch(() => {})
+    await a.fill('.tk-emoji-pop .tk-emoji-search', 'rocket', quick).catch(() => {})
+    await a.press('.tk-emoji-pop .tk-emoji-search', 'Enter').catch(() => {})
+    ok(await a.$eval('#tkInput', (n) => n.value) === 'a🚀b', 'the composer\'s emoji button inserts at the caret')
+    await a.click('#tkEmoji', quick).catch(() => {})
+    const freq = await a.$$eval('.tk-emoji-pop [data-cat="freq"] .tk-emoji', (ns) => ns.map((n) => n.textContent)).catch(() => [])
+    ok(['🦊', '🚀'].every((e) => freq.includes(e)), `the picker lists what this reader used first, under Frequently used (${freq.join('')})`)
+    await a.press('.tk-emoji-pop .tk-emoji-search', 'Escape').catch(() => {})
+    ok(await a.$$eval('.tk-emoji-pop', (n) => n.length) === 0, 'Esc closes it')
+    const saved18 = await a.evaluate(() => window.bento.serialize())
+    ok(!saved18.includes('bento-talk:emoji') && !saved18.includes('tk-emoji'), 'what the reader used is not in the file')
+    ok(await b.evaluate(() => window.__pwned === undefined) && outside.length === 0, 'nothing ran on Ben\'s page and nothing was fetched')
+    await ac.close(); await bc.close()
   }
 } finally {
   await browser.close()

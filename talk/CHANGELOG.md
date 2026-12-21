@@ -19,3 +19,7 @@ from every earlier version, and unknown fields are preserved. Versions follow
 bento/talk has not been released yet. Work before the first release is
 summarised in that release's entry rather than tracked here — add a block
 below once a change is user-visible in a shipped file.
+
+- Reactions take any emoji: a picker (search, categories, frequently used) from
+  a message's quick row and from a composer, `:shortcode:` autocomplete, and
+  who reacted on a chip's hover, focus, right-click or long press.

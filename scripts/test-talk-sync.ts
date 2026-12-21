@@ -447,5 +447,21 @@ ok(TALK_SHAPE.maps.has('pins'), 'pins are a per-key map')
     'opening its saved file with this build folds the key back into the map: the pin is listed again')
 }
 
+// ---- any emoji as a reaction: two people, new emoji, at once ------------------
+// A reaction key now carries any emoji: ZWJ sequences, flags, tag sequences.
+// Each key must still merge on its own. Mutant (by hand, 2026-12-21): DOC_MAPS
+// without 'reacts' → both rows go red (one writer's emoji is lost).
+{
+  const [a, b] = pair(seed())
+  const id = a.doc.channels[0].messages[0].id
+  const oa = local(a, (d) => { toggleReact(d, id, '🦊', ANA.by, 1); toggleReact(d, id, '🏴󠁧󠁢󠁳󠁣󠁴󠁿', ANA.by, 2) })
+  const ob = local(b, (d) => { toggleReact(d, id, '👩‍💻', BEN.by, 1); toggleReact(d, id, '🦊', BEN.by, 3) })
+  deliver(a, ob); deliver(b, oa)
+  const got = (d: TalkDoc): string => reactionsOf(d, id).map((r) => `${r.emoji}:${r.by.length}`).sort().join(' ')
+  ok(got(a.doc) === ['🦊:2', '🏴󠁧󠁢󠁳󠁣󠁴󠁿:1', '👩‍💻:1'].sort().join(' '), `two people adding new emoji at once: every one survives (${got(a.doc)})`)
+  const order = (d: TalkDoc): string => reactionsOf(d, id).map((r) => r.emoji).join()
+  ok(view(a.doc) === view(b.doc) && got(b.doc) === got(a.doc) && order(a.doc) === order(b.doc), `on both replicas, drawn in one order (${order(a.doc)})`)
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)
