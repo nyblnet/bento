@@ -20,7 +20,9 @@
 //   - Searching never edits: it reads the document and nothing else.
 //
 // WHERE THE CAMERA GOES (findCamera)
-//   - A match already wholly in view, at a readable zoom, does not move it.
+//   - A match already wholly in view, at a readable zoom, does not move it,
+//     unless something floats over it (`cover`: the minimap), when it is
+//     centred like any other.
 //   - Too large for the view at this zoom: zoom out until it fits.
 //   - Below READ (0.8) and small: zoom in to READ, or to what fits if less.
 //     Never further: Find does not zoom in past 1.5, or past READ at all.
@@ -119,9 +121,11 @@ export interface Insets { top: number; right: number; bottom: number; left: numb
 /**
  * Where the camera should go to show `box` in a view `w` × `h` screen px, or
  * null when it already shows it. `inset` is what covers the view's edges (the
- * find bar at the top, the zoom bar at the bottom).
+ * find bar at the top, the zoom bar at the bottom). `cover` are boxes in view
+ * px that float over a part of it (the minimap): a match under one is not in
+ * view.
  */
-export function findCamera(cam: Cam, w: number, h: number, box: Box, inset: Insets = { top: 0, right: 0, bottom: 0, left: 0 }, least = 0.05): Cam | null {
+export function findCamera(cam: Cam, w: number, h: number, box: Box, inset: Insets = { top: 0, right: 0, bottom: 0, left: 0 }, least = 0.05, cover: readonly Box[] = []): Cam | null {
   const W = Math.max(1, w - inset.left - inset.right)
   const H = Math.max(1, h - inset.top - inset.bottom)
   const margin = Math.min(48, W / 8, H / 8)
@@ -131,7 +135,9 @@ export function findCamera(cam: Cam, w: number, h: number, box: Box, inset: Inse
   else if (z < READ) z = Math.min(READ, fits)
   if (z === cam.z) {
     const v = { x: cam.x + inset.left / z, y: cam.y + inset.top / z, w: W / z, h: H / z }
-    if (box.x >= v.x && box.y >= v.y && box.x + box.w <= v.x + v.w && box.y + box.h <= v.y + v.h) return null
+    const s = { x: (box.x - cam.x) * z, y: (box.y - cam.y) * z, w: box.w * z, h: box.h * z }
+    const hidden = cover.some((c) => s.x < c.x + c.w && c.x < s.x + s.w && s.y < c.y + c.h && c.y < s.y + s.h)
+    if (!hidden && box.x >= v.x && box.y >= v.y && box.x + box.w <= v.x + v.w && box.y + box.h <= v.y + v.h) return null
   }
   return {
     x: box.x + box.w / 2 - (inset.left + W / 2) / z,

@@ -79,7 +79,8 @@
 //      viewport rectangle in the map's own pixels follows a pan; dragging it
 //      and the wheel move the camera. Alt+Shift+M hides it, the browser keeps
 //      that (never the file), a phone starts without it, and a url() colour
-//      in the drawing reaches no style and asks the network for nothing.
+//      in the drawing reaches no style and asks the network for nothing. A
+//      match the minimap floats over is brought out from under it.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -140,7 +141,8 @@
 //      canvas.root.focus(); in navigate.ts fold(): no normalize('NFKD'); in
 //      minimap.ts lookAt(): centre on p without the half view; in main.ts:
 //      drop minimap?.camera() from onCamera, or take Ctrl+F wherever the
-//      focus is; remember the minimap with lsSetJson left out -> AC goes red.
+//      focus is; remember the minimap with lsSetJson left out; in main.ts
+//      drop `covers` from createFind -> AC goes red.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -2032,6 +2034,28 @@ try {
       // a hostile colour never reaches a style, and nothing was asked for
       const styled = await p.evaluate(() => [...document.querySelectorAll('[style]')].map((n) => n.getAttribute('style')).filter((v) => /url\(|example\.invalid/i.test(v)))
       ok(styled.length === 0, `no url() colour from the drawing is in any style (${JSON.stringify(styled)})`)
+
+      // a match the minimap floats over is not "in view": it is brought out
+      const covered = await p.evaluate(async () => {
+        const c = window.bento.canvas, s = window.bento.store.page.shapes.find((x) => x.id === 'a3')
+        const m = document.querySelector('.d-map').getBoundingClientRect(), r = c.root.getBoundingClientRect()
+        c.setCamera({ x: s.x + s.w / 2 - (m.left + m.width / 2 - r.left), y: s.y + s.h / 2 - (m.top + m.height / 2 - r.top), z: 1 })
+        await new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(d)))
+        const box = () => [...document.querySelectorAll('.d-world .d-item')].find((x) => x.dataset.id === 'a3')?.getBoundingClientRect()
+        const hit = (b) => !!b && b.left < m.right && b.right > m.left && b.top < m.bottom && b.bottom > m.top
+        const was = hit(box())
+        window.bento.find.open()
+        window.bento.find.search('resume plan')
+        return { was }
+      })
+      await settled()
+      const uncovered = await p.evaluate(() => {
+        const m = document.querySelector('.d-map').getBoundingClientRect()
+        const b = [...document.querySelectorAll('.d-world .d-item')].find((x) => x.dataset.id === 'a3')?.getBoundingClientRect()
+        return { sel: [...window.bento.store.selection], under: !b || (b.left < m.right && b.right > m.left && b.top < m.bottom && b.bottom > m.top) }
+      })
+      ok(covered.was && isDeepStrictEqual(uncovered.sel, ['a3']) && !uncovered.under,
+        `a match under the minimap is brought out from under it (${JSON.stringify([covered, uncovered])})`)
 
       // shown or hidden is the reader's, kept by the browser
       await p.focus('.d-canvas')

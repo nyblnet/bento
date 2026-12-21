@@ -455,7 +455,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   stage.append(props, foot)
 
   // ── finding your way: Find (⌘F on the canvas) and the minimap (Alt+Shift+M)
-  const find = createFind({ store, canvas, stage, say })
+  const find = createFind({ store, canvas, stage, say, covers: () => (minimap ? [minimap.root] : []) })
   const bMap = button(MAP_ICON, () => t('Minimap (Alt+Shift+M)'), () => minimap?.toggle())
   const mapOn = (on: boolean): void => { bMap.classList.toggle('on', on); bMap.setAttribute('aria-pressed', String(on)) }
   minimap = createMinimap({ store, canvas, stage, phone: phone.matches, onShow: mapOn })

@@ -21,7 +21,8 @@
 //   CAMERA   a match in view does not move it; a small one far out zooms in
 //            to 0.8 and no further; a big one zooms out to fit; Find never
 //            zooms in past 1.5; otherwise only a pan, and the match is centred
-//            in the part of the view the bars leave.
+//            in the part of the view the bars leave; a match under the
+//            minimap (`cover`) is not in view.
 //   MAP      page -> map -> page is the identity; the viewport and the content
 //            are both inside the map; an empty page is a map of the viewport.
 //   COLOUR   only safeColor's whitelist reaches the map: url(), expression(),
@@ -35,6 +36,7 @@
 //   drop the sort in findMatches                       -> MATCH
 //   findCamera's `else if (z < READ)` removed          -> CAMERA
 //   mapFill returning look.fill unchecked              -> COLOUR
+//   findCamera ignoring `cover`                        -> CAMERA
 
 import { READ, FIND_MAX, between, centreOn, findCamera, findMatches, firstFrom, fold, fromMap, mapFill, mapFrame, toMap } from '../draw/src/navigate.ts';
 import type { DrawDoc, Item } from '../draw/src/model.ts';
@@ -124,6 +126,11 @@ H('CAMERA');
   ok(under !== null, 'a match under the bars is not "in view"');
   const my = under.y + (100 + (Hh - 160) / 2) / under.z;
   ok(near(my, 40), 'it is centred in what the bars leave');
+  // the minimap floats at the bottom right: a match under it is not in view
+  const map = { x: 790, y: 600, w: 200, h: 136 };
+  const hid = findCamera({ x: 4000, y: 4400, z: 1 }, W, Hh, { x: 4850, y: 5020, w: 60, h: 40 }, undefined, undefined, [map]);
+  ok(hid !== null && near(hid.x + W / 2, 4880) && near(hid.y + Hh / 2, 5040) && hid.z === 1, 'a match under the minimap is centred, at the same zoom');
+  ok(findCamera({ x: 4800, y: 4800, z: 1 }, W, Hh, small, undefined, undefined, [map]) === null, 'one clear of it still does not move the camera');
   const from = { x: 0, y: 0, z: 0.05 }, to = findCamera(from, W, Hh, small)!; // the match is on screen, small
   const at = { x: 5050, y: 5030 };
   let inView = true, zs: number[] = [];

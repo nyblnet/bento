@@ -36,6 +36,8 @@ export interface FindHost {
   stage: HTMLElement
   /** register words to say again when the language changes (main.ts `say`) */
   say: (fn: () => void) => void
+  /** what floats over the canvas and can hide a match (the minimap) */
+  covers?: () => HTMLElement[]
 }
 
 const icon = (body: string): string =>
@@ -190,7 +192,12 @@ export function createFind(host: FindHost): Find {
     const W = canvas.root.clientWidth, H = canvas.root.clientHeight
     const bar = root.getBoundingClientRect()
     const top = root.hidden ? 0 : Math.max(0, bar.bottom - canvas.root.getBoundingClientRect().top) + 8
-    const to = findCamera(canvas.cam, W, H, box, { top, right: 8, bottom: 60, left: 8 }, canvas.small ? 0.001 : 0.05)
+    const at = canvas.root.getBoundingClientRect()
+    const cover = (host.covers?.() ?? []).filter((n) => !n.hidden).map((n) => {
+      const r = n.getBoundingClientRect()
+      return { x: r.left - at.left, y: r.top - at.top, w: r.width, h: r.height }
+    })
+    const to = findCamera(canvas.cam, W, H, box, { top, right: 8, bottom: 60, left: 8 }, canvas.small ? 0.001 : 0.05, cover)
     if (!to) return
     const still = cut || document.visibilityState !== 'visible' || matchMedia('(prefers-reduced-motion: reduce)').matches
     if (still) { canvas.setCamera(to); return }
