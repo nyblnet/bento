@@ -14,6 +14,40 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
 
 ## [Unreleased]
 
+- **Mention a date, a person or a page with `@`.** Type `@` in any line and a
+  picker offers dates, the people the space knows and its pages, filtered as
+  you type. Dates are understood the way you would say them — `tom`, `fri 3pm`,
+  `next monday`, `dec 24`, `in 3 days`, `24.12.`, ISO — in your own language as
+  well as English (`morgen`, `demain 14h30`, `来週の月曜日`, `下周五`, …).
+  A date shows as **Tomorrow**, **Friday**, **3 days ago** in your language,
+  with the full date on hover; clicking it opens that day's journal entry,
+  made only when you click. A person shows with their coloured initial, and
+  clicking them lists the pages that mention them and the ones assigned to
+  them. A page mention is an ordinary page link, exactly what `[[` makes.
+  Words typed after an `@` that were not meant as a mention ("meet me @ home")
+  stay in the line.
+
+  **Reminders.** Add `remind` (`@tomorrow 9am remind`) and the date carries a
+  reminder. While the file is open, a reminder that comes due shows a notice
+  you can open or dismiss, once; a system notification too, but only if you
+  turn that on from **Upcoming…** — nothing asks for permission on its own.
+  There is no server, so reminders ring only while the file is open in a
+  browser, and the app says so where you set them. Which reminders you have
+  already seen is kept in this browser, never in the file.
+
+  **Upcoming.** Today's journal entry lists what is due and coming up this
+  week, every journal entry lists the lines anywhere in the space that mention
+  its day, and **Upcoming…** in the journal's date strip lists the next two
+  weeks and this week's reminders.
+
+  **What is in the file is text**: `@2026-12-24`, `@2026-12-24 09:00`,
+  `⏰@2026-12-24 09:00` for a reminder, and `@Ana`. A build from before this
+  release shows exactly those words and keeps them through an edit and a save —
+  checked against a shell built from the previous main, not assumed. Times are
+  wall-clock: nine o'clock is nine o'clock wherever the file is opened. In
+  Markdown a date leaves as `[[2026-12-24]]` — the journal's own title and
+  Obsidian's daily note — and a person as `@Ana`.
+
 - **A timeline and a workload chart, as view layouts.** The one layout control
   cycles through two more shapes. `gantt` draws a bar per page from its start
   date to its due date, with today marked and overdue work outlined; `workload`

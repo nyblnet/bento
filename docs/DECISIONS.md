@@ -18677,3 +18677,39 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/spaces: an @-mention is a TEXT TOKEN; dates are ISO, times float, reminders ring only while open
+
+**Decided by** the spaces date-and-person-mentions branch (`claude/spaces-date-person-mentions`).
+
+- **Storage.** A date mention is the literal text `@YYYY-MM-DD`, optionally followed by one space and a
+  24-hour `HH:MM`; a `⏰` (U+23F0) directly before the `@` marks a reminder. A person mention is `@` plus the
+  name, recognised only against the names the space knows (person-field values, comment authors, the reader's
+  own name, people live in the session) — never any `@word`. A page mention is the existing `<a href="#p/<id>">`
+  that `[[` writes. No element, attribute, class or href form was added: sanitize.ts's allowlist is frozen into
+  every shipped build, and its own comment on `HREF_OK` records why a new form there is a one-way hazard (a
+  `#d/2026-12-24` link would be unwrapped by every older build on the first edit, losing the date). Text is
+  the one thing every build keeps byte for byte; this was checked by loading a block of mentions into a shell
+  built from main before this change, editing it and saving — the words came back unchanged. Same ruling as
+  footnotes (`[^1]`) and tags (`#tag`), 2026-09-10.
+- **The chip** is a `span.sp-at` whose light DOM is the token and whose label lives in a shadow root, with
+  `contenteditable=false`. `tags.ts readInline` unwraps it, a clone never carries the shadow root, and a static
+  serialization (the file-manager still) shows the token. DOM text therefore equals model text, so every offset
+  the editor computes over a host stays an offset into `html`. Any future inline chip should follow this shape.
+- **Dates are ISO, labels are the reader's.** "Tomorrow", "Friday", "3 days ago" come from Intl in the
+  reader's locale at render time; a hand-built "last Friday" was rejected because it is ungrammatical in
+  several catalogue languages. Relative labels are computed from the READER'S local day with arithmetic day
+  numbers, so they hold in every timezone (the rig runs the journal's six).
+- **Times are floating** (wall-clock, like an iCalendar floating time): `09:00` rings at nine wherever the file
+  is opened. An offset would make a mailed file ring at 3am for the person it was mailed to.
+- **Reminders ring only while the file is open**, and the UI says so; there is no server and none is implied.
+  The record of which reminders a reader has seen is reader-local (`localStorage`, keyed by `docId`), never in
+  the file. A system notification needs a permission granted from an explicit click in Upcoming; nothing
+  prompts on load.
+- **Markdown.** A date exports as `[[YYYY-MM-DD]]` (the journal entry's own title, and Obsidian's daily note),
+  then the time, with `⏰` before a reminder; a person stays `@Name`. Importing `[[YYYY-MM-DD]]` stays a page
+  link (or the literal wikilink), never a guessed date mention.
+- **Unlinked mentions never match inside a date token** (`mentions.ts scanRuns` masks it), so linking a
+  journal title can never split `@2026-12-24` into `@` plus a link.
+- **Pointers.** `spaces/src/atmention.ts` (model), `spaces/src/atmentionui.ts` (chip, picker, reminders,
+  Upcoming), `scripts/test-spaces-date-mentions.ts`, `scripts/test-spaces-mentions-browser.mjs`.

@@ -70,6 +70,8 @@ load contract and format additivity.
 |---|---|
 | `src/model.ts` | the format, `buildIndex()` (tree, backlinks), id repair |
 | `src/mentions.ts` | page **aliases** (the one place a name becomes a page id) and **unlinked mentions** — the matching rule, and everything it refuses to match |
+| `src/atmention.ts` | **@-mentions** of dates, reminders and people as text tokens (`@2026-12-24`, `⏰@2026-12-24 09:00`, `@Ana`) — what counts as one, date parsing in the reader's language, relative labels, Upcoming. Pure |
+| `src/atmentionui.ts` | the `@` picker, the chip (token in the light DOM, label in a shadow root), reminders while the file is open |
 | `src/sanitize.ts` | the inline allowlist — the only thing between a file someone mailed you and script execution |
 | `src/store.ts` | undo, and the **typing run** |
 | `src/journal.ts` | daily notes — the date is `page.journal`, never the title |
