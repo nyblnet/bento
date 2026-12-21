@@ -91,7 +91,10 @@ export function addressText(name: string, addr: string): string {
   return needsQuote ? `"${name.replace(/["\\]/g, '\\$&')}" <${addr}>` : `${name} <${addr}>`;
 }
 
-const plausible = (addr: string): boolean => addr.length <= 254 && /^[^\s@]+@[^\s@]+$/.test(addr);
+/** An address that goes back into a To line as itself: no separator, quote,
+ *  bracket or control character, so `"a,b"@x` cannot come back as two people. */
+const plausible = (addr: string): boolean =>
+  addr.length <= 254 && /^[^\s@<>()[\]\\,;:"\u0000-\u001f\u007f]+@[^\s@<>()[\]\\,;:"\u0000-\u001f\u007f]+$/.test(addr);
 
 // ──────────────────────────────────────────────────────── header cache
 
@@ -260,13 +263,36 @@ export function namesIn(hp: MessagePeople): Address[] { return [...hp.from, ...h
  */
 export function participants(items: ThreadMessage[], people: People, cache: HeaderCache): string[] {
   const out: string[] = [];
-  const add = (a: string) => { if (a && !people.me.has(a) && people.by.has(a) && !out.includes(a)) out.push(a); };
+  // Not only the indexed: a conversation in Trash or Spam, or a draft to
+  // someone new, is still with someone (personIn gives them zero counts).
+  const add = (a: string) => { if (a && !people.me.has(a) && plausible(a) && !out.includes(a)) out.push(a); };
   for (let i = items.length - 1; i >= 0; i--) {
     const m = items[i].msg;
     if (!m.flags.draft) for (const a of cache.get(m).from) add(a.addr);
   }
   for (let i = items.length - 1; i >= 0; i--) for (const a of namesIn(cache.get(items[i].msg))) add(a.addr);
   return out;
+}
+
+/**
+ * The person `addr` as the pane shows them: from the index, or, for someone
+ * only Trash, Spam or a draft names, the latest name this conversation gives
+ * them and no counts.
+ */
+export function personIn(addr: string, items: ThreadMessage[], people: People, cache: HeaderCache): Person | null {
+  const known = people.by.get(addr);
+  if (known) return known;
+  if (!addr || people.me.has(addr) || !plausible(addr)) return null;
+  let name = '';
+  const msgs: string[] = [];
+  for (let i = items.length - 1; i >= 0; i--) {
+    const a = namesIn(cache.get(items[i].msg)).find((x) => x.addr === addr);
+    if (!a) continue;
+    msgs.unshift(items[i].msg.id);
+    if (!name) name = cleanName(a.name, addr);
+  }
+  if (!msgs.length) return null;
+  return { addr, name, sent: 0, received: 0, seen: 0, last: 0, lastSent: 0, score: 0, msgs };
 }
 
 /** Their conversations, newest first, without `except`. */

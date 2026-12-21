@@ -18689,5 +18689,11 @@ and its mutant rig.
   to 80 characters before they are shown or written back into a field.
 - **Viewer state.** Whether the person pane is open is localStorage `bento-mail-people-<docId>`; on a phone it
   opens for one conversation only and never by itself. Key `i` (lower case) is the pane's.
+- **Beside only where it fits.** The pane is a column beside the conversation only from a 1440px-wide window
+  (`BESIDE` in `people-pane.ts`): below that the conversation's message headers collapse to a sliver. Between
+  800px and that it is a drawer over the reader's edge, under its toolbar, with the phone sheet's rules (one
+  conversation, never by itself, Esc closes it).
+- **Addresses.** An address with a separator, quote, bracket or control character in it (`"a,b"@x`) is not a
+  person: written back into a To line it would read as other people.
 - **Starter data.** The starter calendar's Ana Ruiz now has the same address as the starter mail's
   (`ana@example.org`), so the two halves of a new file agree.

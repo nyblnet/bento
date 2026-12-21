@@ -3,15 +3,18 @@
 //
 // The person pane: who an open conversation is with, from the file alone.
 //
-// Beside the reader (a sheet over it on a phone), for the conversation's
+// Beside the reader (a drawer or a sheet over it on a narrower window), for the conversation's
 // latest sender who is not the viewer: their name and address, how much mail
 // goes each way, their other conversations, the files they sent, and the next
 // and last calendar events they are part of. Nothing is looked up anywhere:
 // it is all derived from this document (people.ts) and thrown away.
 //
 // Whether the pane is shown is viewer state, in localStorage keyed by docId,
-// never in the file. On a narrow window it opens for one conversation at a
-// time and never by itself, so a remembered "open" cannot cover every message.
+// never in the file. It sits beside the conversation only where the window
+// leaves the conversation room to read (BESIDE); on a narrower window it is a
+// drawer over the reader's edge (a sheet on a phone) that opens for one
+// conversation at a time and never by itself, so a remembered "open" can
+// neither cover every message nor squeeze it to a sliver.
 //
 // Every string from a message (a name, a subject, a file name) is set with
 // textContent. A row is a button: click or Enter opens the conversation.
@@ -24,7 +27,7 @@ import type { ParsedMessage } from './mime.ts';
 import type { StoredMessage } from './model.ts';
 import type { Thread, ThreadIndex } from './thread.ts';
 import {
-  peopleOf, HeaderCache, participants, conversationsWith, filesFrom, eventsWith,
+  peopleOf, HeaderCache, participants, personIn, conversationsWith, filesFrom, eventsWith,
   type People, type Person, type EventWith,
 } from './people.ts';
 import { icon, iconButton, textButton, listDate, fullDate, byteSize, count, mem, safeName } from './mail-ui.ts';
@@ -50,16 +53,21 @@ export interface PersonPane {
   /** the conversation now open, or null */
   show(th: Thread | null): void;
   toggle(): void;
-  /** close the phone sheet if it is open; true when it was */
+  /** close the drawer or phone sheet if it is open; true when it was */
   closeSheet(): boolean;
   /** the address the pane is about, '' when it shows no one */
   person(): string;
 }
 
+/** The narrowest window that keeps the pane beside the conversation: the
+ *  sidebar and list (596px), the pane (288px) and a conversation that still
+ *  lays out its message headers (about 560px). */
+export const BESIDE = 1440;
+
 export function mountPersonPane(env: PersonPaneEnv, readPane: HTMLElement): PersonPane {
   const { ctx } = env;
   const key = `bento-mail-people-${ctx.store.doc.docId}`;
-  const wideQuery = typeof matchMedia === 'function' ? matchMedia('(min-width: 800px)') : null;
+  const wideQuery = typeof matchMedia === 'function' ? matchMedia(`(min-width: ${BESIDE}px)`) : null;
   const wide = () => !wideQuery || wideQuery.matches;
   let wanted = mem.get(key) === '1';
   let sheet = false;
@@ -90,6 +98,10 @@ export function mountPersonPane(env: PersonPaneEnv, readPane: HTMLElement): Pers
     root.hidden = !on;
     readPane.classList.toggle('mv-read-people', on && wide());
     root.classList.toggle('mv-people-sheet', on && !wide());
+    readPane.classList.toggle('mv-read-drawer', on && !wide());
+    // the drawer starts under the toolbar, so its toggle stays in reach
+    const bar = readPane.querySelector<HTMLElement>(':scope > .mv-toolbar');
+    root.style.setProperty('--mv-people-top', `${on && !wide() && bar ? bar.offsetTop + bar.offsetHeight : 0}px`);
     button.setAttribute('aria-pressed', String(on));
     if (on) render(); else { root.replaceChildren(); shownAddr = ''; }
   }
@@ -153,7 +165,7 @@ export function mountPersonPane(env: PersonPaneEnv, readPane: HTMLElement): Pers
     const others = participants(thread.items, people, cache);
     if (chosen && !others.includes(chosen)) chosen = '';
     const addr = chosen || others[0] || '';
-    const p: Person | undefined = people.by.get(addr);
+    const p: Person | null = personIn(addr, thread.items, people, cache);
     shownAddr = p ? addr : '';
 
     const head = el('div', 'mv-people-head');
@@ -190,7 +202,7 @@ export function mountPersonPane(env: PersonPaneEnv, readPane: HTMLElement): Pers
       const s = section(t('In this conversation'));
       const chips = el('div', 'mv-people-chips');
       for (const a of others.slice(0, 12)) {
-        const o = people.by.get(a);
+        const o = personIn(a, thread.items, people, cache);
         const b = el('button', 'mv-people-chip', o?.name || a);
         b.type = 'button';
         b.title = a;

@@ -23,7 +23,7 @@ import { buildMessage, summarize, parseAddressList, headerPeople, type Address }
 import type { Folder, StoredMessage } from '../mail/src/model.ts';
 import { buildThreads } from '../mail/src/thread.ts';
 import {
-  buildPeople, peopleOf, suggest, cleanName, addressText, HeaderCache, participants,
+  buildPeople, peopleOf, suggest, cleanName, addressText, HeaderCache, participants, personIn,
   conversationsWith, filesFrom, eventsWith, NAME_MAX,
 } from '../mail/src/people.ts';
 import { starterDoc } from '../mail/src/starter.ts';
@@ -179,6 +179,30 @@ H('the starter file: Ana, her other conversation, Ben\'s file, Ana\'s next event
   eq(ev.next?.ev.title, 'Quarterly review', 'Ana\'s next event, from the starter calendar');
   eq(ev.last, null, 'and none in the past');
   ok(eventsWith(doc.calendars, 'mei@example.org', NOW, 'UTC').next === null, 'Mei has none');
+}
+
+H('a conversation only Trash or Spam holds is still with someone');
+{
+  const stranger: Address = { name: 'Sam \u202EStranger', addr: 'sam@example.net' };
+  const m = msg(stranger, [ME], NOW, { id: 'm-trash' });
+  const folders = [folder('trash', 'trash', [m]), folder('sent', 'sent', [msg(ME, [{ name: 'Ana', addr: 'ana@example.org' }], NOW)])];
+  const p = buildPeople(folders, [], NOW);
+  ok(!p.by.has('sam@example.net'), 'Trash does not make Sam known');
+  const th = buildThreads(folders).threads.find((t) => t.items[0].msg.id === 'm-trash')!;
+  const cache = new HeaderCache();
+  eq(participants(th.items, p, cache), ['sam@example.net'], 'but the conversation is with Sam');
+  const sam = personIn('sam@example.net', th.items, p, cache);
+  eq(sam && [sam.name, sam.sent, sam.received, sam.msgs], ['Sam Stranger', 0, 0, ['m-trash']], 'shown with this conversation\'s cleaned name and no counts');
+  eq(personIn('you@example.com', th.items, p, cache), null, 'the viewer is never the person');
+}
+
+H('an address that would not read back as itself is not a person');
+{
+  const raw = 'From: "evil,boss"@example.net\r\nTo: you@example.com\r\nCc: Ana Ruiz <ana@example.org>\r\nSubject: x\r\nDate: Mon, 21 Dec 2026 10:00:00 +0000\r\n\r\nx\r\n';
+  const odd: StoredMessage = { id: 'm-odd', raw, sum: summarize(raw), flags: {}, labels: [], added: NOW };
+  const p = buildPeople([folder('in', 'inbox', [odd])], ['you@example.com'], NOW);
+  eq([...p.by.keys()], ['ana@example.org'], 'no address with a separator or quote in it; the plain one beside it stays');
+  for (const q of p.list) eq(parseAddressList(addressText(q.name, q.addr)).map((a) => a.addr), [q.addr], `${q.addr} reads back as one address`);
 }
 
 H('a series counts by occurrence: the next and the last');

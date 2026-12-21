@@ -200,5 +200,7 @@ jobs:
         # Esc (the list only), Cc; a hostile name stays text and is cut. The
         # pane: Ana's counts, her other conversation and next event, Ben's
         # file, Enter opens a row, i and the button toggle it, remembered on
-        # the device and never in the file; a sheet on a phone. No request.
+        # the device and never in the file; a drawer over a laptop-width
+        # conversation that keeps its width; a Trash-only sender still shown;
+        # a sheet on a phone. No request.
         run: node scripts/test-mail-people-browser.mjs

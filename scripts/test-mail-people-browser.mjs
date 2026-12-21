@@ -19,7 +19,7 @@ const step = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${n
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, headless: true })
 const requests = [], errors = []
-async function open(viewport = { width: 1400, height: 900 }) {
+async function open(viewport = { width: 1500, height: 900 }) {
   const context = await browser.newContext({ viewport })
   await context.route(/^https?:/, (r) => { requests.push(r.request().url()); return r.abort() })
   await context.addInitScript(() => { try { localStorage.setItem('bento-mail-from', 'You <you@example.com>') } catch {} })
@@ -179,12 +179,71 @@ try {
     ok(await p.evaluate(() => window.bento.commands.all().some((c) => c.id === 'mail.person' && c.keys?.includes('i'))), 'i is a command, so the ? sheet lists it')
   })
 
-  H('a phone: a sheet over the reader, for one conversation')
-  await step('phone', async () => {
-    const r = await open({ width: 390, height: 800 })
-    await r.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('bento-mail-people-')) localStorage.setItem(k, '1') })
+  H('a laptop window: a drawer over the conversation, which keeps its width')
+  await step('drawer', async () => {
+    const r = await open({ width: 1280, height: 800 })
     await r.click('.mv-row:has-text("Lisbon")')
     await r.locator('.mv-subject').waitFor()
+    const geo = () => r.evaluate(() => ({
+      read: Math.round(document.querySelector('.mv-read-scroll').getBoundingClientRect().width),
+      who: Math.round(Math.min(...[...document.querySelectorAll('.mv-msg-who')].map((n) => n.getBoundingClientRect().width))),
+    }))
+    const before = await geo()
+    await r.keyboard.press('i')
+    await r.locator('.mv-people').waitFor()
+    const after = await geo()
+    const d = await r.evaluate(() => {
+      const p = document.querySelector('.mv-people').getBoundingClientRect()
+      const bar = document.querySelector('.mv-read > .mv-toolbar').getBoundingClientRect()
+      const read = document.querySelector('.mv-read').getBoundingClientRect()
+      return { right: Math.round(p.right), readRight: Math.round(read.right), top: Math.round(p.top), barBottom: Math.round(bar.bottom), w: Math.round(p.width), focus: document.activeElement?.className }
+    })
+    ok(after.read === before.read && after.who >= 150, `the conversation keeps its width and its headers lay out (${JSON.stringify({ before, after })})`)
+    ok(d.right === d.readRight && d.top >= d.barBottom && d.w >= 240, `a drawer on the reader's edge, under its toolbar (${JSON.stringify(d)})`)
+    ok(/mv-people-close/.test(d.focus ?? ''), 'focus moves into it')
+    await r.keyboard.press('Escape')
+    ok(await r.locator('.mv-people').isHidden() && await r.locator('.mv-subject').isVisible(), 'Esc closes the drawer, and only the drawer')
+    ok(/mv-people-toggle/.test(await r.evaluate(() => document.activeElement?.className ?? '')), 'and focus returns to its button')
+    await r.keyboard.press('i')
+    await r.locator('.mv-people').waitFor()
+    await r.click('.mv-row:has-text("Notes from Thursday")')
+    await r.waitForFunction(() => document.querySelector('.mv-subject')?.textContent === 'Notes from Thursday')
+    ok(await r.locator('.mv-people').isHidden(), 'it is for one conversation: the next one opens without it')
+    await r.context().close()
+  })
+
+  H('a conversation only Trash holds: the pane still shows who it is with')
+  await step('trash', async () => {
+    const r = await open()
+    const raw = buildMessage({ from: { name: 'Sam Stranger', addr: 'sam@example.net' }, to: [{ name: 'You', addr: 'you@example.com' }], subject: 'Binned note', text: 'x\n', date: Date.now() - 3600_000, messageId: 'binned@example.net' })
+    await r.evaluate((message) => {
+      const d = JSON.parse(window.bento.serialize())
+      d.folders.find((f) => f.role === 'trash').messages.push(message)
+      window.bento.loadDoc(JSON.stringify(d))
+    }, { id: 'm-binned', raw, sum: summarize(raw), flags: { seen: true }, labels: [], added: 1 })
+    await r.locator('.mv-side >> text=Trash').first().click()
+    await r.click('.mv-row:has-text("Binned note")')
+    await r.locator('.mv-subject').waitFor()
+    if (await r.locator('.mv-people').isHidden()) await r.keyboard.press('i')
+    await r.locator('.mv-people').waitFor()
+    const name = await r.locator('.mv-people-name').textContent().catch(() => null)
+    ok(name === 'Sam Stranger', `Sam, by name, though Trash makes no one known (${name})`)
+    ok(JSON.stringify(await r.locator('.mv-people-stat-n').allTextContents()) === '["0","0"]', 'with no counts')
+    await r.context().close()
+  })
+
+  H('a phone: a sheet over the reader, for one conversation')
+  await step('phone', async () => {
+    // opened (and remembered) on a wide window, then the window becomes a phone's
+    const r = await open()
+    await r.click('.mv-row:has-text("Lisbon")')
+    await r.locator('.mv-subject').waitFor()
+    await r.keyboard.press('i')
+    await r.locator('.mv-people').waitFor()
+    await r.setViewportSize({ width: 390, height: 800 })
+    await r.waitForTimeout(100)
+    ok(await r.evaluate(() => Object.entries(localStorage).find(([k]) => k.startsWith('bento-mail-people-'))?.[1]) === '1' && await r.locator('.mv-subject').isVisible(),
+      'remembered open, the conversation still showing')
     ok(await r.locator('.mv-people').isHidden(), 'it never opens by itself on a phone')
     await r.locator('.mv-people-toggle').click()
     await r.locator('.mv-people').waitFor()

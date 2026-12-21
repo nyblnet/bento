@@ -76,8 +76,14 @@
 .mv-people-ev-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; }
 .mv-people-ev-when, .mv-people-ev-where { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 
-@media (max-width: 1100px) {
-  .mv-read.mv-read-people { grid-template-columns: minmax(0, 1fr) 248px; }
+/* a window too narrow to keep it beside (people-pane.ts BESIDE): a drawer
+   over the reader's edge, under its toolbar, opened for one conversation */
+@media (min-width: 800px) and (max-width: 1439.98px) {
+  .mv-read.mv-read-drawer { position: relative; }
+  .mv-people.mv-people-sheet {
+    position: absolute; top: var(--mv-people-top, 46px); bottom: 0; inset-inline-end: 0; z-index: 30;
+    width: min(300px, 100%); box-shadow: -12px 0 32px rgb(0 0 0 / .18);
+  }
 }
 
 /* a phone: a sheet over the reader, opened for one conversation */
