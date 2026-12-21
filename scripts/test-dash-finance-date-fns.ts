@@ -283,7 +283,54 @@ const err = (src: string, want: string, cols?: Record<string, Vec>, why = ''): v
     opened[0][2] === 'noopener,noreferrer', 'in a new tab, with noopener and noreferrer')
 }
 
-// ----------------------------------------------------------- registration
+// ----------------------------------------------------------- xlsx import
+// The pack makes unprefixed names importable LIVE: Excel's cached value is then
+// thrown away and dash recomputes. That is right only where dash computes what
+// Excel computes for every argument a file can hold.
+{
+  const { liveFormula, importXlsx } = await import('../dash/src/xlsx.ts')
+  const { writeZip } = await import('../dash/src/zip.ts')
+  for (const f of ['ROMAN(A1,2)', 'ROMAN(A1,FALSE)', 'YEARFRAC(A1,B1,1)', 'WEEKNUM(A1,21)', 'XIRR(A1:A3,B1:B3)',
+    'HYPERLINK("https://example.com","x")']) {
+    ok(liveFormula(f).ok, `${f} imports live: dash reads every argument of it as Excel does`)
+  }
+  for (const f of ['TREND(A1:A3,B1:C3)', 'GROWTH(A1:A3,B1:C3,B4:C4)', '1+TREND(A1:A3)']) {
+    const r = liveFormula(f)
+    ok(!r.ok && 'inexact' in r && /^(TREND|GROWTH)$/.test(r.inexact ?? ''),
+      `${f} keeps Excel's value: dash's TREND/GROWTH fit one x, and multiple regression would go live as #REF! (${JSON.stringify(r)})`)
+  }
+  // Through the real importer: Excel saved "ID" for =ROMAN(499,FALSE) and
+  // "XDIX" for =ROMAN(499,2); both now go live and recompute to the same text.
+  const enc = new TextEncoder()
+  const M = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
+  const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+  const fs = (ref: string, f: string, v: string) => `<c r="${ref}" t="str"><f>${f}</f><v>${v}</v></c>`
+  const fn = (ref: string, f: string, v: number) => `<c r="${ref}"><f>${f}</f><v>${v}</v></c>`
+  const parts = [
+    ['[Content_Types].xml', '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/></Types>'],
+    ['_rels/.rels', `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ['xl/workbook.xml', `<?xml version="1.0"?><workbook xmlns="${M}" xmlns:r="${R}"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels', `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`],
+    ['xl/worksheets/sheet1.xml', `<?xml version="1.0"?><worksheet xmlns="${M}"><sheetData>` +
+      '<row r="1"><c r="A1" t="inlineStr"><is><t>N</t></is></c><c r="B1" t="inlineStr"><is><t>Calc</t></is></c></row>' +
+      `<row r="2"><c r="A2"><v>499</v></c>${fs('B2', 'ROMAN(A2,FALSE)', 'ID')}</row>` +
+      `<row r="3"><c r="A3"><v>499</v></c>${fs('B3', 'ROMAN(A3,2)', 'XDIX')}</row>` +
+      `<row r="4"><c r="A4"><v>3</v></c>${fn('B4', 'TREND(A2:A4,A2:B4)', 3)}</row>` +
+      '</sheetData></worksheet>'],
+  ].map(([name, s]) => ({ name, data: enc.encode(s) }))
+  const imported = await importXlsx(await writeZip(parts), { idPrefix: 'fx' })
+  const sheet = imported.sheets[0] as { columns: Array<{ id: string }>; cells?: Record<string, Record<string, unknown>> }
+  const calc = sheet.columns[1].id
+  const at = (r: number) => sheet.cells?.[`${calc}:${r + 1}`] ?? {}
+  ok(at(0).f === '=ROMAN(A1,FALSE)', `=ROMAN(A2,FALSE) imports live: ${JSON.stringify(at(0))}`)
+  ok(at(1).f === '=ROMAN(A2,2)', `=ROMAN(A3,2) imports live: ${JSON.stringify(at(1))}`)
+  ok(at(2).f === undefined && at(2).xlsxF === '=TREND(A2:A4,A2:B4)',
+    `a two-x TREND keeps Excel's value and its text beside it: ${JSON.stringify(at(2))}`)
+  // and recompute to exactly what Excel cached
+  is('ROMAN(n, FALSE)', 'ID', { n: [499] }, 'Excel: the value the file cached')
+  is('ROMAN(n, 2)', 'XDIX', { n: [499] }, 'Excel: the value the file cached')
+}
+
 {
   const pack = ['XIRR', 'XNPV', 'RATE', 'NPER', 'IPMT', 'PPMT', 'CUMIPMT', 'CUMPRINC', 'SLN', 'DDB', 'DB',
     'EFFECT', 'NOMINAL', 'MIRR', 'WEEKNUM', 'ISOWEEKNUM', 'YEARFRAC', 'DAYS360', 'NETWORKDAYS.INTL',

@@ -1277,6 +1277,14 @@ export function installNames(
 // --- formulas ------------------------------------------------------------------
 
 const FN_SET = new Set(FUNCTIONS.map((f) => f.toUpperCase()))
+/**
+ * Unprefixed functions dash HAS but not for every argument a file can hold, so
+ * an import keeps Excel's value rather than going live (the unprefixed twin of
+ * xlfn.ts `XLFN_LIVE`). TREND and GROWTH fit a single x; Excel's multi-column
+ * known_x's (multiple regression) would go live as #REF! where Excel saved a
+ * number. One leaves this list when it reads every argument as Excel does.
+ */
+const HELD_ON_IMPORT: ReadonlySet<string> = new Set(['TREND', 'GROWTH'])
 const CALL_RE = /([A-Za-z][A-Za-z0-9_.]*)\s*\(/g
 
 /** Words that are values in a formula, not names: nothing defines them and
@@ -1347,6 +1355,7 @@ export function liveFormula(
     const plain = fn.replace(/^XLFN\.(?:_XLWS\.)?/, '')
     if (plain !== fn && FN_SET.has(plain)) return { ok: false, why: `dash's ${plain}() is not yet exactly Excel's`, inexact: plain }
     if (!FN_SET.has(fn) && !bound?.has(fn.toLowerCase())) return { ok: false, why: `dash has no ${fn}() yet`, fn }
+    if (HELD_ON_IMPORT.has(fn) && !bound?.has(fn.toLowerCase())) return { ok: false, why: `dash's ${fn}() is not yet exactly Excel's`, inexact: fn }
   }
   // `VLOOKUP(A1,B:C,2,)` — an empty argument that Excel reads as 0 and dash
   // would not (formula.ts `EMPTY_ARG_OK`). Excel's value stays.
