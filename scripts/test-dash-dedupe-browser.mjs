@@ -72,12 +72,16 @@ try {
     await page.waitForTimeout(60)
   }
   const openData = async (act) => {
+    if (!(await page.locator(`[data-act="${act}"]`).count())) throw new Error(`no Data ▸ ${act} control in this build`)
     await page.locator('[data-dd="data"]').click()
     await page.locator(`[data-act="${act}"]`).click()
     await page.waitForTimeout(80)
   }
   const banner = () => page.evaluate(() => document.querySelector('.dx-findings')?.textContent ?? '')
 
+  ok(await page.locator('[data-act="dedupe"]').count() === 1 && await page.locator('[data-act="trim"]').count() === 1,
+    'the Data menu has Remove duplicates… and Trim whitespace')
+  try {
   // ------------------------------------------------ spreadsheet
   console.log('\n-- on a spreadsheet')
   await page.locator('.dx-tab', { hasText: 'Dupes' }).first().click()
@@ -163,6 +167,9 @@ try {
   await page.keyboard.press('Escape')
   ok(!(await page.locator('.dx-dedupe').count()), 'Escape closes it')
 
+  } catch (e) {
+    ok(false, `the gesture runs to the end — ${e.message.split('\n')[0]}`)
+  }
   eq(errors, [], 'no page errors')
   await ctx.close()
 } finally {
