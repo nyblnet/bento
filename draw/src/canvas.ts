@@ -366,6 +366,8 @@ export class Canvas {
     this.grid.clear()
     this.z.clear()
     this.drag = null
+    // a stroke, an eraser drag or a lasso belongs to the page it began on
+    this.ink.cancel()
     this.ghost = null
     this.hover = null
     this.way = null

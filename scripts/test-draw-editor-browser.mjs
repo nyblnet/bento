@@ -76,7 +76,8 @@
 //      highlighter. A click selects a stroke on its line and
 //      not elsewhere in its box. Dragging a corner scales the painted stroke
 //      with its box. X erases the strokes it crosses and not a shape, fading
-//      them first and taking them in one step; Escape leaves no stroke.
+//      them first and taking them in one step; Escape leaves no stroke, and
+//      neither does turning the page mid-stroke or mid-erase.
 //      Shift+V lassos what it goes round and hands over to Select. The
 //      stroke is in the SVG export and the file's still, and a saved file
 //      opens with every stroke.
@@ -140,7 +141,8 @@
 //      box selects); in inktools.ts, commit each erased stroke in its own
 //      change, take every shape in the lasso's bounds, or let a finger draw
 //      while a pen is in use; in ink.ts, make radiusAt ignore pressure, or
-//      fit points with a scale of 1 -> Y goes red.
+//      fit points with a scale of 1; in canvas.ts rebuild, drop the
+//      ink.cancel() (a stroke begun on one page lands on the next) -> Y goes red.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { GOLDEN } from './lib/draw-golden.mjs'
@@ -1980,6 +1982,34 @@ try {
     await p.mouse.up()
     await frames(p)
     ok((await items(p)).length === n3 && await depth() === d3, 'Escape during a stroke leaves nothing behind')
+
+    // a gesture belongs to the page it began on: turning the page while the
+    // pen or the eraser is down (a finger on a page tab, an undone page)
+    // puts it back, and nothing lands on the other page
+    const pageTurn = async (key, from, to) => {
+      await p.keyboard.press(key)
+      const a = await toClient(p, from), b = await toClient(p, to)
+      await p.mouse.move(a.x, a.y)
+      await p.mouse.down()
+      for (let i = 1; i <= 6; i++) await p.mouse.move(a.x + ((b.x - a.x) * i) / 12, a.y + ((b.y - a.y) * i) / 12)
+      await p.evaluate(() => { const s = window.bento.store; s.changeDoc(() => { s.doc.pages.push({ id: 'p-turn', name: 'turn', shapes: [] }) }); s.openPage('p-turn') })
+      for (let i = 7; i <= 12; i++) await p.mouse.move(a.x + ((b.x - a.x) * i) / 12, a.y + ((b.y - a.y) * i) / 12)
+      await p.mouse.up()
+      await frames(p)
+      const there = await p.evaluate(() => window.bento.store.page.shapes.length)
+      const fading = await p.evaluate(() => document.querySelectorAll('.d-erasing').length)
+      await p.evaluate(() => window.bento.store.undo())
+      await p.evaluate(() => window.bento.store.openPage('p-1'))
+      await frames(p)
+      return [there, fading, await p.evaluate(() => window.bento.store.doc.pages.length)]
+    }
+    const n4 = (await items(p)).length, d4 = await depth()
+    const turnPen = await pageTurn('p', { x: 900, y: 300 }, { x: 1000, y: 340 })
+    const crossed = (await inks()).slice(-3, -2)[0]?.id
+    const turnErase = await pageTurn('x', { x: 20, y: 340 }, { x: 140, y: 350 })
+    const kept4 = (await items(p)).map((x) => x.id)
+    ok(isDeepStrictEqual(turnPen, [0, 0, 1]) && isDeepStrictEqual(turnErase, [0, 0, 1]) && kept4.length === n4 && kept4.includes(crossed) && await depth() === d4,
+      `turning the page during a stroke or an eraser drag puts the gesture back: nothing lands on the new page or leaves the old one (${JSON.stringify([turnPen, turnErase, crossed, kept4.length, n4])})`)
 
     // the lasso takes what it goes round, and hands over to Select
     await p.keyboard.down('Shift')
