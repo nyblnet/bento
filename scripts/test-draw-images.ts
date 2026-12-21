@@ -25,6 +25,9 @@
 //   6. GEOMETRY. A resize keeps a picture's proportions from every handle,
 //      and new pictures are placed in a row around a point; a caption's band
 //      turns with its picture.
+//   7. PLACEMENT. Something added without a place lands on the middle of the
+//      view when that is clear, else on the nearest clear spot (with a
+//      margin), the same one every time; never on the drawing.
 //   Also: a moving picture (GIF, animated PNG or WebP) is told from a still
 //   one, and a clip of any number of pictures brings exactly those its items
 //   name.
@@ -34,7 +37,8 @@
 // adoptAssets; write the href without safeImageHref; prune without `keep`;
 // make lockAspect return the free box; have mayMove answer false; let
 // adoptAssets ignore `wanted`, or cap how many it looks at; leave the
-// rotation out of captionBounds.
+// rotation out of captionBounds; have freeSpot return the middle always, or
+// try its spots in an order that is not nearest first.
 
 import { createHash, randomBytes } from 'node:crypto'
 import { crc32, deflateSync } from 'node:zlib'
@@ -45,6 +49,7 @@ import {
 import { parseDoc, type DrawDoc, type Shape } from '../draw/src/model.ts'
 import { estimate, pageSvg, safeImageHref, shapeMarkup } from '../draw/src/svg.ts'
 import { Store } from '../draw/src/store.ts'
+import { POINTER_FRESH_MS, freeSpot, overlaps } from '../draw/src/place.ts'
 
 let checks = 0, failures = 0
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
@@ -294,6 +299,35 @@ H('6. geometry')
     `a caption is found where it is drawn, turned with its picture (${JSON.stringify([cb(0), cb(180), cb(90)])})`)
   const row = rowOf([{ w: 100, h: 50 }, { w: 200, h: 100 }], 0, 0, 20)
   ok(JSON.stringify(row) === '[{"x":-160,"y":-25,"w":100,"h":50},{"x":-40,"y":-50,"w":200,"h":100}]', `several pictures are a row centred on the point (${JSON.stringify(row)})`)
+}
+
+H('7. where an addition lands (place.ts)')
+{
+  // the drawing: a 400 x 300 diagram in the middle of the view
+  const shapes = [{ x: -200, y: -150, w: 400, h: 300 }]
+  const taken = (b: { x: number; y: number; w: number; h: number }): boolean => shapes.some((s) => overlaps(s, b))
+  const clear = (c: { x: number; y: number }, w: number, h: number) => !taken({ x: c.x - w / 2 - 16, y: c.y - h / 2 - 16, w: w + 32, h: h + 32 })
+  const none = freeSpot({ x: 10, y: 20 }, 300, 200, () => false)
+  ok(none.x === 10 && none.y === 20, `on empty paper it is the middle itself (${JSON.stringify(none)})`)
+  const spot = freeSpot({ x: 0, y: 0 }, 300, 200, taken)
+  ok(clear(spot, 300, 200), `with the middle taken, a 300 x 200 picture lands where it covers nothing, with a margin (${JSON.stringify(spot)})`)
+  // nothing clear is nearer: every grid spot closer to the middle is taken
+  const step = 160, d = Math.hypot(spot.x, spot.y)
+  let nearer = 0
+  for (let j = -16; j <= 16; j++) for (let i = -16; i <= 16; i++) if (Math.hypot(i * step, j * step) < d - 1e-9 && clear({ x: i * step, y: j * step }, 300, 200)) nearer++
+  ok(nearer === 0 && d <= 600, `it is the nearest clear spot to the middle (${Math.round(d)} away, ${nearer} nearer)`)
+  const again = freeSpot({ x: 0, y: 0 }, 300, 200, taken)
+  ok(again.x === spot.x && again.y === spot.y, 'the same drawing gives the same spot, every time')
+  // equally near on both sides: the fixed turn decides, not chance
+  const wide = [{ x: -1000, y: -150, w: 2000, h: 300 }]
+  const below = freeSpot({ x: 0, y: 0 }, 100, 100, (b) => wide.some((s) => overlaps(s, b)))
+  ok(below.x === 0 && below.y > 0, `with room above and below alike, it takes the same one each time (below: ${JSON.stringify(below)})`)
+  const all = freeSpot({ x: 5, y: 5 }, 100, 100, () => true)
+  ok(all.x === 5 && all.y === 5, 'with no room anywhere within reach, the middle')
+  const odd = freeSpot({ x: 0, y: 0 }, Number.NaN, 0, taken)
+  ok(Number.isFinite(odd.x) && Number.isFinite(odd.y), `a size that is not a number still gives a finite spot (${JSON.stringify(odd)})`)
+  ok(!overlaps({ x: 0, y: 0, w: 10, h: 10 }, { x: 10, y: 0, w: 10, h: 10 }) && overlaps({ x: 0, y: 0, w: 10, h: 10 }, { x: 9, y: 9, w: 10, h: 10 }), 'boxes that only touch do not overlap; ones that share area do')
+  ok(POINTER_FRESH_MS >= 10_000, 'the pointer counts for a while after it last moved')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

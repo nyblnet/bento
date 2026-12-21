@@ -114,6 +114,10 @@ The first slice: one person, one file, diagrams and a whiteboard.
   give it a caption. Pictures travel with a copy into another drawing, are
   in the SVG export, and are shown as empty frames in the still for file
   managers. A save leaves out pictures nothing uses. Dropping a draw.io file
-  on the canvas imports it.
+  on the canvas imports it. Whatever is pasted (a picture, lines of text,
+  copied items) lands under the pointer when it is over the canvas, and
+  otherwise on the free spot nearest the middle of the view, never on top
+  of the drawing. A picture's style bar offers its outline, not a fill, and
+  text styles only once it has a caption.
 - **Not in this version.** No live collaboration, and no importer but
   draw.io's.

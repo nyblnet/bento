@@ -169,14 +169,15 @@ export const isPictureFile = (f: File): boolean =>
 export interface Inserted { ids: string[]; refused: Refusal[]; scaled: number }
 
 /**
- * Add pictures centred on a page point, in a row: one undo step for all of
+ * Add pictures centred on a page point (or on the point `at` gives for the
+ * row's width and height), in a row: one undo step for all of
  * them, and they are selected. What could not be added is counted, never
  * dropped silently; `say` is how the person is told. Reading takes a while,
  * so a gesture may have started meanwhile: `settle` ends it (the canvas puts
  * it back) just before the step, which would otherwise take in its half-done
  * state.
  */
-export async function insertImages(store: Store, files: Blob[], at: { x: number; y: number }, say: (msg: string) => void, settle?: () => void): Promise<Inserted> {
+export async function insertImages(store: Store, files: Blob[], at: { x: number; y: number } | ((w: number, h: number) => { x: number; y: number }), say: (msg: string) => void, settle?: () => void): Promise<Inserted> {
   const res: Inserted = { ids: [], refused: [], scaled: 0 }
   if (store.readOnly) return res
   const ready: Array<Extract<Prepared, { ok: true }>> = []
@@ -187,7 +188,13 @@ export async function insertImages(store: Store, files: Blob[], at: { x: number;
     else ready.push(p)
   }
   if (ready.length && !store.readOnly) {
-    const boxes = rowOf(ready.map((p) => placeSize(p.w, p.h)), at.x, at.y)
+    const sizes = ready.map((p) => placeSize(p.w, p.h))
+    // a place may depend on the row's size (Canvas.placeFor finds room for it)
+    const row = rowOf(sizes, 0, 0)
+    const c = typeof at === 'function'
+      ? at(row[row.length - 1].x + row[row.length - 1].w - row[0].x, Math.max(...row.map((b) => b.h)))
+      : at
+    const boxes = rowOf(sizes, c.x, c.y)
     settle?.()
     const page = store.page
     store.change(() => {

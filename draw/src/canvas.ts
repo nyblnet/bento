@@ -43,6 +43,7 @@ import { FONT, LINE_HEIGHT, edgeMarkup, itemsBounds, labelLayout, pageSvg, shape
 import { t } from './i18n.ts'
 import { AssetUrls } from './imagein.ts'
 import { assetRefs, captionBounds, lockAspect } from './images.ts'
+import { POINTER_FRESH_MS, freeSpot, overlaps } from './place.ts'
 
 export type Tool = { t: 'select' } | { t: 'pan' } | { t: 'place'; kind: string } | { t: 'edge' }
 
@@ -205,6 +206,11 @@ export class Canvas {
     root.addEventListener('keydown', (e) => this.onKey(e))
     root.addEventListener('keyup', (e) => { if (e.key === ' ') { this.spaceDown = false; this.setCursor() } })
     root.addEventListener('contextmenu', (e) => e.preventDefault())
+    // where the pointer last was over the canvas: what is pasted lands there (placeFor)
+    const point = (e: PointerEvent): void => { this.pointer = { x: e.clientX, y: e.clientY, t: performance.now() } }
+    root.addEventListener('pointermove', point)
+    root.addEventListener('pointerdown', point)
+    root.addEventListener('pointerleave', () => { this.pointer = null })
     new ResizeObserver(() => { this.applyCamera() }).observe(root)
 
     store.on('doc', () => this.onDoc())
@@ -229,6 +235,20 @@ export class Canvas {
   /** The part of the page the camera shows. */
   viewBox(): Box {
     return { x: this.cam.x, y: this.cam.y, w: this.root.clientWidth / this.cam.z, h: this.root.clientHeight / this.cam.z }
+  }
+
+  /** The pointer over the canvas, in client px, and when it was there. */
+  private pointer: { x: number; y: number; t: number } | null = null
+
+  /** Where a `w` × `h` group that is added without a place lands (its
+   *  centre, on the page): under the pointer when it moved over the canvas
+   *  lately, else the free spot nearest the middle of the view (place.ts). */
+  placeFor(w: number, h: number): Pt {
+    const p = this.pointer
+    const r = this.root.getBoundingClientRect()
+    if (p && performance.now() - p.t < POINTER_FRESH_MS && p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom) return this.toPage(p.x, p.y)
+    const v = this.viewBox()
+    return freeSpot({ x: v.x + v.w / 2, y: v.y + v.h / 2 }, w, h, (b) => this.shapesNear(b).some((s) => overlaps(shapeBounds(s), b)))
   }
 
   /** "Fit the page" on a phone may need to go further out than zooming does. */
@@ -1396,8 +1416,6 @@ export class Canvas {
    *  per line, the way a list becomes a wall of notes. */
   pasteText(text: string): void {
     if (this.store.readOnly || !text.trim()) return
-    const v = this.viewBox()
-    const cx = v.x + v.w / 2, cy = v.y + v.h / 2
     let clipItems: Item[] | null = null
     if (text.startsWith('{"__bento":"draw-clip"')) {
       try {
@@ -1417,8 +1435,9 @@ export class Canvas {
         : [s.x, s.y, s.w, s.h].every((n) => typeof n === 'number' && Number.isFinite(n)) && s.w > 0 && s.h > 0)
       scratch.shapes = clean
       const b = itemsBounds(scratch, routerFor(scratch.shapes, this.store.doc.router))
-      const dx = b ? snapV(cx - (b.x + b.w / 2), this.snap) : 0
-      const dy = b ? snapV(cy - (b.y + b.h / 2), this.snap) : 0
+      const c = b ? this.placeFor(b.w, b.h) : null
+      const dx = b && c ? snapV(c.x - (b.x + b.w / 2), this.snap) : 0
+      const dy = b && c ? snapV(c.y - (b.y + b.h / 2), this.snap) : 0
       const ids = new Set(clean.map((s) => s.id))
       this.store.change(() => {
         const copies = duplicateItems(scratch, ids, dx, dy)
@@ -1434,8 +1453,10 @@ export class Canvas {
       const cols = Math.ceil(Math.sqrt(lines.length))
       const k = kindOf('sticky')
       const gap = GRID * 2
-      const x0 = snapV(cx - (cols * (k.w + gap) - gap) / 2, true)
-      const y0 = snapV(cy - (Math.ceil(lines.length / cols) * (k.h + gap) - gap) / 2, true)
+      const gw = cols * (k.w + gap) - gap, gh = Math.ceil(lines.length / cols) * (k.h + gap) - gap
+      const c = this.placeFor(gw, gh)
+      const x0 = snapV(c.x - gw / 2, true)
+      const y0 = snapV(c.y - gh / 2, true)
       this.store.change(() => {
         lines.forEach((line, i) => {
           const s: Shape = { id: uid('s'), kind: 'sticky', x: x0 + (i % cols) * (k.w + gap), y: y0 + Math.floor(i / cols) * (k.h + gap), w: k.w, h: k.h, text: line.slice(0, 2000) }

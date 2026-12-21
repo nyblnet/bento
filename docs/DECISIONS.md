@@ -18708,3 +18708,20 @@ format version 1: an older build draws a picture as a rectangle and keeps it.
 
 Guarded by `scripts/test-draw-images.ts` and section Z of
 `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw: where an addition without a place lands
+
+- A paste (pictures, plain text as sticky notes, copied items) and a picture
+  chosen from a file land through `Canvas.placeFor(w, h)`: under the pointer
+  when it moved over the canvas within the last minute (cleared when it
+  leaves the canvas), else on the free spot nearest the middle of the view
+  (`draw/src/place.ts freeSpot`, asking the spatial index, a 16 px margin,
+  nearest first in a fixed turn order: deterministic). A drop still lands
+  where it falls. Features that add things (templates, Mermaid import, ink,
+  quick-connect) should call `placeFor` rather than the view's middle, so
+  nothing lands on top of the drawing.
+- A picture's style bar offers its outline, turning and order; no fill (a
+  picture covers it), and text styles only when it has a caption.
+
+Guarded by `scripts/test-draw-images.ts` (7) and section Z of
+`scripts/test-draw-editor-browser.mjs`.

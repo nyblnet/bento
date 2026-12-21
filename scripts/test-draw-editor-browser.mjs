@@ -82,7 +82,12 @@
 //      A clip brings only the pictures its items show. A picture that lands
 //      mid-drag puts the drag back first, so its step holds only the picture;
 //      a turned picture's caption is hit where it is drawn; an animated PNG
-//      over 1 MB is kept byte for byte, still moving.
+//      over 1 MB is kept byte for byte, still moving. A paste lands under
+//      the pointer after a click on empty paper; with the pointer away and
+//      the middle of the view taken, on the nearest free spot in view, the
+//      same spot each time (pasted text too), never over the drawing. A
+//      picture's bar offers no fill, and no text without a caption; a fill
+//      picked beside a shape does not reach the picture.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -147,7 +152,9 @@
 //      write the href without safeImageHref; adopt every asset of a clip
 //      (no `wanted`); leave out the `settle` (canvas.cancelDrag) passed to
 //      insertImages. In canvas.ts, index a picture's caption below it,
-//      unturned. In imagein.ts, re-encode a moving picture over 1 MB.
+//      unturned; forget the pointer (placeFor) or skip freeSpot. In
+//      imagein.ts, re-encode a moving picture over 1 MB. In main.ts, offer
+//      Fill or the text buttons for a picture alone.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -2142,6 +2149,97 @@ try {
       return { kept: window.bento.doc.assets[s.src] === 'data:image/png;base64,' + b64, w: s.w, h: s.h }
     }, apng.toString('base64'))
     ok(apng.length > 1024 * 1024 && moving.kept && moving.w === 600 && moving.h === 600, `an animated PNG of ${Math.round(apng.length / 1024)} KB is kept byte for byte, still moving (${JSON.stringify(moving)})`)
+
+    {
+      // where a paste lands: under the pointer when it was just over empty
+      // paper; with the pointer away, on a free spot, never over the drawing
+      const diagram = await p.evaluate(() => {
+        const S = window.bento.store
+        S.change(() => { S.page.shapes = [{ id: 'dg', kind: 'process', x: -250, y: -150, w: 500, h: 300, text: 'The diagram' }] })
+        window.bento.select([])
+        window.bento.canvas.setCamera({ x: -720, y: -420, z: 1 })
+        return 'dg'
+      })
+      await frames(p)
+      const boxOn = (id) => p.evaluate((id) => {
+        const n = [...document.querySelectorAll('.d-world .d-item')].find((x) => x.dataset.id === id)
+        const r = n?.getBoundingClientRect()
+        return r ? { x: r.x, y: r.y, w: r.width, h: r.height } : null
+      }, id)
+      const lap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+      const pic = await make(240, 160, 9)
+      const there = await toClient(p, { x: 450, y: -250 })
+      await p.mouse.move(there.x, there.y)
+      await p.mouse.click(there.x, there.y)
+      await frames(p)
+      let n0 = (await pictures()).length
+      await paste(p, [pic.i])
+      await until(p, n0 + 1)
+      const under = (await pictures()).at(-1)
+      const ub = await boxOn(under.id)
+      ok(ub && near(ub.x + ub.w / 2, there.x, 2) && near(ub.y + ub.h / 2, there.y, 2) && !lap(ub, await boxOn(diagram)),
+        `a picture pasted after a click on empty paper lands under the pointer, off the drawing (${JSON.stringify({ ub, there })})`)
+
+      // the pointer leaves the canvas (to the top bar): the middle of the view is taken by the diagram
+      const bar = await p.evaluate(() => { const r = document.querySelector('.d-top, header, .d-bar')?.getBoundingClientRect() ?? { x: 0, y: 0, width: 10, height: 10 }; return { x: r.x + r.width / 2, y: r.y + Math.min(8, r.height / 2) } })
+      await p.mouse.move(bar.x, bar.y)
+      await p.mouse.move(bar.x + 1, bar.y)
+      await p.evaluate(() => window.bento.store.change(() => { window.bento.store.page.shapes = window.bento.store.page.shapes.filter((s) => s.id === 'dg') }))
+      await frames(p)
+      n0 = (await pictures()).length
+      await paste(p, [pic.i])
+      await until(p, n0 + 1)
+      const free = (await pictures()).at(-1)
+      const fb = await boxOn(free.id), db = await boxOn(diagram)
+      const view = await p.evaluate(() => window.bento.canvas.root.getBoundingClientRect().toJSON())
+      ok(fb && db && !lap(fb, db) && fb.x >= view.x && fb.x + fb.w <= view.right && fb.y >= view.y && fb.y + fb.h <= view.bottom,
+        `with the pointer away and the middle taken, a pasted picture lands on a free spot in view, not over the drawing (${JSON.stringify({ fb, db })})`)
+      const again = await p.evaluate(async () => {
+        const S = window.bento.store
+        const before = S.page.shapes.at(-1)
+        S.undo()
+        const dt = new DataTransfer()
+        dt.items.add(window.__made.at(-1))
+        window.bento.canvas.root.focus()
+        document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+        for (let i = 0; i < 100 && S.page.shapes.length < 2; i++) await new Promise((r) => setTimeout(r, 50))
+        const after = S.page.shapes.at(-1)
+        return { same: before.x === after.x && before.y === after.y, before: [before.x, before.y], after: [after.x, after.y] }
+      })
+      ok(again.same, `the same paste, undone and done again, lands on the same spot (${JSON.stringify(again)})`)
+
+      // pasted text: its sticky notes find room the same way
+      const lastPic = (await pictures()).at(-1).id
+      await p.evaluate((lastPic) => { window.bento.store.change(() => { window.bento.store.page.shapes = window.bento.store.page.shapes.filter((s) => s.id === 'dg' || s.id === lastPic) }) }, lastPic)
+      await paste(p, [], 'one\ntwo\nthree')
+      await frames(p)
+      const notes = await p.evaluate(() => window.bento.store.page.shapes.filter((s) => s.kind === 'sticky').map((s) => s.id))
+      const nb = await Promise.all(notes.map((id) => boxOn(id)))
+      const kb = await boxOn(lastPic)
+      ok(notes.length === 3 && nb.every((b) => b && !lap(b, db) && !lap(b, kb)), `pasted lines become notes beside the drawing and the picture, on neither (${notes.length} notes)`)
+
+      // the bar for a picture offers what shows on a picture: no fill, no text without a caption
+      const barFor = async (ids) => {
+        await p.evaluate((ids) => window.bento.select(ids), ids)
+        await frames(p)
+        return p.evaluate(() => {
+          const props = document.querySelector('.d-props')
+          const named = (re) => [...props.querySelectorAll('[aria-label]')].some((n) => re.test(n.getAttribute('aria-label')))
+          return { shown: !props.hidden, fill: named(/^Fill/), line: named(/^Line/), text: named(/^(Smaller text|Larger text|Bold|Text alignment)$/), turn: named(/^Turn/) }
+        })
+      }
+      const lone = await barFor([lastPic])
+      ok(lone.shown && !lone.fill && !lone.text && lone.line && lone.turn, `a picture's bar has its outline and turning, no fill and no text (${JSON.stringify(lone)})`)
+      await p.evaluate((id) => { const S = window.bento.store; S.change(() => { S.page.shapes.find((s) => s.id === id).text = 'A caption' }) }, lastPic)
+      const captioned = await barFor([lastPic])
+      ok(captioned.text && !captioned.fill, `with a caption, its text can be styled; still no fill (${JSON.stringify(captioned)})`)
+      const mixed = await barFor([lastPic, diagram])
+      const fillWas = await p.evaluate((id) => window.bento.store.page.shapes.find((s) => s.id === id).fill, lastPic)
+      await p.locator('.d-props [aria-label="Fill: Blue"], .d-props [aria-label^="Fill: "]:not([aria-label="Fill: None"])').first().click()
+      await frames(p)
+      const filled = await p.evaluate(([pid, did]) => { const g = (id) => window.bento.store.page.shapes.find((s) => s.id === id); return { pic: g(pid).fill, dg: g(did).fill } }, [lastPic, diagram])
+      ok(mixed.fill && filled.pic === fillWas && typeof filled.dg === 'string', `a fill picked with a shape beside it colours the shape, never the picture (${JSON.stringify({ mixed, filled })})`)
+    }
 
     ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
     await ctx.close()

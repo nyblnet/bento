@@ -644,10 +644,14 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     const look = lookOf(first)
     const onlyShapes = (it: Item): boolean => isShape(it)
     const onlyEdges = (it: Item): boolean => isEdge(it)
-    if (shapes.length) {
-      const stickies = shapes.every((s) => s.kind === 'sticky')
+    // a picture covers its fill, and its words are a caption it may not have:
+    // offer for it only what shows (its outline, turning, the order)
+    const filled = shapes.filter((s) => s.kind !== 'image')
+    const worded = items.some((it) => it.kind !== 'image' || !!it.text?.trim())
+    if (filled.length) {
+      const stickies = filled.every((s) => s.kind === 'sticky')
       const fills: Array<[string, string]> = stickies ? STICKY_COLORS.map((c) => [c.fill, c.name]) : FILLS
-      style.append(swatches(t('Fill'), fills, lookOf(shapes[0]).fill, false, (v) => canvas.setProps({ fill: v }, onlyShapes)))
+      style.append(swatches(t('Fill'), fills, lookOf(filled[0]).fill, false, (v) => canvas.setProps({ fill: v }, (it) => isShape(it) && it.kind !== 'image')))
     }
     style.append(swatches(t('Line'), STROKES.filter(([v]) => v !== 'none' || !edges.length), look.stroke, true, (v) => canvas.setProps({ stroke: v, ...(v !== 'none' && look.sw === 0 ? { sw: 1.5 } : {}) })))
     style.append(select(t('Line style'), [['solid', msg('Solid')], ['dashed', msg('Dashed')], ['dotted', msg('Dotted')]], look.dash, (v) => canvas.setProps({ dash: v === 'solid' ? undefined : v })))
@@ -661,17 +665,19 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       style.append(select<Tip>(t('Start tip'), TIPS, e.start ?? 'none', (v) => canvas.setProps({ start: v === 'none' ? undefined : v }, onlyEdges)))
       style.append(select<Tip>(t('End tip'), TIPS, e.end ?? 'arrow', (v) => canvas.setProps({ end: v === 'arrow' ? undefined : v }, onlyEdges)))
     }
-    style.append(el('span', 'd-sep'))
     const size = look.size
-    style.append(
-      button('A−', t('Smaller text'), () => canvas.setProps({ size: Math.max(8, Math.round(size * 0.87)) })),
-      button('A+', t('Larger text'), () => canvas.setProps({ size: Math.min(160, Math.round(size * 1.15) + (size < 12 ? 1 : 0)) })),
-    )
-    const bBold = button(ICON.bold, t('Bold'), () => canvas.setProps({ bold: look.bold ? undefined : true }))
-    bBold.classList.toggle('on', look.bold)
-    bBold.setAttribute('aria-pressed', String(look.bold))
-    style.append(bBold)
-    if (shapes.length) {
+    if (worded) {
+      style.append(el('span', 'd-sep'))
+      style.append(
+        button('A−', t('Smaller text'), () => canvas.setProps({ size: Math.max(8, Math.round(size * 0.87)) })),
+        button('A+', t('Larger text'), () => canvas.setProps({ size: Math.min(160, Math.round(size * 1.15) + (size < 12 ? 1 : 0)) })),
+      )
+      const bBold = button(ICON.bold, t('Bold'), () => canvas.setProps({ bold: look.bold ? undefined : true }))
+      bBold.classList.toggle('on', look.bold)
+      bBold.setAttribute('aria-pressed', String(look.bold))
+      style.append(bBold)
+    }
+    if (shapes.length && worded) {
       style.append(select(t('Text alignment'), [['left', msg('Left')], ['center', msg('Centre')], ['right', msg('Right')]], lookOf(shapes[0]).align,
         (v) => canvas.setProps({ align: v }, onlyShapes)))
     }
@@ -851,11 +857,11 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     pruneAssets(store.doc, keep)
   }
 
-  /** Pictures at a page point, or in the middle of what is on screen. */
+  /** Pictures at a page point, or where the canvas places an addition:
+   *  under the pointer, else on a free spot near the middle of the view. */
   async function addPictures(files: Blob[], at?: { x: number; y: number }): Promise<string[]> {
     if (store.readOnly || !files.length) return []
-    const v = canvas.viewBox()
-    const got = await insertImages(store, files, at ?? { x: v.x + v.w / 2, y: v.y + v.h / 2 }, toast, () => canvas.cancelDrag())
+    const got = await insertImages(store, files, at ?? ((w, h) => canvas.placeFor(w, h)), toast, () => canvas.cancelDrag())
     if (got.ids.length) canvas.root.focus({ preventScroll: true })
     return got.ids
   }
