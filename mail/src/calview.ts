@@ -38,6 +38,8 @@ import {
   popover, select, validZone, whenTimes, zoneCity, zoneList,
 } from './cal-ui.ts';
 import { commitTimeChange, draftEvent, openEditor, type EditorDeps } from './cal-editor.ts';
+import { registerFindTime } from './cal-findtime.ts';
+import { offHours } from './findtime.ts';
 
 type Mode = 'month' | 'week' | 'agenda';
 
@@ -544,6 +546,14 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
         gap.title = key.endsWith('#0') ? t('The clocks skip this hour on this day') : t('This hour happens twice on another day this week');
         col.append(gap);
       });
+      // the hours outside the owner's working hours (findtime.ts), when the file sets them
+      if (store.doc.workHours) for (const [a, b] of offHours(store.doc.workHours, d.start, d.end, vtz)) {
+        const off = el('div', 'cal-off');
+        const r0 = rowOfInstant(d, index, a), r1 = rowOfInstant(d, index, b);
+        off.style.top = `${r0 * HOUR_PX}px`;
+        off.style.height = `${(r1 - r0) * HOUR_PX}px`;
+        col.append(off);
+      }
       const mine = items.filter((it) => !isBar(it) && it.occ.start < d.end && (it.occ.end > d.start || (it.occ.end === it.occ.start && it.occ.start >= d.start)));
       const shown = mine.slice(0, MAX_BLOCKS);
       overflow[di] = mine.length - shown.length;
@@ -1104,6 +1114,7 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
   // Keys are commands (commands.ts).
   const cal = (id: string, label: () => string, keys: string[], run: () => void): Command =>
     ({ id, group: 'calendar', label, keys, view: 'calendar', run });
+  registerFindTime(ctx);
   ctx.commands.add(
     cal('cal.today', () => t('Go to today'), ['t'], () => go(today())),
     cal('cal.month', () => t('Month'), ['m'], () => setMode('month')),

@@ -18677,3 +18677,24 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/mail: working hours live in the file; find-a-time is local and partial (unreleased)
+
+- **Where.** The owner's working hours are a top-level, optional `workHours: { tz, days: { mon: [["09:00","17:00"]], … } }`
+  in the `bento/mail` document, not a viewer preference and not per calendar: they describe the mailbox's owner (who
+  may have several calendars) and travel with the file. Absent means "not set". `tz: ''` reads in the viewer's zone.
+  `parseDoc` repairs deterministically and reports (unknown zone → `''`; a range that is not two `HH:MM` times with
+  the start first is dropped, `24:00` allowed as an end; the rest sorted and overlapping ones joined); unknown keys on
+  the object and in `days` are kept. Older builds already carry the field through as an unknown top-level key.
+  Edited in Preferences, under its own heading that says it is saved in the mailbox.
+- **Busy, from the file only.** The owner is busy in every non-cancelled event of every calendar they did not decline
+  (their addresses are the accounts' `address`es); anyone else only in events that name them as organiser or as a
+  non-declining attendee, and the UI calls that partial. `TRANSP:TRANSPARENT` never blocks; an all-day event blocks
+  only with an explicit `TRANSP:OPAQUE` (holidays and birthdays must not hide whole days). An attendee's zone is the
+  zone of the latest timed event they organised. No free/busy server is asked.
+- **Slot arithmetic is `mail/src/findtime.ts`** (pure; instants via ical.ts only). The availability insert of the
+  `claude/mail-quickadd` change (`availability.ts`) should be merged onto it rather than grow a second copy.
+- **Key.** `⌥F` (by `KeyboardEvent.code`, so it works on a Mac) opens Find a time in the event dialog; it is the
+  command `cal.find-time` and the sheet lists it. Inside the slot list the arrows, Home, End, Enter and Space are the
+  listbox's own keys.
+

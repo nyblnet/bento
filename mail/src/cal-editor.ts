@@ -12,13 +12,14 @@ import { t } from './i18n.ts';
 import type { AppContext } from './ctx.ts';
 import type { MailDoc, Calendar } from './model.ts';
 import { DEFAULT_CALENDAR_COLOR, uid } from './model.ts';
-import { addDuration, describeRule, type Attendee, type CalEvent, type Occurrence } from './ical.ts';
+import { addDuration, describeRule, instantToWall, zonedToInstant, type Attendee, type CalEvent, type Occurrence } from './ical.ts';
 import { dayOfWall, wallMinutes, wallFromMinutes, ymd } from './callayout.ts';
 import {
   applyToAll, applyToOne, buildRule, deleteOne, fmtDuration, isSeries, monthsOn, patchOf, readRule, shiftWall,
   type EventPatch, type Repeat, type RepeatKind,
 } from './cal-edit.ts';
 import { ask, dialog, field, fmtDay, fmtOffset, popover, select, whenTimes, zoneList } from './cal-ui.ts';
+import { findTimePanel, type Finder } from './cal-findtime.ts';
 
 export interface EditorDeps {
   host: HTMLElement;
@@ -235,6 +236,7 @@ export function openEditor(deps: EditorDeps, target: EditorTarget): void {
     error.setAttribute('role', 'alert');
     error.hidden = true;
 
+    let finder: Finder | null = null;
     const paintPeople = () => {
       people.replaceChildren();
       attendees.forEach((a, i) => {
@@ -249,6 +251,7 @@ export function openEditor(deps: EditorDeps, target: EditorTarget): void {
         people.append(row);
       });
       unsent.hidden = attendees.length === 0;
+      finder?.refresh();
     };
     const addPerson = () => {
       const addr = addIn.value.trim();
@@ -286,6 +289,7 @@ export function openEditor(deps: EditorDeps, target: EditorTarget): void {
     const ruleFor = (day: number): string => (ruleTouched ? buildRule(currentRepeat(), day) : ev.rrule || '');
 
     function paint() {
+      finder?.refresh();
       const day = allDay.checked;
       sTime.hidden = eTime.hidden = day;
       zoneRow.hidden = day;
@@ -335,6 +339,14 @@ export function openEditor(deps: EditorDeps, target: EditorTarget): void {
       c.addEventListener('input', () => { ruleTouched = true; paint(); });
     }
 
+    // Find a time: free slots for everyone, applied to the start fields (cal-findtime.ts)
+    finder = findTimePanel({
+      ctx, tz2: deps.tz2, attendees: () => attendees.map((a) => a.addr), durMin: () => durMin, allDay: () => allDay.checked,
+      start: () => { const tm = times(); return tm && !allDay.checked ? zonedToInstant(tm.start, tz, viewerTz) : NaN; },
+      exclude: isNew ? {} : { id: ev.id, uid: ev.uid },
+      apply: (ms) => { const w = instantToWall(ms, tz || viewerTz); sDate.value = w.slice(0, 10); sTime.value = w.slice(11, 16); startMoved(); },
+    }, card);
+
     const zoneRow = field(t('Time zone'), zoneBtn);
     const startRow = field(t('Starts'), sDate, sTime);
     const endRow = field(t('Ends'), eDate, eTime);
@@ -360,7 +372,7 @@ export function openEditor(deps: EditorDeps, target: EditorTarget): void {
       title, when, allDayLabel, startRow, endRow, zoneRow,
       field(t('Repeat'), repeat, custom, ruleText), endsRow,
       field(t('Calendar'), calSel), field(t('Location'), location),
-      field(t('Attendees'), peopleBox), field(t('Notes'), notes),
+      field(t('Attendees'), peopleBox), field(t('Schedule'), finder.root), field(t('Notes'), notes),
       error, foot,
     );
     card.append(form);

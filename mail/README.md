@@ -47,6 +47,7 @@ block like every Bento document.
 | `labels[]` | `{ id, name, color? }` |
 | `calendars[]` | `{ id, name, color, tz, events[] }`; an event is an object with a string `id` for now |
 | `rules[]`, `templates[]`, `signatures[]` | reserved lists |
+| `workHours` | optional: the owner's working hours, `{ tz, days: { mon: [["09:00", "17:00"]], … } }`; `tz` `''` reads in the viewer's zone. Repaired on load (unknown zone, bad or overlapping ranges), unknown keys kept |
 
 Three rules the format is built on:
 

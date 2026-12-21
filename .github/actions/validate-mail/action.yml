@@ -103,3 +103,12 @@ runs:
       # listed. Reading one changes nothing. Also the day shown beside it.
       shell: bento-step {0}
       run: node scripts/test-mail-invite.ts
+
+    - name: Mail working hours and find-a-time rig
+      # Working hours are wall time in a zone (23- and 25-hour days, a range
+      # in the skipped hour, Kolkata and Kathmandu); busy time is what the file
+      # knows (declined, transparent, cancelled, all-day, a series across a
+      # clock change); slots fit, align and never start before now; and
+      # workHours in the file is additive, repaired and reported.
+      shell: bento-step {0}
+      run: node scripts/test-mail-findtime.ts

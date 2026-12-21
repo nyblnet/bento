@@ -69,6 +69,12 @@ jobs:
         # date of a series, and a round trip through .ics. Markup in an .ics is
         # shown as text and requests nothing. Phone width and both themes.
         run: node scripts/test-mail-calendar-browser.mjs
+      - name: Working hours and Find a time, by keyboard
+        # Preferences writes working hours into the file; the week view shades
+        # outside them (measured); Find a time in the event dialog avoids the
+        # owner's and an attendee's busy time from the file, arrows and Enter
+        # apply a slot, and the saved block is drawn at its new hour.
+        run: node scripts/test-mail-findtime-browser.mjs
 
   mail-boot-browser:
     runs-on: ubuntu-latest
