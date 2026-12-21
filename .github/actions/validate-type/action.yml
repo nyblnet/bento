@@ -175,6 +175,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-track.ts
 
+    - name: Type tracked find-and-replace rig
+      # In a document with Track changes on, Replace and Replace all are
+      # tracked changes (old words marked del, new ones ins, by the replacer):
+      # reject all gives back the document exactly, accept all gives exactly
+      # the untracked replace, and deleted text is never matched. An untracked
+      # splice here was the one way to make a silent edit to a tracked contract.
+      shell: bento-step {0}
+      run: node scripts/test-type-find-tracked.ts
+
     - name: Type font rig
       # Per-selection typeface and size, and the CSS allow-list that keeps a
       # font stack from opening a second declaration in a style attribute.

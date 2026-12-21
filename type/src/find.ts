@@ -44,11 +44,23 @@
 //
 // Every block is searched, and that is free: list items and table cells ARE
 // blocks (model.ts), so `doc.body` already is every searchable character.
+//
+// D. A TRACKED DOCUMENT GETS A TRACKED REPLACE. With `doc.track` on, a replace
+//    is a tracked change (`trackedReplace`), as a typed edit is: the old words
+//    stay in the text marked `del`, the new ones follow marked `ins`, both by
+//    the current author. Splicing directly here was the one untracked edit
+//    path in a tracked document — the failure model.ts's `track` comment says
+//    such a document cannot have. Text already marked `del` is not matched at
+//    all: a reader does not see it (readerText), so Find does not find it, and
+//    a replace cannot re-delete what is already deleted.
 
 import { registerKey, registerPanel, registerTool, type FeatureContext } from './features.ts';
 import { t } from './i18n.ts';
-import { spliceText, type Block } from './model.ts';
+import { spliceText, type Block, type TypeDoc } from './model.ts';
 import { isNoteAtom } from './render.ts';
+import { tracking } from './track.ts';
+import { normalize, type Mark } from './inline.ts';
+import { knownAuthor } from './comments.ts';
 
 // ───────────────────────────────────────────────────────────── the search
 
@@ -121,10 +133,74 @@ export function matchesInText(text: string, query: string, opts: FindOpts = {}):
 export function findMatches(body: readonly Block[], query: string, opts: FindOpts = {}): Match[] {
   const out: Match[] = [];
   body.forEach((b, block) => {
-    for (const [from, to] of matchesInText(b.text, query, opts)) {
+    for (const [from, to] of visibleMatches(b, query, opts)) {
       out.push({ block, id: b.id, from, to });
     }
   });
+  return out;
+}
+
+/** Does [from, to) touch text a tracked change has deleted? */
+const inDeleted = (b: Block, from: number, to: number): boolean =>
+  (b.marks ?? []).some(m => m.t === 'del' && m.from < to && m.to > from);
+
+/**
+ * The matches a READER can see: those not overlapping deleted text (see D).
+ * A block with no `del` marks gets exactly `matchesInText`, so an untracked
+ * document searches as it always did.
+ */
+function visibleMatches(b: Block, query: string, opts: FindOpts): Array<[number, number]> {
+  const hits = matchesInText(b.text, query, opts);
+  if (!b.marks?.some(m => m.t === 'del')) return hits;
+  return hits.filter(([from, to]) => !inDeleted(b, from, to));
+}
+
+/** Who a tracked replacement is attributed to, and when. */
+export interface TrackAs { by: string; at: string }
+
+/** The tracking stamp for a document right now, or undefined if it is not tracked. */
+export const trackStamp = (doc: TypeDoc): TrackAs | undefined =>
+  tracking(doc) ? { by: knownAuthor() || 'Anonymous', at: new Date().toISOString() } : undefined;
+
+/** One splice, recorded as a tracked change when `track` is given. */
+function splice(b: Block, from: number, to: number, replacement: string, track?: TrackAs): Block {
+  return track ? trackedReplace(b, from, to, replacement, track) : spliceText(b, from, to - from, replacement);
+}
+
+/**
+ * Replace [from, to) as a tracked change: the original stays, marked `del`,
+ * and the replacement follows it, marked `ins` — Word's order, and whole
+ * words: track.ts `trackEdit` diffs by common prefix and suffix, which is right
+ * for a keystroke and wrong here ("Supplier" → "Vendor" would read
+ * "Vendo[Supplie]r", sharing the final r).
+ *
+ * The replacement inherits the formatting that covered the whole original, as
+ * an untracked replace's splice gives it, so accepting the change yields the
+ * same marks as not tracking it.
+ *
+ * Replacing text that is entirely YOUR OWN pending insertion just edits it, as
+ * Word does and as trackEdit does for typing: striking out your own unaccepted
+ * words would be noise in the review.
+ */
+export function trackedReplace(b: Block, from: number, to: number, replacement: string, track: TrackAs): Block {
+  if (b.text.slice(from, to) === replacement) return b;
+  const marks = b.marks ?? [];
+  const own = marks.some(m => m.t === 'ins' && m.by === track.by && m.from <= from && m.to >= to);
+  if (own && from < to) return spliceText(b, from, to - from, replacement);
+
+  const n = replacement.length;
+  let out = spliceText(b, to, 0, replacement);          // after the original
+  const next: Mark[] = (out.marks ?? []).map(m => {
+    // a run that covered the whole original and ended with it stops at `to`
+    // after an insertion there (inline.ts shift); carry it over the new words
+    if (m.t !== 'ins' && m.t !== 'del' && m.from <= from && m.to === to && from < to) return { ...m, to: to + n };
+    return m;
+  });
+  if (from < to) next.push({ t: 'del', from, to, by: track.by, at: track.at });
+  if (n) next.push({ t: 'ins', from: to, to: to + n, by: track.by, at: track.at });
+  const norm = normalize(next, out.text.length);
+  out = { ...out };
+  if (norm.length) out.marks = norm; else delete out.marks;
   return out;
 }
 
@@ -132,8 +208,8 @@ export function findMatches(body: readonly Block[], query: string, opts: FindOpt
  * Replace one match, through `spliceText` so marks and footnote anchors follow.
  * Returns a NEW block; the caller decides where to put it.
  */
-export function replaceMatch(block: Block, m: Match, replacement: string): Block {
-  return spliceText(block, m.from, m.to - m.from, replacement);
+export function replaceMatch(block: Block, m: Match, replacement: string, track?: TrackAs): Block {
+  return splice(block, m.from, m.to, replacement, track);
 }
 
 /**
@@ -147,15 +223,17 @@ export function replaceMatch(block: Block, m: Match, replacement: string): Block
  * wrong, and it silently breaks whenever the replacement changes length.
  */
 export function replaceAll(body: readonly Block[], query: string, replacement: string,
-                           opts: FindOpts = {}): { body: Block[]; count: number } {
+                           opts: FindOpts = {}, track?: TrackAs): { body: Block[]; count: number } {
   let count = 0;
   const out = body.map(b => {
-    const hits = matchesInText(b.text, query, opts);
+    const hits = visibleMatches(b, query, opts);
     if (!hits.length) return b;
     count += hits.length;
     let next = b;
+    // Back to front holds for a tracked replace too: trackedReplace only ever
+    // adds text at or after the match it is given, never before it.
     for (let i = hits.length - 1; i >= 0; i--) {
-      next = spliceText(next, hits[i][0], hits[i][1] - hits[i][0], replacement);
+      next = splice(next, hits[i][0], hits[i][1], replacement, track);
     }
     return next;
   });
@@ -440,7 +518,7 @@ class FindPanel {
     store.commit(d => {
       const i = d.body.findIndex(b => b.id === m.id);
       if (i < 0) return;
-      d.body[i] = replaceMatch(d.body[i], m, s.replacement);
+      d.body[i] = replaceMatch(d.body[i], m, s.replacement, trackStamp(d));
     }, { scope: { block: m.id } });
     this.#ctx.refresh();
     // Re-find, then land on the first match PAST the text just written, so a
@@ -461,7 +539,7 @@ class FindPanel {
     // ONE commit, so the whole sweep is ONE ⌘Z. A per-match commit would make
     // undoing a 400-match replace a physical exercise.
     store.commit(d => {
-      const r = replaceAll(d.body, s.query, s.replacement, s.opts);
+      const r = replaceAll(d.body, s.query, s.replacement, s.opts, trackStamp(d));
       d.body = r.body;
       count = r.count;
     });
