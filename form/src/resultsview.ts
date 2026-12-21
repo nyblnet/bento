@@ -534,7 +534,7 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
     head.dir = 'auto'
     sec.append(head, h('p', 'fm-res-dim', t('{n} answered', { n: s.answered })))
     if (!s.answered) return sec
-    if (s.item.type === 'signature' || s.item.type === 'file') sec.append(...attachSummary(s.item, counted(store.doc), SHOWN_ATTACH))
+    if (s.item.type === 'signature' || s.item.type === 'file') sec.append(...attachSummary(s.item, counted(store.doc, filter), SHOWN_ATTACH))
 
     if (typeof s.mean === 'number') {
       const dl = h('dl', 'fm-res-stats')
@@ -897,7 +897,11 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
       const dt = h('dt', undefined, q.label.trim() || t('Question {n}', { n: qi + 1 }))
       dt.dir = 'auto'
       const text = answerText(q, r)
-      const dd = h('dd', text ? undefined : 'fm-res-dim', text || t('No answer'))
+      // a signature drawn from its numbers, a file as a name and a Download
+      // button (resultsattach.ts): never opened inline
+      const art = text ? attachNode(q, r) : null
+      const dd = h('dd', text ? undefined : 'fm-res-dim', art ? undefined : text || t('No answer'))
+      if (art) dd.append(art)
       dd.dir = 'auto'
       box.append(dt, dd)
       dl.append(box)
