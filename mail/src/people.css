@@ -1,0 +1,92 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   bento/mail — people: the composer's address suggestions and the person pane.
+   Colours are the suite's tokens (styles.css), so both themes follow. */
+
+/* ── address suggestions (people-complete.ts) ────────────────────────── */
+.mv-ac {
+  position: fixed; z-index: 95; overflow-y: auto; padding: 4px;
+  color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 10px 34px rgb(0 0 0 / .24); font-size: 13px;
+}
+.mv-ac[hidden] { display: none; }
+.mv-ac-opt {
+  display: flex; align-items: baseline; gap: 8px; min-width: 0; min-height: 32px; padding: 6px 9px;
+  border-radius: 6px; cursor: pointer;
+}
+.mv-ac-opt:hover { background: var(--chrome-2); }
+.mv-ac-opt[aria-selected="true"] { background: color-mix(in srgb, var(--blue) 15%, transparent); }
+.mv-ac-name { flex: 0 1 auto; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 600; unicode-bidi: isolate; }
+.mv-ac-addr { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12.5px; unicode-bidi: isolate; }
+.mv-ac-hit { background: transparent; color: inherit; text-decoration: underline; text-decoration-color: var(--blue); text-decoration-thickness: 2px; text-underline-offset: 2px; }
+
+/* ── the person pane (people-pane.ts) ────────────────────────────────── */
+.mv-read.mv-read-people {
+  display: grid; grid-template-columns: minmax(0, 1fr) 288px; grid-template-rows: auto minmax(0, 1fr);
+}
+.mv-read-people > .mv-toolbar { grid-column: 1 / -1; grid-row: 1; }
+.mv-read-people > .mv-read-scroll { grid-column: 1; grid-row: 2; }
+.mv-read-people > .mv-people { grid-column: 2; grid-row: 2; }
+.mv-people-toggle[aria-pressed="true"] { color: var(--blue); background: color-mix(in srgb, var(--blue) 13%, transparent); }
+
+.mv-people {
+  display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; overflow-y: auto;
+  padding: 16px 14px 24px; border-inline-start: 1px solid var(--line); background: var(--chrome);
+}
+.mv-people-head { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+.mv-people-head > .mv-people-none { grid-column: 1 / 3; }
+.mv-people-av { width: 40px; height: 40px; font-size: 16px; }
+.mv-people-who { min-width: 0; }
+.mv-people-name {
+  margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -.01em;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate;
+}
+.mv-people-addr { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.mv-people-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mv-people-stat { display: flex; flex-direction: column; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); }
+.mv-people-stat-n { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mv-people-stat-k { font-size: 11.5px; color: var(--muted); }
+.mv-people-last { font-size: 12px; color: var(--muted); }
+.mv-people-last:empty { display: none; }
+.mv-people-write { align-self: flex-start; border-color: var(--line); }
+.mv-people-sec { display: flex; flex-direction: column; gap: 2px; }
+.mv-people-h { margin: 4px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.mv-people-none { margin: 0; color: var(--muted); font-size: 12.5px; }
+.mv-people-row {
+  display: flex; align-items: baseline; gap: 8px; width: 100%; min-width: 0; min-height: 30px; padding: 5px 8px;
+  font: inherit; color: var(--ink-2); text-align: start; background: transparent; border: 0; border-radius: 7px; cursor: pointer;
+}
+.mv-people-row:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.mv-people-row:focus-visible, .mv-people-chip:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.mv-people-row:disabled { cursor: default; opacity: .7; }
+.mv-people-file { align-items: center; }
+.mv-people-file .mv-ico { color: var(--muted); }
+.mv-people-row-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; }
+.mv-people-row-d { flex: none; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mv-people-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.mv-people-chip {
+  max-width: 100%; padding: 3px 9px; font: inherit; font-size: 12px; color: var(--ink-2);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate;
+  background: var(--field); border: 1px solid var(--line); border-radius: 999px; cursor: pointer;
+}
+.mv-people-chip[aria-pressed="true"] { border-color: var(--blue); color: var(--ink); background: color-mix(in srgb, var(--blue) 13%, var(--field)); }
+.mv-people-ev { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 8px; padding: 5px 8px; }
+.mv-people-ev-k { font-size: 11.5px; color: var(--muted); padding-top: 1px; }
+.mv-people-ev-v { display: flex; flex-direction: column; min-width: 0; }
+.mv-people-ev-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; }
+.mv-people-ev-when, .mv-people-ev-where { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+
+@media (max-width: 1100px) {
+  .mv-read.mv-read-people { grid-template-columns: minmax(0, 1fr) 248px; }
+}
+
+/* a phone: a sheet over the reader, opened for one conversation */
+@media (max-width: 799px) {
+  .mv-people.mv-people-sheet {
+    position: fixed; inset-inline: 0; bottom: 0; z-index: 60; max-height: 78vh;
+    border: 1px solid var(--line); border-bottom: 0; border-radius: 16px 16px 0 0;
+    background: var(--surface); box-shadow: 0 -12px 40px rgb(0 0 0 / .28);
+    padding: 14px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+  .mv-people-row, .mv-people-chip { min-height: 40px; }
+}

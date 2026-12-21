@@ -103,3 +103,13 @@ runs:
       # listed. Reading one changes nothing. Also the day shown beside it.
       shell: bento-step {0}
       run: node scripts/test-mail-invite.ts
+
+    - name: Mail people rig
+      # Everyone the stored mail names, from the file alone: the viewer never
+      # a person, Trash, Spam and drafts left out; whose name wins, hostile
+      # names made plain text and written back as one address; autocomplete
+      # order (word start, then frecency toward people the viewer wrote to);
+      # the person pane's conversations, files and next event; 20,000
+      # messages built once and rebuilt from cache.
+      shell: bento-step {0}
+      run: node scripts/test-mail-people.ts

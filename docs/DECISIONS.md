@@ -18677,3 +18677,17 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/mail: people are derived from the file, never stored or looked up (unreleased)
+
+- **Decision.** The contact index (`mail/src/people.ts`) is worked out from the stored messages' From, To, Cc
+  and Bcc headers and thrown away; nothing about people is written to the document (no `contacts` list), and
+  nothing is looked up on a network. Trash, Spam and drafts never make anyone known. The viewer is the given
+  addresses plus whoever wrote the mail in Sent, and is never offered as a person.
+- **Names.** What the viewer called someone (mail they sent) beats what that person calls themselves, which beats
+  what a third party wrote in To or Cc; control and direction-override characters are removed and names are cut
+  to 80 characters before they are shown or written back into a field.
+- **Viewer state.** Whether the person pane is open is localStorage `bento-mail-people-<docId>`; on a phone it
+  opens for one conversation only and never by itself. Key `i` (lower case) is the pane's.
+- **Starter data.** The starter calendar's Ana Ruiz now has the same address as the starter mail's
+  (`ana@example.org`), so the two halves of a new file agree.

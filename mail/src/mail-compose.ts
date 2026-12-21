@@ -19,6 +19,7 @@ import type { Folder, StoredMessage } from './model.ts';
 import { uid } from './model.ts';
 import { buildMessage, parseMessage, summarize, parseAddressList, binaryToBytes, type Address, type ParsedMessage } from './mime.ts';
 import { sanitizeHtml } from './sanitize.ts';
+import { attachAutocomplete } from './people-complete.ts';
 import { openDialog, confirmDialog, textButton, icon, mem, download, safeName, fullDate, byteSize, exportOut, decoded } from './mail-ui.ts';
 
 const FROM_KEY = 'bento-mail-from';
@@ -219,6 +220,10 @@ export function openComposer(ctx: AppContext, init: Draft): void {
 
   const to = line(showList(init.to));
   const cc = line(showList(init.cc));
+  // the people this file knows, offered as To and Cc are typed (people-complete.ts)
+  const mine = () => [from.addr, ...ctx.store.doc.accounts.map((a) => a.address ?? '')];
+  attachAutocomplete(to, ctx.store, mine, t('To'));
+  attachAutocomplete(cc, ctx.store, mine, t('Cc'));
   const subject = line(init.subject);
   subject.spellcheck = true;
   const text = el('textarea', 'mv-input mv-compose-text');
