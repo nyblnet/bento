@@ -1625,8 +1625,10 @@ try {
   // composer.ts runFormat() setting `input.value` only (no execCommand) →
   // the undo row goes red; view.ts editLastOwn() taking the last message
   // whoever wrote it → "↑ … edits your own last message, not Ben's" and the
-  // two rows after it go red. On the base build (no toolbar) every row of the
-  // section but the Shift+Enter, ↑-with-text and page-error ones is red.
+  // two rows after it go red; view.ts without the thread composer's ArrowUp
+  // line → "↑ in the thread's empty composer…" and the row after it go red.
+  // On the base build (no toolbar) the first eight rows go red and the rig
+  // stops at the first toolbar click.
   {
     const fc = await browser.newContext({ viewport: { width: 1200, height: 800 } })
     await fc.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
