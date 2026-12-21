@@ -79,6 +79,8 @@ export const ENTRIES = [
   { rig: 'test-mail-cache-browser.mjs', tier: 'full', why: 'two engines, a browser started twice on a disk profile, a 5 s wait for a clear another tab holds up, and 10,000 timed writes' },
   { rig: 'test-mail-outgoing-browser.mjs', tier: 'full', why: 'two engines; every way out of mail driven by hand. The exact check itself is in test-mail-grants.ts (fast)' },
   { rig: 'test-mail-invite-browser.mjs', tier: 'full', why: 'two engines; the card clicked by hand. The rules are in test-mail-invite.ts (fast)' },
+  { rig: 'test-dash-cf-icons.ts', tier: 'fast', why: 'conditional-formatting thresholds (icon sets, top N%, dates) and their .xlsx round trip: pure node, under a second' },
+  { rig: 'test-dash-cf-icons-browser.mjs', tier: 'full', why: 'a browser rig beyond dash\'s one headless load: four page loads of the built shell measuring icon svgs and top-10% fills (about 3 s). The thresholds themselves are in test-dash-cf-icons.ts (fast)' },
   { rig: 'test-mail-sanitize-browser.mjs', tier: 'full', why: 'about 17 s here: one page per attack, more than a hundred, so a load cannot be hidden by the next' },
 
   // ---- platforms: what only a GitHub runner of another kind can run

@@ -18677,3 +18677,21 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — dash conditional formatting: new rule KINDS, not flags; Stop If True outranks earlier rules
+
+- **New semantics get new kinds.** Top/bottom N percent is `topPercent`, not `topN` with `percent: true`; unique
+  values is `unique`, not `duplicates` with a flag. An older build ignores a kind it does not know (paints nothing,
+  keeps it) but would honour a known kind with an unknown flag WRONGLY — "top 10 rows" for "top 10%". Future
+  condfmt rules that change what a known kind matches must be new kinds too.
+- **`stopIfTrue` is an optional flag on any rule**, because an older build ignoring it only composes (a colour
+  differs, nothing is lost). Since dash's list is last-wins, the flag means: where this rule matches, rules EARLIER
+  in the list do not paint the cell. xlsx priority 1 maps to the LAST rule in a column's list (dash/src/condfmtxlsx.ts).
+- **Formula rules cross .xlsx only as a faithful subset** (dash/src/cfexpr.ts): Excel's same-row references map to
+  columns by name, a fixed range over exactly the data maps to the column directly inside SUM/AVERAGE/MIN/MAX/COUNT/
+  MEDIAN, and a whitelist of functions that mean the same per row in both engines. Everything else (other rows,
+  fixed cells, other sheets, names, arrays, MOD/ROUND/date functions, date columns) is refused and counted, never
+  approximated. Output is fully parenthesised because the engines group `^` differently.
+- **Rules on DATE columns are judged against Excel's serials at the .xlsx boundary**: comparisons with a date cross
+  as serials; rules that would read dates differently on the other side (ranking kinds, text tests, `between`) are
+  refused with a finding, both ways, until dash ranks dates itself.

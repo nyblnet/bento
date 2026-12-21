@@ -253,6 +253,14 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-condfmtui.ts
 
+    - name: bento/dash conditional formatting — Excel parity, and the .xlsx round trip
+      # Icon sets (percent vs percentile cut-offs, gte, reverse, icon only),
+      # top/bottom N% (INT(count×n%), at least one), above/below average,
+      # unique, the ten date periods (Sunday weeks, year wrap), Stop If True,
+      # and every rule out to .xlsx and back with Excel's priority order.
+      shell: bento-step {0}
+      run: node scripts/test-dash-cf-icons.ts
+
     - name: bento/dash a formula column is typed by what it returns
       # It used to be born `number`, hardcoded: a formula splitting surnames
       # out of "Lastname, Firstname" produced a NUMBER column of text that

@@ -12,6 +12,39 @@ There is no server, so a break here would be permanent.
 bento.page; the versions are tagged development milestones, and the README's
 status is the authority. The first published version will say so here.
 
+## [Unreleased]
+
+- **Conditional formatting has Excel's icon sets and the rules people miss.**
+  Icon sets (3 arrows, 3 traffic lights, 3 symbols, 4 ratings, 5 quarters,
+  5 ratings) with Excel's default 33/67 (25/50/75, 20/40/60/80) percent
+  cut-offs, editable as percent, percentile or number, plus Reverse and Show
+  Icon Only; top/bottom N **percent** (Excel's INT(count × N%), at least one);
+  above/below average (or equal); unique values; and "a date occurring"
+  (yesterday, today, tomorrow, last 7 days, last/this/next week, last/this/next
+  month; weeks run Sunday to Saturday). Any highlight rule can say **Stop if
+  true**: where it matches, the rules above it do not paint. Icons are drawn
+  from a fixed built-in set with createElementNS. The five new rule kinds are
+  additive — an older build paints nothing for them and keeps them.
+- **Conditional formatting travels in .xlsx, both ways.** Export writes
+  `<conditionalFormatting>` with its `<dxfs>` (cell value, text contains/begins/
+  ends, blanks, top/bottom N and N%, above/below average, duplicate/unique,
+  dates occurring, icon sets, colour scales, data bars), with Excel's priority
+  order and Stop If True; import reads the same back onto columns, including
+  Excel's whole-column ranges (`A:A`, `$B:$B`, `1:1048576`). **Formula rules
+  cross too**: Excel's `=$B2>100`, written for the range's top-left cell, comes
+  in as `[Amount] > 100` (same-row references by column name, relative columns
+  shifted per column, a fixed whole-data range as the column inside SUM/AVERAGE/
+  MIN/MAX/COUNT/MEDIAN, `^` grouped as Excel groups it), and goes back out the
+  same way. On a **date column** a comparison with a date crosses as Excel's
+  serial and comes home as the date. What cannot be carried — formulas outside
+  that subset, a ranking or text rule on dates (Excel ranks the serials; dash
+  ranks numbers), a ranking rule over several columns, a std-dev band, theme
+  colours, a range no reader can place — is counted and named in the import or
+  export notice, never guessed and never dropped in silence.
+- **A formula rule can read the sheet's other columns in the grid and in
+  print.** `value > [Target]` was documented in the rule panel but the grid
+  never bound `[Target]`, so the rule matched nothing.
+
 ## [0.3.0] — unreleased
 
 The version that came out of watching somebody use 0.2.0.
