@@ -181,8 +181,13 @@ console.log('\nthe matrix')
     'nor on a pivot sheet, nor when the grid points at nothing')
   ok(workbook.every((a) => KINDS.every((k) => actionApplies(a, k))),
     'every workbook action runs whatever is on screen')
-  ok(dataset.length + workbook.length === ACTION_IDS.length,
-    `and between them that is the whole table (${dataset.length} + ${workbook.length} = ${ACTION_IDS.length})`)
+  // Data ▸ Group: an outline brackets a spreadsheet's rows by POSITION; a
+  // dataset's rows sort, so there is nothing fixed to bracket
+  const spreadsheet: ActionId[] = ['group', 'ungroup']
+  ok(spreadsheet.every((a) => actionApplies(a, 'canvas') && !actionApplies(a, 'table') && !actionApplies(a, 'pivot')),
+    'Group and Ungroup run on a spreadsheet and nowhere else')
+  ok(dataset.length + workbook.length + spreadsheet.length === ACTION_IDS.length,
+    `and between them that is the whole table (${dataset.length} + ${workbook.length} + ${spreadsheet.length} = ${ACTION_IDS.length})`)
 
   // The two that are easy to get backwards, called out by name. `import-xlsx`
   // ADDS sheets and cannot care what is on screen; `export` (CSV) writes the

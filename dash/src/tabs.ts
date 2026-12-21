@@ -534,7 +534,7 @@ export type ActionId =
   | 'formula' | 'chart' | 'viz3d' | 'pivot' | 'dashboard' | 'story' | 'comment'
   | 'undo' | 'redo'
   | 'import' | 'export' | 'import-xlsx' | 'export-xlsx'
-  | 'print'
+  | 'print' | 'group' | 'ungroup'
   | 'save' | 'about' | 'help'
 
 /**
@@ -616,6 +616,20 @@ export const ACTIONS: Readonly<Record<ActionId, ActionRule>> = {
   // worksheet either. A greyed Print button is the one control whose absence a
   // reader reads as "this app cannot print".
   print: { on: 'workbook' },
+  // Data ▸ Group: an outline groups a spreadsheet's rows and columns by
+  // position. A dataset's rows have no fixed place to bracket — they sort.
+  group: {
+    on: ['canvas'],
+    why: (k) => k === 'table'
+      ? t('Grouping rows and columns is for spreadsheets — a dataset’s rows sort, so group them with a pivot instead.')
+      : t('Grouping rows and columns is for spreadsheets, and this sheet is not one.'),
+  },
+  ungroup: {
+    on: ['canvas'],
+    why: (k) => k === 'table'
+      ? t('Grouping rows and columns is for spreadsheets — a dataset’s rows sort, so group them with a pivot instead.')
+      : t('Grouping rows and columns is for spreadsheets, and this sheet is not one.'),
+  },
   save: { on: 'workbook' },
   about: { on: 'workbook' },
   help: { on: 'workbook' },

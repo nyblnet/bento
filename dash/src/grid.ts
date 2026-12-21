@@ -36,6 +36,8 @@ import { colToLetters, formatRef, parseRef } from './a1.ts'
 import { acceptsRef, refText, type Pos } from './pointref.ts'
 import { t } from './i18n.ts'
 import { resizeColumn, autoFitWidth, hiddenSet, readFrozen, insertRowsAt } from './rowcol.ts'
+import { outlineOf, runAt, planGroup, planUngroup, planToggle, planShowLevel, type Axis } from './outline.ts'
+import { OutlineBar, type BarAct } from './outlinebar.ts'
 import {
   cellKey, isFormula, recalcSheetCells, recalcWorkbook, spillExtent, translateCellFormula,
   shiftSheetFormulas, shiftDefinedNames, workbookSources,
@@ -552,6 +554,8 @@ export const canvasAlign = (cell: CanvasCell | undefined, v: unknown): string =>
 export class Grid {
   private host: HTMLElement
   private store: Store
+  /** Data ▸ Group's bar beside the row numbers / above the letters (outlinebar.ts) */
+  private olBar!: OutlineBar
   private sheetId: string
   private scroller!: HTMLElement
   private table!: HTMLElement
@@ -918,6 +922,7 @@ export class Grid {
     this.gridEl = this.host.querySelector('.dg-table')!
     this.noteEl = this.host.querySelector('.dg-note')!
     this.descEl = this.host.querySelector('.dg-a11y')!
+    this.olBar = new OutlineBar(this.host, this.scroller, (a) => this.outlineAct(a))
     this.scroller.addEventListener('scroll', () => this.paint(), { passive: true })
     // Point mode claims a click on a cell BEFORE the cell's own mousedown sees
     // it (capture), because that handler moves the selection and the blur it
@@ -1432,6 +1437,7 @@ export class Grid {
     // canvas kept its 16,000-column width and its single-line header CSS the
     // moment it was pointed back at a dataset.
     this.host.classList.remove('dg-canvas')
+    this.olBar.inset(null)
     this.table.style.width = ''
     const s = this.sheet
     const all = rowCount(s)
@@ -2472,6 +2478,12 @@ export class Grid {
   handleKey(e: KeyboardEvent): boolean {
     if (this.editing || this.cvEditing) return false
     if (e.key === 'Escape' && !e.metaKey && !e.ctrlKey && !e.altKey && this.clearCopyMark()) return true
+    // Excel's Alt+Shift+→ / ← — Data ▸ Group / Ungroup (outline.ts)
+    if (this.canvas && e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey &&
+      (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+      this.outlineCommand(e.key === 'ArrowRight' ? 'group' : 'ungroup')
+      return true
+    }
     const a = keyToAction(e)
     if (!a) return false
     if (a.kind === 'edit') return this.editActive()
@@ -2502,10 +2514,66 @@ export class Grid {
       },
     })
     if (!moved) return false
+    this.skipCollapsed(a)
     this.scrollIntoView()
     this.paint()
     this.announce()
     return true
+  }
+
+  /**
+   * An arrow that lands on a row or column collapsed into a group (outline.ts)
+   * keeps going until it reaches one the reader can see — Excel's arrows skip
+   * hidden rows the same way. If there is none that way, it steps back.
+   */
+  private skipCollapsed(a: ReturnType<typeof keyToAction>): void {
+    const s = this.canvas
+    if (!s || !a || a.kind !== 'move' || a.extend) return
+    const hr = outlineOf(s, 'rows').hidden
+    const hc = outlineOf(s, 'cols').hidden
+    if (!hr.length && !hc.length) return
+    let { row, col } = this.sel.cursor
+    const step = (v: number, d: number, runs: typeof hr, n: number): number => {
+      if (!d || !runAt(runs, v)) return v
+      let i = v
+      while (i >= 0 && i < n && runAt(runs, i)) i += d
+      if (i < 0 || i >= n) { i = v; while (i >= 0 && i < n && runAt(runs, i)) i -= d }
+      return Math.max(0, Math.min(n - 1, i))
+    }
+    row = step(row, Math.sign(a.dr), hr, CANVAS_MAX_ROWS)
+    col = step(col, Math.sign(a.dc), hc, CANVAS_MAX_COLS)
+    if (row !== this.sel.cursor.row || col !== this.sel.cursor.col) {
+      this.sel.resize(Math.max(this.sel.rows, row + 1), Math.max(this.sel.cols, col + 1))
+      this.sel.moveTo(row, col)
+    }
+  }
+
+  /**
+   * Data ▸ Group / Ungroup over the selection (outline.ts) — Excel's
+   * Alt+Shift+→ / ←. Whole COLUMNS selected (by their letters) group columns;
+   * anything else groups its rows, which is Excel's default when it asks.
+   */
+  outlineCommand(kind: 'group' | 'ungroup'): boolean {
+    const s = this.canvas
+    if (!s || this.store.readOnly) return false
+    const b = this.sel.bounds()
+    const wholeCols = b.top === 0 && b.bottom >= this.sel.rows - 1 && !(b.left === 0 && b.right >= this.sel.cols - 1)
+    const axis: Axis = wholeCols ? 'cols' : 'rows'
+    const [a, z] = axis === 'rows' ? [b.top, b.bottom] : [b.left, b.right]
+    const r = kind === 'group' ? planGroup(s, axis, a, z) : planUngroup(s, axis, a, z)
+    if (r.refusal === 'too-deep') this.onNotice?.([t('Groups can be nested at most seven levels deep.')])
+    else if (r.refusal === 'not-grouped') this.onNotice?.([t('There is no group here to ungroup.')])
+    if (!r.patch) return false
+    this.store.commit(r.patch)
+    return true
+  }
+
+  /** A click on the outline bar: a +/− button or a level button. */
+  private outlineAct(a: BarAct): void {
+    const s = this.canvas
+    if (!s || this.store.readOnly) return
+    const p = a.kind === 'toggle' ? planToggle(s, a.axis, a.group) : planShowLevel(s, a.axis, a.level)
+    if (p) this.store.commit(p)
   }
 
   private cellEl(row: number, ci: number): HTMLElement | null {
@@ -2739,11 +2807,19 @@ export class Grid {
   } {
     const at: number[] = []
     const hs: number[] = []
+    // GROUPED-AND-COLLAPSED rows (outline.ts) are height 0. A hidden row is
+    // one more override — the hidden RUNS are few, and a run's rows are pushed
+    // one by one only up to the extent, which is the window plus a frontier.
+    const hid = outlineOf(s, 'rows').hidden
+    for (const [a, b] of hid) {
+      for (let i = a; i <= b && i < n; i++) { at.push(i); hs.push(0) }
+    }
     for (const k in s.rows ?? {}) {
       const i = Number(k) - 1
       const h = Number(s.rows![k])
       if (!Number.isInteger(i) || i < 0 || i >= n) continue
       if (!Number.isFinite(h) || h <= 0 || h === ROW_H) continue
+      if (hid.length && runAt(hid, i)) continue
       at.push(i)
       hs.push(h)
     }
@@ -2786,6 +2862,7 @@ export class Grid {
 
   /** One column's stored width, or the default. */
   private canvasColW(s: CanvasSheet, c: number): number {
+    if (runAt(outlineOf(s, 'cols').hidden, c)) return 0 // collapsed (outline.ts)
     const v = s.cols?.[colToLetters(c)]
     return typeof v === 'number' && Number.isFinite(v) && v >= MIN_COL_W ? v : CANVAS_COL_W
   }
@@ -2830,6 +2907,7 @@ export class Grid {
 
   private paintCanvas(s: CanvasSheet, hadFocus = false): void {
     this.host.classList.add('dg-canvas')
+    this.olBar.inset(s)
     const ext = this.canvasExtent(s, this.sel.cursor)
     this.sel.resize(ext.rows, ext.cols)
     const rs = this.rowSizes(s, ext.rows)
@@ -2869,10 +2947,12 @@ export class Grid {
     const body: string[] = []
     for (let i = r0; i < r1; i++) {
       const h = rs.height(i)
+      if (h <= 0) continue // collapsed into a group: absent, as Excel's hidden rows are
       const hst = h === ROW_H ? '' : `;height:${h}px`
       const rowSel = i >= box.top && i <= box.bottom
       const cells: string[] = []
       for (let c = c0; c < c1; c++) {
+        if (lefts[c + 1] === lefts[c]) continue // a collapsed column
         const key = canvasKey(i, c)
         const cell = s.cells[key]
         const v = this.cvValueAt(i, c)
@@ -2944,6 +3024,10 @@ export class Grid {
     else this.gridEl.removeAttribute('aria-readonly')
     this.paintNote()
     this.wireCanvas(s, rs)
+    this.olBar.paint(s, {
+      rowTop: rs.top, rowH: rs.height, lefts, headH: this.head.offsetHeight || ROW_H,
+      gutterW: GUTTER_W, r0, r1, c0, c1,
+    }, this.store.readOnly)
     this.restoreFocus(hadFocus)
     this.onPaint?.()
   }
@@ -2957,6 +3041,7 @@ export class Grid {
     const pad = padLeft > 0 ? `<div class="dg-cell dg-pad" style="width:${padLeft}px"></div>` : ''
     let out = `<div class="dg-cell dg-corner" role="columnheader" aria-colindex="1" tabindex="-1" data-all="1" title="${esc(t('Select every cell in the sheet'))}"></div>${pad}`
     for (let c = c0; c < c1; c++) {
+      if (lefts[c + 1] === lefts[c]) continue // a collapsed column
       const on = this.colLit(c) ? ' dg-h-on' : ''
       // NO `aria-sort`: a spreadsheet's columns are not sortable, and `none`
       // would say they are but are not sorted, which is a different claim.

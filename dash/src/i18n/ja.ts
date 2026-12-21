@@ -7,6 +7,19 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Row outline": "行のアウトライン",
+  "Column outline": "列のアウトライン",
+  "Show outline level {n}": "アウトライン レベル {n} を表示",
+  "Expand group": "グループを展開",
+  "Collapse group": "グループを折りたたむ",
+  "Groups can be nested at most seven levels deep.": "グループは最大 7 レベルまで入れ子にできます。",
+  "There is no group here to ungroup.": "ここにはグループ解除できるグループがありません。",
+  "Group": "グループ化",
+  "Ungroup": "グループ解除",
+  "Group the selected rows or columns (Alt+Shift+→)": "選択した行または列をグループ化 (Alt+Shift+→)",
+  "Ungroup the selected rows or columns (Alt+Shift+←)": "選択した行または列のグループを解除 (Alt+Shift+←)",
+  "Grouping rows and columns is for spreadsheets — a dataset’s rows sort, so group them with a pivot instead.": "行と列のグループ化はスプレッドシート用です — データセットの行は並べ替えられるため、ピボットでグループ化してください。",
+  "Grouping rows and columns is for spreadsheets, and this sheet is not one.": "行と列のグループ化はスプレッドシート用で、このシートはスプレッドシートではありません。",
   "(Blanks)": "（空白）",
   "(Select all)": "（すべて選択）",
   "(blank)": "(空白)",

@@ -7,6 +7,19 @@
 import type { Catalog } from '../i18n.ts'
 
 export const fr: Catalog = {
+  "Row outline": "Plan des lignes",
+  "Column outline": "Plan des colonnes",
+  "Show outline level {n}": "Afficher le niveau de plan {n}",
+  "Expand group": "Développer le groupe",
+  "Collapse group": "Réduire le groupe",
+  "Groups can be nested at most seven levels deep.": "Les groupes peuvent être imbriqués sur sept niveaux au plus.",
+  "There is no group here to ungroup.": "Il n’y a ici aucun groupe à dissocier.",
+  "Group": "Grouper",
+  "Ungroup": "Dissocier",
+  "Group the selected rows or columns (Alt+Shift+→)": "Grouper les lignes ou colonnes sélectionnées (Alt+Maj+→)",
+  "Ungroup the selected rows or columns (Alt+Shift+←)": "Dissocier les lignes ou colonnes sélectionnées (Alt+Maj+←)",
+  "Grouping rows and columns is for spreadsheets — a dataset’s rows sort, so group them with a pivot instead.": "Grouper des lignes et des colonnes est réservé aux feuilles de calcul — les lignes d’un jeu de données se trient, groupez-les plutôt avec un tableau croisé.",
+  "Grouping rows and columns is for spreadsheets, and this sheet is not one.": "Grouper des lignes et des colonnes est réservé aux feuilles de calcul, et cette feuille n’en est pas une.",
   "(Blanks)": "(Vides)",
   "(Select all)": "(Tout sélectionner)",
   "(blank)": "(vide)",

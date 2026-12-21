@@ -7,6 +7,19 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "Row outline": "行分级显示",
+  "Column outline": "列分级显示",
+  "Show outline level {n}": "显示分级 {n}",
+  "Expand group": "展开组",
+  "Collapse group": "折叠组",
+  "Groups can be nested at most seven levels deep.": "组最多只能嵌套七级。",
+  "There is no group here to ungroup.": "这里没有可取消组合的组。",
+  "Group": "组合",
+  "Ungroup": "取消组合",
+  "Group the selected rows or columns (Alt+Shift+→)": "组合所选的行或列 (Alt+Shift+→)",
+  "Ungroup the selected rows or columns (Alt+Shift+←)": "取消组合所选的行或列 (Alt+Shift+←)",
+  "Grouping rows and columns is for spreadsheets — a dataset’s rows sort, so group them with a pivot instead.": "组合行和列仅适用于电子表格 — 数据集的行会排序，请改用数据透视表来分组。",
+  "Grouping rows and columns is for spreadsheets, and this sheet is not one.": "组合行和列仅适用于电子表格，而此工作表不是电子表格。",
   "(Blanks)": "（空白）",
   "(Select all)": "（全选）",
   "(blank)": "（空白）",

@@ -20,6 +20,19 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "Row outline": "Estrutura de linhas",
+  "Column outline": "Estrutura de colunas",
+  "Show outline level {n}": "Mostrar nível de estrutura {n}",
+  "Expand group": "Expandir grupo",
+  "Collapse group": "Recolher grupo",
+  "Groups can be nested at most seven levels deep.": "Os grupos podem ser aninhados em no máximo sete níveis.",
+  "There is no group here to ungroup.": "Não há nenhum grupo aqui para desagrupar.",
+  "Group": "Agrupar",
+  "Ungroup": "Desagrupar",
+  "Group the selected rows or columns (Alt+Shift+→)": "Agrupar as linhas ou colunas selecionadas (Alt+Shift+→)",
+  "Ungroup the selected rows or columns (Alt+Shift+←)": "Desagrupar as linhas ou colunas selecionadas (Alt+Shift+←)",
+  "Grouping rows and columns is for spreadsheets — a dataset’s rows sort, so group them with a pivot instead.": "Agrupar linhas e colunas é para planilhas — as linhas de um conjunto de dados são ordenadas, então agrupe-as com uma tabela dinâmica.",
+  "Grouping rows and columns is for spreadsheets, and this sheet is not one.": "Agrupar linhas e colunas é para planilhas, e esta folha não é uma.",
   "(Blanks)": "(Vazios)",
   "(Select all)": "(Selecionar tudo)",
   "(blank)": "(vazio)",

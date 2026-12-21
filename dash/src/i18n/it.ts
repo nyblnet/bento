@@ -7,6 +7,19 @@
 import type { Catalog } from '../i18n.ts'
 
 export const it: Catalog = {
+  "Row outline": "Struttura delle righe",
+  "Column outline": "Struttura delle colonne",
+  "Show outline level {n}": "Mostra livello di struttura {n}",
+  "Expand group": "Espandi gruppo",
+  "Collapse group": "Comprimi gruppo",
+  "Groups can be nested at most seven levels deep.": "I gruppi si possono annidare al massimo su sette livelli.",
+  "There is no group here to ungroup.": "Qui non c’è nessun gruppo da separare.",
+  "Group": "Raggruppa",
+  "Ungroup": "Separa",
+  "Group the selected rows or columns (Alt+Shift+→)": "Raggruppa le righe o le colonne selezionate (Alt+Maiusc+→)",
+  "Ungroup the selected rows or columns (Alt+Shift+←)": "Separa le righe o le colonne selezionate (Alt+Maiusc+←)",
+  "Grouping rows and columns is for spreadsheets — a dataset’s rows sort, so group them with a pivot instead.": "Raggruppare righe e colonne vale per i fogli di calcolo — le righe di un dataset si ordinano, quindi raggruppale con una tabella pivot.",
+  "Grouping rows and columns is for spreadsheets, and this sheet is not one.": "Raggruppare righe e colonne vale per i fogli di calcolo, e questo foglio non lo è.",
   "(Blanks)": "(Vuote)",
   "(Select all)": "(Seleziona tutto)",
   "(blank)": "(vuoto)",

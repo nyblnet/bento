@@ -160,6 +160,9 @@ const ICON = {
   print: SVG('<path d="M6 8V3.6h8V8"/><rect x="3.4" y="8" width="13.2" height="5.4" rx="1.2"/>' +
     '<path d="M6 11.6h8v4.8H6z"/>'),
   down: SVG('<path d="M6 8l4 4 4-4"/>'),
+  // Data ▸ Group / Ungroup: Excel's outline bracket, with a minus / a cross-out
+  group: SVG('<path d="M5 4h-1.6v12H5"/><path d="M8 7h8M8 10h8M8 13h8"/>'),
+  ungroup: SVG('<path d="M5 4h-1.6v12H5"/><path d="M8 7h8M8 13h8"/><path d="M13 9l3 3M16 9l-3 3"/>'),
 } as const
 
 /** A top-bar button: icon + collapsible label, the one shape the bar can shrink. */
@@ -423,6 +426,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // PAPER IS AN EXPORT, and it belongs with the other three — print.ts says
     // why that needed a page builder rather than a stylesheet.
     barBtn('print', ICON.print, t('Print…'), t('Print the view, or save it as a PDF (⌘P)')) +
+    `<div class="dx-menu-sep"></div>` +
+    barBtn('group', ICON.group, t('Group'), t('Group the selected rows or columns (Alt+Shift+→)')) +
+    barBtn('ungroup', ICON.ungroup, t('Ungroup'), t('Ungroup the selected rows or columns (Alt+Shift+←)')) +
     `</div></div>` +
     // Share mounts here (shareui.ts) — between the tools and Save, as in slides.
     `<span class="dx-share-slot"></span>` +
@@ -1938,6 +1944,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     },
   }
   app.querySelector('[data-act="print"]')!.addEventListener('click', () => openPrintDialog(printHost))
+  app.querySelector('[data-act="group"]')!.addEventListener('click', () => { grid.outlineCommand('group') })
+  app.querySelector('[data-act="ungroup"]')!.addEventListener('click', () => { grid.outlineCommand('ungroup') })
   // ⌘P, and the browser's own print with it: every route to a printer now
   // builds the real printout rather than a page of application chrome.
   installPrint(printHost)
