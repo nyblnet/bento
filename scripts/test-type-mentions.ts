@@ -20,7 +20,7 @@ import {
   MAX_NAMES,
 } from '../type/src/mentioncore.ts';
 import {
-  readThreadsRaw, writeThreads, newThread, addReply, setResolved, setAssignee, cleanAssignee,
+  readThreadsRaw, writeThreads, newThread, addReply, setResolved, setAssignee, cleanAssignee, assigneeName,
   ASSIGNEE_MAX, type CommentThread,
 } from '../type/src/comments.ts';
 import { emptyDoc, parseDoc, type TypeDoc } from '../type/src/model.ts';
@@ -108,22 +108,40 @@ H('assignee and unknown thread fields survive the file');
   ok(p.ok, 'parses');
   if (p.ok) {
     const t = (p.doc.comments as Record<string, CommentThread & { futureField?: unknown }>).c1;
-    ok(t.assignee === 'Bob Smith', 'assignee kept, cleaned to one line');
+    ok(t.assignee === 'Bob\nSmith', 'the stored assignee is kept exactly as found');
+    ok(assigneeName(t) === 'Bob Smith', 'and read as one clean line');
     ok(JSON.stringify(t.futureField) === '{"kept":[1,2]}', 'an unknown thread field rides through parseDoc');
     ok(p.repaired.length === 0, 'no repairs reported');
     // a comment edit reads raw and writes back: the unknown field must survive that too
     const list = readThreadsRaw(p.doc);
     writeThreads(p.doc, list.map(x => setResolved(x, true)));
     const again = (p.doc.comments as Record<string, CommentThread & { futureField?: unknown }>).c1;
-    ok(again.resolved === true && again.assignee === 'Bob Smith' && JSON.stringify(again.futureField) === '{"kept":[1,2]}',
+    ok(again.resolved === true && again.assignee === 'Bob\nSmith' && JSON.stringify(again.futureField) === '{"kept":[1,2]}',
       'a write-back keeps the assignee and the unknown field');
     ok((again.messages[0] as unknown as { futureMsgField?: string }).futureMsgField === 'x', 'an unknown message field rides through too');
     const re = parseDoc(JSON.stringify(p.doc));
-    ok(re.ok && (re.doc.comments as Record<string, CommentThread>).c1.assignee === 'Bob Smith', 'round trip');
+    ok(re.ok && (re.doc.comments as Record<string, CommentThread>).c1.assignee === 'Bob\nSmith', 'round trip');
   }
-  raw.comments.c1.assignee = { evil: true };
-  const bad = parseDoc(JSON.stringify(raw));
-  ok(bad.ok && !('assignee' in (bad.doc.comments as Record<string, CommentThread>).c1), 'a non-string assignee is dropped, not kept as an object');
+  // A FORWARD value — longer than this build cleans to, or a shape a newer
+  // build may use — must survive opening and re-saving byte for byte: a
+  // normalization at parse would rewrite another build's data, and a document
+  // whose bytes change just by opening it reads as "changed" to anyone
+  // comparing or signing it.
+  for (const fwd of ['x'.repeat(120), { name: 'Dana Lee', id: 'k1' }, ['a', 'b'], 42, 'tab\there']) {
+    const r2 = JSON.parse(JSON.stringify(raw));
+    r2.comments.c1.assignee = fwd;
+    const p1 = parseDoc(JSON.stringify(r2));
+    const kept = p1.ok ? (p1.doc.comments as Record<string, CommentThread>).c1.assignee : undefined;
+    ok(JSON.stringify(kept) === JSON.stringify(fwd), `a forward assignee ${JSON.stringify(fwd).slice(0, 30)} survives parse`);
+    if (p1.ok) {
+      writeThreads(p1.doc, readThreadsRaw(p1.doc).map(x => setResolved(x, true)));   // an unrelated comment edit
+      const p2 = parseDoc(JSON.stringify(p1.doc));
+      const back = p2.ok ? (p2.doc.comments as Record<string, CommentThread>).c1 : undefined;
+      ok(JSON.stringify(back?.assignee) === JSON.stringify(fwd), '…and an unrelated edit, write-back and re-parse, byte for byte');
+    }
+  }
+  ok(assigneeName({ assignee: { name: 'x' } }) === undefined && assigneeName({ assignee: 'x'.repeat(120) })!.length === ASSIGNEE_MAX,
+    'readers see a clean name or nobody')
 }
 
 H('filters');

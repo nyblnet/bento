@@ -20,7 +20,7 @@ import './mentions.css';
 import { registerReady, type FeatureContext } from './features.ts';
 import { t } from './i18n.ts';
 import {
-  commentHooks, refreshComments, mutateThread, select, setAssignee, knownAuthor,
+  commentHooks, refreshComments, mutateThread, select, setAssignee, assigneeName, knownAuthor,
   type CommentThread,
 } from './comments.ts';
 import {
@@ -109,11 +109,12 @@ commentHooks.text = (el, text) => {
 // ───────────────────────────────────────────────────── assignee on the cards
 
 commentHooks.decorate = (_ctx, th, card) => {
-  if (!th.assignee) return;
+  const who = assigneeName(th);
+  if (!who) return;
   const chip = document.createElement('div');
   const mine = me();
-  chip.className = 't-cmt-assignee' + (mine && sameName(th.assignee, mine) ? ' me' : '');
-  chip.textContent = t('Assigned to {name}', { name: th.assignee });
+  chip.className = 't-cmt-assignee' + (mine && sameName(who, mine) ? ' me' : '');
+  chip.textContent = t('Assigned to {name}', { name: who });
   card.prepend(chip);
 };
 
@@ -123,10 +124,11 @@ commentHooks.actions = (ctx, th, box) => {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 't-cmt-assignbtn';
-  btn.textContent = th.assignee ? t('Reassign…') : t('Assign…');
+  const assigned = !!assigneeName(th);
+  btn.textContent = assigned ? t('Reassign…') : t('Assign…');
   btn.addEventListener('click', e => { e.stopPropagation(); openAssign(ctx, th, btn); });
   row.append(btn);
-  if (th.assignee) {
+  if (assigned) {
     const un = document.createElement('button');
     un.type = 'button';
     un.className = 't-cmt-assignbtn';

@@ -216,10 +216,16 @@ export interface CommentThread {
    * Who is asked to act on this thread — Google Docs' "assign". A NAME, as
    * self-asserted as a message's `author`: Bento has no accounts, so "assigned
    * to Dana" means "assigned to whoever calls themselves Dana", and the UI says
-   * so. Absent = nobody. Cleaned on every read (`cleanAssignee`): one line, at
-   * most ASSIGNEE_MAX characters, no control characters.
+   * so. Absent = nobody.
+   *
+   * STORED AS FOUND, CLEANED WHERE USED. The model keeps whatever the file
+   * holds — a 120-character name, or a shape a newer build may give it
+   * ({name, id}?) — byte for byte, so opening and re-saving never rewrites
+   * it; every reader goes through `assigneeName()` (one line, at most
+   * ASSIGNEE_MAX characters, no control characters, or nobody). Only
+   * `setAssignee`, a person's deliberate act, writes a cleaned string.
    */
-  assignee?: string;
+  assignee?: unknown;
 }
 
 /** The longest assignee name kept; longer is cut, not refused. */
@@ -241,7 +247,10 @@ export function cleanAssignee(v: unknown): string | undefined {
 
 /** The thread fields this module reads by name; anything else on a stored
  *  thread is somebody else's (a newer build's) and is carried through as is. */
-const KNOWN_THREAD_KEYS = new Set(['id', 'block', 'from', 'to', 'quote', 'messages', 'resolved', 'orphan', 'assignee']);
+const KNOWN_THREAD_KEYS = new Set(['id', 'block', 'from', 'to', 'quote', 'messages', 'resolved', 'orphan']);
+
+/** A thread's assignee as a usable name, whatever shape the file stored. */
+export const assigneeName = (th: { assignee?: unknown }): string | undefined => cleanAssignee(th.assignee);
 
 /** Where a thread's anchor is, as bare offsets. */
 export interface Anchor { from: number; to: number }
@@ -302,9 +311,9 @@ export function readThreadsRaw(doc: TypeDoc): CommentThread[] {
     // this read and the write-back after it. Before 2026-12-21 every unknown
     // key was dropped here, so the first comment edit in an older build would
     // have erased whatever a newer one had added (an assignee, say).
+    // `assignee` itself rides through here too, UNCLEANED — see its comment.
     const extra: Record<string, unknown> = {};
     for (const [k, x] of Object.entries(v)) if (!KNOWN_THREAD_KEYS.has(k)) extra[k] = x;
-    const assignee = cleanAssignee(v.assignee);
     out.push({
       ...extra,
       id: typeof v.id === 'string' && v.id ? v.id : key,
@@ -314,7 +323,6 @@ export function readThreadsRaw(doc: TypeDoc): CommentThread[] {
       messages,
       ...(v.resolved === true ? { resolved: true as const } : {}),
       ...(v.orphan === true ? { orphan: true as const } : {}),
-      ...(assignee ? { assignee } : {}),
     });
   }
   return out;

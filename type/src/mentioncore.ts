@@ -20,7 +20,7 @@
 // names come from the document and from peers, and both are untrusted.
 
 import type { TypeDoc } from './model.ts';
-import { cleanAssignee, readThreadsRaw, type CommentThread } from './comments.ts';
+import { cleanAssignee, assigneeName, readThreadsRaw, type CommentThread } from './comments.ts';
 
 /** More names than this and the picker is not a picker any more. */
 export const MAX_NAMES = 200;
@@ -52,7 +52,7 @@ export function knownNames(doc: TypeDoc, extra: readonly unknown[] = []): string
   for (const x of extra) add(x);
   for (const th of readThreadsRaw(doc)) {
     for (const m of th.messages) add(m.author);
-    if (th.assignee) add(th.assignee);
+    add(assigneeName(th));
   }
   for (const b of doc.body) for (const m of b.marks ?? []) if (m.t === 'ins' || m.t === 'del') add(m.by);
   return [...seen.values()].sort((a, b) => a.localeCompare(b));
@@ -138,7 +138,7 @@ export function passes(th: CommentThread, f: CommentFilter, me: string): boolean
   switch (f) {
     case 'open': return !th.resolved;
     case 'resolved': return !!th.resolved;
-    case 'mine': return !!me && !!th.assignee && sameName(th.assignee, me);
+    case 'mine': { const a = assigneeName(th); return !!me && !!a && sameName(a, me); }
     case 'mentions': return !!me && th.messages.some(m => mentions(m.text, me));
     default: return true;
   }

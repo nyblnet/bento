@@ -137,7 +137,7 @@ export interface CommentThread {
   resolved?: boolean; orphan?: boolean;
   /** who is asked to act on this thread — a self-asserted NAME, like an author
    *  (see comments.ts `cleanAssignee`). Absent = nobody. Additive, 2026-12-21. */
-  assignee?: string;
+  assignee?: unknown;
 }
 
 export interface Block {
