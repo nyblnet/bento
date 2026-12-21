@@ -4,7 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
-  "Turn off Track changes to delete rows, columns or tables — a deletion there cannot be recorded as a change.": "要刪除列、欄或表格，請先關閉「追蹤修訂」——這類刪除無法記錄為修訂。",
+  "Turn off Track changes to insert or delete rows, columns or tables — a change to a table's shape cannot be recorded as a change.": "要插入或刪除列、欄或表格，請先關閉「追蹤修訂」——表格結構的變更無法記錄為修訂。",
   "A table can have at most {n} columns.": "表格最多可有 {n} 欄。",
   "Insert row above": "在上方插入列",
   "Insert row below": "在下方插入列",

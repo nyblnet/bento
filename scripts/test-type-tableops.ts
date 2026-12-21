@@ -190,19 +190,18 @@ console.log('\na ragged run is padded, never left claiming columns it cannot fil
   consistent(one, 'lone cell');
 }
 
-console.log('\ntracked documents: deletions refused, insertions allowed');
+console.log('\ntracked documents: every change of shape refused, the header toggle allowed');
 {
+  // an insert is refused too: an untracked empty row would survive Reject all
   const base = doc(para('p0'), ...table('T', 2, 2), para('p1'));
   base.track = true;
-  for (const op of ['delRow', 'delCol', 'delTable'] as TableOp[]) {
+  for (const op of ['rowAbove', 'rowBelow', 'colLeft', 'colRight', 'delRow', 'delCol', 'delTable'] as TableOp[]) {
     const d = clone(base);
     const r = run(d, 'T-0-0', op);
     ok(r === 'tracked' && JSON.stringify(d) === JSON.stringify(base), `${op}: refused, document untouched`);
   }
-  for (const op of ['rowBelow', 'colRight', 'toggleHead'] as TableOp[]) {
-    const d = clone(base);
-    ok(typeof run(d, 'T-0-0', op) === 'object', `${op}: allowed`);
-  }
+  const d = clone(base);
+  ok(typeof run(d, 'T-0-0', 'toggleHead') === 'object', 'toggleHead: allowed (no text, no shape)');
 }
 
 console.log('\nlimits and refusals');

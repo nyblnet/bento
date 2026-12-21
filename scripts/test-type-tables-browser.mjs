@@ -164,6 +164,15 @@ try {
   await p.waitForTimeout(300)
   ok((await bodyJson()) === tracked, 'tracking on: Delete table refused, body unchanged')
   ok(await p.evaluate(() => /Track changes/.test(document.body.innerText)), 'and a toast says why')
+  // a refused operation leaves NO undo step behind it (inserts are refused
+  // under tracking too: an untracked empty row would survive Reject all)
+  const depth = await p.evaluate(() => window.bento.store.undoDepth)
+  await p.mouse.click(c4.x, c4.y, { button: 'right' })
+  await focusTo('Insert row below')
+  await p.keyboard.press('Enter')
+  await p.waitForTimeout(300)
+  ok((await bodyJson()) === tracked, 'tracking on: Insert row below refused too, body unchanged')
+  ok(await p.evaluate(() => window.bento.store.undoDepth) === depth, 'a refused operation leaves the undo stack unchanged')
   await p.evaluate(() => { window.bento.store.commit(d => { delete d.track }) })
 
   console.log('\nplain text keeps the browser\'s menu; Alt keeps it in a cell')

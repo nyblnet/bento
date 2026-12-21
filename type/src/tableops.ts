@@ -28,11 +28,12 @@
 // deleted.
 //
 // TRACKED DOCUMENTS. track.ts records text, not structure: there is no tracked
-// "row deleted". A row deleted while tracking is on would take its text with it
-// and record nothing, which is the one thing a tracked document must never do.
-// So DELETIONS are refused while tracking ('tracked'); insertions are allowed —
-// an inserted row carries no text, and what is typed into it is tracked as
-// usual. The header toggle changes no text and is allowed too.
+// "row deleted" or "column inserted". A row deleted while tracking is on would
+// take its text with it and record nothing, and an inserted one would survive
+// Reject all as an empty row nobody can see was added — either way the
+// tracked document stops being a faithful record. So every change to a
+// table's SHAPE is refused while tracking ('tracked'), inserts and deletes
+// alike. The header toggle changes no text and no shape, and is allowed.
 
 import { uid, MAX_TABLE_COLS, type Block, type TypeDoc } from './model.ts';
 import { commentsOnEdit } from './comments.ts';
@@ -42,7 +43,8 @@ export type TableOp =
   | 'rowAbove' | 'rowBelow' | 'colLeft' | 'colRight'
   | 'delRow' | 'delCol' | 'delTable' | 'toggleHead';
 
-export const DELETING_OPS: ReadonlySet<TableOp> = new Set<TableOp>(['delRow', 'delCol', 'delTable']);
+/** The operations that change a table's shape — refused while tracking. */
+export const SHAPE_OPS: ReadonlySet<TableOp> = new Set<TableOp>(['rowAbove', 'rowBelow', 'colLeft', 'colRight', 'delRow', 'delCol', 'delTable']);
 
 /** Where a cell sits in its table. */
 export interface TableGrid {
@@ -97,7 +99,7 @@ export function applyTableOp(doc: TypeDoc, cellId: string, op: TableOp,
                              mint: () => string = () => uid()): OpResult | OpRefusal {
   const g = tableAt(doc.body, cellId);
   if (!g) return 'no-table';
-  if (DELETING_OPS.has(op) && tracking(doc)) return 'tracked';
+  if (SHAPE_OPS.has(op) && tracking(doc)) return 'tracked';
   if ((op === 'colLeft' || op === 'colRight') && g.cols >= MAX_TABLE_COLS) return 'too-wide';
 
   const byId = new Map(doc.body.slice(g.start, g.end).map(b => [b.id, b]));

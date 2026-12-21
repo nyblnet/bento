@@ -4,7 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
-  "Turn off Track changes to delete rows, columns or tables — a deletion there cannot be recorded as a change.": "Disattiva il rilevamento delle modifiche per eliminare righe, colonne o tabelle: questa eliminazione non può essere registrata come modifica.",
+  "Turn off Track changes to insert or delete rows, columns or tables — a change to a table's shape cannot be recorded as a change.": "Disattiva il rilevamento delle modifiche per inserire o eliminare righe, colonne o tabelle: una modifica alla struttura di una tabella non può essere registrata come modifica.",
   "A table can have at most {n} columns.": "Una tabella può avere al massimo {n} colonne.",
   "Insert row above": "Inserisci riga sopra",
   "Insert row below": "Inserisci riga sotto",

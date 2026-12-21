@@ -24,7 +24,7 @@
 import { registerReady, tools, type FeatureContext, type ToolSpec } from './features.ts';
 import { t } from './i18n.ts';
 import { tracking } from './track.ts';
-import { applyTableOp, tableAt, DELETING_OPS, type TableOp } from './tableops.ts';
+import { applyTableOp, tableAt, type TableOp } from './tableops.ts';
 import { MAX_TABLE_COLS, uid, type Block } from './model.ts';
 import type { MarkType } from './inline.ts';
 import './ctxmenu.css';
@@ -195,14 +195,14 @@ export function runTableOp(ctx: FeatureContext, cellId: string, op: TableOp): bo
   const doc = ctx.store.doc;
   const g = tableAt(doc.body, cellId);
   if (!g) return false;
-  // refusals are decided BEFORE the commit, so a refused edit leaves no empty
-  // undo step behind it
-  if (DELETING_OPS.has(op) && tracking(doc)) {
-    ctx.toast(t('Turn off Track changes to delete rows, columns or tables — a deletion there cannot be recorded as a change.'));
-    return false;
-  }
-  if ((op === 'colLeft' || op === 'colRight') && g.cols >= MAX_TABLE_COLS) {
-    ctx.toast(t('A table can have at most {n} columns.', { n: MAX_TABLE_COLS }));
+  // A DRY RUN on a copy first: a refused operation must leave no empty undo
+  // step behind it, so the commit happens only once the operation is known to
+  // apply — whatever the reason a refusal would have (tracking, the column
+  // limit, a cell that is no longer in a table).
+  const trial = applyTableOp(structuredClone(doc), cellId, op);
+  if (typeof trial !== 'object') {
+    if (trial === 'tracked') ctx.toast(t("Turn off Track changes to insert or delete rows, columns or tables — a change to a table's shape cannot be recorded as a change."));
+    else if (trial === 'too-wide') ctx.toast(t('A table can have at most {n} columns.', { n: MAX_TABLE_COLS }));
     return false;
   }
   // the header toggle changes no text, so the caret stays where it was

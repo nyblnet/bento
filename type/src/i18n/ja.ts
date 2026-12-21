@@ -4,7 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
-  "Turn off Track changes to delete rows, columns or tables — a deletion there cannot be recorded as a change.": "行・列・表を削除するには「変更履歴の記録」をオフにしてください。この削除は変更として記録できません。",
+  "Turn off Track changes to insert or delete rows, columns or tables — a change to a table's shape cannot be recorded as a change.": "行・列・表を挿入または削除するには「変更履歴の記録」をオフにしてください。表の形の変更は変更として記録できません。",
   "A table can have at most {n} columns.": "表の列は最大 {n} 列です。",
   "Insert row above": "上に行を挿入",
   "Insert row below": "下に行を挿入",
