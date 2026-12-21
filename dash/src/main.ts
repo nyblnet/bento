@@ -35,7 +35,7 @@ import { FileWriteBack } from './writeback.ts'
 import { mountAbout, openAbout, openSettings, rememberVersion, checkAtLaunch } from './about.ts'
 import { runSql, sqlRows } from './sql.ts'
 import { openSqlPanel } from './sqlpanel.ts'
-import { refuseDerivedWrites } from './derived.ts'
+import { refuseDerivedWrites, liveDoc, liveSheet } from './derived.ts'
 import { mountPanels, KIT, type Panels } from './panels.ts'
 import { installStory, closeStoryEditor } from './story.ts'
 import { Dashboard } from './dashboard.ts'
@@ -956,7 +956,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
 
   const chartSheet = (): TableSheet | null => {
     const s = store.doc.sheets.find((x) => x.id === chartSheetId)
-    return s && s.kind === 'table' ? s : null
+    return s && s.kind === 'table' ? liveSheet(store, s) : null
   }
 
   /**
@@ -1316,7 +1316,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   }
   const pivotSource = (spec: PivotSpec): TableSheet | null => {
     const s = store.doc.sheets.find((x) => x.id === spec.from)
-    return s && s.kind === 'table' ? s : null
+    return s && s.kind === 'table' ? liveSheet(store, s) : null
   }
   // `grid.computed` IS KEYED BY COLUMN ID AND BELONGS TO THE SHOWN SHEET — and
   // under a pivot the grid is hidden on whatever sheet it was last on, which is
@@ -1937,7 +1937,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   syncHistoryButtons()
   app.querySelector('[data-act="export"]')!.addEventListener('click', () => {
     const sheet = dataset('export')
-    if (sheet) exportCsv(store, sheet)
+    // a query result exports what the grid shows, not its creation-time values
+    if (sheet) exportCsv(store, liveSheet(store, sheet))
   })
   // PRINT. `shown` hands over the grid's computed columns for the sheet on
   // screen and nothing else — a formula column is derived, and recalculating it
@@ -1945,7 +1946,12 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // disagree. The dialog reads `store.order` itself, which is the view vector
   // the footer, the chart, Find and the status bar all read.
   const printHost = {
-    store,
+    // Print reads `store.doc` and `store.order`. A query result prints what the
+    // grid shows — its live rows, which are also the rows `order` indexes —
+    // not the values stored when it was made (derived.ts `liveDoc`).
+    store: new Proxy(store, {
+      get: (tgt, k) => k === 'doc' ? liveDoc(tgt.doc, tgt.revision) : Reflect.get(tgt, k, tgt),
+    }),
     shown: () => {
       const s = shownSheet()
       if (!s) return null
@@ -2539,7 +2545,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
      * is wrong the moment anybody edits a cell.
      */
     sql: (text: string, opts?: { rows?: number }) => {
-      const r = runSql(text, { doc: store.doc })
+      const r = runSql(text, { doc: liveDoc(store.doc, store.revision) })
       showFindings(findingsEl, r.issues.filter((i) => i.severity === 'fatal') as never)
       return {
         ok: r.ok,
@@ -3105,7 +3111,7 @@ async function saveXlsx(
     }])
     return
   }
-  const r = await exportXlsx(store.doc, {
+  const r = await exportXlsx(liveDoc(store.doc, store.revision), {
     at: new Date(),
     computed: shown ? { [shown.id]: shown.computed } : {},
   })

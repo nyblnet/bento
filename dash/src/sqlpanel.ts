@@ -27,7 +27,7 @@ import { openDialog } from './dialog.ts'
 import { runSql, tablesOf, type SqlIssue, type SqlResult } from './sql.ts'
 import { values } from './steps.ts'
 import { completeAt, locate, quoteName, type Completion } from './sqlassist.ts'
-import { createTablePatch, isDerived, sqlOf } from './derived.ts'
+import { createTablePatch, isDerived, liveDoc, sqlOf, updateTablePatches } from './derived.ts'
 import { mintSheetName } from './tabs.ts'
 import { formatValue, TYPE_LABEL } from './format.ts'
 import { t } from './i18n.ts'
@@ -163,7 +163,9 @@ export function openSqlPanel(host: SqlPanelHost): void {
   const run = (): void => {
     clearTimeout(timer)
     const text = ta.value
-    last = runSql(text, { doc: store.doc })
+    // over the LIVE workbook, so a query over another query result previews
+    // what that result shows now (derived.ts `liveDoc`)
+    last = runSql(text, { doc: liveDoc(store.doc, store.revision) })
     drawResult(text, last)
   }
 
@@ -251,41 +253,53 @@ export function openSqlPanel(host: SqlPanelHost): void {
   }
 
   // --- making the sheet ----------------------------------------------------------
+  const refuse = (reason: string): void => {
+    errors.textContent = ''
+    const box = document.createElement('div')
+    box.className = 'dx-sql-issue fatal'
+    box.textContent = reason === 'self-reference'
+      ? t('A query result cannot read from itself. Choose another sheet after FROM.')
+      : reason === 'multi-frame'
+        ? t('A query with WITH or a UNION of sub-queries can be previewed, but cannot become a live table yet.')
+        : reason === 'duplicate-columns'
+          ? t('Two result columns share a name. Give one an alias with AS.')
+          : reason === 'unsafe-name'
+            ? t('A result column name cannot contain quotes, angle brackets, ampersands or backslashes. Rename it with AS.')
+            : t('The query returns no columns.')
+    errors.append(box)
+  }
+
   const create = (): void => {
     const text = ta.value
     const doc = store.doc
-    let id: string
-    let name: string
-    let at: number | undefined
     if (editing && doc.sheets.some((s) => s.id === editing.id)) {
-      id = editing.id
-      name = editing.name
-    } else {
-      let n = 0
-      do { id = `sql-${Date.now().toString(36)}${n ? `-${n}` : ''}`; n++ } while (doc.sheets.some((s) => s.id === id))
-      name = mintSheetName(doc, t('Query result'))
-    }
-    const outcome = createTablePatch(doc, text, { id, name, at })
-    if (!outcome.ok) {
-      if (outcome.reason === 'compile') { run(); return }
-      errors.textContent = ''
-      const box = document.createElement('div')
-      box.className = 'dx-sql-issue fatal'
-      box.textContent = outcome.reason === 'multi-frame'
-        ? t('A query with WITH or a UNION of sub-queries can be previewed, but cannot become a live table yet.')
-        : outcome.reason === 'duplicate-columns'
-          ? t('Two result columns share a name. Give one an alias with AS.')
-          : outcome.reason === 'unsafe-name'
-            ? t('A result column name cannot contain quotes, angle brackets, ampersands or backslashes. Rename it with AS.')
-            : t('The query returns no columns.')
-      errors.append(box)
+      // IN PLACE, as patches the collaboration engine has ops for — never a
+      // whole-sheet replacement, which a peer's snapshot merge does not take
+      // (derived.ts `updateTablePatches`). One commit, one undo.
+      const up = updateTablePatches(doc, editing.id, text)
+      if (!up.ok) {
+        if (up.reason === 'compile') run()
+        else refuse(up.reason)
+        return
+      }
+      store.commit(up.patches)
+      d.close()
+      host.open(editing.id)
       return
     }
-    if (!editing) {
-      // right after the sheet it reads from, where a reader looks for it
-      const src = doc.sheets.findIndex((s) => s.id === outcome.sheet.from)
-      if (src >= 0) (outcome.patch as { at?: number }).at = src + 1
+    let id: string
+    let n = 0
+    do { id = `sql-${Date.now().toString(36)}${n ? `-${n}` : ''}`; n++ } while (doc.sheets.some((s) => s.id === id))
+    const name = mintSheetName(doc, t('Query result'))
+    const outcome = createTablePatch(doc, text, { id, name })
+    if (!outcome.ok) {
+      if (outcome.reason === 'compile') run()
+      else refuse(outcome.reason)
+      return
     }
+    // right after the sheet it reads from, where a reader looks for it
+    const src = doc.sheets.findIndex((s) => s.id === outcome.sheet.from)
+    if (src >= 0) (outcome.patch as { at?: number }).at = src + 1
     store.commit(outcome.patch)
     d.close()
     host.open(id)

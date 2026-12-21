@@ -23,6 +23,15 @@
 //      is dropped at the store; a width or a rename is not; the source is not.
 //   6. ADDITIVE: the derived sheet round-trips parseDoc with `from`, `steps`
 //      and `sql` intact.
+//   7. EVERY READER SEES IT LIVE (`liveDoc`): SQL over a query result — the
+//      panel's preview, window.bento.sql, a result made FROM a result — reads
+//      the recomputed rows, not the values stored at creation, so the grid and
+//      an export of the same sheet cannot disagree.
+//   8. UPDATE TABLE (`updateTablePatches`) is ops the collaboration engine
+//      syncs — no whole-sheet `setSheet` — so two replicas CONVERGE on the new
+//      query, steps, columns and rows, by ops and by snapshot merge, with a
+//      concurrent source edit; one undo takes it back; it is not refused as a
+//      hand edit; a query FROM itself is refused.
 
 import { registerHooks } from 'node:module'
 
@@ -34,8 +43,10 @@ registerHooks({
 })
 
 const { completeAt, locate, quoteName, referencedTables } = await import('../dash/src/sqlassist.ts')
-const { createTablePatch, liveResult, liveSheet, refuseDerivedWrites, isDerived, sqlOf } = await import('../dash/src/derived.ts')
-const { compileSql, tablesOf } = await import('../dash/src/sql.ts')
+const { createTablePatch, liveResult, liveSheet, liveDoc, updateTablePatches, refuseDerivedWrites, isDerived, sqlOf } = await import('../dash/src/derived.ts')
+const { compileSql, tablesOf, runSql, sqlRows } = await import('../dash/src/sql.ts')
+const { DashSync, committable } = await import('../dash/src/sync/crdt.ts')
+const { applyPatch } = await import('../dash/src/store.ts')
 const { starterDoc } = await import('../dash/src/starter.ts')
 const { Store, readCell } = await import('../dash/src/store.ts')
 const { parseDoc } = await import('../dash/src/model.ts')
@@ -231,6 +242,176 @@ const north = (s: TableSheet): unknown => {
   ok(s && s.from === 'sheet-pipeline' && sqlOf(s) === QUERY && eq(s.steps, out.sheet.steps), 'parseDoc keeps from, steps and sql')
   ok(s && north(s) === 50750, 'and the last known values')
   ok(back.ok && tablesOf(back.doc).some((x) => x.name === 'Query result'), 'and the result is a table a later query can read FROM')
+}
+
+// --- 7. every reader sees it live ------------------------------------------------------------------
+{
+  const doc = starterDoc()
+  const store = new Store(doc)
+  const out = createTablePatch(doc, QUERY, { id: 'sql-1', name: 'Totals', at: 1 })
+  if (!out.ok) throw new Error('setup')
+  store.commit(out.patch)
+  store.commit({ op: 'setCells', sheet: 'sheet-pipeline', col: 'value', rids: [1], v: [1_000_000] })
+  const want = north(liveSheet(store, doc.sheets[1] as TableSheet)) as number
+  ok(want > 1_000_000, `(the grid's view of North moved: ${want})`)
+  const sqlNorth = (d: typeof doc): unknown => {
+    const r = runSql("SELECT Total FROM Totals WHERE Region = 'North'", { doc: d })
+    return r.frame ? (sqlRows(r.frame, 1)[0] as Record<string, unknown> | undefined)?.Total : undefined
+  }
+  ok(sqlNorth(doc) === 50750, '(the stored document still holds the creation-time value — that is the bug liveDoc answers)')
+  const live = liveDoc(doc, store.revision)
+  ok(sqlNorth(live) === want, `SQL over the live workbook reads the recomputed value (${sqlNorth(live)} = ${want})`)
+  ok(live.sheets[0] === doc.sheets[0] && live !== doc, 'liveDoc is a view: non-derived sheets are the same objects, the document is not touched')
+  ok(north(doc.sheets[1] as TableSheet) === 50750, 'and nothing is written back into the stored sheet')
+  ok(liveDoc(doc, store.revision) === live, 'memoised per revision')
+  const plain = starterDoc()
+  ok(liveDoc(plain, 0) === plain, 'identity for a workbook with no query results')
+  const chained = createTablePatch(doc, 'SELECT Region, Total FROM Totals', { id: 'sql-2', name: 'Again' })
+  ok(chained.ok && north(chained.sheet) === want, 'a result made FROM a result stores the LIVE values as its last known ones')
+}
+
+// --- 8. update table ------------------------------------------------------------------------------------
+const UPDATE = 'SELECT Region, COUNT(*) AS Deals FROM Pipeline GROUP BY Region'
+const stable = (v: unknown): string => {
+  if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`
+  if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>
+    return `{${Object.keys(o).sort().filter((k) => o[k] !== undefined).map((k) => `${JSON.stringify(k)}:${stable(o[k])}`).join(',')}}`
+  }
+  return JSON.stringify(v)
+}
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
+/** a document holding Pipeline and a derived Totals, as two replicas would both have adopted it */
+const withTotals = () => {
+  const doc = starterDoc()
+  const out = createTablePatch(doc, QUERY, { id: 'sqd', name: 'Totals', at: 1 })
+  if (!out.ok) throw new Error('setup')
+  doc.sheets.splice(1, 0, out.sheet)
+  return doc
+}
+const BASE = withTotals()
+class Replica {
+  // the SAME file on both sides — one docId, one starting state
+  doc = clone(BASE)
+  state: InstanceType<typeof DashSync>
+  log: unknown[] = []
+  constructor(actor: string) { this.state = new DashSync(actor); this.state.adopt(this.doc) }
+  /** the editor's commit path, as scripts/test-dash-sync.ts drives it */
+  commit(patches: import('../dash/src/store.ts').Patch[]) {
+    const list = patches.filter((p) => committable(this.doc, p))
+    const ops = this.state.local(this.doc, list)
+    for (const p of list) applyPatch(this.doc, p)
+    this.state.settle(this.doc)
+    this.log.push(...ops)
+    return { ops, kept: list.length, unsynced: this.state.unsynced }
+  }
+}
+const deals = (s: TableSheet): unknown => {
+  const n = s.rids.reduce((a, [, c]) => a + c, 0)
+  for (let i = 0; i < n; i++) if (readCell(s.data.region, i) === 'North') return readCell(s.data.Deals, i)
+  return undefined
+}
+{
+  // the patch list, on its own
+  const doc = withTotals()
+  const up = updateTablePatches(doc, 'sqd', UPDATE)
+  ok(up.ok, 'Update table compiles to patches')
+  if (up.ok) {
+    const ops = up.patches.map((p) => p.op)
+    ok(!ops.includes('setSheet'), `no whole-sheet setSheet in an update (${ops.join(', ')})`)
+    ok(ops[0] === 'setSheetProps', 'the pipeline is re-pointed through setSheetProps')
+    const store = new Store(doc)
+    let said = 0
+    store.beforePatch(refuseDerivedWrites(store, () => { said++ }))
+    const before = stable(doc.sheets)
+    store.commit(up.patches)
+    const s = doc.sheets[1] as TableSheet
+    ok(said === 0, 'the update is not refused as a hand edit into the result')
+    ok(sqlOf(s) === UPDATE && s.from === 'sheet-pipeline' && s.steps[0]?.op === 'group' && JSON.stringify(s.steps).includes('count'), 'the sheet carries the new query and steps')
+    ok(eq(s.columns.map((c) => c.id), ['region', 'Deals']), `its columns are the new projection (${JSON.stringify(s.columns.map((c) => c.id))})`)
+    const lv = liveResult(doc, s, -1)
+    ok(lv.live && typeof deals(lv.sheet) === 'number', 'and it recomputes live under the new query')
+    ok(eq(deals(s), deals(lv.sheet)), 'its stored last known values are the new result')
+    ok(isDerived(s) && Object.keys(s.data).sort().join() === 'Deals,region', 'no stale column data left behind')
+    store.undo()
+    ok(stable(doc.sheets) === before && said === 0, 'ONE undo restores the old query, steps, columns and values — byte-identical, and is not refused')
+    store.commit({ op: 'setCells', sheet: 'sqd', col: 'Total', rids: [1], v: [5] })
+    ok(said === 1, 'a hand edit into the result is still refused afterwards')
+  }
+  const plainDoc = withTotals()
+  let threw = false
+  try { applyPatch(plainDoc, { op: 'setSheetProps', sheet: 'sheet-pipeline', props: { steps: [] } } as never) } catch { threw = true }
+  ok(threw, 'setSheetProps still refuses `steps` on a sheet that is not a query result')
+  threw = false
+  try { applyPatch(plainDoc, { op: 'setSheetProps', sheet: 'sqd', props: { steps: [], from: '' } } as never) } catch { threw = true }
+  ok(threw, '…and on one being un-derived in the same patch')
+  const self = updateTablePatches(withTotals(), 'sqd', 'SELECT * FROM Totals')
+  ok(!self.ok && self.reason === 'self-reference', 'a query result reading FROM itself is refused')
+  const notDerived = updateTablePatches(withTotals(), 'sheet-pipeline', UPDATE)
+  ok(!notDerived.ok && notDerived.reason === 'not-derived', 'a plain dataset cannot be updated as a query result')
+  const grow = withTotals()
+  const g = updateTablePatches(grow, 'sqd', 'SELECT Region, Value FROM Pipeline')
+  if (g.ok) { const st = new Store(grow); st.commit(g.patches) }
+  const gs = grow.sheets[1] as TableSheet
+  ok(g.ok && gs.rids.reduce((a, [, c]) => a + c, 0) === (grow.sheets[0] as TableSheet).rids.reduce((a, [, c]) => a + c, 0) && liveResult(grow, gs, -1).live,
+    'an update that GROWS the row count keeps the sheet well-formed and live')
+}
+{
+  // two replicas, by ops
+  const A = new Replica('A'), B = new Replica('B')
+  const up = updateTablePatches(A.doc, 'sqd', UPDATE)
+  if (!up.ok) throw new Error('setup')
+  const r = A.commit(up.patches)
+  ok(r.kept === up.patches.length && r.ops.length > 0 && !r.unsynced, `Update table is expressed as ops (${r.ops.length}), with no snapshot fallback`)
+  B.state.apply(B.doc, r.ops as never)
+  B.state.settle(B.doc)
+  const sa = A.doc.sheets[1] as TableSheet, sb = B.doc.sheets[1] as TableSheet
+  ok(sqlOf(sb) === UPDATE && stable(sb.steps) === stable(sa.steps), 'the peer has the new query and steps')
+  ok(eq(sb.columns.map((c) => c.id), sa.columns.map((c) => c.id)), `the peer has the same columns (${JSON.stringify(sb.columns.map((c) => c.id))})`)
+  ok(stable(A.doc) === stable(B.doc), 'the two workbooks are identical')
+  const lb = liveResult(B.doc, sb, -1)
+  ok(lb.live && eq(deals(lb.sheet), deals(liveResult(A.doc, sa, -1).sheet)), 'and the peer recomputes it live, with the same answer')
+}
+{
+  // concurrently: A updates the query while B edits a source cell
+  const A = new Replica('A'), B = new Replica('B')
+  const up = updateTablePatches(A.doc, 'sqd', UPDATE)
+  if (!up.ok) throw new Error('setup')
+  const ra = A.commit(up.patches)
+  const rb = B.commit([{ op: 'setCells', sheet: 'sheet-pipeline', col: 'region', rids: [1], v: ['West'] }])
+  A.state.apply(A.doc, rb.ops as never); A.state.settle(A.doc)
+  B.state.apply(B.doc, ra.ops as never); B.state.settle(B.doc)
+  ok(stable(A.doc) === stable(B.doc), 'concurrent update + source edit: the replicas converge')
+  const la = liveResult(A.doc, A.doc.sheets[1] as TableSheet, -1)
+  const lbb = liveResult(B.doc, B.doc.sheets[1] as TableSheet, -1)
+  ok(la.live && lbb.live && stable(la.sheet.data) === stable(lbb.sheet.data), 'and both show the same live result, West included')
+}
+{
+  // Create table reaches a peer too: a NEW sheet ships as a snapshot, and a
+  // snapshot merge adds a sheet the peer lacks
+  const A = new Replica('A'), B = new Replica('B')
+  const mk = createTablePatch(A.doc, UPDATE, { id: 'sqn', name: 'Deals' })
+  if (!mk.ok) throw new Error('setup')
+  const r = A.commit([mk.patch])
+  ok(r.unsynced, '(a new sheet is shipped as a state snapshot)')
+  B.state.mergeSnapshot(B.doc, clone(A.doc), clone(A.state.toJSON()))
+  const sb = B.doc.sheets.find((x) => x.id === 'sqn') as TableSheet | undefined
+  ok(sb && sqlOf(sb) === UPDATE && liveResult(B.doc, sb, -1).live, 'Create table reaches the peer, live')
+}
+{
+  // by snapshot merge (an offline fork coming back), both directions
+  const A = new Replica('A'), B = new Replica('B')
+  const up = updateTablePatches(A.doc, 'sqd', UPDATE)
+  if (!up.ok) throw new Error('setup')
+  A.commit(up.patches)
+  const aDoc = clone(A.doc), aState = clone(A.state.toJSON())
+  const bDoc = clone(B.doc), bState = clone(B.state.toJSON())
+  B.state.mergeSnapshot(B.doc, aDoc, aState)
+  A.state.mergeSnapshot(A.doc, bDoc, bState)
+  const sb = B.doc.sheets[1] as TableSheet
+  ok(sqlOf(sb) === UPDATE && eq(sb.columns.map((c) => c.id), ['region', 'Deals']), `snapshot merge carries the update (${JSON.stringify(sb.columns.map((c) => c.id))})`)
+  ok(stable(A.doc) === stable(B.doc), 'and the merged workbooks are identical')
+  ok(liveResult(B.doc, sb, -1).live, 'and the peer’s copy recomputes live (no derived-lost-column)')
 }
 
 console.log(`\ndash sql panel: ${checks - failures}/${checks} checks passed`)

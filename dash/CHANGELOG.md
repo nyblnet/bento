@@ -26,7 +26,11 @@ The version that came out of watching somebody use 0.2.0.
   in Pipeline and the total on the query sheet follows. It is one step to
   undo, the query is saved in the file, reopening the panel on that sheet
   loads the query and offers Update table, and typing into the result is
-  refused with a note to edit the source instead. Older builds open such a
+  refused with a note to edit the source instead. Everything that reads the
+  result sees the live answer, not the one it was created with: a query
+  over it, CSV and Excel export, print, a chart or a pivot of it all agree
+  with the grid. Update table reaches collaborators like any other edit,
+  and a query result cannot read from itself. Older builds open such a
   file and show the result as it was when last saved.
 - **Pivot tables have a field editor, and open like any sheet.** Click a
   pivot's tab and it shows where the grid was, with its fields in the

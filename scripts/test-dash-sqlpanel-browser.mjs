@@ -26,7 +26,11 @@
 //    9. The query text is document content: a sheet name carrying markup
 //       arrives in the completion list and the preview as TEXT, nothing runs.
 //   10. Reopening the panel on the derived sheet loads its query and offers
-//       Update table, which replaces the pipeline in place (same sheet id).
+//       Update table, which replaces the pipeline in place (same sheet id) —
+//       and the sheet afterwards recomputes live under the NEW query.
+//   11. EVERY READER SEES THE LIVE RESULT, not the values stored when it was
+//       made: after a source edit, SQL over the result (window.bento.sql and
+//       the panel's own preview) and the CSV export of it agree with the grid.
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 import { pathToFileURL } from 'node:url'
 
@@ -212,6 +216,39 @@ await section('read-only', async () => {
   ok(/query result/.test(toastText), '8. and says why')
 })
 
+await section('readers', async () => {
+  // the source has been edited twice since the result was created (section 7)
+  const north = await northTruth(page)
+  const stored = await page.evaluate((id) => {
+    const s = window.bento.doc.sheets.find((x) => x.id === id)
+    const i = s.data.region.v.indexOf('North')
+    return s.data.Total.v[i]
+  }, made.id)
+  ok(stored !== north, `(the stored last known value ${stored} differs from the live ${north} — so these rows can tell them apart)`)
+  const viaApi = await page.evaluate(() => {
+    const name = window.bento.doc.sheets.find((x) => typeof x.from === 'string' && x.sql).name
+    return window.bento.sql(`SELECT Total FROM [${name}] WHERE Region = 'North'`).rows[0]?.Total
+  })
+  ok(viaApi === north, `11. window.bento.sql over the result reads the live North ${north} (${viaApi})`)
+  const name = await page.evaluate(() => window.bento.doc.sheets.find((x) => typeof x.from === 'string' && x.sql).name)
+  await openPanel(page)
+  await page.fill('.dx-sql-input', `SELECT Region, Total FROM [${name}]`)
+  await page.keyboard.press(`${MOD}+Enter`)
+  await page.waitForTimeout(80)
+  const body = await page.$$eval('.dx-sql-preview tbody tr', (trs) => trs.map((tr) => [...tr.children].map((td) => td.textContent)))
+  ok(body.some((r) => r[0] === 'North' && r[1].replace(/[^\d]/g, '') === String(north)), `11. the panel's preview over the result reads it live (${JSON.stringify(body)})`)
+  await click(page, '.dx-sql button:has-text("Close")')
+  await page.waitForTimeout(80)
+  const [dl] = await Promise.all([
+    page.waitForEvent('download'),
+    page.evaluate(() => document.querySelector('[data-act="export"]').click()),
+  ])
+  const fs = await import('node:fs')
+  const csv = fs.readFileSync(await dl.path(), 'utf8')
+  const line = csv.split(/\r?\n/).find((l) => l.startsWith('North,'))
+  ok(line === `North,${north}`, `11. the CSV export of the result is the live table (${JSON.stringify(line)})`)
+})
+
 await section('update', async () => {
   await openPanel(page)
   ok(await page.inputValue('.dx-sql-input') === QUERY, '10. reopened on the derived sheet, the panel loads its query')
@@ -223,6 +260,30 @@ await section('update', async () => {
   await page.waitForTimeout(120)
   const d = await derived(page)
   ok(d && d.id === made.id && JSON.stringify(d.cols) === '["Region","Deals"]', `10. the same sheet now holds the new pipeline (${JSON.stringify(d?.cols)})`)
+  let rows = await gridRows(page)
+  const deals = () => page.evaluate(() => window.bento.sql("SELECT COUNT(*) AS n FROM Pipeline WHERE Region = 'North'").rows[0]?.n)
+  const n0 = await deals()
+  ok(rows.some((r) => r[0] === 'North' && r[1] === String(n0)), `10. the grid draws the new query's answer, North = ${n0} deals (${JSON.stringify(rows)})`)
+  // live under the NEW pipeline: move a South deal to North in the source
+  await page.evaluate(() => {
+    const s = window.bento.doc.sheets[0]
+    const i = s.data.region.enc === 'dict'
+      ? s.data.region.idx.findIndex((x) => s.data.region.dict[x] === 'South')
+      : s.data.region.v.indexOf('South')
+    let rid = 0, k = i
+    for (const [start, count] of s.rids) { if (k < count) { rid = start + k; break } k -= count }
+    window.bento.commit({ op: 'setCells', sheet: s.id, col: 'region', rids: [rid], v: ['North'] })
+  })
+  await page.waitForTimeout(100)
+  const n1 = await deals()
+  rows = await gridRows(page)
+  ok(n1 === n0 + 1 && rows.some((r) => r[0] === 'North' && r[1] === String(n1)), `10. and recomputes live under it: North = ${n1} after a source edit`)
+  await page.evaluate(() => window.bento.undo())
+  await page.waitForTimeout(80)
+  await page.evaluate(() => window.bento.undo())
+  await page.waitForTimeout(80)
+  const back = await derived(page)
+  ok(back && back.id === made.id && back.sql === QUERY && JSON.stringify(back.cols) === '["Region","Total"]', `10. one undo (after the source edit's) restores the previous query and columns (${JSON.stringify(back?.cols)})`)
 })
 
 await section('untrusted', async () => {

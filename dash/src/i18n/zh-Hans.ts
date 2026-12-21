@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "A query result cannot read from itself. Choose another sheet after FROM.": "查询结果不能读取自身。请在 FROM 后选择其他工作表。",
   "A result column name cannot contain quotes, angle brackets, ampersands or backslashes. Rename it with AS.": "结果列名不能包含引号、尖括号、& 符号或反斜杠。请用 AS 重命名。",
   "This sheet is a query result and recomputes from its source. Edit the source, or change the query with Data ▸ SQL query…": "此工作表是查询结果，会根据其来源重新计算。请编辑来源，或通过 数据 ▸ SQL 查询… 修改查询。",
   "SQL query…": "SQL 查询…",

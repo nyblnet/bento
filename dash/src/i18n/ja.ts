@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "A query result cannot read from itself. Choose another sheet after FROM.": "クエリ結果は自分自身を読み取れません。FROM の後に別のシートを指定してください。",
   "A result column name cannot contain quotes, angle brackets, ampersands or backslashes. Rename it with AS.": "結果の列名には引用符、山かっこ、アンパサンド、バックスラッシュを使えません。AS で名前を変えてください。",
   "This sheet is a query result and recomputes from its source. Edit the source, or change the query with Data ▸ SQL query…": "このシートはクエリの結果で、元のデータから再計算されます。元のデータを編集するか、データ ▸ SQL クエリ… でクエリを変更してください。",
   "SQL query…": "SQL クエリ…",

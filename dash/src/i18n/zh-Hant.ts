@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "A query result cannot read from itself. Choose another sheet after FROM.": "查詢結果不能讀取自身。請在 FROM 後選擇其他工作表。",
   "A result column name cannot contain quotes, angle brackets, ampersands or backslashes. Rename it with AS.": "結果欄名不能包含引號、角括號、& 符號或反斜線。請用 AS 重新命名。",
   "This sheet is a query result and recomputes from its source. Edit the source, or change the query with Data ▸ SQL query…": "此工作表是查詢結果，會根據其來源重新計算。請編輯來源，或透過 資料 ▸ SQL 查詢… 修改查詢。",
   "SQL query…": "SQL 查詢…",

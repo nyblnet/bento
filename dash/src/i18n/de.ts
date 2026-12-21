@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
+  "A query result cannot read from itself. Choose another sheet after FROM.": "Ein Abfrageergebnis kann nicht aus sich selbst lesen. Wählen Sie nach FROM ein anderes Blatt.",
   "A result column name cannot contain quotes, angle brackets, ampersands or backslashes. Rename it with AS.": "Ein Ergebnisspaltenname darf keine Anführungszeichen, spitzen Klammern, kaufmännischen Und-Zeichen oder Backslashes enthalten. Benennen Sie ihn mit AS um.",
   "This sheet is a query result and recomputes from its source. Edit the source, or change the query with Data ▸ SQL query…": "Dieses Blatt ist ein Abfrageergebnis und wird aus seiner Quelle neu berechnet. Bearbeiten Sie die Quelle oder ändern Sie die Abfrage unter Daten ▸ SQL-Abfrage…",
   "SQL query…": "SQL-Abfrage…",

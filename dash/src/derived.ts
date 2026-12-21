@@ -12,8 +12,12 @@
 //     An older build, an exporter that reads the document directly, or this
 //     build when the pipeline cannot run (a source deleted, an op a newer build
 //     wrote) shows those — never zeros, never blanks (model.ts, `unknown-op`).
-//   · WHAT IS ON SCREEN IS RECOMPUTED. `liveSheet` re-runs `steps` over the
-//     source as it is NOW and hands the grid a sheet-shaped answer. Nothing is
+//   · WHAT ANY READER SEES IS RECOMPUTED. `liveSheet` re-runs `steps` over the
+//     source as it is NOW and hands back a sheet-shaped answer; `liveDoc` does
+//     it for the whole workbook. The grid, SQL (the panel and
+//     window.bento.sql), CSV and .xlsx export, print, the chart and a pivot's
+//     source all read through one of them — a reader that did not would show
+//     different numbers from the grid for the same sheet. Nothing is
 //     written back: a re-derivation is not an edit, it has no author, and
 //     writing it would put one replica's recompute on every other replica's
 //     undo stack and wire. Every replica derives the same rows from the same
@@ -35,7 +39,8 @@
 // untrusted: it is only ever put in a textarea's `value` and re-compiled.
 
 import { isSafeId, type Column, type DashDoc, type Sheet, type Step, type TableSheet } from './model.ts'
-import type { Patch } from './store.ts'
+import { readCell, type Patch } from './store.ts'
+import { deleteRowsAt, insertRowsAt } from './rowcol.ts'
 import { materialize, runSteps, type StepIssue } from './steps.ts'
 import { project, runSql, type SqlIssue } from './sql.ts'
 
@@ -134,16 +139,46 @@ export function liveResult(doc: DashDoc, sheet: TableSheet, rev = -1, depth = 0,
   return out
 }
 
+const ridsInOrder = (s: TableSheet): number[] => {
+  const out: number[] = []
+  for (const [start, count] of s.rids) for (let i = 0; i < count; i++) out.push(start + i)
+  return out
+}
+
 function stripFormula(c: Column): Column {
   if (!('formula' in c)) return c
   const { formula: _f, ...rest } = c as Column & { formula?: unknown }
   return rest as Column
 }
 
-/** The grid's entry point: the sheet to draw. Identity for anything not derived. */
+/** The sheet any reader should see: the recomputed one for a derived sheet,
+ *  identity for anything else. The grid draws through this; so do CSV export,
+ *  the chart and a pivot's source. */
 export function liveSheet(store: { doc: DashDoc; revision: number }, s: TableSheet): TableSheet {
   if (!isDerived(s)) return s
   return liveResult(store.doc, s, store.revision).sheet
+}
+
+const docMemo = new WeakMap<DashDoc, { rev: number; out: DashDoc }>()
+
+/**
+ * The workbook as a READER sees it: every derived sheet replaced by its live
+ * recompute, everything else the same object. For readers that walk the whole
+ * workbook (SQL over a query result, the .xlsx export, print) rather than one
+ * sheet — without it they read the last known values stored at creation and
+ * disagree with the grid about the same sheet.
+ *
+ * A shallow copy, never written to: it is a view, and the store's document
+ * stays the only thing edits land in. Identity when there is nothing derived.
+ */
+export function liveDoc(doc: DashDoc, rev = -1): DashDoc {
+  if (!(doc.sheets as Sheet[]).some(isDerived)) return doc
+  const hit = docMemo.get(doc)
+  if (hit && rev >= 0 && hit.rev === rev) return hit.out
+  const sheets = (doc.sheets as Sheet[]).map((s) => isDerived(s) ? liveResult(doc, s, rev).sheet : s)
+  const out = { ...doc, sheets } as DashDoc
+  if (rev >= 0) docMemo.set(doc, { rev, out })
+  return out
 }
 
 // --- making one -----------------------------------------------------------------
@@ -156,14 +191,18 @@ export type CreateOutcome =
  * The ONE patch that turns a query into a live derived sheet.
  *
  * `setSheet` inserts it whole and inverts to its removal, so Create table is a
- * single undo step and a single CRDT op. The sheet's `data` is the result as it
+ * single undo step. (The sync engine ships a NEW sheet as a state snapshot,
+ * and a snapshot merge adds a sheet the peer lacks — which is why creating
+ * goes this way and UPDATING does not: see `updateTablePatches`.) The sheet's `data` is the result as it
  * stands — last known values for any reader that cannot run the pipeline — and
  * `from` + `steps` are what keeps it live for every reader that can.
  */
 export function createTablePatch(
   doc: DashDoc, sql: string, meta: { id: string; name: string; at?: number },
 ): CreateOutcome {
-  const r = runSql(sql, { doc })
+  // over the LIVE workbook: a query FROM another query result reads what that
+  // result is now, not what it was when it was made
+  const r = runSql(sql, { doc: liveDoc(doc) })
   if (!r.ok || !r.frame || !r.compiled.main) {
     return { ok: false, reason: 'compile', issues: r.issues }
   }
@@ -185,6 +224,82 @@ export function createTablePatch(
   const sheet: TableSheet = { ...m, columns: m.columns.map(stripFormula), sql }
   const at = meta.at ?? doc.sheets.length
   return { ok: true, sheet, patch: { op: 'setSheet', id: meta.id, sheet, at } as Patch }
+}
+
+// --- changing one ------------------------------------------------------------------
+
+export type UpdateOutcome =
+  | { ok: true; patches: Patch[]; sheet: TableSheet }
+  | { ok: false; reason: Exclude<CreateOutcome, { ok: true }>['reason'] | 'self-reference' | 'not-derived'; issues: SqlIssue[] }
+
+/**
+ * Re-point an existing derived sheet at a new query — Update table — as
+ * patches the collaboration engine has ops for.
+ *
+ * NOT a whole-sheet `setSheet` over the old one. The CRDT has no op for
+ * replacing a sheet in place: it falls back to a state snapshot, and a
+ * snapshot merge never re-assigns a sheet the peer already holds — so the
+ * peer kept the OLD query and steps under a mixed column list, and its live
+ * recompute fell to "derived-lost-column". Every patch here is one the sync
+ * engine expresses as ops (sync/crdt.ts `localOne`):
+ *
+ *   1. setSheetProps — the pipeline: `from`, `steps`, `sql`
+ *   2. deleteRows / insertRows — the row count, keeping the rids that remain
+ *      (new rids are minted through rowcol, so they stay in this actor's block)
+ *   3. removeColumn for result columns the new query no longer produces
+ *   4. for kept columns, setColumn {type} when it changed, then setCells —
+ *      the reader's own width and display name on that column survive
+ *   5. addColumn, with values, for the new ones; then reorderColumns
+ *
+ * One `commit` of the list is one undo step. `refuseDerivedWrites` lets the
+ * row and column writes through BECAUSE the batch re-points the pipeline
+ * (step 1): they are the result of the new query, not a hand edit.
+ */
+export function updateTablePatches(doc: DashDoc, sheetId: string, sql: string): UpdateOutcome {
+  const cur = (doc.sheets as Sheet[]).find((s) => s.id === sheetId)
+  if (!isDerived(cur)) return { ok: false, reason: 'not-derived', issues: [] }
+  const made = createTablePatch(doc, sql, { id: cur.id, name: cur.name })
+  if (!made.ok) return made
+  const next = made.sheet
+  // a result that reads itself has no answer — refused before it becomes a cycle
+  if (next.from === cur.id) return { ok: false, reason: 'self-reference', issues: [] }
+  const id = cur.id
+  const patches: Patch[] = []
+  patches.push({
+    op: 'setSheetProps', sheet: id,
+    props: { from: next.from!, steps: next.steps, sql },
+  } as Patch)
+
+  // rows: keep the leading rids, trim or extend the tail
+  const n = next.rids.reduce((a, [, c]) => a + c, 0)
+  const had = cur.rids.reduce((a, [, c]) => a + c, 0)
+  let rids = ridsInOrder(cur).slice(0, Math.min(n, had))
+  if (had > n) patches.push(...deleteRowsAt(cur, n, had - n))
+  if (n > had) {
+    const ins = insertRowsAt(cur, had, n - had)
+    patches.push(...ins)
+    for (const p of ins) if (p.op === 'insertRows') rids = rids.concat(p.rids)
+  }
+
+  const nextIds = next.columns.map((c) => c.id)
+  for (const c of cur.columns) {
+    if (!nextIds.includes(c.id)) patches.push({ op: 'removeColumn', sheet: id, col: c.id })
+  }
+  for (const c of next.columns) {
+    const old = cur.columns.find((x) => x.id === c.id)
+    const d = next.data[c.id]!
+    const vals = Array.from({ length: n }, (_, i) => readCell(d, i))
+    if (old) {
+      if (old.type !== c.type) patches.push({ op: 'setColumn', sheet: id, col: c.id, patch: { type: c.type } })
+      if (n) patches.push({ op: 'setCells', sheet: id, col: c.id, rids: rids.slice(), v: vals })
+    } else {
+      patches.push({ op: 'addColumn', sheet: id, column: c, data: { enc: 'raw', v: vals as Array<number | string | boolean | null> } })
+    }
+  }
+  const after = cur.columns.map((c) => c.id).filter((x) => nextIds.includes(x))
+  for (const x of nextIds) if (!after.includes(x)) after.push(x)
+  if (after.join('\u0000') !== nextIds.join('\u0000')) patches.push({ op: 'reorderColumns', sheet: id, order: nextIds })
+  return { ok: true, patches, sheet: next }
 }
 
 // --- refusing edits to the result --------------------------------------------------
@@ -214,7 +329,19 @@ export function refuseDerivedWrites(
   store: { doc: DashDoc }, say: () => void,
 ): (patches: Patch[]) => Patch[] | void {
   return (patches) => {
-    const keep = patches.filter((p) => !writesDerived(store.doc, p))
+    // A batch that re-points a derived sheet's pipeline (Update table, or the
+    // undo of one) rewrites that sheet's rows and columns as the new query's
+    // result — those writes ARE the recompute, not a hand edit into it.
+    const repointed = new Set<string>()
+    for (const p of patches) {
+      const q = p as { op: string; sheet?: unknown; props?: Record<string, unknown> }
+      if (q.op === 'setSheetProps' && typeof q.sheet === 'string' && q.props && 'steps' in q.props) repointed.add(q.sheet)
+    }
+    const keep = patches.filter((p) => {
+      const sh = (p as { sheet?: unknown }).sheet
+      if (typeof sh === 'string' && repointed.has(sh)) return true
+      return !writesDerived(store.doc, p)
+    })
     if (keep.length === patches.length) return undefined
     say()
     return keep
