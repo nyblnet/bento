@@ -595,6 +595,9 @@ export class Editor {
     // empty sidebar below it — the place this exists for — refused the drop
     // (scripts/test-spaces-views-browser.mjs).
     this.sidebar.addEventListener('dragover', (e) => {
+      // not over an archived row: the drop below stands down on every row, so
+      // accepting the drag there promised a move that never happened
+      if ((e.target as HTMLElement).closest('.sp-treelink')) return
       if (e.dataTransfer?.types.includes('text/bento-page')) e.preventDefault()
     })
     this.sidebar.addEventListener('drop', (e) => {
