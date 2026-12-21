@@ -499,7 +499,8 @@ export class Canvas {
     node.setAttribute('aria-label', `${it.text?.trim() || t('(no text)')}, ${t(kindOf(it.kind).name)}`)
   }
 
-  private paper(): string {
+  /** The colour the page is drawn on. */
+  paper(): string {
     const bg = this.page.bg
     return bg && /^#[0-9a-fA-F]{3,8}$/.test(bg) ? bg : PAPER
   }
@@ -1700,12 +1701,20 @@ export class Canvas {
     this.store.select(made)
   }
 
-  /** The page (or the selection) as a standalone SVG document. */
-  exportSvg(selectionOnly = false): string {
+  /** What an export of the selection draws (a frame with what is in it), or
+   *  undefined for the whole page. */
+  exportIds(selectionOnly = false): Set<string> | undefined {
     const ids = selectionOnly && this.store.selection.size ? this.withMembers(this.store.selection) : undefined
     if (ids) for (const id of this.store.selection) ids.add(id)
+    return ids
+  }
+
+  /** The page (or the selection) as a standalone SVG document. `bg` is what
+   *  is behind it: the page's own colour unless asked for another, or null
+   *  for nothing. */
+  exportSvg(selectionOnly = false, bg: string | null = this.page.bg ?? null): string {
     return pageSvg(this.page, (e) => this.routeOf(e), this.measure, {
-      ids, bg: this.page.bg ?? null, title: `${this.store.doc.title} · ${this.page.name}`,
+      ids: this.exportIds(selectionOnly), bg, title: `${this.store.doc.title} · ${this.page.name}`,
     }).svg
   }
 

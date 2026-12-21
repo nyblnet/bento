@@ -1,0 +1,45 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   bento/draw — the Export as PNG dialog (exportimage.ts). The suite's tokens
+   from styles.css; nothing here is in a saved drawing. Every rule is scoped
+   to .d-xp, so none reaches a control elsewhere that shares a class name
+   (test-draw-embed.ts holds it to that). */
+
+.d-xp { gap: 12px; }
+.d-xp-preview {
+  display: flex; align-items: center; justify-content: center;
+  height: 200px; padding: 8px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--field); overflow: hidden;
+}
+/* a transparent picture shows the usual checks behind it */
+.d-xp-preview.clear {
+  background-color: #fff;
+  background-image: conic-gradient(#d9dde3 25%, transparent 0 50%, #d9dde3 0 75%, transparent 0);
+  background-size: 16px 16px;
+}
+.d-xp-preview img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.d-xp-row { display: flex; align-items: center; gap: 12px; }
+.d-xp-label { min-width: 64px; color: var(--muted); }
+.d-xp-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--chrome-2); }
+.d-xp-seg button {
+  font: inherit; color: var(--ink); background: transparent; border: 0; border-radius: 6px;
+  min-width: 44px; min-height: 28px; padding: 4px 12px; cursor: pointer; font-variant-numeric: tabular-nums;
+}
+.d-xp-seg button[aria-pressed="true"] { background: var(--field); font-weight: 600; box-shadow: 0 1px 2px rgb(20 30 45 / 0.18); }
+.d-xp-seg button:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.d-xp-scope { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.d-xp-radio { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.d-xp-radio input { margin: 0; width: 16px; height: 16px; accent-color: var(--blue); flex: none; }
+.d-xp-radio:has(input:disabled) { color: var(--muted); cursor: default; }
+.d-xp-check { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; line-height: 1.45; }
+.d-xp-check input { margin: 2px 0 0; width: 16px; height: 16px; accent-color: var(--blue); flex: none; }
+.d-xp-check:has(input:disabled) { color: var(--muted); cursor: default; }
+.d-xp-check small { display: block; color: var(--muted); font-size: 12px; }
+.d-xp-size { font-variant-numeric: tabular-nums; min-height: 1.5em; }
+@media (max-width: 700px) {
+  .d-xp-preview { height: 150px; }
+  .d-xp-seg button { min-height: 44px; }
+  .d-xp-check, .d-xp-radio { min-height: 44px; align-items: center; }
+  .d-xp-radio input { width: 20px; height: 20px; }
+  .d-xp-check input { width: 20px; height: 20px; margin: 0; }
+}

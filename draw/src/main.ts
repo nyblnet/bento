@@ -41,6 +41,8 @@ import { ImportError, readDrawio, type Imported, type Lost } from './io/drawio.t
 import { wireCommands } from './menus.ts'
 import { appendKey, createMoreMenu, focusBack, type MoreItem } from './moremenu.ts'
 import { withKey } from './commands.ts'
+import { fileBase, imageExport, type PngOpts } from './exportimage.ts'
+import { looksSvg } from './io/embed.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -416,8 +418,12 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     { section: 'file', label: () => (isEncryptionActive() ? t('Change or remove password…') : t('Protect with a password…')), run: passwordDialog, off: ro },
     { section: 'file', label: () => t('Replace from JSON…'), run: replaceDialog, off: ro },
     { section: 'import', label: () => t('Import from draw.io…'), run: pickDrawio, off: ro, hint: () => t('Adds its pages to this drawing') },
+    { section: 'import', label: () => t('Add from a picture…'), run: () => images.pick(), off: ro, hint: () => t('A PNG or SVG exported from bento/draw') },
     { section: 'export', label: () => t('Export page as SVG'), run: () => exportSvg(false) },
     { section: 'export', label: () => t('Export selection as SVG'), run: () => exportSvg(true), off: () => !store.selection.size },
+    { section: 'export', label: () => t('Export PNG…'), run: () => images.dialog() },
+    { section: 'export', label: () => t('Copy as PNG'), run: () => void images.copyPng(), hint: () => (store.selection.size ? t('The selection') : t('The whole page')) },
+    { section: 'export', label: () => t('Copy as SVG'), run: () => void images.copySvg(), hint: () => (store.selection.size ? t('The selection') : t('The whole page')) },
     { section: 'export', label: () => t('Copy the page as text'), run: () => void copy(describe(store.doc), t('Copied as text')) },
     { section: 'export', label: () => t('Copy document JSON'), run: () => void copy(JSON.stringify(store.doc, null, 1), t('Copied document JSON')) },
     // only for a drawing that still has older rules: it keeps them until asked
@@ -494,6 +500,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     clearTimeout(toastTimer)
     toastTimer = setTimeout(() => { toastEl.hidden = true }, 2600)
   }
+  // pictures of the drawing, and the drawing back out of them
+  const images = imageExport({ store, canvas, toast, copyText: (text, said) => copy(text, said) })
 
   function note(msg: string, actions: Array<[string, () => void]>): void {
     const n = el('div', 'd-note')
@@ -801,8 +809,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   }
 
   function exportSvg(selectionOnly: boolean): void {
-    const base = (store.doc.title || 'drawing').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').trim().slice(0, 80) || 'drawing'
-    download(canvas.exportSvg(selectionOnly), `${base}.svg`, 'image/svg+xml')
+    download(images.svg(selectionOnly), `${fileBase(store.doc)}.svg`, 'image/svg+xml')
   }
 
   async function copy(text: string, said: string): Promise<void> {
@@ -865,7 +872,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     input.accept = '.drawio,.xml,.svg,.png'
     input.addEventListener('change', () => {
       const f = input.files?.[0]
-      if (f) void importDrawio(f)
+      // a picture bento/draw exported comes back as its shapes
+      if (f) void images.carries(f).then((ours) => { void (ours ? images.addPicture(f) : importDrawio(f)) })
     })
     input.click()
   }
@@ -1047,7 +1055,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   const commands = wireCommands({
     store, canvas,
     save: (picker) => void save(picker),
-    exportSvg, importDrawio: pickDrawio, newPage, renamePage: renameDialog,
+    exportSvg, exportPng: () => images.dialog(), importDrawio: pickDrawio, newPage, renamePage: renameDialog,
     toggleOutline: () => bOutline.click(),
     outlineOpen: () => !outline.hidden,
     toggleSnap: () => { canvas.snap = !canvas.snap; saveView() },
@@ -1065,7 +1073,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       const own = (): void => canvas.pasteText(canvas.lastCopied(), at)
       const read = navigator.clipboard?.readText?.()
       if (!read) { own(); return }
-      void read.then((text) => (text ? canvas.pasteText(text, at) : own()), own)
+      // an SVG exported from bento/draw comes back as its shapes (exportimage.ts)
+      void read.then((text) => (!text ? own() : looksSvg(text) ? images.addSvgText(text) : canvas.pasteText(text, at)), own)
     },
   })
   document.addEventListener('copy', (e) => {
@@ -1086,9 +1095,32 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   document.addEventListener('paste', (e) => {
     if (typing() || store.readOnly) return
     const text = e.clipboardData?.getData('text/plain') ?? ''
-    if (!text) return
+    const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type === 'image/png' || f.type === 'image/svg+xml')
+    if (!text && !file) return
     e.preventDefault()
-    canvas.pasteText(text)
+    // a picture with a drawing in it; else the text that came with it, as before
+    if (file) void images.carries(file).then((ours) => { if (ours) void images.addPicture(file); else if (text) pasteText(text); else void images.addPicture(file) })
+    else pasteText(text)
+  })
+  const pasteText = (text: string): void => { if (looksSvg(text)) images.addSvgText(text); else canvas.pasteText(text) }
+  // A file dropped on the window: a picture is added back as shapes, a
+  // draw.io file as pages. Never let the browser open it in place of the
+  // drawing, which would throw away unsaved work.
+  const dragsFiles = (e: DragEvent): boolean => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files')
+  addEventListener('dragover', (e) => { if (dragsFiles(e)) { e.preventDefault(); e.dataTransfer!.dropEffect = store.readOnly ? 'none' : 'copy' } })
+  addEventListener('drop', (e) => {
+    if (!dragsFiles(e)) return
+    e.preventDefault()
+    const f = e.dataTransfer?.files[0]
+    if (!f || store.readOnly) return
+    if (/\.(drawio|xml)$/i.test(f.name)) { void importDrawio(f); return }
+    void images.carries(f).then(async (ours) => {
+      // a draw.io picture names its format near its start; anything else that
+      // is not ours is said to have no drawing in it
+      const drawio = !ours && /mxfile|mxGraphModel/.test(new TextDecoder('latin1').decode(await f.slice(0, 65536).arrayBuffer()))
+      if (drawio) await importDrawio(f)
+      else await images.addPicture(f)
+    })
   })
   // Leaving with unsaved work should cost a prompt: a drawing that edits
   // itself has no server-side copy to fall back on.
@@ -1118,6 +1150,14 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     describe: () => describe(store.doc),
     /** the current page (or the selection) as a standalone SVG document */
     exportSvg: (selectionOnly = false) => canvas.exportSvg(selectionOnly),
+    /** the page (or the selection) as a PNG with the drawing in it: a Blob, or a data: URL with `as: 'dataURL'` */
+    exportPng: async (opts: PngOpts & { as?: 'blob' | 'dataURL' } = {}): Promise<Blob | string> => {
+      const { blob } = await images.png(opts)
+      if (opts.as !== 'dataURL') return blob
+      return await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(r.error); r.readAsDataURL(blob) })
+    },
+    /** add what an exported PNG or SVG carries to the open page, as one paste; null if nothing was added */
+    addPicture: (file: Blob) => images.addPicture(file),
     /** add a shape centred on a page point; returns its id */
     add: (kind: string, x: number, y: number, text?: string, extra: Record<string, unknown> = {}): string => {
       const s: Shape = { ...newShape(uid('s'), kind, x, y), ...extra }

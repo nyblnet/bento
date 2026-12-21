@@ -59,6 +59,21 @@ The first slice: one person, one file, diagrams and a whiteboard.
   canvas.
 - **Paste a list, get notes.** Pasted plain text becomes sticky notes, one
   per line. Copied items paste between drawings.
+- **PNG export, and pictures that open again as shapes.** Export PNG…
+  makes a picture of the whole page, or of the selection when "Selection
+  (n items)" is picked (it starts on the page each time), at 1×, 2× or 3×,
+  on the page's paper or transparent, drawn by the same code as the canvas. Copy as
+  PNG and Copy as SVG put the selection, or the page, on the clipboard. Each
+  picture can carry the items it shows: open it with "Add from a picture…",
+  drop it on the window or paste it, and they come back editable, with their
+  connectors attached, as one undo step. A picture without a drawing in it
+  is said to have none and changes nothing. Exported SVGs carry the drawing
+  too. A picture too large for the browser is made smaller, and says so. The
+  dialog remembers its choices in this browser, never in the file. A PNG or
+  SVG is named as a save names the drawing (Q3_plan.png beside
+  Q3_plan.bento.html). Dropping a
+  file on the window no longer opens it in place of the drawing. Scripts get
+  `bento.exportPng()` and `bento.addPicture()`.
 - **Scripting.** `window.bento` exposes the document, save, JSON in and out,
   `add`, `connect`, `describe` and `exportSvg`.
 - **Turn shapes.** Drag the handle above a shape, with Shift for steps of

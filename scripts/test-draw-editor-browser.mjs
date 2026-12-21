@@ -128,6 +128,19 @@
 //      Back), never in a text field. At 390 px a copy past the edge or under
 //      the bottom bar is panned into view, label and all, zoom kept; a tap
 //      on an arrow leaves the copy's label open.
+//   V. PICTURES. A PNG of the page or the selection is its bounds and padding
+//      times the scale, drawn on the paper or on nothing, and carries the
+//      drawing in an iTXt chunk before IEND. That picture, chosen from the
+//      menu, dropped or pasted (and Copy as SVG's text, pasted), adds its
+//      items back as one undo step, connectors glued among themselves. A
+//      picture with no drawing, or a cut one, is said so and changes nothing.
+//      The dialog's choices stay in the browser. A hostile drawing's picture
+//      and SVG make no element; a drawing too wide for a canvas is made
+//      smaller. A selection cleared while its picture is drawn does not
+//      change what the picture carries. The dialog exports the whole page
+//      unless "Selection (n items)" is picked, each time it opens; a PNG or
+//      SVG is named as a save names the file (Q3_plan_draft.png). Closed, the
+//      dialog gives the focus back to the canvas. No request.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -214,6 +227,14 @@
 //      hands the bare page's keys to the canvas; drop the touch mousedown guard in onUp. In quick.ts: drop
 //      the sibling stacking or the isFree check, or glue from the page
 //      direction (no sideFacingDir) -> S goes red.
+//   V. in exportimage.ts: skip pngWithScene in png(), draw the paper when
+//      asked for transparent, ignore `selectionOnly`, take the scene
+//      after the picture is drawn rather than before, start the dialog on the
+//      selection when there is one, name the file from the bare title, or
+//      drop the dialog's onClose focus; in main.ts: drop the
+//      drop or paste handling of picture files, or paste SVG text as notes
+//      -> V goes red. In io/embed.ts: write the JSON into <metadata> without
+//      esc() -> V goes red (and test-draw-embed.ts).
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -2960,6 +2981,321 @@ try {
       ok(coarse && rows > 3 && shown === 0, `with only a finger to point, no key hint is shown (${shown} shown, coarse ${coarse})`)
       await tctx.close()
     }
+  }
+
+  // ─────────────────────────────────────────────── V. pictures of the drawing
+  if (section('V. pictures of the drawing')) {
+    const { ctx, p, requests, errors } = await fresh()
+    const PAPER = [0xf7, 0xf8, 0xfa]
+    /** Decode a PNG (bytes as base64) in the page through an <img>: its size,
+     *  a corner pixel, and how much of it is not the paper. */
+    const look = (b64) => p.evaluate(async ([b64, paper]) => {
+      const img = new Image()
+      img.src = `data:image/png;base64,${b64}`
+      await img.decode()
+      const c = document.createElement('canvas')
+      c.width = img.naturalWidth
+      c.height = img.naturalHeight
+      const g = c.getContext('2d')
+      g.drawImage(img, 0, 0)
+      const px = g.getImageData(0, 0, c.width, c.height).data
+      let ink = 0
+      for (let i = 0; i < px.length; i += 4) {
+        if (px[i + 3] > 0 && Math.abs(px[i] - paper[0]) + Math.abs(px[i + 1] - paper[1]) + Math.abs(px[i + 2] - paper[2]) > 24) ink++
+      }
+      return { w: img.naturalWidth, h: img.naturalHeight, corner: [...px.slice(0, 4)], ink: ink / (px.length / 4) }
+    }, [b64, PAPER])
+    const asPng = async (opts) => Buffer.from((await p.evaluate(async (o) => (await window.bento.exportPng({ ...o, as: 'dataURL' })), opts)).split(',')[1], 'base64')
+    /** The size the SVG export says the page or the selection is, in page px. */
+    const svgBox = (only = false) => p.evaluate((only) => {
+      const m = /viewBox="[^ ]+ [^ ]+ ([^ ]+) ([^"]+)"/.exec(window.bento.exportSvg(only))
+      return { w: Number(m[1]), h: Number(m[2]) }
+    }, only)
+    const chunkOf = (buf) => {
+      // the iTXt chunk named bento/draw, found by walking the chunks
+      for (let at = 8; at + 12 <= buf.length;) {
+        const size = buf.readUInt32BE(at), type = buf.toString('latin1', at + 4, at + 8)
+        if (type === 'iTXt' && buf.toString('latin1', at + 8, at + 8 + 11) === 'bento/draw\0') return { at, size, last: buf.toString('latin1', at + 12 + size + 4, at + 12 + size + 8) }
+        at += 12 + size
+      }
+      return null
+    }
+    const state = () => p.evaluate(() => ({ shapes: JSON.parse(JSON.stringify(window.bento.store.page.shapes)), dirty: window.bento.store.dirty, rev: window.bento.store.revision }))
+    const choose = async (menu, name, mimeType, buffer) => {
+      await p.evaluate(() => window.bento.canvas.root.focus())
+      await p.getByRole('button', { name: 'More', exact: true }).click()
+      const [chooser] = await Promise.all([p.waitForEvent('filechooser'), p.locator('.bkm-item', { hasText: menu }).click()])
+      await chooser.setFiles({ name, mimeType, buffer })
+    }
+    const toastSays = (words) => p.waitForFunction((w) => { const n = document.querySelector('.d-toast'); return n && !n.hidden && n.textContent.includes(w) }, words, { timeout: 8000 }).then(() => true, () => false)
+    const toastGone = () => p.evaluate(() => { const n = document.querySelector('.d-toast'); if (n) n.hidden = true })
+
+    const api = await p.evaluate(() => typeof window.bento.exportPng === 'function' && typeof window.bento.addPicture === 'function')
+    ok(api, 'bento.exportPng and bento.addPicture are there for scripts')
+    const plainSvg = await p.evaluate(async () => {
+      const dt = new DataTransfer()
+      dt.setData('text/plain', '<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg"><rect width="9" height="9"/></svg>')
+      const n0 = window.bento.store.page.shapes.length
+      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+      await new Promise((r) => requestAnimationFrame(r))
+      return window.bento.store.page.shapes.length - n0
+    })
+    ok(plainSvg === 0 && await toastSays('no drawing in it'), `pasted SVG text with no drawing in it is said so, and makes no sticky notes (${plainSvg})`)
+
+    if (api) {
+      // the page, at 2x, on its paper
+      const s0 = await state()
+      const box = await svgBox()
+      const png2 = await asPng({ scale: 2, transparent: false })
+      const v2 = await look(png2.toString('base64'))
+      ok(v2.w === Math.round(box.w * 2) && v2.h === Math.round(box.h * 2), `a 2x PNG of the page is its bounds and padding times two (${v2.w} × ${v2.h} for ${box.w} × ${box.h})`)
+      ok(v2.ink > 0.04 && v2.corner[3] === 255 && near(v2.corner[0], PAPER[0], 2) && near(v2.corner[2], PAPER[2], 2), `it is drawn, on the page's paper (${(v2.ink * 100).toFixed(1)}% ink, corner ${v2.corner})`)
+      const ch = chunkOf(png2)
+      ok(!!ch && ch.last === 'IEND', `the drawing is in an iTXt chunk named bento/draw, just before IEND (${JSON.stringify(ch)})`)
+      const s1 = await state()
+      ok(s1.rev === s0.rev && s1.dirty === s0.dirty, 'exporting is not an edit')
+
+      // transparent and 1x
+      const png1 = await asPng({ scale: 1, transparent: true })
+      const v1 = await look(png1.toString('base64'))
+      ok(v1.w === Math.round(box.w) && v1.corner[3] === 0, `a transparent 1x PNG is the page's size with nothing at its corner (${v1.w} × ${v1.h}, corner alpha ${v1.corner[3]})`)
+
+      // brought back through the menu: one paste, glued among itself, one undo
+      const before = s1.shapes
+      await choose('Add from a picture…', 'Welcome.png', 'image/png', png2)
+      await p.waitForFunction((n) => window.bento.store.page.shapes.length > n, before.length, { timeout: 8000 }).catch(() => {})
+      await frames(p)
+      const back = (await state()).shapes
+      const fresh_ = back.filter((x) => !before.some((b) => b.id === x.id))
+      const ids = new Set(fresh_.map((x) => x.id))
+      const glued = (list, idset) => list.filter((x) => x.kind === 'edge' && idset.has(x.from.el) && idset.has(x.to.el)).length
+      const gluedBefore = glued(before, new Set(before.map((x) => x.id)))
+      ok(fresh_.length === before.length && back.length === before.length * 2, `the picture adds back as many items as it shows (${fresh_.length} of ${before.length})`)
+      ok(glued(fresh_, ids) === gluedBefore && gluedBefore > 0, `its connectors are glued among the new shapes as they were (${glued(fresh_, ids)} of ${gluedBefore})`)
+      const sameText = JSON.stringify(before.map((x) => x.text ?? '').sort()) === JSON.stringify(fresh_.map((x) => x.text ?? '').sort())
+      const sel = await p.evaluate(() => [...window.bento.store.selection].sort())
+      ok(sameText && JSON.stringify(sel) === JSON.stringify([...ids].sort()), 'with the same labels, and selected')
+      ok(await toastSays(`Added ${before.length} items`), 'the toast says how many came')
+      await p.evaluate(() => window.bento.canvas.root.focus())
+      await p.keyboard.press('ControlOrMeta+z')
+      await frames(p)
+      ok(JSON.stringify((await state()).shapes) === JSON.stringify(before), 'one undo takes all of it back')
+
+      // the draw.io menu takes a picture of ours too, as items, not pages
+      const pages0 = await p.evaluate(() => window.bento.doc.pages.length)
+      await toastGone()
+      await choose('Import from draw.io…', 'Welcome.png', 'image/png', png2)
+      const viaDrawio = await toastSays('Added')
+      ok(viaDrawio && (await state()).shapes.length === before.length * 2 && await p.evaluate(() => window.bento.doc.pages.length) === pages0,
+        'Import from draw.io… with one of our pictures adds its items to the page')
+      await p.evaluate(() => window.bento.store.undo())
+
+      // a PNG with nothing in it: said, nothing changed
+      const bare = await asPng({ scale: 1, embed: false })
+      ok(!chunkOf(bare), 'a picture made without the drawing carries no chunk')
+      await toastGone()
+      await choose('Add from a picture…', 'bare.png', 'image/png', bare)
+      ok(await toastSays('no drawing in it') && JSON.stringify((await state()).shapes) === JSON.stringify(before), 'a PNG without a drawing is said to have none, and nothing changes')
+      const cut = png2.subarray(0, ch.at + 30)
+      await toastGone()
+      await choose('Add from a picture…', 'cut.png', 'image/png', cut)
+      ok(await toastSays('damaged') && JSON.stringify((await state()).shapes) === JSON.stringify(before), 'a cut-off one is damaged, and nothing changes')
+
+      // the selection only: two shapes and the line between them
+      const pair = await p.evaluate(() => {
+        const sh = window.bento.store.page.shapes
+        const e = sh.find((x) => x.kind === 'edge' && x.from.el && x.to.el)
+        window.bento.select([e.from.el, e.to.el, e.id])
+        return [e.from.el, e.to.el, e.id]
+      })
+      await frames(p)
+      const sbox = await svgBox(true)
+      const ps = await asPng({ scale: 3, transparent: false, selectionOnly: true })
+      const vs = await look(ps.toString('base64'))
+      ok(vs.w === Math.round(sbox.w * 3) && vs.h === Math.round(sbox.h * 3) && vs.w < v2.w * 1.5, `a 3x PNG of the selection is the selection's size times three (${vs.w} × ${vs.h} for ${sbox.w} × ${sbox.h})`)
+      // the selection changes while the picture is being drawn: it still
+      // carries what it shows, not what is selected when it is done
+      const raced = await p.evaluate(async (pair) => {
+        const B = window.bento
+        B.select(pair)
+        const made = B.exportPng({ scale: 1, selectionOnly: true })
+        B.select([])
+        const got = await B.addPicture(await made)
+        if (got) B.store.undo()
+        B.select(pair)
+        return got
+      }, pair)
+      await frames(p)
+      ok(raced?.items === 3 && raced?.glued === 1, `a picture of the selection carries the selection even when it is cleared while the picture is drawn (${JSON.stringify(raced)})`)
+      // dropped on the window this time
+      const dropped = await p.evaluate(async (b64) => {
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+        const dt = new DataTransfer()
+        dt.items.add(new File([bytes], 'sel.png', { type: 'image/png' }))
+        const over = new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true })
+        document.querySelector('.d-stage').dispatchEvent(over)
+        const n0 = window.bento.store.page.shapes.length
+        document.querySelector('.d-stage').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }))
+        for (let i = 0; i < 80 && window.bento.store.page.shapes.length === n0; i++) await new Promise((r) => setTimeout(r, 50))
+        const made = window.bento.store.page.shapes.slice(n0)
+        const ids = new Set(made.map((x) => x.id))
+        return { over: over.defaultPrevented, n: made.length, glued: made.filter((x) => x.kind === 'edge' && ids.has(x.from.el) && ids.has(x.to.el)).length, url: location.href }
+      }, ps.toString('base64'))
+      ok(dropped.over && dropped.n === 3 && dropped.glued === 1 && dropped.url.endsWith('.html'),
+        `dropped on the window, the selection's picture adds its two shapes and the line glued between them, and the page stays (${JSON.stringify(dropped)})`)
+      await p.evaluate(() => window.bento.store.undo())
+
+      // pasted: an image file, then the SVG text Copy as SVG writes
+      const pasted = await p.evaluate(async (b64) => {
+        window.bento.canvas.root.focus()
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+        const dt = new DataTransfer()
+        dt.items.add(new File([bytes], 'image.png', { type: 'image/png' }))
+        const n0 = window.bento.store.page.shapes.length
+        document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+        for (let i = 0; i < 80 && window.bento.store.page.shapes.length === n0; i++) await new Promise((r) => setTimeout(r, 50))
+        const n = window.bento.store.page.shapes.length - n0
+        window.bento.store.undo()
+        return n
+      }, ps.toString('base64'))
+      ok(pasted === 3, `a pasted PNG file adds its items (${pasted})`)
+      const copied = await p.evaluate(async () => {
+        // the clipboard, as the page sees it: what was written is kept here
+        const got = []
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+          write: async (items) => { for (const it of items) for (const ty of it.types) got.push([ty, await (await it.getType(ty)).text().catch(() => '')]) },
+          writeText: async (s) => { got.push(['text', s]) },
+        } })
+        window.__clip = got
+        return true
+      })
+      await p.evaluate((ids) => window.bento.select(ids), pair)
+      await frames(p)
+      await p.getByRole('button', { name: 'More', exact: true }).click()
+      const hint = await p.locator('.bkm-item', { hasText: 'Copy as SVG' }).textContent()
+      await p.locator('.bkm-item', { hasText: 'Copy as SVG' }).click()
+      await p.waitForFunction(() => window.__clip.length > 0, null, { timeout: 5000 }).catch(() => {})
+      const svgText = await p.evaluate(() => (window.__clip.find(([ty]) => ty === 'text/plain' || ty === 'text') ?? [])[1] ?? '')
+      ok(copied && hint.includes('The selection') && svgText.startsWith('<svg') && svgText.includes('<metadata><bento:scene'), `Copy as SVG, offered for the selection, writes it as SVG text with the drawing inside (${svgText.length} chars)`)
+      const reSvg = await p.evaluate(async (svg) => {
+        const dt = new DataTransfer()
+        dt.setData('text/plain', svg)
+        const n0 = window.bento.store.page.shapes.length
+        document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+        await new Promise((r) => requestAnimationFrame(r))
+        const n = window.bento.store.page.shapes.length - n0
+        window.bento.store.undo()
+        return n
+      }, svgText)
+      ok(reSvg === 3, `pasting that SVG text adds the three items back (${reSvg})`)
+      await p.getByRole('button', { name: 'More', exact: true }).click()
+      await p.locator('.bkm-item', { hasText: 'Copy as PNG' }).click()
+      await p.waitForFunction(() => window.__clip.some(([ty]) => ty === 'image/png'), null, { timeout: 8000 }).catch(() => {})
+      ok(await p.evaluate(() => window.__clip.some(([ty]) => ty === 'image/png')) && await toastSays('Copied as PNG'), 'Copy as PNG writes an image/png to the clipboard')
+
+      // the dialog: the reader's choices, kept in the browser and not the file
+      await p.evaluate(() => window.bento.select([]))
+      await toastGone()
+      await p.getByRole('button', { name: 'More', exact: true }).click()
+      await p.locator('.bkm-item', { hasText: 'Export PNG…' }).click()
+      await p.locator('.bkd-card .d-xp-seg button', { hasText: '3×' }).click()
+      await p.locator('.bkd-card label', { hasText: 'Transparent background' }).click()
+      const said = await p.locator('.bkd-card .d-xp-size').textContent()
+      const selRadio = p.locator('.bkd-card .d-xp-radio', { hasText: 'Selection (0 items)' }).locator('input')
+      const only = (await selRadio.count()) === 1 && await selRadio.isDisabled()
+      const [download] = await Promise.all([p.waitForEvent('download'), p.locator('.bkd-card button', { hasText: /^Export$/ }).click()])
+      const file = readFileSync(await download.path())
+      const vd = await look(file.toString('base64'))
+      ok(download.suggestedFilename().endsWith('.png') && vd.w === Math.round(box.w * 3) && vd.corner[3] === 0 && said === `${vd.w} × ${vd.h} px` && only,
+        `Export PNG… with 3× and transparent saves ${download.suggestedFilename()} at ${vd.w} × ${vd.h}, as the dialog said (${said}); "Selection" cannot be picked with nothing selected`)
+      const kept = await p.evaluate(() => ({ ls: JSON.parse(localStorage.getItem('bento-draw-export') || 'null'), inDoc: JSON.stringify(window.bento.doc).includes('transparent') }))
+      ok(kept.ls?.scale === 3 && kept.ls?.transparent === true && !kept.inDoc, `the choice is kept in this browser, not in the drawing (${JSON.stringify(kept)})`)
+      await p.getByRole('button', { name: 'More', exact: true }).click()
+      await p.locator('.bkm-item', { hasText: 'Export PNG…' }).click()
+      const pressed = await p.locator('.bkd-card .d-xp-seg button[aria-pressed="true"]').textContent()
+      ok(pressed === '3×', `opened again, the dialog is on the last choice (${pressed})`)
+      await p.keyboard.press('Escape')
+
+      // what the dialog takes: the whole page unless the reader picks the
+      // selection, every time it opens, and named as the save names the file
+      const oldTitle = await p.evaluate((ids) => { window.bento.select(ids); const was = window.bento.store.doc.title; window.bento.store.doc.title = 'Q3 plan: draft'; return was }, pair)
+      await frames(p)
+      const exportDialog = async () => {
+        await p.getByRole('button', { name: 'More', exact: true }).click()
+        await p.locator('.bkm-item', { hasText: 'Export PNG…' }).click()
+        return p.evaluate(() => [...document.querySelectorAll('.bkd-card .d-xp-radio')].map((l) => ({ text: l.textContent, on: l.querySelector('input').checked, off: l.querySelector('input').disabled })))
+      }
+      const exported = async () => {
+        const [d] = await Promise.all([p.waitForEvent('download'), p.locator('.bkd-card button', { hasText: /^Export$/ }).click()])
+        return { name: d.suggestedFilename(), ...(await look(readFileSync(await d.path()).toString('base64'))) }
+      }
+      const nSel = await p.evaluate(() => window.bento.store.selection.size)
+      const selBox = await svgBox(true)
+      const radios = await exportDialog()
+      ok(radios.length === 2 && radios[0].text === 'Whole page' && radios[0].on && radios[1].text === `Selection (${nSel} items)` && !radios[1].on && !radios[1].off,
+        `with ${nSel} items selected, the dialog offers "Whole page" (picked) and "Selection (${nSel} items)" (${JSON.stringify(radios)})`)
+      const pg = await exported()
+      ok(pg.w === Math.round(box.w * 3) && pg.h === Math.round(box.h * 3) && pg.name === 'Q3_plan_draft.png',
+        `left as it opens, it exports the whole page, not the selection (${pg.w} × ${pg.h}; page ${Math.round(box.w * 3)}, selection ${Math.round(selBox.w * 3)}), as ${pg.name}, the name a save gives (Q3_plan_draft.bento.html)`)
+      await exportDialog()
+      // (an older dialog has no radios: then the rows below say so, red)
+      if (await p.locator('.bkd-card .d-xp-radio', { hasText: 'Selection' }).count()) await p.locator('.bkd-card .d-xp-radio', { hasText: 'Selection' }).click()
+      const sl = await exported()
+      ok(sl.w === Math.round(selBox.w * 3) && sl.w < Math.round(box.w * 3), `picking "Selection" exports only the selection (${sl.w} × ${sl.h})`)
+      const again = await exportDialog()
+      ok(again[0]?.on && !again[1]?.on, `opened again, it is back on the whole page: the pick is not remembered (${JSON.stringify(again.map((r) => r.on))})`)
+      await p.keyboard.press('Escape')
+      await frames(p)
+      const refocused = await p.evaluate(() => document.activeElement === window.bento.canvas.root)
+      ok(refocused, `the dialog, dismissed, gives the focus back to the canvas (${await p.evaluate(() => document.activeElement?.tagName)})`)
+      await p.getByRole('button', { name: 'More', exact: true }).click()
+      const [svgDl] = await Promise.all([p.waitForEvent('download'), p.locator('.bkm-item', { hasText: 'Export page as SVG' }).click()])
+      ok(svgDl.suggestedFilename() === 'Q3_plan_draft.svg', `Export page as SVG names the file by the same rule (${svgDl.suggestedFilename()})`)
+      await p.evaluate((was) => { window.bento.select([]); window.bento.store.doc.title = was }, oldTitle)
+
+      // a hostile drawing: its picture carries its labels as text, and only text
+      const HOST = 'x]]></metadata><script>window.__pwned=1</script></bento:scene><img src=https://example.test/a.png onerror="window.__pwned=2">'
+      await p.evaluate((HOST) => window.bento.loadDoc(JSON.stringify({ format: 'bento/draw', version: 1, router: 2, title: HOST, pages: [{ id: 'p', name: HOST, shapes: [
+        { id: 'h1', kind: 'process', x: 0, y: 0, w: 200, h: 90, text: HOST, fill: 'url(https://example.test/f)' },
+        { id: 'h2', kind: 'rect', x: 400, y: 0, w: 200, h: 90, text: 'two' },
+        { id: 'he', kind: 'edge', from: { el: 'h1' }, to: { el: 'h2' }, text: HOST },
+      ] }] })), HOST)
+      await frames(p)
+      const els0 = await p.evaluate(() => document.querySelectorAll('script, img, metadata, iframe, object').length)
+      const hostile = await p.evaluate(async () => {
+        const svg = window.bento.exportSvg()
+        return { svg }
+      })
+      const hp = await asPng({ scale: 1 })
+      const hv = await look(hp.toString('base64'))
+      await choose('Add from a picture…', 'hostile.png', 'image/png', hp)
+      await p.waitForFunction(() => window.bento.store.page.shapes.length === 6, null, { timeout: 8000 }).catch(() => {})
+      const hr = await p.evaluate(() => ({
+        texts: window.bento.store.page.shapes.map((x) => x.text), n: window.bento.store.page.shapes.length,
+        els: document.querySelectorAll('script, img, metadata, iframe, object').length, pwned: window.__pwned ?? null,
+      }))
+      ok(hv.w > 100 && hr.n === 6 && hr.texts.filter((x) => x === HOST).length === 4 && hr.els === els0 && hr.pwned === null && !hostile.svg.includes('<script'),
+        `a hostile drawing's picture comes back with its labels as text, and makes no element and runs nothing (${hr.n} items, ${els0} → ${hr.els} elements, __pwned ${hr.pwned})`)
+      await p.getByRole('button', { name: 'More', exact: true }).click()
+      await p.locator('.bkm-item', { hasText: 'Copy as SVG' }).click()
+      await p.waitForFunction(() => window.__clip.filter(([ty]) => ty === 'text/plain' || ty === 'text').length > 1, null, { timeout: 5000 }).catch(() => {})
+      const hsvg = await p.evaluate(() => {
+        const s = window.__clip.filter(([ty]) => ty === 'text/plain' || ty === 'text').at(-1)[1]
+        const d = new DOMParser().parseFromString(s, 'image/svg+xml')
+        return { bad: !!d.querySelector('parsererror'), scripts: d.getElementsByTagName('script').length, imgs: d.getElementsByTagName('img').length, metas: d.getElementsByTagName('metadata').length, text: d.getElementsByTagNameNS('https://bento.page/ns/draw', 'scene')[0]?.textContent ?? '' }
+      })
+      ok(!hsvg.bad && hsvg.scripts === 0 && hsvg.imgs === 0 && hsvg.metas === 1 && JSON.parse(hsvg.text).title === HOST,
+        `its SVG parses, with one metadata, no script and no img, and the label inside it is text (${JSON.stringify({ ...hsvg, text: hsvg.text.length })})`)
+
+      // too large for a canvas: made smaller, and said
+      await p.evaluate(() => window.bento.loadDoc(JSON.stringify({ format: 'bento/draw', version: 1, router: 2, title: 'Wide', pages: [{ id: 'p', name: 'p', shapes: [
+        { id: 'a', kind: 'rect', x: 0, y: 0, w: 100, h: 100 }, { id: 'b', kind: 'rect', x: 40000, y: 0, w: 100, h: 100 },
+      ] }] })))
+      const wide = await look((await asPng({ scale: 3 })).toString('base64'))
+      ok(wide.w <= 16384 && wide.w > 8000 && wide.w * wide.h <= 32 * 1024 * 1024, `a drawing 40,000 px wide at 3x is made at most 16,384 px wide (${wide.w} × ${wide.h})`)
+    }
+    ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
+    await ctx.close()
   }
 } finally {
   await browser.close()
