@@ -33,7 +33,9 @@
   border-radius: 3px 3px 3px 0;
   background: var(--peer, #888);
   color: #111;
-  font: 600 10.5px/15px var(--font, system-ui, sans-serif);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 15px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -61,7 +63,10 @@
   border: 2px solid var(--surface, #fff);
   background: var(--peer, #888);
   color: #111;
-  font: 700 11px/1 var(--font, system-ui, sans-serif);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
   cursor: pointer;
 }
 .dx-peer-av[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--peer, #888); }
