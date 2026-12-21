@@ -273,6 +273,13 @@ console.log('the agent surface')
   if (p3.ok) p3.apply()
   ok(!trashedIds(d).size, 'and applies')
   for (const id of ['p-b', 'p-d', 'p-j']) { const p = planTrashPage(d, id); if (p.ok) p.apply() }
+  // removePage on an entry re-homed its subpages a level up — out of the
+  // Trash, back into the space — unless it was told to take them
+  const back = planRemovePage(d, 'p-b')
+  ok(!back.ok && back.err === 'in-trash', 'removePage on a Trash entry refuses to bring its subpages back out')
+  ok(trashedIds(d).has('p-c') && trashedIds(d).has('p-e'), '…and they are still in the Trash')
+  const alive = planRemovePage(d, 'p-c')
+  ok(alive.ok, 'control: removePage on a page that is in the Trash only by its parent still plans')
   const rm = planRemovePage(d, 'p-home')
   ok(!rm.ok && rm.err === 'last-page', 'removePage refuses to leave only the Trash')
   const pp = planPurgePage(d, 'p-d')
@@ -353,6 +360,17 @@ console.log('export page as a space leaves it behind')
   ok(!out2.includes(MARK) && !out2.includes(PIXEL_GONE), 'nor anything only a deleted page held')
   const own = extractSpace(doc, 'p-b', { subtree: true, docId: 'z' }).doc
   ok(own.pages.some((p) => p.id === 'p-b'), 'exporting the deleted page itself, on purpose, still works')
+  // …and arrives as an ORDINARY page: carrying the mark across handed over a
+  // file whose every page was deleted, with an empty tree
+  ok(!trashedIds(own).size && own.pages.every((p) => !('trashed' in p)), `…as a live page, not a file of Trash (${[...trashedIds(own)].join()})`)
+  ok(buildIndex(own).children.get('')?.[0]?.id === 'p-b', '…the root of its own tree')
+  // a subpage deleted on its OWN stays behind, as it would from a live page
+  const sep = fixture()
+  trashPage(sep, 'p-e', AT)
+  trashPage(sep, 'p-b', AT)
+  const sepOut = extractSpace(sep, 'p-b', { subtree: true, docId: 'w' })
+  ok(sepOut.doc.pages.map((p) => p.id).join() === 'p-b,p-c' && sepOut.stats.pages === 2,
+    `…without a subpage that was deleted on its own (${sepOut.doc.pages.map((p) => p.id).join()})`)
   const w = withoutTrash(doc)
   ok(w !== doc && doc.pages.length === 7 && w.pages.length === 4, 'withoutTrash copies; the document keeps its Trash')
   ok(withoutTrash(fixture()).pages.length === 7, 'and costs nothing when the Trash is empty')

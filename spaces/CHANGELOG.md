@@ -28,8 +28,9 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   live session knows the name, how many subpages went with it, and where it
   would go back — with search, **Restore** (under its old parent if that page is
   still in the space, otherwise at the top level), **Delete forever** and
-  **Empty trash**, both of which ask first and say how many links stop working.
-  Opening a deleted page shows it read-only under a band with Restore beside it.
+  **Empty trash**, both of which ask first (Delete forever says how many links
+  stop working). Opening a deleted page shows it read-only under a band with
+  Restore beside it: nothing on it can be typed into or inserted.
   Every one of these is a single ⌘Z. Nothing is ever purged by age: the file is
   yours, so the panel says what the Trash weighs and leaves emptying it to you.
 

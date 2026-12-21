@@ -871,8 +871,10 @@ bento.removePage(id, {descendants: false})
 By default the pages inside it move up a level rather than disappearing with it;
 `{descendants: true}` takes the subtree. `links` in the result counts the
 inbound links that just went dead. Removing every page is refused, and so is
-leaving only pages in the Trash. This is the direct, PERMANENT delete — what a
-person's Delete does is `trashPage`.
+leaving only pages in the Trash, and so is removing a Trash entry that has
+subpages without `{descendants: true}` (re-homing them would bring deleted
+pages back into the space; `purgePage` is the verb for an entry). This is the
+direct, PERMANENT delete — what a person's Delete does is `trashPage`.
 
 ### The Trash
 

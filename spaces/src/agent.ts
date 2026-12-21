@@ -1356,6 +1356,11 @@ export function planRemovePage(doc: SpacesDoc, id: string, opts: RemovePageOpts 
   const page = doc.pages.find((p) => p.id === id)
   if (!page) return fail('no-such-page', id)
   if (doc.pages.length <= 1) return fail('last-page', 'a space needs at least one page')
+  // A TRASH ENTRY'S SUBPAGES ARE IN THE TRASH ONLY BECAUSE OF IT. Re-homing
+  // them a level up would quietly bring deleted pages back into the space.
+  if (trashMark(page) && !opts.descendants && doc.pages.some((p) => p.parent === id)) {
+    return fail('in-trash', `"${id}" is in the Trash with its subpages — purgePage deletes the entry forever, or pass { descendants: true }`)
+  }
 
   const doomed = new Set<string>([id])
   if (opts.descendants) {

@@ -24,7 +24,7 @@ import { isPageRef } from './embed.ts'
 import { allNotes, mergeNotes, renameRefs } from './footnotes.ts'
 import { projectForCopy } from '../../kernel/src/docfields.ts'
 import { SPACES_FIELDS } from './docclass.ts'
-import { trashedIds, withoutTrash } from './trash.ts'
+import { trashedIds, withoutTrash, dropTrash } from './trash.ts'
 
 /** An `<a href="#p/…">` in a block, however many attributes it carries. */
 const PAGE_LINK = /<a\s([^>]*?)href="#p\/([^"]*)"([^>]*)>([\s\S]*?)<\/a>/g
@@ -173,10 +173,12 @@ export function extractSpace(
 ): { doc: SpacesDoc; stats: ExtractStats } {
   // THE TRASH STAYS BEHIND. An extract is a file for somebody else, so a
   // deleted subpage, a picture only a deleted page used and a link into one
-  // must not travel (trash.ts dropTrash). Only when the page asked for is
-  // itself in the Trash is the document taken as it is: that is a person
-  // exporting the deleted page on purpose, and refusing would lose it.
-  if (!trashedIds(doc).has(rootId)) doc = withoutTrash(doc)
+  // must not travel (trash.ts dropTrash). When the page asked for is itself in
+  // the Trash, that is a person exporting the deleted page on purpose: it is
+  // taken as it is here and arrives as an ORDINARY page below — carrying its
+  // mark across would hand over a file whose every page is deleted.
+  const rootBinned = trashedIds(doc).has(rootId)
+  if (!rootBinned) doc = withoutTrash(doc)
   const ids = subtreeIds(doc, rootId, opts.subtree !== false)
   const inSet = new Set(ids)
   const titleOf = new Map(doc.pages.map((p) => [p.id, p.title]))
@@ -278,12 +280,21 @@ export function extractSpace(
   delete out.template
   for (const [k, cls] of Object.entries(SPACES_FIELDS)) if (cls === 'history') delete out[k]
 
+  if (rootBinned) {
+    // the deleted page leaves the Trash in the copy; a subpage that was
+    // deleted on its OWN stays behind, as it would from a live page
+    const root = out.pages.find((p) => p.id === rootId)
+    if (root) delete root.trashed
+    dropTrash(out)
+    if (out.assets && !Object.keys(out.assets).length) delete out.assets
+  }
+
   return {
     doc: out,
     stats: {
-      pages: pages.length,
-      blocks: pages.reduce((n, p) => n + p.blocks.length, 0),
-      assets: Object.keys(assets).length,
+      pages: out.pages.length,
+      blocks: out.pages.reduce((n, p) => n + p.blocks.length, 0),
+      assets: Object.keys(out.assets ?? {}).length,
       unlinked,
     },
   }
