@@ -4,10 +4,13 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Starts a new document in this window. The file you opened is not changed.": "このウィンドウで新しい文書を作成します。開いたファイルは変更されません。",
+  "New document from “{name}” — ⌘S saves it as a new file": "「{name}」から新しい文書を作成しました — ⌘S で新しいファイルとして保存します",
+  "Start a new document from “{name}”?": "「{name}」から新しい文書を始めますか？",
+  "This window’s document is replaced. Its file is not changed, but anything you have not saved is lost, and this cannot be undone.": "このウィンドウの文書は置き換えられます。ファイル自体は変更されませんが、保存していない内容は失われ、元に戻すことはできません。",
+  "Start new document": "新しい文書を始める",
   "Start from a template…": "テンプレートから始める…",
   "Start from a template": "テンプレートから始める",
-  "Starts a new document. The one open now is not changed on disk, and ⌘Z brings it back.": "新しい文書を作成します。いま開いている文書のファイルは変更されず、⌘Z で元に戻せます。",
-  "New document from “{name}” — ⌘S saves it as a new file; ⌘Z brings back the previous one": "「{name}」から新しい文書を作成しました — ⌘S で新しいファイルとして保存、⌘Z で前の文書に戻ります",
   "Blank document": "白紙の文書",
   "An empty page": "空のページ",
   "Letter": "手紙",

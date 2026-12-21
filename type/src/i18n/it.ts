@@ -4,10 +4,13 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Starts a new document in this window. The file you opened is not changed.": "Inizia un nuovo documento in questa finestra. Il file che hai aperto non cambia.",
+  "New document from “{name}” — ⌘S saves it as a new file": "Nuovo documento da «{name}» — ⌘S lo salva come nuovo file",
+  "Start a new document from “{name}”?": "Iniziare un nuovo documento da «{name}»?",
+  "This window’s document is replaced. Its file is not changed, but anything you have not saved is lost, and this cannot be undone.": "Il documento di questa finestra viene sostituito. Il suo file non cambia, ma tutto ciò che non hai salvato va perso, e non si può annullare.",
+  "Start new document": "Inizia nuovo documento",
   "Start from a template…": "Inizia da un modello…",
   "Start from a template": "Inizia da un modello",
-  "Starts a new document. The one open now is not changed on disk, and ⌘Z brings it back.": "Inizia un nuovo documento. Quello aperto ora non cambia sul disco, e ⌘Z lo riporta indietro.",
-  "New document from “{name}” — ⌘S saves it as a new file; ⌘Z brings back the previous one": "Nuovo documento da «{name}» — ⌘S lo salva come nuovo file; ⌘Z riporta il precedente",
   "Blank document": "Documento vuoto",
   "An empty page": "Una pagina vuota",
   "Letter": "Lettera",

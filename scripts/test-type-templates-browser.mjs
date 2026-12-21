@@ -13,7 +13,12 @@
 //   3. choosing a template opens it with a NEW identity every time — a new
 //      docId, no collab — and it paginates, typesets its maths and citations,
 //      and serializes back to the same body;
-//   4. one undo press brings the previous document's text back.
+//   4. replacing a document with words in it asks first, and Cancel keeps it;
+//   5. UNDO DOES NOT CROSS a template. Opening one is a new document, not an
+//      edit: an undo step reaching back used to revive the old text under the
+//      template's docId, without its signatures, revisions or room — a detached
+//      copy autosave filed under the wrong id. ⌘Z and the Undo button after
+//      choosing a template change neither identity nor content.
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
@@ -93,8 +98,15 @@ try {
   const rooms = new Set([await p.evaluate(() => window.bento.doc.collab?.room)].filter(Boolean))
   for (const id of IDS) {
     await openGallery()
+    const hadWords = await p.evaluate(() => window.bento.doc.body.some((b) => b.text.trim()))
     await p.click(`.t-tpl-card[data-template="${id}"]`)
     await p.waitForFunction(() => !document.querySelector('.t-tpl-dlg'))
+    // a document with words in it is replaced only once confirmed; the blank
+    // template's empty page is replaced without a question
+    const asked = await p.evaluate(() => !!document.querySelector('.t-tpl-confirm'))
+    ok(asked === hadWords, `${id}: ${hadWords ? 'asked first, over a document with words' : 'no question over an empty document'}`)
+    if (asked) await p.click('.t-tpl-confirm .t-cite-go')
+    await p.waitForFunction(() => !document.querySelector('.t-tpl-confirm'))
     await p.waitForTimeout(260)   // the paginate debounce
     const r = await p.evaluate(() => {
       const d = window.bento.doc
@@ -128,15 +140,49 @@ try {
     if (id === 'services') ok(await p.evaluate(() => !!document.querySelector('#paper table')), 'services: the payment table renders as a table')
   }
 
-  // ── 4. undo brings the previous document back
+  // ── 4. a document with words in it is replaced only after a confirmation
   await p.evaluate(() => window.bento.loadDoc(JSON.stringify({ ...window.bento.doc, body: [{ id: 'mine', kind: 'para', text: 'My own words, not a template.' }] })))
+  const before = await p.evaluate(() => ({ docId: window.bento.doc.docId, text: window.bento.doc.body.map((b) => b.text).join(' ') }))
   await openGallery()
   await p.click('.t-tpl-card[data-template="letter"]')
-  await p.waitForFunction(() => !document.querySelector('.t-tpl-dlg'))
-  ok(await p.evaluate(() => window.bento.doc.title === 'Letter'), 'the letter is open')
+  const conf = await p.evaluate(() => {
+    const d = document.querySelector('.t-tpl-confirm')
+    return d && { role: d.getAttribute('role'), modal: d.getAttribute('aria-modal'),
+                  described: !!document.getElementById(d.getAttribute('aria-describedby') ?? '')?.textContent,
+                  focusCancel: document.activeElement?.textContent === 'Cancel',
+                  r: d.getBoundingClientRect().width }
+  })
+  ok(!!conf && conf.role === 'alertdialog' && conf.modal === 'true' && conf.described && conf.r > 200,
+     'choosing a template over a document with words asks first, in a labelled alert dialog')
+  ok(conf?.focusCancel, 'with Cancel focused, so Enter is never the destructive choice')
+  await p.keyboard.press('Escape')
+  ok(await p.evaluate((b) => !document.querySelector('.t-tpl-confirm') && window.bento.doc.docId === b.docId
+      && window.bento.doc.body.map((x) => x.text).join(' ') === b.text, before),
+     'Escape cancels: same document, same text')
+  await openGallery()
+  await p.click('.t-tpl-card[data-template="letter"]')
+  await p.click('.t-tpl-confirm .t-cite-btn:not(.t-cite-go)')
+  ok(await p.evaluate((b) => window.bento.doc.docId === b.docId, before), 'and so does Cancel')
+
+  // ── 5. undo does not cross the identity change
+  await openGallery()
+  await p.click('.t-tpl-card[data-template="letter"]')
+  await p.click('.t-tpl-confirm .t-cite-go')
+  await p.waitForFunction(() => window.bento.doc.title === 'Letter')
+  const after = await p.evaluate(() => ({ docId: window.bento.doc.docId, body: JSON.stringify(window.bento.doc.body),
+                                          undoDisabled: !window.bento.store.canUndo }))
+  ok(after.docId !== before.docId, 'the letter is open under a new docId')
+  ok(after.undoDisabled, 'with nothing to undo')
+  await p.click('#paper')
+  await p.keyboard.press('Control+z')
+  await p.keyboard.press('Meta+z')
   await p.click('#undo')
-  ok(await p.evaluate(() => window.bento.doc.body.map((b) => b.text).join(' ') === 'My own words, not a template.'),
-     'one press of Undo brings back the previous document\'s text')
+  await p.waitForTimeout(100)
+  const undone = await p.evaluate(() => ({ docId: window.bento.doc.docId, body: JSON.stringify(window.bento.doc.body),
+                                           text: window.bento.doc.body.map((b) => b.text).join(' ') }))
+  ok(undone.docId === after.docId && undone.body === after.body,
+     '⌘Z and the Undo button change neither identity nor content')
+  ok(!undone.text.includes('My own words'), 'the previous document\'s text does not come back under the new identity')
   void sampleText
 
   ok(errors.length === 0, `no errors in the console${errors.length ? ` — ${errors.join(' | ')}` : ''}`)

@@ -76,6 +76,10 @@
 .t-tpl-toc { font-weight: 600; }
 .t-tpl-tocline { display: block; font-weight: 400; border-bottom: 1px dotted var(--paper-rule); }
 
+.t-tpl-confirm { width: min(440px, 100%); padding: 22px 24px 16px; margin-top: 14vh; }
+.t-tpl-confirm-foot { gap: 8px; }
+.t-tpl-confirm .t-cite-btn { font-size: 13px; padding: 6px 12px; }
+
 @media (max-width: 520px) {
   .t-tpl-dlg { --tpl-w: 124px; --tpl-scale: 0.15196; padding: 18px 16px 12px; }
   .t-tpl-grid { gap: 14px 12px; }

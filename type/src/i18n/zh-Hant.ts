@@ -4,10 +4,13 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Starts a new document in this window. The file you opened is not changed.": "在此視窗中建立新文件。你開啟的檔案不會被更改。",
+  "New document from “{name}” — ⌘S saves it as a new file": "已從「{name}」建立新文件 — ⌘S 會將其另存為新檔案",
+  "Start a new document from “{name}”?": "要從「{name}」開始新文件嗎？",
+  "This window’s document is replaced. Its file is not changed, but anything you have not saved is lost, and this cannot be undone.": "此視窗中的文件將被取代。其檔案不會被更改，但所有未儲存的內容都會遺失，且無法復原。",
+  "Start new document": "開始新文件",
   "Start from a template…": "從範本開始…",
   "Start from a template": "從範本開始",
-  "Starts a new document. The one open now is not changed on disk, and ⌘Z brings it back.": "建立新文件。目前開啟的文件在磁碟上不會被更改，⌘Z 可以找回它。",
-  "New document from “{name}” — ⌘S saves it as a new file; ⌘Z brings back the previous one": "已從「{name}」建立新文件 — ⌘S 另存為新檔案；⌘Z 找回先前的文件",
   "Blank document": "空白文件",
   "An empty page": "一張空白頁",
   "Letter": "信函",

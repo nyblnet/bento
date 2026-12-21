@@ -8,15 +8,20 @@
 // this tab the way bento/slides' "Duplicate as new deck…" and `bento.loadDoc`
 // change a document — one store.replace, which the sync session notices
 // (docId changed → it re-keys rather than sending the template into the old
-// room) and autosave files under the new id. Three consequences, all chosen:
+// room) and autosave files under the new id. Four consequences, all chosen:
 //
 //   · The file this tab was opened from is FORGOTTEN as a save target
 //     (adoptFileHandle(null)), so ⌘S asks where to put the new document rather
 //     than writing a résumé over the contract it was opened from.
-//   · The previous document is one ⌘Z away. As with every whole-document
-//     replace, undo brings back CONTENT, never identity (store.ts header): the
-//     earlier text returns under the new id, and is still never saved over the
-//     old file. The old file on disk, and its recovery snapshot, are untouched.
+//   · UNDO DOES NOT CROSS IT. Opening a template is a new document, not an
+//     edit, so the undo history is cleared (store.clearHistory). It used to be
+//     one ⌘Z away, and that was wrong: undo restores CONTENT and keeps
+//     identity and history live (store.ts header), so the contract's text came
+//     back under the template's docId with no signatures, revisions or room —
+//     a detached, unsigned copy that autosave filed under the wrong id.
+//   · Because it cannot be undone, a document with any words in it is replaced
+//     only after a confirmation. The old file on disk, and its recovery
+//     snapshot under its own docId, are untouched either way.
 //   · Nothing here can connect anywhere: no collab means dormant, and a new
 //     document only shares when someone asks it to (PLATFORM §5).
 //
@@ -96,7 +101,7 @@ function gallery(): Promise<Template | null> {
     title.id = 't-tpl-title';
     card.setAttribute('aria-labelledby', title.id);
     const lede = el('p', 't-tpl-lede',
-      t('Starts a new document. The one open now is not changed on disk, and ⌘Z brings it back.'));
+      t('Starts a new document in this window. The file you opened is not changed.'));
     const grid = el('div', 't-tpl-grid');
     grid.setAttribute('role', 'list');
     const cards: HTMLButtonElement[] = [];
@@ -170,11 +175,58 @@ function gallery(): Promise<Template | null> {
   });
 }
 
+/**
+ * Replacing a document with words in it cannot be undone, so ask first — a
+ * calm dialog in the gallery's own style, Cancel focused. Resolves true to go
+ * ahead. An empty document is replaced without a question: there is nothing
+ * to lose.
+ */
+function confirmReplace(tpl: Template): Promise<boolean> {
+  return new Promise(resolve => {
+    const back = el('div', 't-overlay t-tpl-overlay');
+    const card = el('div', 't-dlg t-tpl-confirm');
+    card.setAttribute('role', 'alertdialog');
+    card.setAttribute('aria-modal', 'true');
+    const title = el('h2', 't-tpl-title', t('Start a new document from “{name}”?', { name: tpl.name() }));
+    title.id = 't-tpl-confirm-title';
+    const body = el('p', 't-tpl-lede',
+      t('This window’s document is replaced. Its file is not changed, but anything you have not saved is lost, and this cannot be undone.'));
+    body.id = 't-tpl-confirm-body';
+    card.setAttribute('aria-labelledby', title.id);
+    card.setAttribute('aria-describedby', body.id);
+    const foot = el('div', 't-dlg-foot t-tpl-confirm-foot');
+    const cancel = el('button', 't-cite-btn', t('Cancel'));
+    const go = el('button', 't-cite-btn t-cite-go', t('Start new document'));
+    cancel.type = go.type = 'button';
+    foot.append(cancel, go);
+    card.append(title, body, foot);
+    back.append(card);
+    const done = (v: boolean) => { back.remove(); document.removeEventListener('keydown', onKey, true); resolve(v); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); return; }
+      if (e.key === 'Tab') { e.preventDefault(); (document.activeElement === go ? cancel : go).focus(); }
+    };
+    cancel.addEventListener('click', () => done(false));
+    go.addEventListener('click', () => done(true));
+    back.addEventListener('mousedown', e => { if (e.target === back) done(false); });
+    document.addEventListener('keydown', onKey, true);
+    document.body.append(back);
+    cancel.focus();
+  });
+}
+
+/** Does the open document hold anything a replace would lose? */
+const hasWords = (d: TypeDoc): boolean =>
+  d.body.some(b => b.text.trim() !== '' || b.kind === 'image' || b.kind === 'embed')
+  || Object.keys(d.footnotes ?? {}).length > 0;
+
 /** Open a template as a new document in this tab. Exported for the rig. */
 export function openTemplate(ctx: FeatureContext, tpl: Template): void {
   const next = tpl.build();
   ctx.store.breakRun();
   ctx.store.replace(next);
+  // a new document, not an edit: nothing to undo back into (see the header)
+  ctx.store.clearHistory();
   // a different document: never let ⌘S write it over the file this tab came from
   if (hasFileHandle()) adoptFileHandle(null);
   ctx.editor.render();
@@ -183,14 +235,18 @@ export function openTemplate(ctx: FeatureContext, tpl: Template): void {
   ctx.editor.host.focus({ preventScroll: true });
   ctx.editor.setCaret({ id: first.id, at: first.text.length });
   ctx.editor.host.parentElement?.scrollTo?.({ top: 0 });
-  ctx.toast(t('New document from “{name}” — ⌘S saves it as a new file; ⌘Z brings back the previous one', { name: tpl.name() }));
+  ctx.toast(t('New document from “{name}” — ⌘S saves it as a new file', { name: tpl.name() }));
 }
 
 registerMenuItem({
   id: 'new-from-template',
   label: () => t('Start from a template…'),
-  order: 1,
+  order: 2,
   run(ctx) {
-    void gallery().then(tpl => { if (tpl) openTemplate(ctx, tpl); });
+    void gallery().then(async tpl => {
+      if (!tpl) return;
+      if (hasWords(ctx.store.doc) && !(await confirmReplace(tpl))) return;
+      openTemplate(ctx, tpl);
+    });
   },
 });
