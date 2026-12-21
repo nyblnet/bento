@@ -70,6 +70,10 @@ try {
     return { row: Number(el.dataset.row ?? el.parentElement.dataset.row), col: Number(el.dataset.ci), merge: el.classList.contains('dg-merge') }
   })
 
+  const api = await page.evaluate(() => ['merge', 'unmerge', 'merges'].every((k) => typeof window.bento[k] === 'function'))
+  ok(api, 'window.bento offers merge, unmerge and merges')
+  if (!api) throw new Error('no merge commands in this build — nothing below can run')
+
   // ---- Merge & Centre over B2:D3, which discards C2 and C3/D3 — Excel asks
   ok(await page.evaluate(() => window.bento.merge('center', 'B2:D3')), 'Merge & centre over B2:D3 merges')
   ok(dialogs.length === 1 && dialogs[0] === 'Merging cells only keeps the upper-left value and discards other values.',
@@ -204,6 +208,8 @@ try {
   ok(!s.cells.B9 && banner, `fill down into a merge is refused, and says why (B9 ${JSON.stringify(s.cells.B9)}, message shown: ${banner})`)
 
   ok(errors.length === 0, `no page errors (${errors.join(' | ') || 'none'})`)
+} catch (e) {
+  ok(false, `the rig ran to the end (${String(e?.message ?? e).split('\n')[0]})`)
 } finally {
   await browser.close()
 }
