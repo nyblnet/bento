@@ -33,8 +33,9 @@ import './pivotfields.css'
 import type { Column, TableSheet } from './model.ts'
 import type { PanelKit } from './cellprops.ts'
 import {
-  AGG_FNS, isPivotSheet, readPivotSpec,
-  type AggFn, type PivotFilter, type PivotSheet, type PivotSpec, type PivotValue,
+  AGG_FNS, DATE_LEVELS, SHOW_AS, SHOW_AS_NEEDS_BASE, dateGroups, isPivotSheet, readPivotSpec,
+  type AggFn, type DateLevel, type PivotFieldOpts, type PivotFilter, type PivotSheet, type PivotSpec,
+  type PivotValue, type PivotValueRef, type ShowAs,
 } from './pivot.ts'
 import { distinctValues, matchKey, BLANK_KEY } from './filter.ts'
 import { readCell } from './store.ts'
@@ -64,6 +65,9 @@ const clone = (spec: PivotSpec): PivotSpec => ({
   cols: [...spec.cols],
   values: spec.values.map((v) => ({ ...v })),
   ...(spec.filters ? { filters: spec.filters.map((f) => ({ ...f })) } : {}),
+  ...(spec.fieldOpts && typeof spec.fieldOpts === 'object'
+    ? { fieldOpts: Object.fromEntries(Object.entries(spec.fieldOpts).map(([k, o]) => [k, { ...o }])) }
+    : {}),
 })
 
 /** The filter-area columns, in order. */
@@ -207,6 +211,73 @@ export function setAgg(spec: PivotSpec, index: number, fn: AggFn): PivotSpec {
 }
 
 /**
+ * Excel's "Show Values As" on the `index`th value. `null` is "No Calculation"
+ * and is spelled by ABSENCE, so switching one on and off again leaves the file
+ * as it was. A base field is kept only for the modes that walk one.
+ */
+export function setShowAs(
+  spec: PivotSpec, index: number, mode: ShowAs | null,
+  base?: { col: string; level?: DateLevel },
+): PivotSpec {
+  const v = spec.values[index]
+  if (!v) return spec
+  const s = clone(spec)
+  const next: PivotValue = { ...s.values[index] }
+  if (mode === null) delete next.showAs
+  else {
+    next.showAs = { mode }
+    if (SHOW_AS_NEEDS_BASE.has(mode) && base) {
+      next.showAs.base = base.col
+      if (base.level) next.showAs.baseLevel = base.level
+    }
+  }
+  if (JSON.stringify(next) === JSON.stringify(v)) return spec
+  s.values[index] = next
+  return s
+}
+
+/** Write one field's options; an emptied entry (and an emptied map) is removed. */
+function setFieldOpt<K extends 'group' | 'sort' | 'top'>(
+  spec: PivotSpec, col: string, key: K, value: PivotFieldOpts[K] | null,
+): PivotSpec {
+  const cur = spec.fieldOpts?.[col]?.[key]
+  if (JSON.stringify(cur ?? null) === JSON.stringify(value)) return spec
+  const s = clone(spec)
+  const all = s.fieldOpts ?? {}
+  const o: PivotFieldOpts = { ...(all[col] ?? {}) }
+  if (value === null) delete o[key]; else o[key] = value
+  if (Object.keys(o).length) all[col] = o; else delete all[col]
+  if (Object.keys(all).length) s.fieldOpts = all; else delete s.fieldOpts
+  return s
+}
+
+/** Group a date field by these levels (any subset of Years, Quarters, Months,
+ *  Days — stored coarsest first). An empty list ungroups it. */
+export function setDateGroup(spec: PivotSpec, col: string, levels: readonly DateLevel[]): PivotSpec {
+  const g = dateGroups(levels)
+  return setFieldOpt(spec, col, 'group', g.length ? g : null)
+}
+
+/** Sort a row field's items by a value; `null` is data order again. */
+export function setFieldSort(
+  spec: PivotSpec, col: string, sort: { dir: 'asc' | 'desc'; by?: PivotValueRef } | null,
+): PivotSpec {
+  return setFieldOpt(spec, col, 'sort', sort ? { dir: sort.dir, ...(sort.by ? { by: { col: sort.by.col, fn: sort.by.fn } } : {}) } : null)
+}
+
+/** Excel's Top 10 value filter on a row field; `null` (or n < 1) shows every item. */
+export function setFieldTop(
+  spec: PivotSpec, col: string, top: { n: number; bottom?: boolean; by?: PivotValueRef } | null,
+): PivotSpec {
+  const n = top ? Math.floor(top.n) : 0
+  if (!top || !Number.isFinite(n) || n < 1) return setFieldOpt(spec, col, 'top', null)
+  return setFieldOpt(spec, col, 'top', {
+    n, ...(top.bottom ? { bottom: true } : {}),
+    ...(top.by ? { by: { col: top.by.col, fn: top.by.fn } } : {}),
+  })
+}
+
+/**
  * Set which values of a Filters-area column are admitted. `null` is "(All)":
  * the field stays in the area and filters nothing. A column not yet in the area
  * is added to it. `null` in `values` is the "(Blanks)" box.
@@ -250,6 +321,24 @@ const aggLabel = (fn: AggFn): string =>
           : fn === 'max' ? t('Max')
             : fn === 'median' ? t('Median')
               : t('Distinct')
+
+/** "Show Values As" labels — literal t() calls, for the same reason. */
+const showAsLabel = (m: ShowAs | ''): string =>
+  m === '' ? t('No calculation')
+    : m === 'pctGrand' ? t('% of grand total')
+      : m === 'pctCol' ? t('% of column total')
+        : m === 'pctRow' ? t('% of row total')
+          : m === 'pctParentRow' ? t('% of parent row total')
+            : m === 'diffPrev' ? t('Difference from previous')
+              : m === 'pctDiffPrev' ? t('% difference from previous')
+                : m === 'runningTotal' ? t('Running total in')
+                  : t('Rank largest to smallest')
+
+const levelLabel = (lv: DateLevel): string =>
+  lv === 'years' ? t('Years') : lv === 'quarters' ? t('Quarters') : lv === 'months' ? t('Months') : t('Days')
+
+/** Separates a column id from a date level in a base-field option's value. */
+const SEP = '\u001f'
 
 const areaLabel = (a: Area): string =>
   a === 'filters' ? t('Filters') : a === 'cols' ? t('Columns') : a === 'rows' ? t('Rows') : t('Values')
@@ -419,6 +508,8 @@ export function buildPivotFields(o: PivotFieldsHost): void {
     }
     c.append(el('span', 'dpf-chip-name', nameOf(col)))
     if (missing) c.title = t('This column is not in {sheet} any more.', { sheet: src!.name })
+    const more = area === 'values' ? showAsControls(index)
+      : area === 'rows' || area === 'cols' ? fieldControls(area, col) : null
     if (area === 'filters') {
       const f = (spec.filters ?? [])[index]
       const btn = el('button', 'dpf-filter-btn', filterSummary(f, col))
@@ -443,7 +534,130 @@ export function buildPivotFields(o: PivotFieldsHost): void {
       c.append(x)
     }
     if (area === 'filters' && openLists.has(col)) c.append(checklist(col, (spec.filters ?? [])[index]))
+    if (more) c.append(more)
     return c
+  }
+
+  /** The value's "Show Values As", and its base field when the mode walks one. */
+  function showAsControls(index: number): HTMLElement {
+    const box = el('div', 'dpf-opts')
+    const v: PivotValue = spec.values[index]
+    const sa = v.showAs && typeof v.showAs === 'object' ? v.showAs : undefined
+    const known = !sa || (SHOW_AS as string[]).includes(sa.mode)
+    const modes: Array<ShowAs | ''> = ['', ...SHOW_AS]
+    const cur = sa ? String(sa.mode) : ''
+    const sel = kit.select(
+      known ? modes.map((m) => [m, showAsLabel(m)] as const) : [[cur, cur] as const],
+      cur,
+      (m) => commit(setShowAs(spec, index, m === '' ? null : m as ShowAs,
+        sa && typeof sa.base === 'string'
+          ? { col: sa.base, ...(sa.baseLevel ? { level: sa.baseLevel } : {}) }
+          : defaultBase())))
+    sel.className = 'dpf-showas'
+    sel.disabled = ro || !known
+    sel.title = t('Show values as')
+    sel.setAttribute('aria-label', sel.title)
+    box.append(sel)
+    if (sa && known && SHOW_AS_NEEDS_BASE.has(sa.mode)) {
+      const opts = baseOptions()
+      const want = sa.base ? `${sa.base}${SEP}${sa.baseLevel ?? ''}` : ''
+      const value = opts.find(([k]) => k === want)?.[0]
+        ?? opts.find(([k]) => sa.base !== undefined && k.startsWith(`${sa.base}${SEP}`))?.[0]
+        ?? opts[opts.length - 1]?.[0] ?? ''
+      const bsel = kit.select(opts, value, (k) => {
+        const [bcol, lv] = k.split(SEP)
+        commit(setShowAs(spec, index, sa.mode, { col: bcol, ...(lv ? { level: lv as DateLevel } : {}) }))
+      })
+      bsel.className = 'dpf-base'
+      bsel.disabled = ro
+      bsel.title = t('Base field')
+      bsel.setAttribute('aria-label', bsel.title)
+      box.append(bsel)
+    }
+    return box
+  }
+
+  /** Every row and column level, a date-grouped field once per level. */
+  function baseOptions(): Array<readonly [string, string]> {
+    const out: Array<readonly [string, string]> = []
+    for (const id of [...spec.rows, ...spec.cols]) {
+      const g = dateGroups(spec.fieldOpts?.[id]?.group)
+      if (!g.length) out.push([`${id}${SEP}`, nameOf(id)])
+      else for (const lv of g) out.push([`${id}${SEP}${lv}`, `${nameOf(id)} (${levelLabel(lv)})`])
+    }
+    return out
+  }
+
+  /** The innermost row level (else column level) — the engine's own default,
+   *  written down so the file says which field it is. */
+  function defaultBase(): { col: string; level?: DateLevel } | undefined {
+    const opts = baseOptions()
+    const inner = spec.rows.length
+      ? opts.filter(([k]) => spec.rows.includes(k.split(SEP)[0])).pop()
+      : opts[opts.length - 1]
+    if (!inner) return undefined
+    const [bcol, lv] = inner[0].split(SEP)
+    return { col: bcol, ...(lv ? { level: lv as DateLevel } : {}) }
+  }
+
+  /** A date field's grouping; a row field's sort and Top N. */
+  function fieldControls(area: 'rows' | 'cols', col: string): HTMLElement | null {
+    const column = colOf(col)
+    const fo = spec.fieldOpts?.[col]
+    const groups = dateGroups(fo?.group)
+    const box = el('div', 'dpf-opts')
+    if (column?.type === 'date') {
+      const g = el('span', 'dpf-group')
+      g.title = t('Group dates by')
+      g.setAttribute('role', 'group')
+      g.setAttribute('aria-label', g.title)
+      for (const lv of DATE_LEVELS) {
+        const lab = el('label', 'dpf-group-lv')
+        const cb = document.createElement('input')
+        cb.type = 'checkbox'
+        cb.dataset.level = lv
+        cb.checked = groups.includes(lv)
+        cb.disabled = ro
+        cb.addEventListener('change', () => {
+          const next = cb.checked ? [...groups, lv] : groups.filter((x) => x !== lv)
+          commit(setDateGroup(spec, col, next))
+        })
+        lab.append(cb, el('span', '', levelLabel(lv)))
+        g.append(lab)
+      }
+      box.append(g)
+    }
+    // Sort and Top N are by a VALUE — they need one, and a date-grouped field
+    // is in time order, which is the order a reader of dates expects.
+    if (area === 'rows' && spec.values.length && !groups.length) {
+      const by: PivotValueRef = { col: spec.values[0].col, fn: spec.values[0].fn }
+      const dir = fo?.sort?.dir === 'asc' || fo?.sort?.dir === 'desc' ? fo.sort.dir : ''
+      const sort = kit.select([
+        ['', t('Data order')], ['desc', t('Largest first')], ['asc', t('Smallest first')],
+      ], dir, (d) => commit(setFieldSort(spec, col, d ? { dir: d as 'asc' | 'desc', by: fo?.sort?.by ?? by } : null)))
+      sort.className = 'dpf-sort'
+      sort.disabled = ro
+      sort.title = t('Sort {name} by value', { name: nameOf(col) })
+      sort.setAttribute('aria-label', sort.title)
+      box.append(sort)
+      const n = Number(fo?.top?.n)
+      const top = document.createElement('input')
+      top.type = 'number'
+      top.min = '1'
+      top.step = '1'
+      top.className = 'dpf-top'
+      top.placeholder = t('Top N')
+      top.value = Number.isFinite(n) && n > 0 ? String(n) : ''
+      top.disabled = ro
+      top.title = t('Show only the top N items of {name}', { name: nameOf(col) })
+      top.setAttribute('aria-label', top.title)
+      top.addEventListener('change', () => {
+        const k = Number(top.value)
+        commit(setFieldTop(spec, col, top.value.trim() && k >= 1 ? { n: k, by: fo?.top?.by ?? by } : null))
+      })
+      box.append(top)
+    }
+    return box.childElementCount ? box : null
   }
 
   function adder(area: Area): HTMLElement {
