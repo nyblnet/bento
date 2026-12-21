@@ -259,6 +259,11 @@ export function planTidy(page: Page, selection: ReadonlySet<string> | null, want
 
   const plan: TidyPlan = { dir: want === 'auto' ? 'TB' : want, moves: [], grow: [], edges: [], groups: units.length }
   let named = false
+  // the whole area each group laid out so far stands in (moved or not): a
+  // later group keeps clear of it, as it keeps clear of a later group's
+  // whole area. The same test both ways, so what one press placed apart a
+  // second press finds apart, whichever group it comes to first.
+  const areas: Box[] = []
   for (const { g, key } of keyed) {
     const ids = new Set(g.map((s) => s.id))
     const mine = edges.filter((e) => ids.has(e.from.el!))
@@ -273,6 +278,7 @@ export function planTidy(page: Page, selection: ReadonlySet<string> | null, want
       const b = box.get(s.id)!, z = size.get(s.id)
       blockers.push({ b: z ? { x: b.x, y: b.y, w: z.w, h: z.h } : b, frame: s.kind === 'frame', id: s.id })
     }
+    for (const b of areas) blockers.push({ b, frame: false, id: '' })
     const ctx = { g, mine, key, blockers, frame: frameOf(key), size }
     const first: Dir = want === 'auto' ? dominantDir(g, mine) : want
     let pick = layGroup(ctx, first)
@@ -284,6 +290,7 @@ export function planTidy(page: Page, selection: ReadonlySet<string> | null, want
       }
     }
     if (!named) { plan.dir = pick.dir; named = true }
+    areas.push(pick.area)
     if (pick.still) continue
     plan.moves.push(...pick.moves)
     for (const m of pick.moves) { const b = box.get(m.id)!; box.set(m.id, { ...b, x: m.x + (b.x - shapeOf(g, m.id).x), y: m.y + (b.y - shapeOf(g, m.id).y) }) }
@@ -312,7 +319,7 @@ interface GroupCtx {
 /** One group laid out one way: where its shapes go, whether its frame grows,
  *  its connectors' ends, and whether that changes nothing. */
 function layGroup(c: GroupCtx, dir: Dir): {
-  dir: Dir; moves: TidyPlan['moves']; grow: TidyPlan['grow'][number] | null; edges: TidyPlan['edges']; still: boolean
+  dir: Dir; moves: TidyPlan['moves']; grow: TidyPlan['grow'][number] | null; edges: TidyPlan['edges']; still: boolean; area: Box
 } {
   const { g, mine } = c
   const horiz = dir === 'LR' || dir === 'RL'
@@ -412,7 +419,7 @@ function layGroup(c: GroupCtx, dir: Dir): {
     const sides = e.from.el !== e.to.el ? lay.face(keyOf.get(e.from.el!)!, keyOf.get(e.to.el!)!) : null
     edges.push({ id: e.id, from: end(e.from, sides?.[0]), to: end(e.to, sides?.[1]) })
   }
-  return { dir, moves, grow, edges, still }
+  return { dir, moves, grow, edges, still, area: { x: x0, y: y0, w: lay.w, h: lay.h } }
 }
 
 /** Apply a plan to the page it was made from. Returns how many shapes moved. */

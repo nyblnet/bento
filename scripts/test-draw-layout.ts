@@ -29,6 +29,11 @@
 //      nothing never moves, and two messy diagrams are each laid out at their
 //      own corner, clear of each other; asked for a direction, the U is laid
 //      out anyway.
+//   9. SEVERAL GROUPS, A SECOND PRESS MOVES NOTHING. Over seeded random pages
+//      of several messy diagrams (no frames), with and without a selection,
+//      any way: a second press changes nothing. A later group keeps clear of
+//      an earlier group's whole area, not just its shapes, the same test the
+//      earlier one makes on the next press.
 //
 // The 500-node timing is printed, never asserted. Node 22+; no DOM.
 
@@ -417,6 +422,43 @@ H('8. what is in order is left be; long chains snake')
   const over: string[] = []
   for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) { const p = bx(all[i]), q = bx(all[j]); if (p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h) over.push(`${all[i].id}/${all[j].id}`) }
   ok(over.length === 0 && [...was].some(([id, w]) => S(id).x !== w.x || S(id).y !== w.y), `and lands clear of everything that stays, the note in its way included (${over.join(', ') || 'no overlaps'})`)
+}
+
+H('9. several groups: a second press moves nothing')
+{
+  // Several messy diagrams on one page, each laid out at its own corner and
+  // stepped down past what is in its way. A group placed later keeps clear of
+  // the whole area an earlier one was laid out in; the earlier one, on the
+  // next press, tests its whole area against the later one's shapes. Clear of
+  // the area one way is clear of the shapes the other way, so the second press
+  // finds every group where it is. (Testing only shapes one way and the area
+  // the other let a later group sit in the hole of an L-shaped earlier one,
+  // which the next press then stepped down past: every press moved it again.)
+  let seed = 7
+  const rnd = (): number => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31
+  let bad = 0, first = ''
+  const dirs = ['auto', 'TB', 'LR', 'auto'] as const
+  for (let trial = 0; trial < 300; trial++) {
+    const n = 2 + Math.floor(rnd() * 14)
+    const shapes: Array<Shape | Edge> = []
+    for (let i = 0; i < n; i++) {
+      shapes.push({ id: `s${String(i).padStart(3, '0')}`, kind: 'process', x: Math.round(rnd() * 1200), y: Math.round(rnd() * 900),
+        w: 60 + Math.round(rnd() * 100), h: 40 + Math.round(rnd() * 60), rot: rnd() < 0.2 ? 30 : 0 })
+    }
+    const m = Math.floor(rnd() * n * 1.5)
+    for (let j = 0; j < m; j++) {
+      const a = shapes[Math.floor(rnd() * n)].id, b = shapes[Math.floor(rnd() * n)].id
+      shapes.push({ id: `e${j}`, kind: 'edge', from: { el: a }, to: { el: b } })
+    }
+    const page: Page = { id: 'p', name: 'P', shapes }
+    const pick = trial % 5 === 0 ? new Set(shapes.filter(isShape).slice(0, Math.ceil(n / 2)).map((s) => s.id)) : null
+    const dir = dirs[trial % 4]
+    applyTidy(page, planTidy(page, pick, dir))
+    const once = JSON.stringify(page.shapes)
+    applyTidy(page, planTidy(page, pick, dir))
+    if (JSON.stringify(page.shapes) !== once) { bad++; first ||= `trial ${trial} (${n} shapes, ${dir}${pick ? ', a selection' : ''})` }
+  }
+  ok(bad === 0, `300 seeded pages of several messy diagrams, any way and 'auto', with and without a selection: a second press changes nothing (${bad ? `${bad} moved again, first ${first}` : 'none moved'})`)
 }
 
 H('timing (printed, not asserted)')
