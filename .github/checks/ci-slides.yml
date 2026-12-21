@@ -259,6 +259,14 @@ jobs:
         # handles and arrows do not move it; ⌘L toggles, and with nothing
         # selected it is left to the browser.
         run: node scripts/test-slides-lock-browser.mjs
+      - name: Keys typed in a dialog stay in the dialog in Chromium
+        # With Export slides as images or Document properties open over a
+        # selected shape, arrows, Delete and tool letters leave the slide
+        # alone; a letter does not open the text box behind; Space presses
+        # the focused button; Esc closes an open menu and keeps the
+        # selection; closed, the keys edit again, one undo step each; in a
+        # reader copy an arrow in the dialog does not walk the slides.
+        run: node scripts/test-slides-dialog-keys-browser.mjs
       - name: Press and drag on an unselected element in Chromium
         # The Selecto -> Moveable handoff: pressing an unselected element (or a
         # full-slide backdrop) and dragging moves it with no page errors (Moveable

@@ -68,6 +68,7 @@ import { shrinkImageFile, shrinkEnabled, setShrinkEnabled, shrinkNote, fmtBytes,
 import { deletePlan, expand, moveBlock, parents as selParents, range as selRange, toggle as selToggle } from './slidesel'
 import { dryRun, applyCompress, type DryRun } from './compressdeck'
 import { createDialog } from '../../../kernel/src/ui/dialog.ts'
+import { modalOpen } from './keyowner'
 import '../../../kernel/src/ui/dialog.css'
 import { PresenceToasts } from './presencetoasts'
 import { BOOL_OPS, boolBlocked, boolOperands, boolUi, combine, flatten, release } from './booleans'
@@ -80,11 +81,6 @@ const i18nT = t
 
 /** Per-BROWSER, not per-deck: whether the "this browser can't rewrite files"
  *  notice has been acknowledged. It is a property of the browser. */
-/** What owns the keyboard while it shows: the editor's sheets and dialogs,
- *  the return gate, a context menu or an open topbar menu. (The ⌘K palette
- *  keeps its keys to itself — its field stops them — and must still list
- *  the commands, so it is not one of these.) */
-const MODAL = '.ed-about-overlay, .ed-gate-overlay, .ed-ctxmenu, .ed-dropdown.open, dialog[open]'
 
 const SAVE_NOTICE_KEY = 'bento-save-notice'
 
@@ -567,7 +563,7 @@ export class Editor {
         this.updatesB.innerHTML = `${ICONS.sync}<span>v${r.release.version}</span>`
         this.updatesB.title = t('Version {v} is available — click to update', { v: r.release.version })
         this.toast(t('Update available: v{v} — click the peach button to update', { v: r.release.version }))
-      } else if (r.status === 'current' && !document.querySelector(MODAL)) {
+      } else if (r.status === 'current' && !modalOpen()) {
         // passive news: never over a dialog the author has opened meanwhile
         this.toast(t('Up to date — v{v}', { v: APP_VERSION }))
       }
@@ -3829,7 +3825,7 @@ export class Editor {
     const key = (ev: KeyboardEvent) => ev.key.toLowerCase()
     // Nothing modal is up: a sheet, dialog, the palette or an open menu owns the
     // keyboard while it shows, so R or ⌘Z must not reach the slide behind it.
-    const canvasFree = () => !this.canvas.isCropEditing && !document.querySelector(MODAL)
+    const canvasFree = () => !this.canvas.isCropEditing && !modalOpen()
     const writable = () => canvasFree() && !this.store.readOnly
     // the tools and selection verbs also wait while a path is being edited
     const toolFree = () => writable() && !this.canvas.isPathEditing
@@ -3981,6 +3977,13 @@ export class Editor {
       // Crop mode owns the keyboard: Enter/Esc are its (cropedit.ts), and a
       // Delete meant for the picture being cropped must not remove it.
       if (this.canvas.isCropEditing) return
+      // A sheet, dialog or open menu owns the keyboard (keyowner.ts): Delete,
+      // the arrows, ⌘C and Esc below act on the slide BEHIND it, so they wait.
+      // Esc still closes an open topbar menu, as it would a context menu.
+      if (modalOpen()) {
+        if (ev.key === 'Escape') document.querySelectorAll('.ed-dropdown.open').forEach((d) => d.classList.remove('open'))
+        return
+      }
 
       if (mod && ev.key.toLowerCase() === 'c') {
         this.canvas.ghost = null // a fresh copy is what ⌘V should paste now
@@ -4087,7 +4090,7 @@ export class Editor {
     if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.isComposing || [...ev.key].length !== 1) return false
     const sel = this.store.selectedElements
     if (sel.length !== 1 || sel[0].type !== 'text' || this.store.readOnly || flagged(this.store.slide, 'locked').has(sel[0].id)) return false
-    if (document.querySelector(MODAL) || this.canvas.isCropEditing || this.canvas.isPathEditing) return false
+    if (modalOpen() || this.canvas.isCropEditing || this.canvas.isPathEditing) return false
     // Space is the pan gesture; a shifted key or a symbol bound to a command ([ ] the panels) runs it
     if (ev.key === ' ') return false
     if ((ev.shiftKey || !/[\p{L}\p{N}]/u.test(ev.key)) && this.commands.some((c) => c.match?.(ev, false))) return false

@@ -508,6 +508,14 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-slides-aspect-lock.ts
 
+    - name: Keys typed in a dialog stay in the dialog rig
+      # keyowner.ts MODAL covers the kernel dialog's overlay class (read from
+      # kernel/src/ui/dialog.ts) and every overlay the editor mounts; every
+      # keyboard guard (commands, typing into a text box, the hand-coded
+      # Delete / arrows / copy / Esc, Space-to-pan) asks modalOpen().
+      shell: bento-step {0}
+      run: node scripts/test-slides-dialog-keys.ts
+
     - name: Web links and bullets rig
       # A link is one thing in four places — isWebUrl — and every surface
       # that lets a URL in or out asks it: the shape gate, the text
