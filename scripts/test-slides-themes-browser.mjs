@@ -98,7 +98,10 @@ try {
   }
   const openFromFile = async (p) => {
     await p.click('.ed-logo'); await p.waitForTimeout(150)
-    await p.click('.ed-file-menu [data-cmd="themes"]')
+    // a build without the command fails the row now, not after a click's timeout
+    const item = await p.$('.ed-file-menu [data-cmd="themes"]')
+    if (!item) { await p.keyboard.press('Escape'); return false }
+    await item.click()
     return p.waitForSelector('.ed-themes', { timeout: 3000 }).then(() => true, () => false)
   }
   const closeDialog = async (p) => { await p.keyboard.press('Escape'); await p.waitForTimeout(150) }
@@ -275,7 +278,8 @@ try {
     await sp.evaluate(() => document.activeElement?.blur())
     await sp.keyboard.press('ArrowRight'); await sp.waitForTimeout(300) // slide 2
     const drawn = async (sel) => sp.$eval(sel, (e) => getComputedStyle(e).backgroundColor)
-    ok(await openFromFile(sp), 'the gallery opens on the starter')
+    if (!(await openFromFile(sp))) { ok(false, 'the gallery opens on the starter'); await st.ctx.close(); return }
+    ok(true, 'the gallery opens on the starter')
     const shown = {}
     for (const id of ['midnight', 'paper', 'swiss']) shown[id] = await drawn(`.ed-theme-tile[data-theme="${id}"] .ed-theme-thumb > *`)
     for (const id of ['midnight', 'paper', 'swiss']) {
