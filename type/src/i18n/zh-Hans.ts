@@ -4,6 +4,21 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Defined terms": "定义术语",
+  "Check defined terms": "检查定义术语",
+  "No defined terms yet. A term is found where it is defined, like “Services” means … or (the “Agreement”).": "尚无定义术语。术语从其定义处识别，例如 “Services” means … 或 (the “Agreement”)。",
+  "Terms: {n} · To check: {m}": "术语：{n} · 待检查：{m}",
+  "Unused": "未使用",
+  "Used before definition": "定义前已使用",
+  "Defined twice": "重复定义",
+  "Possibly undefined (heuristic)": "可能未定义（推测）",
+  "Capitalised after “the” or “such” but never defined. A guess, not a rule.": "在“the”或“such”之后大写使用，但从未定义。仅为推测，并非规则。",
+  "1 use": "使用 1 次",
+  "{n} uses": "使用 {n} 次",
+  "Previous use": "上一处使用",
+  "Next use": "下一处使用",
+  "Use {i} of {n}": "第 {i} 处，共 {n} 处",
+  "Go to definition": "转到定义",
   " (downloads a copy)": "（下载副本）",
   "(empty paragraph)": "（空段落）",
   "(no heading)": "（无标题）",

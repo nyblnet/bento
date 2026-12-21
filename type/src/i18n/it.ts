@@ -4,6 +4,21 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Defined terms": "Termini definiti",
+  "Check defined terms": "Controlla i termini definiti",
+  "No defined terms yet. A term is found where it is defined, like “Services” means … or (the “Agreement”).": "Nessun termine definito per ora. Un termine viene riconosciuto dove è definito, come “Services” means … o (the “Agreement”).",
+  "Terms: {n} · To check: {m}": "Termini: {n} · Da controllare: {m}",
+  "Unused": "Non usato",
+  "Used before definition": "Usato prima della definizione",
+  "Defined twice": "Definito due volte",
+  "Possibly undefined (heuristic)": "Forse non definito (euristica)",
+  "Capitalised after “the” or “such” but never defined. A guess, not a rule.": "Con la maiuscola dopo “the” o “such”, ma mai definito. Un’ipotesi, non una regola.",
+  "1 use": "1 uso",
+  "{n} uses": "{n} usi",
+  "Previous use": "Uso precedente",
+  "Next use": "Uso successivo",
+  "Use {i} of {n}": "Uso {i} di {n}",
+  "Go to definition": "Vai alla definizione",
   " (downloads a copy)": " (scarica una copia)",
   "(empty paragraph)": "(paragrafo vuoto)",
   "(no heading)": "(nessun titolo)",

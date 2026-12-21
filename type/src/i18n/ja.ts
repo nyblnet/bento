@@ -4,6 +4,21 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Defined terms": "定義語",
+  "Check defined terms": "定義語を確認",
+  "No defined terms yet. A term is found where it is defined, like “Services” means … or (the “Agreement”).": "定義語はまだありません。「“Services” means …」や「(the “Agreement”)」のように定義されている箇所から語を検出します。",
+  "Terms: {n} · To check: {m}": "定義語: {n} · 要確認: {m}",
+  "Unused": "未使用",
+  "Used before definition": "定義前に使用",
+  "Defined twice": "二重定義",
+  "Possibly undefined (heuristic)": "未定義の可能性（推定）",
+  "Capitalised after “the” or “such” but never defined. A guess, not a rule.": "“the”や“such”の後に大文字で使われているのに定義がありません。推定であり、規則ではありません。",
+  "1 use": "1 件使用",
+  "{n} uses": "{n} 件使用",
+  "Previous use": "前の使用箇所",
+  "Next use": "次の使用箇所",
+  "Use {i} of {n}": "使用箇所 {i} / {n}",
+  "Go to definition": "定義へ移動",
   " (downloads a copy)": "（コピーをダウンロード）",
   "(empty paragraph)": "（空の段落）",
   "(no heading)": "（見出しなし）",
