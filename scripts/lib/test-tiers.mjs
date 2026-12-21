@@ -71,6 +71,7 @@ export const ENTRIES = [
   { rig: 'test-draw-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for draw: boots the built shell, saves and reopens (about 3 s)' },
   { rig: 'test-form-browser.mjs', args: /\s--collector\b/, tier: 'full', why: 'the collector\'s slow rows: several windows over one file, a 5,000-response file, and saves that do not finish (about 40 s); the fast step keeps one two-window row' },
   { rig: 'test-form-templates.ts', tier: 'fast', why: 'the template gallery\'s forms against parseDoc, lint and respondentCopy: pure node, well under a second' },
+  { rig: 'test-form-a11y-browser.mjs', tier: 'full', why: 'the accessibility audit of every form view in Chromium: Tab walks of each view twice (once under forced colours), a phone, a 320 px screen, right-to-left and two themes (about 40 s); the fast step keeps the shortcuts sheet rows in test-form-browser.mjs' },
   { rig: 'test-form-password-browser.mjs', tier: 'full', why: 'a browser rig beyond form\'s one headless load: the password gate, encrypted saves and the plain form copy, with two 3 s waits on the recovery snapshot (9 s)' },
 
   { rig: 'test-slides-brand-browser.mjs', tier: 'full', why: 'about 33 s here: fourteen page loads (old files with markup or a malformed brand, sync ops, light and dark, save and reopen) and the inspector driven through the file picker. The rules themselves are in test-slides-brand.ts (fast)' },

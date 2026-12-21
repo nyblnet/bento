@@ -1,0 +1,13 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+
+   Accessibility fixes found by scripts/test-form-a11y-browser.mjs, kept out of
+   views.css so they sit apart from the visual design and stay easy to rebase.
+
+   A date or time field takes keyboard focus part by part (day, month, year,
+   then its calendar button). On that last stop Chromium matches neither
+   :focus nor :focus-visible on the field, so the ring every other field draws
+   went away there, and under forced colours nothing marked the field at all.
+   :focus-within holds on every one of its stops. Such a field is only ever
+   typed into, as a text field is, so it shows the ring on any focus. */
+.fm-input:is([type="date"], [type="time"]):focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }

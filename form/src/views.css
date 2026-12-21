@@ -222,7 +222,7 @@ textarea.fm-input { resize: vertical; line-height: 1.45; }
 .fm-res-tab:hover { background: var(--hover); }
 .fm-res-tab.on { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
 .fm-res-panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.fm-res-panel:focus { outline: none; }
+.fm-res-panel:focus:not(:focus-visible) { outline: none; }
 .fm-res-score { margin: 0; font-weight: 650; }
 .fm-res-q { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); }
 .fm-res-q-h { margin: 0; font-size: 15px; font-weight: 650; }

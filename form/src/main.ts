@@ -22,6 +22,7 @@ import './rules.css'
 import './flow.css'
 import './present.css'
 import './calc.css'
+import './a11y.css'
 import '../../kernel/src/ui/menu.css'
 import '../../kernel/src/ui/dialog.css'
 import { configureApp } from '../../kernel/src/app.ts'
@@ -62,6 +63,7 @@ import { mountResults } from './resultsview.ts'
 import { passwordGate, passwordFeature } from './password.ts'
 import { buildFormPreview } from './preview.ts'
 import { blankSheet, printSheet } from './print.ts'
+import { installShortcutKey, openShortcuts } from './shortcuts.ts'
 
 // Baked from package.json by the build (vite `define`). Read here rather than
 // from the kernel's update module, which this slice deliberately leaves out.
@@ -354,6 +356,7 @@ function bootFill(doc: FormDoc, frozen?: 'version'): void {
     lang.focus()
   }
   paint()
+  installShortcutKey(() => 'fill')
   publish({ format: FORMAT, version: APP_VERSION, get doc() { return doc }, mode: 'fill' })
 }
 
@@ -778,6 +781,7 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
   window.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); void save(false) }
   })
+  installShortcutKey(() => 'collector')
   window.addEventListener('beforeunload', (e) => {
     if (atRisk()) e.preventDefault()
   })
@@ -812,6 +816,8 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
   const root = h('div', 'fm-root')
   const bar = h('header', 'fm-bar')
   const title = h('span', 'fm-title')
+  // the author's words: they take their own direction, whatever the chrome's
+  title.dir = 'auto'
   const tablist = h('div', 'fm-tabs')
   tablist.setAttribute('role', 'tablist')
   tablist.setAttribute('aria-label', t('Views'))
@@ -1300,6 +1306,9 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     }
     for (const c of THEME_CHOICES) menu.item(labels[c], () => { setTheme(c) }, { selected: c === themeChoice() })
     menu.separator()
+    // the item is hidden with its menu: the sheet hands focus back to More, not to the page
+    menu.item(t('Keyboard shortcuts'), () => { menu.trigger.focus(); openShortcuts(active ?? 'build') }, { hint: t('Or press ? outside a text field') })
+    menu.separator()
     // Each language is named in itself, so the row is readable to the person
     // who needs it; the heading says what the rows are.
     menu.menu.append(h('div', 'fm-menu-heading', t('Language')))
@@ -1331,6 +1340,7 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     const n = el as HTMLElement | null
     return !!n && (n.tagName === 'INPUT' || n.tagName === 'TEXTAREA' || n.tagName === 'SELECT' || n.isContentEditable)
   }
+  installShortcutKey(() => active ?? 'build')
   window.addEventListener('keydown', (e) => {
     if (!(e.metaKey || e.ctrlKey) || e.altKey) return
     const key = e.key.toLowerCase()
