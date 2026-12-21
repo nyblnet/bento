@@ -400,6 +400,8 @@ try {
     d.folders.find((f) => f.role === 'inbox').messages.push(...list)
     window.bento.loadDoc(JSON.stringify(d))
   }, LIST)
+  // list mail is in the inbox's Newsletters split (screener.ts), not People
+  await p.click('.mv-split[data-split="news"]')
   await p.locator('.mv-row', { hasText: 'Weekly sale' }).waitFor()
   const toast = () => p.evaluate(() => document.querySelector('.m-toast')?.textContent ?? '')
   const sale = await openMsg(p, 'Weekly sale', 'Visible text of the sale.')
@@ -503,6 +505,8 @@ try {
       date: Date.UTC(2026, 0, 1) + i * 600_000, messageId: `big-${i}@example.org`, inReplyTo: reply ? `big-${i - 1}@example.org` : undefined,
     }), { seen: i % 4 === 0 }))
   }
+  // back to the People split (the list mail above was read under Newsletters)
+  await p.click('.mv-split[data-split="people"]')
   const before = requests.length
   const timing = await p.evaluate(async (messages) => {
     const d = JSON.parse(window.bento.serialize())
