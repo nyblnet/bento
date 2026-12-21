@@ -132,6 +132,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-link.ts
 
+    - name: Type Markdown rig
+      # Markdown in and out. md → doc → md is byte-exact for the writer's own
+      # shape and doc → md → doc keeps every block's text and marks (a 3,000-case
+      # fuzz proves the inline-tag fallback catches what delimiters cannot say).
+      # Imported links keep only http(s), mailto and #anchors; hard breaks
+      # split blocks, never put "\n" in one; hostile inputs stay linear.
+      shell: bento-step {0}
+      run: node scripts/test-type-markdown.ts
+
     - name: Type find rig
       # Find and replace across blocks, including the offsets that shift
       # when a replacement changes a block's length.

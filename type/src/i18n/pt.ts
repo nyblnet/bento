@@ -15,6 +15,17 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "Import Markdown…": "Importar Markdown…",
+  "Export as Markdown (.md)…": "Exportar como Markdown (.md)…",
+  "Copy as Markdown": "Copiar como Markdown",
+  "Saved as Markdown": "Salvo como Markdown",
+  "Copied as Markdown": "Copiado como Markdown",
+  "Markdown has no comments, embeds or cross-references, so those were left out.": "O Markdown não tem comentários, incorporações nem referências cruzadas, por isso foram omitidos.",
+  "Tracked changes were written as if accepted.": "As alterações controladas foram escritas como se tivessem sido aceitas.",
+  "The clipboard is not available here.": "A área de transferência não está disponível aqui.",
+  "Nothing to import — the file is empty.": "Nada para importar — o arquivo está vazio.",
+  "Imported {n} paragraphs from Markdown": "{n} parágrafos importados do Markdown",
+  "That file could not be read as Markdown.": "Não foi possível ler esse arquivo como Markdown.",
   " (downloads a copy)": " (baixa uma cópia)",
   "(empty paragraph)": "(parágrafo vazio)",
   "(no heading)": "(sem cabeçalho)",
