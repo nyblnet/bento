@@ -351,6 +351,17 @@ export function trashBanner(host: TrashHost, pageId: string): HTMLElement | null
   return bar
 }
 
+/**
+ * The controls the renderer draws even on a page nobody can edit. A to-do's
+ * box is a real <input> in every view (a reader may tick a list), and its
+ * change handler commits — on a deleted page that is an edit to a page the
+ * band says is read-only. Disabled, it fires nothing and says so to a screen
+ * reader. Everything else is locked by the editor's `reading` gate.
+ */
+export function lockDeletedPage(view: HTMLElement): void {
+  for (const box of view.querySelectorAll<HTMLInputElement>('input.sp-check')) box.disabled = true
+}
+
 // ---- links to a deleted page -----------------------------------------------
 
 /**

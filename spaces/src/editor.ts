@@ -90,7 +90,7 @@ import {
   internAsset, prepareImage, humanBytes, IMAGE_EMBED_BUDGET, MEDIA_EMBED_BUDGET, blobToDataUri,
 } from './assets'
 import { setTabTitle } from './tabtitle.ts'
-import { moveToTrash, trashSideRow, trashBanner, watchTrashLinks, type TrashHost } from './trashui.ts'
+import { moveToTrash, trashSideRow, trashBanner, lockDeletedPage, watchTrashLinks, type TrashHost } from './trashui.ts'
 import { withoutTrash } from './trash.ts'
 
 const CTRL = navigator.platform.toLowerCase().includes('mac') ? 'metaKey' : 'ctrlKey'
@@ -188,7 +188,17 @@ export class Editor {
   /** set while the editor is writing the DOM, so input handlers stand down */
   private painting = false
   /** reading view: the document without the machinery for changing it */
-  private reading = false
+  private readingView = false
+  /**
+   * Is the page in view LOCKED the way the reading view locks it? The reading
+   * view, or a page in the Trash — shown read-only under its band
+   * (trashui.ts). Every `this.reading` guard below asks this, so a control
+   * gated on the reading view is gated on the Trash too, including ones added
+   * later. The MODE itself (the eye, the class, Esc) is `readingView`.
+   */
+  private get reading(): boolean {
+    return this.readingView || !!this.store?.index.trashed.has(this.store.pageId)
+  }
   /**
    * This FILE is a reading copy (`doc.readonly`), not a view someone toggled.
    *
@@ -341,7 +351,7 @@ export class Editor {
     // build() rewrites className outright, so the mode has to be re-applied or
     // anything that repaints the shell (About's onRepaint, a language change)
     // silently drops the reader back into the editor.
-    if (this.reading) this.root.classList.add('sp-reading')
+    if (this.readingView) this.root.classList.add('sp-reading')
     if (this.sealed) this.root.classList.add('sp-sealed')
 
     const bar = el('header', 'sp-bar')
@@ -621,8 +631,8 @@ export class Editor {
     const corner = el('div', 'sp-corner')
     this.readB = labelBtn(ICONS.eye, t('Reading view'), t('Reading view'), () => this.toggleReading())
     this.readB.classList.add('sp-readfab', 'sp-readtoggle')
-    this.readB.setAttribute('aria-pressed', String(this.reading))
-    if (this.reading) this.readB.classList.add('sp-on')
+    this.readB.setAttribute('aria-pressed', String(this.readingView))
+    if (this.readingView) this.readB.classList.add('sp-on')
     corner.append(this.readB)
     body.append(this.pagesPanel.root, this.main, corner, this.inspPanel.root)
     this.root.append(bar, body)
@@ -696,14 +706,14 @@ export class Editor {
    */
   private toggleReading(force?: boolean): void {
     // A sealed copy has one state, and it is this one.
-    this.reading = this.sealed ? true : (force ?? !this.reading)
-    this.root.classList.toggle('sp-reading', this.reading)
-    this.readB?.classList.toggle('sp-on', this.reading)
-    this.readB?.setAttribute('aria-pressed', String(this.reading))
+    this.readingView = this.sealed ? true : (force ?? !this.readingView)
+    this.root.classList.toggle('sp-reading', this.readingView)
+    this.readB?.classList.toggle('sp-on', this.readingView)
+    this.readB?.setAttribute('aria-pressed', String(this.readingView))
     document.querySelector('.sp-findbar')?.remove()
     this.paintPage()
     this.props?.refresh()
-    this.status(this.reading ? t('Reading view — press Esc or the eye to edit') : t('Editing'))
+    this.status(this.readingView ? t('Reading view — press Esc or the eye to edit') : t('Editing'))
   }
 
   /**
@@ -1350,10 +1360,9 @@ export class Editor {
       trail.unshift(owner.id)
       if (trail.length > 4) break
     }
-    // a page in the Trash is shown read-only, under its band (trashui.ts)
-    const binned = s.index.trashed.has(page.id)
     const view = renderPage(page, s.doc, {
-      editable: !s.readOnly && !this.reading && !binned,
+      // a page in the Trash reads as locked too (`reading`), under its band
+      editable: !s.readOnly && !this.reading,
       titleOf: (id) => s.index.page.get(id)?.title,
       allowRemote: (src) => this.allowedRemote.has(src),
       readerWidth: readerWidth(),
@@ -1363,7 +1372,7 @@ export class Editor {
     this.pageRoot = view
     // the icon lives beside the title, where changing it is discoverable
     const inner = view.querySelector('.sp-page-inner')
-    if (inner && !s.readOnly && !this.reading && !binned) {
+    if (inner && !s.readOnly && !this.reading) {
       const pick = document.createElement('button')
       pick.className = 'sp-pageicon'
       pick.type = 'button'
@@ -1431,8 +1440,11 @@ export class Editor {
       })
       view.querySelector('.sp-page-inner')?.prepend(crumb)
     }
-    const band = binned ? trashBanner(this.trashHost, page.id) : null
-    if (band) view.querySelector('.sp-page-inner')?.prepend(band)
+    const band = trashBanner(this.trashHost, page.id)
+    if (band) { view.querySelector('.sp-page-inner')?.prepend(band); lockDeletedPage(view) }
+    // nothing to insert into a deleted page: the bar's insert group leaves, as
+    // it does in the reading view (styles.css)
+    this.root.classList.toggle('sp-binned', !!band)
     this.main.append(view)
     this.wire(view)
     view.querySelector('.sp-page-inner')?.append(this.backlinks(page.id))
@@ -1443,7 +1455,7 @@ export class Editor {
     // The reader's way through the space. Only in reading mode: an editor has
     // the sidebar, the gutters and ⌘K, and a pair of chapter links under every
     // page would be furniture in the way of the writing.
-    if (this.reading) {
+    if (this.readingView) {
       const rnav = readerNav(s.doc, page.id, (id) => s.goToPage(id))
       if (rnav) view.querySelector('.sp-page-inner')?.append(rnav)
     }
@@ -2775,7 +2787,7 @@ export class Editor {
     })
 
     for (const node of view.querySelectorAll<HTMLElement>('[data-block-id]')) {
-      if (!s.readOnly && !this.reading && !s.index.trashed.has(s.pageId)) this.addGutter(node, node.dataset.blockId!)
+      if (!s.readOnly && !this.reading) this.addGutter(node, node.dataset.blockId!)
     }
 
     for (const host of view.querySelectorAll<HTMLElement>('[data-edit]')) {
@@ -3748,7 +3760,7 @@ export class Editor {
       this.paintPage(); this.paintTree()
       return
     }
-    if (e.key === 'Escape' && this.reading && !this.sealed && !this.overlay && !document.querySelector('.bkm-open')) { e.preventDefault(); this.toggleReading(false); return }
+    if (e.key === 'Escape' && this.readingView && !this.sealed && !this.overlay && !document.querySelector('.bkm-open')) { e.preventDefault(); this.toggleReading(false); return }
     if (this.overlay) return // the overlay owns the keyboard while it is open
 
     // A TABLE CELL IS NOT A BLOCK HOST, so the block keymap below does not

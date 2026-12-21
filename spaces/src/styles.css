@@ -3089,6 +3089,7 @@ body.sp-canvas-dragging { user-select: none; cursor: grabbing; }
    insert into, so the group leaves the bar there. */
 .sp-bar-fold .sp-group-insert { display: none; }
 .sp-app.sp-reading .sp-group-insert { display: none; }
+.sp-app.sp-binned .sp-group-insert { display: none; }
 /* the / menu's sections: the families' captions, and a rule before a run of
    one-member kinds — the menus' caption, in the popover's list */
 .sp-results-cap {

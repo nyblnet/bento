@@ -39,7 +39,10 @@ const DOC = {
       { id: 'h1', type: 'p', html: 'See <a href="#p/p-b">the plan</a> today.' },
       { id: 'h2', type: 'pagelink', page: 'p-b' },
     ] },
-    { id: 'p-b', title: 'Project B', blocks: [{ id: 'b1', type: 'p', html: 'The plan.' }] },
+    { id: 'p-b', title: 'Project B', blocks: [
+      { id: 'b1', type: 'p', html: 'The plan.' },
+      { id: 'b2', type: 'todo', html: 'A task on it' },
+    ] },
     { id: 'p-c', title: 'Notes C', parent: 'p-b', blocks: [{ id: 'c1', type: 'p', html: 'Under B.' }] },
     { id: 'p-d', title: 'Other page', blocks: [{ id: 'd1', type: 'p', html: 'Other.' }] },
   ],
@@ -139,6 +142,29 @@ try {
   }))
   ok(/in the Trash/.test(band.band) && band.title === 'Project B', `opening it shows the band over the page (${band.band})`)
   ok(band.editable === 0, 'and nothing on it can be typed into')
+  // …NOR CHANGED ANY OTHER WAY. The bar's insert buttons, a to-do's box and
+  // the format bar all used to commit into a deleted page while the band said
+  // it was read-only. Measured: the insert group's box, the doc before/after
+  // a real click on the box, and the format bar's box after a real drag.
+  const pageB = () => page.evaluate(() => JSON.stringify(window.bento.getPage('p-b')))
+  const insertW = () => page.evaluate(() => Math.round(document.querySelector('.sp-group-insert')?.getBoundingClientRect().width ?? -1))
+  ok(await insertW() === 0, `the bar's insert group leaves while a deleted page is in view (${await insertW()}px)`)
+  const untouched = await pageB()
+  const box = await page.locator('.sp-page [data-block-id="b2"] input[type="checkbox"], .sp-page [data-block-id="b2"] [role="checkbox"]').first().boundingBox()
+  if (box) await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await settle()
+  ok(box && await pageB() === untouched, 'a real click on its to-do box changes nothing')
+  const para = await page.locator('.sp-page [data-block-id="b1"]').boundingBox()
+  await page.mouse.move(para.x + 2, para.y + para.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(para.x + 60, para.y + para.height / 2)
+  await page.mouse.up()
+  await settle()
+  const fmt = await page.evaluate(() => { const f = document.querySelector('.sp-fmt'); const r = f?.getBoundingClientRect(); return !!(f && r.height > 0 && getComputedStyle(f).visibility !== 'hidden' && getComputedStyle(f).display !== 'none') })
+  ok(!fmt, 'selecting its words brings up no format bar')
+  await page.keyboard.press('ControlOrMeta+b')
+  await settle()
+  ok(await pageB() === untouched, '…and ⌘B does nothing to it')
   await page.locator('.sp-trash-band .sp-trash-restore').click()
   await settle()
   const back = await tree()
@@ -146,6 +172,7 @@ try {
   const xB = back.find((r) => r.t === 'Project B')?.x, xC = back.find((r) => r.t === 'Notes C')?.x
   ok(xC > xB, `…its subpage indented under it again (${xB} → ${xC})`)
   ok(await page.locator('.sp-trash-band').count() === 0, '…and the band is gone')
+  ok(await insertW() > 100, `…and the insert group is back on the bar (${await insertW()}px)`)
   await undo()
   await settle()
   ok(await trashed() === 'p-b' && (await labels()).join('|') === 'Home|Other page', '⌘Z undoes exactly the restore')
