@@ -148,6 +148,8 @@ export function designPanel(c: DesignCtx): HTMLElement {
     b.append(chip, h('span', 'fm-design-swatch-name', themeName(p.id)), tick)
     b.addEventListener('click', () => choose(p.id))
     b.addEventListener('keydown', (e) => {
+      // Alt+Left is the browser's Back, ⌘/Ctrl+arrows are the system's: not a choice
+      if (e.altKey || e.ctrlKey || e.metaKey) return
       const rtl = getComputedStyle(group).direction === 'rtl'
       let to = -1
       if (e.key === 'ArrowDown' || e.key === (rtl ? 'ArrowLeft' : 'ArrowRight')) to = (i + 1) % THEMES.length
@@ -183,7 +185,8 @@ export function designPanel(c: DesignCtx): HTMLElement {
     hex.dir = 'ltr'
     hex.spellcheck = false
     hex.autocomplete = 'off'
-    hex.maxLength = 7
+    // room for a pasted value with a space either side; trimmed before it is read
+    hex.maxLength = 9
     hex.placeholder = t('Default')
     hex.setAttribute('aria-label', hexLabel)
     const say = h('p', 'fm-design-verdict')
@@ -194,14 +197,22 @@ export function designPanel(c: DesignCtx): HTMLElement {
     row.append(pick, hex)
     wrap.append(cap, row, say)
 
+    // `say` is a live region: it is written only when what it says changes,
+    // or a screen reader repeats the verdict on every keystroke elsewhere
+    const tell = (state: string, text: string): void => {
+      if (say.dataset.state !== state) say.dataset.state = state
+      if (say.textContent !== text) say.textContent = text
+      if (say.hidden !== !text) say.hidden = !text
+    }
     const show = (th: Theme | undefined, typing = false): void => {
       const v = readTheme(th)[key]
-      if (document.activeElement !== pick) pick.value = v ?? fallback
-      if (!typing && document.activeElement !== hex) { hex.value = v ?? ''; hex.removeAttribute('aria-invalid') }
+      if (document.activeElement !== pick && pick.value !== (v ?? fallback)) pick.value = v ?? fallback
+      if (!typing && document.activeElement !== hex) {
+        if (hex.value !== (v ?? '')) hex.value = v ?? ''
+        hex.removeAttribute('aria-invalid')
+      }
       const vd = verdict(th)
-      say.dataset.state = vd ? (vd.ok ? 'ok' : 'low') : 'none'
-      say.textContent = vd ? verdictText(vd) : ''
-      say.hidden = !vd
+      tell(vd ? (vd.ok ? 'ok' : 'low') : 'none', vd ? verdictText(vd) : '')
     }
     refresh.push((th) => show(th))
     // live while dragging; one commit when the picker lets go (rule 1)
@@ -225,9 +236,7 @@ export function designPanel(c: DesignCtx): HTMLElement {
       }
       if (!isHexColour(v)) {
         hex.setAttribute('aria-invalid', 'true')
-        say.hidden = false
-        say.dataset.state = 'bad'
-        say.textContent = t('Use #rrggbb, for example #0a6a94.')
+        tell('bad', t('Use #rrggbb, for example #0a6a94.'))
         return
       }
       hex.setAttribute('aria-invalid', 'false')

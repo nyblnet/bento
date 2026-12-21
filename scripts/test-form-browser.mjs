@@ -62,7 +62,9 @@
 //      the builder chrome around it unchanged); a low-contrast accent typed in
 //      is kept and the panel says "Too low" with its ratio; "One question at a
 //      time" ticked by keyboard makes the saved copy show one question per
-//      step; Reset clears the theme; and at 390x844 nothing scrolls sideways.
+//      step; typing elsewhere leaves the verdicts' live regions quiet; Alt+Arrow
+//      chooses no preset; Reset clears the theme; and at 390x844 nothing
+//      scrolls sideways and every target is 44px.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -1517,6 +1519,41 @@ try {
     const fine = await ds.evaluate(() => document.querySelector('[data-design] .fm-design-verdict')?.textContent ?? '')
     ok(/^AA ok \(5\.\d:1\)$/.test(fine), `a readable accent says so ("${fine}")`)
 
+    // the verdicts are live regions: typing elsewhere in the builder (the
+    // title) repaints the preview but must not rewrite them, or a screen
+    // reader repeats "AA ok" on every keystroke; a colour that changes them does
+    const quiet = { title: '', pv: '', calm: -1, loud: -1 }
+    await act(async () => {
+      await ds.evaluate(() => {
+        window.__liveMut = 0
+        for (const r of document.querySelectorAll('[data-design] [aria-live]')) {
+          new MutationObserver((l) => { window.__liveMut += l.length }).observe(r, { childList: true, characterData: true, subtree: true, attributes: true })
+        }
+      })
+      await ds.locator('[data-k="form|title"]').focus()
+      await ds.keyboard.press('End')
+      await ds.keyboard.type(' 2027')
+      quiet.calm = await ds.evaluate(() => window.__liveMut)
+      quiet.title = await ds.evaluate(() => window.bento.doc.title)
+      quiet.pv = await ds.evaluate(() => document.querySelector('[data-design-preview] .fm-design-pv-title')?.textContent ?? '')
+      await ds.locator('[data-k="design|accent-hex"]').fill('#ffff00')
+      quiet.loud = await ds.evaluate(() => window.__liveMut)
+      await ds.locator('[data-k="design|accent-hex"]').fill('#0a6a94')
+      await ds.locator('[data-k="design|accent-hex"]').blur()
+    })
+    ok(quiet.calm === 0 && quiet.loud > 0 && quiet.title.endsWith(' 2027') && quiet.pv === quiet.title,
+      `typing the title repaints the preview but leaves the contrast verdicts' live regions alone; a colour change updates them (${JSON.stringify(quiet)})`)
+
+    // Alt+Arrow on a swatch is the browser's Back/Forward, not a choice
+    let altKept = null
+    await act(async () => {
+      await ds.locator('[data-design] [role="radio"][aria-checked="true"]').focus()
+      const before = await ds.evaluate(() => JSON.stringify(window.bento.doc.theme))
+      await ds.keyboard.press('Alt+ArrowRight')
+      altKept = before === await ds.evaluate(() => JSON.stringify(window.bento.doc.theme))
+    })
+    ok(altKept === true, `Alt+Arrow on a theme swatch chooses nothing (theme unchanged: ${altKept})`)
+
     // one question at a time, by keyboard; the form copy then shows one question per step
     await act(async () => {
       await ds.locator('[data-design] [data-k="design|one"]').focus()
@@ -1549,12 +1586,14 @@ try {
       return {
         wide: document.documentElement.scrollWidth,
         swatches: [...document.querySelectorAll('[data-design] [role="radio"]')].map((b) => Math.round(b.getBoundingClientRect().height)),
+        // the other things a finger aims at: the two colour pickers and the one-at-a-time row
+        targets: [...document.querySelectorAll('[data-design] input[type="color"], [data-design] .fm-design-one')].map((b) => Math.round(b.getBoundingClientRect().height)),
         below: (r('[data-design-preview]')?.y ?? 0) > (r('[data-design] [data-k="design|one"]')?.y ?? 1e9),
         inside: (r('[data-design-preview]')?.right ?? 1e9) <= 390,
       }
     })
-    ok(phone.wide <= 390 && phone.swatches.every((h) => h >= 44) && phone.below && phone.inside,
-      `at 390x844 nothing scrolls sideways, every swatch is at least 44px, the preview sits under the controls (${JSON.stringify(phone)})`)
+    ok(phone.wide <= 390 && phone.swatches.every((h) => h >= 44) && phone.targets.length === 3 && phone.targets.every((h) => h >= 44) && phone.below && phone.inside,
+      `at 390x844 nothing scrolls sideways, every swatch, colour picker and the one-at-a-time row is at least 44px tall, the preview sits under the controls (${JSON.stringify(phone)})`)
     ok(missed.length === 0, `every action of the Design section could be done (${JSON.stringify(missed)})`)
     await ds.close()
   }

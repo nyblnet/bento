@@ -24,7 +24,9 @@ bento/form has not been released yet.
   on what it does, and a live preview card of the form's title and first
   question in the theme. Every choice is one undoable change; Reset puts the
   theme back to the default. A colour that will not be used is kept and
-  warned about, never refused. No format change.
+  warned about, never refused. The verdicts are announced only when they
+  change, and on a phone every swatch, picker and the switch is a 44px
+  target. No format change.
 
 - **Responses as a bento/dash workbook.** The owner file's menu gains "Copy
   responses for bento/dash" and "Save responses as a bento/dash data file…":
