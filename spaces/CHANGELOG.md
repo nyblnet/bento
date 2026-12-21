@@ -14,6 +14,19 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
 
 ## [Unreleased]
 
+- **Editing fixes found by typing into the page.** ⏎ on an empty bullet,
+  numbered item or to-do now leaves the list — a nested item steps out one
+  level, a top-level one becomes a paragraph — where it used to make another
+  empty item. ⌘Z and ⇧⌘Z keep the caret in the block you were typing in, so you
+  can carry on typing (and ⌘Y redo works after an undo). Dragging a page onto
+  the empty part of the sidebar below the page list makes it a top-level page
+  again, as intended, and one drag is one undo step. Reading view now ignores
+  ⌘Z, ⇧⌘Z, ⌘⌥N, ⇧⌘I and ⇧⌘J too, so nothing changes the space while you read.
+  Behind all of it: two new browser checks that type, click and drag through
+  the built file the way a person does — typing and undo, every markdown
+  shortcut, ⏎ and ⌫, the / menu, `[[` links, bold, italic and colour, ⌘K, ⌘F,
+  dragging blocks, pages and board cards, and both kinds of table.
+
 - **A timeline and a workload chart, as view layouts.** The one layout control
   cycles through two more shapes. `gantt` draws a bar per page from its start
   date to its due date, with today marked and overdue work outlined; `workload`
