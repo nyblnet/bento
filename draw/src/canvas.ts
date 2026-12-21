@@ -170,6 +170,8 @@ export class Canvas {
   private clip = ''
   /** id → item for the page shown; dropped whenever the model may have moved */
   private lookup: Map<string, Item> | null = null
+  /** what Find matched on this page: each gets a ring (findbar.ts) */
+  private found: ReadonlySet<string> = new Set()
 
   constructor(private store: Store, host: HTMLElement, private hooks: CanvasHooks) {
     const root = (this.root = document.createElement('div'))
@@ -597,6 +599,7 @@ export class Canvas {
       return `<rect class="${cls}" x="${p.x}" y="${p.y}" width="${s.w * z}" height="${s.h * z}"${rot}/>`
     }
     if (this.target) { const s = shapeOf(page, this.target); if (s) out += outline(s, 'd-target') }
+    if (this.found.size) out += this.foundRings()
     for (const id of sel) {
       const it = itemOf(page, id)
       if (!it) continue
@@ -1429,6 +1432,40 @@ export class Canvas {
     return pageSvg(this.page, (e) => this.routeOf(e), this.measure, {
       ids, bg: this.page.bg ?? null, title: `${this.store.doc.title} · ${this.page.name}`,
     }).svg
+  }
+
+  /** Ring these items (Find's matches on this page); an empty set clears. */
+  markFound(ids: ReadonlySet<string>): void {
+    this.found = ids
+    this.paintOverlay()
+  }
+
+  /** The rings, in screen pixels, for the matches the camera can see: a
+   *  search that matches thousands draws only what is on screen, and at most
+   *  400 of those. Numbers only; no text from the drawing is in it. */
+  private foundRings(): string {
+    const z = this.cam.z
+    const v = this.viewBox()
+    const by = this.byId()
+    const seen = (b: Box): boolean => b.x <= v.x + v.w && v.x <= b.x + b.w && b.y <= v.y + v.h && v.y <= b.y + b.h
+    let out = '', n = 0
+    for (const id of this.found) {
+      const it = by.get(id)
+      if (!it) continue
+      if (isEdge(it)) {
+        const r = this.routeOf(it)
+        if (!seen(r.box)) continue
+        out += `<polyline class="d-found-edge" points="${r.flat.map((p) => { const q = this.toScreen(p); return `${q.x},${q.y}` }).join(' ')}"/>`
+      } else {
+        if (!seen(shapeBounds(it))) continue
+        const p = this.toScreen({ x: it.x, y: it.y })
+        const w = it.w * z, h = it.h * z
+        const rot = it.rot ? ` transform="rotate(${it.rot} ${p.x + w / 2} ${p.y + h / 2})"` : ''
+        out += `<rect class="d-found" x="${p.x - 4}" y="${p.y - 4}" width="${w + 8}" height="${h + 8}" rx="6"${rot}/>`
+      }
+      if (++n >= 400) break
+    }
+    return out
   }
 
   stats(): { items: number; mounted: number; zoom: number } {

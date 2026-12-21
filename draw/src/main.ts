@@ -36,6 +36,8 @@ import { starterDoc } from './starter.ts'
 import { savedNow, wireAutosave } from './autosave.ts'
 import { buildDrawPreview } from './preview.ts'
 import { ImportError, readDrawio, type Imported, type Lost } from './io/drawio.ts'
+import { createFind } from './findbar.ts'
+import { MAP_ICON, createMinimap, type Minimap } from './minimap.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -220,10 +222,12 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   let giving = false
 
   let toolButtons: Array<[HTMLButtonElement, (tool: Tool) => boolean]> = []
+  let minimap: Minimap | null = null // made with the stage's chrome, below
   const canvas = new Canvas(store, stage, {
     onTool: (tool) => { for (const [b, on] of toolButtons) b.classList.toggle('on', on(tool)) },
     onCamera: (cam) => {
       pct.textContent = `${Math.round(cam.z * 100)}%`
+      minimap?.camera()
       if (giving || (given && cam.x === given.x && cam.y === given.y && cam.z === given.z)) return
       given = null
       cams[store.pageId] = { x: cam.x, y: cam.y, z: cam.z }
@@ -377,6 +381,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     fill: () => {
       more.item(t('Save a copy…'), () => void save(true))
       more.separator()
+      more.item(t('Find on the canvas (⌘F)'), () => find.open())
       more.item(t('Export page as SVG'), () => exportSvg(false))
       more.item(t('Export selection as SVG'), () => exportSvg(true), { off: !store.selection.size })
       more.item(t('Copy the page as text'), () => void copy(describe(store.doc), t('Copied as text')))
@@ -448,6 +453,14 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   )
   foot.append(pages, pagesMenu.root, el('span', 'd-grow'), zoom)
   stage.append(props, foot)
+
+  // ── finding your way: Find (⌘F on the canvas) and the minimap (Alt+Shift+M)
+  const find = createFind({ store, canvas, stage, say })
+  const bMap = button(MAP_ICON, () => t('Minimap (Alt+Shift+M)'), () => minimap?.toggle())
+  const mapOn = (on: boolean): void => { bMap.classList.toggle('on', on); bMap.setAttribute('aria-pressed', String(on)) }
+  minimap = createMinimap({ store, canvas, stage, phone: phone.matches, onShow: mapOn })
+  mapOn(minimap.on)
+  zoom.append(bMap)
 
   let toastTimer: ReturnType<typeof setTimeout> | undefined
   const toastEl = el('div', 'd-toast')
@@ -1016,7 +1029,13 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   addEventListener('keydown', (e) => {
     const mod = e.metaKey || e.ctrlKey
     if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); if (!store.readOnly) void save(e.shiftKey); return }
+    // the browser's own Find stays everywhere but the canvas and our own bar
+    const at = document.activeElement
+    if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f' && at && at.tagName !== 'TEXTAREA' && (canvas.root.contains(at) || find.root.contains(at))) {
+      e.preventDefault(); find.open(); return
+    }
     if (typing()) return
+    if (e.altKey && e.shiftKey && !mod && e.code === 'KeyM') { e.preventDefault(); minimap?.toggle(); return }
     if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) store.redo(); else store.undo(); return }
     if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); store.redo() }
   })
@@ -1084,6 +1103,10 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       return e.id
     },
     select: (ids: string[]) => store.select(ids),
+    /** Find on the canvas: open(), search(q), step(back), state(), close() */
+    find,
+    /** the minimap: on, show(on), toggle(), frame() (page to map) */
+    minimap,
     fit: () => canvas.fit(),
     stats: () => canvas.stats(),
     updates: { version: APP_VERSION },

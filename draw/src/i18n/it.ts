@@ -11,6 +11,14 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Find on the canvas": "Trova nell'area di disegno",
+  "Previous match (Shift+Enter)": "Risultato precedente (Maiusc+Invio)",
+  "Next match (Enter)": "Risultato successivo (Invio)",
+  "Close (Esc)": "Chiudi (Esc)",
+  "No matches": "Nessun risultato",
+  "{i} of {n}": "{i} di {n}",
+  "Minimap (Alt+Shift+M)": "Minimappa (Alt+Maiusc+M)",
+  "Find on the canvas (⌘F)": "Trova nell'area di disegno (⌘F)",
   " (downloads a copy)": " (scarica una copia)",
   "(no text)": "(senza testo)",
   "About bento/draw": "Informazioni su bento/draw",

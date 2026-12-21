@@ -11,6 +11,14 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Find on the canvas": "キャンバス内を検索",
+  "Previous match (Shift+Enter)": "前の一致 (Shift+Enter)",
+  "Next match (Enter)": "次の一致 (Enter)",
+  "Close (Esc)": "閉じる (Esc)",
+  "No matches": "一致なし",
+  "{i} of {n}": "{i} / {n}",
+  "Minimap (Alt+Shift+M)": "ミニマップ (Alt+Shift+M)",
+  "Find on the canvas (⌘F)": "キャンバス内を検索 (⌘F)",
   " (downloads a copy)": " (コピーをダウンロードします)",
   "(no text)": "(テキストなし)",
   "About bento/draw": "bento/draw について",

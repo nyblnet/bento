@@ -11,6 +11,14 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Find on the canvas": "在画布中查找",
+  "Previous match (Shift+Enter)": "上一个匹配 (Shift+Enter)",
+  "Next match (Enter)": "下一个匹配 (Enter)",
+  "Close (Esc)": "关闭 (Esc)",
+  "No matches": "无匹配",
+  "{i} of {n}": "第 {i} 个，共 {n} 个",
+  "Minimap (Alt+Shift+M)": "小地图 (Alt+Shift+M)",
+  "Find on the canvas (⌘F)": "在画布中查找 (⌘F)",
   " (downloads a copy)": "（会下载一份副本）",
   "(no text)": "（无文字）",
   "About bento/draw": "关于 bento/draw",

@@ -18677,3 +18677,31 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/draw: Find and the minimap
+
+- **Keys.** Find is `Mod+F`, taken only while the canvas or the find bar has
+  the focus (anywhere else it stays the browser's). The minimap is
+  `Alt+Shift+M`, matched by `KeyboardEvent.code` (`KeyM`) because Alt changes
+  the character on a Mac. Plain `M` is the ink branch's highlighter, every
+  `Shift+letter` reaches a tool key, and `Mod+Shift+M` is the browser's (a
+  profile switcher in Chrome, responsive mode in Firefox). Both are wired in
+  `draw/src/main.ts`'s window keydown in a few lines, ready to move into the
+  command registry (`draw/src/commands.ts`, PR #1224) as `find` (`Mod+F`,
+  scope: canvas or bar) and `minimap` (`Alt+Shift+M`).
+- **Viewer state, never the file.** The minimap's shown/hidden is kept in
+  localStorage (`bento-draw-minimap`, through kernel storage.ts), and a
+  phone starts without it. Find's query, matches and rings are not kept.
+- **Searching is not editing.** Find selects, switches the page and moves the
+  camera; none of it is an undo step or a revision. Matching is a plain
+  substring after folding (lower case, NFKD, combining marks dropped, white
+  space runs as one space); never a regular expression.
+- **The camera Find gives a match** (`navigate.ts findCamera`): untouched if
+  the match is in view at a readable zoom; zoomed out to fit one too large;
+  zoomed in to 0.8 (never further, never past 1.5) for a small one seen from
+  far out; otherwise only panned. A glide keeps the match on screen.
+- **Document colours on the map** pass `safeColor()` (items) or a strict hex
+  (paper) and are drawn on a `<canvas>`; none is ever written to a style.
+
+Guarded by `scripts/test-draw-navigate.ts` and section AC of
+`scripts/test-draw-editor-browser.mjs`.
