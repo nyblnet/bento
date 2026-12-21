@@ -12,6 +12,8 @@ import { applyPatch } from '../dash/src/store.ts'
 import { parseDoc } from '../dash/src/model.ts'
 import { derivedVectors, linkRids, ridsIn, setLinkPatches, fold } from '../dash/src/links.ts'
 import { formatValue } from '../dash/src/format.ts'
+import { Store, readCell } from '../dash/src/store.ts'
+import { kindPatches, parseDuration, formatDuration, safeHref, optionsIn, optionSlot, ratingClick, mirrorsOf } from '../dash/src/kinds.ts'
 import type { DashDoc, TableSheet } from '../dash/src/model.ts'
 
 let failures = 0
@@ -145,6 +147,88 @@ console.log('\nthe file round-trips: list cells and the new column fields surviv
   ok(J((sheet(d, 'orders').data as Record<string, { v: unknown[] }>).client.v) === '[[1],[1,2],[2],null]', 'array cells kept as written')
   ok(J(col(sheet(d, 'clients'), 'orders').inverseOf) === '{"table":"orders","col":"client"}' && col(sheet(d, 'clients'), 'spent').agg === 'sum',
     'inverseOf, via, field and agg kept')
+}
+
+console.log('\ndurations: typed as a clock, stored as seconds, shown as h:mm:ss')
+for (const [typed, want] of [['1:30:15', 5415], ['1:30', 5400], ['0:00:07', 7], ['90', 5400], ['1.5h', 5400], ['1h 30m', 5400], ['45s', 45], ['-0:30', -1800], ['', null], ['abc', null], ['1:75', null]] as const) {
+  ok(parseDuration(typed) === want, `${J(typed)} → ${J(want)} (got ${J(parseDuration(typed))})`)
+}
+ok(formatDuration(5415) === '1:30:15' && formatDuration(-7) === '-0:00:07' && formatDuration(360000) === '100:00:00', 'formatDuration: h:mm:ss, hours unbounded, sign kept')
+
+console.log('\nlinks out of a cell: only http(s), mailto and tel')
+for (const [kind, v, want] of [
+  ['url', 'javascript:alert(1)', null], ['url', 'JavaScript:alert(1)', null], ['url', ' javascript:alert(1)', null],
+  ['url', 'java\tscript:alert(1)', null], ['url', 'data:text/html,<b>x</b>', null], ['url', 'vbscript:x', null],
+  ['url', 'file:///etc/passwd', null], ['url', 'mailto:a@b.c', null],
+  ['url', 'https://example.com/a?b=1', 'https://example.com/a?b=1'], ['url', 'http://x.io', 'http://x.io/'],
+  ['url', 'example.com/path', 'https://example.com/path'], ['url', 'not a url', null],
+  ['email', 'ada@x.io', 'mailto:ada@x.io'], ['email', 'ada@x.io?bcc=evil@y.z', null], ['email', 'javascript:a@b.c', null],
+  ['phone', '+44 (20) 7946-0018', 'tel:+442079460018'], ['phone', 'javascript:1', null], ['phone', '12', null],
+  ['text', 'https://example.com', null], ['url', 42, null],
+] as const) {
+  ok(safeHref(kind, v) === want, `${kind} ${J(v)} → ${J(want)} (got ${J(safeHref(kind, v))})`)
+}
+
+console.log('\nmulti-select cells and their fixed palette')
+ok(J(optionsIn(['a', 'b', 'a', '', 3])) === '["a","b","3"]' && J(optionsIn('x, y')) === '["x","y"]' && J(optionsIn(null)) === '[]',
+  'a list, a comma string (a dictionary column) and nothing all read as options')
+ok(optionSlot({ options: ['a', 'b'] }, 'b') === 1 && optionSlot({ options: ['a'] }, 'zz') === -1 && optionSlot({ options: Array.from({ length: 10 }, (_, i) => `o${i}`) }, 'o9') === 1,
+  'a chip colour is the option\'s index into the fixed palette, wrapping; unknown options get none')
+ok(ratingClick(3, 4) === 4 && ratingClick(4, 4) === null, 'a star click sets the rating; clicking the lit top star clears it')
+
+console.log('\nturning a column into a kind is ONE undoable step')
+{
+  const d = workbook()
+  const orders = sheet(d, 'orders')
+  orders.columns.push({ id: 'who', name: 'Who', type: 'text' })
+  ;(orders.data as Record<string, unknown>).who = { enc: 'dict', dict: ['Ada', 'Ada, Bo', 'nobody'], idx: [0, 1, 2, null] }
+  const store = new Store(d)
+  const before = JSON.stringify(store.doc.sheets)   // `modified` moves on every commit, by design
+  store.commit(kindPatches(store.doc, orders, col(orders, 'who'), 'link', { to: 'clients' }))
+  const who = col(sheet(store.doc, 'orders'), 'who')
+  ok(who.kind === 'link' && who.to === 'clients', 'the column is a link to Clients')
+  ok(J(linkRids(store.doc, sheet(store.doc, 'orders'), who)) === '[[1],[1,2],[],[]]',
+    `names were matched to the target's primary field; an unknown name links nothing (got ${J(linkRids(store.doc, sheet(store.doc, 'orders'), who))})`)
+  const m = mirrorsOf(store.doc, sheet(store.doc, 'orders'), 'who')
+  ok(m.length === 1 && m[0].sheet.id === 'clients' && !(m[0].col.id in sheet(store.doc, 'clients').data), 'a mirror was added to Clients, storing nothing')
+  ok(J(linkRids(store.doc, sheet(store.doc, 'clients'), m[0].col)) === '[[10,11],[11],[]]', 'and it reads the backlinks')
+  store.undo()
+  ok(JSON.stringify(store.doc.sheets) === before, 'one undo restores the column, its values and removes the mirror, byte for byte')
+  store.redo()
+  // and back to a plain column: the NAMES are what is left, and the mirror goes
+  store.commit(kindPatches(store.doc, sheet(store.doc, 'orders'), col(sheet(store.doc, 'orders'), 'who'), null))
+  const o2 = sheet(store.doc, 'orders')
+  const plain = col(o2, 'who')
+  ok(plain.kind === undefined && plain.to === undefined, 'clearing the kind removes kind and to')
+  ok(J([0, 1, 2, 3].map((r) => readCell(o2.data.who, r))) === '["Ada","Ada, Bo",null,null]', 'the cells keep the names the reader saw, as text')
+  ok(mirrorsOf(store.doc, o2, 'who').length === 0, 'and the mirror is gone')
+}
+{
+  const d = workbook()
+  const clients = sheet(d, 'clients')
+  // a rollup made from a column that HAD values: they are cleared, not hidden
+  clients.columns.push({ id: 'old', name: 'Old', type: 'text' })
+  ;(clients.data as Record<string, unknown>).old = { enc: 'raw', v: ['x', 'y', 'z'] }
+  const store = new Store(d)
+  store.commit(kindPatches(store.doc, clients, col(clients, 'old'), 'rollup', { via: 'orders', field: 'amount', agg: 'max' }))
+  const c2 = sheet(store.doc, 'clients')
+  ok(col(c2, 'old').type === 'number' && col(c2, 'old').agg === 'max', 'a rollup is number-based with its settings')
+  ok(J([0, 1, 2].map((r) => readCell(c2.data.old, r))) === '[null,null,null]', 'values a derived kind would hide are cleared (undo brings them back)')
+  ok(J(derivedVectors(store.doc, c2).vectors.get('old')) === '[5,7,null]', 'and it computes: Ada max(3,5), Bo max(5,7), Cy none')
+}
+{
+  const d = workbook()
+  const clients = sheet(d, 'clients')
+  // a Rating over words is REFUSED by the base-type change, never zeroed
+  let threw = ''
+  try { for (const p of kindPatches(d, clients, col(clients, 'name'), 'rating')) applyPatch(d, p) } catch (e) { threw = String(e) }
+  ok(threw.includes('cannot be read as number'), `a Rating over names is refused (${threw.slice(0, 80)})`)
+  const d2 = workbook()
+  const c2 = sheet(d2, 'clients')
+  ;(c2.data as Record<string, unknown>).name = { enc: 'raw', v: ['red, blue', 'blue', null] }
+  for (const p of kindPatches(d2, c2, col(c2, 'name'), 'multi')) applyPatch(d2, p)
+  ok(J(col(c2, 'name').options) === '["red","blue"]' && J(readCell(c2.data.name, 0)) === '["red","blue"]',
+    'Multiple select splits comma text into options and collects the choices')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
