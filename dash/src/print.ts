@@ -105,7 +105,7 @@ import { readCell, type Store } from './store.ts'
 import { hiddenSet, readFrozen } from './rowcol.ts'
 import { colToLetters } from './a1.ts'
 import { recalc, isErr, type Vec } from './formula.ts'
-import { evaluateRules, type CellStyle } from './condfmt.ts'
+import { cfNamedCols, evaluateRules, type CellStyle } from './condfmt.ts'
 import { safeColor } from './color.ts'
 import {
   aggregate, NO_TOTAL, canvasAlign, canvasKey, canvasShown, canvasUsed, viewStatusText,
@@ -568,14 +568,20 @@ function tableMarkup(
   const styles = new Map<string, Array<CellStyle | null>>()
   const rules = (sheet as unknown as { condfmt?: Record<string, unknown[]> }).condfmt
   if (rules) {
-    for (const c of vis) {
-      const rs = rules[c.id]
-      if (!Array.isArray(rs) || !rs.length) continue
+    const colVals = (c: Column): unknown[] => {
       const comp = view.computed?.get(c.id)
       const vals: unknown[] = new Array(all)
       for (let i = 0; i < all; i++) vals[i] = comp ? comp[i] : readCell(sheet.data[c.id], i)
+      return vals
+    }
+    // formula rules bind the other columns by name, hidden ones included —
+    // exactly as the grid does
+    const named = cfNamedCols(sheet, rules, colVals)
+    for (const c of vis) {
+      const rs = rules[c.id]
+      if (!Array.isArray(rs) || !rs.length) continue
       try {
-        styles.set(c.id, evaluateRules(rs as never, vals))
+        styles.set(c.id, evaluateRules(rs as never, colVals(c), named))
       } catch { /* a rule this build cannot run leaves the column plain */ }
     }
   }

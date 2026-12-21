@@ -802,6 +802,35 @@ function formulaMask(expr: string, values: unknown[], cols?: Record<string, unkn
   return values.map((_, i) => truthy(out[i]))
 }
 
+/**
+ * The sheet's columns BY NAME, for `formula` rules — `value > [Target]`
+ * compares one column with another, and nothing else binds `[Target]`. Built
+ * only when some rule on the sheet is a formula (the common sheet has none,
+ * and every column read here is a whole-column copy). A name two columns
+ * share is left out rather than bound to whichever came last.
+ */
+export function cfNamedCols<C extends { id: string; name: string }>(
+  sheet: { columns: readonly C[] },
+  rules: Record<string, unknown> | null | undefined,
+  values: (c: C) => unknown[],
+): Record<string, unknown[]> | undefined {
+  if (!rules || typeof rules !== 'object') return undefined
+  const any = Object.values(rules).some((rs) => Array.isArray(rs) &&
+    rs.some((r) => !!r && typeof r === 'object' && (r as { kind?: unknown }).kind === 'formula'))
+  if (!any) return undefined
+  const seen = new Map<string, number>()
+  for (const c of sheet.columns) {
+    const k = String(c.name).toLowerCase()
+    seen.set(k, (seen.get(k) ?? 0) + 1)
+  }
+  const out: Record<string, unknown[]> = {}
+  for (const c of sheet.columns) {
+    if (seen.get(String(c.name).toLowerCase()) !== 1) continue
+    out[c.name] = values(c)
+  }
+  return out
+}
+
 // --- evaluation --------------------------------------------------------------
 
 /**

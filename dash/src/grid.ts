@@ -31,7 +31,7 @@ import {
   fillCells, type Box, type FillCell, type FillMode, type Range,
 } from './select.ts'
 import { buildOrder, type ColumnFilter } from './filter.ts'
-import { evaluateRules, condCellCss, dataBarHtml, cfIconSlot, cfIconOnly, type CellStyle } from './condfmt.ts'
+import { evaluateRules, condCellCss, dataBarHtml, cfIconSlot, cfIconOnly, cfNamedCols, type CellStyle } from './condfmt.ts'
 import { hydrateCfIcons } from './cficons.ts'
 import { colToLetters, formatRef, parseRef } from './a1.ts'
 import { acceptsRef, refText, type Pos } from './pointref.ts'
@@ -1472,12 +1472,16 @@ export class Grid {
     this.styles.clear()
     const rules = (s as unknown as { condfmt?: Record<string, unknown[]> }).condfmt
     if (rules) {
+      const colVals = (c: Column): unknown[] => {
+        const comp = this.computed.get(c.id)
+        return Array.from({ length: all }, (_, i) => comp ? comp[i] : readCell(s.data[c.id], i))
+      }
+      // a FORMULA rule binds the sheet's other columns by name (condfmt.ts)
+      const named = cfNamedCols(s, rules, colVals)
       for (const c of cols(s)) {
         const rs = rules[c.id]
         if (!Array.isArray(rs) || !rs.length) continue
-        const comp = this.computed.get(c.id)
-        const vals = Array.from({ length: all }, (_, i) => comp ? comp[i] : readCell(s.data[c.id], i))
-        this.styles.set(c.id, evaluateRules(rs as never, vals))
+        this.styles.set(c.id, evaluateRules(rs as never, colVals(c), named))
       }
     }
     const order = this.store.order[s.id]
