@@ -247,7 +247,7 @@ jobs:
         run: |
           npm ci --prefix type
           npm run build:single --prefix type
-      - name: New from template opens a dialog of real miniatures and starts a new, dormant document from each
+      - name: Start from a template opens a dialog of real miniatures and starts a new, dormant document from each
         # Each template in turn: a new docId and room, no relay connection,
         # paginated, serialized back unchanged; arrow keys, Tab trap and Escape
         # in the gallery; one Undo brings the previous document back.

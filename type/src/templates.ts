@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
 //
-// Templates — the documents "New from template…" starts from.
+// Templates — the documents "Start from a template…" starts from.
 //
 // DOM-FREE, like bento/slides' starterdeck.ts: every template is a function
 // that BUILDS a fresh TypeDoc, so it can be checked in node

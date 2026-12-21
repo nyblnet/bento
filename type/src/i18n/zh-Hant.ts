@@ -4,8 +4,8 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
-  "New from template…": "從範本新增…",
-  "New from template": "從範本新增",
+  "Start from a template…": "從範本開始…",
+  "Start from a template": "從範本開始",
   "Starts a new document. The one open now is not changed on disk, and ⌘Z brings it back.": "建立新文件。目前開啟的文件在磁碟上不會被更改，⌘Z 可以找回它。",
   "New document from “{name}” — ⌘S saves it as a new file; ⌘Z brings back the previous one": "已從「{name}」建立新文件 — ⌘S 另存為新檔案；⌘Z 找回先前的文件",
   "Blank document": "空白文件",

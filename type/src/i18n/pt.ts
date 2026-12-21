@@ -15,8 +15,8 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
-  "New from template…": "Novo a partir de modelo…",
-  "New from template": "Novo a partir de modelo",
+  "Start from a template…": "Começar com um modelo…",
+  "Start from a template": "Começar com um modelo",
   "Starts a new document. The one open now is not changed on disk, and ⌘Z brings it back.": "Começa um documento novo. O que está aberto não é alterado no disco, e ⌘Z o traz de volta.",
   "New document from “{name}” — ⌘S saves it as a new file; ⌘Z brings back the previous one": "Novo documento a partir de “{name}” — ⌘S salva como um arquivo novo; ⌘Z traz de volta o anterior",
   "Blank document": "Documento em branco",

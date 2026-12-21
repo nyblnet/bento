@@ -28,7 +28,7 @@ import './math.ts';      // mathematics: inline formulas and display equations
 export {};
 import './link.ts';
 import './toc.ts';        // section numbering + table of contents
-import './templatewire.ts'; // New from template… — the gallery (templates.ts holds the documents)
+import './templatewire.ts'; // Start from a template… — the gallery (templates.ts holds the documents)
 import './fieldwire.ts';  // fields' page numbers + "Turn {{…}} tokens into fields" (after toc)
 // comments — margin notes on a range of text, with replies and resolution.
 // Anchors ride inline.ts `shift`, so they move exactly as marks and footnote

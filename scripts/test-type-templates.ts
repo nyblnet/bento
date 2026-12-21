@@ -3,7 +3,7 @@
 // Copyright (c) 2026 The Bento authors
 // bento/type templates.  node scripts/test-type-templates.ts
 //
-// "New from template…" starts a NEW document, so every template has to be one
+// "Start from a template…" starts a NEW document, so every template has to be one
 // this build would open without complaint and one that is genuinely new. What
 // this exists to prevent:
 //

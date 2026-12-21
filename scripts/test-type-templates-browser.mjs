@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
-// bento/type "New from template…" in a real browser, against the built shell.
+// bento/type "Start from a template…" in a real browser, against the built shell.
 //   node scripts/test-type-templates-browser.mjs     (after npm run build:single in type/)
 //
 // The node rig (test-type-templates.ts) proves each template is a valid, new,
@@ -38,7 +38,7 @@ try {
 
   const openGallery = async () => {
     await p.click('#more')
-    await p.locator('#moreMenu button', { hasText: 'New from template' }).click()
+    await p.locator('#moreMenu button', { hasText: 'Start from a template' }).click()
     await p.waitForSelector('.t-tpl-dlg')
   }
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
 //
-// "New from template…" — the gallery, and what choosing a template does.
+// "Start from a template…" — the gallery, and what choosing a template does.
 //
 // WHAT CHOOSING DOES. A template is a NEW document, so it gets a new identity:
 // templates.ts builds it with a fresh docId and no `collab`. It is opened in
@@ -92,7 +92,7 @@ function gallery(): Promise<Template | null> {
     const card = el('div', 't-dlg t-tpl-dlg');
     card.setAttribute('role', 'dialog');
     card.setAttribute('aria-modal', 'true');
-    const title = el('h2', 't-tpl-title', t('New from template'));
+    const title = el('h2', 't-tpl-title', t('Start from a template'));
     title.id = 't-tpl-title';
     card.setAttribute('aria-labelledby', title.id);
     const lede = el('p', 't-tpl-lede',
@@ -188,7 +188,7 @@ export function openTemplate(ctx: FeatureContext, tpl: Template): void {
 
 registerMenuItem({
   id: 'new-from-template',
-  label: () => t('New from template…'),
+  label: () => t('Start from a template…'),
   order: 1,
   run(ctx) {
     void gallery().then(tpl => { if (tpl) openTemplate(ctx, tpl); });
