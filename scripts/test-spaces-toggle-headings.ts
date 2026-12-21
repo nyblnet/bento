@@ -27,18 +27,31 @@
 //      heading, so its forward pass draws every child once, at the top level,
 //      straight after the heading; and an older importer reading the export
 //      gets a toggle holding the same words and children.
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { toMarkdown } from '../spaces/src/about.ts'
 import { parseNote, inlineHtml } from '../spaces/src/markdown.ts'
 import { Store } from '../spaces/src/store.ts'
-import { SPEC, containerOf, isToggleHeading, headingLevel, mdLayout } from '../spaces/src/blocks.ts'
-import {
-  sectionRange, foldableHeadings, foldedAway, foldsHiding, splitPlacement,
-  toggleHeadingTrigger, applyToggleHeading, subtreeEnd, belowPlacement,
-} from '../spaces/src/sections.ts'
 import { insertItems } from '../spaces/src/inserts.ts'
 import { pageToDeck } from '../spaces/src/todeck.ts'
 import { validateDoc } from '../spaces/src/agent.ts'
 import { type Block, type Page, type SpacesDoc, defaultTheme, parseDoc, effectiveParents } from '../spaces/src/model.ts'
+
+// THE TWO MODULES UNDER TEST ARE LOADED BY NODE, not bundled. Both are pure
+// and import only extension-ful modules, so node's own TypeScript loader reads
+// them from the checkout the rig runs in (the repo root is the working
+// directory, in CI and in scripts/test-spaces.mjs). Bundled, a checkout that
+// lacks sections.ts — the base of this change — stopped at esbuild's "Could not
+// resolve" before a single row; loaded, it is node's "Cannot find module" for
+// the file the change adds, which is the honest answer on that tree.
+const src = (f: string) => pathToFileURL(join(process.cwd(), 'spaces/src', f)).href
+type Blocks = typeof import('../spaces/src/blocks.ts')
+type Sections = typeof import('../spaces/src/sections.ts')
+const { SPEC, containerOf, isToggleHeading, headingLevel, mdLayout } = await import(src('blocks.ts')) as Blocks
+const {
+  sectionRange, foldableHeadings, foldedAway, foldsHiding, splitPlacement,
+  toggleHeadingTrigger, applyToggleHeading, subtreeEnd, belowPlacement,
+} = await import(src('sections.ts')) as Sections
 
 let checks = 0
 let failures = 0
