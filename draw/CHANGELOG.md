@@ -97,6 +97,19 @@ The first slice: one person, one file, diagrams and a whiteboard.
   stays as it is and a message says why. One
   undo puts it all back. Pressed again it moves nothing, and pressed in the
   middle of a drag it puts the drag back first.
+- **Mind maps that lay themselves out.** "New mind map" in the menu puts a
+  central topic in view, ready to type. On a topic, Tab adds a child and
+  Enter a sibling, each selected with its label open, so a whole map can be
+  typed without the mouse; Shift+Tab goes to the parent, and the "+" beside
+  a selected topic adds a child by pointer or finger. The map lays itself
+  out as it grows: children in a column to the right, siblings stacked in the
+  order they were made and centred on their parent, the root left where it
+  is, and a topic widens to hold its words. Each new topic, with the layout
+  it causes, is one undo step. Main branches take a colour each, and what
+  grows from them shares it. Any shape can start a map ("Add a child topic"
+  in the menu). Tab still walks the shapes everywhere else, a walk passes
+  through a map without adding to it, and Delete removes only the topic
+  selected.
 - **A picture in file managers.** A saved file carries a still of its first
   page, which thumbnails and preview panes can show. It is at most about
   64 KB: a large drawing is shown without its words, or as its title. A

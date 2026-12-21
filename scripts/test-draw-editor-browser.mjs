@@ -87,6 +87,16 @@
 //      would have to grow over a note not in it is held (nothing moves, no
 //      step, the toast says why); the Mermaid dialog closed with Escape gives
 //      focus back to the canvas.
+//   AF. MIND MAPS. "New mind map" opens a root to type over; typing, Tab, Tab,
+//      Tab, Enter, Enter builds that tree in the model, glued right side to
+//      left, nothing overlapping on screen, siblings in order and centred
+//      under their parent, the root unmoved, a long label widening its topic.
+//      Every new topic (with its layout) and every label is its own undo step,
+//      walked back and forward exactly. The "+" past a selected topic adds a
+//      child; Shift+Tab goes up; Tab on a topic chosen that way adds a child;
+//      Delete takes only the topic. On ordinary shapes Tab still walks and
+//      Enter still edits, and a Tab walk through a map visits every topic and
+//      adds none.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -157,6 +167,13 @@
 //      frame took the note in; focus left on the page body).
 //      (The layout's corner, the 'auto' re-check and an end's unknown keys
 //      are held by test-draw-layout.ts section 7.)
+//   AF. in mindmap-ui.ts: drop the `walked === it.id` check (a walk through a
+//      map adds topics), or make grow() add in one store.change and select in
+//      another that writes (two steps); in mindmap.ts add(): skip layoutMap
+//      (topics overlap, siblings out of order); in canvas.ts: drop the
+//      onLabel call (the long label does not widen) -> AF goes red. (Tree
+//      geometry, determinism and the non-tree and locked cases are held by
+//      test-draw-mindmap.ts.)
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -2127,6 +2144,154 @@ try {
     await frames(p)
     const backTo = await p.evaluate(() => document.activeElement === window.bento.canvas.root)
     ok(backTo && await p.locator('.bkd-card').count() === 0, 'the Import Mermaid dialog closed with Escape returns focus to the canvas')
+    ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
+    await ctx.close()
+  }
+
+  // ──────────────────────────────────────────────────────────── AF. mind maps
+  if (section('AF. mind maps')) {
+    const { ctx, p, requests, errors } = await fresh()
+    const snap = () => p.evaluate(() => JSON.parse(JSON.stringify(window.bento.store.page.shapes)))
+    const typing = () => p.evaluate(() => { const ta = document.querySelector('textarea.d-edit'); return ta && document.activeElement === ta ? ta.value : null })
+    const sel = () => p.evaluate(() => [...window.bento.store.selection])
+    await p.evaluate(() => {
+      const b = window.bento
+      b.store.changeDoc(() => { b.store.page.shapes = [] })
+      const a = b.add('rect', -700, 0, 'Plain A')
+      const c = b.add('rect', -700, 260, 'Plain B')
+      b.connect(a, c)
+      b.select([])
+      // every change from here on, as the page stood after it
+      window.__hist = []
+      b.store.on('doc', () => window.__hist.push(JSON.stringify(b.store.page.shapes)))
+    })
+    const start = await snap()
+    await p.getByRole('button', { name: 'More', exact: true }).click()
+    await p.locator('.bkm-item', { hasText: 'New mind map' }).click()
+    await p.waitForSelector('textarea.d-edit')
+    ok((await typing()) === 'Central topic', `"New mind map" makes a root topic, its label open to type over (${JSON.stringify(await typing())})`)
+    const rootId = (await sel())[0]
+    const root0 = await item(p, rootId)
+    // Tab, Tab, Tab, Enter, Enter, typing a label before each
+    const LONG = 'Shirts and trousers for the whole week'
+    const steps = [['Trip', 'Tab'], ['Pack', 'Tab'], ['Clothes', 'Tab'], ['Socks', 'Enter'], [LONG, 'Enter'], ['Hats', 'Escape']]
+    const made = [rootId]
+    let opened = true
+    for (const [label, key] of steps) {
+      await p.keyboard.type(label)
+      await p.keyboard.press(key)
+      await frames(p)
+      if (key === 'Escape') break
+      const now = (await sel())[0]
+      opened = opened && (await typing()) === '' && !made.includes(now)
+      made.push(now)
+    }
+    ok(opened, 'each Tab and Enter adds a new topic, selected, its empty label open for typing')
+    const all = await snap()
+    const byText = Object.fromEntries(all.filter((x) => x.kind !== 'edge').map((x) => [x.text, x]))
+    const branches = all.filter((x) => x.kind === 'edge' && byText.Trip && made.includes(x.from.el))
+    const parentOf = (t) => { const e = branches.find((x) => x.to.el === byText[t]?.id); return all.find((x) => x.id === e?.from.el)?.text }
+    const tree = ['Pack', 'Clothes', 'Socks', LONG, 'Hats'].map((t) => `${t}<${parentOf(t)}`)
+    ok(isDeepStrictEqual(tree, ['Pack<Trip', 'Clothes<Pack', 'Socks<Clothes', `${LONG}<Clothes`, 'Hats<Clothes']), `the tree asked for, labels typed between the steps (${tree.join(', ')})`)
+    ok(branches.length === 5 && branches.every((e) => e.from.side === 'right' && e.to.side === 'left' && e.route === 'curve' && made.includes(e.to.el)),
+      `five branches, each glued right side to left side (${branches.map((e) => `${e.from.side}>${e.to.side}`).join(' ')})`)
+    const rects = []
+    for (const id of made) rects.push(await rectOf(p, id))
+    const overl = []
+    for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) {
+      const a = rects[i], b = rects[j]
+      if (a && b && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h) overl.push(`${i}/${j}`)
+    }
+    ok(rects.every(Boolean) && overl.length === 0, `on screen, no two topics overlap (${overl.join(', ') || 'none'})`)
+    const [rT, rP, rC, rS, rL, rH] = rects
+    ok(rP.x > rT.x + rT.w && rC.x > rP.x + rP.w && rS.x > rC.x + rC.w && rS.y < rL.y && rL.y < rH.y,
+      'on screen, each generation stands right of its parent, and the siblings stand in the order they were made')
+    ok(near(rC.y + rC.h / 2, (rS.y + rS.h / 2 + rH.y + rH.h / 2) / 2, 2), 'a parent is centred on its children, on screen')
+    ok(byText[LONG].w > byText.Socks.w && rL.w > rS.w + 40, `a long label widened its topic (${byText.Socks.w} → ${byText[LONG].w})`)
+    ok(byText.Trip.x === root0.x && byText.Trip.y === root0.y, 'the root never moved')
+
+    // one undo step each: the new root, then each label and each new topic
+    // (with the layout it caused) on its own
+    const hist = await p.evaluate(() => window.__hist.slice())
+    ok(hist.length === 12, `twelve changes: the root, six labels, five topics (${hist.length})`)
+    await p.evaluate(() => window.bento.canvas.root.focus())
+    let undoneOk = true
+    for (let i = hist.length - 2; i >= -1; i--) {
+      await p.keyboard.press('ControlOrMeta+z')
+      const want = i >= 0 ? JSON.parse(hist[i]) : start
+      if (!isDeepStrictEqual(await snap(), want)) { undoneOk = false; console.log(`    undo to change ${i} differs`); break }
+    }
+    ok(undoneOk, 'twelve undos walk back through every one of them exactly, the layout of each new topic with it')
+    for (let i = 0; i < 12; i++) await p.keyboard.press('ControlOrMeta+Shift+z')
+    ok(isDeepStrictEqual(await snap(), all), 'and twelve redos bring the whole map back')
+
+    // the pointer: a topic clicked, then the "+" past it, then Tab
+    await p.evaluate(() => window.bento.select([]))
+    const s0 = await midOf(p, byText.Socks.id)
+    await p.mouse.click(s0.x, s0.y)
+    await frames(p)
+    const plus = await p.evaluate(() => { const b = document.querySelector('.d-mm-add'); if (!b || b.hidden) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, name: b.getAttribute('aria-label') } })
+    const rSock = await rectOf(p, byText.Socks.id)
+    ok(!!plus && plus.x > rSock.x + rSock.w && near(plus.y, rSock.y + rSock.h / 2, 2) && plus.name === 'Add a child topic (Tab)',
+      `a selected topic shows a named "+" just past its right side (${JSON.stringify(plus)})`)
+    const n0 = (await snap()).length
+    await p.mouse.click(plus.x, plus.y)
+    await frames(p)
+    const viaPlus = (await sel())[0]
+    ok((await snap()).length === n0 + 2 && (await typing()) === '' && (await item(p, viaPlus))?.mind === true,
+      'clicking it adds a child topic and its branch, label open')
+    await p.keyboard.type('Wool')
+    await p.keyboard.press('Escape')
+    await frames(p)
+    ok((await item(p, viaPlus)).text === 'Wool' && (await p.evaluate(() => document.activeElement === window.bento.canvas.root)), 'Escape commits it and focus is on the canvas')
+    await p.keyboard.press('Shift+Tab')
+    await frames(p)
+    ok(isDeepStrictEqual(await sel(), [byText.Socks.id]), 'Shift+Tab selects the parent')
+    await p.keyboard.press('Shift+Tab')
+    await frames(p)
+    ok(isDeepStrictEqual(await sel(), [byText.Clothes.id]), 'and again, its parent')
+    const n1 = (await snap()).length
+    await p.keyboard.press('Tab')
+    await frames(p)
+    ok((await snap()).length === n1 + 2 && (await typing()) === '', 'Tab on a topic chosen that way adds a child')
+    await p.keyboard.press('Escape')
+    await p.keyboard.press('ControlOrMeta+z')
+    await frames(p)
+    ok((await snap()).length === n1, 'one undo takes it away again')
+
+    // Delete takes only the topic, as for any shape
+    await p.evaluate((id) => { window.bento.select([id]); window.bento.canvas.root.focus() }, byText.Clothes.id)
+    await p.keyboard.press('Delete')
+    await frames(p)
+    const afterDel = await snap()
+    ok(!afterDel.some((x) => x.id === byText.Clothes.id) && ['Socks', 'Hats', LONG].every((t) => afterDel.some((x) => x.text === t)), 'Delete on a topic deletes that topic only; its children stay')
+    await p.keyboard.press('ControlOrMeta+z')
+
+    // ordinary shapes keep Tab and Enter
+    await p.evaluate(() => { window.bento.select([]); window.bento.canvas.root.focus() })
+    const pa = (await snap()).find((x) => x.text === 'Plain A')
+    await p.evaluate((id) => { window.bento.canvas.reveal(id) }, pa.id)
+    await frames(p)
+    const m0 = await midOf(p, pa.id)
+    await p.mouse.click(m0.x, m0.y)
+    await frames(p)
+    ok(isDeepStrictEqual(await sel(), [pa.id]), 'an ordinary shape, clicked')
+    const count = (await snap()).length
+    await p.keyboard.press('Tab')
+    await frames(p)
+    const next = await item(p, (await sel())[0])
+    ok(next && next.id !== pa.id && next.kind !== 'edge' && (await snap()).length === count, `Tab on an ordinary shape (with a connector out of it) walks to the next shape and adds nothing (${next?.text})`)
+    await p.evaluate((id) => window.bento.select([id]), pa.id)
+    await p.keyboard.press('Enter')
+    ok((await typing()) === 'Plain A' && (await snap()).length === count, 'Enter on an ordinary shape still edits its label')
+    await p.keyboard.press('Escape')
+    // a walk passes through a map: from nothing selected, Tab visits every shape once and adds nothing
+    await p.keyboard.press('Escape')
+    const shapes = (await snap()).filter((x) => x.kind !== 'edge').length
+    const seen = new Set()
+    for (let i = 0; i < shapes; i++) { await p.keyboard.press('Tab'); seen.add((await sel())[0]) }
+    const count2 = (await snap()).length
+    ok(seen.size === shapes && count2 === count, `a Tab walk visits all ${shapes} shapes, topics included, and makes none (${seen.size} visited; ${count} → ${count2} items)`)
     ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
     await ctx.close()
   }

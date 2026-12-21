@@ -51,6 +51,9 @@ export interface CanvasHooks {
   onTool(tool: Tool): void
   /** the camera moved or zoomed */
   onCamera(cam: Camera): void
+  /** a label was committed: called inside that change, so what it does to
+   *  the page (a mind-map topic fitting its words) is the same undo step */
+  onLabel?(id: string): void
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -1198,6 +1201,7 @@ export class Canvas {
           const l = labelLayout(it, this.measure)
           it.h = Math.max(it.h, Math.ceil(l.lines.length * l.lineHeight + 8))
         }
+        this.hooks.onLabel?.(it.id)
       })
     }
     // free text nobody typed into is not left behind as an invisible box

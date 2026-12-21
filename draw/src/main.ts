@@ -39,6 +39,7 @@ import { ImportError, readDrawio, type Imported, type Lost } from './io/drawio.t
 import { looksLikeMermaid } from './io/mermaid.ts'
 import { autoLayoutCommand, wireAutoLayout } from './autolayout.ts'
 import type { Dir } from './layout.ts'
+import { wireMindMap, type MindUi } from './mindmap-ui.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -223,10 +224,13 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   let giving = false
 
   let toolButtons: Array<[HTMLButtonElement, (tool: Tool) => boolean]> = []
+  let mind: MindUi | null = null
   const canvas = new Canvas(store, stage, {
+    onLabel: (id) => mind?.onLabel(id),
     onTool: (tool) => { for (const [b, on] of toolButtons) b.classList.toggle('on', on(tool)) },
     onCamera: (cam) => {
       pct.textContent = `${Math.round(cam.z * 100)}%`
+      mind?.sync()
       if (giving || (given && cam.x === given.x && cam.y === given.y && cam.z === given.z)) return
       given = null
       cams[store.pageId] = { x: cam.x, y: cam.y, z: cam.z }
@@ -389,6 +393,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       more.item(t('Import from draw.io…'), pickDrawio, { off: store.readOnly, hint: t('Adds its pages to this drawing') })
       more.item(t('Import Mermaid…'), () => layout.mermaidDialog(), { off: store.readOnly, hint: t('Adds a flowchart to this page') })
       more.separator()
+      more.item(t('New mind map'), () => mind?.newMap(), { off: store.readOnly, hint: t('Tab adds a child topic, Enter a sibling') })
+      more.item(t('Add a child topic'), () => { const it = [...store.selection][0]; if (it) mind?.addChild(it) }, { off: !mind?.canAddChild(), hint: t('Tab adds a child topic, Enter a sibling') })
       more.item(t('Auto-layout (Shift+L)'), () => layoutCmd.run(), { off: !layoutCmd.when(), hint: t('Lays out the selection, or what on this page is not in order') })
       more.item(t('Auto-layout, top to bottom'), () => layout.autoLayout('TB'), { off: store.readOnly })
       more.item(t('Auto-layout, left to right'), () => layout.autoLayout('LR'), { off: store.readOnly })
@@ -464,6 +470,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   stage.append(toastEl)
   const layout = wireAutoLayout({ store, canvas, toast: (m) => toast(m) })
   const layoutCmd = autoLayoutCommand({ store, layout })
+  mind = wireMindMap({ store, canvas, toast: (m) => toast(m) })
   function toast(msg: string): void {
     toastEl.textContent = msg
     toastEl.hidden = false
@@ -1084,6 +1091,12 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     autoLayout: (dir: Dir | 'auto' = 'auto') => layout.autoLayout(dir),
     /** Auto-layout as a command a registry can list: id, title, keys, run */
     autoLayoutCommand: layoutCmd,
+    /** mind maps: a new root in view, or a child / sibling topic of a shape; the new topic's id */
+    mindmap: {
+      newMap: () => mind!.newMap(),
+      addChild: (id: string) => mind!.addChild(id),
+      addSibling: (id: string) => mind!.addSibling(id),
+    },
     /** the drawing as text: each shape and what it connects to */
     describe: () => describe(store.doc),
     /** the current page (or the selection) as a standalone SVG document */

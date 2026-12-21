@@ -12,6 +12,12 @@ import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
   "Not laid out: its frame would have to grow over shapes that are not in it. Make the frame larger, then try again.": "未布局：其框架需要扩展到不属于它的形状上。请先放大框架，然后重试。",
+  "New mind map": "新建思维导图",
+  "Add a child topic": "添加子主题",
+  "Add a child topic (Tab)": "添加子主题 (Tab)",
+  "Central topic": "中心主题",
+  "Tab adds a child topic, Enter a sibling": "Tab 添加子主题，Enter 添加同级主题",
+  "Tab adds a child topic, Enter a sibling, Shift+Tab goes to the parent.": "Tab 添加子主题，Enter 添加同级主题，Shift+Tab 返回上级主题。",
   "Auto-layout": "自动布局",
   "Auto-layout (Shift+L)": "自动布局 (Shift+L)",
   "Auto-layout, left to right": "自动布局，从左到右",

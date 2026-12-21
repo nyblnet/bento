@@ -12,6 +12,12 @@ import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
   "Not laid out: its frame would have to grow over shapes that are not in it. Make the frame larger, then try again.": "レイアウトしませんでした。フレームを、その中にない図形の上まで広げる必要があります。フレームを大きくしてから、もう一度お試しください。",
+  "New mind map": "新しいマインドマップ",
+  "Add a child topic": "子トピックを追加",
+  "Add a child topic (Tab)": "子トピックを追加 (Tab)",
+  "Central topic": "中心トピック",
+  "Tab adds a child topic, Enter a sibling": "Tab で子トピック、Enter で兄弟トピックを追加",
+  "Tab adds a child topic, Enter a sibling, Shift+Tab goes to the parent.": "Tab で子トピック、Enter で兄弟トピックを追加し、Shift+Tab で親に移動します。",
   "Auto-layout": "自動レイアウト",
   "Auto-layout (Shift+L)": "自動レイアウト (Shift+L)",
   "Auto-layout, left to right": "自動レイアウト（左から右）",

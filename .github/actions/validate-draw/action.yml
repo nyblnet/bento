@@ -104,6 +104,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-draw-layout.ts
 
+    - name: Draw mind map rig
+      # The tree layout behind mind maps and the edits that grow one: golden
+      # corners, the same answer for shuffled input, no overlaps in 200-node
+      # trees, and adds that lay out only a tree with nothing locked. If this
+      # goes red, Tab can stack topics on each other, move a map that is not a
+      # tree, or lay one map out two ways on two machines.
+      shell: bento-step {0}
+      run: node scripts/test-draw-mindmap.ts
+
     - name: Draw static preview rig
       # Every unencrypted save carries a still of the first page for
       # thumbnails. If this goes red, the still can outgrow its budget in

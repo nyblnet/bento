@@ -12,6 +12,12 @@ import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
   "Not laid out: its frame would have to grow over shapes that are not in it. Make the frame larger, then try again.": "Nicht angeordnet: Der Rahmen müsste über Formen wachsen, die nicht zu ihm gehören. Vergrößern Sie den Rahmen und versuchen Sie es erneut.",
+  "New mind map": "Neue Mindmap",
+  "Add a child topic": "Unterthema hinzufügen",
+  "Add a child topic (Tab)": "Unterthema hinzufügen (Tab)",
+  "Central topic": "Zentrales Thema",
+  "Tab adds a child topic, Enter a sibling": "Tab fügt ein Unterthema hinzu, Eingabe ein Nachbarthema",
+  "Tab adds a child topic, Enter a sibling, Shift+Tab goes to the parent.": "Tab fügt ein Unterthema hinzu, Eingabe ein Nachbarthema, Umschalt+Tab geht zum übergeordneten Thema.",
   "Auto-layout": "Automatisches Layout",
   "Auto-layout (Shift+L)": "Automatisches Layout (Shift+L)",
   "Auto-layout, left to right": "Automatisches Layout, von links nach rechts",
