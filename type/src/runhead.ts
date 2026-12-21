@@ -115,7 +115,22 @@ export function readRunning(raw: unknown): { running?: Running; repaired: boolea
 
 /** The document's running heads, or the default when it never set any. */
 export const runningOf = (doc: TypeDoc): Running =>
-  (doc.running as Running | undefined) ?? DEFAULT_RUNNING;
+  liveRunning(doc) ?? DEFAULT_RUNNING;
+
+/**
+ * The document's OWN running heads, cleaned — or undefined when it set none.
+ *
+ * Cleaned at every READ, not only in parseDoc: a peer's value arrives over sync
+ * and never passes through parseDoc (the same reason readPage is applied where
+ * the page geometry is read). A junk value — a number where a slot should be,
+ * an array, a whole object of nonsense — is read as "nothing there", never
+ * handed to code that would call string methods on it.
+ */
+export function liveRunning(doc: TypeDoc): Running | undefined {
+  const raw = (doc as { running?: unknown }).running;
+  if (raw === undefined) return undefined;
+  return readRunning(raw).running;
+}
 
 /**
  * Resolve the tokens in a slot for one page.
@@ -137,9 +152,10 @@ export const runsOn = (run: Running, n: number): boolean => !(n === 1 && run.fir
 
 /** The three resolved strings of one band, for one page. */
 export function bandText(slots: Slots | undefined, ctx: FieldContext, page: number, pages: number): Record<Slot, string> {
-  return {
-    l: slots?.l ? resolveSlot(slots.l, ctx, page, pages) : '',
-    c: slots?.c ? resolveSlot(slots.c, ctx, page, pages) : '',
-    r: slots?.r ? resolveSlot(slots.r, ctx, page, pages) : '',
+  // cleanSlot again, so a caller handed an uncleaned band still gets strings
+  const one = (k: Slot): string => {
+    const v = slots && typeof slots === 'object' ? cleanSlot((slots as Record<string, unknown>)[k]) : undefined;
+    return v === undefined ? '' : resolveSlot(v, ctx, page, pages);
   };
+  return { l: one('l'), c: one('c'), r: one('r') };
 }

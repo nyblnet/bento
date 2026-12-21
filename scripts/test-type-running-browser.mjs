@@ -154,6 +154,31 @@ try {
   await p.waitForTimeout(150)
   ok(!(await p.$('.t-rundlg')), 'a double-click IN the text column selects a word, as always')
 
+  // a peer's junk value (it arrives over sync, never through parseDoc) must not
+  // break repagination for anyone: injected straight into the live document
+  for (const junk of [{ head: { l: 5 }, foot: { c: {} } }, { head: [1], foot: null }, 42, { foot: { r: 'y'.repeat(100000) } }]) {
+    const res = await p.evaluate(async (j) => {
+      const errs = []
+      const onErr = (e) => errs.push(String(e.message || e))
+      window.addEventListener('error', onErr)
+      try {
+        window.bento.store.commit((d) => { d.running = j })
+        await new Promise((r) => setTimeout(r, 400))
+        const m = window.bento.paginate()
+        const html = window.bento.printHtml()
+        const bands = Array.from(document.querySelectorAll('.t-runband')).map((b) => b.textContent)
+        const outline = document.querySelectorAll('.t-outline *, #outline *').length
+        return { ok: true, pages: m.pages.length, printed: (html.match(/class="t-page"/g) || []).length, bands, outline, errs }
+      } catch (e) { return { ok: false, err: String(e), errs } }
+      finally { window.removeEventListener('error', onErr) }
+    }, junk)
+    ok(res.ok && res.errs.length === 0 && res.printed === res.pages,
+      `junk running ${JSON.stringify(junk).slice(0, 40)}: repaginates and prints with no exception (${res.err ?? res.errs.join('|') ?? ''})`)
+    ok(res.ok && res.bands.every((t) => t.length <= 220 && !/\b5\b|object/.test(t)),
+      `  and draws nothing for the bad slots (${JSON.stringify(res.bands).slice(0, 80)})`)
+    await p.evaluate(() => window.bento.store.undo())
+  }
+
   // a saved file keeps it: put the redone state back, save through the app, reopen
   await p.evaluate((json) => window.bento.loadDoc(json), saved)
   await p.waitForTimeout(300)

@@ -32,10 +32,13 @@ import { docStyleCss } from './docstyles.ts';
 import { embedHtml } from './embed.ts';
 import { applyOptical, opticalOn } from './micro.ts';
 import { fieldContext, fillFieldsHtml, pagination } from './fields.ts';
-import { bandText, runsOn, type Running, type Slots } from './runhead.ts';
+import { bandText, liveRunning, runsOn, type Slots } from './runhead.ts';
 
 export interface PrintOptions {
-  /** running head text; omitted = the document title */
+  /** running head text; omitted = the document title. Applies only to a
+   *  document WITHOUT its own `running` heads — once the author has set them
+   *  (runhead.ts), they are document content and a print option does not
+   *  override what was written (and signed). */
   header?: string;
   /** show page numbers in the footer */
   pageNumbers?: boolean;
@@ -121,7 +124,7 @@ sup.t-note { font: 600 9px/1 -apple-system, system-ui, sans-serif; color: #7a520
          letter-spacing: .06em; }
 .t-run.head { top: ${Math.max(28, p.marginTop - 46)}px; }
 .t-run.foot { bottom: ${Math.max(28, p.marginBottom - 46)}px; text-align: center; }
-${doc.running ? `/* a document's own running heads: left, centre and right slots (runhead.ts) */
+${liveRunning(doc) ? `/* a document's own running heads: left, centre and right slots (runhead.ts) */
 .t-run3 { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; }
 .t-run3 > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .t-run3 > span:nth-child(2) { text-align: center; }
@@ -236,7 +239,7 @@ export function buildPrintDocument(doc: TypeDoc, metrics: Metrics, opts: PrintOp
   // A document that set its own running heads (runhead.ts). One WITHOUT the
   // field takes the old branch below, untouched, so its output is byte-for-byte
   // what it always was — scripts/test-type-running.ts compares the two.
-  const run = doc.running as Running | undefined;
+  const run = liveRunning(doc);   // cleaned on read: a synced value never passed parseDoc
   const runCtx = run ? fieldContext(doc, pagination()) : null;
   const total = metrics.pages.length;
   const band = (cls: 'head' | 'foot', slots: Slots | undefined, n: number): string => {

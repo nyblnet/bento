@@ -21,7 +21,7 @@ import { t } from './i18n.ts';
 import { fieldContext } from './fields.ts';
 import type { Metrics } from './paginate.ts';
 import {
-  SLOTS, SLOT_MAX, bandText, cleanSlot, runningOf, runsOn,
+  SLOTS, SLOT_MAX, bandText, cleanSlot, liveRunning, runningOf, runsOn,
   type Running, type Slot, type Slots,
 } from './runhead.ts';
 import './running.css';
@@ -42,6 +42,14 @@ let lastMetrics: Metrics | null = null;
  * so there is nothing of ours left to remove).
  */
 function drawBands(ctx: FeatureContext, metrics: Metrics, paper: HTMLElement): void {
+  // NEVER throws: this runs inside main.ts's repaginate loop, and an exception
+  // here would abort the outline, the page list, the status and the signature
+  // paint for everyone in the room — over a header a peer sent.
+  try { paintBands(ctx, metrics, paper); }
+  catch (e) { console.warn('[type] running heads not drawn', e); }
+}
+
+function paintBands(ctx: FeatureContext, metrics: Metrics, paper: HTMLElement): void {
   lastMetrics = metrics;
   const deco = document.getElementById('deco');
   if (!deco) return;
@@ -220,7 +228,7 @@ export function openRunning(ctx: FeatureContext): void {
     ctx.refresh();
   };
   apply.addEventListener('click', () => {
-    const prior = ctx.store.doc.running as Running | undefined;
+    const prior = liveRunning(ctx.store.doc);
     const next: Running = { ...(prior ?? {}) };
     next.head = { ...(prior?.head ?? {}), ...clean(draft.head) };
     next.foot = { ...(prior?.foot ?? {}), ...clean(draft.foot) };

@@ -120,6 +120,34 @@ H('hostile slot text is escaped, one line, capped');
   ok(cleanSlot('   ') === undefined && cleanSlot(42) === undefined, 'blank or non-string slots are nothing');
 }
 
+H('a peer\'s junk `running` (never through parseDoc) cannot break print');
+{
+  // Synced values arrive without parseDoc, so they are set on the doc directly here.
+  const SHAPES: Array<[string, unknown]> = [
+    ['a number slot', { head: { l: 5 }, foot: { c: '{{page}}' } }],
+    ['an object slot', { head: { l: {}, c: { toString: 1 } } }],
+    ['an array slot', { foot: { r: ['a', 'b'] } }],
+    ['a null band', { head: null, foot: null }],
+    ['an array band', { head: ['x'], foot: [1, 2, 3] }],
+    ['nested junk', { head: { l: { deep: { deeper: [null] } } }, first: { bare: true } }],
+    ['a huge string', { foot: { c: 'x'.repeat(2_000_000) + '{{page}}' } }],
+    ['a number', 42],
+    ['an array', [{ head: { l: 'a' } }]],
+    ['null', null],
+    ['a string', 'CONFIDENTIAL'],
+  ];
+  for (const [name, junk] of SHAPES) {
+    const { doc, metrics } = fixture();
+    (doc as Record<string, unknown>).running = junk;
+    let html = '', threw = '';
+    try { html = buildPrintDocument(doc, metrics); } catch (e) { threw = (e as Error).message; }
+    ok(!threw && html.includes('class="t-page"'), `${name}: print still builds (${threw || 'no exception'})`);
+    const longest = Math.max(0, ...[...html.matchAll(/<span>([^<]*)<\/span>/g)].map(m => m[1].length));
+    ok(longest <= SLOT_MAX + 16, `${name}: no slot on paper is longer than the cap (${longest})`);
+    ok(!/<span>(5|\[object Object\]|a,b)<\/span>/.test(html), `${name}: a non-string slot prints as nothing`);
+  }
+}
+
 H('the format: additive, validated, preserved');
 {
   const { doc } = fixture();
