@@ -507,6 +507,7 @@ export class View {
       send: () => form.requestSubmit(),
       say: (text) => this.status(text),
       canWrite: () => !this.store.readOnly,
+      where: () => id === 'tk' ? `${this.store.doc.docId} ${this.store.channelId}` : this.threadId && `${this.store.doc.docId} ${this.threadId}`,
     })
     // a pasted picture is attached; pasted TEXT stays text, even when the
     // clipboard also holds a picture of it (a spreadsheet's cells do)

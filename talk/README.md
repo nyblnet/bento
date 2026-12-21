@@ -92,8 +92,9 @@ a password (below), light and dark themes, a phone layout, translations
     being sent or fetched, the copies let the bytes go.
 - **Voice messages.** The microphone beside Send records (the browser asks
   for the microphone first): a clock and a level meter run, the button
-  becomes Send, and × or Esc throws the recording away. At five minutes it
-  sends by itself. The recording (webm/opus where the browser can, else m4a,
+  becomes Send, and × or Esc throws the recording away, as does going to
+  another channel or closing the thread it was made in (the microphone is
+  let go at once). At five minutes it sends by itself. The recording (webm/opus where the browser can, else m4a,
   named `Voice message <date> <time>`) goes as an ordinary file of the
   message, with whatever was typed: same limits, pool, live blob offload and
   password as any file, and nothing new in the format. An audio file shows a

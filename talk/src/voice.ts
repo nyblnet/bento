@@ -51,6 +51,11 @@ export interface VoiceHost {
   say: (text: string) => void
   /** False in a copy that cannot write: no recording starts. */
   canWrite: () => boolean
+  /** What this composer is writing to now (a channel, a thread), or null
+   *  when it is not in use (a closed thread). A recording belongs to where it
+   *  began: when this changes, it is thrown away and the microphone let go,
+   *  so it is neither sent somewhere else nor left listening out of sight. */
+  where: () => string | null
 }
 
 /** Every mic button, so a language change can re-say them. */
@@ -87,6 +92,9 @@ export function wireVoice(form: HTMLFormElement, host: VoiceHost): void {
   form.insertBefore(mic, submit)
 
   let rec: Recording | null = null
+  /** where the recording in hand began */
+  let began: string | null = null
+  const moved = (): boolean => !host.canWrite() || host.where() === null || host.where() !== began
   const label = (): void => {
     mic.title = rec ? t('Send voice message') : t('Record a voice message')
     mic.setAttribute('aria-label', mic.title)
@@ -111,33 +119,42 @@ export function wireVoice(form: HTMLFormElement, host: VoiceHost): void {
   const finish = async (): Promise<void> => {
     const r = rec
     if (!r) return
+    if (moved()) { discard(false); return }
     end()
     const file = await r.stop()
     if (!file) { host.say(t('Nothing was recorded.')); return }
     if (await host.attach(file)) host.send()
   }
-  const discard = (): void => {
+  /** `focus`: false when the reader has gone elsewhere (another channel, a
+   *  closed thread), where taking the focus back would be a surprise. */
+  const discard = (focus = true): void => {
     const r = rec
     if (!r) return
     end()
     r.cancel()
     host.say(t('Recording discarded.'))
-    mic.focus()
+    if (focus) mic.focus()
   }
 
   mic.onclick = async () => {
     if (rec) { void finish(); return }
-    if (!host.canWrite() || mic.dataset.busy) return
+    if (!host.canWrite() || host.where() === null || mic.dataset.busy) return
     mic.dataset.busy = '1'
+    const at = host.where()
     try {
       const r = await startRecording({
         tick: (ms, level) => {
+          // the reader went to another channel or closed the thread
+          if (rec === r && moved()) { discard(false); return }
           time.textContent = clock(ms / 1000)
           fill.style.width = Math.round(level * 100) + '%' // a block: see styles.css
         },
         full: () => { if (rec === r) void finish() },
       })
       if (typeof r === 'string') { host.say(r); return }
+      // the permission prompt took long enough for the reader to move on
+      if (!host.canWrite() || host.where() !== at) { r.cancel(); return }
+      began = at
       rec = r
       time.textContent = '0:00'
       fill.style.width = '0%'
@@ -145,7 +162,7 @@ export function wireVoice(form: HTMLFormElement, host: VoiceHost): void {
       mic.focus()
     } finally { delete mic.dataset.busy }
   }
-  cancel.onclick = discard
+  cancel.onclick = () => discard()
   form.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && rec) { e.preventDefault(); e.stopPropagation(); discard() }
   })
@@ -240,8 +257,9 @@ async function startRecording(on: { tick: (ms: number, level: number) => void; f
 
 interface Player {
   audio: HTMLAudioElement
-  /** the rows on screen that show this player's controls */
-  views: Set<HTMLElement>
+  /** the rows that show this player's controls, each with what unhooks its
+   *  listeners from the shared <audio> */
+  views: Map<HTMLElement, AbortController>
   /** the length, once known: a recorded webm does not say it up front */
   duration: number
   /** looking for that length: currentTime means nothing meanwhile */
@@ -265,7 +283,7 @@ function playerFor(url: string): Player {
   const audio = new Audio()
   audio.preload = 'metadata'
   audio.src = url // a blob: of our own bytes, typed audio/* by what they are
-  p = { audio, views: new Set(), duration: NaN, probing: false }
+  p = { audio, views: new Map(), duration: NaN, probing: false }
   const self = p
   // A webm a browser recorded has no duration in its header (it was written
   // as a stream). Seeking far past the end makes the browser find it.
@@ -318,7 +336,9 @@ export function voicePlayer(url: string, name: string, sub: string, save: () => 
   dl.setAttribute('aria-label', t('Download {name}', { name }))
   dl.onclick = save
 
+  const broken = (): void => { time.textContent = t('This audio cannot be played here.'); play.disabled = true }
   const paint = (): void => {
+    if (audio.error) { broken(); return }
     const dur = p.probing ? NaN : Number.isFinite(audio.duration) ? audio.duration : p.duration
     const at = p.probing ? 0 : audio.currentTime
     const playing = !audio.paused && !audio.ended
@@ -332,20 +352,25 @@ export function voicePlayer(url: string, name: string, sub: string, save: () => 
     rate.textContent = audio.playbackRate + '×'
     row.classList.toggle('tk-playing', playing)
   }
-  p.views.add(row)
+  // Rows a rebuild replaced are unhooked here as well as on the next event:
+  // a paused player fires none, and a row rebuilt on every reaction or
+  // channel switch must not leave its listeners (and itself) behind.
+  const prune = (): void => { for (const [v, c] of p.views) if (!v.isConnected) { c.abort(); p.views.delete(v) } }
+  prune()
   const ctl = new AbortController()
+  p.views.set(row, ctl)
   const on = (): void => {
     if (row.isConnected) { paint(); return }
     // this row left the screen: forget it; if no row is left, stop talking
+    prune()
     ctl.abort()
     p.views.delete(row)
-    for (const v of p.views) if (!v.isConnected) p.views.delete(v)
     if (!p.views.size && !audio.paused) audio.pause()
   }
   for (const ev of ['play', 'pause', 'ended', 'timeupdate', 'durationchange', 'loadedmetadata', 'ratechange', 'emptied']) {
     audio.addEventListener(ev, on, { signal: ctl.signal })
   }
-  audio.addEventListener('error', () => { time.textContent = t('This audio cannot be played here.'); play.disabled = true }, { signal: ctl.signal })
+  audio.addEventListener('error', broken, { signal: ctl.signal })
 
   play.onclick = () => {
     if (audio.paused || audio.ended) {

@@ -91,6 +91,11 @@
 //      microphone and no MediaRecorder each say so. Where only mp4 can be
 //      recorded, the .m4a it makes is played too.
 //
+//  19. a recording belongs to where it began: going to another channel, or
+//      closing the thread it was made in, throws it away and lets the
+//      microphone go (every track it opened ends). It is never sent to the
+//      channel the reader went to, and never left listening out of sight.
+//
 // Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
 // insert a text part with insertAdjacentHTML instead of a text node → both
 // rows of 3 go red (an img and a script element appear).
@@ -1833,6 +1838,75 @@ try {
     ok(r.status.startsWith(says) && r.strip && r.n === n, `${what} says so, and nothing starts (${JSON.stringify(r)})`)
     await c.close()
   }
+
+  // ---- 19. a recording does not follow the reader elsewhere -----------------------------------------------
+  // Every stream getUserMedia hands out is kept, so "the microphone is let go"
+  // is read from the tracks themselves (readyState 'ended'), not from the UI.
+  if (ENGINE === 'chromium') {
+    const mb = await engine.launch({ executablePath: process.env.CHROME_PATH, headless: true, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })
+    try {
+      const c = await mb.newContext({ viewport: { width: 1200, height: 800 }, permissions: ['microphone'] })
+      await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+      await c.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+      await c.addInitScript(() => {
+        localStorage.setItem('bento-author', 'Ana Example')
+        window.__streams = []
+        const md = navigator.mediaDevices
+        const real = md?.getUserMedia?.bind(md)
+        if (real) md.getUserMedia = async (x) => { const st = await real(x); window.__streams.push(st); return st }
+      })
+      const x = await openIn(c, '/fresh.html')
+      const xerr = []
+      x.on('pageerror', (e) => xerr.push(e.message))
+      noMic = !(await x.locator('#tkComposer .tk-mic').count())
+      const first = await x.evaluate(() => window.bento.channel)
+      const second = await x.evaluate(() => window.bento.addChannel('elsewhere'))
+      await x.evaluate((id) => window.bento.open(id), first)
+      const filesIn = (id) => x.evaluate((ch) => window.bento.doc.channels.find((k) => k.id === ch).messages.filter((m) => m.files?.length).length, id)
+      const mic = () => x.evaluate(() => ({
+        opened: window.__streams.length,
+        live: window.__streams.flatMap((st) => st.getTracks()).filter((tr) => tr.readyState === 'live').length,
+      }))
+
+      // a recording in one channel, then the reader opens another
+      await tap(x.locator('#tkComposer .tk-mic'))
+      await x.waitForSelector('#tkComposer .tk-rec:not([hidden])', { timeout: T(5000) }).catch(() => {})
+      await x.waitForTimeout(1200)
+      const during = await mic()
+      await x.evaluate((id) => window.bento.open(id), second)
+      await x.waitForTimeout(800)
+      const after = await mic()
+      const ui = await x.evaluate(() => ({ recording: !!document.querySelector('#tkComposer.tk-recording'), strip: document.querySelector('#tkComposer .tk-rec')?.hidden, label: document.querySelector('#tkComposer .tk-mic')?.getAttribute('aria-label'), status: document.querySelector('#tkStatus').textContent }))
+      ok(during.opened === 1 && during.live > 0 && after.live === 0 && !ui.recording && ui.strip === true && ui.label === 'Record a voice message' && ui.status === 'Recording discarded.',
+        `opening another channel throws the recording away and lets the microphone go (${JSON.stringify({ during, after, ui })})`)
+      // the mic now starts a NEW recording here; the old one is not sent here
+      await tap(x.locator('#tkComposer .tk-mic'))
+      await x.waitForSelector('#tkComposer .tk-rec:not([hidden])', { timeout: T(5000) }).catch(() => {})
+      await x.waitForTimeout(1200)
+      await tap(x.locator('#tkComposer .tk-mic'))
+      await x.waitForFunction((id) => window.bento.doc.channels.find((k) => k.id === id).messages.some((m) => m.files?.length), second, { timeout: T(8000) }).catch(() => {})
+      const sent = { first: await filesIn(first), second: await filesIn(second), mic: await mic() }
+      ok(sent.first === 0 && sent.second === 1 && sent.mic.opened === 2 && sent.mic.live === 0,
+        `what is sent in the channel the reader went to is what was recorded there, once; the first recording went nowhere (${JSON.stringify(sent)})`)
+
+      // a recording in a thread, then the thread is closed
+      const root = await x.evaluate(() => window.bento.post('a thread to talk in'))
+      await x.evaluate((r) => window.bento.post('a reply', undefined, r), root)
+      await tap(x.locator('#tkList .tk-thread-link').last())
+      await x.waitForSelector('#tkThreadComposer .tk-mic', { state: 'visible', timeout: T(5000) }).catch(() => {})
+      await tap(x.locator('#tkThreadComposer .tk-mic'))
+      await x.waitForSelector('#tkThreadComposer .tk-rec:not([hidden])', { timeout: T(5000) }).catch(() => {})
+      await x.waitForTimeout(1000)
+      const inThread = await mic()
+      await tap(x.locator('#tkThreadClose'))
+      await x.waitForTimeout(800)
+      const closed = { mic: await mic(), recording: await x.evaluate(() => !!document.querySelector('#tkThreadComposer.tk-recording')), replies: await x.evaluate((r) => window.bento.thread(r).length, root) }
+      ok(inThread.opened === 3 && inThread.live > 0 && closed.mic.live === 0 && !closed.recording && closed.replies === 2,
+        `closing the thread throws its recording away: nothing listens out of sight, nothing is posted (${JSON.stringify({ inThread, closed })})`)
+      ok(xerr.length === 0, `no page error (${JSON.stringify(xerr)})`)
+      await c.close()
+    } finally { await mb.close() }
+  } else console.log('  (19 needs Chromium\'s fake microphone; not run under ' + ENGINE + ')')
 } finally {
   await browser.close()
   server.close()
