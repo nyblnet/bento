@@ -47,8 +47,13 @@ try {
     const layout = await p.evaluate(() => {
       const out = []
       for (const el of document.getElementById('fileMenu').children) {
-        if (el.classList.contains('t-menu-cap')) out.push({ cap: el.textContent, rows: [], role: el.getAttribute('role') })
-        else if (el.tagName === 'BUTTON' && out.length) out[out.length - 1].rows.push(el.textContent.trim())
+        if (el.getAttribute('role') !== 'group') continue
+        const cap = el.querySelector(':scope > .t-menu-cap')
+        out.push({
+          cap: cap?.textContent, role: cap?.getAttribute('role'),
+          named: !!cap && el.getAttribute('aria-label') === cap.textContent,
+          rows: [...el.querySelectorAll(':scope > button[role=menuitem]')].map((b) => b.textContent.trim()),
+        })
       }
       return out
     })
@@ -66,8 +71,35 @@ try {
     ok(sec('Tools').some((r) => /\{\{/.test(r)), 'Turn {{…}} tokens into fields is under Tools')
     ok(caps[caps.length - 1] === 'Document' && /About/.test(sec('Document').at(-1) ?? ''), 'About is the last row')
     ok(layout.every((s) => s.role === 'presentation'), 'captions are presentation, not items')
+    ok(layout.length > 0 && layout.every((s) => s.named), 'each section is a role=group named after its caption (aria-label, in its own case)')
+    const cdp = await p.context().newCDPSession(p)
+    const { nodes } = await cdp.send('Accessibility.getFullAXTree')
+    const groups = nodes.filter((n) => n.role?.value === 'group' && !n.ignored).map((n) => n.name?.value)
+    ok(groups.includes('Export') && groups.includes('Review'), `the accessibility tree names the groups (${groups.join(', ')})`)
     ok(layout.every((s) => s.rows.length > 0), 'no empty section is drawn')
     await p.close()
+  }
+
+  // ── safe area: the home indicator's inset comes off the menu's height.
+  // env() cannot be set in Chromium, so the variable it feeds is overridden.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+    const p = await ctx.newPage()
+    await p.route(/^https?:/, (r) => r.abort())
+    await p.goto(SHELL)
+    await p.waitForFunction(() => window.bento?.doc && document.getElementById('mark'))
+    const h = async () => {
+      await p.click('#mark'); await p.waitForFunction(() => !document.getElementById('fileMenu').hidden); await p.waitForTimeout(50)
+      const v = await p.evaluate(() => { const m = document.getElementById('fileMenu'); return { mh: parseFloat(m.style.maxHeight), top: m.getBoundingClientRect().top } })
+      await p.keyboard.press('Escape'); await p.waitForTimeout(30)
+      return v
+    }
+    const plain = await h()
+    await p.evaluate(() => document.documentElement.style.setProperty('--t-safe-bottom', '34px'))
+    const inset = await h()
+    ok(Math.round(plain.mh - inset.mh) === 34, `a 34px bottom inset takes 34px off the open menu (${plain.mh} → ${inset.mh})`)
+    ok(inset.top + inset.mh <= 844 - 34, 'the menu ends above the home indicator')
+    await ctx.close()
   }
 
   // ── 2/3. reachability with a long menu

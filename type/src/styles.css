@@ -1230,13 +1230,18 @@ body.t-dragging, body.t-dragging * { cursor: grabbing !important; user-select: n
 
 /* menus that hang off the START of their trigger (the File menu) */
 .t-menu.t-menu-start { inset-inline-start: 0; inset-inline-end: auto; }
-.t-menu { max-height: calc(100vh - 80px); max-height: calc(100dvh - 80px - env(safe-area-inset-bottom, 0px)); overflow-y: auto; overscroll-behavior: contain; }
+.t-menu { max-height: calc(100vh - 80px); max-height: calc(100dvh - 80px - var(--t-safe-bottom, 0px)); overflow-y: auto; overscroll-behavior: contain; }
 /* (main.ts fitMenu then measures the real space under each menu as it opens) */
 .t-menu-cap {
   font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
   color: var(--muted); padding: 8px 9px 3px;
 }
 .t-menu-cap:first-child { padding-top: 3px; }
+/* a captioned section is a group (main.ts fillMenu); only the FIRST group's
+   caption sits tight to the top, as the first caption did before */
+.t-menu-group { display: block; }
+.t-menu > .t-menu-group:not(:first-child) > .t-menu-cap { padding-top: 8px; }
+:root { --t-safe-bottom: env(safe-area-inset-bottom, 0px); }
 #fileMenu { min-width: 240px; }
 
 /* ⋯ exists only at the fold tier, holding what the bar gave up */

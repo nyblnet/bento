@@ -17,7 +17,7 @@
 //      import order;
 //   5. no spec is lost or duplicated.
 
-import { SECTIONS, SECTION_BY_ID, DEFAULT_SECTION, sectionOf, groupMenuItems, type MenuSectionIn } from '../type/src/menusections.ts';
+import { SECTIONS, SECTION_BY_ID, DEFAULT_SECTION, sectionOf, groupMenuItems, menuMaxHeight, type MenuSectionIn } from '../type/src/menusections.ts';
 
 let checks = 0, failures = 0;
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`); } else console.log(`  ok    ${m}`); };
@@ -69,6 +69,17 @@ const tie = groupMenuItems([{ id: 'b', label: 'Same' }, { id: 'a', label: 'Same'
 ok(tie.get('tools')!.map(s => s.id).join() === 'c,a,b', 'equal order and label: id decides, so import order never shows');
 const rev = groupMenuItems([...specs].reverse(), s => s.label);
 ok(SECTIONS.every(s => rev.get(s)!.map(x => x.id).join() === g.get(s)!.map(x => x.id).join()), 'the same specs in reverse import order group identically');
+
+// 6. how tall an open menu may be (main.ts fitMenu)
+ok(menuMaxHeight({ viewTop: 0, viewHeight: 900, menuTop: 48 }) === 844, 'plain desktop: viewport bottom − menu top − 8px gap');
+ok(menuMaxHeight({ viewTop: 0, viewHeight: 844, menuTop: 48, safeBottom: 34 }) === 754,
+  'iPhone home indicator: the safe-area inset comes off too (the inline cap used to ignore it)');
+ok(menuMaxHeight({ viewTop: 300, viewHeight: 400, menuTop: 348 }) === 344,
+  'pinch-zoomed / keyboard open: the visual viewport bottom is offsetTop + height, in layout coordinates');
+ok(menuMaxHeight({ viewTop: 300, viewHeight: 400, menuTop: 48 }) === 392,
+  'a menu whose top has scrolled above the visual viewport is measured from the viewport top');
+ok(menuMaxHeight({ viewTop: 0, viewHeight: 150, menuTop: 100, safeBottom: 34 }) === 120, 'never below 120px, so a short window still scrolls a few rows');
+ok(menuMaxHeight({ viewTop: 0, viewHeight: 900, menuTop: 48, safeBottom: -20 }) === 844, 'a negative inset is ignored');
 
 // 5. nothing lost
 const all = [...g.values()].flat();

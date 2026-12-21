@@ -16,7 +16,7 @@ import { tools, menuItems, panels, matchKey, readyFns, paginatedFns, selectionFn
 import './registry.ts';   // side-effect: every feature module registers itself
 import { i18nApi } from '../../kernel/src/i18n.ts';
 import { openAbout } from './about.ts';
-import { groupMenuItems, type MenuSection } from './menusections.ts';
+import { groupMenuItems, menuMaxHeight, type MenuSection } from './menusections.ts';
 import { startTheme } from '../../kernel/src/theme.ts';
 import { openSettings, openShortcuts } from './appdialogs.ts';
 import { mountHints } from './hints.ts';
@@ -511,17 +511,30 @@ mountTools('gReview', 'review');
 // becomes "Show comments") and a menu rendered once at mount describes the
 // action you already took.
 type Row = [icon: string, label: string, tip: string, run: () => void];
+// Each captioned section is a role="group" named after its caption, so a screen
+// reader announces "Export, group" as focus enters it; rows stay buttons with
+// role="menuitem" one level down. An uncaptioned section is rows directly.
 const fillMenu = (menu: HTMLElement, sections: Array<[string, Row[]]>) => {
   menu.replaceChildren();
   for (const [cap, rows] of sections) {
     if (!rows.length) continue;
+    let host: HTMLElement = menu;
     if (cap) {
+      const group = document.createElement('div');
+      group.className = 't-menu-group';
+      group.setAttribute('role', 'group');
       const c = document.createElement('div');
       c.className = 't-menu-cap';
       // a caption names the section; it is not an item to land on
       c.setAttribute('role', 'presentation');
       c.textContent = cap;
-      menu.appendChild(c);
+      // aria-label, not aria-labelledby: the caption is drawn in capitals
+      // (text-transform), and Chromium hands the TRANSFORMED text to a screen
+      // reader as the name — "EXPORT", which some read letter by letter
+      group.setAttribute('aria-label', cap);
+      group.appendChild(c);
+      menu.appendChild(group);
+      host = group;
     }
     for (const [icon, text, tip, run] of rows) {
       const b = document.createElement('button');
@@ -531,7 +544,7 @@ const fillMenu = (menu: HTMLElement, sections: Array<[string, Row[]]>) => {
       b.innerHTML = (icon || '<span class="t-ico"></span>') + `<span>${esc(text)}</span>`;
       if (tip) b.title = tip;
       b.addEventListener('click', () => { closeMenus(); run(); });
-      menu.appendChild(b);
+      host.appendChild(b);
     }
   }
 };
@@ -611,11 +624,22 @@ document.addEventListener('click', closeMenus);
 // visual viewport, each time a menu opens — and again on resize while one is
 // open. One observer covers the File, Save, Insert and ⋯ menus alike, whoever
 // builds them.
+// The home indicator / browser chrome inset, read through a CSS variable so it
+// can be overridden (a test cannot set env() in Chromium). styles.css defines
+// --t-safe-bottom as env(safe-area-inset-bottom, 0px).
+const safeProbe = document.createElement('div');
+safeProbe.setAttribute('data-bento-transient', '');
+safeProbe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;height:0;padding-bottom:var(--t-safe-bottom,0px)';
+document.body.appendChild(safeProbe);
 const fitMenu = (menu: HTMLElement) => {
   if (menu.hidden) return;
-  const vh = window.visualViewport?.height ?? window.innerHeight;
-  const top = menu.getBoundingClientRect().top;
-  menu.style.maxHeight = `${Math.max(120, Math.floor(vh - Math.max(0, top) - 8))}px`;
+  const vv = window.visualViewport;
+  menu.style.maxHeight = `${menuMaxHeight({
+    viewTop: vv?.offsetTop ?? 0,
+    viewHeight: vv?.height ?? window.innerHeight,
+    menuTop: menu.getBoundingClientRect().top,
+    safeBottom: parseFloat(getComputedStyle(safeProbe).paddingBottom) || 0,
+  })}px`;
 };
 const barMenus = () => [...document.querySelectorAll<HTMLElement>('.t-bar .t-menu')];
 new MutationObserver(recs => {
@@ -624,6 +648,7 @@ new MutationObserver(recs => {
 const refitMenus = () => { for (const m of barMenus()) fitMenu(m); };
 addEventListener('resize', refitMenus);
 window.visualViewport?.addEventListener('resize', refitMenus);
+window.visualViewport?.addEventListener('scroll', refitMenus);
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenus(); });
 
 /**

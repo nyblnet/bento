@@ -101,3 +101,21 @@ export function groupMenuItems<T extends { id: string; order?: number; section?:
   }
   return out;
 }
+
+/**
+ * How tall an open menu may be: from its top to the bottom of the VISUAL
+ * viewport, less the safe-area inset (the home indicator) and a small gap.
+ *
+ * All in layout-viewport coordinates, because that is what
+ * getBoundingClientRect reports: the visual viewport's bottom there is
+ * `offsetTop + height`, which differs from `height` alone once the page is
+ * pinch-zoomed or an on-screen keyboard has scrolled it. Never below `min`,
+ * so a menu opened in a very short window still shows a few rows to scroll.
+ */
+export function menuMaxHeight(o: {
+  viewTop: number; viewHeight: number; menuTop: number; safeBottom?: number; gap?: number; min?: number;
+}): number {
+  const bottom = o.viewTop + o.viewHeight - Math.max(0, o.safeBottom ?? 0) - (o.gap ?? 8);
+  const top = Math.max(o.viewTop, o.menuTop);
+  return Math.max(o.min ?? 120, Math.floor(bottom - top));
+}
