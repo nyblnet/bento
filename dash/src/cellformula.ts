@@ -67,6 +67,7 @@ import {
 } from './a1.ts'
 import { readCell } from './store.ts'
 import type { CanvasCell, CanvasSheet, DashDoc, DefinedName, Sheet, TableSheet } from './model.ts'
+import { isHiddenByMerge, mergesOf } from './merge.ts'
 import { judgePlacements, type Judged } from './placement.ts'
 import { overlaySource, type PlacedRead } from './placedsource.ts'
 import { desugar, tableIndex } from './structured.ts'
@@ -1402,6 +1403,9 @@ function posOf(key: string): { row: number; col: number } | null {
  */
 export function canvasCellSource(sheet: Pick<CanvasSheet, 'cells'>): CellSource {
   const cells = new Map<string, CanvasCell>()
+  // A cell under a merge that is not its anchor reads as EMPTY, as in Excel —
+  // whatever a peer or an import left stored there (merge.ts).
+  const merged = mergesOf(sheet)
   const formulas: Array<{ row: number; col: number; src: string }> = []
   /** column → the last row of it that holds anything */
   const reach = new Map<number, number>()
@@ -1414,6 +1418,7 @@ export function canvasCellSource(sheet: Pick<CanvasSheet, 'cells'>): CellSource 
     // a typo, and inventing a position for it would put a value on the sheet
     // that the file does not say is there. validate.ts reports it.
     if (!p || !cell) continue
+    if (merged.length && isHiddenByMerge(merged, p.row, p.col)) continue
     cells.set(cellKey(p.row, p.col), cell)
     if (p.row >= rows) rows = p.row + 1
     if (p.col >= cols) cols = p.col + 1
