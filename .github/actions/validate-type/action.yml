@@ -144,6 +144,14 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-toc.ts
 
+    - name: Type command-palette rig
+      # The palette and the "/" menu find what a person means: word starts
+      # beat scattered letters, a translated label is still found by its
+      # English name, "(⌘K)" leaves the label for the chip, and "/" opens only
+      # at the start of a block — never in "and/or" or a date.
+      shell: bento-step {0}
+      run: node scripts/test-type-palette.ts
+
     - name: Type xref rig
       # Captions and cross-references are atoms at an offset, so renumbering
       # is invisible to the redline.

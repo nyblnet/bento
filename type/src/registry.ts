@@ -29,6 +29,9 @@ export {};
 import './link.ts';
 import './toc.ts';        // section numbering + table of contents
 import './fieldwire.ts';  // fields' page numbers + "Turn {{…}} tokens into fields" (after toc)
+// the command palette (⇧⌘P) and the "/" menu — reads the registry when it
+// opens, so it sees every feature whatever the import order. See palette.ts.
+import './palette.ts';
 // comments — margin notes on a range of text, with replies and resolution.
 // Anchors ride inline.ts `shift`, so they move exactly as marks and footnote
 // anchors do; nothing here can reach print (see the header of comments.ts).

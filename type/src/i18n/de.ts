@@ -4,6 +4,11 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "Find a command…": "Befehl suchen…",
+  "Command palette": "Befehlspalette",
+  "Type a command…": "Befehl eingeben…",
+  "No matching command": "Kein passender Befehl",
+  "Page break": "Seitenumbruch",
   " (downloads a copy)": " (lädt eine Kopie herunter)",
   "(empty paragraph)": "(leerer Absatz)",
   "(no heading)": "(keine Überschrift)",
