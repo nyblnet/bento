@@ -15,7 +15,12 @@
 //   2. NO PLAINTEXT WHILE SEALED (PLATFORM §4). While a password is set no
 //      version is written or listed, and the ones an unprotected session left
 //      are deleted (purge). The menu row says history is off.
-//   3. OWNER FILE ONLY. A form copy and a collector never boot the owner, so
+//   3. NO RESPONSE IS KEPT IN A VERSION. A version holds the questions and
+//      only the NUMBER of responses the form had (HELD), never their answers:
+//      a response the owner deletes ("It cannot be brought back") must not
+//      live on in up to twenty plaintext copies in the browser, and a restore
+//      never reads them anyway.
+//   4. OWNER FILE ONLY. A form copy and a collector never boot the owner, so
 //      they never write a version and have no menu to offer one.
 //
 // Everything a version holds is the author's own text, but it is read back
@@ -52,10 +57,34 @@ export interface History {
   menuItem(menu: Menu): void
 }
 
+/** The field a kept version carries in place of its responses: how many there
+ *  were. Browser storage only; it never reaches the file (open() drops it). */
+export const HELD = 'fmHeldResponses'
+
+/** Fields a restore never changes (store.ts LIVE_ON_UNDO), plus the times. */
+const NOT_RESTORED = ['docId', 'collect', 'responses', 'copy', 'collab', 'readonly', 'template', 'modified', 'created', HELD]
+
 /** What a restore would change: everything but identity, key and responses. */
 export function questionsKey(doc: FormDoc): string {
-  const { responses: _r, collect: _c, collab: _cb, modified: _m, docId: _d, created: _cr, ...rest } = doc as FormDoc & { collab?: unknown }
+  const rest: Record<string, unknown> = { ...doc }
+  for (const k of NOT_RESTORED) delete rest[k]
   return JSON.stringify(rest)
+}
+
+/** The version kept of `doc`: a detached copy taken NOW (a later edit mutates
+ *  the live document in place), with the responses replaced by their count. */
+export function versionOf(doc: FormDoc): FormDoc {
+  const copy = JSON.parse(JSON.stringify(doc)) as FormDoc
+  delete copy.responses
+  ;(copy as Record<string, unknown>)[HELD] = responseList(doc).length
+  return copy
+}
+
+/** How many responses a kept version's form held (a version from before
+ *  HELD counts its own). */
+export function heldResponses(doc: FormDoc): number {
+  const n = (doc as Record<string, unknown>)[HELD]
+  return typeof n === 'number' && Number.isInteger(n) && n >= 0 ? n : responseList(doc).length
 }
 
 // each string literal at its t() call, so the catalog sweep sees it
@@ -97,7 +126,7 @@ function absoluteTime(at: number): string {
   try { return new Intl.DateTimeFormat(lang, opts).format(at) } catch { return new Date(at).toLocaleString() }
 }
 
-interface Version { snap: Snapshot; doc: FormDoc; key: string }
+interface Version { snap: Snapshot; doc: FormDoc; key: string; held: number }
 
 export function versionHistory(host: HistoryHost): History {
   const { store } = host
@@ -111,7 +140,7 @@ export function versionHistory(host: HistoryHost): History {
     if (!writable()) return
     if (!force && Date.now() - lastAt < EVERY_MS) return
     lastAt = Date.now()
-    const doc = store.doc
+    const doc = versionOf(store.doc)
     const key = questionsKey(doc)
     chain = chain.then(async () => {
       // asked again when it runs: a password set meanwhile writes nothing
@@ -133,18 +162,22 @@ export function versionHistory(host: HistoryHost): History {
       menu.item(t('Version history…'), () => {}, { hint: t('Version history is off while a password is set'), off: true })
       return
     }
-    menu.item(t('Version history…'), () => { void open() }, {
+    menu.item(t('Version history…'), () => { void open(menu.trigger) }, {
       hint: t('Earlier questions this browser kept, to look at or restore'),
     })
   }
 
-  async function open(): Promise<void> {
+  async function open(opener: HTMLElement): Promise<void> {
     await chain
     const raw = isBodySealed() ? [] : await listVersions(store.doc.docId)
     const versions: Version[] = []
     for (const snap of raw) {
       const doc = host.gate(snap.json)
-      if (doc) versions.push({ snap, doc, key: questionsKey(doc) })
+      if (!doc) continue
+      const held = heldResponses(doc)
+      delete (doc as Record<string, unknown>)[HELD]
+      delete doc.responses
+      versions.push({ snap, doc, key: questionsKey(doc), held })
     }
     const nowKey = questionsKey(store.doc)
 
@@ -196,7 +229,7 @@ export function versionHistory(host: HistoryHost): History {
         const abs = el('time', 'fm-vh-abs', absoluteTime(v.snap.at))
         abs.dateTime = new Date(v.snap.at).toISOString()
         const counts = el('span', 'fm-vh-counts', [
-          questionCount(questions(v.doc).length), pageCount(v.doc.pages.length), responseCount(responseList(v.doc).length),
+          questionCount(questions(v.doc).length), pageCount(v.doc.pages.length), responseCount(v.held),
         ].join(' · '))
         const name = el('span', 'fm-vh-name', v.doc.title || t('Untitled form'))
         name.dir = 'auto'
@@ -224,7 +257,16 @@ export function versionHistory(host: HistoryHost): History {
     }
     body.append(el('p', 'fm-vh-fine', t('Versions are kept only in this browser, never in the file and never online.')))
 
-    const d = createDialog({ title: t('Version history'), content: body, actions: [close, restore] })
+    const d = createDialog({
+      title: t('Version history'), content: body, actions: [close, restore],
+      // The dialog opens after the menu has closed (it reads the store first),
+      // so the focus it would hand back is the body: give it to the menu
+      // button instead, so a keyboard user is not dropped at the page top.
+      onClose: () => {
+        const at = document.activeElement
+        if ((!at || at === document.body || !at.isConnected) && opener.isConnected) opener.focus()
+      },
+    })
     close.onclick = () => d.close()
     restore.onclick = () => {
       const v = chosen
@@ -266,8 +308,12 @@ function paintDetail(into: HTMLElement, v: Version, same: boolean): void {
     const items = el('ol', 'fm-vh-items')
     for (const item of page.items) {
       if (item.type === 'note') continue
-      const q = el('li', '', item.label || t('Untitled question'))
-      q.dir = 'auto'
+      // dir on the text, not the li: an li of the other direction would hang
+      // its number outside the list in a right-to-left window
+      const label = el('span', '', item.label || t('Untitled question'))
+      label.dir = 'auto'
+      const q = el('li')
+      q.append(label)
       items.append(q)
     }
     if (items.childElementCount) li.append(items)

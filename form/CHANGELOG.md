@@ -21,7 +21,8 @@ bento/form has not been released yet.
   question, page and response counts. Choosing one shows its questions;
   "Restore this version" brings them back as one step that Undo takes back.
   Responses never roll back: every response in the file stays, including ones
-  that arrived after that version. Nothing is kept, and the kept versions are
+  that arrived after that version, and a version keeps only how many
+  responses there were, never the answers. Nothing is kept, and the kept versions are
   deleted, while a password is set; a form copy and a collector have none.
 
 - **Responses as a bento/dash workbook.** The owner file's menu gains "Copy

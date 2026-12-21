@@ -1265,6 +1265,8 @@ try {
     ok(abs.length === 2 && Date.parse(abs[0]) >= Date.parse(abs[1]), `each version shows its time, newest first (${abs.join(', ')})`)
     const note = await hp.evaluate(() => document.querySelector('[data-version-history]')?.textContent ?? '')
     ok(/Every response in this file stays/.test(note), 'the dialog says a restore keeps every response')
+    // the file's key as it is before the restore (a version holds one too)
+    const keyBefore = await hp.evaluate(() => window.bento.doc.collect?.priv)
     await hp.keyboard.press('ArrowDown')
     const detail = await hp.evaluate(() => document.querySelector('[data-version-detail]')?.textContent ?? '')
     const after = await rowsNow()
@@ -1278,13 +1280,16 @@ try {
       responses: Object.keys(window.bento.doc.responses ?? {}).length,
       priv: window.bento.doc.collect?.priv,
       status: document.querySelector('.fm-status')?.textContent ?? '',
+      focus: document.activeElement?.matches('.fm-right .bkm-trigger') ?? false,
+      held: 'fmHeldResponses' in window.bento.doc,
     }), firstLabel.id)
-    const keyBefore = await hp.evaluate(() => window.bento.doc.collect?.priv)
     ok(restored.title === 'History one' && restored.label === 'First wording',
       `Enter restores the older version's questions (${restored.title} / ${restored.label})`)
+    ok(!restored.held, 'the count a version keeps in the browser never comes back into the form')
     ok(restored.responses === 1 && !!restored.priv && restored.priv === keyBefore,
       `the response that arrived after that version is still there, and the key is the file's (${restored.responses} held)`)
     ok(/Every response stayed/.test(restored.status), `the status line says so (${JSON.stringify(restored.status)})`)
+    ok(restored.focus, 'after a restore the keyboard is back on the menu button that opened the dialog, not dropped on the page')
     await hp.locator('.fm-right .bkm-trigger').focus()
     await hp.keyboard.press('Control+z')
     const undone = await hp.evaluate(() => ({ title: window.bento.doc.title, responses: Object.keys(window.bento.doc.responses ?? {}).length }))
@@ -1343,6 +1348,37 @@ try {
     const docId = await hp.evaluate(() => window.bento.doc.docId)
     const kept = await versionsHeld(docId)
     ok(kept === 2, `the positive control: this browser holds the two versions (${kept})`)
+    // a version kept once a response is in the file holds how many there
+    // were, never the answers: a response deleted from the file ("It cannot
+    // be brought back") must not live on in the browser's versions
+    await Promise.all([hp.waitForEvent('download', { timeout: 5000 }).catch(() => null), hp.keyboard.press('Control+s')])
+    await hp.waitForFunction((id) => new Promise((resolve) => {
+      const req = indexedDB.open('bento-form-autosave')
+      req.onsuccess = () => {
+        const r = req.result.transaction('versions').objectStore('versions').index('docId').count(IDBKeyRange.only(id))
+        r.onsuccess = () => { resolve(r.result === 3); req.result.close() }
+        r.onerror = () => resolve(false)
+      }
+      req.onerror = () => resolve(false)
+    }), docId, { timeout: 5000 }).catch(() => {})
+    const stored = await hp.evaluate((docId) => new Promise((resolve) => {
+      const req = indexedDB.open('bento-form-autosave')
+      req.onsuccess = () => {
+        const r = req.result.transaction('versions').objectStore('versions').index('docId').getAll(IDBKeyRange.only(docId))
+        r.onsuccess = () => { resolve(r.result.map((v) => v.json)); req.result.close() }
+        r.onerror = () => resolve([])
+      }
+      req.onerror = () => resolve([])
+    }), docId)
+    const heldNow = stored.map((j) => JSON.parse(j)).map((d) => ({ responses: 'responses' in d, held: d.fmHeldResponses }))
+    ok(stored.length === 3 && heldNow.some((v) => v.held === 1) && heldNow.every((v) => !v.responses) && !stored.some((j) => j.includes(NAME)),
+      `a version keeps the number of responses, never a response or its answers (${JSON.stringify(heldNow)})`)
+    const listed3 = (await openHistory(), await rowsNow())
+    ok(listed3.length === 3 && /1 response\b/.test(listed3[0].text) && /0 responses/.test(listed3[1].text),
+      `the dialog shows how many responses each version's form held (${JSON.stringify(listed3.map((r) => r.text))})`)
+    await hp.keyboard.press('Escape')
+    ok(await hp.evaluate(() => document.activeElement?.matches('.fm-right .bkm-trigger') ?? false),
+      'Escape closes the dialog and gives the keyboard back to the menu button')
     await hp.locator('.fm-right .bkm-trigger').click()
     await hp.locator('.bkm-item', { hasText: 'Set password' }).click()
     const pw = hp.locator('.bkd-card input[type="password"]')

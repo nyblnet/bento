@@ -34,7 +34,7 @@ import type { Envelope } from '../form/src/contract.ts'
 import { mintCollectKey, seal, open, encodeFileMany, readEnvelopes } from '../form/src/seal.ts'
 import { envelopesFromFileText, looksLikeHtml, readCollectorFile, MAX_COLLECTOR_FILE_CHARS } from '../form/src/collectorfile.ts'
 import { Store } from '../form/src/store.ts'
-import { questionsKey } from '../form/src/history.ts'
+import { questionsKey, versionOf, heldResponses, HELD } from '../form/src/history.ts'
 
 /** The revision of the starter form as origin/main computed it BEFORE the
  *  second batch of question types landed. Adding types is additive: a form
@@ -508,6 +508,23 @@ H('a collector file handed back is read as text')
   ok(store.doc.collect?.priv === 'PRIV' && store.doc.docId === now.docId, 'a restore keeps the file\'s key and identity')
   store.undo()
   ok(store.doc.title === newerTitle && Object.hasOwn(store.doc.responses ?? {}, 'r-new') && !store.canUndo(), 'ONE undo brings the newer questions back, the response still there')
+
+  // a kept version holds the questions and the COUNT of responses, never the
+  // answers: a deleted response must not live on in the browser's versions
+  const live = starterDoc()
+  live.responses = {
+    'r-1': { rid: 'r-1', at: 1, rev: 'x', answers: { q: 'SECRET-ANSWER' } as never },
+    'r-2': { rid: 'r-2', at: 2, rev: 'x', answers: {} },
+  }
+  const kept = versionOf(live)
+  ok(kept.responses === undefined && !JSON.stringify(kept).includes('SECRET-ANSWER') && heldResponses(kept) === 2,
+    `a version keeps no response, only how many there were (${JSON.stringify(kept[HELD])})`)
+  live.title = 'Edited after the version was kept'
+  ok(kept.title !== live.title && questionsKey(kept) !== questionsKey(live), 'a version is a copy taken when it is kept, not the live document')
+  ok(questionsKey(versionOf(starterDoc())) === questionsKey({ ...versionOf(starterDoc()), [HELD]: 7 } as FormDoc), 'the count is not a question: it never makes two versions differ')
+  const legacy = starterDoc()
+  legacy.responses = { a: { rid: 'a', at: 1, rev: 'x', answers: {} } }
+  ok(heldResponses(legacy) === 1 && heldResponses({ ...legacy, [HELD]: -3 } as FormDoc) === 1, 'a version without a usable count counts its own responses')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)

@@ -18688,3 +18688,6 @@ and its mutant rig.
 - **Sealed.** While a password is set nothing is written or listed, and setting one (or opening a sealed file)
   deletes the versions kept for that docId (`clearVersions`), as for the recovery copy (PLATFORM §4). A form copy
   and a collector never write one.
+- **No response in a version.** A kept version holds the questions and only the NUMBER of responses the form had
+  (`fmHeldResponses`, browser storage only, dropped before a restore so it never reaches the file), never a
+  response: one the owner deletes ("It cannot be brought back") must not live on in up to twenty plaintext copies.
