@@ -95,6 +95,10 @@ export function createMoreMenu(canvas: HTMLElement): MoreMenu {
     alignEnd: true,
     menuClass: 'bkm-scroll d-more',
     fill: (popup) => {
+      // the popup opens under its button, which is lower when the bar wraps
+      // onto two rows: the cap is measured from there, not from the top
+      const below = Math.max(120, Math.floor(innerHeight - more.trigger.getBoundingClientRect().bottom - 16))
+      popup.style.setProperty('--bkm-max-height', `min(calc(100dvh - 72px), ${below}px)`)
       let first = true
       for (const [section, name] of MORE_SECTIONS) {
         const here = rows.filter((r) => r.section === section && (r.show?.() ?? true))

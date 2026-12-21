@@ -85,7 +85,8 @@
 //      the browser's); after a click on a chrome button a letter is the
 //      canvas's and Enter the button's; a page added from the palette or
 //      chosen from the pages menu leaves the focus on the canvas. The More
-//      menu is in named sections, ends inside a 500 px window and scrolls,
+//      menu is in named sections, ends inside a 500 px window (and an
+//      800 x 600 one, whose bar is two rows tall) and scrolls,
 //      and its last row is reached by keyboard. Keys are written one way, at
 //      the end of a row, Ctrl off a Mac (no name or tooltip says ⌘); a
 //      touch-only tablet shows no key hint.
@@ -154,7 +155,9 @@
 //      In menus.ts, return false at the top of forward() -> Tb goes red (the
 //      body and button rows); drop focusBack() at the end of main.ts mount()
 //      -> Tb goes red (the first row); take `bkm-scroll` out of the
-//      More menu's menuClass -> Tb goes red (the 500 px row).
+//      More menu's menuClass -> Tb goes red (the 500 px row); drop the
+//      --bkm-max-height measured from the button in moremenu.ts fill -> Tb
+//      goes red (the 800 x 600 row, where the bar wraps onto two rows).
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -2184,6 +2187,21 @@ try {
     await frames(p)
     ok(await p.evaluate(() => !!document.querySelector('.bkd-overlay')), 'and it opens')
     await p.keyboard.press('Escape')
+    await frames(p)
+    // an 800 x 600 window wraps the bar onto two rows, so the button (and the
+    // popup under it) sits lower: the menu still ends inside the window
+    await p.setViewportSize({ width: 800, height: 600 })
+    await frames(p)
+    await p.click('.d-bar [aria-label="More"]')
+    await frames(p)
+    const low = await p.evaluate(() => {
+      const t = document.querySelector('.d-bar [aria-label="More"]').getBoundingClientRect()
+      const m = document.querySelector('.bkm-open > .bkm-menu').getBoundingClientRect()
+      return { trigger: Math.round(t.bottom), bottom: Math.round(m.bottom), vh: innerHeight }
+    })
+    ok(low.bottom <= low.vh, `with the bar on two rows the More menu still ends inside the window (${JSON.stringify(low)})`)
+    await p.keyboard.press('Escape')
+    await p.setViewportSize({ width: 1440, height: 500 })
     await frames(p)
 
     // one way of writing a key, and never ⌘ off a Mac
