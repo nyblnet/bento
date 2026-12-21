@@ -296,6 +296,17 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-spaces-chrome.ts
 
+    - name: spaces favorites, recents, outline and the toc block
+      # The pure half of getting around a space (spaces/src/nav.ts): the
+      # reader's lists read back from storage as UNTRUSTED (any shape becomes a
+      # bounded state), Recent's order and cap, a deleted favorite skipped but
+      # not forgotten, the outline's exclusions (empty, shut-fold and canvas
+      # headings) and its cycle safety, GitHub's heading anchors, and the toc
+      # block out to Markdown and back as ONE live block. Plus a source guard
+      # that the lists never reach the document.
+      shell: bento-step {0}
+      run: node scripts/test-spaces-nav.ts
+
     - name: spaces aliases and unlinked mentions
       # The assertions that matter in this one are the NEGATIVES: a page
       # title found inside a code block, an existing link, a bare URL or the

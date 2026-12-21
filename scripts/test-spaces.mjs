@@ -78,6 +78,10 @@ const RIGS = [
   { name: 'restore', file: 'scripts/test-spaces-restore.ts', tzs: TZS_TRAIL, bundle: true },
   { name: 'history', file: 'scripts/test-spaces-history.ts', bundle: true },
   { name: 'mentions', file: 'scripts/test-spaces-mentions.ts' },
+  // favorites, recents, the outline and the toc block: the pure half, then
+  // the built shell in Chromium (needs build:single and build:sealtest)
+  { name: 'nav', file: 'scripts/test-spaces-nav.ts' },
+  { name: 'nav-browser', file: 'scripts/test-spaces-nav-browser.mjs' },
   { name: 'size',    file: 'scripts/test-spaces-size.mjs' },
   // Revision tracking has no timezone dependency; the browser rig needs the
   // built spaces shell and Playwright/Chrome (the CI browser job provides both).
