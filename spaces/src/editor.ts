@@ -3776,6 +3776,16 @@ export class Editor {
 
     if (e.key === 'Enter' && !e.shiftKey && b.type !== 'code') {
       e.preventDefault()
+      // ⏎ ON AN EMPTY LIST ITEM LEAVES THE LIST — one level at a time, as in
+      // every outliner and word processor: a nested item steps out to its
+      // parent's level, a top-level one becomes a paragraph. Splitting it
+      // instead made another empty item, so the only way out was ⌫ or the
+      // block menu (scripts/test-spaces-editing-browser.mjs).
+      if (SPEC.get(b.type)?.list && !(cur.host.textContent ?? '').trim()) {
+        if (SPEC.get(s.block(b.parent ?? '')?.type ?? '')?.list) this.indent(cur.id, false)
+        else this.setType(cur.id, 'p')
+        return
+      }
       this.splitBlock(cur.id, cur.host)
       return
     }
