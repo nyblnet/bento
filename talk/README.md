@@ -60,7 +60,8 @@ a password (below), light and dark themes, a phone layout, translations
   (a reaction, anyone's, arriving live; a pin; an edit; a thread's count; a
   file's bytes). A keyboard or screen-reader user whose focus was on it keeps
   it: on the same control of the new row (each carries a `data-ctl` key such
-  as `pin` or `react:👍`, compared as text), on the row itself, on the
+  as `pin` or `react:👍`, compared as text; a link in the text is the row's
+  n-th link), on the row itself, on the
   neighbouring message when it was deleted, else on the composer. The thread
   pane does the same (`src/focuskeep.ts`).
 

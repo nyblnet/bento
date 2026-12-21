@@ -1498,14 +1498,14 @@ export class View {
     })
   }
 
-  private confirm(title: string, text: string, okLabel: string, run: () => void): void {
+  private confirm(title: string, text: string, okLabel: string, run: () => void, onClose?: () => void): void {
     const body = el('div', 'tk-form')
     body.appendChild(el('p', '', text))
     const cancel = el('button', 'tk-btn', t('Cancel'))
     cancel.type = 'button'
     const ok = el('button', 'tk-btn tk-danger', okLabel)
     ok.type = 'button'
-    const d = createDialog({ title, content: body, actions: [cancel, ok], dismissOnBackdrop: false })
+    const d = createDialog({ title, content: body, actions: [cancel, ok], dismissOnBackdrop: false, onClose })
     cancel.onclick = () => d.close()
     ok.onclick = () => { d.close(); run() }
     d.open()
@@ -1519,10 +1519,13 @@ export class View {
     const list = from?.closest<HTMLElement>('#tkList, #tkThreadList') ?? null
     const held = list ? holdFocus(list) : null
     if (from && held) keepDrawn(from)
+    const back = (): void => { if (list) restoreFocus(list, held, () => (list.id === 'tkThreadList' ? this.focusThreadInput() : this.focusInput())) }
+    // cancelled after a peer redrew the row, the dialog cannot hand the focus
+    // back (its opener is gone): `back` puts it on the new row's Delete
     this.confirm(t('Delete this message?'), gist(m, 160), t('Delete'), () => {
       this.store.commit(() => { deleteMessage(this.store.doc, m.id) })
-      if (list) restoreFocus(list, held, () => (list.id === 'tkThreadList' ? this.focusThreadInput() : this.focusInput()))
-    })
+      back()
+    }, back)
   }
 
   private openExport(): void {

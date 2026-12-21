@@ -15,7 +15,9 @@
 //                         'pin', 'react' (the picker's button), 'react:👍' (a
 //                         reaction chip), 'pick:👍' (an emoji in the open
 //                         picker), 'thread', 'quote', 'file:2'. The new row's
-//                         control with the same key takes the focus.
+//                         control with the same key takes the focus. A link
+//                         in the message's text has no key of its own: it is
+//                         'link:<n>', the n-th link of the row.
 //   a near one            a key the new row lacks falls back along ctlChain():
 //                         the chip of a reaction just taken back goes to the
 //                         React button, an emoji picked goes to its chip.
@@ -66,6 +68,18 @@ export function nearOrder(ids: string[], index: number): string[] {
   return out
 }
 
+/** A row's controls with their keys, in order: every `data-ctl` element, and
+ *  every link in the message's text as 'link:<n>'. */
+function controls(row: HTMLElement): Array<[string, HTMLElement]> {
+  const out: Array<[string, HTMLElement]> = []
+  let links = 0
+  for (const n of row.querySelectorAll<HTMLElement>('[data-ctl], a[href]')) {
+    if (n.dataset.ctl !== undefined) out.push([n.dataset.ctl, n])
+    else if (!n.closest('[data-ctl]')) out.push(['link:' + links++, n])
+  }
+  return out
+}
+
 const rowsOf = (list: HTMLElement): HTMLElement[] =>
   [...list.children].filter((n): n is HTMLElement => n instanceof HTMLElement && n.classList.contains('tk-msg') && !!n.dataset.id)
 
@@ -77,8 +91,7 @@ export function holdFocus(list: HTMLElement): HeldFocus | null {
   const rows = rowsOf(list)
   const row = rows.find((r) => r.contains(a))
   if (!row) return null
-  const key = a === row ? null : a.closest<HTMLElement>('[data-ctl]')
-  const ctl = key && row.contains(key) ? key.dataset.ctl ?? '' : ''
+  const ctl = a === row ? '' : controls(row).find(([, n]) => n === a || n.contains(a))?.[0] ?? ''
   const ids = rows.map((r) => r.dataset.id!)
   return { id: row.dataset.id!, ctls: ctlChain(ctl), had: a, near: nearOrder(ids, ids.indexOf(row.dataset.id!)) }
 }
@@ -148,8 +161,8 @@ export function restoreFocus(list: HTMLElement, held: HeldFocus | null, fallback
   const rows = new Map(all.map((r) => [r.dataset.id!, r]))
   const row = rows.get(held.id)
   if (row) {
-    const ctls = [...row.querySelectorAll<HTMLElement>('[data-ctl]')].filter(usable)
-    const hit = held.ctls.map((want) => ctls.find((c) => c.dataset.ctl === want)).find((c) => c)
+    const ctls = controls(row).filter(([, n]) => usable(n))
+    const hit = held.ctls.map((want) => ctls.find(([k]) => k === want)?.[1]).find((c) => c)
     claimStop(all, row)
     if (hit) focusIn(hit, row)
     else focusRow(row)

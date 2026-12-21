@@ -36,6 +36,7 @@ ok(same(ctlChain('file:3'), ['file:3', 'file:0']), 'a file whose index is gone f
 // a key is another person's text: whatever it holds, it is only compared
 const odd = 'react:"] *, [x="'
 ok(same(ctlChain(odd), [odd, 'react']), 'a reaction key with selector syntax in it is kept verbatim (keys are compared, never made a selector)')
+ok(same(ctlChain('link:1'), ['link:1']), "a link in a message's text (the row's n-th link) finds that link again, else the row takes the focus")
 ok(same(ctlChain('react:a:b'), ['react:a:b', 'react']), 'only the first colon splits the key')
 
 // ---- NEAR ----

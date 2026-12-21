@@ -69,17 +69,6 @@
 //      delete during the upload or the download leaves nothing. Also drag and
 //      drop, the refusals, and the thread's composer.
 //
-//  18. the focus survives a row's repaint (talk/src/focuskeep.ts): a row is
-//      redrawn as a new node when a reaction, a pin, an edit or a delete
-//      changes it. A reaction chip a keyboard user is on keeps the focus when
-//      a PEER's reaction to the same message arrives live; the Pin button
-//      keeps it when the pin is made with the keyboard; a peer's edit leaves
-//      it on the control it was on; deleting the focused message puts it on
-//      the neighbouring row; the thread pane's rows keep it too. Each row
-//      also proves the node WAS replaced, so it cannot pass by no repaint.
-//      Mutation (by hand, 2026-12-21): in view.ts paintList drop the
-//      restoreFocus() call → the four channel rows go red (focus on <body>).
-//
 //  14. pins and mute: a message is pinned from its own controls, marked,
 //      counted in the header and listed newest first; picking one from the
 //      list jumps to it; Ben's pin reaches Ana live. A muted channel shows no
@@ -89,6 +78,21 @@
 //  15. Export as Markdown… downloads one channel or every channel, each equal
 //      to what window.bento.markdown() returns, and in English under another
 //      interface language.
+//
+//  18. the focus survives a row's repaint (talk/src/focuskeep.ts): a row is
+//      redrawn as a new node when a reaction, a pin, an edit or a delete
+//      changes it. A reaction chip a keyboard user is on keeps the focus when
+//      a PEER's reaction to the same message arrives live; the Pin button
+//      keeps it when the pin is made with the keyboard; a peer's edit leaves
+//      it on the control it was on; deleting the focused message puts it on
+//      the neighbouring row; the thread pane's rows keep it too; so does a
+//      link in a message's text; and cancelling the delete dialog after a
+//      peer redrew the row lands on the new row's Delete. Each row also
+//      proves the node WAS replaced, so it cannot pass by no repaint.
+//      Mutation (by hand, 2026-12-21): in view.ts paintList drop the
+//      restoreFocus() call → the chip, pin, unpin, edit and link rows go red
+//      (focus on <body>); in confirmDelete drop the dialog's onClose (`back`)
+//      → the cancelled-dialog row goes red.
 //
 // Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
 // insert a text part with insertAdjacentHTML instead of a text node → both
@@ -1730,6 +1734,36 @@ try {
     await a.waitForFunction((sel) => !!document.querySelector(sel + ' .tk-chip'), paneSel, { timeout: 8000 }).catch(() => {})
     const pane = await a.evaluate(() => ({ inPane: !!document.activeElement?.closest('#tkThreadList'), pin: document.activeElement?.classList.contains('tk-act-pin'), id: document.activeElement?.closest('.tk-msg')?.dataset.id, replaced: !!window.__was && !window.__was.isConnected }))
     ok(pane.inPane && pane.pin && pane.id === ids[0] && pane.replaced, `in the thread pane too, a peer's reaction leaves the focus on the control it was on (${JSON.stringify(pane)})`)
+
+    // (f) a link in a message's text has no data-ctl: it is the row's n-th link,
+    // and a peer's reaction leaves the focus on the same link
+    const links = await a.evaluate(() => window.bento.post('see https://example.com/one-18 and https://example.org/two-18'))
+    await b.waitForFunction((id) => window.bento.doc.channels[0].messages.some((m) => m.id === id), links, { timeout: 8000 })
+    await a.locator(rowSel(links) + ' .tk-text a').nth(1).focus()
+    await mark(a)
+    const onLink = await a.evaluate(() => document.activeElement?.textContent)
+    await b.evaluate((id) => window.bento.react(id, '👍'), links)
+    await a.waitForFunction((sel) => !!document.querySelector(sel + ' .tk-chip'), rowSel(links), { timeout: 8000 }).catch(() => {})
+    const link = await a.evaluate(() => ({ tag: document.activeElement?.tagName, text: document.activeElement?.textContent, id: document.activeElement?.closest('.tk-msg')?.dataset.id, replaced: !!window.__was && !window.__was.isConnected }))
+    ok(onLink === 'https://example.org/two-18' && link.tag === 'A' && link.text === onLink && link.id === links && link.replaced,
+      `a focused link in a message keeps the focus when a peer's reaction redraws the row (${JSON.stringify({ onLink, after: link })})`)
+
+    // (g) the delete dialog is open when a peer's reaction redraws the row, then
+    // cancelled: the Delete button it would hand the focus back to is gone, so
+    // the new row's Delete takes it
+    await a.mouse.move(1, 1)
+    await reach(a, rowSel(links), ' .tk-act[aria-label="Delete"]')
+    await mark(a)
+    await a.keyboard.press('Enter')
+    await a.waitForSelector('.bkd-card .tk-danger')
+    await b.evaluate((id) => window.bento.react(id, '🎉'), links)
+    await a.waitForFunction((sel) => document.querySelectorAll(sel + ' .tk-chip').length === 2, rowSel(links), { timeout: 8000 }).catch(() => {})
+    await a.keyboard.press('Escape')
+    await a.waitForFunction(() => !document.querySelector('.bkd-card'), null, { timeout: 4000 }).catch(() => {})
+    const cancel = await focus(a)
+    ok(cancel.id === links && cancel.ctl === 'delete' && cancel.label === 'Delete' && cancel.replaced
+      && await a.evaluate((id) => window.bento.doc.channels[0].messages.some((m) => m.id === id), links),
+    `cancelling the delete dialog after a peer redrew the row puts the focus on the new row's Delete button (${JSON.stringify(cancel)})`)
 
     await ac.close(); await bc.close()
   }
