@@ -79,6 +79,12 @@ const FIX: Record<string, () => Fixture> = {
   callout: () => { const c = b('callout', 'Mind the gap<br>and the step', { tone: 'warning' }); return { blocks: [c, b('p', 'body line', { parent: c.id })] } },
   quote: () => ({ blocks: [b('quote', 'Said once.<br>Said twice.')] }),
   code: () => ({ blocks: [b('code', 'const a = 1\nif (a &lt; 2) {}', { lang: 'ts' })] }),
+  // two lines, a `\\` row break, `&` and `<` (escaped, as typed source is
+  // stored), and a paragraph with inline maths and a price beside it
+  math: () => ({ blocks: [
+    b('math', '\\begin{aligned} a &amp;= b_1 * c_2 \\\\\n &amp;&lt; \\{d\\} \\end{aligned}'),
+    b('p', 'So $a_1 * b_2$ and $$\\frac{x}{y}$$, at $5 and $10.'),
+  ] }),
   divider: () => ({ blocks: [b('p', 'above'), b('divider'), b('p', 'below')] }),
   // alt, src, caption — `![alt](src "title")` — and the size as a Pandoc
   // attribute list, `{width=80% w=640 h=300}`

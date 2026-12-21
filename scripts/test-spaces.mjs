@@ -78,6 +78,10 @@ const RIGS = [
   { name: 'restore', file: 'scripts/test-spaces-restore.ts', tzs: TZS_TRAIL, bundle: true },
   { name: 'history', file: 'scripts/test-spaces-history.ts', bundle: true },
   { name: 'mentions', file: 'scripts/test-spaces-mentions.ts' },
+  // maths: the `$…$` rule (prices stay prose), the engine's MathML read back
+  // against an allowlist, hostile TeX, the Markdown and deck exits, and what an
+  // older build does with an equation
+  { name: 'math',    file: 'scripts/test-spaces-math.ts' },
   { name: 'size',    file: 'scripts/test-spaces-size.mjs' },
   // Revision tracking has no timezone dependency; the browser rig needs the
   // built spaces shell and Playwright/Chrome (the CI browser job provides both).
@@ -88,6 +92,8 @@ const RIGS = [
   { name: 'encrypted-browser', file: 'scripts/test-spaces-encrypted-browser.mjs' },
   // the older-copy warning and the recovery-off notice, in the built shell
   { name: 'recovery-browser', file: 'scripts/test-spaces-recovery-browser.mjs' },
+  // equations and inline maths in the built shell: / menu, typing, undo, ⇧⌘E
+  { name: 'math-browser', file: 'scripts/test-spaces-math-browser.mjs' },
   // a sealed space (identity seal or password) on the build:sealtest shell:
   // nothing readable in IndexedDB, no preview, neutral tab title, no notice
   { name: 'sealed-browser', file: 'scripts/test-spaces-sealed-browser.mjs' },

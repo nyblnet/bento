@@ -1084,6 +1084,8 @@ for (const [label, input, err] of [
     '^\\[\\] $=>todo', '^\\[ \\] $=>todo',
     '^```(\\w*) $=>code', '^--- $=>divider',
     '^\\[!(note|tip|important|warning|caution)\\] $=>callout',
+    // the equation: `$$ ` opens an empty one, a whole line of `$$…$$` fills one
+    '^\\$\\$ $=>math', '^\\$\\$([^$]*[^$\\s][^$]*)\\$\\$$=>math',
   ].sort()
   ok(JSON.stringify(triggers) === JSON.stringify(expected),
     `every markdown trigger survives the registry (${triggers.length} of ${expected.length})`)
