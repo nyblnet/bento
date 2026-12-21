@@ -70,6 +70,16 @@ jobs:
         # that refuses the recovery copy gets the notice once, held to read;
         # pt and de show slides' words. Planted in bento-spaces-autosave.
         run: node scripts/test-spaces-recovery-browser.mjs
+      - name: Structured paste and copy out in Chromium (spaces)
+        # The html corpus on the browser's own parser — Google Docs' not-bold
+        # <b> wrapper and ARIA checklists, Word's list paragraphs, GitHub and
+        # Notion — and hostile markup (script, frames, handlers, javascript:
+        # and data:text/html hrefs, nested tables, 10,000 nested lists, 50,000
+        # paragraphs) inside a time budget. Then the built shell: a multi-block
+        # paste is ONE ⌘Z, a hostile paste runs nothing and fetches nothing,
+        # the block menu's Copy round-trips losslessly into a second space
+        # through a real ⌘V, and a cross-block ⌘X is one commit.
+        run: node scripts/test-spaces-paste-browser.mjs
       - name: id.bento.page passkey association files never publish a placeholder
         # scripts/well-known.mjs fills /.well-known/apple-app-site-association
         # and assetlinks.json from site-src/id-host/well-known/ for the rp,

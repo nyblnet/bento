@@ -120,6 +120,8 @@ export const ENTRIES = [
   { rig: 'test-sync-spaces-session.ts', tier: 'full', why: '9 s: spaces over the sync session, many schedules' },
   { rig: 'test-spaces-mentions.ts', tier: 'full', why: '8 s: mentions across every page shape' },
   { rig: 'test-spaces-trail.ts', tier: 'full', why: '5 s: bundled, then run in four time zones' },
+  { rig: 'test-spaces-paste-browser.mjs', tier: 'full', why: '12 s here: the html paste corpus plus two built spaces shells in Chromium (paste, block-menu copy into a second space, cut, a 20,000-line paste); the pure mapping, the bento flavour gate and the splice are the fast node rig test-spaces-paste.ts' },
+  { rig: 'test-spaces-paste.ts', tier: 'fast', why: 'pure, under 0.5 s: Markdown and plain text to blocks, the bento flavour gate, the splice and the cut' },
   { rig: 'test-slides-morph-config.ts', tier: 'fast', why: 'morph settings and the blueprint tray in node, no browser (under 0.1 s after a 1 s esbuild bundle): the gate, schema, compact and CRDT rows for el.morph, and the tray and paths-duration rules' },
   { rig: 'test-slides-morph-tray-browser.mjs', tier: 'full', why: 'drives a browser (about 15 s here): the removed tray measured mid-morph on the starter deck, a looping morph stopped by slide change, Esc and reduced motion, a 600-line morph with paths timed; its layout and duration rules are fast rows in test-slides-morph-config.ts' },
   // measured in the quick check itself, four steps at once on the runner (2026-11-28)

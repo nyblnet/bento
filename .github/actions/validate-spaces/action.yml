@@ -344,3 +344,16 @@ runs:
       # The last section is two real sessions over a real BroadcastChannel.
       shell: bento-step {0}
       run: node --no-warnings scripts/test-sync-spaces-session.ts
+
+    - name: Spaces structured paste and copy out
+      # What a clipboard becomes (spaces/src/paste.ts), where a wrong answer
+      # is silent: plain text read as Markdown only when it is (a sentence
+      # with two asterisks stays a sentence), a pasted `# Heading` kept as a
+      # heading rather than eaten as a page title, a web picture kept as a
+      # link and never loaded, and the bento flavour REBUILT field by field —
+      # fresh ids, javascript: and remote sources refused, unknown types as
+      # their text, no comments carried. Plus the splice and the cut that run
+      # inside one commit, and the 2000-block cap. The html corpus needs a
+      # DOM parser and runs in Chromium (ci-spaces.yml).
+      shell: bento-step {0}
+      run: node scripts/test-spaces-paste.ts
