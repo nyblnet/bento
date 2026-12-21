@@ -183,15 +183,14 @@ export function formatTemporalValue(v: unknown, fmt: unknown): string | null {
 /** Format one value for display. Never mutates, never throws. */
 export function formatValue(v: unknown, col: Pick<Column, 'type' | 'format'> & { kind?: Column['kind'] }): string {
   if (v == null || v === '') return ''
+  // The Airtable layer: a list (tags, attachments, a lookup's values) reads as
+  // its items joined, whatever the base type says; a link's display is
+  // resolved by links.ts, since a rid means nothing without its table.
   if (Array.isArray(v)) return v.filter((x) => x != null && x !== '').map(String).join(', ')
   const t: ColumnType = col.type
   if (t === 'bool') return v ? '✓' : ''
   if (t === 'date') return String(v)
   if (t === 'text' || t === 'enum') return String(v)
-  // The Airtable layer: a list (tags, attachments, a lookup's values) reads as
-  // its items joined, whatever the base type says; a link's display is
-  // resolved by links.ts, since a rid means nothing without its table.
-  if (Array.isArray(v)) return v.filter((x) => x != null && x !== '').map(String).join(', ')
   if (col.kind === 'rating') {
     const n = Math.max(0, Math.round(Number(v)))
     return Number.isFinite(n) ? '★'.repeat(Math.min(n, 10)) : String(v)

@@ -107,6 +107,7 @@ import {
 import { planTableSplit, planCanvasSplit, type SplitSpec } from './tocolumns.ts'
 import { importDelimited } from './import.ts'
 import { TYPE_LABEL } from './format.ts'
+import { appendKindItems } from './fieldkinds.ts'
 import {
   defaultBinding, bindingFromSelection, renderChart, chartHeading, missingColumns, type ChartBinding,
 } from './chart.ts'
@@ -2629,6 +2630,9 @@ function retype(store: Store, col: Column, x: number, y: number): void {
       setColumnType(store, sheet.id, col.id, next, toast)
     }
   })
+  // …and the field kinds (link, lookup, rollup, rating…) under them, AFTER the
+  // loop above so its handler does not claim these buttons too
+  appendKindItems(el, store, col.id, x, y, toast)
 }
 
 // --- export -----------------------------------------------------------------

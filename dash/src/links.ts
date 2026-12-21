@@ -45,7 +45,10 @@ export function rowOf(t: TableSheet, rid: number): number {
 
 /** A stored link cell as rids — tolerant of a lone number and of junk. */
 export function ridsIn(v: unknown): number[] {
-  const list = Array.isArray(v) ? v : v == null || v === '' ? [] : [v]
+  // A TEXT column is usually dictionary-encoded, and the dictionary stores
+  // strings: an array written there lands as "1,2" (store.ts writeCell). So a
+  // comma list is read as the list it was, whatever the column's encoding.
+  const list = Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : v == null ? [] : [v]
   const out: number[] = []
   for (const x of list) {
     const n = typeof x === 'number' ? x : Number(x)
