@@ -65,7 +65,7 @@ export const ENTRIES = [
   { rig: 'test-slides-save-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for slides: boots the built shell and saves (4 s)' },
   { rig: 'test-spaces-save-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for spaces: boots and saves (4 s)' },
   { rig: 'test-dash-gate-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for dash: boots behind its gate (2 s)' },
-  { rig: 'test-dash-storypresent-browser.mjs', tier: 'fast', why: 'the story presenter and its audience pop-up, one file:// load (3 s); the notes-never-reach-the-audience guard' },
+  { rig: 'test-dash-storypresent-browser.mjs', tier: 'full', why: 'the story presenter and its audience pop-up, one file:// load plus the stray-key and Tab rows: about 7 s here, over the fast budget; the notes-never-reach-the-audience and presenting-mutates-nothing guards' },
   { rig: 'test-dash-storypresent.ts', tier: 'fast', why: 'pure node, well under a second: speaker-notes round trip and the presenting key table' },
   { rig: 'test-type-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for type (3 s)' },
   { rig: 'test-talk-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for talk: boots from file://, posts, reopens its saved copy (2 s)' },
