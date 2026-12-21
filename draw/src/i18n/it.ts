@@ -11,6 +11,10 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Contents": "Contenuto",
+  "Whole page": "Intera pagina",
+  "Selection (1 item)": "Selezione (1 elemento)",
+  "Selection ({n} items)": "Selezione ({n} elementi)",
   "Export PNG…": "Esporta PNG…",
   "Copy as PNG": "Copia come PNG",
   "Copy as SVG": "Copia come SVG",
@@ -20,7 +24,6 @@ export const it: Catalog = {
   "A PNG or SVG exported from bento/draw": "Un PNG o SVG esportato da bento/draw",
   "Export as PNG": "Esporta come PNG",
   "Scale": "Scala",
-  "Only the selection": "Solo la selezione",
   "Transparent background": "Sfondo trasparente",
   "Include the drawing": "Includi il disegno",
   "Opening, dropping or pasting the picture here brings the shapes back, editable.": "Aprendo, trascinando o incollando qui l’immagine, le forme tornano modificabili.",

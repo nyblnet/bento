@@ -27,6 +27,10 @@
 }
 .d-xp-seg button[aria-pressed="true"] { background: var(--field); font-weight: 600; box-shadow: 0 1px 2px rgb(20 30 45 / 0.18); }
 .d-xp-seg button:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.d-xp-scope { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.d-xp-radio { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.d-xp-radio input { margin: 0; width: 16px; height: 16px; accent-color: var(--blue); flex: none; }
+.d-xp-radio:has(input:disabled) { color: var(--muted); cursor: default; }
 .d-xp-check { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; line-height: 1.45; }
 .d-xp-check input { margin: 2px 0 0; width: 16px; height: 16px; accent-color: var(--blue); flex: none; }
 .d-xp-check:has(input:disabled) { color: var(--muted); cursor: default; }
@@ -35,6 +39,7 @@
 @media (max-width: 700px) {
   .d-xp-preview { height: 150px; }
   .d-xp-seg button { min-height: 44px; }
-  .d-xp-check { min-height: 44px; align-items: center; }
+  .d-xp-check, .d-xp-radio { min-height: 44px; align-items: center; }
+  .d-xp-radio input { width: 20px; height: 20px; }
   .d-xp-check input { width: 20px; height: 20px; margin: 0; }
 }

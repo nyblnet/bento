@@ -11,6 +11,10 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Contents": "内容",
+  "Whole page": "ページ全体",
+  "Selection (1 item)": "選択範囲（1 項目）",
+  "Selection ({n} items)": "選択範囲（{n} 項目）",
   "Export PNG…": "PNG で書き出す…",
   "Copy as PNG": "PNG としてコピー",
   "Copy as SVG": "SVG としてコピー",
@@ -20,7 +24,6 @@ export const ja: Catalog = {
   "A PNG or SVG exported from bento/draw": "bento/draw から書き出した PNG または SVG",
   "Export as PNG": "PNG として書き出す",
   "Scale": "倍率",
-  "Only the selection": "選択範囲のみ",
   "Transparent background": "背景を透明にする",
   "Include the drawing": "図を含める",
   "Opening, dropping or pasting the picture here brings the shapes back, editable.": "ここで画像を開く・ドロップする・貼り付けると、図形が編集できる状態で戻ります。",

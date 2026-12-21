@@ -76,7 +76,9 @@
 //      The dialog's choices stay in the browser. A hostile drawing's picture
 //      and SVG make no element; a drawing too wide for a canvas is made
 //      smaller. A selection cleared while its picture is drawn does not
-//      change what the picture carries. No request.
+//      change what the picture carries. The dialog exports the whole page
+//      unless "Selection (n items)" is picked, each time it opens; a PNG or
+//      SVG is named as a save names the file (Q3_plan_draft.png). No request.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -134,8 +136,9 @@
 //      or leave the dots upright; in store.ts: skip frozenBy in replaceDoc or
 //      in the constructor; in autosave.ts: ignore its answer -> P goes red.
 //   V. in exportimage.ts: skip pngWithScene in png(), draw the paper when
-//      asked for transparent, ignore `selectionOnly`, or take the scene
-//      after the picture is drawn rather than before; in main.ts: drop the
+//      asked for transparent, ignore `selectionOnly`, take the scene
+//      after the picture is drawn rather than before, start the dialog on the
+//      selection when there is one, or name the file from the bare title; in main.ts: drop the
 //      drop or paste handling of picture files, or paste SVG text as notes
 //      -> V goes red. In io/embed.ts: write the JSON into <metadata> without
 //      esc() -> V goes red (and test-draw-embed.ts).
@@ -2026,12 +2029,13 @@ try {
       await p.locator('.bkd-card .d-xp-seg button', { hasText: '3×' }).click()
       await p.locator('.bkd-card label', { hasText: 'Transparent background' }).click()
       const said = await p.locator('.bkd-card .d-xp-size').textContent()
-      const only = await p.locator('.bkd-card label', { hasText: 'Only the selection' }).locator('input').isDisabled()
+      const selRadio = p.locator('.bkd-card .d-xp-radio', { hasText: 'Selection (0 items)' }).locator('input')
+      const only = (await selRadio.count()) === 1 && await selRadio.isDisabled()
       const [download] = await Promise.all([p.waitForEvent('download'), p.locator('.bkd-card button', { hasText: /^Export$/ }).click()])
       const file = readFileSync(await download.path())
       const vd = await look(file.toString('base64'))
       ok(download.suggestedFilename().endsWith('.png') && vd.w === Math.round(box.w * 3) && vd.corner[3] === 0 && said === `${vd.w} × ${vd.h} px` && only,
-        `Export PNG… with 3× and transparent saves ${download.suggestedFilename()} at ${vd.w} × ${vd.h}, as the dialog said (${said}); "Only the selection" is off with nothing selected`)
+        `Export PNG… with 3× and transparent saves ${download.suggestedFilename()} at ${vd.w} × ${vd.h}, as the dialog said (${said}); "Selection" cannot be picked with nothing selected`)
       const kept = await p.evaluate(() => ({ ls: JSON.parse(localStorage.getItem('bento-draw-export') || 'null'), inDoc: JSON.stringify(window.bento.doc).includes('transparent') }))
       ok(kept.ls?.scale === 3 && kept.ls?.transparent === true && !kept.inDoc, `the choice is kept in this browser, not in the drawing (${JSON.stringify(kept)})`)
       await p.getByRole('button', { name: 'More', exact: true }).click()
@@ -2039,6 +2043,40 @@ try {
       const pressed = await p.locator('.bkd-card .d-xp-seg button[aria-pressed="true"]').textContent()
       ok(pressed === '3×', `opened again, the dialog is on the last choice (${pressed})`)
       await p.keyboard.press('Escape')
+
+      // what the dialog takes: the whole page unless the reader picks the
+      // selection, every time it opens, and named as the save names the file
+      const oldTitle = await p.evaluate((ids) => { window.bento.select(ids); const was = window.bento.store.doc.title; window.bento.store.doc.title = 'Q3 plan: draft'; return was }, pair)
+      await frames(p)
+      const exportDialog = async () => {
+        await p.getByRole('button', { name: 'More', exact: true }).click()
+        await p.locator('.bkm-item', { hasText: 'Export PNG…' }).click()
+        return p.evaluate(() => [...document.querySelectorAll('.bkd-card .d-xp-radio')].map((l) => ({ text: l.textContent, on: l.querySelector('input').checked, off: l.querySelector('input').disabled })))
+      }
+      const exported = async () => {
+        const [d] = await Promise.all([p.waitForEvent('download'), p.locator('.bkd-card button', { hasText: /^Export$/ }).click()])
+        return { name: d.suggestedFilename(), ...(await look(readFileSync(await d.path()).toString('base64'))) }
+      }
+      const nSel = await p.evaluate(() => window.bento.store.selection.size)
+      const selBox = await svgBox(true)
+      const radios = await exportDialog()
+      ok(radios.length === 2 && radios[0].text === 'Whole page' && radios[0].on && radios[1].text === `Selection (${nSel} items)` && !radios[1].on && !radios[1].off,
+        `with ${nSel} items selected, the dialog offers "Whole page" (picked) and "Selection (${nSel} items)" (${JSON.stringify(radios)})`)
+      const pg = await exported()
+      ok(pg.w === Math.round(box.w * 3) && pg.h === Math.round(box.h * 3) && pg.name === 'Q3_plan_draft.png',
+        `left as it opens, it exports the whole page, not the selection (${pg.w} × ${pg.h}; page ${Math.round(box.w * 3)}, selection ${Math.round(selBox.w * 3)}), as ${pg.name}, the name a save gives (Q3_plan_draft.bento.html)`)
+      await exportDialog()
+      // (an older dialog has no radios: then the rows below say so, red)
+      if (await p.locator('.bkd-card .d-xp-radio', { hasText: 'Selection' }).count()) await p.locator('.bkd-card .d-xp-radio', { hasText: 'Selection' }).click()
+      const sl = await exported()
+      ok(sl.w === Math.round(selBox.w * 3) && sl.w < Math.round(box.w * 3), `picking "Selection" exports only the selection (${sl.w} × ${sl.h})`)
+      const again = await exportDialog()
+      ok(again[0]?.on && !again[1]?.on, `opened again, it is back on the whole page: the pick is not remembered (${JSON.stringify(again.map((r) => r.on))})`)
+      await p.keyboard.press('Escape')
+      await p.getByRole('button', { name: 'More', exact: true }).click()
+      const [svgDl] = await Promise.all([p.waitForEvent('download'), p.locator('.bkm-item', { hasText: 'Export page as SVG' }).click()])
+      ok(svgDl.suggestedFilename() === 'Q3_plan_draft.svg', `Export page as SVG names the file by the same rule (${svgDl.suggestedFilename()})`)
+      await p.evaluate((was) => { window.bento.select([]); window.bento.store.doc.title = was }, oldTitle)
 
       // a hostile drawing: its picture carries its labels as text, and only text
       const HOST = 'x]]></metadata><script>window.__pwned=1</script></bento:scene><img src=https://example.test/a.png onerror="window.__pwned=2">'

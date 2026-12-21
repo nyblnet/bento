@@ -11,6 +11,10 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Contents": "內容",
+  "Whole page": "整頁",
+  "Selection (1 item)": "所選內容（1 項）",
+  "Selection ({n} items)": "所選內容（{n} 項）",
   "Export PNG…": "匯出 PNG…",
   "Copy as PNG": "複製為 PNG",
   "Copy as SVG": "複製為 SVG",
@@ -20,7 +24,6 @@ export const zhHant: Catalog = {
   "A PNG or SVG exported from bento/draw": "從 bento/draw 匯出的 PNG 或 SVG",
   "Export as PNG": "匯出為 PNG",
   "Scale": "縮放",
-  "Only the selection": "僅所選內容",
   "Transparent background": "透明背景",
   "Include the drawing": "包含繪圖",
   "Opening, dropping or pasting the picture here brings the shapes back, editable.": "在這裡開啟、拖入或貼上該圖片，圖形會以可編輯的方式回來。",

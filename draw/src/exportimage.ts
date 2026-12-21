@@ -18,6 +18,7 @@
 
 import './exportimage.css'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
+import { fileBase as withoutExtension, suggestedFileName } from '../../kernel/src/save.ts'
 import { lsJson, lsSetJson } from '../../kernel/src/storage.ts'
 import { t } from './i18n.ts'
 import { isEdge } from './model.ts'
@@ -53,9 +54,12 @@ interface Choice { scale: number; transparent: boolean; embed: boolean }
 const CHOICE_KEY = 'bento-draw-export'
 const SCALES = [1, 2, 3]
 
-/** A file name from a drawing's title: no path or reserved characters. */
-export const fileBase = (title: string): string =>
-  (title || 'drawing').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').trim().slice(0, 80) || 'drawing'
+/** An exported picture's name before its extension, by the save's own rule
+ *  (kernel suggestedFileName: the title with underscores for anything but
+ *  letters, digits and hyphens; the app's name while the drawing is
+ *  encrypted), so "Q3 plan" saves as Q3_plan.bento.html, Q3_plan.png and
+ *  Q3_plan.svg alike. */
+export const fileBase = (doc: { docId: string; title: string }): string => withoutExtension(suggestedFileName(doc))
 
 /** The root's width and height set to the pixel size, so every engine draws
  *  the vector picture at that size rather than enlarging a small bitmap. */
@@ -231,7 +235,9 @@ export function imageExport(ctx: {
   // ── the dialog
   function dialog(): void {
     const c = choice()
-    let only = store.selection.size > 0
+    // the page unless the reader picks the selection, each time: a picture
+    // of one shape by surprise is worse than one click (nothing is kept)
+    let only = false
     const body = el('div', 'd-form d-xp')
     const preview = el('div', 'd-xp-preview')
     const img = el('img')
@@ -270,6 +276,32 @@ export function imageExport(ctx: {
       paints.push(() => { box.checked = now() })
       return row
     }
+    const scope = (): HTMLElement => {
+      const n = store.selection.size
+      const row = el('div', 'd-xp-row')
+      const name = el('span', 'd-xp-label', t('Contents'))
+      const group = el('div', 'd-xp-scope')
+      group.setAttribute('role', 'radiogroup')
+      group.setAttribute('aria-label', t('Contents'))
+      const radio = (v: boolean, text: string, off: boolean): HTMLElement => {
+        const label = el('label', 'd-xp-radio')
+        const input = el('input')
+        input.type = 'radio'
+        input.name = 'd-xp-scope'
+        input.value = v ? 'selection' : 'page'
+        input.disabled = off
+        input.addEventListener('change', () => { if (input.checked) { only = v; paint() } })
+        label.append(input, el('span', '', text))
+        paints.push(() => { input.checked = only === v })
+        return label
+      }
+      group.append(
+        radio(false, t('Whole page'), false),
+        radio(true, n === 1 ? t('Selection (1 item)') : t('Selection ({n} items)', { n: String(n) }), n === 0),
+      )
+      row.append(name, group)
+      return row
+    }
     const paints: Array<() => void> = []
     let shown = ''
     const paint = (): void => {
@@ -288,7 +320,7 @@ export function imageExport(ctx: {
     body.append(
       preview,
       seg(t('Scale'), SCALES.map((s): [number, string] => [s, `${s}×`]), () => c.scale, (v) => { c.scale = v }),
-      check(t('Only the selection'), '', () => only, (v) => { only = v }, !store.selection.size),
+      scope(),
       check(t('Transparent background'), '', () => c.transparent, (v) => { c.transparent = v }),
       check(t('Include the drawing'), t('Opening, dropping or pasting the picture here brings the shapes back, editable.'), () => c.embed, (v) => { c.embed = v }),
       size,
@@ -302,7 +334,7 @@ export function imageExport(ctx: {
     go.addEventListener('click', () => {
       busy(true)
       void png({ selectionOnly: only, scale: c.scale, transparent: c.transparent, embed: c.embed }).then((p) => {
-        save(p.blob, `${fileBase(store.doc.title)}.png`)
+        save(p.blob, `${fileBase(store.doc)}.png`)
         dlg.close()
         if (p.scale < p.asked) toast(reducedNote(p))
       }, () => {

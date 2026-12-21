@@ -781,7 +781,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   }
 
   function exportSvg(selectionOnly: boolean): void {
-    download(images.svg(selectionOnly), `${fileBase(store.doc.title)}.svg`, 'image/svg+xml')
+    download(images.svg(selectionOnly), `${fileBase(store.doc)}.svg`, 'image/svg+xml')
   }
 
   async function copy(text: string, said: string): Promise<void> {
