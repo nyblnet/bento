@@ -691,6 +691,18 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-datavalid.ts
 
+    - name: dash — protected sheets and ranges guard every write
+      # Excel's Protect Sheet (cells locked unless marked Unlocked) and Sheets'
+      # protected ranges (warn or block), enforced at the ONE seam every edit
+      # crosses (Store.commit/runEdit). Every op in store.ts's Patch union is
+      # classified guarded or exempt; each guarded op is refused on a
+      # protected sheet and lands on a free one, each exempt op lands on a
+      # fully protected workbook. Unlocked cells, a paste refused whole,
+      # ranges by A1 and by name, block beats warn, Edit anyway once, undo
+      # and a collaborator's op never asked, and the settings converge.
+      shell: bento-step {0}
+      run: node scripts/test-dash-protect.ts
+
     - name: bento/dash typed entry and text in arithmetic
       # 10, $5, 15% typed into a spreadsheet then =SUM said 30 and =G13*G15
       # said 150: typing stored the text, and the engine read "15%" as 15.
