@@ -347,7 +347,7 @@ export function openOverview(host: CollectionsHost, typeId: string): void {
   const have = ty.overview && host.doc.pages.find((p) => p.id === ty.overview)
   if (have) { host.goToPage(have.id); return }
   if (host.readOnly) return
-  const page = newPage(ty.name, ty.icon ? { icon: ty.icon } : {})
+  const page = newPage(ty.name, typeof ty.icon === 'string' && ty.icon ? { icon: ty.icon } : {})
   page.width = 'wide'
   page.blocks = [
     newBlock('view', { html: ty.name, layout: 'table', source: { type: ty.id } }),

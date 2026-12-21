@@ -4446,8 +4446,6 @@ export class Editor {
         // hash asks the other question, "which tags exist", and answers with
         // the tag and how much of the space carries it.
         if (q.startsWith('#')) { runTags(q.slice(1)); return }
-        // "new task" → New Task: making a page of a type, from the palette
-        results.append(...typeSearchRows(this.collectionsHost, q, close))
         let n = 0
         for (const p of s.doc.pages) {
           const hits: string[] = []
@@ -4478,6 +4476,9 @@ export class Editor {
           li.append(a)
           results.append(li)
         }
+        // "new task" → New Task: making a page of a type (collectionsui.ts) —
+        // AFTER the pages, so Enter on a query that names a page opens it
+        results.append(...typeSearchRows(this.collectionsHost, q, close))
         if (!results.childElementCount) results.append(el('li', 'sp-noresult', t('Nothing found')))
         at = 0
         mark()

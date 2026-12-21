@@ -322,6 +322,10 @@ section('the agent surface')
   const mp = newPageOfType(d, ty, { tokens: { date: '2026-12-21' } })
   ok(mp.title === 'Meeting 2026-12-21' && mp.blocks.some((b) => b.type === 'h2' && b.html === 'Agenda'), `the type's template gives the page its title and body (${mp.title})`)
   ok(mp.blocks[0].type === 'prop' && (mp.blocks[0] as { key?: unknown }).key === 'due', 'and the type\'s fields lead it')
+  // an icon out of a file that is not a string never becomes a page icon
+  ;(d.types as Record<string, unknown>)['ty-odd'] = { name: 'Odd', icon: 5 }
+  ok(newPageOfType(d, typeById(d, 'ty-odd')!).icon === undefined, 'a type whose icon is not a string gives its pages none')
+  removeType(d, 'ty-odd')
 
   const ni = planNewIssue(d, { title: 'Bug', type: 'Task', due: '2026-12-31' })
   ok(ni.ok, `newIssue with a type (${ni.ok ? '' : ni.err})`)

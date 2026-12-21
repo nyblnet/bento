@@ -24,7 +24,8 @@
 //   4. the type's chip opens the Type menu, and "No type" clears it (one undo);
 //   5. a view whose source is set to the type (the view's own Pages menu)
 //      lists exactly the type's pages, with the type's fields as its columns;
-//   6. ⌘K "book" offers "New Book", and Enter makes one;
+//   6. ⌘K "book" offers "New Book" after the pages it finds, and Enter on it
+//      makes one;
 //   7. the Types manager's "Make overview" makes a page holding a table of
 //      the type, which becomes the type's home for new pages;
 //   8. no page error, and the chip and the manager are screenshotted.
@@ -262,8 +263,13 @@ try {
       await p.locator('.sp-dlg input.sp-find').waitFor()
       await p.keyboard.type('book')
       await p.waitForTimeout(150)
-      const first = await p.locator('.sp-results .sp-result').first().textContent()
-      ok(first?.includes('New Book'), `the first result is New Book (${first})`)
+      const all = await p.locator('.sp-results .sp-result').allTextContents()
+      const at = all.findIndex((x) => x.includes('New Book'))
+      ok(at >= 0, `the palette offers New Book (${all.length} results)`)
+      // pages first — Enter on a query that names a page opens the page — so
+      // the arrows walk down to the action, as a person would
+      for (let i = 0; i < at; i++) await p.keyboard.press('ArrowDown')
+      ok((await p.locator('.sp-results .sp-result.sp-sel').textContent())?.includes('New Book'), 'the arrows reach it')
       await p.keyboard.press('Enter')
       await p.waitForTimeout(300)
       const id = await p.evaluate(() => location.hash.replace('#p/', ''))

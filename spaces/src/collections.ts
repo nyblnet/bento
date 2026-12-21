@@ -340,7 +340,8 @@ export function newPageOfType(
   const page = newPage(opts.title || t('Untitled'))
   const tpl = templateById(doc, ty.template)
   if (tpl) applyTemplate(page, tpl, { ...(opts.tokens ?? {}) }, !!opts.title)
-  if (!page.icon && ty.icon) page.icon = ty.icon
+  // a STRING icon only: the entry came out of a file, and a page icon is drawn as text
+  if (!page.icon && typeof ty.icon === 'string' && ty.icon) page.icon = ty.icon
   const parent = opts.parent ?? (ty.parent && doc.pages.some((p) => p.id === ty.parent) ? ty.parent : undefined)
   if (parent) page.parent = parent
   setPageType(doc, page, ty.id, () => uid('b'))
