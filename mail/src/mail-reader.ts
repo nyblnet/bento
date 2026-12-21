@@ -67,11 +67,22 @@ export interface Reader {
   focused(): ThreadMessage | null;
   /** offer to unsubscribe from the focused message's list; false when it is not list mail */
   unsubscribe(): boolean;
+  /** open this message of the conversation shown, focus it and scroll to it */
+  reveal(id: string): void;
 }
 
 const CID_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const CID_MAX = 2_000_000;
 const TEXT_CAP = 300_000;
+
+/** Save one attachment: checked on the way out (outgoing.ts), and handed over
+ *  as opaque bytes whatever the message calls them, so the browser is never
+ *  asked to display it. The reader's chips and the Files view both save
+ *  through here. */
+export function saveAttachment(ctx: AppContext, name: string, bytes: Uint8Array): void {
+  const out = exportOut(ctx, { name, content: bytesToBinary(bytes) }, 'attachment');
+  if (out) download(binaryToBytes(out.content), out.name, 'application/octet-stream');
+}
 
 const who = (a: Address): string => (a.name ? `${a.name} <${a.addr}>` : a.addr);
 
@@ -230,10 +241,7 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
       chip.append(icon('clip', 14), el('span', 'mv-att-name', name), el('span', 'mv-att-size', byteSize(part.bytes.length)), icon('download', 14));
       // Saved as opaque bytes whatever the message calls them: the browser is
       // never asked to display an attachment.
-      chip.addEventListener('click', () => {
-        const out = exportOut(env.ctx, { name, content: bytesToBinary(part.bytes) }, 'attachment');
-        if (out) download(binaryToBytes(out.content), out.name, 'application/octet-stream');
-      });
+      chip.addEventListener('click', () => saveAttachment(env.ctx, name, part.bytes));
       row.append(chip);
     });
     return row;
@@ -462,6 +470,17 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
       if (!list) return false;
       unsubscribe(env.ctx, list);
       return true;
+    },
+    reveal(id) {
+      if (!items.some((it) => it.msg.id === id)) return;
+      expanded.add(id);
+      focusedId = id;
+      redraw(id);
+      const node = nodes.get(id);
+      if (node) {
+        node.classList.add('mv-msg-focus');
+        scroller.scrollTop = Math.max(0, node.offsetTop - scroller.offsetTop - 12);
+      }
     },
   };
 }

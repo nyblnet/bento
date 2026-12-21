@@ -399,3 +399,34 @@ jobs:
         # each one undo step, and no message's source changes. A note or a
         # subject holding markup is text.
         run: node scripts/test-mail-notes-browser.mjs
+
+  mail-files-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Every attachment in the mailbox, and saved searches (logic)
+        # Pure: which files are listed (not Trash or Spam), newest first; a
+        # hostile name made safe (no path, control or bidi characters, cut
+        # keeping its extension); reading lazy and in slices; the filter;
+        # saved searches' unread counts and edits.
+        run: node scripts/test-mail-files.ts
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Files and saved searches, driven by hand (Chromium)
+        # Files lists the right attachments, filters, opens the conversation
+        # at the message, saves the exact bytes; hostile names are text; 5,000
+        # messages read in slices without stalling the page; a saved search
+        # shows its unread count and survives serialize() and loadDoc().
+        run: node scripts/test-mail-files-browser.mjs

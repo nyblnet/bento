@@ -93,6 +93,7 @@ export const ENTRIES = [
   { rig: 'test-mail-snooze-browser.mjs', tier: 'full', why: 'a second browser load for mail, with the page clock driven through a day; the rules it drives are in test-mail-snooze.ts (fast), and the quick check keeps one headless load per app' },
   { rig: 'test-mail-search-browser.mjs', tier: 'full', why: 'a second headless load for mail (the quick check keeps one, the boot rig); what a query matches is in test-mail-thread.ts (fast)' },
   { rig: 'test-mail-notes-browser.mjs', tier: 'full', why: 'one engine, a save downloaded and opened again, and typing pauses waited out; the rules are in test-mail-thread.ts and test-mail-model.ts (fast)' },
+  { rig: 'test-mail-files-browser.mjs', tier: 'full', why: 'one engine driven by hand, including a 5,000-message mailbox read in slices and timed; the logic is in test-mail-files.ts (fast)' },
 
   // ---- platforms: what only a GitHub runner of another kind can run
   { job: /^home-desktop-/, tier: 'deep', why: 'needs Linux with WebKitGTK, TPM and keyring packages (apt), or Windows: the release Mac has neither, so the full check lists it NOT RUN' },

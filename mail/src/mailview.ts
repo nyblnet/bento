@@ -54,6 +54,8 @@ import { mountSnooze, snoozeMarks, sideIcon } from './mail-snooze.ts';
 import { createSplits, LIST_IDS, type ListId } from './screener.ts';
 import { classifier } from './rules.ts';
 import { createNotes } from './mail-notes.ts';
+import { createFilesView } from './files-view.ts';
+import { searchesSection, saveSearchDialog, keepButtonKeys } from './saved-search-ui.ts';
 
 export { registerMessageCard } from './mail-reader.ts';
 export type { MessageCard } from './mail-reader.ts';
@@ -197,6 +199,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   view.dataset.pane = 'list';
   const side = el('nav', 'mv-side');
   side.setAttribute('aria-label', t('Folders and labels'));
+  // Enter on a focused sidebar button presses it, never the list's Enter
+  keepButtonKeys(side);
   const listPane = el('section', 'mv-list');
   const readPane = el('section', 'mv-read');
   view.append(side, listPane, readPane);
@@ -243,6 +247,19 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     reading: () => !!openMsg,
   });
   listPane.insertBefore(splits.strip, rowsBox);
+  // ── the Files view takes the list pane's place (files-view.ts)
+  const files = createFilesView({
+    ctx, open: (id) => openAtMessage(id), back: () => setPane('folders'), reading: () => !!openMsg,
+  });
+  listPane.append(files.root);
+  function showFiles(on: boolean) {
+    searchBox.hidden = listHead.hidden = rowsBox.hidden = on;
+    if (on) { cursorMsg = ''; files.enter(); } else files.leave();
+  }
+  // ── Save search, beside the search field (saved-search-ui.ts)
+  const saveSearch = iconButton('plus', t('Save this search'), () => { if (query) saveSearchDialog(ctx, queryText); });
+  saveSearch.classList.add('mvs-save');
+  searchBox.append(keepButtonKeys(saveSearch));
 
   // ── reader pane
   const toolbar = el('div', 'mv-toolbar');
@@ -320,21 +337,32 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       const drafts = f.role === 'drafts';
       const b = item(icon(f.role ? ROLE_ICON[f.role] : 'folder'), folderName(f),
         drafts ? total.get(f.id) ?? 0 : (unread.get(f.id) ?? 0) - (f.role === 'inbox' ? splits.heldUnread() : 0),
-        !query && sel.kind === 'folder' && sel.id === f.id, () => select({ kind: 'folder', id: f.id }), !drafts);
+        !query && !files.active() && sel.kind === 'folder' && sel.id === f.id, () => select({ kind: 'folder', id: f.id }), !drafts);
       b.dataset.folder = f.id;
       if (f.role) b.dataset.role = f.role;
       folders.append(b);
       if (f.role === 'inbox') {
         for (const v of ['snoozed', 'later'] as const) {
           const n = (v === 'snoozed' ? snoozedRows(index.threads, Date.now()) : laterRows(index.threads)).length;
-          const vb = item(sideIcon(v), v === 'snoozed' ? t('Snoozed') : t('Reply later'), n, !query && sel.kind === v, () => select({ kind: v, id: '' }), false);
+          const vb = item(sideIcon(v), v === 'snoozed' ? t('Snoozed') : t('Reply later'), n, !query && !files.active() && sel.kind === v, () => select({ kind: v, id: '' }), false);
           vb.dataset.virtual = v;
           folders.append(vb);
         }
         // the New senders and Screened out lists sit under the inbox (screener.ts)
-        folders.append(...splits.sideItems(!query && sel.kind === 'list' ? sel.id as ListId : null));
+        folders.append(...splits.sideItems(!query && !files.active() && sel.kind === 'list' ? sel.id as ListId : null));
       }
     }
+
+    const filesItem = item(icon('clip'), t('Files'), 0, files.active(), () => { select(sel); showFiles(true); renderSide(); });
+    filesItem.classList.add('mvf-side');
+    keepButtonKeys(filesItem);
+    filesItem.title = t('Every attachment in this mailbox (F)');
+    folders.append(filesItem);
+    const searches = searchesSection({
+      ctx, tz: () => tz, body: bodyOf, current: () => (query && !files.active() ? queryText : ''),
+      open: (v) => { select(sel); search.value = v.query; runSearch(); },
+    });
+    saveSearch.hidden = !query;
 
     const labelsHead = el('div', 'mv-side-head');
     labelsHead.append(el('span', '', t('Labels')), iconButton('plus', t('New label'), () => labelDialog(null)));
@@ -343,7 +371,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       const dot = el('span', 'mv-dot');
       dot.style.background = hex(l.color) || 'var(--muted)';
       const row = el('div', 'mv-side-row');
-      const b = item(dot, l.name, labelUnread.get(l.id) ?? 0, !query && sel.kind === 'label' && sel.id === l.id, () => select({ kind: 'label', id: l.id }));
+      const b = item(dot, l.name, labelUnread.get(l.id) ?? 0, !query && !files.active() && sel.kind === 'label' && sel.id === l.id, () => select({ kind: 'label', id: l.id }));
       b.dataset.label = l.id;
       const edit = iconButton('edit', t('Rename, recolour or delete this label'), () => labelDialog(l));
       edit.classList.add('mv-side-edit');
@@ -358,7 +386,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     foot.append(imp, fileInput);
 
     const scroll = el('div', 'mv-side-scroll');
-    scroll.append(folders, labelsHead, labels);
+    scroll.append(folders, ...searches, labelsHead, labels);
     const was = side.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
     side.replaceChildren(top, scroll, foot);
     // a folder picked with the keyboard keeps focus across the redraw
@@ -697,11 +725,20 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   function select(next: Selection) {
     sel = next;
     if (next.kind === 'folder' && folderById(next.id)?.role === 'inbox') splits.home();
+    if (files.active()) showFiles(false);
     if (query) { search.value = ''; queryText = ''; query = null; }
     cursorMsg = '';
     setPane('list');
     renderSide();
     renderList();
+  }
+
+  /** Open the conversation a message is in, at that message (from Files). */
+  function openAtMessage(id: string) {
+    const th = index.of.get(id);
+    if (!th) { ctx.toast(t('That message is no longer in this mailbox.')); return; }
+    openThread(th);
+    if (openMsg) reader.reveal(id);
   }
 
   // ───────────────────────────────────────────────────────────── reader
@@ -1174,6 +1211,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     indexBodies();
     // what had focus went away with what it was on (an archived conversation's toolbar): back to the list
     if (hadFocus && !root.hidden && focusLost(document.activeElement)) focusRow();
+    files.refresh();
   }
 
   store.on((_doc, why) => {
@@ -1212,6 +1250,11 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     ...snoozing.commands,
     ...splits.commands(),
     ...notes.commands(),
+    mail('mail.files', 'go', () => t('Go to all files'), ['F'], () => { setPane('list'); select(sel); showFiles(true); renderSide(); }),
+    { id: 'mail.files-save', group: 'triage', label: () => t('Save the file under the cursor'), keys: ['d'], view: 'mail',
+      enabled: () => files.active(), run: () => { files.saveCursor(); } },
+    { id: 'mail.save-search', group: 'go', label: () => t('Save this search'), view: 'mail',
+      enabled: () => !!query, run: () => saveSearchDialog(ctx, queryText) },
     { id: 'file.import-mail', group: 'file', label: () => t('Import mail'), run: () => { ctx.show('mail'); fileInput.click(); } },
     { id: 'file.export-mbox', group: 'file', label: () => t('Export all mail'), run: () => exportMailbox() },
   );
@@ -1237,6 +1280,12 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       if (overlayOpen()) {
         if (e.key === 'Escape') return closeTop();
         return false;
+      }
+      if (files.active()) {
+        if (e.key === 'Escape' && openMsg) { closeThread(); return true; }
+        if (files.key(e)) return true;
+        // Esc with nothing left to clear leaves Files, back to the folder
+        if (e.key === 'Escape') { select(sel); rowsBox.focus(); return true; }
       }
       if (splits.key(e)) return true;
       switch (e.key) {
