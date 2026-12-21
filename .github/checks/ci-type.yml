@@ -228,3 +228,28 @@ jobs:
         # The HOLDS fuzz must be clean. Each BROKEN class must still be caught:
         # the PR that fixes one moves it into HOLDS in the same change.
         run: node scripts/test-type-fuzz-browser.mjs
+
+  type-stylecheck-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix type
+          npm run build:single --prefix type
+      - name: Style check underlines the right words, fixes in one undo, leaves no trace
+        # Highlights are checked by geometry against the words' own rects; a
+        # fix is one undo step and a tracked change in a tracked document; the
+        # saved JSON and the print carry nothing; typing latency is measured
+        # with it off and on.
+        run: node scripts/test-type-stylecheck-browser.mjs

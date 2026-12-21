@@ -205,6 +205,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-i18n.ts
 
+    - name: Type style-check rig
+      # The prose linter behind Style check: no finding inside a word ("just"
+      # in "justice"), exact offsets (the painter and the fix both splice at
+      # them), offsets mapped back past tracked deletions, nothing in code or
+      # math, and linear time on 1 MB of hostile text — it runs on every
+      # edit's debounce over attacker-controlled documents.
+      shell: bento-step {0}
+      run: node scripts/test-type-prose.ts
+
     - name: Type styles rig
       # Named paragraph styles, and the additivity rule: a document with no
       # doc.styles must render byte-identically to before the feature.

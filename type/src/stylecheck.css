@@ -1,0 +1,65 @@
+/* Style check — see stylecheck.ts.
+ *
+ * The underlines are drawn on the PAPER, which is never themed (a page is
+ * white in both themes, like printed paper), so their colours are fixed rather
+ * than theme tokens. Calm and distinct per kind: a dotted underline, never a
+ * fill — a contract full of yellow boxes reads as a contract full of errors,
+ * and most of these are suggestions. Underline thickness and offset stay
+ * small so they never collide with descenders on the next line.
+ */
+::highlight(t-style-filler)     { text-decoration: underline dotted 2px #b07c12; text-underline-offset: 3px; }
+::highlight(t-style-weasel)     { text-decoration: underline dotted 2px #b07c12; text-underline-offset: 3px; }
+::highlight(t-style-redundancy) { text-decoration: underline dotted 2px #2f6fb5; text-underline-offset: 3px; }
+::highlight(t-style-cliche)     { text-decoration: underline dotted 2px #7a4fb5; text-underline-offset: 3px; }
+::highlight(t-style-legalese)   { text-decoration: underline dotted 2px #1a6b6b; text-underline-offset: 3px; }
+::highlight(t-style-repeat)     { text-decoration: underline wavy 1.5px #b3362c; text-underline-offset: 3px; }
+::highlight(t-style-passive)    { text-decoration: underline dotted 2px #7d8794; text-underline-offset: 3px; }
+::highlight(t-style-long)       { background-color: rgb(247 166 0 / 0.07); }
+
+/* the tooltip and settings are CHROME, so they follow the theme */
+.t-style-tip {
+  position: fixed; z-index: 260; max-width: 300px;
+  background: var(--field); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 10px 30px rgb(20 30 45 / .18), 0 2px 6px rgb(20 30 45 / .10);
+  padding: 10px 12px; font: 13px/1.45 -apple-system, system-ui, sans-serif;
+  animation: t-style-in .12s ease-out;
+}
+.t-style-tip-k {
+  font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--muted); display: flex; align-items: center; gap: 6px;
+}
+.t-style-tip-k::before, .t-style-swatch {
+  content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--sc, #b07c12); flex: none;
+}
+.t-style-tip-h { margin: 4px 0 0; color: var(--ink-2); }
+.t-style-tip-row { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.t-style-tip-row .t-btn { font-size: 12px; padding: 4px 10px; }
+.t-style-tip-row .t-btn:not(.t-primary) { margin-inline-start: auto; }
+.t-style-tip-row .t-primary { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+[data-kind="filler"], [data-kind="weasel"] { --sc: #b07c12; }
+[data-kind="redundancy"] { --sc: #2f6fb5; }
+[data-kind="cliche"] { --sc: #7a4fb5; }
+[data-kind="legalese"] { --sc: #1a6b6b; }
+[data-kind="repeat"] { --sc: #b3362c; }
+[data-kind="passive"] { --sc: #7d8794; }
+[data-kind="long"] { --sc: #f7a600; }
+
+.t-style-dlg { width: min(420px, 100%); }
+.t-style-row {
+  display: flex; align-items: center; gap: 10px; padding: 6px 2px;
+  font-size: 13.5px; cursor: pointer;
+}
+.t-style-master { font-weight: 600; }
+.t-style-kinds { border-top: 0; margin: 2px 0 6px; }
+.t-style-kinds.off { opacity: .5; }
+.t-style-kinds .t-style-row + .t-style-row { border-top: 1px solid var(--line); }
+.t-style-name { flex: 1; }
+.t-style-count { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; min-width: 2ch; text-align: end; }
+.t-style-row input { accent-color: var(--accent); margin: 0; }
+
+@keyframes t-style-in { from { opacity: 0; transform: translateY(-2px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .t-style-tip { animation: none; } }
+@media print { .t-style-tip { display: none !important; } }
