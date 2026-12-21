@@ -78,6 +78,14 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-draw-store.ts
 
+    - name: Draw presenting rig
+      # A talk made from a drawing is computed, never stored: frames in reading
+      # order, page by page, each fitted and centred. If this goes red, two
+      # readers of one drawing could be shown its frames in different orders,
+      # or a step could open off centre or cut its title off.
+      shell: bento-step {0}
+      run: node scripts/test-draw-present.ts
+
     - name: Draw draw.io import rig
       # An imported file is untrusted: only known kinds, checked colours,
       # bounded numbers and plain text may reach an item, what could not be

@@ -11,6 +11,16 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Present": "演示",
+  "Present (F5)": "演示 (F5)",
+  "Nothing to present yet: draw something first.": "还没有可演示的内容：请先画点什么。",
+  "Presentation": "演示文稿",
+  "Laser pointer (L)": "激光笔 (L)",
+  "Previous (←)": "上一步 (←)",
+  "Next (→)": "下一步 (→)",
+  "Exit (Esc)": "退出 (Esc)",
+  "{n} of {total}": "{n} / {total}",
+  "Go to {n}": "转到 {n}",
   " (downloads a copy)": "（会下载一份副本）",
   "(no text)": "（无文字）",
   "About bento/draw": "关于 bento/draw",

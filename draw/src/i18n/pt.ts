@@ -11,6 +11,16 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "Present": "Apresentar",
+  "Present (F5)": "Apresentar (F5)",
+  "Nothing to present yet: draw something first.": "Ainda não há nada para apresentar: desenhe algo primeiro.",
+  "Presentation": "Apresentação",
+  "Laser pointer (L)": "Ponteiro laser (L)",
+  "Previous (←)": "Anterior (←)",
+  "Next (→)": "Próximo (→)",
+  "Exit (Esc)": "Sair (Esc)",
+  "{n} of {total}": "{n} de {total}",
+  "Go to {n}": "Ir para {n}",
   " (downloads a copy)": " (baixa uma cópia)",
   "(no text)": "(sem texto)",
   "About bento/draw": "Sobre o bento/draw",

@@ -133,6 +133,8 @@ save makes permanent. A file made by a newer build (a higher `version` or
 | `src/store.ts` | The open drawing: its events, the selection, and undo that stores changes instead of whole documents. |
 | `src/canvas.ts` | The unbounded canvas seen through a camera, and every gesture on it. Only what is on screen is in the DOM. |
 | `src/main.ts` | Boot order, the password gate, the chrome around the canvas, save, and `window.bento`. |
+| `src/presentplan.ts` | What a drawing presented as a talk is: its steps in reading order, the camera for each, and the move between them. Pure. |
+| `src/present.ts` | Presenting: the layer over the canvas that takes every input, the controls, the veil, the laser. |
 | `src/autosave.ts` | The copy the browser keeps between saves, and the gate a restored copy passes through. |
 | `src/starter.ts` | The welcome drawing a fresh file opens with. |
 | `src/i18n.ts` | Facade over the kernel's i18n engine. No catalogs yet. |
@@ -148,6 +150,7 @@ node scripts/test-draw-router.ts    # connector routing, with a 2,000-case seede
 node scripts/test-draw-spatial.ts   # the spatial index against a full scan
 node scripts/test-draw-svg.ts       # the SVG writer and its escaping
 node scripts/test-draw-store.ts     # the store and change-based undo
+node scripts/test-draw-present.ts   # a drawing presented: the order of its steps and the camera
 node scripts/test-draw-drawio.ts    # reading draw.io files, hostile ones included
 node scripts/test-draw-preview.ts   # the still of the first page in a saved file
 node scripts/test-draw-i18n.ts      # every interface string, in every language
@@ -193,6 +196,25 @@ one that would replace it, so opening locks it, and Replace from JSON,
 `bento.loadDoc` and a restore refuse it. Pasting and the draw.io import bring
 in items and pages, never a rule number. Builds from before this did not check
 Replace from JSON.
+
+## Presenting
+
+Present (F5, Ctrl/⌘+Enter, the bar's button or More) shows the drawing as a
+talk. The steps are the frames of each page in reading order, rows from the
+top and then left to right, and a page with no frames is one step, shown
+whole; an empty page is left out. The order is worked out from where the
+frames are, never stored, so every reader of a drawing sees the same talk.
+Each step is fitted and centred, with the frame's title on screen and the
+rest of the board veiled in its own colour. The camera glides between steps
+on one page and cuts across pages or with reduced motion.
+
+Arrows, Space, Page Up and Down, Backspace, Home and End move through it; a
+number and Enter jumps; a click goes on; on a phone a swipe goes on or back
+and a tap on the left third goes back. Shift+F5 starts at the frame in view.
+L turns on a laser pointer, drawn over the screen and never in the drawing;
+F toggles fullscreen. Escape ends it and puts back the page, camera and
+selection there were. While presenting, a layer over the canvas takes every
+pointer, key, clipboard and drop event, so nothing can edit the drawing.
 
 ## Phone width
 
@@ -250,6 +272,9 @@ script or a test harness can tell at once what state the file is in:
 | `connect(from, to, extra?)` | Connect two shapes, each given as an id or `{ el, side }`. Returns the connector's id. |
 | `select(ids)` | Select the items with these ids. |
 | `fit()` | Zoom to show the whole page. |
+| `present(at = 0)` | Present from step `at` (0-based), or `'here'` for the frame in view. Already presenting, go to that step. `false` if there is nothing to present. |
+| `presenting()` | The talk under way, `{ step, steps, pageId, frameId, moving, laser }`, or `null`. |
+| `presenter` | The presenter itself (`next()`, `prev()`, `go(i)`, `exit()`, `setLaser(on)`). Internal, and likely to change. |
 | `stats()` | `{ items, mounted, zoom }` for the current page: how many items it has and how many are in the DOM. |
 | `updates.version` | The app version baked into this build. |
 | `i18n` | The kernel's i18n API. |

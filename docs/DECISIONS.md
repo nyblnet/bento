@@ -18677,3 +18677,38 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/draw: presenting a drawing
+
+Provisional (recommended).
+
+- **The steps are computed, never stored.** A page with frames gives its
+  frames, one without gives itself whole, an empty page nothing; pages keep
+  their order. Frames are read in rows from the top, then left to right: a
+  frame joins a row when its top is above the middle of the row's shortest
+  frame so far, ties go by position and then id, never by storage order, so
+  every reader and every replica of a shared drawing sees the same talk
+  (`draw/src/presentplan.ts`). An explicit order, if one is ever wanted, is a
+  later additive field on a frame (`order`), read before position; nothing
+  writes one today.
+- **Presenting is the canvas through a camera**, never a second renderer: a
+  step looks exactly as the board does. A layer over the canvas takes every
+  pointer, wheel, key, clipboard and drop event while it is up, so the
+  drawing cannot be edited and undo does not move. Leaving puts back the
+  page, camera and selection exactly; the reader's kept view is not touched
+  by the talk.
+- **The camera always arrives.** Moves are a local requestAnimationFrame
+  tween (not the kernel's anim.ts), and their end is also set by a timer,
+  on visibilitychange and on any next move, because a hidden tab runs no
+  frames. Reduced motion, and a step on another page, cut.
+- **Keys.** F5 presents from the start and Shift+F5 from the frame in view,
+  as in slides; Ctrl/⌘+Enter starts and ends it where F5 is the hardware's.
+  None of the three is taken in `draw/src/commands.ts` on
+  `claude/draw-commands`; when that registry lands they become one command
+  there. While presenting, L is the laser and F fullscreen, inside the layer
+  only, so they do not collide with the editor's L (connector) and F (frame).
+- **The laser is screen space and session state**: a dot and a fading trail
+  over the screen, never in the world, the drawing or a save.
+
+Guarded by `scripts/test-draw-present.ts` and section AA of
+`scripts/test-draw-editor-browser.mjs`.

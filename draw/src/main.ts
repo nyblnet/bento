@@ -36,6 +36,7 @@ import { starterDoc } from './starter.ts'
 import { savedNow, wireAutosave } from './autosave.ts'
 import { buildDrawPreview } from './preview.ts'
 import { ImportError, readDrawio, type Imported, type Lost } from './io/drawio.ts'
+import { PRESENT_ICON, Presenter } from './present.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -219,11 +220,14 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   let given: { x: number; y: number; z: number } | null = null
   let giving = false
 
+  let presenter: Presenter | undefined
   let toolButtons: Array<[HTMLButtonElement, (tool: Tool) => boolean]> = []
   const canvas = new Canvas(store, stage, {
     onTool: (tool) => { for (const [b, on] of toolButtons) b.classList.toggle('on', on(tool)) },
     onCamera: (cam) => {
       pct.textContent = `${Math.round(cam.z * 100)}%`
+      // a talk's camera is not where the reader was
+      if (presenter?.active) return
       if (giving || (given && cam.x === given.x && cam.y === given.y && cam.z === given.z)) return
       given = null
       cams[store.pageId] = { x: cam.x, y: cam.y, z: cam.z }
@@ -372,9 +376,21 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   bSave.type = 'button'
   bSave.addEventListener('click', () => void save())
 
+  presenter = new Presenter(store, canvas)
+  const present = (at: number | 'here' = 0): boolean => {
+    const ok = presenter!.start(at)
+    if (!ok) toast(t('Nothing to present yet: draw something first.'))
+    return ok
+  }
+  const bPresent = button(PRESENT_ICON, () => t('Present (F5)'), () => present(0), () => t('Present'))
+  // on a phone it is in More: the bar there has no room for another button
+  bPresent.classList.add('dp-present')
+
   const more = createMenu('', t('More'), {
     alignEnd: true,
     fill: () => {
+      more.item(t('Present (F5)'), () => present(0))
+      more.separator()
       more.item(t('Save a copy…'), () => void save(true))
       more.separator()
       more.item(t('Export page as SVG'), () => exportSvg(false))
@@ -402,13 +418,13 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   say(() => menuTip(more.trigger, t('More')))
 
   if (store.readOnly) {
-    bar.append(mark, title, el('span', 'd-sep'), bSelect, bPan, bOutline, el('span', 'd-grow'), status, more.root)
+    bar.append(mark, title, el('span', 'd-sep'), bSelect, bPan, bOutline, el('span', 'd-grow'), status, bPresent, more.root)
   } else {
     bar.append(
       mark, title, el('span', 'd-sep'),
       bSelect, bPan, shapesMenu.root, bSticky, bText, bFrame, bEdge, toolsMenu.root, el('span', 'd-sep'),
       bUndo, bRedo, el('span', 'd-sep'), bOutline,
-      el('span', 'd-grow'), status, bSave, more.root,
+      el('span', 'd-grow'), status, bPresent, bSave, more.root,
     )
     for (const b of [bSelect, bPan, bSticky, bText, bFrame, bEdge, bRedo, bOutline]) b.classList.add('d-wide')
   }
@@ -1015,6 +1031,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   }
   addEventListener('keydown', (e) => {
     const mod = e.metaKey || e.ctrlKey
+    // F5 as in slides (Shift: from the frame in view); Mod+Enter where F5 is
+    // the hardware's. F5 never reloads the drawing away.
+    if (e.key === 'F5' || (mod && e.key === 'Enter' && !typing())) { e.preventDefault(); present(e.shiftKey ? 'here' : 0); return }
     if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); if (!store.readOnly) void save(e.shiftKey); return }
     if (typing()) return
     if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) store.redo(); else store.undo(); return }
@@ -1085,6 +1104,11 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     },
     select: (ids: string[]) => store.select(ids),
     fit: () => canvas.fit(),
+    /** present from step `at` (0-based; 'here' = the frame in view); false if there is nothing to present */
+    present: (at: number | 'here' = 0): boolean => presenter!.start(at),
+    /** the talk under way: { step, steps, pageId, frameId, moving, laser }, or null */
+    presenting: () => presenter!.state(),
+    presenter,
     stats: () => canvas.stats(),
     updates: { version: APP_VERSION },
     // setLocale here also repaints, as the picker in About does

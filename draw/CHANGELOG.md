@@ -18,6 +18,20 @@ pre-1.0.
 bento.page; the README's status is the authority. The first published version
 will say so here.
 
+## Unreleased
+
+- **Present a drawing.** Present (F5, Ctrl/⌘+Enter, the bar or More) turns
+  the board into a talk without leaving the file: its frames are the steps,
+  in reading order (rows from the top, then left to right), page by page; a
+  page without frames is one step, shown whole. Each step is fitted and
+  centred with its title on screen, the rest of the board veiled, and the
+  camera glides from one to the next (it cuts with reduced motion, and across
+  pages). Arrows, Space, Page Up and Down, Backspace, Home, End, a number and
+  Enter, a click, or a swipe on a phone move through it; Shift+F5 starts at
+  the frame in view; L is a laser pointer with a fading trail; Escape puts
+  the camera, page and selection back as they were. While presenting nothing
+  can edit the drawing, and nothing about the talk is saved in the file.
+
 ## [0.1.0] - unreleased
 
 The first slice: one person, one file, diagrams and a whiteboard.

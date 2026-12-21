@@ -11,6 +11,16 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Present": "プレゼンテーション",
+  "Present (F5)": "プレゼンテーション (F5)",
+  "Nothing to present yet: draw something first.": "まだ発表するものがありません。まず何か描いてください。",
+  "Presentation": "プレゼンテーション",
+  "Laser pointer (L)": "レーザーポインター (L)",
+  "Previous (←)": "前へ (←)",
+  "Next (→)": "次へ (→)",
+  "Exit (Esc)": "終了 (Esc)",
+  "{n} of {total}": "{n} / {total}",
+  "Go to {n}": "{n} へ移動",
   " (downloads a copy)": " (コピーをダウンロードします)",
   "(no text)": "(テキストなし)",
   "About bento/draw": "bento/draw について",
