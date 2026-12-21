@@ -18677,3 +18677,12 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/form: what a pasted AI reply may set (owner: bento/form)
+
+- **Decision.** "Draft with AI…" (form/src/aiprompt.ts) reads an assistant's reply as author content through
+  `parseDoc`, after forcing `format`/`version` to the build's and DROPPING `docId`, `collect`, `responses`,
+  `copy`, `collects`, `sealed`, `collab`, `readonly`, `template`, `created` and `modified` (`DRAFT_STRIPPED`).
+  Replacing goes through `store.replaceDoc`, which keeps the live identity, key and responses in any case. No
+  new format field: the format guide in the prompt is generated from model.ts's constants (`TYPE_NOTES` is a
+  `Record<ItemType, …>`, so a new item type without a description does not compile).

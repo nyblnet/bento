@@ -28,6 +28,7 @@ import {
 import { starterDoc } from '../form/src/starter.ts'
 import type { Envelope } from '../form/src/contract.ts'
 import { mintCollectKey, seal, open, encodeFileMany, readEnvelopes } from '../form/src/seal.ts'
+import { buildPrompt, extractJson, readDraft, draftSource, draftSummary, orphanedResponses, formatGuide, TYPE_NOTES, DRAFT_STRIPPED } from '../form/src/aiprompt.ts'
 import { envelopesFromFileText, looksLikeHtml, readCollectorFile, MAX_COLLECTOR_FILE_CHARS } from '../form/src/collectorfile.ts'
 
 /** The revision of the starter form as origin/main computed it BEFORE the
@@ -475,6 +476,68 @@ H('a collector file handed back is read as text')
   const ver = (version: unknown) => { const x = readCollectorFile(page(block(esc({ ...c, version }))), real.docId); return x.ok && x.newer }
   ok(ver(VERSION) === false && ver(VERSION + 1) === true && ver(undefined) === true, 'a newer version, or none, is marked as not to be written over')
   ok(readCollectorFile(page(block(esc({ ...c, docId: 'anything-at-all' }))), real.docId).ok, 'the file\'s own docId is not what ties it to the form')
+}
+
+H('Draft with AI: the prompt, and a pasted reply that can never take the file over')
+{
+  const cur = starterDoc()
+  cur.collect = { v: 1, pub: 'PUBKEY', priv: 'PRIVATE-KEY-SECRET' }
+  cur.responses = { r1: { rid: 'r1', at: 1, rev: 'x', answers: { 'q-name': 'Ada' } } }
+  const guide = formatGuide()
+  ok(ITEM_TYPES.every((t) => guide.includes(`"${t}"`) && typeof TYPE_NOTES[t] === 'string' && TYPE_NOTES[t].length > 10),
+    'the format guide names every ITEM_TYPE, each with a note')
+  const fresh = buildPrompt('a cooking class feedback form', 'new', cur)
+  const better = buildPrompt('shorter please', 'improve', cur)
+  ok(fresh.includes('a cooking class feedback form') && fresh.includes(guide) && /ONE JSON OBJECT ONLY/.test(fresh),
+    'a new-form prompt holds the description, the format and the one-object instruction')
+  ok(!fresh.includes(cur.pages[0].items[0].label) && !fresh.includes('"pages":[{'),
+    'a new-form prompt does not carry the current form')
+  ok(better.includes(draftSource(cur)) && better.includes(cur.pages[0].items[0].label),
+    'an improve prompt carries the current form\'s JSON')
+  ok(!better.includes('PRIVATE-KEY-SECRET') && !better.includes('PUBKEY') && !better.includes(cur.docId) && !better.includes('"Ada"'),
+    'and never its private key, public key, docId or responses')
+
+  const form = { format: 'bento/form', version: 1, title: 'Cooking class', pages: [{ id: 'p1', items: [
+    { id: 'q1', type: 'rating', label: 'How was it?', max: 5 },
+    { id: 'q2', type: 'paragraph', label: 'What would you change?' },
+  ] }] }
+  const body = JSON.stringify(form, null, 2)
+  const replies: [string, string][] = [
+    ['bare JSON', body],
+    ['a ```json fence after prose', `Sure! Here is your form:\n\n\`\`\`json\n${body}\n\`\`\`\n\nLet me know {if} you want changes.`],
+    ['a bare ``` fence', `\`\`\`\n${body}\n\`\`\``],
+    ['prose with stray braces first', `Using {curly} notes, the form is: ${body} — enjoy {it}.`],
+  ]
+  for (const [name, text] of replies) {
+    const got = extractJson(text)
+    ok(got !== null && JSON.stringify(JSON.parse(got)) === JSON.stringify(form), `extraction from ${name}`)
+  }
+  ok(extractJson('no json here, sorry') === null && extractJson('{ "a": ') === null, 'a reply with no object gives nothing')
+
+  const hostile = { ...form, docId: 'attacker-doc', collect: { v: 1, pub: 'EVIL', priv: 'EVIL' }, responses: { x: { rid: 'x', at: 1, rev: 'r', answers: {} } },
+    copy: 'form', collects: 'other', sealed: [], collab: { room: 'x' }, format: 'something/else', version: 99 }
+  const r = readDraft(`\`\`\`json\n${JSON.stringify(hostile)}\n\`\`\``)
+  ok(r.ok && r.doc.format === FORMAT && r.doc.version === VERSION, 'format and version are forced to this build\'s (a draft is never frozen)')
+  ok(r.ok && !('collect' in r.doc) && !('responses' in r.doc) && !('copy' in r.doc) && !('collects' in r.doc) && !('sealed' in r.doc) && !('collab' in r.doc) && r.doc.docId !== 'attacker-doc',
+    'identity, key, responses and copy marks are stripped from a reply')
+  ok(r.ok && ['docId', 'collect', 'responses', 'copy', 'collects', 'sealed', 'collab'].every((k) => r.stripped.includes(k)) && DRAFT_STRIPPED.length >= 6,
+    `and named (${r.ok ? r.stripped.join(',') : ''})`)
+  ok(r.ok && isOwnerFile(r.doc), 'so a pasted "copy": "form" cannot make the owner file a form copy')
+  const s = r.ok ? draftSummary(r.doc) : null
+  ok(!!s && s.title === 'Cooking class' && s.pages === 1 && s.questions === 2 && s.unknown === 0, 'the summary counts pages and questions')
+  const bad = readDraft('```json\n{"title": "x", "pages": "nope"}\n```')
+  ok(!bad.ok && bad.err === 'shape' && /no pages/.test(bad.detail), 'a reply parseDoc refuses is refused with its error')
+  ok(!readDraft('').ok && readDraft('just words').ok === false, 'an empty or wordy reply is refused')
+  const rep = readDraft(JSON.stringify({ title: 'x', pages: [{ items: [{ type: 'choice', label: 'A', options: [{ label: 'a' }, { label: 'b' }] }, { type: 'warp', label: 'B' }] }] }))
+  ok(rep.ok && rep.repaired.length > 0 && draftSummary(rep.doc).unknown === 1, 'repairs are reported and an unknown type is counted')
+  const items = readDraft(JSON.stringify({ title: 'x', items: [{ id: 'a', type: 'text', label: 'A' }] }))
+  ok(items.ok && items.doc.pages.length === 1 && items.doc.pages[0].items.length === 1, 'a reply that forgot the pages gets one')
+  ok(readDraft('{"title":"<img src=x onerror=alert(1)>","pages":[]}').ok, 'markup in a reply is only text (shown with textContent)')
+
+  const keep = readDraft(JSON.stringify({ title: 'y', pages: [{ id: 'p', items: [{ id: 'q-name', type: 'text', label: 'Name' }] }] }))
+  const drop = readDraft(JSON.stringify(form))
+  ok(keep.ok && drop.ok && orphanedResponses(cur, keep.doc) === 0 && orphanedResponses(cur, drop.doc) === 1,
+    'a draft that drops an answered question counts the responses it orphans')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)

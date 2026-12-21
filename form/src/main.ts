@@ -53,6 +53,7 @@ import { mountFill } from './fill.ts'
 import { mountBuilder } from './builder.ts'
 import { mountResults } from './resultsview.ts'
 import { passwordGate, passwordFeature } from './password.ts'
+import { openAiDraft } from './aidraft.ts'
 
 // Baked from package.json by the build (vite `define`). Read here rather than
 // from the kernel's update module, which this slice deliberately leaves out.
@@ -1048,8 +1049,12 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     }
   }
 
-  const duplicate = async (): Promise<void> => {
-    const copy = duplicateAsNew(store.doc)
+  const duplicate = (): Promise<void> => duplicateFrom(store.doc)
+
+  /** Another owner file holding `src`'s questions (the open form's, or a
+   *  draft's) under a new identity and a new key. */
+  const duplicateFrom = async (src: FormDoc): Promise<void> => {
+    const copy = duplicateAsNew(src)
     try {
       const key = await mintCollectKey()
       copy.collect = { v: 1, pub: key.pub, priv: key.priv }
@@ -1224,6 +1229,9 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
       )
     })
     menu.item(t('Replace from JSON…'), () => replaceFromJson(), { off: locked })
+    menu.item(t('Draft with AI…'), () => openAiDraft({ store, status, saveAsNew: duplicateFrom }), {
+      hint: t('Any chat assistant. This file sends nothing anywhere.'), off: locked,
+    })
     menu.separator()
     // The typed hand-off to bento/dash (dashdoc.ts). Refused, not just greyed,
     // when there is nothing to hand over: the handler is also reachable late.

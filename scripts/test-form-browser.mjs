@@ -52,6 +52,12 @@
 //      header, no English left in fill mode under the audit locale, and a
 //      form copy saved from a German window identical in its <html> and
 //      <body> tags to the shell, with no language in its document.
+//  12. "Draft with AI…", by keyboard alone: the prompt carries the description
+//      and (to improve) the current form; a fenced reply pasted back previews
+//      its counts; Replace warns about orphaned answers, then keeps docId, key
+//      and responses and is undoable; a reply carrying "responses"/"collect"
+//      cannot overwrite them; a malformed reply shows the error and changes
+//      nothing; the dialog fits a 390x844 phone.
 //
 // Never skips: with no browser the import below throws and the rig fails.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -1195,6 +1201,123 @@ try {
   ok(deSave.lang === 'de' && typeof deCopy.html === 'string' && tags(deCopy.html) === shellTags && !/\sdir=/.test(tags(deCopy.html))
     && langKeys.length === 0,
   `a form copy saved from a German window carries no lang or dir change and no locale (window lang "${deSave.lang}"; saved ${tags(deCopy.html)}; shell ${shellTags}; language keys in the document ${JSON.stringify(langKeys)})`)
+
+  // ---- 12. Draft with AI, by keyboard alone
+  {
+    const SHOTS = process.env.FORM_SHOTS
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {})
+    await owner.bringToFront()
+    const live = () => owner.evaluate(() => {
+      const d = window.bento.doc
+      return { docId: d.docId, collect: JSON.stringify(d.collect), responses: JSON.stringify(d.responses ?? {}), pages: JSON.stringify(d.pages), title: d.title,
+        n: Object.keys(d.responses ?? {}).length, qs: d.pages.flatMap((p) => p.items).filter((i) => i.type !== 'note').map((i) => i.id) }
+    })
+    const before = await live()
+    const DIALOG = '.bkd-card [data-ai-draft]'
+    const openDraft = async () => {
+      await owner.keyboard.press('Escape')
+      await owner.locator('button[aria-haspopup="menu"][aria-label="More"]').first().focus()
+      await owner.keyboard.press('ArrowDown')
+      for (let i = 0; i < 40; i++) {
+        const at = await owner.evaluate(() => document.activeElement?.textContent ?? '')
+        if (at.startsWith('Draft with AI')) break
+        await owner.keyboard.press('ArrowDown')
+      }
+      await owner.keyboard.press('Enter')
+      return owner.locator(DIALOG).waitFor({ timeout: 3000 }).then(() => true, () => false)
+    }
+    const opened = await openDraft()
+    ok(opened && await owner.evaluate(() => document.activeElement?.classList.contains('fm-ai-desc')),
+      'the menu opens "Draft with AI" by keyboard, with focus in the description')
+    if (opened) {
+    const DESC = 'a 5-question feedback form for a cooking class'
+    await owner.keyboard.type(DESC)
+    // to the mode radios, pick "Improve this form", back to the description, on to Copy prompt
+    await owner.keyboard.press('Shift+Tab')
+    await owner.keyboard.press('ArrowRight')
+    const mode = await owner.evaluate(() => document.querySelector('.fm-ai input[value="improve"]').checked)
+    await owner.keyboard.press('Tab')
+    await owner.keyboard.press('Tab')
+    await owner.keyboard.press('Enter')
+    await owner.waitForFunction(() => document.querySelector('.fm-ai-note')?.textContent, null, { timeout: 3000 }).catch(() => {})
+    const prompt = await owner.evaluate(async () => {
+      const out = document.querySelector('.fm-ai-prompt')
+      if (!out.hidden) return out.value
+      try { return await navigator.clipboard.readText() } catch { return out.value }
+    })
+    ok(mode && prompt.includes(DESC) && prompt.includes(`"${before.qs[0]}"`) && prompt.includes('"rating"') && /ONE JSON OBJECT ONLY/.test(prompt),
+      `Copy prompt hands over the description, the format and (Improve) the current form (${prompt.length} chars)`)
+    const priv = JSON.parse(before.collect).priv
+    ok(!!priv && !prompt.includes(priv) && !prompt.includes(before.docId) && !Object.keys(JSON.parse(before.responses)).some((rid) => prompt.includes(rid)),
+      'and the prompt carries no private key, no docId and no responses')
+
+    // a fenced reply that tries to take the file over
+    const keepId = before.qs[0]
+    const draft = { format: 'bento/form', version: 1, title: 'Cooking class feedback', docId: 'not-this-one',
+      collect: { v: 1, pub: 'EVIL', priv: 'EVIL' }, responses: { zz: { rid: 'zz', at: 1, rev: 'r', answers: {} } },
+      pages: [{ id: 'p1', items: [
+        { id: keepId, type: 'text', label: 'Your name' },
+        { id: 'qr', type: 'rating', label: 'How was the class?', max: 5, required: true },
+        { id: 'qo', type: 'paragraph', label: '<img src=x onerror="window.__pwned=1">' },
+      ] }, { id: 'p2', items: [{ id: 'qm', type: 'choice', label: 'Again?', options: [{ id: 'o1', label: 'Yes' }] }] }] }
+    await owner.locator('.fm-ai-reply').focus()
+    await owner.keyboard.insertText(`Here you go!\n\n\`\`\`json\n${JSON.stringify(draft, null, 2)}\n\`\`\`\n\nWant changes?`)
+    const pv = await owner.evaluate(() => ({ text: document.querySelector('.fm-ai-preview').innerText, hidden: document.querySelector('.fm-ai-preview').hidden,
+      img: document.querySelectorAll('.fm-ai-preview img').length, off: document.querySelector('.fm-ai-replace').disabled }))
+    ok(!pv.hidden && /Cooking class feedback/.test(pv.text) && /Pages: 2 · Questions: 4/.test(pv.text) && !pv.off,
+      `the pasted fenced reply previews its title and counts (${JSON.stringify(pv.text.slice(0, 80))})`)
+    ok(/Again\? needs at least two options/.test(pv.text) && /Ignored from the answer: docId, collect, responses/.test(pv.text) && pv.img === 0,
+      'the preview says what lint found and what was ignored, and markup stays text')
+    if (SHOTS) await owner.screenshot({ path: `${SHOTS}/aidraft-desktop.png` })
+    // Replace: the first press warns, by count, about answers no question shows any more
+    await owner.locator('.fm-ai-replace').focus()
+    await owner.keyboard.press('Enter')
+    const warn = await owner.evaluate(() => ({ w: document.querySelector('.fm-ai-warn').hidden ? '' : document.querySelector('.fm-ai-warn').textContent, open: !!document.querySelector('.fm-ai'), btn: document.querySelector('.fm-ai-replace').textContent }))
+    const after0 = await live()
+    ok(before.n > 0 && warn.open && /^\d+ responses answered questions this draft drops/.test(warn.w) && warn.btn === 'Replace anyway' && after0.pages === before.pages,
+      `with ${before.n} responses on file, Replace first warns with the count and changes nothing ("${warn.w.slice(0, 50)}")`)
+    await owner.keyboard.press('Enter')
+    const after = await live()
+    ok(after.pages !== before.pages && after.title === 'Cooking class feedback' && after.qs.join() === `${keepId},qr,qo,qm`,
+      'Replace anyway puts the draft\'s questions in')
+    ok(after.docId === before.docId && after.collect === before.collect && after.responses === before.responses,
+      'and keeps this file\'s docId, key and responses, whatever the reply said')
+    ok(await owner.evaluate(() => !window.__pwned && !document.querySelector('.fm-ai')) && /Questions replaced/.test(await owner.locator('.fm-status').innerText()),
+      'the dialog closes, the status says so, and nothing in the reply ran')
+    await owner.locator('.fm-bar-btn[aria-label="Undo"], .fm-bar-btn[title="Undo"]').first().click()
+    const undone = await live()
+    ok(undone.pages === before.pages && undone.title === before.title && undone.docId === before.docId && undone.responses === before.responses,
+      'one Undo brings the old questions back, responses untouched')
+
+    // a malformed reply shows the error and changes nothing
+    await openDraft()
+    await owner.locator('.fm-ai-reply').focus()
+    await owner.keyboard.insertText('```json\n{ "title": "Broken", "pages": "lots" }\n```')
+    const err = await owner.evaluate(() => ({ p: document.querySelector('.bkd-card [role=alert].fm-dialog-problem').textContent, off: document.querySelector('.fm-ai-replace').disabled && document.querySelector('.fm-ai-asnew').disabled }))
+    await owner.locator('.fm-ai-replace').click({ force: true }).catch(() => {})
+    await owner.locator('.fm-ai-reply').fill('{ "title": "half')
+    const err2 = await owner.evaluate(() => document.querySelector('.bkd-card [role=alert].fm-dialog-problem').textContent)
+    await owner.keyboard.press('Escape')
+    const still = await live()
+    ok(/not a form this file can use: .*no pages/.test(err.p) && err.off && /No JSON object/.test(err2) && still.pages === before.pages && still.title === before.title,
+      `a malformed reply shows the error, offers no button and changes nothing ("${err.p}" / "${err2}")`)
+
+    // the phone
+    await owner.setViewportSize({ width: 390, height: 844 })
+    await openDraft()
+    await owner.locator('.fm-ai-reply').fill(JSON.stringify(draft))
+    const fit = await owner.evaluate(() => {
+      const card = document.querySelector('.bkd-card').getBoundingClientRect()
+      const btns = [...document.querySelectorAll('.bkd-card .bkd-actions button, .fm-ai-copy, .fm-ai-mode')].map((b) => b.getBoundingClientRect())
+      return { left: card.left, right: card.right, scroll: document.documentElement.scrollWidth, minH: Math.min(...btns.map((b) => b.height)), out: btns.filter((b) => b.right > 390.5 || b.left < -0.5).length }
+    })
+    if (SHOTS) await owner.screenshot({ path: `${SHOTS}/aidraft-mobile.png` })
+    ok(fit.left >= 0 && fit.right <= 390 && fit.scroll <= 390 && fit.out === 0 && fit.minH >= 44,
+      `at 390x844 the dialog fits, nothing scrolls sideways and every control is 44px tall (${JSON.stringify(fit)})`)
+    await owner.keyboard.press('Escape')
+    await owner.setViewportSize({ width: 1280, height: 900 })
+    } else await owner.keyboard.press('Escape')
+  }
 
   // ---- and through all of it
   ok(errors.length === 0, `no page or console error in any window (${JSON.stringify(errors)})`)
