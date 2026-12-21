@@ -223,6 +223,34 @@ try {
   }
   ok(reopened === 'Dana', 'the saved file keeps the assignee')
 
+  // ── the name list is computed once per repaint, not once per message
+  {
+    const r = await p.evaluate(async () => {
+      const doc = window.bento.doc
+      const b = doc.body[0]
+      const many = {}
+      for (let i = 0; i < 200; i++) {
+        many['t' + i] = { id: 't' + i, block: b.id, from: 0, to: 7, quote: b.text.slice(0, 7),
+          messages: [0, 1, 2].map(k => ({ id: `t${i}m${k}`, author: `Person ${i % 40}`, at: '2026-12-01T10:00:00Z', text: `ping @Person ${(i + k) % 40} and @Dana` })) }
+      }
+      window.bento.store.commit(d => { d.comments = { ...d.comments, ...many } })
+      await new Promise(res => setTimeout(res, 400))
+      const before = window.bento.mentions.stats().knownNamesCalls
+      const t0 = performance.now()
+      // five edits, each followed by the debounced repaint of every card
+      for (let k = 0; k < 5; k++) {
+        window.bento.store.commit(d => { d.body[1].text += ' x' })
+        await new Promise(res => setTimeout(res, 150))
+      }
+      const calls = window.bento.mentions.stats().knownNamesCalls - before
+      const chips = document.querySelectorAll('#commentsHost .t-mention').length
+      return { calls, ms: performance.now() - t0 - 5 * 150, chips }
+    })
+    ok(r.chips > 100, `200 threads × 3 messages render their chips (${r.chips})`)
+    ok(r.calls <= 5, `the name list is recomputed at most once per commit (${r.calls} for 5 commits)`)
+    ok(r.ms < 2500, `five repaints of 600 messages stay quick (${Math.round(r.ms)} ms over the waits)`)
+  }
+
   // ── a hostile name is characters
   await p.evaluate(() => {
     const d = JSON.parse(window.bento.serialize())

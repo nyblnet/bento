@@ -50,14 +50,33 @@ function setFilter(f: CommentFilter): void {
 let memFilter: CommentFilter | null = null;
 const currentFilter = (): CommentFilter => memFilter ?? filterNow();
 
-/** Everyone a mention or an assignment can name, right now. */
+/**
+ * Everyone a mention or an assignment can name, right now.
+ *
+ * MEMOIZED. The panel and the margin rebuild every card on every commit — a
+ * keystroke — and the chip renderer asks for the names once per MESSAGE, so an
+ * uncached knownNames (all threads, every block's marks, a sort) was
+ * messages × (threads + blocks) per keystroke. The list is recomputed only when
+ * the document changed (store.on bumps `docVersion`), your name changed, or the
+ * set of live collaborators changed; `knownNamesCalls` counts the recomputes so
+ * the browser rig can hold this to one per repaint.
+ */
+let docVersion = 0;
+let cache: { key: string; list: string[] } | null = null;
+let knownNamesCalls = 0;
 function names(): string[] {
+  if (!ctxRef) return [];
   const extra: unknown[] = [me()];
   try {
     const sync = (window as unknown as { bento?: { sync?: { peers?: () => Array<{ name?: unknown }> } } }).bento?.sync;
     for (const p of sync?.peers?.() ?? []) extra.push(p?.name);
   } catch { /* no live session */ }
-  return ctxRef ? knownNames(ctxRef.store.doc, extra) : [];
+  const key = `${docVersion}\u0000${extra.map(x => typeof x === 'string' ? x : '').join('\u0000')}`;
+  if (cache?.key !== key) {
+    knownNamesCalls++;
+    cache = { key, list: knownNames(ctxRef.store.doc, extra) };
+  }
+  return cache.list;
 }
 
 const filterLabel = (f: CommentFilter): string => ({
@@ -375,6 +394,10 @@ document.addEventListener('focusout', e => {
 
 registerReady(ctx => {
   ctxRef = ctx;
+  ctx.store.on(() => { docVersion++; });
+  // read-only scripting surface; the rig reads the recompute count from it
+  const w = window as unknown as { bento?: Record<string, unknown> };
+  if (w.bento) w.bento.mentions = { names, filter: currentFilter, stats: () => ({ knownNamesCalls }) };
   // Your name changed in another tab, or in Settings — "Assigned to me" and
   // the chips that say "you" follow it.
   addEventListener('storage', e => { if (e.key === 'bento-author' || e.key === FILTER_KEY) { memFilter = null; refreshComments(); } });
