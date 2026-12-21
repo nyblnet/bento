@@ -73,3 +73,13 @@ runs:
       # back and must hold exactly the real channels and days.
       shell: bento-step {0}
       run: node scripts/test-talk-export.ts
+
+    - name: Talk history import
+      # Another messenger's export (Slack ZIP, DiscordChatExporter JSON,
+      # WhatsApp .txt/.zip, Telegram result.json) becomes new channels, and an
+      # export is untrusted: markup in it stays text, a zip bomb is refused by
+      # what it unpacks, zip64/encrypted/path-traversal entries are refused or
+      # ignored, broken input is a refusal and never a throw, and 100k+ messages
+      # are capped and counted. Fixtures are built in the rig, ZIPs included.
+      shell: bento-step {0}
+      run: node scripts/test-talk-import.ts

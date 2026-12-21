@@ -40,6 +40,7 @@ import { TabFiles, adoptFile } from './tabfiles.ts'
 import { inviteCopy, readerCopy, readingCopy, duplicateAsNew, forClipboard, isOwner, isReaderCopy, stampSync } from './share.ts'
 import { View, type CopyKind, type LiveState, type PeerInfo } from './view.ts'
 import { me, authorId } from './viewer.ts'
+import { importHistory } from './importui.ts'
 
 // Tell the kernel who this app is — before any kernel module is used.
 configureApp({
@@ -737,6 +738,11 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     /** the talk as Markdown, the string the menu's export downloads: UTC,
      *  English structure words, the same for everyone (export.ts) */
     markdown: (opts?: ExportOpts): string => toMarkdown(store.doc, opts),
+    /** another messenger's export (Slack ZIP, DiscordChatExporter JSON,
+     *  WhatsApp .txt/.zip, Telegram result.json) added as new channels, with
+     *  no dialog; `{ dryRun: true }` only reads it (import.ts, importui.ts) */
+    importHistory: (bytes: Uint8Array, name?: string, opts?: { dryRun?: boolean }) =>
+      importHistory({ store, live: () => liveState() !== 'off', status: (s) => view.status(s) }, bytes, name, opts),
     open: (channelId: string) => store.openChannel(channelId),
     get channel() { return store.channelId },
     peers,

@@ -18677,3 +18677,27 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/talk: importing another messenger's history (provisional, recommended; unreleased)
+
+- **What.** *⋯ → Import history…* and `window.bento.importHistory()` read a Slack export ZIP, a
+  DiscordChatExporter JSON, a WhatsApp chat (.txt or .zip) or a Telegram result.json (`talk/src/import.ts`, pure)
+  and add each source channel as a NEW talk channel. Existing channels are never touched.
+- **Format: one additive message field.** An imported message carries `imported: { from: 'slack' | 'discord' |
+  'whatsapp' | 'telegram' }`. It is a field of a message node, not a doc-level map, so `DOC_MAPS` and
+  `TALK_FIELDS` do not change, and an older build keeps it as an unknown key (PLATFORM §3). Nothing grants or
+  refuses on it: it only draws an "imported" badge.
+- **Authors: deterministic synthetic ids.** Each source person writes under `imp-` + a 14-character hash of
+  (source, scope, their id there), e.g. Slack team + user id. The same export imported twice names the same
+  people the same way, and an imported author can never equal a local `u…` id, so nothing imported is "yours" to
+  edit. `name` and `at` are what the export says. Like every author, it is a claim.
+- **Text stays text.** Slack markup is converted to the plain text it stands for (`<@U1>` → `@Name`,
+  `<url|label>` → `label (url)`, one-pass entity decode). Files are listed as `📎 name` lines. Nothing an export
+  names is ever fetched (`url_private`, CDN addresses).
+- **Bounds, each counted rather than silent:** talk's own ZIP reader (stored and deflate only; ZIP64 and
+  encryption refused; path-out names ignored), 64 MB unpacked counted while streaming, 50,000 entries, 500
+  channels and 100,000 messages per import (the oldest dropped), text cut at `MAX_TEXT`.
+- **Not while live.** One import is one local change. A live session sends a change as one relay frame (about
+  1 MB ceiling), and the kernel drops a refused change for the others, so the copies would diverge. Import is
+  refused while a live session is on, until the session can send a large change in parts (a kernel change, not
+  made here). The history starts read for the importing reader (viewer state, never in the file).

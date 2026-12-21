@@ -19,3 +19,9 @@ from every earlier version, and unknown fields are preserved. Versions follow
 bento/talk has not been released yet. Work before the first release is
 summarised in that release's entry rather than tracked here — add a block
 below once a change is user-visible in a shipped file.
+
+- **Import history.** *⋯ → Import history…* reads a Slack export ZIP, a
+  DiscordChatExporter JSON, a WhatsApp chat (.txt or .zip) or a Telegram
+  result.json, says what it holds, and adds it as new channels. Imported
+  messages keep their authors' names and times and are marked "imported".
+  Also `window.bento.importHistory(bytes, name, { dryRun })`.

@@ -37,6 +37,7 @@ import {
   togglePin, pinsOf, isPinned, dropDanglingPins, parseDoc,
 } from '../talk/src/model.ts'
 import { TALK_FIELDS } from '../talk/src/docclass.ts'
+import { readHistory, applyImport } from '../talk/src/import.ts'
 
 let failures = 0
 let checks = 0
@@ -445,6 +446,28 @@ ok(TALK_SHAPE.maps.has('pins'), 'pins are a per-key map')
   const reopened = parseDoc(JSON.stringify(old.doc))
   ok(reopened.ok && !Object.hasOwn(reopened.doc, literal) && pinned(reopened.doc) === `first:${ANA.by}` && reopened.repaired.length === 1,
     'opening its saved file with this build folds the key back into the map: the pin is listed again')
+}
+
+// ---- an imported history racing a post ------------------------------------------------
+// Import history… is one local change that adds channels. It must reach the
+// other copy whole (channels, messages, the additive `imported` mark, `re`)
+// while that copy posts into a channel both have, and both must survive.
+{
+  const [a, b] = pair(seed())
+  const dce = { channel: { name: 'from-discord' }, messages: [
+    { id: '1', timestamp: '2024-03-01T10:00:00Z', content: 'old <b>one</b>', author: { id: '7', name: 'cat' } },
+    { id: '2', timestamp: '2024-03-01T10:01:00Z', content: 'old reply', author: { id: '8', name: 'dog' }, reference: { messageId: '1' } },
+  ] }
+  const read = await readHistory(new TextEncoder().encode(JSON.stringify(dce)), 'x.json')
+  if (!read.ok) throw new Error('fixture did not read: ' + JSON.stringify(read.error))
+  const oa = local(a, (d) => { applyImport(d, read.plan) })
+  const ob = local(b, (d) => { post(d, GENERAL, BEN, 'posted while ana imported', undefined, 3000) })
+  deliver(a, ob); deliver(b, oa)
+  const imp = b.doc.channels.find((c) => c.name === 'from-discord')
+  ok(view(a.doc) === view(b.doc), 'an import racing a post converges')
+  ok(!!imp && imp.messages.length === 2 && imp.messages.every((m) => (m.imported as { from?: string } | undefined)?.from === 'discord')
+    && imp.messages[1].re === imp.messages[0].id && texts(b.doc).includes('posted while ana imported'),
+  'both survive: the imported channel arrives whole, `imported` and `re` included, and the concurrent post stays')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

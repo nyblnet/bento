@@ -427,3 +427,13 @@ button, input, textarea, select { font: inherit; color: inherit; }
   .tk-side { transition: none; }
   .tk-msg.flash { animation: none; }
 }
+
+/* Import history (importui.ts): the badge on an imported message's name line,
+   quiet, so a history reads as a history; and the summary that asks first. */
+.tk-imported {
+  font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 8px;
+  color: var(--muted); border: 1px solid var(--line); background: var(--chrome);
+  cursor: default; user-select: none;
+}
+.tk-import-sum { font-weight: 600; font-size: 15px; }
+.tk-import-names { overflow-wrap: anywhere; }

@@ -28,6 +28,7 @@ import {
   togglePin, isPinned, pinsOf, MAX_PINS, type Channel, type Message, type Author, type NewFile,
 } from './model.ts'
 import { fileList, fileStamp, readFile, sizeText, sweepFiles } from './files.ts'
+import { openImport, importBadge } from './importui.ts'
 import type { Store } from './store.ts'
 import {
   me, authorId, authorName, setAuthorName, markRead, unreadCount, mentionCount, lastRead, rememberChannel,
@@ -409,6 +410,7 @@ export class View {
     m.item(t('Start a fresh talk from this one…'), () => this.host.saveCopy('fresh'), { hint: t('The same channels, no messages, a new identity') })
     m.separator()
     m.item(t('Export as Markdown…'), () => this.openExport())
+    m.item(t('Import history…'), () => openImport({ store: this.store, live: () => this.host.liveState() !== 'off', status: (s) => this.status(s) }), { off: this.store.readOnly, hint: t('A Slack, Discord, WhatsApp or Telegram export, as new channels') })
     m.item(t('Copy talk JSON'), () => this.host.copyJson())
     m.item(t('Replace from JSON…'), () => this.host.replaceFromJson(), { off: this.store.readOnly })
     m.separator()
@@ -916,6 +918,8 @@ export class View {
       const tm = el('time', 'tk-time', clock(m.at))
       if (m.at) { tm.dateTime = new Date(m.at).toISOString(); tm.title = new Date(m.at).toLocaleString() }
       meta.appendChild(tm)
+      const imported = importBadge(m)
+      if (imported) meta.appendChild(imported)
       body.appendChild(meta)
     }
     if (m.re && !opts.noQuote) {
