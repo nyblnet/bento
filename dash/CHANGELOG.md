@@ -26,7 +26,9 @@ status is the authority. The first published version will say so here.
   adds one row — one undo step, one collaborator op — typed exactly as a cell
   would be (`£1,500` is 1500, `40%` is 0.4), refusing an empty required field
   or a value a column rule rejects with the grid's own words, every field at
-  once; the form then clears. Typing in a form survives a collaborator's edit
+  once; the form then clears, whether Submit was clicked or Enter pressed in
+  a field. In **Edit form** a click straight after typing (Required, ↑ ↓, ✕)
+  takes on the first click and keeps the text typed. Typing in a form survives a collaborator's edit
   landing mid-word. Both are saved on the view as new optional fields, so an
   older build keeps them. Forms filled in by people without edit access are
   still to come.

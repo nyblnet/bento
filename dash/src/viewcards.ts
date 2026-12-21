@@ -83,6 +83,26 @@ export function mountCards(h: CardsHost): Cards {
   /** view id → the last submit added a row (cleared by the next keystroke) */
   const sent = new Set<string>()
 
+  /** the view as the document holds it NOW (a closure's copy goes stale) */
+  const latest = (sid: string, vid: string): { s: TableSheet; v: TableView } | null => {
+    const s = store.doc.sheets.find((x) => x.id === sid)
+    if (!s || s.kind !== 'table') return null
+    const v = (Array.isArray(s.tableViews) ? s.tableViews : []).find((x) => x?.id === vid)
+    return v ? { s, v } : null
+  }
+
+  // A text field commits on blur, and blur comes from the mousedown on the
+  // NEXT control; committing then repaints the board under the press, and the
+  // click lands on nothing. So an edit made while a button is held waits for
+  // the release, and every edit is worked out from the view as it stands when
+  // it runs, so the waiting one and the click's own both take effect.
+  let pressing = false
+  const held: (() => void)[] = []
+  const flush = (): void => { for (const run of held.splice(0)) run() }
+  window.addEventListener('mousedown', () => { pressing = true }, true)
+  window.addEventListener('mouseup', () => { pressing = false; setTimeout(flush, 0) }, true)
+  window.addEventListener('blur', () => { if (pressing) { pressing = false; setTimeout(flush, 0) } })
+
   const draftOf = (id: string): Map<string, string> => {
     let d = drafts.get(id)
     if (!d) { d = new Map(); drafts.set(id, d) }
@@ -284,19 +304,33 @@ export function mountCards(h: CardsHost): Cards {
 
   function design(s: TableSheet, v: TableView): void {
     const spec = readForm(s, v)
-    const save = (next: TableView): void => { if (next !== v) h.saveView(s, next) }
+    const save = (edit: (s: TableSheet, v: TableView) => TableView): void => {
+      const run = (): void => {
+        const cur = latest(s.id, v.id)
+        if (!cur || store.readOnly) return
+        const next = edit(cur.s, cur.v)
+        if (next !== cur.v) h.saveView(cur.s, next)
+      }
+      if (pressing) held.push(run); else run()
+    }
     const box = el('div', 'dxv-form dxv-design')
     const title = el('input', 'dxv-design-title')
     title.value = spec.title
     title.dataset.key = 'title'
     title.setAttribute('aria-label', t('Form title'))
-    title.addEventListener('change', () => save(formEdit.text(v, 'formTitle', title.value === v.name ? '' : title.value)))
+    title.addEventListener('change', () => {
+      const text = title.value
+      save((_, cur) => formEdit.text(cur, 'formTitle', text === cur.name ? '' : text))
+    })
     const note = el('textarea', 'dxv-design-note')
     note.value = spec.note
     note.dataset.key = 'note'
     note.placeholder = t('Description')
     note.setAttribute('aria-label', t('Description'))
-    note.addEventListener('change', () => save(formEdit.text(v, 'formNote', note.value)))
+    note.addEventListener('change', () => {
+      const text = note.value
+      save((_, cur) => formEdit.text(cur, 'formNote', text))
+    })
     box.append(title, note)
     spec.fields.forEach((field, i) => {
       const col = field.col
@@ -309,15 +343,15 @@ export function mountCards(h: CardsHost): Cards {
       box2.type = 'checkbox'
       box2.checked = field.required
       box2.dataset.key = `req:${col.id}`
-      box2.addEventListener('change', () => save(formEdit.required(s, v, col.id, box2.checked)))
+      box2.addEventListener('change', () => { const on = box2.checked; save((cs, cv) => formEdit.required(cs, cv, col.id, on)) })
       req.append(box2, el('span', '', t('Required')))
-      const up = button('dxv-dbtn', '↑', () => save(formEdit.move(s, v, col.id, -1)))
+      const up = button('dxv-dbtn', '↑', () => save((cs, cv) => formEdit.move(cs, cv, col.id, -1)))
       up.disabled = i === 0
       up.setAttribute('aria-label', t('Move up'))
-      const down = button('dxv-dbtn', '↓', () => save(formEdit.move(s, v, col.id, 1)))
+      const down = button('dxv-dbtn', '↓', () => save((cs, cv) => formEdit.move(cs, cv, col.id, 1)))
       down.disabled = i === spec.fields.length - 1
       down.setAttribute('aria-label', t('Move down'))
-      const hide = button('dxv-dbtn dxv-dhide', '✕', () => save(formEdit.hide(s, v, col.id)))
+      const hide = button('dxv-dbtn dxv-dhide', '✕', () => save((cs, cv) => formEdit.hide(cs, cv, col.id)))
       hide.setAttribute('aria-label', t('Remove from form'))
       hide.title = t('Remove from form')
       top.append(req, up, down, hide)
@@ -326,7 +360,10 @@ export function mountCards(h: CardsHost): Cards {
       help.placeholder = t('Help text')
       help.setAttribute('aria-label', t('Help text'))
       help.dataset.key = `help:${col.id}`
-      help.addEventListener('change', () => save(formEdit.help(s, v, col.id, help.value)))
+      help.addEventListener('change', () => {
+        const text = help.value
+        save((cs, cv) => formEdit.help(cs, cv, col.id, text))
+      })
       row.append(top, help)
       box.append(row)
     })
@@ -341,7 +378,10 @@ export function mountCards(h: CardsHost): Cards {
         add.append(o)
       }
       add.value = ''
-      add.addEventListener('change', () => { if (add.value) save(formEdit.show(s, v, add.value)) })
+      add.addEventListener('change', () => {
+        const col = add.value
+        if (col) save((cs, cv) => formEdit.show(cs, cv, col))
+      })
       box.append(add)
     }
     box.addEventListener('keydown', (e) => {
@@ -419,7 +459,10 @@ export function mountCards(h: CardsHost): Cards {
     if (!key) return
     const back = [...board.querySelectorAll<HTMLInputElement>('[data-key]')].find((x) => x.dataset.key === key)
     if (!back) return
-    if (typed !== undefined && back.value !== typed && back.tagName !== 'SELECT') back.value = typed
+    // a form field's draft is what it holds (fill() painted it from there):
+    // writing the old text back would show a value Submit no longer sends,
+    // e.g. after Enter submitted and the reset repainted the focused field
+    if (typed !== undefined && !key.startsWith('f:') && back.value !== typed && back.tagName !== 'SELECT') back.value = typed
     back.focus()
     try { if (sel[0] !== null) back.setSelectionRange(sel[0], sel[1]) } catch { /* not a text field */ }
   }

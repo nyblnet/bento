@@ -21,7 +21,12 @@
 //      types (£1,500 → 1500, 40% → 0.4), the form resets, and one ⌘Z takes
 //      the row away;
 //   6. a collaborator's edit landing while a field is being typed in does not
-//      lose the typing, the caret's field or the other fields' values.
+//      lose the typing, the caret's field or the other fields' values;
+//   7. Enter in a field submits and EVERY field resets, the focused one too
+//      (it used to keep text Submit no longer sent, then add a blank row);
+//   8. in Edit form, a click straight after typing (the text commits on
+//      blur, i.e. on that click's mousedown) is not lost: Required, ↑ and ✕
+//      all take on the first click, and the typed text is kept.
 // DASH_SHELL=<path> runs it against another build (the fails-on-old-code check).
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
@@ -199,6 +204,57 @@ try {
     await page.keyboard.press(`${MOD}+z`)
     await page.waitForTimeout(150)
     ok((await pipeline(page)).n === before.n, 'one ⌘Z takes the whole row away')
+    await ctx.close()
+  }
+
+  {
+    // Enter in a field submits; the reset must hold in the field that had focus
+    const { ctx, page } = await fresh()
+    const before = await pipeline(page)
+    console.log('\nsubmit with Enter')
+    await newView(page, 'form')
+    await page.locator('.dxv-ff[data-col="region"] input').fill('Alpha')
+    await page.locator('.dxv-ff[data-col="owner"] input').fill('Bob')
+    await page.locator('.dxv-ff[data-col="owner"] input').press('Enter')
+    await page.waitForTimeout(200)
+    const a1 = await pipeline(page)
+    ok(a1.n === before.n + 1 && a1.region[a1.n - 1] === 'Alpha' && a1.owner[a1.n - 1] === 'Bob', `Enter in a field submits the row (${before.n} → ${a1.n})`)
+    const vals = await page.$$eval('.dxv-ff input, .dxv-ff select', (els) => els.map((e) => e.value))
+    ok(vals.every((x) => x === ''), `every field is empty after, the focused one too (${JSON.stringify(vals)})`)
+    await page.locator('.dxv-ff[data-col="stage"] select').selectOption('Won')
+    await page.locator('.dxv-submit').click()
+    await page.waitForTimeout(150)
+    const a2 = await pipeline(page)
+    const j = a2.n - 1
+    ok(a2.n === a1.n + 1 && a2.stage[j] === 'Won' && a2.owner[j] == null && a2.region[j] == null,
+      `so the next Submit sends what the form shows, no stale Owner (${JSON.stringify([a2.region[j], a2.owner[j], a2.stage[j]])})`)
+
+    // Edit form: a click right after typing (the text commits on blur) lands
+    console.log('\nedit form, click straight after typing')
+    await page.locator('.dxv-design-toggle').click()
+    await page.waitForTimeout(120)
+    await page.locator('.dxv-design-title').click()
+    await page.keyboard.press(`${MOD}+a`)
+    await page.keyboard.type('My title')
+    await page.locator('.dxv-dfield[data-col="region"] .dxv-dreq input').click()
+    await page.waitForTimeout(150)
+    let fv = (await pipeline(page)).views[0]
+    ok(fv.formTitle === 'My title', 'the title typed is kept')
+    ok(fv.formFields?.find((f) => f.col === 'region')?.required === true, 'and the Required clicked straight after it took (one click)')
+    await page.locator('.dxv-dfield[data-col="owner"] .dxv-dhelp').click()
+    await page.keyboard.type('Who runs it')
+    await page.locator('.dxv-dfield[data-col="stage"] .dxv-dbtn').first().click()
+    await page.waitForTimeout(150)
+    fv = (await pipeline(page)).views[0]
+    ok(fv.formFields?.find((f) => f.col === 'owner')?.help === 'Who runs it', 'the help text typed is kept')
+    ok(JSON.stringify(fv.formFields?.map((f) => f.col).slice(0, 3)) === '["region","stage","owner"]', `and Stage's ↑ clicked straight after it moved it (${fv.formFields?.map((f) => f.col).join(',')})`)
+    ok(fv.formFields?.find((f) => f.col === 'region')?.required === true && fv.formTitle === 'My title', 'nothing earlier is lost')
+    await page.locator('.dxv-dfield[data-col="value"] .dxv-dhelp').click()
+    await page.keyboard.type('In pounds')
+    await page.locator('.dxv-dfield[data-col="prob"] .dxv-dhide').click()
+    await page.waitForTimeout(150)
+    fv = (await pipeline(page)).views[0]
+    ok(fv.formFields?.find((f) => f.col === 'value')?.help === 'In pounds' && !fv.formFields?.some((f) => f.col === 'prob'), 'remove clicked straight after typing help takes too')
     await ctx.close()
   }
 
