@@ -30,6 +30,7 @@
 // same line ("refusing loudly is the point").
 
 import { RID_BLOCK } from './model.ts'
+import { viewHidden } from './activeview.ts'
 import type { Column, ColumnData, ColumnType, TableSheet } from './model.ts'
 import type { Patch, Touched } from './store.ts'
 import { formatValue, TYPE_LABEL } from './format.ts'
@@ -630,6 +631,9 @@ export function freezeAt(sheet: TableSheet, rows: number, cols: number): SheetPa
 export function hiddenSet(sheet: TableSheet): Set<string> {
   const out = new Set<string>()
   for (const c of sheet.columns) if (c.hidden === true) out.add(c.id)
+  // A saved grid view's hidden fields (views.ts) hide on top of the sheet's
+  // own: one rule, so the grid, Find, comments and print agree on what shows.
+  for (const id of viewHidden(sheet)) out.add(id)
   return out
 }
 
