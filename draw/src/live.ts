@@ -19,10 +19,22 @@
 // The same-machine path needs no relay and no consent: two tabs of one file
 // are kept in step over BroadcastChannel, which never leaves the browser.
 
-import { joinFromDoc, onlineTransport, sharingOn } from '../../kernel/src/sync/online.ts'
+import { joinFromDoc, onlineTransport, sharingOn, startSharing, stopSharing } from '../../kernel/src/sync/online.ts'
 import { offlineEnabled } from '../../kernel/src/update.ts'
 import { SyncSession } from './sync/session.ts'
+import { copyCanWrite } from './share.ts'
 import type { Store } from './store.ts'
+
+/**
+ * What this copy's connection is, in one word, and each is a different thing
+ * to do next (the five states spaces and slides use):
+ *   offline     the browser's no-network switch is on: nothing connects
+ *   viewer      a view-only copy: it follows, it never sends
+ *   live        connected to the relay
+ *   connecting  dialling, or retrying after a drop: not a failure yet
+ *   off         not shared (other tabs of this file on this computer still sync)
+ */
+export type LiveState = 'offline' | 'viewer' | 'live' | 'connecting' | 'off'
 
 export interface Live {
   /** null for a copy that may send nothing: a newer build's file, or a sealed
@@ -37,6 +49,15 @@ export interface Live {
   tryJoin(): void
   /** this drawing is now live by its holder's choice */
   arm(on: boolean): void
+  state(): LiveState
+  /** start sharing: arm, connect. False when this copy cannot (offline, no session). */
+  start(): Promise<boolean>
+  /** stop sharing: this copy goes offline and is written disarmed again */
+  stop(): void
+  /** the connection or the people changed */
+  onChange(fn: () => void): () => void
+  /** what presence adds after the selection (presence.ts sets it) */
+  where: () => string[]
 }
 
 export function wireLive(store: Store): Live {
@@ -45,8 +66,22 @@ export function wireLive(store: Store): Live {
   // room it belongs to. A live reader (`collab.role === 'reader'`) does attach,
   // and only receives (the store is locked).
   const sealed = doc.readonly === true && !doc.collab
-  const session = store.frozen || sealed ? null : new SyncSession(store)
+  const where = { fn: (): string[] => [] }
+  const session = store.frozen || sealed ? null : new SyncSession(store, () => where.fn())
   let armed = !!doc.collab && doc.collab.on !== false
+  const listeners = new Set<() => void>()
+  const changed = (): void => { for (const fn of [...listeners]) { try { fn() } catch (e) { console.error(e) } } }
+  let watched: unknown = null
+  /** repaint on the CONNECTION, not only on people: a transport made after
+   *  boot is a new object with its own callback slot */
+  const watch = (): void => {
+    const tr = onlineTransport()
+    if (!tr || tr === watched) return
+    watched = tr
+    const prev = tr.onStatus
+    tr.onStatus = (st) => { prev?.(st); changed() }
+  }
+  session?.onPeers(changed)
   const live: Live = {
     session,
     get armed() { return armed },
@@ -59,8 +94,36 @@ export function wireLive(store: Store): Live {
     tryJoin(): void {
       if (!session || offlineEnabled()) return
       if (armed && sharingOn(store) && session.shareEligible() && !onlineTransport()) joinFromDoc(session, store)
+      watch()
+      changed()
     },
     arm(on: boolean): void { armed = on },
+    state(): LiveState {
+      if (offlineEnabled()) return 'offline'
+      if (store.doc.collab && !copyCanWrite(store.doc)) return 'viewer'
+      const tr = session ? onlineTransport() : null
+      if (!tr || !sharingOn(store)) return 'off'
+      return tr.status === 'open' ? 'live' : 'connecting'
+    },
+    async start(): Promise<boolean> {
+      if (!session || offlineEnabled() || store.readOnly) return false
+      armed = true
+      session.enableSharing()
+      await startSharing(session, store)
+      watch()
+      changed()
+      return true
+    },
+    stop(): void {
+      if (!session) return
+      stopSharing(session, store)
+      armed = false
+      watched = null
+      changed()
+    },
+    onChange(fn: () => void): () => void { listeners.add(fn); return () => listeners.delete(fn) },
+    get where() { return where.fn },
+    set where(fn: () => string[]) { where.fn = fn },
   }
   live.tryJoin()
   return live

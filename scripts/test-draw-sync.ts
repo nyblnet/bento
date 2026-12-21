@@ -32,11 +32,15 @@
 //      reader to its neighbour; deleted items leave the selection.
 //   5. THE SESSION. Two real sessions over a real BroadcastChannel (two tabs of
 //      one file): a change crosses, raises 'remote', and enters no undo stack.
-//   6. THE LABEL EDITOR'S MERGE (draw/src/textmerge.ts). A label typed into
+//   6. THE COPIES SHARING HANDS OUT, and the strict decoding of presence.
+//   7. THE LABEL EDITOR'S MERGE (draw/src/textmerge.ts). A label typed into
 //      while somebody else types into it keeps both people's words, and what
 //      it sends merges with theirs through the engine. Also in 4: a remote
 //      change to an item ends the joining of nudges on it, so undo never takes
 //      a colleague's change back with them.
+//   8. YOUR OWN OTHER TAB (draw/src/tabs.ts). A peer is this same browser when
+//      its actor id is in this browser's own list (localStorage), which a peer
+//      elsewhere cannot write; the list is read strictly and kept bounded.
 
 const listeners: Record<string, Array<() => void>> = {}
 ;(globalThis as unknown as { window: unknown }).window = {
@@ -553,9 +557,11 @@ H('5. the host answers')
   const { s } = store()
   const h = drawHost(s)
   ok(J(h.changeEvents) === J(['remote']) && h.structureEvents.length === 0, "a remote change raises 'remote' only")
-  ok(J(h.presenceEvents) === J(['view']), "presence follows 'view' (page and selection)")
+  ok(J(h.presenceEvents) === J(['view', 'presence']), "presence follows 'view' (page and selection) and 'presence' (pointer and view)")
   s.select(['s1'])
   ok(J(h.presence()) === J({ at: M.FIRST_PAGE, sel: ['s1'] }), 'presence is the page and the selection')
+  const hw = drawHost(s, () => ['\u0000c:1,2'])
+  ok(J(hw.presence()) === J({ at: M.FIRST_PAGE, sel: ['s1', '\u0000c:1,2'] }), 'and what the tab adds after the ids (its pointer and view)')
   ok(carriesMedia([{ a: 'x', s: 1, l: 1, op: 'set', k: 'assets.k', v: 'data:image/png;base64,AAAA' } as unknown as Op]), 'an asset in a batch is media')
   ok(carriesMedia([{ a: 'x', s: 1, l: 1, op: 'ins', kind: 'element', id: 'p␟i', sl: 'p', ord: 'a', node: { id: 'i', kind: 'image', src: 'data:image/png;base64,AA' } } as unknown as Op]), 'an item carrying data is media')
   ok(!carriesMedia([{ a: 'x', s: 1, l: 1, op: 'set', id: 'p␟i', k: 'fill', v: '#fff' } as unknown as Op]), 'a colour is not')
@@ -585,7 +591,49 @@ H('5. two tabs of one file, through the real session')
   ok(view(a.s.doc) === view(b.s.doc), 'the two tabs hold the same drawing')
 }
 
-H('6. a label typed into while somebody else types into it (textmerge.ts)')
+// ───────────────────────────────── 6. copies for other people, and presence
+
+H('6. the copies sharing hands out')
+{
+  const { inviteCopy, readerCopy, isOwner, copyCanWrite, isReaderCopy } = await import('../draw/src/share.ts')
+  const owned = { ...seedDoc(), collab: { room: 'wss://relay/d/wROOM', key: 'READKEY', on: true, v: 2, owner: 'OWNERPUB', ownerPriv: 'OWNERPRIV', role: 'writer' as const, sync: { v: 2 } as never } } as DrawDoc
+  const invite = { pub: 'INVPUB', priv: 'INVPRIV', role: 'writer' as const, sig: 'SIG' }
+  ok(isOwner(owned) && copyCanWrite(owned) && !isReaderCopy(owned), 'the copy that started sharing is the owner')
+  const inv = inviteCopy(owned, invite)!
+  ok(!!inv && inv.collab?.invite?.priv === 'INVPRIV' && !inv.collab.ownerPriv && inv.collab.on === true && inv.docId === owned.docId,
+    'an invite copy carries the invite and the read key, never the owner\'s private key')
+  ok(!isOwner(inv) && copyCanWrite(inv), 'and it can write without owning')
+  ok(J(inv.pages) === J(owned.pages), 'with the whole drawing')
+  ok(inviteCopy(inv, invite) === null, 'a copy that is not the owner cannot make invites')
+  const ro = readerCopy(owned)!
+  ok(!!ro && ro.collab?.role === 'reader' && !ro.collab.ownerPriv && !ro.collab.invite && !ro.collab.sync && ro.readonly === true && ro.collab.key === 'READKEY',
+    'a view-only copy keeps the read key and no way to sign, and opens locked')
+  ok(isReaderCopy(ro) && !copyCanWrite(ro), 'and is known as one')
+  ok(!copyCanWrite({ ...seedDoc(), collab: { room: 'r', key: 'k', role: 'audience' } } as DrawDoc), 'a role this build does not know cannot write (an allowlist)')
+  ok(inviteCopy(seedDoc(), invite) === null && readerCopy(seedDoc()) === null, 'a drawing that is not shared has no copies to hand out')
+  ok(owned.collab?.ownerPriv === 'OWNERPRIV' && owned.collab.sync !== undefined, 'making copies leaves the open drawing alone')
+}
+
+H('6. presence: the pointer and the view ride in the selection, strictly')
+{
+  const P = await import('../draw/src/presence.ts')
+  const enc = P.encodeWhere({ x: 10.04, y: -3 }, { x: 0, y: 0, w: 1280.55, h: 800 })
+  const dec = P.decodeWhere(['s1', ...enc, 'e0'])
+  ok(J(dec.sel) === J(['s1', 'e0']), 'ids stay ids')
+  ok(J(dec.pointer) === J({ x: 10, y: -3 }) && J(dec.view) === J({ x: 0, y: 0, w: 1280.6, h: 800 }), `the pointer and the view come back (${J(dec)})`)
+  const bad = P.decodeWhere(['\u0000c:1e400,2', '\u0000c:NaN,1', '\u0000c:1,2,3', '\u0000v:0,0,-5,4', '\u0000c:<img>,1', '\u0000z:1,1', 7, null, '\u0000v:0,0,1e9,1e9'])
+  ok(!bad.pointer && bad.sel.length === 0, `malformed or infinite numbers are dropped, never guessed at (${J(bad)})`)
+  ok(J(bad.view) === J({ x: 0, y: 0, w: M.LIMIT, h: M.LIMIT }), 'and huge ones are clamped')
+  ok(J(P.decodeWhere('not a list')) === J({ sel: [] }), 'a sel that is not a list is nothing')
+  const ps = P.people([{ actor: 'a1', name: '<b>x</b>'.repeat(20), slide: 'p-1', sel: ['s1', ...enc], away: 'yes' }, { actor: 'a2', name: 5, slide: {} }])
+  ok(ps[0].name.length === 60 && ps[0].page === 'p-1' && !ps[0].away && ps[1].name === '' && ps[1].page === '', 'a peer\'s fields are typed and bounded before anything reads them')
+  ok(P.peerColor('a1') === P.peerColor('a1') && P.peerColor('a1') !== P.peerColor('a2') && /^hsl\(\d+ 70% 42%\)$/.test(P.peerColor('a1')), 'a colour is the same for one actor everywhere, and made here')
+  const cam = P.cameraFor({ x: 100, y: 100, w: 400, h: 200 }, 800, 800)
+  ok(cam.z === 2 && cam.x === 100 && cam.y === 0, `following shows all of their view, centred (${J(cam)})`)
+  ok(P.initial('😀 Zoë') === '😀' && P.initial('') === '?', 'a face takes a whole first character')
+}
+
+H('7. a label typed into while somebody else types into it (textmerge.ts)')
 {
   ok(rebaseText('Order', 'Order placed', 'Order') === 'Order placed', 'nobody else: exactly what was typed')
   ok(rebaseText('Order', 'Order', 'New Order') === 'New Order', 'nothing typed here: exactly theirs')
@@ -605,6 +653,32 @@ H('6. a label typed into while somebody else types into it (textmerge.ts)')
   receive(rs[1], mineOps)
   const t0 = (rs[0].doc.pages[0].shapes[0] as Shape).text, t1 = (rs[1].doc.pages[0].shapes[0] as Shape).text
   ok(t0 === 'their label mine' && t0 === t1, `through the engine both replicas hold both ("${t0}", "${t1}")`)
+}
+
+H('8. your own other tab (tabs.ts): known from this browser\'s storage, never from the wire')
+{
+  const T = await import('../draw/src/tabs.ts')
+  const P = await import('../draw/src/presence.ts')
+  const mem = new Map<string, string>()
+  const st = { get: (k: string) => mem.get(k) ?? null, set: (k: string, v: string) => { mem.set(k, v) } }
+  const now = 1_000_000_000
+  T.noteTab('tabA', st, now)
+  T.noteTab('tabB', st, now + 5)
+  ok(J([...T.readTabs(st, now + 10).keys()].sort()) === J(['tabA', 'tabB']), 'each tab writes its actor id into the shared list')
+  ok(!T.readTabs(st, now + T.STALE_MS + 6).size, 'an entry nobody refreshes goes stale')
+  mem.set(T.TABS_KEY, J({ tabA: now, '<img>': now, tabC: 'yesterday', tabD: Infinity, tabE: null }))
+  ok(J([...T.readTabs(st, now).keys()]) === J(['tabA']), 'the list is read strictly: odd ids and non-numbers are no entry')
+  mem.set(T.TABS_KEY, '{not json')
+  ok(T.readTabs(st, now).size === 0 && T.noteTab('tabA', st, now).size === 1, 'an unreadable list is empty, and the next note rewrites it')
+  mem.delete(T.TABS_KEY)
+  for (let i = 0; i < T.MAX_TABS + 20; i++) T.noteTab(`t${i}`, st, now + i)
+  const kept = T.readTabs(st, now + 200)
+  ok(kept.size === T.MAX_TABS && kept.has(`t${T.MAX_TABS + 19}`) && !kept.has('t0'), `the list is bounded, newest kept (${kept.size})`)
+  const none = { get: () => { throw new Error('no storage') }, set: () => { throw new Error('no storage') } }
+  ok(T.readTabs(none).size === 0 && T.noteTab('tabA', none).size === 1, 'without storage nothing throws and no other tab is recognised')
+  const ps = P.people([{ actor: 'tabB', name: 'Guest' }, { actor: 'other', name: 'Ana' }], (a) => a === 'tabB')
+  ok(ps[0].self === true && ps[1].self === false, 'people() marks this browser\'s own tab as self, and nobody else')
+  ok(P.people([{ actor: 'tabB' }]).every((p) => !p.self), 'with nothing known, everybody is a person')
 }
 
 console.log(`\ntest-draw-sync: ${checks - failures}/${checks} checks passed`)

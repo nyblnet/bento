@@ -23,11 +23,10 @@ nothing is published.
 
 What this slice does not have yet, stated plainly:
 
-- **No way yet to share a drawing live with someone else.** The binding to
-  the shared sync engine is in (`src/sync/`, `src/docclass.ts`, the store's
-  remote path): two tabs of one file on one machine keep in step through the
-  browser alone. Starting a session through the relay has no button yet, and
-  a drawing that has never been shared never contacts one.
+- **Live collaboration is new and has not met real use.** Share starts a
+  session through the relay, and a copy of the file brings somebody in.
+  Pointers and the view ride in the kernel's presence selection (see
+  `src/presence.ts`) until the kernel has a field for them.
 - **Two importers, draw.io's and Mermaid's, and no exporter to either.**
   Labels become plain text; pictures, links, data fields, gradients and
   hidden layers are left out; a shape this app does not have becomes a
@@ -156,8 +155,12 @@ save makes permanent. A file made by a newer build (a higher `version` or
 | `src/store.ts` | The open drawing: its events, the selection, and undo that stores changes instead of whole documents. Somebody else's change arrives through `markRemote`/`settleRemote` and the `'remote'` event, and never becomes an undo step. |
 | `src/docclass.ts` | How each top-level field is copied and synced: content, identity, mode or capability. |
 | `src/sync/` | The suite's sync engine and session, bound to the drawing (`pages` / `shapes` / `text`, frozen), and what the session asks of a drawing. |
-| `src/live.ts` | The session wired to the open drawing, dormant until the drawing is shared. |
+| `src/live.ts` | The session wired to the open drawing, dormant until the drawing is shared, and its state in one word. |
 | `src/quick.ts` | Quick-connect: where a shape's arrow (or Ctrl+arrow) puts a connected copy, and where Alt+arrow walks. Pure. |
+| `src/share.ts` | The copies sharing hands to other people (invite, view-only), projected through the kernel's field table. |
+| `src/collab.ts` | The Share button, the faces of who is here, and the Share dialog. |
+| `src/presence.ts` | Other people's pointers and selections on the canvas, and following one of them. |
+| `src/tabs.ts` | Which "people" are this same browser in another tab: their actor ids, kept in this browser's own storage. |
 | `src/canvas.ts` | The unbounded canvas seen through a camera, and every gesture on it. Only what is on screen is in the DOM. |
 | `src/ink.ts` | Freehand ink with no DOM: the stored point list, its simplification, the outline, and hit, eraser and lasso tests. |
 | `src/inktools.ts` | The pen, highlighter, eraser and lasso gestures the canvas hands over to. |
@@ -326,6 +329,8 @@ script or a test harness can tell at once what state the file is in:
 | `fit()` | Zoom to show the whole page. |
 | `stats()` | `{ items, mounted, zoom }` for the current page: how many items it has and how many are in the DOM. |
 | `sync` | The live-collaboration session, or `null` for a copy that may send nothing. Internal, and likely to change. |
+| `live()` | The live connection in one word: `'off'`, `'connecting'`, `'live'`, `'viewer'` or `'offline'`. |
+| `share()` | Open the Share dialog. |
 | `updates.version` | The app version baked into this build. |
 | `i18n` | The kernel's i18n API. |
 
