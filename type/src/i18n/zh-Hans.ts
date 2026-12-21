@@ -5,6 +5,8 @@ import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
   "(set by a newer version)": "（由较新版本设置）",
+  "Newer": "新版本",
+  "Content from a newer version of bento/type — open it in a newer version to edit": "来自更新版本 bento/type 的内容 — 请在更新的版本中打开以编辑",
   " (downloads a copy)": "（下载副本）",
   "(empty paragraph)": "（空段落）",
   "(no heading)": "（无标题）",
