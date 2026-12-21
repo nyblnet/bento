@@ -70,6 +70,8 @@ try {
     body.push({ id: 'li1', kind: 'ul', text: `First item, ${prose}.` })
     body.push({ id: 'li2', kind: 'ul', text: 'Nested item with x^2 inside.', level: 1, marks: [{ t: 'math', from: 22, to: 25 }] })
     body.push({ id: 'li3', kind: 'ol', text: 'Numbered item.' })
+    body.push({ id: 'emb', kind: 'embed', text: '', embed: { app: 'dash', w: 200, h: 140,
+      view: '<svg xmlns="http://www.w3.org/2000/svg" width="360" height="140" viewBox="0 0 360 140"><rect width="360" height="140" fill="#e8ecf2"/></svg>' } })
     body.push({ id: 'cap1', kind: 'caption', text: 'Fees', caption: { kind: 'table' } })
     const T = 'tbl'
     const cells = [['Item', 'Fee'], ['Setup', '1,000'], ['Monthly x^2', '250']]
@@ -131,6 +133,7 @@ try {
     const sOrigin = scr.h1.top, pOrigin = prt.h1.top
     const perPage = metrics.pages.map((_, i) => ({ s: startsOn(scr, sOrigin, i), p: startsOn(prt, pOrigin, i) }))
     const dm = f.contentDocument.querySelector('[data-id="dm1"]')
+    const embCap = f.contentDocument.querySelector('[data-id="emb"] figcaption')
     return {
       ids: Object.keys(scr),
       scr, prt, sOrigin, pOrigin, perPage,
@@ -138,11 +141,15 @@ try {
       printPages: pages.length,
       dmText: dm ? dm.textContent : null,
       dmTypeset: !!(dm && dm.querySelector('.t-math')),
+      embCapSize: embCap ? getComputedStyle(embCap).fontSize : null,
+      embScreen: !!host.querySelector('[data-id="emb"] svg'),
     }
   })
 
   ok(r.pages >= 2, `the test document spans more than one page (${r.pages})`)
   ok(r.printPages === r.pages, `print has one sheet per editor page (${r.printPages} vs ${r.pages})`)
+  ok(r.embScreen, 'the embed renders on screen (its static view)')
+  ok(r.embCapSize === '12px', `an embed's caption keeps its own size on paper, not a caption block's (${r.embCapSize})`)
   ok(r.dmTypeset && !/\\sum|\\frac/.test(r.dmText ?? ''), 'a display equation prints typeset, not as TeX source')
 
   let worstTop = 0, worstId = '', missing = []

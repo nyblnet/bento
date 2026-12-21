@@ -116,18 +116,29 @@ code { font: .88em/1 ui-monospace, SFMono-Regular, Menlo, monospace;
        background: #f1f0ec; padding: 1px 4px; border-radius: 3px; }
 a { color: #2d4a7a; text-decoration: none; }
 ${printMathCss()}
-/* captions and references — styles.css "captions, numbering and
-   cross-references"; the caption's size and line-height are geometry, and
-   without them every line after a caption printed lower than it was paginated */
+/* GEOMETRY COPIED FROM styles.css, under the editor's selectors minus .t-paper
+   and with the paper's colours written out; scripts/test-type-print-geometry.ts
+   holds every non-colour declaration here equal to its styles.css twin.
+   The same CASCADE as the editor: the figcaption rule is not scoped to caption
+   blocks there either (.t-paper figcaption also gives an embed's provenance
+   line its line-height), and .t-embed figcaption then overrides its size and
+   top margin, exactly as below. Scoping it here would make paper disagree. */
 figcaption { margin: -4px 0 14px; font-size: 14.5px; line-height: 1.5; color: #3a3d44;
-             text-align: start; text-indent: 0; hyphens: none; break-before: avoid; }
+             text-align: start; hyphens: none; break-before: avoid; }
 .t-cap-num { font-weight: 600; color: #1a1a1a; margin-inline-end: .35em; }
 .t-xref { white-space: nowrap; }
-/* the contents block — toc.ts emits its columns inline; these are the row box
-   and alignment styles.css gives it ("section numbers and the table of contents") */
 .t-toc { text-align: start; }
-.t-toc-e { color: #1a1a1a; padding: 1px 3px; margin-inline-end: -3px; }
-.t-toc-n, .t-toc-p, .t-secnum { color: #3a3d44; }
+.t-toc-e { color: #1a1a1a; border-bottom: 0; border-radius: 3px; padding: 1px 3px; margin-inline-end: -3px; }
+.t-toc-n, .t-toc-p { color: #3a3d44; }
+.t-secnum { color: #3a3d44; }
+.t-embed { margin: 16px 0; text-align: center; }
+.t-embed-view { display: inline-block; max-width: min(100%, var(--embed-w, 100%)); }
+.t-embed-view svg { max-width: 100%; height: auto; }
+.t-embed figcaption { margin-top: 6px; font-size: 12px; color: #3a3d44; font-style: italic; }
+.t-embed-missing { padding: 22px 14px; border: 1px dashed #c3cad4;
+  border-radius: 8px; color: #3a3d44; font-size: 12.5px; }
+/* the paper's tokens the copied formula rules refer to (a formula error's ink) */
+:root { --bad: #c0392b; }
 sup.t-note { font: 600 9px/1 -apple-system, system-ui, sans-serif; color: #7a5200;
              vertical-align: super; padding: 0 1px; }
 .t-run { position: absolute; left: ${p.marginX}px; right: ${p.marginX}px;

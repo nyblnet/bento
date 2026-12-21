@@ -47,6 +47,50 @@ ok(JSON.stringify(a) === JSON.stringify(b), 'and in the same order (the cascade 
 ok(!printMathCss().includes('.t-paper'), 'print drops the .t-paper scope (its body is the paper)');
 ok(printMathCss().includes('[data-kind="math"]'), 'print keeps the display-equation rule');
 
+// The caption, cross-reference, contents and embed rules print.ts copies from
+// styles.css: every declaration but `color` must equal its `.t-paper` twin, with
+// the paper's tokens resolved to their (light, always-white page) values.
+const decls = (css: string, sel: string): Map<string, string> | null => {
+  const flat = norm(css);
+  const i = flat.indexOf(sel + '{');
+  if (i < 0 || (i > 0 && !/[}]/.test(flat[i - 1]))) return null;
+  const body = flat.slice(i + sel.length + 1, flat.indexOf('}', i));
+  return new Map(body.split(';').filter(Boolean).map(d => {
+    const k = d.indexOf(':'); return [d.slice(0, k), d.slice(k + 1)] as [string, string];
+  }));
+};
+const tokens = new Map<string, string>();
+for (const m of styles.slice(0, styles.indexOf('}')).matchAll(/(--[\w-]+):\s*([^;]+);/g)) tokens.set(m[1], m[2].trim());
+const resolve = (v: string) => v.replace(/var\((--paper-[\w-]+)\)/g, (_, k) => tokens.get(k) ?? _);
+const printCssText = buildPrintDocument(emptyDoc(), { ms: 0, pages: [{ n: 1, start: 0, end: Infinity, notes: [], reserved: 0 }] } as Metrics)
+  .match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '';
+const COPIED: Array<[string, string]> = [
+  ['figcaption', '.t-paper figcaption'],
+  ['.t-cap-num', '.t-paper .t-cap-num'],
+  ['.t-xref', '.t-paper .t-xref'],
+  ['.t-toc', '.t-paper .t-toc'],
+  ['.t-toc-e', '.t-paper .t-toc-e'],
+  ['.t-embed', '.t-paper .t-embed'],
+  ['.t-embed-view', '.t-paper .t-embed-view'],
+  ['.t-embed-view svg', '.t-paper .t-embed-view svg'],
+  ['.t-embed figcaption', '.t-paper .t-embed figcaption'],
+  ['.t-embed-missing', '.t-paper .t-embed-missing'],
+];
+for (const [pSel, sSel] of COPIED) {
+  const p = decls(printCssText, pSel), sc = decls(styles, sSel);
+  if (!p || !sc) { ok(false, `${pSel} is in print and ${sSel} in styles.css`); continue; }
+  const diff: string[] = [];
+  for (const [k, v] of sc) if (k !== 'color' && k !== 'cursor' && resolve(v) !== p.get(k)) diff.push(`${k}: ${resolve(v)} vs ${p.get(k) ?? '(none)'}`);
+  for (const k of p.keys()) if (k !== 'color' && !sc.has(k)) diff.push(`${k} only in print`);
+  ok(diff.length === 0, `print's ${pSel} has the editor's geometry${diff.length ? ` (${diff.join('; ')})` : ''}`);
+}
+// the embed override must come AFTER the generic rule, as in styles.css, or the
+// generic one wins and an embed's provenance line prints at caption size
+const flatP = norm(printCssText), flatS = norm(styles);
+ok(flatP.indexOf('.t-embed figcaption{') > flatP.indexOf('}figcaption{') && flatS.indexOf('.t-paper .t-embed figcaption{') > flatS.indexOf('.t-paper figcaption{'),
+  'the embed caption override follows the generic caption rule, in print as in styles.css');
+ok(/--bad:/.test(printCssText), 'the print document defines the --bad token the formula rules use');
+
 const doc = emptyDoc();
 doc.body = [
   { id: 'p1', kind: 'para', text: 'Here x^2 holds.', marks: [{ t: 'math', from: 5, to: 8 } as never] },
