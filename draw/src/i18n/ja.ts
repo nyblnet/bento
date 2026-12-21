@@ -432,4 +432,8 @@ export const ja: Catalog = {
   "Add a connected copy that way": "その方向に接続したコピーを追加",
   "Go to the connected shape that way": "その方向の接続先の図形へ移動",
   "On a mind-map topic: add a child topic, or a sibling": "マインドマップのトピック上で: 子トピックまたは兄弟トピックを追加",
+  "Pen": "ペン",
+  "Highlighter": "蛍光ペン",
+  "Eraser": "消しゴム",
+  "Lasso select": "なげなわ選択",
 }

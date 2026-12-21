@@ -432,4 +432,8 @@ export const zhHans: Catalog = {
   "Add a connected copy that way": "向该方向添加相连的副本",
   "Go to the connected shape that way": "转到该方向相连的形状",
   "On a mind-map topic: add a child topic, or a sibling": "在思维导图主题上：添加子主题或同级主题",
+  "Pen": "钢笔",
+  "Highlighter": "荧光笔",
+  "Eraser": "橡皮擦",
+  "Lasso select": "套索选择",
 }

@@ -432,4 +432,8 @@ export const es: Catalog = {
   "Add a connected copy that way": "Añadir una copia conectada en esa dirección",
   "Go to the connected shape that way": "Ir a la forma conectada en esa dirección",
   "On a mind-map topic: add a child topic, or a sibling": "En un tema del mapa mental: añadir un subtema o un tema hermano",
+  "Pen": "Bolígrafo",
+  "Highlighter": "Resaltador",
+  "Eraser": "Borrador",
+  "Lasso select": "Selección con lazo",
 }
