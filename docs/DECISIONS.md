@@ -18677,3 +18677,19 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/form: what a form's thumbnail may show, and the trust line (owner: bento/form)
+
+- **The still (kernel registerPreview) is per copy.** A form copy or collector shows its title, description and
+  the first page's first questions with their options: all of it is plaintext in that file already, for the same
+  reader. An OWNER file shows its title and question count only, never an answer, a label, a description or the
+  key: it is the copy that holds other people's answers, and a thumbnail is shown to whoever looks at the screen.
+  A password-protected owner file has none (kernel veto, repeated in `form/src/preview.ts`). Consequence of the
+  kernel veto: a form copy saved WHILE the owner's password is held also has no still; widening that is a kernel
+  decision, not form's.
+- **The trust line is the key fingerprint, not a claim.** Fill mode (form copy, collector) shows "Your answers are
+  sealed: only the form's owner can read them." with `seal.ts fingerprint(collect.pub)`; the owner's Results shows
+  the same fingerprint so the two can be compared out of band. It is derived, never stored: no format field.
+- **Printed sheets are transient DOM** (`form/src/print.ts`): built at Print, marked `data-bento-transient`,
+  removed on `afterprint` (or before the next sheet). The receipt holds the answers as sealed, from memory, on a
+  form copy only, never on a collector (fill.ts rule 6).

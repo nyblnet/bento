@@ -21,6 +21,7 @@ import { OPTION_TYPES, OTHER_ID, formRev, optionLabel, questions, responseList, 
 import { counted, summarize } from './results.ts'
 import { MAX_COLLECTOR_FILE_CHARS } from './collectorfile.ts'
 import { cleanAnswer, otherText } from './logic.ts'
+import { ownerKeyLine } from './trust.ts'
 import type { ImportReport, ItemSummary, OptionCount, ResultsOpts, Unmount } from './contract.ts'
 
 const TEXTS_SHOWN = 50
@@ -40,7 +41,7 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: s
 
 const fmt = (n: number): string => n.toLocaleString(undefined, { maximumFractionDigits: 2 })
 
-function answerText(item: Item, r: Response): string {
+export function answerText(item: Item, r: Response): string {
   const all: unknown = r.answers
   if (!all || typeof all !== 'object' || !Object.hasOwn(all, item.id)) return ''
   const a: unknown = (all as Record<string, unknown>)[item.id]
@@ -556,6 +557,7 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
     let line = list.length === 1 ? t('1 response') : t('{n} responses', { n: list.length })
     if (tests) line += ` · ${t('{n} marked as a test and left out of the summary and the export', { n: tests })}`
     count.textContent = line
+    paintKey()
     exportBtn.disabled = !list.length
     paintNotice(list)
 
@@ -574,7 +576,18 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
     paintPanel()
   }
 
-  frame.append(count, bar, pasteBox, live, notice, empty, tabsWrap)
+  // the owner's half of the trust line: respondents see this fingerprint
+  // under the form, so the two can be compared (trust.ts)
+  let keyLine = ownerKeyLine(store.doc.collect?.pub)
+  let keyPub = store.doc.collect?.pub
+  const paintKey = (): void => {
+    if (store.doc.collect?.pub === keyPub) return
+    keyPub = store.doc.collect?.pub
+    const next = ownerKeyLine(keyPub)
+    keyLine.replaceWith(next)
+    keyLine = next
+  }
+  frame.append(count, keyLine, bar, pasteBox, live, notice, empty, tabsWrap)
   root.replaceChildren(frame)
   paint()
   const off = store.on('doc', paint)

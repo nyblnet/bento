@@ -1,0 +1,23 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+
+/* The trust line (trust.ts): sealed to the owner, and to which key. */
+.fm-trust-lock {
+  position: relative; display: inline-block; vertical-align: -1px;
+  width: 10px; height: 8px; margin-inline-end: 7px;
+  border-radius: 2px; background: var(--good);
+}
+.fm-trust-lock::before {
+  content: ''; position: absolute; inset-inline-start: 2px; bottom: 6px;
+  width: 6px; height: 6px; box-sizing: border-box;
+  border: 1.6px solid var(--good); border-bottom: 0; border-radius: 4px 4px 0 0;
+}
+.fm-trust-fp { display: block; margin-block-start: 4px; }
+.fm-trust-fp[hidden] { display: none; }
+.fm-trust-fp, .fm-trust-owner { color: var(--muted); font-size: 13px; }
+.fm-trust-fp code, .fm-trust-owner code {
+  font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px;
+  padding: 1px 5px; border-radius: 4px; background: var(--chrome-2); color: var(--ink-2);
+  letter-spacing: 0.02em; white-space: nowrap;
+}
+.fm-trust-owner { margin: -4px 0 10px; }

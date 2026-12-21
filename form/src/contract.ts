@@ -176,6 +176,10 @@ export interface Submitted {
   rid: string
   /** set when the document grades itself (practice quiz) */
   score?: { got: number; max: number }
+  /** the answers as sealed, kept in this window only for the respondent's own
+   *  printed receipt (print.ts). Set by fill mode on a form copy, never on a
+   *  collector; never stored, never sent. */
+  answers?: Answers
 }
 
 export interface FillOpts {

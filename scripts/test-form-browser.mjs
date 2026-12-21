@@ -46,6 +46,11 @@
 //      nothing; and the moment the lock and the wait's timer meet, a permission
 //      prompt, a closed window and a browser with no locks.
 //  10. (with --collector) the language picker is off while a response is being sealed.
+//  12. a saved form copy and collector carry a still for thumbnailers (title,
+//      first questions, no script); the owner file's still has no response
+//      text; Print blank form draws every question with an empty mark per
+//      option and is gone after printing; the receipt holds the answers; and
+//      the trust line shows the fingerprint the owner's Results shows.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -1151,7 +1156,7 @@ try {
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
       for (let n = walker.nextNode(); n; n = walker.nextNode()) {
         const el = n.parentElement
-        if (!el || el.closest('script, style, .fm-mark, .fm-lang') || !visible(el)) continue
+        if (!el || el.closest('script, style, .fm-mark, .fm-lang, [data-key-fingerprint]') || !visible(el)) continue
         found.push(n.nodeValue)
       }
       for (const el of document.body.querySelectorAll('[aria-label], [title], [placeholder]')) {
@@ -1195,6 +1200,160 @@ try {
   ok(deSave.lang === 'de' && typeof deCopy.html === 'string' && tags(deCopy.html) === shellTags && !/\sdir=/.test(tags(deCopy.html))
     && langKeys.length === 0,
   `a form copy saved from a German window carries no lang or dir change and no locale (window lang "${deSave.lang}"; saved ${tags(deCopy.html)}; shell ${shellTags}; language keys in the document ${JSON.stringify(langKeys)})`)
+
+  // ---- 12. the still in the file, paper, the receipt, and the trust line
+  {
+    const PAPER = 'Paper Picnic Quorum'
+    const FIRST = 'Which dish will you bring along'
+    const ANSWER = 'Quokka Answer Ninety-One'
+    const BAIT = '<img src=x onerror="window.__pwned=1"><script>window.__pwned=2</script>'
+    const ctx = await newContext()
+    // a build without these controls fails here in seconds, not at the default 30 s per step
+    ctx.setDefaultTimeout(5000)
+    const own = await openIn(ctx, SHELL, 'owner (paper)')
+    await own.waitForFunction(() => !!window.bento.doc.collect?.priv, null, { timeout: 5000 }).catch(() => {})
+    const opts = (...l) => l.map((label, i) => ({ id: `o${i}`, label }))
+    const paperDoc = {
+      format: 'bento/form', version: 1, docId: '00000000-0000-4000-8000-0000000fa9e5', title: PAPER, description: `Bring a plate ${BAIT}`,
+      pages: [{ id: 'p1', items: [
+        { id: 'k-ch', type: 'choice', label: FIRST, other: true, options: opts('Salad', 'Pie', 'Bread') },
+        { id: 'k-tx', type: 'text', label: 'Your name', required: true },
+        { id: 'k-mu', type: 'multi', label: 'Allergies', options: opts('Nuts', 'Gluten', 'Dairy', 'Eggs') },
+        { id: 'k-dd', type: 'dropdown', label: 'Arrive', options: opts('Early', 'Late') },
+        { id: 'k-nt', type: 'note', label: 'A short note between questions' },
+        { id: 'k-pa', type: 'paragraph', label: 'Anything else' },
+        { id: 'k-sc', type: 'scale', label: 'How hungry', min: 1, max: 5, minLabel: 'Barely', maxLabel: 'Starving' },
+        { id: 'k-rt', type: 'rating', label: 'Last year', max: 4 },
+      ] }, { id: 'p2', title: 'Afterwards', items: [
+        { id: 'k-mx', type: 'matrix', label: 'Rate', rows: opts('Food', 'Venue'), options: opts('Bad', 'Fine', 'Good') },
+        { id: 'k-rk', type: 'ranking', label: 'Order these', options: opts('Games', 'Music', 'Speeches') },
+        { id: 'k-dt', type: 'date', label: 'Best date' },
+        { id: 'k-tm', type: 'time', label: 'Best time' },
+        { id: 'k-nu', type: 'number', label: 'Guests' },
+        { id: 'k-yn', type: 'yesno', label: 'Again next year' },
+        { id: 'k-ok', type: 'consent', label: 'Photos may be taken' },
+      ] }],
+    }
+    const loadedPaper = await own.evaluate((d) => window.bento.loadDoc({ ...d, collect: { ...window.bento.doc.collect } }), paperDoc)
+    ok(loadedPaper === true, 'the paper form loads into a fresh owner file')
+    const ownKey = await own.evaluate(() => ({ ...window.bento.doc.collect }))
+
+    // the still a thumbnailer draws, read out of the bytes of each copy
+    const stillOf = (html) => own.evaluate((text) => {
+      const d = new DOMParser().parseFromString(text, 'text/html')
+      const p = d.querySelectorAll('div[data-bento-preview]')
+      return p.length !== 1 ? { n: p.length } : {
+        n: 1, text: p[0].textContent, scripts: p[0].querySelectorAll('script, img, style, link').length,
+        styled: p[0].querySelectorAll('[style]').length, bullets: p[0].querySelectorAll('li').length,
+      }
+    }, html)
+    const copyText = await own.evaluate(() => window.bento.serializeCopy())
+    const still = await stillOf(copyText)
+    ok(still.n === 1 && still.text.includes(PAPER) && still.text.includes(FIRST) && still.text.includes('Salad') && still.text.includes('Bring a plate')
+      && still.text.includes(BAIT) && still.scripts === 0 && still.styled > 3 && still.bullets >= 3,
+    `a saved form copy carries one still: the title, the description, the first question and its options as bullets, inline-styled, the author's markup as text and no script (${JSON.stringify({ ...still, text: still.text?.slice(0, 90) })})`)
+    const colStill = await stillOf(await own.evaluate(() => window.bento.serializeCollector()))
+    ok(colStill.n === 1 && colStill.text.includes(FIRST), 'so does a collector')
+
+    const pFile = join(tmp, 'paper-form.bento.html')
+    writeFileSync(pFile, copyText)
+    // an answer to bring home, so the owner file has response text to leak
+    const fillP = await openIn(ctx, pathToFileURL(pFile).href, 'paper form copy')
+    const fp = await fillP.waitForFunction(() => document.querySelector('[data-trust] [data-key-fingerprint]')?.dataset.keyFingerprint, null, { timeout: 5000 }).then((h) => h.jsonValue()).catch(() => '')
+    const trust = await fillP.locator('[data-trust]').innerText()
+    ok(/^[0-9a-f]{4}(-[0-9a-f]{4}){3}$/.test(fp) && trust.includes("only the form's owner can read them") && trust.includes(fp),
+      `the form copy says its answers are sealed to the owner, with the key's fingerprint (${JSON.stringify(trust)})`)
+
+    // print the blank form from the form copy's header, by keyboard alone
+    const stubPrint = (page) => page.evaluate(() => {
+      window.__prints = []
+      window.print = () => {
+        const s = document.querySelector('.fm-print')
+        const cs = (el) => (el ? getComputedStyle(el).display : 'none')
+        const items = s ? [...s.querySelectorAll('[data-pr-item]')] : []
+        window.__prints.push({
+          kind: s?.dataset.printSheet, transient: s?.hasAttribute('data-bento-transient'), shown: cs(s) !== 'none',
+          app: cs(document.getElementById('app')), text: s?.innerText ?? '',
+          items: items.map((q) => ({ id: q.dataset.prItem, circle: q.querySelectorAll('[data-mark="circle"]').length, box: q.querySelectorAll('[data-mark="box"]').length, lines: q.querySelectorAll('.fm-pr-line').length, write: q.querySelectorAll('[data-mark="write"]').length })),
+        })
+      }
+    })
+    await stubPrint(fillP)
+    await fillP.emulateMedia({ media: 'print' })
+    await fillP.locator('[data-print-blank]').focus()
+    await fillP.keyboard.press('Enter')
+    const blank = (await fillP.evaluate(() => window.__prints))[0] ?? {}
+    const by = Object.fromEntries((blank.items ?? []).map((q) => [q.id, q]))
+    const want = paperDoc.pages.flatMap((p) => p.items.map((i) => i.id))
+    ok(blank.kind === 'blank' && blank.transient && blank.shown && blank.app === 'none'
+      && JSON.stringify((blank.items ?? []).map((q) => q.id)) === JSON.stringify(want),
+    `Print blank form, under print media, shows the paper sheet alone with every question in order (${JSON.stringify({ kind: blank.kind, shown: blank.shown, app: blank.app, n: blank.items?.length })})`)
+    ok(by['k-ch']?.circle === 4 && by['k-mu']?.box === 4 && by['k-dd']?.circle === 2 && by['k-sc']?.circle === 5 && by['k-rt']?.circle === 4
+      && by['k-mx']?.circle === 6 && by['k-rk']?.box === 3 && by['k-yn']?.circle === 2 && by['k-ok']?.box === 1
+      && by['k-tx']?.lines === 1 && by['k-pa']?.lines >= 4 && by['k-dt']?.write === 1 && by['k-tm']?.write === 1 && by['k-nu']?.write === 1
+      && blank.text.includes('Starving') && blank.text.includes('Afterwards') && blank.text.includes('Speeches'),
+    `every option has an empty mark of its kind, and every written answer a line or a box (${JSON.stringify(blank.items)})`)
+    await fillP.evaluate(() => window.dispatchEvent(new Event('afterprint')))
+    ok(await fillP.evaluate(() => !document.querySelector('.fm-print') && !document.documentElement.classList.contains('fm-printing')),
+      'after printing the sheet is gone from the page')
+    await fillP.emulateMedia({ media: 'screen' })
+
+    // answer, submit, and print the receipt
+    await fillP.locator('[data-item="k-tx"] input').fill(ANSWER)
+    await fillP.locator('[data-item="k-ch"] label', { hasText: 'Pie' }).click()
+    await fillP.locator('[data-fill] button', { hasText: /^Next$/ }).click()
+    await fillP.locator('[data-fill] button[type="submit"]').click()
+    await fillP.waitForSelector('[data-response-code]', { state: 'attached', timeout: 5000 }).catch(() => {})
+    const code = await fillP.evaluate(() => document.querySelector('[data-response-code]')?.value ?? '')
+    await fillP.emulateMedia({ media: 'print' })
+    await fillP.locator('[data-print-receipt]').click()
+    const receipt = (await fillP.evaluate(() => window.__prints))[1] ?? {}
+    ok(receipt.kind === 'receipt' && receipt.shown && receipt.app === 'none' && receipt.text.includes(ANSWER) && receipt.text.includes('Pie') && receipt.text.includes('Your name')
+      && !receipt.text.includes(code.slice(-24)) && !receipt.text.includes('Allergies'),
+    `after Submit, Print my answers prints the questions answered and the answers given, not the response code (${JSON.stringify(receipt.text?.slice(0, 160))})`)
+    await fillP.evaluate(() => window.dispatchEvent(new Event('afterprint')))
+    ok(await fillP.locator('.fm-print').count() === 0, 'and the receipt is gone after printing')
+    await fillP.emulateMedia({ media: 'screen' })
+
+    // the owner file: import the answer, then its still holds no answer and no key
+    const got = await own.evaluate((c) => window.bento.importResponses([c]), code)
+    const ownStill = await stillOf(await own.evaluate(() => window.bento.serialize()))
+    ok(got.added === 1 && ownStill.n === 1 && ownStill.text.includes(PAPER) && /14 questions/.test(ownStill.text)
+      && !ownStill.text.includes(ANSWER) && !ownStill.text.includes(FIRST) && !ownStill.text.includes('Bring a plate') && !ownStill.text.includes(ownKey.priv),
+    `the owner file's still is its title and question count only: no answer, no question, no key (${JSON.stringify(ownStill.text)})`)
+
+    // the owner's side of the trust line, in Results, and the menu's paper form
+    await own.locator('[data-tab="results"]').click()
+    const ownerFp = await own.waitForFunction(() => document.querySelector('[data-owner-fingerprint]')?.dataset.keyFingerprint, null, { timeout: 5000 }).then((h) => h.jsonValue()).catch(() => '')
+    ok(ownerFp === fp && (await own.locator('[data-owner-fingerprint]').innerText()).includes(fp),
+      `the owner's Results shows the same key fingerprint the form copy showed (${ownerFp} / ${fp})`)
+    await stubPrint(own)
+    await own.click('.fm-right .bkm-trigger')
+    await own.locator('.bkm-item', { hasText: 'Print blank form…' }).first().click()
+    const fromMenu = (await own.evaluate(() => window.__prints))[0] ?? {}
+    ok(fromMenu.kind === 'blank' && fromMenu.items?.length === want.length, `the owner's menu prints the same blank form (${fromMenu.items?.length} items)`)
+    await own.evaluate(() => window.dispatchEvent(new Event('afterprint')))
+
+    // the collector says the same, and a phone has room for it all
+    const colFile2 = join(tmp, 'paper-collector.bento.html')
+    writeFileSync(colFile2, await own.evaluate(() => window.bento.serializeCollector()))
+    const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+    contexts.push(phone)
+    await phone.route(/^https?:/, (r) => r.abort())
+    const col = await openIn(phone, pathToFileURL(colFile2).href, 'paper collector (phone)')
+    const colFp = await col.waitForFunction(() => document.querySelector('[data-trust] [data-key-fingerprint]')?.dataset.keyFingerprint, null, { timeout: 5000 }).then((h) => h.jsonValue()).catch(() => '')
+    ok(colFp === fp, `the collector shows the same fingerprint (${colFp})`)
+    const mob = await openIn(phone, pathToFileURL(pFile).href, 'paper form copy (phone)')
+    await mob.waitForFunction(() => document.querySelector('[data-trust] [data-key-fingerprint]')?.dataset.keyFingerprint, null, { timeout: 5000 }).catch(() => {})
+    const fit = await mob.evaluate(() => {
+      const b = document.querySelector('[data-print-blank]').getBoundingClientRect()
+      const tl = document.querySelector('[data-trust]').getBoundingClientRect()
+      return { overflow: document.documentElement.scrollWidth - innerWidth, btn: [Math.round(b.left), Math.round(b.right), Math.round(b.height)], trust: [Math.round(tl.left), Math.round(tl.right)] }
+    })
+    ok(fit.overflow <= 0 && fit.btn[0] >= 0 && fit.btn[1] <= 390 && fit.btn[2] >= 44 && fit.trust[0] >= 0 && fit.trust[1] <= 390,
+      `at 390x844 the print button and the trust line fit without a sideways scroll (${JSON.stringify(fit)})`)
+    ok(await fillP.evaluate(() => window.__pwned === undefined) && await own.evaluate(() => window.__pwned === undefined), 'no author markup ran anywhere')
+  }
 
   // ---- and through all of it
   ok(errors.length === 0, `no page or console error in any window (${JSON.stringify(errors)})`)

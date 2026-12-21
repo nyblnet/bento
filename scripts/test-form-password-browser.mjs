@@ -197,6 +197,8 @@ try {
   const leaks = (html) => CLEAR.filter((s) => html.includes(s))
   ok(leaks(sealed.html).length === 0 && !sealed.name.includes('Quince'),
     `no answer, no private key, no title and no password is anywhere in the saved bytes or the file name (${JSON.stringify(leaks(sealed.html).map((s) => s.slice(0, 12)))}, ${sealed.name})`)
+  ok(!sealed.html.includes('data-bento-preview'),
+    'the protected owner file carries no thumbnail preview at all (the kernel veto, repeated in form/src/preview.ts)')
 
   // ---- 5. the form copy is never encrypted; the duplicate is
   const copy = await downloadOf(owner, () => menuItem(owner, 'Save form for respondents…'))
@@ -287,6 +289,12 @@ try {
   ok(openDoc?.format === 'bento/form' && openDoc.title === TITLE + ' Three' && Object.keys(openDoc.responses ?? {}).length === 2
     && open.html.includes(NAME) && openDoc.collect?.priv === priv,
   'the next save is a plain bento/form document again, answers and key included')
+  const still = await g.evaluate((html) => {
+    const p = new DOMParser().parseFromString(html, 'text/html').querySelector('div[data-bento-preview]')
+    return p ? p.textContent : null
+  }, open.html)
+  ok(typeof still === 'string' && still.includes(TITLE + ' Three') && /\d+ questions?/.test(still) && !still.includes(NAME) && !still.includes(NAME2) && !still.includes(priv),
+    `once plain again the owner file has a preview again: its title and question count, and no answer or key (${JSON.stringify(still)})`)
 
   // ---- 8. and through all of it
   ok(errors.length === 0, `no page or console error in any window (${JSON.stringify(errors)})`)

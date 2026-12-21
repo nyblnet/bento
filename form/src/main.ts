@@ -24,6 +24,7 @@ import {
   capturePristine, readEmbeddedDoc, parseEnvelope, saveFile, serializeAuto, serializeFile,
   adoptFileHandle, readDiskVersion, reconnectHandle, openedFileName, suggestedFileName, pickerIdFor,
   FileChangedOnDiskError, writeUpdatedFileAs, hasFileHandle, isBodySealed, downloadFile, setEncryptionPassword,
+  registerPreview,
 } from '../../kernel/src/save.ts'
 import { SaveQueue } from '../../kernel/src/savequeue.ts'
 import { startTheme, setTheme, themeChoice, THEME_CHOICES, type ThemeChoice } from '../../kernel/src/theme.ts'
@@ -53,6 +54,8 @@ import { mountFill } from './fill.ts'
 import { mountBuilder } from './builder.ts'
 import { mountResults } from './resultsview.ts'
 import { passwordGate, passwordFeature } from './password.ts'
+import { buildFormPreview } from './preview.ts'
+import { blankSheet, printSheet } from './print.ts'
 
 // Baked from package.json by the build (vite `define`). Read here rather than
 // from the kernel's update module, which this slice deliberately leaves out.
@@ -69,6 +72,9 @@ configureApp({
 // The pristine capture comes BEFORE any DOM change: saves re-serialise the
 // captured clone, so nothing the app draws afterwards reaches a saved file.
 capturePristine()
+// Every save writes a still of the form for thumbnailers (preview.ts); the
+// kernel writes none into a password-protected file.
+registerPreview((d) => buildFormPreview(d as unknown as FormDoc))
 // The theme AFTER it, for exactly that reason: a reader's preference must not
 // travel inside a file they save.
 startTheme()
@@ -124,6 +130,7 @@ const ICON = {
   save: (): SVGElement => icon(['M4 4h9l3 3v9H4z', 'M7 4v4h5V4', 'M7 16v-5h6v5']),
   out: (): SVGElement => icon(['M10 3v9', 'M6 8.5l4 4 4-4', 'M4 16h12']),
   more: (): SVGElement => icon([], [4, 10, 16]),
+  print: (): SVGElement => icon(['M6 7V3h8v4', 'M6 14H4V8h12v6h-2', 'M6 11h8v6H6z']),
 }
 
 /** The suite's mark and this app's wordmark. */
@@ -299,7 +306,10 @@ function bootFill(doc: FormDoc, frozen?: 'version'): void {
   // The people answering are the ones most likely to need another language,
   // and they have no menu: the choice sits in the header, as a plain select.
   const lang = h('select', 'fm-lang')
-  head.append(brand(), lang)
+  const printBtn = barButton('', ICON.print(), '', 'fm-print-btn')
+  printBtn.dataset.printBlank = ''
+  printBtn.addEventListener('click', () => printSheet(blankSheet(doc)))
+  head.append(brand(), lang, printBtn)
   const notices = h('div', 'fm-notices')
   const main = h('main', 'fm-fillmain')
   page.append(head, notices, main)
@@ -320,6 +330,7 @@ function bootFill(doc: FormDoc, frozen?: 'version'): void {
    *  again whenever the language changes. */
   const paint = (): void => {
     paintLanguages(lang)
+    relabel(printBtn, t('Print blank form…'))
     notices.replaceChildren()
     if (frozen) notice(notices, t('This form was made with a newer version of bento/form. Some questions may not appear here; ask its sender which version to use.'))
     // Fill mode keeps its answers across the remount by its own draft seam:
@@ -1212,6 +1223,7 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
       hint: t('One device, many people: it cannot read what it collects'), off: locked && !store.doc.collect?.pub,
     })
     menu.item(t('Duplicate as new form…'), () => { void duplicate() }, { hint: t('The same questions, a new identity, no answers') })
+    menu.item(t('Print blank form…'), () => printSheet(blankSheet(store.doc)), { hint: t('Every question, to answer on paper') })
     menu.separator()
     password.menuItems(menu)
     menu.separator()
