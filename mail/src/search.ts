@@ -238,3 +238,17 @@ export function bodyText(text: string, html: string): string {
   return out.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
     .replace(/\s+/g, ' ').slice(0, BODY_CAP).toLowerCase();
 }
+
+const NARROWING = new Set<Op>(['text', 'from', 'to', 'subject']);
+
+/**
+ * Can every match of `next` only be a match of `prev`? True when both are
+ * plain positive substring terms and every term of `prev` has a term of the
+ * same kind in `next` that contains it ("kiwi" → "kiwi3", "ana" → "ana board").
+ * Then a search as you type only has to look again at what `prev` found.
+ */
+export function narrows(prev: Query, next: Query): boolean {
+  for (const t of prev.terms) if (t.neg || !NARROWING.has(t.op)) return false;
+  for (const t of next.terms) if (t.neg || !NARROWING.has(t.op)) return false;
+  return prev.terms.every((a) => next.terms.some((b) => b.op === a.op && b.value.includes(a.value)));
+}

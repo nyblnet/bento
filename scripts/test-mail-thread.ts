@@ -12,6 +12,10 @@
 //      reappears inside a thread and junk cannot join one by quoting its id.
 //   2. mail/src/search.ts: WHAT A QUERY MATCHES. Every operator, negation,
 //      phrases, day edges in a stated zone, and the body index.
+//   3. THE SHORTCUTS THAT KEEP IT FAST must give what the slow way gives: an
+//      archive patches the conversations (moveInThreads) only when a rebuild
+//      would make exactly the same ones, and search as you type narrows the
+//      last results (narrows) only when no new match can be outside them.
 //
 // The messages are real sources built by buildMessage and summarized by
 // summarize, so the rows run on what the app would store.
@@ -19,8 +23,8 @@
 import assert from 'node:assert';
 import { buildMessage, summarize } from '../mail/src/mime.ts';
 import type { Folder, Label, StoredMessage } from '../mail/src/model.ts';
-import { buildThreads, threadsIn, threadsLabelled, threadUnread, threadStarred } from '../mail/src/thread.ts';
-import { parseQuery, matches, dayStart, bodyText, type MatchContext } from '../mail/src/search.ts';
+import { buildThreads, threadsIn, threadsLabelled, threadUnread, threadStarred, moveInThreads, type ThreadIndex } from '../mail/src/thread.ts';
+import { parseQuery, matches, dayStart, bodyText, narrows, type MatchContext } from '../mail/src/search.ts';
 import { starterMail } from '../mail/src/mailstarter.ts';
 
 let checks = 0, failures = 0;
@@ -275,6 +279,105 @@ H('the body index');
   eq(bodyText('  Plain TEXT  ', '<p>ignored</p>'), '  plain text  ', 'bodyText prefers the plain part, lowercased');
   eq(bodyText('', '<style>p{color:red}</style><p>Hello&nbsp;<b>World</b> &amp; all</p><script>x()</script>'), ' hello world & all ', 'HTML is read as text: tags, style and script content gone');
   ok(bodyText('', '<'.repeat(200_000)).length <= 40_000 && bodyText('x'.repeat(100_000), '').length === 40_000, 'body text is capped, and hostile markup costs one pass');
+}
+
+// ──────────────────────────────── moving without rebuilding (mailview speed)
+
+// What a reader sees of an index: each thread's id, and its messages with
+// the folder each is in, in order.
+const shape = (ix: ThreadIndex) => ix.threads.map((t) => [t.id, t.items.map((x) => `${x.msg.id}@${x.folder.id}`).join(' '), t.latest]);
+/** Move `moving` into `dest` as mailview does, then patch `ix`; returns what moveInThreads said. */
+function moveAndPatch(ix: ThreadIndex, folders: Folder[], dest: Folder, moving: string[]): boolean {
+  const set = new Set(moving);
+  for (const f of folders) {
+    if (f === dest) continue;
+    const keep: StoredMessage[] = [];
+    for (const m of f.messages) (set.has(m.id) ? dest.messages : keep).push(m);
+    f.messages = keep;
+  }
+  return moveInThreads(ix, dest, set);
+}
+function moveWorld() {
+  const a = msg({ id: 'a', mid: 'a@x', at: T0 });
+  const b = msg({ id: 'b', mid: 'b@x', irt: 'a@x', refs: ['a@x'], at: T0 + HOUR });
+  const c = msg({ id: 'c', mid: 'c@x', at: T0 + 2 * HOUR });
+  const s1 = msg({ id: 's1', mid: 's1@x', irt: 'b@x', refs: ['a@x', 'b@x'], at: T0 + 3 * HOUR });
+  const old = msg({ id: 'old', mid: 'old@x', irt: 'c@x', refs: ['c@x'], at: T0 - HOUR });
+  const inbox = folder('in', 'inbox', [a, b, c]), sent = folder('sent', 'sent', [s1]);
+  const archive = folder('arch', 'archive', []), trash = folder('tr', 'trash', [old]);
+  const folders = [inbox, sent, archive, trash];
+  return { folders, inbox, sent, archive, trash, ix: buildThreads(folders) };
+}
+
+H('an archive patches the conversations instead of rebuilding them');
+{
+  const w = moveWorld();
+  const before = w.ix.threads;
+  ok(moveAndPatch(w.ix, w.folders, w.archive, ['a', 'b']), 'moving messages between ordinary folders is patched');
+  eq(shape(w.ix), shape(buildThreads(w.folders)), 'and the patched index is exactly what a rebuild makes');
+  ok(w.ix.threads === before, 'the same index, updated in place');
+}
+
+H('into Trash: whole conversations, no merge; otherwise rebuild');
+{
+  const w = moveWorld();
+  ok(moveAndPatch(w.ix, w.folders, w.trash, ['a', 'b', 's1']), 'a whole conversation into Trash is patched');
+  eq(shape(w.ix), shape(buildThreads(w.folders)), 'and equals a rebuild');
+  const w2 = moveWorld();
+  const snap = shape(w2.ix);
+  ok(!moveAndPatch(w2.ix, w2.folders, w2.trash, ['a']), 'part of a conversation into Trash is not (it splits there)');
+  eq(shape(w2.ix), snap, 'and the index is left untouched for the rebuild');
+  const w3 = moveWorld();
+  ok(!moveAndPatch(w3.ix, w3.folders, w3.trash, ['c']), 'a conversation that would join one already in Trash is not (old@x names c@x)');
+  const w4 = moveWorld();
+  moveAndPatch(w4.ix, w4.folders, w4.trash, ['a', 'b', 's1']);
+  w4.ix = buildThreads(w4.folders);
+  ok(!moveAndPatch(w4.ix, w4.folders, w4.inbox, ['a', 'b', 's1']), 'out of Trash is never patched: the message may join a conversation');
+  const w5 = moveWorld();
+  ok(!moveAndPatch(w5.ix, w5.folders, w5.archive, ['nope']), 'an id the index does not know is not patched');
+}
+
+H('a tie in time is never patched: a rebuild orders ties by where the mail is filed');
+{
+  // Dates have one-second resolution: a reply and its original in the same
+  // second, or two conversations ending in the same second, are ordinary.
+  // buildThreads breaks such ties by file order, which a move changes.
+  const q = msg({ id: 'q', mid: 'q@x', at: T0 });
+  const p = msg({ id: 'p', mid: 'p@x', irt: 'q@x', refs: ['q@x'], at: T0 });
+  const inbox = folder('in', 'inbox', [q]), archive = folder('arch', 'archive', [p]);
+  const folders = [inbox, archive];
+  const ix = buildThreads(folders);
+  const patched = moveAndPatch(ix, folders, archive, ['q']);
+  ok(!patched || JSON.stringify(shape(ix)) === JSON.stringify(shape(buildThreads(folders))),
+    'two messages of one conversation in the same second: patched only if a rebuild agrees (thread id and order)');
+
+  const a = msg({ id: 'ta', mid: 'ta@x', at: T0 + HOUR });
+  const b = msg({ id: 'tb', mid: 'tb@x', at: T0 + HOUR });
+  const in2 = folder('in', 'inbox', [a, b]), ar2 = folder('arch', 'archive', []);
+  const f2 = [in2, ar2];
+  const ix2 = buildThreads(f2);
+  const patched2 = moveAndPatch(ix2, f2, ar2, ['ta']);
+  ok(!patched2 || JSON.stringify(shape(ix2)) === JSON.stringify(shape(buildThreads(f2))),
+    'two conversations ending in the same second: patched only if a rebuild orders them the same');
+
+  const c = msg({ id: 'tc', mid: 'tc@x', at: T0 + 2 * HOUR });
+  const d = msg({ id: 'td', mid: 'td@x', at: T0 + 3 * HOUR });
+  const in3 = folder('in', 'inbox', [c, d]), ar3 = folder('arch', 'archive', []);
+  const ix3 = buildThreads([in3, ar3]);
+  ok(moveAndPatch(ix3, [in3, ar3], ar3, ['tc']), 'without a tie the same move is still patched');
+}
+
+H('typing on narrows the last search');
+{
+  const q = (s: string) => parseQuery(s);
+  ok(narrows(q('kiwi'), q('kiwi3')), '"kiwi" → "kiwi3": only what kiwi found can match');
+  ok(narrows(q('ana'), q('ana board')) && narrows(q('from:ana'), q('from:anabel subject:x')), 'an added term, and a longer operator value');
+  ok(!narrows(q('ana board'), q('ana')), 'a shorter query widens');
+  ok(!narrows(q('kiwi'), q('kiwi -x')) && !narrows(q('is:u'), q('is:unread')) && !narrows(q('has:attachment'), q('has:attachment x')),
+    'a negation, is: and has: are not substring tests: searched again in full');
+  ok(narrows(q('has:a'), q('has:att')), 'an unfinished operator is text, and narrows as text');
+  ok(!narrows(q('ana'), q('ana in:anywhere')) && !narrows(q('before:2026-1'), q('before:2026-12-01')), 'in: widens to Trash and Spam, and dates are not substrings');
+  ok(!narrows(q('from:ana'), q('to:ana')), 'the same word under another operator is another search');
 }
 
 // ─────────────────────────────────────────────────────── the starter mail

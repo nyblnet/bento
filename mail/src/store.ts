@@ -9,6 +9,11 @@
 // values) costs the size of the index rather than the size of the mail. A
 // JSON round trip would copy every message on every edit.
 //
+// A message's summary (`sum`) is shared too: it is derived from `raw` and is
+// REPLACED with a new object when the source changes, never edited in place
+// (search.ts caches by its identity for the same reason). Sharing it halves
+// the objects an edit copies on a large mailbox.
+//
 // Pure: no DOM, so the rig can run it under node.
 
 import type { MailDoc } from './model.ts';
@@ -23,14 +28,23 @@ interface Snap { doc: MailDoc; label: string }
 
 const LIMIT = 100;
 
-/** A structural copy: containers are new, strings are shared. */
+/** A structural copy: containers are new, strings (and summaries) are shared.
+ *  Written for speed: it runs on every edit, over every message. Primitives
+ *  are copied without a call, arrays by index. */
 function clone<T>(v: T): T {
-  if (Array.isArray(v)) return v.map(clone) as unknown as T;
-  if (v && typeof v === 'object') {
+  if (Array.isArray(v)) {
+    const n = v.length;
+    const out = new Array(n);
+    for (let i = 0; i < n; i++) { const x = v[i]; out[i] = x === null || typeof x !== 'object' ? x : clone(x); }
+    return out as unknown as T;
+  }
+  if (v !== null && typeof v === 'object') {
+    const src = v as Record<string, unknown>;
     const out: Record<string, unknown> = {};
-    for (const k of Object.keys(v)) {
-      if (k === '__proto__') continue;
-      out[k] = clone((v as Record<string, unknown>)[k]);
+    for (const k in src) {
+      if (!Object.hasOwn(src, k) || k === '__proto__') continue;
+      const x = src[k];
+      out[k] = x === null || typeof x !== 'object' ? x : k === 'sum' && typeof src.raw === 'string' ? x : clone(x);
     }
     return out as T;
   }
