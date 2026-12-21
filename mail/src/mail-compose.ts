@@ -10,6 +10,8 @@
 // with Send. Send is shown only then; otherwise the composer says why, in
 // plain words, rather than showing a button that would not do what it says.
 // What Send hands on has been through outgoing(), as a .eml download has.
+// Send later (sendlater.ts) is the same Send with a time, offered only when
+// the account's server can hold mail.
 //
 // The address a message is written from is the viewer's (localStorage), not
 // the file's: the same mailbox file can be opened by someone else.
@@ -23,6 +25,7 @@ import { buildMessage, parseMessage, summarize, parseAddressList, binaryToBytes,
 import { sanitizeHtml } from './sanitize.ts';
 import { openDialog, confirmDialog, textButton, icon, mem, download, safeName, fullDate, byteSize, exportOut, decoded } from './mail-ui.ts';
 import { route, routeNote, onRouteChange, hold, setActiveSend } from './send.ts';
+import { laterButton, openSendLater, setActiveLater } from './sendlater.ts';
 
 const FROM_KEY = 'bento-mail-from';
 
@@ -286,19 +289,30 @@ export function openComposer(ctx: AppContext, init: Draft): void {
   const sendBtn = textButton(t('Send'), () => send(), 'mv-primary m-send-btn');
   sendBtn.title = t('Send (⌘↵)');
   let canSend = false;
+  let laterMax = 0;
+  const laterBtn = laterButton(() => sendLater());
+  function sendLater() {
+    const r = route(from.addr);
+    if (!r.ok || r.delayMax <= 0) { refresh(); return; }
+    openSendLater({ tz: ctx.viewerTz(), maxSeconds: r.delayMax, account: r.account, send: (at) => send(at) });
+  }
   function refresh() {
     const r = route(from.addr);
     noteText.textContent = routeNote(r, from.addr);
     note.dataset.route = r.ok ? 'send' : r.why;
     canSend = r.ok;
+    laterMax = r.ok ? r.delayMax : 0;
     const foot = dlg?.box.querySelector('.mv-dialog-foot');
     if (!foot) return;
+    // Send later only where the server can hold the message (sendlater.ts)
+    if (laterMax > 0 && !laterBtn.isConnected) foot.insertBefore(laterBtn, sendBtn.parentNode === foot ? sendBtn : null);
+    else if (laterMax <= 0 && laterBtn.isConnected) { if (document.activeElement === laterBtn) to.focus(); laterBtn.remove(); }
     const keep = foot.querySelector<HTMLElement>('.m-save-draft');
     keep?.classList.toggle('mv-primary', !r.ok);
     if (r.ok && !sendBtn.isConnected) foot.append(sendBtn);
     else if (!r.ok && sendBtn.isConnected) { if (document.activeElement === sendBtn) keep?.focus(); sendBtn.remove(); }
   }
-  function send() {
+  function send(at?: number) {
     const r = route(from.addr);
     if (!r.ok) { refresh(); return; }
     const toList = parseAddressList(to.value), ccList = parseAddressList(cc.value);
@@ -318,13 +332,14 @@ export function openComposer(ctx: AppContext, init: Draft): void {
       raw: out.raw, accountId: r.accountId, identityId: r.identityId, draftId: init.draftId,
       reopen: () => openComposer(ctx, again),
       toDrafts: (label) => toDrafts(out.raw, label),
+      ...(at !== undefined ? { sendAt: at } : {}),
     });
   }
   const offRoute = onRouteChange(() => refresh());
 
   const dlg = openDialog({
     title: init.title ?? t('New message'), cls: 'mv-compose', body, cancel: t('Discard'),
-    onClose: () => { offRoute(); setActiveSend(null); },
+    onClose: () => { offRoute(); setActiveSend(null); setActiveLater(null); },
     mayDismiss: () => {
       if (!dirty()) return true;
       confirmDialog(t('Discard this message?'), t('What you have written will be lost.'), t('Discard'), () => dlg.close(), true);
@@ -346,8 +361,14 @@ export function openComposer(ctx: AppContext, init: Draft): void {
   dlg.box.querySelector('.mv-dialog-foot .mv-primary')?.classList.add('m-save-draft');
   refresh();
   setActiveSend(() => send());
+  setActiveLater(() => { if (laterMax > 0) sendLater(); });
   // ⌘Enter sends when it can; otherwise it does the nearest honest thing.
   dlg.box.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === 'Enter') {
+      e.preventDefault();
+      if (laterMax > 0) sendLater();
+      return;
+    }
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
       e.preventDefault();
       if (canSend) send(); else { saveDraft(); dlg.close(); }

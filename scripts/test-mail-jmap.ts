@@ -503,6 +503,27 @@ try {
       'method', 'delayedSendTooFar', 'further ahead than the server holds mail is refused');
     await c2.send({ raw: outgoing(6), identityId: 'I1', draftsId: 'mb-drafts', sentId: 'mb-sent', sendAt: Date.now() - 1000 });
     eq(later.store.submissions[1].undoStatus, 'final', 'a time already past sends now');
+
+    // What the server holds, and taking one back (RFC 8621 §7.3, §7.5).
+    const at2 = at + 300000;
+    await c2.send({ raw: outgoing(7), identityId: 'I1', draftsId: 'mb-drafts', sentId: 'mb-sent', sendAt: at2 });
+    const held = await c2.scheduled();
+    const q = JSON.parse(later.requests.filter((r: { kind: string }) => r.kind === 'api').at(-1).body) as { using: string[]; methodCalls: Array<[string, Record<string, unknown>, string]> };
+    eq(q.methodCalls.map((c) => c[0]), ['EmailSubmission/query', 'EmailSubmission/get', 'Email/get'], 'scheduled(): query, get and the emails in ONE request');
+    eq(q.methodCalls[0][1].filter, { undoStatus: 'pending' }, 'asking only for what is still pending');
+    ok(q.using.includes('urn:ietf:params:jmap:submission'), 'with the submission capability');
+    eq(held.map((h) => [h.id, h.sendAt]), [[r2.submissionId, at], [later.store.submissions[2].id, at2]], 'the two held messages, soonest first, with their send times (not the one already sent)');
+    ok(held[0].subject.length > 0 && held[0].to.length > 0, `each with its subject and recipients (${JSON.stringify(held[0])})`);
+    await c2.cancelScheduled({ submissionId: r2.submissionId, draftsId: 'mb-drafts', sentId: 'mb-sent' });
+    const cq = JSON.parse(later.requests.filter((r: { kind: string }) => r.kind === 'api').at(-1).body) as { methodCalls: Array<[string, Record<string, unknown>, string]> };
+    eq(cq.methodCalls[0][1].update, { [r2.submissionId]: { undoStatus: 'canceled' } }, 'cancelScheduled(): EmailSubmission/set update undoStatus canceled');
+    eq([later.store.submissions[0].undoStatus, [...later.store.emails.get(r2.emailId).mailboxIds], later.store.emails.get(r2.emailId).keywords.has('$draft')],
+      ['canceled', [later.store.mailboxId('drafts')], true], 'the submission is canceled and the message is back in Drafts as a draft');
+    eq((await c2.scheduled()).map((h) => h.id), [later.store.submissions[2].id], 'and it is no longer held');
+    await rejects(c2.cancelScheduled({ submissionId: later.store.submissions[1].id, draftsId: 'mb-drafts', sentId: 'mb-sent' }),
+      'method', 'cannotUnsend', 'one the server has already sent cannot be cancelled');
+    ok(later.store.emails.get(later.store.submissions[1].emailId).mailboxIds.has(later.store.mailboxId('sent')), 'and it stays in Sent');
+    eq(await client.scheduled().then((l) => l.length), 0, 'a server that cannot hold mail holds nothing');
   }
 
   // ───────────────────────────────────────────────────── token and errors

@@ -40,6 +40,7 @@ import { openComposer, myAddress, replyDraft, forwardDraft, editDraft, mailtoDra
 import { readMailFiles } from './mail-import.ts';
 import { buildMbox, exportedFolders } from './mail-export.ts';
 import type { Command } from './commands.ts';
+import { sideLists, onSideLists, setSideListOpener } from './sidelists.ts';
 
 export { registerMessageCard } from './mail-reader.ts';
 export type { MessageCard } from './mail-reader.ts';
@@ -49,7 +50,8 @@ const ROLE_ICON: Record<FolderRole, string> = { inbox: 'inbox', drafts: 'drafts'
 const WINDOW = 200;
 const PARSE_CACHE = 24;
 
-type Selection = { kind: 'folder' | 'label'; id: string };
+/** 'list': a sidebar list that is not a folder (sidelists.ts) */
+type Selection = { kind: 'folder' | 'label' | 'list'; id: string };
 type Pane = 'folders' | 'list' | 'reader';
 
 export function mountMailView(root: HTMLElement, ctx: AppContext): View {
@@ -275,6 +277,12 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       if (f.role) b.dataset.role = f.role;
       folders.append(b);
     }
+    for (const l of sideLists()) {
+      if (!l.shown()) continue;
+      const b = item(icon(l.icon), l.name(), l.count(), !query && sel.kind === 'list' && sel.id === l.id, () => select({ kind: 'list', id: l.id }), false);
+      b.dataset.list = l.id;
+      folders.append(b);
+    }
 
     const labelsHead = el('div', 'mv-side-head');
     labelsHead.append(el('span', '', t('Labels')), iconButton('plus', t('New label'), () => labelDialog(null)));
@@ -368,6 +376,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       const labels = store.doc.labels;
       rows = index.threads.filter((th) => th.items.some((it) => matches(q, it.msg, { folder: it.folder, labels, tz, body: bodyOf })));
     } else if (sel.kind === 'label') rows = threadsLabelled(index, sel.id);
+    else if (sel.kind === 'list') rows = [];
     else rows = threadsIn(index, sel.id);
     rowAt = new Map();
     rows.forEach((th, i) => rowAt.set(th.id, i));
@@ -472,6 +481,16 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   /** Redraw the list. `keep` holds the scroll position and the window size. */
   function renderList(keep = false) {
     computeRows();
+    const side = !query && sel.kind === 'list' ? sideLists().find((l) => l.id === sel.id) : undefined;
+    if (side) {
+      listTitle.textContent = side.name();
+      listCount.textContent = side.countText();
+      const top = keep ? rowsBox.scrollTop : 0;
+      rowsBox.replaceChildren();
+      side.render(rowsBox);
+      rowsBox.scrollTop = top;
+      return;
+    }
     const top = keep ? rowsBox.scrollTop : 0;
     if (!keep) limit = WINDOW;
     const f = currentFolder();
@@ -915,6 +934,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     index = buildThreads(store.doc.folders);
     if (sel.kind === 'folder' && !folderById(sel.id)) sel = { kind: 'folder', id: store.doc.folders.find((f) => f.role === 'inbox')?.id ?? store.doc.folders[0]?.id ?? '' };
     if (sel.kind === 'label' && !store.doc.labels.some((l) => l.id === sel.id)) sel = { kind: 'folder', id: store.doc.folders.find((f) => f.role === 'inbox')?.id ?? store.doc.folders[0]?.id ?? '' };
+    if (sel.kind === 'list' && !sideLists().some((l) => l.id === sel.id && l.shown())) sel = { kind: 'folder', id: store.doc.folders.find((f) => f.role === 'inbox')?.id ?? store.doc.folders[0]?.id ?? '' };
     if (openMsg && !index.of.has(openMsg)) openMsg = '';
     if (cursorMsg && !index.of.has(cursorMsg)) cursorMsg = '';
     if (!openMsg && view.dataset.pane === 'reader') setPane('list');
@@ -932,6 +952,13 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
 
   buildToolbar();
   refresh();
+  // sidebar lists that are not folders (sidelists.ts) repaint when they change
+  onSideLists(() => {
+    if (sel.kind === 'list' && !sideLists().some((l) => l.id === sel.id && l.shown())) { refresh(); return; }
+    renderSide();
+    if (sel.kind === 'list' && !query) renderList(true);
+  });
+  setSideListOpener((id) => { if (sideLists().some((l) => l.id === id && l.shown())) { ctx.show('mail'); select({ kind: 'list', id }); } });
 
   // Keys are commands (commands.ts): the keyboard, the shortcut sheet and the
   // tooltips all read this list.
