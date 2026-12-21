@@ -34,6 +34,9 @@ const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const SHELL = fileURLToPath(new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url))
 const BLOCK = /<script type="application\/bento\+json" id="bento-doc">[\s\S]*?<\/script>/
 
+/** Thrown to end the run after a FAIL row that leaves nothing else to test. */
+class Stop extends Error {}
+
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
 
@@ -239,7 +242,11 @@ try {
 
   // ---- the dialog: Print → Page setup… → landscape, rows 1:1, a footer
   await openPrint()
-  await page.waitForSelector('.dx-print-card .dx-print-setup')
+  // A FAIL row, not a crash, when the button is missing: this is the row an
+  // older build fails, and it must say so rather than time out.
+  const hasSetup = await page.waitForSelector('.dx-print-card .dx-print-setup', { timeout: 3000 }).then(() => true, () => false)
+  ok(hasSetup, 'the Print dialog offers Page setup…')
+  if (!hasSetup) throw new Stop()
   await page.click('.dx-print-card .dx-print-setup')
   await page.waitForSelector('.dx-pgs-card')
   ok(await page.locator('.dx-pgs-card [data-pgs="printArea"]').count() === 1, 'Page setup opens from the Print dialog, with a print area for a spreadsheet')
@@ -331,6 +338,8 @@ try {
   const docFetched = fetched.filter((u) => u !== 'https://bento.page/releases/dash/manifest.json')
   ok(docFetched.length === 0, `nothing the document holds reached the network (${docFetched.join(', ')})`)
   await ctx.close()
+} catch (e) {
+  if (!(e instanceof Stop)) throw e
 } finally {
   await browser.close()
   rmSync(dir, { recursive: true, force: true })
