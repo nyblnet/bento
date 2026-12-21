@@ -427,12 +427,15 @@ The version that came out of watching somebody use 0.2.0.
   TEXTBEFORE and TEXTAFTER split text with every option Excel has; HSTACK,
   VSTACK, TAKE, DROP, CHOOSECOLS, CHOOSEROWS, WRAPROWS, WRAPCOLS, TOCOL,
   TOROW and EXPAND reshape arrays and spill the result, padding with #N/A
-  as Excel does. An empty argument means the default, so `=SEQUENCE(3,,5)`
-  and `=SUM(1,)` are accepted — they were refused as "cannot go there" — and
-  `=IF(TRUE,)` is 0. `=IF(TRUE, A9)` over a blank A9 is blank, not TRUE.
-  Exported workbooks write these with the `_xlfn.` prefix Excel needs (it
-  opened them as #NAME?), and an Excel workbook using XLOOKUP, FILTER, LET
-  and the rest now imports those formulas live instead of as frozen numbers.
+  as Excel does. An empty argument to these and to SEQUENCE, SORT, UNIQUE
+  and IF means the default, as in Excel: `=SEQUENCE(3,,5)` is 5, 6, 7 and
+  `=IF(TRUE,)` is 0. The older functions (LEFT, VLOOKUP, IFERROR…) still
+  refuse an empty argument, because Excel reads it there as 0, not the
+  default. `=IF(TRUE, A9)` over a blank A9 is blank, not TRUE.
+  Exported workbooks write the newer functions with the `_xlfn.` prefix Excel
+  needs (it opened them as #NAME?), and an Excel workbook's LET, LAMBDA,
+  TEXTSPLIT, TAKE and the other functions above import live. XLOOKUP, FILTER
+  and the rest keep Excel's saved value, as before.
 
 ## [0.2.0] — 2026-08-03 (tagged, not published)
 

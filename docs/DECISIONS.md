@@ -18696,15 +18696,20 @@ and its mutant rig.
 
 ## 2026-12-21 — dash: an empty formula argument is Excel's missing argument; a LAMBDA is never a cell value
 
-- **Empty arguments parse.** `=SEQUENCE(3,,5)` and `=SUM(1,)` are accepted at entry, as Excel accepts them;
-  `scripts/test-dash-entryparse.ts` moved `=SUM(1,)` from its refused list to its accepted one. A missing
-  argument evaluates to `undefined` in `dash/src/formula.ts`, which optional-argument checks read as "not given"
-  (`given`) and arithmetic reads as blank; returned as the whole answer it is 0 (`=IF(TRUE,)`).
+- **Empty arguments are accepted only where dash reads them as Excel does** (`EMPTY_ARG_OK` in
+  `dash/src/formula.ts`: IF, SEQUENCE, SORT, UNIQUE and this entry's array/text functions). Excel has two
+  readings: the dynamic-array functions take an empty argument as NOT GIVEN (`SEQUENCE(3,,5)` has 1 column);
+  the older ones take it as 0/""/FALSE (`LEFT("abc",)` is "", `IFERROR(1/0,)` is 0), which dash's `a[i] ??
+  default` would misread. Elsewhere entry refuses it (`=SUM(1,)` stays refused in test-dash-entryparse.ts),
+  evaluation is `#VALUE!`, and an .xlsx import keeps Excel's value. A function joins the list when it reads
+  empties as Excel does and a rig row holds it.
 - **A LAMBDA lives only where a function is expected** (the last argument of MAP and its family, a LET value,
   or straight before its own call brackets). Reaching a cell uncalled is `#CALC!`; it is not added to `Cell`.
   Scope is lexical. Named LAMBDAs through defined names are not built: `DefinedName` holds a literal or a
   reference, and a formula-valued name is a format change that needs its own decision.
 - **The array-shaping functions read a range at the size written** (`__at`), not the size the binder clipped
   it to, so `TAKE(A1:A10,-1)` is A10. Blank cells stay blank (Excel prints 0), the engine-wide rule for `=A9`.
-- **`.xlsx` formulas carry `_xlfn.`/`_xlpm.`** on export (`dash/src/xlfn.ts`); import strips them only from
-  functions dash computes, so an unknown `_xlfn.GROUPBY` round-trips with its prefix.
+- **`.xlsx` formulas carry `_xlfn.`/`_xlpm.`** on export (`dash/src/xlfn.ts`); import strips the prefix only
+  from `XLFN_LIVE`, the functions dash computes as Excel does for every argument (LET, LAMBDA and this entry's
+  functions). Others keep it, and so keep Excel's cached value as before: `_xlfn.XLOOKUP(2.5,…,,-1)` must not go
+  live while dash's XLOOKUP ignores match_mode/search_mode, and `_xlfn.GROUPBY` round-trips with its prefix.
