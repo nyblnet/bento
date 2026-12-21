@@ -107,6 +107,28 @@ The first slice: one person, one file, diagrams and a whiteboard.
   in one undo step: shapes, connectors still attached, labels, colours and
   corners. A list says what could not be brought in, such as pictures, links
   and shapes this app does not have. Nothing in the file is run or fetched.
+- **Paste a Mermaid flowchart, get a diagram.** Text that starts with
+  `flowchart` or `graph` is drawn instead of pasted as notes: every bracket
+  shape becomes the nearest shape here, links keep their labels, arrows,
+  dashes and weight, and subgraphs become frames around their members. It is
+  laid out on the spot, on empty paper in view, as one undo step, with no
+  network and no AI. "Import Mermaid…" in the menu does the same from a box.
+  Labels stay plain text, and a list says what was left out, such as styles,
+  clicks and lines it could not read.
+- **Auto-layout.** `Shift+L`, or "Auto-layout" in the menu, lays out shapes
+  joined by connectors, in layers that follow them: top to bottom or left to
+  right, whichever way most of them already run, or the way you choose in the
+  menu. With shapes selected it lays out those; with nothing selected, each
+  diagram on the page that is not already in order, at its own corner, and a
+  flow you laid out neatly by hand is left exactly as it is. A long chain of
+  steps snakes into short lines instead of one row running off the screen,
+  and the result is brought into view (zooming out if it must, never in).
+  Nothing overlaps, shapes joined to nothing, frames and locked shapes stay
+  where they are, and a frame grows to hold what was laid out inside it,
+  unless it would grow over something that is not in it: then that diagram
+  stays as it is and a message says why. One
+  undo puts it all back. Pressed again it moves nothing, and pressed in the
+  middle of a drag it puts the drag back first.
 - **A picture in file managers.** A saved file carries a still of its first
   page, which thumbnails and preview panes can show. It is at most about
   64 KB: a large drawing is shown without its words, or as its title. A

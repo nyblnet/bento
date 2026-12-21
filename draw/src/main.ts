@@ -29,7 +29,7 @@ import {
   FORMAT, addPage, describe, isEdge, isShape, itemCount, keepIdentity, parseDoc, removePage, shapeOf, uid,
   type DrawDoc, type Edge, type End, type Item, type RouteKind, type Shape, type Side, type Tip,
 } from './model.ts'
-import { NEW_ROUTER } from './model.ts'
+import { NEW_ROUTER, type Pt } from './model.ts'
 import { KINDS, STICKY_COLORS, kindOf, lookOf, newShape } from './kinds.ts'
 import { Store } from './store.ts'
 import { Canvas, type Tool } from './canvas.ts'
@@ -43,6 +43,9 @@ import { appendKey, createMoreMenu, focusBack, type MoreItem } from './moremenu.
 import { withKey } from './commands.ts'
 import { fileBase, imageExport, type PngOpts } from './exportimage.ts'
 import { looksSvg } from './io/embed.ts'
+import { looksLikeMermaid } from './io/mermaid.ts'
+import { autoLayoutCommand, wireAutoLayout } from './autolayout.ts'
+import type { Dir } from './layout.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -419,6 +422,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     { section: 'file', label: () => t('Replace from JSON…'), run: replaceDialog, off: ro },
     { section: 'import', label: () => t('Import from draw.io…'), run: pickDrawio, off: ro, hint: () => t('Adds its pages to this drawing') },
     { section: 'import', label: () => t('Add from a picture…'), run: () => images.pick(), off: ro, hint: () => t('A PNG or SVG exported from bento/draw') },
+    { section: 'insert', label: () => t('Import Mermaid…'), run: () => layout.mermaidDialog(), off: ro, hint: () => t('Adds a flowchart to this page') },
     { section: 'export', label: () => t('Export page as SVG'), run: () => exportSvg(false) },
     { section: 'export', label: () => t('Export selection as SVG'), run: () => exportSvg(true), off: () => !store.selection.size },
     { section: 'export', label: () => t('Export PNG…'), run: () => images.dialog() },
@@ -426,6 +430,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     { section: 'export', label: () => t('Copy as SVG'), run: () => void images.copySvg(), hint: () => (store.selection.size ? t('The selection') : t('The whole page')) },
     { section: 'export', label: () => t('Copy the page as text'), run: () => void copy(describe(store.doc), t('Copied as text')) },
     { section: 'export', label: () => t('Copy document JSON'), run: () => void copy(JSON.stringify(store.doc, null, 1), t('Copied document JSON')) },
+    { section: 'arrange', label: () => t('Auto-layout'), key: 'Shift+L', run: () => layoutCmd.run(), off: () => !layoutCmd.when(), hint: () => t('Lays out the selection, or what on this page is not in order') },
+    { section: 'arrange', label: () => t('Auto-layout, top to bottom'), run: () => layout.autoLayout('TB'), off: ro },
+    { section: 'arrange', label: () => t('Auto-layout, left to right'), run: () => layout.autoLayout('LR'), off: ro },
     // only for a drawing that still has older rules: it keeps them until asked
     { section: 'arrange', label: () => t('Re-route the connectors…'), run: rerouteDialog, off: ro, show: () => store.doc.router < NEW_ROUTER },
     { section: 'view', label: () => (canvas.snap ? t('Snap to grid: on') : t('Snap to grid: off')), run: () => { canvas.snap = !canvas.snap; saveView() } },
@@ -494,6 +501,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   toastEl.setAttribute('role', 'status')
   toastEl.hidden = true
   stage.append(toastEl)
+  const layout = wireAutoLayout({ store, canvas, toast: (m) => toast(m) })
+  const layoutCmd = autoLayoutCommand({ store, layout })
   function toast(msg: string): void {
     toastEl.textContent = msg
     toastEl.hidden = false
@@ -1054,6 +1063,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   // list of commands (commands.ts, menus.ts)
   const commands = wireCommands({
     store, canvas,
+    // commands that live with their feature, listed with the rest (keys, palette, sheet)
+    extra: [layoutCmd],
     save: (picker) => void save(picker),
     exportSvg, exportPng: () => images.dialog(), importDrawio: pickDrawio, newPage, renamePage: renameDialog,
     toggleOutline: () => bOutline.click(),
@@ -1073,8 +1084,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       const own = (): void => canvas.pasteText(canvas.lastCopied(), at)
       const read = navigator.clipboard?.readText?.()
       if (!read) { own(); return }
-      // an SVG exported from bento/draw comes back as its shapes (exportimage.ts)
-      void read.then((text) => (!text ? own() : looksSvg(text) ? images.addSvgText(text) : canvas.pasteText(text, at)), own)
+      void read.then((text) => (text ? pasteText(text, at) : own()), own)
     },
   })
   document.addEventListener('copy', (e) => {
@@ -1102,7 +1112,13 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     if (file) void images.carries(file).then((ours) => { if (ours) void images.addPicture(file); else if (text) pasteText(text); else void images.addPicture(file) })
     else pasteText(text)
   })
-  const pasteText = (text: string): void => { if (looksSvg(text)) images.addSvgText(text); else canvas.pasteText(text) }
+  // an SVG of ours comes back as its shapes (exportimage.ts); a Mermaid
+  // flowchart is drawn, not pasted as one note per line (autolayout.ts)
+  const pasteText = (text: string, at?: Pt): void => {
+    if (looksSvg(text)) images.addSvgText(text)
+    else if (looksLikeMermaid(text)) layout.importMermaid(text)
+    else canvas.pasteText(text, at)
+  }
   // A file dropped on the window: a picture is added back as shapes, a
   // draw.io file as pages. Never let the browser open it in place of the
   // drawing, which would throw away unsaved work.
@@ -1146,6 +1162,12 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     loadDoc,
     /** add a draw.io file's pages: a Blob in, what came and what was lost out (null if refused) */
     importDrawio,
+    /** add a Mermaid flowchart to the open page: what came in, or null if refused */
+    importMermaid: (text: string) => layout.importMermaid(text),
+    /** Auto-layout the selection, or what is not in order on the page ('auto', 'TB', 'BT', 'LR', 'RL'); how many shapes it placed */
+    autoLayout: (dir: Dir | 'auto' = 'auto') => layout.autoLayout(dir),
+    /** Auto-layout as a command a registry can list: id, title, keys, run */
+    autoLayoutCommand: layoutCmd,
     /** the drawing as text: each shape and what it connects to */
     describe: () => describe(store.doc),
     /** the current page (or the selection) as a standalone SVG document */

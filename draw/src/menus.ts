@@ -24,7 +24,11 @@ import { openShortcuts } from './shortcuts.ts'
 import { itemOf, type Item, type Pt } from './model.ts'
 import { t } from './i18n.ts'
 
-type Given = Omit<Env, 'openPalette' | 'openShortcuts' | 'openMenu' | 'here'>
+type Given = Omit<Env, 'openPalette' | 'openShortcuts' | 'openMenu' | 'here'> & {
+  /** commands a feature module declares itself (autolayout.ts's
+   *  autoLayoutCommand()): dispatched, searched and listed like the rest */
+  extra?: readonly Command[]
+}
 
 export interface Commands {
   readonly list: readonly Command[]
@@ -52,7 +56,7 @@ export function wireCommands(given: Given): Commands {
     openMenu: () => { openMenu() },
     here: () => (running ? here : null),
   }
-  const list = drawCommands(env)
+  const list = [...drawCommands(env), ...(given.extra ?? [])]
   const byId = new Map(list.map((c) => [c.id, c]))
 
   const rowsOf = (spec: MenuRow[], inSub = false): CtxRow[] => spec.flatMap((r): CtxRow[] => {

@@ -69,6 +69,8 @@ export const ENTRIES = [
   { rig: 'test-talk-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for talk: boots from file://, posts, reopens its saved copy (2 s)' },
   { rig: 'test-form-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for form: boots the built shell, fills a form copy and imports the sealed response (4 s)' },
   { rig: 'test-draw-quick.ts', tier: 'fast', why: 'bento/draw quick-connect placement: pure, no browser, well under a second' },
+  { rig: 'test-draw-mermaid.ts', tier: 'fast', why: 'pure node, about 3 s here with its hostile-text rows (each bounded at 3 s): the Mermaid importer is an untrusted-input surface, so every change to it runs this' },
+  { rig: 'test-draw-layout.ts', tier: 'fast', why: 'pure node, under 1 s: the layout and Auto-layout, determinism, no overlaps, and what it leaves be' },
   { rig: 'test-draw-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for draw: boots the built shell, saves and reopens (about 3 s)' },
   { rig: 'test-draw-arrange.ts', tier: 'fast', why: 'draw\'s arrange actions as exact coordinates, pure node and under a second' },
   { rig: 'test-draw-commands.ts', tier: 'fast', why: 'draw\'s one list of commands, pure node and under a second: every printed chord pressed, the menus, the palette\'s order, lock' },

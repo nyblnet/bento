@@ -18882,3 +18882,128 @@ by one build must open in every later one.
   Copy as PNG writes only the image, so no other app pastes JSON instead.
 
 Guarded by `scripts/test-draw-embed.ts` and section V of
+## 2026-12-21 — bento/draw: Mermaid flowcharts in, and "Auto-layout" (provisional, recommended; unreleased)
+
+- **Layout is an edit, never derived.** `draw/src/layout.ts` places shapes once,
+  when asked (Auto-layout, a Mermaid import), and the result is stored as ordinary
+  `x`/`y`. Nothing in the format names a layout, so a better layout later
+  changes no saved drawing; the router rule (connector paths derived and
+  frozen per rule set) does not apply to it.
+- **It is still deterministic, by the router's rules.** Same ids, sizes and
+  edges in, same corners out, whatever order the arrays came in: nodes are
+  taken in code-unit order of their ids, ties are broken by id, the sweeps
+  and rounds are fixed counts, coordinates are whole pixels, and there is no
+  trig and no random. A caller names its ids to choose the tie-break order:
+  the Mermaid import numbers them in declaration order, Auto-layout by where the
+  shapes stand. `scripts/test-draw-layout.ts` holds it with shuffled inputs.
+- **Auto-layout moves shapes, never frames or locked shapes.** A shape is tidied
+  with the others in the smallest frame its centre is in, so it never leaves
+  its frame; that frame grows right and down, and never moves or shrinks. A
+  group keeps its top-left corner unless something that stays (a frame, a
+  locked or unselected shape) is in the way, and then steps down past it.
+  A connector between two tidied shapes loses its waypoints and, where it runs
+  forward, is pinned to the facing sides; otherwise its ends ride the outline.
+- **Its key is `Shift+L`.** Plain `L` and `C` pick the connector tool and
+  `Shift+letter` picked the same tool as the letter; `Shift+L` now tidies
+  instead (the L of layout). Every `Ctrl`/`Alt` chord near it was taken by a
+  browser or a desktop (Ctrl+Shift+T reopens a tab, Ctrl+Alt+T opens a
+  terminal on Ubuntu, Alt+Shift switches the keyboard on Windows).
+- **The Mermaid reader follows the draw.io reader's rules** (2026-11-30, "how
+  an imported drawing is read"): no DOM and no parser over the whole text (a
+  cursor reads it once, every search stops at the line's end), items built
+  from empty with minted ids, labels as plain text (`<br>` a line break, a
+  few formatting tags dropped and said, any other `<` kept as a character),
+  counts as limits (1,000,000 characters, 5,000 nodes, 10,000 links, 1,000
+  subgraphs; past one the import is refused whole; nesting past 24 is
+  flattened and said), and what is lost listed. It is added to the open page
+  as one undo step, never as pages. A line it cannot read adds nothing and is
+  quoted in the list.
+- **A paste is Mermaid only when its first line says so:** `flowchart` or
+  `graph`, an optional direction, and nothing else on that line (after
+  comments, `%%{…}%%` settings and front matter). "graph paper is cheap" is
+  still pasted as notes. Other Mermaid diagram kinds are not recognised on
+  paste; the dialog refuses them in words.
+
+Guarded by `scripts/test-draw-layout.ts`, `scripts/test-draw-mermaid.ts` and
+section W of `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw: a second "Auto-layout" moves nothing (provisional; unreleased)
+
+Settles a property the entry above left open, found by its adversarial review:
+- **Auto-layout is idempotent.** Pressing it again on what it just tidied moves no
+  shape and records no undo step. Before, the tie-break order it read from the
+  page was the one the previous tidy wrote, so a second press reshuffled about
+  one in ten of a random sample of small drawings without loops and four in
+  ten with one, and a press could creep right by the width of a long edge's
+  lane.
+- **How:** a layout's boxes start at (0, 0) and its size is theirs (lanes may
+  lie outside); Auto-layout orders its ids along the flow, then across it (rows
+  within a pixel are one row); it reruns the layout on its own result until a
+  result comes round again (at most 6 reruns, for groups of up to 400 shapes:
+  counts, never time) and takes the least of that cycle by its text, so a tidy
+  of a tidied group finds the same one. `auto` first checks whether the
+  selection is already tidy one of the four ways and then keeps that way.
+  Past 400 shapes in a group a second press may still move things.
+- **A connector's end keeps unknown keys** when tidied (format additivity);
+  only `side` and `at` are replaced.
+
+Guarded by `scripts/test-draw-layout.ts` section 7 and section W of
+
+## 2026-12-21 — bento/draw: "Tidy up" is "Auto-layout", and it leaves what is in order be (provisional; unreleased)
+
+A fix pass on the two entries above, from a first-ten-minutes audit of the
+draw integration build:
+- **The name is "Auto-layout"** (menu, toast, `bento.autoLayout`, the command
+  id `auto-layout`), so it is not mistaken for the arrange branch's grid
+  command ("Arrange in a grid", PR #1225). Its chrome is
+  `draw/src/autolayout.ts`; `draw/src/arrange.ts` is #1225's. The plan stays
+  in `tidy.ts` (the mind map imports `freeSpot` from there).
+- **The key stays `Shift+L`.** It collides with nothing on main or in the
+  command registry branch (#1224 gives `L` to the connector tool and
+  `Mod+Shift+L` to lock). That `Shift+L` sits next to `L` was called
+  fumble-prone; the cost of a slip is one undo, the toast says what moved,
+  and with nothing selected a page in order does not move at all (below).
+  `autoLayoutCommand` (`{ id: 'auto-layout', group: 'arrange', en, title,
+  keys: ['Shift+L'], when, run }`, also `window.bento.autoLayoutCommand`) is
+  the shape #1224's registry takes; once it lands the canvas listener moves
+  there.
+- **What moves.** Only shapes joined by connectors: each connected group
+  (within one frame) is laid out on its own at its own top-left corner, and a
+  shape joined to nothing never moves (a grid of loose shapes is #1225's
+  job). With nothing selected, a group already in order is skipped: one a
+  layout would leave where it is, or one neat by hand (no two of its shapes
+  overlap, and every connector among them runs centre to centre within 8 px
+  across or down). Asked for a direction, every group is laid out that way;
+  a selection is always laid out.
+- **Long chains snake.** A group that is one chain (one shape per layer) of
+  more than 5 shapes is laid out in lines as even as the count allows (6 is
+  3 + 3), every other line running back, the turn's connector pinned
+  bottom-to-top (right-to-left in a column). The count is fixed, never the
+  window's size, so a drawing lays out the same on every screen.
+- **In view.** If what moved is not wholly in view afterwards, the camera
+  fits it, never zooming in past where it was.
+- No golden corner changed: the layered layout is as it was; the new goldens
+  are the snake's (`scripts/test-draw-layout.ts` section 8).
+
+Guarded by `scripts/test-draw-layout.ts` sections 7 and 8 and section W of
+
+## 2026-12-21 — bento/draw Auto-layout: passes until still; a frame never grows over what is not in it
+
+Verifier's fix pass on #1222 (`claude/draw-mermaid-layout`), settling two rules
+another agent could contradict:
+
+- **A second press moves nothing, page-wide, by construction.** `planTidy`
+  runs its per-group pass on a copy until a pass moves nothing (at most 4
+  passes, a count, never time) and plans the page from where it is to there.
+  One pass alone was not enough: a group placed later could move out of (or
+  into) an earlier group's way, so a second press moved things again (about
+  1 page in 40 of seeded random pages). Each group laid out also leaves its
+  whole area for the groups after it, the same test a group makes on the next
+  press. `scripts/test-draw-layout.ts` section 9 holds it over 600 seeded
+  pages, with and without a frame.
+- **A frame never grows over a shape that is not in it.** Frames are computed
+  (a frame holds what its outline holds), so growing a frame to fit a layout
+  could silently take a neighbouring note in, and that note would then move
+  with the frame. A group whose frame would have to grow so that any other
+  shape's frame changes is held where it is (`TidyPlan.held`), and the toast
+  says why. No format change.

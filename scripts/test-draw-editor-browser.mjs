@@ -141,6 +141,26 @@
 //      unless "Selection (n items)" is picked, each time it opens; a PNG or
 //      SVG is named as a save names the file (Q3_plan_draft.png). Closed, the
 //      dialog gives the focus back to the canvas. No request.
+//   W. MERMAID AND AUTO-LAYOUT. A pasted Mermaid flowchart becomes shapes, a frame
+//      and glued connectors in sight, on empty paper, as one undo step; its
+//      labels are text (markup stays characters and runs nothing); what it
+//      could not carry is listed; text that only starts like Mermaid is still
+//      a note per line; the dialog refuses another kind of diagram and changes
+//      nothing. Shift+L (Auto-layout) lays a messy selection out in layers with
+//      nothing overlapping on screen, leaves a locked shape where it was, and
+//      is one undo step; so is the menu's left-to-right layout. Pressed again
+//      it moves nothing and adds no step; pressed mid-drag it puts the drag
+//      back first, so the rest of the drag carries nothing off and it all
+//      undoes at once. It is in the More menu with its key, and described as
+//      a command (id 'auto-layout', title, keys, run). With nothing selected a
+//      flow laid out neatly by hand in a U is left be (no step, said in the
+//      toast); a messy chain of 6 snakes into two lines of 3 with the turn's
+//      connector facing down, a note joined to nothing stays put, and the
+//      result is brought into view: zoomed out when it does not fit, panned to
+//      at the same zoom when it does, never zoomed in. A diagram whose frame
+//      would have to grow over a note not in it is held (nothing moves, no
+//      step, the toast says why); the Mermaid dialog closed with Escape gives
+//      focus back to the canvas.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -235,6 +255,20 @@
 //      drop or paste handling of picture files, or paste SVG text as notes
 //      -> V goes red. In io/embed.ts: write the JSON into <metadata> without
 //      esc() -> V goes red (and test-draw-embed.ts).
+//   W. in main.ts, paste without the looksLikeMermaid branch; in autolayout.ts,
+//      push each imported item in its own store.change, or place it at the
+//      middle of the view without freeSpot, or (integration: Shift+L is a listed
+//      command) leave layoutCmd out of wireCommands' extra in main.ts, or apply a layout outside store.change -> W goes red. In
+//      autolayout.ts autoLayout(), drop canvas.cancelDrag(), or in tidy.ts set
+//      SETTLE to 0 -> W goes red (carried off by the drag; moved on a second
+//      press). In tidy.ts, drop the `neat` skip, or make arrangeGroup never
+//      snake; in autolayout.ts, drop the fit, or fit with the default zoom cap
+//      -> W goes red (the U moved; one row of 6; out of view; zoomed in).
+//      In tidy.ts, drop the `held` check, or in autolayout.ts the onClose of
+//      the Mermaid dialog -> W goes red (the framed diagram moved and the
+//      frame took the note in; focus left on the page body).
+//      (The layout's corner, the 'auto' re-check and an end's unknown keys
+//      are held by test-draw-layout.ts section 7.)
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -3294,6 +3328,311 @@ try {
       const wide = await look((await asPng({ scale: 3 })).toString('base64'))
       ok(wide.w <= 16384 && wide.w > 8000 && wide.w * wide.h <= 32 * 1024 * 1024, `a drawing 40,000 px wide at 3x is made at most 16,384 px wide (${wide.w} × ${wide.h})`)
     }
+    ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
+    await ctx.close()
+  }
+
+  // ─────────────────────────────────────────────── W. mermaid and auto-layout
+  if (section('W. mermaid and auto-layout')) {
+    const { ctx, p, requests, errors } = await fresh()
+    const snap = () => p.evaluate(() => JSON.parse(JSON.stringify(window.bento.store.page.shapes)))
+    const paste = (text) => p.evaluate((text) => {
+      window.bento.canvas.root.focus()
+      const dt = new DataTransfer()
+      dt.setData('text/plain', text)
+      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+    }, text)
+    const undo = async () => { await p.evaluate(() => window.bento.canvas.root.focus()); await p.keyboard.press('ControlOrMeta+z'); await frames(p) }
+    const before = await snap()
+    const imgs0 = await p.evaluate(() => document.querySelectorAll('img, script').length)
+    const MERMAID = [
+      '%% pasted from a README', 'flowchart TD',
+      '  A["<img src=x onerror=window.__pwned=1>"] -->|yes| B{Choose?}',
+      '  B --> C[(Store)] & D([Done<br>for now])',
+      '  subgraph S [<b>Back</b> end]', '    C --> E[[<script>window.__pwned=2</script>]]', '  end',
+    ].join('\n')
+    await paste(MERMAID)
+    await frames(p)
+    // the <b> in the frame's title was dropped, so the import says what it lost
+    const listed = await p.waitForSelector('.bkd-card .d-lost', { timeout: 3000 }).then(() => p.evaluate(() => document.querySelector('.d-lost').textContent), () => '')
+    ok(/formatting/.test(listed), `the dropped formatting is listed (${listed})`)
+    await p.locator('.bkd-card button', { hasText: 'Done' }).click()
+    const after = await snap()
+    const ids0 = new Set(before.map((x) => x.id))
+    const made = after.filter((x) => !ids0.has(x.id))
+    const shapesMade = made.filter((x) => x.kind !== 'edge')
+    const edgesMade = made.filter((x) => x.kind === 'edge')
+    const madeIds = new Set(shapesMade.map((x) => x.id))
+    ok(shapesMade.length === 6 && edgesMade.length === 4 && after.length === before.length + 10,
+      `a pasted Mermaid flowchart becomes 5 shapes, a frame and 4 connectors, not a note per line (${before.length} → ${after.length}: ${made.map((x) => x.kind).join(',')})`)
+    ok(edgesMade.every((e) => madeIds.has(e.from.el) && madeIds.has(e.to.el)), `every connector is glued at both ends to the new shapes (${JSON.stringify(edgesMade.map((e) => [e.from.el, e.to.el]))})`)
+    const texts = shapesMade.map((x) => x.text)
+    ok(texts.includes('<img src=x onerror=window.__pwned=1>') && texts.includes('<script>window.__pwned=2</script>') && texts.includes('Done\nfor now') && texts.includes('Back end'),
+      `labels are plain text: markup kept as characters, <br> a line break, formatting dropped (${JSON.stringify(texts)})`)
+    const dom = await p.evaluate((ids) => ({
+      imgs: document.querySelectorAll('img, script').length, pwned: window.__pwned ?? null,
+      drawn: ids.filter((id) => [...document.querySelectorAll('.d-world .d-item')].some((n) => n.dataset.id === id)).length,
+      shown: [...document.querySelectorAll('.d-world .d-item')].map((n) => n.textContent).join(' '),
+    }), made.map((x) => x.id))
+    ok(dom.imgs === imgs0 && dom.pwned === null && dom.drawn === made.length && dom.shown.includes('<img src=x'),
+      `nothing in it became an element or ran, and all ${made.length} items are drawn, the markup as text (img/script ${imgs0} → ${dom.imgs}, __pwned ${dom.pwned}, ${dom.drawn} drawn)`)
+    const placed = await p.evaluate(([ids, old]) => {
+      const c = window.bento.canvas
+      const v = c.viewBox()
+      const b = c.contentBounds(new Set(ids))
+      const hits = window.bento.store.page.shapes.filter((s) => old.includes(s.id) && s.kind !== 'edge'
+        && s.x < b.x + b.w && b.x < s.x + s.w && s.y < b.y + b.h && b.y < s.y + s.h).map((s) => s.id)
+      return { inView: b.x >= v.x && b.y >= v.y && b.x + b.w <= v.x + v.w && b.y + b.h <= v.y + v.h, hits, sel: window.bento.store.selection.size }
+    }, [made.map((x) => x.id), before.map((x) => x.id)])
+    ok(placed.inView && placed.hits.length === 0 && placed.sel === made.length,
+      `it lands in sight, on empty paper beside the welcome drawing rather than over it, selected (in view ${placed.inView}; over ${JSON.stringify(placed.hits)}; ${placed.sel} selected)`)
+    const a = rectOf(p, shapesMade.find((x) => x.text?.startsWith('<img')).id), bb = rectOf(p, shapesMade.find((x) => x.text === 'Choose?').id)
+    const [ra, rb] = [await a, await bb]
+    ok(ra && rb && rb.y >= ra.y + ra.h, `top to bottom: the link's target is drawn below its source (${ra?.y.toFixed(0)}+${ra?.h.toFixed(0)} → ${rb?.y.toFixed(0)})`)
+    await undo()
+    ok(isDeepStrictEqual(await snap(), before), 'one undo takes the whole import back')
+
+    // what it could not carry is listed, as text
+    await paste('graph LR\n  A:::hot --> B\n  classDef hot fill:#f00\n  click A "https://example.test/x"\n  this <img src=y> is not mermaid')
+    await p.waitForSelector('.bkd-card .d-lost')
+    const lost = await p.evaluate(() => [...document.querySelectorAll('.d-lost li')].map((n) => n.textContent))
+    ok(lost.some((x) => /style/.test(x)) && lost.some((x) => /click/.test(x)) && lost.some((x) => x.includes('this <img src=y> is not mermaid')),
+      `what was lost is listed, an unreadable line quoted as text (${JSON.stringify(lost)})`)
+    await p.locator('.bkd-card button', { hasText: 'Done' }).click()
+    await undo()
+    // ordinary text is still a note per line
+    await paste('graph paper is cheap\nsecond thought')
+    await frames(p)
+    const notes = (await snap()).filter((x) => !ids0.has(x.id))
+    ok(notes.length === 2 && notes.every((x) => x.kind === 'sticky'), `text that only starts like Mermaid is pasted as notes, as before (${notes.map((x) => x.kind).join(',')})`)
+    await undo()
+
+    // the dialog, and a refusal that changes nothing
+    const openDialog = async () => {
+      await p.getByRole('button', { name: 'More', exact: true }).click()
+      await p.locator('.bkm-item', { hasText: 'Import Mermaid…' }).click()
+      await p.waitForSelector('.bkd-card textarea')
+    }
+    await openDialog()
+    await p.locator('.bkd-card textarea').fill('sequenceDiagram\n  A->>B: hi')
+    await p.locator('.bkd-card button', { hasText: 'Import' }).click()
+    const said = await p.waitForFunction(() => /not a Mermaid flowchart/.test(document.querySelector('.bkd-card .d-err')?.textContent ?? ''), null, { timeout: 3000 }).then(() => true, () => false)
+    ok(said && isDeepStrictEqual(await snap(), before), 'another kind of Mermaid diagram is refused in the dialog, in words, and changes nothing')
+    await p.locator('.bkd-card textarea').fill('graph LR\n  P[Plan] --> Q[Do] --> R[Check]')
+    await p.locator('.bkd-card button', { hasText: 'Import' }).click()
+    await frames(p)
+    const viaDialog = (await snap()).filter((x) => !ids0.has(x.id))
+    const pq = (t) => viaDialog.find((x) => x.text === t)
+    ok(viaDialog.length === 5 && pq('Plan').x < pq('Do').x && pq('Do').x < pq('Check').x && pq('Plan').y === pq('Do').y,
+      `the dialog imports too, left to right as the text asked (${viaDialog.map((x) => x.text ?? x.kind).join(',')})`)
+    await undo()
+    ok(isDeepStrictEqual(await snap(), before), 'and that is one undo step as well')
+
+    // Auto-layout: a messy selection, by keyboard
+    const mess = await p.evaluate(() => {
+      const b = window.bento
+      b.store.changeDoc(() => { b.store.page.shapes = [] })
+      const ids = [['process', 300, 100, 'one'], ['process', 320, 110, 'two'], ['decision', 500, 600, 'three'], ['process', 200, 900, 'four'], ['process', 260, 1400, 'five']]
+        .map(([k, x, y, t]) => b.add(k, x, y, t))
+      const lock = b.add('process', 330, 420, 'locked', { locked: true })
+      b.connect(ids[0], ids[1]); b.connect(ids[0], ids[2]); b.connect(ids[1], ids[3]); b.connect(ids[2], ids[3]); b.connect(ids[3], ids[4])
+      b.select([...ids, lock])
+      return { ids, lock }
+    })
+    await frames(p)
+    const beforeTidy = await snap()
+    await p.evaluate(() => window.bento.canvas.root.focus())
+    await p.keyboard.press('Shift+L')
+    await frames(p)
+    // everything on screen, so every shape has a node to measure
+    await p.evaluate(() => window.bento.fit())
+    await frames(p)
+    const rects = []
+    for (const id of mess.ids) rects.push(await rectOf(p, id))
+    const lockAfter = await item(p, mess.lock)
+    const overl = []
+    const all = [...rects, await rectOf(p, mess.lock)]
+    ok(all.every(Boolean), `every tidied shape is drawn after a fit (${all.filter(Boolean).length} of ${all.length})`)
+    if (!all.every(Boolean)) throw new Error('W: a tidied shape has no node')
+    for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+      const r1 = all[i], r2 = all[j]
+      if (r1.x < r2.x + r2.w && r2.x < r1.x + r1.w && r1.y < r2.y + r2.h && r2.y < r1.y + r1.h) overl.push(`${i}/${j}`)
+    }
+    const tool = await p.evaluate(() => window.bento.canvas.tool.t)
+    ok(overl.length === 0, `Shift+L tidies the selection: nothing overlaps on screen, the locked shape included (${overl.join(', ')})`)
+    ok(rects[1].y >= rects[0].y + rects[0].h && rects[3].y >= rects[1].y + rects[1].h && rects[3].y >= rects[2].y + rects[2].h && rects[4].y >= rects[3].y + rects[3].h,
+      `into layers that follow the connectors, top to bottom, the way most of them already ran (${rects.map((r) => r.y.toFixed(0)).join(', ')})`)
+    ok(lockAfter.x === beforeTidy.find((x) => x.id === mess.lock).x && lockAfter.y === beforeTidy.find((x) => x.id === mess.lock).y && tool === 'select',
+      `the locked shape did not move, and the key did not also pick the connector tool (${tool})`)
+    await undo()
+    ok(isDeepStrictEqual(await snap(), beforeTidy), 'one undo puts every shape back')
+    // and from the menu, left to right
+    await p.getByRole('button', { name: 'More', exact: true }).click()
+    await p.locator('.bkm-item', { hasText: 'Auto-layout, left to right' }).click()
+    await frames(p)
+    await p.evaluate(() => window.bento.fit())
+    await frames(p)
+    const lr = []
+    for (const id of mess.ids) lr.push(await rectOf(p, id))
+    ok(lr[1].x >= lr[0].x + lr[0].w && lr[3].x >= lr[2].x + lr[2].w && lr[4].x >= lr[3].x + lr[3].w, `the menu tidies left to right (${lr.map((r) => r.x.toFixed(0)).join(', ')})`)
+    await undo()
+    ok(isDeepStrictEqual(await snap(), beforeTidy), 'and that is one undo step too')
+    // pressed in the middle of a drag: the drag is put back, the tidy stands,
+    // and the rest of the drag carries nothing off
+    await p.evaluate((ids) => { window.bento.select(ids); window.bento.fit(); window.bento.canvas.root.focus() }, mess.ids)
+    await frames(p)
+    const grab = await midOf(p, mess.ids[2]) // clear of the toast at the foot
+    const stepsD = await p.evaluate(() => window.bento.store.undoStack.length)
+    await p.mouse.move(grab.x, grab.y)
+    await p.mouse.down()
+    for (let i = 1; i <= 4; i++) await p.mouse.move(grab.x + i * 15, grab.y + i * 10)
+    const during = (await item(p, mess.ids[2])).x !== beforeTidy.find((x) => x.id === mess.ids[2]).x
+    await p.keyboard.press('Shift+L')
+    await frames(p)
+    const mid = await snap()
+    for (let i = 5; i <= 8; i++) await p.mouse.move(grab.x + i * 15, grab.y + i * 10)
+    await p.mouse.up()
+    await frames(p)
+    const dragged = await snap()
+    const stepsE = await p.evaluate(() => window.bento.store.undoStack.length)
+    const carried = mid.filter((a) => { const b = dragged.find((x) => x.id === a.id); return a.kind !== 'edge' && (a.x !== b.x || a.y !== b.y) }).map((a) => a.text)
+    ok(during && carried.length === 0 && stepsE === stepsD + 1, `Shift+L in the middle of a drag puts the drag back first: the rest of it moves nothing, and it is one step (dragging ${during}; carried ${JSON.stringify(carried)}; steps ${stepsD} → ${stepsE})`)
+    await undo()
+    ok(isDeepStrictEqual(await snap(), beforeTidy), 'one undo then puts the page back as it was before the drag')
+    // a second press leaves a tidied drawing be: no shape moves, no undo
+    // step (a drawing with a loop, of the kind that used to reshuffle)
+    await p.evaluate(() => {
+      const b = window.bento
+      b.store.changeDoc(() => { b.store.page.shapes = [] })
+      const ids = [[300, 100], [320, 110], [500, 600], [200, 900], [260, 1400], [900, 50]].map(([x, y], i) => b.add(i % 2 ? 'decision' : 'process', x, y, `n${i}`))
+      b.connect(ids[0], ids[1]); b.connect(ids[0], ids[2]); b.connect(ids[1], ids[3]); b.connect(ids[2], ids[3]); b.connect(ids[3], ids[4]); b.connect(ids[4], ids[0])
+      b.select([])
+      b.canvas.root.focus()
+    })
+    await frames(p)
+    const loopBefore = await snap()
+    await p.keyboard.press('Shift+L')
+    await frames(p)
+    const once = await snap()
+    const steps1 = await p.evaluate(() => window.bento.store.undoStack.length)
+    await p.keyboard.press('Shift+L')
+    await frames(p)
+    const twice = await snap()
+    const steps2 = await p.evaluate(() => window.bento.store.undoStack.length)
+    const shifted = once.filter((a) => { const b = twice.find((x) => x.id === a.id); return a.kind !== 'edge' && (a.x !== b.x || a.y !== b.y) }).map((a) => a.text)
+    ok(!isDeepStrictEqual(once, loopBefore) && shifted.length === 0 && steps2 === steps1, `pressed again, Shift+L moves nothing and adds no undo step (moved ${JSON.stringify(shifted)}; steps ${steps1} → ${steps2})`)
+    await undo()
+    ok(isDeepStrictEqual(await snap(), loopBefore), 'and one undo puts every shape back')
+
+    // ── Auto-layout, the fix pass. It can be found: a More item with its key,
+    // and a command a registry can list as it is
+    const cmd = await p.evaluate(() => { const c = window.bento.autoLayoutCommand; return { id: c.id, group: c.group, keys: c.keys, title: c.title(), when: c.when(), run: typeof c.run } })
+    await p.getByRole('button', { name: 'More', exact: true }).click()
+    const listedItem = await p.locator('.bkm-item').filter({ hasText: 'Auto-layout' }).filter({ has: p.locator('.d-more-key', { hasText: /^Shift\+L$/ }) }).count()
+    await p.keyboard.press('Escape')
+    ok(cmd.id === 'auto-layout' && cmd.group === 'arrange' && isDeepStrictEqual(cmd.keys, ['Shift+L']) && cmd.title === 'Auto-layout' && cmd.when && cmd.run === 'function' && listedItem === 1,
+      `Auto-layout is in the More menu with its key, and described as a command: id, title, keys, run (${JSON.stringify(cmd)}; ${listedItem} menu item)`)
+    const toastText = () => p.evaluate(() => document.querySelector('.d-toast')?.textContent ?? '')
+    // a flow laid out by hand in a U, with nothing selected, is left be
+    await p.evaluate(() => {
+      const b = window.bento
+      b.store.changeDoc(() => { b.store.page.shapes = [] })
+      const ids = [[0, 0], [240, 0], [480, 0], [480, 200], [240, 200], [0, 200]].map(([x, y], i) => b.add('process', x + 75, y + 36, `u${i}`))
+      for (let i = 0; i < 5; i++) b.connect(ids[i], ids[i + 1])
+      b.select([])
+      b.fit()
+      b.canvas.root.focus()
+    })
+    await frames(p)
+    const uBefore = await snap()
+    const uSteps = await p.evaluate(() => window.bento.store.undoStack.length)
+    await p.keyboard.press('Shift+L')
+    await frames(p)
+    const uSaid = await toastText()
+    ok(isDeepStrictEqual(await snap(), uBefore) && await p.evaluate(() => window.bento.store.undoStack.length) === uSteps && /Already in order/.test(uSaid),
+      `with nothing selected, a flow laid out neatly by hand in a U (3 + 3) is left as it is, no undo step, and the toast says so (${uSaid})`)
+    // a long messy chain snakes into lines, in sight; a loose note stays put
+    const ch = await p.evaluate(() => {
+      const b = window.bento
+      b.store.changeDoc(() => { b.store.page.shapes = [] })
+      const ids = [[100, 100], [700, 500], [150, 900], [1300, 200], [600, 1200], [1600, 1000]].map(([x, y], i) => b.add('process', x, y, `c${i}`))
+      for (let i = 0; i < 5; i++) b.connect(ids[i], ids[i + 1])
+      const loose = b.add('sticky', 2400, 100, 'loose')
+      b.select([])
+      // zoomed in, looking at a corner the result will not fit in
+      b.canvas.setCamera({ x: 300, y: 300, z: 2.5 })
+      b.canvas.root.focus()
+      return { ids, loose }
+    })
+    await frames(p)
+    const chBefore = await snap()
+    const z0 = await p.evaluate(() => window.bento.canvas.cam.z)
+    await p.keyboard.press('Shift+L')
+    await frames(p)
+    const chSaid = await toastText()
+    const cr = []
+    for (const id of ch.ids) cr.push(await rectOf(p, id))
+    const view = await p.evaluate(() => { const r = window.bento.canvas.root.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, z: window.bento.canvas.cam.z } })
+    ok(cr.every(Boolean) && cr.every((r) => r.x >= view.x && r.y >= view.y && r.x + r.w <= view.x + view.w && r.y + r.h <= view.y + view.h) && view.z < z0,
+      `the laid-out chain is brought into view, zoomed out to fit (zoom ${z0} → ${view.z.toFixed(2)}; ${cr.filter(Boolean).length} drawn)`)
+    if (!cr.every(Boolean)) throw new Error('W: a laid-out shape has no node, so it is out of view')
+    const top = (r) => r.y, cx = (r) => r.x + r.w / 2
+    ok(near(top(cr[0]), top(cr[1])) && near(top(cr[1]), top(cr[2])) && near(top(cr[3]), top(cr[4])) && near(top(cr[4]), top(cr[5])) && top(cr[3]) > top(cr[0]) + cr[0].h
+      && cx(cr[0]) < cx(cr[1]) && cx(cr[1]) < cx(cr[2]) && cx(cr[5]) < cx(cr[4]) && cx(cr[4]) < cx(cr[3]) && near(cx(cr[2]), cx(cr[3])) && near(cx(cr[0]), cx(cr[5])),
+      `a chain of 6 snakes into two lines of 3, the second running back under the first, not one row of 6 (tops ${cr.map((r) => top(r).toFixed(0)).join(',')}; centres ${cr.map((r) => cx(r).toFixed(0)).join(',')})`)
+    const chAfter = await snap()
+    const turn = chAfter.find((x) => x.kind === 'edge' && x.from.el === ch.ids[2] && x.to.el === ch.ids[3])
+    const looseNow = chAfter.find((x) => x.id === ch.loose), looseWas = chBefore.find((x) => x.id === ch.loose)
+    ok(turn?.from.side === 'bottom' && turn?.to.side === 'top' && looseNow.x === looseWas.x && looseNow.y === looseWas.y && /Laid out 6 shapes/.test(chSaid),
+      `the connector at the turn runs bottom to top, the loose note joined to nothing stays where it was, and the toast counts 6 (${JSON.stringify(turn?.from.side)}→${JSON.stringify(turn?.to.side)}; ${chSaid})`)
+    const chSteps = await p.evaluate(() => window.bento.store.undoStack.length)
+    await p.keyboard.press('Shift+L')
+    await frames(p)
+    ok(isDeepStrictEqual(await snap(), chAfter) && await p.evaluate(() => window.bento.store.undoStack.length) === chSteps, 'pressed again, the snake stays as it is')
+    // far off at a small zoom: panned to, never zoomed in
+    await undo()
+    await p.evaluate(() => { window.bento.canvas.setCamera({ x: 6000, y: 6000, z: 0.5 }); window.bento.canvas.root.focus() })
+    await p.keyboard.press('Shift+L')
+    await frames(p)
+    const far = []
+    for (const id of ch.ids) far.push(await rectOf(p, id))
+    const fz = await p.evaluate(() => window.bento.canvas.cam.z)
+    ok(fz === 0.5 && far.every((r) => r && r.x >= view.x && r.y >= view.y && r.x + r.w <= view.x + view.w && r.y + r.h <= view.y + view.h),
+      `laid out while the view is elsewhere, the result is panned to at the same zoom, not zoomed in on (zoom ${fz})`)
+    // a diagram in a frame that would have to grow over a note not in it is
+    // held (grown, the frame would take the note in), and the toast says why
+    await p.evaluate(() => {
+      const b = window.bento
+      const P = (id, x, y, ex = {}) => ({ id, kind: 'process', x, y, w: 150, h: 72, text: id, ...ex })
+      const E = (id, a, c) => ({ id, kind: 'edge', from: { el: a, x: 0, y: 0 }, to: { el: c, x: 0, y: 0 } })
+      b.store.changeDoc(() => {
+        b.store.page.shapes = [{ id: 'F', kind: 'frame', x: 0, y: 0, w: 400, h: 300, text: 'F' },
+          P('fa', 20, 20), P('fb', 220, 40), P('fc', 30, 150), P('fd', 230, 180),
+          E('f1', 'fa', 'fb'), E('f2', 'fb', 'fc'), E('f3', 'fc', 'fd'), E('f4', 'fa', 'fd'),
+          P('below', 40, 340, { kind: 'sticky', w: 80, h: 80 })]
+      })
+      b.select([])
+      b.fit()
+      b.canvas.root.focus()
+    })
+    await frames(p)
+    const fBefore = await snap()
+    const fSteps = await p.evaluate(() => window.bento.store.undoStack.length)
+    const fRects = []
+    for (const id of ['F', 'fa', 'fd', 'below']) fRects.push(await rectOf(p, id))
+    await p.evaluate(() => window.bento.autoLayout('TB'))
+    await frames(p)
+    const fSaid = await toastText()
+    const fRects2 = []
+    for (const id of ['F', 'fa', 'fd', 'below']) fRects2.push(await rectOf(p, id))
+    ok(isDeepStrictEqual(await snap(), fBefore) && isDeepStrictEqual(fRects2, fRects) && await p.evaluate(() => window.bento.store.undoStack.length) === fSteps && /frame would have to grow/.test(fSaid),
+      `a diagram whose frame would grow over a note not in it is held: nothing moves on screen, no undo step, and the toast says why (${fSaid})`)
+    // the Mermaid dialog closed with Escape gives the keyboard back to the canvas
+    await openDialog()
+    await p.keyboard.press('Escape')
+    await frames(p)
+    const backTo = await p.evaluate(() => document.activeElement === window.bento.canvas.root)
+    ok(backTo && await p.locator('.bkd-card').count() === 0, 'the Import Mermaid dialog closed with Escape returns focus to the canvas')
     ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
     await ctx.close()
   }
