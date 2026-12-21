@@ -11,6 +11,8 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "Export for draw.io": "Exportar para o draw.io",
+  "Every page, as a .drawio file": "Todas as páginas, como arquivo .drawio",
   " (downloads a copy)": " (baixa uma cópia)",
   "(no text)": "(sem texto)",
   "About bento/draw": "Sobre o bento/draw",

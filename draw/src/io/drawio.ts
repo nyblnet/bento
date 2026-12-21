@@ -24,6 +24,7 @@
 import { KINDS, EDGE, kindOf } from '../kinds.ts'
 import { LIMIT, uid, type Dash, type Edge, type End, type Item, type Page, type Shape, type Side, type Tip } from '../model.ts'
 import { parseXml, rootTag, unescapeXml, XmlError, type XmlNode } from './xml.ts'
+import { DRAWIO_KINDS } from './drawio-out.ts'
 
 export const MAX_FILE = 32 * 1024 * 1024
 export const MAX_INFLATED = 64 * 1024 * 1024
@@ -379,7 +380,7 @@ function pageFrom(model: XmlNode, name: string, mint: Mint, lost: Losses, room: 
   const kinds = new Map<string, string>()
   for (const { cell } of order) {
     if (cell.type !== 'vertex') continue
-    const kind = kindFor(cell.style, lost)
+    const kind = hinted(kindFor(cell.style, lost), cell.style)
     if (kind !== 'group' || glued.has(cell.id)) kinds.set(cell.id, kind)
   }
   const ids = new Map<string, string>()
@@ -406,6 +407,14 @@ function kindFor(st: Style, lost: Losses): string {
   if (kind === 'frame') lost.add('swimlane')
   if (kind === 'triangle' && st.get('direction') !== 'north') lost.add('direction')
   return kind === 'rect' && rounded ? 'round' : kind
+}
+
+/** The kind a file names in `bentoKind` (written by io/drawio-out.ts) when the
+ *  shape is still the one that kind is written as; else the shape's own. A
+ *  shape changed in draw.io is read as what it became. */
+function hinted(kind: string, st: Style): string {
+  const hint = st.get('bentoKind')
+  return hint && Object.hasOwn(KINDS, hint) && Object.hasOwn(DRAWIO_KINDS, hint) && DRAWIO_KINDS[hint].back === kind ? hint : kind
 }
 
 function labelOf(cell: Cell, lost: Losses): string {
@@ -464,7 +473,9 @@ function shapeFrom(cell: Cell, kind: string, id: string, box: Box, lost: Losses)
   const va = st.get('verticalAlign')
   const placed = st.get('labelPosition') ?? 'center'
   const above = st.get('verticalLabelPosition') ?? 'middle'
-  if (text && kind !== 'frame' && kind !== 'text' && ((va && va !== 'middle') || placed !== 'center' || above !== 'middle')) lost.add('label-place')
+  // an actor's words are under the figure, in draw.io as here
+  const under = kind === 'actor' && placed === 'center' && above === 'bottom'
+  if (text && kind !== 'frame' && kind !== 'text' && !under && ((va && va !== 'middle') || placed !== 'center' || above !== 'middle')) lost.add('label-place')
   return it
 }
 
@@ -527,7 +538,12 @@ function edgeFrom(
   // are ONE label here, so nothing written on it is lost; only places are.
   const words: string[] = []
   const own = labelOf(cell, lost)
-  if (own) words.push(own)
+  if (own) {
+    words.push(own)
+    // an edge's own label is placed along it by the geometry's x, -1 to 1
+    const at = cell.geo?.attrs.get('relative') === '1' ? fracOf(cell.geo.attrs.get('x'), -1, 1) ?? 0 : 0
+    if (at) it.labelAt = Math.round(((at + 1) / 2) * 1000) / 1000
+  }
   for (const l of labels) {
     const text = labelOf(l, lost)
     if (!text) continue

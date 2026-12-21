@@ -11,6 +11,8 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Export for draw.io": "匯出為 draw.io",
+  "Every page, as a .drawio file": "所有頁面，存成 .drawio 檔案",
   " (downloads a copy)": "（會下載一份副本）",
   "(no text)": "（無文字）",
   "About bento/draw": "關於 bento/draw",

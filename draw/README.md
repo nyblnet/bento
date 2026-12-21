@@ -26,7 +26,10 @@ What this slice does not have yet, stated plainly:
 - **No live collaboration.** The model is shaped for the shared sync engine
   (flat properties, one item array per page), but no session is wired up. A
   drawing is edited by one person at a time.
-- **One importer, draw.io's, and no exporter to it.** Labels become plain
+- **One importer, draw.io's, and one exporter to it.** "Export for draw.io"
+  writes every page into a `.drawio` file (`src/io/drawio-out.ts`), which the
+  importer reads back as the same drawing; draw.io routes the connectors by
+  its own rules, and its labels do not wrap. On import, labels become plain
   text; pictures, links, data fields, gradients and hidden layers are left
   out; a shape this app does not have becomes a rectangle. The app lists all
   of it after an import. Nothing else is imported: "Replace from JSON" takes
@@ -134,6 +137,7 @@ save makes permanent. A file made by a newer build (a higher `version` or
 | `src/canvas.ts` | The unbounded canvas seen through a camera, and every gesture on it. Only what is on screen is in the DOM. |
 | `src/main.ts` | Boot order, the password gate, the chrome around the canvas, save, and `window.bento`. |
 | `src/autosave.ts` | The copy the browser keeps between saves, and the gate a restored copy passes through. |
+| `src/io/drawio.ts`, `src/io/drawio-out.ts` | Reading a draw.io file, and writing one: the importer's rules are in docs/DECISIONS.md. |
 | `src/starter.ts` | The welcome drawing a fresh file opens with. |
 | `src/i18n.ts` | Facade over the kernel's i18n engine. No catalogs yet. |
 | `src/styles.css` | The chrome and canvas styles. |
@@ -148,6 +152,7 @@ node scripts/test-draw-router.ts    # connector routing, with a 2,000-case seede
 node scripts/test-draw-spatial.ts   # the spatial index against a full scan
 node scripts/test-draw-svg.ts       # the SVG writer and its escaping
 node scripts/test-draw-store.ts     # the store and change-based undo
+node scripts/test-draw-drawio-out.ts  # the draw.io export, read back by the importer
 node scripts/test-draw-drawio.ts    # reading draw.io files, hostile ones included
 node scripts/test-draw-preview.ts   # the still of the first page in a saved file
 node scripts/test-draw-i18n.ts      # every interface string, in every language

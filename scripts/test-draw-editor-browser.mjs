@@ -67,9 +67,15 @@
 //      the line while it is dragged, never the document. Turned shapes have
 //      their dots. A newer build's drawing cannot get in by Replace from JSON,
 //      bento.loadDoc or a kept copy, and opens read-only.
+//  AH. DRAW.IO EXPORT. "Export for draw.io" in the More menu downloads one
+//      .drawio file that this browser's strict XML parser reads, with a
+//      <diagram> per page and every label of the drawing as a plain-text
+//      value (html=0), hostile ones included; nothing in it ran or was asked
+//      for. It is what bento.exportDrawio() gives, and imported back through
+//      the menu it adds the same pages, kinds, labels and glue in one undo step.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
-// those sections, by hand. Both say what they did not run.
+// those sections, by hand (two-letter sections after a comma: DRAW_SECTIONS=,AD). Both say what they did not run.
 //
 // Mutations, each run and judged by exit code:
 //   A. make Canvas.endAt return the free point where it now returns
@@ -123,6 +129,9 @@
 //   P. in canvas.ts: do not wake the lines near a moved shape, pass router 1,
 //      or leave the dots upright; in store.ts: skip frozenBy in replaceDoc or
 //      in the constructor; in autosave.ts: ignore its answer -> P goes red.
+//  AH. leave the "Export for draw.io" item out of main.ts's More menu; write a
+//      label in io/drawio-out.ts without xmlAttr(); write html=1; drop the
+//      source/target of a glued end -> AH goes red.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -202,7 +211,10 @@ const blockOf = (html) => /<script type="application\/bento\+json" id="bento-doc
 /** Start a section; false when this engine does not run it, which is said. */
 const near = (a, b, by = 1.5) => Math.abs(a - b) <= by
 const section = (name) => {
-  const runs = (ONLY ? ONLY.includes(name[0]) : true) && (!WEBKIT || 'JNOP'.includes(name[0]))
+  // one letter, or two after Z: DRAW_SECTIONS=JL,AD runs J, L and AD
+  const key = name.slice(0, name.indexOf('.'))
+  const [singles = '', ...doubles] = ONLY.split(',')
+  const runs = (ONLY ? (key.length === 1 ? singles.includes(key) : doubles.includes(key)) : true) && (!WEBKIT || 'JNOP'.includes(key))
   console.log(`\n${name}${runs ? '' : `  NOT RUN (${WEBKIT ? 'webkit runs only J, N, O and P' : `DRAW_SECTIONS=${ONLY}`})`}`)
   return runs
 }
@@ -1789,6 +1801,74 @@ try {
       `a kept copy of ours is offered and restores; a newer build's is not offered, and not thrown away by opening the file (${JSON.stringify([wrote, ours, changed, theirs])})`)
     ok([...requests, ...o.requests, ...l.requests, ...k.requests].length === 0 && [...errors, ...o.errors, ...l.errors, ...k.errors].length === 0, `no request and no page error (${JSON.stringify([errors, o.errors, l.errors, k.errors])})`)
     await k.ctx.close()
+    await ctx.close()
+  }
+
+  // ─────────────────────────────────────────────────── AH. draw.io export
+  if (section('AH. draw.io export')) {
+    const { ctx, p, requests, errors } = await fresh()
+    const HOSTILE = '<img src=x onerror="window.__pwned=1"> & "q" ]]> \'a\''
+    await p.evaluate((h) => {
+      const b = window.bento
+      const a = b.add('sticky', 900, 700, h)
+      const c = b.add('umlclass', 1200, 700, 'Line one\nLine two')
+      b.connect({ el: a, side: 'right' }, { el: c, side: 'left' }, { text: 'uses' })
+      b.store.change(() => { b.store.doc.pages.push({ id: 'p-ah', name: 'Second <page>', shapes: [{ id: 't1', kind: 'text', x: 0, y: 0, w: 200, h: 40, text: 'On page two' }] }) })
+    }, HOSTILE)
+    await frames(p)
+    const before = await p.evaluate(() => JSON.parse(JSON.stringify(window.bento.doc.pages)))
+    const labels = before.flatMap((pg) => pg.shapes.map((s) => s.text).filter(Boolean))
+    const imgs0 = await p.evaluate(() => document.querySelectorAll('img').length)
+    await p.getByRole('button', { name: 'More', exact: true }).click()
+    const offered = await p.locator('.bkm-item', { hasText: 'Export for draw.io' }).count() === 1
+    ok(offered, 'the More menu offers "Export for draw.io"')
+    if (offered) {
+      const [dl] = await Promise.all([p.waitForEvent('download'), p.locator('.bkm-item', { hasText: 'Export for draw.io' }).click()])
+      const path = join(dir, 'ah.drawio')
+      await dl.saveAs(path)
+      const text = readFileSync(path, 'utf8')
+      ok(/\.drawio$/.test(dl.suggestedFilename()), `the download is a .drawio file (${dl.suggestedFilename()})`)
+      const read = await p.evaluate((x) => {
+        const d = new DOMParser().parseFromString(x, 'application/xml')
+        const err = d.getElementsByTagName('parsererror').length
+        const cells = [...d.getElementsByTagName('mxCell')]
+        return {
+          err, root: d.documentElement.nodeName, diagrams: [...d.getElementsByTagName('diagram')].map((n) => n.getAttribute('name')),
+          values: cells.map((c) => c.getAttribute('value')).filter(Boolean),
+          html: cells.filter((c) => c.getAttribute('style')).map((c) => /(?:^|;)html=0;/.test(c.getAttribute('style'))),
+          tags: [...d.getElementsByTagName('*')].map((n) => n.nodeName).filter((t) => !['mxfile', 'diagram', 'mxGraphModel', 'root', 'mxCell', 'mxGeometry', 'mxPoint', 'Array'].includes(t)),
+          glued: cells.filter((c) => c.getAttribute('edge') === '1' && c.getAttribute('source') && c.getAttribute('target')).length,
+          same: x === window.bento.exportDrawio(),
+        }
+      }, text)
+      ok(read.err === 0 && read.root === 'mxfile' && read.tags.length === 0, `this browser's strict XML parser reads it, and it holds only draw.io's own elements (${read.err} errors, extra ${JSON.stringify(read.tags)})`)
+      ok(JSON.stringify(read.diagrams) === JSON.stringify(before.map((pg) => pg.name)), `a diagram per page, by name (${JSON.stringify(read.diagrams)})`)
+      const missing = labels.filter((l) => !read.values.includes(l))
+      ok(!missing.length && read.values.includes(HOSTILE), `every label of the drawing is in it as text, the hostile one included (missing ${JSON.stringify(missing)})`)
+      ok(read.html.length > 0 && read.html.every(Boolean), 'every cell is html=0: draw.io never reads a label as markup')
+      ok(read.glued >= before[0].shapes.filter((s) => s.kind === 'edge' && s.from.el && s.to.el).length, `glued connectors name their shapes (${read.glued})`)
+      ok(read.same, 'the file is what bento.exportDrawio() gives')
+
+      // and back in, through the menu
+      await p.getByRole('button', { name: 'More', exact: true }).click()
+      const [chooser] = await Promise.all([p.waitForEvent('filechooser'), p.locator('.bkm-item', { hasText: 'Import from draw.io…' }).click()])
+      await chooser.setFiles(path)
+      await p.waitForFunction((n) => window.bento.doc.pages.length === n, before.length * 2, { timeout: 10000 })
+      await frames(p)
+      const after = await p.evaluate(() => JSON.parse(JSON.stringify(window.bento.doc.pages)))
+      const strip = (pg) => pg.shapes.map((s) => [s.kind, s.text ?? '', s.kind === 'edge' ? [pg.shapes.findIndex((x) => x.id === s.from.el), pg.shapes.findIndex((x) => x.id === s.to.el), s.from.side ?? '', s.to.side ?? ''] : [s.x, s.y, s.w, s.h]])
+      const again = after.slice(before.length)
+      ok(again.length === before.length && again.every((pg, i) => isDeepStrictEqual(strip(pg), strip(before[i]))),
+        'imported back, it adds the same pages: kinds, labels, boxes and glue')
+      ok(isDeepStrictEqual(after.slice(0, before.length), before), 'and leaves the pages that were there alone')
+      await p.evaluate(() => { document.querySelector('.bkd-card button')?.click(); window.bento.canvas.root.focus() })
+      await p.keyboard.press('ControlOrMeta+z')
+      await frames(p)
+      ok(isDeepStrictEqual(await p.evaluate(() => JSON.parse(JSON.stringify(window.bento.doc.pages))), before), 'one undo takes the import back')
+      const late = await p.evaluate(() => ({ pwned: window.__pwned ?? null, imgs: document.querySelectorAll('img').length }))
+      ok(late.pwned === null && late.imgs === imgs0 && requests.length === 0 && errors.length === 0,
+        `nothing ran, became an element, or was asked for (${JSON.stringify([late, requests, errors])})`)
+    }
     await ctx.close()
   }
 } finally {

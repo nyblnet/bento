@@ -36,6 +36,7 @@ import { starterDoc } from './starter.ts'
 import { savedNow, wireAutosave } from './autosave.ts'
 import { buildDrawPreview } from './preview.ts'
 import { ImportError, readDrawio, type Imported, type Lost } from './io/drawio.ts'
+import { writeDrawio } from './io/drawio-out.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -379,6 +380,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       more.separator()
       more.item(t('Export page as SVG'), () => exportSvg(false))
       more.item(t('Export selection as SVG'), () => exportSvg(true), { off: !store.selection.size })
+      more.item(t('Export for draw.io'), exportDrawio, { hint: t('Every page, as a .drawio file') })
       more.item(t('Copy the page as text'), () => void copy(describe(store.doc), t('Copied as text')))
       more.separator()
       more.item(t('Copy document JSON'), () => void copy(JSON.stringify(store.doc, null, 1), t('Copied document JSON')))
@@ -776,6 +778,12 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     download(canvas.exportSvg(selectionOnly), `${base}.svg`, 'image/svg+xml')
   }
 
+  /** Every page as one .drawio file, which draw.io opens as it is. */
+  function exportDrawio(): void {
+    const base = (store.doc.title || 'drawing').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').trim().slice(0, 80) || 'drawing'
+    download(writeDrawio(store.doc), `${base}.drawio`, 'application/vnd.jgraph.mxfile')
+  }
+
   async function copy(text: string, said: string): Promise<void> {
     try { await navigator.clipboard.writeText(text); toast(said) } catch {
       // no clipboard permission here (some file:// contexts): show it instead
@@ -1070,6 +1078,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     describe: () => describe(store.doc),
     /** the current page (or the selection) as a standalone SVG document */
     exportSvg: (selectionOnly = false) => canvas.exportSvg(selectionOnly),
+    /** every page as a .drawio document (plain mxGraph XML) */
+    exportDrawio: () => writeDrawio(store.doc),
     /** add a shape centred on a page point; returns its id */
     add: (kind: string, x: number, y: number, text?: string, extra: Record<string, unknown> = {}): string => {
       const s: Shape = { ...newShape(uid('s'), kind, x, y), ...extra }
