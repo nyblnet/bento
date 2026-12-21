@@ -8,6 +8,9 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "1 channel, 1 message from {source}": "{source} から 1 個のチャンネル、1 件のメッセージ",
+  "Imported 1 message into 1 channel.": "1 件のメッセージを 1 個のチャンネルにインポートしました。",
+  "Imported {messages} messages into 1 channel.": "{messages} 件のメッセージを 1 個のチャンネルにインポートしました。",
   "Import history…": "履歴をインポート…",
   "Import history": "履歴のインポート",
   "A Slack, Discord, WhatsApp or Telegram export, as new channels": "Slack・Discord・WhatsApp・Telegram のエクスポートを新しいチャンネルとして追加",

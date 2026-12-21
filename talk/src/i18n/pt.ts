@@ -11,6 +11,9 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "1 channel, 1 message from {source}": "1 canal, 1 mensagem do {source}",
+  "Imported 1 message into 1 channel.": "1 mensagem importada em 1 canal.",
+  "Imported {messages} messages into 1 channel.": "{messages} mensagens importadas em 1 canal.",
   "Import history…": "Importar histórico…",
   "Import history": "Importar histórico",
   "A Slack, Discord, WhatsApp or Telegram export, as new channels": "Uma exportação do Slack, Discord, WhatsApp ou Telegram, como canais novos",

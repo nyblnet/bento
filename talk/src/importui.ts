@@ -66,7 +66,15 @@ export function errorText(e: ImportError): string {
 /** "12 channels, 3,402 messages from Slack" */
 export function summaryLine(p: { from: ImportPlan['from']; channels: number; messages: number }): string {
   const vars = { channels: num(p.channels), messages: num(p.messages), source: SOURCE_NAMES[p.from] }
+  if (p.channels === 1 && p.messages === 1) return t('1 channel, 1 message from {source}', vars)
   return p.channels === 1 ? t('1 channel, {messages} messages from {source}', vars) : t('{channels} channels, {messages} messages from {source}', vars)
+}
+
+/** "Imported 3,402 messages into 12 channels." — one message is one channel */
+function importedLine(s: ImportSummary): string {
+  const vars = { messages: num(s.messages), channels: num(s.channels) }
+  if (s.messages === 1) return t('Imported 1 message into 1 channel.')
+  return s.channels === 1 ? t('Imported {messages} messages into 1 channel.', vars) : t('Imported {messages} messages into {channels} channels.', vars)
 }
 
 /** What was left out, one sentence each. */
@@ -147,7 +155,7 @@ function confirmPlan(host: ImportHost, plan: ImportPlan): void {
     const no = refusal(host)
     if (no) { tell(no); return }
     const s = commitPlan(host.store, plan)
-    if (s) host.status(t('Imported {messages} messages into {channels} channels.', { messages: num(s.messages), channels: num(s.channels) }))
+    if (s) host.status(importedLine(s))
   }
   d.open()
   go.focus()

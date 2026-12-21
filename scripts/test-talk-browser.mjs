@@ -89,6 +89,12 @@
 //      import (the row is off, and window.bento.importHistory says why); a
 //      file that is no export is refused in words.
 //
+//  19. An import's numbers are someone else's: a Telegram export holding a
+//      time past what a Date can hold (date_unixtime 99999999999999) imports
+//      its other message only, the channel renders with no page error and
+//      the Markdown export still runs; one message is "1 channel, 1 message"
+//      in the summary and in the bar, not "1 messages".
+//
 // Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
 // insert a text part with insertAdjacentHTML instead of a text node → both
 // rows of 3 go red (an img and a script element appear).
@@ -1769,6 +1775,48 @@ try {
     ok(off === 'true' && !api.ok && api.code === 'readonly' && await r.evaluate(() => window.bento.doc.channels.length) === n0,
       `a reading copy cannot import: the row is off, and the API says why (${JSON.stringify(api)})`)
     await ic.close()
+  }
+  // ---- 19. an import's out-of-range time, and one message -------------------------------------------------
+  {
+    const c19 = await browser.newContext({ viewport: { width: 1200, height: 800 } })
+    await c19.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await c19.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    await c19.addInitScript(() => { delete window.showSaveFilePicker; localStorage.setItem('bento-author', 'Ana Example') })
+    const z = await openIn(c19, '/fresh.html')
+    const errs19 = []
+    z.on('pageerror', (e) => errs19.push(e.message))
+    const tg = JSON.stringify({ name: 'far', type: 'personal_chat', messages: [
+      { id: 1, type: 'message', date: '5138-11-16T09:46:39', date_unixtime: '99999999999999', from: 'Zed', text: 'from the far future' },
+      { id: 2, type: 'message', date: '2023-11-14T22:13:20', date_unixtime: '1700000000', from: 'Zed', text: 'an ordinary day' },
+    ] })
+    const res = await z.evaluate(async (src) => typeof window.bento.importHistory === 'function'
+      ? window.bento.importHistory(new TextEncoder().encode(src), 'result.json')
+      : { ok: false, code: 'no importHistory' }, tg).catch((e) => ({ ok: false, code: 'threw: ' + String(e.message).split('\n')[0] }))
+    await z.waitForSelector('#tkList .tk-msg .tk-imported', { timeout: 5000 }).catch(() => {})
+    await z.waitForTimeout(150)
+    const shown19 = await texts(z)
+    ok(res.ok && res.messages === 1 && shown19.join('|') === 'an ordinary day' && errs19.length === 0,
+      `a time no Date can hold leaves its message out, and the channel renders with no page error (${JSON.stringify({ res: res.summary ?? res.code, shown19, errs19 })})`)
+    const md19 = await z.evaluate(() => { try { return window.bento.markdown() } catch (e) { return 'THROW ' + e.message } }).catch((e) => 'THROW ' + e.message)
+    ok(md19.includes('an ordinary day') && !md19.startsWith('THROW'), `and the Markdown export still runs (${JSON.stringify(md19.slice(0, 80))})`)
+    // one message through the menu: the summary and the bar say "1 message"
+    const one = JSON.stringify({ channel: { name: 'solo' }, messages: [{ id: '1', timestamp: '2024-03-01T10:00:00Z', content: 'just one', author: { id: '7', name: 'cat' } }] })
+    let sum19 = '', bar19 = ''
+    try {
+      const [fc] = await Promise.all([z.waitForEvent('filechooser', { timeout: 5000 }), (async () => {
+        await z.click('#tkRight .bkm-trigger')
+        await z.locator('.bkm-item', { hasText: 'Import history…' }).click({ timeout: 5000 })
+      })()])
+      await fc.setFiles({ name: 'solo.json', mimeType: 'application/json', buffer: Buffer.from(one) })
+      await z.waitForSelector('.tk-import-sum', { timeout: 5000 })
+      sum19 = await z.$eval('.tk-import-sum', (n) => n.textContent)
+      await z.getByRole('button', { name: 'Import', exact: true }).click({ timeout: 5000 })
+      await z.waitForFunction(() => document.getElementById('tkStatus')?.textContent.startsWith('Imported'), null, { timeout: 5000 })
+      bar19 = await z.$eval('#tkStatus', (n) => n.textContent)
+    } catch { await z.keyboard.press('Escape') }
+    ok(res.summary === '1 channel, 1 message from Telegram' && sum19 === '1 channel, 1 message from Discord' && bar19 === 'Imported 1 message into 1 channel.',
+      `one message reads "1 channel, 1 message", not "1 messages" (${JSON.stringify([res.summary, sum19, bar19])})`)
+    await c19.close()
   }
 } finally {
   await browser.close()

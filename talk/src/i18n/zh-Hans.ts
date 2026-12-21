@@ -8,6 +8,9 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "1 channel, 1 message from {source}": "来自 {source} 的 1 个频道、1 条消息",
+  "Imported 1 message into 1 channel.": "已将 1 条消息导入到 1 个频道。",
+  "Imported {messages} messages into 1 channel.": "已将 {messages} 条消息导入到 1 个频道。",
   "Import history…": "导入历史记录…",
   "Import history": "导入历史记录",
   "A Slack, Discord, WhatsApp or Telegram export, as new channels": "Slack、Discord、WhatsApp 或 Telegram 的导出，作为新频道",
