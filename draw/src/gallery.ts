@@ -76,8 +76,12 @@ export function wireTemplates(store: Store, canvas: Canvas, stage: HTMLElement):
   }
 
   // ── the gallery
+  let isOpen = false
   function open(): void {
-    if (store.readOnly) return
+    // one gallery at a time: a second would stack on the first, and one Escape
+    // would close both
+    if (store.readOnly || isOpen) return
+    isOpen = true
     const body = el('div', 'd-tpl-body')
     const where = el('p', 'd-hint', store.page.shapes.length
       ? t('It goes on a new page, so nothing on this one moves.')
@@ -91,6 +95,7 @@ export function wireTemplates(store: Store, canvas: Canvas, stage: HTMLElement):
       title: t('Templates'),
       content: body,
       onClose: () => {
+        isOpen = false
         // the dialog has put the focus back on its opener; the canvas is where
         // the keys belong now, whether a template came or not
         canvas.root.focus({ preventScroll: true })

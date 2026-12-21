@@ -73,7 +73,8 @@
 //      lands on that page in German, as one undo step, with the camera fitted
 //      to it (measured on screen) and the keys back on the canvas. From the
 //      More menu on a page with a drawing, a template gets a page of its own
-//      and the drawing is left alone. Escape inserts nothing. Nothing is asked
+//      and the drawing is left alone. Escape inserts nothing; asked twice at
+//      once, it opens once. Nothing is asked
 //      of the network. The shell's size is printed (DRAW_BASE_SHELL names a
 //      base build to print the difference against), never asserted.
 //
@@ -1887,6 +1888,20 @@ try {
     await frames(p)
     const esc = await p.evaluate(() => ({ pages: window.bento.doc.pages.length, dialog: !!document.querySelector('[role="dialog"]'), canvas: document.activeElement === window.bento.canvas.root }))
     ok(esc.pages === first.pages && !esc.dialog && esc.canvas, `Escape closes it, inserts nothing, and gives the canvas the keys (${JSON.stringify(esc)})`)
+    // asked twice (a script, a key and a click in one frame), it opens once:
+    // two stacked galleries were closed together by one Escape
+    await p.evaluate(() => { window.bento.templates.open(); window.bento.templates.open() })
+    await frames(p)
+    const twice = await p.evaluate(() => document.querySelectorAll('.d-tpl-card').length)
+    await p.keyboard.press('Escape')
+    await frames(p)
+    const after = await p.evaluate(() => document.querySelectorAll('.d-tpl-card').length)
+    await p.evaluate(() => window.bento.templates.open())
+    await frames(p)
+    const again = await p.evaluate(() => document.querySelectorAll('.d-tpl-card').length)
+    await p.keyboard.press('Escape')
+    await frames(p)
+    ok(twice === 1 && after === 0 && again === 1, `opened twice at once, there is one gallery, and it opens again once closed (${twice}, ${after}, ${again})`)
     await p.click(`button.bkm-trigger[aria-label="${more}"]`)
     await p.getByRole('menuitem', { name: gallery }).click()
     await frames(p)
