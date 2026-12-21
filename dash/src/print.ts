@@ -268,6 +268,13 @@ export interface ColumnPlan {
  */
 const KEEP_BUDGET = 0.4
 
+/** Slack (px) on every "does it fit" comparison. A fit-to-pages scale is
+ *  computed as `avail / natural`, and `natural * that` can come back one ulp
+ *  over `avail` — which, without slack, demoted a fitted sheet to `split`
+ *  and pushed its last column onto a page of its own. A thousandth of a
+ *  pixel is invisible on paper and far above float noise. */
+const FIT_EPS = 1e-3
+
 export function planColumns(
   widths: number[], avail: number, mode: WideMode, keep: number[] = [],
   /** PAGE SETUP: `gutter` 0 when row headings are off; `scale` a scale the
@@ -282,11 +289,11 @@ export function planColumns(
     list.reduce((n, i) => n + widths[i], 0)
   const natural = GUTTER_W + sum(all)
   if (o.scale !== undefined && Number.isFinite(o.scale) && o.scale > 0) {
-    if (natural * o.scale <= avail) return { scale: o.scale, blocks: [all], repeated: [] }
+    if (natural * o.scale <= avail + FIT_EPS) return { scale: o.scale, blocks: [all], repeated: [] }
     mode = 'split'
   }
 
-  if (natural <= avail && mode !== 'split') return { scale: 1, blocks: [all], repeated: [] }
+  if (natural <= avail + FIT_EPS && mode !== 'split') return { scale: 1, blocks: [all], repeated: [] }
   if (mode === 'fit') {
     // Asked for one page wide, and no floor: the reader said so. Still never
     // clipped — the scale is exact, so the last column lands on the paper.
@@ -298,7 +305,7 @@ export function planColumns(
   const scale = mode === 'split'
     ? (o.scale !== undefined && Number.isFinite(o.scale) && o.scale > 0 ? o.scale : 1)
     : Math.max(MIN_SCALE, Math.min(1, avail / natural))
-  if (mode === 'auto' && natural * scale <= avail) {
+  if (mode === 'auto' && natural * scale <= avail + FIT_EPS) {
     return { scale, blocks: [all], repeated: [] }
   }
 
@@ -317,7 +324,7 @@ export function planColumns(
     // A repeated column rides every block; it must not also be placed on its
     // own, or it would print twice on the block it belongs to.
     if (repeated.includes(i)) continue
-    if (cur.length && width + w > avail) {
+    if (cur.length && width + w > avail + FIT_EPS) {
       blocks.push(cur)
       cur = []
       width = fixed

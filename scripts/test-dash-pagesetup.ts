@@ -38,7 +38,7 @@ registerHooks({
 })
 
 const PS = await import('../dash/src/pagesetup.ts')
-const { buildPrintable, planColumns, pageBox, DEFAULT_OPTIONS, PAPERS } = await import('../dash/src/print.ts')
+const { buildPrintable, planColumns, pageBox, DEFAULT_OPTIONS, PAPERS, MARGINS } = await import('../dash/src/print.ts')
 type PrintOptions = import('../dash/src/print.ts').PrintOptions
 type SheetView = import('../dash/src/print.ts').SheetView
 const { applyChoices, choicesOf } = await import('../dash/src/pagesetupui.ts')
@@ -242,6 +242,29 @@ console.log('scaling…')
   const est = 46 + 24 * (rowHs[0] / 18) + rowHs.reduce((n2, x) => n2 + x + 0.6, 0)
   ok(rowHs.length === 301 && est <= box.h, `fit sheet on one page: 301 rows add up to under the page height (${est.toFixed(0)} ≤ ${box.h.toFixed(0)})`)
   ok(one.pages === 1, 'fit sheet on one page: the dialog’s estimate says one page')
+
+  // FLOAT NOISE. The fit scale is `avail / natural`; `natural * scale` can
+  // come out one ulp over `avail`, which once demoted the sheet to `split`
+  // and pushed the last column onto a page of its own (Letter portrait,
+  // 14×96px, headings off was one such case). Every paper, orientation,
+  // margin and gutter, uniform widths 1–60 columns.
+  let split = 0
+  let cases = 0
+  let first = ''
+  for (const p of PAPERS) for (const orientation of ['portrait', 'landscape'] as const)
+    for (const margin of Object.keys(MARGINS)) for (const gutter of [0, 34])
+      for (let k = 1; k <= 60; k++) for (const w of [40, 64, 80, 96, 130, 160]) {
+        const bx = pageBox(opts({ paper: p.id, orientation, margin: margin as PrintOptions['margin'] }))
+        const nat = gutter + k * w
+        const plan = planColumns(Array(k).fill(w), bx.w, 'split', [], { gutter, scale: Math.min(1, bx.w / nat) })
+        cases++
+        if (plan.blocks.length !== 1) { split++; first ||= `${p.id} ${orientation} ${margin} gutter ${gutter} ${k}×${w}px` }
+      }
+  ok(split === 0, `a fitted scale never splits from rounding (${split}/${cases} split${first ? `, e.g. ${first}` : ''})`)
+  const letter14 = ledger(30, 14, { paper: 'letter', orientation: 'portrait', headings: false, fitWidth: 1, fitHeight: 0 })
+  ;(letter14 as unknown as Record<string, unknown>).cols = Object.fromEntries(Array.from({ length: 14 }, (_, c) => [String.fromCharCode(65 + c), 96]))
+  const l14 = buildPrintable(wb([letter14]), [view(letter14)], opts(), NOW)
+  ok(l14.blocks === 1, `fit all columns, Letter portrait, 14×96px, headings off: one block, the last column on page 1 (${l14.blocks})`)
 }
 
 // --- 6. the dialog's arithmetic -------------------------------------------------
