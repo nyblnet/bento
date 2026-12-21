@@ -176,3 +176,34 @@ jobs:
         run: node scripts/test-mail-invite-browser.mjs
       - name: The same rows on WebKit
         run: BENTO_BROWSER=webkit node scripts/test-mail-invite-browser.mjs
+
+  mail-attpreview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: What an attachment may be previewed as, from its bytes
+        # Raster images by magic bytes, with the sniffed type; HTML never, SVG
+        # as text; a claim the bytes do not back is refused; header sizes and
+        # the decode-on-request bound; CSV quoting and caps; direction
+        # overrides removed from file names.
+        run: node scripts/test-mail-attsniff.ts
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: An attachment is previewed over the mailbox, safely, by keyboard
+        # Space opens a PNG at its natural size, → a CSV as a table of text,
+        # an HTML page and HTML labelled image/png are never rendered, a pixel
+        # bomb waits to be asked, Esc revokes every blob: URL, and nothing is
+        # requested.
+        run: node scripts/test-mail-attpreview-browser.mjs

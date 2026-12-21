@@ -18677,3 +18677,22 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/mail: what an attachment preview may show (provisional; unreleased)
+
+- **The bytes decide, never the label.** `mail/src/attsniff.ts` classifies an attachment from its magic bytes.
+  An image is previewed only when its bytes are PNG, JPEG, GIF, WebP, AVIF or BMP, and its blob is made with the
+  SNIFFED type. Bytes that claim to be an image or a PDF (by Content-Type or name) but are not are refused.
+- **HTML is never rendered**, not even in the sealed message frame: it can only be saved. **SVG is never drawn**,
+  not even as `<img src=blob:>`: it is shown as source text. Text, CSV, JSON and code are `textContent` (CSV as a
+  table of text nodes), capped.
+- **PDF is not drawn inside the app.** Measured on Chrome for Testing 158: a blob: PDF in a sandboxed iframe
+  (`sandbox=""` or `allow-same-origin`) gets no viewer at all; only an unsandboxed frame shows it, and that frame
+  is the app's own origin. So a PDF is offered in the browser's viewer in a new tab, after a confirm, with
+  `noopener` (verified: `window.opener` is null there). Its blob URL is revoked after 60 s.
+- **Every blob: URL a preview makes is revoked** when it moves on or closes; thumbnails are canvases drawn from
+  `createImageBitmap` and hold no URL. Over 15 MB, or a header claiming over 50 megapixels, waits for "Show it".
+- **Keys:** Space previews the focused attachment chip, ← → move inside the open preview (commands
+  `mail.att-preview`, `mail.att-next`, `mail.att-prev`). A chip with no preview still saves on click, as before.
+- **File names** are shown with direction overrides, isolates and control characters removed, and cut in the
+  middle so the extension stays visible; the saved name has the overrides removed too.

@@ -80,6 +80,8 @@ export const ENTRIES = [
   { rig: 'test-mail-outgoing-browser.mjs', tier: 'full', why: 'two engines; every way out of mail driven by hand. The exact check itself is in test-mail-grants.ts (fast)' },
   { rig: 'test-mail-invite-browser.mjs', tier: 'full', why: 'two engines; the card clicked by hand. The rules are in test-mail-invite.ts (fast)' },
   { rig: 'test-mail-sanitize-browser.mjs', tier: 'full', why: 'about 17 s here: one page per attack, more than a hundred, so a load cannot be hidden by the next' },
+  { rig: 'test-mail-attsniff.ts', tier: 'fast', why: 'pure classification of attachment bytes, well under a second; what a preview may show rests on it' },
+  { rig: 'test-mail-attpreview-browser.mjs', tier: 'full', why: 'the attachment preview driven by keyboard in the built shell, about 5 s; the byte rules it relies on are in test-mail-attsniff.ts (fast)' },
 
   // ---- platforms: what only a GitHub runner of another kind can run
   { job: /^home-desktop-/, tier: 'deep', why: 'needs Linux with WebKitGTK, TPM and keyring packages (apt), or Windows: the release Mac has neither, so the full check lists it NOT RUN' },

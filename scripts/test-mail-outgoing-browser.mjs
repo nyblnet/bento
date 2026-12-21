@@ -14,7 +14,8 @@
 // Ways out today, each with a clean control and a held token:
 //   save as a download; save in place and Save as (a fake file picker); the
 //   Save button and Cmd/Ctrl+S; bento.serialize(); .ics export, all calendars
-//   and one; a message as .eml, the mailbox as .mbox, a draft as .eml, and an attachment. There is no password save, recovery snapshot or clipboard copy
+//   and one; a message as .eml, the mailbox as .mbox, a draft as .eml, an attachment, and a PDF
+//   attachment opened in a new tab. There is no password save, recovery snapshot or clipboard copy
 //   yet; scripts/test-mail-grants.ts fails when a new way out appears.
 //
 // For each: nothing is written and no file picker opens, the document stays
@@ -245,6 +246,28 @@ try {
   for (const [what, r, place] of [['a message as .eml', await saveEml(), 'message.decoded'], ['an attachment', await saveFile(), 'attachment.content'], ['the mailbox as .mbox', await saveMbox(), 'mailbox.decoded']]) {
     ok(hidden && r.made === 0 && r.alert.up && r.alert.text.includes(place) && !PIECES.some((x) => r.alert.text.includes(x)),
       `${what}: the token is only there once decoded, and nothing is saved (${place})`)
+  }
+  // A PDF opened in the browser's own viewer leaves the page like a save does.
+  const pdfEml = (file) => eml('a pdf', file).replace('Content-Type: application/octet-stream', 'Content-Type: application/pdf').replace('filename="f.bin"', 'filename="f.pdf"')
+  const openPdfTab = async () => {
+    await p.evaluate(() => document.querySelector('.m-alert-x').click())
+    const before = context.pages().length
+    await p.locator('.mv-att[data-kind="pdf"]').click()
+    await p.locator('.mv-attp .mv-btn', { hasText: 'Open in a new tab' }).click()
+    await p.locator('.mv-dialog .mv-btn', { hasText: /^Open$/ }).click()
+    await settle(p)
+    const opened = context.pages().length - before
+    for (const pg of context.pages().slice(before)) await pg.close()
+    await p.keyboard.press('Escape')
+    return { opened, alert: await shown(p) }
+  }
+  await openEml(pdfEml('%PDF-1.4\nclean\n%%EOF'))
+  ok((await openPdfTab()).opened === 1, 'control: a clean PDF attachment opens in a new tab')
+  await openEml(pdfEml(`%PDF-1.4\n${TOKEN}\n%%EOF`))
+  {
+    const r = await openPdfTab()
+    ok(r.opened === 0 && r.alert.up && r.alert.text.includes('attachment.content') && !PIECES.some((x) => r.alert.text.includes(x)),
+      'a PDF attachment opened in a new tab: the token is only there once decoded, and no tab opens (attachment.content)')
   }
   ok((await saveDraftEml('a clean draft \u00fc')).made === 1, 'control: a clean draft downloads')
   await p.fill('.mv-compose textarea', `a draft \u00fc ${TOKEN}`)
