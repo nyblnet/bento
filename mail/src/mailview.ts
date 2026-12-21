@@ -199,7 +199,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   rowsBox.tabIndex = -1;
   listPane.append(searchBox, listHead, rowsBox);
 
-  // the split inbox and the Screener (screener.ts, rules.ts)
+  // the split inbox and new-sender screening (screener.ts, rules.ts)
   const splits = createSplits({
     ctx, list: rowsBox,
     me: () => myAddress()?.addr ?? '',
@@ -293,7 +293,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       b.dataset.folder = f.id;
       if (f.role) b.dataset.role = f.role;
       folders.append(b);
-      // the Screener's lists sit under the inbox (screener.ts)
+      // the New senders and Screened out lists sit under the inbox (screener.ts)
       if (f.role === 'inbox') folders.append(...splits.sideItems(!query && sel.kind === 'list' ? sel.id as ListId : null));
     }
 
@@ -477,7 +477,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     const me = myAddress()?.addr ?? '';
     const folder = currentFolder();
     const frag = document.createDocumentFragment();
-    const cards = !query && sel.kind === 'list' && sel.id === 'screener';
+    const cards = !query && sel.kind === 'list' && sel.id === 'new-senders';
     for (let i = from; i < to; i++) frag.append(cards ? splits.card(rows[i]) : rowFor(rows[i], now, me, folder));
     rowsBox.querySelector('.mv-more')?.remove();
     rowsBox.append(frag);
@@ -506,7 +506,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     else if (sel.kind === 'label') listTitle.textContent = store.doc.labels.find((l) => l.id === sel.id)?.name ?? t('Label');
     else listTitle.textContent = f ? folderName(f) : t('Mail');
     listCount.textContent = rows.length === 1 ? t('1 conversation') : t('{n} conversations', { n: count(rows.length) });
-    if (!query && sel.kind === 'list' && sel.id === 'screener') listCount.textContent = rows.length === 1 ? t('1 sender') : t('{n} senders', { n: count(rows.length) });
+    if (!query && sel.kind === 'list' && sel.id === 'new-senders') listCount.textContent = rows.length === 1 ? t('1 sender') : t('{n} senders', { n: count(rows.length) });
     rowsBox.replaceChildren();
     splits.paint();
     const lead = !query && sel.kind === 'list' ? splits.lead(sel.id as ListId) : null;

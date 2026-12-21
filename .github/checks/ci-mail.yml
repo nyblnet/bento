@@ -185,11 +185,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Rules, splits and the Screener, as the file holds them
+      - name: Rules, splits and new-sender screening, as the file holds them
         # The format is additive (repair reported, unknown fields kept); a rule
         # with a condition this build cannot read is never applied; address
         # beats domain beats query; the built-in splits read the headers; the
-        # Screener holds only first-time senders; decisions undo as one step.
+        # screening holds only first-time senders; decisions undo as one step.
         run: node scripts/test-mail-rules.ts
       - name: Install browser test runtime
         # Pinned outside app packages: browser automation is not shipped in documents.
@@ -201,7 +201,7 @@ jobs:
         run: |
           npm ci --prefix mail
           npm run build:single --prefix mail
-      - name: The Screener and the split inbox, by keyboard and by hand
+      - name: New-sender screening and the split inbox, by keyboard and by hand
         # Tabs over the inbox and Tab/Shift+Tab only with focus on the list; a
         # first-time sender waits, y lets them in (the rule is in the save),
         # undo takes it back, n screens them out; Move sender to a split.

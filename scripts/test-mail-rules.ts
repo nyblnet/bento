@@ -1,20 +1,20 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
-// bento/mail rules, splits and the Screener.  node scripts/test-mail-rules.ts
+// bento/mail rules, splits and new-sender screening.  node scripts/test-mail-rules.ts
 //
 // The rules live in the file (doc.rules), so a copy of the mailbox sorts its
 // mail the same way anywhere. What must hold:
 //
-//   1. THE FORMAT IS ADDITIVE (model.ts). Rules, splits and the Screener
+//   1. THE FORMAT IS ADDITIVE (model.ts). Rules, splits and the screening
 //      setting are repaired deterministically and every repair is reported;
 //      unknown fields ride along; a file without them reads unchanged.
 //   2. A RULE THIS BUILD CANNOT FULLY READ IS NEVER APPLIED (rules.ts): a
 //      match condition from a newer build could make it narrower.
 //   3. PRECEDENCE: address beats domain beats query; later beats earlier.
-//   4. THE BUILT-IN SPLITS read the headers (Feed: List-Id, List-Unsubscribe,
-//      bulk Precedence; Paper Trail: receipts and notifications).
-//   5. THE SCREENER holds a first-time sender only: not someone I wrote to,
+//   4. THE BUILT-IN SPLITS read the headers (news: List-Id, List-Unsubscribe,
+//      bulk Precedence; receipts: receipts and notifications).
+//   5. SCREENING NEW SENDERS holds a first-time sender only: not someone I wrote to,
 //      not someone already in the file before it was turned on, not a
 //      conversation I am in, and only while it is on.
 
@@ -62,25 +62,25 @@ const verdicts = (d: MailDoc, me = 'you@example.com') => {
 
 // ─────────────────────────────────────────────────────────── the format
 
-H('rules, splits and the Screener in the file: repair and additivity');
+H('rules, splits and screening in the file: repair and additivity');
 {
   const base = JSON.parse(JSON.stringify(emptyDoc()));
   const plain = parseDoc(JSON.stringify(base));
-  ok(plain.ok && !('splits' in plain.doc) && !('screener' in plain.doc) && plain.repaired.length === 0,
-    'a file without splits or a Screener setting reads unchanged, with nothing reported');
+  ok(plain.ok && !('splits' in plain.doc) && !('screening' in plain.doc) && plain.repaired.length === 0,
+    'a file without splits or a screening setting reads unchanged, with nothing reported');
   const text = JSON.stringify({
     ...base,
     rules: [
-      { id: 'r1', match: { from: 'ana@example.org' }, action: { split: 'feed' }, note: 'kept' },
-      { match: { query: 'from:@shop.example' }, action: { split: 'paper' } },
-      { match: { query: 'from:@shop.example' }, action: { split: 'paper' } },
-      { id: 'r1', match: { from: 'dup@example.org' }, action: { split: 'feed' } },
+      { id: 'r1', match: { from: 'ana@example.org' }, action: { split: 'news' }, note: 'kept' },
+      { match: { query: 'from:@shop.example' }, action: { split: 'receipts' } },
+      { match: { query: 'from:@shop.example' }, action: { split: 'receipts' } },
+      { id: 'r1', match: { from: 'dup@example.org' }, action: { split: 'news' } },
       'nonsense',
       { id: 'r4', match: { from: 7, future: { x: 1 } }, action: { screen: 'maybe', label: '', later: true } },
       { id: 'r5' },
     ],
-    splits: [{ id: 's1', name: 'Clients', extra: 1 }, { id: 'feed', name: 'Mine' }, { id: 's1', name: 'Again' }, { id: 's2' }, { name: 'no id' }],
-    screener: { on: true, since: 5, theme: 'x' },
+    splits: [{ id: 's1', name: 'Clients', extra: 1 }, { id: 'news', name: 'Mine' }, { id: 's1', name: 'Again' }, { id: 's2' }, { name: 'no id' }],
+    screening: { on: true, since: 5, theme: 'x' },
   });
   const a = parseDoc(text), b = parseDoc(text);
   if (!a.ok || !b.ok) throw new Error('fixture refused');
@@ -100,15 +100,15 @@ H('rules, splits and the Screener in the file: repair and additivity');
   }
   ok(said(a.repaired, /rules\[6\]\.match was not an object/), 'a rule with no match is kept, empty, and reported');
   same(a.doc.splits?.map((s) => [s.id, s.name]), [['s1', 'Clients'], ['s2', 's2']], 'splits: a built-in id, a duplicate and an id-less one dropped; a missing name set to the id');
-  ok(said(a.repaired, /splits\[1\]: dropped, a built-in id "feed"/) && said(a.repaired, /splits\[2\]: dropped, duplicate/) && said(a.repaired, /splits\[3\]: name was not text/), 'reported');
+  ok(said(a.repaired, /splits\[1\]: dropped, a built-in id "news"/) && said(a.repaired, /splits\[2\]: dropped, duplicate/) && said(a.repaired, /splits\[3\]: name was not text/), 'reported');
   same(a.doc.splits?.[0].extra, 1, 'an unknown field on a split rides along');
-  same(a.doc.screener, { on: true, since: 5, theme: 'x' }, 'the Screener setting is read, its unknown field kept');
-  const bad = parseDoc(JSON.stringify({ ...base, screener: { on: 'yes', since: -1 } }));
-  ok(bad.ok && bad.doc.screener?.on === false && bad.doc.screener.since === 0 && said(bad.repaired, /screener\.on/) && said(bad.repaired, /screener\.since/),
-    'a Screener setting of the wrong type reads as off, reported');
-  const gone = parseDoc(JSON.stringify({ ...base, screener: 'on', splits: 'x' }));
-  ok(gone.ok && !gone.doc.screener && gone.doc.splits?.length === 0 && said(gone.repaired, /screener was not an object/) && said(gone.repaired, /splits was not a list/),
-    'a Screener setting that is not an object is removed (off), splits that are not a list read as none; both reported');
+  same(a.doc.screening, { on: true, since: 5, theme: 'x' }, 'the screening setting is read, its unknown field kept');
+  const bad = parseDoc(JSON.stringify({ ...base, screening: { on: 'yes', since: -1 } }));
+  ok(bad.ok && bad.doc.screening?.on === false && bad.doc.screening.since === 0 && said(bad.repaired, /screening\.on/) && said(bad.repaired, /screening\.since/),
+    'a screening setting of the wrong type reads as off, reported');
+  const gone = parseDoc(JSON.stringify({ ...base, screening: 'on', splits: 'x' }));
+  ok(gone.ok && !gone.doc.screening && gone.doc.splits?.length === 0 && said(gone.repaired, /screening was not an object/) && said(gone.repaired, /splits was not a list/),
+    'a screening setting that is not an object is removed (off), splits that are not a list read as none; both reported');
   const again = parseDoc(JSON.stringify(a.doc));
   ok(again.ok && again.repaired.length === 0, `what a repair wrote reads back with nothing more to repair (${again.ok ? again.repaired.join('; ') : ''})`);
 }
@@ -118,11 +118,11 @@ H('rules, splits and the Screener in the file: repair and additivity');
 H('a rule this build cannot fully read is never applied');
 {
   const live = liveRules([
-    { id: 'a', match: { from: 'ana@example.org' }, action: { split: 'feed' } },
-    { id: 'b', match: { from: 'ana@example.org', viaList: 'x' }, action: { split: 'paper' } },
-    { id: 'c', match: {}, action: { split: 'paper' } },
-    { id: 'd', match: { from: 'not an address' }, action: { split: 'paper' } },
-    { id: 'e', match: { query: '   ' }, action: { split: 'paper' } },
+    { id: 'a', match: { from: 'ana@example.org' }, action: { split: 'news' } },
+    { id: 'b', match: { from: 'ana@example.org', viaList: 'x' }, action: { split: 'receipts' } },
+    { id: 'c', match: {}, action: { split: 'receipts' } },
+    { id: 'd', match: { from: 'not an address' }, action: { split: 'receipts' } },
+    { id: 'e', match: { query: '   ' }, action: { split: 'receipts' } },
   ]);
   same(live.map((l) => l.rule.id), ['a'], 'an unknown match condition, an empty match, an unusable address and an empty query: none applied');
   same([fromTarget('Ana@Example.ORG '), fromTarget('@Shop.example'), fromTarget('shop.example')], [{ addr: 'ana@example.org' }, { domain: 'shop.example' }, {}], 'from: an address, an @domain, or nothing');
@@ -142,8 +142,8 @@ H('the built-in splits read the message');
   const inBody = msg({ id: 'q', from: 'ben@example.com' });
   inBody.raw = inBody.raw.replace('Body.', 'List-Unsubscribe: <mailto:x@y>');
   same([plain, news, listId, bulk, receipt, notif, noreply, auto, notAuto, inBody].map(builtinSplit),
-    ['imbox', 'feed', 'feed', 'feed', 'paper', 'paper', 'paper', 'paper', 'imbox', 'imbox'],
-    'Imbox; Feed by List-Unsubscribe, List-Id, Precedence: bulk; Paper Trail by receipt subject, notifications@, no-reply@, Auto-Submitted; not Auto-Submitted: no, nor a header-like line in the body');
+    ['people', 'news', 'news', 'news', 'receipts', 'receipts', 'receipts', 'receipts', 'people', 'people'],
+    'people; news by List-Unsubscribe, List-Id, Precedence: bulk; receipts by receipt subject, notifications@, no-reply@, Auto-Submitted; not Auto-Submitted: no, nor a header-like line in the body');
   ok(headerHints(news) === headerHints(news), 'the header read is kept in memory, once per message');
   same(Object.keys(news.sum).includes('list'), false, 'and nothing is added to the stored summary');
 }
@@ -154,31 +154,31 @@ H('precedence: address beats domain beats query; later beats earlier');
   const d = doc([m], {
     splits: [{ id: 's1', name: 'Shop' }, { id: 's2', name: 'Ana' }],
     rules: [
-      { id: 'q', match: { query: 'subject:hi' }, action: { split: 'paper' } },
+      { id: 'q', match: { query: 'subject:hi' }, action: { split: 'receipts' } },
       { id: 'd2', match: { from: '@shop.example' }, action: { split: 's1' } },
       { id: 'a1', match: { from: 'ana@mail.shop.example' }, action: { split: 's2' } },
-      { id: 'd1', match: { from: '@mail.shop.example' }, action: { split: 'feed' } },
+      { id: 'd1', match: { from: '@mail.shop.example' }, action: { split: 'news' } },
     ],
   });
   const c = classifier(d, { me: '', tz: 'UTC' });
   same(c.message(m, inboxOf(d)).split, 's2', 'the address rule wins over two domain rules and a query, wherever it is in the list');
   d.rules = d.rules.filter((r) => r.id !== 'a1');
-  same(classifier(d, { me: '', tz: 'UTC' }).message(m, inboxOf(d)).split, 'feed', 'then the longer domain (a subdomain) wins');
+  same(classifier(d, { me: '', tz: 'UTC' }).message(m, inboxOf(d)).split, 'news', 'then the longer domain (a subdomain) wins');
   d.rules = d.rules.filter((r) => r.id !== 'd1');
   same(classifier(d, { me: '', tz: 'UTC' }).message(m, inboxOf(d)).split, 's1', 'a domain covers its subdomains');
   d.rules = d.rules.filter((r) => r.id !== 'd2');
-  same(classifier(d, { me: '', tz: 'UTC' }).message(m, inboxOf(d)).split, 'paper', 'a rule is a query: subject:hi places it');
-  d.rules.push({ id: 'q2', match: { query: 'from:ana' }, action: { split: 'feed' } });
-  same(classifier(d, { me: '', tz: 'UTC' }).message(m, inboxOf(d)).split, 'feed', 'between two queries, the later one');
+  same(classifier(d, { me: '', tz: 'UTC' }).message(m, inboxOf(d)).split, 'receipts', 'a rule is a query: subject:hi places it');
+  d.rules.push({ id: 'q2', match: { query: 'from:ana' }, action: { split: 'news' } });
+  same(classifier(d, { me: '', tz: 'UTC' }).message(m, inboxOf(d)).split, 'news', 'between two queries, the later one');
   d.rules.push({ id: 'q3', match: { query: 'from:ana' }, action: { split: 'gone' } });
-  same(classifier(d, { me: '', tz: 'UTC' }).message(m, inboxOf(d)).split, 'feed', 'a rule naming a split that is not in the file is ignored for the split');
+  same(classifier(d, { me: '', tz: 'UTC' }).message(m, inboxOf(d)).split, 'news', 'a rule naming a split that is not in the file is ignored for the split');
   d.labels.push({ id: 'l1', name: 'Shop' });
   d.rules.push({ id: 'lab', match: { from: '@shop.example' }, action: { label: 'l1', folder: 'f-archive' } }, { id: 'lab2', match: { query: 'hi' }, action: { label: 'nope', folder: 'nope' } });
   const v = classifier(d, { me: '', tz: 'UTC' }).message(m, inboxOf(d));
   same([v.labels, v.folder], [['l1'], 'f-archive'], 'label and folder actions name only what the file has');
 }
 
-H('the Screener');
+H('new-sender screening');
 {
   const SINCE = 1000;
   const known = msg({ id: 'k1', from: 'ben@example.com', added: 10 });
@@ -192,7 +192,7 @@ H('the Screener');
   const off = doc([known, knownLater, stranger, wrote, replied, outDom], {}, [toMei, myReply]);
   const vOff = verdicts(off);
   ok(Object.values(vOff).every((v) => v.screen === null), 'off (the default): nobody waits');
-  const on = doc([known, knownLater, stranger, wrote, replied, outDom], { screener: { on: true, since: SINCE } }, [toMei, myReply]);
+  const on = doc([known, knownLater, stranger, wrote, replied, outDom], { screening: { on: true, since: SINCE } }, [toMei, myReply]);
   const v = verdicts(on);
   same([v.s1.screen, v.d1.screen], ['waiting', 'waiting'], 'on: a first-time sender waits');
   same(v.k2.screen, null, 'a sender already in the file before it was turned on does not');
@@ -203,10 +203,10 @@ H('the Screener');
   on.rules.push({ id: 'y', match: { from: 'deals@spam.example' }, action: { screen: 'in' } });
   same(verdicts(on).d1.screen, null, 'an address let in beats its domain screened out');
   off.rules.push({ id: 'x', match: { from: '@spam.example' }, action: { screen: 'out' } });
-  same(verdicts(off).d1.screen, 'out', 'a No stays a No with the Screener off');
+  same(verdicts(off).d1.screen, 'out', 'a No stays a No with screening off');
   same(classifier(on, { me: '', tz: 'UTC' }).screenOf('Deals@Spam.example'), 'in', 'screenOf reads an address case-blind');
   // a From that is not a plain address: no decision can name it, so it is not held
-  const odd = doc([msg({ id: 'q1', from: '@gmail.example', added: 2000 }), msg({ id: 'q2', from: 'foo', added: 2000, mid: 'q2@x' })], { screener: { on: true, since: SINCE } });
+  const odd = doc([msg({ id: 'q1', from: '@gmail.example', added: 2000 }), msg({ id: 'q2', from: 'foo', added: 2000, mid: 'q2@x' })], { screening: { on: true, since: SINCE } });
   const vo = verdicts(odd);
   same([vo.q1.sender, vo.q1.screen, vo.q2.sender, vo.q2.screen], ['', null, '', null], 'a sender of "@gmail.example" or "foo" has no sender to sort by and is not held');
   const before = JSON.stringify(odd.rules);
@@ -217,13 +217,13 @@ H('the Screener');
 H('decisions are rules, one undo step each');
 {
   const stranger = msg({ id: 's1', from: 'zed@stranger.example', added: 2000 });
-  const store = new Store(doc([stranger], { screener: { on: true, since: 1000 } }));
+  const store = new Store(doc([stranger], { screening: { on: true, since: 1000 } }));
   let n = 0;
   const mk = () => `r-${++n}`;
   store.commit((d) => { setSenderAction(d, 'Zed@Stranger.example', { screen: 'in' }, mk); }, 'Let in');
   same(store.doc.rules, [{ id: 'r-1', match: { from: 'zed@stranger.example' }, action: { screen: 'in' } }], 'Yes writes one rule for the address');
-  store.commit((d) => { setSenderAction(d, 'zed@stranger.example', { split: 'feed' }, mk); }, 'Move');
-  same(store.doc.rules, [{ id: 'r-1', match: { from: 'zed@stranger.example' }, action: { screen: 'in', split: 'feed' } }], 'moving the sender updates that rule, not a second one');
+  store.commit((d) => { setSenderAction(d, 'zed@stranger.example', { split: 'news' }, mk); }, 'Move');
+  same(store.doc.rules, [{ id: 'r-1', match: { from: 'zed@stranger.example' }, action: { screen: 'in', split: 'news' } }], 'moving the sender updates that rule, not a second one');
   ok(senderRule(store.doc.rules, 'ZED@stranger.example')?.id === 'r-1', 'found again case-blind');
   store.undo();
   same(store.doc.rules[0].action, { screen: 'in' }, 'undo takes back the move');
@@ -233,10 +233,10 @@ H('decisions are rules, one undo step each');
   const d = doc([], { splits: [{ id: 's1', name: 'A' }], rules: [
     { id: 'a', match: { query: 'x' }, action: { split: 's1' } },
     { id: 'b', match: { from: 'a@b.example' }, action: { split: 's1', screen: 'in' } },
-    { id: 'c', match: { from: 'c@b.example' }, action: { split: 'feed' } },
+    { id: 'c', match: { from: 'c@b.example' }, action: { split: 'news' } },
   ] });
   deleteSplit(d, 's1');
-  same([d.splits, d.rules.map((r) => [r.id, r.action])], [[], [['b', { screen: 'in' }], ['c', { split: 'feed' }]]],
+  same([d.splits, d.rules.map((r) => [r.id, r.action])], [[], [['b', { screen: 'in' }], ['c', { split: 'news' }]]],
     'deleting a split removes it, the rules that only pointed there, and the pointer from the others');
 }
 

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The Bento authors
 //
 // The rules engine: which split of the inbox a message belongs in, whether
-// the Screener holds it, and what a rule files or labels on arrival.
+// it waits as a new sender, and what a rule files or labels on arrival.
 //
 // THE RULES LIVE IN THE FILE (`doc.rules`, model.ts), so they travel with the
 // mailbox: a copy of the file sorts its mail the same way on any machine,
@@ -12,8 +12,8 @@
 //                 which also covers its subdomains)
 //   match.query   search words, read by search.ts: A RULE IS A QUERY, the same
 //                 words the search box takes
-//   action.split  imbox, feed, paper, or the id of one of `doc.splits`
-//   action.screen in / out: the Screener's answer for the sender
+//   action.split  people, news, receipts, or the id of one of `doc.splits`
+//   action.screen in / out: the screening answer for the sender
 //   action.label, action.folder: applied to mail as it arrives (import)
 //
 // A rule whose match holds a condition this build does not know is never
@@ -24,18 +24,18 @@
 // one for a domain (the longer domain first), which beats a query; among
 // equals, the later rule in the list wins (the newer decision).
 //
-// WITHOUT A RULE the built-in splits read the message: Paper Trail for
+// WITHOUT A RULE the built-in splits read the message: `receipts` for
 // receipts and notifications (a sender like notifications@ or receipts@, a
-// subject like "Your receipt"), Feed for newsletters (List-Id,
-// List-Unsubscribe or a bulk Precedence header), then Paper Trail again for
-// other automatic mail (no-reply senders, Auto-Submitted), Imbox for the rest.
+// subject like "Your receipt"), `news` for newsletters (List-Id,
+// List-Unsubscribe or a bulk Precedence header), then `receipts` again for
+// other automatic mail (no-reply senders, Auto-Submitted), `people` for the rest.
 // The headers are read from the stored source lazily, once per message, and
 // kept in memory: nothing is added to the stored summary.
 //
-// THE SCREENER holds a conversation in the inbox when its latest message is
-// from a first-time sender (a plain address; see thread()): no screen decision for the address or its domain,
-// no mail from me to them, no mail of theirs in the file from before the
-// Screener was turned on, and no message from me in the conversation.
+// SCREENING NEW SENDERS holds a conversation in the inbox when its latest
+// message is from a first-time sender (a plain address; see thread()): no screen decision for the address or its domain,
+// no mail from me to them, no mail of theirs in the file from before
+// screening was turned on, and no message from me in the conversation.
 // Screened-out mail is not moved: it stays where it is and leaves the inbox's
 // view, so taking the decision back (undo, or Yes later) loses nothing.
 //
@@ -105,9 +105,9 @@ function rank(l: Live): number {
 
 // ───────────────────────────────────────────────────── the built-in splits
 
-const PAPER_LOCAL = /^(?:notifications?|notify|receipts?|billing|invoices?|orders?|alerts?|security|accounts?|mailer-daemon|postmaster|bounces?|shipping|payments?)(?:[+._-]|$)/;
+const RECEIPT_LOCAL = /^(?:notifications?|notify|receipts?|billing|invoices?|orders?|alerts?|security|accounts?|mailer-daemon|postmaster|bounces?|shipping|payments?)(?:[+._-]|$)/;
 const NOREPLY_LOCAL = /^(?:no[-_.]?reply|do[-_.]?not[-_.]?reply|noreply|donotreply|automated|auto)(?:[+._-]|$)/;
-const PAPER_SUBJECT = /\b(?:receipt|invoice|your order|order (?:confirmation|confirmed|#|number)|payment (?:received|confirmation|confirmed)|has shipped|shipping confirmation|booking confirmation|password reset|verify your|sign-in|security alert)\b/i;
+const RECEIPT_SUBJECT = /\b(?:receipt|invoice|your order|order (?:confirmation|confirmed|#|number)|payment (?:received|confirmation|confirmed)|has shipped|shipping confirmation|booking confirmation|password reset|verify your|sign-in|security alert)\b/i;
 
 interface Heads { n: number; list: boolean; auto: boolean }
 const heads = new Map<string, Heads>();
@@ -139,11 +139,11 @@ export function builtinSplit(m: StoredMessage): SplitId {
   const from = norm(m.sum.from);
   const at = from.lastIndexOf('@');
   const local = at < 0 ? from : from.slice(0, at);
-  if (PAPER_LOCAL.test(local) || PAPER_SUBJECT.test(m.sum.subject)) return 'paper';
+  if (RECEIPT_LOCAL.test(local) || RECEIPT_SUBJECT.test(m.sum.subject)) return 'receipts';
   const h = headerHints(m);
-  if (h.list) return 'feed';
-  if (NOREPLY_LOCAL.test(local) || h.auto) return 'paper';
-  return 'imbox';
+  if (h.list) return 'news';
+  if (NOREPLY_LOCAL.test(local) || h.auto) return 'receipts';
+  return 'people';
 }
 
 // ─────────────────────────────────────────────────────────────── a verdict
@@ -161,7 +161,7 @@ export interface ThreadVerdict {
   sender: string;
   fromName: string;
   split: SplitId;
-  /** out: screened out. waiting: in the Screener. null: in the inbox */
+  /** out: screened out. waiting: in New senders. null: in the inbox */
   screen: 'out' | 'waiting' | null;
 }
 
@@ -181,7 +181,7 @@ export interface Classifier {
   thread(th: Thread): ThreadVerdict;
   /** every split a rule may name: the built-in ones, then the file's */
   splits: SplitId[];
-  /** is the Screener on? */
+  /** is screening on? */
   screening: boolean;
 }
 
@@ -194,12 +194,12 @@ export function classifier(doc: MailDoc, cx: ClassifyContext): Classifier {
   const folderIds = new Set(doc.folders.map((f) => f.id));
   const me = norm(cx.me);
 
-  const screening = doc.screener?.on === true;
-  const since = doc.screener?.since ?? 0;
-  // who I have written to, and who was in the file before the Screener
+  const screening = doc.screening?.on === true;
+  const since = doc.screening?.since ?? 0;
+  // who I have written to, and who was in the file before screening
   const wroteTo = new Set<string>();
   const earlier = new Set<string>();
-  // only the Screener needs these; a file with it off skips the walk
+  // only screening needs these; a file with it off skips the walk
   if (screening) for (const f of doc.folders) {
     const sentBox = f.role === 'sent';
     for (const m of f.messages) {
@@ -257,12 +257,12 @@ export function classifier(doc: MailDoc, cx: ClassifyContext): Classifier {
       if (it.folder.role === 'sent' || (me && from === me)) { mine = true; continue; }
       if (it.folder.role === 'inbox') latest = it;
     }
-    if (!latest) return { sender: '', fromName: '', split: 'imbox', screen: null };
+    if (!latest) return { sender: '', fromName: '', split: 'people', screen: null };
     const v = message(latest.msg, latest.folder);
     // only a plain address is a sender a decision can name: a From of "@x.org"
     // would make a Yes or a No a rule for the whole domain, and one of "foo"
     // a rule nothing matches (a card that never leaves). Such mail has no
-    // sender to sort by: rules still place it, the Screener does not hold it.
+    // sender to sort by: rules still place it, screening does not hold it.
     const sender = fromTarget(latest.msg.sum.from).addr ?? '';
     let screen: ThreadVerdict['screen'] = null;
     if (v.screen === 'out') screen = 'out';

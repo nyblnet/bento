@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
-// bento/mail: the Screener and the split inbox, driven by hand in the built
+// bento/mail: new-sender screening and the split inbox, driven by hand in the built
 // shell.  npm run build:single --prefix mail && node scripts/test-mail-screener-browser.mjs
 //
 // The engine's rules are in test-mail-rules.ts (fast). Here, through the app:
-//   - the inbox has tabs, Imbox / Feed / Paper Trail; a newsletter is in Feed
-//     and not in Imbox; Tab and Shift+Tab change split while focus is on the
+//   - the inbox has tabs, People / Newsletters / Receipts; a newsletter is in
+//     Newsletters and not in People; Tab and Shift+Tab change split while focus is on the
 //     list (j from nothing puts it there), and not with focus on nothing,
 //     while typing in search or on a button (Tab moves focus);
-//   - the Screener is off until turned on; then mail imported from a
-//     first-time sender waits in it instead of the inbox, as a card;
+//   - screening is off until turned on; then mail imported from a
+//     first-time sender waits in New senders instead of the inbox, as a card;
 //   - y (Yes) lets the sender in: the rule is in what a save writes, and the
 //     conversation is in the inbox; ⌘Z takes the decision back;
 //   - n (No) keeps it out, in "Screened out";
-//   - "Move sender to… Feed" on a conversation makes a rule and moves it;
+//   - "Move sender to… Newsletters" on a conversation makes a rule and moves it;
 //   - a sender's name with markup in it is shown as text, and nothing is
 //     requested.
 import { buildMessage, summarize } from '../mail/src/mime.ts'
@@ -59,76 +59,76 @@ try {
   H('the split inbox')
   try {
     const tabs = await p.evaluate(() => [...document.querySelectorAll('.mv-splits .mv-split')].map((b) => b.querySelector('.mv-split-name').textContent))
-    ok(JSON.stringify(tabs) === JSON.stringify(['Imbox', 'Feed', 'Paper Trail']), `the inbox has three tabs (${JSON.stringify(tabs)})`)
-    ok(await tab() === 'imbox' && JSON.stringify(await subjects()) === JSON.stringify(['Lunch on Friday?']), `Imbox holds the person, not the newsletter or the receipt (${JSON.stringify(await subjects())})`)
+    ok(JSON.stringify(tabs) === JSON.stringify(['People', 'Newsletters', 'Receipts']), `the inbox has three tabs (${JSON.stringify(tabs)})`)
+    ok(await tab() === 'people' && JSON.stringify(await subjects()) === JSON.stringify(['Lunch on Friday?']), `People holds the person, not the newsletter or the receipt (${JSON.stringify(await subjects())})`)
     // focus on nothing (just opened): Tab moves focus into the page as always, so it stays reachable
     await p.evaluate(() => document.activeElement?.blur())
     await p.keyboard.press('Tab')
-    ok(await tab() === 'imbox' && await p.evaluate(() => !!document.activeElement && document.activeElement !== document.body),
+    ok(await tab() === 'people' && await p.evaluate(() => !!document.activeElement && document.activeElement !== document.body),
       `Tab with focus on nothing moves focus into the page and leaves the split alone (${await tab()})`)
     await p.evaluate(() => document.activeElement?.blur())
     await p.keyboard.press('j')
     ok(await p.evaluate(() => document.activeElement?.classList.contains('mv-rows')), 'j from nothing puts the focus on the list')
     await p.keyboard.press('Tab')
-    ok(await tab() === 'feed', `so Tab then changes split (${await tab()})`)
+    ok(await tab() === 'news', `so Tab then changes split (${await tab()})`)
     await p.keyboard.press('Shift+Tab')
     await p.focus('.mv-rows')
     await p.keyboard.press('Tab')
-    ok(await tab() === 'feed' && JSON.stringify(await subjects()) === JSON.stringify(['Issue 42']), `Tab with focus on the list: Feed, holding the newsletter (${await tab()}, ${JSON.stringify(await subjects())})`)
+    ok(await tab() === 'news' && JSON.stringify(await subjects()) === JSON.stringify(['Issue 42']), `Tab with focus on the list: Newsletters, holding the newsletter (${await tab()}, ${JSON.stringify(await subjects())})`)
     ok(await p.evaluate(() => document.activeElement?.classList.contains('mv-rows')), 'and focus stays on the list')
     await p.keyboard.press('Tab')
-    ok(await tab() === 'paper' && JSON.stringify(await subjects()) === JSON.stringify(['Your receipt for order 1001']), `Tab again: Paper Trail, holding the receipt (${JSON.stringify(await subjects())})`)
+    ok(await tab() === 'receipts' && JSON.stringify(await subjects()) === JSON.stringify(['Your receipt for order 1001']), `Tab again: Receipts, holding the receipt (${JSON.stringify(await subjects())})`)
     await p.keyboard.press('Shift+Tab')
     await p.keyboard.press('Shift+Tab')
-    ok(await tab() === 'imbox', `Shift+Tab twice: back to Imbox (${await tab()})`)
+    ok(await tab() === 'people', `Shift+Tab twice: back to People (${await tab()})`)
     const counts = await p.evaluate(() => Object.fromEntries([...document.querySelectorAll('.mv-split')].map((b) => [b.dataset.split, b.querySelector('.mv-split-count')?.textContent ?? ''])))
-    ok(counts.imbox === '1' && counts.feed === '1' && counts.paper === '1', `each tab counts its unread conversations (${JSON.stringify(counts)})`)
+    ok(counts.people === '1' && counts.news === '1' && counts.receipts === '1', `each tab counts its unread conversations (${JSON.stringify(counts)})`)
     await p.focus('.mv-search-input')
     await p.keyboard.press('Tab')
-    ok(await tab() === 'imbox', 'Tab while in the search box does not change split')
+    ok(await tab() === 'people', 'Tab while in the search box does not change split')
     await p.focus('.m-bar button')
     const before = await p.evaluate(() => document.activeElement.outerHTML.slice(0, 60))
     await p.keyboard.press('Tab')
-    ok(await tab() === 'imbox' && await p.evaluate((b) => document.activeElement.outerHTML.slice(0, 60) !== b, before), 'Tab on a bar button moves focus, as Tab does, and leaves the split alone')
-    await p.click('.mv-split[data-split="feed"]')
-    ok(await tab() === 'feed', 'a click on a tab opens it')
+    ok(await tab() === 'people' && await p.evaluate((b) => document.activeElement.outerHTML.slice(0, 60) !== b, before), 'Tab on a bar button moves focus, as Tab does, and leaves the split alone')
+    await p.click('.mv-split[data-split="news"]')
+    ok(await tab() === 'news', 'a click on a tab opens it')
     await p.keyboard.press('ArrowLeft')
-    ok(await tab() === 'imbox', 'and the arrow keys move between tabs')
+    ok(await tab() === 'people', 'and the arrow keys move between tabs')
     await p.keyboard.press('ArrowRight')
     await p.keyboard.press('ArrowLeft')
-    await p.focus('.mv-split[data-split="paper"]')
+    await p.focus('.mv-split[data-split="receipts"]')
     await p.keyboard.press('Enter')
-    ok(await tab() === 'paper' && await p.locator('.mv-read-empty:visible').count() === 1, 'Enter on a focused tab opens that tab, and opens no conversation')
-    await p.click('.mv-split[data-split="imbox"]')
+    ok(await tab() === 'receipts' && await p.locator('.mv-read-empty:visible').count() === 1, 'Enter on a focused tab opens that tab, and opens no conversation')
+    await p.click('.mv-split[data-split="people"]')
   } catch (e) { ok(false, `the split inbox: ${String(e.message).split('\n')[0]}`) }
 
-  H('the Screener')
+  H('new-sender screening')
   try {
-    ok(await p.evaluate(() => !window.bento.doc.screener), 'off for a mailbox that never turned it on')
-    await p.click('.mv-side-item[data-list="screener"]')
-    ok(await p.locator('.mv-rows-none', { hasText: 'The Screener is off.' }).count() === 1, 'its list says it is off, and how it works')
+    ok(await p.evaluate(() => !window.bento.doc.screening), 'off for a mailbox that never turned it on')
+    await p.click('.mv-side-item[data-list="new-senders"]')
+    ok(await p.locator('.mv-rows-none', { hasText: 'Screening new senders is off.' }).count() === 1, 'its list says it is off, and how it works')
     await p.click('.mv-screen-on')
-    ok(await p.evaluate(() => window.bento.doc.screener?.on === true), 'Turn on: the setting is in the file')
+    ok(await p.evaluate(() => window.bento.doc.screening?.on === true), 'Turn on: the setting is in the file')
     await p.setInputFiles('.mv-file', { name: 'zed.eml', mimeType: 'message/rfc822', buffer: Buffer.from(STRANGER, 'latin1') })
     await p.waitForFunction(() => window.bento.doc.folders.find((f) => f.role === 'inbox').messages.length === 4)
     const cards = await p.evaluate(() => [...document.querySelectorAll('.mv-screen-card')].map((c) => c.dataset.sender))
-    ok(JSON.stringify(cards) === JSON.stringify(['zed@stranger.example']), `mail imported from a first-time sender waits in the Screener, one card (${JSON.stringify(cards)})`)
-    ok(await p.locator('.mv-side-item[data-list="screener"] .mv-side-count').textContent() === '1', 'the sidebar counts one sender waiting')
+    ok(JSON.stringify(cards) === JSON.stringify(['zed@stranger.example']), `mail imported from a first-time sender waits in New senders, one card (${JSON.stringify(cards)})`)
+    ok(await p.locator('.mv-side-item[data-list="new-senders"] .mv-side-count').textContent() === '1', 'the sidebar counts one sender waiting')
     ok(await p.evaluate(() => document.querySelector('.mv-screen-name').textContent.startsWith('<img') && !document.querySelector('.mv-rows img')), 'a name with markup in it is shown as text')
     await p.click('.mv-side-item[data-role="inbox"]')
     ok(!(await subjects()).includes('A first hello'), `and not in the inbox (${JSON.stringify(await subjects())})`)
     ok(JSON.stringify(await subjects()) === JSON.stringify(['Lunch on Friday?']), 'everyone already in the mailbox is let in')
     const sideN = await p.evaluate(() => document.querySelector('.mv-side-item[data-role="inbox"] .mv-side-count')?.textContent ?? '')
     const unseen = await p.evaluate(() => window.bento.doc.folders.find((f) => f.role === 'inbox').messages.filter((m) => !m.flags.seen).length)
-    ok(sideN === String(unseen - 1), `the inbox's unread count leaves out the mail waiting in the Screener (${sideN}, ${unseen} unread in the folder)`)
+    ok(sideN === String(unseen - 1), `the inbox's unread count leaves out the mail waiting in New senders (${sideN}, ${unseen} unread in the folder)`)
 
-    await p.click('.mv-side-item[data-list="screener"]')
+    await p.click('.mv-side-item[data-list="new-senders"]')
     await p.focus('.mv-rows')
     await p.keyboard.press('j')
     await p.keyboard.press('y')
     const rule = await p.evaluate(() => JSON.parse(window.bento.serialize()).rules)
     ok(rule.length === 1 && rule[0].match.from === 'zed@stranger.example' && rule[0].action.screen === 'in', `j then y: Yes, and the rule is in what a save writes (${JSON.stringify(rule)})`)
-    ok(await p.locator('.mv-screen-card').count() === 0, 'the card leaves the Screener')
+    ok(await p.locator('.mv-screen-card').count() === 0, 'the card leaves New senders')
     ok(/is in/.test(await p.locator('.m-toast').textContent()), 'a toast says so, with how to undo')
     await p.click('.mv-side-item[data-role="inbox"]')
     ok((await subjects()).includes('A first hello'), `their mail is in the inbox (${JSON.stringify(await subjects())})`)
@@ -136,8 +136,8 @@ try {
     await p.keyboard.press(`${mod}+z`)
     ok(await p.evaluate(() => window.bento.doc.rules.length === 0), '⌘Z takes the decision back: no rule')
     ok(!(await subjects()).includes('A first hello'), 'and the conversation leaves the inbox')
-    await p.click('.mv-side-item[data-list="screener"]')
-    ok(await p.locator('.mv-screen-card').count() === 1, 'and waits in the Screener again')
+    await p.click('.mv-side-item[data-list="new-senders"]')
+    ok(await p.locator('.mv-screen-card').count() === 1, 'and waits in New senders again')
 
     await p.focus('.mv-rows')
     await p.keyboard.press('j')
@@ -148,7 +148,7 @@ try {
     ok(await p.evaluate(() => window.bento.doc.folders.find((f) => f.role === 'inbox').messages.length === 4), 'and nothing was moved or deleted')
     const sheet = await p.evaluate(async () => { const c = window.bento.commands.all().filter((c) => (c.id.startsWith('mail.screen') || c.id.startsWith('mail.split')) && (c.keys?.length || c.shown)); return c.map((x) => x.keys?.[0] ?? x.shown) })
     ok(JSON.stringify(sheet) === JSON.stringify(['y', 'n', 'Tab', '⇧Tab']), `the keys are commands, so the shortcut sheet lists them (${JSON.stringify(sheet)})`)
-  } catch (e) { ok(false, `the Screener: ${String(e.message).split('\n')[0]}`) }
+  } catch (e) { ok(false, `new-sender screening: ${String(e.message).split('\n')[0]}`) }
 
   H('move a sender to a split')
   try {
@@ -156,12 +156,12 @@ try {
     await p.click('.mv-row:has-text("Lunch on Friday?")')
     await p.click('.mv-toolbar button[aria-label="More"]')
     await p.click('.mv-menu-item:has-text("Move sender to")')
-    await p.click('.mv-menu-item:has-text("Feed")')
+    await p.click('.mv-menu-item:has-text("Newsletters")')
     const r = await p.evaluate(() => window.bento.doc.rules.find((r) => r.match.from === 'ana@example.org'))
-    ok(r?.action.split === 'feed', `"Move sender to… Feed" makes a rule (${JSON.stringify(r)})`)
-    ok(!(await subjects()).includes('Lunch on Friday?'), 'the conversation leaves Imbox')
-    await p.click('.mv-split[data-split="feed"]')
-    ok((await subjects()).includes('Lunch on Friday?'), `and is in Feed (${JSON.stringify(await subjects())})`)
+    ok(r?.action.split === 'news', `"Move sender to… Newsletters" makes a rule (${JSON.stringify(r)})`)
+    ok(!(await subjects()).includes('Lunch on Friday?'), 'the conversation leaves People')
+    await p.click('.mv-split[data-split="news"]')
+    ok((await subjects()).includes('Lunch on Friday?'), `and is in Newsletters (${JSON.stringify(await subjects())})`)
     await p.keyboard.press(`${mod}+z`)
     ok(await p.evaluate(() => !window.bento.doc.rules.some((r) => r.match.from === 'ana@example.org')), 'undo takes it back')
   } catch (e) { ok(false, `move sender: ${String(e.message).split('\n')[0]}`) }
@@ -177,8 +177,8 @@ try {
     ok(saved.splits?.length === 1 && saved.splits[0].name === 'Shopping' && saved.rule?.match.query === 'from:@shop.example' && saved.rule.action.split === saved.splits[0].id,
       `the split and its query rule are in what a save writes (${JSON.stringify(saved)})`)
     ok(await tab() === saved.splits[0].id && JSON.stringify(await subjects()) === JSON.stringify(['Your receipt for order 1001']), `its tab opens, with the receipt in it (${JSON.stringify(await subjects())})`)
-    await p.click('.mv-split[data-split="paper"]')
-    ok((await subjects()).length === 0, 'and the receipt has left Paper Trail')
+    await p.click('.mv-split[data-split="receipts"]')
+    ok((await subjects()).length === 0, 'and the receipt has left Receipts')
   } catch (e) { ok(false, `a split of your own: ${String(e.message).split('\n')[0]}`) }
 
   await p.waitForTimeout(200)

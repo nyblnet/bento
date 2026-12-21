@@ -78,11 +78,11 @@ export interface Calendar { id: string; name: string; color: string; tz: string;
  */
 export interface RuleMatch { from?: string; query?: string; [k: string]: unknown }
 export interface RuleAction {
-  /** a split id: a built-in one (imbox, feed, paper) or one of `splits[]` */
+  /** a split id: a built-in one (people, news, receipts) or one of `splits[]` */
   split?: string;
   label?: string;
   folder?: string;
-  /** the Screener's answer for this sender */
+  /** the screening answer for this sender */
   screen?: 'in' | 'out';
   [k: string]: unknown;
 }
@@ -91,12 +91,13 @@ export interface Rule { id: string; match: RuleMatch; action: RuleAction; [k: st
 /** A split of the inbox the person made. The built-in ones (BUILTIN_SPLITS) are not stored. */
 export interface Split { id: string; name: string; [k: string]: unknown }
 
-/** The Screener, a mailbox behaviour. Off unless the file says on. Mail that
+/** Screening new senders, a mailbox behaviour. Off unless the file says on. Mail that
  *  entered the file before `since` (ms) is from senders already let in. */
-export interface ScreenerPref { on: boolean; since: number; [k: string]: unknown }
+export interface ScreeningPref { on: boolean; since: number; [k: string]: unknown }
 
-/** Split ids the app owns; a stored split may not take one. */
-export const BUILTIN_SPLITS = ['imbox', 'feed', 'paper'] as const;
+/** Split ids the app owns; a stored split may not take one. The ids are
+ *  neutral; the names shown live in i18n (screener.ts). */
+export const BUILTIN_SPLITS = ['people', 'news', 'receipts'] as const;
 
 export interface MailDoc {
   format: typeof FORMAT;
@@ -112,8 +113,8 @@ export interface MailDoc {
   rules: Rule[];
   /** optional: absent in files written before splits existed */
   splits?: Split[];
-  /** optional: absent means the Screener is off */
-  screener?: ScreenerPref;
+  /** optional: absent means screening is off */
+  screening?: ScreeningPref;
   templates: unknown[];
   signatures: unknown[];
   [k: string]: unknown;
@@ -581,12 +582,12 @@ function readSplits(raw: unknown, n: Notes): Split[] {
   return out;
 }
 
-function readScreener(raw: unknown, n: Notes): ScreenerPref | undefined {
-  if (!isObj(raw)) { n.repaired.push('screener was not an object: removed, the Screener is off'); return undefined; }
+function readScreening(raw: unknown, n: Notes): ScreeningPref | undefined {
+  if (!isObj(raw)) { n.repaired.push('screening was not an object: removed, screening is off'); return undefined; }
   const on = raw.on === true;
-  if (typeof raw.on !== 'boolean') n.repaired.push('screener.on was not true or false: read as off');
+  if (typeof raw.on !== 'boolean') n.repaired.push('screening.on was not true or false: read as off');
   const okSince = typeof raw.since === 'number' && Number.isFinite(raw.since) && raw.since >= 0;
-  if (!okSince) n.repaired.push('screener.since was not a time: read as 0');
+  if (!okSince) n.repaired.push('screening.since was not a time: read as 0');
   return { ...unknownOf(raw, ['on', 'since'], n), on, since: okSince ? raw.since as number : 0 };
 }
 
@@ -651,7 +652,7 @@ export function parseDoc(text: string): ParseResult {
 
   const KEYS = ['format', 'version', 'docId', 'title', 'created', 'modified',
                 'accounts', 'folders', 'labels', 'calendars', 'rules', 'templates', 'signatures',
-                'splits', 'screener'];
+                'splits', 'screening'];
   let doc: MailDoc;
   try {
     const created = isStr(json.created) ? json.created : (isStr(json.modified) ? json.modified : '');
@@ -672,7 +673,7 @@ export function parseDoc(text: string): ParseResult {
     };
     // optional, additive: written only once used, so an older file reads unchanged
     if (json.splits !== undefined) doc.splits = readSplits(json.splits, n);
-    if (json.screener !== undefined) { const s = readScreener(json.screener, n); if (s) doc.screener = s; }
+    if (json.screening !== undefined) { const s = readScreening(json.screening, n); if (s) doc.screening = s; }
   } catch (e) {
     // the only throw the readers can make: recursion through hostile nesting
     if (e instanceof RangeError) return { ok: false, err: 'shape', detail: 'the document is nested too deeply to read' };

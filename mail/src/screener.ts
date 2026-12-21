@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
 //
-// The Screener and the split inbox: the mail view's pieces for them.
+// New-sender screening and the split inbox: the mail view's pieces for them.
 //
-// THE SPLITS are tabs above the inbox: Imbox, Feed, Paper Trail, then the
-// splits the person made. Which split a conversation is in, and whether the
-// Screener holds it, is decided by rules.ts from the rules in the file; this
-// module draws that and turns what the person decides into rules. Which tab
+// THE SPLITS are tabs above the inbox: People, Newsletters, Receipts, then
+// the splits the person made. Which split a conversation is in, and whether
+// it waits as a new sender, is decided by rules.ts from the rules in the
+// file; this module draws that and turns what the person decides into rules. Which tab
 // is open is viewer state, in memory.
 //
-// THE SCREENER (off unless the file turns it on) is a list beside the inbox:
-// one card per first-time sender. Yes lets their mail into the inbox, No
+// NEW SENDERS (screening is off unless the file turns it on) is a list
+// beside the inbox: one card per first-time sender. Yes lets their mail into the inbox, No
 // keeps it, and what they send later, out of it, in "Screened out". Every
 // answer is a rule in the file and one undo step; screened-out mail is never
 // moved or deleted.
@@ -28,14 +28,14 @@ import { t } from './i18n.ts';
 import type { AppContext } from './ctx.ts';
 import type { Command } from './commands.ts';
 import type { MailDoc, Split } from './model.ts';
-import { uid } from './model.ts';
+import { uid, BUILTIN_SPLITS } from './model.ts';
 import type { Thread, ThreadIndex } from './thread.ts';
 import { threadUnread } from './thread.ts';
 import { classifier, setSenderAction, splitQueryRule, deleteSplit, type Classifier, type ThreadVerdict } from './rules.ts';
 import { icon, iconButton, textButton, openDialog, openMenu, count, type MenuItem } from './mail-ui.ts';
 
-export type ListId = 'screener' | 'screened-out';
-export const LIST_IDS: readonly ListId[] = ['screener', 'screened-out'];
+export type ListId = 'new-senders' | 'screened-out';
+export const LIST_IDS: readonly ListId[] = ['new-senders', 'screened-out'];
 
 export interface SplitsDeps {
   ctx: AppContext;
@@ -69,13 +69,13 @@ export interface Splits {
   inboxRows(threads: Thread[]): Thread[];
   /** a virtual list's conversations: one per waiting sender, or every screened-out one */
   listRows(id: ListId): Thread[];
-  /** a Screener card, in place of a list row */
+  /** a new sender's card, in place of a list row */
   card(th: Thread): HTMLElement;
   /** what goes above the rows of a virtual list ('' none) */
   lead(id: ListId): HTMLElement | null;
   empty(id: ListId): HTMLElement[];
   title(id: ListId): string;
-  /** unread messages in the inbox that the Screener holds or screened out:
+  /** unread messages in the inbox from new senders waiting or screened out:
    *  the inbox's sidebar count leaves them out, as its list does */
   heldUnread(): number;
   /** the sidebar entries that go under the inbox */
@@ -96,7 +96,7 @@ export function createSplits(d: SplitsDeps): Splits {
   const { store } = ctx;
   let cls: Classifier | null = null;
   let verdicts = new Map<string, ThreadVerdict>();
-  let current = 'imbox';
+  let current = 'people';
 
   const C = (): Classifier => (cls ??= classifier(store.doc, { me: d.me(), tz: d.tz() }));
   const verdict = (th: Thread): ThreadVerdict => {
@@ -105,7 +105,7 @@ export function createSplits(d: SplitsDeps): Splits {
     return v;
   };
 
-  const builtinName = (id: string): string => ({ imbox: t('Imbox'), feed: t('Feed'), paper: t('Paper Trail') } as Record<string, string>)[id] ?? '';
+  const builtinName = (id: string): string => ({ people: t('People'), news: t('Newsletters'), receipts: t('Receipts') } as Record<string, string>)[id] ?? '';
   const userSplits = (): Split[] => store.doc.splits ?? [];
   const splitIds = (): string[] => C().splits;
   const splitName = (id: string): string => builtinName(id) || userSplits().find((s) => s.id === id)?.name || id;
@@ -139,11 +139,11 @@ export function createSplits(d: SplitsDeps): Splits {
     ctx.toast(t('Mail from {sender} goes to {split} now. Undo with ⌘Z.', { sender: who(v), split: splitName(split) }));
   }
 
-  function setScreener(on: boolean) {
+  function setScreening(on: boolean) {
     store.commit((doc: MailDoc) => {
-      doc.screener = { ...(doc.screener ?? {}), on, since: on ? Date.now() : doc.screener?.since ?? 0 };
-    }, on ? t('Turn on the Screener') : t('Turn off the Screener'));
-    ctx.toast(on ? t('The Screener is on. First-time senders wait in it.') : t('The Screener is off. New senders go straight to the inbox.'));
+      doc.screening = { ...(doc.screening ?? {}), on, since: on ? Date.now() : doc.screening?.since ?? 0 };
+    }, on ? t('Screen new senders') : t('Stop screening new senders'));
+    ctx.toast(on ? t('Screening is on. Mail from first-time senders waits in New senders.') : t('Screening is off. New senders go straight to the inbox.'));
   }
 
   // ─────────────────────────────────────────────────────────── the strip
@@ -177,7 +177,7 @@ export function createSplits(d: SplitsDeps): Splits {
     const show = d.inboxShown();
     strip.hidden = !show;
     if (!show) return;
-    if (!splitIds().includes(current)) current = 'imbox';
+    if (!splitIds().includes(current)) current = 'people';
     const unread = new Map<string, number>();
     for (const th of inboxThreads()) {
       const v = verdict(th);
@@ -244,7 +244,7 @@ export function createSplits(d: SplitsDeps): Splits {
       const n = name.value.trim();
       const words = q.value.trim();
       if (!n) { err.textContent = t('Give the split a name.'); name.focus(); return false; }
-      const names = [...['imbox', 'feed', 'paper'].map(builtinName), ...userSplits().filter((s) => s.id !== split?.id).map((s) => s.name)];
+      const names = [...BUILTIN_SPLITS.map(builtinName), ...userSplits().filter((s) => s.id !== split?.id).map((s) => s.name)];
       if (names.some((x) => x.toLowerCase() === n.toLowerCase())) { err.textContent = t('There is already a split with that name.'); name.focus(); return false; }
       if (!sender && !words) { err.textContent = t('Say which conversations go in it.'); q.focus(); return false; }
       let made = '';
@@ -283,7 +283,7 @@ export function createSplits(d: SplitsDeps): Splits {
         tip: t('Its conversations go back to the other splits. Nothing is deleted.'),
         run: () => {
           store.commit((doc) => deleteSplit(doc, split.id), t('Delete split'));
-          if (current === split.id) { current = 'imbox'; d.redraw(); }
+          if (current === split.id) { current = 'people'; d.redraw(); }
         },
       }, ...actions] : actions,
     });
@@ -351,19 +351,19 @@ export function createSplits(d: SplitsDeps): Splits {
   }
 
   function lead(id: ListId): HTMLElement | null {
-    if (id !== 'screener' || !C().screening) return null;
+    if (id !== 'new-senders' || !C().screening) return null;
     const box = el('div', 'mv-screen-lead');
     box.append(el('p', '', t('First-time senders wait here. Yes lets their mail into the inbox; No keeps it out, now and later.')),
-      textButton(t('Turn off the Screener'), () => setScreener(false), 'mv-linkbtn'));
+      textButton(t('Stop screening new senders'), () => setScreening(false), 'mv-linkbtn'));
     return box;
   }
 
   function empty(id: ListId): HTMLElement[] {
     if (id === 'screened-out') return [el('p', '', t('Nobody is screened out.'))];
     if (C().screening) return [el('p', 'mv-rows-none-lead', t('Nobody new is waiting.')), el('p', '', t('Mail from first-time senders will wait here for a Yes or a No.'))];
-    const on = textButton(t('Turn on the Screener'), () => setScreener(true), 'mv-primary mv-screen-on');
+    const on = textButton(t('Screen new senders'), () => setScreening(true), 'mv-primary mv-screen-on');
     return [
-      el('p', 'mv-rows-none-lead', t('The Screener is off.')),
+      el('p', 'mv-rows-none-lead', t('Screening new senders is off.')),
       el('p', '', t('Turn it on and mail from people who have never written to you waits here until you say Yes or No. Everyone already in this mailbox is let in.')),
       on,
     ];
@@ -380,7 +380,7 @@ export function createSplits(d: SplitsDeps): Splits {
       b.addEventListener('click', () => d.showList(id));
       return b;
     };
-    const out: HTMLElement[] = [item('screener', 'screen', t('The Screener'), C().screening ? listRows('screener').length : 0)];
+    const out: HTMLElement[] = [item('new-senders', 'screen', t('New senders'), C().screening ? listRows('new-senders').length : 0)];
     if (active === 'screened-out' || store.doc.rules.some((r) => r.action.screen === 'out')) {
       const outN = listRows('screened-out').length;
       const b = item('screened-out', 'screenout', t('Screened out'), 0);
@@ -419,9 +419,9 @@ export function createSplits(d: SplitsDeps): Splits {
 
   return {
     reset() { cls = null; verdicts = new Map(); waiting = null; inbox = null; },
-    home() { current = 'imbox'; },
+    home() { current = 'people'; },
     inboxRows(threads) {
-      if (!splitIds().includes(current)) current = 'imbox';
+      if (!splitIds().includes(current)) current = 'people';
       return threads.filter((th) => { const v = verdict(th); return !v.screen && v.split === current; });
     },
     listRows, card, lead, empty, sideItems, strip, paint, senderMenu,
@@ -433,7 +433,7 @@ export function createSplits(d: SplitsDeps): Splits {
       }
       return n;
     },
-    title(id) { return id === 'screener' ? t('The Screener') : t('Screened out'); },
+    title(id) { return id === 'new-senders' ? t('New senders') : t('Screened out'); },
     key(e) {
       // j and k start keyboard work on the list: the focus goes there too (the
       // key still runs), so Tab then changes split
@@ -445,18 +445,18 @@ export function createSplits(d: SplitsDeps): Splits {
     },
     commands() {
       return [
-        { id: 'mail.screen-in', group: 'triage', label: () => t('Screener: let the sender in'), keys: ['y'], view: 'mail',
+        { id: 'mail.screen-in', group: 'triage', label: () => t('New sender: let them in'), keys: ['y'], view: 'mail',
           enabled: () => { const v = targetVerdict(); return !!v && (v.screen === 'waiting' || v.screen === 'out'); },
           run: () => { const th = d.target(); if (th) decide(th, 'in'); } },
-        { id: 'mail.screen-out', group: 'triage', label: () => t('Screener: screen the sender out'), keys: ['n'], view: 'mail',
+        { id: 'mail.screen-out', group: 'triage', label: () => t('New sender: screen them out'), keys: ['n'], view: 'mail',
           enabled: () => targetVerdict()?.screen === 'waiting',
           run: () => { const th = d.target(); if (th) decide(th, 'out'); } },
         { id: 'mail.split-next', group: 'go', label: () => t('Next split of the inbox'), shown: 'Tab', view: 'mail',
           enabled: () => d.inboxShown(), run: () => step(1) },
         { id: 'mail.split-prev', group: 'go', label: () => t('Previous split of the inbox'), shown: '⇧Tab', view: 'mail',
           enabled: () => d.inboxShown(), run: () => step(-1) },
-        { id: 'mail.screener', group: 'app', label: () => (store.doc.screener?.on ? t('Turn off the Screener') : t('Turn on the Screener')),
-          run: () => setScreener(!store.doc.screener?.on) },
+        { id: 'mail.screening', group: 'app', label: () => (store.doc.screening?.on ? t('Stop screening new senders') : t('Screen new senders')),
+          run: () => setScreening(!store.doc.screening?.on) },
       ];
     },
   };

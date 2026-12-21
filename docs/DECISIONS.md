@@ -18678,32 +18678,37 @@ and its mutant rig.
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
 
-## 2026-12-21 — bento/mail: rules, splits and the Screener live in the file (provisional, recommended; unreleased)
+## 2026-12-21 — bento/mail: rules, splits and new-sender screening live in the file (provisional, recommended; unreleased)
 
 - **Where.** Rules are the reserved `doc.rules[]`: `{ id, match: { from?, query? }, action: { split?, label?,
   folder?, screen? } }`. `match.from` is an address or `@domain` (subdomains included); `match.query` is search
   words read by `search.ts` (a rule is a query). User splits are an optional top-level `splits[]` (`{ id, name }`);
-  the built-in `imbox`, `feed` and `paper` are not stored and a stored split may not take those ids. The Screener
-  is an optional top-level `screener: { on, since }`, absent meaning off: it is mailbox behaviour, so it rides in
-  the file, not in viewer storage. Both are written only once used, so older files read unchanged. Repair is in
-  `parseDoc` and reported; unknown fields on rules, match, action, splits and screener ride along.
+  the built-in `people`, `news` and `receipts` are not stored and a stored split may not take those ids. Screening
+  new senders is an optional top-level `screening: { on, since }`, absent meaning off: it is mailbox behaviour,
+  so it rides in the file, not in viewer storage. Both are written only once used, so older files read unchanged. Repair is in
+  `parseDoc` and reported; unknown fields on rules, match, action, splits and screening ride along.
+- **Names are Bento's own; ids are neutral.** The feature is like HEY's Screener and split inbox, but none of
+  HEY's product names are used. The stored ids (`people`, `news`, `receipts`; the `screening` key; rule
+  `action.screen` values `in` / `out`) are plain words, and what the person reads ("People", "Newsletters",
+  "Receipts", "New senders", "Screened out") lives in i18n, so a label can change without touching the format.
+  The format is unreleased, so the ids this branch first used need no migration.
 - **A rule with a match condition this build does not know is kept and never applied** (it may be narrower than
   what this build reads). So is one whose known condition (`from`, `query`) is not text: it is kept as written, not
   repaired by dropping the condition, which would widen it. Unknown action keys are ignored; known ones still apply.
 - **A decision names a plain address only.** A From that is not `local@domain` (`@gmail.com`, `foo`) has no sender
-  to sort by: the Screener does not hold it and Yes/No/Move sender are refused, so a hostile `From: @gmail.com`
+  to sort by: screening does not hold it and Yes/No/Move sender are refused, so a hostile `From: @gmail.com`
   cannot turn one No into a rule for a whole domain.
 - **Precedence:** exact address, then domain (longer first), then query; later in the list wins among equals.
   One "sender rule" (match exactly `{ from }`) per address carries both the screen answer and the split, so
-  Yes-into-Feed and a later Move sender update one rule.
+  Yes-into-Newsletters and a later Move sender update one rule.
 - **Screened-out mail is never moved or deleted.** It stays where it is filed and leaves the inbox's view (and
-  appears in the virtual Screened out list); undo or a later Yes loses nothing. Screened out applies with the
-  Screener off too; only "waiting" needs it on. First-time = no screen decision for the address or its domain, no
+  appears in the virtual Screened out list); undo or a later Yes loses nothing. Screened out applies with
+  screening off too; only "waiting" needs it on. First-time = no screen decision for the address or its domain, no
   mail from me to them (Sent, or From = my address), none of theirs added to the file before `since`, and no
   message of mine in the conversation.
 - **Built-in splits read the header lazily** (List-Id, List-Unsubscribe, List-Post, Precedence bulk/list/junk for
-  Feed; notifications@/receipts@-style senders, receipt subjects, no-reply senders and Auto-Submitted for Paper
-  Trail), cached in memory by message id. Nothing is added to the stored summary.
+  `news`; notifications@/receipts@-style senders, receipt subjects, no-reply senders and Auto-Submitted for
+  `receipts`), cached in memory by message id. Nothing is added to the stored summary.
 - **Keys (mail view):** `y` lets the sender in, `n` screens out (only while the target conversation is waiting;
   `n` in the calendar is quick add, scoped by view). Tab / Shift+Tab change split only while focus is on the list
   (a click on it, or `j` / `k` from nothing, puts it there); with focus on nothing Tab moves focus into the page
