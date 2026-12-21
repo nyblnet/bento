@@ -7,6 +7,13 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
+  "Area": "Fläche",
+  "Donut": "Ring",
+  "Combo": "Kombi",
+  "{kind} (drawn as bars)": "{kind} (als Säulen gezeichnet)",
+  "Chart type of {name}": "Diagrammtyp von {name}",
+  "Put {name} on the secondary axis": "{name} auf die Sekundärachse legen",
+  "Secondary axis": "Sekundärachse",
   "(Blanks)": "(Leer)",
   "(Select all)": "(Alle auswählen)",
   "(blank)": "(leer)",

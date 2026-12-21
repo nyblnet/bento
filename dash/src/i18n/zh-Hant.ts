@@ -7,6 +7,13 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "Area": "區域圖",
+  "Donut": "環圈圖",
+  "Combo": "組合圖",
+  "{kind} (drawn as bars)": "{kind}（以直條繪製）",
+  "Chart type of {name}": "{name} 的圖表類型",
+  "Put {name} on the secondary axis": "將 {name} 放在副座標軸上",
+  "Secondary axis": "副座標軸",
   "(Blanks)": "（空白）",
   "(Select all)": "（全選）",
   "(blank)": "（空白）",

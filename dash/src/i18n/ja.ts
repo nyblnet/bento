@@ -7,6 +7,13 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Area": "面",
+  "Donut": "ドーナツ",
+  "Combo": "組み合わせ",
+  "{kind} (drawn as bars)": "{kind}（棒として描画）",
+  "Chart type of {name}": "{name} のグラフの種類",
+  "Put {name} on the secondary axis": "{name} を第 2 軸に表示",
+  "Secondary axis": "第 2 軸",
   "(Blanks)": "（空白）",
   "(Select all)": "（すべて選択）",
   "(blank)": "(空白)",
