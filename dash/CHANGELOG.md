@@ -23,7 +23,11 @@ status is the authority. The first published version will say so here.
   collaborator already understands — no sync version change), so every copy
   shows the same tabs in the same order. A delete wins over an edit made
   inside that sheet at the same time; undoing the delete brings the sheet
-  back as its deleter saw it, plus any edit made after the undo.
+  back as its deleter saw it, plus any edit made after the undo. Several
+  sheets added or removed in one step (undoing a multi-sheet delete, Start
+  from scratch and its undo) keep their order on every copy too.
+- Deleting the sheet on screen together with its neighbour in one step no
+  longer stops with "grid needs a table sheet": the view moves past both.
 
 ## [0.3.0] — unreleased
 

@@ -284,6 +284,72 @@ function same(A: Replica, B: Replica, what: string) {
   same(A, B, 'delete then undo')
   ok(A.ids() === 'c1,c2,t1' && B.ids() === 'c1,c2,t1', `restored in place: A ${A.ids()} / B ${B.ids()}`)
 }
+// One commit that changes the sheet list more than once. Every patch in a
+// batch is minted against the PRE-batch doc, so without a running sheet order
+// each add in the batch was keyed between the same two neighbours: equal
+// order keys, which peers tie-break by sheet id while the author keeps the
+// order the store spliced. The undo of a multi-sheet delete is such a batch
+// (Start from scratch deletes every other sheet in one commit). The ids are
+// chosen so the id tie-break gives the WRONG order (zz before aa).
+const replicaOf = (actor: string, ids: string[]): Replica => {
+  const r = new Replica(actor)
+  r.doc = baseDoc()
+  r.doc.sheets = ids.map((id) => canvasOf(id, id))
+  r.state = new DashSync(actor)
+  r.state.adopt(r.doc)
+  return r
+}
+{
+  console.log('undoing a multi-sheet delete restores every sheet in place, on both…')
+  const A = replicaOf('A', ['s1', 'zz', 'aa', 's4'])
+  const B = replicaOf('B', ['s1', 'zz', 'aa', 's4'])
+  const a1 = A.commit([{ op: 'setSheet', id: 'zz', sheet: undefined }, { op: 'setSheet', id: 'aa', sheet: undefined }])
+  B.receive(a1)
+  ok(A.ids() === 's1,s4' && B.ids() === 's1,s4', `both sheets gone on both: A ${A.ids()} / B ${B.ids()}`)
+  const a2 = A.undo()
+  B.receive(a2)
+  ok(A.ids() === 's1,zz,aa,s4' && B.ids() === 's1,zz,aa,s4', `undo restored the original order: A ${A.ids()} / B ${B.ids()}`)
+  const ords = a2.flatMap((m) => ('ops' in m ? m.ops : [])).map((o) => (o as { ord?: string }).ord)
+  ok(ords.length === 2 && ords[0] !== ords[1], `each re-insert has its own order key (${ords.join(' / ')})`)
+  // a later structural op re-sorts both copies by key: still the same order
+  const b = B.addSheet(canvasOf('q9', 'x'))
+  settle(A, B, [], b)
+  same(A, B, 'multi-sheet delete, undo, then a peer add')
+  ok(A.ids() === 's1,zz,aa,s4,q9', `the order held after a re-sort: ${A.ids()}`)
+}
+{
+  console.log('adding several sheets in one commit keeps the author\'s order on the peer…')
+  const A = replicaOf('A', ['s1', 's4'])
+  const B = replicaOf('B', ['s1', 's4'])
+  const a = A.commit([
+    { op: 'setSheet', id: 'zz', sheet: canvasOf('zz', 'z'), at: 1 },
+    { op: 'setSheet', id: 'aa', sheet: canvasOf('aa', 'a'), at: 2 },
+    { op: 'setSheet', id: 'mm', sheet: canvasOf('mm', 'm') },
+    { op: 'setSheet', id: 'bb', sheet: canvasOf('bb', 'b'), at: 0 },
+  ])
+  const b = B.commit([edit('s4', 'A1', 'peer')])
+  settle(A, B, a, b)
+  same(A, B, 'multi-add batch')
+  ok(A.ids() === 'bb,s1,zz,aa,s4,mm', `spliced order everywhere: A ${A.ids()} / B ${B.ids()}`)
+}
+{
+  console.log('add, delete and reorder inside one commit…')
+  const A = replicaOf('A', ['s1', 's2', 's3'])
+  const B = replicaOf('B', ['s1', 's2', 's3'])
+  const a = A.commit([
+    { op: 'setSheet', id: 'zz', sheet: canvasOf('zz', 'z'), at: 1 },
+    { op: 'setSheet', id: 's2', sheet: undefined },
+    { op: 'reorderSheets', order: ['s3', 'zz', 's1'] },
+    { op: 'setSheet', id: 'aa', sheet: canvasOf('aa', 'a'), at: 1 },
+  ])
+  const b = B.reorder(['s1', 's3', 's2'])
+  settle(A, B, a, b)
+  same(A, B, 'mixed structural batch')
+  const a2 = A.undo()
+  settle(A, B, a2, [])
+  same(A, B, 'mixed structural batch, undone')
+  ok(!has(A, 'zz') && !has(A, 'aa') && has(A, 's2'), `the undo removed the adds and restored the delete: ${A.ids()}`)
+}
 {
   console.log('a reorder converges and sticks on its author…')
   const [A, B] = pair()
@@ -368,11 +434,27 @@ function same(A: Replica, B: Replica, what: string) {
         let msgs: Msg[] = []
         if (dice < 0.1) msgs = r.undo()
         else if (dice < 0.22) {
-          const id = `${r.actor}x${r.counter++}`
-          const sh = rnd() < 0.6 ? canvasOf(id, id) : tableOf(id)
-          msgs = r.addSheet(sh, rnd() < 0.5 ? Math.floor(rnd() * (sheets.length + 1)) : undefined)
+          // one to three sheets in ONE commit — a batch keys each add
+          // against the list as the earlier adds left it
+          const adds: Patch[] = []
+          const k = rnd() < 0.6 ? 1 : 2 + Math.floor(rnd() * 2)
+          for (let j = 0; j < k; j++) {
+            const id = `${r.actor}x${r.counter++}`
+            const sh = rnd() < 0.6 ? canvasOf(id, id) : tableOf(id)
+            const at = rnd() < 0.5 ? Math.floor(rnd() * (sheets.length + j + 1)) : undefined
+            adds.push({ op: 'setSheet', id, sheet: sh, ...(at === undefined ? {} : { at }) })
+          }
+          msgs = r.commit(adds)
         } else if (dice < 0.32) {
-          if (sheets.length > 1) msgs = r.delSheet(pick(sheets).id)
+          // one sheet, or several in ONE commit (whose undo re-adds them in
+          // one batch — Start from scratch and its undo)
+          if (sheets.length > 1) {
+            const k = rnd() < 0.6 ? 1 : Math.min(sheets.length - 1, 2 + Math.floor(rnd() * 2))
+            const ids = sheets.map((x) => x.id)
+            const gone: Patch[] = []
+            for (let j = 0; j < k; j++) gone.push({ op: 'setSheet', id: ids.splice(Math.floor(rnd() * ids.length), 1)[0], sheet: undefined })
+            msgs = r.commit(gone)
+          }
         } else if (dice < 0.42) {
           const order = sheets.map((x) => x.id)
           for (let k = order.length - 1; k > 0; k--) {

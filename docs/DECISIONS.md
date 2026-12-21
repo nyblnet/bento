@@ -18693,3 +18693,7 @@ and its mutant rig.
 - **Not yet covered (deferred):** row inserts/deletes, overrides and column ops racing an undone sheet delete
   are not gated by the sheet's birth; the snapshot merge's rebirth path still uses `assignNode`. Rig:
   `scripts/test-dash-sheetsync.ts` (+ `-browser.mjs`).
+- **Batches.** `local()` mints a whole commit against the pre-batch doc, so it keeps a running shadow of the
+  sheet-id order (`batchSheets`) that the `setSheet` / `reorderSheets` arms advance as `applyPatch` will; each add
+  in a multi-sheet commit is keyed against its real neighbours. The same pre-batch keying still applies to
+  `addColumn` (two columns added in one commit share a key) — pre-existing on main, not addressed here.

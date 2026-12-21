@@ -877,9 +877,25 @@ export class DashSync {
    */
   local(doc: DashDoc, patches: Patch[]): Op[] {
     const ops: Op[] = []
-    for (const p of patches) this.localOne(doc, p, ops)
+    // Every patch in the batch is minted against the PRE-batch doc, so the
+    // sheet list is the one structure whose intermediate states matter here:
+    // two sheets added in one commit (the undo of a multi-sheet delete) must
+    // each be keyed against the list as it stands when the store splices it,
+    // or both get the same order key and peers tie-break them by id while
+    // the author keeps the spliced order. A shadow of the ids, advanced by
+    // the setSheet / reorderSheets arms exactly as applyPatch advances the
+    // real list, is that running state. scripts/test-dash-sheetsync.ts.
+    this.batchSheets = doc.sheets.map((s) => s.id)
+    try {
+      for (const p of patches) this.localOne(doc, p, ops)
+    } finally {
+      this.batchSheets = null
+    }
     return ops
   }
+
+  /** the running sheet-id order during local() (see there); null otherwise */
+  private batchSheets: string[] | null = null
 
   private localOne(doc: DashDoc, p: Patch, ops: Op[]): void {
     const push = <T extends Op>(o: T): T => {
@@ -1155,15 +1171,20 @@ export class DashSync {
       // the `ins`/`del`/`ord` on `s␟<id>` that every SYNC_V 2 peer already
       // applies — no new wire shape, no version bump. scripts/test-dash-sheetsync.ts.
       case 'setSheet': {
-        const at = doc.sheets.findIndex((s) => s.id === p.id)
+        const order = this.batchSheets ?? doc.sheets.map((s) => s.id)
+        const at = order.indexOf(p.id)
         if (p.sheet === undefined) {
           if (at < 0) break // removing what is not there: applyPatch is a no-op too
           // Delete wins (docs/dash-collab.md §6.3). Park the sheet's registered
           // properties first, as removeColumn does, so an undo that re-inserts
           // it replays a concurrent rename that out-stamps the re-insert.
-          this.stashNode(doc.sheets[at] as unknown as Record<string, unknown>, shNode(p.id))
-          this.stashSheetCells(doc.sheets[at])
+          const was = doc.sheets.find((s) => s.id === p.id)
+          if (was) {
+            this.stashNode(was as unknown as Record<string, unknown>, shNode(p.id))
+            this.stashSheetCells(was)
+          }
           push(this.sheetDel(p.id))
+          order.splice(at, 1)
           break
         }
         if (at >= 0 || p.sheet.id !== p.id) {
@@ -1176,13 +1197,19 @@ export class DashSync {
         }
         // the store splices at `at` when it is in range, else appends — mint
         // the key between the neighbours the sheet will actually land between
-        const n = doc.sheets.length
+        const n = order.length
         const pos = typeof p.at === 'number' && p.at >= 0 && p.at <= n ? p.at : n
         push(this.sheetIns(doc, p.sheet, pos))
+        order.splice(pos, 0, p.id)
         break
       }
       case 'reorderSheets': {
         this.diffOrder(p.order.map((id) => shNode(id)), DOC_NODE, push)
+        // the store applies only a true permutation of the current list
+        const cur = this.batchSheets
+        if (cur && p.order.length === cur.length && new Set(p.order).size === cur.length && p.order.every((id) => cur.includes(id))) {
+          cur.splice(0, cur.length, ...p.order)
+        }
         break
       }
       default:
@@ -1197,8 +1224,8 @@ export class DashSync {
   /** A sheet insert. Minted by localOne's `setSheet` arm (with `insertAt`,
    *  pre-apply) and called directly by the convergence rigs (post-apply). */
   sheetIns(doc: DashDoc, sheet: Sheet, insertAt?: number): InsOp {
-    const ids = doc.sheets.map((s) => shNode(s.id))
-    let at = doc.sheets.findIndex((s) => s.id === sheet.id)
+    const ids = (this.batchSheets ?? doc.sheets.map((s) => s.id)).map((id) => shNode(id))
+    let at = ids.indexOf(shNode(sheet.id))
     if (at < 0 && insertAt !== undefined) {
       // PRE-apply (localOne): the sheet is not in the list yet, so make room
       // for it where the store is about to splice it
