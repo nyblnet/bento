@@ -22,7 +22,6 @@ import { shiftRefs } from './xref.ts';
 // so the core can call into it without a value-level cycle. See fields.ts.
 import { readFieldRefs, shiftFields, type FieldRef } from './fields.ts';
 import { readThreadsRaw, reconcileThreads } from './comments.ts';
-import { readWatermark, type Watermark } from './wmark.ts';
 
 export const FORMAT = 'bento/type';
 export const VERSION = 1;
@@ -372,9 +371,11 @@ export interface TypeDoc {
   /**
    * A page watermark ("DRAFT", "CONFIDENTIAL") — see wmark.ts. ABSENT MEANS
    * NONE, so every file written before this existed prints byte-for-byte as it
-   * did.
+   * did. Typed `unknown` ON PURPOSE: parseDoc keeps whatever a file carries
+   * (a newer build's shape included) so a signature over it still verifies;
+   * read it only through liveWatermark(), which cleans it.
    */
-  watermark?: Watermark;
+  watermark?: unknown;
   revisions: Revision[];
   /** 128-bit, base64url. Salts the history commitment every signature carries.
    *  Minted at first sign, NEVER rotated, never synced (canon.ts newHistorySalt). */
@@ -905,12 +906,12 @@ export function parseDoc(raw: string): ParseResult {
   if (typeof json.historySalt !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(json.historySalt)) delete doc.historySalt;
   // only `false` is a value; anything else — including a junk one — is the default
   if (json.optical === false) doc.optical = false; else delete doc.optical;
-  // watermark: one line, capped; unknown keys kept; junk dropped (wmark.ts)
-  {
-    const wm = readWatermark(json.watermark);
-    if (wm.watermark) doc.watermark = wm.watermark; else delete doc.watermark;
-    if (wm.repaired) repaired.push('watermark repaired');
-  }
+  // watermark: KEPT VERBATIM. It is signed content, and a newer build may write
+  // a shape this one does not know (a longer text, an angle we never heard of,
+  // keys we have no name for) — rewriting it here would lose that build's data
+  // on re-save and make every signature over it read "changed" merely because
+  // the file was opened. Rendering cleans it at every read (wmark.ts
+  // liveWatermark), which is the only place that needs a safe shape.
   if (typeof json.docId !== 'string' || !json.docId) repaired.push('minted a missing docId');
   // Comment threads: parse totally, THEN repair. The order matters and the
   // feature's note says why — repairing before an anchor moves would clamp it

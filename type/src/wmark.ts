@@ -17,11 +17,14 @@
 // written in the author's UI language at the moment they choose it) — the mark
 // does not change per reader.
 //
-// CLEANED ON EVERY READ, not only in parseDoc: a peer's value arrives over sync
-// and never passes parseDoc, and print.ts builds its page as a STRING. A junk
-// value — a number, an array, a 2 MB string, a newline — is read as "one line
-// of at most WM_MAX characters" or as nothing, never handed to code that would
-// call string methods on it.
+// KEPT VERBATIM IN THE MODEL, CLEANED ON EVERY READ. parseDoc does not touch
+// it (it is signed content, and a newer build's shape must survive an open and
+// a save untouched, or its signatures would read "changed"); everything that
+// RENDERS goes through liveWatermark. A peer's value arrives over sync without
+// parseDoc anyway, and print.ts builds its page as a STRING. A junk value — a
+// number, an array, a 2 MB string, a newline — is read as "one line of at most
+// WM_MAX characters" or as nothing, never handed to code that would call string
+// methods on it.
 
 import type { TypeDoc } from './model.ts';
 

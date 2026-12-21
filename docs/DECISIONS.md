@@ -18690,10 +18690,21 @@ the page's own diagonal). Unknown keys inside the field are preserved.
 - *Content, not a view setting* (`docclass.ts`: `content`, like `page`): "DRAFT"
   across a contract is part of what the parties see, so it is signed, synced
   and kept in view-only copies. A reader cannot turn it off.
-- *Cleaned at every read* (`liveWatermark`), not only in parseDoc: a peer's
-  value arrives over sync and never passes parseDoc, and print.ts builds its
-  page as a string. The mark is escaped there and drawn with textContent on
-  screen; a junk shape reads as "no watermark", never throws in a paginate hook.
+- *Kept verbatim by parseDoc; cleaned only when read for rendering*
+  (`liveWatermark`). It is signed content, and a newer build may write a shape
+  this one does not know (a longer text, a new angle, more keys): rewriting it on
+  open would lose that build's data on re-save and make every signature over it
+  read "changed" merely because the file was opened. A peer's value arrives over
+  sync without parseDoc anyway, and print.ts builds its page as a string, so the
+  cleaning that matters is at every read: escaped into print, textContent on
+  screen; a junk shape reads as "no watermark" and never throws in a paginate hook.
+- *Known consequence for OLDER builds.* A build that predates this field does not
+  classify `watermark`, and the kernel's copy projection (`projectForCopy`) drops
+  unclassified top-level fields from invite and view-only copies. So a view-only
+  copy made by such a build from a watermarked, signed document loses the mark,
+  and its signatures then report the content as changed. Accepted: type is
+  unreleased, so no shipped build lacks the field; recorded so the rule is known
+  if a later field takes the same path after a release.
 - *Presets are written in the author's UI language at the moment they are
   chosen* (t('DRAFT') → "ENTWURF" for a German author), then never translated
   again: once chosen it is document text, and a reader sees what was signed.

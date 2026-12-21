@@ -21,6 +21,7 @@ import { buildPrintDocument } from '../type/src/print.ts';
 import { emptyDoc, parseDoc, type TypeDoc } from '../type/src/model.ts';
 import type { Metrics } from '../type/src/paginate.ts';
 import { TYPE_FIELDS } from '../type/src/docclass.ts';
+import { newHistorySalt, newKey, sign, verify } from '../type/src/canon.ts';
 import { WM_MAX, cleanWmText, liveWatermark, readWatermark, wmFontSize, wmRotate } from '../type/src/wmark.ts';
 
 let checks = 0, failures = 0;
@@ -114,30 +115,50 @@ H('the cleaner — run at EVERY read, since a synced value never passed parseDoc
   ok(liveWatermark({ ...fixture().doc, watermark: { text: 'OK', angle: 'sideways' } } as never)!.angle === undefined, 'an unknown angle reads as the default');
 }
 
-H('parseDoc: kept, cleaned, unknown keys preserved');
+H('parseDoc keeps the value VERBATIM — it is signed content, and may be a newer build\'s');
 {
   const { doc } = fixture();
-  (doc as TypeDoc & { watermark?: unknown }).watermark = { text: 'CONFIDENTIAL', angle: 'horizontal', opacity: 0.2, future: { x: 1 } };
+  // a value a newer build might write: longer than 60, an angle we do not know,
+  // keys we have no name for
+  const forward = { text: 'CONFIDENTIAL — ATTORNEY–CLIENT PRIVILEGED — DO NOT FORWARD OUTSIDE', angle: 'vertical', opacity: 0.2, future: { x: [1, 2] } };
+  (doc as TypeDoc & { watermark?: unknown }).watermark = forward;
   const r = parseDoc(JSON.stringify(doc));
   ok(r.ok, 'parses');
   if (r.ok) {
-    const w = r.doc.watermark as Record<string, unknown> | undefined;
-    ok(w?.text === 'CONFIDENTIAL' && w?.angle === 'horizontal', 'text and angle survive');
-    ok(w?.opacity === 0.2 && JSON.stringify(w?.future) === '{"x":1}', 'unknown keys survive (an older build never strips a newer one\'s data)');
-    ok(r.repaired.length === 0, `a clean value is not reported as repaired (${r.repaired.join('; ')})`);
+    ok(JSON.stringify(r.doc.watermark) === JSON.stringify(forward), 'a forward value survives parse → serialize byte-identically');
+    ok(!r.repaired.some(x => /watermark/.test(x)), 'and is not "repaired" on open');
     const again = parseDoc(JSON.stringify(r.doc));
-    ok(again.ok && JSON.stringify(again.doc.watermark) === JSON.stringify(r.doc.watermark), 'stable across a second round trip');
+    ok(again.ok && JSON.stringify(again.doc.watermark) === JSON.stringify(forward), 'stable across a second open and save');
+    const w = liveWatermark(r.doc)!;
+    ok(w.text.length === WM_MAX && w.angle === undefined && w.opacity === 0.2, `RENDERING reads it sanitized (${w.text.length} chars, default angle, extra keys visible)`);
+    const html = buildPrintDocument(r.doc, fixture().metrics);
+    ok(html.includes(`<span>${w.text.replace(/&/g, '&amp;')}</span>`) && html.includes('transform: rotate('), 'and prints the cleaned mark, diagonal');
   }
-  (doc as TypeDoc & { watermark?: unknown }).watermark = { text: 'two\nlines' };
-  const r2 = parseDoc(JSON.stringify(doc));
-  ok(r2.ok && r2.doc.watermark?.text === 'two lines' && r2.repaired.includes('watermark repaired'), 'a newline is repaired and reported');
-  (doc as TypeDoc & { watermark?: unknown }).watermark = 42;
-  const r3 = parseDoc(JSON.stringify(doc));
-  ok(r3.ok && r3.doc.watermark === undefined && r3.repaired.includes('watermark repaired'), 'junk is dropped and reported, the document still opens');
+  for (const junk of [42, 'DRAFT', ['x'], null, { text: 'two\nlines' }]) {
+    (doc as TypeDoc & { watermark?: unknown }).watermark = junk;
+    const rj = parseDoc(JSON.stringify(doc));
+    ok(rj.ok && JSON.stringify(rj.doc.watermark) === JSON.stringify(junk), `even junk ${JSON.stringify(junk)} is kept as written (the file still opens; rendering ignores it)`);
+  }
   delete (doc as TypeDoc & { watermark?: unknown }).watermark;
   const r4 = parseDoc(JSON.stringify(doc));
-  ok(r4.ok && !('watermark' in r4.doc) && !r4.repaired.includes('watermark repaired'), 'absent stays absent');
+  ok(r4.ok && !('watermark' in r4.doc), 'absent stays absent');
   ok(readWatermark(undefined).repaired === false, 'absent is not a repair');
+}
+
+H('a signature over a forward watermark still verifies after open + save');
+{
+  const { doc } = fixture();
+  (doc as TypeDoc & { watermark?: unknown }).watermark = { text: 'x'.repeat(65), angle: 'vertical', extra: true };
+  doc.historySalt = newHistorySalt();
+  const key = await newKey();
+  const s = await sign(doc as never, key, { name: 'Alice' });
+  ok((await verify(doc as never, s)).ok, 'signed as written');
+  const reopened = parseDoc(JSON.stringify(doc));
+  ok(reopened.ok && (await verify(reopened.doc as never, s)).ok, 'opening the file does not change what was signed');
+  const resaved = parseDoc(JSON.stringify(reopened.ok ? reopened.doc : doc));
+  ok(resaved.ok && (await verify(resaved.doc as never, s)).ok, 'nor does saving it again');
+  const changed = parseDoc(JSON.stringify({ ...doc, watermark: { text: 'FINAL' } }));
+  ok(changed.ok && !(await verify(changed.doc as never, s)).ok, 'while removing or changing the mark is reported (content-changed)');
 }
 
 H('classification and geometry');

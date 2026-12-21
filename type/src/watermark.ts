@@ -263,6 +263,10 @@ export function openWatermark(ctx: FeatureContext): void {
   cancel.addEventListener('click', close);
 
   const onKey = (e: KeyboardEvent) => {
+    // An IME is composing: Enter confirms the conversion and Esc cancels it —
+    // both belong to the input method, never to the dialog (keyCode 229 covers
+    // the engines that report the composing Enter that way).
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
     if (e.key === 'Enter' && e.target === input) { e.preventDefault(); e.stopPropagation(); apply.click(); return; }
     if (e.key === 'Tab') {

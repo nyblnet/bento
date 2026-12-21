@@ -166,6 +166,39 @@ try {
   const undone = await p.evaluate(() => ({ wm: window.bento.doc.watermark ?? null, marks: document.querySelectorAll('.t-wmark').length }))
   ok(undone.wm === null && undone.marks === 0, 'a second ⌘Z removes it from the document and the page')
 
+  // IME: Enter that CONFIRMS a conversion belongs to the input method — it must
+  // not apply and close the dialog (a Japanese author typing 「下書き」)
+  await p.click('#more')
+  await p.locator('#moreMenu button', { hasText: 'Watermark' }).click()
+  await p.waitForSelector('.t-wmdlg')
+  await p.fill('.t-wmdlg input', '')
+  await p.focus('.t-wmdlg input')
+  const cdp = await ctx.newCDPSession(p)
+  await cdp.send('Input.imeSetComposition', { text: 'したがき', selectionStart: 4, selectionEnd: 4 })
+  const composing = await p.evaluate(() => {
+    const i = document.querySelector('.t-wmdlg input')
+    // the Enter an IME sends to confirm: keydown with isComposing / keyCode 229
+    const ev = new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true, bubbles: true, cancelable: true })
+    i.dispatchEvent(ev)
+    return { open: !!document.querySelector('.t-wmdlg'), prevented: ev.defaultPrevented }
+  })
+  await cdp.send('Input.insertText', { text: '下書き' })
+  await p.waitForTimeout(150)
+  const afterIme = await p.evaluate(() => ({
+    open: !!document.querySelector('.t-wmdlg'), value: document.querySelector('.t-wmdlg input')?.value,
+    wm: window.bento.doc.watermark ?? null, preview: document.querySelector('.t-wm-pmark')?.textContent,
+  }))
+  ok(composing.open && !composing.prevented && afterIme.open && afterIme.wm === null,
+    `Enter while composing leaves the dialog open and applies nothing (${JSON.stringify({ ...composing, wm: afterIme.wm })})`)
+  ok(afterIme.value === '下書き' && afterIme.preview === '下書き', `the conversion lands in the box and the preview ("${afterIme.value}")`)
+  await p.keyboard.press('Enter')
+  await p.waitForTimeout(400)
+  ok(!(await p.$('.t-wmdlg')) && (await p.evaluate(() => window.bento.doc.watermark?.text)) === '下書き', 'a plain Enter afterwards applies it')
+  await p.evaluate(() => document.getElementById('paper').focus())
+  await p.keyboard.press(UNDO)
+  await p.waitForTimeout(400)
+  ok((await p.evaluate(() => window.bento.doc.watermark ?? null)) === null, '…and one ⌘Z takes it back')
+
   // Esc closes without changing anything
   await p.click('#more')
   await p.locator('#moreMenu button', { hasText: 'Watermark' }).click()
