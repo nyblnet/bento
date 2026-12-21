@@ -22,6 +22,16 @@ import type { Catalog } from '../../i18n'
 export const label = 'עברית'
 
 export const strings: Catalog = {
+  "Suggest layouts": "הצעת פריסות",
+  "Suggested for this slide": "הצעות לשקופית זו",
+  "Title and text": "כותרת וטקסט",
+  "Image left": "תמונה משמאל",
+  "Image right": "תמונה מימין",
+  "Full-bleed image": "תמונה על כל השקופית",
+  "Figure and caption": "איור וכיתוב",
+  "Big number": "מספר גדול",
+  "Centred title": "כותרת ממורכזת",
+  "Quote": "ציטוט",
   "View": "תצוגה",
   "Current slide": "השקופית הנוכחית",
   "Slide thumbnails": "תמונות ממוזערות של שקופיות",

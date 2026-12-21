@@ -4,6 +4,16 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Suggest layouts": "建议版式",
+  "Suggested for this slide": "为此幻灯片推荐",
+  "Title and text": "标题和文本",
+  "Image left": "图片在左",
+  "Image right": "图片在右",
+  "Full-bleed image": "全幅图片",
+  "Figure and caption": "图表和说明",
+  "Big number": "醒目数字",
+  "Centred title": "居中标题",
+  "Quote": "引用",
   "View": "视图",
   "Current slide": "当前幻灯片",
   "Slide thumbnails": "幻灯片缩略图",

@@ -20,6 +20,16 @@ import type { Catalog } from '../../i18n'
 export const label = 'Türkçe'
 
 export const strings: Catalog = {
+  "Suggest layouts": "Düzen öner",
+  "Suggested for this slide": "Bu slayt için öneriler",
+  "Title and text": "Başlık ve metin",
+  "Image left": "Resim solda",
+  "Image right": "Resim sağda",
+  "Full-bleed image": "Tam sayfa resim",
+  "Figure and caption": "Şekil ve açıklama",
+  "Big number": "Büyük sayı",
+  "Centred title": "Ortalanmış başlık",
+  "Quote": "Alıntı",
   "View": "Görünüm",
   "Current slide": "Geçerli slayt",
   "Slide thumbnails": "Slayt küçük resimleri",

@@ -38,6 +38,16 @@ import type { Catalog } from '../../i18n'
 export const label = 'Filipino'
 
 export const strings: Catalog = {
+  "Suggest layouts": "Magmungkahi ng mga layout",
+  "Suggested for this slide": "Mungkahi para sa slide na ito",
+  "Title and text": "Pamagat at teksto",
+  "Image left": "Larawan sa kaliwa",
+  "Image right": "Larawan sa kanan",
+  "Full-bleed image": "Buong-slide na larawan",
+  "Figure and caption": "Figure at caption",
+  "Big number": "Malaking numero",
+  "Centred title": "Nakagitnang pamagat",
+  "Quote": "Sipi",
   "View": "View",
   "Current slide": "Kasalukuyang slide",
   "Slide thumbnails": "Mga thumbnail ng slide",

@@ -17,6 +17,16 @@ import type { Catalog } from '../../i18n'
 export const label = 'Nederlands'
 
 export const strings: Catalog = {
+  "Suggest layouts": "Indelingen voorstellen",
+  "Suggested for this slide": "Voorstellen voor deze dia",
+  "Title and text": "Titel en tekst",
+  "Image left": "Afbeelding links",
+  "Image right": "Afbeelding rechts",
+  "Full-bleed image": "Afbeelding tot de rand",
+  "Figure and caption": "Figuur en bijschrift",
+  "Big number": "Groot getal",
+  "Centred title": "Gecentreerde titel",
+  "Quote": "Citaat",
   "View": "Weergave",
   "Current slide": "Huidige dia",
   "Slide thumbnails": "Diaminiaturen",

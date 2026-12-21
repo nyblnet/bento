@@ -547,6 +547,13 @@ jobs:
         # ⌘K opens, filters, runs, closes; the keys that moved into the command
         # list still work, and not while typing in a field.
         run: node scripts/test-slides-command-palette-browser.mjs
+      - name: Suggest layouts in Chromium
+        if: ${{ !cancelled() }}
+        # ⌘K → Suggest layouts and the slide panel's Apply layout… lead with live
+        # suggestions; Enter moves the slide's own elements (ids, content, morph
+        # pairing and selection kept, measured on the canvas, no overflow) as one
+        # undo step; Esc arms nothing; 320px stays on screen; read-only offers none.
+        run: node scripts/test-slides-suggest-browser.mjs
       - name: Canvas feedback in Chromium
         if: ${{ !cancelled() }}
         # The modifier line, the transform pill, morph pairing (badge, ghost,

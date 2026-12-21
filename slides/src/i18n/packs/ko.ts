@@ -13,6 +13,16 @@ import type { Catalog } from '../../i18n'
 export const label = '한국어'
 
 export const strings: Catalog = {
+  "Suggest layouts": "레이아웃 제안",
+  "Suggested for this slide": "이 슬라이드에 맞는 제안",
+  "Title and text": "제목 및 텍스트",
+  "Image left": "왼쪽 이미지",
+  "Image right": "오른쪽 이미지",
+  "Full-bleed image": "전체 화면 이미지",
+  "Figure and caption": "그림 및 캡션",
+  "Big number": "큰 숫자",
+  "Centred title": "가운데 제목",
+  "Quote": "인용",
   "View": "보기",
   "Current slide": "현재 슬라이드",
   "Slide thumbnails": "슬라이드 미리보기 이미지",

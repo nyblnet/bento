@@ -39,6 +39,16 @@ import type { Catalog } from '../../i18n'
 export const label = 'اردو'
 
 export const strings: Catalog = {
+  "Suggest layouts": "خاکے تجویز کریں",
+  "Suggested for this slide": "اس سلائیڈ کے لیے تجاویز",
+  "Title and text": "عنوان اور متن",
+  "Image left": "تصویر بائیں",
+  "Image right": "تصویر دائیں",
+  "Full-bleed image": "پوری سلائیڈ پر تصویر",
+  "Figure and caption": "شکل اور کیپشن",
+  "Big number": "بڑا عدد",
+  "Centred title": "درمیان میں عنوان",
+  "Quote": "اقتباس",
   "View": "منظر",
   "Current slide": "موجودہ سلائیڈ",
   "Slide thumbnails": "سلائیڈ کے تھمب نیل",

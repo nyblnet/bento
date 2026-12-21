@@ -26,6 +26,16 @@ import type { Catalog } from '../../i18n'
 export const label = 'Suomi'
 
 export const strings: Catalog = {
+  "Suggest layouts": "Ehdota asetteluja",
+  "Suggested for this slide": "Ehdotukset tälle dialle",
+  "Title and text": "Otsikko ja teksti",
+  "Image left": "Kuva vasemmalla",
+  "Image right": "Kuva oikealla",
+  "Full-bleed image": "Koko dian kuva",
+  "Figure and caption": "Kuvio ja kuvateksti",
+  "Big number": "Iso luku",
+  "Centred title": "Keskitetty otsikko",
+  "Quote": "Lainaus",
   "View": "Näkymä",
   "Current slide": "Nykyinen dia",
   "Slide thumbnails": "Diojen pikkukuvat",

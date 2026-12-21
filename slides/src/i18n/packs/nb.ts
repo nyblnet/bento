@@ -23,6 +23,16 @@ import type { Catalog } from '../../i18n'
 export const label = 'Norsk bokmål'
 
 export const strings: Catalog = {
+  "Suggest layouts": "Foreslå oppsett",
+  "Suggested for this slide": "Forslag for dette lysbildet",
+  "Title and text": "Tittel og tekst",
+  "Image left": "Bilde til venstre",
+  "Image right": "Bilde til høyre",
+  "Full-bleed image": "Bilde over hele lysbildet",
+  "Figure and caption": "Figur og bildetekst",
+  "Big number": "Stort tall",
+  "Centred title": "Sentrert tittel",
+  "Quote": "Sitat",
   "View": "Visning",
   "Current slide": "Gjeldende lysbilde",
   "Slide thumbnails": "Lysbildeminiatyrer",

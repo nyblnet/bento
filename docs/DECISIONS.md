@@ -18677,3 +18677,17 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — slides: Suggest layouts moves the slide's own elements
+
+- **Decision.** Suggest layouts (`slides/src/suggest.ts`) moves the slide's own elements into an arrangement and
+  never swaps them for layout copies, unlike Apply layout (`model.ts applyLayout`), which adopts the slot's ids and
+  drops leftovers. It adds and removes nothing, keeps every id and the paint order, and writes only `x`, `y`, `w`,
+  `h`, `fontSize`, `align`, `valign` and an image's `fit` (`PATCH_KEYS`). `color` and `shadow` are written only by
+  the full-bleed arrangement, on the text over the photo. `slide.background` is never written. The built-in
+  layouts are read as a source of frames and slot type sizes only.
+- **Why.** Kept ids are what let a duplicated slide (or a state) morph into the new arrangement, keep the
+  selection, and travel to collaborators as per-property writes that merge with a concurrent text edit.
+- **Never split a text box.** Splitting is not reversible by the arrangement and would mint ids. A future "split
+  bullets into columns" must be a separate, explicit command.
+- **No format change.** A suggestion is ordinary writes on existing keys; nothing new is stored.

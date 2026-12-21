@@ -19,6 +19,16 @@ import type { Catalog } from '../../i18n'
 export const label = 'Tiếng Việt'
 
 export const strings: Catalog = {
+  "Suggest layouts": "Gợi ý bố cục",
+  "Suggested for this slide": "Gợi ý cho trang chiếu này",
+  "Title and text": "Tiêu đề và văn bản",
+  "Image left": "Hình ảnh bên trái",
+  "Image right": "Hình ảnh bên phải",
+  "Full-bleed image": "Hình ảnh tràn trang",
+  "Figure and caption": "Hình và chú thích",
+  "Big number": "Số lớn",
+  "Centred title": "Tiêu đề căn giữa",
+  "Quote": "Trích dẫn",
   "View": "Hiển thị",
   "Current slide": "Trang chiếu hiện tại",
   "Slide thumbnails": "Hình thu nhỏ trang chiếu",

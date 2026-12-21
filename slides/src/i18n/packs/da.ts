@@ -21,6 +21,16 @@ import type { Catalog } from '../../i18n'
 export const label = 'Dansk'
 
 export const strings: Catalog = {
+  "Suggest layouts": "Foreslå layouts",
+  "Suggested for this slide": "Forslag til dette dias",
+  "Title and text": "Titel og tekst",
+  "Image left": "Billede til venstre",
+  "Image right": "Billede til højre",
+  "Full-bleed image": "Billede til kant",
+  "Figure and caption": "Figur og billedtekst",
+  "Big number": "Stort tal",
+  "Centred title": "Centreret titel",
+  "Quote": "Citat",
   "View": "Visning",
   "Current slide": "Aktuelt dias",
   "Slide thumbnails": "Diasminiaturer",

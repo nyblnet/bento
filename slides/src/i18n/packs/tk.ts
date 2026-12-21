@@ -45,6 +45,16 @@ import type { Catalog } from '../../i18n'
 export const label = 'Türkmen'
 
 export const strings: Catalog = {
+  "Suggest layouts": "Ýerleşiş teklip et",
+  "Suggested for this slide": "Bu slaýd üçin teklipler",
+  "Title and text": "Sözbaşy we tekst",
+  "Image left": "Surat çepde",
+  "Image right": "Surat sagda",
+  "Full-bleed image": "Doly slaýd suraty",
+  "Figure and caption": "Şekil we ýazgy",
+  "Big number": "Uly san",
+  "Centred title": "Ortadaky sözbaşy",
+  "Quote": "Sitata",
   "View": "Görnüş",
   "Current slide": "Häzirki slaýd",
   "Slide thumbnails": "Slaýdlaryň kiçi suratlary",

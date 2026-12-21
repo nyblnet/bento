@@ -21,6 +21,16 @@ import type { Catalog } from '../../i18n'
 export const label = 'Русский'
 
 export const strings: Catalog = {
+  "Suggest layouts": "Предложить макеты",
+  "Suggested for this slide": "Предложения для этого слайда",
+  "Title and text": "Заголовок и текст",
+  "Image left": "Изображение слева",
+  "Image right": "Изображение справа",
+  "Full-bleed image": "Изображение на весь слайд",
+  "Figure and caption": "Рисунок и подпись",
+  "Big number": "Крупное число",
+  "Centred title": "Заголовок по центру",
+  "Quote": "Цитата",
   "View": "Вид",
   "Current slide": "Текущий слайд",
   "Slide thumbnails": "Миниатюры слайдов",

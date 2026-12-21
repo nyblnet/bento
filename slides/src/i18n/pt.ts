@@ -7,6 +7,16 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "Suggest layouts": "Sugerir layouts",
+  "Suggested for this slide": "Sugestões para este slide",
+  "Title and text": "Título e texto",
+  "Image left": "Imagem à esquerda",
+  "Image right": "Imagem à direita",
+  "Full-bleed image": "Imagem em sangria",
+  "Figure and caption": "Figura e legenda",
+  "Big number": "Número em destaque",
+  "Centred title": "Título centralizado",
+  "Quote": "Citação",
   "View": "Exibir",
   "Current slide": "Slide atual",
   "Slide thumbnails": "Miniaturas dos slides",

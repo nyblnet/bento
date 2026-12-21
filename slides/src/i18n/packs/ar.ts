@@ -29,6 +29,16 @@ import type { Catalog } from '../../i18n'
 export const label = 'العربية'
 
 export const strings: Catalog = {
+  "Suggest layouts": "اقتراح تخطيطات",
+  "Suggested for this slide": "مقترحات لهذه الشريحة",
+  "Title and text": "عنوان ونص",
+  "Image left": "الصورة على اليسار",
+  "Image right": "الصورة على اليمين",
+  "Full-bleed image": "صورة بملء الشريحة",
+  "Figure and caption": "شكل وتعليق",
+  "Big number": "رقم كبير",
+  "Centred title": "عنوان في المنتصف",
+  "Quote": "اقتباس",
   "View": "عرض",
   "Current slide": "الشريحة الحالية",
   "Slide thumbnails": "الصور المصغرة للشرائح",

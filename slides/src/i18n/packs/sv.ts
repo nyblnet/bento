@@ -18,6 +18,16 @@ import type { Catalog } from '../../i18n'
 export const label = 'Svenska'
 
 export const strings: Catalog = {
+  "Suggest layouts": "Föreslå layouter",
+  "Suggested for this slide": "Förslag för den här bilden",
+  "Title and text": "Rubrik och text",
+  "Image left": "Bild till vänster",
+  "Image right": "Bild till höger",
+  "Full-bleed image": "Utfallande bild",
+  "Figure and caption": "Figur och bildtext",
+  "Big number": "Stort tal",
+  "Centred title": "Centrerad rubrik",
+  "Quote": "Citat",
   "View": "Visa",
   "Current slide": "Aktuell bild",
   "Slide thumbnails": "Bildminiatyrer",

@@ -4,6 +4,16 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Suggest layouts": "レイアウトを提案",
+  "Suggested for this slide": "このスライドへの提案",
+  "Title and text": "タイトルとテキスト",
+  "Image left": "画像を左に",
+  "Image right": "画像を右に",
+  "Full-bleed image": "全面画像",
+  "Figure and caption": "図とキャプション",
+  "Big number": "大きな数字",
+  "Centred title": "中央揃えのタイトル",
+  "Quote": "引用",
   "View": "表示",
   "Current slide": "現在のスライド",
   "Slide thumbnails": "スライドのサムネイル",

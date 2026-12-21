@@ -33,6 +33,8 @@ import { mountHints } from './hints'
 import { labelIn } from './layerrows'
 import { startPresentation } from '../present'
 import { walkSource, wouldPair } from './morph'
+import { mountSuggestions } from './suggestui'
+import { canSuggest } from '../suggest'
 // serializeFile (plain output) is deliberately NOT imported here: every path
 // in this file writes a real file for a person, so all of them must inherit an
 // active password. serializeAuto is the only encryption-aware serializer.
@@ -2298,7 +2300,7 @@ export class Editor {
    *  insert-gaps (both insert at a position), and Apply-to-current-slide. */
   private openLayoutPicker(
     anchor: HTMLElement,
-    action: { kind: 'insert'; at: number } | { kind: 'apply' } = { kind: 'insert', at: this.store.currentIndex + 1 },
+    action: { kind: 'insert'; at: number } | { kind: 'apply'; focus?: boolean } = { kind: 'insert', at: this.store.currentIndex + 1 },
   ) {
     document.querySelector('.ed-layoutpick')?.remove()
     const pick = div('ed-layoutpick')
@@ -2345,6 +2347,7 @@ export class Editor {
       }
       pick.appendChild(grid)
     }
+    if (action.kind === 'apply') mountSuggestions(pick, { store: this.store, beforeApply: () => this.canvas.commitTextEdit(), close: () => pick.remove(), focus: !!action.focus })
     // Open beside the anchor, clamped on-screen. The bottom-of-sidebar button
     // used to open the picker upward from itself, which pushed a picker with
     // a handful of custom layouts above the viewport (measured: top = -7px at
@@ -3927,6 +3930,7 @@ export class Editor {
       } },
       { id: 'select-parent', label: 'Select parent', keys: 'Esc', scope: 'canvas', when: () => canvasFree() && sel().length > 0 && sel().every((e) => !!e.parentId && !!this.store.element(e.parentId)), run: () => this.store.select([...new Set(sel().map((e) => e.parentId!))]) },
       { id: 'play-transition', label: 'Play transition', scope: 'always', when: () => !!walkSource(this.store.doc, this.store.slide), run: () => this.playTransition() },
+      { id: 'suggest-layouts', label: 'Suggest layouts', scope: 'canvas', when: () => toolFree() && canSuggest(this.store.slide, this.store.doc), run: () => this.openLayoutPicker((this.root.querySelector('.ed-sidebar') as HTMLElement | null) ?? this.root, { kind: 'apply', focus: true }) },
       { id: 'export-pdf', label: 'Print or save as PDF…', keys: `${MOD}P`, scope: 'always', inField: true, match: (ev, mod) => mod && !ev.shiftKey && !ev.altKey && key(ev) === 'p', run: () => this.exportPdf() },
       { id: 'export-pdf-steps', label: 'Print with click steps…', scope: 'always', inField: true, run: () => this.exportPdf(true) },
       { id: 'preferences', label: 'Preferences', keys: `${MOD},`, scope: 'always', inField: true, match: (ev, mod) => mod && ev.key === ',', run: () => this.openPreferences() },

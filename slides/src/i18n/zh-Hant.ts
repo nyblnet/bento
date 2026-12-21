@@ -4,6 +4,16 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Suggest layouts": "建議版面配置",
+  "Suggested for this slide": "為此投影片推薦",
+  "Title and text": "標題與文字",
+  "Image left": "影像在左",
+  "Image right": "影像在右",
+  "Full-bleed image": "滿版影像",
+  "Figure and caption": "圖表與說明",
+  "Big number": "醒目數字",
+  "Centred title": "置中標題",
+  "Quote": "引言",
   "View": "檢視",
   "Current slide": "目前投影片",
   "Slide thumbnails": "投影片縮圖",
