@@ -88,6 +88,10 @@ export class DocxError extends Error {
 const MAX_PART_BYTES = 64 * 1024 * 1024;
 /** element nesting; the XML parser recurses, so this is a stack guard */
 const MAX_DEPTH = 400;
+/** every entry together, inflated: readZip caps each entry but not their sum */
+const MAX_TOTAL_BYTES = 128 * 1024 * 1024;
+/** entries one archive may list */
+const MAX_ENTRIES = 5000;
 /** blocks one import may produce */
 const MAX_BLOCKS = 100_000;
 /** characters of text one import may produce */
@@ -151,6 +155,56 @@ function depthOf(src: string): number {
     else if (m[3] !== '/') { d++; if (d > max) max = d; }
   }
   return max;
+}
+
+/**
+ * Read the ZIP central directory WITHOUT inflating anything, and refuse an
+ * archive whose declared sizes add up past MAX_TOTAL_BYTES, that lists too many
+ * entries, uses ZIP64, or whose entries' compressed data OVERLAP.
+ *
+ * Why here and not trusted to readZip: kernel readZip caps EACH entry at
+ * maxEntryBytes but inflates every entry with no total, and two central-
+ * directory records may point at the same local data — so a few-MB file of
+ * entries sharing one 64 MB deflate stream inflates to gigabytes. Overlap is
+ * the tell (no honest writer shares data between entries), and the declared
+ * sizes are what readZip itself enforces against (a lie there is refused
+ * mid-inflate by its per-entry cap, which this sum then bounds).
+ *
+ * Read-only, bounds-checked at every step: a short or garbled directory is
+ * 'bad', never an exception.
+ */
+export function zipPlan(b: Uint8Array): 'ok' | 'bad' | 'bomb' {
+  if (b.length < 22) return 'bad';
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  let eocd = -1;
+  for (let i = b.length - 22, min = Math.max(0, b.length - 22 - 0xffff); i >= min; i--) {
+    if (v.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) return 'bad';
+  const count = v.getUint16(eocd + 10, true);
+  const cdOffset = v.getUint32(eocd + 16, true);
+  if (count === 0xffff || cdOffset === 0xffffffff) return 'bomb';   // ZIP64: no Word file needs it
+  if (count > MAX_ENTRIES) return 'bomb';
+  const spans: Array<[number, number]> = [];
+  let total = 0;
+  let p = cdOffset;
+  for (let i = 0; i < count; i++) {
+    if (p + 46 > b.length || v.getUint32(p, true) !== 0x02014b50) return 'bad';
+    const csize = v.getUint32(p + 20, true), usize = v.getUint32(p + 24, true);
+    const nameLen = v.getUint16(p + 28, true), extraLen = v.getUint16(p + 30, true), commentLen = v.getUint16(p + 32, true);
+    const local = v.getUint32(p + 42, true);
+    if (csize === 0xffffffff || usize === 0xffffffff || local === 0xffffffff) return 'bomb';
+    total += usize;
+    if (total > MAX_TOTAL_BYTES) return 'bomb';
+    if (local + 30 > b.length || v.getUint32(local, true) !== 0x04034b50) return 'bad';
+    const start = local, end = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true) + csize;
+    if (end > b.length) return 'bad';
+    spans.push([start, end]);
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  spans.sort((x, y) => x[0] - y[0]);
+  for (let i = 1; i < spans.length; i++) if (spans[i][0] < spans[i - 1][1]) return 'bomb';
+  return 'ok';
 }
 
 function xmlOf(parts: Map<string, Uint8Array>, name: string): XElem | undefined {
@@ -329,6 +383,10 @@ export async function importDocx(bytes: Uint8Array, opts: { name?: string } = {}
   const report = new Set<string>();
   const note = (s: string) => { report.add(s); };
 
+  // the archive's own claims, checked BEFORE anything is inflated
+  const plan = zipPlan(bytes);
+  if (plan === 'bomb') throw new DocxError('size', 'This Word document is too large to open.');
+  if (plan === 'bad') throw new DocxError('zip', 'This is not a Word document (.docx), or it is damaged.');
   let parts: Map<string, Uint8Array>;
   try { parts = await readZip(bytes, { maxEntryBytes: MAX_PART_BYTES }); }
   catch { throw new DocxError('zip', 'This is not a Word document (.docx), or it is damaged.'); }

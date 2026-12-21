@@ -7,10 +7,17 @@
 // the chrome around it: pick or drop, import, replace, and say what did not
 // come across.
 //
-// HOW IT REPLACES THE DOCUMENT — the same rule as About's "Replace from JSON…"
-// and `bento.loadDoc` (main.ts), ONE undoable step through store.replace, with
-// keepLiveHistory: this file's saved versions and signature salt stay as they
-// are, because a foreign file must never be able to swap or erase them.
+// HOW IT REPLACES THE DOCUMENT — IN PLACE. ONE undoable step through
+// store.replace, and the Word file brings CONTENT only:
+//
+//   - identity, mode and capability stay LIVE (docclass.ts TYPE_FIELDS:
+//     docId, readonly/template, collab). This tab still holds the file handle
+//     of the .bento.html it was opened from, so ⌘S writes back to THAT file;
+//     a fresh docId, or a dropped `collab`, would overwrite the original under
+//     another identity without its sharing keys (PLATFORM §3). An import is an
+//     edit of this document, not a new one.
+//   - history stays live too (keepLiveHistory): this file's saved versions and
+//     signature salt, because a foreign file must never swap or erase them.
 //
 // With ONE deliberate difference: the Word file's COMMENTS come in. Comments
 // are classed 'history' (docclass.ts) because for a pasted bento/type JSON they
@@ -24,7 +31,7 @@ import './docxwire.css';
 import { t } from './i18n.ts';
 import { registerMenuItem, registerReady, type FeatureContext } from './features.ts';
 import { pickFile } from './embed.ts';
-import { keepLiveHistory } from './docclass.ts';
+import { keepLiveHistory, TYPE_FIELDS } from './docclass.ts';
 import { importDocx, DocxError } from './docximport.ts';
 import { changes } from './track.ts';
 import type { TypeDoc } from './model.ts';
@@ -90,6 +97,21 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
   return n;
 };
 
+/**
+ * Identity, mode and capability fields from the LIVE document — the map is
+ * read, not hand-listed, so a field classed later is kept the same way. Absent
+ * on the live document means absent on the result.
+ */
+function inPlace(live: TypeDoc, next: TypeDoc): TypeDoc {
+  const l = live as Record<string, unknown>, n = next as Record<string, unknown>;
+  for (const [k, cls] of Object.entries(TYPE_FIELDS)) {
+    if (cls !== 'identity' && cls !== 'mode' && cls !== 'capability') continue;
+    if (Object.hasOwn(l, k) && l[k] !== undefined) n[k] = structuredClone(l[k]);
+    else delete n[k];
+  }
+  return next;
+}
+
 /** Read, import and open one .docx. Exported for the drop path and the rig. */
 export async function openDocxFile(ctx: FeatureContext, file: File): Promise<boolean> {
   if (ctx.store.locked) { ctx.toast(t('This copy is view-only, so another document cannot be opened into it.')); return false; }
@@ -103,7 +125,7 @@ export async function openDocxFile(ctx: FeatureContext, file: File): Promise<boo
   }
   const live = ctx.store.doc;
   const theirs = imported.doc.comments;
-  const next = keepLiveHistory(live, imported.doc);
+  const next = inPlace(live, keepLiveHistory(live, imported.doc));
   if (theirs && Object.keys(theirs).length) next.comments = { ...(next.comments ?? {}), ...structuredClone(theirs) };
   ctx.store.replace(next);
   ctx.refresh();
@@ -159,7 +181,7 @@ registerMenuItem({
   id: 'docx-open',
   label: () => t('Open Word document (.docx)…'),
   // beside Compare with a file…, the other "bring a file in" row
-  order: 36,
+  order: 37,
   run: ctx => { void pickFile(ACCEPT).then(f => { if (f) void openDocxFile(ctx, f); }); },
 });
 
@@ -167,13 +189,14 @@ registerMenuItem({
 // pictures, a Bento file onto Compare's own zone) is left exactly to whoever
 // handled it before, so this cannot sit in the way of them.
 registerReady(ctx => {
-  const hasDocx = (e: DragEvent): boolean => {
-    const items = e.dataTransfer?.items;
-    if (!items) return false;
-    for (const it of Array.from(items)) if (it.kind === 'file' && it.type === DOCX_MIME) return true;
-    return false;
-  };
-  window.addEventListener('dragover', e => { if (hasDocx(e)) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'; } }, true);
+  // During a drag the OS may report a .docx with an EMPTY type, and its name is
+  // not readable until the drop — so any FILE drag is allowed to drop (never
+  // stopping propagation, so other handlers still see it), and the decision is
+  // made at the drop, by name. A non-.docx drop is untouched: the browser does
+  // with it exactly what it would have.
+  window.addEventListener('dragover', e => {
+    if (Array.from(e.dataTransfer?.types ?? []).includes('Files')) e.preventDefault();
+  }, true);
   window.addEventListener('drop', e => {
     const f = Array.from(e.dataTransfer?.files ?? []).find(isDocx);
     if (!f) return;

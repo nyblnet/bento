@@ -20,7 +20,7 @@
 //      has no soft line break yet).
 
 import { writeZip } from '../kernel/src/convert/zip.ts';
-import { importDocx, docxHref, DocxError } from '../type/src/docximport.ts';
+import { importDocx, docxHref, DocxError, zipPlan } from '../type/src/docximport.ts';
 import { parseDoc, type TypeDoc } from '../type/src/model.ts';
 import { readThreads } from '../type/src/comments.ts';
 import { readerText } from '../type/src/model.ts';
@@ -361,6 +361,29 @@ H('hostile input');
   // a zip that inflates hugely: readZip's per-entry ceiling refuses it mid-inflate
   const big = await writeZip([{ name: 'word/document.xml', data: new Uint8Array(70 * 1024 * 1024) }]);
   await refuses(big, 'zip', 'a 70 MB inflated part');
+  // entries that SHARE one compressed stream: readZip caps each entry, not the
+  // sum, so overlap is how a few-MB file inflates to gigabytes
+  {
+    const doc = enc.encode(`<w:document ${NSS}><w:body>${p(r('x'))}</w:body></w:document>`);
+    const z = await writeZip([{ name: 'word/document.xml', data: doc }, { name: 'word/b.xml', data: doc }], { store: true });
+    const v = new DataView(z.buffer, z.byteOffset, z.byteLength);
+    let eocd = z.length - 22; while (v.getUint32(eocd, true) !== 0x06054b50) eocd--;
+    let cd = v.getUint32(eocd + 16, true);
+    cd += 46 + v.getUint16(cd + 28, true) + v.getUint16(cd + 30, true) + v.getUint16(cd + 32, true);
+    ok(zipPlan(z) === 'ok', 'an honest two-entry archive plans ok');
+    v.setUint32(cd + 42, 0, true);   // the second record now points at the first entry's data
+    ok(zipPlan(z) === 'bomb', 'two central-directory records sharing one entry\'s data are refused before inflating');
+    await refuses(z, 'size', 'overlapping entries');
+  }
+  {
+    // many small entries whose DECLARED inflated sizes add past the total budget
+    const chunk = new Uint8Array(3 * 1024 * 1024);
+    const many = await writeZip(Array.from({ length: 50 }, (_, i) => ({ name: `word/media/x${i}.bin`, data: chunk })));
+    ok(many.length < 2 * 1024 * 1024, `a ${Math.round(many.length / 1024)} KB file declaring 150 MB inflated`);
+    ok(zipPlan(many) === 'bomb', 'is refused by its declared total, before anything inflates');
+    await refuses(many, 'size', 'a many-entry archive past the total budget');
+  }
+  ok(zipPlan(enc.encode('PK not really')) === 'bad', 'a garbled archive plans as bad, without throwing');
   // a damaged secondary part is left out, not fatal
   const damaged = await docx({ body: p(r('still here')), styles: '<w:style><unclosed>' });
   const res = await importDocx(damaged);

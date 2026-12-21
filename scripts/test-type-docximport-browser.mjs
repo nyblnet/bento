@@ -60,7 +60,7 @@ try {
   await pg.route(/^https?:/, (rt) => rt.abort())
   await pg.goto(SHELL)
   await pg.waitForFunction(() => window.bento?.doc && document.querySelector('#paper p[data-kind=para]'))
-  const before = await pg.evaluate(() => ({ text: window.bento.doc.body.map((b) => b.text).join('\n'), docId: window.bento.doc.docId }))
+  const before = await pg.evaluate(() => ({ text: window.bento.doc.body.map((b) => b.text).join('\n'), docId: window.bento.doc.docId, collab: window.bento.doc.collab }))
 
   // ---- ⋯ → Open Word document (.docx)…
   await pg.click('#more')
@@ -101,7 +101,11 @@ try {
   ok(seen.tdText === 'Item|Price|Support|$7,500', `a two-by-two table (${seen.tdText})`)
   ok(seen.del > 0 && seen.ins > 0, `the deletion and the insertion are drawn, with real boxes (del ${Math.round(seen.del)}px², ins ${Math.round(seen.ins)}px²)`)
   ok(seen.hl >= 1, `the comment is highlighted on the paper (${seen.hl})`)
-  ok(seen.doc.docId !== before.docId && seen.doc.title === 'Master Services Agreement', 'the document is the Word file, with its own title')
+  ok(seen.doc.title === 'Master Services Agreement', 'the document is the Word file, with its own title')
+  // REPLACE IN PLACE: this tab's ⌘S writes back to the file it came from, so
+  // the import must not change who the document is or drop its sharing keys
+  ok(seen.doc.docId === before.docId, `the docId is unchanged (${seen.doc.docId})`)
+  ok(JSON.stringify(seen.doc.collab ?? null) === JSON.stringify(before.collab ?? null) && before.collab, 'the live collab credentials are kept, byte for byte')
   const cm = Object.values(seen.doc.comments ?? {})
   ok(cm.length === 1 && cm[0].quote === 'payable in advance' && cm[0].messages[0].author === 'Alex', 'its comment thread, anchored to the commented words')
 
@@ -114,6 +118,8 @@ try {
   await pg.waitForTimeout(400)
   const after = await pg.evaluate(() => window.bento.doc.body.map((b) => b.text).join('\n'))
   ok(after === before.text, 'one ⌘Z restores the document that was open')
+  const id2 = await pg.evaluate(() => ({ docId: window.bento.doc.docId, collab: window.bento.doc.collab }))
+  ok(id2.docId === before.docId && JSON.stringify(id2.collab) === JSON.stringify(before.collab), 'and after the undo it is still the same document with the same keys')
 
   // ---- a dropped .docx opens; a dropped text file is left alone
   const drop = (name, type, b64) => pg.evaluate(async ({ name, type, b64 }) => {
@@ -121,17 +127,19 @@ try {
     const dt = new DataTransfer()
     dt.items.add(new File([bin], name, { type }))
     const target = document.querySelector('#paper')
-    target.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }))
+    const over = new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true })
+    target.dispatchEvent(over)
+    if (!over.defaultPrevented) return 'dragover-not-prevented'
     const ev = new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })
     target.dispatchEvent(ev)
     return ev.defaultPrevented
   }, { name, type, b64 })
   const prevented = await drop('notes.txt', 'text/plain', Buffer.from('hello').toString('base64'))
   await pg.waitForTimeout(300)
-  ok(!prevented && await pg.locator('.t-docx').count() === 0, 'a dropped .txt is not taken by the Word import')
-  const took = await drop('Counter.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', bytes.toString('base64'))
+  ok(prevented === false && await pg.locator('.t-docx').count() === 0, `a dropped .txt is not taken by the Word import (${prevented})`)
+  const took = await drop('Counter.docx', '', bytes.toString('base64'))   // empty MIME, as an OS may report
   await pg.waitForSelector('.t-docx', { timeout: 5000 })
-  ok(took && await pg.evaluate(() => window.bento.doc.title) === 'Master Services Agreement', 'a dropped .docx opens')
+  ok(took === true && await pg.evaluate(() => window.bento.doc.title) === 'Master Services Agreement', `a dropped .docx with an empty MIME type is allowed over and opens (${took})`)
   await pg.keyboard.press('Escape')
 
   // ---- a file that is not a .docx is refused with a sentence, nothing replaced
