@@ -93,8 +93,9 @@ const RIGS = [
   // a sealed space (identity seal or password) on the build:sealtest shell:
   // nothing readable in IndexedDB, no preview, neutral tab title, no notice
   { name: 'sealed-browser', file: 'scripts/test-spaces-sealed-browser.mjs' },
-  // right-click menus with trusted input, on the built shell
+  // right-click menus with trusted input, and the accessibility tree, on the built shell
   { name: 'ctxmenu-browser', file: 'scripts/test-spaces-ctxmenu-browser.mjs' },
+  { name: 'a11y-browser', file: 'scripts/test-spaces-a11y-browser.mjs' },
   // drives the BUILT shell in Chrome; self-skips outside CI without one
   { name: 'chrome',  file: 'scripts/test-spaces-chrome.ts' },
 ]

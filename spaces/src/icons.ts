@@ -8,8 +8,11 @@
 // editor UX per-app, and a shared icon set would drag one app's additions into
 // the other's bundle.
 
+// aria-hidden: every icon here sits beside or inside a control that carries
+// its own name, so to a screen reader the drawing is noise — an unnamed
+// "image" inside every button (measured in Chromium's accessibility tree).
 const svg = (body: string, viewBox = '0 0 24 24') =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`
+  `<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" viewBox="${viewBox}" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`
 
 export const ICONS = {
   search: svg('<circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>'),

@@ -66,6 +66,7 @@ export const ENTRIES = [
   { rig: 'test-spaces-save-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for spaces: boots and saves (4 s)' },
   { rig: 'test-spaces-ctxmenu.ts', tier: 'fast', why: 'spaces\' right-click rules, tree keys and page duplicate/move in node (under 0.1 s, no browser)' },
   { rig: 'test-spaces-ctxmenu-browser.mjs', tier: 'fast', why: 'spaces\' context menus driven by trusted input in the built shell (about 4 s here, one page load); the rules themselves are fast rows in test-spaces-ctxmenu.ts' },
+  { rig: 'test-spaces-a11y-browser.mjs', tier: 'fast', why: 'spaces through Chromium\'s accessibility tree: landmarks, the page tree and its keys, names on every control (about 2 s here, one page load)' },
   { rig: 'test-dash-gate-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for dash: boots behind its gate (2 s)' },
   { rig: 'test-type-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for type (3 s)' },
   { rig: 'test-talk-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for talk: boots from file://, posts, reopens its saved copy (2 s)' },
