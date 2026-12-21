@@ -124,6 +124,13 @@ export interface CellOverride {
    * shows the cached VALUE rather than a blank or a zero.
    */
   xlsxF?: string
+  /** With `xlsxF`: the block an Excel ARRAY formula covered (`C1:C3`), so the
+   *  export writes `<f t="array">` back. Spreadsheet cells carry it too. */
+  xlsxArray?: string
+  /** With `xlsxF` on a spreadsheet cell: the value it was kept against. Once
+   *  `v` no longer equals it somebody edited the cell, and `xlsxF` is not
+   *  written back (xlsx.ts `xlsxStill`). */
+  xlsxV?: unknown
   /** Volatiles (`TODAY()`): the moment this value was committed. */
   froze?: string
   /**

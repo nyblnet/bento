@@ -257,6 +257,9 @@ async function openXlsx(host: DropHost, file: File): Promise<void> {
     at: new Date().toISOString(),
     idPrefix: `xl-${Math.floor(Date.now() % 1e8).toString(36)}`,
     names: true,
+    // A worksheet that is not one clean table lands as a spreadsheet — its
+    // layout, formulas in place and formats (xlsx.ts, `layout`).
+    layout: 'auto',
   })
   if (!r.sheets.length) {
     host.notice(t('“{name}” has no worksheet dash could read.', { name: file.name }))

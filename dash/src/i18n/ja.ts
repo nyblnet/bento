@@ -7,6 +7,10 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Excel array formulas": "Excel の配列数式",
+  "“{sheet}” came in as a spreadsheet, with its cells, formulas and formatting where Excel had them.": "「{sheet}」はスプレッドシートとして取り込まれました。セル、数式、書式は Excel と同じ位置にあります。",
+  "“{sheet}” has {n} filled cells, more than a spreadsheet here holds comfortably, so it came in as a dataset: typed columns built for volume.": "「{sheet}」には値のあるセルが {n} 個あり、ここでスプレッドシートとして快適に扱える量を超えるため、データセット（大量データ向けの型付き列）として取り込まれました。",
+  "{n} cells of “{sheet}” lie past Excel’s last row or column, so they were not imported.": "「{sheet}」の {n} 個のセルは Excel の最終行または最終列より先にあるため、取り込まれませんでした。",
   "(Blanks)": "（空白）",
   "(Select all)": "（すべて選択）",
   "(blank)": "(空白)",

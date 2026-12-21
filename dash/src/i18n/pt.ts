@@ -20,6 +20,10 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "Excel array formulas": "fórmulas de matriz do Excel",
+  "“{sheet}” came in as a spreadsheet, with its cells, formulas and formatting where Excel had them.": "“{sheet}” foi importada como planilha, com as células, fórmulas e formatação onde o Excel as tinha.",
+  "“{sheet}” has {n} filled cells, more than a spreadsheet here holds comfortably, so it came in as a dataset: typed columns built for volume.": "“{sheet}” tem {n} células preenchidas, mais do que uma planilha comporta confortavelmente aqui, por isso foi importada como conjunto de dados: colunas tipadas feitas para volume.",
+  "{n} cells of “{sheet}” lie past Excel’s last row or column, so they were not imported.": "{n} células de “{sheet}” ficam além da última linha ou coluna do Excel, por isso não foram importadas.",
   "(Blanks)": "(Vazios)",
   "(Select all)": "(Selecionar tudo)",
   "(blank)": "(vazio)",
