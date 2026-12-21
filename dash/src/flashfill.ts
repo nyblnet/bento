@@ -243,8 +243,21 @@ function casesFor(raw: string, want: string): Case[] {
   return out
 }
 
-function atomsFor(frag: string, tks: readonly Tokens[], classes: readonly (readonly TokenClass[])[]): Atom[] {
-  const out: Atom[] = []
+/** 'L' a letter, 'D' a digit, '' anything else (or nothing). */
+const kindOf = (ch: string | undefined): '' | 'L' | 'D' =>
+  ch === undefined ? '' : /\p{L}/u.test(ch) ? 'L' : /\p{N}/u.test(ch) ? 'D' : ''
+
+/**
+ * A candidate atom, and whether the source text it reads is CUT MID-WORD on
+ * each side in the primary example: the source character just outside it is
+ * the same kind (letter or digit) as the one just inside. The search uses this
+ * to keep a word that is part constant from borrowing letters out of the
+ * middle of a source word — see `nextTag`.
+ */
+interface Cand { a: Atom; openL: boolean; openR: boolean }
+
+function atomsFor(frag: string, tks: readonly Tokens[], classes: readonly (readonly TokenClass[])[]): Cand[] {
+  const out: Cand[] = []
   const lf = frag.toLowerCase()
   tks.forEach((tk, src) => {
     const s = tk.s
@@ -261,31 +274,76 @@ function atomsFor(frag: string, tks: readonly Tokens[], classes: readonly (reado
       const raw = s.slice(a, b)
       const cs = casesFor(raw, frag)
       if (!cs.length) continue
+      const openL = kindOf(s[a]) !== '' && kindOf(s[a - 1]) === kindOf(s[a])
+      const openR = kindOf(s[b - 1]) !== '' && kindOf(s[b]) === kindOf(s[b - 1])
+      const push = (x: Atom): void => { out.push({ a: x, openL, openR }) }
       for (const c of cs) {
-        if (a === 0 && b === s.length) out.push({ k: 'all', src, c })
+        if (a === 0 && b === s.length) push({ k: 'all', src, c })
         for (const t of classes[src]) {
           const spans = tk.of(t)
           spans.forEach((sp, i) => {
             if (sp[0] === a && sp[1] === b) {
-              out.push({ k: 'tok', src, tok: t.id, n: i + 1, c })
-              out.push({ k: 'tok', src, tok: t.id, n: i - spans.length, c })
+              push({ k: 'tok', src, tok: t.id, n: i + 1, c })
+              push({ k: 'tok', src, tok: t.id, n: i - spans.length, c })
             }
             // A HEAD is the first letter of a WORD — not of a run of lower
             // case inside one, or "Mr." reads its M out of the m in "Smith".
             if (sp[0] === a && b === a + 1 && sp[1] > b && HEAD_TOKENS.has(t.id)) {
-              out.push({ k: 'head', src, tok: t.id, n: i + 1, c })
-              out.push({ k: 'head', src, tok: t.id, n: i - spans.length, c })
+              push({ k: 'head', src, tok: t.id, n: i + 1, c })
+              push({ k: 'head', src, tok: t.id, n: i - spans.length, c })
             }
           })
         }
         const p1s = positionsAt(a, tk, classes[src])
         const p2s = positionsAt(b, tk, classes[src])
-        for (const p1 of p1s) for (const p2 of p2s) out.push({ k: 'sub', src, p1, p2, c })
+        for (const p1 of p1s) for (const p2 of p2s) push({ k: 'sub', src, p1, p2, c })
       }
     }
   })
-  out.push({ k: 'const', s: frag })
+  out.push({ a: { k: 'const', s: frag }, openL: false, openR: false })
   return out
+}
+
+/**
+ * NO OUTPUT WORD IS HALF CONSTANT, HALF BORROWED. A WORD here is a run of
+ * letters, or of digits, in the output. A word that holds any constant
+ * character may not also hold a read cut out of the middle of a source word.
+ * Without this the cost model (three per constant letter, about one for a
+ * `head`) prints "Sales" as the S of "Smith" + "ale" + the s of "Smith", and
+ * "Mr." as the M of "Mark" + "r.", which one example cannot contradict:
+ * "Jones (Jalej)", "Ar. Lovelace". Excel keeps the constant. A read that is a
+ * whole source word may still take a constant ("Smith" + "y", "INV" +
+ * "12345" are two words anyway), and reads may still abut ("J" + "S").
+ *
+ * The search carries the state of the output word it is in as a TAG: '' when
+ * the output so far ends in neither a letter nor a digit, else the word's kind
+ * ('L' or 'D') followed by 'c' if it holds a constant and 'o' if it holds a
+ * cut read.
+ */
+function wordFlags(frag: string, c: Cand, edge: 'first' | 'last'): string {
+  if (c.a.k === 'const') return 'c'
+  const k0 = kindOf(frag[0])
+  const single = k0 !== '' && [...frag].every((ch) => kindOf(ch) === k0)
+  const open = edge === 'first' ? c.openL || (single && c.openR) : c.openR || (single && c.openL)
+  return open ? 'o' : ''
+}
+
+const flagsOf = (tag: string): string => tag.slice(1)
+const merge = (f: string, g: string): string => (f.includes('c') || g.includes('c') ? 'c' : '') + (f.includes('o') || g.includes('o') ? 'o' : '')
+
+/** The tag after appending `c` (printing `frag`), or null when that glues a constant to a cut read. */
+function nextTag(tag: string, frag: string, c: Cand): string | null {
+  const k0 = kindOf(frag[0])
+  const chars = [...frag]
+  const kl = kindOf(chars[chars.length - 1])
+  const single = k0 !== '' && chars.every((ch) => kindOf(ch) === k0)
+  let first = wordFlags(frag, c, 'first')
+  if (k0 !== '' && tag !== '' && tag[0] === k0) {
+    first = merge(flagsOf(tag), first)
+    if (first === 'co') return null
+  }
+  if (kl === '') return ''
+  return kl + (single ? first : wordFlags(frag, c, 'last'))
 }
 
 // --- the search ---------------------------------------------------------------------
@@ -318,27 +376,31 @@ export function synthesize(examples: readonly Example[]): Program | null {
   const end = O.map((o) => o.length)
   const goal = end.join(',')
 
-  const fragCache = new Map<string, Array<{ a: Atom; cost: number }>>()
-  const fragAtoms = (i: number, j: number): Array<{ a: Atom; cost: number }> => {
+  type Scored = Cand & { cost: number }
+  const fragCache = new Map<string, Scored[]>()
+  const fragAtoms = (i: number, j: number): Scored[] => {
     const k = `${i}:${j}`
     let got = fragCache.get(k)
     if (!got) {
       const seen = new Set<string>()
       got = []
-      for (const a of atomsFor(O[0].slice(i, j), toks[0], classes)) {
-        const id = JSON.stringify(a)
+      for (const cand of atomsFor(O[0].slice(i, j), toks[0], classes)) {
+        const id = JSON.stringify(cand.a)
         if (seen.has(id)) continue
         seen.add(id)
-        got.push({ a, cost: atomCost(a) })
+        got.push({ ...cand, cost: atomCost(cand.a) })
       }
       fragCache.set(k, got)
     }
     return got
   }
 
-  interface Node { st: number[]; cost: number; seq: number; atoms: Atom[] }
+  // A state is the positions reached AND the junction tag: a path ending in a
+  // constant and one ending in a read may continue differently (`nextTag`), so
+  // the cheaper of the two must not shadow the other.
+  interface Node { st: number[]; tag: string; cost: number; seq: number; atoms: Atom[] }
   const best = new Map<string, number>()
-  const open: Node[] = [{ st: O.map(() => 0), cost: 0, seq: 0, atoms: [] }]
+  const open: Node[] = [{ st: O.map(() => 0), tag: '', cost: 0, seq: 0, atoms: [] }]
   let seq = 1
   let expanded = 0
   while (open.length) {
@@ -352,8 +414,9 @@ export function synthesize(examples: readonly Example[]): Program | null {
     const node = open[bi]
     open[bi] = open[open.length - 1]
     open.pop()
-    const key = node.st.join(',')
-    if (key === goal) {
+    const pos = node.st.join(',')
+    const key = `${pos}|${node.tag}`
+    if (pos === goal) {
       // A program that reads no source is a constant, and a constant is
       // something the author typed, not a pattern in their data.
       if (!node.atoms.some((a) => a.k !== 'const')) return null
@@ -364,7 +427,11 @@ export function synthesize(examples: readonly Example[]): Program | null {
     if (++expanded > MAX_EXPANSIONS) return null
     const i0 = node.st[0]
     for (let j = i0 + 1; j <= end[0]; j++) {
-      for (const { a, cost } of fragAtoms(i0, j)) {
+      const frag = O[0].slice(i0, j)
+      for (const cand of fragAtoms(i0, j)) {
+        const { a, cost } = cand
+        const tag = nextTag(node.tag, frag, cand)
+        if (tag === null) continue
         const total = node.cost + cost
         if (total > MAX_COST) continue
         const next = [j]
@@ -375,11 +442,11 @@ export function synthesize(examples: readonly Example[]): Program | null {
           else next.push(node.st[e] + v.length)
         }
         if (!ok) continue
-        const nk = next.join(',')
+        const nk = `${next.join(',')}|${tag}`
         const prev = best.get(nk)
         if (prev !== undefined && prev <= total + 1e-9) continue
         best.set(nk, total)
-        open.push({ st: next, cost: total, seq: seq++, atoms: [...node.atoms, a] })
+        open.push({ st: next, tag, cost: total, seq: seq++, atoms: [...node.atoms, a] })
       }
     }
   }

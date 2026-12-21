@@ -24,6 +24,9 @@ status is the authority. The first published version will say so here.
   one undo, never writes over a cell that already holds something, says how
   many cells it changed, and when no pattern explains every example it says
   "Flash Fill didn’t find a pattern" instead of guessing.
+  A constant word keeps its letters even when one of them begins a source
+  word: "Smith (Sales)" fills "Jones (Sales)", and "Mr. Smith" beside
+  "Mark Smith" fills "Mr. Lovelace", not "Jones (Jalej)" or "Ar. Lovelace".
 
 ## [0.3.0] — unreleased
 

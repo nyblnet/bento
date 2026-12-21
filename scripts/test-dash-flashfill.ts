@@ -114,6 +114,15 @@ const CASES: Case[] = [
   { name: 'first word of a sentence, proper-cased', rows: ['hello world', 'GOODBYE moon'], ex: ['Hello'], want: ['Goodbye'] },
   { name: 'accented letters', rows: ['José Álvarez', 'Zoë Brontë'], ex: ['Álvarez'], want: ['Brontë'] },
   { name: 'domain of company email, upper', rows: ['ann@acme.com', 'bob@globex.com'], ex: ['ACME'], want: ['GLOBEX'] },
+  // A constant whose letters ALSO begin a source word stays a constant: the
+  // cost of three per constant letter once made "Sales" cheaper to print as
+  // the S of "Smith", "ale", and the s of "Smith" — "Jones (Jalej)".
+  { name: 'constant word after a token: "Smith (Sales)"', rows: NAMES, ex: ['Smith (Sales)'], want: ['Jones (Sales)', 'Lovelace (Sales)', 'Hopper (Sales)'] },
+  { name: 'constant lower-case word: "John Smith (staff)"', rows: NAMES, ex: ['John Smith (staff)'], want: ['Mary Jones (staff)', 'Ada Lovelace (staff)', 'Grace Hopper (staff)'] },
+  { name: 'title whose M is the source\'s initial: "Mr. Smith"', rows: ['Mark Smith', 'Ada Lovelace', 'John Jones'], ex: ['Mr. Smith'], want: ['Mr. Lovelace', 'Mr. Jones'] },
+  { name: 'title whose D is the source\'s initial: "Dr. Smith"', rows: ['David Smith', 'Ada Lovelace'], ex: ['Dr. Smith'], want: ['Dr. Lovelace'] },
+  { name: 'constant suffix on a whole word: "Smithy"', rows: NAMES, ex: ['Smithy'], want: ['Jonesy', 'Lovelacey', 'Hoppery'] },
+  { name: 'constant prefix glued to digits: "INV12345"', rows: ['Order #12345', 'Order #7'], ex: ['INV12345'], want: ['INV7'] },
 ]
 
 console.log(`\n-- the corpus: ${CASES.length} example sets, Excel's outputs`)
