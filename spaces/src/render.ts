@@ -1572,7 +1572,8 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
     // THE STATUS IS A CONTROL, because a phone cannot drag. It is the same
     // picker and the same writer the issue's own header strip uses — one path,
     // so `value` and `html` can never fall out of step.
-    const own = opts.editable && field && propBlockOf(page, groupKey)
+    // (never for a FORMULA: a block an older build left for one is not its value)
+    const own = opts.editable && field && !computedGroup && propBlockOf(page, groupKey)
     // grouped by a BOX, the group chip is the box itself
     if (field?.vt === 'checkbox') {
       if (values.has(groupKey)) {

@@ -1206,7 +1206,11 @@ export function pageFormulas(
   const out: PageFormula[] = []
   for (const f of formulaFields(fields)) {
     const c = all.get(f.key)!
-    if (!appliesTo(c, values)) continue
+    // …and on a page that CARRIES a value for it (an older build's text
+    // picker can leave one): that stale value is never what a view shows —
+    // the formula is computed in its place, so a table, the header and an
+    // export agree
+    if (!appliesTo(c, values) && !values.has(f.key)) continue
     let result: Result
     try { result = c.ok ? evalField(f.key, r) : { value: null } } catch (e) {
       result = { value: null, note: e instanceof Abort ? e.note : 'steps' }

@@ -460,6 +460,15 @@ section('views: rows, sort, filter, grouping')
   const noRefs = F.compiledFormulas([...fields, { key: 'stamp', label: 'Stamp', vt: 'formula', formula: 'today()' }]).get('stamp')
   ok(F.appliesTo(noRefs, valuesOf(doc.pages[1])) && !F.appliesTo(noRefs, valuesOf(doc.pages[4])),
     'a formula that reads no property is on every page WITH properties, and not on a plain note')
+  // a page with NO Due that carries a stale value for Days left (an older
+  // build's text picker): the table shows what the formula computes (nothing),
+  // never the stored "99"
+  const stale = fixture()
+  stale.pages.push({ id: 'i4', title: 'No date', blocks: [prop('i4', 'status', 'todo'),
+    { id: 'i4-old', type: 'prop', key: 'days-left', value: '99', html: 'Days left: 99' } as Block] } as Page)
+  const srow = F.withFormulas(viewRows(stale), fields, NOW).find((r) => r.page.id === 'i4')
+  ok(!!srow && srow.values.get('days-left') === '',
+    `a stale stored value is replaced by the computed one (none) in a view row (${srow?.values.get('days-left')})`)
 }
 
 // ---------------------------------------------------------------------------
@@ -541,6 +550,14 @@ section('Markdown: the computed value as text')
   const order = block.indexOf('**Estimate:**') < block.indexOf('**Days left:**') && block.indexOf('**Days left:**') < block.indexOf('Notes.')
   ok(order, 'after the page\'s own fields, before its body')
   ok(!/Days left/.test(md.split('# A note')[1] ?? ''), 'a plain note gets none')
+
+  // A STALE VALUE an older build's text picker left for a formula is never
+  // exported: the block's line carries what the formula computes, once
+  const stale = fixture()
+  stale.pages[2].blocks.splice(1, 0, { id: 'old', type: 'prop', key: 'days-left', value: '99', html: 'Days left: 99' } as Block)
+  const sb = toMarkdown(new Store(stale as never) as never).split('# Fix login')[1]?.split('\n# ')[0] ?? ''
+  ok(!/99/.test(sb) && (sb.match(/\*\*Days left:\*\*/g) ?? []).length === 1 && /\*\*Days left:\*\* -?\d+/.test(sb),
+    `a stale stored value for a formula exports as the computed one, once (${sb.match(/\*\*Days left:\*\*[^\n]*/g)})`)
 }
 
 // ---------------------------------------------------------------------------

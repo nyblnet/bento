@@ -241,16 +241,23 @@ export function groupableFormula(doc: SpacesDoc, f: FieldSpec): boolean {
 }
 
 /** Markdown lines for a page's formulas, `**Days left:** 4` — the readable
- *  form a prop block's html would have had, in the exporter's words. */
-export function formulaMdLines(doc: SpacesDoc, page: Page): string[] {
+ *  form a prop block's html would have had, in the exporter's words. `lines`
+ *  are the formulas the page carries no block for (they follow its fields);
+ *  `stored` is the line for each formula it DOES carry a block for, which an
+ *  older build's text picker can leave — the exporter writes the computed
+ *  value there in place of the stale one the block holds. */
+export function formulaMdLines(doc: SpacesDoc, page: Page): { lines: string[]; stored: Map<string, string> } {
   const fields = fieldsOf(doc)
   const values = valuesOf(page)
-  return pageFormulas(fields, page, values, renderClock(), locale())
-    .filter((p) => !values.has(p.field.key))
-    .map((p) => {
-      const s = p.compiled.ok ? (p.compiled.type === 'checkbox' ? String(p.result.value === true) : String(plainOf(p.result.value) ?? '')) : ''
-      return `**${p.field.label}:** ${s || '\u2014'}`
-    })
+  const lines: string[] = []
+  const stored = new Map<string, string>()
+  for (const p of pageFormulas(fields, page, values, renderClock(), locale())) {
+    const s = p.compiled.ok ? (p.compiled.type === 'checkbox' ? String(p.result.value === true) : String(plainOf(p.result.value) ?? '')) : ''
+    const line = `**${p.field.label}:** ${s || '\u2014'}`
+    if (values.has(p.field.key)) stored.set(p.field.key, line)
+    else lines.push(line)
+  }
+  return { lines, stored }
 }
 
 // ---------------------------------------------------------------------------
@@ -283,8 +290,14 @@ let seq = 0
  * the file from here.
  */
 export function openFormulaEditor(host: FormulaEditorHost): void {
-  const { doc, field } = host
-  const fields = fieldsOf(doc)
+  const { field } = host
+  // THE SCHEMA AS IT IS NOW, read again at every keystroke and at Save — never
+  // a copy taken when the dialog opened. A collaborator's edit lands on the
+  // document directly while this is open (store.ts), and a Save that wrote
+  // back the schema as it was at open would silently delete the property they
+  // just added. `host.doc` is a getter for the same reason.
+  let fields = fieldsOf(host.doc)
+  const fresh = () => { fields = fieldsOf(host.doc) }
   const id = ++seq
   host.overlay(field ? t('Edit formula') : t('New formula'), (body, close) => {
     body.classList.add('sp-fx-dlg')
@@ -374,6 +387,7 @@ export function openFormulaEditor(host: FormulaEditorHost): void {
     let nameClash = false
 
     const update = () => {
+      fresh()
       const label = name.value.trim()
       compiled = compileFormula(fields, expr.value, selfKey, label)
       nameClash = !!label && fields.some((f) => f.key !== field?.key
@@ -484,6 +498,7 @@ export function openFormulaEditor(host: FormulaEditorHost): void {
     const suggest = () => {
       const caret = expr.selectionStart ?? expr.value.length
       if (caret !== expr.selectionEnd) { closeList(); return }
+      fresh()
       items = completionsAt(expr.value, caret, fields, selfKey)
       // nothing to offer, or the word already IS the one suggestion
       const only = items.items.length === 1 ? items.items[0] : null
@@ -523,10 +538,14 @@ export function openFormulaEditor(host: FormulaEditorHost): void {
       const label = name.value.trim()
       const src = expr.value.trim()
       const key = field?.key ?? host.freeKey(label)
-      const spec: FieldSpec = { ...(field ?? {}), key, label, vt: 'formula', formula: src }
+      // from the LIVE entry, so a key a newer build (or a peer) added to it
+      // since the dialog opened is carried, not dropped
+      const base = (field && fields.find((f) => f.key === field.key)) ?? field ?? {}
+      const spec: FieldSpec = { ...base, key, label, vt: 'formula', formula: src }
       // A RENAME carries into every formula that read the old name, so
       // renaming one property never breaks another — in the same commit.
-      const old = field && typeof field.label === 'string' ? field.label : ''
+      const was = (base as { label?: unknown }).label
+      const old = field && typeof was === 'string' ? was : ''
       let next = fields.some((f) => f.key === key) ? fields.map((f) => (f.key === key ? spec : f)) : [...fields, spec]
       if (old && old !== label) {
         next = next.map((f) => (isFormula(f) && f.key !== key ? { ...f, formula: renameRefs(exprOf(f), old, label) } : f))

@@ -297,6 +297,36 @@ try {
       ok((await drawnOrder(p)).length === 3, 'one undo removes the condition')
     })
 
+    // ---- 6b. a peer's schema edit while the editor is open ---------------------
+    await step('6b. save keeps a field a peer added meanwhile', async () => {
+      await go(p, 'i1')
+      await clickCenter(p, p.locator('.sp-fx[data-formula="days-left"] [data-edit-formula]'))
+      const dlg = p.getByRole('dialog', { name: 'Edit formula' })
+      await dlg.waitFor()
+      // a collaborator's edit lands on the document directly (store.ts), not
+      // through this editor, and `fields` merges as ONE value (sync/crdt.ts):
+      // the remote schema arrives as a NEW array. The dialog must not write
+      // back the schema it saw when it opened.
+      await p.evaluate(() => {
+        const d = window.bento.doc
+        d.fields = [...JSON.parse(JSON.stringify(d.fields)), { key: 'peer', label: 'Peer field', vt: 'text' }]
+      })
+      const expr = dlg.locator('.sp-fx-expr')
+      await expr.press('ControlOrMeta+a')
+      await p.keyboard.type('dateBetween(prop("Due"), today(), "weeks")')
+      await p.waitForTimeout(100)
+      await dlg.getByRole('button', { name: 'Save', exact: true }).click()
+      await p.waitForTimeout(250)
+      const st = JSON.parse(await docJson(p))
+      ok(st.fields.some((f) => f.key === 'peer'), 'Save keeps the property a peer added while the editor was open')
+      ok(st.fields.find((f) => f.key === 'days-left')?.formula.endsWith('"weeks")'), 'and writes the new expression')
+      await undo(p)
+      const back = JSON.parse(await docJson(p))
+      ok(back.fields.find((f) => f.key === 'days-left')?.formula.endsWith('"days")') && back.fields.some((f) => f.key === 'peer'),
+        'one undo restores the expression and still keeps the peer\'s property')
+      await p.evaluate(() => { window.bento.doc.fields = window.bento.doc.fields.filter((f) => f.key !== 'peer') })
+    })
+
     // ---- 7. reading view ---------------------------------------------------------
     await step('7. reading view', async () => {
       await go(p, 'i1')

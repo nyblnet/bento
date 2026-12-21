@@ -4314,11 +4314,14 @@ export class Editor {
     const field = key ? fieldByKey(s.doc, key) : undefined
     if (key && !isFormula(field)) return
     openFormulaEditor({
-      doc: s.doc, field, name,
+      // a getter: the editor reads the schema as it is NOW (a peer may edit it)
+      get doc() { return s.doc },
+      field, name,
       page: previewPage(s.page ?? undefined),
       freeKey: (label) => freeFieldKey(s.doc, label),
       overlay: (title, build) => { this.openOverlay(title, build, { className: 'sp-fx-body' }) },
       save: (fields, saved) => {
+        if (s.readOnly) return
         s.commit(() => { (s.doc as { fields?: FieldSpec[] }).fields = fields })
         this.repaint()
         this.status(field ? t('Saved {name}', { name: saved.label }) : t('Added {name}', { name: saved.label }))

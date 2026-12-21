@@ -663,7 +663,7 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
       const layout = mdLayout(page.blocks)
       // A PAGE'S FORMULAS, as text after its own fields: `**Days left:** 4`.
       // Computed now — the export is a snapshot, like the screen it mirrors.
-      const fx = formulaMdLines(store.doc, page)
+      const { lines: fx, stored: fxStored } = formulaMdLines(store.doc, page)
       let head = 0
       while (head < page.blocks.length && page.blocks[head].type === 'prop') head++
       if (fx.length && !head) out.push(...fx, '')
@@ -674,7 +674,10 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
         // it is declared. An UNKNOWN type — a file written by a newer build —
         // falls through to its text, which is the honest default.
         const spec = SPEC.get(b.type)
-        const own = (spec?.toMd ? spec.toMd(b, text, indent, ctx) : [text]).flatMap((l) => l.split('\n'))
+        // a prop block naming a FORMULA exports what the formula computes,
+        // never the stale value an older build left in it
+        const fxLine = b.type === 'prop' ? fxStored.get(String((b as { key?: unknown }).key ?? '')) : undefined
+        const own = (fxLine !== undefined ? [fxLine] : spec?.toMd ? spec.toMd(b, text, indent, ctx) : [text]).flatMap((l) => l.split('\n'))
         const lines = anchored.has(b.id) ? withBlockId(b, own) : own
         // PER LINE, not per returned element. A spec returns ELEMENTS, and an
         // element can hold newlines: a code block's body is one multi-line
