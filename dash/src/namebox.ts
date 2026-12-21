@@ -21,7 +21,7 @@ import type { DashDoc, DefinedName } from './model.ts'
 import {
   type Box, type CreateFrom, type NameRule, boxSize, checkName, createFromSelection,
   createNamesPatch, defineNamePatch, deleteNamePatch, findName, nameForBox, parseGoto,
-  parseRefersTo, refText, refersToText, renameNamePatches, resolveRef,
+  parseRefersTo, refText, refersToText, renameClash, renameNamePatches, resolveRef,
 } from './names.ts'
 import type { Patch } from './store.ts'
 
@@ -63,6 +63,7 @@ export function ruleText(why: NameRule | 'nosheet' | 'notref' | 'notcanvas' | 'r
     case 'shape': return t('A name must start with a letter, “_” or “\\”, and cannot contain spaces or symbols.')
     case 'unreachable': return t('Formulas here can only read names made of A–Z, 0–9, “_” and “.”, so this name would never be used.')
     case 'reserved': return t('That word is reserved, so it cannot be a name.')
+    case 'column': return t('A dataset that uses this name has a column spelled that way, so its formulas would read the column instead.')
     case 'taken': return t('There is already a name spelled that way (names ignore case).')
     case 'nosheet': return t('There is no sheet with that name.')
     case 'notref': return t('Type a cell reference, a range or a name.')
@@ -316,6 +317,9 @@ export function installNameBox(
       const name = nameIn.value.trim()
       const why = checkName(name, store.doc.names, current)
       if (why) { err.textContent = ruleText(why); return }
+      if (current !== undefined && renameClash(store.doc, current, name) !== undefined) {
+        err.textContent = ruleText('column'); return
+      }
       const prev = current === undefined ? undefined : store.doc.names?.[current]
       const def = parseRefersTo(refIn.value, prev)
       if (!def) { err.textContent = t('“Refers to” cannot be blank.'); return }

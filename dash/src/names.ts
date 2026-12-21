@@ -33,6 +33,7 @@ import { REF_ERR, formatRef, isNameLike, mapNames, parseRange, parseRef, qualify
 import { validateDefinedName } from './cellformula.ts'
 import type { CanvasSheet, DashDoc, DefinedName, TableSheet } from './model.ts'
 import type { Patch } from './store.ts'
+import { isUnsafeKey } from './sync/crdt.ts'
 
 /** A rectangle of cells, 0-based and normalised (top ≤ bottom, left ≤ right). */
 export interface Box { top: number; left: number; bottom: number; right: number }
@@ -40,7 +41,7 @@ export interface Box { top: number; left: number; bottom: number; right: number 
 /** Why a name is refused. Panels localise these (namebox.ts). */
 export type NameRule =
   | 'empty' | 'shape' | 'cellshaped' | 'taken'
-  | 'long' | 'unreachable' | 'reserved'
+  | 'long' | 'unreachable' | 'reserved' | 'column'
 
 /** Excel's cap, in characters. */
 export const NAME_MAX = 255
@@ -52,9 +53,18 @@ const R1C1_RE = /^(?:r\d*c\d*|r\d*|c\d*)$/i
 // `_`, `.`, `\` and `?`.
 const EXCEL_NAME_RE = /^[\p{L}_\\][\p{L}\p{N}_.\\?]*$/u
 // Words that cannot be a key in data a collaborator sends: the CRDT refuses
-// any op or snapshot naming them (crdt.ts isUnsafeKey), so a name spelled this
-// way would be one nobody else ever sees — and would stop whole snapshots.
+// any op or snapshot naming them (crdt.ts isUnsafeKey) — as the WHOLE key or as
+// ANY segment of it, so `Rate.constructor` is refused just like `constructor`.
+// A name spelled this way would be one nobody else ever sees, and every
+// whole-state snapshot of the replica holding it would be refused too, cells
+// and all. So the test is the CRDT's own predicate, not a copy of its list.
+// Refused in any case (`Prototype` too), a superset of the CRDT's rule.
 const RESERVED = new Set(['__proto__', 'constructor', 'prototype'])
+const unsafe = (n: string): boolean => isUnsafeKey(`names.${n}`) ||
+  n.split(/[^A-Za-z0-9_$]+/).some((seg) => RESERVED.has(seg.toLowerCase()))
+// Excel refuses TRUE and FALSE as names (any case): a name is looked up before
+// the boolean, so defining one would silently change every =TRUE in the book.
+const BOOLEAN_RE = /^(?:true|false)$/i
 
 /**
  * Excel's rules, plus the two dash has to add. `self` is the key being renamed,
@@ -71,9 +81,15 @@ export function checkName(
   if (parseRef(n) || R1C1_RE.test(n)) return 'cellshaped'
   if (!EXCEL_NAME_RE.test(n)) return 'shape'
   if (!isNameLike(n)) return 'unreachable'
-  if (RESERVED.has(n.toLowerCase())) return 'reserved'
+  if (BOOLEAN_RE.test(n) || unsafe(n)) return 'reserved'
   const others = { ...(existing ?? {}) }
-  if (self !== undefined) delete others[self]
+  if (self !== undefined) {
+    // Saving an entry under its own spelling, or a case change of it, is not
+    // a clash — even when a converging peer left a second case-variant behind
+    // (sync folds those, but a hand-made file can carry one).
+    if (self.toLowerCase() === n.toLowerCase()) return null
+    delete others[self]
+  }
   const base = validateDefinedName(n, others)
   if (base === 'taken') return 'taken'
   return base
@@ -81,7 +97,9 @@ export function checkName(
 
 /** The key under which `name` is defined, case-insensitively — Excel's lookup. */
 export function findName(names: Record<string, DefinedName> | undefined, name: string): string | undefined {
-  const k = name.trim().toLowerCase()
+  const exact = name.trim()
+  if (names && Object.hasOwn(names, exact)) return exact
+  const k = exact.toLowerCase()
   for (const have of Object.keys(names ?? {})) if (have.toLowerCase() === k) return have
   return undefined
 }
@@ -253,6 +271,30 @@ function rewriteFormulas(doc: DashDoc, fix: (f: unknown, table?: TableSheet) => 
 }
 
 /**
+ * The dataset whose formulas a rename `from` → `to` would change the MEANING
+ * of, or undefined. A column shadows a name on its own dataset (cellformula.ts
+ * documentNames), so rewriting `Rate*Amount` to `Revenue*Amount` where the
+ * dataset has a Revenue column would silently read the column. Excel's rename
+ * never changes what a formula computes, so that rename is refused instead.
+ */
+export function renameClash(doc: DashDoc, from: string, to: string): string | undefined {
+  const have = findName(doc.names, from)
+  const target = to.trim().toLowerCase()
+  if (have === undefined || have.toLowerCase() === target) return undefined
+  const lower = have.toLowerCase()
+  const claims = (t: TableSheet, w: string) => t.columns.some((c) => c.id.toLowerCase() === w || c.name.toLowerCase() === w)
+  for (const s of doc.sheets) {
+    if (s.kind !== 'table') continue
+    const t = s as TableSheet
+    if (!claims(t, target) || claims(t, lower)) continue
+    const uses = (f: unknown) => typeof f === 'string' &&
+      mapNames(f, (w) => (w.toLowerCase() === lower ? '\u0000' : w)) !== f
+    if (t.columns.some((c) => uses(c.formula)) || Object.values(t.cells ?? {}).some((c) => uses(c?.f))) return t.name
+  }
+  return undefined
+}
+
+/**
  * Rename a name and every use of it — Excel's Name Manager behaviour: `=SUM(Sales)`
  * becomes `=SUM(Revenue)` in the same undo step. Other names defined in terms
  * of it follow too. `def` replaces the definition when the edit also changed
@@ -260,7 +302,7 @@ function rewriteFormulas(doc: DashDoc, fix: (f: unknown, table?: TableSheet) => 
  */
 export function renameNamePatches(doc: DashDoc, from: string, to: string, def?: DefinedName): Patch[] {
   const have = findName(doc.names, from)
-  if (have === undefined) return []
+  if (have === undefined || renameClash(doc, from, to) !== undefined) return []
   const target = to.trim()
   const lower = have.toLowerCase()
   const swap = (src: string, table?: TableSheet): string => mapNames(src, (w) => {
@@ -326,8 +368,11 @@ export function labelToName(label: unknown): string | null {
   if (!s) return null
   s = s.replace(/[^A-Za-z0-9_.]/g, '_')
   if (!/^[A-Za-z_]/.test(s)) s = `_${s}`
-  if (parseRef(s) || R1C1_RE.test(s) || RESERVED.has(s.toLowerCase())) s = `${s}_`
-  return s.slice(0, NAME_MAX)
+  // a segment the CRDT refuses (`x.constructor`) gets a `_` so it is not one
+  s = s.split('.').map((seg) => (unsafe(seg) ? `${seg}_` : seg)).join('.')
+  if (parseRef(s) || R1C1_RE.test(s) || BOOLEAN_RE.test(s)) s = `${s}_`
+  s = s.slice(0, NAME_MAX)
+  return checkName(s) === null ? s : null
 }
 
 /**

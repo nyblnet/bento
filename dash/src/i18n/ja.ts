@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "A dataset that uses this name has a column spelled that way, so its formulas would read the column instead.": "この名前を使うデータセットに同じ綴りの列があるため、その数式は代わりに列を読んでしまいます。",
   "Name Box": "名前ボックス",
   "Names": "名前",
   "A name can be at most 255 characters long.": "名前は最大 255 文字です。",

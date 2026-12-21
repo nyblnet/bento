@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "A dataset that uses this name has a column spelled that way, so its formulas would read the column instead.": "使用此名稱的資料集中有同樣拼寫的欄，其公式將改為讀取該欄。",
   "Name Box": "名稱方塊",
   "Names": "名稱",
   "A name can be at most 255 characters long.": "名稱最多 255 個字元。",

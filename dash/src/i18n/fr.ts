@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const fr: Catalog = {
+  "A dataset that uses this name has a column spelled that way, so its formulas would read the column instead.": "Un jeu de données qui utilise ce nom a une colonne qui s’écrit ainsi : ses formules liraient la colonne à la place.",
   "Name Box": "Zone Nom",
   "Names": "Noms",
   "A name can be at most 255 characters long.": "Un nom peut comporter au maximum 255 caractères.",

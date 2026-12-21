@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
+  "A dataset that uses this name has a column spelled that way, so its formulas would read the column instead.": "Ein Datensatz, der diesen Namen verwendet, hat eine gleichnamige Spalte; seine Formeln würden stattdessen die Spalte lesen.",
   "Name Box": "Namenfeld",
   "Names": "Namen",
   "A name can be at most 255 characters long.": "Ein Name darf höchstens 255 Zeichen lang sein.",
