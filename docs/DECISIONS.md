@@ -18692,3 +18692,8 @@ and its mutant rig.
   If datasets ever re-derive from their steps, a `distinct` step should replace this.
 - **On a spreadsheet** rows close up within the selected range only (Excel), moved formulas translate by the row
   offset as a fill would; references from OUTSIDE the range into it are not rewritten (deferred).
+- **Selections and spills (same day, review fixes).** A drawn selection is clipped at its bottom and right to the
+  sheet's used range (stored cells plus spilled values) — a column-header click or ⌘A hands over a frontier of
+  blank rows, and Excel clips those to the used range too; blank rows inside the used range still compare. A
+  range touching any cell of a dynamic-array spill (anchor or output) is refused: spilled values are not stored,
+  so closing rows up would leave them behind. A removal that moves no cell commits no patch.

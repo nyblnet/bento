@@ -27,7 +27,10 @@ The version that came out of watching somebody use 0.2.0.
   On a dataset it lists the columns and deletes the repeated rows with their
   hand corrections. One ⌘Z puts every row back. Trim whitespace removes
   leading, trailing and repeated spaces from the selected text cells (Sheets'
-  Data cleanup).
+  Data cleanup). A column-header click or ⌘A is clipped to the used range,
+  so the blank rows below the data are not counted as duplicates, and a range
+  holding part of a spilled array is refused (Excel refuses changing part of
+  an array) rather than moving a spill's values away from their rows.
 - **Pivot tables have a field editor, and open like any sheet.** Click a
   pivot's tab and it shows where the grid was, with its fields in the
   properties panel: drag a column (or pick it) into Rows, Columns, Values or
