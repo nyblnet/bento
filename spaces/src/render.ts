@@ -35,6 +35,7 @@ import { answer, feed, freshContext, type CalcCtx } from './calc.ts'
 import { ICONS, type IconName } from './icons'
 import { applyDesign, resolvePageDesign, type Resolved } from './designs.ts'
 import { renderCanvasHead, placeCard } from './canvas.ts'
+import { columnsOf, shareOf } from './columns.ts'
 import { viewEmbed, anchorOf } from './embed.ts'
 import { markRefs, notesOnPage, noteOf, noteId, refId, type PageNotes } from './footnotes.ts'
 import { renderChartBlock } from './charts.ts'
@@ -136,7 +137,7 @@ export function renderBlocks(page: Page, doc: SpacesDoc, opts: RenderOpts = {}):
   // "where on the surface" only inside a surface — so the placement decision
   // belongs here, where the open container is known, rather than to a test on
   // the child that would also fire on a stray `x` anywhere else in a document.
-  const stack: Array<[string, HTMLElement, string]> = []
+  const stack: Array<[string, HTMLElement | DocumentFragment, string]> = []
   let list: { el: HTMLElement; kind: 'ul' | 'ol'; under: string } | null = null
 
   const hostFor = (parent: string | undefined): HTMLElement | DocumentFragment => {
@@ -225,6 +226,14 @@ export function renderBlocks(page: Page, doc: SpacesDoc, opts: RenderOpts = {}):
       // div, it takes children directly, and the gutter/inline-host rules that
       // `container` implies are wrong for it.
       stack.push([b.id, node, b.type])
+    } else {
+      // ANY OTHER BLOCK still owns what names it as `parent` — Tab writes that
+      // under a paragraph too (nesting.ts) — and has no body to put it in, so
+      // its children are drawn BESIDE it, in the host it is in. They used to be
+      // thrown out to the page's top level instead, which inside a container
+      // (a callout, a column) dropped a Tab-indented line out of the box it was
+      // typed in. At the top level nothing changes: that host is the page.
+      stack.push([b.id, host, b.type])
     }
   })
   return frag
@@ -589,6 +598,29 @@ export function renderBlock(b: Block, doc: SpacesDoc, opts: RenderOpts = {}, cal
         .find((p) => p.blocks.some((x) => x.id === b.id))?.blocks
         .filter((x) => x.parent === b.id).length ?? 0
       renderCanvasHead(el, b, opts.editable === true, cards)
+      return el
+    }
+
+    case 'columns':
+    case 'column': {
+      // BLOCKS SIDE BY SIDE (columns.ts). The BODY is opened by renderBlocks
+      // (registry `container`), and the stylesheet lays the layout's body out
+      // as a row — or as a stack where the row would not fit, which is a
+      // rendering choice and never a change to the file. What is drawn here is
+      // the arithmetic: how many columns (the stacking threshold depends on
+      // it) and each column's share of the row. Both are NUMBERS computed
+      // from the model, never strings out of it.
+      const page = doc.pages.find((p) => p.blocks.includes(b))
+      if (type === 'columns') {
+        el.dataset.n = String(page ? columnsOf(page.blocks, b.id).length : 0)
+      } else {
+        const share = page ? shareOf(page.blocks, b) : undefined
+        if (share !== undefined) el.style.setProperty('--sp-share', share.toFixed(4))
+      }
+      // An `html` only an older build could have written — it drew these as
+      // ordinary lines, and someone typed into one. Kept and shown, never
+      // dropped: it is the first line of what it belongs to.
+      if (b.html) hostAndAnswer(el, b, opts, calc)
       return el
     }
 
