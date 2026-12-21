@@ -19508,3 +19508,36 @@ Provisional until bento/draw's first release (recommended). Guarded by
   does not bind Shift+C). In the tool, a click places the comment on the shape
   under it or at the point, and Enter places it in the middle of the view.
 
+## 2026-12-21 — bento/draw: how a drawing is written for draw.io
+
+`draw/src/io/drawio-out.ts` writes every page into one plain (uncompressed)
+`.drawio` file; More › "Export for draw.io" and `bento.exportDrawio()`.
+
+- **Labels go out as plain text with `html=0`**, so draw.io never reads one as
+  markup. Every attribute is escaped totally (the five, and line feed, return
+  and tab as character references); what XML 1.0 cannot hold is left out.
+  The price: draw.io does not wrap a non-HTML label, so long labels run wide
+  there. Escaping into an HTML label instead was not taken.
+- **Style strings carry only numbers, checked colours (`#rgb`, `#rrggbb`,
+  `none`) and fixed words.** A colour that is not one is written as the
+  kind's own. Cell ids are the item's own when they are plain words, else
+  fresh; `0` and `1` are draw.io's.
+- **`bentoKind=<kind>` in a cell's style names a kind draw.io has no shape
+  for** (sticky, frame, umlclass, entity, usecase, the network pictures), and
+  is written only for those. The importer takes it back only when the shape
+  is still the one the exporter writes for that kind (`DRAWIO_KINDS[k].back`),
+  so a shape changed in draw.io is read as what it became. A kind this build
+  does not know is written as a rectangle with its name as the hint, for a
+  newer reader. Other importers and exporters should keep this key and rule.
+- **An edge's own label position is the geometry's `x` (-1…1)**, both ways.
+- **Frames are not draw.io containers.** A frame is written as a rounded
+  rectangle with its title above it, and its members stay top-level cells:
+  membership is computed from positions here (2026-11-30), and nesting would
+  make draw.io move them differently.
+- **Connectors are draw.io's to route.** Elbow is `orthogonalEdgeStyle`,
+  straight `edgeStyle=none`, curve `orthogonalEdgeStyle;curved=1`; ends,
+  side and point pins (`exitX/exitY`, `entryX/entryY`), waypoints and the
+  stored fallback points are written, never the drawn path.
+
+Guarded by `scripts/test-draw-drawio-out.ts` (the export read back by the
+importer) and section AH of `scripts/test-draw-editor-browser.mjs`.

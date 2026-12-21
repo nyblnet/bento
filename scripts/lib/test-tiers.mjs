@@ -77,6 +77,7 @@ export const ENTRIES = [
   { rig: 'test-draw-images.ts', tier: 'fast', why: 'draw\'s pictures: what may be drawn into an href, keys, pruning; pure node, under a second' },
   { rig: 'test-draw-present.ts', tier: 'fast', why: 'pure node: the order and camera of a drawing presented as a talk, well under a second' },
   { rig: 'test-draw-comments.ts', tier: 'fast', why: 'pure node: the review comments format, its order and its undo, well under a second' },
+  { rig: 'test-draw-drawio-out.ts', tier: 'fast', why: 'the draw.io export held to the draw.io reader, with hostile labels: pure node, well under a second' },
   { rig: 'test-draw-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for draw: boots the built shell, saves and reopens (about 3 s)' },
   { rig: 'test-draw-arrange.ts', tier: 'fast', why: 'draw\'s arrange actions as exact coordinates, pure node and under a second' },
   { rig: 'test-draw-commands.ts', tier: 'fast', why: 'draw\'s one list of commands, pure node and under a second: every printed chord pressed, the menus, the palette\'s order, lock' },

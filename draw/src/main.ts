@@ -62,6 +62,7 @@ import { createFind } from './findbar.ts'
 import { MAP_ICON, createMinimap, type Minimap } from './minimap.ts'
 import { CommentsUI } from './commentsui.ts'
 import { threadsOf } from './comments.ts'
+import { writeDrawio } from './io/drawio-out.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -515,6 +516,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     { section: 'export', label: () => t('Export page as SVG'), run: () => exportSvg(false) },
     { section: 'export', label: () => t('Export selection as SVG'), run: () => exportSvg(true), off: () => !store.selection.size },
     { section: 'export', label: () => t('Export PNG…'), run: () => images.dialog() },
+    { section: 'export', label: () => t('Export for draw.io'), run: exportDrawio, hint: () => t('Every page, as a .drawio file') },
     { section: 'export', label: () => t('Copy as PNG'), run: () => void images.copyPng(), hint: () => (store.selection.size ? t('The selection') : t('The whole page')) },
     { section: 'export', label: () => t('Copy as SVG'), run: () => void images.copySvg(), hint: () => (store.selection.size ? t('The selection') : t('The whole page')) },
     { section: 'export', label: () => t('Copy the page as text'), run: () => void copy(describe(store.doc), t('Copied as text')) },
@@ -959,6 +961,12 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     download(images.svg(selectionOnly), `${fileBase(store.doc)}.svg`, 'image/svg+xml')
   }
 
+  /** Every page as one .drawio file, which draw.io opens as it is. */
+  function exportDrawio(): void {
+    // the file name as the picture exports make it (exportimage.ts)
+    download(writeDrawio(store.doc), `${fileBase(store.doc)}.drawio`, 'application/vnd.jgraph.mxfile')
+  }
+
   async function copy(text: string, said: string): Promise<void> {
     try { await navigator.clipboard.writeText(text); toast(said) } catch {
       // no clipboard permission here (some file:// contexts): show it instead
@@ -1274,7 +1282,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       },
     ],
     save: (picker) => void save(picker),
-    exportSvg, exportPng: () => images.dialog(), importDrawio: pickDrawio, newPage, renamePage: renameDialog,
+    exportSvg, exportPng: () => images.dialog(), exportDrawio, importDrawio: pickDrawio, newPage, renamePage: renameDialog,
     toggleOutline: () => bOutline.click(),
     outlineOpen: () => !outline.hidden,
     toggleSnap: () => { canvas.snap = !canvas.snap; saveView() },
@@ -1454,6 +1462,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     },
     /** add what an exported PNG or SVG carries to the open page, as one paste; null if nothing was added */
     addPicture: (file: Blob) => images.addPicture(file),
+    /** every page as a .drawio document (plain mxGraph XML) */
+    exportDrawio: () => writeDrawio(store.doc),
     /** add a shape centred on a page point; returns its id */
     add: (kind: string, x: number, y: number, text?: string, extra: Record<string, unknown> = {}): string => {
       const s: Shape = { ...newShape(uid('s'), kind, x, y), ...extra }

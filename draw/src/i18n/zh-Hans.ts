@@ -432,6 +432,8 @@ export const zhHans: Catalog = {
   "Someone": "某人",
   "This drawing holds as many comments as it can.": "此绘图的评论已达上限。",
   "Unresolved": "未解决",
+  "Export for draw.io": "导出为 draw.io",
+  "Every page, as a .drawio file": "所有页面，保存为 .drawio 文件",
   " (downloads a copy)": "（会下载一份副本）",
   "(no text)": "（无文字）",
   "About bento/draw": "关于 bento/draw",

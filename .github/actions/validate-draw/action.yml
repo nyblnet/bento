@@ -145,6 +145,14 @@ runs:
       # this goes red, an import can lose somebody's arrows or labels without
       # saying so, or let a link or an address from the file into a drawing.
       run: node scripts/test-draw-excalidraw.ts
+    - name: Draw draw.io export rig
+      # A drawing written for draw.io must come back through the app's own
+      # reader as the same drawing: kinds, boxes, labels, looks, glue, pins,
+      # tips and waypoints. Hostile labels, ids, kinds and colours must give a
+      # well-formed file in which every label is plain text (html=0) and no
+      # address or markup from the drawing appears. Red here means an export
+      # loses somebody's work on the way out, or hands draw.io markup.
+      run: node scripts/test-draw-drawio-out.ts
 
     - name: Draw static preview rig
       # Every unencrypted save carries a still of the first page for

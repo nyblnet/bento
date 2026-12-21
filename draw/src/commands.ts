@@ -270,6 +270,8 @@ export interface Env {
   exportSvg(selectionOnly: boolean): void
   /** the PNG export dialog (exportimage.ts) */
   exportPng?(): void
+  /** every page as a .drawio file (io/drawio-out.ts) */
+  exportDrawio?(): void
   importDrawio(): void
   newPage(): void
   renamePage(): void
@@ -439,6 +441,7 @@ export function drawCommands(env: Env): Command[] {
   add({ id: 'export-svg', group: 'file', en: msg('Export page as SVG'), run: () => env.exportSvg(false) })
   add({ id: 'export-selection-svg', group: 'file', en: msg('Export selection as SVG'), when: has, run: () => env.exportSvg(true) })
   add({ id: 'export-png', group: 'file', en: msg('Export PNG…'), when: () => !!env.exportPng, run: () => env.exportPng?.() })
+  add({ id: 'export-drawio', group: 'file', en: msg('Export for draw.io'), when: () => !!env.exportDrawio, run: () => env.exportDrawio?.() })
   add({ id: 'import-drawio', group: 'file', en: msg('Import from draw.io…'), when: editable, run: () => env.importDrawio() })
   add({ id: 'add-page', group: 'file', en: msg('Add a page'), when: editable, run: () => env.newPage() })
   add({ id: 'rename-page', group: 'file', en: msg('Rename this page…'), when: editable, run: () => env.renamePage() })

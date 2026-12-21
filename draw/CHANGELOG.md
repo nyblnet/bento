@@ -43,6 +43,17 @@ will say so here.
   this browser. Adding, answering, resolving and deleting are each one undo
   step. A comment from a file is shown as plain text, never as markup or a
   link.
+- **Export for draw.io.** More › Export for draw.io writes every page into one
+  `.drawio` file that draw.io and diagrams.net open as it is, a tab per page.
+  Shapes keep their kind, box, turn, colours, line, text size, weight and
+  alignment; connectors stay glued to their shapes, pinned where they were
+  pinned, with their waypoints, route style, line ends and label position.
+  Labels go out as plain text, never as markup. Shapes draw.io has no match
+  for (sticky notes, frames, UML classes, the network pictures) are drawn as
+  the nearest shape it has and come back as themselves when the file is
+  imported here again, unless they were changed into another shape in draw.io.
+  draw.io routes connectors by its own rules, so a line may take a different
+  path there. Labels in draw.io do not wrap: a line break in a label is kept.
 
 ## [0.1.0] - unreleased
 

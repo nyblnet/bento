@@ -432,6 +432,8 @@ export const fr: Catalog = {
   "Someone": "Quelqu’un",
   "This drawing holds as many comments as it can.": "Ce dessin contient autant de commentaires qu’il peut en contenir.",
   "Unresolved": "Non résolus",
+  "Export for draw.io": "Exporter pour draw.io",
+  "Every page, as a .drawio file": "Toutes les pages, dans un fichier .drawio",
   " (downloads a copy)": " (télécharge une copie)",
   "(no text)": "(sans texte)",
   "About bento/draw": "À propos de bento/draw",

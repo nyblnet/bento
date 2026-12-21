@@ -432,6 +432,8 @@ export const ja: Catalog = {
   "Someone": "名前なし",
   "This drawing holds as many comments as it can.": "この図面にはこれ以上コメントを追加できません。",
   "Unresolved": "未解決",
+  "Export for draw.io": "draw.io 形式で書き出す",
+  "Every page, as a .drawio file": "すべてのページを .drawio ファイルとして",
   " (downloads a copy)": " (コピーをダウンロードします)",
   "(no text)": "(テキストなし)",
   "About bento/draw": "bento/draw について",

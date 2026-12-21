@@ -27,8 +27,11 @@ What this slice does not have yet, stated plainly:
   session through the relay, and a copy of the file brings somebody in.
   Pointers and the view ride in the kernel's presence selection (see
   `src/presence.ts`) until the kernel has a field for them.
-- **Three importers, draw.io's, Mermaid's and Excalidraw's, and no exporter
-  to any of them.** Labels become plain text; pictures, links, data fields,
+- **Three importers, draw.io's, Mermaid's and Excalidraw's, and one exporter,
+  to draw.io.** "Export for draw.io" writes every page into a `.drawio` file
+  (`src/io/drawio-out.ts`), which the importer reads back as the same drawing;
+  draw.io routes the connectors by its own rules, and its labels do not wrap.
+  On import, labels become plain text; pictures, links, data fields,
   gradients and hidden layers are left out; a shape this app does not have
   becomes a rectangle. From Excalidraw, freehand lines, embedded pages and
   groups are left out too, and its hand-drawn look is drawn clean. The app
@@ -168,7 +171,6 @@ save makes permanent. A file made by a newer build (a higher `version` or
 | `src/collab.ts` | The Share button, the faces of who is here, and the Share dialog. |
 | `src/presence.ts` | Other people's pointers and selections on the canvas, and following one of them. |
 | `src/tabs.ts` | Which "people" are this same browser in another tab: their actor ids, kept in this browser's own storage. |
-| `src/store.ts` | The open drawing: its events, the selection, and undo that stores changes instead of whole documents. |
 | `src/comments.ts` | Review comments: the format, its bounds and order, and the pure actions over it. |
 | `src/commentsui.ts` | The comment pins over the canvas, a thread's popover, the Comments panel and the Comment tool. |
 | `src/canvas.ts` | The unbounded canvas seen through a camera, and every gesture on it. Only what is on screen is in the DOM. |
@@ -179,6 +181,7 @@ save makes permanent. A file made by a newer build (a higher `version` or
 | `src/presentplan.ts` | What a drawing presented as a talk is: its steps in reading order, the camera for each, and the move between them. Pure. |
 | `src/present.ts` | Presenting: the layer over the canvas that takes every input, the controls, the veil, the laser. |
 | `src/autosave.ts` | The copy the browser keeps between saves, and the gate a restored copy passes through. |
+| `src/io/drawio.ts`, `src/io/drawio-out.ts` | Reading a draw.io file, and writing one: the importer's rules are in docs/DECISIONS.md. |
 | `src/starter.ts` | The welcome drawing a fresh file opens with: a short tour, in the reader's language. |
 | `src/layout.ts` | A layered layout for directed graphs (cycles broken, layers, crossings reduced, positions), and a tidy tree for mind maps: boxes in, corners out. Pure, deterministic, integer. |
 | `src/tidy.ts` | "Auto-layout": which shapes move (connected groups not already in order), where they go (long chains snake into lines), and what happens to their connectors, as a plan applied in one edit. |
@@ -204,6 +207,7 @@ node scripts/test-draw-store.ts     # the store and change-based undo
 node scripts/test-draw-sync.ts      # the sync binding: frozen names, seeded convergence, the remote path
 node scripts/test-draw-present.ts   # a drawing presented: the order of its steps and the camera
 node scripts/test-draw-comments.ts  # review comments: hostile maps, order, anchors, undo
+node scripts/test-draw-drawio-out.ts  # the draw.io export, read back by the importer
 node scripts/test-draw-drawio.ts    # reading draw.io files, hostile ones included
 node scripts/test-draw-mermaid.ts   # reading Mermaid flowcharts, hostile text included
 node scripts/test-draw-layout.ts    # the layout and Auto-layout: golden corners, determinism, no overlaps, what is left be
