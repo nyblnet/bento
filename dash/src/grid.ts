@@ -54,7 +54,7 @@ import {
   DROPDOWN_HTML, INVALID_CLASS, canvasRuleAt, canvasRules, closeListMenu, columnRule,
   hasDropdown, listOptions, openListMenu, violationOf, type DataRule,
 } from './datavalid.ts'
-import { checkHtml, checkState, chipHtml, chipIndex, isCheckCell, toggleCells, checkboxCells, CHECK_CAP } from './checkcell.ts'
+import { checkHtml, checkState, chipHtml, chipIndex, isCheckCell, toggleCells, checkboxCells, settleCheck, CHECK_CAP } from './checkcell.ts'
 
 /**
  * Row height, in px — SPREADSHEET density, not web-table density.
@@ -523,6 +523,11 @@ export function formulaRefusal(src: string): string | null {
 }
 
 /** Clearing a cell — the same rule, with no text to store. */
+/** Does a dataset per-cell override own the value drawn — a formula or a
+ *  stored value — so the data column underneath is not what is shown? */
+const overOwnsValue = (over: CellOverride | undefined): boolean =>
+  !!over && (over.f !== undefined || 'v' in over)
+
 export const canvasCellClear = (prev: CanvasCell | undefined): CanvasCell | null =>
   canvasCellEdit(prev, '')
 
@@ -1568,7 +1573,7 @@ export class Grid {
           // A Yes/No column draws a checkbox: the dataset's own boolean type,
           // the same face a spreadsheet's Insert ▸ Checkbox gives a cell.
           const face = this.cellFace(c.type === 'bool' && !isErr(v) ? checkState(v) : null,
-            fv !== undefined || !!comp, rule ?? null, v, esc(shown))
+            fv !== undefined || !!comp || overOwnsValue(over), rule ?? null, v, esc(shown))
           return `<div class="dg-cell${note}${bad}${inSel ? ' dg-sel' : ''}${isCursor ? ' dg-cursor' : ''}${hit}${fz.cls}${dvCls}"${dvTitle} ` +
             `role="gridcell" aria-colindex="${ariaColIndex(ci)}" aria-selected="${inSel}" ` +
             // THE ROVING TABINDEX. Exactly one cell in the grid is in the tab
@@ -3147,6 +3152,9 @@ export class Grid {
   private writeCanvas(cells: Record<string, CanvasCell | null>, run?: string): void {
     const s = this.canvas
     if (!s || this.store.readOnly || !Object.keys(cells).length) return
+    // A checkbox left blank by this write (Delete, an emptied editor, a blank
+    // paste) holds FALSE, so the box drawn and the value formulas read agree.
+    for (const k in cells) cells[k] = settleCheck(cells[k])
     const p: Patch = { op: 'setCanvasCells', sheet: s.id, cells }
     if (run) this.store.runEdit(run, p)
     else this.store.commit(p)
@@ -3388,10 +3396,8 @@ export class Grid {
     const ticked: boolean[] = []
     for (const p of pos) {
       const col = vis[p.col]
-      if (!col || col.type !== 'bool' || col.formula !== undefined) continue
-      if (this.computed.has(col.id)) continue
+      if (!this.dsToggleable(p.row, p.col)) continue
       const rid = ridAt(this.store, s, p.row)
-      if (rid < 0) continue
       const v = this.valueAt(p.row, p.col)
       const st = checkState(v)
       if (st === null) continue
@@ -3433,10 +3439,24 @@ export class Grid {
       const c = cv.cells[canvasKey(row, col)]
       return isCheckCell(c) && c!.f === undefined && checkState(c!.v) !== null
     }
-    const colm = cols(this.sheet)[col]
+    return this.dsToggleable(row, col) && checkState(this.valueAt(row, col)) !== null
+  }
+
+  /**
+   * Is a dataset cell's tick STORED in its Yes/No column — the one place a
+   * toggle writes? Not when a column formula, a computed column, a per-cell
+   * formula or a per-cell stored value owns what is drawn: writing the data
+   * column underneath would change nothing on screen and silently rewrite a
+   * value the reader cannot see (it surfaces later, when the formula goes).
+   */
+  private dsToggleable(row: number, ci: number): boolean {
+    const s = this.sheet
+    const colm = cols(s)[ci]
     if (!colm || colm.type !== 'bool' || colm.formula !== undefined || this.computed.has(colm.id)) return false
-    if (ridAt(this.store, this.sheet, row) < 0) return false
-    return checkState(this.valueAt(row, col)) !== null
+    const rid = ridAt(this.store, s, row)
+    if (rid < 0) return false
+    if (overOwnsValue(s.cells?.[`${colm.id}:${rid}`])) return false
+    return this.cellFormulaValue(dataRow(s, rid), colm.id) === undefined
   }
 
   /** Is the cursor cell a spreadsheet checkbox? The panel's switch reads it. */

@@ -83,6 +83,19 @@ export function checkHtml(on: boolean, readOnly: boolean): string {
 }
 
 /**
+ * The value a checkbox cell keeps when an edit leaves it blank: FALSE. Every
+ * canvas write runs through this, so Delete on a ticked box unticks it (as
+ * Google Sheets does) instead of leaving a drawn empty box whose value is
+ * blank and which `=COUNTIF(range,FALSE)` therefore does not count. A formula
+ * cell, a non-checkbox and a cell holding a value are returned unchanged.
+ */
+export function settleCheck(cell: CanvasCell | null): CanvasCell | null {
+  if (!cell || !isCheckCell(cell) || cell.f !== undefined) return cell
+  if (cell.v !== undefined && cell.v !== null && cell.v !== '') return cell
+  return { ...cell, v: false }
+}
+
+/**
  * Turn cells into checkboxes, or back. `on` is what the caller wants; when it
  * is `undefined` the command TOGGLES: if every cell named is already a
  * checkbox they all stop being one, otherwise they all become one — the

@@ -22,6 +22,12 @@
 //   4. THE FORMAT IS ADDITIVE. `check` survives parseDoc, survives an older
 //      build's cell writer (`coerceInput` spreads the rest of the cell), and
 //      two replicas that race a toggle against a removal CONVERGE.
+//   4b. DELETE UNTICKS. Clearing a checkbox writes FALSE (Google Sheets), so
+//      a box drawn empty is a FALSE that `=COUNTIF(…,FALSE)` counts — a blank
+//      under an empty box would draw one thing and count another.
+//   4c. A DATASET TICK OWNED BY A PER-CELL FORMULA OR VALUE IS READ-ONLY. A
+//      toggle there would rewrite the hidden data column under it and change
+//      nothing on screen.
 //   5. ON SCREEN: role="checkbox" + aria-checked on both kinds (a spreadsheet
 //      checkbox, a dataset Yes/No column), and a list-validated value draws
 //      as a chip whose colour index comes from the option's position — never
@@ -41,7 +47,7 @@ registerHooks({
 const { installDom } = await import('./lib/dash-dom.ts')
 const dom = installDom()
 
-const { checkboxCells, toggleCells, checkState, chipIndex, isCheckCell, CHECK_CAP } =
+const { checkboxCells, toggleCells, checkState, chipIndex, isCheckCell, settleCheck, CHECK_CAP } =
   await import('../dash/src/checkcell.ts')
 const { Grid } = await import('../dash/src/grid.ts')
 const { Store, readCell } = await import('../dash/src/store.ts')
@@ -165,6 +171,29 @@ console.log('\nformulas see TRUE/FALSE (Excel/Sheets semantics)')
     'Space on a plain cell opens the editor as before, writing nothing yet')
 }
 
+// ============================================================ DELETE UNTICKS
+console.log('\nDelete on a checkbox unticks it, and COUNTIF agrees with the boxes')
+{
+  ok(settleCheck({ check: true })?.v === false, 'a blank checkbox settles to FALSE')
+  ok(settleCheck({ check: true, v: true })?.v === true, 'a ticked one is left alone')
+  ok(settleCheck({ check: true, f: '=TRUE' })?.v === undefined, 'a formula checkbox gets no stored value')
+  ok(settleCheck({ bold: true })?.v === undefined && settleCheck(null) === null, 'a plain cell and a delete are untouched')
+  const doc = canvasDoc({
+    A1: { v: true, check: true }, A2: { v: false, check: true }, A3: { v: true, check: true },
+    C1: { f: '=COUNTIF(A1:A3,FALSE)' },
+  })
+  const m = mount(doc, 'cv1')
+  ok(shown(m.host, 'C1') === '1', `before: one empty box counted: ${shown(m.host, 'C1')}`)
+  m.grid.sel.moveTo(0, 0)
+  m.grid.clearSelection()
+  const a1 = sheetOf(m.store).cells.A1
+  ok(a1?.check === true && a1?.v === false, `Delete leaves the box holding FALSE: ${JSON.stringify(a1)}`)
+  m.grid.paint()
+  ok(shown(m.host, 'C1') === '2', `and =COUNTIF(…,FALSE) counts both empty boxes: ${shown(m.host, 'C1')}`)
+  m.store.undo()
+  ok(sheetOf(m.store).cells.A1?.v === true, 'one ⌘Z ticks it again')
+}
+
 // ============================================================ INSERT THROUGH THE GRID
 console.log('\nthe grid command, and undo')
 {
@@ -256,6 +285,33 @@ console.log('\na dataset Yes/No column draws and toggles as checkboxes')
   m.grid.sel.moveTo(0, 0)
   ok(m.grid.typeInto(' ') === true && readCell((m.store.doc.sheets[0] as TableSheet).data.task, 0) === 'a',
     'Space on a text column still starts an entry')
+}
+
+// ============================================================ DATASET OVERRIDES
+console.log('\na dataset tick owned by a per-cell formula or value is not toggled')
+{
+  const doc: DashDoc = JSON.parse(JSON.stringify({
+    format: 'bento/dash', version: 1, policy: 'bento-dash-1', docId: 'd2', title: 'T',
+    sheets: [{
+      id: 'sh1', name: 'Todo', kind: 'table', rids: [[1, 3]],
+      columns: [{ id: 'name', name: 'Name', type: 'text' }, { id: 'done', name: 'Done', type: 'bool' }],
+      data: { name: { enc: 'raw', v: ['a', 'b', 'c'] }, done: { enc: 'raw', v: [true, false, false] } },
+      cells: { 'done:1': { f: '=TRUE' }, 'done:2': { v: true } },
+      steps: [],
+    } as TableSheet],
+  }))
+  const m = mount(doc, 'sh1')
+  const html = m.html()
+  ok((html.match(/aria-readonly="true"/g) ?? []).length === 2, 'the formula tick and the stored-value tick draw read-only')
+  const data = () => JSON.stringify((m.store.doc.sheets[0] as TableSheet).data.done)
+  const before = data()
+  m.grid.sel.moveTo(0, 1)
+  ok(m.grid.typeInto(' ') === true, 'Space on the formula cell is claimed (it opens the editor, as on any formula cell)')
+  ok(data() === before && !m.store.canUndo, `the data column under the formula is unchanged, no undo step: ${data()}`)
+  ok(m.grid.toggleChecks([{ row: 1, col: 1 }]) === false && data() === before,
+    'a click on the stored-value tick writes nothing either')
+  ok(m.grid.toggleChecks([{ row: 2, col: 1 }]) === true && readCell((m.store.doc.sheets[0] as TableSheet).data.done, 2) === true,
+    'a plain stored tick in the same column still toggles')
 }
 
 // ============================================================ CHIPS
