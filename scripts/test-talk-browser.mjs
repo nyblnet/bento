@@ -1744,7 +1744,7 @@ try {
     const onLink = await a.evaluate(() => document.activeElement?.textContent)
     await b.evaluate((id) => window.bento.react(id, '👍'), links)
     await a.waitForFunction((sel) => !!document.querySelector(sel + ' .tk-chip'), rowSel(links), { timeout: 8000 }).catch(() => {})
-    const link = await a.evaluate(() => ({ tag: document.activeElement?.tagName, text: document.activeElement?.textContent, id: document.activeElement?.closest('.tk-msg')?.dataset.id, replaced: !!window.__was && !window.__was.isConnected }))
+    const link = await a.evaluate(() => ({ tag: document.activeElement?.tagName, text: document.activeElement?.textContent?.slice(0, 80), id: document.activeElement?.closest('.tk-msg')?.dataset.id, replaced: !!window.__was && !window.__was.isConnected }))
     ok(onLink === 'https://example.org/two-18' && link.tag === 'A' && link.text === onLink && link.id === links && link.replaced,
       `a focused link in a message keeps the focus when a peer's reaction redraws the row (${JSON.stringify({ onLink, after: link })})`)
 
