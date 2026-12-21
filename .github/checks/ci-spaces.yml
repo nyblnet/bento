@@ -63,6 +63,15 @@ jobs:
         run: node scripts/test-spaces-fields-browser.mjs
       - name: An encrypted space opens (one password gate, no loader failure)
         run: node scripts/test-spaces-encrypted-browser.mjs
+      - name: Toggle headings and section folds in Chromium (spaces)
+        # Trusted input on the built shell, measured by rendered boxes: the
+        # chevron (page.mouse) folds a section to height 0 without touching
+        # the document, a reload keeps this reader's fold and a fresh profile
+        # does not have it, ⌘F and a followed link unfold it, ⌘⏎ folds a
+        # section or opens a toggle heading (one commit, one ⌘Z), `> ` `## `
+        # makes one, Fold all / Unfold all, the reading view, and the blocks
+        # without `toggle` (an older build's view) drawn flat.
+        run: node scripts/test-spaces-toggle-headings-browser.mjs
       - name: Spaces recovery banner and recovery-off notice in Chromium
         # An older recovery snapshot gets the warning with "Keep the file" the
         # focused default (keeping deletes nothing; "Restore anyway" restores);

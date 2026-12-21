@@ -78,6 +78,9 @@ const RIGS = [
   { name: 'restore', file: 'scripts/test-spaces-restore.ts', tzs: TZS_TRAIL, bundle: true },
   { name: 'history', file: 'scripts/test-spaces-history.ts', bundle: true },
   { name: 'mentions', file: 'scripts/test-spaces-mentions.ts' },
+  // toggle headings and section folds: the section rule, ⏎ around folds,
+  // Turn into, the Markdown round trip and what an older build sees
+  { name: 'toggle-headings', file: 'scripts/test-spaces-toggle-headings.ts', bundle: true },
   { name: 'size',    file: 'scripts/test-spaces-size.mjs' },
   // Revision tracking has no timezone dependency; the browser rig needs the
   // built spaces shell and Playwright/Chrome (the CI browser job provides both).
@@ -91,6 +94,9 @@ const RIGS = [
   // a sealed space (identity seal or password) on the build:sealtest shell:
   // nothing readable in IndexedDB, no preview, neutral tab title, no notice
   { name: 'sealed-browser', file: 'scripts/test-spaces-sealed-browser.mjs' },
+  // toggle headings and section folds driven with trusted input in the built
+  // shell: fold by the chevron, reload, a fresh profile, find, links, ⌘⏎
+  { name: 'toggle-headings-browser', file: 'scripts/test-spaces-toggle-headings-browser.mjs' },
   // drives the BUILT shell in Chrome; self-skips outside CI without one
   { name: 'chrome',  file: 'scripts/test-spaces-chrome.ts' },
 ]

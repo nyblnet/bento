@@ -344,3 +344,19 @@ runs:
       # The last section is two real sessions over a real BroadcastChannel.
       shell: bento-step {0}
       run: node --no-warnings scripts/test-sync-spaces-session.ts
+
+    - name: Spaces toggle headings and section folds rig
+      # A heading's section (the next heading of the same or a higher level
+      # at the same depth ends it, a container's edge ends it), what a set of
+      # this reader's folds hides and that a stale one hides nothing, where ⏎
+      # lands around a fold, the `> ` `# ` shortcut, Turn into a toggle heading
+      # taking its section in pre-order, the <details><summary><hN> Markdown
+      # round trip byte for byte, and what an older build does with `toggle`:
+      # keeps it on load, draws the children at the top level after a plain
+      # heading, imports the export as a toggle. (Bundled: about.ts and the
+      # store import extensionless.)
+      shell: bento-step {0}
+      run: |
+        slides/node_modules/.bin/esbuild scripts/test-spaces-toggle-headings.ts --bundle --platform=node --format=esm \
+          --outfile="$RUNNER_TEMP/test-spaces-toggle-headings.mjs"
+        node "$RUNNER_TEMP/test-spaces-toggle-headings.mjs"

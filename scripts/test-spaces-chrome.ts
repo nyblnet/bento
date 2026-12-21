@@ -529,7 +529,8 @@ async function browser(chrome: string, html: string): Promise<void> {
       await key('Escape', 0, 'Escape')
     }
     ok(menuOff.length === 0 && barCaps.length === WANT_GROUP.filter((g) => g.endsWith('▾')).length, `Text ▾, Image ▾ and View ▾ are slides' Shape menu: ${SLIDES_MENU.pad} inside, ≥ ${SLIDES_INS.menuMin} wide, 30px rows at ${SLIDES_INS.font}, inside the window (${menuOff.join('; ') || barCaps.join(', ')})`)
-    ok(JSON.stringify(famRows.Text) === JSON.stringify(['Text', 'Heading 1', 'Heading 2', 'Heading 3', 'Quote', 'Callout', 'Toggle', 'Bulleted list', 'Numbered list', 'To-do', 'Divider']) &&
+    ok(JSON.stringify(famRows.Text) === JSON.stringify(['Text', 'Heading 1', 'Heading 2', 'Heading 3', 'Quote', 'Callout', 'Toggle',
+      'Toggle heading 1', 'Toggle heading 2', 'Toggle heading 3', 'Bulleted list', 'Numbered list', 'To-do', 'Divider']) &&
       JSON.stringify(famRows.Image) === JSON.stringify(['Image', 'Video', 'Audio', 'Link card', 'Link to page', ...(has('embed') ? ['Embed a page'] : [])]) &&
       JSON.stringify(famRows.View?.slice(0, 4)) === JSON.stringify(['Board', 'List', 'Table view', 'Gallery']) && famRows.View?.at(-1) === 'Canvas',
       `the families hold the approved members, in order (Text: ${famRows.Text?.join(', ')} | Image: ${famRows.Image?.join(', ')} | View: ${famRows.View?.join(', ')})`)
@@ -572,13 +573,15 @@ async function browser(chrome: string, html: string): Promise<void> {
       // a page card asks which page first: take the first one offered
       if (k === 'pagelink' || k === 'embed') await tap(`[...document.querySelectorAll('[aria-modal="true"] .sp-result')][0]`)
       await sleep(150)
-      const after = await js<any>(`(() => { const bs = ${pageBlocks}; const ae = document.activeElement?.closest?.('[data-block-id]')?.dataset.blockId; return { ids: bs.map(b => b.id), types: bs.map(b => b.type), layout: bs.map(b => b.layout ?? null), kind: bs.map(b => b.kind ?? null), ae } })()`)
+      const after = await js<any>(`(() => { const bs = ${pageBlocks}; const ae = document.activeElement?.closest?.('[data-block-id]')?.dataset.blockId; return { ids: bs.map(b => b.id), types: bs.map(b => b.type), layout: bs.map(b => b.layout ?? null), kind: bs.map(b => b.kind ?? null), fold: bs.map(b => b.toggle === true && b.open === true), ae } })()`)
       const fresh = after.ids.filter((i: string) => !before.includes(i))
       const at = after.ids.indexOf(fresh[0])
       const type = after.types[at]
       const wantType = k.split(':')[0]
       const variant = k.split(':')[1]
-      const variantOk = !variant || (wantType === 'view' ? (variant === 'board' ? after.layout[at] === null : after.layout[at] === variant) : after.kind[at] === variant)
+      // a toggle heading's variant is its `toggle` flag, and it is born open
+      const variantOk = !variant || (wantType === 'view' ? (variant === 'board' ? after.layout[at] === null : after.layout[at] === variant)
+        : variant === 'toggle' ? after.fold[at] === true : after.kind[at] === variant)
       const focusOk = !TEXTUAL.has(type) || after.ae === fresh[0]
       // Escape whatever it opened (the link card), then one undo
       await key('Escape', 0, 'Escape')
