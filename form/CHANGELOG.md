@@ -15,6 +15,23 @@ from every earlier version, and unknown fields are preserved. Versions follow
 
 bento/form has not been released yet.
 
+- **Answer recall, hidden fields and prefilled links.** A question's label or
+  help, a text block or the confirmation message can recall an earlier answer:
+  "Insert answer…" beside the field puts a token `{{<question id>}}` at the
+  caret, the builder shows what respondents will read ("Hi [Q1: Your name]"),
+  and fill mode shows the answer as text (option labels for choices, the text
+  or number as typed), updated as the respondent types. A token naming a later
+  or missing question reads as a blank and is listed under "To fix". A new
+  **Hidden field** shows nothing to the respondent; its value comes from the
+  link and is sealed with the answers, and Results, the CSV and the bento/dash
+  hand-off show it under its name. A form copy (and Preview) reads the link's
+  `#name=value&…` ending to fill hidden fields and text, number, date, choice
+  (by option id or exact label), checkbox and yes/no questions; a draft
+  already typed wins, values are checked like any answer, and the file never
+  writes the ending. "Prefilled link…" in Settings builds that ending. On a
+  collector each new person starts from the link's values again, never from
+  the last person's edits. Results and exports keep the raw label: the screen
+  reads a token as `[Q2]`, the CSV keeps `{{id}}`.
 - **Responses as a bento/dash workbook.** The owner file's menu gains "Copy
   responses for bento/dash" and "Save responses as a bento/dash data file…":
   the counted responses as one dataset with typed columns (numbers, dates,

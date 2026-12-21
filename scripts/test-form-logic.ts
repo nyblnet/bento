@@ -15,6 +15,7 @@
 //      it is removed.
 
 import { FORMAT, MAX_TEXT_ANSWER, OTHER_ID, type Answers, type FormDoc, type Item, type Page } from '../form/src/model.ts'
+import { resolveRecall, answerWords, readFragment, prefillAnswers, prefillFragment, freeParam, recallReadable, RECALL_BLANK, PREFILL_MAX_PAIRS, PREFILL_MAX_VALUE, PREFILL_MAX_CHARS } from '../form/src/recall.ts'
 import { visibleIds, cleanAnswers, validate, score, lint, ratingMax, otherText, isTime, isEmail, isWebUrl, isPhone } from '../form/src/logic.ts'
 
 let checks = 0, failures = 0
@@ -456,6 +457,99 @@ H('new types: lint')
     { ...GRID, id: 'e' }, { ...RANK, id: 'f' },
     { id: 'h', type: 'yesno', label: 'x' }, { id: 'i', type: 'consent', label: '' },
   ])) === 'a:fewOptions b:fewOptions c:noRows d:fewOptions d:noRows i:noLabel', 'fewOptions for a ranking or a grid with under two options; noRows for a grid with none; noLabel for a consent with no statement')
+}
+
+H('recall: tokens resolve to earlier answers, as text')
+{
+  const d = form([
+    { id: 'p1', items: [
+      { id: 'nm', type: 'text', label: 'Name' },
+      { id: 'pet', type: 'choice', label: 'Pet', options: opts('cat', 'dog'), other: true },
+      { id: 'likes', type: 'multi', label: 'Likes', options: opts('a', 'b', 'c') },
+      { id: 'yn', type: 'yesno', label: 'Ok' },
+      { id: 'age', type: 'number', label: 'Age' },
+      { id: 'src', type: 'hidden', label: '', param: 'from' },
+      { id: 'n1', type: 'note', label: 'note' },
+      { id: 'self', type: 'text', label: 'Me: {{self}}' },
+    ] },
+    { id: 'p2', items: [{ id: 'later', type: 'text', label: 'Later', showIf: { all: [{ q: 'yn', op: 'is', v: 'yes' }] } }] },
+  ])
+  const a = cleanAnswers(d, { nm: '<b>Ada</b>', pet: 'dog', likes: ['c', 'a'], yn: 'no', age: 42, src: 'mail', later: 'secret' })
+  const at = 7 // the position of `self`
+  ok(resolveRecall(d, 'Hi {{nm}}!', a, at) === 'Hi <b>Ada</b>!', 'a text answer is recalled exactly as typed; markup stays text')
+  ok(resolveRecall(d, '{{pet}} / {{likes}} / {{yn}} / {{age}} / {{src}}', a, at) === 'DOG / A, C / No / 42 / mail',
+    'an option by its label, several comma-joined in option order, yes/no in words, a number as given, a hidden field\'s value')
+  ok(resolveRecall(d, '{{nm}}', a, at, { yes: 'Ja', no: 'Nein', other: 'Andere' }) === '<b>Ada</b>' &&
+    resolveRecall(d, '{{yn}}', a, at, { yes: 'Ja', no: 'Nein', other: 'Andere' }) === 'Nein', 'yes and no come in the reader\'s words')
+  ok(resolveRecall(d, '[{{self}}]', a, at) === `[${RECALL_BLANK}]`, 'the item itself reads as a blank')
+  ok(resolveRecall(d, '[{{later}}]', a, at) === `[${RECALL_BLANK}]` && resolveRecall(d, '[{{later}}]', a, null) === `[${RECALL_BLANK}]`,
+    'a later question reads as a blank, and so does a question not shown, even after every question (its answer is not in cleanAnswers)')
+  ok(resolveRecall(d, '[{{gone}}] [{{n1}}]', a, null) === `[${RECALL_BLANK}] [${RECALL_BLANK}]`, 'a missing question and a text block read as blanks')
+  ok(resolveRecall(d, 'Thanks {{nm}}', a, null) === 'Thanks <b>Ada</b>', 'the confirmation (after every question) recalls any shown answer')
+  ok(resolveRecall(d, '{{age}}', {}, at) === RECALL_BLANK, 'an unanswered question reads as a blank')
+  ok(resolveRecall(d, '{{ nm }} {nm} {{nm', a, at) === '{{ nm }} {nm} {{nm', 'anything that is not exactly a token is left as written')
+  const other = cleanAnswers(d, { pet: '~other', 'pet~other': 'Ferret' })
+  ok(answerWords(d.pages[0].items[1], other) === 'Ferret', '"Other" recalls the text typed beside it')
+  const long = resolveRecall(d, '{{nm}}', { nm: 'x'.repeat(5000) }, at)
+  ok(long.length === 201 && long.endsWith('…'), 'a long answer is cut short')
+  ok(recallReadable('Hi {{nm}} {{zz}}', (id) => (id === 'nm' ? 'Q1: Name' : null)) === 'Hi [Q1: Name] {{zz}}', 'the owner reads a token as the question it names')
+}
+
+H('recall and hidden fields: lint')
+{
+  const tags = (d: FormDoc) => lint(d).map((l) => `${l.item ?? '-'}:${l.code}`).join(' ')
+  ok(tags(one([
+    { id: 'a', type: 'text', label: 'A {{b}}' },
+    { id: 'b', type: 'text', label: 'B', help: 'about {{b}}' },
+    { id: 'c', type: 'note', label: '{{missing}} {{a}}' },
+    { id: 'd', type: 'text', label: '{{c}}' },
+    { id: 'h1', type: 'hidden', label: '', param: 'src' },
+    { id: 'h2', type: 'hidden', label: '', param: 'src' },
+    { id: 'h3', type: 'hidden', label: '' },
+    { id: 'h4', type: 'hidden', label: '', param: 'no spaces' },
+  ], { settings: { confirm: 'Bye {{nobody}} {{d}}' } })) === 'a:recallLater b:recallLater c:recallMissing d:recallMissing h2:paramTaken h3:noParam h4:noParam -:recallMissing',
+  'a token naming a later question or itself, a missing question or a text block, a hidden field without a usable or unique name; a hidden field\'s empty label is not a fault')
+}
+
+H('hidden fields: answers and validation')
+{
+  const d = one([{ id: 'h', type: 'hidden', label: '', param: 'src', required: true }, { id: 't', type: 'text', label: 'T' }])
+  ok(J(cleanAnswers(d, { h: 'x', t: 'y' })) === '{"h":"x","t":"y"}', 'a hidden field\'s value is kept like a short answer')
+  ok(J(cleanAnswers(d, { h: 7 })) === '{}' && J(cleanAnswers(d, { h: '  ' })) === '{}', 'a non-text or blank value is no answer')
+  ok(codes(d, {}) === '' && codes(d, { h: 'x'.repeat(MAX_TEXT_ANSWER + 1) }) === '', 'a hidden field is never a problem: nobody could fix it')
+}
+
+H('prefill: the URL fragment, bounded and validated')
+{
+  ok(J(readFragment('#a=1&b=two%20words&c=x+y&d=%E0%A4&=nokey&e')) === '[["a","1"],["b","two words"],["c","x y"],["e",""]]',
+    'pairs are decoded; a malformed escape and an empty key are skipped; nothing throws')
+  ok(readFragment('a=1').length === 1 && readFragment('').length === 0 && readFragment(undefined).length === 0, 'with or without its #')
+  ok(readFragment('#' + Array.from({ length: PREFILL_MAX_PAIRS + 20 }, (_, i) => `k${i}=v`).join('&')).length === PREFILL_MAX_PAIRS, 'at most PREFILL_MAX_PAIRS pairs')
+  ok(readFragment(`#a=${'x'.repeat(PREFILL_MAX_VALUE + 1)}&b=1`).map((p) => p[0]).join() === 'b', 'an oversize value is ignored')
+  ok(readFragment(`#a=1&b=${'x'.repeat(PREFILL_MAX_CHARS)}`).length === 0, 'an oversize fragment is not read at all')
+
+  const d = one([
+    { id: 'nm', type: 'text', label: 'Name', maxLength: 5 },
+    { id: 'pet', type: 'choice', label: 'Pet', options: [{ id: 'c', label: 'Cat' }, { id: 'd', label: 'Dog' }] },
+    { id: 'likes', type: 'multi', label: 'Likes', options: [{ id: 'a', label: 'Apples' }, { id: 'b', label: 'Bread' }] },
+    { id: 'yn', type: 'yesno', label: 'Ok' },
+    { id: 'age', type: 'number', label: 'Age' },
+    { id: 'ok', type: 'consent', label: 'Agree' },
+    { id: 'rk', type: 'ranking', label: 'Order', options: opts('x', 'y') },
+    { id: 'src', type: 'hidden', label: '', param: 'from' },
+  ])
+  const p = (h: string) => J(prefillAnswers(d, readFragment(h)))
+  ok(p('#nm=Ada&pet=Dog&likes=Bread&likes=a&yn=YES&age=42&from=mail') === '{"nm":"Ada","pet":"d","likes":["b","a"],"yn":"yes","age":42,"src":"mail"}',
+    'text, a choice by its exact label, a multi by repeated keys (label or id), yes/no, a number, and a hidden field by its param')
+  ok(p('#pet=d&src=byid') === '{"pet":"d","src":"byid"}', 'a choice by its option id, a hidden field by its item id')
+  ok(p('#pet=Ferret&age=lots&yn=maybe&nm=TooLongName&ok=yes&rk=x&__proto__=1&constructor=1&unknown=1') === '{}',
+    'an unknown option, a non-number, a bad yes/no, text over maxLength, a consent, a ranking, prototype keys and unknown keys fill nothing')
+  ok(p('#nm=<img src=x onerror=alert(1)>') === '{}' && p('#from=<b>x</b>') === '{"src":"<b>x</b>"}', 'a value is data: kept as the text it is, never parsed')
+  ok(p('#pet=Cat&pet=Dog') === '{"pet":"c"}', 'a single answer takes the first usable pair')
+  ok(prefillFragment(d, { nm: 'A&B', likes: ['a', 'b'], src: 'x y', ok: 'yes', nope: '1' }) === '#nm=A%26B&likes=a&likes=b&from=x%20y',
+    'the builder\'s link ending: encoded, a multi repeated, a hidden field by its param, a consent never')
+  ok(J(prefillAnswers(d, readFragment(prefillFragment(d, { pet: 'c', likes: ['b'], src: 'q' })))) === '{"pet":"c","likes":["b"],"src":"q"}', 'and it reads back as it was written')
+  ok(freeParam(d) === 'field1' && freeParam(one([{ id: 'h', type: 'hidden', label: '', param: 'field1' }])) === 'field2', 'a new hidden field gets a name nobody uses')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)

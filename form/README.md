@@ -78,6 +78,14 @@ Answers are keyed by question id and option id, never by label, so renaming or
 reordering a question does not corrupt what was collected. Conditions ("show
 this when…") are plain data, never code.
 
+A label, a help text, a text block or the confirmation message can **recall**
+an earlier answer with a token `{{<question id>}}` (`src/recall.ts`): the file
+keeps the token, fill mode shows the answer, as text. A **hidden field** shows
+nothing; its value comes from the link the form copy was opened with, as
+`form.html#<name>=<value>&…`. The same ending can **prefill** visible
+questions. The file only reads that ending and never writes it, and a hidden
+field is not a secret: whoever holds the link can read or change it.
+
 The responses leave as CSV or as a typed hand-off to bento/dash
 (`src/dashdoc.ts`): a complete `bento/dash` document with one dataset, a row
 per counted response and a typed column per question. form/ does not import

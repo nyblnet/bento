@@ -51,11 +51,13 @@ export const VERSION = 1
 
 // ───────────────────────────────────────────────────────────────── shape
 
-/** `note` is text shown between questions; it takes no answer. */
+/** `note` is text shown between questions; it takes no answer. `hidden` is
+ *  a field the respondent never sees: its value comes from the link the form
+ *  was opened with (recall.ts), under the name in `param`. */
 export const ITEM_TYPES = [
   'text', 'paragraph', 'choice', 'multi', 'dropdown', 'scale', 'number', 'date',
   'yesno', 'rating', 'ranking', 'matrix', 'time', 'email', 'url', 'phone', 'consent',
-  'note',
+  'note', 'hidden',
 ] as const
 export type ItemType = typeof ITEM_TYPES[number]
 
@@ -108,7 +110,10 @@ export interface ShowIf {
 export interface Item {
   id: string
   type: ItemType
-  /** The question (or, for a note, its text). Plain text. */
+  /** The question (or, for a note, its text). Plain text. May hold recall
+   *  tokens `{{<item id>}}` (RECALL_RE), resolved when it is shown. Empty on a
+   *  `hidden` field: a build that does not know the type shows its label as
+   *  a text block, so the field's name lives in `param` instead. */
   label: string
   help?: string
   required?: boolean
@@ -131,6 +136,9 @@ export interface Item {
   maxLabel?: string
   /** text / paragraph */
   maxLength?: number
+  /** hidden: the field's name in a prefill link (`#<param>=<value>`), a safe
+   *  id. Shown to the owner as the field's name; never to a respondent. */
+  param?: string
   showIf?: ShowIf
   /** Quiz, OWNER-ONLY unless the quiz gives instant feedback: the points this
    *  item is worth and what counts as right (option ids; or accepted text,
@@ -185,7 +193,7 @@ export interface Collect {
 }
 
 export interface Settings {
-  /** Shown after a response is sealed. */
+  /** Shown after a response is sealed. May hold recall tokens. */
   confirm?: string
   /** Show "Page 2 of 4". Default on. */
   progress?: boolean
@@ -264,6 +272,22 @@ export function newDocId(): string {
 export const isSafeId = (v: unknown): v is string =>
   typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v) && v !== '__proto__'
 
+// ───────────────────────────────────────────────────────────────── recall tokens
+
+/** One recall token, `{{<item id>}}`, in a label, a help text, a text block
+ *  or the confirmation message. The document keeps the token; fill mode
+ *  shows the earlier answer it names (recall.ts). */
+export const RECALL_RE = /\{\{([A-Za-z0-9_-]{1,64})\}\}/g
+
+export const hasRecall = (text: unknown): text is string =>
+  typeof text === 'string' && text.includes('{{') && new RegExp(RECALL_RE.source).test(text)
+
+/** The ids a text names, in order, repeats kept. */
+export function recallRefs(text: unknown): string[] {
+  if (typeof text !== 'string') return []
+  return [...text.matchAll(new RegExp(RECALL_RE.source, 'g'))].map((m) => m[1])
+}
+
 // ───────────────────────────────────────────────────────────────── making
 
 export function newItem(type: ItemType): Item {
@@ -273,6 +297,7 @@ export function newItem(type: ItemType): Item {
   }
   if (type === 'scale') { item.min = 1; item.max = 5 }
   if (type === 'rating') item.max = RATING_DEFAULT_MAX
+  if (type === 'hidden') item.param = 'field1'
   if (type === 'ranking') {
     item.options = [{ id: uid('o'), label: 'Option 1' }, { id: uid('o'), label: 'Option 2' }, { id: uid('o'), label: 'Option 3' }]
   }

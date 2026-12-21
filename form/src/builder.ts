@@ -19,10 +19,12 @@
 import { t } from './i18n.ts'
 import {
   HAS_OPTIONS, ITEM_TYPES, OPTION_TYPES, OTHER_ID, OTHER_TYPES, MAX_ITEMS, MAX_LABEL, MAX_OPTIONS, MAX_PAGES, MAX_TEXT_ANSWER,
-  RATING_DEFAULT_MAX, RATING_MAX_MAX, RATING_MIN_MAX, allItems, newItem, uid,
+  RATING_DEFAULT_MAX, RATING_MAX_MAX, RATING_MIN_MAX, allItems, isSafeId, newItem, uid,
   type Cond, type CondOp, type Item, type ItemType, type Option, type Page, type ShowIf,
 } from './model.ts'
 import { hasOther, lint, ratingMax } from './logic.ts'
+import { freeParam, paramOf, recallReadable } from './recall.ts'
+import { openPrefillDialog, recallHint, withInsert, type RecallChoice } from './recallui.ts'
 import type { BuilderOpts, Lint, Unmount } from './contract.ts'
 
 const SCALE_MIN = 0
@@ -58,7 +60,7 @@ function opsFor(item: Item | undefined): CondOp[] {
     case 'multi': return ['has', 'answered', 'empty']
     case 'number': case 'scale': return ['is', 'isNot', 'lt', 'gt', 'answered', 'empty']
     // `has` and the comparisons mean nothing for free text or a date in logic.ts
-    case 'text': case 'paragraph': case 'date': return ['is', 'isNot', 'answered', 'empty']
+    case 'text': case 'paragraph': case 'date': case 'hidden': return ['is', 'isNot', 'answered', 'empty']
     case 'yesno': return ['is', 'isNot', 'answered', 'empty']
     case 'rating': return ['is', 'lt', 'gt', 'answered', 'empty']
     // a ranking, a grid, a time, an address or a consent box: answered or not
@@ -97,6 +99,23 @@ function retype(item: Item, type: ItemType): void {
   if (type !== 'text' && type !== 'paragraph') delete item.maxLength
   if (type === 'note') delete item.required
   if (!GRADED.includes(type)) { delete item.points; delete item.correct }
+  retypeHidden(item, was, type)
+}
+
+/** A hidden field keeps its name in `param` and an EMPTY label: a build that
+ *  does not know the type shows the label to respondents (DECISIONS.md
+ *  2026-12-21). Its name comes from the label it had, and goes back to it. */
+function retypeHidden(item: Item, was: string, type: ItemType): void {
+  if (type === 'hidden') {
+    const slug = item.label.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 64)
+    if (!isSafeId(item.param)) item.param = slug || 'field1'
+    item.label = ''
+    delete item.help
+    delete item.required
+  } else if (was === 'hidden') {
+    if (!item.label.trim() && isSafeId(item.param)) item.label = item.param
+    delete item.param
+  }
 }
 
 /** A copy under fresh ids (rule 3): it is a new question, and its answers
@@ -156,10 +175,12 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
   }
 
   const kindOf = (item: Item): string =>
-    !isKnown(item) ? t('Unknown item') : item.type === 'note' ? t('Text block') : t('Question {n}', { n: num.get(item.id) ?? 0 })
+    !isKnown(item) ? t('Unknown item') : item.type === 'note' ? t('Text block')
+      : item.type === 'hidden' ? t('Hidden field') : t('Question {n}', { n: num.get(item.id) ?? 0 })
 
   /** What a question is called in a button's name and in a warning. */
   function nameOf(item: Item): string {
+    if (item.type === 'hidden') return paramOf(item)
     const label = item.label.trim().replace(/\s+/g, ' ')
     if (!label) return kindOf(item)
     return label.length > NAME_MAX ? `${label.slice(0, NAME_MAX)}…` : label
@@ -185,6 +206,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
       case 'phone': return t('Phone')
       case 'consent': return t('Consent')
       case 'note': return t('Text block')
+      case 'hidden': return t('Hidden field')
       default: return t('Unknown type')
     }
   }
@@ -310,6 +332,11 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
       case 'noRows': return t('{name} needs at least one row', { name })
       case 'condMissing': return t('{name} depends on a question that no longer exists', { name })
       case 'condLater': return t('{name} depends on a question that comes after it', { name })
+      case 'recallMissing':
+        return l.item ? t('{name} recalls an answer to a question that does not exist', { name }) : t('The confirmation message recalls an answer to a question that does not exist')
+      case 'recallLater': return t('{name} recalls an answer that is not given until later', { name })
+      case 'noParam': return t('{name} needs a name made of letters, digits, - or _', { name: kindOf(item ?? { id: '', type: 'hidden', label: '' }) })
+      case 'paramTaken': return t('Another hidden field is already called {name}', { name })
       default: return t('{name} needs attention', { name })
     }
   }
@@ -448,6 +475,48 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     const more = button(addKey, t('Add condition'), add, undefined, 'fm-quiet')
     if (!upTo) more.disabled = true
     box.append(more)
+    return box
+  }
+
+  // ───────────────────────────────────────────────────────────── recall
+
+  /** The earlier questions an answer can be recalled from. */
+  const recallChoices = (order: Item[], upTo: number) => (): RecallChoice[] =>
+    order.slice(0, upTo).map((q) => ({ id: q.id, name: `${num.get(q.id) ?? ''}. ${nameOf(q)}` }))
+
+  /** What a token names, as the owner reads it: "Q2: Your name". */
+  const tokenName = (id: string): string | null => {
+    const q = allItems(store.doc).find((i) => i.id === id)
+    if (!q || !isQuestion(q)) return null
+    return q.type === 'hidden' ? t('Hidden field: {name}', { name: paramOf(q) }) : `Q${num.get(q.id) ?? ''}: ${nameOf(q)}`
+  }
+
+  /** A field that may hold tokens: the "Insert answer…" menu beside it and
+   *  the line saying what respondents see under it. */
+  function recallField(wrap: HTMLLabelElement, control: HTMLInputElement | HTMLTextAreaElement, choices: () => RecallChoice[], name: string): HTMLElement {
+    const hint = recallHint(() => control.value, tokenName)
+    soft.push(hint.update)
+    const box = h('div', 'fm-recall-field')
+    box.append(withInsert(wrap, control, choices, name), hint.el)
+    return box
+  }
+
+  /** A hidden field's name in the link. Only a usable name is stored; the
+   *  field keeps what was typed and says so. */
+  function paramEditor(item: Item): HTMLElement {
+    const hint = h('p', 'fm-build-hint', t('Respondents never see this field. A link ending like #{name}=value fills it in, and the value is kept with the answers.', { name: paramOf(item) }))
+    hint.id = `fmb-${item.id}-param`
+    const input = textInput(`${item.id}|label`, isSafeId(item.param) ? item.param : '', (v) => {
+      const ok = isSafeId(v)
+      if (ok) input.removeAttribute('aria-invalid')
+      else input.setAttribute('aria-invalid', 'true')
+      if (ok) edit(() => { item.param = v })
+    }, 64)
+    input.setAttribute('aria-describedby', hint.id)
+    input.spellcheck = false
+    soft.push(() => setText(hint, t('Respondents never see this field. A link ending like #{name}=value fills it in, and the value is kept with the answers.', { name: paramOf(item) })))
+    const box = h('div')
+    box.append(field(t('Name in the link'), input), hint)
     return box
   }
 
@@ -710,8 +779,13 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     head.append(kind, mark, acts)
     el.append(head)
 
-    const label = textArea(`${id}|label`, item.label, (v) => edit(() => { item.label = v }))
-    el.append(field(item.type === 'note' ? t('Text') : item.type === 'consent' ? t('Statement to agree to') : t('Question'), label))
+    const choices = recallChoices(order, upTo)
+    if (item.type === 'hidden') el.append(paramEditor(item))
+    else {
+      const label = textArea(`${id}|label`, item.label, (v) => edit(() => { item.label = v }))
+      const cap = item.type === 'note' ? t('Text') : item.type === 'consent' ? t('Statement to agree to') : t('Question')
+      el.append(recallField(field(cap, label), label, choices, cap))
+    }
 
     const row = h('div', 'fm-build-row')
     const types: string[] = [...ITEM_TYPES]
@@ -721,7 +795,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
       const type = types[i] as ItemType
       if ((ITEM_TYPES as readonly string[]).includes(type)) change(() => retype(item, type), `${id}|type`)
     }), 'fm-build-narrow'))
-    if (isQuestion(item)) {
+    if (isQuestion(item) && item.type !== 'hidden') {
       row.append(checkbox(`${id}|required`, t('Required'), item.required === true, (on) => edit(() => {
         if (on) item.required = true
         else delete item.required
@@ -729,11 +803,12 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     }
     el.append(row)
 
-    if (isKnown(item)) {
-      el.append(field(t('Help text (optional)'), textInput(`${id}|help`, item.help ?? '', (v) => edit(() => {
+    if (isKnown(item) && item.type !== 'hidden') {
+      const help = textInput(`${id}|help`, item.help ?? '', (v) => edit(() => {
         if (v) item.help = v
         else delete item.help
-      }))))
+      }))
+      el.append(recallField(field(t('Help text (optional)'), help), help, choices, t('Help text (optional)')))
     }
 
     if (OPTION_TYPES.includes(item.type)) el.append(listEditor(item, 'options', 'option', quiz))
@@ -848,18 +923,21 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
         t('Show respondents their score at once (the answer key travels inside the form)'),
         !!doc.quiz.feedback, (on) => edit(() => { store.doc.quiz = { ...store.doc.quiz, on: true, feedback: on } })))
     }
+    const confirmIn = textInput('form|confirm', doc.settings?.confirm ?? '', (v) => edit(() => {
+      const s = (store.doc.settings ??= {})
+      if (v) s.confirm = v
+      else delete s.confirm
+    }))
+    const everyQuestion = allItems(doc).filter(isQuestion)
     settings.append(
-      field(t('Confirmation message'), textInput('form|confirm', doc.settings?.confirm ?? '', (v) => edit(() => {
-        const s = (store.doc.settings ??= {})
-        if (v) s.confirm = v
-        else delete s.confirm
-      }))),
+      recallField(field(t('Confirmation message'), confirmIn), confirmIn, recallChoices(everyQuestion, everyQuestion.length), t('Confirmation message')),
       checkbox('form|progress', t('Show progress'), doc.settings?.progress !== false, (on) => edit(() => {
         const s = (store.doc.settings ??= {})
         if (on) delete s.progress
         else s.progress = false
       })),
     )
+    settings.append(button('form|prefill', t('Prefilled link…'), () => openPrefillDialog(store.doc, (i) => recallReadable(nameOf(i), tokenName)), undefined, 'fm-quiet fm-recall-btn'))
     col.append(settings)
 
     const order = allItems(doc).filter(isQuestion)
@@ -903,6 +981,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
       for (const type of ITEM_TYPES) {
         const b = button(`${page.id}|add:${type}`, typeName(type), () => {
           const item = newItem(type)
+          if (type === 'hidden') item.param = freeParam(store.doc)
           change(() => { page.items.push(item) }, `${item.id}|label`)
         })
         if (full) b.disabled = true

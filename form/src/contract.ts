@@ -42,7 +42,9 @@ import type { Store } from './store.ts'
 //   lint(doc): Lint[]
 //       what the builder warns about: a question with no label, a choice,
 //       ranking or matrix with fewer than two options, a matrix with no rows,
-//       a condition naming a missing or LATER question.
+//       a condition naming a missing or LATER question; a recall token
+//       naming a missing or LATER question (or the item itself); a hidden
+//       field with no name, or a name another hidden field has.
 //   ratingMax(item): number         the top of a rating (1..max)
 //   hasOther(item): boolean         whether the question offers "Other"
 
@@ -57,6 +59,14 @@ export interface ItemScore { got: number; max: number; right: boolean }
 export interface Score { got: number; max: number; per: Record<string, ItemScore> }
 
 export type LintCode = 'noLabel' | 'fewOptions' | 'noRows' | 'condMissing' | 'condLater' | 'noQuestions'
+  /** a recall token names a question that does not exist (or a text block) */
+  | 'recallMissing'
+  /** a recall token names a question that comes later, or the item itself */
+  | 'recallLater'
+  /** a hidden field has no usable name (`param`) */
+  | 'noParam'
+  /** a hidden field's name is already another hidden field's */
+  | 'paramTaken'
 export interface Lint { item?: string; code: LintCode }
 
 // ───────────────────────────────────────────────────────────────── seal.ts
@@ -204,6 +214,12 @@ export interface FillOpts {
    *  through saveDraft, so it can redraw the form in another language with
    *  them, from memory. */
   collector?: CollectorHost
+  /** The answers the link this form was opened with fills in (recall.ts
+   *  prefillAnswers over the URL fragment). Called again whenever a new
+   *  person starts, so a value comes fresh from the link each time and never
+   *  from the previous person's edits. A draft wins over it, except for a
+   *  hidden field, which only the link can set. */
+  prefill?: () => Answers
 }
 
 /** Where the responses this window holds are. */

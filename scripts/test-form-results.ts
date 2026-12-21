@@ -289,5 +289,23 @@ H('CSV: the new types, exactly')
   ok(odd === 'a,2026-11-30T12:00:00Z,rev1,,,,,,,,,,,,,,,,,', 'answers of the wrong shape export as empty cells, never as FALSE or 0')
 }
 
+H('hidden fields and recall tokens in the export')
+{
+  const d = {
+    format: FORMAT, version: 1, docId: 'd-h', title: 'H',
+    pages: [{ id: 'p', items: [
+      { id: 'nm', type: 'text', label: 'Name' },
+      { id: 'src1', type: 'hidden', label: '', param: 'src' },
+      { id: 'cty', type: 'text', label: 'City, {{nm}}?' },
+    ] }],
+    responses: { r1: { rid: 'r1', at: 0, rev: 'x', answers: { nm: 'Ada', src1: '=HYPERLINK("x")', cty: 'Rome' } } },
+  } as unknown as FormDoc
+  const lines = toCSV(d).split('\r\n')
+  ok(lines[0] === 'response,submitted,revision,Name,src,"City, {{nm}}?"', `a hidden field's column is headed by its name; a label keeps its raw token (${lines[0]})`)
+  ok(lines[1].includes(`"'=HYPERLINK(""x"")"`), `a hidden value that looks like a formula is defused like any text (${lines[1]})`)
+  const s = summarize(d).find((x) => x.item.id === 'src1')
+  ok(!!s && s.answered === 1 && s.texts?.[0] === '=HYPERLINK("x")', 'the summary lists a hidden field\'s values like short answers')
+}
+
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)
 process.exit(failures ? 1 : 0)

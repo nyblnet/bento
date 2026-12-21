@@ -18,7 +18,7 @@
 //      would run as a formula is defused with a leading apostrophe; numeric
 //      columns stay real numbers.
 
-import { OTHER_ID, questions, responseList } from './model.ts'
+import { OTHER_ID, isSafeId, questions, responseList } from './model.ts'
 import type { Answer, FormDoc, Item, MatrixAnswer, Response } from './model.ts'
 import type { ItemSummary, OptionCount, RankMean, RowSummary } from './contract.ts'
 import { cleanAnswer, hasOther, otherText, ratingMax, scaleRange } from './logic.ts'
@@ -125,6 +125,7 @@ export function summarize(doc: FormDoc): ItemSummary[] {
       case 'email':
       case 'url':
       case 'phone':
+      case 'hidden':
         out.texts = (got as string[]).reverse()
         break
     }
@@ -152,9 +153,13 @@ interface Column {
   cell(r: Response): string
 }
 
-/** What a question's column is headed: its label, or its id when it has none. */
+/** What a question's column is headed: its label, or its id when it has none.
+ *  A hidden field is headed by its name in the link (`param`). A recall
+ *  token in a label stays as it is written: an export never changes with
+ *  the answers it holds. */
 export const headOf = (item: Item): string =>
-  typeof item.label === 'string' && item.label.trim() ? item.label : item.id
+  item.type === 'hidden' ? (isSafeId(item.param) ? item.param : item.id)
+    : typeof item.label === 'string' && item.label.trim() ? item.label : item.id
 
 /** The head of one option's column of a multiple-choice question. */
 export const optionHead = (item: Item, o: { label: string }): string => `${headOf(item)}: ${o.label}`

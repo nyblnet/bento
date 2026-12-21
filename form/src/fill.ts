@@ -17,7 +17,11 @@
 //      the document, and never from a preview.
 //   6. ON A COLLECTOR NOTHING OF ONE PERSON REACHES THE NEXT. The answers are
 //      dropped from memory the moment they are sealed, and the confirmation
-//      shows no code, no receipt and no file.
+//      shows no code, no receipt and no file. What the link filled in is
+//      taken from the link again for the next person (o.prefill).
+//   7. A RECALLED ANSWER IS TEXT (recall.ts): it reaches a label through
+//      textContent, and is brought up to date as earlier answers change,
+//      without touching the control being typed in (rule 3).
 
 import { t } from './i18n.ts'
 import {
@@ -25,6 +29,7 @@ import {
   type Answer, type Answers, type Item, type MatrixAnswer, type Page,
 } from './model.ts'
 import { cleanAnswers, hasOther, ratingMax, scaleRange, validate, visibleIds } from './logic.ts'
+import { hasRecall, positions, resolveRecall, type RecallWords } from './recall.ts'
 import type { FillOpts, Problem, Submitted, Unmount } from './contract.ts'
 
 const DRAFT_DELAY = 400
@@ -69,6 +74,11 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
   let unwatch: (() => void) | undefined
   let vis = new Set<string>()
   let pageId: string | null = null
+  /** every rendered text that recalls an answer, and where it sits */
+  let recalls: Array<{ el: HTMLElement; tpl: string; at: number | null }> = []
+  const pos = positions(doc)
+  /** the confirmation, resolved at Submit from the answers that were sealed */
+  let confirmText: string | null = null
 
   // the parts of the form that change as answers change
   let titleEl: HTMLElement | null = null
@@ -108,6 +118,52 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     }
   }
 
+  /** What the link fills in (rule 6). A draft wins over it, except for a
+   *  hidden field, which nothing but the link can set. */
+  function applyPrefill(): void {
+    let given: Answers = {}
+    try { given = o.prefill?.() ?? {} } catch { given = {} }
+    for (const page of doc.pages) for (const item of page.items) {
+      if (!Object.hasOwn(given, item.id)) continue
+      const v = readAnswer(given[item.id])
+      if (v === undefined) continue
+      if (item.type === 'hidden' || !Object.hasOwn(answers, item.id)) answers[item.id] = v
+    }
+  }
+
+  // ───────────────────────────────────────────────────────────── recall
+
+  const words = (): RecallWords => ({ yes: t('Yes'), no: t('No'), other: t('Other') })
+
+  /** `tpl` as the respondent reads it at item position `at` (null: after
+   *  every question). Only answers to shown questions are recalled. */
+  function recall(tpl: string, at: number | null, clean?: Answers): string {
+    if (!hasRecall(tpl)) return tpl
+    return resolveRecall(doc, tpl, clean ?? cleanAnswers(doc, answers), at, words(), pos)
+  }
+
+  /** Put `tpl` into `el` as text, and keep it current (rule 7). */
+  function recallInto(el: HTMLElement, tpl: string, at: number | null): void {
+    el.textContent = recall(tpl, at)
+    if (hasRecall(tpl)) recalls.push({ el, tpl, at })
+  }
+
+  function updateRecalls(): void {
+    recalls = recalls.filter((r) => r.el.isConnected)
+    if (!recalls.length) return
+    const clean = cleanAnswers(doc, answers)
+    for (const r of recalls) {
+      const text = recall(r.tpl, r.at, clean)
+      if (r.el.textContent !== text) r.el.textContent = text
+    }
+  }
+
+  const confirmation = (): string => {
+    const tpl = doc.settings?.confirm?.trim()
+    if (!tpl) return t('Your answers are sealed.')
+    return confirmText ?? recall(tpl, null)
+  }
+
   function scheduleDraft(): void {
     if (o.preview) return
     clearTimeout(draftTimer)
@@ -129,7 +185,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
 
   /** The pages there is something to show on, in order. */
   function shownPages(): Page[] {
-    return doc.pages.filter((p) => vis.has(p.id) && p.items.some((i) => vis.has(i.id)))
+    return doc.pages.filter((p) => vis.has(p.id) && p.items.some((i) => vis.has(i.id) && i.type !== 'hidden'))
   }
 
   function refresh(): void {
@@ -145,6 +201,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
       syncPage()
     }
     updateNav()
+    updateRecalls()
   }
 
   /** Forget every rendered question. */
@@ -168,7 +225,8 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     const want: QNode[] = []
     for (const item of page?.items ?? []) {
       let n = nodes.get(item.id)
-      if (vis.has(item.id)) {
+      // a hidden field has nothing to show: its value came with the link
+      if (vis.has(item.id) && item.type !== 'hidden') {
         if (!n) {
           n = buildItem(item)
           nodes.set(item.id, n)
@@ -329,7 +387,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
 
   // ───────────────────────────────────────────────────────────── questions
 
-  const labelOf = (item: Item): string => item.label.trim() || t('Untitled question')
+  const labelOf = (item: Item): string => recall(item.label, pos.get(item.id) ?? null).trim() || t('Untitled question')
 
   function buildItem(item: Item): QNode {
     const base = `${pfx}-${item.id}`
@@ -339,13 +397,15 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     // A text block, or a type this build does not know: its words, no control.
     if (!isQuestion(item)) {
       wrap.classList.add('fm-fill-note')
-      const p = h('p', 'fm-fill-note-text', item.label)
+      const p = h('p', 'fm-fill-note-text')
+      recallInto(p, item.label, pos.get(item.id) ?? null)
       p.dir = 'auto'
       p.id = base
       p.tabIndex = -1
       wrap.append(p)
       if (known(item) && item.help) {
-        const help = h('p', 'fm-fill-help', item.help)
+        const help = h('p', 'fm-fill-help')
+        recallInto(help, item.help, pos.get(item.id) ?? null)
         help.dir = 'auto'
         wrap.append(help)
       }
@@ -357,14 +417,17 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     const heads: HTMLElement[] = []
 
     const caption = (into: HTMLElement): void => {
-      const text = h('span', undefined, labelOf(item))
+      const text = h('span')
+      if (item.label.trim()) recallInto(text, item.label, pos.get(item.id) ?? null)
+      else text.textContent = labelOf(item)
       text.dir = 'auto'
       into.append(text)
       // words, not an asterisk: "required" has to survive a screen reader and a translation
       if (required) into.append(' ', h('span', 'fm-fill-req', t('(required)')))
     }
     if (item.help) {
-      const help = h('p', 'fm-fill-help', item.help)
+      const help = h('p', 'fm-fill-help')
+      recallInto(help, item.help, pos.get(item.id) ?? null)
       help.dir = 'auto'
       help.id = `${base}-help`
       describedBy.push(help.id)
@@ -918,6 +981,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
   function showForm(): void {
     unwatch?.()
     unwatch = undefined
+    recalls = []
     dropNodes()
     badNumber.clear()
     const form = h('form', 'fm-fill-form')
@@ -989,6 +1053,9 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     if (busy) return
     if (!check('all')) return
     const clean = cleanAnswers(doc, answers)
+    // the confirmation may recall an answer: resolved now, from what is sealed
+    const tpl = doc.settings?.confirm?.trim()
+    confirmText = tpl ? recall(tpl, null, clean) : null
     if (o.preview) { showPreviewDone(); return }
     busy = true
     if (submitBtn) submitBtn.disabled = true
@@ -1010,6 +1077,9 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
 
   function startOver(): void {
     for (const k of Object.keys(answers)) delete answers[k]
+    confirmText = null
+    // what the link filled in comes from the link again, never from the last person
+    applyPrefill()
     problems.clear()
     showForm()
     titleEl?.focus()
@@ -1019,7 +1089,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
 
   function showPreviewDone(): void {
     const box = h('div', 'fm-fill-done')
-    const head = h('h1', 'fm-fill-title', doc.settings?.confirm?.trim() || t('Your answers are sealed.'))
+    const head = h('h1', 'fm-fill-title', confirmation())
     head.dir = 'auto'
     head.tabIndex = -1
     const again = h('button', 'fm-btn', t('Start over'))
@@ -1078,7 +1148,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     const update = (): void => {
       const st = c.state()
       box.dataset.phase = st.phase
-      const title = st.phase === 'kept' ? doc.settings?.confirm?.trim() || t('Your answers are sealed.')
+      const title = st.phase === 'kept' ? confirmation()
         : st.phase === 'saving' ? t('Saving…') : t('Not saved yet')
       if (head.textContent !== title) head.textContent = title
       const words = st.phase === 'kept' ? t('They are kept sealed on this device. Nobody using it can read them.')
@@ -1102,7 +1172,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
 
   function showDone(s: Submitted): void {
     const box = h('div', 'fm-fill-done')
-    const head = h('h1', 'fm-fill-title', doc.settings?.confirm?.trim() || t('Your answers are sealed.'))
+    const head = h('h1', 'fm-fill-title', confirmation())
     head.dir = 'auto'
     head.tabIndex = -1
     box.append(head)
@@ -1161,6 +1231,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
   }
 
   restoreDraft()
+  applyPrefill()
   if (o.resume && !o.preview) { if (o.collector) showCollected(o.resume); else showDone(o.resume) }
   else showForm()
 
