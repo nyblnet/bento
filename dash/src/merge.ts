@@ -265,14 +265,71 @@ export function planMerge(sheet: CanvasSheet, box: MergeBox, mode: MergeMode): M
  * not moved: the anchor keeps its value, the rest were emptied when merged —
  * which is Excel's Unmerge exactly.
  */
-export function planUnmerge(sheet: CanvasSheet, box: MergeBox): Patch | null {
+export function planUnmerge(sheet: CanvasSheet, box: MergeBox | readonly MergeBox[]): Patch | null {
   const raw = Array.isArray(sheet.merges) ? sheet.merges as unknown[] : []
+  // Several boxes = a ⌘-click selection: each range unmerges what IT touches,
+  // never what lies between them.
+  const boxes: readonly MergeBox[] = Array.isArray(box) ? box : [box as MergeBox]
   const keep = raw.filter((e) => {
     const m = readMerge(e)
-    return !m || !overlaps(box, m)
+    return !m || !boxes.some((b) => overlaps(b, m))
   })
   if (keep.length === raw.length) return null
   return keep.length
     ? { op: 'setSheetProps', sheet: sheet.id, props: { merges: keep } }
     : { op: 'setSheetProps', sheet: sheet.id, props: {}, drop: ['merges'] }
+}
+
+// --- rows and columns inserted or deleted ------------------------------------
+
+/**
+ * The `merges` list after `count` rows (axis 'row') or columns (axis 'col')
+ * are INSERTED before index `at` (count > 0) or DELETED starting at `at`
+ * (count < 0). Pure; null when nothing changes.
+ *
+ * A merge is stored by ABSOLUTE position, so whatever moves cells when rows
+ * or columns are inserted or deleted (gridshift.ts, in flight as PR #1135)
+ * must move merges with them — or the anchor's value moves to a cell the
+ * merge now covers, where it is hidden and reads as empty. Excel's rules:
+ *
+ *   * Insert before or at the merge's first row/column: it shifts whole.
+ *   * Insert strictly inside it: it GROWS by the inserted count.
+ *   * Insert after its last row/column: untouched.
+ *   * Delete: it loses the deleted rows/columns it spans and shifts by those
+ *     before it; deleted entirely — or down to one cell — it is gone.
+ *
+ * Entries this build cannot read are kept verbatim (READ DEFENSIVELY, WRITE
+ * CONSERVATIVELY, above), and so are the unknown fields of those it moves.
+ */
+export function shiftMerges(
+  raw: unknown, axis: 'row' | 'col', at: number, count: number,
+): unknown[] | null {
+  if (!Array.isArray(raw) || !raw.length || !count) return null
+  const lo = axis === 'row' ? 'r0' : 'c0'
+  const hi = axis === 'row' ? 'r1' : 'c1'
+  let changed = false
+  const out: unknown[] = []
+  for (const e of raw) {
+    const m = readMerge(e)
+    if (!m) { out.push(e); continue }
+    let a = m[lo] as number
+    let b = m[hi] as number
+    if (count > 0) {
+      if (at <= a) { a += count; b += count } else if (at <= b) b += count
+    } else {
+      const d0 = at
+      const d1 = at - count - 1   // inclusive last deleted index
+      const before = Math.max(0, Math.min(d1, a - 1) - d0 + 1)
+      const inside = Math.max(0, Math.min(d1, b) - Math.max(d0, a) + 1)
+      a -= before
+      b -= before + inside
+      if (b < a) { changed = true; continue }   // deleted entirely
+    }
+    if (a === m[lo] && b === m[hi]) { out.push(e); continue }
+    changed = true
+    const moved = { ...(e as Record<string, unknown>), [lo]: a, [hi]: b }
+    // down to one cell merges nothing — drop it, as Excel does
+    if (readMerge(moved)) out.push(moved)
+  }
+  return changed ? out : null
 }
