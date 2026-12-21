@@ -28,7 +28,7 @@
 
 import {
   ADD_ANSWER_TYPES, ADD_KEYS, HAS_OPTIONS, ITEM_TYPES, MAX_ADD, MAX_ENDINGS, MAX_JUMPS, MAX_TEXT_ANSWER, MAX_VARS, OPTION_TYPES, OTHER_ID, OTHER_TYPES,
-  RATING_DEFAULT_MAX, RATING_MAX_MAX, RATING_MIN_MAX, SUBMIT, VAR_TOKEN_RE, isRealDate, isSafeId, otherKey, varOfRef,
+  RATING_DEFAULT_MAX, RATING_MAX_MAX, RATING_MIN_MAX, SUBMIT, VAR_TOKEN_RE, isRealDate, isSafeId, otherKey, recallRefs, varOfRef,
 } from './model.ts'
 import type { Answer, Answers, Cond, Ending, FormDoc, Item, MatrixAnswer, ShowIf, Var } from './model.ts'
 import type { ItemScore, Lint, LintCode, Problem, Score } from './contract.ts'
@@ -135,6 +135,9 @@ export function cleanAnswer(item: Item, v: unknown): Answer | undefined {
     case 'phone':
       // kept even when malformed, so validate can say what is wrong with it
       return typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined
+    case 'hidden':
+      // what the link carried, as text; never more than an answer may hold
+      return typeof v === 'string' && v.trim() !== '' && v.length <= MAX_TEXT_ANSWER ? v : undefined
     case 'yesno':
       return v === 'yes' || v === 'no' ? v : undefined
     case 'consent':
@@ -555,8 +558,9 @@ export function validate(doc: FormDoc, answers: Answers): Problem[] {
   for (const page of doc.pages) {
     for (const item of page.items) {
       // a note takes no answer; neither does a type this build does not know
-      // (fill mode shows its label and no control, so it could never be given one)
-      if (item.type === 'note' || !(ITEM_TYPES as readonly string[]).includes(item.type) || !ids.has(item.id)) continue
+      // (fill mode shows its label and no control, so it could never be given
+      // one). A hidden field has no control either: nobody could fix it.
+      if (item.type === 'note' || item.type === 'hidden' || !(ITEM_TYPES as readonly string[]).includes(item.type) || !ids.has(item.id)) continue
       const v = own(given, item.id)
       const code = isBlank(v)
         ? (item.required ? 'required' : null)
@@ -658,12 +662,31 @@ export function lint(doc: FormDoc): Lint[] {
     }
   }
 
+  // a recall token reads backwards only, like a condition (recall.ts rule 1);
+  // `pos` null is the confirmation message, after every question
+  const recalls = (text: unknown, owner: string | undefined, pos: number | null): void => {
+    for (const id of recallRefs(text)) {
+      const where = at.get(id)
+      if (where === undefined) say('recallMissing', owner)
+      else if (pos !== null && where >= pos) say('recallLater', owner)
+    }
+  }
+  const params = new Set<string>()
+
   let pos = 0
   for (const page of doc.pages) {
     // a page is decided before any of its own questions is read
     conds(page.showIf, page.id, pos)
     for (const item of page.items) {
-      if (item.type !== 'note') {
+      recalls(item.label, item.id, pos)
+      recalls(item.help, item.id, pos)
+      if (item.type === 'hidden') {
+        // a hidden field is named by its param; its label stays empty on purpose
+        // a name that is another item's id would fill that item instead (recall.ts prefillAnswers)
+        if (!isSafeId(item.param)) say('noParam', item.id)
+        else if (params.has(item.param) || (at.has(item.param) && item.param !== item.id)) say('paramTaken', item.id)
+        else params.add(item.param)
+      } else if (item.type !== 'note') {
         if (typeof item.label !== 'string' || !item.label.trim()) say('noLabel', item.id)
         if (HAS_OPTIONS.includes(item.type) && (Array.isArray(item.options) ? item.options.length : 0) < 2) say('fewOptions', item.id)
         if (item.type === 'matrix' && !rowsOf(item).length) say('noRows', item.id)
@@ -675,6 +698,7 @@ export function lint(doc: FormDoc): Lint[] {
   }
   flowLint(doc, at, say)
   calcLint(doc, say)
+  recalls(doc.settings?.confirm, undefined, null)
   return out
 }
 

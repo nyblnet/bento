@@ -98,6 +98,13 @@
 //      a typed name signs and a file is picked, removed and picked again; a
 //      long or CJK typed name is measured inside the pad, and a refused pick
 //      on an optional file question does not stop Submit.
+//  22. answer recall, hidden fields and a prefilled link: a form copy opened
+//      with #src=…&name=… fills them in, the hidden value is sealed and reaches
+//      the owner's CSV; a recalled answer follows typing on its page, shows on
+//      the next, and markup in it stays text; a draft wins over the link;
+//      "Insert answer…" by keyboard at 390px; the "Prefilled link…" dialog;
+//      and on a collector the next person gets the link's values afresh, and
+//      the confirmation waiting for them recalls nothing of the last person.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -2773,6 +2780,168 @@ try {
     const typedOwner = await owner.locator('[data-results] [data-sig] svg text').allTextContents()
     ok(got2.added === 1 && typedOwner.includes('Grace Keyboard') && /photo\.png/.test(summary) && /=HYPERLINK/.test(summary),
       `the owner imports it too; the summary draws the typed name and lists both files (${JSON.stringify({ got2, typedOwner })})`)
+  }
+
+  // ---- 22. answer recall, hidden fields and a prefilled link
+  {
+    const MARKUP = '<img src=x onerror="window.__pwned=1">Ada'
+    const loaded = await owner.evaluate(() => window.bento.loadDoc({
+      format: 'bento/form', version: 1, docId: '00000000-0000-4000-8000-0000000eca11', title: 'Recall',
+      collect: { ...window.bento.doc.collect },
+      settings: { confirm: 'Thank you, {{r-name}}.' },
+      pages: [
+        { id: 'rp1', items: [
+          { id: 'r-name', type: 'text', label: 'Your name', required: true },
+          { id: 'r-src', type: 'hidden', label: '', param: 'src' },
+          { id: 'r-city', type: 'text', label: 'Nice to meet you, {{r-name}}. Your city?' },
+          { id: 'r-size', type: 'choice', label: 'Size', options: [{ id: 's', label: 'Small' }, { id: 'l', label: 'Large' }] },
+        ] },
+        { id: 'rp2', items: [
+          { id: 'r-note', type: 'note', label: 'Hello {{r-name}} from {{r-src}}, you chose {{r-size}}. Later: {{r-last}}.' },
+          { id: 'r-last', type: 'text', label: 'Anything else?' },
+        ] },
+      ],
+    }))
+    ok(loaded === true, 'loadDoc takes a form with a hidden field and recall tokens')
+    const recallFile = join(tmp, 'recall.bento.html')
+    writeFileSync(recallFile, await owner.evaluate(() => window.bento.serializeCopy()))
+    const recallUrl = pathToFileURL(recallFile).href
+
+    const page = await context.newPage()
+    watch(page, 'recall')
+    await page.goto(`${recallUrl}#src=news%26letter&r-name=Grace&r-size=Large&nothing=1`)
+    await page.waitForFunction(() => window.bento?.doc)
+    const q = (id) => page.locator(`[data-item="${id}"]`)
+    const first = await page.evaluate(() => ({
+      name: document.querySelector('[data-item="r-name"] input')?.value,
+      large: document.querySelectorAll('[data-item="r-size"] input:checked').length,
+      hidden: document.querySelectorAll('[data-item="r-src"]').length,
+      city: document.querySelector('[data-item="r-city"] .fm-fill-label')?.textContent,
+      text: document.querySelector('[data-fill]')?.textContent ?? '',
+    }))
+    ok(first.name === 'Grace' && first.large === 1 && first.city === 'Nice to meet you, Grace. Your city?',
+      `a link ending fills a text question, a choice by its label, and the label recalling it (${JSON.stringify(first)})`)
+    ok(first.hidden === 0 && !first.text.includes('news') && !first.text.includes('src'), 'a hidden field puts nothing on the page, not even its name')
+
+    // same page: the recalled words follow every keystroke; the field typed in is never rebuilt
+    const field = q('r-name').locator('input')
+    await field.evaluate((el) => { el.dataset.same = '1' })
+    await field.fill(MARKUP)
+    const live = await page.evaluate(() => ({
+      city: document.querySelector('[data-item="r-city"] .fm-fill-label')?.textContent ?? '',
+      imgs: document.querySelectorAll('[data-fill] img').length,
+      same: document.querySelector('[data-item="r-name"] input')?.dataset.same,
+      pwned: window.__pwned,
+    }))
+    ok(live.city.startsWith(`Nice to meet you, ${MARKUP}.`) && live.imgs === 0 && live.same === '1' && live.pwned === undefined,
+      `markup typed into an answer is recalled as text, live, into the next label, and the field typed in stays the same node (${JSON.stringify(live)})`)
+
+    await page.locator('[data-fill] button', { hasText: /^Next$/ }).click()
+    const note = await q('r-note').textContent()
+    ok(note === `Hello ${MARKUP} from news&letter, you chose Large. Later: ___.`,
+      `on the next page a text block recalls the text answer, the hidden field and the option label; a later question reads as a blank (${note})`)
+    ok(await page.evaluate(() => document.querySelectorAll('[data-fill] img').length === 0 && window.__pwned === undefined), 'and still no markup ran')
+
+    await page.locator('[data-fill] button[type="submit"]').click()
+    await page.waitForSelector('[data-response-code]', { state: 'attached', timeout: 5000 }).catch(() => {})
+    const done = await page.evaluate(() => ({ head: document.querySelector('.fm-fill-done .fm-fill-title')?.textContent, code: document.querySelector('[data-response-code]')?.value ?? '' }))
+    ok(done.head === `Thank you, ${MARKUP}.`, `the confirmation message recalls the answer as text (${done.head})`)
+    await page.close()
+    const got = await owner.evaluate((c) => window.bento.importResponses([c]), done.code)
+    const csv = (await owner.evaluate(() => window.bento.toCSV())).split(/\r?\n/).filter(Boolean)
+    const row = csv.find((l) => l.includes('news&letter')) ?? ''
+    ok(got.added === 1 && /,Your name,src,/.test(csv[0]) && row.includes('news&letter') && row.includes('Large'),
+      `the hidden field's value is sealed with the answers and the owner's CSV has it under its name (${csv[0]} / ${row})`)
+    await owner.locator('[data-tab="results"]').click()
+    const res = await owner.locator('[data-results]').innerText()
+    ok(/Hidden field: src/.test(res) && /news&letter/.test(res) && /Nice to meet you, \[Q1\]\. Your city\?/.test(res),
+      'Results show the hidden field by its name and a recall token as the question it names')
+
+    // a draft the respondent typed wins over the link; a hidden field is the link's alone
+    const again = await context.newPage()
+    watch(again, 'recall draft')
+    await again.goto(recallUrl)
+    await again.waitForFunction(() => window.bento?.doc)
+    await again.locator('[data-item="r-name"] input').fill('Typed By Hand')
+    await again.waitForTimeout(600)
+    await again.goto(`${recallUrl}#r-name=From%20Link&src=second`)
+    await again.reload()
+    await again.waitForFunction(() => window.bento?.doc)
+    ok(await again.locator('[data-item="r-name"] input').inputValue() === 'Typed By Hand', 'a draft already typed wins over the link ending')
+    await again.close()
+
+    // the builder at phone width, by keyboard: "Insert answer…" puts a token at the caret
+    await owner.setViewportSize({ width: 390, height: 844 })
+    await owner.locator('[data-tab="build"]').click()
+    const label = owner.locator('[data-item="r-last"] textarea').first()
+    await label.focus()
+    await owner.keyboard.press('End')
+    await owner.keyboard.type(' ')
+    await owner.keyboard.press('Tab')
+    const trigger = owner.locator('[data-item="r-last"] .fm-recall-btn').first()
+    ok(await trigger.evaluate((b) => b === document.activeElement), 'Tab from the label lands on "Insert answer…"')
+    await owner.keyboard.press('ArrowDown')
+    const offered = await owner.locator('[data-item="r-last"] .bkm-open .bkm-item').allInnerTexts()
+    ok(offered.length === 4 && /^1\. Your name$/.test(offered[0]) && offered.some((x) => /src/.test(x)) && !offered.some((x) => /Hello/.test(x)),
+      `it offers the earlier questions and hidden field, not text blocks (${JSON.stringify(offered)})`)
+    await owner.keyboard.press('Enter')
+    const after = await owner.evaluate(() => {
+      const it = window.bento.doc.pages[1].items.find((i) => i.id === 'r-last')
+      const ta = document.querySelector('[data-item="r-last"] textarea')
+      return { label: it.label, focus: document.activeElement === ta, caret: ta?.selectionStart, hint: document.querySelector('[data-item="r-last"] .fm-recall-hint')?.textContent, wide: document.documentElement.scrollWidth <= window.innerWidth }
+    })
+    ok(after.label === 'Anything else? {{r-name}}' && after.focus && after.caret === after.label.length && after.hint === 'Respondents see: Anything else? [Q1: Your name]' && after.wide,
+      `Enter inserts the token at the caret, focus goes back to the field, and the line under it reads the token at 390px with no sideways scroll (${JSON.stringify(after)})`)
+    const lints = await owner.locator('.fm-build-lint').innerText()
+    ok(/recalls an answer that is not given until later/.test(lints), `the text block recalling a later question is listed to fix (${lints})`)
+
+    // "Prefilled link…": choose values, read the link ending
+    await owner.locator('[data-k="form|prefill"]').click()
+    const dlg = owner.locator('.bkd-card')
+    await dlg.getByLabel('Hidden field: src').fill('mail out')
+    await dlg.getByLabel('Size').selectOption({ label: 'Small' })
+    const frag = await dlg.locator('.fm-prefill-out').inputValue()
+    const outDir = await dlg.locator('.fm-prefill-out').evaluate((e) => {
+      // under a right-to-left page, as an Arabic or Hebrew owner has it
+      const html = document.documentElement
+      const was = html.getAttribute('dir')
+      html.setAttribute('dir', 'rtl')
+      const dir = getComputedStyle(e).direction
+      if (was === null) html.removeAttribute('dir')
+      else html.setAttribute('dir', was)
+      return dir
+    })
+    ok(frag === '#src=mail%20out&r-size=s' && outDir === 'ltr', `the dialog writes the link ending, choices by option id, left to right in any language (${frag}, ${outDir})`)
+    await owner.keyboard.press('Escape')
+    await owner.setViewportSize({ width: 1280, height: 900 })
+
+    // COLLECTOR RULE: the next person gets the link's values afresh, never the last person's edits
+    const colFile = join(tmp, 'recall-collector.bento.html')
+    writeFileSync(colFile, await owner.evaluate(() => window.bento.serializeCollector()))
+    const col = await context.newPage()
+    watch(col, 'recall collector')
+    await col.goto(`${pathToFileURL(colFile).href}#r-name=Guest&src=kiosk`)
+    await col.waitForFunction(() => window.bento?.mode === 'collector')
+    ok(await col.locator('[data-item="r-name"] input').inputValue() === 'Guest', 'a collector opened with a link ending fills it in')
+    await col.locator('[data-item="r-name"] input').fill('Alice First')
+    await col.locator('[data-fill] button', { hasText: /^Next$/ }).click()
+    await col.locator('[data-fill] button[type="submit"]').click()
+    await col.waitForSelector('.fm-fill-done[data-phase="kept"]', { timeout: 5000 })
+    // the screen now waits for the next person: the confirmation recalls nothing of this one
+    const kept = await col.evaluate(() => ({ head: document.querySelector('.fm-fill-done .fm-fill-title')?.textContent, alice: document.body.innerText.includes('Alice') }))
+    ok(kept.head === 'Thank you, ___.' && !kept.alice, `a collector's confirmation recalls no answer for the next person to read (${JSON.stringify(kept)})`)
+    await col.locator('[data-next-person]').click()
+    const next = await col.evaluate(() => ({ name: document.querySelector('[data-item="r-name"] input')?.value, city: document.querySelector('[data-item="r-city"] .fm-fill-label')?.textContent, page: document.documentElement.outerHTML.includes('Alice') }))
+    ok(next.name === 'Guest' && next.city === 'Nice to meet you, Guest. Your city?' && !next.page,
+      `the next person starts from the link again: its value back, nothing recalled from the last person (${JSON.stringify(next)})`)
+    await col.locator('[data-fill] button', { hasText: /^Next$/ }).click()
+    await col.locator('[data-fill] button[type="submit"]').click()
+    await col.waitForSelector('.fm-fill-done[data-phase="kept"]', { timeout: 5000 })
+    const whole = await col.evaluate(() => window.bento.serialize())
+    await col.close()
+    const colGot = await owner.evaluate((t) => window.bento.importResponses([t]), whole)
+    const rs = await owner.evaluate(() => Object.values(window.bento.doc.responses).filter((r) => r.answers['r-src'] === 'kiosk').map((r) => r.answers['r-name']).sort())
+    ok(colGot.added === 2 && JSON.stringify(rs) === '["Alice First","Guest"]', `both people's responses carry the hidden field from the link (${JSON.stringify(rs)})`)
   }
 
   // ---- and through all of it

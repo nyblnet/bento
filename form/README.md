@@ -95,6 +95,14 @@ and endings can test it ("show this ending when the score is more than 7"),
 `{{var:<id>}}` shows it after Submit, and it is a column of its own in the
 results, the CSV and the bento/dash hand-off. No expressions, no code.
 
+A label, a help text, a text block or the confirmation message can **recall**
+an earlier answer with a token `{{<question id>}}` (`src/recall.ts`): the file
+keeps the token, fill mode shows the answer, as text. A **hidden field** shows
+nothing; its value comes from the link the form copy was opened with, as
+`form.html#<name>=<value>&…`. The same ending can **prefill** visible
+questions. The file only reads that ending and never writes it, and a hidden
+field is not a secret: whoever holds the link can read or change it.
+
 The responses leave as CSV or as a typed hand-off to bento/dash
 (`src/dashdoc.ts`): a complete `bento/dash` document with one dataset, a row
 per counted response and a typed column per question. form/ does not import

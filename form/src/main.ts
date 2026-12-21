@@ -24,6 +24,7 @@ import './present.css'
 import './calc.css'
 import './a11y.css'
 import './attach.css'
+import './recall.css'
 import '../../kernel/src/ui/menu.css'
 import '../../kernel/src/ui/dialog.css'
 import { configureApp } from '../../kernel/src/app.ts'
@@ -59,6 +60,7 @@ import { envelopesFromFileText, looksLikeHtml, readCollectorFile, MAX_COLLECTOR_
 import { counted, toCSV } from './results.ts'
 import { toDashDoc } from './dashdoc.ts'
 import { mountFill } from './fill.ts'
+import { prefillAnswers, readFragment } from './recall.ts'
 import { mountBuilder } from './builder.ts'
 import { mountResults } from './resultsview.ts'
 import { passwordGate, passwordFeature } from './password.ts'
@@ -267,6 +269,8 @@ function fillOpts(doc: FormDoc, preview: boolean): FillOpts {
       if (answers) lsSetJson(draftKey, answers)
       else lsDel(draftKey)
     },
+    // read, never written: the link the form was opened with (recall.ts)
+    prefill: (): Answers => prefillAnswers(doc, readFragment(location.hash)),
   }
 }
 

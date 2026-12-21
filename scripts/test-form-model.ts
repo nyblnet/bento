@@ -732,5 +732,42 @@ H('signature and file: additive, and they survive an older build')
   }
 }
 
+H('hidden fields: a new item type, additive')
+{
+  ok(ITEM_TYPES.includes('hidden'), 'hidden is an item type')
+  const fresh = newItem('hidden')
+  ok(fresh.label === '' && isSafeId(fresh.param), 'a new hidden field has an empty label and its name in param')
+  const doc = {
+    format: FORMAT, version: 1, docId: 'doc-h', title: 'H', collect: { v: 1, pub: PUB, priv: PRIV },
+    pages: [{ id: 'p1', items: [
+      { id: 'name', type: 'text', label: 'Name {{src1}}' },
+      { id: 'src1', type: 'hidden', label: '', param: 'src', future: { kept: true } },
+    ] }],
+    settings: { confirm: 'Thanks {{name}}' },
+  }
+  const r = parseDoc(JSON.stringify(doc))
+  ok(r.ok && r.repaired.length === 0, `a document with a hidden field reads with no repair (${r.ok ? J(r.repaired) : r.err})`)
+  if (r.ok) {
+    const again = parseDoc(JSON.stringify(r.doc))
+    const h = again.ok ? again.doc.pages[0].items[1] : null
+    ok(!!h && h.type === 'hidden' && h.param === 'src' && h.label === '' && J(h.future) === '{"kept":true}' &&
+      again.ok && again.doc.pages[0].items[0].label === 'Name {{src1}}' && again.doc.settings?.confirm === 'Thanks {{name}}',
+    'it round-trips: type, param, empty label, unknown fields and raw recall tokens kept')
+    const copy = respondentCopy(r.doc)!
+    const ch = copy.pages[0].items[1]
+    ok(ch.type === 'hidden' && ch.param === 'src' && copy.settings?.confirm === 'Thanks {{name}}' && !J(copy).includes(PRIV),
+      'respondentCopy keeps the hidden field (the copy must fill it) and the tokens, and no private key')
+    const col = collectorCopy(r.doc)!
+    ok(col.pages[0].items[1].param === 'src', 'so does the collector copy')
+    const resp = readResponse(r.doc, { rid: 'rid1', at: 1, rev: 'x', answers: { src1: 'newsletter', name: 'Ada', stranger: 'x' } })
+    ok(!!resp && resp.answers.src1 === 'newsletter' && !('stranger' in resp.answers), 'a response carries the hidden field\'s value, keyed by its id')
+  }
+  // what an OLDER build sees: an unknown type kept as data, shown as a note
+  // with its label. The label is empty, so no field name reaches a respondent.
+  const older = parseDoc(JSON.stringify({ ...doc, pages: [{ id: 'p1', items: [{ id: 'x', type: 'hidden-v9', label: '', param: 'src' }] }] }))
+  ok(older.ok && older.doc.pages[0].items[0].type === 'hidden-v9' && older.doc.pages[0].items[0].param === 'src' && older.repaired.length === 0,
+    'an item type a build does not know keeps its type and fields, unrepaired (the rule an older build applies to hidden)')
+}
+
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)
 process.exit(failures ? 1 : 0)

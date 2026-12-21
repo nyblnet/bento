@@ -465,5 +465,23 @@ H('signature and file columns')
   ok(sum[0].answered === 2 && sum[1].answered === 2 && !sum[0].texts && !sum[1].texts, 'the summary counts the valid ones and carries no stroke or byte as text')
 }
 
+H('hidden fields and recall tokens in the export')
+{
+  const d = {
+    format: FORMAT, version: 1, docId: 'd-h', title: 'H',
+    pages: [{ id: 'p', items: [
+      { id: 'nm', type: 'text', label: 'Name' },
+      { id: 'src1', type: 'hidden', label: '', param: 'src' },
+      { id: 'cty', type: 'text', label: 'City, {{nm}}?' },
+    ] }],
+    responses: { r1: { rid: 'r1', at: 0, rev: 'x', answers: { nm: 'Ada', src1: '=HYPERLINK("x")', cty: 'Rome' } } },
+  } as unknown as FormDoc
+  const lines = toCSV(d).split('\r\n')
+  ok(lines[0] === 'response,submitted,revision,Name,src,"City, {{nm}}?"', `a hidden field's column is headed by its name; a label keeps its raw token (${lines[0]})`)
+  ok(lines[1].includes(`"'=HYPERLINK(""x"")"`), `a hidden value that looks like a formula is defused like any text (${lines[1]})`)
+  const s = summarize(d).find((x) => x.item.id === 'src1')
+  ok(!!s && s.answered === 1 && s.texts?.[0] === '=HYPERLINK("x")', 'the summary lists a hidden field\'s values like short answers')
+}
+
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)
 process.exit(failures ? 1 : 0)

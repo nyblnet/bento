@@ -18844,3 +18844,30 @@ Owner: bento/form. Unreleased. Stacked on the branching entry above.
   optional file question left empty, or holding the earlier good file, still submits. Shown older-build
   behaviour, checked against origin/main's single file: it imports a response with both answers and keeps them
   byte for byte through its own save, counting the question as "0 answered" and leaving its CSV cells blank.
+## 2026-12-21 — bento/form: answer recall, hidden fields and prefill (owner: bento/form)
+
+- **Recall tokens are text in the existing fields.** `{{<item id>}}` (safe-id alphabet) inside an item's `label` or
+  `help`, a text block, or `settings.confirm` is resolved at render time in fill mode to the earlier answer as words.
+  The document stores the raw token; no new field. An older build shows the raw token: readable, never lost. A
+  token naming a later question, itself, a text block or nothing reads as `___` and is linted (`recallLater`,
+  `recallMissing`). Results on screen read a token as `[Q2]`; the CSV and the bento/dash hand-off keep the label as
+  written, so an export never changes with the answers it holds.
+- **A new item type, `hidden`, with its name in a new field `param`; its `label` stays empty.** parseDoc keeps a type
+  it does not know and an older fill mode draws it as a text block showing its `label`, so a name in `label` would
+  be shown to respondents by an older build. With `label: ''` an older build shows an empty block and no control;
+  its validate skips the unknown type and its readResponse keeps the value (questions() includes it). `param` is a
+  safe id, unique among hidden fields (linted `noParam` / `paramTaken`); the column head in the CSV is `param`.
+  respondentCopy() keeps hidden fields: the copy has to fill them. No version bump: additive.
+- **Prefill is the URL fragment, read only.** `#<param or item id>=<value>&…`, bounded (16,000 characters, 100
+  pairs, 2,000 per value), every value through cleanAnswer, a choice by option id or exact label, a multi by a
+  repeated key; consent, ranking and grid are never prefilled. A draft wins over the link for visible questions; a
+  hidden field takes the link's value. The fragment is never written by the file. A hidden field is not secret and
+  not tamper-proof: anyone holding the link can read or change it.
+- **Collector rule.** On "Next person" or "Clear and start over" every answer, recalled text and resolved
+  confirmation is dropped, and the link's values are read again from `location.hash`, never carried from the
+  previous person's edits. A collector's confirmation recalls no answer at all (its tokens read as `___`): that
+  screen stays up for whoever comes next.
+- **Names in a link do not clash.** A hidden field's `param` may not be another hidden field's name nor another
+  item's id (`paramTaken`), since a link names a visible question by its id. A date or time is prefilled only when
+  it is well formed: its box cannot show anything else.
+

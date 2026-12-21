@@ -94,6 +94,7 @@ function draftsOf(item: Item): Draft[] {
     case 'email':
     case 'url':
     case 'phone':
+    case 'hidden':
       return [{ head, type: 'text', cell: (r) => { const a = answerOf(item, r); return typeof a === 'string' ? a : null } }]
     case 'number':
     case 'scale':
