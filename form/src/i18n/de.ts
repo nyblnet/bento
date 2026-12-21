@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "On this computer an email link cannot carry the response. The response file downloads first: attach it to the email before sending.": "Auf diesem Computer kann ein E-Mail-Link die Rückmeldung nicht transportieren. Zuerst wird die Rückmeldedatei heruntergeladen: Hängen Sie sie vor dem Senden an die E-Mail an.",
   "Email my response to {address}": "Meine Rückmeldung per E-Mail an {address} senden",
   "Your email app opens with the sealed code already in the message. Send it as it is; the email carries only sealed text.": "Ihr E-Mail-Programm öffnet sich mit dem versiegelten Code bereits in der Nachricht. Senden Sie sie unverändert; die E-Mail enthält nur versiegelten Text.",
   "This response is too long to fit in an email link. The response file downloads first: attach it to the email before sending.": "Diese Rückmeldung ist zu lang für einen E-Mail-Link. Zuerst wird die Rückmeldedatei heruntergeladen: Hängen Sie sie vor dem Senden an die E-Mail an.",

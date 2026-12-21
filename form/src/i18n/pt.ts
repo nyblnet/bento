@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "On this computer an email link cannot carry the response. The response file downloads first: attach it to the email before sending.": "Neste computador, um link de e-mail não consegue levar a resposta. Primeiro é baixado o arquivo de resposta: anexe-o ao e-mail antes de enviar.",
   "Email my response to {address}": "Enviar minha resposta por e-mail para {address}",
   "Your email app opens with the sealed code already in the message. Send it as it is; the email carries only sealed text.": "Seu aplicativo de e-mail abre com o código lacrado já na mensagem. Envie como está; o e-mail leva apenas texto lacrado.",
   "This response is too long to fit in an email link. The response file downloads first: attach it to the email before sending.": "Esta resposta é longa demais para um link de e-mail. Primeiro o arquivo de resposta é baixado: anexe-o ao e-mail antes de enviar.",

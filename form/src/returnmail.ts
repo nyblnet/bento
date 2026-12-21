@@ -21,7 +21,7 @@
 //      (seal.ts encodeCode); the mail provider can read neither the answers
 //      nor anything the respondent did not see.
 //   4. A URL TOO LONG FOR AN EMAIL APP IS NEVER HANDED TO ONE. Past
-//      MAILTO_MAX the link carries a short note asking for the downloaded
+//      MAILTO_MAX (MAILTO_MAX_WINDOWS on Windows, see mailtoMax) the link carries a short note asking for the downloaded
 //      response file to be attached instead (viaFile), and the caller saves
 //      that file first. A silently truncated code would be a response lost.
 
@@ -43,6 +43,30 @@ export const MAX_RETURN_TO = 254
  * subject and the sentence, and sends anything larger the attach-a-file way.
  */
 export const MAILTO_MAX = 6000
+
+/**
+ * The longest mailto: URL handed to an email app on Windows. Chromium (Chrome,
+ * Edge) does not pass an external-protocol URL longer than 2,048 characters
+ * to Windows at all (platform_util_win.cc, kMaxUrlLength; crbug.com/727909):
+ * the click silently opens nothing. Classic Outlook also cuts long mailto:
+ * bodies. Even the smallest code (about 2,100 characters) is past that, so on
+ * Windows every response goes the attach-the-file way, whose link is short.
+ */
+export const MAILTO_MAX_WINDOWS = 2000
+
+/** What the browser says about the computer it runs on (a Navigator). */
+export interface PlatformHints {
+  platform?: string
+  userAgent?: string
+  userAgentData?: { platform?: string } | null
+}
+
+/** The mailto: limit for the computer `nav` describes: MAILTO_MAX_WINDOWS on
+ *  Windows (any of the three hints saying so), MAILTO_MAX anywhere else. */
+export function mailtoMax(nav: PlatformHints | undefined): number {
+  const said = [nav?.userAgentData?.platform, nav?.platform, nav?.userAgent]
+  return said.some((s) => typeof s === 'string' && /\bWin(?:dows|32|64)\b/.test(s)) ? MAILTO_MAX_WINDOWS : MAILTO_MAX
+}
 
 /** The subject's form title is cut to this many characters. */
 const MAX_SUBJECT_TITLE = 120

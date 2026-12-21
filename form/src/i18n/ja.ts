@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "On this computer an email link cannot carry the response. The response file downloads first: attach it to the email before sending.": "このコンピュータでは、メールのリンクで回答を運べません。先に回答ファイルがダウンロードされます。送信前にメールに添付してください。",
   "Email my response to {address}": "回答を {address} にメールで送る",
   "Your email app opens with the sealed code already in the message. Send it as it is; the email carries only sealed text.": "メールアプリが開き、封印されたコードがすでにメッセージに入っています。そのまま送信してください。メールには封印されたテキストしか含まれません。",
   "This response is too long to fit in an email link. The response file downloads first: attach it to the email before sending.": "この回答はメールのリンクに入りきらない長さです。先に回答ファイルがダウンロードされます。送信前にメールに添付してください。",

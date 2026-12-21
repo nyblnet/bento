@@ -7,7 +7,7 @@
 // the href only; nothing here is parsed as markup.
 
 import { t } from './i18n.ts'
-import { returnAddress, returnMail, subjectTitle } from './returnmail.ts'
+import { MAILTO_MAX, mailtoMax, returnAddress, returnMail, subjectTitle } from './returnmail.ts'
 import type { FormDoc } from './model.ts'
 import './returnmail.css'
 
@@ -34,12 +34,13 @@ export function returnMailAction(doc: FormDoc, code: string, saveFile: () => voi
   const to = returnAddress(doc.settings)
   if (!to || !code) return null
   const title = subjectTitle(doc.title) || t('Untitled form')
+  const max = mailtoMax(typeof navigator === 'undefined' ? undefined : navigator)
   const mail = returnMail(to, code, {
     subject: t('{title} — response', { title }),
     body: t('Here is my sealed response to “{title}”. Only the form’s owner can open it: paste this whole email into the form’s Results.', { title }),
     bodyFile: t('Here is my sealed response to “{title}”, as the attached response file. Only the form’s owner can open it: import the file in the form’s Results.', { title })
       + `\r\n\r\n${t('(Before sending: attach the response file that was just downloaded.)')}\r\n`,
-  })
+  }, max)
   if (!mail) return null
   const link = h('a', 'fm-btn fm-primary fm-fill-mail', t('Email my response to {address}', { address: to }))
   link.href = mail.href
@@ -47,7 +48,9 @@ export function returnMailAction(doc: FormDoc, code: string, saveFile: () => voi
   link.rel = 'noreferrer'
   if (mail.viaFile) link.addEventListener('click', () => saveFile())
   const note = h('p', 'fm-fill-mailnote', mail.viaFile
-    ? t('This response is too long to fit in an email link. The response file downloads first: attach it to the email before sending.')
+    ? max < MAILTO_MAX
+      ? t('On this computer an email link cannot carry the response. The response file downloads first: attach it to the email before sending.')
+      : t('This response is too long to fit in an email link. The response file downloads first: attach it to the email before sending.')
     : t('Your email app opens with the sealed code already in the message. Send it as it is; the email carries only sealed text.'))
   return { link, note }
 }

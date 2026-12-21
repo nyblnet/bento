@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "On this computer an email link cannot carry the response. The response file downloads first: attach it to the email before sending.": "在這台電腦上，郵件連結無法攜帶回覆。會先下載回覆檔案：傳送前請將其附加到郵件中。",
   "Email my response to {address}": "透過電子郵件將我的回覆寄到 {address}",
   "Your email app opens with the sealed code already in the message. Send it as it is; the email carries only sealed text.": "您的郵件應用程式會開啟，密封代碼已在郵件中。請原樣寄出；郵件只包含密封文字。",
   "This response is too long to fit in an email link. The response file downloads first: attach it to the email before sending.": "此回覆太長，無法放入郵件連結。會先下載回覆檔案：請在寄出前將其附加到郵件中。",

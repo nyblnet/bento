@@ -23,7 +23,7 @@
 import { MAX_RESPONSE_BYTES } from '../form/src/model.ts'
 import { CODE_PREFIX, type Envelope, type SealedPayload } from '../form/src/contract.ts'
 import { mintCollectKey, seal, open, encodeCode, encodeFile, readEnvelopes, fingerprint } from '../form/src/seal.ts'
-import { MAILTO_MAX, isReturnAddress, returnAddress, returnMail, subjectTitle } from '../form/src/returnmail.ts'
+import { MAILTO_MAX, MAILTO_MAX_WINDOWS, isReturnAddress, mailtoMax, returnAddress, returnMail, subjectTitle } from '../form/src/returnmail.ts'
 
 let checks = 0, failures = 0
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
@@ -343,6 +343,24 @@ H('returnmail: the mailto link')
   const edge = returnMail('first.last+forms@example.org', code, words, m.href.length)!
   const over = returnMail('first.last+forms@example.org', code, words, m.href.length - 1)!
   ok(edge.viaFile === false && over.viaFile === true, 'the limit is inclusive: at it, the code; one past it, the file')
+  // Windows: Chromium hands no external-protocol URL over 2,048 characters to the system
+  const win = [
+    { platform: 'Win32' },
+    { userAgentData: { platform: 'Windows' } },
+    { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0' },
+  ]
+  const notWin = [
+    undefined, {},
+    { platform: 'MacIntel', userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15' },
+    { platform: 'iPhone', userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) Darwin/23.5' },
+    { platform: 'Linux armv8l', userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36' },
+    { platform: 'Linux x86_64', userAgentData: { platform: 'Linux' } },
+  ]
+  ok(win.every((n) => mailtoMax(n) === MAILTO_MAX_WINDOWS) && notWin.every((n) => mailtoMax(n) === MAILTO_MAX) && MAILTO_MAX_WINDOWS <= 2048,
+    `the limit is ${MAILTO_MAX_WINDOWS} on Windows (platform, client hints or user agent) and ${MAILTO_MAX} elsewhere ("Darwin" is not Windows)`)
+  const onWin = returnMail('first.last+forms@example.org', code, words, mailtoMax({ platform: 'Win32' }))!
+  ok(code.length > MAILTO_MAX_WINDOWS && onWin.viaFile === true && onWin.href.length <= MAILTO_MAX_WINDOWS && !onWin.href.includes(CODE_PREFIX.slice(0, 10)),
+    `on Windows even the smallest code (${code.length} characters) goes the file way, with a link of ${onWin.href.length}`)
   ok(subjectTitle('A\r\nB\u2028C') === 'A B C' && Array.from(subjectTitle('😀'.repeat(200))).length === 120, 'the subject title is one line, cut by characters, never a broken pair')
 }
 

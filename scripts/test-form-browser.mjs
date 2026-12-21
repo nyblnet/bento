@@ -51,7 +51,8 @@
 //      answered by keyboard on a 390 px phone offers a mailto: link first,
 //      whose body holds the code, and the whole email pasted into Results
 //      (headers, quoted-printable soft breaks) brings the response in; a code
-//      too long for a link downloads the file first; an address with "?bcc="
+//      too long for a link, or any code on Windows (Chromium opens no mailto:
+//      past 2,048 characters there), downloads the file first; an address with "?bcc="
 //      set via Replace from JSON is not offered; a collector never offers it.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
@@ -1261,8 +1262,8 @@ try {
     contexts.push(phone)
     phone.setDefaultTimeout(5000)
     /** Fill the copy by keyboard; `note` goes in the paragraph on page 2. */
-    const fillByKeys = async (file, name, note) => {
-      const page = await phone.newPage()
+    const fillByKeys = async (file, name, note, ctx = phone) => {
+      const page = await ctx.newPage()
       watch(page, name)
       // the link is followed by an email app, not by this rig
       await page.addInitScript(() => document.addEventListener('click', (e) => {
@@ -1351,6 +1352,26 @@ try {
     ok(!!download && /\.bento-response$/.test(download.suggestedFilename()) && fileCode.includes('"bento-form-response"') && await p2.evaluate(() => window.__mailto) === 1,
       `following it downloads the response file first (${download?.suggestedFilename()}), then hands over the link`)
     await p2.close()
+
+    // Windows: Chromium opens no mailto: past 2,048 characters, so the file goes first there
+    const win = await browser.newContext({ viewport: { width: 1024, height: 768 }, acceptDownloads: true,
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' })
+    win.on('request', (r) => requests.push(r.url()))
+    await win.route(/^https?:/, (r) => r.abort())
+    contexts.push(win)
+    win.setDefaultTimeout(5000)
+    const pw = await fillByKeys(rmCopy, 'returnmail windows', '', win)
+    const onWin = await pw.evaluate(() => {
+      const a = document.querySelector('[data-return-mail]')
+      return { mode: a?.dataset.returnMail, len: a?.getAttribute('href')?.length ?? 0, code: document.querySelector('[data-response-code]')?.value.length ?? 0, note: document.querySelector('.fm-fill-mailnote')?.textContent ?? '' }
+    })
+    const wdl = pw.waitForEvent('download', { timeout: 5000 }).catch(() => null)
+    await pw.locator('[data-return-mail]').focus()
+    await pw.keyboard.press('Enter')
+    const wfile = await wdl
+    ok(onWin.mode === 'file' && onWin.code < 6000 && onWin.len <= 2000 && /On this computer/.test(onWin.note) && !!wfile && await pw.evaluate(() => window.__mailto) === 1,
+      `on Windows a short code (${onWin.code} characters) still goes the file way: a ${onWin.len}-character link, the file downloaded first (${wfile?.suggestedFilename()})`)
+    await pw.close()
 
     // an address with injection characters, set via Replace from JSON: not offered
     const evil = 'owner@example.org?bcc=evil@example.com'

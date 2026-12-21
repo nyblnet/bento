@@ -20,7 +20,9 @@ bento/form has not been released yet.
   with "Email my response to <address>": a mailto: link whose body is a short
   sentence and the sealed response code, so the email provider carries only
   ciphertext. A response too long for an email link (over 6,000 characters)
-  downloads the response file first and the email asks for it to be attached.
+  downloads the response file first and the email asks for it to be attached;
+  on Windows, where Chrome and Edge open no email link that long, every
+  response goes that way.
   The address is checked again when the form is shown, and one carrying
   `? & # %`, a line break or anything outside a plain address is not offered.
   The owner's preview shows the action switched off; a collector never offers

@@ -18691,8 +18691,12 @@ and its mutant rig.
 - **Link length.** `MAILTO_MAX = 6000` characters. The ~2,000 of old Windows hand-offs cannot hold even the
   smallest sealed code (about 2,200 characters), so that limit would never offer the code at all; 6,000 carries
   the 1 KiB and 2 KiB buckets. Past it, the link body asks for the downloaded `.bento-response` file, which is
-  saved first. Residual risk: an email client that truncates long mailto: URLs silently (classic Outlook on
-  Windows is reported to) delivers a code that will not open; the respondent still has Save and Copy.
+  saved first. On Windows the limit is `MAILTO_MAX_WINDOWS = 2000`: Chromium (Chrome, Edge) hands no
+  external-protocol URL over 2,048 characters to Windows at all (the click silently opens nothing) and classic
+  Outlook cuts long bodies, so there every response goes the attach-the-file way. Windows is recognised from
+  `navigator.platform`, `userAgentData.platform` or the user agent (`returnmail.ts` `mailtoMax`). Residual risk:
+  another email app that truncates long mailto: URLs silently delivers a code that will not open; the
+  respondent still has Save and Copy.
 - **Import tolerance.** `seal.ts` `readEnvelopes` now reads a code broken by quoted-printable soft breaks
   (`=` CRLF), `>` quote prefixes, format=flowed spaces and plain hard wraps. It tries at most six joinings per
   code, longest first, each still strictly decoded and shape-checked; the v1 construction is unchanged.
