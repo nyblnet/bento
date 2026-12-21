@@ -53,8 +53,6 @@
 
 /* Page furniture: the rules, ticks, page numbers and margin notes. */
 :root.t-reading .t-scroll #deco { display: none; }
-/* Page numbers in the outline would be the column's, not the document's. */
-:root.t-reading .t-outline .pg { visibility: hidden; }
 /* Footnote markers become tap targets: a 44px hit area without moving a line. */
 :root.t-reading .t-scroll #paper sup.t-note { position: relative; cursor: pointer; }
 :root.t-reading .t-scroll #paper sup.t-note::after {

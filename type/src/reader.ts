@@ -16,17 +16,16 @@
 // theme, remembered in this browser only.
 //
 // THE ONE THING THAT MUST NOT LEAK: page geometry. Pagination measures the
-// live flow, so a pass taken while the column is narrow computes narrow
-// pages. That is harmless on screen (page furniture is hidden here) and fatal
-// in print, where the breaks are a promise ("page 7, clause 4.2"). So every
-// path that turns measured pages into output — the Print button, ⌘P and the
-// scripting surface's print/printHtml/paginate/pages — runs with the page box
-// restored, and Reading view is put back afterwards. Saving never paginates
-// the live flow (preview.ts lays out its own detached page), so a save from
-// Reading view writes exactly what a save from Page view writes.
+// live flow, and the page boxes, field page numbers, contents, print and the
+// preview a save writes all read that measurement. A pass over the narrow
+// column would be a different pagination nobody downstream could tell from
+// the real one. So the column is NEVER measured: each pass puts the page box
+// back for itself (see "every pass measures PAGES" below), and the column
+// returns before the next paint.
 
-import { registerKey, registerMenuItem, registerPaginated, registerReady, type FeatureContext } from './features.ts';
+import { registerKey, registerMenuItem, registerReady, type FeatureContext } from './features.ts';
 import { copyIsReceiveOnly } from './model.ts';
+import { setBeforeMeasure } from './paginate.ts';
 import { t } from './i18n.ts';
 import './reader.css';
 
@@ -95,62 +94,67 @@ export function setReading(on: boolean, opts: { remember?: boolean } = {}): void
   paintNotes();
   closeNote();
   keepInView(anchor);
-  pendingAnchor = anchor;
+  pendingAnchor = on ? anchor : null;
   if (on) relayout();
   else ctxRef?.refresh();
 }
 
-// ───────────────────────────────────────────── page geometry for output
+// ───────────────────────────────────────────── every pass measures PAGES
 
-/**
- * Run `fn` with the page box in place. The class comes off synchronously, so
- * the very next layout read (paginate's) sees real pages; it goes back on
- * afterwards, followed by a relayout so the screen catches up.
- */
-export function withPageGeometry<T>(fn: () => T): T {
-  if (!reading) return fn();
-  const root = document.documentElement;
-  root.classList.remove('t-reading');
-  try { return fn(); }
-  finally {
-    root.classList.add('t-reading');
-    relayout();
-  }
-}
+// A pagination pass measures the live flow, and a lot reads that measurement:
+// the page boxes, the field page numbers ({{page}}, {{pages}}) fieldwire.ts
+// measures a microtask after the pass, the contents' page numbers, print, and
+// the preview every save writes. A pass over the narrow column would be a
+// different pagination that none of them can tell from the real one — the
+// saved file and the print would say "5 pages" for a 4-page document.
+//
+// So the column is never measured. As each pass begins (paginate.ts
+// setBeforeMeasure) the page box goes back on, synchronously, and stays on
+// through the pass, its hooks and their microtasks; the column returns in the
+// next animation frame, which runs after all of them and before anything is
+// painted. Nobody sees the page box, and nothing ever measures the column.
+// Print, ⌘P with any modifier, bento.printHtml/paginate/pages and save need no
+// guard of their own: they all go through a pass, or read what the last one
+// published.
 
-/** Print from the bar or ⌘P: lift Reading view for the duration of the event
- *  (main.ts's own handler repaginates and prints in that same turn). */
-function guardPrintEvents(): void {
-  const lift = () => {
+let lifted = false;
+
+function liftForPass(host: HTMLElement): void {
+  if (!reading || lifted || host !== paperEl()) return;
+  const sc = scroller();
+  const anchor = anchorBlock();
+  const offset = anchor && sc ? anchor.getBoundingClientRect().top - sc.getBoundingClientRect().top : 0;
+  lifted = true;
+  document.documentElement.classList.remove('t-reading');
+  requestAnimationFrame(() => {
+    lifted = false;
     if (!reading) return;
-    document.documentElement.classList.remove('t-reading');
-    setTimeout(() => { if (reading) { document.documentElement.classList.add('t-reading'); relayout(); } }, 0);
-  };
-  addEventListener('keydown', e => {
-    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'p' && !e.shiftKey) lift();
-  }, true);
-  document.getElementById('print')?.addEventListener('click', lift, true);
+    document.documentElement.classList.add('t-reading');
+    // the page box was in place for a moment: put the reader back exactly where
+    // they were, whatever the browser's scroll anchoring did meanwhile
+    if (anchor && sc && anchor.isConnected) {
+      sc.scrollTop += anchor.getBoundingClientRect().top - sc.getBoundingClientRect().top - offset;
+    }
+    reapplyOptical();
+    paintNotes();
+    if (pendingAnchor) { keepInView(pendingAnchor); pendingAnchor = null; }
+  });
 }
 
-type BentoApi = Record<string, unknown>;
-function guardScriptingSurface(): void {
-  const api = (window as unknown as { bento?: BentoApi }).bento;
-  if (!api) return;
-  for (const name of ['print', 'printHtml', 'paginate'] as const) {
-    const f = api[name];
-    if (typeof f === 'function') api[name] = (...a: unknown[]) => withPageGeometry(() => (f as (...x: unknown[]) => unknown)(...a));
-  }
-  const d = Object.getOwnPropertyDescriptor(api, 'pages');
-  if (d?.get) {
-    const get = d.get;
-    const paginate = api.paginate as (() => unknown) | undefined;
-    Object.defineProperty(api, 'pages', {
-      configurable: true, enumerable: true,
-      // in Reading view the last pass measured the column, so measure pages
-      get: () => (reading && paginate ? (paginate(), get.call(api)) : get.call(api)),
-    });
-  }
+/** Hanging punctuation (micro.ts) is placed per LINE, and the pass placed it on
+ *  the page's lines. Place it again on the column's, through the handle
+ *  micro.ts publishes, keeping the caret as micro.ts's own hook does. */
+function reapplyOptical(): void {
+  const micro = (globalThis as unknown as { bentoMicro?: { apply(h: HTMLElement, on?: boolean): unknown } }).bentoMicro;
+  const paper = paperEl();
+  if (!micro || !paper || !ctxRef) return;
+  const focused = paper.contains(document.activeElement) || paper === document.activeElement;
+  const caret = focused ? ctxRef.editor.caret() : null;
+  micro.apply(paper, ctxRef.store.doc.optical !== false);
+  if (caret) ctxRef.editor.setCaret(caret);
 }
+
+setBeforeMeasure(liftForPass);
 
 // ───────────────────────────────────────────── the banner (phones)
 
@@ -284,16 +288,8 @@ registerMenuItem({
 // avoided: on a Mac ⌥ changes e.key, and Ctrl+Alt is AltGr on Windows.
 registerKey({ key: 'f', mod: true, shift: true, run: () => setReading(!reading) });
 
-registerPaginated(() => {
-  if (!reading) return;
-  paintNotes();
-  if (pendingAnchor) { keepInView(pendingAnchor); pendingAnchor = null; }
-});
-
 registerReady(ctx => {
   ctxRef = ctx;
-  guardPrintEvents();
-  guardScriptingSurface();
   wireNotes();
   ctx.store.on(() => { if (reading) { paintNotes(); paintBannerText(); } });
   addEventListener('resize', () => paintBanner());

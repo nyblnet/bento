@@ -19,8 +19,9 @@
 //      document must be byte-identical after a round trip through the view,
 //      and nothing about the view may enter the file.
 //
-// Mutations (run, judged by exit code): drop the print guard (withPageGeometry
-// in guardScriptingSurface) → the printHtml/pages rows go red; drop
+// Mutations (run, judged by exit code): drop `setBeforeMeasure(liftForPass)`
+// in reader.ts → the printHtml, pages, field, contents, saved-preview and
+// ⌘P rows go red; drop
 // `#deco { display: none }` → the furniture row goes red; remove the
 // receive-only auto-enter → the view-only row goes red; remove the notes list
 // → the notes rows go red.
@@ -46,7 +47,7 @@ const esc = (s) => s.replace(/</g, '\\u003c')
 // The document minus what a live session stamps on its own (collab.sync after
 // any edit, `modified`): the rows below are about the CONTENT.
 const content = (ser) => { const d = JSON.parse(ser); delete d.collab; delete d.modified; return JSON.stringify(d) }
-const isReading = (p) => p.evaluate(() => document.documentElement.classList.contains('t-reading'))
+const isReading = async (p) => (await frame(p), p.evaluate(() => document.documentElement.classList.contains('t-reading')))
 const settle = (p) => p.waitForTimeout(450)   // main.ts paginates 180 ms after a change
 const boot = async (p, url = SHELL) => {
   await p.route(/^(https?|wss?):/, (r) => r.abort())
@@ -55,26 +56,56 @@ const boot = async (p, url = SHELL) => {
   await p.waitForFunction(() => document.visibilityState === 'visible')
   await settle(p)
 }
-// a long document, so there is more than one page to keep honest
+// A long document, so there is more than one page to keep honest, carrying
+// everything whose TEXT comes from pagination: a {{page}} and {{pages}} field
+// (fieldwire.ts measures them a microtask after each pass), a table of
+// contents, and a cross-reference that names a page.
 const longer = (p) => p.evaluate(() => {
   const d = JSON.parse(window.bento.serialize())
   const base = d.body.filter((b) => b.kind === 'para')
   for (let i = 0; i < 6; i++) for (const b of base) d.body.push({ ...b, id: `${b.id}-x${i}`, notes: undefined })
+  const line = 'Page  of  — see the fee schedule on page '
+  d.body.splice(1, 0,
+    { id: 'rd-toc', kind: 'toc', text: '' },
+    { id: 'rd-fields', kind: 'para', text: line,
+      fields: [{ at: 5, name: 'page' }, { at: 9, name: 'pages' }],
+      refs: [{ to: 'rd-cap', at: line.length, style: 'page' }] })
+  d.body.push({ id: 'rd-cap', kind: 'caption', text: 'Fee schedule', caption: { kind: 'table' } })
   window.bento.loadDoc(JSON.stringify(d))
 })
+// Save through the download path and keep the static preview the file carries
+// (preview.ts fills its fields from the live pagination).
+const textOf = (html) => html.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, '')
+const savedPreview = async (p) => {
+  const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 15000 }), p.evaluate(() => window.bento.save())])
+  const h = readFileSync(await dl.path(), 'utf8')
+  const at = h.indexOf('data-bento-preview'), end = h.indexOf('<script data-bento-preview')
+  return at > 0 && end > at ? h.slice(h.lastIndexOf('<', at), end) : ''
+}
+// The class comes back in the frame after a pass; wait for one before asking.
+const frame = (p) => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 try {
   // ─────────────────────────────────────────────── a phone
   {
-    const ctx = await browser.newContext({ ...devices['iPhone 13'] })
+    const ctx = await browser.newContext({ ...devices['iPhone 13'], acceptDownloads: true })
     const p = await ctx.newPage()
+    await p.addInitScript(() => { delete window.showSaveFilePicker; delete window.showOpenFilePicker })
     const errors = []
     p.on('pageerror', (e) => errors.push(e.message))
     await boot(p)
     await p.evaluate(() => { try { localStorage.removeItem('bento-type-reading') } catch {} })
     await longer(p); await settle(p)
+    const fieldText = () => p.evaluate(() => ({
+      line: document.querySelector('#paper [data-id="rd-fields"]').textContent,
+      toc: document.querySelector('#paper [data-id="rd-toc"]').textContent,
+    }))
     const before = await p.evaluate(() => ({ pages: window.bento.pages.length, ser: window.bento.serialize(), html: window.bento.printHtml() }))
+    const beforeText = await fieldText()
+    const beforePreview = await savedPreview(p)
+    ok(new RegExp(`of ${before.pages}\\b`).test(beforeText.line), `the {{pages}} field reads the page count in Page view ("${beforeText.line}")`)
+    ok(beforePreview.length > 0 && textOf(beforePreview).includes(`of ${before.pages}`), 'a save in Page view writes a preview carrying that count')
     ok(before.pages >= 2, `the long document has several pages in Page view (${before.pages})`)
     const sliver = await p.evaluate(() => document.querySelector('.t-scroll').scrollWidth > document.querySelector('.t-scroll').clientWidth)
     ok(sliver, 'Page view on a phone overflows sideways — the problem Reading view exists for')
@@ -104,11 +135,30 @@ try {
 
     // output keeps the REAL pages. On a phone the column is far narrower than
     // the page's text width, so a pass over the column would break differently.
-    const out = await p.evaluate(() => ({ html: window.bento.printHtml(), pages: window.bento.pages.length, reading: document.documentElement.classList.contains('t-reading') }))
+    const out = await p.evaluate(() => ({ html: window.bento.printHtml(), pages: window.bento.pages.length }))
     ok(out.html === before.html, 'printHtml() from Reading view is the Page view print, byte for byte')
     ok(out.pages === before.pages, `bento.pages counts real pages in Reading view (${out.pages} = ${before.pages})`)
-    ok(out.reading, 'and the view is still Reading view afterwards')
+    ok(await isReading(p), 'and the view is still Reading view afterwards')
     await settle(p)
+    // what a pass publishes for others: field page numbers, the contents, a
+    // page cross-reference — on screen, in the saved file and in print
+    await p.waitForTimeout(300)
+    const readText = await fieldText()
+    ok(readText.line === beforeText.line, `fields and the page cross-reference show the real pages in Reading view ("${readText.line}")`)
+    ok(readText.toc === beforeText.toc, 'the contents show the real page numbers in Reading view')
+    const readPreview = await savedPreview(p)
+    ok(readPreview === beforePreview, 'a save from Reading view writes the same preview, byte for byte')
+    ok(await p.evaluate(() => window.bento.printHtml()) === before.html, 'and printHtml() after the save is still the Page view print')
+    // ⌘P with any modifier prints (main.ts); every one of them sees real pages
+    for (const combo of ['Control+p', 'Control+Shift+p', 'Control+Alt+p']) {
+      const n = await p.evaluate(() => document.querySelectorAll('iframe').length)
+      await p.keyboard.press(combo)
+      await p.waitForTimeout(250)
+      const got = await p.evaluate((n) => { const f = [...document.querySelectorAll('iframe')].slice(n).pop(); try { return f ? f.contentDocument.querySelectorAll('.t-body').length : -1 } catch { return -2 } }, n)
+      ok(got === before.pages, `${combo} from Reading view prints the real pages (${got} = ${before.pages})`)
+      await p.evaluate(() => { window.focus(); document.querySelector('#paper').focus() })
+    }
+    ok(await isReading(p), 'printing leaves Reading view on')
 
     // the banner, with a real way back
     const ban = await p.evaluate(() => {
@@ -150,6 +200,18 @@ try {
     await settle(p)
     const typed = await p.evaluate((id) => window.bento.doc.body.find((b) => b.id === id).text, id)
     ok(typed.includes('Z'), 'typing in Reading view edits the document')
+    // each pass puts the page box back to measure it; the reader must not see
+    // that: the column is back by the next frame and nothing has moved
+    const steady = await p.evaluate(async (id) => {
+      const sc = document.querySelector('.t-scroll'), el = document.querySelector(`#paper [data-id="${id}"]`)
+      const y0 = el.getBoundingClientRect().top
+      const seen = []
+      const tick = () => new Promise((r) => requestAnimationFrame(() => { seen.push(document.documentElement.classList.contains('t-reading')); r() }))
+      window.bento.paginate()               // a pass, as typing schedules one
+      for (let i = 0; i < 3; i++) await tick()
+      return { moved: Math.abs(el.getBoundingClientRect().top - y0), seen, top: sc.scrollTop }
+    }, id)
+    ok(steady.seen.every(Boolean) && steady.moved < 1, `a pass leaves the column in place at every frame (moved ${steady.moved.toFixed(1)}px; frames ${steady.seen.join(',')})`)
     await p.keyboard.press('Control+z')
     await settle(p)
     const undone = await p.evaluate(() => window.bento.serialize())
@@ -216,7 +278,8 @@ try {
     ok(!m.banner, 'no banner on a wide screen (the menu and ⌘⇧F are there)')
 
     // output keeps the real pages
-    const viaApi = await p.evaluate(() => ({ html: window.bento.printHtml(), pages: window.bento.pages.length, reading: document.documentElement.classList.contains('t-reading') }))
+    const viaApi = await p.evaluate(() => ({ html: window.bento.printHtml(), pages: window.bento.pages.length }))
+    viaApi.reading = await isReading(p)
     ok(viaApi.html === page.html, 'on a wide screen too, printHtml() is the Page view print')
     ok(viaApi.pages === page.pages, `and bento.pages the real pages (${viaApi.pages} = ${page.pages})`)
     ok(viaApi.reading, 'and Reading view stays on')
@@ -229,8 +292,9 @@ try {
       await new Promise((r) => setTimeout(r, 300))
       const f = [...document.querySelectorAll('iframe')].find((x) => !before.has(x)) || [...document.querySelectorAll('iframe')].pop()
       try { seen = f?.contentDocument?.querySelectorAll('.t-body').length ?? null } catch { seen = null }
-      return { seen, reading: document.documentElement.classList.contains('t-reading') }
+      return { seen }
     })
+    printed.reading = await isReading(p)
     ok(printed.reading, 'the Print button leaves Reading view in place')
     ok(printed.seen === page.pages, `the Print button prints the real pages (${printed.seen} = ${page.pages})`)
 
@@ -239,7 +303,8 @@ try {
     await p.evaluate(() => { window.focus(); document.querySelector('#paper').focus() })
     await p.keyboard.press('Control+Shift+F')
     await settle(p)
-    const off = await p.evaluate(() => ({ ser: window.bento.serialize(), reading: document.documentElement.classList.contains('t-reading') }))
+    const off = await p.evaluate(() => ({ ser: window.bento.serialize() }))
+    off.reading = await isReading(p)
     ok(!off.reading && off.ser === page.ser, 'switching the view on and off changes not one byte of the document')
     await p.keyboard.press('Control+Shift+F')
     await settle(p)
