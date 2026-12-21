@@ -93,6 +93,14 @@ const northTruth = (p) => p.evaluate(() => {
 const fmt = (n) => n.toLocaleString('en-GB')
 
 const page = await open()
+// A build without the panel has nothing for the rows below to drive, and each
+// would wait out its own timeout — say so once and stop.
+if (!(await page.$('[data-act="sql"]'))) {
+  ok(false, 'Data ▸ SQL query… exists in this build')
+  await browser.close()
+  console.log(`\ndash sql panel: ${checks - failures}/${checks} checks passed`)
+  process.exit(1)
+}
 
 await section('open', async () => {
   await openPanel(page)
