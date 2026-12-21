@@ -31,7 +31,8 @@ import {
   fillCells, type Box, type FillCell, type FillMode, type Range,
 } from './select.ts'
 import { buildOrder, type ColumnFilter } from './filter.ts'
-import { evaluateRules, condCellCss, dataBarHtml, type CellStyle } from './condfmt.ts'
+import { evaluateRules, condCellCss, dataBarHtml, cfIconSlot, cfIconOnly, type CellStyle } from './condfmt.ts'
+import { hydrateCfIcons } from './cficons.ts'
 import { colToLetters, formatRef, parseRef } from './a1.ts'
 import { acceptsRef, refText, type Pos } from './pointref.ts'
 import { t } from './i18n.ts'
@@ -1539,7 +1540,8 @@ export class Grid {
           // format's background survives untouched.
           st += appearanceCss(over)
           const bar = dataBarHtml(cf)
-          const shown = isErr(v) ? String(v) : formatValue(v, c)
+          // an icon set's "Show Icon Only" hides the value, never an error
+          const shown = isErr(v) ? String(v) : cfIconOnly(cf) ? '' : formatValue(v, c)
           const fz = this.freeze(ci)
           // Find's marks. Every match is tinted, the current one is filled: a
           // find that highlights only where it jumped tells you nothing about
@@ -1571,12 +1573,13 @@ export class Grid {
             // Tab presses to get past the grid, and Tab already means "next
             // cell" inside it (select.ts owns that key).
             `tabindex="${isCursor ? 0 : -1}" ` +
-            `data-col="${esc(c.id)}" data-ci="${ci}" style="${fz.st}${st}">${bar}<span class="dg-v">${esc(shown)}</span>${dvArrow}</div>`
+            `data-col="${esc(c.id)}" data-ci="${ci}" style="${fz.st}${st}">${bar}${cfIconSlot(cf)}<span class="dg-v">${esc(shown)}</span>${dvArrow}</div>`
         }).join('') + '</div>')
     }
     this.paintEmptyGrid(gridN * ROW_H)
     this.head.innerHTML = this.header()
     this.table.innerHTML = body.join('') + this.outline() + this.antsHtml((b) => this.datasetRect(b))
+    hydrateCfIcons(this.table)
     // `totalsRow()` returns '' when the sheet declares no totals, but the
     // element keeps its 2px top rule and its 20px of height — so a sheet with
     // no totals drew a heavy line across the grid under nothing at all. Hide

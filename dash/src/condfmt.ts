@@ -55,6 +55,7 @@
 
 import { evaluate, isErr, type Cell, type EvalCtx, type Vec } from './formula.ts'
 import { safeColor } from './color.ts'
+import { localWallClock, readTemporal, writeTemporal } from './datetime.ts'
 
 // --- styles ------------------------------------------------------------------
 
@@ -69,6 +70,21 @@ export interface CellStyle {
   bold?: boolean
   italic?: boolean
   bar?: BarStyle
+  /** an icon-set rule's verdict for this cell (iconSet) */
+  icon?: IconStyle
+}
+
+/**
+ * Which icon of which BUILT-IN set. `set` is always a key of ICON_SETS by the
+ * time it is here — the renderer looks it up again anyway, because a style is
+ * reachable from a file and a name that is not ours must draw nothing.
+ */
+export interface IconStyle {
+  set: IconSetName
+  /** 0 = the icon for the lowest values (Excel's own ordering) */
+  i: number
+  /** Excel's "Show Icon Only": the value is not drawn */
+  only?: boolean
 }
 
 export interface BarStyle {
@@ -140,9 +156,89 @@ export interface DuplicatesRule { kind: 'duplicates'; style: CellStyle }
  */
 export interface FormulaRule { kind: 'formula'; expr: string; style: CellStyle }
 
+/**
+ * Top or bottom N PERCENT — its own kind, not a flag on `topN`, so an older
+ * build (which paints nothing for a kind it does not know) cannot read "top
+ * 10%" as "top 10 rows" and highlight the wrong cells.
+ */
+export interface TopPercentRule {
+  kind: 'topPercent'
+  /** 1–100 */
+  n: number
+  bottom?: boolean
+  style: CellStyle
+}
+
+/** Above or below the column's mean — Excel's `aboveAverage`. */
+export interface AverageRule {
+  kind: 'average'
+  below?: boolean
+  /** "or equal to" — Excel's `equalAverage` */
+  equal?: boolean
+  style: CellStyle
+}
+
+/** Values that appear exactly once — Excel's `uniqueValues`. */
+export interface UniqueRule { kind: 'unique'; style: CellStyle }
+
+/** Excel's ten "A Date Occurring" periods, its own spellings. */
+export const DATE_PERIODS = [
+  'yesterday', 'today', 'tomorrow', 'last7Days',
+  'lastWeek', 'thisWeek', 'nextWeek', 'lastMonth', 'thisMonth', 'nextMonth',
+] as const
+export type DatePeriod = (typeof DATE_PERIODS)[number]
+
+export interface DateRule { kind: 'dateOccurring'; period: DatePeriod; style: CellStyle }
+
+/** The built-in icon sets this build draws, with how many icons each has. */
+export const ICON_SETS = {
+  '3Arrows': 3,
+  '3TrafficLights1': 3,
+  '3Symbols': 3,
+  '4Rating': 4,
+  '5Quarters': 5,
+  '5Rating': 5,
+} as const
+export type IconSetName = keyof typeof ICON_SETS
+
+export const isIconSet = (s: unknown): s is IconSetName =>
+  typeof s === 'string' && Object.prototype.hasOwnProperty.call(ICON_SETS, s)
+
+/**
+ * One cut-off between two icons. `percent` is a share of the min…max SPAN,
+ * `percentile` a share of the RANKED values (PERCENTILE.INC), `num` a literal.
+ * `gt` is Excel's `gte="0"`: the icon starts strictly ABOVE the value.
+ */
+export interface IconThreshold {
+  type: 'percent' | 'percentile' | 'num'
+  value: number
+  gt?: boolean
+}
+
+export interface IconSetRule {
+  kind: 'iconSet'
+  set: IconSetName
+  /** n − 1 cut-offs, lowest first. Absent = Excel's defaults (33/67 …). */
+  thresholds?: IconThreshold[]
+  reverse?: boolean
+  /** Excel's "Show Icon Only" */
+  iconOnly?: boolean
+}
+
 export type Rule =
   | CellValueRule | ColorScaleRule | DataBarRule
   | TopNRule | DuplicatesRule | FormulaRule
+  | TopPercentRule | AverageRule | UniqueRule | DateRule | IconSetRule
+
+/**
+ * Excel's "Stop If True", as an OPTIONAL flag any rule may carry. Absent is
+ * the composing behaviour the header argues for. Present and matching, the
+ * rule takes the cell outright: no EARLIER rule in the list (lower precedence,
+ * since the last rule wins) paints it. An older build ignores the flag and
+ * composes — the colours differ, nothing is lost.
+ */
+export const stopsIfTrue = (r: unknown): boolean =>
+  !!r && typeof r === 'object' && (r as { stopIfTrue?: unknown }).stopIfTrue === true
 
 // --- numbers -----------------------------------------------------------------
 
@@ -386,8 +482,29 @@ export function condCellCss(cf: CellStyle | null | undefined): string {
   const fg = safeColor(cf.color)
   if (fg) st += `;color:${fg}`
   if (cf.bold) st += ';font-weight:600'
+  // room for the icon on the cell's left, where Excel draws it
+  if (cf.icon && isIconSet(cf.icon.set)) st += ';padding-left:22px'
   return st
 }
+
+/**
+ * The icon's SLOT, or '' — an empty span naming a BUILT-IN set and an index,
+ * both re-validated here (a style is reachable from a file). The SVG itself is
+ * built by cficons.ts with createElementNS after the row is in the DOM, so no
+ * markup string ever carries a drawing, and nothing from the document reaches
+ * one.
+ */
+export function cfIconSlot(cf: CellStyle | null | undefined): string {
+  const ic = cf?.icon
+  if (!ic || typeof ic !== 'object' || !isIconSet(ic.set)) return ''
+  const i = Number(ic.i)
+  if (!Number.isInteger(i) || i < 0 || i >= ICON_SETS[ic.set]) return ''
+  return `<span class="dg-cfi" data-cfi="${ic.set}/${i}"></span>`
+}
+
+/** Excel's "Show Icon Only": the value's text is not drawn. */
+export const cfIconOnly = (cf: CellStyle | null | undefined): boolean =>
+  !!cf?.icon && cf.icon.only === true && cfIconSlot(cf) !== ''
 
 /**
  * A data bar's markup, or '' for a cell without one. Negatives run LEFT of the
@@ -513,6 +630,143 @@ function duplicatesMask(values: unknown[]): boolean[] {
   return keys.map((k) => k !== null && (seen.get(k) ?? 0) > 1)
 }
 
+/**
+ * Top or bottom N PERCENT, Excel's way: the cut is the k-th value where
+ * k = INT(count × n / 100), never less than one — so the top 10% of 15 values
+ * is the top ONE (INT(1.5)), not two, and of five values still one. Ties at the
+ * cut are in, as for `topN`.
+ */
+function topPercentMask(values: unknown[], pct: number, bottom: boolean): boolean[] {
+  if (!(pct > 0)) return values.map(() => false)
+  let count = 0
+  for (const v of values) if (numOf(v) !== null) count++
+  const k = Math.max(1, Math.floor((count * Math.min(100, pct)) / 100))
+  return topNMask(values, k, bottom)
+}
+
+/**
+ * Above / below the arithmetic mean of the column's NUMBERS. Text and blanks
+ * are neither counted in the mean nor ever matched — Excel's AVERAGE.
+ */
+function averageMask(values: unknown[], below: boolean, equal: boolean): boolean[] {
+  let sum = 0
+  let n = 0
+  for (const v of values) {
+    const x = numOf(v)
+    if (x !== null) { sum += x; n++ }
+  }
+  if (!n) return values.map(() => false)
+  const mean = sum / n
+  return values.map((v) => {
+    const x = numOf(v)
+    if (x === null) return false
+    return below ? (equal ? x <= mean : x < mean) : (equal ? x >= mean : x > mean)
+  })
+}
+
+/** Exactly once — the complement of `duplicatesMask` over non-blank cells. */
+function uniqueMask(values: unknown[]): boolean[] {
+  const dup = duplicatesMask(values)
+  return values.map((v, i) => !isBlank(v) && !dup[i])
+}
+
+/** Today's day number (days since 1970-01-01), in the READER's own zone. */
+export function todayDay(now: number = Date.now()): number {
+  const w = localWallClock(now)
+  return w ? Math.floor(w.days) : Math.floor(now / 86_400_000)
+}
+
+/**
+ * Excel's "A Date Occurring". Weeks run Sunday to Saturday (WEEKDAY(…,1),
+ * which is what Excel writes into the rule's own formula); "last 7 days" is
+ * today and the six before it. A datetime counts by its DAY (Excel's
+ * FLOOR(A1,1)). Only a date is ever matched: text that is not one, a time of
+ * day and a bare number never are.
+ */
+export function dateOccurs(period: string, v: unknown, today: number): boolean {
+  const tv = readTemporal(v)
+  if (!tv || tv.kind === 'time') return false
+  const d = Math.floor(tv.days)
+  // 1970-01-01 was a Thursday: Sunday = 0
+  const dow = (((today + 4) % 7) + 7) % 7
+  const sun = today - dow
+  const ym = (day: number): number => {
+    const t = writeTemporal({ kind: 'date', days: day })
+    return Number(t.slice(0, 4)) * 12 + Number(t.slice(5, 7)) - 1
+  }
+  switch (period) {
+    case 'yesterday': return d === today - 1
+    case 'today': return d === today
+    case 'tomorrow': return d === today + 1
+    case 'last7Days': return d <= today && d >= today - 6
+    case 'thisWeek': return d >= sun && d <= sun + 6
+    case 'lastWeek': return d >= sun - 7 && d <= sun - 1
+    case 'nextWeek': return d >= sun + 7 && d <= sun + 13
+    case 'thisMonth': return ym(d) === ym(today)
+    case 'lastMonth': return ym(d) === ym(today) - 1
+    case 'nextMonth': return ym(d) === ym(today) + 1
+    default: return false
+  }
+}
+
+/**
+ * Excel's default cut-offs, in percent of the span: thirds as 33/67, quarters,
+ * fifths. Written out rather than computed — 100/3 is 33.3…, and Excel's own
+ * defaults (what a file without `cfvo`s means) are the integers.
+ */
+const DEFAULT_CUTS: Record<number, number[]> = { 3: [33, 67], 4: [25, 50, 75], 5: [20, 40, 60, 80] }
+export function defaultThresholds(set: IconSetName): IconThreshold[] {
+  return (DEFAULT_CUTS[ICON_SETS[set]] ?? []).map((value) => ({ type: 'percent', value }))
+}
+
+/** PERCENTILE.INC over sorted numbers: rank (n−1)·p, linear between ranks. */
+function percentileInc(sorted: number[], p: number): number {
+  const n = sorted.length
+  if (n === 1) return sorted[0]
+  const h = (n - 1) * clamp(p, 0, 1)
+  const lo = Math.floor(h)
+  const hi = Math.min(n - 1, lo + 1)
+  return sorted[lo] + (h - lo) * (sorted[hi] - sorted[lo])
+}
+
+/**
+ * One icon index per cell (null where there is no number), Excel's way: each
+ * cut-off becomes a VALUE once for the whole column, and a cell takes the
+ * highest icon whose cut-off it reaches (`>=`, or `>` where `gt`). The first
+ * icon is for everything below the first cut-off.
+ */
+export function iconIndexes(values: unknown[], rule: IconSetRule): Array<number | null> {
+  if (!isIconSet(rule.set)) return values.map(() => null)
+  const n = ICON_SETS[rule.set]
+  const raw = Array.isArray(rule.thresholds) && rule.thresholds.length === n - 1
+    ? rule.thresholds : defaultThresholds(rule.set)
+  const nums: number[] = []
+  for (const v of values) {
+    const x = numOf(v)
+    if (x !== null) nums.push(x)
+  }
+  if (!nums.length) return values.map(() => null)
+  nums.sort((a, b) => a - b)
+  const lo = nums[0]
+  const hi = nums[nums.length - 1]
+  const cuts = raw.map((t) => {
+    const val = t && typeof t.value === 'number' && Number.isFinite(t.value) ? t.value : 0
+    const at = t?.type === 'num' ? val
+      : t?.type === 'percentile' ? percentileInc(nums, val / 100)
+        : lo + ((hi - lo) * val) / 100
+    return { at, gt: t?.gt === true }
+  })
+  return values.map((v) => {
+    const x = numOf(v)
+    if (x === null) return null
+    let i = 0
+    for (let k = 0; k < cuts.length; k++) {
+      if (cuts[k].gt ? x > cuts[k].at : x >= cuts[k].at) i = k + 1
+    }
+    return rule.reverse === true ? n - 1 - i : i
+  })
+}
+
 const toCell = (v: unknown): Cell => {
   if (v == null) return null
   if (typeof v === 'number') return Number.isFinite(v) ? v : null
@@ -565,13 +819,20 @@ function mergeStyle(base: CellStyle | null, next: CellStyle): CellStyle {
   if (next.bold !== undefined) out.bold = next.bold
   if (next.italic !== undefined) out.italic = next.italic
   if (next.bar !== undefined) out.bar = next.bar
+  if (next.icon !== undefined) out.icon = next.icon
   return out
+}
+
+export interface EvalOpts {
+  /** today's day number, for `dateOccurring`; default: the reader's today */
+  today?: number
 }
 
 function stylesFor(
   rule: Rule,
   values: unknown[],
   cols?: Record<string, unknown[]>,
+  opts: EvalOpts = {},
 ): Array<CellStyle | null> {
   // A rule with no `style` cannot say anything, and a file can carry one.
   const mask = (m: boolean[], style: CellStyle | undefined): Array<CellStyle | null> =>
@@ -605,6 +866,28 @@ function stylesFor(
     case 'formula':
       return mask(formulaMask(rule.expr, values, cols), rule.style)
 
+    case 'topPercent':
+      return mask(topPercentMask(values, rule.n, rule.bottom === true), rule.style)
+
+    case 'average':
+      return mask(averageMask(values, rule.below === true, rule.equal === true), rule.style)
+
+    case 'unique':
+      return mask(uniqueMask(values), rule.style)
+
+    case 'dateOccurring': {
+      const today = typeof opts.today === 'number' ? opts.today : todayDay()
+      return mask(values.map((v) => dateOccurs(rule.period, v, today)), rule.style)
+    }
+
+    case 'iconSet': {
+      const set = rule.set
+      const only = rule.iconOnly === true
+      return iconIndexes(values, rule).map((i) => (i === null ? null : {
+        icon: only ? { set, i, only: true } : { set, i },
+      }))
+    }
+
     default:
       // A rule kind from a later build. Ignored, never thrown on and never
       // guessed at — model.ts's policy for unknown ops, for the same reason: a
@@ -629,19 +912,30 @@ export function evaluateRules(
   rules: Rule[],
   values: unknown[],
   cols?: Record<string, unknown[]>,
+  opts: EvalOpts = {},
 ): Array<CellStyle | null> {
   const out: Array<CellStyle | null> = values.map(() => null)
   if (!values.length || !Array.isArray(rules)) return out
-  for (const rule of rules) {
+  const all: Array<Array<CellStyle | null> | null> = rules.map((rule) =>
     // The list came out of the document. A hand edit can put anything in it,
     // and the rules AROUND a broken one are still the author's intent.
-    if (!rule || typeof rule !== 'object') continue
-    const styles = stylesFor(rule, values, cols)
+    (!rule || typeof rule !== 'object' ? null : stylesFor(rule, values, cols, opts)))
+  // STOP IF TRUE: per cell, the LAST matching rule that carries the flag is
+  // where painting starts; everything before it is outranked (stopsIfTrue).
+  const from = values.map(() => 0)
+  for (let r = rules.length - 1; r >= 0; r--) {
+    const styles = all[r]
+    if (!styles || !stopsIfTrue(rules[r])) continue
+    for (let i = 0; i < values.length; i++) if (styles[i] && from[i] < r) from[i] = r
+  }
+  for (let r = 0; r < rules.length; r++) {
+    const styles = all[r]
+    if (!styles) continue
     for (let i = 0; i < values.length; i++) {
       const s = styles[i]
       // mergeStyle always builds a fresh object, so a caller can never mutate a
       // rule's own style through the result
-      if (s) out[i] = mergeStyle(out[i], s)
+      if (s && r >= from[i]) out[i] = mergeStyle(out[i], s)
     }
   }
   return out

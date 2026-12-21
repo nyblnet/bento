@@ -711,7 +711,10 @@ function checkTotals(
   }
 }
 
-const CF_KINDS = new Set(['cellValue', 'colorScale', 'dataBar', 'topN', 'duplicates', 'formula'])
+const CF_KINDS = new Set([
+  'cellValue', 'colorScale', 'dataBar', 'topN', 'duplicates', 'formula',
+  'topPercent', 'average', 'unique', 'dateOccurring', 'iconSet',
+])
 
 function checkCondFmt(
   sheet: TableSheet, sid: string, colIds: Set<string>, add: (f: Finding) => void,
