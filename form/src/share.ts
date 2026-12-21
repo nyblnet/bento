@@ -14,7 +14,8 @@
 import { createDialog, type Dialog } from '../../kernel/src/ui/dialog.ts'
 import { t } from './i18n.ts'
 import { ITEM_TYPES, allItems, keyTravels, type FormDoc, type Item } from './model.ts'
-import { lint } from './logic.ts'
+import { lint, varsList } from './logic.ts'
+import { paramOf } from './recall.ts'
 import type { Lint } from './contract.ts'
 
 export interface ShareHost {
@@ -66,8 +67,10 @@ export function lintLines(doc: FormDoc): string[] {
   let n = 0
   for (const i of items) if ((ITEM_TYPES as readonly string[]).includes(i.type) && i.type !== 'note') num.set(i.id, ++n)
   const kindOf = (i: Item): string =>
-    !(ITEM_TYPES as readonly string[]).includes(i.type) ? t('Unknown item') : i.type === 'note' ? t('Text block') : t('Question {n}', { n: num.get(i.id) ?? 0 })
+    !(ITEM_TYPES as readonly string[]).includes(i.type) ? t('Unknown item') : i.type === 'note' ? t('Text block')
+      : i.type === 'hidden' ? t('Hidden field') : t('Question {n}', { n: num.get(i.id) ?? 0 })
   const nameOf = (i: Item): string => {
+    if (i.type === 'hidden') return paramOf(i)
     const label = typeof i.label === 'string' ? i.label.trim().replace(/\s+/g, ' ') : ''
     if (!label) return kindOf(i)
     return label.length > NAME_MAX ? `${label.slice(0, NAME_MAX)}…` : label
@@ -77,7 +80,31 @@ export function lintLines(doc: FormDoc): string[] {
     const item = l.item ? items.find((i) => i.id === l.item) : undefined
     const pageAt = l.item ? doc.pages.findIndex((p) => p.id === l.item) : -1
     const name = item ? nameOf(item) : pageAt >= 0 ? t('Page {n}', { n: pageAt + 1 }) : t('A question')
+    // the later checks (validation, branching, calculations, recall), in the builder's words
+    const ends = Array.isArray(doc.endings) ? doc.endings : []
+    const ei = ends.findIndex((e) => e?.id === l.item)
+    const endName = ei >= 0 ? (typeof ends[ei].title === 'string' && ends[ei].title!.trim()) || t('Ending {n}', { n: ei + 1 }) : ''
+    const page = pageAt >= 0 ? name : t('A page')
     switch (l.code) {
+      case 'badPattern': return t('{name} has a pattern that cannot be used, so answers are not checked against it', { name })
+      case 'recallMissing':
+        return l.item ? t('{name} recalls an answer to a question that does not exist', { name }) : t('The confirmation message recalls an answer to a question that does not exist')
+      case 'recallLater': return t('{name} recalls an answer that is not given until later', { name })
+      case 'noParam': return t('{name} needs a name made of letters, digits, - or _', { name: t('Hidden field') })
+      case 'paramTaken': return t('Another hidden field is already called {name}', { name })
+      case 'flowMissing': return t('{name} goes to a page that no longer exists', { name: page })
+      case 'flowBack': return t('{name} goes back to itself or an earlier page, which is ignored', { name: page })
+      case 'flowCondMissing': return t('A rule after {name} depends on a question that no longer exists', { name: page })
+      case 'flowCondLater': return t('A rule after {name} depends on a question that comes after that page', { name: page })
+      case 'pageUnreachable': return t('No path through the form reaches {name}', { name: page })
+      case 'endingCondMissing': return t('{name} depends on a question that no longer exists', { name: endName || name })
+      case 'varMissing':
+        return l.item ? t('{name} uses a calculation that does not exist', { name: endName || name }) : t('The confirmation message shows a calculation that does not exist')
+      case 'varUnused': {
+        const v = varsList(doc).find((x) => x.id === l.item)
+        const vn = v && typeof v.name === 'string' && v.name.trim() ? v.name.trim() : t('A calculation')
+        return t('No answer changes {name} yet', { name: vn })
+      }
       case 'noLabel': return item ? t('{kind} has no label', { kind: kindOf(item) }) : t('{name} has no label', { name })
       case 'fewOptions':
         return item?.type === 'matrix' ? t('{name} needs at least two columns', { name }) : t('{name} needs at least two options', { name })
@@ -103,8 +130,9 @@ export function invitation(o: { title: string; fileName: string; fingerprint: st
     t('When you submit, you get a small response file or a code. Send it back to me the way this form reached you. Only I can open your answers.'),
   ]
   if (o.fingerprint) {
-    lines.push('', t('Form key: {key}', { key: o.fingerprint }))
-    lines.push(t('The same key shows at the foot of the form, so you can check that it really comes from me.'))
+    // the words of the form copy's trust line (trust.ts), so the two read alike
+    lines.push('', `${t('Key fingerprint:')} ${o.fingerprint}`)
+    lines.push(t('The same fingerprint shows under the form\'s title, so you can check that it really comes from me.'))
   }
   return lines.join('\n')
 }
@@ -197,7 +225,7 @@ export function openShareSheet(host: ShareHost): Dialog {
   const fp = h('code', 'fm-share-fp')
   fp.dataset.shareFingerprint = ''
   fp.dir = 'ltr' // hex groups read left to right in a right-to-left sheet too
-  s5.append(fp, h('p', '', t('Tell the people answering this key. Their copy shows it at the foot of the form, so they can check that the form really comes from you.')))
+  s5.append(fp, h('p', '', t('Tell the people answering this key. Their copy shows it under the form\'s title, so they can check that the form really comes from you.')))
 
   const copyBtn = button(t('Copy message'))
   copyBtn.dataset.shareCopy = ''
@@ -264,17 +292,4 @@ export function openShareSheet(host: ShareHost): Dialog {
 
   d.open()
   return d
-}
-
-/** The respondent's half of the fingerprint: one quiet line at the foot of a
- *  form copy, the same key the owner was told to share. */
-export function keyFoot(into: HTMLElement, pub: string | undefined, fingerprint: (pub: string) => Promise<string>): void {
-  into.replaceChildren()
-  into.hidden = true
-  if (!pub) return
-  void fingerprint(pub).then((fp) => {
-    if (!fp) return
-    into.textContent = t('Form key: {key}', { key: fp })
-    into.hidden = false
-  }, () => {})
 }

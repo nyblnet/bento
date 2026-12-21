@@ -11,6 +11,8 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "The same fingerprint shows under the form's title, so you can check that it really comes from me.": "A mesma impressão digital aparece abaixo do título do formulário, para que você possa verificar que ele vem mesmo de mim.",
+  "Tell the people answering this key. Their copy shows it under the form's title, so they can check that the form really comes from you.": "Informe esta chave a quem vai responder. A cópia mostra-a abaixo do título do formulário, para verificarem que ele vem mesmo de você.",
   "Message when closed": "Mensagem quando fechado",
   "Message when the answer does not match": "Mensagem quando a resposta não corresponde",
   "Keep every {{…}} as it is: it is filled in with an answer or a number. Until then the base text shows.": "Mantenha cada {{…}} como está: ele é preenchido com uma resposta ou um número. Até lá, aparece o texto base.",
@@ -356,8 +358,6 @@ export const pt: Catalog = {
   "Save the copy to send, and see how the answers come back": "Salvar a cópia para enviar e ver como as respostas voltam",
   "Please fill in this form. Open the file \"{file}\" in any web browser: it works offline and needs no account.": "Por favor, preencha este formulário. Abra o arquivo \"{file}\" em qualquer navegador: ele funciona offline e não precisa de conta.",
   "When you submit, you get a small response file or a code. Send it back to me the way this form reached you. Only I can open your answers.": "Ao enviar, você recebe um pequeno arquivo de resposta ou um código. Devolva-o para mim pelo mesmo caminho por onde este formulário chegou. Só eu posso abrir suas respostas.",
-  "Form key: {key}": "Chave do formulário: {key}",
-  "The same key shows at the foot of the form, so you can check that it really comes from me.": "A mesma chave aparece no rodapé do formulário, para você conferir que ele vem mesmo de mim.",
   "Respondents would run into this. Fix it before you send the form:": "Os respondentes encontrariam isto. Corrija antes de enviar o formulário:",
   "Fix in Build": "Corrigir em Edição",
   "Save the form for respondents": "Salvar o formulário para os respondentes",
@@ -378,7 +378,6 @@ export const pt: Catalog = {
   "Each person gets a small response file, or a code to copy, when they submit, and sends it back to you. Import them in Results; only this file can open them.": "Ao enviar, cada pessoa recebe um pequeno arquivo de resposta ou um código para copiar, e devolve para você. Importe-os em Resultados; só este arquivo pode abri-los.",
   "Go to Results": "Ir para Resultados",
   "The form key": "A chave do formulário",
-  "Tell the people answering this key. Their copy shows it at the foot of the form, so they can check that the form really comes from you.": "Informe esta chave aos respondentes. A cópia deles mostra a chave no rodapé do formulário, para conferirem que ele vem mesmo de você.",
   "Copy message": "Copiar mensagem",
   "Send this form": "Enviar este formulário",
   "Message copied. Paste it where you send the form.": "Mensagem copiada. Cole onde você envia o formulário.",

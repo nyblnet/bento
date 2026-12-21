@@ -11,6 +11,8 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "The same fingerprint shows under the form's title, so you can check that it really comes from me.": "表单标题下方会显示相同的指纹，你可以据此确认它确实来自我。",
+  "Tell the people answering this key. Their copy shows it under the form's title, so they can check that the form really comes from you.": "把这个密钥告诉填写的人。他们的副本会在表单标题下方显示它，让他们确认表单确实来自你。",
   "Message when closed": "关闭时的消息",
   "Message when the answer does not match": "答案不匹配时的消息",
   "Keep every {{…}} as it is: it is filled in with an answer or a number. Until then the base text shows.": "请原样保留每个 {{…}}：它会被填入答案或数字。在此之前显示原文。",
@@ -356,8 +358,6 @@ export const zhHans: Catalog = {
   "Save the copy to send, and see how the answers come back": "保存要发送的副本，并了解答案如何返回",
   "Please fill in this form. Open the file \"{file}\" in any web browser: it works offline and needs no account.": "请填写此表单。用任意网页浏览器打开文件“{file}”：它可离线使用，无需账户。",
   "When you submit, you get a small response file or a code. Send it back to me the way this form reached you. Only I can open your answers.": "提交后，您会得到一个小的回复文件或一段代码。请按此表单送达您的同一方式发回给我。只有我能打开您的答案。",
-  "Form key: {key}": "表单密钥：{key}",
-  "The same key shows at the foot of the form, so you can check that it really comes from me.": "表单底部会显示同一个密钥，您可以据此确认它确实来自我。",
   "Respondents would run into this. Fix it before you send the form:": "填写者会遇到以下问题。发送表单前请先修正：",
   "Fix in Build": "在“编辑”中修正",
   "Save the form for respondents": "保存供填写者使用的表单",
@@ -378,7 +378,6 @@ export const zhHans: Catalog = {
   "Each person gets a small response file, or a code to copy, when they submit, and sends it back to you. Import them in Results; only this file can open them.": "每个人提交时会得到一个小的回复文件或一段可复制的代码，并发回给您。在“结果”中导入它们；只有此文件能打开它们。",
   "Go to Results": "前往结果",
   "The form key": "表单密钥",
-  "Tell the people answering this key. Their copy shows it at the foot of the form, so they can check that the form really comes from you.": "把这个密钥告诉填写者。他们的副本会在表单底部显示它，以便确认表单确实来自您。",
   "Copy message": "复制消息",
   "Send this form": "发送此表单",
   "Message copied. Paste it where you send the form.": "消息已复制。请粘贴到您发送表单的地方。",

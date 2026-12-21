@@ -121,8 +121,8 @@
 //  25. "Send this form": opened by keyboard from the bar, the sheet saves a
 //      form copy through a save picker (no private key, no response, under the
 //      name it showed), copies an invitation holding the title and the key
-//      fingerprint and nothing private, the copy shows the same key at its
-//      foot, a lint problem is listed with a way back to Build, and at
+//      fingerprint and nothing private, the copy shows the same key once,
+//      under its title, a lint problem is listed with a way back to Build, and at
 //      390 x 844 it fits with 44 px targets; a fresh form's sheet opens with
 //      focus on its first step, mirrors right to left, and a message copied
 //      before the key is saved says to save the owner file too.
@@ -3448,13 +3448,14 @@ try {
       && !clip.includes(held.priv) && !clip.includes(held.pub) && !clip.includes(held.docId) && !clip.includes(NAME),
     `"Copy message" copies the title, the file name and the fingerprint, and no key, docId or answer (${JSON.stringify(clip)})`)
 
-    // the respondent's copy shows the same key at its foot
+    // the respondent's copy shows the same key once, under its title
     const copyPath = join(tmp, 'sent-form.bento.html')
     writeFileSync(copyPath, saved.text)
     const rp = await openIn(sc, pathToFileURL(copyPath).href, 'sent form copy')
-    await rp.waitForFunction(() => !document.querySelector('[data-form-key]')?.hidden, null, { timeout: 5000 }).catch(() => {})
-    const foot = await rp.locator('[data-form-key]').textContent()
-    ok(foot === `Form key: ${sheet.fp}`, `the form copy shows the same key at its foot ("${foot}")`)
+    // one place, the trust line under the title (#1178), which the message points to
+    await rp.waitForFunction(() => /-/.test(document.querySelector('[data-trust] [data-key-fingerprint]')?.dataset.keyFingerprint ?? ''), null, { timeout: 5000 }).catch(() => {})
+    const foot = await rp.evaluate(() => ({ fp: document.querySelector('[data-trust] [data-key-fingerprint]')?.dataset.keyFingerprint ?? '', lines: document.querySelectorAll('[data-key-fingerprint]').length, foot: document.querySelectorAll('[data-form-key]').length }))
+    ok(foot.fp === sheet.fp && foot.lines === 1 && foot.foot === 0, `the form copy shows the same key once, under its title (${JSON.stringify(foot)})`)
     await rp.close()
 
     // Escape closes, and focus goes back to Send
@@ -3544,7 +3545,7 @@ try {
     const fresh = await rtl.evaluate(() => ({ said: document.querySelector('.fm-share-said')?.textContent ?? '', clip: window.__clip ?? '' }))
     ok(opened.lint === 0 && opened.focus && side.numberRight && !side.sideways,
       `a fresh form's sheet, opened by Enter, has focus on "Save form copy…", and right to left at 390 x 844 it mirrors with no sideways scroll (${JSON.stringify({ opened, side })})`)
-    ok(/Form key: [0-9a-f]{4}(-[0-9a-f]{4}){3}/.test(fresh.clip) && /Now save this file too/.test(fresh.said),
+    ok(/Key fingerprint: [0-9a-f]{4}(-[0-9a-f]{4}){3}/.test(fresh.clip) && /Now save this file too/.test(fresh.said),
       `a message copied while the key is in no saved file says to save this file too ("${fresh.said}")`)
     await rtl.close()
     if (process.env.FORM_SHOTS) {

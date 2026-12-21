@@ -894,12 +894,12 @@ H('readResponse keeps the language a response was given in')
 H('the "Send this form" sheet says only what is safe to paste')
 {
   const msg = invitation({ title: real.title, fileName: 'Picnic-form.bento.html', fingerprint: 'a1b2-c3d4-e5f6-0718' })
-  ok(msg.startsWith(real.title + '\n') && msg.includes('"Picnic-form.bento.html"') && msg.includes('Form key: a1b2-c3d4-e5f6-0718'),
+  ok(msg.startsWith(real.title + '\n') && msg.includes('"Picnic-form.bento.html"') && msg.includes('Key fingerprint: a1b2-c3d4-e5f6-0718') && msg.includes('under the form\'s title'),
     'the invitation holds the title, the file name and the key fingerprint')
   ok(!!real.collect?.priv && !msg.includes(real.collect.priv) && !msg.includes(real.collect.pub) && !msg.includes(real.docId),
     'and neither key nor the docId')
   const none = invitation({ title: '  ', fileName: 'x.bento.html', fingerprint: '' })
-  ok(none.startsWith('Untitled form\n') && !/Form key/.test(none), 'an untitled form is named so, and no key line is made up when there is no key')
+  ok(none.startsWith('Untitled form\n') && !/Key fingerprint/.test(none), 'an untitled form is named so, and no key line is made up when there is no key')
   const bad = starterDoc()
   bad.pages[0].items[1].label = ''
   const lines = lintLines(bad)

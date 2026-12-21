@@ -72,7 +72,7 @@ import { installShortcutKey, openShortcuts } from './shortcuts.ts'
 import { contentPicker, markContent, type ContentPicker } from './langpicker.ts'
 import { openTranslate } from './translate.ts'
 import { versionHistory } from './history.ts'
-import { openShareSheet, keyFoot } from './share.ts'
+import { openShareSheet } from './share.ts'
 
 // Baked from package.json by the build (vite `define`). Read here rather than
 // from the kernel's update module, which this slice deliberately leaves out.
@@ -343,10 +343,7 @@ function bootFill(doc: FormDoc, frozen?: 'version'): void {
   head.append(brand(), lang, printBtn)
   const notices = h('div', 'fm-notices')
   const main = h('main', 'fm-fillmain')
-  // the key fingerprint the owner was told to share (share.ts)
-  const foot = h('p', 'fm-fillkey')
-  foot.dataset.formKey = ''
-  page.append(head, notices, main, foot)
+  page.append(head, notices, main)
   app.replaceChildren(page)
   const content = contentPicker(doc)
   document.title = content?.view().title || doc.title || 'bento/form'
@@ -377,7 +374,6 @@ function bootFill(doc: FormDoc, frozen?: 'version'): void {
     unmount?.()
     const shown = content ? { ...opts, doc: content.view() } : opts
     unmount = mountFill(main, done ? { ...shown, resume: done } : shown)
-    keyFoot(foot, doc.collect?.pub, fingerprint)
   }
   lang.onchange = () => {
     if (!pickLanguage(lang, content)) return

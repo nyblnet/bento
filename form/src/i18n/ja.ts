@@ -11,6 +11,8 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "The same fingerprint shows under the form's title, so you can check that it really comes from me.": "同じフィンガープリントがフォームのタイトルの下に表示されるので、本当に私からのものか確認できます。",
+  "Tell the people answering this key. Their copy shows it under the form's title, so they can check that the form really comes from you.": "回答する人にこの鍵を伝えてください。相手のコピーではフォームのタイトルの下に表示されるので、本当にあなたからのフォームか確認できます。",
   "Message when closed": "受付終了時のメッセージ",
   "Message when the answer does not match": "回答が一致しないときのメッセージ",
   "Keep every {{…}} as it is: it is filled in with an answer or a number. Until then the base text shows.": "{{…}} はそのまま残してください。回答または数値が入ります。残すまでは元の文が表示されます。",
@@ -356,8 +358,6 @@ export const ja: Catalog = {
   "Save the copy to send, and see how the answers come back": "送るコピーを保存し、回答が戻ってくる流れを確認します",
   "Please fill in this form. Open the file \"{file}\" in any web browser: it works offline and needs no account.": "このフォームへの記入をお願いします。ファイル「{file}」を任意のウェブブラウザーで開いてください。オフラインで動作し、アカウントは不要です。",
   "When you submit, you get a small response file or a code. Send it back to me the way this form reached you. Only I can open your answers.": "送信すると、小さな回答ファイルまたはコードが表示されます。このフォームが届いたのと同じ方法で私に送り返してください。回答を開けるのは私だけです。",
-  "Form key: {key}": "フォームの鍵: {key}",
-  "The same key shows at the foot of the form, so you can check that it really comes from me.": "同じ鍵がフォームの末尾に表示されるので、本当に私からのものか確認できます。",
   "Respondents would run into this. Fix it before you send the form:": "回答者がこの問題にぶつかります。フォームを送る前に修正してください:",
   "Fix in Build": "作成で修正",
   "Save the form for respondents": "回答者用のフォームを保存",
@@ -378,7 +378,6 @@ export const ja: Catalog = {
   "Each person gets a small response file, or a code to copy, when they submit, and sends it back to you. Import them in Results; only this file can open them.": "送信すると、各自が小さな回答ファイルまたはコピーできるコードを受け取り、あなたに送り返します。「結果」で取り込んでください。開けるのはこのファイルだけです。",
   "Go to Results": "結果へ移動",
   "The form key": "フォームの鍵",
-  "Tell the people answering this key. Their copy shows it at the foot of the form, so they can check that the form really comes from you.": "この鍵を回答者に伝えてください。回答者のコピーではフォームの末尾に表示されるので、本当にあなたからのフォームか確認できます。",
   "Copy message": "メッセージをコピー",
   "Send this form": "このフォームを送る",
   "Message copied. Paste it where you send the form.": "メッセージをコピーしました。フォームを送る場所に貼り付けてください。",

@@ -11,6 +11,8 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "The same fingerprint shows under the form's title, so you can check that it really comes from me.": "La stessa impronta compare sotto il titolo del modulo, così puoi verificare che venga davvero da me.",
+  "Tell the people answering this key. Their copy shows it under the form's title, so they can check that the form really comes from you.": "Comunica questa chiave a chi risponde. La sua copia la mostra sotto il titolo del modulo, così può verificare che il modulo venga davvero da te.",
   "Message when closed": "Messaggio quando è chiuso",
   "Message when the answer does not match": "Messaggio quando la risposta non corrisponde",
   "Keep every {{…}} as it is: it is filled in with an answer or a number. Until then the base text shows.": "Lascia ogni {{…}} così com'è: viene sostituito da una risposta o da un numero. Fino ad allora si vede il testo di base.",
@@ -356,8 +358,6 @@ export const it: Catalog = {
   "Save the copy to send, and see how the answers come back": "Salvare la copia da inviare e vedere come tornano le risposte",
   "Please fill in this form. Open the file \"{file}\" in any web browser: it works offline and needs no account.": "Si prega di compilare questo modulo. Aprire il file «{file}» in qualsiasi browser: funziona offline e non richiede alcun account.",
   "When you submit, you get a small response file or a code. Send it back to me the way this form reached you. Only I can open your answers.": "All'invio si riceve un piccolo file di risposta o un codice. Rimandarlo a me nello stesso modo in cui è arrivato questo modulo. Solo io posso aprire le risposte.",
-  "Form key: {key}": "Chiave del modulo: {key}",
-  "The same key shows at the foot of the form, so you can check that it really comes from me.": "La stessa chiave compare in fondo al modulo, così si può verificare che venga davvero da me.",
   "Respondents would run into this. Fix it before you send the form:": "Chi risponde incontrerebbe questo. Correggerlo prima di inviare il modulo:",
   "Fix in Build": "Correggi in Modifica",
   "Save the form for respondents": "Salva il modulo per chi risponde",
@@ -378,7 +378,6 @@ export const it: Catalog = {
   "Each person gets a small response file, or a code to copy, when they submit, and sends it back to you. Import them in Results; only this file can open them.": "All'invio ogni persona riceve un piccolo file di risposta o un codice da copiare, e lo rimanda a voi. Importarli in Risultati; solo questo file può aprirli.",
   "Go to Results": "Vai ai risultati",
   "The form key": "La chiave del modulo",
-  "Tell the people answering this key. Their copy shows it at the foot of the form, so they can check that the form really comes from you.": "Comunicare questa chiave a chi risponde. La loro copia la mostra in fondo al modulo, così possono verificare che il modulo venga davvero da voi.",
   "Copy message": "Copia messaggio",
   "Send this form": "Invia questo modulo",
   "Message copied. Paste it where you send the form.": "Messaggio copiato. Incollarlo dove si invia il modulo.",

@@ -50,10 +50,3 @@
   .fm-share-step > .fm-bar-btn { width: 100%; }
   .bkd-card:has(.fm-share) .bkd-actions .fm-bar-btn { flex: 1; }
 }
-
-/* the respondent's half: one quiet line, the key the owner shared */
-.fm-fillkey {
-  margin: 0; padding: 12px 16px 20px; text-align: center;
-  color: var(--muted); font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
