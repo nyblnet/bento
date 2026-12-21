@@ -24,6 +24,7 @@
 import { registerPanel, registerSelection, type FeatureContext } from './features.ts';
 import { MARK_TOOLS } from './marks.ts';
 import { t } from './i18n.ts';
+import { imageFraction } from './forward.ts';
 import { MAX_TABLE_COLS, type Block, type BlockKind } from './model.ts';
 import { PAPER, openPageSetup, withSize, withOrientation, type SizeId } from './layout.ts';
 import { isHeading, EXCLUDE_ROLE, sectionSettings, setNumbered, toggleExclude } from './toc.ts';
@@ -84,6 +85,15 @@ function select(
   options: Array<[string, string]>, value: string, onChange: (v: string) => void,
 ): HTMLSelectElement {
   const s = el('select', 't-select');
+  // A value this build does not offer (a later build's, kept by parseDoc —
+  // forward.ts) is SHOWN, as a disabled choice, rather than silently read as the
+  // first option. Nothing is written unless the author picks something else.
+  if (!options.some(([v]) => v === value)) {
+    const o = el('option');
+    o.value = value; o.textContent = t('(set by a newer version)');
+    o.disabled = true; o.selected = true;
+    s.appendChild(o);
+  }
   for (const [v, label] of options) {
     const o = el('option');
     o.value = v; o.textContent = label; o.selected = v === value;
@@ -229,7 +239,11 @@ function imageSection(host: HTMLElement, ctx: FeatureContext, b: Block): void {
   // stores — a fraction, not pixels, so the picture still fits when the page
   // size changes. Showing pixels here would invite a value that stops being
   // right the moment somebody switches to A4.
-  const w = numberField(im.w === undefined ? undefined : Math.round(im.w * 100), '100', v => {
+  // The EFFECTIVE width: a stored width outside (0, 1] (a later build's unit,
+  // kept by parseDoc) draws full width, so it shows as the empty "100" — and is
+  // only replaced when the author types a new one (numberField commits on change).
+  const wf = imageFraction(im.w);
+  const w = numberField(wf === undefined ? undefined : Math.round(wf * 100), '100', v => {
     ctx.store.commit(d => {
       const t2 = d.body.find(x => x.id === b.id);
       if (!t2?.image) return;

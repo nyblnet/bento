@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "(set by a newer version)": "（由较新版本设置）",
   " (downloads a copy)": "（下载副本）",
   "(empty paragraph)": "（空段落）",
   "(no heading)": "（无标题）",

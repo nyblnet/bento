@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "(set by a newer version)": "（新しいバージョンで設定）",
   " (downloads a copy)": "（コピーをダウンロード）",
   "(empty paragraph)": "（空の段落）",
   "(no heading)": "（見出しなし）",
