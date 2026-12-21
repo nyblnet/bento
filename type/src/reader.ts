@@ -113,7 +113,8 @@ export function setReading(on: boolean, opts: { remember?: boolean } = {}): void
 // through the pass, its hooks and their microtasks; the column returns in the
 // next animation frame, which runs after all of them and before anything is
 // painted. Nobody sees the page box, and nothing ever measures the column.
-// Print, ⌘P with any modifier, bento.printHtml/paginate/pages and save need no
+// Every print path (the Print button, whatever ⌘P combination main.ts treats
+// as print), bento.printHtml/paginate/pages and save need no
 // guard of their own: they all go through a pass, or read what the last one
 // published.
 
