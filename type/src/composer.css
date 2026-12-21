@@ -21,13 +21,13 @@
 }
 .t-cmt-composer .t-cmt-name { margin-top: 4px; }
 .t-cmt-composer .t-cmt-name:focus-visible,
-.t-cmt-composer textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.t-cmt-composer textarea:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 .t-cmt-composer .btns button.primary {
   background: var(--ink); color: var(--chrome); border-color: var(--ink);
 }
 .t-cmt-composer .btns button.primary:hover { background: var(--ink-2); }
 .t-cmt-composer .btns button:disabled { opacity: .45; cursor: not-allowed; }
-.t-cmt-composer .btns button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.t-cmt-composer .btns button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 
 /* the pending range, while the card is open */
 .t-cmt-hl.t-cmt-pending {
@@ -55,4 +55,4 @@
   font: inherit; font-size: 12px; color: var(--ink);
   background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 4px 7px;
 }
-.acts .t-cmt-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.acts .t-cmt-name:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
