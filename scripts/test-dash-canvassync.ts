@@ -580,6 +580,9 @@ const cell = (r: Replica, a1: string, sheet = 'c1'): CanvasCell | undefined => c
   const ops = A.state.local(A.doc, [{ op: 'setSheet', id: 'c2', sheet: { id: 'c2', name: 'x', kind: 'canvas', cells: {} } } as unknown as Patch])
   ok(ops.length === 0 && A.state.unsynced, 'setSheet replacing a sheet — which no arm handles — flags a whole-state snapshot')
   A.state.unsynced = false
+  const add = A.state.local(A.doc, [{ op: 'setSheet', id: 'c9', sheet: { id: 'c9', name: 'x', kind: 'canvas', cells: {} } } as unknown as Patch])
+  ok(add.length === 1 && add[0].op === 'ins' && !A.state.unsynced, `while ADDING a sheet mints one sheet insert and arms nothing: ${JSON.stringify(add.map((o) => o.op))}`)
+  A.state.unsynced = false
   A.state.local(A.doc, [{ op: 'setCanvasCells', sheet: 'c1', cells: { A1: { v: 'x' } } }])
   ok(!A.state.unsynced, 'and a handled spreadsheet patch does not')
 }
