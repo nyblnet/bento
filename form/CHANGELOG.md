@@ -15,6 +15,17 @@ from every earlier version, and unknown fields are preserved. Versions follow
 
 bento/form has not been released yet.
 
+- **The Design panel.** The builder gains a Design section: the six theme
+  presets as swatches (one radiogroup; arrow keys choose), accent and
+  background colour pickers with a hex field that say beside each colour
+  whether it passes WCAG AA, with the ratio ("AA ok (5.9:1)", or "Too low:
+  1.0:1, needs 3.0:1", in which case respondents see the default), font,
+  corners and header selects, a "One question at a time" switch with a line
+  on what it does, and a live preview card of the form's title and first
+  question in the theme. Every choice is one undoable change; Reset puts the
+  theme back to the default. A colour that will not be used is kept and
+  warned about, never refused. No format change.
+
 - **Responses as a bento/dash workbook.** The owner file's menu gains "Copy
   responses for bento/dash" and "Save responses as a bento/dash data file…":
   the counted responses as one dataset with typed columns (numbers, dates,

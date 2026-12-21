@@ -17,6 +17,7 @@
 
 import './styles.css'
 import './views.css'
+import './design.css'
 import '../../kernel/src/ui/menu.css'
 import '../../kernel/src/ui/dialog.css'
 import { configureApp } from '../../kernel/src/app.ts'

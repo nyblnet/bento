@@ -579,5 +579,48 @@ H('a theme: validated on load, carried by every copy, outside the revision')
   }
 }
 
+
+H('the Design panel\'s helpers: the verdict is theme.ts\'s own, a preset keeps unknown keys')
+{
+  // reached through dynamic imports, so a build without the panel fails these rows rather than the import
+  const C = await import('../form/src/themecheck.ts').catch(() => null)
+  const T = await import('../form/src/theme.ts').catch(() => null)
+  ok(C !== null && T !== null, 'themecheck.ts loads')
+  if (C && T) {
+    // over a sweep of colours, "ok" is exactly what fill mode does, and the ratio shown agrees with it
+    const disagree: string[] = []
+    let refusedA = 0, refusedB = 0
+    for (let r = 0; r < 256; r += 51) for (let g = 0; g < 256; g += 51) for (let b = 0; b < 256; b += 51) {
+      const hex = '#' + [r, g, b].map((x) => x.toString(16).padStart(2, '0')).join('')
+      for (const bg of [undefined, '#f6f1e7', '#14171d']) {
+        const theme = { accent: hex, ...(bg ? { background: bg } : {}) }
+        const a = C.accentVerdict(theme)
+        const used = !T.resolveTheme(theme, 'light').refused.includes('accent')
+        if (!a || a.ok !== used || a.ok !== (a.ratio >= a.need)) disagree.push(`accent ${hex} on ${bg}`)
+        if (!used) refusedA++
+      }
+      const v = C.backgroundVerdict({ background: hex })
+      const usedB = !T.resolveTheme({ background: hex }, 'light').refused.includes('background')
+      if (!v || v.ok !== usedB || v.ok !== (v.ratio >= v.need) || v.need !== T.TEXT_CONTRAST) disagree.push(`background ${hex}`)
+      if (!usedB) refusedB++
+    }
+    ok(disagree.length === 0 && refusedA > 0 && refusedB > 0,
+      `the verdict says "ok" exactly when fill mode uses the colour, and its ratio meets its need exactly then (216 colours x 3 pages; ${refusedA} accents and ${refusedB} backgrounds refused; disagree ${J(disagree.slice(0, 5))})`)
+    const y = C.accentVerdict({ accent: '#ffff00' })
+    ok(!!y && !y.ok && y.need === 3 && y.ratio > 1 && y.ratio < 1.2, `yellow on white is too low, with its ratio (${J(y)})`)
+    ok(C.accentVerdict({}) === null && C.backgroundVerdict({ background: 'red' }) === null && C.accentVerdict('x') === null,
+      'no colour (or one readTheme drops) has no verdict')
+    ok(T.THEMES.every((p) => C.presetOf(p.theme) === p.id && C.accentVerdict(p.theme)?.ok && C.backgroundVerdict(p.theme)?.ok),
+      'each preset is recognised as itself, and both its colours pass')
+    const kept = C.withPreset({ accent: '#123456', font: 'future-font', later: { x: 1 } }, 'forest')
+    ok(J(kept) === J({ later: { x: 1 }, ...T.THEMES[2].theme }) && C.presetOf(kept) === 'forest',
+      `choosing a preset replaces its five fields and keeps a key this build does not know (${J(kept)})`)
+    ok(C.presetOf({ ...T.THEMES[2].theme, accent: '#000000' }) === null && C.presetOf(undefined) === null,
+      'a preset with one field changed is no longer that preset; no theme is none')
+    ok(J(C.withPreset(undefined, 'nope')) === undefined && C.withPreset(undefined, 'ink')?.background === '#14171d',
+      'an id that is not a preset changes nothing')
+  }
+}
+
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)
 process.exit(failures ? 1 : 0)

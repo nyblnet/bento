@@ -24,6 +24,7 @@ import {
 } from './model.ts'
 import { hasOther, lint, ratingMax } from './logic.ts'
 import type { BuilderOpts, Lint, Unmount } from './contract.ts'
+import { designPanel } from './design.ts'
 
 const SCALE_MIN = 0
 const SCALE_MAX = 10
@@ -861,6 +862,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
       })),
     )
     col.append(settings)
+    col.append(designPanel({ store, change, edit, reg, soft: (fn) => soft.push(fn) }))
 
     const order = allItems(doc).filter(isQuestion)
     const total = allItems(doc).length

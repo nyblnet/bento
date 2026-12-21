@@ -1,0 +1,97 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+
+/* bento/form — the builder's Design panel (design.ts).
+
+   The panel itself is builder chrome: the suite's palette, logical properties.
+   Only the preview card (.fm-design-pv) reads the theme's variables, which
+   theme.ts sets on that card and nowhere else. Choices are shown by a tick
+   and a heavier frame as well as colour. */
+
+.fm-design-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.fm-design-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 260px); gap: 16px; align-items: start; }
+@media (max-width: 640px) { .fm-design-body { grid-template-columns: minmax(0, 1fr); } }
+.fm-design-controls { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.fm-design-row { display: flex; flex-wrap: wrap; gap: 10px 12px; }
+.fm-design .fm-build-field { flex: 1 1 150px; }
+.fm-design .fm-build-field.fm-build-narrow { flex: 1 1 110px; }
+
+/* the presets */
+.fm-design-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+.fm-design-swatch {
+  position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 6px;
+  min-height: 44px; padding: 6px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; text-align: start; cursor: pointer;
+}
+.fm-design-swatch:hover:not(:disabled) { background: var(--chrome-2); }
+.fm-design-swatch:disabled { opacity: 0.5; cursor: default; }
+.fm-design-swatch[aria-checked="true"] { border: 2px solid var(--ink); padding: 5px; font-weight: 650; }
+.fm-design-swatch:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.fm-design-chip {
+  display: flex; align-items: flex-end; justify-content: flex-end; height: 34px; padding: 5px;
+  border-radius: 6px; border: 1px solid rgb(0 0 0 / 0.12);
+}
+.fm-design-dot { width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 0 0 2px rgb(255 255 255 / 0.7); }
+.fm-design-swatch-name { padding-inline: 2px; }
+.fm-design-tick {
+  position: absolute; inset-block-start: 9px; inset-inline-start: 9px; width: 18px; height: 18px;
+  border-radius: 50%; background: var(--ink); display: none; place-items: center;
+}
+.fm-design-tick::after {
+  content: ''; width: 8px; height: 4px; border: solid var(--surface); border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+.fm-design-swatch[aria-checked="true"] .fm-design-tick { display: grid; }
+
+/* the colours */
+.fm-design-colour-row { display: flex; align-items: center; gap: 8px; }
+.fm-design-picker {
+  flex: none; inline-size: 44px; block-size: 36px; padding: 2px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--field); cursor: pointer;
+}
+.fm-design-picker:disabled { opacity: 0.5; cursor: default; }
+.fm-design-picker:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.fm-design-hex { flex: 1 1 auto; min-width: 0; max-inline-size: 9em; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.fm-design-verdict { margin: 0; font-size: 12px; line-height: 1.4; color: var(--ink-2); }
+.fm-design-verdict::before { font-weight: 700; margin-inline-end: 4px; }
+.fm-design-verdict[data-state="ok"]::before { content: '\2713'; }
+.fm-design-verdict[data-state="low"], .fm-design-verdict[data-state="bad"] { color: var(--bad); font-weight: 600; }
+.fm-design-verdict[data-state="low"]::before, .fm-design-verdict[data-state="bad"]::before { content: '!'; }
+
+/* one at a time */
+.fm-design-onewrap { display: flex; flex-direction: column; gap: 0; }
+.fm-design-one { min-height: 36px; font-weight: 600; }
+.fm-design-help { font-size: 12px; color: var(--ink-2); padding-inline-start: 23px; }
+
+/* the preview card: the only themed element of the builder */
+.fm-design-figure { margin: 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.fm-design-pv {
+  display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--fm-bg); color: var(--ink);
+  font-family: var(--fm-font, inherit); font-size: 12px; line-height: 1.4; overflow: hidden; overflow-wrap: anywhere;
+  user-select: none;
+}
+.fm-design-pv-head {
+  padding: 10px 12px; border: 1px solid var(--line); border-top: 5px solid var(--fm-mark);
+  border-radius: min(var(--fm-radius), 14px); background: var(--fm-head-bg); color: var(--fm-head-ink);
+}
+.fm-design-pv[data-header="solid"] .fm-design-pv-head { border-color: var(--fm-head-bg); }
+.fm-design-pv[data-header="plain"] .fm-design-pv-head { border-top-width: 1px; }
+.fm-design-pv-title { font-size: 15px; font-weight: 700; line-height: 1.25; }
+.fm-design-pv-bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.fm-design-pv-fill { display: block; block-size: 100%; inline-size: 40%; background: var(--fm-mark); }
+.fm-design-pv-card {
+  display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--line);
+  border-radius: min(var(--fm-radius), 14px); background: var(--fm-card);
+}
+.fm-design-pv-label { font-weight: 650; font-size: 13px; }
+.fm-design-pv-opts { display: flex; flex-direction: column; gap: 4px; }
+.fm-design-pv-opt { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: min(var(--fm-radius), 8px); }
+.fm-design-pv-on { outline: 2px solid var(--fm-mark); outline-offset: -2px; background: var(--fm-sel); font-weight: 600; }
+.fm-design-pv-radio { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--muted); }
+.fm-design-pv-on .fm-design-pv-radio { border: 3px solid var(--fm-mark); }
+.fm-design-pv-field { height: 22px; border: 1px solid var(--muted); border-radius: min(var(--fm-radius), 6px); background: var(--field); }
+.fm-design-pv-btn {
+  align-self: flex-start; padding: 5px 14px; border-radius: min(var(--fm-radius), 10px);
+  background: var(--fm-btn); color: var(--fm-on-btn); font-weight: 600;
+}

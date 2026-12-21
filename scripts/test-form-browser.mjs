@@ -56,6 +56,13 @@
 //      is gone under reduced motion, nothing scrolls sideways at 320px, the
 //      respondent can switch to all at once, and the response is sealed and
 //      read by the owner file; a theme the owner's preview cannot use says so.
+//  13. the builder's Design panel: a preset chosen by arrow keys alone is one
+//      undoable commit each, and its colours are the ones on the screen in the
+//      panel's preview, the Preview tab and a saved form copy (rendered pixels,
+//      the builder chrome around it unchanged); a low-contrast accent typed in
+//      is kept and the panel says "Too low" with its ratio; "One question at a
+//      time" ticked by keyboard makes the saved copy show one question per
+//      step; Reset clears the theme; and at 390x844 nothing scrolls sideways.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -1398,6 +1405,159 @@ try {
   ok(deSave.lang === 'de' && typeof deCopy.html === 'string' && tags(deCopy.html) === shellTags && !/\sdir=/.test(tags(deCopy.html))
     && langKeys.length === 0,
   `a form copy saved from a German window carries no lang or dir change and no locale (window lang "${deSave.lang}"; saved ${tags(deCopy.html)}; shell ${shellTags}; language keys in the document ${JSON.stringify(langKeys)})`)
+
+  // ---- 13. the Design panel
+  {
+    const zlib = await import('node:zlib')
+    const pixel = async (page, x, y) => {
+      const png = await page.screenshot({ clip: { x, y, width: 1, height: 1 }, scale: 'css' })
+      const chunks = []
+      for (let i = 8; i < png.length;) {
+        const len = png.readUInt32BE(i), type = png.toString('ascii', i + 4, i + 8)
+        if (type === 'IDAT') chunks.push(png.subarray(i + 8, i + 8 + len))
+        i += 12 + len
+      }
+      const raw = zlib.inflateSync(Buffer.concat(chunks))
+      return '#' + [...raw.subarray(1, 4)].map((b) => b.toString(16).padStart(2, '0')).join('')
+    }
+    const near = (a, b) => [1, 3, 5].every((i) => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)) <= 3)
+    const missed = []
+    // with no panel (a build without it) every action is noted at once, not
+    // waited for, so the rows report inside the step's time budget
+    let has = true
+    const act = async (f) => {
+      if (!has) { missed.push('no Design panel'); return }
+      try { await f() } catch (e) { missed.push(String(e.message).split('\n')[0]) }
+    }
+    const OCEAN = { accent: '#0a6a94', background: '#e8f2f8', font: 'system', corners: 'soft', header: 'solid' }
+
+    const ds = await context.newPage()
+    ds.setDefaultTimeout(3000)
+    watch(ds, 'design panel')
+    await ds.goto(SHELL)
+    await ds.waitForFunction(() => window.bento?.doc)
+    const panel = () => ds.evaluate(() => {
+      const radios = [...document.querySelectorAll('[data-design] [role="radiogroup"] [role="radio"]')]
+      return {
+        n: radios.length,
+        stops: radios.filter((r) => r.tabIndex === 0).length,
+        checked: radios.filter((r) => r.getAttribute('aria-checked') === 'true').map((r) => r.dataset.preset),
+        focus: document.activeElement?.dataset?.preset ?? document.activeElement?.dataset?.k ?? '',
+        theme: window.bento.doc.theme ?? null,
+      }
+    })
+    const p0 = await panel()
+    has = p0.n > 0
+    const chromeBefore = await ds.evaluate(() => { const e = document.querySelector('[data-design]'); return e ? getComputedStyle(e).backgroundColor : '' })
+    // keyboard alone: focus the group's one tab stop, then arrows choose
+    await act(() => ds.locator('[data-design] [role="radio"][tabindex="0"]').focus())
+    await ds.keyboard.press('ArrowRight')
+    await ds.keyboard.press('ArrowRight')
+    await ds.keyboard.press('ArrowLeft')
+    const p1 = await panel()
+    ok(p0.n === 6 && p0.stops === 1 && p0.checked.length === 0 && p0.theme === null
+      && JSON.stringify(p1.checked) === '["ocean"]' && p1.focus === 'ocean' && p1.stops === 1 && JSON.stringify(p1.theme) === JSON.stringify(OCEAN),
+    `the six presets are one radiogroup with one tab stop; arrow keys choose, focus following (${JSON.stringify({ p0, p1 })})`)
+    await ds.keyboard.press('Control+z')
+    const p2 = await panel()
+    await ds.keyboard.press('Control+Shift+z')
+    const p3 = await panel()
+    ok(JSON.stringify(p2.checked) === '["forest"]' && p2.theme?.accent === '#2e6b3a' && JSON.stringify(p3.checked) === '["ocean"]' && p3.focus === 'ocean',
+      `each choice is one undoable commit: undo goes back to the preset before, redo forward (${JSON.stringify({ undo: p2.checked, redo: p3.checked, focus: p3.focus })})`)
+
+    // the preview card carries the theme; the builder around it does not
+    const pvBox = await ds.evaluate(() => { const r = document.querySelector('[data-design-preview]')?.getBoundingClientRect(); return r ? { x: r.x, y: r.y, w: r.width, h: r.height } : null })
+    let pvPage = '', pvHead = '', chromePx = ''
+    await act(async () => {
+      await ds.locator('[data-design-preview]').scrollIntoViewIfNeeded()
+      const b = await ds.evaluate(() => { const r = document.querySelector('[data-design-preview]').getBoundingClientRect(); const h = document.querySelector('.fm-design-pv-head').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, hy: h.y + h.height / 2, hx: h.x + h.width - 8 } })
+      pvPage = await pixel(ds, b.x + 4, b.y + b.h - 4)
+      pvHead = await pixel(ds, b.hx, b.hy)
+      const s = await ds.evaluate(() => { const r = document.querySelector('[data-design] .fm-design-head').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + 2 } })
+      chromePx = await pixel(ds, s.x, s.y)
+    })
+    const chromeAfter = await ds.evaluate(() => { const e = document.querySelector('[data-design]'); return e ? getComputedStyle(e).backgroundColor : '' })
+    ok(!!pvBox && near(pvPage, OCEAN.background) && near(pvHead, OCEAN.accent) && !!chromeBefore && chromeAfter === chromeBefore && !near(chromePx, OCEAN.background),
+      `the preview card is drawn in the theme (page ${pvPage}, solid header ${pvHead}) and the builder around it is not (panel ${chromePx}, ${chromeAfter})`)
+
+    // the Preview tab and a saved form copy carry it
+    await act(() => ds.locator('[data-tab="preview"]').click())
+    const tabPx = await pixel(ds, 4, 300)
+    await act(() => ds.locator('[data-tab="build"]').click())
+    const designFile = join(tmp, 'design.bento.html')
+    writeFileSync(designFile, await ds.evaluate(() => window.bento.serializeCopy()))
+    const dc = await context.newPage()
+    await dc.goto(pathToFileURL(designFile).href)
+    await dc.waitForFunction(() => window.bento?.doc)
+    const copyPx = await pixel(dc, 4, 300)
+    const copyFont = await dc.evaluate(() => window.bento.doc.theme?.header)
+    await dc.close()
+    ok(near(tabPx, OCEAN.background) && near(copyPx, OCEAN.background) && copyFont === 'solid',
+      `the Preview tab (${tabPx}) and a saved form copy (${copyPx}) show the chosen preset's page`)
+
+    // a low-contrast accent, typed: kept, and warned about in words with its ratio
+    await act(async () => {
+      const hex = ds.locator('[data-design] .fm-design-hex').first()
+      await hex.focus()
+      await ds.keyboard.press('Control+a')
+      await ds.keyboard.type('#ffff00')
+    })
+    const low = await ds.evaluate(() => {
+      const v = document.querySelector('[data-design] .fm-design-verdict')
+      return { text: v?.textContent ?? '', state: v?.dataset.state, shown: !!v && !v.hidden && v.getClientRects().length > 0, accent: window.bento.doc.theme?.accent }
+    })
+    ok(low.shown && low.state === 'low' && /^Too low: 1\.\d:1, needs 3\.0:1\./.test(low.text) && low.accent === '#ffff00',
+      `a yellow accent is kept as typed and the panel warns, in words and a ratio (${JSON.stringify(low)})`)
+    await act(async () => {
+      const hex = ds.locator('[data-design] .fm-design-hex').first()
+      await ds.keyboard.press('Control+a')
+      await ds.keyboard.type('#0a6a94')
+      await hex.blur()
+    })
+    const fine = await ds.evaluate(() => document.querySelector('[data-design] .fm-design-verdict')?.textContent ?? '')
+    ok(/^AA ok \(5\.\d:1\)$/.test(fine), `a readable accent says so ("${fine}")`)
+
+    // one question at a time, by keyboard; the form copy then shows one question per step
+    await act(async () => {
+      await ds.locator('[data-design] [data-k="design|one"]').focus()
+      await ds.keyboard.press('Space')
+    })
+    const oneOn = await ds.evaluate(() => window.bento.doc.settings?.oneAtATime === true)
+    const oneFile = join(tmp, 'design-one.bento.html')
+    writeFileSync(oneFile, await ds.evaluate(() => window.bento.serializeCopy()))
+    const oc = await context.newPage()
+    await oc.goto(pathToFileURL(oneFile).href)
+    await oc.waitForFunction(() => window.bento?.doc)
+    const oneView = await oc.evaluate(() => ({
+      view: document.querySelector('form[data-fill]')?.dataset.view,
+      shown: [...document.querySelectorAll('[data-fill] .fm-fill-q')].filter((c) => c.getClientRects().length).length,
+    }))
+    await oc.close()
+    ok(oneOn && oneView.view === 'one' && oneView.shown === 1,
+      `"One question at a time", ticked by keyboard, makes the form copy show one question per step (${JSON.stringify(oneView)})`)
+
+    // reset
+    const preReset = (await panel()).theme
+    await act(() => ds.locator('[data-design] [data-k="design|reset"]').click())
+    const p4 = await panel()
+    ok(preReset !== null && p4.theme === null && p4.checked.length === 0, `Reset clears the theme (${JSON.stringify(preReset)} -> ${JSON.stringify(p4.theme)})`)
+
+    // a phone
+    await ds.setViewportSize({ width: 390, height: 844 })
+    const phone = await ds.evaluate(() => {
+      const r = (s) => document.querySelector(s)?.getBoundingClientRect()
+      return {
+        wide: document.documentElement.scrollWidth,
+        swatches: [...document.querySelectorAll('[data-design] [role="radio"]')].map((b) => Math.round(b.getBoundingClientRect().height)),
+        below: (r('[data-design-preview]')?.y ?? 0) > (r('[data-design] [data-k="design|one"]')?.y ?? 1e9),
+        inside: (r('[data-design-preview]')?.right ?? 1e9) <= 390,
+      }
+    })
+    ok(phone.wide <= 390 && phone.swatches.every((h) => h >= 44) && phone.below && phone.inside,
+      `at 390x844 nothing scrolls sideways, every swatch is at least 44px, the preview sits under the controls (${JSON.stringify(phone)})`)
+    ok(missed.length === 0, `every action of the Design section could be done (${JSON.stringify(missed)})`)
+    await ds.close()
+  }
 
   // ---- and through all of it
   ok(errors.length === 0, `no page or console error in any window (${JSON.stringify(errors)})`)
