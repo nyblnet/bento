@@ -11,6 +11,18 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Equation": "数式",
+  "A formula, typed in TeX": "TeX で書く数式",
+  "the formula is too long": "数式が長すぎます",
+  "braces nested too deeply": "波括弧の入れ子が深すぎます",
+  "the formula is too large": "数式が大きすぎます",
+  "the engine produced something unexpected": "エンジンが想定外の結果を返しました",
+  "Equation source (TeX)": "数式のソース (TeX)",
+  "Type a TeX formula, like E = mc^2": "TeX で数式を入力（例: E = mc^2）",
+  "⇧↵ new line · ↵ done": "⇧↵ 改行 · ↵ 完了",
+  "Empty equation": "空の数式",
+  "Not rendered: {what}": "表示できません: {what}",
+  "Equation — or type $x^2$": "数式 — または $x^2$ と入力",
   "A card for an address you type": "入力したアドレスのカード",
   "A card that opens a page": "ページを開くカード",
   "A daily entry can be saved as a template too — its date is not saved with it.": "日次のページもテンプレートとして保存できます。その日付は保存されません。",
@@ -917,7 +929,7 @@ export const ja: Catalog = {
   "Add a table — edit the cells in place": "表を追加 — セルはその場で編集",
   "Add a chart of the issues in this space": "この Space のイシューのグラフを追加",
   "Add a view of the issues in this space — a board, a list, a table or a gallery": "この Space のイシューのビューを追加 — ボード・リスト・表・ギャラリー",
-  "Add a code block": "コードブロックを追加",
+  "Add a code block or an equation": "コードブロックまたは数式を追加",
   "Add another page’s content, kept in step with it": "別のページの内容を追加 — 元のページと連動します",
   "Chart": "グラフ",
   "Embed": "埋め込み",

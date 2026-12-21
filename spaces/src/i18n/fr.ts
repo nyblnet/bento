@@ -11,6 +11,18 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "Equation": "Équation",
+  "A formula, typed in TeX": "Une formule saisie en TeX",
+  "the formula is too long": "la formule est trop longue",
+  "braces nested too deeply": "accolades imbriquées trop profondément",
+  "the formula is too large": "la formule est trop grande",
+  "the engine produced something unexpected": "le moteur a produit un résultat inattendu",
+  "Equation source (TeX)": "Source de l’équation (TeX)",
+  "Type a TeX formula, like E = mc^2": "Saisissez une formule TeX, comme E = mc^2",
+  "⇧↵ new line · ↵ done": "⇧↵ nouvelle ligne · ↵ terminé",
+  "Empty equation": "Équation vide",
+  "Not rendered: {what}": "Non rendu : {what}",
+  "Equation — or type $x^2$": "Équation — ou tapez $x^2$",
   "A card for an address you type": "Une carte pour une adresse que vous saisissez",
   "A card that opens a page": "Une carte qui ouvre une page",
   "A daily entry can be saved as a template too — its date is not saved with it.": "Une entrée quotidienne peut aussi être enregistrée comme modèle : sa date n’est pas enregistrée avec elle.",
@@ -917,7 +929,7 @@ export const fr: Catalog = {
   "Add a table — edit the cells in place": "Ajouter un tableau — modifiez les cellules sur place",
   "Add a chart of the issues in this space": "Ajouter un graphique des tickets de cet espace",
   "Add a view of the issues in this space — a board, a list, a table or a gallery": "Ajouter une vue des tickets de cet espace — un tableau, une liste, une table ou une galerie",
-  "Add a code block": "Ajouter un bloc de code",
+  "Add a code block or an equation": "Ajouter un bloc de code ou une équation",
   "Add another page’s content, kept in step with it": "Ajouter le contenu d’une autre page, tenu à jour avec elle",
   "Chart": "Graphique",
   "Embed": "Intégration",

@@ -23,6 +23,7 @@
 import type { Block } from './model'
 import { effectiveParents, tableOf, writeTable, linkCard } from './model.ts'
 import { anchorOf, embedToMd } from './embed.ts'
+import { escSource, sourceOf } from './mathtex.ts'
 import type { IconName } from './icons'
 
 export interface BlockSpec {
@@ -244,6 +245,31 @@ export const SPECS: BlockSpec[] = [
     md: [/^```(\w*) $/],
     init: (b, m) => { const lang = m?.[1]; if (lang) b.lang = lang },
     toMd: (b, text) => ['```' + String(b.lang ?? ''), text, '```'],
+  },
+  {
+    // A DISPLAYED FORMULA (maths.ts, mathtex.ts). Its html is the TeX source as
+    // html-escaped plain text — a code block's storage, for a code block's
+    // reasons: what is stored is what was typed, so collaboration merges the
+    // typing and an older build, which renders an unknown type's html, shows
+    // the source as a line of text and loses nothing on a re-save.
+    //
+    // Two triggers: `$$ ` on an empty line opens an empty one, and a line that
+    // is nothing but `$$…$$` becomes one holding that formula — the shape
+    // Obsidian and GitHub read as display maths. `text: true` so the block menu
+    // offers it as a conversion; the source is the text.
+    type: 'math', label: 'Equation', hint: 'A formula, typed in TeX', icon: 'sigma',
+    tag: 'div', text: true, custom: true,
+    md: [/^\$\$ $/, /^\$\$([^$]*[^$\s][^$]*)\$\$$/],
+    // MUST NOT CLOBBER (see BlockSpec.init): a paragraph turned into an
+    // equation keeps its words as the source, without their marks — the
+    // stored form is escaped plain text, never inline html.
+    init: (b, m) => {
+      if (m?.[1] !== undefined) b.html = escSource(m[1].trim())
+      else if (b.html) b.html = escSource(sourceOf(b.html))
+    },
+    // `$$` on its own line, the source, `$$` — read back by markdown.ts as
+    // this block. The text is the source, so nothing in it is escaped.
+    toMd: (_b, text) => ['$$', text, '$$'],
   },
   {
     type: 'divider', label: 'Divider', hint: '---', icon: 'divider',

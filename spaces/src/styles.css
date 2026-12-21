@@ -778,6 +778,60 @@ button.sp-callout-chip:hover { text-decoration: underline; text-underline-offset
 .sp-b-code code { font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; }
 .sp-b-code code:focus { outline: none; }
 
+/* ————— maths (maths.ts) —————
+   A formula is drawn by the browser's MathML with the browser's own `math`
+   font family, exactly as slides draws it — naming a maths font fixes nothing
+   (slides/src/styles.css says why, and has reverted it three times).
+
+   THE EQUATION BLOCK is its formula, centred, on every surface; in the editor
+   its TeX source sits under it in a code well, SHOWN ONLY WHILE THE BLOCK HAS
+   FOCUS. The source is collapsed, never `display:none`, so it stays
+   focusable: an arrow key or a click lands in it and `:focus-within` opens
+   it. No state, so nothing to get out of step. */
+.sp-b-math { position: relative; margin: 6px 0; }
+.sp-math-view {
+  text-align: center; padding: 10px 12px; overflow-x: auto; overflow-y: hidden;
+  border-radius: var(--radius); font-size: 1.1em;
+}
+.sp-math-view math { margin: 0; }
+.sp-math-edit .sp-math-src:focus { outline: none; }
+.sp-app:not(.sp-reading) .sp-b-math .sp-math-view { cursor: text; transition: background .12s; }
+.sp-app:not(.sp-reading) .sp-b-math:hover .sp-math-view,
+.sp-b-math:focus-within .sp-math-view { background: var(--chrome); }
+.sp-math-none { color: var(--ph); font-size: 14px; font-style: italic; }
+/* a formula the engine refused: the source, as typed, never a blank */
+.sp-math-bad { text-align: start; }
+.sp-math-bad pre { margin: 0; white-space: pre-wrap; }
+.sp-math-bad code { font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); }
+.sp-math-edit {
+  margin-top: 6px; padding: 10px 14px 8px;
+  background: var(--chrome); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.sp-b-math:focus-within .sp-math-edit { border-color: var(--edge); }
+.sp-b-math:not(:focus-within) > .sp-math-edit {
+  position: absolute; inset-inline-start: 0; top: 0; width: 1px; height: 1px; margin: 0; padding: 0;
+  overflow: hidden; clip-path: inset(50%); opacity: 0; pointer-events: none; border: 0;
+}
+.sp-math-src {
+  display: block; min-height: 1.6em;
+  font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.sp-math-src[data-empty]::before { content: attr(data-ph); color: var(--ph); pointer-events: none; }
+.sp-math-foot {
+  display: flex; gap: 12px; justify-content: space-between; align-items: baseline;
+  margin-top: 6px; font-size: 11px; color: var(--muted);
+}
+.sp-math-hint { color: var(--tone-caution); }
+.sp-math-keys { margin-inline-start: auto; white-space: nowrap; }
+
+/* AN INLINE FORMULA. In an editable block it is a chip whose light text is its
+   source and whose drawing is in a shadow root (maths.ts): a click unfolds it
+   back into text. `$$…$$` in a line is display maths, on its own line. */
+.sp-imath { white-space: nowrap; }
+.sp-imath[contenteditable='false'] { cursor: pointer; border-radius: 4px; padding: 0 1px; }
+.sp-imath[contenteditable='false']:hover { background: var(--chrome-2); }
+.sp-imath-d { display: block; text-align: center; white-space: normal; margin: 6px 0; overflow-x: auto; }
+
 /* ————— syntax colours —————
    Six roles. `--code-*` are defined per theme at the top of this file; the
    other two reuse the suite's palette — comments are --muted and numbers are
@@ -1282,7 +1336,7 @@ a.sp-embed-src:hover { color: var(--ink); text-decoration: underline; }
   .sp-main { overflow: visible; --sp-pad-x: 0px; --sp-pad-y: 0px; padding: 0; background: #fff; }
   .sp-toggle-body[hidden] { display: block !important; }  /* toggles print OPEN */
   .sp-b-h1, .sp-b-h2, .sp-b-h3, .sp-title { break-after: avoid; }
-  .sp-b-code, .sp-b-image figure, .sp-b-quote { break-inside: avoid; }
+  .sp-b-code, .sp-b-math, .sp-b-image figure, .sp-b-quote { break-inside: avoid; }
   /* A TABLE ON PAPER. The scroller is a screen affordance and would CLIP on
      paper (an overflow box prints what fits and drops the rest), so it is
      unwound; the header tint goes the way the callout's does, because browsers

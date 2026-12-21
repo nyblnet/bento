@@ -11,6 +11,18 @@
 import type { Catalog } from '../i18n'
 
 export const zh_Hans: Catalog = {
+  "Equation": "公式",
+  "A formula, typed in TeX": "用 TeX 输入的公式",
+  "the formula is too long": "公式太长",
+  "braces nested too deeply": "花括号嵌套太深",
+  "the formula is too large": "公式太大",
+  "the engine produced something unexpected": "引擎生成了意外的内容",
+  "Equation source (TeX)": "公式源码（TeX）",
+  "Type a TeX formula, like E = mc^2": "输入 TeX 公式，例如 E = mc^2",
+  "⇧↵ new line · ↵ done": "⇧↵ 换行 · ↵ 完成",
+  "Empty equation": "空公式",
+  "Not rendered: {what}": "未能渲染：{what}",
+  "Equation — or type $x^2$": "公式 — 或输入 $x^2$",
   "A card for an address you type": "为你输入的网址生成的卡片",
   "A card that opens a page": "打开某个页面的卡片",
   "A daily entry can be saved as a template too — its date is not saved with it.": "每日条目也可以保存为模板——它的日期不会一起保存。",
@@ -917,7 +929,7 @@ export const zh_Hans: Catalog = {
   "Add a table — edit the cells in place": "添加表格 — 直接编辑单元格",
   "Add a chart of the issues in this space": "添加此空间中事项的图表",
   "Add a view of the issues in this space — a board, a list, a table or a gallery": "添加此空间中事项的视图 — 看板、列表、表格或图库",
-  "Add a code block": "添加代码块",
+  "Add a code block or an equation": "添加代码块或公式",
   "Add another page’s content, kept in step with it": "添加另一个页面的内容，并与其保持同步",
   "Chart": "图表",
   "Embed": "嵌入",
