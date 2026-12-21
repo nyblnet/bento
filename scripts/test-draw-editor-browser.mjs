@@ -76,7 +76,9 @@
 //      connects the other way; Escape cancels cleanly and Delete in the mode
 //      deletes nothing; Ctrl+Z ends the mode and undoes. Each action says one
 //      exact sentence in the live region; `I` says a shape's ins and outs and
-//      a connector's ends and label; the outline says "connected from".
+//      a connector's ends and label; the outline says "connected from". A held
+//      Enter or Escape acts once; a target deleted under the cursor is
+//      replaced aloud, so Enter connects to the shape last named.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand (two-letter sections after a comma: DRAW_SECTIONS=,AL).
@@ -139,7 +141,9 @@
 //      (the selection's words replace "Connected A to B"); let a key the
 //      mode does not know fall through (Delete removes the source); select
 //      the new connector instead of where it went; stop ending the mode on
-//      focusout; hide fromPhrase from the outline in main.ts -> AL goes red.
+//      focusout; hide fromPhrase from the outline in main.ts; drop
+//      `linkHeld` (a held Enter opens the label editor); move the cursor off a
+//      deleted target without saying so -> AL goes red.
 //      (keylink.ts's ordering rules are held by scripts/test-draw-keylink.ts.)
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
@@ -1992,6 +1996,49 @@ try {
     const rows = await p.evaluate(() => [...document.querySelectorAll('.d-outline .d-row')].map((r) => r.textContent))
     const gamma = rows.find((r) => r.startsWith('Gamma')) ?? ''
     ok(/connected from Beta.*Delta\?/.test(gamma) || /connected from Delta\?.*Beta/.test(gamma), `the outline row for Gamma says what it is connected from (${JSON.stringify(gamma)})`)
+
+    // a held key: the Enter or Escape that ends the mode auto-repeats, and a
+    // repeat is not a new press (no label editor on the shape connected to,
+    // no dropped selection)
+    await p.evaluate(() => { window.bento.canvas.root.focus(); window.bento.select(['a']) })
+    await frames(p)
+    const held = async (k) => { await p.keyboard.down(k); await p.keyboard.down(k); await p.keyboard.down(k); await p.keyboard.up(k); await frames(p) }
+    let e0 = (await state()).edges.length
+    await key('Shift+C')
+    await heard()
+    await held('Enter')
+    s = await state()
+    const saidHeld = await heard()
+    ok(s.edges.length === e0 + 1 && s.sel.length === 1 && s.sel[0] !== 'a' && !(await p.evaluate(() => !!document.querySelector('textarea.d-edit'))) && s.focus
+      && saidHeld.length === 1 && saidHeld[0].startsWith('Connected Alpha to '),
+      `holding Enter makes one connector and says so once; its repeats open no label editor (${JSON.stringify([s.edges.length - e0, s.sel, saidHeld, s.focus])})`)
+    const reset = async () => { await p.evaluate(() => { window.bento.canvas.root.focus(); window.bento.select(['a']) }); await frames(p) }
+    await reset() // each row on its own: a held Enter that went wrong left an editor open
+    await key('Shift+C')
+    await held('Escape')
+    s = await state()
+    ok(isDeepStrictEqual(s.sel, ['a']) && s.live === 'Connecting cancelled' && !s.to,
+      `holding Escape cancels and keeps the selection; its repeats do not clear it (${JSON.stringify([s.sel, s.live])})`)
+
+    // the shape under the cursor goes (a peer, a script) while connecting: the
+    // cursor moves on and SAYS where, so Enter never connects to a shape other
+    // than the one last named
+    await reset()
+    await key('Shift+C')
+    const was = (await state()).live
+    const gone = await p.evaluate(() => { const c = window.bento.canvas; return c.link?.to })
+    await heard()
+    await p.evaluate((id) => window.bento.store.change(() => { const sh = window.bento.store.page.shapes; sh.splice(sh.findIndex((x) => x.id === id), 1) }), gone)
+    await frames(p)
+    const saidMove = await heard()
+    s = await state()
+    const nowName = s.chip?.text.match(/^(.*?)Enter connects/)?.[1] ?? '?'
+    ok(!!gone && !!s.to && saidMove.length === 1 && saidMove[0].startsWith(`Connect to ${nowName}, `) && s.live === saidMove[0],
+      `its target deleted, the cursor moves to the next shape and says it (${JSON.stringify([was, gone, saidMove, nowName])})`)
+    e0 = s.edges.length
+    await key('Enter')
+    s = await state()
+    ok(s.edges.length === e0 + 1 && s.live === `Connected Alpha to ${nowName}`, `and Enter connects to the shape it named (${JSON.stringify(s.live)})`)
     ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
     await ctx.close()
   }

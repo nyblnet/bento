@@ -176,6 +176,9 @@ export class Canvas {
   private linkChip: HTMLElement | null = null
   /** a selection made by an action that says its own words: not announced */
   private hush = false
+  /** the Enter or Escape that ended connecting: its auto-repeat is not a new
+   *  press, so holding it never opens the label editor or drops the selection */
+  private linkHeld = ''
 
   constructor(private store: Store, host: HTMLElement, private hooks: CanvasHooks) {
     const root = (this.root = document.createElement('div'))
@@ -1492,8 +1495,8 @@ export class Canvas {
     const l = this.link!
     const key = e.key
     if (e.metaKey || e.ctrlKey || e.altKey) { this.endLink(false); return false }
-    if (key === 'Escape') { this.endLink(true); return true }
-    if (key === 'Enter') { this.commitLink(e.shiftKey); return true }
+    if (key === 'Escape') { this.linkHeld = key; this.endLink(true); return true }
+    if (key === 'Enter') { this.linkHeld = key; this.commitLink(e.shiftKey); return true }
     const cands = linkTargets(this.page, l.from)
     const at = cands.findIndex((s) => s.id === l.to)
     let next: Shape | null | undefined
@@ -1550,9 +1553,11 @@ export class Canvas {
     const l = this.link
     const from = l && shapeOf(this.page, l.from)
     let to = l && shapeOf(this.page, l.to)
-    // the cursor's shape went (an undo, another page): the next one, or none
-    if (l && from && !to) { to = linkTargets(this.page, from.id)[0] ?? null; if (to) l.to = to.id }
+    // the cursor's shape went (a peer, a script): the next one, said aloud, so
+    // Enter never connects to a shape other than the one last named; or none
+    if (l && from && !to) { to = linkTargets(this.page, from.id)[0] ?? null; if (to) { l.to = to.id; this.say(this.linkPhrase(to)) } }
     if (!l || !from || !to) {
+      if (l) this.say(t('Connecting cancelled'))
       this.link = null
       this.linkChip?.remove()
       this.linkChip = null
@@ -1598,6 +1603,7 @@ export class Canvas {
 
   private onKey(e: KeyboardEvent): void {
     if (e.target === this.editing?.ta) return
+    if (this.linkHeld) { if (e.repeat && e.key === this.linkHeld) { e.preventDefault(); e.stopPropagation(); return } this.linkHeld = '' }
     if (this.link && this.linkKey(e)) { e.preventDefault(); e.stopPropagation(); return }
     const mod = e.metaKey || e.ctrlKey
     const key = e.key
