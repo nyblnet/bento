@@ -88,6 +88,8 @@ load contract and format additivity.
 | `src/assets.ts` | content-addressed images and clips, and the image downscale |
 | `src/assets.ts` | content-addressed images and the downscale |
 | `src/portable.ts` | the two exits: a page out as its own space, another space in under a page |
+| `src/migrate.ts` | an import's whole plan: `notion.ts` (a Notion export → notes and databases), `markdown.ts` (notes → pages), `frontprops.ts` (frontmatter and CSV cells → typed fields). Pure |
+| `src/zipin.ts` | the bounded zip reader a dropped export goes through — count, total, ratio and name checks before a byte is inflated |
 | `src/todeck.ts` | a page out as a **`bento/slides` document** — the mapping, and what it says it dropped. Pure and DOM-free |
 | `src/about.ts` | updates, language, password, exports |
 | `src/i18n/` | per-locale catalogs; `packed.ts` is generated and is what ships |
@@ -112,8 +114,16 @@ becomes a page, folders become the page tree, and `[[wikilinks]]` are resolved
 target outside the import stays as the literal `[[Name]]` rather than silently
 un-linking. The parse (`src/markdown.ts`) is pure and DOM-free; the browser
 half (`editor.ts importFiles`) reads image bytes, runs `sanitizeInline` over
-every block, and commits the whole import in ONE step. Frontmatter is kept
-verbatim in a marked block — the reasoning is in `docs/DECISIONS.md`.
+every block, and commits the whole import in ONE step. Frontmatter keys whose
+type is not in doubt become fields (`src/frontprops.ts`); the rest stays
+verbatim in a marked block — the rules are in `docs/DECISIONS.md` (2026-12-21).
+
+A **Notion export** (a `.zip` or its folder) goes through `src/notion.ts`
+first, which rewrites it into what the markdown importer already reads: ids off
+the names, a page and its folder as one folder note, relative links as
+wikilinks on the new paths, each database CSV as a page with a page per row.
+`src/migrate.ts` composes the three readers into one pure plan; `src/zipin.ts`
+is the bounded zip reader and `src/importui.ts` the report.
 
 An image referenced by a relative path is resolved against the files that were
 actually selected; when it is not there, the block becomes text quoting the
