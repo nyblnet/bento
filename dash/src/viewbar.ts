@@ -36,10 +36,10 @@ import type { Column, TableSheet, TableView } from './model.ts'
 import { fromFilters } from './filter.ts'
 import { formatValue } from './format.ts'
 import { insertRowsAt } from './rowcol.ts'
-import { activeView, activeViewId, setActiveView, DRAWN_KINDS } from './activeview.ts'
+import { activeView, activeViewId, setActiveView, seedActiveViews, DRAWN_KINDS } from './activeview.ts'
 import {
   calendarMonth, dayOf, defaultBy, kanbanLanes, laneOptions, moveCard, moveToDay, newViewId,
-  readViews, shownColumns, viewOrder, viewState, writeViews, type Lane,
+  readViews, ridAt, rowOfRid, shownColumns, viewOrder, viewState, writeViews, type Lane,
 } from './views.ts'
 
 export interface ViewBarHost {
@@ -82,6 +82,9 @@ const viewKey = (s: TableSheet, v: TableView): string => {
 export function mountViewBar(host: ViewBarHost): ViewBar {
   const { store, grid, bar, gridEl } = host
   bar.setAttribute('role', 'toolbar')
+  // which view each table opens on is read from the file ONCE, here, before any
+  // peer is connected — never again from a collaborator's later write
+  seedActiveViews(store.doc.sheets)
   bar.setAttribute('aria-label', t('Views of this table'))
   const board = el('div', 'dxv-board')
   board.hidden = true
@@ -462,6 +465,11 @@ export function mountViewBar(host: ViewBarHost): ViewBar {
 
   // --- kanban -------------------------------------------------------------------
 
+  /** lane element → its lane, for the board drawn NOW. A drop reads the lane off
+   *  the element under the pointer at drop time, never an index captured when
+   *  the drag began: a collaborator's edit mid-drag redraws the board. */
+  const laneOf = new WeakMap<HTMLElement, Lane>()
+
   const addCard = (lane: Lane, foot: HTMLElement): void => {
     const input = el('input', 'dxv-add-in')
     input.placeholder = t('New card title')
@@ -510,6 +518,7 @@ export function mountViewBar(host: ViewBarHost): ViewBar {
       const col = el('section', 'dxv-lane')
       col.dataset.drop = String(i)
       col.dataset.lane = lane.value === null ? '' : String(lane.value)
+      laneOf.set(col, lane)
       const head = el('header', 'dxv-lane-head')
       head.append(el('span', 'dxv-lane-name', lane.value === null ? t('No value') : lane.label || String(lane.value)),
         el('span', 'dxv-lane-n', String(lane.rows.length)))
@@ -517,12 +526,17 @@ export function mountViewBar(host: ViewBarHost): ViewBar {
       const body = el('div', 'dxv-lane-body')
       for (const row of lane.rows.slice(0, LANE_CAP)) {
         const c = card(s, v, row, 3)
+        // the RECORD, not its position: rows can move under a drag in flight
+        const rid = ridAt(s, row)
         draggable(c, (tg) => {
-          const to = Number(tg.dataset.drop)
-          if (to === i || !lanes[to]) return
+          const to = laneOf.get(tg)
           const cur = table()
           const view = cur && activeView(cur)
-          const p = cur && view ? moveCard(cur, view, row, lanes[to].value) : null
+          if (!to || !cur || !view) return
+          const now = rowOfRid(cur, rid)
+          // gone, or already in that lane (as the board drawn now shows it)
+          if (now < 0 || to.rows.includes(now)) return
+          const p = moveCard(cur, view, now, to.value)
           if (p) store.commit(p)
         })
         // the keyboard's drag: Alt+← / Alt+→ move the card one lane over
@@ -595,14 +609,17 @@ export function mountViewBar(host: ViewBarHost): ViewBar {
       gridEl2.append(el('div', 'dxv-wd', new Date(Date.UTC(2024, 0, 1 + i)).toLocaleDateString(loc, { weekday: 'short', timeZone: 'UTC' })))
     }
     const place = (row: number, c: HTMLElement): void => {
+      const rid = ridAt(s, row)
       draggable(c, (tg) => {
         const day = tg.dataset.day
         const cur = table()
         const view = cur && activeView(cur)
         if (!day || !cur || !view?.by) return
-        const was = getter(cur)(view.by, row)
+        const now = rowOfRid(cur, rid)
+        if (now < 0) return
+        const was = getter(cur)(view.by, now)
         if (dayOf(was) === day) return
-        const p = moveToDay(cur, view, row, day, was)
+        const p = moveToDay(cur, view, now, day, was)
         if (p) store.commit(p)
       })
     }

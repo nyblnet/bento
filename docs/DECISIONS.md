@@ -18686,7 +18686,8 @@ and its mutant rig.
   that bites. An empty list drops the key, so a table whose last view is deleted saves as before views.
 - **Which view is on screen is viewer state** (dash/src/activeview.ts), not an op: a collaborator switching to a
   kanban must not switch everyone, and a switch is not an undo step. `TableSheet.view` is only the view a file
-  opens on, written when a view is created.
+  opens on, written when a view is created; each reader's choice is seeded from it ONCE per sheet (at mount,
+  before any peer connects) and never re-read, so a peer creating a view does not move anyone's screen.
 - **A saved grid view's filter and sort ARE document state** (Airtable's behaviour): changing them while the view
   is up writes them into the view as one undoable patch. The plain grid ("All rows") keeps its filters as viewer
   state, unchanged. A grid view's hidden fields hide on top of the column's own `hidden` through `hiddenSet`, so

@@ -21,6 +21,11 @@
 //      and the deleted view's chip goes;
 //   8. leaving for a spreadsheet tab hides the bar, and coming back puts the
 //      grid view's filter back (a sheet switch clears the grid's filters).
+//   9. a collaborator's view write (a new view made the file's default) does
+//      not switch THIS reader's screen onto it;
+//  10. a row inserted while a card is in the air does not retarget the drop:
+//      the dragged RECORD lands in the lane under the pointer, nothing else
+//      changes.
 // DASH_SHELL=<path> runs it against another build (the fails-on-old-code check).
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
@@ -240,6 +245,50 @@ try {
     await page.waitForTimeout(150)
     ok(await page.locator('.dxv-chip[aria-pressed="true"]').getAttribute('data-view') === gv.id, 'back on the table, its grid view is still the one up')
     ok(await gridRows(page) === filtered, `with its filter, which a sheet switch clears from the grid (${await gridRows(page)})`)
+    await ctx.close()
+  }
+
+  {
+    const { ctx, page } = await fresh()
+    console.log('\na collaborator\'s view does not move this screen')
+    // the same patch a peer's "New view ▸ Kanban" sends: the list plus `view`
+    await page.evaluate(() => window.bento.commit({ op: 'setSheetProps', sheet: 'sheet-pipeline',
+      props: { tableViews: [{ id: 'vpeer', name: 'Peer board', kind: 'kanban', by: 'stage' }], view: 'vpeer' } }))
+    await page.waitForTimeout(150)
+    ok(await page.locator('.dxv-chip[data-view="vpeer"]').count() === 1, 'the peer\'s view arrives as a chip')
+    ok(!(await page.locator('.dxv-board').isVisible()), 'but no board covers this reader\'s grid')
+    ok(await page.locator('.dxv-chip[data-view=""]').getAttribute('aria-pressed') === 'true', 'and All rows is still the view on screen')
+
+    console.log('\na row inserted mid-drag does not retarget the drop')
+    await page.locator('.dxv-chip[data-view="vpeer"]').click()
+    await page.waitForTimeout(120)
+    const before = await pipeline(page)
+    const card = page.locator('.dxv-lane').nth(1).locator('.dxv-card').first()
+    const row = Number(await card.getAttribute('data-row'))
+    const rid = before.rids[row]
+    const a = await center(page, card)
+    const b = await center(page, page.locator('.dxv-lane').nth(2).locator('.dxv-lane-body'))
+    await page.mouse.move(a.x, a.y)
+    await page.mouse.down()
+    for (let i = 1; i <= 3; i++) await page.mouse.move(a.x + i * 8, a.y + i * 8)
+    // a collaborator's row lands at the top while the card is in the air
+    await page.evaluate(() => {
+      const s = window.bento.doc.sheets.find((x) => x.id === 'sheet-pipeline')
+      const max = Math.max(...s.rids.map(([st, n]) => st + n))
+      window.bento.commit({ op: 'insertRows', sheet: 'sheet-pipeline', rids: [max + 1000], at: [0], values: { region: ['PEER'], stage: ['Open'] } })
+    })
+    await page.waitForTimeout(100)
+    const sx = a.x + 24
+    const sy = a.y + 24
+    for (let i = 1; i <= 8; i++) await page.mouse.move(sx + ((b.x - sx) * i) / 8, sy + ((b.y - sy) * i) / 8)
+    await page.mouse.up()
+    await page.waitForTimeout(150)
+    const after = await pipeline(page)
+    const at = (st, r) => st.stage[st.rids.indexOf(r)]
+    ok(at(after, rid) === 'Lost', `the dragged record (rid ${rid}) is now Lost (${at(after, rid)})`)
+    const moved = before.rids.filter((r) => r !== rid && at(before, r) !== at(after, r))
+    ok(moved.length === 0, `no other record changed stage (${JSON.stringify(moved)})`)
+    ok(at(after, after.rids[0]) === 'Open' && after.region[0] === 'PEER', 'the collaborator\'s row is untouched')
     await ctx.close()
   }
 

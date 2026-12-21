@@ -8,9 +8,9 @@
 // so "the card moved" is checked from storage.
 
 import { applyPatch, readCell } from '../dash/src/store.ts'
-import { calendarMonth, defaultBy, galleryCards, kanbanLanes, laneOptions, moveCard, moveToDay, readViews, viewOrder, viewState, writeViews } from '../dash/src/views.ts'
+import { calendarMonth, defaultBy, galleryCards, kanbanLanes, laneOptions, moveCard, moveToDay, readViews, ridAt, rowOfRid, viewOrder, viewState, writeViews } from '../dash/src/views.ts'
 import { hiddenSet, applySheetProps } from '../dash/src/rowcol.ts'
-import { activeViewId, setActiveView } from '../dash/src/activeview.ts'
+import { activeViewId, seedActiveViews, setActiveView } from '../dash/src/activeview.ts'
 import type { DashDoc, TableSheet, TableView } from '../dash/src/model.ts'
 
 let failures = 0
@@ -140,14 +140,32 @@ console.log('\nthe UI layer: lanes from a list, defaults, the write, the active 
   ok(J(readViews(tt).map((v) => v.id)) === '["ok"]', 'readViews skips malformed entries from a hostile file')
 
   // the active view is the reader's; a saved grid view hides on top of the sheet
+  // (each sheet gets its own id: the choice is seeded on the FIRST read of a sheet)
+  const h0 = { ...tasks(), id: 'tasks-noview' }
+  ;(h0.columns[2] as Record<string, unknown>).hidden = true
+  h0.tableViews = [{ id: 'gv', name: 'G', kind: 'grid', hidden: ['pts'] }]
+  ok(J([...hiddenSet(h0)]) === '["due"]', 'with no active view only the sheet\'s own hidden columns hide')
   const h = tasks()
   ;(h.columns[2] as Record<string, unknown>).hidden = true
   h.tableViews = [{ id: 'gv', name: 'G', kind: 'grid', hidden: ['pts'] }, { id: 'kv', name: 'K', kind: 'kanban', by: 'stage', hidden: ['title'] }]
-  ok(J([...hiddenSet(h)]) === '["due"]', 'with no active view only the sheet\'s own hidden columns hide')
   h.view = 'gv'
   ok(activeViewId(h) === 'gv' && J([...hiddenSet(h)].sort()) === '["due","pts"]', 'the file\'s default view seeds the active one, and its hidden fields hide')
   setActiveView(h.id, 'kv')
   ok(J([...hiddenSet(h)]) === '["due"]', 'a board\'s hidden fields are its cards\' business, not the grid\'s')
+  // a collaborator's write moves what the FILE opens on, never this reader's screen
+  setActiveView(h.id, 'gv')
+  h.tableViews = [...h.tableViews, { id: 'vpeer', name: 'Peer', kind: 'kanban', by: 'stage' }]
+  h.view = 'vpeer'
+  ok(activeViewId(h) === 'gv', 'a peer creating a view and making it the file\'s default does not switch this reader')
+  const fresh = { ...tasks(), id: 'tasks-peer', view: 'gv', tableViews: [{ id: 'gv', name: 'G', kind: 'grid' }] } as TableSheet
+  seedActiveViews([fresh])
+  fresh.tableViews = [...fresh.tableViews!, { id: 'vpeer', name: 'Peer', kind: 'kanban', by: 'stage' }]
+  fresh.view = 'vpeer'
+  ok(activeViewId(fresh) === 'gv', 'a sheet seeded at boot but not yet looked at still opens on the file\'s view, not a peer\'s later one')
+  const untouched = { ...tasks(), id: 'tasks-none', tableViews: [{ id: 'gv', name: 'G', kind: 'grid' }] } as TableSheet
+  seedActiveViews([untouched])
+  untouched.view = 'gv'
+  ok(activeViewId(untouched) === '', 'a file that opened on the plain grid stays there when a peer sets the default view')
   setActiveView(h.id, 'gone')
   ok(activeViewId(h) === '', 'a view that has been deleted falls back to the plain grid')
   setActiveView(h.id, '')
@@ -164,6 +182,12 @@ console.log('\nthe UI layer: lanes from a list, defaults, the write, the active 
   ;(c.data.due as { v: unknown[] }).v[0] = '2026-10-05T14:30'
   const mv = moveToDay(c, { id: 'c', name: 'C', kind: 'calendar', by: 'due' }, 0, '2026-10-09', '2026-10-05T14:30') as { v: unknown[] }
   ok(J(mv.v) === '["2026-10-09T14:30"]', 'a 14:30 record dropped on another day stays at 14:30')
+
+  // a drag names its RECORD by rid, so rows moving under it do not retarget it
+  const r = tasks()
+  r.rids = [[9, 1], [1, 5]]
+  ok(ridAt(r, 2) === 2 && rowOfRid(r, 2) === 2 && rowOfRid(r, 9) === 0, 'rid and row position round-trip across runs')
+  ok(rowOfRid(r, 99) === -1 && ridAt(r, 6) === -1, 'a gone record and a row past the end both read as -1')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

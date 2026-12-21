@@ -17,11 +17,21 @@ import { formatValue } from './format.ts'
 import { isView } from './activeview.ts'
 
 /** The rid at a row position. */
-function ridAt(t: TableSheet, row: number): number {
+export function ridAt(t: TableSheet, row: number): number {
   let i = row
   for (const [start, count] of t.rids) {
     if (i < count) return start + i
     i -= count
+  }
+  return -1
+}
+
+/** The row position of a rid, or -1 once the record is gone. */
+export function rowOfRid(t: TableSheet, rid: number): number {
+  let i = 0
+  for (const [start, count] of t.rids) {
+    if (rid >= start && rid < start + count) return i + (rid - start)
+    i += count
   }
   return -1
 }
