@@ -27,6 +27,8 @@ export function fieldTypeIcon(vt: FieldType | string | undefined): IconName {
     case 'url': return 'globe'
     case 'email': return 'mail'
     case 'phone': return 'phone'
+    case 'relation': return 'link'
+    case 'rollup': return 'chart'
     default: return 'text'
   }
 }
@@ -172,8 +174,10 @@ function outward(a: HTMLAnchorElement, href: string): void {
  * dropdown of words. Arrow keys move the choice (the radio-group pattern), Tab
  * leaves it.
  */
-export function typePicker(types: FieldType[], label: (vt: FieldType) => string, initial: FieldType):
-  { el: HTMLElement; value: () => FieldType } {
+export function typePicker(
+  types: FieldType[], label: (vt: FieldType) => string, initial: FieldType,
+  onChange?: (vt: FieldType) => void,
+): { el: HTMLElement; value: () => FieldType } {
   let current = initial
   const group = document.createElement('div')
   group.className = 'sp-ftypes'
@@ -181,6 +185,7 @@ export function typePicker(types: FieldType[], label: (vt: FieldType) => string,
   group.setAttribute('aria-label', t('Type'))
   const buttons: HTMLButtonElement[] = []
   const select = (vt: FieldType, focus = false) => {
+    const changed = current !== vt
     current = vt
     for (const b of buttons) {
       const on = b.dataset.vt === vt
@@ -189,6 +194,7 @@ export function typePicker(types: FieldType[], label: (vt: FieldType) => string,
       b.classList.toggle('sp-on', on)
       if (on && focus) b.focus()
     }
+    if (changed) onChange?.(vt)
   }
   for (const vt of types) {
     const b = document.createElement('button')

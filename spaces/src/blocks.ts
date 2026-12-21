@@ -132,6 +132,9 @@ export interface MdCtx {
   /** a canvas's cards' positions, in order: `[x, y]`, or null for a card
    *  with none (it takes a slot at read time) */
   cardsOf?: (b: Block) => Array<[number, number] | null>
+  /** a prop block's own lines, when its readable form needs the document
+   *  (a relation's pages, by their current titles); undefined = use `text` */
+  propMd?: (b: Block) => string[] | undefined
 }
 
 export const SPECS: BlockSpec[] = [
@@ -366,7 +369,11 @@ export const SPECS: BlockSpec[] = [
     //
     // The label is bolded by splitting at the first ": " the readable form
     // itself uses; anything unexpected is emitted whole rather than guessed at.
-    toMd: (b, text) => {
+    toMd: (b, text, _indent, ctx) => {
+      // a type whose readable form is worked out from the DOCUMENT (a
+      // relation names pages by their titles NOW) says so through the context
+      const own = ctx?.propMd?.(b)
+      if (own) return own
       const at = text.indexOf(': ')
       const raw = String((b as { value?: unknown }).value ?? '')
       if (at < 0) return [`**${text || String((b as { key?: unknown }).key ?? 'field')}**`]

@@ -25,6 +25,11 @@ import {
 import { ganttModel } from './gantt.ts'
 import { isLinkType, checkWord, columnsOf, columnIdOf } from './fieldkinds.ts'
 import { checkBox, checkChip, valueLink, openMark } from './fieldui.ts'
+import {
+  relCtx, pagesOf, linkedFrom, backLabel, relationColumns, inColumn, rollupOf, rollupApplies,
+  relationLabel, type RelCtx,
+} from './relations.ts'
+import { relationProp, computedRows, chipRow, rollupNode } from './relationui.ts'
 import { workloadModel, workloadOption, bucketField } from './workload.ts'
 import { todayISO } from './journal.ts'
 // THE SHARED CHART ENGINE, from the kernel and not from this app. dash already
@@ -156,7 +161,13 @@ export function renderBlocks(page: Page, doc: SpacesDoc, opts: RenderOpts = {}):
   // a container.
   const head = headerLength(page)
   let strip: HTMLElement | null = null
-  if (head > 0) {
+  // WHAT THE PAGE SHOWS AND DOES NOT STORE — the way back of a relation that
+  // points here, a rollup over one (relations.ts). Drawn at the END of the
+  // strip, after every stored value, and the strip exists for them even on a
+  // page that stores none: a project nobody has given a property still lists
+  // the tasks that name it.
+  const computed = computedRows(page, doc)
+  if (head > 0 || computed.length) {
     strip = document.createElement('div')
     strip.className = 'sp-props'
     frag.appendChild(strip)
@@ -229,6 +240,7 @@ export function renderBlocks(page: Page, doc: SpacesDoc, opts: RenderOpts = {}):
       stack.push([b.id, node, b.type])
     }
   })
+  if (strip) strip.append(...computed)
   return frag
 }
 
@@ -558,6 +570,23 @@ export function renderBlock(b: Block, doc: SpacesDoc, opts: RenderOpts = {}, cal
       label.className = 'sp-prop-key'
       label.textContent = f?.label ?? key
       el.appendChild(label)
+
+      // A RELATION is its pages, as chips that navigate (relationui.ts), and
+      // the picker button beside them where there is an editor.
+      if (f?.vt === 'relation') {
+        relationProp(el, f, value, doc, opts.editable === true)
+        return el
+      }
+      // A ROLLUP stores nothing, so a prop block for one is a value an older
+      // build's text box put there. It shows what the rollup WORKS OUT, never
+      // what was typed — the stored text is kept, and validate() says so.
+      if (f?.vt === 'rollup') {
+        const page = doc.pages.find((p) => p.blocks.includes(b))
+        const ctx = relCtx(doc)
+        const r = page && rollupApplies(ctx, page, f) ? rollupOf(ctx, page, f) : undefined
+        el.appendChild(r ? rollupNode(r) : Object.assign(document.createElement('span'), { className: 'sp-prop-val', textContent: '—' }))
+        return el
+      }
 
       // A BOX IS A BOX: a real checkbox, ticked from here in one click. The
       // editor's field-chip wiring finds it by the same `data-edit-field` the
@@ -1309,6 +1338,9 @@ function shownValue(f: FieldSpec | undefined, value: unknown): string {
   if (f?.vt === 'select') return optionOf(f, value)?.label ?? String(value)
   if (f?.vt === 'labels') return Array.isArray(value) ? value.join(', ') : String(value)
   if (f?.vt === 'checkbox') return checkWord(value)
+  // never an id: a surface that can show a relation's titles does so itself
+  // (it holds the document); one that cannot says nothing rather than an id
+  if (f?.vt === 'relation' || f?.vt === 'rollup') return ''
   return String(value)
 }
 
@@ -1349,6 +1381,8 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
   const sort = (b as { sort?: unknown }).sort
   const all = viewRows(doc, (b as { source?: unknown }).source)
   const rows = sortRows(doc, all.filter((r) => passesFilter(doc, r.values, filter, r.page)), sort)
+  // one walk for every relation question this view asks (relations.ts)
+  const rctx: RelCtx = relCtx(doc)
 
   const head = document.createElement('div')
   head.className = 'sp-view-head'
@@ -1563,8 +1597,11 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
     // picker and the same writer the issue's own header strip uses — one path,
     // so `value` and `html` can never fall out of step.
     const own = opts.editable && field && propBlockOf(page, groupKey)
-    // grouped by a BOX, the group chip is the box itself
-    if (field?.vt === 'checkbox') {
+    // grouped by a RELATION, the column already names the page — the chips
+    // on the card would only say it again
+    if (field?.vt === 'relation') {
+      // nothing
+    } else if (field?.vt === 'checkbox') {
       if (values.has(groupKey)) {
         meta.appendChild(checkChip(field, values.get(groupKey), !!own, own ? { setField: own.id } : {}))
       }
@@ -1700,6 +1737,14 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
           meta.appendChild(checkChip(f, v, !!mine, mine ? { setField: mine.id } : {}))
           continue
         }
+        // a relation reads as its pages' titles, a rollup as its figure —
+        // plain chips, because the whole tile is already the link to its page
+        if (f?.vt === 'relation' || f?.vt === 'rollup') {
+          const text = f.vt === 'relation' ? relationLabel(rctx, v)
+            : rollupApplies(rctx, r.page, f) ? (rollupOf(rctx, r.page, f)?.text ?? '') : ''
+          if (text && text !== '—') meta.appendChild(Object.assign(document.createElement('span'), { className: 'sp-issue-chip', textContent: text }))
+          continue
+        }
         if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) continue
         const chip = document.createElement('span')
         chip.className = 'sp-issue-chip'
@@ -1727,7 +1772,14 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
   // because the vocabulary happens to contain one, and a page that has a field
   // the others lack should not be the reason everyone gets an empty column.
   if (layout === 'table') {
-    const keys = fieldsOf(doc).map((f) => f.key).filter((k) => rows.some((r) => r.values.has(k)))
+    // A ROLLUP stores nothing, so "carries it" means its relation applies;
+    // and every relation that points INTO these rows adds a read-only column
+    // for the way back, after the stored ones (relations.ts).
+    const keys = fieldsOf(doc).filter((f) => f.vt === 'rollup'
+      ? rows.some((r) => rollupApplies(rctx, r.page, f))
+      : rows.some((r) => r.values.has(f.key))).map((f) => f.key)
+    const backs = fieldsOf(doc).filter((f) => f.vt === 'relation'
+      && rows.some((r) => linkedFrom(rctx, r.page.id, f.key).length))
     const wrap = document.createElement('div')
     // its own scroller: a wide table must not make the PAGE scroll sideways
     wrap.className = 'sp-view-tablewrap'
@@ -1775,6 +1827,12 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
       } else {
         th.textContent = label
       }
+      hr.appendChild(th)
+    }
+    for (const f of backs) {
+      const th = document.createElement('th')
+      th.textContent = backLabel(f)
+      th.className = 'sp-view-th-back'
       hr.appendChild(th)
     }
     thead.appendChild(hr)
@@ -1825,6 +1883,40 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
         const td = document.createElement('td')
         const f = fieldByKey(doc, k)
         const v = r.values.get(k)
+        // A ROLLUP CELL is read-only: there is nothing in the file to edit
+        if (f?.vt === 'rollup') {
+          const rv = rollupApplies(rctx, r.page, f) ? rollupOf(rctx, r.page, f) : undefined
+          if (rv) td.appendChild(rollupNode(rv))
+          else fill(td, undefined, undefined)
+          tr.appendChild(td)
+          continue
+        }
+        // A RELATION CELL is its chips, which navigate, and — with an editor —
+        // the cell button beside them that opens the picker. The chips are
+        // OUTSIDE the button: a link inside a button is neither.
+        if (f?.vt === 'relation') {
+          const pages = pagesOf(rctx, v)
+          const pair = document.createElement('span')
+          pair.className = 'sp-view-rel'
+          if (pages.length) pair.appendChild(chipRow(pages, true))
+          if (opts.editable) {
+            const cell = document.createElement('button')
+            cell.type = 'button'
+            cell.className = 'sp-view-cell sp-rel-edit'
+            cell.dataset.cellPage = r.page.id
+            cell.dataset.cellField = k
+            cell.title = t('Change {field}', { field: f.label })
+            cell.setAttribute('aria-label', t('Change {field}', { field: f.label }))
+            if (pages.length) cell.innerHTML = ICONS.plus
+            else fill(cell, undefined, undefined)
+            pair.appendChild(cell)
+          } else if (!pages.length) {
+            fill(pair, undefined, undefined)
+          }
+          td.appendChild(pair)
+          tr.appendChild(td)
+          continue
+        }
         // A CELL IS A CONTROL where there is an editor — a real <button>, so it
         // is in the tab order and answers Enter and Space without a key handler
         // of its own. It is emitted even for a page carrying no such prop block:
@@ -1865,6 +1957,13 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
         } else {
           fill(td, f, v)
         }
+        tr.appendChild(td)
+      }
+      for (const f of backs) {
+        const td = document.createElement('td')
+        const from = linkedFrom(rctx, r.page.id, f.key)
+        if (from.length) td.appendChild(chipRow(from, true))
+        else fill(td, undefined, undefined)
         tr.appendChild(td)
       }
       tb.appendChild(tr)
@@ -1910,11 +2009,18 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
   // does not follow it is a board you have to read rather than glance at.
   const board = document.createElement('div')
   board.className = 'sp-board'
-  // a select's options, or a box's two columns (fieldkinds.ts columnsOf)
-  const cols = columnsOf(field) ?? []
+  // a select's options, or a box's two columns (fieldkinds.ts columnsOf) —
+  // or, grouped by a RELATION, one column per page it can point at and one for
+  // the cards that point at none (relations.ts relationColumns). A card that
+  // names two pages is in both columns: a board that showed it once would be
+  // hiding half of what it says.
+  const rel = field?.vt === 'relation' ? field : undefined
+  const cols = rel ? relationColumns(rctx, rel, rows.map((r) => r.values)) : (columnsOf(field) ?? [])
   const seen = new Set<string>()
   for (const opt of cols) {
-    const mine = rows.filter((r) => columnIdOf(field, r.values.get(groupKey)) === opt.id)
+    const mine = rows.filter((r) => rel
+      ? inColumn(rctx, r.values.get(groupKey), opt.id)
+      : columnIdOf(field, r.values.get(groupKey)) === opt.id)
     mine.forEach((r) => seen.add(r.page.id))
     const col = document.createElement('div')
     col.className = 'sp-col'
@@ -1924,7 +2030,13 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
     const dot = document.createElement('span')
     dot.className = 'sp-prop-dot'
     if (opt.color) dot.style.background = opt.color
-    ch.append(dot, document.createTextNode(opt.label))
+    // a page's column is headed by the page, as a link to it
+    if (rel && opt.id) {
+      const pg = rctx.byId.get(opt.id)
+      if (pg) ch.append(chipRow([pg], opts.editable !== false))
+    } else {
+      ch.append(dot, document.createTextNode(opt.label))
+    }
     const n = document.createElement('span')
     n.className = 'sp-col-count'
     n.textContent = String(mine.length)

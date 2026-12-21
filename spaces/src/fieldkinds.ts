@@ -86,7 +86,7 @@ const EMAIL = /^[^\s@<>()[\]\\,;:"'`]+@[^\s@<>()[\]\\,;:"'`]+\.[^\s@<>()[\]\\,;:
 const PHONE = /^\+?[\d\s().\-/]+((ext\.?|x|#)\s*\d+)?$/i
 
 /** Why an input was refused — a reason the picker can say in words. */
-export type Refusal = 'url' | 'email' | 'phone' | 'checkbox'
+export type Refusal = 'url' | 'email' | 'phone' | 'checkbox' | 'relation' | 'rollup'
 
 export type Coerced = { ok: true; value: unknown } | { ok: false; reason: Refusal }
 
@@ -173,6 +173,16 @@ export function coerceValue(f: Pick<FieldSpec, 'vt'>, raw: unknown): Coerced {
       const v = normalizePhone(raw)
       return v === null ? { ok: false, reason: 'phone' } : { ok: true, value: v }
     }
+    // THE SHAPE of a relation (relations.ts): page ids, as a list. One id is
+    // taken as a list of one. WHETHER those pages exist is a question about
+    // the document, which this pure function has not got — the agent verb
+    // asks it next (agent.ts planSetField).
+    case 'relation': {
+      const ok = typeof raw === 'string' || (Array.isArray(raw) && raw.every((x) => typeof x === 'string'))
+      return ok ? { ok: true, value: relIds(raw) } : { ok: false, reason: 'relation' }
+    }
+    // a rollup is computed, never stored: there is no value to write
+    case 'rollup': return { ok: false, reason: 'rollup' }
     default: return { ok: true, value: raw }
   }
 }
@@ -217,6 +227,10 @@ export function hrefOf(f: Pick<FieldSpec, 'vt'> | undefined, v: unknown): string
  */
 export function chipText(f: FieldSpec | undefined, v: unknown, optionLabel?: string): string {
   if (f?.vt === 'checkbox') return isChecked(v) ? String(f.label ?? f.key) : ''
+  // a relation's words are its pages' TITLES, which only a caller holding the
+  // document can give (relations.ts labelFor) — never its ids, which are not
+  // for reading. A rollup has no value to show here at all.
+  if (f?.vt === 'relation' || f?.vt === 'rollup') return optionLabel ?? ''
   if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) return ''
   if (optionLabel) return optionLabel
   return Array.isArray(v) ? v.join(', ') : String(v)
@@ -245,17 +259,22 @@ export function columnsOf(f: FieldSpec | undefined): FieldOption[] | undefined {
 /** Which column a value sits in. */
 export function columnIdOf(f: FieldSpec | undefined, v: unknown): string {
   if (f?.vt === 'checkbox') return checkWord(v)
+  // a relation sits in a column PER PAGE it names (relations.ts inColumn);
+  // asked for one, it answers with the first, and '' when it names none
+  if (f?.vt === 'relation') return relIds(v)[0] ?? ''
   return String(v ?? '')
 }
 
 /** The value a card dropped into a column takes. */
 export function valueOfColumn(f: FieldSpec | undefined, id: string): unknown {
+  if (f?.vt === 'relation') return id ? [id] : []
   return f?.vt === 'checkbox' ? id === 'true' : id
 }
 
 /** What a field starts as on a page that has just been given it. */
 export function initialValue(f: FieldSpec): unknown {
   if (f.vt === 'checkbox') return isChecked(f.def)
+  if (f.vt === 'relation') return []
   return f.def ?? ''
 }
 
@@ -277,6 +296,70 @@ export function refusalText(reason: Refusal): string {
     case 'url': return t('Enter a web address that starts with https://, http:// or mailto:')
     case 'email': return t('Enter an email address, like name@example.com')
     case 'phone': return t('Enter a phone number, using digits')
+    case 'relation': return t('Choose pages from this space')
+    case 'rollup': return t('A rollup is worked out from its relation, not typed')
     default: return t('Choose true or false')
   }
+}
+
+// ---------------------------------------------------------------------------
+// RELATIONS — the value's shape and its readable form (2026-12-21,
+// docs/DECISIONS.md "relation and rollup properties"). Everything that needs
+// the DOCUMENT — which pages exist, what links back, what a rollup adds up to —
+// is relations.ts; these two are here because propHtml needs them and
+// fields.ts must not import relations.ts at the top of a cycle.
+// ---------------------------------------------------------------------------
+
+/**
+ * The page ids a relation holds, read LENIENTLY.
+ *
+ * The format's value is a JSON array of page id strings. Two other shapes can
+ * arrive and must still mean what they say: a single id (an agent's
+ * shorthand), and the TEXT an older build's text box writes back — it shows an
+ * array as `String(value)`, i.e. the ids joined by commas, and Enter stores
+ * that string. Split on commas, it is the same list again. Duplicates and
+ * blanks are dropped, order is kept, and nothing here checks that a page
+ * exists: a missing id is the caller's to skip (and validate()'s to report).
+ */
+export function relIds(v: unknown): string[] {
+  const raw: unknown[] = Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : []
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const x of raw) {
+    if (typeof x !== 'string') continue
+    const s = x.trim()
+    if (!s || seen.has(s)) continue
+    seen.add(s)
+    out.push(s)
+  }
+  return out
+}
+
+/**
+ * A title as an Obsidian wikilink — `[[Title]]` — when it can be one.
+ *
+ * A title holding `[`, `]`, `|`, `#`, `^` or a newline cannot sit inside
+ * `[[…]]` without changing what it names (an alias, a heading, a block), so it
+ * is written bare instead: readable, just not a link. The rule blocks.ts
+ * already applies to a page-link block's export.
+ */
+export function wikiTitle(title: string): string {
+  return title && title.trim() === title && /^[^[\]|#^\n]+$/.test(title) ? `[[${title}]]` : title
+}
+
+/**
+ * A relation's READABLE form: its pages as wikilinks, in order, the ones that
+ * no longer exist left out. What `html` carries after `<Label>: `, so a build
+ * that predates relations, a thumbnail, a grep and a Markdown export read
+ * "Project: [[Website relaunch]]" rather than an id.
+ */
+export function relationText(v: unknown, titleOf?: (id: string) => string | undefined): string {
+  if (!titleOf) return ''
+  const out: string[] = []
+  for (const id of relIds(v)) {
+    const title = titleOf(id)
+    if (title === undefined) continue
+    out.push(wikiTitle(title || t('Untitled')))
+  }
+  return out.join(', ')
 }

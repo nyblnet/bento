@@ -37,6 +37,8 @@ import {
 import { bucketField } from './workload.ts'
 import { isChecked, columnIdOf, valueOfColumn, initialValue } from './fieldkinds.ts'
 import { valueInput, typePicker, keepFocus } from './fieldui.ts'
+import { titleResolver, dropRelation } from './relations.ts'
+import { relationPicker, fieldExtras, relationValueSelect } from './relationui.ts'
 import { nextSpan } from './calendar.ts'
 import {
   clausesOf, clauseSummary, isAny, opsFor, fieldOpLabel, windowLabel,
@@ -1689,7 +1691,7 @@ export class Editor {
    */
   private applyField(b: Block, f: FieldSpec, value: unknown): void {
     ;(b as Record<string, unknown>).value = value
-    b.html = propHtml(f, value)
+    b.html = propHtml(f, value, titleResolver(this.store.doc))
   }
 
   /**
@@ -1708,7 +1710,7 @@ export class Editor {
   private putField(page: Page, f: FieldSpec, value: unknown): void {
     const own = propBlockOf(page, f.key)
     if (own) this.applyField(own, f, value)
-    else page.blocks.splice(headerLength(page), 0, propBlock(f, value, newBlock('prop').id))
+    else page.blocks.splice(headerLength(page), 0, propBlock(f, value, newBlock('prop').id, titleResolver(this.store.doc)))
   }
 
   /**
@@ -1729,7 +1731,8 @@ export class Editor {
     if (!page || !f) return
     const own = propBlockOf(page, key)
     this.fieldPicker(f, own ? (own as { value?: unknown }).value : undefined, anchor,
-      (v) => this.setCell(pageId, key, v))
+      (v) => this.setCell(pageId, key, v),
+      { read: () => { const p = s.index.page.get(pageId); return p ? (propBlockOf(p, key) as { value?: unknown } | undefined)?.value : undefined }, page: pageId })
   }
 
   /**
@@ -1760,7 +1763,8 @@ export class Editor {
     const b = s.block(blockId)
     const f = b && fieldByKey(s.doc, String((b as { key?: unknown }).key ?? ''))
     if (!b || !f) return
-    this.fieldPicker(f, (b as { value?: unknown }).value, anchor, (v) => this.setField(blockId, v))
+    this.fieldPicker(f, (b as { value?: unknown }).value, anchor, (v) => this.setField(blockId, v),
+      { read: () => (s.block(blockId) as { value?: unknown } | undefined)?.value, page: s.index.block.get(blockId)?.pageId })
   }
 
   /**
@@ -1776,7 +1780,18 @@ export class Editor {
    */
   private fieldPicker(
     f: FieldSpec, cur: unknown, anchor: HTMLElement, write: (v: unknown) => void,
+    live?: { read: () => unknown; page?: string },
   ): void {
+    // A RELATION opens the page picker (relationui.ts), which stays open: each
+    // pick and each removal is one write, one commit, one undo step
+    if (f.vt === 'relation') {
+      this.closeOverlay()
+      const pick = relationPicker({ doc: () => this.store.doc, field: f, read: live?.read ?? (() => cur),
+        write: (ids) => write(ids), self: live?.page })
+      this.float(pick.el, anchor, { role: 'dialog', label: f.label, onEscape: () => anchor.focus?.() })
+      afterPaint(() => pick.focus())
+      return
+    }
     // A BOX HAS NO PICKER: the click is the whole gesture, and it writes the
     // opposite of what the box showed — one click, one commit, one undo step
     // — and the focus stays on the box, so Space ticks and unticks it in turn
@@ -1904,6 +1919,9 @@ export class Editor {
         card.querySelector('a')?.setAttribute('draggable', 'false')
         card.addEventListener('dragstart', (e) => {
           e.dataTransfer?.setData('text/bento-issue', card.dataset.issue!)
+          // the column it LEFT: a card grouped by a relation can be in two,
+          // and a drag moves it out of this one (relations.ts dropRelation)
+          e.dataTransfer?.setData('text/bento-from', card.closest<HTMLElement>('.sp-col')?.dataset.group ?? '')
           card.classList.add('sp-dragging')
         })
         card.addEventListener('dragend', () => { card.classList.remove('sp-dragging'); marks() })
@@ -1936,7 +1954,7 @@ export class Editor {
           e.preventDefault()
           const aim = sorted ? null : this.aimAt(col, e.clientY)
           marks()
-          this.dropIssue(moved, groupKey, col.dataset.group!, aim)
+          this.dropIssue(moved, groupKey, col.dataset.group!, aim, e.dataTransfer?.getData('text/bento-from'))
         })
       }
     }
@@ -1959,13 +1977,15 @@ export class Editor {
    *
    * Both halves are ONE commit, because one drag is one user action.
    */
-  private dropIssue(pageId: string, key: string, optId: string, aim: DropAim | null): void {
+  private dropIssue(pageId: string, key: string, optId: string, aim: DropAim | null, from?: string): void {
     const s = this.store
     const page = s.index.page.get(pageId)
     const f = fieldByKey(s.doc, key)
     if (!page || !f || s.readOnly) return
     const own = propBlockOf(page, key)
-    const setting = !own || columnIdOf(f, (own as { value?: unknown }).value) !== optId
+    const moved = f.vt === 'relation' ? dropRelation((own as { value?: unknown } | undefined)?.value, from, optId) : undefined
+    const setting = f.vt === 'relation' ? moved !== null
+      : !own || columnIdOf(f, (own as { value?: unknown }).value) !== optId
     // The no-op test is about the COLUMN, not the page array — those are
     // different orders the moment a board has two columns, and judging by page
     // adjacency let a drop that visibly did nothing rewrite doc.pages.
@@ -1979,7 +1999,7 @@ export class Editor {
     if (!setting && !order) return
 
     s.commit(() => {
-      if (setting) this.putField(page, f, valueOfColumn(f, optId))
+      if (setting) this.putField(page, f, f.vt === 'relation' ? moved : valueOfColumn(f, optId))
       if (order) s.doc.pages = order
     })
     this.repaint()
@@ -2160,7 +2180,9 @@ export class Editor {
       f.options?.length || (bars && (f.vt === 'person' || f.vt === 'text'))
       // a box makes a board of two columns, and a workload of two bars:
       // Checked and Unchecked
-      || f.vt === 'checkbox')
+      || f.vt === 'checkbox'
+      // a relation, a column per page it points at
+      || f.vt === 'relation')
     // The DEFAULT for this shape is what absence already means, so choosing it
     // clears the key rather than writing it down — the rule filter, source and
     // sort all follow, and what keeps a view that was fiddled with and put back
@@ -2271,7 +2293,8 @@ export class Editor {
       const keySel = document.createElement('select')
       keySel.className = 'sp-input'
       opt(keySel, ':title', t('Title'))
-      for (const f of fields) opt(keySel, f.key, f.label)
+      // a rollup stores nothing to compare: it sorts, it does not filter
+      for (const f of fields) if (f.vt !== 'rollup') opt(keySel, f.key, f.label)
 
       const opSel = document.createElement('select')
       opSel.className = 'sp-input'
@@ -2299,6 +2322,9 @@ export class Editor {
           sel.className = 'sp-input'
           for (const w of DATE_WINDOWS) opt(sel, w, windowLabel(w))
           valBox.append(sel)
+        } else if (f?.vt === 'relation' && (op === 'eq' || op === 'ne')) {
+          // "Project contains <page>": the pages it may point at
+          valBox.append(relationValueSelect(s.doc, f))
         } else if (f?.options?.length && (op === 'eq' || op === 'ne')) {
           const sel = document.createElement('select')
           sel.className = 'sp-input'
@@ -4324,7 +4350,8 @@ export class Editor {
         s.commit(() => {
           if (fields) (s.doc as { fields?: FieldSpec[] }).fields = fields
           const p = s.index.page.get(pageId)
-          if (!p) return
+          // a rollup is worked out, never stored: defining it is the whole act
+          if (!p || f.vt === 'rollup') return
           p.blocks.splice(headerLength(p), 0, propBlock(f, initialValue(f), newBlock('prop').id))
         })
         m.close()
@@ -4332,7 +4359,7 @@ export class Editor {
         this.status(t('Added {name}', { name: f.label }))
       }
 
-      const spare = fieldsOf(s.doc).filter((f) => !has.has(f.key))
+      const spare = fieldsOf(s.doc).filter((f) => !has.has(f.key) && f.vt !== 'rollup')
       if (spare.length) {
         caption(m, t('Add a property'))
         for (const f of spare) row(m, { icon: ICONS.tag, label: f.label, hint: fieldTypeLabel(f.vt), run: () => put(f) })
@@ -4345,17 +4372,21 @@ export class Editor {
       name.className = 'sp-input'
       name.placeholder = t('Name')
       // every type as its icon and its name (fieldui.ts), not a dropdown of words
-      const type = typePicker(FIELD_TYPES, fieldTypeLabel, 'text')
+      // …and, for a relation or a rollup, what it points at or adds up
+      const more = fieldExtras(s.doc, () => name.value.trim())
+      const type = typePicker(FIELD_TYPES, fieldTypeLabel, 'text', (vt) => more.show(vt))
       const add = el('button', 'sp-btn sp-primary', t('Add'))
       const submit = () => {
         const label = name.value.trim()
         if (!label) { name.focus(); return }
-        const spec: FieldSpec = { key: freeFieldKey(s.doc, label), label, vt: type.value() }
+        const extra = more.spec(type.value())
+        if (!extra) return
+        const spec: FieldSpec = { key: freeFieldKey(s.doc, label), label, vt: type.value(), ...extra }
         put(spec, withField(s.doc, spec))
       }
       add.addEventListener('click', submit)
       name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit() } })
-      form.append(name, type.el, add)
+      form.append(name, type.el, more.el, add)
       extra(m, form)
       afterPaint(() => name.focus())
     })
