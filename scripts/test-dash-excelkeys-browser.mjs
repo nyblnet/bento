@@ -261,7 +261,9 @@ await section(async () => {
     const h = [...document.querySelectorAll('.dp-section')].find((e) => e.textContent === 'Cell')
     if (!h) return false
     const r = h.getBoundingClientRect()
-    return r.width > 0 && r.height > 0
+    // on screen, not merely laid out inside a shut panel
+    return r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= innerWidth &&
+      !h.closest('.dp-shut') && getComputedStyle(h).visibility !== 'hidden'
   })
   ok(cellSection, '⌘1 opens the panel on its Cell section')
   await ctx.close()
