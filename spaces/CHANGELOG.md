@@ -14,6 +14,28 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
 
 ## [Unreleased]
 
+- **Two pages side by side.** ⌘-click (Ctrl-click on Windows and Linux) or
+  middle-click any page link — in the prose, the page list, a breadcrumb, a
+  backlink, a card — and it opens beside the page you are on; the page list's
+  ⋯ menu has **Open to the side**, and **⌘\\** splits the page in view (press
+  it again to go back to one). Each pane is the whole editor on its page: type
+  in either, and the same page open in both stays in step as you write. Drag
+  the divider to share the width (or focus it and use the arrow keys;
+  double-click resets it), **⌥⌘← / →** moves between the panes, and the ×
+  in a pane's header closes it. The pane you are in is the one the properties
+  panel, find, ⌘K, the page list's highlight and what collaborators see of
+  you follow; ⌘Z puts an edit back in the pane it was made in.
+
+  On a phone — or a window with both side panels open, too narrow for two
+  readable columns — the second page opens as a full-screen peek with **Back**
+  at the top.
+
+  **The layout is yours, not the file's.** It is remembered per space in this
+  browser, as the panel widths are, so reopening the space puts the same two
+  pages back; it is never written into the document, so nobody you send the
+  file to opens it split. Only page ids are kept, and a password-protected or
+  sealed space keeps the layout in memory and stores nothing at all.
+
 - **A timeline and a workload chart, as view layouts.** The one layout control
   cycles through two more shapes. `gantt` draws a bar per page from its start
   date to its due date, with today marked and overdue work outlined; `workload`

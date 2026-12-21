@@ -18677,3 +18677,29 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/spaces: side-by-side pages are one editor driving two surfaces, and the layout is the reader's
+
+- **Decision.** Two pages side by side (spaces/src/split.ts, rules in splitstate.ts) do NOT run a second
+  editor. The pane with the focus is the one `Editor` drives: `editor.main` and `store.pageId` are re-pointed
+  when the focus moves (capture phase on the app root, before anything inside a pane hears the event), and the
+  pane without the focus is painted from the store on every change (`paintPage(aside)`). So every feature keyed
+  on "the page in view" — the keymap, ⌘K, find, the properties panel, comments, undo's page-scoped checkpoints,
+  presence — follows the focused pane with no per-feature work. A later PageView refactor of editor.ts must keep
+  that contract: the split owns layout and focus, never a copy of page state.
+- **Focus moves announce 'selection', never 'page'.** 'page' repaints the driven surface, which would replace
+  the DOM under the click that is moving the focus. The properties panel and the presence channel already listen
+  to 'selection'. `store.restoring` (true while undo/redo announces) lets the split put an undone edit back in
+  the pane it was made in instead of navigating the focused pane there.
+- **The layout is reader-local view state**, never in the document: `bento-sp-split:<docId>` in reader storage
+  (kernel storage.ts), `{ pages: [id, id], focus, ratio }`, page ids only, parsed as untrusted. A sealed space
+  (`isBodySealed`) keeps it in memory, deletes any stored copy at boot, and setting a password deletes it
+  (doccmds.ts), as favorites do. No format change: an older build opens the same file exactly as before.
+- **One `<main>`.** The window's own `main.sp-main` is always the first pane; the second is a `role="region"`
+  named by its page. Ids inside the second pane get a `--side` suffix with every in-pane reference (`href="#…"`,
+  `url(#…)`, ARIA IDREFS) following, so the same page open twice never duplicates an id.
+- **Keys.** ⌘\ (Ctrl+\ off Mac) toggles the split (Obsidian's "split right"; unused by the app and browsers);
+  ⌥⌘←/→ moves between panes while split (on GNOME Ctrl+Alt+arrows may be taken by the desktop — a click, Tab
+  or the pane header still moves the focus). ⌘W is not used: browsers do not let a page have it.
+- **Owner:** spaces (claude/spaces-split-view). Guarded by scripts/test-spaces-split.ts and
+  scripts/test-spaces-split-browser.mjs.
