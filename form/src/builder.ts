@@ -18,11 +18,12 @@
 
 import { t } from './i18n.ts'
 import {
-  HAS_OPTIONS, ITEM_TYPES, OPTION_TYPES, OTHER_ID, OTHER_TYPES, MAX_ITEMS, MAX_LABEL, MAX_OPTIONS, MAX_PAGES, MAX_TEXT_ANSWER,
+  HAS_OPTIONS, ITEM_TYPES, OPTION_TYPES, OTHER_ID, OTHER_TYPES, MAX_ITEMS, MAX_LABEL, MAX_OPTIONS, MAX_PAGES, MAX_TEXT_ANSWER, PATTERN_MAX,
   RATING_DEFAULT_MAX, RATING_MAX_MAX, RATING_MIN_MAX, allItems, newItem, uid,
   type Cond, type CondOp, type Item, type ItemType, type Option, type Page, type ShowIf,
 } from './model.ts'
 import { hasOther, lint, ratingMax } from './logic.ts'
+import { PATTERN_PRESETS, compilePattern, dropRules, isClosed, presetOf, type PatternPreset } from './rules.ts'
 import type { BuilderOpts, Lint, Unmount } from './contract.ts'
 
 const SCALE_MIN = 0
@@ -95,6 +96,7 @@ function retype(item: Item, type: ItemType): void {
   if (type === 'rating') item.max = RATING_DEFAULT_MAX
   if (type !== 'scale' && type !== 'rating') { delete item.minLabel; delete item.maxLabel }
   if (type !== 'text' && type !== 'paragraph') delete item.maxLength
+  dropRules(item)
   if (type === 'note') delete item.required
   if (!GRADED.includes(type)) { delete item.points; delete item.correct }
 }
@@ -310,6 +312,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
       case 'noRows': return t('{name} needs at least one row', { name })
       case 'condMissing': return t('{name} depends on a question that no longer exists', { name })
       case 'condLater': return t('{name} depends on a question that comes after it', { name })
+      case 'badPattern': return t('{name} has a pattern that cannot be used, so answers are not checked against it', { name })
       default: return t('{name} needs attention', { name })
     }
   }
@@ -661,6 +664,187 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     return box
   }
 
+  /** Items whose "Custom pattern" field is open while it holds no pattern yet. */
+  const customOpen = new Set<string>()
+
+  /**
+   * Response validation (rules.ts) for the types that have rules: how many
+   * boxes to tick, a text answer's shortest length and format, whole numbers,
+   * a date range. Like the scale editor, only a usable value is stored: a
+   * half-typed range keeps what was typed and says so with aria-invalid.
+   */
+  function rulesEditor(item: Item): HTMLElement | null {
+    const id = item.id
+    const type = item.type
+    if (type !== 'multi' && type !== 'text' && type !== 'paragraph' && type !== 'number' && type !== 'date') return null
+    const box = h('div', 'fm-build-rules')
+    box.setAttribute('role', 'group')
+    const capId = `fmb-${id}-rules`
+    const cap = h('span', 'fm-build-cap fm-build-rules-h', t('Response validation'))
+    cap.id = capId
+    box.setAttribute('aria-labelledby', capId)
+    box.append(cap)
+    const row = h('div', 'fm-build-row')
+    box.append(row)
+    const mark = (els: HTMLElement[], good: boolean): void => {
+      for (const e of els) {
+        if (good) e.removeAttribute('aria-invalid')
+        else e.setAttribute('aria-invalid', 'true')
+      }
+    }
+    /** Two whole-number bounds, stored only as a valid pair. */
+    const intPair = (lo: 'minPick' | 'minLength', hi: 'maxPick' | null, loCap: string, hiCap: string | null): void => {
+      const a = numInput(`${id}|${lo}`, item[lo] as number | undefined, () => {})
+      const b = hi ? numInput(`${id}|${hi}`, item[hi] as number | undefined, () => {}) : null
+      for (const e of b ? [a, b] : [a]) { e.min = '1'; e.step = '1'; e.inputMode = 'numeric' }
+      const read = (): void => {
+        const x = parseNum(a.value)
+        const y = b ? parseNum(b.value) : undefined
+        const fine = (n: number | undefined): boolean => n === undefined || (Number.isInteger(n) && n >= 1 && n <= (lo === 'minLength' ? MAX_TEXT_ANSWER : MAX_OPTIONS))
+        const good = fine(x) && fine(y) && !(x !== undefined && y !== undefined && x > y) &&
+          !(lo === 'minLength' && x !== undefined && typeof item.maxLength === 'number' && x > item.maxLength)
+        mark(b ? [a, b] : [a], good)
+        if (!good) return
+        edit(() => {
+          if (x === undefined) delete item[lo]
+          else item[lo] = x
+          if (hi) {
+            if (y === undefined) delete item[hi]
+            else item[hi] = y
+          }
+        })
+      }
+      a.addEventListener('input', read)
+      b?.addEventListener('input', read)
+      row.append(field(loCap, a, hi ? 'fm-build-narrow' : 'fm-build-mid'))
+      if (b && hiCap) row.append(field(hiCap, b, 'fm-build-narrow'))
+    }
+
+    if (type === 'multi') {
+      intPair('minPick', 'maxPick', t('Fewest to tick'), t('Most to tick'))
+      box.append(h('p', 'fm-build-hint', t('Leave empty for no limit. The same number in both asks for exactly that many.')))
+    } else if (type === 'number') {
+      row.append(checkbox(`${id}|integer`, t('Whole numbers only'), item.integer === true, (on) => edit(() => {
+        if (on) item.integer = true
+        else delete item.integer
+      })))
+    } else if (type === 'date') {
+      const mk = (k: 'minDate' | 'maxDate'): HTMLInputElement => {
+        const i = reg(h('input', 'fm-input'), `${id}|${k}`)
+        i.type = 'date'
+        i.value = typeof item[k] === 'string' ? item[k] as string : ''
+        return i
+      }
+      const from = mk('minDate')
+      const to = mk('maxDate')
+      const read = (): void => {
+        const a = from.value, b = to.value
+        const good = !(a && b && a > b)
+        mark([from, to], good)
+        if (!good) return
+        edit(() => {
+          if (a) item.minDate = a
+          else delete item.minDate
+          if (b) item.maxDate = b
+          else delete item.maxDate
+        })
+      }
+      for (const i of [from, to]) { i.addEventListener('input', read); i.addEventListener('change', read) }
+      row.append(field(t('Earliest date'), from, 'fm-build-narrow'), field(t('Latest date'), to, 'fm-build-narrow'))
+    } else {
+      intPair('minLength', null, t('Shortest answer, in characters (optional)'), null)
+      const cur = customOpen.has(id) ? 'custom' : typeof item.pattern === 'string' && item.pattern ? presetOf(item.pattern) : 'none'
+      const kinds: Array<PatternPreset | 'custom' | 'none'> = ['none', 'digits', 'letters', 'alnum', 'custom']
+      const words = [t('Any text'), t('Digits only'), t('Letters only'), t('Letters and digits'), t('Custom pattern')]
+      row.append(field(t('Answer format'), select(`${id}|format`, words, kinds.indexOf(cur), (i) => {
+        const k = kinds[i]
+        change(() => {
+          if (k === 'custom') {
+            // a preset stays as the starting point of the custom pattern
+            customOpen.add(id)
+          } else {
+            customOpen.delete(id)
+            if (k === 'none') { delete item.pattern; delete item.patternHint }
+            else item.pattern = PATTERN_PRESETS[k]
+          }
+        }, k === 'custom' ? `${id}|pattern` : `${id}|format`)
+      }), 'fm-build-mid'))
+      if (cur === 'custom') {
+        const hint = h('p', 'fm-build-hint', t('A regular expression the whole answer must match, for example [A-Z]{2}[0-9]{4}.'))
+        hint.id = `fmb-${id}-pattern`
+        const pat = textInput(`${id}|pattern`, typeof item.pattern === 'string' ? item.pattern : '', (v) => {
+          mark([pat], !v || compilePattern(v) !== null)
+          edit(() => {
+            if (v) item.pattern = v
+            else delete item.pattern
+          })
+        }, PATTERN_MAX)
+        pat.dir = 'ltr'
+        pat.spellcheck = false
+        pat.setAttribute('aria-describedby', hint.id)
+        mark([pat], !pat.value || compilePattern(pat.value) !== null)
+        box.append(field(t('Pattern'), pat), hint)
+      }
+      if (cur !== 'none') {
+        box.append(field(t('Message when the answer does not match (optional)'), textInput(`${id}|patternHint`, typeof item.patternHint === 'string' ? item.patternHint : '', (v) => edit(() => {
+          if (v) item.patternHint = v
+          else delete item.patternHint
+        }))))
+      }
+    }
+    return box
+  }
+
+  /** The form-level "accept responses" switch, closing time and message. */
+  function closingEditor(): HTMLElement {
+    const doc = store.doc
+    const box = h('div', 'fm-build-rules')
+    const sets = (): NonNullable<typeof doc.settings> => (store.doc.settings ??= {})
+    const status = h('p', 'fm-build-closed')
+    status.setAttribute('role', 'status')
+    soft.push(() => {
+      const closed = isClosed(store.doc, Date.now())
+      status.hidden = !closed
+      setText(status, closed ? t('Closed: anyone who opens a copy made now sees the closed message instead of the questions.') : '')
+    })
+    const pad = (n: number): string => String(n).padStart(2, '0')
+    const at = typeof doc.settings?.closesAt === 'string' ? Date.parse(doc.settings.closesAt) : NaN
+    const when = reg(h('input', 'fm-input'), 'form|closesAt')
+    when.type = 'datetime-local'
+    if (Number.isFinite(at)) {
+      const d = new Date(at)
+      when.value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+    }
+    const read = (): void => {
+      // the value is local time; the document keeps the instant
+      const ms = when.value ? new Date(when.value).getTime() : NaN
+      if (when.value && !Number.isFinite(ms)) return
+      edit(() => {
+        if (Number.isFinite(ms)) sets().closesAt = new Date(ms).toISOString()
+        else delete sets().closesAt
+      })
+    }
+    when.addEventListener('input', read)
+    when.addEventListener('change', read)
+    const hint = h('p', 'fm-build-hint', t('Copies you have already shared keep the setting they were made with, so set a closing time before you share. The closing time is read from each respondent\'s clock.'))
+    hint.id = 'fmb-closing-hint'
+    when.setAttribute('aria-describedby', hint.id)
+    const row = h('div', 'fm-build-row')
+    row.append(field(t('Close on (optional)'), when, 'fm-build-when'))
+    box.append(
+      checkbox('form|accepting', t('Accept responses'), doc.settings?.closed !== true, (on) => edit(() => {
+        if (on) delete sets().closed
+        else sets().closed = true
+      })),
+      status, row,
+      field(t('Message when closed (optional)'), textInput('form|closedMessage', doc.settings?.closedMessage ?? '', (v) => edit(() => {
+        if (v) sets().closedMessage = v
+        else delete sets().closedMessage
+      }))),
+      hint)
+    return box
+  }
+
   function card(page: Page, idx: number, order: Item[], upTo: number, lastOfAll: boolean, firstOfAll: boolean, full: boolean): HTMLElement {
     const item = page.items[idx]
     const id = item.id
@@ -782,6 +966,9 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
       el.append(field(t('Longest answer, in characters (optional)'), max, 'fm-build-narrow'))
     }
 
+    const rules = rulesEditor(item)
+    if (rules) el.append(rules)
+
     if (quiz && isQuestion(item) && GRADED.includes(item.type)) el.append(quizEditor(item))
 
     const cond = condEditor(id, item, false, order, upTo)
@@ -859,6 +1046,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
         if (on) delete s.progress
         else s.progress = false
       })),
+      closingEditor(),
     )
     col.append(settings)
 

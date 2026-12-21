@@ -15,6 +15,21 @@ from every earlier version, and unknown fields are preserved. Versions follow
 
 bento/form has not been released yet.
 
+- **Response validation and closing a form.** A checkbox question can ask for
+  at least, at most or exactly N ticks; a short answer or paragraph can ask
+  for a shortest length and a format (digits only, letters only, letters and
+  digits, or a custom pattern with the author's own message on a mismatch); a
+  number can ask for whole numbers; a date can have an earliest and a latest
+  day. Each rule is said under its question before anyone answers, and the
+  matching message shows on Next or Submit. Settings gain "Accept responses"
+  and "Close on": a closed form copy or collector shows the closing message
+  (yours, or a default) instead of its questions, while the owner's Preview
+  still lets you try it. Results mark responses timed after the closing time,
+  and say that the time is the respondent's clock. Patterns are checked for
+  shapes that could hang a respondent's browser and are not used if unsafe;
+  the builder says which. Older builds open these files and simply do not
+  enforce the rules.
+
 - **Responses as a bento/dash workbook.** The owner file's menu gains "Copy
   responses for bento/dash" and "Save responses as a bento/dash data file…":
   the counted responses as one dataset with typed columns (numbers, dates,

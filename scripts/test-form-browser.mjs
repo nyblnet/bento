@@ -52,6 +52,13 @@
 //      header, no English left in fill mode under the audit locale, and a
 //      form copy saved from a German window identical in its <html> and
 //      <body> tags to the shell, with no language in its document.
+//  12. validation rules and a closed form: at phone size a form copy asking for
+//      two ticks refuses Next with that rule's words, a date outside its range
+//      and a fraction where whole numbers are asked for are refused, a pattern
+//      mismatch shows the author's hint; a closed form copy shows its message
+//      as text and no questions; the owner's Preview still lets them try it;
+//      the builder sets a rule, a format and "Accept responses" by keyboard;
+//      Results mark a response timed after closing, as the respondent's clock.
 //
 // Never skips: with no browser the import below throws and the rig fails.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -1195,6 +1202,174 @@ try {
   ok(deSave.lang === 'de' && typeof deCopy.html === 'string' && tags(deCopy.html) === shellTags && !/\sdir=/.test(tags(deCopy.html))
     && langKeys.length === 0,
   `a form copy saved from a German window carries no lang or dir change and no locale (window lang "${deSave.lang}"; saved ${tags(deCopy.html)}; shell ${shellTags}; language keys in the document ${JSON.stringify(langKeys)})`)
+
+  // ---- 12. response validation rules and a closed form
+  {
+    const RULES = (settings) => ({
+      format: 'bento/form', version: 1, docId: '00000000-0000-4000-8000-0000000c1053', title: 'Rules',
+      collect: { pub: window.bento.doc.collect.pub, v: 1 },
+      ...(settings ? { settings } : {}),
+      pages: [
+        { id: 'p1', items: [
+          { id: 'v-m', type: 'multi', label: 'Toppings', minPick: 2, options: [{ id: 'a', label: 'Cheese' }, { id: 'b', label: 'Olives' }, { id: 'c', label: 'Basil' }] },
+          { id: 'v-d', type: 'date', label: 'Day', minDate: '2026-01-10', maxDate: '2026-01-20' },
+        ] },
+        { id: 'p2', items: [
+          { id: 'v-t', type: 'text', label: 'Code', pattern: '[A-Z]{2}[0-9]{4}', patternHint: 'Two capitals and four digits, like AB1234' },
+          { id: 'v-n', type: 'number', label: 'Guests', integer: true },
+        ] },
+      ],
+    })
+    const loadRules = async (settings) => {
+      const ok1 = await owner.evaluate(([src, st]) => window.bento.loadDoc((0, eval)(`(${src})`)(st)), [RULES.toString(), settings])
+      return ok1
+    }
+    ok(await loadRules(null) === true, 'loadDoc takes a form with validation rules')
+    const rulesFile = join(tmp, 'rules.bento.html')
+    writeFileSync(rulesFile, await owner.evaluate(() => window.bento.serializeCopy()))
+
+    // a form copy, at phone size: two picks needed, one given, Next is refused with the rule's own words
+    const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })
+    phone.on('request', (r) => requests.push(r.url()))
+    await phone.route(/^https?:/, (r) => r.abort())
+    contexts.push(phone)
+    const rp = await phone.newPage()
+    watch(rp, 'rules copy (phone)')
+    await rp.goto(pathToFileURL(rulesFile).href)
+    await rp.waitForFunction(() => window.bento?.doc)
+    const hints = await rp.evaluate(() => [...document.querySelectorAll('[data-fill] .fm-fill-help')].map((e) => e.textContent).join('|'))
+    ok(/Choose at least 2\./.test(hints) && /A date from .*2026.* to .*2026/.test(hints), `the rules are said up front, under each question (${hints})`)
+    const dateAttrs = await rp.evaluate(() => { const i = document.querySelector('[data-item="v-d"] input'); return `${i?.min} ${i?.max}` })
+    ok(dateAttrs === '2026-01-10 2026-01-20', `the date input carries the range as min and max (${dateAttrs})`)
+    await rp.locator('[data-item="v-m"] label', { hasText: 'Cheese' }).click()
+    await rp.locator('[data-fill] button', { hasText: /^Next$/ }).click()
+    const blocked = await rp.evaluate(() => ({
+      err: document.querySelector('[data-item="v-m"] .fm-fill-err')?.textContent ?? '',
+      summary: document.querySelector('.fm-fill-summary')?.hidden === false,
+      stillHere: !!document.querySelector('[data-item="v-m"]') && !document.querySelector('[data-item="v-t"]'),
+      wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    }))
+    ok(blocked.err === 'Error: Choose at least 2.' && blocked.summary && blocked.stillHere,
+      `one pick of a minimum two: Next is refused, the question says "${blocked.err}", and page 1 stays`)
+    ok(blocked.wide <= 0, `at 390px wide nothing scrolls sideways (${blocked.wide}px over)`)
+    await rp.screenshot({ path: process.env.FORM_SHOTS ? join(process.env.FORM_SHOTS, 'validation-fill-phone.png') : join(tmp, 'v.png') })
+    await rp.locator('[data-item="v-m"] label', { hasText: 'Basil' }).click()
+    await rp.locator('[data-item="v-d"] input').fill('2026-01-25')
+    await rp.locator('[data-fill] button', { hasText: /^Next$/ }).click()
+    const late = await rp.evaluate(() => document.querySelector('[data-item="v-d"] .fm-fill-err')?.textContent ?? '')
+    ok(/^Error: Enter .*2026.* or earlier\.$/.test(late) && await rp.locator('[data-item="v-t"]').count() === 0, `a date after the latest allowed is refused (${late})`)
+    await rp.locator('[data-item="v-d"] input').fill('2026-01-15')
+    await rp.locator('[data-fill] button', { hasText: /^Next$/ }).click()
+    ok(await rp.locator('[data-item="v-t"]').count() === 1, 'two picks and a date in range: Next goes on')
+    // the pattern's hint shows on a mismatch, by keyboard alone
+    await rp.locator('[data-item="v-t"] input').focus()
+    await rp.keyboard.type('ab12')
+    await rp.keyboard.press('Tab')
+    await rp.keyboard.type('2.5')
+    await rp.keyboard.press('Enter')
+    const mism = await rp.evaluate(() => ({
+      t: document.querySelector('[data-item="v-t"] .fm-fill-err')?.textContent ?? '',
+      n: document.querySelector('[data-item="v-n"] .fm-fill-err')?.textContent ?? '',
+      done: !!document.querySelector('.fm-fill-done'),
+    }))
+    ok(mism.t === 'Error: Two capitals and four digits, like AB1234' && !mism.done, `a mismatch shows the author's hint (${mism.t})`)
+    ok(mism.n === 'Error: Enter a whole number.', `a fraction where whole numbers are asked for is refused (${mism.n})`)
+    await rp.locator('[data-item="v-t"] input').fill('AB1234')
+    await rp.locator('[data-item="v-n"] input').fill('3')
+    await rp.locator('[data-fill] button', { hasText: /^Submit$/ }).click()
+    await rp.waitForSelector('[data-response-code]', { state: 'attached', timeout: 10000 })
+    const code = await rp.locator('[data-response-code]').inputValue()
+    ok(code.length > 20, 'with every rule met, the response is sealed')
+
+    // a closed form copy: the message, as text, and no questions at all
+    const hostile = '<img src=x onerror="window.__pwned=1">Closed for the season.'
+    await loadRules({ closed: true, closedMessage: hostile })
+    const closedFile = join(tmp, 'closed.bento.html')
+    writeFileSync(closedFile, await owner.evaluate(() => window.bento.serializeCopy()))
+    const cp = await context.newPage()
+    watch(cp, 'closed copy')
+    await cp.goto(pathToFileURL(closedFile).href)
+    await cp.waitForFunction(() => window.bento?.doc)
+    const shut = await cp.evaluate(() => ({
+      msg: document.querySelector('[data-closed] .fm-fill-closed-msg')?.textContent ?? '',
+      inputs: [...document.querySelectorAll('#app input, #app textarea, #app select, [data-fill]')].filter((e) => !e.closest('.fm-fillbar')).length,
+      img: document.querySelectorAll('[data-closed] img').length,
+      pwned: window.__pwned === 1,
+    }))
+    ok(shut.msg === hostile && shut.img === 0 && !shut.pwned, 'a closed form copy shows the closed message, as text and never as markup')
+    ok(shut.inputs === 0, `and no questions: no form, no input of any kind (${shut.inputs})`)
+    // the control: the default words when the author wrote none, and a closing time in the past closes too
+    await loadRules({ closesAt: '2020-01-01T00:00:00.000Z' })
+    const pastFile = join(tmp, 'past.bento.html')
+    writeFileSync(pastFile, await owner.evaluate(() => window.bento.serializeCopy()))
+    await cp.goto(pathToFileURL(pastFile).href)
+    await cp.waitForFunction(() => window.bento?.doc)
+    ok(await cp.locator('[data-closed]', { hasText: 'This form is no longer accepting responses.' }).count() === 1
+      && await cp.locator('[data-fill]').count() === 0, 'a closing time already past closes it, with the default words')
+
+    // the owner's Preview of a closed form says so and still lets them try it
+    await owner.locator('[data-tab="preview"]').click()
+    const prev = await owner.evaluate(() => ({
+      note: document.querySelector('.fm-fill-closed-note')?.textContent ?? '',
+      inputs: document.querySelectorAll('[data-fill] input').length,
+    }))
+    ok(/This form is closed/.test(prev.note) && prev.inputs > 0, `the owner's Preview of a closed form shows a notice and the questions (${prev.inputs} inputs)`)
+
+    // the builder: a rule set by keyboard alone, and the form reopened
+    await loadRules(null)
+    await owner.locator('[data-tab="build"]').click()
+    await owner.locator('[data-k="v-m|label"]').focus()
+    let hops = 0
+    while (hops++ < 40 && await owner.evaluate(() => document.activeElement?.dataset.k) !== 'v-m|maxPick') await owner.keyboard.press('Tab')
+    await owner.keyboard.type('2')
+    const maxPick = await owner.evaluate(() => window.bento.doc.pages[0].items[0].maxPick)
+    ok(maxPick === 2, `"Most to tick" is reached by Tab and set by typing (${hops} tabs, maxPick ${maxPick})`)
+    await owner.keyboard.press('Shift+Tab')
+    await owner.keyboard.press('Control+A')
+    await owner.keyboard.type('3')
+    const bad = await owner.evaluate(() => ({
+      min: window.bento.doc.pages[0].items[0].minPick,
+      invalid: document.querySelector('[data-k="v-m|minPick"]')?.getAttribute('aria-invalid'),
+    }))
+    ok(bad.min === 2 && bad.invalid === 'true', `a minimum above the maximum is not stored, and the field says so (minPick ${bad.min}, aria-invalid ${bad.invalid})`)
+    await owner.keyboard.press('Control+A')
+    await owner.keyboard.type('1')
+    await owner.locator('[data-k="v-t|format"]').focus()
+    const was = await owner.evaluate(() => document.activeElement?.selectedOptions?.[0]?.textContent)
+    await owner.keyboard.press('ArrowUp')
+    const fmt = await owner.evaluate(() => ({ p: window.bento.doc.pages[1].items[0].pattern, hint: window.bento.doc.pages[1].items[0].patternHint, focus: document.activeElement?.dataset.k }))
+    ok(was === 'Custom pattern' && fmt.p === '[\\p{L}\\p{N}]+' && fmt.focus === 'v-t|format' && /like AB1234/.test(fmt.hint ?? ''),
+      `the answer-format select, by keyboard: a custom pattern shows as "${was}", one arrow picks the Letters and digits preset (${fmt.p}), focus stays (${fmt.focus}), the hint is kept`)
+    // Accept responses, ticked off by the keyboard: the doc closes and the builder says so
+    await owner.locator('[data-k="form|accepting"]').focus()
+    await owner.keyboard.press('Space')
+    const sw = await owner.evaluate(() => ({ closed: window.bento.doc.settings?.closed, status: document.querySelector('.fm-build-closed')?.hidden === false }))
+    ok(sw.closed === true && sw.status, 'unticking "Accept responses" closes the form and the builder says what that means')
+    await owner.keyboard.press('Space')
+    ok(await owner.evaluate(() => window.bento.doc.settings?.closed) === undefined, 'ticking it again reopens it, leaving no field behind')
+    await owner.locator('[data-k="v-m|minPick"]').scrollIntoViewIfNeeded()
+    await owner.locator('.fm-build-settings').screenshot({ path: process.env.FORM_SHOTS ? join(process.env.FORM_SHOTS, 'validation-settings.png') : join(tmp, 's.png') })
+    await owner.locator('[data-item="v-m"]').screenshot({ path: process.env.FORM_SHOTS ? join(process.env.FORM_SHOTS, 'validation-builder.png') : join(tmp, 'b.png') })
+
+    // results: a response whose (respondent's) time is after closing is marked as such, and only that one
+    await loadRules({ closesAt: '2099-01-01T00:00:00.000Z' })
+    const imp = await owner.evaluate((c) => window.bento.importResponses([c]), code)
+    ok(!!imp, 'the response sealed above imports into the owner file')
+    const mark = async () => {
+      await owner.locator('[data-tab="results"]').click()
+      await owner.locator('.fm-res-tab', { hasText: 'Responses' }).click()
+      return owner.evaluate(() => [...document.querySelectorAll('.fm-res-table tbody th')].map((th) => th.querySelector('.fm-res-late')?.textContent ?? '').join('|'))
+    }
+    const unmarked = await mark()
+    ok(/^\|*$/.test(unmarked), `closing in 2099: no response is marked (control) (${JSON.stringify(unmarked)})`)
+    await loadRules({ closesAt: '2020-01-01T00:00:00.000Z' })
+    await owner.evaluate((c) => window.bento.importResponses([c]), code)
+    const marked = await mark()
+    const rowsMarked = marked.split('|')
+    ok(rowsMarked.length === unmarked.split('|').length && rowsMarked.every((m) => m === "After closing (by the respondent's clock, which may be wrong)"),
+      `closed in 2020: every response (all sent today) is marked after closing, saying the clock is the respondent's (${rowsMarked.length} rows: ${rowsMarked[0]})`)
+    await owner.locator('[data-tab="build"]').click()
+  }
 
   // ---- and through all of it
   ok(errors.length === 0, `no page or console error in any window (${JSON.stringify(errors)})`)

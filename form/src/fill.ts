@@ -25,7 +25,9 @@ import {
   type Answer, type Answers, type Item, type MatrixAnswer, type Page,
 } from './model.ts'
 import { cleanAnswers, hasOther, ratingMax, scaleRange, validate, visibleIds } from './logic.ts'
+import { dateRange, isClosed } from './rules.ts'
 import type { FillOpts, Problem, Submitted, Unmount } from './contract.ts'
+import { closedScreen, previewClosedNotice, ruleHint, ruleMessage } from './fillrules.ts'
 
 const DRAFT_DELAY = 400
 /** The text beside "Other" is a few words, not an essay. */
@@ -258,7 +260,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
       case 'badUrl': return t('Enter a web address that starts with http:// or https://.')
       case 'badPhone': return t('Enter a phone number: digits, spaces and + - ( ) only, with at least 6 digits.')
       case 'otherEmpty': return t('Say what your other answer is.')
-      default: return t('Check this answer.')
+      default: return (item && ruleMessage(p.code, item)) || t('Check this answer.')
     }
   }
 
@@ -370,8 +372,9 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
       describedBy.push(help.id)
       heads.push(help)
     }
-    if ((item.type === 'text' || item.type === 'paragraph') && typeof item.maxLength === 'number' && item.maxLength > 0) {
-      const hint = h('p', 'fm-fill-help', t('Up to {n} characters.', { n: item.maxLength }))
+    const rule = ruleHint(item)
+    if (rule) {
+      const hint = h('p', 'fm-fill-help', rule)
       hint.id = `${base}-hint`
       describedBy.push(hint.id)
       heads.push(hint)
@@ -527,6 +530,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
         input.step = 'any'
         if (typeof item.min === 'number') input.min = String(item.min)
         if (typeof item.max === 'number') input.max = String(item.max)
+        if (item.integer === true) { input.step = '1'; input.inputMode = 'numeric' }
         input.value = typeof cur === 'number' ? String(cur) : ''
         input.addEventListener('input', () => {
           if (input.validity.badInput) badNumber.add(item.id)
@@ -540,6 +544,9 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
       case 'date': {
         const input = h('input')
         input.type = 'date'
+        const range = dateRange(item)
+        if (range.min) input.min = range.min
+        if (range.max) input.max = range.max
         input.value = typeof cur === 'string' ? cur : ''
         // `change` as well: some date pickers commit without an input event
         const read = (): void => setAnswer(item.id, input.value)
@@ -920,6 +927,8 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     unwatch = undefined
     dropNodes()
     badNumber.clear()
+    // a closed form shows its message, not its questions; the owner's preview still lets them try it
+    if (!o.preview && isClosed(doc, Date.now())) { host.replaceChildren(closedScreen(doc)); return }
     const form = h('form', 'fm-fill-form')
     form.noValidate = true
     // rule 6: the browser neither restores these fields on a reload nor offers
@@ -938,7 +947,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     }
     if (!o.preview) {
       form.append(h('p', 'fm-fill-mode', t("Your answers are sealed in this browser. Only the form's owner can open them.")))
-    }
+    } else if (isClosed(doc, Date.now())) form.append(previewClosedNotice())
 
     summaryEl = h('div', 'fm-fill-summary')
     summaryEl.setAttribute('role', 'alert')
@@ -990,6 +999,8 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     if (!check('all')) return
     const clean = cleanAnswers(doc, answers)
     if (o.preview) { showPreviewDone(); return }
+    // it may have closed while this person was answering
+    if (isClosed(doc, Date.now())) { host.replaceChildren(closedScreen(doc)); return }
     busy = true
     if (submitBtn) submitBtn.disabled = true
     try {

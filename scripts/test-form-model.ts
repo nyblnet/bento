@@ -477,5 +477,74 @@ H('a collector file handed back is read as text')
   ok(readCollectorFile(page(block(esc({ ...c, docId: 'anything-at-all' }))), real.docId).ok, 'the file\'s own docId is not what ties it to the form')
 }
 
+H('validation rules and closing: parse and repair')
+{
+  const base = { format: FORMAT, version: 1, docId: 'doc-rules', title: 'R' }
+  const good = {
+    ...base,
+    settings: { closed: true, closesAt: '2026-12-24T12:00:00.000Z', closedMessage: 'Thanks, we are full.' },
+    pages: [{ id: 'p1', items: [
+      { id: 'm', type: 'multi', label: 'M', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], minPick: 1, maxPick: 2 },
+      { id: 't', type: 'text', label: 'T', minLength: 2, maxLength: 10, pattern: '[0-9]+', patternHint: 'Digits, please' },
+      { id: 'u', type: 'text', label: 'U', pattern: '([a-' },
+      { id: 'n', type: 'number', label: 'N', integer: true },
+      { id: 'n2', type: 'number', label: 'N2', integer: false },
+      { id: 'd', type: 'date', label: 'D', minDate: '2026-01-01', maxDate: '2026-12-31' },
+    ] }],
+  }
+  const g = parseDoc(JSON.stringify(good))
+  ok(g.ok && g.repaired.length === 0 && J(g.doc) === J(good), 'well-formed rules and closing fields parse unchanged, nothing repaired')
+  ok(g.ok && g.doc.pages[0].items[2].pattern === '([a-', 'a pattern that does not compile is KEPT (it may be a newer engine\'s syntax); fill ignores it and lint says so')
+
+  const bad = {
+    ...base,
+    settings: { closed: 'yes', closesAt: 'next tuesday', closedMessage: 42, confirm: 'kept' },
+    pages: [{ id: 'p1', items: [
+      { id: 'm1', type: 'multi', label: '', minPick: 0, maxPick: 2.5 },
+      { id: 'm2', type: 'multi', label: '', minPick: 3, maxPick: 2 },
+      { id: 't1', type: 'text', label: '', minLength: -1, pattern: 'x'.repeat(201), patternHint: ['no'] },
+      { id: 't2', type: 'text', label: '', minLength: 9, maxLength: 4, pattern: 7 },
+      { id: 'n', type: 'number', label: '', integer: 'true' },
+      { id: 'd1', type: 'date', label: '', minDate: '2026-02-30', maxDate: 20261231 },
+      { id: 'd2', type: 'date', label: '', minDate: '2026-12-31', maxDate: '2026-01-01' },
+    ] }],
+  }
+  const a = parseDoc(JSON.stringify(bad))
+  const b = parseDoc(JSON.stringify(bad))
+  ok(a.ok && b.ok && J(a.doc) === J(b.doc) && J(a.repaired) === J(b.repaired), 'repairs are deterministic: two readers of one damaged file agree')
+  const it = (id: string) => (a.ok ? a.doc.pages[0].items.find((i) => i.id === id) : undefined) as Record<string, unknown>
+  const want = [
+    'page 1 item 1: minPick', 'page 1 item 1: maxPick', 'page 1 item 2: minPick', 'page 1 item 2: maxPick',
+    'page 1 item 3: minLength', 'page 1 item 3: pattern', 'page 1 item 3: patternHint',
+    'page 1 item 4: minLength', 'page 1 item 4: pattern', 'page 1 item 5: integer',
+    'page 1 item 6: minDate', 'page 1 item 6: maxDate', 'page 1 item 7: minDate', 'page 1 item 7: maxDate',
+    'settings.closed', 'settings.closesAt', 'settings.closedMessage',
+  ]
+  ok(a.ok && want.every((w) => a.repaired.includes(w)), `every malformed rule is dropped and reported (${a.ok ? a.repaired.join('; ') : ''})`)
+  ok(a.ok && ['m1', 'm2', 't1', 'n', 'd1', 'd2'].every((id) => !['minPick', 'maxPick', 'minLength', 'pattern', 'patternHint', 'integer', 'minDate', 'maxDate'].some((k) => k in it(id))),
+    'nothing malformed survives')
+  ok(a.ok && it('t2').maxLength === 4 && !('minLength' in it('t2')), 'a minLength above maxLength drops the minimum and keeps the maximum the older build already enforced')
+  ok(a.ok && a.doc.settings?.confirm === 'kept' && Object.keys(a.doc.settings ?? {}).join() === 'confirm', 'other settings stay as they were')
+  const notObj = parseDoc(JSON.stringify({ ...base, settings: 'odd', pages: [] }))
+  ok(notObj.ok && notObj.doc.settings === ('odd' as unknown), 'settings that are not an object are left alone (no closing to read)')
+
+  // the copies: rules and closing travel; they are the respondent's to meet
+  const owner = { ...(g.ok ? g.doc : good), collect: { v: 1, pub: 'PUB', priv: 'PRIV' } } as FormDoc
+  const copy = respondentCopy(owner)!
+  ok(copy.settings?.closed === true && copy.settings?.closesAt === good.settings.closesAt && copy.settings?.closedMessage === good.settings.closedMessage,
+    'the form copy carries the closing switch, time and message')
+  ok(J(copy.pages) === J(owner.pages), 'the form copy carries every rule')
+}
+
+H('validation rules and closing: the revision')
+{
+  const base = { format: FORMAT, version: 1, docId: 'doc-rev', title: 'R', pages: [{ id: 'p1', items: [{ id: 'm', type: 'multi', label: 'M', options: [{ id: 'a', label: 'A' }] }] }] } as unknown as FormDoc
+  const r0 = await formRev(base)
+  const closed = await formRev({ ...base, settings: { closed: true, closesAt: '2026-12-24T12:00:00.000Z', closedMessage: 'x' } })
+  ok(r0 === closed, 'closing a form does not change its revision: responses already in stay current')
+  const ruled = await formRev({ ...base, pages: [{ id: 'p1', items: [{ ...base.pages[0].items[0], minPick: 1 }] }] })
+  ok(ruled !== r0, 'a rule is part of the question, so it is part of the revision (like maxLength)')
+}
+
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)
 process.exit(failures ? 1 : 0)
