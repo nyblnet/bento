@@ -33,8 +33,8 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
 
   **Follow the presenter.** In a live session, everyone else sees "Ana is
   presenting" with a Follow button, and their show then moves when the
-  presenter's does — on their own copy of the page, so nothing streams but a
-  slide number. A key of their own lets them look around; one click follows
+  presenter's does, toggles the presenter opens included — on their own copy
+  of the page, so nothing streams but a slide number. A key of their own lets them look around; one click follows
   again.
 
   Presenting writes nothing: no field, no block type, no setting. A file that

@@ -177,10 +177,15 @@ console.log('\nthe presenter\'s token\n')
   const r = readPresentMark(['b-17', m])
   ok(r?.index === 3 && r?.total === 12, 'it round-trips from a peer\'s sel, beside an ordinary selection')
   ok(readPresentMark(['b-17']) === null && readPresentMark([]) === null, 'an ordinary selection carries no show')
+  const st = readPresentMark([presentMark(3, 12, 2)])
+  ok(presentMark(3, 12, 0) === m && presentMark(3, 12, 2) === `${m}+2` && st?.index === 3 && st.step === 2 && r?.step === 0,
+    `build steps ride as "+k", only when there are any (${JSON.stringify(presentMark(3, 12, 2))} → ${JSON.stringify(st)})`)
+  ok(presentMark(0, 1, 5000).endsWith('+999'), 'a step count is clamped to three digits')
   const bad: unknown[] = [
     null, undefined, 'x', 7, { 0: m }, [PRESENT_MARK], [`${PRESENT_MARK}12/12`], [`${PRESENT_MARK}-1/3`],
     [`${PRESENT_MARK}1.5/3`], [`${PRESENT_MARK}1/0`], [`${PRESENT_MARK}123456/999999`], [`${PRESENT_MARK}1/3x`],
     [`present:1/3`], [`\u0002present:1/3`], [` ${PRESENT_MARK}1/3`], [42, `${PRESENT_MARK}1/3/4`],
+    [`${PRESENT_MARK}1/3+`], [`${PRESENT_MARK}1/3+1000`], [`${PRESENT_MARK}1/3+-1`], [`${PRESENT_MARK}1/3+1.5`], [`${PRESENT_MARK}1/3 +1`],
   ]
   const accepted = bad.filter((v) => readPresentMark(v) !== null)
   ok(accepted.length === 0, `every malformed token is refused (${bad.length} shapes${accepted.length ? `; ACCEPTED ${JSON.stringify(accepted)}` : ''})`)

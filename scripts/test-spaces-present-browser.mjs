@@ -317,20 +317,34 @@ try {
         ok(f?.count === `3 / ${SECTIONS}` && /Agenda/.test(f.text), `the follower moves when the presenter does (${f?.count})`)
         const chip = await q.evaluate(() => document.querySelector('.sp-pres-chip')?.textContent)
         ok(/^Following /.test(chip ?? ''), `and says whom it follows (${chip})`)
+        // BUILD STEPS TRAVEL: the presenter goes on to Details and opens its
+        // toggle with →; the follower sees it open, not the slide folded
+        const qToggle = () => q.evaluate(() => {
+          const b = document.querySelector('.sp-pres-frame .sp-toggle-body')
+          return b ? { hidden: b.hidden, h: Math.round(b.getBoundingClientRect().height) } : null
+        })
+        await press(p, 'ArrowRight', 60)
+        await q.waitForFunction((want) => document.querySelector('.sp-pres-count')?.textContent === want, `4 / ${SECTIONS}`, { timeout: 7000 }).catch(() => {})
+        const folded = await qToggle()
+        await press(p, 'ArrowRight', 60)
+        await q.waitForFunction(() => document.querySelector('.sp-pres-frame .sp-toggle-body')?.hidden === false, null, { timeout: 7000 }).catch(() => {})
+        const opened = await qToggle()
+        f = await state(q)
+        ok(f?.count === `4 / ${SECTIONS}` && folded?.hidden === true && opened && !opened.hidden && opened.h > 5,
+          `the presenter's build step reaches the follower: its toggle opens there too, same slide (${f?.count}, ${JSON.stringify(folded)} → ${JSON.stringify(opened)})`)
         // a key of the follower's own detaches it: the presenter moves on
         // without it, and the chip offers the way back
         await press(q, 'ArrowRight', 150)
-        // the presenter: onto Details, its toggle's build step, then on to 5
-        await press(p, 'ArrowRight', 60); await press(p, 'ArrowRight', 60); await press(p, 'ArrowRight', 60)
+        await press(p, 'ArrowRight', 60); await press(p, 'ArrowRight', 60)
         await p.waitForTimeout(1500)
         f = await state(q)
         const back = await q.evaluate(() => document.querySelector('.sp-pres-chip')?.textContent)
-        ok(f?.count === `4 / ${SECTIONS}` && back === 'Follow presenter', `a key of the viewer's own detaches it: it stays on its slide (${f?.count}) and offers "${back}"`)
+        ok(f?.count === `5 / ${SECTIONS}` && back === 'Follow presenter', `a key of the viewer's own detaches it: it stays on its slide (${f?.count}) and offers "${back}"`)
         // the HUD is up while the pointer moves (it leaves when still)
         await q.mouse.move(500, 300, { steps: 2 }); await q.waitForTimeout(250)
         await q.click('.sp-pres-chip')
-        await q.waitForFunction((want) => document.querySelector('.sp-pres-count')?.textContent === want, `5 / ${SECTIONS}`, { timeout: 3000 }).catch(() => {})
-        ok((await state(q))?.count === `5 / ${SECTIONS}`, `the chip re-attaches it, to where the presenter is now (${(await state(q))?.count})`)
+        await q.waitForFunction((want) => document.querySelector('.sp-pres-count')?.textContent === want, `6 / ${SECTIONS}`, { timeout: 3000 }).catch(() => {})
+        ok((await state(q))?.count === `6 / ${SECTIONS}`, `the chip re-attaches it, to where the presenter is now (${(await state(q))?.count})`)
         await press(p, 'Escape', 100)
         await q.waitForFunction(() => !document.querySelector('.sp-pres'), null, { timeout: 7000 }).catch(() => {})
         ok(await q.evaluate(() => !document.querySelector('.sp-pres')), 'the presenter ends; the follower\'s show ends with it')

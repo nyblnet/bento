@@ -107,6 +107,8 @@ interface StartOpts {
   pageId?: string
   /** slide index to open on */
   at?: number
+  /** build steps already taken on that slide (a presenter's, when following) */
+  step?: number
   /** the actor id this show follows; absent = this tab's own show */
   follow?: { actor: string; name: string }
 }
@@ -182,7 +184,7 @@ export class Presenter {
     const sc = this.host.scroller()
     const scroll = pageId === s.pageId && sc ? sc.scrollTop : 0
     if (pageId !== s.pageId) s.goToPage(pageId)
-    this.show = new Show(this.host, pageId, o.at ?? 0, o.follow ?? null, scroll, () => {
+    this.show = new Show(this.host, pageId, o.at ?? 0, o.step ?? 0, o.follow ?? null, scroll, () => {
       this.show = null
       this.syncInvite()
     })
@@ -235,14 +237,14 @@ export class Presenter {
    * same time: "the first one" is then whichever the peer list happens to
    * list first, and a follower must not lose its presenter to that order.
    */
-  private presenter(actor?: string): { actor: string; name: string; pageId: string; index: number } | null {
+  private presenter(actor?: string): { actor: string; name: string; pageId: string; index: number; step: number } | null {
     const s = this.host.store
     const peers = (this.session?.peers() ?? []) as Array<{ actor: string; name: string; slide: string; sel: unknown; away?: boolean }>
-    let first: { actor: string; name: string; pageId: string; index: number } | null = null
+    let first: { actor: string; name: string; pageId: string; index: number; step: number } | null = null
     for (const p of peers) {
       const mark = readPresentMark(p.sel)
       if (!mark || !s.index.page.has(p.slide)) continue
-      const found = { actor: p.actor, name: String(p.name || '').slice(0, 60) || t('Guest'), pageId: p.slide, index: mark.index }
+      const found = { actor: p.actor, name: String(p.name || '').slice(0, 60) || t('Guest'), pageId: p.slide, index: mark.index, step: mark.step }
       if (!actor || p.actor === actor) return found
       first ??= found
     }
@@ -258,14 +260,14 @@ export class Presenter {
         this.host.notice(t('The presentation has ended'))
         return
       }
-      show.followTo(still.pageId, still.index)
+      show.followTo(still.pageId, still.index, still.step)
       return
     }
     if (show?.lastPresenter) {
       // a viewer looking around: keep "Follow presenter" pointing at where
       // the presenter is — or take it away once they have stopped
       const was = this.presenter(show.lastPresenter.actor)
-      if (was) show.notePresenter(was.pageId, was.index)
+      if (was) show.notePresenter(was.pageId, was.index, was.step)
       else show.forgetPresenter()
     }
     this.syncInvite()
@@ -284,7 +286,7 @@ export class Presenter {
     go.addEventListener('click', () => {
       const now = this.presenter()
       if (!now) { this.closeInvite(); return }
-      this.start({ pageId: now.pageId, at: now.index, follow: { actor: now.actor, name: now.name } })
+      this.start({ pageId: now.pageId, at: now.index, step: now.step, follow: { actor: now.actor, name: now.name } })
     })
     const no = el('button', 'sp-pres-invite-no')
     no.type = 'button'
@@ -349,15 +351,24 @@ class Show {
    * would be invited to follow its own audience.
    */
   private readonly giving: boolean
-  /** the `index/total` presence last carried, so an edit re-announces only a change */
+  /** the `index/total+step` presence last carried, so an edit re-announces only a change */
   private announced = ''
+  /**
+   * BUILD STEPS taken on this slide: how many toggles → has opened, in page
+   * order (a slide arrived at backwards counts all of them). It travels in
+   * presence, so a follower sees what the presenter has revealed, not the
+   * slide folded. A toggle clicked by hand is the clicker's own business and
+   * is not counted.
+   */
+  private step = 0
   /** the presenter this show followed, so "Follow presenter" can re-attach */
-  lastPresenter: { actor: string; name: string; pageId?: string; index?: number } | null
+  lastPresenter: { actor: string; name: string; pageId?: string; index?: number; step?: number } | null
 
   constructor(
     private host: PresentHost,
     private pageId: string,
     at: number,
+    step: number,
     follow: { actor: string; name: string } | null,
     private scroll: number,
     private onEnd: () => void,
@@ -368,6 +379,7 @@ class Show {
     this.build()
     this.plan()
     this.go(Math.max(0, Math.min(at, this.slides.length - 1)), true)
+    if (step) this.toStep(step)
     this.wake()
     void this.lock()
     if (this.overlay.requestFullscreen) {
@@ -497,16 +509,30 @@ class Show {
     this.index = Math.max(0, Math.min(i, this.slides.length - 1))
     this.blank(null)
     this.render(open, !first)
+    this.step = open ? this.stage.querySelectorAll('.sp-twist').length : 0
     this.layout()
     this.paintHud()
     this.announce()
   }
 
+  /** Fold the slide, then take `k` build steps — where a presenter's `+k` leaves it. */
+  private toStep(k: number): void {
+    for (const tw of this.stage.querySelectorAll<HTMLElement>('.sp-twist')) this.setToggle(tw, false)
+    let n = 0
+    for (; n < k; n++) {
+      const tw = this.nextClosedToggle()
+      if (!tw) break
+      this.setToggle(tw, true)
+    }
+    this.step = n
+    this.fit()
+  }
+
   /** Put this slide in presence — for a show given here, never one followed. */
   private announce(): void {
     if (!this.giving || this.exited) return
-    this.announced = `${this.index}/${this.slides.length}`
-    setPresenting({ index: this.index, total: this.slides.length })
+    this.announced = `${this.index}/${this.slides.length}+${this.step}`
+    setPresenting({ index: this.index, total: this.slides.length, step: this.step })
     // presence is pushed on the store's selection event (sync/session.ts
     // presenceEvents); nothing selects anything, the beat just goes now
     this.host.store.emit('selection')
@@ -645,7 +671,7 @@ class Show {
   next(): boolean {
     if (this.unblank()) return true
     const tw = this.nextClosedToggle()
-    if (tw) { this.setToggle(tw, true); this.fit(); return true }
+    if (tw) { this.setToggle(tw, true); this.fit(); this.step++; this.announce(); return true }
     if (this.index >= this.slides.length - 1) return false
     this.go(this.index + 1)
     return true
@@ -849,7 +875,7 @@ class Show {
     const p = this.lastPresenter
     if (!p) return
     this.following = { actor: p.actor, name: p.name }
-    if (p.pageId) this.followTo(p.pageId, p.index ?? 0)
+    if (p.pageId) this.followTo(p.pageId, p.index ?? 0, p.step ?? 0)
     else this.paintHud()
   }
 
@@ -860,23 +886,24 @@ class Show {
   }
 
   /** Where the presenter is now, remembered even while this viewer browses. */
-  notePresenter(pageId: string, index: number): void {
-    if (this.lastPresenter) Object.assign(this.lastPresenter, { pageId, index })
+  notePresenter(pageId: string, index: number, step = 0): void {
+    if (this.lastPresenter) Object.assign(this.lastPresenter, { pageId, index, step })
   }
 
   /** The presenter moved: follow them, to another page if they went there. */
-  followTo(pageId: string, index: number): void {
-    this.notePresenter(pageId, index)
+  followTo(pageId: string, index: number, step = 0): void {
+    this.notePresenter(pageId, index, step)
     if (!this.following) return
     if (pageId !== this.pageId) {
       this.pageId = pageId
       this.host.store.goToPage(pageId)
       this.plan()
       this.go(index, true)
-      return
-    }
-    if (index !== this.index) this.go(index, false, index < this.index)
-    else this.paintHud()
+    } else if (index !== this.index) this.go(index, false, index < this.index)
+    // the presenter's build steps on this slide, exactly: a follower who
+    // arrived backwards (all open) folds to where the presenter is
+    if (step !== this.step) this.toStep(step)
+    this.paintHud()
   }
 
   /** The document changed under the show (a remote edit, a restore). */
@@ -902,7 +929,7 @@ class Show {
     // an edit can add or remove a section: followers clamp to the new count.
     // Only then — a peer's typing redraws this slide at typing speed, and
     // presence is worth a beat per slide, not per keystroke.
-    if (this.announced !== `${this.index}/${this.slides.length}`) this.announce()
+    if (this.announced !== `${this.index}/${this.slides.length}+${this.step}`) this.announce()
   }
 
   // --- the way out ----------------------------------------------------------
