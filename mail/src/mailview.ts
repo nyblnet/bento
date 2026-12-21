@@ -40,6 +40,7 @@ import { openComposer, myAddress, replyDraft, forwardDraft, editDraft, mailtoDra
 import { readMailFiles } from './mail-import.ts';
 import { buildMbox, exportedFolders } from './mail-export.ts';
 import type { Command } from './commands.ts';
+import { bindSwipe } from './touch.ts';
 
 export { registerMessageCard } from './mail-reader.ts';
 export type { MessageCard } from './mail-reader.ts';
@@ -503,6 +504,13 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     if (target.closest('.mv-star')) { toggleStar(th); return; }
     openThread(th);
   });
+  // swipe to triage (touch.ts): the command runs on the swiped row alone
+  bindSwipe(rowsBox, ctx, (key, id) => {
+    const th = index.of.get(key);
+    if (!th) return;
+    acting = th;
+    try { ctx.commands.run(id); } finally { acting = null; }
+  }, () => overlayOpen() || importing);
   rowsBox.addEventListener('scroll', () => {
     if (limit < rows.length && rowsBox.scrollTop + rowsBox.clientHeight > rowsBox.scrollHeight - 600) grow();
   }, { passive: true });
@@ -540,8 +548,10 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   // ───────────────────────────────────────────────────────────── reader
   const openedThread = (): Thread | null => (openMsg ? index.of.get(openMsg) ?? null : null);
   const cursorThread = (): Thread | null => (cursorMsg ? index.of.get(cursorMsg) ?? null : null);
-  /** what a key or a toolbar button acts on */
-  const target = (): Thread | null => openedThread() ?? cursorThread();
+  /** a swiped row's conversation, for the one command its swipe runs (touch.ts) */
+  let acting: Thread | null = null;
+  /** what a key, a toolbar button or a swipe acts on */
+  const target = (): Thread | null => acting ?? openedThread() ?? cursorThread();
 
   function tool(ico: string, tip: string, run: (b: HTMLButtonElement) => void, label = ''): HTMLButtonElement {
     const b: HTMLButtonElement = iconButton(ico, tip, () => run(b), label);
@@ -659,6 +669,15 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     const id = real[real.length - 1].msg.id;
     if (openedThread() === th) { openMsg = ''; setPane('list'); }
     setFlags([id], { seen: false }, t('Mark unread'));
+  }
+
+  /** Read or unread, whichever it is not: a swipe's choice (touch.ts). */
+  function toggleRead() {
+    const th = target();
+    if (!th) return;
+    const unread = th.items.filter((it) => !it.msg.flags.seen && !it.msg.flags.draft).map((it) => it.msg.id);
+    if (unread.length) setFlags(unread, { seen: true }, t('Mark read'));
+    else markUnread();
   }
 
   /** The messages Archive and Move act on: those in the folder being looked at, or all that are not sent or drafts. */
@@ -946,6 +965,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     mail('mail.delete', 'triage', () => t('Delete'), ['#'], () => remove()),
     mail('mail.star', 'triage', () => t('Star or unstar'), ['s'], () => { const th = target(); if (th) toggleStar(th); }),
     mail('mail.unread', 'triage', () => t('Mark as unread'), ['u'], () => markUnread()),
+    { id: 'mail.read-toggle', group: 'triage', label: () => t('Mark read or unread'), view: 'mail', run: () => toggleRead() },
     mail('mail.compose', 'write', () => t('New message'), ['c'], () => openComposer(ctx, { to: [], cc: [], subject: '', text: '' })),
     mail('mail.reply', 'write', () => t('Reply'), ['r'], () => actOnFocused('reply')),
     mail('mail.reply-all', 'write', () => t('Reply all'), ['a'], () => actOnFocused('replyAll')),

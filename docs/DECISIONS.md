@@ -18677,3 +18677,19 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/mail: swipe to triage, and what a touch screen gets (unreleased)
+
+- **A swipe runs a command, on the swiped row.** A completed swipe runs a command by id (`mail.archive`,
+  `mail.delete`, `mail.star`, or the keyless `mail.read-toggle`) with the mail view's target pinned to the swiped
+  conversation for that one run, never the open one, so undo, the toast and the cursor behave as for the key.
+  Other triage that lands later (snooze, reply later) joins by adding its command id to `SWIPE_CHOICES` in
+  `mail/src/swipe.ts`; a stored choice a build does not know falls back to that side's default.
+- **Touch and pen only; nothing runs before release.** Rows are `touch-action: pan-y`; 10px slop, then the angle
+  decides once (within 30 degrees of horizontal is a swipe, anything steeper is a scroll for good); a command runs
+  only on pointerup past 35% of the row (72 to 160px), or a flick past half that. pointercancel snaps back.
+- **The choice is viewer state.** `localStorage['bento-mail-swipe']` = `{ right, left }`, defaults Archive and
+  Delete, never in the file (like the time zone).
+- **Coarse pointers get 44px targets** (`@media (pointer: coarse)`, not a width): a phone's bar keeps Undo and
+  drops the shortcut sheet and Help buttons (About is in the File menu); a tablet upright (coarse, 800 to 1100px)
+  shows the list and the reader, with the folders behind the list's back button. Desktop layouts are unchanged.
