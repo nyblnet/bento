@@ -186,6 +186,11 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-filterui.ts
 
+    - name: bento/dash table views
+      # Kanban, calendar and gallery are projections of the grid's own
+      # filtered, sorted rows; moving a card or a record writes one cell.
+      run: node scripts/test-dash-views.ts
+
     - name: bento/dash rows and columns
       # Structure, and the rid watermark — a rid must never be minted twice,
       # which is collaboration's correctness precondition.
