@@ -217,10 +217,13 @@ export function openPageSetup(host: PageSetupHost): void {
     ['fitRows', t('Fit all rows on one page')],
     ['fitSheet', t('Fit sheet on one page')],
     ['custom', t('Custom scale')],
-  ], c.scaling, (v) => { c.scaling = v as Scaling; scaleRow.hidden = v !== 'custom' })
+  ], c.scaling, (v) => { c.scaling = v as Scaling; showScale() })
   scaling.dataset.pgs = 'scaling'
+  // `display`, not `hidden`: `.dx-ask-row` sets display:flex, which beats
+  // the attribute's UA rule and would leave the field showing.
+  const showScale = (): void => { scaleRow.style.display = c.scaling === 'custom' ? '' : 'none' }
   grid.append(scaleRow)
-  scaleRow.hidden = c.scaling !== 'custom'
+  showScale()
 
   // HEADER AND FOOTER — presets, previewed on page 1 of a job of "?" pages
   // (Excel's own spelling of a number not yet known). A value from a file
