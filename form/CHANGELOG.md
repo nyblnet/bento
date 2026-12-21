@@ -24,7 +24,8 @@ bento/form has not been released yet.
   responses-per-day timeline leads the summary, labelled as the
   respondent's clock (by month past a year, by year past twenty). Light and
   dark each have their own colour steps; right to left, the charts read from
-  the right. A stranger's answer or clock can be any finite number, so a
+  the right, and a chart's labels, the author's words, keep their own
+  direction. A stranger's answer or clock can be any finite number, so a
   number answer of 1e20 or 1e308 still gives a few columns and a clock off
   by millennia is left out of the timeline, rather than hanging Results.
   A filter narrows Results by date range, by one answer ("Pet is Dog",

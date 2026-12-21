@@ -63,7 +63,7 @@
 .fm-ch-hit { fill: transparent; }
 .fm-ch-col:hover .fm-ch-bar { filter: brightness(1.1); }
 .fm-ch-val { font-size: 11px; fill: var(--ink-2); font-variant-numeric: tabular-nums; }
-.fm-ch-tick { font-size: 11px; fill: var(--muted); }
+.fm-ch-tick { font-size: 11px; fill: var(--muted); unicode-bidi: plaintext; }
 .fm-ch-part { fill: var(--fm-col); }
 .fm-res-viz { display: flex; align-items: center; gap: 18px; }
 .fm-res-viz > .fm-ch-donut { flex: none; }
