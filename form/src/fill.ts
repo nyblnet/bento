@@ -32,7 +32,7 @@ import { cleanAnswers, endingFor, fillVars, hasOther, ratingMax, scaleRange, sco
 import { dateRange, isClosed } from './rules.ts'
 import { hasRecall, positions, resolveRecall, type RecallWords } from './recall.ts'
 import { reviewList } from './quizreport.ts'
-import type { FillOpts, ItemScore, Problem, Submitted, Unmount } from './contract.ts'
+import type { FillOpts, ItemScore, NarrowSource, Problem, Submitted, Unmount } from './contract.ts'
 import { trustLine } from './trust.ts'
 import { printSheet, receiptSheet } from './print.ts'
 import { closedScreen, previewClosedNotice, ruleHint, ruleMessage } from './fillrules.ts'
@@ -46,6 +46,18 @@ const OTHER_MAX = 500
 const NARROW = '(max-width: 559.98px)'
 
 let mounts = 0
+
+/** The window's width decides narrowness, unless the host says otherwise. */
+function windowNarrow(): NarrowSource {
+  const mql = window.matchMedia(NARROW)
+  return {
+    matches: () => mql.matches,
+    watch: (fn) => {
+      mql.addEventListener('change', fn)
+      return () => mql.removeEventListener('change', fn)
+    },
+  }
+}
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag)
@@ -939,11 +951,9 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
           scroller.append(table)
           holder.replaceChildren(scroller)
         }
-        const mql = window.matchMedia(NARROW)
-        const onWidth = (): void => draw(mql.matches)
-        mql.addEventListener('change', onWidth)
-        dispose = () => mql.removeEventListener('change', onWidth)
-        draw(mql.matches)
+        const width = o.narrow ?? windowNarrow()
+        dispose = width.watch(() => draw(width.matches()))
+        draw(width.matches())
         fs.append(holder)
         if (!required && rows.length && cols.length) {
           const clear = clearButton([])

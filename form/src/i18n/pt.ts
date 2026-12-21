@@ -11,6 +11,12 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "Preview size": "Tamanho da pré-visualização",
+  "Desktop": "Computador",
+  "Tablet": "Tablet",
+  "Mobile": "Celular",
+  "Dark": "Escuro",
+  "Show the form as it looks in dark mode": "Mostrar o formulário como fica no modo escuro",
   "Draft with AI…": "Rascunhar com IA…",
   "Draft with AI": "Rascunhar com IA",
   "Any chat assistant. This file sends nothing anywhere.": "Com qualquer assistente de chat. Este arquivo não envia nada.",

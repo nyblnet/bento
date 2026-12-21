@@ -11,6 +11,12 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Preview size": "プレビューのサイズ",
+  "Desktop": "デスクトップ",
+  "Tablet": "タブレット",
+  "Mobile": "モバイル",
+  "Dark": "ダーク",
+  "Show the form as it looks in dark mode": "ダークモードでの表示を確認",
   "Draft with AI…": "AI で下書き…",
   "Draft with AI": "AI で下書き",
   "Any chat assistant. This file sends nothing anywhere.": "どのチャットアシスタントでも使えます。このファイルは何も送信しません。",

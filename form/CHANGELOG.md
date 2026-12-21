@@ -261,6 +261,16 @@ bento/form has not been released yet.
   never set the docId, key, responses, copy marks or the file's encoding
   tags: they are dropped and named. Settings and fields the draft does not
   define stay as the file has them.
+- **Preview at phone, tablet or desktop size.** The owner's Preview tab gains
+  a Desktop | Tablet | Mobile switch (a radio group: arrow keys move and
+  select) and a Dark toggle. Mobile draws the form in a 390px screen and Tablet
+  in a 768px one, framed like a device and centred, and fill mode lays out in
+  it exactly as on that device even on a wide window: the narrow rules follow
+  the screen (CSS container queries), a grid becomes one group per row, the
+  ranking's buttons drop under the name, 44px targets, no sideways scroll.
+  Dark shows the form as a respondent whose system is dark sees it. Answers
+  typed into the preview survive a change of size. The choice is this
+  viewer's, kept in the browser (`bento-form-preview`), never in the file.
 
 - **Responses as a bento/dash workbook.** The owner file's menu gains "Copy
   responses for bento/dash" and "Save responses as a bento/dash data file…":

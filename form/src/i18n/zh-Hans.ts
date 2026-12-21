@@ -11,6 +11,12 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Preview size": "预览尺寸",
+  "Desktop": "桌面",
+  "Tablet": "平板",
+  "Mobile": "手机",
+  "Dark": "深色",
+  "Show the form as it looks in dark mode": "查看表单在深色模式下的样子",
   "Draft with AI…": "用 AI 起草…",
   "Draft with AI": "用 AI 起草",
   "Any chat assistant. This file sends nothing anywhere.": "适用于任何聊天助手。此文件不会发送任何内容。",
