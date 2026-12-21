@@ -295,3 +295,28 @@ jobs:
         # paint, p50 and p95 under bounds scaled by a calibration loop. Archive
         # and delete really move the mail and one undo takes one back.
         run: node scripts/test-mail-speed-browser.mjs
+
+  mail-snooze-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Snooze, remind me if no reply, and Reply later, by the keyboard and the page clock
+        # h, a typed time shown as it is read, Enter: the conversation leaves
+        # the inbox for Snoozed. The clock moves past it and it is back at the
+        # top, marked, with Undo untouched. b on mail no one answers comes
+        # back "No reply"; l puts a conversation on Reply later. No request.
+        run: node scripts/test-mail-snooze-browser.mjs

@@ -4,7 +4,7 @@
 // Search over the mail in the file: a query language and a matcher.
 //
 //   from:ana  to:ben  subject:"board pack"  has:attachment  has:invite
-//   is:unread  is:starred  in:sent  label:travel
+//   is:unread  is:starred  is:snoozed  is:later  in:sent  label:travel
 //   before:2026-12-01  after:2026-11-01  "exact words"  -newsletter
 //
 // Everything is AND; a leading "-" negates one term. Free text is looked for
@@ -47,7 +47,7 @@ export interface MatchContext {
 
 const OPS = new Set<string>(['from', 'to', 'subject', 'has', 'is', 'in', 'label', 'before', 'after']);
 const HAS = new Set(['attachment', 'attachments', 'invite', 'invitation', 'calendar']);
-const IS = new Set(['unread', 'read', 'starred', 'unstarred', 'draft']);
+const IS = new Set(['unread', 'read', 'starred', 'unstarred', 'draft', 'snoozed', 'later']);
 const MAX_TERMS = 40;
 
 function parseDay(v: string): [number, number, number] | null {
@@ -187,6 +187,8 @@ function hit(term: Term, m: StoredMessage, ctx: MatchContext): boolean {
       if (v === 'read') return !!m.flags.seen;
       if (v === 'starred') return !!m.flags.star;
       if (v === 'unstarred') return !m.flags.star;
+      if (v === 'snoozed') return !!m.snooze || !!m.remind;
+      if (v === 'later') return !!m.later;
       return !!m.flags.draft;
     case 'in': return v === 'anywhere' || v === 'all' || ctx.folder.role === v || ctx.folder.name.toLowerCase() === v;
     case 'label': {

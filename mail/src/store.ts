@@ -115,6 +115,22 @@ export class Store {
     this.#emit('commit');
   }
 
+  /**
+   * A change no one made: time passing (a snooze ending, snooze.ts). It is
+   * applied to the document AND to every undo and redo snapshot, and is not
+   * an undo step: Undo takes back what the person did last, never the clock,
+   * and no undo brings back a state time has already moved past. `mutator`
+   * must therefore be safe on any copy of the document.
+   */
+  settle(mutator: (doc: MailDoc) => void): void {
+    mutator(this.#doc);
+    for (const s of this.#undo) mutator(s.doc);
+    for (const s of this.#redo) mutator(s.doc);
+    this.#doc.modified = new Date().toISOString();
+    this.#dirty = true;
+    this.#emit('commit');
+  }
+
   /** Replace the whole document (loadDoc, Replace from JSON), undoably. */
   replace(doc: MailDoc, label = ''): void {
     this.#push(label);

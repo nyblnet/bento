@@ -48,6 +48,8 @@ import { buildMbox, exportedFolders } from './mail-export.ts';
 import type { Command } from './commands.ts';
 import { announce, said } from './announce.ts';
 import { rowLabel, focusLost, paintRoving } from './mail-a11y.ts';
+import { inboxRows, snoozedRows, laterRows, onMove } from './snooze.ts';
+import { mountSnooze, snoozeMarks, sideIcon } from './mail-snooze.ts';
 
 export { registerMessageCard } from './mail-reader.ts';
 export type { MessageCard } from './mail-reader.ts';
@@ -57,7 +59,8 @@ const ROLE_ICON: Record<FolderRole, string> = { inbox: 'inbox', drafts: 'drafts'
 const WINDOW = 200;
 const PARSE_CACHE = 24;
 
-type Selection = { kind: 'folder' | 'label'; id: string };
+/** 'snoozed' and 'later' are lists made from the mail, not folders (snooze.ts). */
+type Selection = { kind: 'folder' | 'label' | 'snoozed' | 'later'; id: string };
 type Pane = 'folders' | 'list' | 'reader';
 
 export function mountMailView(root: HTMLElement, ctx: AppContext): View {
@@ -296,6 +299,14 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       b.dataset.folder = f.id;
       if (f.role) b.dataset.role = f.role;
       folders.append(b);
+      if (f.role === 'inbox') {
+        for (const v of ['snoozed', 'later'] as const) {
+          const n = (v === 'snoozed' ? snoozedRows(index.threads, Date.now()) : laterRows(index.threads)).length;
+          const vb = item(sideIcon(v), v === 'snoozed' ? t('Snoozed') : t('Reply later'), n, !query && sel.kind === v, () => select({ kind: v, id: '' }), false);
+          vb.dataset.virtual = v;
+          folders.append(vb);
+        }
+      }
     }
 
     const labelsHead = el('div', 'mv-side-head');
@@ -400,7 +411,12 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       rows = from.filter((th) => th.items.some((it) => matches(q, it.msg, { folder: it.folder, labels, tz, body: bodyOf })));
       lastSearch = { q, rows, index, rev: bodiesRev };
     } else if (sel.kind === 'label') rows = threadsLabelled(index, sel.id);
-    else rows = threadsIn(index, sel.id);
+    else if (sel.kind === 'snoozed') rows = snoozedRows(index.threads, Date.now());
+    else if (sel.kind === 'later') rows = laterRows(index.threads);
+    else {
+      rows = threadsIn(index, sel.id);
+      if (folderById(sel.id)?.role === 'inbox') rows = inboxRows(rows, index.threads, Date.now());
+    }
     rowAt = new Map();
     rows.forEach((th, i) => rowAt.set(th.id, i));
   }
@@ -437,6 +453,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     if (th.items.some((it) => it.msg.flags.draft) && !(folder && folder.role === 'drafts')) marks.append(el('span', 'mv-pill mv-pill-draft', t('Draft')));
     if (th.items.some((it) => it.msg.sum.cal)) { const c = icon('calendar', 13); c.classList.add('mv-mark'); const s = el('span', 'mv-mark-box'); s.title = t('Has an invitation'); s.append(c); marks.append(s); }
     if (th.items.some((it) => it.msg.sum.att > 0)) { const s = el('span', 'mv-mark-box'); s.title = t('Has an attachment'); s.append(icon('clip', 13)); marks.append(s); }
+    marks.prepend(...snoozeMarks(th, now, tz));
     const date = el('time', 'mv-row-date', listDate(th.latest, tz, now));
     date.title = fullDate(th.latest, tz);
     top.append(marks, date);
@@ -536,6 +553,13 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
 
   function emptyState(): HTMLElement {
     if (query) return noMatches(queryText);
+    if (sel.kind === 'snoozed' || sel.kind === 'later') {
+      const none = el('div', 'mv-rows-none');
+      none.append(el('p', '', sel.kind === 'snoozed'
+        ? t('Nothing is snoozed. Press h on a conversation to snooze it, or b to be reminded if no one replies.')
+        : t('Nothing to reply to later. Press l on a conversation to put it here.')));
+      return none;
+    }
     const totalMail = store.doc.folders.reduce((n, x) => n + x.messages.length, 0);
     const f = currentFolder();
     if (totalMail && f?.role === 'inbox') { const now = Date.now(); return inboxZero(listDate(now, tz, now), fullDate(now, tz)); }
@@ -552,6 +576,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     const f = currentFolder();
     if (query) listTitle.textContent = t('Search results');
     else if (sel.kind === 'label') listTitle.textContent = store.doc.labels.find((l) => l.id === sel.id)?.name ?? t('Label');
+    else if (sel.kind === 'snoozed') listTitle.textContent = t('Snoozed');
+    else if (sel.kind === 'later') listTitle.textContent = t('Reply later');
     else listTitle.textContent = f ? folderName(f) : t('Mail');
     listCount.textContent = rows.length === 1 ? t('1 conversation') : t('{n} conversations', { n: count(rows.length) });
     if (keep) {
@@ -657,7 +683,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     const g2 = el('div', 'mv-tool-group');
     const starBtn = tool('star', t('Star (s)'), () => { const th = target(); if (th) toggleStar(th); });
     starBtn.classList.add('mv-tool-star');
-    g2.append(starBtn, tool('mail', t('Mark unread (u)'), () => markUnread()));
+    g2.append(starBtn, tool('mail', t('Mark unread (u)'), () => markUnread()), tool('clock', t('Snooze (h)'), () => ctx.commands.run('mail.snooze')));
     const g3 = el('div', 'mv-tool-group mv-tool-reply');
     g3.append(
       tool('reply', t('Reply (r)'), () => actOnFocused('reply')),
@@ -665,6 +691,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       tool('forward', t('Forward (f)'), () => actOnFocused('forward')),
     );
     const more = tool('more', t('More'), (b) => openMenu(b, [
+      { label: t('Remind me if no reply (b)'), icon: 'bell', run: () => ctx.commands.run('mail.remind') },
+      { label: t('Reply later (l)'), icon: 'later', run: () => ctx.commands.run('mail.later') },
       { label: t('Export .eml'), icon: 'download', tip: t('Save the message exactly as it was received'), run: () => actOnFocused('export') },
       { label: t('Show source'), icon: 'code', run: () => actOnFocused('source') },
     ]));
@@ -729,6 +757,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     // still shown open.
     const unread = th.items.filter((it) => !it.msg.flags.seen && !it.msg.flags.draft).map((it) => it.msg.id);
     if (unread.length) setFlags(unread, { seen: true }, t('Mark read'));
+    snoozing.opened(th);
   }
 
   function closeThread() {
@@ -836,13 +865,14 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       }
       dest.messages.push(...moved);
       markSeen(doc, seen);
+      onMove(doc, new Set(th.items.map((it) => it.msg.id)), dest.role);
     }, label));
     ctx.toast(done);
   }
 
   function archive() {
     const th = target();
-    if (!th) return;
+    if (!th || snoozing.archiveBack(th)) return;
     moveTo(th, movable(th), 'archive', '', t('Archive'), t('Archived 1 conversation. Undo with ⌘Z.'));
   }
 
@@ -1092,8 +1122,11 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     refresh(h);
   });
 
+  // Snooze, Remind me and Reply later (mail-snooze.ts): what is due comes back now and on a timer.
+  const snoozing = mountSnooze({ ctx, index: () => index, target, me: () => myAddress()?.addr ?? '', leave: (th) => { if (currentFolder()?.role === 'inbox') stepPast(th); } });
   buildToolbar();
   refresh();
+  snoozing.check();
 
   // Keys are commands (commands.ts): the keyboard, the shortcut sheet and the
   // tooltips all read this list.
@@ -1114,6 +1147,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     mail('mail.reply', 'write', () => t('Reply'), ['r'], () => actOnFocused('reply')),
     mail('mail.reply-all', 'write', () => t('Reply all'), ['a'], () => actOnFocused('replyAll')),
     mail('mail.forward', 'write', () => t('Forward'), ['f'], () => actOnFocused('forward')),
+    ...snoozing.commands,
     { id: 'file.import-mail', group: 'file', label: () => t('Import mail'), run: () => { ctx.show('mail'); fileInput.click(); } },
     { id: 'file.export-mbox', group: 'file', label: () => t('Export all mail'), run: () => exportMailbox() },
   );

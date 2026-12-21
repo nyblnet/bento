@@ -18911,3 +18911,27 @@ on top of "server mail is a cache" above.
   can only match a subset (`search.ts` `narrows`: positive text/from/to/subject terms only).
 - Guarded by `scripts/test-mail-speed-browser.mjs` (keypress-to-paint p50/p95 on 20,000 messages) and the
   moveInThreads/narrows rows of `scripts/test-mail-thread.ts`.
+
+## 2026-12-21 — bento/mail: snooze, reminders and Reply later live on the messages; time passing is not an undo step (unreleased)
+
+- **Where.** Per message, written on every message of the conversation when set: `snooze` and `remind` are
+  `{ wall, tz, set }` (a wall time and the IANA zone it was picked in, as calendar events keep time, never an
+  instant; `set` is when it was set), `later` is `{ set }`, `back` is `{ why, at }`. A conversation's state is read
+  from its messages outside Trash and Spam. Per-conversation storage was rejected: a conversation is derived
+  (thread.ts) and has no stable home in the file. Additive: parseDoc validates them and reports what it drops;
+  older builds keep them as unknown fields.
+- **Snoozed is not a folder.** A snoozed conversation stays filed where it is; the inbox list leaves it out until
+  its time. "Snoozed" and "Reply later" in the sidebar are lists computed from these fields. A conversation that
+  came back (`back`) is shown in the inbox even if none of its mail is filed there (a reminder on mail in Sent),
+  until it is archived (`e`, which then only clears the marker) or moved. Opening it clears the marker only when
+  it has mail in the inbox; one that is there only by its marker keeps it, so it never drops out of the inbox
+  while it is being read.
+- **Coming back.** A snooze ends at its time, or early when someone other than the viewer writes (a message
+  added to the file after `set`; the sender's Date header is not trusted, so mail dated in the future does not end
+  a snooze). A reminder at its time comes back marked "No reply" if no one else has written,
+  and ends quietly if someone has. Moving to Trash or Spam ends all of it.
+- **Time passing is not an undo step.** The wake is applied with `Store.settle()`, which changes the document
+  and every undo and redo snapshot alike and records no step: ⌘Z still takes back what the person did last, and
+  no undo restores a snooze whose time has passed. Clearing the "back" marker on open uses it too.
+- **Keys.** `h` snooze, `b` remind me if no reply, `l` Reply later (on and off). Search `is:snoozed` (snoozed or
+  waiting on a reply) and `is:later`.

@@ -390,6 +390,50 @@ H('events — wall time, a zone and both ids, or the event is not kept');
   same([healed.repaired, healed.doc], [[], three.doc], 'a repaired event, saved and reopened, needs no further repair');
 }
 
+H('snooze, reminder, Reply later and came-back — additive fields on a message');
+{
+  const marks = {
+    snooze: { wall: '2026-12-22T09:00', tz: 'America/New_York', set: 1766344200000 },
+    remind: { wall: '2026-12-28T08:00', tz: 'Europe/Lisbon', set: 1766344200000 },
+    later: { set: 1766344200001 },
+    back: { why: 'snooze', at: 1766412000000 },
+  };
+  const r = load(base({ folders: [{ id: 'f-inbox', name: 'Inbox', role: 'inbox', messages: [msg(marks), msg({ id: 'm2' })] }] }));
+  const [m, plain] = r.doc.folders[0].messages;
+  same(r.repaired, [], 'well-formed marks need no repair');
+  same({ snooze: m.snooze, remind: m.remind, later: m.later, back: m.back }, marks, 'and are read exactly: wall time, zone, when set');
+  ok(!('snooze' in plain) && !('remind' in plain) && !('later' in plain) && !('back' in plain), 'a message without them gets no empty keys');
+  const again = load(JSON.stringify(r.doc));
+  same(again.doc.folders[0].messages[0], m, 'saved and reopened, unchanged');
+
+  const newer = load(base({ folders: [{ id: 'f-inbox', name: 'Inbox', role: 'inbox', messages: [msg({
+    snooze: { ...marks.snooze, repeat: 'weekly' }, back: { why: 'followup', at: 5, by: 'rule' }, nudge: { wall: '2027-01-01T08:00' },
+  })] }] }));
+  const n = newer.doc.folders[0].messages[0] as unknown as Record<string, Record<string, unknown>>;
+  ok(n.snooze.repeat === 'weekly' && n.back.by === 'rule' && n.back.why === 'followup' && n.nudge.wall === '2027-01-01T08:00' && newer.repaired.length === 0,
+    'what a newer build adds inside them, a reason this build does not know, and a sibling field all ride along');
+
+  const bad = load(base({ folders: [{ id: 'f-inbox', name: 'Inbox', role: 'inbox', messages: [msg({
+    snooze: { wall: 'tomorrow', tz: 'America/New_York', set: 1 },
+    remind: { wall: '2026-12-28T08:00', set: 1 },
+    later: true,
+    back: { at: 5 },
+  }), msg({ id: 'm2', snooze: { wall: '2026-12-22T09:00', tz: 'UTC' }, later: {}, back: { why: 'remind', at: -1 } })] }] }));
+  const [b1, b2] = bad.doc.folders[0].messages;
+  ok(!b1.snooze && !b1.remind && !b1.later && !b1.back, 'a snooze that is not a wall time, a reminder with no zone, a Reply later that is not an object and a marker with no reason are dropped');
+  ok(said(bad.repaired, /messages\[0\]: dropped a snooze/) && said(bad.repaired, /messages\[0\]: dropped a remind/)
+    && said(bad.repaired, /messages\[0\]: dropped a Reply later/) && said(bad.repaired, /messages\[0\]: dropped a came-back/), 'each reported');
+  same([b2.snooze?.set, b2.later?.set, b2.back?.at], [0, 0, 0], 'a missing or broken time it was set is read as 0');
+  ok(said(bad.repaired, /messages\[1\]: snooze had no time it was set/) && said(bad.repaired, /messages\[1\]: back had no time/), 'and reported');
+  same(load(JSON.stringify(JSON.parse(JSON.stringify(bad.doc)))).repaired, [], 'repaired, saved and reopened: nothing further');
+  same(parse(base({ folders: [{ id: 'f-inbox', name: 'Inbox', role: 'inbox', messages: [msg({ snooze: { wall: 'x', tz: 'y' } })] }] })),
+    parse(base({ folders: [{ id: 'f-inbox', name: 'Inbox', role: 'inbox', messages: [msg({ snooze: { wall: 'x', tz: 'y' } })] }] })), 'the same bytes repair the same way');
+  const st = new Store(r.doc);
+  st.commit((d) => { delete d.folders[0].messages[0].snooze; }, 'Unsnooze');
+  st.undo();
+  same(st.doc.folders[0].messages[0].snooze, marks.snooze, 'undo brings a snooze back whole');
+}
+
 H('the store — one step per commit, content undone, identity kept');
 {
   const store = new Store(load(base()).doc);

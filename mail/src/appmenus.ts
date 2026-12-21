@@ -45,6 +45,7 @@ const SEARCH_ROWS = (): Array<[string, string]> => [
   ['subject:"board pack"', t('Words in the subject')],
   ['has:attachment', t('With attachments (has:invite for invitations)')],
   ['is:unread', t('Unread (is:starred for starred)')],
+  ['is:snoozed', t('Snoozed or waiting on a reply (is:later for Reply later)')],
   ['in:sent', t('In one folder (in:anywhere includes Trash)')],
   ['label:travel', t('With a label')],
   ['after:2026-11-01', t('On or after a day (before: for earlier)')],

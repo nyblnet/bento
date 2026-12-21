@@ -87,6 +87,8 @@ export const ENTRIES = [
   { rig: 'test-mail-jmap-browser.mjs', tier: 'fast', why: 'one engine, about 2.5 s here: a JMAP account connected in the built shell against the local mock, and a saved file reopened without its token. It guards where a sign-in token may go, so the quick check runs it' },
   { rig: 'test-mail-jmap-browser.mjs', tier: 'fast', why: 'one engine, about 8 s here: a JMAP account connected in the built shell against the local mock, a saved file reopened without its token, and Send with Undo send (the undo hold jumped with the page clock, not waited out). It guards where a sign-in token may go and that an undone message is never sent, so the quick check runs it' },
   { rig: 'test-mail-speed-browser.mjs', tier: 'full', why: 'about 60 s here: builds a 20,000-message mailbox and times hundreds of keypresses to paint; only a change to the list, the reader or search reaches what it guards' },
+  { rig: 'test-mail-snooze.ts', tier: 'fast', why: 'pure node, well under a second: the snooze time parser (DST edges, the viewer zone) and when a conversation comes back' },
+  { rig: 'test-mail-snooze-browser.mjs', tier: 'full', why: 'a second browser load for mail, with the page clock driven through a day; the rules it drives are in test-mail-snooze.ts (fast), and the quick check keeps one headless load per app' },
 
   // ---- platforms: what only a GitHub runner of another kind can run
   { job: /^home-desktop-/, tier: 'deep', why: 'needs Linux with WebKitGTK, TPM and keyring packages (apt), or Windows: the release Mac has neither, so the full check lists it NOT RUN' },

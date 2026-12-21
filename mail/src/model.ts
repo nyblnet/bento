@@ -46,6 +46,13 @@ export interface MessageSummary {
 
 export interface MessageFlags { seen?: boolean; star?: boolean; answered?: boolean; draft?: boolean }
 
+/** A time a person picked (snooze.ts): wall time 'YYYY-MM-DDTHH:MM' and the
+ *  IANA zone it was picked in, never an instant; `set` is the instant it was set. */
+export interface PickedTime { wall: string; tz: string; set: number }
+/** Why a conversation came back by itself ('snooze', 'remind'; a newer build
+ *  may write another word), and when. */
+export interface CameBack { why: string; at: number }
+
 /** `raw` is the RFC 5322 source as a binary string (char codes 0..255). */
 export interface StoredMessage {
   id: string;
@@ -54,6 +61,14 @@ export interface StoredMessage {
   flags: MessageFlags;
   labels: string[];
   added: number;
+  /** out of the inbox until then (snooze.ts) */
+  snooze?: PickedTime;
+  /** back in the inbox then, unless someone else has written since `set` */
+  remind?: PickedTime;
+  /** in the Reply later list, since `set` */
+  later?: { set: number };
+  /** came back by itself; the inbox says why */
+  back?: CameBack;
 }
 
 export type FolderRole = 'inbox' | 'archive' | 'sent' | 'drafts' | 'trash' | 'spam';
@@ -251,8 +266,47 @@ function readSummary(raw: unknown, where: string, n: Notes): MessageSummary {
   };
 }
 
+/** A wall time to the minute, as a picked time stores it. */
+const PICKED_WALL = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d$/;
+const instant = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+
+/**
+ * The snooze, reminder, Reply later and came-back fields of a message. A
+ * field that cannot say what it means (no wall time, no zone) is dropped and
+ * reported; a missing or broken `set` / `at` is read as 0 and reported.
+ * Unknown keys inside them ride along, as everywhere.
+ */
+function readMarks(m: Record<string, unknown>, out: StoredMessage, at: string, n: Notes): void {
+  for (const k of ['snooze', 'remind'] as const) {
+    const v = m[k];
+    if (v === undefined) continue;
+    if (!isObj(v) || !isStr(v.wall) || !PICKED_WALL.test(v.wall) || !isStr(v.tz) || !v.tz || v.tz.length > 64) {
+      n.repaired.push(`${at}: dropped a ${k} that is not a wall time and a zone`);
+      continue;
+    }
+    if (!instant(v.set)) n.repaired.push(`${at}: ${k} had no time it was set, read as 0`);
+    out[k] = { ...unknownOf(v, ['wall', 'tz', 'set'], n), wall: v.wall, tz: v.tz, set: instant(v.set) ? v.set : 0 };
+  }
+  if (m.later !== undefined) {
+    const v = m.later;
+    if (!isObj(v)) n.repaired.push(`${at}: dropped a Reply later mark that is not an object`);
+    else {
+      if (!instant(v.set)) n.repaired.push(`${at}: later had no time it was set, read as 0`);
+      out.later = { ...unknownOf(v, ['set'], n), set: instant(v.set) ? v.set : 0 };
+    }
+  }
+  if (m.back !== undefined) {
+    const v = m.back;
+    if (!isObj(v) || !isId(v.why)) n.repaired.push(`${at}: dropped a came-back mark with no reason`);
+    else {
+      if (!instant(v.at)) n.repaired.push(`${at}: back had no time, read as 0`);
+      out.back = { ...unknownOf(v, ['why', 'at'], n), why: v.why, at: instant(v.at) ? v.at : 0 };
+    }
+  }
+}
+
 function readMessages(raw: unknown, where: string, n: Notes): StoredMessage[] {
-  const KEYS = ['id', 'raw', 'sum', 'flags', 'labels', 'added'];
+  const KEYS = ['id', 'raw', 'sum', 'flags', 'labels', 'added', 'snooze', 'remind', 'later', 'back'];
   const list = listOf(raw, `${where}.messages`, n);
   const taken = realIds(list);
   const seen = new Set<string>();
@@ -276,11 +330,13 @@ function readMessages(raw: unknown, where: string, n: Notes): StoredMessage[] {
     seen.add(id);
     const flags: MessageFlags = {};
     if (isObj(m.flags)) for (const f of FLAGS) if (typeof m.flags[f] === 'boolean') flags[f] = m.flags[f] as boolean;
-    out.push({
+    const msg: StoredMessage = {
       ...unknownOf(m, KEYS, n),
       id, raw: m.raw, sum, flags, labels: strings(m.labels),
       added: typeof m.added === 'number' && Number.isFinite(m.added) ? m.added : 0,
-    });
+    };
+    readMarks(m, msg, at, n);
+    out.push(msg);
   });
   return out;
 }
