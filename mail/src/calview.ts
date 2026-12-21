@@ -119,6 +119,16 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
   scrim.addEventListener('click', () => { sideOpen = false; paintChrome(); });
   main.append(notesBox, stage);
   body.append(side, scrim, main);
+  // a day or an event focused any way (a click, Tab) is where the day cursor is:
+  // the next arrow steps from it, and Enter opens it (cal-a11y.ts)
+  stage.addEventListener('focusin', (e) => {
+    const n = e.target as HTMLElement;
+    const day = n.closest<HTMLElement>('[role="gridcell"][data-day]')?.dataset.day
+      ?? (n.classList.contains('cal-block') ? n.closest<HTMLElement>('.cal-daycol[data-day]')?.dataset.day : undefined);
+    if (!day) return;
+    focusDay = dayOfWall(day);
+    for (const c of Array.from(stage.querySelectorAll<HTMLElement>('[role="gridcell"]'))) c.tabIndex = c.dataset.day === day ? 0 : -1;
+  });
   const fileIn = el('input');
   fileIn.type = 'file';
   fileIn.multiple = true;

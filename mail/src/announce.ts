@@ -17,6 +17,7 @@
 
 import './a11y.css';
 import { t } from './i18n.ts';
+import type { Store } from './store.ts';
 
 let region: HTMLElement | null = null;
 let timer = 0;
@@ -55,3 +56,15 @@ export const said = {
   unlabelled: (name: string): string => t('Label {name} removed', { name }),
   deleted: (n: number): string => (n === 1 ? t('Deleted 1 message for good') : t('Deleted {n} messages for good', { n })),
 };
+
+/**
+ * Undo and redo say what they took back or put back ("Undone: Archive"),
+ * however they were asked for (⌘Z, the bar's buttons, a command). The bar
+ * shows it to the eye in its tooltips; this is the same news, spoken.
+ */
+export function speakUndo(store: Store): void {
+  store.on((_doc, why) => {
+    if (why === 'undo') announce(store.redoLabel ? t('Undone: {what}', { what: store.redoLabel }) : t('Undone'));
+    else if (why === 'redo') announce(store.undoLabel ? t('Redone: {what}', { what: store.undoLabel }) : t('Redone'));
+  });
+}

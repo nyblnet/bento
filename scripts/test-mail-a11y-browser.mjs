@@ -165,7 +165,30 @@ try {
     await k.keyboard.press('s')
     await k.waitForTimeout(100)
     ok(await liveSaying(k, 'Star removed') === 1, 'and again: "Star removed"')
+    await k.keyboard.press('Control+z')
+    await k.waitForTimeout(100)
+    ok(await liveSaying(k, 'Undone: Remove star') === 1, `⌘Z says what it took back (${JSON.stringify(await k.evaluate(() => document.querySelector('.m-live')?.textContent))})`)
+    await k.keyboard.press('Control+Shift+z')
+    await k.waitForTimeout(100)
+    ok(await liveSaying(k, 'Redone: Remove star') === 1, 'and ⇧⌘Z what it put back')
   } catch (e) { ok(false, `keyboard: ${String(e.message).split('\n')[0]}`) }
+
+  // at phone width the list and the reader take turns: focus follows
+  H('keyboard only, at phone width')
+  const ph = await open()
+  try {
+    await ph.setViewportSize({ width: 390, height: 800 })
+    await ph.evaluate(() => document.activeElement?.blur())
+    ok(await tabUntil(ph, () => document.activeElement?.classList.contains('mv-row')) > 0, 'Tab reaches the list')
+    const subject = await ph.locator('.mv-row[tabindex="0"] .mv-row-subject').innerText()
+    await ph.keyboard.press('Enter')
+    ok(await ph.evaluate(() => document.querySelector('.mv').dataset.pane) === 'reader'
+      && await ph.evaluate(() => document.activeElement?.classList.contains('mv-read')) && await ph.getByRole('region', { name: subject }).count() === 1,
+      'Enter opens the conversation and focus goes into it, not to nothing')
+    await ph.keyboard.press('Escape')
+    ok(await ph.evaluate(() => document.activeElement?.classList.contains('mv-row')), 'Esc brings focus back to the row')
+  } catch (e) { ok(false, `phone: ${String(e.message).split('\n')[0]}`) }
+  await ph.close()
 
   // ───────────────────────────────────────── 3. Enter on a focused bar button
   H('Enter on a bar button')
@@ -259,6 +282,12 @@ try {
     ok(await c.locator('.cal-editor').count() === 1, 'Enter on an empty day adds an event to it')
     await c.keyboard.press('Escape')
     ok(await c.locator('.cal-editor').count() === 0, 'Esc leaves it unadded')
+    // a day clicked is where the cursor is: the next arrow steps from it
+    await c.locator('.cal-mcell[data-day="2026-12-10"]').click({ position: { x: 60, y: 70 } })
+    await c.keyboard.press('Escape')
+    await c.keyboard.press('ArrowRight')
+    ok(await focusedDay() === '2026-12-11', `→ after clicking a day steps from that day (${await focusedDay()})`)
+    await c.keyboard.press('t'); await c.keyboard.press('ArrowRight'); await c.keyboard.press('ArrowRight')
     // the week
     await c.click('[data-mode="week"]')
     await c.locator('.cal-wk-head [role="gridcell"][tabindex="0"]').focus()
@@ -277,6 +306,9 @@ try {
     ok(await focusedDay() === '2026-12-28', `PageDown moves a week (${await focusedDay()})`)
     await c.keyboard.press('ArrowLeft')
     ok(await focusedDay() === '2026-12-27' && /21/.test(await c.locator('.cal-period').innerText()), `← off the week moves the week (${await focusedDay()})`)
+    await c.locator('.cal-block[data-ev="e-lunch"]').focus()
+    await c.keyboard.press('ArrowRight')
+    ok(await focusedDay() === '2026-12-22', `→ from a focused event steps from that event's day (${await focusedDay()})`)
   } catch (e) { ok(false, `calendar: ${String(e.message).split('\n')[0]}`) }
   await c.close()
 

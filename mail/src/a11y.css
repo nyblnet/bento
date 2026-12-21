@@ -30,3 +30,7 @@
 /* the week view's day headings are a one-row grid; the row only groups them,
    the heading's own grid still lays them out */
 .cal-wk-hrow { display: contents; }
+
+/* the reader takes focus when it replaces the list (phone width); the region
+   itself needs no ring, its controls draw their own */
+.mv-read:focus { outline: none; }

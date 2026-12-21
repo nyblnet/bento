@@ -18700,3 +18700,8 @@ and its mutant rig.
 - **Enter and Space on a focused button outside the lists belong to that button** (views.ts' global keydown
   returns before any single-key command). Commands bound to Enter (`mail.open`) run only from the list or the
   page.
+- **Undo and redo are spoken from the store, not from a key.** `speakUndo(store)` announces "Undone: Archive" /
+  "Redone: …" on the store's undo and redo events, so ⌘Z, the bar's buttons and a command all say it. An undo
+  button on a toast needs no announcement of its own.
+- **Focus on a calendar day or event moves the day cursor there** (a click, Tab), so the next arrow and Enter act
+  on what has focus.

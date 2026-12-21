@@ -665,6 +665,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     setPane('reader');
     renderReader();
     paintMarks();
+    // on a phone the list is put away: focus goes to the conversation, not to nothing
+    if (focusLost(document.activeElement)) { readPane.tabIndex = -1; readPane.focus({ preventScroll: true }); }
     // Opening is reading. After the reader has drawn, so what was unread is
     // still shown open.
     const unread = th.items.filter((it) => !it.msg.flags.seen && !it.msg.flags.draft).map((it) => it.msg.id);

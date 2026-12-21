@@ -14,7 +14,7 @@ import { mountMailView } from './mailview.ts';
 import { mountCalendarView } from './calview.ts';
 import { Commands, withKey } from './commands.ts';
 import { overlayOpen } from './mail-ui.ts';
-import { announce } from './announce.ts';
+import { announce, speakUndo } from './announce.ts';
 import { openFileMenu, openSaveMenu, openHelpMenu, openShortcuts, openPreferences, openAbout } from './appmenus.ts';
 
 const NAMES: ViewName[] = ['mail', 'calendar'];
@@ -39,6 +39,7 @@ export function mountViews(store: Store, chrome: Chrome, save: (forcePicker?: bo
 
   // drawn for the eye; read aloud once, through announce() (announce.ts)
   const toastBox = el('div', 'm-toast');
+  speakUndo(store);
   toastBox.hidden = true;
   let toastTimer = 0;
 
