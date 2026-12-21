@@ -36,6 +36,13 @@ const longDoc = () => {
   const body = [{ id: 'h', kind: 'h1', text: 'Master Services Agreement' }]
   for (let i = 0; i < 40; i++) {
     body.push({ id: `p${i}`, kind: 'para', text: `${i + 1}. ${words} ${words}`, ...(i === 3 ? { marks: [{ t: 'b', from: 4, to: 16 }] } : {}) })
+    // a blank line, and a line holding only a formula: pleading paper numbers
+    // both. The formula goes on the LAST page on purpose: an inline formula's
+    // line is about 3px taller in print than on screen (print.ts carries no
+    // math line metrics — a pre-existing print/screen drift, reported, not
+    // this PR's), which would shift page 2's print geometry this rig measures.
+    if (i === 5) body.push({ id: 'blank', kind: 'para', text: '' })
+    if (i === 38) body.push({ id: 'mathonly', kind: 'para', text: 'E=mc^2', marks: [{ t: 'math', from: 0, to: 6 }] })
     if (i === 10) {
       body.push({ id: 'l1', kind: 'ul', text: 'First list item, which is short.' })
       body.push({ id: 'l2', kind: 'ul', text: 'Second list item.' })
@@ -102,6 +109,11 @@ try {
       r.selectNodeContents(n)
       for (const rc of r.getClientRects()) if (rc.height > 8) lines.push(rc)
     }
+    for (const b of paper.querySelectorAll('[data-id]')) {
+      if (b.closest('table, [data-atomic]') || b.querySelector('[data-id]') || b.textContent.trim()) continue
+      r.selectNodeContents(b)
+      for (const rc of r.getClientRects()) if (rc.height > 8) lines.push(rc)
+    }
     const textLeft = paper.getBoundingClientRect().left + parseFloat(getComputedStyle(paper).paddingLeft)
     let worst = 0, unmatched = 0, leftOfText = true
     for (const d of nums) {
@@ -125,6 +137,15 @@ try {
   const pages = Object.keys(geo.perPage)
   ok(pages.length === before.length && pages.every((k) => geo.perPage[k][0] === 1 && geo.perPage[k].every((v, i) => v === i + 1)),
     `restart each page: every page counts 1, 2, 3… (${pages.map((k) => `p${k}:1–${geo.perPage[k].at(-1)}`).join(' ')})`)
+
+  // ── blank and formula-only lines are numbered (as Word and pleading paper do)
+  const special = await p.evaluate(() => {
+    const nums = Array.from(document.querySelectorAll('#deco .t-ln')).map((d) => { const b = d.getBoundingClientRect(); return b.top + b.height / 2 })
+    const hit = (id) => { const el = document.querySelector(`#paper [data-id="${id}"]`); if (!el) return -1; const b = el.getBoundingClientRect(); return nums.filter((y) => y >= b.top && y <= b.bottom).length }
+    return { blank: hit('blank'), math: hit('mathonly'), mathText: document.querySelector('#paper [data-id="mathonly"]')?.textContent ?? '' }
+  })
+  ok(special.blank === 1, `an empty paragraph is numbered as one line (${special.blank})`)
+  ok(special.math === 1, `a line holding only a formula is numbered (${special.math})`)
 
   // ── print carries the same numbers per page
   const printed = await p.evaluate(() => {

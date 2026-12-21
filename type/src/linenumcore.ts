@@ -21,15 +21,19 @@
 // no field and prints byte-for-byte as it did (scripts/test-type-linenums.ts
 // pins that against the base commit's print output).
 //
-// WHAT IS NUMBERED. Every line of text in the flow — paragraphs, headings,
-// list items, quotes, captions, a table of contents — as Word does. NOT table
+// WHAT IS NUMBERED. Every line in the flow — paragraphs, headings, list
+// items, quotes, captions, a table of contents, and BLANK lines too (an empty
+// paragraph is a line on pleading paper) — as Word does. NOT table
 // cells (a row of three cells is one visual line holding three texts, and Word
 // does not number inside tables either) and NOT atomic blocks (a picture, a
 // display formula, an embed): they have no lines to cite.
 //
-// SANITIZED ON EVERY READ. A synced document never passes parseDoc, so a peer
-// can hand this module anything. `readLineNumbers` is the only way any code
-// here looks at the field, and it never throws.
+// SANITIZED ON EVERY READ, NEVER ON LOAD. A synced document never passes
+// parseDoc, so a peer can hand this module anything; `readLineNumbers` is the
+// only way any code here looks at the field, and it never throws. parseDoc
+// keeps the stored value VERBATIM: it is signed content, and a value from a
+// newer build (a restart mode or a step this one does not know) must survive
+// a save here byte for byte — it simply renders with this build's fallback.
 
 /** The document-level setting, as stored. */
 export interface LineNumbers {
@@ -61,20 +65,6 @@ export function readLineNumbers(v: unknown): LineNumbering | undefined {
   return { restart, every };
 }
 
-/**
- * For parseDoc: the stored shape, known keys normalized and unknown keys kept
- * (format additivity — a newer build's option must survive an older build's
- * save). `undefined` removes the field.
- */
-export function normalizeLineNumbers(v: unknown): LineNumbers | undefined {
-  const clean = readLineNumbers(v);
-  if (!clean || !isObj(v)) return undefined;
-  const out: LineNumbers = { ...v };
-  if (clean.restart === 'page') delete out.restart; else out.restart = 'continuous';
-  if (clean.every === 1) delete out.every; else out.every = clean.every;
-  return out;
-}
-
 /** A line box, in PAPER SPACE (y = 0 is the first line's top). */
 export interface Line { top: number; bottom: number }
 
@@ -83,8 +73,10 @@ export interface Line { top: number; bottom: number }
  *
  * A line holding a bold word is three text nodes and three rects at the same
  * height; a footnote marker is a fourth, smaller and raised. Rects that overlap
- * vertically by more than half of the smaller one are the same line. Input in
- * any order; output sorted by top.
+ * vertically by more than half of the smaller one are the same line, and the
+ * line's box is its TALLEST run — the text line itself, not the union with a
+ * raised marker, so a number centres on the text. Input in any order; output
+ * sorted by top.
  */
 export function mergeLines(rects: readonly Line[]): Line[] {
   const sorted = rects
@@ -97,8 +89,9 @@ export function mergeLines(rects: readonly Line[]): Line[] {
       const overlap = Math.min(last.bottom, r.bottom) - Math.max(last.top, r.top);
       const smaller = Math.min(last.bottom - last.top, r.bottom - r.top);
       if (overlap > smaller / 2) {
-        last.top = Math.min(last.top, r.top);
-        last.bottom = Math.max(last.bottom, r.bottom);
+        // the line IS its tallest run: a raised superscript or footnote
+        // marker belongs to the line but must not drag its centre upward
+        if (r.bottom - r.top > last.bottom - last.top) { last.top = r.top; last.bottom = r.bottom; }
         continue;
       }
     }

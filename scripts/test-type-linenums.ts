@@ -23,7 +23,7 @@ import { buildPrintDocument } from '../type/src/print.ts';
 import { emptyDoc, parseDoc, type TypeDoc } from '../type/src/model.ts';
 import type { Metrics } from '../type/src/paginate.ts';
 import {
-  readLineNumbers, normalizeLineNumbers, mergeLines, numberLines, setPassLines, passLines, EVERY_MAX,
+  readLineNumbers, mergeLines, numberLines, setPassLines, passLines, EVERY_MAX,
 } from '../type/src/linenumcore.ts';
 import { TYPE_FIELDS } from '../type/src/docclass.ts';
 import { SIGNED_EXCLUDE } from '../type/src/canon.ts';
@@ -87,27 +87,32 @@ H('the reader is total');
   ok(readLineNumbers({ every: EVERY_MAX })!.every === EVERY_MAX && readLineNumbers({ every: EVERY_MAX + 1 })!.every === 1, `every is capped at ${EVERY_MAX}`);
 }
 
-H('parseDoc: known keys normalized, unknown keys kept, junk removed');
+H('parseDoc keeps the stored value VERBATIM (signed content, additive)');
 {
   const base = () => JSON.parse(JSON.stringify(emptyDoc()));
-  const parse = (ln: unknown) => {
+  const roundTrip = (ln: unknown) => {
     const d = base(); d.lineNumbers = ln;
-    const r = parseDoc(JSON.stringify(d));
-    if (!r.ok) throw new Error('parse failed');
-    return r.doc.lineNumbers;
+    const r1 = parseDoc(JSON.stringify(d));
+    if (!r1.ok) throw new Error('parse failed');
+    const r2 = parseDoc(JSON.stringify(r1.doc));
+    if (!r2.ok) throw new Error('reparse failed');
+    return { once: JSON.stringify(r1.doc.lineNumbers), twice: JSON.stringify(r2.doc.lineNumbers), repaired: r1.repaired };
   };
-  ok(parse(undefined) === undefined, 'absent stays absent');
-  ok(JSON.stringify(parse({})) === '{}', '{} (on, defaults) is kept as {}');
-  ok(JSON.stringify(parse({ restart: 'continuous', every: 5 })) === '{"restart":"continuous","every":5}', 'a full setting round-trips');
-  ok(JSON.stringify(parse({ restart: 'page', every: 1 })) === '{}', 'default values are not stored');
-  ok(JSON.stringify(parse({ every: 'x', future: { a: 1 } })) === '{"future":{"a":1}}', "a newer build's unknown key survives; a junk known value is dropped");
-  ok(parse('page') === undefined && parse([]) === undefined && parse(null) === undefined, 'a non-object is removed');
-  const d = base(); d.lineNumbers = { restart: 'continuous' };
-  const r1 = parseDoc(JSON.stringify(d));
-  const r2 = r1.ok ? parseDoc(JSON.stringify(r1.doc)) : r1;
-  ok(r1.ok && r2.ok && JSON.stringify(r1.doc.lineNumbers) === JSON.stringify(r2.doc.lineNumbers) && r1.repaired.length === 0,
-    'parse → save → parse is a fixed point, with no repairs');
-  ok(normalizeLineNumbers({ every: 5 })!.every === 5, 'normalize keeps a valid step');
+  ok(roundTrip(undefined).once === undefined, 'absent stays absent');
+  // values a NEWER build might write: an unknown restart mode, a larger step,
+  // an extra key. Rewritten here, they would be lost on re-save and every
+  // signature over the document would read "changed".
+  const forward = { restart: 'section', every: 250, suppress: ['h1'], distance: 36 };
+  const rt = roundTrip(forward);
+  ok(rt.once === JSON.stringify(forward) && rt.twice === rt.once && rt.repaired.length === 0,
+    `a newer build's value survives parse → save → parse byte-identically, with no repair (${rt.once})`);
+  ok(JSON.stringify(readLineNumbers(forward)) === '{"restart":"page","every":1}', '…and renders here with the safe fallback (restart each page, every line)');
+  ok(roundTrip({ restart: 'page', every: 1 }).once === '{"restart":"page","every":1}', 'explicit defaults are kept as written, not rewritten');
+  ok(roundTrip('page').once === '"page"' && readLineNumbers('page') === undefined, 'even a non-object is kept verbatim — and reads as off');
+  const { doc, metrics } = fixture();
+  doc.lineNumbers = forward as never;
+  setPassLines(metrics, [{ page: 0, top: 0, height: 27, n: 1 }]);
+  ok(/class="t-ln"[^>]*>1</.test(buildPrintDocument(doc, metrics)), 'a forward value prints with the fallback, without throwing');
 }
 
 H('lines: rects merge into visual lines');
@@ -119,7 +124,7 @@ H('lines: rects merge into visual lines');
     { top: 80, bottom: 80 }, { top: NaN, bottom: 3 },
   ]);
   ok(merged.length === 2, `four rects on one line and two on the next make two lines (${merged.length})`);
-  ok(merged[0].top === -2 && merged[0].bottom === 27, 'the first line spans its tallest parts');
+  ok(merged[0].top === 0 && merged[0].bottom === 27, 'the first line is its tallest run, not dragged up by the raised marker');
   ok(merged[1].top === 27.5, 'adjacent lines that only touch are not merged');
 }
 

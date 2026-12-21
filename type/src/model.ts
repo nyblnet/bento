@@ -15,7 +15,7 @@ import { normalize, shift as shiftMarks, type Mark } from './inline.ts';
 import { withoutCaps, projectForCopy } from '../../kernel/src/docfields.ts';
 import { TYPE_FIELDS } from './docclass.ts';
 import { sigId } from './canon.ts';
-import { normalizeLineNumbers, type LineNumbers } from './linenumcore.ts';
+import type { LineNumbers } from './linenumcore.ts';
 // value import is safe: xref.ts imports only TYPES from this module, precisely
 // so the core can call into it without a cycle
 import { shiftRefs } from './xref.ts';
@@ -900,8 +900,12 @@ export function parseDoc(raw: string): ParseResult {
     if (Object.keys(ty).length) doc.type = ty; else delete doc.type;
   } else delete doc.type;
   if (Object.keys(styles).length) doc.styles = styles; else delete doc.styles;
-  // line numbers: known keys normalized, unknown ones kept, junk means off
-  { const ln = normalizeLineNumbers(json.lineNumbers); if (ln) doc.lineNumbers = ln; else delete doc.lineNumbers; }
+  // line numbers: kept VERBATIM (it rides in with the spread above). It is
+  // signed content, so rewriting a newer build's value here — a restart mode
+  // or a step this build does not know — would lose it on re-save and make
+  // every signature read "changed". Renderers sanitize on read instead
+  // (linenumcore.ts readLineNumbers), which they must do anyway for a synced
+  // value that never passed parseDoc.
   // A salt is 16 bytes, base64url without padding: exactly 22 characters. Anything
   // else is not a salt — dropped, so its signatures report the history MISSING
   // rather than being checked against something that only looks like a salt.

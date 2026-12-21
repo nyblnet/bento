@@ -45,6 +45,12 @@ const SKIP = 'table, [data-atomic]';
  * Every visual line of numbered text in the flow, in paper space. The same
  * walk paginate.ts takes (one Range per text node, one rect per line), minus
  * tables and atoms, with the rects of one line merged into one.
+ *
+ * A LEAF BLOCK THAT YIELDS NO TEXT LINE still has a line box: an empty
+ * paragraph (pleading paper numbers blank lines, as Word does) or one holding
+ * only an inline object with no text of its own. For those the block's own box
+ * is the line — only for leaf blocks, never for one that contains other
+ * blocks (a list item holding a nested list), whose box spans many lines.
  */
 function measureLines(paper: HTMLElement, marginTop: number): Line[] {
   const top0 = paper.getBoundingClientRect().top + marginTop;
@@ -56,12 +62,31 @@ function measureLines(paper: HTMLElement, marginTop: number): Line[] {
   });
   const r = document.createRange();
   const rects: Line[] = [];
+  const lit = new Set<Element>();
   let n: Node | null;
   while ((n = walker.nextNode())) {
     r.selectNodeContents(n);
+    let any = false;
     for (const rect of Array.from(r.getClientRects())) {
-      if (rect.height) rects.push({ top: rect.top - top0, bottom: rect.bottom - top0 });
+      if (rect.height) { rects.push({ top: rect.top - top0, bottom: rect.bottom - top0 }); any = true; }
     }
+    if (any) { const b = n.parentElement?.closest('[data-id]'); if (b) lit.add(b); }
+  }
+  for (const b of Array.from(paper.querySelectorAll<HTMLElement>('[data-id]'))) {
+    if (lit.has(b) || b.closest(SKIP) || b.querySelector('[data-id]')) continue;
+    // the block's own line box: the rects of its contents (an empty
+    // paragraph's <br>, an inline object), or failing that its content box
+    r.selectNodeContents(b);
+    const own = Array.from(r.getClientRects()).filter(x => x.height);
+    if (own.length) {
+      for (const x of own) rects.push({ top: x.top - top0, bottom: x.bottom - top0 });
+      continue;
+    }
+    const cs = getComputedStyle(b);
+    const box = b.getBoundingClientRect();
+    const top = box.top + (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.borderTopWidth) || 0);
+    const bottom = box.bottom - (parseFloat(cs.paddingBottom) || 0) - (parseFloat(cs.borderBottomWidth) || 0);
+    if (bottom - top > 0) rects.push({ top: top - top0, bottom: bottom - top0 });
   }
   return mergeLines(rects);
 }
