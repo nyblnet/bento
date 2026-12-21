@@ -91,6 +91,7 @@ export const ENTRIES = [
   { rig: 'test-mail-speed-browser.mjs', tier: 'full', why: 'about 60 s here: builds a 20,000-message mailbox and times hundreds of keypresses to paint; only a change to the list, the reader or search reaches what it guards' },
   { rig: 'test-mail-snooze.ts', tier: 'fast', why: 'pure node, well under a second: the snooze time parser (DST edges, the viewer zone) and when a conversation comes back' },
   { rig: 'test-mail-snooze-browser.mjs', tier: 'full', why: 'a second browser load for mail, with the page clock driven through a day; the rules it drives are in test-mail-snooze.ts (fast), and the quick check keeps one headless load per app' },
+  { rig: 'test-mail-search-browser.mjs', tier: 'full', why: 'a second headless load for mail (the quick check keeps one, the boot rig); what a query matches is in test-mail-thread.ts (fast)' },
 
   // ---- platforms: what only a GitHub runner of another kind can run
   { job: /^home-desktop-/, tier: 'deep', why: 'needs Linux with WebKitGTK, TPM and keyring packages (apt), or Windows: the release Mac has neither, so the full check lists it NOT RUN' },

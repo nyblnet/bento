@@ -36,6 +36,7 @@ import {
   type Thread, type ThreadIndex, type ThreadMessage,
 } from './thread.ts';
 import { parseQuery, matches, bodyText, narrows, type Query } from './search.ts';
+import { markRow, paintMatchNote } from './search-ui.ts';
 import { syncRows } from './listsync.ts';
 import { inboxZero, noMatches, nothingHere } from './emptystate.ts';
 import {
@@ -184,7 +185,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
         for (const id of Array.from(bodies.keys())) if (!live.has(id)) bodies.delete(id);
       }
       // a search that was waiting on body text gets its late hits
-      if (added && query) renderList(true);
+      if (added && query) { renderList(true); paintHits(); }
     };
     idle(step);
   }
@@ -207,7 +208,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   const search = el('input', 'mv-search-input');
   search.type = 'search';
   search.placeholder = t('Search mail');
-  search.title = t('Search (/). Try from:ana, has:attachment, is:unread, before:2026-12-01');
+  search.title = t('Search (/). Try from:ana OR from:bo, has:attachment, filename:pdf, newer_than:7d, (a OR b) -c. Press ? for every search word');
   search.setAttribute('aria-label', t('Search mail'));
   search.autocomplete = 'off';
   search.spellcheck = false;
@@ -511,6 +512,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       who: whoText, subject: subject.textContent ?? '', date: date.title, unread, starred, messages: th.items.length,
       attachment: th.items.some((it) => it.msg.sum.att > 0), invitation: th.items.some((it) => !!it.msg.sum.cal), draft: th.items.some((it) => it.msg.flags.draft),
     }));
+    if (query) markRow(row, query);
     return row;
   }
 
@@ -667,7 +669,9 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     query = q && q.terms.length ? q : null;
     renderList();
     if (had !== !!query) renderSide();
+    paintHits();
   }
+  function paintHits() { paintMatchNote(readHead.querySelector('.mv-subject-meta'), openedThread()?.items ?? null, query, bodyOf); }
   search.addEventListener('input', () => {
     clearTimeout(searchTimer);
     cancelAnimationFrame(searchFrame);
@@ -767,6 +771,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       meta.append(chip);
     }
     if (th.items.length > 1) meta.append(el('span', 'mv-subject-n', t('{n} messages', { n: count(th.items.length) })));
+    paintMatchNote(meta, th.items, query, bodyOf);
     readHead.replaceChildren(subject, meta);
     toolbar.querySelector('.mv-tool-star')?.setAttribute('aria-pressed', String(threadStarred(th)));
     reader.show(th.id, th.items);
