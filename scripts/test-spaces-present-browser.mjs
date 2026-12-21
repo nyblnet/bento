@@ -149,6 +149,8 @@ try {
   }
   const hit = await p.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.sp-pres-frame'), [W / 2, H / 2])
   ok(hit, 'the slide is what is on top at the centre of the window')
+  const inert = await p.evaluate(() => ({ app: document.getElementById('app')?.inert, focus: !!document.activeElement?.closest('.sp-pres') }))
+  ok(inert.app === true && inert.focus, `the app underneath is inert and the show has the focus (${JSON.stringify(inert)})`)
 
   console.log('\nmoving through it\n')
   await press(p, 'ArrowRight', 260)
@@ -254,8 +256,8 @@ try {
   }
   console.log('\nthe way out\n')
   await press(p, 'Escape', 400)
-  const outA = await p.evaluate(() => ({ gone: !document.querySelector('.sp-pres'), top: document.querySelector('.sp-main').scrollTop, fs: !!document.fullscreenElement, page: location.hash }))
-  ok(outA.gone && !outA.fs, 'Esc ends the show (and fullscreen with it)')
+  const outA = await p.evaluate(() => ({ gone: !document.querySelector('.sp-pres'), top: document.querySelector('.sp-main').scrollTop, fs: !!document.fullscreenElement, inert: document.getElementById('app')?.inert }))
+  ok(outA.gone && !outA.fs && outA.inert === false, 'Esc ends the show (and fullscreen with it), and the app is live again')
   ok(Math.abs(outA.top - scrolled) <= 2, `the page is back at the same scroll position (${outA.top}px, was ${scrolled}px)`)
   const docAfter = await p.evaluate(() => JSON.stringify(window.bento.doc))
   const dirty = await p.evaluate(() => !!document.querySelector('.sp-dirty.sp-on'))

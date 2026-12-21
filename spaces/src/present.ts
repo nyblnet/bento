@@ -326,6 +326,8 @@ class Show {
   private wakeLock: { release?: () => Promise<void> } | null = null
   private touch = { x: 0, y: 0, swiped: false }
   private returnFocus = document.activeElement as HTMLElement | null
+  /** the app root this show made inert, to give back on exit */
+  private app: HTMLElement | null = null
   private off: Array<() => void> = []
   /** set while this show tracks a presenter; cleared by a key of the viewer's own */
   following: { actor: string; name: string } | null
@@ -358,8 +360,11 @@ class Show {
 
   private build(): void {
     const o = this.overlay
-    o.setAttribute('role', 'dialog')
-    o.setAttribute('aria-modal', 'true')
+    // NOT a dialog (test-spaces-chrome: every modal is the kernel's
+    // createDialog) — a surface that owns the keyboard, as slides' overlay
+    // is. The app underneath is made inert for the length of the show, so
+    // neither a screen reader nor Tab can wander into it.
+    o.setAttribute('role', 'application')
     o.setAttribute('aria-label', t('Presentation'))
     o.tabIndex = -1
     // PLATFORM §8: a document-rendering surface placed by coordinates
@@ -404,6 +409,9 @@ class Show {
 
     o.append(this.stage, this.trail, this.laserDot, this.blankEl, progress, this.hud, this.timerEl, this.toastEl, this.live)
     document.body.append(o)
+    this.app = document.getElementById('app')
+    if (this.app && !this.app.inert) this.app.inert = true
+    else this.app = null
     o.focus({ preventScroll: true })
 
     const on = <K extends keyof WindowEventMap>(t: Window | Document | HTMLElement, ev: K | string, fn: (e: any) => void, opt?: AddEventListenerOptions) => {
@@ -872,6 +880,7 @@ class Show {
     void this.wakeLock?.release?.().catch(() => {})
     if (document.fullscreenElement === this.overlay) document.exitFullscreen().catch(() => {})
     this.overlay.remove()
+    if (this.app) this.app.inert = false
     if (!this.following) {
       setPresenting(null)
       this.host.store.emit('selection')
