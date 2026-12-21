@@ -1589,7 +1589,7 @@ export class Canvas {
     this.linkChip.replaceChildren(name, keys)
     const a = this.toScreen({ x: to.x, y: to.y })
     const below = a.y - 34 < 4
-    this.linkChip.style.left = `${clamp(a.x - 4, 4, Math.max(4, this.root.clientWidth - 220))}px`
+    this.linkChip.style.left = `${clamp(a.x - 4, 4, Math.max(4, this.root.clientWidth - this.linkChip.offsetWidth - 4))}px`
     this.linkChip.style.top = `${below ? a.y + to.h * z + 10 : a.y - 34}px`
     return out
   }
