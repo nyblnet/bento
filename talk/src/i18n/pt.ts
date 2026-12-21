@@ -11,6 +11,23 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "Activity": "Atividade",
+  "All unreads": "Todas as não lidas",
+  "All": "Tudo",
+  "Mentions": "Menções",
+  "Replies": "Respostas",
+  "Threads": "Conversas",
+  "Mentioned you": "Mencionou você",
+  "Replied to you": "Respondeu a você",
+  "In a thread you are in": "Em uma conversa da qual você participa",
+  "Unread": "Não lida",
+  "Mark as read": "Marcar como lida",
+  "{n} unread for you": "{n} não lidas para você",
+  "Nothing here yet. Mentions of you, replies to you and new replies in threads you are in will show here.": "Nada aqui ainda. Menções a você, respostas a você e novas respostas em conversas das quais você participa vão aparecer aqui.",
+  "Nothing unread. You are all caught up.": "Nada não lido. Você está em dia.",
+  "{n} more unread in #{name}": "Mais {n} não lidas em #{name}",
+  "Close": "Fechar",
+  "Filter activity": "Filtrar a atividade",
   "(edited)": "(editado)",
   "1 reply": "1 resposta",
   "1 reply · last reply {time}": "1 resposta · última resposta {time}",

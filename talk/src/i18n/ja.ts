@@ -8,6 +8,23 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Activity": "アクティビティ",
+  "All unreads": "すべての未読",
+  "All": "すべて",
+  "Mentions": "メンション",
+  "Replies": "返信",
+  "Threads": "スレッド",
+  "Mentioned you": "あなたをメンション",
+  "Replied to you": "あなたに返信",
+  "In a thread you are in": "参加中のスレッド",
+  "Unread": "未読",
+  "Mark as read": "既読にする",
+  "{n} unread for you": "あなた宛ての未読 {n} 件",
+  "Nothing here yet. Mentions of you, replies to you and new replies in threads you are in will show here.": "まだ何もありません。あなたへのメンション、あなたへの返信、参加中のスレッドへの新しい返信がここに表示されます。",
+  "Nothing unread. You are all caught up.": "未読はありません。すべて確認済みです。",
+  "{n} more unread in #{name}": "#{name} の未読があと {n} 件",
+  "Close": "閉じる",
+  "Filter activity": "アクティビティを絞り込む",
   "(edited)": "（編集済み）",
   "1 reply": "返信 1 件",
   "1 reply · last reply {time}": "返信 1 件 · 最後の返信 {time}",

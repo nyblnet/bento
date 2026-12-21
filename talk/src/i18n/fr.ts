@@ -8,6 +8,23 @@
 import type { Catalog } from '../i18n.ts'
 
 export const fr: Catalog = {
+  "Activity": "Activité",
+  "All unreads": "Tous les non-lus",
+  "All": "Tout",
+  "Mentions": "Mentions",
+  "Replies": "Réponses",
+  "Threads": "Fils",
+  "Mentioned you": "Vous a mentionné",
+  "Replied to you": "Vous a répondu",
+  "In a thread you are in": "Dans un fil auquel vous participez",
+  "Unread": "Non lu",
+  "Mark as read": "Marquer comme lu",
+  "{n} unread for you": "{n} non lus pour vous",
+  "Nothing here yet. Mentions of you, replies to you and new replies in threads you are in will show here.": "Rien pour l’instant. Les mentions de votre nom, les réponses à vos messages et les nouvelles réponses dans les fils auxquels vous participez s’afficheront ici.",
+  "Nothing unread. You are all caught up.": "Rien de non lu. Vous êtes à jour.",
+  "{n} more unread in #{name}": "{n} autres non lus dans #{name}",
+  "Close": "Fermer",
+  "Filter activity": "Filtrer l’activité",
   "(edited)": "(modifié)",
   "1 reply": "1 réponse",
   "1 reply · last reply {time}": "1 réponse · dernière réponse {time}",

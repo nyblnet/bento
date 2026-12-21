@@ -33,6 +33,7 @@ import {
   me, authorId, authorName, setAuthorName, markRead, unreadCount, mentionCount, lastRead, rememberChannel,
   rememberedChannel, draft, setDraft, isMuted, setMuted,
 } from './viewer.ts'
+import { Activity } from './activity-view.ts'
 
 export type LiveState = 'off' | 'connecting' | 'open' | 'closed'
 export type CopyKind = 'copy' | 'invite' | 'viewonly' | 'reading' | 'fresh'
@@ -191,6 +192,8 @@ export class View {
    *  never saved in the file. */
   private threadId: string | null = null
   private paneRows = new Map<string, Row>()
+  /** the Activity inbox and All unreads (activity-view.ts) */
+  private activity: Activity | null = null
   /** the people picked from the @ list while writing in a composer */
   private picks = new WeakMap<HTMLTextAreaElement, Author[]>()
   /** the open @ list */
@@ -232,6 +235,18 @@ export class View {
     this.store.on('view', () => this.onView())
     this.store.on('dirty', () => this.paintChrome())
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.maybeRead() })
+    this.activity = new Activity(root, {
+      store: this.store,
+      go: (channelId, id, thread) => {
+        this.store.openChannel(channelId)
+        if (this.query) { this.query = ''; this.$<HTMLInputElement>('tkSearch').value = ''; this.paintList(false) }
+        this.jumpTo(id)
+        if (thread) this.openThread(thread)
+        this.maybeRead()
+      },
+      reread: () => { this.maybeRead(); this.paintChannels() },
+      focus: () => this.focusInput(),
+    })
     this.paint(true)
     this.scrollToEnd()
     this.maybeRead()
@@ -596,6 +611,7 @@ export class View {
   // ───────────────────────────────────────────────────────────── sidebar
 
   private paintChannels(): void {
+    this.activity?.paint()
     const ul = this.$('tkChannels')
     const doc = this.store.doc
     ul.replaceChildren(...doc.channels.map((c) => {
@@ -615,7 +631,7 @@ export class View {
         mark.title = t('Muted')
         b.appendChild(mark)
       }
-      const n = c.id === this.store.channelId && this.atEnd() && !document.hidden ? 0 : unreadCount(doc, c.id)
+      const n = c.id === this.store.channelId && this.atEnd() && !document.hidden && !this.activity?.open ? 0 : unreadCount(doc, c.id)
       const at = n ? mentionCount(doc, c.id) : 0
       if (muted) {
         // a muted channel counts nothing, but a mention of the reader is still said
@@ -710,7 +726,8 @@ export class View {
   private clearNewPill(): void { this.pendingNew = 0; this.$('tkNew').hidden = true }
 
   private maybeRead(): void {
-    if (document.hidden || this.query || !this.atEnd()) return
+    // under the Activity pane the channel is not being read
+    if (document.hidden || this.query || !this.atEnd() || this.activity?.open) return
     markRead(this.store.doc, this.store.channelId)
     this.paintChannels()
   }

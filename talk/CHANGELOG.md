@@ -19,3 +19,11 @@ from every earlier version, and unknown fields are preserved. Versions follow
 bento/talk has not been released yet. Work before the first release is
 summarised in that release's entry rather than tracked here — add a block
 below once a change is user-visible in a shipped file.
+
+- **Activity and All unreads.** Two entries above the channels: *Activity*
+  lists, newest first, the messages that mention you, reply to you, or answer
+  a thread you wrote in, with an unread count and filters (All, Mentions,
+  Replies, Threads); *All unreads* lists each channel with unread messages and
+  its first few, with *Mark as read*. Picking an item opens it (a reply in its
+  thread). Computed from the talk and your read marks; nothing is written into
+  the file. A muted channel shows only what mentions you.

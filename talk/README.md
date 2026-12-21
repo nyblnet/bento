@@ -93,6 +93,18 @@ a password (below), light and dark themes, a phone layout, translations
 - **Mute.** The bell in the channel header mutes the channel for this reader:
   it is dimmed and counts nothing, but a mention of you still shows. It is kept
   in this browser by `docId`, never in the file, and nobody else is told.
+- **Activity and All unreads.** Two entries head the channel list. *Activity*
+  (with a count of what is unread) lists, newest first, every message by
+  someone else that mentions you, replies to a message of yours, or answers a
+  thread you wrote in, each with its channel, author, a few words, its time
+  and an unread dot; tabs filter it to Mentions, Replies or Threads. *All
+  unreads* lists each channel with unread messages, its first three and a
+  *Mark as read*. Picking an item (click or Enter) opens its channel at the
+  message, and a reply's thread beside it. Both are computed by
+  `src/activity.ts` from `re`, `mentions`, the thread walk and this reader's
+  read marks; nothing new is stored, in the file or in the browser. A muted
+  channel brings only what mentions you, as its badge does. While the pane is
+  over a channel, that channel is not marked read.
 
 ### Markdown export
 

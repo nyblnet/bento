@@ -8,6 +8,23 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "Activity": "動態",
+  "All unreads": "所有未讀",
+  "All": "全部",
+  "Mentions": "提及",
+  "Replies": "回覆",
+  "Threads": "討論串",
+  "Mentioned you": "提及了你",
+  "Replied to you": "回覆了你",
+  "In a thread you are in": "在你參與的討論串中",
+  "Unread": "未讀",
+  "Mark as read": "標示為已讀",
+  "{n} unread for you": "{n} 則給你的未讀",
+  "Nothing here yet. Mentions of you, replies to you and new replies in threads you are in will show here.": "這裡還沒有內容。提及你的訊息、給你的回覆以及你參與的討論串中的新回覆會顯示在這裡。",
+  "Nothing unread. You are all caught up.": "沒有未讀訊息。你已全部看完。",
+  "{n} more unread in #{name}": "#{name} 中還有 {n} 則未讀",
+  "Close": "關閉",
+  "Filter activity": "篩選動態",
   "(edited)": "（已編輯）",
   "1 reply": "1 則回覆",
   "1 reply · last reply {time}": "1 則回覆 · 最後回覆 {time}",
