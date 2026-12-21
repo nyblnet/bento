@@ -11,6 +11,19 @@
 import type { Catalog } from '../i18n'
 
 export const zh_Hans: Catalog = {
+  "Favorites": "收藏",
+  "Add to favorites": "添加到收藏",
+  "Remove from favorites": "从收藏中移除",
+  "Added to favorites": "已添加到收藏",
+  "Removed from favorites": "已从收藏中移除",
+  "Add or remove from favorites": "添加或移除收藏",
+  "Recent": "最近",
+  "Outline": "大纲",
+  "No headings on this page": "此页面没有标题",
+  "Show the outline in the margin": "在页边显示大纲",
+  "Table of contents": "目录",
+  "Links to the headings on this page": "指向此页面各标题的链接",
+  "Add headings to this page and they will be listed here": "在此页面添加标题后，它们会列在这里",
   "A card for an address you type": "为你输入的网址生成的卡片",
   "A card that opens a page": "打开某个页面的卡片",
   "A daily entry can be saved as a template too — its date is not saved with it.": "每日条目也可以保存为模板——它的日期不会一起保存。",

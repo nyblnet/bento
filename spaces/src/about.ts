@@ -47,6 +47,7 @@ import { definitionLines } from './footnotes.ts'
 import { humanBytes } from './assets'
 import { SPEC, mdLayout, withBlockId, type MdCtx } from './blocks'
 import { effectiveParents } from './model'
+import { outlineOf, plainOf, slugger } from './nav.ts'
 import {
   issuesOf, passesFilter, sortRows, fieldByKey, optionOf, fieldsOf,
 } from './fields'
@@ -574,6 +575,22 @@ function shortStamp(iso: string): string {
  */
 export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
   const out: string[] = []
+  // GITHUB'S HEADING ANCHORS ARE NUMBERED PER FILE — the second "Notes" in a
+  // file is `#notes-1` — so one slugger is fed every heading this export
+  // writes, page titles included, in the order the walk below writes them.
+  // Built on the first `toc` block's request; a space without one never pays.
+  let slugOf: Map<string, string> | undefined
+  const fileSlugs = (): Map<string, string> => {
+    const slug = slugger()
+    const ids = new Map<string, string>()
+    for (const { page } of one ? [{ page: one }] : store.tree()) {
+      slug(page.title)
+      for (const b of page.blocks) {
+        if (b.type === 'h1' || b.type === 'h2' || b.type === 'h3') ids.set(b.id, slug(plainOf(b.html)))
+      }
+    }
+    return ids
+  }
   const ctx: MdCtx = {
     titleOf: (id) => store.index.page.get(id)?.title,
     // THE SAME converter every other block's text goes through, handed to the
@@ -590,6 +607,13 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
         const x = (c as { x?: unknown }).x, y = (c as { y?: unknown }).y
         return typeof x === 'number' && typeof y === 'number' && Number.isFinite(x) && Number.isFinite(y) ? [x, y] : null
       })
+    },
+    // A `toc` block's links: its page's outline (nav.ts, the same list the
+    // screen draws), each heading with the anchor GitHub gives it in THIS file.
+    headingsOf: (b: Block) => {
+      const page = store.doc.pages.find((p) => p.blocks.includes(b))
+      const slugs = (slugOf ??= fileSlugs())
+      return outlineOf(page).map((h) => ({ level: h.level, text: h.text, slug: slugs.get(h.id) ?? '' }))
     },
     // DERIVED THE SAME WAY THE SCREEN DERIVES IT — same filter, same sort, same
     // grouping — so the file you download is the board you were looking at. A

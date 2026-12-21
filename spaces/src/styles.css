@@ -3186,3 +3186,121 @@ body.sp-canvas-dragging { user-select: none; cursor: grabbing; }
 .sp-dsg-cols input[type='color'] { width: 44px; }
 @media (max-width: 720px) { .sp-dsg-panel { top: auto; height: 62vh; inset-inline: 8px; width: auto; } }
 @media print { .sp-dsg-panel { display: none !important; } }
+
+/* ————— getting around: favorites, the outline, the toc block (navui.ts) —————
+   Favorites is the page list's own section, drawn like the rows under it; the
+   outline is chrome in the reading surface's end corner (the zero-width
+   `.sp-corner` the Reading pill hangs off), so it moves with the properties
+   panel and never covers the column; the toc block is DOCUMENT, so its links
+   take the page's ink and a design restyles it like any other text. */
+.sp-favs { margin: 0 0 10px; }
+.sp-favs-head {
+  font-size: 11px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.07em; color: var(--muted); cursor: pointer;
+  padding: 2px 6px 6px; list-style: none; border-radius: 6px;
+}
+.sp-favs-head::-webkit-details-marker { display: none; }
+.sp-favs-head::before { content: '▾'; display: inline-block; width: 1em; font-size: 10px; }
+.sp-favs:not([open]) > .sp-favs-head::before { content: '▸'; }
+[dir='rtl'] .sp-favs:not([open]) > .sp-favs-head::before { content: '◂'; }
+.sp-favs-head:hover { color: var(--ink); }
+.sp-fav-row.sp-drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+
+/* the star beside a row's ⋯: the same 20px ghost, hover-revealed like it,
+   and it COVERS the end of the title rather than reserving room, so a resting
+   row loses nothing. Its own class, not `.sp-rowmore`: that class means "the
+   row's ⋯" to everything that looks for it. */
+.sp-rowstar {
+  position: absolute; top: 50%; transform: translateY(-50%);
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; padding: 0; border: 0; border-radius: 5px;
+  color: var(--muted); cursor: pointer; opacity: 0;
+}
+.sp-rowstar:hover { color: var(--ink); }
+.sp-rowstar svg { width: 14px; height: 14px; }
+.sp-treelink .sp-rowstar { inset-inline-end: 24px; background: inherit; }
+.sp-fav-row .sp-rowstar { inset-inline-end: 3px; }
+.sp-treelink:hover .sp-rowstar, .sp-rowstar:focus-visible { opacity: 1; }
+.sp-rowstar.sp-fav-on { color: var(--accent); }
+.sp-rowstar.sp-fav-on svg { fill: currentColor; }
+.sp-rowstar.sp-fav-on:hover { color: var(--accent-ink); }
+/* under a finger there is no hover to reveal it: the page's ⋯ menu stars a
+   page, and the star on a FAVORITE row (its only way out) is always shown */
+@media (pointer: coarse) {
+  .sp-tree:not(.sp-fav-list) .sp-rowstar { display: none; }
+  .sp-fav-row .sp-rowstar { opacity: 1; width: 36px; height: var(--tap); inset-inline-end: 2px; }
+}
+
+/* the outline: a list in the margin when there is room for one, a rail of
+   dashes (one per heading, longer for a higher level) when there is not —
+   the rail opens into the list on hover or keyboard focus */
+.sp-outline {
+  position: absolute; z-index: 10; top: 26px;
+  inset-inline-end: var(--sp-ol-gap, 16px);
+  max-height: calc(100% - 110px); min-height: 0; display: flex; flex-direction: column;
+  font-size: 12.5px; line-height: 1.35;
+}
+.sp-outline[hidden] { display: none; }
+.sp-ol-cap {
+  font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em;
+  color: var(--muted); padding: 0 10px 6px;
+}
+.sp-ol-list { list-style: none; margin: 0; padding: 0; overflow: auto; overscroll-behavior: contain; }
+.sp-ol-row {
+  display: flex; align-items: center; gap: 8px; min-height: 24px;
+  padding-block: 3px; padding-inline: 10px 6px; border-radius: 6px;
+  color: var(--muted); text-decoration: none;
+  border-inline-start: 2px solid transparent;
+}
+.sp-ol-row:hover { background: var(--chrome-2); color: var(--ink); }
+.sp-ol-row.sp-on { color: var(--ink); font-weight: 600; border-inline-start-color: var(--accent); }
+.sp-ol-l2 .sp-ol-row { padding-inline-start: 22px; }
+.sp-ol-l3 .sp-ol-row { padding-inline-start: 34px; }
+.sp-ol-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sp-ol-dash { display: none; flex: 0 0 auto; height: 2px; border-radius: 1px; background: var(--edge); }
+.sp-ol-full { width: var(--sp-ol-w, 200px); }
+
+.sp-ol-mini { width: 28px; align-items: flex-end; }
+.sp-ol-mini .sp-ol-cap { display: none; }
+.sp-ol-mini .sp-ol-list { padding-block: 6px; }
+.sp-ol-mini .sp-ol-row { justify-content: flex-end; min-height: 12px; padding: 2px 4px; border: 0; }
+.sp-ol-mini .sp-ol-txt { display: none; }
+.sp-ol-mini .sp-ol-dash { display: block; width: 16px; }
+.sp-ol-mini .sp-ol-l2 .sp-ol-dash { width: 11px; }
+.sp-ol-mini .sp-ol-l3 .sp-ol-dash { width: 7px; }
+.sp-ol-mini .sp-ol-row.sp-on .sp-ol-dash { background: var(--ink); }
+.sp-ol-mini.sp-ol-open {
+  width: 248px; padding: 8px 4px; align-items: stretch;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: var(--pop-shadow);
+}
+.sp-ol-mini.sp-ol-open .sp-ol-cap { display: block; }
+.sp-ol-mini.sp-ol-open .sp-ol-row { justify-content: flex-start; min-height: 24px; padding-block: 3px; padding-inline: 10px 6px; border-inline-start: 2px solid transparent; }
+.sp-ol-mini.sp-ol-open .sp-ol-l2 .sp-ol-row { padding-inline-start: 22px; }
+.sp-ol-mini.sp-ol-open .sp-ol-l3 .sp-ol-row { padding-inline-start: 34px; }
+.sp-ol-mini.sp-ol-open .sp-ol-row.sp-on { border-inline-start-color: var(--accent); }
+.sp-ol-mini.sp-ol-open .sp-ol-txt { display: block; }
+.sp-ol-mini.sp-ol-open .sp-ol-dash { display: none; }
+@media (max-width: 820px) { .sp-outline { display: none !important; } }
+@media print { .sp-outline { display: none !important; } }
+/* the page ⋯ → Outline menu: a level is an indent, as in the margin */
+.sp-ol-mrow-2 .bkm-ico { margin-inline-start: 10px; }
+.sp-ol-mrow-3 .bkm-ico { margin-inline-start: 20px; }
+
+/* a heading scrolled to lands a little below the top edge, not under it */
+.sp-page :is(.sp-b-h1, .sp-b-h2, .sp-b-h3) { scroll-margin-top: 24px; }
+
+/* the toc block */
+.sp-b-toc { margin: 6px 0 10px; }
+.sp-tocb-list { list-style: none; margin: 0; padding: 2px 0; }
+.sp-tocb-list li { margin: 0; }
+.sp-page .sp-tocb-list a {
+  display: block; padding: 2px 8px; border-radius: 6px; font-size: .94em; line-height: 1.5;
+  color: inherit; text-decoration: none; opacity: .78;
+}
+.sp-page .sp-tocb-list a:hover { opacity: 1; background: var(--chrome-2); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.sp-tocb-l1 > a { font-weight: 600; }
+.sp-page .sp-tocb-l2 > a { padding-inline-start: 26px; }
+.sp-page .sp-tocb-l3 > a { padding-inline-start: 44px; }
+.sp-tocb-empty { margin: 0; padding: 6px 8px; color: var(--muted); font-size: .88em; border: 1px dashed var(--line); border-radius: 8px; }
+@media print { .sp-page .sp-tocb-list a { opacity: 1; } .sp-tocb-empty { display: none; } }

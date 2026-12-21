@@ -11,6 +11,19 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "Favorites": "Favoritos",
+  "Add to favorites": "Añadir a favoritos",
+  "Remove from favorites": "Quitar de favoritos",
+  "Added to favorites": "Añadida a favoritos",
+  "Removed from favorites": "Quitada de favoritos",
+  "Add or remove from favorites": "Añadir a favoritos o quitar",
+  "Recent": "Recientes",
+  "Outline": "Esquema",
+  "No headings on this page": "Esta página no tiene títulos",
+  "Show the outline in the margin": "Mostrar el esquema en el margen",
+  "Table of contents": "Tabla de contenidos",
+  "Links to the headings on this page": "Enlaces a los títulos de esta página",
+  "Add headings to this page and they will be listed here": "Añade títulos a esta página y aparecerán aquí",
   "A card for an address you type": "Una tarjeta para una dirección que escribas",
   "A card that opens a page": "Una tarjeta que abre una página",
   "A daily entry can be saved as a template too — its date is not saved with it.": "Una entrada diaria también puede guardarse como plantilla: su fecha no se guarda con ella.",

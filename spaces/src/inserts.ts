@@ -24,6 +24,9 @@ import type { Block } from './model'
 import type { IconName } from './icons'
 import { SPEC, MENU_SPECS } from './blocks.ts'
 import { VIEW_LAYOUTS } from './fields.ts'
+import { TOC_FALLBACK } from './nav.ts'
+import { escText } from './sanitize.ts'
+import { t } from './i18n.ts'
 
 export interface InsertItem {
   /** unique within the table: the type, or `type:variant` */
@@ -67,7 +70,12 @@ const TABLE: Array<Omit<InsertFamily, 'items'> & { items: Entry[] }> = [
   {
     id: 'text', label: 'Text', icon: 'text',
     tip: 'Add text — a heading, a list, a quote, a callout or a divider',
-    items: ['p', 'h1', 'h2', 'h3', 'quote', 'callout', 'toggle', 'bullet', 'number', 'todo', 'divider'],
+    items: [
+      'p', 'h1', 'h2', 'h3', 'quote', 'callout', 'toggle', 'bullet', 'number', 'todo', 'divider',
+      // the page's headings as links — written in the author's language as its
+      // fallback line, which is what a build without the type shows (nav.ts)
+      { type: 'toc', init: (b) => { b.html = escText(t(TOC_FALLBACK)) } },
+    ],
   },
   {
     id: 'image', label: 'Image', icon: 'image',
