@@ -18677,3 +18677,14 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/form keeps a version history; a restore never rolls responses back
+
+- **Owner: bento/form.** The owner file writes the kernel's version timeline (`addVersion`, as slides does): at
+  most one version per two minutes while editing, one at every save, none when the newest version already holds
+  the same questions. "Version history…" lists them and restores one through `store.replaceDoc`, so a restore is
+  ONE undoable step that keeps the live docId, key and every response, including responses that arrived after
+  the version (store.ts `LIVE_ON_UNDO`). No format change: versions live in the browser only, never in the file.
+- **Sealed.** While a password is set nothing is written or listed, and setting one (or opening a sealed file)
+  deletes the versions kept for that docId (`clearVersions`), as for the recovery copy (PLATFORM §4). A form copy
+  and a collector never write one.

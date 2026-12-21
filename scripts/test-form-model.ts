@@ -18,6 +18,10 @@
 //      for its form only; and a file handed back is read as text.
 //   4. A RESPONSE IS A STRANGER'S DATA. readResponse keeps an exact, bounded
 //      shape and drops the rest.
+//   5. A VERSION RESTORE NEVER ROLLS RESPONSES BACK. Restoring a kept version
+//      (history.ts, through store.replaceDoc) brings back its questions and
+//      keeps every response the file holds now, the key and the docId; one
+//      undo brings the newer questions back, the responses still there.
 
 import {
   FORMAT, ITEM_TYPES, MAX_OPTIONS, MAX_TEXT_ANSWER, OTHER_ID, VERSION, newItem, otherKey, isSafeId,
@@ -29,6 +33,8 @@ import { starterDoc } from '../form/src/starter.ts'
 import type { Envelope } from '../form/src/contract.ts'
 import { mintCollectKey, seal, open, encodeFileMany, readEnvelopes } from '../form/src/seal.ts'
 import { envelopesFromFileText, looksLikeHtml, readCollectorFile, MAX_COLLECTOR_FILE_CHARS } from '../form/src/collectorfile.ts'
+import { Store } from '../form/src/store.ts'
+import { questionsKey } from '../form/src/history.ts'
 
 /** The revision of the starter form as origin/main computed it BEFORE the
  *  second batch of question types landed. Adding types is additive: a form
@@ -475,6 +481,33 @@ H('a collector file handed back is read as text')
   const ver = (version: unknown) => { const x = readCollectorFile(page(block(esc({ ...c, version }))), real.docId); return x.ok && x.newer }
   ok(ver(VERSION) === false && ver(VERSION + 1) === true && ver(undefined) === true, 'a newer version, or none, is marked as not to be written over')
   ok(readCollectorFile(page(block(esc({ ...c, docId: 'anything-at-all' }))), real.docId).ok, 'the file\'s own docId is not what ties it to the form')
+}
+
+// ───────────────────────────────────────────── 5. version history restores
+{
+  const now = starterDoc()
+  now.collect = { v: 1, pub: 'PUB', priv: 'PRIV' }
+  const version = JSON.parse(JSON.stringify(now)) as FormDoc
+  version.title = 'Older title'
+  version.pages[0].items[0].label = 'Older wording'
+  version.responses = { 'r-old': { rid: 'r-old', at: 1, rev: 'x', answers: {} } }
+  version.collect = { v: 1, pub: 'OTHER', priv: 'OTHERPRIV' }
+  ok(questionsKey(version) !== questionsKey(now), 'questionsKey sees a changed title or question')
+  const same = JSON.parse(JSON.stringify(now)) as FormDoc
+  same.responses = { a: { rid: 'a', at: 2, rev: 'y', answers: {} } }
+  same.modified = '2030-01-01T00:00:00.000Z'
+  ok(questionsKey(same) === questionsKey(now), 'questionsKey ignores responses, the key and the modified time (nothing a restore changes)')
+
+  const store = new Store(now)
+  // a response that arrived AFTER the version was kept
+  store.commit(() => { store.doc.responses = { 'r-new': { rid: 'r-new', at: 3, rev: 'z', answers: {} } } }, { undoable: false })
+  const newerTitle = store.doc.title
+  store.replaceDoc(version)
+  ok(store.doc.title === 'Older title' && store.doc.pages[0].items[0].label === 'Older wording', 'a restore brings back the version\'s questions')
+  ok(JSON.stringify(Object.keys(store.doc.responses ?? {})) === '["r-new"]', 'a restore keeps the responses the file holds now, and brings back none of the version\'s')
+  ok(store.doc.collect?.priv === 'PRIV' && store.doc.docId === now.docId, 'a restore keeps the file\'s key and identity')
+  store.undo()
+  ok(store.doc.title === newerTitle && Object.hasOwn(store.doc.responses ?? {}, 'r-new') && !store.canUndo(), 'ONE undo brings the newer questions back, the response still there')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)

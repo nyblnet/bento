@@ -19,6 +19,7 @@ import './styles.css'
 import './views.css'
 import '../../kernel/src/ui/menu.css'
 import '../../kernel/src/ui/dialog.css'
+import './history.css'
 import { configureApp } from '../../kernel/src/app.ts'
 import {
   capturePristine, readEmbeddedDoc, parseEnvelope, saveFile, serializeAuto, serializeFile,
@@ -53,6 +54,7 @@ import { mountFill } from './fill.ts'
 import { mountBuilder } from './builder.ts'
 import { mountResults } from './resultsview.ts'
 import { passwordGate, passwordFeature } from './password.ts'
+import { versionHistory } from './history.ts'
 
 // Baked from package.json by the build (vite `define`). Read here rather than
 // from the kernel's update module, which this slice deliberately leaves out.
@@ -999,6 +1001,8 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     // response imported while the write was in flight is not in the file.
     if (outcome.isCurrent()) store.setDirty(false)
     void clearRecovery(store.doc.docId)
+    // a save is a checkpoint in Version history; the quiet ones are spaced out
+    versions.keep(!quiet)
     if (!quiet) status(outcome.value === 'downloaded' ? t('Downloaded an updated copy') : t('Saved'))
   }
 
@@ -1177,6 +1181,10 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     ta.focus()
   }
 
+  // ─────────────────────────────────────────────────────────── version history
+
+  const versions = versionHistory({ store, gate, status })
+
   // ─────────────────────────────────────────────────────────── the password
 
   const password = passwordFeature({
@@ -1212,6 +1220,7 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
       hint: t('One device, many people: it cannot read what it collects'), off: locked && !store.doc.collect?.pub,
     })
     menu.item(t('Duplicate as new form…'), () => { void duplicate() }, { hint: t('The same questions, a new identity, no answers') })
+    versions.menuItem(menu)
     menu.separator()
     password.menuItems(menu)
     menu.separator()
@@ -1313,6 +1322,7 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
       if (isBodySealed()) return
       const revision = store.revision
       void putRecovery(store.doc).then((stored) => { if (stored) keptRevision = revision })
+      versions.keep(false)
     }, 2500)
   }
   store.on('doc', autosave)
@@ -1325,7 +1335,7 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
   void pruneOld()
   // A SEALED FORM IS NEVER OFFERED A PLAINTEXT COPY, and one an unprotected
   // session left for this docId is deleted (PLATFORM §4).
-  if (isBodySealed()) void clearRecovery(store.doc.docId)
+  if (isBodySealed()) { void clearRecovery(store.doc.docId); versions.purge() }
   else if (!store.readOnly && !fromStarter) void checkRecovery()
 
   async function checkRecovery(): Promise<void> {
