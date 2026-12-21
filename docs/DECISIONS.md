@@ -18871,3 +18871,16 @@ Owner: bento/form. Unreleased. Stacked on the branching entry above.
   item's id (`paramTaken`), since a link names a visible question by its id. A date or time is prefilled only when
   it is well formed: its box cannot show anything else.
 
+## 2026-12-21 — bento/form: the integration of recall with the receipt, the still and endings (owner: bento/form)
+
+- **A hidden field is never on paper.** The printed receipt lists the answers the person gave, labelled as they
+  read them; a hidden field was never shown to them and its value came from the link, so the receipt leaves it
+  out, as the blank form and the thumbnail still do. The value is still sealed with the response and the owner
+  sees it in Results. No format change.
+- **Recall on paper and on the still.** A label, help text or text block that recalls an answer prints that answer
+  on the receipt (only an answer given before it, as on screen) and a blank `___` on the blank form and the
+  thumbnail still, never the raw token.
+- **After Submit, author text is filled in one order:** `{{var:…}}` first (calc), then recall tokens from the
+  answers that were sealed, all as textContent. An ending's title and text recall answers as the confirmation
+  does; a collector's confirmation and endings recall none (rule 6 of fill.ts). A recalled answer is never read
+  for tokens again.

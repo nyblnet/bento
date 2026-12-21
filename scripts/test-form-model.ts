@@ -508,6 +508,14 @@ H('the thumbnail still shows a copy\'s first questions, and an owner file\'s tit
     `a grid shows the rows it asks about, not its column headings (${J(grid)})`)
   const col = previewContent({ ...collectorCopy(owner)!, sealed: [{ v: 1, ct: SECRET } as unknown as Envelope] })
   ok(col.kind === 'copy' && !J(col).includes(SECRET), 'a collector: the same, and nothing of what it collected')
+  // where the still (#1178) meets recall and hidden fields (#1211)
+  const rc = previewContent({ ...respondentCopy(owner)!, pages: [{ id: 'p1', items: [
+    { id: 'src', type: 'hidden', label: '', param: 'source' },
+    { id: 'nm', type: 'text', label: 'Your name' },
+    { id: 'hi', type: 'text', label: 'Hello {{nm}}, from {{src}}?' },
+  ] }] })
+  ok(rc.kind === 'copy' && rc.questions.length === 2 && rc.questions[0].label === 'Your name' && rc.questions[1].label === 'Hello ___, from ___?' && !J(rc).includes('{{'),
+    `a still leaves a hidden field out and shows a recalled answer as a blank, never its token (${J(rc)})`)
 }
 
 H('validation rules and closing: parse and repair')

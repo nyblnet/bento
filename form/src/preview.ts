@@ -32,6 +32,7 @@
 import { isBodySealed } from '../../kernel/src/save.ts'
 import { t } from './i18n.ts'
 import { ITEM_TYPES, HAS_OPTIONS, isOwnerFile, questions, type FormDoc, type Item } from './model.ts'
+import { resolveRecall } from './recall.ts'
 
 /** How much of the first page a thumbnail can usefully show. */
 export const PREVIEW_QUESTIONS = 4
@@ -57,13 +58,15 @@ const known = (i: Item): boolean => (ITEM_TYPES as readonly string[]).includes(i
 export function previewContent(doc: FormDoc): PreviewContent {
   const title = cut(doc.title, MAX_TITLE)
   if (isOwnerFile(doc)) return { kind: 'owner', title, count: questions(doc).length }
-  const first = (doc.pages[0]?.items ?? []).filter(known)
+  // a hidden field is never shown to a respondent, so never to a thumbnailer
+  const first = (doc.pages[0]?.items ?? []).filter((i) => known(i) && i.type !== 'hidden')
   const qs = first.slice(0, PREVIEW_QUESTIONS).map((i): PreviewQuestion => {
     // a grid is answered row by row: its rows are what it asks about
     const list = i.type === 'matrix' ? i.rows : i.options
     const opts = HAS_OPTIONS.includes(i.type) && Array.isArray(list) ? list : []
     return {
-      label: cut(i.label, MAX_LABEL),
+      // a recalled answer is a blank on a still: nobody has answered yet
+      label: cut(typeof i.label === 'string' ? resolveRecall(doc, i.label, {}, null) : i.label, MAX_LABEL),
       required: !!i.required,
       options: opts.slice(0, PREVIEW_OPTIONS).map((o) => cut(o?.label, MAX_OPTION)),
       more: Math.max(0, opts.length - PREVIEW_OPTIONS),

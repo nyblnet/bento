@@ -23,11 +23,11 @@
 
 import { t } from './i18n.ts'
 import { OPTION_TYPES, OTHER_ID, formRev, optionLabel, questions, responseList, type Item, type Response } from './model.ts'
-import { FILTER_TYPES, counted, filterResponses, headOf, perDay, summarize, summarizeVars, varHead, varMemo } from './results.ts'
+import { FILTER_TYPES, counted, filterResponses, perDay, summarize, summarizeVars, varHead, varMemo } from './results.ts'
 import type { VarSummary } from './results.ts'
 import { columns, donut, heatmap, slotClass, stacked } from './charts.ts'
 import { varsList } from './logic.ts'
-import { recallReadable } from './recall.ts'
+import { headingOf } from './heading.ts'
 import { MAX_COLLECTOR_FILE_CHARS } from './collectorfile.ts'
 import { openPresent } from './present.ts'
 import { cleanAnswer, hasOther, otherText } from './logic.ts'
@@ -54,19 +54,6 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: s
 }
 
 const fmt = (n: number): string => n.toLocaleString(undefined, { maximumFractionDigits: 2 })
-
-/** A question's heading in the results: a hidden field by its name in the
- *  link, a recall token as the question it names, `[Q2]`. */
-function headingOf(doc: { pages: { items: Item[] }[] }, item: Item, fallback: string): string {
-  if (item.type === 'hidden') return t('Hidden field: {name}', { name: headOf(item) })
-  const label = item.label.trim()
-  if (!label) return fallback
-  const qs = doc.pages.flatMap((p) => p.items).filter((i) => i.type !== 'note')
-  return recallReadable(label, (id) => {
-    const n = qs.findIndex((i) => i.id === id)
-    return n < 0 ? null : `Q${n + 1}`
-  })
-}
 
 export function answerText(item: Item, r: Response): string {
   const all: unknown = r.answers
@@ -288,7 +275,7 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
     const any = h('option', undefined, t('Any question'))
     any.value = ''
     qSel.replaceChildren(any, ...qs.map((q, i) => {
-      const opt = h('option', undefined, q.label.trim() || t('Question {n}', { n: i + 1 }))
+      const opt = h('option', undefined, headingOf(store.doc, q, t('Question {n}', { n: i + 1 })))
       opt.value = q.id
       return opt
     }))
@@ -908,7 +895,7 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
     const dl = h('dl', 'fm-res-answers')
     questions(doc).forEach((q, qi) => {
       const box = h('div', 'fm-res-answer')
-      const dt = h('dt', undefined, q.label.trim() || t('Question {n}', { n: qi + 1 }))
+      const dt = h('dt', undefined, headingOf(doc, q, t('Question {n}', { n: qi + 1 })))
       dt.dir = 'auto'
       const text = answerText(q, r)
       // a signature drawn from its numbers, a file as a name and a Download

@@ -28,6 +28,7 @@ import { locale, t } from './i18n.ts'
 import { ITEM_TYPES, OTHER_ID, type Answers, type FormDoc, type Item, type Option } from './model.ts'
 import { ratingMax, scaleRange } from './logic.ts'
 import { answerText } from './resultsview.ts'
+import { positions, resolveRecall } from './recall.ts'
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag)
@@ -36,7 +37,14 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: s
   return e
 }
 
-const known = (item: Item): boolean => (ITEM_TYPES as readonly string[]).includes(item.type)
+// a hidden field is filled in by the link, never shown and never asked: it
+// has no place on paper, blank or answered (DECISIONS.md 2026-12-21)
+const known = (item: Item): boolean => (ITEM_TYPES as readonly string[]).includes(item.type) && item.type !== 'hidden'
+
+/** Author text that may recall an answer (recall.ts), as it reads on paper:
+ *  the answer given before it, or a blank to write on. */
+const recalled = (doc: FormDoc, text: string, answers: Answers, at: number | null): string =>
+  resolveRecall(doc, text, answers, at, { yes: t('Yes'), no: t('No'), other: t('Other') })
 
 /** An empty mark: a circle for one-of, a box for any-of. Optionally numbered. */
 function mark(kind: 'circle' | 'box', n?: number | string): HTMLElement {
@@ -77,24 +85,24 @@ function writeBox(hint: string, wide = false): HTMLElement {
 }
 
 /** One question drawn for a pen. */
-function blankItem(item: Item, n: number): HTMLElement {
+function blankItem(doc: FormDoc, item: Item, n: number): HTMLElement {
   const q = h('section', 'fm-pr-q')
   q.dataset.prItem = item.id
   // the question's own text sets its side, marks and options included
   q.dir = 'auto'
   if (item.type === 'note') {
-    const p = h('p', 'fm-pr-note', item.label)
+    const p = h('p', 'fm-pr-note', recalled(doc, item.label, {}, null))
     p.dir = 'auto'
     q.append(p)
     return q
   }
   const head = h('h3', 'fm-pr-label')
   head.dir = 'auto'
-  head.append(h('span', 'fm-pr-num', `${n}.`), ' ', item.label || t('Untitled question'))
+  head.append(h('span', 'fm-pr-num', `${n}.`), ' ', recalled(doc, item.label, {}, null) || t('Untitled question'))
   if (item.required) head.append(h('span', 'fm-pr-req', ' *'))
   q.append(head)
   if (item.help) {
-    const help = h('p', 'fm-pr-help', item.help)
+    const help = h('p', 'fm-pr-help', recalled(doc, item.help, {}, null))
     help.dir = 'auto'
     q.append(help)
   }
@@ -201,7 +209,7 @@ export function blankSheet(doc: FormDoc): HTMLElement {
       ph.dir = 'auto'
       sec.append(ph)
     }
-    for (const item of items) sec.append(blankItem(item, item.type === 'note' ? n : ++n))
+    for (const item of items) sec.append(blankItem(doc, item, item.type === 'note' ? n : ++n))
     sheet.append(sec)
   }
   return sheet
@@ -219,12 +227,13 @@ export function receiptSheet(doc: FormDoc, answers: Answers, rid: string, at = n
   meta.append(t('Your answers, as sealed on {when}.', { when }), ' ', t('Receipt:'), ' ', h('code', undefined, rid))
   sheet.append(meta)
   const list = h('dl', 'fm-pr-answers')
+  const pos = positions(doc)
   for (const page of doc.pages) for (const item of page.items) {
     if (!known(item) || item.type === 'note') continue
     if (!Object.hasOwn(answers, item.id)) continue
     const text = answerText(item, { rid, at: 0, rev: '', answers })
     if (!text && answers[item.id] !== OTHER_ID) continue
-    const dt = h('dt', undefined, item.label || t('Untitled question'))
+    const dt = h('dt', undefined, recalled(doc, item.label, answers, pos.get(item.id) ?? null) || t('Untitled question'))
     dt.dir = 'auto'
     const dd = h('dd', undefined, text)
     dd.dir = 'auto'

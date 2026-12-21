@@ -29,6 +29,7 @@
 import { t } from './i18n.ts'
 import { OTHER_ID, questions, type Item } from './model.ts'
 import { counted, summarize } from './results.ts'
+import { headingOf } from './heading.ts'
 import { columns, heatmap, slotClass, stacked } from './charts.ts'
 import type { ItemSummary, OptionCount, ResultsFilter } from './contract.ts'
 import type { Store } from './store.ts'
@@ -261,7 +262,7 @@ export function openPresent(o: PresentOpts): () => void {
     const s = summarize(store.doc, filter()).find((x) => x.item.id === id)
     const sec = h('section', 'fm-pr-slide')
     if (!s) return sec
-    const head = h('h2', 'fm-pr-h', s.item.label.trim() || t('Untitled question'))
+    const head = h('h2', 'fm-pr-h', headingOf(store.doc, s.item, t('Untitled question')))
     head.dir = 'auto'
     const count = h('p', 'fm-pr-count')
     count.dataset.n = String(s.answered)
