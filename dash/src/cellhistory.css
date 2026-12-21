@@ -1,0 +1,91 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   Cell history (the dialog) and Show changes (the grid marks and their chip),
+   cellhistoryui.ts. Colours are styles.css / find.css tokens plus two of this
+   file's own, light and dark. */
+
+:root {
+  /* Not the find green and not the accent: a changed cell is a third kind of
+     mark, and violet stays distinct from the blue selection, the green find
+     hit and the red error cell on both grounds. */
+  --chg-ring: #7c4dda;
+  --chg-fill: #efe8fc;
+}
+:root[data-theme="dark"] {
+  --chg-ring: #b597f5;
+  --chg-fill: #2c2142;
+}
+
+/* One class more specific than `.dg-cell.dg-sel` (see find.css for why) and
+   weaker than the find marks, which come later AND say "here, now". */
+.dg-row .dg-cell.dg-changed {
+  background: var(--chg-fill);
+  box-shadow: inset 0 0 0 2px var(--chg-ring);
+}
+
+.dx-changes-chip {
+  position: fixed;
+  bottom: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(94vw, 520px);
+  padding: 6px 8px 6px 12px;
+  background: var(--toast-bg);
+  color: var(--toast-ink);
+  border-left: 4px solid var(--chg-ring);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+  font-size: var(--fs-ui);
+}
+.dx-changes-chip .dx-btn {
+  background: transparent;
+  color: inherit;
+  border-color: color-mix(in srgb, currentColor 38%, transparent);
+}
+
+/* ————— the dialog ————— */
+
+.dx-hist-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 4px;
+  max-height: 14rem;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.dx-hist-list:empty { display: none; }
+.dx-hist-item {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  padding: 4px 6px;
+  font-size: var(--fs-ui);
+}
+.dx-hist-v {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.dx-hist-empty { color: var(--muted, inherit); font-style: italic; }
+.dx-hist-at { flex: 0 0 auto; color: var(--muted, inherit); font-variant-numeric: tabular-nums; }
+.dx-hist-by { font-weight: 600; }
+
+/* Version history's per-row "Show changes": a link-weight button at the
+   row's own height, so the list keeps its measured three-entry window. */
+.dx-about-verline { display: flex; align-items: stretch; gap: 2px; }
+.dx-about-verline .dx-about-ver { flex: 1 1 auto; }
+.dx-about-vershow {
+  flex: 0 0 auto;
+  font-size: var(--fs-ui);
+  border: 0;
+  background: transparent;
+  color: var(--accent-ink, var(--accent));
+  padding: 5px 8px;
+}
+.dx-about-vershow:hover { background: var(--hover); }

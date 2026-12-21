@@ -732,6 +732,8 @@ export interface CellPropsHost {
   rerender(): void
   /** the value the cursor cell SHOWS — a formula's result, not its absent `v` */
   value?: unknown
+  /** open Cell history for the cursor cell (cellhistoryui.ts); absent hides the row */
+  history?: () => void
 }
 
 /** The presets a SPREADSHEET cell offers — every kind there is, since the cell
@@ -952,6 +954,17 @@ export function buildCellProps(ctx: CellPropsHost): void {
 
   kit.section(host, t('Cell'))
   kit.readonlyRow(host, t('Selection'), describeSelection(ranges) || cursorKey)
+
+  // Earlier values of the cursor cell, and who last wrote it — reading only,
+  // so it stays on a read-only copy too.
+  if (ctx.history) {
+    const open = ctx.history
+    const b = document.createElement('button')
+    b.className = 'dp-btn dx-hist-open'
+    b.textContent = t('Show edit history')
+    b.addEventListener('click', () => open())
+    kit.row(host, t('History'), b)
+  }
 
   if (keys.length >= KEY_CAP) {
     kit.note(host, t('Only the first {n} cells of this selection will be changed.')
