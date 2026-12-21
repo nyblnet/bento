@@ -19541,3 +19541,39 @@ Provisional until bento/draw's first release (recommended). Guarded by
 
 Guarded by `scripts/test-draw-drawio-out.ts` (the export read back by the
 importer) and section AH of `scripts/test-draw-editor-browser.mjs`.
+## 2026-12-21 — bento/draw: how a Visio file is read
+
+`draw/src/io/vsdx.ts` reads a `.vsdx` (More › "Import from Visio…",
+`bento.importVsdx(blob)`) under the importer rules of 2026-11-30, and adds:
+
+- **A ZIP reader of our own, `draw/src/io/zip.ts`, no dependency.** Only the
+  central directory is believed; entries are looked up by name (lower case,
+  first of two with one name wins) and never extracted, so a name that climbs
+  out of the archive is only a name. Stored and deflated entries only;
+  encrypted, ZIP64 and multi-disk archives are refused. Inflating is the
+  browser's `DecompressionStream('deflate-raw')`, fed 4 KB at a time.
+- **Budgets, all refusing the file whole:** 32 MB file, 5,000 entries, 16 MB
+  per part read, 64 MB inflated in all (charged as it inflates), an entry
+  that claims more than 1,032 times its compressed size is refused before a
+  byte is inflated and one that gives more than it claimed is stopped there;
+  200 pages, 2,000 masters, 50,000 shapes, groups 16 deep. Any other importer
+  of an Office (OPC) file should use the same reader and limits.
+- **Geometry:** 96 px to the inch, y flipped against the page height, Visio's
+  counter-clockwise radians made clockwise degrees about the box centre;
+  groups are flattened (children placed through the group's pin, local pin
+  and turn) and listed, except a group dropped from a master the kind table
+  knows (a stencil's server or class is a group of parts), which is one shape
+  of that kind with its parts' words; a drawing scale is undone so a page
+  reads on paper (PageHeight, like the pins, is in drawing units).
+- **Kinds come from the master's NameU** (a fixed table, Visio's ".12"
+  suffix dropped); an unknown one is a rectangle and listed by name, a shape
+  with no master and an Ellipse row an ellipse, words with no outline text.
+- **Colours only as `#rrggbb`.** Palette indexes, theme formulas and anything
+  else give the kind's own colour, listed. Line weights and type sizes are
+  paper sizes.
+- **Glue only from `<Connect>`:** BeginX/EndX of a 1-D shape to a 2-D shape
+  on the same page; `Connections.Xn` becomes a side or a point pin, `PinX`
+  the outline. A connector's drawn path is not read: ours is derived.
+
+Guarded by `scripts/test-draw-vsdx.ts` (fixtures built by
+`scripts/lib/draw-vsdx-fixture.mjs`) and section AI of

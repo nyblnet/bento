@@ -27,8 +27,8 @@ What this slice does not have yet, stated plainly:
   session through the relay, and a copy of the file brings somebody in.
   Pointers and the view ride in the kernel's presence selection (see
   `src/presence.ts`) until the kernel has a field for them.
-- **Three importers, draw.io's, Mermaid's and Excalidraw's, and one exporter,
-  to draw.io.** "Export for draw.io" writes every page into a `.drawio` file
+- **Four importers, draw.io's, Mermaid's, Excalidraw's and Visio's, and one
+  exporter, to draw.io.** "Export for draw.io" writes every page into a `.drawio` file
   (`src/io/drawio-out.ts`), which the importer reads back as the same drawing;
   draw.io routes the connectors by its own rules, and its labels do not wrap.
   On import, labels become plain text; pictures, links, data fields,
@@ -41,6 +41,11 @@ What this slice does not have yet, stated plainly:
   Excalidraw themselves. The Mermaid reader takes flowcharts only
   (`flowchart` and `graph`); styles, classes, clicks and link styles are left
   out and listed.
+- **Visio.** A `.vsdx`
+  (`src/io/vsdx.ts`, through a small ZIP reader in `src/io/zip.ts`) brings in
+  shapes by their stencil names, words, plain colours and glued connectors;
+  themes, pictures, data, layers and fields are listed as left out, and the
+  reader has only been tried on files written by hand in Visio's format.
 - **Older drawings keep their older lines.** Under rule set 1, connectors run
   through shapes and meet a turned shape at its upright outline. "Re-route
   the connectors" moves a drawing to rule set 2. Frames cannot be turned.
@@ -212,6 +217,7 @@ node scripts/test-draw-drawio.ts    # reading draw.io files, hostile ones includ
 node scripts/test-draw-mermaid.ts   # reading Mermaid flowcharts, hostile text included
 node scripts/test-draw-layout.ts    # the layout and Auto-layout: golden corners, determinism, no overlaps, what is left be
 node scripts/test-draw-mindmap.ts   # the tree layout and mind-map edits: golden corners, determinism, no overlaps
+node scripts/test-draw-vsdx.ts      # reading Visio .vsdx files and their ZIP, hostile ones included
 node scripts/test-draw-preview.ts   # the still of the first page in a saved file
 node scripts/test-draw-templates.ts # the templates and the welcome drawing
 node scripts/test-draw-i18n.ts      # every interface string, in every language

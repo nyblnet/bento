@@ -54,6 +54,18 @@ will say so here.
   imported here again, unless they were changed into another shape in draw.io.
   draw.io routes connectors by its own rules, so a line may take a different
   path there. Labels in draw.io do not wrap: a line break in a label is kept.
+- **Import from Visio.** More › Import from Visio… opens a `.vsdx` file, as
+  saved by Visio 2013 and later, Lucidchart and most diagram tools, and adds
+  its pages to the drawing in one undo step, leaving what is open alone.
+  Shapes come in where Visio drew them, turned as they were, as the kind
+  their stencil names (rectangles, ellipses, the flowchart and UML shapes,
+  and more), with their words and their plain colours, lines and text size.
+  Connectors stay glued to the shapes they were glued to, at the same
+  connection points. A stencil shape built as a group, such as a server,
+  comes in as that one shape; other groups are taken apart into their shapes. What could not
+  be brought in is listed: pictures, data fields, links, layers, the file's
+  theme, text fields such as dates, background pages and macros (which are
+  never run). An older `.vsd` file must first be saved as `.vsdx` in Visio.
 
 ## [0.1.0] - unreleased
 

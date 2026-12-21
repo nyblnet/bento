@@ -153,6 +153,14 @@ runs:
       # address or markup from the drawing appears. Red here means an export
       # loses somebody's work on the way out, or hands draw.io markup.
       run: node scripts/test-draw-drawio-out.ts
+    - name: Draw Visio import rig
+      # A .vsdx is an untrusted ZIP of XML parts. Its shapes must come in where
+      # Visio drew them (inches, y up, turns, groups) with their kinds, words,
+      # plain colours and glued connectors; what is lost must be listed; and a
+      # hostile archive (a bomb, a liar about sizes, 100,000 shapes, entities,
+      # names that climb out) must be refused whole and quickly. Red here means
+      # an import can lose somebody's work quietly or be made to eat memory.
+      run: node scripts/test-draw-vsdx.ts
 
     - name: Draw static preview rig
       # Every unencrypted save carries a still of the first page for
