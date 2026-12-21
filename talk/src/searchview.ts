@@ -15,9 +15,10 @@
 
 import { t } from './i18n.ts'
 import { plain } from './md.ts'
-import { searchTalk, timeOf, isArchived, filesOf, shownFileName, type Message, type SearchHit, type TalkDoc } from './model.ts'
+import { searchTalk, isArchived, filesOf, shownFileName, type Message, type SearchHit, type TalkDoc } from './model.ts'
 import { archivedTag } from './sidebar.ts'
 import { matchRanges, snippet, dayOf } from './query.ts'
+import { clock, dayKey, dayLabel } from './when.ts'
 
 /** A string with its ranges wrapped in <mark>, as text nodes. */
 export function marked(text: string, ranges: Array<[number, number]>): DocumentFragment {
@@ -48,18 +49,6 @@ const node = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''
 const shown = (m: Message): string =>
   plain(String(m.text ?? ''), 100_000) || shownFileName(filesOf(m)[0]?.name)
 
-const clock = (at: number): string =>
-  timeOf(at) ? new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : ''
-
-function dayLabel(day: string, at: number): string {
-  if (!day) return ''
-  const now = Date.now()
-  if (day === dayOf(now)) return t('Today')
-  const y = new Date(now)
-  if (day === dayOf(new Date(y.getFullYear(), y.getMonth(), y.getDate() - 1, 12).getTime())) return t('Yesterday')
-  const d = new Date(at)
-  return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: d.getFullYear() === new Date(now).getFullYear() ? undefined : 'numeric' })
-}
 
 /** The filters offered as chips: what each inserts, and what it means. */
 function filters(): Array<{ token: string; tip: string; date?: boolean }> {
@@ -187,7 +176,7 @@ export function paintSearchResults(list: HTMLElement, p: SearchPaint): void {
   for (const h of hits) {
     const days = byChannel.get(h.channel.id) ?? new Map<string, SearchHit[]>()
     byChannel.set(h.channel.id, days)
-    const day = dayOf(h.message.at)
+    const day = dayKey(h.message.at)
     const list = days.get(day) ?? []
     days.set(day, list)
     list.push(h)
@@ -197,9 +186,9 @@ export function paintSearchResults(list: HTMLElement, p: SearchPaint): void {
     const channel = [...days.values()][0][0].channel
     const group = node('section', 'tk-search-group')
     group.appendChild(node('h2', 'tk-search-ch', '#' + String(channel.name ?? '')))
-    for (const [day, dayHits] of days) {
+    for (const [, dayHits] of days) {
       const ordered = [...dayHits].reverse()
-      group.appendChild(node('div', 'tk-day', dayLabel(day, ordered[0].message.at)))
+      group.appendChild(node('div', 'tk-day', dayLabel(ordered[0].message.at)))
       ordered.forEach((h, k) => {
         const res = node('div', 'tk-result')
         // context: the message either side, unless it is a result shown next to this one
@@ -212,7 +201,7 @@ export function paintSearchResults(list: HTMLElement, p: SearchPaint): void {
         const who = node('b', 'tk-name')
         who.appendChild(marked(name, matchRanges(name, terms)))
         top.appendChild(who)
-        top.appendChild(node('span', 'tk-time', clock(h.message.at)))
+        top.appendChild(node('span', 'tk-time', clock(h.message.at) || t('Unknown time')))
         // an archived channel's message is found, and says so (sidebar.ts)
         if (isArchived(h.channel)) top.appendChild(archivedTag())
         b.appendChild(top)

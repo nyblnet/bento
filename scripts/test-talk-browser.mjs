@@ -2725,10 +2725,16 @@ try {
     // Esc with the focus on the page itself closes it too. Mutation (by hand,
     // 2026-12-21, judged by exit code): drop activity-view.ts's window keydown
     // listener → both rows go red.
+    // (integration: ⌘K is the switcher's, palette.ts, and the search box is ⌘⇧F)
     await a.click('#tkActivity')
     await a.keyboard.press('Control+k')
+    ok(await a.evaluate(() => document.activeElement?.id === 'tkPalInput' && document.querySelector('#tkActivityPane').hidden),
+      `⌘/Ctrl K with the pane open closes it and lands in the switcher (${await a.evaluate(() => document.activeElement?.id || document.activeElement?.className)})`)
+    await a.keyboard.press('Escape')
+    await a.click('#tkActivity')
+    await a.keyboard.press('Control+Shift+f')
     ok(await a.evaluate(() => document.activeElement?.id === 'tkSearch' && document.querySelector('#tkActivityPane').hidden),
-      `⌘/Ctrl K with the pane open closes it and lands in the search box (${await a.evaluate(() => document.activeElement?.id || document.activeElement?.className)})`)
+      `⌘/Ctrl Shift F with the pane open closes it and lands in the search box (${await a.evaluate(() => document.activeElement?.id || document.activeElement?.className)})`)
     await a.press('#tkSearch', 'Escape')
     await a.click('#tkActivity')
     await a.evaluate(() => document.activeElement?.blur())
@@ -3898,7 +3904,7 @@ try {
       await c.addInitScript(() => {
         window.__toasts = []
         new MutationObserver(() => {
-          const t = document.querySelector('.tk-toast.show')
+          const t = document.querySelector('.tk-presence-toast.show')
           if (t && t.textContent !== window.__lastToast) { window.__lastToast = t.textContent; window.__toasts.push(t.textContent) }
           if (!t) window.__lastToast = null
         }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] })
@@ -3949,7 +3955,7 @@ try {
       imgs: n.querySelectorAll('img').length,
     }))
     ok(row.name === shown && row.imgs === 0 && await a.evaluate(() => window.__p18 === undefined) &&
-      await a.$eval('.tk-toast', (n) => n.querySelectorAll('*').length === 0).catch(() => false),
+      await a.$eval('.tk-presence-toast', (n) => n.querySelectorAll('*').length === 0).catch(() => false),
       `the People panel lists them by the name they typed, as text: no element, nothing run, no ✓ drawn by a name (${JSON.stringify(row.name)})`)
     ok(row.vouch === 'unproven' && row.label === 'not verified' && /only what they typed/.test(row.tip),
       `with no identity agent they read "not verified", and the row says why (${JSON.stringify([row.vouch, row.label])})`)

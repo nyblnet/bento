@@ -154,7 +154,10 @@ export class Activity {
     // in a field, a menu or a dialog it means something there and is left alone.
     window.addEventListener('keydown', (e) => {
       if (!this.open) return
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { this.hide(false); return }
+      // ⌘K (the switcher, palette.ts) and ⌘⇧F (the search box) both open
+      // something the pane would cover
+      const key = e.key.toLowerCase()
+      if ((e.metaKey || e.ctrlKey) && (key === 'k' || (e.shiftKey && key === 'f'))) { this.hide(false); return }
       if (e.key !== 'Escape' || e.defaultPrevented) return
       const on = e.target as HTMLElement | null
       if (on && this.pane.contains(on)) return // the pane's own handler

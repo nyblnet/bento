@@ -129,7 +129,7 @@ function next(): void {
   if (text === undefined) { toastEl?.classList.remove('show'); toastTimer = 0; return }
   if (!toastEl) {
     toastEl = document.createElement('div')
-    toastEl.className = 'tk-toast'
+    toastEl.className = 'tk-presence-toast'
     toastEl.setAttribute('role', 'status')
     toastEl.setAttribute('aria-live', 'polite')
     document.body.appendChild(toastEl)
