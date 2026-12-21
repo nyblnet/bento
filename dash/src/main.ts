@@ -97,6 +97,8 @@ import { mountComments, flatComments } from './comments.ts'
 import { mountRecovery, recoveryOffNotice } from './recovery.ts'
 import { mountDropOpen } from './dropopen.ts'
 import { Grid, canvasKey, CANVAS_MAX_ROWS, CANVAS_MAX_COLS } from './grid.ts'
+import { placeTable, type PlaceTableArgs } from './placedui.ts'
+import { askConvertToRange, commitConvertToRange, formatOrInsertTable, scriptFormatAsTable, type TableizeHost } from './tableizeui.ts'
 // Paste Special and Text to Columns. Both are DOM-free decisions with their
 // own rigs (scripts/test-dash-pastespecial.ts, scripts/test-dash-tocolumns.ts);
 // what lives in this file is only the gesture that calls them.
@@ -137,6 +139,7 @@ const ICON = {
   fx: SVG('<path d="M12 4.5h-1.2a2 2 0 0 0-2 2V16"/><path d="M6.5 9.5h5"/><path d="M13 11l4 5M17 11l-4 5"/>'),
   chart: SVG('<path d="M3.5 16.5h13"/><path d="M6.5 16.5v-5M10 16.5V5.5M13.5 16.5v-8"/>'),
   cube: SVG('<path d="M10 2.8l6 3.4v7.6l-6 3.4-6-3.4V6.2z"/><path d="M4 6.2l6 3.4 6-3.4M10 9.6v7.6"/>'),
+  table: SVG('<rect x="3.2" y="4" width="13.6" height="12" rx="1.6"/><path d="M3.2 8h13.6M3.2 12h13.6M8.5 8v8"/>'),
   pivot: SVG('<rect x="3.2" y="3.2" width="13.6" height="13.6" rx="1.6"/><path d="M3.2 8h13.6M8 3.2v13.6"/>'),
   dashboard: SVG('<rect x="3.2" y="3.2" width="6" height="6" rx="1.2"/><rect x="10.8" y="3.2" width="6" height="6" rx="1.2"/>' +
     '<rect x="3.2" y="10.8" width="6" height="6" rx="1.2"/><rect x="10.8" y="10.8" width="6" height="6" rx="1.2"/>'),
@@ -400,6 +403,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     `</div></div>` +
     `<div class="dx-group dx-insert">` +
     barBtn('formula', ICON.fx, t('Formula'), t('Add a formula column')) +
+    barBtn('table', ICON.table, t('Table'), t('Insert a new table at the selection')) +
     barBtn('chart', ICON.chart, t('Chart'), t('Chart the selected columns')) +
     barBtn('viz3d', ICON.cube, t('3D'), t('Plot three numeric columns in 3D')) +
     barBtn('pivot', ICON.pivot, t('Pivot'), t('Summarise this sheet as a pivot table')) +
@@ -1867,6 +1871,13 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   })
   // COMMENT, the toolbar tool (it was a floating pill over the grid).
   app.querySelector('[data-act="comment"]')!.addEventListener('click', () => comments.commentOnSelection())
+  // Insert ▸ Table: Format as table over data, a new empty table over nothing (tableizeui.ts)
+  const tableize: TableizeHost = {
+    store, grid, say: toast,
+    report: (f) => showFindings(findingsEl, [...f.filter((x) => x.severity === 'suspicious'), ...f.filter((x) => x.severity !== 'suspicious')]),
+  }
+  app.querySelector('[data-act="table"]')!.addEventListener('click', () => formatOrInsertTable(tableize))
+  grid.onPlacedMenu = (id) => askConvertToRange(tableize, id)
   // FORMAT, on a phone: the properties panel's own toggle, from the bar.
   app.querySelector('.dx-format-btn')!.addEventListener('click', () => panels?.toggle('right'))
   // …AND AN OBVIOUS CLOSE ON THE PANEL ITSELF. On a phone the drawer covers
@@ -1966,6 +1977,15 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // and both of these WRITE CELLS.
     else if (keyToAction(e)?.kind === 'pasteSpecial') { e.preventDefault(); openPasteSpecial() }
     else if (keyToAction(e)?.kind === 'textToColumns') { e.preventDefault(); void textToColumns() }
+    // ⌘T / ctrl+T (and ctrl+L): Format as table — Excel's keys, beside the
+    // other chords that WRITE CELLS. Not from a field or a cell editor.
+    else if (keyToAction(e)?.kind === 'formatTable') {
+      const el = e.target as HTMLElement | null
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
+      if (document.querySelector('.dx-about-back')) return
+      e.preventDefault()
+      formatOrInsertTable(tableize)
+    }
     else {
       // ⌘B / ⌘I / ⌘U. Beside `fill` and for the same reason: `Grid.handleKey`
       // routes motion and clipboard, and a style write is neither — it is a
@@ -2005,7 +2025,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       const p = stylePatch(canvas, keys, {
         [field]: toggleTarget(keys.map((k) => canvas.cells[k]), field) ? true : null,
       })
-      if (p) store.commit(p)
+      // a placed table's cells take their look from the table, never per cell
+      const routed = p ? grid.routeCanvasPatches(p, 'look') : []
+      if (routed.length) store.commit(routed)
       return
     }
     let sheet: TableSheet
@@ -2078,6 +2100,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
         const line: ClipCell[] = []
         for (let c = b.left; c <= b.right; c++) {
           const key = canvasKey(r, c)
+          // Inside a placed table the clip holds what the TABLE shows, and
+          // nothing of the grid cell hidden under it (placedgrid.ts).
+          if (grid.placedAt(r, c)) { line.push({ r, c, v: grid.shownAt(r, c) }); continue }
           const cell = cv.cells[key]
           const fv = view.computed?.get(cellKey(r, c))
           const look = pickLook(cell as Record<string, unknown> | undefined)
@@ -2285,6 +2310,13 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       showFindings(findingsEl, notes.length ? notes : [{ message: t('Nothing was pasted.') }])
       return
     }
+    // Inside a placed table the paste goes to the TABLE, as the grid's own
+    // paste does; a formats-only paste is not taken there at all.
+    if (cv) patches = grid.routeCanvasPatches(patches, what === 'formats' ? 'look' : 'content')
+    if (!patches.length) {
+      showFindings(findingsEl, [{ message: t('Nothing was pasted.') }])
+      return
+    }
     // ONE commit, so one ⌘Z puts the whole paste back.
     store.commit(patches)
     if (plan.dropped) {
@@ -2308,6 +2340,22 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
    * it. On a SPREADSHEET the selection IS the extent, because there is no
    * column to mean anything.
    */
+  /**
+   * The grid as Text to Columns reads it: inside a placed table, the value the
+   * TABLE shows in the selected column, never the grid cell hidden under it.
+   */
+  function shownColumn(cv: CanvasSheet, b: { top: number; bottom: number; left: number }): CanvasSheet {
+    const seen: CanvasSheet = { ...cv, cells: { ...cv.cells } }
+    for (let r = b.top; r <= b.bottom; r++) {
+      if (!grid.placedAt(r, b.left)) continue
+      const v = grid.shownAt(r, b.left)
+      const key = canvasKey(r, b.left)
+      if (v == null || v === '') delete seen.cells[key]
+      else seen.cells[key] = { v: v as never }
+    }
+    return seen
+  }
+
   async function textToColumns(): Promise<void> {
     if (store.readOnly) return
     const b = grid.sel.bounds()
@@ -2350,7 +2398,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     const spec: SplitSpec = widths.length ? { widths } : { by: got.by }
 
     if (cv) {
-      const out = planCanvasSplit(cv, { top: b.top, bottom: b.bottom, col: b.left }, spec, canvasKey)
+      // what the reader SEES is split, and a placed table's part goes to it
+      const out = planCanvasSplit(shownColumn(cv, b), { top: b.top, bottom: b.bottom, col: b.left }, spec, canvasKey)
+      out.patches = grid.routeCanvasPatches(out.patches)
       if (out.refusal || !out.patches.length) {
         showFindings(findingsEl, [{ message: t('Nothing was split.') }])
         return
@@ -2537,6 +2587,12 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // harness can read the locale it is about to be judged in.
     i18n: i18nApi,
     addComment: () => comments.commentOnSelection(),
+    /** Place a new table on a grid: `{ on?, at?: 'C3', name?, columns?, rows?, totals?, data? }`. */
+    placeTable: (args?: PlaceTableArgs) => placeTable(store, grid, args),
+    /** Format as table: `{ range?: 'A1:C4', header?: boolean, freeze?: boolean }` (default the selection, header guessed; `freeze` agrees to formulas a table cannot keep becoming values). */
+    formatAsTable: (args?: { range?: string; header?: boolean; freeze?: boolean }) => scriptFormatAsTable(store, grid, args),
+    /** Convert to range: the table's name or id. */
+    convertToRange: (table: string) => commitConvertToRange(store, table),
     stats: () => ({ rows: rowCount(store.doc), bytes: docBytes(store.doc), budget: docBudget(canWriteInPlace()) }),
   }
 }

@@ -408,6 +408,43 @@ The version that came out of watching somebody use 0.2.0.
   and row numbers that are not whole numbers are renumbered — the file still
   opens and no column is lost. A dashboard tile's position and a story step's
   caption are drawn the same way.
+- **A table can sit inside a spreadsheet's grid.** A table placed on a grid
+  draws there: its header row with the column names and type chips, banded
+  rows in the column's own format, its totals row, one outline and a name tab
+  — and it is no longer a tab of its own (the ☰ list still opens it as a
+  sheet). Typing, pasting, filling and Delete inside it write the TABLE, with
+  the column's type, in one undo step; the grid's own cells under it are kept,
+  hidden, never overwritten. `=SUM(Sales[Amount])` and an A1 reference into
+  the table recompute as you type. **Insert ▸ Table** places a new empty table
+  at the selection (asking first if it would hide cells that hold something),
+  and a 100,000-row table scrolls as a dataset does. Files without a placed
+  table open exactly as before. Paste Special, Text to Columns, ⌘B and the
+  Cell panel's formats respect the table too, a copy inside it takes what it
+  shows (never the hidden cells), and dragging a tab past a placed table's
+  place in the workbook moves the tab you see.
+- **Format as table (⌘T / ctrl+T) and Convert to range.** Click in a block
+  of cells (or select a range) and press ⌘T, ctrl+T or ctrl+L — or Insert ▸
+  Table — and dash asks Excel's question, "My table has headers", with its
+  guess filled in. The block becomes a table named Table1, Table2… right where
+  it was, every value kept exactly as it was (a column is typed only when that
+  changes nothing, so `02134` stays `02134` and a column mixing numbers and
+  text still adds up), so every formula that pointed at those cells keeps its
+  answer and `=SUM(Table1[Amount])` works at once. A column whose every cell
+  held the same formula becomes a calculated column; any other formula (one
+  reading a rate cell outside the block, a running total) cannot stay a
+  formula in a table, and dash names those cells and asks before keeping
+  their values instead. One ⌘Z undoes the whole conversion. Right-click a table's name tab
+  for **Convert to range**: its values come back as plain cells, header row
+  included, every formula naming the table rewritten to the cells it meant,
+  again in one undo step (a calculated column over columns called `Q1` or
+  `FY2024` comes back as formulas over the right cells). In a shared session
+  Convert to range, and the undo of Format as table, now remove the table for
+  everyone instead of leaving it on a collaborator's screen. A range touching
+  another table is refused with
+  Excel's message. A structured reference such as `Sales[Amount]` can now be
+  typed into a cell (it was refused as a stray bracket). Over empty cells or a
+  single row, Insert ▸ Table still places a new empty table. In a browser tab
+  ⌘T stays the browser's; the toolbar's Table button does the same thing.
 
 ## [0.2.0] — 2026-08-03 (tagged, not published)
 

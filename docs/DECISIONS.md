@@ -18677,3 +18677,65 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — dash: how a table placed on a grid is drawn and written
+
+Settled with the first rendering of `TableSheet.placed` (docs/dash-unified.md build order 2,
+`dash/src/placedgrid.ts`):
+
+- **A write inside a placed table's rectangle goes to the TABLE, never to the grid cell under it.** Typing,
+  paste, fill and Delete all route through `routeCanvasWrite`: data cells become `setCells` on the table with
+  the column's coercion; header, totals and calculated-column cells are dropped. The grid's hidden cells are
+  kept untouched, as the doc's Collisions section requires. Any new canvas write path must go through
+  `Grid.writeCanvas` (which routes) or, when the patch is built outside the grid (Paste Special, Text to
+  Columns, the Cell panel, Cmd+B), through `Grid.routeCanvasPatches(p, 'content' | 'look')` before
+  `store.commit` — never commit `setCanvasCells` straight onto a grid that may carry a table. A per-cell look
+  or number format inside a table is dropped (its look is the table's banding and column format). Reads
+  follow the same rule: a copy or split inside a table takes what the table SHOWS, never the hidden cells.
+- **Tab moves are counted in tabs on screen.** Placed tables have no tab, so a drag gap or Move left/right is
+  mapped onto `doc.sheets` by `stripMovePatches`; a doc-index move would swap with a hidden table.
+- **A formula typed into a placed table's data cell is refused**, not stored as a per-cell override: an
+  override is evaluated in the table's own coordinates (placedsource.ts KNOWN LIMIT), so `=A1` typed at E5
+  would silently mean another cell. Excel's answer (a typed formula becomes a calculated column) is a later
+  change, not this one.
+- **Tab strip:** a table whose placement is honoured (`isTab` false) has no tab, except while it is the sheet
+  on screen; the ☰ list still lists and opens it as its own sheet, so chart, pivot and the dataset tools stay
+  reachable for it.
+- **New tables** are named `Table1`, `Table2`… (unique without case among sheet names, not localized, like a
+  function name) with `Column1`… text columns; Insert ▸ Table asks before hiding filled cells and refuses an
+  overlap.
+
+## 2026-12-21 — dash: Format as table makes a PLACED table, in place; values kept exactly; formulas it cannot keep are asked about
+
+Settled with Format as table / Convert to range (`dash/src/tableize.ts`, `dash/src/tableizeui.ts`, stacked on the
+placed-table rendering):
+
+- **Format as table consumes the range.** The table is placed with its header where the range's first row was; the
+  grid cells it took are cleared in the same commit (they ARE the table now — unlike Insert ▸ Table's empty table,
+  which hides and keeps what is under it). One `store.commit` of `setSheet` + `setCanvasCells`, so one undo.
+- **Values are kept exactly.** The table is what every formula reads after the conversion, so promote.ts's copy-mode
+  typing (coerce, blank what will not coerce) is not applied in place: a column keeps its inferred type only when
+  that type changes no value; otherwise it is a `text` column whose `raw` storage holds each cell's own value
+  (numbers stay numbers, so `=SUM` still adds them; `'02134'` stays text), with a `values-kept` note.
+- **Formulas:** a column whose every body cell is the same row-relative formula becomes the table's calculated
+  column (Excel's behaviour). Any other formula in the range — reading outside it (`$F$1`, a running total),
+  differing by row, or in the header row — cannot stay live, because a per-cell override in a placed table is read
+  in the table's own coordinates (placedsource.ts KNOWN LIMIT). It is never frozen silently: `formatAsTable`
+  refuses with code `formulas` and the cells; the UI asks "Keep values?" and only then re-runs with `freeze: true`,
+  whose `formula-valued` finding names the cells and says undo restores them and Convert to range does not. Excel
+  keeps such formulas; when per-cell overrides compute placed, this should switch to keeping them.
+- **Convert to range** translates a calculated column's column names to A1 cells including names the A1 scanner
+  reads as addresses (`Q1`, `FY2024`, `Tax1`); a column formula naming anything that is not a column of the table
+  keeps its values instead.
+- **A selection touching a placed table is refused** with Excel's sentence ("A table can’t overlap another
+  table."), judged on the selection as made, before trimming.
+- **Names:** `newTableName` (Table1, Table2…), the same minter as Insert ▸ Table.
+- **⌘T / ctrl+T and ctrl+L** are `formatTable` in the key map, and Insert ▸ Table is the same gesture. Over a block
+  of two or more rows it is Format as table; over empty cells or a single row it falls through to Insert ▸ Table's
+  new empty table (which asks before hiding a filled cell), as Excel makes one from an empty range.
+- **Convert to range** lives on the placed table's name tab (right-click / menu key), behind Excel's confirm, and
+  writes the header row back (bold) with every formula naming the table rewritten.
+- **Sheet removal syncs as a tombstone.** `dash/src/sync/crdt.ts` maps `setSheet` with no sheet to `sheetDel`, and
+  re-inserting a sheet this replica has buried (the undo of a removal) to `sheetIns`, so the birth outranks the tomb.
+  A sheet never seen dead still travels by whole-state snapshot, as before (so a new sheet's tab order on a peer is
+  still the snapshot's — unchanged by this). Old builds already apply both ops.

@@ -181,8 +181,16 @@ console.log('\nthe matrix')
     'nor on a pivot sheet, nor when the grid points at nothing')
   ok(workbook.every((a) => KINDS.every((k) => actionApplies(a, k))),
     'every workbook action runs whatever is on screen')
-  ok(dataset.length + workbook.length === ACTION_IDS.length,
-    `and between them that is the whole table (${dataset.length} + ${workbook.length} = ${ACTION_IDS.length})`)
+  // Insert ▸ Table places a table ON a grid (docs/dash-unified.md): the one
+  // action that runs on a spreadsheet and on nothing else — a dataset is
+  // already one table.
+  const spreadsheet: ActionId[] = ['table']
+  ok(spreadsheet.every((a) => actionApplies(a, 'canvas') && !actionApplies(a, 'table') && !actionApplies(a, 'pivot') && !actionApplies(a, '')),
+    'Insert ▸ Table runs on a spreadsheet, and only there')
+  ok(spreadsheet.every((a) => /dataset/i.test(actionReason(a, 'table'))),
+    'and on a dataset it says the sheet is already a dataset')
+  ok(dataset.length + workbook.length + spreadsheet.length === ACTION_IDS.length,
+    `and between them that is the whole table (${dataset.length} + ${workbook.length} + ${spreadsheet.length} = ${ACTION_IDS.length})`)
 
   // The two that are easy to get backwards, called out by name. `import-xlsx`
   // ADDS sheets and cannot care what is on screen; `export` (CSV) writes the
