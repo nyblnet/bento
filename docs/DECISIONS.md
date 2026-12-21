@@ -18677,3 +18677,20 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — dash merged cells: a sheet field, one register, covered cells read empty
+
+- **Format.** `CanvasSheet.merges?: Array<{ r0, c0, r1, c1 }>`, 0-based and inclusive (the grid's own row/column
+  numbers), one entry per rectangle, top-left = anchor. Optional and additive: absent means none; an older dash keeps
+  it through a save (proved against the real previous build in `scripts/test-dash-merge.ts`). Readers validate on
+  every read and never repair (`dash/src/merge.ts` `mergesOf`); an overlap keeps the earlier entry; writers keep
+  every entry they were not asked to change verbatim, unknown fields included.
+- **Sync.** Written with the existing `setSheetProps`, so the whole list is ONE last-writer-wins register per sheet —
+  the bargain `validations` and `condfmt` already make. Two people merging different ranges of one sheet at the same
+  instant keep one list. No new patch op and no crdt.ts change. A per-merge register would need a crdt.ts arm and an
+  overlap rule across replicas; revisit only if concurrent merging turns out to matter.
+- **Semantics follow Excel.** Merging keeps the upper-left value (an empty anchor takes the first value in reading
+  order) and discards the others' values after asking; their formatting stays. A formula referencing a covered,
+  non-anchor cell reads it as empty, whatever is stored there (`canvasCellSource`), so a peer's concurrent write
+  under a merge converges and stays invisible until the merge is undone. Fill into a merge and paste that would
+  split one are refused with Excel's sentences.
