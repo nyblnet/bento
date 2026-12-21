@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "Not laid out: its frame would have to grow over shapes that are not in it. Make the frame larger, then try again.": "Não organizado: a moldura teria de crescer sobre formas que não estão nela. Aumente a moldura e tente novamente.",
   "Auto-layout": "Layout automático",
   "Auto-layout (Shift+L)": "Layout automático (Shift+L)",
   "Auto-layout, left to right": "Layout automático, da esquerda para a direita",

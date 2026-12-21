@@ -33,7 +33,10 @@
 //      of several messy diagrams (no frames), with and without a selection,
 //      any way: a second press changes nothing. A later group keeps clear of
 //      an earlier group's whole area, not just its shapes, the same test the
-//      earlier one makes on the next press.
+//      earlier one makes on the next press. And with a frame among them
+//      (passes run until one moves nothing). A diagram in a frame that would
+//      have to grow over a note not in it is held, and counted; without the
+//      note it is laid out and the frame grows.
 //
 // The 500-node timing is printed, never asserted. Node 22+; no DOM.
 
@@ -434,6 +437,8 @@ H('9. several groups: a second press moves nothing')
   // finds every group where it is. (Testing only shapes one way and the area
   // the other let a later group sit in the hole of an L-shaped earlier one,
   // which the next press then stepped down past: every press moved it again.)
+  const P = (id: string, x: number, y: number, extra: Partial<Shape> = {}): Shape => ({ id, kind: 'process', x, y, w: 150, h: 72, ...extra })
+  const E = (id: string, a: string, b: string): Edge => ({ id, kind: 'edge', from: { el: a, x: 0, y: 0 }, to: { el: b, x: 0, y: 0 } })
   let seed = 7
   const rnd = (): number => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31
   let bad = 0, first = ''
@@ -459,6 +464,54 @@ H('9. several groups: a second press moves nothing')
     if (JSON.stringify(page.shapes) !== once) { bad++; first ||= `trial ${trial} (${n} shapes, ${dir}${pick ? ', a selection' : ''})` }
   }
   ok(bad === 0, `300 seeded pages of several messy diagrams, any way and 'auto', with and without a selection: a second press changes nothing (${bad ? `${bad} moved again, first ${first}` : 'none moved'})`)
+
+  // the same with a frame on the page, part of it over the diagrams: what a
+  // pass places in it grows it, what is held stays, and a group that comes
+  // later may move out of an earlier one's way; passes until one moves nothing
+  seed = 99
+  let badF = 0, firstF = ''
+  for (let trial = 0; trial < 300; trial++) {
+    const n = 2 + Math.floor(rnd() * 14)
+    const shapes: Array<Shape | Edge> = [{ id: 'f0', kind: 'frame', x: 0, y: 0, w: 700, h: 500 }]
+    for (let i = 0; i < n; i++) {
+      shapes.push({ id: `s${String(i).padStart(3, '0')}`, kind: 'process', x: Math.round(rnd() * 1200), y: Math.round(rnd() * 900),
+        w: 60 + Math.round(rnd() * 100), h: 40 + Math.round(rnd() * 60) })
+    }
+    const m = Math.floor(rnd() * n * 1.5)
+    for (let j = 0; j < m; j++) {
+      const a = shapes[1 + Math.floor(rnd() * n)].id, b = shapes[1 + Math.floor(rnd() * n)].id
+      shapes.push({ id: `e${j}`, kind: 'edge', from: { el: a }, to: { el: b } })
+    }
+    const page: Page = { id: 'p', name: 'P', shapes }
+    const dir = dirs[trial % 4]
+    applyTidy(page, planTidy(page, null, dir))
+    const once = JSON.stringify(page.shapes)
+    applyTidy(page, planTidy(page, null, dir))
+    if (JSON.stringify(page.shapes) !== once) { badF++; firstF ||= `trial ${trial} (${n} shapes, ${dir})` }
+  }
+  ok(badF === 0, `300 seeded pages with a frame among the diagrams: a second press changes nothing (${badF ? `${badF} moved again, first ${firstF}` : 'none moved'})`)
+
+  // a diagram in a frame that must grow to hold it, and a note just below
+  // the frame: grown, the frame would take the note in (frames hold what
+  // their outline holds), so the diagram is held where it is, and said
+  const framed = (note: boolean): Page => ({
+    id: 'p', name: 'P', shapes: [
+      { id: 'F', kind: 'frame', x: 0, y: 0, w: 400, h: 300 },
+      P('a', 20, 20), P('b', 220, 40), P('c', 30, 150), P('d', 230, 180),
+      E('1', 'a', 'b'), E('2', 'b', 'c'), E('3', 'c', 'd'), E('4', 'a', 'd'),
+      ...(note ? [P('note', 40, 340, { kind: 'sticky', w: 80, h: 80 })] : []),
+    ],
+  })
+  const fn = framed(true)
+  const held = planTidy(fn, null, 'TB')
+  ok(held.held === 1 && held.moves.length === 0 && held.grow.length === 0, `a frame that would grow over a note not in it: its diagram is held, nothing moves or grows (${held.held} held, ${held.moves.length} moves, ${held.grow.length} grown)`)
+  const fo = framed(false)
+  const free = planTidy(fo, null, 'TB')
+  applyTidy(fo, free)
+  const FF = fo.shapes.find((x) => x.id === 'F') as Shape
+  ok(free.held === 0 && free.moves.length === 4 && FF.h > 300 && (fo.shapes.find((x) => x.id === 'a') as Shape).y === 20,
+    `with nothing below it, the same diagram is laid out at its corner and the frame grows down to hold it (to ${FF.h})`)
+
 }
 
 H('timing (printed, not asserted)')

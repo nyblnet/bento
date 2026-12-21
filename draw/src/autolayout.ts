@@ -149,7 +149,8 @@ export function wireAutoLayout(o: { store: Store; canvas: Canvas; toast: (msg: s
     body.append(el('p', 'd-hint', t('Paste a Mermaid flowchart. It is laid out and added to this page, as one step you can undo.')), ta, err)
     const go = el('button', 'd-btn d-primary', t('Import'))
     go.type = 'button'
-    const dlg = createDialog({ title: t('Import Mermaid'), content: body, actions: [go] })
+    // closed any way (Escape, the close button, Import): back to the canvas
+    const dlg = createDialog({ title: t('Import Mermaid'), content: body, actions: [go], onClose: () => canvas.root.focus() })
     go.addEventListener('click', () => {
       let got: MermaidImport
       try { got = place(ta.value) } catch (e) {
@@ -158,7 +159,6 @@ export function wireAutoLayout(o: { store: Store; canvas: Canvas; toast: (msg: s
         return
       }
       dlg.close()
-      canvas.root.focus()
       if (got.lost.length) lostDialog(got)
       else toast(said(got))
     })
@@ -177,6 +177,7 @@ export function wireAutoLayout(o: { store: Store; canvas: Canvas; toast: (msg: s
     if (!plan.groups) { toast(t('Nothing to lay out: Auto-layout arranges shapes joined by connectors.')); return 0 }
     // only groups that change are in the plan
     const n = plan.moves.length
+    if (!n && plan.held) { toast(t('Not laid out: its frame would have to grow over shapes that are not in it. Make the frame larger, then try again.')); return 0 }
     if (!n) {
       toast(pageWide ? t('Already in order: nothing moved. Select a diagram to lay it out anyway.') : t('Already in order: nothing moved.'))
       return 0

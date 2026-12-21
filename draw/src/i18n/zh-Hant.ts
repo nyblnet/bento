@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Not laid out: its frame would have to grow over shapes that are not in it. Make the frame larger, then try again.": "未佈局：其框架需要擴展到不屬於它的形狀上。請先放大框架，然後再試一次。",
   "Auto-layout": "自動版面配置",
   "Auto-layout (Shift+L)": "自動版面配置 (Shift+L)",
   "Auto-layout, left to right": "自動版面配置，從左到右",

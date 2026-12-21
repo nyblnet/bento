@@ -92,7 +92,9 @@ The first slice: one person, one file, diagrams and a whiteboard.
   steps snakes into short lines instead of one row running off the screen,
   and the result is brought into view (zooming out if it must, never in).
   Nothing overlaps, shapes joined to nothing, frames and locked shapes stay
-  where they are, and a frame grows to hold what was laid out inside it. One
+  where they are, and a frame grows to hold what was laid out inside it,
+  unless it would grow over something that is not in it: then that diagram
+  stays as it is and a message says why. One
   undo puts it all back. Pressed again it moves nothing, and pressed in the
   middle of a drag it puts the drag back first.
 - **A picture in file managers.** A saved file carries a still of its first

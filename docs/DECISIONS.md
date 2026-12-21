@@ -18784,3 +18784,24 @@ draw integration build:
 
 Guarded by `scripts/test-draw-layout.ts` sections 7 and 8 and section W of
 `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw Auto-layout: passes until still; a frame never grows over what is not in it
+
+Verifier's fix pass on #1222 (`claude/draw-mermaid-layout`), settling two rules
+another agent could contradict:
+
+- **A second press moves nothing, page-wide, by construction.** `planTidy`
+  runs its per-group pass on a copy until a pass moves nothing (at most 4
+  passes, a count, never time) and plans the page from where it is to there.
+  One pass alone was not enough: a group placed later could move out of (or
+  into) an earlier group's way, so a second press moved things again (about
+  1 page in 40 of seeded random pages). Each group laid out also leaves its
+  whole area for the groups after it, the same test a group makes on the next
+  press. `scripts/test-draw-layout.ts` section 9 holds it over 600 seeded
+  pages, with and without a frame.
+- **A frame never grows over a shape that is not in it.** Frames are computed
+  (a frame holds what its outline holds), so growing a frame to fit a layout
+  could silently take a neighbouring note in, and that note would then move
+  with the frame. A group whose frame would have to grow so that any other
+  shape's frame changes is held where it is (`TidyPlan.held`), and the toast
+  says why. No format change.

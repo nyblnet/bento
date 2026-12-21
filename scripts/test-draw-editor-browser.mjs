@@ -83,7 +83,10 @@
 //      toast); a messy chain of 6 snakes into two lines of 3 with the turn's
 //      connector facing down, a note joined to nothing stays put, and the
 //      result is brought into view: zoomed out when it does not fit, panned to
-//      at the same zoom when it does, never zoomed in.
+//      at the same zoom when it does, never zoomed in. A diagram whose frame
+//      would have to grow over a note not in it is held (nothing moves, no
+//      step, the toast says why); the Mermaid dialog closed with Escape gives
+//      focus back to the canvas.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -149,6 +152,9 @@
 //      press). In tidy.ts, drop the `neat` skip, or make arrangeGroup never
 //      snake; in autolayout.ts, drop the fit, or fit with the default zoom cap
 //      -> W goes red (the U moved; one row of 6; out of view; zoomed in).
+//      In tidy.ts, drop the `held` check, or in autolayout.ts the onClose of
+//      the Mermaid dialog -> W goes red (the framed diagram moved and the
+//      frame took the note in; focus left on the page body).
 //      (The layout's corner, the 'auto' re-check and an end's unknown keys
 //      are held by test-draw-layout.ts section 7.)
 import { execFileSync } from 'node:child_process'
@@ -2087,6 +2093,40 @@ try {
     const fz = await p.evaluate(() => window.bento.canvas.cam.z)
     ok(fz === 0.5 && far.every((r) => r && r.x >= view.x && r.y >= view.y && r.x + r.w <= view.x + view.w && r.y + r.h <= view.y + view.h),
       `laid out while the view is elsewhere, the result is panned to at the same zoom, not zoomed in on (zoom ${fz})`)
+    // a diagram in a frame that would have to grow over a note not in it is
+    // held (grown, the frame would take the note in), and the toast says why
+    await p.evaluate(() => {
+      const b = window.bento
+      const P = (id, x, y, ex = {}) => ({ id, kind: 'process', x, y, w: 150, h: 72, text: id, ...ex })
+      const E = (id, a, c) => ({ id, kind: 'edge', from: { el: a, x: 0, y: 0 }, to: { el: c, x: 0, y: 0 } })
+      b.store.changeDoc(() => {
+        b.store.page.shapes = [{ id: 'F', kind: 'frame', x: 0, y: 0, w: 400, h: 300, text: 'F' },
+          P('fa', 20, 20), P('fb', 220, 40), P('fc', 30, 150), P('fd', 230, 180),
+          E('f1', 'fa', 'fb'), E('f2', 'fb', 'fc'), E('f3', 'fc', 'fd'), E('f4', 'fa', 'fd'),
+          P('below', 40, 340, { kind: 'sticky', w: 80, h: 80 })]
+      })
+      b.select([])
+      b.fit()
+      b.canvas.root.focus()
+    })
+    await frames(p)
+    const fBefore = await snap()
+    const fSteps = await p.evaluate(() => window.bento.store.undoStack.length)
+    const fRects = []
+    for (const id of ['F', 'fa', 'fd', 'below']) fRects.push(await rectOf(p, id))
+    await p.evaluate(() => window.bento.autoLayout('TB'))
+    await frames(p)
+    const fSaid = await toastText()
+    const fRects2 = []
+    for (const id of ['F', 'fa', 'fd', 'below']) fRects2.push(await rectOf(p, id))
+    ok(isDeepStrictEqual(await snap(), fBefore) && isDeepStrictEqual(fRects2, fRects) && await p.evaluate(() => window.bento.store.undoStack.length) === fSteps && /frame would have to grow/.test(fSaid),
+      `a diagram whose frame would grow over a note not in it is held: nothing moves on screen, no undo step, and the toast says why (${fSaid})`)
+    // the Mermaid dialog closed with Escape gives the keyboard back to the canvas
+    await openDialog()
+    await p.keyboard.press('Escape')
+    await frames(p)
+    const backTo = await p.evaluate(() => document.activeElement === window.bento.canvas.root)
+    ok(backTo && await p.locator('.bkd-card').count() === 0, 'the Import Mermaid dialog closed with Escape returns focus to the canvas')
     ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
     await ctx.close()
   }

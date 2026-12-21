@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Not laid out: its frame would have to grow over shapes that are not in it. Make the frame larger, then try again.": "レイアウトしませんでした。フレームを、その中にない図形の上まで広げる必要があります。フレームを大きくしてから、もう一度お試しください。",
   "Auto-layout": "自動レイアウト",
   "Auto-layout (Shift+L)": "自動レイアウト (Shift+L)",
   "Auto-layout, left to right": "自動レイアウト（左から右）",

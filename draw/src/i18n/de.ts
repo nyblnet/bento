@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "Not laid out: its frame would have to grow over shapes that are not in it. Make the frame larger, then try again.": "Nicht angeordnet: Der Rahmen müsste über Formen wachsen, die nicht zu ihm gehören. Vergrößern Sie den Rahmen und versuchen Sie es erneut.",
   "Auto-layout": "Automatisches Layout",
   "Auto-layout (Shift+L)": "Automatisches Layout (Shift+L)",
   "Auto-layout, left to right": "Automatisches Layout, von links nach rechts",

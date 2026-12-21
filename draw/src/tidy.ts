@@ -22,6 +22,9 @@
 // their centre is in), so a layout never carries a shape out of its frame: the
 // frame grows to the right and down when its contents need more room, and
 // never moves or shrinks. A group steps down past anything else in its way.
+// A group whose frame would have to grow over a shape that is not in it (and
+// so take that shape in: frames hold what their outline holds) is left where
+// it is, and counted in `held`.
 //
 // LONG CHAINS SNAKE. A group that is one chain (a single shape in every layer)
 // of more than MAX_RUN shapes would be one long row (or column) running off the
@@ -56,6 +59,9 @@ export interface TidyPlan {
   edges: Array<{ id: string; from: End; to: End }>
   /** connected groups of two or more shapes that could be laid out */
   groups: number
+  /** groups left where they are because laying them out would grow their
+   *  frame over shapes that are not in it (which would then be) */
+  held: number
 }
 
 /** Room left inside a frame around what it holds. */
@@ -64,6 +70,8 @@ const PAD = 32
  *  to how many shapes in a group it is (a count, never time: past it, one run). */
 const SETTLE = 6
 const SETTLE_MAX = 400
+/** How many passes over the page, at most (a count, never time). */
+const PASSES = 4
 /** The longest line a chain is laid out in before it snakes. */
 export const MAX_RUN = 5
 /** How far apart two centres may be and still count as lined up, px. */
@@ -195,6 +203,33 @@ export function arrangeGroup(nodes: readonly LNode[], links: readonly LEdge[], o
  *  layout laid out wide can look sideways to that count, and a second press
  *  must not turn it round). */
 export function planTidy(page: Page, selection: ReadonlySet<string> | null, want: Dir | 'auto' = 'auto'): TidyPlan {
+  // One pass places each group against where the others stand when it comes
+  // to it, and a group that comes later may then move out of the way (or into
+  // it): what one pass held back or stepped down past, the next would not.
+  // So passes run on a copy until one moves nothing (at most PASSES), and the
+  // plan takes the page from where it is to there: a second press finds it
+  // all where a pass leaves it, and moves nothing.
+  const first = planPass(page, selection, want)
+  if (!first.moves.length && !first.grow.length) return first
+  const copy: Page = { ...page, shapes: page.shapes.map((x) => structuredClone(x)) }
+  applyTidy(copy, first)
+  const moves = new Map(first.moves.map((m) => [m.id, m]))
+  const grow = new Map(first.grow.map((g) => [g.id, g]))
+  const edges = new Map(first.edges.map((e) => [e.id, e]))
+  let held = first.held
+  for (let pass = 1; pass < PASSES; pass++) {
+    const next = planPass(copy, selection, want)
+    held = next.held
+    if (!next.moves.length && !next.grow.length) break
+    applyTidy(copy, next)
+    for (const m of next.moves) moves.set(m.id, m)
+    for (const g of next.grow) grow.set(g.id, g)
+    for (const e of next.edges) edges.set(e.id, e)
+  }
+  return { dir: first.dir, moves: [...moves.values()], grow: [...grow.values()], edges: [...edges.values()], groups: first.groups, held }
+}
+
+function planPass(page: Page, selection: ReadonlySet<string> | null, want: Dir | 'auto'): TidyPlan {
   const shapes = page.shapes.filter(isShape)
   const frames = shapes.filter((s) => s.kind === 'frame')
   // the smallest frame a point is in; equal areas decided by id
@@ -245,6 +280,21 @@ export function planTidy(page: Page, selection: ReadonlySet<string> | null, want
   // big each frame has grown
   const box = new Map<string, Box>(shapes.map((s) => [s.id, shapeBounds(s)]))
   const size = new Map<string, { w: number; h: number }>()
+  // the smallest frame a shape stands in, with the frames at the sizes in
+  // `sz` and shapes where they stand now (or have been placed)
+  const holderIn = (s: Shape, sz: ReadonlyMap<string, { w: number; h: number }>): string => {
+    const dim = (q: Shape): Box => { const b = box.get(q.id)!, z = q.kind === 'frame' ? sz.get(q.id) : undefined; return z ? { x: q.x, y: q.y, w: z.w, h: z.h } : b }
+    const sb = dim(s), cx = sb.x + sb.w / 2, cy = sb.y + sb.h / 2
+    let best: Box | undefined, bestId = ''
+    for (const f of frames) {
+      if (f === s) continue
+      const fb = dim(f)
+      if (cx < fb.x || cx > fb.x + fb.w || cy < fb.y || cy > fb.y + fb.h) continue
+      if (s.kind === 'frame' && !(sb.x >= fb.x && sb.y >= fb.y && sb.x + sb.w <= fb.x + fb.w && sb.y + sb.h <= fb.y + fb.h)) continue
+      if (!best || fb.w * fb.h < best.w * best.h || (fb.w * fb.h === best.w * best.h && f.id < bestId)) { best = fb; bestId = f.id }
+    }
+    return bestId
+  }
   const frameOf = (key: string): Shape | undefined => (key ? frames.find((x) => x.id === key) : undefined)
   const depth = (key: string): number => { let d = 0; for (let f = frameOf(key); f; f = holder(f)) d++; return d }
   const corner = (g: Shape[]): [number, number] => {
@@ -257,7 +307,7 @@ export function planTidy(page: Page, selection: ReadonlySet<string> | null, want
   const keyed = units.map((g) => ({ g, key: home.get(g[0].id)!, d: depth(home.get(g[0].id)!), at: corner(g) }))
   keyed.sort((a, b) => b.d - a.d || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0) || a.at[0] - b.at[0] || a.at[1] - b.at[1] || cmpId(a.g[0], b.g[0]))
 
-  const plan: TidyPlan = { dir: want === 'auto' ? 'TB' : want, moves: [], grow: [], edges: [], groups: units.length }
+  const plan: TidyPlan = { dir: want === 'auto' ? 'TB' : want, moves: [], grow: [], edges: [], groups: units.length, held: 0 }
   let named = false
   // the whole area each group laid out so far stands in (moved or not): a
   // later group keeps clear of it, as it keeps clear of a later group's
@@ -290,6 +340,14 @@ export function planTidy(page: Page, selection: ReadonlySet<string> | null, want
       }
     }
     if (!named) { plan.dir = pick.dir; named = true }
+    // A frame holds what its outline holds (frames are computed), so a frame
+    // grown over a shape that is not in it would take that shape in, and the
+    // shape would go with the frame from then on. Such a group stays where it
+    // is, and the toast says why.
+    if (pick.grow && !pick.still) {
+      const next = new Map(size).set(pick.grow.id, { w: pick.grow.w, h: pick.grow.h })
+      if (shapes.some((s) => !ids.has(s.id) && s.id !== pick.grow!.id && holderIn(s, size) !== holderIn(s, next))) { plan.held++; continue }
+    }
     areas.push(pick.area)
     if (pick.still) continue
     plan.moves.push(...pick.moves)
