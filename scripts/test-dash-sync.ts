@@ -611,7 +611,9 @@ const cellAt = (r: Replica, col: string, rid: number): unknown => {
 {
   // PAGE SETUP (dash/src/pagesetup.ts) is one whole value per sheet through
   // `setSheetProps`: two people changing it at once keep ONE setup, the same
-  // one on both sides, and clearing it reaches the peer as a delete.
+  // one on both sides, and clearing it reaches the peer as a delete. A GUARD,
+  // not a fix: the generic setSheetProps path already carries it on main, and
+  // this row keeps a future special case from breaking that.
   console.log('page setup: concurrent writes converge on one setup, a clear reaches the peer…')
   const [A, B] = pair()
   const oa = A.commit([{ op: 'setSheetProps', sheet: 's1', props: { pageSetup: { orientation: 'landscape', titleRows: '1:1' } } }])
