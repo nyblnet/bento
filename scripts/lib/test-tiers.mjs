@@ -64,6 +64,8 @@ export const ENTRIES = [
   // ---- the headless loads: one browser boot per app, when its shell is built
   { rig: 'test-slides-save-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for slides: boots the built shell and saves (4 s)' },
   { rig: 'test-spaces-save-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for spaces: boots and saves (4 s)' },
+  { rig: 'test-spaces-present-browser.mjs', tier: 'fast', why: 'present mode in the built spaces shell, its core rows: the shortcut, the stage filled, →, the laser, Esc back to the same scroll (about 3 s)' },
+  { rig: 'test-spaces-present-browser.mjs', args: /\s--full\b/, tier: 'full', why: 'every present-mode row: follow-me across two tabs, a sealed copy in dark and German, a long section, the HUD\'s 2.6 s idle (about 14 s here); the core rows stay fast' },
   { rig: 'test-dash-gate-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for dash: boots behind its gate (2 s)' },
   { rig: 'test-type-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for type (3 s)' },
   { rig: 'test-talk-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for talk: boots from file://, posts, reopens its saved copy (2 s)' },
