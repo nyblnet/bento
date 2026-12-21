@@ -57,7 +57,9 @@ try {
   await page.goto(SHELL)
   await page.waitForFunction(() => window.bento?.doc)
   ok(await page.evaluate((j) => window.bento.loadDoc(j), JSON.stringify(DOC)), 'the fixture space loads')
-  await page.evaluate(() => document.visibilityState)
+  // every repaint here is synchronous in the commit; one macrotask lets the
+  // click's own handlers finish. No fixed sleeps: they made this rig slow.
+  const settle = () => page.evaluate(() => new Promise((r) => setTimeout(r, 20)))
 
   /** The tree as drawn: label, and its left edge, for every visible row. */
   const tree = () => page.evaluate(() => [...document.querySelectorAll('.sp-tree .sp-treelink')]
@@ -92,14 +94,16 @@ try {
   await rowB.hover()
   await rowB.locator('.sp-rowmore').click()
   const item = page.locator('.bkm-item', { hasText: 'Move to Trash' })
-  await item.waitFor()
+  const offered = await item.waitFor({ timeout: 3000 }).then(() => true, () => false)
+  ok(offered, 'the page\'s ⋯ menu offers Move to Trash')
+  if (!offered) throw new Error('no Move to Trash in the page menu')
   await item.click()
-  await page.waitForTimeout(250)
+  await settle()
   ok((await labels()).join('|') === 'Home|Other page', `the page and its subpage left the tree (${(await labels()).join('|')})`)
   ok(await trashed() === 'p-b', 'and are one Trash entry')
   ok((await page.locator('.sp-trash-count').textContent())?.trim() === '1', 'the Trash row counts it')
   await home()
-  await page.waitForTimeout(150)
+  await settle()
   const gone = await linkLook()
   ok(gone && gone.line.includes('line-through'), `the link to it is struck through (${gone?.line})`)
   ok(gone && /in Trash/.test(gone.after), `…and says "in Trash" after it (${gone?.after})`)
@@ -111,12 +115,12 @@ try {
 
   // ---- 2. one undo, one redo -----------------------------------------------
   await undo()
-  await page.waitForTimeout(200)
+  await settle()
   ok((await labels()).join('|') === 'Home|Project B|Notes C|Other page' && await trashed() === '', '⌘Z: back in the tree, in one step')
   const plain = await linkLook()
   ok(plain && !plain.line.includes('line-through') && plain.w === live.w, '…and the link is plain again, its old width')
   await redo()
-  await page.waitForTimeout(200)
+  await settle()
   ok((await labels()).join('|') === 'Home|Other page' && await trashed() === 'p-b', '⌘⇧Z: in the Trash again, in one step')
 
   // ---- 3. the panel ---------------------------------------------------------
@@ -127,7 +131,7 @@ try {
   const meta = await row.first().locator('.sp-result-txt').textContent()
   ok(/Project B/.test(meta) && /1 subpage/.test(meta) && /top level/.test(meta), `with its title, its subpage and where it goes back (${meta})`)
   await row.first().locator('.sp-trash-item').click()
-  await page.waitForTimeout(250)
+  await settle()
   const band = await page.evaluate(() => ({
     band: document.querySelector('.sp-trash-band')?.textContent ?? '',
     title: document.querySelector('[data-page-title]')?.textContent ?? '',
@@ -136,31 +140,31 @@ try {
   ok(/in the Trash/.test(band.band) && band.title === 'Project B', `opening it shows the band over the page (${band.band})`)
   ok(band.editable === 0, 'and nothing on it can be typed into')
   await page.locator('.sp-trash-band .sp-trash-restore').click()
-  await page.waitForTimeout(250)
+  await settle()
   const back = await tree()
   ok(back.map((r) => r.t).join('|') === 'Home|Project B|Notes C|Other page', `Restore: back in place (${back.map((r) => r.t).join('|')})`)
   const xB = back.find((r) => r.t === 'Project B')?.x, xC = back.find((r) => r.t === 'Notes C')?.x
   ok(xC > xB, `…its subpage indented under it again (${xB} → ${xC})`)
   ok(await page.locator('.sp-trash-band').count() === 0, '…and the band is gone')
   await undo()
-  await page.waitForTimeout(200)
+  await settle()
   ok(await trashed() === 'p-b' && (await labels()).join('|') === 'Home|Other page', '⌘Z undoes exactly the restore')
   await redo()
-  await page.waitForTimeout(200)
+  await settle()
 
   // ---- 4. a subpage on its own goes back under its parent -----------------
   const rowC = page.locator('.sp-tree .sp-treelink', { hasText: 'Notes C' })
   await rowC.hover()
   await rowC.locator('.sp-rowmore').click()
   await page.locator('.bkm-item', { hasText: 'Move to Trash' }).click()
-  await page.waitForTimeout(200)
+  await settle()
   ok((await labels()).join('|') === 'Home|Project B|Other page', 'Notes C alone goes to the Trash')
   await page.locator('.sp-trash-open').click()
   await page.locator('.sp-trash-row').first().waitFor()
   const metaC = await page.locator('.sp-trash-row').first().locator('.sp-result-txt').textContent()
   ok(/from “Project B”/.test(metaC), `the panel says where it goes back (${metaC})`)
   await page.locator('.sp-trash-row .sp-trash-restore').first().click()
-  await page.waitForTimeout(200)
+  await settle()
   ok(await page.locator('.sp-trash-row').count() === 0 && /empty/.test(await page.locator('.sp-trash .sp-noresult').textContent()),
     'the panel updates in place: empty')
   await page.keyboard.press('Escape')
@@ -172,28 +176,31 @@ try {
   await rowB.hover()
   await rowB.locator('.sp-rowmore').click()
   await page.locator('.bkm-item', { hasText: 'Move to Trash' }).click()
-  await page.waitForTimeout(200)
+  await settle()
   await page.locator('.sp-trash-open').click()
   await page.locator('.sp-trash-row').first().waitFor()
   const before = confirms
   await page.locator('.sp-trash-row .sp-trash-del').first().click()
-  await page.waitForTimeout(200)
+  await settle()
   ok(confirms === before + 1, 'Delete forever asks first')
   ok(await page.evaluate(() => !window.bento.doc.pages.some((p) => p.id === 'p-b' || p.id === 'p-c')), 'and the pages leave the document')
   await page.keyboard.press('Escape')
   await undo()
-  await page.waitForTimeout(200)
+  await settle()
   ok(await trashed() === 'p-b' && await page.evaluate(() => window.bento.doc.pages.length) === 4, '⌘Z: back, still in the Trash')
   await page.locator('.sp-trash-open').click()
   await page.locator('.sp-trash-empty').click()
-  await page.waitForTimeout(200)
+  await settle()
   ok(confirms === before + 2 && await page.evaluate(() => window.bento.doc.pages.length) === 2, 'Empty trash asks, then empties')
   await page.keyboard.press('Escape')
   await undo()
-  await page.waitForTimeout(200)
+  await settle()
   ok(await trashed() === 'p-b', 'one ⌘Z brings the whole Trash back')
 
   ok(errors.length === 0, `no runtime errors (${errors.join(' | ')})`)
+} catch (e) {
+  // a step that cannot happen is a red row, never a bare crash
+  ok(false, `the walk reached its end (${String(e?.message ?? e).split('\n')[0]})`)
 } finally {
   await browser.close()
 }

@@ -3,7 +3,7 @@
 // Copyright (c) 2026 The Bento authors
 // bento/spaces: the Trash (spaces/src/trash.ts), in node.
 //
-//   node scripts/test-spaces.mjs trash        (bundles it first, as CI does)
+//   node scripts/test-spaces-trash.ts
 //
 // A deleted page stays in the file with ONE field on it (`trashed`), and every
 // surface that walks the pages has to leave it out. That is the shape's known
@@ -51,6 +51,13 @@ const shim = {
 const g = globalThis as unknown as Record<string, unknown>
 g.localStorage = shim
 g.window = g.window ?? { localStorage: shim, addEventListener() {}, setTimeout, clearTimeout }
+
+// store.ts imports './model' without an extension and the kernel transport
+// (reached through share.ts) uses a parameter property: the app's own esbuild
+// transform resolves and loads both, as the session rigs do. Registered before
+// the dynamic imports below.
+const { register } = await import('node:module')
+register('./lib/ts-resolve-hooks.mjs', import.meta.url)
 
 import type { SpacesDoc, Page } from '../spaces/src/model.ts'
 const { parseDoc, buildIndex, homePage, docForExport } = await import('../spaces/src/model.ts')

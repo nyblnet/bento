@@ -355,9 +355,7 @@ runs:
       # a page exported as a space. Plus restore to the old parent or the top
       # level, delete forever and empty, one ⌘Z each, two CRDT replicas
       # converging with a colleague's edit kept, and the field surviving every
-      # path an older build takes. (Bundled: store.ts imports './model'.)
+      # path an older build takes. (It loads store.ts through the esbuild
+      # resolve hooks, scripts/lib/ts-resolve-hooks.mjs, as the session rigs do.)
       shell: bento-step {0}
-      run: |
-        slides/node_modules/.bin/esbuild scripts/test-spaces-trash.ts --bundle --platform=node --format=esm \
-          --outfile="$RUNNER_TEMP/test-spaces-trash.mjs"
-        node "$RUNNER_TEMP/test-spaces-trash.mjs"
+      run: node scripts/test-spaces-trash.ts
