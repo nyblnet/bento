@@ -20,19 +20,37 @@
 //      peer gone it maps to "someone not here" — never to a name nobody live
 //      is announcing. Concurrent writes converge on ONE attributed writer on
 //      both replicas, and it is the writer whose value both replicas show.
+//   2b. AS ENTERED. Every value is shown the way the formula bar shows it —
+//      50%, $300.50, a typed date — because the number format is part of
+//      what was typed; and a retyped entry that changes only that (500% over
+//      5) is a step, while a display-only format change (decimals) is not.
 //   4. SHOW CHANGES. Value and formula edits, cleared cells and new sheets are
 //      marked; presentation-only edits and recalculated formula results are not.
 //
 // Every assertion that something is FOUND has a control that something else
 // is NOT, so a function returning everything cannot pass.
 
-import {
-  cellTimeline, priorValues, contentOf, sameContent, cellRegister, writerOf, changedCells, countChanges,
-  parseVersions, type VersionLike,
-} from '../dash/src/cellhistory.ts'
-import { DashSync } from '../dash/src/sync/crdt.ts'
-import { applyPatch, type Patch } from '../dash/src/store.ts'
+import { registerHooks } from 'node:module'
+import type { VersionLike } from '../dash/src/cellhistory.ts'
+import type { Patch } from '../dash/src/store.ts'
 import type { DashDoc, CanvasCell } from '../dash/src/model.ts'
+
+// cellhistory.ts shows values through cellprops.ts's `enteredForm`, and
+// cellprops.ts imports its stylesheet — Vite's job, not Node's. The same stub
+// test-dash-cellprops.ts uses.
+registerHooks({
+  load(url, context, next) {
+    if (url.endsWith('.css')) return { format: 'module', source: 'export {}', shortCircuit: true }
+    return next(url, context)
+  },
+})
+const {
+  cellTimeline, priorValues, contentOf, sameContent, shownContent, cellRegister, writerOf, changedCells,
+  countChanges, parseVersions,
+} = await import('../dash/src/cellhistory.ts')
+const { DashSync } = await import('../dash/src/sync/crdt.ts')
+const { applyPatch } = await import('../dash/src/store.ts')
+const { coerceInput, enteredForm } = await import('../dash/src/cellprops.ts')
 
 let checks = 0, failures = 0
 const ok = (c: boolean, m: string): void => {
@@ -108,6 +126,43 @@ console.log('what counts as the same content…')
 ok(sameContent(contentOf({ v: 1, bold: true }), contentOf({ v: 1, color: '#f00' })), 'presentation is not content')
 ok(!sameContent(contentOf({ v: 1 }), contentOf({ v: '1' })), 'CONTROL: the number 1 and the text "1" differ')
 ok(contentOf({ v: '' }) === null && contentOf({ bold: true }) === null, 'an empty or style-only cell has no content')
+
+// ---- 2b. shown as ENTERED, format and all (review finding: `contentOf` dropped
+// `format`, so 50% showed as 0.5 and a typed date as '2026-03-04) ---------------
+console.log('values are shown the way the formula bar shows them…')
+{
+  const typed = (s: string): CanvasCell => coerceInput({}, s) as CanvasCell
+  for (const s of ['50%', '$300.50', '2026-03-04', 'x', '12', "'12"]) {
+    const cell = typed(s)
+    const bar = enteredForm(cell)
+    const hist = shownContent(contentOf(cell))
+    ok(hist === bar, `typed ${JSON.stringify(s)}: history shows ${JSON.stringify(hist)}, the formula bar ${JSON.stringify(bar)}`)
+  }
+  ok(shownContent(contentOf(typed('50%'))) === '50%', 'CONTROL: 50% is shown as 50%, not 0.5')
+  ok(!shownContent(contentOf(typed('2026-03-04'))).startsWith("'"), 'a typed date is not shown as forced text')
+  ok(shownContent(contentOf({ v: '2026-03-04' })) === "'2026-03-04",
+    'CONTROL: the same string WITHOUT the date format is text and keeps its apostrophe')
+  // a retyped entry that only changes the format IS a change
+  ok(!sameContent(contentOf(typed('50%')), contentOf(typed('0.5'))), '50% then 0.5 is a change (same stored 0.5)')
+  ok(!sameContent(contentOf(typed('500%')), contentOf({ v: 5 })), '500% over a plain 5 is a change (same stored 5)')
+  ok(sameContent(contentOf({ v: 0.5 }), contentOf({ v: 0.5, format: '0.00' })),
+    'CONTROL: two decimals on 0.5 changes how it looks, not what was entered — not a change')
+  ok(contentOf({ format: '0%' }) === null, 'a format alone, with no value, is still an empty cell')
+
+  const tl = cellTimeline([
+    snap(1, doc({ A1: typed('0.5') })),
+    snap(2, doc({ A1: typed('50%') })),
+    snap(3, doc({ A1: { ...typed('50%'), bold: true } })),
+    snap(4, doc({ A1: typed('$300.50') })),
+    snap(5, doc({ A1: typed('2026-03-04') })),
+  ], 'c1', 'A1')
+  const shown = priorValues(tl, contentOf(typed('x'))).map((e) => shownContent(e.cell))
+  ok(JSON.stringify(shown) === JSON.stringify(['2026-03-04', '$300.50', '50%', '0.5']),
+    `the timeline lists each entry as typed, newest first: ${JSON.stringify(shown)}`)
+  const m = changedCells(doc({ A1: typed('5'), A2: typed('0.5') }), doc({ A1: typed('500%'), A2: { v: 0.5, format: '0.00' } }))
+  ok(JSON.stringify([...(m.get('c1') ?? [])]) === JSON.stringify(['A1']),
+    `Show changes marks 5 → 500% and not a decimals change: ${JSON.stringify([...(m.get('c1') ?? [])])}`)
+}
 
 // ---- 3. who: the real engine's registers ----------------------------------------
 console.log('who last wrote it, from the CRDT register…')

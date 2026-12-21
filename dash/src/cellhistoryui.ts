@@ -17,15 +17,12 @@
 import { listVersions } from '../../kernel/src/autosave.ts'
 import { isBodySealed } from '../../kernel/src/save.ts'
 import { openDialog } from './dialog.ts'
-import { enteredForm } from './cellprops.ts'
 import type { Grid } from './grid.ts'
 import { formatRef } from './a1.ts'
 import './cellhistory.css'
 import type { Store } from './store.ts'
-import type { CanvasCell } from './model.ts'
 import {
-  cellTimeline, priorValues, contentOf, cellRegister, writerOf, changedCells, countChanges,
-  type CellContent,
+  cellTimeline, priorValues, contentOf, shownContent, cellRegister, writerOf, changedCells, countChanges,
 } from './cellhistory.ts'
 import { t } from './i18n.ts'
 
@@ -49,13 +46,6 @@ let host: CellHistoryHost | null = null
 const when = (at: number): string => new Date(at).toLocaleString([], {
   month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
 })
-
-/** A cell's content as the formula bar would show it. */
-export function shownContent(c: CellContent | null): string {
-  if (!c) return ''
-  if (c.f !== undefined) return c.f
-  return enteredForm(c as CanvasCell)
-}
 
 // --- the dialog -----------------------------------------------------------------
 

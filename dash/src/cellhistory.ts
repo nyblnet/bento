@@ -32,6 +32,7 @@
 // `isBodySealed()` before asking (PLATFORM §4).
 
 import { shNode, type Reg } from './sync/crdt.ts'
+import { enteredForm } from './cellprops.ts'
 import type { CanvasCell } from './model.ts'
 
 /** One stored snapshot, as the kernel's `listVersions` hands it back. */
@@ -40,11 +41,16 @@ export interface VersionLike {
   json: string
 }
 
-/** A cell's CONTENT — what the value register covers. Presentation (bold, a
- *  colour, a number format) is not a change of value and is not tracked. */
+/** A cell's CONTENT — what the value register covers, plus the number
+ *  format, because the format is part of what was TYPED: `50%` is stored as
+ *  0.5 with `0%`, `$300.50` as 300.5 with a currency pattern, `2026-03-04` as
+ *  that string with a date pattern. Dropping the format would show history
+ *  in a form the formula bar never shows (`0.5`, `'2026-03-04`). Bold, a
+ *  colour, alignment are presentation and are not carried. */
 export interface CellContent {
   v?: unknown
   f?: string
+  format?: string
 }
 
 /** One distinct state of a cell across the timeline. */
@@ -61,15 +67,29 @@ export function contentOf(cell: CanvasCell | undefined | null): CellContent | nu
   const out: CellContent = {}
   if (typeof cell.f === 'string' && cell.f !== '') out.f = cell.f
   if (cell.v !== undefined && cell.v !== null && cell.v !== '') out.v = cell.v
-  return out.f === undefined && out.v === undefined ? null : out
+  if (out.f === undefined && out.v === undefined) return null
+  if (typeof cell.format === 'string' && cell.format !== '') out.format = cell.format
+  return out
+}
+
+/** A cell's content exactly as the formula bar shows it — the formula
+ *  source, or grid.ts's ENTERED form (`50%`, `$300.50`, `2026-03-04`). */
+export function shownContent(c: CellContent | null): string {
+  if (!c) return ''
+  if (c.f !== undefined) return c.f
+  return enteredForm(c as CanvasCell)
 }
 
 /** Equal content. A formula cell is equal when its FORMULA is — a cached
- *  result that moved because an input moved is not an edit to this cell. */
+ *  result that moved because an input moved is not an edit to this cell.
+ *  Otherwise the stored value AND its entered form must match: typing `500%`
+ *  over a plain 5 keeps v = 5 but is a different entry, while giving 0.5 two
+ *  decimals changes how it LOOKS and not what was entered, and is not a step. */
 export function sameContent(a: CellContent | null, b: CellContent | null): boolean {
   if (!a || !b) return a === b
   if (a.f !== undefined || b.f !== undefined) return a.f === b.f
-  return Object.is(a.v, b.v) || JSON.stringify(a.v) === JSON.stringify(b.v)
+  const sameV = Object.is(a.v, b.v) || JSON.stringify(a.v) === JSON.stringify(b.v)
+  return sameV && shownContent(a) === shownContent(b)
 }
 
 /** The cells map of one spreadsheet in a parsed snapshot, or undefined when
