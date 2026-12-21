@@ -1204,11 +1204,13 @@ try {
   `a form copy saved from a German window carries no lang or dir change and no locale (window lang "${deSave.lang}"; saved ${tags(deCopy.html)}; shell ${shellTags}; language keys in the document ${JSON.stringify(langKeys)})`)
 
   // ---- 12. "Email my response": the address the owner chose, a mailto: link
-  //      carrying only the sealed code, and the email pasted back whole
-  {
+  //      carrying only the sealed code, and the email pasted back whole.
+  //      Short timeouts: a missing control is a red row, never a hung rig.
+  try {
     const SHOTS = process.env.FORM_SHOTS || ''
     const RETURN_TO = 'answers+picnic@example.org'
     const mo = await newContext()
+    mo.setDefaultTimeout(5000)
     const own = await mo.newPage()
     watch(own, 'returnmail owner')
     await own.goto(SHELL)
@@ -1257,6 +1259,7 @@ try {
     phone.on('request', (r) => requests.push(r.url()))
     await phone.route(/^https?:/, (r) => r.abort())
     contexts.push(phone)
+    phone.setDefaultTimeout(5000)
     /** Fill the copy by keyboard; `note` goes in the paragraph on page 2. */
     const fillByKeys = async (file, name, note) => {
       const page = await phone.newPage()
@@ -1383,6 +1386,8 @@ try {
     ok(await cp.locator('[data-next-person]').count() === 1 && await cp.locator('[data-return-mail], [data-return-mail-demo]').count() === 0,
       'after Submit in a collector there is no email action')
     await cp.close()
+  } catch (e) {
+    ok(false, `"Email my response" rows stopped: ${String(e?.message ?? e).split('\n')[0]}`)
   }
 
   // ---- and through all of it
