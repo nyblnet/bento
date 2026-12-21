@@ -120,6 +120,14 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-layout.ts
 
+    - name: Type line-numbers rig
+      # "Page 7, line 14" is an address, so numbering must be exact: restart,
+      # continuous and count-by-N over pagination's own windows; a document
+      # without the setting prints byte-for-byte as before; a peer's junk
+      # value is off, never an exception; and the setting is signed and syncs.
+      shell: bento-step {0}
+      run: node scripts/test-type-linenums.ts
+
     - name: Type image rig
       # Pictures embed or reference, and an atomic block is measured as one
       # box so pagination cannot break a page through the middle of it.

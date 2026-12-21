@@ -4,6 +4,17 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Line numbers…": "Numeri di riga…",
+  "Line numbers": "Numeri di riga",
+  "Off": "Disattivati",
+  "Restart each page": "Ricomincia a ogni pagina",
+  "Continuous": "Continua",
+  "Count every": "Numera ogni",
+  "Every line": "Ogni riga",
+  "Every 5th line": "Ogni 5 righe",
+  "Every 10th line": "Ogni 10 righe",
+  "Every {n}th line": "Ogni {n} righe",
+  "Numbers every line of text in the left margin, so a reader can cite “page 7, line 14”. Tables, pictures and formulas are not numbered.": "Numera ogni riga di testo nel margine sinistro, così si può citare «pagina 7, riga 14». Tabelle, immagini e formule non vengono numerate.",
   " (downloads a copy)": " (scarica una copia)",
   "(empty paragraph)": "(paragrafo vuoto)",
   "(no heading)": "(nessun titolo)",

@@ -24,6 +24,7 @@ import './xref.ts';
 import './layout.ts';   // paragraph properties, page setup, page breaks
 import './cite.ts';       // citations, the bibliography and the BibTeX import
 import './math.ts';      // mathematics: inline formulas and display equations
+import './linenums.ts';  // line numbers in the margin — "page 7, line 14" (linenumcore.ts)
 
 export {};
 import './link.ts';

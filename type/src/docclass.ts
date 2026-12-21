@@ -73,6 +73,7 @@ export const TYPE_FIELDS = {
   body: 'content',
   footnotes: 'content',
   layout: 'content',
+  lineNumbers: 'content',
   styles: 'content',
   type: 'content',
   optical: 'content',

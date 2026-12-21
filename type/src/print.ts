@@ -32,6 +32,7 @@ import { docStyleCss } from './docstyles.ts';
 import { embedHtml } from './embed.ts';
 import { applyOptical, opticalOn } from './micro.ts';
 import { fieldContext, fillFieldsHtml, pagination } from './fields.ts';
+import { GAP, passLines, readLineNumbers, type NumberedLine } from './linenumcore.ts';
 
 export interface PrintOptions {
   /** running head text; omitted = the document title */
@@ -214,6 +215,16 @@ const cssText = (css: string): string => css.replace(/</g, '\\3c ');
 /** A number for CSS, or the fallback: a synced value never passed parseDoc. */
 const cssNum = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 
+/** A finite number for markup, rounded to hundredths; anything else is 0. */
+const num = (v: number): number => (Number.isFinite(v) ? Math.round(v * 100) / 100 : 0);
+
+/** The line-number column, right-aligned GAP px left of the text column. */
+const lnCss = (marginX: number): string => `
+.t-ln { position: absolute; left: 0; width: ${num(Math.max(0, marginX - GAP))}px; text-align: right;
+        font: 10px -apple-system, system-ui, sans-serif; color: #8b8f97;
+        font-variant-numeric: tabular-nums; }
+`;
+
 /**
  * Build the printable document.
  *
@@ -237,6 +248,21 @@ export function buildPrintDocument(doc: TypeDoc, metrics: Metrics, opts: PrintOp
   let n = 0;
   for (const b of doc.body) for (const ref of b.notes ?? []) noteNumber.set(ref.id, ++n);
 
+  // Line numbers — the lines the EDITOR measured in the pass that produced
+  // `metrics` (linenumcore.ts), placed in this page box's left margin. Nothing
+  // at all is emitted when the document has none, so an old file's print is
+  // byte-identical. Numbers only: nothing from the document reaches this markup.
+  const ln = readLineNumbers(doc.lineNumbers) ? passLines(metrics) : undefined;
+  const lnByPage = new Map<number, NumberedLine[]>();
+  for (const l of ln ?? []) {
+    const list = lnByPage.get(l.page);
+    if (list) list.push(l); else lnByPage.set(l.page, [l]);
+  }
+  const lnHtml = (i: number, pg: Metrics['pages'][number]): string =>
+    (lnByPage.get(i) ?? []).map(l =>
+      `<div class="t-ln" style="top:${num(p.marginTop + l.top - pg.start)}px;height:${num(l.height)}px;` +
+      `line-height:${num(l.height)}px">${num(l.n)}</div>`).join('');
+
   const pages = metrics.pages.map((pg, i) => {
     const bare = opts.bareFirstPage && i === 0;
     const notes = pg.notes.filter(id => doc.footnotes[id] !== undefined);
@@ -255,7 +281,7 @@ export function buildPrintDocument(doc: TypeDoc, metrics: Metrics, opts: PrintOp
       `<div class="t-body" style="margin-top:${-pg.start}px">${flow}</div></div>`;
     return `<section class="t-page">` +
       (bare ? '' : `<div class="t-run head">${esc(head)}</div>`) +
-      window + fnHtml +
+      window + (ln ? lnHtml(i, pg) : '') + fnHtml +
       (bare || opts.pageNumbers === false ? '' : `<div class="t-run foot">${pg.n}</div>`) +
       `</section>`;
   }).join('\n');
@@ -264,7 +290,7 @@ export function buildPrintDocument(doc: TypeDoc, metrics: Metrics, opts: PrintOp
 <html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'; base-uri 'none'">
 <title>${esc(doc.title)}</title>
-<style>${cssText(printCss(doc))}</style>
+<style>${cssText(printCss(doc) + (ln ? lnCss(p.marginX) : ''))}</style>
 </head><body>${pages}</body></html>`;
 }
 

@@ -18677,3 +18677,29 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/type: line numbers are document content, one additive field
+
+**Decision.** bento/type gains line numbering (Word's Line Numbers) as ONE strictly
+additive optional top-level field, `lineNumbers?: { restart?: 'continuous'; every?: number }`.
+Absent means OFF; `{}` means on with the defaults (restart on every page, every
+line); `restart` absent means per-page and `every` absent means 1, so defaults are
+never stored. It is classed `content` in `type/src/docclass.ts` (like `page` and
+`layout`): signed, synced, kept by every copy.
+
+**Why content and not a viewer preference.** A line number is an address — "page 7,
+line 14" — and only means something if sender and reader see the same numbering.
+That, plus deterministic pagination, is the edge over Word, whose numbers move with
+the reader's fonts and printer.
+
+**What is numbered.** Every text line in the flow (paragraphs, headings, list items,
+quotes, captions, a contents block), as Word does. Not table cells and not atomic
+blocks (pictures, display formulas, embeds).
+
+**Rules other work must keep.** (1) Every reader goes through `readLineNumbers`
+(linenumcore.ts), which is total, because a synced value never passes parseDoc.
+(2) Print numbers come only from the lines the editor measured in the same pass,
+filed under that pass's `Metrics` object; print never guesses. (3) A document
+without the field prints byte-for-byte as before (pinned by scripts/test-type-linenums.ts).
+(4) The numbers are an overlay in the margin and never reflow text, so they cannot
+move a page break. Owner: type lane.
