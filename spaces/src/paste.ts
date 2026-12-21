@@ -266,7 +266,8 @@ export function fromMarkdown(text: string, ctx: PasteContext = {}): Pasted {
 
 /** Plain text, either way: Markdown when it reads as Markdown. */
 export function fromText(text: string, ctx: PasteContext = {}): Pasted {
-  return looksLikeMarkdown(text) ? fromMarkdown(text, ctx) : fromPlain(text)
+  const capped = text.slice(0, LIMITS.input)
+  return looksLikeMarkdown(capped) ? fromMarkdown(capped, ctx) : fromPlain(capped)
 }
 
 /** A `data:` picture this format embeds. SVG is not one: a picture that is a
