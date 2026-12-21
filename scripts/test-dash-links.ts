@@ -10,10 +10,10 @@
 
 import { applyPatch } from '../dash/src/store.ts'
 import { parseDoc } from '../dash/src/model.ts'
-import { derivedVectors, linkRids, ridsIn, setLinkPatches, fold } from '../dash/src/links.ts'
+import { derivedVectors, linkRids, ridsIn, setLinkPatches, fold, computedColumns } from '../dash/src/links.ts'
 import { formatValue } from '../dash/src/format.ts'
-import { Store, readCell } from '../dash/src/store.ts'
-import { kindPatches, parseDuration, formatDuration, safeHref, optionsIn, optionSlot, ratingClick, mirrorsOf } from '../dash/src/kinds.ts'
+import { Store, readCell, setColumnType } from '../dash/src/store.ts'
+import { kindPatches, parseDuration, formatDuration, safeHref, optionsIn, optionSlot, ratingClick, mirrorsOf, gateKindWrites, derivedFor } from '../dash/src/kinds.ts'
 import type { DashDoc, TableSheet } from '../dash/src/model.ts'
 
 let failures = 0
@@ -229,6 +229,88 @@ console.log('\nturning a column into a kind is ONE undoable step')
   for (const p of kindPatches(d2, c2, col(c2, 'name'), 'multi')) applyPatch(d2, p)
   ok(J(col(c2, 'name').options) === '["red","blue"]' && J(readCell(c2.data.name, 0)) === '["red","blue"]',
     'Multiple select splits comma text into options and collects the choices')
+}
+
+
+console.log('\nthe write gate: paste, Delete and the formula bar reach a kind column in its shape')
+{
+  const gated = (): Store => {
+    const st = new Store(workbook())
+    st.beforePatch((ps) => gateKindWrites(st.doc, ps))
+    return st
+  }
+  const st = gated()
+  const o = () => sheet(st.doc, 'orders')
+  // what a copied link cell puts on the clipboard is its names
+  st.commit({ op: 'setCells', sheet: 'orders', col: 'client', rids: [13], v: ['Ada, Bo'] })
+  ok(J(ridsIn(readCell(o().data.client, 3))) === '[1,2]', 'pasting "Ada, Bo" into a link cell links Ada and Bo (copy and paste round-trips)')
+  st.commit({ op: 'setCells', sheet: 'orders', col: 'client', rids: [13], v: ['bo, Nobody'] })
+  ok(J(ridsIn(readCell(o().data.client, 3))) === '[2]', 'names match case-insensitively; a name that is no record is dropped, never stored as text')
+  st.commit({ op: 'setCells', sheet: 'orders', col: 'client', rids: [13], v: [[3, 99]] })
+  ok(J(readCell(o().data.client, 3)) === '[3]', 'a rid list keeps only records that exist')
+  st.commit({ op: 'setCells', sheet: 'orders', col: 'client', rids: [13], v: [null] })
+  ok(readCell(o().data.client, 3) === null, 'Delete empties a link cell')
+  st.undo()
+  ok(J(readCell(o().data.client, 3)) === '[3]', 'and undo restores it')
+  // the mirror stores nothing: a paste there writes the owner rows
+  st.commit({ op: 'setCells', sheet: 'clients', col: 'orders', rids: [3, 1], v: ['Pie, Tea', null] })
+  ok(J(linkRids(st.doc, sheet(st.doc, 'clients'), col(sheet(st.doc, 'clients'), 'orders'))) === '[[],[11,12],[10,13]]',
+    'a paste over two mirror cells rewrites the owner rows: Cy gains Tea and Pie, Ada loses hers')
+  ok(J(readCell(o().data.client, 0)) === '[3]' && !sheet(st.doc, 'clients').data.orders, 'the owner holds the links; the mirror still stores nothing')
+  // derived kinds take no writes
+  let dropped = 0
+  const st2 = new Store(workbook())
+  st2.beforePatch((ps) => gateKindWrites(st2.doc, ps, (n) => { dropped += n }))
+  st2.commit({ op: 'setCells', sheet: 'clients', col: 'spent', rids: [1], v: [42] })
+  ok(!sheet(st2.doc, 'clients').data.spent && dropped === 1, 'a value typed over a rollup is refused and reported, so nothing hides under it')
+  // rating and duration take their shape
+  const st3 = new Store(workbook())
+  st3.beforePatch((ps) => gateKindWrites(st3.doc, ps))
+  const c3 = sheet(st3.doc, 'clients')
+  c3.columns.push({ id: 'stars', name: 'Stars', type: 'number', kind: 'rating', max: 5 }, { id: 'time', name: 'Time', type: 'number', kind: 'duration' })
+  ;(c3.data as Record<string, unknown>).stars = { enc: 'raw', v: [null, null, null] }
+  ;(c3.data as Record<string, unknown>).time = { enc: 'raw', v: [null, null, null] }
+  st3.commit([{ op: 'setCells', sheet: 'clients', col: 'stars', rids: [1, 2, 3], v: [9, 2.6, 0] },
+    { op: 'setCells', sheet: 'clients', col: 'time', rids: [1, 2], v: ['1:30:00', 90] }])
+  ok(J([0, 1, 2].map((r) => readCell(c3.data.stars, r))) === '[5,3,null]', 'a pasted rating is clamped to 1..max, rounded, 0 is empty')
+  ok(J([0, 1].map((r) => readCell(c3.data.time, r))) === '[5400,90]', 'a pasted duration is parsed from h:mm:ss')
+  // a kind change carries its own conversion, untouched by the gate
+  st3.commit(kindPatches(st3.doc, sheet(st3.doc, 'orders'), col(sheet(st3.doc, 'orders'), 'client'), null))
+  ok(readCell(sheet(st3.doc, 'orders').data.client, 1) === 'Ada, Bo', 'leaving a link still writes its names as text')
+}
+
+console.log('\na kind column keeps its base type')
+{
+  const st = new Store(workbook())
+  let said = ''
+  ok(!setColumnType(st, 'orders', 'client', 'number', (m) => { said = m }) && col(sheet(st.doc, 'orders'), 'client').type === 'text' && said !== '',
+    'Number over a link is refused with a reason; the rid lists are untouched')
+  ok(J(readCell(sheet(st.doc, 'orders').data.client, 1)) === '[1,2]', 'the link [1,2] did not become 1.2')
+}
+
+console.log('\nformulas, charts and pivots read lookups and rollups as shown')
+{
+  const d = workbook()
+  sheet(d, 'clients').columns.push({ id: 'twice', name: 'Twice', type: 'number', formula: 'Spent * 2' })
+  const m = computedColumns(d, sheet(d, 'clients'))
+  ok(J(m.get('twice')) === '[16,24,0]', `a formula over a rollup reads the rollup (Ada 8, Bo 12): ${J(m.get('twice'))}`)
+  ok(J(m.get('spent')) === '[8,12,0]', 'and the rollup itself is in the same map')
+  // a rollup over a target formula that reads the target's own lookup
+  sheet(d, 'orders').columns.push({ id: 'tag', name: 'Tag', type: 'text', formula: 'Item & "@" & [Client email]' })
+  sheet(d, 'clients').columns.push({ id: 'tags', name: 'Tags', type: 'text', kind: 'lookup', via: 'orders', field: 'tag' })
+  ok(vec(d, 'clients', 'tags')?.[0] === 'Tea@ada@x.io, Cake@ada@x.io, bo@x.io',
+    `a lookup of a formula that reads a lookup resolves across both tables: ${J(vec(d, 'clients', 'tags')?.[0])}`)
+}
+
+console.log('\nderived values are memoised by document revision')
+{
+  const st = new Store(workbook())
+  const a = derivedFor(st, sheet(st.doc, 'clients'))
+  ok(a !== null && derivedFor(st, sheet(st.doc, 'clients')) === a, 'a second paint at the same revision reuses the answer (a scroll recomputes nothing)')
+  st.commit({ op: 'setCells', sheet: 'orders', col: 'amount', rids: [10], v: [100] })
+  const b = derivedFor(st, sheet(st.doc, 'clients'))
+  ok(b !== a && J(b!.vectors.get('spent')) === '[105,12,0]', 'an edit anywhere in the workbook recomputes it once')
+  ok(derivedFor(st, sheet(st.doc, 'orders'))!.links.get('client')!.length === 4, 'link rids are cached per column too')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

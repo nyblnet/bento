@@ -28,6 +28,14 @@ status is the authority. The first published version will say so here.
   Duration shows h:mm:ss and reads 1:30, 90 (minutes) or 1h 30m. Older builds
   open such files as their base type (text or number) and save them back
   unchanged. Builds on the data model from #811.
+  Copying a link cell copies its records' names, and pasting names (or
+  typing them in the formula bar) links the matching records; Delete clears
+  the links; a paste over a backlinks cell edits the owning rows. A lookup or
+  rollup refuses typed and pasted values with a message, a formula column can
+  read a lookup, rollup or link the way the cell shows it (as can charts and
+  pivots of another sheet), and the type menu of a field-kind column offers
+  only kinds, so a link can no longer be turned into a Number by mistake.
+  Derived values are computed once per edit, not on every scroll.
 
 ## [0.3.0] — unreleased
 

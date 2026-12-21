@@ -54,6 +54,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH,
 try {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-GB' })
   await ctx.route(/^https?:/, (r) => r.abort())
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {})
   const page = await ctx.newPage()
   page.setDefaultTimeout(5000)
   const errors = []
@@ -178,6 +179,58 @@ try {
     await tab('Clients')
     ok(await text(0, 'spent') === '30' && await text(1, 'spent') === '37',
       `Tea's amount 3 → 30 moves Ada to 30 and Bo to 37 (${await text(0, 'spent')}, ${await text(1, 'spent')})`)
+
+    // ------------------------------------------------------------ copy and paste
+    console.log('\ncopy and paste reach a link column as links, not text')
+    await tab('Orders')
+    await cell(0, 'item').click()
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('Control+c')
+    await page.waitForTimeout(100)
+    const clip = await page.evaluate(() => navigator.clipboard.readText().catch(() => ''))
+    ok(clip.trim() === 'Ada, Bo', `a copied link cell carries its records' names (${JSON.stringify(clip)})`)
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    await page.evaluate((txt) => {
+      const dt = new DataTransfer(); dt.setData('text/plain', txt)
+      ;(document.activeElement ?? document.body).dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true }))
+    }, 'Ada, Bo')
+    await page.waitForTimeout(150)
+    const jam = (await stored('orders', 'client'))[2]
+    ok(JSON.stringify(jam) === '[1,2]' || jam === '1,2', `pasting it onto Jam links Ada and Bo, stored as rids (${JSON.stringify(jam)})`)
+    ok(JSON.stringify(await cell(2, 'client').locator('.dk-chip').allTextContents()) === '["Ada","Bo"]', 'and the pasted cell shows both chips')
+
+    console.log('\na rollup cannot be pasted over, and a formula reads it')
+    await tab('Clients')
+    await cell(0, 'name').click()
+    await page.keyboard.press('ArrowRight')
+    // find the Spent column by walking right until the selection is on it
+    for (let i = 0; i < 6 && !(await page.evaluate(() => document.querySelector('.dg-cell.dg-cursor, .dg-cell[aria-selected="true"]')?.dataset.col === 'spent')); i++) await page.keyboard.press('ArrowRight')
+    await page.evaluate(() => {
+      const dt = new DataTransfer(); dt.setData('text/plain', '999')
+      ;(document.activeElement ?? document.body).dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true }))
+    })
+    await page.waitForTimeout(150)
+    const said = await page.evaluate(() => document.querySelector('.dxs-toast')?.textContent ?? '')
+    ok(said.includes('cannot be typed over'), `the paste landed on the rollup and was refused aloud (${JSON.stringify(said)})`)
+    ok(JSON.stringify(await stored('clients', 'spent')) === '[null,null,null]' && await text(0, 'spent') === '37',
+      `nothing is stored under the rollup and it still shows its sum (${JSON.stringify(await stored('clients', 'spent'))}, ${await text(0, 'spent')})`)
+    await page.evaluate(() => window.bento.commit({ op: 'addColumn', sheet: 'clients',
+      column: { id: 'twice', name: 'Twice', type: 'number', formula: 'Spent * 2' } }))
+    await page.waitForTimeout(150)
+    ok(await text(0, 'twice') === '74' && await text(1, 'twice') === '74',
+      `a formula column over the rollup computes from it: Spent * 2 = 74 (${await text(0, 'twice')}, ${await text(1, 'twice')})`)
+
+    console.log('\nthe type menu on a kind column offers kinds, not base types')
+    await page.locator('.dg-h [data-retype="spent"]').click()
+    await page.waitForTimeout(80)
+    ok(await page.locator('.dx-pop button[data-t]').count() === 0 && await page.locator('.dx-pop button[data-kind=""]').count() === 1,
+      'no Number/Money/Date under a rollup — only the kinds and "Plain field"')
+    await page.keyboard.press('Escape')
+    await page.mouse.click(5, 5)
+    await page.waitForTimeout(80)
+    ok(JSON.stringify(await column('clients', 'spent')).includes('"kind":"rollup"'), 'the rollup is untouched')
 
     // ------------------------------------------------------------ rating
     console.log('\nrating: stars, click to set')
