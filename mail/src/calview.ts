@@ -816,7 +816,7 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
     searchedFor = key;
     const vtz = tz();
     const d = today();
-    const res = searchEvents(store.doc.calendars, q, { from: dayStart(d - 366, vtz), to: dayStart(d + 367, vtz), tz: vtz, limit: 300 });
+    const res = searchEvents(store.doc.calendars, q, { from: dayStart(d - 366, vtz), to: dayStart(d + 367, vtz), tz: vtz, now: Date.now(), limit: 300 });
     hits = res.hits;
     hitsTruncated = res.truncated;
     hitAt = firstUpcoming(hits, Date.now());
@@ -889,7 +889,8 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
     const day = hitDay(h);
     closeSearch();
     if (hidden.has(h.calId)) { hidden.delete(h.calId); savePrefs(); }
-    if (mode === 'agenda') { mode = 'day'; chosen = 'day'; savePrefs(); }
+    // the agenda has no place to point at: show the day, without making it the saved choice
+    if (mode === 'agenda') mode = 'day';
     if (isGrid(mode) && !h.occ.allDay) {
       // the hours scrolled so the event sits a little below the top
       const [hh, mm] = instantToWall(h.occ.start, tz()).slice(11, 16).split(':').map(Number);
@@ -1288,6 +1289,8 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
       if (e.key === 'Escape') {
         if (closeTop()) return true;
         if (sideOpen) { sideOpen = false; paintChrome(); return true; }
+        // the results stay up when the cursor leaves the field; Esc still clears them
+        if (searching()) { closeSearch(); render(); return true; }
         return false;
       }
       if (overlayOpen()) return false;

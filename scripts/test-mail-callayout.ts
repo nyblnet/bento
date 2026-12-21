@@ -417,6 +417,14 @@ H('event search (calsearch.ts)');
   const daily = find('stand-up', { limit: 50 });
   eq([daily.hits.length, daily.truncated], [50, true], 'a daily event forever stops at the hit limit, and says it stopped');
   eq(find('stand-up').hits.length, 300, 'the default limit is 300 dates');
+  const around = find('stand-up', { now, limit: 40 });
+  const firstDay = (hs: typeof around.hits) => instantToWall(hs[firstUpcoming(hs, now)].occ.start, 'Europe/Berlin');
+  eq([around.hits.length, around.truncated, firstDay(around.hits), instantToWall(around.hits[0].occ.start, 'Europe/Berlin')],
+    [40, true, '2026-12-02T09:00', '2026-11-22T09:00'],
+    'cut to the limit, the dates kept are around now (ten before it, today\'s next), not the oldest in the window');
+  const capped = find('stand-up', { now, limit: 5000, perEvent: 100 });
+  ok(capped.truncated && capped.hits.length === 200 && capped.hits.some((h) => h.occ.key === '2026-12-03T09:00'),
+    `a series cut per event says so, and the cut drops far dates, never the next one (${capped.hits.length} kept)`);
   eq([find('').hits.length, find('   ').hits.length], [0, 0], 'an empty query finds nothing');
   ok(find('dentist').hits.every((h, i, a) => i === 0 || a[i - 1].occ.start <= h.occ.start), 'hits are in time order across calendars');
   eq(find('Dentist').hits.map((h) => [h.title, h.calId]), [['Dentist run (no sync)', 'c-home'], ['Check-up', 'c-home']], 'a hit carries the title it shows (the override\'s) and its calendar');

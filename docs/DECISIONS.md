@@ -18689,5 +18689,5 @@ and its mutant rig.
   one. With none picked, under 600 px the calendar opens on Day, otherwise Month. Nothing in the file.
 - **Event search** (`mail/src/calsearch.ts`, pure) searches every calendar including hidden ones, every
   occurrence a year either side of today, title/place/notes (an override's own where it has one) and organiser
-  and attendee names and addresses; every word must match, case and accents ignored; at most 300 hits, said
-  when cut. Opening a hit from a hidden calendar shows that calendar again.
+  and attendee names and addresses; every word must match, case and accents ignored; at most 300 hits, the ones
+  around today (never just the oldest), said when cut. Opening a hit from a hidden calendar shows that calendar again.

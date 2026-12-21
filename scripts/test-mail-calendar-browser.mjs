@@ -353,6 +353,18 @@ try {
   await p.keyboard.press('Escape')
   await p.waitForTimeout(50)
   ok(await p.locator('.cal-hit').count() === 0 && (await cols()).length === 1 && await p.evaluate(() => document.querySelector('[data-field="cal-search"]')?.value) === '', 'Esc clears the search and the day is back')
+  // a daily meeting has 700 dates in the window: the list keeps the ones around today, not the oldest
+  await load([{ id: 'e-std', uid: 'std@x', title: 'Daily stand-up', start: '2024-01-01T09:30', tz: 'Europe/Berlin', dur: 'PT15M', allDay: false, seq: 0, rrule: 'FREQ=DAILY' }])
+  await p.locator('.cal-period').click()
+  await p.keyboard.press('/')
+  await p.keyboard.type('stand-up')
+  await p.waitForTimeout(50)
+  const daily = await p.evaluate(() => ({ n: document.querySelectorAll('.cal-hit').length, active: document.querySelector('.cal-hit.cal-active')?.dataset.day }))
+  ok(daily.n === 300 && daily.active === '2026-12-03', `a daily meeting lists 300 dates around today and opens on the next one (${JSON.stringify(daily)})`)
+  await p.keyboard.press('Tab')
+  await p.keyboard.press('Escape')
+  await p.waitForTimeout(50)
+  ok(await p.locator('.cal-hit').count() === 0 && await p.evaluate(() => document.querySelector('[data-field="cal-search"]')?.value) === '', 'with the cursor out of the field, Esc still clears the search')
   await p.waitForTimeout(200)
   ok(await p.evaluate(() => typeof window.PWNED) === 'undefined', 'nothing ran')
 
@@ -389,14 +401,14 @@ try {
   H('phone width')
   await p.setViewportSize({ width: 390, height: 800 })
   await p.waitForTimeout(300)
-  for (const m of ['month', 'week', 'agenda']) {
+  for (const m of ['month', 'week', '3day', 'day', 'agenda']) {
     await mode(m)
     const w = await p.evaluate(() => {
       const r = document.querySelector('.cal-bar').getBoundingClientRect()
-      const out = Array.from(document.querySelectorAll('.cal-bar button')).filter((b) => { const q = b.getBoundingClientRect(); return q.width && (q.right > innerWidth + 1 || q.left < -1) }).length
+      const out = Array.from(document.querySelectorAll('.cal-bar button, .cal-bar input')).filter((b) => { const q = b.getBoundingClientRect(); return q.width && (q.right > innerWidth + 1 || q.left < -1) }).length
       return { page: document.documentElement.scrollWidth, bar: r.right, out }
     })
-    ok(w.page <= 390 && w.bar <= 391 && w.out === 0, `${m}: no sideways page scroll, and every toolbar button is on screen (${JSON.stringify(w)})`)
+    ok(w.page <= 390 && w.bar <= 391 && w.out === 0, `${m}: no sideways page scroll, and every toolbar button and the search field is on screen (${JSON.stringify(w)})`)
   }
   await p.click('[data-act="new"]')
   await p.waitForSelector('.cal-editor')

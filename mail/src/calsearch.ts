@@ -14,7 +14,7 @@
 // HOSTILE INPUT. A calendar may hold 20,000 events from a stranger, and a
 // rule may repeat every minute. The text test runs once per event before any
 // expansion, so only an event that can match is expanded; each one expands
-// under a limit, and the whole search stops at `limit` hits and says so.
+// under a limit, and the search keeps `limit` hits around now and says so.
 //
 // No zone is read from the machine: the window is instants, and `tz` is passed
 // to the expansion as the viewer's zone (it only places floating times).
@@ -54,39 +54,57 @@ export function eventMatches(ev: CalEvent, query: string): boolean {
 }
 
 /**
- * Every occurrence in [from, to) that matches `query`, in time order.
- * `perEvent` bounds one event's expansion; `limit` the hits in all.
+ * The occurrences in [from, to) that match `query`, in time order, at most
+ * `limit` of them. When there are more, the ones kept are those around `now`
+ * (a few before it, the rest after), never simply the oldest: a daily meeting
+ * that matches has 700 dates in the window, and the one a person is looking
+ * for is today's. Each event is expanded from `now` forwards and from `from`
+ * up to `now` separately, so `perEvent` cuts the far past and the far future,
+ * never the dates near today. Any cut is reported as `truncated`.
  */
 export function searchEvents(
   calendars: readonly Calendar[], query: string,
-  opts: { from: number; to: number; tz: string; limit?: number; perEvent?: number },
+  opts: { from: number; to: number; tz: string; now?: number; limit?: number; perEvent?: number },
 ): EventSearch {
   const words = terms(query);
-  const limit = opts.limit ?? 300;
+  const limit = Math.max(1, opts.limit ?? 300);
   const perEvent = opts.perEvent ?? 800;
-  const hits: EventHit[] = [];
+  const now = Math.min(opts.to, Math.max(opts.from, opts.now ?? opts.from + (opts.to - opts.from) / 2));
+  const gather = Math.max(limit * 20, 20000);
+  const found: EventHit[] = [];
   let truncated = false;
-  if (!words.length) return { hits, truncated };
-  for (const cal of calendars) {
+  if (!words.length) return { hits: found, truncated };
+  outer: for (const cal of calendars) {
     for (const ev of cal.events) {
       const base = all(haystack(ev), words);
       const overrides = ev.overrides && typeof ev.overrides === 'object' ? ev.overrides : undefined;
       // an override may say what the event itself does not ("Dentist" moved in for one week)
       const someOverride = !base && !!overrides && Object.values(overrides).some((o) => all(haystack(ev, o), words));
       if (!base && !someOverride) continue;
-      let occs: Occurrence[];
-      try { occs = expand(ev, opts.from, opts.to, opts.tz, perEvent); } catch { continue; }
-      for (const occ of occs) {
-        const o = overrides?.[occ.key];
-        const match = o ? all(haystack(ev, o), words) : base;
-        if (!match) continue;
-        if (hits.length >= limit) { truncated = true; break; }
-        hits.push({ calId: cal.id, ev, occ, title: (o?.title ?? ev.title) || '', location: (o?.location ?? ev.location) || '' });
+      const seen = new Set<string>();
+      for (const [a, b] of [[now, opts.to], [opts.from, now]] as const) {
+        if (!(a < b)) continue;
+        let occs: Occurrence[];
+        try { occs = expand(ev, a, b, opts.tz, perEvent); } catch { continue; }
+        if (occs.length >= perEvent) truncated = true;
+        for (const occ of occs) {
+          if (seen.has(occ.key)) continue;           // one that spans `now` comes back from both halves
+          seen.add(occ.key);
+          const o = overrides?.[occ.key];
+          const match = o ? all(haystack(ev, o), words) : base;
+          if (!match) continue;
+          if (found.length >= gather) { truncated = true; break outer; }
+          found.push({ calId: cal.id, ev, occ, title: (o?.title ?? ev.title) || '', location: (o?.location ?? ev.location) || '' });
+        }
       }
     }
   }
-  hits.sort((a, b) => a.occ.start - b.occ.start || a.occ.end - b.occ.end);
-  return { hits, truncated };
+  found.sort((a, b) => a.occ.start - b.occ.start || a.occ.end - b.occ.end);
+  if (found.length <= limit) return { hits: found, truncated };
+  // keep the dates around now: a quarter of the list before it, the rest after
+  const at = firstUpcoming(found, now);
+  const lo = Math.max(0, Math.min(at - Math.floor(limit / 4), found.length - limit));
+  return { hits: found.slice(lo, lo + limit), truncated: true };
 }
 
 /** The hit a search opens on: the first that has not ended yet, else the last. */
