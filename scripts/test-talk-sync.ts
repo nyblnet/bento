@@ -21,6 +21,11 @@
 //   · a replica on the shape as it was BEFORE pins (maps = reacts only)
 //     receives a pin as a literal top-level "pins.<id>" key, which parseDoc
 //     folds back (the mixed-version hazard, measured rather than asserted).
+// FORWARDS are messages with an optional `fwd`; their files are their own
+// `files` under the original's pool keys. Rows: the field crosses whole, and
+// a forward racing its original's delete keeps the bytes on both replicas
+// (the forwarding copy's keeper puts them back, as main.ts runs it).
+//
 // Mutant applied by hand (2026-11-30), judged by exit code: in
 // talk/src/docclass.ts make DOC_MAPS `['reacts']` again → 4 rows go red here
 // ("pins are a per-key map", "two people pinning different messages at once:
@@ -37,6 +42,8 @@ import {
   togglePin, pinsOf, isPinned, dropDanglingPins, parseDoc,
 } from '../talk/src/model.ts'
 import { TALK_FIELDS } from '../talk/src/docclass.ts'
+import { forwardMessage, fwdOf } from '../talk/src/forward.ts'
+import { FileKeeper, applyPlan } from '../talk/src/keep.ts'
 
 let failures = 0
 let checks = 0
@@ -445,6 +452,31 @@ ok(TALK_SHAPE.maps.has('pins'), 'pins are a per-key map')
   const reopened = parseDoc(JSON.stringify(old.doc))
   ok(reopened.ok && !Object.hasOwn(reopened.doc, literal) && pinned(reopened.doc) === `first:${ANA.by}` && reopened.repaired.length === 1,
     'opening its saved file with this build folds the key back into the map: the pin is listed again')
+}
+
+// ---- forwards: the field crosses, and a forward outlives its original's delete -----------
+{
+  const s = seed()
+  const room = addChannel(s, 'design')!
+  post(s, room.id, BEN, 'the plan', undefined, 3, undefined, [{ key: 'sP', name: 'p.bin', mime: '', size: 50, dataUri: bytesToAsset(new Uint8Array(50).fill(3)) }])
+  const [a, b] = pair(s)
+  const orig = a.doc.channels[1].messages[0]
+  const keeper = new FileKeeper(a.doc, (m) => m.by === ANA.by)
+  let fid = ''
+  // at the same moment: Ana forwards it, Ben deletes it
+  const oa = local(a, (d) => { fid = forwardMessage(d, orig.id, GENERAL, ANA, 'fyi', 4)!.id })
+  keeper.look(a.doc, true)
+  const ob = local(b, (d) => { deleteMessage(d, orig.id) })
+  deliver(a, ob); deliver(b, oa)
+  const fa = a.doc.channels[0].messages.find((m) => m.id === fid)
+  const fb = b.doc.channels[0].messages.find((m) => m.id === fid)
+  ok(!!fa && !!fb && JSON.stringify(fwdOf(fb)) === JSON.stringify(fwdOf(fa)) && fwdOf(fb)?.id === orig.id && filesOf(fb)[0]?.key === 'sP',
+    'a forward reaches the other copy with its fwd and its file refs whole')
+  // Ben's delete dropped the bytes everywhere it could see; Ana's copy forwarded them, so it puts them back
+  const plan = keeper.look(a.doc, false)
+  deliver(b, local(a, (d) => { applyPlan(d, plan) }))
+  ok(assetBytes(a.doc, 'sP')?.length === 50 && assetBytes(b.doc, 'sP')?.length === 50 && view(a.doc) === view(b.doc),
+    `a forward racing its original's delete keeps the bytes on both replicas (restored ${plan.restore.length})`)
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

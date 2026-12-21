@@ -29,6 +29,7 @@ import {
   FORMAT, parseDoc, dropDanglingPins, post, editMessage, deleteMessage, toggleReact, addChannel, messageCount, threadOf, channelOf,
   type TalkDoc,
 } from './model.ts'
+import { forwardMessage } from './forward.ts'
 import { toMarkdown, type ExportOpts } from './export.ts'
 import { starterDoc } from './starter.ts'
 import { TALK_FIELDS } from './docclass.ts'
@@ -731,6 +732,8 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     edit: (id: string, text: string) => !!act(() => editMessage(store.doc, id, text)),
     remove: (id: string) => !!act(() => deleteMessage(store.doc, id)),
     react: (id: string, emoji: string) => !!act(() => toggleReact(store.doc, id, emoji, me().by)),
+    /** forward message `id` into `channelId`, with an optional comment: the new message's id */
+    forward: (id: string, channelId: string, comment = '') => act(() => forwardMessage(store.doc, id, channelId, me(), comment))?.id ?? null,
     addChannel: (name: string) => act(() => addChannel(store.doc, name))?.id ?? null,
     /** the message ids of the thread `id` is in, its root first */
     thread: (id: string): string[] => threadOf(store.doc, id).map((m) => m.id),

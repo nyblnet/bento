@@ -79,6 +79,15 @@
 //      to what window.bento.markdown() returns, and in English under another
 //      interface language.
 //
+//  18. forward and #channel: Forward… on a message opens a channel picker
+//      with search and a comment, and posts a forward that the other tab of
+//      the file shows as a card ("Forwarded from … · #design"), its file
+//      inside it under the same pool key; the card jumps to the original in
+//      its own channel; `#` in the composer offers channels and a `#name`
+//      link opens that channel; deleting the original keeps the forward's
+//      bytes and leaves its card with no jump; a hostile name, text and
+//      comment are text in the card, and the export says where it came from.
+//
 // Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
 // insert a text part with insertAdjacentHTML instead of a text node → both
 // rows of 3 go red (an img and a script element appear).
@@ -1615,6 +1624,114 @@ try {
     await asker.waitForFunction(() => window.heard.length > 0, null, { timeout: 5000 }).catch(() => {})
     const unlocked = { answers: await ask(id, key), asks: await asker.evaluate(() => window.heard.length) }
     ok(unlocked.answers && unlocked.asks > 0, `unlocked, the same tab does both, so the silence before was the gate's (${JSON.stringify(unlocked)})`)
+    await c.close()
+  }
+
+  // ---- 18. forward and #channel ------------------------------------------------------------------------
+  {
+    const c = await browser.newContext({ viewport: { width: 1200, height: 800 } })
+    await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await c.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    await c.addInitScript(() => { delete window.showSaveFilePicker; localStorage.setItem('bento-author', 'Ben Example') })
+    const HOSTILE = '<img src=x onerror="window.__pwned=18">'
+    const start = await openIn(c, '/fresh.html')
+    await start.evaluate((evil) => {
+      const d = window.bento.read()
+      d.channels = [
+        { id: 'c-general', name: 'general', messages: [{ id: 'm-hi', by: 'u-cy', name: 'Cy', at: Date.now() - 5000, text: 'hello' }] },
+        { id: 'c-design', name: 'design', messages: [
+          ...Array.from({ length: 30 }, (_, i) => ({ id: 'm-f' + i, by: 'u-cy', name: 'Cy', at: Date.now() - 4000 + i, text: 'filler ' + i })),
+          { id: 'm-orig', by: 'u-eve', name: evil, at: Date.now() - 3000, text: evil + ' the **plan**', files: [{ key: 'sPLAN', name: evil + '.bin', mime: 'text/html', size: 6 }] },
+          ...Array.from({ length: 30 }, (_, i) => ({ id: 'm-g' + i, by: 'u-cy', name: 'Cy', at: Date.now() - 2000 + i, text: 'more ' + i })),
+        ] },
+      ]
+      d.assets = { sPLAN: 'data:application/octet-stream;base64,PGI+aGk8L2I+' }
+      window.bento.loadDoc(d)
+    }, HOSTILE)
+    pages.set('/fwd18.html', await start.evaluate(() => window.bento.serialize()))
+    await start.close()
+    const a = await openIn(c, '/fwd18.html')
+    const b = await openIn(c, '/fwd18.html')
+
+    // Forward… from the message's own controls
+    await a.evaluate(() => window.bento.open('c-design'))
+    const row = '#tkList .tk-msg[data-id="m-orig"]'
+    await a.locator(row).scrollIntoViewIfNeeded()
+    await a.hover(row)
+    // a build without Forward… has no such control: that is this row's red,
+    // and the rest of 18 is not reached (it would only time out)
+    const offers = await a.$(`${row} .tk-act-fwd[aria-label="Forward…"]`) !== null
+    ok(offers, 'a message\'s controls offer Forward…')
+    if (offers) {
+      await a.click(`${row} .tk-act-fwd`)
+      await a.waitForSelector('.tk-fwd-list .tk-fwd-ch', { timeout: 5000 }).catch(() => {})
+      const offered = await a.$$eval('.tk-fwd-list .tk-fwd-ch', (ns) => ns.map((n) => n.textContent))
+      await a.fill('.tk-fwd-form input[type=search]', 'gen')
+      const narrowed = await a.$$eval('.tk-fwd-list .tk-fwd-ch', (ns) => ns.map((n) => n.dataset.id))
+      ok(offered.length === 2 && narrowed.join() === 'c-general', `Forward… offers the channels, and the search narrows them (${JSON.stringify(offered)} → ${narrowed})`)
+      await a.press('.tk-fwd-form input[type=search]', 'Enter')
+      ok(await a.evaluate(() => document.activeElement?.tagName === 'TEXTAREA' && !document.querySelector('.bkd-actions .tk-primary').disabled
+        && document.querySelector('.tk-fwd-ch.on')?.dataset.id === 'c-general'), 'Enter takes the first channel left and moves to the comment')
+      await a.fill('.tk-fwd-form textarea', 'look ' + HOSTILE)
+      await a.locator('.bkd-actions .tk-primary').click()
+      await a.waitForFunction(() => window.bento.doc.channels[0].messages.at(-1)?.fwd, null, { timeout: 5000 }).catch(() => {})
+      const fwd = await a.evaluate(() => { const m = window.bento.doc.channels[0].messages.at(-1); return { by: m.name, fwd: m.fwd, files: m.files, text: m.text, here: window.bento.channel, pool: Object.keys(window.bento.doc.assets ?? {}) } })
+      ok(fwd.fwd?.id === 'm-orig' && fwd.fwd.from === 'c-design' && fwd.fwd.ch === 'design' && fwd.by === 'Ben Example' && fwd.files?.[0]?.key === 'sPLAN' && fwd.pool.join() === 'sPLAN',
+        `the forward is posted in #general by who forwarded it, naming the original and carrying its file under the same key (${JSON.stringify({ fwd: fwd.fwd?.id, files: fwd.files?.length, pool: fwd.pool })})`)
+      ok(fwd.here === 'c-design' && fwd.text.startsWith('look ') && fwd.text.includes('↪ Forwarded from'), 'the reader stays where they were, and the text an older build reads says what was forwarded')
+
+      // the other tab shows it as a card
+      await b.evaluate(() => window.bento.open('c-general'))
+      await b.waitForSelector('#tkList .tk-msg:last-of-type .tk-fwd', { timeout: 5000 }).catch(() => {})
+      const card = await b.evaluate(() => {
+        const m = document.querySelector('#tkList .tk-msg:last-of-type')
+        return { comment: m?.querySelector(':scope .tk-body > .tk-text')?.textContent, head: m?.querySelector('.tk-fwd-from')?.textContent, text: m?.querySelector('.tk-fwd .tk-text')?.textContent,
+          file: m?.querySelector('.tk-fwd .tk-file, .tk-fwd [class*=file]')?.textContent ?? '', fallback: m?.textContent.includes('↪'), imgs: document.querySelectorAll('#tkList img').length }
+      })
+      ok(card.head === `Forwarded from ${HOSTILE} · #design` && card.text === `${HOSTILE} the plan` && card.comment === `look ${HOSTILE}` && !card.fallback,
+        `the other tab draws a card: who and where, the forwarded text, the comment above it, no fallback (${JSON.stringify(card)})`)
+      ok(card.file.includes('.bin') && card.imgs === 0 && await b.evaluate(() => window.__pwned === undefined) && await a.evaluate(() => window.__pwned === undefined),
+        'its file is inside the card, and the hostile name, text and comment are text: no element, nothing run')
+
+      // the card jumps to the original, in its own channel
+      await b.click('#tkList .tk-msg:last-of-type .tk-fwd-head')
+      await b.waitForFunction(() => window.bento.channel === 'c-design', null, { timeout: 3000 }).catch(() => {})
+      const seen = await b.evaluate(() => {
+        const r = document.querySelector('#tkList .tk-msg[data-id="m-orig"]')?.getBoundingClientRect(), s = document.querySelector('#tkScroll').getBoundingClientRect()
+        return { ch: window.bento.channel, on: !!r && r.top >= s.top - 1 && r.bottom <= s.bottom + 1, flash: !!document.querySelector('#tkList .tk-msg[data-id="m-orig"].flash') }
+      })
+      ok(seen.ch === 'c-design' && seen.on && seen.flash, `clicking the card opens #design with the original on screen (${JSON.stringify(seen)})`)
+
+      // # in the composer, and a #name link
+      await a.evaluate(() => window.bento.open('c-general'))
+      await a.click('#tkInput')
+      await a.locator('#tkInput').pressSequentially('see #des')
+      await a.waitForSelector('.tk-chpick .tk-mention', { timeout: 3000 }).catch(() => {})
+      const picks = await a.$$eval('.tk-chpick .tk-mention', (ns) => ns.map((n) => n.textContent))
+      await a.press('#tkInput', 'Enter') // picks
+      const typed = await a.$eval('#tkInput', (n) => n.value)
+      await a.press('#tkInput', 'Enter') // sends
+      await a.waitForFunction(() => window.bento.doc.channels[0].messages.at(-1)?.text === 'see #design', null, { timeout: 3000 }).catch(() => {})
+      ok(picks.join() === '#design' && typed === 'see #design ', `# offers the channels, and Enter puts the name in the text (${JSON.stringify(picks)} → ${JSON.stringify(typed)})`)
+      const link = await a.$eval('#tkList .tk-msg:last-of-type .tk-text', (n) => ({ links: [...n.querySelectorAll('.tk-chlink')].map((l) => l.textContent), a: n.querySelectorAll('a').length })).catch(() => null)
+      ok(link?.links.join() === '#design' && link.a === 0, `#design in a message is a link to the channel, and not an address (${JSON.stringify(link)})`)
+      await a.click('#tkList .tk-msg:last-of-type .tk-chlink')
+      ok(await a.evaluate(() => window.bento.channel) === 'c-design', 'clicking it opens #design')
+      await a.evaluate(() => window.bento.post('#nowhere and #general'))
+      const only = await a.$eval('#tkList .tk-msg:last-of-type .tk-text', (n) => [...n.querySelectorAll('.tk-chlink')].map((l) => l.textContent).join())
+      ok(only === '#general', `a #name no channel has stays text (${only})`)
+
+      // the original goes; the forward keeps its bytes and its card stops jumping
+      await a.evaluate(() => window.bento.remove('m-orig'))
+      await b.evaluate(() => window.bento.open('c-general'))
+      await b.waitForFunction(() => !window.bento.doc.channels[1].messages.some((m) => m.id === 'm-orig'), null, { timeout: 5000 }).catch(() => {})
+      await b.waitForTimeout(200)
+      const after = await b.evaluate(() => ({ pool: Object.keys(window.bento.doc.assets ?? {}), off: document.querySelector('#tkList .tk-msg .tk-fwd-head')?.disabled }))
+      const poolA = await a.evaluate(() => Object.keys(window.bento.doc.assets ?? {}))
+      ok(after.pool.join() === 'sPLAN' && poolA.join() === 'sPLAN' && after.off === true, `deleting the original keeps the bytes the forward uses, in both tabs, and its card no longer jumps (${JSON.stringify({ after, poolA })})`)
+      const md = await a.evaluate(() => window.bento.markdown({ channelId: 'c-general' }))
+      ok(md.includes('> Forwarded from \\<img src=x onerror="window.\\_\\_pwned=18"\\> · #design · ') && !md.includes('↪'), 'the export says where a forward came from, escaped, and not twice')
+    }
     await c.close()
   }
 } finally {

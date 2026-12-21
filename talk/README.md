@@ -37,11 +37,11 @@ talking.
 ## What is here
 
 Channels (create, rename, topic, delete), messages with a little markdown,
-replies, threads, @mentions, files, reactions, edit and delete of your own messages, unread marks, search
+replies, threads, @mentions, #channel links, forwards, files, reactions, edit and delete of your own messages, unread marks, search
 across the open talk, who is here now and who is typing, save and recovery,
 a password (below), light and dark themes, a phone layout, translations
 (below), and the scripting surface every bento app has (`window.bento`: `doc`, `read()`, `serialize()`, `loadDoc()`, `post()`,
-`edit()`, `remove()`, `react()`, `addChannel()`, `thread()`, `markdown()`).
+`edit()`, `remove()`, `react()`, `forward()`, `addChannel()`, `thread()`, `markdown()`).
 
 - **Threads.** A reply stays in the channel, quoting its parent. A message
   that has replies also shows "N replies · last reply …", which opens the
@@ -85,6 +85,17 @@ a password (below), light and dark themes, a phone layout, translations
   - If someone deletes another message with the same file while you send yours,
     your copy puts the bytes back. If a message is deleted while its file is
     being sent or fetched, the copies let the bytes go.
+- **Forward.** *Forward…* in a message's controls picks a channel (the
+  search narrows the list; Enter takes the first) and takes an optional
+  comment. The forward is a new message in that channel, by whoever forwarded
+  it, drawn as a card: "Forwarded from Ana · #design", the original's text as
+  it was then, and its files. The card goes to the original while it is still
+  in the talk. Files are not copied: the forward names the same bytes, so
+  deleting the original keeps them. Forwarding a forward that has no comment
+  of its own forwards the original. Where it came from is a claim, like a name.
+- **#channel.** `#` in a composer offers the talk's channels, and a `#name` in
+  a message is a link to that channel while one of that name exists. The text
+  keeps a plain `#name`; the link is drawn when the message is shown.
 - **Pins.** Anyone who can write can pin or unpin any message from its
   controls. A pinned message is marked, and the channel header shows a count
   that opens the list, newest pin first. Pins are part of the talk, so everyone
@@ -109,6 +120,8 @@ file. `window.bento.markdown({ channelId?, since? })` returns the same string.
   talk shows as plain characters, are escaped, and a code fence left open is
   closed. Names, topics and titles are one line of escaped text.
 - A message's files are named with their size, never included or linked.
+- A forward is its comment, then `> Forwarded from Ana · #design · <date>`,
+  then the forwarded text, written as any message's text is.
 - An export is **not encrypted**, also when the talk has a password.
 
 ### A password
@@ -182,7 +195,9 @@ built from the packed table, so it cannot offer a different set.
           "text": "plain text with **light** markdown",
           "re": "m…", "edited": 1764500060000,
           "mentions": ["u…"],
-          "files": [{ "key": "s…", "name": "plan.pdf", "mime": "application/pdf", "size": 48213 }] } ] } ],
+          "files": [{ "key": "s…", "name": "plan.pdf", "mime": "application/pdf", "size": 48213 }],
+          "fwd": { "from": "c…", "id": "m…", "name": "Ana", "at": 1764400000000,
+                   "text": "the original's text", "ch": "design" } } ] } ],
   "assets": { "s…": "data:application/octet-stream;base64,…" },
   "reacts": { "m… 👍 u…": 1764500000000 },
   "pins": { "m…": { "by": "u…", "at": 1764500000000 } } }
@@ -207,6 +222,15 @@ built from the packed table, so it cannot offer a different set.
   content's hash and always stored as `application/octet-stream`. `mime` and
   `size` are what the sender said and decide nothing. `blobs` is the kernel's:
   where a live talk's large files are, for a copy that lacks the bytes.
+- `fwd` is optional: a forward says where it came from (channel id, message
+  id, author name and time, the channel's name then) and the original's text
+  when it was forwarded, at most 16,000 characters. Its files are its own
+  `files`, under the original's pool keys, so the pool counts them in every
+  build. Its `text` is the comment followed by an English fallback
+  ("↪ Forwarded from Ana in #design:" and the start of the original as a
+  `> ` quote) that a build without `fwd` shows; this build recognises the
+  fallback and draws the card instead. All of it is a claim by the forwarding
+  copy.
 - What a reader has read, which channels they muted, their open channel, their open thread, their draft
   and their name are in the browser's storage or in memory, never in the
   document.

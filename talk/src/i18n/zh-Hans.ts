@@ -8,6 +8,22 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "Forward…": "转发…",
+  "Forward message": "转发消息",
+  "Forward": "转发",
+  "Forward to": "转发到",
+  "Search channels": "搜索频道",
+  "Add a comment (optional)": "添加评论（可选）",
+  "(this channel)": "（此频道）",
+  "No channel matches.": "没有匹配的频道。",
+  "Forwarded to #{name}": "已转发到 #{name}",
+  "That message is no longer here.": "该消息已不在此处。",
+  "Forwarded from {name} · #{channel}": "转发自 {name} · #{channel}",
+  "Forwarded from {name}": "转发自 {name}",
+  "Go to the original message": "前往原始消息",
+  "The original message is no longer here": "原始消息已不在此处",
+  "Channels to link": "要链接的频道",
+  "{name} in #{channel}": "{name}，在 #{channel}",
   "(edited)": "（已编辑）",
   "1 reply": "1 条回复",
   "1 reply · last reply {time}": "1 条回复 · 最后回复 {time}",

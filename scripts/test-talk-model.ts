@@ -32,6 +32,13 @@
 //             message is gone is not listed, a dotted key an older shape
 //             wrote is folded back, and a file without the field loads byte
 //             for byte.
+//
+//   FORWARDS  an optional `fwd` on a message says where it was forwarded
+//             from; its files are the forward's own `files` under the same
+//             pool keys, so deleting the original keeps the bytes; the text an
+//             older build shows is the comment plus a fallback this build
+//             strips; the forwarded text is capped; `#name` links only names
+//             of channels that exist (forward.ts).
 
 
 import {
@@ -48,6 +55,7 @@ import { FileKeeper, applyPlan, missingKeys } from '../talk/src/keep.ts'
 import { adoptFile } from '../talk/src/tabfiles.ts'
 import { starterDoc } from '../talk/src/starter.ts'
 import { TALK_FIELDS, DOC_MAPS } from '../talk/src/docclass.ts'
+import { forwardMessage, fwdOf, commentOf, fallbackText, withComment, forwardText, splitChannels, channelRefs, channelChoices, FALLBACK_CHARS } from '../talk/src/forward.ts'
 import { readerCopy, readingCopy, duplicateAsNew, forClipboard, copyCanWrite, isReaderCopy, isOwner, inviteCopy } from '../talk/src/share.ts'
 
 let failures = 0
@@ -544,6 +552,91 @@ console.log('bento/talk — the format\n')
   const racing = adoptFile(() => late, key, good)
   late.channels[0].messages = []
   ok(!(await racing) && late.assets === undefined, 'and bytes whose message was deleted while they were being checked')
+}
+
+// ---- forwards --------------------------------------------------------------------------------
+{
+  const d = emptyDoc('Fwd')
+  const design = addChannel(d, 'design')!
+  const bytes = new Uint8Array(300).fill(42)
+  const key = await assetKey(bytes)
+  const src = post(d, design.id, ANA, 'The **plan**\nsecond line', undefined, 1000, undefined, [{ key, name: 'plan.pdf', mime: 'application/pdf', size: bytes.length, dataUri: bytesToAsset(bytes) }])!
+  const pool = JSON.stringify(d.assets)
+  const f = forwardMessage(d, src.id, GENERAL, BEN, '', 2000)!
+  const fw = fwdOf(f)
+  ok(!!f && d.channels[0].messages.at(-1) === f && f.by === BEN.by && f.name === 'Ben' && f.at === 2000,
+    'a forward is a message of the channel it was sent to, written by who forwarded it')
+  ok(!!fw && fw.from === design.id && fw.id === src.id && fw.name === 'Ana' && fw.at === 1000 && fw.text === src.text && fw.ch === 'design',
+    `its fwd names the channel, the message, the author, the time, the text and the channel's name (${JSON.stringify(fw)})`)
+  ok(JSON.stringify(d.assets) === pool && filesOf(f).length === 1 && filesOf(f)[0].key === filesOf(src)[0].key,
+    'its files are the original\'s refs under the same pool keys: no bytes are copied')
+  ok(f.text === fallbackText(fw!) && f.text === '↪ Forwarded from Ana in #design:\n> The **plan**\n> second line' && commentOf(f) === '',
+    `with no comment its text is the fallback an older build shows, and this build shows no comment (${JSON.stringify(f.text)})`)
+
+  // deleting the original keeps the bytes the forward names, on any build:
+  // the pool is counted by `files`
+  ok(deleteMessage(d, src.id) && !!assetBytes(d, key) && dropUnusedAssets(d) === 0, 'deleting the original keeps the bytes the forward still uses')
+  ok(deleteMessage(d, f.id) && assetBytes(d, key) === null && Object.keys(d.assets ?? {}).length === 0, 'and deleting the forward too lets them go')
+
+  // the copy that forwarded puts its bytes back if a delete elsewhere raced it
+  const r = emptyDoc('Race')
+  const o = post(r, GENERAL, ANA, 'orig', undefined, 1, undefined, [{ key, name: 'p', mime: '', size: bytes.length, dataUri: bytesToAsset(bytes) }])!
+  const keeper = new FileKeeper(r, (m) => m.by === BEN.by)
+  forwardMessage(r, o.id, GENERAL, BEN, '', 2)
+  keeper.look(r, true)
+  delete r.assets![key] // another copy deleted the original and dropped the bytes before it saw the forward
+  const plan = keeper.look(r, false)
+  ok(plan.restore.some(([k]) => k === key), 'a forward whose bytes a racing delete dropped is restored by the copy that forwarded it')
+
+  // a comment, and what an older build shows
+  const d2 = emptyDoc('Fwd2')
+  const ch2 = addChannel(d2, 'design')!
+  const s2 = post(d2, ch2.id, ANA, 'ship it', undefined, 5)!
+  const c = forwardMessage(d2, s2.id, GENERAL, BEN, '  look at this  \r\n', 6)!
+  ok(c.text === 'look at this\n\n↪ Forwarded from Ana in #design:\n> ship it' && commentOf(c) === 'look at this',
+    'a comment comes first, then the fallback; this build shows the comment alone')
+  ok(withComment(c, 'edited note') === 'edited note\n\n' + fallbackText(fwdOf(c)!), 'editing the comment keeps the fallback')
+  c.text = 'an older build rewrote all of it'
+  ok(commentOf(c) === c.text, 'text an older build edited no longer ends with the fallback, and is shown whole')
+  const round = parseDoc(JSON.stringify(d2))
+  ok(round.ok && round.repaired.length === 0 && JSON.stringify(round.doc) === JSON.stringify(d2), 'a talk with forwards loads byte for byte')
+
+  // forwarding a forward
+  const again = forwardMessage(d2, forwardMessage(d2, s2.id, GENERAL, BEN, '', 7)!.id, ch2.id, ANA, '', 8)!
+  ok(fwdOf(again)?.id === s2.id && fwdOf(again)?.name === 'Ana', 'forwarding a forward with no comment forwards the original')
+  c.text = withComment(c, 'my note')
+  const withNote = forwardMessage(d2, c.id, ch2.id, ANA, '', 9)!
+  ok(fwdOf(withNote)?.id === c.id && fwdOf(withNote)?.name === 'Ben' && fwdOf(withNote)?.text === 'my note', 'one with a comment forwards that message, its comment as the text')
+  ok(forwardMessage(d2, 'm-nope', GENERAL, BEN) === null && forwardMessage(d2, s2.id, 'c-nope', BEN) === null, 'no forward of a message or into a channel that is not here')
+
+  // the cap
+  const d3 = emptyDoc('Cap')
+  const big = post(d3, GENERAL, ANA, 'x'.repeat(MAX_TEXT), undefined, 1)!
+  const capped = forwardMessage(d3, big.id, GENERAL, BEN, 'y'.repeat(MAX_TEXT), 2)!
+  ok(fwdOf(capped)!.text.length === MAX_TEXT && capped.text.length <= MAX_TEXT && commentOf(capped).length > 0 && capped.text.endsWith(fallbackText(fwdOf(capped)!)),
+    `the forwarded text is at most MAX_TEXT, and so is the message's own (${fwdOf(capped)!.text.length}, ${capped.text.length})`)
+  ok(fallbackText(fwdOf(capped)!).length < FALLBACK_CHARS + 100, 'the fallback quotes only the start of the original')
+  const peer = { id: 'm', by: 'u', name: 'n', at: 1, text: '', fwd: { id: 'x', from: 7, name: ['a'], at: 'soon', text: 'z'.repeat(MAX_TEXT + 50) } } as never
+  const pf = fwdOf(peer)!
+  ok(pf.text.length === MAX_TEXT && pf.from === '' && pf.name === '' && pf.at === 0, 'a peer\'s fwd is read field by field, and its text capped on read too')
+  ok([null, 'x', [], {}, { id: '' }, { id: 3 }].every((v) => fwdOf({ id: 'm', by: '', name: '', at: 0, text: '', fwd: v } as never) === null), 'a fwd that is not one is ignored')
+  const hostile = { from: 'c', id: 'm', name: 'Eve\n\n# x', at: 1, text: '<img src=x>', ch: 'a\nb' }
+  ok(fallbackText(hostile) === '↪ Forwarded from Eve # x in #a b:\n> <img src=x>', 'a name or channel name with line breaks stays on the fallback\'s one line')
+  ok(forwardText('', hostile) === fallbackText(hostile), 'and an empty comment adds nothing before it')
+}
+
+// ---- #channel ------------------------------------------------------------------------------------
+{
+  const names = ['design', 'design-team', 'général']
+  const runs = (t: string): string => splitChannels(t, names).map((r) => (r.ch !== undefined ? `[${r.ch}]` : r.v)).join('')
+  ok(runs('see #design and #design-team.') === 'see [design] and [design-team].', 'a #name of a channel is a link; the longest name wins')
+  ok(runs('#général!') === '[général]!', 'names in any script')
+  ok(runs('a#design #designer #nope &#design ##design') === 'a#design #designer #nope &#design ##design', 'not inside a word, not a longer word, not a channel that is not here, not an entity or a second #')
+  ok(runs('x').length === 1 && splitChannels('#design', []).length === 1 && splitChannels('#design', [])[0].ch === undefined, 'no channels, no links')
+  ok(channelRefs('#design, #design and #design-team', names).join() === 'design,design-team' && channelRefs('no hash', names).length === 0, 'channelRefs: the names a text links, once each')
+  const d = emptyDoc('C')
+  addChannel(d, 'design'); addChannel(d, 'random'); addChannel(d, 'undesigned')
+  ok(channelChoices(d, 'des').join() === 'design,undesigned' && channelChoices(d, '').length === 4, 'the # list offers names that contain the query, those that start with it first')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

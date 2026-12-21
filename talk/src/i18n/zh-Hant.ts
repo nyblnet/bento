@@ -8,6 +8,22 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "Forward…": "轉寄…",
+  "Forward message": "轉寄訊息",
+  "Forward": "轉寄",
+  "Forward to": "轉寄到",
+  "Search channels": "搜尋頻道",
+  "Add a comment (optional)": "新增留言（選填）",
+  "(this channel)": "（此頻道）",
+  "No channel matches.": "沒有符合的頻道。",
+  "Forwarded to #{name}": "已轉寄到 #{name}",
+  "That message is no longer here.": "該訊息已不在此處。",
+  "Forwarded from {name} · #{channel}": "轉寄自 {name} · #{channel}",
+  "Forwarded from {name}": "轉寄自 {name}",
+  "Go to the original message": "前往原始訊息",
+  "The original message is no longer here": "原始訊息已不在此處",
+  "Channels to link": "要連結的頻道",
+  "{name} in #{channel}": "{name}，在 #{channel}",
   "(edited)": "（已編輯）",
   "1 reply": "1 則回覆",
   "1 reply · last reply {time}": "1 則回覆 · 最後回覆 {time}",

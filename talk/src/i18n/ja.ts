@@ -8,6 +8,22 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Forward…": "転送…",
+  "Forward message": "メッセージを転送",
+  "Forward": "転送",
+  "Forward to": "転送先",
+  "Search channels": "チャンネルを検索",
+  "Add a comment (optional)": "コメントを追加（任意）",
+  "(this channel)": "（このチャンネル）",
+  "No channel matches.": "一致するチャンネルはありません。",
+  "Forwarded to #{name}": "#{name} に転送しました",
+  "That message is no longer here.": "そのメッセージはもうありません。",
+  "Forwarded from {name} · #{channel}": "{name} から転送 · #{channel}",
+  "Forwarded from {name}": "{name} から転送",
+  "Go to the original message": "元のメッセージへ移動",
+  "The original message is no longer here": "元のメッセージはもうありません",
+  "Channels to link": "リンクするチャンネル",
+  "{name} in #{channel}": "#{channel} の {name}",
   "(edited)": "（編集済み）",
   "1 reply": "返信 1 件",
   "1 reply · last reply {time}": "返信 1 件 · 最後の返信 {time}",

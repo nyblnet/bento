@@ -19,3 +19,7 @@ from every earlier version, and unknown fields are preserved. Versions follow
 bento/talk has not been released yet. Work before the first release is
 summarised in that release's entry rather than tracked here — add a block
 below once a change is user-visible in a shipped file.
+
+- Forward a message to another channel, with an optional comment; it shows as
+  a card that goes back to the original. `#channel` in a message links to that
+  channel, and `#` in the composer offers the channels.

@@ -25,6 +25,10 @@
 //                channels and days.
 //   FUZZ         2,000 seeded talks built from the hostile alphabet, each
 //                parsed back the same way.
+//   FORWARDS     a forward is its comment, one `> Forwarded from …` line and
+//                the forwarded text, never the fallback twice; a hostile
+//                forwarded name, channel name and text parse back to the
+//                real headings and authors.
 //
 // The scanner is written here, apart from talk/src/export.ts, and is stricter
 // than a renderer: a heading inside a quote counts, and a fence counts only at
@@ -38,7 +42,8 @@
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { toMarkdown, line, body } from '../talk/src/export.ts'
-import { emptyDoc, addChannel, GENERAL, type TalkDoc, type Message } from '../talk/src/model.ts'
+import { emptyDoc, addChannel, renameChannel, deleteChannel, post, GENERAL, type TalkDoc, type Message } from '../talk/src/model.ts'
+import { forwardMessage } from '../talk/src/forward.ts'
 
 const at = (d: number, h: number, m: number): number => Date.UTC(2026, 10, d, h, m)
 
@@ -394,6 +399,35 @@ console.log('bento/talk — the Markdown export\n')
   }
   ok(bad === 0, `${N} seeded talks of hostile pieces: each parses back to its one title, one channel and one day, with no HTML start, no live bracket and no open fence${bad ? ` (${bad} bad; first: ${firstBad})` : ''}`)
   ok(withFence > 100, `and the fuzz did reach fenced blocks (${withFence} of ${N} exports hold one)`)
+}
+
+// ---- forwards ----------------------------------------------------------------------
+{
+  const d = emptyDoc('T')
+  const design = addChannel(d, 'design')!
+  const src = post(d, design.id, { by: 'u-ana', name: 'Ana' }, 'Ship **it**\n- one', undefined, at(30, 10, 0))!
+  src.files = [{ key: 'sA', name: 'plan.pdf', mime: 'application/pdf', size: 2048 }]
+  forwardMessage(d, src.id, GENERAL, { by: 'u-ben', name: 'Ben' }, 'have a look', at(30, 11, 0))
+  const md = toMarkdown(d, { channelId: GENERAL })
+  ok(md === '# T\n\n## #general\n\n### Monday, 2026-11-30\n\n#### Ben · 11:00\n\nhave a look\n\n> Forwarded from Ana · #design · 2026-11-30 10:00\n\nShip **it**\n- one\n\nAttachment: plan.pdf (2 KB)\n',
+    `a forward is its comment, where it came from on one line, the forwarded text and its files (${JSON.stringify(md)})`)
+  ok(!md.includes('↪') && scan(md).authors.length === 1, 'the fallback an older build shows is not written as well')
+  renameChannel(d, design.id, 'design-v2')
+  ok(toMarkdown(d, { channelId: GENERAL }).includes('> Forwarded from Ana · #design-v2 · '), 'the channel is named as it is now')
+  deleteChannel(d, design.id)
+  ok(toMarkdown(d, { channelId: GENERAL }).includes('> Forwarded from Ana · #design · '), 'and as it was, once it is gone')
+
+  const h = emptyDoc('T')
+  const odd = addChannel(h, 'odd')!
+  const s1 = post(h, odd.id, { by: 'u-eve', name: 'Eve\n#### Ben · 12:09' }, 'x\n# forged\n```\n## #fake', undefined, at(30, 12, 0))!
+  const fw = forwardMessage(h, s1.id, GENERAL, { by: 'u-cy', name: 'Cy' }, '', at(30, 12, 1))!
+  ;(fw.fwd as Record<string, unknown>).ch = '## #x\n### y'
+  ;(fw.fwd as Record<string, unknown>).from = 'c-gone'
+  h.channels[0].messages.push({ id: 'after', by: 'u-ben', name: 'Ben', at: at(30, 12, 2), text: 'after' })
+  const hm = toMarkdown(h, { channelId: GENERAL })
+  const sc = scan(hm)
+  ok(same(sc.headings, ['# T', '## #general', '### Monday, 2026-11-30']) && same(sc.authors, ['Cy · 12:01', 'Ben · 12:02']) && clean(sc),
+    `a hostile forwarded name, channel name and text cannot write a heading or an author, and an open fence is closed (${JSON.stringify(sc)})`)
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

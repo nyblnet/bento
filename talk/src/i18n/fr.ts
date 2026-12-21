@@ -8,6 +8,22 @@
 import type { Catalog } from '../i18n.ts'
 
 export const fr: Catalog = {
+  "Forward…": "Transférer…",
+  "Forward message": "Transférer le message",
+  "Forward": "Transférer",
+  "Forward to": "Transférer vers",
+  "Search channels": "Rechercher des canaux",
+  "Add a comment (optional)": "Ajouter un commentaire (facultatif)",
+  "(this channel)": "(ce canal)",
+  "No channel matches.": "Aucun canal ne correspond.",
+  "Forwarded to #{name}": "Transféré vers #{name}",
+  "That message is no longer here.": "Ce message n’est plus là.",
+  "Forwarded from {name} · #{channel}": "Transféré de {name} · #{channel}",
+  "Forwarded from {name}": "Transféré de {name}",
+  "Go to the original message": "Aller au message d’origine",
+  "The original message is no longer here": "Le message d’origine n’est plus là",
+  "Channels to link": "Canaux à lier",
+  "{name} in #{channel}": "{name} dans #{channel}",
   "(edited)": "(modifié)",
   "1 reply": "1 réponse",
   "1 reply · last reply {time}": "1 réponse · dernière réponse {time}",

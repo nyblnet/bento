@@ -22,7 +22,7 @@ import '../../kernel/src/ui/dialog.css'
 import { isBodySealed } from '../../kernel/src/save.ts'
 import { parse, plain, type Block, type Inline } from './md.ts'
 import {
-  REACTIONS, channelOf, post, editMessage, deleteMessage, toggleReact, reactionsOf, addChannel,
+  REACTIONS, channelOf, findMessage, post, editMessage, deleteMessage, toggleReact, reactionsOf, addChannel,
   renameChannel, setTopic, deleteChannel, search, threadRoots, threadOf, people, mentionsOf, mentionIds,
   splitMentions, filesOf, fileRefusal, poolBytes, shownFileName, MAX_FILES, MAX_FILE_BYTES, MAX_POOL_BYTES,
   togglePin, isPinned, pinsOf, MAX_PINS, type Channel, type Message, type Author, type NewFile,
@@ -33,6 +33,8 @@ import {
   me, authorId, authorName, setAuthorName, markRead, unreadCount, mentionCount, lastRead, rememberChannel,
   rememberedChannel, draft, setDraft, isMuted, setMuted,
 } from './viewer.ts'
+import { channelRefs, commentOf, withComment } from './forward.ts'
+import { FWD_ICON, appendChannelRuns, fwdCard, fwdView, openForward, wireChannelLinks, wireChannelPicker, type FwdView } from './forwardui.ts'
 
 export type LiveState = 'off' | 'connecting' | 'open' | 'closed'
 export type CopyKind = 'copy' | 'invite' | 'viewonly' | 'reading' | 'fresh'
@@ -163,6 +165,10 @@ interface RowOpts {
   noQuote?: boolean
   /** the message is pinned in its channel */
   pinned?: boolean
+  /** the channel names its `#name` runs link to (forward.ts channelRefs) */
+  chans?: string[]
+  /** a forward: what its card is drawn from (forwardui.ts) */
+  fwd?: FwdView
 }
 
 /** Put `want` into `list` in order, moving as few nodes as the change needs:
@@ -363,6 +369,9 @@ export class View {
     input.value = draft(this.store.doc.docId, this.store.channelId)
     this.grow(input)
     this.wireAttach(form, input, this.$('tkPending'), 'tk')
+    // `#` offers the channels; a `#name` link opens one (forwardui.ts)
+    wireChannelPicker(input, () => this.store.doc, () => this.store.readOnly)
+    wireChannelLinks(this.root, (id) => this.store.openChannel(id), () => this.store.doc)
     // A file dropped BESIDE a composer must not replace this tab with the
     // file: the browser's default for a drop is to navigate to it.
     for (const ev of ['dragover', 'drop']) {
@@ -783,7 +792,7 @@ export class View {
       const reacts = reactionsOf(doc, m.id)
       const parent = m.re ? ch.messages.find((x) => x.id === m.re) : undefined
       const editing = this.editing === m.id && !this.editingPane
-      const opts: RowOpts = { names: this.namesFor(m, known), thread: threads.get(m.id), pinned: isPinned(doc, m.id) }
+      const opts: RowOpts = { names: this.namesFor(m, known), thread: threads.get(m.id), pinned: isPinned(doc, m.id), ...this.fwdOpts(m) }
       const sig = JSON.stringify([m.text, m.name, m.at, m.edited ?? 0, cont, reacts, m.re ?? '', parent ? [parent.name, parent.text] : m.re ? 'gone' : '', editing, m.by === self, this.store.readOnly, opts, mentionsOf(m).includes(self), fileStamp(doc, filesOf(m))])
       let row = this.rows.get(m.id)
       if (!row || row.sig !== sig) {
@@ -878,6 +887,39 @@ export class View {
     if (res === 'full') this.status(t('This channel already has {n} pinned messages. Unpin one first.', { n: MAX_PINS }))
   }
 
+  // ───────────────────────────────────────────────────────────── forwards
+  //
+  // The dialog, the card and the #channel links are forwardui.ts; the format
+  // is forward.ts. These are the View's ends of them.
+
+  /** What a row needs beyond the message for its #links and its card. */
+  private fwdOpts(m: Message): Pick<RowOpts, 'chans' | 'fwd'> {
+    const names = this.store.doc.channels.map((c) => c.name)
+    const f = fwdView(this.store.doc, m)
+    const chans = channelRefs(f ? commentOf(m) + '\n' + f.text : m.text, names)
+    return { ...(chans.length ? { chans } : {}), ...(f ? { fwd: f } : {}) }
+  }
+
+  private fwdCardOf(f: FwdView): HTMLElement {
+    const when = f.at ? (dayLabel(f.at) + ' ' + clock(f.at)).trim() : ''
+    const chans = channelRefs(f.text, this.store.doc.channels.map((c) => c.name))
+    return fwdCard(f, (into) => renderBlocks(into, parse(f.text), [], chans), (id) => this.openMessage(id), when)
+  }
+
+  private forward(id: string): void {
+    if (!authorName()) { this.askName(() => this.forward(id)); return }
+    openForward({ store: this.store, status: (s) => this.status(s) }, id)
+  }
+
+  /** Bring a message on screen, in whichever channel it is. */
+  private openMessage(id: string): void {
+    const hit = findMessage(this.store.doc, id)
+    if (!hit) return
+    if (hit.channel.id !== this.store.channelId) this.store.openChannel(hit.channel.id)
+    else if (this.query) { this.query = ''; this.$<HTMLInputElement>('tkSearch').value = ''; this.paintList(false) }
+    this.jumpTo(id)
+  }
+
   private dividers = new Map<string, HTMLElement>()
   private divider(label: string, key: string, cls = ''): HTMLElement {
     let d = this.dividers.get(key)
@@ -932,15 +974,18 @@ export class View {
       body.appendChild(re)
     }
 
+    // a forward shows its sender's comment, then the card (forwardui.ts)
+    const said = opts.fwd ? commentOf(m) : m.text
     if (editing) body.appendChild(this.editBox(m))
-    else {
+    else if (said.trim() || !opts.fwd) {
       const text = el('div', 'tk-text')
-      renderBlocks(text, parse(m.text), opts.names)
+      renderBlocks(text, parse(said), opts.names, opts.chans)
       if (m.edited) text.appendChild(el('span', 'tk-edited', ' ' + t('(edited)')))
       body.appendChild(text)
     }
+    const card = opts.fwd && body.appendChild(this.fwdCardOf(opts.fwd))
     const files = filesOf(m)
-    if (files.length) body.appendChild(fileList(this.store.doc, files, (url, name, save) => this.zoom(url, name, save)))
+    if (files.length) (card || body).appendChild(fileList(this.store.doc, files, (url, name, save) => this.zoom(url, name, save)))
 
     if (reacts.length) {
       const bar = el('div', 'tk-reacts')
@@ -995,6 +1040,7 @@ export class View {
       smile.classList.add('tk-act-react')
       // in the pane every reply answers the thread: Reply is its composer
       act(ICON.reply, t('Reply'), () => (opts.pane ? this.$<HTMLTextAreaElement>('tkThreadInput').focus() : this.setReply(m.id)))
+      act(FWD_ICON, t('Forward…'), () => this.forward(m.id)).classList.add('tk-act-fwd')
       const pin = act(ICON.pin, t('Pin'), () => this.pin(m.id))
       pin.classList.add('tk-act-pin')
       pin.setAttribute('aria-pressed', String(!!opts.pinned))
@@ -1011,21 +1057,22 @@ export class View {
   private editBox(m: Message): HTMLElement {
     const wrap = el('div', 'tk-editbox')
     const ta = el('textarea')
-    ta.value = m.text
+    // a forward's comment is edited; what it forwarded stays (forward.ts)
+    ta.value = commentOf(m)
     ta.rows = 1
     const done = (save: boolean): void => {
       const text = ta.value
       const inPane = this.editingPane
       this.editing = null
       this.editingPane = false
-      if (save && text.trim() && text !== m.text) {
+      if (save && text.trim() && withComment(m, text) !== m.text) {
         // a mention stays while its @Name is still in the text. An id nobody
         // here has a name for cannot be checked, and is kept.
         const known = this.known()
         const had = mentionsOf(m)
         const keep = had.filter((id) => !known.get(id)?.length
           || mentionIds(text, known.get(id)!.map((name) => ({ by: id, name }))).length)
-        this.store.commit(() => { editMessage(this.store.doc, m.id, text, undefined, had.length ? keep : undefined) })
+        this.store.commit(() => { editMessage(this.store.doc, m.id, withComment(m, text), undefined, had.length ? keep : undefined) })
       } else { this.paintList(false); this.paintThread(false) }
       if (inPane && this.threadId) this.$<HTMLTextAreaElement>('tkThreadInput').focus()
       else this.focusInput()
@@ -1164,6 +1211,7 @@ export class View {
     pending.id = 'tkThreadPending'
     pending.hidden = true
     this.wireAttach(form, input, pending, 'tkThread')
+    wireChannelPicker(input, () => this.store.doc, () => this.store.readOnly)
     followImages(scroll)
     pane.append(head, scroll, pending, form)
   }
@@ -1227,7 +1275,7 @@ export class View {
       const reacts = reactionsOf(doc, m.id)
       const parent = m.re ? ch.messages.find((x) => x.id === m.re) : undefined
       const editing = this.editing === m.id && this.editingPane
-      const opts: RowOpts = { names: this.namesFor(m, known), pane: true, noQuote: i === 0 || m.re === rootId, pinned: isPinned(doc, m.id) }
+      const opts: RowOpts = { names: this.namesFor(m, known), pane: true, noQuote: i === 0 || m.re === rootId, pinned: isPinned(doc, m.id), ...this.fwdOpts(m) }
       const sig = JSON.stringify([m.text, m.name, m.at, m.edited ?? 0, reacts, parent ? [parent.name, parent.text] : m.re ? 'gone' : '', editing, m.by === self, this.store.readOnly, opts, mentionsOf(m).includes(self), fileStamp(doc, filesOf(m))])
       let row = this.paneRows.get(m.id)
       if (!row || row.sig !== sig) {
@@ -1541,13 +1589,13 @@ export class View {
 // ─────────────────────────────────────────────────────────────── rendering
 
 /** Build the nodes for a message's blocks. Text only, node by node. */
-export function renderBlocks(into: HTMLElement, blocks: Block[], names: string[] = []): void {
+export function renderBlocks(into: HTMLElement, blocks: Block[], names: string[] = [], chans: string[] = []): void {
   let list: HTMLElement | null = null
   for (const b of blocks) {
     if (b.t === 'li') {
       if (!list) { list = el('ul'); into.appendChild(list) }
       const li = el('li')
-      renderInline(li, b.c, names)
+      renderInline(li, b.c, names, chans)
       list.appendChild(li)
       continue
     }
@@ -1558,13 +1606,13 @@ export function renderBlocks(into: HTMLElement, blocks: Block[], names: string[]
       into.appendChild(pre)
     } else {
       const p = el(b.t === 'quote' ? 'blockquote' : 'p')
-      renderInline(p, b.c, names)
+      renderInline(p, b.c, names, chans)
       into.appendChild(p)
     }
   }
 }
 
-function renderInline(into: HTMLElement, nodes: Inline[], names: string[]): void {
+function renderInline(into: HTMLElement, nodes: Inline[], names: string[], chans: string[] = []): void {
   for (const n of nodes) {
     if (n.t === 'text') {
       // line breaks inside a paragraph are kept as the author typed them
@@ -1573,7 +1621,8 @@ function renderInline(into: HTMLElement, nodes: Inline[], names: string[]): void
         if (i) into.appendChild(document.createElement('br'))
         // an `@Name` this message mentions is marked; it is still only text
         for (const run of splitMentions(part, names)) {
-          if (run.name === undefined) into.appendChild(document.createTextNode(run.v))
+          // and a `#name` of a channel here is a link to it (forwardui.ts)
+          if (run.name === undefined) appendChannelRuns(into, run.v, chans)
           else into.appendChild(el('span', 'tk-at', run.v))
         }
       })
@@ -1588,7 +1637,7 @@ function renderInline(into: HTMLElement, nodes: Inline[], names: string[]): void
     } else {
       const tag = n.t === 'b' ? 'strong' : n.t === 'i' ? 'em' : 's'
       const node = el(tag)
-      renderInline(node, n.c, names)
+      renderInline(node, n.c, names, chans)
       into.appendChild(node)
     }
   }
