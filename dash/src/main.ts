@@ -219,6 +219,25 @@ if (envelope) {
 }
 
 /**
+ * A read-only map whose contents are computed the first time anything reads
+ * it, and once. For values that are expensive and usually not needed.
+ */
+function lazyMap<K, V>(compute: () => ReadonlyMap<K, V>): ReadonlyMap<K, V> {
+  let m: ReadonlyMap<K, V> | null = null
+  const got = (): ReadonlyMap<K, V> => (m ??= compute())
+  return {
+    get: (k) => got().get(k),
+    has: (k) => got().has(k),
+    get size() { return got().size },
+    forEach: (fn, self) => got().forEach(fn, self),
+    entries: () => got().entries(),
+    keys: () => got().keys(),
+    values: () => got().values(),
+    [Symbol.iterator]: () => got()[Symbol.iterator](),
+  }
+}
+
+/**
  * The app is UP but has no workbook to expose yet — say so on `window.bento`.
  *
  * The shell's loader decides the app mounted by looking at `window.bento`; it
@@ -607,23 +626,29 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   let cvValues: { id: string; values: ReadonlyMap<string, unknown> } | null = null
   const canvasView = (cv: CanvasSheet): CanvasView => {
     if (cvValues?.id !== cv.id) {
-      // GUARDED ON THIS SHEET HAVING A FORMULA AT ALL, exactly as
-      // `Grid.cvRefresh` is guarded, and for a sharper reason here: this runs
-      // on every keystroke, and `workbookSources` scans a DATASET sheet rows ×
-      // columns for its cell formulas. A workbook with a 100k-row dataset in it
-      // would pay that scan to re-letter a label.
-      const live = Object.keys(cv.cells).some((k) => isFormula(cv.cells[k]?.f))
-      cvValues = !live ? { id: cv.id, values: new Map() } : {
-        id: cv.id,
-        values: recalcWorkbook(
+      // COMPUTED ON FIRST READ, not here. The label runs on every keystroke
+      // and selection change, and most of them stand on a blank cell or on
+      // values that are not formulas, so `currentRegion` never asks for a
+      // computed value; recalculating the workbook anyway cost about a second
+      // per keystroke on a 500k-cell spreadsheet. Same values, same document:
+      // every caller reads the view in the same synchronous turn it asks for
+      // it, and a document change drops this cache.
+      cvValues = { id: cv.id, values: lazyMap(() => {
+        // GUARDED ON THIS SHEET HAVING A FORMULA AT ALL, exactly as
+        // `Grid.cvRefresh` is guarded, and for a sharper reason here: this runs
+        // on every keystroke, and `workbookSources` scans a DATASET sheet rows ×
+        // columns for its cell formulas. A workbook with a 100k-row dataset in it
+        // would pay that scan to re-letter a label.
+        const live = Object.keys(cv.cells).some((k) => isFormula(cv.cells[k]?.f))
+        return !live ? new Map() : recalcWorkbook(
           // The dataset on screen supplies its computed columns, so
           // `=Sales!C2` into a calculated column promotes as its number. The
           // other sheets' are a cache this build does not have — the same gap
           // `Grid.cvRefresh` documents, and the same one call site.
           workbookSources(store.doc, (tb) => (tb.id === grid.showingId() ? grid.computed : undefined)),
           store.doc.modified,
-        ).get(cv.id)?.values ?? new Map(),
-      }
+        ).get(cv.id)?.values ?? new Map()
+      }) }
     }
     return { cells: cv.cells, computed: cvValues.values }
   }
