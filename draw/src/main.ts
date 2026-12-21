@@ -30,6 +30,7 @@ import {
 } from './model.ts'
 import { NEW_ROUTER } from './model.ts'
 import { KINDS, STICKY_COLORS, kindOf, lookOf, newShape } from './kinds.ts'
+import { fromPhrase } from './keylink.ts'
 import { Store } from './store.ts'
 import { Canvas, type Tool } from './canvas.ts'
 import { starterDoc } from './starter.ts'
@@ -380,6 +381,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       more.item(t('Export page as SVG'), () => exportSvg(false))
       more.item(t('Export selection as SVG'), () => exportSvg(true), { off: !store.selection.size })
       more.item(t('Copy the page as text'), () => void copy(describe(store.doc), t('Copied as text')))
+      more.item(t('Connect from the selection (Shift+C)'), () => { canvas.root.focus(); canvas.startLink() }, { off: store.readOnly || store.selection.size !== 1 })
       more.separator()
       more.item(t('Copy document JSON'), () => void copy(JSON.stringify(store.doc, null, 1), t('Copied document JSON')))
       more.item(t('Replace from JSON…'), replaceDialog, { off: store.readOnly })
@@ -703,7 +705,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       b.setAttribute('role', 'listitem')
       b.append(document.createTextNode(s.text?.trim().replace(/\s+/g, ' ') || t('(no text)')))
       const to = outs.get(s.id)
-      b.append(el('small', '', t(kindOf(s.kind).name) + (to ? ` · ${t('connects to {list}', { list: to.join(', ') })}` : '')))
+      const from = fromPhrase(page, s)
+      b.append(el('small', '', t(kindOf(s.kind).name) + (to ? ` · ${t('connects to {list}', { list: to.join(', ') })}` : '') + (from ? ` · ${from}` : '')))
       b.addEventListener('click', () => { store.select([s.id]); canvas.reveal(s.id) })
       list.append(b)
     }

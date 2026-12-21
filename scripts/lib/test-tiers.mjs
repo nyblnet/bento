@@ -61,6 +61,8 @@ export const ENTRIES = [
   { rig: 'test-check.mjs', tier: 'full', why: 'the planner, tiers, cache, sweep gate, release scope, prerequisites and step time limits, against scratch repositories: 29 to 44 s in the quick check (git in throwaway repos, a YAML parse per plan, real-time limit rows); it is release machinery, so every release check runs it' },
   { rig: 'test-well-known.ts', tier: 'full', why: 'the passkey association files: 5.8 s here (each check runs the script on a throwaway copy)' },
 
+  { rig: 'test-draw-keylink.ts', tier: 'fast', why: 'pure functions of a page (the keyboard connect order, its arrows, the words said), a seeded 300-page fuzz: well under a second' },
+
   // ---- the headless loads: one browser boot per app, when its shell is built
   { rig: 'test-slides-save-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for slides: boots the built shell and saves (4 s)' },
   { rig: 'test-spaces-save-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for spaces: boots and saves (4 s)' },

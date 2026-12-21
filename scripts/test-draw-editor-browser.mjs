@@ -68,8 +68,19 @@
 //      their dots. A newer build's drawing cannot get in by Replace from JSON,
 //      bento.loadDoc or a kept copy, and opens read-only.
 //
+//  AL. CONNECTING BY KEYBOARD, AND HEARING THE STRUCTURE. With no mouse at
+//      all: Tab selects a shape, Shift+C starts a connect cursor (candidates
+//      outlined, a chip naming the one it is on, beside it on screen), arrows
+//      move it by direction, Enter makes a glued elbow connector in one undo
+//      step and selects where it went, so A→B→C is built by keys; Shift+Enter
+//      connects the other way; Escape cancels cleanly and Delete in the mode
+//      deletes nothing; Ctrl+Z ends the mode and undoes. Each action says one
+//      exact sentence in the live region; `I` says a shape's ins and outs and
+//      a connector's ends and label; the outline says "connected from".
+//
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
-// those sections, by hand. Both say what they did not run.
+// those sections, by hand (two-letter sections after a comma: DRAW_SECTIONS=,AL).
+// Both say what they did not run.
 //
 // Mutations, each run and judged by exit code:
 //   A. make Canvas.endAt return the free point where it now returns
@@ -123,6 +134,13 @@
 //   P. in canvas.ts: do not wake the lines near a moved shape, pass router 1,
 //      or leave the dots upright; in store.ts: skip frozenBy in replaceDoc or
 //      in the constructor; in autosave.ts: ignore its answer -> P goes red.
+//  AL. in canvas.ts: drop the Shift+C line from onKey; push the connector
+//      in two store.change calls (two undo steps); leave out `this.hush`
+//      (the selection's words replace "Connected A to B"); let a key the
+//      mode does not know fall through (Delete removes the source); select
+//      the new connector instead of where it went; in keylink.ts: sort
+//      stepTarget by distance alone, ignoring direction; drop fromPhrase from
+//      the outline in main.ts -> AL goes red.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -202,7 +220,13 @@ const blockOf = (html) => /<script type="application\/bento\+json" id="bento-doc
 /** Start a section; false when this engine does not run it, which is said. */
 const near = (a, b, by = 1.5) => Math.abs(a - b) <= by
 const section = (name) => {
-  const runs = (ONLY ? ONLY.includes(name[0]) : true) && (!WEBKIT || 'JNOP'.includes(name[0]))
+  // DRAW_SECTIONS=JL runs J and L; after a comma, whole names: JL,AD,Xb runs
+  // J, L, AD and Xb (a name is also matched whole anywhere in the list)
+  // (DRAW_SECTIONS=AC runs A, C and AC)
+  const id = name.slice(0, name.indexOf('.'))
+  const names = ONLY.split(',').map((x) => x.trim())
+  const picked = !ONLY || names.includes(id) || (id.length === 1 && names[0].includes(id))
+  const runs = picked && (!WEBKIT || (id.length === 1 && 'JNOP'.includes(id)))
   console.log(`\n${name}${runs ? '' : `  NOT RUN (${WEBKIT ? 'webkit runs only J, N, O and P' : `DRAW_SECTIONS=${ONLY}`})`}`)
   return runs
 }
@@ -1789,6 +1813,162 @@ try {
       `a kept copy of ours is offered and restores; a newer build's is not offered, and not thrown away by opening the file (${JSON.stringify([wrote, ours, changed, theirs])})`)
     ok([...requests, ...o.requests, ...l.requests, ...k.requests].length === 0 && [...errors, ...o.errors, ...l.errors, ...k.errors].length === 0, `no request and no page error (${JSON.stringify([errors, o.errors, l.errors, k.errors])})`)
     await k.ctx.close()
+    await ctx.close()
+  }
+  // ────────────────────────────────────────── AL. connecting by keyboard
+  if (section('AL. connecting by keyboard')) {
+    const { ctx, p, errors, requests } = await fresh()
+    // A, B, C in a row; D under B; a free text (never a target); a frame round
+    // them all (offered last). Nothing joined yet.
+    await p.evaluate(() => {
+      const doc = JSON.parse(JSON.stringify(window.bento.doc))
+      doc.pages = [doc.pages[0]]
+      doc.pages[0].shapes = [
+        { id: 'f', kind: 'frame', x: 40, y: 40, w: 760, h: 520, text: 'Flow' },
+        { id: 'a', kind: 'process', x: 80, y: 120, w: 140, h: 64, text: 'Alpha' },
+        { id: 'b', kind: 'process', x: 360, y: 120, w: 140, h: 64, text: 'Beta' },
+        { id: 'c', kind: 'process', x: 640, y: 120, w: 140, h: 64, text: 'Gamma' },
+        { id: 'd', kind: 'decision', x: 360, y: 420, w: 140, h: 96, text: 'Delta?' },
+        { id: 't', kind: 'text', x: 600, y: 300, w: 160, h: 40, text: 'A note' },
+      ]
+      window.bento.loadDoc(JSON.stringify(doc))
+    })
+    await frames(p)
+    await p.evaluate(() => { window.bento.canvas.setCamera({ x: 0, y: 0, z: 1 }); window.bento.canvas.root.focus() })
+    await frames(p)
+    const state = () => p.evaluate(() => {
+      const edges = window.bento.store.page.shapes.filter((x) => x.kind === 'edge')
+      const chip = document.querySelector('.d-link-chip')
+      const to = document.querySelector('.d-overlay .d-link-to')
+      const r = (n) => { if (!n) return null; const b = n.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height } }
+      return {
+        sel: [...window.bento.store.selection], depth: window.bento.store.undoDepth,
+        live: document.querySelector('.d-sr[aria-live]').textContent,
+        edges: JSON.parse(JSON.stringify(edges)), ids: window.bento.store.page.shapes.map((x) => x.id),
+        cands: document.querySelectorAll('.d-overlay .d-cand').length, ghost: document.querySelectorAll('.d-overlay .d-ghost').length,
+        to: r(to), chip: chip ? { text: chip.textContent, box: r(chip), hidden: chip.getAttribute('aria-hidden') } : null,
+        handles: document.querySelectorAll('.d-overlay .d-h').length,
+        focus: document.activeElement === window.bento.canvas.root,
+      }
+    })
+    const key = async (k) => { await p.keyboard.press(k); await frames(p) }
+    const HELP = 'Tab or the arrow keys choose a shape, Enter connects, Escape cancels.'
+
+    await key('Tab') // reading order: the frame first, then Alpha
+    await key('Tab')
+    let s = await state()
+    ok(isDeepStrictEqual(s.sel, ['a']), `Tab, Tab selects Alpha (${JSON.stringify(s.sel)})`)
+    const depth0 = s.depth
+    await key('Shift+C')
+    s = await state()
+    ok(s.live === `Connecting from Alpha. ${HELP} Connect to Beta, Process`, `Shift+C says where it starts, how to go on, and the nearest shape (${JSON.stringify(s.live)})`)
+    const beta = await rectOf(p, 'b')
+    ok(!!s.to && !!beta && near(s.to.x + 4, beta.x, 2) && near(s.to.y + 4, beta.y, 2) && near(s.to.w - 8, beta.w, 2),
+      `the cursor is drawn round Beta on screen (${JSON.stringify(s.to)} vs ${JSON.stringify(beta)})`)
+    ok(s.cands === 3 && s.ghost === 1 && s.handles === 0, `the other candidates are outlined (Gamma, Delta?, the frame: ${s.cands}), the line it would draw is shown (${s.ghost}), and no resize handle is offered meanwhile (${s.handles})`)
+    ok(!!s.chip && s.chip.text.startsWith('Beta') && s.chip.hidden === 'true' && near(s.chip.box.x, beta.x - 4, 3) && s.chip.box.y + s.chip.box.h <= beta.y,
+      `a chip names it just above it, hidden from the screen reader that already heard it (${JSON.stringify(s.chip)})`)
+    ok(s.edges.length === 0 && s.depth === depth0, `starting changed nothing (${s.edges.length} edges, depth ${s.depth})`)
+
+    await key('ArrowRight')
+    s = await state()
+    ok(s.live === 'Connect to Gamma, Process', `ArrowRight moves the cursor on to Gamma (${JSON.stringify(s.live)})`)
+    await key('ArrowRight')
+    s = await state()
+    ok(s.live === 'No shape that way', `past the last, it says so and stays (${JSON.stringify(s.live)})`)
+    await key('ArrowLeft')
+    s = await state()
+    ok(s.live === 'Connect to Beta, Process', `ArrowLeft goes back to Beta, the shape level with it, not Delta? below (${JSON.stringify(s.live)})`)
+    await key('Delete')
+    s = await state()
+    ok(s.ids.includes('a') && s.live === HELP, `Delete in the mode deletes nothing and says which keys work (${JSON.stringify(s.live)})`)
+    await key('Enter')
+    s = await state()
+    const ab = s.edges[0]
+    ok(s.edges.length === 1 && ab.from.el === 'a' && ab.to.el === 'b' && ab.route === undefined && Number.isFinite(ab.from.x) && Number.isFinite(ab.to.y),
+      `Enter makes one connector glued Alpha → Beta, elbow by default (${JSON.stringify(ab)})`)
+    ok(s.depth === depth0 + 1, `it is one undo step (depth ${depth0} → ${s.depth})`)
+    ok(s.live === 'Connected Alpha to Beta' && isDeepStrictEqual(s.sel, ['b']) && s.cands === 0 && !s.chip,
+      `it says "Connected Alpha to Beta" once, selects Beta to carry on from, and the cursor is gone (${JSON.stringify([s.live, s.sel, s.cands, s.chip])})`)
+
+    await key('Shift+C')
+    s = await state()
+    ok(s.live.endsWith('Connect to Gamma, Process'), `from Beta the first offer is Gamma, not Alpha (already joined) (${JSON.stringify(s.live)})`)
+    await key('Tab')
+    s = await state()
+    ok(s.live === 'Connect to Delta?, Decision', `Tab goes on to the next nearest, Delta? (${JSON.stringify(s.live)})`)
+    await key('Shift+Tab')
+    await key('Enter')
+    s = await state()
+    const bc = s.edges.find((e) => e.from.el === 'b')
+    ok(s.edges.length === 2 && bc?.to.el === 'c' && s.depth === depth0 + 2 && s.live === 'Connected Beta to Gamma',
+      `Shift+Tab back to Gamma and Enter: Beta → Gamma, one more step (${JSON.stringify([bc, s.depth, s.live])})`)
+
+    await key('I')
+    s = await state()
+    ok(s.live === 'Gamma: 1 in, from Beta', `I on Gamma says its one connection (${JSON.stringify(s.live)})`)
+    await key('Shift+C')
+    s = await state()
+    ok(s.live.endsWith('Connect to Delta?, Decision'), `from Gamma the first offer is Delta?, the nearest not yet joined (${JSON.stringify(s.live)})`)
+    await key('ArrowUp')
+    s = await state()
+    ok(s.live === 'Connect to Beta, Process, already connected', `ArrowUp from the cursor finds Beta above it, and says it is already joined (${JSON.stringify(s.live)})`)
+    await key('ArrowDown')
+    await key('Shift+Enter')
+    s = await state()
+    const dc = s.edges.find((e) => e.from.el === 'd')
+    ok(s.edges.length === 3 && dc?.to.el === 'c' && s.live === 'Connected Delta? to Gamma' && isDeepStrictEqual(s.sel, ['d']),
+      `Shift+Enter connects the other way, Delta? → Gamma (${JSON.stringify([dc, s.live, s.sel])})`)
+
+    // Escape: nothing made, nothing moved, the selection kept
+    const before = s
+    await key('Shift+C')
+    await key('Escape')
+    s = await state()
+    ok(s.live === 'Connecting cancelled' && s.edges.length === 3 && s.depth === before.depth && isDeepStrictEqual(s.sel, ['d']) && !s.chip && s.cands === 0 && !s.to && s.focus,
+      `Escape cancels cleanly: said once, no connector, same selection, no cursor, focus kept (${JSON.stringify([s.live, s.edges.length, s.sel, s.chip])})`)
+
+    // Ctrl/Cmd+Z ends the mode and undoes the last connector
+    await key('Shift+C')
+    await key('ControlOrMeta+z')
+    s = await state()
+    ok(s.edges.length === 2 && !s.to && !s.chip, `Ctrl+Z ends the mode and takes back one connector (${s.edges.length} edges)`)
+    await key('ControlOrMeta+Shift+z')
+    s = await state()
+    ok(s.edges.length === 3, `and redo puts it back (${s.edges.length})`)
+
+    // a connector: what E selects, I says
+    await p.evaluate(() => window.bento.select(['b']))
+    await frames(p)
+    await key('e')
+    s = await state()
+    const said = s.live
+    await p.evaluate((id) => window.bento.store.change(() => { window.bento.store.page.shapes.find((x) => x.id === id).text = 'next' }), s.sel[0])
+    await key('i')
+    s = await state()
+    const one = s.edges.find((e) => e.id === s.sel[0])
+    ok(/^Connector from (Alpha|Beta) to (Beta|Gamma)$/.test(said) && s.live === `${said}, label: next`,
+      `E selects a connector and says its ends; I says them with its label (${JSON.stringify([said, s.live, one?.from.el, one?.to.el])})`)
+    await p.evaluate(() => window.bento.select(['b']))
+    await frames(p)
+    await key('i')
+    s = await state()
+    ok(s.live === 'Beta: 1 in, from Alpha' + (said.startsWith('Connector from Alpha') ? ' (next)' : '') + '; 1 out, to Gamma' + (said.startsWith('Connector from Beta') ? ' (next)' : ''),
+      `I on Beta says one in and one out, with the label (${JSON.stringify(s.live)})`)
+    await p.evaluate(() => window.bento.select(['t']))
+    await frames(p)
+    await key('Shift+C')
+    s = await state()
+    ok(s.live === 'Select one shape to connect from' && !s.to, `free text cannot start a connector, and says so (${JSON.stringify(s.live)})`)
+
+    // the outline, opened by keyboard, says both ways
+    await p.locator('button[aria-label^="Outline"]').focus()
+    await p.keyboard.press('Enter')
+    await p.waitForFunction(() => document.querySelectorAll('.d-outline .d-row').length > 0, null, { timeout: 3000 }).catch(() => {})
+    const rows = await p.evaluate(() => [...document.querySelectorAll('.d-outline .d-row')].map((r) => r.textContent))
+    const gamma = rows.find((r) => r.startsWith('Gamma')) ?? ''
+    ok(/connected from Beta.*Delta\?/.test(gamma) || /connected from Delta\?.*Beta/.test(gamma), `the outline row for Gamma says what it is connected from (${JSON.stringify(gamma)})`)
+    ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
     await ctx.close()
   }
 } finally {

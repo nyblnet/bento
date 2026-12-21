@@ -95,6 +95,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-draw-preview.ts
 
+    - name: Draw keyboard connecting rig
+      # Connecting without a pointer (Shift+C) and hearing the structure (I,
+      # the outline). The order the connect cursor offers shapes and where an
+      # arrow takes it are a pure function of the page: if this goes red, a
+      # screen-reader user is offered the wrong shape first, an arrow jumps
+      # the wrong way, or two readers walk one drawing differently.
+      shell: bento-step {0}
+      run: node scripts/test-draw-keylink.ts
+
     - name: Draw i18n rig
       # One catalogue per locale in the generator's LOCALES: every t() and
       # msg() string in draw/src is in every one of them, every {placeholder}
