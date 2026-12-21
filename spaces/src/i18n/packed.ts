@@ -97,6 +97,7 @@ export const PACKED: Record<string, ReadonlyArray<string | 0>> = {
   "Archive": ["アーカイブ","归档","封存","Archivar","Archiver","Archivieren","Archivia","Arquivar"],
   "Archived": ["アーカイブ済み","已归档","已封存","Archivada","Archivée","Archiviert","Archiviata","Arquivada"],
   "Archived ({n})": ["アーカイブ済み（{n}）","已归档 ({n})","已封存 ({n})","Archivadas ({n})","Archivées ({n})","Archiviert ({n})","Archiviate ({n})","Arquivadas ({n})"],
+  "Arranging {n} pages…": ["{n} ページを配置しています…","正在排布 {n} 个页面…","正在排列 {n} 個頁面…","Colocando {n} páginas…","Disposition de {n} pages…","Ordne {n} Seiten an…","Disposizione di {n} pagine…","Organizando {n} páginas…"],
   "As written": ["入力どおり","按原样","按原樣","Tal como se escribió","Tel qu’écrit","Wie geschrieben","Come scritto","Como escrito"],
   "Ascending": ["昇順","升序","遞增","Ascendente","Croissant","Aufsteigend","Crescente","Crescente"],
   "Asterism": ["アステリズム","星号分隔","星號分隔","Asterismo","Astérisme","Asterismus","Asterismo","Asterismo"],
