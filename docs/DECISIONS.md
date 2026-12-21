@@ -18815,3 +18815,62 @@ Guarded by the POLLS rows of `scripts/test-talk-model.ts`, the votes rows of
 `scripts/test-talk-sync.ts` (with a not-a-map mutant and an older-shape copy),
 the poll rows of `scripts/test-talk-export.ts`, and section 18 of
 `scripts/test-talk-browser.mjs`.
+## 2026-12-21 — bento/talk: disappearing messages are deleted in the file (provisional, recommended; unreleased)
+
+- **Format (additive).** A channel gets optional `ttl` (ms) and `ttlSet`
+  (`{ ttl, by, at }`: the value the last change set, 0 for off; who, an
+  author id and a claim; when, their clock). The control writes off, 1, 7, 30
+  or 90 days; a reader obeys any finite value of at least a minute (a newer
+  build's choices) and reads a smaller or broken one as off, so a damaged
+  field cannot empty a channel. Off removes `ttl` and keeps `ttlSet`. They
+  are channel (parent-node) properties: the engine merges each as its own
+  register, already for every build, so no `DOC_MAPS` change.
+- **Who and when are ONE value.** The first shape had `ttlBy` and `ttlAt` as
+  fields of their own. Each is its own register, and the differ sends only
+  the fields that changed, so two people changing the setting at once could
+  leave the value from one and the name from the other ("Ben turned off…"
+  when Ana did; `scripts/test-talk-sync.ts` keeps that shape as a mutant).
+  `ttlSet` merges whole. It still races `ttl` itself, so the line names
+  someone only while `ttlSet.ttl` is the value in force (`ttlChange`), and
+  otherwise names nobody; the badge always shows the rule in force.
+- **Semantics: a retention rule over the document.** A message whose time plus
+  its channel's ttl is not in the future is deleted (`model.ts expire`), with
+  its reaction keys, its pin and the bytes of files no other message carries
+  (`dropUnusedAssets`). Not a view filter: the delete is an ordinary change.
+  It applies to what is already there: turning it on or shortening it deletes
+  older messages at once for everyone, and the dialog says how many first.
+  Signal's "only messages sent after the change" would need a per-message
+  ttl and would leave the file holding text its channel says has gone.
+- **When it runs.** On load, before the first paint; before every write, as
+  part of `disarm()` in main.ts, which already precedes ⌘S, the quiet save,
+  every copy kind, the update download, `serialize()` and `serializeAuto()`;
+  in `read()`, *Copy talk JSON* and the Markdown export; on the next task after
+  every change, local or remote; on a whole document swapped in (Replace from
+  JSON, `loadDoc`, a recovered snapshot) before the swap paints it; and once a
+  minute.
+- **The clock.** A message's time is its `at`, the sender's claim, never
+  `edited`: an edit restarting the clock would let anyone keep a message by
+  editing it, and the ttl is about when it was said. A message dated more than
+  `FUTURE_SLACK` (10 minutes) ahead of the reader runs from the reader's first
+  sight of it, kept in this browser by docId and never in the file, so a wrong
+  or hostile clock cannot keep it alive here (another reader keeps their own
+  first sight). Limits: a sender whose clock is behind sees its messages go
+  early; a reader whose clock is far ahead deletes early, for everyone. Each
+  copy's clock is trusted to be roughly right. A message whose `at` is not a
+  number (which only a peer's op can carry: `parseDoc` already reads it as 0)
+  is due at once, never kept forever.
+- **Sync and merge.** The engine's delete is a tombstone that beats a
+  concurrent edit, and a restored fork's snapshot does not revive it (rows in
+  `scripts/test-talk-sync.ts`, including a saved file merged by snapshot). What
+  the merge can still bring is a message posted offline with an old time and
+  never seen here, or a reaction made to a message while it expired elsewhere
+  (its own map key). So the rule re-runs after every remote merge, and that
+  run also drops reaction keys whose message the engine knows is deleted
+  (`danglingReacts`, the `messageGone` test pins use). The rig's mutant shows
+  the reaction surviving without the re-run.
+- **Copies that cannot write** (a reading copy, a view-only copy) apply the
+  rule in memory only: they show nothing expired and save nothing expired, and
+  send nothing. A newer build's file (frozen) is not touched.
+- **Known limit: an older build does not enforce it.** It keeps the fields
+  (additivity) and deletes nothing until a newer build opens the file or
+  merges with it. Documented in `talk/README.md`.

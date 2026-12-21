@@ -35,6 +35,18 @@
 // before votes writes a literal "votes.<key>" that parseDoc folds back. The
 // mutant (votes classed content, not a map) loses one of two concurrent
 // votes, so the rows measure the binding.
+//
+// DISAPPEARING MESSAGES. A channel's `ttl` reaches the other copy; an expired
+// message is a delete like any other, so it wins over a concurrent edit; a
+// copy that was offline and still holds an expired message, merged back,
+// leaves it gone on both; a message posted offline with an old time, merged
+// in, is expired by the copy that receives it; a reaction made to a message
+// while it expired elsewhere is dropped by the rule re-run after the merge.
+// Mutant IN the rig: the same merge with the sweep NOT re-run after it keeps
+// that reaction (and the late message) — so the rows measure the re-run.
+// Two people changing the setting at once leave both copies agreeing, and the
+// change told (`ttlSet`) names the person whose value is in force or nobody;
+// a second mutant, who and when as separate fields, names the wrong person.
 
 import { messageGone, SyncState, TALK_SHAPE, SyncEngine, shape } from '../talk/src/sync/crdt.ts'
 import type { Op } from '../talk/src/sync/crdt.ts'
@@ -44,6 +56,7 @@ import {
   renameChannel, GENERAL, bytesToAsset, assetBytes, filesOf, type TalkDoc, type NewFile,
   togglePin, pinsOf, isPinned, dropDanglingPins, parseDoc,
   createPoll, vote, tally, pollOf,
+  setTtl, ttlChange, ttlOf, expire, danglingReacts, DAY,
 } from '../talk/src/model.ts'
 import { TALK_FIELDS } from '../talk/src/docclass.ts'
 
@@ -562,6 +575,178 @@ ok(TALK_SHAPE.maps.has('votes'), 'poll votes are a per-key map')
   ok(!quiet.some((o) => o.op === 'set' && String((o as { k?: string }).k).startsWith('votes')), 'and never sends the key back')
   const reopened = parseDoc(JSON.stringify(old.doc))
   ok(reopened.ok && !Object.hasOwn(reopened.doc, literal) && counts(reopened.doc, id) === `-|${ANA.by}`, 'opening its saved file with this build folds the vote back into the map: it counts again')
+}
+
+// ---- disappearing messages ------------------------------------------------------
+{
+  const NOW = 1000 + 10 * DAY
+  /** what main.ts runs on every copy: the rule, then reactions left to a message the engine knows is deleted */
+  const sweep = (r: Replica, now = NOW): Op[] => local(r, (d) => {
+    expire(d, now)
+    for (const k of danglingReacts(d, (id) => messageGone(r.engine, id))) delete d.reacts![k]
+  })
+  const ttlSeed = (): TalkDoc => {
+    const d = seed() // 'first', at 1000
+    post(d, GENERAL, ANA, 'recent', undefined, NOW - 1000)
+    return d
+  }
+  const has = (d: TalkDoc, text: string): boolean => texts(d).includes(text)
+
+  // the setting reaches the other copy
+  {
+    const [a, b] = pair(ttlSeed())
+    const oa = local(a, (d) => { setTtl(d, GENERAL, 7 * DAY, ANA.by, NOW) })
+    deliver(b, oa)
+    const cb = b.doc.channels[0]
+    ok(cb.ttl === 7 * DAY && JSON.stringify(ttlChange(cb)) === JSON.stringify({ ttl: 7 * DAY, by: ANA.by, at: NOW }) && view(a.doc) === view(b.doc),
+      'a channel\'s ttl, who set it and when reach the other copy')
+  }
+
+  // two people change it at once: Ana turns it off, Ben sets 30 days. Each
+  // actor order and each head start, so every way the registers can resolve
+  // is met. Whatever wins, both copies agree, and the change told names the
+  // person whose value is in force, or nobody.
+  {
+    let told = 0
+    for (const [an, bn] of [['ana', 'zed'], ['zed', 'ana']]) {
+      for (const lead of [0, 1, 2]) {
+        const s = ttlSeed()
+        setTtl(s, GENERAL, 7 * DAY, ANA.by, 1)
+        const mk = (name: string): Replica => { const doc = clone(s); const engine = new SyncState(name); engine.adopt(doc as never); return { name, doc, engine } }
+        const a = mk(an), b = mk(bn), c = mk('cat')
+        // a head start on Ana's clock: a third copy's changes, which Ben has not seen yet
+        for (let i = 0; i < lead; i++) deliver(a, local(c, (d) => { d.channels[0].topic = `t${i}` }))
+        const oa = local(a, (d) => { setTtl(d, GENERAL, 0, ANA.by, NOW + 1) })
+        const ob = local(b, (d) => { setTtl(d, GENERAL, 30 * DAY, BEN.by, NOW) })
+        deliver(a, ob); deliver(b, oa)
+        const ca = a.doc.channels[0], cb = b.doc.channels[0]
+        const ch = ttlChange(ca)
+        const right = !ch || (ch.ttl === 0 ? ch.by === ANA.by : ch.by === BEN.by)
+        if (ch) told++
+        ok(ttlOf(ca) === ttlOf(cb) && JSON.stringify(ttlChange(ca)) === JSON.stringify(ttlChange(cb)) && right,
+          `a race between turning it off and setting 30 days (${an}/${bn}, head start ${lead}): the copies agree, and no one is named for the other's change (${ttlOf(ca) ? '30 days' : 'off'}, told: ${ch ? ch.by : 'nobody'})`)
+      }
+    }
+    ok(told > 0, `and the change is still told whenever the record matches (${told} of 6)`)
+
+    // Mutant IN the rig: the first shape of this feature, who and when as two
+    // more fields of their own (\`ttlBy\`, \`ttlAt\`), each its own register.
+    // Ana turning it off does not rewrite \`ttlBy\` (still hers), so her change
+    // is one op shorter than Ben's, and the registers split: Ben is named for
+    // turning it off. So the rows above would see that shape.
+    let wrong = 0
+    for (const [an, bn] of [['ana', 'zed'], ['zed', 'ana']]) {
+      const old = (d: TalkDoc, ttl: number, by: string, at: number): void => {
+        const c = d.channels[0] as Record<string, unknown>
+        if (ttl) c.ttl = ttl
+        else delete c.ttl
+        c.ttlBy = by; c.ttlAt = at
+      }
+      const s = ttlSeed()
+      old(s, 7 * DAY, ANA.by, 1)
+      const mk = (name: string): Replica => { const doc = clone(s); const engine = new SyncState(name); engine.adopt(doc as never); return { name, doc, engine } }
+      const a = mk(an), b = mk(bn)
+      const oa = local(a, (d) => { old(d, 0, ANA.by, NOW + 1) })
+      const ob = local(b, (d) => { old(d, 30 * DAY, BEN.by, NOW) })
+      deliver(a, ob); deliver(b, oa)
+      const c = a.doc.channels[0]
+      if ((c.ttl === undefined) !== (c.ttlBy === ANA.by)) wrong++
+    }
+    ok(wrong > 0, `mutant (who and when as separate fields): a race names the wrong person (${wrong} of 2) — so the rows above measure the single record`)
+  }
+
+  // an offline copy that still holds an expired message, merged back
+  {
+    const s = ttlSeed()
+    setTtl(s, GENERAL, 7 * DAY, ANA.by, 1)
+    const [a, b] = pair(s)
+    const ea = sweep(a)                                                   // Ana's copy expires 'first'
+    const ob = local(b, (d) => { post(d, GENERAL, BEN, 'written offline', undefined, NOW) }) // Ben, offline, never swept
+    ok(!has(a.doc, 'first') && has(b.doc, 'first'), 'one copy has expired a message the offline one still holds')
+    deliver(a, ob); deliver(b, ea)
+    ok(!has(a.doc, 'first') && !has(b.doc, 'first'), 'merged back both ways, it is gone on both')
+    ok(has(a.doc, 'written offline') && has(b.doc, 'written offline') && view(a.doc) === view(b.doc), 'what the offline copy wrote is kept, and the copies agree')
+  }
+
+  // the offline copy EDITED the message as it expired elsewhere
+  {
+    const s = ttlSeed()
+    setTtl(s, GENERAL, 7 * DAY, ANA.by, 1)
+    const [a, b] = pair(s)
+    const id = a.doc.channels[0].messages[0].id
+    const ea = sweep(a)
+    const ob = local(b, (d) => { editMessage(d, id, 'first, edited while it expired', NOW) })
+    deliver(a, ob); deliver(b, ea)
+    ok(!JSON.stringify(a.doc).includes('edited while it expired') && view(a.doc) === view(b.doc), 'an edit racing its expiry does not bring it back')
+  }
+
+  // a SAVED FILE that still holds it, reopened and merged as the session's
+  // snapshot exchange does — its snapshot goes out at hello, before its sweep
+  {
+    const s = ttlSeed()
+    setTtl(s, GENERAL, 7 * DAY, ANA.by, 1)
+    const [a, b] = pair(s)
+    const saved = { doc: clone(b.doc), state: clone(b.engine.toJSON()) }
+    const ea = sweep(a)
+    const fork: Replica = { name: 'ben2', doc: saved.doc, engine: SyncState.fromJSON('ben2', saved.state) }
+    fork.engine.adopt(fork.doc as never)
+    const snap = { doc: clone(fork.doc), state: clone(fork.engine.toJSON()) }
+    a.engine.mergeSnapshot(a.doc as never, snap.doc as never, snap.state)
+    const afterSnap = has(a.doc, 'first')
+    const fa = sweep(a)                 // the rule, re-run after the merge
+    const ef = sweep(fork)              // and the reopened file's own, on load
+    deliver(fork, ea); deliver(fork, fa); deliver(a, ef)
+    ok(!has(a.doc, 'first') && !has(fork.doc, 'first') && view(a.doc) === view(fork.doc),
+      `a saved file that still held it, reopened and merged back, leaves it gone on both (after the snapshot alone: ${afterSnap ? 'back, until the rule re-ran' : 'already gone'})`)
+  }
+
+  // a message posted OFFLINE with an old time, which the other copy never saw
+  {
+    const s = ttlSeed()
+    setTtl(s, GENERAL, DAY, ANA.by, 1)
+    const [a, b] = pair(s)
+    const e0 = sweep(a); const eb = sweep(b) // both copies are clean
+    deliver(a, eb); deliver(b, e0)
+    const ob = local(b, (d) => { post(d, GENERAL, BEN, 'old news', undefined, NOW - 2 * DAY) })
+    deliver(a, ob)
+    ok(has(a.doc, 'old news'), 'a message that was already older than the ttl arrives (the merge itself keeps what it is sent)')
+    const ea = sweep(a) // the rule, re-run after the merge
+    deliver(b, ea)
+    ok(!has(a.doc, 'old news') && !has(b.doc, 'old news') && view(a.doc) === view(b.doc), 're-run after the merge, the rule removes it, on both copies')
+  }
+
+  // a reaction made to a message while it expired elsewhere
+  const raced = (rerun: boolean): { a: TalkDoc; b: TalkDoc } => {
+    const s = ttlSeed()
+    setTtl(s, GENERAL, 7 * DAY, ANA.by, 1)
+    const [a, b] = pair(s)
+    const id = a.doc.channels[0].messages[0].id
+    const ea = sweep(a)
+    const rb = local(b, (d) => { toggleReact(d, id, '👍', BEN.by, NOW) })
+    deliver(a, rb); deliver(b, ea)
+    if (rerun) { const fa = sweep(a); deliver(b, fa); const fb = sweep(b); deliver(a, fb) }
+    return { a: a.doc, b: b.doc }
+  }
+  {
+    const { a, b } = raced(true)
+    ok(!has(a, 'first') && !has(b, 'first'), 'a reaction made while its message expired does not bring the message back')
+    ok(!Object.keys(a.reacts ?? {}).length && !Object.keys(b.reacts ?? {}).length && view(a) === view(b),
+      'and the reaction itself is dropped on both copies once the rule runs after the merge')
+    const m = raced(false)
+    ok(Object.keys(m.a.reacts ?? {}).length === 1, 'mutant (no re-run after the merge): the reaction is left behind — so the row above measures the re-run')
+  }
+
+  // an older build: no ttl knowledge, keeps the field, expires nothing
+  {
+    const s = ttlSeed()
+    const [a, old] = pair(s)
+    const oa = local(a, (d) => { setTtl(d, GENERAL, DAY, ANA.by, NOW) })
+    deliver(old, oa)
+    ok(old.doc.channels[0].ttl === DAY && has(old.doc, 'first'),
+      'a copy that never runs the rule keeps the field and the message (an older build: the documented limit)')
+    const back = parseDoc(JSON.stringify(old.doc))
+    ok(back.ok && back.doc.channels[0].ttl === DAY, 'and its saved file still says the channel\'s messages disappear')
+  }
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

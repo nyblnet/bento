@@ -88,3 +88,9 @@ below once a change is user-visible in a shipped file.
   Create poll button in the composer post a poll card with live counts; two
   people voting at the same moment both count. Format: an optional `poll`
   field on a message and a doc-level `votes` map (additive).
+- **Disappearing messages per channel.** A channel can delete its messages
+  after 1, 7, 30 or 90 days (the channel's topic dialog, or the timer badge in
+  its header). The rule is applied to the document itself — on opening, before
+  every save, copy and export, after every merge and once a minute — so no
+  saved file or copy holds an expired message. Additive channel fields `ttl`
+  and `ttlSet` (who set it, to what, and when).

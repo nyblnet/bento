@@ -44,6 +44,7 @@ import { installPalette } from './palette.ts'
 import { me, authorId } from './viewer.ts'
 import { Saved } from './saved.ts'
 import { createPoll, vote } from './model.ts'
+import { startDisappearing } from './disappear.ts'
 
 // Tell the kernel who this app is — before any kernel module is used.
 configureApp({
@@ -196,7 +197,10 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
   // "Start live session" is what arms it — after which every copy joins on
   // open, because then the file really did arrive shared.
   let armed = !!doc.collab && doc.collab.on !== false
-  const disarm = (): void => { if (!armed && store.doc.collab) store.doc.collab.on = false }
+  // disarm() runs before EVERY write of this talk, so it is also where expired
+  // messages leave the document first (disappear.ts; set once the store is up)
+  let sweep = (): void => {}
+  const disarm = (): void => { sweep(); if (!armed && store.doc.collab) store.doc.collab.on = false }
 
   const tryJoin = (): void => {
     if (!session || offlineEnabled()) return
@@ -231,6 +235,10 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     ? new TabFiles(() => store.doc, () => { store.setDirty(true); store.emit('remote') })
     : null
   if (session) store.tidy = (d) => { dropDanglingPins(d, (id) => messageGone(session.state, id)) }
+  // Disappearing messages: swept now, before anything is drawn, then on every
+  // change, every minute and before every write.
+  const disappearing = startDisappearing(store, { frozen: !!frozen, gone: session ? (id) => messageGone(session.state, id) : undefined })
+  sweep = () => { disappearing.sweep() }
   let planned = 0
   const reconcile = (local: boolean): void => {
     const plan = keeper.look(store.doc, local)
@@ -385,6 +393,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     typing: (channelId) => session?.setEditing(channelId),
     nameChanged: () => store.emit('view'), // a presence event: peers see the new name
     copyJson: () => {
+      sweep()
       const json = JSON.stringify(forClipboard(store.doc), null, 2)
       navigator.clipboard?.writeText(json).then(
         () => view.status(t('Talk JSON copied')),
@@ -393,6 +402,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     },
     replaceFromJson: () => replaceFromJson(),
     exportMarkdown: (scope) => {
+      sweep()
       // The file name follows the talk's (neutral while a password is set, so
       // a channel's name is not added to it then).
       const ch = scope === 'channel' ? channelOf(store.doc, store.channelId) : undefined
@@ -721,7 +731,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     format: FORMAT,
     version: APP_VERSION,
     get doc() { return store.doc },
-    read: () => forClipboard(store.doc),
+    read: () => { sweep(); return forClipboard(store.doc) },
     // The bytes a save would write: dormant unless this talk has been live.
     // `serialize()` is the PLAIN path (kernel serializeFile), so on a
     // password-protected talk it throws rather than hand a script the
@@ -752,7 +762,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     thread: (id: string): string[] => threadOf(store.doc, id).map((m) => m.id),
     /** the talk as Markdown, the string the menu's export downloads: UTC,
      *  English structure words, the same for everyone (export.ts) */
-    markdown: (opts?: ExportOpts): string => toMarkdown(store.doc, opts),
+    markdown: (opts?: ExportOpts): string => { sweep(); return toMarkdown(store.doc, opts) },
     open: (channelId: string) => store.openChannel(channelId),
     get channel() { return store.channelId },
     peers,

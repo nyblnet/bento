@@ -36,6 +36,7 @@ import type { Store } from './store.ts'
 import type { ViewActions } from './commands.ts'
 import { Attention, wireJumps } from './attentionui.ts'
 import { MessageUndo } from './undotoast.ts'
+import { openTtl, paintTtlBadge, placeTtlLine } from './disappear.ts'
 import {
   me, authorId, authorName, setAuthorName, markRead, unreadCount, mentionCount, lastRead, rememberChannel,
   rememberedChannel, draft, setDraft, isMuted, setMuted, markAllRead,
@@ -118,6 +119,7 @@ const BAR = `
       <header class="tk-chan-head">
         <h1 class="tk-chan-name" id="tkChName"></h1>
         <button class="tk-topic" id="tkTopic" type="button"></button>
+        <button class="tk-btn tk-ttl" id="tkTtl" type="button" hidden></button>
         <button class="tk-btn tk-pins" id="tkPins" type="button" hidden></button>
         <button class="tk-btn tk-icon tk-mute" id="tkMute" type="button"></button>
         <input class="tk-search" id="tkSearch" type="search" spellcheck="false">
@@ -852,6 +854,7 @@ export class View {
     for (const id of [...this.rows.keys()]) if (!live.has(id)) this.rows.delete(id)
     // a replaced or moved row drops the focus on <body>: hold it (focuskeep.ts)
     const held = holdFocus(list)
+    placeTtlLine(want, ch, doc) // who turned disappearing messages on or off
 
     // place the wanted nodes with as few moves as the change needs
     let at = list.firstChild
@@ -875,6 +878,7 @@ export class View {
 
   /** The channel header's own buttons: the pinned list and the reader's mute. */
   private paintHeadTools(ch: Channel | undefined): void {
+    paintTtlBadge(this.$<HTMLButtonElement>('tkTtl'), ch, this.store)
     const pins = this.$('tkPins')
     const n = ch ? pinsOf(this.store.doc, ch.id).length : 0
     pins.hidden = !n
@@ -1661,6 +1665,12 @@ export class View {
     if (!ch || this.store.readOnly) return
     this.prompt(t('Topic of #{name}', { name: ch.name }), t('What this channel is for'), ch.topic ?? '', t('Save'), (v) => {
       this.store.commit(() => { setTopic(this.store.doc, ch.id, v) })
+    }, (close) => {
+      // the channel's other setting: its disappearing messages (disappear.ts)
+      const ttl = el('button', 'tk-btn tk-ttl-open', t('Disappearing messages…'))
+      ttl.type = 'button'
+      ttl.onclick = () => { close(); openTtl(this.store, ch.id) }
+      return ttl
     })
   }
 

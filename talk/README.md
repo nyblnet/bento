@@ -223,6 +223,40 @@ a password (below), light and dark themes, a phone layout, translations
   the hash of an open file. Only exactly `#m=` and 1-64 letters, digits, `-`
   or `_` is read; a message whose id is anything else is offered no link, and
   an id not in the talk is said, not guessed at.
+- **Disappearing messages.** A channel's topic dialog has *Disappearing
+  messages…*: off, 1, 7, 30 or 90 days. While it is on, the channel header
+  shows a timer badge, and a line in the channel says who turned it on or off.
+  - **It is enforced in the file, not hidden on screen.** A message older than
+    its channel's time is deleted from the talk, with its reactions, its pin
+    and the bytes of files no other message carries, as an ordinary delete
+    every copy receives. Every copy runs the rule when it opens, before every
+    save, copy (invite, view-only, reading, *Save a copy…*), update download,
+    `serialize()`/`serializeAuto()`, `read()`, *Copy talk JSON* and Markdown
+    export, after every change that arrives, on a whole talk swapped in
+    (*Replace from JSON*, a recovered copy) before it is shown, and once a
+    minute. So a file or
+    copy written by this build never holds an expired message, and a copy that
+    kept one cannot bring it back by merging.
+  - **It applies to what is already there.** Turning it on, or shortening it,
+    deletes the older messages at once for everyone; the dialog says how many
+    first. Turning it off keeps what is left.
+  - **Times are claims.** A message's age runs from its `at`, the sender's
+    clock, never from an edit. One dated more than ten minutes ahead of this
+    reader's clock runs from when this reader first saw it (kept in this
+    browser, never in the file). A copy whose own clock is far ahead deletes
+    messages early, for everyone.
+  - **Known limit: an older build does not enforce it.** A copy opened by a
+    build from before this feature keeps the fields (formats are additive)
+    but deletes nothing, shows expired messages and saves them, until a
+    newer build opens that file or merges with it. A reading copy cannot write:
+    it hides what has expired since it was made and leaves its file as it is.
+    A newer build's file (opened read-only) is not touched.
+  - **Known limit: it cannot take back what someone already saw.** Disappearing
+    messages delete text from the talk and from every file this build writes
+    afterwards. They cannot stop a participant from keeping what they saw
+    before it expired: a screenshot, copied text, a Markdown export or a copy
+    saved before the deadline, or a copy saved by an older build. No messenger
+    can, and a file you hand someone is theirs to keep.
 
 ### Markdown export
 
@@ -324,6 +358,7 @@ built from the packed table, so it cannot offer a different set.
 { "format": "bento/talk", "version": 1, "docId": "…", "title": "Design team",
   "channels": [
     { "id": "c-general", "name": "general", "topic": "",
+      "ttl": 604800000, "ttlSet": { "ttl": 604800000, "by": "u…", "at": 1764500000000 },
       "messages": [
         { "id": "m…", "by": "u…", "name": "Ana", "at": 1764500000000,
           "text": "plain text with **light** markdown",
@@ -366,6 +401,12 @@ built from the packed table, so it cannot offer a different set.
   10) is not a poll: the message shows its text. A fresh talk drops `votes`
   with the messages, and a `votes.<key>` written at the top level by an older
   build is folded back on load.
+- `ttl` is optional: a channel's disappearing messages, in ms. The control
+  writes 1, 7, 30 or 90 days; any other value of at least a minute is obeyed,
+  a smaller or broken one is off. `ttlSet` says what the last change set (0
+  for off), who made it (an author id, a claim) and when, as one value so a
+  race cannot pair one person's value with another's name; it stays when it is
+  off, and names nobody when it is not the value in force.
 - `re` is the id of the message a reply answers, in the same channel. A thread
   is the root and everything whose `re` chain reaches it; the walk stops at a
   parent that is gone and at a cycle, so any file resolves.
