@@ -39,6 +39,18 @@ export function normalizeOwner(v: string): string {
   return Array.from(s).slice(0, OWNER_MAX).join('').trim()
 }
 
+/** A stored name or status word as the chip and its tooltip show it. Stored
+ *  values arrive by file, paste and sync without passing normalizeOwner, so
+ *  the controls and bidi overrides are stripped here too, and the length is
+ *  capped (with an ellipsis) so a crafted value cannot fill the chip or mint a
+ *  100k-character tooltip. Display only: the document keeps the value. */
+export function displayText(v: unknown, max = OWNER_MAX): string {
+  if (typeof v !== 'string') return ''
+  const s = v.replace(STRIP, '').replace(/\s+/g, ' ').trim()
+  const chars = Array.from(s)
+  return chars.length > max ? chars.slice(0, max - 1).join('').trimEnd() + '…' : s
+}
+
 const byId = (slides: Slide[], ids: string[]): Slide[] => {
   const want = new Set(ids)
   return slides.filter((s) => want.has(s.id))
@@ -82,7 +94,8 @@ export function commonStatus(slides: Slide[], ids: string[]): StatusKind | 'mixe
 /** The owner shared by every target: `value` is the name ('' when none has
  *  one); `mixed` when the targets disagree. */
 export function commonOwner(slides: Slide[], ids: string[]): { mixed: boolean; value: string } {
-  const owners = new Set(byId(slides, ids).map((s) => s.owner ?? ''))
+  // a non-string owner (a crafted file: open is not gated) counts as none
+  const owners = new Set(byId(slides, ids).map((s) => (typeof s.owner === 'string' ? s.owner : '')))
   if (owners.size > 1) return { mixed: true, value: '' }
   const [v] = owners
   return { mixed: false, value: v ?? '' }

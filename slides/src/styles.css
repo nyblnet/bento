@@ -1634,13 +1634,16 @@ body.ed-row-resizing, body.ed-row-resizing * { cursor: ns-resize; user-select: n
   background: var(--muted);
 }
 .ed-status-label { flex: none; }
+/* a word a newer build (or a crafted file) wrote may be long: it gives way to the name */
+.ed-thumb-status[data-status="other"] .ed-status-label { flex: 0 1 auto; min-width: 0; max-width: 8em; overflow: hidden; text-overflow: ellipsis; }
+.ed-status-sep { flex: none; color: var(--muted); }
 .ed-status-owner {
-  min-width: 0;
+  flex: 0 1 auto;
+  min-width: 2.5em;
   overflow: hidden;
   text-overflow: ellipsis;
   font-weight: 500;
 }
-.ed-status-label + .ed-status-owner::before { content: '· '; color: var(--muted); }
 .ed-thumb-status[data-status="review"] .ed-status-dot { background: var(--accent); }
 .ed-thumb-status[data-status="done"] .ed-status-dot { background: var(--blue); }
 .ed-thumb-status[data-status="done"] .ed-status-label::after { content: ' ✓'; }

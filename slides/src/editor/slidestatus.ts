@@ -21,7 +21,7 @@ import type { Command } from './commands'
 import { t } from '../i18n'
 import { lsGet } from '../../../kernel/src/storage.ts'
 import {
-  OWNER_MAX, STATUSES, applyOwner, applyStatus, commonOwner, commonStatus, normalizeOwner,
+  OWNER_MAX, STATUSES, applyOwner, applyStatus, commonOwner, commonStatus, displayText, normalizeOwner,
   ownerChanges, ownerSuggestions, statusChanges, statusKind, type KnownStatus, type StatusKind,
 } from '../slidestatus'
 
@@ -44,9 +44,13 @@ export function statusLabel(kind: StatusKind, raw?: string): string {
   if (kind === 'draft') return t('Draft')
   if (kind === 'review') return t('In review')
   if (kind === 'done') return t('Done')
-  if (kind === 'other') return raw ?? ''
+  if (kind === 'other') return displayText(raw, STATUS_SHOWN)
   return t('No status')
 }
+
+/** How many characters of a status word a newer build wrote the chip shows
+ *  (the gate allows 32; an ungated file can carry more). */
+const STATUS_SHOWN = 24
 
 const writable = (h: StatusHost) => !h.store.readOnly
 
@@ -66,13 +70,24 @@ function chipFor(kind: StatusKind, raw: string | undefined, owner: string | unde
     chip.append(dot, label)
     said.push(t('Status: {status}', { status: statusLabel(kind, raw) }))
   }
-  if (owner) {
-    const who = document.createElement('span')
+  const name = displayText(owner)
+  if (name) {
+    // the separator is its own element, outside the dir=auto name, so it stays
+    // between label and name when the name runs the other way from the UI
+    if (kind !== 'none') {
+      const sep = document.createElement('span')
+      sep.className = 'ed-status-sep'
+      sep.setAttribute('aria-hidden', 'true')
+      sep.textContent = '·'
+      chip.appendChild(sep)
+    }
+    const who = document.createElement('bdi')
     who.className = 'ed-status-owner'
     who.dir = 'auto'
-    who.textContent = owner
+    who.textContent = name
     chip.appendChild(who)
-    said.push(t('Assigned to {name}', { name: owner }))
+    // FSI…PDI isolates the name inside the sentence, as <bdi> does in the chip
+    said.push(t('Assigned to {name}', { name: `\u2068${name}\u2069` }))
   }
   chip.title = said.join(' · ')
   chip.setAttribute('aria-label', chip.title)
@@ -90,7 +105,7 @@ function decorate(h: StatusHost) {
     const slide = slides[Number(item.dataset.index)]
     if (!slide) return
     const kind = statusKind(slide)
-    const owner = typeof slide.owner === 'string' && slide.owner ? slide.owner : undefined
+    const owner = displayText(slide.owner) || undefined
     const raw = typeof slide.status === 'string' ? slide.status : undefined
     const sig = `${kind}|${raw ?? ''}|${owner ?? ''}`
     if (item.dataset.statusSig === sig) return
@@ -199,6 +214,10 @@ export function openAssignDialog(h: StatusHost, ids: string[]): void {
   })
   const done = () => { dlg.close(); dlg.remove() }
   const apply = (v: string) => { done(); setOwner(h, ids, v) }
+  // Apply / Enter on the untouched field keeps what is stored: a name pasted
+  // from another deck may be longer than OWNER_MAX, and re-applying it must
+  // not silently cut it
+  const applyField = () => { if (!cur.mixed && input.value === cur.value) done(); else apply(input.value) }
   if (names.length) {
     const list = document.createElement('div')
     list.className = 'ed-assign-names'
@@ -229,10 +248,10 @@ export function openAssignDialog(h: StatusHost, ids: string[]): void {
     const un = button(t('Unassign'), () => apply(''), 'ed-assign-clear')
     actions.appendChild(un)
   }
-  actions.append(button(t('Cancel'), done), button(t('Apply'), () => apply(input.value), 'ed-primary'))
+  actions.append(button(t('Cancel'), done), button(t('Apply'), applyField, 'ed-primary'))
   dlg.appendChild(actions)
   input.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); apply(input.value) }
+    if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); applyField() }
   })
   dlg.addEventListener('cancel', done) // Esc
   // a rebuild (locale switch) takes the dialog with it

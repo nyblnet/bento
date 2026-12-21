@@ -62,6 +62,11 @@ console.log('\n1. the rules')
   ok(S.normalizeOwner('   ') === '', "blank is '' (unassign)")
   ok([...S.normalizeOwner('😀'.repeat(100))].length === 80, 'the cap counts characters, never splitting a surrogate pair')
 
+  ok(S.displayText('abc\u202Eevil.exe\u2066') === 'abcevil.exe', 'display: bidi overrides in a STORED name (file, paste, sync) are stripped when shown')
+  ok([...S.displayText('x'.repeat(100000))].length === S.OWNER_MAX && S.displayText('x'.repeat(100000)).endsWith('…'), 'display: a huge stored value is cut to the cap with an ellipsis')
+  ok(S.displayText({ a: 1 }) === '' && S.displayText(42) === '' && S.displayText('Bo') === 'Bo', 'display: a non-string shows as nothing; a plain name as itself')
+  ok(J(S.commonOwner([{ id: 'h', owner: { a: 1 } }] as never, ['h'])) === '{"mixed":false,"value":""}', 'a non-string owner (crafted file) is no name in the dialog — never "[object Object]"')
+
   const sl: Doc[] = JSON.parse(deck()).slides
   sl[0].status = 'review'; sl[1].status = 'review'; sl[2].owner = 'Bo'
   ok(J(S.statusChanges(sl as never, ['s1', 's2'], 'review')) === '[]', 'setting the value the slides have changes nothing (no commit, no empty undo step)')

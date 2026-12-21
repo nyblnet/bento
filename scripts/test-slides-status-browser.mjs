@@ -20,7 +20,12 @@
 //   7. the show never shows it: no chip, no label in the presentation;
 //   8. a status arriving by a live-sync op re-labels the chip and is not an
 //      undo step of this copy (undo takes back the local step before it);
-//   9. a read-only copy shows the chips but offers no menu.
+//   9. a read-only copy shows the chips but offers no menu;
+//  10. hostile STORED values (a crafted file): bidi overrides never reach the
+//      chip or its tooltip, a huge status word cannot hide the assignee, the
+//      '·' stays between label and an opposite-direction name (measured), a
+//      non-string owner is no name in the dialog, and Apply on the untouched
+//      field keeps a stored name longer than the dialog's cap.
 import { readFileSync, writeFileSync, mkdtempSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -311,6 +316,51 @@ try {
     ok(await p.evaluate(() => document.querySelector('.ed-sidebar .ed-thumb[data-index="1"]')?.classList.contains('active')), 'for a reader the chip is part of the thumbnail: clicking it opens that slide')
     ok(c?.kind === 'review' && c.owner === 'Bo', `a reader sees the chips (${c?.label} · ${c?.owner})`)
     ok(!menu && !menu2, 'but gets no status menu, from the thumbnail or its chip')
+    ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors[0] : ''}`)
+    await ctx.close()
+  }
+
+  // 10. hostile stored values
+  console.log('\n— hostile stored values —\n')
+  {
+    const long = 'L'.repeat(120)
+    const h = deck({ docId: 'status-hostile' })
+    Object.assign(h.slides[0], { status: 'review', owner: long })
+    Object.assign(h.slides[1], { status: 'draft', owner: 'abc\u202Eevil.exe' })
+    Object.assign(h.slides[2], { status: 'x'.repeat(5000), owner: 'Bo' })
+    Object.assign(h.slides[3], { owner: { a: 1 } })
+    Object.assign(h.slides[5], { status: 'review', owner: 'محمد عبد الله' })
+    const { p, ctx, errors } = await open(fileWith(h, 'hostile'))
+    const c1 = await chip(p, 1)
+    ok(c1 && !/[\u202a-\u202e\u2066\u2067]/.test(c1.owner + c1.title) && c1.owner === 'abcevil.exe', `a stored bidi override reaches neither the chip nor its tooltip ("${c1?.owner}")`)
+    const geo = (i) => p.evaluate((sel) => {
+      const c = document.querySelector(sel + ' .ed-thumb-status')
+      const R = (q) => { const e = c?.querySelector(q); if (!e) return null; const r = e.getBoundingClientRect(); return { l: r.left, rr: r.right, w: r.width } }
+      const cr = c?.getBoundingClientRect()
+      return { chip: cr && { l: cr.left, rr: cr.right }, label: R('.ed-status-label'), sep: R('.ed-status-sep'), owner: R('.ed-status-owner'), title: c?.title.length ?? 0, labelCut: (() => { const e = c?.querySelector('.ed-status-label'); return e ? e.scrollWidth > e.clientWidth + 0.5 : null })() }
+    }, thumbSel(i))
+    const g2 = await geo(2)
+    ok(g2.owner && g2.owner.w > 8 && g2.owner.l >= g2.chip.l && g2.owner.rr <= g2.chip.rr + 0.5, `measured: a 5000-character status word leaves the assignee visible inside the chip (owner ${g2.owner && Math.round(g2.owner.w)} px wide)`)
+    ok(g2.title < 400, `and the tooltip stays short (${g2.title} characters)`)
+    const g5 = await geo(5)
+    ok(g5.label && g5.sep && g5.owner && g5.sep.l >= g5.label.rr - 0.5 && g5.owner.l >= g5.sep.rr - 0.5, 'measured: with a right-to-left name in a left-to-right UI the "·" sits between label and name')
+    const g0 = await geo(0)
+    ok(g0.labelCut === false && g0.owner && g0.owner.w > 8, 'measured: a long name never cuts a known status label ("In review" whole, the name ellipsized)')
+    // Apply on the untouched field keeps a 120-character stored name
+    await rightClick(p, 0)
+    await pick(p, 'slide-assign')
+    await p.waitForSelector('dialog.ed-assign[open]')
+    await p.press('dialog.ed-assign input', 'Enter')
+    await frame(p)
+    const kept = await p.evaluate(() => [window.bento.doc.slides[0].owner.length, !!document.querySelector('dialog.ed-assign')])
+    ok(kept[0] === 120 && !kept[1], `Enter on the untouched field closes the dialog and keeps the stored 120-character name (${kept[0]})`)
+    // a non-string owner is no name
+    await rightClick(p, 3)
+    await pick(p, 'slide-assign')
+    await p.waitForSelector('dialog.ed-assign[open]')
+    const v3 = await p.evaluate(() => document.querySelector('dialog.ed-assign input').value)
+    ok(v3 === '', `a non-string owner shows as an empty field, never "[object Object]" ("${v3}")`)
+    await p.keyboard.press('Escape')
     ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors[0] : ''}`)
     await ctx.close()
   }
