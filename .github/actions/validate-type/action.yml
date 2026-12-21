@@ -211,6 +211,14 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-styles.ts
 
+    - name: Type templates rig
+      # "New from template…" starts a NEW document: every template must open
+      # with zero repairs, a fresh docId and block ids, no collab (dormant, never
+      # phones home), whole table rows, no line break inside a block, and
+      # citations that resolve against its own bibliography.
+      shell: bento-step {0}
+      run: node scripts/test-type-templates.ts
+
     - name: Type move rig
       # Reordering moves whole UNITS, so a drag can never tear a table in
       # half or drop a paragraph between two bullets.

@@ -1,0 +1,86 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+
+   The template gallery (templatewire.ts). Chrome tokens for the dialog; the
+   miniature pages are PAPER, so they use the unthemed paper tokens and stay
+   white in the dark theme, exactly as the document does. */
+
+.t-tpl-dlg {
+  --tpl-w: 148px;                 /* a miniature page's width */
+  --tpl-scale: 0.18137;           /* --tpl-w / 816px, the page's real width */
+  width: min(860px, 100%);
+  padding: 22px 24px 16px;
+}
+.t-tpl-title { font-size: 17px; font-weight: 600; margin: 0 0 4px; color: var(--ink); }
+.t-tpl-lede { margin: 0 0 18px; font-size: 13px; color: var(--muted); }
+
+.t-tpl-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, var(--tpl-w));
+  justify-content: space-between;
+  gap: 18px 16px;
+  max-height: min(64vh, 620px);
+  overflow: auto;
+  padding: 4px;                   /* room for the focus ring */
+  margin: 0 -4px;
+}
+.t-tpl-item { display: contents; }
+
+.t-tpl-card {
+  display: flex; flex-direction: column; align-items: stretch; gap: 3px;
+  width: var(--tpl-w);
+  padding: 0; margin: 0;
+  font: inherit; text-align: left; color: var(--ink);
+  background: none; border: 0; border-radius: 8px;
+  cursor: pointer;
+}
+.t-tpl-card:focus { outline: none; }
+.t-tpl-card:focus-visible .t-tpl-page { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.t-tpl-card:hover .t-tpl-page {
+  box-shadow: 0 6px 20px rgb(20 30 45 / .18), 0 1px 3px rgb(20 30 45 / .12);
+  transform: translateY(-2px);
+}
+.t-tpl-name { margin-top: 8px; font-size: 13px; font-weight: 600; }
+.t-tpl-blurb { font-size: 11.5px; line-height: 1.35; color: var(--muted); }
+
+/* the miniature page: a real 816px page laid out at real sizes, scaled down */
+.t-tpl-page {
+  position: relative; overflow: hidden;
+  width: var(--tpl-w); aspect-ratio: 816 / 1056;
+  background: var(--paper);
+  border: 1px solid var(--line); border-radius: 3px;
+  box-shadow: 0 1px 3px rgb(20 30 45 / .10);
+  transition: box-shadow .16s ease, transform .16s ease;
+  pointer-events: none;
+}
+.t-tpl-sheet {
+  position: absolute; left: 0; top: 0;
+  width: 816px; box-sizing: border-box;
+  padding: 88px 96px;
+  transform: scale(var(--tpl-scale)); transform-origin: 0 0;
+  color: var(--paper-ink);
+  font: 17px/1.55 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+}
+.t-tpl-sheet > * { margin: 0 0 10px; }
+.t-tpl-sheet h1 { font-size: 34px; line-height: 1.2; font-weight: 600; margin-bottom: 18px; }
+.t-tpl-sheet h2 { font-size: 21px; font-weight: 600; margin: 22px 0 8px; }
+.t-tpl-sheet h3 { font-size: 18px; font-weight: 600; margin: 16px 0 6px; color: var(--paper-ink-2); }
+.t-tpl-sheet blockquote { margin: 0 0 10px 28px; font-style: italic; color: var(--paper-ink-2); }
+.t-tpl-sheet .t-tpl-math { text-align: center; font-style: italic; }
+.t-tpl-sheet .t-tpl-caption { font-size: 14px; text-align: center; color: var(--paper-ink-2); }
+.t-tpl-list { padding-left: 30px; }
+.t-tpl-list li { margin-bottom: 4px; }
+.t-tpl-table { border-collapse: collapse; width: 100%; font-size: 15px; }
+.t-tpl-table th, .t-tpl-table td { border-bottom: 1px solid var(--paper-rule); padding: 5px 8px; text-align: left; }
+.t-tpl-table th { font-weight: 600; }
+.t-tpl-toc { font-weight: 600; }
+.t-tpl-tocline { display: block; font-weight: 400; border-bottom: 1px dotted var(--paper-rule); }
+
+@media (max-width: 520px) {
+  .t-tpl-dlg { --tpl-w: 124px; --tpl-scale: 0.15196; padding: 18px 16px 12px; }
+  .t-tpl-grid { gap: 14px 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .t-tpl-page { transition: none; }
+  .t-tpl-card:hover .t-tpl-page { transform: none; }
+}
