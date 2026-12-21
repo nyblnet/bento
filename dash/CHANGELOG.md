@@ -20,7 +20,9 @@ status is the authority. The first published version will say so here.
   value is the boolean — blanks become FALSE, existing values are kept — so
   `=COUNTIF(B2:B20,TRUE)` counts the ticks. Click a box or press Space to
   toggle (a mixed selection ticks all; all ticked unticks all), one undo step
-  each; a formula's box is read-only. A dataset's Yes/No column draws the
+  each; Delete unticks a box (it stays a checkbox holding FALSE, as in
+  Sheets, so `=COUNTIF(…,FALSE)` counts every empty box); a formula's box is
+  read-only, and so is a dataset tick set by a per-cell formula. A dataset's Yes/No column draws the
   same checkbox and toggles the same way. A list-validated value now draws as
   a coloured chip (a fixed palette by option position), and the ▾ picker has
   a search field: Alt+↓ opens it, typing filters, ↑/↓ and Enter pick, Escape

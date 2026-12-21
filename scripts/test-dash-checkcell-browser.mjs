@@ -14,7 +14,8 @@
 //      box of zero size is a checkbox nobody can click).
 //   2. A REAL MOUSE CLICK on a box toggles it, Space toggles the selection,
 //      and =COUNTIF(range,TRUE) in the next column repaints with the count.
-//   3. ⌘Z / Ctrl+Z takes back exactly one toggle.
+//   3. ⌘Z / Ctrl+Z takes back exactly one toggle. Delete unticks a box: it
+//      stays a checkbox holding FALSE and COUNTIF(…,FALSE) counts it.
 //   4. A list-validated cell paints a CHIP, Alt+↓ opens the searchable
 //      picker with focus in its search field, typing filters, ↓ and Enter
 //      pick — and the cell holds the picked value, and focus is back on the
@@ -102,6 +103,20 @@ try {
   await page.keyboard.press('Space')
   await page.waitForTimeout(150)
   ok(await text('C20') === '3', `Space over a mixed range ticks all: COUNTIF 3 (${await text('C20')})`)
+
+  // ---- Delete unticks (Sheets): the box stays and holds FALSE, so a
+  // COUNTIF(…,FALSE) agrees with the boxes drawn empty.
+  await cell('D20').click()
+  await page.keyboard.type('=COUNTIF(B20:B22,FALSE)')
+  await page.keyboard.press('Enter')
+  await cell('B20').click()
+  await page.keyboard.press('Delete')
+  await page.waitForTimeout(150)
+  const del = await stored('B20')
+  ok(del?.check === true && del?.v === false, `Delete leaves B20 a checkbox holding FALSE (${JSON.stringify(del)})`)
+  ok(await cell('B20').locator('.dg-check').getAttribute('aria-checked') === 'false', 'drawn unticked')
+  ok(await text('D20') === '1' && await text('C20') === '2',
+    `COUNTIF FALSE 1 / TRUE 2 match the boxes (${await text('D20')} / ${await text('C20')})`)
 
   // ---- dropdown chips
   const sheetId = await page.evaluate(() => window.bento.doc.sheets.find((x) => x.name === 'Scratch').id)
