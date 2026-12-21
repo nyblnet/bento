@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const it: Catalog = {
+  "Excel array formulas": "formule matriciali di Excel",
   "“{sheet}” came in as a spreadsheet, with its cells, formulas and formatting where Excel had them.": "«{sheet}» è stato importato come foglio di calcolo, con celle, formule e formattazione dove Excel le aveva.",
   "“{sheet}” has {n} filled cells, more than a spreadsheet here holds comfortably, so it came in as a dataset: typed columns built for volume.": "«{sheet}» ha {n} celle piene, più di quante un foglio di calcolo ne gestisca comodamente qui, quindi è stato importato come set di dati: colonne tipizzate pensate per i grandi volumi.",
   "{n} cells of “{sheet}” lie past Excel’s last row or column, so they were not imported.": "{n} celle di «{sheet}» si trovano oltre l’ultima riga o colonna di Excel, quindi non sono state importate.",

@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "Excel array formulas": "Excel 数组公式",
   "“{sheet}” came in as a spreadsheet, with its cells, formulas and formatting where Excel had them.": "“{sheet}”已作为电子表格导入，单元格、公式和格式都保留在 Excel 中的位置。",
   "“{sheet}” has {n} filled cells, more than a spreadsheet here holds comfortably, so it came in as a dataset: typed columns built for volume.": "“{sheet}”有 {n} 个已填写的单元格，超出了这里电子表格能舒适容纳的数量，因此作为数据集导入：为大数据量设计的类型化列。",
   "{n} cells of “{sheet}” lie past Excel’s last row or column, so they were not imported.": "“{sheet}”中有 {n} 个单元格位于 Excel 最后一行或最后一列之外，因此未导入。",
