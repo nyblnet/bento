@@ -215,7 +215,10 @@ ok(LISTED.length >= 15 && LISTED.includes('p') && !LISTED.includes('prop'), `the
 // slides' width at 1440 — measured, it went compact. What the group should
 // show on THIS build: a Code menu once maths joins it.
 const has = (t: string) => LISTED.includes(t)
-const WANT_GROUP = ['Text ▾', 'Image ▾', 'Table', 'View ▾', has('math') ? 'Code ▾' : 'Code', 'Comment']
+// The diagram block is one more kind, between View and Code (inserts.ts) — a
+// family with one member, so a plain button. Measured with it: the bar is
+// still full (not compact) at 1440.
+const WANT_GROUP = ['Text ▾', 'Image ▾', 'Table', 'View ▾', ...(has('diagram') ? ['Diagram'] : []), has('math') ? 'Code ▾' : 'Code', 'Comment']
 // slides' numbers for its insert buttons and their group, read from its stylesheet
 const SLIDES_INS = {
   groupGap: decl(block('.ed-group'), 'gap'),
@@ -976,7 +979,7 @@ async function browser(chrome: string, html: string): Promise<void> {
       else if (/compact/.test(r.tier) && !/fold/.test(r.tier)) compactSeen ??= { w, ...r }
       else if (/fold/.test(r.tier)) foldSeen ??= { w, ...r }
     }
-    ok(!!fullSeen && fullSeen.words === 6 && !!compactSeen && compactSeen.words === 0 && compactSeen.icons === 6,
+    ok(!!fullSeen && fullSeen.words === WANT_GROUP.length && !!compactSeen && compactSeen.words === 0 && compactSeen.icons === WANT_GROUP.length,
       `the insert words go with every label at the compact tier, the icons stay (full ${JSON.stringify(fullSeen)}; compact ${JSON.stringify(compactSeen)})`)
     ok(!!foldSeen && !foldSeen.shown, `at the fold tier the insert group leaves the bar (${JSON.stringify(foldSeen)})`)
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })

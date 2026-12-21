@@ -79,6 +79,9 @@ const FIX: Record<string, () => Fixture> = {
   callout: () => { const c = b('callout', 'Mind the gap<br>and the step', { tone: 'warning' }); return { blocks: [c, b('p', 'body line', { parent: c.id })] } },
   quote: () => ({ blocks: [b('quote', 'Said once.<br>Said twice.')] }),
   code: () => ({ blocks: [b('code', 'const a = 1\nif (a &lt; 2) {}', { lang: 'ts' })] }),
+  // Mermaid source as the editor stores it: escaped lines joined by <br>, a
+  // literal `<br>` inside a label escaped like any other text
+  diagram: () => ({ blocks: [b('diagram', 'flowchart LR<br>  A[&quot;a &amp; b&lt;br&gt;c&quot;] --&gt; B{Ok?}<br><br>  %% a comment'.replace(/&quot;/g, '"'))] }),
   divider: () => ({ blocks: [b('p', 'above'), b('divider'), b('p', 'below')] }),
   // alt, src, caption — `![alt](src "title")` — and the size as a Pandoc
   // attribute list, `{width=80% w=640 h=300}`

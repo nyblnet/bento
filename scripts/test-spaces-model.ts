@@ -1082,7 +1082,8 @@ for (const [label, input, err] of [
     '^- $=>bullet', '^\\* $=>bullet',
     '^1\\. $=>number', '^> $=>quote',
     '^\\[\\] $=>todo', '^\\[ \\] $=>todo',
-    '^```(\\w*) $=>code', '^--- $=>divider',
+    // ```mermaid is the diagram's, so the code fence steps around it
+    '^```(?!mermaid $)(\\w*) $=>code', '^```mermaid $=>diagram', '^--- $=>divider',
     '^\\[!(note|tip|important|warning|caution)\\] $=>callout',
   ].sort()
   ok(JSON.stringify(triggers) === JSON.stringify(expected),

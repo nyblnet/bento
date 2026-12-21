@@ -63,6 +63,16 @@ jobs:
         run: node scripts/test-spaces-fields-browser.mjs
       - name: An encrypted space opens (one password gate, no loader failure)
         run: node scripts/test-spaces-encrypted-browser.mjs
+      - name: The diagram block in Chromium (spaces)
+        # Trusted input on the built shell: / → Diagram inserts after the
+        # caret with its source open; nodes are measured boxes inside the svg,
+        # none overlapping; typing redraws (TD runs top-down); a half-typed
+        # line keeps the last drawing and names the line; ⌘Z/⌘⇧Z through the
+        # store back to the pristine page; reading view draws only the svg;
+        # dark redraws in the dark palette; a hostile label stays text; a type
+        # this build does not know shows a diagram's html one statement to a
+        # line and saves it back byte for byte (an older build's path).
+        run: node scripts/test-spaces-diagram-browser.mjs
       - name: Spaces recovery banner and recovery-off notice in Chromium
         # An older recovery snapshot gets the warning with "Keep the file" the
         # focused default (keeping deletes nothing; "Restore anyway" restores);
