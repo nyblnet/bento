@@ -27,6 +27,9 @@
 //      saved file keeps it;
 //   6. read-only (a reader copy): the sorter opens to look around, and
 //      nothing in it changes the deck.
+//   7. (in 1) a kernel dialog or open dropdown keeps Esc from the sorter;
+//      ⌘F / Ctrl+H close the sorter onto the selected slide (find works on
+//      the slide view, its bar would be hidden under the grid).
 // On a build without the sorter, G opens nothing and the rig stops at 1.
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -98,6 +101,41 @@ try {
     await p.waitForFunction(() => [...document.querySelectorAll('.ed-sorter-tile')].every((t) => t.querySelector('.bento-thumb-surface')))
     const box = await tile(0).locator('.bento-thumb-surface').boundingBox()
     ok(box && box.width > 150 && box.height > 80, `each tile shows the slide (${Math.round(box?.width)}×${Math.round(box?.height)})`)
+
+    // a kernel dialog (.bkd-overlay) or an open dropdown owns its keys, as
+    // the editor's MODAL says: Esc is the dialog's, not the sorter's
+    for (const cls of ['bkd-overlay', 'ed-dropdown open']) {
+      await p.evaluate((c) => { const d = document.createElement('div'); d.className = c; d.id = 'rig-modal'; document.body.append(d) }, cls)
+      await p.keyboard.press('Escape')
+      await p.waitForTimeout(150)
+      const still = await p.evaluate(() => !!document.querySelector('.ed-sorter'))
+      await p.evaluate(() => document.getElementById('rig-modal')?.remove())
+      ok(still, `Esc under a .${cls.replace(' ', '.')} leaves the sorter open (the overlay owns its keys)`)
+      if (!still) { await p.evaluate(() => document.activeElement?.blur()); await p.keyboard.press('g'); await p.waitForTimeout(400) }
+    }
+
+    // find (⌘F; Ctrl+H off a Mac) searches the slide view: the sorter steps
+    // back to the selected slide and lets the chord through
+    const chords = [`${MOD}+f`, ...(MOD === 'Control' ? ['Control+h'] : ['Meta+Alt+f'])]
+    for (const chord of chords) {
+      await p.keyboard.press('ArrowRight') // off the first slide, so "the slide it was on" means something
+      await p.waitForTimeout(150)
+      const cur = await p.evaluate(() => Number(document.querySelector('.ed-sidebar .ed-thumb.active')?.dataset.index ?? -1))
+      await p.keyboard.press(chord)
+      await p.waitForTimeout(250)
+      const r2 = await p.evaluate(() => ({
+        open: !!document.querySelector('.ed-sorter'),
+        canvas: getComputedStyle(document.querySelector('.ed-canvas-wrap')).visibility,
+        cur: Number(document.querySelector('.ed-sidebar .ed-thumb.active')?.dataset.index ?? -1),
+      }))
+      ok(!r2.open && r2.canvas !== 'hidden' && r2.cur === cur && cur > 0, `${chord} closes the sorter onto the slide it was on (${r2.cur})`)
+      await p.keyboard.press('Escape') // a find bar, where there is one
+      await p.evaluate(() => document.activeElement?.blur())
+      await p.keyboard.press('g')
+      await p.waitForTimeout(400)
+      if (!ok(await p.evaluate(() => !!document.querySelector('.ed-sorter')), 'G opens it again')) throw new Error('sorter did not reopen')
+    }
+    await p.waitForFunction(() => [...document.querySelectorAll('.ed-sorter-tile')].every((t) => t.querySelector('.bento-thumb-surface')))
   }
 
   console.log('\n2. a range, dragged after the last tile, is one undo step\n')

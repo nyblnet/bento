@@ -344,7 +344,10 @@ anim, charts, i18n, sync), shared by every app.
   units contiguous and labels on parents. `Slide.section` on a parent starts a
   section (docs/DECISIONS.md 2026-12-21). The sorter shares the editor's
   `thumbSel` and current slide, takes its own keys in the CAPTURE phase, and is
-  deliberately NOT in `MODAL`, so ⌘Z/⌘S/⌘K/F5 still reach the editor. Each
+  deliberately NOT in `MODAL`, so ⌘Z/⌘S/⌘K/F5 still reach the editor. It
+  keeps its own copy of `MODAL` (plus `.ed-cmdk`) — keep the two in step. A
+  find chord (⌘F, ⌥⌘F, Ctrl+H) closes the sorter onto the current slide and
+  passes through: the find bar lives in the canvas wrap the sorter hides. Each
   action is one `store.commit`; a structural commit clears `thumbSel`, so every
   action reselects by id afterwards (`reselect`). Collapsed sections stay in the
   sidebar DOM (`.ed-sec-collapsed`), so index-based thumb queries still hold.

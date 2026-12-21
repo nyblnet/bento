@@ -11,7 +11,8 @@ pre-1.0.
 
 ## [Unreleased]
 
-- **Slide sorter and sections.** Press G, or the grid button beside the
+- **Slide sorter and sections.** Press G (with no text box selected: a
+  selected text box takes the letter as typing), or the grid button beside the
   Slides tab, to see the whole deck as a grid of slides. Select several with
   Shift- or ⌘/Ctrl-click, or Shift and the arrow keys, then drag them anywhere,
   or duplicate (⌘D), hide (H) or delete them together. Each change is one undo

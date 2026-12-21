@@ -29,6 +29,18 @@ import type { CtxItem } from './ctxmenu'
 import { MOD } from './commands'
 import './sorter.css'
 
+/** What the editor's MODAL counts as owning the keys, plus the palette. */
+const MODAL = '.ed-ctxmenu, dialog[open], .ed-about-overlay, .ed-gate-overlay, .ed-cmdk, .bkd-overlay, .ed-dropdown.open'
+
+/** The find chords: ⌘F and ⌥⌘F on a Mac; Ctrl+F and Ctrl+H elsewhere.
+ *  Matches findbar.ts's isFindChord / isReplaceChord. */
+const isFindChord = (ev: KeyboardEvent) => {
+  if (ev.shiftKey) return false
+  const k = ev.key.toLowerCase()
+  if (MOD === '⌘') return ev.metaKey && (ev.altKey ? ev.code === 'KeyF' : k === 'f')
+  return ev.ctrlKey && !ev.altKey && (k === 'f' || (k === 'h' && !ev.metaKey))
+}
+
 export interface SorterHost extends SectionHost {
   /** the editor's slide selection (parent indices); empty = the current slide */
   getSel(): number[]
@@ -517,7 +529,10 @@ export class SlideSorter {
   private onKey = (ev: KeyboardEvent) => {
     if (!this.open || ev.defaultPrevented) return
     // a menu, a dialog or the palette owns its keys; a field types
-    if (document.querySelector('.ed-ctxmenu, dialog[open], .ed-about-overlay, .ed-gate-overlay, .ed-cmdk')) return
+    if (document.querySelector(MODAL)) return
+    // find (⌘F, ⌥⌘F, Ctrl+H) searches the slides, so its bar lives on the
+    // slide view: step back to the selected slide and let the chord through
+    if (isFindChord(ev)) { this.host.goTo(this.host.store.currentIndex); this.close(); return }
     const tgt = ev.target
     if (tgt instanceof Element && tgt.closest('input, textarea, select, [contenteditable="true"]')) return
     const mod = ev.metaKey || ev.ctrlKey
