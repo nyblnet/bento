@@ -120,7 +120,7 @@ const MODEL = {
   sheets: [{
     name: 'Budget',
     before: '<sheetViews><sheetView workbookViewId="0"><pane xSplit="1" ySplit="3" topLeftCell="B4" state="frozen"/></sheetView></sheetViews>' +
-      '<cols><col min="1" max="1" width="20" customWidth="1"/><col min="30" max="99999999" width="9"/></cols>',
+      '<cols><col min="1" max="1" width="20" customWidth="1"/><col min="30" max="16384" width="9"/></cols>',
     rows:
       `<row r="1" ht="30" customHeight="1">${sc('A1', 0, 1)}${nc('XFE1', 1)}</row>` +
       `<row r="3">${sc('A3', 1, 2)}${sc('B3', 2, 2)}${sc('C3', 7, 2)}${sc('D3', 8, 2)}</row>` +
@@ -156,7 +156,7 @@ ok(data.kind === 'table', `a header row over typed rows with nothing to report s
   const all = await importXlsx(bytes, { layout: 'grid', idPrefix: 'x' })
   ok(all.sheets.every((s) => s.kind === 'canvas'), "`layout: 'grid'` makes even the clean table a spreadsheet")
 }
-ok(took < 5000, `and it is quick, hostile <col max="99999999"> included (${took} ms)`)
+ok(took < 5000, `and it is quick (${took} ms)`)
 
 console.log('\n— cells where Excel had them')
 ok(cell(grid, 'A1').v === 'Budget 2026', 'the title stays in A1 — it is not taken as a column header')
@@ -254,6 +254,22 @@ console.log('\n— size: a sheet past the spreadsheet budget stays a dataset')
   const r = await importXlsx(big, { layout: 'grid', idPrefix: 'b' })
   ok(r.sheets[0].kind === 'table', '200,001 filled cells land as a dataset, even when asked for a spreadsheet')
   ok(r.findings.some((f) => f.code === 'sheet-too-large'), 'and the import says why')
+}
+
+console.log('\n— a hostile <col max> is clamped to the sheet, not looped over')
+{
+  const hostile = await build({
+    sheets: [{
+      name: 'H', before: '<cols><col min="1" max="99999999" width="9"/></cols>',
+      rows: `<row r="1">${nc('A1', 1)}</row>`,
+    }],
+  })
+  const t1 = Date.now()
+  let res: Awaited<ReturnType<typeof importXlsx>> | null = null
+  let threw = ''
+  try { res = await importXlsx(hostile, { layout: 'grid', idPrefix: 'h' }) } catch (e) { threw = String(e) }
+  ok(!threw && !!res, `max="99999999" does not throw${threw ? ` (threw ${threw})` : ''}`)
+  ok(Date.now() - t1 < 2000, `and does not spin (${Date.now() - t1} ms)`)
 }
 
 console.log('\n— the format: an older reader keeps what it does not know (PLATFORM §3)')
