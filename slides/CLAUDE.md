@@ -355,13 +355,18 @@ anim, charts, i18n, sync), shared by every app.
   boot derive resolves them).
 - **Themes** (`src/themes.ts`, dialog `editor/themegallery.ts`): eight built-in
   themes; `applyTheme` restyles the deck in ONE commit — legacy layout literals
-  bound on their own ids, exact-match adoption of palette colours (role
-  ordered), theme fields, charts still on the old chart palette, heading/body
+  bound on their own ids, exact-match adoption of OPAQUE palette colours (role
+  ordered; only on a deck `galleryStyled` says no theme has styled yet — on a
+  styled deck an unbound colour matching the palette is the author's), theme
+  fields, charts still on the old chart palette, heading/body
   faces (role title/quote or ≥ 5.5% of the height is a heading), settle, then
   a legibility rescue for text the restyle made unreadable (copies via
   `over`). Polarity: a deck whose slides sit on `tx1` takes the pair swapped.
-  Deterministic (A → B → A is A); no format fields (docs/DECISIONS.md
-  2026-12-21). Rigs: test-slides-themes.ts, test-slides-themes-browser.mjs.
+  Twice is once on every deck (a repeat click is no commit); A → B → A is A
+  unless B rescued text, which keeps its readable colour. A tile's preview
+  (`previewDoc`) IS the click on a copy of the whole deck — polarity and
+  copies' mains are the whole deck's call, never one slide's. No format
+  fields (docs/DECISIONS.md 2026-12-21). Rigs: test-slides-themes.ts, test-slides-themes-browser.mjs.
 - **Comments**: `Slide.comments` threads (author/at/text/replies/resolved) —
   saved in the file, editor-only (canvas markers + thread popover via
   editor/comments.ts; never in present/print). Anchors: element id, POINT

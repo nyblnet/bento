@@ -19,6 +19,10 @@
 //   5. ⌘K "Themes…" and the slide panel's button open the same dialog.
 //   6. A read-only copy offers none of it.
 //   7. At 390px, left-to-right and right-to-left, nothing scrolls sideways.
+//   8. On the starter deck (its slides sit on its ink, so a theme goes in
+//      the other way round) a tile shows the slide exactly as the click then
+//      draws it on the canvas — measured, not read from the model — and a
+//      second click on the same tile is no undo step.
 import { fileURLToPath } from 'node:url'
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
 import { join } from 'node:path'
@@ -56,6 +60,12 @@ const SLIDES = [
 ]
 
 const strip = (d) => { const o = JSON.parse(JSON.stringify(d)); delete o.modified; return JSON.stringify(o) }
+/** the same document, whatever order its keys were written in (an undo can restore a key in another place) */
+const canon = (v) => {
+  if (!v || typeof v !== 'object') return JSON.stringify(v)
+  if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']'
+  return '{' + Object.keys(v).filter((k) => v[k] !== undefined && k !== 'modified').sort().map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}'
+}
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 const errors = []
@@ -140,6 +150,10 @@ try {
     ok(pressed.join() === 'midnight', `the tile reads as the deck's theme now (${pressed})`)
     ok(!!(await p.$('.ed-themes')), 'the gallery stays open to try another')
     applied = strip(doc)
+    // a second click on the deck's own theme is no edit (and no undo step:
+    // section 3's single ⌘Z must still land on the original)
+    await p.click('.ed-theme-tile[data-theme="midnight"]'); await p.waitForTimeout(300)
+    ok(strip(await p.evaluate(() => window.bento.doc)) === applied, 'clicking the same theme again changes nothing')
   })
 
   console.log('\n3. one undo step\n')
@@ -252,6 +266,34 @@ try {
       await m.ctx.close()
     })
   }
+
+  console.log('\n8. the starter deck: the tile is the click\n')
+  await run(async () => {
+    const st = await open(1440, SHELL) // no fixture: the shipped starter deck
+    const sp = st.p
+    const orig = canon(await sp.evaluate(() => window.bento.doc))
+    await sp.evaluate(() => document.activeElement?.blur())
+    await sp.keyboard.press('ArrowRight'); await sp.waitForTimeout(300) // slide 2
+    const drawn = async (sel) => sp.$eval(sel, (e) => getComputedStyle(e).backgroundColor)
+    ok(await openFromFile(sp), 'the gallery opens on the starter')
+    const shown = {}
+    for (const id of ['midnight', 'paper', 'swiss']) shown[id] = await drawn(`.ed-theme-tile[data-theme="${id}"] .ed-theme-thumb > *`)
+    for (const id of ['midnight', 'paper', 'swiss']) {
+      await sp.click(`.ed-theme-tile[data-theme="${id}"]`); await sp.waitForTimeout(300)
+      const canvas = await drawn('.ed-stage-scale .bento-slide')
+      ok(canvas === shown[id], `${id}: the canvas slide is drawn as its tile showed it (tile ${shown[id]}, canvas ${canvas})`)
+    }
+    const swiss = strip(await sp.evaluate(() => window.bento.doc))
+    await sp.click('.ed-theme-tile[data-theme="swiss"]'); await sp.waitForTimeout(300)
+    ok(strip(await sp.evaluate(() => window.bento.doc)) === swiss, 'swiss again changes nothing')
+    const back = []
+    for (let i = 0; i < 3; i++) {
+      await sp.keyboard.press(`${MOD}+z`); await sp.waitForTimeout(300)
+      back.push(canon(await sp.evaluate(() => window.bento.doc)) === orig)
+    }
+    ok(back.join() === 'false,false,true', `three clicks that changed the deck are three ⌘Z back to the starter (${back})`)
+    await st.ctx.close()
+  })
 
   ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } finally {

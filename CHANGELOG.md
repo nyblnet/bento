@@ -15,7 +15,9 @@ pre-1.0.
   the slide panel's Theme section) shows eight themes — Classic, Bento, Paper,
   Swiss, Mint, Midnight, Ember and Terminal — each previewing the slide you are
   on. Pick one and every slide takes its colours, fonts and chart colours at
-  once; colours you chose yourself stay as they are, text that would become hard
+  once; colours you chose yourself stay as they are (see-through ones too),
+  each tile shows exactly what clicking it will do, clicking the theme the deck
+  already has changes nothing, text that would become hard
   to read on its new background is given a readable theme colour, and one ⌘Z
   takes the whole restyle back. Works offline, and older versions of Bento open
   a restyled deck with the same colours. The built-in layouts now follow the

@@ -18687,8 +18687,14 @@ and its mutant rig.
   owns its theme's values from then on, and an older shell reads ordinary literals. A built-in face entry that
   nothing in the deck names any more is dropped (a name, no bytes, so nothing is lost); every other font entry
   is kept.
-- **Adoption is exact and role-ordered.** A colour becomes a ref only if it is EXACTLY one of the deck's current
-  palette colours (RGB, alpha kept): a surface (background, fill, a table header) tries Background 1, Background
+- **Adoption is exact, opaque, once and role-ordered.** A colour becomes a ref only if it is fully opaque and
+  EXACTLY one of the deck's current palette colours (a translucent white veil is the author's pick, never
+  `bg1 /a`), and only while the deck wears no gallery theme yet — read from what a restyle writes (its look,
+  `chartPalette` and `table` defaults all exactly a built-in theme's, `galleryStyled`). On a styled deck an
+  unbound colour that matches the current palette is one the author kept; binding it on the next click is what
+  made a repeat click and A → B → A recolour it. So applying a theme twice is applying it once, on every deck,
+  and A → B → A is A except for text the legibility rescue rebound under B (below), which keeps its readable
+  colour. Ordering: a surface (background, fill, a table header) tries Background 1, Background
   2, the accents, then the inks; ink tries the inks first. Any other colour is the author's and stays a literal.
   Copies are left to follow their main; shadows are never adopted (depth, not brand: a light ink would light
   them on a dark theme). html, chart options, table rows, links, notes, comments, tokens' colours, brand and

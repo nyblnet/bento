@@ -19,8 +19,13 @@
 //      theme, while the author's own colour, face and words stay, a chart on
 //      the deck palette moves and a chart with its own colours does not, and a
 //      component copy is left to follow its main.
-//   4. It is deterministic: twice is once, A → B → A is A, and the editor's
-//      derive pass after it is a fixed point.
+//   4. It is deterministic: twice is once on every deck and every theme (the
+//      starter deck included — a second click is no edit), A → B → A is A
+//      wherever no text had to be rescued, and where it was (the starter)
+//      the deck is still A's fixed point and everything that read still
+//      reads; the editor's derive pass after it is a fixed point; a tile's
+//      preview is what the click gives that slide (light or dark included);
+//      a translucent colour the author picked is never bound.
 //   5. The starter deck's display token takes the new heading face.
 //   6. It is additive: the result round-trips parseDoc and validateDoc finds
 //      nothing new; previewDoc leaves its input alone.
@@ -46,14 +51,24 @@ import { Store } from '../slides/src/store.ts'
 // the rig fails on the missing file by name rather than at bundle time.
 const themesModule: typeof import('../slides/src/themes.ts') =
   await import(pathToFileURL(resolve(process.cwd(), 'slides/src/themes.ts')).href)
-const { BUILTIN_THEMES, LEGACY_LAYOUT_LITERALS, applyTheme, previewDoc, themeMatches, firstFamily } = themesModule
+const { BUILTIN_THEMES, LEGACY_LAYOUT_LITERALS, applyTheme, previewDoc, themeMatches, firstFamily, galleryStyled } = themesModule
 
 let checks = 0
 let failures = 0
 const ok = (cond: boolean, msg: string) => { checks++; if (!cond) { failures++; console.log(`  FAIL  ${msg}`) } else console.log(`  ok    ${msg}`) }
 const json = (v: unknown) => JSON.stringify(v)
+/** JSON with sorted keys and undefined dropped: equal documents, whatever order their keys were written in */
+const canon = (v: unknown): string => {
+  if (!v || typeof v !== 'object') return JSON.stringify(v)
+  if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']'
+  const o = v as Record<string, unknown>
+  return '{' + Object.keys(o).filter((k) => o[k] !== undefined).sort().map((k) => JSON.stringify(k) + ':' + canon(o[k])).join(',') + '}'
+}
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 const theme = (id: string) => BUILTIN_THEMES.find((t) => t.id === id)!
+// the starter is built once (it is slow to build) and copied per use
+const STARTER = starterDoc()
+const starterCopy = (): BentoDoc => clone(STARTER)
 
 // --- colour maths, independent of the app's ----------------------------------
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
@@ -247,6 +262,75 @@ console.log('\n4. deterministic\n')
   }
 }
 
+console.log('\n4b. deterministic on every deck, and the tile shows the click\n')
+{
+  const decks: Array<[string, () => BentoDoc]> = [['starter', starterCopy], ['new', newDoc], ['legacy', legacyDeck]]
+  for (const [name, mk] of decks) {
+    const twice: string[] = []
+    for (const th of BUILTIN_THEMES) {
+      const d = mk()
+      applyTheme(d, th)
+      const once = json(d)
+      applyTheme(d, th)
+      if (json(d) !== once) twice.push(th.id)
+    }
+    ok(twice.length === 0, `${name}: applying any theme twice is applying it once${twice.length ? ' — not for ' + twice.join(', ') : ''}`)
+  }
+  for (const [name, mk] of decks.filter(([n]) => n !== 'starter')) {
+    const bad: string[] = []
+    for (const a of BUILTIN_THEMES) {
+      const d = mk()
+      applyTheme(d, a)
+      const A = canon(d)
+      for (const b of BUILTIN_THEMES) {
+        if (b === a) continue
+        const e = JSON.parse(json(d)) as BentoDoc
+        applyTheme(e, b)
+        applyTheme(e, a)
+        if (canon(e) !== A) bad.push(`${a.id}→${b.id}`)
+      }
+    }
+    ok(bad.length === 0, `${name}: A → B → A is A for every pair of themes${bad.length ? ' — not for ' + bad.slice(0, 8).join(', ') : ''}`)
+  }
+  // the gallery's fingerprint: a deck wears a theme once it has been applied
+  ok(galleryStyled(newDoc()) === null && galleryStyled(starterCopy()) === null, 'a new deck and the starter wear no gallery theme yet')
+  for (const th of BUILTIN_THEMES) {
+    const d = starterCopy()
+    applyTheme(d, th)
+    if (galleryStyled(d)?.id !== th.id) ok(false, `${th.id}: the restyled deck reads as wearing it (${galleryStyled(d)?.id})`)
+  }
+  ok(true, 'every restyled starter deck reads as wearing its theme')
+  // the tile is the click: which way round the theme goes is the deck's call
+  for (const [name, mk] of decks) {
+    const off: string[] = []
+    for (const th of BUILTIN_THEMES) {
+      const d = mk()
+      const real = JSON.parse(json(d)) as BentoDoc
+      applyTheme(real, th)
+      d.slides.forEach((s, i) => {
+        const pv = previewDoc(d, s, th)
+        const want = real.slides[i]
+        const els = (x: Slide) => x.elements.map((e) => [(e as { color?: unknown }).color, (e as { fill?: unknown }).fill])
+        if (pv.slides[0].background !== want.background || json(els(pv.slides[0])) !== json(els(want))) off.push(`${th.id}#${i + 1}`)
+      })
+    }
+    ok(off.length === 0, `${name}: every tile shows each slide exactly as the click colours it${off.length ? ' — not ' + off.slice(0, 8).join(', ') + ` (${off.length})` : ''}`)
+  }
+  // a colour the author picked with its own alpha is theirs, even when its
+  // RGB is a palette colour (a white veil stays white, a navy wash navy)
+  {
+    const d = newDoc()
+    const picks = ['rgba(255,255,255,0.5)', '#1E2A3A66', '#FFFFFF80', 'rgba(247, 166, 0, 0.3)']
+    picks.forEach((fill, i) => d.slides[0].elements.push(defaultShape('rect', { id: `veil${i}`, fill })))
+    applyTheme(d, theme('midnight'))
+    const moved = picks.filter((fill, i) => {
+      const e = d.slides[0].elements.find((x) => x.id === `veil${i}`) as unknown as { fill: string; themeRefs?: Record<string, string> }
+      return e.fill !== fill || !!e.themeRefs?.fill
+    })
+    ok(moved.length === 0, `translucent colours the author picked are kept and unbound${moved.length ? ' — moved: ' + moved.join(', ') : ''}`)
+  }
+}
+
 console.log("\n5. the starter deck's type follows\n")
 {
   const d = starterDoc()
@@ -314,6 +398,29 @@ console.log('\n5b. text that read well still reads\n')
     const lost = b0.filter(([k, v]) => v && after.get(k) === false).map(([k]) => k)
     ok(lost.length === 0, `${th.id}: every starter text that read ≥ 3:1 still does${lost.length ? ' — lost: ' + lost.slice(0, 6).join(', ') : ''}`)
     void ids
+  }
+  // …and after a round trip through every other theme. The starter rescues
+  // text a theme would make unreadable, so a round trip can leave that text
+  // on the colour it was rescued to; the deck is then still A's own fixed
+  // point (another click on A is no edit) and what read still reads.
+  const b0 = [...readable(STARTER).entries()]
+  for (const a of BUILTIN_THEMES) {
+    const lost: string[] = [], notFixed: string[] = []
+    for (const b of BUILTIN_THEMES) {
+      if (b === a) continue
+      const d = starterCopy()
+      applyTheme(d, a)
+      applyTheme(d, b)
+      applyTheme(d, a)
+      const back = json(d)
+      applyTheme(d, a)
+      if (json(d) !== back || !themeMatches(d, a)) notFixed.push(b.id)
+      derive(d, deriveMemory(d))
+      const after = readable(d)
+      for (const [k, v] of b0) if (v && after.get(k) === false) lost.push(`${b.id}:${k}`)
+    }
+    ok(notFixed.length === 0, `${a.id} → any → ${a.id}: another ${a.id} is no edit${notFixed.length ? ' — not via ' + notFixed.join(', ') : ''}`)
+    ok(lost.length === 0, `${a.id} → any → ${a.id}: every starter text that read ≥ 3:1 still does${lost.length ? ' — lost: ' + lost.slice(0, 4).join(', ') : ''}`)
   }
   ok(before.size > 50, `the check sees the starter's text (${before.size} boxes)`)
 }

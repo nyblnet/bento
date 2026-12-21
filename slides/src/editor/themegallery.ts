@@ -99,6 +99,13 @@ export function openThemeGallery(store: Store, opts: ThemeGalleryOpts = {}) {
     tile.addEventListener('click', () => {
       if (store.readOnly) return
       opts.beforeApply?.()
+      // the deck already wears it: a second click is no edit and no undo
+      // step (applyTheme is idempotent; the assets it never reads stay out
+      // of the dry run)
+      const dry = structuredClone({ ...store.doc, assets: undefined })
+      const was = JSON.stringify(dry)
+      applyTheme(dry, th)
+      if (JSON.stringify(dry) === was) { refresh(); return }
       store.commit(() => { applyTheme(store.doc, th) })
       injectPreviewFonts(store)
       opts.toast?.(t('Theme “{name}” applied — ⌘Z undoes', { name: th.name }))

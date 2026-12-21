@@ -14,10 +14,12 @@
 // WHAT FOLLOWS THE THEME, in applyTheme's order:
 //   1. what the built-in layouts put on a slide before they carried refs
 //      (their exact literals, on their exact ids) is bound as they are now;
-//   2. ADOPTION: an unbound colour that is EXACTLY one of the deck's current
-//      palette colours becomes a ref to that slot (role-ordered: a surface
-//      prefers a background slot, ink a text slot). Any other colour is the
-//      author's and stays put;
+//   2. ADOPTION, once, on a deck no gallery theme has styled yet
+//      (galleryStyled): an unbound, fully opaque colour that is EXACTLY one
+//      of the deck's current palette colours becomes a ref to that slot
+//      (role-ordered: a surface prefers a background slot, ink a text slot).
+//      Any other colour — a translucent veil included — is the author's and
+//      stays put;
 //   3. the theme's fields are written (the Background 1 / Text 1 pair swapped
 //      for a deck whose slides sit on its ink, so a dark theme makes it dark);
 //   4. charts still on the deck's chart palette take the new one, and their
@@ -169,6 +171,27 @@ export function themeMatches(doc: BentoDoc, th: DeckTheme): boolean {
     sameFace(t.fontFamily, th.body)
 }
 
+/** The table defaults a theme writes (applyTheme step 4). */
+const themeTable = (p: DeckTheme['palette']) =>
+  ({ headerBg: p.bg2, headerColor: p.tx2, color: p.tx1, zebra: p.tx1 + '0D', borderColor: p.tx1 + '24' })
+
+/**
+ * Is the deck wearing a gallery theme now — its look, its chart palette and
+ * its table defaults all exactly a built-in theme's? A fingerprint of what
+ * applyTheme writes, read from fields the format already has.
+ */
+export function galleryStyled(doc: BentoDoc): DeckTheme | null {
+  const t = doc.theme
+  const lc = (a: readonly string[] | undefined) => (a ?? []).map((c) => c.toLowerCase()).join()
+  for (const th of BUILTIN_THEMES) {
+    if (!themeMatches(doc, th) || lc(t.chartPalette) !== lc(th.chart) || !t.table) continue
+    const want = themeTable(th.palette) as Record<string, string>
+    const have = t.table as Record<string, unknown>
+    if (Object.entries(want).every(([k, v]) => typeof have[k] === 'string' && (have[k] as string).toLowerCase() === v.toLowerCase())) return th
+  }
+  return null
+}
+
 /** Do more of the deck's slides sit on its ink (Text 1) than on its
  *  background (Background 1)? By the slides' bindings, so the answer does
  *  not change from one theme to the next. */
@@ -235,8 +258,10 @@ const SURFACE = new Set(['background', 'fill', 'style.headerBg'])
 
 /** The slot a colour exactly is, in the order its role prefers. */
 function slotFor(colour: string, path: string, palette: Palette): Slot | null {
+  // only a fully opaque colour IS a palette colour: a translucent white veil
+  // or a tinted wash is the author's own pick, alpha and all
   const rgb = rgbOf(colour)
-  if (!rgb || transparent(colour)) return null
+  if (!rgb || transparent(colour) || !opaque(colour)) return null
   const last = path.split('.').pop()!
   const order = SURFACE.has(path) || last === 'background' ? SURFACE_ORDER : INK_ORDER
   for (const s of order) if (rgbOf(palette[s]) === rgb) return s
@@ -381,8 +406,10 @@ function upgradeLegacyLayouts(doc: BentoDoc): number {
 
 /**
  * Restyle the whole deck with `th`, in place. Pure (no DOM) and deterministic:
- * applying the same theme twice changes nothing the second time, and A → B → A
- * comes back to the first A. Returns what it did, for the toast and the rigs.
+ * applying the same theme twice changes nothing the second time, on any deck.
+ * A → B → A comes back to the first A unless B had to rescue text (step 7):
+ * that text keeps the readable colour it was rescued to, and the deck is
+ * still A's fixed point. Returns what it did, for the toast and the rigs.
  */
 export function applyTheme(doc: BentoDoc, th: DeckTheme): ApplyResult {
   const res: ApplyResult = { bound: 0, upgraded: 0, kept: 0, charts: 0, fonts: 0 }
@@ -405,8 +432,13 @@ export function applyTheme(doc: BentoDoc, th: DeckTheme): ApplyResult {
   // 2. layouts from before refs
   res.upgraded = upgradeLegacyLayouts(doc)
 
-  // 3. adoption: a colour that IS one of the deck's colours becomes a ref to it
-  for (const s of holdersOf(doc)) {
+  // 3. adoption: a colour that IS one of the deck's colours becomes a ref to it.
+  // Once, on a deck the gallery has not styled yet: on a deck that already
+  // wears a gallery theme every colour that was the deck's is bound, and an
+  // unbound one that happens to match the CURRENT theme's palette is a
+  // colour the author kept — binding it now would make a second click on
+  // the same tile (or A → B → A) recolour it.
+  if (!galleryStyled(doc)) for (const s of holdersOf(doc)) {
     if (typeof s.background === 'string') adopt(s as unknown as Holder, 'background', before, res)
     for (const el of s.elements) {
       if (isCopy(el)) continue // a copy follows its main (components.ts)
@@ -429,7 +461,7 @@ export function applyTheme(doc: BentoDoc, th: DeckTheme): ApplyResult {
   t.fontFamily = th.body
   if (sameFace(th.heading, th.body)) delete t.headingFamily
   else t.headingFamily = th.heading
-  t.table = { ...t.table, headerBg: p.bg2, headerColor: p.tx2, color: p.tx1, zebra: p.tx1 + '0D', borderColor: p.tx1 + '24' }
+  t.table = { ...t.table, ...themeTable(p) }
   t.chartPalette = th.chart.slice()
 
   // 5. charts still on the deck's palette, and their type
@@ -457,9 +489,12 @@ export function applyTheme(doc: BentoDoc, th: DeckTheme): ApplyResult {
 
   // 6. type: the deck's heading and body faces become the theme's
   const twoFaces = !sameFace(oldHead, oldBody)
+  // a face that already IS the one it would take keeps its own stack (a
+  // code box's longer monospace list stays when Terminal's heading is mono)
+  const keepSame = (cur: string, next: string | null) => (next && !sameFace(cur, next) ? next : null)
   const faceFor = (cur: string, heading: boolean): string | null => {
-    if (twoFaces && sameFace(cur, oldHead)) return th.heading
-    if (sameFace(cur, oldBody)) return heading ? th.heading : th.body
+    if (twoFaces && sameFace(cur, oldHead)) return keepSame(cur, th.heading)
+    if (sameFace(cur, oldBody)) return keepSame(cur, heading ? th.heading : th.body)
     return null
   }
   for (const s of holdersOf(doc)) for (const el of s.elements) {
@@ -477,7 +512,7 @@ export function applyTheme(doc: BentoDoc, th: DeckTheme): ApplyResult {
     if (tok.type !== 'fontFamily') continue
     for (const [mode, v] of Object.entries(tok.values)) {
       if (typeof v !== 'string') continue
-      const next = twoFaces && sameFace(v, oldHead) ? th.heading : sameFace(v, oldBody) ? th.body : null
+      const next = keepSame(v, twoFaces && sameFace(v, oldHead) ? th.heading : sameFace(v, oldBody) ? th.body : null)
       if (next && next !== v) tok.values[mode] = next
     }
   }
@@ -539,12 +574,17 @@ export function applyTheme(doc: BentoDoc, th: DeckTheme): ApplyResult {
     rescued = true
   })
   if (rescued) { resolveThemeRefs(doc); canonicalAlphaRefs(doc) }
-  // 8. the shell's faces the theme names, appended (after the settle, so a
-  // literal bound to a font token already holds the token's new face); a built-in face nothing
-  // names any more leaves (it is a name, not bytes — nothing is lost)
-  const fonts = [...(doc.fonts ?? [])]
+  // 8. the shell's faces the theme names, last and in the theme's order
+  // (after the settle, so a literal bound to a font token already holds the
+  // token's new face — and in a fixed order, so A → B → A lists them as A
+  // did); a built-in face nothing names any more leaves (it is a name, not
+  // bytes — nothing is lost). The deck's own entries keep their place.
+  const fam = (f: { family: string }) => f.family.toLowerCase()
+  const themeFams = new Set((th.faces ?? []).map(fam))
+  const fonts = (doc.fonts ?? []).filter((x) => !(x.asset.startsWith('builtin:') && themeFams.has(fam(x))))
   for (const f of th.faces ?? []) {
-    if (!fonts.some((x) => x.family.toLowerCase() === f.family.toLowerCase())) fonts.push({ ...f })
+    if (fonts.some((x) => fam(x) === fam(f))) continue // the deck's own file of that family
+    fonts.push(doc.fonts?.find((x) => fam(x) === fam(f)) ?? { ...f })
   }
   const named = facesInUse(doc)
   const kept = fonts.filter((f) => !f.asset.startsWith('builtin:') || named(f.family))
@@ -578,20 +618,23 @@ function facesInUse(doc: BentoDoc): (family: string) => boolean {
 
 /**
  * A one-slide document showing `slide` as `th` would restyle it, for a
- * gallery tile. The input is not touched: the slide and the theme are
- * cloned, the slide list and fonts are new arrays, and the assets are shared
- * read-only (applyTheme never writes them).
+ * gallery tile. It is exactly what the click gives that slide, because it IS
+ * the click, on a copy of the whole deck: which way round the theme goes, a
+ * component copy following a main on another slide, and the rescue are all
+ * the whole deck's call, never one slide's. The input is not touched: every
+ * slide, layout and the theme are cloned; the assets are shared read-only
+ * (applyTheme never reads or writes them).
  */
 export function previewDoc(doc: BentoDoc, slide: Slide, th: DeckTheme): BentoDoc {
-  const clone: BentoDoc = {
-    ...doc,
-    slides: [structuredClone(slide)],
+  const at = doc.slides.indexOf(slide)
+  const whole = structuredClone({ ...doc, assets: undefined }) as BentoDoc
+  applyTheme(whole, th)
+  return {
+    ...whole,
+    assets: doc.assets,
+    slides: [at >= 0 ? whole.slides[at] : structuredClone(slide)],
     layouts: undefined,
-    theme: structuredClone(doc.theme),
-    fonts: doc.fonts?.slice(),
   }
-  applyTheme(clone, th)
-  return clone
 }
 
 /** The faces every theme names — injected while the gallery is open so each tile draws in its own type. */
