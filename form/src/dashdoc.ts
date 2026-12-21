@@ -43,6 +43,7 @@
 import { newDocId, questions } from './model.ts'
 import type { FormDoc, Item, Option, Response } from './model.ts'
 import { isRealDate } from './logic.ts'
+import type { ResultsFilter } from './contract.ts'
 import { LEAD_HEADS, answerOf, counted, headOf, isoUTC, optionHead, uniqueHeads } from './results.ts'
 
 const DASH_FORMAT = 'bento/dash'
@@ -145,12 +146,13 @@ function dateUTC(at: number): string | null {
 }
 
 /**
- * The counted responses as a `bento/dash` document: a fresh docId, the title
+ * The responses the filter keeps (by default every one not a test) as a
+ * `bento/dash` document: a fresh docId, the title
  * `${form title} responses`, one dataset sheet with a row per response
  * (oldest first) and a typed column per question.
  */
-export function toDashDoc(doc: FormDoc): object {
-  const rows = counted(doc)
+export function toDashDoc(doc: FormDoc, filter?: ResultsFilter): object {
+  const rows = counted(doc, filter)
   const drafts: Draft[] = [
     { head: LEAD_HEADS.response, type: 'text', cell: (r) => String(r.rid) },
     { head: LEAD_HEADS.submitted, type: 'date', cell: (r) => dateUTC(r.at) },

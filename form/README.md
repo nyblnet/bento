@@ -72,7 +72,11 @@ public key (ephemeral ECDH P-256, HKDF-SHA-256, AES-GCM-256; `src/seal.ts`) and
 hands the respondent a small `.bento-response` file and the same thing as a
 pasteable code. Only the owner file can open it. Importing one into Results
 adds it to the owner file; the same response twice is a duplicate, and a
-response sealed for another form is rejected.
+response sealed for another form is rejected. Results reads them as a summary
+with a chart per question and a responses-per-day timeline, as a table, or one
+at a time (Individual), narrowed by a filter (dates, one answer, test responses)
+that the CSV and bento/dash exports follow and that is never saved; printing
+Results gives a clean summary, or a single response.
 
 Answers are keyed by question id and option id, never by label, so renaming or
 reordering a question does not corrupt what was collected. Conditions ("show

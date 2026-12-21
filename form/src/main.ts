@@ -17,6 +17,7 @@
 
 import './styles.css'
 import './views.css'
+import './results.css'
 import '../../kernel/src/ui/menu.css'
 import '../../kernel/src/ui/dialog.css'
 import { configureApp } from '../../kernel/src/app.ts'
@@ -40,7 +41,7 @@ import {
 } from './model.ts'
 import {
   RESPONSE_FILE_EXT,
-  type CollectState, type FillOpts, type ImportReport, type SealedPayload, type Submitted, type Unmount,
+  type CollectState, type FillOpts, type ImportReport, type ResultsFilter, type SealedPayload, type Submitted, type Unmount,
 } from './contract.ts'
 import { Store } from './store.ts'
 import { starterDoc } from './starter.ts'
@@ -870,13 +871,18 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
   let active: Tab | null = null
   let unmount: Unmount | null = null
 
+  /** What Results is filtered to: view state of this window, never saved.
+   *  Both exports apply it, the CSV and the bento/dash hand-off alike. */
+  let resultsFilter: ResultsFilter = {}
   const resultsOpts = {
     store,
     importTexts: (texts: string[]) => importTexts(texts),
-    exportCSV: (): void => {
+    exportCSV: (filter?: ResultsFilter): void => {
       // The BOM is what makes spreadsheet apps read the file as UTF-8.
-      downloadFile('﻿' + toCSV(store.doc), `${fileBase(store.doc.title)} responses.csv`)
+      downloadFile('﻿' + toCSV(store.doc, filter ?? resultsFilter), `${fileBase(store.doc.title)} responses.csv`)
     },
+    get filter(): ResultsFilter { return resultsFilter },
+    onFilter: (f: ResultsFilter): void => { resultsFilter = f },
     scoreOf: (r: Response): { got: number; max: number } | null => {
       const s = scoreAnswers(store.doc, r.answers)
       return s ? { got: s.got, max: s.max } : null
@@ -1196,8 +1202,8 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
   /** The responses as bento/dash document JSON, or null (and a reason on the
    *  status line) when there are none to hand over. */
   function dashJson(): string | null {
-    if (!counted(store.doc).length) { status(t('There are no responses to hand to bento/dash yet.')); return null }
-    return JSON.stringify(toDashDoc(store.doc))
+    if (!counted(store.doc, resultsFilter).length) { status(t('There are no responses to hand to bento/dash yet.')); return null }
+    return JSON.stringify(toDashDoc(store.doc, resultsFilter))
   }
 
   // ─────────────────────────────────────────────────────────── the menu
@@ -1227,7 +1233,7 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     menu.separator()
     // The typed hand-off to bento/dash (dashdoc.ts). Refused, not just greyed,
     // when there is nothing to hand over: the handler is also reachable late.
-    const none = counted(store.doc).length === 0
+    const none = counted(store.doc, resultsFilter).length === 0
     const dashHint = none ? t('There are no responses yet') : t('A workbook of the answers, with typed columns')
     menu.item(t('Copy responses for bento/dash'), () => {
       const json = dashJson()
@@ -1410,11 +1416,12 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
       return copy ? serializeFile(copy) : null
     },
     importResponses: (texts: string[]) => importTexts(texts),
-    toCSV: () => toCSV(store.doc),
+    // what Export CSV would write: the filter Results shows applies
+    toCSV: () => toCSV(store.doc, resultsFilter),
     // the language engine, so `bento.i18n.setLocale('x-pseudo')` can audit
     i18n: i18nApi,
     // the counted responses as a bento/dash document (dashdoc.ts)
-    toDashDoc: () => toDashDoc(store.doc),
+    toDashDoc: () => toDashDoc(store.doc, resultsFilter),
   })
 }
 

@@ -15,6 +15,29 @@ from every earlier version, and unknown fields are preserved. Versions follow
 
 bento/form has not been released yet.
 
+- **Results that read at a glance.** Every question gets a chart under its
+  text bar list (which stays, so nothing is told by colour alone): a ring for
+  choice, dropdown and yes / no, columns for checkboxes (most chosen first),
+  a histogram for scales, ratings and number answers, a Net Promoter Score
+  for a 0..10 scale (the number, a stacked bar and the three groups in
+  words), a small bar per ranked option, and a heatmap for a grid. A
+  responses-per-day timeline leads the summary, labelled as the
+  respondent's clock (by month past a year, by year past twenty). Light and
+  dark each have their own colour steps; right to left, the charts read from
+  the right. A stranger's answer or clock can be any finite number, so a
+  number answer of 1e20 or 1e308 still gives a few columns and a clock off
+  by millennia is left out of the timeline, rather than hanging Results.
+  A filter narrows Results by date range, by one answer ("Pet is Dog",
+  "Drinks includes Tea") and with or without test responses (left out by
+  default), says "Showing N of M responses", and applies to the summary, the
+  table, the new Individual view, Export CSV and the bento/dash hand-off. It
+  is view state and never saved into the file. The new Individual tab shows
+  one response at a time: Previous / Next or the arrow keys (mirrored right to
+  left), "Response 3 of 40", a search that narrows to responses containing a
+  text, the score of a quiz, and the same Test and Delete as the table.
+  Printing Results gives a clean summary without the app's chrome, and
+  "Print this response" prints just the one.
+
 - **Responses as a bento/dash workbook.** The owner file's menu gains "Copy
   responses for bento/dash" and "Save responses as a bento/dash data file…":
   the counted responses as one dataset with typed columns (numbers, dates,

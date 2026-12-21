@@ -18677,3 +18677,18 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/form: the Results filter is view state; charts are app-local
+
+- **Owner: bento/form.** The Results filter (date range, one answer, include test responses) lives in the
+  window only: `ResultsFilter` in `form/src/contract.ts`, held by `main.ts` while the window is open. It is
+  never written into the document, so no format field is added and older builds are unaffected. Both exports
+  (CSV and the bento/dash hand-off) take the filter the owner is looking at; with no filter they are byte for
+  byte what they were (test responses left out).
+- **Days are the respondent's clock** (`Response.at`) read in the viewer's time zone, for the filter and the
+  responses-per-day timeline alike; the timeline says so. A response with no readable time is left out once a
+  day bound is set.
+- **Charts are `form/src/charts.ts`**, SVG and DOM built with createElementNS / textContent only, no library.
+  They sit over the existing text bar lists and are aria-hidden (or a `role="img"` with a summary in words
+  where no list carries the numbers). If a shared kernel chart module ever exists, this is the module to fold
+  into it.
