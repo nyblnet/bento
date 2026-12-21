@@ -92,5 +92,5 @@ jobs:
         # small files) in the built file: boot, channel switch, search, post,
         # save, Markdown export and a post crossing two tabs, each against a
         # budget about five times a laptop's time (reasons in the rig). Full
-        # tier: about a minute, and it times, so it runs alone.
+        # tier: about 25 s, and it times, so it runs alone.
         run: node scripts/test-talk-scale.mjs

@@ -172,12 +172,12 @@ built from the packed table, so it cannot offer a different set.
 
   | messages | file | open | switch channel | search (page / model) | post | save | Markdown export | tab → tab |
   |---:|---:|---:|---:|---:|---:|---:|---:|---:|
-  | 10,000 | 2.0 MB | 460–590 | 130–150 | 90–105 / 4–6 | 90–210 | 80–140 | 120–210 | 340–500 |
-  | 50,000 | 9.5 MB | 870–1,060 | 130–250 | 110–130 / 16–20 | 490–525 | 200–250 | 290–435 | 800–870 |
+  | 10,000 | 2.0 MB | 460–770 | 130–245 | 90–115 / 4–6 | 90–210 | 80–140 | 110–210 | 330–500 |
+  | 50,000 | 9.5 MB | 870–1,060 | 130–250 | 110–150 / 16–20 | 490–580 | 200–260 | 290–525 | 800–1,080 |
 
   At 50,000 most of a post is the sync session's whole-document diff (about
   0.6 s of the work around it, in the kernel), and a post reaches another tab
-  in under a second. The rig's budgets are about five times these numbers;
+  in about a second. The rig's budgets are about five times these numbers;
   beyond 50,000 messages nothing has been measured.
 
 ## The model
@@ -246,7 +246,7 @@ node ../scripts/test-talk-sync.ts           # the messenger on the sync engine
 node ../scripts/test-talk-export.ts         # the Markdown export, and what a peer cannot forge in it
 node ../scripts/test-talk-boot-browser.mjs  # the built shell boots and saves (needs Playwright)
 node ../scripts/test-talk-browser.mjs       # the UI, and two people live through the relay code
-node ../scripts/test-talk-scale.mjs         # 10,000 and 50,000 messages: times and budgets (about a minute)
+node ../scripts/test-talk-scale.mjs         # 10,000 and 50,000 messages: times and budgets (about 25 s)
 ```
 
 ## Working here
