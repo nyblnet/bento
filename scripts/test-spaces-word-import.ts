@@ -60,18 +60,39 @@ async function refused(p: Promise<unknown> | (() => unknown), reason: string, ms
 
 // ---- a ZIP writer, store and deflate, with room to lie --------------------------
 
-interface Entry { name: string; data: Uint8Array | string; deflate?: boolean; declare?: number; flags?: number }
+interface Entry { name: string; data: Uint8Array | string; deflate?: boolean; declare?: number; flags?: number; shareWith?: number }
 const te = new TextEncoder()
+/** the crc and deflated bytes of an array the rig reuses across entries */
+const packed = new WeakMap<Uint8Array, { crc: number; deflated: Uint8Array }>()
+function pack(raw: Uint8Array): { crc: number; deflated: Uint8Array } {
+  let got = packed.get(raw)
+  if (!got) { got = { crc: crc32(raw), deflated: new Uint8Array(deflateRawSync(raw)) }; packed.set(raw, got) }
+  return got
+}
 function zip(entries: Entry[]): Uint8Array {
   const chunks: Uint8Array[] = []
   const cd: Uint8Array[] = []
   let off = 0
+  const made: Array<{ off: number; crc: number; csize: number; usize: number; deflate: boolean }> = []
   for (const e of entries) {
+    // an entry that SHARES another's bytes: a directory record only, pointing
+    // at the earlier entry's local header (the overlapping-entry bomb)
+    if (e.shareWith !== undefined) {
+      const src = made[e.shareWith]
+      const name = te.encode(e.name)
+      const ch = new DataView(new ArrayBuffer(46))
+      ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true)
+      ch.setUint16(10, src.deflate ? 8 : 0, true); ch.setUint32(16, src.crc, true); ch.setUint32(20, src.csize, true)
+      ch.setUint32(24, src.usize, true); ch.setUint16(28, name.length, true); ch.setUint32(42, src.off, true)
+      cd.push(new Uint8Array(ch.buffer), name)
+      made.push(src)
+      continue
+    }
     const raw = typeof e.data === 'string' ? te.encode(e.data) : e.data
-    const body = e.deflate ? new Uint8Array(deflateRawSync(raw)) : raw
+    const body = e.deflate ? pack(raw).deflated : raw
     const name = te.encode(e.name)
     const usize = e.declare ?? raw.length
-    const crc = crc32(raw)
+    const crc = e.deflate ? pack(raw).crc : crc32(raw)
     const lh = new DataView(new ArrayBuffer(30))
     lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, e.flags ?? 0, true)
     lh.setUint16(8, e.deflate ? 8 : 0, true); lh.setUint32(14, crc, true)
@@ -82,6 +103,7 @@ function zip(entries: Entry[]): Uint8Array {
     ch.setUint16(10, e.deflate ? 8 : 0, true); ch.setUint32(16, crc, true); ch.setUint32(20, body.length, true)
     ch.setUint32(24, usize, true); ch.setUint16(28, name.length, true); ch.setUint32(42, off, true)
     cd.push(new Uint8Array(ch.buffer), name)
+    made.push({ off, crc, csize: body.length, usize, deflate: !!e.deflate })
     off += 30 + name.length + body.length
   }
   const cdSize = cd.reduce((n, c) => n + c.length, 0)
@@ -193,6 +215,23 @@ await refused(() => parseXml('<a b="unclosed></a>'), 'damaged', 'an unclosed att
   const ms = performance.now() - t0
   ok(ms < 1500, `200,000 elements parse in linear time (${ms.toFixed(0)} ms)`)
 }
+{
+  // stray end tags under a deep stack: each used to be searched for down the
+  // whole stack, so 7 million of them under 255 open elements took seconds.
+  // Timed against the same tags under ONE open element, so the row measures
+  // the shape of the cost, not this machine's speed.
+  const strays = '</b>'.repeat(2_000_000)
+  const time = (depth: number) => { const t0 = performance.now(); const x = parseXml(`${'<a>'.repeat(depth)}${strays}<c/>`); return { x, ms: performance.now() - t0 } }
+  time(1)
+  const shallow = time(1)
+  const deep = time(255)
+  const x = deep.x
+  ok(deep.ms < shallow.ms * 2 + 30, `2,000,000 stray end tags cost the same under 255 open elements as under one (${deep.ms.toFixed(0)} ms vs ${shallow.ms.toFixed(0)} ms)`)
+  let deepest = x
+  for (let k = 0; k < 300 && kids(deepest)[0]; k++) deepest = kids(deepest)[0]
+  eq(deepest.name, 'c', 'a stray end tag closes nothing: what follows is still inside the open elements')
+  eq(kids(parseXml('<a><b><c></b><d/></a>')).map((k) => [k.name, kids(k).map((q) => q.name)]), [['b', ['c']], ['d', []]], 'an end tag closes the elements left open inside it, as before')
+}
 
 console.log('part names')
 {
@@ -229,6 +268,15 @@ console.log('package bounds')
   try { preflight(fat) } catch (e) { threw = e }
   ok(threw instanceof PkgError && threw.reason === 'too-large', 'entries that together declare 300 MB are refused before reading')
   await refused(openPackage(zip([{ name: 'a.bin', data: 'x', declare: PKG_LIMITS.entry + 1 }])), 'too-large', 'one entry that declares more than an import takes')
+  // OVERLAPPING entries: many directory records, one deflate stream
+  const mb = new Uint8Array(1024 * 1024)
+  const overlap = zip([{ name: 'word/document.xml', data: mb, deflate: true }, ...Array.from({ length: 150 }, (_, i) => ({ name: `word/media/x${i}.bin`, data: '', shareWith: 0 }))])
+  ok(overlap.length < 20_000, `the overlapping bomb is small on disk (${overlap.length} bytes)`)
+  await refused(openPackage(overlap), 'unsafe', 'entries that share one stream of bytes are refused before any is inflated')
+  // many SMALL entries, each under the per-entry ratio floor, a bomb together
+  const swarm = zip(Array.from({ length: 200 }, (_, i) => ({ name: `p/${i}.xml`, data: mb, deflate: true })))
+  ok(swarm.length < 1_000_000, `200 MB declared in a ${(swarm.length / 1024).toFixed(0)} KB file`)
+  await refused(openPackage(swarm), 'unsafe', 'a package that inflates past the ratio as a whole is refused, though no entry does alone')
   const truncated = docx({ body: para('x') }).slice(0, 200)
   await refused(openPackage(truncated), 'not-zip', 'a truncated download (no central directory)')
 }
@@ -387,6 +435,21 @@ console.log('docx: charts, equations, text boxes')
   eq([d.stats.charts, d.stats.equations], [1, 1], 'counted for the report')
 }
 
+console.log('docx: captions')
+{
+  const styles = STYLES + '<w:style w:type="paragraph" w:styleId="Beschriftung"><w:name w:val="caption"/></w:style><w:style w:type="paragraph" w:styleId="ImageCaption"><w:name w:val="Image Caption"/></w:style>'
+  const pic = `<w:p><w:r><w:drawing><wp:inline><wp:docPr id="1" name="Picture 1" descr="alt"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:blipFill><a:blip r:embed="rImg"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`
+  const d = readDocx(await openPackage(docx({
+    styles,
+    rels: `<Relationship Id="rImg" Type="${REL}/image" Target="media/image1.png"/>`,
+    media: { 'image1.png': PNG },
+    body: [pic, `<w:p><w:pPr><w:pStyle w:val="Beschriftung"/></w:pPr>${run('Figure 1: ')}${run('sales', '<w:i/>')}</w:p>`, para('Body'), para('Table 1: a caption with no picture above it', 'Beschriftung'), pic, para('Pandoc caption', 'ImageCaption')].join(''),
+  })))
+  eq(bodyHtml(d), `<figure><img src="${MEDIA}0" alt="alt"><figcaption>Figure 1: <em>sales</em></figcaption></figure><p>Body</p><p>Table 1: a caption with no picture above it</p><figure><img src="${MEDIA}0" alt="alt"><figcaption>Pandoc caption</figcaption></figure>`,
+    'a Caption paragraph (by style NAME) right after a picture is its caption, marks kept; one anywhere else is a paragraph; pandoc\'s Image Caption too')
+  ok(allowed(d.body), 'figure and figcaption are on the allowlist')
+}
+
 await refused(async () => readDocx(await openPackage(zip([{ name: 'hello.txt', data: 'hi' }]))), 'not-document', 'a ZIP with no Word document in it')
 await refused(async () => readDocx(await openPackage(docx({ body: '' , extra: [] }).slice(0)).then((p) => { p.set('word/document.xml', te.encode('<!DOCTYPE x [<!ENTITY a "aaaaaaaa">]><w:document/>')); return p })), 'unsafe', 'a document.xml carrying a DOCTYPE')
 
@@ -402,6 +465,7 @@ console.log('odt')
       <style:style style:name="T4" style:family="text"><style:text-properties style:text-position="super 58%"/></style:style>
       <style:style style:name="P1" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:break-before="page"/></style:style>
       <style:style style:name="P2" style:family="paragraph" style:parent-style-name="Standard"><style:text-properties fo:font-weight="bold"/></style:style>
+      <style:style style:name="P3" style:family="paragraph" style:parent-style-name="Standard"><style:text-properties style:font-name="Liberation Mono"/></style:style>
       <text:list-style style:name="L1"><text:list-level-style-bullet text:level="1"/><text:list-level-style-number text:level="2"/></text:list-style>
     </office:automatic-styles>
     <office:body><office:text>
@@ -419,6 +483,10 @@ console.log('odt')
       <text:p><draw:frame><draw:image xlink:href="../../outside.png"/></draw:frame>end</text:p>
       <text:p text:style-name="Preformatted_20_Text">pre line</text:p>
       <text:p text:style-name="Quotations">quoted</text:p>
+      <text:p text:style-name="FigureWithCaption"><draw:frame><draw:image xlink:href="Pictures/pic.png"/></draw:frame></text:p>
+      <text:p text:style-name="FigureCaption">A pandoc caption</text:p>
+      <text:p text:style-name="Caption">A caption under no picture</text:p>
+      <text:p text:style-name="P3">npm run build</text:p>
     </office:text></office:body></office:document-content>`
   const styles = `<?xml version="1.0"?><office:document-styles ${ns}><office:styles>
       <style:style style:name="Standard" style:family="paragraph"/>
@@ -448,6 +516,8 @@ console.log('odt')
   ok(out.includes('<p><a href="https://example.org/remote.png">https://example.org/remote.png</a></p>'), 'a web picture is a link')
   ok(out.includes('<p>end</p>'), 'a picture path out of the package is nothing')
   ok(out.includes('<pre>pre line</pre><blockquote>quoted</blockquote>'), 'preformatted and quotation styles')
+  ok(out.includes(`<figure><img src="${MEDIA}0"><figcaption>A pandoc caption</figcaption></figure><p>A caption under no picture</p>`), `a caption paragraph after a picture is its caption; one under no picture a paragraph\n        ${out.slice(-300)}`)
+  ok(out.endsWith('<pre>npm run build</pre>'), 'a paragraph set entirely in a monospace face is code, as in a .docx')
   eq(d.stats.comments, 1, 'the annotation is counted, not imported')
   ok(allowed(d.body), 'every tag and attribute is on the allowlist')
   await refused(async () => readOdt(await openPackage(zip([{ name: 'mimetype', data: 'application/vnd.oasis.opendocument.spreadsheet' }, { name: 'content.xml', data: '<x/>' }]))), 'not-document', 'an OpenDocument spreadsheet is not a text document')

@@ -45,7 +45,9 @@ export const PKG_LIMITS = {
   total: 256 * 1024 * 1024,
   /** declared uncompressed bytes of one entry */
   entry: 64 * 1024 * 1024,
-  /** above this size, an entry may not inflate more than `ratio` times */
+  /** above this size, an entry may not inflate more than `ratio` times —
+   *  and neither may the package as a whole: a thousand small entries that
+   *  each stay under the floor are a bomb together */
   ratioFloor: 1024 * 1024,
   ratio: 200,
   /** characters of one XML part read at all */
@@ -99,6 +101,10 @@ export function preflight(bytes: Uint8Array): void {
   if (count > PKG_LIMITS.entries) throw new PkgError('unsafe', `${count} entries`)
   const dec = new TextDecoder()
   const names = new Set<string>()
+  // where each entry's bytes start: two entries sharing them is the
+  // overlapping-entry bomb (one small deflate stream, inflated once per
+  // entry that points at it), and no archiver writes it
+  const starts = new Set<number>()
   let total = 0
   let p = cdOffset
   for (let i = 0; i < count; i++) {
@@ -118,10 +124,14 @@ export function preflight(bytes: Uint8Array): void {
     names.add(key)
     if (usize > PKG_LIMITS.entry) throw new PkgError('too-large', 'an entry is larger than an import takes')
     if (usize > PKG_LIMITS.ratioFloor && usize > csize * PKG_LIMITS.ratio) throw new PkgError('unsafe', 'an entry inflates like a decompression bomb')
+    const start = u32(bytes, p + 42)
+    if (starts.has(start)) throw new PkgError('unsafe', 'two entries share their bytes')
+    starts.add(start)
     total += usize
     if (total > PKG_LIMITS.total) throw new PkgError('too-large', 'the package inflates past what an import takes')
     p += 46 + nameLen + extraLen + commentLen
   }
+  if (total > PKG_LIMITS.ratioFloor && total > bytes.length * PKG_LIMITS.ratio) throw new PkgError('unsafe', 'the package inflates like a decompression bomb')
 }
 
 /** Open a package: refuse it, or return its parts. */
@@ -197,6 +207,10 @@ export function parseXml(text: string): XEl {
   if (text.length > PKG_LIMITS.xml) throw new PkgError('too-large', 'an XML part is larger than an import reads')
   const root: XEl = { name: '#document', attrs: new Map(), kids: [] }
   const stack: XEl[] = [root]
+  // how many elements of each name are open: an end tag that closes none
+  // is ignored at once, instead of searched for down the whole stack (a part
+  // of nothing but stray end tags under a deep stack was quadratic)
+  const open = new Map<string, number>()
   let nodes = 0
   let i = 0
   const n = text.length
@@ -232,9 +246,14 @@ export function parseXml(text: string): XEl {
       const end = text.indexOf('>', lt + 2)
       if (end < 0) throw new PkgError('damaged', 'an unclosed end tag')
       const name = text.slice(lt + 2, end).trim()
-      // close up to the matching element; a stray end tag is ignored
-      for (let k = stack.length - 1; k > 0; k--) {
-        if (stack[k].name === name) { stack.length = k; break }
+      // close up to the matching element; a stray end tag is ignored. Each
+      // element is popped at most once, so this is linear over the part.
+      if (open.get(name)) {
+        for (;;) {
+          const top = stack.pop()!
+          open.set(top.name, (open.get(top.name) ?? 1) - 1)
+          if (top.name === name) break
+        }
       }
       i = end + 1
       continue
@@ -269,6 +288,7 @@ export function parseXml(text: string): XEl {
     if (!selfClose) {
       if (stack.length > PKG_LIMITS.depth) throw new PkgError('unsafe', 'XML nested too deep')
       stack.push(el)
+      open.set(name, (open.get(name) ?? 0) + 1)
     }
     i = j
   }
