@@ -7,6 +7,16 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Command palette": "コマンドパレット",
+  "Command palette — search every action by name": "コマンドパレット — すべての操作を名前で検索",
+  "New dataset": "新しいデータセット",
+  "New spreadsheet": "新しいスプレッドシート",
+  "Next sheet": "次のシート",
+  "No columns are frozen.": "固定されている列はありません。",
+  "No matching command": "一致するコマンドはありません",
+  "Previous sheet": "前のシート",
+  "Select all": "すべて選択",
+  "Type a command…": "コマンドを入力…",
   "(Blanks)": "（空白）",
   "(Select all)": "（すべて選択）",
   "(blank)": "(空白)",

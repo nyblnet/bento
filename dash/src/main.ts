@@ -32,7 +32,11 @@ import {
 import { startTheme } from '../../kernel/src/theme.ts'
 import { putRecovery, pruneOld, onRecoveryOff, recoveryOff } from '../../kernel/src/autosave.ts'
 import { FileWriteBack } from './writeback.ts'
-import { mountAbout, openAbout, openSettings, rememberVersion, checkAtLaunch } from './about.ts'
+import { mountAbout, openAbout, openSettings, openVersionHistory, rememberVersion, checkAtLaunch } from './about.ts'
+import { installPalette } from './paletteui.ts'
+import './palette.css'
+import { freezeThroughPatch } from './panels.ts'
+import { freezeAt, readFrozen } from './rowcol.ts'
 import { runSql, sqlRows } from './sql.ts'
 import { mountPanels, KIT, type Panels } from './panels.ts'
 import { installStory, closeStoryEditor } from './story.ts'
@@ -1867,6 +1871,50 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   })
   // COMMENT, the toolbar tool (it was a floating pill over the grid).
   app.querySelector('[data-act="comment"]')!.addEventListener('click', () => comments.commentOnSelection())
+
+  // ⌘K / ⇧⌘P — THE COMMAND PALETTE (palette.ts, paletteui.ts). Every command
+  // is a route to a door that already exists: a bar button is clicked, a key is
+  // pressed at the grid, and the verbs below call what their menu item calls.
+  const palCol = (): { sheet: TableSheet; colId: string } | null => {
+    const sheet = shownSheet()
+    if (!sheet || sheet.kind !== 'table' || pivotShown) return null
+    const col = grid.visibleColumns()[grid.sel.cursor.col]
+    return col ? { sheet, colId: col.id } : null
+  }
+  const palNewSheet = (row: number): void => {
+    app.querySelector<HTMLElement>('.dx-tab-add')?.click()
+    document.querySelectorAll<HTMLElement>('.dx-tab-menu-kinds .dx-tab-menu-row')[row]?.click()
+  }
+  installPalette({
+    app,
+    readOnly: () => store.readOnly,
+    kind: () => (pivotShown ? 'pivot' : shownKind()),
+    focusGrid: () => grid.focusGrid(),
+    hooks: {
+      settings: () => openSettings(aboutHooks),
+      versionHistory: () => openVersionHistory(aboutHooks),
+      startFromScratch: () => startFromScratch(),
+      newDataset: () => palNewSheet(0),
+      newSpreadsheet: () => palNewSheet(1),
+      // the panel's "Freeze to here" toggle, and the filter menu's unfreeze
+      freeze: () => { const c = palCol(); if (c) store.commit(freezeThroughPatch(c.sheet, c.colId)) },
+      unfreeze: () => { const c = palCol(); if (c) store.commit(freezeAt(c.sheet, readFrozen(c.sheet).rows, 0) as Patch) },
+      sortAsc: () => { const c = palCol(); if (c) grid.addSort(c.colId, 'asc') },
+      sortDesc: () => { const c = palCol(); if (c) grid.addSort(c.colId, 'desc') },
+      filter: () => {
+        const c = palCol()
+        const r = app.querySelector('.dg-cell.dg-cursor')?.getBoundingClientRect()
+        if (c) openColumnMenu({ store, grid, colId: c.colId, x: r ? r.left : 80, y: r ? r.bottom : 80 })
+      },
+      condFmt: () => panels?.reveal(t('Conditional formatting')),
+      validation: () => panels?.reveal(t('Validation')),
+      goLive: () => { void share.goLive() },
+    },
+    can: {
+      freeze: () => (palCol() ? '' : t('This action needs a dataset sheet, and the sheet on screen is not one.')),
+      unfreeze: () => { const c = palCol(); return c && readFrozen(c.sheet).cols > 0 ? '' : t('No columns are frozen.') },
+    },
+  })
   // FORMAT, on a phone: the properties panel's own toggle, from the bar.
   app.querySelector('.dx-format-btn')!.addEventListener('click', () => panels?.toggle('right'))
   // …AND AN OBVIOUS CLOSE ON THE PANEL ITSELF. On a phone the drawer covers

@@ -7,6 +7,16 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "Command palette": "命令面板",
+  "Command palette — search every action by name": "命令面板 — 按名称搜索任何操作",
+  "New dataset": "新建数据集",
+  "New spreadsheet": "新建电子表格",
+  "Next sheet": "下一个工作表",
+  "No columns are frozen.": "没有冻结的列。",
+  "No matching command": "没有匹配的命令",
+  "Previous sheet": "上一个工作表",
+  "Select all": "全选",
+  "Type a command…": "输入命令…",
   "(Blanks)": "（空白）",
   "(Select all)": "（全选）",
   "(blank)": "（空白）",

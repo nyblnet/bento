@@ -7,6 +7,16 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
+  "Command palette": "Befehlspalette",
+  "Command palette — search every action by name": "Befehlspalette — jede Aktion nach Namen suchen",
+  "New dataset": "Neuer Datensatz",
+  "New spreadsheet": "Neues Tabellenblatt",
+  "Next sheet": "Nächstes Blatt",
+  "No columns are frozen.": "Es sind keine Spalten fixiert.",
+  "No matching command": "Kein passender Befehl",
+  "Previous sheet": "Vorheriges Blatt",
+  "Select all": "Alles auswählen",
+  "Type a command…": "Befehl eingeben…",
   "(Blanks)": "(Leer)",
   "(Select all)": "(Alle auswählen)",
   "(blank)": "(leer)",

@@ -169,7 +169,7 @@ function checkPackedSet(): { ok: boolean; msg: string } {
  *
  * `pick` says where the English lives inside the parsed literal.
  */
-const INDIRECT: Array<{ arg: string; file: string; name: string; pick: 'values' | 'items' | 'tuple1' }> = [
+const INDIRECT: Array<{ arg: string; file: string; name: string; pick: 'values' | 'items' | 'tuple1' | 'labels' }> = [
   { arg: 'TYPE_LABEL[tp]', file: 'format.ts', name: 'TYPE_LABEL', pick: 'values' },
   { arg: 'AGG_LABEL[v.fn] ?? String(v.fn)', file: 'pivot.ts', name: 'AGG_LABEL', pick: 'values' },
   // The Total picker and the totals menu name each aggregate in words (Sum,
@@ -200,6 +200,10 @@ const INDIRECT: Array<{ arg: string; file: string; name: string; pick: 'values' 
   // format, so it reads the same table again — a fourth spelling of the same
   // indirection rather than a fourth table.
   { arg: 'TYPE_LABEL[type]', file: 'format.ts', name: 'TYPE_LABEL', pick: 'values' },
+  // The command palette: its registry is plain data (palette.ts COMMANDS) so a
+  // rig can read it without a DOM, and paletteui.ts translates each `label` at
+  // render time. Aliases are deliberately English-only search words.
+  { arg: 'c.label', file: 'palette.ts', name: 'COMMANDS', pick: 'labels' },
 ]
 
 /**
@@ -403,6 +407,7 @@ function sweepIndirect(): Set<string> {
     const take = (s: unknown) => { if (typeof s === 'string' && s) keys.add(s) }
     if (spec.pick === 'values') Object.values(v as Record<string, unknown>).forEach(take)
     else if (spec.pick === 'items') (v as unknown[]).forEach(take)
+    else if (spec.pick === 'labels') (v as Array<{ label?: unknown }>).forEach((o) => take(o.label))
     else Object.values(v as Record<string, unknown[]>).forEach((tup) => take(tup[1]))
   }
   return keys
