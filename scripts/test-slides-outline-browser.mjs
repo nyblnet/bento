@@ -85,9 +85,10 @@ try {
   await p.waitForSelector('.ed-cmdk')
   await p.keyboard.type('Slides from outline')
   await p.waitForTimeout(100)
-  ok(await p.$eval('.ed-cmdk-list li[aria-selected="true"]', (li) => li.dataset.cmd) === 'slides-from-outline', '⌘K finds "Slides from outline…"')
+  const found = await p.$eval('.ed-cmdk-list li[aria-selected="true"]', (li) => li.dataset.cmd).catch(() => null)
+  ok(found === 'slides-from-outline', `⌘K finds "Slides from outline…" (${found})`)
   await p.keyboard.press('Enter')
-  await p.waitForSelector('.bkd-card .ed-outline-text')
+  await p.waitForSelector('.bkd-card .ed-outline-text', { timeout: 3000 })
   ok(await p.evaluate(() => document.activeElement?.classList.contains('ed-outline-text')), 'the dialog opens with its field focused')
   ok(await p.evaluate(() => document.querySelector('.bkd-card')?.getAttribute('role') === 'dialog' && !!document.querySelector('.bkd-title')?.textContent), 'it is a labelled modal dialog')
   const taBox = await p.locator('.ed-outline-text').boundingBox()
@@ -219,6 +220,8 @@ try {
   await r.close()
 
   ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
+} catch (e) {
+  ok(false, `the flow ran to its end (stopped at: ${String(e?.message ?? e).split('\n')[0]})`)
 } finally {
   await browser.close()
 }
