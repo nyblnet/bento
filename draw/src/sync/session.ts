@@ -16,8 +16,9 @@ import { SyncState } from './crdt.ts'
 import { FIRST_PAGE } from '../model.ts'
 import type { RemoteMark, Store } from '../store.ts'
 
-/** What a drawing knows about itself that the session cannot work out. */
-export function drawHost(store: Store): SyncHost {
+/** What a drawing knows about itself that the session cannot work out.
+ *  `where` adds this tab's pointer and view to presence (presence.ts). */
+export function drawHost(store: Store, where: () => string[] = () => []): SyncHost {
   return {
     store,
     engine: SyncState,
@@ -45,10 +46,11 @@ export function drawHost(store: Store): SyncHost {
     // is gone is the canvas's to end, on 'remote'.
     clampView: (view?: unknown): boolean => store.settleRemote(view as RemoteMark | undefined),
 
-    // The PAGE and the selection. A drawing has no caret; what a collaborator
-    // wants to see is which page someone is on and what they have their hands
-    // on, and both change at the rate of a click, not of a pointer.
-    presence: () => ({ at: store.pageId, sel: [...store.selection] }),
+    // The PAGE and the selection, and (presence.ts) the pointer and the view
+    // as two marked entries after the ids: the kernel's frame has no field for
+    // them. The selection changes at the rate of a click; the pointer is sent
+    // at a bounded rate, on 'presence', only while somebody is there to see it.
+    presence: () => ({ at: store.pageId, sel: [...store.selection, ...where()] }),
 
     // 'remote' is the repaint for somebody else's change, with `lastChange`
     // naming exactly what moved, so the canvas redraws only that. NOT 'doc':
@@ -56,7 +58,7 @@ export function drawHost(store: Store): SyncHost {
     // the chrome reads it as "you edited something".
     changeEvents: ['remote'],
     structureEvents: [],
-    presenceEvents: ['view'],
+    presenceEvents: ['view', 'presence'],
 
     carriesMedia,
   }
@@ -85,7 +87,7 @@ export function carriesMedia(ops: Op[]): boolean {
 
 /** The session bound to bento/draw: `new SyncSession(store)`. */
 export class SyncSession extends KernelSession {
-  constructor(store: Store) {
-    super(drawHost(store))
+  constructor(store: Store, where?: () => string[]) {
+    super(drawHost(store, where))
   }
 }

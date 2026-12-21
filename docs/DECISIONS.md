@@ -18713,3 +18713,20 @@ every saved sync state is minted under these names; changing one forks a drawing
 - **Remote changes are not undo steps.** The store measures the drawing before and after an apply
   (`markRemote` / `settleRemote`), folds the remote part into its shadow field by field, and undo
   reverts only fields still as the step left them; it never resurrects what somebody else deleted.
+
+## 2026-12-21 — bento/draw: pointers and views ride in presence `sel`, until the kernel has a field
+
+- **The encoding.** The kernel's presence frame carries `slide` (the place) and `sel` (ids), and its
+  sender builds the frame itself, so an app cannot add a field. A drawing appends two entries to `sel`
+  after the selected ids, each starting with NUL: `"\u0000c:x,y"` (the pointer, page coordinates) and
+  `"\u0000v:x,y,w,h"` (the part of the page on screen). `draw/src/presence.ts` decodes strictly:
+  malformed or non-finite numbers are dropped, everything is clamped, names reach the page by
+  textContent only, and a person's colour is made from their actor id, never the frame's `color`.
+- **The rate.** The pointer is sent at most every 150 ms, and only while somebody else is here; the
+  relay counts frames per socket (200 per 10 s) and edits share that budget.
+- **When the kernel grows a presence field** (an app-supplied `ext` object beside `sel`, carried by
+  the sender and kept by `touchPeer`, which already keeps unknown keys), draw moves to it and stops
+  appending; a peer on either build ignores what it does not read. Nothing here is in a file.
+- **Sharing is files**, as spaces and talk: Share arms the drawing (`collab.on`) and connects; an
+  invite copy (`projectForCopy(…, 'invite')`) and a view-only copy (`'reader'`) are what bring people
+  in. A drawing never shared is written disarmed (2026-12-21, above).

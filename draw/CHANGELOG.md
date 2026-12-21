@@ -37,8 +37,8 @@ The first slice: one person, one file, diagrams and a whiteboard.
   the two ends, a style (straight, elbow or curve) and optional waypoints;
   the routing rules draw the line, the same on every machine, and the drawing
   records which rule set draws it.
-- **Two tabs of one drawing keep in step, and the merge for live
-  collaboration is in.** Open the same file twice and what is drawn in one
+- **Two tabs of one drawing keep in step, and live collaboration merges
+  cleanly.** Open the same file twice and what is drawn in one
   tab appears in the other, through the browser alone. Underneath is the
   suite's shared sync engine, bound to the drawing: a move and a recolour of
   one shape both land, two people typing in one label keep both, z-order,
@@ -50,8 +50,16 @@ The first slice: one person, one file, diagrams and a whiteboard.
   is typing into keeps both people's words. Copy document JSON leaves the
   drawing's sharing keys out. A
   drawing never contacts a server unless the person sharing it says so: a
-  drawing that has never been shared is saved that way. Sharing it with
-  others comes next.
+  drawing that has never been shared is saved that way.
+- **Share a drawing live, end to end encrypted.** Share, in the bar, starts a
+  live session; then a copy of the file is what brings somebody in. An
+  invite copy lets them draw with you while you stay the owner; a view-only
+  copy follows every change and can change nothing. The relay that passes
+  changes on sees only scrambled data, and the whole drawing stays in each
+  person's file. Everybody's pointer, with their name, and what they have
+  selected are drawn on the canvas for whoever is on the same page; click
+  somebody's face to follow their view. The button shows whether the
+  drawing is live, connecting or offline, and how many people are here.
 - **Large drawings stay light.** Only what is on screen is in the page, and
   hit testing, the marquee and snapping read the model through a spatial
   index, so a drawing of thousands of shapes costs what the visible part
@@ -118,5 +126,4 @@ The first slice: one person, one file, diagrams and a whiteboard.
   draw its connectors differently.
 - **A drawing from a newer version cannot replace the open one.** Replace from
   JSON now refuses it, with a reason. Opened as a file, it can be viewed.
-- **Not in this version.** No live collaboration, and no importer but
-  draw.io's.
+- **Not in this version.** No importer but draw.io's.

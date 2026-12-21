@@ -36,6 +36,7 @@ import { starterDoc } from './starter.ts'
 import { savedNow, wireAutosave } from './autosave.ts'
 import { buildDrawPreview } from './preview.ts'
 import { wireLive } from './live.ts'
+import { createCollab } from './collab.ts'
 import { ImportError, readDrawio, type Imported, type Lost } from './io/drawio.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
@@ -1052,6 +1053,10 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   // ── somebody else's change (sync/session.ts): the chrome follows the drawing
   // without calling it this person's edit
   const live = wireLive(store)
+  // Share, the faces of who is here, and their pointers on the canvas
+  const collab = createCollab({ store, canvas, live, toast })
+  status.before(collab.root)
+  spoken.push(() => collab.repaint())
   store.on('remote', () => {
     if (document.activeElement !== title) title.value = store.doc.title
     paintStatus()
@@ -1079,6 +1084,10 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     file: () => { live.beforeWrite(); return serializeAuto(store.doc) },
     /** the live-collaboration session, or null for a copy that may send nothing */
     get sync() { return live.session },
+    /** the live connection, in one word: 'off', 'connecting', 'live', 'viewer' or 'offline' */
+    live: () => live.state(),
+    /** open the Share dialog */
+    share: () => collab.openDialog(),
     loadDoc,
     /** add a draw.io file's pages: a Blob in, what came and what was lost out (null if refused) */
     importDrawio,

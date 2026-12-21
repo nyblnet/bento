@@ -80,6 +80,17 @@
 //      and a drag being made both carry on when the other tab renames or
 //      recolours the page shown; two people typing in one label both keep
 //      their words; Copy document JSON leaves the room's keys out.
+//   Xb. SHARING AND PRESENCE, through the real relay (server/sync-worker's
+//      Room, scripts/lib/relay-route.mjs) between browser contexts, as two
+//      people on two machines. Share opens a dialog that says the file is the
+//      key and connects nothing; Start sharing connects; an invite copy carries
+//      an invite, never the owner's key, and joins; a drag crosses and is drawn.
+//      A person's pointer and selection ring are drawn where they are on the
+//      page (measured on screen), with their name as characters and a colour
+//      made from their actor id; nobody on another page is drawn; clicking a
+//      face follows them to their page and view, and taking the camera back
+//      stops it. A view-only copy opens locked and receives. The relay carries
+//      no label, page or name in the clear. Stop sharing is written disarmed.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -141,6 +152,8 @@
 //      without keeping the editor and the drag, or write the label back
 //      whole in closeEditor (no rebaseText), or copy store.doc whole in
 //      main.ts Copy document JSON -> X goes red.
+//   Xb. in presence.ts, take `p.color` from the frame, write a name with
+//      innerHTML, or draw people on every page -> Xb goes red.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -1464,9 +1477,9 @@ try {
       const focus = () => p.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '')
       const walk = []
       await p.locator('.d-title').focus()
-      for (let i = 0; i < 5; i++) { walk.push(await focus()); await p.keyboard.press(WEBKIT ? 'Alt+Tab' : 'Tab') }
+      for (let i = 0; i < 6; i++) { walk.push(await focus()); await p.keyboard.press(WEBKIT ? 'Alt+Tab' : 'Tab') }
       // Undo is disabled in a new drawing, so it is not a stop
-      ok(isDeepStrictEqual(walk, ['Title', 'Shapes', 'Tools', 'Save', 'More']), `Tab walks the bar in the order it is seen (${JSON.stringify(walk)})`)
+      ok(isDeepStrictEqual(walk, ['Title', 'Shapes', 'Tools', 'Share', 'Save', 'More']), `Tab walks the bar in the order it is seen (${JSON.stringify(walk)})`)
       const choose = async (menu, row) => {
         await p.locator(`.bkm-trigger[aria-label^="${menu}"]`).focus()
         await p.keyboard.press('ArrowDown')
@@ -1986,6 +1999,179 @@ try {
     await t.ctx.close()
     await r.ctx.close()
     await ctx.close()
+  }
+  // ─────────── Xb. live through the real relay: sharing, presence, following
+  if (section('Xb. sharing and presence through the relay')) {
+    // server/sync-worker's Room served to browser contexts over routeWebSocket
+    // (scripts/lib/relay-route.mjs). Two CONTEXTS are two people on two
+    // machines: separate storage, separate keys, no BroadcastChannel between them.
+    const { relayWorld } = await import('./lib/relay-route.mjs')
+    const { createServer } = await import('node:http')
+    const shell = readFileSync(fileURLToPath(SHELL_URL), 'utf8')
+    const pages = new Map([['/fresh.html', shell]])
+    const server = createServer((req, res) => {
+      const body = pages.get(new URL(req.url, 'http://x').pathname)
+      if (body == null) { res.writeHead(404).end(); return }
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(body)
+    })
+    await new Promise((r) => server.listen(0, '127.0.0.1', r))
+    const ORIGIN = `http://127.0.0.1:${server.address().port}`
+    const world = relayWorld()
+    const outside = [], errors = []
+    const person = async (name) => {
+      const c = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true })
+      await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+      await c.addInitScript(([n]) => { delete window.showSaveFilePicker; try { localStorage.setItem('bento-author', n) } catch { /* none */ } }, [name])
+      await world.attach(c)
+      return c
+    }
+    const openIn = async (c, path) => {
+      const pg = await c.newPage()
+      pg.on('pageerror', (e) => errors.push(e.message))
+      await pg.goto(ORIGIN + path)
+      await pg.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
+      await frames(pg)
+      return pg
+    }
+    const downloadOf = async (pg, act) => {
+      const [dl] = await Promise.all([pg.waitForEvent('download'), act()])
+      return readFileSync(await dl.path(), 'utf8')
+    }
+    const until = (q, fn, arg, ms = 8000) => q.waitForFunction(fn, arg, { timeout: ms }).then(() => true, () => false)
+    const docOf = (html) => JSON.parse(blockOf(html))
+    try {
+      const anaCtx = await person('Ana Example')
+      const ana = await openIn(anaCtx, '/fresh.html')
+      await ana.waitForTimeout(600)
+      ok(world.log.sockets.length === 0 && await ana.evaluate(() => window.bento.live()) === 'off', 'a new drawing opens no socket: it is not shared')
+      await ana.click('.d-share-btn')
+      const dlg = await ana.evaluate(() => ({ title: document.querySelector('[role="dialog"] h2')?.textContent, start: [...document.querySelectorAll('[role="dialog"] button')].some((b) => b.textContent === 'Start sharing'), hint: document.querySelector('[role="dialog"]')?.textContent.includes('The file is the key') }))
+      ok(dlg.title === 'Share this drawing' && dlg.start && dlg.hint, `Share opens a dialog that says the file is the key, with Start sharing (${JSON.stringify(dlg)})`)
+      ok(world.log.sockets.length === 0, 'opening it connects nothing')
+      await ana.getByRole('button', { name: 'Start sharing' }).click()
+      const live = await until(ana, () => window.bento.live() === 'live')
+      ok(live && world.log.sockets.length === 1, `Start sharing connects to the relay (${await ana.evaluate(() => window.bento.live())}, ${world.log.sockets.length} socket, refused ${JSON.stringify(world.log.refused)})`)
+      const state = await ana.evaluate(() => document.querySelector('.d-share')?.dataset.state)
+      ok(state === 'live', `the Share button shows it (${state})`)
+      const invite = await downloadOf(ana, () => ana.getByRole('button', { name: 'Save an invite copy…' }).click())
+      const inv = docOf(invite)
+      ok(inv.collab?.invite?.priv && !inv.collab.ownerPriv && inv.collab.on === true && inv.docId === await ana.evaluate(() => window.bento.doc.docId),
+        'an invite copy carries an invite and the read key, never the owner\'s private key')
+      await ana.keyboard.press('Escape')
+      pages.set('/invite.html', invite)
+
+      const benCtx = await person('Ben <img src=x onerror="window.__pwned=1">')
+      const ben = await openIn(benCtx, '/invite.html')
+      ok(await until(ben, () => window.bento.live() === 'live'), 'opening the invite copy joins the drawing')
+      const met = await until(ana, () => document.querySelectorAll('.d-faces .d-face').length === 1) && await until(ben, () => document.querySelectorAll('.d-faces .d-face').length === 1)
+      ok(met, 'each sees the other\'s face in the bar')
+
+      // an edit crosses the relay, and is drawn
+      const r0 = await rectOf(ben, 'pay')
+      const pay = await midOf(ana, 'pay')
+      await drag(ana, pay, { x: pay.x + 60, y: pay.y + 30 })
+      const moved = await item(ana, 'pay')
+      ok(await until(ben, (x) => window.bento.store.page.shapes.find((s) => s.id === 'pay')?.x === x, moved.x), `a drag reaches the other person (x ${moved.x})`)
+      await frames(ben)
+      const r1 = await rectOf(ben, 'pay')
+      ok(!!r0 && !!r1 && r1.x > r0.x + 10, `and is drawn on their screen (${r0?.x} → ${r1?.x})`)
+
+      // presence: Ana's pointer and selection, where they are on Ben's page
+      await ana.evaluate(() => window.bento.select(['pay']))
+      const target = { x: 700, y: 140 }
+      const at = await toClient(ana, target)
+      await ana.mouse.move(at.x - 20, at.y - 20)
+      await ana.mouse.move(at.x, at.y)
+      const seen = await until(ben, () => !!document.querySelector('.d-peer') && !!document.querySelector('.d-peer-ring'))
+      await ben.waitForTimeout(400) // the pointer glides for 150 ms
+      const pres = await ben.evaluate(([pt]) => {
+        const c = window.bento.canvas, r = c.root.getBoundingClientRect()
+        const cur = document.querySelector('.d-peer'), ring = document.querySelector('.d-peer-ring')
+        const s = window.bento.store.page.shapes.find((x) => x.id === 'pay')
+        const want = c.toScreen(pt), box = c.toScreen({ x: s.x, y: s.y })
+        const cr = cur.getBoundingClientRect(), rr = ring.getBoundingClientRect()
+        return { cur: [cr.left - r.left, cr.top - r.top], want: [want.x, want.y], ring: [rr.left - r.left, rr.top - r.top, rr.width, rr.height], box: [box.x, box.y, s.w * c.cam.z, s.h * c.cam.z], name: cur.querySelector('.d-peer-name').textContent, color: getComputedStyle(cur).getPropertyValue('--peer') }
+      }, [target])
+      ok(seen && near(pres.cur[0], pres.want[0], 2) && near(pres.cur[1], pres.want[1], 2) && pres.name === 'Ana Example',
+        `Ana's pointer is drawn on Ben's screen where it is on the page, with her name (${JSON.stringify([pres.cur, pres.want, pres.name])})`)
+      ok(near(pres.ring[0], pres.box[0], 2) && near(pres.ring[1], pres.box[1], 2) && near(pres.ring[2], pres.box[2], 2) && near(pres.ring[3], pres.box[3], 2),
+        `and a ring around what she selected (${JSON.stringify([pres.ring, pres.box])})`)
+      const benName = await ana.evaluate(async () => {
+        const at = await new Promise((r) => { const f = () => { const n = document.querySelector('.d-faces .d-face'); n ? r(n) : setTimeout(f, 50) }; f() })
+        return { title: at.title, imgs: document.querySelectorAll('.d-share img, .d-peers img').length, pwned: !!window.__pwned }
+      })
+      ok(benName.title.includes('<img src=x') && benName.imgs === 0 && !benName.pwned, `a name that looks like markup is shown as characters (${JSON.stringify(benName)})`)
+      // the colour, worked out here from Ana's actor id the way presence.ts does
+      const anaActor = await ana.evaluate(() => window.bento.sync.actor)
+      let hh = 0x811c9dc5
+      for (let i = 0; i < anaActor.length; i++) { hh ^= anaActor.charCodeAt(i); hh = Math.imul(hh, 0x01000193) }
+      const anaFrameColor = await ben.evaluate(() => window.bento.sync.peers()[0]?.color)
+      ok(pres.color.trim() === `hsl(${(hh >>> 0) % 360} 70% 42%)` && pres.color.trim() !== anaFrameColor,
+        `a person's colour is made from their actor id, not taken from their frame (${pres.color} vs the frame's ${anaFrameColor})`)
+
+      // following: Ben follows Ana to another page and another view
+      // on another page, with her pointer at the same page point Ben is looking at
+      const benCam = await ben.evaluate(() => ({ ...window.bento.canvas.cam }))
+      await ana.evaluate((cam) => { const s = window.bento.store; s.changeDoc(() => { s.doc.pages.push({ id: 'p-two', name: 'Two', shapes: [{ id: 'far', kind: 'rect', x: 3000, y: 2000, w: 200, h: 100, text: 'far away' }] }) }); s.openPage('p-two'); window.bento.canvas.setCamera(cam) }, benCam)
+      await until(ben, () => window.bento.doc.pages.length === 2)
+      const at2 = await toClient(ana, target)
+      await ana.mouse.move(at2.x + 5, at2.y + 5)
+      await ana.mouse.move(at2.x, at2.y)
+      const onTwo = await until(ben, () => window.bento.sync.peers().some((p) => p.slide === 'p-two'))
+      await ben.waitForTimeout(300)
+      const drawn = await ben.evaluate(() => ({ cur: !!document.querySelector('.d-peer'), ring: !!document.querySelector('.d-peer-ring'), page: window.bento.store.pageId }))
+      ok(onTwo && !drawn.cur && !drawn.ring && drawn.page !== 'p-two', `someone on another page is not drawn on yours, even where you are looking (${JSON.stringify(drawn)})`)
+      await ana.evaluate(() => window.bento.canvas.setCamera({ x: 2900, y: 1900, z: 1 }))
+      await ana.mouse.move(at2.x + 3, at2.y + 3)
+      await ben.click('.d-faces .d-face')
+      const followed = await until(ben, () => window.bento.store.pageId === 'p-two')
+      await frames(ben)
+      const view = async (q) => q.evaluate(() => { const v = window.bento.canvas.viewBox(); return { cx: v.x + v.w / 2, cy: v.y + v.h / 2 } })
+      const [va, vb] = [await view(ana), await view(ben)]
+      ok(followed && near(va.cx, vb.cx, 4) && near(va.cy, vb.cy, 4), `clicking her face follows her: her page, the middle of her view (${JSON.stringify([va, vb])})`)
+      const pill = await ben.evaluate(() => { const p = document.querySelector('.d-follow'); return p && !p.hidden ? p.textContent : '' })
+      ok(pill.includes('Following Ana Example'), `and says so (${pill})`)
+      await ana.evaluate(() => window.bento.canvas.setCamera({ x: 3400, y: 2400, z: 1 }))
+      await ana.mouse.move(at.x, at.y)
+      const tracked = await until(ben, () => { const v = window.bento.canvas.viewBox(); return Math.abs(v.x + v.w / 2 - (3400 + 640)) < 120 })
+      ok(tracked, 'when she moves her view, the follower\'s view goes with her')
+      const bb = await ben.evaluate(() => window.bento.canvas.root.getBoundingClientRect())
+      await ben.mouse.move(bb.x + 40, bb.y + 200)
+      await ben.mouse.down()
+      await ben.mouse.up()
+      await frames(ben)
+      ok(await ben.evaluate(() => document.querySelector('.d-follow').hidden), 'taking the camera back stops following')
+
+      // a view-only copy follows and changes nothing
+      const vo = await downloadOf(ana, async () => { await ana.click('.d-share-btn'); await ana.getByRole('button', { name: 'Save a view-only copy…' }).click() })
+      await ana.keyboard.press('Escape')
+      const voDoc = docOf(vo)
+      ok(voDoc.collab?.role === 'reader' && !voDoc.collab.ownerPriv && !voDoc.collab.invite && voDoc.readonly === true, 'a view-only copy carries the read key and no way to sign')
+      pages.set('/view.html', vo)
+      const caraCtx = await person('Cara')
+      const cara = await openIn(caraCtx, '/view.html')
+      ok(await until(cara, () => window.bento.live() === 'viewer' && window.bento.store.readOnly), 'it opens locked, following')
+      await ana.evaluate(() => { const s = window.bento.store; s.openPage('p-1'); s.change(() => { s.page.shapes.find((x) => x.id === 'check').text = 'Checked live' }) })
+      ok(await until(cara, () => window.bento.doc.pages[0].shapes.find((x) => x.id === 'check')?.text === 'Checked live'), 'and receives every change')
+
+      // what the relay carried
+      const wire = world.log.frames.map((f) => f.text).join('\n')
+      ok(world.log.frames.length > 10 && !/Order placed|Validate cart|Checked live|far away|Ana Example|"shapes"|"pages"/.test(wire),
+        `nothing the relay carried holds a label, a page or a person's name in the clear (${world.log.frames.length} frames)`)
+
+      // stopping
+      await ana.click('.d-share-btn')
+      await ana.getByRole('button', { name: 'Stop sharing' }).click()
+      await ana.keyboard.press('Escape')
+      const off = await ana.evaluate(() => ({ st: window.bento.live(), on: window.bento.doc.collab?.on }))
+      const saved = docOf(await ana.evaluate(() => window.bento.file()))
+      ok(off.st === 'off' && off.on === false && saved.collab?.on === false, `Stop sharing goes offline, and the file is written that way (${JSON.stringify(off)})`)
+      ok(outside.length === 0, `nothing reached for anything but the page and the relay (${JSON.stringify(outside)})`)
+      ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)
+      for (const c of [anaCtx, benCtx, caraCtx]) await c.close()
+    } finally {
+      server.close()
+    }
   }
 } finally {
   await browser.close()
