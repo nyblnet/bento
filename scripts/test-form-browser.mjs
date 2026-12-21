@@ -152,6 +152,14 @@
 //  29. the owner's Preview at Desktop, Tablet or Mobile size, chosen by
 //      keyboard: measured widths, fill's narrow layout inside a 390px screen on
 //      a wide window, Dark, kept per viewer across a reload, never in the file.
+//  30. "Email my response": an address typed in Build (keyboard only) reaches
+//      Results' empty state and the preview (a disabled demo); a form copy
+//      answered by keyboard on a 390 px phone offers a mailto: link first,
+//      whose body holds the code, and the whole email pasted into Results
+//      (headers, quoted-printable soft breaks) brings the response in; a code
+//      too long for a link, or any code on Windows (Chromium opens no mailto:
+//      past 2,048 characters there), downloads the file first; an address with "?bcc="
+//      set via Replace from JSON is not offered; a collector never offers it.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -4247,6 +4255,213 @@ try {
     } catch (e) {
       ok(false, `the device preview could not be driven: ${e.message.split('\n')[0]}`)
     }
+  }
+
+  // ---- 30. "Email my response": the address the owner chose, a mailto: link
+  //      carrying only the sealed code, and the email pasted back whole.
+  //      Short timeouts: a missing control is a red row, never a hung rig.
+  try {
+    const SHOTS = process.env.FORM_SHOTS || ''
+    const RETURN_TO = 'answers+picnic@example.org'
+    const mo = await newContext()
+    mo.setDefaultTimeout(5000)
+    const own = await mo.newPage()
+    watch(own, 'returnmail owner')
+    await own.goto(SHELL)
+    await own.waitForFunction(() => !!window.bento?.doc?.collect?.priv, null, { timeout: 8000 })
+    // Build, keyboard only: focus the field and type into it
+    const field = own.locator('[data-k="form|returnTo"]')
+    ok(await field.count() === 1 && await field.getAttribute('type') === 'email',
+      'Build has a "Responses come back to" email field')
+    await field.focus()
+    await own.keyboard.type('not an address?bcc=x')
+    const badHint = await own.locator('#fm-returnto-hint').innerText()
+    await field.fill('')
+    await field.focus()
+    await own.keyboard.type(RETURN_TO)
+    const goodHint = await own.locator('#fm-returnto-hint').innerText()
+    const stored = await own.evaluate(() => window.bento.doc.settings?.returnTo)
+    ok(stored === RETURN_TO && /will not be offered/.test(badHint) && /only sealed text/.test(goodHint),
+      `typing an address stores settings.returnTo, and the hint says when an address will not be offered (${JSON.stringify({ stored, badHint, goodHint })})`)
+    if (SHOTS) await own.locator('.fm-build-settings').screenshot({ path: join(SHOTS, 'returnmail-build.png') })
+
+    // Results' empty state names it
+    await own.locator('[data-tab="results"]').click()
+    const emptyText = await own.locator('.fm-res-empty').innerText()
+    ok(emptyText.includes(RETURN_TO), `Results' empty state says responses can arrive by email to the address ("${emptyText.split('\n').pop()}")`)
+
+    // the owner's preview shows the action, switched off
+    await own.locator('[data-tab="preview"]').click()
+    await own.locator('[data-item="q-name"] input').fill(NAME)
+    await own.locator('[data-item="q-coming"] label', { hasText: CHOICE }).click()
+    for (let i = 0; i < 5; i++) {
+      const next = own.locator('[data-fill] button', { hasText: /^Next$/ })
+      if (await next.count() && await next.isVisible()) await next.click(); else break
+    }
+    await own.locator('[data-fill] button[type="submit"]').click()
+    const demo = own.locator('[data-return-mail-demo]')
+    ok(await demo.count() === 1 && await demo.isDisabled() && await own.locator('[data-return-mail]').count() === 0,
+      'the owner\'s preview shows "Email my response" as a disabled demo, with no link')
+    await own.locator('[data-tab="build"]').click()
+
+    const copyHtml = await own.evaluate(() => window.bento.serializeCopy())
+    const rmCopy = join(tmp, 'returnmail-form.bento.html')
+    writeFileSync(rmCopy, copyHtml)
+
+    // a phone, keyboard only
+    const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+    phone.on('request', (r) => requests.push(r.url()))
+    await phone.route(/^https?:/, (r) => r.abort())
+    contexts.push(phone)
+    phone.setDefaultTimeout(5000)
+    /** Fill the copy by keyboard; `note` goes in the paragraph on page 2. */
+    const fillByKeys = async (file, name, note, ctx = phone) => {
+      const page = await ctx.newPage()
+      watch(page, name)
+      // the link is followed by an email app, not by this rig
+      await page.addInitScript(() => document.addEventListener('click', (e) => {
+        const a = e.target instanceof Element ? e.target.closest('a[href^="mailto:"]') : null
+        if (a) { e.preventDefault(); window.__mailto = (window.__mailto ?? 0) + 1 }
+      }))
+      await page.goto(pathToFileURL(file).href)
+      await page.waitForFunction(() => window.bento?.doc)
+      await page.locator('[data-item="q-name"] input').focus()
+      await page.keyboard.type(NAME)
+      await page.locator('[data-item="q-coming"] input[type="radio"]').first().focus()
+      await page.keyboard.press('Space')
+      await page.locator('[data-item="q-name"] input').focus()
+      await page.keyboard.press('Enter') // Next
+      if (note) {
+        await page.locator('[data-item="q-note"] textarea').focus()
+        await page.keyboard.insertText(note)
+      }
+      await page.locator('[data-fill] button[type="submit"]').focus()
+      await page.keyboard.press('Enter')
+      await page.waitForSelector('[data-response-code]', { state: 'attached', timeout: 5000 }).catch(() => {})
+      return page
+    }
+
+    const p1 = await fillByKeys(rmCopy, 'returnmail copy')
+    const link = p1.locator('[data-return-mail]')
+    const info = await p1.evaluate(() => {
+      const a = document.querySelector('[data-return-mail]')
+      const acts = a?.parentElement
+      const r = a?.getBoundingClientRect()
+      return {
+        href: a?.getAttribute('href') ?? '', mode: a?.dataset.returnMail, text: a?.textContent ?? '',
+        first: acts?.firstElementChild === a, code: document.querySelector('[data-response-code]')?.value ?? '',
+        h: r?.height ?? 0, right: r?.right ?? 0, overflow: document.documentElement.scrollWidth > innerWidth,
+        save: [...(acts?.children ?? [])].some((b) => /Save response file/.test(b.textContent)),
+        copy: [...(acts?.children ?? [])].some((b) => /Copy response code/.test(b.textContent)),
+      }
+    })
+    ok(await link.count() === 1 && info.first && info.mode === 'code' && info.text.includes(RETURN_TO) && info.save && info.copy,
+      `after Submit in a form copy, the first action is "Email my response to ${RETURN_TO}", with Save and Copy still there (${info.text})`)
+    ok(info.h >= 44 && info.right <= 390 && !info.overflow, `at 390 px it is a 44 px target and nothing scrolls sideways (${Math.round(info.h)} px tall, right edge ${Math.round(info.right)})`)
+    await p1.keyboard.press('Tab')
+    const tabbed = await p1.evaluate(() => document.activeElement?.hasAttribute('data-return-mail') && document.activeElement.matches(':focus-visible'))
+    ok(tabbed, 'one Tab from the confirmation reaches it, with a visible focus')
+    if (SHOTS) await p1.screenshot({ path: join(SHOTS, 'returnmail-done-390.png'), fullPage: true })
+
+    const u = new URL(info.href)
+    const to = decodeURIComponent(info.href.slice('mailto:'.length, info.href.indexOf('?')))
+    const subject = u.searchParams.get('subject')
+    const body = u.searchParams.get('body') ?? ''
+    ok(u.protocol === 'mailto:' && to === RETURN_TO && JSON.stringify([...u.searchParams.keys()]) === '["subject","body"]' && /— response$/.test(subject ?? ''),
+      `the link goes to the address with a subject and a body only (to ${to}; subject "${subject}")`)
+    ok(body.includes(info.code) && !body.includes(NAME) && !body.includes(CHOICE),
+      'its body holds the response code, and no answer in the clear')
+    await p1.keyboard.press('Enter')
+    ok(await p1.evaluate(() => window.__mailto) === 1, 'Enter on it follows the link (handed to the email app)')
+
+    // the whole email, as an owner would paste it: headers, quoted-printable, soft breaks
+    const qp = body.replace(/\r?\n/g, '\r\n').split('\r\n').map((l) => (l.match(/.{1,75}/g) ?? ['']).join('=\r\n')).join('\r\n')
+    const email = `From: ${NAME} <ada@example.com>\r\nTo: ${RETURN_TO}\r\nSubject: ${subject}\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n${qp}`
+    ok(!email.includes(info.code), 'the pasted email has the code broken across soft line breaks')
+    await own.locator('[data-tab="results"]').click()
+    await own.locator('.fm-res button', { hasText: 'Paste response codes…' }).click()
+    await own.locator('.fm-res-codes').fill(email)
+    await own.locator('.fm-res-paste button', { hasText: /^Add$/ }).click()
+    await own.waitForFunction(() => Object.keys(window.bento.doc.responses ?? {}).length > 0, null, { timeout: 5000 }).catch(() => {})
+    const got = await own.evaluate(() => ({ n: Object.keys(window.bento.doc.responses ?? {}).length, csv: window.bento.toCSV(), live: document.querySelector('.fm-res-live')?.textContent }))
+    ok(got.n === 1 && got.csv.includes(NAME) && got.csv.includes(CHOICE),
+      `the owner pastes the whole email into Results and the response comes in (${got.n}; "${got.live}")`)
+    await p1.close()
+
+    // too long for a link: the file goes first and the email asks for it
+    const p2 = await fillByKeys(rmCopy, 'returnmail long', 'é'.repeat(2000))
+    const long = await p2.evaluate(() => {
+      const a = document.querySelector('[data-return-mail]')
+      return { mode: a?.dataset.returnMail, len: a?.getAttribute('href')?.length ?? 0, code: document.querySelector('[data-response-code]')?.value.length ?? 0, note: document.querySelector('.fm-fill-mailnote')?.textContent ?? '' }
+    })
+    const dl = p2.waitForEvent('download', { timeout: 5000 }).catch(() => null)
+    await p2.locator('[data-return-mail]').focus()
+    await p2.keyboard.press('Enter')
+    const download = await dl
+    let fileCode = ''
+    if (download) { const path = await download.path(); fileCode = path ? readFileSync(path, 'utf8') : '' }
+    ok(long.mode === 'file' && long.code > 6000 && long.len < 1000 && /too long/.test(long.note),
+      `a code too long for a link (${long.code} characters) gets a short link and says the file must be attached (link ${long.len})`)
+    ok(!!download && /\.bento-response$/.test(download.suggestedFilename()) && fileCode.includes('"bento-form-response"') && await p2.evaluate(() => window.__mailto) === 1,
+      `following it downloads the response file first (${download?.suggestedFilename()}), then hands over the link`)
+    await p2.close()
+
+    // Windows: Chromium opens no mailto: past 2,048 characters, so the file goes first there
+    const win = await browser.newContext({ viewport: { width: 1024, height: 768 }, acceptDownloads: true,
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' })
+    win.on('request', (r) => requests.push(r.url()))
+    await win.route(/^https?:/, (r) => r.abort())
+    contexts.push(win)
+    win.setDefaultTimeout(5000)
+    const pw = await fillByKeys(rmCopy, 'returnmail windows', '', win)
+    const onWin = await pw.evaluate(() => {
+      const a = document.querySelector('[data-return-mail]')
+      return { mode: a?.dataset.returnMail, len: a?.getAttribute('href')?.length ?? 0, code: document.querySelector('[data-response-code]')?.value.length ?? 0, note: document.querySelector('.fm-fill-mailnote')?.textContent ?? '' }
+    })
+    const wdl = pw.waitForEvent('download', { timeout: 5000 }).catch(() => null)
+    await pw.locator('[data-return-mail]').focus()
+    await pw.keyboard.press('Enter')
+    const wfile = await wdl
+    ok(onWin.mode === 'file' && onWin.code < 6000 && onWin.len <= 2000 && /On this computer/.test(onWin.note) && !!wfile && await pw.evaluate(() => window.__mailto) === 1,
+      `on Windows a short code (${onWin.code} characters) still goes the file way: a ${onWin.len}-character link, the file downloaded first (${wfile?.suggestedFilename()})`)
+    await pw.close()
+
+    // an address with injection characters, set via Replace from JSON: not offered
+    const evil = 'owner@example.org?bcc=evil@example.com'
+    const json = await own.evaluate((e) => JSON.stringify({ ...window.bento.doc, settings: { ...window.bento.doc.settings, returnTo: e } }), evil)
+    await own.locator('.fm-bar button[aria-haspopup]').last().click()
+    await own.getByRole('menuitem', { name: /Replace from JSON/ }).click()
+    await own.locator('.fm-json').fill(json)
+    await own.getByRole('button', { name: /^Replace$/ }).click()
+    ok(await own.evaluate(() => window.bento.doc.settings?.returnTo) === evil, 'Replace from JSON sets an address with "?bcc=" in it')
+    writeFileSync(rmCopy, await own.evaluate(() => window.bento.serializeCopy()))
+    const p3 = await fillByKeys(rmCopy, 'returnmail evil')
+    ok(await p3.locator('[data-response-code]').count() === 1 && await p3.locator('[data-return-mail]').count() === 0 && await p3.locator('.fm-fill-mailnote').count() === 0,
+      'a form copy whose address carries injection characters is answered, and no email action is offered')
+    await p3.close()
+
+    // a collector never offers it
+    await own.evaluate((a) => { window.bento.doc.settings.returnTo = a }, RETURN_TO)
+    const rmCol = join(tmp, 'returnmail-collector.bento.html')
+    writeFileSync(rmCol, await own.evaluate(() => window.bento.serializeCollector()))
+    const cp = await mo.newPage()
+    watch(cp, 'returnmail collector')
+    await cp.goto(pathToFileURL(rmCol).href)
+    await cp.waitForFunction(() => window.bento?.mode === 'collector')
+    ok(await cp.evaluate(() => window.bento.doc.settings?.returnTo) === RETURN_TO, 'the collector carries the address (it is a form copy)')
+    await cp.locator('[data-item="q-name"] input').fill(NAME)
+    await cp.locator('[data-item="q-coming"] label', { hasText: CHOICE }).click()
+    for (let i = 0; i < 5; i++) {
+      const next = cp.locator('[data-fill] button', { hasText: /^Next$/ })
+      if (await next.count() && await next.isVisible()) await next.click(); else break
+    }
+    await cp.locator('[data-fill] button[type="submit"]').click()
+    await cp.waitForSelector('[data-next-person]', { timeout: 8000 }).catch(() => {})
+    ok(await cp.locator('[data-next-person]').count() === 1 && await cp.locator('[data-return-mail], [data-return-mail-demo]').count() === 0,
+      'after Submit in a collector there is no email action')
+    await cp.close()
+  } catch (e) {
+    ok(false, `"Email my response" rows stopped: ${String(e?.message ?? e).split('\n')[0]}`)
   }
 
   // ---- and through all of it

@@ -11,6 +11,20 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "On this computer an email link cannot carry the response. The response file downloads first: attach it to the email before sending.": "En este ordenador, un enlace de correo no puede llevar la respuesta. Primero se descarga el archivo de respuesta: adjúntelo al correo antes de enviarlo.",
+  "Email my response to {address}": "Enviar mi respuesta por correo a {address}",
+  "Your email app opens with the sealed code already in the message. Send it as it is; the email carries only sealed text.": "Su aplicación de correo se abre con el código sellado ya en el mensaje. Envíelo tal cual; el correo solo lleva texto sellado.",
+  "This response is too long to fit in an email link. The response file downloads first: attach it to the email before sending.": "Esta respuesta es demasiado larga para un enlace de correo. Primero se descarga el archivo de respuesta: adjúntelo al correo antes de enviarlo.",
+  "In the form you send, this opens the respondent’s email app with their sealed response.": "En el formulario que envíe, esto abre la aplicación de correo de quien responde con su respuesta sellada.",
+  "{title} — response": "{title} — respuesta",
+  "Here is my sealed response to “{title}”. Only the form’s owner can open it: paste this whole email into the form’s Results.": "Aquí está mi respuesta sellada a «{title}». Solo el propietario del formulario puede abrirla: pegue este correo completo en los Resultados del formulario.",
+  "Here is my sealed response to “{title}”, as the attached response file. Only the form’s owner can open it: import the file in the form’s Results.": "Aquí está mi respuesta sellada a «{title}», como archivo de respuesta adjunto. Solo el propietario del formulario puede abrirla: importe el archivo en los Resultados del formulario.",
+  "(Before sending: attach the response file that was just downloaded.)": "(Antes de enviar: adjunte el archivo de respuesta que se acaba de descargar.)",
+  "Responses come back to (email, optional)": "Las respuestas vuelven a (correo, opcional)",
+  "After submitting, respondents can email you their response. The email carries only sealed text that this file alone can open.": "Después de enviar, quienes responden pueden mandarle su respuesta por correo. El correo solo lleva texto sellado que únicamente este archivo puede abrir.",
+  "Respondents will not be offered this address. Use a plain address such as name@example.com.": "Esta dirección no se ofrecerá a quienes responden. Use una dirección sencilla como nombre@example.com.",
+  "Respondents can also email their response to {address}. Paste the whole email here, or import it.": "Quienes responden también pueden enviar su respuesta por correo a {address}. Pegue aquí el correo completo, o impórtelo.",
+  "Tip: set “Responses come back to” in Build, and respondents can email their sealed response to you.": "Consejo: indique en Edición a qué correo vuelven las respuestas, y quienes responden podrán enviarle su respuesta sellada por correo.",
   "Preview size": "Tamaño de la vista previa",
   "Desktop": "Escritorio",
   "Tablet": "Tableta",

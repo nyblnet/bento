@@ -11,6 +11,20 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "On this computer an email link cannot carry the response. The response file downloads first: attach it to the email before sending.": "在这台电脑上，邮件链接无法携带回复。会先下载回复文件：发送前请将其附加到邮件中。",
+  "Email my response to {address}": "通过邮件将我的回复发送到 {address}",
+  "Your email app opens with the sealed code already in the message. Send it as it is; the email carries only sealed text.": "您的邮件应用会打开，密封代码已在邮件中。请原样发送；邮件只包含密封文本。",
+  "This response is too long to fit in an email link. The response file downloads first: attach it to the email before sending.": "此回复太长，无法放入邮件链接。会先下载回复文件：请在发送前将其附加到邮件中。",
+  "In the form you send, this opens the respondent’s email app with their sealed response.": "在您发出的表单中，这会打开填写者的邮件应用，并带上其密封的回复。",
+  "{title} — response": "{title} — 回复",
+  "Here is my sealed response to “{title}”. Only the form’s owner can open it: paste this whole email into the form’s Results.": "这是我对“{title}”的密封回复。只有表单所有者能打开：请将整封邮件粘贴到表单的“结果”中。",
+  "Here is my sealed response to “{title}”, as the attached response file. Only the form’s owner can open it: import the file in the form’s Results.": "这是我对“{title}”的密封回复，以附件形式的回复文件提供。只有表单所有者能打开：请在表单的“结果”中导入该文件。",
+  "(Before sending: attach the response file that was just downloaded.)": "（发送前：请附上刚刚下载的回复文件。）",
+  "Responses come back to (email, optional)": "回复发回至（邮箱，可选）",
+  "After submitting, respondents can email you their response. The email carries only sealed text that this file alone can open.": "提交后，填写者可以通过邮件把回复发给您。邮件只包含只有此文件才能打开的密封文本。",
+  "Respondents will not be offered this address. Use a plain address such as name@example.com.": "不会向填写者提供此地址。请使用 name@example.com 这样的普通地址。",
+  "Respondents can also email their response to {address}. Paste the whole email here, or import it.": "填写者也可以通过邮件将回复发送到 {address}。请在此粘贴整封邮件，或导入它。",
+  "Tip: set “Responses come back to” in Build, and respondents can email their sealed response to you.": "提示：在“编辑”中设置回复发回的邮箱，填写者即可通过邮件把密封的回复发给您。",
   "Preview size": "预览尺寸",
   "Desktop": "桌面",
   "Tablet": "平板",

@@ -11,6 +11,20 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "On this computer an email link cannot carry the response. The response file downloads first: attach it to the email before sending.": "Auf diesem Computer kann ein E-Mail-Link die Rückmeldung nicht transportieren. Zuerst wird die Rückmeldedatei heruntergeladen: Hängen Sie sie vor dem Senden an die E-Mail an.",
+  "Email my response to {address}": "Meine Rückmeldung per E-Mail an {address} senden",
+  "Your email app opens with the sealed code already in the message. Send it as it is; the email carries only sealed text.": "Ihr E-Mail-Programm öffnet sich mit dem versiegelten Code bereits in der Nachricht. Senden Sie sie unverändert; die E-Mail enthält nur versiegelten Text.",
+  "This response is too long to fit in an email link. The response file downloads first: attach it to the email before sending.": "Diese Rückmeldung ist zu lang für einen E-Mail-Link. Zuerst wird die Rückmeldedatei heruntergeladen: Hängen Sie sie vor dem Senden an die E-Mail an.",
+  "In the form you send, this opens the respondent’s email app with their sealed response.": "In dem Formular, das Sie verschicken, öffnet dies das E-Mail-Programm der antwortenden Person mit ihrer versiegelten Rückmeldung.",
+  "{title} — response": "{title} — Rückmeldung",
+  "Here is my sealed response to “{title}”. Only the form’s owner can open it: paste this whole email into the form’s Results.": "Hier ist meine versiegelte Rückmeldung zu „{title}“. Nur der Inhaber des Formulars kann sie öffnen: Fügen Sie diese ganze E-Mail in die Ergebnisse des Formulars ein.",
+  "Here is my sealed response to “{title}”, as the attached response file. Only the form’s owner can open it: import the file in the form’s Results.": "Hier ist meine versiegelte Rückmeldung zu „{title}“ als angehängte Rückmeldedatei. Nur der Inhaber des Formulars kann sie öffnen: Importieren Sie die Datei in den Ergebnissen des Formulars.",
+  "(Before sending: attach the response file that was just downloaded.)": "(Vor dem Senden: die gerade heruntergeladene Rückmeldedatei anhängen.)",
+  "Responses come back to (email, optional)": "Rückmeldungen gehen zurück an (E-Mail, optional)",
+  "After submitting, respondents can email you their response. The email carries only sealed text that this file alone can open.": "Nach dem Absenden können Antwortende Ihnen ihre Rückmeldung per E-Mail schicken. Die E-Mail enthält nur versiegelten Text, den allein diese Datei öffnen kann.",
+  "Respondents will not be offered this address. Use a plain address such as name@example.com.": "Diese Adresse wird Antwortenden nicht angeboten. Verwenden Sie eine einfache Adresse wie name@example.com.",
+  "Respondents can also email their response to {address}. Paste the whole email here, or import it.": "Antwortende können ihre Rückmeldung auch per E-Mail an {address} senden. Fügen Sie die ganze E-Mail hier ein oder importieren Sie sie.",
+  "Tip: set “Responses come back to” in Build, and respondents can email their sealed response to you.": "Tipp: Legen Sie unter „Bearbeiten“ fest, wohin Rückmeldungen zurückgehen, dann können Antwortende Ihnen ihre versiegelte Rückmeldung per E-Mail schicken.",
   "Preview size": "Vorschaugröße",
   "Desktop": "Desktop",
   "Tablet": "Tablet",

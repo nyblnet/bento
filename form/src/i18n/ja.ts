@@ -11,6 +11,20 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "On this computer an email link cannot carry the response. The response file downloads first: attach it to the email before sending.": "このコンピュータでは、メールのリンクで回答を運べません。先に回答ファイルがダウンロードされます。送信前にメールに添付してください。",
+  "Email my response to {address}": "回答を {address} にメールで送る",
+  "Your email app opens with the sealed code already in the message. Send it as it is; the email carries only sealed text.": "メールアプリが開き、封印されたコードがすでにメッセージに入っています。そのまま送信してください。メールには封印されたテキストしか含まれません。",
+  "This response is too long to fit in an email link. The response file downloads first: attach it to the email before sending.": "この回答はメールのリンクに入りきらない長さです。先に回答ファイルがダウンロードされます。送信前にメールに添付してください。",
+  "In the form you send, this opens the respondent’s email app with their sealed response.": "配布するフォームでは、回答者のメールアプリが封印された回答とともに開きます。",
+  "{title} — response": "{title} — 回答",
+  "Here is my sealed response to “{title}”. Only the form’s owner can open it: paste this whole email into the form’s Results.": "「{title}」への封印された回答です。開けるのはフォームの所有者だけです。このメール全体をフォームの「結果」に貼り付けてください。",
+  "Here is my sealed response to “{title}”, as the attached response file. Only the form’s owner can open it: import the file in the form’s Results.": "「{title}」への封印された回答を、回答ファイルとして添付しました。開けるのはフォームの所有者だけです。フォームの「結果」でファイルを読み込んでください。",
+  "(Before sending: attach the response file that was just downloaded.)": "（送信前に、いまダウンロードされた回答ファイルを添付してください。）",
+  "Responses come back to (email, optional)": "回答の返送先（メール、任意）",
+  "After submitting, respondents can email you their response. The email carries only sealed text that this file alone can open.": "送信後、回答者は回答をメールで送れます。メールに含まれるのは、このファイルでしか開けない封印されたテキストだけです。",
+  "Respondents will not be offered this address. Use a plain address such as name@example.com.": "このアドレスは回答者に表示されません。name@example.com のような通常のアドレスを使ってください。",
+  "Respondents can also email their response to {address}. Paste the whole email here, or import it.": "回答者は {address} へ回答をメールで送ることもできます。メール全体をここに貼り付けるか、読み込んでください。",
+  "Tip: set “Responses come back to” in Build, and respondents can email their sealed response to you.": "ヒント：「作成」で回答の返送先を設定すると、回答者が封印された回答をメールで送れるようになります。",
   "Preview size": "プレビューのサイズ",
   "Desktop": "デスクトップ",
   "Tablet": "タブレット",

@@ -29,6 +29,7 @@ import { PATTERN_PRESETS, compilePattern, dropRules, isClosed, presetOf, type Pa
 import { freeParam, paramOf, recallReadable } from './recall.ts'
 import { openPrefillDialog, recallHint, withInsert, type RecallChoice } from './recallui.ts'
 import type { BuilderOpts, Lint, Unmount } from './contract.ts'
+import { isReturnAddress, MAX_RETURN_TO } from './returnmail.ts'
 
 const SCALE_MIN = 0
 const SCALE_MAX = 10
@@ -307,6 +308,31 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     i.value = typeof value === 'number' ? String(value) : ''
     i.addEventListener('input', () => onInput(parseNum(i.value)))
     return i
+  }
+
+  /** settings.returnTo: where "Email my response" sends a sealed code. */
+  function returnToField(): HTMLElement {
+    const hint = h('p', 'fm-build-hint')
+    hint.id = 'fm-returnto-hint'
+    const say = (v: string): void => setText(hint, v && !isReturnAddress(v)
+      ? t('Respondents will not be offered this address. Use a plain address such as name@example.com.')
+      : t('After submitting, respondents can email you their response. The email carries only sealed text that this file alone can open.'))
+    const input = textInput('form|returnTo', store.doc.settings?.returnTo ?? '', (v) => {
+      const a = v.trim()
+      say(a)
+      edit(() => {
+        const s = (store.doc.settings ??= {})
+        if (a) s.returnTo = a
+        else delete s.returnTo
+      })
+    }, MAX_RETURN_TO)
+    input.type = 'email'
+    input.autocomplete = 'email'
+    input.setAttribute('aria-describedby', hint.id)
+    say(input.value.trim())
+    const wrap = h('div', 'fm-build-returnto')
+    wrap.append(field(t('Responses come back to (email, optional)'), input), hint)
+    return wrap
   }
 
   function checkbox(key: string, label: string, checked: boolean, onChange: (v: boolean) => void): HTMLLabelElement {
@@ -1710,6 +1736,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     )
     settings.append(calcEditor(), endingsEditor(allItems(doc).filter(isQuestion)))
     settings.append(button('form|prefill', t('Prefilled link…'), () => openPrefillDialog(store.doc, (i) => recallReadable(nameOf(i), tokenName)), undefined, 'fm-quiet fm-recall-btn'))
+    settings.append(returnToField())
     col.append(settings)
 
     const order = allItems(doc).filter(isQuestion)

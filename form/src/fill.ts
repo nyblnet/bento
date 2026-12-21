@@ -38,6 +38,7 @@ import { printSheet, receiptSheet } from './print.ts'
 import { closedScreen, previewClosedNotice, ruleHint, ruleMessage } from './fillrules.ts'
 import { acceptText, fileControl, signatureControl, sizeText } from './fillattach.ts'
 import { fileMax } from './attach.ts'
+import { returnMailAction, returnMailDemo } from './returnmailview.ts'
 
 const DRAFT_DELAY = 400
 /** The text beside "Other" is a few words, not an essay. */
@@ -1181,10 +1182,11 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     box.append(head, ...endingText(end, vals, given), h('p', 'fm-fill-mode', t('This is a preview. Nothing was sealed or saved.')))
     // the preview holds what a respondent would: a key only when it travels
     const s = score(doc, given)
-    if (s) {
-      box.append(h('p', 'fm-fill-score', t('You scored {got} of {max}', { got: s.got, max: s.max })),
-        ...quizReview({ answers: given, per: s.per }))
-    }
+    if (s) box.append(h('p', 'fm-fill-score', t('You scored {got} of {max}', { got: s.got, max: s.max })))
+    // in the order the real done screen keeps: the email action, then the review
+    const demo = returnMailDemo(doc)
+    if (demo) box.append(demo)
+    if (s) box.append(...quizReview({ answers: given, per: s.per }))
     box.append(again)
     host.replaceChildren(box)
     head.focus()
@@ -1319,6 +1321,9 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
 
     const acts = h('div', 'fm-fill-nav')
     acts.append(save, copy)
+    // the owner asked for answers by email: that becomes the first action
+    const mail = returnMailAction(doc, s.code, () => o.saveResponseFile(s))
+    if (mail) { save.classList.remove('fm-primary'); acts.prepend(mail.link) }
     const more = h('div', 'fm-fill-nav')
     // a copy for the person's own records, in place of an e-mailed one
     if (given) {
@@ -1329,7 +1334,9 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
       more.append(print)
     }
     more.append(again)
-    box.append(acts, status, details, ...review, more)
+    box.append(acts)
+    if (mail) box.append(mail.note)
+    box.append(status, details, ...review, more)
     host.replaceChildren(box)
     head.focus()
   }

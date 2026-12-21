@@ -358,6 +358,11 @@ export interface Settings {
   closesAt?: string
   /** What a closed form says instead of its questions. */
   closedMessage?: string
+  /** An email address the owner chose. A form copy's done screen then offers
+   *  "Email my response to …": a mailto: link carrying only the sealed code.
+   *  Travels in every copy; checked again at render (returnmail.ts), and an
+   *  address outside its conservative grammar is simply not offered. */
+  returnTo?: string
   [extra: string]: unknown
 }
 

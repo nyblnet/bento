@@ -11,6 +11,20 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "On this computer an email link cannot carry the response. The response file downloads first: attach it to the email before sending.": "在這台電腦上，郵件連結無法攜帶回覆。會先下載回覆檔案：傳送前請將其附加到郵件中。",
+  "Email my response to {address}": "透過電子郵件將我的回覆寄到 {address}",
+  "Your email app opens with the sealed code already in the message. Send it as it is; the email carries only sealed text.": "您的郵件應用程式會開啟，密封代碼已在郵件中。請原樣寄出；郵件只包含密封文字。",
+  "This response is too long to fit in an email link. The response file downloads first: attach it to the email before sending.": "此回覆太長，無法放入郵件連結。會先下載回覆檔案：請在寄出前將其附加到郵件中。",
+  "In the form you send, this opens the respondent’s email app with their sealed response.": "在您發出的表單中，這會開啟填寫者的郵件應用程式，並帶上其密封的回覆。",
+  "{title} — response": "{title} — 回覆",
+  "Here is my sealed response to “{title}”. Only the form’s owner can open it: paste this whole email into the form’s Results.": "這是我對「{title}」的密封回覆。只有表單擁有者能開啟：請將整封郵件貼到表單的「結果」中。",
+  "Here is my sealed response to “{title}”, as the attached response file. Only the form’s owner can open it: import the file in the form’s Results.": "這是我對「{title}」的密封回覆，以附件形式的回覆檔案提供。只有表單擁有者能開啟：請在表單的「結果」中匯入該檔案。",
+  "(Before sending: attach the response file that was just downloaded.)": "（寄出前：請附上剛剛下載的回覆檔案。）",
+  "Responses come back to (email, optional)": "回覆寄回至（電子郵件，選填）",
+  "After submitting, respondents can email you their response. The email carries only sealed text that this file alone can open.": "提交後，填寫者可以透過電子郵件把回覆寄給您。郵件只包含只有此檔案才能開啟的密封文字。",
+  "Respondents will not be offered this address. Use a plain address such as name@example.com.": "不會向填寫者提供此地址。請使用 name@example.com 這樣的一般地址。",
+  "Respondents can also email their response to {address}. Paste the whole email here, or import it.": "填寫者也可以透過電子郵件將回覆寄到 {address}。請在此貼上整封郵件，或匯入它。",
+  "Tip: set “Responses come back to” in Build, and respondents can email their sealed response to you.": "提示：在「編輯」中設定回覆寄回的電子郵件，填寫者即可透過電子郵件把密封的回覆寄給您。",
   "Preview size": "預覽尺寸",
   "Desktop": "桌面",
   "Tablet": "平板",

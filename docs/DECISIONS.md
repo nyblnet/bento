@@ -18962,3 +18962,25 @@ Owner: bento/form. Unreleased. Stacked on the branching entry above.
   responses in any case. No
   new format field: the format guide in the prompt is generated from model.ts's constants (`TYPE_NOTES` is a
   `Record<ItemType, …>`, so a new item type without a description does not compile).
+## 2026-12-21 — bento/form: `settings.returnTo`, "Email my response" (owner: bento/form)
+
+- **Format, additive.** `settings.returnTo?: string`, an email address the owner chooses. It travels in every
+  copy (form and collector) like the rest of `settings`; it is not owner-only and not part of `formRev` (the
+  revision covers the questions only). An older build keeps it as an unknown field. parseDoc does not repair it:
+  it is checked at RENDER by `form/src/returnmail.ts` `isReturnAddress` (logic.ts's email check plus a
+  conservative ASCII grammar, at most 254 characters, no `? & # % = , ;`, whitespace, quotes or IP-literal
+  domains); anything else is simply not offered. Every part of the mailto: URL is `encodeURIComponent`'d.
+- **Where it shows.** A form copy's done screen only (first action). The owner's preview shows it disabled; a
+  collector never shows it (the device is shared and its responses leave as a file).
+- **Link length.** `MAILTO_MAX = 6000` characters. The ~2,000 of old Windows hand-offs cannot hold even the
+  smallest sealed code (about 2,200 characters), so that limit would never offer the code at all; 6,000 carries
+  the 1 KiB and 2 KiB buckets. Past it, the link body asks for the downloaded `.bento-response` file, which is
+  saved first. On Windows the limit is `MAILTO_MAX_WINDOWS = 2000`: Chromium (Chrome, Edge) hands no
+  external-protocol URL over 2,048 characters to Windows at all (the click silently opens nothing) and classic
+  Outlook cuts long bodies, so there every response goes the attach-the-file way. Windows is recognised from
+  `navigator.platform`, `userAgentData.platform` or the user agent (`returnmail.ts` `mailtoMax`). Residual risk:
+  another email app that truncates long mailto: URLs silently delivers a code that will not open; the
+  respondent still has Save and Copy.
+- **Import tolerance.** `seal.ts` `readEnvelopes` now reads a code broken by quoted-printable soft breaks
+  (`=` CRLF), `>` quote prefixes, format=flowed spaces and plain hard wraps. It tries at most six joinings per
+  code, longest first, each still strictly decoded and shape-checked; the v1 construction is unchanged.

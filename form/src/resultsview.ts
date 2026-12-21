@@ -22,6 +22,7 @@
 //      and it is never written into the document.
 
 import { t, locale } from './i18n.ts'
+import { returnAddress } from './returnmail.ts'
 import { OTHER_ID, formRev, questions, responseList, type Item, type Response } from './model.ts'
 import { FILTER_TYPES, counted, filterResponses, hasLanguageColumn, languageOf, perDay, summarize, summarizeVars, varHead, varMemo } from './results.ts'
 import type { VarSummary } from './results.ts'
@@ -1037,6 +1038,11 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
       h('p', 'fm-res-dim', t('Responses come back to you by hand, sealed so that only this file can open them.')),
       steps,
     )
+    // a return address set in Build: say where the codes will arrive
+    const to = returnAddress(store.doc.settings)
+    empty.append(h('p', 'fm-res-dim', to
+      ? t('Respondents can also email their response to {address}. Paste the whole email here, or import it.', { address: to })
+      : t('Tip: set “Responses come back to” in Build, and respondents can email their sealed response to you.')))
   }
 
   function paintNotice(list: Response[]): void {
