@@ -82,8 +82,10 @@ follows. In short:
   of steps that gives both its path and its `hull`, the polygon connectors
   meet. **Never give a hull to a kind that has shipped:** it would move the
   connectors of drawings that exist (`test-draw-router.ts` holds the first 21).
-- There is no PNG export. An exported SVG has no outside references, so a
-  browser can turn it into one.
+- An exported PNG or SVG has no outside references and can carry the items
+  it shows: a PNG in an iTXt chunk named `bento/draw`, an SVG in a
+  `<metadata>` element (`src/io/embed.ts`). Opening, dropping or pasting it
+  adds them back, read as carefully as any file.
 
 A small drawing, cut down from the welcome drawing (`src/starter.ts`):
 

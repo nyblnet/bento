@@ -18677,3 +18677,38 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/draw: a picture carries the drawing it shows
+
+Provisional until bento/draw's first release, frozen after it: a picture made
+by one build must open in every later one.
+
+- **Where it goes.** A PNG gets one `iTXt` chunk, keyword `bento/draw`, just
+  before `IEND`, zlib-compressed (flag 1) where the browser has
+  CompressionStream and plain (flag 0) where it has not. A reader takes both,
+  and a `tEXt` chunk of that keyword. An SVG gets one
+  `<metadata><bento:scene xmlns:bento="https://bento.page/ns/draw">` as the
+  last child of its root. A 2x or 3x PNG also says its density (`pHYs`).
+- **What it holds** is a whole `bento/draw` document of one page: format,
+  version, router, title and the exported items. Never the `docId`: a picture
+  posted somewhere must not carry the identity of the file it came from. A
+  later build may add keys; it may not move the chunk or rename the element.
+- **The SVG text is ASCII.** Every character outside printable ASCII is a JSON
+  `\u` escape and every `&<>"'` an XML entity, so no label can close the
+  element, open CDATA or start a tag, and U+FFFE or a lone surrogate survive.
+- **Coming back is a paste, never a replace.** The JSON goes through
+  `parseDoc` like a loaded file; a newer version or router, another app's
+  document, more than 50,000 items, a wrong CRC or a body that inflates past
+  32 MB is refused whole with a toast, and nothing changes. The items get
+  fresh ids, keep their glue among themselves, land in one undo step.
+- **The choices are the reader's.** Scale, background and "include the
+  drawing" (on by default, for SVG exports too) are kept in this browser
+  under `bento-draw-export`, never in the file. `bento.exportSvg()` is
+  unchanged: it never embeds.
+- **A copied PNG may arrive without it**: browsers may re-encode an image a
+  page writes to the clipboard (not checked here). Copy as SVG keeps it (the
+  SVG text is also written as text/plain), and an exported PNG file keeps it.
+  Copy as PNG writes only the image, so no other app pastes JSON instead.
+
+Guarded by `scripts/test-draw-embed.ts` and section V of
+`scripts/test-draw-editor-browser.mjs`.

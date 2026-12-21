@@ -103,3 +103,12 @@ runs:
       # key and the catalogue file it belongs in.
       shell: bento-step {0}
       run: node scripts/test-draw-i18n.ts
+
+    - name: Draw picture embedding rig
+      # An exported PNG or SVG carries the drawing it shows, so it opens again
+      # as shapes. The PNG chunk's CRC and place, the SVG metadata's escaping
+      # against hostile labels, bombs and damage refused whole, and what comes
+      # back cleaned as a loaded file is. If this goes red, a picture can stop
+      # opening in a later build, or carry markup out of a label.
+      shell: bento-step {0}
+      run: node scripts/test-draw-embed.ts
