@@ -174,3 +174,12 @@ jobs:
         # document never scrolls sideways while ⋯ carries About, Settings,
         # Language, Help and Share.
         run: node scripts/test-dash-chrome-browser.mjs
+      - name: dash's command palette runs the menus' own actions
+        # Ctrl+K and Ctrl+Shift+P open a modal combobox over a listbox
+        # (aria-activedescendant); "freeze" + Enter freezes the dataset (a
+        # frozen cell measured not moving while the grid scrolls), "insert
+        # sheet" adds a sheet through the ＋ tab's own row, Find opens the find
+        # bar through ⌘F's listener, Chart is greyed with the bar's reason on a
+        # spreadsheet, Escape returns focus to the grid's cursor cell, and in
+        # Japanese both 固定 and "freeze" find Freeze.
+        run: node scripts/test-dash-palette-browser.mjs
