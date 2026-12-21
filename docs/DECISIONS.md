@@ -18693,5 +18693,9 @@ and its mutant rig.
   `shown: ';'` command (`compose.snippet`) for the sheet; it is not a global key.
 - **Signatures.** Chosen by From address (that address's default, else its first, else the any-address default,
   else its first). Put after a `-- ` line: at the end of a new message, above the quoted text of a reply or
-  forward. Switching replaces the block this composer put in; an edited draft gets none until one is chosen.
+  forward. Switching replaces the block this composer put in, only while it stands whole (nothing typed onto
+  it); one the writer changed is theirs and stays. An edited draft is matched against the file's signatures, so
+  the one it carries is the one a switch replaces. Inserting a snippet and swapping a signature go through the
+  text field's own edit history (`execCommand('insertText')`), so the field's ⌘Z takes them back; the store's
+  ⌘Z is for store commits, as before.
   Code: `mail/src/snippets.ts` (pure, `scripts/test-mail-snippets.ts`), `mail/src/snippets-ui.ts`.

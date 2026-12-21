@@ -18,10 +18,10 @@
 .m-snip-none { padding: 6px 9px; color: var(--muted); line-height: 1.4; }
 
 /* ── the signature control in the From row ──────────────────────────── */
-.m-snip-sigbtn { margin-inline-start: auto; flex: none; font-size: 12.5px; }
+.m-snip-sigbtn { margin-inline-start: auto; flex: 0 1 auto; font-size: 12.5px; }
 
 /* ── the sheet ──────────────────────────────────────────────────────── */
-.mv-dialog.m-snip-dialog { width: min(100%, 620px); }
+.mv-dialog.m-snip-dialog { width: min(100%, 620px); min-width: 0; }
 .m-snip-sec { display: flex; flex-direction: column; gap: 4px; }
 .m-snip-sec + .m-snip-sec { margin-top: 10px; }
 .m-snip-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -32,14 +32,14 @@
 .m-snip-row-text { flex: 1; min-width: 0; }
 .m-snip-row-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .m-snip-row-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.m-snip-row-meta { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.m-snip-row-meta { flex: 0 1 auto; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .m-snip-row-body { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--muted); }
 .m-snip-row-btn { flex: none; }
 .m-snip-empty { margin: 0; padding: 12px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
 .m-snip-hint { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
 
 /* ── editing one ────────────────────────────────────────────────────── */
-.mv-dialog.m-snip-edit { width: min(100%, 560px); }
+.mv-dialog.m-snip-edit { width: min(100%, 560px); min-width: 0; }
 .m-snip-field { display: flex; flex-direction: column; gap: 4px; }
 .m-snip-field-k { font-size: 12px; color: var(--muted); }
 .m-snip-body { min-height: 120px; resize: vertical; line-height: 1.5; }
@@ -49,3 +49,9 @@
   .m-snip-opt { padding-block: 9px; }
   .m-snip-row-btn { min-height: 36px; }
 }
+
+/* The From row carries the address, Change and this control: at phone width
+   it gives way (the control drops under the address, its label ellipsized)
+   instead of widening the composer past the screen. */
+.mv-field:has(> .m-snip-sigbtn) { flex-wrap: wrap; row-gap: 0; }
+.m-snip-sigbtn { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

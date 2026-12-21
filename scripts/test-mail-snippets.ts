@@ -24,7 +24,7 @@
 import assert from 'node:assert';
 import {
   matchSnippets, normShortcut, splitName, snippetVars, expandSnippet, snippetQueryAt,
-  pickSignature, signatureBlock, swapSignature,
+  pickSignature, signatureBlock, swapSignature, findSignature,
 } from '../mail/src/snippets.ts';
 import { parseDoc, emptyDoc, type Template, type Signature } from '../mail/src/model.ts';
 import { parseAddressList } from '../mail/src/mime.ts';
@@ -136,6 +136,13 @@ H('signatures');
   const quoted = `\n\n-- \nSam\nACME\n\nAna wrote:\n> -- \n> Sam\n> ACME`;
   eq(swapSignature(quoted, work, short, 'above-quote'), `\n\n-- \nS.\n\nAna wrote:\n> -- \n> Sam\n> ACME`, 'in a reply, the one above the quote is the one swapped');
   eq(swapSignature('I edited it away', work, short, 'end'), `I edited it away${short}`, 'a signature the writer removed is not searched for: the new one is added');
+  eq(swapSignature(`Thanks!${work} Inc`, work, short, 'end'), `Thanks!${work} Inc${short}`,
+    'one the writer added to ("ACME" made "ACME Inc") is theirs now: not matched as a prefix, so nothing they typed lands under the other');
+  eq(swapSignature(`${work}, Lisbon\n\nAna wrote:\n> hi`, work, short, 'above-quote'), `${short}${work}, Lisbon\n\nAna wrote:\n> hi`,
+    'and above a quote the same: only a block a line break follows is the one put in');
+  eq(findSignature(`${work}\n\nAna wrote:`, work, 'above-quote'), 0, 'findSignature: whole above a quote');
+  eq(findSignature(`x${work}\n`, work, 'end'), 1, 'findSignature: whole at the end, trailing white space allowed');
+  eq(findSignature('x', '', 'end'), -1, 'findSignature: no block, nothing found');
 }
 
 H('the file keeps them');

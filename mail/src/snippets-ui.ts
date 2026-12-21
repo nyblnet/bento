@@ -27,7 +27,7 @@ import { parseAddressList, type Address } from './mime.ts';
 import { openDialog, openMenu, textButton, icon, type MenuItem } from './mail-ui.ts';
 import {
   matchSnippets, snippetVars, expandSnippet, snippetQueryAt, normShortcut,
-  pickSignature, signatureBlock, swapSignature, VARIABLES, type SignatureAt,
+  pickSignature, signatureBlock, swapSignature, findSignature, VARIABLES, type SignatureAt,
 } from './snippets.ts';
 
 /** The composer that is open, for the `;` command. */
@@ -63,6 +63,36 @@ function caretRect(area: HTMLTextAreaElement, pos: number): { left: number; top:
   return { left, top, bottom: top + h };
 }
 
+// ──────────────────────────────────────────────────── editing the text
+
+/**
+ * Replace `start..end` of the textarea with `str` the way typing would, so
+ * the browser's own ⌘Z takes a snippet or a signature swap back out (setting
+ * `value` or setRangeText empties that history). Only while the textarea has
+ * the focus; otherwise, or where execCommand is gone, setRangeText.
+ */
+function replaceText(area: HTMLTextAreaElement, start: number, end: number, str: string): void {
+  const want = area.value.slice(0, start) + str + area.value.slice(end);
+  if (document.activeElement === area && (start !== end || str)) {
+    try {
+      area.setSelectionRange(start, end);
+      const done = str ? document.execCommand('insertText', false, str) : document.execCommand('delete', false);
+      if (done && area.value === want) return;
+    } catch { /* fall through */ }
+    if (area.value === want) return;
+  }
+  area.setRangeText(str, start, end, 'end');
+}
+
+/** The one changed stretch between two texts: [start, end in `a`, end in `b`]. */
+function changed(a: string, b: string): [number, number, number] {
+  let s = 0;
+  while (s < a.length && s < b.length && a[s] === b[s]) s++;
+  let ea = a.length, eb = b.length;
+  while (ea > s && eb > s && a[ea - 1] === b[eb - 1]) { ea--; eb--; }
+  return [s, ea, eb];
+}
+
 // ──────────────────────────────────────────────────────── in the composer
 
 export interface ComposerParts {
@@ -95,9 +125,11 @@ export function attachSnippets(ctx: AppContext, parts: ComposerParts): ComposerS
   const doc = (): MailDoc => ctx.store.doc;
 
   // ── the signature
-  const at: SignatureAt = parts.kind === 'reply' || parts.kind === 'forward' ? 'above-quote' : 'end';
+  let at: SignatureAt = parts.kind === 'reply' || parts.kind === 'forward' ? 'above-quote' : 'end';
   let sig: Signature | null = null;
   let block = '';
+  /** our own edits fire `input` too: not a `;` typed */
+  let busy = false;
   let chosen = false;
   const sigButton = textButton('', () => sigMenu(), 'mv-linkbtn m-snip-sigbtn');
   sigButton.setAttribute('aria-haspopup', 'menu');
@@ -108,10 +140,14 @@ export function attachSnippets(ctx: AppContext, parts: ComposerParts): ComposerS
   const useSig = (next: Signature | null) => {
     const nextBlock = signatureBlock(next);
     const caret = text.selectionStart;
-    const len = text.value.length;
-    text.value = swapSignature(text.value, block, nextBlock, at);
-    // keep the caret where it was in what is written above the signature
-    const moved = at === 'above-quote' || caret <= len - block.length ? caret : caret + text.value.length - len;
+    const before = text.value;
+    const after = swapSignature(before, block, nextBlock, at);
+    const [s, ea, eb] = changed(before, after);
+    if (text.isConnected) text.focus();
+    busy = true;
+    try { replaceText(text, s, ea, after.slice(s, eb)); } finally { busy = false; }
+    // keep the caret where it was in what is written: shifted only when it was past the change
+    const moved = caret <= s ? caret : caret >= ea ? caret + eb - ea : s;
     try { text.setSelectionRange(moved, moved); } catch { /* detached */ }
     sig = next; block = nextBlock;
     paintSig();
@@ -127,7 +163,19 @@ export function attachSnippets(ctx: AppContext, parts: ComposerParts): ComposerS
     openMenu(sigButton, items, t('Signature'));
   };
   if (parts.kind !== 'edit') useSig(pickSignature(doc().signatures, parts.from().addr));
-  else paintSig();
+  else {
+    // an edited draft: the signature it already carries, if it is one of the
+    // file's and still whole, is the one a switch replaces (never a second)
+    const here = parts.from().addr;
+    const mine = [...doc().signatures].sort((a, b) => Number(!!b.from && b.from.toLowerCase() === here.toLowerCase()) - Number(!!a.from && a.from.toLowerCase() === here.toLowerCase()));
+    for (const s of mine) {
+      const b = signatureBlock(s);
+      if (!b) continue;
+      const where = findSignature(text.value, b, 'end') >= 0 ? 'end' : findSignature(text.value, b, 'above-quote') >= 0 ? 'above-quote' : null;
+      if (where) { sig = s; block = b; at = where; chosen = true; break; }
+    }
+    paintSig();
+  }
 
   // ── the snippet search
   const pop = el('div', 'm-snip-pop');
@@ -214,13 +262,16 @@ export function attachSnippets(ctx: AppContext, parts: ComposerParts): ComposerS
     });
     if (tpl.subject && !subject.value.trim()) subject.value = expandSnippet(tpl.subject, vars).text;
     const out = expandSnippet(tpl.body, vars);
-    text.setRangeText(out.text, start, end, 'end');
+    text.focus();
+    busy = true;
+    try { replaceText(text, start, end, out.text); } finally { busy = false; }
     const caret = start + out.cursor;
     text.setSelectionRange(caret, caret);
     text.focus();
   };
 
   const onInput = (e: Event) => {
+    if (busy) return;
     const ie = e as InputEvent;
     update(ie.inputType === 'insertText' && (ie.data ?? '').endsWith(';'));
   };
@@ -257,7 +308,8 @@ export function attachSnippets(ctx: AppContext, parts: ComposerParts): ComposerS
       const pos = text.selectionStart;
       const pre = text.value.slice(0, pos);
       const lead = pre && !/\s$/.test(pre) ? ' ;' : ';';
-      text.setRangeText(lead, pos, text.selectionEnd, 'end');
+      busy = true;
+      try { replaceText(text, pos, text.selectionEnd, lead); } finally { busy = false; }
       dismissedAt = -1;
       update(true);
     },
@@ -407,7 +459,7 @@ function editSignature(ctx: AppContext, id?: string): void {
 export function openSnippetsSheet(ctx: AppContext): void {
   const snipList = el('div', 'm-snip-list');
   const sigList = el('div', 'm-snip-list');
-  const row = (title: string, meta: string, preview: string, edit: () => void, del: () => void, what: string): HTMLElement => {
+  const row = (key: string, title: string, meta: string, preview: string, edit: () => void, del: () => void, what: string): HTMLElement => {
     const r = el('div', 'm-snip-row');
     const txt = el('div', 'm-snip-row-text');
     const head = el('div', 'm-snip-row-head');
@@ -420,6 +472,8 @@ export function openSnippetsSheet(ctx: AppContext): void {
     db.append(icon('trash', 15));
     db.title = t('Delete {what}', { what });
     db.setAttribute('aria-label', db.title);
+    eb.dataset.key = `${key}:e`;
+    db.dataset.key = `${key}:d`;
     r.append(txt, eb, db);
     return r;
   };
@@ -430,7 +484,7 @@ export function openSnippetsSheet(ctx: AppContext): void {
     for (const s of d.templates) {
       const sc = normShortcut(s.shortcut);
       const name = s.name || t('Untitled');
-      snipList.append(row(name, sc ? `;${sc}` : '', shortLine(s.body), () => editSnippet(ctx, s.id), () => {
+      snipList.append(row(`t:${s.id}`, name, sc ? `;${sc}` : '', shortLine(s.body), () => editSnippet(ctx, s.id), () => {
         ctx.store.commit((doc) => { doc.templates = doc.templates.filter((x) => x.id !== s.id); }, t('Delete snippet'));
         ctx.toast(t('Snippet deleted'));
       }, name));
@@ -440,7 +494,7 @@ export function openSnippetsSheet(ctx: AppContext): void {
     for (const s of d.signatures) {
       const name = s.name || t('Untitled');
       const meta = `${s.from || t('Any address')}${s.default ? ` · ${t('Default')}` : ''}`;
-      sigList.append(row(name, meta, shortLine(s.body), () => editSignature(ctx, s.id), () => {
+      sigList.append(row(`s:${s.id}`, name, meta, shortLine(s.body), () => editSignature(ctx, s.id), () => {
         ctx.store.commit((doc) => { doc.signatures = doc.signatures.filter((x) => x.id !== s.id); }, t('Delete signature'));
         ctx.toast(t('Signature deleted'));
       }, name));
@@ -456,12 +510,34 @@ export function openSnippetsSheet(ctx: AppContext): void {
   const addSnip = textButton(t('New snippet'), () => editSnippet(ctx), 'mv-linkbtn m-snip-add');
   const addSig = textButton(t('New signature'), () => editSignature(ctx), 'mv-linkbtn m-snip-add');
   const note = el('p', 'm-snip-hint', t('Kept in this file, so they travel with the mailbox.'));
+  // A repaint replaces the row buttons, so a delete (or an edit dialog that
+  // closes back onto its old Edit button) would drop the focus on the page
+  // behind the sheet. Put it back: on the same button if the row is still
+  // there, else on the row that took its place, else on New snippet/signature.
+  let lastKey = '';
+  let lastAt = -1;
+  const refocus = () => setTimeout(() => {
+    const a = document.activeElement as HTMLElement | null;
+    if (!box.isConnected || (a && a !== document.body && a.isConnected)) return;
+    const list = lastKey.startsWith('s:') ? sigList : snipList;
+    const same = box.querySelector<HTMLElement>(`[data-key="${CSS.escape(lastKey)}"]`);
+    const rows = Array.from(list.querySelectorAll<HTMLElement>('.m-snip-row'));
+    const near = rows[Math.min(Math.max(lastAt, 0), rows.length - 1)]?.querySelector<HTMLElement>(lastKey.endsWith(':d') ? '[data-key$=":d"]' : '[data-key$=":e"]');
+    (same ?? near ?? (list === sigList ? addSig : addSnip)).focus();
+  }, 0);
   paint();
-  const off = ctx.store.on(() => paint());
-  openDialog({
+  const off = ctx.store.on(() => { paint(); refocus(); });
+  const { box } = openDialog({
     title: t('Snippets and signatures'), cls: 'm-snip-dialog',
     body: [section(t('Snippets'), snipList, addSnip), section(t('Signatures'), sigList, addSig), note],
     actions: [], cancel: t('Done'), onClose: off,
+  });
+  box.addEventListener('focusin', (e) => {
+    const k = (e.target as HTMLElement).dataset?.key;
+    if (!k) return;
+    lastKey = k;
+    const r = (e.target as HTMLElement).closest('.m-snip-row');
+    lastAt = r?.parentElement ? Array.from(r.parentElement.children).indexOf(r) : -1;
   });
   addSnip.focus();
 }

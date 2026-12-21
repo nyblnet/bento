@@ -163,10 +163,29 @@ export type SignatureAt = 'end' | 'above-quote';
  * writer edited or removed it), `next` is added where a signature goes.
  */
 export function swapSignature(text: string, prev: string, next: string, at: SignatureAt): string {
-  if (prev) {
-    const i = at === 'end' ? text.lastIndexOf(prev) : text.indexOf(prev);
-    if (i >= 0) return text.slice(0, i) + next + text.slice(i + prev.length);
-  }
+  const i = findSignature(text, prev, at);
+  if (i >= 0) return text.slice(0, i) + next + text.slice(i + prev.length);
   if (!next) return text;
   return at === 'end' ? text + next : next + text;
 }
+
+/**
+ * Where the block `prev` still stands whole, or -1. Whole means nothing was
+ * typed onto its end: at the end of a message only white space may follow it,
+ * above a quote a line break must. Otherwise a signature the writer added to
+ * ("Acme" made "Acme Inc") would be matched as a prefix and swapping would
+ * leave their addition behind under the other signature.
+ */
+export function findSignature(text: string, prev: string, at: SignatureAt): number {
+  if (!prev) return -1;
+  if (at === 'end') {
+    const i = text.lastIndexOf(prev);
+    return i >= 0 && !text.slice(i + prev.length).trim() ? i : -1;
+  }
+  for (let i = text.indexOf(prev); i >= 0; i = text.indexOf(prev, i + 1)) {
+    const after = text.charAt(i + prev.length);
+    if (after === '' || after === '\n') return i;
+  }
+  return -1;
+}
+
