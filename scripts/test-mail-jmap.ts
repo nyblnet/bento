@@ -505,6 +505,9 @@ try {
     eq(later.store.submissions[1].undoStatus, 'final', 'a time already past sends now');
 
     // What the server holds, and taking one back (RFC 8621 §7.3, §7.5).
+    const lists = typeof (c2 as { scheduled?: unknown }).scheduled === 'function' && typeof (c2 as { cancelScheduled?: unknown }).cancelScheduled === 'function';
+    ok(lists, 'the client lists what the server holds (scheduled) and cancels one (cancelScheduled)');
+    if (lists) {
     const at2 = at + 300000;
     await c2.send({ raw: outgoing(7), identityId: 'I1', draftsId: 'mb-drafts', sentId: 'mb-sent', sendAt: at2 });
     const held = await c2.scheduled();
@@ -524,6 +527,7 @@ try {
       'method', 'cannotUnsend', 'one the server has already sent cannot be cancelled');
     ok(later.store.emails.get(later.store.submissions[1].emailId).mailboxIds.has(later.store.mailboxId('sent')), 'and it stays in Sent');
     eq(await client.scheduled().then((l) => l.length), 0, 'a server that cannot hold mail holds nothing');
+    }
   }
 
   // ───────────────────────────────────────────────────── token and errors
