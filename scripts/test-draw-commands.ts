@@ -112,6 +112,10 @@ H('1. a printed key is the key')
   ok(matches('Mod+Shift+Z', { key: 'Z', metaKey: true, ctrlKey: false, shiftKey: true, altKey: false }), '⇧⌘Z arrives as a capital Z and still matches')
   ok(!matches('R', press('Alt+R')) && !matches('Delete', press('Shift+Delete')), 'Alt, and Shift on a named key, make another chord')
   ok(matches('Mod+Plus', { key: '+', metaKey: false, ctrlKey: true, shiftKey: true, altKey: false }) && matches('Mod+=', press('Mod+=')), 'Plus is the + key')
+  // a French keyboard types the digit row's digits with Shift: 1 must still fit the page there
+  ok(matches('1', { key: '1', code: 'Digit1', metaKey: false, ctrlKey: false, shiftKey: true, altKey: false } as KeyboardEvent) && matches('1', press('1'))
+    && !matches('1', press('Mod+1')) && !matches('Shift+1', press('1')),
+    'a digit chord without Shift takes the digit typed with Shift too (AZERTY), and one with Shift needs it')
   const tools = cmds.filter((c) => c.group === 'tools').map((c) => `${c.id}:${c.keys!.join('/')}`)
   ok(J(tools) === J(['tool-select:V', 'tool-pan:H', 'tool-rect:R', 'tool-ellipse:O', 'tool-diamond:D', 'tool-sticky:N', 'tool-text:T', 'tool-frame:F', 'tool-connector:C/A/L']),
     `the tool letters are the recorded scheme (${J(tools)})`)

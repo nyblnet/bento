@@ -76,8 +76,9 @@
 //      takes the handles away, refuses a drag, Delete and Enter, dims those
 //      rows and says Unlock; ⇧⌘L and undo. ⌘K and / open the palette, which
 //      runs by name and gives the focus back; ? opens the sheet with every
-//      keyed command; tool letters; a long press by a finger. In the audit
-//      language every word of all three is wrapped.
+//      keyed command; tool letters; a long press by a finger; Shift+1 (a
+//      French keyboard's 1) fits the page; another page closes an open menu.
+//      In the audit language every word of all three is wrapped.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -135,7 +136,10 @@
 //      or leave the dots upright; in store.ts: skip frozenBy in replaceDoc or
 //      in the constructor; in autosave.ts: ignore its answer -> P goes red.
 //   T. red on base: the build before commands.ts has no menu, palette, sheet
-//      or lock badge, so every row but the pan goes red there.
+//      or lock badge, so every row but the pan goes red there. In
+//      commands.ts matches(), make Shift count for a digit -> T goes red (the
+//      French 1). In menus.ts, drop the 'view' listener that closes a menu
+//      made for another page -> T goes red.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -2009,6 +2013,31 @@ try {
     ok(lp[0] === 'edit-label' && JSON.stringify(await sel()) === '["sorry"]' && s1.x === s0.x && s1.y === s0.y && await menuOpen() === 1,
       `a finger held still opens the shape's menu, moves nothing, and the menu stays when it lifts (${JSON.stringify(lp.slice(0, 2))})`)
     await p.keyboard.press('Escape')
+
+    // a French keyboard types 1 with Shift: it still fits the page
+    const camKept = await cam()
+    await p.evaluate(() => window.bento.canvas.setCamera({ x: 9000, y: 9000, z: 0.5 }))
+    await p.evaluate(() => { const r = window.bento.canvas.root; r.focus(); r.dispatchEvent(new KeyboardEvent('keydown', { key: '1', code: 'Digit1', shiftKey: true, bubbles: true, cancelable: true })) })
+    await frames(p)
+    const fitCam = await cam()
+    ok(fitCam.x < 5000 && fitCam.z !== 0.5, `Shift+1, the 1 of a French keyboard, fits the page (${JSON.stringify(fitCam)})`)
+    await p.evaluate((c) => window.bento.canvas.setCamera(c), camKept)
+    await frames(p)
+    check = await midOf(p, 'check')
+
+    // a menu is for one page: when the page changes under it, it closes
+    await p.mouse.click(check.x, check.y, { button: 'right' })
+    await frames(p)
+    const openBefore = await menuOpen()
+    const page0 = await p.evaluate(() => window.bento.store.pageId)
+    await p.evaluate(() => window.bento.commands.run('add-page'))
+    await frames(p)
+    const page1 = await p.evaluate(() => window.bento.store.pageId)
+    ok(openBefore === 1 && page1 !== page0 && await menuOpen() === 0, `another page closes the menu opened on this one (${openBefore} open, then ${await menuOpen()})`)
+    await p.evaluate(() => window.bento.store.undo())
+    await frames(p)
+    if (await p.evaluate(() => window.bento.store.pageId) !== page0) await p.evaluate((id) => window.bento.store.openPage(id), page0)
+    await frames(p)
 
     // in the audit language every word of the menu, the palette and the sheet is wrapped
     await p.evaluate(() => window.bento.i18n.setLocale('x-pseudo'))

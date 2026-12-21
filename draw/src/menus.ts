@@ -71,10 +71,20 @@ export function wireCommands(given: Given): Commands {
     }]
   })
 
+  /** the page and drawing the open menu was made for */
+  let openFor: { page: string; doc: object } | null = null
   const show = (x: number, y: number, item: Item | null, at: Pt, keyboard: boolean): HTMLElement | null => {
     here = at
-    return openCtxMenu(x, y, rowsOf(MENUS[menuFor(item, store.selection)]), { label: t('Menu'), keyboard, restore: canvas.root })
+    const m = openCtxMenu(x, y, rowsOf(MENUS[menuFor(item, store.selection)]), { label: t('Menu'), keyboard, restore: canvas.root })
+    openFor = m ? { page: store.pageId, doc: store.doc } : null
+    return m
   }
+  // its rows were decided for one page: another page, or another drawing,
+  // closes it rather than let "Add here" or Delete act on what is now shown
+  store.on('view', () => {
+    if (openFor && ctxMenuIsOpen() && (store.pageId !== openFor.page || store.doc !== openFor.doc)) closeCtxMenu()
+    if (!ctxMenuIsOpen()) openFor = null
+  })
 
   /** What is under a viewport point: it joins the selection the way a click
    *  would, so the menu acts on what was clicked. Empty paper clears it. */

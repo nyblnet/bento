@@ -96,15 +96,18 @@ export function parseChord(chord: string): Chord {
   return { mod: parts.includes('Mod'), shift: parts.includes('Shift'), alt: parts.includes('Alt'), key: CHAR[key] ?? key }
 }
 
-/** Does this key press play `chord`? Shift counts for letters, digits and
- *  named keys; for punctuation it is part of how the character is typed on
- *  a given layout ('?' is Shift+/ on one keyboard and not on another), so
- *  there it is ignored. */
+/** Does this key press play `chord`? Shift counts for letters and named
+ *  keys; for punctuation it is part of how the character is typed on a given
+ *  layout ('?' is Shift+/ on one keyboard and not on another), so there it
+ *  is ignored. A digit is between: on a French keyboard the digit row types
+ *  digits only with Shift, so a chord without Shift takes the digit either
+ *  way, and one with Shift needs it. */
 export function matches(chord: string, e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>): boolean {
   const c = parseChord(chord)
   if ((e.metaKey || e.ctrlKey) !== c.mod || e.altKey !== c.alt) return false
   if (NAMED.has(c.key)) return e.key === c.key && e.shiftKey === c.shift
-  if (/^[a-z0-9]$/i.test(c.key)) return e.key.toLowerCase() === c.key.toLowerCase() && e.shiftKey === c.shift
+  if (/^\d$/.test(c.key)) return e.key === c.key && (e.shiftKey || !c.shift)
+  if (/^[a-z]$/i.test(c.key)) return e.key.toLowerCase() === c.key.toLowerCase() && e.shiftKey === c.shift
   return e.key === c.key
 }
 
