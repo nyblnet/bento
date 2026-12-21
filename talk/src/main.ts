@@ -40,6 +40,8 @@ import { TabFiles, adoptFile } from './tabfiles.ts'
 import { inviteCopy, readerCopy, readingCopy, duplicateAsNew, forClipboard, isOwner, isReaderCopy, stampSync } from './share.ts'
 import { View, type CopyKind, type LiveState, type PeerInfo } from './view.ts'
 import { me, authorId } from './viewer.ts'
+import { Receipts } from './seenui.ts'
+import { dropDanglingSeen } from './receipts.ts'
 
 // Tell the kernel who this app is — before any kernel module is used.
 configureApp({
@@ -226,7 +228,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
   const tabFiles = session
     ? new TabFiles(() => store.doc, () => { store.setDirty(true); store.emit('remote') })
     : null
-  if (session) store.tidy = (d) => { dropDanglingPins(d, (id) => messageGone(session.state, id)) }
+  if (session) store.tidy = (d) => { dropDanglingPins(d, (id) => messageGone(session.state, id)); dropDanglingSeen(d, (id) => session.state.dead(id)) }
   let planned = 0
   const reconcile = (local: boolean): void => {
     const plan = keeper.look(store.doc, local)
@@ -398,6 +400,10 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     },
     about: () => openAbout(),
   })
+
+  // read receipts: off unless this reader turns them on (seenui.ts)
+  view.receipts = new Receipts(store, { peers, repaint: () => view.paint(false), status: (s) => view.status(s) }, document.getElementById('tkNav')!)
+  view.paint(false)
 
   // (functions, so a banner is said again when the reader changes language)
   if (frozen) view.banner(() => t('This file was written by a newer version of bento/talk. It is open read-only so nothing is lost.'))

@@ -19,3 +19,7 @@ from every earlier version, and unknown fields are preserved. Versions follow
 bento/talk has not been released yet. Work before the first release is
 summarised in that release's entry rather than tracked here — add a block
 below once a change is user-visible in a shipped file.
+
+- Read receipts, opt-in: off unless a reader turns them on; then "Seen by" under
+  their newest message and in a message's controls, for the others who share.
+  Stored in the talk as the additive `seen` map; turning them off removes them.

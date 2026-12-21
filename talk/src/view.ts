@@ -28,6 +28,7 @@ import {
   togglePin, isPinned, pinsOf, MAX_PINS, type Channel, type Message, type Author, type NewFile,
 } from './model.ts'
 import { fileList, fileStamp, readFile, sizeText, sweepFiles } from './files.ts'
+import { EYE, type Receipts } from './seenui.ts'
 import type { Store } from './store.ts'
 import {
   me, authorId, authorName, setAuthorName, markRead, unreadCount, mentionCount, lastRead, rememberChannel,
@@ -163,6 +164,8 @@ interface RowOpts {
   noQuote?: boolean
   /** the message is pinned in its channel */
   pinned?: boolean
+  /** this reader's own message, and they share read receipts: it offers "Seen by" */
+  seen?: boolean
 }
 
 /** Put `want` into `list` in order, moving as few nodes as the change needs:
@@ -208,6 +211,8 @@ export class View {
   private pendingNew = 0
   /** one relabel function per banner on screen */
   private banners = new Set<() => void>()
+  /** Read receipts (seenui.ts), set by main.ts once the view exists. */
+  receipts: Receipts | null = null
 
   constructor(root: HTMLElement, host: ViewHost) {
     this.root = root
@@ -713,6 +718,7 @@ export class View {
     if (document.hidden || this.query || !this.atEnd()) return
     markRead(this.store.doc, this.store.channelId)
     this.paintChannels()
+    this.receipts?.read(this.store.channelId)
   }
 
   /** `mine`: this person made the change (follow it to the end). */
@@ -724,6 +730,7 @@ export class View {
     this.paintChannels()
     this.paintPeople()
     this.paintTyping()
+    this.receipts?.paint()
   }
 
   private paintList(mine: boolean): void {
@@ -769,6 +776,7 @@ export class View {
     const markAt = this.newFrom === undefined ? -1 : ch.messages.findIndex((m) => m.id === this.newFrom)
     const threads = this.threadsOf(ch)
     const known = this.known()
+    const sharing = this.receipts?.sharing() ?? false
     visible.forEach((m, i) => {
       const day = dayKey(m.at)
       if (!prev || dayKey(prev.at) !== day) want.push(this.divider(dayLabel(m.at), 'd' + day))
@@ -783,7 +791,7 @@ export class View {
       const reacts = reactionsOf(doc, m.id)
       const parent = m.re ? ch.messages.find((x) => x.id === m.re) : undefined
       const editing = this.editing === m.id && !this.editingPane
-      const opts: RowOpts = { names: this.namesFor(m, known), thread: threads.get(m.id), pinned: isPinned(doc, m.id) }
+      const opts: RowOpts = { names: this.namesFor(m, known), thread: threads.get(m.id), pinned: isPinned(doc, m.id), seen: (sharing && m.by === self) || undefined }
       const sig = JSON.stringify([m.text, m.name, m.at, m.edited ?? 0, cont, reacts, m.re ?? '', parent ? [parent.name, parent.text] : m.re ? 'gone' : '', editing, m.by === self, this.store.readOnly, opts, mentionsOf(m).includes(self), fileStamp(doc, filesOf(m))])
       let row = this.rows.get(m.id)
       if (!row || row.sig !== sig) {
@@ -799,6 +807,10 @@ export class View {
       prev = m
     })
     for (const id of [...this.rows.keys()]) if (!live.has(id)) this.rows.delete(id)
+    // who has read this reader's newest message, under it (read receipts)
+    const seen = this.receipts?.line(ch, visible)
+    const seenAt = seen ? want.indexOf(this.rows.get(seen.after)?.el as HTMLElement) : -1
+    if (seen && seenAt >= 0) want.splice(seenAt + 1, 0, seen.el)
 
     // place the wanted nodes with as few moves as the change needs
     let at = list.firstChild
@@ -1003,6 +1015,7 @@ export class View {
         act(ICON.edit, t('Edit'), () => { this.editing = m.id; this.editingPane = !!opts.pane; this.paintList(false); this.paintThread(false) })
         act(ICON.bin, t('Delete'), () => this.confirmDelete(ch, m))
       }
+      if (own && opts.seen) act(EYE, t('Seen by'), () => this.receipts?.openList(ch.id, m.id)).classList.add('tk-act-seen')
       art.appendChild(acts)
     }
     return art

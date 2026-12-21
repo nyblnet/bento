@@ -37,7 +37,7 @@ talking.
 ## What is here
 
 Channels (create, rename, topic, delete), messages with a little markdown,
-replies, threads, @mentions, files, reactions, edit and delete of your own messages, unread marks, search
+replies, threads, @mentions, files, reactions, opt-in read receipts, edit and delete of your own messages, unread marks, search
 across the open talk, who is here now and who is typing, save and recovery,
 a password (below), light and dark themes, a phone layout, translations
 (below), and the scripting surface every bento app has (`window.bento`: `doc`, `read()`, `serialize()`, `loadDoc()`, `post()`,
@@ -93,6 +93,17 @@ a password (below), light and dark themes, a phone layout, translations
 - **Mute.** The bell in the channel header mutes the channel for this reader:
   it is dimmed and counts nothing, but a mention of you still shows. It is kept
   in this browser by `docId`, never in the file, and nobody else is told.
+- **Read receipts, opt-in.** *Read receipts* above your name in the sidebar
+  turns them on for you in this talk. They are **off** until you do. While
+  they are on, how far you have read each channel is written into the talk,
+  and you see how far the others who share have read: "Seen by Ana, Ben"
+  under your newest message, and the full list, with when, from the eye in
+  any of your messages' controls. If you do not share, you see nobody's (as
+  in Signal). Turning them off deletes yours from the talk; copies of the file
+  saved before that keep them, and the dialog says so. The choice is kept in
+  this browser by `docId`; what it shares is in the file. A copy that cannot
+  write shares none and shows none. A receipt is a claim, like a message's
+  author: a copy can write one under anyone's author id.
 
 ### Markdown export
 
@@ -185,7 +196,8 @@ built from the packed table, so it cannot offer a different set.
           "files": [{ "key": "s…", "name": "plan.pdf", "mime": "application/pdf", "size": 48213 }] } ] } ],
   "assets": { "s…": "data:application/octet-stream;base64,…" },
   "reacts": { "m… 👍 u…": 1764500000000 },
-  "pins": { "m…": { "by": "u…", "at": 1764500000000 } } }
+  "pins": { "m…": { "by": "u…", "at": 1764500000000 } },
+  "seen": { "c-general u…": { "m": "m…", "at": 1764500000000, "name": "Ben" } } }
 ```
 
 - A message's `text` is plain text. `src/md.ts` turns it into a small tree and
@@ -198,6 +210,14 @@ built from the packed table, so it cannot offer a different set.
   dropped, with the next change, only once that message is known to be deleted:
   a pin can arrive before its message. A `pins.<id>` key written at the top level by a
   build from before the map is folded back into it on load (`foldDottedMapKeys`).
+- `seen` is optional too: read receipts, one key per `"<channelId> <authorId>"`,
+  so two people reading at once never write the same key, and the map merges
+  per key like `pins`. `m` is the newest message that reader had seen in that
+  channel; a receipt covers every message up to it. Written only for a reader
+  who turned receipts on, at most once every 10 seconds a channel and only
+  when it moves; deleted when they turn them off, and with its channel. A
+  receipt naming a message that is not here says nothing. The author id and
+  the name are claims. A fresh talk drops them; every other copy keeps them.
 - `re` is the id of the message a reply answers, in the same channel. A thread
   is the root and everything whose `re` chain reaches it; the walk stops at a
   parent that is gone and at a cycle, so any file resolves.
@@ -207,7 +227,7 @@ built from the packed table, so it cannot offer a different set.
   content's hash and always stored as `application/octet-stream`. `mime` and
   `size` are what the sender said and decide nothing. `blobs` is the kernel's:
   where a live talk's large files are, for a copy that lacks the bytes.
-- What a reader has read, which channels they muted, their open channel, their open thread, their draft
+- What a reader has read (unless they share read receipts, above), which channels they muted, their open channel, their open thread, their draft
   and their name are in the browser's storage or in memory, never in the
   document.
 - `src/sync/crdt.ts` binds the shared sync engine to this shape: `channels` are
@@ -233,6 +253,7 @@ node ../scripts/test-talk-model.ts          # load contract, actions, copies
 node ../scripts/test-talk-md.ts             # message text is data, never markup
 node ../scripts/test-talk-sync.ts           # the messenger on the sync engine
 node ../scripts/test-talk-export.ts         # the Markdown export, and what a peer cannot forge in it
+node ../scripts/test-talk-receipts.ts       # opt-in read receipts: the `seen` map and its rules
 node ../scripts/test-talk-boot-browser.mjs  # the built shell boots and saves (needs Playwright)
 node ../scripts/test-talk-browser.mjs       # the UI, and two people live through the relay code
 ```

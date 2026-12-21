@@ -18677,3 +18677,36 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/talk: read receipts are opt-in, reciprocal, and in the file (provisional; unreleased)
+
+- **Off by default, per reader.** Nothing is written for a reader who has not
+  turned receipts on. The choice is the reader's, in the browser by `docId`
+  (as mute is). A copy that cannot write shares none and shows none.
+- **Reciprocal, as in Signal: if you do not share, you do not see.** A reader
+  who shares sees "Seen by" for the others who share. A copy that ignores this
+  rule can still read the map: reciprocity is a courtesy of the interface,
+  not a secret. **Maintainer ruling wanted.**
+- **Stored in the file, not in presence.** A doc-level map `seen`, keyed
+  `"<channelId> <authorId>"` → `{ m, at, name? }`, in `DOC_MAPS`, classed
+  content. One key per reader per channel, so concurrent readers never
+  collide; last writer wins per key. Every copy of the file keeps it, and the
+  opt-in says so in words ("Saved copies of the file keep it."). Turning it
+  off deletes the reader's keys; copies saved earlier keep them. A
+  presence-based design (nothing persisted) would need a kernel change.
+  **Maintainer ruling wanted** on keeping receipts in the file at all.
+- **Written sparingly.** Only when the reader's read mark moves, at most once
+  every 10 seconds a channel (the newest one waits), never from inside a
+  remote change, never on a locked copy. Each write is an ordinary change:
+  it makes the talk unsaved and goes out live like any other.
+- **A receipt is a claim.** A copy can write a key under anyone's author id,
+  exactly as it can write a message as anyone. It changes what is drawn and
+  nothing else. Names are one line of text, on screen by `textContent`.
+- **Lifecycle.** A channel's delete takes its keys; a receipt that raced it is
+  dropped once the channel is known deleted (tombstone), as pins are. A fresh
+  talk drops `seen`. A build from before the map keeps a received receipt as a
+  literal `seen.<key>`, which `foldDottedMapKeys` folds back on open.
+
+Guarded by `scripts/test-talk-receipts.ts`, the read-receipt rows of
+`scripts/test-talk-sync.ts` (with a not-a-map mutant), and section 18 of
+`scripts/test-talk-browser.mjs` (two live people).

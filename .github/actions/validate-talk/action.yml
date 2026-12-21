@@ -73,3 +73,12 @@ runs:
       # back and must hold exactly the real channels and days.
       shell: bento-step {0}
       run: node scripts/test-talk-export.ts
+
+    - name: Talk read receipts
+      # Opt-in read receipts (talk/src/receipts.ts, the `seen` map): one key
+      # per reader per channel, written only on a move, removed on opt-out and
+      # with its channel, read defensively (a peer's key is a claim), kept by
+      # every copy of the file and dropped by a fresh talk. The merge of two
+      # readers is in the sync rig above.
+      shell: bento-step {0}
+      run: node scripts/test-talk-receipts.ts

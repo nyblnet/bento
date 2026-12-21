@@ -8,6 +8,18 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "Read receipts": "已读回执",
+  "Read receipts: on": "已读回执：开",
+  "Read receipts: off": "已读回执：关",
+  "Seen by": "已读",
+  "Seen by {names}": "{names} 已读",
+  "Seen by {names} and {n} more": "{names} 等另外 {n} 人已读",
+  "Share how far I have read": "分享我读到了哪里",
+  "People in this talk will see how far you have read. Saved copies of the file keep it.": "此对话中的人会看到你读到了哪里。文件的已保存副本会保留这些信息。",
+  "It is off unless you turn it on. You see how far others have read only while you share yours, and turning it off removes yours from the talk.": "除非你打开，否则此功能是关闭的。只有在你分享自己的已读状态时，才能看到别人读到了哪里；关闭后，你的已读状态会从对话中删除。",
+  "A copy that cannot write shares no read receipts and shows none.": "无法写入的副本不会分享已读回执，也不会显示。",
+  "Nobody who shares read receipts has seen this yet.": "分享已读回执的人中，还没有人读过这条消息。",
+  "Only people who share their own read receipts appear here. What a copy says someone has read is its claim.": "这里只显示分享自己已读回执的人。某个副本说某人读过什么，只是该副本的说法。",
   "(edited)": "（已编辑）",
   "1 reply": "1 条回复",
   "1 reply · last reply {time}": "1 条回复 · 最后回复 {time}",

@@ -179,7 +179,7 @@ console.log('bento/talk — the format\n')
   extra.mystery = 'from a newer build'
 
   for (const k of Object.keys(emptyDoc())) ok(k in TALK_FIELDS, `"${k}" has a field class`)
-  ok(DOC_MAPS.join() === 'reacts,pins' && TALK_FIELDS.reacts === 'content' && TALK_FIELDS.pins === 'content', 'reactions and pins are content, merged per key')
+  ok(DOC_MAPS.join() === 'reacts,pins,seen' && TALK_FIELDS.reacts === 'content' && TALK_FIELDS.pins === 'content' && TALK_FIELDS.seen === 'content', 'reactions, pins and read receipts are content, merged per key')
 
   ok(isOwner(d) && copyCanWrite(d.collab) && !isReaderCopy(d), 'the copy that made the talk is its owner and can write')
 

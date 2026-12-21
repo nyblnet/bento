@@ -8,6 +8,18 @@
 import type { Catalog } from '../i18n.ts'
 
 export const it: Catalog = {
+  "Read receipts": "Conferme di lettura",
+  "Read receipts: on": "Conferme di lettura: attive",
+  "Read receipts: off": "Conferme di lettura: disattivate",
+  "Seen by": "Visto da",
+  "Seen by {names}": "Visto da {names}",
+  "Seen by {names} and {n} more": "Visto da {names} e altri {n}",
+  "Share how far I have read": "Condividi fin dove ho letto",
+  "People in this talk will see how far you have read. Saved copies of the file keep it.": "Le persone in questa conversazione vedranno fin dove hai letto. Le copie salvate del file lo conservano.",
+  "It is off unless you turn it on. You see how far others have read only while you share yours, and turning it off removes yours from the talk.": "È disattivato finché non lo attivi. Vedi fin dove hanno letto gli altri solo mentre condividi il tuo, e disattivarlo rimuove il tuo dalla conversazione.",
+  "A copy that cannot write shares no read receipts and shows none.": "Una copia che non può scrivere non condivide conferme di lettura e non ne mostra.",
+  "Nobody who shares read receipts has seen this yet.": "Nessuno di chi condivide le conferme di lettura l’ha ancora visto.",
+  "Only people who share their own read receipts appear here. What a copy says someone has read is its claim.": "Qui compaiono solo le persone che condividono le proprie conferme di lettura. Ciò che una copia dice che qualcuno ha letto è una sua affermazione.",
   "(edited)": "(modificato)",
   "1 reply": "1 risposta",
   "1 reply · last reply {time}": "1 risposta · ultima risposta {time}",

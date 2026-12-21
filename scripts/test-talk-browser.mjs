@@ -75,6 +75,14 @@
 //      unread count but still shows a mention of the reader; the mute survives
 //      a reload and is in no byte of the file.
 //
+//  18. read receipts are opt-in and reciprocal, between two live people: off
+//      by default (nothing in the file); Ana turns them on and her receipt is
+//      written; Ben, not sharing, writes nothing and sees no "Seen by"; Ben
+//      turns them on and reads, and Ana sees "Seen by" his name, as text
+//      however hostile, under her message and in its list; Ben turns them
+//      off, and his receipts leave the talk on both copies, Ana no longer
+//      sees him, and he no longer sees her.
+//
 //  15. Export as Markdown… downloads one channel or every channel, each equal
 //      to what window.bento.markdown() returns, and in English under another
 //      interface language.
@@ -117,6 +125,11 @@
 // → the recovery row; keep.ts without `restore` → the small file's race,
 // without `offer` → the large one's, without `drop` → the two delete rows,
 // without `forget` → the download one.
+//
+// Mutation for 18, same way: in talk/src/seenui.ts sharing(), drop the
+// `sharesSeen(...)` test (everyone shares) → the rows on the default and on
+// Ben before he opts in go red. In seenui.ts setSharing(), drop the
+// clearSeen commit → the opt-out rows go red.
 //
 // Mutation for 14, same way: in talk/src/view.ts paintChannels, make the muted
 // branch show nothing (drop its mention badge) → "a mention still shows" goes
@@ -1616,6 +1629,98 @@ try {
     const unlocked = { answers: await ask(id, key), asks: await asker.evaluate(() => window.heard.length) }
     ok(unlocked.answers && unlocked.asks > 0, `unlocked, the same tab does both, so the silence before was the gate's (${JSON.stringify(unlocked)})`)
     await c.close()
+  }
+
+  // ---- 18. read receipts, opt-in and reciprocal -------------------------------------------------------
+  {
+    const w18 = relayWorld()
+    const peer18 = async () => {
+      const c = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+      await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+      await c.addInitScript(() => { delete window.showSaveFilePicker })
+      await w18.attach(c)
+      return c
+    }
+    const HOSTILE = '<img src=x onerror="window.__seenPwned=1">Ben'
+    const keys = (pg) => pg.evaluate(() => Object.keys(window.bento.doc.seen ?? {}))
+    const me18 = (pg) => pg.evaluate(() => localStorage.getItem('bento-talk-author-id'))
+    const toggle = async (pg, on) => {
+      await pg.click('#tkReceipts')
+      await pg.waitForSelector('#tkReceiptsOn')
+      if (await pg.isChecked('#tkReceiptsOn') !== on) await pg.click('#tkReceiptsOn')
+      await pg.locator('.bkd-actions .tk-primary').click()
+    }
+    const line = (pg) => pg.$eval('#tkList .tk-seen .tk-seen-btn', (n) => n.textContent).catch(() => null)
+
+    const ac = await peer18(), a = await openIn(ac, '/fresh.html')
+    await named(a, 'Ana Example')
+    await a.click('#tkLive')
+    await a.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
+    pages.set('/invite18.html', await downloadOf(a, () => menuItem(a, 'Save an invite copy…')))
+    const bc = await peer18(), b = await openIn(bc, '/invite18.html')
+    await b.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
+    await named(b, HOSTILE)
+    const [anaId, benId] = [await me18(a), await me18(b)]
+    for (const pg of [a, b]) await pg.evaluate(() => window.bento.open('c-general'))
+
+    const off = { label: await a.$eval('#tkReceipts', (n) => n.textContent), seen: await keys(a) }
+    ok(/off/.test(off.label) && off.seen.length === 0 && !(await a.evaluate(() => 'seen' in window.bento.doc)), `read receipts are off by default, and the talk holds none (${JSON.stringify(off)})`)
+
+    // Ben writes; Ana turns receipts on, reads, and her receipt is written
+    await send(b, 'hello from ben')
+    await a.waitForFunction(() => window.bento.doc.channels[0].messages.some((m) => m.text === 'hello from ben'), null, { timeout: 8000 })
+    await a.click('#tkReceipts')
+    const words = await a.$eval('.bkd-card', (n) => n.textContent)
+    await a.locator('.bkd-actions .tk-primary').click()
+    ok(words.includes('People in this talk will see how far you have read. Saved copies of the file keep it.'), 'turning it on says plainly what it shares, and that saved copies keep it')
+    await toggle(a, true)
+    await a.waitForFunction((k) => Object.hasOwn(window.bento.doc.seen ?? {}, k), `c-general ${anaId}`, { timeout: 5000 }).catch(() => {})
+    const aKeys = await keys(a)
+    ok(aKeys.join() === `c-general ${anaId}` && /on/.test(await a.$eval('#tkReceipts', (n) => n.textContent)), `Ana turns them on: her receipt, and only hers, is in the talk (${aKeys})`)
+    await send(a, 'did you see this?')
+    await b.waitForFunction((k) => Object.hasOwn(window.bento.doc.seen ?? {}, k), `c-general ${anaId}`, { timeout: 8000 }).catch(() => {})
+    await b.waitForFunction(() => window.bento.doc.channels[0].messages.some((m) => m.text === 'did you see this?'), null, { timeout: 8000 })
+    await b.waitForTimeout(300)
+    const bOff = { keys: await keys(b), line: await line(b), act: await b.$$eval('.tk-act-seen', (ns) => ns.length) }
+    ok(bOff.keys.join() === `c-general ${anaId}` && bOff.line === null && bOff.act === 0,
+      `Ben, not sharing, reads and writes nothing, and sees nobody's receipt though Ana's is in his copy (${JSON.stringify(bOff)})`)
+    ok(await line(a) === null, 'Ana sees no "Seen by" while nobody else shares')
+
+    // Ben turns them on: he has read Ana's message, so she sees it
+    await toggle(b, true)
+    await a.waitForSelector('#tkList .tk-seen .tk-seen-btn', { timeout: 8000 }).catch(() => {})
+    const aLine = await line(a)
+    const under = await a.evaluate(() => document.querySelector('#tkList .tk-seen')?.previousElementSibling?.querySelector('.tk-text')?.textContent)
+    ok(aLine === `Seen by ${HOSTILE}` && under === 'did you see this?', `Ana sees "Seen by" Ben under her newest message (${JSON.stringify({ aLine, under })})`)
+    const inert = await a.evaluate(() => ({ img: document.querySelectorAll('#tkList .tk-seen img, #tkNav img').length, pwned: window.__seenPwned }))
+    ok(inert.img === 0 && inert.pwned === undefined, `and his name, made of markup, is text there (${JSON.stringify(inert)})`)
+    await b.waitForSelector('#tkList .tk-seen .tk-seen-btn', { timeout: 8000 }).catch(() => {})
+    ok(await line(b) === 'Seen by Ana Example', `sharing now, Ben sees that Ana read his (${await line(b)})`)
+
+    // the list in a message's controls
+    const mine = await a.evaluate(() => window.bento.doc.channels[0].messages.findLast((m) => m.text === 'did you see this?').id)
+    const row = `#tkList .tk-msg[data-id="${mine}"]`
+    await a.hover(row)
+    await a.click(`${row} .tk-act-seen`)
+    await a.waitForSelector('.tk-seenlist')
+    const list = await a.$$eval('.tk-seenlist .tk-seen-row .tk-name', (ns) => ns.map((n) => n.textContent))
+    const listInert = await a.evaluate(() => ({ img: document.querySelectorAll('.tk-seenlist img').length, pwned: window.__seenPwned }))
+    ok(list.join() === HOSTILE && listInert.img === 0 && listInert.pwned === undefined, `a message's "Seen by" list names Ben, as text (${JSON.stringify(list)})`)
+    await a.locator('.bkd-actions .tk-primary').click()
+
+    // the saved file keeps the receipts, as the opt-in said
+    const saved18 = docOf(await a.evaluate(() => window.bento.serialize()))
+    ok(Object.keys(saved18.seen ?? {}).sort().join() === [`c-general ${anaId}`, `c-general ${benId}`].sort().join(), 'the saved file holds both receipts')
+
+    // Ben turns them off: his receipts leave the talk, and neither sees the other's
+    await toggle(b, false)
+    await a.waitForFunction((k) => !Object.hasOwn(window.bento.doc.seen ?? {}, k), `c-general ${benId}`, { timeout: 8000 }).catch(() => {})
+    await a.waitForTimeout(200)
+    const after = { a: await keys(a), b: await keys(b), aLine: await line(a), bLine: await line(b), bAct: await b.$$eval('.tk-act-seen', (ns) => ns.length) }
+    ok(after.a.join() === `c-general ${anaId}` && after.b.join() === `c-general ${anaId}`, `Ben turns them off: his receipt is gone from both copies, Ana's stays (${JSON.stringify(after)})`)
+    ok(after.aLine === null, 'Ana no longer sees "Seen by" Ben')
+    ok(after.bLine === null && after.bAct === 0, 'and Ben no longer sees Ana\'s')
+    await ac.close(); await bc.close()
   }
 } finally {
   await browser.close()
