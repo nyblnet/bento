@@ -1,0 +1,59 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+
+/* bento/form — the "Send this form" sheet (share.ts) and the key line at the
+   foot of a form copy. Logical properties only; the palette is styles.css's. */
+
+.fm-share { gap: 4px; max-width: 520px; }
+/* the sheet scrolls inside the card, so Copy message and Close stay in reach */
+.bkd-body.fm-share { overflow-y: auto; overscroll-behavior: contain; padding-inline-end: 4px; }
+.fm-share-step { padding-block: 12px; border-block-start: 1px solid var(--line); }
+.fm-share-step:first-of-type { border-block-start: 0; padding-block-start: 0; }
+.fm-share-h {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0 0 6px; font-size: 14px; font-weight: 650; color: var(--ink);
+}
+.fm-share-n {
+  display: inline-grid; place-items: center; flex: none;
+  width: 22px; height: 22px; border-radius: 50%;
+  background: var(--chrome-2); color: var(--ink-2); font-size: 12px; font-weight: 650;
+}
+.fm-share .fm-share-step > p { margin: 0 0 8px; }
+.fm-share-step > .fm-bar-btn { min-height: 44px; padding-inline: 14px; justify-content: center; }
+.fm-share-file { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
+.fm-share-file code, .fm-share-fp {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px; color: var(--ink);
+  background: var(--chrome); border: 1px solid var(--line); border-radius: 6px;
+  padding: 1px 6px; overflow-wrap: anywhere;
+}
+.fm-share-fp { display: inline-block; margin-block-end: 8px; font-size: 15px; letter-spacing: 0.04em; padding: 4px 10px; }
+.fm-share .fm-share-note {
+  padding: 8px 10px; border-inline-start: 3px solid var(--accent);
+  background: var(--chrome); border-radius: 6px;
+}
+.fm-share-ways { margin: 0; padding-inline-start: 20px; color: var(--ink-2); font-size: 13px; }
+.fm-share-ways li + li { margin-block-start: 2px; }
+.fm-share-lint {
+  margin-block-end: 12px; padding: 10px 12px; border-radius: 8px;
+  border: 1px solid var(--bad); background: var(--chrome);
+}
+.fm-share .fm-share-lint-h { margin: 0 0 4px; color: var(--ink); font-weight: 600; }
+.fm-share-lint ul { margin: 0 0 8px; padding-inline-start: 20px; font-size: 13px; color: var(--ink-2); }
+.fm-share-lint .fm-bar-btn { min-height: 44px; padding-inline: 14px; }
+.fm-share .fm-share-said { margin: 0; color: var(--good); font-weight: 600; }
+.fm-share .fm-share-said:empty { display: none; }
+.bkd-card:has(.fm-share) .bkd-actions .fm-bar-btn { min-height: 44px; padding-inline: 16px; justify-content: center; }
+
+@media (max-width: 560px) {
+  .fm-share { min-width: 0; }
+  .fm-share-step > .fm-bar-btn { width: 100%; }
+  .bkd-card:has(.fm-share) .bkd-actions .fm-bar-btn { flex: 1; }
+}
+
+/* the respondent's half: one quiet line, the key the owner shared */
+.fm-fillkey {
+  margin: 0; padding: 12px 16px 20px; text-align: center;
+  color: var(--muted); font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}

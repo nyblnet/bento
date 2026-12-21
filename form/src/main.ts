@@ -28,6 +28,7 @@ import './recall.css'
 import '../../kernel/src/ui/menu.css'
 import '../../kernel/src/ui/dialog.css'
 import './history.css'
+import './share.css'
 import { configureApp } from '../../kernel/src/app.ts'
 import {
   capturePristine, readEmbeddedDoc, parseEnvelope, saveFile, serializeAuto, serializeFile,
@@ -56,7 +57,7 @@ import { Store } from './store.ts'
 import { starterDoc } from './starter.ts'
 import { openGallery } from './gallery.ts'
 import { score as scoreAnswers } from './logic.ts'
-import { mintCollectKey, seal, open as openEnvelope, encodeCode, encodeFile, encodeFileMany, readEnvelopes } from './seal.ts'
+import { mintCollectKey, fingerprint, seal, open as openEnvelope, encodeCode, encodeFile, encodeFileMany, readEnvelopes } from './seal.ts'
 import { envelopesFromFileText, looksLikeHtml, readCollectorFile, MAX_COLLECTOR_FILE_CHARS } from './collectorfile.ts'
 import { counted, toCSV } from './results.ts'
 import { toDashDoc } from './dashdoc.ts'
@@ -71,6 +72,7 @@ import { installShortcutKey, openShortcuts } from './shortcuts.ts'
 import { contentPicker, markContent, type ContentPicker } from './langpicker.ts'
 import { openTranslate } from './translate.ts'
 import { versionHistory } from './history.ts'
+import { openShareSheet, keyFoot } from './share.ts'
 
 // Baked from package.json by the build (vite `define`). Read here rather than
 // from the kernel's update module, which this slice deliberately leaves out.
@@ -144,6 +146,7 @@ const ICON = {
   redo: (): SVGElement => icon(['M12 5l5 5-5 5', 'M17 10H8a5 5 0 00-5 5']),
   save: (): SVGElement => icon(['M4 4h9l3 3v9H4z', 'M7 4v4h5V4', 'M7 16v-5h6v5']),
   out: (): SVGElement => icon(['M10 3v9', 'M6 8.5l4 4 4-4', 'M4 16h12']),
+  send: (): SVGElement => icon(['M3 10l14-6-5 13-3-5z', 'M9 12l8-8']),
   more: (): SVGElement => icon([], [4, 10, 16]),
   print: (): SVGElement => icon(['M6 7V3h8v4', 'M6 14H4V8h12v6h-2', 'M6 11h8v6H6z']),
 }
@@ -340,7 +343,10 @@ function bootFill(doc: FormDoc, frozen?: 'version'): void {
   head.append(brand(), lang, printBtn)
   const notices = h('div', 'fm-notices')
   const main = h('main', 'fm-fillmain')
-  page.append(head, notices, main)
+  // the key fingerprint the owner was told to share (share.ts)
+  const foot = h('p', 'fm-fillkey')
+  foot.dataset.formKey = ''
+  page.append(head, notices, main, foot)
   app.replaceChildren(page)
   const content = contentPicker(doc)
   document.title = content?.view().title || doc.title || 'bento/form'
@@ -371,6 +377,7 @@ function bootFill(doc: FormDoc, frozen?: 'version'): void {
     unmount?.()
     const shown = content ? { ...opts, doc: content.view() } : opts
     unmount = mountFill(main, done ? { ...shown, resume: done } : shown)
+    keyFoot(foot, doc.collect?.pub, fingerprint)
   }
   lang.onchange = () => {
     if (!pickLanguage(lang, content)) return
@@ -865,10 +872,12 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
   const undoBtn = barButton(t('Undo'), ICON.undo())
   const redoBtn = barButton(t('Redo'), ICON.redo())
   const saveBtn = barButton(t('Save'), ICON.save(), t('Save'), 'fm-primary')
+  const sendBtn = barButton(t('Send'), ICON.send(), t('Send this form…'))
+  sendBtn.dataset.send = ''
   const menu = createMenu('', t('More'), { alignEnd: true, fill: () => fillMenu() })
   menu.trigger.classList.add('fm-bar-btn', 'fm-icon')
   menu.trigger.append(ICON.more())
-  right.append(undoBtn, redoBtn, saveBtn, menu.root)
+  right.append(undoBtn, redoBtn, sendBtn, saveBtn, menu.root)
   bar.append(brand(), title, tablist, statusLine, right)
   const notices = h('div', 'fm-notices')
   const panels = h('div', 'fm-panels')
@@ -984,6 +993,9 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     relabel(undoBtn, t('Undo'))
     relabel(redoBtn, t('Redo'))
     relabel(saveBtn, t('Save'))
+    relabel(sendBtn, t('Send this form…'))
+    const sendWord = sendBtn.querySelector('.fm-label')
+    if (sendWord) sendWord.textContent = t('Send')
     menu.trigger.title = t('More')
     menu.trigger.setAttribute('aria-label', t('More'))
   }
@@ -1069,6 +1081,11 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     if (!quiet) status(outcome.value === 'downloaded' ? t('Downloaded an updated copy') : t('Saved'))
   }
 
+  /** The name a plain copy is offered under: the kernel's, except while this
+   *  file is sealed, when the kernel's is neutral and the copy keeps its title. */
+  const copyName = (copy: FormDoc, suffix: string): string =>
+    isBodySealed() ? `${fileBase(copy.title).replace(/\s+/g, '_')}-${suffix}.bento.html` : suggestedFileName(copy, suffix)
+
   /** Write an export. The picked handle is NEVER kept (writeUpdatedFileAs's
    *  default): if it were, the next ⌘S would write the owner file, private
    *  key and responses included, over the copy that was just sent out. */
@@ -1079,7 +1096,7 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
       const html = plain ? serializeFile(copy) : await serializeAuto(copy)
       // While the owner file is sealed the kernel suggests a neutral file name;
       // a plain copy carries its title anyway, so it keeps a name of its own.
-      const suggestedName = plain && isBodySealed() ? `${fileBase(copy.title).replace(/\s+/g, '_')}-${suffix}.bento.html` : undefined
+      const suggestedName = plain && isBodySealed() ? copyName(copy, suffix) : undefined
       const ok = await writeUpdatedFileAs(html, copy, { suffix, suggestedName })
       if (ok) status(done, 9000)
       return ok
@@ -1089,10 +1106,10 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     }
   }
 
-  const saveForRespondents = async (): Promise<void> => {
-    if (!(await ensureKey()) && !store.doc.collect?.pub) { status(t('This form has no key to seal answers with.')); return }
+  const saveForRespondents = async (): Promise<boolean> => {
+    if (!(await ensureKey()) && !store.doc.collect?.pub) { status(t('This form has no key to seal answers with.')); return false }
     const copy = respondentCopy(store.doc)
-    if (!copy) { status(t('This form has no key to seal answers with.')); return }
+    if (!copy) { status(t('This form has no key to seal answers with.')); return false }
     // NEVER under the owner's password, and never carrying it: respondents
     // must be able to open this file, and it holds nothing the password guards.
     const ok = await writeCopy(copy, 'form', t('Form copy saved. Send that file to the people who should answer.'), true)
@@ -1101,19 +1118,40 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
       store.setDirty(true)
       status(t('Form copy saved. Now save this file too: it holds the key that opens the answers.'), 12000)
     }
+    return ok
   }
 
   /** The collector: like the form copy, always plain (a protected owner file's
    *  password must never be needed, or known, on a collecting device). */
-  const saveCollector = async (): Promise<void> => {
+  const saveCollector = async (): Promise<boolean> => {
     const copy = (await ensureKey()) || store.doc.collect?.pub ? collectorCopy(store.doc) : null
-    if (!copy) { status(t('This form has no key to seal answers with.')); return }
+    if (!copy) { status(t('This form has no key to seal answers with.')); return false }
     const ok = await writeCopy(copy, 'collector', t('Collector saved. Open that file on the device people will use.'), true)
     if (ok && keyUnsaved) {
       store.setDirty(true)
       status(t('Collector saved. Now save this file too: it holds the key that opens the answers.'), 12000)
     }
+    return ok
   }
+
+  // ─────────────────────────────────────────────────────────── send (share.ts)
+
+  const openSend = (): void => {
+    const sheet = openShareSheet({
+      doc: () => store.doc,
+      ensureKey,
+      fingerprint,
+      copyName: () => copyName(store.doc, 'form'),
+      protectedOwner: () => isBodySealed(),
+      saveForm: saveForRespondents,
+      saveCollector,
+      keyUnsaved: () => keyUnsaved,
+      // the message names this key: answers sealed to it open only with a saved key
+      keyShared: () => { if (keyUnsaved) store.setDirty(true) },
+      goTo: (tab) => { sheet.close(); show(tab); tabBtn[tab].focus() },
+    })
+  }
+  sendBtn.onclick = openSend
 
   const duplicate = async (): Promise<void> => {
     const copy = duplicateAsNew(store.doc)
@@ -1304,6 +1342,7 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
   function fillMenu(): void {
     menu.menu.replaceChildren()
     const locked = store.readOnly
+    menu.item(t('Send this form…'), openSend, { hint: t('Save the copy to send, and see how the answers come back') })
     menu.item(t('Save form for respondents…'), () => { void saveForRespondents() }, {
       hint: t('The copy people fill in: no key, no answers'), off: locked && !store.doc.collect?.pub,
     })

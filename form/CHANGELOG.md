@@ -208,6 +208,19 @@ bento/form has not been released yet.
   that arrived after that version, and a version keeps only how many
   responses there were, never the answers. Nothing is kept, and the kept versions are
   deleted, while a password is set; a form copy and a collector have none.
+- **Send this form.** A Send button beside Save (and "Send this form…" in
+  the menu) opens a sheet that walks the owner through handing the form out
+  with no server: save the form copy (one click, under the file name shown),
+  the ways a file travels (email attachment, shared folder or chat, USB
+  stick, any web host or intranet page), the shared-device collector, how the
+  answers come back (a response file or code, imported in Results), and the
+  key fingerprint. "Copy message" copies a ready-to-paste invitation in the
+  reader's language: the title, what to do, the fingerprint and how to send
+  answers back, and nothing private. The sheet lists the builder's warnings
+  with a way back to Build, says when a quiz's answer key travels in the copy,
+  and says that a password-protected owner file's copy is never encrypted. A
+  form copy now shows the same key fingerprint at its foot, so the people
+  answering can check the form is the owner's. No format change.
 
 - **Responses as a bento/dash workbook.** The owner file's menu gains "Copy
   responses for bento/dash" and "Save responses as a bento/dash data file…":

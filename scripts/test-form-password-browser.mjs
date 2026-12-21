@@ -20,6 +20,7 @@
 //      holds no private key and no answers, and opens straight into fill mode;
 //      the duplicate saved at the same moment IS an envelope (the control: the
 //      password was held when the form copy was written plain);
+//      The Send sheet says so and its Save writes the same plain copy.
 //   6. the saved file reopens at a gate: window.bento is { format, version,
 //      locked }, no builder exists, nothing of the form is on screen; a wrong
 //      password stays locked and says so; the right one opens the builder with
@@ -212,6 +213,21 @@ try {
   ok(colDoc?.format === 'bento/form' && colDoc.copy === 'collector' && colDoc.collects === docId && JSON.stringify(colDoc.sealed) === '[]'
     && !collector.html.includes(priv) && !collector.html.includes(PASS) && !collector.html.includes(NAME),
   `the collector saved beside it is plain too, with no private key, password or answer (${colDoc?.format}, ${colDoc?.copy})`)
+  // the "Send this form" sheet says so, and its Save writes the same plain copy
+  const offered = (await menuLabels(owner)).includes('Send this form…')
+  let pwNote = '', sent = { html: '', name: '' }
+  if (offered) {
+    await menuItem(owner, 'Send this form…')
+    await owner.waitForSelector('[data-share]', { timeout: 5000 })
+    pwNote = await owner.locator('[data-share-password]').textContent({ timeout: 2000 }).catch(() => '')
+    await owner.waitForFunction(() => !document.querySelector('[data-share-save]')?.disabled, null, { timeout: 5000 }).catch(() => {})
+    sent = await downloadOf(owner, () => owner.locator('[data-share-save]').click({ timeout: 5000 }))
+    await owner.keyboard.press('Escape')
+  }
+  const sentDoc = parsed(sent.html)
+  ok(offered && /form copy never does/.test(pwNote) && sentDoc?.format === 'bento/form' && sentDoc.copy === 'form' && sent.name === copy.name
+    && !sent.html.includes(priv) && !sent.html.includes(PASS) && !sent.html.includes(NAME),
+  `the Send sheet of a protected owner file says the copy is never encrypted, and its Save writes that plain copy (${JSON.stringify({ pwNote, format: sentDoc?.format, name: sent.name })})`)
   const dup = await downloadOf(owner, () => menuItem(owner, 'Duplicate as new form…'))
   ok(parsed(dup.html)?.format === 'bento/enc' && leaks(dup.html).length === 0,
     'the duplicate saved at the same moment IS an envelope: the password was held when the form copy was written plain')
