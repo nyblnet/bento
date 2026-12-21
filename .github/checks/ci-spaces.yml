@@ -69,8 +69,18 @@ jobs:
         # into the picker is refused in place; a bare host is stored as
         # https and opens with rel=noopener. No anchor anywhere leaves the
         # http/https/mailto/tel allowlist, the reading view links the value
-        # and disables the box, and "New property" offers all ten types.
+        # and disables the box, and "New property" offers all eleven types.
         run: node scripts/test-spaces-field-types-browser.mjs
+      - name: Formula properties in Chromium (spaces)
+        # Trusted input on the built shell, light and dark: "New property" →
+        # Formula opens the editor; prop("Du completes to Due; the preview
+        # shows the value on this page; Save writes one schema entry and no
+        # page value, and ONE undo restores the document exactly. The header
+        # and a table column show Days left; editing Due in a cell or the
+        # header moves it live (one undo each); the column sorts numerically,
+        # measured as drawn row positions; an error says what and where and
+        # keeps Save disabled; a filter on it lands in `computed`.
+        run: node scripts/test-spaces-formula-browser.mjs
       - name: An encrypted space opens (one password gate, no loader failure)
         run: node scripts/test-spaces-encrypted-browser.mjs
       - name: Spaces recovery banner and recovery-off notice in Chromium

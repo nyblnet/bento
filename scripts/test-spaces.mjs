@@ -82,6 +82,10 @@ const RIGS = [
   // sort, Markdown, the agent verbs, and what an older build does with them.
   // (Loads the app through scripts/lib/ts-resolve-hooks.mjs itself.)
   { name: 'field-types', file: 'scripts/test-spaces-field-types.ts' },
+  // formula properties: the language, hostile expressions, cycles, views, the
+  // agent verbs, Markdown and an older build. Date arithmetic, so every zone.
+  // (Loads the app through scripts/lib/ts-resolve-hooks.mjs itself.)
+  { name: 'formula', file: 'scripts/test-spaces-formula.ts', tzs: TZS_JOURNAL },
   { name: 'size',    file: 'scripts/test-spaces-size.mjs' },
   // Revision tracking has no timezone dependency; the browser rig needs the
   // built spaces shell and Playwright/Chrome (the CI browser job provides both).
@@ -93,6 +97,9 @@ const RIGS = [
   // toggled in a cell, a card and the header (one undo each), a url refused
   // and accepted, links safe, light and dark
   { name: 'field-types-browser', file: 'scripts/test-spaces-field-types-browser.mjs' },
+  // a formula made through "New property" with trusted input: completion,
+  // preview, header and table, Due edited live, sort, one undo, light and dark
+  { name: 'formula-browser', file: 'scripts/test-spaces-formula-browser.mjs' },
   { name: 'encrypted-browser', file: 'scripts/test-spaces-encrypted-browser.mjs' },
   // the older-copy warning and the recovery-off notice, in the built shell
   { name: 'recovery-browser', file: 'scripts/test-spaces-recovery-browser.mjs' },

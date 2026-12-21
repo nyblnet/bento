@@ -359,8 +359,9 @@ try {
       await p.waitForTimeout(150)
       const radios = p.getByRole('radio')
       const names = await radios.allTextContents()
-      ok(['Checkbox', 'URL', 'Email', 'Phone'].every((n) => names.includes(n)) && names.length === 10,
-        `the type picker offers all ten types (${names.join(', ')})`)
+      // eleven since formulas (test-spaces-formula-browser.mjs drives that one)
+      ok(['Checkbox', 'URL', 'Email', 'Phone', 'Formula'].every((n) => names.includes(n)) && names.length === 11,
+        `the type picker offers all eleven types (${names.join(', ')})`)
       ok(await radios.evaluateAll((rs) => rs.every((r) => r.querySelector('svg'))), 'each with its icon')
       ok(await p.getByRole('radio', { name: 'Text' }).getAttribute('aria-checked') === 'true', 'Text is chosen to begin with')
       await p.keyboard.type('Approved')
