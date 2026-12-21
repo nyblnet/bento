@@ -1024,5 +1024,33 @@ const cellAt = (r: Replica, col: string, rid: number): unknown => {
     'and one naming a sheet a collaborator has since removed is refused too')
 }
 
+{
+  // TABLE VIEWS (viewbar.ts) are one `setSheetProps` register, `tableViews`,
+  // written whole by views.ts `writeViews`. Two people saving different views
+  // at once keep ONE list (the documented compromise, as for a list cell) —
+  // what must hold is that both replicas keep the SAME one, that a filter and a
+  // kanban move made concurrently both survive (different registers), and that
+  // deleting the last view drops the key on every replica.
+  console.log('table views: concurrent view writes converge, a card move beside them survives…')
+  const [A, B] = pair()
+  const kanban = { id: 'vk', name: 'Board', kind: 'kanban', by: 'region' }
+  const grid = { id: 'vg', name: 'Big deals', kind: 'grid', filter: [{ col: 'amount', pred: { op: 'greater', v: 900 } }], sort: [{ col: 'amount', dir: 'desc' }], hidden: ['prob'] }
+  const oa = A.commit([{ op: 'setSheetProps', sheet: 's1', props: { tableViews: [kanban], view: 'vk' } } as unknown as Patch])
+  const ob = B.commit([{ op: 'setSheetProps', sheet: 's1', props: { tableViews: [grid] } } as unknown as Patch])
+  // a kanban drop is one setCells on the `by` column (views.ts moveCard)
+  const oc = B.commit([{ op: 'setCells', sheet: 's1', col: 'region', rids: [2], v: ['APAC'] }])
+  A.receive([...ob, ...oc])
+  B.receive(oa)
+  ok(A.fingerprint() === B.fingerprint(), 'concurrent tableViews writes converged')
+  const va = JSON.stringify(sheet1(A).tableViews)
+  ok(va === JSON.stringify([kanban]) || va === JSON.stringify([grid]), `one whole list wins, never a blend (${va})`)
+  ok(sheet1(A).view === 'vk' && sheet1(B).view === 'vk', 'the default view rides its own register')
+  ok(cellAt(A, 'region', 2) === 'APAC' && cellAt(B, 'region', 2) === 'APAC', 'the card move beside them survives on both')
+  const od = A.commit([{ op: 'setSheetProps', sheet: 's1', props: {}, drop: ['tableViews', 'view'] } as unknown as Patch])
+  B.receive(od)
+  ok(A.fingerprint() === B.fingerprint(), 'deleting the last view converged')
+  ok(!('tableViews' in sheet1(B)) && !('view' in sheet1(B)), 'and the keys are gone, as in a file from before views')
+}
+
 console.log(failures === 0 ? `\nALL PASS (${checks} checks)` : `\n${failures} FAILURES of ${checks} checks`)
 process.exit(failures ? 1 : 0)

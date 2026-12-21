@@ -8,7 +8,9 @@
 // so "the card moved" is checked from storage.
 
 import { applyPatch, readCell } from '../dash/src/store.ts'
-import { calendarMonth, galleryCards, kanbanLanes, moveCard, moveToDay, viewOrder } from '../dash/src/views.ts'
+import { calendarMonth, defaultBy, galleryCards, kanbanLanes, laneOptions, moveCard, moveToDay, readViews, viewOrder, viewState, writeViews } from '../dash/src/views.ts'
+import { hiddenSet, applySheetProps } from '../dash/src/rowcol.ts'
+import { activeViewId, setActiveView } from '../dash/src/activeview.ts'
 import type { DashDoc, TableSheet, TableView } from '../dash/src/model.ts'
 
 let failures = 0
@@ -99,6 +101,69 @@ console.log('\ngallery cards')
   ok(cards[2].cover === 'img-ship', 'a multi-image attachment covers with its first')
   ok(J(cards[0].fields.map((f) => f.name)) === '["Stage","Points"]', 'hidden and cover columns are not repeated as fields')
   ok(!('cover' in cards[1]), 'no attachment, no cover')
+}
+
+console.log('\nthe UI layer: lanes from a list, defaults, the write, the active view')
+{
+  // the starter's Stage column: a TEXT column whose categories are a list validation
+  const t = tasks()
+  const stage = t.columns[1] as unknown as Record<string, unknown>
+  delete stage.options
+  stage.type = 'text'
+  stage.validate = { kind: 'list', list: ['Todo', 'Doing', 'Done', { x: 1 }], on: 'warn' }
+  ok(J(laneOptions(t.columns[1])) === '["Todo","Doing","Done"]', 'a list validation declares the lanes; a non-text entry is dropped')
+  const lanes = kanbanLanes(t, { id: 'k', name: 'K', kind: 'kanban', by: 'stage' }, getOf(t))!
+  ok(J(lanes.map((l) => l.label)) === '["Todo","Doing","Done","Blocked",""]', 'declared lanes first, in order, even when empty-able; others after; no-value last')
+  ok(defaultBy(t, 'kanban') === 'stage', 'a new kanban stacks by the declared category column')
+  ok(defaultBy(t, 'calendar') === 'due', 'a new calendar uses the first date column')
+  stage.validate = undefined
+  ok(defaultBy(t, 'kanban') === 'stage', 'with no list, the first text column after the title')
+  const bare = { ...tasks(), columns: [{ id: 'n', name: 'N', type: 'number' }] } as unknown as TableSheet
+  ok(defaultBy(bare, 'kanban') === null && defaultBy(bare, 'calendar') === null, 'nothing to stack or date by: null, never a guess')
+
+  // the write: one setSheetProps, additive, and gone when empty
+  const d = { sheets: [tasks()] } as unknown as DashDoc
+  const tt = d.sheets[0] as TableSheet
+  const v1 = { id: 'g1', name: 'Mine', kind: 'grid', filter: [{ col: 'pts', pred: { op: 'greater', v: 2 } }], future: { keep: true } } as unknown as TableView
+  const p1 = writeViews(tt, [v1], { view: 'g1' })
+  ok(p1.op === 'setSheetProps' && !p1.drop, 'creating a view is one setSheetProps')
+  applySheetProps(tt, p1)
+  ok(readViews(tt).length === 1 && tt.view === 'g1', 'the view and the default view are written')
+  ok(J((readViews(tt)[0] as Record<string, unknown>).future) === '{"keep":true}', 'a field this build does not know rides along')
+  const p2 = writeViews(tt, [])
+  ok(J(p2.drop) === '["tableViews","view"]', 'deleting the last view DROPS both keys')
+  const inv = applySheetProps(tt, p2).inverse
+  ok(!('tableViews' in tt) && !('view' in tt), 'so the table saves as it did before views existed')
+  applySheetProps(tt, inv)
+  ok(readViews(tt).length === 1 && tt.view === 'g1', 'and the inverse puts both back (one undo step)')
+  ;(tt as Record<string, unknown>).tableViews = [null, 7, { id: 'x' }, { id: 'ok', name: 'Ok', kind: 'mystery' }]
+  ok(J(readViews(tt).map((v) => v.id)) === '["ok"]', 'readViews skips malformed entries from a hostile file')
+
+  // the active view is the reader's; a saved grid view hides on top of the sheet
+  const h = tasks()
+  ;(h.columns[2] as Record<string, unknown>).hidden = true
+  h.tableViews = [{ id: 'gv', name: 'G', kind: 'grid', hidden: ['pts'] }, { id: 'kv', name: 'K', kind: 'kanban', by: 'stage', hidden: ['title'] }]
+  ok(J([...hiddenSet(h)]) === '["due"]', 'with no active view only the sheet\'s own hidden columns hide')
+  h.view = 'gv'
+  ok(activeViewId(h) === 'gv' && J([...hiddenSet(h)].sort()) === '["due","pts"]', 'the file\'s default view seeds the active one, and its hidden fields hide')
+  setActiveView(h.id, 'kv')
+  ok(J([...hiddenSet(h)]) === '["due"]', 'a board\'s hidden fields are its cards\' business, not the grid\'s')
+  setActiveView(h.id, 'gone')
+  ok(activeViewId(h) === '', 'a view that has been deleted falls back to the plain grid')
+  setActiveView(h.id, '')
+
+  // a hostile view: filter and sort that are not lists, or hold junk
+  const bad = { id: 'b', name: 'B', kind: 'grid', filter: { col: 'pts' }, sort: 'pts' } as unknown as TableView
+  ok(viewState(tasks(), bad).filters.length === 0 && viewState(tasks(), bad).sorts.length === 0, 'a filter or sort that is not a list is ignored, not thrown on')
+  const junk = { id: 'j', name: 'J', kind: 'grid', filter: [null, { col: 'pts' }, { col: 'pts', pred: { op: 'greater', v: 2 } }], sort: [7, { col: 'pts', dir: 'sideways' }] } as unknown as TableView
+  const js = viewState(tasks(), junk)
+  ok(js.filters.length === 1 && J(js.sorts) === '[{"col":"pts","dir":"asc"}]', 'junk entries are skipped and a bad direction reads as ascending')
+
+  // moving a timed record keeps its time
+  const c = tasks()
+  ;(c.data.due as { v: unknown[] }).v[0] = '2026-10-05T14:30'
+  const mv = moveToDay(c, { id: 'c', name: 'C', kind: 'calendar', by: 'due' }, 0, '2026-10-09', '2026-10-05T14:30') as { v: unknown[] }
+  ok(J(mv.v) === '["2026-10-09T14:30"]', 'a 14:30 record dropped on another day stays at 14:30')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
