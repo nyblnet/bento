@@ -4,6 +4,20 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "No comments match this filter.": "Aucun commentaire ne correspond à ce filtre.",
+  "All": "Tous",
+  "Unresolved": "Non résolus",
+  "Resolved": "Résolus",
+  "Assigned to me": "Qui me sont attribués",
+  "Mentions me": "Me mentionnent",
+  "Assigned to {name}": "Attribué à {name}",
+  "Reassign…": "Réattribuer…",
+  "Assign…": "Attribuer…",
+  "Unassign": "Retirer l’attribution",
+  "Assign this comment": "Attribuer ce commentaire",
+  "Names are what people call themselves here — anyone can type any name.": "Les noms sont ceux que chacun se donne ici : n’importe qui peut saisir n’importe quel nom.",
+  "Previous comment": "Commentaire précédent",
+  "Next comment": "Commentaire suivant",
   " (downloads a copy)": " (télécharge une copie)",
   "(empty paragraph)": "(paragraphe vide)",
   "(no heading)": "(pas de titre)",

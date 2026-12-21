@@ -168,6 +168,14 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-comments.ts
 
+    - name: Type mentions and assignment rig
+      # A mention is text matched against known names at render time — never an
+      # e-mail, never a longer word, never a RegExp built from a name — and a
+      # thread's `assignee` (one additive field) survives parseDoc, a comment
+      # write-back and live sync, as does any thread field a newer build adds.
+      shell: bento-step {0}
+      run: node scripts/test-type-mentions.ts
+
     - name: Type track rig
       # Tracked changes as ins/del marks: accept-all gives the text as
       # edited, reject-all the text as it was, and display modes never touch

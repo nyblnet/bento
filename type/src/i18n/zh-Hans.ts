@@ -4,6 +4,20 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "No comments match this filter.": "没有符合此筛选条件的评论。",
+  "All": "全部",
+  "Unresolved": "未解决",
+  "Resolved": "已解决",
+  "Assigned to me": "分配给我",
+  "Mentions me": "提到我",
+  "Assigned to {name}": "已分配给 {name}",
+  "Reassign…": "重新分配…",
+  "Assign…": "分配…",
+  "Unassign": "取消分配",
+  "Assign this comment": "分配此评论",
+  "Names are what people call themselves here — anyone can type any name.": "这里的名字是每个人自己填写的——任何人都可以输入任何名字。",
+  "Previous comment": "上一条评论",
+  "Next comment": "下一条评论",
   " (downloads a copy)": "（下载副本）",
   "(empty paragraph)": "（空段落）",
   "(no heading)": "（无标题）",

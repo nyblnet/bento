@@ -4,6 +4,20 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "No comments match this filter.": "沒有符合此篩選條件的註解。",
+  "All": "全部",
+  "Unresolved": "未解決",
+  "Resolved": "已解決",
+  "Assigned to me": "指派給我",
+  "Mentions me": "提及我",
+  "Assigned to {name}": "已指派給 {name}",
+  "Reassign…": "重新指派…",
+  "Assign…": "指派…",
+  "Unassign": "取消指派",
+  "Assign this comment": "指派此註解",
+  "Names are what people call themselves here — anyone can type any name.": "這裡的名稱是每個人自行填寫的——任何人都可以輸入任何名稱。",
+  "Previous comment": "上一則註解",
+  "Next comment": "下一則註解",
   " (downloads a copy)": "（下載副本）",
   "(empty paragraph)": "（空段落）",
   "(no heading)": "（無標題）",
