@@ -23,8 +23,10 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   bold, italic, underline, strikethrough, superscript, highlight and code,
   links, tables with their header row and merged cells, quotes, code blocks,
   page breaks as dividers, and footnotes as footnotes. Pictures inside the
-  document are stored in the file, downscaled as any inserted picture is.
-  Headings are recognised in a Word file written in any language.
+  document are stored in the file, downscaled as any inserted picture is, and
+  a picture's caption (Word's *Caption* style) becomes its caption. Headings
+  are recognised in a Word file written in any language. An empty document
+  still arrives as a page you can type on.
 
   The whole import is **one ⌘Z**, and a report says what came across and what
   could not: review comments, equations, charts and embedded objects are left
@@ -35,8 +37,9 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   **Nothing is fetched and nothing runs.** A picture a document links to on
   the web arrives as a link; scripts, frames, styles and `javascript:` links
   in a web page are dropped. A file built to overwhelm whatever opens it — a
-  zip bomb, a package naming paths outside itself, XML entity expansion — is
-  refused, and never unpacked past what it says it holds. A web page and a
+  zip bomb (one huge entry, many small ones, or entries sharing their bytes),
+  a package naming paths outside itself, XML entity expansion — is refused,
+  and never unpacked past what it says it holds. A web page and a
   paste of the same text make the same blocks, and no new block type or field
   is added: an older build reads an imported page like any other.
 

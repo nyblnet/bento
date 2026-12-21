@@ -18726,8 +18726,11 @@ and its mutant rig.
   live there; no word processor writes one) and caps elements (2,000,000) and depth (256).
 - **Package bounds** (`PKG_LIMITS`), checked on the central directory BEFORE anything is inflated: file 64 MB,
   2,000 entries, 64 MB declared per entry, 256 MB declared in all, and an entry over 1 MB may not declare more than
-  200× its compressed size. kernel `readZip` (imported read-only) then caps each inflate at the declared size, so an
-  entry that lies about its size stops at the lie. A package with a traversal, absolute, backslash or duplicate
+  200× its compressed size — nor may the package as a whole (many entries under 1 MB each are a bomb together), and
+  no two entries may start at the same offset (the overlapping-entry bomb). kernel `readZip` (imported read-only) then
+  caps each inflate at the declared size, so an entry that lies about its size stops at the lie. The XML scanner's
+  end-tag handling is linear (a stray end tag closes nothing, in O(1)), so a part of stray end tags under a deep stack
+  is not a CPU bomb. A package with a traversal, absolute, backslash or duplicate
   part name is refused whole. A relationship target that resolves outside the package is nothing.
 - **Routing.** `Import…` (renamed from `Import Markdown…`; the chrome rig's slides equivalence follows it) and a
   drop on the window take `.docx .odt .html .htm .zip`. Documents are imported as documents only when the selection
@@ -18737,7 +18740,10 @@ and its mutant rig.
   Notion/Obsidian import work owns that one.
 - **Title**, first that exists: a Title-styled paragraph opening the document (then not repeated in the body), the
   document's own title (core properties, ODF meta, `<title>`), a single `h1` opening the page, the file name. A
-  first line that only repeats the title is dropped.
+  first line that only repeats the title is dropped. A document with no content is still a page with one empty
+  paragraph (as the Markdown import does). A paragraph in a caption style (Word's `caption`, pandoc's `Image
+  Caption`, ODF `Caption`/`Figure`/`FigureCaption`) right after a picture-only paragraph is that image block's
+  `caption` (a `<figure>` in the tree, which the walker already reads); anywhere else it is a paragraph.
 - **Not imported, and said so**: review comments (counted), equations, charts/SmartArt and embedded objects
   (counted), a picture a browser cannot show (EMF, WMF, TIFF: kept as its file name), headers and footers. A web
   picture is a link, never an image block, as in paste.
