@@ -17,6 +17,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'Nederlands'
 
 export const strings: Catalog = {
+  "1 place now uses the new font — ⌘Z undoes": "1 plaats gebruikt nu het nieuwe lettertype — ⌘Z maakt het ongedaan",
   "1 use": "1 keer gebruikt",
   "Replace fonts…": "Lettertypen vervangen…",
   "Replace fonts": "Lettertypen vervangen",

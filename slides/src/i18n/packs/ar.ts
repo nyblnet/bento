@@ -29,6 +29,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'العربية'
 
 export const strings: Catalog = {
+  "1 place now uses the new font — ⌘Z undoes": "موضع واحد يستخدم الآن الخط الجديد — ⌘Z للتراجع",
   "1 use": "استخدام واحد",
   "Replace fonts…": "استبدال الخطوط…",
   "Replace fonts": "استبدال الخطوط",

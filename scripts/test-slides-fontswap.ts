@@ -120,6 +120,10 @@ console.log('\nswapFirst\n')
   ok(!!s && s.length <= 300 && s.startsWith('Inter, Fallback0'), `the result holds the 300-char stack limit (${s?.length})`)
   ok(swapFirst(LATO, 'x;}</style>') === null && swapFirst(LATO, 'a{b') === null, 'a target the font gate refuses is refused')
   ok(swapFirst('Lato, x;}</style>', 'Inter') === 'Inter', 'a hostile tail is dropped, the clean target stays')
+  ok(swapFirst("'Foo, Bar', serif", 'Inter') === 'Inter, serif', 'a quoted first family holding a comma is replaced whole')
+  ok(swapFirst("'Foo, serif", 'Inter') === null, 'an open quote in the old stack writes nothing')
+  ok(swapFirst('sans-serif', 'Inter') === 'Inter, sans-serif', 'a bare generic stays as the fallback')
+  ok(swapFirst('serif, Lato', 'Inter') === 'Inter, serif, Lato', 'a generic first family is kept, in order')
 }
 
 console.log('\nreplaceFonts\n')
@@ -184,6 +188,12 @@ console.log('\none-click embedded font\n')
   ok(fontsInDeck(g).find((u) => u.key === 'instrument sans')?.status === 'embedded', 'and the row now reads embedded')
   const e = settled()
   ok(embeddedTarget(e, fontsInDeck(e).find((u) => u.key === 'lato')!)?.kind === 'embedded', 'a deck with an embedded font offers that font first')
+  const m = settled(); delete (m as any).fonts
+  m.theme.codeFontFamily = "'Fira Code', monospace"
+  const fira = fontsInDeck(m).find((u) => u.key === 'fira code')!
+  ok(fira?.status === 'not-embedded' && embeddedTarget(m, fira) === null, 'a code font gets no one-click: no offered face is monospace')
+  const mono = fontsInDeck(m).find((u) => u.key === 'lato')!
+  ok(embeddedTarget(m, mono)?.kind === 'builtin', 'a body font that code elements merely inherit still gets one')
 }
 
 console.log('\ncollab\n')

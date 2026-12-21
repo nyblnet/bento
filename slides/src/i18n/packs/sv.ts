@@ -18,6 +18,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'Svenska'
 
 export const strings: Catalog = {
+  "1 place now uses the new font — ⌘Z undoes": "1 ställe använder nu det nya typsnittet — ⌘Z ångrar",
   "1 use": "1 användning",
   "Replace fonts…": "Ersätt typsnitt…",
   "Replace fonts": "Ersätt typsnitt",

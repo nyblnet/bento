@@ -923,6 +923,9 @@ body.ed-row-resizing, body.ed-row-resizing * { cursor: ns-resize; user-select: n
 
 /* File ▸ Replace fonts… (editor/fontswap.ts): one row per family */
 .ed-fontswap-card { width: min(560px, 100%); }
+/* the LIST scrolls, inside the card: the kernel body shrinks (min-height:0)
+   but does not clip, so a long list would spill under the actions row */
+.ed-fontswap-card .ed-fontswap { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .ed-fontswap-list { display: flex; flex-direction: column; gap: 2px; }
 .ed-fontswap-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
 .ed-fontswap-row:last-child { border-bottom: 0; }

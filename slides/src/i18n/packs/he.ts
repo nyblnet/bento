@@ -22,6 +22,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'עברית'
 
 export const strings: Catalog = {
+  "1 place now uses the new font — ⌘Z undoes": "מקום אחד משתמש עכשיו בגופן החדש — ⌘Z מבטל",
   "1 use": "שימוש אחד",
   "Replace fonts…": "החלפת גופנים…",
   "Replace fonts": "החלפת גופנים",

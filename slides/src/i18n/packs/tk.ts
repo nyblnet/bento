@@ -45,6 +45,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'Türkmen'
 
 export const strings: Catalog = {
+  "1 place now uses the new font — ⌘Z undoes": "1 ýer indi täze şrifti ulanýar — ⌘Z yzyna gaýtarýar",
   "1 use": "1 gezek ulanylýar",
   "Replace fonts…": "Şriftleri çalyş…",
   "Replace fonts": "Şriftleri çalyş",

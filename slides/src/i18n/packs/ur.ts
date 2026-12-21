@@ -39,6 +39,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'اردو'
 
 export const strings: Catalog = {
+  "1 place now uses the new font — ⌘Z undoes": "اب 1 جگہ نیا فونٹ استعمال کر رہی ہے — ⌘Z کالعدم کرتا ہے",
   "1 use": "1 استعمال",
   "Replace fonts…": "فونٹ تبدیل کریں…",
   "Replace fonts": "فونٹ تبدیل کریں",

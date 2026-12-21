@@ -26,6 +26,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'Suomi'
 
 export const strings: Catalog = {
+  "1 place now uses the new font — ⌘Z undoes": "1 kohta käyttää nyt uutta fonttia — ⌘Z kumoaa",
   "1 use": "1 käyttö",
   "Replace fonts…": "Korvaa fontit…",
   "Replace fonts": "Korvaa fontit",

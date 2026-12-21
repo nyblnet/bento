@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "1 place now uses the new font — ⌘Z undoes": "1 か所が新しいフォントになりました — ⌘Z で元に戻せます",
   "1 use": "1 か所で使用",
   "Replace fonts…": "フォントを置換…",
   "Replace fonts": "フォントを置換",

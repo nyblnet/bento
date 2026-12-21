@@ -13,6 +13,7 @@ import type { Catalog } from '../../i18n'
 export const label = '한국어'
 
 export const strings: Catalog = {
+  "1 place now uses the new font — ⌘Z undoes": "이제 1곳에서 새 글꼴을 사용합니다 — ⌘Z로 되돌립니다",
   "1 use": "1곳에서 사용",
   "Replace fonts…": "글꼴 바꾸기…",
   "Replace fonts": "글꼴 바꾸기",

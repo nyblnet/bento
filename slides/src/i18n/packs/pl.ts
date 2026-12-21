@@ -20,6 +20,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'Polski'
 
 export const strings: Catalog = {
+  "1 place now uses the new font — ⌘Z undoes": "Nowa czcionka jest teraz w 1 miejscu — ⌘Z cofa",
   "1 use": "1 użycie",
   "Replace fonts…": "Zamień czcionki…",
   "Replace fonts": "Zamień czcionki",

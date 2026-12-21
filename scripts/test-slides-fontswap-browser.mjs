@@ -15,7 +15,10 @@
 //   4. File ▸ Replace fonts… opens the same dialog; Esc closes it unchanged;
 //   5. "Use an embedded font" + Replace adds the built-in Instrument Sans to
 //      doc.fonts, the face loads, and a saved file reopens with it;
-//   6. a read-only copy offers the command nowhere and its deck is unchanged.
+//   6. a read-only copy offers the command nowhere and its deck is unchanged;
+//   7. a deck with many families: the LIST scrolls inside the card, the title
+//      and the Cancel / Replace fonts row stay in view and cover no row, on a
+//      desktop and a phone viewport (measured rects and hit tests).
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -46,8 +49,8 @@ const fixture = (withFonts) => ({
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 const errors = []
-async function open(url = SHELL) {
-  const p = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+async function open(url = SHELL, viewport = { width: 1440, height: 900 }) {
+  const p = await browser.newPage({ viewport })
   p.on('pageerror', (e) => errors.push(e.message))
   p.on('dialog', (d) => d.dismiss())
   await p.route(/^https?:/, (r) => r.abort())
@@ -76,7 +79,8 @@ const inkWidth = (p, id) => p.evaluate((id) => {
   return { w, font: getComputedStyle(last?.parentElement ?? el).fontFamily }
 }, id)
 async function palette(p, query) {
-  await p.locator('.ed-stage-scale').click({ position: { x: 5, y: 5 } }).catch(() => {})
+  // a phone layout may keep the stage covered: a short try, then the keys anyway
+  await p.locator('.ed-stage-scale').click({ position: { x: 5, y: 5 }, timeout: 1500 }).catch(() => {})
   await p.keyboard.press('Escape')
   await p.keyboard.press('ControlOrMeta+k')
   await p.waitForSelector('.ed-cmdk-input', { timeout: 3000 })
@@ -171,6 +175,57 @@ try {
   const r = await open(pathToFileURL(file).href)
   ok(await r.evaluate(() => window.bento.doc.fonts?.[0]?.asset) === 'builtin:instrument-sans' && await loaded(r), 'saved and reopened, the face is still there and loads')
   await r.close()
+
+  console.log('\na long list scrolls inside the card\n')
+  const FAMS = ['Lato', 'Roboto', 'Open Sans', 'Montserrat', 'Poppins', 'Raleway', 'Merriweather', 'Nunito', 'Oswald', 'Playfair Display', 'Source Sans Pro', 'PT Sans', 'Ubuntu', 'Rubik', 'Karla', 'Work Sans']
+  const many = { theme: { fontFamily: LATO }, fonts: [], slides: FAMS.map((f, i) => slide(`m${i}`, [text(`mt${i}`, `'${f}', sans-serif`)])) }
+  for (const vp of [{ width: 1440, height: 900 }, { width: 375, height: 700 }]) {
+    const m = await open(SHELL, vp)
+    await load(m, many)
+    await palette(m, 'Replace fonts')
+    await m.keyboard.press('Enter')
+    await m.waitForSelector('.bkd-overlay .ed-fontswap-row', { timeout: 3000 })
+    await m.waitForTimeout(150)
+    const tag = `${vp.width}×${vp.height}`
+    const geo = () => m.evaluate(() => {
+      const r = (e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right } }
+      const body = document.querySelector('.bkd-overlay .ed-fontswap')
+      const acts = document.querySelector('.bkd-overlay .bkd-actions')
+      const go = acts.querySelector('.ed-primary')
+      const gb = go.getBoundingClientRect()
+      const hit = document.elementFromPoint(gb.left + gb.width / 2, gb.top + gb.height / 2)
+      // every row's centre that lies inside the list's visible area hits that row
+      const bb = body.getBoundingClientRect()
+      const rows = [...body.querySelectorAll('.ed-fontswap-row')]
+      let covered = 0
+      let spilled = 0
+      for (const row of rows) {
+        const b = row.getBoundingClientRect()
+        const y = b.top + b.height / 2
+        if (y < 0 || y > innerHeight) continue
+        const sel = row.querySelector('select').getBoundingClientRect()
+        const hits = [document.elementFromPoint(b.left + 8, y), document.elementFromPoint(sel.left + sel.width / 2, sel.top + sel.height / 2)]
+        if (y >= bb.top && y <= bb.bottom) { if (!hits.every((e) => row.contains(e))) covered++ }
+        else if (hits.some((e) => row.contains(e))) spilled++ // drawn outside the list's own box
+      }
+      return {
+        rows: rows.length, scrolls: body.scrollHeight > body.clientHeight + 1, body: r(body), acts: r(acts),
+        title: r(document.querySelector('.bkd-overlay .bkd-title')), vh: innerHeight,
+        goHit: go.contains(hit), covered, spilled,
+        last: r(rows[rows.length - 1]),
+      }
+    })
+    const g = await geo()
+    ok(g.rows >= FAMS.length && g.scrolls, `${tag}: ${g.rows} rows, and the list scrolls`)
+    ok(g.body.bottom <= g.acts.top + 0.5 && g.acts.bottom <= g.vh + 0.5 && g.title.top >= -0.5, `${tag}: title, list, then the actions row, all in the viewport (list ends ${g.body.bottom.toFixed(0)}, actions ${g.acts.top.toFixed(0)}–${g.acts.bottom.toFixed(0)} of ${g.vh})`)
+    ok(g.goHit && g.covered === 0, `${tag}: Replace fonts is hit-testable and covers no row (${g.covered} covered)`)
+    ok(g.spilled === 0, `${tag}: no row draws outside the list, under the title or the actions (${g.spilled} spilled)`)
+    await m.evaluate(() => { const b = document.querySelector('.bkd-overlay .ed-fontswap'); b.scrollTop = b.scrollHeight })
+    await m.waitForTimeout(100)
+    const h = await geo()
+    ok(Math.abs(h.acts.top - g.acts.top) < 0.5 && h.last.bottom <= h.acts.top + 0.5 && h.last.top >= h.body.top - 0.5, `${tag}: scrolled to the end, the last row shows above the actions, which did not move`)
+    await m.close()
+  }
 
   console.log('\nread-only copy\n')
   const ro = await open()

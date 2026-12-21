@@ -98,7 +98,25 @@ const builtinTarget = (f: { family: string; asset: string; weight: string }): Fo
   ({ label: f.family, stack: `'${f.family}'`, kind: 'builtin', font: { ...f } })
 
 const unquote = (f: string) => f.trim().replace(/^['"]|['"]$/g, '').trim()
-const parts = (stack: string) => stack.split(',').map((s) => s.trim()).filter(Boolean)
+
+/** A stack's families, split on the commas OUTSIDE quotes ("'Foo, Bar',
+ *  serif" is two families). Null when a quote is left open: rewriting such a
+ *  stack could only produce an invalid declaration. */
+function splitStack(stack: string): string[] | null {
+  const out: string[] = []
+  let cur = ''
+  let q = ''
+  for (const ch of stack) {
+    if (q) { cur += ch; if (ch === q) q = ''; continue }
+    if (ch === "'" || ch === '"') { q = ch; cur += ch; continue }
+    if (ch === ',') { out.push(cur); cur = ''; continue }
+    cur += ch
+  }
+  if (q) return null
+  out.push(cur)
+  return out.map((p) => p.trim()).filter(Boolean)
+}
+const isGeneric = (f: string) => GENERIC.has(unquote(f).toLowerCase())
 const okStack = (s: string) => checkElementProp('text', 'fontFamily', s).ok
 
 /** One family, quoted when CSS needs it; null when it cannot be written. */
@@ -122,8 +140,9 @@ export const familyName = (stack: string): string => unquote(stack.split(',')[0]
  * when no result passes the font-stack gate.
  */
 export function swapFirst(stack: string, to: string): string | null {
-  const head = parts(to)
-  if (!head.length) return null
+  // a bare name may hold an apostrophe ("Jo's Sans"): one family, quoted below
+  const head = splitStack(to) ?? (to.includes(',') ? null : [to.trim()])
+  if (!head?.length || !head[0]) return null
   if (head.length === 1) {
     const q = quoteFamily(head[0])
     if (!q) return null
@@ -131,10 +150,13 @@ export function swapFirst(stack: string, to: string): string | null {
   }
   const alone = head.join(', ')
   let out = alone
-  if (!head.some((p) => GENERIC.has(unquote(p).toLowerCase()))) {
+  if (!head.some(isGeneric)) {
+    const old = splitStack(stack)
+    if (old === null) return null // an open quote: write nothing
     const seen = new Set(head.map((p) => unquote(p).toLowerCase()))
     const tail: string[] = []
-    for (const p of parts(stack).slice(1)) {
+    // a bare generic first ('sans-serif') stays as the fallback, not dropped
+    for (const p of old.length && isGeneric(old[0]) ? old : old.slice(1)) {
       const k = unquote(p).toLowerCase()
       if (!k || seen.has(k)) continue
       seen.add(k)
@@ -250,17 +272,27 @@ export function fontTargets(doc: BentoDoc, uses: readonly FontUse[]): FontTarget
   return out
 }
 
+/** The family sets code: a code element, theme.codeFontFamily, or a stack
+ *  that falls back to a monospace generic. */
+const isMonoUse = (use: FontUse): boolean =>
+  use.sites.some((x) => (x.kind === 'code' && !x.inherited) || x.path === 'theme.codeFontFamily' ||
+    (splitStack(x.stack) ?? []).some((f) => /^(ui-)?monospace$/i.test(unquote(f))))
+
 /**
  * The one-click choice for a family that is not embedded: the face itself
  * when the shell carries it (a deck naming Instrument Sans without declaring
  * it just gains the entry), else the first embedded family whose bytes this
  * shell can draw, else the built-in body face. A built-in face is added to
- * doc.fonts on apply, with no bytes in the file. Null when nothing fits.
+ * doc.fonts on apply, with no bytes in the file. Null when nothing fits, and
+ * for a code (monospace) family: no offered face is monospace.
  */
 export function embeddedTarget(doc: BentoDoc, use: FontUse): FontTarget | null {
   const usable = BUILTIN_FACES.filter((f) => BUILTIN_FONTS[f.asset])
   const same = usable.find((f) => f.family.toLowerCase() === use.key)
   if (same) return builtinTarget(same)
+  // a code font: none of the offered faces is monospace, and switching would
+  // break column alignment, so there is no one-click choice
+  if (isMonoUse(use)) return null
   for (const f of doc.fonts ?? []) {
     if (typeof f?.family !== 'string' || typeof f.asset !== 'string') continue
     const q = quoteFamily(f.family)

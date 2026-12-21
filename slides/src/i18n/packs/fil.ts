@@ -38,6 +38,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'Filipino'
 
 export const strings: Catalog = {
+  "1 place now uses the new font — ⌘Z undoes": "1 lugar ang gumagamit na ngayon ng bagong font — ina-undo ng ⌘Z",
   "1 use": "1 gamit",
   "Replace fonts…": "Palitan ang mga font…",
   "Replace fonts": "Palitan ang mga font",

@@ -23,6 +23,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'Norsk bokmål'
 
 export const strings: Catalog = {
+  "1 place now uses the new font — ⌘Z undoes": "1 sted bruker nå den nye skriften — ⌘Z angrer",
   "1 use": "1 bruk",
   "Replace fonts…": "Erstatt skrifter…",
   "Replace fonts": "Erstatt skrifter",

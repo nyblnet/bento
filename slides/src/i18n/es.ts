@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "1 place now uses the new font — ⌘Z undoes": "1 lugar usa ahora la nueva fuente — ⌘Z lo deshace",
   "1 use": "1 uso",
   "Replace fonts…": "Reemplazar fuentes…",
   "Replace fonts": "Reemplazar fuentes",

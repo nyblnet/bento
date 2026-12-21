@@ -141,12 +141,21 @@ export function openReplaceFontsDialog(store: Store, toast: (m: string) => void)
       if (r.quick?.font && firstFamily(r.sel.value) === firstFamily(r.quick.stack)) add.push(r.quick.font)
     }
     if (!map.size) return
-    let n = 0
+    let places = 0
+    let declared: string | undefined
     // one commit, planned against the live doc: a peer's op that landed while
     // the dialog was open is part of what gets replaced
-    store.commit(() => { n = replaceFonts(store.doc, map, add) })
+    store.commit(() => {
+      const before = store.doc.fonts?.length ?? 0
+      const n = replaceFonts(store.doc, map, add)
+      const fonts = store.doc.fonts ?? []
+      places = n - (fonts.length - before) // a declared face is not a place
+      if (fonts.length > before) declared = fonts[fonts.length - 1].family
+    })
     dlg.close()
-    if (n) toast(t('{n} places now use the new fonts — ⌘Z undoes', { n: String(n) }))
+    if (places === 1) toast(t('1 place now uses the new font — ⌘Z undoes'))
+    else if (places > 1) toast(t('{n} places now use the new fonts — ⌘Z undoes', { n: String(places) }))
+    else if (declared) toast(t('“{name}” embedded in this file', { name: declared }))
   })
   dlg.open()
 }

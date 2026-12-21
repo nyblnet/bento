@@ -19,6 +19,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'Tiếng Việt'
 
 export const strings: Catalog = {
+  "1 place now uses the new font — ⌘Z undoes": "1 chỗ giờ dùng phông chữ mới — ⌘Z để hoàn tác",
   "1 use": "1 lần dùng",
   "Replace fonts…": "Thay phông chữ…",
   "Replace fonts": "Thay phông chữ",

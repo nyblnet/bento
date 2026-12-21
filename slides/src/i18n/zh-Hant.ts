@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "1 place now uses the new font — ⌘Z undoes": "1 處現已使用新字型 — ⌘Z 可復原",
   "1 use": "使用 1 處",
   "Replace fonts…": "取代字型…",
   "Replace fonts": "取代字型",
