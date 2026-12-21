@@ -125,7 +125,8 @@ export function insertEntry(page: Page, entry: LibEntry, at: Pt, router: number,
 /**
  * A centre for something `size` big, as near the middle of `view` as there is
  * room: the middle itself if it covers no shape, else the nearest free place
- * on rings around it, in view if there is one there, else just outside it.
+ * on rings around it, in view if there is one there, else just outside it,
+ * and when the rings find nothing (a dense drawing), just past its right edge.
  * A frame is not in the way: landing in one is how a frame is filled.
  * Deterministic.
  */
@@ -157,7 +158,16 @@ export function freeSpot(page: Page, size: { w: number; h: number }, view: Box):
       for (const c of cands) if ((!inside || inView(c)) && free(c)) return c
     }
   }
-  return c0
+  // nothing free within reach (a dense drawing, zoomed out): just past the
+  // right of everything, level with the middle, which covers no shape by
+  // construction (the caller pans to it)
+  let right = -Infinity
+  for (const it of page.shapes) {
+    if (!isShape(it) || it.kind === 'frame') continue
+    const b = shapeBounds(it)
+    right = Math.max(right, b.x + b.w)
+  }
+  return { x: round(right + margin * 2 + size.w / 2), y: c0.y }
 }
 
 /** An entry's thumbnail: a standalone SVG by svg.ts, the one renderer, so

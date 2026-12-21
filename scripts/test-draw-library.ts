@@ -235,6 +235,17 @@ H('4. a free spot');
   const out = freeSpot(full, size, view);
   const ro = { x: out.x - 100, y: out.y - 50, w: 200, h: 100 };
   ok(!boxesTouch(shapeBounds(full.shapes[0] as Shape), ro), `a full view: the nearest free place outside it (${J(out)})`);
+  // a dense drawing seen whole: every ring around the middle is taken, as far
+  // as the rings reach. It must still land on no shape (it used to fall back
+  // to the middle, on top of them).
+  const dense: Page = { id: 'd', name: '', shapes: [] };
+  for (let i = 0; i < 6000; i++) dense.shapes.push(rect(`h${i}`, (i % 80) * 60 - 2000, Math.floor(i / 80) * 60 - 2000, { w: 50, h: 50 }));
+  const dv = { x: -2000, y: -2000, w: 4800, h: 4500 };
+  const dsz = { w: 110, h: 50 };
+  const d1 = freeSpot(dense, dsz, dv);
+  const dr = { x: d1.x - dsz.w / 2, y: d1.y - dsz.h / 2, w: dsz.w, h: dsz.h };
+  ok(!dense.shapes.some((s) => boxesTouch(shapeBounds(s as Shape), dr)), `a dense drawing with no room near the middle: still a place that covers no shape (${J(d1)})`);
+  ok(J(freeSpot(dense, dsz, dv)) === J(d1), 'and the same answer every time');
 }
 
 // ───────────────────────────────────────────── 5. thumbnails
