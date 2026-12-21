@@ -98,6 +98,8 @@ async function openSpace(context, url = URL_A) {
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('dialog', (d) => d.accept())
+  // a control that is not there fails its section in seconds, not in 30
+  page.setDefaultTimeout(8000)
   await page.goto(url)
   await page.waitForFunction(() => window.bento?.doc && document.querySelector('.sp-doctitle'), null, { timeout: 30000 })
   return { page, errors }
@@ -107,12 +109,24 @@ const favTitles = (page) => page.$$eval('.sp-favs .sp-fav-row', (rs) => rs.map((
 const pageId = (page) => page.evaluate(() => document.querySelector('.sp-tree .sp-treelink.sp-here')?.getAttribute('href')?.slice(3))
 const treeRow = (id) => `.sp-tree:not(.sp-fav-list) .sp-treelink[href="#p/${id}"]`
 
+/**
+ * One section of rows. A section that cannot finish — a control this build
+ * does not have — is a RED ROW, never a crash, so every later section still
+ * runs and a build without the feature reports what it lacks row by row.
+ */
+async function section(title, fn) {
+  console.log(`\n${title}`)
+  try { await fn() } catch (e) { ok(false, `${title}: could not finish — ${String(e.message).split('\n')[0]}`) }
+}
+let ctxA = null
+
 try {
-  // ==== 1. favorites ===========================================================
-  console.log('\nfavorites — starred three ways, reordered, kept by this reader only')
-  const ctxA = await newContext()
+  ctxA = await newContext()
   await ctxA.route(/^https?:/, (r) => r.abort())
-  let { page, errors } = await openSpace(ctxA)
+
+  // ==== 1. favorites ===========================================================
+  await section('favorites — starred three ways, reordered, kept by this reader only', async () => {
+  const { page, errors } = await openSpace(ctxA)
   ok(!(await page.$('.sp-favs')), 'no Favorites section until something is starred')
   ok(!(await page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('bento-sp-nav:')))),
     'opening a space and doing nothing writes nothing (a never-saved space mints a new docId every load)')
@@ -204,8 +218,12 @@ try {
   ok(JSON.stringify(await favTitles(page)) === '["Child page","Second page","Handbook"]', '⌘Z restores the page, and its star with it', await favTitles(page))
   ok(errors.length === 0, 'no page errors', errors)
 
+  await page.close()
+  })
+
   // ==== 2. Recent ================================================================
-  console.log('\nRecent — ⌘K with nothing typed')
+  await section('Recent — ⌘K with nothing typed', async () => {
+  const { page } = await openSpace(ctxA)
   await page.click(treeRow('pd'))
   await page.click(treeRow('pc'))
   await page.click(treeRow('pb'))
@@ -227,9 +245,11 @@ try {
   ok((await pageId(page)) === 'pd', '↓ then Enter opens the second recent page', await pageId(page))
   ok(JSON.parse(await page.evaluate((k) => localStorage.getItem(k), `bento-sp-nav:${DOC_ID}`)).recent[0] === 'pd', 'and it is now the newest in storage')
   await page.close()
+  })
 
   // ==== 3. the outline ===========================================================
-  console.log('\nthe outline — in the margin, following real scrolling')
+  let page, errors
+  await section('the outline — in the margin, following real scrolling', async () => {
   ;({ page, errors } = await openSpace(ctxA))
   await page.click(treeRow('pa'))
   await page.waitForSelector('.sp-outline:not([hidden])')
@@ -299,8 +319,12 @@ try {
   ok(await page.$eval('.sp-outline', (n) => n.getBoundingClientRect().width === 0), 'on a phone-width screen it is not drawn (page ⋯ → Outline is the way there)')
   await page.setViewportSize({ width: 1440, height: 900 })
 
+  })
+
   // ==== 4. the toc block =======================================================
-  console.log('\nthe toc block')
+  await section('the toc block', async () => {
+  if (!page) ({ page, errors } = await openSpace(ctxA))
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.evaluate(() => document.querySelector('.sp-main').scrollTo(0, 0))
   await page.waitForTimeout(100)
   const tocLinks = await page.$$eval('.sp-b-toc a', (a) => a.map((x) => [x.textContent, x.getAttribute('href')]))
@@ -324,11 +348,11 @@ try {
   const second = await page.$$eval('.sp-b-toc', (t) => t[1]?.querySelectorAll('a').length ?? 0)
   ok(second === 10, 'and it draws the page\'s headings straight away', second)
   ok(errors.length === 0, 'no page errors', errors)
-  await page.close()
+  })
   await ctxA.close()
 
   // ==== 5. additivity ===========================================================
-  console.log('\nadditivity — what a build without `toc` does with one')
+  await section('additivity — what a build without `toc` does with one', async () => {
   async function olderBuild(url, label, type) {
     const ctx = await newContext()
     await ctx.route(/^https?:/, (r) => r.abort())
@@ -353,9 +377,10 @@ try {
     console.log('  --    a real pre-toc build: set SPACES_OLD_SHELL to its Bento_Spaces.bento.html to add those rows')
   }
 
+  })
+
   // ==== 6. sealed ===============================================================
-  console.log('\na sealed space keeps its lists in memory')
-  {
+  await section('a sealed space keeps its lists in memory', async () => {
     const sealedDoc = spaceDoc(`${DOC_ID}-s`)
     const first = await openSealed(browser, 'spaces', { sealed: false, doc: sealedDoc, viewport: { width: 1440, height: 900 } })
     const key = `bento-sp-nav:${sealedDoc.docId}`
@@ -379,7 +404,7 @@ try {
     ok(idb.length === 0, 'and no IndexedDB record names a starred page', idb)
     await sealed.close()
     await first.context.close().catch(() => {})
-  }
+  })
 } finally {
   await browser.close()
 }
