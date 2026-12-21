@@ -79,7 +79,7 @@ import type { Column, ColumnData, Sheet, StoredPredicate, TableSheet } from './m
 import { readCell } from './store.ts'
 import { buildOrder, isBlank, type ColumnFilter, type Get, type Predicate } from './filter.ts'
 import { formatValue } from './format.ts'
-import { t } from './i18n.ts'
+import { t, intlLocale } from './i18n.ts'
 
 // --- the spec --------------------------------------------------------------
 
@@ -92,6 +92,105 @@ export const AGG_FNS: AggFn[] = ['sum', 'avg', 'count', 'min', 'max', 'median', 
 export const AGG_LABEL: Record<AggFn, string> = {
   sum: 'Sum', avg: 'Average', count: 'Count', min: 'Min', max: 'Max',
   median: 'Median', countDistinct: 'Distinct',
+}
+
+/**
+ * EXCEL'S "SHOW VALUES AS". The aggregate is computed exactly as before and
+ * then RE-EXPRESSED against another cell of the same pivot — the denominator
+ * or the neighbour is read from the same buckets, so a percentage can never
+ * disagree with the number it was made from.
+ *
+ *   pctGrand      value ÷ the grand total                 (% of Grand Total)
+ *   pctCol        value ÷ its column's total               (% of Column Total)
+ *   pctRow        value ÷ its row's total                  (% of Row Total)
+ *   pctParentRow  value ÷ the row one level up             (% of Parent Row Total)
+ *   diffPrev      value − the previous item of the base field   (Difference From, (previous))
+ *   pctDiffPrev   (value − previous) ÷ previous           (% Difference From, (previous))
+ *   runningTotal  sum over the base field's items so far  (Running Total In)
+ *   rankDesc      1 for the largest among the base field's items (Rank Largest to Smallest)
+ *
+ * ADDITIVE: an older build spreads `showAs` through untouched and draws the
+ * plain aggregate — a correct number under a caption that does not say "%",
+ * which is the base pivot rather than a wrong one.
+ */
+export type ShowAs = 'pctGrand' | 'pctCol' | 'pctRow' | 'pctParentRow'
+  | 'diffPrev' | 'pctDiffPrev' | 'runningTotal' | 'rankDesc'
+
+export const SHOW_AS: ShowAs[] = [
+  'pctGrand', 'pctCol', 'pctRow', 'pctParentRow', 'diffPrev', 'pctDiffPrev', 'runningTotal', 'rankDesc',
+]
+
+/** The modes that walk a BASE FIELD's items rather than divide by a total. */
+export const SHOW_AS_NEEDS_BASE: ReadonlySet<ShowAs> = new Set<ShowAs>(['diffPrev', 'pctDiffPrev', 'runningTotal', 'rankDesc'])
+
+/** The modes whose answer is a fraction, drawn as a percentage. */
+const SHOW_AS_PERCENT: ReadonlySet<string> = new Set(['pctGrand', 'pctCol', 'pctRow', 'pctParentRow', 'pctDiffPrev'])
+
+export interface PivotShowAs {
+  mode: ShowAs
+  /** the base field's column id (base-field modes). Absent → the innermost row level. */
+  base?: string
+  /** with a date-grouped base field: which of its levels (Years, Quarters…) */
+  baseLevel?: DateLevel
+  [extra: string]: unknown
+}
+
+/**
+ * Excel's date grouping levels, coarsest first. A date field grouped by
+ * Years + Quarters becomes TWO levels of the axis, the way Excel's
+ * auto-grouping turns "Date" into "Years", "Quarters" and "Date".
+ */
+export type DateLevel = 'years' | 'quarters' | 'months' | 'days'
+export const DATE_LEVELS: DateLevel[] = ['years', 'quarters', 'months', 'days']
+
+/**
+ * Names a value field by its identity — not its POSITION, which a drag changes.
+ * `showAs` is the referenced value's Show Values As mode (absent: the plain
+ * one), so "Sum of Revenue" and "Sum of Revenue as % of grand total" side by
+ * side are two different references, never the first one found.
+ */
+export interface PivotValueRef { col: string; fn: AggFn; showAs?: ShowAs }
+
+/** The mode a value is shown as, or null for "No calculation" (and for a mode
+ *  this build does not know, which it also draws plain). */
+export const showAsMode = (v: PivotValue): ShowAs | null => {
+  const sa = v.showAs
+  return isObj(sa) && SHOW_AS.includes(sa.mode as ShowAs) ? sa.mode as ShowAs : null
+}
+
+/** A value's identity, as a reference to it. */
+export const valueRef = (v: PivotValue): PivotValueRef => {
+  const m = showAsMode(v)
+  return { col: v.col, fn: v.fn, ...(m ? { showAs: m } : {}) }
+}
+
+/** Does this stored reference name this value? Exact: column, function AND mode. */
+export const refersTo = (by: unknown, v: PivotValue): boolean =>
+  isObj(by) && by.col === v.col && by.fn === v.fn
+  && ((typeof by.showAs === 'string' ? by.showAs : null) === showAsMode(v))
+
+/**
+ * A stored sort / Top N reference → its index in `values`. Absent is the first
+ * value (−1 when there is none); a reference that names no value is −1, and the
+ * caller REPORTS it rather than quietly sorting by something else.
+ */
+export function resolveValueRef(values: readonly PivotValue[], by: unknown): number {
+  if (by === undefined || by === null) return values.length ? 0 : -1
+  return values.findIndex((v) => refersTo(by, v))
+}
+
+/**
+ * Per-field options, keyed by the field's column id in `PivotSpec.fieldOpts`.
+ * Every key optional; an absent entry is the field as it always was.
+ */
+export interface PivotFieldOpts {
+  /** date grouping levels, any subset of DATE_LEVELS */
+  group?: DateLevel[]
+  /** order this row field's items by a value (its grand-total column) */
+  sort?: { dir: 'asc' | 'desc'; by?: PivotValueRef; [extra: string]: unknown }
+  /** keep only the top (or bottom) N items of this row field, by a value */
+  top?: { n: number; bottom?: boolean; by?: PivotValueRef; [extra: string]: unknown }
+  [extra: string]: unknown
 }
 
 /**
@@ -157,6 +256,8 @@ export interface PivotValue {
   fn: AggFn
   /** display name override; absent means "Sum of Revenue" is generated */
   as?: string
+  /** Excel's "Show Values As" — absent is "No Calculation" */
+  showAs?: PivotShowAs
   [extra: string]: unknown
 }
 
@@ -200,6 +301,12 @@ export interface PivotSpec {
    * equals the sum of what is on screen is a worse lie than a "(blank)" label.
    */
   blanks?: boolean
+  /**
+   * Per-field options (date grouping, sort by value, Top N), keyed by column
+   * id. ADDITIVE: an older build ignores it and groups the raw values in data
+   * order — the base pivot, every number in it still right.
+   */
+  fieldOpts?: Record<string, PivotFieldOpts>
   [extra: string]: unknown
 }
 
@@ -294,6 +401,8 @@ interface GroupPlane {
   code: Int32Array
   /** the value as it appears in the column, for labelling */
   orig: (row: number) => unknown
+  /** date grouping only: present values that are not dates */
+  notDates?: number
 }
 
 interface ValuePlane {
@@ -405,6 +514,65 @@ function groupPlane(d: ColumnData | undefined, computed: unknown[] | undefined, 
   return { code, orig: read }
 }
 
+/** A stored grouping list → the known levels, deduplicated, coarsest first. */
+export function dateGroups(v: unknown): DateLevel[] {
+  if (!Array.isArray(v)) return []
+  return DATE_LEVELS.filter((lv) => v.includes(lv))
+}
+
+/** `YYYY-MM-DD` (and the datetime spellings that start with it — datetime.ts). */
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:$|[ T])/
+
+/** Month short names, Excel's "Jan" — in the reader's locale, as Excel's are. */
+function monthShort(m: number): string {
+  try {
+    return new Intl.DateTimeFormat(intlLocale(), { month: 'short', timeZone: 'UTC' })
+      .format(Date.UTC(2000, m - 1, 1))
+  } catch {
+    return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]
+  }
+}
+
+/**
+ * A date column seen at one grouping level. The CODE is the chronological key
+ * (the year; the quarter 1-4; the month 1-12; month×100+day), so sorting the
+ * items by code is sorting them by time, and the label is Excel's: "2026",
+ * "Qtr1", "Jan", "1-Jan".
+ *
+ * Grouping by Quarters WITHOUT Years puts Q1 of every year in one item — that
+ * is what Excel does and what the author asked for ("which quarter sells
+ * best"); grouped with Years, the year is the outer level and the quarters
+ * repeat under each.
+ *
+ * A value that is not a date has no year to file it under. It goes to the
+ * blank item and is COUNTED (runPivot reports it), never parsed into a guess.
+ */
+function dateGroupPlane(read: (row: number) => unknown, n: number, lv: DateLevel): GroupPlane {
+  const code = new Int32Array(n)
+  let notDates = 0
+  for (let i = 0; i < n; i++) {
+    const v = read(i)
+    const m = typeof v === 'string' ? ISO_DATE.exec(v.trim()) : null
+    const mo = m ? Number(m[2]) : 0
+    const d = m ? Number(m[3]) : 0
+    if (!m || mo < 1 || mo > 12 || d < 1 || d > 31) {
+      if (!isBlank(v)) notDates++
+      code[i] = BLANK
+      continue
+    }
+    code[i] = lv === 'years' ? Number(m[1])
+      : lv === 'quarters' ? Math.ceil(mo / 3)
+        : lv === 'months' ? mo
+          : mo * 100 + d
+  }
+  const labelOf = (c: number): string =>
+    lv === 'years' ? String(c)
+      : lv === 'quarters' ? t('Qtr{n}', { n: c })
+        : lv === 'months' ? monthShort(c)
+          : `${c % 100}-${monthShort(Math.floor(c / 100))}`
+  return { code, orig: (row) => (code[row] === BLANK ? null : labelOf(code[row])), notDates }
+}
+
 function valuePlane(d: ColumnData | undefined, computed: unknown[] | undefined, col: string): ValuePlane {
   if (!computed && d && d.enc === 'dict') {
     refusePacked(d, col)
@@ -495,6 +663,11 @@ export interface PivotCell {
   numeric: number
   /** present values that could not be read as numbers, and were NOT summed */
   skipped: number
+  /**
+   * An Excel error a "Show Values As" calculation lands on — `#DIV/0!` for a
+   * zero denominator, `#NULL!` for a base item with no value. `v` is null.
+   */
+  err?: '#DIV/0!' | '#NULL!'
 }
 
 export type GroupKind = 'leaf' | 'subtotal' | 'grand'
@@ -534,7 +707,8 @@ export interface PivotHeaderCell {
  * pivot that quietly dropped a field still prints a full set of numbers.
  */
 export interface PivotFinding {
-  kind: 'missing-column' | 'unknown-agg' | 'no-values' | 'empty-source'
+  kind: 'missing-column' | 'unknown-agg' | 'no-values' | 'empty-source' | 'unknown-show-as' | 'not-dates'
+    | 'missing-value'
   detail: string
 }
 
@@ -544,6 +718,15 @@ export interface PivotResult {
    *  reported, never grouped as one big blank */
   rowFields: string[]
   colFields: string[]
+  /**
+   * The row axis's level captions, one per entry of `rowFields`. A date field
+   * grouped by Years and Quarters is two levels — "Years" and "Date", Excel's
+   * names for them — so this is the corner caption, not `rowFields` mapped.
+   */
+  rowCaptions: string[]
+  /** the date level each row/column level groups by, or undefined */
+  rowGroups: Array<DateLevel | undefined>
+  colGroups: Array<DateLevel | undefined>
   values: PivotValue[]
   /** one row per column FIELD, plus a value-name row when it is needed */
   header: PivotHeaderCell[][]
@@ -656,9 +839,46 @@ export function runPivot(sheet: TableSheet, spec: PivotSpec, opts: PivotOpts = {
   const col = (id: string): ColumnData | undefined => sheet.data[id]
   const comp = (id: string): unknown[] | undefined => opts.computed?.get(id)
 
-  const rowPlanes = rowFields.map((id) => groupPlane(col(id), comp(id), n, id))
-  const colPlanes = colFields.map((id) => groupPlane(col(id), comp(id), n, id))
+  // --- levels: a field is one level, or one per date grouping level ----------
+  const fieldOpts = (id: string): PivotFieldOpts | undefined => {
+    const all = spec.fieldOpts
+    if (!isObj(all)) return undefined
+    const o = (all as Record<string, unknown>)[id]
+    return isObj(o) ? o as PivotFieldOpts : undefined
+  }
+  interface Level { col: string; group?: DateLevel }
+  const levelsOf = (ids: string[]): Level[] => {
+    const out: Level[] = []
+    for (const id of ids) {
+      const g = dateGroups(fieldOpts(id)?.group)
+      if (g.length) for (const lv of g) out.push({ col: id, group: lv })
+      else out.push({ col: id })
+    }
+    return out
+  }
+  const rowLevels = levelsOf(rowFields)
+  const colLevels = levelsOf(colFields)
+  const notDates = new Map<string, number>()
+  const planeOf = (lv: Level): GroupPlane => {
+    if (!lv.group) return groupPlane(col(lv.col), comp(lv.col), n, lv.col)
+    refusePacked(col(lv.col), lv.col)
+    const c = comp(lv.col)
+    const d = col(lv.col)
+    const read = c ? (row: number) => c[row] ?? null : (row: number) => readCell(d, row)
+    const p = dateGroupPlane(read, n, lv.group)
+    // counted once per field, not once per level
+    if (p.notDates && !notDates.has(lv.col)) notDates.set(lv.col, p.notDates)
+    return p
+  }
+  const rowPlanes = rowLevels.map(planeOf)
+  const colPlanes = colLevels.map(planeOf)
   const valPlanes = values.map((v) => valuePlane(col(v.col), comp(v.col), v.col))
+  for (const [id, k] of notDates) {
+    findings.push({
+      kind: 'not-dates',
+      detail: `${k} value(s) in ${nameOf(id)} are not dates, so they are grouped as (blank)`,
+    })
+  }
 
   // The pivot's OWN filters, through filter.ts — one implementation of "less
   // than 10", not two. `topN` works here too, and ranks the whole source.
@@ -692,80 +912,194 @@ export function runPivot(sheet: TableSheet, spec: PivotSpec, opts: PivotOpts = {
   const mkNode = (depth: number, code: number, label: unknown, parent: Node | null): Node => ({
     id: nextId++, depth, code, label, kids: new Map(), order: [], parent, cells: new Map(),
   })
-  const rowRoot = mkNode(0, BLANK, null, null)
-  const colRoot = mkNode(0, BLANK, null, null)
-
-  const descend = (node: Node, code: number, label: unknown): Node => {
-    let k = node.kids.get(code)
-    if (!k) {
-      // The label is captured HERE, at first sight, so it is the original as it
-      // appears in the first row of the group — matching the order the groups
-      // come out in. Reading it off the dictionary instead would show whichever
-      // spelling happened to be interned first, which is not always the same.
-      k = mkNode(node.depth + 1, code, label, node)
-      node.kids.set(code, k)
-      node.order.push(k)
-    }
-    return k
-  }
 
   const includeBlanks = spec.blanks !== false
-  const rowChain: Node[] = new Array(rowFields.length + 1)
-  const colChain: Node[] = new Array(colFields.length + 1)
-  let scanned = 0
 
-  scan: for (const r of rows) {
-    // EXCLUDING BLANKS EXCLUDES THE ROW, not merely its group. Hiding the group
-    // while still feeding its rows into the totals leaves a grand total that
-    // does not equal the sum of what is on screen, and a reader who adds the
-    // column up by hand is right and the pivot is wrong.
-    if (!includeBlanks) {
-      for (const p of rowPlanes) if (p.code[r] === BLANK) continue scan
-      for (const p of colPlanes) if (p.code[r] === BLANK) continue scan
-    }
-    scanned++
-    rowChain[0] = rowRoot
-    for (let l = 0; l < rowPlanes.length; l++) {
-      const c = rowPlanes[l].code[r]
-      rowChain[l + 1] = descend(rowChain[l], c, c === BLANK ? null : rowPlanes[l].orig(r))
-    }
-    colChain[0] = colRoot
-    for (let l = 0; l < colPlanes.length; l++) {
-      const c = colPlanes[l].code[r]
-      colChain[l + 1] = descend(colChain[l], c, c === BLANK ? null : colPlanes[l].orig(r))
+  /** One pass over `admitted`, into two fresh trees. Run twice when a Top N
+   *  filter drops items, so the totals are of what is shown (Excel's rule). */
+  const aggregate = (admitted: number[]): { rowRoot: Node; colRoot: Node; scanned: number } => {
+    const rowRoot = mkNode(0, BLANK, null, null)
+    const colRoot = mkNode(0, BLANK, null, null)
+
+    const descend = (node: Node, code: number, label: unknown): Node => {
+      let k = node.kids.get(code)
+      if (!k) {
+        // The label is captured HERE, at first sight, so it is the original as it
+        // appears in the first row of the group — matching the order the groups
+        // come out in. Reading it off the dictionary instead would show whichever
+        // spelling happened to be interned first, which is not always the same.
+        k = mkNode(node.depth + 1, code, label, node)
+        node.kids.set(code, k)
+        node.order.push(k)
+      }
+      return k
     }
 
-    // EVERY ancestor pair, not just the leaf pair. This is what makes subtotals
-    // computed rather than summed (failure 4): the (region, ·) bucket sees the
-    // same rows the leaves do, so its average divides by its own values and its
-    // distinct count is a distinct count.
-    for (const rn of rowChain) {
-      for (const cn of colChain) {
-        let b = rn.cells.get(cn.id)
-        if (!b) { b = { rows: 0, accs: values.map((v) => newAcc(v.fn)) }; rn.cells.set(cn.id, b) }
-        b.rows++
-        for (let vi = 0; vi < valPlanes.length; vi++) {
-          const p = valPlanes[vi]
-          if (!p.present(r)) continue
-          const a = b.accs[vi]
-          a.present++
-          if (a.keys) { const k = p.key(r); if (k !== null) a.keys.add(k) }
-          const num = p.num(r)
-          if (num === null) { a.skipped++; continue }
-          a.numeric++
-          a.sum += num
-          if (a.min === null || num < a.min) a.min = num
-          if (a.max === null || num > a.max) a.max = num
-          if (a.vals) a.vals.push(num)
+    const rowChain: Node[] = new Array(rowPlanes.length + 1)
+    const colChain: Node[] = new Array(colPlanes.length + 1)
+    let scanned = 0
+
+    scan: for (const r of admitted) {
+      // EXCLUDING BLANKS EXCLUDES THE ROW, not merely its group. Hiding the group
+      // while still feeding its rows into the totals leaves a grand total that
+      // does not equal the sum of what is on screen, and a reader who adds the
+      // column up by hand is right and the pivot is wrong.
+      if (!includeBlanks) {
+        for (const p of rowPlanes) if (p.code[r] === BLANK) continue scan
+        for (const p of colPlanes) if (p.code[r] === BLANK) continue scan
+      }
+      scanned++
+      rowChain[0] = rowRoot
+      for (let l = 0; l < rowPlanes.length; l++) {
+        const c = rowPlanes[l].code[r]
+        rowChain[l + 1] = descend(rowChain[l], c, c === BLANK ? null : rowPlanes[l].orig(r))
+      }
+      colChain[0] = colRoot
+      for (let l = 0; l < colPlanes.length; l++) {
+        const c = colPlanes[l].code[r]
+        colChain[l + 1] = descend(colChain[l], c, c === BLANK ? null : colPlanes[l].orig(r))
+      }
+
+      // EVERY ancestor pair, not just the leaf pair. This is what makes subtotals
+      // computed rather than summed (failure 4): the (region, ·) bucket sees the
+      // same rows the leaves do, so its average divides by its own values and its
+      // distinct count is a distinct count.
+      for (const rn of rowChain) {
+        for (const cn of colChain) {
+          let b = rn.cells.get(cn.id)
+          if (!b) { b = { rows: 0, accs: values.map((v) => newAcc(v.fn)) }; rn.cells.set(cn.id, b) }
+          b.rows++
+          for (let vi = 0; vi < valPlanes.length; vi++) {
+            const p = valPlanes[vi]
+            if (!p.present(r)) continue
+            const a = b.accs[vi]
+            a.present++
+            if (a.keys) { const k = p.key(r); if (k !== null) a.keys.add(k) }
+            const num = p.num(r)
+            if (num === null) { a.skipped++; continue }
+            a.numeric++
+            a.sum += num
+            if (a.min === null || num < a.min) a.min = num
+            if (a.max === null || num > a.max) a.max = num
+            if (a.vals) a.vals.push(num)
+          }
         }
       }
     }
+    return { rowRoot, colRoot, scanned }
   }
+
+  /** The (row node × column node) answer for value `vi`: undefined is a GAP. */
+  const valueAt = (rn: Node | null | undefined, cn: Node | null | undefined, vi: number): number | null | undefined => {
+    if (!rn || !cn) return undefined
+    const b = rn.cells.get(cn.id)
+    return b ? finish(b, values[vi].fn, vi).v : undefined
+  }
+  /** a stored value reference → its index in `values`; absent → the first. One
+   *  that names no value (its aggregate changed, or it left Values, on a peer
+   *  or in a file the editor did not write) is REPORTED and does nothing — the
+   *  sort or Top N it drove is not quietly re-pointed at some other number. */
+  const refIndex = (by: unknown, what: string, field: string): number => {
+    const vi = resolveValueRef(values, by)
+    if (vi < 0 && values.length) {
+      const b = isObj(by) ? by : {}
+      const named = valueName({ col: String(b.col), fn: b.fn as AggFn }, nameOf)
+      findings.push({
+        kind: 'missing-value',
+        detail: `the ${what} of ${nameOf(field)} is by ${named}${typeof b.showAs === 'string' ? ` (${b.showAs})` : ''}, which is not in Values any more, so it is not applied`,
+      })
+    }
+    return vi
+  }
+  /** Each item of a row level, by the value in its grand-total column. */
+  const keyOf = (node: Node, colRoot: Node, vi: number): number | null =>
+    valueAt(node, colRoot, vi) ?? null
+
+  let tree = aggregate(rows)
+
+  // TOP N. Decided on the unfiltered pivot, every level at once, then the
+  // pivot is run AGAIN over the rows that survive — so the subtotals and the
+  // grand total are of the items on screen, which is Excel's default for a
+  // value filter on a non-OLAP pivot (and a grand total that disagrees with the
+  // column above it is the lie this file exists not to tell).
+  const tops = rowLevels.map((lv) => {
+    if (lv.group) return null
+    const top = fieldOpts(lv.col)?.top
+    if (!isObj(top)) return null
+    const k = Math.floor(Number(top.n))
+    const vi = refIndex(top.by, 'Top N', lv.col)
+    return Number.isFinite(k) && k > 0 && vi >= 0 ? { n: k, bottom: top.bottom === true, vi } : null
+  })
+  if (tops.some((x) => x)) {
+    const dropped = new Set<Node>()
+    const prune = (node: Node): void => {
+      const t0 = tops[node.depth]
+      if (node.depth < rowLevels.length && t0) {
+        const scored = node.order
+          .map((k) => ({ k, v: keyOf(k, tree.colRoot, t0.vi) }))
+          .filter((x) => x.v !== null) as Array<{ k: Node; v: number }>
+        scored.sort((a, b) => (t0.bottom ? a.v - b.v : b.v - a.v))
+        // TIES AT THE CUT ARE KEPT: Excel's Top 10 shows eleven items when the
+        // tenth and eleventh are equal, rather than choosing one arbitrarily.
+        const cut = scored.length > t0.n ? scored[t0.n - 1].v : null
+        const keep = new Set<Node>(scored
+          .filter((x, i) => i < t0.n || x.v === cut)
+          .map((x) => x.k))
+        for (const k of node.order) if (!keep.has(k)) dropped.add(k)
+      }
+      for (const k of node.order) if (!dropped.has(k)) prune(k)
+    }
+    prune(tree.rowRoot)
+    if (dropped.size) {
+      rows = rows.filter((r) => {
+        let node: Node | undefined = tree.rowRoot
+        for (let l = 0; l < rowPlanes.length && node; l++) {
+          node = node.kids.get(rowPlanes[l].code[r])
+          if (node && dropped.has(node)) return false
+        }
+        return true
+      })
+      tree = aggregate(rows)
+    }
+  }
+  const { rowRoot, colRoot, scanned } = tree
+
+  // ORDER. Date levels are CHRONOLOGICAL (Excel lists Qtr1..Qtr4 and Jan..Dec
+  // whatever order the rows came in; a blank sorts last); a field sorted by a
+  // value is ordered by its items' grand-total column; everything else stays in
+  // first-seen order (failure 5).
+  const orderLevels = (root: Node, levels: Level[], axis: 'row' | 'col'): void => {
+    const cmps = levels.map((lv): ((a: Node, b: Node) => number) | null => {
+      if (lv.group) return (a, b) => (a.code === BLANK ? 1 : 0) - (b.code === BLANK ? 1 : 0) || a.code - b.code
+      if (axis !== 'row') return null
+      const s = fieldOpts(lv.col)?.sort
+      if (!isObj(s) || (s.dir !== 'asc' && s.dir !== 'desc')) return null
+      const vi = refIndex(s.by, 'sort', lv.col)
+      if (vi < 0) return null
+      const sign = s.dir === 'asc' ? 1 : -1
+      return (a, b) => {
+        const x = keyOf(a, colRoot, vi)
+        const y = keyOf(b, colRoot, vi)
+        // an item with no value sorts LAST both ways — it has no rank to have
+        if (x === null || y === null) return (x === null ? 1 : 0) - (y === null ? 1 : 0)
+        return sign * (x - y)
+      }
+    })
+    if (!cmps.some((c) => c)) return
+    const walk = (node: Node): void => {
+      const cmp = cmps[node.depth]
+      if (cmp) node.order.sort(cmp) // stable: ties keep data order
+      for (const k of node.order) walk(k)
+    }
+    walk(root)
+  }
+  orderLevels(rowRoot, rowLevels, 'row')
+  orderLevels(colRoot, colLevels, 'col')
 
   const subtotals = spec.subtotals !== false
   const grand = spec.grandTotals !== false
-  const rowGroups = flatten(rowRoot, rowFields.length, subtotals, grand)
-  const colGroups = flatten(colRoot, colFields.length, subtotals, grand)
+  const rowGroups = flatten(rowRoot, rowLevels.length, subtotals, grand)
+  const colGroups = flatten(colRoot, colLevels.length, subtotals, grand)
 
   const columns: PivotColumn[] = []
   const colNodes: Node[] = []
@@ -776,19 +1110,122 @@ export function runPivot(sheet: TableSheet, spec: PivotSpec, opts: PivotOpts = {
     }
   }
 
+  // SHOW VALUES AS, resolved once per value field.
+  const showAs = values.map((v) => {
+    const sa = v.showAs
+    if (sa === undefined) return null
+    if (!isObj(sa) || !SHOW_AS.includes(sa.mode as ShowAs)) {
+      findings.push({
+        kind: 'unknown-show-as',
+        detail: `"${String(isObj(sa) ? sa.mode : sa)}" is not a Show Values As this build knows, so ${valueName(v, nameOf)} shows the plain value`,
+      })
+      return null
+    }
+    const mode = sa.mode as ShowAs
+    if (!SHOW_AS_NEEDS_BASE.has(mode)) return { mode, axis: 'row' as const, depth: 0 }
+    // The base field: named, else the innermost row level (else column level).
+    const find = (levels: Level[]): number => {
+      if (typeof sa.base !== 'string') return -1
+      const at = levels.findIndex((lv) => lv.col === sa.base && (!lv.group || !sa.baseLevel || lv.group === sa.baseLevel))
+      return at
+    }
+    let axis: 'row' | 'col' = 'row'
+    let at = find(rowLevels)
+    if (at < 0) { const c = find(colLevels); if (c >= 0) { axis = 'col'; at = c } }
+    if (at < 0) {
+      if (rowLevels.length) at = rowLevels.length - 1
+      else if (colLevels.length) { axis = 'col'; at = colLevels.length - 1 }
+    }
+    return { mode, axis, depth: at + 1 }
+  })
+
+  const shown = (rn: Node, cn: Node, vi: number, cell: PivotCell): PivotCell => {
+    const sa = showAs[vi]
+    if (!sa || cell.rows === 0 || cell.v === null) return cell
+    const v = cell.v
+    const out = (x: number | null, err?: PivotCell['err']): PivotCell =>
+      err ? { ...cell, v: null, err } : { ...cell, v: x }
+    const ratio = (d: number | null | undefined): PivotCell =>
+      d === null || d === undefined ? out(null) : d === 0 ? out(null, '#DIV/0!') : out(v / d)
+    switch (sa.mode) {
+      case 'pctGrand': return ratio(valueAt(rowRoot, colRoot, vi))
+      case 'pctCol': return ratio(valueAt(rowRoot, cn, vi))
+      case 'pctRow': return ratio(valueAt(rn, colRoot, vi))
+      // the grand-total row has no parent: it is 100% of itself, as in Excel
+      case 'pctParentRow': return ratio(valueAt(rn.parent ?? rn, cn, vi))
+    }
+    if (sa.depth < 1) return out(null)
+    // BASE-FIELD MODES. A cell whose axis node does not pin the base field
+    // (a subtotal above it, a grand total) has no "previous item" and no rank;
+    // Excel leaves it blank, and so does this.
+    const node = sa.axis === 'row' ? rn : cn
+    if (node.depth < sa.depth) return out(null)
+    let a = node
+    const below: number[] = []
+    while (a.depth > sa.depth) { below.push(a.code); a = a.parent! }
+    below.reverse()
+    const sibs = a.parent!.order
+    const idx = sibs.indexOf(a)
+    // the same cell, with the base field's item swapped for sibling `s`
+    const at = (s: Node): number | null | undefined => {
+      let m: Node | undefined = s
+      for (const c of below) { m = m.kids.get(c); if (!m) return undefined }
+      return sa.axis === 'row' ? valueAt(m, cn, vi) : valueAt(rn, m, vi)
+    }
+    switch (sa.mode) {
+      case 'diffPrev':
+      case 'pctDiffPrev': {
+        // (previous) of the FIRST item has nothing before it: blank, as Excel.
+        if (idx <= 0) return out(null)
+        const prev = at(sibs[idx - 1])
+        // An earlier item with no value is not a zero. Excel prints #NULL!.
+        if (prev === null || prev === undefined) return out(null, '#NULL!')
+        if (sa.mode === 'diffPrev') return out(v - prev)
+        return prev === 0 ? out(null, '#DIV/0!') : out((v - prev) / prev)
+      }
+      case 'runningTotal': {
+        let sum = 0
+        for (let i = 0; i <= idx; i++) sum += at(sibs[i]) ?? 0
+        return out(sum)
+      }
+      case 'rankDesc': {
+        // Dense: equal values share a rank, and the next value takes the next
+        // integer (Excel's pivot rank is 1, 2, 2, 3 — not RANK.EQ's 1, 2, 2, 4).
+        const distinct = new Set<number>()
+        for (const s of sibs) { const x = at(s); if (typeof x === 'number') distinct.add(x) }
+        let r = 1
+        for (const x of distinct) if (x > v) r++
+        return out(r)
+      }
+    }
+    return cell
+  }
+
   const out: PivotRow[] = rowGroups.map((g) => ({
     codes: g.codes,
     path: g.path,
     kind: g.kind,
-    cells: columns.map((c, i) => finish(g.node.cells.get(colNodes[i].id), c.value.fn, c.vi)),
+    cells: columns.map((c, i) => shown(g.node, colNodes[i], c.vi, finish(g.node.cells.get(colNodes[i].id), c.value.fn, c.vi))),
   }))
+
+  const levelName = (lv: Level, i: number, all: Level[]): string => {
+    // Excel's names: the coarser derived levels are "Years", "Quarters",
+    // "Months"; the finest keeps the field's own name.
+    const finest = !all.slice(i + 1).some((x) => x.col === lv.col)
+    if (!lv.group || finest) return nameOf(lv.col)
+    return lv.group === 'years' ? t('Years') : lv.group === 'quarters' ? t('Quarters')
+      : lv.group === 'months' ? t('Months') : t('Days')
+  }
 
   return {
     spec,
-    rowFields,
-    colFields,
+    rowFields: rowLevels.map((lv) => lv.col),
+    colFields: colLevels.map((lv) => lv.col),
+    rowCaptions: rowLevels.map((lv, i) => levelName(lv, i, rowLevels)),
+    rowGroups: rowLevels.map((lv) => lv.group),
+    colGroups: colLevels.map((lv) => lv.group),
     values,
-    header: buildHeader(columns, colFields.length, values, nameOf),
+    header: buildHeader(columns, colLevels.length, values, nameOf),
     columns,
     rows: out,
     scanned,
@@ -936,8 +1373,26 @@ const totalCaption = (path: unknown[]): string =>
 
 /** The caption for a value field. Generated rather than stored, so renaming the
  *  source column renames the pivot's header with it. */
-export const valueName = (v: PivotValue, nameOf: (id: string) => string): string =>
-  v.as ?? `${t(AGG_LABEL[v.fn] ?? String(v.fn))} ${t('of')} ${nameOf(v.col)}`
+export const valueName = (v: PivotValue, nameOf: (id: string) => string): string => {
+  if (v.as !== undefined) return v.as
+  const base = `${t(AGG_LABEL[v.fn] ?? String(v.fn))} ${t('of')} ${nameOf(v.col)}`
+  // A value shown as something else says so: "Sum of Revenue" beside
+  // "Sum of Revenue" — one of them in percent — would read as a rendering bug.
+  const m = showAsMode(v)
+  return m ? `${base} (${showAsName(m)})` : base
+}
+
+/** "Show Values As" captions. LITERAL t() calls, so the i18n rig sees every one. */
+export const showAsName = (m: ShowAs | ''): string =>
+  m === '' ? t('No calculation')
+    : m === 'pctGrand' ? t('% of grand total')
+      : m === 'pctCol' ? t('% of column total')
+        : m === 'pctRow' ? t('% of row total')
+          : m === 'pctParentRow' ? t('% of parent row total')
+            : m === 'diffPrev' ? t('Difference from previous')
+              : m === 'pctDiffPrev' ? t('% difference from previous')
+                : m === 'runningTotal' ? t('Running total in')
+                  : t('Rank largest to smallest')
 
 /** A group label for display. A blank group is "(blank)" and NOT an empty
  *  string: an unlabelled row in the middle of an outline reads as a rendering
@@ -1083,8 +1538,17 @@ const el = <K extends keyof HTMLElementTagNameMap>(
  * plain integer format and everything else inherits the source column's — an
  * average of a money column is money, a sum of a percent column is a percent.
  */
-function formatAgg(v: number | null, fn: AggFn, source: Column | undefined): string {
+function formatAgg(v: number | null, fn: AggFn, source: Column | undefined, cell?: PivotCell, showAs?: unknown): string {
+  if (cell?.err) return cell.err
   if (v === null) return ''
+  const mode = isObj(showAs) && SHOW_AS.includes(showAs.mode as ShowAs) ? showAs.mode as ShowAs : null
+  // Excel's own defaults for a "Show Values As": a percentage to two places,
+  // a rank as a whole number; a difference or running total keeps the
+  // field's format, as the plain value does.
+  if (mode && SHOW_AS_PERCENT.has(mode)) {
+    return new Intl.NumberFormat(intlLocale(), { style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v)
+  }
+  if (mode === 'rankDesc') return new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 0 }).format(v)
   if (fn === 'count' || fn === 'countDistinct') {
     return new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(v)
   }
@@ -1130,7 +1594,7 @@ export function mountPivot(host: HTMLElement, res: PivotResult, opts: PivotViewO
   const corner = el('th', 'dxp-corner')
   corner.rowSpan = rowSpan
   corner.colSpan = Math.max(1, res.rowFields.length)
-  corner.textContent = res.rowFields.map(nameOf).join(' · ')
+  corner.textContent = (res.rowCaptions ?? res.rowFields.map(nameOf)).join(' · ')
 
   res.header.forEach((hrow, i) => {
     const tr = el('tr')
@@ -1181,7 +1645,7 @@ export function mountPivot(host: HTMLElement, res: PivotResult, opts: PivotViewO
     row.cells.forEach((cell, ci) => {
       const c = res.columns[ci]
       const td = el('td', `dxp-c dxp-${c.kind}${row.kind !== 'leaf' ? ' dxp-total' : ''}`)
-      td.textContent = formatAgg(cell.v, c.value.fn, colOf(c.value.col))
+      td.textContent = formatAgg(cell.v, c.value.fn, colOf(c.value.col), cell, c.value.showAs)
       if (cell.rows === 0) {
         td.classList.add('dxp-gap')
         // A gap is titled, because an empty cell and a cell holding an empty
@@ -1285,4 +1749,4 @@ export function mountPivot(host: HTMLElement, res: PivotResult, opts: PivotViewO
 }
 
 /** Exposed for the rig, as store.ts and rowcol.ts do — not part of the app's surface. */
-export const _internals = { asNumber, matchKey, median, groupPlane, valuePlane, flatten, BLANK }
+export const _internals = { asNumber, matchKey, median, groupPlane, valuePlane, flatten, dateGroupPlane, BLANK }

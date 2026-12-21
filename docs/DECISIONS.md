@@ -18677,3 +18677,28 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — dash: pivot Show Values As, date grouping, sort and Top N are additive spec fields
+
+Two optional fields on the pivot spec, nothing else: `PivotValue.showAs`
+(`{ mode, base?, baseLevel? }`, Excel's Show Values As) and
+`PivotSpec.fieldOpts`, a map keyed by COLUMN ID (never position) of
+`{ group?: DateLevel[], sort?: { dir, by? }, top?: { n, bottom?, by? } }`,
+where `by` names a value by `{ col, fn, showAs? }` (`showAs` = the referenced
+value's mode; absent = the plain one). Every editor operation that changes or
+removes the referenced value carries `by` with it (a new aggregate re-points
+it; removal clears the sort/Top N); a `by` naming no value is reported as a
+`missing-value` finding and not applied. Values rule 2 is now column +
+function + Show Values As mode, so "Sum of X" and "Sum of X (% of grand
+total)" can sit side by side, as Excel's most common layout does. Options that are off are spelled by
+absence, so switching one off returns the spec byte-identical. An older build
+spreads both through (readPivotSpec) and draws the base pivot. Conventions
+settled: a date-grouped field is one axis level per grouping level, ordered
+chronologically, captioned Excel's way ("Years", "Quarters", the field name
+for the finest), labelled "Qtr1"/locale short months/"1-Jan"; non-dates go to
+the blank item and are reported. Show-as results are computed from the same
+buckets as the plain value: a gap stays a gap, a zero denominator is
+`#DIV/0!`, a missing base item `#NULL!`, the first item of "(previous)" and
+any total that does not pin the base field are blank, rank is dense. Top N
+keeps ties at the cut and re-aggregates over the kept rows, so totals are of
+what is shown.

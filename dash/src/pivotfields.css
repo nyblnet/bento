@@ -92,6 +92,7 @@
 .dpf-add { width: 100%; }
 
 .dpf-x,
+.dpf-dup,
 .dpf-filter-btn {
   font: inherit;
   font-size: 11.5px;
@@ -105,6 +106,7 @@
 }
 .dpf-filter-btn { border-color: var(--line); color: var(--ink-2, var(--ink)); }
 .dpf-x:hover,
+.dpf-dup:hover,
 .dpf-filter-btn:hover { background: var(--panel); color: var(--ink); }
 
 .dpf-check {
@@ -159,3 +161,19 @@
   flex-direction: column;
 }
 .dx-pivotview-body > .dxp { flex: 1 1 auto; }
+
+/* A chip's own options — Show Values As, date grouping, sort and Top N — on a
+   line of their own under its name. */
+.dpf-opts {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 0 4px;
+}
+.dpf-opts select { max-width: 100%; }
+.dpf-group { display: inline-flex; flex-wrap: wrap; gap: 8px; font-size: 11.5px; }
+.dpf-group-lv { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; }
+.dpf-group-lv input { margin: 0; accent-color: var(--ink); }
+.dpf-top { width: 72px; }
