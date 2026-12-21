@@ -41,9 +41,11 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   Printing shows everything — paper has no chevron.
 
   ⏎ around a fold now lands where you can see it: inside an open toggle or
-  toggle heading as its first line, after the whole body of a shut one, and
-  after a folded section. (A shut toggle's new line used to land between the
-  toggle and its body, which drew the body outside the toggle.)
+  toggle heading as its first line, and after the whole body of a shut one. ⏎
+  at the end of a folded heading unfolds it and starts the line right under
+  it, and ⏎ at the start of a heading or a toggle opens an empty line above
+  it instead of moving its words. (A shut toggle's new line used to land
+  between the toggle and its body, which drew the body outside the toggle.)
 
   In Markdown a toggle heading is a `<details>` whose summary is the heading,
   `<summary><h2>…</h2></summary>`, which GitHub and Obsidian draw collapsible;

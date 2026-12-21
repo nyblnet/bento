@@ -18712,12 +18712,17 @@ and its mutant rig.
   each other. A toggle heading being typed (`> ` then `# `, or `# ` then `> `) takes nothing.
 - **⏎ around a fold** (`sections.ts splitPlacement`): an OPEN toggle or toggle heading puts the new line inside as
   its first child; a SHUT one puts it after its whole subtree (it used to land between the toggle and its body,
-  which drew the body outside the toggle); a heading whose section this reader folded puts it after the section.
+  which drew the body outside the toggle). ⏎ at the START of a heading or fold title that has words opens an empty
+  line ABOVE it and keeps the title. A heading whose section this reader folded gets the plain next line, and the
+  editor opens any section fold that would hide a new line (⏎, Add below, a drop): a section is positional, so
+  "after a folded section" is still inside it until the next heading, and a line put there was born invisible
+  with the caret in it. Headings that are canvas cards have no section (the blocks after them are other cards),
+  and a toggle heading card holds its body inside the card.
   This extends to OPEN folds what splitBlock's callout rule ("⏎ inside an always-open container goes in")
   deliberately left out for toggles; the reason given there (a shut fold would swallow the line) still holds,
   and is why a shut fold puts it after.
 - **Print, find, links.** Folded sections print expanded (the print render never applies view state, and the print
-  stylesheet reverts `.sp-fold-away`), as toggles always have. ⌘F and a followed `#p/<page>/<block>` link open the
+  stylesheet hides `.sp-fold-away` on screen only, so a printout keeps every block's own layout), as toggles always have. ⌘F and a followed `#p/<page>/<block>` link open the
   section folds hiding the target (view state) and, as before, the toggles above it. That toggle reveal still
   writes `open` directly rather than through a commit (editor.revealBlock, unchanged here: "searching never lands
   on the undo stack"); it now also reaches toggle headings.
