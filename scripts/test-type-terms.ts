@@ -145,6 +145,26 @@ console.log('Unicode, hostile and degenerate input');
   ok(!!term(r!, 'A'), 'a definition inside deeply nested parentheses is still found');
 }
 
+// ───────────────────────────────── names are not uses (review of #1271)
+console.log('A thing\'s own name is not a use of the words in it');
+{
+  const body = [
+    B('This Master Services Agreement (this "Agreement") is made by Acme Corp. (the "Customer").'),
+    B('"Fees" means money.'),
+    B('"Services" means the work. The Customer pays Fees for the Services.'),
+  ];
+  const r = analyzeTerms(body);
+  eq(term(r, 'Services')!.issues, [], '"Services" inside "Master Services Agreement (this "Agreement")" is the agreement\'s name, not a use before definition');
+  eq(term(r, 'Services')!.uses.length, 1, 'Services: only its real use counts');
+  eq(term(r, 'Customer')!.uses.length, 1, 'Customer: the use after the definition, not the "Acme Corp." name');
+  const q = analyzeTerms([B('"Services" means work.'), B('"Annual Services Fee" means the list.')]);
+  eq(term(q, 'Services')!.issues, ['unused'], 'a term inside another definition\'s own quoted name is not a use of it');
+  const nb = [B('"Confidential Information" means secrets.'), B('Keep the Confidential\u00A0Information safe.')];
+  const ci = analyzeTerms(nb).terms[0];
+  eq(ci.uses.map(u => nb[u.index].text.slice(u.from, u.to).replace(/\s+/gu, ' ')), ['Confidential Information'],
+    'a use spelled with a no-break space is matched, and its span reads as the term once whitespace is normalised');
+}
+
 // ────────────────────────────────────────────────── format untouched
 console.log('The document is not touched');
 {
@@ -170,6 +190,9 @@ console.log('Linear time (growth, not a fixed bound)');
     ['unclosed quotes', k => [B('"Aaaa bbbb '.repeat(k * 10))]],
     ['determiner flood', k => [B('the Alpha the Beta such Gamma '.repeat(k * 8))]],
     ['parenthesis flood', k => [B('(the "X" and '.repeat(k * 10))]],
+    // review of #1271: an open "(" followed by many non-defining quotes sliced
+    // an ever-longer lead per quote — 20 s at 200 KB before the cap
+    ['open parenthesis, many quotes', k => [B('(x ' + '"Alpha Beta" '.repeat(k * 10))]],
   ];
   for (const [name, make] of shapes) {
     const time = (k: number) => {

@@ -144,6 +144,22 @@ try {
   ok(await p.evaluate(() => !CSS.highlights?.get('t-term-use') && !document.querySelector('#termsHost .t-term-row.on')),
     'Escape clears the choice and its highlights')
 
+  // a use spelled with a no-break space is still reachable (review of #1271)
+  await p.evaluate(() => {
+    const d = structuredClone(window.bento.doc)
+    d.body.push({ id: 'nb', kind: 'para', text: 'Never disclose the Purpose\u00A0of it or the Confidential\u00A0Information.' })
+    window.bento.loadDoc(JSON.stringify(d))
+  })
+  await p.waitForTimeout(600)
+  await p.click('#termsHost .t-term-row[data-key="term:Confidential Information"]')
+  await p.waitForTimeout(100)
+  for (let i = 0; i < 3; i++) { await p.click('#termsHost .t-term-next'); await p.waitForTimeout(80) }
+  const nb = await p.evaluate(() => ({ where: document.querySelector('.t-term-where')?.textContent, sel: getSelection().toString().replace(/\s+/gu, ' '),
+    inNb: document.querySelector('#paper [data-id="nb"]')?.contains(getSelection().anchorNode) }))
+  ok(nb.where === 'Use 3 of 3' && nb.sel === 'Confidential Information' && nb.inNb,
+    `next reaches a use spelled with a no-break space (${JSON.stringify(nb)})`)
+  await p.keyboard.press('Escape')
+
   // an edit is picked up after the debounce
   await p.evaluate(() => {
     const s = window.bento.store

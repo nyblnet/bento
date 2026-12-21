@@ -124,6 +124,13 @@ interface BlockScan {
   defs: Array<{ term: string; from: number; to: number }>;
   /** heuristic candidates: capitalised words after a lower-case determiner */
   cands: Array<{ phrase: string; from: number; to: number }>;
+  /**
+   * Reader ranges that are NOT uses of a term: every definition's own quoted
+   * name, and the name an inline definition gives a thing — the "Master
+   * Services Agreement" of `This Master Services Agreement (this "Agreement")`,
+   * whose "Services" is part of a title, not a use of "Services".
+   */
+  quiet: Array<[number, number]>;
 }
 
 const CACHE = new WeakMap<Block, BlockScan>();
@@ -158,9 +165,17 @@ function scanBlock(b: Block): BlockScan {
     tok.push(s, i);
   }
   const scan: BlockScan = {
-    text, map: Int32Array.from(map), bold, tok: Int32Array.from(tok), defs: [], cands: [],
+    text, map: Int32Array.from(map), bold, tok: Int32Array.from(tok), defs: [], cands: [], quiet: [],
   };
   findDefs(scan);
+  // sorted and merged, so the use filter walks them with one pointer
+  scan.quiet.sort((x, y) => x[0] - y[0]);
+  const merged: Array<[number, number]> = [];
+  for (const r of scan.quiet) {
+    const top = merged[merged.length - 1];
+    if (top && r[0] <= top[1]) top[1] = Math.max(top[1], r[1]); else merged.push([r[0], r[1]]);
+  }
+  scan.quiet = merged;
   if (!HEADING.has(b.kind)) findCandidates(scan);
   CACHE.set(b, scan);
   return scan;
@@ -208,14 +223,22 @@ function findDefs(s: BlockScan): void {
     let defined = false;
     if (shaped) {
       if (parenDepth > 0) {
-        // (the "Agreement") · (each, a "Party" and together the "Parties")
-        const lead = t.slice(lastCloseInParen >= 0 ? lastCloseInParen + 1 : parenStart + 1, i);
-        defined = leadOk(lead);
+        // (the "Agreement") · (each, a "Party" and together the "Parties").
+        // The lead is at most LEAD_MAX characters: a longer one is not an
+        // inline definition, and slicing an unbounded one per quote inside a
+        // long open parenthesis was quadratic.
+        const ls = lastCloseInParen >= 0 ? lastCloseInParen + 1 : parenStart + 1;
+        defined = i - ls <= LEAD_MAX && leadOk(t.slice(ls, i));
+        if (defined && lastCloseInParen < 0) {
+          const named = namedBefore(s, parenStart);
+          if (named) s.quiet.push(named);
+        }
       }
       if (!defined) defined = meansAfter(t, j + 1);
     }
     if (defined) {
       s.defs.push({ term, from: a, to: z });
+      s.quiet.push([a, z]);
       if (parenDepth > 0) lastCloseInParen = j;
     }
     i = j;   // never rescan inside a quote: keeps the pass linear
@@ -229,9 +252,38 @@ function findDefs(s: BlockScan): void {
     if (termShape(term) && !OPEN_Q.has(t[i - 1] ?? '') && meansAfter(t, j)) {
       const from = i + t.slice(i, j).indexOf(term);
       s.defs.push({ term, from, to: from + term.length });
+      s.quiet.push([from, from + term.length]);
     }
     i = j + 1;
   }
+}
+
+/** The longest lead an inline definition may have: `(individually, each a "Party"`. */
+const LEAD_MAX = 60;
+
+/**
+ * The capitalised phrase right before an inline definition's "(" —
+ * "Master Services Agreement" in `This Master Services Agreement (this
+ * "Agreement")` — as a reader range, or null. Walks back over at most
+ * MAX_TERM_WORDS tokens, so it is bounded however long the block is.
+ */
+function namedBefore(s: BlockScan, paren: number): [number, number] | null {
+  const t = s.text, tok = s.tok;
+  // the last token ending before the parenthesis, by binary search
+  let lo = 0, hi = tok.length / 2 - 1, last = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (tok[2 * mid + 1] <= paren) { last = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  if (last < 0 || /\S/u.test(t.slice(tok[2 * last + 1], paren))) return null;
+  let first = -1;
+  for (let w = last, words = 0; w >= 0 && words < MAX_TERM_WORDS; w--, words++) {
+    const word = t.slice(tok[2 * w], tok[2 * w + 1]);
+    if (isUpper(word[0]) || /\p{N}/u.test(word[0])) first = w;
+    else if (!CONNECTORS.has(word)) break;
+    if (w > 0 && t.slice(tok[2 * w - 1], tok[2 * w]) !== ' ') break;
+  }
+  return first < 0 ? null : [tok[2 * first], tok[2 * last + 1]];
 }
 
 function leadOk(lead: string): boolean {
@@ -389,8 +441,14 @@ export function analyzeTerms(body: readonly Block[]): TermsReport {
   if (byTerm.size) {
     const root = buildTrie(byTerm.keys());
     for (const { b, index, s } of scans) {
+      const quiet = s.quiet;
+      let q = 0;
       for (const m of matchBlock(s, root)) {
         if (defAt.has(`${index}:${m.from}`)) continue;
+        // inside a definition's own name, or the name an inline definition
+        // gives: matches arrive in order, so one pointer walks the ranges
+        while (q < quiet.length && quiet[q][1] <= m.from) q++;
+        if (q < quiet.length && m.from >= quiet[q][0] && m.to <= quiet[q][1]) continue;
         byTerm.get(m.term)!.uses.push({ block: b.id, index, from: s.map[m.from], to: s.map[m.to - 1] + 1 });
       }
     }

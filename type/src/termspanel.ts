@@ -89,11 +89,22 @@ function rangeOf(s: Span): Range | null {
   return r;
 }
 
-/** Is the span still the words it was found as? An edit since the scan moves them. */
+/** Whitespace of any kind (a no-break space, a tab) as one space. */
+const norm = (x: string): string => x.replace(/\s+/gu, ' ');
+
+/**
+ * Is the span still the words it was found as? An edit since the scan moves
+ * them. Compared as a READER sees it — tracked deletions inside the span
+ * skipped, whitespace normalised — because that is how terms.ts matched it:
+ * "Confidential\u00A0Information" is a use of "Confidential Information".
+ */
 function fresh(s: Span, expect: string[]): boolean {
   const b = ctx?.store.doc.body.find(x => x.id === s.block);
-  if (!b) return false;
-  return expect.includes(b.text.slice(s.from, s.to));
+  if (!b || s.to > b.text.length) return false;
+  let text = '';
+  const dels = (b.marks ?? []).filter(m => m.t === 'del' && m.to > s.from && m.from < s.to);
+  for (let i = s.from; i < s.to; i++) if (!dels.some(d => i >= d.from && i < d.to)) text += b.text[i];
+  return expect.map(norm).includes(norm(text));
 }
 
 // ───────────────────────────────────────────────────────── highlights
@@ -116,8 +127,13 @@ function paintHighlights(): void {
   clearHighlights();
   const entry = selected();
   if (!entry) return;
-  const uses = entry.uses.map(rangeOf).filter((r): r is Range => !!r);
-  const defs = entry.defs.map(rangeOf).filter((r): r is Range => !!r);
+  // after a re-layout the report can be up to one debounce old: paint only
+  // spans that still hold their words, and ask for a fresh report otherwise
+  let stale = false;
+  const live = (list: Span[]) => list.filter(sp => { const f = fresh(sp, entry.spellings); if (!f) stale = true; return f; });
+  const uses = live(entry.uses).map(rangeOf).filter((r): r is Range => !!r);
+  const defs = live(entry.defs).map(rangeOf).filter((r): r is Range => !!r);
+  if (stale) schedule();
   if (uses.length) h.set(HL_USE, new H(...uses));
   if (defs.length) h.set(HL_DEF, new H(...defs));
 }
