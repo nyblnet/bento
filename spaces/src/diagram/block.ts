@@ -10,7 +10,7 @@
 import type { Block } from '../model'
 import { t } from '../i18n.ts'
 import { FONT, estimateWidth } from './mermaid.ts'
-import { diagramSource, type DiagramIssue } from './source.ts'
+import { diagramSource, isMermaidKind, type DiagramIssue } from './source.ts'
 import { diagramModel, diagramSvg, type DiagramModel, type Measure } from './svg.ts'
 
 /**
@@ -28,6 +28,25 @@ export const measure: Measure = (text, fs) => {
   if (!ruler) return estimateWidth(text, fs)
   ruler.font = `${fs}px ${FONT}`
   return ruler.measureText(text).width
+}
+
+/**
+ * The model for a source, remembered. The editor repaints the whole page on
+ * every structural change, undo and remote edit, and laying out a big
+ * flowchart takes a while (a few hundred ms at mermaid.ts's caps), so a page
+ * of diagrams would otherwise re-run every layout on every Enter. Keyed by
+ * the source alone: the palette and the ruler are fixed for the session. The
+ * model is only ever read after this.
+ */
+const MODELS = new Map<string, DiagramModel>()
+const KEEP = 32
+export function modelOf(source: string): DiagramModel {
+  const have = MODELS.get(source)
+  if (have) { MODELS.delete(source); MODELS.set(source, have); return have }
+  const model = diagramModel(source, measure)
+  MODELS.set(source, model)
+  if (MODELS.size > KEEP) MODELS.delete(MODELS.keys().next().value as string)
+  return model
 }
 
 /** The parser's own words for an issue, behind the line it names. */
@@ -63,7 +82,12 @@ export function diagramBody(model: DiagramModel, source: string, editable: boole
     // that GitHub and Obsidian will draw.
     const note = document.createElement('p')
     note.className = 'sp-dg-note'
-    note.textContent = t('Only Mermaid flowcharts can be drawn here. This “{kind}” diagram is kept as its source.', { kind: model.word })
+    // …and a source that is no diagram at all yet (a paragraph turned into
+    // one, a flowchart missing its first line) says how to start one, rather
+    // than naming its first word as a kind of diagram
+    note.textContent = isMermaidKind(model.word)
+      ? t('Only Mermaid flowcharts can be drawn here. This “{kind}” diagram is kept as its source.', { kind: model.word })
+      : t('A diagram starts with a line saying what it is, such as “flowchart LR”. Until then it is kept as its source.')
     const pre = document.createElement('pre')
     pre.className = 'sp-dg-source'
     const code = document.createElement('code')
@@ -95,7 +119,7 @@ export function diagramBody(model: DiagramModel, source: string, editable: boole
 /** render.ts's `case 'diagram'`. */
 export function renderDiagram(el: HTMLElement, b: Block, editable: boolean): void {
   const source = diagramSource(b.html)
-  const body = diagramBody(diagramModel(source, measure), source, editable)
+  const body = diagramBody(modelOf(source), source, editable)
   if (editable) {
     // a button NAMED BY ITS PICTURE ("Diagram: Idea, Worth doing?, …"), with
     // what pressing it does as its description

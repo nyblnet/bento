@@ -848,6 +848,11 @@ button.sp-callout-chip:hover { text-decoration: underline; text-underline-offset
   box-shadow: 0 2px 10px rgb(var(--shade) / .08);
 }
 .sp-dg-editing .sp-dg-body[role='button']:hover { background: transparent; box-shadow: none; }
+/* inside the card the textarea IS the source: the read-only copy of it under
+   a note, and the "click to write it" prompt, would only repeat it */
+.sp-dg-editing .sp-dg-source, .sp-dg-editing .sp-dg-empty { display: none; }
+.sp-dg-editing .sp-dg-note { margin: 0; padding: 10px 12px; }
+.sp-dg-src::placeholder { color: var(--muted); opacity: .7; }
 .sp-dg-edit {
   background: var(--chrome); border-bottom: 1px solid var(--line);
   border-radius: var(--radius) var(--radius) 0 0; padding: 6px 10px 8px;

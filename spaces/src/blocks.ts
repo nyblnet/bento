@@ -24,7 +24,7 @@ import type { Block } from './model'
 import { effectiveParents, tableOf, writeTable, linkCard } from './model.ts'
 import { anchorOf, embedToMd } from './embed.ts'
 import type { IconName } from './icons'
-import { diagramHtml, diagramSource } from './diagram/source.ts'
+import { codeHtmlOf, diagramHtml, diagramSource } from './diagram/source.ts'
 import { starterDiagram } from './diagram/starter.ts'
 
 export interface BlockSpec {
@@ -246,7 +246,13 @@ export const SPECS: BlockSpec[] = [
     // …except ```mermaid, which is the diagram block's trigger (below): the
     // fence that GitHub and Obsidian DRAW should draw here too.
     md: [/^```(?!mermaid $)(\w*) $/],
-    init: (b, m) => { const lang = m?.[1]; if (lang) b.lang = lang },
+    // A block TURNED INTO code keeps its lines: `<br>` (a diagram's line
+    // separator, a paragraph's soft break) becomes the `\n` a code block's
+    // text is made of (diagram/source.ts codeHtmlOf).
+    init: (b, m) => {
+      const lang = m?.[1]; if (lang) b.lang = lang
+      if (typeof b.html === 'string' && /<br\s*\/?>/i.test(b.html)) b.html = codeHtmlOf(b.html)
+    },
     toMd: (b, text) => ['```' + String(b.lang ?? ''), text, '```'],
   },
   {

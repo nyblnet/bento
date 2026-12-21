@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "A diagram starts with a line saying what it is, such as “flowchart LR”. Until then it is kept as its source.": "図は、それが何かを示す行（例：「flowchart LR」）で始まります。それまではソースのまま保存されます。",
   "Diagram": "図",
   "A flowchart you write in Mermaid": "Mermaid で書くフローチャート",
   "Add a diagram — a flowchart you write in Mermaid": "図を追加 — Mermaid で書くフローチャート",

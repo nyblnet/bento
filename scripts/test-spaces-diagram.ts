@@ -50,7 +50,7 @@ const app = <T>(path: string): Promise<T> => import(pathToFileURL(join(root, pat
 
 type Source = typeof import('../spaces/src/diagram/source.ts')
 type Svg = typeof import('../spaces/src/diagram/svg.ts')
-const { diagramHtml, diagramSource, diagramKind, diagramIssues, starterSource } = await app<Source>('spaces/src/diagram/source.ts')
+const { diagramHtml, diagramSource, diagramKind, diagramIssues, starterSource, isMermaidKind } = await app<Source>('spaces/src/diagram/source.ts')
 const { diagramModel, diagramSvg, wrapLabel, labelText, inkOn, outlinePoint, THEMED } = await app<Svg>('spaces/src/diagram/svg.ts')
 const { parseMermaid, estimateWidth, validColor } = await app<typeof import('../spaces/src/diagram/mermaid.ts')>('spaces/src/diagram/mermaid.ts')
 const { SPEC, MD_SPECS } = await app<typeof import('../spaces/src/blocks.ts')>('spaces/src/blocks.ts')
@@ -121,6 +121,12 @@ section('1. source ⇄ html')
   ok(diagramKind('sequenceDiagram\n  A->>B: hi').kind === 'other' && diagramKind('sequenceDiagram').word === 'sequenceDiagram',
     'any other first word is another kind, and its name is kept for the note')
   ok(diagramKind('\n  \n%% only a comment').kind === 'empty', 'blank lines and comments are an empty diagram')
+  // a kind Mermaid knows is NAMED as one; a first word it does not know (a
+  // paragraph turned into a diagram, a flowchart missing its header) is not
+  ok(['sequenceDiagram', 'gantt', 'pie', 'erDiagram', 'gitGraph', 'C4Context', 'stateDiagram-v2', 'xychart-beta', 'mindmap'].every(isMermaidKind),
+    'Mermaid\'s own diagram kinds are recognised as kinds')
+  ok(!['Hello', 'A', '/di', 'flowchar', 'constructor', '__proto__', ''].some(isMermaidKind),
+    'any other first word is not called a kind of diagram (Object.prototype names included)')
 
   const issues = diagramIssues(parseMermaid('flowchart TD\n  A --> B\n  A -- \n  click A x\n').warnings)
   ok(issues.some((i) => i.error && i.line === 3) && issues.some((i) => !i.error && /click/.test(i.message)),
@@ -155,6 +161,15 @@ section('2. the block in the format, and in an older build')
   const kept = { id: 'z', type: 'diagram', html: 'graph TD<br>A --&gt; B' } as Block
   spec?.init?.(kept)
   ok(kept.html === 'graph TD<br>A --&gt; B', 'init never clobbers a block converted INTO a diagram')
+  // …and the other way: a diagram TURNED INTO code keeps its lines. A code
+  // block renders its html's textContent, where <br> is nothing, so without
+  // this the source became one run-on line (and the next keystroke saved it)
+  const asCode = { id: 'c', type: 'code', html: diagramHtml('graph TD\n  A["a < b & c"] --> B') } as Block
+  SPEC.get('code')?.init?.(asCode)
+  ok(asCode.html === 'graph TD\n  A["a &lt; b &amp; c"] --&gt; B', `a diagram turned into code keeps one line per line, escaped as code stores text (${JSON.stringify(asCode.html)})`)
+  const code = { id: 'c2', type: 'code', html: 'x = 1\ny = &lt;br&gt;' } as Block
+  SPEC.get('code')?.init?.(code)
+  ok(code.html === 'x = 1\ny = &lt;br&gt;', 'a code block\'s own text (a literal <br> in it included) is left alone')
   const fam = insertFamilies().find((f) => f.id === 'diagram')
   ok(!!fam && fam.items.length === 1 && fam.items[0].type === 'diagram' && fam.icon === 'diagram',
     'the Insert table has the diagram family, one member: a plain button and a / row')

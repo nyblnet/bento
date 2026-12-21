@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "A diagram starts with a line saying what it is, such as “flowchart LR”. Until then it is kept as its source.": "Un diagramme commence par une ligne qui dit ce qu’il est, comme « flowchart LR ». En attendant, il est conservé sous forme de source.",
   "Diagram": "Diagramme",
   "A flowchart you write in Mermaid": "Un organigramme que vous écrivez en Mermaid",
   "Add a diagram — a flowchart you write in Mermaid": "Ajouter un diagramme — un organigramme que vous écrivez en Mermaid",

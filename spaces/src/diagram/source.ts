@@ -39,6 +39,17 @@ export function diagramHtml(src: string): string {
   return String(src ?? '').replace(/\r\n?/g, '\n').split('\n').map(escLine).join('<br>')
 }
 
+/**
+ * Lines of html (`<br>`-separated: a diagram's source, a paragraph's soft
+ * breaks) → a CODE block's stored html: escaped text, lines joined by `\n`.
+ * A code block renders its html's textContent, where `<br>` contributes
+ * nothing, so a diagram turned into code without this became one run-on line
+ * — and the next keystroke in it wrote that line back for good.
+ */
+export function codeHtmlOf(html: unknown): string {
+  return diagramSource(html).split('\n').map(escLine).join('\n')
+}
+
 const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' }
 
 /** The block's stored `html` → Mermaid source. Never throws, never evaluates. */
@@ -64,6 +75,25 @@ export function diagramSource(html: unknown): string {
  * and shows as its source with a note, never as a broken picture.
  */
 export type DiagramKind = 'flowchart' | 'empty' | 'other'
+
+/**
+ * The first words Mermaid itself knows (mermaid.js's detectors, as of v11).
+ * A source starting with one of these IS a diagram of another kind, and is
+ * named as one; a source starting with anything else (a paragraph turned into
+ * a diagram, `A --> B` with no header) is not a diagram yet, and the note says
+ * how to start one instead of calling "Hello" a kind of diagram.
+ */
+const MERMAID_KINDS = new Set([
+  'sequencediagram', 'classdiagram', 'classdiagram-v2', 'statediagram', 'statediagram-v2', 'erdiagram',
+  'journey', 'gantt', 'pie', 'quadrantchart', 'requirementdiagram', 'requirement', 'gitgraph', 'mindmap',
+  'timeline', 'zenuml', 'sankey', 'sankey-beta', 'xychart', 'xychart-beta', 'block', 'block-beta', 'packet',
+  'packet-beta', 'kanban', 'architecture', 'architecture-beta', 'radar', 'radar-beta', 'treemap', 'treemap-beta',
+  'c4context', 'c4container', 'c4component', 'c4dynamic', 'c4deployment', 'info',
+])
+/** Is `word` (diagramKind's `word` for an `other`) one of Mermaid's diagram kinds? */
+export function isMermaidKind(word: string): boolean {
+  return MERMAID_KINDS.has(word.toLowerCase().replace(/:$/, ''))
+}
 export function diagramKind(src: string): { kind: DiagramKind; word: string } {
   let front = false
   for (const raw of String(src ?? '').split('\n')) {

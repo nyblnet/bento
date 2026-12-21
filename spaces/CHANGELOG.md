@@ -18,7 +18,8 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   `/diagram`, or ```` ```mermaid ```` and a space) adds a flowchart. Click it to
   edit its Mermaid source in a monospace box above the drawing, which redraws a
   moment after you stop typing; press Escape or Done, or click away, to close
-  it. A half-typed line never blanks the picture: the last drawing that worked
+  it. Backspace in an emptied source turns the block back into a paragraph,
+  and a diagram turned into a code block keeps one line per line. A half-typed line never blanks the picture: the last drawing that worked
   stays, dimmed, and the line that could not be read is named under the
   source. The reading view, print and a sealed copy show only the drawing, in
   the reader's light or dark theme and the page's design; colours set in the
@@ -28,7 +29,7 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   node shapes, edge labels, dotted and thick links, subgraphs and `style`
   colours. Another kind of Mermaid diagram (a sequence diagram, a pie) is kept
   exactly as written and shown as its source with a note, never as a broken
-  picture.
+  picture; text that does not start like a diagram yet says how to start one.
 
   **The source is the block's text**, so two people typing into one diagram at
   once merge like two people typing in one paragraph, and one typing run is

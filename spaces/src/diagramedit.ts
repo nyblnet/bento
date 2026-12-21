@@ -28,13 +28,14 @@
 import type { Store } from './store'
 import { t } from './i18n.ts'
 import { diagramHtml, diagramSource } from './diagram/source.ts'
-import { diagramModel } from './diagram/svg.ts'
-import { diagramBody, issueLine, measure } from './diagram/block.ts'
+import { diagramBody, issueLine, modelOf } from './diagram/block.ts'
 
 export interface DiagramEditHost {
   store: () => Store
   /** may diagrams be edited right now (not reading view, not read-only) */
   editable: () => boolean
+  /** turn a block into another type, caret in it (the editor's setType) */
+  setType?: (id: string, type: string) => void
 }
 
 /** How long typing pauses before the drawing catches up. */
@@ -137,6 +138,9 @@ export class DiagramEditor {
     ta.setAttribute('autocapitalize', 'off')
     ta.setAttribute('autocomplete', 'off')
     ta.setAttribute('aria-label', t('Diagram source, in Mermaid'))
+    // what a first line looks like, in Mermaid's own words (not translated:
+    // it is source, and its keywords are English in every locale)
+    ta.placeholder = 'flowchart LR\n  A[Start] --> B[Finish]'
     ta.value = diagramSource(s.block(id)?.html)
 
     const status = document.createElement('div')
@@ -171,6 +175,19 @@ export class DiagramEditor {
     })
     ta.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.close(true); return }
+      // ⌫ in an EMPTY source does what it does in any other empty block that
+      // is not a paragraph: the block becomes an empty paragraph (one commit,
+      // one undo). Without it an emptied diagram could only be removed through
+      // the gutter menu.
+      if (e.key === 'Backspace' && !ta.value && this.host.setType && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault()
+        this.openId = null
+        this.focused = false
+        clearTimeout(this.timer)
+        s.endRun()
+        this.host.setType(id, 'p')
+        return
+      }
       // ⇥ indents (Mermaid is written indented); ⇧⇥ leaves, as everywhere
       if (e.key === 'Tab' && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
         e.preventDefault()
@@ -194,7 +211,7 @@ export class DiagramEditor {
    */
   private redraw(el: HTMLElement, id: string, editing: boolean, statusEl?: HTMLElement): void {
     const source = diagramSource(this.host.store().block(id)?.html)
-    const model = diagramModel(source, measure)
+    const model = modelOf(source)
     const status = statusEl ?? el.querySelector<HTMLElement>('.sp-dg-status')
     const errors = model.issues.filter((i) => i.error)
     const old = el.querySelector<HTMLElement>('.sp-dg-body')

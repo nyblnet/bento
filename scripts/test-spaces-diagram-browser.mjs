@@ -20,6 +20,9 @@
 //      svg, with no source and no button.
 //   6. Dark: the same drawing is drawn in the dark palette (computed paints
 //      differ, label ink is light), so it is not black on near-black.
+//   6b. A source that is no Mermaid kind (a paragraph turned into a diagram)
+//      says how to start one; ⌫ in an emptied source makes it a paragraph,
+//      and ⌘Z takes that back.
 //   7. A hostile label is text: no <img>, no handler ran.
 //   8. AN OLDER BUILD: a block of a type this build does not know, holding a
 //      diagram's html, renders as its source ONE LINE PER STATEMENT (measured
@@ -174,6 +177,40 @@ try {
   ok(light.fill !== dark.fill && light.ink < 0.4 && dark.ink > 0.7 && Math.abs(dark.ink - dark.bg) > 0.5,
     `dark redraws in the dark palette: fill ${light.fill} → ${dark.fill}, label ink ${light.ink.toFixed(2)} → ${dark.ink.toFixed(2)} on ${dark.bg.toFixed(2)}`)
   await page.emulateMedia({ colorScheme: 'light' })
+
+  // ——— 6b. a source that is no diagram yet, and ⌫ out of an empty one ———
+  {
+    const fig = await page.locator('.sp-main .sp-b-diagram .sp-dg-fig').boundingBox()
+    await page.mouse.click(fig.x + fig.width / 2, fig.y + fig.height / 2)
+    await page.waitForTimeout(150)
+    await page.keyboard.press(`${MOD}+a`)
+    await page.keyboard.type('Hello world')
+    await page.waitForTimeout(450)
+    const note = await page.evaluate(() => {
+      const el = document.querySelector('.sp-main .sp-b-diagram')
+      const n = el.querySelector('.sp-dg-note'); const src = el.querySelector('.sp-dg-source')
+      const card = el.getBoundingClientRect(); const r = document.createRange(); if (n) r.selectNodeContents(n); const nr = n ? r.getBoundingClientRect() : null
+      return { text: n?.textContent ?? '', inset: nr ? nr.left - card.left : -1, srcH: src ? src.getBoundingClientRect().height : -1 }
+    })
+    ok(/starts with a line saying what it is/.test(note.text) && !/“Hello”/.test(note.text),
+      `a first word that is no Mermaid kind is not called a diagram kind; the note says how to start one (${JSON.stringify(note.text.slice(0, 50))})`)
+    ok(note.srcH === 0 && note.inset >= 8, `while the source is open its read-only copy is not repeated under the note, and the note's words sit inside the card (copy ${note.srcH}px, inset ${note.inset}px)`)
+    await page.keyboard.press(`${MOD}+a`)
+    await page.keyboard.press('Backspace')
+    await page.waitForTimeout(100)
+    const id = await page.evaluate(() => document.querySelector('.sp-main .sp-b-diagram').dataset.blockId)
+    await page.keyboard.press('Backspace')
+    await page.waitForTimeout(250)
+    const turned = await page.evaluate((id) => {
+      const b = window.bento.doc.pages.flatMap((p) => p.blocks).find((x) => x.id === id)
+      return { type: b?.type, html: b?.html, caret: document.activeElement?.closest?.('[data-edit]')?.getAttribute('data-edit') ?? null }
+    }, id)
+    ok(turned.type === 'p' && turned.html === '' && turned.caret === id, `⌫ in an emptied source turns the block into an empty paragraph with the caret in it (${JSON.stringify(turned)})`)
+    await page.keyboard.press(`${MOD}+z`)
+    await page.waitForTimeout(250)
+    const back = await page.evaluate((id) => window.bento.doc.pages.flatMap((p) => p.blocks).find((x) => x.id === id)?.type, id)
+    ok(back === 'diagram', `…and one ⌘Z makes it a diagram again (${back})`)
+  }
 
   // ——— 7 + 8. hostile labels, and what an older build shows ———
   const SRC = 'flowchart TD\n  A["<img src=x onerror=window.__pwned=1>"] --> B["</svg><script>window.__pwned=2</script>"]\n  B --> C'

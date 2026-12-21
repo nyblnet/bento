@@ -245,7 +245,7 @@ export class Editor {
   private comments: CommentsUi
   private format!: FormatBar
   /** a diagram block's Mermaid source, open above its drawing (diagramedit.ts) */
-  private diagrams = new DiagramEditor({ store: () => this.store, editable: () => !this.store.readOnly && !this.reading })
+  private diagrams = new DiagramEditor({ store: () => this.store, editable: () => !this.store.readOnly && !this.reading, setType: (id, type) => this.setType(id, type) })
   onSave: (() => void) | null = null
   onSaveAs: ((suffix: string) => void) | null = null
   /**

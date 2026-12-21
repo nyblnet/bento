@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const zh_Hant: Catalog = {
+  "A diagram starts with a line saying what it is, such as “flowchart LR”. Until then it is kept as its source.": "圖表以說明其類型的一行開頭，例如「flowchart LR」。在此之前，它會以原始碼保存。",
   "Diagram": "圖表",
   "A flowchart you write in Mermaid": "用 Mermaid 撰寫的流程圖",
   "Add a diagram — a flowchart you write in Mermaid": "新增圖表 — 用 Mermaid 撰寫的流程圖",
