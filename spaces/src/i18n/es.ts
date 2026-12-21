@@ -11,6 +11,22 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "2 columns": "2 columnas",
+  "3 columns": "3 columnas",
+  "4 columns": "4 columnas",
+  "A block in a column stays in it — drag it out to move it": "Un bloque en una columna se queda en ella: arrástralo fuera para moverlo",
+  "A picture or clip inside a column stayed behind.": "Una imagen o un clip dentro de una columna se quedó atrás.",
+  "Add a column": "Añadir una columna",
+  "Blocks side by side": "Bloques uno al lado del otro",
+  "Delete the columns": "Eliminar las columnas",
+  "Drag to resize the columns · click for options": "Arrastra para cambiar el ancho de las columnas · haz clic para ver opciones",
+  "Empty column — click to write": "Columna vacía: haz clic para escribir",
+  "Make the columns even": "Igualar las columnas",
+  "One column of a layout": "Una columna de un diseño",
+  "Resize the columns": "Cambiar el ancho de las columnas",
+  "Their blocks stay, one after another": "Sus bloques se quedan, uno tras otro",
+  "Unwrap the columns": "Deshacer las columnas",
+  "With everything in them": "Con todo lo que contienen",
   "A card for an address you type": "Una tarjeta para una dirección que escribas",
   "A card that opens a page": "Una tarjeta que abre una página",
   "A daily entry can be saved as a template too — its date is not saved with it.": "Una entrada diaria también puede guardarse como plantilla: su fecha no se guarda con ella.",

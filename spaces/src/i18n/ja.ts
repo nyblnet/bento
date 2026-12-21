@@ -11,6 +11,22 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "2 columns": "2列",
+  "3 columns": "3列",
+  "4 columns": "4列",
+  "A block in a column stays in it — drag it out to move it": "列の中のブロックはその列にとどまります — 移動するにはドラッグして外に出してください",
+  "A picture or clip inside a column stayed behind.": "列の中の画像やクリップは持ち出されませんでした。",
+  "Add a column": "列を追加",
+  "Blocks side by side": "ブロックを横に並べる",
+  "Delete the columns": "列を削除",
+  "Drag to resize the columns · click for options": "ドラッグで列の幅を変更 · クリックでオプション",
+  "Empty column — click to write": "空の列 — クリックして入力",
+  "Make the columns even": "列の幅をそろえる",
+  "One column of a layout": "レイアウトの1列",
+  "Resize the columns": "列の幅を変更",
+  "Their blocks stay, one after another": "ブロックは残り、順に並びます",
+  "Unwrap the columns": "列を解除",
+  "With everything in them": "中身もすべて",
   "A card for an address you type": "入力したアドレスのカード",
   "A card that opens a page": "ページを開くカード",
   "A daily entry can be saved as a template too — its date is not saved with it.": "日次のページもテンプレートとして保存できます。その日付は保存されません。",

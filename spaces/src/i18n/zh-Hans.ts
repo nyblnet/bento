@@ -11,6 +11,22 @@
 import type { Catalog } from '../i18n'
 
 export const zh_Hans: Catalog = {
+  "2 columns": "2 栏",
+  "3 columns": "3 栏",
+  "4 columns": "4 栏",
+  "A block in a column stays in it — drag it out to move it": "栏中的块会留在栏内 — 要移动它，请把它拖出来",
+  "A picture or clip inside a column stayed behind.": "栏中的图片或片段没有带过去。",
+  "Add a column": "添加一栏",
+  "Blocks side by side": "并排放置块",
+  "Delete the columns": "删除分栏",
+  "Drag to resize the columns · click for options": "拖动以调整栏宽 · 点击查看选项",
+  "Empty column — click to write": "空栏 — 点击开始书写",
+  "Make the columns even": "让各栏等宽",
+  "One column of a layout": "布局中的一栏",
+  "Resize the columns": "调整栏宽",
+  "Their blocks stay, one after another": "其中的块会保留，依次排列",
+  "Unwrap the columns": "取消分栏",
+  "With everything in them": "连同其中的全部内容",
   "A card for an address you type": "为你输入的网址生成的卡片",
   "A card that opens a page": "打开某个页面的卡片",
   "A daily entry can be saved as a template too — its date is not saved with it.": "每日条目也可以保存为模板——它的日期不会一起保存。",

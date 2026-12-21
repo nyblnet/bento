@@ -67,7 +67,17 @@ const TABLE: Array<Omit<InsertFamily, 'items'> & { items: Entry[] }> = [
   {
     id: 'text', label: 'Text', icon: 'text',
     tip: 'Add text — a heading, a list, a quote, a callout or a divider',
-    items: ['p', 'h1', 'h2', 'h3', 'quote', 'callout', 'toggle', 'bullet', 'number', 'todo', 'divider'],
+    items: [
+      'p', 'h1', 'h2', 'h3', 'quote', 'callout', 'toggle', 'bullet', 'number', 'todo', 'divider',
+      // BLOCKS SIDE BY SIDE (columns.ts), behind a rule: a layout, not a kind
+      // of text. The count is the KEY's suffix, which the editor reads back
+      // (columns.ts countFromKey) — a layout is several blocks, so it cannot
+      // be made by `init` on one. Notion offers two to five; four is where a
+      // 720px measure stops being readable, and five stays reachable by drag.
+      { type: 'columns', key: 'columns:2', label: '2 columns', hint: 'Blocks side by side', rule: true },
+      { type: 'columns', key: 'columns:3', label: '3 columns', hint: 'Blocks side by side' },
+      { type: 'columns', key: 'columns:4', label: '4 columns', hint: 'Blocks side by side' },
+    ],
   },
   {
     id: 'image', label: 'Image', icon: 'image',

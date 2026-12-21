@@ -86,6 +86,16 @@ export function indentTarget(blocks: readonly Nestable[], id: string): IndentRes
  * Passed in rather than computed so this stays pure and so the editor computes
  * the map once.
  */
-export function canOutdent(effective: ReadonlyMap<string, string | undefined>, id: string): boolean {
-  return effective.get(id) !== undefined
+export function canOutdent(
+  effective: ReadonlyMap<string, string | undefined>, id: string, blocks?: readonly (Nestable & { type?: string })[],
+): boolean {
+  const owner = effective.get(id)
+  if (owner === undefined) return false
+  // A COLUMN IS NOT A LEVEL. Outdenting a block that sits directly in a column
+  // would make it a child of the LAYOUT — outside every column, drawn nowhere
+  // sensible — so it does not apply (columnsui.ts says so on ⇧⇥). Leaving a
+  // column is a drag. Optional so a caller without the blocks keeps the old
+  // answer.
+  if (blocks?.find((b) => b.id === owner)?.type === 'column') return false
+  return true
 }
