@@ -49,6 +49,7 @@ import { InkTools, isInkTool, type InkTool } from './inktools.ts'
 import { AssetUrls } from './imagein.ts'
 import { assetRefs, captionBounds, lockAspect } from './images.ts'
 import { POINTER_FRESH_MS, freeSpot, overlaps } from './place.ts'
+import { rebaseText } from './textmerge.ts'
 
 export type Tool = { t: 'select' } | { t: 'pan' } | { t: 'place'; kind: string } | { t: 'edge' } | InkTool
 
@@ -191,7 +192,8 @@ export class Canvas {
   private way: { id: string; i: number } | null = null
   /** fingers on the canvas now, by pointer id */
   private touches = new Map<number, Pt>()
-  private editing: { id: string; ta: HTMLTextAreaElement } | null = null
+  /** `base`: the label as it was when the box opened (textmerge.ts) */
+  private editing: { id: string; ta: HTMLTextAreaElement; base: string } | null = null
   private spaceDown = false
   private cullQueued = false
   private pageShown = ''
@@ -252,6 +254,7 @@ export class Canvas {
 
     store.on('doc', () => this.onDoc())
     store.on('view', () => this.onView())
+    store.on('remote', () => this.onRemote())
     this.rebuild()
     this.relabel()
   }
@@ -460,6 +463,55 @@ export class Canvas {
       this.page.shapes.forEach((it, i) => this.z.set(it.id, i))
       for (const [id, n] of this.nodes) n.style.zIndex = String(this.z.get(id) ?? 0)
     }
+    this.paintOverlay()
+  }
+
+  /** Somebody else changed the drawing (store.ts 'remote'): redraw what moved,
+   *  and let go of a gesture whose item they deleted. A gesture on what still
+   *  exists runs on; it commits as this person's change on release. */
+  private onRemote(): void {
+    const c = this.store.lastChange
+    const d = this.drag
+    const on = (id: string): boolean => !!itemOf(this.page, id)
+    if (d && ((d.k === 'resize' || d.k === 'rotate' || d.k === 'way') && !on(d.id) || (d.k === 'connect' && !d.fresh && !on(d.edge.id)))) {
+      this.drag = null
+      this.ghost = null
+      this.target = null
+      this.setCursor()
+    }
+    // A move puts its items back where they started on every frame and moves
+    // them from there: what somebody else changed on them meanwhile goes into
+    // that starting point, or the next frame would undo it.
+    if (d?.k === 'move' && c.keys) {
+      for (const [id, json] of [...d.orig]) {
+        const it = itemOf(this.page, id)
+        if (!it) { d.orig.delete(id); continue }
+        const ks = c.keys.get(id)
+        if (!ks?.size) continue
+        const o = JSON.parse(json) as Record<string, unknown>
+        const now = it as Record<string, unknown>
+        for (const k of ks) { if (k in now) o[k] = now[k]; else delete o[k] }
+        d.orig.set(id, JSON.stringify(o))
+      }
+    }
+    if (c.full || this.store.pageId !== this.pageShown) {
+      if (this.store.pageId !== this.pageShown) { this.rebuild(); return }
+      // the page shown was redrawn from scratch (its colour, its name): what
+      // this person is in the middle of, a label or a gesture, carries on
+      const { editing, drag, ghost } = this
+      this.editing = null
+      this.rebuild()
+      this.drag = drag
+      this.ghost = ghost
+      if (editing) {
+        this.editing = editing
+        this.nodes.get(editing.id)?.classList.add('d-editing')
+        this.placeEditor()
+        this.paintOverlay()
+      }
+      return
+    }
+    if (c.ids.size || c.order) { this.onDoc(); return }
     this.paintOverlay()
   }
 
@@ -1421,7 +1473,7 @@ export class Canvas {
     ta.spellcheck = false
     ta.setAttribute('aria-label', t('Text'))
     ta.dir = 'auto'
-    this.editing = { id, ta }
+    this.editing = { id, ta, base: it.text ?? '' }
     this.root.append(ta)
     this.nodes.get(id)?.classList.add('d-editing')
     this.placeEditor()
@@ -1478,9 +1530,11 @@ export class Canvas {
     ed.ta.remove()
     this.nodes.get(ed.id)?.classList.remove('d-editing')
     const it = itemOf(this.page, ed.id)
-    if (commit && it && (it.text ?? '') !== value) {
+    // what somebody else typed into this label meanwhile stays (textmerge.ts)
+    const merged = it ? rebaseText(ed.base, value, it.text ?? '') : value
+    if (commit && it && (it.text ?? '') !== merged) {
       this.store.change(() => {
-        if (value) it.text = value
+        if (merged) it.text = merged
         else delete it.text
         // free text grows to hold what was typed; it is never clipped by its own box
         if (isShape(it) && it.kind === 'text') {

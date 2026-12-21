@@ -19170,3 +19170,38 @@ Guarded by `scripts/test-draw-images.ts` and section Z of
 
 Guarded by `scripts/test-draw-images.ts` (7) and section Z of
 `scripts/test-draw-editor-browser.mjs`.
+## 2026-12-21 — bento/draw: the sync shape is frozen, and labels are lent to the engine
+
+**Frozen from the first shared drawing.** bento/draw binds the kernel sync engine as
+`shape('pages', 'shapes', 'text', [], DRAW_FIELDS)` (`draw/src/sync/crdt.ts`). Every relay frame and
+every saved sync state is minted under these names; changing one forks a drawing from its own copies.
+`scripts/test-draw-sync.ts` holds them with golden rows.
+
+- **One child list per page.** Shapes, notes, frames, free text and connectors are all `page.shapes`;
+  array order is z-order and merges as position keys.
+- **Registers, by key.** Every item key is its own last-writer-wins register: `x`, `y`, `w`, `h`,
+  `fill` separately. A connector end (`from`, `to`) and the waypoint list (`pts`) are ONE register
+  each: an end is glued or free as a whole. The drawn path is never stored (2026-11-30), so two people
+  never conflict over a line; an end glued to a shape somebody deleted draws at its own `x`/`y`.
+- **Doc keys by allowlist.** `draw/src/docclass.ts` classes every declared top-level key; `router` is
+  content (re-routing is an edit every replica must draw the same). `collab` is capability. No map of
+  draw's own beyond the kernel's `assets` and `blobs`.
+- **Labels are lent to the engine.** The kernel merges text character by character only between two
+  strings, and a draw label is optional (most shapes start without one; emptying one removes the key).
+  Measured with this rig: a text op after a whole-value set of the label is dropped on every peer when the
+  set's actor id sorts above the seed's content hash (`applyTxt`'s `cmpReg(op.sd, rr)`), and a
+  text op for an item without the key on the receiving side is never written to it. So draw's
+  `SyncState` shows the engine every item with a label (`''` when absent) on diff, apply,
+  mergeSnapshot and restoreLimbo, and takes the empty ones away again after. Nothing on the wire changes
+  shape. Reported for a kernel fix; once it lands the adaptation can go, wire-compatibly.
+- **draw joins the shared relay.** A live drawing uses the same E2EE relay (`server/sync-worker`)
+  and kernel transport (`kernel/src/sync/online.ts`) as slides, spaces and talk, with no relay or
+  kernel change: the relay does not gate by app and sees only ciphertext under the document-held
+  key. This is a platform-level step (one more app's traffic and frame budget on the shared relay),
+  recorded here so relay changes keep draw's clients in their backward-compatibility set.
+- **Dormant by default.** A drawing that has never been made live is written with `collab.on: false`
+  (`draw/src/live.ts`), so a reopened file never dials the relay; two tabs of one file sync over
+  BroadcastChannel only.
+- **Remote changes are not undo steps.** The store measures the drawing before and after an apply
+  (`markRemote` / `settleRemote`), folds the remote part into its shadow field by field, and undo
+  reverts only fields still as the step left them; it never resurrects what somebody else deleted.

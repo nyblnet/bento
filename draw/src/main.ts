@@ -39,6 +39,7 @@ import { isInkTool } from './inktools.ts'
 import { starterDoc } from './starter.ts'
 import { savedNow, wireAutosave } from './autosave.ts'
 import { buildDrawPreview } from './preview.ts'
+import { wireLive } from './live.ts'
 import { ImportError, readDrawio, type Imported, type Lost } from './io/drawio.ts'
 import { wireCommands } from './menus.ts'
 import { appendKey, createMoreMenu, focusBack, type MoreItem } from './moremenu.ts'
@@ -469,7 +470,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     { section: 'export', label: () => t('Copy as PNG'), run: () => void images.copyPng(), hint: () => (store.selection.size ? t('The selection') : t('The whole page')) },
     { section: 'export', label: () => t('Copy as SVG'), run: () => void images.copySvg(), hint: () => (store.selection.size ? t('The selection') : t('The whole page')) },
     { section: 'export', label: () => t('Copy the page as text'), run: () => void copy(describe(store.doc), t('Copied as text')) },
-    { section: 'export', label: () => t('Copy document JSON'), run: () => void copy(JSON.stringify(store.doc, null, 1), t('Copied document JSON')) },
+    // content only: a shared drawing's room key and signing key stay in the file
+    { section: 'export', label: () => t('Copy document JSON'), run: () => { const { collab: _keys, ...content } = store.doc; void copy(JSON.stringify(content, null, 1), t('Copied document JSON')) } },
     { section: 'arrange', label: () => t('Auto-layout'), key: 'Shift+L', run: () => layoutCmd.run(), off: () => !layoutCmd.when(), hint: () => t('Lays out the selection, or what on this page is not in order') },
     { section: 'arrange', label: () => t('Auto-layout, top to bottom'), run: () => layout.autoLayout('TB'), off: ro },
     { section: 'arrange', label: () => t('Auto-layout, left to right'), run: () => layout.autoLayout('LR'), off: ro },
@@ -841,6 +843,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   // ── saving
   async function save(forcePicker = false): Promise<void> {
     dropUnusedPictures()
+    live.beforeWrite()
     const rev = store.revision
     let result: Awaited<ReturnType<typeof saveFile>>
     try { result = await saveFile(store.doc, forcePicker) } catch (e) {
@@ -1143,7 +1146,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
         else upStatus.textContent = t('Could not check right now.')
       })
     })
-    apply.addEventListener('click', () => { if (found) void applyUpdate(found, store.doc) })
+    apply.addEventListener('click', () => { if (found) { live.beforeWrite(); void applyUpdate(found, store.doc) } })
     body.append(upStatus)
     const dlg = createDialog({ title: t('About bento/draw'), content: body, actions: [check, apply] })
     dlg.open()
@@ -1267,6 +1270,17 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   // itself has no server-side copy to fall back on.
   addEventListener('beforeunload', (e) => { if (store.dirty) { e.preventDefault(); e.returnValue = '' } })
 
+  // ── somebody else's change (sync/session.ts): the chrome follows the drawing
+  // without calling it this person's edit
+  const live = wireLive(store)
+  store.on('remote', () => {
+    if (document.activeElement !== title) title.value = store.doc.title
+    paintStatus()
+    paintProps()
+    queueOutline()
+    if (store.lastChange.full || store.lastChange.pages) paintPages()
+  })
+
   wireAutosave(store, (restore, discard) => {
     note(t('Unsaved changes from an earlier session were found in this browser.'), [
       [t('Restore'), () => { restore(); requestAnimationFrame(openingView) }],
@@ -1283,7 +1297,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     save: (picker = false) => save(picker),
     serialize: () => JSON.stringify(store.doc),
     /** the whole file as a save would write it now (encrypted, if a password is set) */
-    file: () => { dropUnusedPictures(); return serializeAuto(store.doc) },
+    file: () => { dropUnusedPictures(); live.beforeWrite(); return serializeAuto(store.doc) },
+    /** the live-collaboration session, or null for a copy that may send nothing */
+    get sync() { return live.session },
     loadDoc,
     /** add a draw.io file's pages: a Blob in, what came and what was lost out (null if refused) */
     importDrawio,

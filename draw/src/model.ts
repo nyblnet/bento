@@ -42,6 +42,7 @@
 
 import { cleanInk } from './ink.ts'
 import { cleanAssets, cleanImageItem } from './images.ts'
+import type { BlobRef, CollabCreds } from '../../kernel/src/sync/crdt.ts'
 
 export const FORMAT = 'bento/draw'
 export const VERSION = 1
@@ -158,6 +159,12 @@ export interface DrawDoc {
   pages: Page[]
   /** Pictures, by the SHA-256 of their bytes: data: URLs (images.ts). */
   assets?: Record<string, string>
+  /** assets too large to ride in a sync message, by reference (kernel blobs) */
+  blobs?: Record<string, BlobRef>
+  /** Live collaboration: the room, its key and this copy's capability. The
+   *  file IS the capability; it is the open file's own and never content
+   *  (docclass.ts). Dormant until the person starts sharing. */
+  collab?: CollabCreds
   /** A reading copy: opens locked. */
   readonly?: boolean
   template?: boolean
