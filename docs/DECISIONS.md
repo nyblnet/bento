@@ -18687,7 +18687,13 @@ Settled with the first rendering of `TableSheet.placed` (docs/dash-unified.md bu
   paste, fill and Delete all route through `routeCanvasWrite`: data cells become `setCells` on the table with
   the column's coercion; header, totals and calculated-column cells are dropped. The grid's hidden cells are
   kept untouched, as the doc's Collisions section requires. Any new canvas write path must go through
-  `Grid.writeCanvas` (which routes) rather than committing `setCanvasCells` itself.
+  `Grid.writeCanvas` (which routes) or, when the patch is built outside the grid (Paste Special, Text to
+  Columns, the Cell panel, Cmd+B), through `Grid.routeCanvasPatches(p, 'content' | 'look')` before
+  `store.commit` — never commit `setCanvasCells` straight onto a grid that may carry a table. A per-cell look
+  or number format inside a table is dropped (its look is the table's banding and column format). Reads
+  follow the same rule: a copy or split inside a table takes what the table SHOWS, never the hidden cells.
+- **Tab moves are counted in tabs on screen.** Placed tables have no tab, so a drag gap or Move left/right is
+  mapped onto `doc.sheets` by `stripMovePatches`; a doc-index move would swap with a hidden table.
 - **A formula typed into a placed table's data cell is refused**, not stored as a per-cell override: an
   override is evaluated in the table's own coordinates (placedsource.ts KNOWN LIMIT), so `=A1` typed at E5
   would silently mean another cell. Excel's answer (a typed formula becomes a calculated column) is a later

@@ -418,7 +418,10 @@ The version that came out of watching somebody use 0.2.0.
   the table recompute as you type. **Insert ▸ Table** places a new empty table
   at the selection (asking first if it would hide cells that hold something),
   and a 100,000-row table scrolls as a dataset does. Files without a placed
-  table open exactly as before.
+  table open exactly as before. Paste Special, Text to Columns, ⌘B and the
+  Cell panel's formats respect the table too, a copy inside it takes what it
+  shows (never the hidden cells), and dragging a tab past a placed table's
+  place in the workbook moves the tab you see.
 
 ## [0.2.0] — 2026-08-03 (tagged, not published)
 
