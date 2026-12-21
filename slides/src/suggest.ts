@@ -18,7 +18,8 @@
 //     (html, src, option, rows, link, fx, morphId, groupId …);
 //   - slide.background never changes;
 //   - only PATCH_KEYS are written (geometry and slot typography; colour and
-//     shadow on the full-bleed arrangement only).
+//     shadow on the full-bleed arrangement only), and a theme or token link
+//     (`themeRefs`) on a path that is written is cut with it.
 // Ids staying put is what lets a duplicated slide MORPH into its new
 // arrangement, and what keeps the selection alive across the change.
 //
@@ -113,6 +114,18 @@ function listItems(html: string): number {
     else depth = Math.max(0, depth + (close ? -1 : 1))
   }
   return n
+}
+
+/**
+ * Does this text read right to left? Its first letter decides, as dir="auto"
+ * (which the renderer sets on every text) does. An arrangement mirrors its slot
+ * alignment for such text: a slot's 'left' is the START of the line, and an
+ * explicit text-align would override dir="auto", leaving Arabic or Hebrew
+ * ragged on the wrong side.
+ */
+function isRtl(html: string): boolean {
+  const first = plainText(html).match(/\p{L}/u)?.[0]
+  return !!first && /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u.test(first)
 }
 
 const STAT = /^\s*[+\-−~≈]?[$€£¥]?\d[\d.,]*\s?(%|x|×|k|m|bn|K|M|B)?\s*$/
@@ -474,17 +487,25 @@ class Planner {
 
   private placeText(it: Item, r: Rect, fontSize: number, align: TextElement['align'], valign: TextElement['valign'], extra?: Partial<TextElement>) {
     const rr = roundRect(r)
+    const el = this.byId.get(it.ids[0])
+    if (el?.type === 'text' && isRtl(el.html)) align = align === 'left' ? 'right' : align === 'right' ? 'left' : align
     this.set(it.ids[0], { ...rr, fontSize, align, valign, ...(extra ?? {}) } as Partial<SlideElement>)
     this.placed.push({ r: rr })
   }
 
-  /** A picture contained in a frame (its own proportions, centred); a figure fills it. */
+  /**
+   * A picture contained in a frame (its own proportions, centred); a chart
+   * fills it. A table or code block is never NARROWED: neither is measured
+   * here, and narrowing is exactly what makes a table's rows wrap taller than
+   * its box or cuts a code line off. Each keeps its height (and code its
+   * width), and must already fit the slot or the arrangement is not offered.
+   */
   picture(it: Item, f: Rect, o: { fill?: boolean; fit?: 'cover'; free?: boolean } = {}): Rect {
     const el = this.byId.get(it.ids[0])!
     let r: Rect = { ...f }
-    if (el.type === 'table') {
-      if (el.h > f.h + 0.5) throw new NoFit('table taller than its slot')
-      r = { x: f.x, y: f.y, w: f.w, h: el.h }
+    if (el.type === 'table' || el.type === 'code') {
+      if (el.w > f.w + 0.5 || el.h > f.h + 0.5) throw new NoFit(`${el.type} does not fit its slot unchanged`)
+      r = { x: f.x, y: f.y, w: el.type === 'table' ? f.w : el.w, h: el.h }
     } else if (!o.fill && it.kind === 'picture' && it.aspect > 0) {
       const a = it.aspect
       const w = Math.min(f.w, f.h * a), h = w / a
@@ -703,7 +724,9 @@ const figureCaption: Generator = (p) => {
   const top = p.b.title.length ? 0.23 : 0.075
   const h = p.b.title.length ? 0.58 : 0.73
   const text = texts[0]
-  if (text && text.chars > 140) {
+  // a long text, or a list, goes beside: a caption is one short centred line,
+  // and centring bullets under a picture makes them ragged on both sides
+  if (text && (text.chars > 140 || text.items > 0)) {
     const f = p.rect(0.075, top, 0.505, h)
     p.picture(vis[0], f)
     p.stack([text], p.rect(0.61, top, 0.315, h), { fonts: [p.frame('ltc-body').fontSize], gap: 0, valign: 'top', fill: true, grow: false })
@@ -834,7 +857,13 @@ export function suggestArrangements(slide: Slide, doc: BentoDoc, measure: Measur
   return out.slice(0, limit).map(({ rank: _r, ...a }) => a)
 }
 
-/** Write an arrangement into a slide, in place: whitelisted keys, existing elements only. */
+/**
+ * Write an arrangement into a slide, in place: whitelisted keys, existing
+ * elements only. A written value is the arrangement's own, so any theme or
+ * token link on that path (`themeRefs`, palette.ts) is cut in the same step —
+ * otherwise the next palette or token edit would put the old value back (the
+ * white text over a full-bleed photo turning dark again).
+ */
 export function applyArrangement(slide: Slide, a: Arrangement): void {
   for (const el of slide.elements) {
     const p = a.patch[el.id] as Record<string, unknown> | undefined
@@ -847,6 +876,12 @@ export function applyArrangement(slide: Slide, a: Arrangement): void {
       const v = p[k]
       if (JSON.stringify(rec[k]) === JSON.stringify(v)) continue
       rec[k] = v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v
+      const refs = el.themeRefs
+      if (refs && Object.keys(refs).some((path) => path === k || path.startsWith(`${k}.`))) {
+        const kept = Object.fromEntries(Object.entries(refs).filter(([path]) => path !== k && !path.startsWith(`${k}.`)))
+        if (Object.keys(kept).length) el.themeRefs = kept
+        else delete el.themeRefs
+      }
     }
   }
 }

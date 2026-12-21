@@ -18690,4 +18690,10 @@ and its mutant rig.
   selection, and travel to collaborators as per-property writes that merge with a concurrent text edit.
 - **Never split a text box.** Splitting is not reversible by the arrangement and would mint ids. A future "split
   bullets into columns" must be a separate, explicit command.
+- **A written path loses its theme link.** Where an arrangement writes a key that `themeRefs` binds (a palette
+  colour, a token size), the link on that path is removed in the same commit, as `palette.setColor(…, null)` does;
+  otherwise the next palette or token edit would restore the old value (dark text back over the full-bleed photo).
+- **Unmeasured content is never narrowed.** Tables and code are not measured, so an arrangement keeps their
+  height (and code its width) and is not offered when they do not already fit the slot. Right-to-left text has its
+  slot's left/right alignment mirrored. A list is never placed as a figure's centred caption.
 - **No format change.** A suggestion is ordinary writes on existing keys; nothing new is stored.

@@ -52,7 +52,7 @@ export function mountSuggestions(
       b.className = 'ed-layoutpick-item ed-suggest-item'
       b.dataset.arr = a.id
       const name = t(a.name)
-      b.title = name
+      // no title: the visible label already names it, and the hint tooltip covered the next row
       b.setAttribute('aria-label', name)
       b.appendChild(renderThumbnail(previewSlide(slide, a), store.doc, 104))
       const label = document.createElement('div')

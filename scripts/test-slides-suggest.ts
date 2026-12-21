@@ -22,7 +22,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import {
-  builtinLayouts, defaultChart, defaultImage, defaultShape, defaultTable, defaultText, emptySlide, instantiateLayout,
+  builtinLayouts, defaultChart, defaultCode, defaultImage, defaultShape, defaultTable, defaultText, emptySlide, instantiateLayout,
   type BentoDoc, type Slide, type SlideElement, type TextElement,
 } from '../slides/src/model.ts'
 import { applyArrangement, canSuggest, census, PATCH_KEYS, previewSlide, suggestArrangements, type Arrangement, type Measure } from '../slides/src/suggest.ts'
@@ -106,6 +106,33 @@ function fixtures(doc: BentoDoc): Record<string, Slide> {
       return sl([title('Two frames'), f, a, b, f2, c])
     })(),
     fullBleedish: sl([defaultImage(PNG, { id: id('i'), x: X(100), y: Y(100), w: X(500), h: Y(400) }), title('Into the wild'), body('A short line', 700, 300, 400, 60)]),
+    themed: (() => {
+      // starter-deck text is theme-bound: colour from a palette slot, size from a token
+      const t = title('Into the wild')
+      t.themeRefs = { color: 'tx1', fontSize: '$type.title' }
+      const b = body('A short line', 700, 300, 400, 60)
+      b.themeRefs = { color: 'tx1' }
+      return sl([defaultImage(PNG, { id: id('i'), x: X(100), y: Y(100), w: X(500), h: Y(400) }), t, b])
+    })(),
+    rtl: sl([
+      img(),
+      title('النتائج الفصلية'),
+      body('نما الإيراد في كل المناطق هذا الربع.', 80, 160, 500, 200),
+    ].map((e) => (e.type === 'text' ? { ...e, align: 'right' as const } : e))),
+    wideCode: sl([title('Install'), defaultCode({ id: id('code'), x: X(80), y: Y(140), w: X(900), h: Y(300), fontSize: 22, content: 'npx bento init my-deck --template quarterly-review --force' })]),
+    wideTable: sl([title('Regional results'), defaultTable({ id: id('tbl'), x: X(80), y: Y(160), w: X(1100), h: Y(200) })]),
+    layoutList: (() => {
+      // a built-in Title + content slide, filled in, with a picture added
+      const s = instantiateLayout(builtinLayouts(doc.size).find((l) => l.id === 'layout-title-content')!)
+      s.id = id('slide')
+      for (const e of s.elements) {
+        if (e.type !== 'text') continue
+        if (e.role === 'title') e.html = 'What we learned'
+        if (e.role === 'body') e.html = '<ul><li>Ship smaller</li><li>Measure first</li><li>Ask the users</li></ul>'
+      }
+      s.elements.push(defaultImage(PNG, { id: id('i'), x: X(860), y: Y(420), w: X(300), h: Y(200) }))
+      return s
+    })(),
     dark: sl([title('On dark'), body('Kept colours.', 80, 160, 600, 100)], { background: '#101820' }),
     placeholder: (() => {
       const ly = builtinLayouts(doc.size).find((l) => l.id === 'layout-title')!
@@ -161,6 +188,16 @@ function invariants(label: string, s: Slide, doc: BentoDoc, list: Arrangement[])
       const r = e as unknown as Record<string, unknown>
       for (const k of new Set([...Object.keys(o), ...Object.keys(r)])) {
         if (PATCH_KEYS.includes(k)) continue
+        if (k === 'themeRefs') {
+          // a link may only go where its path was written
+          const was = (o.themeRefs ?? {}) as Record<string, string>, now = (r.themeRefs ?? {}) as Record<string, string>
+          const written = Object.keys(a.patch[e.id] ?? {})
+          for (const path of new Set([...Object.keys(was), ...Object.keys(now)])) {
+            const cut = written.some((w) => path === w || path.startsWith(`${w}.`))
+            if (cut ? path in now : was[path] !== now[path]) why(`${e.id}.themeRefs.${path} ${cut ? 'kept on a written path' : 'changed'}`)
+          }
+          continue
+        }
         if (JSON.stringify(o[k]) !== JSON.stringify(r[k])) why(`${e.id}.${k} changed`)
       }
       if (a.id !== 'full-bleed' && (JSON.stringify(o.color) !== JSON.stringify(r.color) || JSON.stringify(o.shadow) !== JSON.stringify(r.shadow))) why(`${e.id} colour/shadow changed`)
@@ -240,6 +277,34 @@ for (const doc of docs) {
   const reorder = sl([f.fullBleedish.elements[1], f.fullBleedish.elements[2], f.fullBleedish.elements[0]])
   ok(!ids(reorder).includes('full-bleed'), 'a photo painted over its text is never made full-bleed (order is not changed)')
   for (const [k, s] of Object.entries(f)) invariants(k, s, doc, suggestArrangements(s, doc, measure))
+  // theme links: a written colour (or size) is the arrangement's own from then on
+  const tfb = suggestArrangements(f.themed, doc, measure).find((a) => a.id === 'full-bleed')
+  if (!tfb) ok(false, 'a theme-bound title over a photo is offered full-bleed')
+  else {
+    const after = previewSlide(f.themed, tfb)
+    const [, t, b] = after.elements
+    ok(t.type === 'text' && t.color === '#FFFFFF' && !t.themeRefs?.color && !b.themeRefs?.color,
+      `full-bleed cuts the palette link on the colour it writes (${JSON.stringify(t.themeRefs)} / ${JSON.stringify(b.themeRefs)})`)
+    ok(!('fontSize' in (tfb.patch[t.id] ?? {})) || !t.themeRefs?.fontSize, 'a token-bound size that is rewritten loses its token link')
+  }
+  // right-to-left text keeps reading from the right
+  const rtlIds = new Set(f.rtl.elements.filter((e) => e.type === 'text').map((e) => e.id))
+  const rtlAligns = suggestArrangements(f.rtl, doc, measure).flatMap((a) =>
+    Object.entries(a.patch).filter(([i, p]) => rtlIds.has(i) && 'align' in p).map(([, p]) => `${a.id}:${p.align}`))
+  ok(rtlAligns.length > 0 && rtlAligns.every((x) => !x.endsWith(':left')), `Arabic text is never set align:left (${rtlAligns.join(' ')})`)
+  // code and tables are not measured, so they are never narrowed
+  for (const k of ['wideCode', 'wideTable'] as const) {
+    const el = f[k].elements[1]
+    const bad = suggestArrangements(f[k], doc, measure).filter((a) => {
+      const p = a.patch[el.id] ?? {}
+      return (typeof p.w === 'number' && p.w < el.w) || (typeof p.h === 'number' && p.h !== el.h)
+    })
+    ok(bad.length === 0, `${k}: no arrangement narrows it or changes its height (${bad.map((a) => `${a.id} w=${a.patch[el.id].w} h=${a.patch[el.id].h}`).join(', ')})`)
+  }
+  // a list is never made the centred caption under a picture
+  const listId = f.layoutList.elements.find((e) => e.type === 'text' && e.role === 'body')!.id
+  const asCaption = suggestArrangements(f.layoutList, doc, measure).filter((a) => a.patch[listId]?.align === 'center')
+  ok(asCaption.length === 0, `a bulleted body is never centred as a caption (${asCaption.map((a) => a.id).join(', ')})`)
   ok(suggestArrangements(f.dark, doc, measure).every((a) => Object.values(a.patch).every((p) => !('color' in p))), 'a dark slide keeps its colours')
 }
 

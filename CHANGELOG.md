@@ -19,7 +19,9 @@ pre-1.0.
   your computer, nothing is uploaded, and the same slide always gets the same
   suggestions. One click rearranges the slide as one undo step and keeps every
   element: nothing is added, removed or rewritten, and colours stay yours
-  (only the full-bleed picture turns its text white). Because the elements
+  (only the full-bleed picture turns its text white, and that text then stops
+  following the theme's colours). Right-to-left text stays aligned to the
+  right, and tables and code are moved but never squeezed. Because the elements
   stay the same, a duplicated slide set to Morph animates into its new
   arrangement.
 
