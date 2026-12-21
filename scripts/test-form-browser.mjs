@@ -1201,8 +1201,11 @@ try {
   `a form copy saved from a German window carries no lang or dir change and no locale (window lang "${deSave.lang}"; saved ${tags(deCopy.html)}; shell ${shellTags}; language keys in the document ${JSON.stringify(langKeys)})`)
 
   // ---- 12. branching and endings: built by keyboard, answered along the path
-  {
+  // A control that is not there fails this section's row at once rather than
+  // waiting out the default 30s per step.
+  try {
     const bo = await context.newPage()
+    bo.setDefaultTimeout(4000)
     watch(bo, 'branching owner')
     await bo.goto(SHELL)
     await bo.waitForFunction(() => window.bento?.doc)
@@ -1291,6 +1294,7 @@ try {
     await phone.route(/^https?:/, (r) => r.abort())
     contexts.push(phone)
     const fp = await phone.newPage()
+    fp.setDefaultTimeout(4000)
     watch(fp, 'branching form')
     await fp.goto(pathToFileURL(file).href)
     await fp.waitForFunction(() => window.bento?.doc)
@@ -1334,6 +1338,10 @@ try {
     const got = await bo.evaluate((c) => window.bento.importResponses([c]), done.code)
     const csv = (await bo.evaluate(() => window.bento.toCSV())).split(/\r?\n/).filter(Boolean)
     ok(got.added === 1 && csv.length === 2 && /,no,|,FALSE,/.test(csv[1]) && !/Rex/.test(csv[1]), `the owner file imports it (${csv[1]})`)
+    await fp.close()
+    await bo.close()
+  } catch (e) {
+    ok(false, `branching and endings ran to the end (${e.message.split('\n')[0]})`)
   }
 
   // ---- and through all of it
