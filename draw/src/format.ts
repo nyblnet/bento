@@ -25,6 +25,7 @@ import { STICKY_COLORS, kindOf, lookOf } from './kinds.ts'
 import { msg } from './msg.ts'
 import { t } from './i18n.ts'
 import { withKey } from './commands.ts'
+import { safeColor } from './svg.ts'
 import type { Store } from './store.ts'
 import type { Canvas } from './canvas.ts'
 
@@ -173,7 +174,10 @@ export function createFormat(deps: FormatDeps): Format {
       input.type = 'color'
       input.value = hex6(current, '#ffffff')
       input.setAttribute('aria-label', `${caption}: ${tip}`)
-      if (!known && cur !== 'none') wrap.style.background = current
+      // only a colour, never what a file put there: a url() in a style would
+      // be fetched (svg.ts safeColor, the renderer's own whitelist)
+      const shown = safeColor(current, '')
+      if (!known && cur !== 'none' && shown) wrap.style.background = shown
       // one undo step for the whole time the picker is open
       const key = `pick ${++seq}`
       let held = false
