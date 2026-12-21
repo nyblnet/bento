@@ -104,3 +104,7 @@ below once a change is user-visible in a shipped file.
   name and channels instead of the loading screen. The latest messages appear
   in it only if you turn on *About → Show messages in the file preview*, kept in
   the file as `previewText`. A password-protected talk has no preview.
+- A People panel: each person here now with the role their member key proves
+  and what vouches for who they are ("not verified" until an identity service
+  can be asked), and "Ana joined" / "Ana left", said once per real arrival
+  and departure.

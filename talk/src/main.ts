@@ -47,6 +47,7 @@ import { createPoll, vote } from './model.ts'
 import { startDisappearing } from './disappear.ts'
 import { importHistory } from './importui.ts'
 import { installPreview, previewSetting } from './preview.ts'
+import { attachPeople } from './people.ts'
 
 // Tell the kernel who this app is — before any kernel module is used.
 configureApp({
@@ -443,6 +444,12 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
 
   // saved messages, reminders and `#m=` links: the reader's, never the file's
   new Saved(document.getElementById('app')!, view, store)
+
+  // The People panel and "Ana joined" / "Ana left" (people.ts). No identity
+  // agent: identityAgent() has one pinned caller, slides' People panel
+  // (scripts/test-identity.ts), so talk asks none until that is ruled on, and a
+  // proven identity reads "couldn't check", never a ✓ (vouch.ts).
+  attachPeople({ session, store, liveState, agent: null, repaint: () => view.refreshLive(), joinsOnOpen: armed })
 
   // ─────────────────────────────────────────────────────────── recovery
   //

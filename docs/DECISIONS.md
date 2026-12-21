@@ -18919,3 +18919,27 @@ the poll rows of `scripts/test-talk-export.ts`, and section 18 of
 - **Escaping.** Peer text reaches the preview only as text nodes; the kernel's serializer writes `&`, `<`, `>` as
   entities. Quotes in a text node are inert and left as characters; no peer text is ever in an attribute or the
   style sheet (asserted by `scripts/test-talk-browser.mjs` 18).
+## 2026-12-21 — bento/talk: a People panel that asks no identity agent (provisional, recommended; unreleased)
+
+- **What it shows.** Each person here now: the typed name (text, ticks stripped by slides' `claimedName`), a role
+  only where `session.keyProven(actor, pub)` holds in a v2 room (a presence `role` alone is never shown), and the
+  bento/id state with slides' words and rules (`talk/src/vouchstate.ts` is a copy of slides' decision module,
+  with the kernel's `RESOLVED_FIELDS` and `isVoucher` copied and held equal to the kernel's by
+  `scripts/test-talk-people.ts`).
+- **No agent.** `identityAgent()` stays with its one pinned caller, slides' People panel (the bento/id P1 entry
+  and `scripts/test-identity.ts`, whose walk does not cover `talk/src`). Talk neither calls it nor imports a value
+  from `identity.ts` (type-only imports), sends no identity of its own (`useIdentity` is never called), and a
+  peer that proves an identity anyway reads "couldn't check" (`failed`, why `noagent`), never ✓. Letting talk ask
+  is the maintainer's ruling, and should come with talk in the pin's walk.
+- **A ✓ on a message row** may mean only: someone verified is here now under this author id, and the message is
+  one that was not in the talk when they arrived and does not claim an earlier time. Because `by` is a claim any
+  writer can make, the message must also have been CREATED by that verified session (the actor of its birth op in
+  the sync engine, `state.births`) and be unedited (nothing says whose a text edit was). Never on history; two
+  people here claiming one author with different (or missing) verification is no ✓. The author name on a message
+  row is shown with tick marks stripped (`claimedName`), so no typed name can pose as that ✓; the file keeps the
+  name as typed.
+- **Joined / left** wrap slides' `PresenceToasts` (copied): nobody already here when the file opens, or when a
+  file that arrived shared first joins, is announced; this person's own other tabs (same claimed author id) are
+  not announced but are listed; at most three announcements in 20 s.
+- `presencetoasts.ts` and the vouch state machine are now copied in two apps; they belong in `kernel/src/ui`
+  (a serialized kernel change).

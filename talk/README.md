@@ -165,6 +165,28 @@ a password (below), light and dark themes, a phone layout, translations
   counted, never named. Each save replaces the preview, and a talk with a
   password has none, also when the password was set after a preview was
   written. It is never seen by a reader: the file removes it before it is drawn.
+- **People.** The sidebar lists everyone here now, each with the name they
+  typed (always text, with any tick-like mark removed so no name can draw its
+  own ✓), the role their member key proves in this session (owner, editor,
+  viewer; a role a copy only claims is not shown), and what vouches for who
+  they are, in the words bento/slides uses: ✓ via a voucher, ⚠ changed,
+  revoked, not verified, couldn't check, checking. A row opens to say why.
+  Alone it says "Only you", and how that changes. "Ana joined" and "Ana left"
+  are said once per real arrival and departure: never for who was already
+  here when the file opened, never for your own other tabs, a departure only
+  after it lasted 45 seconds, a throttled tab's flap not at all, and at most
+  three in 20 seconds.
+  - **No identity service is asked yet.** bento/slides' People panel is the
+    one caller of the host's identity agent the repository allows
+    (`scripts/test-identity.ts`), so talk asks none: everyone reads "not
+    verified", and someone who proves an identity key anyway reads "couldn't
+    check", never ✓. With an agent handed in, `src/vouch.ts` asks through the
+    live session exactly as slides does.
+  - **A ✓ beside an author's name on a message** would mean only that someone
+    verified is here now under that author, their own copy created the
+    message while they are here, and it has not been edited. It is never
+    drawn on history, because who wrote a message is a claim. Author names on
+    message rows are shown without tick marks, so no name can draw that ✓.
 - **Mute.** The bell in the channel header mutes the channel for this reader:
   it is dimmed and counts nothing, but a mention of you still shows. It is kept
   in this browser by `docId`, never in the file, and nobody else is told.
@@ -516,6 +538,7 @@ node ../scripts/test-talk-palette.ts        # the command list and the ⌘K swit
 node ../scripts/test-talk-saved.ts          # saved items, reminders and #m= links: the reader's rules
 node ../scripts/test-talk-import.ts         # history import: four exports, hostile archives, caps
 node ../scripts/test-talk-preview.ts        # what the file's thumbnail is made of, and when it shows messages
+node ../scripts/test-talk-people.ts         # the People panel: ✓, roles, joined/left, as data
 node ../scripts/test-talk-boot-browser.mjs  # the built shell boots and saves (needs Playwright)
 node ../scripts/test-talk-browser.mjs       # the UI, and two people live through the relay code
 node ../scripts/test-talk-scale.mjs         # 10,000 and 50,000 messages: times and budgets (about 25 s)

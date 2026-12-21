@@ -44,6 +44,8 @@ import {
 } from './viewer.ts'
 import { dayKey, dayLabel, clock, stamp, timeEl } from './when.ts'
 import { Activity } from './activity-view.ts'
+import { paintPeople, markAuthors } from './people.ts'
+import { claimedName } from './vouchstate.ts'
 
 export type LiveState = 'off' | 'connecting' | 'open' | 'closed'
 export type CopyKind = 'copy' | 'invite' | 'viewonly' | 'reading' | 'fresh'
@@ -690,21 +692,9 @@ export class View {
   }
 
   private paintPeople(): void {
-    const ul = this.$('tkPeople')
-    const self = el('li', 'tk-person')
-    self.appendChild(this.avatar(authorId(), authorName() || t('Guest')))
-    self.appendChild(el('span', 'tk-person-name', t('{name} (you)', { name: authorName() || t('Guest') })))
-    const others = this.host.peers().map((p) => {
-      const li = el('li', 'tk-person' + (p.away ? ' away' : ''))
-      const dot = el('span', 'tk-avatar', initial(p.name))
-      dot.style.background = p.color
-      li.appendChild(dot)
-      li.appendChild(el('span', 'tk-person-name', p.name))
-      const where = channelOf(this.store.doc, p.where)
-      if (where) li.appendChild(el('span', 'tk-person-where', '#' + where.name))
-      return li
-    })
-    ul.replaceChildren(self, ...others)
+    // the People panel, and the ✓ beside authors on the rows (people.ts)
+    paintPeople(this.$('tkPeople'), this.store.doc)
+    markAuthors(this.root, this.store.doc)
   }
 
   private paintTyping(): void {
@@ -984,7 +974,9 @@ export class View {
     }
     if (!cont) {
       const meta = el('div', 'tk-meta')
-      meta.appendChild(el('b', 'tk-name', m.name || t('Someone')))
+      // tick marks removed (vouchstate.ts claimedName): a ✓ beside this name
+      // is people.ts's alone, never one a typed name draws
+      meta.appendChild(el('b', 'tk-name', claimedName(m.name) || t('Someone')))
       meta.appendChild(timeEl(m.at, 'tk-time'))
       const imported = importBadge(m)
       if (imported) meta.appendChild(imported)
