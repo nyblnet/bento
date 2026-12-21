@@ -69,6 +69,12 @@ jobs:
         # nothing reaches the network, the width is the default. Controls with
         # ordinary values keep their 180px width and values.
         run: node scripts/test-dash-attrs-browser.mjs
+      - name: Data ▸ Remove duplicates and Trim whitespace, end to end
+        # One click in a spreadsheet block opens Excel's dialog on its current
+        # region with the header guessed and hostile header text kept as text;
+        # rows close up, the banner says Excel's sentence, one Undo restores
+        # them; the same on a dataset; Trim trims and undoes.
+        run: node scripts/test-dash-dedupe-browser.mjs
       - name: Every dash field wears the suite's one field look
         # Slides' rig, ported: every text field, select and textarea on 17
         # surfaces, light and dark, has the 1px --line border, --field fill,
