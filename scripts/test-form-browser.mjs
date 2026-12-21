@@ -133,6 +133,16 @@
 //      carries no feedback; the owner's summary names the most missed question;
 //      a response's score report opens as a modal and saves as a static file
 //      with no script that holds that response alone, and opens on its own.
+//  27. where the features meet (2): one form with two content languages, a
+//      recalled answer in a translated label, a calculation and ending, a
+//      signature, a file, a hidden field from the link and a graded quiz,
+//      answered in German: the label recalls through the translation (a
+//      translation that dropped the token is not shown), the blank form and
+//      the receipt print in German with no bytes and no hidden field, the
+//      ending fills score and name; Results' Individual view, its score
+//      report, the filtered CSV and Present results read it all safely; "?"
+//      stays out of a presentation; and a collector's next person starts in
+//      the opening language with nothing of the last.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -3767,6 +3777,190 @@ try {
     if (process.env.FORM_SHOTS) await sheet.screenshot({ path: join(process.env.FORM_SHOTS, 'quizfeedback-report-file.png'), fullPage: true })
     await sheet.close()
     await qo.close()
+  }
+
+  // ---- 27. where the features meet (2): every later PR against the others
+  // One form holds them all: two content languages, a recalled answer in a
+  // translated label, a calculation and an ending that shows it, a signature,
+  // a file, a hidden field filled by the link, and a graded quiz. It is
+  // answered in German through its real controls, printed, sealed, imported,
+  // and read back in Results, the Individual view, a score report and Present
+  // results; then a collector serves two people.
+  try {
+    const mc = await newContext()
+    const mo = await mc.newPage()
+    mo.setDefaultTimeout(5000)
+    watch(mo, 'meet2 owner')
+    await mo.goto(SHELL)
+    await mo.waitForFunction(() => !!window.bento?.doc?.collect?.priv, null, { timeout: 5000 })
+    const loaded = await mo.evaluate(() => window.bento.loadDoc({
+      format: 'bento/form', version: 1, docId: '00000000-0000-4000-8000-0000000f1e27', title: 'Pet club',
+      collect: { ...window.bento.doc.collect },
+      languages: ['en', 'de'],
+      quiz: { on: true },
+      vars: [{ id: 's', name: 'Score' }],
+      settings: { confirm: 'Thanks {{w-name}}' },
+      pages: [{ id: 'w1', items: [
+        { id: 'w-name', type: 'text', label: 'Your name', tr: { de: { label: 'Ihr Name' } } },
+        { id: 'w-pet', type: 'choice', label: 'Which pet, {{w-name}}?', correct: ['d'], points: 1,
+          options: [{ id: 'c', label: 'Cat', add: { s: 2 } }, { id: 'd', label: 'Dog', add: { s: 5 } }],
+          tr: { de: { label: 'Welches Tier, {{w-name}}?', options: { c: 'Katze', d: 'Hund' } } } },
+        { id: 'w-fav', type: 'text', label: 'Favourite toy of {{w-name}}', tr: { de: { label: 'Lieblingsspielzeug' } } },
+        { id: 'w-sig', type: 'signature', label: 'Sign here', tr: { de: { label: 'Hier unterschreiben' } } },
+        { id: 'w-file', type: 'file', label: 'A photo', tr: { de: { label: 'Ein Foto' } } },
+        { id: 'w-src', type: 'hidden', label: '', param: 'source' },
+      ] }],
+      endings: [{ id: 'e1', title: 'Done {{w-name}}', text: 'Score {{var:s}}', tr: { de: { title: 'Fertig {{w-name}}', text: 'Punkte {{var:s}}' } } }],
+    }))
+    ok(loaded === true, 'the owner file takes a form with every later feature at once')
+    const copyFile = join(tmp, 'meet2.bento.html')
+    writeFileSync(copyFile, await mo.evaluate(() => window.bento.serializeCopy()))
+    const deCtx = await newContext('', { locale: 'de-DE' })
+    const fp = await deCtx.newPage()
+    fp.setDefaultTimeout(5000)
+    watch(fp, 'meet2 copy')
+    await fp.goto(`${pathToFileURL(copyFile).href}#source=mail`)
+    await fp.waitForFunction(() => window.bento?.doc)
+    await fp.locator('[data-item="w-name"] input').fill('Ada')
+    const said = await fp.evaluate(() => ({
+      pet: document.querySelector('[data-item="w-pet"] legend, [data-item="w-pet"] .fm-fill-q')?.textContent ?? document.querySelector('[data-item="w-pet"]')?.textContent ?? '',
+      fav: document.querySelector('[data-item="w-fav"]')?.textContent ?? '',
+      hidden: document.querySelectorAll('[data-item="w-src"]').length,
+    }))
+    ok(said.pet.includes('Welches Tier, Ada?') && !said.pet.includes('{{'),
+      `languages x recall: a German label recalls the answer typed above it, translated first, then filled in as text (${JSON.stringify(said.pet.slice(0, 60))})`)
+    ok(said.fav.includes('Favourite toy of Ada') && !said.fav.includes('Lieblingsspielzeug'),
+      `a translation that dropped the token is not shown: the base label keeps the recalled answer (${JSON.stringify(said.fav.slice(0, 60))})`)
+    ok(said.hidden === 0, 'a hidden field draws nothing in the copy')
+    await fp.locator('[data-item="w-pet"] label', { hasText: 'Hund' }).click()
+    await fp.locator('[data-item="w-sig"] .fm-sig-name').fill('Ada L')
+    await fp.locator('[data-item="w-file"] input[type="file"]').setInputFiles({ name: 'badge.txt', mimeType: 'text/plain', buffer: Buffer.from('BADGEBYTES') })
+    await fp.evaluate(() => {
+      window.__prints = []
+      window.print = () => { const s = document.querySelector('.fm-print'); window.__prints.push({ kind: s?.dataset.printSheet, text: s?.innerText ?? '' }) }
+    })
+    await fp.locator('[data-print-blank]').click()
+    const blank = (await fp.evaluate(() => window.__prints))[0] ?? {}
+    ok(blank.kind === 'blank' && blank.text.includes('Ihr Name') && blank.text.includes('Welches Tier, ___?') && !blank.text.includes('{{') && !/source/.test(blank.text),
+      `Print blank form prints in the content language chosen, a recalled answer as a blank, no hidden field (${JSON.stringify(blank.text?.slice(0, 160))})`)
+    await fp.evaluate(() => window.dispatchEvent(new Event('afterprint')))
+    await fp.locator('[data-fill] button[type="submit"]').click()
+    await fp.waitForSelector('[data-response-code]', { state: 'attached', timeout: 6000 })
+    const done = await fp.evaluate(() => ({ title: document.querySelector('.fm-fill-done h1')?.textContent ?? '', ending: document.querySelector('[data-ending]')?.textContent ?? '' }))
+    ok(done.title === 'Fertig Ada' && done.ending === 'Punkte 5',
+      `endings x calculations x recall x languages: the German ending, its score and the recalled name, all as text (${JSON.stringify(done)})`)
+    await fp.evaluate(() => { window.__prints = [] })
+    await fp.locator('[data-print-receipt]').click()
+    const rc = (await fp.evaluate(() => window.__prints))[0] ?? {}
+    const B64 = Buffer.from('BADGEBYTES').toString('base64')
+    ok(rc.kind === 'receipt' && rc.text.includes('Welches Tier, Ada?') && rc.text.includes('Hund') && rc.text.includes('Ada L') && rc.text.includes('badge.txt')
+      && !rc.text.includes(B64) && !rc.text.includes('data:') && !rc.text.includes('typed:') && !/\bmail\b|source/.test(rc.text),
+    `the receipt: a recalled label with the answer, the signature by its name, the file by its name, never its bytes, and no hidden field (${JSON.stringify(rc.text?.slice(0, 240))})`)
+    await fp.evaluate(() => window.dispatchEvent(new Event('afterprint')))
+    const code = await fp.evaluate(() => document.querySelector('[data-response-code]')?.value ?? '')
+    const imp = await mo.evaluate((c) => window.bento.importResponses([c]), code)
+    ok(imp?.added === 1, `the sealed response comes home (${JSON.stringify(imp)})`)
+
+    // Results: the Individual view
+    await mo.locator('[data-tab="results"]').click()
+    const R = mo.locator('#fm-panel-results')
+    await R.locator('.fm-res-tab', { hasText: 'Individual' }).click()
+    const one = await mo.evaluate(() => {
+      const card = document.querySelector('.fm-res-one')
+      return {
+        text: card?.innerText ?? '',
+        score: card?.querySelector('[data-var="s"] dd')?.textContent ?? '',
+        dl: card?.querySelectorAll('[data-k^="dl:w-file"]').length ?? 0,
+        sig: card?.querySelectorAll('[data-sig]').length ?? 0,
+        report: card?.querySelectorAll('[data-k="one-report"]').length ?? 0,
+      }
+    })
+    ok(one.text.includes('German') && one.score === '5' && one.text.includes('Hidden field: source') && one.text.includes('mail') && one.text.includes('Which pet, [Q1]?'),
+      `Individual: the language, the calculation, the hidden field by its link name, a recall token as [Q1] (${JSON.stringify(one.text.slice(0, 300))})`)
+    ok(one.dl === 1 && one.sig === 1 && !one.text.includes(B64) && one.report === 1,
+      `Individual: the file as a Download button and the signature drawn, never the bytes; the table's Score report… is here too (${JSON.stringify({ ...one, text: undefined })})`)
+    await R.locator('[data-k="one-report"]').click()
+    const rep = await mo.evaluate(() => document.querySelector('[data-score-report]')?.innerText ?? '')
+    ok(rep.includes('Ada L') && rep.includes('badge.txt') && rep.includes('Which pet, Ada?') && !rep.includes(B64) && !rep.includes('typed:') && !/\bmail\b|Hidden field/.test(rep),
+      `the score report: the signature and the file by name, the recalled label with this person's answer, no hidden field (${JSON.stringify(rep.slice(0, 240))})`)
+    await mo.keyboard.press('Escape')
+
+    // the filter: the computed and Language columns stay in the CSV, signatures follow it
+    await R.locator('.fm-res-tab', { hasText: 'Summary' }).click()
+    await R.locator('.fm-res-filter select').first().selectOption('w-pet')
+    await R.locator('.fm-res-filter select').nth(1).selectOption('d')
+    const csvDog = await mo.evaluate(() => window.bento.toCSV())
+    const sigsDog = await R.locator('.fm-res-sigs li').count()
+    await R.locator('.fm-res-filter select').nth(1).selectOption('c')
+    const csvCat = await mo.evaluate(() => window.bento.toCSV())
+    const sigsCat = await R.locator('.fm-res-sigs li').count()
+    const head = csvDog.split('\r\n')[0]
+    ok(head.includes('language') && head.includes('Score') && csvDog.split('\r\n')[1]?.includes(',de,') && csvDog.split('\r\n')[1]?.endsWith(',5') && !csvDog.includes(B64)
+      && csvCat.split('\r\n').filter(Boolean).length === 1,
+    `filter x calculations x languages x files: the CSV under the filter keeps the Language and Score columns, the file by name (${JSON.stringify(csvDog.slice(0, 200))})`)
+    ok(sigsDog === 1 && sigsCat === 0, `a signature question's summary follows the filter (${sigsDog} with Dog, ${sigsCat} with Cat)`)
+    await R.locator('.fm-res-filter select').first().selectOption('')
+
+    // Present results: headings read as on screen; "?" stays out of the presentation
+    await R.locator('[data-k="present"]').click()
+    await mo.waitForSelector('[data-present]', { timeout: 5000 })
+    const heads = []
+    for (let i = 0; i < 8; i++) {
+      const hh = await mo.evaluate(() => document.querySelector('[data-present] .fm-pr-h')?.textContent ?? '')
+      if (hh) heads.push(hh)
+      await mo.keyboard.press('ArrowRight')
+    }
+    await mo.keyboard.press('Shift+Slash')
+    const sheetInPresent = await mo.locator('[data-shortcuts]').count()
+    ok(heads.length >= 3 && heads.every((x) => !x.includes('{{')) && heads.includes('Which pet, [Q1]?') && heads.includes('Hidden field: source'),
+      `present x recall x hidden fields: slide headings read [Q1] and the link name, never a token (${JSON.stringify(heads)})`)
+    ok(sheetInPresent === 0, '"?" while presenting does not open the shortcuts sheet behind the presentation')
+    await mo.keyboard.press('Escape')
+    await mo.waitForFunction(() => !document.querySelector('[data-present]'), null, { timeout: 3000 }).catch(() => {})
+    await mo.locator('[data-tab="results"]').focus()
+    await mo.keyboard.press('Shift+Slash')
+    const groups = await mo.evaluate(() => [...document.querySelectorAll('.bkd-card [data-shortcuts] h3')].map((x) => x.textContent))
+    const rows = await mo.evaluate(() => document.querySelector('.bkd-card [data-shortcuts]')?.textContent ?? '')
+    ok(groups.includes('Results') && groups.includes('Presenting results') && rows.includes('Individual'),
+      `the shortcuts sheet on Results lists Individual's paging and the presentation's keys (${JSON.stringify(groups)})`)
+    await mo.keyboard.press('Escape')
+
+    // a collector: one person's language, answers and confirmation never reach the next
+    const colFile = join(tmp, 'meet2-collector.bento.html')
+    writeFileSync(colFile, await mo.evaluate(() => window.bento.serializeCollector()))
+    const cp = await deCtx.newPage()
+    cp.setDefaultTimeout(5000)
+    watch(cp, 'meet2 collector')
+    await cp.goto(`${pathToFileURL(colFile).href}#source=kiosk`)
+    await cp.waitForFunction(() => window.bento?.doc)
+    const first = await cp.locator('.fm-lang').inputValue()
+    await cp.locator('.fm-lang').selectOption('en')
+    await cp.locator('[data-item="w-name"] input').fill('Bo')
+    await cp.locator('[data-item="w-pet"] label', { hasText: 'Cat' }).click()
+    await cp.locator('[data-fill] button[type="submit"]').click()
+    await cp.waitForSelector('[data-next-person]', { timeout: 6000 })
+    await cp.waitForFunction(() => !document.querySelector('[data-next-person]')?.disabled, null, { timeout: 6000 }).catch(() => {})
+    const conf = await cp.evaluate(() => document.querySelector('.fm-fill-done')?.innerText ?? '')
+    // the ending's number stays, as a practice quiz's score does on a collector;
+    // a recalled answer does not (DECISIONS.md, recall)
+    ok(conf.startsWith('Done ___') && !conf.includes('Bo') && !conf.includes('{{'),
+      `collector x recall: the confirmation recalls nobody's answer, for whoever comes next (${JSON.stringify(conf.slice(0, 120))})`)
+    await cp.locator('[data-next-person]').click()
+    await cp.waitForFunction(() => !!document.querySelector('[data-item="w-name"] input'), null, { timeout: 4000 }).catch(() => {})
+    const next = await cp.evaluate(() => ({
+      lang: document.querySelector('.fm-lang')?.value ?? '',
+      name: document.querySelector('[data-item="w-name"] input')?.value ?? null,
+      pet: document.querySelector('[data-item="w-pet"]')?.textContent ?? '',
+      sealed: window.bento.doc.sealed?.length ?? 0,
+      focus: document.activeElement?.tagName ?? '',
+    }))
+    ok(first === 'de' && next.lang === 'de' && next.name === '' && next.pet.includes('Welches Tier, ___?') && next.sealed === 1,
+      `collector x languages: Next person starts in the language it opened in, blank, with nothing recalled (${JSON.stringify(next)})`)
+    await cp.close()
+    await fp.close()
+    await mo.close()
+  } catch (e) {
+    ok(false, `where the features meet (2) ran to the end (${e.message.split('\n')[0]})`)
   }
 
   // ---- and through all of it
