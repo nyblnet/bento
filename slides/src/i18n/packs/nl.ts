@@ -17,6 +17,13 @@ import type { Catalog } from '../../i18n'
 export const label = 'Nederlands'
 
 export const strings: Catalog = {
+  "Slide sorter": "Diasorteerder",
+  "Add section": "Sectie toevoegen",
+  "New section": "Nieuwe sectie",
+  "Untitled section": "Naamloze sectie",
+  "Move section up": "Sectie omhoog",
+  "Move section down": "Sectie omlaag",
+  "Remove section": "Sectie verwijderen",
   "View": "Weergave",
   "Current slide": "Huidige dia",
   "Slide thumbnails": "Diaminiaturen",

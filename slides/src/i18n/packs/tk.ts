@@ -45,6 +45,13 @@ import type { Catalog } from '../../i18n'
 export const label = 'Türkmen'
 
 export const strings: Catalog = {
+  "Slide sorter": "Slaýd tertipleýji",
+  "Add section": "Bölüm goş",
+  "New section": "Täze bölüm",
+  "Untitled section": "Atsyz bölüm",
+  "Move section up": "Bölümi ýokary süýşür",
+  "Move section down": "Bölümi aşak süýşür",
+  "Remove section": "Bölümi aýyr",
   "View": "Görnüş",
   "Current slide": "Häzirki slaýd",
   "Slide thumbnails": "Slaýdlaryň kiçi suratlary",

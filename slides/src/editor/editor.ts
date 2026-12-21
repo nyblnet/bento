@@ -62,10 +62,10 @@ import { stripCollabSecrets } from '../envelope'
 import { compactJson } from '../compact'
 import { parseDocInputReport } from '../compactload'
 import { gateRestored, guardOpenedDoc } from '../restoregate'
-import { lsGet, lsJson, lsSet } from '../../../kernel/src/storage.ts'
+import { lsGet, lsJson, lsSet, lsSetJson } from '../../../kernel/src/storage.ts'
 import { hostRelay } from '../../../kernel/src/net.ts'
 import { shrinkImageFile, shrinkEnabled, setShrinkEnabled, shrinkNote, fmtBytes, type ShrinkResult } from './shrink'
-import { deletePlan, expand, moveBlock, parents as selParents, range as selRange, toggle as selToggle } from './slidesel'
+import { deletePlan, expand, parents as selParents, range as selRange, toggle as selToggle } from './slidesel'
 import { dryRun, applyCompress, type DryRun } from './compressdeck'
 import { createDialog } from '../../../kernel/src/ui/dialog.ts'
 import '../../../kernel/src/ui/dialog.css'
@@ -75,6 +75,9 @@ import { align, distribute, flip } from './inspector/arrange'
 import type { NodeKind } from './beziereditor'
 import { withDescendants, flagged, frameChildren, isFrame, moveInFrame, colsOf } from '../layout'
 import { decoratePeer, vouchAgent as vouchPeopleAgent, vouchOpen } from './vouch'
+import { SlideSorter, type SorterHost } from './sorter'
+import { decorateSidebarSections, foldSidebar, promptNewSection, renameSection, revealCurrent, sectionMenuItems, type SectionHost } from './sectionsui'
+import { labelsAfterDelete, planMove, planMoveSection, sectionsOf, type LabelChange } from '../sections'
 
 const i18nT = t
 
@@ -197,6 +200,9 @@ export class Editor {
    *  is the anchor and the canvas slide; this set is what a drag moves and
    *  Delete removes. Empty = just the current slide, as before. */
   private thumbSel: number[] = []
+  /** the slide sorter (sorter.ts), made on first use */
+  private sorter: SlideSorter | null = null
+  private centre!: HTMLElement
   private sidebar!: HTMLElement
   /** the side column's two views: slide thumbnails, and the current slide's layers */
   private thumbs!: HTMLElement
@@ -233,7 +239,7 @@ export class Editor {
     // a slide-list change makes the sidebar selection's indices stale: drop it
     // (a drag re-selects the moved block by id right after its commit)
     store.on('slides', () => { this.thumbSel = []; this.rebuildSidebar() })
-    store.on('current', () => this.highlightSidebar())
+    store.on('current', () => { revealCurrent(this.sectionHost()); this.highlightSidebar() })
     store.on('doc', () => this.scheduleThumbs())
     store.on('dirty', () => {
       this.dirtyDot.classList.toggle('on', store.dirty)
@@ -728,6 +734,7 @@ export class Editor {
     this.props = div('ed-props')
     // the canvas over its speaker notes, as in every slide editor
     const centre = div('ed-centre')
+    this.centre = centre
     centre.appendChild(canvasWrap)
     mountNotesPane(this.store, centre, corner, this.buildScope.signal)
     main.append(this.sidebar, this.makeResizer('left'), centre, this.makeResizer('right'), this.props)
@@ -2264,8 +2271,11 @@ export class Editor {
     show(saved === 'layers' || saved === 'tokens' ? saved : 'slides')
     slidingPill(bar)
     // the inspector's band (panels.ts mountTabs): sticky, edge to edge
-    const band = div('ed-tabs-band ed-side-band')
-    band.appendChild(bar)
+    const band = div('ed-tabs-band ed-side-band ed-side-band-sorter')
+    const sorterB = this.cmdButton('toggle-sorter', ICONS.sorter, '', t('Slide sorter'))
+    sorterB.classList.add('ed-side-sorter')
+    sorterB.setAttribute('aria-pressed', 'false')
+    band.append(bar, sorterB)
     return band
   }
 
@@ -2288,6 +2298,7 @@ export class Editor {
     add.classList.add('ed-add-slide')
     add.title = t('New slide at the end, from a layout')
     this.thumbs.appendChild(add)
+    decorateSidebarSections(this.thumbs, this.sectionHost())
     this.sidebar.scrollTop = scroll
     this.highlightSidebar()
   }
@@ -2366,7 +2377,12 @@ export class Editor {
   private insertSlideFromLayout(layout: Slide, at: number) {
     const slide = instantiateLayout(layout)
     this.store.commit(() => {
-      this.store.doc.slides.splice(at, 0, slide)
+      const slides = this.store.doc.slides
+      // the gap under a section's header inserts INTO that section: the new
+      // slide starts it, and the name moves up to it
+      const head = slides[at]
+      if (head && !head.stateOf && head.section && sectionsOf(slides).some((sec) => sec.start === at)) { slide.section = head.section; delete head.section }
+      slides.splice(at, 0, slide)
     }, 'slides')
     this.store.goTo(at)
   }
@@ -2401,6 +2417,7 @@ export class Editor {
   private setThumbSel(sel: number[]) {
     this.thumbSel = selParents(this.store.doc.slides, sel)
     this.highlightSidebar()
+    this.sorter?.paint(false)
   }
 
   /** What a sidebar action acts on: the selection when the thumb is in it,
@@ -2445,24 +2462,26 @@ export class Editor {
    * list, so the line follows the pointer across thumbnails and gaps alike.
    */
   private wireThumbDrop() {
-    const at = (ev: DragEvent): number | null => {
+    // the upper half of a thumbnail = before its unit, joining its section;
+    // the lower half = after it, staying in its section (sections.ts planMove)
+    const at = (ev: DragEvent): { to: number; join: 'next' | 'prev' } | null => {
       if (!this.dragFrom || !ev.dataTransfer?.types.includes('text/bento-slide')) return null // only a slide drag
       const slides = this.store.doc.slides
       for (const item of this.thumbs.querySelectorAll<HTMLElement>('.ed-thumb')) {
         const r = item.getBoundingClientRect()
-        if (ev.clientY > r.bottom) continue
+        if (ev.clientY > r.bottom) continue // a collapsed section's thumbs are all zero
         const i = Number(item.dataset.index)
         const unit = expand(slides, [i])
-        return ev.clientY < r.top + r.height / 2 ? unit[0] : unit[unit.length - 1] + 1
+        return ev.clientY < r.top + r.height / 2 ? { to: unit[0], join: 'next' } : { to: unit[unit.length - 1] + 1, join: 'prev' }
       }
-      return slides.length
+      return { to: slides.length, join: 'prev' }
     }
     this.thumbs.addEventListener('dragover', (ev) => {
       const to = at(ev)
       if (to === null) return
       ev.preventDefault()
       ev.dataTransfer!.dropEffect = 'move'
-      this.showDropLine(moveBlock(this.store.doc.slides, this.dragFrom!, to) === this.store.doc.slides ? null : to)
+      this.showDropLine(planMove(this.store.doc.slides, this.dragFrom!, to.to, to.join) ? to.to : null, to.join)
     })
     this.thumbs.addEventListener('dragleave', (ev) => {
       if (!this.thumbs.contains(ev.relatedTarget as Node | null)) this.showDropLine(null)
@@ -2472,33 +2491,65 @@ export class Editor {
       this.showDropLine(null)
       if (to === null) return
       ev.preventDefault()
-      this.dropSlides(ev.dataTransfer!.getData('text/bento-slide'), to)
+      this.dropSlides(ev.dataTransfer!.getData('text/bento-slide'), to.to, to.join)
     })
   }
 
-  private showDropLine(at: number | null) {
-    this.thumbs.querySelectorAll('.ed-insertgap.drop').forEach((g) => { if (g.getAttribute('data-at') !== String(at)) g.classList.remove('drop') })
-    if (at !== null) this.thumbs.querySelector(`.ed-insertgap[data-at="${at}"]`)?.classList.add('drop')
+  private showDropLine(at: number | null, join: 'next' | 'prev' = 'next') {
+    // at a section's start the gap sits UNDER its header, which reads as
+    // "into this section"; staying in the section above is drawn on the
+    // header's top edge instead
+    const head = at !== null && join === 'prev' ? this.thumbs.querySelector<HTMLElement>(`.ed-sec-head[data-start="${at}"]`) : null
+    this.thumbs.querySelectorAll('.ed-sec-head.drop-above').forEach((h) => { if (h !== head) h.classList.remove('drop-above') })
+    head?.classList.add('drop-above')
+    this.thumbs.querySelectorAll('.ed-insertgap.drop').forEach((g) => { if (head || g.getAttribute('data-at') !== String(at)) g.classList.remove('drop') })
+    if (at !== null && !head) this.thumbs.querySelector(`.ed-insertgap[data-at="${at}"]`)?.classList.add('drop')
     this.thumbs.classList.toggle('ed-thumbs-dragging', at !== null)
   }
 
   /** Move the dragged units (a JSON list of parent indices, or one index
    *  from an older payload) as a block to sit where `index` is; one commit. */
-  private dropSlides(payload: string, index: number) {
+  private dropSlides(payload: string, index: number, join: 'next' | 'prev' = 'next') {
     let from: number[]
     try { const v = JSON.parse(payload); from = Array.isArray(v) ? v.map(Number) : [Number(v)] } catch { from = [parseInt(payload)] }
     from = from.filter((n) => Number.isInteger(n) && n >= 0)
     if (!from.length) return
+    this.moveSlides(from, index, join)
+  }
+
+  /** Move units (parent indices) as a block to sit where `index` is, with
+   *  the section labels that keeps (sections.ts planMove); one commit. */
+  private moveSlides(from: number[], index: number, join: 'next' | 'prev' = 'next', asSections = false) {
     const before = this.store.doc.slides
-    const after = moveBlock(before, from, index)
-    if (after === before) return
+    const plan = planMove(before, from, index, join, { asSections })
+    if (!plan) return
+    const after = plan.order
     const currentId = before[this.store.currentIndex]?.id
     const movedIds = expand(before, from).map((i) => before[i].id)
-    this.store.commit(() => { this.store.doc.slides = after }, 'slides')
+    this.store.commit(() => {
+      this.store.doc.slides = after
+      this.applyLabels(plan.labels)
+    }, 'slides')
     // the selection follows the slides, by id; the canvas stays on its slide
     const at = after.findIndex((s) => s.id === currentId)
     if (at >= 0 && at !== this.store.currentIndex) this.store.goTo(at)
-    this.setThumbSel(after.map((s, i) => (movedIds.includes(s.id) ? i : -1)).filter((i) => i >= 0))
+    this.reselect(movedIds)
+  }
+
+  /** Set or clear section labels by slide id (inside a commit). */
+  private applyLabels(labels: LabelChange[]) {
+    for (const [id, name] of labels) {
+      const s = this.store.doc.slides.find((x) => x.id === id)
+      if (!s) continue
+      if (name) s.section = name
+      else delete s.section
+    }
+  }
+
+  /** Select these slides by id after a commit (which cleared the selection). */
+  private reselect(ids: string[]) {
+    const want = new Set(ids)
+    this.setThumbSel(this.store.doc.slides.map((s, i) => (want.has(s.id) ? i : -1)).filter((i) => i >= 0))
   }
 
   private highlightSidebar() {
@@ -2557,6 +2608,7 @@ export class Editor {
     // get PowerPoint-Morph behaviour for free.
     const clone = JSON.parse(JSON.stringify(this.store.doc.slides[i]))
     clone.id = uid('slide')
+    delete clone.section // a copy sits in its original's section; it never starts one
     adoptComponents(clone.elements, this.store.doc) // one main per component: the duplicate's main becomes a copy
     this.store.commit(() => {
       this.store.doc.slides.splice(i + 1, 0, clone)
@@ -2604,8 +2656,10 @@ export class Editor {
     ].filter(Boolean).join('; ')
     if (!window.confirm(parts ? t('Delete {n} slides? {parts}.', { n: String(n), parts }) : t('Delete {n} slides?', { n: String(n) }))) return
     const doomed = plan.doomed
+    const labels = labelsAfterDelete(this.store.doc.slides, doomed)
     this.store.commit(() => {
       this.store.doc.slides = this.store.doc.slides.filter((s) => !doomed.has(s.id))
+      this.applyLabels(labels) // a section whose first slide went keeps its name
       for (const s of this.store.doc.slides) for (const el of s.elements) if (el.link && doomed.has(el.link)) delete el.link
     }, 'slides')
     this.setThumbSel([])
@@ -2637,14 +2691,208 @@ export class Editor {
       ].filter(Boolean).join('; ')
       if (!window.confirm(t('Delete this slide? {parts}.', { parts }))) return
     }
+    const labels = labelsAfterDelete(this.store.doc.slides, doomedIds)
     this.store.commit(() => {
       this.store.doc.slides = this.store.doc.slides.filter((s) => !doomedIds.has(s.id))
+      this.applyLabels(labels) // a section whose first slide went keeps its name
       for (const s of this.store.doc.slides) {
         for (const el of s.elements) {
           if (el.link && doomedIds.has(el.link)) delete el.link
         }
       }
     }, 'slides')
+  }
+
+  // --- many slides at once, and sections (the sorter, the sidebar headers) ----
+
+  /** Duplicate several units, each copy (with its states) right after its
+   *  original; one commit, and the copies become the selection. */
+  private duplicateSlides(indices: number[]) {
+    const slides = this.store.doc.slides
+    const ps = selParents(slides, indices)
+    if (!ps.length || this.store.readOnly) return
+    if (ps.length === 1 && expand(slides, ps).length === 1) {
+      this.duplicateSlide(ps[0])
+      this.reselect([this.store.slide.id])
+      return
+    }
+    const copies: string[] = []
+    this.store.commit(() => {
+      const list = this.store.doc.slides
+      // last unit first, so the earlier indices stay true
+      for (const p of [...ps].reverse()) {
+        const unit = expand(list, [p])
+        const ids = new Map<string, string>()
+        const clones = unit.map((i) => {
+          const c = JSON.parse(JSON.stringify(list[i])) as Slide
+          ids.set(c.id, uid('slide'))
+          return c
+        })
+        for (const c of clones) {
+          c.id = ids.get(c.id)!
+          if (c.stateOf) c.stateOf = ids.get(c.stateOf) ?? c.stateOf
+          delete c.section
+          adoptComponents(c.elements, this.store.doc)
+        }
+        list.splice(unit[unit.length - 1] + 1, 0, ...clones)
+        copies.unshift(clones[0].id)
+      }
+    }, 'slides')
+    this.reselect(copies)
+  }
+
+  /** Hide several slides from the show — or show them all again when every
+   *  one is already hidden; one commit. States are never hidden this way. */
+  private hideSlides(indices: number[]) {
+    const slides = this.store.doc.slides
+    const ps = selParents(slides, indices).filter((i) => !slides[i].stateOf)
+    if (!ps.length || this.store.readOnly) return
+    const ids = ps.map((i) => slides[i].id)
+    const show = ps.every((i) => slides[i].hidden)
+    const keep = this.thumbSel.length ? ids : []
+    this.store.commit(() => {
+      for (const s of this.store.doc.slides) {
+        if (!ids.includes(s.id)) continue
+        if (show) delete s.hidden
+        else s.hidden = true
+      }
+    }, 'slides')
+    if (keep.length) this.reselect(keep)
+  }
+
+  /** Start a section named `name` at the unit of `at`; one commit. */
+  private addSection(at: number, name: string) {
+    const slides = this.store.doc.slides
+    const p = selParents(slides, [at])[0]
+    if (p === undefined || this.store.readOnly) return
+    const id = slides[p].id
+    this.store.commit(() => {
+      const s = this.store.doc.slides.find((x) => x.id === id)
+      if (s) s.section = name.trim() || t('New section')
+    }, 'slides')
+  }
+
+  /** Rename a section; the untitled one becomes a real section at its first slide. */
+  private renameSection(key: string, name: string) {
+    const slides = this.store.doc.slides
+    const sec = sectionsOf(slides).find((x) => x.key === key)
+    const first = sec?.parents[0]
+    if (first === undefined || !name.trim()) return
+    const id = slides[first].id
+    this.store.commit(() => {
+      const s = this.store.doc.slides.find((x) => x.id === id)
+      if (s) s.section = name.trim()
+    }, 'slides')
+  }
+
+  /** Remove a section's name (its slides stay, and join the section before). */
+  private removeSection(key: string) {
+    if (!key) return
+    this.store.commit(() => {
+      const s = this.store.doc.slides.find((x) => x.id === key)
+      if (s) delete s.section
+    }, 'slides')
+  }
+
+  /** Swap a section with its neighbour; one commit; its slides stay selected. */
+  private moveSection(key: string, dir: -1 | 1) {
+    const before = this.store.doc.slides
+    const order = planMoveSection(before, key, dir)
+    if (!order) return
+    const sec = sectionsOf(before).find((x) => x.key === key)!
+    const ids = expand(before, sec.parents).map((i) => before[i].id)
+    this.store.commit(() => { this.store.doc.slides = order }, 'slides')
+    this.reselect(ids)
+  }
+
+  /** Name a new section at the unit of `at`: a header with a field, in the
+   *  sorter when it is open, else in the slide list. One commit on Enter. */
+  private promptAddSection(at: number) {
+    if (this.store.readOnly) return
+    if (this.sorter?.open) return this.sorter.promptAddSection(at)
+    if (this.sidebar.classList.contains('ed-collapsed')) this.togglePanel('left')
+    this.showSideView('slides')
+    const p = selParents(this.store.doc.slides, [at])[0] ?? 0
+    // the slide already starts a section: name that one instead
+    const own = this.store.doc.slides[p]?.section ? sectionsOf(this.store.doc.slides).find((x) => x.start === p && x.key) : undefined
+    const ownHead = own && this.thumbs.querySelector<HTMLElement>(`.ed-sec-head[data-key="${CSS.escape(own.key)}"]`)
+    if (own && ownHead) return renameSection(ownHead, own, this.sectionHost())
+    // in front of the header already there, if the slide starts a section
+    const gap = this.thumbs.querySelector(`.ed-insertgap[data-at="${p}"]`)
+    const prev = gap?.previousElementSibling
+    promptNewSection(this.thumbs, prev?.classList.contains('ed-sec-head') ? prev : gap, 'ed-side-sec', (name) => this.addSection(p, name))
+  }
+
+  /** Collapsed sections, per viewer and per deck — never in the document. */
+  private static FOLD_KEY = 'bento-sections-collapsed'
+  private folded(): string[] {
+    const all = lsJson<Record<string, string[]>>(Editor.FOLD_KEY, {})
+    const v = all?.[this.store.doc.docId]
+    return Array.isArray(v) ? v : []
+  }
+
+  private setFolded(key: string, on: boolean) {
+    const all = { ...lsJson<Record<string, string[]>>(Editor.FOLD_KEY, {}) }
+    const id = this.store.doc.docId
+    const set = new Set(this.folded())
+    if (on) set.add(key); else set.delete(key)
+    delete all[id]
+    if (set.size) all[id] = [...set]
+    // the newest 50 decks; the oldest drop off
+    const keys = Object.keys(all)
+    for (const k of keys.slice(0, Math.max(0, keys.length - 50))) delete all[k]
+    lsSetJson(Editor.FOLD_KEY, all)
+  }
+
+  /** this session's fold state, which also holds when storage is unavailable */
+  private foldLocal = new Map<string, boolean>()
+
+  private sectionHost(): SectionHost {
+    return {
+      store: this.store,
+      readOnly: () => this.store.readOnly,
+      select: (ps) => {
+        // the section's slides, with the current slide moved into it
+        if (ps.length && !ps.includes(selParents(this.store.doc.slides, [this.store.currentIndex])[0])) this.store.goTo(ps[0])
+        this.setThumbSel(ps)
+      },
+      rename: (key, name) => this.renameSection(key, name),
+      remove: (key) => this.removeSection(key),
+      moveSection: (key, dir) => this.moveSection(key, dir),
+      isCollapsed: (key) => this.foldLocal.get(key) ?? this.folded().includes(key),
+      setCollapsed: (key, v) => { this.foldLocal.set(key, v); this.setFolded(key, v) },
+      refold: () => { foldSidebar(this.thumbs, this.sectionHost()); this.sorter?.refresh() },
+    }
+  }
+
+  private sorterHost(): SorterHost {
+    return {
+      ...this.sectionHost(),
+      getSel: () => this.thumbSel,
+      setSel: (ps) => this.setThumbSel(ps),
+      goTo: (i) => this.store.goTo(i),
+      moveSlides: (from, to, join, asSections) => this.moveSlides(from, to, join, asSections),
+      removeSlides: (idx) => { if (!this.store.readOnly) this.deleteSlides(idx) },
+      duplicateSlides: (idx) => this.duplicateSlides(idx),
+      hideSlides: (idx) => this.hideSlides(idx),
+      addSection: (at, name) => this.addSection(at, name),
+      slideNumber: (i) => {
+        const s = this.store.doc.slides[i]
+        return s.hidden && !paginates(s, this.store.doc) ? '—' : String(this.linearNumber(i))
+      },
+      closed: () => {
+        this.sidebar.querySelector('.ed-side-sorter')?.setAttribute('aria-pressed', 'false')
+        this.highlightSidebar()
+        ;(this.centre.querySelector<HTMLElement>('.ed-scroll') ?? this.centre).focus?.({ preventScroll: true })
+      },
+    }
+  }
+
+  /** G: the slide sorter over the canvas, or back to the canvas. */
+  toggleSorter() {
+    this.sorter ??= new SlideSorter(this.sorterHost(), this.centre)
+    this.sorter.toggle()
+    this.sidebar.querySelector('.ed-side-sorter')?.setAttribute('aria-pressed', String(this.sorter.open))
   }
 
   /**
@@ -3906,6 +4154,9 @@ export class Editor {
       } },
       { id: 'toggle-left', label: 'Show or hide the slide list', keys: '[', scope: 'always', when: canvasFree, match: (ev) => ev.key === '[', run: () => this.togglePanel('left') },
       { id: 'toggle-right', label: 'Show or hide the Format panel', keys: ']', scope: 'always', when: canvasFree, match: (ev) => ev.key === ']', run: () => this.togglePanel('right') },
+      // G: the slide sorter; inside it the sorter's own keys take G back (sorter.ts)
+      { id: 'toggle-sorter', label: 'Slide sorter', keys: 'G', scope: 'always', when: canvasFree, match: (ev, mod) => !mod && !ev.altKey && !ev.shiftKey && key(ev) === 'g', run: () => this.toggleSorter() },
+      { id: 'add-section', label: 'Add section', scope: 'always', when: writable, run: () => this.promptAddSection(this.thumbSel[0] ?? this.store.currentIndex) },
       { id: 'next-slide', label: 'Next slide', keys: 'PageDown', scope: 'canvas', when: canvasFree, match: (ev) => ev.key === 'PageDown', run: () => this.store.goToLinear(1) },
       { id: 'prev-slide', label: 'Previous slide', keys: 'PageUp', scope: 'canvas', when: canvasFree, match: (ev) => ev.key === 'PageUp', run: () => this.store.goToLinear(-1) },
       // palette only: what the topbar inserts, and its other one-click actions
@@ -4269,6 +4520,16 @@ export class Editor {
     if (target.closest('input, textarea, a, [contenteditable="true"]')) return false
     if (this.store.readOnly || this.presenting) return false
 
+    // the slide sorter's tiles and headers
+    const sorterItems = this.sorter?.menuAt(target)
+    if (sorterItems) { openCtxMenu(x, y, sorterItems); return true }
+    // a section header in the slide list
+    const head = target.closest<HTMLElement>('.ed-sidebar .ed-sec-head')
+    if (head) {
+      const sec = sectionsOf(this.store.doc.slides).find((s) => s.key === head.dataset.key)
+      if (sec) openCtxMenu(x, y, sectionMenuItems(sec, this.sectionHost(), head))
+      return true
+    }
     const thumb = target.closest<HTMLElement>('.ed-sidebar .ed-thumb')
     if (thumb) {
       openCtxMenu(x, y, this.slideMenuItems(Number(thumb.dataset.index), thumb))
@@ -4544,9 +4805,11 @@ export class Editor {
   }
 
   private slideMenuItems(i: number, thumb: HTMLElement): CtxItem[] {
+    const isState = !!this.store.doc.slides[i]?.stateOf
     return [
       { label: t('New slide'), run: () => this.openLayoutPicker(thumb, { kind: 'insert', at: i + 1 }) },
       { label: t('Duplicate slide'), run: () => this.duplicateSlide(i) },
+      ...(isState ? [] : [{ label: t('Add section'), run: () => this.promptAddSection(i) }]),
       'sep',
       { label: t('Delete slide'), danger: true, run: () => this.deleteSlide(i) },
     ]

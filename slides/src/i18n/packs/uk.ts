@@ -29,6 +29,13 @@ import type { Catalog } from '../../i18n'
 export const label = 'Українська'
 
 export const strings: Catalog = {
+  "Slide sorter": "Сортувальник слайдів",
+  "Add section": "Додати розділ",
+  "New section": "Новий розділ",
+  "Untitled section": "Розділ без назви",
+  "Move section up": "Перемістити розділ вгору",
+  "Move section down": "Перемістити розділ униз",
+  "Remove section": "Вилучити розділ",
   "View": "Вигляд",
   "Current slide": "Поточний слайд",
   "Slide thumbnails": "Мініатюри слайдів",

@@ -4,6 +4,13 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "Slide sorter": "Foliensortierung",
+  "Add section": "Abschnitt hinzufügen",
+  "New section": "Neuer Abschnitt",
+  "Untitled section": "Unbenannter Abschnitt",
+  "Move section up": "Abschnitt nach oben",
+  "Move section down": "Abschnitt nach unten",
+  "Remove section": "Abschnitt entfernen",
   "View": "Ansicht",
   "Current slide": "Aktuelle Folie",
   "Slide thumbnails": "Folienminiaturen",

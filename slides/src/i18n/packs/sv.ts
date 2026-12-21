@@ -18,6 +18,13 @@ import type { Catalog } from '../../i18n'
 export const label = 'Svenska'
 
 export const strings: Catalog = {
+  "Slide sorter": "Bildsortering",
+  "Add section": "Lägg till avsnitt",
+  "New section": "Nytt avsnitt",
+  "Untitled section": "Namnlöst avsnitt",
+  "Move section up": "Flytta upp avsnitt",
+  "Move section down": "Flytta ned avsnitt",
+  "Remove section": "Ta bort avsnitt",
   "View": "Visa",
   "Current slide": "Aktuell bild",
   "Slide thumbnails": "Bildminiatyrer",

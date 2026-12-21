@@ -4,6 +4,13 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Slide sorter": "投影片瀏覽",
+  "Add section": "新增章節",
+  "New section": "新章節",
+  "Untitled section": "未命名的章節",
+  "Move section up": "章節上移",
+  "Move section down": "章節下移",
+  "Remove section": "移除章節",
   "View": "檢視",
   "Current slide": "目前投影片",
   "Slide thumbnails": "投影片縮圖",

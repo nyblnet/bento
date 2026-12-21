@@ -22,6 +22,13 @@ import type { Catalog } from '../../i18n'
 export const label = 'עברית'
 
 export const strings: Catalog = {
+  "Slide sorter": "מיון שקופיות",
+  "Add section": "הוספת מקטע",
+  "New section": "מקטע חדש",
+  "Untitled section": "מקטע ללא כותרת",
+  "Move section up": "העברת המקטע למעלה",
+  "Move section down": "העברת המקטע למטה",
+  "Remove section": "הסרת המקטע",
   "View": "תצוגה",
   "Current slide": "השקופית הנוכחית",
   "Slide thumbnails": "תמונות ממוזערות של שקופיות",

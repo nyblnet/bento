@@ -18677,3 +18677,21 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/slides: a section is `Slide.section` on the slide that starts it
+
+- **Format.** A named section is the optional string `Slide.section` on the PARENT slide that starts it. It runs
+  over the parents that follow, up to the next parent that carries one; parents before the first one form an
+  untitled section that exists only in the editor. A label on a state (`stateOf`) is ignored, and a state always
+  belongs to its parent's section. There is no `doc.sections`: a doc-level key would need a docclass entry, and
+  older builds do not re-emit unknown doc keys, while a slide key rides moves, undo and live sync as an ordinary
+  slide key with no kernel, server or docclass change. Older builds keep the name (unknown fields are preserved)
+  and show no headers.
+- **Meaning.** Editor organisation only: sections never change the show, `paginates`, `inLinearFlow`, page
+  numbers, PDF or export. Duplicating or pasting a slide never copies the label (the copy joins the section it
+  lands in), and deleting a section's first slide moves the name to the next slide that stays.
+- **Moves.** A move decides which section each moved slide JOINS and recomputes the labels from the new order
+  (`slides/src/sections.ts planMove`): a drop just under a header joins that section, a section emptied by a move
+  is gone, and whole sections moved together land on a section boundary instead of splitting another.
+- **Per viewer.** Which sections are collapsed lives in the viewer's localStorage (`bento-sections-collapsed`, by
+  docId), never in the document. The slide sorter's tiles are parent slides only.

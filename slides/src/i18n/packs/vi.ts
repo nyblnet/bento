@@ -19,6 +19,13 @@ import type { Catalog } from '../../i18n'
 export const label = 'Tiếng Việt'
 
 export const strings: Catalog = {
+  "Slide sorter": "Sắp xếp trang chiếu",
+  "Add section": "Thêm phần",
+  "New section": "Phần mới",
+  "Untitled section": "Phần không có tiêu đề",
+  "Move section up": "Di chuyển phần lên",
+  "Move section down": "Di chuyển phần xuống",
+  "Remove section": "Loại bỏ phần",
   "View": "Hiển thị",
   "Current slide": "Trang chiếu hiện tại",
   "Slide thumbnails": "Hình thu nhỏ trang chiếu",

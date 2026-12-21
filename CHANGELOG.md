@@ -11,6 +11,21 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Slide sorter and sections.** Press G, or the grid button beside the
+  Slides tab, to see the whole deck as a grid of slides. Select several with
+  Shift- or ⌘/Ctrl-click, or Shift and the arrow keys, then drag them anywhere,
+  or duplicate (⌘D), hide (H) or delete them together. Each change is one undo
+  step, and a slide's interactive states always travel with it. Zoom the grid
+  with its slider or ⌘+ and ⌘−; Enter or a double-click opens a slide, Esc or
+  G goes back. **Add section** names a group of slides: its header shows in
+  the sorter and in the slide list, where it collapses to keep a long deck
+  tidy. Click a section's name to select its slides; rename it with a
+  double-click, and move or remove it from its ⋯ menu (removing a section
+  never deletes slides). Drag a section by its header in the sorter to move it
+  whole. Sections only organise the editor: the show, slide numbers and PDF
+  export are unchanged, and older versions of Bento open these files and keep
+  the section names.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing

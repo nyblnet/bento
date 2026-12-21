@@ -20,6 +20,13 @@ import type { Catalog } from '../../i18n'
 export const label = 'Polski'
 
 export const strings: Catalog = {
+  "Slide sorter": "Sortowanie slajdów",
+  "Add section": "Dodaj sekcję",
+  "New section": "Nowa sekcja",
+  "Untitled section": "Sekcja bez tytułu",
+  "Move section up": "Przenieś sekcję w górę",
+  "Move section down": "Przenieś sekcję w dół",
+  "Remove section": "Usuń sekcję",
   "View": "Widok",
   "Current slide": "Bieżący slajd",
   "Slide thumbnails": "Miniatury slajdów",

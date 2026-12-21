@@ -245,6 +245,12 @@ jobs:
         # range across a parent copies parents only, never its states; plural
         # and singular toasts.
         run: node scripts/test-slides-copy-slides-browser.mjs
+      - name: Slide sorter and sections in Chromium
+        # G opens a grid of the parent slides; a dragged range, H, ⌘D, Add
+        # section, Move section up, a header drag and Delete are one undo
+        # step each; a collapsed section keeps its thumbnails in the DOM; a
+        # reader copy opens the sorter and cannot change anything.
+        run: node scripts/test-slides-sorter-browser.mjs
       - name: Agent-safe reads in Chromium
         # read(), compact() and the Copy JSON menu items hand out the deck with
         # its sharing keys left out (one strip function, embedded documents

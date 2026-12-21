@@ -26,6 +26,13 @@ import type { Catalog } from '../../i18n'
 export const label = 'Suomi'
 
 export const strings: Catalog = {
+  "Slide sorter": "Dialajittelu",
+  "Add section": "Lisää osa",
+  "New section": "Uusi osa",
+  "Untitled section": "Nimetön osa",
+  "Move section up": "Siirrä osaa ylös",
+  "Move section down": "Siirrä osaa alas",
+  "Remove section": "Poista osa",
   "View": "Näkymä",
   "Current slide": "Nykyinen dia",
   "Slide thumbnails": "Diojen pikkukuvat",

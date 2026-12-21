@@ -19,6 +19,13 @@ import type { Catalog } from '../../i18n'
 export const label = 'Bahasa Indonesia'
 
 export const strings: Catalog = {
+  "Slide sorter": "Penyortir slide",
+  "Add section": "Tambah bagian",
+  "New section": "Bagian baru",
+  "Untitled section": "Bagian tanpa judul",
+  "Move section up": "Pindahkan bagian ke atas",
+  "Move section down": "Pindahkan bagian ke bawah",
+  "Remove section": "Hapus bagian",
   "View": "Tampilan",
   "Current slide": "Slide saat ini",
   "Slide thumbnails": "Thumbnail slide",

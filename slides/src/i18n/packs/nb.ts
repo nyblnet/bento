@@ -23,6 +23,13 @@ import type { Catalog } from '../../i18n'
 export const label = 'Norsk bokmål'
 
 export const strings: Catalog = {
+  "Slide sorter": "Lysbildesortering",
+  "Add section": "Legg til inndeling",
+  "New section": "Ny inndeling",
+  "Untitled section": "Inndeling uten tittel",
+  "Move section up": "Flytt inndeling opp",
+  "Move section down": "Flytt inndeling ned",
+  "Remove section": "Fjern inndeling",
   "View": "Visning",
   "Current slide": "Gjeldende lysbilde",
   "Slide thumbnails": "Lysbildeminiatyrer",

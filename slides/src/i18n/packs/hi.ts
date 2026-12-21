@@ -29,6 +29,13 @@ import type { Catalog } from '../../i18n'
 export const label = 'हिन्दी'
 
 export const strings: Catalog = {
+  "Slide sorter": "स्लाइड सॉर्टर",
+  "Add section": "अनुभाग जोड़ें",
+  "New section": "नया अनुभाग",
+  "Untitled section": "बिना शीर्षक वाला अनुभाग",
+  "Move section up": "अनुभाग ऊपर ले जाएँ",
+  "Move section down": "अनुभाग नीचे ले जाएँ",
+  "Remove section": "अनुभाग हटाएँ",
   "View": "दृश्य",
   "Current slide": "वर्तमान स्लाइड",
   "Slide thumbnails": "स्लाइड थंबनेल",

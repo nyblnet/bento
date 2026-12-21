@@ -29,6 +29,13 @@ import type { Catalog } from '../../i18n'
 export const label = 'العربية'
 
 export const strings: Catalog = {
+  "Slide sorter": "فارز الشرائح",
+  "Add section": "إضافة مقطع",
+  "New section": "مقطع جديد",
+  "Untitled section": "مقطع بلا عنوان",
+  "Move section up": "نقل المقطع لأعلى",
+  "Move section down": "نقل المقطع لأسفل",
+  "Remove section": "إزالة المقطع",
   "View": "عرض",
   "Current slide": "الشريحة الحالية",
   "Slide thumbnails": "الصور المصغرة للشرائح",

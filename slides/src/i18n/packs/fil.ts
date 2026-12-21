@@ -38,6 +38,13 @@ import type { Catalog } from '../../i18n'
 export const label = 'Filipino'
 
 export const strings: Catalog = {
+  "Slide sorter": "Tagapag-ayos ng slide",
+  "Add section": "Magdagdag ng seksiyon",
+  "New section": "Bagong seksiyon",
+  "Untitled section": "Seksiyong walang pamagat",
+  "Move section up": "Iakyat ang seksiyon",
+  "Move section down": "Ibaba ang seksiyon",
+  "Remove section": "Alisin ang seksiyon",
   "View": "View",
   "Current slide": "Kasalukuyang slide",
   "Slide thumbnails": "Mga thumbnail ng slide",

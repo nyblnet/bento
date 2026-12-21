@@ -732,6 +732,15 @@ export interface Slide {
    */
   unnumbered?: boolean
   /**
+   * Starts a named section here (the slide sorter, the sidebar's headers). Set
+   * only on a parent slide; ignored on a state. The section runs to the next
+   * parent that carries one; parents before the first one form an untitled
+   * section. Absent everywhere = no sections, so every existing file is
+   * unchanged. Editor organisation only: no effect on the show, numbering,
+   * PDF or export. Duplicating or pasting a slide never copies it.
+   */
+  section?: string
+  /**
    * present-mode hover behaviour:
    * - focus-group: dim every element outside the hovered element's group
    * - reveal: show the showOnHover set matching the hovered group
@@ -1521,7 +1530,7 @@ export function builtinLayouts(size?: { width: number; height: number }): Slide[
 /** A fresh slide from a layout — new slide id, element ids KEPT (lineage). */
 export function instantiateLayout(layout: Slide): Slide {
   const copy: Slide = JSON.parse(JSON.stringify(layout))
-  return { ...copy, id: uid('slide'), name: undefined, stateOf: undefined, notes: '' }
+  return { ...copy, id: uid('slide'), name: undefined, stateOf: undefined, section: undefined, notes: '' }
 }
 
 const textHasContent = (e: SlideElement) =>

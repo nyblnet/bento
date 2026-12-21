@@ -23,6 +23,13 @@ import type { Catalog } from '../../i18n'
 export const label = 'ไทย'
 
 export const strings: Catalog = {
+  "Slide sorter": "ตัวเรียงภาพนิ่ง",
+  "Add section": "เพิ่มส่วน",
+  "New section": "ส่วนใหม่",
+  "Untitled section": "ส่วนที่ไม่มีชื่อ",
+  "Move section up": "ย้ายส่วนขึ้น",
+  "Move section down": "ย้ายส่วนลง",
+  "Remove section": "เอาส่วนออก",
   "View": "มุมมอง",
   "Current slide": "สไลด์ปัจจุบัน",
   "Slide thumbnails": "ภาพขนาดย่อของสไลด์",

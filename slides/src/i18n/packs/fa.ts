@@ -25,6 +25,13 @@ import type { Catalog } from '../../i18n'
 export const label = 'فارسی'
 
 export const strings: Catalog = {
+  "Slide sorter": "مرتب‌ساز اسلایدها",
+  "Add section": "افزودن بخش",
+  "New section": "بخش جدید",
+  "Untitled section": "بخش بی‌عنوان",
+  "Move section up": "انتقال بخش به بالا",
+  "Move section down": "انتقال بخش به پایین",
+  "Remove section": "حذف بخش",
   "View": "نما",
   "Current slide": "اسلاید فعلی",
   "Slide thumbnails": "تصاویر بندانگشتی اسلایدها",

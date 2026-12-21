@@ -20,6 +20,13 @@ import type { Catalog } from '../../i18n'
 export const label = 'Türkçe'
 
 export const strings: Catalog = {
+  "Slide sorter": "Slayt sıralayıcısı",
+  "Add section": "Bölüm ekle",
+  "New section": "Yeni bölüm",
+  "Untitled section": "Başlıksız bölüm",
+  "Move section up": "Bölümü yukarı taşı",
+  "Move section down": "Bölümü aşağı taşı",
+  "Remove section": "Bölümü kaldır",
   "View": "Görünüm",
   "Current slide": "Geçerli slayt",
   "Slide thumbnails": "Slayt küçük resimleri",

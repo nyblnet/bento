@@ -338,6 +338,16 @@ anim, charts, i18n, sync), shared by every app.
   reached by element `link`s, morphing when ids are shared. Authoring: select an
   element → "＋ New state linked from this element" in the Presenting panel. States
   live adjacent to their parent and render nested in the sidebar.
+- **Slide sorter and sections** (`editor/sorter.ts`, `editor/sectionsui.ts`, pure
+  `sections.ts`): G opens a grid over `.ed-centre`. Its tiles are PARENTS only
+  (a state is never a tile) and every move goes through `planMove`, which keeps
+  units contiguous and labels on parents. `Slide.section` on a parent starts a
+  section (docs/DECISIONS.md 2026-12-21). The sorter shares the editor's
+  `thumbSel` and current slide, takes its own keys in the CAPTURE phase, and is
+  deliberately NOT in `MODAL`, so ⌘Z/⌘S/⌘K/F5 still reach the editor. Each
+  action is one `store.commit`; a structural commit clears `thumbSel`, so every
+  action reselects by id afterwards (`reselect`). Collapsed sections stay in the
+  sidebar DOM (`.ed-sec-collapsed`), so index-based thumb queries still hold.
 - **Layouts**: `doc.layouts` (Slide-shaped templates) + built-ins in model.ts.
   Instantiating KEEPS element ids — slides from the same layout share ids, so
   their chrome morphs across transitions (and re-apply-by-lineage stays

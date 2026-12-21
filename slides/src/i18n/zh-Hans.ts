@@ -4,6 +4,13 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Slide sorter": "幻灯片浏览",
+  "Add section": "添加节",
+  "New section": "新节",
+  "Untitled section": "无标题节",
+  "Move section up": "上移节",
+  "Move section down": "下移节",
+  "Remove section": "删除节",
   "View": "视图",
   "Current slide": "当前幻灯片",
   "Slide thumbnails": "幻灯片缩略图",

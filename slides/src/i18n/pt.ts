@@ -7,6 +7,13 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "Slide sorter": "Classificador de slides",
+  "Add section": "Adicionar seção",
+  "New section": "Nova seção",
+  "Untitled section": "Seção sem título",
+  "Move section up": "Mover seção para cima",
+  "Move section down": "Mover seção para baixo",
+  "Remove section": "Remover seção",
   "View": "Exibir",
   "Current slide": "Slide atual",
   "Slide thumbnails": "Miniaturas dos slides",

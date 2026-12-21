@@ -13,6 +13,13 @@ import type { Catalog } from '../../i18n'
 export const label = '한국어'
 
 export const strings: Catalog = {
+  "Slide sorter": "여러 슬라이드",
+  "Add section": "구역 추가",
+  "New section": "새 구역",
+  "Untitled section": "제목 없는 구역",
+  "Move section up": "구역을 위로 이동",
+  "Move section down": "구역을 아래로 이동",
+  "Remove section": "구역 제거",
   "View": "보기",
   "Current slide": "현재 슬라이드",
   "Slide thumbnails": "슬라이드 미리보기 이미지",

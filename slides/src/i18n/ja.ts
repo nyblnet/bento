@@ -4,6 +4,13 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Slide sorter": "スライド一覧",
+  "Add section": "セクションを追加",
+  "New section": "新しいセクション",
+  "Untitled section": "タイトルなしのセクション",
+  "Move section up": "セクションを上へ移動",
+  "Move section down": "セクションを下へ移動",
+  "Remove section": "セクションを削除",
   "View": "表示",
   "Current slide": "現在のスライド",
   "Slide thumbnails": "スライドのサムネイル",

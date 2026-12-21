@@ -22,6 +22,13 @@ import type { Catalog } from '../../i18n'
 export const label = 'Bahasa Melayu'
 
 export const strings: Catalog = {
+  "Slide sorter": "Penyusun slaid",
+  "Add section": "Tambah bahagian",
+  "New section": "Bahagian baharu",
+  "Untitled section": "Bahagian tanpa tajuk",
+  "Move section up": "Alihkan bahagian ke atas",
+  "Move section down": "Alihkan bahagian ke bawah",
+  "Remove section": "Alih keluar bahagian",
   "View": "Paparan",
   "Current slide": "Slaid semasa",
   "Slide thumbnails": "Lakaran kenit slaid",

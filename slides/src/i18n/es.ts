@@ -4,6 +4,13 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "Slide sorter": "Clasificador de diapositivas",
+  "Add section": "Añadir sección",
+  "New section": "Nueva sección",
+  "Untitled section": "Sección sin título",
+  "Move section up": "Subir sección",
+  "Move section down": "Bajar sección",
+  "Remove section": "Quitar sección",
   "View": "Vista",
   "Current slide": "Diapositiva actual",
   "Slide thumbnails": "Miniaturas de diapositivas",
