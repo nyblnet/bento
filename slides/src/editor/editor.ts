@@ -2922,6 +2922,8 @@ export class Editor {
       if (this.presenting) return
       const a = document.activeElement as HTMLElement | null
       if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return // text edit owns it
+      // ⌘V is a paste event, not a keydown: a dialog or menu up owns it too
+      if (modalOpen()) return
       if (this.canvas.ghost) { ev.preventDefault(); this.moveGhost(); return }
       const dt = ev.clipboardData
       if (!dt) return

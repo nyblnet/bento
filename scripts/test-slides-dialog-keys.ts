@@ -90,6 +90,11 @@ ok(/modalOpen\(\)/.test(grabBody), 'Space does not arm the pan while a dialog or
 ok(/canvasFree = \(\) =>[^\n]*modalOpen\(\)/.test(editor), 'the commands wait for it (canvasFree)')
 const typeInto = editor.slice(editor.indexOf('private typeIntoText'), editor.indexOf('private typeIntoText') + 900)
 ok(/modalOpen\(\)/.test(typeInto), 'typing at a selected text box waits for it')
+const pasteAt = editor.indexOf("document.addEventListener('paste'")
+const pasteBody = editor.slice(pasteAt, editor.indexOf('\n    })', pasteAt))
+const pasteGuard = pasteBody.indexOf('if (modalOpen())')
+ok(pasteAt > 0 && pasteGuard > 0 && pasteGuard < pasteBody.indexOf('this.canvas.ghost') && pasteGuard < pasteBody.indexOf('pasteFromText'),
+  '⌘V (the paste event) pastes nothing behind a dialog or menu — not even the ghost move')
 
 // 4. modalOpen asks with exactly MODAL
 let asked = ''

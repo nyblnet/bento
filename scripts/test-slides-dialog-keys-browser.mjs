@@ -10,14 +10,15 @@
 //   1. Export slides as images (the kernel's shared dialog) and Document
 //      properties (an editor sheet) open over a selected shape: the arrows,
 //      Shift+arrow, Delete, Backspace and the tool letters R / T / O change
-//      nothing on the slide, arm no tool, and the dialog stays open;
+//      nothing on the slide, arm no tool, and the dialog stays open; nor does
+//      ⌘V (a paste event, not a keydown) paste a copied shape behind it;
 //   2. with a text box selected, a letter typed in the dialog does not open
 //      the box behind it;
 //   3. Space on the dialog's focused Cancel presses it (the hand tool used to
 //      swallow it) and does not arm the pan;
 //   4. Esc on an open File menu closes the menu and keeps the selection;
 //   5. CONTROL: with the dialog closed the same keys still work — an arrow
-//      nudges and Delete removes, each one ⌘Z away;
+//      nudges, Delete removes and ⌘V pastes, each one ⌘Z away;
 //   6. in a read-only (reader) copy, an arrow typed in the dialog does not
 //      walk the slides behind it; closed, it does.
 import { fileURLToPath } from 'node:url'
@@ -41,7 +42,7 @@ const ELS = [
 ]
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 try {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] })
   await ctx.addInitScript(() => { try { localStorage.setItem('bento-slideshow-started', '1') } catch {} })
   await ctx.route(/^https?:/, (r) => r.abort())
   const p = await ctx.newPage()
@@ -102,6 +103,8 @@ try {
     await reset()
     await select('a')
     ok(await selected() === 'a', `[${d.name}] the shape is selected`)
+    await p.keyboard.press(`${MOD}+c`) // a shape on the clipboard, for the ⌘V below
+    await p.waitForTimeout(200)
     await openFile(d.cmd)
     ok(await p.evaluate((s) => !!document.querySelector(s), d.root), `[${d.name}] the dialog is open`)
     ok(await focusButton(d.button), `[${d.name}] focus is ${d.button ? 'on a dialog button' : 'on the page, not a field'}`)
@@ -112,6 +115,9 @@ try {
     await p.keyboard.press('Delete')
     await p.keyboard.press('Backspace')
     ok(await state() === start, `[${d.name}] Delete and Backspace remove nothing behind it`)
+    await p.keyboard.press(`${MOD}+v`)
+    await p.waitForTimeout(200)
+    ok(await state() === start, `[${d.name}] ⌘V pastes nothing behind it`)
     ok(await p.evaluate((s) => !!document.querySelector(s), d.root), `[${d.name}] the dialog is still open`)
     await p.keyboard.press('Escape')
     await p.waitForTimeout(150)
@@ -164,6 +170,15 @@ try {
   await p.keyboard.press(`${MOD}+z`)
   await p.waitForTimeout(150)
   ok(await state() === start, 'one ⌘Z brings it back')
+  await select('a')
+  await p.keyboard.press(`${MOD}+c`)
+  await p.waitForTimeout(200)
+  await p.keyboard.press(`${MOD}+v`)
+  await p.waitForTimeout(200)
+  ok(await p.evaluate(() => window.bento.doc.slides[0].elements.length) === 3, '⌘V pastes a copy of the shape')
+  await p.keyboard.press(`${MOD}+z`)
+  await p.waitForTimeout(150)
+  ok(await state() === start, 'one ⌘Z takes the paste back')
   ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 
   console.log('\n6. a read-only copy\n')
