@@ -18677,3 +18677,32 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/mail: saved searches are `doc.views`; the Files list is derived, never stored (provisional; unreleased)
+
+- **`views` is an OPTIONAL top-level list** of `{ id, name, query }`, `query`
+  being the search text exactly as typed (search.ts's language). A file from
+  before it has no `views` key, and parseDoc leaves it absent: lacking it is
+  not damage, so it is not a repair and nothing is invented on save. Present
+  but not a list reads as `[]`, reported. An entry without a non-empty
+  `query` is dropped; a missing id is derived (`v-<i>-<hash of query>`); a
+  name that is not text becomes the query; duplicates are dropped keeping the
+  first. Unknown fields ride along. A saved search is a query, never a copy
+  of mail or a list of ids: whoever adds rules or smart folders later should
+  not store results in it.
+- **Its count is unread messages the query matches now**, by the search's own
+  rules (Trash and Spam only when an `in:` term asks), like a folder's count.
+- **Files is derived from the sources and kept in memory only**, by message
+  id, and read lazily in slices when the view opens. A message whose summary
+  counts no attachment is not parsed (the summary is what `has:attachment`
+  and the list's clip already trust). Only `attachments` are listed, not
+  inline parts.
+- **A file name from a message is made safe once, for showing and saving**
+  (`fileName` in files.ts, which `safeName` now uses): bidi and zero-width
+  controls become `_` along with path and control characters, so
+  `invoice<RLO>fdp.exe` saves and shows as `invoice_fdp.exe`. A long name is
+  cut to 120 characters keeping its extension.
+- Keys: Shift+F opens Files, `d` saves the file under its cursor (only in
+  Files). Saving a search has a button and a command, no key.
+- Guarded by `scripts/test-mail-model.ts` (format rows), `test-mail-files.ts`
+  (fast) and `test-mail-files-browser.mjs` (full).

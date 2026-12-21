@@ -1,0 +1,65 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   bento/mail — the Files view (files-view.ts) and the saved searches in the
+   sidebar (saved-search-ui.ts). Suite tokens only, so both themes follow. */
+
+.mvf { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.mvf[hidden] { display: none; }
+.mvf-filter {
+  flex: 1; min-width: 0; height: 100%;
+  font: inherit; color: var(--ink); background: transparent; border: 0; outline: 0;
+}
+.mvf-filter::placeholder { color: var(--muted); }
+.mvf-chips { display: flex; flex-wrap: wrap; gap: 5px; padding: 2px 12px 8px; }
+.mvf-chip {
+  font: inherit; font-size: 12px; color: var(--ink-2);
+  padding: 3px 10px; min-height: 26px; border-radius: 13px;
+  border: 1px solid var(--line); background: var(--chrome); cursor: pointer;
+}
+.mvf-chip:hover { background: var(--chrome-2); }
+.mvf-chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--chrome); font-weight: 600; }
+.mvf-chip:focus-visible, .mvf-list:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.mvf-status { display: grid; gap: 5px; padding: 8px 14px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
+.mvf-status[hidden] { display: none; }
+.mvf-status-text { font-variant-numeric: tabular-nums; }
+.mvf-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.mvf-row {
+  display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 8px;
+  padding: 8px 8px 8px 10px; border-bottom: 1px solid var(--line); position: relative; cursor: default;
+}
+.mvf-row:hover { background: color-mix(in srgb, var(--ink) 4%, var(--field)); }
+.mvf-row.mv-cursor { background: color-mix(in srgb, var(--blue) 10%, var(--field)); }
+.mvf-row.mv-cursor::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: 0; width: 3px; background: var(--blue); }
+.mvf-ico {
+  display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px;
+  color: var(--muted); background: color-mix(in srgb, var(--muted) 12%, transparent);
+}
+.mvf-k-image { color: var(--good); background: color-mix(in srgb, var(--good) 13%, transparent); }
+.mvf-k-pdf { color: var(--bad); background: color-mix(in srgb, var(--bad) 13%, transparent); }
+.mvf-k-doc { color: var(--blue); background: color-mix(in srgb, var(--blue) 14%, transparent); }
+.mvf-k-sheet { color: var(--warnc); background: color-mix(in srgb, var(--warnc) 14%, transparent); }
+.mvf-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mvf-top, .mvf-meta { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+/* a stranger's name for a file: isolated, so it cannot reorder what is around it */
+.mvf-name {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-weight: 600; color: var(--ink); unicode-bidi: isolate;
+}
+.mvf-size { flex: none; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mvf-meta { font-size: 12px; color: var(--muted); }
+.mvf-who { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); unicode-bidi: isolate; }
+.mvf-subject { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; }
+.mvf-date { flex: none; font-variant-numeric: tabular-nums; }
+.mvf-save { color: var(--muted); }
+
+/* saved searches in the sidebar */
+.mvs-save[hidden] { display: none; }
+.mvs-save { min-height: 24px; width: 24px; min-width: 24px; margin-inline-end: -6px; }
+.mvs-fields { display: grid; gap: 8px; }
+.mvs-fields label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+
+@media (max-width: 799px) {
+  .mvf-row { min-height: 52px; }
+  .mvf-chip { min-height: 32px; }
+  .mvs-save { min-height: 34px; width: 34px; min-width: 34px; }
+}

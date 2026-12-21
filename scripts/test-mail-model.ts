@@ -431,6 +431,39 @@ H('the store — one step per commit, content undone, identity kept');
   ok(depth === 100 && big.doc.title === 't49', `undo depth is capped (${depth})`);
 }
 
+H('saved searches (doc.views) — additive, repaired, reported');
+{
+  const older = load(base());
+  ok(!('views' in older.doc) && older.repaired.length === 0, 'a file from before saved searches opens with no views field and nothing to repair');
+  same(load(JSON.stringify(older.doc)).doc, base(), 'and round-trips unchanged: no views field is invented');
+  ok(!('views' in emptyDoc()), 'a new mailbox has none either');
+  const views = [
+    { id: 'v1', name: 'Receipts', query: 'from:shop has:attachment', pinned: true, x: { y: [1] } },
+    { id: 'v2', name: 'Unread', query: 'is:unread' },
+  ];
+  const good = load(base({ views }));
+  same(good.repaired, [], 'well-formed saved searches are not a repair');
+  same(good.doc.views, views, 'and come back as written, unknown fields included');
+  same(load(JSON.stringify(good.doc)).doc.views, views, 'and survive a save and a second load');
+  const bad = load(base({ views: [
+    'x', { id: 'a', name: 'No query' }, { id: 'b', name: 'Empty', query: '   ' }, { name: 'Derived', query: 'is:starred' },
+    { id: 'v2', name: 7, query: 'label:work' }, { id: 'v2', name: 'Dup', query: 'is:unread' }, { id: 'ok', name: 'Fine', query: 'in:sent', __proto__x: 1 },
+  ] }));
+  const ids = (bad.doc.views ?? []).map((v) => v.id);
+  ok(ids.length === 3 && /^v-3-/.test(ids[0]) && ids[1] === 'v2' && ids[2] === 'ok', `invalid entries are dropped, a missing id derived (${JSON.stringify(ids)})`);
+  ok(said(bad.repaired, /views\[0\]: dropped, not an object/) && said(bad.repaired, /views\[1\]: dropped, no query/) && said(bad.repaired, /views\[2\]: dropped, no query/), 'each drop reported');
+  ok(said(bad.repaired, /views\[3\]: no id, derived/) && said(bad.repaired, /views\[5\]: dropped, duplicate id "v2"/), 'the derived id and the duplicate too');
+  ok(bad.doc.views![1].name === 'label:work' && said(bad.repaired, /views\[4\]: name was not text/), 'a name that is not text becomes the query, reported');
+  same(load(base({ views: [{ name: 'Derived', query: 'is:starred' }] })).doc.views, load(base({ views: [{ name: 'Derived', query: 'is:starred' }] })).doc.views, 'the derived id is the same on every read');
+  const notList = load(base({ views: { a: 1 } }));
+  ok(Array.isArray(notList.doc.views) && notList.doc.views.length === 0 && said(notList.repaired, /views was not a list/), 'views that is not a list reads as empty, reported');
+  const proto = load(JSON.parse('{"format":"bento/mail","version":1,"docId":"d","title":"T","created":"","modified":"","views":[{"id":"p","name":"P","query":"x","__proto__":{"polluted":1}}]}'));
+  ok(!Object.prototype.hasOwnProperty.call(proto.doc.views![0], '__proto__') && (proto.doc.views![0] as Record<string, unknown>).polluted === undefined, 'a __proto__ key on a saved search is dropped');
+  const store = new Store(load(base()).doc);
+  store.commit((d) => { d.views = [{ id: 'v9', name: 'N', query: 'is:unread' }]; }, 'Save search');
+  ok(store.undoLabel === 'Save search' && store.undo() && !('views' in store.doc), 'saving one is a named commit, and undo takes it back');
+}
+
 {
   // What may be WRITTEN: the same allowlist on the way out.
   const doc = load(base()).doc;

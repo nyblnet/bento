@@ -47,6 +47,7 @@ block like every Bento document.
 | `labels[]` | `{ id, name, color? }` |
 | `calendars[]` | `{ id, name, color, tz, events[] }`; an event is an object with a string `id` for now |
 | `rules[]`, `templates[]`, `signatures[]` | reserved lists |
+| `views[]` | saved searches, `{ id, name, query }`. Optional: a file that never saved one has no `views` key, and keeps none |
 
 Three rules the format is built on:
 
@@ -71,6 +72,11 @@ Three rules the format is built on:
   the file's identity.
 - `src/chrome.ts`: the bar (mark, title, theme, Save) and the empty
   `<main id="m-main">` the views mount into. DOM APIs and `textContent` only.
+- `src/files.ts`, `src/files-view.ts`: the Files view, every attachment in
+  the mailbox (not Trash or Spam). Derived from the sources in memory, read
+  lazily in slices, never stored.
+- `src/saved-search.ts`, `src/saved-search-ui.ts`: saved searches
+  (`doc.views`), shown under Searches in the sidebar with their unread count.
 - `src/i18n.ts`: the kernel's i18n engine with no catalogs yet; every interface
   string already goes through `t()`.
 - `src/main.ts`: boot order (configure, capture the pristine shell, theme, read,

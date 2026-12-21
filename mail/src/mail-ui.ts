@@ -13,6 +13,7 @@ import { wallTime } from './search.ts';
 import type { AppContext } from './ctx.ts';
 import { outgoing, HeldTokenError } from './outgoing.ts';
 import { bytesToBinary, type ParsedMessage } from './mime.ts';
+import { fileName } from './files.ts';
 
 // ─────────────────────────────────────────────────────────────────── icons
 
@@ -335,15 +336,10 @@ export function download(bytes: Uint8Array, filename: string, type: string): voi
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-/** A file name made safe to save under: no path, no control characters, never empty. */
+/** A file name made safe to save under: no path, no control or
+ *  bidirectional-control characters, never empty (files.ts `fileName`). */
 export function safeName(name: string, fallback: string): string {
-  let out = '';
-  for (const ch of name) {
-    const c = ch.codePointAt(0)!;
-    out += c < 32 || c === 127 || '/\\:*?"<>|'.includes(ch) ? '_' : ch;
-  }
-  out = out.trim().replace(/^\.+/, '').slice(0, 120);
-  return out || fallback;
+  return fileName(name, fallback);
 }
 
 // ─────────────────────────────────────────────────────────── viewer settings

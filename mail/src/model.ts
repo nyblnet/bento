@@ -68,6 +68,10 @@ export type StoredEvent = CalEvent;
 
 export interface Calendar { id: string; name: string; color: string; tz: string; events: StoredEvent[] }
 
+/** A saved search, shown as a smart folder (saved-search.ts). `query` is the
+ *  search text exactly as typed. Unknown fields ride along. */
+export interface SavedView { id: string; name: string; query: string; [k: string]: unknown }
+
 export interface MailDoc {
   format: typeof FORMAT;
   version: number;
@@ -82,6 +86,9 @@ export interface MailDoc {
   rules: unknown[];
   templates: unknown[];
   signatures: unknown[];
+  /** saved searches. OPTIONAL: absent in a file that never saved one, and
+   *  left absent on load (an older file is not damaged for lacking it) */
+  views?: SavedView[];
   [k: string]: unknown;
 }
 
@@ -471,6 +478,37 @@ function readCalendars(raw: unknown, n: Notes): Calendar[] {
   return out;
 }
 
+/**
+ * Saved searches. Each needs a query that is non-empty text (a search for
+ * nothing finds everything, which is not a folder anyone saved); without one
+ * it is dropped. A missing id is derived from the position and the query; a
+ * name that is not text becomes the query. Every repair is reported.
+ */
+function readViews(raw: unknown, n: Notes): SavedView[] {
+  const KEYS = ['id', 'name', 'query'];
+  const list = listOf(raw, 'views', n);
+  const taken = realIds(list);
+  const seen = new Set<string>();
+  const out: SavedView[] = [];
+  list.forEach((v, i) => {
+    const at = `views[${i}]`;
+    if (!isObj(v)) { n.repaired.push(`${at}: dropped, not an object`); return; }
+    if (!isStr(v.query) || !v.query.trim()) { n.repaired.push(`${at}: dropped, no query`); return; }
+    let id: string;
+    if (isId(v.id)) {
+      id = v.id;
+      if (seen.has(id)) { n.repaired.push(`${at}: dropped, duplicate id ${JSON.stringify(id)}`); return; }
+    } else {
+      id = derive(`v-${i}-${hash(v.query)}`, taken);
+      n.repaired.push(`${at}: no id, derived ${id}`);
+    }
+    seen.add(id);
+    if (!isStr(v.name)) n.repaired.push(`${at}: name was not text, set to the query`);
+    out.push({ ...unknownOf(v, KEYS, n), id, name: isStr(v.name) ? v.name : v.query, query: v.query });
+  });
+  return out;
+}
+
 // ───────────────────────────────────────────────────────────── the document
 
 /** A new, empty mailbox. The only path to one is an absent or empty block. */
@@ -531,7 +569,7 @@ export function parseDoc(text: string): ParseResult {
   }
 
   const KEYS = ['format', 'version', 'docId', 'title', 'created', 'modified',
-                'accounts', 'folders', 'labels', 'calendars', 'rules', 'templates', 'signatures'];
+                'accounts', 'folders', 'labels', 'calendars', 'rules', 'templates', 'signatures', 'views'];
   let doc: MailDoc;
   try {
     const created = isStr(json.created) ? json.created : (isStr(json.modified) ? json.modified : '');
@@ -550,6 +588,8 @@ export function parseDoc(text: string): ParseResult {
       templates: clean(listOf(json.templates, 'templates', n), n) as unknown[],
       signatures: clean(listOf(json.signatures, 'signatures', n), n) as unknown[],
     };
+    // additive: a file from before saved searches has none, and stays so
+    if (json.views !== undefined) doc.views = readViews(json.views, n);
   } catch (e) {
     // the only throw the readers can make: recursion through hostile nesting
     if (e instanceof RangeError) return { ok: false, err: 'shape', detail: 'the document is nested too deeply to read' };
