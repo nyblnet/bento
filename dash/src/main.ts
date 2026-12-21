@@ -2324,6 +2324,22 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
    * it. On a SPREADSHEET the selection IS the extent, because there is no
    * column to mean anything.
    */
+  /**
+   * The grid as Text to Columns reads it: inside a placed table, the value the
+   * TABLE shows in the selected column, never the grid cell hidden under it.
+   */
+  function shownColumn(cv: CanvasSheet, b: { top: number; bottom: number; left: number }): CanvasSheet {
+    const seen: CanvasSheet = { ...cv, cells: { ...cv.cells } }
+    for (let r = b.top; r <= b.bottom; r++) {
+      if (!grid.placedAt(r, b.left)) continue
+      const v = grid.shownAt(r, b.left)
+      const key = canvasKey(r, b.left)
+      if (v == null || v === '') delete seen.cells[key]
+      else seen.cells[key] = { v: v as never }
+    }
+    return seen
+  }
+
   async function textToColumns(): Promise<void> {
     if (store.readOnly) return
     const b = grid.sel.bounds()
@@ -2366,18 +2382,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     const spec: SplitSpec = widths.length ? { widths } : { by: got.by }
 
     if (cv) {
-      // Split what the reader SEES: inside a placed table that is the table's
-      // value, not the grid cell hidden under it.
-      const seen: CanvasSheet = { ...cv, cells: { ...cv.cells } }
-      for (let r = b.top; r <= b.bottom; r++) {
-        if (grid.placedAt(r, b.left)) {
-          const v = grid.shownAt(r, b.left)
-          const key = canvasKey(r, b.left)
-          if (v == null || v === '') delete seen.cells[key]
-          else seen.cells[key] = { v: v as never }
-        }
-      }
-      const out = planCanvasSplit(seen, { top: b.top, bottom: b.bottom, col: b.left }, spec, canvasKey)
+      // what the reader SEES is split, and a placed table's part goes to it
+      const out = planCanvasSplit(shownColumn(cv, b), { top: b.top, bottom: b.bottom, col: b.left }, spec, canvasKey)
       out.patches = grid.routeCanvasPatches(out.patches)
       if (out.refusal || !out.patches.length) {
         showFindings(findingsEl, [{ message: t('Nothing was split.') }])
@@ -2388,10 +2394,6 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       if (out.overwrites && !window.confirm(
         t('This split writes over {n} cell(s) that already hold something. Replace them?')
           .replace('{n}', String(out.overwrites)))) return
-      if (!out.patches.length) {
-        showFindings(findingsEl, [{ message: t('Nothing was split.') }])
-        return
-      }
       store.commit(out.patches)
       if (out.findings.length) showFindings(findingsEl, out.findings.map((f) => ({ message: f.message })))
       return
