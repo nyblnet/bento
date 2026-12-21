@@ -195,6 +195,7 @@ export function openFileMenu(ctx: AppContext, anchor: HTMLElement): void {
     ...(isEncryptionActive() ? [{ label: t('Remove password'), icon: 'lock', run: run('file.remove-password') }] : []),
     { label: t('Accounts…'), icon: 'mail', run: run('app.accounts'), tip: t('Connect a JMAP mail account, sign in again, or sync') },
     { label: t('Snippets and signatures…'), icon: 'edit', run: run('mail.snippets'), tip: t('Text to insert by typing ; and the signatures below what you write, kept in this file') },
+    { label: t('Save as new mailbox…'), icon: 'download', run: run('file.handover'), tip: t('The conversations the list shows (this folder, label or search) as a mailbox file of their own') },
     { label: t('About bento/mail'), icon: 'info', run: run('app.about') },
   ];
   openMenu(anchor, items);

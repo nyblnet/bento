@@ -484,3 +484,35 @@ jobs:
         # and sits above the quote in a reply; the draft and the saved document
         # hold them. A snippet that is markup stays text and requests nothing.
         run: node scripts/test-mail-snippets-browser.mjs
+
+  mail-handover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Some conversations as a new mailbox, and a body as print text
+        # handover.ts: exactly the chosen conversations' messages byte for
+        # byte with their unknown fields, the labels they use, a fresh docId,
+        # no account but the local one, calendars and the reserved lists only
+        # when asked; parseDoc reads it back with no repair. print-text.ts:
+        # the words of an HTML body, nothing of its markup.
+        run: node scripts/test-mail-handover.ts
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: A search saved as a new mailbox opens on its own; a conversation prints as text
+        # The built shell, by keyboard: the new file shows exactly those
+        # conversations, has another docId and no account, and the open
+        # mailbox is unchanged and not marked changed. ⌘P prints a hostile
+        # message as words in a print-only box, with nothing run or requested.
+        run: node scripts/test-mail-handover-browser.mjs

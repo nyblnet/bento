@@ -57,6 +57,7 @@ import { classifier } from './rules.ts';
 import { createNotes } from './mail-notes.ts';
 import { createFilesView } from './files-view.ts';
 import { searchesSection, saveSearchDialog, keepButtonKeys } from './saved-search-ui.ts';
+import { mountHandover } from './handover-ui.ts';
 
 export { registerMessageCard } from './mail-reader.ts';
 export type { MessageCard } from './mail-reader.ts';
@@ -787,6 +788,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       { label: t('Show source'), icon: 'code', run: () => actOnFocused('source') },
       { label: t('Move sender to…'), icon: 'screen', tip: t('Choose the split their mail goes to, or screen them out'), run: () => { const th = target(); if (th) splits.senderMenu(b, th); } },
       ...(target() ? notes.menu(target()!) : []),
+      ...handoverItems(),
     ]));
     const spacer = el('div', 'mv-tool-space');
     toolbar.replaceChildren(back, g1, g2, g3, spacer, people.button, more);
@@ -1268,6 +1270,25 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     { id: 'file.import-mail', group: 'file', label: () => t('Import mail'), run: () => { ctx.show('mail'); fileInput.click(); } },
     { id: 'file.export-mbox', group: 'file', label: () => t('Export all mail'), run: () => exportMailbox() },
   );
+
+  // Save as new mailbox and Print (handover-ui.ts)
+  const handoverUi = mountHandover(ctx, {
+    listed: () => rows, listName: () => (query ? queryText : listTitle.textContent ?? ''), searching: () => !!query,
+    opened: () => openedThread(), visible: () => !root.hidden,
+  });
+  function handoverItems(): MenuItem[] {
+    const th = target();
+    return th ? [
+      { label: t('Save as new mailbox…'), icon: 'download', tip: t('This conversation as a mailbox file of its own'),
+        run: () => handoverUi.open([th], th.items[0].msg.sum.subject || t('(no subject)')) },
+      { label: t('Print…'), icon: 'print', tip: t('Print conversation (⌘P)'), run: () => handoverUi.print(th) },
+    ] : [];
+  }
+  const saveList = iconButton('download', t('Save these conversations as a new mailbox…'), () => handoverUi.openListed());
+  saveList.classList.add('mh-save-list');
+  // Enter on the focused button presses it, not the page's Enter (open the conversation)
+  saveList.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.stopPropagation(); });
+  listHead.append(saveList);
 
   function exportMailbox() {
     const msgs = exportedFolders(store.doc).flatMap((f) => f.messages);

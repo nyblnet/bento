@@ -19080,3 +19080,31 @@ on top of "server mail is a cache" above.
   text field's own edit history (`execCommand('insertText')`), so the field's ⌘Z takes them back; the store's
   ⌘Z is for store commits, as before.
   Code: `mail/src/snippets.ts` (pure, `scripts/test-mail-snippets.ts`), `mail/src/snippets-ui.ts`.
+
+## 2026-12-21 — bento/mail: what "Save as new mailbox" hands over (provisional, recommended; unreleased)
+
+- **A new document, never a copy of this one.** It gets a fresh docId
+  (PLATFORM §3, the "duplicate as new" case) and none of the source's other
+  top-level fields: sharing, modes and recovery bookkeeping belong to the
+  source, and an unknown one could be a capability. Kept messages, folders,
+  labels and events keep their unknown fields (formats are additive).
+- **No accounts.** Only the local descriptor every file has. Where the mail
+  came from is not handed over. Rules, templates and signatures only when
+  ticked; calendars only when ticked, and then only events an invitation in a
+  kept message is about, by UID.
+- **Role folders always, empty if need be**, so the new file needs no repair
+  on open (parseDoc would re-add an inbox and report it).
+- **Written through outgoing('doc', …), then the kernel's plain
+  serializeFile() into the pristine shell and writeUpdatedFileAs(…, purpose
+  'share').** The open document's state, handle and unsaved flag are not
+  touched. **No password on the new file**: the kernel encrypts only with the
+  open document's password; a per-call password needs a kernel export
+  (kernel need, not worked around by swapping the page's password).
+- **Print renders text only**: an HTML body is read as words (print-text.ts)
+  into a print-only box built with textContent; the sealed frame is never
+  printed and mail content never runs in the app's page. ⌘P is taken only
+  when a conversation is open in the mail view with no dialog over it;
+  elsewhere it stays the browser's own.
+- Guarded by `scripts/test-mail-handover.ts` (fast) and
+  `scripts/test-mail-handover-browser.mjs` (full), and a held-token row in
+  `scripts/test-mail-outgoing-browser.mjs`.

@@ -14,9 +14,10 @@
 // Ways out today, each with a clean control and a held token:
 //   save as a download; save in place and Save as (a fake file picker); the
 //   Save button and Cmd/Ctrl+S; bento.serialize(); .ics export, all calendars
-//   and one; a message as .eml, the mailbox as .mbox, a draft as .eml, and an attachment; and the crash-recovery copy in
-//   IndexedDB. A password save is a save (the same path). There is no clipboard
-//   copy yet; scripts/test-mail-grants.ts fails when a new way out appears.
+//   and one; a message as .eml, the mailbox as .mbox, a draft as .eml, an
+//   attachment, conversations saved as a new mailbox, and the crash-recovery
+//   copy in IndexedDB. A password save is a save (the same path). There is no
+//   clipboard copy yet; scripts/test-mail-grants.ts fails when a new way out appears.
 //
 // For each: nothing is written and no file picker opens, the document stays
 // unsaved, and the place is named and the token is not. Also: JSON escapes and
@@ -201,6 +202,27 @@ try {
     const made = await exportBy(act)
     await stopped(p, `.ics export (${act === one ? 'one calendar' : 'all'}), a token that .ics escapes and folds`, 'calendar.events[0].notes', made === 0)
   }
+  await p.close()
+
+  H('Save as new mailbox')
+  p = await start(true)
+  p.setDefaultTimeout(5000)
+  await hold(p)
+  const handOver = async () => {
+    await p.evaluate(() => document.querySelector('.m-alert-x').click())
+    await p.click('.m-logo')
+    await p.locator('.mv-menu-item', { hasText: 'Save as new mailbox' }).click()
+    await p.locator('.mh-dialog .mv-primary').click()
+    await settle(p)
+  }
+  try {
+  await handOver()
+  const ho = await p.evaluate(() => [window.__picks, window.__written.length, window.bento.store.dirty])
+  ok(JSON.stringify(ho) === '[1,1,false]', `control: a clean mailbox is handed over, one file picked and written, and the open one is not marked changed (${ho})`)
+  await p.evaluate((token) => window.bento.store.commit((d) => { d.folders.find((f) => f.role === 'inbox').messages[0].sum.subject = `About ${token}` }, 'plant'), TOKEN)
+  await handOver()
+  await stopped(p, 'Save as new mailbox', 'folders[0].messages[0].sum.subject', JSON.stringify(await p.evaluate(() => [window.__picks, window.__written.length])) === '[1,1]')
+  } catch (e) { ok(false, `Save as new mailbox: ${String(e.message).split('\n')[0]}`) }
   await p.close()
 
   H('.eml and attachments, with the token hidden by base64')

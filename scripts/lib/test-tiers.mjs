@@ -84,6 +84,8 @@ export const ENTRIES = [
   { rig: 'test-mail-a11y-browser.mjs', tier: 'full', why: 'a second mail browser load beyond the quick check\'s one: about 4 s here, four pages driven key by key and every element\'s computed motion read twice' },
   { rig: 'test-mail-rules.ts', tier: 'fast', why: 'pure node, well under a second: the rules engine and the format of rules, splits and new-sender screening' },
   { rig: 'test-mail-screener-browser.mjs', tier: 'full', why: 'new-sender screening and the splits driven by hand: about 5 s here. The rules are in test-mail-rules.ts (fast)' },
+  { rig: 'test-mail-handover.ts', tier: 'fast', why: 'pure handover and print-text logic under node, well under a second' },
+  { rig: 'test-mail-handover-browser.mjs', tier: 'full', why: 'four pages and two saved files driven by hand; the quick check keeps one headless load for mail (test-mail-boot-browser.mjs), and the handover logic is in test-mail-handover.ts (fast)' },
   { rig: 'test-mail-sanitize-browser.mjs', tier: 'full', why: 'about 17 s here: one page per attack, more than a hundred, so a load cannot be hidden by the next' },
   { rig: 'test-mail-trackers.ts', tier: 'fast', why: 'pure node, well under a second: which images are trackers and how List-Unsubscribe is read, the rules every reader row rests on' },
   { rig: 'test-mail-jmap-browser.mjs', tier: 'fast', why: 'one engine, about 2.5 s here: a JMAP account connected in the built shell against the local mock, and a saved file reopened without its token. It guards where a sign-in token may go, so the quick check runs it' },
