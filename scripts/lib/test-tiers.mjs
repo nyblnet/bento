@@ -81,6 +81,9 @@ export const ENTRIES = [
   { rig: 'test-mail-invite-browser.mjs', tier: 'full', why: 'two engines; the card clicked by hand. The rules are in test-mail-invite.ts (fast)' },
   { rig: 'test-mail-sanitize-browser.mjs', tier: 'full', why: 'about 17 s here: one page per attack, more than a hundred, so a load cannot be hidden by the next' },
 
+  // ---- convergence rigs with a deeper sweep
+  { rig: 'test-dash-sheetsync.ts', tier: 'fast', why: 'dash sheet add/delete/reorder convergence (0.5 s at 40 seeds); deeper in the sweep', sweepEnv: { SEEDS: '400', ACTORS: '4', STEPS: '250' } },
+
   // ---- platforms: what only a GitHub runner of another kind can run
   { job: /^home-desktop-/, tier: 'deep', why: 'needs Linux with WebKitGTK, TPM and keyring packages (apt), or Windows: the release Mac has neither, so the full check lists it NOT RUN' },
   { job: /^home-android-/, tier: 'deep', why: 'needs Java and the Android SDK (Gradle), absent on the release Mac today: listed NOT RUN until it has them' },
@@ -90,6 +93,7 @@ export const ENTRIES = [
   { args: /BENTO_BROWSER=(?:webkit|firefox)|\s--(?:webkit|firefox)\b/, tier: 'full', why: 'a second browser engine' },
 
   // ---- over 5 s on GitHub's runner (CI run of c5aa4b91, 2026-11-28)
+  { rig: 'test-dash-sheetsync-browser.mjs', tier: 'full', why: 'about 6 s here: two pages of one built file meeting on the BroadcastChannel, with settle waits between sheet adds, deletes, reorders and undos. The convergence rows themselves are in test-dash-sheetsync.ts (fast)' },
   { rig: 'test-spaces-chrome.ts', tier: 'full', why: '116 s: spaces chrome in a real browser, every surface' },
   { rig: 'test-home-web-build.mjs', tier: 'full', why: '65 s: builds home/web several ways' },
   { rig: 'test-home-web.mjs', tier: 'full', why: '50 s: home/web in a browser' },
