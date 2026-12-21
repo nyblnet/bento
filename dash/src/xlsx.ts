@@ -65,7 +65,8 @@ import {
   readZip, writeZip, ZipError, type ZipEntry,
 } from './zip.ts'
 import {
-  colToLetters, lettersToCol, mapNames, parseRef, shiftRefsForInsert,
+  colToLetters, formatRef, lettersToCol, mapNames, mapRefs, parseRef, qualify,
+  renameSheetRefs, REF_ERR, shiftRefsForInsert,
 } from './a1.ts'
 import {
   nameText, translateCellFormula, validateDefinedName, type NameProblem,
@@ -572,6 +573,10 @@ const BUILTIN_CODE: Record<number, string> = (() => {
     out[Number(id)] = kind === 'date' ? 'yyyy-mm-dd' : kind === 'time' ? 'hh:mm:ss'
       : kind === 'percent' ? '0%' : kind === 'money' ? '$#,##0.00' : '@'
   }
+  // 22 is `m/d/yyyy h:mm` — the one built-in DATE that carries a time (what
+  // Excel stamps when you type `1/1/2026 12:00`). A date-only stand-in made
+  // `formatHasTime` false and the import dropped the hour without a word.
+  out[22] = 'yyyy-mm-dd hh:mm'
   return out
 })()
 
@@ -629,6 +634,10 @@ interface RawCell {
   text?: string
   /** formula source WITHOUT a leading `=` */
   f?: string
+  /** an ARRAY formula's range (`<f t="array" ref="C1:C3">`) — a legacy
+   *  Ctrl+Shift+Enter block or an Excel 365 dynamic array. Never live: see
+   *  `readGridSheet`. */
+  array?: string
 }
 
 /**
@@ -701,6 +710,7 @@ function readSheetCells(xml: string, shared: string[]): {
       }
 
       let f: string | undefined
+      let array: string | undefined
       const fEl = element(c.body, 'f')
       if (fEl) {
         const kind = attr(fEl.a, 't') ?? ''
@@ -719,6 +729,7 @@ function readSheetCells(xml: string, shared: string[]): {
           }
         } else if (kind !== 'dataTable' && body) {
           f = body
+          if (kind === 'array') array = (attr(fEl.a, 'ref') ?? '').replace(/\$/g, '') || `${colToLetters(col)}${rowIdx + 1}`
         }
       }
 
@@ -727,7 +738,7 @@ function readSheetCells(xml: string, shared: string[]): {
         if (s > 0 && styled.length < CELL_FORMAT_BUDGET) styled.push({ row: rowIdx, col, s })
         continue
       }
-      cells.push({ row: rowIdx, col, t, s, v, text, f })
+      cells.push({ row: rowIdx, col, t, s, v, text, f, ...(array ? { array } : {}) })
     }
   }
 
@@ -1416,6 +1427,24 @@ export function liveFormula(
   return { ok: true }
 }
 
+/**
+ * `liveFormula`, plus the one refusal that is about the CELL rather than the
+ * text: an ARRAY formula (`<f t="array" ref="C1:C3">`). Its body can be
+ * perfectly ordinary (`A1:A3*B1:B3`), but Excel evaluates it as a block whose
+ * covered cells hold the results — a legacy Ctrl+Shift+Enter range or a 365
+ * spill. Made live as a plain formula, the anchor shows `#SPILL!` against the
+ * covered cells' cached constants (which never recompute), and a re-export
+ * without `t="array"` changes what Excel computes. So it stays Excel's: the
+ * cached values, the source in `xlsxF`, the block in `xlsxArray`, and the
+ * export writes the same `<f t="array">` back.
+ */
+function formulaGate(
+  c: RawCell, known: ReadonlySet<string>,
+): ReturnType<typeof liveFormula> & { array?: true } {
+  if (c.array) return { ok: false, why: 'it is an array formula', array: true }
+  return liveFormula(c.f ?? '', known)
+}
+
 // --- import --------------------------------------------------------------------
 
 export interface XlsxImportOpts {
@@ -1845,6 +1874,7 @@ function readOneSheet(
   let timeSeen = false
   let notLive = 0
   let liveCount = 0
+  let arrays = false
   const missingFns = new Set<string>()
   const missingNames = new Set<string>()
   let formatted = 0
@@ -1912,7 +1942,7 @@ function readOneSheet(
         // after it — off the top of the sheet, into `Sheet2!#REF!*3`. So the
         // very formula we were refusing to trust got corrupted on its way into
         // the field that exists to preserve it verbatim.
-        const live = liveFormula(cell.f, ctx.liveNames)
+        const live = formulaGate(cell, ctx.liveNames)
         if (live.ok) {
           // Row references shift by exactly the rows we did not import: the
           // blank rows above the table plus the header.
@@ -1927,8 +1957,12 @@ function readOneSheet(
           // The value stays (it is in `values` already); the source is kept
           // beside it, EXACTLY as the workbook wrote it, so nothing the author
           // wrote is lost and a re-export puts it back where it came from.
-          overrides[key] = { ...(overrides[key] ?? {}), xlsxF: `=${cell.f}` }
+          overrides[key] = {
+            ...(overrides[key] ?? {}), xlsxF: `=${cell.f}`,
+            ...(cell.array ? { xlsxArray: cell.array } : {}),
+          }
           notLive++
+          if ('array' in live && live.array) arrays = true
           if ('fn' in live && live.fn) missingFns.add(live.fn)
           if ('name' in live && live.name) missingNames.add(live.name)
         }
@@ -1979,7 +2013,8 @@ function readOneSheet(
     const nms = [...missingNames].slice(0, 4).join(', ')
     const why = fns ? t('dash doesn’t have {fns} yet', { fns })
       : nms ? t('dash couldn’t follow {names}', { names: nms })
-        : t('references to other sheets or outside data')
+        : arrays ? t('Excel array formulas')
+          : t('references to other sheets or outside data')
     findings.push({
       code: 'formula-not-live', sheet: name,
       message: notLive === 1
@@ -2246,6 +2281,7 @@ function readGridSheet(
   let painted = 0
   let paintSkipped = 0
   let leap = false
+  let arrays = false
   let lastRow = -1
   let lastCol = -1
   const missingFns = new Set<string>()
@@ -2271,12 +2307,19 @@ function readGridSheet(
     const val = gridValue(c, styles, epoch1904)
     if (val.leap1900) leap = true
     if (c.f !== undefined) {
-      const gate = liveFormula(c.f, liveNames)
+      const gate = formulaGate(c, liveNames)
       if (gate.ok) {
         cell.f = `=${c.f}`
       } else {
         if (val.v !== undefined) cell.v = val.v
         cell.xlsxF = `=${c.f}`
+        // The value the source was kept AGAINST. `xlsxF` is only Excel's while
+        // the cell still shows what Excel computed: an editor that overwrites
+        // or clears `v` (any build, any peer — none of them know `xlsxF`)
+        // leaves the two disagreeing, and the export then writes the edit,
+        // not a formula that `fullCalcOnLoad` would use to undo it.
+        cell.xlsxV = val.v ?? null
+        if (c.array) { cell.xlsxArray = c.array; arrays = true }
         notLive++
         if ('fn' in gate && gate.fn) missingFns.add(gate.fn)
         if ('name' in gate && gate.name) missingNames.add(gate.name)
@@ -2390,7 +2433,8 @@ function readGridSheet(
     const nms = [...missingNames].slice(0, 4).join(', ')
     const why = fns ? t('dash doesn’t have {fns} yet', { fns })
       : nms ? t('dash couldn’t follow {names}', { names: nms })
-        : t('references to other sheets or outside data')
+        : arrays ? t('Excel array formulas')
+          : t('references to other sheets or outside data')
     findings.push({
       code: 'formula-not-live', sheet: name,
       message: notLive === 1
@@ -2830,6 +2874,8 @@ export async function exportXlsx(
   const tableXml: Array<string | undefined> = []
   const names: string[] = []
 
+  // Names first, so every formula can be told what the sheets it names are
+  // called in Excel and which of them count rows from a header (`ExcelRefs`).
   for (const sheet of tables) {
     const name = safeSheetName(sheet.name, taken)
     if (name !== sheet.name) {
@@ -2839,9 +2885,16 @@ export async function exportXlsx(
       })
     }
     names.push(name)
+  }
+  const refs: ExcelRefs = {
+    datasets: new Set(tables.filter((s) => s.kind === 'table').map((s) => s.name.toLowerCase())),
+    renamed: tables.map((s, i) => ({ from: s.name, to: names[i] })).filter((r) => r.from !== r.to),
+  }
+
+  for (const sheet of tables) {
     const written = sheet.kind === 'canvas'
-      ? writeGridSheet(sheet, styles, strings, findings)
-      : writeSheet(sheet, styles, strings, opts, findings, sheetXml.length)
+      ? writeGridSheet(sheet, styles, strings, findings, refs)
+      : writeSheet(sheet, styles, strings, opts, findings, sheetXml.length, refs)
     sheetXml.push(written.xml)
     tableXml.push(written.table)
   }
@@ -2936,9 +2989,79 @@ function columnHasTime(data: ColumnData | undefined, rows: number): boolean {
 }
 
 /** Rows of one sheet, and the `ListObject` part that goes beside it. */
+/** What a live formula needs to know about the OTHER sheets to be spelled in
+ *  Excel's coordinates — see `toExcelFormula`. */
+interface ExcelRefs {
+  /** lower-cased names of the DATASET sheets: their row 1 is a header in Excel */
+  datasets: ReadonlySet<string>
+  /** sheets `safeSheetName` had to rename on the way out */
+  renamed: ReadonlyArray<{ from: string; to: string }>
+}
+
+/**
+ * A live dash formula (no `=`) as Excel must read it, from a formula on sheet
+ * `self`.
+ *
+ * TWO COORDINATE SYSTEMS. A dataset's address counts DATA rows (`Data!B1` is
+ * its first data row, cellformula.ts `rowBaseOf`); the worksheet a dataset
+ * becomes has its header in row 1. So every reference INTO a dataset —
+ * unqualified on the dataset itself, or `Data!B1` from anywhere, a
+ * spreadsheet included — moves down one row, `$` or not (the `$` pins a
+ * reference against copying, not against the sheet growing a header). A
+ * spreadsheet's B9 is Excel's B9 and stays. Without this a spreadsheet's
+ * `=SUM(Data!B1:B3)` reached Excel as the header plus two values.
+ *
+ * Then a sheet the export had to rename is respelled in every qualifier, so
+ * `'A very long name…'!A1` does not become a `#REF!` in Excel.
+ */
+function toExcelFormula(body: string, self: string, refs: ExcelRefs): string {
+  const down = (r: Parameters<typeof formatRef>[0]): string =>
+    r.row + 1 >= SHEET_MAX_ROWS ? REF_ERR : formatRef({ ...r, row: r.row + 1 })
+  let out = mapRefs(body, (u) => {
+    if (!refs.datasets.has((u.sheet ?? self).toLowerCase())) return u.text
+    // The qualifier exactly as written (`'Data'!` stays quoted), only the rows move.
+    const bang = u.sheet === undefined ? -1 : u.text.lastIndexOf('!')
+    const q = (ref: string): string => bang < 0 ? qualify(u.sheet, ref) : `${u.text.slice(0, bang + 1)}${ref}`
+    const a = down(u.from)
+    if (!u.to) return a === REF_ERR ? REF_ERR : q(a)
+    const b = down(u.to)
+    return a === REF_ERR || b === REF_ERR ? REF_ERR : q(`${a}:${b}`)
+  })
+  for (const r of refs.renamed) out = renameSheetRefs(out, r.from, r.to)
+  return out
+}
+
+/** `<f>` for a formula Excel holds as an ARRAY block: `t="array"` with the
+ *  block re-anchored on the cell it is written to (the block's SIZE is what
+ *  the import kept). An unreadable block is no array. */
+function arrayRef(at: string, block: unknown): string | undefined {
+  if (typeof block !== 'string') return undefined
+  const b = refBox(block.replace(/\$/g, ''))
+  const a = parseRef(at)
+  if (!b || !a) return undefined
+  const h = b.bottom - b.top
+  const w = b.right - b.left
+  if (a.row + h >= SHEET_MAX_ROWS || a.col + w >= SHEET_MAX_COLS) return undefined
+  return h || w ? `${at}:${colToLetters(a.col + w)}${a.row + h + 1}` : at
+}
+const formulaXml = (body: string, at: string, block: unknown): string => {
+  const ref = block === undefined ? undefined : arrayRef(at, block)
+  return ref ? `<f t="array" ref="${ref}">${escapeXml(body)}</f>` : `<f>${escapeXml(body)}</f>`
+}
+
+/** Is a kept Excel source (`xlsxF`) still the cell's? Only while the value it
+ *  was kept against (`xlsxV`) is the value the cell shows. A cell with no
+ *  `xlsxV` predates the guard (a dataset import) and is trusted, as before. */
+function xlsxStill(cell: Record<string, unknown>): boolean {
+  if (!('xlsxV' in cell)) return true
+  const v = cell.v ?? null
+  const was = cell.xlsxV ?? null
+  return v === was || (typeof v === 'number' && typeof was === 'number' && Number.isNaN(v) && Number.isNaN(was))
+}
+
 function writeSheet(
   sheet: TableSheet, styles: StyleBook, strings: Strings,
-  opts: XlsxExportOpts, findings: XlsxFinding[], index: number,
+  opts: XlsxExportOpts, findings: XlsxFinding[], index: number, refs: ExcelRefs,
 ): { xml: string; table?: string } {
   const cols = sheet.columns.filter((c) => !c.hidden)
   const rows = sheet.rids.reduce((n, [, c]) => n + c, 0)
@@ -2981,7 +3104,7 @@ function writeSheet(
         // it would run a cross-sheet reference through a1.ts, which cannot see
         // past the `!` and would silently renumber the other sheet's row.
         const body = live
-          ? shiftRefsForInsert(src.replace(/^=/, ''), 'row', 0, 1)
+          ? toExcelFormula(src.replace(/^=/, ''), sheet.name, refs)
           : src.replace(/^=/, '')
         // A cached value if dash happens to hold one. It is NOT authoritative —
         // dash computes a formula cell live and never writes the result back,
@@ -2992,7 +3115,7 @@ function writeSheet(
         const cached = over && 'v' in over ? over.v : readCell(sheet.data[col.id], r)
         const cachedXml = cached === null || cached === undefined || cached === ''
           ? '' : cachedValue(cached, col.type)
-        cells.push(`<c r="${ref}" s="${style}"><f>${escapeXml(body)}</f>${cachedXml}</c>`)
+        cells.push(`<c r="${ref}" s="${style}">${formulaXml(body, ref, live ? undefined : over?.xlsxArray)}${cachedXml}</c>`)
         continue
       }
 
@@ -3156,6 +3279,7 @@ function gridValueXml(ref: string, style: number, v: unknown, fmt: unknown, stri
  */
 function writeGridSheet(
   sheet: CanvasSheet, styles: StyleBook, strings: Strings, findings: XlsxFinding[],
+  refs: ExcelRefs,
 ): { xml: string; table?: string } {
   const byRow = new Map<number, Array<{ col: number; cell: CanvasCell }>>()
   let lastRow = 0
@@ -3196,16 +3320,18 @@ function writeGridSheet(
         : paint
       const style = code || look ? styles.at(code, look) : 0
       const live = typeof cell.f === 'string' && cell.f ? cell.f : undefined
-      const kept = !live && typeof cell.xlsxF === 'string' && cell.xlsxF ? cell.xlsxF : undefined
+      const kept = !live && typeof cell.xlsxF === 'string' && cell.xlsxF && xlsxStill(cell)
+        ? cell.xlsxF : undefined
       if (live) {
         // No cached value: dash computes it on paint and never stores it, and
         // `fullCalcOnLoad` makes every consumer compute it on open.
-        cells.push(`<c r="${ref}" s="${style}"><f>${escapeXml(live.replace(/^=/, ''))}</f></c>`)
+        const body = toExcelFormula(live.replace(/^=/, ''), sheet.name, refs)
+        cells.push(`<c r="${ref}" s="${style}"><f>${escapeXml(body)}</f></c>`)
         continue
       }
       if (kept) {
         const v = cell.v
-        const f = `<f>${escapeXml(kept.replace(/^=/, ''))}</f>`
+        const f = formulaXml(kept.replace(/^=/, ''), ref, cell.xlsxArray)
         if (typeof v === 'number' && Number.isFinite(v)) cells.push(`<c r="${ref}" s="${style}">${f}<v>${v}</v></c>`)
         else if (typeof v === 'boolean') cells.push(`<c r="${ref}" s="${style}" t="b">${f}<v>${v ? 1 : 0}</v></c>`)
         else if (typeof v === 'string' && v) cells.push(`<c r="${ref}" s="${style}" t="str">${f}<v>${escapeXml(v)}</v></c>`)
