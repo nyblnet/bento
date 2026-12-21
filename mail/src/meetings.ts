@@ -238,7 +238,7 @@ export function reminders(list: readonly Upcoming[], defaultBefore: number | nul
       const s = a && typeof a.before === 'string' ? a.before.trim() : '';
       let n = /^P/i.test(s) ? durationMinutes(s) : NaN;
       // durationMinutes reads anything unreadable as 0: only a written zero is "at the start"
-      if (n === 0 && !/^P(?:0+[DW]|T0+[HMS])$/i.test(s)) n = NaN;
+      if (n === 0 && !/^P(?=[^1-9]*\d)[0DWTHMS]+$/i.test(s)) n = NaN;
       if (Number.isFinite(n) && n >= 0 && n <= 7 * 1440) leads.add(n);
     }
     if (!leads.size && defaultBefore !== null && Number.isFinite(defaultBefore) && defaultBefore >= 0) leads.add(defaultBefore);

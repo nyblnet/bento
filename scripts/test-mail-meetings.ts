@@ -148,6 +148,8 @@ const rcal = [{ id: 'c', events: [
 const rl = upcoming(rcal, NOW, NOW + 26 * 60 * MIN, 'UTC');
 eq(reminders(rl, null).map((r) => [r.item.ev.id, r.before]), [['own', 1440], ['own', 15]], 'only the event\'s own: both its alarms, soonest due first; nothing for the plain one');
 eq(reminders([{ ...rl[0], ev: { ...rl[0].ev, alarms: [{ before: 'PT0M' }] } }], null).map((r) => r.before), [0], 'an alarm at the start is kept');
+eq(['PT0H0M', 'P0DT0H0M0S', 'PT0S', 'PT', 'P'].map((b) => reminders([{ ...rl[0], ev: { ...rl[0].ev, alarms: [{ before: b }] } }], null).map((r) => r.before)),
+  [[0], [0], [0], [], []], 'any spelling of zero is at the start; an empty duration is no alarm');
 eq(reminders(rl, 10).map((r) => [r.item.ev.id, r.before]).sort(), [['own', 15], ['own', 1440], ['plain', 10]].sort(),
   'with a 10-minute default: the plain event gets it, the event with alarms keeps its own');
 const all = reminders(rl, 10);

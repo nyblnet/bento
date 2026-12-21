@@ -193,6 +193,9 @@ export function mountMeetings(ctx: AppContext): { refresh(): void } {
   const join = button('m-meet-join', () => { void ctx.commands.run('meet.join'); });
   join.append(camera(15), el('span', 'm-btn-label', t('Join')));
   chip.append(what, join);
+  // views.ts' window-level Enter (mail.open) would otherwise take Enter from
+  // a focused chip button and open a conversation instead: Enter is the button's
+  for (const b of [what, join]) b.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.stopPropagation(); });
   chrome.tools.prepend(chip);
 
   let current: Upcoming | null = null;
