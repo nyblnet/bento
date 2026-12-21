@@ -236,18 +236,20 @@ const KEEP_ENGLISH = new Map<string, string>([
  * correct one. So the correct ones are listed instead, per locale, and stay
  * countable as translated because they are.
  */
+// 'URL' (a field kind) is the word every one of these languages' Excel,
+// Sheets and Airtable use for a web address.
 const SAME_AS_ENGLISH: Record<string, string[]> = {
-  es: ['Total', 'Editor', 'General', 'Series'],
-  fr: ['Auto', 'Date', 'Format', 'Orientation', 'Portrait', 'Source', 'Surface', 'Total', 'Type'],
+  es: ['Total', 'Editor', 'General', 'Series', 'URL'],
+  fr: ['Auto', 'Date', 'Format', 'Orientation', 'Portrait', 'Source', 'Surface', 'Total', 'Type', 'URL'],
   // Japanese and Simplified-Chinese Excel name a new sheet "Sheet2" too, and a
   // name that matches the reader's own Excel is the whole point of the key.
-  ja: ['OK', 'Sheet{n}'],
+  ja: ['OK', 'Sheet{n}', 'URL'],
   'zh-Hans': ['Sheet{n}'],
-  de: ['Dashboard', 'Format', 'Live', 'Name', 'OK', 'Symbol', 'Text', 'Updates'],
-  it: ['Dashboard', 'Editor', 'File', 'Formula', 'Max', 'Min', 'OK', 'vs'],
+  de: ['Dashboard', 'Format', 'Live', 'Name', 'OK', 'Symbol', 'Text', 'Updates', 'URL'],
+  it: ['Dashboard', 'Editor', 'File', 'Formula', 'Max', 'Min', 'OK', 'vs', 'URL'],
   // 'Total' and 'Editor' are the same word in Portuguese; 'OK' and 'vs' are
   // borrowed unchanged, as they are in the Italian list above.
-  pt: ['Editor', 'OK', 'Total', 'vs'],
+  pt: ['Editor', 'OK', 'Total', 'vs', 'URL'],
 }
 
 // --- sweeping the source -----------------------------------------------------
