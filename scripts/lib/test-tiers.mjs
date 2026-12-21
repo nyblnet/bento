@@ -80,6 +80,8 @@ export const ENTRIES = [
   { rig: 'test-mail-outgoing-browser.mjs', tier: 'full', why: 'two engines; every way out of mail driven by hand. The exact check itself is in test-mail-grants.ts (fast)' },
   { rig: 'test-mail-invite-browser.mjs', tier: 'full', why: 'two engines; the card clicked by hand. The rules are in test-mail-invite.ts (fast)' },
   { rig: 'test-mail-sanitize-browser.mjs', tier: 'full', why: 'about 17 s here: one page per attack, more than a hundred, so a load cannot be hidden by the next' },
+  { rig: 'test-mail-quotes.ts', tier: 'fast', why: 'pure node, well under a second: which end of a message folds as trimmed content, and what never does' },
+  { rig: 'test-mail-quotes-browser.mjs', tier: 'full', why: 'a second browser load for mail (about 6 s), the folds driven by the keyboard in and out of the frame; the rules are in test-mail-quotes.ts (fast), and the quick check keeps one headless load per app' },
 
   // ---- platforms: what only a GitHub runner of another kind can run
   { job: /^home-desktop-/, tier: 'deep', why: 'needs Linux with WebKitGTK, TPM and keyring packages (apt), or Windows: the release Mac has neither, so the full check lists it NOT RUN' },

@@ -17,6 +17,10 @@
 //     or rendered, apart from small images the HTML itself refers to by cid.
 //   - the sender's ADDRESS is always on screen. A display name is whatever the
 //     sender typed.
+//   - trimmed content (quotes.ts: the quoted history and signature at the
+//     end) is folded behind one "•••" control, in the drawing only. Plain text
+//     is folded here; HTML by the sanitizer, into a <details> that toggles
+//     with no script inside the frame. The stored bytes never change.
 
 import { el } from './chrome.ts';
 import { t } from './i18n.ts';
@@ -27,6 +31,9 @@ import { sanitizeHtml, inspectLink, type SafeHtml } from './sanitize.ts';
 import { messageFrame } from './frame.ts';
 import type { ThreadMessage } from './thread.ts';
 import { when } from './thread.ts';
+import { bodyLines, findTrim, foldByDefault, isForward, repeats, LONG_QUOTE, type Trim } from './quotes.ts';
+import { bodyText } from './search.ts';
+import './quotes.css';
 import { icon, iconButton, textButton, openDialog, openMenu, fullDate, listDate, byteSize, count, download, safeName, exportOut } from './mail-ui.ts';
 
 export type MessageAction = 'reply' | 'replyAll' | 'forward' | 'export' | 'source' | 'edit' | 'star';
@@ -60,6 +67,9 @@ export interface Reader {
   show(key: string, items: ThreadMessage[]): void;
   /** the message Reply and the other per-message actions apply to */
   focused(): ThreadMessage | null;
+  /** show or fold the trimmed content of the focused message (or the newest
+   *  open one that has some); false when no open message has any */
+  toggleTrimmed(): boolean;
 }
 
 const CID_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
@@ -145,19 +155,51 @@ function linkify(line: string, into: HTMLElement, onLink: (href: string, text: s
   if (last < line.length) into.append(line.slice(last));
 }
 
-function textBody(text: string, onLink: (href: string, text: string) => void): HTMLElement {
-  const box = el('div', 'mv-text');
-  const src = text.length > TEXT_CAP ? text.slice(0, TEXT_CAP) : text;
-  const lines = src.replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n');
+function drawLines(lines: readonly string[], from: number, to: number, box: HTMLElement, onLink: (href: string, text: string) => void): void {
   let quote: HTMLElement | null = null;
-  for (let i = 0; i < lines.length; i++) {
+  for (let i = from; i < to; i++) {
     const line = lines[i];
     const quoted = line.charCodeAt(0) === 62;      // '>'
     if (quoted && !quote) { quote = el('span', 'mv-quote'); box.append(quote); }
     if (!quoted) quote = null;
     const into = quote ?? box;
     linkify(line, into, onLink);
-    if (i < lines.length - 1) into.append('\n');
+    if (i < to - 1) into.append('\n');
+  }
+}
+
+const capped = (text: string) => (text.length > TEXT_CAP ? text.slice(0, TEXT_CAP) : text);
+
+/** The trimmed-content control: "•••", named for a screen reader and a tooltip. */
+function trimButton(folded: boolean, onToggle: () => void): HTMLButtonElement {
+  const label = folded ? t('Show trimmed content') : t('Hide trimmed content');
+  const b = textButton('•••', onToggle, 'mv-trim');
+  b.setAttribute('aria-expanded', String(!folded));
+  b.setAttribute('aria-label', label);
+  b.title = `${label} (.)`;
+  // Enter and Space press the button. The app's own Enter (open the
+  // conversation under the cursor) must not take them first.
+  b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); });
+  return b;
+}
+
+interface TextTrim { trim: Trim; folded: boolean; toggle: () => void }
+
+function textBody(text: string, onLink: (href: string, text: string) => void, trim: TextTrim | null = null): HTMLElement {
+  const box = el('div', 'mv-text');
+  const lines = bodyLines(capped(text));
+  if (!trim) drawLines(lines, 0, lines.length, box, onLink);
+  else {
+    let shown = trim.trim.start;
+    while (shown > 0 && lines[shown - 1].trim() === '') shown--;
+    drawLines(lines, 0, shown, box, onLink);
+    box.append(trimButton(trim.folded, trim.toggle));
+    if (!trim.folded) {
+      const rest = el('div', 'mv-trimmed');
+      rest.dataset.kind = trim.trim.kind;
+      drawLines(lines, trim.trim.start, trim.trim.end, rest, onLink);
+      box.append(rest);
+    }
   }
   if (text.length > TEXT_CAP) box.append(el('div', 'mv-text-more', t('This message is very long. The rest is in Show source.')));
   return box;
@@ -181,6 +223,30 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
   /** messages shown as plain text though they have HTML */
   const plain = new Set<string>();
   const nodes = new Map<string, HTMLElement>();
+  /** the reader's own choice to show (true) or fold (false) a message's
+   *  trimmed content; absent: the default (quotes.ts foldByDefault) */
+  const trimChoice = new Map<string, boolean>();
+  /** messages drawn with trimmed content, and whether it is folded now */
+  const trimFolded = new Map<string, boolean>();
+
+  function toggleTrim(id: string, refocus: boolean) {
+    if (!trimFolded.has(id)) return;
+    trimChoice.set(id, trimFolded.get(id)!);
+    focusedId = id;
+    redraw(id);
+    if (refocus) (nodes.get(id)?.querySelector('.mv-trim') as HTMLElement | null)?.focus();
+  }
+
+  /** The bodies of the messages before `id` in the conversation, as text. */
+  function earlierText(id: string): string[] {
+    const out: string[] = [];
+    for (const it of items) {
+      if (it.msg.id === id) break;
+      const q = env.parse(it.msg);
+      out.push(q.text.trim() ? capped(q.text) : bodyText('', q.html));
+    }
+    return out;
+  }
 
   const onLink = (href: string, text: string) => showLink(href, text, env);
 
@@ -339,9 +405,13 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
     const hasText = p.text.trim() !== '';
     const asText = !hasHtml || (hasText && plain.has(msg.id));
     let safe: SafeHtml | null = null;
+    trimFolded.delete(msg.id);
     if (!asText) {
       const remote = loadNext.delete(msg.id);
-      safe = sanitizeHtml(p.html, { remote, cid: cidResolver(p) });
+      // HTML history is always folded until asked: the frame cannot say what it shows
+      const showTrim = trimChoice.get(msg.id) === true;
+      safe = sanitizeHtml(p.html, { remote, cid: cidResolver(p), trim: { label: t('Show trimmed content'), open: showTrim } });
+      if (safe.trimmed > 0) trimFolded.set(msg.id, !showTrim);
       if (safe.blocked > 0) {
         const tip = t('Images load straight from the sender’s server, which then learns your network address and when you opened this.');
         const once = textButton(t('Load for this message'), () => { loadNext.add(msg.id); redraw(msg.id); }, 'mv-notice-btn');
@@ -360,7 +430,21 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
       const links = linkList(safe.links);
       if (links) body.append(links);
     } else if (hasText) {
-      body.append(textBody(p.text, onLink));
+      const trim = findTrim(bodyLines(capped(p.text)), { forward: isForward(msg.sum.subject) });
+      let tt: TextTrim | null = null;
+      if (trim) {
+        const choice = trimChoice.get(msg.id);
+        let folded: boolean;
+        if (choice !== undefined) folded = !choice;
+        else {
+          const lines = bodyLines(capped(p.text));
+          const earlier = trim.kind === 'quote' && trim.hidden < LONG_QUOTE ? earlierText(msg.id) : [];
+          folded = foldByDefault(trim, earlier.length > 0 && repeats(lines.slice(trim.start, trim.end).join('\n'), earlier));
+        }
+        trimFolded.set(msg.id, folded);
+        tt = { trim, folded, toggle: () => toggleTrim(msg.id, true) };
+      }
+      body.append(textBody(p.text, onLink, tt));
     } else {
       body.append(el('div', 'mv-text mv-text-none', t('This message has no text.')));
     }
@@ -376,13 +460,24 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
     card.append(body);
     if (atts) card.append(atts);
 
-    if (hasHtml && hasText) {
-      const toggle = textButton(asText ? t('Show formatted message') : t('Show plain text'), () => {
-        if (plain.has(msg.id)) plain.delete(msg.id); else plain.add(msg.id);
-        redraw(msg.id);
-      }, 'mv-plain-toggle');
+    const htmlTrim = !asText && trimFolded.has(msg.id);
+    if ((hasHtml && hasText) || htmlTrim) {
       const foot = el('div', 'mv-msg-foot');
-      foot.append(toggle);
+      if (htmlTrim) {
+        // the same choice as the "•••" inside the frame, from outside it
+        const folded = trimFolded.get(msg.id)!;
+        const b = textButton(folded ? t('Show trimmed content') : t('Hide trimmed content'), () => toggleTrim(msg.id, false), 'mv-plain-toggle mv-trim-html');
+        b.setAttribute('aria-expanded', String(!folded));
+        b.title = `${b.textContent} (.)`;
+        foot.append(b);
+      }
+      if (hasHtml && hasText) {
+        const toggle = textButton(asText ? t('Show formatted message') : t('Show plain text'), () => {
+          if (plain.has(msg.id)) plain.delete(msg.id); else plain.add(msg.id);
+          redraw(msg.id);
+        }, 'mv-plain-toggle');
+        foot.append(toggle);
+      }
       card.append(foot);
     }
     return card;
@@ -410,6 +505,7 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
         key = nextKey;
         expanded.clear();
         plain.clear();
+        trimChoice.clear();
         // open what has not been read, and always the newest
         for (const it of next) if (!it.msg.flags.seen && !it.msg.flags.draft) expanded.add(it.msg.id);
         if (next.length) expanded.add(next[next.length - 1].msg.id);
@@ -437,6 +533,16 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
     },
     focused() {
       return items.find((it) => it.msg.id === focusedId) ?? items[items.length - 1] ?? null;
+    },
+    toggleTrimmed() {
+      const open = (id: string) => expanded.has(id) && trimFolded.has(id);
+      let id = open(focusedId) ? focusedId : '';
+      for (let i = items.length - 1; i >= 0 && !id; i--) if (open(items[i].msg.id)) id = items[i].msg.id;
+      if (!id) return false;
+      const btn = nodes.get(id)?.querySelector('.mv-trim');
+      toggleTrim(id, !!btn && document.activeElement === btn);
+      nodes.get(id)?.querySelector('.mv-trim, .mv-trim-html')?.scrollIntoView({ block: 'nearest' });
+      return true;
     },
   };
 }

@@ -77,6 +77,15 @@ Three rules the format is built on:
   parse), save wiring, and the `window.bento` scripting surface
   (`doc`, `store`, `save()`, `serialize()`, `loadDoc(json)`, `i18n`).
 
+- `src/quotes.ts`: trimmed content. Finds the quoted history and signature at
+  the end of a plain-text message (nine languages' attributions, Outlook's
+  header blocks, phone footers) and names the HTML elements the common clients
+  wrap a quote in. Pure; the reader folds what it finds behind "•••" (key `.`),
+  and the sanitizer wraps HTML quotes in a `<details>` that works with no
+  script in the frame. Only the drawing changes, never the stored bytes.
+  Conservative: only the end folds, never an inline answer, a forward's
+  content or the only content, never fewer than three lines.
+
 ## Not yet on the platform checklist
 
 Stated rather than implied (`docs/PLATFORM.md` section 10): no autosave, no

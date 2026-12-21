@@ -103,3 +103,12 @@ runs:
       # listed. Reading one changes nothing. Also the day shown beside it.
       shell: bento-step {0}
       run: node scripts/test-mail-invite.ts
+
+    - name: Mail trimmed content rig
+      # Which end of a plain-text message folds behind "•••": quoted history
+      # under an attribution in nine languages, Outlook's header blocks,
+      # signatures and phone footers. Never an inline answer, a forward's
+      # content, the only content, or fewer than three lines. Whether a quote
+      # repeats the conversation, and which HTML elements are quote blocks.
+      shell: bento-step {0}
+      run: node scripts/test-mail-quotes.ts
