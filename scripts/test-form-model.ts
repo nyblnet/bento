@@ -26,6 +26,7 @@ import {
   type FormDoc, type Response,
 } from '../form/src/model.ts'
 import { starterDoc } from '../form/src/starter.ts'
+import { previewContent, PREVIEW_QUESTIONS, PREVIEW_OPTIONS } from '../form/src/preview.ts'
 import type { Envelope } from '../form/src/contract.ts'
 import { mintCollectKey, seal, open, encodeFileMany, readEnvelopes } from '../form/src/seal.ts'
 import { envelopesFromFileText, looksLikeHtml, readCollectorFile, MAX_COLLECTOR_FILE_CHARS } from '../form/src/collectorfile.ts'
@@ -475,6 +476,37 @@ H('a collector file handed back is read as text')
   const ver = (version: unknown) => { const x = readCollectorFile(page(block(esc({ ...c, version }))), real.docId); return x.ok && x.newer }
   ok(ver(VERSION) === false && ver(VERSION + 1) === true && ver(undefined) === true, 'a newer version, or none, is marked as not to be written over')
   ok(readCollectorFile(page(block(esc({ ...c, docId: 'anything-at-all' }))), real.docId).ok, 'the file\'s own docId is not what ties it to the form')
+}
+
+H('the thumbnail still shows a copy\'s first questions, and an owner file\'s title and count only')
+{
+  const SECRET = 'Zebra Answer Forty-Two'
+  const owner: FormDoc = {
+    format: FORMAT, version: VERSION, docId: 'doc-still', title: 'Still life', description: 'Owner-only words',
+    collect: { v: 1, pub: 'PUB', priv: 'PRIVATE-KEY-MATERIAL' },
+    pages: [{ id: 'p1', items: [
+      { id: 'q1', type: 'choice', label: 'First question', required: true, options: ['A', 'B', 'C', 'D', 'E', 'F'].map((l) => ({ id: `o${l}`, label: l })) },
+      { id: 'n1', type: 'note', label: 'A note' },
+      { id: 'q2', type: 'text', label: 'Second' }, { id: 'q3', type: 'text', label: 'Third' },
+      { id: 'q4', type: 'text', label: 'Fourth' }, { id: 'q5', type: 'text', label: 'Fifth' },
+    ] }, { id: 'p2', items: [{ id: 'q6', type: 'text', label: 'On page two' }] }],
+    responses: { r1: { rid: 'r1', at: 1, rev: 'x', answers: { q2: SECRET } } },
+  }
+  const o = previewContent(owner)
+  ok(o.kind === 'owner' && o.title === 'Still life' && o.count === 6 && !J(o).includes(SECRET) && !J(o).includes('PRIVATE') && !J(o).includes('First question') && !J(o).includes('Owner-only'),
+    `an owner file: the title and the question count, no answer, key, label or description (${J(o)})`)
+  const c = previewContent(respondentCopy(owner)!)
+  ok(c.kind === 'copy' && c.questions.length === PREVIEW_QUESTIONS && c.questions[0].label === 'First question' && c.questions[0].required
+    && c.questions[0].options.length === PREVIEW_OPTIONS && c.questions[0].more === 2 && c.more === 1 && c.description === 'Owner-only words'
+    && !J(c).includes('A note') && !J(c).includes('On page two'),
+  `a form copy: the first page's first questions, options cut with a count, no note, nothing from page two (${J(c)})`)
+  const grid = previewContent({ ...respondentCopy(owner)!, pages: [{ id: 'p1', items: [
+    { id: 'g', type: 'matrix', label: 'Grid', rows: [{ id: 'r1', label: 'Food' }, { id: 'r2', label: 'Venue' }], options: [{ id: 'c1', label: 'Bad' }, { id: 'c2', label: 'Good' }] },
+  ] }] })
+  ok(grid.kind === 'copy' && J(grid.questions[0].options) === J(['Food', 'Venue']),
+    `a grid shows the rows it asks about, not its column headings (${J(grid)})`)
+  const col = previewContent({ ...collectorCopy(owner)!, sealed: [{ v: 1, ct: SECRET } as unknown as Envelope] })
+  ok(col.kind === 'copy' && !J(col).includes(SECRET), 'a collector: the same, and nothing of what it collected')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)

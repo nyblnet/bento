@@ -26,6 +26,8 @@ import {
 } from './model.ts'
 import { cleanAnswers, hasOther, ratingMax, scaleRange, validate, visibleIds } from './logic.ts'
 import type { FillOpts, Problem, Submitted, Unmount } from './contract.ts'
+import { trustLine } from './trust.ts'
+import { printSheet, receiptSheet } from './print.ts'
 
 const DRAFT_DELAY = 400
 /** The text beside "Other" is a few words, not an essay. */
@@ -937,7 +939,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
       form.append(d)
     }
     if (!o.preview) {
-      form.append(h('p', 'fm-fill-mode', t("Your answers are sealed in this browser. Only the form's owner can open them.")))
+      form.append(trustLine(doc.collect?.pub))
     }
 
     summaryEl = h('div', 'fm-fill-summary')
@@ -999,7 +1001,12 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
       draftTimer = undefined
       try { o.saveDraft(null) } catch { /* nothing to show */ }
       if (o.collector) showCollected(done)
-      else showDone(done)
+      else {
+        // kept on the Submitted, which the host hands back on a redraw, so the
+        // receipt survives a change of language (never on a collector: rule 6)
+        done.answers = clean
+        showDone(done)
+      }
     } catch {
       if (!dead) showFailure()
     } finally {
@@ -1154,6 +1161,15 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     const acts = h('div', 'fm-fill-nav')
     acts.append(save, copy)
     const more = h('div', 'fm-fill-nav')
+    // a copy for the person's own records, in place of an e-mailed one
+    const given = s.answers
+    if (given) {
+      const print = h('button', 'fm-btn', t('Print my answers'))
+      print.type = 'button'
+      print.dataset.printReceipt = ''
+      print.addEventListener('click', () => printSheet(receiptSheet(doc, given, s.rid, s.at ? new Date(s.at) : undefined)))
+      more.append(print)
+    }
     more.append(again)
     box.append(acts, status, details, more)
     host.replaceChildren(box)
