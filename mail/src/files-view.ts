@@ -26,6 +26,8 @@ import { saveAttachment } from './mail-reader.ts';
 
 const WINDOW = 200;
 const SLICE_MS = 12;
+/** how often the rows are redrawn while attachments are still being read */
+const DRAW_MS = 250;
 
 export interface FilesEnv {
   ctx: AppContext;
@@ -84,6 +86,8 @@ export function createFilesView(env: FilesEnv): FilesView {
   let done = false;
   let read = 0, total = 0;
   let timer = 0;
+  /** when the rows were last drawn during this reading (0: not yet) */
+  let drawn = 0;
   let filterText = '';
   let kind: FileKind | '' = '';
 
@@ -149,7 +153,11 @@ export function createFilesView(env: FilesEnv): FilesView {
     done = res.done;
     read = res.read;
     total = res.total;
-    render(true);
+    // While reading, the rows are redrawn at most every DRAW_MS (the progress
+    // line every slice): drawing a window of rows costs more than a slice of
+    // reading, and redrawing it per slice is what stalled the page.
+    const now = performance.now();
+    if (done || !drawn || now - drawn >= DRAW_MS) { drawn = now; render(true); } else paintStatus();
     if (!done) timer = window.setTimeout(pump, 0);
   }
 
@@ -220,16 +228,20 @@ export function createFilesView(env: FilesEnv): FilesView {
     else list.removeAttribute('aria-activedescendant');
   }
 
-  function render(keep = false) {
-    rows = filterFiles(all, filterText, kind);
-    const top = keep ? list.scrollTop : 0;
-    if (!keep) limit = WINDOW;
-    countText.textContent = rows.length === 1 ? t('1 file') : t('{n} files', { n: count(rows.length) });
+  function paintStatus() {
     status.hidden = done;
     if (!done) {
       statusText.textContent = t('Reading attachments: {read} of {total} messages', { read: count(read), total: count(total) });
       fill.style.width = `${total ? Math.round((read / total) * 100) : 0}%`;
     }
+  }
+
+  function render(keep = false) {
+    rows = filterFiles(all, filterText, kind);
+    const top = keep ? list.scrollTop : 0;
+    if (!keep) limit = WINDOW;
+    countText.textContent = rows.length === 1 ? t('1 file') : t('{n} files', { n: count(rows.length) });
+    paintStatus();
     list.replaceChildren();
     if (!rows.length) {
       if (done || all.length) {
@@ -238,7 +250,8 @@ export function createFilesView(env: FilesEnv): FilesView {
         list.append(none);
       }
     } else appendRows(0, Math.min(Math.max(limit, WINDOW), rows.length));
-    list.scrollTop = top;
+    // setting it forces a layout of every row drawn: only when it matters
+    if (top) list.scrollTop = top;
     paintCursor();
   }
 
@@ -323,9 +336,18 @@ export function createFilesView(env: FilesEnv): FilesView {
     enter() {
       if (on) return;
       on = true;
+      drawn = 0;
       root.hidden = false;
+      // what is already read, and how much is left, at once; the reading
+      // itself starts in the next task, so the key that opened Files
+      // returns before any message is parsed
+      const res = index.collect(ctx.store.doc, () => false);
+      all = res.files;
+      done = res.done;
+      read = res.read;
+      total = res.total;
       render();
-      pump();
+      if (!done) timer = window.setTimeout(pump, 0);
     },
     leave() {
       on = false;
@@ -336,6 +358,7 @@ export function createFilesView(env: FilesEnv): FilesView {
     refresh() {
       if (!on) return;
       clearTimeout(timer);
+      drawn = 0;
       pump();
     },
     key(e) {

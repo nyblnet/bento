@@ -482,7 +482,7 @@ function readCalendars(raw: unknown, n: Notes): Calendar[] {
  * Saved searches. Each needs a query that is non-empty text (a search for
  * nothing finds everything, which is not a folder anyone saved); without one
  * it is dropped. A missing id is derived from the position and the query; a
- * name that is not text becomes the query. Every repair is reported.
+ * name that is not text, or is blank, becomes the query. Every repair is reported.
  */
 function readViews(raw: unknown, n: Notes): SavedView[] {
   const KEYS = ['id', 'name', 'query'];
@@ -503,8 +503,9 @@ function readViews(raw: unknown, n: Notes): SavedView[] {
       n.repaired.push(`${at}: no id, derived ${id}`);
     }
     seen.add(id);
-    if (!isStr(v.name)) n.repaired.push(`${at}: name was not text, set to the query`);
-    out.push({ ...unknownOf(v, KEYS, n), id, name: isStr(v.name) ? v.name : v.query, query: v.query });
+    const named = isStr(v.name) && !!v.name.trim();
+    if (!named) n.repaired.push(`${at}: ${isStr(v.name) ? 'name was empty' : 'name was not text'}, set to the query`);
+    out.push({ ...unknownOf(v, KEYS, n), id, name: named ? v.name as string : v.query, query: v.query });
   });
   return out;
 }

@@ -58,6 +58,12 @@
 .mvs-fields { display: grid; gap: 8px; }
 .mvs-fields label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
 
+/* no hover on touch: the edit button of a saved search is always shown, never
+   an invisible target under a finger */
+@media (hover: none) {
+  .mvs-group .mv-side-edit { opacity: 1; }
+}
+
 @media (max-width: 799px) {
   .mvf-row { min-height: 52px; }
   .mvf-chip { min-height: 32px; }

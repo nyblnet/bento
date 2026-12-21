@@ -18686,7 +18686,7 @@ and its mutant rig.
   not damage, so it is not a repair and nothing is invented on save. Present
   but not a list reads as `[]`, reported. An entry without a non-empty
   `query` is dropped; a missing id is derived (`v-<i>-<hash of query>`); a
-  name that is not text becomes the query; duplicates are dropped keeping the
+  name that is not text, or is blank, becomes the query; duplicates are dropped keeping the
   first. Unknown fields ride along. A saved search is a query, never a copy
   of mail or a list of ids: whoever adds rules or smart folders later should
   not store results in it.
@@ -18703,6 +18703,6 @@ and its mutant rig.
   `invoice<RLO>fdp.exe` saves and shows as `invoice_fdp.exe`. A long name is
   cut to 120 characters keeping its extension.
 - Keys: Shift+F opens Files, `d` saves the file under its cursor (only in
-  Files). Saving a search has a button and a command, no key.
+  Files), Esc with nothing left to clear leaves Files for the folder. Saving a search has a button and a command, no key.
 - Guarded by `scripts/test-mail-model.ts` (format rows), `test-mail-files.ts`
   (fast) and `test-mail-files-browser.mjs` (full).

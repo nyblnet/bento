@@ -284,12 +284,21 @@ export function count(n: number): string {
   try { return new Intl.NumberFormat(intlLocale()).format(n); } catch { return String(n); }
 }
 
+const sizeFormats = new Map<string, Intl.NumberFormat>();
 export function byteSize(n: number): string {
   const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte'];
   let u = 0, v = n;
   while (v >= 1000 && u < units.length - 1) { v /= 1000; u++; }
   try {
-    return new Intl.NumberFormat(intlLocale(), { style: 'unit', unit: units[u], unitDisplay: u ? 'short' : 'long', maximumFractionDigits: v < 10 && u ? 1 : 0 }).format(v);
+    // one formatter per shape: making one per call is what a long list pays for
+    const loc = intlLocale(), digits = v < 10 && u ? 1 : 0;
+    const key = `${loc ?? ''}|${u}|${digits}`;
+    let f = sizeFormats.get(key);
+    if (!f) {
+      f = new Intl.NumberFormat(loc, { style: 'unit', unit: units[u], unitDisplay: u ? 'short' : 'long', maximumFractionDigits: digits });
+      sizeFormats.set(key, f);
+    }
+    return f.format(v);
   } catch { return `${Math.round(v)} ${['B', 'kB', 'MB', 'GB'][u]}`; }
 }
 

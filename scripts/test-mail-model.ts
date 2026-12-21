@@ -454,6 +454,8 @@ H('saved searches (doc.views) — additive, repaired, reported');
   ok(said(bad.repaired, /views\[0\]: dropped, not an object/) && said(bad.repaired, /views\[1\]: dropped, no query/) && said(bad.repaired, /views\[2\]: dropped, no query/), 'each drop reported');
   ok(said(bad.repaired, /views\[3\]: no id, derived/) && said(bad.repaired, /views\[5\]: dropped, duplicate id "v2"/), 'the derived id and the duplicate too');
   ok(bad.doc.views![1].name === 'label:work' && said(bad.repaired, /views\[4\]: name was not text/), 'a name that is not text becomes the query, reported');
+  const blank = load(base({ views: [{ id: 'b1', name: '   ', query: 'is:unread' }] }));
+  ok(blank.doc.views?.[0]?.name === 'is:unread' && said(blank.repaired, /views\[0\]: name was empty, set to the query/), 'a blank name becomes the query, reported: no saved search shows as an empty button');
   same(load(base({ views: [{ name: 'Derived', query: 'is:starred' }] })).doc.views, load(base({ views: [{ name: 'Derived', query: 'is:starred' }] })).doc.views, 'the derived id is the same on every read');
   const notList = load(base({ views: { a: 1 } }));
   ok(Array.isArray(notList.doc.views) && notList.doc.views.length === 0 && said(notList.repaired, /views was not a list/), 'views that is not a list reads as empty, reported');

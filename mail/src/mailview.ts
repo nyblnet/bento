@@ -171,6 +171,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   view.dataset.pane = 'list';
   const side = el('nav', 'mv-side');
   side.setAttribute('aria-label', t('Folders and labels'));
+  // Enter on a focused sidebar button presses it, never the list's Enter
+  keepButtonKeys(side);
   const listPane = el('section', 'mv-list');
   const readPane = el('section', 'mv-read');
   view.append(side, listPane, readPane);
@@ -1021,6 +1023,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       if (files.active()) {
         if (e.key === 'Escape' && openMsg) { closeThread(); return true; }
         if (files.key(e)) return true;
+        // Esc with nothing left to clear leaves Files, back to the folder
+        if (e.key === 'Escape') { select(sel); rowsBox.focus(); return true; }
       }
       switch (e.key) {
         // the arrow keys scroll an open conversation; j and k always move

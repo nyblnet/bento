@@ -18,6 +18,7 @@
 //   4. SAVED SEARCHES. Save search from the search field, by keyboard; it
 //      shows under Searches with its unread count, runs on a click, survives
 //      serialize() and loadDoc(), and undo takes it back.
+//   4b. Leaving Files by keyboard: Esc, or Enter on a focused sidebar folder.
 //   5. A phone-width window reaches Files from the folders pane with no
 //      sideways scroll, and the dark theme really paints the rows dark.
 //
@@ -160,6 +161,21 @@ try {
   ok(dl2.suggestedFilename() === 'invoice_fdp.exe' && Buffer.compare(readFileSync(await dl2.path()), Buffer.from(evPart.bytes)) === 0,
     `the Save button: the safe name, never the reversed one, and the right bytes (${dl2.suggestedFilename()})`)
   ok(await p.locator('.mv-msg').count() === 0, 'saving opens nothing')
+
+  H('leaving Files by keyboard')
+  // Enter on a focused sidebar folder presses that folder: Files' own Enter
+  // (open the file under the cursor) must not take it
+  await p.locator('.mv-side-item[data-role="sent"]').focus()
+  await p.keyboard.press('Enter')
+  await p.waitForTimeout(100)
+  ok(await p.locator('.mvf').isHidden() && await p.locator('.mv-msg').count() === 0 && await p.locator('.mv-side-item[data-role="sent"][aria-current="true"]').count() === 1,
+    'Enter on a focused sidebar folder goes to that folder, and opens no file\'s conversation')
+  await p.keyboard.press('Shift+F')
+  await filesDone(p)
+  await p.locator('.mvf-list').focus()
+  await p.keyboard.press('Escape')
+  ok(await p.locator('.mvf').isHidden() && await p.locator('.mv-search-input').isVisible() && await p.locator('.mvf-side[aria-current="true"]').count() === 0,
+    'Esc with no filter and no conversation open leaves Files for the folder')
 
   H('saved searches')
   await p.click('.mv-side-item[data-role="inbox"]')
