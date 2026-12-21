@@ -262,6 +262,7 @@ try {
 
   H('the clipboard: Copy address of sender')
   p = await start(false)
+  p.setDefaultTimeout(4000) // a missing menu fails its row in seconds
   await hold(p)
   const copyFrom = async (from) => {
     await p.evaluate((from) => {
@@ -282,11 +283,13 @@ try {
     await settle(p)
     return { copied: await p.evaluate(() => window.__copied), alert: await shown(p) }
   }
+  try {
   const clean = await copyFrom('ana@example.com')
   ok(JSON.stringify(clean.copied) === '["ana@example.com"]' && !clean.alert.up, `control: a clean address is copied (${JSON.stringify(clean.copied)})`)
   const held = await copyFrom(`x${TOKEN}@example.com`)
   ok(held.copied.length === 0 && held.alert.up && held.alert.text.includes('sender address') && !PIECES.some((x) => held.alert.text.includes(x)),
     `an address holding the token: nothing reaches the clipboard, and the message names the place and never the token (${JSON.stringify(held.copied)})`)
+  } catch (e) { ok(false, `the clipboard: ${String(e.message).split('\n')[0]}`) }
   await p.close()
 
   H('ordinary mail is never stopped')
