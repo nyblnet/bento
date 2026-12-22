@@ -316,6 +316,11 @@ export interface TextElement extends ElementBase {
   placeholder?: string
   /** Per-element morph overrides for math formulas (`duration`, `animatePath`, `infinite`). See Morph. */
   morph?: Morph
+  /** The text fits the box: the editor lowers `fontSize` (never past the
+   *  author's own size, kept in the record) so the text fits `h`. Only the
+   *  editing replica writes; renderers ignore this and draw fontSize, so an
+   *  older build shows the fitted size. The record's shape is in autofit.ts. */
+  autofit?: import('./autofit').TextAutofit
 }
 
 export interface CodeElement extends ElementBase {

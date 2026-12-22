@@ -92,6 +92,9 @@ export class Store {
   private local = 0
   /** set while undo/redo announce: their change is already in the other stack */
   private restoring = false
+  /** A LOCAL change is being announced (commit, touch, replaceDoc) — not a
+   *  remote op, not undo/redo. autofit.ts writes only then. */
+  get announcingLocal(): boolean { return this.local > 0 && !this.restoring }
   /** how many added things the last undo or redo left in place ('kept') */
   keptCount = 0
 

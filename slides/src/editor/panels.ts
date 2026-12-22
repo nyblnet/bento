@@ -4,6 +4,7 @@
 // selected, element properties otherwise. Bursts of 'input' events collapse
 // into a single undo checkpoint.
 
+import { buildAutofit } from './inspector/autofit'
 import type { Store } from '../store'
 import { uid, type Slide, type SlideElement } from '../model'
 import { morphPairs } from './morph'
@@ -411,6 +412,7 @@ export class PropsPanel {
     section(this, t({ text: 'Text', shape: 'Shape', image: 'Image', svg: 'Diagram', chart: 'Chart', table: 'Table', code: 'Code', media: el.type === 'media' && el.kind === 'audio' ? 'Audio' : 'Video', embed: 'Embed' }[el.type]))
     const kindHead = this.host.lastElementChild!
     if (el.type === 'text') buildTextProps(this, el)
+    if (el.type === 'text') buildAutofit(this, el)
     if (el.type === 'shape') buildShapeProps(this, el)
     if (el.type === 'image') buildImageProps(this, el)
     if (el.type === 'chart') buildChartProps(this, el)

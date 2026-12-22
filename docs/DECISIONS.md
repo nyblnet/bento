@@ -18946,3 +18946,47 @@ and its mutant rig.
   module is 16.5 KB LZMA. The built shell grows 24,770 B (712,777 → 737,547) including the picker, its CSS,
   the NOTICE text and 22 strings in the 8 bundled catalogues. `scripts/test-slides-iconlib.ts` holds the module
   to 17,000 B LZMA.
+## 2026-12-21 — Auto-fit stores fontSize; only the actor refits
+
+- **The field.** `TextElement.autofit?: { mode: 'shrink'; base: number }` (slides). `base` is the size the author
+  chose; the fitted size is written into the ordinary `fontSize`. There is no render-time scale: render.ts,
+  present.ts, measure.ts, print, export and thumbnails never read `autofit`, so an older build draws exactly
+  what this one shows, and keeps the field (unknown keys survive open; element keys sync generically).
+  An older build's paste or restore gate drops only the flag, never the look.
+- **Who writes, and when.** `slides/src/autofit.ts wireAutofit` refits only while the store announces a LOCAL
+  change (`Store.announcingLocal`: commit, touch, replaceDoc; not a remote op, not undo/redo). Its writes fold
+  into that same undo step. Remote ops, undo/redo, open, Replace from JSON, version restore and collab-join
+  snapshots never write. The receiving replicas get `fontSize` / `autofit.base` as ordinary ops and never refit
+  on their own, so replicas cannot trade fits. It is NOT a derive pass: a fit depends on rendered measurement
+  and loaded fonts, which are not deterministic across machines.
+- **Base adoption from replica memory.** A local `fontSize` that differs from the size this replica last saw is
+  the author choosing a size: it becomes `base`. The memory is per replica, not a stored "fitted" field — a
+  stored marker would be a register of its own, and a merge could pair one peer's marker with the other's
+  fontSize and drift `base` downward.
+- **The floor** is #1212 outline's `fitFloor` rule: titles (title, subtitle, kicker, attribution) 70% and 14px,
+  everything else 60% and 12px, minima scaled by `size.width / 1280`, never above `base`, on a 0.5px grid. It
+  never goes below #1228's `SMALL_PX = 12` at 1280. Past the floor the text overflows (validate() still says
+  so); the box never grows.
+- **Not on by default.** Nothing writes on open, so existing decks are untouched. Defaulting new placeholders
+  would mean editing `builtinLayouts()`, which is also the layout source for agents (compact.ts) and outline,
+  and which #1245 rewrites. A follow-up may set it on body/quote boxes in the editor's layout-picker insert path
+  only, with its own entry here.
+- **#1212's "No autofit field" still holds** for outline's one-shot fit at creation: it writes plain `fontSize`
+  and does not set `autofit`. The opt-in field added here does not change that.
+- **Inert sizes.** A token-bound `fontSize` (`themeRefs.fontSize`) and a component copy are never fitted
+  (writing would read as a hand edit and drop the binding, or become a hidden override); a main is fitted and
+  its copies follow through derive.
+
+- **Concurrent edits are said, not silently refit.** If one person types in a box while another resizes it,
+  each field merges last-writer-wins and the merged `fontSize` may not fit the merged text and height; no
+  replica refits on a remote op, so it stays that way. The inspector measures the box and, when the size that
+  fits differs from the stored one, says "This size no longer fits the text" with a **Fit now** button
+  (`autofit.ts refitNow`: a local commit, its own undo step) instead of claiming the text was shrunk to fit.
+- **The base a fit starts from is bounded by the stored size.** No fit ever goes below 60% of its base, so a
+  stored `base` above `fontSize / 0.6` cannot have come from a fit (a stale or crafted file, or an older build
+  that lowered the size). `autofitBase` uses `min(base, fontSize / 0.6)` — computed, never written — so one
+  keystroke can never jump a box to whatever size the file names.
+- **A fit waiting for fonts survives remote ops.** A box changed locally while its font loads is remembered
+  with the signature it had; the retry fits it only while that signature still holds (an undo, or someone
+  else's edit of that box, drops it), and announces (touch) only when it wrote something. The theme's
+  `headingFamily` is a fit input alongside `fontFamily`.

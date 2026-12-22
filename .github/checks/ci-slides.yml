@@ -801,3 +801,12 @@ jobs:
         # a theme change recolours it and a save keeps it; a reader copy offers
         # none of it; at 390px it sits in ＋ and the sheet fits.
         run: node scripts/test-slides-iconlib-browser.mjs
+      - name: Shrink text on overflow in Chromium
+        if: ${{ !cancelled() }}
+        # The inspector switch and ⌘K are one undo step each; typed text stays
+        # inside its box while typing and the commit shrinks fontSize without
+        # growing h (one ⌘Z restores both); deleting text and widening the box
+        # grow it back; the size field sets a new base; the floor is shown and
+        # validate() still reports it; opening a deck writes nothing; present
+        # and a build without the flag draw the same; a reader copy cannot switch it.
+        run: node scripts/test-slides-autofit-browser.mjs

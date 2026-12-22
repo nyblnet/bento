@@ -4353,3 +4353,8 @@ body.ed-row-resizing .ed-notespane-text, body.ed-row-resizing .ed-notespane { tr
   .ed-keys-cat { flex: none; }
   .ed-keys-list { padding: 4px 16px 16px; }
 }
+
+/* Text ▸ Shrink text on overflow (inspector/autofit.ts): what the fit did, and
+   a warning tint when even the smallest size leaves text past the box */
+.ed-props .ed-autofit-status { margin: 2px 0 6px; padding: 6px 10px; }
+.ed-props .ed-autofit-over { color: #B4532A; background: rgba(214, 120, 60, 0.12); }
