@@ -19031,15 +19031,15 @@ Owner: bento/form. Unreleased. Stacked on the branching entry above.
 ## 2026-12-22 — bento/form: answers to questions the form does not have now (owner: bento/form)
 
 - **Decision.** `readResponse` KEEPS an answer whose question is not in the form, where it used to drop it: at most
-  `MAX_ITEMS` of them, each under a safe id and of a bounded known shape, the text beside "Other" only where
+  `MAX_ITEMS` of them (and `MAX_RESPONSE_BYTES` in all, also when they come in pieces), each under a safe id and of a bounded known shape, the text beside "Other" only where
   "Other" was chosen, and never one to a text block. A question can be back a moment later (Undo, a restored
   version, a recovery snapshot), and the same response again is a duplicate, so a dropped answer was lost for good.
   Results and the exports read by question, so such an answer shows nowhere until its question is back; the import
   counts them (`ImportReport.stray`).
 - **The same response again** (same `rid`, `at` and `rev`) adds only the answers the stored copy lacks. It never
   changes one that is there.
-- **Replace questions** (`mergeDraft`): a question or page that keeps its id keeps the fields the prompt's format
-  guide does not describe (`jumps`, `next`, `add*`, `feedback*`) and the translations of unchanged words. A draft
-  that shares no question (id, type and words) with the open form is another form: `endings`, `vars`, `languages`
-  and `tr` go with the old questions, and the dialog says so first.
+- **Replace questions** (`mergeDraft`): the owner's choice decides, never a guess from ids, which assistants reuse.
+  "Improve this form": a question or page that keeps its id keeps the fields the prompt's format guide does not
+  describe (`jumps`, `next`, `add*`, `feedback*`) and the translations of unchanged words. "New form": all of that
+  goes, with `endings`, `vars`, `languages` and `tr`. The dialog says which, before anything is replaced.
 - **Present results** never shows a `hidden` field (a link's customer id is for the owner), a signature or a file.

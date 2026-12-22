@@ -1309,7 +1309,10 @@ export function acceptResponse(doc: FormDoc, r: Response): Accepted {
   if (r.at === had.at && r.rev === had.rev) {
     const more = Object.keys(r.answers).filter((k) => !Object.hasOwn(had.answers ?? {}, k))
     if (!more.length) return 'duplicate'
-    map[r.rid] = { ...had, answers: { ...had.answers, ...Object.fromEntries(more.map((k) => [k, r.answers[k]])) } }
+    const next = { ...had, answers: { ...had.answers, ...Object.fromEntries(more.map((k) => [k, r.answers[k]])) } }
+    // what one response may bring, it may not exceed in pieces
+    if (strayAnswers(doc, next) > MAX_ITEMS || JSON.stringify(next.answers).length > MAX_RESPONSE_BYTES) return 'duplicate'
+    map[r.rid] = next
     return 'updated'
   }
   if (r.at <= had.at) return 'duplicate'

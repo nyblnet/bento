@@ -30,10 +30,11 @@
 import {
   FORMAT, ITEM_TYPES, MAX_OPTIONS, MAX_TEXT_ANSWER, OTHER_ID, VERSION, newItem, otherKey, isSafeId,
   MAX_SEALED, MAX_SEALED_BYTES, absorbSealed, holdsSealed, appendSealed, collectorCopy, duplicateAsNew, isOwnerFile, readSealed, sealedFull, sealingId,
-  KEY_FIELDS, MAX_FEEDBACK, parseDoc, respondentCopy, formRev, readAnswer, readResponse, strayAnswers, acceptResponse, responseList, MAX_ENDINGS, MAX_JUMPS, MAX_VARS, MAX_ADD,
+  KEY_FIELDS, MAX_FEEDBACK, parseDoc, respondentCopy, formRev, readAnswer, readResponse, strayAnswers, MAX_RESPONSE_BYTES, acceptResponse, responseList, MAX_ENDINGS, MAX_JUMPS, MAX_VARS, MAX_ADD,
   kioskIdle, kioskReturn, KIOSK_IDLE_DEFAULT, KIOSK_IDLE_MAX, KIOSK_RETURN_DEFAULT, KIOSK_RETURN_MAX,
   type FormDoc, type Response,
 } from '../form/src/model.ts'
+import { visibleIds } from '../form/src/logic.ts'
 import { starterDoc } from '../form/src/starter.ts'
 import { previewContent, PREVIEW_QUESTIONS, PREVIEW_OPTIONS } from '../form/src/preview.ts'
 import * as attach from '../form/src/attach.ts'
@@ -43,7 +44,7 @@ import { MAX_ITEMS } from '../form/src/model.ts'
 import type { Envelope } from '../form/src/contract.ts'
 import { mintCollectKey, seal, open, encodeFileMany, readEnvelopes } from '../form/src/seal.ts'
 import { MAX_LANGUAGES, MAX_LABEL, isLangCode } from '../form/src/model.ts'
-import { buildPrompt, extractJson, readDraft, draftSource, draftSummary, orphanedResponses, mergeDraft, dropsAttached, carriesKey, formatGuide, TYPE_NOTES, DRAFT_STRIPPED } from '../form/src/aiprompt.ts'
+import { buildPrompt, extractJson, readDraft, draftSource, draftSummary, orphanedResponses, mergeDraft, dropsAttached, keepsAttached, carriesKey, formatGuide, TYPE_NOTES, DRAFT_STRIPPED } from '../form/src/aiprompt.ts'
 import { envelopesFromFileText, looksLikeHtml, readCollectorFile, MAX_COLLECTOR_FILE_CHARS } from '../form/src/collectorfile.ts'
 import { Store } from '../form/src/store.ts'
 import { questionsKey, versionOf, heldResponses, HELD } from '../form/src/history.ts'
@@ -1408,7 +1409,15 @@ H('Review of the combined branch: answers, options and logic that must not go mi
   ok(acceptResponse(older, r1) === 'updated' && older.responses.r1.answers.q1 === 'Ann' && older.responses.r1.answers.q2 === 'Edited' && older.responses.r1.test === true,
     'imported again, a response brings back only the answers an older build had dropped')
   const flood = readResponse(base, { ...sent, answers: Object.fromEntries(Array.from({ length: MAX_ITEMS + 50 }, (_, i) => [`x${i}`, 'y'])) })!
-  ok(Object.keys(flood.answers).length === MAX_ITEMS, 'and a stranger cannot fill the file with them: at most MAX_ITEMS')
+  ok(Object.keys(flood.answers).length === MAX_ITEMS, 'one response brings at most MAX_ITEMS of them')
+  const piled = structuredClone(base)
+  let grown = 0
+  for (let n = 0; n < 60; n++) {
+    const part = readResponse(piled, { ...sent, answers: Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`y${n}_${i}`, 'z'.repeat(500)])) })!
+    if (acceptResponse(piled, part) !== 'duplicate') grown++
+  }
+  const size = J(piled.responses!.r1.answers).length
+  ok(grown >= 2 && strayAnswers(piled, piled.responses!.r1) <= MAX_ITEMS && size <= MAX_RESPONSE_BYTES, `nor more in pieces, the same response sent again with others each time (${grown} of 60 taken, ${size} bytes)`)
 
   // a pasted list of options
   const opt = (id: string, label: string): { id: string; label: string } => ({ id, label })
@@ -1433,16 +1442,26 @@ H('Review of the combined branch: answers, options and logic that must not go mi
   const cur: FormDoc = { ...paged, title: 'Old', languages: ['en', 'fr'], tr: { fr: { title: 'Ancien', confirm: 'Merci' } }, settings: { confirm: 'Thanks' }, vars: [{ id: 'v', name: 'S' }], endings: [{ id: 'e', text: 'Old end' }],
     pages: [{ ...paged.pages[0], next: 'submit', items: [{ ...paged.pages[0].items[0], feedbackWrong: 'No', options: [{ ...opt('a', 'Red'), add: { v: 2 } }, opt('b', 'Blue')] }] }, { id: 'p2', items: [] }] }
   const better = readDraft(J({ title: 'New title', pages: [{ id: 'p1', items: [{ id: 'c', type: 'choice', label: 'Colour', options: [opt('a', 'Crimson'), opt('b', 'Blue'), opt('n', 'Green')] }] }, { id: 'p2', items: [] }] }))
-  const kept = better.ok ? mergeDraft(cur, better.doc) : null
+  const kept = better.ok ? mergeDraft(cur, better.doc, true) : null
   const q = kept?.pages[0].items[0]
   ok(!!kept && J(kept.pages[0].jumps) === J(cur.pages[0].jumps) && kept.pages[0].next === 'submit' && J(q!.options![0].add) === J({ v: 2 }) && q!.feedbackWrong === 'No' && kept.endings?.length === 1,
     'an improved form keeps the branching, weights, feedback and endings its reply left out')
   ok(J(q!.tr) === J({ fr: { label: 'Couleur', options: { b: 'Bleu' } } }) && J(kept!.tr) === J({ fr: { confirm: 'Merci' } }), `and only the translations of words that did not change (${J(q!.tr)} ${J(kept!.tr)})`)
   const other = readDraft(J({ title: 'Cooking', pages: [{ id: 'p1', items: [{ id: 'c', type: 'choice', label: 'Dish', options: [opt('a', 'Soup'), opt('b', 'Pie')] }] }] }))
   const swapped = other.ok ? mergeDraft(cur, other.doc) : null
-  ok(!!swapped && other.ok && dropsAttached(cur, other.doc) && !swapped.endings && !swapped.vars && !swapped.tr && !swapped.languages && swapped.settings?.confirm === 'Thanks',
-    'a different form does not wear the old one\'s endings, calculations or translations, even where an id is the same')
-  ok(other.ok && !dropsAttached(cur, other.doc, true) && !dropsAttached(base, other.doc), 'asked to improve, nothing goes; with nothing attached there is nothing to say')
+  ok(!!swapped && dropsAttached(cur, false) && !swapped.endings && !swapped.vars && !swapped.tr && !swapped.languages && swapped.settings?.confirm === 'Thanks',
+    'a new form does not wear the old one\'s endings, calculations or translations')
+  // assistants say p1, q1, "Your name" whatever the form is about
+  const booking: FormDoc = { ...base, title: 'Booking', vars: [{ id: 'v', name: 'Cost' }], endings: [{ id: 'e', text: 'Booked!' }], pages: [
+    { id: 'p1', next: 'p3', items: [{ id: 'q1', type: 'text', label: 'Your name' }] },
+    { id: 'p2', items: [{ id: 'q2', type: 'choice', label: 'Room', feedbackWrong: 'Old words', options: [{ ...opt('a', 'Yes'), add: { v: 10 } }, opt('b', 'No')] }] }, { id: 'p3', items: [] }] }
+  const job = readDraft(J({ title: 'Job', pages: [{ id: 'p1', items: [{ id: 'q1', type: 'text', label: 'Your name' }] },
+    { id: 'p2', items: [{ id: 'q2', type: 'choice', label: 'May you work here?', required: true, options: [opt('a', 'Yes'), opt('b', 'No')] }] }, { id: 'p3', items: [{ id: 'q3', type: 'text', label: 'Why us?' }] }] }))
+  const hired = job.ok ? mergeDraft(booking, job.doc) : null
+  ok(!!hired && job.ok && J(hired.pages) === J(job.doc.pages) && !hired.endings && !hired.vars && J([...visibleIds(hired, { q1: 'Ann' })].filter((x) => /^q/.test(x))) === J(['q1', 'q2', 'q3']),
+    'nor its branching, weights or feedback, though it reuses every id and opens with the same question: all its questions are asked')
+  ok(!dropsAttached(cur, true) && !dropsAttached(base, false) && dropsAttached(booking, false), 'asked to improve, nothing goes; with nothing attached there is nothing to say')
+  ok(better.ok && keepsAttached(cur, better.doc) && job.ok && !keepsAttached(base, job.doc), 'and what an improved form got back is said, only when something was')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)

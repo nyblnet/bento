@@ -74,7 +74,7 @@ import { mountDevicePreview } from './devicepreview.ts'
 import { isClosed } from './rules.ts'
 import { mountStart, watchIdle, canFullscreen, isFullscreen, toggleFullscreen } from './kiosk.ts'
 import { mountBuilder } from './builder.ts'
-import { mountResults } from './resultsview.ts'
+import { mountResults, strayWords } from './resultsview.ts'
 import { scoreReportHtml } from './quizreport.ts'
 import { passwordGate, passwordFeature } from './password.ts'
 import { buildFormPreview } from './preview.ts'
@@ -1345,15 +1345,22 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
         // this form's key only, then judged as a response, or counted rejected.
         const payload = priv && !store.readOnly ? await openEnvelope(env, { docId, priv }) : null
         const r = payload === null ? null : readResponse(store.doc, payload)
-        if (r) {
-          read.push(r)
-          const n = strayAnswers(store.doc, r)
-          if (n) report.stray = (report.stray ?? 0) + n
-        } else report.rejected++
+        if (r) read.push(r)
+        else report.rejected++
       }
     }
     if (!read.length) return report
-    const apply = (): void => { for (const r of read) report[acceptResponse(store.doc, r)]++ }
+    const apply = (): void => {
+      const taken = new Set<string>()
+      for (const r of read) {
+        const how = acceptResponse(store.doc, r)
+        report[how]++
+        if (how !== 'duplicate') taken.add(r.rid)
+      }
+      // said of what is in the file now, not of what was sent
+      const stray = [...taken].reduce((n, rid) => n + strayAnswers(store.doc, store.doc.responses![rid]), 0)
+      if (stray) report.stray = stray
+    }
     // One commit per import, and none at all when nothing changed: importing
     // the same file twice must not mark the form unsaved.
     const probe = JSON.parse(JSON.stringify({ responses: store.doc.responses ?? {} })) as FormDoc
@@ -1370,6 +1377,7 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     if (r.added) parts.push(t('{n} added', { n: r.added }))
     if (r.updated) parts.push(t('{n} updated', { n: r.updated }))
     if (r.duplicate) parts.push(t('{n} already here', { n: r.duplicate }))
+    if (r.stray) parts.push(strayWords(r.stray))
     if (r.rejected) parts.push(t('{n} not for this form or unreadable', { n: r.rejected }))
     return parts.length ? parts.join(' · ') : t('No responses found in that.')
   }
@@ -1564,6 +1572,10 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
   const inTextField = (el: EventTarget | null): boolean => {
     const n = el as HTMLElement | null
     if (!n) return false
+    // only where the form is built: in Preview and Results a tick is an answer or
+    // a filter, and undoing an edit from there would change what nobody is looking at
+    const building = active === 'build' && !n.closest('[role="dialog"], dialog')
+    if (!building) return n.tagName === 'SELECT' || n.tagName === 'INPUT' || n.tagName === 'TEXTAREA' || n.isContentEditable
     if (n instanceof HTMLInputElement) return !NO_UNDO.includes(n.type)
     return n.tagName === 'TEXTAREA' || n.isContentEditable
   }

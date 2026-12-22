@@ -705,13 +705,14 @@ export function lint(doc: FormDoc): Lint[] {
     }
   }
   flowLint(doc, at, say)
-  // a condition on an option that is gone can never hold; an ending recalls like the confirmation does
+  // a condition on an option that is gone no longer tests anything; an ending recalls like the confirmation does
   const byId = new Map(doc.pages.flatMap((p) => p.items).map((i) => [i.id, i]))
   const gone = (showIf: unknown, owner: string): void => {
     for (const c of condsOf(showIf)) {
       const q = byId.get(condQ(c) ?? '')
       const v = (c as Cond).v
-      if (q && OPTION_TYPES.includes(q.type) && typeof v === 'string' && v && !choiceIds(q).has(v)) say('condOption', owner)
+      const op = (c as Cond).op
+      if (q && op !== 'answered' && op !== 'empty' && OPTION_TYPES.includes(q.type) && typeof v === 'string' && v && !choiceIds(q).has(v)) say('condOption', owner)
     }
   }
   for (const page of doc.pages) {

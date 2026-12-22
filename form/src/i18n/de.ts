@@ -11,8 +11,9 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "A new form drops this one's branching, endings, calculations, feedback and translations. To keep them, choose \"Improve this form\".": "Ein neues Formular verwirft Verzweigungen, Abschlüsse, Berechnungen, Feedback und Übersetzungen dieses Formulars. Um sie zu behalten, wählen Sie „Dieses Formular verbessern“.",
+  "Kept from this form because the answer left it out: branching, calculations, feedback or translations.": "Aus diesem Formular übernommen, weil es in der Antwort fehlte: Verzweigungen, Berechnungen, Feedback oder Übersetzungen.",
   "Answers to questions this form no longer has: {n}. They are kept, and show if the question comes back.": "Antworten auf Fragen, die dieses Formular nicht mehr hat: {n}. Sie bleiben erhalten und erscheinen, wenn die Frage zurückkommt.",
-  "This reads as a different form, so the old endings, calculations and translations go with the old questions.": "Das ist offenbar ein anderes Formular. Die alten Abschlüsse, Berechnungen und Übersetzungen entfallen daher zusammen mit den alten Fragen.",
   "{name} depends on an answer that no longer exists": "{name} hängt von einer Antwort ab, die es nicht mehr gibt",
   "Signatures and files are not shown to the room.": "Unterschriften und Dateien werden dem Publikum nicht gezeigt.",
   "Reading {name}…": "{name} wird gelesen…",

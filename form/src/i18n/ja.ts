@@ -11,8 +11,9 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "A new form drops this one's branching, endings, calculations, feedback and translations. To keep them, choose \"Improve this form\".": "新しいフォームにすると、このフォームの分岐、エンディング、計算、フィードバック、翻訳は失われます。残すには「このフォームを改善」を選んでください。",
+  "Kept from this form because the answer left it out: branching, calculations, feedback or translations.": "回答に含まれていなかったため、このフォームから引き継いだもの：分岐、計算、フィードバック、または翻訳。",
   "Answers to questions this form no longer has: {n}. They are kept, and show if the question comes back.": "このフォームにもうない質問への回答：{n}件。保存されており、質問が戻ると表示されます。",
-  "This reads as a different form, so the old endings, calculations and translations go with the old questions.": "別のフォームと見なされるため、以前のエンディング、計算、翻訳は以前の質問と一緒に削除されます。",
   "{name} depends on an answer that no longer exists": "{name} は、もう存在しない回答に依存しています",
   "Signatures and files are not shown to the room.": "署名とファイルは会場には表示されません。",
   "Reading {name}…": "{name} を読み込んでいます…",

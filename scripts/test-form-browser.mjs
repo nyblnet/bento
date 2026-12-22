@@ -3532,7 +3532,8 @@ try {
         },
       }
       await t.yes(true)
-      const out = await run(t)
+      // a control that is not there fails its row, never the whole rig
+      const out = await run(t).catch((e) => ({ stopped: String(e?.message ?? e).split('\n')[0] }))
       await p.close()
       // one response at a time, so `sent` reads its own
       await owner.evaluate(() => { const d = structuredClone(window.bento.doc); delete d.responses; window.bento.loadDoc(d) })
@@ -6279,8 +6280,31 @@ try {
     const same = await v.evaluate(() => { const d = structuredClone(window.bento.doc.pages); delete d[0].jumps; for (const o of d[0].items[0].options) delete o.add; d[0].items[0].label = 'Your drink'; return d })
     const improved = await draftWith(true, { title: 'Better', pages: same })
     const swapped = await draftWith(false, { title: 'Cooking', pages: [{ id: 'p1', items: [{ id: 'q1', type: 'text', label: 'Dish' }] }] })
-    ok(improved.jumps === 1 && improved.add === 5 && improved.endings === 1 && !/different form/.test(improved.notes), `an improved form keeps the jumps, weights and endings its reply left out (${JSON.stringify(improved)})`)
-    ok(swapped.endings === 0 && /different form, so the old endings/.test(swapped.notes), `a different form drops the old endings, and the dialog says so first (${JSON.stringify(swapped)})`)
+    ok(improved.jumps === 1 && improved.add === 5 && improved.endings === 1 && /Kept from this form because/.test(improved.notes) && !/A new form drops/.test(improved.notes), `an improved form keeps the jumps, weights and endings its reply left out, and says so (${JSON.stringify(improved)})`)
+    ok(swapped.endings === 0 && swapped.jumps === 0 && /A new form drops this one's branching, endings/.test(swapped.notes), `a new form drops the old branching and endings, and the dialog says so first (${JSON.stringify(swapped)})`)
+
+    // Ctrl+Z where an answer is being tried, not the form built
+    await load({ docId: '00000000-0000-4000-8000-0000000e3606', title: 'Try', pages: [{ id: 'p1', items: [{ id: 'k-y', type: 'yesno', label: 'Yes?' }] }] })
+    await v.locator('[data-tab="build"]').click()
+    await outlineTo(v, 'k-y')
+    await vk('k-y|label').fill('Yes? EDITED')
+    await v.locator('[data-tab="preview"]').click()
+    await v.locator('[data-fill] [data-item="k-y"] input').first().check()
+    await v.keyboard.press('ControlOrMeta+z')
+    const tried = await v.evaluate(() => ({ label: window.bento.doc.pages[0].items[0].label, ticked: document.querySelectorAll('[data-fill] [data-item="k-y"] input:checked').length }))
+    ok(tried.label === 'Yes? EDITED' && tried.ticked === 1, `Ctrl+Z on an answer in Preview neither undoes an edit in Build nor clears the answer (${JSON.stringify(tried)})`)
+
+    // the same words when a response file is dropped on the window
+    const odd = await sealed('odd1', { 'k-y': 'yes', 'k-gone': 'kept', 'k-gone2': 'kept' })
+    await v.locator('[data-tab="build"]').click()
+    await v.evaluate((c) => {
+      const dt = new DataTransfer()
+      dt.items.add(new File([c], 'a.bento-response', { type: 'application/json' }))
+      for (const type of ['dragover', 'drop']) document.body.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }))
+    }, odd)
+    await v.waitForFunction(() => /added/.test(document.querySelector('.fm-status')?.textContent ?? '')).catch(() => {})
+    const dropped = await v.locator('.fm-status').innerText()
+    ok(/1 added/.test(dropped) && /no longer has: 2\./.test(dropped), `a response dropped on the window says which answers it kept too (${dropped})`)
 
     // Preview follows the setting again after its own switch was used
     await load({ docId: '00000000-0000-4000-8000-0000000e3603', title: 'Views', pages: [{ id: 'p1', items: [{ id: 'k-a', type: 'text', label: 'A' }, { id: 'k-b', type: 'text', label: 'B' }] }] })

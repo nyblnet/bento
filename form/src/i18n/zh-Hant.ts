@@ -11,8 +11,9 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "A new form drops this one's branching, endings, calculations, feedback and translations. To keep them, choose \"Improve this form\".": "新表單會捨棄本表單的跳轉、結束頁、計算、回饋和翻譯。如需保留，請選擇「改進此表單」。",
+  "Kept from this form because the answer left it out: branching, calculations, feedback or translations.": "因回覆中缺少而從本表單保留的內容：跳轉、計算、回饋或翻譯。",
   "Answers to questions this form no longer has: {n}. They are kept, and show if the question comes back.": "對本表單已刪除問題的答案：{n} 個。這些答案會保留，問題恢復後即會顯示。",
-  "This reads as a different form, so the old endings, calculations and translations go with the old questions.": "這看起來是另一份表單，因此舊的結束頁、計算和翻譯會隨舊問題一起移除。",
   "{name} depends on an answer that no longer exists": "{name} 依賴於一個已不存在的答案",
   "Signatures and files are not shown to the room.": "簽名和檔案不會向現場展示。",
   "Reading {name}…": "正在讀取 {name}…",

@@ -11,8 +11,9 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "A new form drops this one's branching, endings, calculations, feedback and translations. To keep them, choose \"Improve this form\".": "Um formulário novo descarta os desvios, finais, cálculos, comentários e traduções deste. Para mantê-los, escolha \"Melhorar este formulário\".",
+  "Kept from this form because the answer left it out: branching, calculations, feedback or translations.": "Mantido deste formulário porque a resposta omitiu: desvios, cálculos, comentários ou traduções.",
   "Answers to questions this form no longer has: {n}. They are kept, and show if the question comes back.": "Respostas a perguntas que este formulário não tem mais: {n}. Elas são mantidas e aparecem se a pergunta voltar.",
-  "This reads as a different form, so the old endings, calculations and translations go with the old questions.": "Parece ser outro formulário, por isso os finais, cálculos e traduções antigos saem junto com as perguntas antigas.",
   "{name} depends on an answer that no longer exists": "{name} depende de uma resposta que não existe mais",
   "Signatures and files are not shown to the room.": "Assinaturas e arquivos não são mostrados ao público.",
   "Reading {name}…": "Lendo {name}…",

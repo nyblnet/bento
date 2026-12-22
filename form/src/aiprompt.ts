@@ -274,17 +274,22 @@ export function readDraft(reply: string): DraftResult {
 /** Top-level content that belongs to the questions it was written for. */
 const ATTACHED = ['endings', 'vars', 'languages', 'tr'] as const
 
-/** Whether a draft is another form and not this one improved: none of the open
- *  form's questions is still there under its id, type and words. */
-export function isOtherForm(current: FormDoc, draft: FormDoc, improving = false): boolean {
+/** Whether Replace takes content with it that a NEW form's draft never mentions.
+ *  The owner's choice decides, never a guess from ids: assistants call their
+ *  questions q1, q2 whatever the form, and many forms open with "Your name". */
+export function dropsAttached(current: FormDoc, improving: boolean): boolean {
   if (improving) return false
-  const was = new Map(allItems(current).map((i) => [i.id, i]))
-  return !allItems(draft).some((i) => { const w = was.get(i.id); return !!w && w.type === i.type && w.label === i.label })
+  const has = (o: object, keys: readonly string[]): boolean => keys.some((k) => {
+    const v = (o as Record<string, unknown>)[k]
+    return Array.isArray(v) ? v.length > 0 : v !== undefined && v !== ''
+  })
+  return has(current, ATTACHED) || current.pages.some((p) => has(p, ['jumps', 'next'])) ||
+    allItems(current).some((i) => has(i, ITEM_ATTACHED) || (i.options ?? []).some((o) => has(o, ['add'])))
 }
 
-/** Whether Replace would take content with it that the draft never mentions. */
-export const dropsAttached = (current: FormDoc, draft: FormDoc, improving = false): boolean =>
-  isOtherForm(current, draft, improving) && ATTACHED.some((k) => { const v = current[k]; return Array.isArray(v) ? v.length > 0 : !!v })
+/** Whether an improved form got back something its reply left out. */
+export const keepsAttached = (current: FormDoc, draft: FormDoc): boolean =>
+  JSON.stringify(mergeDraft(current, draft, true).pages) !== JSON.stringify(draft.pages)
 
 /** Fields of a question the format guide does not describe. */
 const ITEM_ATTACHED = ['addYes', 'addNo', 'addAnswer', 'feedbackRight', 'feedbackWrong'] as const
@@ -378,12 +383,11 @@ export function orphanedResponses(current: FormDoc, draft: FormDoc): number {
  * whatever a newer build added. A field the draft brings beyond these is
  * dropped, never adopted.
  *
- * What hangs on the questions follows them. A question or page that keeps its
- * id keeps what the format guide never told the assistant about (its jumps,
- * what its answers add, its feedback, the translations of words that did not
- * change), or an improved form would lose its branching without a word. When
- * the draft is a DIFFERENT form, the old form's endings, calculations and
- * translations go with its questions.
+ * What hangs on the questions follows them. IMPROVING, a question or page that
+ * keeps its id keeps what the format guide never told the assistant about (its
+ * jumps, what its answers add, its feedback, the translations of words that did
+ * not change), or the form would lose its branching without a word. For a NEW
+ * form all of that goes with the old questions, whatever ids the draft reuses.
  */
 export function mergeDraft(current: FormDoc, draft: FormDoc, improving = false): FormDoc {
   const from = JSON.parse(JSON.stringify(draft)) as FormDoc
@@ -397,7 +401,7 @@ export function mergeDraft(current: FormDoc, draft: FormDoc, improving = false):
   if (from.settings && typeof from.settings === 'object') {
     next.settings = { ...(next.settings ?? {}), ...draftSettings(from.settings).kept }
   }
-  if (isOtherForm(current, draft, improving)) {
+  if (!improving) {
     for (const k of ATTACHED) delete next[k]
   } else {
     keepAttached(current, next)

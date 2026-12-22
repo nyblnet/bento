@@ -63,6 +63,10 @@ const fmt = (n: number): string => n.toLocaleString(undefined, { maximumFraction
  *  Results, the receipt and the score report). */
 export const answerText = (item: Item, r: Response): string => answerWords(item, r.answers)
 
+/** What an import says of the answers it kept to questions that are gone. */
+export const strayWords = (n: number): string =>
+  t('Answers to questions this form no longer has: {n}. They are kept, and show if the question comes back.', { n })
+
 export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
   const store = o.store
   const pfx = `fmr${++mounts}`
@@ -285,7 +289,7 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
     if (r.updated) parts.push(t('Updated {n}.', { n: r.updated }))
     if (r.duplicate) parts.push(t('{n} already here.', { n: r.duplicate }))
     if (rejected) parts.push(t('{n} could not be opened.', { n: rejected }))
-    if (r.stray) parts.push(t('Answers to questions this form no longer has: {n}. They are kept, and show if the question comes back.', { n: r.stray }))
+    if (r.stray) parts.push(strayWords(r.stray))
     return parts.length ? parts.join(' ') : t('No responses were found in that.')
   }
 

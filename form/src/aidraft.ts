@@ -17,7 +17,7 @@ import { allItems, type FormDoc, type Item } from './model.ts'
 import { lint } from './logic.ts'
 import type { Lint } from './contract.ts'
 import type { Store } from './store.ts'
-import { buildPrompt, carriesKey, readDraft, draftSummary, orphanedResponses, mergeDraft, dropsAttached, type DraftMode } from './aiprompt.ts'
+import { buildPrompt, carriesKey, readDraft, draftSummary, orphanedResponses, mergeDraft, dropsAttached, keepsAttached, type DraftMode } from './aiprompt.ts'
 
 export interface AiDraftOpts {
   store: Store
@@ -195,7 +195,8 @@ export function openAiDraft(o: AiDraftOpts): void {
       // what Replace would really put in: the draft with what hangs on the kept questions
       const improving = mode() === 'improve'
       const merged = mergeDraft(store.doc, res.doc, improving)
-      if (dropsAttached(store.doc, res.doc, improving)) notes.push(t('This reads as a different form, so the old endings, calculations and translations go with the old questions.'))
+      if (dropsAttached(store.doc, improving)) notes.push(t('A new form drops this one\'s branching, endings, calculations, feedback and translations. To keep them, choose "Improve this form".'))
+      if (improving && keepsAttached(store.doc, res.doc)) notes.push(t('Kept from this form because the answer left it out: branching, calculations, feedback or translations.'))
       for (const l of lint(merged)) notes.push(lintSentence(merged, l))
       if (res.repaired.length) notes.push(t('{n} details were repaired on reading.', { n: res.repaired.length }))
       if (res.stripped.length) notes.push(t('Ignored from the answer: {list}. This file keeps its own identity, key and responses.', { list: res.stripped.join(', ') }))
