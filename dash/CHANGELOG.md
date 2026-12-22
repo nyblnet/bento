@@ -172,6 +172,24 @@ status is the authority. The first published version will say so here.
   (or a right-click on ＋), offering "New spreadsheet" and "New table
   (dataset)". Existing datasets are unchanged.
 
+## [Unreleased]
+
+- **A command palette: ⌘K (Ctrl+K), or ⇧⌘P.** Type a few letters of what you
+  want — "freeze", "pivot", "insert sheet", "pdf", "version" — and Enter runs
+  it. Nearly forty commands: new dataset or spreadsheet, formula column, chart,
+  pivot, dashboard, story, comment, find, fill down, paste special, split into
+  columns, sort, sort and filter, freeze and unfreeze, conditional formatting,
+  validation, next and previous sheet, CSV and Excel in and out, print, share,
+  go live, version history, start from scratch, About, Settings and the
+  shortcut card. Each one runs exactly what its menu item or key runs, shows
+  its shortcut, and is greyed with the menu's own reason where it cannot run
+  (Chart on a spreadsheet says why). It finds a command by its name in your
+  language and by its English name and the words Excel and Sheets use; the
+  ones you used last come first. Escape closes it and puts you back in the
+  grid. The shortcut card lists it. Pressed while a cell is being edited, it
+  commits the cell first (an entry the cell refuses keeps its editor, and the
+  palette stays shut); Go live is offered only when the Share menu offers it.
+
 ## [0.3.0] — unreleased
 
 The version that came out of watching somebody use 0.2.0.

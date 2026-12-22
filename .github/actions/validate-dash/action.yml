@@ -542,6 +542,14 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-actions.ts
 
+    - name: dash command palette rig
+      # ⌘K / ⇧⌘P: every palette command routes to a real door (a data-act the
+      # app renders, a chord the key map owns, a hook main.ts supplies through
+      # the menus' own functions), every label is in every catalog, and search
+      # answers the localized label and the English one.
+      shell: bento-step {0}
+      run: node scripts/test-dash-palette.ts
+
     - name: dash cell format and type rig
       # Per-cell number format, coercion and appearance on a SPREADSHEET
       # sheet. The checks that matter are the data-eating ones: 01234 must not

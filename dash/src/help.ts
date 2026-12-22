@@ -105,6 +105,7 @@ const LABELS: Record<string, [Section, string]> = {
   'panel.left': ['file', 'Show or hide the sheet tabs'],
   'panel.right': ['file', 'Show or hide the properties panel'],
   'help': ['file', 'This card'],
+  'palette': ['file', 'Command palette — search every action by name'],
 }
 
 /** Gestures that never reach the key map, so nothing can derive them. */
@@ -159,7 +160,7 @@ const keyText = (key: string): string => KEY_LABEL[key] ?? (key.length === 1 ? k
  * "⌘⇧↑ ⌘⇧↓ ⌘⇧← ⌘⇧→" is four chips of noise for one idea, and the collapse is
  * checked (same modifiers, all arrows) rather than assumed.
  */
-function chips(chords: KeyChord[]): string[] {
+export function chips(chords: KeyChord[]): string[] {
   // Plainest first: the probe walks the key space in its own order, which put
   // "⌘/" ahead of "?" on the row whose whole job is to teach you "?".
   const rank = (c: KeyChord): number => (c.mod === 'none' ? 0 : 1) + (c.shift ? 1 : 0) + (c.alt ? 1 : 0)
