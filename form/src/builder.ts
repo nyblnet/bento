@@ -50,6 +50,9 @@ import type { BuilderOpts, Lint, Unmount } from './contract.ts'
 import { isReturnAddress, MAX_RETURN_TO } from './returnmail.ts'
 import { designPanel } from './design.ts'
 import { glyph } from './icons.ts'
+import { duplicate, duplicateItems, duplicatePage, deleteItems, inFormOrder, itemsFromOutline, moveToPage, pasteOptions, setRequired } from './ops.ts'
+import { isOutline, parseList, parseOutline } from './outline.ts'
+import { composing, first, openContextMenu, openTypeMenu } from './quickmenu.ts'
 import { createPanel, type Panel } from '../../kernel/src/ui/panel.ts'
 import { createMenu, type Menu } from '../../kernel/src/ui/menu.ts'
 import { attachTooltip } from '../../kernel/src/ui/tooltip.ts'
@@ -57,6 +60,7 @@ import '../../kernel/src/ui/panel.css'
 import '../../kernel/src/ui/tooltip.css'
 import './builder.css'
 import './builderport.css'
+import './fastbuild.css'
 
 const SCALE_MIN = 0
 const SCALE_MAX = 10
@@ -164,27 +168,6 @@ function retypeHidden(item: Item, was: string, type: ItemType): void {
  *  all false (`is not` would be true, so it is not offered). */
 const VAR_OPS: CondOp[] = ['is', 'lt', 'gt']
 
-/** A copy under fresh ids (rule 3): it is a new question, and its answers
- *  must never be read as the original's. */
-function duplicate(item: Item): Item {
-  const copy = JSON.parse(JSON.stringify(item)) as Item
-  copy.id = uid('q')
-  if (Array.isArray(copy.options)) {
-    const map = new Map<string, string>()
-    for (const o of copy.options) {
-      const id = uid('o')
-      map.set(o.id, id)
-      o.id = id
-    }
-    // only an option type's key names option ids; any other key is text and stays
-    if (Array.isArray(copy.correct) && OPTION_TYPES.includes(copy.type)) {
-      copy.correct = copy.correct.map((c) => map.get(c)).filter((c): c is string => !!c)
-    }
-  }
-  if (Array.isArray(copy.rows)) for (const r of copy.rows) r.id = uid('r')
-  return copy
-}
-
 export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
   const store = o.store
   /** true while one of this view's own text edits is being committed */
@@ -207,6 +190,15 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
   // A first item selected, so a fresh form opens on something to edit.
   const firstItem = allItems(store.doc)[0]
   let sel: Sel = firstItem ? { kind: 'item', id: firstItem.id } : { kind: 'form' }
+  /** Items picked together in the outline (Ctrl/Cmd-click, Shift-click,
+   *  Shift+Arrow). Viewer state, like `sel`, which stays its anchor. Two or
+   *  more make the bulk bar appear. */
+  let multi = new Set<string>()
+  /** closes the "/" type menu, while one is open */
+  let closeQuick: (() => void) | null = null
+  /** when the keyboard last opened a context menu: the browser may follow
+   *  Shift+F10 with a contextmenu event of its own */
+  let kbdMenuAt = 0
   let tab: InspTab = sel.kind === 'form' ? 'form' : 'question'
 
   // ───────────────────────────────────────────────────────────── commits
@@ -1190,6 +1182,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
       }
       const label = textInput(`${k}:label`, opt.label, (v) => edit(() => { opt.label = v }))
       label.setAttribute('aria-label', w.one(i + 1))
+      label.addEventListener('paste', (e) => pasteList(e, item, key, i, w))
       row.append(label)
 
       const move = (by: 1 | -1): void => change(() => {
@@ -1601,7 +1594,9 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
 
   /** Selection is viewer state: it never enters the document. */
   function pick(next: Sel, focusKey?: string): void {
-    if (sameSel(sel, next) && !focusKey) return
+    const had = multi.size > 0
+    multi.clear()
+    if (sameSel(sel, next) && !focusKey && !had) return
     sel = next
     if (next.kind === 'form') tab = 'form'
     else if (tab === 'form') tab = 'question'
@@ -1646,6 +1641,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     const item = newItem(type)
     if (type === 'hidden') item.param = freeParam(store.doc)
     const { page, at } = where ?? insertAt()
+    multi.clear()
     sel = { kind: 'item', id: item.id }
     if (tab === 'form') tab = 'question'
     change(() => { page.items.splice(at, 0, item) }, `${item.id}|label`)
@@ -1854,7 +1850,11 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
         const q = isQuestion(item)
         if (q) n++
         const r = row(item.id, isKnown(item) ? item.type : 'unknown', '', sel.kind === 'item' && sel.id === item.id,
-          () => pick({ kind: 'item', id: item.id }))
+          (e) => rowClick(e, item.id))
+        if (multi.size > 1 && multi.has(item.id)) {
+          r.classList.add('fmb-row-multi')
+          r.setAttribute('aria-selected', 'true')
+        }
         r.dataset.dropitem = item.id
         r.dataset.inpage = page.id
         r.classList.add('fmb-row-item')
@@ -1872,6 +1872,16 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     })
     if (!dis) wireDrop(list)
     list.addEventListener('keydown', treeKeys)
+    list.setAttribute('aria-multiselectable', 'true')
+    list.addEventListener('contextmenu', (e) => {
+      const r = (e.target as HTMLElement).closest<HTMLElement>('.fmb-row')
+      const id = r?.dataset.row
+      if (!r || !id || id === 'form' || dis) return
+      e.preventDefault()
+      if (kbdEcho()) return
+      contextFor(id, e.clientX, e.clientY, r)
+    })
+    if (multi.size > 1 && !dis) box.append(bulkBar())
     box.append(list)
 
     const foot = h('div', 'fmb-side-foot')
@@ -1903,7 +1913,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
   }
 
   /** One row of the outline: a treeitem with one tab stop for the whole tree. */
-  function row(id: string, icon: string, label: string, on: boolean, pick: () => void): HTMLLIElement {
+  function row(id: string, icon: string, label: string, on: boolean, pick: (e: MouseEvent) => void): HTMLLIElement {
     const li = h('li', 'fmb-row')
     li.setAttribute('role', 'treeitem')
     li.setAttribute('aria-selected', String(on))
@@ -1924,6 +1934,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     const i = all.indexOf(li)
     const id = li.dataset.row ?? ''
     const item = itemOf(id)
+    if (fastKeys(e, li, all, id, item)) return
     if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && item && !dis) {
       e.preventDefault()
       wantFocus = `row:${id}`
@@ -2149,7 +2160,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     const id = item.id
     const on = sel.kind === 'item' && sel.id === id
     const quiz = !!store.doc.quiz?.on
-    const el = h('article', `fmb-card${on ? ' on' : ''}`)
+    const el = h('article', `fmb-card${on ? ' on' : ''}${multi.size > 1 && multi.has(id) ? ' fmb-card-multi' : ''}`)
     el.dataset.item = id
     el.setAttribute('aria-label', '')
     soft.push(() => setAttr(el, 'aria-label', `${kindOf(item)}: ${nameOf(item)}`))
@@ -2204,6 +2215,27 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
       label.classList.add('fmb-ghost', 'fmb-ghost-label')
       label.placeholder = item.type === 'note' ? t('Text') : item.type === 'consent' ? t('Statement to agree to') : t('Question')
       label.setAttribute('aria-label', label.placeholder)
+      if (!dis) {
+        // "/" in an empty label: pick this question's type from a filtered menu
+        label.addEventListener('beforeinput', (e) => {
+          if (e.inputType !== 'insertText' || e.data !== '/' || e.isComposing || label.value !== '') return
+          e.preventDefault()
+          quickInsert(label, `${id}|label`, (type) => {
+            if (type === item.type) keys.get(`${id}|label`)?.focus()
+            else change(() => retype(item, type), `${id}|label`)
+          })
+        })
+        // an outline pasted into an empty label becomes questions, this one first
+        label.addEventListener('paste', (e) => {
+          if (label.value !== '' || item.type === 'note') return
+          const text = e.clipboardData?.getData('text/plain') ?? ''
+          if (!isOutline(parseOutline(text))) return
+          const page = pageOf(id)
+          if (!page) return
+          e.preventDefault()
+          pasteOutline(text, { page, at: page.items.indexOf(item) }, item)
+        })
+      }
       el.append(label)
     }
     if (isKnown(item) && item.type !== 'hidden') {
@@ -2273,6 +2305,10 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     const acts = h('div', 'fmb-card-acts')
     const logic = iconButton(`${page.id}|logic`, 'branch', t('Show this page only if…'), () => { tab = 'logic'; pick({ kind: 'page', id: page.id }); render() })
     acts.append(logic)
+    const dupP = iconButton(`${page.id}|dup`, 'copy', t('Duplicate page'), () => dupPage(page, `${page.id}|dup`),
+      () => t('Duplicate page {n}', { n: pi + 1 }))
+    if (!pageRoom(page)) dupP.disabled = true
+    acts.append(dupP)
     if (pages > 1) {
       acts.append(iconButton(`${page.id}|del`, 'trash', t('Delete page'), () => removePage(page), () => t('Delete page {n}', { n: pi + 1 }), 'fmb-danger'))
     }
@@ -2347,7 +2383,15 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
       menus.push(add)
       add.trigger.classList.add('fmb-add-btn')
       add.trigger.append(glyph('plus', 16), h('span', '', doc.pages.length > 1 ? t('Add question to page {n}', { n: pi + 1 }) : t('Add question')))
+      reg(add.trigger, `${page.id}|addq`)
       if (dis || full) add.trigger.disabled = true
+      // "/" on the add button: the type menu, filtered as you type
+      add.trigger.addEventListener('keydown', (e) => {
+        if (e.key !== '/' || composing(e) || e.ctrlKey || e.metaKey || e.altKey || add.trigger.disabled) return
+        e.preventDefault()
+        add.close()
+        quickInsert(add.trigger, `${page.id}|addq`, (type) => addItem(type, { page, at: page.items.length }))
+      })
       const addRow = h('div', 'fmb-add-row')
       addRow.append(add.root)
       paper.append(addRow)
@@ -2696,6 +2740,11 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
    *  focus moves into a field of another card's band (the page and form
    *  headers are always editable). */
   function paintSelection(): void {
+    if (multi.size) {
+      multi.clear()
+      for (const x of frame.querySelectorAll('.fmb-row-multi, .fmb-card-multi')) x.classList.remove('fmb-row-multi', 'fmb-card-multi')
+      frame.querySelector('.fmb-bulk')?.remove()
+    }
     for (const r of frame.querySelectorAll<HTMLElement>('.fmb-row')) {
       const on = (sel.kind === 'form' && r.dataset.row === 'form') || ('id' in sel && r.dataset.row === sel.id)
       r.classList.toggle('on', on)
@@ -2723,6 +2772,8 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
         caret = [active.selectionStart ?? active.value.length, active.selectionEnd ?? active.value.length]
       }
     }
+    closeQuick?.()
+    multi = new Set(inFormOrder(store.doc, multi))
     for (const off of tips) off()
     tips = []
     for (const m of menus) m.destroy()
@@ -2753,6 +2804,337 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     if (caret && (el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && el.type === 'text'))) {
       try { el.setSelectionRange(caret[0], caret[1]) } catch { /* not a field with a caret */ }
     }
+  }
+
+  // ───────────────────────────────────────────────────────────── building fast
+  //
+  // "/" for a type, a pasted list or outline, many items at once, a context
+  // menu. Each change is one commit, so each is one undo step.
+
+  /** A field the person types in: its own paste, context menu and Esc. */
+  const typing = (el: Element | null): boolean =>
+    el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (el instanceof HTMLElement && el.isContentEditable) ||
+    (el instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file'].includes(el.type))
+
+  /** A short note of what an action did, read out politely. */
+  let toastTimer = 0
+  function say(text: string): void {
+    toastEl.textContent = text
+    toastEl.classList.add('on')
+    window.clearTimeout(toastTimer)
+    toastTimer = window.setTimeout(() => { toastEl.classList.remove('on'); toastEl.textContent = '' }, 5000)
+  }
+
+  /** A contextmenu event the browser sends after the Shift+F10 that already
+   *  opened a menu: not a second request. */
+  const kbdEcho = (): boolean => Date.now() - kbdMenuAt < 500 && !!frame.querySelector('[data-ctx]')
+
+  const focusKey = (key: string): void => { (keys.get(key) ?? rowEls.get(key))?.focus() }
+
+  /** The "/" type menu under `anchor`; Esc puts focus back on `back`. */
+  function quickInsert(anchor: HTMLElement, back: string, pick: (type: ItemType) => void): void {
+    if (dis) return
+    closeQuick?.()
+    closeQuick = openTypeMenu(frame, anchor, ITEM_TYPES.map((type) => ({ type, name: typeName(type) })),
+      { filter: t('Filter question types'), list: t('Question types'), none: t('No question type matches') },
+      (type) => pick(type as ItemType),
+      (how) => { closeQuick = null; if (how === 'escape') focusKey(back) })
+  }
+
+  /** Questions from pasted text, at `where`; `replace` is an empty question
+   *  the first of them takes the place (and the id) of. One undo step. */
+  function pasteOutline(text: string, where: { page: Page; at: number }, replace?: Item): void {
+    if (dis) return
+    const room = MAX_ITEMS - allItems(store.doc).length + (replace ? 1 : 0)
+    const o = parseOutline(text, room)
+    if (!o.questions.length) {
+      if (o.dropped) say(t('This form is full'))
+      return
+    }
+    const items = itemsFromOutline(o)
+    if (replace) {
+      // the type the person already chose stays, unless the outline says
+      // otherwise: a plain line keeps a rating a rating (its range too), and
+      // a list of options keeps a dropdown or ranking what it is
+      const q0 = o.questions[0]
+      if (q0.type === 'text' && !q0.options) {
+        const keep = JSON.parse(JSON.stringify(replace)) as Item
+        keep.label = q0.label
+        if (q0.required) keep.required = true
+        items[0] = keep
+      } else {
+        if (q0.type === 'choice' && ['dropdown', 'ranking', 'multi'].includes(replace.type)) items[0].type = replace.type
+        items[0].id = replace.id
+        if (replace.help) items[0].help = replace.help
+        if (replace.showIf) items[0].showIf = replace.showIf
+      }
+    }
+    change(() => {
+      const { page } = where
+      const at = replace ? page.items.indexOf(replace) : Math.min(where.at, page.items.length)
+      page.items.splice(at < 0 ? page.items.length : at, replace && at >= 0 ? 1 : 0, ...items)
+      multi.clear()
+      sel = { kind: 'item', id: items[0].id }
+      if (tab === 'form') tab = 'question'
+      wantFocus = `${items[0].id}|label`
+    })
+    say(o.dropped ? t('Questions added: {n}. The form had no room for {m} more.', { n: items.length, m: o.dropped })
+      : t('Questions added: {n}', { n: items.length }))
+    const card = canvasEl.querySelector<HTMLElement>(selector(sel))
+    if (card) scrollIntoViewIfNeeded(card)
+  }
+
+  /** Several lines pasted into one option: one option each. */
+  function pasteList(e: ClipboardEvent, item: Item, key: 'options' | 'rows', i: number, w: ReturnType<typeof listWords>): void {
+    if (dis) return
+    const text = e.clipboardData?.getData('text/plain') ?? ''
+    if (!/\n/.test(text.trim())) return
+    const lines = parseList(text)
+    if (lines.length < 2) return
+    const list = item[key]
+    if (!Array.isArray(list)) return
+    e.preventDefault()
+    // a default name, in English (newItem's) or in the reader's language (Add option's)
+    const en = key === 'rows' ? 'Row' : item.type === 'matrix' ? 'Column' : 'Option'
+    const isDefault = (label: string, at: number): boolean => label === w.one(at + 1) || label === `${en} ${at + 1}`
+    // an option a condition or the answer key names is the author's, default name or not
+    const named = new Set<string>(Array.isArray(item.correct) ? item.correct : [])
+    for (const holder of [...store.doc.pages, ...allItems(store.doc)]) {
+      for (const c of [...(holder.showIf?.all ?? []), ...(holder.showIf?.any ?? [])]) if (c.q === item.id && typeof c.v === 'string') named.add(c.v)
+    }
+    const tag = key === 'rows' ? 'row' : 'opt'
+    change(() => {
+      const landed = pasteOptions(list as Option[], i, lines, isDefault, (id) => named.has(id), key === 'rows' ? 'r' : 'o')
+      const last = landed[landed.length - 1]
+      if (last) wantFocus = `${item.id}|${tag}:${last}:label`
+    })
+  }
+
+  /** Whether the form has room for a copy of `page`. */
+  const pageRoom = (page: Page): boolean =>
+    store.doc.pages.length < MAX_PAGES && allItems(store.doc).length + page.items.length <= MAX_ITEMS
+
+  function dupPage(page: Page, focus: 'row' | string): void {
+    if (dis) return
+    if (!pageRoom(page)) { say(t('This form has no room for another copy of this page')); return }
+    change(() => {
+      const copy = duplicatePage(store.doc, page.id)
+      if (!copy) return
+      multi.clear()
+      sel = { kind: 'page', id: copy.id }
+      if (tab === 'form') tab = 'question'
+      wantFocus = focus === 'row' ? `row:${copy.id}` : `${copy.id}|dup`
+    })
+    say(t('Page duplicated'))
+  }
+
+  // ─── many at once
+
+  /** What an action on `id` acts on: every picked item when `id` is one of
+   *  them, else `id` alone. */
+  const targetsOf = (id: string): string[] => (multi.size > 1 && multi.has(id) ? inFormOrder(store.doc, multi) : [id])
+
+  /** Redraw, keeping focus on outline row `id`. */
+  function redrawOn(id: string): void {
+    wantFocus = `row:${id}`
+    render()
+    wantFocus = null
+  }
+
+  function rowClick(e: MouseEvent, id: string): void {
+    if (!dis && (e.ctrlKey || e.metaKey)) {
+      if (!multi.size && sel.kind === 'item') multi.add(sel.id)
+      if (multi.has(id)) multi.delete(id)
+      else multi.add(id)
+      // the inspector shows the anchor; when it leaves the set, the first of the rest
+      if (sel.kind !== 'item' || !multi.has(sel.id)) {
+        const f = inFormOrder(store.doc, multi)[0]
+        if (f) sel = { kind: 'item', id: f }
+      }
+      redrawOn(id)
+      return
+    }
+    if (!dis && e.shiftKey && sel.kind === 'item') { extendTo(id); return }
+    pick({ kind: 'item', id })
+  }
+
+  /** Pick every item from the anchor (the selection) to `id`. */
+  function extendTo(id: string): void {
+    const anchor = sel.kind === 'item' ? sel.id : id
+    if (sel.kind !== 'item') sel = { kind: 'item', id }
+    const order = allItems(store.doc).map((i) => i.id)
+    const a = order.indexOf(anchor)
+    const b = order.indexOf(id)
+    if (a < 0 || b < 0) return
+    multi = new Set(order.slice(Math.min(a, b), Math.max(a, b) + 1))
+    redrawOn(id)
+  }
+
+  /** The outline's own keys for picking several and for the context menu.
+   *  True when the key was used. */
+  function fastKeys(e: KeyboardEvent, li: HTMLLIElement, all: HTMLLIElement[], id: string, item: Item | undefined): boolean {
+    if (composing(e)) return true
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      if (id === 'form' || dis) return false
+      e.preventDefault()
+      kbdMenuAt = Date.now()
+      const r = li.getBoundingClientRect()
+      contextFor(id, r.left + 24, r.bottom - 4, li)
+      return true
+    }
+    if (dis || !item) {
+      if (e.key === 'Escape' && multi.size) { e.preventDefault(); multi.clear(); redrawOn(id); return true }
+      return false
+    }
+    if (e.shiftKey && !e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      e.preventDefault()
+      const items = all.filter((r) => !!itemOf(r.dataset.row ?? ''))
+      const next = items[items.indexOf(li) + (e.key === 'ArrowDown' ? 1 : -1)]
+      if (next?.dataset.row) {
+        if (sel.kind !== 'item') sel = { kind: 'item', id }
+        extendTo(next.dataset.row)
+      }
+      return true
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key === ' ') {
+      e.preventDefault()
+      rowClick(new MouseEvent('click', { ctrlKey: true }), id)
+      return true
+    }
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault()
+      bulkDelete(targetsOf(id))
+      return true
+    }
+    if (e.key === 'Escape' && multi.size) {
+      e.preventDefault()
+      multi.clear()
+      redrawOn(id)
+      return true
+    }
+    return false
+  }
+
+  function bulkRequired(ids: string[], on: boolean): void {
+    if (dis) return
+    change(() => { setRequired(store.doc, ids, on) })
+  }
+
+  function bulkMove(ids: string[], pageId: string): void {
+    if (dis || !ids.length) return
+    change(() => {
+      moveToPage(store.doc, ids, pageId)
+      wantFocus = `row:${ids[0]}`
+    })
+    say(t('Moved: {n}', { n: ids.length }))
+  }
+
+  function bulkDuplicate(ids: string[]): void {
+    if (dis || !ids.length) return
+    if (allItems(store.doc).length + ids.length > MAX_ITEMS) { say(t('This form is full')); return }
+    change(() => {
+      const copies = duplicateItems(store.doc, ids)
+      if (!copies.length) return
+      multi = copies.length > 1 ? new Set(copies.map((c) => c.id)) : new Set()
+      sel = { kind: 'item', id: copies[0].id }
+      wantFocus = `row:${copies[0].id}`
+    })
+    say(t('Duplicated: {n}', { n: ids.length }))
+  }
+
+  function bulkDelete(ids: string[]): void {
+    if (dis || !ids.length) return
+    if (ids.length > 1 && !confirm(t('Delete the {n} selected items?', { n: ids.length }))) return
+    const gone = new Set(ids)
+    const order = allItems(store.doc)
+    const lastAt = order.findIndex((i) => i.id === ids[ids.length - 1])
+    const near = order.slice(lastAt + 1).find((i) => !gone.has(i.id)) ?? order.slice(0, lastAt).reverse().find((i) => !gone.has(i.id))
+    const holder = pageOf(ids[0])
+    change(() => {
+      deleteItems(store.doc, ids)
+      multi.clear()
+      sel = near ? { kind: 'item', id: near.id } : holder ? { kind: 'page', id: holder.id } : { kind: 'form' }
+      wantFocus = `row:${near ? near.id : holder ? holder.id : 'form'}`
+    })
+    say(t('Deleted: {n}', { n: ids.length }))
+  }
+
+  /** One row per page; the page every one of `ids` is already on is off. */
+  function pageRows(m: Menu, ids: string[]): void {
+    store.doc.pages.forEach((p) => {
+      const here = ids.every((id) => p.items.some((i) => i.id === id))
+      m.item(pageName(p), () => bulkMove(ids, p.id), { off: here })
+    })
+  }
+
+  /** The bar over the outline while several items are picked. */
+  function bulkBar(): HTMLElement {
+    const ids = inFormOrder(store.doc, multi)
+    const bar = h('section', 'fmb-bulk')
+    bar.setAttribute('aria-label', t('Selected items'))
+    const head = h('div', 'fmb-bulk-head')
+    head.append(h('span', 'fmb-bulk-count', t('{n} selected', { n: ids.length })),
+      iconButton('bulk|clear', 'close', t('Clear selection'), () => { multi.clear(); redrawOn(sel.kind === 'item' ? sel.id : ids[0]) }))
+    const acts = h('div', 'fmb-bulk-acts')
+    const qs = ids.map(itemOf).filter((i): i is Item => !!i && isQuestion(i))
+    const allReq = qs.length > 0 && qs.every((q) => q.required === true)
+    const req = button('bulk|req', allReq ? t('Make optional') : t('Make required'), () => bulkRequired(ids, !allReq), undefined, 'fmb-bulk-btn')
+    if (!qs.length) req.disabled = true
+    acts.append(req)
+    if (store.doc.pages.length > 1) {
+      const move = createMenu(t('Move to page…'), t('Move to page…'), { fill: () => pageRows(move, ids) })
+      menus.push(move)
+      move.trigger.classList.add('fm-btn', 'fmb-bulk-btn')
+      reg(move.trigger, 'bulk|move')
+      acts.append(move.root)
+    }
+    const dup = button('bulk|dup', t('Duplicate'), () => bulkDuplicate(ids), undefined, 'fmb-bulk-btn')
+    if (allItems(store.doc).length + ids.length > MAX_ITEMS) dup.disabled = true
+    acts.append(dup, button('bulk|del', t('Delete'), () => bulkDelete(ids), undefined, 'fmb-bulk-btn fm-danger'))
+    bar.append(head, acts)
+    return bar
+  }
+
+  /** The item or page a canvas element belongs to. */
+  function canvasTarget(el: HTMLElement): { id: string; el: HTMLElement } | null {
+    const card = el.closest<HTMLElement>('[data-item]')
+    if (card?.dataset.item) return { id: card.dataset.item, el }
+    const band = el.closest<HTMLElement>('[data-page]')
+    if (band?.dataset.page) return { id: band.dataset.page, el }
+    return null
+  }
+
+  /** The context menu of an item (or of every picked item) or of a page. */
+  function contextFor(id: string, x: number, y: number, from: HTMLElement): void {
+    if (dis) return
+    const page = store.doc.pages.find((p) => p.id === id)
+    const item = page ? undefined : itemOf(id)
+    if (!page && !item) return
+    const back = (): void => {
+      if (from.isConnected) from.focus()
+      else focusKey(`row:${id}`)
+    }
+    openContextMenu(frame, x, y, page ? t('Page actions') : t('Question actions'), (m) => {
+      if (page) {
+        m.item(t('Duplicate page'), () => dupPage(page, 'row'), { off: !pageRoom(page) })
+        if (store.doc.pages.length > 1) m.item(t('Delete page'), () => removePage(page))
+        return
+      }
+      const ids = targetsOf(id)
+      const qs = ids.map(itemOf).filter((i): i is Item => !!i && isQuestion(i))
+      const allReq = qs.length > 0 && qs.every((q) => q.required === true)
+      if (qs.length) m.item(allReq ? t('Make optional') : t('Make required'), () => bulkRequired(ids, !allReq))
+      if (store.doc.pages.length > 1) {
+        m.item(t('Move to page…'), () => {
+          m.menu.replaceChildren()
+          pageRows(m, ids)
+          first(m)
+        }, { keepOpen: true })
+      }
+      m.item(t('Duplicate'), () => bulkDuplicate(ids), { off: allItems(store.doc).length + ids.length > MAX_ITEMS })
+      m.separator()
+      m.item(ids.length > 1 ? t('Delete {n} items', { n: ids.length }) : t('Delete'), () => bulkDelete(ids))
+    }, back)
   }
 
   // ───────────────────────────────────────────────────────────── the frame
@@ -2786,7 +3168,10 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
   }
   nameToggle(left, t('Show questions'), t('Hide questions'))
   nameToggle(right, t('Show properties'), t('Hide properties'))
-  frame.append(left.root, canvasEl, right.root)
+  const toastEl = h('div', 'fmb-toast')
+  toastEl.setAttribute('role', 'status')
+  toastEl.setAttribute('aria-live', 'polite')
+  frame.append(left.root, canvasEl, right.root, toastEl)
   root.classList.add('fm-panel-build')
   root.append(frame)
 
@@ -2806,6 +3191,40 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
   // A click on the canvas's empty margin leaves the selection where it is: a
   // stray click must never throw away what the inspector shows.
 
+  // A right-click (or Shift+F10, or the context-menu key) on a card or a page
+  // band: that item's or that page's actions. Inside a text field the
+  // browser's own menu stays: it holds spelling and paste.
+  canvasEl.addEventListener('contextmenu', (e) => {
+    const tgt = e.target as HTMLElement
+    if (dis || typing(tgt) || tgt.closest('.bkm')) return
+    const at = canvasTarget(tgt)
+    if (!at) return
+    e.preventDefault()
+    if (kbdEcho()) return
+    contextFor(at.id, e.clientX, e.clientY, at.el)
+  })
+  canvasEl.addEventListener('keydown', (e) => {
+    if (!(e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) || composing(e)) return
+    const tgt = e.target as HTMLElement
+    if (dis || typing(tgt) || tgt.closest('.bkm')) return
+    const at = canvasTarget(tgt)
+    if (!at) return
+    e.preventDefault()
+    kbdMenuAt = Date.now()
+    const r = tgt.getBoundingClientRect()
+    contextFor(at.id, r.left + 16, r.top + Math.min(r.height, 28), tgt)
+  })
+  // Text pasted onto the form (not into a field) becomes questions, after the selection.
+  const onPaste = (e: ClipboardEvent): void => {
+    const tgt = e.target as HTMLElement | null
+    if (dis || !tgt || typing(tgt) || !(tgt === document.body || frame.contains(tgt)) || tgt.closest('.bkm, [data-quick]')) return
+    const text = e.clipboardData?.getData('text/plain') ?? ''
+    if (!text.trim()) return
+    e.preventDefault()
+    pasteOutline(text, insertAt())
+  }
+  document.addEventListener('paste', onPaste)
+
   const off = store.on('doc', () => {
     if (!own) { render(); return }
     renumber()
@@ -2815,6 +3234,9 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
 
   return () => {
     off()
+    closeQuick?.()
+    document.removeEventListener('paste', onPaste)
+    window.clearTimeout(toastTimer)
     for (const t0 of tips) t0()
     for (const t0 of toolTips) t0()
     for (const m of menus) m.destroy()

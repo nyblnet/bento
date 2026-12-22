@@ -1373,6 +1373,287 @@ try {
     ok(cond.showIf?.all?.length === 1 && cond.showIf.all[0].q === 't-rt' && cond.badge,
       `the Logic tab adds a condition on the nearest earlier question, and the outline marks the row (${JSON.stringify(cond)})`)
   }
+  // ---- 6c. building fast: "/" for a type, a pasted list or outline, a copy of
+  //      a page, several items picked in the outline and their bulk actions, a
+  //      context menu. Each by keyboard where it can be, each read back from the
+  //      document, each one undo step. Every gesture is time-limited, so on a
+  //      build without them each row fails and none hangs.
+  {
+    // on a build with no builder outline (main before #1141) every gesture
+    // misses: wait a moment, not three seconds, so the rows fail fast
+    const T = await owner.locator('[data-row]').count().catch(() => 0) ? 3000 : 300
+    const tap = (loc) => loc.click({ timeout: T }).catch(() => {})
+    const focus = (sel) => owner.locator(sel).first().focus({ timeout: T }).catch(() => {})
+    const doc = () => owner.evaluate(() => JSON.parse(JSON.stringify(window.bento.doc.pages)))
+    const flat = (pages) => pages.flatMap((p) => p.items)
+    /** ⌘Z/Ctrl+Z with focus off any text field (inside one it is the field's own undo) */
+    const undo = async () => {
+      await owner.evaluate(() => { const a = document.activeElement; if (a && a !== document.body) a.blur() })
+      await owner.keyboard.press('ControlOrMeta+z')
+    }
+    /** a paste of `text` into the element `sel`, as a real paste event carries it */
+    const paste = (sel, text) => owner.evaluate(([s, x]) => {
+      const el = document.querySelector(s)
+      if (!el) return false
+      el.focus()
+      const dt = new DataTransfer()
+      dt.setData('text/plain', x)
+      return !el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+    }, [sel, text])
+    const quick = () => owner.evaluate(() => {
+      const q = document.querySelector('[data-quick]')
+      return q ? { open: true, opts: [...q.querySelectorAll('[role="option"]')].map((o) => o.dataset.type), active: q.querySelector('[aria-selected="true"]')?.dataset.type ?? '', focus: document.activeElement?.getAttribute('role') ?? '' } : { open: false, focus: document.activeElement?.dataset?.k ?? '' }
+    })
+
+    await tap(owner.locator('[data-tab="build"]'))
+    const fresh = await owner.evaluate(() => window.bento.loadDoc({
+      ...JSON.parse(JSON.stringify(window.bento.doc)), title: 'Fast',
+      pages: [
+        { id: 'fp1', items: [
+          { id: 'f-a', type: 'text', label: 'Alpha' },
+          { id: 'f-b', type: 'choice', label: 'Beta', options: [{ id: 'fo1', label: 'Option 1' }, { id: 'fo2', label: 'Option 2' }] },
+          { id: 'f-c', type: 'text', label: 'Gamma' },
+        ] },
+        { id: 'fp2', title: 'Second', items: [
+          { id: 'f-d', type: 'choice', label: 'Delta', options: [{ id: 'fd1', label: 'Yes' }, { id: 'fd2', label: 'No' }] },
+          { id: 'f-e', type: 'text', label: 'Epsilon', showIf: { all: [{ q: 'f-d', op: 'is', v: 'fd1' }] } },
+        ] },
+      ],
+    }))
+    ok(fresh === true, 'the building-fast rows start from a two-page form')
+
+    // (1) "/" on a page's add button: a filtered type menu; Enter adds that type at the page's end
+    await focus('[data-k="fp1|addq"]')
+    await owner.keyboard.press('/')
+    const q0 = await quick()
+    await owner.keyboard.type('check')
+    const q1 = await quick()
+    await owner.keyboard.press('Enter')
+    const afterAdd = flat(await doc())
+    const addedQ = afterAdd[3]
+    const focusAfterAdd = await owner.evaluate(() => document.activeElement?.dataset?.k ?? '')
+    await undo()
+    const undoneAdd = flat(await doc()).length
+    ok(q0.open && q0.opts.length === 21 && q0.focus === 'combobox' && q1.opts[0] === 'multi' && q1.active === 'multi'
+      && addedQ?.type === 'multi' && (await doc())[0].items.length === 3 && afterAdd.length === 6 && focusAfterAdd === `${addedQ?.id}|label` && undoneAdd === 5,
+    `"/" on a page's Add question button opens every type, "check" filters to Checkboxes, Enter adds one at that page's end with the caret in its label, and undo takes it away (${JSON.stringify({ q0: q0.opts?.length, q1: q1.opts, added: addedQ?.type, focusAfterAdd, undoneAdd })})`)
+
+    // (1) "/" in an empty question label: the type changes in place; arrows move, Enter chooses
+    await tap(owner.locator('.fm-tool[data-add="text"]'))
+    const blank = await owner.evaluate(() => document.activeElement?.dataset?.k?.split('|')[0] ?? '')
+    await owner.keyboard.type('/')
+    await owner.keyboard.type('ra')
+    const q2 = await quick()
+    await owner.keyboard.press('ArrowDown')
+    const q3 = await quick()
+    await owner.keyboard.press('ArrowUp')
+    await owner.keyboard.press('Enter')
+    const retyped = flat(await doc()).find((i) => i.id === blank)
+    const caret = await owner.evaluate(() => document.activeElement?.dataset?.k ?? '')
+    await undo()
+    const unretyped = flat(await doc()).find((i) => i.id === blank)
+    ok(!!blank && q2.open && q2.opts[0] === 'rating' && q2.opts.includes('paragraph') && q3.active === q2.opts[1]
+      && retyped?.type === q2.opts[0] && retyped?.label === '' && caret === `${blank}|label` && unretyped?.type === 'text',
+    `"/" typed into an empty label filters the types as you type, arrows move through them, Enter retypes the question in place with the caret back in its label, and undo restores the type (${JSON.stringify({ q2: q2.opts, q3: q3.active, type: retyped?.type, caret, undone: unretyped?.type })})`)
+
+    // (1) Esc during an IME composition belongs to the composition, the next Esc closes the menu
+    await focus(`[data-k="${blank}|label"]`)
+    await owner.keyboard.type('/')
+    const ime = await owner.evaluate(() => {
+      const f = document.querySelector('[data-quick] input')
+      if (!f) return null
+      f.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }))
+      const esc = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', isComposing: true, keyCode: 229, bubbles: true, cancelable: true })
+      f.dispatchEvent(esc)
+      const still = !!document.querySelector('[data-quick]')
+      f.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '' }))
+      return { still, taken: esc.defaultPrevented }
+    })
+    await owner.keyboard.press('Escape')
+    const afterEsc = await quick()
+    const blankNow = flat(await doc()).find((i) => i.id === blank)
+    ok(!!ime && ime.still && !ime.taken && !afterEsc.open && afterEsc.focus === `${blank}|label` && blankNow?.type === 'text' && blankNow?.label === '',
+      `an Esc that ends an IME composition is left to the composition and the menu stays; the next Esc closes it, back in the label, with nothing changed (${JSON.stringify({ ime, afterEsc, type: blankNow?.type })})`)
+    await tap(owner.locator(`[data-item="${blank}"] [data-k="${blank}|del"]`))
+
+    // (2) a list pasted into an option: one option per line, markers stripped, one undo step
+    await tap(owner.locator('[data-item="f-b"] .fmb-card-hit'))
+    const pastedList = await paste('[data-k="f-b|opt:fo1:label"]', '- Red\n* Green\n\n• Blue\n1. Cyan\na) Magenta\n')
+    const opts = flat(await doc()).find((i) => i.id === 'f-b')?.options.map((o) => o.label)
+    const optFocus = await owner.evaluate(() => document.activeElement?.value ?? '')
+    await undo()
+    const optsBack = flat(await doc()).find((i) => i.id === 'f-b')?.options.map((o) => o.label)
+    ok(pastedList && JSON.stringify(opts) === '["Red","Green","Blue","Cyan","Magenta"]' && optFocus === 'Magenta' && JSON.stringify(optsBack) === '["Option 1","Option 2"]',
+      `five lines pasted into a fresh question's first option make five options (bullets, numbers and letters stripped, the untouched "Option 2" gone), and one undo puts the two back (${JSON.stringify({ opts, optFocus, optsBack })})`)
+
+    // (3) an outline pasted onto the form: questions after the selection, with a note of how many
+    await tap(owner.locator('[data-row="f-a"]'))
+    const pastedOutline = await paste('[data-row="f-a"]', '1. Which day?\n- Saturday\n- Sunday\n2. Your name *\n\n3. Bring what\n- [ ] Food\n- [ ] Drinks\n---')
+    const made = (await doc())[0].items
+    const toast = await owner.evaluate(() => document.querySelector('.fmb-toast')?.textContent ?? '')
+    await undo()
+    const madeBack = (await doc())[0].items.length
+    ok(pastedOutline && made.length === 6 && made[1].type === 'choice' && made[1].label === 'Which day?' && made[1].options.map((o) => o.label).join() === 'Saturday,Sunday'
+      && made[2].type === 'text' && made[2].label === 'Your name' && made[2].required === true && made[3].type === 'multi' && made[3].options.length === 2
+      && /3/.test(toast) && madeBack === 3,
+    `an outline pasted on the outline makes three questions after the selected one (options → choice, "[ ]" → checkboxes, a trailing * → required), says how many, and one undo takes all three away (${JSON.stringify({ made: made.map((i) => [i.type, i.label, i.required ?? false]), toast, madeBack })})`)
+
+    // (3) into an empty label: the empty question becomes the first of them
+    await tap(owner.locator('.fm-tool[data-add="text"]'))
+    const empty = await owner.evaluate(() => document.activeElement?.dataset?.k?.split('|')[0] ?? '')
+    const intoLabel = await paste(`[data-k="${empty}|label"]`, 'Colour?\n- Red\n- Blue\nSize')
+    const labelled = flat(await doc())
+    const at = labelled.findIndex((i) => i.id === empty)
+    await undo()
+    const labelBack = flat(await doc()).find((i) => i.id === empty)
+    ok(intoLabel && at >= 0 && labelled[at].type === 'choice' && labelled[at].label === 'Colour?' && labelled[at + 1]?.label === 'Size' && labelBack?.type === 'text' && labelBack?.label === '',
+      `an outline pasted into an empty label turns that question into the first of them, keeping its id, and undo brings the empty one back (${JSON.stringify({ at, first: labelled[at], next: labelled[at + 1]?.label })})`)
+    await tap(owner.locator(`[data-item="${empty}"] [data-k="${empty}|del"]`))
+
+    // (3) into the empty label of a question whose type was already chosen: plain lines keep that type, and Tab out of "/" keeps focus
+    await tap(owner.locator('.fm-tool[data-add="rating"]'))
+    const rated = await owner.evaluate(() => document.activeElement?.dataset?.k?.split('|')[0] ?? '')
+    await owner.keyboard.type('/')
+    const tabOpen = (await quick()).open
+    await owner.keyboard.press('Tab')
+    const tabbed = await quick()
+    const intoRating = await paste(`[data-k="${rated}|label"]`, 'How was the venue?\nHow was the food? *')
+    const ratedNow = flat(await doc())
+    const ri = ratedNow.findIndex((i) => i.id === rated)
+    await undo()
+    ok(tabOpen && !tabbed.open && tabbed.focus === `${rated}|label` && intoRating && ratedNow[ri]?.type === 'rating' && ratedNow[ri]?.label === 'How was the venue?'
+      && ratedNow[ri + 1]?.label === 'How was the food?' && ratedNow[ri + 1]?.required === true && flat(await doc()).find((i) => i.id === rated)?.label === '',
+    `Tab closes the "/" menu back into the label it came from, and plain lines pasted into an empty Rating keep it a Rating, the next lines after it (${JSON.stringify({ tabbed, first: ratedNow[ri] && [ratedNow[ri].type, ratedNow[ri].label], next: ratedNow[ri + 1] && [ratedNow[ri + 1].type, ratedNow[ri + 1].label] })})`)
+    await tap(owner.locator(`[data-item="${rated}"] [data-k="${rated}|del"]`))
+
+    // (4) a page duplicated from its band: the copy's items get new ids, and a condition between them follows the copy
+    await focus('[data-k="fp2|dup"]')
+    await owner.keyboard.press('Enter')
+    const dupPages = await doc()
+    const cp = dupPages[2]
+    await undo()
+    const dupBack = (await doc()).length
+    ok(dupPages.length === 3 && cp?.id !== 'fp2' && cp?.title === 'Second' && cp.items.length === 2 && !['f-d', 'f-e'].includes(cp.items[0].id)
+      && cp.items[1].showIf?.all?.[0]?.q === cp.items[0].id && cp.items[1].showIf.all[0].v === cp.items[0].options[0].id && cp.items[0].options[0].id !== 'fd1'
+      && dupBack === 2,
+    `Duplicate page on a page band copies it right after itself under new ids, its inner condition pointing at the copies, and undo takes it away (${JSON.stringify({ pages: dupPages.map((p) => p.id), cond: cp?.items[1]?.showIf })})`)
+
+    // (4 + 6) from the outline, by keyboard: Shift+F10 on a page row, Enter on "Duplicate page"
+    await focus('[data-row="fp1"]')
+    await owner.keyboard.press('Shift+F10')
+    const ctxPage = await owner.evaluate(() => [...document.querySelectorAll('[data-ctx] .bkm-item')].map((b) => b.textContent))
+    await owner.keyboard.press('Enter')
+    const dup2 = await doc()
+    await undo()
+    ok(ctxPage[0] === 'Duplicate page' && dup2.length === 3 && dup2[1].items.length === 3 && dup2[1].items[0].label === 'Alpha' && (await doc()).length === 2,
+      `Shift+F10 on a page's outline row opens its menu, and Enter on its first row duplicates the page (${JSON.stringify({ ctxPage, pages: dup2.length })})`)
+
+    // (5) several picked in the outline: Ctrl-click, then Shift+Arrow from the keyboard
+    await tap(owner.locator('[data-row="f-a"]'))
+    await owner.locator('[data-row="f-c"]').click({ modifiers: ['ControlOrMeta'], timeout: T }).catch(() => {})
+    const picked2 = await owner.evaluate(() => ({
+      rows: [...document.querySelectorAll('.fmb-row-multi')].map((r) => r.dataset.row).join(','),
+      bar: document.querySelector('.fmb-bulk-count')?.textContent ?? '',
+    }))
+    await tap(owner.locator('[data-row="f-a"]'))
+    await focus('[data-row="f-a"]')
+    await owner.keyboard.press('Shift+ArrowDown')
+    await owner.keyboard.press('Shift+ArrowDown')
+    const picked3 = await owner.evaluate(() => ({
+      rows: [...document.querySelectorAll('.fmb-row-multi')].map((r) => r.dataset.row).join(','),
+      focus: document.activeElement?.dataset?.row ?? '',
+      multi: document.querySelector('[role="tree"]')?.getAttribute('aria-multiselectable'),
+    }))
+    ok(picked2.rows === 'f-a,f-c' && picked2.bar === '2 selected' && picked3.rows === 'f-a,f-b,f-c' && picked3.focus === 'f-c' && picked3.multi === 'true',
+      `Ctrl/Cmd-click adds a row to the picked set and Shift+Arrow extends it from the keyboard (${JSON.stringify({ picked2, picked3 })})`)
+
+    // (5) the bulk bar: Required on, by keyboard
+    await focus('[data-k="bulk|req"]')
+    await owner.keyboard.press('Enter')
+    const req = (await doc())[0].items.map((i) => i.required === true).join()
+    await undo()
+    const reqBack = (await doc())[0].items.map((i) => i.required === true).join()
+    ok(req === 'true,true,true' && reqBack === 'false,false,false',
+      `Make required in the bulk bar makes all three required in one step, and undo makes them optional again (${req} → ${reqBack})`)
+
+    // (5) Move to page…, by keyboard through its menu
+    await tap(owner.locator('[data-row="f-a"]'))
+    await focus('[data-row="f-a"]')
+    await owner.keyboard.press('Shift+ArrowDown')
+    await focus('[data-k="bulk|move"]')
+    await owner.keyboard.press('ArrowDown')
+    await owner.keyboard.press('ArrowDown')
+    await owner.keyboard.press('Enter')
+    const moved = await doc()
+    await undo()
+    const movedBack = await doc()
+    ok(moved[0].items.map((i) => i.id).join() === 'f-c' && moved[1].items.map((i) => i.id).join() === 'f-d,f-e,f-a,f-b'
+      && movedBack[0].items.map((i) => i.id).join() === 'f-a,f-b,f-c',
+    `Move to page… moves the two picked questions, in order, to the end of the chosen page, and undo moves them back (${JSON.stringify(moved.map((p) => p.items.map((i) => i.id)))})`)
+
+    // (5) Duplicate, then Delete (which asks, with the count), then undo
+    await tap(owner.locator('[data-row="f-a"]'))
+    await owner.locator('[data-row="f-b"]').click({ modifiers: ['Shift'], timeout: T }).catch(() => {})
+    await focus('[data-k="bulk|dup"]')
+    await owner.keyboard.press('Enter')
+    const duped = (await doc())[0].items
+    await undo()
+    await tap(owner.locator('[data-row="f-a"]'))
+    await owner.locator('[data-row="f-c"]').click({ modifiers: ['Shift'], timeout: T }).catch(() => {})
+    let asked = ''
+    owner.once('dialog', (d) => { asked = d.message(); void d.accept() })
+    await focus('[data-row="f-c"]')
+    await owner.keyboard.press('Delete')
+    const deleted = (await doc())[0].items.length
+    await undo()
+    const restored = (await doc())[0].items.map((i) => i.label).join()
+    ok(duped.length === 5 && duped[2].label === 'Alpha' && duped[3].label === 'Beta' && duped[2].id !== 'f-a'
+      && /3/.test(asked) && deleted === 0 && restored === 'Alpha,Beta,Gamma',
+    `Duplicate copies the picked questions after them; Delete on the outline asks with the count ("${asked}"), deletes all three, and one undo restores them (${JSON.stringify({ duped: duped.map((i) => i.label), deleted, restored })})`)
+
+    // (6) a context menu on a canvas card from the keyboard, and on an outline row by right-click
+    await tap(owner.locator('[data-row="f-a"]'))
+    await focus('[data-item="f-c"] .fmb-card-hit')
+    await owner.keyboard.press('Shift+F10')
+    const ctxCard = await owner.evaluate(() => ({
+      rows: [...document.querySelectorAll('[data-ctx] .bkm-item')].map((b) => b.textContent),
+      focus: document.activeElement?.classList.contains('bkm-item') ?? false,
+    }))
+    await owner.keyboard.press('Enter')
+    const cReq = flat(await doc()).find((i) => i.id === 'f-c')?.required
+    await undo()
+    await owner.locator('[data-row="f-b"]').click({ button: 'right', timeout: T }).catch(() => {})
+    const ctxRow = await owner.evaluate(() => [...document.querySelectorAll('[data-ctx] .bkm-item')].map((b) => b.textContent))
+    await owner.keyboard.press('Escape')
+    const ctxGone = await owner.evaluate(() => ({ open: document.querySelectorAll('[data-ctx]').length, focus: document.activeElement?.dataset?.row ?? '' }))
+    ok(JSON.stringify(ctxCard.rows) === '["Make required","Move to page…","Duplicate","Delete"]' && ctxCard.focus && cReq === true
+      && ctxRow.length === 4 && ctxGone.open === 0 && ctxGone.focus === 'f-b',
+    `Shift+F10 on a card opens its menu on the first row and Enter makes it required; a right-click on an outline row opens the same menu, and Esc closes it back onto the row (${JSON.stringify({ ctxCard, cReq, ctxRow, ctxGone })})`)
+
+    // (1 + 3) on a phone: the type menu fits the screen, and a pasted outline still lands
+    const phone = await context.newPage()
+    watch(phone, 'owner (phone)')
+    await phone.setViewportSize({ width: 390, height: 844 })
+    await phone.goto(SHELL)
+    await phone.waitForFunction(() => window.bento?.doc)
+    const before = await phone.evaluate(() => window.bento.doc.pages.flatMap((p) => p.items).length)
+    const pid = await phone.evaluate(() => window.bento.doc.pages[0].id)
+    await phone.locator(`[data-k="${pid}|addq"]`).focus({ timeout: T }).catch(() => {})
+    await phone.keyboard.press('/')
+    const fit = await phone.evaluate(() => {
+      const r = document.querySelector('[data-quick]')?.getBoundingClientRect()
+      const o = document.querySelector('[data-quick] [role="option"]')?.getBoundingClientRect()
+      return r ? { l: r.left, r: r.right, t: r.top, b: r.bottom, row: o?.height ?? 0, vw: document.documentElement.clientWidth } : null
+    })
+    await phone.screenshot({ path: process.env.FORM_SHOTS ? `${process.env.FORM_SHOTS}/fastbuild-phone.png` : join(tmp, 'phone.png') }).catch(() => {})
+    await phone.keyboard.type('yes')
+    await phone.keyboard.press('Enter')
+    const phoneAdded = await phone.evaluate(() => window.bento.doc.pages[0].items.at(-1)?.type)
+    ok(!!fit && fit.l >= 15 && fit.r <= fit.vw - 15 && fit.t >= 0 && fit.b <= 844 && fit.row >= 44 && phoneAdded === 'yesno'
+      && await phone.evaluate(() => window.bento.doc.pages.flatMap((p) => p.items).length) === before + 1,
+    `at 390×844 the "/" menu sits inside the screen with a 16px gutter and 44px rows, and choosing from it adds the type (${JSON.stringify({ fit, phoneAdded })})`)
+    await phone.close()
+  }
   // ---- 8. the reader's language, and a file that never learns it
   const openIn = async (ctx, url, name) => {
     const page = await ctx.newPage()

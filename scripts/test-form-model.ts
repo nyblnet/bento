@@ -37,6 +37,9 @@ import {
 import { starterDoc } from '../form/src/starter.ts'
 import { previewContent, PREVIEW_QUESTIONS, PREVIEW_OPTIONS } from '../form/src/preview.ts'
 import * as attach from '../form/src/attach.ts'
+import { MAX_LINES, MAX_PASTE, isOutline, parseList, parseOutline } from '../form/src/outline.ts'
+import { duplicatePage, duplicateItems, moveToPage, pasteOptions, setRequired, deleteItems, itemsFromOutline } from '../form/src/ops.ts'
+import { MAX_ITEMS } from '../form/src/model.ts'
 import type { Envelope } from '../form/src/contract.ts'
 import { mintCollectKey, seal, open, encodeFileMany, readEnvelopes } from '../form/src/seal.ts'
 import { MAX_LANGUAGES, MAX_LABEL, isLangCode } from '../form/src/model.ts'
@@ -1231,6 +1234,114 @@ H('the Design panel\'s helpers: the verdict is theme.ts\'s own, a preset keeps u
     ok(J(C.withPreset(undefined, 'nope')) === undefined && C.withPreset(undefined, 'ink')?.background === '#14171d',
       'an id that is not a preset changes nothing')
   }
+}
+
+// ── 5. PASTED TEXT IS READ AS PLAIN STRUCTURE, AND BOUNDED. outline.ts turns a
+//      pasted list into options and a pasted outline into questions; ops.ts
+//      applies them, and the builder's bulk actions, to a document.
+{
+  console.log('\noutline: pasted lists and outlines')
+  ok(JSON.stringify(parseList('- Red\n* Green\n\n• Blue\n1. Cyan\na) Magenta\n(b) Navy\n[ ] Teal\n[x] Lime\n( ) Plum\n  Olive  \n---\n***\n')) ===
+    '["Red","Green","Blue","Cyan","Magenta","Navy","Teal","Lime","Plum","Olive"]',
+  'a list: one option per non-empty line, every kind of marker stripped, rules and blank lines dropped')
+  ok(JSON.stringify(parseList('-5 degrees\n*important*\n10.5 kg')) === '["-5 degrees","*important*","10.5 kg"]',
+    'a marker needs a space after it: "-5", "*important*" and "10.5" are text')
+  ok(parseList('a\nb\nc', 2).length === 2 && parseList(Array.from({ length: 400 }, (_, i) => `o${i}`).join('\n')).length === MAX_OPTIONS,
+    'a list stops at the cap it is given, and at MAX_OPTIONS by default')
+  ok(parseList('x'.repeat(MAX_LABEL + 50))[0].length === MAX_LABEL, 'an option is cut at MAX_LABEL')
+
+  const o = parseOutline('1. Question?\n- a\n- b\n2. Another *\n3) Pick some\n  - [ ] x\n  - [x] y\n\n---\n# Part two\nQ4: Plain one\n(5) Last\n( ) yes\n( ) no')
+  const shape = o.questions.map((q) => [q.type, q.label, q.required === true, (q.options ?? []).join('|')])
+  ok(JSON.stringify(shape) === JSON.stringify([
+    ['choice', 'Question?', false, 'a|b'],
+    ['text', 'Another', true, ''],
+    ['multi', 'Pick some', false, 'x|y'],
+    ['note', 'Part two', false, ''],
+    ['text', 'Plain one', false, ''],
+    ['choice', 'Last', false, 'yes|no'],
+  ]) && o.dropped === 0, `an outline: numbered lines are questions, bullets under them options, "[ ]" makes checkboxes, a trailing * required, a heading a text block, junk lines skipped (${JSON.stringify(shape)})`)
+
+  const nested = parseOutline('- Name *\n- Diet\n    - Vegan\n    - None\n- Notes')
+  ok(JSON.stringify(nested.questions.map((q) => [q.label, q.required === true, q.options?.length ?? 0])) === '[["Name",true,0],["Diet",false,2],["Notes",false,0]]',
+    'a bulleted list of questions: only a deeper bullet is an option')
+  const plain = parseOutline('Favourite colour?\n   red\n   blue\nWhy?')
+  ok(plain.questions.length === 2 && plain.questions[0].options?.join() === 'red,blue' && plain.questions[1].type === 'text',
+    'plain lines: an indented one under a question is its option, the next at the same depth a question')
+  ok(parseOutline('**Bold question** *').questions[0].label === 'Bold question' && parseOutline('**Bold question** *').questions[0].required === true
+    && parseOutline('**Just bold**').questions[0].required !== true && parseOutline('Rate 5*').questions[0].required === true
+    && parseOutline('***\n* \n•\n   \n#  \n1. ').questions.length === 0,
+  'bold around a label is dropped and not read as required; a line of only markers or rules makes nothing')
+  const many = parseOutline(Array.from({ length: 30 }, (_, i) => `${i + 1}. Q${i}`).join('\n'), 10)
+  ok(many.questions.length === 10 && many.dropped === 20 && parseOutline(Array.from({ length: MAX_ITEMS + 5 }, (_, i) => `Q${i}`).join('\n')).questions.length === MAX_ITEMS,
+    'questions stop at the room given (the rest counted as dropped), and at MAX_ITEMS by default')
+  const wide = parseOutline('Q?\n' + Array.from({ length: MAX_OPTIONS + 7 }, (_, i) => `- o${i}`).join('\n'))
+  ok(wide.questions[0].options?.length === MAX_OPTIONS && wide.droppedOptions === 7, 'one question\'s options stop at MAX_OPTIONS, the rest counted')
+  ok(parseOutline('1. ' + 'y'.repeat(MAX_LABEL * 2)).questions[0].label.length === MAX_LABEL, 'a question label is cut at MAX_LABEL')
+  ok(parseOutline('Q\n'.repeat(MAX_LINES + 100), MAX_LINES + 100).questions.length === MAX_LINES
+    && parseOutline('Q'.repeat(MAX_PASTE + 10) + '\nNext').questions.length === 1,
+  'the text read is capped by lines and by length: what is past the cap is not read')
+  ok(parseOutline('<img src=x onerror=alert(1)>\n- <b>x</b>').questions[0].label === '<img src=x onerror=alert(1)>',
+    'markup is kept as the plain text it is (the builder sets it with value and textContent)')
+  ok(JSON.stringify(parseList('J. K. Rowling\nA. Lincoln\nI. Newton')) === '["J. K. Rowling","A. Lincoln","I. Newton"]'
+    && JSON.stringify(parseList('A. Apple\nB. Banana\nC. Cherry')) === '["Apple","Banana","Cherry"]'
+    && JSON.stringify(parseList('Ann\nb) Bob')) === '["Ann","b) Bob"]'
+    && JSON.stringify(parseOutline('Author?\n- Tolkien\n- J. K. Rowling').questions[0].options) === '["Tolkien","J. K. Rowling"]',
+  'a letter is a marker only in its place in a run from "a" after a marked line: an initial ("J. K. Rowling", "A. Lincoln") is kept')
+  ok(parseList('\u200b\n\u200b\u200b\nx').join() === 'x' && parseOutline('\u200b\n\u2060').questions.length === 0,
+    'a line of invisible format characters only (zero-width space, word joiner) is junk, not an empty option or question')
+  ok(!isOutline(parseOutline('Just one line')) && isOutline(parseOutline('One\nTwo')) && isOutline(parseOutline('One?\n- a')),
+    'isOutline: one plain line is words for a label; two questions, or options, are an outline')
+
+  console.log('\nops: what the builder does with them')
+  const items = itemsFromOutline(o)
+  ok(items.length === 6 && new Set(items.map((i) => i.id)).size === 6 && items.every((i) => isSafeId(i.id))
+    && items[0].options?.map((x) => x.label).join() === 'a,b' && items[1].required === true && items[3].type === 'note' && !('required' in items[3]),
+  'itemsFromOutline makes items under fresh safe ids, options and required as parsed')
+
+  const mk = (): FormDoc => ({
+    format: FORMAT, version: VERSION, docId: 'd', title: 't', created: '', modified: '',
+    pages: [
+      { id: 'p1', items: [{ id: 'a', type: 'text', label: 'A' }, { id: 'b', type: 'note', label: 'B' }, { id: 'c', type: 'text', label: 'C', required: true }] },
+      { id: 'p2', title: 'Two', items: [
+        { id: 'd', type: 'choice', label: 'D', options: [{ id: 'd1', label: 'Y' }, { id: 'd2', label: 'N' }] },
+        { id: 'e', type: 'text', label: 'E', showIf: { all: [{ q: 'd', op: 'is', v: 'd1' }, { q: 'a', op: 'answered' }] } },
+      ] },
+    ],
+  } as unknown as FormDoc)
+  const d1 = mk()
+  const cp = duplicatePage(d1, 'p2')!
+  const e2 = cp.items[1]
+  ok(d1.pages.length === 3 && d1.pages[2] === cp && cp.title === 'Two' && cp.items[0].id !== 'd' && e2.showIf?.all?.[0].q === cp.items[0].id
+    && e2.showIf.all[0].v === cp.items[0].options![0].id && e2.showIf.all[1].q === 'a' && d1.pages[1].items[1].showIf?.all?.[0].q === 'd',
+  'duplicatePage: right after the page, fresh ids, a condition between copied items follows the copies, one on an earlier page stays, the original untouched')
+  const d2 = mk()
+  ok(setRequired(d2, ['a', 'b', 'c'], true) === 1 && d2.pages[0].items[0].required === true && !('required' in d2.pages[0].items[1])
+    && setRequired(d2, ['a', 'c'], false) === 2 && !('required' in d2.pages[0].items[2]),
+  'setRequired skips a text block and counts only what changed')
+  const d2b = mk()
+  d2b.pages[0].items.push({ id: 'u', type: 'later-type' as never, label: 'U', required: true })
+  ok(setRequired(d2b, ['u', 'a'], false) === 0 && d2b.pages[0].items[3].required === true
+    && setRequired(d2b, ['u'], true) === 0 && setRequired(d2b, ['a', 'u'], true) === 1,
+  'setRequired leaves an item of a type this version does not know as it is, on or off')
+  const d3 = mk()
+  ok(moveToPage(d3, ['c', 'a'], 'p2') === 2 && d3.pages[0].items.map((i) => i.id).join() === 'b' && d3.pages[1].items.map((i) => i.id).join() === 'd,e,a,c',
+    'moveToPage moves in form order, to the end of the page')
+  const d4 = mk()
+  const copies = duplicateItems(d4, ['d', 'e'])
+  ok(copies.length === 2 && d4.pages[1].items.map((i) => i.id).slice(0, 2).join() === 'd,e' && copies[1].showIf?.all?.[0].q === copies[0].id,
+    'duplicateItems puts the copies after the last original, conditions among them following')
+  ok(deleteItems(d4, ['a', 'zzz', copies[0].id]) === 2, 'deleteItems removes what it names and ignores the rest')
+  const list = [{ id: 'x1', label: 'Option 1' }, { id: 'x2', label: 'Option 2' }, { id: 'x3', label: 'Mine' }, { id: 'x4', label: 'Option 4' }]
+  const def = (l: string, i: number): boolean => l === `Option ${i + 1}`
+  const landed = pasteOptions(list, 0, ['R', 'G', 'B'], def, (id) => id === 'x4', 'o')
+  ok(list.map((x) => x.label).join() === 'R,G,B,Mine,Option 4' && list[0].id === 'x1' && landed.length === 3 && landed[0] === 'x1',
+    'pasteOptions: the default option pasted into takes the first line and keeps its id; untouched defaults after it go unless a condition names them')
+  const typed = [{ id: 'y1', label: 'Kept' }]
+  pasteOptions(typed, 0, ['p', 'q'], def, () => false, 'o')
+  ok(typed.map((x) => x.label).join() === 'Kept,p,q', 'pasteOptions: an option holding the author\'s words keeps them; the lines go after it')
+  const full = Array.from({ length: MAX_OPTIONS - 1 }, (_, i) => ({ id: `z${i}`, label: `z${i}` }))
+  pasteOptions(full, 0, ['1', '2', '3'], def, () => false, 'o')
+  ok(full.length === MAX_OPTIONS, 'pasteOptions never goes past MAX_OPTIONS')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)
