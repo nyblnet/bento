@@ -125,6 +125,7 @@ export const ENTRIES = [
   { rig: 'test-slides-a11ycheck-browser.mjs', tier: 'full', why: 'drives Chromium (about 15 s here): every fix with its one undo, a pixel-identical reorder, a German page and a read-only copy; the rules are fast rows in test-slides-a11y.ts' },
   { rig: 'test-slides-sorter-browser.mjs', tier: 'full', why: 'drives a browser (about 30 s here): two page loads and some fifty trusted clicks, drags and keys through the sorter and the sidebar; the move, label and delete rules are fast rows in test-slides-sections.ts' },
   { rig: 'test-slides-morph-tray-browser.mjs', tier: 'full', why: 'drives a browser (about 15 s here): the removed tray measured mid-morph on the starter deck, a looping morph stopped by slide change, Esc and reduced motion, a 600-line morph with paths timed; its layout and duration rules are fast rows in test-slides-morph-config.ts' },
+  { rig: 'test-slides-suggest-browser.mjs', tier: 'full', why: 'boots the built shell and drives the picker (about 6 s here): palette, apply, undo and redo, the inspector, a 320px window and a read-only reload; the arranging rules themselves are fast rows in test-slides-suggest.ts' },
   // measured in the quick check itself, four steps at once on the runner (2026-11-28)
   { rig: 'test-tray-index.mjs', tier: 'full', why: '31 to 43 s in the quick check on the runner (4 s alone): builds and indexes a tray of real shells' },
   { rig: 'test-tray-releases.mjs', tier: 'full', why: '20 to 29 s in the quick check on the runner (5 s alone)' },

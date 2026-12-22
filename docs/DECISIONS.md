@@ -18797,3 +18797,22 @@ and its mutant rig.
   paste so it cannot restore as a picture's URI.
 - **A tall body frame stacks the block below the text**; the parts of one split table (adjacent slides, same title,
   same header row) share one type size, the smallest any part needs.
+## 2026-12-21 — slides: Suggest layouts moves the slide's own elements
+
+- **Decision.** Suggest layouts (`slides/src/suggest.ts`) moves the slide's own elements into an arrangement and
+  never swaps them for layout copies, unlike Apply layout (`model.ts applyLayout`), which adopts the slot's ids and
+  drops leftovers. It adds and removes nothing, keeps every id and the paint order, and writes only `x`, `y`, `w`,
+  `h`, `fontSize`, `align`, `valign` and an image's `fit` (`PATCH_KEYS`). `color` and `shadow` are written only by
+  the full-bleed arrangement, on the text over the photo. `slide.background` is never written. The built-in
+  layouts are read as a source of frames and slot type sizes only.
+- **Why.** Kept ids are what let a duplicated slide (or a state) morph into the new arrangement, keep the
+  selection, and travel to collaborators as per-property writes that merge with a concurrent text edit.
+- **Never split a text box.** Splitting is not reversible by the arrangement and would mint ids. A future "split
+  bullets into columns" must be a separate, explicit command.
+- **A written path loses its theme link.** Where an arrangement writes a key that `themeRefs` binds (a palette
+  colour, a token size), the link on that path is removed in the same commit, as `palette.setColor(…, null)` does;
+  otherwise the next palette or token edit would restore the old value (dark text back over the full-bleed photo).
+- **Unmeasured content is never narrowed.** Tables and code are not measured, so an arrangement keeps their
+  height (and code its width) and is not offered when they do not already fit the slot. Right-to-left text has its
+  slot's left/right alignment mirrored. A list is never placed as a figure's centred caption.
+- **No format change.** A suggestion is ordinary writes on existing keys; nothing new is stored.

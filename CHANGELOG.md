@@ -88,6 +88,19 @@ pre-1.0.
   carry on to the next slide, a table keeping one type size throughout. All of it
   can be edited like anything you insert yourself, and ⌘Z still takes the
   whole paste back in one step.
+- **Suggest layouts.** Pick ⧉ Apply layout… in the slide panel (or ⌘K →
+  Suggest layouts) and the slide's own content is offered in up to six
+  arrangements that fit it — a picture beside the text or filling the slide, a
+  title and its text, columns, a big number, a centred title, a quote, a figure
+  with its caption — each drawn as a live thumbnail. They are worked out on
+  your computer, nothing is uploaded, and the same slide always gets the same
+  suggestions. One click rearranges the slide as one undo step and keeps every
+  element: nothing is added, removed or rewritten, and colours stay yours
+  (only the full-bleed picture turns its text white, and that text then stops
+  following the theme's colours). Right-to-left text stays aligned to the
+  right, and tables and code are moved but never squeezed. Because the elements
+  stay the same, a duplicated slide set to Morph animates into its new
+  arrangement.
 
 ## [1.3.2] — 2026-12-10
 

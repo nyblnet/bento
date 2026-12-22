@@ -1679,7 +1679,7 @@ body.ed-row-resizing, body.ed-row-resizing * { cursor: ns-resize; user-select: n
   border-radius: 12px;
   box-shadow: 0 12px 32px rgb(15 23 36 / 0.18);
   padding: 12px 14px;
-  max-width: 420px;
+  max-width: min(420px, calc(100vw - 16px));
   max-height: calc(100vh - 16px);
   overflow-y: auto;
 }
@@ -1738,6 +1738,12 @@ body.ed-row-resizing, body.ed-row-resizing * { cursor: ns-resize; user-select: n
   display: none;
 }
 .ed-layoutpick-item:hover .ed-layoutpick-del { display: block; }
+/* "Suggested for this slide": the same tiles, as buttons (keyboard reachable) */
+.ed-suggest-item { font: inherit; background: none; color: inherit; }
+.ed-suggest-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 420px) {
+  .ed-layoutpick-grid { grid-template-columns: repeat(2, auto); }
+}
 
 /* slide-insertion gaps between sidebar thumbnails */
 .ed-insertgap {

@@ -462,6 +462,16 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-slides-outline.ts
 
+    - name: Suggest layouts rig
+      # suggest.ts reads a slide's content (roles, then stat / quote / caption /
+      # title heuristics) and proposes arrangements of the slide's OWN elements:
+      # each kind gets its arrangement first, and every candidate keeps ids,
+      # order, content and background, writes only geometry and slot type,
+      # stays inside the slide without overlap or overflow, leaves pinned
+      # elements alone, moves groups and frames as one, and is deterministic.
+      shell: bento-step {0}
+      run: node scripts/test-slides-suggest.ts
+
     - name: Gate parity rig (the load-report collector changes no decision)
       # main's untrusted.ts frozen from git at rig time and bundled beside
       # the branch's; every checked-in deck plus a hostile corpus goes
