@@ -159,6 +159,7 @@ export const ja: Catalog = {
   "Previous sheet": "前のシート",
   "Select all": "すべて選択",
   "Type a command…": "コマンドを入力…",
+  "Tab inserts · Esc closes": "Tab で挿入 · Esc で閉じる",
   "(Blanks)": "（空白）",
   "(Select all)": "（すべて選択）",
   "(blank)": "(空白)",

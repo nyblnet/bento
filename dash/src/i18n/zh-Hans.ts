@@ -159,6 +159,7 @@ export const zhHans: Catalog = {
   "Previous sheet": "上一个工作表",
   "Select all": "全选",
   "Type a command…": "输入命令…",
+  "Tab inserts · Esc closes": "Tab 插入 · Esc 关闭",
   "(Blanks)": "（空白）",
   "(Select all)": "（全选）",
   "(blank)": "（空白）",

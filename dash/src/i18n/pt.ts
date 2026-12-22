@@ -172,6 +172,7 @@ export const pt: Catalog = {
   "Previous sheet": "Planilha anterior",
   "Select all": "Selecionar tudo",
   "Type a command…": "Digite um comando…",
+  "Tab inserts · Esc closes": "Tab insere · Esc fecha",
   "(Blanks)": "(Vazios)",
   "(Select all)": "(Selecionar tudo)",
   "(blank)": "(vazio)",

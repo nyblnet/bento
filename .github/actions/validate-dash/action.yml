@@ -754,6 +754,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-entryparse.ts
 
+    - name: bento/dash in-cell formula help (autocomplete, argument hints, F4)
+      # The text half of the function list, the argument tooltip and F4:
+      # the list opens on a function name only (not in strings, [columns],
+      # 'sheets', after Sheet! or $), prefix matches first; the argument index
+      # counts commas at the call's own depth; repeating groups (SUM's number2,
+      # COUNTIFS' pairs) are marked; F4 cycles A1 → $A$1 → A$1 → $A1 → A1.
+      shell: bento-step {0}
+      run: node scripts/test-dash-fnhint.ts
+
     - name: bento/dash pivot field editor
       # The editor's spec operations (a grouping field in one area, values
       # never the same column and function twice, inputs never mutated) and

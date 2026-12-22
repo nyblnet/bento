@@ -217,6 +217,22 @@ The version that came out of watching somebody use 0.2.0.
   value is #VALUE! with a reason. A sparkline over a very long range (200,000
   values) draws instead of stopping the grid.
 
+- **Formulas help you while you type them, in the cell and the formula
+  bar.** Typing `=SU` drops a list of matching functions under the editor
+  (names that start with what you typed first, with their arguments); ↑/↓
+  walk it, Tab or Enter writes `SUM(`, a click on a row does the same, and
+  Escape closes the list without leaving the edit. When only part of a name
+  matches (`=Total` → SUBTOTAL) nothing is pre-selected, so Enter still
+  commits what you typed. Inside a function's brackets a tooltip shows its
+  signature with the argument you are on in bold — commas in strings, nested
+  calls and `{arrays}` do not count — and F4 cycles the reference at the
+  caret `A1` → `$A$1` → `A$1` → `$A1` → `A1`, both ends of a range and
+  sheet-qualified references included, as in Excel. Clicking a cell or
+  using the arrow keys to put its address in the formula works exactly as
+  before: only typing opens the list, so pointing at `G10` (which is inside
+  `LOG10`) never pops it up over the reference. Nothing in the file
+  changes. (`scripts/test-dash-fnhint.ts`, `scripts/test-dash-fnassist-browser.mjs`)
+
 - **Pivot tables have a field editor, and open like any sheet.** Click a
   pivot's tab and it shows where the grid was, with its fields in the
   properties panel: drag a column (or pick it) into Rows, Columns, Values or

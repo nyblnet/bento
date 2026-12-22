@@ -159,6 +159,7 @@ export const de: Catalog = {
   "Previous sheet": "Vorheriges Blatt",
   "Select all": "Alles auswählen",
   "Type a command…": "Befehl eingeben…",
+  "Tab inserts · Esc closes": "Tab fügt ein · Esc schließt",
   "(Blanks)": "(Leer)",
   "(Select all)": "(Alle auswählen)",
   "(blank)": "(leer)",

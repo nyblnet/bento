@@ -128,6 +128,13 @@ jobs:
         # and file: are plain text, carry no href anywhere, and every click
         # opens nothing — window.open is a recorder, nothing touches the network.
         run: node scripts/test-dash-hyperlink-browser.mjs
+      - name: In-cell formula help in the cell and the formula bar
+        # =SU drops a listbox under the cell (SUM, SUMIF, SUMPRODUCT…) with
+        # aria-activedescendant on the editor; Tab writes SUM(; the tooltip
+        # bolds number1 then number2; F4 makes E13 $E$13; a click still points;
+        # Enter computes 12; Escape closes the list only; =Total keeps Enter;
+        # the formula bar has the same help; the list follows the theme.
+        run: node scripts/test-dash-fnassist-browser.mjs
       - name: Dates and times in a spreadsheet cell are values
         # In New York time, with the real keyboard and a paste: 2026-03-04,
         # 2026-03-04 22:30, 9:05 and 2:30 PM store canonical values with their

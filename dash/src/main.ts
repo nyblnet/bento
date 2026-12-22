@@ -125,6 +125,7 @@ import { mountViewBar } from './viewbar.ts'
 import { FUNCTIONS, dependencies, formulaSyntax, type FormulaSyntaxProblem } from './formula.ts'
 import { functionPicker } from './fnpicker.ts'
 import { mountRecordCard, type RecordCard } from './recordcard.ts'
+import { attachFormulaAssist } from './fnassist.ts'
 import { buildScene, defaultViz3d, mountViz3d, VIZ_TITLE, VIZ_KIND_LABEL, type Viz3dBinding, type Viz3dKind } from './viz3d.ts'
 
 // --- topbar icons -----------------------------------------------------------
@@ -795,6 +796,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     fxEl.removeAttribute('aria-invalid')
     document.querySelector('.dx-fx-tip')?.remove()
   }
+  // The same function list, argument tooltip and F4 as the cell editor.
+  attachFormulaAssist(fxEl, (x) => (x === fxEl ? fxEl : null))
   fxEl.addEventListener('focus', () => { fxValueAtFocus = fxEl.value })
   fxEl.addEventListener('input', fxTipClear)
   fxEl.addEventListener('blur', fxTipClear)

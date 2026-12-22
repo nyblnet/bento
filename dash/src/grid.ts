@@ -34,6 +34,7 @@ import { buildOrder, type ColumnFilter } from './filter.ts'
 import { evaluateRules, condCellCss, dataBarHtml, type CellStyle } from './condfmt.ts'
 import { colToLetters, formatRef, parseRef } from './a1.ts'
 import { acceptsRef, refText, type Pos } from './pointref.ts'
+import { attachFormulaAssist } from './fnassist.ts'
 import { t } from './i18n.ts'
 import { resizeColumn, autoFitWidth, hiddenSet, readFrozen, insertRowsAt } from './rowcol.ts'
 import {
@@ -952,6 +953,10 @@ export class Grid {
     // it (capture), because that handler moves the selection and the blur it
     // causes commits the formula half-typed.
     this.scroller.addEventListener('mousedown', (e) => this.pointMouse(e), true)
+    // In-cell formula help (fnassist.ts): the function list, the argument
+    // tooltip and F4, on whichever cell editor is open. Its own rewrite of the
+    // text ends any pointing, as a typed key does.
+    attachFormulaAssist(this.scroller, (x) => (x as HTMLElement | null)?.closest?.('.dg-editing') ?? null, () => this.endPoint())
     // A CLIPPED CELL HAD NO WAY TO BE READ. `.dg-cell` is
     // `overflow:hidden; text-overflow:ellipsis`, so a value wider than its
     // column ends in an ellipsis and the rest is simply gone. Measured on the

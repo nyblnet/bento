@@ -81,6 +81,8 @@ export const ENTRIES = [
   { rig: 'test-dash-placedgrid-browser.mjs', tier: 'full', why: 'a browser rig beyond dash\'s one headless load: 7 s here (a 100k-row table placed and scrolled, two loads, an Insert dialog). Every decision it draws from is a fast row in test-dash-placedgrid.ts' },
   { rig: 'test-dash-galleryform-browser.mjs', tier: 'full', why: 'a browser rig beyond dash\'s one headless load: gallery and form views driven by mouse and keyboard (about 8 s here). The settings and Submit rules themselves are in test-dash-galleryform.ts (fast)' },
   { rig: 'test-dash-views-browser.mjs', tier: 'full', why: 'a browser rig beyond dash\'s one headless load: table views driven by mouse and keyboard (about 8 s here). The view rules themselves are in test-dash-views.ts (fast)' },
+  { rig: 'test-dash-fnhint.ts', tier: 'fast', why: 'pure text rows for in-cell formula help (autocomplete, argument index, F4), no DOM (under 0.2 s)' },
+  { rig: 'test-dash-fnassist-browser.mjs', tier: 'full', why: 'drives a browser (about 4 s): the function list, tooltip and F4 in the cell and the formula bar; every text rule it exercises is a fast row in test-dash-fnhint.ts' },
   { rig: 'test-type-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for type (3 s)' },
   { rig: 'test-talk-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for talk: boots from file://, posts, reopens its saved copy (2 s)' },
   { rig: 'test-form-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for form: boots the built shell, fills a form copy and imports the sealed response (4 s)' },
