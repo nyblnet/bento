@@ -7,6 +7,15 @@
 import type { Catalog } from '../i18n.ts'
 
 export const fr: Catalog = {
+  "This action won’t work on multiple selections.": "Cette action ne peut pas être appliquée à des sélections multiples.",
+  "Merge": "Fusionner",
+  "Merge & centre": "Fusionner et centrer",
+  "Merge across": "Fusionner sur plusieurs colonnes",
+  "Merge cells": "Fusionner les cellules",
+  "Unmerge cells": "Annuler la fusion des cellules",
+  "Merging cells only keeps the upper-left value and discards other values.": "La fusion des cellules ne conserve que la valeur en haut à gauche et supprime les autres.",
+  "We can’t do that to a merged cell.": "Impossible de faire cela sur une cellule fusionnée.",
+  "To do this, all the merged cells need to be the same size.": "Pour effectuer cette opération, toutes les cellules fusionnées doivent être de même taille.",
   "(Blanks)": "(Vides)",
   "(Select all)": "(Tout sélectionner)",
   "(blank)": "(vide)",

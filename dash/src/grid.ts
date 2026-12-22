@@ -45,6 +45,10 @@ import { coerceInput, enteredForm, enteredNumber, isTextFormat, DATE_PATTERN } f
 import { readEntryNumber } from './import.ts'
 import { viewerDecimal } from './format.ts'
 import { cellFormulaProblem } from './cellformula.ts'
+import {
+  cutsMerge, expandBox, isHiddenByMerge, mergeAt, mergesOf, planMerge, planUnmerge, touchesMerge,
+  type Merge, type MergeMode,
+} from './merge.ts'
 // The data-validation stylesheet is imported HERE rather than in datavalid.ts,
 // because this is the file that emits the markup it styles and because
 // datavalid.ts is also read by xlsx.ts, whose rig runs in node with no css
@@ -2136,6 +2140,11 @@ export class Grid {
     }
     // our own clip, still intact on the system clipboard? then formulas ride
     // along, TRANSLATED by how far the block moved
+    if (this.canvas) {
+      const blk: unknown[][] = this.clip && this.clip.tsv === text ? this.clip.block : parseTsv(text)
+      const w = Math.max(1, ...blk.map((l) => l.length))
+      if (this.refuseOverMerge({ top: cur.row, left: cur.col, bottom: cur.row + Math.max(1, blk.length) - 1, right: cur.col + w - 1 }, true)) return
+    }
     if (this.clip && this.clip.tsv === text) {
       if (this.canvas) this.writeCanvasClip(cur.row, cur.col, this.clip.block)
       else this.writeClip(cur.row, cur.col, this.clip.block)
@@ -2316,6 +2325,7 @@ export class Grid {
    */
   private fillVertical(b: Box, seedBottom: number, mode: FillMode): void {
     if (this.store.readOnly) return
+    if (this.refuseOverMerge(b, false)) return
     const rows = b.bottom - b.top + 1
     const seedRows = seedBottom - b.top + 1
     if (seedRows < 1 || rows <= seedRows) return
@@ -2483,6 +2493,19 @@ export class Grid {
     if (a.kind === 'paste') return false          // the document paste listener has the data
     if (a.kind === 'undo') { this.store.undo(); return true }
     if (a.kind === 'redo') { this.store.redo(); return true }
+    if (this.canvas) {
+      if (a.kind === 'move' && a.unit === 'cell' && !a.extend) this.leaveMerge(a.dr, a.dc)
+      else if (a.kind === 'tab') this.leaveMerge(0, a.back ? -1 : 1)
+      else if (a.kind === 'enter') this.leaveMerge(a.back ? -1 : 1, 0)
+      if ((a.kind === 'tab' || a.kind === 'enter') && this.cycleOverMerges(a.kind === 'tab', a.back)) {
+        this.scrollIntoView(); this.paint(); this.announce()
+        return true
+      }
+      else if (a.kind === 'move' && a.unit === 'cell' && a.extend && this.extendPastMerge(a.dr, a.dc)) {
+        this.scrollIntoView(); this.paint(); this.announce()
+        return true
+      }
+    }
     // TAB AT THE SHEET'S EDGE LEAVES THE GRID. Inside, Tab is the next cell —
     // the data-entry run — but at the last column (or Shift+Tab at the first)
     // there is no next cell, and swallowing the key there made the grid a
@@ -2509,7 +2532,8 @@ export class Grid {
   }
 
   private cellEl(row: number, ci: number): HTMLElement | null {
-    return this.table.querySelector<HTMLElement>(`.dg-row[data-row="${row}"] .dg-cell[data-ci="${ci}"]`)
+    return this.table.querySelector<HTMLElement>(`.dg-merge[data-row="${row}"][data-ci="${ci}"]`) ??
+      this.table.querySelector<HTMLElement>(`.dg-row[data-row="${row}"] .dg-cell[data-ci="${ci}"]`)
   }
 
   private scrollIntoView(): void {
@@ -2694,7 +2718,12 @@ export class Grid {
     this.cellValues = rc?.values ?? EMPTY_CELLS
     const used = canvasUsed(s)
     const sp = rc ? spillExtent(rc) : { rows: 0, cols: 0 }
-    this.cvUsed = { rows: Math.max(used.rows, sp.rows), cols: Math.max(used.cols, sp.cols) }
+    // …and past the last MERGE, whose anchor alone may hold anything: a title
+    // merged across A1:L1 is one stored cell and twelve columns of sheet.
+    let mr = 0
+    let mc = 0
+    for (const m of mergesOf(s)) { mr = Math.max(mr, m.r1 + 1); mc = Math.max(mc, m.c1 + 1) }
+    this.cvUsed = { rows: Math.max(used.rows, sp.rows, mr), cols: Math.max(used.cols, sp.cols, mc) }
   }
 
   /**
@@ -2832,6 +2861,8 @@ export class Grid {
     this.host.classList.add('dg-canvas')
     const ext = this.canvasExtent(s, this.sel.cursor)
     this.sel.resize(ext.rows, ext.cols)
+    const ms = mergesOf(s)
+    this.snapToMerges(ms)
     const rs = this.rowSizes(s, ext.rows)
     const lefts = this.colLefts(s, ext.cols)
     // BOTH AXES have to be declared, and only one of them was. The sizer's
@@ -2873,6 +2904,12 @@ export class Grid {
       const rowSel = i >= box.top && i <= box.bottom
       const cells: string[] = []
       for (let c = c0; c < c1; c++) {
+        // UNDER A MERGE: a blank placeholder that keeps the row's flex layout,
+        // and nothing else — the merge is painted once, over it, below.
+        if (ms.length && mergeAt(ms, i, c)) {
+          cells.push(`<div class="dg-cell dg-merged" aria-hidden="true" data-ci="${c}" style="width:${this.canvasColW(s, c)}px${hst}"></div>`)
+          continue
+        }
         const key = canvasKey(i, c)
         const cell = s.cells[key]
         const v = this.cvValueAt(i, c)
@@ -2931,7 +2968,8 @@ export class Grid {
     const surface = this.table.parentElement!
     surface.style.backgroundImage = ''
     this.head.innerHTML = this.canvasHeader(c0, c1, lefts, padLeft, box)
-    this.table.innerHTML = body.join('') + this.canvasOutline(rs, lefts, ext) + this.antsHtml((b) => this.canvasRect(b))
+    this.table.innerHTML = body.join('') + this.mergeOverlays(s, ms, rs, lefts, ext, { r0, r1, c0, c1 }) +
+      this.canvasOutline(rs, lefts, ext) + this.antsHtml((b) => this.canvasRect(b))
     this.foot.hidden = true
     this.foot.innerHTML = ''
     this.foot.removeAttribute('aria-rowindex')
@@ -2946,6 +2984,240 @@ export class Grid {
     this.wireCanvas(s, rs)
     this.restoreFocus(hadFocus)
     this.onPaint?.()
+  }
+
+  /**
+   * Every merge that reaches into the painted window, as ONE absolutely placed
+   * cell over the rectangle it spans, showing the ANCHOR's value and format.
+   *
+   * By the merge's RECTANGLE, not its anchor: the window is virtualised both
+   * ways, so a title merged across A1:H1 scrolled until A is off screen must
+   * still paint over the columns that are on it. The cells underneath are
+   * blank placeholders (`dg-merged`) that only hold the row's layout.
+   */
+  private mergeOverlays(
+    s: CanvasSheet, ms: readonly Merge[],
+    rs: { top: (i: number) => number; height: (i: number) => number },
+    lefts: number[], ext: { rows: number; cols: number },
+    win: { r0: number; r1: number; c0: number; c1: number },
+  ): string {
+    let out = ''
+    for (const m of ms) {
+      if (m.r1 < win.r0 || m.r0 >= win.r1 || m.c1 < win.c0 || m.c0 >= win.c1) continue
+      if (m.r0 >= ext.rows || m.c0 >= ext.cols) continue
+      const rB = Math.min(m.r1, ext.rows - 1)
+      const cR = Math.min(m.c1, ext.cols - 1)
+      const left = lefts[m.c0]
+      const width = lefts[cR + 1] - left
+      const top = rs.top(m.r0)
+      const height = rs.top(rB) + rs.height(rB) - top
+      const key = canvasKey(m.r0, m.c0)
+      const cell = s.cells[key]
+      const v = this.cvValueAt(m.r0, m.c0)
+      const inSel = this.sel.ranges().some((rg) => contains(rg, m.r0, m.c0))
+      const isCursor = this.sel.cursor.row === m.r0 && this.sel.cursor.col === m.c0
+      const fk = `${m.r0}:${m.c0}`
+      const hit = this.findHits.has(fk) ? (this.findCur === fk ? ' dg-find dg-find-cur' : ' dg-find') : ''
+      let st = `left:${left}px;top:${top}px;width:${width}px;height:${height}px;text-align:${canvasAlign(cell, v)}`
+      st += cell?.wrap ? ';line-height:1.35;white-space:normal;padding-top:3px' : `;line-height:${height - 1}px`
+      st += appearanceCss(cell)
+      out += `<div class="dg-cell dg-merge${cell?.note ? ' dg-noted' : ''}${isErr(v) ? ' dg-err' : ''}` +
+        `${inSel ? ' dg-sel' : ''}${isCursor ? ' dg-cursor' : ''}${hit}" ` +
+        `role="gridcell" aria-rowindex="${ariaRowIndex(m.r0)}" aria-colindex="${ariaColIndex(m.c0)}" ` +
+        `aria-rowspan="${m.r1 - m.r0 + 1}" aria-colspan="${m.c1 - m.c0 + 1}" aria-selected="${inSel}" ` +
+        `tabindex="${isCursor ? 0 : -1}" data-row="${m.r0}" data-ci="${m.c0}" data-key="${key}" ` +
+        `data-merge="${m.r0},${m.c0},${m.r1},${m.c1}" style="${st}">` +
+        `<span class="dg-v">${esc(canvasShown(cell, v))}</span></div>`
+    }
+    return out
+  }
+
+  /**
+   * Excel's selection rule over merges: a selection that touches part of a
+   * merge takes all of it, and the active cell is never a covered cell — it is
+   * the merge's anchor. Applied at every paint, so a click, a drag, a
+   * shift+arrow, Find and the Name box all obey it without each knowing.
+   */
+  private snapToMerges(ms: readonly Merge[]): void {
+    if (!ms.length) return
+    const a = this.sel.active
+    const b = normalize(a)
+    const e = expandBox(ms, b)
+    if (e.top !== b.top || e.left !== b.left || e.bottom !== b.bottom || e.right !== b.right) {
+      const up = a.anchor.row <= a.head.row
+      const lt = a.anchor.col <= a.head.col
+      this.sel.active = {
+        anchor: { row: up ? e.top : e.bottom, col: lt ? e.left : e.right },
+        head: { row: up ? e.bottom : e.top, col: lt ? e.right : e.left },
+      }
+    }
+    const m = mergeAt(ms, this.sel.cursor.row, this.sel.cursor.col)
+    if (m) this.sel.cursor = { row: m.r0, col: m.c0 }
+  }
+
+  /**
+   * Before a key moves the cursor OUT of a merge, stand on the merge's far
+   * edge in the direction of travel — so → from a merge over B2:D3 lands on
+   * E2, not on C2 (which would snap straight back to B2), and Enter or Tab on
+   * a selected merge leaves it instead of cycling inside it.
+   */
+  private leaveMerge(dr: number, dc: number): void {
+    const s = this.canvas
+    if (!s) return
+    const ms = mergesOf(s)
+    const m = ms.length ? mergeAt(ms, this.sel.cursor.row, this.sel.cursor.col) : null
+    if (!m) return
+    const b = normalize(this.sel.active)
+    // only when the selection IS the merge — inside a bigger range, Tab and
+    // Enter cycle that range, as they do anywhere else
+    if (b.top !== m.r0 || b.left !== m.c0 || b.bottom !== m.r1 || b.right !== m.c1) return
+    const p = { row: dr > 0 ? m.r1 : m.r0, col: dc > 0 ? m.c1 : m.c0 }
+    this.sel.active = { anchor: { ...p }, head: { ...p } }
+    this.sel.cursor = p
+  }
+
+  /**
+   * Tab or Enter INSIDE a selected range that holds merges. The range cycles
+   * (select.ts `cycle`) one cell at a time, and a step onto a covered cell
+   * would be snapped straight back to its anchor at the next paint — so the
+   * cursor never left the merge and never wrapped. Excel walks a merge as ONE
+   * stop: keep stepping past covered cells to the next cell that is not one.
+   * Answers whether it moved the cursor (only for a range with merges in it).
+   */
+  private cycleOverMerges(across: boolean, back: boolean): boolean {
+    const s = this.canvas
+    if (!s || !this.sel.isRange()) return false
+    const ms = mergesOf(s)
+    const b = normalize(this.sel.active)
+    if (!ms.length || !touchesMerge(ms, b)) return false
+    const cells = (b.bottom - b.top + 1) * (b.right - b.left + 1)
+    for (let k = 0; k < cells; k++) {
+      if (across) this.sel.tab(back)
+      else this.sel.enter(back)
+      if (!isHiddenByMerge(ms, this.sel.cursor.row, this.sel.cursor.col)) break
+    }
+    return true
+  }
+
+  /**
+   * Shift+arrow over merges. A step that the snap would undo — shrinking a
+   * selection back INTO a merge it must keep whole — steps again, until the
+   * selection really changes or the sheet ends. Answers whether it handled
+   * the key (only when the sheet has merges at all).
+   */
+  private extendPastMerge(dr: number, dc: number): boolean {
+    const s = this.canvas
+    if (!s) return false
+    const ms = mergesOf(s)
+    if (!ms.length) return false
+    const was = normalize(this.sel.active)
+    const anchor = { ...this.sel.active.anchor }
+    const head = { ...this.sel.active.head }
+    const cursor = { ...this.sel.cursor }
+    const limit = Math.max(this.sel.rows, this.sel.cols)
+    for (let k = 1; k <= limit; k++) {
+      const r = head.row + dr * k
+      const c = head.col + dc * k
+      if (r < 0 || c < 0 || r >= this.sel.rows || c >= this.sel.cols) break
+      this.sel.active = { anchor: { ...anchor }, head: { row: r, col: c } }
+      this.sel.cursor = { ...cursor }
+      this.snapToMerges(ms)
+      const now = normalize(this.sel.active)
+      if (now.top !== was.top || now.left !== was.left || now.bottom !== was.bottom || now.right !== was.right) return true
+    }
+    this.sel.active = { anchor, head }
+    this.sel.cursor = cursor
+    return true
+  }
+
+  /** The merges on this sheet, as A1 ranges — the scripting surface's view. */
+  merges(): string[] {
+    const s = this.canvas
+    return s ? mergesOf(s).map((m) => `${canvasKey(m.r0, m.c0)}:${canvasKey(m.r1, m.c1)}`) : []
+  }
+
+  /** Select an A1 cell or range on this spreadsheet (`B2`, `B2:D3`). False when it is not one. */
+  selectRef(ref: string): boolean {
+    if (!this.canvas) return false
+    const txt = ref.trim()
+    const i = txt.indexOf(':')
+    const a = parseRef(i < 0 ? txt : txt.slice(0, i))
+    const b = i < 0 ? a : parseRef(txt.slice(i + 1))
+    if (!a || !b) return false
+    this.sel.resize(Math.max(this.sel.rows, a.row + 1, b.row + 1), Math.max(this.sel.cols, a.col + 1, b.col + 1))
+    this.sel.moveTo(a.row, a.col)
+    this.sel.extendTo(b.row, b.col)
+    // NO paint here: a paint sizes the selection to the ruled extent and would
+    // clip a range past it before the caller (a merge) has acted on it.
+    return true
+  }
+
+  /** Is anything in the selection merged? What the panel's Unmerge asks. */
+  selectionTouchesMerge(): boolean {
+    const s = this.canvas
+    if (!s) return false
+    const ms = mergesOf(s)
+    return this.sel.ranges().some((r) => touchesMerge(ms, normalize(r)))
+  }
+
+  /**
+   * Merge & Centre, Merge Across, Merge Cells over the selection. One commit,
+   * so one ⌘Z puts back the merge AND every value it discarded. When values
+   * would be discarded the reader is asked first, in Excel's words; answering
+   * no changes nothing. Answers whether anything was merged.
+   */
+  mergeSelection(mode: MergeMode, confirmLoss: (msg: string) => boolean = (m) => window.confirm(m)): boolean {
+    const s = this.canvas
+    if (!s || this.store.readOnly) return false
+    // ⌘-clicked ranges: Excel refuses, and merging their BOUNDING BOX would
+    // swallow every cell between them that nobody selected.
+    if (this.sel.extra.length) {
+      this.onNotice?.([t('This action won’t work on multiple selections.')])
+      return false
+    }
+    const plan = planMerge(s, this.sel.bounds(), mode)
+    if (!plan) return false
+    if (plan.discards > 0 && !confirmLoss(t('Merging cells only keeps the upper-left value and discards other values.'))) return false
+    this.store.commit(plan.patches)
+    const m = plan.made[0]
+    this.sel.moveTo(m.r0, m.c0)
+    if (plan.made.length > 1) {
+      const last = plan.made[plan.made.length - 1]
+      this.sel.extendTo(last.r1, last.c1)
+      this.sel.cursor = { row: m.r0, col: m.c0 }
+    }
+    this.paint()
+    this.announce()
+    return true
+  }
+
+  /**
+   * Unmerge every merge the selection touches — each RANGE of it, never the
+   * box around ⌘-clicked ranges, which would unmerge cells nobody selected.
+   * One commit.
+   */
+  unmergeSelection(): boolean {
+    const s = this.canvas
+    if (!s || this.store.readOnly) return false
+    const p = planUnmerge(s, this.sel.ranges().map((r) => normalize(r)))
+    if (!p) return false
+    this.store.commit(p)
+    this.paint()
+    this.announce()
+    return true
+  }
+
+  /** Excel refuses to fill or paste across merges it would have to split. */
+  private refuseOverMerge(b: Box, partialOnly: boolean): boolean {
+    const s = this.canvas
+    if (!s) return false
+    const ms = mergesOf(s)
+    if (!ms.length) return false
+    if (partialOnly ? !cutsMerge(ms, b) : !touchesMerge(ms, b)) return false
+    this.onNotice?.([partialOnly
+      ? t('We can’t do that to a merged cell.')
+      : t('To do this, all the merged cells need to be the same size.')])
+    return true
   }
 
   /** Letters, and a grip between each pair. No type, no filter, no sort: a
@@ -3047,7 +3319,7 @@ export class Grid {
         const move = (m: MouseEvent) => {
           const w = at(m)
           cell.style.width = `${w}px`
-          this.table.querySelectorAll<HTMLElement>(`.dg-cell[data-ci="${c}"]`)
+          this.table.querySelectorAll<HTMLElement>(`.dg-cell[data-ci="${c}"]:not(.dg-merge)`)
             .forEach((x) => { x.style.width = `${w}px` })
         }
         const up = (m: MouseEvent) => {
@@ -3087,8 +3359,10 @@ export class Grid {
         document.addEventListener('mouseup', up)
       }
     })
-    this.table.querySelectorAll<HTMLElement>('.dg-row[data-row] .dg-cell[data-key]').forEach((el) => {
-      const row = Number(el.parentElement!.dataset.row)
+    // A merge's cell is placed on the table, not in a row, so it carries its
+    // own row; every other cell takes its row from the row it sits in.
+    this.table.querySelectorAll<HTMLElement>('.dg-row[data-row] .dg-cell[data-key], .dg-merge[data-key]').forEach((el) => {
+      const row = Number(el.dataset.row ?? el.parentElement!.dataset.row)
       const ci = Number(el.dataset.ci)
       el.onmousedown = (e) => {
         if (e.button !== 0) return
@@ -3098,8 +3372,9 @@ export class Grid {
         this.paint(); this.announce(); this.focusGrid()
         const move = (m: MouseEvent) => {
           const x = (m.target as HTMLElement)?.closest?.('.dg-cell[data-ci]') as HTMLElement | null
-          if (!x || !x.parentElement?.dataset.row) return
-          const r2 = Number(x.parentElement.dataset.row)
+          const rowAt = x?.dataset.row ?? x?.parentElement?.dataset.row
+          if (!x || !rowAt) return
+          const r2 = Number(rowAt)
           const c2 = Number(x.dataset.ci)
           if (Number.isFinite(r2) && Number.isFinite(c2)) {
             this.sel.extendTo(r2, c2); this.paint(); this.announce()
@@ -3216,8 +3491,13 @@ export class Grid {
         // which lands here, and this was a plain directional move: no run
         // recorded, no homing, and Enter after a row of typing sat in the last
         // column typed. Measured: Gadget⇥3⏎ left the cursor on row 3 col B.
-        if (move === 'right' || move === 'left') this.sel.tab(move === 'left')
-        else this.sel.enter(move === 'up')
+        this.leaveMerge(move === 'down' ? 1 : move === 'up' ? -1 : 0, move === 'right' ? 1 : move === 'left' ? -1 : 0)
+        const across = move === 'right' || move === 'left'
+        const back = move === 'left' || move === 'up'
+        if (!this.cycleOverMerges(across, back)) {
+          if (across) this.sel.tab(back)
+          else this.sel.enter(back)
+        }
         this.scrollIntoView()
       }
       this.paint()

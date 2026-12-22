@@ -112,6 +112,7 @@ import {
   type TotalSpec,
 } from './grid.ts'
 import { cellKey, recalcWorkbook, workbookSources } from './cellformula.ts'
+import { isHiddenByMerge, mergesOf } from './merge.ts'
 import type {
   CanvasCell, CanvasSheet, Column, DashDoc, Sheet, TableSheet,
 } from './model.ts'
@@ -706,6 +707,7 @@ function canvasMarkup(
     return cell && 'v' in cell ? cell.v : null
   }
 
+  const merges = mergesOf(sheet)
   const out: string[] = []
   plan.blocks.forEach((block) => {
     const width = m.gutter + block.reduce((w, c) => w + Math.round(widths[c] * m.scale), 0)
@@ -726,8 +728,10 @@ function canvasMarkup(
 
     for (let r = 0; r < used.rows; r++) {
       const cells = block.map((c) => {
-        const cell = sheet.cells[canvasKey(r, c)]
-        const v = valueAt(r, c, cell)
+        // A cell a merge covers keeps its value but shows nothing, on paper as
+        // on screen.
+        const cell = isHiddenByMerge(merges, r, c) ? undefined : sheet.cells[canvasKey(r, c)]
+        const v = cell ? valueAt(r, c, cell) : null
         let st = `text-align:${canvasAlign(cell, v)};`
         const bg = styleColor(cell?.bg)
         const fg = styleColor(cell?.color)

@@ -7,6 +7,15 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "This action won’t work on multiple selections.": "この操作は複数の選択範囲に対して実行できません。",
+  "Merge": "結合",
+  "Merge & centre": "セルを結合して中央揃え",
+  "Merge across": "横方向に結合",
+  "Merge cells": "セルの結合",
+  "Unmerge cells": "セル結合の解除",
+  "Merging cells only keeps the upper-left value and discards other values.": "セルを結合すると、左上の値だけが残り、ほかの値は破棄されます。",
+  "We can’t do that to a merged cell.": "結合されたセルにはその操作を行えません。",
+  "To do this, all the merged cells need to be the same size.": "この操作を行うには、結合されたセルがすべて同じサイズである必要があります。",
   "(Blanks)": "（空白）",
   "(Select all)": "（すべて選択）",
   "(blank)": "(空白)",

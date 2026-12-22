@@ -12,6 +12,30 @@ There is no server, so a break here would be permanent.
 bento.page; the versions are tagged development milestones, and the README's
 status is the authority. The first published version will say so here.
 
+## [Unreleased]
+
+- **Merged cells on a spreadsheet.** Select a range and choose Merge & centre,
+  Merge across, Merge cells or Unmerge cells in the cell panel (or
+  `bento.merge(mode, "B2:D3")` / `bento.unmerge()` from a script). A merge
+  paints as one cell spanning its rectangle with the top-left cell's value and
+  format, still paints when its first column is scrolled off, and selects as
+  one: a click anywhere in it selects all of it, the arrow keys step over it,
+  and typing edits the top-left cell. As in Excel, merging keeps the upper-left
+  value and asks before it discards the others (one undo puts them back), a
+  formula reads a covered cell as empty, and fill or paste that would split a
+  merge is refused with Excel's message. Tab and Enter inside a selected range
+  treat a merge as one stop and wrap past it; an array formula that would
+  spill into a merged cell shows #SPILL!, as in Excel; and Merge refuses a
+  ⌘-click multiple selection ("This action won't work on multiple
+  selections.") rather than merging the box around it, while Unmerge acts on
+  each selected range only. Merges sync between collaborators (two people
+  merging on one sheet at the same moment keep one person's merges — see
+  docs/DECISIONS.md). Stored as an optional `merges` list on the sheet; older
+  builds keep it when they save. Not yet in .xlsx: a workbook still imports
+  as datasets and exports datasets only, so merges wait for the
+  spreadsheet-kind .xlsx path (the `<mergeCells>` reader and writer are ready
+  for it).
+
 ## [0.3.0] — unreleased
 
 The version that came out of watching somebody use 0.2.0.

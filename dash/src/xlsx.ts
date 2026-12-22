@@ -79,6 +79,7 @@ import type {
   TableSheet,
 } from './model.ts'
 import { columnRule, describeRule, refBox } from './datavalid.ts'
+import { mergeRef, mergesOf, parseMergeRef, type Merge } from './merge.ts'
 
 // --- findings ---------------------------------------------------------------
 
@@ -2807,6 +2808,40 @@ function valueCell(
  *  every consumer sniffs first. */
 export const xlsxFileName = (title: string): string =>
   `${(title || 'Workbook').replace(/[/\\:*?"<>|]/g, '-').slice(0, 80)}.xlsx`
+
+// --- merged cells (merge.ts) --------------------------------------------------
+//
+// THE CODEC, BOTH WAYS, FOR THE SPREADSHEET KIND. `<mergeCells>` is a list of
+// A1 rectangles after `<sheetData>` (ECMA-376 Part 1 §18.3.1.55); dash's
+// `CanvasSheet.merges` is the same list, 0-based. Today an .xlsx worksheet
+// lands as a DATASET, which has no merges — there the merge is read only to
+// find the header (`titleRowAbove`) and reported as `merged-cells` — and
+// export writes datasets only. So these two are what the spreadsheet-kind
+// import and export (docs/dash-sheet-kinds.md: "an xlsx worksheet becomes a
+// spreadsheet") call, held by scripts/test-dash-merge.ts until then.
+
+/**
+ * `<mergeCell ref>` values → merges. Validated as every file read is
+ * (merge.ts `mergesOf`): an unreadable ref, a one-cell "merge" and an overlap
+ * (the earlier entry wins, as Excel's own repair keeps it) are left out.
+ */
+export function mergesFromXlsx(refs: readonly string[]): Merge[] {
+  const list = refs.map((r) => parseMergeRef(r)).filter((m): m is Merge => m !== null)
+  return mergesOf({ merges: list })
+}
+
+/**
+ * A sheet's merges as the `<mergeCells>` element — empty when it has none, as
+ * Excel writes it (an empty `<mergeCells count="0"/>` is a file it repairs).
+ * Its place in `<worksheet>` is after `<sheetData>`/`<autoFilter>` and BEFORE
+ * `<conditionalFormatting>`/`<dataValidations>`: the schema is a sequence and
+ * Excel refuses a part whose children are out of order.
+ */
+export function mergeCellsXml(sheet: { merges?: unknown }): string {
+  const ms = mergesOf(sheet)
+  if (!ms.length) return ''
+  return `<mergeCells count="${ms.length}">${ms.map((m) => `<mergeCell ref="${escapeXml(mergeRef(m))}"/>`).join('')}</mergeCells>`
+}
 
 export const _internals = {
   attrs, attr, elements, element, planColumn, decideHeader, readStyles,

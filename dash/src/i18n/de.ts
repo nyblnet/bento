@@ -7,6 +7,15 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
+  "This action won’t work on multiple selections.": "Diese Aktion kann nicht für Mehrfachauswahlen ausgeführt werden.",
+  "Merge": "Zusammenführen",
+  "Merge & centre": "Verbinden und zentrieren",
+  "Merge across": "Verbinden über",
+  "Merge cells": "Zellen verbinden",
+  "Unmerge cells": "Zellverbund aufheben",
+  "Merging cells only keeps the upper-left value and discards other values.": "Beim Verbinden von Zellen wird nur der Wert oben links beibehalten, die anderen Werte werden verworfen.",
+  "We can’t do that to a merged cell.": "Mit verbundenen Zellen ist das nicht möglich.",
+  "To do this, all the merged cells need to be the same size.": "Dazu müssen alle verbundenen Zellen die gleiche Größe haben.",
   "(Blanks)": "(Leer)",
   "(Select all)": "(Alle auswählen)",
   "(blank)": "(leer)",

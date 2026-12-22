@@ -7,6 +7,15 @@
 import type { Catalog } from '../i18n.ts'
 
 export const es: Catalog = {
+  "This action won’t work on multiple selections.": "Esta acción no funcionará en selecciones múltiples.",
+  "Merge": "Combinar",
+  "Merge & centre": "Combinar y centrar",
+  "Merge across": "Combinar horizontalmente",
+  "Merge cells": "Combinar celdas",
+  "Unmerge cells": "Separar celdas",
+  "Merging cells only keeps the upper-left value and discards other values.": "Al combinar celdas solo se conserva el valor de la celda superior izquierda y se descartan los demás.",
+  "We can’t do that to a merged cell.": "No se puede hacer eso en una celda combinada.",
+  "To do this, all the merged cells need to be the same size.": "Para hacer esto, todas las celdas combinadas deben tener el mismo tamaño.",
   "(Blanks)": "(En blanco)",
   "(Select all)": "(Seleccionar todo)",
   "(blank)": "(en blanco)",

@@ -7,6 +7,15 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "This action won’t work on multiple selections.": "這個動作無法在多重選取範圍上執行。",
+  "Merge": "合併",
+  "Merge & centre": "跨欄置中",
+  "Merge across": "跨欄合併",
+  "Merge cells": "合併儲存格",
+  "Unmerge cells": "取消合併儲存格",
+  "Merging cells only keeps the upper-left value and discards other values.": "合併儲存格只會保留左上角的值，並捨棄其他值。",
+  "We can’t do that to a merged cell.": "無法對合併的儲存格執行此動作。",
+  "To do this, all the merged cells need to be the same size.": "若要執行此動作，所有合併的儲存格大小必須相同。",
   "(Blanks)": "（空白）",
   "(Select all)": "（全選）",
   "(blank)": "（空白）",
