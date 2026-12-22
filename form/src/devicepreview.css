@@ -105,7 +105,10 @@
 
 /* ————— fill's narrow rules, against the screen (mirror of views.css) ————— */
 @container fm-device (max-width: 560px) {
-  .fm-fill { padding-top: 16px; }
+  .fm-fill-col { padding-top: 12px; padding-inline: 10px; }
+  .fm-fill-head, .fm-fill-done { padding: 16px; }
+  .fm-fill-q, .fm-fill-form[data-view="one"] .fm-fill-q { padding: 16px 14px; }
+  .fm-fill-q.fm-fill-bad { padding-inline-start: 10px; }
   .fm-fill-title { font-size: 22px; }
   .fm-fill-nav .fm-btn { flex: 1 1 auto; }
   .fm-fill-rank-name { flex-basis: calc(100% - 3em); }

@@ -18,6 +18,7 @@
 
 import { t } from './i18n.ts'
 import type { FormDoc } from './model.ts'
+import { applyTheme } from './theme.ts'
 
 /** How long "Are you still there?" waits before the form clears itself. */
 export const IDLE_GRACE_S = 30
@@ -104,8 +105,15 @@ export interface StartOpts {
 
 /** The screen a collector rests on between people. Returns the unmount. */
 export function mountStart(root: HTMLElement, o: StartOpts): () => void {
-  const box = h('div', 'fm-fill fm-kiosk-start')
+  // fill mode's themed root and column (views.css), with the start screen as
+  // its header card: the next person sees the form's own look from the start
+  const themed = h('div', 'fm-fill')
+  applyTheme(themed, o.doc.theme)
+  const col = h('div', 'fm-fill-col')
+  const box = h('div', 'fm-fill-head fm-kiosk-start')
   box.dataset.kioskStart = ''
+  col.append(box)
+  themed.append(col)
   const title = h('h1', 'fm-fill-title', o.doc.title.trim() || t('Untitled form'))
   title.dir = 'auto'
   box.append(title)
@@ -132,7 +140,7 @@ export function mountStart(root: HTMLElement, o: StartOpts): () => void {
   }
   const unwatch = o.watch(update)
   update()
-  root.replaceChildren(box)
+  root.replaceChildren(themed)
   return () => { unwatch(); root.replaceChildren() }
 }
 

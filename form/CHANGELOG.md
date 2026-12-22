@@ -15,6 +15,16 @@ from every earlier version, and unknown fields are preserved. Versions follow
 
 bento/form has not been released yet.
 
+- **Themes and one question at a time meet the rest.** The trust line and
+  the closed notice sit in the themed header card; the closed screen, every
+  ending, the receipt, "Email my response" and the quiz review are drawn in
+  fill's column as cards; one question at a time skips hidden fields; the
+  signature pad and the file picker take the theme's corners and mark; a
+  kiosk collector's start screen is the form's themed header card; the
+  device preview's Dark draws the theme as it looks in dark mode, and its
+  phone frame lays out like the new narrow rules. Settings that are not an
+  object are now dropped (reported) on opening.
+
 - **Kiosk, Email my response, device preview and Draft with AI work with the
   rest.** A kiosk collector goes back to its start screen in the language it
   opened in (the form's and the buttons'), shows the start screen's title in
@@ -385,3 +395,21 @@ bento/form has not been released yet.
   but a warning shows while it runs, and an old "Saved" is cleared when a new
   save starts. A save that never finishes still holds the other windows up
   until its window is closed. In a browser without Web Locks, use one window.
+- **Themes, one question at a time, and a new look for fill mode.** A form
+  can carry a theme (`theme` in the document: an accent and a background as
+  `#rrggbb`, a font, corners and a header style), and six built-in ones
+  (Paper, Ocean, Forest, Sunset, Ink, Mono) are ready for the builder to
+  offer. Fill mode checks every theme colour for contrast before using it: a
+  background the text cannot be read on, or an accent that does not stand out,
+  is replaced by the default, and the owner's Preview says which. A light
+  theme gives way to a reader who uses dark mode. A theme does not change the
+  form's revision, so restyling a form does not set apart the responses
+  already collected. Fill mode is now a header card, one card per question, a
+  progress bar under "Page 2 of 4", options that are whole rows with a
+  heavier frame and bolder words when chosen, and a larger Submit.
+  **One question at a time** is a second way to answer the same form: the
+  owner picks where it starts (`settings.oneAtATime`), and the respondent can
+  switch either way. Enter goes on (Shift+Enter is a new line in a
+  paragraph), a letter picks the option it stands beside, Back returns, and
+  questions that do not apply are skipped. Validation, sealing and the
+  response are the same in both.

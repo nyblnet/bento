@@ -21,3 +21,8 @@
   letter-spacing: 0.02em; white-space: nowrap;
 }
 .fm-trust-owner { margin: -4px 0 10px; }
+
+/* in fill mode's header card, on whatever colour the form's theme gives it */
+.fm-fill-head .fm-trust-fp { color: var(--fm-head-muted, var(--muted)); }
+.fm-fill-head .fm-trust-lock { background: currentColor; }
+.fm-fill-head .fm-trust-lock::before { border-color: currentColor; }

@@ -6,7 +6,9 @@
 
    Rules held here:
    - Colour comes only from the palette variables styles.css defines, so light,
-     dark and forced-colors all follow the reader, not the form.
+     dark and forced-colors all follow the reader, not the form. Fill mode's
+     root re-sets those variables from the form's theme (theme.ts), whose
+     colours are checked for contrast in code before they get here.
    - Logical properties throughout: the same sheet serves right-to-left.
    - Fill mode is what strangers meet: 16px text, 44px targets, one column to
      320px, a focus ring on everything that takes focus. The builder and the
@@ -48,24 +50,49 @@ textarea.fm-input { resize: vertical; line-height: 1.45; }
   overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
 
-/* ————— fill mode ————— */
+/* ————— fill mode —————
+   The root (.fm-fill) is the themed area: it fills the space it is given, and
+   the form is a column of cards on it. The variables it reads (--fm-*) are set
+   on it by theme.ts; the fallbacks here are the suite's own look. */
 .fm-fill {
+  min-height: 100%; background: var(--fm-bg, var(--chrome)); color: var(--ink);
+  font-family: var(--fm-font, inherit);
+  font-size: 16px; line-height: 1.5; overflow-wrap: anywhere;
+}
+.fm-fill-col {
   max-width: 720px; margin-inline: auto; padding: 24px 16px 64px;
   padding-inline-start: max(16px, env(safe-area-inset-left));
   padding-inline-end: max(16px, env(safe-area-inset-right));
-  font-size: 16px; line-height: 1.5; overflow-wrap: anywhere;
 }
-.fm-fill-title { margin: 0 0 8px; font-size: 26px; line-height: 1.2; font-weight: 700; letter-spacing: -0.01em; text-align: start; }
-.fm-fill-desc { margin: 0 0 12px; color: var(--ink-2); white-space: pre-wrap; }
-.fm-fill-mode { margin: 0 0 20px; color: var(--muted); font-size: 14px; }
-.fm-fill-progress { margin: 0 0 4px; color: var(--muted); font-size: 14px; font-weight: 600; }
-.fm-fill-page { margin: 0 0 16px; font-size: 20px; line-height: 1.25; font-weight: 650; }
+.fm-fill-head {
+  margin: 0 0 16px; padding: 22px 24px 20px;
+  border: 1px solid var(--line); border-top: 8px solid var(--fm-mark, var(--blue));
+  border-radius: var(--fm-radius, 12px); background: var(--fm-head-bg, var(--surface)); color: var(--fm-head-ink, var(--ink));
+}
+.fm-fill[data-header="solid"] .fm-fill-head { border-color: var(--fm-head-bg); }
+.fm-fill[data-header="plain"] .fm-fill-head { border-top-width: 1px; }
+.fm-fill-head > :last-child { margin-bottom: 0; }
+.fm-fill-title { margin: 0 0 8px; font-size: 28px; line-height: 1.2; font-weight: 700; letter-spacing: -0.01em; text-align: start; }
+.fm-fill-desc { margin: 0 0 12px; color: var(--fm-head-ink-2, var(--ink-2)); white-space: pre-wrap; }
+.fm-fill-mode { margin: 0 0 14px; color: var(--fm-head-muted, var(--muted)); font-size: 14px; }
+.fm-fill-done .fm-fill-mode { color: var(--muted); }
+.fm-fill-themenote { margin: 0 0 14px; padding: 6px 10px; border-radius: 8px; border-inline-start: 4px solid var(--bad); background: var(--surface); color: var(--ink); font-size: 14px; }
+/* the switch between the two presentations: pressed is a tick in a box, not a colour */
+.fm-fill .fm-fill-view { min-height: 44px; padding: 6px 14px; gap: 10px; font-size: 15px; background: var(--surface); color: var(--ink); border-color: var(--muted); }
+.fm-fill-view-tick { flex: none; width: 18px; height: 18px; border: 2px solid currentColor; border-radius: 4px; display: inline-grid; place-items: center; }
+.fm-fill-view[aria-pressed="true"] .fm-fill-view-tick::after { content: ''; width: 9px; height: 5px; border: solid currentColor; border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
+.fm-fill-view[aria-pressed="true"] { font-weight: 650; }
+.fm-fill-progress { margin: 0 0 14px; }
+.fm-fill-progress-text { margin: 0 0 6px; color: var(--muted); font-size: 14px; font-weight: 600; }
+.fm-fill-bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.fm-fill-bar-fill { display: block; block-size: 100%; inline-size: 0; border-radius: 3px; background: var(--fm-mark, var(--blue)); transition: inline-size 0.25s ease; }
+.fm-fill-page { margin: 8px 0 14px; font-size: 20px; line-height: 1.25; font-weight: 650; }
 .fm-fill-title:focus, .fm-fill-page:focus, .fm-fill-summary:focus, .fm-fill-group:focus, .fm-fill-note-text:focus { outline: none; }
 .fm-fill-title:focus-visible, .fm-fill-page:focus-visible, .fm-fill-summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; }
 
 .fm-fill-summary {
-  margin: 0 0 24px; padding: 12px 16px; border-radius: 10px;
-  border: 2px solid var(--bad); background: var(--surface);
+  margin: 0 0 16px; padding: 14px 18px; border-radius: var(--fm-radius, 10px);
+  border: 2px solid var(--bad); border-inline-start-width: 6px; background: var(--surface);
 }
 .fm-fill-summary-h { margin: 0 0 6px; font-size: 17px; }
 .fm-fill-summary ul { margin: 0; padding-inline-start: 20px; }
@@ -73,27 +100,56 @@ textarea.fm-input { resize: vertical; line-height: 1.45; }
 .fm-fill-summary p { margin: 0; }
 .fm-fill-summary a { color: var(--bad); font-weight: 600; text-decoration: underline; display: inline-block; padding: 4px 0; }
 
-.fm-fill-items { display: flex; flex-direction: column; gap: 28px; }
-.fm-fill-q { min-width: 0; }
-.fm-fill-q.fm-fill-bad { padding-inline-start: 12px; border-inline-start: 4px solid var(--bad); }
+.fm-fill-items { display: flex; flex-direction: column; gap: 14px; }
+/* each question is a card; a card with an error gets a heavy edge as well as
+   its "Error:" line, so the colour is never the only sign */
+.fm-fill-q {
+  min-width: 0; padding: 20px 24px; border: 1px solid var(--line);
+  border-radius: var(--fm-radius, 12px); background: var(--fm-card, var(--surface));
+}
+.fm-fill-q.fm-fill-note { background: transparent; border-style: dashed; }
+.fm-fill-q.fm-fill-bad { border: 2px solid var(--bad); border-inline-start-width: 6px; padding-inline-start: 18px; }
+/* one question at a time: the card arrives from the side it was asked from */
+.fm-fill-items[data-enter="next"] > .fm-fill-q { animation: fm-fill-in-next 0.22s ease-out; }
+.fm-fill-items[data-enter="back"] > .fm-fill-q { animation: fm-fill-in-back 0.22s ease-out; }
+@keyframes fm-fill-in-next { from { opacity: 0; transform: translateY(18px); } }
+@keyframes fm-fill-in-back { from { opacity: 0; transform: translateY(-18px); } }
+.fm-fill-form[data-view="one"] .fm-fill-q { padding-block: 28px; }
+.fm-fill-form[data-view="one"] .fm-fill-label { font-size: 20px; }
 .fm-fill-label { display: block; margin: 0 0 6px; padding: 0; font-weight: 650; font-size: 17px; }
 .fm-fill-req { font-weight: 400; color: var(--muted); font-size: 14px; white-space: nowrap; }
 .fm-fill-help { margin: 0 0 8px; color: var(--muted); font-size: 15px; white-space: pre-wrap; }
 .fm-fill-err { margin: 0 0 8px; color: var(--bad); font-weight: 650; font-size: 15px; }
 .fm-fill-note-text { margin: 0; white-space: pre-wrap; }
 
-.fm-fill .fm-input { min-height: 44px; padding: 9px 12px; font-size: 16px; border-color: var(--muted); }
+.fm-fill .fm-input { min-height: 44px; padding: 9px 12px; font-size: 16px; border-color: var(--muted); border-radius: min(var(--fm-radius, 8px), 10px); }
 .fm-fill input[type="number"].fm-input, .fm-fill input[type="date"].fm-input,
 .fm-fill input[type="time"].fm-input, .fm-fill input[type="tel"].fm-input { max-width: 16em; }
 .fm-fill select.fm-input { max-width: 100%; }
 .fm-fill-group { margin: 0; padding: 0; border: 0; min-width: 0; }
-.fm-fill-opts { display: flex; flex-direction: column; }
+.fm-fill-opts { display: flex; flex-direction: column; gap: 8px; }
 .fm-fill-opt {
   display: flex; align-items: flex-start; gap: 10px;
   min-height: 44px; padding: 10px 8px; border-radius: 8px; cursor: pointer;
 }
 .fm-fill-opt:hover { background: var(--hover); }
-.fm-fill-opt input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--blue); }
+.fm-fill-opt input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--fm-mark, var(--blue)); }
+/* an option is a whole row to aim at. Chosen: the native mark, a frame twice
+   as heavy and bolder words, so it is never shown by colour alone */
+.fm-fill-opts > .fm-fill-opt, .fm-fill-other > .fm-fill-opt {
+  padding: 11px 14px; border: 1px solid var(--muted); border-radius: min(var(--fm-radius, 10px), 12px);
+  background: var(--fm-card, var(--surface));
+}
+.fm-fill-opts > .fm-fill-opt:hover, .fm-fill-other > .fm-fill-opt:hover { background: var(--hover); }
+.fm-fill-opts > .fm-fill-opt:has(input:checked), .fm-fill-other > .fm-fill-opt:has(input:checked) {
+  outline: 2px solid var(--fm-mark, var(--blue)); outline-offset: -2px; background: var(--fm-sel, var(--hover)); font-weight: 600;
+}
+.fm-fill-key {
+  flex: none; min-width: 1.7em; padding: 0 4px; border: 1px solid var(--muted); border-radius: 5px;
+  font-size: 13px; font-weight: 650; line-height: 22px; text-align: center; color: var(--ink-2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.fm-fill-opt:has(input:checked) .fm-fill-key { border-color: currentColor; color: var(--ink); }
 .fm-fill-scale { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 4px 12px; }
 .fm-fill-steps { display: flex; flex-wrap: wrap; gap: 2px; }
 .fm-fill-step { flex-direction: column-reverse; align-items: center; gap: 4px; min-width: 44px; padding: 6px 4px; }
@@ -112,7 +168,8 @@ textarea.fm-input { resize: vertical; line-height: 1.45; }
   justify-content: center; min-height: 60px; border: 1px solid var(--muted);
   font-weight: 650; font-variant-numeric: tabular-nums;
 }
-.fm-fill-rate .fm-fill-step:has(input:checked) { outline: 2px solid var(--blue); outline-offset: -2px; }
+.fm-fill-rate .fm-fill-step:has(input:checked) { outline: 2px solid var(--fm-mark, var(--blue)); outline-offset: -2px; }
+.fm-fill-scale:not(.fm-fill-rate) .fm-fill-step:has(input:checked) { font-weight: 700; }
 .fm-fill-rank { list-style: none; margin: 0 0 4px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .fm-fill-rank-row {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
@@ -130,11 +187,20 @@ textarea.fm-input { resize: vertical; line-height: 1.45; }
 .fm-fill-grid tbody th { padding-block: 8px; padding-inline: 0 12px; font-weight: 400; text-align: start; }
 .fm-fill-cell { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; cursor: pointer; }
 .fm-fill-cell:hover { background: var(--hover); }
-.fm-fill-cell input { width: 20px; height: 20px; margin: 0; accent-color: var(--blue); }
+.fm-fill-cell input { width: 20px; height: 20px; margin: 0; accent-color: var(--fm-mark, var(--blue)); }
 .fm-fill .fm-fill-clear { margin-top: 6px; min-height: 44px; border-color: transparent; background: none; color: var(--ink-2); text-decoration: underline; font-size: 14px; }
 
-.fm-fill-nav { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
-.fm-fill-nav .fm-btn { min-height: 44px; min-width: 96px; padding: 8px 18px; font-size: 16px; }
+.fm-fill-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 20px; }
+.fm-fill-nav .fm-btn { min-height: 44px; min-width: 96px; padding: 8px 18px; font-size: 16px; border-radius: min(var(--fm-radius, 8px), 12px); }
+.fm-fill .fm-btn.fm-primary { background: var(--fm-btn, var(--accent)); border-color: var(--fm-btn, var(--accent)); color: var(--fm-on-btn, #3a2a00); }
+.fm-fill .fm-btn.fm-primary:hover:not(:disabled) { background: var(--fm-btn, var(--accent)); }
+/* the submit area: the one button that matters, big, at the end of the form */
+.fm-fill-nav .fm-fill-submit { min-width: 160px; min-height: 52px; padding-inline: 28px; font-size: 17px; }
+.fm-fill-form > .fm-fill-nav { padding-top: 4px; }
+.fm-fill-done {
+  padding: 24px; border: 1px solid var(--line); border-top: 8px solid var(--fm-mark, var(--blue));
+  border-radius: var(--fm-radius, 12px); background: var(--fm-card, var(--surface));
+}
 .fm-fill-done > p { margin: 0 0 12px; }
 .fm-fill-done .fm-fill-page { margin-top: 28px; margin-bottom: 8px; }
 .fm-fill-done .fm-fill-nav { margin-top: 16px; }
@@ -254,7 +320,10 @@ textarea.fm-input { resize: vertical; line-height: 1.45; }
 
 /* ————— narrow screens ————— */
 @media (max-width: 560px) {
-  .fm-fill { padding-top: 16px; }
+  .fm-fill-col { padding-top: 12px; padding-inline: max(10px, env(safe-area-inset-left)) max(10px, env(safe-area-inset-right)); }
+  .fm-fill-head, .fm-fill-done { padding: 16px; }
+  .fm-fill-q, .fm-fill-form[data-view="one"] .fm-fill-q { padding: 16px 14px; }
+  .fm-fill-q.fm-fill-bad { padding-inline-start: 10px; }
   .fm-fill-title { font-size: 22px; }
   .fm-fill-nav .fm-btn { flex: 1 1 auto; }
   /* the name takes the first line whole; the two buttons share the second */
@@ -275,7 +344,9 @@ textarea.fm-input { resize: vertical; line-height: 1.45; }
 
 /* Forced colours drop backgrounds, and a bar is nothing but a background. */
 @media (forced-colors: active) {
-  .fm-res-track { border: 1px solid CanvasText; }
+  .fm-res-track, .fm-fill-bar { border: 1px solid CanvasText; }
+  .fm-fill-bar-fill { background: Highlight; forced-color-adjust: none; }
+  .fm-fill-opts > .fm-fill-opt:has(input:checked), .fm-fill-other > .fm-fill-opt:has(input:checked) { outline-color: Highlight; }
   .fm-res-fill { background: Highlight; forced-color-adjust: none; }
   .fm-btn.fm-primary { border-width: 2px; }
   .fm-res-tab.on { outline: 2px solid Highlight; outline-offset: -2px; }

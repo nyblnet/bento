@@ -3,12 +3,15 @@
 
 /* bento/form — the signature pad and the file picker (fill mode), and how the
    owner sees both (results). Same rules as views.css: palette variables only,
-   logical properties, 44px targets in fill mode, never colour alone. */
+   logical properties, 44px targets in fill mode, never colour alone. In fill
+   mode they sit in a question card (views.css) and take the form's theme:
+   its corners (--fm-radius), its card colour and its mark, with the suite's
+   own look as the fallback. */
 
 /* ————— fill: signature ————— */
 .fm-sig-pad {
   position: relative; width: 100%; max-width: 600px; aspect-ratio: 3 / 1;
-  border: 1px solid var(--muted); border-radius: 10px; background: var(--field);
+  border: 1px solid var(--muted); border-radius: min(var(--fm-radius, 10px), 12px); background: var(--field);
   touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair;
   overflow: hidden;
 }
@@ -35,11 +38,11 @@
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
   overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
-.fm-fill .fm-fill-file-pick { min-height: 44px; padding: 8px 18px; font-size: 16px; border-color: var(--muted); }
-.fm-fill-file-input:focus-visible + .fm-fill-file-pick { outline: 2px solid var(--blue); outline-offset: 2px; }
+.fm-fill .fm-fill-file-pick { min-height: 44px; padding: 8px 18px; font-size: 16px; border-color: var(--muted); border-radius: min(var(--fm-radius, 8px), 12px); background: var(--fm-card, var(--surface)); }
+.fm-fill-file-input:focus-visible + .fm-fill-file-pick { outline: 2px solid var(--fm-mark, var(--blue)); outline-offset: 2px; }
 .fm-fill-file-chip {
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 10px;
-  padding: 6px 6px; padding-inline-start: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+  padding: 6px 6px; padding-inline-start: 12px; border: 1px solid var(--muted); border-radius: min(var(--fm-radius, 10px), 12px); background: var(--fm-sel, var(--surface));
 }
 .fm-fill-file-chip[hidden] { display: none; }
 .fm-fill-file-name { flex: 1 1 10em; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }

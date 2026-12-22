@@ -22,6 +22,10 @@
 //      (history.ts, through store.replaceDoc) brings back its questions and
 //      keeps every response the file holds now, the key and the docId; one
 //      undo brings the newer questions back, the responses still there.
+//   6. A THEME IS LOOKS, AND A STRANGER'S DATA. Only #rrggbb colours and this
+//      build's own words reach CSS; a colour the text cannot be read on is
+//      refused; every copy carries the theme and the one-at-a-time default;
+//      and neither changes the revision, so restyling orphans no response.
 
 import {
   FORMAT, ITEM_TYPES, MAX_OPTIONS, MAX_TEXT_ANSWER, OTHER_ID, VERSION, newItem, otherKey, isSafeId,
@@ -622,7 +626,7 @@ H('validation rules and closing: parse and repair')
   ok(a.ok && it('t2').maxLength === 4 && !('minLength' in it('t2')), 'a minLength above maxLength drops the minimum and keeps the maximum the older build already enforced')
   ok(a.ok && a.doc.settings?.confirm === 'kept' && Object.keys(a.doc.settings ?? {}).join() === 'confirm', 'other settings stay as they were')
   const notObj = parseDoc(JSON.stringify({ ...base, settings: 'odd', pages: [] }))
-  ok(notObj.ok && notObj.doc.settings === ('odd' as unknown), 'settings that are not an object are left alone (no closing to read)')
+  ok(notObj.ok && notObj.doc.settings === undefined && notObj.repaired.includes('settings'), 'settings that are not an object go, and are reported (no closing to read)')
 
   // the copies: rules and closing travel; they are the respondent's to meet
   const owner = { ...(g.ok ? g.doc : good), collect: { v: 1, pub: 'PUB', priv: 'PRIV' } } as FormDoc
@@ -1077,7 +1081,7 @@ H('Draft with AI: the prompt, and a pasted reply that can never take the file ov
   const twice = again.ok ? parseDoc(JSON.stringify(again.doc)) : null
   ok(!!twice?.ok && !twice.repaired.length && twice.doc.settings?.kioskIdle === 3, 'a repaired timing reads back unchanged (deterministic, once)')
   const odd = withSettings('not an object')
-  ok(odd.ok && kioskIdle(odd.doc) === KIOSK_IDLE_DEFAULT && odd.doc.settings === 'not an object', 'settings that are not an object are left alone, and the defaults apply')
+  ok(odd.ok && kioskIdle(odd.doc) === KIOSK_IDLE_DEFAULT && odd.doc.settings === undefined && odd.repaired.includes('settings'), 'settings that are not an object go (reported), and the defaults apply')
   // they travel: the people at the device are the ones they are for
   const owner = withSettings({ kioskIdle: 7, kioskReturn: 25 })
   if (owner.ok) {
@@ -1085,6 +1089,104 @@ H('Draft with AI: the prompt, and a pasted reply that can never take the file ov
     const col = collectorCopy(owner.doc)
     ok(col?.settings?.kioskIdle === 7 && col.settings.kioskReturn === 25 && respondentCopy(owner.doc)?.settings?.kioskIdle === 7,
       'the timings travel in the form copy and the collector')
+  }
+}
+
+H('a theme: validated on load, carried by every copy, outside the revision')
+{
+  // reached through the namespace, so a build without themes fails these rows rather than the import
+  const M = await import('../form/src/model.ts') as Record<string, unknown>
+  const readTheme = (typeof M.readTheme === 'function' ? M.readTheme : () => ({ missing: true })) as (v: unknown) => Record<string, unknown>
+  const T = await import('../form/src/theme.ts').catch(() => null)
+  ok(T !== null, 'theme.ts loads')
+  const load = (over: Record<string, unknown>) => {
+    const r = parseDoc(J({ format: FORMAT, version: 1, docId: 'd-th', title: 'T', pages: pages(), ...over }))
+    if (!r.ok) throw new Error('did not load')
+    return r
+  }
+  const th = load({ theme: { accent: '#AbCdEf', background: 'red', font: 'serif', corners: 7, header: 'neon', later: { x: 1 } } })
+  ok(J(th.doc.theme) === J({ accent: '#AbCdEf', font: 'serif', header: 'neon', later: { x: 1 } })
+    && th.repaired.includes('theme.background') && th.repaired.includes('theme.corners'),
+  `a colour that is not #rrggbb and a word of the wrong type go, and are reported; an unknown word and key stay as data (${J(th.doc.theme)} ${J(th.repaired)})`)
+  ok(J(readTheme(th.doc.theme)) === J({ accent: '#abcdef', font: 'serif' }), `readTheme passes only known fields with valid values (${J(readTheme(th.doc.theme))})`)
+  const junk = load({ theme: 'ocean' })
+  ok(junk.doc.theme === undefined && junk.repaired.includes('theme'), 'a theme that is not an object goes, and is reported')
+  const bare = load({})
+  ok(bare.doc.theme === undefined && !bare.repaired.some((x) => x.startsWith('theme') || x.startsWith('settings')), 'no theme and no settings: nothing repaired (the absent case)')
+  const hostile = ['#fff;}body{color:red', 'url(x)', 'var(--x)', '#12345g', '#1234567', ' #123456', '#123456 ', 'expression(1)', '#abc', 123456, null, ['#123456'], { r: 1 }]
+  const words = ['serif;}', 'Serif', 'x'.repeat(40), '1abc', 'mono\n', 7, true]
+  let leaked: unknown[] = []
+  for (const v of hostile) {
+    const r = load({ theme: { accent: v, background: v } })
+    const clean = readTheme(r.doc.theme)
+    if (r.doc.theme?.accent !== undefined || r.doc.theme?.background !== undefined || clean.accent !== undefined || clean.background !== undefined) leaked.push(v)
+  }
+  for (const v of words) {
+    const r = load({ theme: { font: v, corners: v, header: v } })
+    if (r.doc.theme?.font !== undefined || r.doc.theme?.corners !== undefined || r.doc.theme?.header !== undefined) leaked.push(v)
+  }
+  ok(leaked.length === 0, `no hostile colour or word survives the load (${J(leaked)})`)
+  ok(J(readTheme({ __proto__: { accent: '#123456' } })) === '{}' && J(readTheme(null)) === '{}' && J(readTheme([1])) === '{}',
+    'readTheme reads own fields only, and never throws on junk')
+
+  const one = load({ settings: { progress: true, oneAtATime: 'yes' } })
+  ok(one.doc.settings?.oneAtATime === undefined && one.doc.settings?.progress === true && one.repaired.includes('settings.oneAtATime'),
+    'settings.oneAtATime that is not a boolean goes, and is reported')
+  const on = load({ settings: { oneAtATime: true } })
+  ok(on.doc.settings?.oneAtATime === true && !on.repaired.length, 'oneAtATime: true is kept as it is')
+  const badSettings = load({ settings: 'all' })
+  ok(badSettings.doc.settings === undefined && badSettings.repaired.includes('settings'), 'settings that are not an object go, and are reported')
+
+  const theme = { accent: '#0a6a94', background: '#e8f2f8', font: 'rounded', corners: 'round', header: 'solid' }
+  const styled = owner({ theme, settings: { oneAtATime: true } })
+  const c = respondentCopy(styled)!
+  const k = collectorCopy(styled)!
+  ok(J(c.theme) === J(theme) && c.settings?.oneAtATime === true && J(k.theme) === J(theme) && k.settings?.oneAtATime === true,
+    'the form copy and the collector carry the theme and the one-at-a-time default')
+  const plain = await formRev(owner())
+  ok(await formRev(styled) === plain && await formRev(c) === plain && await formRev(k) === plain,
+    'a theme and the one-at-a-time default leave the revision as it was: restyling orphans no response')
+
+  if (T) {
+    const { THEMES, themeName, resolveTheme, contrast, TEXT_CONTRAST, MARK_CONTRAST } = T
+    ok(Math.abs(contrast('#000000', '#ffffff') - 21) < 1e-9 && Math.abs(contrast('#777777', '#777777') - 1) < 1e-9, 'contrast is the WCAG ratio (21 and 1 at the ends)')
+    const ids = THEMES.map((p) => p.id)
+    ok(J(ids) === J(['paper', 'ocean', 'forest', 'sunset', 'ink', 'mono']) && ids.every((id) => themeName(id) !== '') && themeName('nope') === '',
+      `the presets, each with a name (${J(ids)})`)
+    const fails: string[] = []
+    for (const p of THEMES) {
+      if (J(readTheme(p.theme)) !== J(p.theme)) fails.push(`${p.id}: not a valid theme`)
+      for (const reader of ['light', 'dark'] as const) {
+        const r = resolveTheme(p.theme, reader)
+        if (r.refused.length) fails.push(`${p.id} (${reader}): refused ${r.refused}`)
+        const v = r.vars
+        for (const [bg, inks] of [[v['--fm-bg'], ['--ink', '--muted']], [v['--fm-card'], ['--ink', '--ink-2', '--muted', '--bad']], [v['--fm-head-bg'], ['--fm-head-ink', '--fm-head-muted']]] as const) {
+          for (const ink of inks) if (contrast(v[ink], bg) < TEXT_CONTRAST) fails.push(`${p.id} (${reader}): ${ink} on ${bg}`)
+        }
+        if (contrast(v['--fm-on-btn'], v['--fm-btn']) < TEXT_CONTRAST) fails.push(`${p.id} (${reader}): button text`)
+        for (const bg of [v['--fm-bg'], v['--fm-card']]) if (contrast(v['--fm-mark'], bg) < MARK_CONTRAST) fails.push(`${p.id} (${reader}): mark on ${bg}`)
+      }
+    }
+    ok(fails.length === 0, `every preset passes AA in both reader modes: text 4.5:1, marks 3:1 (${J(fails)})`)
+    const ink = THEMES.find((p) => p.id === 'ink')!.theme
+    ok(resolveTheme(ink, 'light').scheme === 'dark' && resolveTheme(THEMES[0].theme, 'dark').scheme === 'dark'
+      && resolveTheme(THEMES[0].theme, 'dark').used.background === undefined && resolveTheme(THEMES[0].theme, 'dark').refused.length === 0,
+    'a dark theme is dark for every reader; a light one yields to a reader in dark mode, which is not a refusal')
+    const def = resolveTheme(undefined, 'light')
+    const yellow = resolveTheme({ accent: '#ffff00' }, 'light')
+    const grey = resolveTheme({ background: '#777777' }, 'light')
+    ok(J(yellow.refused) === '["accent"]' && yellow.vars['--fm-mark'] === def.vars['--fm-mark'] && yellow.vars['--fm-btn'] === def.vars['--fm-btn'],
+      'an accent that would not stand out (yellow on white) is refused and the default is used')
+    ok(J(grey.refused) === '["background"]' && grey.vars['--fm-bg'] === def.vars['--fm-bg'],
+      'a background the text cannot be read on (mid grey) is refused and the default is used')
+    const odd: string[] = []
+    for (const v of [...hostile, ...words]) {
+      const r = resolveTheme({ accent: v, background: v, font: v, corners: v, header: v }, 'light')
+      if (J(r.vars) !== J(def.vars)) odd.push(J(v))
+    }
+    const colourVars = Object.entries(resolveTheme(THEMES[1].theme, 'light').vars).filter(([k]) => !/font|radius|hover/.test(k))
+    ok(odd.length === 0 && colourVars.every(([, x]) => /^#[0-9a-f]{6}$/.test(x)),
+      `hostile values change nothing fill mode is given, and every colour it is given is #rrggbb (${J(odd)})`)
   }
 }
 
