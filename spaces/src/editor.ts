@@ -20,7 +20,7 @@ import { Store } from './store'
 import { renderPage, toneLabel, paintCode } from './render'
 import { notesOnPage } from './footnotes.ts'
 import { wireCanvas, placeNewCard } from './canvas.ts'
-import { wireMathSource, liveMath, settleInline, unchip, wrapAsMath } from './maths.ts'
+import { wireMathSource, liveMath, settleInline, unchip, wrapAsMath, copyFormulas } from './maths.ts'
 import { enableTouchDrag } from './touch.ts'
 import { wireCharts } from './charts.ts'
 import { CODE_LANGS, langLabel, normLang } from './highlight'
@@ -658,6 +658,7 @@ export class Editor {
     this.syncHistoryButtons()
     this.syncDirty()
     document.addEventListener('keydown', (e) => this.onKey(e), true)
+    for (const type of ['copy', 'cut'] as const) document.addEventListener(type, (e) => { copyFormulas(e, !this.store.readOnly && !this.reading) })
     // A POINTER ENDS THE VERTICAL RUN. Found in the browser, not by reading the
     // code: the goal column was cleared by every key except ↑ and ↓ and by
     // nothing else, so after clicking somewhere new the first ↓ still aimed at

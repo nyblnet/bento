@@ -32,8 +32,8 @@
 // the MathML in the light DOM, which a still keeps.
 
 import { texToTree, scanMath, mathEndingAt, escSource, unknownCommand, type MathTree, type MathResult } from './mathtex.ts'
-import { TAG_CLASS, decorateTags } from './tags.ts'
-import { textOf } from './sanitize.ts'
+import { TAG_CLASS, decorateTags, readInline } from './tags.ts'
+import { textOf, sanitizeInline } from './sanitize.ts'
 import { t } from './i18n'
 import type { Block } from './model'
 
@@ -290,6 +290,29 @@ export function unchip(root: ParentNode): void {
   for (const chip of [...root.querySelectorAll<HTMLElement>('.' + MATH_CHIP)]) {
     chip.replaceWith(document.createTextNode(chip.textContent ?? ''))
   }
+}
+
+/**
+ * A copy or cut inside one line that holds a formula. The browser serializes
+ * what is DRAWN, and a shadow host's light text is not: "Only $y^2$ here" went
+ * on the clipboard as "Only  here", so cutting a line and pasting it lost the
+ * formula. Its source goes instead, in both flavours. Returns whether it wrote.
+ */
+export function copyFormulas(e: ClipboardEvent, editable: boolean): boolean {
+  const sel = getSelection()
+  if (e.defaultPrevented || !e.clipboardData || !sel?.rangeCount || sel.isCollapsed) return false
+  const r = sel.getRangeAt(0)
+  const at = r.commonAncestorContainer
+  if (!(at instanceof HTMLElement ? at : at.parentElement)?.closest('[data-edit],[data-cell]')) return false
+  const box = document.createElement('div')
+  box.append(r.cloneContents())
+  if (!box.querySelector('.' + MATH_CHIP)) return false
+  const html = readInline(box)
+  e.preventDefault()
+  e.clipboardData.setData('text/html', sanitizeInline(html))
+  e.clipboardData.setData('text/plain', textOf(html.replace(/<br\s*\/?>/gi, '\n')).replace(/\u00a0/g, ' '))
+  if (e.type === 'cut' && editable) document.execCommand('delete')
+  return true
 }
 
 /**
