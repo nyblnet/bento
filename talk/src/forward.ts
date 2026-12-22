@@ -59,10 +59,15 @@ export interface Fwd {
 /** How much of the original the plain-text fallback quotes. */
 export const FALLBACK_CHARS = 600
 
+/** Longest author and channel name a forward keeps. The fallback text holds
+ *  both, and takes its room from the sender's comment. */
+export const MAX_FWD_NAME = 80
+
 const isObj = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v)
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
+const short = (v: unknown): string => [...str(v).slice(0, 4 * MAX_FWD_NAME)].slice(0, MAX_FWD_NAME).join('')
 
 /** A message's `fwd`, whatever the field holds: null when it is not one.
  *  `text` is cut to MAX_TEXT here too, since a peer may have written more. */
@@ -72,11 +77,11 @@ export function fwdOf(m: Message): Fwd | null {
   return {
     from: str(f.from),
     id: f.id,
-    name: str(f.name),
+    name: short(f.name),
     // a time a Date cannot hold is unknown, not drawn as one
     at: typeof f.at === 'number' && Math.abs(f.at) <= 8.64e15 ? f.at : 0,
     text: [...str(f.text)].slice(0, MAX_TEXT).join(''),
-    ch: str(f.ch),
+    ch: short(f.ch),
   }
 }
 
@@ -135,7 +140,7 @@ export function forwardMessage(doc: TalkDoc, srcId: string, toId: string, who: A
   const own = commentOf(src)
   const f: Fwd = inner && !own.trim()
     ? inner
-    : { from: hit.channel.id, id: src.id, name: src.name, at: src.at, text: [...own].slice(0, MAX_TEXT).join(''), ch: hit.channel.name }
+    : { from: hit.channel.id, id: src.id, name: short(src.name), at: src.at, text: [...own].slice(0, MAX_TEXT).join(''), ch: short(hit.channel.name) }
   const m: Message = { id: uid('m'), by: who.by, name: who.name, at: now, text: forwardText(comment, f), fwd: { ...f } }
   const files: FileRef[] = filesOf(src).slice(0, MAX_FILES).map((x) => ({ key: x.key, name: x.name, mime: x.mime, size: x.size }))
   if (files.length) m.files = files

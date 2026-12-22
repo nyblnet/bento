@@ -616,6 +616,9 @@ console.log('bento/talk — the format\n')
   ok(fwdOf(capped)!.text.length === MAX_TEXT && capped.text.length <= MAX_TEXT && commentOf(capped).length > 0 && capped.text.endsWith(fallbackText(fwdOf(capped)!)),
     `the forwarded text is at most MAX_TEXT, and so is the message's own (${fwdOf(capped)!.text.length}, ${capped.text.length})`)
   ok(fallbackText(fwdOf(capped)!).length < FALLBACK_CHARS + 100, 'the fallback quotes only the start of the original')
+  const loud = post(d, GENERAL, { by: 'u-loud', name: 'N'.repeat(200_000) }, 'hi')!
+  const lf = forwardMessage(d, loud.id, GENERAL, BEN, 'my comment')!
+  ok(commentOf(lf) === 'my comment' && lf.text.length < 1000 && fwdOf(lf)!.name.length === 80, `a name made huge by a peer takes nothing from the comment (${lf.text.length} characters)`)
   const peer = { id: 'm', by: 'u', name: 'n', at: 1, text: '', fwd: { id: 'x', from: 7, name: ['a'], at: 'soon', text: 'z'.repeat(MAX_TEXT + 50) } } as never
   const pf = fwdOf(peer)!
   ok(pf.text.length === MAX_TEXT && pf.from === '' && pf.name === '' && pf.at === 0, 'a peer\'s fwd is read field by field, and its text capped on read too')
