@@ -226,6 +226,18 @@ try {
     await page.click('[data-edit="b5"]')
     await settle(page, 150)
 
+    // ---- 5b. a line with a formula, cut and pasted back
+    const line = await page.evaluate(() => document.querySelector('[data-edit="b1"]').textContent.replace(/\u00a0/g, ' '))
+    await page.click('[data-edit="b1"]', { position: { x: 4, y: 6 } })
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.press('ControlOrMeta+x')
+    await settle(page, 120)
+    const gone = (await blocks(page)).find((b) => b.id === 'b1').html.replace('<br>', '')
+    await page.keyboard.press('ControlOrMeta+v')
+    await settle(page, 150)
+    const back = await page.evaluate(() => document.querySelector('[data-edit="b1"]').textContent.replace(/\u00a0/g, ' '))
+    ok(gone === '' && back === line && back.includes('$e^{i\\pi}'), 'a line cut and pasted back keeps its formula', { gone, line, back })
+
     // ---- 6. reading view and the saved file
     const saved = await page.evaluate(() => window.bento.serialize())
     const json = saved.match(/<script\b[^>]*id="bento-doc"[^>]*>([\s\S]*?)<\/script>/)[1]

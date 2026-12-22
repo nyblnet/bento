@@ -403,7 +403,8 @@ await section('copying a line that holds a date and a formula', async () => {
     const host = (id) => document.querySelector(`.sp-main [data-edit="${id}"]`)
     const r = document.createRange()
     r.setStart(host(from), 0); r.setEnd(host(to), host(to).childNodes.length)
-    host(from).focus()
+    // focus inside one line clamps a selection to it, as the browser's own does
+    if (from === to) host(from).focus(); else document.activeElement?.blur()
     getSelection().removeAllRanges(); getSelection().addRange(r)
     let got = null
     const see = (e) => { got = { types: [...e.clipboardData.types], text: e.clipboardData.getData('text/plain') } }
