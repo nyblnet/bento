@@ -781,6 +781,7 @@ export class SyncSession {
     let ops: Op[]
     try {
       ops = this.state.diff(before, this.store.doc, { text: true })
+      if (ops.length) ops.push(...this.state.untie(this.store.doc))
     } catch (err) {
       this.recoverFromDiffFailure(err)
       return
