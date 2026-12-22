@@ -44,10 +44,14 @@ import {
   listDate, fullDate, count, download, safeName, mem, hex, LABEL_COLORS, type MenuItem, exportOut, decoded } from './mail-ui.ts';
 import { createReader, showSource, type MessageAction, type ReaderEnv } from './mail-reader.ts';
 import { openComposer, myAddress, replyDraft, forwardDraft, editDraft, mailtoDraft } from './mail-compose.ts';
-import { readMailFiles } from './mail-import.ts';
+import { readMailFiles, knownKeys, placeImport } from './mail-import.ts';
+import { askTakeout, askFit, sayTooFull, type LeftOut } from './takeout-ui.ts';
+import { docCost, limitInForce, sharedCosts, nearlyFullText } from './capacity.ts';
+import { isBodySealed } from '../../kernel/src/save.ts';
 import { mountPersonPane } from './people-pane.ts';
 import { buildMbox, exportedFolders } from './mail-export.ts';
 import type { Command } from './commands.ts';
+import { withoutRemote } from './remote.ts';
 import { announce, said } from './announce.ts';
 import { rowLabel, focusLost, paintRoving } from './mail-a11y.ts';
 import { inboxRows, snoozedRows, laterRows, onMove } from './snooze.ts';
@@ -1163,13 +1167,16 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     if (importing) { ctx.toast(t('An import is already running.')); return; }
     importing = true;
     cancelImport = false;
-    const known = new Set<string>();
+    // synced mail is not in the file (remote.ts), so having it is not having it here
+    const known = knownKeys(withoutRemote(store.doc));
     const taken = new Set<string>();
-    for (const f of store.doc.folders) for (const m of f.messages) { taken.add(m.id); if (m.sum.msgid) known.add(m.sum.msgid); }
+    for (const f of store.doc.folders) for (const m of f.messages) taken.add(m.id);
     progressText.textContent = t('Reading…');
     progressFill.style.width = '0%';
     progress.hidden = false;
     try {
+      // what the file can still hold and save (capacity.ts): the import keeps the newest that fit
+      const fit = { base: docCost(store.doc, sharedCosts), password: isBodySealed(), limit: limitInForce() };
       const res = await readMailFiles(files, known, taken, {
         progress(done, total) {
           progressText.textContent = total > 0
@@ -1178,21 +1185,33 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
           progressFill.style.width = total > 0 ? `${Math.min(100, Math.round((done / total) * 100))}%` : '0%';
         },
         cancelled: () => cancelImport,
-      });
+      }, undefined, fit);
       if (res.cancelled) { ctx.toast(t('Import cancelled. Nothing was added.')); return; }
+      // a Google Takeout export says what it holds and is added only on Import (takeout-ui.ts);
+      // the reading is over, so its progress (and its Cancel) goes before the question
+      const lo: LeftOut = { kept: res.added.length, forRoom: res.leftOut, rejected: res.rejected };
+      if (res.takeout || res.leftOut) progress.hidden = true;
+      if (res.leftOut && !res.added.length) {
+        // nothing fits: say so, add nothing
+        await sayTooFull(lo);
+        return;
+      }
+      if (res.takeout && !(await askTakeout(res.takeout, res.skipped, res.added.length - res.takeout.messages, lo))) {
+        ctx.toast(t('Import cancelled. Nothing was added.'));
+        return;
+      }
+      if (!res.takeout && res.leftOut && !(await askFit(lo))) {
+        ctx.toast(t('Import cancelled. Nothing was added.'));
+        return;
+      }
       if (res.added.length) {
         // one commit: one undo takes the whole import back
+        // the file's rules label and file new mail as it arrives (rules.ts), except
+        // where Gmail already did: an export's own folders are the person's answer
         store.commit((doc) => {
-          let inbox = doc.folders.find((f) => f.role === 'inbox');
-          if (!inbox) { inbox = { id: doc.folders.some((f) => f.id === 'f-inbox') ? uid('f') : 'f-inbox', name: 'Inbox', role: 'inbox', messages: [] }; doc.folders.unshift(inbox); }
-          // the file's rules label and file new mail as it arrives (rules.ts)
           const cls = classifier(doc, { me: myAddress()?.addr ?? '', tz });
-          for (const m of res.added) {
-            const v = cls.message(m, inbox);
-            for (const l of v.labels) if (!m.labels.includes(l)) m.labels.push(l);
-            (doc.folders.find((f) => f.id === v.folder) ?? inbox).messages.push(m);
-          }
-        }, t('Import'));
+          placeImport(doc, res, (m, inbox) => cls.message(m, inbox));
+        }, res.takeout ? t('Import from Gmail') : t('Import'));
       }
       const said: string[] = [];
       if (res.added.length || res.skipped) {
@@ -1203,6 +1222,11 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       if (res.notMail.length === 1) said.push(t('{name} is not a mail file', { name: res.notMail[0] }));
       else if (res.notMail.length > 1) said.push(t('{n} files are not mail files', { n: count(res.notMail.length) }));
       if (res.calendars) said.push(t('Open the calendar to import .ics'));
+      if (res.rejected && !res.takeout && !res.leftOut) said.push(t('{n} messages were too large or malformed and were skipped', { n: count(res.rejected) }));
+      if (res.added.length) {
+        const near = nearlyFullText(store.doc, isBodySealed(), t);
+        if (near) ctx.chrome.alert(near);
+      }
       if (said.length) ctx.toast(said.join(' · '));
     } catch (e) {
       console.warn('bento/mail: import failed', e);

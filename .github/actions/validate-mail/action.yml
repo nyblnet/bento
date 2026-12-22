@@ -52,6 +52,16 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-mail-mime.ts
 
+    - name: Mail import limits rig
+      # An import never leaves a mailbox that fails at Save: the saved-size
+      # estimate is exact against the kernel's own docText (and bounds the
+      # password envelope), an import past the limit keeps the newest that
+      # fit, and none fitting adds nothing. A hostile mbox (deep nesting,
+      # 10,000 headers, a megabyte header line, a 53 MB message, no final
+      # boundary, From lines in bodies) skips and counts what is over a cap.
+      shell: bento-step {0}
+      run: node scripts/test-mail-import-limits.ts
+
     - name: Mail iCalendar rig
       # Wall time plus zone: a weekly 10:00 stays at 10:00 across a clock
       # change. Recurrence, exceptions, overrides, invitation replies, and

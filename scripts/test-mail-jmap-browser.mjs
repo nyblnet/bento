@@ -237,6 +237,15 @@ try {
   await p.locator('.mv-row', { hasText: 'Fresh news' }).waitFor()
   ok(true, 'and in the list')
 
+  // synced mail is shown but never saved, so importing the same message must
+  // put it IN the file, not be skipped as "already here"
+  const fresh = await p.evaluate(() => window.bento.doc.folders.flatMap((f) => f.messages).find((m) => m.sum.subject === 'Fresh news').raw)
+  ok(!(await p.evaluate(() => window.bento.serialize())).includes('Fresh news'), 'a synced message is not in what is saved')
+  await p.setInputFiles('.mv-file', { name: 'fresh.eml', mimeType: 'message/rfc822', buffer: Buffer.from(fresh, 'latin1') })
+  await p.waitForFunction(() => /Imported|skipped|already/.test(document.querySelector('.m-toast')?.textContent ?? ''))
+  ok((await p.evaluate(() => window.bento.serialize())).includes('Fresh news'), `and importing it saves it in the file (${await p.locator('.m-toast').textContent()})`)
+  await p.evaluate(() => window.bento.store.undo())
+
   H('send: From without an account')
   const sends = () => ({ up: mock.requests.filter((r) => r.kind === 'upload').length, sub: methods().filter((m) => m === 'EmailSubmission/set').length })
   const before0 = sends()
