@@ -140,6 +140,7 @@ export function openDiagramPicker(o: { store: Store; anchor: HTMLElement | null;
   const close = (refocus: boolean) => {
     pick.remove()
     document.removeEventListener('pointerdown', outside, true)
+    document.removeEventListener('keydown', strayEsc)
     window.removeEventListener('resize', place)
     if (refocus && anchor?.isConnected && anchor.getClientRects().length) anchor.focus()
   }
@@ -159,6 +160,12 @@ export function openDiagramPicker(o: { store: Store; anchor: HTMLElement | null;
     if (pick.contains(ev.target as Node)) return
     if (anchor && anchor.contains(ev.target as Node)) closedByOpener = performance.now()
     close(false)
+  }
+
+  // a press on the picker's own title or padding leaves focus on the page, and
+  // the picker owns the keys while it is up: Esc must still close it
+  const strayEsc = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && !e.isComposing && !pick.contains(e.target as Node)) { e.preventDefault(); close(true) }
   }
 
   // Enter or Esc in the count field: the field settles (numeric) and hands
@@ -217,6 +224,7 @@ export function openDiagramPicker(o: { store: Store; anchor: HTMLElement | null;
   window.addEventListener('resize', place)
 
   setTimeout(() => document.addEventListener('pointerdown', outside, true))
+  document.addEventListener('keydown', strayEsc)
   o.signal?.addEventListener('abort', () => close(false), { once: true })
   focusTile()
 }
