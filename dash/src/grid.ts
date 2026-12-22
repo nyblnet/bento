@@ -43,6 +43,7 @@ import {
 import { mountFind, type FindUI, type Hit } from './find.ts'
 import { coerceInput, enteredForm, enteredNumber, isTextFormat, DATE_PATTERN } from './cellprops.ts'
 import { readEntryNumber } from './import.ts'
+import { derivedFor, withDerived, decorateKinds, kindEdit, kindName, parseDuration, formatDuration } from './fieldkinds.ts'
 import { viewerDecimal } from './format.ts'
 import { cellFormulaProblem } from './cellformula.ts'
 // The data-validation stylesheet is imported HERE rather than in datavalid.ts,
@@ -1061,7 +1062,7 @@ export class Grid {
         // being one click away is what makes import's refusal to guess honest.
         `<span class="dg-hstrip">` +
         `<span class="dg-letter" title="${esc(t('Select column'))}">${colToLetters(ci)}</span>` +
-        `<button class="dg-type" data-retype="${esc(c.id)}" title="${esc(t('{type} — click to change').replace('{type}', t(TYPE_LABEL[c.type])))}">${esc(t(TYPE_LABEL[c.type]))}</button>` +
+        `<button class="dg-type" data-retype="${esc(c.id)}" title="${esc(t('{type} — click to change').replace('{type}', kindName(c.kind) ?? t(TYPE_LABEL[c.type])))}">${esc(kindName(c.kind) ?? t(TYPE_LABEL[c.type]))}</button>` +
         `</span>` +
         `<span class="dg-hmain">` +
         `<span class="dg-name" title="${esc(c.formula ? `= ${c.formula}` : c.name)}">${esc(c.name)}${arrow}</span>` +
@@ -1435,13 +1436,17 @@ export class Grid {
     this.table.style.width = ''
     const s = this.sheet
     const all = rowCount(s)
+    // Links, lookups and rollups (fieldkinds.ts), memoised by revision; their
+    // values are filled into the table a formula column reads
+    const kinds = derivedFor(this.store, s)
     if (s.columns.some((c) => c.formula)) {
       // `now` is frozen from the document so TODAY() shows every reader the
       // same date rather than each reader's own
-      const r = recalc(s, this.store.doc.modified)
+      const r = recalc(kinds ? kinds.view : s, this.store.doc.modified)
       this.computed = r.values
       this.cycles = r.cycles
     } else if (this.computed.size) { this.computed = new Map(); this.cycles = [] }
+    this.computed = withDerived(kinds, this.computed)
 
     // Per-cell formulas, over CANONICAL positions.
     //
@@ -1596,6 +1601,7 @@ export class Grid {
     else this.gridEl.removeAttribute('aria-readonly')
     this.paintNote()
     this.wire()
+    decorateKinds(this.table, this.store, s)
     this.restoreFocus(hadFocus)
     // AFTER wire(), so anything decorating cells finds the real nodes. The
     // comments overlay used a MutationObserver on the sizer before this
@@ -3784,6 +3790,8 @@ export class Grid {
     // a computed column is defined by its expression; typing over one cell
     // would be a value the formula immediately contradicts
     if (col.formula) { this.onEditFormula?.(col); return }
+    // a link or multi-select opens its picker; a lookup or rollup is computed
+    if (col.kind && kindEdit(this.store, s, col, rid, cell, seed)) return
     this.editing = { rid, col: colId }
     const r = dataRow(s, rid)
     const raw = readCell(s.data[colId], r)
@@ -3795,7 +3803,8 @@ export class Grid {
     const src = this.formulaAtPos(dataRow(s, rid), s.columns.findIndex((c) => c.id === colId))
     cell.textContent = seed !== undefined ? seed
       : src !== undefined ? src
-        : datasetEntered(raw, col)   // the entered form, not the stored number (2.8)
+        : col.kind === 'duration' && typeof raw === 'number' ? formatDuration(raw)
+          : datasetEntered(raw, col)   // the entered form, not the stored number (2.8)
     cell.focus()
     const range = document.createRange()
     range.selectNodeContents(cell)
@@ -3835,7 +3844,7 @@ export class Grid {
             op: 'setOverrides', sheet: s.id, keys: [key], v: [{ ...had, f: text }],
           })
         } else {
-          const v = coerceForColumn(text, col.type)
+          const v = col.kind === 'duration' ? parseDuration(text) ?? coerceForColumn(text, col.type) : coerceForColumn(text, col.type)
           const patches: Patch[] = [
             { op: 'setCells', sheet: s.id, col: colId, rids: [rid], v: [v] },
           ]

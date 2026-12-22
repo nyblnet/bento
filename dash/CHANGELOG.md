@@ -12,6 +12,31 @@ There is no server, so a break here would be permanent.
 bento.page; the versions are tagged development milestones, and the README's
 status is the authority. The first published version will say so here.
 
+## [Unreleased]
+
+- **Linked records, lookups and rollups — with a UI.** A table column's type
+  chip now has a *Field kind* section: Link to another record, Lookup, Rollup,
+  Multiple select, URL, Email, Phone number, Rating and Duration (and back to a
+  plain field). A link shows its records as chips; F2, Enter, typing or a click
+  on the chips opens a searchable picker where each tick is one undo step. The
+  linked table gets a backlinks column that is derived, never stored — editing
+  it writes the owning link. Lookups and rollups (sum, average, min, max,
+  count, count values, join, all/any true) recompute when the linked values
+  change. Multiple select shows coloured chips from a fixed palette; Rating is
+  stars you click (click the lit top star to clear); URL, email and phone are
+  links only for http(s), mailto and tel — a `javascript:` URL stays text;
+  Duration shows h:mm:ss and reads 1:30, 90 (minutes) or 1h 30m. Older builds
+  open such files as their base type (text or number) and save them back
+  unchanged. Builds on the data model from #811.
+  Copying a link cell copies its records' names, and pasting names (or
+  typing them in the formula bar) links the matching records; Delete clears
+  the links; a paste over a backlinks cell edits the owning rows. A lookup or
+  rollup refuses typed and pasted values with a message, a formula column can
+  read a lookup, rollup or link the way the cell shows it (as can charts and
+  pivots of another sheet), and the type menu of a field-kind column offers
+  only kinds, so a link can no longer be turned into a Number by mistake.
+  Derived values are computed once per edit, not on every scroll.
+
 ## [0.3.0] — unreleased
 
 The version that came out of watching somebody use 0.2.0.

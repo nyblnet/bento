@@ -368,6 +368,15 @@ export function setColumnType(
   next: ColumnType,
   report: (message: string) => void,
 ): boolean {
+  // A field kind (link, rating, duration…) owns its base type (model.ts
+  // KIND_BASE): a Number under a link turns its rid lists into decimals and
+  // silently drops the links. The kind is left first, through its own menu.
+  const kinded = store.doc.sheets.find((s) => s.id === sheetId && s.kind === 'table') as TableSheet | undefined
+  const kind = kinded?.columns.find((c) => c.id === colId)?.kind
+  if (kind && next !== kinded!.columns.find((c) => c.id === colId)!.type) {
+    report(t('This column is a field kind. Choose “Plain field” in its type menu before changing its type.'))
+    return false
+  }
   try {
     store.commit({ op: 'setColumn', sheet: sheetId, col: colId, patch: { type: next } })
     return true

@@ -25,6 +25,8 @@ import type { Op } from '../dash/src/sync/crdt.ts'
 import { applyPatch } from '../dash/src/store.ts'
 import type { Patch } from '../dash/src/store.ts'
 import type { DashDoc, TableSheet } from '../dash/src/model.ts'
+import { kindPatches } from '../dash/src/kinds.ts'
+import { linkRids } from '../dash/src/links.ts'
 
 let failures = 0
 let checks = 0
@@ -1022,6 +1024,40 @@ const cellAt = (r: Replica, col: string, rid: number): unknown => {
     'an order minted before a collaborator ADDED a sheet is refused rather than thrown on')
   ok(!committable(doc, order([...ids, 'ghost'])),
     'and one naming a sheet a collaborator has since removed is refused too')
+}
+
+{
+  // LINKED RECORDS (docs/dash-unified.md). A link cell is ONE last-writer-wins
+  // value holding an array of rids, and its mirror on the target stores
+  // nothing — so two replicas agree on the backlinks exactly when they agree on
+  // the owner cells, which is what per-cell LWW already guarantees.
+  console.log('linked records: making a link, concurrent link cells, derived backlinks…')
+  const [A, B] = pair()
+  const deals = (r: Replica) => r.doc.sheets.find((s) => s.id === 's1') as TableSheet
+  const rates = (r: Replica) => r.doc.sheets.find((s) => s.id === 's2') as TableSheet
+  const col = (t: TableSheet, id: string) => t.columns.find((c) => c.id === id)!
+  const made = A.commit(kindPatches(A.doc, deals(A), col(deals(A), 'region'), 'link', { to: 's2' }))
+  B.receive(made)
+  ok(A.fingerprint() === B.fingerprint(), 'the link column and its mirror reached the peer identically')
+  const mirror = rates(B).columns.find((c) => c.inverseOf?.col === 'region')
+  ok(!!mirror && col(deals(B), 'region').kind === 'link' && col(deals(B), 'region').to === 's2', 'B has the link and the mirror')
+  // different cells: both kept. Same cell: one wins, both agree.
+  const oa = A.commit([{ op: 'setCells', sheet: 's1', col: 'region', rids: [1, 3], v: [[1, 2], [1]] }])
+  const ob = B.commit([{ op: 'setCells', sheet: 's1', col: 'region', rids: [2, 3], v: [[3], [2]] }])
+  A.receive(ob)
+  B.receive(oa)
+  ok(A.fingerprint() === B.fingerprint(), 'concurrent link-cell writes converged')
+  ok(String(cellAt(A, 'region', 1)) === '1,2' && String(cellAt(A, 'region', 2)) === '3', `different link cells both survive (${JSON.stringify([cellAt(A, 'region', 1), cellAt(A, 'region', 2)])})`)
+  ok(JSON.stringify(cellAt(A, 'region', 3)) === JSON.stringify(cellAt(B, 'region', 3)), 'the same link cell holds one answer on both sides')
+  const back = (r: Replica) => JSON.stringify(linkRids(r.doc, rates(r), rates(r).columns.find((c) => c.inverseOf)!))
+  ok(back(A) === back(B), `the DERIVED backlinks agree on both replicas (${back(A)})`)
+  // a concurrent kind change (B makes it plain again) against a cell write (A)
+  const oc = A.commit([{ op: 'setCells', sheet: 's1', col: 'region', rids: [4], v: [[2]] }])
+  const od = B.commit(kindPatches(B.doc, deals(B), col(deals(B), 'region'), null))
+  A.receive(od)
+  B.receive(oc)
+  ok(A.fingerprint() === B.fingerprint(), 'a kind change racing a link-cell write converged')
+  ok(!rates(A).columns.some((c) => c.inverseOf) && !rates(B).columns.some((c) => c.inverseOf), 'and the mirror is gone on both')
 }
 
 console.log(failures === 0 ? `\nALL PASS (${checks} checks)` : `\n${failures} FAILURES of ${checks} checks`)

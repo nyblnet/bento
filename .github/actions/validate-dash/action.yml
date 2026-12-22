@@ -753,6 +753,22 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-dates-oldshell.ts
 
+    - name: dash — linked records, lookups, rollups and field kinds
+      # docs/dash-unified.md. The mirror side of a link is DERIVED from the one
+      # stored side, edits on either side write the owner, lookup cycles are
+      # reported; durations parse, only http(s)/mailto/tel become links, and
+      # turning a column into a kind (and back) is one undo step, byte for byte.
+      shell: bento-step {0}
+      run: node scripts/test-dash-links.ts
+
+    - name: dash — an older dash keeps the field kinds
+      # dash/src at dash-v0.2.0 and at the main this change branched from open
+      # a workbook with link/lookup/rollup/multi/rating/duration/url columns and
+      # array cells, report no repair, save it back unchanged, and keep every
+      # kind field through an edit beside them. A ref that cannot be fetched fails.
+      shell: bento-step {0}
+      run: node scripts/test-dash-links-oldshell.ts
+
     - name: dash — a table placed inside a grid
       # Tables placed inside a grid (docs/dash-unified.md): the rectangle a
       # table covers, which part of which table a grid cell is, and the parse
