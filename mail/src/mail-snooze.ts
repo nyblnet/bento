@@ -18,6 +18,8 @@ import { t, locale } from './i18n.ts';
 import type { AppContext } from './ctx.ts';
 import type { Command } from './commands.ts';
 import type { Thread, ThreadIndex } from './thread.ts';
+import type { MailDoc } from './model.ts';
+import { holdsRemote } from './remote.ts';
 import { openDialog, icon, count } from './mail-ui.ts';
 import {
   parseWhen, presets, instantOf, timed, snoozeOf, remindOf, laterOf, backOf, dueWakes, applyWakes,
@@ -134,7 +136,7 @@ export function snoozeMarks(th: Thread, now: number, tz: string): HTMLElement[] 
 export function mountSnooze(o: {
   ctx: AppContext; index: () => ThreadIndex; target: () => Thread | null; me: () => string;
   leave: (th: Thread) => void;
-}): { commands: Command[]; check(): void; archiveBack(th: Thread): boolean; opened(th: Thread): void } {
+}): { commands: Command[]; check(): void; archiveBack(th: Thread, also?: (doc: MailDoc) => void): boolean; opened(th: Thread): void } {
   const { ctx } = o;
   const { store } = ctx;
   const ids = (th: Thread) => new Set(th.items.map((it) => it.msg.id));
@@ -149,7 +151,9 @@ export function mountSnooze(o: {
       pick: (w) => {
         o.leave(th);
         store.commit((doc) => { setField(doc, ids(th), 'snooze', timed(w, Date.now())); setField(doc, ids(th), 'back', null); }, t('Snooze'));
-        ctx.toast(t('Snoozed until {when}. Undo with ⌘Z.', { when: whenText(w, tz) }));
+        ctx.toast(holdsRemote(th)
+          ? t('Snoozed until {when}, while this window stays open: this mail is on your server, not in the file. Undo with ⌘Z.', { when: whenText(w, tz) })
+          : t('Snoozed until {when}. Undo with ⌘Z.', { when: whenText(w, tz) }));
       },
       clear: cur ? { label: t('Unsnooze'), run: () => store.commit((doc) => setField(doc, ids(th), 'snooze', null), t('Unsnooze')) } : undefined,
     });
@@ -164,7 +168,9 @@ export function mountSnooze(o: {
       title: t('Remind me if no reply by…'), action: t('Remind me'), tz, current: cur,
       pick: (w) => {
         store.commit((doc) => setField(doc, ids(th), 'remind', timed(w, Date.now())), t('Remind me'));
-        ctx.toast(t('If no one replies by {when}, it comes back to the inbox.', { when: whenText(w, tz) }));
+        ctx.toast(holdsRemote(th)
+          ? t('If no one replies by {when}, it comes back to the inbox, if this window is still open: this mail is on your server, not in the file.', { when: whenText(w, tz) })
+          : t('If no one replies by {when}, it comes back to the inbox.', { when: whenText(w, tz) }));
       },
       clear: cur ? { label: t('Cancel reminder'), run: () => store.commit((doc) => setField(doc, ids(th), 'remind', null), t('Cancel reminder')) } : undefined,
     });
@@ -178,7 +184,7 @@ export function mountSnooze(o: {
       ctx.toast(t('Taken off Reply later.'));
     } else {
       store.commit((doc) => setField(doc, ids(th), 'later', { set: Date.now() }), t('Reply later'));
-      ctx.toast(t('Put on Reply later.'));
+      ctx.toast(holdsRemote(th) ? t('Put on Reply later, while this window stays open: this mail is on your server, not in the file.') : t('Put on Reply later.'));
     }
   }
 
@@ -203,10 +209,10 @@ export function mountSnooze(o: {
     check,
     /** Archive on a conversation that is in the inbox only because it came
      *  back (a reminder on mail in Sent): the marker goes, nothing moves. */
-    archiveBack(th) {
+    archiveBack(th, also) {
       if (!backOf(th) || th.items.some((it) => it.folder.role === 'inbox')) return false;
       o.leave(th);
-      store.commit((doc) => setField(doc, ids(th), 'back', null), t('Archive'));
+      store.commit((doc) => { setField(doc, ids(th), 'back', null); also?.(doc); }, t('Archive'));
       ctx.toast(t('Archived. Undo with ⌘Z.'));
       return true;
     },

@@ -882,3 +882,34 @@ jobs:
         # tops the inbox with its line; Shift+D, the × and e dismiss, the
         # dismissal is in the save, ⌘Z brings it back; never moves Sent mail.
         run: node scripts/test-mail-nudges-browser.mjs
+
+  mail-together:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Mail features that meet in the document
+        # A mute covers a conversation merged by hand; a handover leaves the
+        # owner's snooze and reminders behind and holds a server's mail under
+        # ids of its own; a recovery copy equal to the file is not offered
+        # because a server's mail is in view.
+        run: node scripts/test-mail-together.ts
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Mail features that meet on the screen
+        # Print and the Answer screen, a person's own subject everywhere, Files
+        # and g s, a menu's dialog and the cursor, snoozed mail and the unread
+        # counts, a returned reminder and its nudge; what is said and written
+        # when a server's mail is snoozed, muted or handed over (JMAP mock).
+        run: node scripts/test-mail-together-browser.mjs

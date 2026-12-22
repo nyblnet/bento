@@ -10,7 +10,8 @@
 //   - Exactly the messages of the chosen conversations, as stored objects
 //     copied field by field: the source (`raw`) is the same string, byte for
 //     byte, flags and labels as they are, and fields this version does not
-//     know ride along (formats are additive).
+//     know ride along (formats are additive). Except the owner's own plans for
+//     them: snooze, reminder and Reply later stay behind.
 //   - The folders those messages are filed in, with their ids, names and
 //     roles, and every role folder of the source even when empty, so the new
 //     file opens with the folders a mailbox has and parseDoc repairs nothing.
@@ -37,6 +38,7 @@ import {
 } from './model.ts';
 import { buildThreads } from './thread.ts';
 import { joinsOf } from './annotations.ts';
+import { isRemoteFolder, isRemoteMessage } from './remote.ts';
 import { parseMessage } from './mime.ts';
 import { parseIcs } from './ical.ts';
 
@@ -115,14 +117,32 @@ export function handover(source: MailDoc, conversationIds: Iterable<string>, opt
   if (!opts.docId || opts.docId === source.docId) throw new Error('bento/mail: a handover needs a new docId');
   const { ids, conversations } = messagesOf(source, conversationIds);
 
+  // Server mail is copied like any other: the person chose it, as with an .eml
+  // export. In the new file it is that file's own, so it gets ids of its own
+  // (the ones a sync gave are never written, remote.ts) and names no account.
+  const taken = new Set<string>();
+  for (const f of source.folders) { taken.add(f.id); for (const m of f.messages) taken.add(m.id); }
+  let serial = 0;
+  const freshId = (p: string): string => { let id = ''; do id = `${p}${++serial}`; while (taken.has(id)); taken.add(id); return id; };
+  const own = (m: StoredMessage): StoredMessage => {
+    const c = copy(m) as StoredMessage & Record<string, unknown>;
+    if (isRemoteMessage(m.id)) { c.id = freshId('h'); delete c.acct; }
+    // when the owner meant to come back to it is theirs, not the reader's (and
+    // a snoozed conversation would open as an empty inbox)
+    for (const k of ['snooze', 'remind', 'later', 'back']) delete c[k];
+    return c;
+  };
+
   const kept: StoredMessage[] = [];
   const folders: Folder[] = [];
   for (const f of source.folders) {
-    const messages = f.messages.filter((m) => ids.has(m.id)).map((m) => copy(m));
+    const messages = f.messages.filter((m) => ids.has(m.id)).map(own);
     if (!messages.length && !f.role) continue;
     kept.push(...messages);
     const { messages: _all, ...rest } = f;
-    folders.push({ ...copy(rest), messages } as Folder);
+    const folder = { ...copy(rest), messages } as Folder & Record<string, unknown>;
+    if (isRemoteFolder(f.id)) { folder.id = freshId('f-h'); delete folder.acct; }
+    folders.push(folder);
   }
 
   const used = new Set<string>();

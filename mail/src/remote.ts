@@ -41,6 +41,9 @@ export const remoteMessageId = (account: string, email: string): string => `r:${
 export const remoteFolderId = (account: string, mailbox: string): string => `rf:${account}:${mailbox}`;
 /** Was this message put in by a sync, this page? */
 export const isRemoteMessage = (id: string): boolean => msgIds.has(id);
+/** Is any of a conversation a server's mail? What the person marks on it lasts
+ *  as long as this page: no file keeps it. */
+export const holdsRemote = (th: { items: ReadonlyArray<{ msg: { id: string } }> }): boolean => th.items.some((it) => msgIds.has(it.msg.id));
 export const isRemoteFolder = (id: string): boolean => folderIds.has(id);
 
 /** Which of a message's mailboxes it is shown in: it is in one folder here. */

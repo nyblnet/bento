@@ -19571,3 +19571,12 @@ Where two of the entries above meet, this one says which holds.
   A conversation opened by auto-advance is marked read without an undo step of its own.
 - **When the bar is too narrow** the meeting title shrinks first. On phones and tablets reader buttons fold into More, and
   Save as moves to the File menu while the Save caret is hidden.
+- **What the person marks on a server's mail lasts as long as the window.** Snooze, reminders, Reply later and mute on
+  synced mail are not saved, as moves and flags are not; the message that confirms them says so, and Block says the
+  server does not know. A mute of synced mail stores the conversation's key and not its subject. An edit of a server's
+  draft is saved as a draft of the file's own.
+- **Save as new mailbox holds synced mail**, as `.eml` export does: the person chose those conversations. The copies get
+  ids of their own and name no account. This narrows "never written to the file" to files nobody asked it into.
+  Snoozes, reminders and Reply later marks stay with the owner.
+- **A mute covers a conversation merged by hand**, all of it. Unmerged, the half that holds the key stays muted.
+- **Rows for features that meet** are in `scripts/test-mail-together.ts` and `scripts/test-mail-together-browser.mjs`.

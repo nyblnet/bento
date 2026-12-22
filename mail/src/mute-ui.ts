@@ -18,6 +18,7 @@ import type { FolderRole } from './model.ts';
 import { icon, textButton, iconButton, openDialog, count, type MenuItem } from './mail-ui.ts';
 import { myAddress } from './mail-compose.ts';
 import { isApart, type Thread } from './thread.ts';
+import { holdsRemote } from './remote.ts';
 import {
   muteKeys, threadMuted, keysOf, threadKey, mute, unmute, blockedSet, block, unblock,
   reportSpam, notSpam, senderOf, normAddress,
@@ -99,10 +100,12 @@ export function mountMuteUi(d: MuteUiDeps): MuteUi {
     if (!live.length) { ctx.toast(t('Mail in Spam or Trash cannot be muted.')); return; }
     const key = threadKey({ items: live });
     const ids = new Set(live.map((it) => it.msg.id));
+    // a server's mail never reaches the file, its subject included (remote.ts)
+    const onServer = holdsRemote(th);
     if (d.listRole() === 'inbox') d.stepPast(th);
-    store.commit((doc) => { mute(doc, key, ids, live[0].msg.sum.subject, Date.now()); }, t('Mute'));
-    ctx.toast(key
-      ? t('Muted. New replies stay out of the inbox. Undo with ⌘Z.')
+    store.commit((doc) => { mute(doc, key, ids, onServer ? '' : live[0].msg.sum.subject, Date.now()); }, t('Mute'));
+    ctx.toast(onServer ? t('Muted in this window. This mail is on your server, which does not know: new replies will still reach the inbox. Undo with ⌘Z.')
+      : key ? t('Muted. New replies stay out of the inbox. Undo with ⌘Z.')
       : t('Archived. This conversation has no Message-ID, so later replies cannot be recognised.'));
   }
 
@@ -137,7 +140,10 @@ export function mountMuteUi(d: MuteUiDeps): MuteUi {
     if (th && th.items.some((it) => normAddress(it.msg.sum.from) === a) && d.listRole() !== 'spam') d.stepPast(th);
     let moved = 0;
     store.commit((doc) => { moved = block(doc, a, Date.now()); }, t('Block {address}', { address: a }));
-    ctx.toast(moved === 0 ? t('Blocked {address}. Their mail will go to Spam. Undo with ⌘Z.', { address: a })
+    // a sync brings mail in where the server has it (remote.ts)
+    ctx.toast(store.doc.accounts.some((x) => x.kind !== 'local')
+      ? t('Blocked {address} in this file. Your server does not know: new mail from there will still arrive. Undo with ⌘Z.', { address: a })
+      : moved === 0 ? t('Blocked {address}. Their mail will go to Spam. Undo with ⌘Z.', { address: a })
       : moved === 1 ? t('Blocked {address}. 1 message moved to Spam. Undo with ⌘Z.', { address: a })
         : t('Blocked {address}. {n} messages moved to Spam. Undo with ⌘Z.', { address: a, n: count(moved) }));
   }
@@ -172,7 +178,8 @@ export function mountMuteUi(d: MuteUiDeps): MuteUi {
     paint();
     openDialog({
       title: t('Blocked senders'), cls: 'mv-blockeddlg', cancel: t('Close'), actions: [],
-      body: [el('p', 'mv-dialog-text', t('Mail from these addresses goes to Spam, on import too. Display names are never matched.')), list],
+      body: [el('p', 'mv-dialog-text', t('Mail from these addresses goes to Spam, on import too. Display names are never matched.')),
+        ...(store.doc.accounts.some((x) => x.kind !== 'local') ? [el('p', 'mv-dialog-text', t('Mail that comes from your server is not filtered here: block the address there too.'))] : []), list],
     });
   }
 

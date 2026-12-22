@@ -212,3 +212,11 @@ runs:
       # command that cannot run is not offered. Also the picker's filter.
       shell: bento-step {0}
       run: node scripts/test-mail-keyseq.ts
+
+    - name: Mail features that meet in the document
+      # A mute covers a conversation merged by hand; a handover leaves the
+      # owner's snooze and reminders behind and holds a server's mail under
+      # ids of its own; a recovery copy equal to the file is not offered
+      # because a server's mail is in view.
+      shell: bento-step {0}
+      run: node scripts/test-mail-together.ts

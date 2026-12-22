@@ -48,8 +48,10 @@ export interface HandoverHost {
   searching(): boolean;
   /** the conversation open in the reader, if any */
   opened(): Thread | null;
-  /** the mail view is the one on screen */
+  /** the conversation is what is on screen: the mail view, with nothing over it */
   visible(): boolean;
+  /** the subject to show: the person's own name for it, else the mail's */
+  subject(th: Thread): string;
 }
 
 export interface Handover {
@@ -194,7 +196,7 @@ export function mountHandover(ctx: AppContext, host: HandoverHost): Handover {
     const tz = ctx.viewerTz();
     const root = el('div', 'mh-print');
     root.setAttribute('aria-hidden', 'true');
-    root.append(el('h1', 'mh-print-subject', th.items[0].msg.sum.subject || t('(no subject)')));
+    root.append(el('h1', 'mh-print-subject', host.subject(th)));
     root.append(el('p', 'mh-print-meta', th.items.length === 1 ? t('1 message') : t('{n} messages', { n: count(th.items.length) })));
     for (const it of th.items) root.append(printMessage(it, tz));
     document.body.append(root);
@@ -238,7 +240,7 @@ export function mountHandover(ctx: AppContext, host: HandoverHost): Handover {
     { id: 'file.handover', group: 'file', label: () => t('Save as new mailbox…'), run: () => openListed() },
     {
       id: 'mail.print', group: 'triage', label: () => t('Print conversation'), shown: '⌘P', view: 'mail',
-      enabled: () => !!host.opened(), run: () => { const th = host.opened(); if (th) print(th); },
+      enabled: () => host.visible() && !!host.opened(), run: () => { const th = host.opened(); if (th) print(th); },
     },
   );
 

@@ -27,6 +27,7 @@
 import type { Block, Folder, FolderRole, MailDoc, Mute, StoredMessage } from './model.ts';
 import { buildThreads, isApart, type Thread } from './thread.ts';
 import { onMove, setField } from './snooze.ts';
+import { joinsOf } from './annotations.ts';
 
 /** An address as a block compares it. */
 export const normAddress = (a: string): string => a.trim().toLowerCase();
@@ -65,12 +66,13 @@ export function keysOf(th: Pick<Thread, 'items'>, keys: Set<string>): string[] {
  * Every Message-ID that puts a new message in a muted conversation: the keys,
  * and every id carried or referenced by a message already in a conversation
  * that matches one. A reply that names only its parent (no References) still
- * joins.
+ * joins. `joins` are the merges made by hand (annotations.ts): a muted
+ * conversation is muted whole.
  */
-export function mutedIds(folders: Folder[], keys: Set<string>): Set<string> {
+export function mutedIds(folders: Folder[], keys: Set<string>, joins: ReadonlyArray<readonly [string, string]> = []): Set<string> {
   const out = new Set(keys);
   if (!keys.size) return out;
-  for (const th of buildThreads(folders).threads) {
+  for (const th of buildThreads(folders, joins).threads) {
     if (!threadMuted(th, keys)) continue;
     for (const it of th.items) if (!isApart(it.folder)) for (const id of idsOf(it.msg)) out.add(id);
   }
@@ -95,7 +97,7 @@ export interface Routed {
  */
 export function route(doc: MailDoc, added: StoredMessage[]): Routed {
   const blocked = blockedSet(doc);
-  const ids = mutedIds(doc.folders, muteKeys(doc));
+  const ids = mutedIds(doc.folders, muteKeys(doc), joinsOf(doc));
   const res: Routed = { to: new Map(), muted: 0, blocked: 0 };
   const order = added.slice().sort((a, b) => (a.sum.date || a.added) - (b.sum.date || b.added));
   for (const m of order) {

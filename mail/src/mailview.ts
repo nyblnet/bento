@@ -742,6 +742,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     const hadFocus = rowsBox.contains(document.activeElement);
     const side = !query && sel.kind === 'list' ? sideLists().find((l) => l.id === sel.id) : undefined;
     if (side) {
+      answerOpen.hidden = true;
       listTitle.textContent = side.name();
       listCount.textContent = side.countText();
       const top = keep ? rowsBox.scrollTop : 0;
@@ -908,8 +909,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     return live;
   }
 
-  function dismissNudge(th: Thread) {
-    const n = nudgeOf.get(th.id);
+  function dismissNudge(th: Thread, n = nudgeOf.get(th.id)) {
     if (!n) return;
     // the cursor moves on from a row in the list; an open conversation stays open
     if (openedThread() !== th) stepPast(th);
@@ -1197,14 +1197,17 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
 
   function archive() {
     const th = target();
-    if (!th || snoozing.archiveBack(th)) return;
+    if (!th) return;
     // A follow-up with nothing in the inbox (mail I sent): done with it is dismissing it, never moving Sent mail.
-    const n = nudgeOf.get(th.id);
-    if (n && !th.items.some((it) => it.folder.role === 'inbox')) { dismissNudge(th); return; }
+    // Asked of the whole mailbox: a search does not mark its rows as nudged.
+    const n = currentNudges().find((x) => x.thread === th);
+    const done = n ? (doc: MailDoc) => addDismissal(doc, n.key) : undefined;
+    if (snoozing.archiveBack(th, done)) return;
+    if (n && !th.items.some((it) => it.folder.role === 'inbox')) { dismissNudge(th, n); return; }
     // Archiving a conversation I am waiting on is being done with it: the nudge goes too, in the same undo step,
     // or the row would stay at the top of the inbox looking unarchived.
     moveTo(th, movable(th), 'archive', '', t('Archive'), t('Archived 1 conversation. Undo with ⌘Z.'),
-      n?.kind === 'sent' ? (doc) => addDismissal(doc, n.key) : undefined);
+      n?.kind === 'sent' ? done : undefined);
   }
 
   function remove() {
@@ -1592,20 +1595,20 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     folderIcon: (f) => (f.role ? ROLE_ICON[f.role] : 'folder'),
     showFolder: (id) => { closeThread(); select({ kind: 'folder', id }); },
     showLabel: (id) => { closeThread(); select({ kind: 'label', id }); },
-    showSearch: (text) => { closeThread(); search.value = text; runSearch(); },
+    showSearch: (text) => { closeThread(); if (files.active()) select(sel); search.value = text; runSearch(); },
     step: (by) => { moveCursor(by); const th = cursorThread(); if (th) openThread(th); },
   }));
 
   // Save as new mailbox and Print (handover-ui.ts)
   const handoverUi = mountHandover(ctx, {
     listed: () => rows, listName: () => (query ? queryText : listTitle.textContent ?? ''), searching: () => !!query,
-    opened: () => openedThread(), visible: () => !root.hidden,
+    opened: () => openedThread(), visible: () => !root.hidden && !answering.isOpen(), subject: (th) => notes.subject(th),
   });
   function handoverItems(): MenuItem[] {
     const th = target();
     return th ? [
       { label: t('Save as new mailbox…'), icon: 'download', tip: t('This conversation as a mailbox file of its own'),
-        run: () => handoverUi.open([th], th.items[0].msg.sum.subject || t('(no subject)')) },
+        run: () => handoverUi.open([th], notes.subject(th)) },
       { label: t('Print…'), icon: 'print', tip: t('Print conversation (⌘P)'), run: () => handoverUi.print(th) },
     ] : [];
   }
@@ -1628,7 +1631,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   wireMailMenus({
     ctx, view, rowsBox, readPane, side,
     threadOf: (key) => index.of.get(key),
-    cursorThread, openedThread,
+    cursorThread, openedThread, subject: (th) => notes.subject(th),
     focusedMessage: () => (openedThread() ? reader.focused() : null),
     on: onRow,
     setSeen(th, seen) {

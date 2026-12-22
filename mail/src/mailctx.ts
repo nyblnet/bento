@@ -31,6 +31,8 @@ export interface MailMenuHost {
   side: HTMLElement;
   threadOf(key: string): Thread | undefined;
   cursorThread(): Thread | null;
+  /** the subject the row shows */
+  subject(th: Thread): string;
   openedThread(): Thread | null;
   /** the message the reader has focused, in the open conversation */
   focusedMessage(): ThreadMessage | null;
@@ -91,7 +93,7 @@ export function wireMailMenus(host: MailMenuHost): void {
     ];
     const unmark = mark(row);
     return !!openCtxMenu(x, y, items, {
-      title: th.items[0].msg.sum.subject || t('(no subject)'),
+      title: host.subject(th),
       returnFocus: host.rowsBox,
       onClose: unmark,
     });

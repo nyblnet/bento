@@ -27,6 +27,7 @@
 // Pure: no DOM, so the rig runs it under node.
 
 import { parseDoc, forFile, type MailDoc } from './model.ts';
+import { withoutRemote } from './remote.ts';
 import { keepLiveIdentity } from '../../kernel/src/docfields.ts';
 
 /** The largest copy the gate will parse, in UTF-16 code units of JSON. Above
@@ -53,10 +54,10 @@ export type RecoveryRefusal = 'size' | 'read' | 'other' | 'same';
 export type GatedRecovery = { ok: true; doc: MailDoc } | { ok: false; why: RecoveryRefusal };
 
 /** The open document as a copy of it would read: what outgoing() writes
- *  (forFile), read back through parseDoc, so both sides are compared after
+ *  (forFile, with no server mail), read back through parseDoc, so both sides are compared after
  *  the same repairs. */
 function asCopy(doc: MailDoc): string {
-  const back = parseDoc(JSON.stringify(forFile(doc)));
+  const back = parseDoc(JSON.stringify(forFile(withoutRemote(doc))));
   return back.ok ? JSON.stringify(back.doc) : '';
 }
 
