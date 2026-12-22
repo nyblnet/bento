@@ -102,6 +102,7 @@ import {
   type AppearanceField, type CellRange,
 } from './cellfmt.ts'
 import { rangeKeys, stylePatch } from './cellprops.ts'
+import { openRemoveDuplicates, trimSelection } from './dedupeui.ts'
 import { mountComments, flatComments } from './comments.ts'
 import { mountRecovery, recoveryOffNotice } from './recovery.ts'
 import { mountDropOpen } from './dropopen.ts'
@@ -450,6 +451,10 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     barBtn('import-xlsx', ICON.imp, t('Import Excel…'), t('Add sheets from an .xlsx workbook')) +
     barBtn('export-xlsx', ICON.exp, t('Export Excel'), t('Download this workbook as .xlsx')) +
     `<div class="dx-menu-sep"></div>` +
+    // Data tools on the sheet in front of the reader (dedupeui.ts).
+    barBtn('dedupe', ICON.data, t('Remove duplicates…'), t('Delete rows that repeat values in the columns you choose')) +
+    barBtn('trim', ICON.data, t('Trim whitespace'), t('Remove leading, trailing and repeated spaces from the selected cells')) +
+    `<div class="dx-menu-sep"></div>` +
     // PAPER IS AN EXPORT, and it belongs with the other three — print.ts says
     // why that needed a page builder rather than a stylesheet.
     barBtn('print', ICON.print, t('Print…'), t('Print the view, or save it as a PDF (⌘P)')) +
@@ -643,7 +648,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // Cached per document change, because the LABEL needs it: a spreadsheet cell
   // holding a formula stores no value, so without the computed map a block of
   // formulas reads as blank and `currentRegion` would stop at its edge.
-  let cvValues: { id: string; values: ReadonlyMap<string, unknown> } | null = null
+  let cvValues: { id: string; values: ReadonlyMap<string, unknown>; spills?: ReadonlyMap<string, unknown> } | null = null
   const canvasView = (cv: CanvasSheet): CanvasView => {
     if (cvValues?.id !== cv.id) {
       // GUARDED ON THIS SHEET HAVING A FORMULA AT ALL, exactly as
@@ -652,19 +657,17 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       // columns for its cell formulas. A workbook with a 100k-row dataset in it
       // would pay that scan to re-letter a label.
       const live = Object.keys(cv.cells).some((k) => isFormula(cv.cells[k]?.f))
-      cvValues = !live ? { id: cv.id, values: new Map() } : {
-        id: cv.id,
-        values: recalcWorkbook(
+      const r = !live ? undefined : recalcWorkbook(
           // The dataset on screen supplies its computed columns, so
           // `=Sales!C2` into a calculated column promotes as its number. The
           // other sheets' are a cache this build does not have — the same gap
           // `Grid.cvRefresh` documents, and the same one call site.
           workbookSources(store.doc, (tb) => (tb.id === grid.showingId() ? grid.computed : undefined)),
           store.doc.modified,
-        ).get(cv.id)?.values ?? new Map(),
-      }
+        ).get(cv.id)
+      cvValues = { id: cv.id, values: r?.values ?? new Map(), spills: r?.spills }
     }
-    return { cells: cv.cells, computed: cvValues.values }
+    return { cells: cv.cells, computed: cvValues.values, spills: cvValues.spills }
   }
 
   /**
@@ -1494,6 +1497,14 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       open: (id) => grid.setSheet(id),
     })
   })
+
+  // Data ▸ Remove duplicates… / Trim whitespace — every decision in dedupe.ts.
+  const dedupeHost = {
+    store, grid, canvasView,
+    say: (m: string[]) => showFindings(findingsEl, m.map((message) => ({ message }))),
+  }
+  app.querySelector('[data-act="dedupe"]')!.addEventListener('click', () => openRemoveDuplicates(dedupeHost))
+  app.querySelector('[data-act="trim"]')!.addEventListener('click', () => trimSelection(dedupeHost))
 
   app.querySelector('[data-act="import-xlsx"]')!.addEventListener('click', () => {
     void pickXlsx(store, findingsEl, grid)

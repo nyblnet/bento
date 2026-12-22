@@ -1941,6 +1941,18 @@ export class Grid {
   /** What a SPREADSHEET cell shows (a formula's result) — Flash Fill's sources. */
   shownValue(row: number, col: number): unknown { return this.cvValueAt(row, col) }
 
+  /** What a dataset cell SHOWS at a CANONICAL row — `valueAt` without the view's
+   *  sort or filter. Data ▸ Remove duplicates compares stored order (dedupe.ts). */
+  dataValue(row: number, colId: string, rid: number): unknown {
+    const s = this.sheet
+    const fv = this.cellFormulaValue(row, colId)
+    if (fv !== undefined) return fv
+    const over = s.cells?.[`${colId}:${rid}`]
+    if (over && 'v' in over) return over.v
+    const comp = this.computed.get(colId)
+    return comp ? comp[row] : readCell(s.data[colId], row)
+  }
+
   /** Value at a VISIBLE position — what the clipboard and the status bar read. */
   private valueAt(row: number, ci: number): unknown {
     if (this.canvas) return this.cvValueAt(row, ci)

@@ -452,6 +452,21 @@ The version that came out of watching somebody use 0.2.0.
   column landed on a comment marker rows away instead of leaving the grid;
   the comments pill still lists every thread for the keyboard.
 
+- **Data ▸ Remove duplicates… and Data ▸ Trim whitespace.** Excel's dialog:
+  click anywhere in a block on a spreadsheet (or drag a range), and it offers
+  the block with "My data has headers" guessed and a checkbox per column,
+  labelled with the header text. Values compare as Excel compares them — text
+  ignoring case and never trimmed, numbers by their underlying value (1 and 1.0
+  match; the text "1" does not), a date as its serial, blanks as blanks — the
+  first row of each set is kept, the rest close up within the range, and the
+  banner says "3 duplicate values found and removed; 5 unique values remain."
+  On a dataset it lists the columns and deletes the repeated rows with their
+  hand corrections. One ⌘Z puts every row back. Trim whitespace removes
+  leading, trailing and repeated spaces from the selected text cells (Sheets'
+  Data cleanup). A column-header click or ⌘A is clipped to the used range,
+  so the blank rows below the data are not counted as duplicates, and a range
+  holding part of a spilled array is refused (Excel refuses changing part of
+  an array) rather than moving a spill's values away from their rows.
 - **Pivot tables have a field editor, and open like any sheet.** Click a
   pivot's tab and it shows where the grid was, with its fields in the
   properties panel: drag a column (or pick it) into Rows, Columns, Values or

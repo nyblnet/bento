@@ -159,6 +159,8 @@ export interface CanvasView {
   cells: Record<string, CanvasCell>
   /** keyed by `cellformula.cellKey(row, col)`; absent = compute one sheet's own */
   computed?: ReadonlyMap<string, unknown>
+  /** `CellRecalc.spills` — every position a dynamic array covers, anchor included */
+  spills?: ReadonlyMap<string, unknown>
 }
 
 /**

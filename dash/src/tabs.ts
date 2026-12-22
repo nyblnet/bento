@@ -572,6 +572,7 @@ export type ActionId =
   | 'sql'
   | 'goalseek'
   | 'flashfill'
+  | 'dedupe' | 'trim'
   | 'save' | 'about' | 'help'
 
 /**
@@ -660,6 +661,15 @@ export const ACTIONS: Readonly<Record<ActionId, ActionRule>> = {
   flashfill: {
     on: ['table', 'canvas'],
     why: () => t('Flash Fill fills a column of a dataset or a spreadsheet, and this sheet is neither.'),
+  },
+  // Data ▸ Remove duplicates / Trim whitespace: both kinds hold cells to clean.
+  dedupe: {
+    on: ['table', 'canvas'],
+    why: () => t('Remove duplicates works on a dataset or a spreadsheet, and this sheet is neither.'),
+  },
+  trim: {
+    on: ['table', 'canvas'],
+    why: () => t('Trim whitespace works on a dataset or a spreadsheet, and this sheet is neither.'),
   },
   // Workbook-scoped, every one of them: they are about the FILE, and the sheet
   // in front of the reader cannot make them wrong. Excel disables none of these
