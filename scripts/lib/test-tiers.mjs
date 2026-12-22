@@ -83,6 +83,8 @@ export const ENTRIES = [
   { rig: 'test-dash-views-browser.mjs', tier: 'full', why: 'a browser rig beyond dash\'s one headless load: table views driven by mouse and keyboard (about 8 s here). The view rules themselves are in test-dash-views.ts (fast)' },
   { rig: 'test-dash-fnhint.ts', tier: 'fast', why: 'pure text rows for in-cell formula help (autocomplete, argument index, F4), no DOM (under 0.2 s)' },
   { rig: 'test-dash-fnassist-browser.mjs', tier: 'full', why: 'drives a browser (about 4 s): the function list, tooltip and F4 in the cell and the formula bar; every text rule it exercises is a fast row in test-dash-fnhint.ts' },
+  { rig: 'test-dash-sqlpanel.ts', tier: 'fast', why: 'node only, under 1 s: the SQL panel\'s completion and error position, the live derived table, its one-patch create and its write refusal' },
+  { rig: 'test-dash-sqlpanel-browser.mjs', tier: 'full', why: 'drives a browser (about 8 s, two page loads): the SQL panel by real keystrokes; its rules are fast rows in test-dash-sqlpanel.ts' },
   { rig: 'test-type-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for type (3 s)' },
   { rig: 'test-talk-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for talk: boots from file://, posts, reopens its saved copy (2 s)' },
   { rig: 'test-form-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for form: boots the built shell, fills a form copy and imports the sealed response (4 s)' },

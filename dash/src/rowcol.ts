@@ -543,8 +543,15 @@ export function applySheetProps(
   const drop: string[] = []
   const dropping = new Set(p.drop ?? [])
 
+  // A DERIVED sheet's `steps` are its query, not a transform history over its
+  // own data: bounded by the query's size, and Update table has to re-point
+  // them through an op the collaboration engine syncs (derived.ts
+  // `updateTablePatches`; `applySteps` is not one). Refused on every other
+  // sheet, as before.
+  const derived = typeof s.from === 'string' && s.from !== ''
+    && (typeof p.props.from !== 'string' || p.props.from !== '') && !dropping.has('from')
   const displace = (k: string): void => {
-    if (STRUCTURAL.has(k)) {
+    if (STRUCTURAL.has(k) && !(k === 'steps' && derived && Array.isArray(p.props.steps))) {
       throw new Error(`setSheetProps may not write "${k}" — structure moves through typed patches`)
     }
     // absent, so the inverse must DELETE rather than restore `undefined`:

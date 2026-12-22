@@ -20,6 +20,7 @@
 // the type as a control, not a label.
 
 import { formatValue, formatTemporalValue, shownCode, codeColor, alignFor, TYPE_LABEL, AGG_SHORT } from './format.ts'
+import { liveSheet, isDerived } from './derived.ts'
 import { isTemporal } from './datetime.ts'
 import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnType, Sheet, TableSheet } from './model.ts'
 import { appearanceCss } from './cellfmt.ts'
@@ -706,7 +707,8 @@ export class Grid {
       // A structural edit invalidates the order VECTOR: it holds row indices,
       // and insert/delete renumber the rows underneath them. Leaving it alone
       // left the grid drawing blanks and rows in an order matching nothing.
-      if (this.store.lastTouched.structural || this.store.lastTouched.all) this.applyView()
+      // …and a derived sheet's rows change whenever its SOURCE does.
+      if (this.store.lastTouched.structural || this.store.lastTouched.all || isDerived(this.store.doc.sheets.find((x) => x.id === this.sheetId))) this.applyView()
       this.sel.resize(this.selRows(), cols(this.sheet).length)
       this.mistyped.clear()   // counts are a fact about the document; re-derive after any change
       this.paint()
@@ -847,7 +849,9 @@ export class Grid {
   get sheet(): TableSheet {
     const s = this.store.doc.sheets.find((x) => x.id === this.sheetId)
     if (!s || s.kind !== 'table') throw new Error('grid needs a table sheet')
-    return s
+    // A DERIVED sheet (a query result) is drawn as its pipeline computes it
+    // NOW, not as its stored last-known values — derived.ts. Identity otherwise.
+    return liveSheet(this.store, s)
   }
 
   /** The sheet on screen WHATEVER its kind. Throws only if it has gone. */

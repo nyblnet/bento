@@ -505,6 +505,16 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-sql.ts
 
+    - name: dash SQL query panel rig
+      # The panel's logic without a browser: sheet and column completion by
+      # context, a compile error's offset as line and column, Create table as
+      # ONE setSheet patch of a DERIVED sheet (from + steps + query text) that
+      # one undo removes, the result recomputed from its source on every edit
+      # without writing into the document, last known values for a missing
+      # source, a cycle or an unknown op, and writes into the result refused.
+      shell: bento-step {0}
+      run: node scripts/test-dash-sqlpanel.ts
+
     - name: dash spreadsheet rig
       # Rendering and editing the SPREADSHEET kind — unbounded, sparse, typed
       # per cell. The check that matters is that a formula BELOW the data

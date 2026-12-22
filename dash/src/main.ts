@@ -38,6 +38,8 @@ import './palette.css'
 import { freezeThroughPatch } from './panels.ts'
 import { freezeAt, readFrozen } from './rowcol.ts'
 import { runSql, sqlRows } from './sql.ts'
+import { openSqlPanel } from './sqlpanel.ts'
+import { refuseDerivedWrites, liveDoc, liveSheet } from './derived.ts'
 import { mountPanels, KIT, type Panels } from './panels.ts'
 import { installStory, closeStoryEditor } from './story.ts'
 import { Dashboard } from './dashboard.ts'
@@ -369,6 +371,11 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // A template mints a fresh docId on open; a read-only copy locks the store
   // (and with it the title field, which reads store.readOnly below).
   adoptOpenedDoc(doc, store)
+  // A query result is recomputed from its source on every paint (derived.ts),
+  // so typing into it would be an edit the next recompute discards. Refused
+  // HERE, before the sync session's hook, so a refused write is never sent.
+  store.beforePatch(refuseDerivedWrites(store, () =>
+    toast(t('This sheet is a query result and recomputes from its source. Edit the source, or change the query with Data ▸ SQL query…'))))
 
   const app = document.getElementById('app')!
   app.innerHTML =
@@ -438,6 +445,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // PAPER IS AN EXPORT, and it belongs with the other three — print.ts says
     // why that needed a page builder rather than a stylesheet.
     barBtn('print', ICON.print, t('Print…'), t('Print the view, or save it as a PDF (⌘P)')) +
+    `<div class="dx-menu-sep"></div>` +
+    barBtn('sql', ICON.data, t('SQL query…'), t('Ask the workbook a question in SQL; the answer can become a live table')) +
     `</div></div>` +
     // Share mounts here (shareui.ts) — between the tools and Save, as in slides.
     `<span class="dx-share-slot"></span>` +
@@ -971,7 +980,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
 
   const chartSheet = (): TableSheet | null => {
     const s = store.doc.sheets.find((x) => x.id === chartSheetId)
-    return s && s.kind === 'table' ? s : null
+    return s && s.kind === 'table' ? liveSheet(store, s) : null
   }
 
   /**
@@ -1332,7 +1341,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   }
   const pivotSource = (spec: PivotSpec): TableSheet | null => {
     const s = store.doc.sheets.find((x) => x.id === spec.from)
-    return s && s.kind === 'table' ? s : null
+    return s && s.kind === 'table' ? liveSheet(store, s) : null
   }
   // `grid.computed` IS KEYED BY COLUMN ID AND BELONGS TO THE SHOWN SHEET — and
   // under a pivot the grid is hidden on whatever sheet it was last on, which is
@@ -1460,6 +1469,14 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   store.on('doc', () => { cvValues = null; syncBridge() })
   syncBridge()
 
+
+  app.querySelector('[data-act="sql"]')!.addEventListener('click', () => {
+    openSqlPanel({
+      store,
+      current: () => { const s = shownSheet(); return s && s.kind === 'table' ? s : null },
+      open: (id) => grid.setSheet(id),
+    })
+  })
 
   app.querySelector('[data-act="import-xlsx"]')!.addEventListener('click', () => {
     void pickXlsx(store, findingsEl, grid)
@@ -2019,7 +2036,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   syncHistoryButtons()
   app.querySelector('[data-act="export"]')!.addEventListener('click', () => {
     const sheet = dataset('export')
-    if (sheet) exportCsv(store, sheet)
+    // a query result exports what the grid shows, not its creation-time values
+    if (sheet) exportCsv(store, liveSheet(store, sheet))
   })
   // PRINT. `shown` hands over the grid's computed columns for the sheet on
   // screen and nothing else — a formula column is derived, and recalculating it
@@ -2027,7 +2045,12 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // disagree. The dialog reads `store.order` itself, which is the view vector
   // the footer, the chart, Find and the status bar all read.
   const printHost = {
-    store,
+    // Print reads `store.doc` and `store.order`. A query result prints what the
+    // grid shows — its live rows, which are also the rows `order` indexes —
+    // not the values stored when it was made (derived.ts `liveDoc`).
+    store: new Proxy(store, {
+      get: (tgt, k) => k === 'doc' ? liveDoc(tgt.doc, tgt.revision) : Reflect.get(tgt, k, tgt),
+    }),
     shown: () => {
       const s = shownSheet()
       if (!s) return null
@@ -2660,7 +2683,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
      * is wrong the moment anybody edits a cell.
      */
     sql: (text: string, opts?: { rows?: number }) => {
-      const r = runSql(text, { doc: store.doc })
+      const r = runSql(text, { doc: liveDoc(store.doc, store.revision) })
       showFindings(findingsEl, r.issues.filter((i) => i.severity === 'fatal') as never)
       return {
         ok: r.ok,
@@ -3251,7 +3274,7 @@ async function saveXlsx(
     }])
     return
   }
-  const r = await exportXlsx(store.doc, {
+  const r = await exportXlsx(liveDoc(store.doc, store.revision), {
     at: new Date(),
     computed: shown ? { [shown.id]: shown.computed } : {},
   })

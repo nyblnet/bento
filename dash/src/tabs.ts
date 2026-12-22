@@ -569,6 +569,7 @@ export type ActionId =
   | 'undo' | 'redo'
   | 'import' | 'export' | 'import-xlsx' | 'export-xlsx'
   | 'print'
+  | 'sql'
   | 'save' | 'about' | 'help'
 
 /**
@@ -658,6 +659,8 @@ export const ACTIONS: Readonly<Record<ActionId, ActionRule>> = {
   // worksheet either. A greyed Print button is the one control whose absence a
   // reader reads as "this app cannot print".
   print: { on: 'workbook' },
+  // A query reads any sheet by name, whichever one is on screen.
+  sql: { on: 'workbook' },
   save: { on: 'workbook' },
   about: { on: 'workbook' },
   help: { on: 'workbook' },
