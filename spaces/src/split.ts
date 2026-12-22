@@ -278,7 +278,9 @@ export class SplitView {
     // own) returns to it.
     if (!was && this.peek) {
       try {
-        history.replaceState(history.state, '', `#p/${this.state.pages[0]}`)
+        // null, not history.state: closing a peek without Back leaves its mark on
+        // this entry, and an entry under a peek that carries one never closes it
+        history.replaceState(null, '', `#p/${this.state.pages[0]}`)
         history.pushState({ [PEEK_ENTRY]: true }, '', `#p/${this.state.pages[1]}`)
         this.peekEntry = true
       } catch { /* opaque origin edge: Back in the header still closes it */ }
@@ -369,7 +371,9 @@ export class SplitView {
     // undone step was on; with that page open in the other pane, that pane is
     // where to look — and the editor has just painted it over the focused one,
     // which goes back to its own page.
-    if (s.restoring && pid !== st.pages[st.focus] && pid === st.pages[other]) {
+    // (Not when the undone step MADE the focused page: it has nothing to go
+    // back to, so the focused pane follows the undo as one page would.)
+    if (s.restoring && pid !== st.pages[st.focus] && pid === st.pages[other] && s.index.page.has(st.pages[st.focus])) {
       // the pane it belongs to is under a peek: leave the peek for it — the
       // focused (peek) pane was painted with that page, the first pane was not
       if (this.peek) {
@@ -567,27 +571,31 @@ export class SplitView {
     rz.setAttribute('aria-label', t('Resize the two pages'))
     rz.title = t('Drag to resize · double-click to reset')
     const rtl = () => !!this.wrap && getComputedStyle(this.wrap).direction === 'rtl'
-    rz.addEventListener('mousedown', (down) => {
+    // pointer events: a finger or a pen on a tablet drags it too (styles.css
+    // gives the grip `touch-action: none`, or the browser would pan instead)
+    rz.addEventListener('pointerdown', (down) => {
       if (down.button !== 0 || !this.state || !this.wrap) return
       down.preventDefault()
       const box = this.wrap.getBoundingClientRect()
       document.body.classList.add('bkp-resizing')
       this.wrap.classList.add('sp-panes-dragging')
-      const move = (e: MouseEvent) => {
-        if (!this.state) return
+      const move = (e: PointerEvent) => {
+        if (!this.state || e.pointerId !== down.pointerId) return
         const x = rtl() ? box.right - e.clientX : e.clientX - box.left
         this.state = { ...this.state, ratio: ratioAt(x, box.width) }
         this.layout()
       }
       const up = () => {
-        document.removeEventListener('mousemove', move)
-        document.removeEventListener('mouseup', up)
+        document.removeEventListener('pointermove', move)
+        document.removeEventListener('pointerup', up)
+        document.removeEventListener('pointercancel', up)
         document.body.classList.remove('bkp-resizing')
         this.wrap?.classList.remove('sp-panes-dragging')
         this.save()
       }
-      document.addEventListener('mousemove', move)
-      document.addEventListener('mouseup', up)
+      document.addEventListener('pointermove', move)
+      document.addEventListener('pointerup', up)
+      document.addEventListener('pointercancel', up)
     })
     rz.addEventListener('dblclick', () => {
       if (!this.state) return

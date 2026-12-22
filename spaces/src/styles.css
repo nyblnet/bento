@@ -510,7 +510,7 @@ option { background: var(--field); color: var(--ink); }
 .sp-pane-back { display: none; gap: 2px; font-weight: 600; }
 /* the divider: a hairline with a 6px grip, blue while it is in your hand */
 .sp-panes-rz {
-  flex: 0 0 6px; cursor: col-resize; position: relative; z-index: 2;
+  flex: 0 0 6px; cursor: col-resize; touch-action: none; position: relative; z-index: 2;
   background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat;
 }
 .sp-panes-rz:hover, .sp-panes-dragging > .sp-panes-rz { background: var(--bkp-resizer-hover, var(--line)); }

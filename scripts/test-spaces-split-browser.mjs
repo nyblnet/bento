@@ -26,8 +26,12 @@
 //      pane's references resolve inside it; reading view reaches both panes;
 //   9. a middle click on a page-list row opens that page to the side, and a
 //      page deleted under the other pane closes that pane;
+//      undoing a new page leaves no pane on a page that is gone; one board in
+//      both panes is still one board to a drop; ⌘K's Ctrl+Enter opens a result
+//      to the side; a pane header follows a title as it is typed;
 //  10. at phone width the page menu's "Open to the side" is a full-screen peek
 //      with a Back control, which returns to one page;
+//      the system Back closes it too, and the page under it is inert;
 //  11. a SEALED space stores nothing (the build:sealtest shell): an unsealed
 //      control stores the layout, the sealed boot of the same document deletes
 //      it, and splitting there still works and still stores nothing.
@@ -281,6 +285,78 @@ try {
   v = await view(p)
   ok(v.split && v.panes[1].title === rowTitle && v.focus === 1, `"${rowTitle}" opened to the side`)
 
+  console.log('\n9a. undoing the new page made in one pane, with its origin in the other')
+  await p.keyboard.press('Control+Backslash')
+  await p.waitForTimeout(150)
+  await p.keyboard.press('Control+Backslash')
+  await p.waitForSelector('.sp-pane[data-pane="1"]')
+  await p.keyboard.press('Control+Alt+n')
+  await p.waitForTimeout(250)
+  v = await view(p)
+  ok(v.panes[0].title === rowTitle && v.panes[1].title !== rowTitle && v.focus === 1, `a new page in the second pane, "${rowTitle}" in the first`)
+  await p.keyboard.press('Control+z')
+  await p.waitForTimeout(250)
+  v = await view(p)
+  ok(v.split && v.panes.every((x) => x.title === rowTitle && x.text.includes(rowTitle)), `no pane is left on the page that is gone (${v.panes.map((x) => x.title)})`)
+
+  console.log('\n9a2. one board in both panes: a drop where the card already is')
+  await p.evaluate(() => { location.hash = '#p/sd-tracker' })
+  await p.waitForTimeout(200)
+  await p.locator('.sp-pane[data-pane="0"] .sp-pane-title').click()
+  await p.evaluate(() => { location.hash = '#p/sd-tracker' })
+  await p.waitForTimeout(250)
+  const own = await p.evaluate(() => {
+    const boards = [...document.querySelectorAll('.sp-pane')].map((x) => x.querySelectorAll('.sp-col .sp-issue[data-issue]').length)
+    const col = [...document.querySelectorAll('.sp-pane[data-pane="0"] .sp-col[data-group]')].find((c) => c.querySelector('.sp-issue[data-issue]'))
+    const cards = [...col.querySelectorAll('.sp-issue[data-issue]')]
+    return { boards, issue: cards[cards.length - 1].dataset.issue }
+  })
+  ok(own.boards[0] > 0 && own.boards[0] === own.boards[1], `the board is in both panes (${own.boards} cards)`)
+  const pagesNow = () => p.evaluate(() => JSON.stringify(window.bento.doc.pages))
+  // a step to look for afterwards: a drop that moves nothing is not one ⌘Z passes
+  await p.evaluate(() => window.bento.insertBlocks('sd-tracker', null, [{ type: 'p', html: 'MARKERSTEP' }]))
+  await p.waitForTimeout(150)
+  const before = await pagesNow()
+  await p.evaluate(() => { window.__drops = 0; document.addEventListener('drop', () => { window.__drops++ }, true) })
+  const cardEl = p.locator(`.sp-pane[data-pane="0"] .sp-issue[data-issue="${own.issue}"]`)
+  await cardEl.scrollIntoViewIfNeeded()
+  const cb = await cardEl.boundingBox()
+  await p.mouse.move(cb.x + 30, cb.y + cb.height * 0.3)
+  await p.mouse.down()
+  await p.mouse.move(cb.x + 36, cb.y + cb.height * 0.6, { steps: 4 })
+  await p.mouse.move(cb.x + 34, cb.y + cb.height - 4, { steps: 4 })
+  await p.mouse.up()
+  await p.waitForTimeout(250)
+  ok((await p.evaluate(() => window.__drops)) === 1 && (await pagesNow()) === before, 'dropped, and the pages did not change')
+  await p.keyboard.press('Control+z')
+  await p.waitForTimeout(200)
+  ok(before.includes('MARKERSTEP') && !(await pagesNow()).includes('MARKERSTEP'), 'and it left no step on undo: ⌘Z takes back the edit before it')
+  await p.evaluate(() => { location.hash = '#p/sd-home' })
+  await p.waitForTimeout(150)
+  // put the panes back as 9 left them: the first page | a page-list row
+  await p.keyboard.press('Control+Backslash')
+  await p.waitForTimeout(150)
+  await p.locator('.sp-tree .sp-treelink', { hasText: firstTitle }).first().click()
+  await p.waitForTimeout(150)
+
+  console.log('\n9a3. ⌘K: Ctrl+Enter on a result opens it to the side')
+  await p.keyboard.press('Control+k')
+  await p.waitForTimeout(150)
+  await p.keyboard.type('Inbox')
+  await p.waitForTimeout(200)
+  await p.keyboard.press('ArrowDown')
+  const hit = await p.locator('.sp-result strong').nth(1).textContent()
+  await p.keyboard.press('Control+Enter')
+  await p.waitForTimeout(250)
+  v = await view(p)
+  ok(v.split && v.panes[0].title === firstTitle && v.focus === 1 && v.panes[1].title === hit && hit !== firstTitle, `"${v.panes[1]?.title}" beside "${v.panes[0]?.title}"`)
+  await p.locator('.sp-pane[data-pane="1"] [data-page-title]').click()
+  await p.keyboard.press('End')
+  await p.keyboard.type(' ZZ')
+  await p.waitForTimeout(300)
+  v = await view(p)
+  ok(v.panes[1].title === hit + ' ZZ', 'a title being typed shows in the pane header')
+
   console.log('\n9b. the page in the other pane is deleted')
   // Replace the space (window.bento.loadDoc, an undoable whole-document
   // replace) with one that no longer has the first pane's page: the view goes
@@ -328,6 +404,36 @@ try {
     await p.waitForTimeout(200)
     w = await view(p)
     ok(!w.split && w.mains === 1, 'Back returns to one page')
+
+    // the phone's own back gesture, and a peek opened after one kept as the page
+    const link = () => p.locator('.sp-main .sp-page [data-edit] a[href^="#p/"]').first()
+    const under = w.hash
+    await link().click({ modifiers: ['Control'] })
+    await p.waitForSelector('.sp-panes-peek')
+    await p.waitForTimeout(150)
+    w = await view(p)
+    const peeked = w.hash
+    ok(await p.evaluate(() => document.querySelector('.sp-pane[data-pane="0"]').inert === true), 'the page under the peek is out of reach (inert)')
+    await p.locator('.sp-pane[data-pane="1"] .sp-pane-only').click()
+    await p.waitForTimeout(200)
+    w = await view(p)
+    ok(!w.split && w.hash === peeked && peeked !== under, 'Keep only this page leaves the peeked page')
+    const row2 = p.locator('.sp-main .sp-page a[href^="#p/"]').first()
+    await row2.click({ modifiers: ['Control'] })
+    await p.waitForSelector('.sp-panes-peek')
+    await p.goBack()
+    await p.waitForTimeout(250)
+    w = await view(p)
+    ok(!w.split && w.hash === peeked, `the system Back closes the next peek, back on the page under it (${w.hash})`)
+    await row2.click({ modifiers: ['Control'] })
+    await p.waitForSelector('.sp-panes-peek')
+    await p.waitForTimeout(150)
+    const inner = p.locator('.sp-pane[data-pane="1"] .sp-page a[href^="#p/"]').first()
+    const to = (await inner.getAttribute('href')).slice(3)
+    await inner.click({ modifiers: ['Control'] })
+    await p.waitForTimeout(200)
+    w = await view(p)
+    ok(w.peek && w.focus === 1 && w.hash === `#p/${to}` && w.panes[1].title === await pageTitle(p, to), `open to the side inside a peek shows the page (${w.panes[1]?.title})`)
     ok(errs.length === 0, `no page errors${errs.length ? ': ' + errs.join(' | ') : ''}`)
     await ctx.close()
   }

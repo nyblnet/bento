@@ -28,7 +28,8 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
 
   On a phone — or a window with both side panels open, too narrow for two
   readable columns — the second page opens as a full-screen peek with **Back**
-  at the top.
+  at the top; the phone's own back gesture closes it too. In ⌘K, ⌘↵ (or a
+  ⌘-click) opens a result to the side.
 
   **The layout is yours, not the file's.** It is remembered per space in this
   browser, as the panel widths are, so reopening the space puts the same two

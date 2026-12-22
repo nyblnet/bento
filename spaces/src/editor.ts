@@ -2032,7 +2032,9 @@ export class Editor {
     //
     // A null aim is a SORTED board: there is no position to land in, so the
     // drop is only ever the value change.
-    const cards = [...document.querySelectorAll<HTMLElement>(`.sp-col[data-group="${CSS.escape(optId)}"] .sp-issue[data-issue]`)]
+    // This surface only: the same board in the other pane of a split
+    // (split.ts) would list every card twice.
+    const cards = [...this.main.querySelectorAll<HTMLElement>(`.sp-col[data-group="${CSS.escape(optId)}"] .sp-issue[data-issue]`)]
       .map((c) => c.dataset.issue!)
     const moves = !!aim && columnMoves(cards, pageId, aim)
     const order = moves && aim ? reorderPages(s.doc.pages, pageId, aim) : null
