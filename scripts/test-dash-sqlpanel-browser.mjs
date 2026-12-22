@@ -294,6 +294,21 @@ await section('update', async () => {
   ok(back && back.id === made.id && back.sql === QUERY && JSON.stringify(back.cols) === '["Region","Total"]', `10. one undo (after the source edit's) restores the previous query and columns (${JSON.stringify(back?.cols)})`)
 })
 
+await section('retype', async () => {
+  const p = await open()
+  await openPanel(p)
+  await p.fill('.dx-sql-input', 'SELECT Region, Value FROM Pipeline')
+  await p.waitForFunction(() => !document.querySelector('.dx-sql-create').disabled)
+  await click(p, '.dx-sql-create')
+  await p.waitForFunction(() => document.querySelector('.dx-tab.active')?.textContent.includes('Query'))
+  const types = () => p.evaluate(() => window.bento.doc.sheets.filter((s) => s.kind === 'table').map((s) => s.columns.find((c) => c.id === 'region')?.type))
+  const was = await types()
+  await p.click('[data-retype="region"]')
+  await p.click('.dx-pop [data-t="bool"]')
+  await p.waitForTimeout(100)
+  ok(was.length === 2 && (await types())[0] === 'text', `11. a type picked on a query result never retypes the sheet it reads (${JSON.stringify(was)} → ${JSON.stringify(await types())})`)
+})
+
 await section('untrusted', async () => {
   const p = await open()
   await p.evaluate(() => {
