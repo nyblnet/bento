@@ -70,6 +70,8 @@ export const strings: Catalog = {
   "Move section up": "বিভাগ উপরে সরান",
   "Move section down": "বিভাগ নিচে সরান",
   "Remove section": "বিভাগ সরান",
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "কিছু এমবেড করা ছবি বাদ দেওয়া হয়েছে: পড়া যায় না, খুব বড়, অথবা এক বার পেস্টে {n}টির বেশি",
+  "Linked images are not downloaded: their links are in the speaker notes": "লিঙ্ক করা ছবি ডাউনলোড করা হয় না: সেগুলোর লিঙ্ক বক্তার নোটে আছে",
   "Some text is still too long for its box": "কিছু লেখা এখনও তার বাক্সের জন্য অনেক লম্বা",
   "Slides from outline…": "আউটলাইন থেকে স্লাইড…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "একটি আউটলাইন বা Markdown পেস্ট করুন: # শিরোনাম, ## স্লাইড, - বুলেট। প্রতিটি হেডিং এমন একটি স্লাইড হয় যেখানে তার লেখা এঁটে যায়। ⌘Z দিয়ে আনডু করা যায়।",

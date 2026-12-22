@@ -42,6 +42,8 @@ export const es: Catalog = {
   "Move section up": "Subir sección",
   "Move section down": "Bajar sección",
   "Remove section": "Quitar sección",
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "Se omitieron algunas imágenes incrustadas: ilegibles, demasiado grandes o más de {n} en un solo pegado",
+  "Linked images are not downloaded: their links are in the speaker notes": "Las imágenes enlazadas no se descargan: sus enlaces están en las notas del orador",
   "Some text is still too long for its box": "Parte del texto sigue siendo demasiado larga para su cuadro",
   "Slides from outline…": "Diapositivas desde un esquema…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Pega un esquema o Markdown: # título, ## diapositiva, - viñetas. Cada encabezado se convierte en una diapositiva en la que cabe su texto. ⌘Z lo deshace.",

@@ -64,6 +64,8 @@ export const strings: Catalog = {
   "Move section up": "Siirrä osaa ylös",
   "Move section down": "Siirrä osaa alas",
   "Remove section": "Poista osa",
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "Joitakin upotettuja kuvia jätettiin pois: lukukelvottomia, liian suuria tai yli {n} yhdessä liitossa",
+  "Linked images are not downloaded: their links are in the speaker notes": "Linkitettyjä kuvia ei ladata: niiden linkit ovat puhujan muistiinpanoissa",
   "Some text is still too long for its box": "Osa tekstistä on yhä liian pitkä ruutuunsa",
   "Slides from outline…": "Diat jäsennyksestä…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Liitä jäsennys tai Markdown: # otsikko, ## dia, - luettelomerkit. Jokaisesta otsikosta tulee dia, johon sen teksti mahtuu. ⌘Z kumoaa.",

@@ -51,6 +51,8 @@ export const strings: Catalog = {
   "Move section up": "구역을 위로 이동",
   "Move section down": "구역을 아래로 이동",
   "Remove section": "구역 제거",
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "일부 포함된 이미지를 제외했습니다: 읽을 수 없거나, 너무 크거나, 한 번 붙여넣기에 {n}개를 넘었습니다",
+  "Linked images are not downloaded: their links are in the speaker notes": "링크된 이미지는 다운로드되지 않습니다. 링크는 발표자 노트에 있습니다",
   "Some text is still too long for its box": "일부 텍스트가 아직 상자에 비해 너무 깁니다",
   "Slides from outline…": "개요에서 슬라이드 만들기…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "개요나 Markdown을 붙여 넣으세요: # 제목, ## 슬라이드, - 글머리 기호. 제목마다 텍스트가 들어맞는 슬라이드가 됩니다. ⌘Z로 실행 취소.",

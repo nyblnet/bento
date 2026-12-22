@@ -58,6 +58,8 @@ export const strings: Catalog = {
   "Move section up": "Bölümü yukarı taşı",
   "Move section down": "Bölümü aşağı taşı",
   "Remove section": "Bölümü kaldır",
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "Bazı gömülü görseller atlandı: okunamıyor, çok büyük veya tek yapıştırmada {n} taneden fazla",
+  "Linked images are not downloaded: their links are in the speaker notes": "Bağlantılı görseller indirilmez: bağlantıları konuşmacı notlarında",
   "Some text is still too long for its box": "Metnin bir kısmı hâlâ kutusu için çok uzun",
   "Slides from outline…": "Ana hattan slaytlar…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Bir ana hat veya Markdown yapıştırın: # başlık, ## slayt, - madde işaretleri. Her başlık, metninin sığdığı bir slayt olur. ⌘Z geri alır.",

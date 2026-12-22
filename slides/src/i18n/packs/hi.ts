@@ -67,6 +67,8 @@ export const strings: Catalog = {
   "Move section up": "अनुभाग ऊपर ले जाएँ",
   "Move section down": "अनुभाग नीचे ले जाएँ",
   "Remove section": "अनुभाग हटाएँ",
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "कुछ एम्बेड की गई छवियाँ छोड़ दी गईं: पढ़ी नहीं जा सकतीं, बहुत बड़ी हैं, या एक बार चिपकाने में {n} से अधिक हैं",
+  "Linked images are not downloaded: their links are in the speaker notes": "लिंक की गई छवियाँ डाउनलोड नहीं की जातीं: उनके लिंक वक्ता नोट्स में हैं",
   "Some text is still too long for its box": "कुछ टेक्स्ट अब भी अपने बॉक्स के लिए बहुत लंबा है",
   "Slides from outline…": "आउटलाइन से स्लाइड…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "कोई आउटलाइन या Markdown पेस्ट करें: # शीर्षक, ## स्लाइड, - बुलेट। हर हेडिंग एक ऐसी स्लाइड बनती है जिसमें उसका टेक्स्ट समा जाए। ⌘Z से पहले जैसा।",

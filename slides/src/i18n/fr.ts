@@ -42,6 +42,8 @@ export const fr: Catalog = {
   "Move section up": "Monter la section",
   "Move section down": "Descendre la section",
   "Remove section": "Supprimer la section",
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "Certaines images intégrées ont été ignorées : illisibles, trop volumineuses ou plus de {n} en un seul collage",
+  "Linked images are not downloaded: their links are in the speaker notes": "Les images liées ne sont pas téléchargées : leurs liens sont dans les notes de l'orateur",
   "Some text is still too long for its box": "Une partie du texte est encore trop longue pour son cadre",
   "Slides from outline…": "Diapositives à partir d’un plan…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Collez un plan ou du Markdown : # titre, ## diapositive, - puces. Chaque titre devient une diapositive où son texte tient. ⌘Z annule.",

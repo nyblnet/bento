@@ -83,6 +83,8 @@ export const strings: Catalog = {
   "Move section up": "Bölümi ýokary süýşür",
   "Move section down": "Bölümi aşak süýşür",
   "Remove section": "Bölümi aýyr",
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "Käbir goşulan suratlar goýberildi: okalmaýar, gaty uly ýa-da bir gezek goýmakda {n}-dan köp",
+  "Linked images are not downloaded: their links are in the speaker notes": "Baglanyşykly suratlar ýüklenip alynmaýar: olaryň baglanyşyklary çykyş edijiniň belliklerinde",
   "Some text is still too long for its box": "Tekstiň bir bölegi henizem öz gutusy üçin gaty uzyn",
   "Slides from outline…": "Meýilnamadan slaýdlar…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Meýilnamany ýa-da Markdown-y goýuň: # sözbaşy, ## slaýd, - bellikler. Her sözbaşy teksti sygýan slaýda öwrülýär. ⌘Z yzyna gaýtarýar.",

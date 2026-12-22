@@ -57,6 +57,8 @@ export const strings: Catalog = {
   "Move section up": "Di chuyển phần lên",
   "Move section down": "Di chuyển phần xuống",
   "Remove section": "Loại bỏ phần",
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "Một số hình ảnh nhúng đã bị bỏ qua: không đọc được, quá lớn hoặc nhiều hơn {n} trong một lần dán",
+  "Linked images are not downloaded: their links are in the speaker notes": "Hình ảnh liên kết không được tải xuống: liên kết của chúng nằm trong ghi chú của người thuyết trình",
   "Some text is still too long for its box": "Một phần văn bản vẫn quá dài so với khung của nó",
   "Slides from outline…": "Trang chiếu từ dàn ý…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Dán dàn ý hoặc Markdown: # tiêu đề, ## trang chiếu, - gạch đầu dòng. Mỗi đề mục thành một trang chiếu vừa với nội dung của nó. ⌘Z để hoàn tác.",

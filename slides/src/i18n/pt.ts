@@ -45,6 +45,8 @@ export const pt: Catalog = {
   "Move section up": "Mover seção para cima",
   "Move section down": "Mover seção para baixo",
   "Remove section": "Remover seção",
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "Algumas imagens incorporadas foram omitidas: ilegíveis, grandes demais ou mais de {n} em uma única colagem",
+  "Linked images are not downloaded: their links are in the speaker notes": "Imagens vinculadas não são baixadas: os links estão nas notas do apresentador",
   "Some text is still too long for its box": "Parte do texto ainda é longa demais para a caixa",
   "Slides from outline…": "Slides a partir de um esboço…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Cole um esboço ou Markdown: # título, ## slide, - marcadores. Cada título vira um slide em que o texto cabe. ⌘Z desfaz.",

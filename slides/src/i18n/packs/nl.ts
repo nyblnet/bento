@@ -55,6 +55,8 @@ export const strings: Catalog = {
   "Move section up": "Sectie omhoog",
   "Move section down": "Sectie omlaag",
   "Remove section": "Sectie verwijderen",
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "Sommige ingesloten afbeeldingen zijn weggelaten: onleesbaar, te groot of meer dan {n} in één keer plakken",
+  "Linked images are not downloaded: their links are in the speaker notes": "Gekoppelde afbeeldingen worden niet gedownload: hun links staan in de sprekersnotities",
   "Some text is still too long for its box": "Een deel van de tekst is nog te lang voor het vak",
   "Slides from outline…": "Dia's uit overzicht…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Plak een overzicht of Markdown: # titel, ## dia, - opsommingstekens. Elke kop wordt een dia waarop de tekst past. ⌘Z maakt dit ongedaan.",

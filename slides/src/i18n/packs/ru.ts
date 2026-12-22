@@ -59,6 +59,8 @@ export const strings: Catalog = {
   "Move section up": "Переместить раздел вверх",
   "Move section down": "Переместить раздел вниз",
   "Remove section": "Удалить раздел",
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "Некоторые встроенные изображения пропущены: нечитаемые, слишком большие или больше {n} за одну вставку",
+  "Linked images are not downloaded: their links are in the speaker notes": "Изображения по ссылкам не загружаются: ссылки на них — в заметках докладчика",
   "Some text is still too long for its box": "Часть текста всё ещё не помещается в свою рамку",
   "Slides from outline…": "Слайды из структуры…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Вставьте структуру или Markdown: # заголовок, ## слайд, - маркеры. Каждый заголовок становится слайдом, на котором помещается его текст. ⌘Z отменяет.",

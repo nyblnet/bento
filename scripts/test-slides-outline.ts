@@ -34,6 +34,17 @@
 //     palette slot (a fixed point of resolveThemeRefs; a theme change
 //     follows), the section divider on bg2 / tx2.
 //   - The insertion point the editor uses keeps a parent with its states.
+//   - Rich blocks (phase 2): a ``` fence is a Code element (its language),
+//     `$$` maths a `$$…$$` text element, a pipe table a Table (alignment,
+//     ragged rows, `\|`, >12 columns → code), an embedded picture an Image
+//     with its alt (past the character cap, at most 40), a linked one only a
+//     notes line; one block per slide (text around it rides along), a block
+//     under a title on a follow-on slide, outline mode too; fixed `ol-*`
+//     ids beside or below the text inside the body frame; long code and
+//     tables pre-chunked; the gate a fixed point; markup escaped; fitRich
+//     shrinks code/maths on both axes and sizes tables to their rows, batched,
+//     counting what still overflows; fitSlides continuations carry the fitted
+//     block; internOutlineImages interns identical pictures once.
 
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -43,7 +54,8 @@ import {
   truncateHtml, htmlToPlain, type OverflowFn,
   wearTheme,
 } from '../slides/src/outline.ts'
-import { newDoc, type Slide, type TextElement } from '../slides/src/model.ts'
+import * as O from '../slides/src/outline.ts'
+import { builtinLayouts, newDoc, readableInk, type BentoDoc, type CodeElement, type ImageElement, type Slide, type TableElement, type TextElement } from '../slides/src/model.ts'
 import { sanitizeSlide, withDropReport } from '../slides/src/untrusted.ts'
 import { starterDoc } from '../slides/src/starterdeck.ts'
 import { paletteOf, resolveThemeRefs } from '../slides/src/palette.ts'
@@ -61,6 +73,9 @@ const counter = () => { let n = 0; return () => `s${++n}` }
 const build = (md: string) => outlineToSlides(parseOutline(md), deck, counter())
 const text = (s: Slide, id: string) => s.elements.find((e) => e.id === id) as TextElement | undefined
 const kinds = (md: string) => parseOutline(md).map((s) => s.kind).join(',')
+
+ok(typeof (O as Record<string, unknown>).fitRich === 'function' && typeof (O as Record<string, unknown>).internOutlineImages === 'function',
+  'outline.ts exports fitRich and internOutlineImages (rich blocks)')
 
 console.log('grammar\n')
 const deckMd = '# Deck\nA subtitle\n\n## One\n- a\n- b\n\n## Two\n- c\n\n# Part two\nKICKER\n\n## Three\nplain'
@@ -80,7 +95,8 @@ ok(ppt.length === 2 && ppt[0].title === 'Intro' && ppt[1].title === 'Results', '
 ok(ppt[0].body.join('|') === '- Why we are here|- What we will do|  - a detail', `PowerPoint outline: indented lines are bullets, two levels (${ppt[0].body.join('|')})`)
 const fenced = parseOutline('## Code\n```\n# not a heading\n---\nNotes: not notes\n```\n## After')
 ok(fenced.length === 2, `a fenced # and --- stay inside the slide (${fenced.length} slides)`)
-ok(fenced[0].body.includes('# not a heading') && fenced[0].body.includes('---') && !fenced[0].notes, 'the fence is body text, verbatim; a Notes: inside it is literal')
+ok(fenced[0].blocks?.[0]?.k === 'code' && (fenced[0].blocks[0] as { text: string }).text === '# not a heading\n---\nNotes: not notes' && !fenced[0].notes,
+  'the fence is a code block, verbatim; a Notes: inside it is literal')
 const unclosed = parseOutline('## A\n```\ncode\n## B')
 ok(unclosed.length === 2, 'an unclosed fence is not a fence')
 const noted = parseOutline('## A\n- shown\nNotes: say this\nand this\n## B\n- also\n???\nquiet')
@@ -288,6 +304,257 @@ ok(oneLine.overflowing > 0, `a single line too long for an empty slide is counte
 
 const mixedFit = fitSlides([...build(deckMd), ...long], fake, fitId)
 ok(mixedFit.slides.slice(0, 5).map((s) => s.id).join() === 's1,s2,s3,s4,s5' && mixedFit.slides.length === 5 + f2.slides.length, 'continuations go right after their own slide')
+
+console.log('\nrich blocks: grammar\n')
+// Run only where the exports exist: on the base the first row is already red,
+// and the section must not crash the rig before its summary line.
+if (typeof (O as Record<string, unknown>).fitRich === 'function') {
+  type Blk = NonNullable<O.OutlineSlide['blocks']>[number]
+  const blk = (md: string, slide = 0, i = 0): Blk | undefined => parseOutline(md)[slide]?.blocks?.[i]
+  const g1 = blk('## C\n```js\nlet a = 1\n```')
+  ok(g1?.k === 'code' && g1.lang === 'js' && g1.text === 'let a = 1', `G1 a \`\`\`js fence is a code block with its language (${JSON.stringify(g1)})`)
+  const g1b = blk('## C\n```JavaScript\nx\n```')
+  ok(g1b?.k === 'code' && g1b.lang === 'js', 'G1 ```JavaScript → js (codeLanguage aliases)')
+  const g1c = blk('## C\n```foo\nx\n```')
+  ok(g1c?.k === 'code' && !('lang' in g1c), 'G1 an unknown info string: code with no language')
+  const g1d = parseOutline('## C\n- a\n```\n```\n- b')[0]
+  ok(!g1d.blocks?.length && g1d.body.join('|') === '- a|- b', `G1 an empty fence is no block (${JSON.stringify(g1d)})`)
+
+  const g2 = blk('## M\n$$\nx^2\n$$')
+  ok(g2?.k === 'math' && g2.tex === 'x^2', `G2 $$ / x^2 / $$ is maths (${JSON.stringify(g2)})`)
+  const g2b = blk('## M\n$$a+b$$')
+  ok(g2b?.k === 'math' && g2b.tex === 'a+b', 'G2 a line that is only $$a+b$$ is maths')
+  const g2c = parseOutline('## M\n$$\nx^2\n- more')[0]
+  ok(!g2c.blocks?.length && g2c.body.join('|') === '$$|x^2|- more', `G2 an unclosed $$ stays body text (${g2c.body.join('|')})`)
+  const g2d = blk('## M\n```\n$$\nx\n$$\n```')
+  ok(g2d?.k === 'code' && g2d.text === '$$\nx\n$$', 'G2 $$ inside a ``` fence is code content')
+  const g2e = blk('## M\n```math\n\\alpha + 1\n```')
+  ok(g2e?.k === 'math' && g2e.tex === '\\alpha + 1', '```math is maths')
+  const g2f = blk('## M\n$$\na \\\\\nb\n$$')
+  ok(g2f?.k === 'math' && g2f.tex === 'a \\\\ b', 'G2 maths lines join with a space; \\\\ survives as TeX')
+  const g2g = blk('## M\n$$\n' + 'x+'.repeat(1100) + '1\n$$')
+  ok(g2g?.k === 'code' && g2g.lang === 'latex' && g2g.text === 'x+'.repeat(1100) + '1', 'a formula past 2 000 characters is a latex code block (lossless)')
+
+  const g3 = blk('## T\n| Name | Price | Mid |\n|:--|--:|:-:|\n| a | 1 | x \\| y |\n| b |\n| c | 3 | p | q |')
+  ok(g3?.k === 'table' && g3.align.join() === 'left,right,center', `G3 separator colons align the columns (${g3?.k === 'table' ? g3.align.join() : '-'})`)
+  ok(g3?.k === 'table' && g3.header.join('|') === 'Name|Price|Mid' && g3.rows.length === 3, 'G3 the header and three rows')
+  ok(g3?.k === 'table' && g3.rows[0][2] === 'x | y', 'G3 \\| is a literal pipe')
+  ok(g3?.k === 'table' && g3.rows[1].length === 3 && g3.rows[1][1] === '' && g3.rows[1][2] === '', 'G3 a ragged row is padded')
+  ok(g3?.k === 'table' && g3.rows[2].length === 3 && g3.rows[2][2] === 'p | q', 'G3 extra cells are joined into the last one (lossless)')
+  const g3b = parseOutline('## T\n| a | b |\n| 1 | 2 |')[0]
+  ok(!g3b.blocks?.length && g3b.body.length === 2, 'G3 pipes with no separator row stay body text')
+  const wideRows = [Array.from({ length: 13 }, (_, i) => `c${i}`), Array.from({ length: 13 }, () => '---'), Array.from({ length: 13 }, (_, i) => `${i}`)]
+  const wideLines = wideRows.map((r) => '| ' + r.join(' | ') + ' |')
+  const g3c = blk('## T\n' + wideLines.join('\n'))
+  ok(g3c?.k === 'code' && g3c.text === wideLines.join('\n'), 'G3 13 columns: a code block whose text is the raw lines')
+
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGP4z8AARwzEcQCukw/x0F8jngAAAABJRU5ErkJggg=='
+  const g4 = blk(`## P\n![A red square](${PNG})\n- caption`)
+  ok(g4?.k === 'image' && g4.alt === 'A red square' && g4.src === PNG, 'G4 an embedded picture is an image block with its alt')
+  const bigSrc = 'data:image/png;base64,' + 'A'.repeat(300_000)
+  const g4b = parseOutline(`## P\n![big](${bigSrc})\n- after\n## Next\n- kept`)
+  ok(g4b[0].blocks?.[0]?.k === 'image' && (g4b[0].blocks[0] as { src: string }).src === bigSrc && g4b.length === 2 && g4b[1].body[0] === '- kept',
+    `G4 a 300 000-character picture (past the ${OUTLINE_LIMITS.chars}-character cap) survives byte for byte, and so does the text after it`)
+  const many41 = parseOutline('## P\n' + Array.from({ length: 41 }, (_, i) => `![p${i}](${PNG})`).join('\n'))
+  ok(many41[0].blocks?.length === OUTLINE_LIMITS.images, `G4 41 pictures → ${OUTLINE_LIMITS.images} blocks (${many41[0].blocks?.length})`)
+  ok(!parseOutline('## P\n![x](data:text/html;base64,PHNjcmlwdD4=)\n- y')[0].blocks?.length, 'a non-image data URI is left out')
+
+  const g5 = parseOutline('## L\n![chart](https://example.com/x.png)\n- text')[0]
+  ok(!g5.blocks?.length && g5.notes?.includes('chart <https://example.com/x.png>') && g5.linkedImages === 1 && g5.body.join('|') === '- text',
+    `G5 a linked picture: no block, its link in the notes, counted (${JSON.stringify(g5)})`)
+
+  const segMd = '## S\ntext A\n```\none\n```\ntext B\n```\ntwo\n```\ntext C\nNotes: said'
+  const g6 = build(segMd)
+  const code = (s: Slide) => s.elements.find((e) => e.id === O.OL_IDS.code) as CodeElement | undefined
+  ok(g6.length === 2, `G6 text A / code / text B / code / text C → 2 slides (${g6.length})`)
+  ok(text(g6[0], 'ltc-body')?.html === 'text A' && code(g6[0])?.content === 'one', 'G6 slide 1: text A + the first code block')
+  ok(text(g6[1], 'ltc-body')?.html === 'text B<br>text C' && code(g6[1])?.content === 'two', `G6 slide 2: text B and the trailing text C + the second (${text(g6[1], 'ltc-body')?.html})`)
+  ok(g6.every((s) => text(s, 'ltc-title')?.html === 'S') && g6[0].notes === 'said' && g6[1].notes === '', 'G6 same title; the notes only on the first')
+
+  const g7 = parseOutline('# Deck\nsub\n```\ncode()\n```\n## X\n- y')
+  ok(g7.map((s) => s.kind + ':' + s.title).join(',') === 'title:Deck,content:Deck,content:X' && g7[0].subtitle === 'sub' && g7[1].blocks?.[0]?.k === 'code',
+    `G7 a block under the title heading goes on a follow-on content slide (${g7.map((s) => s.kind + ':' + s.title).join(',')})`)
+  const g7b = outlineToSlides(g7, deck, counter())
+  ok(!!code(g7b[1]) && text(g7b[1], 'ltc-title')?.html === 'Deck' && text(g7b[0], 'lt-title')?.html === 'Deck', 'G7 built: the title slide, then Deck with ol-code')
+
+  const g8 = parseOutline('Intro\n  point\n  ```js\n  run()\n  ```\nNext\n  - y')
+  ok(g8.length === 2 && g8[0].title === 'Intro' && g8[0].blocks?.[0]?.k === 'code' && (g8[0].blocks[0] as { text: string }).text === 'run()' && g8[0].body.join('|') === '- point',
+    `G8 outline mode: an indented fence attaches a code block to its title (${JSON.stringify(g8[0])})`)
+
+  const g9 = blk(`## F\n\`\`\`md\n![logo](${PNG})\n\`\`\``)
+  ok(g9?.k === 'code' && g9.text === `![logo](${PNG})`, 'G9 an embedded picture inside a fence stays verbatim code content')
+
+  ok(looksLikeOutline('# T\n| a | b |\n|---|---|\n| 1 | 2 |'), 'G10 # over a pipe table is an outline')
+  ok(looksLikeOutline(`# T\n![x](${PNG})`), 'G10 # over a picture is an outline')
+  ok(!looksLikeOutline('```\n# x\n```'), 'G10 a fenced # is still not')
+  ok(!looksLikeOutline('# T\na | b'), 'G10 a stray pipe without a separator row is not')
+
+  console.log('\nrich blocks: build\n')
+  const KINDS = `## Code\nintro\n\`\`\`js\nlet x = 1\n\`\`\`\n## Maths\nwhy\n$$\nx^2\n$$\n## Table\nprices\n| a | b |\n|:-|-:|\n| 1 | 2 |\n## Picture\n- cap\n![pic](${PNG})`
+  const rich = build(KINDS)
+  const kindOf = { code: 'code', math: 'text', table: 'table', image: 'image' } as const
+  for (const [k, id] of Object.entries(O.OL_IDS)) {
+    const s = rich.find((x) => x.elements.some((e) => e.id === id))
+    ok(!!s && s.elements.find((e) => e.id === id)!.type === kindOf[k as keyof typeof kindOf] && !!text(s, 'ltc-title'), `B1 ${k}: an ${id} ${kindOf[k as keyof typeof kindOf]} element beside ltc-title`)
+  }
+  ok(!rich.some((s) => s.elements.some((e) => /-[a-z0-9]+-[a-z0-9]{5,}$/.test(e.id))), 'B1 no element id is minted from a clock or random')
+  ok(JSON.stringify(rich) === JSON.stringify(build(KINDS)), 'B1 deterministic: two runs are identical')
+
+  const L = builtinLayouts(deck.size).find((l) => l.id === 'layout-title-content')!
+  const LB = L.elements.find((e) => e.id === 'ltc-body')!
+  const B = { x: LB.x, y: LB.y, w: LB.w, h: LB.h }
+  const G = Math.round((40 * deck.size.width) / 1600)
+  const frame = (e: { x: number; y: number; w: number; h: number }) => `${e.x},${e.y},${e.w},${e.h}`
+  for (const md of ['## A\n```\nx\n```', '## A\n$$x$$', '## A\n| a | b |\n|-|-|\n| 1 | 2 |', `## A\n![p](${PNG})`]) {
+    const s = build(md)[0]
+    const el = s.elements.find((e) => e.id.startsWith('ol-'))!
+    ok(!text(s, 'ltc-body') && frame(el) === frame(B), `B2 title + ${el.type} only: no ltc-body, the block takes the body frame (${frame(el)})`)
+  }
+  const inside = (e: { x: number; y: number; w: number; h: number }) => e.x >= B.x && e.y >= B.y && e.x + e.w <= B.x + B.w && e.y + e.h <= B.y + B.h
+  const sCode = rich[0], sMath = rich[1], sTable = rich[2], sPic = rich[3]
+  const bodyOf = (s: Slide) => text(s, 'ltc-body')!
+  const elOf = (s: Slide, id: string) => s.elements.find((e) => e.id === id)!
+  ok(bodyOf(sCode).x + bodyOf(sCode).w + G <= elOf(sCode, 'ol-code').x, 'B3 code: the text on the left, the code to its right')
+  ok(bodyOf(sTable).x + bodyOf(sTable).w + G <= elOf(sTable, 'ol-table').x, 'B3 a narrow table: beside the text')
+  ok(elOf(sPic, 'ol-image').x === B.x && bodyOf(sPic).x >= elOf(sPic, 'ol-image').x + elOf(sPic, 'ol-image').w + G, 'B3 a picture: on the left, the text to its right')
+  ok(bodyOf(sMath).y + bodyOf(sMath).h <= elOf(sMath, 'ol-math').y, 'B3 maths: below the text')
+  const wide6 = build('## W\ntext\n| a | b | c | d | e | f |\n|-|-|-|-|-|-|\n| 1 | 2 | 3 | 4 | 5 | 6 |')[0]
+  ok(bodyOf(wide6).y + bodyOf(wide6).h <= elOf(wide6, 'ol-table').y, 'B3 a table of 5+ columns: below the text')
+  ok(rich.concat(wide6).every((s) => s.elements.filter((e) => e.id.startsWith('ol-') || e.id === 'ltc-body').every(inside)), 'B3 everything lies inside the body frame')
+
+  const all4 = build(KINDS + '\n' + segMd + '\n## W\n' + wideLines.join('\n'))
+  const gate4 = withDropReport(() => all4.map((s) => sanitizeSlide(s)))
+  ok(gate4.dropped.length === 0, `B4 the gate drops nothing (${JSON.stringify(gate4.dropped).slice(0, 200)})`)
+  ok(JSON.stringify(gate4.result) === JSON.stringify(all4), 'B4 the gate is a fixed point for the new elements')
+
+  const hostile5 = build('## H\n| a | b |\n|-|-|\n| <img src=x onerror=alert(1)> | 2 |\n## M\n$$a<b$$\n## C\n```\nif (a < b && c) {}\n```')
+  const cell = (elOf(hostile5[0], 'ol-table') as TableElement).rows[1].cells[0].html
+  ok(cell.includes('&lt;img') && !cell.includes('<img'), `B5 a cell's markup is escaped (${cell})`)
+  ok((elOf(hostile5[1], 'ol-math') as TextElement).html === '$$a&lt;b$$', 'B5 maths is escaped: $$a&lt;b$$')
+  ok((elOf(hostile5[2], 'ol-code') as CodeElement).content === 'if (a < b && c) {}', 'B5 code content is the raw text (the renderer tokenises it into DOM)')
+
+  const sixty = Array.from({ length: 60 }, (_, i) => `line(${i})`)
+  const b6 = build('## Long code\n```\n' + sixty.join('\n') + '\n```')
+  ok(b6.length === 3 && b6.map((s) => (elOf(s, 'ol-code') as CodeElement).content.split('\n').length).join() === '24,24,12', `B6 60 lines of code → 3 slides, 24/24/12 (${b6.length})`)
+  ok(b6.map((s) => (elOf(s, 'ol-code') as CodeElement).content).join('\n') === sixty.join('\n') && b6.every((s) => text(s, 'ltc-title')?.html === 'Long code'), 'B6 the parts join to the original; same title')
+  const rows30 = Array.from({ length: 30 }, (_, i) => `| r${i} | ${i} |`)
+  const b6t = build('## Long table\n| k | v |\n|-|-|\n' + rows30.join('\n'))
+  const tbl = (s: Slide) => elOf(s, 'ol-table') as TableElement
+  ok(b6t.length === 3 && b6t.every((s) => tbl(s).rows[0].cells.map((c) => c.html).join() === 'k,v'), `B6 a 30-row table → 3 slides, the header repeated (${b6t.length})`)
+  ok(b6t.flatMap((s) => tbl(s).rows.slice(1).map((r) => r.cells[0].html)).join() === rows30.map((_, i) => `r${i}`).join(), 'B6 the body rows, concatenated, are the original')
+
+  // validate.ts's duplicate-id and morph-key-collision rules, per slide (the
+  // validator needs a DOM; the browser rig runs bento.validate() on these)
+  ok(all4.every((s) => new Set(s.elements.map((e) => e.id)).size === s.elements.length && s.elements.every((e) => !('morphId' in e))),
+    'B7 no slide has two elements with one id, and no morphId is set (morph keys are the ids)')
+
+  const titleInk = text(sCode, 'ltc-title')!.color
+  ok((elOf(sCode, 'ol-code') as CodeElement).color === titleInk && (elOf(sMath, 'ol-math') as TextElement).color === titleInk, 'B8 code and maths wear the title colour')
+  // a slide on a dark background (a deck's own dark layout)
+  const darkT = JSON.parse(JSON.stringify(build('## D')[0])) as Slide
+  darkT.background = '#101820'
+  O.placeBlock(darkT, { k: 'table', header: ['a', 'b'], rows: [['1', '2']], align: [undefined, undefined] }, deck)
+  ok((elOf(darkT, 'ol-table') as TableElement).style.color === readableInk('#101820') && (elOf(darkT, 'ol-table') as TableElement).style.borderColor === 'rgba(255,255,255,0.16)',
+    `B8 on a dark slide the table reads: style.color ${(elOf(darkT, 'ol-table') as TableElement).style.color}`)
+
+  // a deck layout with no body slot: the block goes under the title
+  const noBody = JSON.parse(JSON.stringify(build('## N')[0])) as Slide
+  noBody.elements = noBody.elements.filter((e) => e.id !== 'ltc-body')
+  O.placeBlock(noBody, { k: 'code', text: 'x' }, deck)
+  const nt = text(noBody, 'ltc-title')!, nc = elOf(noBody, 'ol-code')
+  ok(nc.x === nt.x && nc.w === nt.w && nc.y === nt.y + nt.h + G && nc.y + nc.h === deck.size.height - Math.round((72 * deck.size.height) / 900),
+    `no body slot: the block takes the area under the title (${frame(nc)})`)
+
+  const fakeDoc = { assets: {} } as unknown as BentoDoc
+  const twoPics = JSON.parse(JSON.stringify([sPic, sPic])) as Slide[]
+  const nI = O.internOutlineImages(fakeDoc, twoPics)
+  const srcs = twoPics.map((s) => (elOf(s, 'ol-image') as ImageElement).src)
+  ok(nI === 2 && Object.keys(fakeDoc.assets!).length === 1 && srcs.every((x) => x === `asset:${Object.keys(fakeDoc.assets!)[0]}`) && fakeDoc.assets![Object.keys(fakeDoc.assets!)[0]] === PNG,
+    'B9 internOutlineImages: one asset for two identical pictures, both srcs asset:<key>')
+  ok((elOf(sPic, 'ol-image') as ImageElement).alt === 'pic', 'the alt text rides on the image')
+
+  console.log('\nrich blocks: fit (fake measurer)\n')
+  let boxCalls = 0, tableCalls = 0
+  const codeOver = (el: CodeElement | TextElement) => {
+    if (el.type === 'code') {
+      const ls = el.content.split('\n')
+      return Math.max(0, Math.ceil(Math.max(ls.length * el.fontSize * el.lineHeight - el.h, Math.max(...ls.map((l) => l.length)) * 0.6 * el.fontSize - el.w)))
+    }
+    return Math.max(0, Math.ceil(el.html.length * 0.5 * el.fontSize - el.w))
+  }
+  const fakeRich: O.RichMeasure = {
+    box: (els) => { boxCalls++; return els.map(codeOver) },
+    tableHeight: (els) => { tableCalls++; return els.map((t) => t.rows.length * (t.style.fontSize * 1.3 + 2 * t.style.cellPadY)) },
+  }
+  const wideCode = build('## W\n```\n' + 'x'.repeat(110) + '\n```')
+  const f0 = (elOf(wideCode[0], 'ol-code') as CodeElement).fontSize
+  const fr1 = O.fitRich(wideCode, fakeRich)
+  const c1 = elOf(fr1.slides[0], 'ol-code') as CodeElement
+  ok(codeOver(elOf(wideCode[0], 'ol-code') as CodeElement) > 1 && c1.fontSize < f0 && c1.fontSize >= Math.max(12, Math.round(0.5 * f0)) && codeOver(c1) <= 1 && fr1.overflowing === 0,
+    `F1 a wide code line shrinks until it fits (${f0} → ${c1.fontSize})`)
+  const fr2 = O.fitRich(build('## W\n```\n' + 'x'.repeat(400) + '\n```'), fakeRich)
+  ok((elOf(fr2.slides[0], 'ol-code') as CodeElement).fontSize === Math.max(12, Math.round(0.5 * f0)) && fr2.overflowing === 1, 'F2 code too wide even at its floor: at the floor, counted')
+  const shortT = build('## T\n| a | b |\n|-|-|\n| 1 | 2 |')
+  const t0 = elOf(shortT[0], 'ol-table') as TableElement
+  const fr3 = O.fitRich(shortT, fakeRich)
+  const t3 = elOf(fr3.slides[0], 'ol-table') as TableElement
+  const nat = 2 * (t0.style.fontSize * 1.3 + 2 * t0.style.cellPadY)
+  ok(t3.style.fontSize === t0.style.fontSize && t3.h === Math.ceil(nat) && t3.h < t0.h, `F3 a short table keeps its size and its box shrinks to its rows (h ${t0.h} → ${t3.h})`)
+  const tallT = build('## T\n| a | b |\n|-|-|\n' + Array.from({ length: 12 }, (_, i) => `| ${i} | x |`).join('\n'))
+  const tt0 = elOf(tallT[0], 'ol-table') as TableElement
+  const fr4 = O.fitRich(tallT, fakeRich)
+  const tt4 = elOf(fr4.slides[0], 'ol-table') as TableElement
+  ok(13 * (tt0.style.fontSize * 1.3 + 2 * tt0.style.cellPadY) > tt0.h && tt4.style.fontSize < tt0.style.fontSize && tt4.style.cellPadY < tt0.style.cellPadY && tt4.h <= tt0.h && fr4.overflowing === 0,
+    `F4 a tall table shrinks type and padding to fit (${tt0.style.fontSize} → ${tt4.style.fontSize}, h ${tt4.h} ≤ ${tt0.h})`)
+  const hugeFit: O.RichMeasure = { ...fakeRich, tableHeight: (els) => els.map(() => 10_000) }
+  ok(O.fitRich(tallT, hugeFit).overflowing === 1, 'F5 a table too tall even at its floor is counted')
+  const longMath = build('## M\n$$' + 'a+'.repeat(60) + 'b$$')
+  const m0 = elOf(longMath[0], 'ol-math') as TextElement
+  const m6 = elOf(O.fitRich(longMath, fakeRich).slides[0], 'ol-math') as TextElement
+  ok(codeOver(m0) > 1 && m6.fontSize < m0.fontSize, `F6 a long formula shrinks (${m0.fontSize} → ${m6.fontSize})`)
+  boxCalls = 0; tableCalls = 0
+  const ten = build(Array.from({ length: 10 }, (_, i) => i % 2 ? `## C${i}\n\`\`\`\n${'y'.repeat(100 + i)}\n\`\`\`` : `## T${i}\n| a | b |\n|-|-|\n| 1 | 2 |`).join('\n'))
+  O.fitRich(ten, fakeRich)
+  ok(ten.length === 10 && boxCalls <= 2 && tableCalls <= 1, `F7 batched: ${boxCalls} box calls and ${tableCalls} table call for 10 rich slides`)
+  const withBody = build('## Both\n' + forty.join('\n') + '\n```\n' + 'z'.repeat(100) + '\n```')
+  const r8 = O.fitRich(withBody, fakeRich)
+  const f8 = fitSlides(r8.slides, fake, fitId)
+  const codes8 = f8.slides.map((s) => elOf(s, 'ol-code') as CodeElement)
+  ok(f8.slides.length >= 2 && codes8.every((c) => c && c.id === 'ol-code' && c.content === codes8[0].content && c.fontSize === codes8[0].fontSize),
+    `F8 fitRich then fitSlides: every body continuation carries the same fitted ol-code (${f8.slides.length} slides)`)
+
+  console.log('\nrich blocks: hardening (unreadable pictures, said not silent, portrait, one table size)\n')
+  const hasDecodes = typeof (O as Record<string, unknown>).decodes === 'function'
+  ok(hasDecodes, 'outline.ts exports decodes (a data URI payload check)')
+  const bad = parseOutline('## Bad\n![bad](data:image/png;base64,abcde)\n- t')[0]
+  ok(!bad.blocks?.length && bad.droppedImages === 1 && bad.body.join('|') === '- t',
+    `H1 a malformed base64 picture never becomes a block (it would reach doc.assets and break the offload pass); counted (${JSON.stringify(bad)})`)
+  const badPct = parseOutline('## Bad\n![bad](data:image/svg+xml,%E0%A4%A)\n- t')[0]
+  ok(!badPct.blocks?.length && badPct.droppedImages === 1, 'H1 a non-base64 picture whose percent-encoding does not decode is left out and counted')
+  const junk = parseOutline('## Bad\n![bad](data:image/png;base64,ab$d)\n- t')[0]
+  ok(!junk.blocks?.length && junk.droppedImages === 1, 'H1 base64 with characters outside the alphabet is left out')
+  ok(parseOutline(`## Good\n![ok](${PNG})`)[0].blocks?.[0]?.k === 'image', 'H1 a well-formed picture still becomes one')
+  const over = parseOutline('## P\n' + Array.from({ length: OUTLINE_LIMITS.images + 2 }, (_, i) => `![p${i}](${PNG})`).join('\n'))
+  ok(over[0].droppedImages === 2, `H2 pictures past the per-paste limit are counted for the toast (${over[0].droppedImages})`)
+  const built2 = outlineToSlides(over, deck, counter())
+  ok(built2.every((x) => !('droppedImages' in x) && !('linkedImages' in x)), 'H2 the counts never reach a built slide (no new document field)')
+  const tok = parseOutline(`## T\nlook \uE0010\uE001 here\n![x](${PNG})`)
+  ok(tok.every((o) => !o.body.join('').includes('data:') && !o.title.includes('data:')), `H3 a literal parking token in the text is not replaced by a picture's URI (${JSON.stringify(tok.map((o) => o.body))})`)
+  const tall = JSON.parse(JSON.stringify(build('## Tall\n- some text')[0])) as Slide
+  const tb = text(tall, 'ltc-body')!
+  Object.assign(tb, { x: 60, y: 300, w: 900, h: 1400 })
+  O.placeBlock(tall, { k: 'code', text: 'const answer = computeTheAnswerToEverything(42, options)' }, { ...deck, size: { width: 1080, height: 1920 } })
+  const tc = elOf(tall, 'ol-code')
+  ok(tc.x === 60 && tc.w === 900 && tc.y > tb.y + tb.h - 1 && tb.w === 900,
+    `H4 a tall frame (portrait deck) stacks code below its text instead of squeezing it beside (${frame(tc)}; body ${frame(tb)})`)
+  const t30 = build('## Big\n| a | b |\n|-|-|\n' + Array.from({ length: 30 }, (_, i) => `| ${i} | x |`).join('\n'))
+  const rowsFit: O.RichMeasure = { ...fakeRich, tableHeight: (els) => els.map((t) => t.rows.length * (t.style.fontSize * 2.4 + 2 * t.style.cellPadY)) }
+  const r30 = O.fitRich(t30, rowsFit).slides.map((x) => elOf(x, 'ol-table') as TableElement)
+  ok(t30.length >= 3 && r30.every((x) => x.style.fontSize === r30[0].style.fontSize),
+    `H5 the parts of one split table share one type size (${r30.map((x) => x.style.fontSize).join(', ')})`)
+  const indep = O.fitRich([t30[0], ...build('## Other\n| a | b |\n|-|-|\n| 1 | 2 |')], rowsFit).slides.map((x) => elOf(x, 'ol-table') as TableElement)
+  ok(indep[1].style.fontSize > indep[0].style.fontSize, `H5 a different table on the next slide keeps its own size (${indep.map((x) => x.style.fontSize).join(', ')})`)
+} else ok(false, 'rich blocks: outline.ts has no fitRich (the section did not run)')
 
 console.log('\ninsertion point (the editor\'s)\n')
 const deckWithStates = [{ id: 'a' }, { id: 'b' }, { id: 'b1', stateOf: 'b' }, { id: 'b2', stateOf: 'b' }, { id: 'c' }]

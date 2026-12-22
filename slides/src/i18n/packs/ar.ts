@@ -67,6 +67,8 @@ export const strings: Catalog = {
   "Move section up": "نقل المقطع لأعلى",
   "Move section down": "نقل المقطع لأسفل",
   "Remove section": "إزالة المقطع",
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "تم استبعاد بعض الصور المضمّنة: غير قابلة للقراءة أو كبيرة جدًا أو أكثر من {n} في عملية لصق واحدة",
+  "Linked images are not downloaded: their links are in the speaker notes": "لا يتم تنزيل الصور المرتبطة: روابطها موجودة في ملاحظات المتحدث",
   "Some text is still too long for its box": "لا يزال بعض النص أطول من مربعه",
   "Slides from outline…": "شرائح من مخطط تفصيلي…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "الصق مخططًا تفصيليًا أو نص Markdown: ‏# عنوان، ‏## شريحة، ‏- تعداد نقطي. يصبح كل عنوان شريحة يتسع فيها نصها. وللتراجع اضغط ⌘Z",

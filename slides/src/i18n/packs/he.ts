@@ -60,6 +60,8 @@ export const strings: Catalog = {
   "Move section up": "העברת המקטע למעלה",
   "Move section down": "העברת המקטע למטה",
   "Remove section": "הסרת המקטע",
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "חלק מהתמונות המוטמעות הושמטו: לא קריאות, גדולות מדי או יותר מ-{n} בהדבקה אחת",
+  "Linked images are not downloaded: their links are in the speaker notes": "תמונות מקושרות אינן מורדות: הקישורים שלהן נמצאים בהערות הדובר",
   "Some text is still too long for its box": "חלק מהטקסט עדיין ארוך מדי לתיבה שלו",
   "Slides from outline…": "שקופיות מתוך מתאר…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "הדביקו מתאר או Markdown: ‏# כותרת, ‏## שקופית, ‏- תבליטים. כל כותרת הופכת לשקופית שהטקסט שלה נכנס בה. ⌘Z מבטל את הפעולה.",

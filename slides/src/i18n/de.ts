@@ -42,6 +42,8 @@ export const de: Catalog = {
   "Move section up": "Abschnitt nach oben",
   "Move section down": "Abschnitt nach unten",
   "Remove section": "Abschnitt entfernen",
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "Einige eingebettete Bilder wurden ausgelassen: unlesbar, zu groß oder mehr als {n} in einem Einfügevorgang",
+  "Linked images are not downloaded: their links are in the speaker notes": "Verlinkte Bilder werden nicht heruntergeladen: Ihre Links stehen in den Referentennotizen",
   "Some text is still too long for its box": "Ein Teil des Textes ist noch zu lang für sein Feld",
   "Slides from outline…": "Folien aus Gliederung…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Fügen Sie eine Gliederung oder Markdown ein: # Titel, ## Folie, - Aufzählungspunkte. Jede Überschrift wird zu einer Folie, deren Text hineinpasst. ⌘Z macht es rückgängig.",

@@ -63,6 +63,8 @@ export const strings: Catalog = {
   "Move section up": "انتقال بخش به بالا",
   "Move section down": "انتقال بخش به پایین",
   "Remove section": "حذف بخش",
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "برخی از تصاویر جاسازی‌شده کنار گذاشته شدند: ناخوانا، بیش از حد بزرگ یا بیش از {n} در یک بار چسباندن",
+  "Linked images are not downloaded: their links are in the speaker notes": "تصاویر پیوندشده دانلود نمی‌شوند: پیوندهایشان در یادداشت‌های سخنران است",
   "Some text is still too long for its box": "بخشی از متن هنوز برای کادرش خیلی بلند است",
   "Slides from outline…": "اسلایدها از طرح کلی…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "یک طرح کلی یا Markdown بچسبانید: ‏# عنوان، ‏## اسلاید، ‏- گلوله‌ها. هر سرفصل اسلایدی می‌شود که متنش در آن جا می‌شود. با ⌘Z واگرد می‌شود.",

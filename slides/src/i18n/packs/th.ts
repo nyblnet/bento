@@ -61,6 +61,8 @@ export const strings: Catalog = {
   "Move section up": "ย้ายส่วนขึ้น",
   "Move section down": "ย้ายส่วนลง",
   "Remove section": "เอาส่วนออก",
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "ละเว้นรูปภาพที่ฝังไว้บางรูป: อ่านไม่ได้ ใหญ่เกินไป หรือเกิน {n} รูปในการวางครั้งเดียว",
+  "Linked images are not downloaded: their links are in the speaker notes": "รูปภาพที่ลิงก์ไว้จะไม่ถูกดาวน์โหลด: ลิงก์อยู่ในบันทึกของผู้บรรยาย",
   "Some text is still too long for its box": "ข้อความบางส่วนยังยาวเกินกล่องของมัน",
   "Slides from outline…": "สไลด์จากเค้าร่าง…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "วางเค้าร่างหรือ Markdown: # ชื่อเรื่อง, ## สไลด์, - สัญลักษณ์แสดงหัวข้อย่อย แต่ละหัวข้อจะกลายเป็นสไลด์ที่ข้อความพอดี ⌘Z เพื่อเลิกทำ",
