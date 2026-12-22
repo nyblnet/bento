@@ -130,6 +130,24 @@ try {
   for (const id of ['paper', 'terminal', 'aurora']) await theme(id)
   const boxes = await p.evaluate(() => window.bento.doc.slides[0].elements.filter((x) => x.id.startsWith('fit')).map((e) => ({ base: e.autofit?.base, size: e.fontSize })))
   ok(boxes.length === 4 && boxes.every((b) => b.base === 30 && b.size < 30), `three themes later the shrunk boxes still know the author's size (${boxes.map((b) => `${b.size}/${b.base}`).join(' ')})`)
+  // a tile shows the sizes its click gives: a size stored elsewhere that the
+  // theme does not touch, and a component's copy
+  const beforeTiles = await snap()
+  const w = 'Words that fill this small box and a good deal more, so it has to be shrunk.'
+  const comp = (main) => ({ component: { id: 'c1', key: 'k', ...(main ? { main: true } : { off: [0, 200] }) } })
+  await p.evaluate((j) => window.bento.loadDoc(j), JSON.stringify({ ...DOC, slides: [{ ...DOC.slides[0], elements: [
+    text('own', 60, 60, w, { w: 640, fontFamily: 'Georgia, serif', fontSize: 18, autofit: { mode: 'shrink', base: 30 } }),
+    text('cm', 200, 60, w, { w: 640, fontSize: 18, autofit: { mode: 'shrink', base: 30 }, ...comp(true) }),
+    text('cc', 400, 60, w, { w: 640, fontSize: 18, autofit: { mode: 'shrink', base: 30 }, ...comp(false) }),
+  ] }] }))
+  await p.waitForTimeout(300)
+  await run('Themes', 'themes'); await p.waitForSelector('.ed-theme-tile[data-theme="terminal"] [data-el-id="cc"]'); await p.waitForTimeout(400)
+  const tile = await p.evaluate(() => ['own', 'cm', 'cc'].map((id) => { const e = document.querySelector(`.ed-theme-tile[data-theme="terminal"] [data-el-id="${id}"]`); return parseFloat(getComputedStyle(e.querySelector('.bento-text-inner') ?? e).fontSize) }))
+  await p.click('.ed-theme-tile[data-theme="terminal"]'); await p.waitForTimeout(400)
+  const applied = await p.evaluate(() => ['own', 'cm', 'cc'].map((id) => window.bento.doc.slides[0].elements.find((e) => e.id === id).fontSize))
+  ok(tile.join() === applied.join() && applied[1] !== 18, `a tile shows the sizes its click gives (${tile.join(' ')} / ${applied.join(' ')})`)
+  await p.keyboard.press('Escape'); await p.waitForSelector('.ed-theme-tile', { state: 'detached' })
+  await p.evaluate((j) => window.bento.loadDoc(j), beforeTiles); await p.waitForTimeout(300)
 
   console.log('\n4. Check accessibility\n')
   await run('Check access', 'a11y-check')
@@ -143,6 +161,13 @@ try {
   await p.mouse.click(300, 800)
   await p.keyboard.press(`${mod}+f`); await p.waitForSelector('.ed-find-q'); await p.waitForTimeout(350)
   ok(!(await meet()) && await over('.ed-find-q'), 'the find bar is not under the pane')
+  for (const w of [1440, 760]) {
+    await p.setViewportSize({ width: w, height: 900 })
+    await p.fill('.ed-find-q', 'title'); await p.focus('.ed-find-q'); await p.keyboard.press('Enter'); await p.waitForTimeout(350)
+    const hit = await p.$eval('.ed-find-where', (e) => !e.hidden && !!e.textContent)
+    ok(hit && !(await meet()), `nor with a match found, ${w}px wide`)
+  }
+  await p.setViewportSize({ width: 1440, height: 900 }); await p.waitForTimeout(200); await p.focus('.ed-find-q')
   await p.keyboard.press('Escape'); await p.waitForTimeout(100)
   await p.keyboard.press(mod === 'Meta' ? 'Meta+Alt+f' : 'Control+h'); await p.waitForSelector('.ed-find-r'); await p.waitForTimeout(350)
   ok(!(await meet()), 'nor with its Replace row')
@@ -164,6 +189,14 @@ try {
     ok(was && !(await sorting()) && now === els + n, `"${label}" from the sorter shows the slide it works on (+${now - els})`)
   }
   await p.keyboard.press('Escape'); await p.keyboard.press('Escape')
+  await run('Slide sorter', 'toggle-sorter')
+  await p.click('.ed-topbar .ed-shape-trigger'); await p.getByText('Connector', { exact: true }).first().click(); await p.waitForTimeout(150)
+  ok(!(await sorting()), 'so does a drawing tool from the Shape menu')
+  await p.keyboard.press('Escape'); await p.keyboard.press('Escape')
+  await run('Slide sorter', 'toggle-sorter')
+  await run('Comment mode', 'comment'); await p.waitForTimeout(150)
+  ok(!(await sorting()), 'and Comment mode')
+  await p.keyboard.press('Escape'); await p.waitForTimeout(80)
   await run('Slide sorter', 'toggle-sorter')
   await run('Themes', 'themes'); await p.waitForSelector('.ed-theme-tile'); await p.waitForTimeout(200)
   ok(!(await sorting()) && await p.$eval('.ed-stage-scale', (e) => getComputedStyle(e).visibility === 'visible'), 'Themes from the sorter shows the canvas its preview is drawn on')
