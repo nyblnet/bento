@@ -18677,3 +18677,39 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-10 — dash: typing a grouped number keeps its grouping; A:A is clipped like any range
+
+- **Typed grouping is kept.** On a spreadsheet sheet, typing `1,000,000` into a cell with no format stores
+  1000000 and stamps `#,##0` (`1,234.5` stamps `#,##0.0`: the decimals typed). This reverses the earlier rule
+  in `dash/src/cellprops.ts` that only a `%` or a currency mark stamped a format and a bare separator stamped
+  nothing: the cell then showed `1000000`, which is not what was typed and not what Excel shows. Plain digits
+  still stamp nothing, and typing still never overwrites a format somebody chose.
+- **Whole columns and rows are ranges.** `A:A`, `$B:D`, `1:1` and `Sheet!B:B` are scanned by a1.ts as one
+  range whose far corner is the sheet edge (1,048,576 rows, 16,384 columns), and the binder clips them to the
+  cells the sheet holds, as it already clips `A1:A1048576`. They are not rewritten to an explicit range in the
+  file: a row insert leaves `A:A` as written, and a fill moves it along its own axis only.
+- **CONCAT over a range joins it in a cell formula.** In a column expression `CONCAT(First, Last)` stays per
+  row; the cell path passes `array: true` to the evaluator, and CONCAT is the only function that reads it.
+- **RAND and RANDBETWEEN are not added.** The volatile rule (frozen at commit, re-committed as a real edit)
+  is not built for a value that is not a function of the document, so they stay `#NAME?` until it is.
+
+## 2026-12-21 — dash: an empty formula argument is Excel's missing argument; a LAMBDA is never a cell value
+
+- **Empty arguments are accepted only where dash reads them as Excel does** (`EMPTY_ARG_OK` in
+  `dash/src/formula.ts`: IF, SEQUENCE, SORT, UNIQUE and this entry's array/text functions). Excel has two
+  readings: the dynamic-array functions take an empty argument as NOT GIVEN (`SEQUENCE(3,,5)` has 1 column);
+  the older ones take it as 0/""/FALSE (`LEFT("abc",)` is "", `IFERROR(1/0,)` is 0), which dash's `a[i] ??
+  default` would misread. Elsewhere entry refuses it (`=SUM(1,)` stays refused in test-dash-entryparse.ts),
+  evaluation is `#VALUE!`, and an .xlsx import keeps Excel's value. A function joins the list when it reads
+  empties as Excel does and a rig row holds it.
+- **A LAMBDA lives only where a function is expected** (the last argument of MAP and its family, a LET value,
+  or straight before its own call brackets). Reaching a cell uncalled is `#CALC!`; it is not added to `Cell`.
+  Scope is lexical. Named LAMBDAs through defined names are not built: `DefinedName` holds a literal or a
+  reference, and a formula-valued name is a format change that needs its own decision.
+- **The array-shaping functions read a range at the size written** (`__at`), not the size the binder clipped
+  it to, so `TAKE(A1:A10,-1)` is A10. Blank cells stay blank (Excel prints 0), the engine-wide rule for `=A9`.
+- **`.xlsx` formulas carry `_xlfn.`/`_xlpm.`** on export (`dash/src/xlfn.ts`); import strips the prefix only
+  from `XLFN_LIVE`, the functions dash computes as Excel does for every argument (LET, LAMBDA and this entry's
+  functions). Others keep it, and so keep Excel's cached value as before: `_xlfn.XLOOKUP(2.5,…,,-1)` must not go
+  live while dash's XLOOKUP ignores match_mode/search_mode, and `_xlfn.GROUPBY` round-trips with its prefix.

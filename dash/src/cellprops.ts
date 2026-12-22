@@ -47,15 +47,18 @@
 //    (`readEnteredDate` says why). In a cell already formatted Date, every
 //    unambiguous spelling is read (rule 8).
 //
-// 5. A MARK MAKES A FORMAT; a separator does not. Typing `50%` into an
-//    unformatted cell stores 0.5 and stamps `0%`; typing `$1,200.50` stores
-//    1200.5 and stamps `$#,##0.00`. Typing `1,200` stores 1200 and stamps
-//    NOTHING — a comma is how a person types a number, whereas a `%` or a
-//    currency symbol is a statement about what the number MEANS. A format is
-//    only ever stamped on a cell that had none; typing never overwrites a
-//    format somebody chose. `(5)` is -5 (accounting), and `€3,50` is 3.5 —
-//    the digits are read by import.ts's `readEntryNumber`, the same shapes a
-//    CSV is read with, and a field that fits BOTH conventions (`1,234`) goes
+// 5. WHAT WAS TYPED IS WHAT IS SHOWN. Typing `50%` into an unformatted cell
+//    stores 0.5 and stamps `0%`; typing `$1,200.50` stores 1200.5 and stamps
+//    `$#,##0.00`; typing `1,000,000` stores 1000000 and stamps `#,##0`, and
+//    `1,234.5` stamps `#,##0.0` — the grouping and the decimals the person
+//    wrote, as Excel keeps them. (Until 2026-12 a bare separator stamped
+//    nothing, on the argument that a comma is only how a person types; the
+//    cell then showed `1000000`, which is not what anybody typed.) Plain
+//    digits (`1200`, `12.50`) stamp nothing: there is no mark to keep. A
+//    format is only ever stamped on a cell that had none; typing never
+//    overwrites a format somebody chose. `(5)` is -5 (accounting), and
+//    `€3,50` is 3.5 — the digits are read by import.ts's `readEntryNumber`,
+//    the same shapes a CSV is read with, and a field that fits BOTH conventions (`1,234`) goes
 //    the way the VIEWER's own locale writes decimals.
 //
 //    This is what typing does on a spreadsheet since review finding 3.1. It
@@ -447,7 +450,7 @@ export function coerceInput(prev: CanvasCell | undefined, text: string): CanvasC
   if (choice?.kind === 'percent' && !num.pct) return { ...rest, v: num.n / 100 }
   if (has) return { ...rest, v: num.n }
 
-  // rule 5: a MARK makes a format, a separator does not
+  // rule 5: a mark makes a format — a %, a currency symbol, or a thousands separator
   if (num.pct) {
     return { ...rest, v: num.n, format: buildPattern({ ...DEFAULT_CHOICE, kind: 'percent', dp: num.dp, group: false }) }
   }
@@ -457,6 +460,9 @@ export function coerceInput(prev: CanvasCell | undefined, text: string): CanvasC
       v: num.n,
       format: buildPattern({ ...DEFAULT_CHOICE, kind: 'currency', dp: num.dp, group: true, symbol: num.symbol }),
     }
+  }
+  if (num.group) {
+    return { ...rest, v: num.n, format: buildPattern({ ...DEFAULT_CHOICE, kind: 'number', dp: num.dp, group: true }) }
   }
   return { ...rest, v: num.n }
 }
