@@ -775,7 +775,13 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
 
   // ───────────────────────────────────────────────────────────── reader
   const openedThread = (): Thread | null => (openMsg ? index.of.get(openMsg) ?? null : null);
-  const cursorThread = (): Thread | null => (cursorMsg ? index.of.get(cursorMsg) ?? null : null);
+  /** The cursor's conversation, while the list shows it. A search or another
+   *  split can leave the cursor on one it no longer shows, and a key such as e
+   *  must never act on mail nobody can see. */
+  const cursorThread = (): Thread | null => {
+    const th = cursorMsg ? index.of.get(cursorMsg) : undefined;
+    return th && rows.includes(th) ? th : null;
+  };
   /** The conversation whose row has keyboard focus, if one has. */
   const focusedRowThread = (): Thread | null => {
     const a = document.activeElement as HTMLElement | null;
