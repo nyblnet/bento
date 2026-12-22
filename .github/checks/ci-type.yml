@@ -445,3 +445,26 @@ jobs:
         # longer navigates away from the document), one-step undo, the download
         # and the clipboard, and a hostile file that must import as plain text.
         run: node scripts/test-type-markdown-browser.mjs
+  type-carets-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix type
+          npm run build:single --prefix type
+      - name: Two tabs draw each other's caret and selection where the text is; forged presence draws nothing
+        # Measured against a range each tab computes itself, not a style read
+        # back; plus the throttle, the fade, leaving, and hostile frames
+        # forged straight onto the same-machine channel.
+        run: node scripts/test-type-carets-browser.mjs

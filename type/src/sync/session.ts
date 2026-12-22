@@ -32,6 +32,7 @@ import {
 import type { Op } from '../../../kernel/src/sync/crdt.ts';
 import { SyncState } from './crdt.ts';
 import type { Store } from '../store.ts';
+import { encodeCaret } from '../caretpos.ts';
 
 /**
  * type's Store, presented as the store the kernel session expects.
@@ -84,9 +85,24 @@ export function hostStore(store: Store, onRemoteApplied?: () => void): HostStore
 }
 
 /** What a word-processing document knows that the session cannot work out. */
-function typeHost(store: Store, caret: () => { block: string }, onRemoteApplied?: () => void): SyncHost {
+/** Where this copy's caret is: a block id, and — when known — offsets into it. */
+export interface TypeCaret { block: string; at?: number; to?: number }
+
+function typeHost(store: Store, caret: () => TypeCaret, onRemoteApplied?: () => void,
+                  caretMoves?: (fn: () => void) => () => void): SyncHost {
+  const base = hostStore(store, onRemoteApplied);
   return {
-    store: hostStore(store, onRemoteApplied),
+    // The one event besides 'doc' this host has: the caret moved. It is not a
+    // document event, so it is answered here rather than taught to hostStore
+    // (whose other callers, in collab.ts, have no caret).
+    store: {
+      get doc() { return base.doc; },
+      on: (event: string, fn: () => void) =>
+        event === 'caret' ? (caretMoves ? caretMoves(fn) : () => {}) : base.on(event, fn),
+      emit: (event: string) => base.emit(event),
+      commit: (fn: () => void) => base.commit(fn),
+      setDirty: (v: boolean) => base.setDirty(v),
+    } as HostStore,
     engine: SyncState,
 
     heal(): boolean {
@@ -112,14 +128,19 @@ function typeHost(store: Store, caret: () => { block: string }, onRemoteApplied?
     },
 
     presence() {
-      return { at: caret().block, sel: [] };
+      // The offsets ride in `sel`, prefixed — see caretpos.ts for why there
+      // and not in a field of their own.
+      const c = caret();
+      return { at: c.block, sel: c.at === undefined ? [] : encodeCaret({ id: c.block, at: c.at, to: c.to }) };
     },
 
     // type's editor re-renders from one signal, so a structural change needs
     // no extra events beyond the 'doc' the session already emits.
     changeEvents: ['doc'],
     structureEvents: [],
-    presenceEvents: [],
+    // 'caret' is pushed by SyncSession.caretMoved — throttled there, because
+    // the relay's budget (200 frames / 10 s per socket) is shared with ops.
+    presenceEvents: ['caret'],
 
     carriesMedia(ops: Op[]): boolean {
       // A type document embeds fonts and images as doc-level assets rather
@@ -142,11 +163,52 @@ function typeHost(store: Store, caret: () => { block: string }, onRemoteApplied?
  * remotely" — see `hostStore` above. collab.ts passes `() => editor.render()`.
  */
 export class SyncSession extends KernelSession {
+  #caretFns: Set<() => void>;
+  #last = '';
+  #timer: ReturnType<typeof setTimeout> | null = null;
+  #sentAt = 0;
+  readonly #caret: () => TypeCaret;
+
   constructor(
     store: Store,
-    caret: () => { block: string } = () => ({ block: '' }),
+    caret: () => TypeCaret = () => ({ block: '' }),
     onRemoteApplied?: () => void,
   ) {
-    super(typeHost(store, caret, onRemoteApplied));
+    const fns = new Set<() => void>();
+    super(typeHost(store, caret, onRemoteApplied, (fn) => { fns.add(fn); return () => fns.delete(fn); }));
+    this.#caretFns = fns;
+    this.#caret = caret;
+  }
+
+  /**
+   * The local caret moved: push presence, at most once per CARET_PUSH_MS and
+   * only when where it is actually changed. Leading edge so a click is seen at
+   * once; trailing edge so the place a burst of arrow keys ENDS is the place
+   * peers are shown. The relay allows 200 frames per 10 s per socket for ops
+   * and presence together, and the heartbeat already spends one every 5 s.
+   */
+  caretMoved(): void {
+    const c = this.#caret();
+    const key = `${c.block}:${c.at ?? ''}:${c.to ?? ''}`;
+    if (key === this.#last) return;
+    const wait = this.#sentAt + CARET_PUSH_MS - Date.now();
+    if (wait <= 0) { this.#fire(key); return; }
+    if (this.#timer === null) {
+      this.#timer = setTimeout(() => {
+        this.#timer = null;
+        const n = this.#caret();
+        const k = `${n.block}:${n.at ?? ''}:${n.to ?? ''}`;
+        if (k !== this.#last) this.#fire(k);
+      }, wait);
+    }
+  }
+
+  #fire(key: string): void {
+    this.#last = key;
+    this.#sentAt = Date.now();
+    this.#caretFns.forEach(fn => { try { fn(); } catch { /* a presence push must not break typing */ } });
   }
 }
+
+/** Minimum gap between caret-driven presence frames: ≤ ~7 a second. */
+export const CARET_PUSH_MS = 150;
