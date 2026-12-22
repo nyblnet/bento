@@ -327,8 +327,11 @@ export class AtMentions {
     return this.peopleCache
   }
 
-  /** Clicks, keys and blur on the page area. Installed once; delegation survives repaints. */
-  install(main: HTMLElement): void {
+  /**
+   * Clicks, blur and drags on a page area. Delegation survives repaints; a NEW
+   * page area (a language change builds the window again) is attached anew.
+   */
+  attach(main: HTMLElement): void {
     main.addEventListener('click', (e) => {
       const chip = (e.target as HTMLElement).closest?.<HTMLElement>('.' + AT_CLASS)
       if (!chip || !main.contains(chip)) return
@@ -336,21 +339,6 @@ export class AtMentions {
       e.stopPropagation()
       this.activate(chip)
     })
-    // A chip is focusable only where nothing is editable (reading view, a
-    // read-only file), and Enter on it must OPEN it. On `window`, capture
-    // phase: the editor's own keymap listens on the document in the capture
-    // phase, finds the chip's line by `[data-edit]` and treats ⏎ as "split
-    // this block" — measured in reading view, Tab to a date and ⏎ emptied the
-    // line into a new block. Window capture runs first and keeps the key.
-    window.addEventListener('keydown', (e) => {
-      const chip = e.target as HTMLElement
-      if ((e.key === 'Enter' || e.key === ' ') && chip instanceof HTMLElement && chip.classList.contains(AT_CLASS) &&
-          main.contains(chip) && !chip.isContentEditable) {
-        e.preventDefault()
-        e.stopPropagation()
-        this.activate(chip)
-      }
-    }, true)
     // A token typed by hand becomes a chip when the caret leaves the line —
     // the tag rule (chips settle on blur, never mid-run). `focusout` follows
     // the editor's own `blur`, so this sees the line after it is canonical.
@@ -362,22 +350,41 @@ export class AtMentions {
         decorateAt(host, { editable: true })
       }
     })
-    // COPY, CUT AND DRAG CARRY THE TOKEN. A browser serializes what is DRAWN,
-    // and a shadow host's light DOM is not: "Ship @2026-12-22 now" was put on
-    // the clipboard as "Ship  now", so cutting a line and pasting it lost the
-    // date. The token goes instead, in both flavours.
-    for (const type of ['copy', 'cut'] as const) {
-      main.addEventListener(type, (e) => {
-        if (e.defaultPrevented || !e.clipboardData || !putSelection(e.clipboardData)) return
-        e.preventDefault()
-        if (type === 'cut' && !this.host.readOnly()) document.execCommand('delete')
-      })
-    }
     main.addEventListener('dragstart', (e) => {
       const el2 = e.target instanceof Element ? e.target : null
       if (!e.dataTransfer || el2?.closest('[draggable="true"],a,img')) return
       putSelection(e.dataTransfer)
     })
+  }
+
+  /** What the window and the document are listened to for, once. */
+  install(): void {
+    // A chip is focusable only where nothing is editable (reading view, a
+    // read-only file), and Enter on it must OPEN it. On `window`, capture
+    // phase: the editor's own keymap listens on the document in the capture
+    // phase, finds the chip's line by `[data-edit]` and treats ⏎ as "split
+    // this block" — measured in reading view, Tab to a date and ⏎ emptied the
+    // line into a new block. Window capture runs first and keeps the key.
+    window.addEventListener('keydown', (e) => {
+      const chip = e.target as HTMLElement
+      if ((e.key === 'Enter' || e.key === ' ') && chip instanceof HTMLElement && chip.classList.contains(AT_CLASS) &&
+          chip.closest('.sp-main') && !chip.isContentEditable) {
+        e.preventDefault()
+        e.stopPropagation()
+        this.activate(chip)
+      }
+    }, true)
+    // COPY, CUT AND DRAG CARRY THE TOKEN. A browser serializes what is DRAWN,
+    // and a shadow host's light DOM is not: "Ship @2026-12-22 now" was put on
+    // the clipboard as "Ship  now", so cutting a line and pasting it lost the
+    // date. The token goes instead, in both flavours.
+    for (const type of ['copy', 'cut'] as const) {
+      document.addEventListener(type, (e) => {
+        if (e.defaultPrevented || !(e.target instanceof Element) || !e.target.closest('.sp-main') || !e.clipboardData || !putSelection(e.clipboardData)) return
+        e.preventDefault()
+        if (type === 'cut' && !this.host.readOnly()) document.execCommand('delete')
+      })
+    }
     const leave = () => { if (document.visibilityState === 'hidden') this.leave() }
     document.addEventListener('visibilitychange', leave)
     window.addEventListener('pagehide', () => this.leave())

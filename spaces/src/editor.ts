@@ -293,7 +293,7 @@ export class Editor {
     // who the space's people are.
     this.at = new AtMentions(this.atHost)
     this.build()
-    this.at.install(this.main)
+    this.at.install()
     this.at.startReminders()
     // AFTER build(): `main` exists by then, and the marker layer is painted
     // into whatever the page paint just produced.
@@ -596,6 +596,7 @@ export class Editor {
     this.sidebar = el('nav', 'sp-side')
     this.sidebar.setAttribute('aria-label', t('Pages'))
     this.main = el('main', 'sp-main')
+    this.at.attach(this.main)
 
     this.inspector = el('aside', 'sp-insp')
     this.inspector.setAttribute('aria-label', t('Properties'))

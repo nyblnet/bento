@@ -397,6 +397,15 @@ try {
   await p2.evaluate(() => window.dispatchEvent(new Event('pagehide')))
   assert.match(await stored(), /,"\d+"\]\]$/, 'leaving a sealed space records only when it was left')
   step('a sealed space: no reminder date in localStorage, no words in a system notification')
+  // a language change builds the window again: the chips in it still answer
+  await p2.locator('.sp-lang').click()
+  await p2.getByText('Deutsch', { exact: true }).click()
+  await p2.waitForTimeout(200)
+  const was = await p2.evaluate(() => location.hash)
+  await p2.locator('.sp-at-date').first().click()
+  await p2.waitForTimeout(200)
+  assert.notEqual(await p2.evaluate(() => location.hash), was, 'after a language change, clicking a date still opens its journal entry')
+  step('after a language change, clicking a date still opens its journal entry')
   assert.deepEqual(errors, [], 'no runtime errors in the second space')
 
   console.log('\nspaces @-mentions: picker, chips, storage, undo, journal, reminders — all in the built shell')
