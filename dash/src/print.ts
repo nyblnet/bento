@@ -104,6 +104,7 @@ import { t } from './i18n.ts'
 import { formatValue, alignFor, TYPE_LABEL } from './format.ts'
 import { readCell, type Store } from './store.ts'
 import { hiddenSet, readFrozen } from './rowcol.ts'
+import { outlineOf, runAt } from './outline.ts'
 import { colToLetters } from './a1.ts'
 import { isErr, type Vec } from './formula.ts'
 import { computedColumns } from './links.ts'
@@ -850,15 +851,19 @@ function canvasMarkup(
   // the renderer repeats them on every page by the same `table-header-group`
   // rule that repeats the column letters, and they leave the body — a title
   // row inside the area prints once at the top of page one, not twice.
+  // What a closed group hides stays off the paper, as in Excel; the letters and
+  // numbers in the margins jump over it.
+  const hr = outlineOf(sheet, 'rows').hidden
+  const hc = outlineOf(sheet, 'cols').hidden
   const titles = parseTitleRows(eff.setup.titleRows)
   const titleRows: number[] = []
-  if (titles) for (let r = titles.top; r <= titles.bottom; r++) titleRows.push(r)
+  if (titles) for (let r = titles.top; r <= titles.bottom; r++) if (!runAt(hr, r)) titleRows.push(r)
   const titleSet = new Set(titleRows)
   const bodyRows: number[] = []
-  for (let r = top; r <= bottom; r++) if (!titleSet.has(r)) bodyRows.push(r)
+  for (let r = top; r <= bottom; r++) if (!titleSet.has(r) && !runAt(hr, r)) bodyRows.push(r)
 
   const cols: number[] = []
-  for (let c = left; c <= right; c++) cols.push(c)
+  for (let c = left; c <= right; c++) if (!runAt(hc, c)) cols.push(c)
   const widths = cols.map((c) => canvasColW(sheet, c))
   const allRows = [...titleRows, ...bodyRows]
   const bodyH = allRows.reduce((n, r) => n + canvasRowH(sheet, r), 0) + (eff.headings ? HEAD_H : 0)

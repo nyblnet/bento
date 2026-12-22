@@ -249,5 +249,25 @@ const hiddenRows = (d: DashDoc, n = 12): number[] =>
   ok(isHidden(sheetOf(d), 'cols', 0) && !first.hidden.length, 'a commit is seen at once')
 }
 
+{
+  console.log('a closed group is not printed')
+  const { registerHooks } = await import('node:module')
+  registerHooks({ load: (url, context, next) => (url.endsWith('.css') ? { format: 'module', source: 'export {}', shortCircuit: true } : next(url, context)) })
+  const { buildPrintable, DEFAULT_OPTIONS } = await import('../dash/src/print.ts')
+  const print = (extra: Record<string, unknown>): string => {
+    const d = doc(extra)
+    ;(sheetOf(d) as unknown as { cells: object }).cells = { A1: { v: 'top' }, A2: { v: 'ROWHID' }, B1: { v: 'COLHID' }, C3: { v: 'end' } }
+    return buildPrintable(d, [{ sheet: sheetOf(d) }] as never, DEFAULT_OPTIONS).html
+  }
+  const open = print({})
+  ok(open.includes('ROWHID') && open.includes('COLHID'), 'control: with nothing closed, everything prints')
+  const shut = print({ rowOutline: { levels: [[1, 1, 1]], hidden: [[1, 1]] }, colOutline: { levels: [[1, 1, 1]], hidden: [[1, 1]] } })
+  ok(shut.includes('top') && shut.includes('end') && !shut.includes('ROWHID') && !shut.includes('COLHID'), 'a hidden row and a hidden column stay off the paper')
+  ok(!shut.includes('>B</th>') && shut.includes('>C</th>') && !shut.includes('>2</td>') && shut.includes('>3</td>'), 'and the letters and numbers jump over them')
+  let threw = ''
+  try { print({ colOutline: { levels: [[0, 2, 1]], hidden: [[0, 2]] } }) } catch (e) { threw = String(e) }
+  ok(threw === '', `every column hidden does not break the job ${threw}`)
+}
+
 console.log(`\n${failures ? `${failures} FAILURES` : 'ALL PASS'} (${checks} checks)`)
 if (failures) process.exit(1)

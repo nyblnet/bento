@@ -71,7 +71,6 @@ import {
 } from './cellformula.ts'
 import { emptyArgumentTo, FUNCTIONS } from './formula.ts'
 import { boundNames, fromXlsxFormula, toXlsxFormula, XLFN_LIVE } from './xlfn.ts'
-import { FUNCTIONS } from './formula.ts'
 import { computedColumns } from './links.ts'
 import { t } from './i18n.ts'
 import { TYPE_LABEL, readPattern } from './format.ts'
