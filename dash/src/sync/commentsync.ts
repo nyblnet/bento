@@ -109,6 +109,11 @@ export function mintComment(
   const raw = sheet && Array.isArray(sheet.comments) ? sheet.comments as unknown[] : []
   const prev = raw.find((c) => idOf(c) === p.id)
   if (p.comment === undefined) return prev === undefined ? [] : [[CM_GONE, true]]
+  // Two people may add a reply with no id at the same moment, so one minted
+  // here is random. (By position, as for a file, both would get the same.)
+  for (const x of isObj(p.comment) && Array.isArray(p.comment.replies) ? p.comment.replies as unknown[] : []) {
+    if (isObj(x) && !keyable(x.id)) x.id = `cmt-${Math.random().toString(36).slice(2, 10)}`
+  }
   keyComments({ comments: [p.comment] })
   const before = threadParts(prev)
   const after = threadParts(p.comment)
@@ -132,7 +137,15 @@ export function mintComment(
     if (stableText(a) === stableText(before.get(k)) && (prev !== undefined || k !== CM_BODY)) continue
     out.push([k, a])
   }
-  if (prev === undefined && eng?.regs[cmNode(p.sheet, p.id)]?.[CM_GONE]) out.push([CM_GONE, undefined])
+  if (prev === undefined && eng) {
+    // Added again without being an undo: THIS is the thread now. What a delete
+    // parked would come back on every other replica the moment it is, so each
+    // parked part this one lacks is written as absent, and nothing stays parked.
+    const node = cmNode(p.sheet, p.id)
+    for (const [k, ent] of Object.entries(eng.stash[node] ?? {})) if (k !== CM_GONE && 'v' in ent && !after.has(k)) out.push([k, undefined])
+    delete eng.stash[node]
+    if (eng.regs[node]?.[CM_GONE]) out.push([CM_GONE, undefined])
+  }
   return out
 }
 

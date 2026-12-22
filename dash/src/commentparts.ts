@@ -79,26 +79,37 @@ export function keyComments(sheet: unknown): Array<{ id: string; became: string 
   const out: Array<{ id: string; became: string }> = []
   const list = isObj(sheet) ? sheet.comments : undefined
   if (!Array.isArray(list)) return out
-  const mint = (item: Record<string, unknown>, stem: string, taken: Set<string>): void => {
+  // `next` remembers where the search for a base stopped: starting over for each
+  // of 40,000 replies sharing one id took over a minute.
+  const mint = (item: Record<string, unknown>, stem: string, taken: Set<string>, next: Map<string, number>): void => {
     const was = typeof item.id === 'string' ? item.id : ''
     const base = was.split(NS).join('') || stem
     let id = base
-    for (let i = 2; taken.has(id); i++) id = `${base}~${i}`
+    let i = next.get(base) ?? 2
+    while (taken.has(id)) id = `${base}~${i++}`
+    next.set(base, i)
+    taken.add(id)
     item.id = id
     out.push({ id: was, became: id })
   }
   const own = (items: unknown[]): Set<string> => new Set(items.map(idOf).filter((x): x is string => keyable(x)))
   const threads = own(list)
+  const seenThreads = new Set<string>()
+  const nextThread = new Map<string, number>()
   list.forEach((c, i) => {
     if (!isObj(c)) return
     // (a thread with no id at all is an entry nothing here can address: left as it is)
-    if (typeof c.id === 'string' && !keyable(c.id)) mint(c, `thread-${i + 1}`, threads)
+    if (typeof c.id === 'string') {
+      if (!keyable(c.id) || seenThreads.has(c.id)) mint(c, `thread-${i + 1}`, threads, nextThread)
+      seenThreads.add(c.id)
+    }
     if (!Array.isArray(c.replies)) return
     const taken = own(c.replies)
     const seen = new Set<string>()
+    const next = new Map<string, number>()
     c.replies.forEach((r, k) => {
       if (!isObj(r)) return
-      if (!keyable(r.id) || seen.has(r.id)) { mint(r, `reply-${k + 1}`, taken); taken.add(r.id as string) }
+      if (!keyable(r.id) || seen.has(r.id)) mint(r, `reply-${k + 1}`, taken, next)
       seen.add(r.id as string)
     })
   })

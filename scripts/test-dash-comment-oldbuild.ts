@@ -393,6 +393,56 @@ console.log('\na whole list committed by a script is the edits it amounts to')
   ok(settled([A, B]) && !B.list.length && B.sheet.comments === undefined, 'as is dropping the list')
 }
 
+console.log('\na thread added again, threads sharing an id, and several edits in one commit')
+{
+  const T = JSON.stringify(shared())
+  const pair = (text = T): [Copy, Copy] => [new Copy(NEW, text), new Copy(NEW, text)]
+  const list = (c: Copy, comments: unknown): void => c.store.commit({ op: 'setSheetProps', sheet: 'sh1', props: { comments } })
+  {
+    const [A, B] = pair(), L = new Copy(NEW, T)
+    list(A, clone(A.sheet.comments).slice(1)); A.store.undo(); quiet([A, B])
+    A.s.shipSnapshot(); for (const f of A.take()) { B.hear(f); L.hear(f) }
+    ok(!!L.thread('file1') && said(L) === said(A) && settled([A, B, L]), 'a thread a script dropped and its undo restored is there for somebody who joins by snapshot')
+  }
+  {
+    const [A, B] = pair()
+    const { replies: _r, ...bare } = clone(A.sheet.comments[0])
+    A.drop('file1'); quiet([A, B])
+    A.commit({ op: 'setComment', sheet: 'sh1', id: 'file1', comment: bare })
+    ok(settled([A, B]) && texts(B.thread('file1')) === '' && !!B.thread('file1'), 'one deleted and added again without its reply comes back without it everywhere')
+  }
+  {
+    const d = shared(); d.sheets[0].comments.push({ ...d.sheets[0].comments[1], text: 'twin' })
+    const [A, B] = pair(JSON.stringify(d))
+    ok(new Set(A.list.map((c) => c.id)).size === 3 && said(A) === said(B), 'two threads sharing an id in a file get ids of their own')
+    A.drop('file2'); B.drop('file2'); quiet([A, B])
+    const [C, D] = pair(JSON.stringify(d))
+    C.drop('file2'); D.reply('file2', 'hi')
+    ok(settled([A, B]) && settled([C, D]) && A.list.some((c) => c.text === 'twin') && C.list.some((c) => c.text === 'twin'), 'so deleting one at once, or while somebody answers it, leaves the other for everybody')
+  }
+  {
+    const [A, B] = pair()
+    A.store.commit([NEW.C.replyPatch(A.sheet, 'file2', 'A', 'one'), NEW.C.setResolvedPatch(A.sheet, 'file2', true, 'A')])
+    const first = said(A)
+    ok(settled([A, B]) && said(B) === first, `a reply and a Resolve in one commit leave everybody what they left their author (${texts(B.thread('file2'))}, ${B.thread('file2')!.resolved})`)
+    const [C, D] = pair()
+    C.store.commit([{ op: 'setSheetProps', sheet: 'sh1', props: { comments: clone(C.sheet.comments).slice(1) } }, { op: 'setSheetProps', sheet: 'sh1', props: { comments: clone(C.sheet.comments).slice(0, 1) } }])
+    ok(settled([C, D]) && D.list.map((c) => c.id).join() === 'file1', 'and so do two whole lists')
+  }
+  {
+    const [A, B] = pair()
+    const say = (c: Copy, text: string): void => c.commit({ op: 'setComment', sheet: 'sh1', id: 'file2', comment: { ...clone(c.thread('file2')), replies: [{ author: 'S', at: AT, text }] } })
+    say(A, 'from A'); say(B, 'from B')
+    ok(settled([A, B]) && ['from A', 'from B'].every((x) => texts(A.thread('file2')).includes(x)), 'two scripts adding a reply with no id at once keep both')
+  }
+  {
+    const d = shared(); d.sheets[0].comments[0].replies = Array.from({ length: 20000 }, () => ({ id: 'r' }))
+    const text = JSON.stringify(d), t0 = performance.now()
+    const r = NEWM.parseDoc(text), ms = performance.now() - t0
+    ok(r.ok && new Set(r.doc.sheets[0].comments[0].replies.map((x: any) => x.id)).size === 20000 && ms < 3000, `20,000 replies sharing one id open at once (${Math.round(ms)} ms)`)
+  }
+}
+
 console.log('\nundoing a delete gives back what only the file said')
 {
   const d = shared()

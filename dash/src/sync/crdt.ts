@@ -884,8 +884,32 @@ export class DashSync {
    */
   local(doc: DashDoc, patches: Patch[]): Op[] {
     const ops: Op[] = []
+    this.cmBatch = patches.length > 1 ? new Map() : null
     for (const p of patches) this.localOne(doc, p, ops)
+    this.cmBatch = null
     return ops
+  }
+
+  /** The sheets this commit's earlier patches have already commented on, as they
+   *  left them; null outside a commit of several. */
+  private cmBatch: Map<string, DashDoc> | null = null
+
+  /**
+   * The document as the NEXT comment patch of this commit will find it. Patches
+   * are minted before any of them is applied, but the store applies them in
+   * turn: minted against the untouched thread, the second of a reply and a
+   * Resolve took the reply back.
+   */
+  private cmView(doc: DashDoc, sheetId: string): DashDoc {
+    if (!this.cmBatch) return doc
+    let v = this.cmBatch.get(sheetId)
+    if (!v) {
+      const s = doc.sheets.find((x) => x.id === sheetId) as (Sheet & { comments?: unknown }) | undefined
+      if (!s) return doc
+      v = { sheets: [{ ...s, comments: clone(s.comments) }] } as unknown as DashDoc
+      this.cmBatch.set(sheetId, v)
+    }
+    return v
   }
 
   private localOne(doc: DashDoc, p: Patch, ops: Op[]): void {
@@ -895,6 +919,8 @@ export class DashSync {
       ops.push(o)
       return o
     }
+    // A sheet brought in whole goes out as its author will hold it (keyComments).
+    if (p.op === 'setSheet' && p.sheet) keyComments(p.sheet)
     switch (p.op) {
       case 'setCells': {
         // dictLen is a local undo artefact (it truncates a dictionary this edit
@@ -1132,7 +1158,11 @@ export class DashSync {
       }
       case 'setSheetProps': {
         const n = shNode(p.sheet)
-        this.mintCommentList(doc, p, push)
+        const view = this.cmView(doc, p.sheet)
+        this.mintCommentList(view, p, push)
+        if (view !== doc && ('comments' in p.props || p.drop?.includes('comments'))) {
+          (view.sheets[0] as { comments?: unknown }).comments = clone(p.props.comments)
+        }
         for (const [k, v] of Object.entries(p.props)) {
           if (k === 'comments') continue // minted above, thread by thread
           const o = push<SetOp>({ ...this.stamp(), op: 'set', n, k, v: clone(v) })
@@ -1157,7 +1187,9 @@ export class DashSync {
         break
       }
       case 'setComment': {
-        this.mintThread(doc, p, push)
+        const view = this.cmView(doc, p.sheet)
+        this.mintThread(view, p, push)
+        if (view !== doc) applyPatch(view, clone(p))
         break
       }
       default:
