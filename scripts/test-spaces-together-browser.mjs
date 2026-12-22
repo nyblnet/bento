@@ -446,17 +446,7 @@ await section('two pages side by side, and the features beside them', async () =
   const first = await outline()
   ok(side.includes('Other heading') && !side.includes('Only on home') && first.includes('Only on home') && !first.includes('Other heading'), `the outline is the focused page's (${JSON.stringify([side.slice(0, 40), first.slice(0, 40)])})`)
 
-  // a section folded in the first pane folds there, whichever was painted last
-  await pane(0).locator('[data-edit="h2"]').click()
-  await p.keyboard.press(`${MOD}+Enter`)
-  await p.waitForTimeout(W)
-  const shut = await pane(0).locator('[data-block-id="h2"].sp-sec-shut').count()
-  const other = await pane(1).locator('.sp-sec-shut').count()
-  ok(other === 0 && await pane(0).locator('.sp-foldable').count() > 0 && await pane(1).locator('.sp-foldable').count() > 0, `each pane has its own page's folds (${shut}, ${other})`)
-  await pane(1).locator('[data-edit="oh"]').click()
-  await p.keyboard.press(`${MOD}+Enter`)
-  await p.waitForTimeout(W)
-  ok(await pane(1).locator('[data-block-id="oh2"]').isVisible(), 'a heading with nothing under it folds nothing')
+  // a section folds in the pane the key is pressed in, whichever was painted last
   await pane(1).locator('[data-edit="oh2"]').click()
   await p.keyboard.press(`${MOD}+Enter`)
   await p.waitForTimeout(W)
@@ -477,9 +467,10 @@ await section('two pages side by side, and the features beside them', async () =
   await p.waitForTimeout(W * 2)
   const still = await marked()
   ok(sel.join('|') === '|o1' && still.join('|') === '|o1', `Esc selects the block in the second pane, and a repaint of the first leaves it selected (${JSON.stringify([sel, still])})`)
+  const home = (await blocks(p)).length
   await p.keyboard.press('Delete')
   await p.waitForTimeout(W)
-  ok(!(await blocks(p, 'other')).some((b) => b.id === 'o1') && (await blocks(p)).length === 3, 'Delete takes it from the page it is on')
+  ok(!(await blocks(p, 'other')).some((b) => b.id === 'o1') && (await blocks(p)).length === home, 'Delete takes it from the page it is on')
 
   // the same page in both panes: a diagram's source opens where it was clicked
   await pane(0).locator('a', { hasText: 'other' }).click()

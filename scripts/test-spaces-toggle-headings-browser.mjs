@@ -97,6 +97,8 @@ const GOALS = ['g1', 'g2', 'g3', 'h-detail', 'g4']
 const docJson = (page) => page.evaluate(() => JSON.stringify(window.bento.doc))
 const dirty = (page) => page.evaluate(() => !!document.querySelector('.sp-dirty.sp-on'))
 const clickCenter = async (page, sel) => {
+  // a long menu scrolls on a short window
+  await page.locator(sel).first().scrollIntoViewIfNeeded()
   const box = await page.locator(sel).first().boundingBox()
   if (!box) throw new Error(`no box for ${sel}`)
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
