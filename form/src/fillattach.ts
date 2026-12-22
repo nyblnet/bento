@@ -88,8 +88,8 @@ export interface AttachHost {
   /** false once the form was cleared or taken down: what a slow read brings
    *  after that belongs to somebody who has gone */
   alive(): boolean
-  /** a file is being read; resolves false when it could not be, or another
-   *  took its place. Next, Back and Submit wait for it. */
+  /** a file is being read; resolves false when it could not be, true when it is
+   *  in or no longer wanted. Next, Back and Submit wait for it. */
   reading(done: Promise<boolean>): void
 }
 
@@ -230,8 +230,10 @@ export function fileControl(o: AttachHost): AttachControl {
   const status = h('p', 'fm-fill-sr')
   status.setAttribute('aria-live', 'polite')
 
-  /** the latest pick: a slower earlier read never lands over it */
+  /** the latest pick: a slower earlier read never lands over it, and is let
+   *  go of at once, so nothing waits for a file nobody is sending */
   let turn = 0
+  let letGo: ((done: boolean) => void) | null = null
   const show = (): void => {
     const f = readFile(o.current)
     chip.replaceChildren()
@@ -263,13 +265,14 @@ export function fileControl(o: AttachHost): AttachControl {
     if (!acceptsFile(item, cleanFileName(file.name), cleanMime(file.type))) { o.refuse('fileType'); return }
     if (file.size > fileMax(item)) { o.refuse('fileTooLarge'); return }
     const mine = ++turn
+    letGo?.(true)
     // said on the screen: on a phone, or from a synced folder, this can take a while
     const shown = h('span', 'fm-fill-file-name', t('Reading {name}…', { name: file.name }))
     shown.dir = 'auto'
     chip.replaceChildren(shown)
     chip.hidden = false
-    o.reading(file.arrayBuffer().then((buf) => {
-      if (mine !== turn || !o.alive()) return false
+    const read = file.arrayBuffer().then((buf) => {
+      if (mine !== turn || !o.alive()) return true
       const v = encodeFile({ name: file.name, type: file.type, size: buf.byteLength, data: bytesToB64(new Uint8Array(buf)) })
       o.refuse(null)
       o.current = v
@@ -278,11 +281,12 @@ export function fileControl(o: AttachHost): AttachControl {
       status.textContent = t('Attached {name}.', { name: file.name })
       return true
     }, () => {
-      if (mine !== turn || !o.alive()) return false
+      if (mine !== turn || !o.alive()) return true
       show()
       o.refuse('badFile')
       return false
-    }))
+    })
+    o.reading(new Promise<boolean>((done) => { letGo = done; void read.then(done, () => done(false)) }))
   })
 
   const row = h('div', 'fm-fill-file')
