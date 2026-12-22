@@ -74,6 +74,12 @@ function windowNarrow(): NarrowSource {
  *  Viewer state: never in the file, never in storage. */
 const chosenView = new Map<string, boolean>()
 
+/** A collector's next person starts where the form starts, not where the last
+ *  person switched to (rule 6): the host calls this between people. */
+export function forgetView(docId: string): void {
+  chosenView.delete(docId)
+}
+
 /** Fields a letter key types into rather than picks with (rule 7). */
 const TEXT_INPUTS = new Set(['text', 'email', 'url', 'tel', 'number', 'date', 'time', 'search', 'password', 'datetime-local', 'month', 'week'])
 const typesText = (el: EventTarget | null): boolean =>
@@ -1447,6 +1453,9 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     }
     const next = button('fm-btn fm-primary', t('Next person'), () => {
       if (!c.state().next) return
+      // one person's "one question at a time" or "whole page" is not the next one's (rule 6)
+      forgetView(doc.docId)
+      oneAt = doc.settings?.oneAtATime === true
       c.onNext()
       // the host drew the form again (another language): that mount starts blank
       if (dead) return

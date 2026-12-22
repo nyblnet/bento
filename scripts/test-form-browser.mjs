@@ -5922,6 +5922,53 @@ try {
     } catch (e) { scale = { error: String(e.message).split('\n')[0] } }
     ok(scale.doc === 7 && scale.steps === 7, `a scale's top set in the inspector redraws the open card's picture at once (${JSON.stringify(scale)})`)
 
+    // 5. on a collector one person's view (one question at a time or the whole
+    //    page) is not the next person's: Next person and the kiosk's return reset it
+    let views = {}
+    try {
+      const vDoc = { ...REVIEW, docId: '00000000-0000-4000-8000-0000000e5c36', settings: { kioskIdle: 0, kioskReturn: 2 }, pages: [REVIEW.pages[0]] }
+      await ro.evaluate((d) => window.bento.loadDoc({ ...d, collect: { ...window.bento.doc.collect } }), vDoc)
+      const vFile = join(tmp, 'review-views-collector.bento.html')
+      writeFileSync(vFile, await ro.evaluate(() => window.bento.serializeCollector()))
+      const vp = await rc.newPage()
+      vp.setDefaultTimeout(5000)
+      watch(vp, 'review views collector')
+      await vp.goto(pathToFileURL(vFile).href)
+      await vp.waitForFunction(() => window.bento?.mode === 'collector')
+      const view = () => vp.evaluate(() => document.querySelector('form[data-fill]')?.dataset.view ?? '')
+      const person = async () => {
+        await pastStart(vp)
+        const start = await view()
+        await vp.locator('[data-one-at-a-time]').click()
+        const switched = await view()
+        for (let i = 0; i < 5; i++) {
+          const next = vp.locator('[data-fill] button', { hasText: /^Next$/ })
+          if (await next.count() && await next.isVisible()) await next.click(); else break
+        }
+        await vp.locator('[data-fill] button[type="submit"]').click()
+        await vp.waitForSelector('.fm-fill-done[data-phase="kept"]', { timeout: 6000 })
+        return { start, switched }
+      }
+      const first = await person()
+      // Next person, pressed before the kiosk's return
+      await vp.locator('[data-next-person]').click()
+      const afterNext = await view()
+      // the second person switches to one question at a time too, then the kiosk returns to the start by itself
+      if (await view() !== 'one') await vp.locator('[data-one-at-a-time]').click()
+      const secondSwitched = await view()
+      for (let i = 0; i < 5; i++) {
+        const next = vp.locator('[data-fill] button', { hasText: /^Next$/ })
+        if (await next.count() && await next.isVisible()) await next.click(); else break
+      }
+      await vp.locator('[data-fill] button[type="submit"]').click()
+      await vp.waitForSelector('[data-kiosk-start]', { timeout: 8000 })
+      await pastStart(vp)
+      const afterReturn = await view()
+      views = { first, afterNext, secondSwitched, afterReturn }
+      await vp.close()
+    } catch (e) { views = { ...views, error: String(e.message).split('\n')[0] } }
+    ok(views.first?.start === 'pages' && views.first?.switched === 'one' && views.afterNext === 'pages' && views.secondSwitched === 'one' && views.afterReturn === 'pages',
+      `on a collector, the view one person switched to is not the next person's: Next person and the kiosk's return both start on the form's own (${JSON.stringify(views)})`)
     await ro.close()
   } catch (e) {
     ok(false, `the review-finding rows ran to the end (${String(e?.message ?? e).split('\n')[0]})`)

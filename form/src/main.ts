@@ -68,7 +68,7 @@ import { mintCollectKey, fingerprint, seal, open as openEnvelope, encodeCode, en
 import { envelopesFromFileText, looksLikeHtml, readCollectorFile, MAX_COLLECTOR_FILE_CHARS } from './collectorfile.ts'
 import { counted, toCSV } from './results.ts'
 import { toDashDoc } from './dashdoc.ts'
-import { mountFill } from './fill.ts'
+import { forgetView, mountFill } from './fill.ts'
 import { prefillAnswers, readFragment } from './recall.ts'
 import { mountDevicePreview } from './devicepreview.ts'
 import { isClosed } from './rules.ts'
@@ -758,6 +758,8 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
   let sealing = false
   const bootLocale = locale()
   const toStart = (): void => {
+    // back to the start (auto-return, idle expiry): the next person's view is the form's own
+    forgetView(doc.docId)
     current = null
     held = null
     starting = true
