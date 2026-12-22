@@ -376,8 +376,10 @@ anim, charts, i18n, sync), shared by every app.
   deck) or bg2 — ids `theme-backdrop`, `-glow`, `-motif` with
   `role:'backdrop'` (model.ts `BACKDROP_IDS`/`isBackdrop`) are RESERVED and
   theme-owned: a swap replaces or removes them (an author who unlocks and
-  edits one loses that on the next theme), a manual slide background drops
-  them, `layoutElementIds` counts them so an undressed `applyLayout` drops
+  edits one loses that on the next theme), a manual slide background ends in
+  `redressSlide` (drops or re-lays them), every reorder in `backdropFirst`
+  ("back" is just above them: the base is opaque), `layoutElementIds`
+  counts them so an undressed `applyLayout` drops
   them rather than paint them over content (pass layouts through
   `dressLayouts` to carry them), and page-size edits call `fitBackdrops`.
   Not `slide.background`: a ref flattens a gradient string to one hex.

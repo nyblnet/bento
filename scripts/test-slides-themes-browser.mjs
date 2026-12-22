@@ -33,7 +33,11 @@
 //      the deck's own theme shows nothing; ⌘Z in the dialog recomputes it.
 //      The card docks beside the slide over a clear scrim (a phone's sheet
 //      leaves the slide's top in view). An applied backdrop is on the
-//      canvas, locked: a click on it selects nothing.
+//      canvas, locked: a click on it selects nothing. The input that moved
+//      last wins: arrows under a resting pointer preview the focused tile.
+//  10. ON A DRESSED SLIDE, by the pixel: a theme colour chosen as the slide's
+//      background shows; Send to back and Send backward keep the element
+//      above the backdrop, in view.
 import { fileURLToPath } from 'node:url'
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
 import { join } from 'node:path'
@@ -447,6 +451,19 @@ try {
     ok(!(await a.$('.ed-themes')) && !(await a.$(PREVIEW)), 'Esc closes the gallery and takes the preview with it')
     ok(await a.evaluate(() => JSON.stringify(window.bento.doc)) === before.doc, '…and the document is untouched')
 
+    // …with the pointer still resting on another tile: the keys moved last
+    await openFromFile(a); await a.waitForTimeout(200)
+    await a.hover('.ed-theme-tile[data-theme="aurora"]'); await a.waitForTimeout(150)
+    await a.focus('.ed-theme-tile[data-theme="classic"]')
+    await a.keyboard.press('ArrowRight'); await a.waitForTimeout(250)
+    ok(await inkOf(a, `${PREVIEW} [data-el-id="lt-title"]`) === 'rgb(13, 27, 46)', `an arrow with the pointer resting on Aurora previews the focused Bento (${await inkOf(a, `${PREVIEW} [data-el-id="lt-title"]`)})`)
+    await a.keyboard.press('Enter'); await a.waitForTimeout(400)
+    ok(!(await a.$(PREVIEW)) && await inkOf(a, CANVAS_TITLE) === 'rgb(13, 27, 46)', `…and Enter shows the slide itself in Bento, no preview left over it (${await inkOf(a, CANVAS_TITLE)})`)
+    await a.hover('.ed-theme-tile[data-theme="aurora"]', { position: { x: 20, y: 20 } }); await a.waitForTimeout(250)
+    ok(await inkOf(a, `${PREVIEW} [data-el-id="lt-title"]`) === 'rgb(234, 240, 255)', '…until the pointer moves again')
+    await a.keyboard.press(`${MOD}+z`); await a.waitForTimeout(200)
+    await a.keyboard.press('Escape'); await a.waitForTimeout(150)
+
     // 5. Enter commits: the theme, no overlay, one ⌘Z back
     await openFromFile(a); await a.waitForTimeout(200)
     await a.focus('.ed-theme-tile[data-theme="classic"]')
@@ -491,6 +508,62 @@ try {
     await a.waitForTimeout(100)
     ok((await a.evaluate(() => window.bento.selection)).length === 0, 'a click on it selects nothing')
     await ctx2.close()
+  })
+
+  console.log('\n10. a dressed slide, by the pixel\n')
+  await run(async () => {
+    const { p, ctx } = await open(1440)
+    await openFromFile(p)
+    await p.click('.ed-theme-tile[data-theme="aurora"]'); await p.waitForTimeout(300)
+    await p.keyboard.press('Escape'); await p.waitForTimeout(250)
+    const S = '.ed-stage-scale > .bento-slide'
+    const pixel = async (sel, dx, dy) => {
+      const r = await p.locator(sel).boundingBox()
+      const png = (await p.screenshot({ clip: { x: r.x + r.width * dx, y: r.y + r.height * dy, width: 1, height: 1 } })).toString('base64')
+      return p.evaluate(async (u) => {
+        const img = new Image(); img.src = u; await img.decode()
+        const c = document.createElement('canvas'); c.width = c.height = 1
+        const g = c.getContext('2d'); g.drawImage(img, 0, 0)
+        return [...g.getImageData(0, 0, 1, 1).data.slice(0, 3)]
+      }, 'data:image/png;base64,' + png)
+    }
+    const off = (a, hex) => Math.max(...a.map((v, i) => Math.abs(v - parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16))))
+    const ids = () => p.evaluate(() => window.bento.doc.slides[0].elements.map((e) => e.id))
+    const pick = async (name) => {
+      await p.locator('.ed-props .ed-colorref').first().locator('.ed-color-token-name').click(); await p.waitForTimeout(250)
+      await p.locator('[role=menuitem],[role=option],[role=menuitemradio]').filter({ hasText: name }).first().click(); await p.waitForTimeout(300)
+    }
+    const pal = await p.evaluate(() => window.bento.doc.theme.palette)
+    const was = await ids(), page = await pixel(S, 0.02, 0.98)
+    await pick('Accent 2')
+    const acc = await pixel(S, 0.02, 0.98)
+    ok(off(acc, pal.accent2) <= 2, `Accent 2 as the slide's background is what the canvas shows (${page} → ${acc}, ${pal.accent2})`)
+    await p.evaluate(() => document.activeElement?.blur())
+    await p.keyboard.press(`${MOD}+z`); await p.waitForTimeout(300)
+    ok((await ids()).join() === was.join() && was[0] === 'theme-backdrop' && String(await pixel(S, 0.02, 0.98)) === String(page), '…one ⌘Z brings the colour and the backdrop back together')
+    await pick('Background 2')
+    const em = await p.evaluate(() => { const s = window.bento.doc.slides[0]; return { bg: s.background, first: s.elements[0].id, fill: s.elements[0].fill } })
+    const emPx = await pixel(S, 0.02, 0.98)
+    ok(em.bg === pal.bg2 && em.first === 'theme-backdrop' && em.fill === pal.bg2 && String(emPx) !== String(page), `Background 2 shows, in the theme's backdrop for it (${page} → ${emPx})`)
+    await p.evaluate(() => document.activeElement?.blur())
+    await p.keyboard.press(`${MOD}+z`); await p.waitForTimeout(300)
+
+    // Order: "back" is above the backdrop
+    const MINE = `${S} [data-el-id="mine"]`
+    const centre = async () => { const r = await p.locator(MINE).boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2] }
+    const bds = was.filter((id) => id.startsWith('theme-backdrop'))
+    const c = await centre()
+    await p.mouse.click(...c); await p.waitForTimeout(150)
+    await p.mouse.click(...c, { button: 'right' }); await p.waitForTimeout(200)
+    await p.getByText('Send to back', { exact: true }).click(); await p.waitForTimeout(300)
+    ok((await ids()).join() === [...bds, 'mine', ...was.filter((id) => id !== 'mine' && !bds.includes(id))].join(), `Send to back puts it just above the backdrop (${(await ids()).join()})`)
+    const low = (await ids()).join()
+    await p.locator('[title="Stacking order"]').filter({ visible: true }).first().click(); await p.waitForTimeout(150)
+    await p.getByText('Send backward', { exact: true }).click(); await p.waitForTimeout(300)
+    ok((await ids()).join() === low, '…and Send backward from there leaves it there')
+    await p.keyboard.press('Escape'); await p.mouse.move(5, 5); await p.waitForTimeout(200)
+    ok(off(await pixel(MINE, 0.5, 0.25), '#12AB34') <= 2, `…still painted on the canvas (${await pixel(MINE, 0.5, 0.25)})`)
+    await ctx.close()
   })
 
   ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`)

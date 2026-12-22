@@ -42,7 +42,7 @@
 // ordinary diff for collaborators.
 
 import type { BentoDoc, ShapeElement, Slide, SlideElement, TextElement } from './model.ts'
-import { builtinLayouts, chartColorsFor, deriveChartPalette, FONT_STACK, isBackdrop } from './model.ts'
+import { BACKDROP_IDS, builtinLayouts, chartColorsFor, deriveChartPalette, FONT_STACK, isBackdrop } from './model.ts'
 import { canonicalAlphaRefs, formatThemeRef, keepAlpha, OWN_ALPHA, paletteOf, parseThemeRef, resolveRef, resolveThemeRefs, setColor, type Palette } from './palette.ts'
 import { LIMITS } from './untrusted.ts'
 import { syncTokenRefs } from './tokens.ts'
@@ -824,10 +824,25 @@ export function dressSlide(doc: BentoDoc, s: Slide, th: DeckTheme | null, invert
   const page: BackdropSlot = inverted ? 'tx1' : 'bg1'
   const role = ref.slot === page ? 'page' : ref.slot === 'bg2' ? 'emphasis' : null
   if (!role) return 0
+  // an element of the author's (a hand-made file) already holds a reserved
+  // id: a second one with it would be a duplicate id, which replicas order
+  // differently — the slide stays flat
+  if (s.elements.some((el) => (BACKDROP_IDS as readonly string[]).includes(el.id))) return 0
   const layers = backdropFor(doc, ref.slot as BackdropSlot, role, th)
   if (!layers.length || s.elements.length + layers.length > LIMITS.elements) return 0
   s.elements.unshift(...layers)
   return layers.length
+}
+
+/**
+ * After a slide's background was set by hand: the backdrop the deck's own
+ * theme has for that colour when it is one of the theme's slide colours, and
+ * none for any other. Which way round the deck goes is read off the theme's
+ * fields, not counted off the slides: this edit may have tipped the count.
+ */
+export function redressSlide(doc: BentoDoc, s: Slide): number {
+  const th = galleryStyled(doc)
+  return dressSlide(doc, s, th, !!th && rgbOf(doc.theme.background) === rgbOf(th.palette.tx1))
 }
 
 /**
@@ -881,16 +896,26 @@ export function fitBackdrops(doc: BentoDoc): boolean {
  * (applyTheme never reads or writes them).
  */
 export function previewDoc(doc: BentoDoc, slide: Slide, th: DeckTheme): BentoDoc {
+  return tryTheme(doc, slide, th).preview
+}
+
+/** previewDoc, and whether the click would change the deck at all — both off
+ *  ONE restyled copy. `was` is the deck as deckText gives it, when the caller
+ *  (trying several themes) has it already. */
+export function tryTheme(doc: BentoDoc, slide: Slide, th: DeckTheme, was = deckText(doc)): { changed: boolean; preview: BentoDoc } {
   const at = doc.slides.indexOf(slide)
   const whole = structuredClone({ ...doc, assets: undefined }) as BentoDoc
   applyTheme(whole, th)
-  return {
+  return { changed: deckText(whole) !== was, preview: {
     ...whole,
     assets: doc.assets,
     slides: [at >= 0 ? whole.slides[at] : structuredClone(slide)],
     layouts: undefined,
-  }
+  } }
 }
+
+/** The deck as text without its assets (applyTheme never reads those). */
+export const deckText = (doc: BentoDoc): string => JSON.stringify({ ...doc, assets: undefined })
 
 /** The faces every theme names — injected while the gallery is open so each tile draws in its own type. */
 export const ALL_THEME_FACES = (): NonNullable<BentoDoc['fonts']> => {

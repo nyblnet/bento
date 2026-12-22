@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Theme backdrop": "テーマの背景",
   "Themes…": "テーマ…",
   "Themes": "テーマ",
   "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "すべてのスライドを一度にスタイル変更します:色、フォント、グラフ。自分で選んだ色はそのまま残ります。⌘Z で元に戻せます。",

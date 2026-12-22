@@ -18739,18 +18739,28 @@ and its mutant rig.
   `theme-backdrop-motif` (a stroked arcs or grid path built from `doc.size`), each `role: 'backdrop'`,
   `locked: true`, full-bleed, at the bottom of the slide. Same ids on every slide: they never morph, and two
   collaborators applying the same theme write the same CRDT nodes (`slideId U+001F elementId`) with equal
-  values, so they converge on one backdrop per slide. `isBackdrop` needs id AND role.
+  values, so they converge on one backdrop per slide. `isBackdrop` needs id AND role; a slide where an author's own
+  element already holds a reserved id is left flat (a duplicate id would order differently on two replicas).
+- **DIFFERENT themes chosen at the same moment** converge too, but per field and per layer, so the shared result
+  can mix the two (one theme's base with the other's pattern), as the palette can. Any theme click repairs it:
+  `dressSlide` rebuilds the layers. Accepted; nothing automatic reacts to it, so replicas never fight.
+- **The backdrop is the floor of the paint order.** `backdropFirst` (model.ts) ends every reorder: Send to back,
+  Send backward, a Layers drag or ⌘↓. Its base is opaque, so an element below it would simply vanish.
 - **Dress rule by background slot.** A theme with a `backdrop` dresses every slide, state and doc layout whose
   `themeRefs.background` is exactly (unshifted) the page slot (`bg1`, or `tx1` on an inverted deck) or `bg2`
   (when the theme has an emphasis backdrop). Author colours, gradients, pictures, shifted refs, and slides at
   `LIMITS.elements` get none. Deterministic, so twice is once and A → B → A is A.
 - **Removal on swap; drop on a manual background.** Every restyle first removes the backdrop; a theme without
-  one leaves none. Setting a slide's background in the slide panel drops its backdrop in the same commit (the
-  author's colour must show); a later theme click re-dresses it only if the background is slot-bound again.
+  one leaves none. Every write of a slide's background in the slide panel (hex, picker, theme swatch, token)
+  ends in `redressSlide`, in the same edit: a colour that is not one of the theme's slide colours drops the
+  backdrop (it must show), and Background 1 or 2 chosen from the swatches gets the theme's backdrop for it.
   A backdrop an author unlocks and edits is still theme-owned and is replaced by the next theme.
 - **`layoutElementIds` includes `BACKDROP_IDS`.** `applyLayout` paints unconsumed leftovers ABOVE the layout,
   so a backdrop left over from an undressed layout would cover the content; as a known layout id it is dropped
-  instead. The picker, Start from scratch and Apply layout pass the built-ins through `dressLayouts`, which
+  instead. A SHIPPED build has no such ids: Apply layout there paints the backdrop over the content (also in a
+  live session with newer builds, since it is an ordinary reorder). No data is lost; ⌘Z or Send to back undoes
+  it, and so does the next theme or reorder in a build that knows the ids. The picker, Start from scratch and
+  Apply layout pass the built-ins through `dressLayouts`, which
   carries the deck's backdrop (matched by id, so it stays at index 0 in the layout's colours). Other slide
   makers (outline, templates, diagrams, suggested layouts) drop it until the next theme click: follow-up for
   them is to call `dressLayouts`.

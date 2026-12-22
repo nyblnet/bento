@@ -1619,6 +1619,17 @@ export const BACKDROP_IDS = ['theme-backdrop', 'theme-backdrop-glow', 'theme-bac
 export const isBackdrop = (el: { id: string; role?: string }): boolean =>
   el.role === 'backdrop' && (BACKDROP_IDS as readonly string[]).includes(el.id)
 
+/** The same paint order with a theme's backdrop at the bottom, where it
+ *  belongs: "back" means just above it, or an element sent back would vanish
+ *  under an opaque full-bleed fill (its own layers in their order, for the
+ *  same reason). The same array when it is there already. */
+export function backdropFirst<E extends { id: string; role?: string }>(els: E[]): E[] {
+  const ids = BACKDROP_IDS as readonly string[]
+  const floor = els.filter(isBackdrop).sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id))
+  if (floor.every((e, i) => e === els[i])) return els
+  return [...floor, ...els.filter((e) => !isBackdrop(e))]
+}
+
 /** Every element id owned by any known layout (built-ins + the document's).
  *  The backdrop's ids count as layout-owned: a layout without one drops the
  *  slide's backdrop rather than painting it above the layout's content. */

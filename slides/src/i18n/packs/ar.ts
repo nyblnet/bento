@@ -29,6 +29,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'العربية'
 
 export const strings: Catalog = {
+  "Theme backdrop": "خلفية السمة",
   "Themes…": "السمات…",
   "Themes": "السمات",
   "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "أعد تنسيق كل الشرائح بخطوة واحدة: الألوان والخطوط والمخططات. الألوان التي اخترتها بنفسك تبقى كما هي. ⌘Z للتراجع.",

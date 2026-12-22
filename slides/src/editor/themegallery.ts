@@ -24,7 +24,7 @@ import { injectFonts } from '../fonts'
 import type { Store } from '../store'
 import type { BentoDoc, TextElement } from '../model'
 import { measureElements } from '../measure'
-import { ALL_THEME_FACES, BUILTIN_THEMES, applyTheme, previewDoc, themeMatches, type DeckTheme } from '../themes'
+import { ALL_THEME_FACES, BUILTIN_THEMES, applyTheme, deckText, themeMatches, tryTheme, type DeckTheme } from '../themes'
 
 export interface ThemeGalleryOpts {
   /** commit a live text edit first, so it is not restyled under the caret */
@@ -39,9 +39,9 @@ export interface ThemeGalleryOpts {
  *  which applyTheme never reads, stay out of it). False = it wears it already. */
 export function wouldChange(doc: BentoDoc, th: DeckTheme): boolean {
   const dry = structuredClone({ ...doc, assets: undefined }) as BentoDoc
-  const was = JSON.stringify(dry)
+  const was = deckText(dry)
   applyTheme(dry, th)
-  return JSON.stringify(dry) !== was
+  return deckText(dry) !== was
 }
 
 /** thumbnail width in CSS px; the grid's column minimum leaves room for its frame */
@@ -125,42 +125,54 @@ export function openThemeGallery(store: Store, opts: ThemeGalleryOpts = {}) {
   let opening = true
   let hovered: DeckTheme | null = null
   let focused: DeckTheme | null = null
-  /** previews of the deck as it is now, by theme id; any change to the deck clears it */
-  const cache = new Map<string, BentoDoc>()
-  /** …and whether applying it would change the deck at all */
-  const changes = new Map<string, boolean>()
-  const changesDeck = (th: DeckTheme) => {
-    let v = changes.get(th.id)
-    if (v === undefined) changes.set(th.id, v = wouldChange(store.doc, th))
+  /** the last move was a key: a tile that only slid under a resting pointer
+   *  (focus scrolled the grid) is not a choice */
+  let keyed = false
+  let px = NaN, py = NaN
+  /** per theme and slide: would it change the deck, and the slide as it would
+   *  draw it. Off one restyled copy each, computed when the tiles are drawn;
+   *  any change to the deck clears it (a big deck takes a while per theme) */
+  const cache = new Map<string, { changed: boolean; preview: BentoDoc | null }>()
+  let was: string | null = null
+  let fitted: { slide: string; ids: Set<string> } | null = null
+  const keyOf = (th: DeckTheme) => `${th.id}\u0000${store.slide.id}`
+  const tried = (th: DeckTheme) => {
+    let v = cache.get(keyOf(th))
+    if (!v) {
+      const slide = store.slide
+      v = tryTheme(store.doc, slide, th, was ??= deckText(store.doc))
+      // only this slide is drawn, so only its texts are measured
+      if (fitted?.slide !== slide.id) fitted = { slide: slide.id, ids: fittingTexts({ ...store.doc, slides: [slide] }) }
+      fitAfterRestyle(v.preview!, fitted.ids) // the same fit as the click
+      cache.set(keyOf(th), v)
+    }
     return v
   }
-  let shown: string | null = null
+  const forget = () => { cache.clear(); was = null; fitted = null }
+  let shown: BentoDoc | null = null
   const show = (th: DeckTheme | null) => {
     if (!opts.preview) return
-    // nothing to show for the theme the deck wears (or none hovered)
-    if (!th || store.readOnly || !store.slide || !changesDeck(th)) {
-      if (shown !== null) opts.preview(null)
-      shown = null
-      return
-    }
     // the slide as it is NOW (a peer may have deleted the one the dialog
-    // opened on), computed right here — never on a frame, which a hidden tab
-    // never draws. The same fit as the click, so the canvas shows the click.
-    const key = `${th.id}\u0000${store.slide.id}`
-    if (shown === key && cache.has(key)) return // on screen already
-    let pv = cache.get(key)
-    if (!pv) {
-      pv = previewDoc(store.doc, store.slide, th)
-      fitAfterRestyle(pv, fittingTexts(store.doc))
-      cache.set(key, pv)
-    }
-    shown = key
-    opts.preview(pv, fieldContext(store.doc, store.slide))
+    // opened on); nothing for the theme the deck wears (or none hovered)
+    const v = !th || store.readOnly || !store.slide ? null : tried(th)
+    const next = v?.changed ? v.preview : null
+    if (next === shown) return
+    shown = next
+    if (next) opts.preview(next, fieldContext(store.doc, store.slide))
+    else opts.preview(null)
   }
-  const repaint = () => show(hovered ?? focused)
+  // What the canvas should show, now when that is known already; else after a
+  // short rest, so a sweep across the tiles or a peer typing does not restyle
+  // the deck over and over. A timer, never a frame: a hidden tab draws none.
+  let timer = 0
+  const repaint = (rest = 60) => {
+    clearTimeout(timer)
+    const th = hovered ?? focused
+    if (!th || !store.slide || cache.has(keyOf(th))) show(th)
+    else timer = window.setTimeout(() => show(hovered ?? focused), rest)
+  }
   const slide = store.slide
   const fields = fieldContext(store.doc, slide)
-  const fittedNow = fittingTexts(store.doc)
   for (const th of BUILTIN_THEMES) {
     const item = document.createElement('div')
     item.setAttribute('role', 'listitem')
@@ -169,8 +181,7 @@ export function openThemeGallery(store: Store, opts: ThemeGalleryOpts = {}) {
     tile.className = 'ed-theme-tile'
     tile.dataset.theme = th.id
     // the preview: the current slide in this theme, drawn by the real renderer
-    const preview = previewDoc(store.doc, slide, th)
-    fitAfterRestyle(preview, fittedNow) // the tile is the click: same fit as the commit
+    const preview = tried(th).preview!
     const scale = TILE_W / preview.size.width
     const box = document.createElement('div')
     box.className = 'ed-theme-thumb'
@@ -198,23 +209,40 @@ export function openThemeGallery(store: Store, opts: ThemeGalleryOpts = {}) {
     foot.className = 'ed-theme-foot'
     foot.append(name, sw)
     tile.append(box, foot)
-    tile.addEventListener('click', () => {
+    tile.addEventListener('click', (e) => {
       if (store.readOnly) return
+      // Enter or Space on a tile: the pointer resting on another one has no say
+      if (e.detail === 0) { keyed = true; hovered = null; repaint() }
       opts.beforeApply?.()
       // the deck already wears it: a second click is no edit and no undo
       // step (applyTheme is idempotent)
       if (!wouldChange(store.doc, th)) { refresh(); return }
-      const fitted = fittingTexts(store.doc)
-      store.commit(() => { applyTheme(store.doc, th); fitAfterRestyle(store.doc, fitted) })
+      const fit = fittingTexts(store.doc)
+      store.commit(() => { applyTheme(store.doc, th); fitAfterRestyle(store.doc, fit) })
       injectPreviewFonts(store)
+      // the deck wears it now: the canvas is the slide itself, at once
+      forget()
+      cache.set(keyOf(th), { changed: false, preview: null })
+      repaint()
       opts.toast?.(t('Theme “{name}” applied — ⌘Z undoes', { name: th.name }))
       refresh()
     })
-    // the live preview follows the pointer, and the keyboard's focus
-    tile.addEventListener('mouseenter', () => { hovered = th; repaint() })
+    // the live preview follows the pointer or the keyboard's focus,
+    // whichever moved last
+    const aim = (e: MouseEvent) => {
+      const moved = e.clientX !== px || e.clientY !== py
+      px = e.clientX; py = e.clientY
+      if (keyed && !moved) return
+      keyed = false
+      if (hovered !== th) { hovered = th; repaint() }
+    }
+    tile.addEventListener('mouseenter', aim)
+    tile.addEventListener('mousemove', aim)
     tile.addEventListener('focus', () => {
       // the dialog's own first focus is no choice: only a move previews
       if (opening || !tile.matches(':focus-visible')) return
+      keyed = true
+      hovered = null
       focused = th
       repaint()
     })
@@ -256,18 +284,20 @@ export function openThemeGallery(store: Store, opts: ThemeGalleryOpts = {}) {
   done.textContent = t('Done')
   // a peer's edit or an undo behind the dialog moves which tile is the deck's,
   // and what the hovered theme would make of the deck
-  const offDoc = store.on('doc', () => { cache.clear(); changes.clear(); refresh(); repaint() })
-  const offCur = store.on('current', repaint)
+  const offDoc = store.on('doc', () => { forget(); refresh(); repaint(150) })
+  const offCur = store.on('current', () => repaint())
   const dlg = createDialog({
     title: t('Themes'), content: body, actions: [done],
     // the deck's own fonts again: the other themes' faces were for the
     // previews; and the canvas shows the deck again
-    onClose: () => { offDoc(); offCur(); opts.preview?.(null); injectFonts(store.doc) },
+    onClose: () => { offDoc(); offCur(); clearTimeout(timer); opts.preview?.(null); injectFonts(store.doc) },
   })
   dlg.card.classList.add('ed-themes-card')
   // docked aside over a clear scrim, so the canvas behind shows the preview
   if (opts.preview) dlg.root.classList.add('ed-themes-overlay')
   done.addEventListener('click', () => dlg.close())
+  // where the pointer rests, wherever it is over the dialog (after the tiles' own handler)
+  dlg.root.addEventListener('mousemove', (e) => { px = e.clientX; py = e.clientY })
   // A key pressed in the dialog is the dialog's: the editor's document-level
   // handler would otherwise type a letter into a selected text box behind it,
   // or nudge the selection with an arrow. ⌘Z / ⇧⌘Z / ⌘Y are handled HERE,

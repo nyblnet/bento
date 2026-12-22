@@ -31,6 +31,8 @@
 //      nothing new; previewDoc leaves its input alone.
 //   7. Through the Store it is ONE undo step, and redo brings it back.
 //   8. A read-only store does not apply it.
+//   (A → B → A is tried on three partners per theme, and the starter's tiles
+//      on a third of its slides; `--every` tries them all, the sweep's step.)
 //   9. BACKDROPS: a theme with one lays its locked, full-bleed layers at the
 //      bottom of every slide on its page or emphasis colour (the inverted
 //      starter's ink slides included) and nowhere else; every colour is a
@@ -66,9 +68,11 @@ const themesModule: typeof import('../slides/src/themes.ts') =
   await import(pathToFileURL(resolve(process.cwd(), 'slides/src/themes.ts')).href)
 const { BUILTIN_THEMES, LEGACY_LAYOUT_LITERALS, applyTheme, previewDoc, themeMatches, firstFamily, galleryStyled } = themesModule
 // part 2 (backdrops): read off the module, so a tree without them fails its rows, not the bundle
-const { dressLayouts, fitBackdrops } = themesModule as unknown as {
+const { dressLayouts, fitBackdrops, redressSlide, tryTheme } = themesModule as unknown as {
   dressLayouts?: (doc: BentoDoc, layouts: Slide[]) => Slide[]
   fitBackdrops?: (doc: BentoDoc) => boolean
+  redressSlide?: (doc: BentoDoc, s: Slide) => number
+  tryTheme?: (doc: BentoDoc, slide: Slide, th: DeckTheme) => { changed: boolean; preview: BentoDoc }
 }
 
 let checks = 0
@@ -84,6 +88,12 @@ const canon = (v: unknown): string => {
 }
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 const theme = (id: string) => BUILTIN_THEMES.find((t) => t.id === id)!
+/** the themes `a` is round-tripped through: all of them with --every, else three (a different three each) */
+const EVERY = process.argv.includes('--every')
+const partners = (a: DeckTheme) => {
+  const i = BUILTIN_THEMES.indexOf(a), n = BUILTIN_THEMES.length
+  return BUILTIN_THEMES.filter((b, j) => b !== a && (EVERY || [1, 4, 9].includes((j - i + n) % n)))
+}
 // the starter is built once (it is slow to build) and copied per use
 const STARTER = starterDoc()
 const starterCopy = (): BentoDoc => clone(STARTER)
@@ -356,15 +366,14 @@ console.log('\n4b. deterministic on every deck, and the tile shows the click\n')
       const d = mk()
       applyTheme(d, a)
       const A = canon(d)
-      for (const b of BUILTIN_THEMES) {
-        if (b === a) continue
+      for (const b of partners(a)) {
         const e = JSON.parse(json(d)) as BentoDoc
         applyTheme(e, b)
         applyTheme(e, a)
         if (canon(e) !== A) bad.push(`${a.id}→${b.id}`)
       }
     }
-    ok(bad.length === 0, `${name}: A → B → A is A for every pair of themes${bad.length ? ' — not for ' + bad.slice(0, 8).join(', ') : ''}`)
+    ok(bad.length === 0, `${name}: A → B → A is A for ${EVERY ? 'every pair' : 'a sample of pairs'} of themes${bad.length ? ' — not for ' + bad.slice(0, 8).join(', ') : ''}`)
   }
   // the gallery's fingerprint: a deck wears a theme once it has been applied
   ok(galleryStyled(newDoc()) === null && galleryStyled(starterCopy()) === null, 'a new deck and the starter wear no gallery theme yet')
@@ -382,13 +391,15 @@ console.log('\n4b. deterministic on every deck, and the tile shows the click\n')
       const real = JSON.parse(json(d)) as BentoDoc
       applyTheme(real, th)
       d.slides.forEach((s, i) => {
+        // without --every a third of the starter's slides per theme (every slide is tried in some theme)
+        if (!EVERY && name === 'starter' && (i + BUILTIN_THEMES.indexOf(th)) % 3) return
         const pv = previewDoc(d, s, th)
         const want = real.slides[i]
         const els = (x: Slide) => x.elements.map((e) => [(e as { color?: unknown }).color, (e as { fill?: unknown }).fill])
         if (pv.slides[0].background !== want.background || json(els(pv.slides[0])) !== json(els(want))) off.push(`${th.id}#${i + 1}`)
       })
     }
-    ok(off.length === 0, `${name}: every tile shows each slide exactly as the click colours it${off.length ? ' — not ' + off.slice(0, 8).join(', ') + ` (${off.length})` : ''}`)
+    ok(off.length === 0, `${name}: every tile shows ${EVERY || name !== 'starter' ? 'each slide' : 'the slide (sampled)'} exactly as the click colours it${off.length ? ' — not ' + off.slice(0, 8).join(', ') + ` (${off.length})` : ''}`)
   }
   // a colour the author picked with its own alpha is theirs, even when its
   // RGB is a palette colour (a white veil stays white, a navy wash navy)
@@ -484,8 +495,7 @@ console.log('\n5b. text that read well still reads\n')
     const inA = starterCopy()
     applyTheme(inA, a)
     const inAJson = json(inA)
-    for (const b of BUILTIN_THEMES) {
-      if (b === a) continue
+    for (const b of partners(a)) {
       const d = JSON.parse(inAJson) as BentoDoc
       applyTheme(d, b)
       applyTheme(d, a)
@@ -752,6 +762,66 @@ console.log('\n9. backdrops\n')
     b.st.apply(b.doc as never, oc)
     ok(canon(a.doc) === canon(b.doc) && b.doc.slides.every((s) => s.elements.filter((e) => e.id === 'theme-backdrop').length <= 1), 'a swap to Dune reaches the other copy as one backdrop per slide')
   }
+  // …and two different themes at once: field by field the later write wins, so
+  // the backdrop can be a mix; it is the SAME mix on both, and the next theme
+  // click is that theme's exactly
+  {
+    const base = legacyDeck()
+    const mk = (actor: string) => {
+      const doc = clone(base)
+      const st = new SyncState(actor)
+      st.adopt(doc as never)
+      return { doc, st, shadow: json(doc) }
+    }
+    const a = mk('aaaa'), b = mk('bbbb')
+    const flush = (r: ReturnType<typeof mk>) => { const ops = r.st.diff(JSON.parse(r.shadow), r.doc as never, { text: true }); r.shadow = json(r.doc); return ops }
+    applyTheme(a.doc, AURORA)
+    applyTheme(b.doc, DUNE)
+    const oa = flush(a), ob = flush(b)
+    a.st.apply(a.doc as never, ob)
+    b.st.apply(b.doc as never, oa)
+    ok(canon(a.doc) === canon(b.doc), 'Aurora against Dune at once: the two copies converge')
+    applyTheme(a.doc, DUNE)
+    const plain = legacyDeck()
+    applyTheme(plain, DUNE)
+    const layers = (x: BentoDoc) => canon(x.slides.map((s) => s.elements.filter(isBd)))
+    ok(layers(a.doc) === layers(plain) && a.doc.slides.some((s) => s.elements.some(isBd)), '…and choosing Dune again leaves exactly Dune\'s backdrop')
+  }
+  // a background set by hand (every path ends in redressSlide)
+  {
+    if (!redressSlide) ok(false, 'themes.ts exports redressSlide')
+    else {
+      const x = clone(d)
+      const s = x.slides.find((q) => q.id === 's-title')!
+      const set = (v: string, ref?: string) => { s.background = v; s.themeRefs = { ...s.themeRefs }; if (ref) s.themeRefs.background = ref; else delete s.themeRefs.background; return redressSlide(x, s) }
+      set(AURORA.palette.bg2, 'bg2')
+      ok((s.elements[0] as { fill?: string }).fill === AURORA.palette.bg2 && isBd(s.elements[0]), 'Background 2 chosen: the backdrop is the one for Background 2')
+      set(AURORA.palette.accent2, 'accent2')
+      ok(!s.elements.some(isBd), 'an accent chosen: no backdrop over it')
+      set('#12AB34')
+      ok(!s.elements.some(isBd), "a colour of the author's own: no backdrop over it")
+      set(AURORA.palette.bg1, 'bg1')
+      ok(canon(s.elements) === canon(d.slides.find((q) => q.id === 's-title')!.elements), 'Background 1 again: the backdrop is back as it was')
+      // one slide sitting on Background 2 or an accent must not tip which way round the deck goes
+      const one = clone(d)
+      one.slides = [one.slides[0]]
+      one.slides[0].background = AURORA.palette.tx1
+      one.slides[0].themeRefs = { background: 'tx1' }
+      redressSlide(one, one.slides[0])
+      ok(!one.slides[0].elements.some(isBd), 'Text 1 on a one-slide deck is a flat colour, not the page of an inverted deck')
+    }
+  }
+  // an element of the author's holding a reserved id, without the role
+  {
+    const x = legacyDeck()
+    x.slides[0].elements.push(defaultShape('rect', { id: 'theme-backdrop', x: 300, y: 300 }))
+    applyTheme(x, AURORA)
+    const ids = x.slides[0].elements.map((e) => e.id)
+    ok(new Set(ids).size === ids.length && ids.includes('theme-backdrop') && !x.slides[0].elements.some(isBd) && x.slides[1].elements.some(isBd), "an author's element already named theme-backdrop is kept, and its slide gets no second one")
+  }
+  // the preview and "would it change anything" off one copy
+  ok(!!tryTheme && tryTheme(d, d.slides[0], AURORA).changed === false && tryTheme(d, d.slides[0], DUNE).changed === true
+    && json(tryTheme(d, d.slides[0], DUNE).preview) === json(previewDoc(d, d.slides[0], DUNE)), 'tryTheme: no change for the theme worn, a change for another, and the same preview')
   // every key a layer carries is one the format defines
   {
     const keys = MODEL_KEYS.element.shape as readonly string[]

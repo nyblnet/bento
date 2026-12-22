@@ -19,6 +19,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'Tiếng Việt'
 
 export const strings: Catalog = {
+  "Theme backdrop": "Nền chủ đề",
   "Themes…": "Chủ đề…",
   "Themes": "Chủ đề",
   "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "Đổi kiểu cho mọi trang chiếu trong một bước: màu, phông chữ và biểu đồ. Màu bạn tự chọn vẫn giữ nguyên. ⌘Z hoàn tác.",

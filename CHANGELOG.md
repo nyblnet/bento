@@ -32,11 +32,13 @@ pre-1.0.
   lines, on ordinary slides and (in their own shade) on section slides. The
   backdrop follows the deck's colours if you change them later, stays put
   while you edit (it is locked, so clicks go to your content), and goes away
-  when you pick a theme without one or give a slide a colour of its own. In
+  when you pick a theme without one or give a slide a colour of its own.
+  "Send to back" puts things just above it, never behind it. In
   the Themes panel, now docked beside the slide, hover over a theme (or
   arrow to it) to see it on the slide itself before you apply it; nothing
   changes until you click. Works offline, and older versions of Bento show
-  the same backdrop.
+  the same backdrop (applying a layout there puts it in front of the slide's
+  content: undo, or send it to the back).
 
 ## [1.3.2] — 2026-12-10
 

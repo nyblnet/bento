@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "Theme backdrop": "Fondo del tema",
   "Themes…": "Temas…",
   "Themes": "Temas",
   "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "Cambia el estilo de todas las diapositivas en un solo paso: colores, fuentes y gráficos. Los colores que elegiste tú se quedan como están. ⌘Z lo deshace.",
