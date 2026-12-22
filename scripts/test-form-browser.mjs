@@ -1204,7 +1204,7 @@ try {
     const bytes = Buffer.from(Array.from({ length: 1500 }, (_, i) => (i * 37 + 11) % 256))
     const FNAME = '=HYPERLINK("x").bin'
     await fileIn.setInputFiles({ name: FNAME, mimeType: '', buffer: bytes })
-    await page.waitForSelector('[data-item="s-file"] .fm-fill-file-remove')
+    await page.waitForSelector('[data-item="s-file"] .fm-fill-file-size')
     const chip = await page.locator('[data-item="s-file"] [data-file-chip]').innerText()
     ok(chip.includes(FNAME) && /1\.5 KB/.test(chip) && /Remove/.test(chip) && await errOf() === '',
       `a file that fits is attached: its name, its size and Remove are shown, the error is gone (${JSON.stringify(chip)})`)
@@ -1264,13 +1264,13 @@ try {
     const toFile = await tabTo(() => document.activeElement?.type === 'file')
     const [chooser] = await Promise.all([mob.waitForEvent('filechooser'), mob.keyboard.press('Space')])
     await chooser.setFiles({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from([137, 80, 78, 71, 1, 2, 3]) })
-    await mob.waitForSelector('[data-item="s-file"] .fm-fill-file-remove')
+    await mob.waitForSelector('[data-item="s-file"] .fm-fill-file-size')
     const toRemove = await tabTo(() => /^Remove/.test(document.activeElement?.getAttribute('aria-label') ?? ''))
     await mob.keyboard.press('Enter')
     const removed = await mob.evaluate(() => ({ hidden: document.querySelector('[data-item="s-file"] [data-file-chip]')?.hidden, focus: document.activeElement?.type }))
     const [again] = await Promise.all([mob.waitForEvent('filechooser'), mob.keyboard.press('Space')])
     await again.setFiles({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from([137, 80, 78, 71, 9]) })
-    await mob.waitForSelector('[data-item="s-file"] .fm-fill-file-remove')
+    await mob.waitForSelector('[data-item="s-file"] .fm-fill-file-size')
     const wide = await mob.evaluate(() => ({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth, pad: document.querySelector('[data-sig-pad]').getBoundingClientRect().width, pick: document.querySelector('.fm-fill-file-pick').getBoundingClientRect().height }))
     if (SHOTS) await mob.screenshot({ path: join(SHOTS, 'signature-phone.png'), fullPage: true })
     ok(toName && typedArt.text === 'Grace Keyboard' && typedArt.w > 50 && toFile && toRemove && removed.hidden === true && removed.focus === 'file'
@@ -1298,6 +1298,7 @@ try {
       format: 'bento/form', version: 1, docId: '00000000-0000-4000-8000-00000000519b', title: 'Slow files', collect: { ...window.bento.doc.collect },
       pages: [{ id: 'p1', items: [{ id: 'w-who', type: 'text', label: 'Who' }, { id: 'w-file', type: 'file', label: 'Paper' }] }],
     }))
+    const slowDoc = await owner.evaluate(() => structuredClone(window.bento.doc))
     const slowFile = join(tmp, 'slow-collector.bento.html')
     writeFileSync(slowFile, await owner.evaluate(() => window.bento.serializeCollector()))
     const sc = await (await newContext()).newPage()
@@ -1349,6 +1350,88 @@ try {
     const went = await sc.waitForSelector('[data-next-person]:not([disabled])').then(() => Date.now() - pressed, () => -1)
     if (went >= 0) await sc.locator('[data-next-person]').click()
     else await sc.locator('[data-fill] button', { hasText: 'Clear and start over' }).click()
+    // the read belongs to the question, not to the control that was drawn when
+    // it began: a file question hidden and shown again, then answered anew
+    await owner.evaluate(() => window.bento.loadDoc({
+      format: 'bento/form', version: 1, docId: '00000000-0000-4000-8000-00000000519c', title: 'Redrawn', collect: { ...window.bento.doc.collect },
+      pages: [{ id: 'p1', items: [{ id: 'y', type: 'yesno', label: 'A paper?' }, { id: 'f', type: 'file', label: 'Paper', maxSize: 1000, showIf: { all: [{ q: 'y', op: 'is', v: 'yes' }] } }] }],
+    }))
+    const redrawn = join(tmp, 'redrawn.bento.html')
+    writeFileSync(redrawn, await owner.evaluate(() => window.bento.serializeCopy()))
+    const redraw = async (run) => {
+      const p = await (await newContext()).newPage()
+      watch(p, 'file question redrawn')
+      p.setDefaultTimeout(5000)
+      await p.goto(pathToFileURL(redrawn).href)
+      await p.waitForFunction(() => window.bento?.doc)
+      await p.evaluate(() => {
+        const read = Blob.prototype.arrayBuffer
+        File.prototype.arrayBuffer = function () { return /never/.test(this.name) ? new Promise(() => {}) : new Promise((r) => setTimeout(r, Number(/\d+/.exec(this.name)?.[0] ?? 0))).then(() => read.call(this)) }
+      })
+      const t = {
+        p,
+        yes: (on) => p.locator('[data-item="y"] input').nth(on ? 0 : 1).check(),
+        pick: (n, size) => p.locator('[data-item="f"] input[type="file"]').setInputFiles({ name: n, mimeType: 'application/pdf', buffer: size ? Buffer.alloc(size) : Buffer.from(n) }),
+        chip: () => p.locator('[data-item="f"] [data-file-chip]').innerText(),
+        err: () => p.locator('[data-item="f"] .fm-fill-err').evaluate((e) => (e.hidden ? '' : e.textContent)),
+        submit: () => p.locator('[data-fill] button[type="submit"]').click(),
+        sent: async () => {
+          const code = await p.waitForSelector('[data-response-code]', { state: 'attached', timeout: 3000 }).then((e) => e.inputValue(), () => '')
+          if (!code) return '(not sent)'
+          await owner.evaluate((c) => window.bento.importResponses([c]), code)
+          return owner.evaluate((c) => { const all = Object.values(window.bento.doc.responses); return all[all.length - 1].answers.f?.name?.[0] ?? '(no file)' }, code)
+        },
+      }
+      await t.yes(true)
+      const out = await run(t)
+      await p.close()
+      // one response at a time, so `sent` reads its own
+      await owner.evaluate(() => { const d = structuredClone(window.bento.doc); delete d.responses; window.bento.loadDoc(d) })
+      return out
+    }
+    const swap = await redraw(async (t) => {
+      await t.pick('A-900.pdf'); await t.yes(false); await t.yes(true)
+      const reading = await t.chip()
+      await t.pick('B-1.pdf')
+      await t.p.waitForTimeout(1200)
+      const screen = await t.chip()
+      await t.submit()
+      return { reading, screen, sent: await t.sent() }
+    })
+    ok(/Reading A-900\.pdf/.test(swap.reading) && /B-1\.pdf/.test(swap.screen) && swap.sent === 'B-1.pdf', `a file question redrawn during a read still shows it, and the file on the screen is the file sent (${JSON.stringify(swap)})`)
+    const kept = await redraw(async (t) => {
+      await t.pick('A-500.pdf'); await t.yes(false); await t.yes(true)
+      await t.p.waitForSelector('[data-item="f"] .fm-fill-file-size')
+      const screen = await t.chip()
+      await t.p.locator('[data-item="f"] .fm-fill-file-remove').click()
+      await t.submit()
+      return { screen, sent: await t.sent() }
+    })
+    ok(/A-500\.pdf/.test(kept.screen) && kept.sent === '(no file)', `and one that came in after the redraw is on the screen and can be removed (${JSON.stringify(kept)})`)
+    const second = await redraw(async (t) => {
+      await t.pick('wrong-600.pdf'); await t.submit(); await t.pick('right.pdf', 5000)
+      await t.p.waitForTimeout(900)
+      return { done: await t.p.locator('[data-response-code]').count(), chip: await t.chip(), err: await t.err() }
+    })
+    ok(second.done === 0 && /too large/.test(second.err) && /wrong-600\.pdf/.test(second.chip), `a replacement that is refused stops the Submit that was waiting, and the refusal stays on the screen (${JSON.stringify(second)})`)
+    const stuck = await redraw(async (t) => {
+      await t.pick('never.pdf'); await t.submit()
+      const langOff = await t.p.locator('.fm-lang').isDisabled()
+      await t.p.locator('[data-item="f"] .fm-fill-file-remove').click()
+      const langOn = !(await t.p.locator('.fm-lang').isDisabled())
+      const waited = await t.p.locator('[data-response-code]').count()
+      await t.submit()
+      return { langOff, langOn, waited, sent: await t.sent() }
+    })
+    ok(stuck.langOff && stuck.langOn && stuck.waited === 0 && stuck.sent === '(no file)', `a read that never ends can be given up with Remove; the language picker, which would redraw the form, is off until then (${JSON.stringify(stuck)})`)
+    const hid = await redraw(async (t) => {
+      await t.p.evaluate(() => { File.prototype.arrayBuffer = () => new Promise((_, no) => setTimeout(() => no(new Error('gone')), 400)) })
+      await t.pick('x.pdf'); await t.yes(false); await t.submit()
+      return t.sent()
+    })
+    ok(hid === '(no file)', `a failed read on a question no longer asked holds nothing up (${hid})`)
+    await owner.evaluate((d) => window.bento.loadDoc(d), slowDoc)
+
     // and a file that cannot be read stops the Submit that waited for it
     await sc.locator('[data-item="w-who"] input').fill('Dee')
     await sc.evaluate(() => { File.prototype.arrayBuffer = () => new Promise((_, no) => setTimeout(() => no(new Error('gone')), 300)) })

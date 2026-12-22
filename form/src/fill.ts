@@ -27,7 +27,7 @@ import {
 import { cleanAnswers, hasOther, ratingMax, scaleRange, validate, visibleIds } from './logic.ts'
 import type { FillOpts, Problem, Submitted, Unmount } from './contract.ts'
 import { acceptText, fileControl, signatureControl, sizeText } from './fillattach.ts'
-import { fileMax } from './attach.ts'
+import { bytesToB64, encodeFile, fileMax } from './attach.ts'
 
 const DRAFT_DELAY = 400
 /** The text beside "Other" is a few words, not an essay. */
@@ -53,6 +53,8 @@ interface QNode {
   anchor: string
   /** let go of anything that outlives the node (a media-query listener) */
   dispose?(): void
+  /** a file question: its answer or its read changed outside the control */
+  refresh?(v: Answer | undefined, attached: boolean): void
 }
 
 export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
@@ -68,12 +70,14 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
   let dead = false
   let busy = false
   let draftTimer: ReturnType<typeof setTimeout> | undefined
-  /** which respondent's run of the form this is: "Clear and start over" begins another */
-  let run = 0
-  /** files still being read, and the move (Next, Back, Submit) waiting for
-   *  them, if any: one at a time, and only the one that is current may let go */
-  const reads = new Set<Promise<boolean>>()
+  /** the files being read, by question (a redrawn question finds its own), and
+   *  the move (Next, Back, Submit) waiting for them, if any: one at a time,
+   *  and only the one that is current may let go */
+  const reads = new Map<string, { name: string; done: Promise<boolean>; end: (ok: boolean) => void }>()
+  let idle: (() => void) | null = null
   let hold: object | null = null
+  /** questions whose last pick was refused while another file was being read */
+  const refused = new Set<string>()
   let unwatch: (() => void) | undefined
   let vis = new Set<string>()
   let pageId: string | null = null
@@ -225,6 +229,50 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     updateNav()
   }
 
+  /** That read is over: in, given up, or (ok false) not readable. */
+  function endRead(id: string, ok: boolean): void {
+    const r = reads.get(id)
+    if (!r) return
+    reads.delete(id)
+    r.end(ok)
+    if (!reads.size) { idle?.(); idle = null }
+  }
+
+  /** Nobody wants any of them, nor the move that waited (cleared, taken down). */
+  function dropReads(): void {
+    hold = null
+    refused.clear()
+    for (const id of [...reads.keys()]) endRead(id, true)
+  }
+
+  /** Read a picked file into its question's answer, whichever control draws the
+   *  question by then. A later pick, Remove or Clear takes its place. */
+  function readPick(item: Item, file: File): void {
+    endRead(item.id, true)
+    refused.delete(item.id)
+    let end: (ok: boolean) => void = () => {}
+    const mine = { name: file.name, done: new Promise<boolean>((r) => { end = r }), end: (ok: boolean) => end(ok) }
+    reads.set(item.id, mine)
+    if (!idle) o.reading?.(new Promise<void>((r) => { idle = r }))
+    const mineStill = (): boolean => reads.get(item.id) === mine
+    void file.arrayBuffer().then((buf) => encodeFile({ name: file.name, type: file.type, size: buf.byteLength, data: bytesToB64(new Uint8Array(buf)) })).then((v) => {
+      if (!mineStill()) return
+      endRead(item.id, true)
+      setAnswer(item.id, v)
+      const node = nodes.get(item.id)
+      node?.refresh?.(v, true)
+      if (!refused.delete(item.id)) node?.setError(null)
+    }, () => {
+      if (!mineStill()) return
+      // one nobody is asked for any more stops nothing
+      const asked = vis.has(item.id)
+      endRead(item.id, !asked)
+      const node = nodes.get(item.id)
+      node?.refresh?.(answers[item.id], false)
+      if (asked) node?.setError(message({ item: item.id, code: 'badFile' }, item))
+    })
+  }
+
   /** Run `then` once every file being read is in, or not at all when one could
    *  not be read (its question says so) or the form was cleared meanwhile. */
   function afterReads(then: () => void): void {
@@ -233,7 +281,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     const settle = async (): Promise<void> => {
       let ok = true
       // looked at again after each wait: another file may have been picked meanwhile
-      while (ok && reads.size && hold === mine) ok = (await Promise.all([...reads])).every(Boolean)
+      while (ok && reads.size && hold === mine) ok = (await Promise.all([...reads.values()].map((r) => r.done))).every(Boolean)
       if (dead || hold !== mine) return
       hold = null
       if (ok) then()
@@ -417,6 +465,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     let described: HTMLElement = wrap
     let invalid: HTMLElement[] = []
     let focusEl = (): void => {}
+    let refreshEl: QNode['refresh']
     const optLabels = new WeakMap<HTMLInputElement, HTMLElement>()
     const cur = answers[item.id]
 
@@ -913,21 +962,23 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
       case 'file': {
         const fs = group('group')
         const make = item.type === 'signature' ? signatureControl : fileControl
-        const born = run
         const ctl = make({
           item, fs, base, label: labelOf(item), current: cur,
           set: (v) => setAnswer(item.id, v),
           // a refused pick is said at once and attaches nothing; what is
           // attached (or nothing, for an optional question) is still the answer
-          refuse: (code) => nodes.get(item.id)?.setError(code ? message({ item: item.id, code }, item) : null),
-          alive: () => !dead && born === run,
-          reading: (done) => {
-            reads.add(done)
-            void done.finally(() => reads.delete(done))
+          refuse: (code) => {
+            // what the person meant to send is not settled: a move waiting to go stays
+            if (code) { hold = null; if (reads.has(item.id)) refused.add(item.id) }
+            nodes.get(item.id)?.setError(code ? message({ item: item.id, code }, item) : null)
           },
+          read: (file) => readPick(item, file),
+          pending: () => reads.get(item.id)?.name ?? null,
+          cancel: () => { hold = null; endRead(item.id, true) },
         })
         invalid = [fs]
         focusEl = () => ctl.focus()
+        refreshEl = ctl.refresh
         break
       }
       default: {
@@ -952,6 +1003,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
       anchor: base,
       focus: () => focusEl(),
       ...(dispose ? { dispose } : {}),
+      ...(refreshEl ? { refresh: refreshEl } : {}),
       setError(msg) {
         err.hidden = !msg
         // "Error:" in words: the red is not the only signal
@@ -1064,9 +1116,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
 
   function startOver(): void {
     // a file the last person picked and that is still being read is not the next one's
-    run++
-    reads.clear()
-    hold = null
+    dropReads()
     for (const k of Object.keys(answers)) delete answers[k]
     problems.clear()
     showForm()
@@ -1224,6 +1274,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
 
   return () => {
     dead = true
+    dropReads()
     unwatch?.()
     // an answer typed in the last moments still reaches the draft. A collector
     // has no draft, so its host is always handed the answers here: it holds

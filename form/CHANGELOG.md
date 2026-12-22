@@ -31,7 +31,8 @@ bento/form has not been released yet.
   and a typed name never carry direction marks that could disguise them, a
   long or CJK typed name is fitted into the box, and a refused pick on an
   optional file question never blocks Submit. A file that takes a while to
-  read says so, Next and Submit wait for it, and on a collector it is dropped
+  read says so and can be removed, Next and Submit wait for it, the language
+  picker is off meanwhile, and on a collector it is dropped
   when the form is cleared, so it never joins the next person's response. The
   file card's hints read at
   4.5:1 or more in dark mode too.
