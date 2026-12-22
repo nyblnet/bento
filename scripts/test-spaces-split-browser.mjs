@@ -165,7 +165,7 @@ try {
   const saved = stored ? JSON.parse(stored[1]) : null
   ok(saved && saved.pages[1] === target && saved.focus === 1 && saved.ratio < 0.5,
     `stored for this reader, by docId: ${stored?.[1]}`)
-  ok(!/"(split|panes?|ratio)"\s*:/.test(await p.evaluate(() => JSON.stringify(window.bento.doc))) 
+  ok(!/"(split|panes?|ratio)"\s*:/.test(await p.evaluate(() => JSON.stringify(window.bento.doc)))
     && !(await p.evaluate(() => !!document.querySelector('.sp-dirty.sp-on'))),
     'nothing about the split is in the document, and it is not an unsaved change')
 
