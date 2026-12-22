@@ -166,6 +166,23 @@ export interface Signature {
   [k: string]: unknown;
 }
 
+/** A weekday key of working hours; the index in WEEKDAYS is the JS weekday (0 = Sunday). */
+export type Weekday = 'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat';
+export const WEEKDAYS: readonly Weekday[] = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+
+/**
+ * The mailbox owner's working hours: wall-clock ranges per weekday, read in
+ * `tz` ('' = whatever zone the viewer reads in). They describe the OWNER, not
+ * a viewer, so they ride in the file (top level, optional: absent means "not
+ * set"). Ranges are 'HH:MM' pairs, start before end, '24:00' allowed as an
+ * end; a day that is absent or empty is not a working day.
+ */
+export interface WorkHours {
+  tz: string;
+  days: Partial<Record<Weekday, Array<[string, string]>>>;
+  [k: string]: unknown;
+}
+
 export interface MailDoc {
   format: typeof FORMAT;
   version: number;
@@ -189,6 +206,8 @@ export interface MailDoc {
   /** saved searches. OPTIONAL: absent in a file that never saved one, and
    *  left absent on load (an older file is not damaged for lacking it) */
   views?: SavedView[];
+  /** optional; see WorkHours */
+  workHours?: WorkHours;
   [k: string]: unknown;
 }
 
@@ -830,6 +849,59 @@ function readScreening(raw: unknown, n: Notes): ScreeningPref | undefined {
   return { ...unknownOf(raw, ['on', 'since'], n), on, since: okSince ? raw.since as number : 0 };
 }
 
+/** 'HH:MM' on a 24-hour clock, or '24:00' (only meaningful as an end). */
+const CLOCK_TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$|^24:00$/;
+const clockMinutes = (s: string): number => +s.slice(0, 2) * 60 + +s.slice(3, 5);
+
+function validZoneName(tz: string): boolean {
+  if (tz === '' || tz === 'UTC') return true;
+  if (tz.length > 64) return false;
+  try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch { return false; }
+}
+
+/**
+ * Working hours, when the file has them. Absent stays absent (not a repair).
+ * Anything else is repaired deterministically and reported: a non-object is
+ * dropped; a zone this engine does not know becomes '' (the viewer's zone);
+ * per day, a range that is not two clock times with the start before the end
+ * is dropped, and the rest are sorted and overlapping ones joined. Unknown
+ * keys, on the object and in `days`, ride along.
+ */
+function readWorkHours(raw: unknown, n: Notes): WorkHours | undefined {
+  if (raw === undefined) return undefined;
+  if (!isObj(raw)) { n.repaired.push('workHours: dropped, not an object'); return undefined; }
+  let tz = '';
+  if (isStr(raw.tz) && validZoneName(raw.tz)) tz = raw.tz;
+  else n.repaired.push('workHours: time zone was not a known zone, read as the viewer\'s');
+  const daysIn = isObj(raw.days) ? raw.days : {};
+  if (!isObj(raw.days)) n.repaired.push('workHours: days was not an object, read as none');
+  const days: WorkHours['days'] = unknownOf(daysIn, WEEKDAYS, n) as WorkHours['days'];
+  for (const d of WEEKDAYS) {
+    const v = daysIn[d];
+    if (v === undefined) continue;
+    const list = Array.isArray(v) ? v : [];
+    const ok: Array<[number, number]> = [];
+    let dropped = Array.isArray(v) ? 0 : 1;
+    for (const r of list) {
+      if (Array.isArray(r) && r.length === 2 && isStr(r[0]) && isStr(r[1]) && CLOCK_TIME.test(r[0]) && CLOCK_TIME.test(r[1])
+          && clockMinutes(r[0]) < clockMinutes(r[1])) ok.push([clockMinutes(r[0]), clockMinutes(r[1])]);
+      else dropped++;
+    }
+    ok.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const merged: Array<[number, number]> = [];
+    for (const r of ok) {
+      const last = merged.at(-1);
+      if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]); else merged.push([r[0], r[1]]);
+    }
+    const fmt = (m: number): string => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    const out = merged.map((r): [string, string] => [fmt(r[0]), fmt(r[1])]);
+    if (dropped) n.repaired.push(`workHours.days.${d}: dropped ${dropped} range(s) that were not two clock times, start before end`);
+    else if (JSON.stringify(out) !== JSON.stringify(list)) n.repaired.push(`workHours.days.${d}: ranges sorted and overlapping ones joined`);
+    days[d] = out;
+  }
+  return { ...unknownOf(raw, ['tz', 'days'], n), tz, days };
+}
+
 // ───────────────────────────────────────────────────────────── the document
 
 /** A new, empty mailbox. The only path to one is an absent or empty block. */
@@ -891,7 +963,7 @@ export function parseDoc(text: string): ParseResult {
 
   const KEYS = ['format', 'version', 'docId', 'title', 'created', 'modified',
                 'accounts', 'folders', 'labels', 'calendars', 'rules', 'templates', 'signatures',
-                'splits', 'screening', 'threads', 'views'];
+                'splits', 'screening', 'threads', 'views', 'workHours'];
   let doc: MailDoc;
   try {
     const created = isStr(json.created) ? json.created : (isStr(json.modified) ? json.modified : '');
@@ -916,6 +988,8 @@ export function parseDoc(text: string): ParseResult {
     if (json.threads !== undefined) doc.threads = readThreadNotes(json.threads, n);
     // additive: a file from before saved searches has none, and stays so
     if (json.views !== undefined) doc.views = readViews(json.views, n);
+    const hours = readWorkHours(json.workHours, n);
+    if (hours) doc.workHours = hours;
   } catch (e) {
     // the only throw the readers can make: recursion through hostile nesting
     if (e instanceof RangeError) return { ok: false, err: 'shape', detail: 'the document is nested too deeply to read' };

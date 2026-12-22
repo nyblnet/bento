@@ -217,6 +217,11 @@ const fmt = {
   eq(short[0].slots.length, 0, 'gaps shorter than 30 minutes are not offered');
   const custom = freeTime([], { now: at('2026-12-28T08:00'), tz: BER, days: 1, workStart: 10 * 60, workEnd: 12 * 60 + 30 });
   eq(availabilityLines(custom, BER, fmt), ['Mon 28 Dec: 10:00–12:30 (Europe/Berlin)'], 'working hours can be set');
+  // the hours kept in the file (Preferences), the same ones Find a time uses
+  const hours = { tz: BER, days: { mon: [['10:00', '12:00'], ['13:00', '15:00']] as Array<[string, string]>, sat: [['08:00', '09:00']] as Array<[string, string]> } };
+  const own = freeTime([ev({ start: '2026-12-28T11:00', dur: 'PT3H' })], { now: at('2026-12-28T08:00'), tz: BER, days: 3, hours });
+  eq(availabilityLines(own, BER, fmt), ['Mon 28 Dec: 10:00–11:00, 14:00–15:00 (Europe/Berlin)', 'Sat 2 Jan: 08:00–09:00 (Europe/Berlin)', 'Mon 4 Jan: 10:00–12:00, 13:00–15:00 (Europe/Berlin)'],
+    'the file\'s own working hours decide the days and the hours, breaks included');
 }
 {
   // the viewer reads in Tokyo: the working day is Tokyo's, the Berlin event lands at Tokyo's time

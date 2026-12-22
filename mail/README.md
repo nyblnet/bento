@@ -55,6 +55,7 @@ block like every Bento document.
 | `signatures[]` | `{ id, name, body, from?, default? }`: `from` is the address it is for (absent: any), `default` the one chosen for that address (at most one each) |
 | `threads[]` | optional, absent until the first one: `{ key, note?, subject?, merge? }`, what a person added to a conversation (a private note, a subject of their own, keys of conversations merged into it). Keyed by Message-ID, never by a computed thread id (`src/annotations.ts`). Never changes a message |
 | `views[]` | saved searches, `{ id, name, query }`. Optional: a file that never saved one has no `views` key, and keeps none |
+| `workHours` | optional: the owner's working hours, `{ tz, days: { mon: [["09:00", "17:00"]], … } }`; `tz` `''` reads in the viewer's zone. Repaired on load (unknown zone, bad or overlapping ranges), unknown keys kept |
 
 Three rules the format is built on:
 

@@ -281,7 +281,7 @@ export function openComposer(ctx: AppContext, init: Draft): void {
   const AVAIL_DAYS = 5;
   const insertAvailability = () => {
     const tz = ctx.viewerTz();
-    const free = freeTime(ctx.store.doc.calendars.flatMap((c) => c.events), { now: Date.now(), tz, days: AVAIL_DAYS, me: [from.addr] });
+    const free = freeTime(ctx.store.doc.calendars.flatMap((c) => c.events), { now: Date.now(), tz, days: AVAIL_DAYS, me: [from.addr], hours: ctx.store.doc.workHours });
     const lines = availabilityLines(free, tz, { day: (d) => fmtDay(d, { weekday: 'short', day: 'numeric', month: 'short' }), time: (ms) => fmtTime(ms, tz) });
     if (!lines.length) { ctx.toast(t('No free time in the next {n} working days', { n: AVAIL_DAYS })); return; }
     const at = text.selectionStart ?? text.value.length, end = text.selectionEnd ?? at;

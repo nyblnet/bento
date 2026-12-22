@@ -26,6 +26,8 @@
 
 import { expand, instantToWall, zonedToInstant, type CalEvent } from './ical.ts';
 import { dayOfWall, dowOf, wallMinutes, ymd } from './callayout.ts';
+import { workIntervals } from './findtime.ts';
+import type { WorkHours } from './model.ts';
 
 export interface AvailabilityOptions {
   /** the instant now */
@@ -34,6 +36,8 @@ export interface AvailabilityOptions {
   tz: string
   /** how many working days to offer (default 5) */
   days?: number
+  /** the owner's own working hours, when the file has them: used instead of the three below */
+  hours?: WorkHours
   /** working hours, minutes after midnight on the wall (default 9:00 to 17:00) */
   workStart?: number
   workEnd?: number
@@ -80,7 +84,7 @@ export function freeTime(events: CalEvent[], o: AvailabilityOptions): DayFree[] 
   const ws = o.workStart ?? 9 * 60, we = o.workEnd ?? 17 * 60;
   const workdays = o.workdays ?? [1, 2, 3, 4, 5];
   const minSlot = Math.max(5, o.minSlot ?? 30);
-  if (!(we > ws) || !workdays.length) return [];
+  if (!o.hours && (!(we > ws) || !workdays.length)) return [];
 
   const nowWall = instantToWall(o.now, tz);
   const today = dayOfWall(nowWall);
@@ -88,15 +92,19 @@ export function freeTime(events: CalEvent[], o: AvailabilityOptions): DayFree[] 
   const from = Math.ceil(nowMin / 30) * 30;
 
   // the working windows, as instants
-  const windows: Array<{ day: number; start: number; end: number }> = [];
+  const working = (d: number): Slot[] => (o.hours
+    ? workIntervals(o.hours, at(d, 0, tz), at(d + 1, 0, tz), tz).map(([start, end]) => ({ start, end }))
+    : workdays.includes(dowOf(d)) ? [{ start: at(d, ws, tz), end: at(d, we, tz) }] : []);
+  const windows: Array<{ day: number; spans: Slot[] }> = [];
   for (let d = today; windows.length < want && d < today + 120; d++) {
-    if (!workdays.includes(dowOf(d))) continue;
-    const startMin = d === today ? Math.max(ws, from) : ws;
-    if (startMin >= we) continue;
-    windows.push({ day: d, start: at(d, startMin, tz), end: at(d, we, tz) });
+    // today from the next half hour; nothing of it is left when that is midnight
+    if (d === today && from >= 1440) continue;
+    const first = d === today ? at(d, from, tz) : -Infinity;
+    const spans = working(d).map((w) => ({ start: Math.max(w.start, first), end: w.end })).filter((w) => w.end > w.start);
+    if (spans.length) windows.push({ day: d, spans });
   }
   if (!windows.length) return [];
-  const lo = windows[0].start, hi = windows[windows.length - 1].end;
+  const lo = windows[0].spans[0].start, hi = windows[windows.length - 1].spans.at(-1)!.end;
 
   const busy: Slot[] = [];
   for (const ev of events) {
@@ -108,7 +116,7 @@ export function freeTime(events: CalEvent[], o: AvailabilityOptions): DayFree[] 
   }
   busy.sort((a, b) => a.start - b.start);
 
-  return windows.map((w) => {
+  return windows.map(({ day, spans }) => ({ day, slots: spans.flatMap((w) => {
     const slots: Slot[] = [];
     let cur = w.start;
     for (const b of busy) {
@@ -119,8 +127,8 @@ export function freeTime(events: CalEvent[], o: AvailabilityOptions): DayFree[] 
       if (cur >= w.end) break;
     }
     if (w.end > cur && w.end - cur >= minSlot * MIN) slots.push({ start: cur, end: w.end });
-    return { day: w.day, slots };
-  });
+    return slots;
+  }) }));
 }
 
 /** The lines to paste: one per day that has a free slot. */

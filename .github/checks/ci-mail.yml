@@ -71,6 +71,12 @@ jobs:
         # Quick add by keys (n, words, Enter) drawn at its time; Insert
         # availability writes the free time into a message.
         run: node scripts/test-mail-calendar-browser.mjs
+      - name: Working hours and Find a time, by keyboard
+        # Preferences writes working hours into the file; the week view shades
+        # outside them (measured); Find a time in the event dialog avoids the
+        # owner's and an attendee's busy time from the file, arrows and Enter
+        # apply a slot, and the saved block is drawn at its new hour.
+        run: node scripts/test-mail-findtime-browser.mjs
 
   mail-boot-browser:
     runs-on: ubuntu-latest

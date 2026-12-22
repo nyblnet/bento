@@ -17,6 +17,7 @@ import { setTheme, themeChoice, THEME_CHOICES, type ThemeChoice } from '../../ke
 import { keyName, type Command, type CommandGroup } from './commands.ts';
 import type { AppContext } from './ctx.ts';
 import { undoSendPref } from './send.ts';
+import { workHoursSection } from './workhours-ui.ts';
 
 const GROUPS: Array<[CommandGroup, () => string]> = [
   ['go', () => t('Move around')],
@@ -145,6 +146,7 @@ export function openPreferences(ctx: AppContext): void {
   });
   zone.append(pick);
   rows.push(zone);
+  rows.push(workHoursSection(ctx));   // saved in the file, unlike the rows above
 
   // Accounts: where mail comes from. The sheet itself is accounts.ts.
   const accounts = el('div', 'm-pref');
