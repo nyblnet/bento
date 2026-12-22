@@ -1572,18 +1572,19 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
     // THE STATUS IS A CONTROL, because a phone cannot drag. It is the same
     // picker and the same writer the issue's own header strip uses — one path,
     // so `value` and `html` can never fall out of step.
-    // (never for a FORMULA: a block an older build left for one is not its value)
-    const own = opts.editable && field && !computedGroup && propBlockOf(page, groupKey)
+    const own = opts.editable && field && propBlockOf(page, groupKey)
+    // never for a FORMULA: a block an older build left for one is not its value
+    const mine = computedGroup ? undefined : own
     // grouped by a BOX, the group chip is the box itself
     if (field?.vt === 'checkbox') {
       if (values.has(groupKey)) {
-        meta.appendChild(checkChip(field, values.get(groupKey), !!own, own ? { setField: own.id } : {}))
+        meta.appendChild(checkChip(field, values.get(groupKey), !!mine, mine ? { setField: mine.id } : {}))
       }
-    } else if (own) {
+    } else if (mine) {
       const set = document.createElement('button')
       set.type = 'button'
       set.className = 'sp-issue-chip sp-issue-set'
-      set.dataset.setField = own.id
+      set.dataset.setField = mine.id
       set.title = t('Change {field}', { field: field!.label })
       set.setAttribute('aria-label', t('Change {field}', { field: field!.label }))
       const cur = optionOf(field, values.get(groupKey))
