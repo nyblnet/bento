@@ -322,8 +322,12 @@ const code = (v: Cell): string => (isErr(v) ? String(v) : `not an error (${JSON.
     runs.sort((a, b) => a - b)
     return { v, ms: runs[2] }
   }
-  const whole = time('=SUM(A:A)')
-  const explicit = time('=SUM(A1:A25000)')
+  // Taken in turns, best of each: one after the other, a busy moment or the
+  // first run's warm-up landed on one form only and read as the form's cost.
+  const turns = Array.from({ length: 4 }, () => [time('=SUM(A:A)'), time('=SUM(A1:A25000)')])
+  const best = (k: number) => ({ v: turns[0][k].v, ms: Math.min(...turns.map((t) => t[k].ms)) })
+  const whole = best(0)
+  const explicit = best(1)
   ok(whole.v === 312_512_500 && explicit.v === 312_512_500,
     `=SUM(A:A) over 25,000 numbers is 312,512,500, the same as =SUM(A1:A25000) (got ${String(whole.v)})`)
   ok(whole.ms <= Math.max(explicit.ms * 1.5, explicit.ms + 15),
