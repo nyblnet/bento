@@ -21,9 +21,10 @@
 //      pick — and the cell holds the picked value, and focus is back on the
 //      grid.
 
+import { sampleShell } from './lib/dash-sample-shell.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
-const SHELL = new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href
+const SHELL = sampleShell(new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href)
 
 class Stop extends Error {}
 let checks = 0, failures = 0

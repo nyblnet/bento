@@ -23,13 +23,14 @@
 //
 // node scripts/test-dash-cellhistory.ts holds the full decision table; this
 // row proves the real panel, keys, dialog, grid paint and IndexedDB reach it.
+import { sampleShell } from './lib/dash-sample-shell.mjs'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
-const SHELL = new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href
+const SHELL = sampleShell(new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href)
 
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }

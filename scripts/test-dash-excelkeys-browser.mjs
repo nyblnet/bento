@@ -21,6 +21,7 @@
 // Every assertion reads the DOCUMENT (window.bento.doc) or rendered DOM after a
 // trusted key or mouse event — never a style it wrote itself.
 // DASH_SHELL=<path> runs it against another build (the fails-on-old-code check).
+import { sampleShell } from './lib/dash-sample-shell.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 let checks = 0
@@ -32,7 +33,7 @@ function ok(cond, msg) {
 
 const SHELL = process.env.DASH_SHELL
   ? new URL(`file://${process.env.DASH_SHELL}`).href
-  : new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href
+  : sampleShell(new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href)
 const MOD = 'Control'
 
 const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {})
@@ -81,7 +82,8 @@ async function clickCell(page, r, c, modifiers = []) {
   await page.waitForTimeout(50)
 }
 const press = async (page, k) => { await page.keyboard.press(k); await page.waitForTimeout(60) }
-const ref = (page) => page.$eval('.dx-ref', (e) => e.textContent.trim())
+// the name box is an input now (namebox.ts); older builds drew a label
+const ref = (page) => page.$eval('.dx-ref', (e) => (e.value ?? e.textContent).trim())
 const selCount = (page) => page.$$eval('.dg-sizer .dg-cell[aria-selected="true"]', (els) => els.length)
 const editorText = (page) => page.evaluate(() => document.querySelector('.dg-editing')?.textContent ?? null)
 const caretAtEnd = (page) => page.evaluate(() => {

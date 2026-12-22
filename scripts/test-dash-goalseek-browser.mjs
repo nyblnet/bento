@@ -11,9 +11,10 @@
 //
 // node scripts/test-dash-goalseek.ts holds the solver and the workbook cases;
 // this proves the real menu, dialog, keyboard, commit and paint reach them.
+import { sampleShell } from './lib/dash-sample-shell.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
-const SHELL = new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href
+const SHELL = sampleShell(new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href)
 const SHOTS = process.env.SHOT_DIR
 
 let checks = 0, failures = 0

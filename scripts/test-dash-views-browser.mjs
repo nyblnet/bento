@@ -27,6 +27,7 @@
 //      the dragged RECORD lands in the lane under the pointer, nothing else
 //      changes.
 // DASH_SHELL=<path> runs it against another build (the fails-on-old-code check).
+import { sampleShell } from './lib/dash-sample-shell.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 let checks = 0
@@ -38,7 +39,7 @@ function ok(cond, msg) {
 
 const SHELL = process.env.DASH_SHELL
   ? new URL(`file://${process.env.DASH_SHELL}`).href
-  : new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href
+  : sampleShell(new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href)
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 
 const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {})

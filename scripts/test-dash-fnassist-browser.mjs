@@ -22,9 +22,10 @@
 //   · pointing at G10 with ↓ or a click (G10 is inside LOG10) opens no list,
 //     so the arrows keep pointing and Enter commits the reference;
 //   · the list follows the theme (surface token differs light vs dark).
+import { sampleShell } from './lib/dash-sample-shell.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
-const SHELL = new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href
+const SHELL = sampleShell(new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href)
 
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }

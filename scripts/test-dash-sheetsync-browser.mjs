@@ -85,10 +85,8 @@ try {
   const start = await ids(A)
   ok(start === (await ids(B)) && start.endsWith(',zq-c2,aa-c3'), `both copies open on the same sheets: ${start}`)
 
-  // 1. ＋ → Spreadsheet, through the tab strip (appends a sheet)
+  // 1. ＋ through the tab strip (appends a spreadsheet in one click)
   await A.click('.dx-tab-add')
-  await A.waitForSelector('.dx-tab-menu-row')
-  await A.locator('.dx-tab-menu-row').nth(1).click()
   const afterAdd = await ids(A)
   const added = afterAdd.split(',').find((id) => !start.split(',').includes(id))
   ok(!!added && afterAdd.endsWith(`,${added}`), `A added a spreadsheet at the end: ${afterAdd}`)

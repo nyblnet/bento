@@ -8,9 +8,10 @@
 // node scripts/test-dash-flashfill.ts holds the engine's corpus; this row
 // proves the real keyboard, the Data menu button, the store, the paint and the
 // undo stack reach it — on a spreadsheet AND on a dataset.
+import { sampleShell } from './lib/dash-sample-shell.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
-const SHELL = new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href
+const SHELL = sampleShell(new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href)
 const SHOTS = process.env.SHOT_DIR
 
 let checks = 0, failures = 0

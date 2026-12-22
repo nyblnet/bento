@@ -33,7 +33,7 @@ try {
   page.on('request', (r) => { if (!r.url().startsWith('file:') && !r.url().startsWith('data:')) requests.push(r.url()) })
   await page.goto(SHELL)
   await page.waitForFunction(() => window.bento?.doc && document.querySelector('.dg-cell'))
-  await page.locator('.dx-tab', { hasText: 'Scratch' }).click()
+  await page.locator('.dx-tab[data-sheet="sheet-scratch"]').click()
   await page.waitForTimeout(300)
   // Record every window.open instead of letting it happen.
   await page.evaluate(() => {
@@ -124,7 +124,7 @@ try {
     go.y + go.height <= box.y + box.height + 0.5, `the ↗ sits inside its cell (${JSON.stringify({ box, go })})`)
 
   // Only the label lives in the cell's value; the document stores the formula.
-  const stored = await page.evaluate(() => window.bento.doc.sheets.find((x) => x.name === 'Scratch').cells.E14)
+  const stored = await page.evaluate(() => window.bento.doc.sheets.find((x) => x.id === 'sheet-scratch').cells.E14)
   ok(stored?.f === '=HYPERLINK("javascript:alert(document.domain)","Click me")' && stored.v === undefined,
     `the document keeps the formula as typed and no computed address (${JSON.stringify(stored)})`)
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/hyperlink.png` })
