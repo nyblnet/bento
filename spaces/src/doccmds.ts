@@ -93,6 +93,7 @@ export function saveRows(m: Menu, h: DocHost): void {
 /** The labels, in order — what the chrome rig holds the menu to. */
 export const SAVE_ORDER = [
   'Save a copy…', 'Duplicate as new space…', 'Export as Markdown…', 'Export page as a space…', 'Export page as Markdown…',
+  'Export page as HTML…', 'Export page as Word (.docx)…',
   'Encrypt with password…', 'Version history…', 'Versions in this file…', 'Copy document JSON', 'Replace from JSON…', 'Import…',
 ]
 

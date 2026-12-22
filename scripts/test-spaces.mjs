@@ -194,6 +194,12 @@ const RIGS = [
   { name: 'present', file: 'scripts/test-spaces-present.ts' },
   // …and the show itself in the built shell (`--full` for every row)
   { name: 'present-browser', file: 'scripts/test-spaces-present-browser.mjs' },
+  // a page as HTML and as .docx: hostile content escaped, the package's
+  // structure, its ZIP read back two ways
+  { name: 'export', file: 'scripts/test-spaces-export.ts' },
+  // the same exports, and PNG/SVG of a board, triggered from the built shell's
+  // own menus in Chromium, the downloads opened and measured
+  { name: 'export-browser', file: 'scripts/test-spaces-export-browser.mjs' },
   // drives the BUILT shell in Chrome; self-skips outside CI without one
   { name: 'chrome',  file: 'scripts/test-spaces-chrome.ts' },
 ]

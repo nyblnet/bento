@@ -566,6 +566,38 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   has been presented is byte for byte the file it was, so every older build
   opens it unchanged.
 
+- **A page out as a web page, a page out as Word, and a board out as a
+  picture.** Save ▾ has two new exports beside Markdown. **Export page as
+  HTML…** writes one standalone `.html` file of the page — and, if you ask, the
+  pages nested under it, with a contents list — in the page's own design, its
+  pictures inside the file, and links between the exported pages turned into
+  links within the file. It opens anywhere, follows a reader's dark mode on
+  screen, and prints on white. **Export page as Word (.docx)…** writes a real
+  Word document: Heading 1–3 that the navigation pane finds, bulleted and
+  numbered lists that nest and restart, Word footnotes, a table whose header
+  row repeats on every page, pictures, code in a monospace box, quotes, callouts
+  that say their kind in words, to-dos as ☐ and ☑. Nothing new is added to the
+  file you download for either: both are written in the browser, offline.
+
+  On a board, a gallery, a calendar, a timeline, a workload chart, a progress
+  chart, a canvas or a table, the ⋯ menu now has **Export as PNG** and **Export
+  as SVG**. The picture holds the WHOLE board, every lane, including the ones
+  you would have to scroll to on screen, at twice the size for a sharp print. A
+  timeline or a chart comes out as real vectors a design tool can edit; a board
+  comes out as the board, without the month arrows or buttons that would do
+  nothing on paper. Boards, charts and canvases also come across as pictures
+  in the two page exports; in the web page a board wider than the page keeps
+  its own size and scrolls sideways, as it does here, and is fitted to the
+  paper when printed. Every exported file is named after its page, in the
+  page's own script.
+
+  What the exports will not do, on purpose. The web page carries **no script at
+  all** and a policy that forbids one, every word in it is escaped text, and a
+  link goes only to the web, to mail, or to another exported page — a
+  `javascript:` link keeps its words and loses the link. Nothing in either file
+  reaches the network: a picture that lives on the web is named, not fetched.
+  And exporting changes nothing in your space — no undo step, nothing to sync.
+
 - **A timeline and a workload chart, as view layouts.** The one layout control
   cycles through two more shapes. `gantt` draws a bar per page from its start
   date to its due date, with today marked and overdue work outlined; `workload`
