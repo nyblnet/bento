@@ -162,6 +162,24 @@ try {
     `the Save button: the safe name, never the reversed one, and the right bytes (${dl2.suggestedFilename()})`)
   ok(await p.locator('.mv-msg').count() === 0, 'saving opens nothing')
 
+  H('back in Files, the mail keys have nothing to act on')
+  {
+    const where = () => p.evaluate(() => JSON.stringify(JSON.parse(window.bento.serialize()).folders.map((f) => [f.role ?? f.name, f.messages.map((m) => m.id)])))
+    const before = await where()
+    await p.evaluate(() => document.activeElement?.blur())
+    for (const k of ['e', '#', 's', 'j', 'e']) await p.keyboard.press(k)
+    ok(await where() === before && await p.locator('.mvf').isVisible(), `e, #, s after opening a file and going back: no conversation in the hidden list moved (${await where()})`)
+    // archiving the conversation opened from Files goes back to Files, not on into the hidden list
+    await p.locator('.mvf-row', { hasText: 'beach.jpg' }).click()
+    await p.waitForSelector('.mv-subject')
+    await p.keyboard.press('e')
+    const now = await p.evaluate(() => JSON.parse(window.bento.serialize()).folders.find((f) => f.messages.some((m) => m.id === 'ph')).role)
+    ok(now === 'archive' && await p.locator('.mvf').isVisible() && !(await p.locator('.mv-subject').isVisible()), `e on a conversation opened from Files archives it and closes it (${now})`)
+    // as it was: the archive, then the read mark opening it left
+    await p.keyboard.press('ControlOrMeta+z')
+    await p.keyboard.press('ControlOrMeta+z')
+  }
+
   H('leaving Files by keyboard')
   // Enter on a focused sidebar folder presses that folder: Files' own Enter
   // (open the file under the cursor) must not take it

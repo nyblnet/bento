@@ -925,11 +925,13 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     try { fn(); } finally { aimed = was; }
   };
   const openedThread = (): Thread | null => (openMsg ? index.of.get(openMsg) ?? null : null);
-  /** The conversation a right-click menu or a swipe is for; else the cursor's, while the list shows it. A search or another
-   *  split can leave the cursor on one it no longer shows, and a key such as e
-   *  must never act on mail nobody can see. */
+  /** The conversation a right-click menu or a swipe is for; else the cursor's, while the list shows it. None while Files
+   *  is in the list's place. A search or another split can leave the cursor on
+   *  one the list no longer shows, and a key such as e must never act on mail
+   *  nobody can see. */
   const cursorThread = (): Thread | null => {
     if (aimed) return aimed.th;
+    if (files.active()) return null;
     const th = cursorMsg ? index.of.get(cursorMsg) : undefined;
     return th && rows.includes(th) ? th : null;
   };
@@ -1122,11 +1124,13 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
    */
   function stepPast(th: Thread): string[] {
     const i = rowAt.get(th.id);
-    const next = i === undefined ? undefined : rows[i + 1] ?? rows[i - 1];
+    // from Files there is no next: the rows are of a list that is not shown
+    const next = i === undefined || files.active() ? undefined : rows[i + 1] ?? rows[i - 1];
     const last = next?.items[next.items.length - 1].msg;
-    // a menu aimed at another row leaves the cursor where it was
+    // a menu aimed at another row leaves the cursor where it was, also when a
+    // dialog it opened answers later: then th is neither open nor the cursor's
     const cur = cursorMsg ? index.of.get(cursorMsg) : undefined;
-    if (!aimed || !cur || cur === th) cursorMsg = last ? last.id : '';
+    if (!cur || cur === th || (!aimed && openedThread() === th)) cursorMsg = last ? last.id : '';
     if (openedThread() !== th) return [];
     if (!next || !last || (next.items.length === 1 && last.flags.draft)) { openMsg = ''; setPane('list'); return []; }
     openMsg = last.id;
@@ -1432,7 +1436,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
 
   // ────────────────────────────────────────────────────────── the cursor
   function moveCursor(by: number) {
-    if (!rows.length) return;
+    if (!rows.length || files.active()) return;
     const cur = cursorThread();
     let i = cur ? rowAt.get(cur.id) ?? -1 : -1;
     i = i < 0 ? (by > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, i + by));
