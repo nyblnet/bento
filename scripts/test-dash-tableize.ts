@@ -404,14 +404,15 @@ console.log('\ncollab: Format as table against a concurrent edit converges')
   // carried none, so the peer kept the table drawn over the cells that came
   // back, and its next snapshot resurrected it on the converting replica.
   ok(!B.doc.sheets.some((s) => s.id === 'inv'), 'Convert to range: the PEER drops the table too')
-  // B's next sheet insert still travels as a snapshot; it must not bring the
-  // converted table back on A.
+  // B's next sheet insert travels as an op; a whole-state snapshot from B (a
+  // reconnect sends one) must not bring the converted table back on A either.
   A.receive(B.commit([{ op: 'setCanvasCells', sheet: 'g', cells: { I1: { v: 'n' }, H2: { v: 'x' }, I2: { v: 1 } } } as Patch]))
   const made2 = formatAsTable(B.doc, 'g', box('H1', 'I2'), { sheetId: 't2', name: 'Table2', header: true })
   ok(made2.ok, `CONTROL: the peer can format another block (${made2.ok ? '' : made2.message})`)
   const ob2 = B.commit(made2.ok ? made2.patches : [])
-  ok(!!ob2.snap, 'CONTROL: a new sheet still travels as a whole-state snapshot')
+  ok(!ob2.snap, 'a new sheet travels as an op, not a whole-state snapshot')
   A.receive(ob2)
+  A.receive({ ops: [], snap: { doc: clone(B.doc), state: clone(B.state.toJSON()) } })
   ok(!A.doc.sheets.some((s) => s.id === 'inv') && A.doc.sheets.some((s) => s.id === 't2'),
     `the peer's snapshot does NOT resurrect the converted table on A (inv ${A.doc.sheets.some((s) => s.id === 'inv')}, t2 ${A.doc.sheets.some((s) => s.id === 't2')})`)
   ok(A.fp() === B.fp(), 'and the two workbooks are identical')

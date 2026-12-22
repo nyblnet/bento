@@ -389,13 +389,17 @@ const deals = (s: TableSheet): unknown => {
   ok(la.live && lbb.live && stable(la.sheet.data) === stable(lbb.sheet.data), 'and both show the same live result, West included')
 }
 {
-  // Create table reaches a peer too: a NEW sheet ships as a snapshot, and a
-  // snapshot merge adds a sheet the peer lacks
+  // Create table reaches a peer too: a NEW sheet ships as an op, and a snapshot
+  // merge adds a sheet a peer lacks
   const A = new Replica('A'), B = new Replica('B')
   const mk = createTablePatch(A.doc, UPDATE, { id: 'sqn', name: 'Deals' })
   if (!mk.ok) throw new Error('setup')
   const r = A.commit([mk.patch])
-  ok(r.unsynced, '(a new sheet is shipped as a state snapshot)')
+  ok(!r.unsynced && r.ops.length > 0, 'a new sheet ships as ops, with nothing left for a snapshot')
+  const D = new Replica('D')
+  D.state.apply(D.doc, clone(r.ops) as never); D.state.settle(D.doc)
+  const sd = D.doc.sheets.find((x) => x.id === 'sqn') as TableSheet | undefined
+  ok(sd && sqlOf(sd) === UPDATE && liveResult(D.doc, sd, -1).live, 'Create table reaches a peer by its ops, live')
   B.state.mergeSnapshot(B.doc, clone(A.doc), clone(A.state.toJSON()))
   const sb = B.doc.sheets.find((x) => x.id === 'sqn') as TableSheet | undefined
   ok(sb && sqlOf(sb) === UPDATE && liveResult(B.doc, sb, -1).live, 'Create table reaches the peer, live')
