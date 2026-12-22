@@ -76,6 +76,8 @@ const RIGS = [
   { name: 'roundtrip', file: 'scripts/test-spaces-roundtrip.ts', bundle: true },
   { name: 'reading', file: 'scripts/test-spaces-reading.ts', bundle: true },
   { name: 'md-strict', file: 'scripts/test-spaces-md-strict.ts', bundle: true },
+  // the diagram block: stored form, older builds, svg built safely, md, deck
+  { name: 'diagram', file: 'scripts/test-spaces-diagram.ts' },
   { name: 'restore-gate', file: 'scripts/test-spaces-restore-gate.ts', bundle: true },
   { name: 'restore', file: 'scripts/test-spaces-restore.ts', tzs: TZS_TRAIL, bundle: true },
   { name: 'history', file: 'scripts/test-spaces-history.ts', bundle: true },
@@ -146,6 +148,8 @@ const RIGS = [
   { name: 'encrypted-browser', file: 'scripts/test-spaces-encrypted-browser.mjs' },
   // columns on the built shell: drag beside, resize, drag out, phone, keys
   { name: 'columns-browser', file: 'scripts/test-spaces-columns-browser.mjs' },
+  // the diagram block driven by trusted input in the built shell
+  { name: 'diagram-browser', file: 'scripts/test-spaces-diagram-browser.mjs' },
   // the older-copy warning and the recovery-off notice, in the built shell
   { name: 'recovery-browser', file: 'scripts/test-spaces-recovery-browser.mjs' },
   // the editing core under trusted keyboard and mouse, in the built shell:

@@ -806,6 +806,74 @@ button.sp-callout-chip:hover { text-decoration: underline; text-underline-offset
 .sp-b-code:hover .sp-langchip, .sp-langchip:focus { opacity: 1; }
 .sp-langpop { width: 190px; }
 
+/* ————— the diagram block (diagram/, diagramedit.ts) ————————————————————————
+   A Mermaid flowchart drawn as an inline <svg>. Its palette is DECLARED HERE,
+   on the block, from the reading surface's own tokens — so it resolves against
+   whatever --ink and --bg are where the block sits: the reader's light or dark
+   theme, or a design's re-pointed surface. Every colour the svg uses is one of
+   these through var(), with mermaid.ts's light value as the fallback the
+   file-manager still draws (no stylesheet there). An author's own colour
+   (`style A fill:#…`) is applied as given, in both themes. */
+.sp-b-diagram {
+  position: relative; margin: 6px 0;
+  --sp-dg-fill: color-mix(in srgb, var(--ink) 5%, var(--bg));
+  --sp-dg-stroke: color-mix(in srgb, var(--ink) 55%, var(--bg));
+  --sp-dg-ink: var(--ink);
+  --sp-dg-edge: color-mix(in srgb, var(--ink) 62%, var(--bg));
+  --sp-dg-group: color-mix(in srgb, var(--ink) 3%, transparent);
+  --sp-dg-group-line: var(--edge);
+}
+.sp-dg-body { border-radius: var(--radius); outline-offset: 2px; }
+.sp-dg-fig { margin: 0; padding: 10px 0; display: flex; justify-content: center; }
+/* crisp at 1:1, scaled DOWN with the column and never up (the width attribute
+   is the drawing's own size; the viewBox keeps the aspect) */
+.sp-dg-svg { display: block; max-width: 100%; height: auto; overflow: visible; }
+.sp-dg-label { font-family: inherit; }
+.sp-dg-note { margin: 4px 0 6px; font-size: 13px; color: var(--muted); }
+.sp-dg-source {
+  margin: 0; padding: 12px 14px; overflow-x: auto;
+  background: var(--chrome); border: 1px solid var(--line); border-radius: var(--radius);
+  font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap;
+}
+.sp-dg-empty {
+  margin: 0; padding: 22px 14px; text-align: center; font-size: 13px; color: var(--muted);
+  border: 1px dashed var(--edge); border-radius: var(--radius);
+}
+/* the drawing is the way in: a hairline on hover, slides' hover fill under it */
+.sp-dg-body[role='button'] { cursor: pointer; transition: background .12s, box-shadow .12s; }
+.sp-dg-body[role='button']:hover { background: var(--chrome); box-shadow: 0 0 0 1px var(--line); }
+/* EDITING: one card holding the source and the drawing, as a code block's well */
+.sp-b-diagram.sp-dg-editing {
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg);
+  box-shadow: 0 2px 10px rgb(var(--shade) / .08);
+}
+.sp-dg-editing .sp-dg-body[role='button']:hover { background: transparent; box-shadow: none; }
+/* inside the card the textarea IS the source: the read-only copy of it under
+   a note, and the "click to write it" prompt, would only repeat it */
+.sp-dg-editing .sp-dg-source, .sp-dg-editing .sp-dg-empty { display: none; }
+.sp-dg-editing .sp-dg-note { margin: 0; padding: 10px 12px; }
+.sp-dg-src::placeholder { color: var(--muted); opacity: .7; }
+.sp-dg-edit {
+  background: var(--chrome); border-bottom: 1px solid var(--line);
+  border-radius: var(--radius) var(--radius) 0 0; padding: 6px 10px 8px;
+}
+.sp-dg-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.sp-dg-tag { font-size: 11px; font-weight: 600; letter-spacing: .02em; color: var(--muted); }
+.sp-dg-done { margin-inline-start: auto; font-size: 12px; padding: 2px 9px; }
+/* the source is a FIELD (the suite's field look, above), sized as code */
+.sp-dg-src {
+  display: block; width: 100%; min-height: 84px; resize: none; overflow: hidden;
+  font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre; overflow-wrap: normal; overflow-x: auto; tab-size: 2;
+}
+.sp-dg-status { min-height: 0; font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.sp-dg-status:not(:empty) { margin-top: 6px; }
+.sp-dg-status.sp-dg-bad { color: var(--c-red); }
+.sp-dg-issue code { font: 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink-2); }
+.sp-dg-more { text-decoration: underline dotted; cursor: help; }
+/* the last drawing that worked, while the source has an error in it */
+.sp-dg-stale { opacity: .45; transition: opacity .15s; }
+
 .sp-twist {
   flex: 0 0 auto; border: 0; background: transparent; color: var(--muted);
   cursor: pointer; padding: 3px 0 0; line-height: 1;
@@ -1351,7 +1419,8 @@ a.sp-embed-src:hover { color: var(--ink); text-decoration: underline; }
      @media screen): paper has no chevron */
   .sp-fold, .sp-fold-more { display: none !important; }
   .sp-b-h1, .sp-b-h2, .sp-b-h3, .sp-title { break-after: avoid; }
-  .sp-b-code, .sp-b-image figure, .sp-b-quote { break-inside: avoid; }
+  .sp-b-code, .sp-b-image figure, .sp-b-quote, .sp-dg-fig { break-inside: avoid; }
+  .sp-dg-edit { display: none !important; }
   /* A TABLE ON PAPER. The scroller is a screen affordance and would CLIP on
      paper (an overflow box prints what fits and drops the rest), so it is
      unwound; the header tint goes the way the callout's does, because browsers

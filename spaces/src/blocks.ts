@@ -25,6 +25,8 @@ import { effectiveParents, tableOf, writeTable, linkCard } from './model.ts'
 import { anchorOf, blockOf, embedToMd } from './embed.ts'
 import { tocToMd, plainOf, type TocEntry } from './nav.ts'
 import type { IconName } from './icons'
+import { codeHtmlOf, diagramHtml, diagramSource } from './diagram/source.ts'
+import { starterDiagram } from './diagram/starter.ts'
 
 export interface BlockSpec {
   type: string
@@ -258,9 +260,40 @@ export const SPECS: BlockSpec[] = [
     // The tag is stored VERBATIM, never normalised. `lang` is document data, so
     // a language this build cannot highlight still round-trips, still exports
     // as ```rust, and lights up by itself the day the lexer learns it.
-    md: [/^```(\w*) $/],
-    init: (b, m) => { const lang = m?.[1]; if (lang) b.lang = lang },
+    // …except ```mermaid, which is the diagram block's trigger (below): the
+    // fence that GitHub and Obsidian DRAW should draw here too.
+    md: [/^```(?!mermaid $)(\w*) $/],
+    // A block TURNED INTO code keeps its lines: `<br>` (a diagram's line
+    // separator, a paragraph's soft break) becomes the `\n` a code block's
+    // text is made of (diagram/source.ts codeHtmlOf).
+    init: (b, m) => {
+      const lang = m?.[1]; if (lang) b.lang = lang
+      if (typeof b.html === 'string' && /<br\s*\/?>/i.test(b.html)) b.html = codeHtmlOf(b.html)
+    },
     toMd: (b, text) => ['```' + String(b.lang ?? ''), text, '```'],
+  },
+  {
+    // A FLOWCHART WRITTEN IN MERMAID, drawn as an inline svg (diagram/). The
+    // SOURCE IS THE BLOCK'S `html` — the text the CRDT merges — one escaped
+    // line per `<br>` (diagram/source.ts says why `<br>` and not `\n`). That is
+    // also the whole of what a build without this type needs: it renders an
+    // unknown block's html, so it shows the source one statement to a line,
+    // and it keeps the block, type and all, on re-save.
+    //
+    // `text: false`: the html is SOURCE, not inline rich text, so no format
+    // bar, no caret host, no `[[`. It is edited in diagramedit.ts's textarea.
+    type: 'diagram', label: 'Diagram', hint: 'A flowchart you write in Mermaid', icon: 'diagram',
+    tag: 'div', custom: true,
+    md: [/^```mermaid $/],
+    // A NEW diagram starts as a small flowchart to edit, in the reader's
+    // language, rather than an empty box; a MARKDOWN trigger (```mermaid, so
+    // `m` is set) starts empty, because whoever typed the fence is about to
+    // write their own. A block converted INTO a diagram keeps its words as the
+    // source — init never clobbers.
+    init: (b, m) => { if (!m && !b.html) b.html = diagramHtml(starterDiagram()) },
+    // ```mermaid, the fence GitHub, GitLab and Obsidian draw — and the one
+    // this app's importer reads back into a diagram block (markdown.ts).
+    toMd: (b) => ['```mermaid', ...diagramSource(b.html).split('\n'), '```'],
   },
   {
     type: 'divider', label: 'Divider', hint: '---', icon: 'divider',
@@ -635,7 +668,7 @@ export const BLOCK_ID = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/
  *  `<details>` tag, a toc's marker — its last line is a derived link the
  *  importer reads past, and an id there came back as a stray bullet holding
  *  the toc's id), the LAST non-empty line of anything else. */
-const ID_ON_FIRST = new Set(['code', 'toggle', 'view', 'canvas', 'toc'])
+const ID_ON_FIRST = new Set(['code', 'diagram', 'toggle', 'view', 'canvas', 'toc'])
 /** A trailing `{#id}` would break these: a table row becomes a ragged row,
  *  a `---` stops being a rule. Their ids are not written (a known loss). */
 export const NO_MD_ID = new Set(['table', 'divider', 'columns', 'column'])

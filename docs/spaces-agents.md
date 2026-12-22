@@ -128,6 +128,7 @@ unique ids the first time.
 | `quote` | `html` | `<blockquote>` |
 | `code` | `html` (plain text), `lang` | `<pre><code>`, syntax-coloured |
 | `divider` | — | `<hr>` |
+| `diagram` | `html` (the Mermaid source as escaped plain text) | an inline svg flowchart drawn from the source (`graph`/`flowchart`); an older build shows the source as text |
 | `image` | `src` (see below), `alt`, `caption`, `width` (10–100 **%**), `w`/`h` (intrinsic px) | `<figure>` |
 | `pagelink` | `page` | a card linking to another page |
 | `embed` | `page`, `anchor`, `html` | a live view of another page, or one section of it — see **Embeds** |
@@ -344,6 +345,7 @@ which everything else shows as code.
 | block | Markdown |
 |---|---|
 | `p`, `h1`–`h3`, lists, `todo`, `quote`, `code`, `divider` | CommonMark / GFM, as you would write it |
+| `diagram` | a `` ```mermaid `` fence holding the source, which GitHub and Obsidian draw too; the importer reads it back as a diagram |
 | `table` | a GFM pipe table; an empty header row means `header: false` |
 | `callout` | a GitHub alert, `> [!WARNING]`, with the body inside the blockquote |
 | `toggle` | `<details open>` (or `<details>` when folded), `<summary>text</summary>`, the children, then `</details>` |
@@ -385,7 +387,6 @@ Markdown form is this one, so every branch reads the same file the same way:
 | feature | Markdown | why |
 |---|---|---|
 | math | `$…$` inline, `$$…$$` on its own lines for a display block | what GitHub, Obsidian, Pandoc and KaTeX-based tools read |
-| diagram | a `` ```mermaid `` fence holding the source | GitHub and Obsidian render it, and it is a `code` block with `lang: "mermaid"` today, so nothing changes in the format |
 | chart | `` ```chart bar `` (or `line`, `pie` …), holding a GFM table or CSV of the data | everything else shows the data as a readable table. The chart type is the word after `chart` |
 | transclusion | `![[Page]]`, or `![[Page#Section]]` for part of a page, alone on its line | Obsidian's embed. `![[picture.png]]` stays an image |
 | footnotes | `[^1]` in the text and `[^1]: the note.` below | GFM footnotes, which GitHub renders |

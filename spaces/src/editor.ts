@@ -28,6 +28,7 @@ import { enableTouchDrag } from './touch.ts'
 import { wireCharts } from './charts.ts'
 import { CODE_LANGS, langLabel, normLang } from './highlight'
 import { canonicalize, escText, sanitizeInline, textOf } from './sanitize'
+import { DiagramEditor } from './diagramedit.ts'
 import { FormatBar } from './formatbar'
 import type { MarkTag } from './marks'
 import { MD_SPECS, SPEC, CALLOUT_TONES, containerOf, isToggleHeading, HEADING_TYPES } from './blocks'
@@ -286,6 +287,8 @@ export class Editor {
   private format!: FormatBar
   /** Esc / Shift+↑↓ / marquee block selection and its group operations (blocksel.ts) */
   private bsel: BlockSel | null = null
+  /** a diagram block's Mermaid source, open above its drawing (diagramedit.ts) */
+  private diagrams = new DiagramEditor({ store: () => this.store, editable: () => !this.store.readOnly && !this.reading, setType: (id, type) => this.setType(id, type) })
   onSave: (() => void) | null = null
   onSaveAs: ((suffix: string) => void) | null = null
   /**
@@ -2960,6 +2963,7 @@ export class Editor {
     for (const node of view.querySelectorAll<HTMLElement>('[data-block-id]')) {
       if (!s.readOnly && !this.reading) this.addGutter(node, node.dataset.blockId!)
     }
+    this.diagrams.wire(view)
 
     for (const host of view.querySelectorAll<HTMLElement>('[data-edit]')) {
       const id = host.dataset.edit!
@@ -3871,7 +3875,8 @@ export class Editor {
   private focusBlock(id: string, atEnd = true): void {
     afterPaint(() => {
       const host = this.main.querySelector<HTMLElement>(`[data-edit="${CSS.escape(id)}"]`)
-      if (!host) return
+      // a diagram has no text host: its caret goes in its source
+      if (!host) { this.diagrams.open(id); return }
       host.focus()
       if (atEnd) caretToEnd(host)
     })
@@ -7107,6 +7112,8 @@ function deckNoteText(n: DeckNote): string {
     case 'rtl': return t('This space reads right-to-left; a deck has no such setting.')
     case 'comments': return t('Review comments stayed behind, on purpose.')
     case 'icon-glyph': return t('The page’s icon is one of this app’s own glyphs, not an emoji, and did not travel.')
+    case 'diagram-source': return t('A diagram of a kind this app cannot draw travelled as its Mermaid source.')
+    case 'diagram-partial': return t('A line of a diagram’s Mermaid source could not be read and is not drawn.')
   }
 }
 

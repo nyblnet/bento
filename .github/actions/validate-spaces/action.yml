@@ -283,6 +283,21 @@ runs:
           --outfile="$RUNNER_TEMP/test-spaces-columns.mjs"
         node "$RUNNER_TEMP/test-spaces-columns.mjs"
 
+    - name: Spaces diagram block rig
+      # The diagram block (spaces/src/diagram/, diagramedit.ts): Mermaid
+      # source stored as the block's html (escaped lines joined by <br>) round
+      # trips for hostile text; an older build keeps the block byte for byte
+      # and shows the source one statement to a line; the svg is built through
+      # a recording document (labels are text, no url(/javascript: reaches an
+      # attribute or a paint, planted defects flagged); labels fit their boxes
+      # and connectors end on diamond and circle outlines; ```mermaid in and
+      # out; todeck emits slides shapes and connectors that slides' parseDoc
+      # keeps attached; two replicas typing into one diagram converge. Run
+      # directly: it registers scripts/lib/ts-resolve-hooks.mjs for the app's
+      # extensionless imports.
+      shell: bento-step {0}
+      run: node scripts/test-spaces-diagram.ts
+
     - name: Spaces model rig
       # Properties that fail SILENTLY, and that a shipped file cannot be
       # talked out of once it exists:

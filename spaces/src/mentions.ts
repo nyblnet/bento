@@ -446,7 +446,7 @@ export interface Mention {
 }
 
 /** Block types whose content is literal and must never be scanned. */
-const CODE_TYPES = new Set(['code', 'katex', 'math', 'mermaid', 'embed'])
+const CODE_TYPES = new Set(['code', 'katex', 'math', 'mermaid', 'diagram', 'embed'])
 
 /**
  * Block types whose html is DERIVED from a value and rewritten on every write,

@@ -152,8 +152,13 @@ const TABLE: Array<Omit<InsertFamily, 'items'> & { items: Entry[] }> = [
       { type: 'canvas', rule: true },
     ],
   },
-  // THE DIAGRAM BLOCK goes here, as one entry — a family with id 'diagram',
-  // its label, icon and tip, and items: ['diagram'].
+  // THE DIAGRAM BLOCK: a flowchart written in Mermaid, drawn in the page and
+  // carried into a deck as real shapes and connectors (diagram/, todeck.ts).
+  {
+    id: 'diagram', label: 'Diagram', icon: 'diagram',
+    tip: 'Add a diagram — a flowchart you write in Mermaid',
+    items: ['diagram'],
+  },
   {
     id: 'code', label: 'Code', icon: 'code',
     tip: 'Add a code block',
