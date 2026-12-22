@@ -18958,3 +18958,23 @@ placed-table rendering):
   `headerFooter`; margins map onto narrow/normal/wide by the left margin. `printOptions` absent on import leaves
   gridlines/headings to dash's default (on) rather than Excel's (off). `_xlnm.Print_Area`/`_xlnm.Print_Titles`
   codecs exist (pagesetup.ts) and wait for canvas sheets to travel through xlsx.
+
+## 2026-12-21 — dash's starter is a localised showcase; language enters a document only there
+
+- **Decision.** The workbook an empty dash file opens (`dash/src/starter.ts`) is a showcase of every shipped
+  feature over one 24-deal pipeline: dataset, Welcome spreadsheet with a ten-line tour in its own cells, pivot,
+  stored dashboard, four-step story, comment thread. Pipeline stays the FIRST sheet (preview.ts thumbnails page
+  one, and every dash browser rig opens on it); Welcome is second. Ids never change: the Welcome sheet keeps
+  `sheet-scratch`.
+- **Language.** Chrome follows the viewer and language never enters a document somebody wrote (dash/src/i18n.ts).
+  The starter is the one exception: its content is minted through `t()` at creation, so a German reader's first
+  workbook is in German, and from then on it is that reader's document in that language, as an Excel template
+  would be. Names a formula spells (sheet names, a stage in a SUMIF) are derived once per call and quoted with
+  `quoteSheet`. A data word must not collide with a UI key of another meaning: the stage "Open" became
+  "Pending" because `t('Open')` is the verb.
+- **Budgets.** `scripts/test-dash-starter.ts` holds the serialized starter under 8,000 characters in every
+  locale; `scripts/test-dash-starter-browser.mjs` holds boot under 2 s and within ×1.5 + 150 ms of a one-cell
+  workbook in the same browser.
+- **Extending it.** A feature that lands adds its part to the starter, a line to the tour (through `t()`, in
+  every catalogue) and a row to test-dash-starter.ts computing the number it shows. starter.ts's foot lists the
+  open PRs' slots.

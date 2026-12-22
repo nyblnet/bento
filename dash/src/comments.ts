@@ -699,6 +699,12 @@ export class CommentsUI {
     b.title = `${show.author}: ${show.text.slice(0, 120)}` +
       (threads.length > 1 ? `  (+${threads.length - 1})` : '')
     b.setAttribute('aria-label', t('Comment'))
+    // NOT A TAB STOP. The grid is one composite widget — arrows move inside it
+    // and Tab leaves it — and a focusable button inside a cell put every marker
+    // in the page's tab order, so Tab at the last column landed on a marker
+    // rows away instead of leaving the grid. The keyboard reaches every thread
+    // through the comments pill, which lists them all.
+    b.tabIndex = -1
     // A marker is a CLICK TARGET INSIDE A CELL, so it must not reach the cell's
     // own mousedown — which starts a selection drag. Selection is unchanged by
     // reading a comment, exactly as hovering a note in Excel does not move the

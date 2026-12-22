@@ -28,12 +28,15 @@ try {
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goto(SHELL)
   await page.waitForFunction(() => window.bento?.doc && document.querySelector('.dg-cell'))
-  await page.locator('.dx-tab', { hasText: 'Scratch' }).click()
+  await page.locator('.dx-tab[data-sheet="sheet-scratch"]').click()   // the starter's spreadsheet (Welcome)
   await page.waitForTimeout(300)
-  const cellAt = (row, col) => page.locator(`.dg-row[data-row="${row}"] .dg-cell:not(.dg-gutter)`).nth(col)
+  // by COLUMN INDEX, not by position among the painted cells: columns are
+  // virtualised, so once the grid scrolls sideways to reach a far column the
+  // nth painted cell is no longer column n
+  const cellAt = (row, col) => page.locator(`.dg-row[data-row="${row}"] .dg-cell[data-ci="${col}"]`).first()
   const textAt = (row, col) => cellAt(row, col).evaluate((el) => el.textContent.trim())
   const stored = (key) => page.evaluate((k) => {
-    const s = window.bento.doc.sheets.find((x) => x.name === 'Scratch')
+    const s = window.bento.doc.sheets.find((x) => x.id === 'sheet-scratch')
     return s.cells[k] ?? null
   }, key)
   const typeDown = async (row, col, list) => {
@@ -117,7 +120,7 @@ try {
   await page.waitForTimeout(200)
   ok(await textAt(12, 5) === '2026-03-04 00:00', `a date under Date and time paints midnight (got "${await textAt(12, 5)}")`)
   await page.evaluate(() => {
-    const s = window.bento.doc.sheets.find((x) => x.name === 'Scratch')
+    const s = window.bento.doc.sheets.find((x) => x.id === 'sheet-scratch')
     window.bento.commit({ op: 'setCanvasCells', sheet: s.id, cells: { F13: { v: '2026-03-04', format: 'dddd d mmmm yyyy' } } })
   })
   await page.waitForTimeout(200)

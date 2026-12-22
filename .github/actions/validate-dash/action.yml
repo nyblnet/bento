@@ -766,11 +766,14 @@ runs:
       # that it is a valid, self-consistent workbook (a starter that trips
       # validateDoc ships the app's own warning banner to every new reader on
       # first open), and that the NUMBERS are right. The second is the one that
-      # will catch something: the Scratch sheet reads across into the dataset
+      # will catch something: the Welcome sheet reads across into the dataset
       # by ADDRESS, so reordering, inserting or hiding a column silently
-      # re-points two totals on another sheet, and nothing about that is
-      # visible in a diff. The addresses are pinned by column NAME and the
-      # totals computed through the shipping code.
+      # re-points its totals on another sheet, and nothing about that is
+      # visible in a diff. The addresses are pinned by column id and the
+      # totals computed through the shipping code — and the showcase's pivot,
+      # dashboard KPIs and story filters are checked against the same
+      # arithmetic, built in every locale (a translated sheet name must still
+      # be one the formulas can reach).
       shell: bento-step {0}
       run: node scripts/test-dash-starter.ts
 

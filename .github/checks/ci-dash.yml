@@ -99,6 +99,15 @@ jobs:
         # right-click on ＋ still add a dataset; Tab walks top bar → grid → panel → tabs with the ring, F6
         # walks regions, Tab leaves the grid at its last column.
         run: node scripts/test-dash-firstrun-browser.mjs
+      - name: dash starter — the showcase opens, every part of it, inside the boot budget
+        # The shell with no document boots the showcase (Pipeline, Welcome,
+        # By region, a stored dashboard, a four-step story) with no page error
+        # and its first cell painted inside the boot budget; Welcome's
+        # cross-sheet totals show; every line of its tour fits its cell in
+        # every locale (rendered width); the pivot's grand total is the
+        # dataset's; a click ON a dashboard bar cross-filters the KPIs; the
+        # story presents all four captions; the comment marker opens its thread.
+        run: node scripts/test-dash-starter-browser.mjs
       - name: A column's width and id reach the grid only as values
         # A sheet whose column width, column id and row ids are not what they
         # should be arrives by a live commit, in a saved file and in a frozen

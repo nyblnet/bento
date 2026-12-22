@@ -88,6 +88,7 @@ export const ENTRIES = [
   { rig: 'test-dash-goalseek-browser.mjs', tier: 'full', why: 'a browser rig beyond dash\'s one headless load: Goal Seek driven through the Data menu and dialog, about 5 s here; the solver and workbook rows are in test-dash-goalseek.ts (fast)' },
   { rig: 'test-dash-storypresent-browser.mjs', tier: 'full', why: 'the story presenter and its audience pop-up, one file:// load plus the stray-key and Tab rows: about 7 s here, over the fast budget; the notes-never-reach-the-audience and presenting-mutates-nothing guards' },
   { rig: 'test-dash-storypresent.ts', tier: 'fast', why: 'pure node, well under a second: speaker-notes round trip and the presenting key table' },
+  { rig: 'test-dash-starter-browser.mjs', tier: 'full', why: 'a browser rig beyond dash\'s one headless load: about 15 page loads (three timed boots, then the tour measured in all nine locales), roughly 45 s here; the starter\'s numbers and size are in test-dash-starter.ts (fast)' },
   { rig: 'test-type-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for type (3 s)' },
   { rig: 'test-talk-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for talk: boots from file://, posts, reopens its saved copy (2 s)' },
   { rig: 'test-form-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for form: boots the built shell, fills a form copy and imports the sealed response (4 s)' },
