@@ -4,6 +4,19 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Footnote": "註腳",
+  "Insert footnote (⌘⌥F)": "插入註腳 (⌘⌥F)",
+  "Footnotes": "註腳",
+  "New footnote": "新註腳",
+  "Footnote {n}": "註腳 {n}",
+  "Footnote text": "註腳文字",
+  "Enter to save · Esc to cancel": "按 Enter 儲存 · 按 Esc 取消",
+  "Footnotes cannot be recorded as tracked changes yet. Turn off Track changes to add or edit one.": "註腳目前無法記錄為追蹤修訂。請關閉「追蹤修訂」後再新增或編輯註腳。",
+  "Put the caret where the footnote goes first": "請先將游標放在註腳所在的位置",
+  "A footnote can only go in text": "註腳只能放在文字中",
+  "There is already a footnote here": "此處已有註腳",
+  "No footnotes yet. Press ⌘⌥F to add one at the caret.": "尚無註腳。按 ⌘⌥F 在游標處新增。",
+  "(empty footnote)": "（空白註腳）",
   "1 comment": "1 則註解",
   "1 tracked change": "1 處修訂",
   "A comment whose place in the text could not be found was kept without an anchor.": "找不到在內文中位置的註解已保留，但沒有錨點。",

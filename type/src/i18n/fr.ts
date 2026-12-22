@@ -4,6 +4,19 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "Footnote": "Note de bas de page",
+  "Insert footnote (⌘⌥F)": "Insérer une note de bas de page (⌘⌥F)",
+  "Footnotes": "Notes de bas de page",
+  "New footnote": "Nouvelle note de bas de page",
+  "Footnote {n}": "Note de bas de page {n}",
+  "Footnote text": "Texte de la note de bas de page",
+  "Enter to save · Esc to cancel": "Entrée pour enregistrer · Échap pour annuler",
+  "Footnotes cannot be recorded as tracked changes yet. Turn off Track changes to add or edit one.": "Les notes de bas de page ne peuvent pas encore être enregistrées comme modifications suivies. Désactivez le Suivi des modifications pour en ajouter ou en modifier une.",
+  "Put the caret where the footnote goes first": "Placez d’abord le curseur à l’endroit de la note de bas de page",
+  "A footnote can only go in text": "Une note de bas de page ne peut aller que dans le texte",
+  "There is already a footnote here": "Il y a déjà une note de bas de page ici",
+  "No footnotes yet. Press ⌘⌥F to add one at the caret.": "Aucune note de bas de page. Appuyez sur ⌘⌥F pour en ajouter une au curseur.",
+  "(empty footnote)": "(note de bas de page vide)",
   "1 comment": "1 commentaire",
   "1 tracked change": "1 modification suivie",
   "A comment whose place in the text could not be found was kept without an anchor.": "Un commentaire dont la place dans le texte est introuvable a été conservé sans ancrage.",

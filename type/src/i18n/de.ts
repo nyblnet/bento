@@ -4,6 +4,19 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "Footnote": "Fußnote",
+  "Insert footnote (⌘⌥F)": "Fußnote einfügen (⌘⌥F)",
+  "Footnotes": "Fußnoten",
+  "New footnote": "Neue Fußnote",
+  "Footnote {n}": "Fußnote {n}",
+  "Footnote text": "Fußnotentext",
+  "Enter to save · Esc to cancel": "Eingabe zum Speichern · Esc zum Abbrechen",
+  "Footnotes cannot be recorded as tracked changes yet. Turn off Track changes to add or edit one.": "Fußnoten können noch nicht als nachverfolgte Änderungen aufgezeichnet werden. Schalten Sie „Änderungen nachverfolgen“ aus, um eine hinzuzufügen oder zu bearbeiten.",
+  "Put the caret where the footnote goes first": "Setzen Sie zuerst die Einfügemarke an die Stelle der Fußnote",
+  "A footnote can only go in text": "Eine Fußnote kann nur im Text stehen",
+  "There is already a footnote here": "Hier steht bereits eine Fußnote",
+  "No footnotes yet. Press ⌘⌥F to add one at the caret.": "Noch keine Fußnoten. Drücken Sie ⌘⌥F, um an der Einfügemarke eine hinzuzufügen.",
+  "(empty footnote)": "(leere Fußnote)",
   "1 comment": "1 Kommentar",
   "1 tracked change": "1 nachverfolgte Änderung",
   "A comment whose place in the text could not be found was kept without an anchor.": "Ein Kommentar, dessen Stelle im Text nicht gefunden wurde, wurde ohne Verankerung behalten.",

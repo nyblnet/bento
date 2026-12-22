@@ -1,0 +1,52 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+
+   Footnotes — the note editor popover and the Navigate ▸ Figures section.
+   Chrome tokens only (styles.css), so both themes follow. */
+
+.t-fn-pop {
+  position: fixed; z-index: 60;
+  width: min(340px, calc(100vw - 16px));
+  display: flex; flex-direction: column; gap: 8px;
+  background: var(--field); color: var(--ink);
+  border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 10px;
+  box-shadow: 0 12px 32px rgb(20 30 45 / .22), 0 2px 8px rgb(20 30 45 / .12);
+  font: 13px/1.45 -apple-system, system-ui, sans-serif;
+}
+.t-fn-head {
+  font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
+  color: var(--muted);
+  padding-inline-start: 9px; border-inline-start: 2px solid var(--accent);
+}
+.t-fn-text {
+  width: 100%; box-sizing: border-box; resize: none; min-height: 44px;
+  font: inherit; color: inherit; background: transparent;
+  border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px;
+}
+.t-fn-text:focus { outline: 2px solid var(--blue); outline-offset: -1px; border-color: transparent; }
+.t-fn-text[readonly] { background: var(--chrome-2); }
+.t-fn-foot { display: flex; align-items: center; gap: 4px; }
+.t-fn-hint, .t-fn-why { flex: 1; font-size: 11px; color: var(--muted); }
+.t-fn-pop .t-btn { padding: 5px 9px; }
+.t-fn-ok { font-weight: 600; }
+.t-fn-rm { color: var(--bad); }
+
+/* A sidenote opens its note, so it takes the pointer — the layer it sits in
+   (.t-deco) does not. */
+.t-deco .sidenote { pointer-events: auto; cursor: pointer; }
+.t-deco .sidenote:hover { color: var(--ink); }
+
+.t-fn-sec { margin-top: 14px; }
+.t-fn-sechead {
+  font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
+  color: var(--muted); margin: 0 6px 4px;
+}
+.t-fn-sec .t-hint { margin: 0 6px; }
+.t-fn-item {
+  display: flex; gap: 8px; color: var(--ink-2, var(--ink)); text-decoration: none;
+  padding: 3px 6px; border-radius: 5px; font-size: 12px; line-height: 1.45;
+}
+.t-fn-item b { font-weight: 600; color: var(--accent-ink); min-width: 1.2em; }
+.t-fn-item span { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.t-fn-item:hover { background: var(--chrome-2); }

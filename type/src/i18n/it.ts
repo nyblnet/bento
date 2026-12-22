@@ -4,6 +4,19 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Footnote": "Nota a piè di pagina",
+  "Insert footnote (⌘⌥F)": "Inserisci nota a piè di pagina (⌘⌥F)",
+  "Footnotes": "Note a piè di pagina",
+  "New footnote": "Nuova nota a piè di pagina",
+  "Footnote {n}": "Nota a piè di pagina {n}",
+  "Footnote text": "Testo della nota a piè di pagina",
+  "Enter to save · Esc to cancel": "Invio per salvare · Esc per annullare",
+  "Footnotes cannot be recorded as tracked changes yet. Turn off Track changes to add or edit one.": "Le note a piè di pagina non possono ancora essere registrate come modifiche. Disattiva Registra modifiche per aggiungerne o modificarne una.",
+  "Put the caret where the footnote goes first": "Posiziona prima il cursore dove va la nota a piè di pagina",
+  "A footnote can only go in text": "Una nota a piè di pagina può stare solo nel testo",
+  "There is already a footnote here": "Qui c’è già una nota a piè di pagina",
+  "No footnotes yet. Press ⌘⌥F to add one at the caret.": "Ancora nessuna nota a piè di pagina. Premi ⌘⌥F per aggiungerne una al cursore.",
+  "(empty footnote)": "(nota a piè di pagina vuota)",
   "1 comment": "1 commento",
   "1 tracked change": "1 revisione",
   "A comment whose place in the text could not be found was kept without an anchor.": "Un commento di cui non è stata trovata la posizione nel testo è stato mantenuto senza ancoraggio.",
