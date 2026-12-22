@@ -18926,3 +18926,15 @@ placed-table rendering):
 - **Rules on DATE columns are judged against Excel's serials at the .xlsx boundary**: comparisons with a date cross
   as serials; rules that would read dates differently on the other side (ranking kinds, text tests, `between`) are
   refused with a finding, both ways, until dash ranks dates itself.
+
+## 2026-12-21 — dash chart types refine `kind` with an additive `variant`
+
+- **Decision.** dash's `ChartBinding.kind` stays `bar | line | pie | scatter`. Area, donut and combo are stored as
+  `variant: 'area' | 'donut' | 'combo'` beside the kind they refine (`line`, `pie`, `bar`), with a combo's per-series
+  `seriesType` and `secondary` as further optional fields. A variant counts only beside its own kind, so a donut
+  re-picked as Bar by an earlier build (which rewrites `kind` and keeps `variant`) is a bar chart.
+- **Why.** An earlier build hands `kind` straight to charts-lite as the series type; `kind:'area'` would draw an empty
+  axis there. As a variant, the earlier build draws the line, pie or columns, losing decoration and never data
+  (PLATFORM §3). An unknown kind is kept in the file and drawn as columns.
+- **Kernel gap.** Stacked/100% stacked, horizontal bar and waterfall need `kernel/src/charts.ts` (see the claude/dash-chart-kinds PR
+  body); new dash types for them should be further variants of `bar`/`line`, for the same reason.

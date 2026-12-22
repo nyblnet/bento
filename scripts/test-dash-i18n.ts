@@ -251,7 +251,7 @@ const SAME_AS_ENGLISH: Record<string, string[]> = {
   'zh-Hans': ['Sheet{n}'],
   // 'Sparkline' is German Excel's own word for the feature (Einfügen ▸ Sparklines).
   de: ['Dashboard', 'Format', 'Live', 'Name', 'OK', 'Sparkline', 'Symbol', 'Text', 'Updates', 'URL'],
-  it: ['Dashboard', 'Editor', 'File', 'Formula', 'Max', 'Min', 'OK', 'Record', 'vs', 'URL'],
+  it: ['Dashboard', 'Editor', 'File', 'Formula', 'Max', 'Min', 'OK', 'Record', 'vs', 'URL', 'Area'],
   // 'Total' and 'Editor' are the same word in Portuguese; 'OK' and 'vs' are
   // borrowed unchanged, as they are in the Italian list above.
   pt: ['Editor', 'OK', 'Total', 'vs', 'URL'],

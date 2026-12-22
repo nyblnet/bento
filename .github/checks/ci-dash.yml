@@ -57,6 +57,12 @@ jobs:
         # Value typed into Pipeline changes the derived total; typing into the
         # result is refused; markup in a sheet or column name stays text.
         run: node scripts/test-dash-sqlpanel-browser.mjs
+      - name: Area, donut, combo and a secondary axis, measured
+        # Made from a selection on the starter data: the area has a filled
+        # path, the donut's centre is in no slice (inner radius > 0), the
+        # combo draws columns and a line, the secondary axis draws % labels
+        # right of the plot; undo, redo, and a save and reopen keep it.
+        run: node scripts/test-dash-chart-kinds-browser.mjs
       - name: A colour from the document draws only as a colour
         # The built grid opens conditional formats whose colours are a real
         # colour (paints the scale, the text and the bars) and then values that

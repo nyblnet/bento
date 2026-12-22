@@ -91,6 +91,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-chart.ts
 
+    - name: bento/dash chart kinds rig
+      # Area, donut and combo are stored as a variant of a kind every earlier
+      # build draws (line, pie, bar), so an older build loses the fill or the
+      # hole and never the data; each maps to a kernel option that says it, a
+      # combo's second axis takes its own series' format, and an unknown kind
+      # is kept and drawn as columns rather than as an empty axis.
+      shell: bento-step {0}
+      run: node scripts/test-dash-chart-kinds.ts
+
     # ── the rest of bento/dash. Each of these asserts a way a spreadsheet can
     # be CONFIDENTLY WRONG, which is the failure that matters here: nobody
     # re-derives a number by hand, so a wrong one is not caught by the person

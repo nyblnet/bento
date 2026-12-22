@@ -160,6 +160,8 @@ export const ENTRIES = [
   { rig: 'test-dash-palette.ts', tier: 'fast', why: 'the command palette\'s registry and matcher in node, no browser (0.3 s): every route lands on a real door, every label is in every catalog' },
   { rig: 'test-dash-palette-browser.mjs', tier: 'full', why: 'drives a browser (about 14 s here): four page loads, the palette run through freeze, insert sheet, find, a greyed row, Escape, an open cell edit and the offline Go live gate; its routes and matching are fast rows in test-dash-palette.ts' },
   { rig: 'test-slides-morph-tray-browser.mjs', tier: 'full', why: 'drives a browser (about 15 s here): the removed tray measured mid-morph on the starter deck, a looping morph stopped by slide change, Esc and reduced motion, a 600-line morph with paths timed; its layout and duration rules are fast rows in test-slides-morph-config.ts' },
+  { rig: 'test-dash-chart-kinds.ts', tier: 'fast', why: 'dash chart types to charts-lite options and back in node, no browser (0.2 s): area, donut, combo, the secondary axis, and an unknown kind kept and drawn as columns' },
+  { rig: 'test-dash-chart-kinds-browser.mjs', tier: 'full', why: 'drives a browser (about 8 s here): area, donut, combo and a secondary axis made from a selection and measured in the kernel\'s SVG, with undo and a save and reopen; the mapping itself is fast rows in test-dash-chart-kinds.ts' },
   // measured in the quick check itself, four steps at once on the runner (2026-11-28)
   { rig: 'test-tray-index.mjs', tier: 'full', why: '31 to 43 s in the quick check on the runner (4 s alone): builds and indexes a tray of real shells' },
   { rig: 'test-tray-releases.mjs', tier: 'full', why: '20 to 29 s in the quick check on the runner (5 s alone)' },

@@ -70,7 +70,102 @@ export interface ChartBinding {
    * a line over a text axis is refused and drawn as bars (see `lineRefused`).
    */
   allowLine?: boolean
+  /**
+   * The Excel chart type, when `kind` alone does not say it: an AREA is a line
+   * with its fill, a DONUT a pie with a hole, a COMBO bars and lines on one
+   * plot. See `ChartType` for why this is a refinement of `kind` and not a new
+   * value of it.
+   */
+  variant?: ChartVariant
+  /** combo only: 'bar' or 'line' per series, by column id; absent = Excel's
+   *  default — the first series columns, the rest lines */
+  seriesType?: Record<string, 'bar' | 'line'>
+  /** combo only: the series ids plotted against a second value axis, on the
+   *  right; absent = none (Excel's default) */
+  secondary?: string[]
   [extra: string]: unknown
+}
+
+// --- chart types -------------------------------------------------------------
+//
+// AREA, DONUT AND COMBO ARE REFINEMENTS OF A KIND EVERY BUILD ALREADY DRAWS, not
+// new values of `kind`. An earlier build hands `kind` straight to charts-lite as
+// the series type and looks it up in CHART_PRESETS; `kind:'area'` there is a
+// series type the renderer has never heard of, so the file it opened would show
+// an empty axis — a chart of nothing, which reads as a chart of zeroes. Stored
+// as `kind:'line', variant:'area'` the same build draws the line (its fill is
+// the only thing lost), `kind:'pie', variant:'donut'` draws the pie, and
+// `kind:'bar', variant:'combo'` draws every series as columns. Additive in the
+// PLATFORM sense: the older build loses decoration, never data.
+//
+// A variant counts ONLY beside the kind it refines. An earlier build's type
+// picker rewrites `kind` and leaves fields it does not know alone, so a donut
+// switched to Bar there comes back here as `{kind:'bar', variant:'donut'}` —
+// and that is a bar chart, which is what its author last chose.
+
+export type ChartVariant = 'area' | 'donut' | 'combo'
+/** What the editor's Type picker offers — Excel's names, dash's spelling. */
+export type ChartType = 'bar' | 'line' | 'area' | 'pie' | 'donut' | 'scatter' | 'combo'
+export const CHART_TYPES: readonly ChartType[] = ['bar', 'line', 'area', 'pie', 'donut', 'scatter', 'combo']
+const BASE_KINDS: ReadonlyArray<ChartBinding['kind']> = ['bar', 'line', 'pie', 'scatter']
+const VARIANT_KIND: Record<ChartVariant, ChartBinding['kind']> = { area: 'line', donut: 'pie', combo: 'bar' }
+const isVariant = (v: unknown): v is ChartVariant =>
+  typeof v === 'string' && Object.prototype.hasOwnProperty.call(VARIANT_KIND, v)
+
+/**
+ * The chart type a binding asks for, or null for a `kind` this build does not
+ * know (a later build's). An unknown kind is KEPT in the file and drawn as
+ * columns, never rewritten: the editor offers it back under its own name.
+ */
+export function chartTypeOf(b: Pick<ChartBinding, 'kind' | 'variant'>): ChartType | null {
+  if (!BASE_KINDS.includes(b.kind)) return null
+  return isVariant(b.variant) && VARIANT_KIND[b.variant] === b.kind ? b.variant : b.kind
+}
+
+/**
+ * The binding as another chart type. Everything that was ABOUT the old type
+ * goes with it: the line permission (it was given for a line), and the
+ * combo's per-series choices (Excel forgets them too on a type change).
+ * Everything else — title, colours, legend, unknown fields — stays.
+ */
+export function withChartType(b: ChartBinding, type: ChartType): ChartBinding {
+  const next: ChartBinding = { ...b, series: [...b.series] }
+  delete next.allowLine; delete next.variant; delete next.seriesType; delete next.secondary
+  if (isVariant(type)) { next.kind = VARIANT_KIND[type]; next.variant = type } else next.kind = type
+  return next
+}
+
+/** A combo series' plot type: its own choice, else Excel's default (first
+ *  series columns, the rest lines). Not a combo: the chart's own kind. */
+export function seriesTypeOf(b: ChartBinding, id: string): 'bar' | 'line' {
+  const own = b.seriesType?.[id]
+  if (own === 'bar' || own === 'line') return own
+  return b.series.indexOf(id) <= 0 ? 'bar' : 'line'
+}
+
+/** Is this series on the right-hand axis? Only a combo has one. */
+export function onSecondary(b: ChartBinding, id: string): boolean {
+  return chartTypeOf(b) === 'combo' && Array.isArray(b.secondary) && b.secondary.includes(id)
+}
+
+/**
+ * Read the chart type back out of a charts-lite option — the inverse of
+ * `optionFor`'s choice, so a rig can prove the option actually SAYS area,
+ * donut or combo to the renderer rather than trusting the binding.
+ */
+export function chartTypeOfOption(o: Record<string, unknown>): ChartType | null {
+  const ss = (Array.isArray(o.series) ? o.series : []) as Array<Record<string, unknown>>
+  const pie = ss.find((s) => s?.type === 'pie')
+  if (pie) {
+    const r = pie.radius
+    return Array.isArray(r) && parseFloat(String(r[0])) > 0 ? 'donut' : 'pie'
+  }
+  const types = new Set(ss.map((s) => s?.type))
+  if (types.has('scatter')) return 'scatter'
+  if ((types.has('bar') && types.has('line')) || ss.some((s) => s?.yAxisIndex === 1)) return 'combo'
+  if (types.has('line')) return ss.every((s) => s?.areaStyle) ? 'area' : 'line'
+  if (types.has('bar')) return 'bar'
+  return null
 }
 
 type ColLike = { id: string; type?: string; format?: string; name?: string }
@@ -97,7 +192,13 @@ export const isOrdered = (c: Pick<ColLike, 'type'> | undefined): boolean =>
  * and the panel says so with a button that sets `allowLine`.
  */
 export function lineRefused(sheet: TableSheet, bind: ChartBinding): boolean {
-  if (bind.kind !== 'line' || bind.allowLine) return false
+  if (bind.allowLine) return false
+  // An AREA is a line with its fill, and a combo's line series is a line: the
+  // same claim that the space between two categories means something.
+  const type = chartTypeOf(bind)
+  const line = type === 'line' || type === 'area' ||
+    (type === 'combo' && bind.series.some((id) => seriesTypeOf(bind, id) === 'line'))
+  if (!line) return false
   return !isOrdered(sheet.columns.find((c) => c.id === bind.x))
 }
 
@@ -270,7 +371,8 @@ export function optionFor(
     }))
   }
 
-  if (bind.kind === 'pie') {
+  const type = chartTypeOf(bind) ?? 'bar'   // a kind from a later build: columns
+  if (type === 'pie' || type === 'donut') {
     const first = series[0]
     return {
       ...CHART_PRESETS.pie(),
@@ -278,7 +380,8 @@ export function optionFor(
       ...(bind.legend === false ? { legend: undefined } : {}),
       series: [{
         type: 'pie',
-        radius: '68%',
+        // Excel's doughnut hole is 75% of the ring's outer size (c:holeSize 75).
+        radius: type === 'donut' ? ['51%', '68%'] : '68%',
         data: cats
           .map((c, i) => ({ name: c, value: first?.data[i] }))
           .filter((d) => d.value != null),
@@ -289,9 +392,25 @@ export function optionFor(
   // A line through unordered categories is REFUSED here, at the one place the
   // option is built, so every surface that draws a binding (panel, story,
   // dashboard) refuses it alike rather than one of them forgetting to.
-  const kind = lineRefused(sheet, bind) ? 'bar' : bind.kind
+  const refused = lineRefused(sheet, bind)
+  // The plot type of each series. A refused line is a column wherever it
+  // appears — a line chart's series, an area's, a combo's line series.
+  const plotOf = (id: string): string => {
+    const want = type === 'combo' ? seriesTypeOf(bind, id)
+      : type === 'area' ? 'line' : type
+    return refused && want === 'line' ? 'bar' : want
+  }
+  const kind = refused ? 'bar' : type === 'area' ? 'line' : type === 'combo' ? 'bar' : type
   const base = CHART_PRESETS[kind]?.() ?? CHART_PRESETS.bar()
-  const ax = axisFormat(sheet, bind.series)
+  // A SECOND VALUE AXIS, only when both sides have a series: everything on the
+  // right is just the left axis drawn on the wrong side. Each axis takes its
+  // own series' format, which is the point of it — £ on the left, % on the
+  // right, instead of the bare numbers `axisFormat` falls back to when mixed.
+  const right = bind.series.filter((id) => onSecondary(bind, id))
+  const left = bind.series.filter((id) => !right.includes(id))
+  const twoAxes = right.length > 0 && left.length > 0
+  const ax = axisFormat(sheet, twoAxes ? left : bind.series)
+  const ax2 = twoAxes ? axisFormat(sheet, right) : null
   const showLegend = bind.legend ?? series.length > 1
   // Colours are matched to SERIES, by column id — never by position: removing
   // the first series must not repaint the second in the first one's colour.
@@ -303,14 +422,29 @@ export function optionFor(
     ...base,
     color: colors,
     xAxis: { type: 'category', data: cats },
-    yAxis: { type: 'value', ...(ax.formatter ? { axisLabel: { formatter: ax.formatter } } : {}) },
-    series: series.map((s) => ({
-      type: kind,
-      name: s.name,
-      data: ax.scale === 1 ? s.data : s.data.map((v) => (v === null ? null : v * ax.scale)),
-      ...(kind === 'line' ? { smooth: false, symbolSize: 6 } : {}),
-    })),
+    yAxis: ax2
+      ? [
+          { type: 'value', ...(ax.formatter ? { axisLabel: { formatter: ax.formatter } } : {}) },
+          { type: 'value', ...(ax2.formatter ? { axisLabel: { formatter: ax2.formatter } } : {}) },
+        ]
+      : { type: 'value', ...(ax.formatter ? { axisLabel: { formatter: ax.formatter } } : {}) },
+    series: series.map((s, i) => {
+      const id = bind.series[i]
+      const second = twoAxes && right.includes(id)
+      const scale = (second ? ax2!.scale : ax.scale)
+      const plot = plotOf(id)
+      return {
+        type: plot,
+        name: s.name,
+        data: scale === 1 ? s.data : s.data.map((v) => (v === null ? null : v * scale)),
+        ...(plot === 'line' ? { smooth: false, symbolSize: 6 } : {}),
+        ...(plot === 'line' && type === 'area' ? { areaStyle: {} } : {}),
+        ...(second ? { yAxisIndex: 1 } : {}),
+      }
+    }),
   }
+  // Room for the right-hand labels: the preset's 20px is sized for none.
+  if (ax2) option.grid = { ...(option.grid as Record<string, unknown> ?? {}), right: 56 }
   // charts-lite reads a PRESENT `legend` as "draw one" and ignores `show`, so
   // a hidden legend is an absent key — `{show:false}` drew it anyway.
   if (showLegend) option.legend = { bottom: 0 }
