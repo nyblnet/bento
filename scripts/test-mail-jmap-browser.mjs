@@ -411,7 +411,23 @@ try {
   await q.waitForSelector('.m-sync[data-state="connected"]')
   ok(await remote(q).then((r) => r.inbox?.length === 3), 'signing in brings the mail back')
 
+  H('a server draft edited here is kept in the file')
+  await q.evaluate(() => localStorage.setItem('bento-mail-from', 'Me <me@mock.test>'))
+  await q.keyboard.press('Escape')                // the accounts sheet
+  await q.locator('.mv-overlay').waitFor({ state: 'detached' })
+  await q.locator('.mv-side-item[data-role="drafts"]').click()
+  await q.locator('.mv-row', { hasText: 'Unfinished' }).click()
+  await q.locator('.mv-compose textarea').focus()
+  await q.keyboard.press('ControlOrMeta+Home')
+  await q.keyboard.type('Finished at last. ')
+  await q.locator('.mv-compose button', { hasText: /^Save draft$/ }).click()
+  await q.waitForFunction(() => /Saved to Drafts/.test(document.querySelector('.m-toast')?.textContent ?? ''))
+  const kept = await q.evaluate(() => JSON.parse(window.bento.serialize()).folders.find((f) => f.role === 'drafts')?.messages.map((m) => [m.raw.includes('Finished at last.'), 'acct' in m, m.id.startsWith('r:')]))
+  ok(JSON.stringify(kept) === '[[true,false,false]]', `"Saved to Drafts" is true of the file: the edit is in it, as mail of its own (${JSON.stringify(kept)})`)
+  ok((await remote(q)).drafts?.length === 1, 'and the server\'s draft is still shown as the server has it')
+
   H('remove')
+  await q.evaluate(() => window.bento.commands.run('app.accounts'))
   await q.locator('.m-acct-acts button', { hasText: 'Remove' }).click()
   await q.locator('.mv-dialog .mv-danger').click()
   await q.waitForFunction(() => !window.bento.doc.accounts.some((a) => a.kind === 'jmap'))
