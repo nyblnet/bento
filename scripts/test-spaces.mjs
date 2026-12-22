@@ -88,6 +88,11 @@ const RIGS = [
   { name: 'encrypted-browser', file: 'scripts/test-spaces-encrypted-browser.mjs' },
   // the older-copy warning and the recovery-off notice, in the built shell
   { name: 'recovery-browser', file: 'scripts/test-spaces-recovery-browser.mjs' },
+  // the editing core under trusted keyboard and mouse, in the built shell:
+  // typing and undo, markdown triggers, ⏎/⌫, the / menu, [[, marks, reading
+  // view; then ⌘K, ⌘F, block and page drags, the board and both tables
+  { name: 'editing-browser', file: 'scripts/test-spaces-editing-browser.mjs' },
+  { name: 'views-browser', file: 'scripts/test-spaces-views-browser.mjs' },
   // a sealed space (identity seal or password) on the build:sealtest shell:
   // nothing readable in IndexedDB, no preview, neutral tab title, no notice
   { name: 'sealed-browser', file: 'scripts/test-spaces-sealed-browser.mjs' },

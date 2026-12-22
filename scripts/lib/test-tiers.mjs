@@ -64,6 +64,11 @@ export const ENTRIES = [
   // ---- the headless loads: one browser boot per app, when its shell is built
   { rig: 'test-slides-save-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for slides: boots the built shell and saves (4 s)' },
   { rig: 'test-spaces-save-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for spaces: boots and saves (4 s)' },
+  // Over the 5 s rule inside a busy quick check, and kept fast deliberately: these are the only rigs
+  // that type into a spaces page, editor.ts is where most spaces work lands, and a regression in typing
+  // or undo is the one a person meets first. Move them to full if the quick check's budget needs it.
+  { rig: 'test-spaces-editing-browser.mjs', tier: 'fast', why: 'typing, undo, markdown, ⏎/⌫, the / menu, [[ and marks under trusted input: 3 s alone, 8 s inside a local quick check beside the build; one Chromium, every wait on a state, a red row costs at most a second (9 s on base); green with 16 copies side by side on 4 cores' },
+  { rig: 'test-spaces-views-browser.mjs', tier: 'fast', why: '⌘K, ⌘F, block and page drags, the board and both tables under trusted input: 3 s alone, 6.6 s inside a local quick check; one Chromium, every wait on a state (7 s on base); green with 16 copies side by side on 4 cores' },
   { rig: 'test-dash-gate-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for dash: boots behind its gate (2 s)' },
   { rig: 'test-type-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for type (3 s)' },
   { rig: 'test-talk-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for talk: boots from file://, posts, reopens its saved copy (2 s)' },

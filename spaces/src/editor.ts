@@ -587,6 +587,26 @@ export class Editor {
 
     this.sidebar = el('nav', 'sp-side')
     this.sidebar.setAttribute('aria-label', t('Pages'))
+    // DROPPING A PAGE BELOW THE TREE MAKES IT TOP-LEVEL AGAIN. Wired ONCE, here,
+    // on the sidebar itself. It used to be wired in paintTree, which empties
+    // and refills this same element on every change: one more drop listener
+    // per repaint, so a single drop ran the move once per paint since boot,
+    // each an undo step of its own. And only the LIST accepted the drag, so the
+    // empty sidebar below it — the place this exists for — refused the drop
+    // (scripts/test-spaces-views-browser.mjs).
+    this.sidebar.addEventListener('dragover', (e) => {
+      // not over an archived row: the drop below stands down on every row, so
+      // accepting the drag there promised a move that never happened
+      if ((e.target as HTMLElement).closest('.sp-treelink')) return
+      if (e.dataTransfer?.types.includes('text/bento-page')) e.preventDefault()
+    })
+    this.sidebar.addEventListener('drop', (e) => {
+      if ((e.target as HTMLElement).closest('.sp-treelink')) return
+      const moved = e.dataTransfer?.getData('text/bento-page')
+      if (!moved) return
+      e.preventDefault()
+      if (this.store.index.page.get(moved)?.parent) this.reparentPage(moved, '')
+    })
     this.main = el('main', 'sp-main')
 
     this.inspector = el('aside', 'sp-insp')
@@ -1109,14 +1129,6 @@ export class Editor {
       this.sidebar.append(det)
     }
 
-    // dropping on the empty area below the tree makes a page top-level again
-    list.addEventListener('dragover', (e) => e.preventDefault())
-    this.sidebar.addEventListener('drop', (e) => {
-      if ((e.target as HTMLElement).closest('.sp-treelink')) return
-      e.preventDefault()
-      const moved = e.dataTransfer?.getData('text/bento-page')
-      if (moved) this.reparentPage(moved, '')
-    })
   }
 
   /** Re-parent a page, refusing a move that would make it its own ancestor. */
@@ -3693,8 +3705,8 @@ export class Editor {
       return
     }
     if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); this.openFind(); return }
-    if (mod && e.altKey && e.key.toLowerCase() === 'n') { e.preventDefault(); this.newPage(); return }
-    if (mod && e.shiftKey && e.key.toLowerCase() === 'j') { e.preventDefault(); this.openJournal(); return }
+    if (mod && e.altKey && e.key.toLowerCase() === 'n') { e.preventDefault(); if (!this.reading) this.newPage(); return }
+    if (mod && e.shiftKey && e.key.toLowerCase() === 'j') { e.preventDefault(); if (!this.reading) this.openJournal(); return }
     // `[` collapses the page list, `]` opens the properties panel — the pair
     // slides uses. BOTH ask the same question first.
     //
@@ -3714,14 +3726,27 @@ export class Editor {
     if (!mod && e.key === ']' && !isTyping()) { e.preventDefault(); this.toggleInsp(); return }
     // Same guard as [ and ]: '?' is a character somebody is entitled to type.
     if (!mod && e.key === '?' && !isTyping()) { e.preventDefault(); this.openHelp(); return }
+    // READING VIEW REFUSES EDITS FROM THE KEYBOARD TOO. Its stylesheet takes
+    // undo, redo and every "new" control off the screen; these are the keys
+    // for the same things, and they went on changing the space behind a view
+    // that shows no way to change it (⌘⌥N and ⇧⌘J above ask the same question;
+    // scripts/test-spaces-editing-browser.mjs).
+    if (mod && this.reading && (e.key.toLowerCase() === 'z' || (e.shiftKey && e.key.toLowerCase() === 'i'))) { e.preventDefault(); return }
     if (mod && e.shiftKey && e.key.toLowerCase() === 'i') { e.preventDefault(); this.newIssue(); return }
     if (mod && e.key.toLowerCase() === 'z') {
       e.preventDefault()
+      // THE CARET STAYS IN ITS BLOCK. The repaint replaces every host, so ⌘Z
+      // used to leave the focus on <body>: the next keystroke went nowhere,
+      // and ⌘Y — which only redoes from inside a block — could not follow it.
+      const was = this.focused()?.id
       if (e.shiftKey) s.redo(); else s.undo()
       this.paintPage(); this.paintTree()
+      if (was && s.page?.blocks.some((x) => x.id === was)) this.focusBlock(was)
       return
     }
-    if (e.key === 'Escape' && this.reading && !this.sealed && !this.overlay && !document.querySelector('.bkm-open')) { e.preventDefault(); this.toggleReading(false); return }
+    // …unless the Esc is the find bar's own: that one closes the bar, and the
+    // reader stays reading (one key, one thing undone)
+    if (e.key === 'Escape' && this.reading && !this.sealed && !this.overlay && !document.querySelector('.bkm-open') && !(e.target as Element | null)?.closest?.('.sp-findbar')) { e.preventDefault(); this.toggleReading(false); return }
     if (this.overlay) return // the overlay owns the keyboard while it is open
 
     // A TABLE CELL IS NOT A BLOCK HOST, so the block keymap below does not
@@ -3753,7 +3778,7 @@ export class Editor {
     if (!b) return
 
     // native undo must never diverge from the store's history
-    if (mod && (e.key.toLowerCase() === 'y')) { e.preventDefault(); s.redo(); this.paintPage(); return }
+    if (mod && (e.key.toLowerCase() === 'y')) { e.preventDefault(); s.redo(); this.paintPage(); if (s.page?.blocks.some((x) => x.id === cur.id)) this.focusBlock(cur.id); return }
 
     // A CODE BLOCK IS TEXT, so the block-editor keymap does not apply to it.
     // Enter is a newline (not a block split), Tab is an indent (not a
@@ -3776,6 +3801,20 @@ export class Editor {
 
     if (e.key === 'Enter' && !e.shiftKey && b.type !== 'code') {
       e.preventDefault()
+      // ⏎ ON AN EMPTY LIST ITEM LEAVES THE LIST — one level at a time, as in
+      // every outliner and word processor: a nested item steps out to its
+      // parent's level, a top-level one becomes a paragraph. Splitting it
+      // instead made another empty item, so the only way out was ⌫ or the
+      // block menu (scripts/test-spaces-editing-browser.mjs).
+      if (SPEC.get(b.type)?.list && !(cur.host.textContent ?? '').trim()) {
+        // by the EFFECTIVE parent, as indent() outdents: on a merged document
+        // `parent` can name a block that is absent or later, and indent()
+        // would refuse that with "not nested" and leave ⏎ doing nothing
+        const owner = s.page ? effectiveParents(s.page).get(cur.id) : undefined
+        if (SPEC.get(s.block(owner ?? '')?.type ?? '')?.list) this.indent(cur.id, false)
+        else this.setType(cur.id, 'p')
+        return
+      }
       this.splitBlock(cur.id, cur.host)
       return
     }
@@ -6032,7 +6071,7 @@ export class Editor {
     q.setAttribute('aria-label', t('Find'))
 
     const rep = document.createElement('input')
-    rep.className = 'sp-find'
+    rep.className = 'sp-find sp-findrep'
     rep.placeholder = t('Replace with…')
     rep.setAttribute('aria-label', t('Replace with'))
 
@@ -6100,7 +6139,8 @@ export class Editor {
 
     const replaceAll = () => {
       const needle = q.value
-      if (!needle || !hits.length) return
+      // reading view changes nothing; its stylesheet hides the replace pair
+      if (this.reading || !needle || !hits.length) return
       if (!confirm(t('Replace {n} occurrence(s) across the whole space?', { n: hits.length }))) return
       // ONE commit for the whole sweep: a replace-all a user has to undo forty
       // times is not undoable in any sense they care about
@@ -6117,6 +6157,9 @@ export class Editor {
       this.status(t('Replaced'))
     }
 
+    const repAll = mk('replace', t('Replace all'), replaceAll)
+    repAll.classList.add('sp-findrep')
+
     q.addEventListener('input', scan)
     q.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); jump(e.shiftKey ? -1 : 1) }
@@ -6126,7 +6169,7 @@ export class Editor {
 
     bar.append(q, mk('arrowUp', t('Previous (⇧⏎)'), () => jump(-1)),
       mk('arrowDown', t('Next (⏎)'), () => jump(1)), count,
-      rep, mk('replace', t('Replace all'), replaceAll),
+      rep, repAll,
       mk('close', t('Close'), () => bar.remove()))
     this.root.append(bar)
     q.focus()
