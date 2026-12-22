@@ -24,7 +24,8 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   made only when you click. A person shows with their coloured initial, and
   clicking them lists the pages that mention them and the ones assigned to
   them. A page mention is an ordinary page link, exactly what `[[` makes.
-  Words typed after an `@` that were not meant as a mention ("meet me @ home")
+  Copy, cut and paste carry a mention, and a letter typed against one never
+  breaks it. Words typed after an `@` that were not meant as a mention ("meet me @ home")
   stay in the line.
 
   **Reminders.** Add `remind` (`@tomorrow 9am remind`) and the date carries a
@@ -36,7 +37,9 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   file was closed rings when you next open it, if that is within a week; older
   ones stay in the file as dates but do not ring, so a file someone mails you
   does not greet you with its whole past. Which reminders you have already
-  seen is kept in this browser, never in the file. Left open overnight, the
+  seen is kept in this browser, never in the file; for a password-protected
+  space only the time you last left it is kept, and a system notification says
+  that a reminder is due without quoting the space. Left open overnight, the
   chips relabel themselves: yesterday's **Tomorrow** reads **Today**.
 
   **Upcoming.** Today's journal entry lists what is due and coming up this

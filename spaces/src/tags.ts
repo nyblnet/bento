@@ -31,6 +31,7 @@
 // walker because `#re<b>cipe</b>` is two text nodes, the string reader because
 // it replaces a stripped tag with a space rather than closing the gap.
 
+import { tokenGaps } from './atmention.ts'
 import type { SpacesDoc, Page } from './model.ts'
 
 /**
@@ -430,6 +431,25 @@ export function redecorateTags(host: HTMLElement): void {
 }
 
 /**
+ * Put a space between an @-mention chip and a letter typed against it, where
+ * the stored token would otherwise stop being one (atmention.ts tokenGaps).
+ * Text nodes only: an element beside the chip bounds the token as drawn.
+ */
+export function spaceChips(root: HTMLElement): void {
+  // an empty text node may sit between the two (an edit leaves them behind)
+  const near = (chip: HTMLElement, side: 'previousSibling' | 'nextSibling'): string => {
+    let n: Node | null = chip[side]
+    while (n && n.nodeType === Node.TEXT_NODE && !n.nodeValue) n = n[side]
+    return n && (n.nodeType === Node.TEXT_NODE || (n as HTMLElement).classList?.contains('sp-at')) ? n.textContent ?? '' : ''
+  }
+  for (const chip of root.querySelectorAll<HTMLElement>('.sp-at')) {
+    const gap = tokenGaps(chip.textContent ?? '', near(chip, 'previousSibling').slice(-2), near(chip, 'nextSibling').slice(0, 4))
+    if (gap.before) chip.before(' ')
+    if (gap.after) chip.after(' ')
+  }
+}
+
+/**
  * An editable host's html WITH THE CHIPS TAKEN BACK OUT — what the model gets.
  *
  * The editor commits `host.innerHTML` on every keystroke, so without this the
@@ -443,8 +463,10 @@ export function redecorateTags(host: HTMLElement): void {
  * must cost one `querySelector`.
  */
 export function readInline(host: HTMLElement): string {
+  // (the space a token needs is added here too: see spaceChips)
   if (!host.querySelector(INLINE_CHIPS)) return host.innerHTML
   const copy = host.cloneNode(true) as HTMLElement
+  spaceChips(copy)
   // An @-mention chip's light DOM IS its token (atmentionui.ts) — its label
   // lives in a shadow root, which a clone never carries — so unwrapping it
   // leaves exactly the `@2026-12-24` that is stored.

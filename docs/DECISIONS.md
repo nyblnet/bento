@@ -18695,7 +18695,9 @@ and its mutant rig.
 - **The chip** is a `span.sp-at` whose light DOM is the token and whose label lives in a shadow root, with
   `contenteditable=false`. `tags.ts readInline` unwraps it, a clone never carries the shadow root, and a static
   serialization (the file-manager still) shows the token. DOM text therefore equals model text, so every offset
-  the editor computes over a host stays an offset into `html`. Any future inline chip should follow this shape.
+  the editor computes over a host stays an offset into `html`. `readInline` puts a space between a token and a
+  letter typed against the chip, and copy, cut and drag write the token themselves (the browser serializes what
+  is drawn, which leaves the light DOM out). Any future inline chip should follow this shape.
 - **Dates are ISO, labels are the reader's.** "Tomorrow", "Friday", "3 days ago" come from Intl in the
   reader's locale at render time; a hand-built "last Friday" was rejected because it is ungrammatical in
   several catalogue languages. Relative labels are computed from the READER'S local day with arithmetic day
@@ -18704,7 +18706,8 @@ and its mutant rig.
   is opened. An offset would make a mailed file ring at 3am for the person it was mailed to.
 - **Reminders ring only while the file is open**, and the UI says so; there is no server and none is implied.
   The record of which reminders a reader has seen is reader-local (`localStorage`, keyed by `docId`), never in
-  the file. A system notification needs a permission granted from an explicit click in Upcoming; nothing
+  the file. For a sealed space (`isBodySealed()`) that record is one number, when the reader last left it, never
+  a date or a block id, and a system notification carries no words of the space. A system notification needs a permission granted from an explicit click in Upcoming; nothing
   prompts on load. A reminder this reader has not seen rings on open only if it came due within the last
   seven days (`RING_WINDOW_MS`, the same week Upcoming lists): a mailed or year-old file must not ring its
   whole past at once.

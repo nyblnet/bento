@@ -17,7 +17,11 @@
 //    into the line when it closes;
 //  · clicking the date opens that day's journal entry, made on that click;
 //  · a reminder rings while the file is open, on a MOCKED clock (page.clock):
-//    an in-app notice, once, and no permission prompt on load or on ring.
+//    an in-app notice, once, and no permission prompt on load or on ring;
+//  · a letter typed against a chip never breaks the token, Home reaches the
+//    front of a line a chip opens, and copy/cut/paste carry the mention;
+//  · a password space leaves no reminder date in localStorage and none of its
+//    words in a system notification.
 //
 // Never skips: a missing Chromium or shell is a failure, as in every spaces
 // browser rig.
@@ -287,6 +291,114 @@ try {
   step('a file left open past midnight relabels its date chips in place')
 
   assert.deepEqual(errors, [], 'no runtime errors')
+  await context.close()
+
+  // ==== a second space: editing around a chip, the clipboard, and a sealed space ====
+  const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 })
+  await ctx2.route(/^https?:/, (route) => route.abort())
+  await ctx2.addInitScript(() => {
+    // a reader who has already said yes to system notifications
+    window.__sys = []
+    try { localStorage.setItem('bento-author', 'Tom Reed') } catch { /* a document with no storage yet */ }
+    window.Notification = class extends EventTarget {
+      static permission = 'granted'
+      static requestPermission() { return Promise.resolve('granted') }
+      constructor(title, o) { super(); window.__sys.push(JSON.stringify([title, o])) }
+      close() {}
+    }
+  })
+  const p2 = await ctx2.newPage()
+  p2.on('pageerror', (e) => errors.push(e.message))
+  await p2.clock.install({ time: new Date(2026, 11, 21, 10, 0) })
+  await p2.goto(new URL('../spaces/dist-single/Bento_Spaces.bento.html', import.meta.url).href)
+  await p2.waitForFunction(() => window.bento?.doc)
+  await p2.keyboard.press('ControlOrMeta+Alt+n')
+  await p2.waitForTimeout(200)
+  await p2.keyboard.type('Edges')
+  await p2.keyboard.press('Enter')
+  await p2.waitForTimeout(150)
+  await p2.locator('[data-edit]').first().click()
+  const lines = () => p2.evaluate(() => window.bento.doc.pages.find((p) => p.title === 'Edges').blocks.map((b) => b.html.replace(/&nbsp;|\u00a0/g, ' ')))
+  const pick = async (q) => {
+    await p2.keyboard.type('@')
+    await p2.waitForSelector('.sp-atpop')
+    await p2.keyboard.type(q)
+    await p2.waitForTimeout(80)
+    await p2.keyboard.press('Enter')
+    await p2.waitForSelector('.sp-atpop', { state: 'detached' })
+    await p2.waitForTimeout(80)
+  }
+  // the space after the chip deleted, then a letter: the date must stay a date
+  await pick('fri')
+  await p2.keyboard.press('Backspace')
+  await p2.keyboard.type('x go')
+  assert.deepEqual(await lines(), ['@2026-12-25 x go'], 'a letter typed against a chip is kept apart from its token')
+  await p2.keyboard.press('Home')
+  await p2.keyboard.type('Go')
+  assert.deepEqual(await lines(), ['Go @2026-12-25 x go'], 'Home reaches the front of a line that opens with a chip, and typing there keeps the token')
+  await p2.mouse.click(1100, 700)
+  await p2.waitForTimeout(200)
+  assert.equal(await p2.locator('.sp-at-date').count(), 1, 'still a chip once the line settles')
+  step('typing against a chip, before or after, never breaks the mention')
+
+  // cut a line with a chip and paste it: the browser alone drops the chip
+  await p2.locator('[data-edit]').first().click()
+  await p2.keyboard.press('Home')
+  await p2.keyboard.press('Shift+End')
+  await p2.keyboard.press('ControlOrMeta+x')
+  await p2.waitForTimeout(100)
+  assert.deepEqual((await lines()).map((l) => l.replace('<br>', '').trim()), [''], 'cut empties the line')
+  await p2.keyboard.press('ControlOrMeta+v')
+  await p2.waitForTimeout(100)
+  assert.deepEqual((await lines()).map((l) => l.trim()), ['Go @2026-12-25 x go'], 'cut and paste carry the mention')
+  step('cut and paste carry the mention')
+
+  // "@tom" with a Tom in the space is Tom first, tomorrow second
+  await p2.keyboard.press('End')
+  await p2.keyboard.type(' ')
+  await p2.keyboard.type('@')
+  await p2.waitForSelector('.sp-atpop')
+  await p2.keyboard.type('tom')
+  await p2.waitForTimeout(80)
+  assert.deepEqual(await p2.locator('.sp-atpop .sp-result strong').allTextContents(), ['Tom Reed', 'Tomorrow'], 'a person whose name was typed leads the dates')
+  await p2.keyboard.press('Escape')
+  await p2.waitForSelector('.sp-atpop', { state: 'detached' })
+  step('a name typed in full puts the person before a date it also begins')
+
+  // a second reminder never replaces an unanswered notice, and a sealed space
+  // leaves nothing readable behind
+  await p2.keyboard.press('End')
+  await p2.keyboard.press('Enter')
+  await p2.waitForTimeout(100)
+  await p2.keyboard.type('alpha ')
+  await pick('10:05am remind')
+  await p2.keyboard.type('and beta ')
+  await pick('10:10am remind')
+  await p2.clock.fastForward('06:00')
+  await p2.clock.runFor(16_000)
+  await p2.waitForSelector('.sp-remind')
+  const stored = () => p2.evaluate(() => JSON.stringify(Object.entries(localStorage).filter(([k]) => k.startsWith('bento-spaces-reminded:'))))
+  assert.match(await stored(), /2026-12-21 10:05/, 'control: an ordinary space remembers the reminder by its key')
+  assert.match((await p2.evaluate(() => window.__sys)).join(), /alpha/, 'control: an ordinary space\'s system notification says what it is about')
+  await p2.locator('.sp-savemenu').click()
+  await p2.getByText('Encrypt with password…', { exact: true }).click()
+  const pw = p2.locator('input[type=password]')
+  await pw.nth(0).fill('correct horse battery staple')
+  await pw.nth(1).fill('correct horse battery staple')
+  await pw.nth(1).press('Enter')
+  await p2.waitForFunction(() => document.querySelectorAll('input[type=password]').length === 0)
+  await p2.evaluate(() => { window.__sys.length = 0 })
+  await p2.clock.fastForward('05:00')
+  await p2.clock.runFor(16_000)
+  assert.match(await p2.locator('.sp-remind').textContent(), /2 reminders/, 'a second reminder is added to an unanswered notice, never put in its place')
+  assert.doesNotMatch(await stored(), /2026|⏰/, 'once a password is set, no reminder date is left in localStorage')
+  const sys = (await p2.evaluate(() => window.__sys)).join()
+  assert.ok(/reminder/i.test(sys) && !/alpha|beta|2026/.test(sys), `a sealed space's system notification carries none of its words (${sys})`)
+  await p2.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  assert.match(await stored(), /,"\d+"\]\]$/, 'leaving a sealed space records only when it was left')
+  step('a sealed space: no reminder date in localStorage, no words in a system notification')
+  assert.deepEqual(errors, [], 'no runtime errors in the second space')
+
   console.log('\nspaces @-mentions: picker, chips, storage, undo, journal, reminders — all in the built shell')
 } catch (e) {
   failed = true

@@ -154,6 +154,23 @@ export function scanMentions(text: string, names: readonly string[]):
   return [...dates, ...people].sort((a, b) => a.at - b.at)
 }
 
+/**
+ * Whether a chip's token needs a space before or after it to still be one.
+ *
+ * On screen a chip is an atom, so nothing stops a letter being typed against
+ * it; in the text, `@2026-12-22x` is not a date and the mention would come back
+ * as raw characters on the next paint. `before` and `after` are the characters
+ * that touch the token (either may be empty).
+ */
+export function tokenGaps(token: string, before: string, after: string): { before: boolean; after: boolean } {
+  // read as a person only when it is not a date: `@2026-12-22-5` is neither
+  const names = scanDates(token).length ? [] : [token.replace(/\u00a0/g, ' ').replace(/^@/, '')]
+  const holds = (pre: string, post: string): boolean =>
+    scanMentions(pre + token + post, names).some((h) => h.at === pre.length && h.len >= token.length)
+  if ((!before && !after) || !holds('', '')) return { before: false, after: false }
+  return { before: !!before && !holds(before, ''), after: !!after && !holds('', after) }
+}
+
 // ---- dates as numbers ----------------------------------------------------------
 
 /**
@@ -712,12 +729,30 @@ export const RING_WINDOW_MS = 7 * 86400000
  * after a year, must not greet you with every reminder it ever held. Older
  * ones are still in the file and still read as dates; they just do not ring.
  */
-export function dueReminders(doc: SpacesDoc, now: number, fired: ReadonlySet<string>): DatedMention[] {
+export function dueReminders(doc: SpacesDoc, now: number, fired: ReadonlySet<string>, seenUpTo = 0): DatedMention[] {
   return datedMentions(doc).filter((m) => {
     if (!m.when.remind || fired.has(m.key)) return false
     const at = dueAt(m.when)
-    return at <= now && now - at <= RING_WINDOW_MS
+    return at <= now && at > seenUpTo && now - at <= RING_WINDOW_MS
   })
+}
+
+/**
+ * What is remembered about reminders shown, for a space that is NOT sealed: the
+ * list of keys. For a sealed one (a password, or the identity seal) a key would
+ * put a date from inside the file in this browser's storage in the clear, so
+ * the record there is one number, the last time the reader left the space
+ * having been shown some: a reminder due before it has been seen.
+ */
+export type SeenRecord = string[] | number
+
+/** Read a stored record, whatever it holds. */
+export function parseSeen(raw: string | null): SeenRecord {
+  try {
+    const v = JSON.parse(raw || '[]') as unknown
+    if (typeof v === 'number' && Number.isFinite(v)) return v
+    return Array.isArray(v) ? v.filter((k): k is string => typeof k === 'string') : []
+  } catch { return [] }
 }
 
 /** The next instant a reminder rings, after `now`, or undefined. */

@@ -27,7 +27,7 @@
 import {
   tokenOf, scanDates, scanPeople, scanMentions, parseWhen, relLabel, absLabel, dueAt, dayDiff, weekday,
   knownPeople, datedMentions, upcoming, dueReminders, nextDue, pagesForPerson, mentionsForMd, REMIND, type When,
-  safeColor, MAX_PEOPLE,
+  safeColor, MAX_PEOPLE, tokenGaps, parseSeen,
 } from '../spaces/src/atmention.ts'
 import { todayISO, stepDay } from '../spaces/src/journal.ts'
 import { canonicalMarks, htmlToMd } from '../spaces/src/marks.ts'
@@ -296,6 +296,25 @@ const iso = (w: When[]): string[] => w.map((x) => x.iso)
   const t0 = performance.now()
   scanPeople('@x '.repeat(20000), knownPeople(many))
   ok(performance.now() - t0 < 2000, 'twenty thousand @ against the capped list stays bounded')
+}
+
+// ---- a chip is an atom on screen; its token must stay one in the text ----------------
+{
+  const g = (tok: string, b: string, a: string) => { const r = tokenGaps(tok, b, a); return (r.before ? 'B' : '') + (r.after ? 'A' : '') }
+  eq([g('@2026-12-22', 'x', ''), g('@2026-12-22', '', 'x'), g('@2026-12-22', '', '-5'), g('@Ada', '', 'm'), g('@2026-12-22', '22', '@20')],
+    ['B', 'A', 'A', 'A', 'B'], 'a letter or number against a token gets a space, so it stays a mention')
+  eq([g('@2026-12-22', ' ', ' '), g('@2026-12-22', '(', ').'), g('@Ada', '', "'s"), g('@佐藤', '', 'さん'), g('@nope 1', '', '')],
+    ['', '', '', '', ''], 'spaces, punctuation, a possessive and a CJK particle need none')
+}
+
+// ---- what is remembered about reminders shown ------------------------------------------
+{
+  eq([parseSeen(null), parseSeen('["a|b"]'), parseSeen('[1,"k",null]'), parseSeen('1766300000000'), parseSeen('{"x":1}'), parseSeen('not json')],
+    [[], ['a|b'], ['k'], 1766300000000, [], []], 'a stored record is a list of keys, or for a sealed space one number; anything else reads as nothing')
+  const doc = load([{ id: 'p', title: 'P', blocks: [{ id: 'b', type: 'p', html: '⏰@2026-12-21 09:00 then ⏰@2026-12-21 09:50' }] }])
+  const at = (h: number, m: number) => new Date(2026, 11, 21, h, m).getTime()
+  eq(dueReminders(doc, at(10, 0), new Set()).map((m) => m.when.time), ['09:00', '09:50'], 'both are due')
+  eq(dueReminders(doc, at(10, 0), new Set(), at(9, 30)).map((m) => m.when.time), ['09:50'], 'a sealed space left at 09:30 rings only what came due after')
 }
 
 // ---- Markdown ----------------------------------------------------------------------

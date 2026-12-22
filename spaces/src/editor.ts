@@ -4924,7 +4924,7 @@ export class Editor {
         if (then) { then(pageId); return }
         if (!host) return
         // the two "[" that opened the picker are not content
-        const html = (host.innerHTML ?? '').replace(/\[?\[$/, '')
+        const html = readInline(host).replace(/\[?\[$/, '')
         const link = `<a href="#p/${pageId}">${escapeHtml(title)}</a>&nbsp;`
         s.commit(() => { const b = s.block(blockId); if (b) b.html = sanitizeInline(html + link) })
         this.paintPage()
@@ -6870,7 +6870,7 @@ function splitAtCaret(host: HTMLElement): [string, string] {
   before.selectNodeContents(host)
   before.setEnd(r.startContainer, r.startOffset)
   const head = before.cloneContents()
-  const wrap = (f: DocumentFragment) => { const d = document.createElement('div'); d.append(f); return d.innerHTML }
+  const wrap = (f: DocumentFragment) => { const d = document.createElement('div'); d.append(f); return readInline(d) }
   return [sanitizeInline(wrap(head)), sanitizeInline(wrap(tail))]
 }
 

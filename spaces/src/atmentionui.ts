@@ -29,11 +29,12 @@ import type { Store } from './store.ts'
 import type { Page } from './model.ts'
 import {
   type When, parseWhen, relLabel, absLabel, tokenOf, scanMentions, scanDates, knownPeople, upcoming, dueReminders,
-  pagesForPerson, dayDiff, dueAt, datedMentions, safeColor, type DatedMention,
+  pagesForPerson, dayDiff, dueAt, datedMentions, safeColor, parseSeen, type DatedMention,
 } from './atmention.ts'
 import { journalFor, todayISO } from './journal.ts'
 import { namesOf } from './mentions.ts'
-import { readInline } from './tags.ts'
+import { readInline, spaceChips } from './tags.ts'
+import { isBodySealed } from '../../kernel/src/save.ts'
 import { sanitizeInline } from './sanitize.ts'
 import { CARD_HUES, hashId } from './procedural.ts'
 
@@ -78,11 +79,14 @@ const NO_DESCEND = new Set(['A', 'CODE', 'SCRIPT', 'STYLE', 'TEXTAREA'])
 let sheet: CSSStyleSheet | null | undefined
 /** The chip's inside. Custom properties inherit through a shadow boundary, so
  *  the theme's tokens reach it; nothing else from the page does. */
+// `:host::before` (a zero-width character) matters: with an inline-block as the
+// first thing in the chip, Chromium has no caret position in front of a chip
+// that opens its line — Home went BEHIND it, and nothing could be typed there.
 const CHIP_CSS = `
 :host { all: initial; font: inherit; color: inherit; }
 .l { white-space: nowrap; }
-.i { display: inline-block; vertical-align: -0.12em; margin-inline-end: .22em; width: .95em; height: .95em; }
-.i svg { width: 100%; height: 100%; display: block; }
+:host::before { content: '\\200b'; }
+.i svg { display: inline-block; vertical-align: -0.12em; margin-inline-end: .22em; width: .95em; height: .95em; }
 .d { display: inline-grid; place-items: center; width: 1.2em; height: 1.2em; border-radius: 50%;
   margin-inline-end: .25em; vertical-align: middle; position: relative; top: -0.08em; font-size: .78em; font-weight: 700; color: #fff;
   text-transform: uppercase; line-height: 1; }
@@ -228,6 +232,35 @@ export function prettyText(text: string): string {
   return out
 }
 
+/**
+ * Put the selection on a clipboard or drag with its chips as tokens. False, and
+ * nothing written, when there is no chip in it: the browser's own copy stands.
+ */
+function putSelection(to: DataTransfer): boolean {
+  const sel = getSelection()
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return false
+  const r = sel.getRangeAt(0)
+  const box = document.createElement('div')
+  box.append(r.cloneContents())
+  if (!box.querySelector('.' + AT_CLASS)) return false
+  for (const chrome of box.querySelectorAll('button,input,select')) chrome.remove()
+  let text = ''
+  const walk = (n: Node): void => {
+    if (n.nodeType === Node.TEXT_NODE) { text += n.nodeValue ?? ''; return }
+    if (!(n instanceof HTMLElement)) return
+    if (n.tagName === 'BR') { text += '\n'; return }
+    if ((n.dataset.blockId || n.tagName === 'TR') && text && !text.endsWith('\n')) text += '\n'
+    if (n.tagName === 'TD' && text && !text.endsWith('\n')) text += '\t'
+    n.childNodes.forEach(walk)
+  }
+  box.childNodes.forEach(walk)
+  to.setData('text/plain', text.replace(/\u00a0/g, ' '))
+  const html = readInline(box)
+  // inside one line the fragment is inline html and nothing else
+  to.setData('text/html', box.querySelector('[data-block-id]') ? html : sanitizeInline(html))
+  return true
+}
+
 // ---- the editor's side ----------------------------------------------------------
 
 /** What the editor lends this module. Keeps it out of editor internals. */
@@ -324,9 +357,30 @@ export class AtMentions {
     main.addEventListener('focusout', (e) => {
       const host = e.target as HTMLElement
       if (!this.picking && host.isContentEditable && (host.dataset?.edit || host.dataset?.cell)) {
+        // the model already has these spaces (readInline adds the same ones)
+        spaceChips(host)
         decorateAt(host, { editable: true })
       }
     })
+    // COPY, CUT AND DRAG CARRY THE TOKEN. A browser serializes what is DRAWN,
+    // and a shadow host's light DOM is not: "Ship @2026-12-22 now" was put on
+    // the clipboard as "Ship  now", so cutting a line and pasting it lost the
+    // date. The token goes instead, in both flavours.
+    for (const type of ['copy', 'cut'] as const) {
+      main.addEventListener(type, (e) => {
+        if (e.defaultPrevented || !e.clipboardData || !putSelection(e.clipboardData)) return
+        e.preventDefault()
+        if (type === 'cut' && !this.host.readOnly()) document.execCommand('delete')
+      })
+    }
+    main.addEventListener('dragstart', (e) => {
+      const el2 = e.target instanceof Element ? e.target : null
+      if (!e.dataTransfer || el2?.closest('[draggable="true"],a,img')) return
+      putSelection(e.dataTransfer)
+    })
+    const leave = () => { if (document.visibilityState === 'hidden') this.leave() }
+    document.addEventListener('visibilitychange', leave)
+    window.addEventListener('pagehide', () => this.leave())
   }
 
   private activate(chip: HTMLElement): void {
@@ -638,8 +692,15 @@ export class AtMentions {
           if (pages.length >= 5) break
         }
       }
+      // A person comes first when the words are their name ("@tom" with a Tom
+      // here), or when the only date reading is the start of a reminder word
+      // ("@ale" is Alex before it is "alert"). Otherwise dates lead.
+      const oneWord = !!ql && !/\s/.test(ql)
+      const named = oneWord && this.people().some((p) => p.name.toLowerCase().split(' ').includes(ql))
+      const peopleFirst = named || (oneWord && !!whens[0]?.remind && !/\d/.test(ql))
+      if (people.length && peopleFirst) groups.push([t('People'), people])
       if (dates.length) groups.push([t('Date'), dates])
-      if (people.length) groups.push([t('People'), people])
+      if (people.length && !peopleFirst) groups.push([t('People'), people])
       if (pages.length) groups.push([t('Pages'), pages])
 
       list.replaceChildren()
@@ -677,15 +738,17 @@ export class AtMentions {
         if (i === sel2) { r2.scrollIntoView?.({ block: 'nearest' }); find.setAttribute('aria-activedescendant', r2.id) }
       })
     }
-    find.addEventListener('input', () => {
+    find.addEventListener('input', (e) => {
       // A space straight after the @ is prose ("meet me @ home"). So are two
       // words nothing matches — but ONE is not: "last " and "jan " are on
       // their way to "last friday" and "jan 12".
-      if (/^\s/.test(find.value)) { bail(); return }
+      if (/^\s/.test(find.value) && !(e as InputEvent).isComposing) { bail(); return }
       build()
       if (!items.length && /\s$/.test(find.value) && find.value.trim().split(/\s+/).length >= 2) bail()
     })
     find.addEventListener('keydown', (e) => {
+      // ⏎ and the arrows belong to an input method while it is composing
+      if (e.isComposing || e.keyCode === 229) return
       const n = items.length
       if (e.key === 'ArrowDown' && n) { e.preventDefault(); sel2 = (sel2 + 1) % n; mark() }
       else if (e.key === 'ArrowUp' && n) { e.preventDefault(); sel2 = (sel2 - 1 + n) % n; mark() }
@@ -707,18 +770,42 @@ export class AtMentions {
 
   private firedKey(): string { return FIRED_KEY + (this.host.store.doc.docId ?? '') }
 
-  /** This reader's record of reminders already shown. Reader-local, never in the file. */
-  private fired(): Set<string> {
-    try { return new Set(JSON.parse(localStorage.getItem(this.firedKey()) || '[]') as string[]) } catch { return new Set() }
+  /**
+   * This reader's record of reminders already shown. Reader-local, never in the
+   * file, and for a sealed space never a date or an id (atmention.ts SeenRecord).
+   */
+  private seen(): { keys: Set<string>; upTo: number } {
+    let raw: string | null = null
+    try { raw = localStorage.getItem(this.firedKey()) } catch { /* memory only */ }
+    const rec = parseSeen(raw)
+    const keys = new Set(this.firedMem)
+    if (typeof rec === 'number') return { keys, upTo: rec }
+    for (const k of rec) keys.add(k)
+    if (raw && isBodySealed()) {
+      // the space was sealed after this list was written: it must not stay
+      this.firedMem = new Set(keys)
+      try { localStorage.removeItem(this.firedKey()) } catch { /* no storage */ }
+    }
+    return { keys, upTo: 0 }
   }
 
-  private markFired(keys: string[]): void {
-    const all = [...this.fired(), ...keys]
-    try { localStorage.setItem(this.firedKey(), JSON.stringify(all.slice(-500))) } catch { /* no storage: it rings again next open */ }
+  private markFired(keys: string[], all: ReadonlySet<string>): void {
     this.firedMem = new Set([...this.firedMem, ...keys])
+    if (isBodySealed()) return
+    try { localStorage.setItem(this.firedKey(), JSON.stringify([...all, ...keys].slice(-500))) } catch { /* no storage: it rings again next open */ }
   }
-  /** a second record in memory, so a browser with no storage still rings once per session */
+
+  /** Leaving a sealed space that rang: only WHEN it was left is remembered. */
+  private leave(): void {
+    if (!isBodySealed()) return
+    this.seen() // drops a list from before it was sealed
+    if (!this.firedMem.size) return
+    try { localStorage.setItem(this.firedKey(), JSON.stringify(Date.now())) } catch { /* no storage */ }
+  }
+  /** shown in this session: all a browser with no storage, or a sealed space, keeps while open */
   private firedMem = new Set<string>()
+  /** what the notice on screen is about, until it is opened or dismissed */
+  private ringing: DatedMention[] = []
 
   /** Start watching the clock. Nothing is prompted, nothing is fetched. */
   startReminders(): void {
@@ -734,11 +821,13 @@ export class AtMentions {
     const day = todayISO()
     if (this.day !== day || document.querySelector('.sp-at-remind:not(.sp-at-rang)')) refreshDates()
     this.day = day
-    const fired = new Set([...this.fired(), ...this.firedMem])
-    const due = dueReminders(this.host.store.doc, Date.now(), fired)
+    const { keys, upTo } = this.seen()
+    const due = dueReminders(this.host.store.doc, Date.now(), keys, upTo)
     if (!due.length) return
-    this.markFired(due.map((m) => m.key))
-    this.ring(due)
+    this.markFired(due.map((m) => m.key), keys)
+    // a notice nobody has answered yet is added to, never replaced
+    this.ringing = [...due, ...(this.toast?.isConnected ? this.ringing : [])]
+    this.ring(this.ringing)
   }
 
   private ring(due: DatedMention[]): void {
@@ -771,12 +860,18 @@ export class AtMentions {
     document.body.append(box)
     this.toast = box
     // the system notification: only ever with a permission the reader granted
-    // from an explicit click in Upcoming — never asked for here
+    // from an explicit click in Upcoming — never asked for here. The system
+    // keeps what it shows, so a sealed space sends no words of its own.
     try {
       if ('Notification' in window && Notification.permission === 'granted') {
-        new Notification(due.length > 1 ? t('{n} reminders are due', { n: String(due.length) }) : t('Reminder'), {
-          body: `${what} — ${absLabel(first.when, loc)}`, tag: first.key,
+        const sealed = isBodySealed()
+        const n = new Notification(due.length > 1 ? t('{n} reminders are due', { n: String(due.length) }) : t('Reminder'), {
+          body: sealed ? '' : `${what} — ${absLabel(first.when, loc)}`,
+          // the minute: two tabs of one file show one, and a later reminder
+          // still alerts (a reused tag replaces the old one silently)
+          tag: `bento-spaces-reminder:${this.host.store.doc.docId ?? ''}:${Math.floor(Date.now() / 60000)}`,
         })
+        n.addEventListener('click', () => { window.focus(); n.close() })
       }
     } catch { /* a host without notifications */ }
   }
@@ -836,6 +931,8 @@ export class AtMentions {
     b.addEventListener('click', async () => {
       try {
         const r = await Notification.requestPermission()
+        // closed without an answer: still undecided, so the button stays
+        if (r === 'default') return
         b.replaceWith(el('p', 'sp-atnote', r === 'granted'
           ? t('Reminders also show as system notifications.')
           : t('System notifications are blocked for this file in your browser settings.')))
