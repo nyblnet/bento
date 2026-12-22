@@ -19547,3 +19547,27 @@ Settled with Send later (`mail/src/sendlater.ts`, `scheduled.ts`, `sync.ts`,
   nudge in one undo step (otherwise the row stays at the top of the Inbox, looking unarchived). A conversation with
   any list or machine mail in it (the same header test) is never *waiting on them*: a post to a mailing list waits
   on no one.
+
+## 2026-12-22 — bento/mail: what the mail branches settle when they run together (provisional; unreleased)
+
+Where two of the entries above meet, this one says which holds.
+
+- **One field layer.** Snippets, signatures and Insert availability write to the composer's body only through
+  `mail/src/textfield.ts`, which has a plain-text and a formatted form. A feature that puts text in the body uses it, so
+  it works in both editors and the browser's own undo takes it back.
+- **Shared keys.** When several enabled commands hold one key, the one added last wins (`forKey` in commands.ts). `z` is
+  Undo send while a message is held, scheduled ones too, and Undo otherwise. ⌘Z follows the same order.
+- **Where new mail is filed.** One order, in `placeImport`: a block, then a mute, then the placement an import carries
+  (Gmail's labels) or the file's rules. A server's mail is a cache and is not moved by any of them.
+- **Dealt with means not nudged.** A conversation that is muted, snoozed, on Reply later, has a reminder of its own, or
+  comes from a sender screened out or still waiting is not nudged. A mute clears the snooze and the reminder. Nudged
+  rows float to the top of the split they belong to.
+- **Blocked or muted mail stays findable.** Muted conversations have their own list and are in Archive; blocked mail is in
+  Spam, and Blocked senders lists the addresses.
+- **One set of working hours.** Insert availability reads `workHours` from the file; 09:00 to 17:00, Monday to Friday, is
+  only the default. This replaces the fixed hours in the quick add entry.
+- **Calendar keys.** Arrows move the day cursor; PageUp and PageDown move a period; a view opens on the cursor's day.
+- **A key acts on what the list shows.** The cursor counts only while its conversation is in the list on screen.
+  A conversation opened by auto-advance is marked read without an undo step of its own.
+- **When the bar is too narrow** the meeting title shrinks first. On phones and tablets reader buttons fold into More, and
+  Save as moves to the File menu while the Save caret is hidden.
