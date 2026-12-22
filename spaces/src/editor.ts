@@ -4478,7 +4478,10 @@ export class Editor {
             `<span class="sp-result-txt"><strong>${escapeHtml(p.title || t('Untitled'))}` +
             (p.archived ? ` <em class="sp-arch">${t('archived')}</em>` : '') + `</strong>` +
             `<span>${escapeHtml(hits.slice(0, 2).join(' · ').slice(0, 140))}</span></span>`
-          a.addEventListener('click', () => { close(); s.goToPage(p.id) })
+          // ⌘-click, a middle click or ⌘↵ opens the page to the side (split.ts)
+          const go = (e: MouseEvent) => { close(); if (this.split?.wantsSide(e)) this.split.openBeside(p.id); else s.goToPage(p.id) }
+          a.addEventListener('click', go)
+          a.addEventListener('auxclick', (e) => { if (e.button === 1) go(e) })
           li.append(a)
           results.append(li)
         }
@@ -4524,7 +4527,7 @@ export class Editor {
         const n = rows().length
         if (e.key === 'ArrowDown' && n) { e.preventDefault(); at = (at + 1) % n; mark() }
         else if (e.key === 'ArrowUp' && n) { e.preventDefault(); at = (at - 1 + n) % n; mark() }
-        else if (e.key === 'Enter') rows()[at]?.click()
+        else if (e.key === 'Enter') rows()[at]?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: e.metaKey, ctrlKey: e.ctrlKey }))
       })
       card.append(input, results)
     }, { top: true })

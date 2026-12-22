@@ -41,6 +41,10 @@ import {
 
 const MAC = typeof navigator !== 'undefined' && navigator.platform.toLowerCase().includes('mac')
 
+/** The mark on the history entry a peek pushed (openBeside). */
+const PEEK_ENTRY = 'bentoSpPeek'
+const isPeekEntry = (v: unknown): boolean => !!v && typeof v === 'object' && (v as Record<string, unknown>)[PEEK_ENTRY] === true
+
 /** What the editor lends the split — the one editor both panes share. */
 export interface SplitHost {
   readonly store: Store
@@ -136,6 +140,12 @@ export class SplitView {
   private dragFrom: string | null = null
   /** a sealed space's layout, held here and never stored */
   private purged = false
+  /**
+   * The history entry a peek pushed (openBeside), so the system Back — a
+   * phone's back gesture — closes the peek rather than walking the page under
+   * it back through history while the peek stays put.
+   */
+  private peekEntry = false
 
   constructor(private h: SplitHost) {
     const s = h.store
@@ -203,13 +213,21 @@ export class SplitView {
     // THE SAME PAGE IN BOTH PANES, while somebody types. A typing run mutates
     // the store without an event per keystroke (store.runEdit), so the other
     // pane is repainted from the store a moment after the keys stop arriving.
+    // The pane's own header follows a title being typed the same way: the run
+    // has written it by then (this listener is capture, ahead of the editor's).
     root.addEventListener('input', (e) => {
       const st = this.state
       if (!st || this.paneOf(e.target) !== st.focus) return
       const other = st.focus === 0 ? 1 : 0
-      if (st.pages[other] !== st.pages[st.focus]) return
+      const same = st.pages[other] === st.pages[st.focus]
+      const title = e.target instanceof Element && !!e.target.closest('[data-page-title]')
+      if (!same && !title) return
       clearTimeout(this.typingTimer)
-      this.typingTimer = setTimeout(() => this.paintOther(), 120)
+      this.typingTimer = setTimeout(() => {
+        if (!this.state) return
+        this.paintHead(this.state.focus)
+        if (same) this.paintOther()
+      }, 120)
     }, true)
 
     // Reading view flips a class on the root and repaints the focused pane;
@@ -222,6 +240,16 @@ export class SplitView {
 
     // WINDOW, capture: ahead of the editor's own keymap (document, capture).
     window.addEventListener('keydown', (e) => this.onKey(e), true)
+
+    // THE SYSTEM BACK LEAVES A PEEK. Capture, on the window: at the target a
+    // capture listener runs before the editor's own popstate (which would
+    // navigate the peek's page back through history and leave the peek up).
+    window.addEventListener('popstate', (e) => {
+      if (!this.peekEntry || !this.state || !this.peek) return
+      if (isPeekEntry(history.state)) return
+      e.stopImmediatePropagation()
+      this.close(1)
+    }, true)
   }
 
   // ---- commands ----------------------------------------------------------
@@ -236,7 +264,7 @@ export class SplitView {
       this.mount()
       if (!this.panes) return
     }
-    this.state = openBeside(was, s.pageId, pageId)
+    this.state = openBeside(was, s.pageId, pageId, !!was && this.peek)
     const i = this.state.focus
     const p = this.panes![i]
     this.h.drive(p.main, this.state.pages[i])
@@ -245,6 +273,21 @@ export class SplitView {
     this.afterFocus()
     this.layout()
     this.h.closeDrawer()
+    // A NEW PEEK IS A STEP IN HISTORY, as it is on a phone: the entry under it
+    // keeps the first page's address, and Back (the system's or the peek's
+    // own) returns to it.
+    if (!was && this.peek) {
+      try {
+        history.replaceState(history.state, '', `#p/${this.state.pages[0]}`)
+        history.pushState({ [PEEK_ENTRY]: true }, '', `#p/${this.state.pages[1]}`)
+        this.peekEntry = true
+      } catch { /* opaque origin edge: Back in the header still closes it */ }
+    }
+  }
+
+  /** Whether a click (or a ⌘↵ turned into one) means "open this to the side". */
+  wantsSide(e: MouseEvent): boolean {
+    return isSideClick(e, MAC)
   }
 
   /** ⌘\: split this page, or leave the split with the page in focus. */
@@ -259,6 +302,10 @@ export class SplitView {
     const st = this.state
     const panes = this.panes
     if (!st || !panes || !this.wrap) return
+    // gone BEFORE endRun: its 'doc' reaches onDoc, which must not see a split
+    // that is half closed (and close it again)
+    this.state = null
+    this.peekEntry = false
     this.h.store.endRun()
     const keep: PaneIndex = which === 0 ? 1 : 0
     const kept = closePane(st, which)
@@ -304,6 +351,8 @@ export class SplitView {
     this.wrap = null
     this.panes = null
     this.rz = null
+    // the new wrap has no peek class yet: let layout() decide afresh
+    this.peek = false
     this.establish()
   }
 
@@ -321,6 +370,13 @@ export class SplitView {
     // where to look — and the editor has just painted it over the focused one,
     // which goes back to its own page.
     if (s.restoring && pid !== st.pages[st.focus] && pid === st.pages[other]) {
+      // the pane it belongs to is under a peek: leave the peek for it — the
+      // focused (peek) pane was painted with that page, the first pane was not
+      if (this.peek) {
+        this.close(1)
+        this.h.paint()
+        return
+      }
       const was = st.focus
       this.state = withFocus(st, other)
       this.h.paintAside(panes[was].main, st.pages[was])
@@ -474,7 +530,12 @@ export class SplitView {
       l.textContent = t('Back')
       back.append(l)
       back.title = t('Back')
-      back.addEventListener('click', (e) => { e.stopPropagation(); this.close(1) })
+      back.addEventListener('click', (e) => {
+        e.stopPropagation()
+        // the peek's own entry: step back over it, and popstate closes the peek
+        if (this.peekEntry && isPeekEntry(history.state)) history.back()
+        else this.close(1)
+      })
       head.append(back)
     }
     const ico = document.createElement('span')
@@ -566,6 +627,9 @@ export class SplitView {
     if (peek !== this.peek) {
       this.peek = peek
       wrap.classList.toggle('sp-panes-peek', peek)
+      // the page under a peek can be neither seen nor reached: no Tab, no find
+      // landing in it, no screen reader reading it as the page in view
+      if (this.panes) this.panes[0].box.inert = peek
       // a peek covers the first pane; what you can see is what you edit
       if (peek && st.focus === 0) this.focusTo(1)
     }

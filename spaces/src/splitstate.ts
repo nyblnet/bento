@@ -121,9 +121,14 @@ export function ratioAt(x: number, width: number, min = PANE_MIN): number {
  * the OTHER pane — "beside" is relative to where you are, so ⌘-clicking a link
  * in either pane puts the page in the one you are not reading. Either way the
  * new page takes the focus, as a peek does: you opened it to look at it.
+ *
+ * IN A PEEK the first pane is under the second and cannot be seen, so "the
+ * other pane" would be a page nobody can see taking the keyboard while the
+ * peek still shows the old one. There the target replaces the PEEK's page.
  */
-export function openBeside(s: SplitState | null, focused: string, target: string): SplitState {
+export function openBeside(s: SplitState | null, focused: string, target: string, peek = false): SplitState {
   if (!s) return { pages: [focused, target], focus: 1, ratio: DEFAULT_RATIO }
+  if (peek) return { pages: [s.pages[0], target], focus: 1, ratio: s.ratio }
   const other: PaneIndex = s.focus === 0 ? 1 : 0
   const pages: [string, string] = [s.pages[0], s.pages[1]]
   pages[other] = target

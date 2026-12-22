@@ -68,6 +68,12 @@ ok(same(s2, { pages: ['plan', 'spec'], focus: 0, ratio: 0.3 }),
 const s3 = openBeside({ pages: ['home', 'spec'], focus: 0, ratio: 0.6 }, 'home', 'plan')
 ok(same(s3, { pages: ['home', 'plan'], focus: 1, ratio: 0.6 }), 'from the first pane, it replaces the second')
 ok(same(openBeside(null, 'home', 'home').pages, ['home', 'home']), 'a page beside itself is two views of one page')
+ok(same(openBeside({ pages: ['home', 'spec'], focus: 1, ratio: 0.3 }, 'spec', 'plan', true), { pages: ['home', 'plan'], focus: 1, ratio: 0.3 }),
+  'in a peek, the page replaces the PEEK\'s page (the first pane is under it, out of sight)')
+ok(same(openBeside({ pages: ['home', 'spec'], focus: 0, ratio: 0.3 }, 'home', 'plan', true), { pages: ['home', 'plan'], focus: 1, ratio: 0.3 }),
+  'in a peek, whatever had the focus, the peek shows the page and has the focus')
+ok(same(openBeside(null, 'home', 'plan', true), { pages: ['home', 'plan'], focus: 1, ratio: DEFAULT_RATIO }),
+  'no split yet: a peek opens the same way a split does')
 
 console.log('\nclosePane — what remains')
 ok(closePane({ pages: ['a', 'b'], focus: 0, ratio: 0.5 }, 1) === 'a', 'closing the second leaves the first')
