@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Reading {name}…": "{name} を読み込んでいます…",
   "Accepted file types (optional, comma separated)": "受け付けるファイルの種類（任意、カンマ区切り）",
   "Attached {name}.": "{name} を添付しました。",
   "Choose a file to upload.": "アップロードするファイルを選んでください。",

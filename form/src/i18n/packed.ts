@@ -211,6 +211,7 @@ export const PACKED: Record<string, ReadonlyArray<string | 0>> = {
   "Question {n}": ["質問 {n}","问题 {n}","問題 {n}","Pregunta {n}","Question {n}","Frage {n}","Domanda {n}","Pergunta {n}"],
   "Ranking": ["順位付け","排序","排序","Clasificación","Classement","Rangfolge","Classifica","Classificação"],
   "Rating": ["評価","评分","評分","Valoración","Note","Bewertung","Valutazione","Avaliação"],
+  "Reading {name}…": ["{name} を読み込んでいます…","正在读取 {name}…","正在讀取 {name}…","Leyendo {name}…","Lecture de {name}…","{name} wird gelesen…","Lettura di {name}…","Lendo {name}…"],
   "Receipt:": ["受付番号：","回执：","回條：","Comprobante:","Reçu :","Beleg:","Ricevuta:","Comprovante:"],
   "Redo": ["やり直す","重做","重做","Rehacer","Rétablir","Wiederholen","Ripeti","Refazer"],
   "Remove": ["削除","移除","移除","Quitar","Retirer","Entfernen","Rimuovi","Remover"],

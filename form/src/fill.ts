@@ -68,6 +68,11 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
   let dead = false
   let busy = false
   let draftTimer: ReturnType<typeof setTimeout> | undefined
+  /** which respondent's run of the form this is: "Clear and start over" begins another */
+  let run = 0
+  /** files still being read, and whether a move is already waiting for them */
+  const reads = new Set<Promise<boolean>>()
+  let held = false
   let unwatch: (() => void) | undefined
   let vis = new Set<string>()
   let pageId: string | null = null
@@ -219,7 +224,20 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     updateNav()
   }
 
+  /** Run `then` once every file being read is in, or not at all when one could
+   *  not be read (its question says so) or the form was cleared meanwhile. */
+  function afterReads(then: () => void): void {
+    if (held) return
+    held = true
+    const born = run
+    void Promise.all([...reads]).then((ok) => {
+      held = false
+      if (!dead && born === run && ok.every(Boolean)) then()
+    })
+  }
+
   function step(by: 1 | -1): void {
+    if (reads.size) { afterReads(() => step(by)); return }
     const pages = shownPages()
     const idx = pages.findIndex((p) => p.id === pageId)
     const to = pages[idx + by]
@@ -890,12 +908,18 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
       case 'file': {
         const fs = group('group')
         const make = item.type === 'signature' ? signatureControl : fileControl
+        const born = run
         const ctl = make({
           item, fs, base, label: labelOf(item), current: cur,
           set: (v) => setAnswer(item.id, v),
           // a refused pick is said at once and attaches nothing; what is
           // attached (or nothing, for an optional question) is still the answer
           refuse: (code) => nodes.get(item.id)?.setError(code ? message({ item: item.id, code }, item) : null),
+          alive: () => !dead && born === run,
+          reading: (done) => {
+            reads.add(done)
+            void done.finally(() => reads.delete(done))
+          },
         })
         invalid = [fs]
         focusEl = () => ctl.focus()
@@ -1011,6 +1035,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
 
   async function submit(): Promise<void> {
     if (busy) return
+    if (reads.size) { afterReads(() => { void submit() }); return }
     if (!check('all')) return
     const clean = cleanAnswers(doc, answers)
     if (o.preview) { showPreviewDone(); return }
@@ -1033,6 +1058,10 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
   }
 
   function startOver(): void {
+    // a file the last person picked and that is still being read is not the next one's
+    run++
+    reads.clear()
+    held = false
     for (const k of Object.keys(answers)) delete answers[k]
     problems.clear()
     showForm()

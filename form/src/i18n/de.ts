@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "Reading {name}…": "{name} wird gelesen…",
   "Accepted file types (optional, comma separated)": "Zulässige Dateitypen (optional, durch Kommas getrennt)",
   "Attached {name}.": "{name} angehängt.",
   "Choose a file to upload.": "Bitte wählen Sie eine Datei zum Hochladen.",

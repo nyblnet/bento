@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Reading {name}…": "正在读取 {name}…",
   "Accepted file types (optional, comma separated)": "接受的文件类型（可选，用逗号分隔）",
   "Attached {name}.": "已附加 {name}。",
   "Choose a file to upload.": "请选择要上传的文件。",

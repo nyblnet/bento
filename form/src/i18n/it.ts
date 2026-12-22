@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Reading {name}…": "Lettura di {name}…",
   "Accepted file types (optional, comma separated)": "Tipi di file accettati (facoltativo, separati da virgole)",
   "Attached {name}.": "{name} allegato.",
   "Choose a file to upload.": "Scegli un file da caricare.",
