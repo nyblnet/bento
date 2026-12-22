@@ -30,6 +30,7 @@ import {
   tooLargeForFrame,
   type BlobRef,
   type CollabCreds,
+  type Lost,
   type Op,
   type SyncDoc,
   type SyncStateJSON,
@@ -409,7 +410,7 @@ export class SyncSession {
   private docId = ''
   private log: Op[] = []
   /** nodes, or their text, whose edit was undeliverable: sent whole once they fit (crdt.ts DiffOpts) */
-  private lost = new Map<string, 'node' | 'text'>()
+  private lost = new Map<string, Lost>()
   private logChanges = 0 // up by one or more at every change to log: its length can repeat
   private transports: Transport[] = []
   private peersMap = new Map<string, Peer>()
@@ -1461,7 +1462,8 @@ export class SyncSession {
    * every LATER edit from this copy, with nothing said about those. A stand-in
    * with the same number goes in its place: a delete of a node nobody has, which
    * every shipped client takes and which changes nothing. What peers lack is kept
-   * in `lost`: an edit that makes it fit sends it.
+   * in `lost`, and goes once it fits: at once when it was made smaller, or
+   * deleted, before the refusal came, and then there is nothing to tell.
    */
   refused(code: RefusalCode, ops: Op[] | null, opts?: { snapshot?: boolean }) {
     const doomed = ops ?? []
@@ -1475,13 +1477,15 @@ export class SyncSession {
         if (isStandIn(o)) return [] // refused as well: nothing smaller to send, so never again
         const s: Op = { a: o.a, s: o.s, l: o.l, op: 'del', kind: 'element', id: STAND_IN }
         standIns.push(s)
-        if (o.a === this.actor && o.op === 'ins') this.lost.set(o.id, 'node')
-        if (o.a === this.actor && o.op === 'txt') this.lost.set(o.el, 'text')
+        const lost = o.a === this.actor ? this.state.lostBy(o) : undefined
+        if (lost) this.lost.set(...lost)
         return [s]
       })
       this.logChanges++
       if (standIns.length) this.send({ t: 'ops', a: this.actor, ops: standIns })
       if (doomed.every(isStandIn)) return // its edit was already told
+      this.flush() // made smaller before it was refused: it goes now
+      if (doomed.every((o) => isStandIn(o) || this.madeGood(o))) return
     }
     // A kept edit is sent again at the next reconnect, and every refusal of it
     // would say the same thing again: one notice a minute for each code.
@@ -1502,6 +1506,16 @@ export class SyncSession {
       ...(this.host.carriesMedia(doomed) ? { media: true } : {}),
       ...(opts?.snapshot ? { snapshot: true } : {}),
     })
+  }
+
+  /** Is what this refused op of ours carried out of date, or sent another way since? */
+  private madeGood(o: Op): boolean {
+    if (o.a !== this.actor) return false
+    const lost = this.state.lostBy(o)
+    if (lost) return !this.lost.has(lost[0])
+    if (o.op !== 'set') return false
+    const r = this.state.regs[`${o.el ?? o.sl ?? DOC_NODE} ${o.k}`]
+    return !!r && (r[0] !== o.l || r[1] !== o.a)
   }
 
   // --- snapshots (online catch-up + file-fork merge) ------------------------
