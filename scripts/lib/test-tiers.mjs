@@ -112,6 +112,8 @@ export const ENTRIES = [
   { rig: 'test-spaces-chrome.ts', tier: 'full', why: '116 s: spaces chrome in a real browser, every surface' },
   { rig: 'test-spaces-blockops.ts', tier: 'fast', why: 'block selection\'s group operations in node, no browser (about 0.2 s, a 400-page seeded fuzz included): what reaches the file when blocks are moved, nested, duplicated or deleted together' },
   { rig: 'test-spaces-blocksel-browser.mjs', tier: 'full', why: 'drives a browser beyond spaces\' one headless load (about 4 s here, 21 rows of trusted input on the built shell); the selection\'s arithmetic is test-spaces-blockops.ts (fast)' },
+  { rig: 'test-spaces-split.ts', tier: 'fast', why: 'kept fast beside its browser rig below: the side-by-side rules in plain node, no build and no browser (0.1 s)' },
+  { rig: 'test-spaces-split-browser.mjs', tier: 'full', why: '12 s: side-by-side pages in a real browser — three window sizes, a reload, and a sealed boot pair' },
   { rig: 'test-home-web-build.mjs', tier: 'full', why: '65 s: builds home/web several ways' },
   { rig: 'test-home-web.mjs', tier: 'full', why: '50 s: home/web in a browser' },
   { rig: 'test-home-bridge.ts', tier: 'full', why: '31 s: the host bridge end to end' },

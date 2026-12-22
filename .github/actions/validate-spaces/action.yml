@@ -355,6 +355,17 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-spaces-blockops.ts
 
+    - name: spaces side-by-side pages (split rules)
+      # Two pages side by side (spaces/src/splitstate.ts), the pure half:
+      # reader storage is untrusted (wrong shapes, stray fields, ratios out
+      # of range), what "open to the side" does from either pane, what a
+      # closing pane leaves, that the address wins a restored split's focused
+      # pane, the divider held to two usable columns or a peek, the clicks and
+      # keys that mean the split, and the second pane's renamed ids with
+      # every reference that follows them.
+      shell: bento-step {0}
+      run: node scripts/test-spaces-split.ts
+
     - name: Spaces chrome rig
       # Every spaces menu is the kernel's createMenu (through
       # spaces/src/menus.ts). This drives the BUILT shell with trusted CDP

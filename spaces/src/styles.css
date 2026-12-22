@@ -476,6 +476,63 @@ option { background: var(--field); color: var(--ink); }
 .sp-crumb a { color: var(--muted); text-decoration: none; }
 .sp-crumb a:hover { color: var(--ink); text-decoration: underline; }
 
+/* ————— two pages side by side (split.ts) —————
+   The window's own .sp-main and a second one, each under a slim header, with a
+   divider between. Both are full page columns: the same padding variables,
+   the same reading ground, the same design attributes (designs.css), so a page
+   looks the same in either pane as it does alone. The ratio is the first
+   pane's share, written by split.ts after clamping both panes to their minimum. */
+.sp-panes { --sp-panes-r: .5; position: relative; display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; }
+.sp-pane { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
+.sp-pane[data-pane='0'] { flex: 0 0 calc((100% - 6px) * var(--sp-panes-r)); }
+.sp-pane[data-pane='1'] { flex: 1 1 0; }
+.sp-pane > .sp-main { flex: 1 1 auto; min-height: 0; }
+.sp-pane > .sp-main:focus { outline: none; }
+/* Room for the block gutter inside a pane: it hangs 52px off the text column,
+   and a pane's own scroller would otherwise clip it. */
+@media (min-width: 821px) { .sp-pane > .sp-main { --sp-pad-x: 58px; } }
+.sp-panehead {
+  display: flex; align-items: center; gap: 7px; flex: 0 0 auto;
+  height: 34px; padding: 0 6px 0 14px; box-sizing: border-box;
+  border-bottom: 1px solid var(--line); background: var(--bg);
+  color: var(--muted); font-size: 12.5px; cursor: default; user-select: none;
+}
+/* THE PANE YOU ARE IN: the page list's "here" weight, and a hairline in the
+   selection blue along the header's foot — slides marks the slide in view
+   the same way, an edge rather than a fill. */
+.sp-pane-on > .sp-panehead { color: var(--ink); box-shadow: inset 0 -2px 0 var(--blue); }
+.sp-pane-ico { flex: 0 0 auto; display: inline-flex; width: 16px; justify-content: center; font-size: 13px; }
+.sp-pane-ico svg { width: 14px; height: 14px; }
+.sp-pane-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.sp-pane-acts { display: flex; gap: 1px; flex: 0 0 auto; }
+.sp-panehead .sp-btn { height: 26px; min-width: 26px; padding: 0 5px; justify-content: center; color: var(--muted); }
+.sp-panehead .sp-btn:hover { color: var(--ink); }
+.sp-pane-back { display: none; gap: 2px; font-weight: 600; }
+/* the divider: a hairline with a 6px grip, blue while it is in your hand */
+.sp-panes-rz {
+  flex: 0 0 6px; cursor: col-resize; touch-action: none; position: relative; z-index: 2;
+  background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat;
+}
+.sp-panes-rz:hover, .sp-panes-dragging > .sp-panes-rz { background: var(--bkp-resizer-hover, var(--line)); }
+.sp-panes-rz:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+/* A PEEK: too narrow for two columns (a phone, or both side panels open on a
+   laptop), so the second page covers the first with its way back on top. */
+.sp-panes-peek > .sp-panes-rz { display: none; }
+.sp-panes-peek > .sp-pane[data-pane='0'] { flex: 1 1 auto; }
+.sp-panes-peek > .sp-pane[data-pane='0'] > .sp-panehead { display: none; }
+.sp-panes-peek > .sp-pane[data-pane='1'] {
+  position: absolute; inset: 0; z-index: 20;
+  box-shadow: 0 0 40px rgb(var(--shade) / .18);
+}
+.sp-panes-peek .sp-pane-back { display: inline-flex; align-items: center; }
+.sp-panes-peek .sp-pane-close { display: none; }
+.sp-panes-peek .sp-pane-on > .sp-panehead { box-shadow: none; }
+@media (max-width: 820px) { .sp-panehead { height: var(--tap, 40px); } }
+@media print {
+  .sp-panehead, .sp-panes-rz, .sp-panes > .sp-pane:not(.sp-pane-on) { display: none !important; }
+  .sp-panes, .sp-pane { display: block !important; position: static !important; }
+}
+
 /* every block is a row with a hover gutter on its start edge */
 .sp-b { position: relative; margin: 1px 0; padding: 3px 0; line-height: 1.65; }
 .sp-gutter {

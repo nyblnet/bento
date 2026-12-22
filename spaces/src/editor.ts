@@ -123,6 +123,7 @@ import { NavUi } from './navui.ts'
 import { installContextMenus, type CtxApi, type CtxHost } from './ctxmenu.ts'
 import { openPalette, type EditorHost } from './palette.ts'
 import { homePage } from './model'
+import { SplitView, type SplitHost } from './split.ts'
 
 const CTRL = navigator.platform.toLowerCase().includes('mac') ? 'metaKey' : 'ctrlKey'
 
@@ -299,6 +300,8 @@ export class Editor {
   private nav: NavUi
   /** heading folds: the reader's section folds, ⌘⏎, Fold all (foldui.ts) */
   private folds: Folds
+  /** two pages side by side (split.ts) — null until the constructor's end */
+  private split: SplitView | null = null
   private format!: FormatBar
   /** Esc / Shift+↑↓ / marquee block selection and its group operations (blocksel.ts) */
   private bsel: BlockSel | null = null
@@ -421,6 +424,49 @@ export class Editor {
     this.store.on('dirty', () => this.syncDirty())
     window.addEventListener('popstate', () => this.fromHash())
     this.fromHash()
+    this.split = new SplitView(this.splitHost())
+  }
+
+  /**
+   * The split's handle on this editor (split.ts says why there is ONE editor
+   * for two panes): which `.sp-main` it drives, and painting a page into the
+   * pane it does not.
+   */
+  private splitHost(): SplitHost {
+    return {
+      store: this.store,
+      root: this.root,
+      surface: () => this.main,
+      drive: (main, pageId) => this.drive(main, pageId),
+      paint: () => this.paintPage(),
+      paintAside: (main, pageId) => {
+        const keep = {
+          main: this.main, page: this.store.pageId, root: this.pageRoot, fn: this.fnSig,
+          insp: this.inspOn, goal: this.goalX,
+        }
+        this.drive(main, pageId)
+        try { this.paintPage(true) } finally {
+          this.main = keep.main; this.store.pageId = keep.page; this.pageRoot = keep.root
+          this.fnSig = keep.fn; this.inspOn = keep.insp; this.goalX = keep.goal
+        }
+      },
+      paintTree: () => this.paintTree(),
+      closeDrawer: () => this.closeDrawer(),
+      busy: () => !!this.overlay || !!document.querySelector('[aria-modal="true"]'),
+      pageLabel: (p) => this.pageLabel(p),
+      pageIcon: (icon) => pageIcon(icon),
+    }
+  }
+
+  /** Point the editor at `main` showing `pageId`, without painting. */
+  private drive(main: HTMLElement, pageId: string): void {
+    this.main = main
+    this.store.pageId = pageId
+    this.pageRoot = main.querySelector<HTMLElement>(':scope > .sp-page')
+    const page = this.store.page
+    this.fnSig = page ? notesOnPage(this.store.doc, page).order.join('\u001F') : ''
+    this.inspOn = null
+    this.goalX = null
   }
 
   // ---- chrome -------------------------------------------------------------
@@ -749,9 +795,13 @@ export class Editor {
     // driven click produces — CLAUDE.md's testing note records the same wall in
     // slides, where synthetic pointer events never reach Gesto. Choosing the
     // one both a hand and a rig emit costs nothing.
+    //
+    // On the BODY and filtered to the driven surface, so the second pane of a
+    // split (split.ts) is heard as well; the split moves the surface first.
     for (const ev of ['focusin', 'mousedown'] as const) {
-      this.main.addEventListener(ev, (e: Event) => {
+      body.addEventListener(ev, (e: Event) => {
         const n = e.target as Node | null
+        if (!n || !this.main.contains(n)) return
         const host = (n instanceof HTMLElement ? n : n?.parentElement)
           ?.closest<HTMLElement>('[data-block-id]')
         this.inspOn = host?.dataset.blockId ?? null
@@ -814,6 +864,8 @@ export class Editor {
       const picked = collectDrop(e.dataTransfer)
       void picked.then((files) => this.importFiles(files))
     })
+    // a rebuilt chrome (a language change) gets the split back
+    this.split?.rebuilt()
   }
 
   /**
@@ -1494,7 +1546,8 @@ export class Editor {
     m.menu.addEventListener('mouseleave', end)
   }
 
-  private paintPage(): void {
+  /** `aside`: the pane of a split without the focus (split.ts) — the bar is not over it. */
+  private paintPage(aside = false): void {
     const s = this.store
     const page = s.page
     const design = this.syncDesign()
@@ -1503,7 +1556,7 @@ export class Editor {
     this.fnSig = page ? notesOnPage(s.doc, page).order.join('\u001F') : ''
     // The bar holds a reference to the block host it is floating over, and this
     // is about to replace every one of them.
-    this.format?.close()
+    if (!aside) this.format?.close()
     this.main.innerHTML = ''
     if (!page) { this.main.append(el('p', 'sp-empty', t('This space has no pages.'))); return }
 
@@ -2216,7 +2269,9 @@ export class Editor {
     //
     // A null aim is a SORTED board: there is no position to land in, so the
     // drop is only ever the value change.
-    const cards = [...document.querySelectorAll<HTMLElement>(`.sp-col[data-group="${CSS.escape(optId)}"] .sp-issue[data-issue]`)]
+    // This surface only: the same board in the other pane of a split
+    // (split.ts) would list every card twice.
+    const cards = [...this.main.querySelectorAll<HTMLElement>(`.sp-col[data-group="${CSS.escape(optId)}"] .sp-issue[data-issue]`)]
       .map((c) => c.dataset.issue!)
     const moves = !!aim && columnMoves(cards, pageId, aim)
     const order = moves && aim ? reorderPages(s.doc.pages, pageId, aim) : null
@@ -4643,6 +4698,9 @@ export class Editor {
         [M('shift', 'mod', 'I'), t('New issue')],
         [M('shift', 'mod', 'F'), t('Add or remove from favorites')],
         [M('shift', 'F10'), t('The menu for what has focus, as a right-click')],
+        [t('{key}-click', { key: M('mod') }), t('Open a page to the side')],
+        [M('mod', '\\'), t('Split this page, or close the split')],
+        [`${M('alt', 'mod', '←')} / →`, t('Move between the two pages')],
       ]],
       [t('The workspace'), [
         ['[', t('Show or hide the page list')],
@@ -4933,7 +4991,10 @@ export class Editor {
             `<span class="sp-result-txt"><strong>${escapeHtml(p.title || t('Untitled'))}` +
             (p.archived ? ` <em class="sp-arch">${t('archived')}</em>` : '') + `</strong>` +
             `<span>${escapeHtml(hits.slice(0, 2).join(' · ').slice(0, 140))}</span></span>`
-          a.addEventListener('click', () => { close(); s.goToPage(p.id) })
+          // ⌘-click, a middle click or ⌘↵ opens the page to the side (split.ts)
+          const go = (e: MouseEvent) => { close(); if (this.split?.wantsSide(e)) this.split.openBeside(p.id); else s.goToPage(p.id) }
+          a.addEventListener('click', go)
+          a.addEventListener('auxclick', (e) => { if (e.button === 1) go(e) })
           li.append(a)
           results.append(li)
         }
@@ -4982,7 +5043,7 @@ export class Editor {
         const n = rows().length
         if (e.key === 'ArrowDown' && n) { e.preventDefault(); at = (at + 1) % n; mark() }
         else if (e.key === 'ArrowUp' && n) { e.preventDefault(); at = (at - 1 + n) % n; mark() }
-        else if (e.key === 'Enter') rows()[at]?.click()
+        else if (e.key === 'Enter') rows()[at]?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: e.metaKey, ctrlKey: e.ctrlKey }))
       })
       card.append(input, results)
       if (initial) { input.value = initial; queueMicrotask(run) }
@@ -5586,6 +5647,7 @@ export class Editor {
       } })
       this.nav.pageMenuRows(m, pageId, anchor)
 
+      row(m, { icon: ICONS.split, label: t('Open to the side'), run: () => this.split?.openBeside(pageId) })
       row(m, { icon: ICONS.plus, label: t('New page inside'), run: () => this.newPage(pageId) })
       row(m, { icon: ICONS.slideshow, label: t('Present'), kbd: keys('alt', 'mod', 'P'), run: () => this.pres().start({ pageId }) })
       // Moved here from ⋯ (DECISIONS 2026-09-26): it acts on ONE page, and the
