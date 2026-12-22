@@ -28,6 +28,11 @@
 //     bounded per slide (it was cubic), and the gate's 64 KB html limit
 //     never reached. Past the continuation cap, and for one line too long
 //     for an empty slide, the result says `overflowing` (the editor tells).
+//   - The deck's theme: on the starter deck (paper, navy ink, Instrument
+//     Sans) outline slides wear its ground, ink and faces, not the built-in
+//     layouts' white / #1E2A3A / system face, every colour bound to its
+//     palette slot (a fixed point of resolveThemeRefs; a theme change
+//     follows), the section divider on bg2 / tx2.
 //   - The insertion point the editor uses keeps a parent with its states.
 //   - Rich blocks (phase 2): a ``` fence is a Code element (its language),
 //     `$$` maths a `$$…$$` text element, a pipe table a Table (alignment,
@@ -47,10 +52,13 @@ import { dirname, join } from 'node:path'
 import {
   parseOutline, looksLikeOutline, outlineToSlides, fitSlides, fitFloor, OUTLINE_LIMITS, OUTLINE_LAYOUT,
   truncateHtml, htmlToPlain, type OverflowFn,
+  wearTheme,
 } from '../slides/src/outline.ts'
 import * as O from '../slides/src/outline.ts'
 import { builtinLayouts, newDoc, readableInk, type BentoDoc, type CodeElement, type ImageElement, type Slide, type TableElement, type TextElement } from '../slides/src/model.ts'
 import { sanitizeSlide, withDropReport } from '../slides/src/untrusted.ts'
+import { starterDoc } from '../slides/src/starterdeck.ts'
+import { paletteOf, resolveThemeRefs } from '../slides/src/palette.ts'
 import { parentOf, unitOf } from '../slides/src/editor/slidesel.ts'
 
 let failures = 0
@@ -163,6 +171,58 @@ ok(text(heb[0], 'ltc-title')?.html === 'שלום עולם', 'a Hebrew title roun
 const all = built.concat(build('## Q\n> x\n— y'))
 ok(all.every((s) => new Set(s.elements.map((e) => e.id)).size === s.elements.length), 'no slide has two elements with one id')
 ok(all.every((s) => s.elements.every((e) => !('morphId' in e))), 'no morphId is set, so morph keys are the (unique) ids')
+
+console.log('\nthe deck\'s theme\n')
+{
+  // The starter deck: paper ground, navy ink, Instrument Sans. The built-in
+  // layouts are drawn white / #1E2A3A / the system face; an outline slide
+  // must wear the DECK's theme instead, bound to it so a theme change follows.
+  const sd = starterDoc()
+  const pal = paletteOf(sd)
+  const made = outlineToSlides(parseOutline('# Deck\nSub\n\n## One\n- a\n- b\n\n# Part two\nKICK\n\n## Said\n> Words.\n— Someone'), sd, counter())
+  const [ttl, content, section, quote] = made
+  const bodyFont = sd.theme.fontFamily
+  const headFont = sd.theme.headingFamily ?? sd.theme.fontFamily
+  ok(content.background === sd.theme.background && content.themeRefs?.background === 'bg1',
+    `a content slide takes the deck's background, bound to bg1 (${content.background}, ${JSON.stringify(content.themeRefs)})`)
+  ok(ttl.background === sd.theme.background && quote.background === sd.theme.background, 'so do the title and quote slides')
+  ok(section.background === pal.bg2 && section.themeRefs?.background === 'bg2', `a section divider takes the dark ground, bg2 (${section.background})`)
+  const ctitle = text(content, 'ltc-title')!
+  ok(ctitle.color === sd.theme.color && ctitle.themeRefs?.color === 'tx1', `its title is the deck's ink, bound to tx1 (${ctitle.color})`)
+  const sTitle = section.elements.find((e) => e.role === 'title') as TextElement
+  ok(sTitle.color === pal.tx2 && sTitle.themeRefs?.color === 'tx2', `a section title is the light ink, tx2 (${sTitle.color})`)
+  const texts = made.flatMap((s) => s.elements).filter((e): e is TextElement => e.type === 'text')
+  ok(texts.every((e) => e.fontFamily === (e.role === 'title' || e.role === 'kicker' ? headFont : bodyFont)),
+    `every text is set in the deck's faces (${[...new Set(texts.map((e) => e.fontFamily.slice(0, 16)))].join(' | ')})`)
+  ok(texts.every((e) => !!e.themeRefs?.color), 'every text colour is bound to the palette')
+  const fills = made.flatMap((s) => s.elements).filter((e) => e.type === 'shape')
+  ok(fills.every((e) => !!e.themeRefs?.fill), `every layout shape fill is bound (${fills.length})`)
+  // bound literals already equal their slot: a fixed point of the derive pass
+  const probe = { ...sd, slides: JSON.parse(JSON.stringify(made)) as Slide[] }
+  ok(!resolveThemeRefs(probe), 'every bound literal equals its slot already (resolveThemeRefs changes nothing)')
+  ok(made.every((s) => sanitizeSlide(JSON.parse(JSON.stringify(s)))!.themeRefs?.background === s.themeRefs?.background), 'the untrusted gate keeps the bindings')
+  // a theme change follows: rebind the palette and re-derive
+  const re = { ...sd, theme: { ...sd.theme, background: '#101010', color: '#FAFAFA' }, slides: JSON.parse(JSON.stringify(made)) as Slide[] }
+  resolveThemeRefs(re)
+  const reTitle = re.slides[1].elements.find((e) => e.id === 'ltc-title') as TextElement
+  ok(re.slides[1].background.toUpperCase() === '#101010' && reTitle.color.toUpperCase() === '#FAFAFA', `a later theme change re-colours them (${re.slides[1].background}, ${reTitle.color})`)
+  ok(text(content, 'ltc-body')!.color === sd.theme.color && text(ttl, 'lt-sub')!.color === sd.theme.color,
+    `body and subtitle are the deck's ink, never a shifted tint of it (${text(content, 'ltc-body')!.color})`)
+  const kick = section.elements.find((e) => e.role === 'kicker') as TextElement
+  ok(kick.color === pal.accent1 && kick.themeRefs?.color === 'accent1', `the section kicker is accent 1 (${kick.color})`)
+  // a built-in that already binds its colours ends the same: no old literal
+  // left sitting behind its ref
+  const bound = JSON.parse(JSON.stringify(content)) as Slide
+  const bt = text(bound, 'ltc-title')!, bb = text(bound, 'ltc-body')!
+  bt.color = '#1E2A3A'; bt.themeRefs = { color: 'tx1' }
+  bb.color = '#1E2A3AB3'; bb.themeRefs = { color: 'tx1 /a' }
+  wearTheme(bound, sd.theme, pal)
+  ok(bt.color === sd.theme.color && bb.color === sd.theme.color && bb.themeRefs?.color === 'tx1',
+    `a layout colour that is already bound is resolved too (${bt.color}, ${bb.color})`)
+  // a plain new deck still looks as before where it matters: ground and ink
+  const plain = build('## One\n- a')[0]
+  ok(plain.background === deck.theme.background && text(plain, 'ltc-title')!.color === deck.theme.color, 'a plain new deck: its own ground and ink')
+}
 
 console.log('\nfit (fake measurer)\n')
 // A crude, deterministic line-wrap model: ~0.5em per character.

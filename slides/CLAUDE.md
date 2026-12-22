@@ -350,8 +350,10 @@ anim, charts, i18n, sync), shared by every app.
   leftovers are dropped UNLESS they are text someone wrote; user extras stay.
 - **Slides from outline** (`outline.ts`, pure; `editor/outlinedialog.ts`):
   Markdown / a PowerPoint outline → compact slides (`layout` + `role` + `md`)
-  → expandDocWithStats → sanitizeSlide, so ids are the layouts' own and the
-  slides morph. Fit is measured BEFORE the one `'slides'` commit (fonts.ready
+  → expandDocWithStats → `wearTheme` → sanitizeSlide, so ids are the layouts'
+  own and the slides morph, and they wear the DECK's theme (bg1/tx1/accent1
+  bound as themeRefs, bg2/tx2 on the section divider, the theme's faces), not
+  the built-ins' white / #1E2A3A / system face. Fit is measured BEFORE the one `'slides'` commit (fonts.ready
   raced 1.5 s) with measure.ts — the instrument validate()'s `text-overflow`
   uses: shrink 8% steps to a floor, then split the body onto continuation
   slides; a title still too long is cut with `…` (full text to the notes).

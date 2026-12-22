@@ -12,6 +12,8 @@
 //      AND by the rendered geometry of every new text box on the canvas
 //      (getBoundingClientRect of the text against its box, not a style read).
 //      The 30-bullet slide was split onto a continuation with the same title.
+//      On the starter deck's theme, an outline slide RENDERS with the deck's
+//      ground, ink and face (computed style on the canvas), not white.
 //   3. One ⌘Z removes every added slide (the deck's ids exactly as before);
 //      ⇧⌘Z puts them back.
 //   4. Pasting an outline after clicking in the SLIDE LIST adds slides; the
@@ -143,6 +145,23 @@ try {
   }
   const worst = geo.reduce((m, g) => Math.max(m, g.over), -Infinity)
   ok(geo.length >= added.length && geo.every((g) => g.over <= 1), `rendered: every new text box holds its text (${geo.length} boxes, worst ${worst}px)`)
+  // the deck's theme (the starter's: paper ground, navy ink, Instrument Sans),
+  // as RENDERED on the canvas — not the built-in layouts' white / #1E2A3A /
+  // system face
+  await thumb(4)
+  const look = await p.evaluate(() => {
+    const d = window.bento.doc
+    const rgb = (hex) => { const n = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)); return `rgb(${n.join(', ')})` }
+    const surf = document.querySelector('.ed-stage-scale .bento-slide')
+    const title = document.querySelector('.ed-stage-scale [data-el-id="ltc-title"] .bento-text-inner')
+    const cs = title && getComputedStyle(title)
+    return { want: { bg: rgb(d.theme.background), ink: rgb(d.theme.color), font: d.theme.fontFamily.split(',')[0].replace(/['"]/g, '').trim() },
+      bg: surf && getComputedStyle(surf).backgroundColor, ink: cs?.color, font: cs?.fontFamily ?? '' }
+  })
+  ok(look.want.font === 'Instrument Sans' && look.want.bg !== 'rgb(255, 255, 255)', `precondition: the starter deck's theme (${JSON.stringify(look.want)})`)
+  ok(look.bg === look.want.bg, `rendered: an outline slide's ground is the deck's (${look.bg}, want ${look.want.bg})`)
+  ok(look.ink === look.want.ink, `rendered: its title is the deck's ink (${look.ink}, want ${look.want.ink})`)
+  ok(look.font.replace(/['"]/g, '').startsWith(look.want.font), `rendered: in the deck's face (${look.font.slice(0, 40)})`)
 
   console.log('\n3. one undo step\n')
   await p.evaluate(() => document.activeElement?.blur())
