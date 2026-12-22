@@ -18691,3 +18691,11 @@ and its mutant rig.
 - **Not enough.** "The last commit's parent is an ancestor of base": main has real merges, and a merged side branch
   can reach that parent while main's own path is still cut. `git rev-list base..tip`: it stops by commit dates, so a
   skewed clock makes it list commits base does reach, in a full clone too.
+
+## 2026-12-22 — A red-on-base waiver names its rig
+
+- **Rule.** `Red-on-base: <rig> none — <reason>` is the only waiver, one line for each rig. `Red-on-base: none — <reason>`
+  waives nothing any more, and this supersedes that form in the 2026-12-06 entry. The check prints it as NOT A WAIVER
+  with the line to write instead. A later commit of the change can add that line, so nothing has to be rewritten.
+- **Why.** The unnamed form covered every rig of the change. Its reason is written about one row, but in a combined
+  branch it switched the gate off for all the others (#1324: one reworded talk row, seven commits).

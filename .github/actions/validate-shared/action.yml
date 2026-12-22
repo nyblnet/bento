@@ -338,7 +338,7 @@ runs:
     - name: Red on base (a change's rows must reach the change)
       # scripts/lib/red-on-base.mjs: which changed files are a rig's and which
       # are source, which steps must show red on base, what a base run means,
-      # and the `Red-on-base: none — <reason>` waiver. Then check.mjs end to
+      # and the `Red-on-base: <rig> none — <reason>` waiver. Then check.mjs end to
       # end in small repositories: a row that reaches the change is red on
       # base and passes; one that does not is green on base and FAILS the
       # check (the control); a waiver, a new module, a crash, a rigs-only

@@ -14,9 +14,10 @@
 //     and which are source (taken from the base);
 //   - candidates: which planned steps must show red on base;
 //   - verdict: what a base run's output means (red, green or inconclusive);
-//   - waivers: the `Red-on-base: none — <reason>` trailer, for a change with
-//     no behaviour change (a refactor, a rig for behaviour that already held),
-//     read from every commit of the change (waiverMessages);
+//   - waivers: the `Red-on-base: <rig> none — <reason>` trailer, for a rig
+//     whose rows did not change behaviour (a refactor, a row for what already
+//     held), read from every commit of the change (waiverMessages). One that
+//     names no rig waives nothing (unnamedLines);
 //   - materialize: the base tree, with the head's rig side laid on top.
 // check.mjs runs the steps and reports; it never counts a waiver or a step it
 // could not run as shown.
@@ -135,9 +136,9 @@ export function verdict({ code, out, timedOut = false }, { added = [], source = 
 }
 
 /**
- * The waivers in commit messages: lines `Red-on-base: none — <reason>` (the
- * whole change) or `Red-on-base: <rig> none — <reason>` (one rig). A dash,
- * en dash or em dash separates the reason, which must not be empty.
+ * The waivers in commit messages: lines `Red-on-base: <rig> none — <reason>`. A
+ * dash, en dash or em dash separates the reason, which must not be empty. A line
+ * that names no rig is listed with `rig: null`: it waives nothing (waiverFor).
  */
 export function waivers(messages) {
   const out = []
@@ -147,8 +148,15 @@ export function waivers(messages) {
   }
   return out
 }
-/** The waiver that covers `rig` (a repo path), if any: for the whole change, or naming that rig's file or full path exactly. */
-export const waiverFor = (list, rig) => list.find((w) => !w.rig || w.rig === rig || w.rig === rig.split('/').pop())
+/**
+ * The waiver that covers `rig` (a repo path), if any: it names that rig's file or
+ * full path exactly. One without a name used to cover every rig of the change, so
+ * a reason given for one row switched the gate off for all the others.
+ */
+export const waiverFor = (list, rig) => list.find((w) => w.rig === rig || w.rig === rig.split('/').pop())
+/** What the check prints for each waiver that names no rig, `rigs` being those of the change it could have meant. */
+export const unnamedLines = (list, rigs) => list.filter((w) => !w.rig).map((w) =>
+  `NOT A WAIVER  "Red-on-base: none — ${w.reason}" names no rig, so it waives nothing. In the change's next commit, add a line for each rig it is true of: ${rigs.map((r) => `Red-on-base: ${r.split('/').pop()} none — <reason>`).join(' | ')}`)
 
 /**
  * The messages a waiver may come from: every commit of the change itself, from

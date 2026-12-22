@@ -15,7 +15,8 @@
 //   - a changed row that does NOT reach it: green on base, the check FAILS
 //     (the positive control of the whole mechanism: without it, a check that
 //     never fails would pass every row here)
-//   - the same with a waiver commit: passes, and says it was waived
+//   - the same with a waiver commit: passes, and says it was waived; a waiver
+//     that names no rig waives nothing, and the check says how to name one
 //   - a waiver in main, merged in, or in that merge's message: NOT read, so
 //     main's history cannot waive the change's rigs (on the first scenario)
 //   - CI's shape: a depth-2 clone of GitHub's merge commit; the pull request
@@ -157,18 +158,19 @@ const scenarios = {
     await r.commit('a adds two; c')
     await r.git('checkout', '-q', 'main')
     r.put('docs/main.md', 'main moves on\n')
-    await r.commit('Main moves on\n\nRed-on-base: none — main\'s own commit')
+    await r.commit('Main moves on\n\nRed-on-base: test-a.ts none — main\'s own commit')
     await r.git('checkout', '-q', 'pr')
-    await r.git('-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', '--no-edit', '-m', 'Catch up with main\n\nRed-on-base: none — the catch-up merge', 'main')
+    await r.git('-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', '--no-edit', '-m', 'Catch up with main\n\nRed-on-base: test-a.ts none — the catch-up merge', 'main')
   },
-  // the change is real, but the new row tests what held before
-  async misses(r) {
+  // the change is real, but the new row tests what held before; its commit has a waiver that names no rig
+  async misses(r, commit = true) {
     r.put('kernel/src/a.ts', 'export const a = (x: number) => x + 1\nexport const twice = (x: number) => 2 * x\n')
     r.put('scripts/test-a.ts', RIG("import { a } from '../kernel/src/a.ts'\nok(a(1) === 2, 'a adds one')\nok(a(2) === 3, 'a adds one to two')"))
+    if (commit) await r.commit('Tidy a\n\nRed-on-base: none — true of one row')
   },
   async waived(r) {
-    await scenarios.misses(r)
-    await r.commit('Tidy a\n\nRed-on-base: none — the new row covers behaviour that held before')
+    await scenarios.misses(r, false)
+    await r.commit('Tidy a\n\nRed-on-base: test-a.ts none — the new row covers behaviour that held before')
   },
   // CI: GitHub's merge commit of the pull request into main, fetched at depth 2
   async ci(r) {
@@ -233,7 +235,10 @@ console.log('\nwhere it runs')
 console.log('\nthe waiver line')
 {
   const w = waivers('Refactor x\n\nRed-on-base: none — a rename, nothing behaves differently\nRed-on-base: test-b.ts none - the row covers old behaviour\nRed-on-base: none —\n')
-  ok(w.length === 2 && w[0].rig === null && /a rename/.test(w[0].reason) && w[1].rig === 'test-b.ts', `a whole-change and a per-rig waiver; one with no reason is not a waiver (${w.length})`)
+  ok(w.length === 2 && w[0].rig === null && /a rename/.test(w[0].reason) && w[1].rig === 'test-b.ts', `an unnamed line and a per-rig waiver; one with no reason is not a waiver (${w.length})`)
+  ok(!waiverFor([w[0]], 'scripts/test-a.ts') && !waiverFor(waivers('Red-on-base: none none — x\n'), 'scripts/test-a.ts') && waiverFor(w, 'scripts/test-b.ts') === w[1], 'a line that names no rig waives none, also beside one that does')
+  const said = rob.unnamedLines?.(w, ['scripts/test-a.ts', 'scripts/test-b.ts']) ?? []
+  ok(said.length === 1 && /a rename/.test(said[0]) && /Red-on-base: test-a\.ts none — <reason>/.test(said[0]) && /Red-on-base: test-b\.ts none/.test(said[0]), `and the check says so once, with the line to write for each rig (${said.length})`)
   ok(!!waiverFor([w[1]], 'scripts/test-b.ts') && !waiverFor([w[1]], 'scripts/test-a.ts'), 'a per-rig waiver covers that rig only')
   const named = (n) => [{ rig: n, reason: 'x' }]
   ok(!waiverFor(named('a.ts'), 'scripts/test-a.ts') && !waiverFor(named('st-b.ts'), 'scripts/test-b.ts'), 'the end of a rig\'s name is not its name: "a.ts none" does not waive test-a.ts')
@@ -255,15 +260,15 @@ console.log("\nwhose waiver it is, in CI's shape: GitHub's merge commit, cloned 
   }
   const row = (tag, n, from) => Array.from({ length: n }, (_, i) => [`${tag}${i + 1}`, i ? [`${tag}${i}`] : from ? [from] : []])
   // main: twenty commits, one with a waiver, then the fork point
-  const old = [...row('old', 20), ['waiver', ['old20'], 'Old work\n\nRed-on-base: none — main\'s old commit'], ['fork', ['waiver']]]
+  const old = [...row('old', 20), ['waiver', ['old20'], 'Old work\n\nRed-on-base: test-a.ts none — main\'s old commit'], ['fork', ['waiver']]]
   const mine = ['mine', ['fork'], 'My change']
-  const mineWaived = ['mine', ['fork'], 'My change\n\nRed-on-base: none — my own reason']
+  const mineWaived = ['mine', ['fork'], 'My change\n\nRed-on-base: test-a.ts none — my own reason']
   const histories = {
     far: [...old, ...row('m', 60, 'fork'), mine, ['ci', ['m60', 'mine']]],
     // main merged a side branch that forked below the waiver. Its short path
     // shows the waiver's parent to be base's, while main's own path is still cut
     side: [...old, ...row('m', 90, 'fork'), ['side', ['old20']], ['merged', ['m90', 'side'], 'Merge side'], mine, ['ci', ['merged', 'mine']]],
-    early: [...old, ...row('m', 60, 'fork'), mineWaived, ['later', ['mine']], ['catchup', ['later', 'm30'], 'Merge main\n\nRed-on-base: none — the merge'], ['last', ['catchup']], ['ci', ['m60', 'last']]],
+    early: [...old, ...row('m', 60, 'fork'), mineWaived, ['later', ['mine']], ['catchup', ['later', 'm30'], 'Merge main\n\nRed-on-base: test-a.ts none — the merge'], ['last', ['catchup']], ['ci', ['m60', 'last']]],
     // read as a full clone: main's old commits carry later dates than its new ones
     skew: [...old.map(([n, p, m], i) => [n, p, m, 1900000000 + i]), ...row('m', 20, 'fork'), mine, ['ci', ['m20', 'mine']]],
     cut: [...old, ...row('m', 60, 'fork'), mineWaived, ['ci', ['m60', 'mine']]],
@@ -296,10 +301,11 @@ try {
   console.log('\nthe check, end to end')
   const said = (n, re) => re.test(runs[n].out)
   if (process.env.BENTO_ROB_SHOW) for (const n of names) console.log(`----- ${n}\n${runs[n].out}`)
-  const show = (n) => `exit ${runs[n].code}; ${(runs[n].out.split('\n').find((l) => /red on base|RED |WAIVED/.test(l) && !/waivers read/.test(l)) ?? runs[n].out.trim().split('\n').slice(-3).join(' | ')).trim().slice(0, 200)}`
+  const show = (n) => `exit ${runs[n].code}; ${(runs[n].out.split('\n').find((l) => /red on base|RED |WAIVED/.test(l) && !/waivers read|NOT A WAIVER/.test(l)) ?? runs[n].out.trim().split('\n').slice(-3).join(' | ')).trim().slice(0, 200)}`
   ok(runs.reaches.code === 0 && said('reaches', /^RED {2}test-a\.ts: 1 row red on base: a adds two/m) && said('reaches', /red on base: 2 shown, 0 waived, 0 not run, 0 failed/), `a changed row that reaches the change: red on base, the check passes (${show('reaches')})`)
   ok(said('reaches', /for the pull request:\n {2}test-a\.ts: base \w+: FAIL a adds two/), 'and it prints the line for the pull request')
   ok(runs.misses.code === 1 && said('misses', /FAIL red on base: test-a\.ts: passed on base/) && said('misses', /Red-on-base: test-a\.ts none — <reason>/), `a changed row that does not reach the change: green on base, the check FAILS and says how to waive (${show('misses')})`)
+  ok(said('misses', /NOT A WAIVER .*true of one row.*names no rig.*Red-on-base: test-a\.ts none — <reason>/) && !said('misses', /WAIVED/) && said('misses', /0 waived, 0 not run, 1 failed/), 'its commit has a waiver that names no rig: it waives nothing, and the check says how to name one')
   ok(runs.waived.code === 0 && said('waived', /WAIVED {2}test-a\.ts: .*the new row covers behaviour that held before/) && said('waived', /0 shown, 1 waived/), `the same with a waiver commit: passes, printed as waived, never as shown (${show('waived')})`)
   ok(!said('reaches', /WAIVED/) && !said('reaches', /main's own commit|the catch-up merge/), `a waiver only in main's commits or in the catch-up merge's message: not read, the rigs are shown red on base (${show('reaches')})`)
   ok(runs.ci.code === 0 && said('ci', /WAIVED {2}test-a\.ts: .*the new row covers behaviour that held before/) && !said('ci', /FAIL red on base/), `a waiver in an earlier commit, then a plain commit, then a catch-up merge of main as the tip, on CI's depth-2 merge commit: waived (${show('ci')})`)
