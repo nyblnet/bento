@@ -72,6 +72,8 @@ import {
   viewRows, sortRows, passesFilter, fieldsOf, fieldByKey, optionOf,
 } from './fields.ts'
 import { columnsOf, columnIdOf, chipText } from './fieldkinds.ts'
+import { withFormulas, valueField, isFormula, formulaColumns } from './formula.ts'
+import { locale } from './i18n.ts'
 import { esc } from './sanitize.ts'
 // TYPE-ONLY, and that is the whole cross-zone contract — see the header.
 import type {
@@ -881,20 +883,21 @@ function viewSlides(
   const doc = ctx.doc
   const groupKey = String((b as { groupBy?: unknown }).groupBy ?? 'status')
   const grouped = String((b as { layout?: unknown }).layout ?? 'board') !== 'list'
-  const field = fieldByKey(doc, groupKey)
+  // formulas computed first, and read as what they return, as on screen
+  const field = valueField(fieldsOf(doc), fieldByKey(doc, groupKey))
   const rows = sortRows(
     doc,
-    viewRows(doc, (b as { source?: unknown }).source)
+    withFormulas(viewRows(doc, (b as { source?: unknown }).source), fieldsOf(doc), undefined, locale())
       .filter((r) => passesFilter(doc, r.values, (b as { filter?: unknown }).filter)),
     (b as { sort?: unknown }).sort)
-  const cols = columnsOf(field) ?? []
+  const cols = columnsOf(field) ?? (isFormula(fieldByKey(doc, groupKey)) ? formulaColumns(rows, groupKey) : [])
   const order = new Map(cols.map((o, i) => [o.id, i]))
   const seat = (r: (typeof rows)[number]): number =>
     order.get(columnIdOf(field, r.values.get(groupKey))) ?? Number.MAX_SAFE_INTEGER
   const ordered = grouped
     ? rows.map((r, i) => ({ r, i })).sort((a, c) => (seat(a.r) - seat(c.r)) || (a.i - c.i)).map((x) => x.r)
     : rows
-  const others = fieldsOf(doc).filter((f) => f.key !== groupKey)
+  const others = fieldsOf(doc).filter((f) => f.key !== groupKey).map((f) => valueField(fieldsOf(doc), f)!)
   const lines = ordered.map((r) => ({
     title: r.page.title,
     group: grouped ? (cols.find((o) => o.id === columnIdOf(field, r.values.get(groupKey)))?.label ?? '—') : '',

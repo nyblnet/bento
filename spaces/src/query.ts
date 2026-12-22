@@ -278,12 +278,18 @@ export function clausesOf(filter: unknown): Clause[] {
  * asked, and says "A filter here is newer than this build and was not
  * applied." This build reads both lists as one (clausesOf), in that order.
  *
+ * UNDER `any`, one formula condition takes the WHOLE list with it. "Todo OR
+ * overdue" split in two would leave the older build applying "Todo" alone and
+ * hiding the overdue rows — fewer than was asked, the thing `computed` exists
+ * to prevent.
+ *
  * An empty list is DELETED, never stored, and `any` goes with fewer than two
  * conditions — the rule every key of a filter follows, so a view conditioned
  * and cleared is byte-identical to one nobody touched.
  */
 export function storeClauses(f: Record<string, unknown>, list: Clause[], doc: SpacesDoc): void {
-  const computed = list.filter((c) => isFormula(fieldByKey(doc, c.key)))
+  const fx = list.filter((c) => isFormula(fieldByKey(doc, c.key)))
+  const computed = fx.length && list.length > 1 && f.any === true ? list : fx
   const where = list.filter((c) => !computed.includes(c))
   if (where.length) f.where = where
   else delete f.where

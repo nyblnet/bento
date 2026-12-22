@@ -2412,7 +2412,9 @@ button.sp-fx-key:hover { color: var(--ink); background: var(--chrome-2); }
 button.sp-fx-key:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .sp-fx-ico { display: inline-flex; color: var(--muted); }
 .sp-fx-ico svg { width: 12px; height: 12px; }
-.sp-fx-val { cursor: default; font-variant-numeric: tabular-nums; }
+/* a long joined text wraps inside the strip on a phone, never past its edge */
+.sp-fx { max-width: 100%; }
+.sp-fx-val { cursor: default; font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; }
 .sp-fx-val.sp-fx-boxval { background: none; border-color: transparent; padding-inline: 2px; }
 .sp-fx-none { color: var(--muted); }
 .sp-fx-err { color: var(--c-red); }

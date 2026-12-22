@@ -49,6 +49,8 @@ const { clausesOf, storeClauses, clausePasses, clauseSummary, opsFor } = await i
 const { validateDoc, planSetField, planNewIssue, issuesReport } = await import('../spaces/src/agent.ts')
 const { toMarkdown } = await import('../spaces/src/about.ts')
 const { Store } = await import('../spaces/src/store.ts')
+const { observe } = await import('../spaces/src/observe.ts')
+const { pageToDeck } = await import('../spaces/src/todeck.ts')
 
 let checks = 0
 let failures = 0
@@ -438,6 +440,10 @@ section('views: rows, sort, filter, grouping')
   ok(pass.join() === 'i2', `status is Todo AND Days left < 5 → Fix login only (${pass})`)
   const anyF = { ...f, any: true }
   ok(rows.filter((r) => passesFilter(doc, r.values, anyF, r.page)).length === 3, '`any` ORs across both lists')
+  storeClauses(anyF, clausesOf(anyF), doc)
+  ok(!('where' in anyF) && (anyF as { computed?: unknown[] }).computed?.length === 2
+    && rows.filter((r) => passesFilter(doc, r.values, anyF, r.page)).length === 3,
+  'under `any` the whole list goes in `computed`: an older build shows every row, never fewer than was asked')
   storeClauses(f, [], doc)
   ok(JSON.stringify(f) === '{}', 'an emptied list is DELETED, both keys — byte-identical to a view nobody filtered')
   const g: Record<string, unknown> = { any: true }
@@ -453,6 +459,21 @@ section('views: rows, sort, filter, grouping')
   ok(opsFor(F.valueField(fields, fields.find((x) => x.key === 'check'))?.vt).includes('in'), 'a date result is offered the window operator')
 
   ok(fieldTypeLabel('formula') === 'Formula' && FIELD_TYPES.includes('formula'), '"Formula" is a type "New property" offers')
+  // formatDate's names in a table are the header's: the reader's language
+  const named = [...fields, { key: 'mon', label: 'Month', vt: 'formula', formula: 'formatDate(Due, "MMMM")' } as FieldSpec]
+  const monthIn = (l?: string) => F.withFormulas(viewRows(doc), named, NOW, l).find((r) => r.page.id === 'i1')!.values.get('mon')
+  ok(monthIn('de') === new Intl.DateTimeFormat('de', { month: 'long', timeZone: 'UTC' }).format(new Date(`${valuesOf(doc.pages[1]).get('due')}T12:00Z`)),
+    `a view row's month name follows the reader's language (${monthIn('de')})`)
+  // the two other readers of a view: the burndown's count, and Page to slides
+  const late = { computed: [{ key: 'days-left', op: 'lt', v: 100000 }] }
+  const seen = Object.values(observe(doc, { filter: late } as never)?.n ?? {}).reduce((a, n) => a + n, 0)
+  ok(seen === 3, `a chart scoped by a formula counts the rows the view shows (${seen})`)
+  const deckDoc = fixture()
+  deckDoc.pages[0].blocks = [{ id: 'dv', type: 'view', layout: 'board', groupBy: 'urgency', filter: late, html: 'Board' } as unknown as Block]
+  const deck = JSON.stringify(pageToDeck(deckDoc, 'tracker').doc)
+  ok(deck.includes('Fix login') && /(Soon|Later)/.test(deck), 'Page to slides fills the board filtered and grouped by formulas')
+  const boardMd = toMarkdown(new Store(deckDoc as never) as never).split('# Ship the beta')[0]
+  ok(/Fix login/.test(boardMd) && /(Soon|Later)/.test(boardMd) && !/Other/.test(boardMd), 'and Markdown names its columns')
   // which pages a formula is on
   const fx = F.compiledFormulas(fields)
   ok(F.appliesTo(fx.get('days-left'), valuesOf(doc.pages[1])) && !F.appliesTo(fx.get('days-left'), valuesOf(doc.pages[4])),
@@ -460,6 +481,14 @@ section('views: rows, sort, filter, grouping')
   const noRefs = F.compiledFormulas([...fields, { key: 'stamp', label: 'Stamp', vt: 'formula', formula: 'today()' }]).get('stamp')
   ok(F.appliesTo(noRefs, valuesOf(doc.pages[1])) && !F.appliesTo(noRefs, valuesOf(doc.pages[4])),
     'a formula that reads no property is on every page WITH properties, and not on a plain note')
+  const broken = F.compiledFormulas([...fields,
+    { key: 'b1', label: 'B1', vt: 'formula', formula: 'Nope + Due' }, { key: 'b2', label: 'B2', vt: 'formula', formula: 'newerFn(prop("Due"))' },
+    { key: 'b3', label: 'B3', vt: 'formula', formula: '{Gone} * 2' }] as FieldSpec[])
+  const noDue = new Map<string, unknown>([['status', 'todo']])
+  ok(['b1', 'b2'].every((k) => !broken.get(k)!.ok && F.appliesTo(broken.get(k), valuesOf(doc.pages[1])) && !F.appliesTo(broken.get(k), noDue)),
+    'a broken formula shows its error where the properties it does name are — a newer build\'s function included')
+  ok(F.appliesTo(broken.get('b3'), noDue) && !F.appliesTo(broken.get('b3'), new Map()),
+    'one that names nothing known shows its error on every page with properties, never vanishing in silence')
   // a page with NO Due that carries a stale value for Days left (an older
   // build's text picker): the table shows what the formula computes (nothing),
   // never the stored "99"
@@ -485,6 +514,17 @@ section('the editor\'s helpers: completions and renames')
   ok(c4.items[0]?.insert === 'prop("Owner name")', 'a property whose name has a space is inserted as prop("…")')
   const c5 = F.completionsAt('Esti', 4, FIELDS)
   ok(c5.items[0]?.insert === 'Estimate', '…and a one-word one bare')
+  const odd = [{ key: 'q', label: 'Size "L" }', vt: 'number' }] as FieldSpec[]
+  for (const src of ['prop("Si', "prop('Si", 'prop(\u201cSi', 'Si']) {
+    const c = F.completionsAt(src, src.length, odd)
+    const done = src.slice(0, c.from) + (c.items[0]?.insert ?? '') + src.slice(c.to)
+    ok(F.compileFormula(odd, done).ok, `completing ${src} with a quoted name gives a formula that computes: ${done}`)
+  }
+  ok(F.completionsAt('{Si', 3, odd).items.length === 0, 'a name holding a brace is not offered inside {…}')
+  ok(F.completionsAt('concat("don\'t", Du', 18, FIELDS).items[0]?.label === 'Due', 'an apostrophe inside "…" opens no string')
+  ok(F.completionsAt("'say Du", 7, FIELDS).items.length === 0 && F.completionsAt('"{Du', 4, FIELDS).items.length === 0,
+    'nothing is offered inside single quotes, or for a brace inside a string')
+  ok(F.compileFormula(odd, F.renameRefs('{Due} * 2', 'Due', 'Size "L" }')).ok, 'a rename to a name holding a brace leaves {…} for prop()')
   ok(F.completionsAt('"Due', 4, FIELDS).items.length === 0, 'nothing is offered inside a string')
   ok(F.completionsAt('x.lo', 4, FIELDS).items.map((i) => i.label).join() === 'lower', 'after a dot, only functions')
   ok(F.completionsAt('{Days', 5, FIELDS, 'days-left').items.length === 0, 'a formula is not offered to itself')

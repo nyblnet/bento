@@ -217,21 +217,6 @@ export function formulaCell(doc: SpacesDoc, f: FieldSpec, plain: unknown): HTMLE
   return span
 }
 
-/** The board columns a TEXT formula groups into: its distinct values, in the
- *  order the rows first show them. A checkbox result has the box's two. */
-export function formulaColumns(rows: Array<{ values: Map<string, unknown> }>, key: string): Array<{ id: string; label: string }> {
-  const seen = new Set<string>()
-  const out: Array<{ id: string; label: string }> = []
-  for (const r of rows) {
-    const v = r.values.get(key)
-    const id = v === undefined || v === null ? '' : String(v)
-    if (!id || seen.has(id) || out.length >= 40) continue
-    seen.add(id)
-    out.push({ id, label: id })
-  }
-  return out
-}
-
 /** Can a view group by this field? A formula can when it returns text or a
  *  box — a number or a date would be one column per value. */
 export function groupableFormula(doc: SpacesDoc, f: FieldSpec): boolean {
@@ -417,11 +402,13 @@ export function openFormulaEditor(host: FormulaEditorHost): void {
       where.textContent = ''
       const at = !nameClash && !compiled.ok && problem ? compiled.error?.at : undefined
       if (at !== undefined && expr.value.length > 1) {
-        const s = expr.value.replace(/\s+/g, ' ')
+        // one unit for one, so `at` still points where the parser did
+        const s = expr.value.replace(/\s/g, ' ')
+        const len = (s.codePointAt(at) ?? 0) > 0xffff ? 2 : 1
         const from = Math.max(0, at - 30)
         const mark = document.createElement('mark')
-        mark.textContent = s.slice(at, at + 1) || ' '
-        where.append((from > 0 ? '…' : '') + s.slice(from, at), mark, s.slice(at + 1, at + 30) + (s.length > at + 30 ? '…' : ''))
+        mark.textContent = s.slice(at, at + len) || ' '
+        where.append((from > 0 ? '…' : '') + s.slice(from, at), mark, s.slice(at + len, at + 30) + (s.length > at + 30 ? '…' : ''))
         where.hidden = false
       } else where.hidden = true
 

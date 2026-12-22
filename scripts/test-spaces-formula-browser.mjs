@@ -293,6 +293,12 @@ try {
       ok(JSON.stringify(filter) === '{"computed":[{"key":"days-left","op":"lt","v":5}]}',
         `the condition is kept in "computed", where an older build skips it out loud (${JSON.stringify(filter)})`)
       ok((await drawnOrder(p)).sort().join() === 'Fix login,Write docs', 'and the table narrows to Days left < 5')
+      await clickCenter(p, p.locator('[data-view-filter]').first())
+      await p.getByRole('menuitem', { name: 'Clear filter' }).click()
+      await p.waitForTimeout(250)
+      ok((await drawnOrder(p)).length === 3 && await p.evaluate(() => !('filter' in window.bento.doc.pages[0].blocks[0])),
+        '"Clear filter" clears a formula condition too, and the key is deleted')
+      await undo(p)
       await undo(p)
       ok((await drawnOrder(p)).length === 3, 'one undo removes the condition')
     })

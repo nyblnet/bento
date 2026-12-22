@@ -463,7 +463,9 @@ refuses with `computed`; one an older build left behind is ignored, and
 time a page, a view or an export is drawn, from the page's other properties.
 A formula appears on the pages that carry a property it reads (Days left where
 there is a Due); one that reads none (`today()`, `title()`) appears on every
-page that has properties.
+page that has properties. One that cannot be computed shows "Error" on the pages
+carrying any property it still names, or on every page with properties when it
+names none.
 
 The language, which has no `eval` behind it and is bounded (2,000 characters,
 64 levels of nesting, 600 parts, 20,000 evaluation steps per page):
@@ -483,7 +485,9 @@ The language, which has no `eval` behind it and is bounded (2,000 characters,
   truncated), `formatDate(date, "YYYY-MM-DD")` (YYYY YY MMMM MMM MM M DD D dddd
   ddd HH H hh h mm A, `[literal]`), `empty(x)` (`""`, `0`, `false` and unset
   are empty), `toNumber(x)`, `format(x)`, `title()`. Units: `minutes hours days
-  weeks months quarters years` (singular too).
+  weeks months quarters years` (singular too). `formatDate`'s month and weekday
+  NAMES are in the reader's language (`issues()` gives English), so compare
+  numbers (`formatDate(d, "M")`), never names.
 - **Types** are inferred: number, text, date or checkbox. Both branches of an
   `if` must agree, except that `""` means "nothing" in either branch.
 - **Empty in, empty out**: arithmetic over an unset value is empty; division by
@@ -622,6 +626,8 @@ Write no `filter` key at all rather than an empty object.
   stores and hide every row; `computed` is a key it does not know, so it shows
   a superset under its "newer than this build" banner instead. This build
   evaluates a formula condition in `where` too, but write it in `computed`.
+  With `any: true` and at least one formula condition, put the **whole** list in
+  `computed`, so an older build never shows fewer rows than were asked for.
 
 | `op` | means | `v` |
 |---|---|---|

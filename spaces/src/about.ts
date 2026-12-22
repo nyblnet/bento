@@ -48,7 +48,7 @@ import { humanBytes } from './assets'
 import { SPEC, mdLayout, withBlockId, type MdCtx } from './blocks'
 import { effectiveParents } from './model'
 import { columnsOf, columnIdOf, chipText } from './fieldkinds.ts'
-import { withFormulas, valueField } from './formula.ts'
+import { withFormulas, valueField, isFormula, formulaColumns } from './formula.ts'
 import { formulaMdLines } from './formulaui.ts'
 import {
   issuesOf, passesFilter, sortRows, fieldByKey, optionOf, fieldsOf,
@@ -602,17 +602,17 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
       const doc = store.doc
       const groupKey = String((b as { groupBy?: unknown }).groupBy ?? 'status')
       const grouped = String((b as { layout?: unknown }).layout ?? 'board') !== 'list'
-      const field = fieldByKey(doc, groupKey)
+      const field = valueField(fieldsOf(doc), fieldByKey(doc, groupKey))
       const rows = sortRows(
         doc,
         // formulas computed first, so a view filtered or sorted by one exports
         // as it reads on screen
-        withFormulas(issuesOf(doc), fieldsOf(doc))
+        withFormulas(issuesOf(doc), fieldsOf(doc), undefined, locale())
           .filter((r) => passesFilter(doc, r.values, (b as { filter?: unknown }).filter, r.page)),
         (b as { sort?: unknown }).sort)
       // the board's column order, so an export reads top-to-bottom the way the
       // board reads left-to-right
-      const cols = columnsOf(field) ?? []
+      const cols = columnsOf(field) ?? (isFormula(fieldByKey(doc, groupKey)) ? formulaColumns(rows, groupKey) : [])
       const order = new Map(cols.map((o, i) => [o.id, i]))
       const seat = (r: (typeof rows)[number]) =>
         order.get(columnIdOf(field, r.values.get(groupKey))) ?? Number.MAX_SAFE_INTEGER

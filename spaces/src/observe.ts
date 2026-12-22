@@ -38,6 +38,8 @@ import {
   fieldsOf, phaseField, viewRows, passesFilter,
   type FieldSpec, type ViewSource, type ViewFilter,
 } from './fields.ts'
+import { withFormulas } from './formula.ts'
+import { locale } from './i18n.ts'
 import {
   type TrailRow, isDay, trailIsForeign, trailOf, writeRow, pruneTrail,
   TRAIL_BUDGET, TRAIL_MAX, trailKey, clearTrail,
@@ -93,7 +95,8 @@ export function observe(doc: SpacesDoc, scope: Scope = {}): Observation | null {
   let unestimated = 0
   let anyEstimate = false
 
-  for (const row of viewRows(doc, scope.source)) {
+  // formulas computed, or a scope conditioned on one would match no row at all
+  for (const row of withFormulas(viewRows(doc, scope.source), fieldsOf(doc), undefined, locale())) {
     if (!passesFilter(doc, row.values, scope.filter)) continue
     const raw = row.values.get(pf.key)
     // an issue with no status at all is still an issue; it is counted under the

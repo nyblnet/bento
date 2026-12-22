@@ -25,8 +25,8 @@ import {
 import { ganttModel } from './gantt.ts'
 import { isLinkType, checkWord, columnsOf, columnIdOf } from './fieldkinds.ts'
 import { checkBox, checkChip, valueLink, openMark } from './fieldui.ts'
-import { isFormula, valueField, withFormulas } from './formula.ts'
-import { appendFormulaChips, formulaPropBlock, formulaCell, formulaColumns } from './formulaui.ts'
+import { isFormula, valueField, withFormulas, formulaColumns } from './formula.ts'
+import { appendFormulaChips, formulaPropBlock, formulaCell } from './formulaui.ts'
 import { workloadModel, workloadOption, bucketField } from './workload.ts'
 import { todayISO } from './journal.ts'
 // THE SHARED CHART ENGINE, from the kernel and not from this app. dash already
@@ -1357,7 +1357,7 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
   const field = valueField(fieldsOf(doc), fieldByKey(doc, groupKey))
   const filter = (b as { filter?: unknown }).filter
   const sort = (b as { sort?: unknown }).sort
-  const all = withFormulas(viewRows(doc, (b as { source?: unknown }).source), fieldsOf(doc))
+  const all = withFormulas(viewRows(doc, (b as { source?: unknown }).source), fieldsOf(doc), undefined, locale())
   const rows = sortRows(doc, all.filter((r) => passesFilter(doc, r.values, filter, r.page)), sort)
 
   const head = document.createElement('div')

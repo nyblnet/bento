@@ -2420,13 +2420,18 @@ export class Editor {
         // needs a UI that can show one; this is the 90% and it reads in a line.
         row(m, { icon: ICONS.toggle, label: any ? t('Match any condition') : t('Match all conditions'),
           hint: t('Switch between all and any'),
-          run: () => this.editViewFilter(blockId, (f) => { if (any) delete f.any; else f.any = true }) })
+          run: () => this.editViewFilter(blockId, (f) => {
+            if (any) delete f.any; else f.any = true
+            // which list a condition belongs in depends on `any` (storeClauses)
+            const list = clausesOf(f)
+            if (list.some((c) => isFormula(fieldByKey(s.doc, c.key)))) storeClauses(f as Record<string, unknown>, list, s.doc)
+          }) })
       }
 
       m.separator()
       // unknown keys survive: this clears what this build put there
       row(m, { icon: ICONS.trash, label: t('Clear filter'),
-        run: () => this.editViewFilter(blockId, (f) => { delete f.is; delete f.open; delete f.where; delete f.any }) })
+        run: () => this.editViewFilter(blockId, (f) => { delete f.is; delete f.open; delete f.where; delete f.computed; delete f.any }) })
     })
   }
 
@@ -2442,7 +2447,7 @@ export class Editor {
     const page = pageId ? s.index.page.get(pageId) : s.page
     if (!page || s.readOnly) return
     if (isIssue(page)) { this.notice(t('Already an issue')); return }
-    const fields = fieldsOf(s.doc).filter((f) => ISSUE_FIELDS.includes(f.key))
+    const fields = fieldsOf(s.doc).filter((f) => ISSUE_FIELDS.includes(f.key) && !isFormula(f))
     s.commit(() => {
       page.blocks.unshift(...fields.map((f) => propBlock(f, f.def ?? '', newBlock('prop').id)))
     })
@@ -2455,7 +2460,7 @@ export class Editor {
     const s = this.store
     if (s.readOnly) return
     const page = newPage(t('New issue'))
-    const fields = fieldsOf(s.doc).filter((f) => ISSUE_FIELDS.includes(f.key))
+    const fields = fieldsOf(s.doc).filter((f) => ISSUE_FIELDS.includes(f.key) && !isFormula(f))
     page.blocks = [
       ...fields.map((f) => propBlock(f, f.def ?? '', newBlock('prop').id)),
       newBlock('p'),

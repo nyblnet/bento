@@ -763,6 +763,22 @@ function compileIn(f: FieldSpec, cx: Ctx): Compiled {
   return out
 }
 
+/** The properties a formula that did NOT bind still names. Binding stops at
+ *  the first mistake, and the leaves are what decide which pages the formula —
+ *  now its "Error" — is on (appliesTo): one unknown name or a newer build's
+ *  function must not make it vanish from the page it belongs to. */
+function reads(n: Node, cx: Ctx, out: { refs: Set<string>; leaves: Set<string> }): void {
+  if (n.k === 'field') {
+    const f = fieldNamed(cx.fields, n.name)
+    if (!f) return
+    out.refs.add(f.key)
+    if (isFormula(f)) for (const l of cx.compiled.get(f.key)?.leaves ?? []) out.leaves.add(l)
+    else out.leaves.add(f.key)
+  } else if (n.k === 'call') n.args.forEach((a) => reads(a, cx, out))
+  else if (n.k === 'un') reads(n.a, cx, out)
+  else if (n.k === 'bin') { reads(n.a, cx, out); reads(n.b, cx, out) }
+}
+
 function compileExpr(src: string, cx: Ctx, key: string): Compiled {
   const acc = { refs: new Set<string>(), leaves: new Set<string>(), clock: false, title: false }
   const done = (o: Partial<Compiled>): Compiled => ({
@@ -773,12 +789,16 @@ function compileExpr(src: string, cx: Ctx, key: string): Compiled {
   if (src.length > MAX_LENGTH) return done({ error: { code: 'tooLong', max: MAX_LENGTH } })
   const toks = lex(src)
   if (!Array.isArray(toks)) return done({ error: toks })
+  let ast: Node | undefined
   try {
-    const ast = parse(toks)
+    ast = parse(toks)
     const typed = bind(ast, cx, acc)
     return done({ ok: true, type: typed.t, ast: typed.n })
   } catch (e) {
-    if (e instanceof Fail) return done({ error: e.err })
+    if (e instanceof Fail) {
+      if (ast) reads(ast, cx, acc)
+      return done({ error: e.err })
+    }
     // RangeError from a stack the bounds above should make unreachable: still
     // an error the editor can show, never an exception out of a render
     return done({ error: { code: 'tooDeep', max: MAX_DEPTH } })
@@ -1173,11 +1193,13 @@ export const formulaFields = (fields: FieldSpec[]): FieldSpec[] =>
  * list's Author and a backlog's Due sit side by side — so a formula is not on
  * every page. It is on the pages that carry what it reads: Days left appears
  * where there is a Due, not on a book. A formula that reads no field at all
- * (today(), title()) is on every page that has properties.
+ * (today(), title()) is on every page that has properties — and so is the
+ * "Error" of one so broken that nothing says where it belongs: seen and
+ * clickable, rather than missing without a word.
  */
 export function appliesTo(c: Compiled | undefined, values: Map<string, unknown>): boolean {
   if (!c) return false
-  if (!c.leaves.length) return c.ok && values.size > 0
+  if (!c.leaves.length) return values.size > 0
   return c.leaves.some((k) => values.has(k))
 }
 
@@ -1229,13 +1251,16 @@ export function pageFormulas(
  * page and is read elsewhere as "what the page stores". A formula's value is
  * written under its key only where the formula applies, so a table grows a
  * Days left column exactly where it has something to say.
+ *
+ * `locale` is the reader's, so formatDate's month names read in a table as they
+ * do in the page's header. An agent's report passes none and gets English.
  */
 export function withFormulas<R extends { page: Page; values: Map<string, unknown> }>(
-  rows: R[], fields: FieldSpec[], now: Date = renderClock(),
+  rows: R[], fields: FieldSpec[], now: Date = renderClock(), locale?: string,
 ): R[] {
   if (!formulaFields(fields).length) return rows
   return rows.map((row) => {
-    const list = pageFormulas(fields, row.page, row.values, now)
+    const list = pageFormulas(fields, row.page, row.values, now, locale)
     if (!list.length) return row
     const values = new Map(row.values)
     for (const p of list) values.set(p.field.key, plainOf(p.result.value))
@@ -1252,6 +1277,22 @@ export function withFormulas<R extends { page: Page; values: Map<string, unknown
 export function valueField(fields: FieldSpec[], f: FieldSpec | undefined): FieldSpec | undefined {
   if (!f || !isFormula(f)) return f
   return { key: f.key, label: f.label, vt: resultType(fields, f.key) ?? 'text' }
+}
+
+/** The board columns a TEXT formula groups into: its distinct values, in the
+ *  order the rows first show them. */
+export function formulaColumns(rows: Array<{ values: Map<string, unknown> }>, key: string): Array<{ id: string; label: string }> {
+  const seen = new Set<string>()
+  const out: Array<{ id: string; label: string }> = []
+  for (const r of rows) {
+    const v = r.values.get(key)
+    const id = v === undefined || v === null ? '' : String(v)
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    out.push({ id, label: id })
+    if (out.length >= 40) break
+  }
+  return out
 }
 
 /** A value in the words an export and an agent use: ISO dates, true/false. */
@@ -1273,6 +1314,20 @@ export interface Completion {
   caret: number
 }
 
+/** The quote or brace the caret sits inside, and where its text starts — the
+ *  lexer's own reading of quotes, so an apostrophe inside "…" opens nothing. */
+function openAt(before: string): { close: string; from: number } | null {
+  for (let i = 0; i < before.length; i++) {
+    const c = before[i]
+    const close = c === '"' || c === "'" ? c : c === '\u201c' ? '\u201d' : c === '\u2018' ? '\u2019' : c === '{' ? '}' : ''
+    if (!close) continue
+    const from = i + 1
+    for (i = from; i < before.length && before[i] !== close; i++) if (close !== '}' && before[i] === '\\') i++
+    if (i >= before.length) return { close, from }
+  }
+  return null
+}
+
 /**
  * Completions for the word under the caret: property names (inside prop("…"),
  * inside {…}, or as a bare word) and function names. `from`/`to` is the span
@@ -1286,32 +1341,29 @@ export function completionsAt(
     .filter((f) => f && typeof f.key === 'string' && typeof f.label === 'string' && f.key !== selfKey)
   const match = (q: string, s: string) => s.toLowerCase().includes(q.toLowerCase())
   const rank = (q: string, s: string) => (s.toLowerCase().startsWith(q.toLowerCase()) ? 0 : 1)
-  // inside prop("…
-  const inProp = /prop\(\s*["\u201c']([^"\u201d']*)$/i.exec(before)
-  if (inProp) {
-    const q = inProp[1]
-    const from = caret - q.length
-    const rest = /^[^"\u201d']*["\u201d']?\s*\)?/.exec(src.slice(caret))![0]
-    const items = usable.filter((f) => match(q, f.label))
+  const open = openAt(before)
+  if (open) {
+    // inside prop("… or {…; any other string is text, and offers nothing
+    const { close, from } = open
+    const brace = close === '}'
+    if (!brace && !/(?:^|[^\p{L}\p{N}_$])prop\(\s*$/iu.test(before.slice(0, from - 1))) return { from: caret, to: caret, items: [] }
+    const q = before.slice(from)
+    const after = src.slice(caret)
+    const end = after.indexOf(close)
+    const rest = end < 0 ? '' : after.slice(0, end + 1) + (brace ? '' : /^\s*\)?/.exec(after.slice(end + 1))![0])
+    const items = usable
+      // {…} has no escape, so a name holding a brace cannot be written in one
+      .filter((f) => match(q, f.label) && !(brace && f.label.includes('}')))
       .sort((a, b) => rank(q, a.label) - rank(q, b.label))
-      .map((f) => ({ label: f.label, insert: `${f.label}")`, kind: 'field' as const, detail: String(f.vt), caret: f.label.length + 2 }))
+      .map((f) => {
+        const name = brace ? f.label : f.label.replace(/[\\"'\u201d\u2019]/g, (c) => (c === '\\' || c === close ? `\\${c}` : c))
+        const insert = name + (brace ? '}' : `${close})`)
+        return { label: f.label, insert, kind: 'field' as const, detail: String(f.vt), caret: insert.length }
+      })
     return { from, to: caret + rest.length, items }
   }
-  // inside {…
-  const inBrace = /\{([^}]*)$/.exec(before)
-  if (inBrace) {
-    const q = inBrace[1]
-    const from = caret - q.length
-    const rest = /^[^}]*\}?/.exec(src.slice(caret))![0]
-    const items = usable.filter((f) => match(q, f.label))
-      .sort((a, b) => rank(q, a.label) - rank(q, b.label))
-      .map((f) => ({ label: f.label, insert: `${f.label}}`, kind: 'field' as const, detail: String(f.vt), caret: f.label.length + 1 }))
-    return { from, to: caret + rest.length, items }
-  }
-  // a word being typed — but not inside a string
-  const quotes = (before.match(/["\u201c\u201d]/g) ?? []).length
   const word = /[\p{L}_$][\p{L}\p{N}_$]*$/u.exec(before)
-  if (!word || quotes % 2 === 1) return { from: caret, to: caret, items: [] }
+  if (!word) return { from: caret, to: caret, items: [] }
   const q = word[0]
   const from = caret - q.length
   const tail = /^[\p{L}\p{N}_$]*/u.exec(src.slice(caret))![0]
@@ -1356,7 +1408,7 @@ export function renameRefs(src: string, from: string, to: string): string {
   const edits: Array<[number, number, string]> = []
   for (let i = 0; i < toks.length; i++) {
     const k = toks[i]
-    if (k.k === 'brace' && same(k.v)) edits.push([k.at, k.end, `{${to}}`])
+    if (k.k === 'brace' && same(k.v)) edits.push([k.at, k.end, to.includes('}') ? refFor(to) : `{${to}}`])
     else if (k.k === 'id' && k.v.toLowerCase() === 'prop' && toks[i + 1]?.v === '(' && toks[i + 2]?.k === 'str'
       && toks[i + 3]?.v === ')' && same(toks[i + 2].v)) {
       edits.push([k.at, toks[i + 3].end, refFor(to)])

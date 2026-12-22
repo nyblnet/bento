@@ -18725,7 +18725,9 @@ and its mutant rig.
   with `where` (and combined by the same `any`). The reason is an older build: it would evaluate `days-left < 5` in
   `where` against a value no page stores and hide every row, silently. `computed` is a filter key it does not know, so
   it applies the rest, shows a superset, and says "A filter here is newer than this build and was not applied." This
-  build evaluates a formula condition in `where` too (an agent may write one); the editor writes `computed`.
+  build evaluates a formula condition in `where` too (an agent may write one); the editor writes `computed`. Under
+  `any`, one formula condition takes the whole list into `computed`: an older build ORing only the `where` half would
+  show fewer rows than were asked for.
 - **What an older build does**, measured in Chromium on a build of 72a482c (origin/claude/spaces-field-types) with a
   formula field, a table sorted by it and filtered on it: the table draws no formula column (no row carries a value),
   the header strip draws none, the sort leaves page order, the filter shows the banner and applies its `where` part,
@@ -18746,6 +18748,10 @@ and its mutant rig.
   cannot show two rows computed a minute apart.
 - **Where a formula appears**: on the pages that carry a property it reads (Days left where there is a Due), and,
   for one that reads none, on every page that has properties. A schema is one flat vocabulary for a whole space, so
-  "every page" would put Days left on every book.
+  "every page" would put Days left on every book. A formula that cannot be computed is on the pages carrying any
+  property it still names, else on every page with properties, so its "Error" is always somewhere to be clicked.
+- **formatDate's month and weekday names are the READER'S language**, in the header, views and exports alike (an
+  agent's `issues()` gets English). So a filter or a comparison against a month NAME answers differently for readers of
+  different languages; compare `formatDate(d, "M")` instead.
 - **Not decided here.** Relations and rollups (a sibling branch), list values, per-collection schemas, a number
   format for a formula's result, and formulas over other pages.
