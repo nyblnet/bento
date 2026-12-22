@@ -69,6 +69,7 @@ export const ENTRIES = [
   { rig: 'test-type-footnote-browser.mjs', tier: 'full', why: 'footnotes inserted, edited and deleted by hand: two page loads, a 40-paragraph document paginated and printed, an IME composition (about 7 s here). The edit rules are in test-type-footnote.ts (fast)' },
   { rig: 'test-type-carets-browser.mjs', tier: 'full', why: 'two tabs of one document over the same-machine channel, a 2.6 s wait for the name flag to fade and forged presence frames (about 12 s); the wire gate itself is test-type-carets.ts (fast)' },
   { rig: 'test-type-focus-browser.mjs', tier: 'full', why: 'about 15 s here: three browser contexts, 40 typed lines past a repagination, screenshot pixel sampling and a reload; the sentence and word rules themselves are in test-type-writing.ts (fast)' },
+  { rig: 'test-type-stylecheck-browser.mjs', tier: 'full', why: 'about 9 s here: one page driven through the menu, the tooltip and settings, plus two 50-keystroke latency runs; the linter itself is test-type-prose.ts (fast)' },
   { rig: 'test-talk-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for talk: boots from file://, posts, reopens its saved copy (2 s)' },
   { rig: 'test-form-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for form: boots the built shell, fills a form copy and imports the sealed response (4 s)' },
   { rig: 'test-draw-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for draw: boots the built shell, saves and reopens (about 3 s)' },

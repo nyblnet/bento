@@ -305,7 +305,7 @@ const registry = (): HighlightRegistry | null =>
  * characters (render.ts), which is the same rule the caret uses. Counting them
  * would make every highlight after a note land one character late.
  */
-function pointAt(root: HTMLElement, at: number): { node: Node; offset: number } | null {
+export function pointAt(root: HTMLElement, at: number): { node: Node; offset: number } | null {
   let count = 0;
   let last: { node: Node; offset: number } | null = null;
   const walk = (n: Node): { node: Node; offset: number } | null => {
