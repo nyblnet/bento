@@ -4,6 +4,23 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Focus on the current paragraph": "現在の段落に集中",
+  "Leave focus mode": "集中モードを終了",
+  "Focus on the sentence, not the paragraph": "段落ではなく文に集中",
+  "Focus on the paragraph, not the sentence": "文ではなく段落に集中",
+  "Typewriter scrolling": "タイプライタースクロール",
+  "Stop typewriter scrolling": "タイプライタースクロールを停止",
+  "Set word goal…": "目標語数を設定…",
+  "Focus mode on — ⌘⇧D to leave": "集中モード オン — ⌘⇧D で終了",
+  "Focus mode off": "集中モード オフ",
+  "Word goal": "目標語数",
+  "Set": "設定",
+  "Clear": "クリア",
+  "Goal reached": "目標達成",
+  "{n} / {goal} words": "{n} / {goal} 語",
+  "{n} of {total} words": "{total} 語中 {n} 語",
+  "≈ {n} min read": "約 {n} 分で読めます",
+  "Words and reading time — click to set a goal": "語数と読了時間 — クリックして目標を設定",
   "Import Markdown…": "Markdown を読み込む…",
   "Export as Markdown (.md)…": "Markdown（.md）として書き出す…",
   "Copy as Markdown": "Markdown としてコピー",

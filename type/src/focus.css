@@ -1,0 +1,69 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+
+   The writing mode (focus.ts). Dimming itself is generated per caret move
+   into a transient <style> keyed by block id; this file holds the fade, the
+   sentence highlight, typewriter room and the word chip. */
+
+/* paragraph focus: everything but the current block fades back */
+.t-paper [data-id] { transition: opacity .22s ease; }
+
+/* sentence focus: the rest of the current block, as ranges — the paper does
+   not theme, so this is the paper's ink at low strength, not a chrome token */
+::highlight(t-focus-dim) { color: color-mix(in srgb, var(--paper-ink) 30%, transparent); }
+
+/* room below the last line, so the caret can sit mid-screen at the end */
+.t-scroll.t-typewriter { padding-bottom: 50vh; }
+
+/* ————— the word chip ————— */
+.t-wchip {
+  position: fixed; z-index: 40;
+  display: inline-flex; align-items: baseline; gap: 8px;
+  padding: 6px 11px 8px; overflow: hidden;
+  font: inherit; font-size: 12px; line-height: 1.2; color: var(--ink-2);
+  background: color-mix(in srgb, var(--field) 88%, transparent);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  border: 1px solid var(--line); border-radius: 999px;
+  box-shadow: 0 4px 16px rgb(20 30 45 / .08);
+  cursor: pointer; font-variant-numeric: tabular-nums;
+  transition: opacity .2s ease;
+  opacity: .78;
+}
+.t-wchip:hover, .t-wchip:focus-visible { opacity: 1; }
+.t-wchip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.t-wchip[hidden] { display: none; }
+.t-wchip-count { color: var(--ink); font-weight: 500; }
+.t-wchip-read { color: var(--muted); }
+.t-wchip-read:empty { display: none; }
+.t-wchip-bar { position: absolute; inset: auto 12px 3px; height: 2px; border-radius: 2px; background: transparent; }
+.t-wchip-goal .t-wchip-bar { background: var(--line); }
+.t-wchip-bar > i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent); transition: width .3s ease; }
+.t-wchip-done .t-wchip-bar > i { background: var(--good); }
+
+/* ————— the goal popover ————— */
+.t-wpop {
+  position: fixed; z-index: 61; min-width: 200px; padding: 12px;
+  background: var(--field); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 12px 32px rgb(20 30 45 / .16), 0 2px 6px rgb(20 30 45 / .08);
+  font-size: 13px;
+}
+.t-wpop[hidden] { display: none; }
+.t-wpop label { display: grid; gap: 6px; color: var(--ink-2); }
+/* the input wears the suite's shared field look (styles.css :where(input)),
+   focus ring included — --accent-text, never --accent */
+.t-wpop input { font-variant-numeric: tabular-nums; }
+.t-wpop input[aria-invalid="true"] { border-color: var(--bad); }
+.t-wpop-row { display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px; }
+.t-wpop-row button {
+  font: inherit; font-size: 12.5px; padding: 5px 12px; border-radius: 7px; cursor: pointer;
+  border: 1px solid var(--line); background: transparent; color: var(--ink-2);
+}
+.t-wpop-row .t-wpop-set { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+
+@media (prefers-reduced-motion: reduce) {
+  .t-paper [data-id], .t-wchip, .t-wchip-bar > i { transition: none; }
+}
+@media print {
+  .t-wchip, .t-wpop { display: none !important; }
+}

@@ -21,6 +21,7 @@ import './embed.ts';   // embedded Bento artifacts — a Dash chart, a Slides de
 import './blockgrip.ts';  // the margin handle that reorders a block, and ⌥⇧↑/↓
 import './seltoolbar.ts';  // the formatting bar that appears over a selection
 import './find.ts';    // find and replace — panel, ⌘F, replace all
+import './focus.ts';   // writing mode — focus, typewriter scrolling, word goal (view state only)
 // captions, automatic figure/table numbering and cross-references
 import './xref.ts';
 import './layout.ts';   // paragraph properties, page setup, page breaks

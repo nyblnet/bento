@@ -4,6 +4,23 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Focus on the current paragraph": "專注於目前段落",
+  "Leave focus mode": "結束專注模式",
+  "Focus on the sentence, not the paragraph": "專注於句子而非段落",
+  "Focus on the paragraph, not the sentence": "專注於段落而非句子",
+  "Typewriter scrolling": "打字機捲動",
+  "Stop typewriter scrolling": "停止打字機捲動",
+  "Set word goal…": "設定字數目標…",
+  "Focus mode on — ⌘⇧D to leave": "專注模式已開啟 — 按 ⌘⇧D 結束",
+  "Focus mode off": "專注模式已關閉",
+  "Word goal": "字數目標",
+  "Set": "設定",
+  "Clear": "清除",
+  "Goal reached": "已達成目標",
+  "{n} / {goal} words": "{n} / {goal} 詞",
+  "{n} of {total} words": "{total} 詞中的 {n} 詞",
+  "≈ {n} min read": "約 {n} 分鐘讀完",
+  "Words and reading time — click to set a goal": "字數與閱讀時間 — 按一下以設定目標",
   "Import Markdown…": "匯入 Markdown…",
   "Export as Markdown (.md)…": "匯出為 Markdown (.md)…",
   "Copy as Markdown": "複製為 Markdown",

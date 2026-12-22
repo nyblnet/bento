@@ -4,6 +4,23 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "Focus on the current paragraph": "Auf den aktuellen Absatz fokussieren",
+  "Leave focus mode": "Fokusmodus beenden",
+  "Focus on the sentence, not the paragraph": "Auf den Satz statt den Absatz fokussieren",
+  "Focus on the paragraph, not the sentence": "Auf den Absatz statt den Satz fokussieren",
+  "Typewriter scrolling": "Schreibmaschinen-Scrollen",
+  "Stop typewriter scrolling": "Schreibmaschinen-Scrollen beenden",
+  "Set word goal…": "Wortziel festlegen…",
+  "Focus mode on — ⌘⇧D to leave": "Fokusmodus an – ⌘⇧D zum Beenden",
+  "Focus mode off": "Fokusmodus aus",
+  "Word goal": "Wortziel",
+  "Set": "Festlegen",
+  "Clear": "Entfernen",
+  "Goal reached": "Ziel erreicht",
+  "{n} / {goal} words": "{n} / {goal} Wörter",
+  "{n} of {total} words": "{n} von {total} Wörtern",
+  "≈ {n} min read": "≈ {n} Min. Lesezeit",
+  "Words and reading time — click to set a goal": "Wörter und Lesezeit – klicken, um ein Ziel festzulegen",
   "Import Markdown…": "Markdown importieren…",
   "Export as Markdown (.md)…": "Als Markdown (.md) exportieren…",
   "Copy as Markdown": "Als Markdown kopieren",
