@@ -300,19 +300,33 @@ try {
   ok(v.split && v.panes.every((x) => x.title === rowTitle && x.text.includes(rowTitle)), `no pane is left on the page that is gone (${v.panes.map((x) => x.title)})`)
 
   console.log('\n9a2. one board in both panes: a drop where the card already is')
-  await p.evaluate(() => { location.hash = '#p/sd-tracker' })
-  await p.waitForTimeout(200)
-  await p.locator('.sp-pane[data-pane="0"] .sp-pane-title').click()
-  await p.evaluate(() => { location.hash = '#p/sd-tracker' })
-  await p.waitForTimeout(250)
+  const bothOnBoard = async () => {
+    for (const i of [1, 0]) {
+      await p.locator(`.sp-pane[data-pane="${i}"] .sp-pane-title`).click()
+      await p.evaluate(() => { location.hash = '#p/sd-home' })
+      await p.waitForTimeout(100)
+      await p.evaluate(() => { location.hash = '#p/sd-tracker' })
+      await p.waitForTimeout(150)
+    }
+  }
+  await bothOnBoard()
   const own = await p.evaluate(() => {
     const boards = [...document.querySelectorAll('.sp-pane')].map((x) => x.querySelectorAll('.sp-col .sp-issue[data-issue]').length)
-    const col = [...document.querySelectorAll('.sp-pane[data-pane="0"] .sp-col[data-group]')].find((c) => c.querySelector('.sp-issue[data-issue]'))
+    const col = [...document.querySelectorAll('.sp-pane[data-pane="0"] .sp-col[data-group]')].find((c) => c.querySelectorAll('.sp-issue[data-issue]').length > 1)
     const cards = [...col.querySelectorAll('.sp-issue[data-issue]')]
-    return { boards, issue: cards[cards.length - 1].dataset.issue }
+    return { boards, issue: cards[0].dataset.issue, next: cards[1].dataset.issue }
   })
   ok(own.boards[0] > 0 && own.boards[0] === own.boards[1], `the board is in both panes (${own.boards} cards)`)
   const pagesNow = () => p.evaluate(() => JSON.stringify(window.bento.doc.pages))
+  // the column's two cards far apart in the page list, so only the COLUMN's
+  // order can say that a card dropped above the second has not moved
+  await p.evaluate((id) => {
+    const d = JSON.parse(JSON.stringify(window.bento.doc))
+    d.pages.push(...d.pages.splice(d.pages.findIndex((x) => x.id === id), 1))
+    window.bento.loadDoc(JSON.stringify(d))
+  }, own.next)
+  await p.waitForTimeout(150)
+  await bothOnBoard()   // replacing the space goes to its home page
   // a step to look for afterwards: a drop that moves nothing is not one ⌘Z passes
   await p.evaluate(() => window.bento.insertBlocks('sd-tracker', null, [{ type: 'p', html: 'MARKERSTEP' }]))
   await p.waitForTimeout(150)
