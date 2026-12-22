@@ -15,6 +15,7 @@
 // the title; the id is checked against the document first, so a value naming
 // a page that is gone draws nothing rather than a dead link.
 
+import { livePages } from './trash.ts'
 import type { SpacesDoc, Page } from './model'
 import { fieldsOf, type FieldSpec } from './fields'
 import {
@@ -312,7 +313,8 @@ export function fieldExtras(doc: SpacesDoc, name: () => string): {
   const rel = mk('div', 'sp-newprop-rel')
   const scope = mk('select', 'sp-input')
   opt(scope, '', t('Any page'))
-  const parents = doc.pages.filter((p) => !p.archived && doc.pages.some((c) => c.parent === p.id))
+  const live = livePages(doc)
+  const parents = live.filter((p) => !p.archived && live.some((c) => c.parent === p.id))
   if (parents.length) {
     const g = document.createElement('optgroup')
     g.label = t('Pages under')

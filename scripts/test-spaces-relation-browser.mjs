@@ -400,7 +400,8 @@ try {
       await go(p, 'web')
       const mentions = await p.locator('.sp-mentions li').allTextContents()
       ok(!mentions.some((m) => /Project:/.test(m)), `no relation's readable form is an "unlinked mention" (${mentions.length})`)
-      // a page DELETED from the page menu warns about the relations naming it
+      // a page in the Trash is shown by no relation; deleting it for good warns
+      // about the relations that name it
       let said = ''
       const grab = (d) => { said = d.message() }
       p.on('dialog', grab)
@@ -408,11 +409,23 @@ try {
       const row = p.locator('a[href="#p/docs"]:has(.sp-rowmore)').first()
       await row.hover()
       await row.locator('.sp-rowmore').click()
-      await p.locator('button', { hasText: /^Delete/ }).filter({ visible: true }).first().click()
+      await p.locator('button', { hasText: /^Move to Trash/ }).filter({ visible: true }).first().click()
+      await p.waitForTimeout(200)
+      ok(said === '' && await p.evaluate(() => window.bento.trash().some((x) => x.id === 'docs')), 'Move to Trash asks nothing')
+      await go(p, 't2')
+      const chips = await p.locator('.sp-prop[data-field="project"] .sp-relchip').allTextContents()
+      ok(chips.length === 1 && /Website/.test(chips[0]), `the task that names both shows only the page that is not in the Trash (${JSON.stringify(chips)})`)
+      ok(JSON.stringify((await valueOf(p, 't2', 'project'))?.value) === '["web","docs"]', 'and its value still names both, for Restore')
+      await p.locator('.sp-trash-open').click()
+      await p.locator('.sp-trash-row .sp-trash-del').first().click()
       await p.waitForTimeout(200)
       p.off('dialog', grab)
       ok(/2 link\(s\) to it will stop working/.test(said), `the delete warning counts the two tasks that name it (${JSON.stringify(said)})`)
       ok(await p.evaluate(() => window.bento.doc.pages.some((x) => x.id === 'docs')), 'and dismissing it deletes nothing')
+      await p.locator('.sp-trash-row .sp-trash-restore').first().click()
+      await p.keyboard.press('Escape')
+      await go(p, 't2')
+      ok(await p.locator('.sp-prop[data-field="project"] .sp-relchip').count() === 2, 'restored, the relation shows it again')
       // Backspace in the picker takes off the last page SHOWN, not an id whose
       // page is gone (which would be a keypress that visibly does nothing)
       await p.evaluate(() => {

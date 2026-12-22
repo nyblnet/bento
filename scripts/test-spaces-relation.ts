@@ -577,5 +577,19 @@ section('WHAT AN OLDER BUILD DOES (frozen from origin/claude/spaces-field-types 
   ok(vals(final) === vals(doc), 'every relation value (arrays of ids) and its html round-trip byte for byte')
 }
 
+// ---------------------------------------------------------------------------
+section('a page in the Trash (#1319) is skipped as a gone one is, and its id is kept')
+// ---------------------------------------------------------------------------
+{
+  const d = fixture()
+  ;(page(d, 'docs') as { trashed?: unknown }).trashed = { at: '2026-12-21T00:00:00Z' }
+  ;(page(d, 't1') as { trashed?: unknown }).trashed = { at: '2026-12-21T00:00:00Z' }
+  const c = relCtx(d)
+  ok(ids(pagesOf(c, ['web', 'docs'])) === 'web', 'forward: only the page still in the space')
+  ok(ids(linkedFrom(c, 'web', 'project')) === 't2', 'the way back: not from a task in the Trash')
+  ok(ids(viewRows(d).filter((r) => passesFilter(d, r.values, { where: [{ key: 'project', op: 'empty' }] }, r.page)))  === 't3,t4', 'a relation naming only a page in the Trash IS empty')
+  ok(JSON.stringify(propOf(d, 't2', 'project')!.value) === '["web","docs"]', 'the stored value is untouched')
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)

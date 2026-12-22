@@ -114,6 +114,16 @@ export function trashedIds(doc: SpacesDoc): Set<string> {
   return out
 }
 
+/** Is this one page in the Trash? The same rule as `trashedIds`, for a caller with one page to ask about. */
+export function inTrash(doc: SpacesDoc, page: Page): boolean {
+  const seen = new Set<string>()
+  for (let at: Page | undefined = page; at && !seen.has(at.id); at = at.parent ? doc.pages.find((p) => p.id === at!.parent) : undefined) {
+    if (isTrashRoot(at)) return true
+    seen.add(at.id)
+  }
+  return false
+}
+
 /** The pages a reader of the space sees: everything not in the Trash, in order. */
 export function livePages(doc: SpacesDoc, trash: ReadonlySet<string> = trashedIds(doc)): Page[] {
   return trash.size ? pagesOf(doc).filter((p) => !trash.has(p.id)) : pagesOf(doc)

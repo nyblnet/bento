@@ -34,6 +34,7 @@
 //
 // PURE and DOM-FREE: scripts/test-spaces-relation.ts loads it in node.
 
+import { livePages, trashedIds } from './trash.ts'
 import type { SpacesDoc, Page } from './model.ts'
 import {
   fieldsOf, fieldByKey, optionOf, valuesOf, viewRows,
@@ -111,7 +112,10 @@ export function rollupFnsFor(of: FieldSpec | undefined): RollupFn[] {
  */
 export interface RelCtx {
   doc: SpacesDoc
+  /** every page, the ones in the Trash included: a value keeps naming them */
   byId: Map<string, Page>
+  /** the pages in the Trash, which a relation skips as it skips a gone one */
+  trash: ReadonlySet<string>
   /** relation key → target page id → the pages whose value names it */
   inv: Map<string, Map<string, Page[]>>
 }
@@ -119,7 +123,7 @@ export interface RelCtx {
 export function relCtx(doc: SpacesDoc): RelCtx {
   const byId = new Map<string, Page>()
   for (const p of doc.pages) if (p && typeof p.id === 'string') byId.set(p.id, p)
-  return { doc, byId, inv: new Map() }
+  return { doc, byId, trash: trashedIds(doc), inv: new Map() }
 }
 
 /** A relation field, or undefined — by key. */
@@ -131,12 +135,15 @@ export function relationField(doc: SpacesDoc, key: string): FieldSpec | undefine
 /** Every relation field the schema declares, in its order. */
 export const relationFields = (doc: SpacesDoc): FieldSpec[] => fieldsOf(doc).filter((f) => f?.vt === 'relation')
 
-/** The pages a relation value names that still EXIST, in its order. */
+/**
+ * The pages a relation value names that still EXIST, in its order. One in the
+ * Trash is skipped the same way; its id stays, so Restore brings the link back.
+ */
 export function pagesOf(ctx: RelCtx, v: unknown): Page[] {
   const out: Page[] = []
   for (const id of relIds(v)) {
     const p = ctx.byId.get(id)
-    if (p) out.push(p)
+    if (p && !ctx.trash.has(id)) out.push(p)
   }
   return out
 }
@@ -156,6 +163,7 @@ function inverseIndex(ctx: RelCtx, rel: string): Map<string, Page[]> {
   if (ix) return ix
   ix = new Map()
   for (const p of ctx.doc.pages) {
+    if (ctx.trash.has(p.id)) continue
     // valuesOf: a page carrying two blocks for one key is read as the LAST,
     // the rule every other reader follows
     const v = valuesOf(p).get(rel)
@@ -188,7 +196,7 @@ export function relationRefsTo(doc: SpacesDoc, gone: ReadonlySet<string>): numbe
   const rels = relationFields(doc)
   if (!rels.length || !gone.size) return 0
   let n = 0
-  for (const p of doc.pages) {
+  for (const p of livePages(doc)) {
     if (!p || gone.has(p.id)) continue
     const values = valuesOf(p)
     for (const f of rels) {
@@ -231,7 +239,7 @@ export function scopeOf(f: FieldSpec | undefined): ViewSource | undefined {
  */
 export function targetsOf(doc: SpacesDoc, f: FieldSpec | undefined): Page[] {
   const scope = scopeOf(f)
-  if (!scope) return doc.pages.filter((p) => !p.archived)
+  if (!scope) return livePages(doc).filter((p) => !p.archived)
   return viewRows(doc, scope).map((r) => r.page)
 }
 

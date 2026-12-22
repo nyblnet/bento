@@ -13,6 +13,7 @@
 // every one of them is written with textContent; the only markup set here is
 // the app's own icons.
 
+import { relationRefsTo } from './relations.ts'
 import type { Store } from './store.ts'
 import { t, locale } from './i18n.ts'
 import { ICONS } from './icons.ts'
@@ -135,7 +136,8 @@ function purge(host: TrashHost, id: string): boolean {
   if (!dry.ok) return false
   const name = titleOf(s.index.page.get(id)?.title)
   const gone = new Set(dry.removed)
-  let links = 0
+  // a relation naming one stops showing it, which is a link going dead too
+  let links = relationRefsTo(s.doc, gone)
   for (const g of gone) for (const ref of s.index.backlinks.get(g) ?? []) if (!gone.has(ref.pageId)) links++
   const parts = [t('Delete “{name}” forever?', { name })]
   if (gone.size > 1) parts.push(t('{n} page(s) inside it go with it.', { n: gone.size - 1 }))

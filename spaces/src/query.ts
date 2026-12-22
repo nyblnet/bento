@@ -56,6 +56,7 @@
 // UTC midnight by spec and therefore the previous day for half the world; it
 // does not appear in this file and must not.
 
+import { inTrash } from './trash.ts'
 import type { SpacesDoc, Page } from './model.ts'
 import { fieldByKey, optionOf, type FieldSpec } from './fields.ts'
 import { todayISO, stepDay } from './journal.ts'
@@ -466,7 +467,7 @@ export function clausePasses(
   // text box's comma-joined string reads as the same list (relIds). `contains`
   // asks about the TITLES, which is what a reader sees.
   if (field?.vt === 'relation') {
-    const live = relIds(value).filter((id) => doc.pages.some((p) => p.id === id))
+    const live = relIds(value).filter((id) => { const p = doc.pages.find((x) => x.id === id); return !!p && !inTrash(doc, p) })
     if (c.op === 'empty' || c.op === 'notEmpty') return (live.length === 0) === (c.op === 'empty')
     if (c.v === undefined || c.v === '') return undefined
     if (c.op === 'eq' || c.op === 'ne') return live.includes(String(c.v)) === (c.op === 'eq')
