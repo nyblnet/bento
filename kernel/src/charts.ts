@@ -17,6 +17,7 @@
 //     mode (tooltips, zoom); with fromOption, animates from that option to its own.
 
 import { anim } from './anim.ts'
+import { fill } from './fill.ts'
 
 /** The chart surface the engine actually reads. An app's own chart element
  *  type (e.g. slides' ChartElement, which also carries preset/source) satisfies
@@ -666,10 +667,7 @@ function renderPie(svg: SVGSVGElement, d: Digest, _option: Opt, sweep: number) {
       const lx = cx + Math.cos(mid) * (ro + 12)
       const ly = cy + Math.sin(mid) * (ro + 12)
       const right = Math.cos(mid) >= 0
-      const label = labelFmt
-        .replaceAll('{b}', p.name)
-        .replaceAll('{c}', fmt(p.value))
-        .replaceAll('{d}', String(Math.round(frac * 1000) / 10))
+      const label = fill(labelFmt, { b: p.name, c: fmt(p.value), d: Math.round(frac * 1000) / 10 })
       svg.appendChild(elNS('line', {
         x1: cx + Math.cos(mid) * ro, y1: cy + Math.sin(mid) * ro, x2: lx, y2: ly,
         stroke: color, 'stroke-width': 1,

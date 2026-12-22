@@ -18,6 +18,7 @@
 // fall everyone back to English. Registration also clears the memo.
 
 
+import { fill } from './fill.ts'
 import { lsGet, lsSet } from './storage.ts'
 
 export type Catalog = Record<string, string>
@@ -204,14 +205,12 @@ export function setLocale(code: string): void {
   current = canonical(code)
 }
 
-/** Translate an English source string, then interpolate {placeholders}. */
+/** Translate an English source string, then interpolate {placeholders}. Values
+ *  are inserted literally and never rescanned (fill.ts). */
 export function t(en: string, vars?: Record<string, string | number>): string {
   const cur = activeLocale()
-  let out = cur === 'x-pseudo' ? pseudo(en) : (lookup(en, cur) ?? en)
-  if (vars) {
-    for (const [k, v] of Object.entries(vars)) out = out.replaceAll(`{${k}}`, () => String(v))
-  }
-  return out
+  const out = cur === 'x-pseudo' ? pseudo(en) : (lookup(en, cur) ?? en)
+  return vars ? fill(out, vars) : out
 }
 
 // dev convenience: window.bento.i18n exposes locale switching for testing;
