@@ -148,6 +148,25 @@ try {
   ok((await subjects()).every((s) => s !== 'Proposal'), `e takes it out of the inbox (${await subjects()})`)
   ok(await p.evaluate(() => window.bento.doc.folders.find((f) => f.role === 'sent').messages.length === 1), 'and it stays in Sent')
 
+  // ── a conversation that came back, moved to a folder made for it, leaves the inbox
+  await p.keyboard.press('ControlOrMeta+z')
+  await p.locator('.mv-row', { hasText: 'Proposal' }).click()
+  await p.click('.mv-toolbar button[title="Move to…"], .mv-toolbar button[aria-label="Move to…"]')
+  await p.getByText('New folder…').click()
+  await p.keyboard.type('Projects')
+  await p.keyboard.press('Enter')
+  ok((await subjects()).every((s) => s !== 'Proposal') && /Moved to Projects/.test(await p.locator('.m-toast').textContent()), `moved to a new folder, it is out of the inbox as the toast says (${await subjects()})`)
+  await p.keyboard.press('Escape')
+
+  // ── the unread count is of what the inbox shows
+  await p.evaluate(() => window.bento.store.commit((d) => { const m = d.folders.find((f) => f.role === 'inbox').messages.find((x) => x.id === 'c'); m.flags = {} }, 'rig'))
+  const inboxCount = () => p.locator('.mv-side-item[data-role="inbox"] .mv-side-count').allTextContents()
+  const unreadBefore = await inboxCount()
+  await p.evaluate(() => window.bento.store.commit((d) => { const m = d.folders.find((f) => f.role === 'inbox').messages.find((x) => x.id === 'c'); m.snooze = { wall: '2027-01-10T09:00', tz: 'America/New_York', set: Date.now() } }, 'rig'))
+  const unreadAfter = await inboxCount()
+  ok(unreadBefore.join() === '1' && unreadAfter.join() === '', `a snoozed unread conversation is not counted in the inbox (${JSON.stringify([unreadBefore, unreadAfter])})`)
+  await p.evaluate(() => { window.bento.store.undo(); window.bento.store.undo() })
+
   // ── without a keyboard: the toolbar's More menu offers Remind me and Reply later
   await p.locator('.mv-row', { hasText: 'Charlie' }).click()
   await p.click('.mv-toolbar button[aria-label="More"], .mv-toolbar button[title="More"]')

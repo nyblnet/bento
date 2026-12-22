@@ -40,7 +40,7 @@ import { openComposer, myAddress, replyDraft, forwardDraft, editDraft, mailtoDra
 import { readMailFiles } from './mail-import.ts';
 import { buildMbox, exportedFolders } from './mail-export.ts';
 import type { Command } from './commands.ts';
-import { inboxRows, snoozedRows, laterRows, onMove } from './snooze.ts';
+import { inboxRows, snoozedRows, snoozedNow, laterRows, onMove } from './snooze.ts';
 import { mountSnooze, snoozeMarks, sideIcon } from './mail-snooze.ts';
 
 export { registerMessageCard } from './mail-reader.ts';
@@ -241,11 +241,13 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     const unread = new Map<string, number>();
     const total = new Map<string, number>();
     const labelUnread = new Map<string, number>();
+    const at = Date.now();
+    const asleep = (m: StoredMessage): boolean => { const th = index.of.get(m.id); return !!th && snoozedNow(th, at); };
     for (const f of store.doc.folders) {
       let n = 0;
       for (const m of f.messages) {
         if (m.flags.seen || m.flags.draft) continue;
-        n++;
+        if (f.role !== 'inbox' || !asleep(m)) n++;   // the inbox does not list what is snoozed
         if (!isApart(f)) for (const l of m.labels) labelUnread.set(l, (labelUnread.get(l) ?? 0) + 1);
       }
       unread.set(f.id, n);
@@ -791,6 +793,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
           f.messages = keep;
         }
         doc.folders.push(dest);
+        onMove(doc, new Set(th.items.map((it) => it.msg.id)), undefined);
       }, t('Move'));
       ctx.toast(t('Moved to {folder}. Undo with ⌘Z.', { folder: n }));
     };
