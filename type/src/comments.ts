@@ -762,7 +762,7 @@ function offsetIn(block: HTMLElement, container: Node, offset: number): number {
 const blockEl = (paper: HTMLElement, id: string) =>
   paper.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`);
 
-function rangeFor(paper: HTMLElement, th: CommentThread): Range | null {
+export function rangeFor(paper: HTMLElement, th: Pick<CommentThread, 'block' | 'from' | 'to'>): Range | null {
   const el = blockEl(paper, th.block);
   if (!el) return null;
   const a = pointAt(el, th.from), b = pointAt(el, th.to);
@@ -936,7 +936,7 @@ function buildCard(ctx: FeatureContext, th: CommentThread): HTMLElement {
   card.addEventListener('mousedown', e => {
     // not `click`: mousedown beats the selection change, so opening a card
     // cannot be mistaken for the author clicking into the paper
-    if ((e.target as HTMLElement).closest('button, textarea')) return;
+    if ((e.target as HTMLElement).closest('button, textarea, input')) return;
     e.preventDefault();
     select(ctx, th.id === selected ? null : th.id);
   });
@@ -949,6 +949,20 @@ function buildCard(ctx: FeatureContext, th: CommentThread): HTMLElement {
 function threadActions(ctx: FeatureContext, th: CommentThread): HTMLElement {
   const box = document.createElement('div');
   box.className = 'acts';
+  // No name known yet? Ask for it HERE, in a field in the reply box, rather
+  // than through authorName()'s window.prompt() — the same inline field the
+  // new-comment composer uses. No comment path calls prompt() any more.
+  let nameField: HTMLInputElement | null = null;
+  if (!knownAuthor()) {
+    nameField = document.createElement('input');
+    nameField.type = 'text';
+    nameField.className = 't-cmt-name';
+    nameField.placeholder = t('Your name');
+    nameField.setAttribute('aria-label', t('Your name'));
+    nameField.autocomplete = 'name';
+    nameField.maxLength = 80;
+    box.appendChild(nameField);
+  }
   const input = document.createElement('textarea');
   input.rows = 2;
   input.placeholder = t('Reply…');
@@ -960,7 +974,13 @@ function threadActions(ctx: FeatureContext, th: CommentThread): HTMLElement {
   send.addEventListener('click', () => {
     const text = input.value.trim();
     if (!text) return;
-    mutateThread(ctx, th.id, cur => addReply(cur, authorName(), text));
+    let who = knownAuthor();
+    if (!who && nameField) {
+      who = nameField.value.trim();
+      if (who) setAuthorName(who);
+    }
+    // NOT t(): the name becomes CONTENT in the file (see authorName()).
+    mutateThread(ctx, th.id, cur => addReply(cur, who || 'Anonymous', text));
     input.value = '';
   });
   const res = document.createElement('button');
@@ -1013,8 +1033,51 @@ export function select(ctx: FeatureContext, id: string | null): void {
 
 // ─────────────────────────────────────────────────────────────── the feature
 
-/** Comment on the current selection. */
-function addComment(ctx: FeatureContext): void {
+/** What a composer is asked to collect the first message for. */
+export interface CommentRequest { block: string; from: number; to: number; quote: string }
+
+/**
+ * The inline composer — composer.ts — registers itself here.
+ *
+ * A SETTER rather than an import: this module is imported by model.ts and so
+ * by every node rig, and the composer pulls in CSS, which plain Node cannot
+ * load (see the comments.css note above).
+ */
+let composer: ((ctx: FeatureContext, req: CommentRequest) => void) | null = null;
+export function setComposer(fn: typeof composer): void { composer = fn; }
+
+/**
+ * Create the thread a composer collected — ONE commit, so one ⌘Z removes it.
+ *
+ * Everything is re-checked HERE, at post time, not when the composer opened:
+ * the copy may have turned view-only meanwhile (a share role arriving late),
+ * or the commented text may have been edited by a peer, in which case the
+ * anchor no longer says what the author was looking at and the post is
+ * refused rather than pinned to different words. Returns why it refused.
+ */
+export function postComment(ctx: FeatureContext, req: CommentRequest, who: string, text: string):
+    'ok' | 'empty' | 'locked' | 'moved' {
+  const body = text.trim();
+  if (!body) return 'empty';
+  if (ctx.store.locked) return 'locked';
+  const blk = ctx.store.block(req.block);
+  if (!blk || req.to > blk.text.length || blk.text.slice(req.from, req.to) !== req.quote) return 'moved';
+  const th = newThread(blk, req.from, req.to, who.trim() || 'Anonymous', body);
+  ctx.store.commit(d => { writeThreads(d, [...readThreadsRaw(d), th]); });
+  selected = th.id;
+  ctx.refresh();
+  return 'ok';
+}
+
+/**
+ * Comment on the current selection — THE one entry point (toolbar, ⌘⇧M, a
+ * context menu). Opens the inline composer when one is registered.
+ */
+export function startComment(ctx: FeatureContext): void {
+  if (ctx.store.locked) {
+    ctx.toast(t('This is a view-only copy — it follows the live session but can’t change the document.'));
+    return;
+  }
   const c = ctx.editor.caret();
   if (!c || c.to === undefined || c.to === c.at) {
     ctx.toast(t('Select some text first, then comment on it'));
@@ -1023,16 +1086,13 @@ function addComment(ctx: FeatureContext): void {
   const from = Math.min(c.at, c.to), to = Math.max(c.at, c.to);
   const blk = ctx.store.block(c.id);
   if (!blk) return;
-  const who = authorName();
-  const text = typeof prompt === 'function'
-    ? (prompt(t('Comment on “{quote}”', { quote: blk.text.slice(from, to).slice(0, 60) })) ?? '').trim()
-    : '';
-  if (!text) return;
-  const th = newThread(blk, from, to, who, text);
-  ctx.store.commit(d => { writeThreads(d, [...readThreadsRaw(d), th]); });
-  selected = th.id;
-  ctx.refresh();
+  const req: CommentRequest = { block: blk.id, from, to, quote: blk.text.slice(from, to) };
+  // composer.ts is always registered in the app (registry.ts). Without it —
+  // only in a node rig, which never calls this — there is nothing to open:
+  // the old window.prompt() path is gone on purpose (no comment path prompts).
+  composer?.(ctx, req);
 }
+const addComment = startComment;
 
 registerTool({
   id: 'comment',
@@ -1109,7 +1169,7 @@ registerPanel({
           card.appendChild(gone);
         }
         card.addEventListener('click', e => {
-          if ((e.target as HTMLElement).closest('.acts, button, textarea')) return;
+          if ((e.target as HTMLElement).closest('.acts, button, textarea, input')) return;
           select(ctx, th.id === selected ? null : th.id);
         });
         if (th.id === selected) {

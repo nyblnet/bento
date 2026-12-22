@@ -4,6 +4,11 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "New comment": "Nouveau commentaire",
+  "Add a comment…": "Ajouter un commentaire…",
+  "Comment": "Commenter",
+  "Comment (⌘↩)": "Commenter (⌘↩)",
+  "The selected text has changed — select it again to comment.": "Le texte sélectionné a changé — sélectionnez-le à nouveau pour commenter.",
   "No comments match this filter.": "Aucun commentaire ne correspond à ce filtre.",
   "All": "Tous",
   "Unresolved": "Non résolus",
@@ -339,7 +344,6 @@ export const fr: Catalog = {
   "Code": "Code",
   "Colour": "Couleur",
   "Comment on the selected text (⌘⇧M)": "Commenter le texte sélectionné (⌘⇧M)",
-  "Comment on “{quote}”": "Commenter « {quote} »",
   "Comments": "Commentaires",
   "Comments hidden": "Commentaires masqués",
   "Comments shown": "Commentaires affichés",

@@ -4,6 +4,11 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "New comment": "新评论",
+  "Add a comment…": "添加评论…",
+  "Comment": "评论",
+  "Comment (⌘↩)": "评论 (⌘↩)",
+  "The selected text has changed — select it again to comment.": "所选文本已更改——请重新选择后再评论。",
   "No comments match this filter.": "没有符合此筛选条件的评论。",
   "All": "全部",
   "Unresolved": "未解决",
@@ -339,7 +344,6 @@ export const zhHans: Catalog = {
   "Code": "代码",
   "Colour": "颜色",
   "Comment on the selected text (⌘⇧M)": "为所选文本添加批注 (⌘⇧M)",
-  "Comment on “{quote}”": "为“{quote}”添加批注",
   "Comments": "批注",
   "Comments hidden": "批注已隐藏",
   "Comments shown": "批注已显示",
