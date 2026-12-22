@@ -138,7 +138,9 @@ html, body {
 .d-primary { background: var(--ink); color: var(--chrome); padding: 5px 12px; font-weight: 600; }
 .d-primary:hover { background: var(--ink-2); }
 .d-btn svg, .bkm-trigger svg { flex: 0 0 auto; }
-@media (max-width: 900px) { .d-bar .d-label, .d-bar .bkm-label, .d-bar .d-status { display: none; } }
+@media (max-width: 1100px) { .d-bar .d-label, .d-bar .bkm-label, .d-bar .d-status { display: none; } }
+/* the title gives way before the bar takes a second row, and grows into what is left */
+@media (min-width: 701px) and (max-width: 1100px) { .d-title { flex: 1 1 80px; } }
 @media (max-width: 700px) {
   .d-bar .d-sep { display: none; }
 }
@@ -310,6 +312,9 @@ html, body {
   padding: 4px 6px 16px 12px; font-size: 12px; color: var(--ink-2);
 }
 .d-format[hidden] { display: none; }
+/* (integration) the presets (stylebar.ts) are one line in the floating bar;
+   the panel is narrower than that line, so there they wrap */
+.d-format .d-presets { display: flex; flex-wrap: wrap; row-gap: 4px; margin-top: 6px; }
 .d-context { display: flex; align-items: center; gap: 6px; min-height: 26px; margin: 6px 0; }
 .d-context-glyph { flex: none; display: grid; place-items: center; width: 22px; height: 22px; color: var(--muted); background: var(--chrome-2); border-radius: 5px; }
 .d-context-name { flex: 0 1 auto; min-width: 3em; max-width: 60%; font-size: 12.5px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

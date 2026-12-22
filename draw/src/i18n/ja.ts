@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "{n} freehand strokes and pictures are plain boxes in the draw.io file.": "手描きの線と画像 {n} 件は、draw.io ファイルではただの四角形になります。",
   "Shapes without text stay as they were ({n}).": "テキストのない図形はそのままです（{n}）。",
   "Change shape": "図形を変更",
   "Change shape…": "図形を変更…",

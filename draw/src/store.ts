@@ -410,8 +410,15 @@ export class Store {
     this.emit('doc')
   }
 
-  undo(): boolean { return this.travel(this.undoStack, this.redoStack, 'before') }
-  redo(): boolean { return this.travel(this.redoStack, this.undoStack, 'after') }
+  /** Puts back a gesture under way (canvas.ts), and says whether there was one.
+   *  A gesture edits the model before it commits, so undo, redo and a page turn
+   *  must take it back first: left alone, the half-done move became part of the
+   *  drawing with no step to undo it. */
+  dropGesture: (() => boolean) | null = null
+
+  /** With a gesture under way, undo and redo only put that gesture back. */
+  undo(): boolean { return this.dropGesture?.() || this.travel(this.undoStack, this.redoStack, 'before') }
+  redo(): boolean { return this.dropGesture?.() || this.travel(this.redoStack, this.undoStack, 'after') }
 
   private travel(from: Step[], to: Step[], side: 'before' | 'after'): boolean {
     if (this.readOnly) return false
@@ -703,6 +710,7 @@ export class Store {
 
   openPage(id: string): void {
     if (id === this.pageId || !this.doc.pages.some((p) => p.id === id)) return
+    this.dropGesture?.()
     this.pageId = id
     this.selection.clear()
     this.emit('view')

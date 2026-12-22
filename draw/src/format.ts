@@ -244,13 +244,23 @@ export function createFormat(deps: FormatDeps): Format {
       const v = parseFloat(input.value.replace(',', '.'))
       return Number.isFinite(v) ? clampV(v) : null
     }
-    input.addEventListener('change', () => { const v = read(); if (v === null) show(value); else commit(v) })
+    // typed and not committed yet: then undo is the field's own
+    let typed = false
+    input.addEventListener('input', () => { typed = true })
+    input.addEventListener('change', () => { typed = false; const v = read(); if (v === null) show(value); else commit(v) })
     input.addEventListener('keydown', (e) => {
       // (integration) the key is the field's: once it blurs, the focus is on
       // <body>, where draw-commands' forward() would hand it to the canvas
       // (Enter would open the label, Escape drop the selection)
       if (e.key === 'Enter') { e.preventDefault(); input.blur(); return }
       if (e.key === 'Escape') { e.preventDefault(); show(value); input.blur(); return }
+      const k = e.key.toLowerCase()
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !typed && (k === 'z' || k === 'y')) {
+        e.preventDefault(); e.stopPropagation()
+        if (k === 'y' || e.shiftKey) store.redo()
+        else store.undo()
+        return
+      }
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         e.preventDefault()
         const by = (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1)
@@ -268,6 +278,7 @@ export function createFormat(deps: FormatDeps): Format {
       const x0 = e.clientX
       const v0 = value
       const key = `scrub ${label} ${++seq}`
+      const depth0 = store.undoDepth
       lab.setPointerCapture(e.pointerId)
       hold++
       document.body.classList.add('d-scrubbing')
@@ -276,7 +287,17 @@ export function createFormat(deps: FormatDeps): Format {
         show(v)
         commit(v, key)
       }
+      // Escape lets go of the scrub, and of what it changed, as it does a drag
+      const esc = (ev: KeyboardEvent): void => {
+        if (ev.key !== 'Escape') return
+        ev.preventDefault(); ev.stopImmediatePropagation()
+        while (store.undoDepth > depth0) store.undo()
+        show(v0)
+        up()
+      }
+      addEventListener('keydown', esc, true)
       const up = (): void => {
+        removeEventListener('keydown', esc, true)
         lab.removeEventListener('pointermove', move)
         lab.removeEventListener('pointerup', up)
         lab.removeEventListener('pointercancel', up)

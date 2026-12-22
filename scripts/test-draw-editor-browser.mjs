@@ -64,6 +64,12 @@
 //      alone; every new kind is drawn as itself, turns, and is in the saved
 //      file, its still, and an SVG that becomes a PNG.
 //
+//   AQ. THE WHOLE BUILD (integration). What an audit of every branch together
+//      found: presets inside the panel, one bar row at 1024 px, undo and a page
+//      turn putting back a drag, Shift holding an axis off the grid, Save and
+//      Present from a label, Escape and Ctrl+Z in the panel's fields, Find
+//      beside the library, and what a draw.io file cannot hold said aloud.
+//
 //   N. PHONE WIDTH (360, 390 and 430 px). A drawing opens at a size its words
 //      can be read at, and that view is not kept; "Fit the page" shows all of
 //      it, clear of the bottom bar. The bar is one row, what can be pressed is
@@ -8067,6 +8073,123 @@ try {
       `a read-only drawing offers no Change shape, and the commands refuse (${JSON.stringify(roRows)})`)
     ok(r.errors.length === 0 && r.requests.length === 0, 'no page error, no request')
     await r.ctx.close()
+  }
+
+  // ───────────────── AQ. what only the whole build showed (integration)
+  if (section('AQ. the whole build together')) {
+    const { ctx, p, requests, errors } = await fresh()
+    const depth = () => p.evaluate(() => window.bento.store.undoDepth)
+    const at = async (id) => { const s = await item(p, id); return [s.x, s.y] }
+    await p.evaluate(() => {
+      window.showSaveFilePicker = () => { window.__picks = (window.__picks ?? 0) + 1; return Promise.reject(new DOMException('no', 'AbortError')) }
+      const d = JSON.parse(window.bento.serialize())
+      d.pages = [
+        { id: 'p1', name: 'One', shapes: [
+          { id: 'a', kind: 'rect', x: 203, y: 201, w: 140, h: 80, text: 'A' }, { id: 'b', kind: 'rect', x: 203, y: 403, w: 200, h: 80, text: 'B' },
+          { id: 'i', kind: 'ink', x: 500, y: 500, w: 60, h: 40, ink: [0, 0, 128, 100, 100, 128] },
+        ] },
+        { id: 'p2', name: 'Two', shapes: [] },
+      ]
+      window.bento.loadDoc(JSON.stringify(d))
+      window.bento.canvas.setCamera({ x: 0, y: 0, z: 1 })
+    })
+    await frames(p)
+
+    // every preset can be reached: inside the panel, at a wide window and a narrow one
+    const reach = []
+    for (const width of [1440, 1024]) {
+      await p.setViewportSize({ width, height: 800 })
+      await p.evaluate(() => window.bento.select(['a']))
+      await frames(p); await p.waitForTimeout(250)
+      reach.push(await p.evaluate(() => {
+        const box = document.querySelector('.d-format').getBoundingClientRect()
+        const btns = [...document.querySelectorAll('.d-format .d-presets button')].filter((b) => b.offsetWidth).map((b) => b.getBoundingClientRect())
+        return { n: btns.length, out: btns.filter((r) => r.left < box.left - 0.5 || r.right > box.right + 0.5).length, oneRow: (() => { const rs = [...document.querySelectorAll('.d-bar > *')].filter((n) => n.offsetWidth && n.offsetHeight).map((n) => n.getBoundingClientRect()); return Math.max(...rs.map((r) => r.top)) < Math.min(...rs.map((r) => r.bottom)) })() }
+      }))
+    }
+    ok(reach.every((r) => r.n >= 9 && r.out === 0), `every size, fill style and Sketch is inside the Format panel at 1440 and 1024 px (${JSON.stringify(reach)})`)
+    ok(reach[1].oneRow, 'the bar is one row at 1024 px')
+    await p.setViewportSize({ width: 1440, height: 900 })
+    await p.waitForTimeout(250)
+
+    // undo, and a page turn, in the middle of a drag: the drag goes back, whole
+    const drag = async (id, mid) => {
+      await p.evaluate(() => window.bento.select([]))
+      await frames(p)
+      const m = await midOf(p, id)
+      await p.mouse.move(m.x, m.y); await p.mouse.down()
+      await p.mouse.move(m.x + 40, m.y + 30); await p.mouse.move(m.x + 90, m.y + 50)
+      await frames(p)
+      const during = await at(id)
+      await mid()
+      await p.mouse.move(m.x + 160, m.y + 60)
+      await p.mouse.up(); await frames(p)
+      return during
+    }
+    // something to undo, so Ctrl+Z is on
+    await p.evaluate(() => window.bento.store.change(() => { window.bento.store.page.shapes.find((x) => x.id === 'b').fill = '#FFE08A' })); await frames(p)
+    const d0 = await depth()
+    const moved = await drag('a', () => p.keyboard.press('Control+z'))
+    ok(moved[0] > 250 && JSON.stringify(await at('a')) === '[203,201]' && await depth() === d0 && (await item(p, 'b')).fill === '#FFE08A', `Ctrl+Z in the middle of a drag puts the drag back and nothing else (${JSON.stringify([moved, await at('a'), d0, await depth()])})`)
+    await drag('a', () => p.evaluate(() => window.bento.store.openPage('p2')))
+    const page = await p.evaluate(() => window.bento.store.pageId)
+    await p.evaluate(() => window.bento.store.openPage('p1')); await frames(p)
+    ok(page === 'p2' && JSON.stringify(await at('a')) === '[203,201]' && await depth() === d0, `a page turned in the middle of a drag puts it back too (${JSON.stringify([page, await at('a')])})`)
+
+    // Shift holds an axis exactly, for a shape that is off the grid
+    await p.keyboard.down('Shift')
+    const free = await drag('b', async () => {})
+    await p.keyboard.up('Shift')
+    ok(free[1] === 403 && (await at('b'))[1] === 403 && (await at('b'))[0] > 260, `a Shift-drag to the right leaves y exactly where it was, off the grid (${JSON.stringify(await at('b'))})`)
+    await p.evaluate(() => window.bento.store.undo()); await frames(p)
+
+    // while a label is written, Save and Present are the app's, and take the label
+    const inLabel = async (key, text) => {
+      await p.evaluate(() => { window.bento.select(['a']); window.bento.canvas.root.focus(); window.__kept = null; addEventListener('keydown', (e) => { if (e.key === 'F5' || (e.ctrlKey && e.key === 's')) setTimeout(() => { window.__kept = e.defaultPrevented }) }, true) })
+      await p.keyboard.press('Enter'); await frames(p)
+      await p.keyboard.type(text)
+      await p.keyboard.press(key); await p.waitForTimeout(150)
+      return [await p.evaluate(() => window.__kept), (await item(p, 'a')).text]
+    }
+    const saved = await inLabel('Control+s', 'Saved')
+    const picks = await p.evaluate(() => window.__picks ?? 0)
+    const shown = await inLabel('F5', 'Shown')
+    const on = await p.evaluate(() => !!window.bento.presenting())
+    await p.keyboard.press('Escape'); await frames(p)
+    ok(saved[0] === true && saved[1] === 'Saved' && picks === 1, `Ctrl+S in a label saves once, with the label as typed (${JSON.stringify([saved, picks])})`)
+    ok(shown[0] === true && shown[1] === 'Shown' && on, `F5 in a label presents instead of reloading (${JSON.stringify([shown, on])})`)
+
+    // the panel's fields: Escape ends a scrub, Ctrl+Z undoes what the arrows did
+    await p.evaluate(() => { window.bento.select(['a']); window.bento.canvas.root.focus() }); await frames(p)
+    const field = p.locator('.d-format').getByRole('textbox', { name: 'Width', exact: true })
+    const grip = await field.evaluate((n) => { const r = n.closest('.d-mini').querySelector('.d-scrub').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })
+    const w0 = await depth()
+    await p.mouse.move(grip.x, grip.y); await p.mouse.down(); await p.mouse.move(grip.x + 40, grip.y); await frames(p)
+    const wide = (await item(p, 'a')).w
+    await p.keyboard.press('Escape'); await p.mouse.move(grip.x + 60, grip.y); await p.mouse.up(); await frames(p)
+    ok(wide === 180 && (await item(p, 'a')).w === 140 && await depth() === w0 && await p.evaluate(() => window.bento.store.selection.has('a')), `Escape while scrubbing Width puts it back and keeps the selection (${JSON.stringify([wide, (await item(p, 'a')).w])})`)
+    await field.focus(); await p.keyboard.press('ArrowUp'); await frames(p)
+    const up = (await item(p, 'a')).w
+    await p.keyboard.press('Control+z'); await frames(p)
+    ok(up === 141 && (await item(p, 'a')).w === 140, `Ctrl+Z in a field undoes what an arrow key did there (${JSON.stringify([up, (await item(p, 'a')).w])})`)
+
+    // Find beside an open library
+    await p.evaluate(() => { window.bento.canvas.root.focus(); window.bento.commands.run('library') }); await frames(p)
+    await p.evaluate(() => { window.bento.canvas.root.focus(); window.bento.commands.run('find') }); await frames(p)
+    const beside = await p.evaluate(() => ['.d-findbar', '.d-lib'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [r.left, r.right] }))
+    ok(beside[0][1] > beside[0][0] && beside[0][1] <= beside[1][0], `Find is beside the open library, not under it (${JSON.stringify(beside)})`)
+    await p.keyboard.press('Escape')
+    await p.evaluate(() => window.bento.commands.run('library'))
+
+    // a draw.io file cannot hold ink: the person is told
+    await p.click('.d-bar [aria-label="More"]')
+    const down = p.waitForEvent('download', { timeout: 5000 }).catch(() => null)
+    await p.locator('.bkm-open').getByText(/draw\.io/).last().click()
+    const got = await down; await frames(p)
+    const said = await p.evaluate(() => document.body.innerText.includes('1 freehand strokes and pictures are plain boxes in the draw.io file.'))
+    ok(!!got && said, `exporting ink to draw.io says it is a plain box there (${JSON.stringify([!!got, said])})`)
+    ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
+    await ctx.close()
   }
 } finally {
   await browser.close()

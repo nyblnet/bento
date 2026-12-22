@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "{n} freehand strokes and pictures are plain boxes in the draw.io file.": "{n} tratti a mano libera e immagini sono semplici riquadri nel file draw.io.",
   "Shapes without text stay as they were ({n}).": "Le forme senza testo restano come erano ({n}).",
   "Change shape": "Cambia forma",
   "Change shape…": "Cambia forma…",

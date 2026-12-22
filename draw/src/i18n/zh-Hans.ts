@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "{n} freehand strokes and pictures are plain boxes in the draw.io file.": "{n} 个手绘笔画和图片在 draw.io 文件中是普通方框。",
   "Shapes without text stay as they were ({n}).": "没有文字的形状保持不变（{n}）。",
   "Change shape": "更改形状",
   "Change shape…": "更改形状…",

@@ -229,6 +229,7 @@ export class Canvas {
   private linkHeld = ''
 
   constructor(private store: Store, host: HTMLElement, private hooks: CanvasHooks) {
+    store.dropGesture = () => { if (!this.busy && !this.ink.busy) return false; this.cancelDrag(); return true }
     const root = (this.root = document.createElement('div'))
     root.className = 'd-canvas'
     root.tabIndex = 0
@@ -1353,7 +1354,11 @@ export class Canvas {
       let lockX = false, lockY = false
       if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) { dy = 0; lockY = true } else { dx = 0; lockX = true } }
       const rawX = dx, rawY = dy
-      if (snap && d.lead) { dx = snapV(d.lead.x + dx, true) - d.lead.x; dy = snapV(d.lead.y + dy, true) - d.lead.y }
+      if (snap && d.lead) {
+        // an axis Shift holds stays where it was, on the grid or off it
+        if (!lockX) dx = snapV(d.lead.x + dx, true) - d.lead.x
+        if (!lockY) dy = snapV(d.lead.y + dy, true) - d.lead.y
+      }
       this.snapped = null
       if (this.guides && !e.altKey) {
         // a guide outranks the grid on its own axis: it is what the eye lines up
@@ -1606,6 +1611,9 @@ export class Canvas {
     this.placeEditor()
     ta.addEventListener('input', () => this.placeEditor())
     ta.addEventListener('keydown', (e) => {
+      // Save and Present are the app's here too, and take the label as typed.
+      // Stopped with the rest, they were the browser's Save Page and Reload.
+      if (e.key === 'F5' || ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 's')) { this.closeEditor(true); this.root.focus(); return }
       e.stopPropagation()
       if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) { e.preventDefault(); this.closeEditor(true); this.root.focus() }
     })

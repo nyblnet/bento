@@ -981,6 +981,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   function exportDrawio(): void {
     // the file name as the picture exports make it (exportimage.ts)
     download(writeDrawio(store.doc), `${fileBase(store.doc)}.drawio`, 'application/vnd.jgraph.mxfile')
+    // (integration) draw.io's file has no place for these: say so, never silently
+    const n = store.doc.pages.reduce((k, pg) => k + pg.shapes.filter((s) => s.kind === 'ink' || s.kind === 'image').length, 0)
+    if (n) toast(t('{n} freehand strokes and pictures are plain boxes in the draw.io file.', { n: String(n) }))
   }
 
   async function copy(text: string, said: string): Promise<void> {

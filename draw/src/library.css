@@ -102,3 +102,6 @@
 
 @media print { .d-lib { display: none !important; } }
 @media (forced-colors: active) { .d-lib-tab.on, .d-lib-tile.new .d-lib-pic { outline: 2px solid Highlight; } }
+
+/* (integration) Find sits beside the open library, not under it */
+@media (min-width: 701px) { .d-stage:has(.d-lib:not([hidden])) .d-findbar { inset-inline-end: 320px; } }
