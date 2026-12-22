@@ -793,3 +793,29 @@ jobs:
         # vertical scroll that drifts sideways and a tap do not triage, a mouse
         # drag does nothing. 44px targets, no overflow, a full-screen composer.
         run: node scripts/test-mail-touch-browser.mjs
+
+  mail-layout-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Reading pane right, bottom or off, the splitter, density and preview lines, measured
+        # Bottom puts the reader under the list; the splitter moves by drag and
+        # by arrow keys; Off opens a conversation in the list's place and Esc
+        # returns to the same row. 5,000 conversations: rows contiguous at row
+        # 2,000 in each density. A phone-width window ignores the choice, and
+        # nothing is written into the document.
+        run: node scripts/test-mail-layout-browser.mjs

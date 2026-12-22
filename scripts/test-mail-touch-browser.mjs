@@ -263,6 +263,17 @@ try {
           return { list: w('.mv-list'), read: w('.mv-read') }
         })
         ok(panes.list >= 280 && panes.read >= 440, `the list and a reader wide enough to read side by side (${JSON.stringify(panes)})`)
+        if (scheme === 'light') {
+          const at = () => p.evaluate(() => { const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return { x: Math.round(b.left), y: Math.round(b.top), w: Math.round(b.width), h: Math.round(b.height) } }; return { list: r('.mv-list'), read: r('.mv-read'), W: innerWidth } })
+          const side = /landscape/.test(name) ? 150 : 0
+          await p.evaluate(() => { document.querySelector('.mv').dataset.reading = 'bottom' })
+          const under = await at()
+          ok(under.read.y >= under.list.y + under.list.h - 1 && under.read.w >= under.W - 240 && under.list.w === under.read.w && under.read.x >= side && under.read.h > 150, `Reading pane Bottom works here too: the reader under the list, full width (${JSON.stringify(under)})`)
+          await p.evaluate(() => { document.querySelector('.mv').dataset.reading = 'off' })
+          const off = await at()
+          ok(off.list.w === 0 && off.read.w >= off.W - 240, `and Off gives the conversation the width (${JSON.stringify(off)})`)
+          await p.evaluate(() => { document.querySelector('.mv').dataset.reading = 'right' })
+        }
         if (/landscape/.test(name)) {
           const side = await p.evaluate(() => document.querySelector('.mv-side').getBoundingClientRect().width)
           ok(side >= 150 && (await smallTargets(p, '.mv-side-item')).length === 0, `held sideways the folders stay beside the list, each a 44px target (${Math.round(side)}px wide)`)

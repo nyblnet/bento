@@ -100,6 +100,8 @@
   /* rows out of view are not laid out or painted: a window of 200 costs what the visible dozen cost */
   content-visibility: auto; contain-intrinsic-size: auto 68px;
 }
+/* the layout changed: every row laid out once, for its new height (mailview.ts remeasure) */
+.mv-measure > .mv-row { content-visibility: visible; }
 .mv-row:hover { background: var(--hover); }
 .mv-row.mv-open { background: var(--sel); }
 .mv-row.mv-cursor::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: 0; width: 3px; background: var(--blue); }

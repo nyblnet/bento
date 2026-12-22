@@ -21,6 +21,7 @@ import { workHoursSection } from './workhours-ui.ts';
 import { reminderPrefRow } from './meetings-ui.ts';
 import { keyTipsPref } from './tips.ts';
 import { swipePrefRows } from './touch.ts';
+import { layoutPrefRows } from './layout.ts';
 
 const GROUPS: Array<[CommandGroup, () => string]> = [
   ['go', () => t('Move around')],
@@ -156,8 +157,9 @@ export function openPreferences(ctx: AppContext): void {
     ctx.prefsChanged();
   });
   zone.append(pick);
-  rows.push(zone, ...swipePrefRows(ctx));
-  rows.push(keyTipsPref());
+  rows.push(zone);
+  // reading pane, density, preview lines: shown live behind the dialog
+  rows.push(...layoutPrefRows(), ...swipePrefRows(ctx), keyTipsPref());
   rows.push(workHoursSection(ctx));   // saved in the file, unlike the rows above
 
   // Accounts: where mail comes from. The sheet itself is accounts.ts.

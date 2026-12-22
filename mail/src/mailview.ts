@@ -67,6 +67,7 @@ import { mountAnswer, answerButton } from './answer.ts';
 import { mailGoCommands } from './goto.ts';
 import { wireMailMenus } from './mailctx.ts';
 import { bindSwipe } from './touch.ts';
+import { mountLayout, rowHeight } from './layout.ts';
 
 export { registerMessageCard } from './mail-reader.ts';
 export type { MessageCard } from './mail-reader.ts';
@@ -220,7 +221,29 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   view.append(side, listPane, readPane);
   root.append(view);
 
-  const setPane = (p: Pane) => { view.dataset.pane = p; };
+  const drawn = (n: Element): boolean => n.getClientRects().length > 0;
+  // A conversation the viewer can no longer see (reading pane off, or a phone,
+  // when the list or the folders take its place) is closed: the keys must act
+  // on the row under the cursor, not on a hidden conversation. While the whole
+  // mail view is hidden (the calendar is shown) nothing can be told: shown() asks again.
+  function closeUnseen() {
+    if (!openMsg || view.dataset.pane === 'reader' || !drawn(view) || drawn(readPane)) return;
+    openMsg = '';
+    renderReader();
+    paintMarks();
+  }
+  // Where the list was when a conversation took its place: a hidden list can
+  // forget its scroll position. A list that stayed on screen is left alone.
+  let listTop = 0;
+  const setPane = (p: Pane) => {
+    const was = drawn(listPane);
+    if (was) listTop = rowsBox.scrollTop;
+    view.dataset.pane = p;
+    closeUnseen();
+    if (was || !drawn(listPane)) return;
+    if (!rowsBox.scrollTop && listTop) rowsBox.scrollTop = listTop;
+    revealCursor();
+  };
 
   // ── list pane
   const searchBox = el('div', 'mv-search');
@@ -562,6 +585,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
         const chip = el('span', 'mv-chip', l.name);
         chip.style.setProperty('--c', hex(l.color) || 'var(--muted)');
         snip.append(chip);
+        snip.classList.add('mv-row-snip-labels');
       }
     }
     snip.append(el('span', 'mv-row-sniptext', last.sum.snippet));
@@ -760,9 +784,15 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     if (!th) return;
     onRow(th, null, () => { ctx.commands.run(id); });
   }, () => overlayOpen() || importing);
-  rowsBox.addEventListener('scroll', () => {
-    if (limit < rows.length && rowsBox.scrollTop + rowsBox.clientHeight > rowsBox.scrollHeight - 600) grow();
-  }, { passive: true });
+  // Grow the window while fewer than AHEAD rows are left below the fold. Rows
+  // are as tall as the viewer's density and preview lines make them: measured.
+  const AHEAD = 10;
+  function fill() {
+    if (!drawn(rowsBox)) return;   // a hidden list has no height: it would draw every row
+    let n = 0;
+    while (limit < rows.length && n++ < 50 && rowsBox.scrollTop + rowsBox.clientHeight > rowsBox.scrollHeight - rowHeight(rowsBox) * AHEAD) grow();
+  }
+  rowsBox.addEventListener('scroll', fill, { passive: true });
 
   // Search as you type, with no pause: in the next frame, so letters typed
   // faster than a frame are one search. The timer is for a tab that runs no
@@ -1324,6 +1354,12 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     // from a split's tab too: j / k go into the list the tab opened, and Enter opens the row
     const from = document.activeElement;
     if (rowsBox.contains(from) || splits.strip.contains(from) || focusLost(from)) focusRow();
+    revealCursor();
+  }
+
+  function revealCursor() {
+    const th = cursorThread();
+    if (!th) return;
     const esc = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(th.id) : th.id.replace(/["\\]/g, '\\$&');
     rowsBox.querySelector(`.mv-row[data-key="${esc}"]`)?.scrollIntoView({ block: 'nearest' });
     prefetch(0);
@@ -1393,6 +1429,19 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     if (sel.kind === 'list' && !splitList() && !query) renderList(true);
   });
   setSideListOpener((id) => { if (sideLists().some((l) => l.id === id && l.shown())) { ctx.show('mail'); select({ kind: 'list', id }); } });
+  // Rows off screen are not laid out (content-visibility); each keeps the height
+  // it last had. A new density or preview makes every one of those wrong, and
+  // the list would jump as they scroll in: lay them all out once, for two
+  // frames, which is when the browser notes their size again.
+  let measuring = 0;
+  function remeasure() {
+    rowsBox.classList.add('mv-measure');
+    const mine = ++measuring;
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (mine === measuring) rowsBox.classList.remove('mv-measure'); }));
+  }
+  // the viewer's layout: rows change height with it, so refill and keep the
+  // cursor in view; and it may hide the open conversation
+  mountLayout(view, listPane, { changed: () => { remeasure(); closeUnseen(); fill(); revealCursor(); } });
 
   // Keys are commands (commands.ts): the keyboard, the shortcut sheet and the
   // tooltips all read this list.
@@ -1404,7 +1453,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     // the focused row first: focus put on the list with nothing selected sits
     // on row 1 unselected, and Enter there selects and opens that row
     mail('mail.open', 'go', () => t('Open conversation'), ['Enter', 'o'], () => { const th = (aimed ? null : focusedRowThread()) ?? cursorThread(); if (th) openThread(th); }),
-    mail('mail.search', 'go', () => t('Search'), ['/'], () => { search.focus(); search.select(); setPane('list'); }),
+    mail('mail.search', 'go', () => t('Search'), ['/'], () => { setPane('list'); search.focus(); search.select(); }),
     // quotes.ts: the quoted history and signature folded behind "•••"
     mail('mail.trimmed', 'go', () => t('Show or hide trimmed content'), ['.'], () => { if (openedThread()) reader.toggleTrimmed(); }),
     mail('mail.archive', 'triage', () => t('Archive'), ['e'], () => archive()),
@@ -1505,6 +1554,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     shown() {
       // dates are relative to now, and the viewer's zone may have changed
       tz = ctx.viewerTz();
+      closeUnseen();
       renderList(true);
     },
     busy: () => answering.isOpen(),

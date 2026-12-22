@@ -19486,3 +19486,17 @@ Settled with Send later (`mail/src/sendlater.ts`, `scheduled.ts`, `sync.ts`,
 - **Coarse pointers get 44px targets** (`@media (pointer: coarse)`, not a width): a phone's bar keeps Undo and
   drops the shortcut sheet and Help buttons (About is in the File menu); a tablet upright (coarse, portrait, 800 to 1100px; held sideways it keeps the three panes)
   shows the list and the reader, with the folders behind the list's back button. Desktop layouts are unchanged.
+
+## 2026-12-21 — bento/mail: the layout is viewer state, global, and the list measures its rows
+
+- **Where it lives.** The reading pane (right, bottom, off), density (comfortable, compact), preview lines (0, 1,
+  2) and the splitter's size are viewer preferences in localStorage under global keys (`bento-mail-reading-pane`,
+  `bento-mail-density`, `bento-mail-preview-lines`, `bento-mail-list-width`, `bento-mail-list-height`), never in
+  the document and never an undo step. Global, not per docId: a layout is how a person reads mail. `mail/src/layout.ts`
+  owns them; Preferences shows them live.
+- **The list assumes no row height.** Rows change height with density and preview lines, so anything that
+  needs one (the list's window growth today; a future virtual list) measures a drawn row (`rowHeight()`), never a
+  constant. Rows of one setting can still differ: with none or one preview line, a row with label chips is taller
+  and one with no text shorter. Two preview lines reserve both lines, so those rows are one height.
+- **A phone-width window (< 800px) ignores the reading-pane choice**: one pane at a time, as before. Off reuses
+  the same `data-pane` list/reader switch at any width.
