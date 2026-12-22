@@ -36,7 +36,6 @@
 
 import { Store } from '../spaces/src/store.ts'
 import { buildIndex, parseDoc, FORMAT, type SpacesDoc, type SpaceIndex, type Page, type Block } from '../spaces/src/model.ts'
-import { buildLiveIndex, indexHolds } from '../spaces/src/liveindex.ts'
 
 let checks = 0
 let failures = 0
@@ -45,6 +44,14 @@ function ok(cond: boolean, msg: string) {
   if (!cond) { failures++; console.log(`  FAIL  ${msg}`) }
   else console.log(`  ok    ${msg}`)
 }
+
+// Loaded, not linked: against a tree from before liveindex.ts the rows about it
+// are red and the store's own rows (part 2) still run and say what is missing.
+type Live = typeof import('../spaces/src/liveindex.ts')
+const live: Live | null = await import('../spaces/src/liveindex.ts').catch(() => null)
+ok(!!live, 'the keystroke check (liveindex.ts) is there to be tested')
+const buildLiveIndex: Live['buildLiveIndex'] = live?.buildLiveIndex ?? ((doc) => buildIndex(doc))
+const indexHolds: Live['indexHolds'] = live?.indexHolds ?? (() => false)
 
 // seeded, so a failure is a seed you can rerun
 function rng(seed: number) {

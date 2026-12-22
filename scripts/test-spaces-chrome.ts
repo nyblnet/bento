@@ -72,7 +72,14 @@ ok(/overlayOff\.push\([\s\S]*removeEventListener\('pointerdown', away, true\)/.t
 const handMenus = files.filter((f) => f !== 'menus.ts').filter((f) => /setAttribute\('role', 'menu'\)/.test(read(f)))
 ok(handMenus.length === 0, `no file hand-builds a role=menu popup any more (found in: ${handMenus.join(', ') || 'none'})`)
 const onKey = editor.slice(editor.indexOf('  private onKey(e: KeyboardEvent): void {'))
-const guardAt = onKey.indexOf(`if (document.querySelector('[aria-modal="true"]')) return`)
+// The question is asked by modal.ts: of the app root itself, then of every other
+// body-level layer, which is where createDialog puts a modal (dialog.ts).
+const guardAt = onKey.indexOf(`if (modalOpen(this.root)) return`)
+const modalSrc = read('modal.ts')
+ok(/const MODAL = '\[aria-modal="true"\]'/.test(modalSrc) && /app\.matches\(MODAL\)/.test(modalSrc)
+  && /for \(const layer of document\.body\.children\)/.test(modalSrc) && /layer\.matches\(MODAL\) \|\| layer\.querySelector\(MODAL\)/.test(modalSrc)
+  && /document\.body\.append(Child)?\(/.test(readFileSync(join(SRC, '../../kernel/src/ui/dialog.ts'), 'utf8')),
+  'the modal test looks for aria-modal in every body-level layer, where the kernel dialog mounts')
 const firstShortcut = onKey.indexOf("e.key.toLowerCase() === 'k'")
 ok(guardAt > 0 && guardAt < firstShortcut,
   'the editor\'s keymap stands down under a modal BEFORE any global shortcut is read')
