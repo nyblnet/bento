@@ -180,13 +180,26 @@ export function installContextMenus(host: CtxHost): CtxApi {
     return null
   }
 
+  // The rectangles alone are not enough. A click on the far half of a word's
+  // last letter belongs to the boundary AFTER that letter, so a double-click
+  // there selects the space beside it and the pointer is a few pixels outside
+  // what it just selected. Near a selected rectangle, ask the browser's own hit
+  // test which boundary the pointer is on, and count it when the selection
+  // holds that boundary. "Near" is under a letter's width: without it, the empty
+  // end of a line whose last word is selected would count too.
   const selectionUnder = (x: number, y: number): boolean => {
     const sel = getSelection()
     if (!sel || sel.isCollapsed || !sel.rangeCount) return false
-    for (const r of sel.getRangeAt(0).getClientRects()) {
-      if (x >= r.left - 2 && x <= r.right + 2 && y >= r.top - 2 && y <= r.bottom + 2) return true
+    const range = sel.getRangeAt(0)
+    let near = false
+    for (const r of range.getClientRects()) {
+      if (y < r.top - 2 || y > r.bottom + 2) continue
+      if (x >= r.left - 2 && x <= r.right + 2) return true
+      if (x >= r.left - r.height * 0.6 && x <= r.right + r.height * 0.6) near = true
     }
-    return false
+    if (!near) return false
+    const at = caretAt(x, y)
+    return !!at && range.isPointInRange(at.node, at.offset)
   }
 
   // Measured at the PRESS: macOS selects the word under a right-click before
@@ -781,6 +794,16 @@ function caretIn(scope: HTMLElement): { id: string; off: number } | null {
   r.selectNodeContents(ae)
   r.setEnd(sel.anchorNode!, sel.anchorOffset)
   return { id, off: r.toString().length }
+}
+
+/** The text boundary the browser puts a click at (Safari before 18.4 has only the older call). */
+function caretAt(x: number, y: number): { node: Node; offset: number } | null {
+  if (document.caretPositionFromPoint) {
+    const c = document.caretPositionFromPoint(x, y)
+    return c && { node: c.offsetNode, offset: c.offset }
+  }
+  const r = document.caretRangeFromPoint?.(x, y)
+  return r ? { node: r.startContainer, offset: r.startOffset } : null
 }
 
 /** Put the caret back at a character offset in the repainted host of that id. */

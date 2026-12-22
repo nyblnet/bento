@@ -192,6 +192,32 @@ try {
   await p.mouse.click(tgt.x + 40, tgt.y, { button: 'right' })
   await p.waitForTimeout(W)
   ok(!(await menu()) && await lastCtx() === false, 'right-click on selected text: the browser\'s menu (not prevented, ours not open)')
+  // Placed from the measured glyphs, not a fixed offset: whether "40px in" lands
+  // here depends on the machine's fonts, which is how CI found this and a laptop
+  // did not. The far half of a word's last letter selects the SPACE beside it.
+  const edge = await p.evaluate((id) => {
+    const w = document.createTreeWalker(document.querySelector(`.sp-main [data-edit="${CSS.escape(id)}"]`), NodeFilter.SHOW_TEXT)
+    const r = document.createRange()
+    let best = null; let top = null
+    for (let n = w.nextNode(); n; n = w.nextNode()) for (let i = 1; i < n.data.length; i++) {
+      if (n.data[i] !== ' ' || !/[a-z]/i.test(n.data[i - 1])) continue
+      r.setStart(n, i - 1); r.setEnd(n, i)
+      const b = r.getBoundingClientRect()
+      top ??= b.top
+      if (Math.abs(b.top - top) < 2 && (!best || b.width > best.w)) best = { x: b.left + b.width * 0.6, y: b.top + b.height / 2, w: b.width, right: b.right }
+    }
+    return best
+  }, tgt.id)
+  await p.mouse.click(tgt.x, tgt.y)
+  await p.waitForTimeout(600) // past the double-click time, so the next is a double and not a triple
+  await p.mouse.dblclick(edge.x, edge.y)
+  await p.waitForTimeout(W)
+  const beside = await p.evaluate((x) => { const s = getSelection(); return { c: s.isCollapsed, gap: s.rangeCount ? s.getRangeAt(0).getBoundingClientRect().left - x : 0 } }, edge.x)
+  ok(!beside.c && beside.gap > 2, `a double-click on the far half of a last letter selects the space beside it (${beside.gap.toFixed(1)}px from the pointer)`)
+  await p.mouse.click(edge.x, edge.y, { button: 'right' })
+  await p.waitForTimeout(W)
+  ok(!(await menu()) && await lastCtx() === false, '…and a right-click there is still on selected text: the browser\'s menu')
+  if (await menu()) await esc()
   await p.mouse.click(tgt.x, tgt.y)
   await p.keyboard.down('Shift')
   await p.mouse.click(tgt.x, tgt.y, { button: 'right' })
