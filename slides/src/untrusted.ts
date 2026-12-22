@@ -177,6 +177,10 @@ const num = (min: number, max: number): Check => tag((v) => {
 const bool: Check = tag((v) => (typeof v === 'boolean' ? v : DROP), { type: 'boolean' })
 const oneOf = (...allowed: string[]): Check => tag((v) =>
   typeof v === 'string' && allowed.includes(v) ? v : DROP, { type: 'string', enum: allowed })
+/** A slide's workflow status: one lowercase word. Not an enum, so a value a
+ *  newer build writes survives this build's gates; the charset still keeps
+ *  markup and CSS out. */
+export const STATUS_WORD = /^[a-z][a-z0-9-]{0,31}$/
 /** Free text that reaches the DOM as text, never as markup. */
 const str = (max: number): Check => tag((v) => (typeof v === 'string' && v.length <= max ? v : DROP), { type: 'string', maxLength: max })
 /** A value that ends up inside a CSS declaration or an HTML attribute. */
@@ -699,6 +703,10 @@ export const SLIDE_CHECKS: Record<string, Check> = {
       id: cssValue(), author: str(LIMITS.prose), text: str(LIMITS.prose), at: str(LIMITS.scalar),
     })),
   })),
+  // workflow: a lowercase WORD, not an enum — a newer build's status must survive
+  // this build's paste/restore gate (additivity); the UI knows three (slidestatus.ts)
+  status: tag((v) => (typeof v === 'string' && STATUS_WORD.test(v) ? v : DROP), { type: 'string', pattern: STATUS_WORD.source }),
+  owner: str(LIMITS.scalar),
   // elements are dropped INDIVIDUALLY: one hostile element must not cost the
   // author the rest of a legitimately copied slide
   elements: tag((v) => (Array.isArray(v) && v.length <= LIMITS.elements

@@ -1692,6 +1692,112 @@ body.ed-row-resizing, body.ed-row-resizing * { cursor: ns-resize; user-select: n
   box-shadow: 0 0 0 2px #fff;
 }
 
+/* slide status + assignee chip (editor/slidestatus.ts) — bottom-left, leaving
+   the bottom-right corner to the comment badge. UI tokens only, never the
+   deck's theme: it is chrome laid over a picture of the slide. */
+.ed-thumb-status {
+  position: absolute;
+  bottom: 5px;
+  inset-inline-start: 5px;
+  z-index: 2;
+  max-width: calc(100% - 26px);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px 1px 6px;
+  border-radius: 8px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  background: var(--chip);
+  color: var(--ink-2);
+  box-shadow: 0 0 0 1px var(--line);
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+.ed-thumb-state .ed-thumb-status { font-size: 9px; line-height: 14px; padding: 0 5px; }
+.ed-status-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.ed-status-label { flex: none; }
+/* a word a newer build (or a crafted file) wrote may be long: it gives way to the name */
+.ed-thumb-status[data-status="other"] .ed-status-label { flex: 0 1 auto; min-width: 0; max-width: 8em; overflow: hidden; text-overflow: ellipsis; }
+.ed-status-sep { flex: none; color: var(--muted); }
+.ed-status-owner {
+  flex: 0 1 auto;
+  min-width: 2.5em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.ed-thumb-status[data-status="review"] .ed-status-dot { background: var(--accent); }
+.ed-thumb-status[data-status="done"] .ed-status-dot { background: var(--blue); }
+.ed-thumb-status[data-status="done"] .ed-status-label::after { content: ' ✓'; }
+.ed-thumb-status[data-status="other"] .ed-status-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
+/* the menu rows' dots, same colours */
+.ed-status-ico { fill: var(--muted); }
+.ed-status-ico[data-status="none"] { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.ed-status-ico[data-status="review"] { fill: var(--accent); }
+.ed-status-ico[data-status="done"] { fill: var(--blue); }
+/* the status rows of the slide menu: dot, label, a tick on the current value */
+.ed-ctxmenu-item[data-cmd^="slide-status-"] { justify-content: flex-start; gap: 9px; }
+.ed-ctxmenu-item[data-cmd^="slide-status-"] .ed-ctxmenu-icon { display: inline-flex; flex: none; }
+.ed-ctxmenu-item[data-cmd^="slide-status-"][aria-checked="true"]::after { content: '✓'; margin-inline-start: auto; color: var(--muted); }
+/* the assign dialog */
+dialog.ed-assign {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 18px 50px rgb(15 23 36 / 0.3);
+  padding: 20px;
+  width: min(360px, calc(100vw - 32px));
+  font-size: 13px;
+  font-family: inherit;
+  background: var(--surface);
+  color: var(--ink);
+}
+dialog.ed-assign::backdrop { background: rgb(15 23 36 / 0.38); }
+dialog.ed-assign h2 { font-size: 15px; margin: 0 0 10px; }
+dialog.ed-assign label { display: block; font-weight: 600; color: var(--ink-2); }
+dialog.ed-assign input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 6px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--field-line);
+  background: var(--field);
+  color: var(--ink);
+  font: inherit;
+}
+.ed-assign-names { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.ed-assign-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--chrome);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ed-assign-name:hover { border-color: var(--field-line-hot); }
+.ed-assign-name[aria-pressed="true"] { border-color: var(--accent); }
+dialog.ed-assign .ed-dialog-actions button { color: var(--ink); border-color: var(--line); }
+dialog.ed-assign .ed-dialog-actions button.ed-primary { color: #0D1B2E; }
+dialog.ed-assign .ed-assign-clear { margin-inline-end: auto; }
+
 /* layout picker — popover over the New-slide button */
 .ed-layoutpick {
   position: fixed;

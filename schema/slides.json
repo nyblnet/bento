@@ -3565,6 +3565,10 @@
           "type": "string",
           "maxLength": 65536
         },
+        "owner": {
+          "type": "string",
+          "maxLength": 200
+        },
         "section": {
           "type": "string",
           "maxLength": 4000
@@ -3573,6 +3577,10 @@
           "type": "string",
           "maxLength": 200,
           "pattern": "^[^\"'<>{};]*$"
+        },
+        "status": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
         },
         "themeRefs": {
           "type": "object",

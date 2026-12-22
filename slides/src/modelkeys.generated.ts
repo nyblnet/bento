@@ -11,7 +11,7 @@
 
 export const MODEL_KEYS = {
     "doc": ["assets", "blobs", "collab", "docId", "fonts", "format", "layouts", "meta", "modified", "present", "readonly", "size", "slides", "template", "theme", "title", "version"],
-    "slide": ["background", "comments", "elements", "hidden", "hover", "id", "name", "notes", "section", "stateOf", "themeRefs", "transition", "unnumbered"],
+    "slide": ["background", "comments", "elements", "hidden", "hover", "id", "name", "notes", "owner", "section", "stateOf", "status", "themeRefs", "transition", "unnumbered"],
     "morph": ["animatePath", "duration", "infinite"],
     "comment": ["at", "author", "elementId", "id", "replies", "resolved", "text", "x", "y"],
     "element": {

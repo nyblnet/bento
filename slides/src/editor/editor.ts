@@ -65,6 +65,8 @@ import { openShortcuts } from './shortcuts'
 import { stepOf } from '../steps'
 import { availablePacks, fetchPack, markFileSaved, packCoverage, packsInFile, stageForFile, unstageFromFile } from '../packs'
 import { injectFonts } from '../fonts'
+import { mountStatusChips, slideStatusRows, statusCommands, type StatusHost } from './slidestatus'
+import { stripWorkflow } from '../slidestatus'
 import { appConfig } from '../../../kernel/src/app.ts'
 import { disconnectOnline, joinFromDoc, mintCollab, mintInvite, mintRoomKey, onlineTransport, rotateKeys, sharingOn, startSharing, stopSharing } from '../sync/online'
 import { readerCopy, inviteCopy } from '../share'
@@ -696,6 +698,7 @@ export class Editor {
     // list used to sit at the top of the inspector, on every tab.
     this.thumbs = div('ed-thumbs')
     this.wireThumbDrop()
+    mountStatusChips(this.statusHost())
     this.sideLayers = div('ed-side-layers')
     this.sideTokens = div('ed-side-tokens')
     this.sidebar.append(this.sideTabs(), this.thumbs, this.sideLayers, this.sideTokens)
@@ -1736,6 +1739,7 @@ export class Editor {
   private async saveAsTemplate() {
     const clone = JSON.parse(JSON.stringify(this.store.doc)) as import('../model').BentoDoc
     clone.template = true
+    stripWorkflow(clone) // status and assignees belong to this deck's team, not to every deck made from it
     stripCollabSecrets(clone) // instances mint their own credentials
     delete (clone as { docId?: string }).docId
     try {
@@ -2326,6 +2330,25 @@ export class Editor {
   /** 1-based position among non-state slides (what the audience counts). */
   private linearNumber(i: number): number {
     return this.store.doc.slides.slice(0, i + 1).filter((s) => paginates(s, this.store.doc)).length
+  }
+
+  /** What the slide-status UI (editor/slidestatus.ts) needs from the editor.
+   *  Getters: build() replaces the slide list and its scope. */
+  private statusHost(): StatusHost {
+    const ed = this
+    return {
+      store: this.store,
+      get thumbs() { return ed.thumbs },
+      get signal() { return ed.buildScope.signal },
+      peerNames: () => this.session?.peers().map((p) => p.name) ?? [],
+      targetsFor: (i) => this.thumbTargets(i).map((k) => this.store.doc.slides[k]?.id).filter((id): id is string => !!id),
+    }
+  }
+
+  /** The slides a status command acts on: the sidebar selection, else the current slide. */
+  private statusTargetIds(): string[] {
+    const slides = this.store.doc.slides
+    return this.thumbSel.length ? this.thumbSel.map((k) => slides[k]?.id).filter((id): id is string => !!id) : [this.store.slide.id]
   }
 
   /** Slides | Layers, in the same tab look as the inspector's. */
@@ -4278,6 +4301,7 @@ export class Editor {
       { id: 'token-new-number', label: 'New number token', scope: 'canvas', when: writable, run: () => { this.showSideView('tokens'); this.tokensPane.newToken('number') } },
       { id: 'token-bind', label: 'Bind to token…', scope: 'canvas', when: () => writable() && sel().length > 0, run: () => this.bindToTokenMenu() },
       { id: 'tokens-show', label: 'Show tokens and components', scope: 'always', run: () => this.showSideView('tokens') },
+      ...statusCommands(this.statusHost(), () => this.statusTargetIds(), writable),
       { id: 'redo', label: 'Redo', keys: `⇧${MOD}Z`, scope: 'always', when: canvasFree, match: (ev, mod) => mod && ((ev.shiftKey && key(ev) === 'z') || key(ev) === 'y'), run: () => this.store.redo() },
       { id: 'undo', label: 'Undo', keys: `${MOD}Z`, scope: 'always', when: canvasFree, match: (ev, mod) => mod && key(ev) === 'z', run: () => this.store.undo() },
       { id: 'duplicate', label: 'Duplicate', keys: `${MOD}D`, scope: 'canvas', when: writable, match: (ev, mod) => mod && key(ev) === 'd', run: () => this.duplicateSelection() },
@@ -4971,6 +4995,7 @@ export class Editor {
       { label: t('Duplicate slide'), run: () => this.duplicateSlide(i) },
       ...(isState ? [] : [{ label: t('Add section'), run: () => this.promptAddSection(i) }]),
       'sep',
+      ...slideStatusRows(this.statusHost(), this.statusHost().targetsFor(i)),
       { label: t('Delete slide'), danger: true, run: () => this.deleteSlide(i) },
     ]
   }

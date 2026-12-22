@@ -101,6 +101,14 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-slides-presence-toasts.ts
 
+    - name: slide status and assignee — gate, audience, one undo step, two copies
+      # Slide.status is a WORD at the gate (a newer build's value survives
+      # paste and restore), status and owner never reach an audience, a
+      # multi-slide change is one undo step, and two copies converge with no
+      # derived op (nothing writes a status on its own).
+      shell: bento-step {0}
+      run: node scripts/test-slides-status.ts
+
     - name: Media autoplay rig
       # An author set a clip's Autoplay to Off and it played anyway, every
       # show, since media shipped in v0.9.16. render.ts wrote

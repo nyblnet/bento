@@ -19021,3 +19021,28 @@ and its mutant rig.
   changing insert defaults is a separate decision (and is the theme gallery's ground).
 - **Collab**: user-triggered only, one commit, ordinary register ops (element fontFamily/style/option, doc-level
   theme only when a theme or token site moved, fonts only on add). Nothing reacts to content, so no op ping-pong.
+## 2026-12-21 — slides: per-slide workflow status and assignee
+
+- **Format.** Two optional slide fields: `Slide.status` (this build offers `draft`, `review`, `done`) and
+  `Slide.owner` (a display name, free text; the UI word is "Assignee"; unrelated to `collab.owner`, the room
+  owner's key). Absent = none. Clearing deletes the key; nothing writes `''` or `'none'`.
+- **Status is a WORD at the gate, not an enum.** `untrusted.ts` keeps any `^[a-z][a-z0-9-]{0,31}$`, so a
+  value a newer build adds (`blocked`) survives this build's paste, restore and Replace-from-JSON gates; this
+  build shows it as its own word in neutral styling and offers no row for it. The charset still keeps markup
+  and CSS out. Owner is `str(200)` and reaches the DOM only as text. Older builds keep both on open and in live
+  sync (slide keys are generic LWW registers) and drop them only at their own untrusted gates, as for every
+  additive slide field.
+- **Which copies strip it.** The audience projection (`AUDIENCE_HIDDEN` in audience.ts: handout, join snapshot,
+  every mid-show op) and Save as template (`stripWorkflow`): who is doing which slide is the team's business,
+  and collaborators' names must not travel into every deck made from a template. Reader and invite copies, the
+  presentation package, the agent copy and the compact copy KEEP it: readers and invitees receive every room
+  op anyway, the package keeps notes and comments too, and agents use it to find slides in review.
+- **No derived writes.** Nothing sets a status on its own (no "editing a Done slide makes it Draft"): a write
+  from a `'doc'` listener would be minted by every replica — duplicate ops or ping-pong. If that rule is wanted
+  later it goes inside the user's own edit commit. The chips are a pure view, painted from a MutationObserver on
+  the slide list and the `'doc'` event, and never commit.
+- **Colours** are UI tokens (`--muted`, `--accent`, `--blue`, `--chip`), never the deck theme: the chip is
+  chrome over a picture of the slide.
+- **Follow-up.** "Save slide as layout" copies status and owner into `doc.layouts`, and instantiating that layout
+  carries them into new slides. Once #1213 (instantiateLayout) lands, clear both there. Sorter tiles (#1213)
+  get no chips yet.

@@ -10,8 +10,10 @@
  * built by THIS module, so the three can never disagree about what was kept
  * back. (docs/DECISIONS.md, the broadcast entry.)
  *
- * What is kept back: `Slide.notes` (speaker notes) and `Slide.comments`
- * (review threads, documented editor-only). Nothing else. Hidden slides STAY —
+ * What is kept back: `Slide.notes` (speaker notes), `Slide.comments`
+ * (review threads, documented editor-only) and the review workflow —
+ * `Slide.status` and `Slide.owner` (who is working on which slide is the
+ * team's business, not the room's; slidestatus.ts). Nothing else. Hidden slides STAY —
  * they are reachable by link and are part of the deck; a presenter who wants
  * a slide out of the handout deletes it. The rest of the deck is the deck: an
  * audience copy is a working file, not a stream.
@@ -39,7 +41,7 @@ import type { Op } from '../../kernel/src/sync/crdt'
 
 /** Slide-level fields an audience never receives. Comments are slide-level
  *  only in the format; elements carry neither field. */
-export const AUDIENCE_HIDDEN: readonly (keyof Slide)[] = ['notes', 'comments']
+export const AUDIENCE_HIDDEN: readonly (keyof Slide)[] = ['notes', 'comments', 'status', 'owner']
 
 /**
  * Document-level keys whose VALUE is a list of slide-shaped objects. The CRDT
@@ -183,6 +185,8 @@ export function carriesHidden(doc: BentoDoc): string[] {
   for (const s of all) {
     if (s.notes) hits.push(`${s.id}.notes`)
     if ((s as { comments?: unknown }).comments !== undefined) hits.push(`${s.id}.comments`)
+    if (s.status !== undefined) hits.push(`${s.id}.status`)
+    if (s.owner !== undefined) hits.push(`${s.id}.owner`)
   }
   if (doc.blobs) hits.push('blobs')
   if (c?.ownerPriv) hits.push('collab.ownerPriv')

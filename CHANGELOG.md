@@ -166,6 +166,14 @@ pre-1.0.
   deck, where it is used, and which are not embedded; swap any for another
   everywhere in one step, keeping design-token bindings; ⌘Z undoes. A font
   viewers may not have gets a one-click switch to a font carried in the file.
+- **Slide status and assignee.** Mark slides Draft, In review or Done and
+  assign them to someone, from a thumbnail's right-click menu (one pick sets
+  every selected slide, one undo takes it back) or from ⌘K (Set slide
+  status…, Assign slide…). Each thumbnail shows a chip with the status and
+  the name; the names offered are the people in the live session, you, the
+  deck's author and names already used in the deck — no accounts. Status
+  travels in the file and the live session; it is never shown in the show,
+  print or exports, and audience copies and templates leave it out.
 
 ## [1.3.2] — 2026-12-10
 
