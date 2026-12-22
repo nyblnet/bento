@@ -67,6 +67,7 @@ import { writeDrawio } from './io/drawio-out.ts'
 import { readVsdx, VsdxError, type VsdxImported, type VsdxLost } from './io/vsdx.ts'
 import { mountLibrary } from './libpanel.ts'
 import { mountWorkshop } from './workshopui.ts'
+import { kindIcon } from './swap.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -403,11 +404,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
             if (k.set !== set) continue
             const words = plain([t(k.name), k.name, t(title), title].join(' '))
             if (!want.every((w) => words.includes(w))) continue
-            const at = k.pic?.(k.w, k.h) ?? { x: 0, y: 0, w: k.w, h: k.h }
-            const z = 20 / Math.max(at.w, at.h)
-            const pad = 2 / z
-            const ico = `<svg viewBox="${at.x - pad} ${at.y - pad} ${at.w + pad * 2} ${at.h + pad * 2}" width="${Math.round(at.w * z) + 4}" height="${Math.round(at.h * z) + 4}" aria-hidden="true"><path d="${k.path(k.w, k.h)}" fill="none" stroke="currentColor" stroke-width="${1.6 / z}" stroke-linejoin="round"/></svg>`
-            g.append(shapesMenu.item(t(k.name), () => { canvas.setTool({ t: 'place', kind }); canvas.root.focus() }, { icon: ico }))
+            g.append(shapesMenu.item(t(k.name), () => { canvas.setTool({ t: 'place', kind }); canvas.root.focus() }, { icon: kindIcon(kind) }))
           }
           if (g.childElementCount) list.append(el('div', 'd-caption', t(title)), g)
         }
@@ -1311,7 +1308,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   // every other key, the right-click menu, the palette and the ? sheet: one
   // list of commands (commands.ts, menus.ts)
   const commands = wireCommands({
-    store, canvas,
+    store, canvas, toast,
     // commands that live with their feature, listed with the rest (keys, palette, sheet)
     extra: [
       layoutCmd,

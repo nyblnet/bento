@@ -11,6 +11,12 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Shapes without text stay as they were ({n}).": "沒有文字的形狀保持不變（{n}）。",
+  "Change shape": "變更形狀",
+  "Change shape…": "變更形狀…",
+  "Find a shape…": "尋找形狀…",
+  "Whiteboard": "白板",
+  "Locked shapes stay as they were ({n}).": "已鎖定的形狀保持不變（{n}）。",
   "Arrange in a grid": "依格狀排列",
   "Insert": "插入",
   "Import": "匯入",

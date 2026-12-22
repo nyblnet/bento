@@ -326,6 +326,23 @@
 //      a connector's ends and label; the outline says "connected from". A held
 //      Enter or Escape acts once; a target deleted under the cursor is
 //      replaced aloud, so Enter connects to the shape last named.
+//   AM. CHANGE SHAPE. A right-click on a rectangle offers Change shape (the
+//      picker, then a submenu per group, each kind with its outline drawn);
+//      Flowchart › Decision makes it a decision in one undo step, keeping its
+//      text, fill, box and an unknown key, and it is drawn as a diamond (a
+//      corner of its box is outside the outline). The side-pinned connector
+//      is still glued by its side and drawn to the diamond's left vertex; the
+//      one that rides the outline starts on the diamond's edge, measured from
+//      the drawn path. One undo gives the rectangle and its line back. The
+//      palette's Change shape… opens the picker on screen with its field
+//      focused and the kind in force marked; typing finds, Enter picks, the
+//      arrows walk, Escape changes nothing, and each gives the focus back to
+//      the canvas. A locked shape and a frame in the selection are left, and
+//      a note says so; a frame's menu has no Change shape; a read-only file
+//      offers none and its commands refuse. A window made smaller (a phone's
+//      keyboard) keeps the picker open and on screen, and it still picks.
+//      Text on a shape without words leaves it a rectangle (never an
+//      invisible box), with no undo step, and a note says so.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand (two-letter sections after a comma: DRAW_SECTIONS=,AD).
@@ -601,6 +618,15 @@
 //      `linkHeld` (a held Enter opens the label editor); move the cursor off a
 //      deleted target without saying so -> AL goes red.
 //      (keylink.ts's ordering rules are held by scripts/test-draw-keylink.ts.)
+//   AM. red on base: the build before swap.ts has no Change shape, so 14 of
+//      its rows go red there. In menus.ts rowsOf,
+//      drop `icon` -> AM goes red (the outlines). In kindpicker.ts close(),
+//      do not give the focus back to `home` -> AM goes red (Escape). In swap.ts
+//      changeKind, change a locked shape too -> AM goes red (and so does
+//      test-draw-swap.ts).
+//      In kindpicker.ts, close on resize again -> AM goes red (the smaller
+//      window). In swap.ts, make blankForKind false -> AM goes red (Text) and
+//      so does test-draw-swap.ts.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { GOLDEN } from './lib/draw-golden.mjs'
@@ -2766,7 +2792,7 @@ try {
       await p.mouse.click(check.x, check.y, { button: 'right' })
       await frames(p)
       const rows = await menuRows()
-      ok(JSON.stringify(await sel()) === '["check"]' && JSON.stringify(rows) === JSON.stringify(['edit-label', 'cut', 'copy', 'paste', 'duplicate', 'Arrange', 'front', 'back', 'lock', 'fit-selection', 'delete']),
+      ok(JSON.stringify(await sel()) === '["check"]' && JSON.stringify(rows) === JSON.stringify(['edit-label', 'Change shape', 'cut', 'copy', 'paste', 'duplicate', 'Arrange', 'front', 'back', 'lock', 'fit-selection', 'delete']),
         `a right-click on a shape selects it and opens a shape's menu (${JSON.stringify(rows)})`)
       const n0 = (await items(p)).length
       const depth0 = await p.evaluate(() => window.bento.store.undoDepth)
@@ -6247,14 +6273,14 @@ try {
     await p.evaluate(() => window.bento.canvas.setTool({ t: 'place', kind: 'rect' }))
     await frames(p)
     const offered = await p.evaluate(() => {
-      const bar = document.querySelector('.d-props')
+      const bar = [...document.querySelectorAll('.d-props, .d-format')].find((n) => !n.hidden && n.getBoundingClientRect().height > 0)
       return { shown: !!bar && !bar.hidden && bar.getBoundingClientRect().height > 0, caption: bar?.querySelector('.d-presets .d-caption')?.textContent }
     })
     ok(offered.shown && offered.caption === 'For new shapes', `with a tool in hand the bar offers the style for new shapes (${JSON.stringify(offered)})`)
-    await press(p, '.d-props [aria-label="Size: Extra large"]')
+    await press(p, ':is(.d-props, .d-format) [aria-label="Size: Extra large"]:visible')
     await frames(p)
     const kept = await p.evaluate(() => localStorage.getItem('bento-draw-new-style'))
-    const pressed = await p.locator('.d-props [aria-label="Size: Extra large"]').getAttribute('aria-pressed', { timeout: 5000 }).catch(() => null)
+    const pressed = await p.locator(':is(.d-props, .d-format) [aria-label="Size: Extra large"]:visible').getAttribute('aria-pressed', { timeout: 5000 }).catch(() => null)
     ok(JSON.parse(kept ?? '{}').size === 'xl' && pressed === 'true', `XL is pressed and kept by this browser (${kept})`)
     const at = await toClient(p, { x: 300, y: 200 })
     const n0 = (await items(p)).length
@@ -6270,7 +6296,7 @@ try {
     await p.evaluate((id) => window.bento.select([id]), r.id)
     await frames(p)
     const d0 = await p.evaluate(() => window.bento.store.undoDepth)
-    await press(p, '.d-props [aria-label="Fill style: Hatched"]')
+    await press(p, ':is(.d-props, .d-format) [aria-label="Fill style: Hatched"]:visible')
     await frames(p)
     const hatchOf = (q, id) => q.evaluate((id) => {
       const node = [...document.querySelectorAll('.d-world .d-item')].find((x) => x.dataset.id === id)
@@ -6305,7 +6331,7 @@ try {
     })
     await frames(p)
     const s0 = await p.evaluate(() => window.bento.store.undoDepth)
-    await press(p, '.d-props [aria-label="Sketch: lines drawn by hand"]')
+    await press(p, ':is(.d-props, .d-format) [aria-label="Sketch: lines drawn by hand"]:visible')
     await frames(p)
     const s1 = await p.evaluate(() => window.bento.store.undoDepth)
     const both = (await items(p)).filter((x) => x.id === 'hol' || x.id === 'two').map((x) => x.look)
@@ -6342,17 +6368,17 @@ try {
     // the fill colour swatches keep working after a fill style: "No fill" empties a half-filled shape
     await p.evaluate(() => window.bento.select(['two']))
     await frames(p)
-    await press(p, '.d-props [aria-label="Fill style: Semi-transparent"]')
+    await press(p, ':is(.d-props, .d-format) [aria-label="Fill style: Semi-transparent"]:visible')
     await frames(p)
     const bodyFill = () => p.evaluate(() => {
       const b = [...document.querySelectorAll('.d-world .d-item')].find((x) => x.dataset.id === 'two')?.querySelector(':scope > path')
       return [b?.getAttribute('fill') ?? null, b?.getAttribute('fill-opacity') ?? null]
     })
     const half = await bodyFill()
-    await press(p, '.d-props [aria-label="Fill: No fill"]')
+    await press(p, ':is(.d-props, .d-format) [aria-label="Fill: No fill"]:visible')
     await frames(p)
     const emptied = await bodyFill()
-    const pressedNone = await p.locator('.d-props [aria-label="Fill style: No fill"]').getAttribute('aria-pressed', { timeout: 5000 }).catch(() => null)
+    const pressedNone = await p.locator(':is(.d-props, .d-format) [aria-label="Fill style: No fill"]:visible').getAttribute('aria-pressed', { timeout: 5000 }).catch(() => null)
     await p.evaluate(() => window.bento.select([]))
     await frames(p)
     await p.mouse.click(filledMid.x, filledMid.y)
@@ -6367,7 +6393,7 @@ try {
       window.bento.select(['tx'])
     })
     await frames(p)
-    await press(p, '.d-props [aria-label="Size: Large"]')
+    await press(p, ':is(.d-props, .d-format) [aria-label="Size: Large"]:visible')
     await frames(p)
     const tx = await item(p, 'tx')
     ok(tx.sw === 1.5 && tx.size === 21, `Large on free text with a line keeps the line (${JSON.stringify(tx)})`)
@@ -7521,6 +7547,207 @@ try {
     ok(s.edges.length === e0 + 1 && s.live === `Connected Alpha to ${nowName}`, `and Enter connects to the shape it named (${JSON.stringify(s.live)})`)
     ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
     await ctx.close()
+  }
+
+  // ───────────────────────────────────────────────── AM. change shape
+  if (section('AM. change shape')) {
+    const { ctx, p, requests, errors } = await fresh()
+    // a build without the feature fails a row here rather than stopping the rig
+    try {
+      const R = (id, x, y, over = {}) => ({ id, kind: 'rect', x, y, w: 140, h: 80, ...over })
+      await p.evaluate((shapes) => window.bento.loadDoc(JSON.stringify({ format: 'bento/draw', version: 1, docId: 'swap', title: 'Swap', router: 2, pages: [{ id: 'p-1', name: 'P', shapes }] })), [
+        R('a', 0, 0, { text: 'Order' }), R('q', 300, 0, { text: 'Approved?', fill: '#BFE8B2', rot: 0, future: 'kept' }),
+        { id: 'pin', kind: 'edge', from: { el: 'a', side: 'right', x: 140, y: 40 }, to: { el: 'q', side: 'left', x: 300, y: 40 } },
+        { id: 'ride', kind: 'edge', route: 'straight', from: { el: 'q', x: 370, y: 40 }, to: { x: 600, y: 220 } },
+        R('L', 0, 260, { locked: true, text: 'Locked' }), { id: 'F', kind: 'frame', x: 600, y: 300, w: 300, h: 200, text: 'Frame' },
+        R('B', 200, 260),
+      ])
+      await p.waitForTimeout(100)
+      await frames(p)
+      /** the drawn ends of a connector, and the drawn box of a shape, in viewport pixels */
+      const ends = (id) => p.evaluate((id) => {
+        const path = document.querySelector(`.d-world .d-item[data-id="${id}"] path`)
+        if (!path) return null
+        const m = path.getScreenCTM()
+        const at = (l) => { const q = path.getPointAtLength(l); return { x: m.a * q.x + m.c * q.y + m.e, y: m.b * q.x + m.d * q.y + m.f } }
+        return { a: at(0), b: at(path.getTotalLength()) }
+      }, id)
+      /** is the drawn outline of a shape filled at a corner of its box (a rectangle) or not (a diamond)? */
+      const corner = (id) => p.evaluate((id) => {
+        const path = document.querySelector(`.d-world .d-item[data-id="${id}"] path`)
+        const pt = path.ownerSVGElement.createSVGPoint()
+        pt.x = 4; pt.y = 4
+        return path.isPointInFill(pt)
+      }, id)
+      const kindOf = async (id) => (await item(p, id))?.kind
+      const depth = () => p.evaluate(() => window.bento.store.undoDepth)
+      const openSub = async (name) => {
+        const r = await p.evaluate((name) => { const b = [...document.querySelectorAll('.d-ctx .d-ctx-item')].reverse().find((x) => x.querySelector('.d-ctx-text').textContent === name); if (!b) return null; const q = b.getBoundingClientRect(); return { x: q.x + 30, y: q.y + q.height / 2 } }, name)
+        if (r) { await p.mouse.move(r.x, r.y); await frames(p) }
+        return !!r
+      }
+      const clickRow = async (cmd) => {
+        const r = await p.evaluate((cmd) => { const b = document.querySelector(`.d-ctx [data-cmd="${cmd}"]`); if (!b) return null; const q = b.getBoundingClientRect(); return { x: q.x + q.width / 2, y: q.y + q.height / 2 } }, cmd)
+        if (r) { await p.mouse.click(r.x, r.y); await frames(p) }
+        return !!r
+      }
+
+      // before: a rectangle, and the line that rides its outline leaves by its bottom
+      const box0 = await rectOf(p, 'q')
+      const ride0 = await ends('ride')
+      ok(await corner('q') && near(ride0.a.y, box0.y + box0.h, 1.5), `before: q is a rectangle, the riding line leaves by its bottom (${Math.round(ride0.a.y)} vs ${Math.round(box0.y + box0.h)})`)
+
+      // right-click q → Change shape › Flowchart › Decision
+      const d0 = await depth()
+      const qm = await midOf(p, 'q')
+      await p.mouse.click(qm.x, qm.y, { button: 'right' })
+      await frames(p)
+      const opened = await openSub('Change shape')
+      const first = await p.evaluate(() => { const m = [...document.querySelectorAll('.d-ctx')].at(-1); return [...m.querySelectorAll('.d-ctx-item')].map((b) => b.querySelector('.d-ctx-text').textContent) })
+      ok(opened && JSON.stringify(first) === JSON.stringify(['Find a shape…', 'Basic', 'Flowchart', 'UML', 'Network and cloud', 'Whiteboard']),
+        `a right-click on a shape offers Change shape: the picker, then the groups (${JSON.stringify(first)})`)
+      await openSub('Flowchart')
+      const rows = await p.evaluate(() => { const m = [...document.querySelectorAll('.d-ctx')].at(-1); return [...m.querySelectorAll('.d-ctx-item')].map((b) => { const i = b.querySelector('.d-ctx-ico svg')?.getBoundingClientRect(); return { cmd: b.dataset.cmd, ico: !!i && i.width > 8 && i.height > 4 } }) })
+      ok(rows.length >= 10 && rows.every((r) => r.ico) && rows.some((r) => r.cmd === 'shape-decision'), `Flowchart lists its kinds, each with its outline drawn (${rows.length} rows)`)
+      ok(await clickRow('shape-decision'), 'and Decision is a row')
+      const q1 = await item(p, 'q')
+      ok(q1?.kind === 'decision' && q1.text === 'Approved?' && q1.fill === '#BFE8B2' && q1.future === 'kept' && q1.x === 300 && q1.w === 140 && await depth() === d0 + 1,
+        `q is a decision, its text, fill, box and an unknown key kept, in one undo step (${JSON.stringify(q1)})`)
+      ok(!(await corner('q')), 'it is drawn as a diamond: the corner of its box is outside the outline')
+      ok(await p.evaluate(() => !document.querySelector('.d-ctx') && document.activeElement === window.bento.canvas.root), 'the menu is gone and the canvas has the focus')
+
+      // the connectors: still glued, drawn to the diamond's outline
+      const box1 = await rectOf(p, 'q')
+      const pin1 = await ends('pin'), ride1 = await ends('ride')
+      const e1 = await item(p, 'pin')
+      ok(e1.to.el === 'q' && e1.to.side === 'left', 'the side-pinned connector is still glued to q, by its left side')
+      ok(near(pin1.b.x, box1.x, 1.5) && near(pin1.b.y, box1.y + box1.h / 2, 1.5), `and is drawn to the diamond's left vertex (${Math.round(pin1.b.x)},${Math.round(pin1.b.y)} vs ${Math.round(box1.x)},${Math.round(box1.y + box1.h / 2)})`)
+      const cx = box1.x + box1.w / 2, cy = box1.y + box1.h / 2
+      const onDiamond = Math.abs(ride1.a.x - cx) / (box1.w / 2) + Math.abs(ride1.a.y - cy) / (box1.h / 2)
+      ok(Math.abs(onDiamond - 1) < 0.04 && ride1.a.y < box0.y + box0.h - 8, `the riding connector now starts on the diamond's edge, not the old box's (${onDiamond.toFixed(3)})`)
+
+      // one undo: the rectangle, and its lines, as they were
+      await p.keyboard.press('Control+z')
+      await frames(p)
+      const ride2 = await ends('ride')
+      ok(await kindOf('q') === 'rect' && await corner('q') && near(ride2.a.x, ride0.a.x, 1) && near(ride2.a.y, ride0.a.y, 1), 'one undo gives the rectangle back, and its line leaves by its bottom again')
+
+      // the palette: Change shape… opens the picker, which finds by name
+      await p.evaluate(() => window.bento.select(['q']))
+      await frames(p)
+      await p.keyboard.press('Control+k')
+      await p.keyboard.type('change shape')
+      await p.keyboard.press('Enter')
+      await frames(p)
+      const picker = await p.evaluate(() => {
+        const w = document.querySelector('.d-kindpick .d-shapes')
+        if (!w) return null
+        const r = w.getBoundingClientRect()
+        return { focus: document.activeElement?.classList.contains('d-find'), groups: [...w.querySelectorAll('.d-caption')].map((c) => c.textContent), on: w.querySelector('[aria-checked="true"]')?.dataset.kind, inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight }
+      })
+      ok(picker?.focus && picker.on === 'rect' && picker.inside && JSON.stringify(picker.groups) === JSON.stringify(['Basic', 'Flowchart', 'UML', 'Network and cloud', 'Whiteboard']),
+        `the palette's Change shape… opens the picker on screen, its field focused, the rectangle marked (${JSON.stringify(picker)})`)
+      const d1 = await depth()
+      await p.keyboard.type('decis')
+      const found = await p.evaluate(() => [...document.querySelectorAll('.d-kindpick .bkm-item')].map((b) => b.dataset.kind))
+      await p.keyboard.press('Enter')
+      await frames(p)
+      ok(JSON.stringify(found) === '["decision"]' && await kindOf('q') === 'decision' && await depth() === d1 + 1, `typing finds Decision; Enter makes q one, one step (${JSON.stringify(found)})`)
+      ok(await p.evaluate(() => !document.querySelector('.d-kindpick') && document.activeElement === window.bento.canvas.root), 'the picker is gone and the focus is back on the canvas')
+      // by keyboard alone: ↓ into the list, an arrow, Enter
+      await p.keyboard.press('Control+k')
+      await p.keyboard.type('change shape')
+      await p.keyboard.press('Enter')
+      await p.keyboard.press('ArrowDown')
+      await p.keyboard.press('ArrowRight')
+      const second = await p.evaluate(() => document.activeElement?.dataset.kind)
+      await p.keyboard.press('Enter')
+      await frames(p)
+      ok(second === 'round' && await kindOf('q') === 'round', `↓ and → walk the kinds; Enter picks (${second})`)
+      // Escape closes it, changes nothing, and gives the focus back
+      await p.keyboard.press('Control+k')
+      await p.keyboard.type('change shape')
+      await p.keyboard.press('Enter')
+      await p.keyboard.press('Escape')
+      await frames(p)
+      ok(await p.evaluate(() => !document.querySelector('.d-kindpick') && document.activeElement === window.bento.canvas.root) && await kindOf('q') === 'round', 'Escape closes the picker, changes nothing, and the canvas has the focus')
+
+      // a locked shape is left, and the person is told; a frame is never changed
+      await p.evaluate(() => { document.querySelector('.d-toast').textContent = ''; window.bento.select(['q', 'L', 'F']) })
+      await frames(p)
+      ok(await p.evaluate(() => window.bento.commands.run('shape-ellipse')), 'a selection with a locked shape and a frame still takes Ellipse')
+      await frames(p)
+      const toastText = await p.evaluate(() => { const n = document.querySelector('.d-toast'); return n.hidden ? '' : n.textContent })
+      ok(await kindOf('q') === 'ellipse' && await kindOf('L') === 'rect' && await kindOf('F') === 'frame' && /\(1\)/.test(toastText),
+        `q becomes an ellipse; the locked one and the frame do not, and a note says one locked shape was left (${toastText})`)
+      await p.evaluate(() => window.bento.select(['F']))
+      await frames(p)
+      const fm = await toClient(p, { x: 750, y: 300 })
+      await p.mouse.click(fm.x, fm.y, { button: 'right' })
+      await frames(p)
+      ok(await p.evaluate(() => !!document.querySelector('.d-ctx-root') && ![...document.querySelectorAll('.d-ctx-root .d-ctx-text')].some((x) => x.textContent === 'Change shape')), 'a frame\'s menu has no Change shape')
+      await p.keyboard.press('Escape')
+
+      // a window that changes size (a phone's keyboard, called up by the
+      // field) moves the picker back on screen; it does not close it
+      await p.keyboard.press('Escape')
+      await p.evaluate(() => window.bento.select(['q']))
+      await frames(p)
+      await p.evaluate(() => window.bento.commands.run('change-shape'))
+      await frames(p)
+      await p.setViewportSize({ width: 1440, height: 380 })
+      await frames(p)
+      const shrunk = await p.evaluate(() => {
+        const w = document.querySelector('.d-kindpick .d-shapes')
+        if (!w) return null
+        const r = w.getBoundingClientRect()
+        return { focus: document.activeElement?.classList.contains('d-find'), inside: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, h: Math.round(r.height) }
+      })
+      ok(shrunk?.focus && shrunk.inside, `a smaller window keeps the picker open, inside it, with its field focused (${JSON.stringify(shrunk)})`)
+      await p.keyboard.type('hexag')
+      await p.keyboard.press('Enter')
+      await frames(p)
+      ok(await kindOf('q') === 'hexagon', 'and it still picks')
+      await p.setViewportSize({ width: 1440, height: 900 })
+      await frames(p)
+
+      // free text is only its words: a shape without any stays as it was
+      await p.evaluate(() => { document.querySelector('.d-toast').textContent = ''; window.bento.select([]) })
+      await frames(p)
+      const d2 = await depth()
+      const bm = await midOf(p, 'B')
+      await p.mouse.click(bm.x, bm.y, { button: 'right' })
+      await frames(p)
+      await openSub('Change shape')
+      await openSub('Whiteboard')
+      ok(await clickRow('shape-text'), 'Whiteboard › Text is a row for a shape without words')
+      const blankNote = await p.evaluate(() => { const n = document.querySelector('.d-toast'); return n.hidden ? '' : n.textContent })
+      ok(await kindOf('B') === 'rect' && await depth() === d2 && /without text.*\(1\)/.test(blankNote),
+        `it does not become an invisible text box: it stays a rectangle, no undo step, and a note says so (${blankNote})`)
+
+      await p.keyboard.press('Escape')
+    } catch (e) {
+      ok(false, `the section ran to its end (${String(e?.message ?? e).split('\n')[0]})`)
+    }
+    ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
+    await ctx.close()
+
+    // a read-only drawing (the file's own mode, which loadDoc keeps): nothing to change
+    const shell = readFileSync(fileURLToPath(SHELL_URL), 'utf8')
+    const EMPTY = '<script type="application/bento+json" id="bento-doc"><' + '/script>'
+    const file = join(dir, 'swap-ro.bento.html')
+    const ro = JSON.stringify({ format: 'bento/draw', version: 1, docId: 'swap-ro', title: 'RO', router: 2, readonly: true, pages: [{ id: 'p-1', name: 'P', shapes: [{ id: 'a', kind: 'rect', x: 0, y: 0, w: 140, h: 80 }] }] })
+    writeFileSync(file, shell.replace(EMPTY, () => EMPTY.replace('><', '>' + ro + '<')))
+    const r = await fresh(pathToFileURL(file).href)
+    const am = await midOf(r.p, 'a')
+    await r.p.mouse.click(am.x, am.y, { button: 'right' })
+    await frames(r.p)
+    const roRows = await r.p.evaluate(() => [...document.querySelectorAll('.d-ctx-root .d-ctx-text')].map((x) => x.textContent))
+    const ran = await r.p.evaluate(() => { window.bento.select(['a']); return window.bento.commands.run('change-shape') || window.bento.commands.run('shape-diamond') })
+    ok(await r.p.evaluate(() => window.bento.store.readOnly) && roRows.length > 0 && !roRows.includes('Change shape') && !ran && (await item(r.p, 'a')).kind === 'rect',
+      `a read-only drawing offers no Change shape, and the commands refuse (${JSON.stringify(roRows)})`)
+    ok(r.errors.length === 0 && r.requests.length === 0, 'no page error, no request')
+    await r.ctx.close()
   }
 } finally {
   await browser.close()

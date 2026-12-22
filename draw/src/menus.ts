@@ -22,9 +22,11 @@ import { MENUS, applies, dispatch, drawCommands, hint, menuFor, type Command, ty
 import { openPalette, paletteIsOpen } from './palette.ts'
 import { openShortcuts } from './shortcuts.ts'
 import { itemOf, type Item, type Pt } from './model.ts'
+import { openKindPicker } from './kindpicker.ts'
+import { swapCurrent } from './swap.ts'
 import { t } from './i18n.ts'
 
-type Given = Omit<Env, 'openPalette' | 'openShortcuts' | 'openMenu' | 'here'> & {
+type Given = Omit<Env, 'openPalette' | 'openShortcuts' | 'openMenu' | 'here' | 'openKindPicker'> & {
   /** commands a feature module declares itself (autolayout.ts's
    *  autoLayoutCommand()): dispatched, searched and listed like the rest */
   extra?: readonly Command[]
@@ -55,6 +57,16 @@ export function wireCommands(given: Given): Commands {
     openShortcuts: () => { closeCtxMenu(); openShortcuts(list) },
     openMenu: () => { openMenu() },
     here: () => (running ? here : null),
+    openKindPicker: () => {
+      closeCtxMenu()
+      const a = anchor()
+      openKindPicker(a.x, a.y, a.above ?? a.y, {
+        label: t('Change shape'), current: swapCurrent(store.page, store.selection), home: canvas.root,
+        // the same command a menu row runs, so it is one undo step and says
+        // what it left alone
+        pick: (kind) => { const c = byId.get(`shape-${kind}`); if (c && applies(c)) c.run() },
+      })
+    },
   }
   const list = [...drawCommands(env), ...(given.extra ?? [])]
   const byId = new Map(list.map((c) => [c.id, c]))
@@ -71,6 +83,7 @@ export function wireCommands(given: Given): Commands {
       disabled: !(c.enabled?.() ?? true),
       danger: c.danger,
       checked: inSub ? c.checked?.() : undefined,
+      icon: c.icon?.(),
       run: () => { running = true; try { c.run() } finally { running = false; here = null } },
     }]
   })
@@ -102,6 +115,13 @@ export function wireCommands(given: Given): Commands {
 
   /** By keyboard: at the bottom of the selection, or the middle of the view. */
   const openMenu = (): HTMLElement | null => {
+    const { x, y, at, above } = anchor()
+    const first = [...store.selection].map((id) => itemOf(store.page, id)).find(Boolean) ?? null
+    return show(x, y, first, at, true, above)
+  }
+  /** Where a popup for the selection opens: under it, or under the middle of
+   *  the view; `above` is the top of the selection, for one that does not fit. */
+  function anchor(): { x: number; y: number; at: Pt; above?: number } {
     const r = canvas.root.getBoundingClientRect()
     const v = canvas.viewBox()
     const b = store.selection.size ? canvas.contentBounds(store.selection) : null
@@ -109,10 +129,9 @@ export function wireCommands(given: Given): Commands {
     const s = canvas.toScreen(at)
     const x = r.left + Math.min(Math.max(s.x, 8), r.width - 8)
     const y = r.top + Math.min(Math.max(s.y + (b ? 6 : 0), 8), r.height - 8)
-    const first = [...store.selection].map((id) => itemOf(store.page, id)).find(Boolean) ?? null
     // too low for the menu: it goes above the selection instead
     const above = b ? r.top + Math.max(canvas.toScreen({ x: b.x, y: b.y }).y - 6, 8) : undefined
-    return show(x, y, first, at, true, above)
+    return { x, y, at, above }
   }
 
   // ── the pointer

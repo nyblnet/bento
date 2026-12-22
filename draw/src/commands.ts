@@ -42,6 +42,7 @@ import {
   align, canAlign, canDistribute, canGroup, canArrangeGrid, canMatch, canUngroup, distribute, arrangeGrid, group, matchSize, ungroup,
   type AlignHow,
 } from './arrange.ts'
+import { SWAP_SETS, canSwap, canSwapNow, changeKind, kindIcon, swapCandidates, swapTargets } from './swap.ts'
 import { msg } from './msg.ts'
 import { t } from './i18n.ts'
 
@@ -80,6 +81,8 @@ export interface Command {
   danger?: boolean
   /** not offered by the palette (a menu's "here" rows) */
   menuOnly?: boolean
+  /** a small picture for a menu row (a kind's outline); our markup only */
+  icon?: () => string
   run: () => void
 }
 
@@ -216,8 +219,8 @@ export function rank(cmds: readonly Command[], query: string, recent: readonly s
 // ──────────────────────────────────────────────────────────────── menus
 
 /** A row of a context menu: a command id, a separator, or a submenu (whose
- *  ids may hold separators too). */
-export type MenuRow = string | 'sep' | { sub: string; ids: string[] }
+ *  rows may hold separators and submenus too). */
+export type MenuRow = string | 'sep' | { sub: string; ids: MenuRow[] }
 
 /** The Arrange submenu. */
 const ARRANGE = [
@@ -231,10 +234,14 @@ const ROUTES: Array<[RouteKind, string]> = [['elbow', msg('Elbow')], ['straight'
  *  the Shapes menu. */
 const HERE = ['rect', 'round', 'ellipse', 'diamond', 'sticky', 'text', 'frame']
 
+/** The Change shape submenu: the searchable picker first, then every kind a
+ *  shape may become, by group (swap.ts). */
+const CHANGE: MenuRow[] = ['change-shape', 'sep', ...SWAP_SETS.map(([set, en]) => ({ sub: en, ids: swapTargets(set).map((k) => `shape-${k}`) }))]
+
 /** What a right-click offers, by what is under the pointer. A row whose
  *  command does not apply is left out, and so is a submenu left empty. */
 export const MENUS: Record<'shape' | 'edge' | 'many' | 'paper', MenuRow[]> = {
-  shape: ['edit-label', 'sep', 'cut', 'copy', 'paste', 'duplicate', 'sep', { sub: msg('Arrange'), ids: ARRANGE }, 'front', 'back', 'ungroup', 'lock', 'sep', 'fit-selection', 'sep', 'delete'],
+  shape: ['edit-label', { sub: msg('Change shape'), ids: CHANGE }, 'sep', 'cut', 'copy', 'paste', 'duplicate', 'sep', { sub: msg('Arrange'), ids: ARRANGE }, 'front', 'back', 'ungroup', 'lock', 'sep', 'fit-selection', 'sep', 'delete'],
   edge: [
     'edit-label', 'add-waypoint',
     { sub: msg('Route'), ids: ROUTES.map(([r]) => `route-${r}`) },
@@ -245,6 +252,7 @@ export const MENUS: Record<'shape' | 'edge' | 'many' | 'paper', MenuRow[]> = {
   many: [
     'cut', 'copy', 'paste', 'duplicate', 'sep',
     { sub: msg('Arrange'), ids: ARRANGE },
+    { sub: msg('Change shape'), ids: CHANGE },
     { sub: msg('Route'), ids: ROUTES.map(([r]) => `route-${r}`) },
     'group', 'ungroup', 'front', 'back', 'lock', 'sep', 'fit-selection', 'sep', 'delete',
   ],
@@ -289,6 +297,10 @@ export interface Env {
   openMenu(): void
   /** where a right-click was, while its menu is open; else null */
   here(): Pt | null
+  /** the kind picker for Change shape, at the selection (kindpicker.ts) */
+  openKindPicker(): void
+  /** a short note at the foot of the canvas */
+  toast(text: string): void
 }
 
 /** Every command bento/draw has, in dispatch order. */
@@ -423,6 +435,30 @@ export function drawCommands(env: Env): Command[] {
     run: arrange(() => group(page(), store.selection, uid('g')).length > 0),
   })
   add({ id: 'ungroup', group: 'arrange', en: msg('Ungroup'), keys: ['Mod+Shift+G'], when: () => editable() && canUngroup(page(), store.selection), run: arrange(() => ungroup(page(), store.selection)) })
+
+  // change shape: every selected box becomes another kind, in one undo step
+  // (swap.ts). Locked ones stay, and the person is told how many.
+  const swapping = (): boolean => editable() && canSwap(page(), store.selection)
+  const swapNow = (): boolean => canSwapNow(page(), store.selection)
+  add({ id: 'change-shape', group: 'edit', en: msg('Change shape…'), short: () => t('Find a shape…'), when: swapping, enabled: swapNow, run: () => env.openKindPicker() })
+  for (const kind of swapTargets()) {
+    const name = kindOf(kind).name
+    add({
+      id: `shape-${kind}`, group: 'edit', en: `Change shape: ${name}`, menuOnly: true,
+      title: () => `${t('Change shape')}: ${t(name)}`, short: () => t(name), icon: () => kindIcon(kind),
+      when: swapping, enabled: swapNow,
+      checked: () => { const c = swapCandidates(page(), store.selection); return c.length > 0 && c.every((s) => s.kind === kind) },
+      run: back(() => {
+        let left = { locked: 0, blank: 0 }
+        store.change(() => { const r = changeKind(page(), store.selection, kind); left = { locked: r.locked.length, blank: r.blank.length } })
+        const note = [
+          left.locked ? t('Locked shapes stay as they were ({n}).', { n: String(left.locked) }) : '',
+          left.blank ? t('Shapes without text stay as they were ({n}).', { n: String(left.blank) }) : '',
+        ].filter(Boolean).join(' ')
+        if (note) env.toast(note)
+      }),
+    })
+  }
 
   // ── view
   add({ id: 'fit', group: 'view', en: msg('Fit the page'), keys: ['1'], scope: 'app', run: () => canvas.fit() })

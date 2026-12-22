@@ -11,6 +11,12 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "Shapes without text stay as they were ({n}).": "Las formas sin texto se quedan como estaban ({n}).",
+  "Change shape": "Cambiar forma",
+  "Change shape…": "Cambiar forma…",
+  "Find a shape…": "Buscar una forma…",
+  "Whiteboard": "Pizarra",
+  "Locked shapes stay as they were ({n}).": "Las formas bloqueadas se quedan como estaban ({n}).",
   "Arrange in a grid": "Disponer en una cuadrícula",
   "Insert": "Insertar",
   "Import": "Importar",

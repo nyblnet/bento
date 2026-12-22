@@ -19733,3 +19733,39 @@ Provisional, recorded on `claude/draw-integration` only so the branches can sett
 - **`shapeMarkup`'s third argument** was given two meanings (images: the asset
   lookup; workshop: options). Here a function is the lookup and an object the
   options; the two branches should agree on one signature.
+
+## 2026-12-21 — bento/draw: Change shape (a kind swapped in place)
+
+Context: an audit found no way to turn a rectangle into a diamond ("Approved?")
+without redrawing it and its connectors; Lucidchart, draw.io and Miro all
+have it. Stacked on the command registry (#1224) and arrange (#1225).
+
+- **Only `kind` changes.** Id, box, `rot`, text, every style key, `group`,
+  and every key this build does not know are kept byte for byte. Nothing is
+  dropped for the old kind: an item stores only what differs from its kind,
+  so what it left unsaid now reads the new kind's defaults (a sticky's yellow
+  becomes the rectangle's fill unless `fill` was set). No format change, no
+  version bump: an older build reads the new kind as it reads any kind it
+  knows, or draws an unknown one as a rectangle and keeps it.
+- **Connectors stay derived.** A glued end keeps its `el`, `side` and `at`;
+  the router meets the new outline (a side-pinned end leaves by the same side,
+  from the new kind's side point; an outline-riding end meets the new
+  hull/outline). Nothing about a connector is written by a swap.
+- **Which kinds, both ways** (`draw/src/swap.ts`): a built-in kind with a
+  palette `set`, minus `NO_SWAP` (`frame`, `ink`, `image`). A kind this build
+  does not know is a newer build's and may not be a box: never changed. **A
+  kind added later that has no box outline must have no `set` or be named in
+  `NO_SWAP`.** Connectors are never candidates. Locked candidates are left and
+  counted (the person is told); a read-only drawing offers nothing. A shape
+  with no `text` does not become `text` (free text is only its words; the
+  editor never leaves an empty one behind): it is left and counted too.
+- **Commands, no new key:** `change-shape` ("Change shape…", palette and the
+  top row of the submenu: opens the searchable kind picker,
+  `draw/src/kindpicker.ts`) and `shape-<kind>` for every target (menu-only:
+  the right-click menu's Change shape › group › kind, with the kind's outline
+  as the row icon via the new optional `Command.icon` / `CtxRow.icon`).
+  `MenuRow.ids` may now nest submenus. One undo step per pick
+  (`store.change`). No chord was taken; the registry's keys are unchanged.
+
+Guarded by `scripts/test-draw-swap.ts` and section AM of
+`scripts/test-draw-editor-browser.mjs`.

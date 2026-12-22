@@ -89,6 +89,7 @@ export const ENTRIES = [
   { rig: 'test-draw-ink.ts', tier: 'fast', why: 'draw\'s freehand ink format and outline, node only (about 1 s): a stroke\'s outline is part of how a saved file looks' },
   { rig: 'test-draw-templates.ts', tier: 'fast', why: 'draw\'s templates and welcome drawing, pure node: nine small builds, their routes and thumbnails, and a store undo (well under a second)' },
   { rig: 'test-draw-library.ts', tier: 'fast', why: 'bento/draw shape library: cleaning, insert, free spot, thumbnails, storage; pure node, under a second' },
+  { rig: 'test-draw-swap.ts', tier: 'fast', why: 'draw\'s Change shape, pure node and under a second: only the kind changes, frames and locked items refused, one undo step, glued connectors meet the new outline' },
   { rig: 'test-form-browser.mjs', args: /\s--collector\b/, tier: 'full', why: 'the collector\'s slow rows: several windows over one file, a 5,000-response file, and saves that do not finish (about 40 s); the fast step keeps one two-window row' },
   { rig: 'test-form-password-browser.mjs', tier: 'full', why: 'a browser rig beyond form\'s one headless load: the password gate, encrypted saves and the plain form copy, with two 3 s waits on the recovery snapshot (9 s)' },
 
