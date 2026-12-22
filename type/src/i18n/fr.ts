@@ -4,6 +4,10 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "Turn off smart quotes and dashes": "Désactiver les guillemets et tirets typographiques",
+  "Turn on smart quotes and dashes": "Activer les guillemets et tirets typographiques",
+  "Smart quotes and dashes on": "Guillemets et tirets typographiques activés",
+  "Smart quotes and dashes off": "Guillemets et tirets typographiques désactivés",
   "“In the file” versions travel with every copy, but keep the text only — not footnote text. “This browser” versions are kept only here, for 30 days.": "Les versions « Dans le fichier » accompagnent chaque copie, mais ne gardent que le texte, pas celui des notes de bas de page. Celles de « Ce navigateur » ne sont gardées qu’ici, pendant 30 jours.",
   "Restored the version of {when}. Footnote text isn’t kept in saved versions, so {n} footnote(s) deleted since could not come back. ⌘Z undoes it.": "Version du {when} restaurée. Les versions enregistrées ne gardent pas le texte des notes de bas de page : {n} note(s) supprimée(s) depuis n’ont pas pu revenir. ⌘Z l’annule.",
   "This document is sealed, so this browser keeps no copies of it.": "Ce document est scellé : ce navigateur n’en conserve aucune copie.",

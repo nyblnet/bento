@@ -4,6 +4,10 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Turn off smart quotes and dashes": "スマート引用符とダッシュをオフにする",
+  "Turn on smart quotes and dashes": "スマート引用符とダッシュをオンにする",
+  "Smart quotes and dashes on": "スマート引用符とダッシュ: オン",
+  "Smart quotes and dashes off": "スマート引用符とダッシュ: オフ",
   "“In the file” versions travel with every copy, but keep the text only — not footnote text. “This browser” versions are kept only here, for 30 days.": "「ファイル内」のバージョンはすべてのコピーに含まれますが、保存されるのは本文のみで脚注の文は含まれません。「このブラウザー」のバージョンはここだけに 30 日間保存されます。",
   "Restored the version of {when}. Footnote text isn’t kept in saved versions, so {n} footnote(s) deleted since could not come back. ⌘Z undoes it.": "{when} のバージョンを復元しました。保存されたバージョンには脚注の文が含まれないため、その後削除された脚注 {n} 件は戻せませんでした。⌘Z で元に戻せます。",
   "This document is sealed, so this browser keeps no copies of it.": "この文書は封印されているため、このブラウザーはコピーを保存しません。",

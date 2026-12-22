@@ -45,6 +45,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-inline.ts
 
+    - name: Type smart-typography rig
+      # Smart quotes, dashes and the ellipsis as you type: which way a quote
+      # faces, the apostrophe cases ('90s, rock 'n' roll), what is deliberately
+      # left alone ((c) — contracts enumerate with it), and the guard that never
+      # rewrites across an atom, in code, or — in a tracked document — outside
+      # the author's own insertion, so reject-all still gives the original.
+      shell: bento-step {0}
+      run: node scripts/test-type-smartype.ts
+
     - name: Type model rig
       # The load contract (an unreadable file must never become an empty one
       # over live data), deterministic id repair, and the rule that marks and

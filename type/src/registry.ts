@@ -22,6 +22,7 @@ import './watermark.ts';  // page watermarks — DRAFT, CONFIDENTIAL — on scre
 import './blockgrip.ts';  // the margin handle that reorders a block, and ⌥⇧↑/↓
 import './reader.ts';    // Reading view: one column, no pages — phones and drafting
 import './seltoolbar.ts';  // the formatting bar that appears over a selection
+import './smartype.ts';   // smart quotes, dashes and the ellipsis as you type
 import './find.ts';    // find and replace — panel, ⌘F, replace all
 import './focus.ts';   // writing mode — focus, typewriter scrolling, word goal (view state only)
 // captions, automatic figure/table numbering and cross-references

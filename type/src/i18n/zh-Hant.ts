@@ -4,6 +4,10 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Turn off smart quotes and dashes": "關閉智慧型引號與破折號",
+  "Turn on smart quotes and dashes": "開啟智慧型引號與破折號",
+  "Smart quotes and dashes on": "智慧型引號與破折號已開啟",
+  "Smart quotes and dashes off": "智慧型引號與破折號已關閉",
   "“In the file” versions travel with every copy, but keep the text only — not footnote text. “This browser” versions are kept only here, for 30 days.": "「在檔案中」的版本會隨每個副本一起傳遞，但只保存正文，不含註腳文字。「此瀏覽器」的版本僅保存在這裡，保留 30 天。",
   "Restored the version of {when}. Footnote text isn’t kept in saved versions, so {n} footnote(s) deleted since could not come back. ⌘Z undoes it.": "已還原 {when} 的版本。儲存的版本不含註腳文字，因此之後刪除的 {n} 則註腳無法恢復。按 ⌘Z 可復原。",
   "This document is sealed, so this browser keeps no copies of it.": "此文件已封存，因此此瀏覽器不保留其副本。",
