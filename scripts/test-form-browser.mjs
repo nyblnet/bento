@@ -219,6 +219,52 @@ const SHELL = process.env.FORM_SHELL || new URL('../form/dist-single/Bento_Form.
 const NAME = 'Ada Lovelace'
 const CHOICE = 'Yes, I will be there'
 
+/** #1141's builder, by keyboard: into the outline (its one tab stop), then
+ *  the arrows to the row of `id` ('form' for the form itself). Selecting a
+ *  row is what puts its editors in the inspector. True when it got there. */
+/** Open a builder side panel ('start' the outline, 'end' the inspector) by
+ *  its own toggle, from the keyboard, when it is shut (a phone shuts them). */
+const openPanel = async (p, side) => {
+  const toggle = p.locator(`.fmb .bkp-${side} .bkp-toggle`).first()
+  if (await toggle.getAttribute('aria-expanded', { timeout: 5000 }) === 'false') {
+    await toggle.focus()
+    await p.keyboard.press('Enter')
+  }
+}
+const outlineTo = async (p, id) => {
+  await openPanel(p, 'start')
+  await p.locator('.fmb-tree .fmb-row[tabindex="0"]').focus({ timeout: 5000 })
+  for (let i = 0; i < 400; i++) {
+    const at = await p.evaluate(() => document.activeElement?.dataset?.row)
+    // the selection's editors are in the inspector: open it too, if shut
+    if (at === id) { await openPanel(p, 'end'); return true }
+    const all = await p.evaluate(() => [...document.querySelectorAll('.fmb-tree .fmb-row')].map((r) => r.dataset.row))
+    if (!all.includes(id)) return false
+    await p.keyboard.press(all.indexOf(id) > all.indexOf(at) ? 'ArrowDown' : 'ArrowUp')
+  }
+  return false
+}
+/** An inspector tab (question, logic, form), by keyboard: the selected tab,
+ *  then the arrows. True when it is showing. */
+const inspectorTab = async (p, tab) => {
+  await openPanel(p, 'end')
+  await p.locator('.fmb-tabs [aria-selected="true"]').focus({ timeout: 5000 })
+  for (let i = 0; i < 3; i++) {
+    if (await p.evaluate(() => document.activeElement?.dataset?.k) === `tab:${tab}`) return true
+    await p.keyboard.press('ArrowRight')
+  }
+  return await p.evaluate(() => document.activeElement?.dataset?.k) === `tab:${tab}`
+}
+/** Tab on from the focus until the control keyed `k` has it (at most `max`
+ *  presses). The number of presses, or -1. */
+const tabTo = async (p, k, max = 60) => {
+  for (let i = 0; i <= max; i++) {
+    if (await p.evaluate(() => document.activeElement?.dataset?.k) === k) return i
+    await p.keyboard.press('Tab')
+  }
+  return -1
+}
+
 /** A collector opens on its start screen (kiosk mode): press Start. Anything
  *  else is left as it is. */
 const pastStart = async (page) => {
@@ -2062,9 +2108,10 @@ try {
     // the builder: a rule set by keyboard alone, and the form reopened
     await loadRules(null)
     await owner.locator('[data-tab="build"]').click()
-    await owner.locator('[data-k="v-m|label"]').focus()
-    let hops = 0
-    while (hops++ < 40 && await owner.evaluate(() => document.activeElement?.dataset.k) !== 'v-m|maxPick') await owner.keyboard.press('Tab')
+    // the rules are in the inspector's Question tab once the question is selected
+    await outlineTo(owner, 'v-m')
+    await inspectorTab(owner, 'question')
+    const hops = await tabTo(owner, 'v-m|maxPick', 40)
     await owner.keyboard.type('2')
     const maxPick = await owner.evaluate(() => window.bento.doc.pages[0].items[0].maxPick)
     ok(maxPick === 2, `"Most to tick" is reached by Tab and set by typing (${hops} tabs, maxPick ${maxPick})`)
@@ -2078,6 +2125,7 @@ try {
     ok(bad.min === 2 && bad.invalid === 'true', `a minimum above the maximum is not stored, and the field says so (minPick ${bad.min}, aria-invalid ${bad.invalid})`)
     await owner.keyboard.press('Control+A')
     await owner.keyboard.type('1')
+    await outlineTo(owner, 'v-t')
     await owner.locator('[data-k="v-t|format"]').focus()
     const was = await owner.evaluate(() => document.activeElement?.selectedOptions?.[0]?.textContent)
     await owner.keyboard.press('ArrowUp')
@@ -2092,6 +2140,7 @@ try {
     ok(cust.focus === 'v-t|format' && cust.field === '[\\p{L}\\p{M}\\p{Nd}]+' && next === 'v-t|pattern',
       `arrowing to "Custom pattern" keeps focus on the select (${cust.focus}), the field starts from the preset (${cust.field}), and Tab goes to it (${next})`)
     // Accept responses, ticked off by the keyboard: the doc closes and the builder says so
+    await outlineTo(owner, 'form')
     await owner.locator('[data-k="form|accepting"]').focus()
     await owner.keyboard.press('Space')
     const sw = await owner.evaluate(() => ({ closed: window.bento.doc.settings?.closed, status: document.querySelector('.fm-build-closed')?.hidden === false }))
@@ -2109,10 +2158,12 @@ try {
     }))
     ok(when.at === when.want && when.status && when.focus === 'form|closesAt', `"Close on" set by keyboard is stored as the instant (${when.at}), the builder says it is closed, focus stays`)
     // right to left: the rules group's heading sits at the inline start (the right), measured, not read back
+    await outlineTo(owner, 'v-m')
     const rtl = await owner.evaluate(() => {
       document.documentElement.dir = 'rtl'
-      const card = document.querySelector('[data-item="v-m"]').getBoundingClientRect()
-      const head = document.querySelector('[data-item="v-m"] .fm-build-rules-h').getBoundingClientRect()
+      // the rules sit in the inspector, under the selected question
+      const card = document.querySelector('.fmb-insp-body').getBoundingClientRect()
+      const head = document.querySelector('.fmb-insp .fm-build-rules-h').getBoundingClientRect()
       const min = document.querySelector('[data-k="v-m|minPick"]').getBoundingClientRect()
       const max = document.querySelector('[data-k="v-m|maxPick"]').getBoundingClientRect()
       document.documentElement.dir = 'ltr'
@@ -2120,7 +2171,7 @@ try {
     })
     ok(rtl.gap < rtl.half && rtl.order, `in a right-to-left page the rules heading starts on the right (${Math.round(rtl.gap)}px from the edge) and "Fewest" comes before "Most" reading right to left`)
     await owner.locator('[data-k="v-m|minPick"]').scrollIntoViewIfNeeded()
-    await owner.locator('.fm-build-settings:not(.fm-design)').screenshot({ path: process.env.FORM_SHOTS ? join(process.env.FORM_SHOTS, 'validation-settings.png') : join(tmp, 's.png') })
+    await owner.locator('.fmb-insp').screenshot({ path: process.env.FORM_SHOTS ? join(process.env.FORM_SHOTS, 'validation-settings.png') : join(tmp, 's.png') })
     await owner.locator('[data-item="v-m"]').screenshot({ path: process.env.FORM_SHOTS ? join(process.env.FORM_SHOTS, 'validation-builder.png') : join(tmp, 'b.png') })
 
     // results: a response whose (respondent's) time is after closing is marked as such, and only that one
@@ -2178,16 +2229,27 @@ try {
     const focusedKey = () => bo.evaluate(() => document.activeElement?.dataset.k ?? '')
     const k = (key) => bo.locator(`[data-k="${key}"]`)
 
-    // the shortcut on the yes/no question, by keyboard: one rule per answer
-    ok(await k('b-name|branch').count() === 0 && await k('b3|jump:add').count() === 0,
-      'a text question offers no answer shortcut, and the last page has no "After this page" editor')
+    // the shortcut on the yes/no question, by keyboard: one rule per answer.
+    // Both live in the inspector's Logic tab, of the question or of the page.
+    await outlineTo(bo, 'b-name')
+    await inspectorTab(bo, 'logic')
+    const noShortcut = await k('b-name|branch').count() === 0
+    await outlineTo(bo, 'b3')
+    const noAfter = await k('b3|jump:add').count() === 0
+    ok(noShortcut && noAfter, 'a text question offers no answer shortcut, and the last page has no "After this page" editor')
+    await outlineTo(bo, 'b-own')
     await k('b-own|branch').focus()
     await bo.keyboard.press('Enter')
-    ok(await jumpsOf(0) === JSON.stringify([
+    const madeJumps = await jumpsOf(0)
+    const madeFocus = await focusedKey()
+    await outlineTo(bo, 'b-own')
+    const gaveWay = await k('b-own|branch').count() === 0
+    await outlineTo(bo, 'b1')
+    ok(madeJumps === JSON.stringify([
       { if: { all: [{ q: 'b-own', op: 'is', v: 'yes' }] }, to: 'b2' },
       { if: { all: [{ q: 'b-own', op: 'is', v: 'no' }] }, to: 'b2' },
-    ]) && await focusedKey() === 'b1|jump:0:to' && await k('b-own|branch').count() === 0,
-    `"Go to a page based on the answer" makes a rule per answer, focus on the first destination, and gives way to the rules (${await jumpsOf(0)}, focus ${await focusedKey()})`)
+    ]) && madeFocus === 'b1|jump:0:to' && gaveWay,
+    `"Go to a page based on the answer" makes a rule per answer, focus on the first destination, and gives way to the rules (${madeJumps}, focus ${madeFocus})`)
     // the second rule (No) goes to page 3: arrow keys on its destination
     await k('b1|jump:1:to').focus()
     await bo.keyboard.press('ArrowDown')
@@ -2201,6 +2263,7 @@ try {
       [...el.querySelectorAll('select')].map((s) => s.options[s.selectedIndex]?.textContent).join(' | '))
     ok(rule === '1. Do you have a pet? | is | No | Page 3: Contact', `the rule reads as it works (${rule})`)
     // a rule from scratch on page 2, by keyboard
+    await outlineTo(bo, 'b2')
     await k('b2|jump:add').focus()
     await bo.keyboard.press('Enter')
     ok(JSON.parse(await jumpsOf(1))?.length === 1 && await focusedKey() === 'b2|jump:0:q',
@@ -2211,13 +2274,17 @@ try {
     const flow = await bo.locator('.fm-flow-map').innerText().catch(() => '')
     ok(/If Do you have a pet\? is No: Page 3: Contact/.test(flow) && /Otherwise: Page 2: Your pet/.test(flow),
       `the flow overview says where each page goes (${JSON.stringify(flow)})`)
-    // author words that look like a slot stay the author's words
+    // author words that look like a slot stay the author's words (typed on
+    // the question's card; its Logic tab shows the flow too)
+    await outlineTo(bo, 'b-own')
     await k('b-own|label').fill('Pet {dest} {cond}?')
     const slotted = await bo.locator('.fm-flow-map').innerText().catch(() => '')
     ok(/If Pet \{dest\} \{cond\}\? is No: Page 3: Contact/.test(slotted), `a question named with "{dest}" keeps its name in the flow overview (${JSON.stringify(slotted)})`)
     await k('b-own|label').fill('Do you have a pet?')
 
     // an ending, by keyboard: title, text, and "show when" the answer is No
+    // (the Form tab: the form's row in the outline)
+    await outlineTo(bo, 'form')
     await k('form|ending:add').focus()
     await bo.keyboard.press('Enter')
     const eid = await bo.evaluate(() => window.bento.doc.endings?.[0]?.id ?? '')
@@ -2240,7 +2307,7 @@ try {
     await k('form|ending:add').focus()
     await bo.keyboard.press('Enter')
     await bo.keyboard.type('Thanks, pet people')
-    ok(await bo.locator('.fm-build-lint').isHidden(), 'nothing to fix')
+    ok(await bo.locator('.fmb-lint').isHidden(), 'nothing to fix')
 
     const file = join(tmp, 'pets-form.bento.html')
     writeFileSync(file, await bo.evaluate(() => window.bento.serializeCopy()))
@@ -2614,7 +2681,7 @@ try {
     await co.waitForFunction(() => !!window.bento.doc.collect?.priv, null, { timeout: 5000 }).catch(() => {})
     const k = (key) => co.locator(`[data-k="${key}"]`)
     const focusedKey = () => co.evaluate(() => document.activeElement?.dataset.k ?? '')
-    const lintText = () => co.locator('.fm-build-lint').innerText().catch(() => '')
+    const lintText = () => co.locator('.fmb-lint').innerText().catch(() => '')
     ok(await co.evaluate(() => window.bento.loadDoc({
       format: 'bento/form', version: 1, docId: '00000000-0000-4000-8000-00000000ca1c', title: 'Which pet are you?',
       collect: { ...window.bento.doc.collect },
@@ -2626,6 +2693,8 @@ try {
 
     // a variable, by keyboard
     ok(await co.locator('[data-k$=":add:"]').count() === 0 && await co.locator('.fm-calc-adds').count() === 0, 'no "adds" rows while the form has no calculation')
+    // the form's settings are the Form tab: its row in the outline
+    await outlineTo(co, 'form')
     await k('form|var:add').focus()
     await co.keyboard.press('Enter')
     const vid = await co.evaluate(() => window.bento.doc.vars?.[0]?.id ?? '')
@@ -2635,12 +2704,15 @@ try {
     ok(await co.evaluate(() => JSON.stringify(window.bento.doc.vars)) === JSON.stringify([{ id: vid, name: 'Cat points' }]), 'the name is typed in')
     ok(/No answer changes Cat points yet/.test(await lintText()), `a calculation nothing adds to is flagged (${JSON.stringify(await lintText())})`)
     ok(await co.locator('.fm-calc-token').first().textContent() === `{{var:${vid}}}`, 'its token is shown to copy into an ending')
-    // an option score, by keyboard: Tab from the option's label reaches nothing else first
+    // an option score, by keyboard, in the question's Question tab
+    await outlineTo(co, 'c-day')
+    await inspectorTab(co, 'question')
     const addKey = `c-day|opt:c-nap:add:${vid}`
     ok(await k(addKey).count() === 1 && await k(addKey).getAttribute('aria-label') === 'A long nap adds to Cat points',
       `each option has an "adds" field named for the option and the calculation (${await k(addKey).getAttribute('aria-label')})`)
     await k(addKey).focus()
     await co.keyboard.type('1')
+    await outlineTo(co, 'c-food')
     await k(`c-food|opt:c-fish:add:${vid}`).focus()
     await co.keyboard.type('1')
     const adds = await co.evaluate(() => JSON.stringify(window.bento.doc.pages[0].items.map((i) => i.options.map((o) => o.add ?? null))))
@@ -2648,6 +2720,7 @@ try {
     ok(!/No answer changes/.test(await lintText()), 'and the warning goes')
     // a number past the bound keeps nothing, not the shorter number typed on the way to it
     const bigKey = `c-day|opt:c-run:add:${vid}`
+    await outlineTo(co, 'c-day')
     await k(bigKey).focus()
     await co.keyboard.type('1e12')
     const big = await co.evaluate(() => JSON.stringify(window.bento.doc.pages[0].items[0].options[1].add ?? null))
@@ -2656,6 +2729,7 @@ try {
     for (let i = 0; i < 4; i++) await co.keyboard.press('Backspace')
 
     // an outcome ending whose condition tests the calculation, by keyboard
+    await outlineTo(co, 'form')
     await k('form|ending:add').focus()
     await co.keyboard.press('Enter')
     const eid = await co.evaluate(() => window.bento.doc.endings?.[0]?.id ?? '')
@@ -2678,7 +2752,7 @@ try {
     await k('form|ending:add').focus()
     await co.keyboard.press('Enter')
     await co.keyboard.type('You are a dog')
-    ok(await co.locator('.fm-build-lint').isHidden(), `nothing to fix (${JSON.stringify(await lintText())})`)
+    ok(await co.locator('.fmb-lint').isHidden(), `nothing to fix (${JSON.stringify(await lintText())})`)
     const quizFile = join(tmp, 'pet-quiz.bento.html')
     writeFileSync(quizFile, await co.evaluate(() => window.bento.serializeCopy()))
 
@@ -2812,10 +2886,13 @@ try {
     ok(loaded === true && await owner.locator('[data-builder] button', { hasText: /^Signature$/ }).count() > 0
       && await owner.locator('[data-builder] button', { hasText: /^File upload$/ }).count() > 0,
     'the builder offers Signature and File upload')
-    const fileCard = owner.locator('[data-builder] [data-item="s-file"]')
-    const editor = { accept: await fileCard.locator('input').evaluateAll((l) => l.map((i) => i.value)) }
+    // a file question's options are in the inspector once it is selected
+    await outlineTo(owner, 's-file')
+    await inspectorTab(owner, 'question')
+    const fileCard = owner.locator('[data-builder] .fmb-insp')
+    const editor = { accept: await fileCard.locator('[data-k^="s-file|"]').evaluateAll((l) => l.map((i) => i.value)) }
     ok(editor.accept.includes('.bin, image/png') && editor.accept.includes('4'),
-      `the file card shows its accepted types and its largest size in KB (${JSON.stringify(editor)})`)
+      `the file question's inspector shows its accepted types and its largest size in KB (${JSON.stringify(editor)})`)
     if (SHOTS) await fileCard.screenshot({ path: join(SHOTS, 'signature-builder.png') })
     const sigFile = join(tmp, 'sign.bento.html')
     writeFileSync(sigFile, await owner.evaluate(() => window.bento.serializeCopy()))
@@ -3046,31 +3123,46 @@ try {
     ok(await again.locator('[data-item="r-name"] input').inputValue() === 'Typed By Hand', 'a draft already typed wins over the link ending')
     await again.close()
 
-    // the builder at phone width, by keyboard: "Insert answer…" puts a token at the caret
+    // the builder at phone width, by keyboard: "Insert answer…" puts a token at
+    // the caret. The label is edited on the question's card; "Insert answer…"
+    // is in the inspector's Question tab (a drawer at this width).
     await owner.setViewportSize({ width: 390, height: 844 })
     await owner.locator('[data-tab="build"]').click()
+    await owner.waitForFunction(() => document.querySelector('.fmb .bkp-end')?.classList.contains('bkp-drawer'), null, { timeout: 5000 }).catch(() => {})
+    const hit = owner.locator('[data-item="r-last"] .fmb-card-hit')
+    if (await hit.count()) { await hit.focus(); await owner.keyboard.press('Enter') }
     const label = owner.locator('[data-item="r-last"] textarea').first()
     await label.focus()
     await owner.keyboard.press('End')
     await owner.keyboard.type(' ')
-    await owner.keyboard.press('Tab')
-    const trigger = owner.locator('[data-item="r-last"] .fm-recall-btn').first()
-    ok(await trigger.evaluate((b) => b === document.activeElement), 'Tab from the label lands on "Insert answer…"')
+    const props = owner.locator('.bkp-end .bkp-toggle')
+    if (await props.getAttribute('aria-expanded') === 'false') { await props.focus(); await owner.keyboard.press('Enter') }
+    await inspectorTab(owner, 'question')
+    const trigger = owner.locator('.fmb-insp .fm-recall-btn').first()
+    let reached = false
+    for (let i = 0; i < 30 && !reached; i++) {
+      reached = await trigger.evaluate((b) => b === document.activeElement).catch(() => false)
+      if (!reached) await owner.keyboard.press('Tab')
+    }
+    ok(reached, 'from the inspector\'s Question tab, Tab reaches "Insert answer…" for the label')
     await owner.keyboard.press('ArrowDown')
-    const offered = await owner.locator('[data-item="r-last"] .bkm-open .bkm-item').allInnerTexts()
+    const offered = await owner.locator('.fmb-insp .bkm-open .bkm-item').allInnerTexts()
     ok(offered.length === 4 && /^1\. Your name$/.test(offered[0]) && offered.some((x) => /src/.test(x)) && !offered.some((x) => /Hello/.test(x)),
       `it offers the earlier questions and hidden field, not text blocks (${JSON.stringify(offered)})`)
     await owner.keyboard.press('Enter')
     const after = await owner.evaluate(() => {
       const it = window.bento.doc.pages[1].items.find((i) => i.id === 'r-last')
       const ta = document.querySelector('[data-item="r-last"] textarea')
-      return { label: it.label, focus: document.activeElement === ta, caret: ta?.selectionStart, hint: document.querySelector('[data-item="r-last"] .fm-recall-hint')?.textContent, wide: document.documentElement.scrollWidth <= window.innerWidth }
+      return { label: it.label, focus: document.activeElement === ta, caret: ta?.selectionStart, hint: document.querySelector('.fmb-insp .fm-recall-hint')?.textContent, wide: document.documentElement.scrollWidth <= window.innerWidth }
     })
     ok(after.label === 'Anything else? {{r-name}}' && after.focus && after.caret === after.label.length && after.hint === 'Respondents see: Anything else? [Q1: Your name]' && after.wide,
       `Enter inserts the token at the caret, focus goes back to the field, and the line under it reads the token at 390px with no sideways scroll (${JSON.stringify(after)})`)
-    const lints = await owner.locator('.fm-build-lint').innerText()
+    const lints = await owner.locator('.fmb-lint').textContent()
     ok(/recalls an answer that is not given until later/.test(lints), `the text block recalling a later question is listed to fix (${lints})`)
 
+    // the form's own settings: Esc on the canvas, outside a field, selects the form
+    await owner.locator('.fmb-card-hit').first().focus()
+    await owner.keyboard.press('Escape')
     // "Prefilled link…": choose values, read the link ending
     await owner.locator('[data-k="form|prefill"]').click()
     const dlg = owner.locator('.bkd-card')
@@ -3205,7 +3297,7 @@ try {
 
     // the Translate view, by keyboard alone
     await owner.locator('[data-tab="build"]').click()
-    const trigger = owner.locator('.fm-bar [aria-haspopup="menu"]')
+    const trigger = owner.locator('.fm-right [aria-haspopup="menu"]')
     await trigger.focus()
     await owner.keyboard.press('Enter')
     let found = false
@@ -3254,7 +3346,7 @@ try {
     const po = await openIn(phone, SHELL, 'owner (phone)')
     await po.waitForFunction(() => !!window.bento.doc.collect?.priv, null, { timeout: 5000 }).catch(() => {})
     await po.evaluate((d) => window.bento.loadDoc({ ...d, collect: { ...window.bento.doc.collect } }), ML)
-    await po.locator('.fm-bar [aria-haspopup="menu"]').click()
+    await po.locator('.fm-right [aria-haspopup="menu"]').click()
     await po.locator('.bkm-item', { hasText: 'Translate…' }).click({ timeout: 3000 }).catch(() => {})
     await po.waitForSelector('.fm-tr-card', { timeout: 3000 }).catch(() => {})
     const geo = await po.evaluate(() => {
@@ -3306,7 +3398,7 @@ try {
     }
     if (SHOTS && geo.cardW) {
       await pf.screenshot({ path: join(SHOTS, 'languages-fill-phone.png') })
-      await owner.locator('.fm-bar [aria-haspopup="menu"]').click()
+      await owner.locator('.fm-right [aria-haspopup="menu"]').click()
       await owner.locator('.bkm-item', { hasText: 'Translate…' }).click()
       await owner.waitForSelector('.fm-tr-card')
       await owner.screenshot({ path: join(SHOTS, 'languages-translate-desktop.png') })
@@ -3330,6 +3422,9 @@ try {
     /** an edit through the builder's own fields */
     const edit = async (title, label) => {
       await hp.locator('[data-k="form|title"]').fill(title)
+      // a question's label is edited on its card, once the card is selected
+      const hit = hp.locator(`[data-item="${firstLabel.id}"] .fmb-card-hit`)
+      if (await hit.count()) await hit.click()
       await hp.locator(labelSel).fill(label)
       await hp.locator('[data-k="form|title"]').blur()
     }
@@ -3739,12 +3834,19 @@ try {
     })
     const loaded = await qo.evaluate((d) => window.bento.loadDoc({ ...d, collect: { ...window.bento.doc.collect } }), quizDoc(true))
     // the builder path: the wrong-answer feedback of "2 + 2" is typed into its field
-    const fbField = qo.locator('[data-builder] [data-item="qz-sum"] label.fm-build-feedback', { hasText: 'Feedback when wrong' }).locator('textarea')
+    // (#1141's inspector shows one question at a time: each is selected in turn)
+    let fields = 0
+    for (const id of ['qz-name', 'qz-cap', 'qz-sum']) {
+      await outlineTo(qo, id).catch(() => false)
+      await inspectorTab(qo, 'question').catch(() => false)
+      fields += await qo.locator('[data-builder] .fmb-insp .fm-build-feedback textarea').count()
+    }
+    const fbField = qo.locator('[data-builder] .fmb-insp label.fm-build-feedback', { hasText: 'Feedback when wrong' }).locator('textarea')
     await fbField.fill('Count again.', { timeout: 3000 }).catch(() => {})
-    const built = await qo.evaluate(() => ({
-      fields: document.querySelectorAll('[data-builder] .fm-build-feedback textarea').length,
+    const built = await qo.evaluate((n) => ({
+      fields: n,
       sum: window.bento.doc.pages[0].items[2].feedbackWrong,
-    }))
+    }), fields)
     ok(loaded === true && built.fields === 6 && built.sum === 'Count again.',
       `a quiz's builder offers right / wrong feedback on every graded question, and typing there sets it (${JSON.stringify(built)})`)
 
@@ -4401,7 +4503,8 @@ try {
     watch(own, 'returnmail owner')
     await own.goto(SHELL)
     await own.waitForFunction(() => !!window.bento?.doc?.collect?.priv, null, { timeout: 8000 })
-    // Build, keyboard only: focus the field and type into it
+    // Build, keyboard only: the form's row in the outline (its Form tab), then the field
+    await outlineTo(own, 'form')
     const field = own.locator('[data-k="form|returnTo"]')
     ok(await field.count() === 1 && await field.getAttribute('type') === 'email',
       'Build has a "Responses come back to" email field')
@@ -4415,7 +4518,7 @@ try {
     const stored = await own.evaluate(() => window.bento.doc.settings?.returnTo)
     ok(stored === RETURN_TO && /will not be offered/.test(badHint) && /only sealed text/.test(goodHint),
       `typing an address stores settings.returnTo, and the hint says when an address will not be offered (${JSON.stringify({ stored, badHint, goodHint })})`)
-    if (SHOTS) await own.locator('.fm-build-settings:not(.fm-design)').screenshot({ path: join(SHOTS, 'returnmail-build.png') })
+    if (SHOTS) await own.locator('.fmb-insp').screenshot({ path: join(SHOTS, 'returnmail-build.png') })
 
     // Results' empty state names it
     await own.locator('[data-tab="results"]').click()
@@ -4605,6 +4708,10 @@ try {
     // Its own try: without the fields, the rows below still run (and say
     // what a build without kiosk mode does), each on its own.
     try {
+      // the collector's timings are form settings: the Form tab
+      await owner.bringToFront()
+      await owner.locator('[data-tab="build"]').click({ timeout: 5000 })
+      await outlineTo(owner, 'form')
       await owner.locator('[data-k="form|kioskIdle"]').fill('999', { timeout: 5000 })
       const clamped = await owner.evaluate(() => window.bento.doc.settings?.kioskIdle)
       await owner.locator('[data-k="form|kioskIdle"]').fill('2')
@@ -5132,6 +5239,8 @@ try {
     watch(ds, 'design panel')
     await ds.goto(SHELL)
     await ds.waitForFunction(() => window.bento?.doc)
+    // the Design section is in the inspector's Form tab: the form's row in the outline
+    await outlineTo(ds, 'form').catch(() => false)
     const panel = () => ds.evaluate(() => {
       const radios = [...document.querySelectorAll('[data-design] [role="radiogroup"] [role="radio"]')]
       return {
@@ -5169,6 +5278,8 @@ try {
       const b = await ds.evaluate(() => { const r = document.querySelector('[data-design-preview]').getBoundingClientRect(); const h = document.querySelector('.fm-design-pv-head').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, hy: h.y + h.height / 2, hx: h.x + h.width - 8 } })
       pvPage = await pixel(ds, b.x + 4, b.y + b.h - 4)
       pvHead = await pixel(ds, b.hx, b.hy)
+      // in the inspector's column the section's head and the preview are not on screen together
+      await ds.locator('[data-design] .fm-design-head').scrollIntoViewIfNeeded()
       const s = await ds.evaluate(() => { const r = document.querySelector('[data-design] .fm-design-head').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + 2 } })
       chromePx = await pixel(ds, s.x, s.y)
     })
@@ -5180,6 +5291,7 @@ try {
     await act(() => ds.locator('[data-tab="preview"]').click())
     const tabPx = await pixel(ds, 4, 300)
     await act(() => ds.locator('[data-tab="build"]').click())
+    await act(() => outlineTo(ds, 'form'))
     const designFile = join(tmp, 'design.bento.html')
     writeFileSync(designFile, await ds.evaluate(() => window.bento.serializeCopy()))
     const dc = await context.newPage()
@@ -5275,6 +5387,10 @@ try {
 
     // a phone
     await ds.setViewportSize({ width: 390, height: 844 })
+    // at phone width the inspector is a drawer: opened by its own toggle, once
+    // the resize has made it one
+    await ds.waitForFunction(() => document.querySelector('.fmb .bkp-end')?.classList.contains('bkp-drawer'), null, { timeout: 5000 }).catch(() => {})
+    await act(() => openPanel(ds, 'end'))
     const phone = await ds.evaluate(() => {
       const r = (s) => document.querySelector(s)?.getBoundingClientRect()
       return {

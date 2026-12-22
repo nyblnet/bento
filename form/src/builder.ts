@@ -56,6 +56,7 @@ import { attachTooltip } from '../../kernel/src/ui/tooltip.ts'
 import '../../kernel/src/ui/panel.css'
 import '../../kernel/src/ui/tooltip.css'
 import './builder.css'
+import './builderport.css'
 
 const SCALE_MIN = 0
 const SCALE_MAX = 10
@@ -2595,6 +2596,9 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
         cond ?? h('p', 'fmb-hint', t('Conditions can only look at earlier questions, and this is the first one.')),
         h('p', 'fmb-hint', t('A hidden question is not asked, and its answer is not sent.')))]
       if (branch) out.push(section(t('After this page'), branch))
+      // the whole form's flow, here too: a renamed question renames it as typed
+      const map = bare(flowOverview())
+      if (map) out.push(map)
       return out
     }
     if (page) {
