@@ -198,6 +198,14 @@ try {
     const m = (await slideEls(p)).length
     await p.keyboard.press('Escape'); await p.waitForTimeout(150)
     ok(!(await p.$('.ed-diagrampick')) && (await slideEls(p)).length === m, 'Esc closes it and inserts nothing')
+    // a press on the picker's own padding drops focus to the page
+    await p.keyboard.press(`${MOD}+k`); await p.waitForTimeout(150)
+    await p.keyboard.type('diagram'); await p.keyboard.press('Enter'); await p.waitForTimeout(200)
+    const pb = await p.locator('.ed-diagrampick').boundingBox()
+    await p.mouse.click(pb.x + 4, pb.y + 4); await p.waitForTimeout(80)
+    const lost = await p.evaluate(() => !!document.querySelector('.ed-diagrampick') && !document.activeElement?.closest('.ed-diagrampick'))
+    await p.keyboard.press('Escape'); await p.waitForTimeout(150)
+    ok(lost && !(await p.$('.ed-diagrampick')), `Esc closes it with focus on the page too (${lost ? 'focus had left' : 'focus never left'})`)
   })
   await ctx.close()
 
