@@ -119,7 +119,10 @@ try {
   const after = await pg.evaluate(() => window.bento.doc.body.map((b) => b.text).join('\n'))
   ok(after === before.text, 'one ⌘Z restores the document that was open')
   const id2 = await pg.evaluate(() => ({ docId: window.bento.doc.docId, collab: window.bento.doc.collab }))
-  ok(id2.docId === before.docId && JSON.stringify(id2.collab) === JSON.stringify(before.collab), 'and after the undo it is still the same document with the same keys')
+  // `collab.sync` is not a credential: it is the saved sync STATE, which
+  // collab.ts stamps 500 ms after an edit — whether it has landed yet is timing.
+  const creds = ({ sync, ...c } = {}) => JSON.stringify(c)
+  ok(id2.docId === before.docId && !!before.collab?.key && creds(id2.collab) === creds(before.collab), 'and after the undo it is still the same document with the same keys')
 
   // ---- a dropped .docx opens; a dropped text file is left alone
   const drop = (name, type, b64) => pg.evaluate(async ({ name, type, b64 }) => {
