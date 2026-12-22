@@ -2695,7 +2695,13 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       }])
       return
     }
-    store.commit(out.patches)
+    // Never into a table placed on this grid: the plan read the grid's cells,
+    // not the table's, and a table fills from its own columns.
+    const patches = cv ? grid.routeCanvasPatches(out.patches, 'look') : out.patches
+    if (!patches.length) { showFindings(findingsEl, [{ message: t('Flash Fill found no empty cells to fill.') }]); return }
+    const hidden = grid.hiddenNote(patches)
+    store.commit(patches)
+    if (hidden) showFindings(findingsEl, [{ message: hidden }])
     toast(t('Flash Fill changed {n} cells').replace('{n}', String(out.filled)))
   }
 

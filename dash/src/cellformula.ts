@@ -616,6 +616,7 @@ export function bindRefs(src: string, scope: RefScope = NO_SHEETS): { expr: stri
     return { expr: named.expr, deps: [{ name: '', cells: [], nameCycle: named.cycle }] }
   }
   src = named.expr
+  const ranges: Array<{ dep: Dep; sheet?: string; box: RangeRef | null; at: { row: number; col: number; rows: number; cols: number } }> = []
   const expr = mapRefs(src, (u) => {
     const name = `_a1_${deps.length}`
     const sheet = u.sheet
@@ -640,17 +641,19 @@ export function bindRefs(src: string, scope: RefScope = NO_SHEETS): { expr: stri
       deps.push({ name, sheet, cells: [], tooBig: true })
       return name
     }
-    const box = scope.clip({ from: u.from, to: u.to }, sheet)
-    const cells = box === null ? [] : expandRange(box)
-    if (cells === null) {
-      deps.push({ name, sheet, cells: [], tooBig: true })
-      return name
-    }
-    if (sheet !== undefined) for (const c of cells as ScopedRef[]) c.sheet = sheet
-    const width = box === null ? 0 : Math.abs(box.to.col - box.from.col) + 1
-    deps.push({ name, sheet, cells, width, at })
+    const dep: Dep = { name, sheet, cells: [], at }
+    deps.push(dep)
+    ranges.push({ dep, sheet, box: scope.clip({ from: u.from, to: u.to }, sheet), at })
     return name
   })
+  for (const r of ranges) {
+    const box = alike(r, ranges)
+    const cells = box === null ? [] : expandRange(box)
+    if (cells === null) { r.dep.tooBig = true; continue }
+    if (r.sheet !== undefined) for (const c of cells as ScopedRef[]) c.sheet = r.sheet
+    r.dep.cells = cells
+    r.dep.width = box === null ? 0 : Math.abs(box.to.col - box.from.col) + 1
+  }
   // `ROW(B5)` asks where B5 IS, not what it holds — see `Dep.positional`.
   if (/\b(?:ROWS?|COLUMNS?)\s*\(/i.test(expr)) {
     for (const m of expr.matchAll(/\b(?:ROWS?|COLUMNS?)\s*\(\s*(_a1_\d+)\s*\)/gi)) {
@@ -661,6 +664,34 @@ export function bindRefs(src: string, scope: RefScope = NO_SHEETS): { expr: stri
   // The scanner leaves `#REF!` alone (it is not a reference), so look for it in
   // the ORIGINAL text — the rewrite may have introduced names around it.
   return { expr, deps: src.includes(REF_ERR) ? [{ name: '', cells: [], dead: true }] : deps }
+}
+
+/**
+ * A clipped range, let out to match the others WRITTEN the same size.
+ *
+ * Each range is clipped to what its own columns hold, so `SUMPRODUCT(A:A, B:B)`
+ * over a column of three and a column of five bound three cells and five, and
+ * was #VALUE!; `FILTER(A:A, B:B>5)` likewise. In Excel two ranges of one written
+ * height always pair. So ranges of the same written height share the longest
+ * clipped one, and the same for width. A range on its own is clipped as before.
+ */
+function alike(
+  r: { box: RangeRef | null; at: { row: number; col: number; rows: number; cols: number } },
+  all: ReadonlyArray<typeof r>,
+): RangeRef | null {
+  let rows = 0
+  let cols = 0
+  for (const o of all) {
+    if (!o.box) continue
+    if (o.at.rows === r.at.rows) rows = Math.max(rows, o.box.to.row - o.at.row + 1)
+    if (o.at.cols === r.at.cols) cols = Math.max(cols, o.box.to.col - o.at.col + 1)
+  }
+  if (!rows || !cols) return r.box
+  const abs = { absCol: false, absRow: false }
+  return {
+    from: { row: r.at.row, col: r.at.col, ...abs },
+    to: { row: r.at.row + rows - 1, col: r.at.col + cols - 1, ...abs },
+  }
 }
 
 /** Every position a formula reads, for the dependency graph. */
@@ -1634,7 +1665,7 @@ export function tableCellSource(
       // Only a COMPUTED column pays for the resolution. A plain stored column
       // is read straight out of the dictionary, which is what keeps a reference
       // into an ordinary dataset free.
-      const vec = col.formula ? comp()?.get(col.id) : undefined
+      const vec = col.formula || col.kind ? comp()?.get(col.id) : undefined
       return (vec ? vec[r] ?? null : readCell(sheet.data[col.id], r) as Cell)
     },
     formulaCells: () => {

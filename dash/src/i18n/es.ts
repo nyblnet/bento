@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const es: Catalog = {
+  "Cells in a table can’t be merged.": "Las celdas de una tabla no se pueden combinar.",
   "a spreadsheet here has no conditional formats yet": "una hoja de cálculo aquí aún no tiene formatos condicionales",
   "Open link (or Ctrl+click the cell)": "Abrir enlace (o Ctrl+clic en la celda)",
   "dash doesn’t yet compute {fns} exactly as Excel does": "dash aún no calcula {fns} exactamente como Excel",

@@ -21,6 +21,7 @@
 
 import { formatValue, formatTemporalValue, shownCode, codeColor, alignFor, TYPE_LABEL, AGG_SHORT } from './format.ts'
 import { liveSheet, isDerived } from './derived.ts'
+import { computedColumns } from './links.ts'
 import { isTemporal } from './datetime.ts'
 import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnType, Sheet, TableSheet } from './model.ts'
 import { appearanceCss } from './cellfmt.ts'
@@ -3318,7 +3319,8 @@ export class Grid {
     // 100-row spill would otherwise paint 40 rows and stop, with no sign
     // that the rest of the answer exists.
     const rc = canvasHasFormulas(s)
-      ? recalcWorkbook(workbookSources(this.store.doc), this.store.doc.modified).get(s.id)
+      ? recalcWorkbook(workbookSources(this.store.doc, (tb) => // rollups and links have no formula for the engine to run
+        tb.columns.some((c) => c.kind) ? computedColumns(this.store.doc, tb) : undefined), this.store.doc.modified).get(s.id)
       : undefined
     this.cellValues = rc?.values ?? EMPTY_CELLS
     this.cellLinks = rc?.links ?? EMPTY_LINKS
@@ -3333,7 +3335,7 @@ export class Grid {
     // A PLACED TABLE is part of the used range: a 100k-row table on a grid
     // with three cells of its own still scrolls to its last row.
     this.placed = placedList(this.store.doc, s.id)
-    this.placedVal = this.placed.length ? placedReader(this.placed, this.store.doc.modified) : null
+    this.placedVal = this.placed.length ? placedReader(this.placed, this.store.doc.modified, (tb) => computedColumns(this.store.doc, tb)) : null
     const pt = placedExtent(this.placed)
     this.cvUsed = {
       rows: Math.max(used.rows, sp.rows, mr, pt.rows), cols: Math.max(used.cols, sp.cols, mc, pt.cols),
@@ -3509,7 +3511,7 @@ export class Grid {
     this.landVisible(s)
     const ext = this.canvasExtent(s, this.sel.cursor)
     this.sel.resize(ext.rows, ext.cols)
-    const ms = mergesOf(s)
+    const ms = this.cvMerges(s)
     this.snapToMerges(ms)
     const rs = this.rowSizes(s, ext.rows)
     const lefts = this.colLefts(s, ext.cols)
@@ -3558,13 +3560,13 @@ export class Grid {
       const rowSel = i >= box.top && i <= box.bottom
       const cells: string[] = []
       for (let c = c0; c < c1; c++) {
+        if (lefts[c + 1] === lefts[c]) continue // a collapsed column
         // UNDER A MERGE: a blank placeholder that keeps the row's flex layout,
         // and nothing else — the merge is painted once, over it, below.
         if (ms.length && mergeAt(ms, i, c)) {
           cells.push(`<div class="dg-cell dg-merged" aria-hidden="true" data-ci="${c}" style="width:${this.canvasColW(s, c)}px${hst}"></div>`)
           continue
         }
-        if (lefts[c + 1] === lefts[c]) continue // a collapsed column
         const key = canvasKey(i, c)
         const cell = s.cells[key]
         const v = this.cvValueAt(i, c)
@@ -3603,29 +3605,13 @@ export class Grid {
         // loop above calls the same function. Two paint sites with two ideas
         // of what "bold" means is how they drifted the first time.
         st += appearanceCss(cell)
-        // a code's section colour (`[Red]`) — a fixed palette value, never file text
-        const fc = isErr(v) ? undefined : codeColor(v, cell?.format)
-        if (fc) st += `;color:${fc}`
-        const rule = dvRules.length ? canvasRuleAt(dvRules, i, c) : null
-        const why = rule ? violationOf(rule, v) : null
-        const dvCls = (why !== null ? ` ${INVALID_CLASS}` : '') + (rule && hasDropdown(rule) ? ' dv-list' : '')
-        const dvArrow = rule && hasDropdown(rule) ? DROPDOWN_HTML : ''
-        const dvTitle = why !== null ? ` title="${esc(why)}"` : ''
-        // A HYPERLINK cell: styled as a link, with a small ↗ to open it. The
-        // markup carries NO address — the click reads it back (`cvLinkAt`).
-        const linked = cell?.f !== undefined && this.cvLinkAt(i, c) !== null
-        const source = this.showFormulas && cell?.f ? cell.f : null // ctrl+` shows the formula, whatever it draws
-        const face = source !== null ? esc(source) : this.cellFace(isCheckCell(cell) ? checkState(v) : null,
-          cell?.f !== undefined, rule, v, esc(canvasShown(cell, v)))
+        const face = this.cvFace(cell, v, i, c, dvRules)
+        st += face.css
         cells.push(
-          `<div class="dg-cell${linked ? ' dg-link' : ''}${cell?.note ? ' dg-noted' : ''}${isErr(v) ? ' dg-err' : ''}` +
-          `${inSel ? ' dg-sel' : ''}${isCursor ? ' dg-cursor' : ''}${hit}${chg}${dvCls}"${dvTitle} ` +
+          `<div class="dg-cell${face.cls}${inSel ? ' dg-sel' : ''}${isCursor ? ' dg-cursor' : ''}${hit}${chg}"${face.title} ` +
           `role="gridcell" aria-colindex="${ariaColIndex(c)}" aria-selected="${inSel}" ` +
           `tabindex="${isCursor ? 0 : -1}" ` +
-          `data-ci="${c}" data-key="${key}"${spark ? ' data-spark=""' : ''} style="${st}">` +
-          `<span class="dg-v">${face}</span>${dvArrow}` +
-          (linked ? `<span class="dg-linkgo" role="link" title="${esc(t('Open link (or Ctrl+click the cell)'))}">↗</span>` : '') +
-          '</div>')
+          `data-ci="${c}" data-key="${key}"${spark ? ' data-spark=""' : ''} style="${st}">${face.html}</div>`)
       }
       body.push(
         `<div class="dg-row" role="row" aria-rowindex="${ariaRowIndex(i)}" data-row="${i}" style="top:${rs.top(i)}px${hst}">` +
@@ -3642,7 +3628,7 @@ export class Grid {
     const surface = this.table.parentElement!
     surface.style.backgroundImage = ''
     this.head.innerHTML = this.canvasHeader(c0, c1, lefts, padLeft, box)
-    this.table.innerHTML = body.join('') + this.mergeOverlays(s, ms, rs, lefts, ext, { r0, r1, c0, c1 }) +
+    this.table.innerHTML = body.join('') + this.mergeOverlays(s, ms, rs, lefts, ext, { r0, r1, c0, c1 }, dvRules, sparks) +
       this.canvasOutline(rs, lefts, ext) + this.antsHtml((b) => this.canvasRect(b))
     if (sparks.length) this.drawSparks(sparks)
     if (this.placed.length) this.paintPlaced(rs, lefts, ext, { r0, r1, c0, c1 }, ptText)
@@ -3702,6 +3688,53 @@ export class Grid {
     })
   }
 
+  /** The merges on screen. One a placed table covers is kept but hidden, like
+   *  the cells under it: it neither draws nor catches the selection there. */
+  private cvMerges(s: CanvasSheet): readonly Merge[] {
+    const ms = mergesOf(s)
+    if (!ms.length || !this.placed.length) return ms
+    return ms.filter((m) => !this.overTable({ top: m.r0, left: m.c0, bottom: m.r1, right: m.c1 }))
+  }
+
+  /** Does any table placed on this grid touch the box? */
+  private overTable(b: Box): boolean {
+    return this.placed.some((j) => {
+      const r = j.rect
+      return b.top <= r.r1 && b.bottom >= r.r0 && b.left <= r.c1 && b.right >= r.c0
+    })
+  }
+
+  /**
+   * What a spreadsheet cell draws INSIDE its box, and the classes, title and
+   * colour that go with it: the text or formula, a checkbox, a dropdown chip and
+   * its arrow, a link's ↗, a rule's mark, a format code's colour. One spelling
+   * for an ordinary cell and for a merge (`mergeOverlays`), which showed only
+   * plain text while each of these was drawn in the row loop alone.
+   */
+  private cvFace(
+    cell: CanvasCell | undefined, v: unknown, row: number, col: number, dvRules: ReturnType<typeof canvasRules>,
+  ): { cls: string; title: string; css: string; html: string } {
+    // a code's section colour (`[Red]`) — a fixed palette value, never file text
+    const fc = isErr(v) ? undefined : codeColor(v, cell?.format)
+    const rule = dvRules.length ? canvasRuleAt(dvRules, row, col) : null
+    const why = rule ? violationOf(rule, v) : null
+    const list = !!rule && hasDropdown(rule)
+    // A HYPERLINK cell: styled as a link, with a small ↗ to open it. The
+    // markup carries NO address — the click reads it back (`cvLinkAt`).
+    const linked = cell?.f !== undefined && this.cvLinkAt(row, col) !== null
+    const source = this.showFormulas && cell?.f ? cell.f : null // ctrl+` shows the formula, whatever it draws
+    const face = source !== null ? esc(source) : this.cellFace(isCheckCell(cell) ? checkState(v) : null,
+      cell?.f !== undefined, rule, v, esc(canvasShown(cell, v)))
+    return {
+      cls: `${linked ? ' dg-link' : ''}${cell?.note ? ' dg-noted' : ''}${isErr(v) ? ' dg-err' : ''}` +
+        `${why !== null ? ` ${INVALID_CLASS}` : ''}${list ? ' dv-list' : ''}`,
+      title: why !== null ? ` title="${esc(why)}"` : '',
+      css: fc ? `;color:${fc}` : '',
+      html: `<span class="dg-v">${face}</span>${list ? DROPDOWN_HTML : ''}` +
+        (linked ? `<span class="dg-linkgo" role="link" title="${esc(t('Open link (or Ctrl+click the cell)'))}">↗</span>` : ''),
+    }
+  }
+
   /**
    * Every merge that reaches into the painted window, as ONE absolutely placed
    * cell over the rectangle it spans, showing the ANCHOR's value and format.
@@ -3716,6 +3749,7 @@ export class Grid {
     rs: { top: (i: number) => number; height: (i: number) => number },
     lefts: number[], ext: { rows: number; cols: number },
     win: { r0: number; r1: number; c0: number; c1: number },
+    dvRules: ReturnType<typeof canvasRules>, sparks: Array<{ spec: SparkSpec; w: number; h: number }>,
   ): string {
     let out = ''
     for (const m of ms) {
@@ -3736,14 +3770,18 @@ export class Grid {
       const hit = this.findHits.has(fk) ? (this.findCur === fk ? ' dg-find dg-find-cur' : ' dg-find') : ''
       let st = `left:${left}px;top:${top}px;width:${width}px;height:${height}px;text-align:${canvasAlign(cell, v)}`
       st += cell?.wrap ? ';line-height:1.35;white-space:normal;padding-top:3px' : `;line-height:${height - 1}px`
-      st += appearanceCss(cell)
-      out += `<div class="dg-cell dg-merge${cell?.note ? ' dg-noted' : ''}${isErr(v) ? ' dg-err' : ''}` +
-        `${inSel ? ' dg-sel' : ''}${isCursor ? ' dg-cursor' : ''}${hit}" ` +
+      if (width <= 0 || height <= 0) continue // every row or column of it is collapsed
+      const face = this.cvFace(cell, v, m.r0, m.c0, dvRules)
+      st += appearanceCss(cell) + face.css
+      const spark = v === null && !this.showFormulas ? this.cellSparks?.get(cellKey(m.r0, m.c0)) : undefined
+      if (spark) sparks.push({ spec: spark, w: width, h: height })
+      const chg = this.changeMarks?.get(s.id)?.has(key) ? ' dg-changed' : ''
+      out += `<div class="dg-cell dg-merge${face.cls}` +
+        `${inSel ? ' dg-sel' : ''}${isCursor ? ' dg-cursor' : ''}${hit}${chg}"${face.title} ` +
         `role="gridcell" aria-rowindex="${ariaRowIndex(m.r0)}" aria-colindex="${ariaColIndex(m.c0)}" ` +
         `aria-rowspan="${m.r1 - m.r0 + 1}" aria-colspan="${m.c1 - m.c0 + 1}" aria-selected="${inSel}" ` +
         `tabindex="${isCursor ? 0 : -1}" data-row="${m.r0}" data-ci="${m.c0}" data-key="${key}" ` +
-        `data-merge="${m.r0},${m.c0},${m.r1},${m.c1}" style="${st}">` +
-        `<span class="dg-v">${esc(canvasShown(cell, v))}</span></div>`
+        `data-merge="${m.r0},${m.c0},${m.r1},${m.c1}"${spark ? ' data-spark=""' : ''} style="${st}">${face.html}</div>`
     }
     return out
   }
@@ -3780,7 +3818,7 @@ export class Grid {
   private leaveMerge(dr: number, dc: number): void {
     const s = this.canvas
     if (!s) return
-    const ms = mergesOf(s)
+    const ms = this.cvMerges(s)
     const m = ms.length ? mergeAt(ms, this.sel.cursor.row, this.sel.cursor.col) : null
     if (!m) return
     const b = normalize(this.sel.active)
@@ -3803,7 +3841,7 @@ export class Grid {
   private cycleOverMerges(across: boolean, back: boolean): boolean {
     const s = this.canvas
     if (!s || !this.sel.isRange()) return false
-    const ms = mergesOf(s)
+    const ms = this.cvMerges(s)
     const b = normalize(this.sel.active)
     if (!ms.length || !touchesMerge(ms, b)) return false
     const cells = (b.bottom - b.top + 1) * (b.right - b.left + 1)
@@ -3824,7 +3862,7 @@ export class Grid {
   private extendPastMerge(dr: number, dc: number): boolean {
     const s = this.canvas
     if (!s) return false
-    const ms = mergesOf(s)
+    const ms = this.cvMerges(s)
     if (!ms.length) return false
     const was = normalize(this.sel.active)
     const anchor = { ...this.sel.active.anchor }
@@ -3849,7 +3887,7 @@ export class Grid {
   /** The merges on this sheet, as A1 ranges — the scripting surface's view. */
   merges(): string[] {
     const s = this.canvas
-    return s ? mergesOf(s).map((m) => `${canvasKey(m.r0, m.c0)}:${canvasKey(m.r1, m.c1)}`) : []
+    return s ? this.cvMerges(s).map((m) => `${canvasKey(m.r0, m.c0)}:${canvasKey(m.r1, m.c1)}`) : []
   }
 
   /** Select an A1 cell or range on this spreadsheet (`B2`, `B2:D3`). False when it is not one. */
@@ -3872,7 +3910,7 @@ export class Grid {
   selectionTouchesMerge(): boolean {
     const s = this.canvas
     if (!s) return false
-    const ms = mergesOf(s)
+    const ms = this.cvMerges(s)
     return this.sel.ranges().some((r) => touchesMerge(ms, normalize(r)))
   }
 
@@ -3889,6 +3927,10 @@ export class Grid {
     // swallow every cell between them that nobody selected.
     if (this.sel.extra.length) {
       this.onNotice?.([t('This action won’t work on multiple selections.')])
+      return false
+    }
+    if (this.overTable(this.sel.bounds())) {
+      this.onNotice?.([t('Cells in a table can’t be merged.')])
       return false
     }
     const plan = planMerge(s, this.sel.bounds(), mode)
@@ -3927,7 +3969,7 @@ export class Grid {
   private refuseOverMerge(b: Box, partialOnly: boolean): boolean {
     const s = this.canvas
     if (!s) return false
-    const ms = mergesOf(s)
+    const ms = this.cvMerges(s)
     if (!ms.length) return false
     if (partialOnly ? !cutsMerge(ms, b) : !touchesMerge(ms, b)) return false
     this.onNotice?.([partialOnly
@@ -4559,7 +4601,8 @@ export class Grid {
         if ((e as MouseEvent).button !== undefined && (e as MouseEvent).button !== 0) return
         e.preventDefault(); e.stopPropagation()
         const cell = box.closest<HTMLElement>('.dg-cell')
-        const row = Number(cell?.parentElement?.dataset.row)
+        // a merged cell is drawn over the rows, and carries its own row
+        const row = Number(cell?.dataset.row ?? cell?.parentElement?.dataset.row)
         const ci = Number(cell?.dataset.ci)
         if (!cell || !Number.isFinite(row) || !Number.isFinite(ci)) return
         this.sel.moveTo(row, ci)

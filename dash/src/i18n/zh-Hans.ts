@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "Cells in a table can’t be merged.": "表格中的单元格不能合并。",
   "a spreadsheet here has no conditional formats yet": "此处的电子表格尚不支持条件格式",
   "Open link (or Ctrl+click the cell)": "打开链接（或按住 Ctrl 单击单元格）",
   "dash doesn’t yet compute {fns} exactly as Excel does": "dash 尚不能完全按 Excel 的方式计算 {fns}",

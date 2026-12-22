@@ -1859,9 +1859,11 @@ const SHAPED: Record<string, (a: Array<Cell | Vec>) => Cell | Vec> = {
    * an empty result is not a blank, it is a question with no rows in it.
    */
   FILTER: (a) => {
+    // An error IN the array is a value like any other: Excel returns it where
+    // its row is kept and forgets it where the row is dropped. Only an array
+    // that is itself an error, or an error in `include`, fails the call.
+    if (!isVec(a[0] ?? null) && isErr(a[0])) return a[0]
     const arr = asVec(a[0] ?? null)
-    const bad = arr.find(isErr)
-    if (bad) return bad
     const { rows, cols } = shapeOf(arr)
     const inc = asVec(a[1] ?? null)
     const ish = shapeOf(inc)

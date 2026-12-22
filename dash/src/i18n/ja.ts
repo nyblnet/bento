@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Cells in a table can’t be merged.": "テーブル内のセルは結合できません。",
   "a spreadsheet here has no conditional formats yet": "ここではスプレッドシートはまだ条件付き書式に対応していません",
   "Open link (or Ctrl+click the cell)": "リンクを開く（またはセルを Ctrl+クリック）",
   "dash doesn’t yet compute {fns} exactly as Excel does": "dash はまだ {fns} を Excel とまったく同じには計算できません",

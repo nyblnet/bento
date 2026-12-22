@@ -196,12 +196,16 @@ export const placedList = (doc: DashDoc, canvasId: string): Judged[] => placedOn
  * cells cannot leak through a table's hole. Each table's calculated columns are
  * evaluated at most once, and only when a painted cell asks.
  */
-export function placedReader(list: readonly Judged[], now?: string): CellSource['valueAt'] {
+export function placedReader(
+  list: readonly Judged[], now?: string,
+  /** every computed column of a table: links' names, lookups and rollups too (links.ts) */
+  columnsOf: (t: TableSheet) => Map<string, Vec> = (tb) => recalc(tb, now).values,
+): CellSource['valueAt'] {
   const empty: CellSource = { rows: 0, cols: 0, formulaAt: () => undefined, valueAt: () => null, formulaCells: () => [] }
   const reads = list.map((j) => {
     let memo: { v: Map<string, Vec> | undefined } | null = null
     const comp = (): Map<string, Vec> | undefined => {
-      if (!memo) memo = { v: j.table.columns.some((c) => c.formula) ? recalc(j.table, now).values : undefined }
+      if (!memo) memo = { v: j.table.columns.some((c) => c.formula || c.kind) ? columnsOf(j.table) : undefined }
       return memo.v
     }
     return { judged: j, source: tableCellSource(j.table, comp), vectors: () => columnVectors(j.table, comp) }

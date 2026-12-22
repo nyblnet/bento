@@ -187,6 +187,11 @@ jobs:
         # Ungroup removes the bar; C:D by their letters group as columns and
         # E moves left into C's place when collapsed.
         run: node scripts/test-dash-outline-browser.mjs
+      - name: dash features that only meet each other
+        # A merged cell draws a sparkline, link, checkbox, colour and dropdown;
+        # a merge over collapsed rows; tables against merges, Trim and
+        # protection; autocomplete, palette and AutoSum side by side.
+        run: node scripts/test-dash-together-browser.mjs
       - name: Typing into a spreadsheet cell reads what was meant
         # The review's keystrokes: 10, $5, 15% then =SUM and =G13*G15 must say
         # 15.15 and 1.5 (they said 30 and 150). ISO and named-month dates are

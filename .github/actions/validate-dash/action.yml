@@ -1098,3 +1098,11 @@ runs:
       # the grid's own coercion, and refuses with the grid's own words.
       shell: bento-step {0}
       run: node scripts/test-dash-galleryform.ts
+
+    - name: dash features that only meet each other
+      # Ranges of one written height pair whatever each column holds; FILTER
+      # forgets an error in a row it drops; a table placed on a grid shows and
+      # sums its linked names and rollups and is protected with its grid; the
+      # record card opens pickers for links and reads 1:30:00.
+      shell: bento-step {0}
+      run: node scripts/test-dash-together.ts

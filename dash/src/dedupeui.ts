@@ -142,8 +142,9 @@ function canvasDialog(host: DedupeHost, cv: CanvasSheet): void {
     if (out.refusal === 'placed-table') return t('A table sits on this range. Remove duplicates from the table itself.')
     if (out.refusal === 'no-rows') return t('There are no rows under the header to compare.')
     if (out.refusal) return t('Select at least one column.')
+    const hidden = grid.hiddenNote(out.patches)
     if (out.patches.length) store.commit(out.patches)
-    host.say([dedupeMessage(out.removed, out.unique)])
+    host.say([dedupeMessage(out.removed, out.unique), ...(hidden ? [hidden] : [])])
     return null
   })
 }
@@ -177,8 +178,12 @@ export function trimSelection(host: DedupeHost): void {
   const cv = grid.canvas
   if (cv) {
     const out = planCanvasTrim(cv, rangeKeys(ranges))
-    if (out.patch) store.commit(out.patch)
-    host.say([trimMessage(out.changed)])
+    // The cells hidden under a placed table are not on screen to be trimmed.
+    const patches = out.patch ? grid.routeCanvasPatches(out.patch, 'look') : []
+    const n = patches.reduce((k, p) => k + (p.op === 'setCanvasCells' ? Object.keys(p.cells).length : 0), 0)
+    const hidden = grid.hiddenNote(patches)
+    if (patches.length) store.commit(patches)
+    host.say([trimMessage(n), ...(hidden ? [hidden] : [])])
     return
   }
   let sheet: TableSheet
