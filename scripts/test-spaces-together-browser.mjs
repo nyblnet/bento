@@ -154,6 +154,39 @@ await section('Copy link to block, from a right-click', async () => {
   await p.close()
 })
 
+// ---- block selection × structured paste, and × the right-click menu ----------
+await section('several blocks selected', async () => {
+  const p = await open([
+    { id: 'home', title: 'Home', blocks: [
+      { id: 'a', type: 'callout', html: 'Mind this', tone: 'warning' }, { id: 'a1', type: 'p', html: 'inside', parent: 'a' },
+      { id: 'b', type: 'todo', html: 'done one', done: true }, { id: 'c', type: 'p', html: '' },
+    ] },
+  ])
+  const sel = () => p.locator('.sp-main [aria-selected="true"]').count()
+  await p.locator('.sp-main [data-edit="a"]').click()
+  await p.keyboard.press('Escape')
+  await p.keyboard.press('Shift+ArrowDown')
+  await p.keyboard.press('Shift+ArrowDown')
+  await p.waitForTimeout(W)
+  const n = await sel()
+  ok(n >= 2, `Esc and ⇧↓ select them (${n})`)
+  // the pair: a right-click on one of them is a menu for all of them
+  await p.locator('.sp-main [data-edit="b"]').click({ button: 'right' })
+  const menu = p.locator('.bkm-open > .bkm-menu')
+  ok(/[23] blocks selected/i.test(await menu.innerText()), `a right-click inside the selection acts on the selection (${JSON.stringify((await menu.innerText()).split('\n')[0])})`)
+  await p.keyboard.press('Escape')
+  ok(await sel() === n, 'and closing that menu keeps it')
+  await p.keyboard.press(`${MOD}+c`)
+  await caretIn(p, 'c')
+  await p.keyboard.press(`${MOD}+v`)
+  await p.waitForTimeout(W * 3)
+  const now = await blocks(p), copy = now.filter((b) => !['a', 'a1', 'b'].includes(b.id))
+  const call = copy.find((b) => b.type === 'callout')
+  ok(call?.tone === 'warning' && copy.some((b) => b.parent === call.id && b.html === 'inside') && copy.some((b) => b.type === 'todo' && b.done === true),
+    `⌘C there pastes the same blocks: the callout with its tone and its child, the ticked to-do (${copy.map((b) => b.type + (b.parent ? '↳' : '')).join(', ')})`)
+  await p.close()
+})
+
 await browser.close()
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)

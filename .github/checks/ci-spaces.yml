@@ -88,6 +88,15 @@ jobs:
         # its / menu insert; the unknown-type path an older build takes; and a
         # sealed space (build:sealtest) writing nothing to localStorage.
         run: node scripts/test-spaces-nav-browser.mjs
+      - name: Block selection and keyboard block operations (spaces, Chromium)
+        # Trusted keyboard and mouse on the built shell: Esc selects and lets
+        # go, Shift+arrows and shift-click extend, a margin drag draws a
+        # marquee (checked against the blocks' rects), ⌘A twice; group delete,
+        # duplicate, move, indent, turn-into and cut each undone by ONE ⌘Z;
+        # ⌘C writes Markdown and plain html; the caret's own block moves with
+        # its caret; no block ops in the reading view; a selected block deleted
+        # underneath (an agent verb, a remote-style write) throws nothing.
+        run: node scripts/test-spaces-blocksel-browser.mjs
       - name: An encrypted space opens (one password gate, no loader failure)
         run: node scripts/test-spaces-encrypted-browser.mjs
       - name: Spaces recovery banner and recovery-off notice in Chromium

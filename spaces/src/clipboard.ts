@@ -14,7 +14,7 @@
 // (editor.placeImage), so the bytes and the blocks that point at them land in
 // one synchronous mutation that the CRDT sees as one change.
 
-import type { Block } from './model'
+import type { Block, Page } from './model'
 import type { Store } from './store'
 import { canonicalize, sanitizeInline, externalHref, inertBody } from './sanitize'
 import { canonicalMarks, applyMark, linkAttrs, offsetsOf, rangeAt } from './marks'
@@ -327,6 +327,31 @@ function coveredBy(host: ClipHost, range: Range): { covered: Covered; head?: str
   return { covered, head, tail }
 }
 
+/** The three flavours, for blocks already copied out of the document (paste.ts copyOf). */
+function write(dt: DataTransfer, s: Store, page: Page, blocks: Block[]): void {
+  let md = toMarkdown(blocks, markdownContext(s, page))
+  const notes = definitionLines(s.doc, { ...page, blocks }, htmlToMd)
+  if (notes.length) md += `\n${notes.join('\n')}\n`
+  dt.setData('text/plain', md)
+  dt.setData('text/html', toHtml(blocks, s.doc))
+  dt.setData(BENTO_MIME, toInternal(blocks, s.doc))
+}
+
+/**
+ * Put these blocks of the page in view on the clipboard, with what is nested in
+ * them: a block SELECTION's ⌘C (blocksel.ts), in the same three flavours as
+ * every other copy, so it pastes back as the blocks it was.
+ */
+export function copyBlocks(e: ClipboardEvent, s: Store, ids: readonly string[]): boolean {
+  const page = s.page
+  if (!page || !e.clipboardData) return false
+  const blocks = copyOf(page, { ids: withDescendants(page, [...ids]) }, {})
+  if (!blocks.length) return false
+  e.preventDefault()
+  write(e.clipboardData, s, page, blocks)
+  return true
+}
+
 /**
  * Copy — or cut — blocks: Markdown as the plain text, html for other
  * programs, and the bento flavour for another space. A cut takes them out in
@@ -348,20 +373,13 @@ export function handleCopy(e: ClipboardEvent, host: ClipHost, cut: boolean): boo
     found = { covered: { ids: withDescendants(page, asked) } }
   } else if (sel && sel.rangeCount && !sel.isCollapsed) {
     found = coveredBy(host, sel.getRangeAt(0))
-  } else if (s.selection.length && !(document.activeElement as HTMLElement | null)?.isContentEditable) {
-    const ids = s.selection.filter((id) => page.blocks.some((b) => b.id === id))
-    if (ids.length) found = { covered: { ids: withDescendants(page, ids) } }
   }
+  // selected BLOCKS are blocksel.ts's: it answers its own ⌘C and ⌘X (copyBlocks)
   if (!found || !found.covered.ids.length) return false
   const blocks = copyOf(page, found.covered, { head: found.head, tail: found.tail })
   if (!blocks.length) return false
-  let md = toMarkdown(blocks, markdownContext(s, page))
-  const notes = definitionLines(s.doc, { ...page, blocks }, htmlToMd)
-  if (notes.length) md += `\n${notes.join('\n')}\n`
   e.preventDefault()
-  dt.setData('text/plain', md)
-  dt.setData('text/html', toHtml(blocks, s.doc))
-  dt.setData(BENTO_MIME, toInternal(blocks, s.doc))
+  write(dt, s, page, blocks)
   if (cut && host.editable()) {
     let at: Landing | null = null
     s.commit(() => { at = cutBlocks(page, found!.covered) })
