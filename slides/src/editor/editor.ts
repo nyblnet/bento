@@ -2476,7 +2476,7 @@ export class Editor {
       const more = document.createElement('button')
       more.className = 'ed-btn ed-layoutpick-more'
       more.textContent = t('New from template…')
-      more.addEventListener('click', () => { pick.remove(); this.openTemplates(action.at) })
+      more.addEventListener('click', () => { pick.remove(); this.openTemplates(action.at, action.intoSection) })
       pick.appendChild(more)
     }
     // Open beside the anchor, clamped on-screen. The bottom-of-sidebar button
@@ -3062,10 +3062,10 @@ export class Editor {
 
   /** Complete starter decks: use one, or add its slides (editor/templategallery.ts).
    *  `at` is the layout picker's insert gap, when opened from there. */
-  private openTemplates(at?: number) {
+  private openTemplates(at?: number, intoSection = false) {
     if (this.store.readOnly) return
     this.canvas.commitTextEdit()
-    openTemplateGallery(this.store, { toast: (m) => this.toast(m), beforeApply: () => this.canvas.commitTextEdit(), at })
+    openTemplateGallery(this.store, { toast: (m) => this.toast(m), beforeApply: () => this.canvas.commitTextEdit(), at, intoSection })
   }
 
   /** Slides as PNG/JPEG files (discussions #243, #261) — editor/exportimages.ts. */

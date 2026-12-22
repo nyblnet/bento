@@ -67,6 +67,8 @@ export interface TemplateGalleryOpts {
   beforeApply: () => void
   /** insert position for "Add its slides" (the layout picker's gap) */
   at?: number
+  /** that gap is the one under a section's header: the slides start the section */
+  intoSection?: boolean
 }
 
 /** A slide drawn at whatever width its box has: the surface is laid out at
@@ -217,6 +219,7 @@ export function openTemplateGallery(store: Store, opts: TemplateGalleryOpts): vo
     const slides = d.slides
     const at = Math.min(slides.length, opts.at ?? Math.max(...unitOf(slides, parentOf(slides, store.currentIndex))) + 1)
     let n = 0
+    const head = slides[at]
     store.commit(() => {
       const inserted = insertSlides({ __bento: 'clip', kind: 'slides', slides: made.slides, fonts: made.fonts }, d, at)
       // the new slides' bound colours follow THIS deck's palette; nothing
@@ -224,6 +227,7 @@ export function openTemplateGallery(store: Store, opts: TemplateGalleryOpts): vo
       resolveThemeRefs({ ...d, slides: inserted, layouts: [] } as BentoDoc)
       inkForDeck(inserted, d)
       n = inserted.length
+      if (n && opts.intoSection && head && !head.stateOf && head.section) { inserted[0].section = head.section; delete head.section }
     }, 'slides')
     if (!n) return
     // land on the LAST inserted slide, so a second Add goes after this whole

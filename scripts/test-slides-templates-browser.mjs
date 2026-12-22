@@ -265,6 +265,24 @@ try {
     await p.click(`${gallery} [data-action="add"]`); await frame()
     const ids = await p.evaluate(() => window.bento.doc.slides.map((s) => s.id))
     ok(ids[0] === 'a' && ids[1 + COUNTS.lesson] === 'b' && ids.length === 3 + COUNTS.lesson, `its slides land at the clicked gap (${ids.indexOf('b')})`)
+
+    // the gap under a section's header puts them IN that section
+    await p.evaluate(() => {
+      const d = window.bento.read()
+      d.slides = ['a', 'b', 'c'].map((id) => ({ id, background: '#FFFFFF', transition: 'fade', notes: '', elements: [], ...(id === 'a' ? { section: 'Intro' } : id === 'b' ? { section: 'Part two' } : {}) }))
+      window.bento.loadDoc(JSON.stringify(d))
+    })
+    await frame()
+    await p.evaluate(() => document.querySelector('.ed-insertgap[data-at="1"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    await frame()
+    await p.click('.ed-layoutpick .ed-layoutpick-more')
+    await p.waitForSelector(gallery, { timeout: 3000 })
+    await p.click(`${gallery} [data-template="lesson"]`); await frame()
+    await p.click(`${gallery} [data-action="add"]`); await frame()
+    const secs = await p.evaluate(() => window.bento.doc.slides.map((s) => s.section ?? ''))
+    ok(secs[1] === 'Part two' && secs.filter(Boolean).length === 2 && secs.length === 3 + COUNTS.lesson, `from the gap under a section's header they join that section (${secs.join('|')})`)
+    await p.evaluate(() => window.bento.undo())
+    ok((await p.evaluate(() => window.bento.doc.slides.map((s) => s.section ?? '').join('|'))) === 'Intro|Part two|', 'and one undo puts the section back')
   }
 
   console.log('\n7. a phone\n')
