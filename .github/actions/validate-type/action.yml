@@ -75,6 +75,14 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-redline.ts
 
+    - name: Type Word-export rig
+      # ⋯ → Export to Word (.docx)…: no sharing key in the .docx, the app
+      # writes the same bytes as convert/src/export-docx.ts, tracked changes
+      # arrive as w:ins/w:del with their author, and nothing the writer does
+      # not carry yet (comments, footnotes) is lost without being reported.
+      shell: bento-step {0}
+      run: node scripts/test-type-docxout.ts
+
     - name: Type paginated-output rig
       # The printed page count must be the one the editor computed — if print
       # re-paginates, "page 14 paragraph 3" stops meaning anything, which is
