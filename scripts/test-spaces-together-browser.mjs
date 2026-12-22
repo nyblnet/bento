@@ -10,6 +10,8 @@
 //
 //   npm run build:single --prefix spaces
 //   PLAYWRIGHT_MODULE=<path>/playwright/index.mjs node scripts/test-spaces-together-browser.mjs
+import { crc32 } from 'node:zlib'
+
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 let checks = 0
@@ -25,6 +27,43 @@ const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
 await ctx.route(/^https?:/, (r) => r.abort())
+
+// a store-only .zip, built here so no archive is checked in
+const te = new TextEncoder()
+function zip(entries) {
+  const chunks = []
+  const cd = []
+  let off = 0
+  for (const e of entries) {
+    const raw = typeof e.data === 'string' ? te.encode(e.data) : e.data
+    const body = e.deflate ? raw : raw
+    const name = te.encode(e.name)
+    const crc = crc32(raw)
+    const lh = new DataView(new ArrayBuffer(30))
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(8, e.deflate ? 8 : 0, true)
+    lh.setUint32(14, crc, true); lh.setUint32(18, body.length, true); lh.setUint32(22, e.declare ?? raw.length, true); lh.setUint16(26, name.length, true)
+    chunks.push(new Uint8Array(lh.buffer), name, body)
+    const ch = new DataView(new ArrayBuffer(46))
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(10, e.deflate ? 8 : 0, true)
+    ch.setUint32(16, crc, true); ch.setUint32(20, body.length, true); ch.setUint32(24, e.declare ?? raw.length, true)
+    ch.setUint16(28, name.length, true); ch.setUint32(42, off, true)
+    cd.push(new Uint8Array(ch.buffer), name)
+    off += 30 + name.length + body.length
+  }
+  const cdSize = cd.reduce((n, c) => n + c.length, 0)
+  const end = new DataView(new ArrayBuffer(22))
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, entries.length, true); end.setUint16(10, entries.length, true)
+  end.setUint32(12, cdSize, true); end.setUint32(16, off, true)
+  return Buffer.concat([...chunks, ...cd, new Uint8Array(end.buffer)])
+}
+
+/** Drop files on the page the way a person does. */
+const drop = (p, files) => p.evaluate((fs) => {
+  const dt = new DataTransfer()
+  for (const f of fs) dt.items.add(new File([Uint8Array.from(atob(f.b64), (c) => c.charCodeAt(0))], f.name))
+  const at = document.querySelector('.sp-page')
+  for (const type of ['dragover', 'drop']) at.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }))
+}, files.map((f) => ({ name: f.name, b64: Buffer.from(f.data).toString('base64') })))
 
 /** A fresh tab holding these pages, open on `home`. One tab per section, so no section depends on another. */
 async function open(pages, extra = {}) {
@@ -224,6 +263,32 @@ await section('a link into something folded', async () => {
   await p.locator('.sp-main a', { hasText: 'deep' }).click()
   await p.waitForTimeout(900)
   ok(await seen('deep') && JSON.stringify(await blocks(p)) === before, 'a link into a closed toggle heading shows the block, and following it is not an edit')
+  await p.close()
+})
+
+// ---- Notion import × document import: one way in for a .zip -------------------
+await section('a .zip dropped on the window', async () => {
+  const id = 'a'.repeat(31)
+  const notes = zip([{ name: `Trip ${id}1.md`, data: '# Trip\n\nPack light.\n' }, { name: `Trip ${id}1/Rome ${id}2.md`, data: '# Rome\n\nBy train.\n' }])
+  const page = zip([{ name: 'Report.html', data: '<html><head><title>Report</title></head><body><h1>Findings</h1><p>All fine.</p></body></html>' }, { name: 'images/image1.png', data: 'x' }])
+  const titles = (p) => p.evaluate(() => window.bento.doc.pages.map((x) => x.title))
+  const p = await open([{ id: 'home', title: 'Home', blocks: [{ id: 'h1', type: 'p', html: 'x' }] }])
+  await drop(p, [{ name: 'Export.zip', data: notes }])
+  await p.waitForFunction(() => window.bento.doc.pages.some((x) => x.title === 'Rome'))
+  let now = await titles(p)
+  ok(now.includes('Trip') && now.includes('Rome'), `a zip of notes is a Notion export: its pages arrive (${now.join(', ')})`)
+  await p.keyboard.press('Escape')
+  await drop(p, [{ name: 'Report.zip', data: page }])
+  await p.waitForFunction(() => window.bento.doc.pages.some((x) => x.blocks.some((b) => b.html === 'All fine.')))
+  now = await titles(p)
+  ok(!now.includes('Report.html'), `a zip of a web page is a document: one page of its words (${now.join(', ')})`)
+  await p.keyboard.press('Escape')
+  const n = now.length
+  await drop(p, [{ name: 'Export.zip', data: zip([{ name: `Milan ${id}3.md`, data: '# Milan\n' }]) }, { name: 'Report.zip', data: page }])
+  await p.waitForFunction(() => window.bento.doc.pages.some((x) => x.title === 'Milan'))
+  await p.waitForTimeout(W * 3)
+  const said = await p.locator('[role=dialog]').filter({ visible: true }).last().innerText()
+  ok((await titles(p)).length >= n + 1 && said.includes('Report.zip'), 'both at once: the notes arrive, and the report names the document it left out')
   await p.close()
 })
 

@@ -167,7 +167,7 @@ try {
 
       // ---- 3. an Obsidian vault, picked as a FOLDER ----------------------------
       await page.locator('button[aria-label^="Save as"]').filter({ visible: true }).first().click()
-      await page.getByRole('menuitem', { name: /^Import Markdown/ }).filter({ visible: true }).first().click()
+      await page.getByRole('menuitem', { name: /^Import…/ }).filter({ visible: true }).first().click()
       const chooser = page.waitForEvent('filechooser')
       await page.getByRole('button', { name: /^Choose a folder/ }).click()
       await (await chooser).setFiles(join(FIX, 'vault'))
