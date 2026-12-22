@@ -91,6 +91,8 @@ export const ENTRIES = [
   { rig: 'test-dash-starter-browser.mjs', tier: 'full', why: 'a browser rig beyond dash\'s one headless load: about 15 page loads (three timed boots, then the tour measured in all nine locales), roughly 45 s here; the starter\'s numbers and size are in test-dash-starter.ts (fast)' },
   { rig: 'test-dash-dedupe.ts', tier: 'fast', why: 'Remove duplicates / Trim whitespace decisions in node, no browser (under 1 s)' },
   { rig: 'test-dash-dedupe-browser.mjs', tier: 'full', why: 'drives a browser (about 4 s here, one page): the dialog, the banner and undo on both sheet kinds; every decision is a fast row in test-dash-dedupe.ts' },
+  { rig: 'test-dash-namebox.ts', tier: 'fast', why: 'named ranges UX rules, Name Box grammar and per-entry name sync, in node (about 1 s)' },
+  { rig: 'test-dash-namebox-browser.mjs', tier: 'full', why: 'drives a browser through the Name Box and Name Manager (about 8 s); its rules are fast rows in test-dash-namebox.ts' },
   { rig: 'test-type-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for type (3 s)' },
   { rig: 'test-talk-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for talk: boots from file://, posts, reopens its saved copy (2 s)' },
   { rig: 'test-form-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for form: boots the built shell, fills a form copy and imports the sealed response (4 s)' },

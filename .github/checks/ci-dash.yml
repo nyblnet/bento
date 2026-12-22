@@ -293,6 +293,15 @@ jobs:
         # unexplainable example is refused in the strip, and the Data menu's
         # Flash Fill fills a dataset column.
         run: node scripts/test-dash-flashfill-browser.mjs
+      - name: The Name Box and the Name Manager, with a real keyboard and mouse
+        # J2 + Enter jumps there; J2:K4 selects exactly those cells (measured
+        # from the painted selection); typing Sales with it selected defines
+        # Scratch!$J$2:$K$4 and =SUM(Sales) reads 21; mid-drag the box reads
+        # 3R x 2C; a name typed on another sheet goes back to its own; R1C1 is
+        # refused with the reason; the manager renames (formulas follow),
+        # deletes (#NAME?), undo restores; Create from selection names columns
+        # from their top-row labels; a note carrying markup is drawn as text.
+        run: node scripts/test-dash-namebox-browser.mjs
       - name: Release pins in Chromium
         # bento/connect K4 (security §18/§36): this build's pins come from its
         # own bytes, a real file its ⌘S saved, and it boots under them while its

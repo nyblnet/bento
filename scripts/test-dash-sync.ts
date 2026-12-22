@@ -594,6 +594,38 @@ const cellAt = (r: Replica, col: string, rid: number): unknown => {
   ok(cellAt(A, 'amount', 2) === 999 && cellAt(A, 'prob', 2) === 0.11, 'both edits kept')
 }
 {
+  // DEFINED NAMES travel per entry (`names.<k>`), so two people naming two
+  // ranges at once both keep theirs — a whole-table write would drop one.
+  console.log('defined names: concurrent definitions both survive, races agree…')
+  const [A, B] = pair()
+  const oa = A.commit([{ op: 'setDocProps', props: { names: { Sales: { ref: 'S1!$A$1:$A$3' } } } }])
+  const ob = B.commit([{ op: 'setDocProps', props: { names: { Cost: { v: 2 } } } }])
+  A.receive(ob)
+  B.receive(oa)
+  ok(A.fingerprint() === B.fingerprint(), 'concurrent name definitions converged')
+  ok(Object.keys(A.doc.names ?? {}).sort().join() === 'Cost,Sales', 'both names kept')
+  const oa2 = A.commit([{ op: 'setDocProps', props: { names: { Cost: { v: 2 } } } }])
+  const ob2 = B.commit([{ op: 'setDocProps', props: { names: { Cost: { v: 2 }, Sales: { ref: 'S1!$B$1' } } } }])
+  A.receive(ob2)
+  B.receive(oa2)
+  ok(A.fingerprint() === B.fingerprint() && A.stateFingerprint() === B.stateFingerprint(),
+    'delete racing a redefinition of the same name converged')
+}
+{
+  // Names are case-insensitive; registers are per spelling. Concurrent `sales`
+  // and `SALES` must fold to ONE entry, the same on both replicas, or the
+  // engine (last key wins) computes different values from one document.
+  console.log('defined names: concurrent case-twins fold to one name…')
+  const [A, B] = pair()
+  const oa = A.commit([{ op: 'setDocProps', props: { names: { sales: { v: 1 } } } }])
+  const ob = B.commit([{ op: 'setDocProps', props: { names: { SALES: { v: 2 } } } }])
+  A.receive(ob)
+  B.receive(oa)
+  ok(A.fingerprint() === B.fingerprint(), 'case-twin definitions converged')
+  ok(Object.keys(A.doc.names ?? {}).length === 1 && JSON.stringify(Object.keys(A.doc.names ?? {})) === JSON.stringify(Object.keys(B.doc.names ?? {})),
+    'one spelling survives, the same on both')
+}
+{
   console.log('same cell concurrently: one wins, both agree…')
   const [A, B] = pair()
   const oa = A.commit([{ op: 'setCells', sheet: 's1', col: 'amount', rids: [1], v: [111] }])

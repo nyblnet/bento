@@ -1953,6 +1953,33 @@ export class Grid {
     return comp ? comp[row] : readCell(s.data[colId], row)
   }
 
+  /** Value at a visible position — Create from selection reads its labels here. */
+  cellValue(row: number, col: number): unknown { return this.valueAt(row, col) }
+
+  /** The selection's rectangle — the Name Box's "3R x 2C" and its definitions. */
+  selectionBox(): { top: number; left: number; bottom: number; right: number } {
+    const b = this.sel.bounds()
+    return { top: b.top, left: b.left, bottom: b.bottom, right: b.right }
+  }
+
+  /**
+   * Select a rectangle with the cursor at its top-left — the Name Box's `B2:C4`.
+   * The far corner is revealed first so a spreadsheet's extent grows to hold
+   * it. False when the rectangle is not on this sheet (a dataset row past its
+   * end), and then nothing moved.
+   */
+  selectRange(top: number, left: number, bottom: number, right: number): boolean {
+    this.revealCell(bottom, right)
+    this.revealCell(top, left)
+    if (this.sel.cursor.row !== top || this.sel.cursor.col !== left) return false
+    if (bottom !== top || right !== left) {
+      this.sel.extendTo(bottom, right)
+      this.paint()
+      this.announce()
+    }
+    return true
+  }
+
   /** Value at a VISIBLE position — what the clipboard and the status bar read. */
   private valueAt(row: number, ci: number): unknown {
     if (this.canvas) return this.cvValueAt(row, ci)

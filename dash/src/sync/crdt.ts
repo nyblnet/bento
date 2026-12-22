@@ -885,17 +885,24 @@ export class DashSync {
     // the author keeps the spliced order. A shadow of the ids, advanced by
     // the setSheet / reorderSheets arms exactly as applyPatch advances the
     // real list, is that running state. scripts/test-dash-sheetsync.ts.
+    this.namesSeen = undefined
     this.batchSheets = doc.sheets.map((s) => s.id)
     try {
       for (const p of patches) this.localOne(doc, p, ops)
     } finally {
       this.batchSheets = null
+      this.namesSeen = undefined
     }
     return ops
   }
 
   /** the running sheet-id order during local() (see there); null otherwise */
   private batchSheets: string[] | null = null
+
+  /** The name table as the patches of THIS `local` call have left it — the
+   *  doc is pre-apply, so a second names patch in one commit must diff
+   *  against the first one's result, not against the document. */
+  private namesSeen: Record<string, unknown> | undefined
 
   private localOne(doc: DashDoc, p: Patch, ops: Op[]): void {
     const push = <T extends Op>(o: T): T => {
@@ -1155,6 +1162,28 @@ export class DashSync {
         const k = `measures.${p.name}`
         const o = push<SetOp>({ ...this.stamp(), op: 'set', k, ...(p.measure === undefined ? {} : { v: clone(p.measure) }) })
         this.setReg(DOC_NODE, k, [o.l, o.a])
+        break
+      }
+      case 'setDocProps': {
+        // DEFINED NAMES travel PER ENTRY (`names.<key>`), like measures: two
+        // people defining two different names at once must both keep theirs,
+        // which a whole-table write would not give them. Every other key
+        // still ships as a snapshot, exactly as before.
+        const rest = Object.keys(p.props).filter((k) => k !== 'names')
+        const dropsNames = (p.drop ?? []).includes('names')
+        if ('names' in p.props || dropsNames) {
+          const before = this.namesSeen ?? ((doc.names ?? {}) as Record<string, unknown>)
+          const after = (dropsNames ? {} : (p.props.names ?? {})) as Record<string, unknown>
+          for (const name of new Set([...Object.keys(before), ...Object.keys(after)])) {
+            const v = Object.hasOwn(after, name) ? after[name] : undefined
+            if (v !== undefined && JSON.stringify(v) === JSON.stringify(before[name])) continue
+            const k = `names.${name}`
+            const o = push<SetOp>({ ...this.stamp(), op: 'set', k, ...(v === undefined ? {} : { v: clone(v) }) })
+            this.setReg(DOC_NODE, k, [o.l, o.a])
+          }
+          this.namesSeen = after
+        }
+        if (rest.length || (p.drop ?? []).some((k) => k !== 'names')) this.unsynced = true
         break
       }
       case 'setTitle': {
@@ -1469,6 +1498,7 @@ export class DashSync {
     if (node === DOC_NODE) {
       this.setReg(node, op.k, [op.l, op.a])
       writeDocKey(doc, op.k, op.v)
+      if (op.k.startsWith('names.')) this.foldNameCase(doc, op.k)
       res.changed = true
       return
     }
@@ -2739,10 +2769,38 @@ export class DashSync {
         if (node === DOC_NODE || node[0] === 's') res.structure = true
       }
     }
+    for (const key of Object.keys(rstate.regs?.[DOC_NODE] ?? {})) {
+      if (key.startsWith('names.')) this.foldNameCase(doc, key)
+    }
     this.reconcileParked(doc)
     if (res.structure) this.rematerialize(doc)
     this.snapRids(doc)
     return res
+  }
+
+  /**
+   * Defined names are case-insensitive (`sales` and `SALES` are ONE name), but
+   * their registers are keyed by spelling. Two people defining the two
+   * spellings at once would otherwise both keep theirs, the replicas would
+   * hold the keys in different orders, and the engine (last key wins) would
+   * compute different values from one converged document. So within a
+   * case-group the NEWEST register decides: its spelling stays (if it is a
+   * set) and every other spelling leaves the document. A function of the
+   * register state alone, so every replica folds to the same table.
+   */
+  private foldNameCase(doc: DashDoc, key: string): void {
+    const lower = key.slice('names.'.length).toLowerCase()
+    const regs = this.regs[DOC_NODE] ?? {}
+    let win: string | undefined
+    for (const k of Object.keys(regs)) {
+      if (!k.startsWith('names.') || k.slice('names.'.length).toLowerCase() !== lower) continue
+      if (win === undefined || regNewer(regs[k], regs[win])) win = k
+    }
+    const names = doc.names as Record<string, unknown> | undefined
+    if (win === undefined || !names) return
+    for (const n of Object.keys(names)) {
+      if (n.toLowerCase() === lower && `names.${n}` !== win) delete names[n]
+    }
   }
 
   /**

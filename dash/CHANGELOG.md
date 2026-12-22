@@ -373,6 +373,28 @@ status is the authority. The first published version will say so here.
   word: "Smith (Sales)" fills "Jones (Sales)", and "Mr. Smith" beside
   "Mark Smith" fills "Mr. Lovelace", not "Jones (Jalej)" or "Ar. Lovelace".
 
+## [Unreleased]
+
+- **Named ranges, the Excel way: a Name Box, a Name Manager and Create from
+  selection.** The box left of the formula bar is a field now. Type `J2` or
+  `Sheet2!B2:C4` and Enter to go there; type a defined name to select what it
+  names, on whichever sheet it lives; select a range and type a new name to
+  define it (`Sales` → `Scratch!$J$2:$K$4`). While you drag it reads `3R x 2C`,
+  and a selection that is exactly a named range shows the name. Its ▾ lists the
+  names and opens the **Name Manager** (Ctrl+F3: filter, edit name / refers to /
+  comment, delete) and **Create from selection** (Ctrl+Shift+F3: top row, left
+  column, bottom row, right column). Renaming a name rewrites every formula that
+  uses it in one undo step; deleting one leaves them reading `#NAME?`, as Excel
+  does. Names follow Excel's rules — no `A1`- or `R1C1`-shaped names, 255
+  characters, case-insensitive uniqueness — and say why when refused. Defined
+  names now sync per name between collaborators, so two people naming two
+  ranges at once both keep theirs; two people typing the same name in
+  different case end up with one name, the same on every copy. `TRUE`,
+  `FALSE` and names containing a word the sync layer cannot carry
+  (`x.constructor`) are refused, and a rename that would make a dataset's
+  formula read one of its columns instead of the name is refused rather than
+  changing the answer.
+
 ## [0.3.0] — unreleased
 
 The version that came out of watching somebody use 0.2.0.
