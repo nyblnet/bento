@@ -376,8 +376,14 @@ async function correctness(page, doc) {
     const side = document.querySelector('.sp-side')
     return {
       drawn: rows.length,
-      setsize: [...new Set(rows.map((li) => li.getAttribute('aria-setsize')))],
-      pos: rows.map((li) => Number(li.getAttribute('aria-posinset'))),
+      // a tree says a row's place among its siblings (ctxmenu.ts): the model's
+      wrong: rows.map((li) => li.querySelector('[role="treeitem"]')).filter((a) => {
+        const me = window.bento.getPage(a?.dataset.treePage)
+        const sibs = window.bento.pages().filter((x) => (x.parent ?? '') === (me?.parent ?? '') && !x.archived)
+        return !me || a.getAttribute('aria-setsize') !== String(sibs.length) || a.getAttribute('aria-posinset') !== String(sibs.findIndex((x) => x.id === me.id) + 1)
+      }).length,
+      stops: document.querySelectorAll('.sp-side > .sp-tree [tabindex="0"]').length,
+      pos: rows.map((li) => Number(li.dataset.row) + 1),
       here: document.querySelectorAll('.sp-side .sp-treelink[aria-current="page"]').length,
       scrollH: side.scrollHeight,
       rowH: rows[0]?.getBoundingClientRect().height ?? 0,
@@ -386,8 +392,9 @@ async function correctness(page, doc) {
   })
   ok(tree.visible === 'visible', 'the tab is visible (a hidden tab throttles rAF, and every number below would be wrong)')
   ok(tree.drawn > 10 && tree.drawn < 200, `the page list draws a window, not ${total} rows (${tree.drawn} drawn)`)
-  ok(tree.setsize.length === 1 && tree.setsize[0] === String(total), 'every drawn row says how long the whole list is (aria-setsize)')
-  ok(tree.pos.every((p, i) => i === 0 || p === tree.pos[i - 1] + 1), '…and where it sits in it, contiguously (aria-posinset)')
+  ok(tree.wrong === 0, `every drawn row is a treeitem that says its place among ALL its siblings, drawn or not (${tree.wrong} wrong)`)
+  ok(tree.stops === 1, `the list is one tab stop (${tree.stops})`)
+  ok(tree.pos.every((p, i) => i === 0 || p === tree.pos[i - 1] + 1), 'the rows drawn are a contiguous run of the list')
   ok(Math.abs(tree.scrollH - total * tree.rowH) < tree.rowH * 40, `the list keeps its full height, so the scrollbar is the real one (${tree.scrollH}px for ${total} rows of ${tree.rowH.toFixed(1)}px)`)
 
   // scroll to the very end: the last page's row is drawn, laid out, on screen
@@ -399,7 +406,7 @@ async function correctness(page, doc) {
     const end = rows[rows.length - 1]
     const box = end.getBoundingClientRect()
     const sb = side.getBoundingClientRect()
-    return { pos: Number(end.getAttribute('aria-posinset')), inView: box.top >= sb.top - 1 && box.bottom <= sb.bottom + 1 && box.height > 0, text: end.textContent }
+    return { pos: Number(end.dataset.row) + 1, inView: box.top >= sb.top - 1 && box.bottom <= sb.bottom + 1 && box.height > 0, text: end.textContent }
   })
   ok(last.pos === total && last.inView, `scrolled to the end, the last page is drawn and on screen (row ${last.pos})`)
 
@@ -419,8 +426,7 @@ async function correctness(page, doc) {
   ok(focus.same && focus.connected, 'a focused row keeps focus while the list scrolls under it')
 
   // …and however far: past the window the row is pinned with its neighbours,
-  // so a trusted Tab goes to its own ⋯ button and then to the NEXT PAGE's row,
-  // not to the top of the document
+  // so a trusted ↓ goes to the NEXT PAGE's row, not to the top of the document
   const far = await page.evaluate(async () => {
     const two = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
     const side = document.querySelector('.sp-side')
@@ -431,26 +437,41 @@ async function correctness(page, doc) {
     side.scrollTop = 0
     await two()
     const rows = [...li.parentElement.children]
-    const pos = rows.map((x) => Number(x.getAttribute('aria-posinset')))
+    const pos = rows.map((x) => Number(x.dataset.row) + 1)
     return {
       same: document.activeElement === link && li.isConnected,
       moved: Math.abs(li.getBoundingClientRect().top - listTop() - at),
       ordered: pos.every((p, i) => i === 0 || p > pos[i - 1]),
-      drawn: rows.length, pos: Number(li.getAttribute('aria-posinset')),
+      drawn: rows.length, pos: Number(li.dataset.row) + 1,
     }
   })
   ok(far.same && far.drawn < 200, `…and when it scrolls thousands of rows away (row ${far.pos}, ${far.drawn} drawn)`)
   ok(far.moved < 1.5 && far.ordered, `…at its own place in the list and in reading order (${far.moved.toFixed(2)}px off)`)
-  await page.keyboard.press('Tab')
-  await page.keyboard.press('Tab')
-  const next = await page.evaluate(async () => {
+  await page.keyboard.press('ArrowDown')
+  const at = () => page.evaluate(async () => {
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
     const li = document.activeElement?.closest('.sp-tree > li')
     const box = li?.getBoundingClientRect()
-    return { pos: Number(li?.getAttribute('aria-posinset')), link: document.activeElement?.classList.contains('sp-treelink'),
+    return { pos: Number(li?.dataset.row) + 1, link: document.activeElement?.classList.contains('sp-treelink'),
       onScreen: !!box && box.top >= 0 && box.bottom <= innerHeight, flow: li?.style.position === '' }
   })
-  ok(next.link && next.pos === far.pos + 1 && next.onScreen && next.flow, `Tab goes on to the next page's row and brings it on screen (row ${next.pos})`)
+  const next = await at()
+  ok(next.link && next.pos === far.pos + 1 && next.onScreen && next.flow, `↓ goes on to the next page's row and brings it on screen (row ${next.pos})`)
+  await page.keyboard.press('End')
+  const end = await at()
+  ok(end.link && end.pos === total && end.onScreen, `End goes to the last page, thousands of rows away (row ${end.pos})`)
+  await page.keyboard.press('Home')
+  const home = await at()
+  ok(home.link && home.pos === 1 && home.onScreen, `…and Home back to the first (row ${home.pos})`)
+  // a branch folds, in a list that is only partly drawn
+  const count = () => page.evaluate(() => { const l = document.querySelector('.sp-side > .sp-tree'); const li = l.querySelector('li'); return Math.round(l.getBoundingClientRect().height / li.getBoundingClientRect().height) })
+  const kids = await page.evaluate(() => { const a = document.querySelector('.sp-side > .sp-tree .sp-haskids'); a.focus(); return window.bento.pages().filter((p) => p.parent === a.dataset.treePage).length })
+  const open = await count()
+  await page.keyboard.press('ArrowLeft')
+  const shut = await count()
+  const kept = await page.evaluate(() => document.activeElement?.getAttribute('aria-expanded'))
+  await page.keyboard.press('ArrowRight')
+  ok(kids > 0 && open - shut >= kids && kept === 'false' && await count() === open, `← folds a branch and → opens it, focus on its row (${open} → ${shut} rows, ${kids} children)`)
 
   // a trusted click on a row far down the list opens that page
   const target = await page.evaluate(() => {
@@ -459,7 +480,7 @@ async function correctness(page, doc) {
     a.scrollIntoView({ block: 'center' })
     return a.getAttribute('href').slice(3)
   })
-  await page.locator(`.sp-side .sp-treelink[href="#p/${target}"] > span:not(.sp-tree-ico)`).first().click()
+  await page.locator(`.sp-side .sp-treelink[href="#p/${target}"] > .sp-tree-label`).first().click()
   await page.waitForFunction((id) => document.querySelector(`[data-page-title="${id}"]`), target)
   ok(true, 'clicking a row in the middle of a 5,000-row list opens that page')
   const hereAfter = await page.evaluate((id) => document.querySelector('.sp-side .sp-treelink[aria-current="page"]')?.getAttribute('href') === `#p/${id}`, target)

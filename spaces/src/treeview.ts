@@ -97,6 +97,7 @@ export function windowRows(
 
   const make = (i: number): HTMLElement => {
     const el = row(i)
+    el.dataset.row = String(i)
     // a tree's row says its own place among its siblings (ctxmenu.ts)
     if (!el.querySelector('[role="treeitem"]')) {
       el.setAttribute('aria-setsize', String(count))
