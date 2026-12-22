@@ -513,6 +513,13 @@ runs:
       shell: bento-step {0}
       run: node --no-warnings scripts/test-sync-session.ts
 
+    - name: a large edit in a live session
+      # Whole sessions against the real relay code. One edit past the relay's
+      # frame limit used to reach nobody, and held back
+      # everything its author did next.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-sync-large.ts
+
     - name: the blob cache holds ciphertext only
       # Live-session media is cached in IndexedDB, which every page on the
       # same origin can read (on file://, every local file). The cache must

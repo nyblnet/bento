@@ -18677,3 +18677,25 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-22 — kernel: an edit too large for one relay frame is sent as several ordinary ones
+
+The relay refuses a frame over 1,900,000 characters. An op past that on its own reached nobody, and the refused op left a
+hole in its author's sequence, so peers held back everything that person did next.
+
+- **No wire change.** No new op, frame or `SYNC_V`, and nothing in `server/`. Every piece is something shipped clients
+  already apply; rooms mixing this build with slides 1.0.5 to 1.3.2 were measured.
+- **An op no frame can carry is minted as several.** A new parent goes as an empty `ins` and one `ins` for each child. A
+  text edit goes as several `txt` ops, or not at all when one of its pieces cannot fit: then it is a whole-value `set`, so
+  peers never hold half of it. Anything that fits today is the same op as before, byte for byte.
+- **What still cannot fit leaves a stand-in, never a hole.** That is one value, or one element, over about 1.4 MB. The op
+  is replaced in the log by a delete of a node nobody has, with the same number. So one number can name two ops: a tab of
+  the same browser may hold the original. Both are consumed once, and everything after them agrees.
+- **It is replaced only for certain:** when the relay names the frame, when the refused size is that frame's size, or
+  when its final text is over the limit (then it is not sent at all). Otherwise the op stays in the log.
+- **The value is not forgotten.** Its author is told. Their register is the newest, so the next edit of it by anyone who
+  has seen the stand-in wins everywhere. An element or text that peers never got goes whole once an edit makes it fit.
+- **Rejected for now: an op in chunks.** It would carry those too, but shipped clients would drop the chunks and disagree.
+  It needs a `SYNC_V` step, which is its own decision.
+
+`dash/src/sync` has its own copy with the same hole and is not changed here. Guarded by `scripts/test-sync-large.ts`.

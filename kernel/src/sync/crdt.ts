@@ -372,6 +372,22 @@ function protoOp(op: Op): boolean {
   return hasProtoKey(op)
 }
 export const elKey = (sl: string, el: string): string => sl + SEP + el
+
+/** `lost`: nodes, or their text, that this copy has and its peers were never sent
+ *  (session.refused), by node key. diff() sends one whole when it next changes and
+ *  fits, and takes it off the list. */
+interface DiffOpts { text?: boolean; lost?: Map<string, 'node' | 'text'> }
+
+/** The most characters the relay takes in one frame (its MAX_FRAME). */
+export const RELAY_FRAME = 1_900_000
+/** Is this JSON past what one frame can carry? Encrypted, its UTF-8 bytes grow by a third. */
+export function tooLargeForFrame(json: string): boolean {
+  const most = ((RELAY_FRAME - 1000) * 3) / 4 // less the envelopes: ids, a signature
+  if (json.length > most) return true
+  return json.length * 3 > most && new TextEncoder().encode(json).length > most
+}
+/** An op no frame can carry is minted as several, each of about this many characters (diff). */
+const OP_PART = 300_000
 export const keySlide = (key: string): string => key.slice(0, key.indexOf(SEP))
 export const keyEl = (key: string): string => key.slice(key.indexOf(SEP) + 1)
 
@@ -851,13 +867,13 @@ export class SyncEngine {
    * Structural diff between two document snapshots → ops, updating our own
    * registers as it mints (own ops are "pre-applied"; apply() skips them).
    */
-  diff(before: BentoDoc, after: BentoDoc, opts: { text?: boolean } = {}): Op[] {
+  diff(before: BentoDoc, after: BentoDoc, opts: DiffOpts = {}): Op[] {
     const from = this.seq
     // a throw means none of these ops is sent, so none may keep its number
     try { return this.mint(before, after, opts) } catch (err) { this.vv[this.actor] = this.seq = from; throw err }
   }
 
-  private mint(before: BentoDoc, after: BentoDoc, opts: { text?: boolean }): Op[] {
+  private mint(before: BentoDoc, after: BentoDoc, opts: DiffOpts): Op[] {
     const ops: Op[] = []
     this.seededInDiff.length = 0
     const push = <T extends Op>(o: T): T => {
@@ -905,6 +921,22 @@ export class SyncEngine {
     P(this.S, before).forEach((s) => C(this.S, s).forEach((el) => bEls.set(elKey(s.id, el.id), { sl: s.id, el })))
     P(this.S, after).forEach((s) => C(this.S, s).forEach((el) => aEls.set(elKey(s.id, el.id), { sl: s.id, el })))
 
+    // What peers never got (DiffOpts.lost) and has now changed goes whole, not as
+    // a change to something they lack.
+    const whole = new Set<string>()
+    for (const [id, what] of opts.lost ?? []) {
+      const el = id.includes(SEP)
+      const was = (el ? bEls.get(id)?.el : bSlides.get(id)) as Record<string, unknown> | undefined
+      const now = (el ? aEls.get(id)?.el : aSlides.get(id)) as Record<string, unknown> | undefined
+      if (was && now) {
+        const own = (n: Record<string, unknown>) => JSON.stringify(what === 'text' ? n[this.S.text] : el || !this.S.children ? n : { ...n, [this.S.children]: [] })
+        if (own(was) === own(now) || (what === 'node' && tooLargeForFrame(own(now)))) continue
+        whole.add(id)
+        if (what === 'node') (el ? bEls : bSlides).delete(id)
+      }
+      opts.lost!.delete(id)
+    }
+
     // deleted slides (cascade the elements the deleter saw, minus survivors)
     for (const [id, sl] of bSlides) {
       if (aSlides.has(id)) continue
@@ -921,13 +953,18 @@ export class SyncEngine {
       })
     }
     // inserted (or resurrected) slides
+    /** children of a large new slide, by key → order key: each goes as an op of its own */
+    const apart = new Map<string, string>()
     const afterIds = P(this.S, after).map((s) => s.id)
     for (let i = 0; i < afterIds.length; i++) {
       const id = afterIds[i]
       if (bSlides.has(id)) continue
       const sl = aSlides.get(id)!
       const ord = this.keyAround(DOC_NODE, afterIds, i)
-      const o = push<InsOp>({ ...this.stamp(), op: 'ins', kind: 'slide', id, ord, node: clone(sl) })
+      const node = clone(sl)
+      const split = this.S.children !== null && C(this.S, sl).length > 0 && tooLargeForFrame(JSON.stringify(sl))
+      if (split) setC(this.S, node, [])
+      const o = push<InsOp>({ ...this.stamp(), op: 'ins', kind: 'slide', id, ord, node })
       this.births[id] = [o.l, o.a]
       this.pos[id] = { p: DOC_NODE, o: ord, r: [o.l, o.a] }
       delete this.txt[id]
@@ -935,6 +972,7 @@ export class SyncEngine {
       const ne = C(this.S, sl).length
       C(this.S, sl).forEach((el, j) => {
         const k = elKey(id, el.id)
+        if (split) { apart.set(k, spreadKey(j, ne)); return }
         this.births[k] = [o.l, o.a]
         this.pos[k] = { p: id, o: spreadKey(j, ne), r: [o.l, o.a] }
         delete this.txt[k] // rebirth voids stale text generations
@@ -954,10 +992,10 @@ export class SyncEngine {
         // whose text lives one level up (bento/type: a block IS the paragraph)
         // would otherwise get a last-writer-wins register here, and two people
         // typing in one paragraph would silently destroy each other's work.
-        if (k === this.S.text && opts.text && typeof bp[k] === 'string' && typeof ap[k] === 'string') {
+        if (k === this.S.text && opts.text && !whole.has(id) && typeof bp[k] === 'string' && typeof ap[k] === 'string') {
           const t = this.diffText(id, bp[k] as string, ap[k] as string)
           if (t) {
-            push(t)
+            t.forEach(push)
             continue
           }
         }
@@ -983,10 +1021,13 @@ export class SyncEngine {
     }
     for (const [id, { sl, el }] of aEls) {
       const prev = bEls.get(id)
-      if (!prev) {
-        if (this.births[id] && !this.dead(id) && this.pos[id]?.p === sl) continue // came with a fresh slide ins above
-        const sib = C(this.S, aSlides.get(sl)!).map((e) => elKey(sl, e.id))
-        const ord = this.keyAround(sl, sib, sib.indexOf(id))
+      if (!prev || apart.has(id)) {
+        let ord = apart.get(id)
+        if (ord === undefined) {
+          if (!whole.has(id) && this.births[id] && !this.dead(id) && this.pos[id]?.p === sl) continue // came with a fresh slide ins above
+          const sib = C(this.S, aSlides.get(sl)!).map((e) => elKey(sl, e.id))
+          ord = this.keyAround(sl, sib, sib.indexOf(id))
+        }
         const o = push<InsOp>({ ...this.stamp(), op: 'ins', kind: 'element', id, sl, ord, node: clone(el) })
         this.births[id] = [o.l, o.a]
         this.pos[id] = { p: sl, o: ord, r: [o.l, o.a] }
@@ -1000,10 +1041,10 @@ export class SyncEngine {
         for (const k of new Set([...Object.keys(bp), ...Object.keys(ap)])) {
           if (k === 'id') continue
           if (JSON.stringify(bp[k]) === JSON.stringify(ap[k])) continue
-          if (k === this.S.text && opts.text && typeof bp[this.S.text] === 'string' && typeof ap[this.S.text] === 'string') {
+          if (k === this.S.text && opts.text && !whole.has(id) && typeof bp[this.S.text] === 'string' && typeof ap[this.S.text] === 'string') {
             const t = this.diffText(id, bp[this.S.text] as string, ap[this.S.text] as string)
             if (t) {
-              push(t)
+              t.forEach(push)
               continue
             }
           }
@@ -1102,8 +1143,8 @@ export class SyncEngine {
 
   // --- text RGA (M3) -------------------------------------------------------
 
-  /** local html edit → txt op (or null → caller falls back to set-html) */
-  private diffText(el: string, oldHtml: string, newHtml: string): TxtOp | null {
+  /** local html edit → txt op, several for a very large one (or null → caller falls back to set-html) */
+  private diffText(el: string, oldHtml: string, newHtml: string): TxtOp[] | null {
     const had = !!this.txt[el]
     let st = this.txt[el]
     if (!st) {
@@ -1144,13 +1185,54 @@ export class SyncEngine {
       ...(del.length ? { del } : {}),
       ...(insToks.length ? { ins: [{ at: p > 0 ? vis[p - 1].id : '^', toks: insToks }] } : {}),
     }
-    applyTxtToState(st, op)
+    const ops = this.splitText(op)
+    if (!ops) {
+      delete this.txt[el]
+      return null // one piece no frame can carry: never send only the others
+    }
+    for (const o of ops) applyTxtToState(st, o)
     if (materialize(st) !== newHtml) {
       delete this.txt[el]
       return null // self-heal: fall back to whole-value set
     }
-    this.vv[this.actor] = ++this.seq // only now is it sure to be sent
-    return op
+    this.vv[this.actor] = this.seq += ops.length // only now are they sure to be sent
+    return ops
+  }
+
+  /** One text op as several that each fit a frame; itself, untouched, when it already does; null when no split can. */
+  private splitText(op: TxtOp): TxtOp[] | null {
+    if (!tooLargeForFrame(JSON.stringify(op))) return [op]
+    const { del = [], ins = [], ...head } = op
+    const out: TxtOp[] = []
+    const add = (part: Pick<TxtOp, 'del' | 'ins'>) => {
+      const { base: _base, ...rest } = head
+      out.push(out.length ? { ...rest, s: op.s + out.length, l: ++this.lamport, ...part } : { ...head, ...part })
+      return out[out.length - 1]
+    }
+    const chunks = <T>(list: T[]): T[][] => {
+      const cut: T[][] = []
+      // the first op also carries `base`: a large one goes with a single entry
+      let size = out.length ? 0 : (op.base ?? '').length
+      for (const x of list) {
+        const n = JSON.stringify(x).length + 1
+        if (!cut.length || (cut[cut.length - 1].length && size + n > OP_PART)) {
+          if (cut.length) size = 0
+          cut.push([])
+        }
+        cut[cut.length - 1].push(x)
+        size += n
+      }
+      return cut
+    }
+    for (const part of chunks(del)) add({ del: part })
+    for (const { at, toks } of ins) {
+      let after = at
+      for (const part of chunks(toks)) {
+        const o = add({ ins: [{ at: after, toks: part }] })
+        after = `${o.l}.${o.a}.${part.length - 1}` // the last one just added (applyTxtToState names them)
+      }
+    }
+    return out.some((o) => tooLargeForFrame(JSON.stringify(o))) ? null : out
   }
 
   // --- applying remote ops -------------------------------------------------

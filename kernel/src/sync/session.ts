@@ -26,6 +26,7 @@ import {
   isOp,
   BLOB_INLINE_MAX,
   DOC_NODE,
+  elKey,
   type BlobRef,
   type CollabCreds,
   type Op,
@@ -333,6 +334,9 @@ const NEED_REPEAT_MS = 30_000
 /** A refusal that keeps the edit is told at most this often (as the transport
  *  does for a rate limit). */
 const KEPT_NOTICE_MS = 60_000
+/** The node a stand-in for an undeliverable op deletes (see `refused`). No app makes this id. */
+const STAND_IN = elKey('undelivered', 'undelivered')
+const isStandIn = (o: Op) => o.op === 'del' && o.id === STAND_IN
 const DIFF_DEBOUNCE_MS = 90
 const HEARTBEAT_MS = 5000
 // The TTL must clear the worst LEGITIMATE beat interval, not a multiple of the
@@ -396,6 +400,8 @@ export class SyncSession {
   private shadow = ''
   private docId = ''
   private log: Op[] = []
+  /** nodes, or their text, whose edit was undeliverable: sent whole once they fit (crdt.ts DiffOpts) */
+  private lost = new Map<string, 'node' | 'text'>()
   private logChanges = 0 // up by one or more at every change to log: its length can repeat
   private transports: Transport[] = []
   private peersMap = new Map<string, Peer>()
@@ -521,6 +527,7 @@ export class SyncSession {
     this.state.adopt(doc)
     this.shadow = JSON.stringify(doc)
     this.log = []
+    this.lost.clear()
     this.logChanges++
     this.peersMap.clear()
     this.proofs.reset()
@@ -780,7 +787,7 @@ export class SyncSession {
     const before = JSON.parse(this.shadow) as SyncDoc
     let ops: Op[]
     try {
-      ops = this.state.diff(before, this.store.doc, { text: true })
+      ops = this.state.diff(before, this.store.doc, { text: true, lost: this.lost })
     } catch (err) {
       this.recoverFromDiffFailure(err)
       return
@@ -1418,7 +1425,7 @@ export class SyncSession {
   }
 
   /** when each kind of kept-edit refusal was last told (see refused) */
-  private lastKeptNotice = new Map<RefusalCode, number>()
+  private lastKeptNotice = new Map<string, number>()
 
   /**
    * A transport reports that the relay refused a frame. Only 'too-large' is
@@ -1435,6 +1442,13 @@ export class SyncSession {
    * re-adopts the doc wholesale). Because it is a permanent divergence we drop
    * ONLY the exact ops the refused frame carried — never a range, never the
    * rest of the log, and never anything when the frame couldn't be identified.
+   *
+   * Dropped, but not left as a HOLE. Peers apply an actor's ops in unbroken order
+   * and hold back everything past a missing one, so a hole here also stopped
+   * every LATER edit from this copy, with nothing said about those. A stand-in
+   * with the same number goes in its place: a delete of a node nobody has, which
+   * every shipped client takes and which changes nothing. What peers lack is kept
+   * in `lost`: an edit that makes it fit sends it.
    */
   refused(code: RefusalCode, ops: Op[] | null, opts?: { snapshot?: boolean }) {
     const doomed = ops ?? []
@@ -1442,15 +1456,30 @@ export class SyncSession {
     // edits stay in the log, and the next reconnect sends them.
     if (doomed.length && code === 'too-large') {
       const keys = new Set(doomed.map((o) => `${o.a}:${o.s}`))
-      this.log = this.log.filter((o) => !keys.has(`${o.a}:${o.s}`))
+      const standIns: Op[] = []
+      this.log = this.log.flatMap((o) => {
+        if (!keys.has(`${o.a}:${o.s}`)) return [o]
+        if (isStandIn(o)) return [] // refused as well: nothing smaller to send, so never again
+        const s: Op = { a: o.a, s: o.s, l: o.l, op: 'del', kind: 'element', id: STAND_IN }
+        standIns.push(s)
+        if (o.a === this.actor && o.op === 'ins') this.lost.set(o.id, 'node')
+        if (o.a === this.actor && o.op === 'txt') this.lost.set(o.el, 'text')
+        return [s]
+      })
       this.logChanges++
+      if (standIns.length) this.send({ t: 'ops', a: this.actor, ops: standIns })
+      if (doomed.every(isStandIn)) return // its edit was already told
     }
     // A kept edit is sent again at the next reconnect, and every refusal of it
     // would say the same thing again: one notice a minute for each code.
-    if (code !== 'too-large') {
-      const now = Date.now(), last = this.lastKeptNotice.get(code)
+    // Typing beside something too large makes a new edit too large each time: once
+    // a minute for each place, too.
+    const about = code !== 'too-large' ? code : doomed.length ? JSON.stringify(doomed.map((o) => ('id' in o ? [o.id] : [o.el, 'sl' in o && o.sl, 'k' in o && o.k]))) : null
+    if (about) {
+      const now = Date.now(), last = this.lastKeptNotice.get(about)
       if (last !== undefined && Math.abs(now - last) < KEPT_NOTICE_MS) return
-      this.lastKeptNotice.set(code, now)
+      if (this.lastKeptNotice.size > 100) this.lastKeptNotice.clear()
+      this.lastKeptNotice.set(about, now)
     }
     this.emitNotice({
       code,
