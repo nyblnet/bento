@@ -1383,7 +1383,8 @@ try {
         },
       }
       await t.yes(true)
-      const out = await run(t)
+      // a control that is not there fails its row, never the whole rig
+      const out = await run(t).catch((e) => ({ stopped: String(e?.message ?? e).split('\n')[0] }))
       await p.close()
       // one response at a time, so `sent` reads its own
       await owner.evaluate(() => { const d = structuredClone(window.bento.doc); delete d.responses; window.bento.loadDoc(d) })
