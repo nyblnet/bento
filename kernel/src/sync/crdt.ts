@@ -267,7 +267,11 @@ const setC = (S: DocShape, p: Slide, v: SlideElement[]): void => {
 export interface CollabCreds {
   room: string
   key: string
+  /** false = this file does not join its room; absent (v0.8.0 files) = true */
   on?: boolean
+  /** false from creation until someone shares the document, then gone. A file that
+   *  is off WITHOUT it was shared once and stopped, or is from before 2026-12. */
+  shared?: false
   sync?: SyncStateJSON
   writerPub?: string
   writerPriv?: string

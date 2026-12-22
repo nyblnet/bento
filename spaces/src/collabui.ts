@@ -29,7 +29,7 @@ import { t } from './i18n.ts'
 import { ICONS } from './icons.ts'
 import type { Store } from './store.ts'
 import type { SyncSession } from './sync/session.ts'
-import { sharingOn, onlineTransport, joinFromDoc, stopSharing, rotateKeys } from '../../kernel/src/sync/online.ts'
+import { sharingOn, neverShared, onlineTransport, joinFromDoc, stopSharing, rotateKeys } from '../../kernel/src/sync/online.ts'
 import { offlineEnabled } from '../../kernel/src/net.ts'
 import { canWrite, fingerprint, isOwner, isReaderCopy, type ShareKind } from './share.ts'
 
@@ -390,6 +390,9 @@ export class CollabUi {
         status.textContent = `○ ${t('Not live — turns on when you share')}`
       }
       pop.append(status)
+      if (st === 'off' && neverShared(this.host.store)) {
+        pop.append(el('div', 'sp-pnote', t('Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.', { invite: t('Invite to edit…') })))
+      }
 
       // A view-only copy holds no signing key, so there is nothing else here
       // it could do. Saying why is the point: the relay refuses its writes, and
@@ -427,11 +430,14 @@ export class CollabUi {
         // back into a session you had stopped was to save a copy, which is how
         // one space becomes four files.
         acts.append(el('div', 'sp-paction-sep'))
-        acts.append(this.action(ICONS.broadcast, t('Go live'), t('Connect to the live session without saving a new copy — copies you sent earlier will meet you there.'), () => {
+        acts.append(this.action(ICONS.broadcast, t('Go live'), neverShared(this.host.store)
+          ? t('Turn on the live session for this file. Copies you saved before this do not connect; send a new one.')
+          : t('Connect to the live session without saving a new copy — copies you sent earlier will meet you there.'), () => {
+          const first = neverShared(this.host.store)
           close()
           void this.host.goLive().then(() => {
             this.sync(); this.host.paintTree()
-            this.host.status(t('Live — send someone the file to bring them in'))
+            this.host.status(first ? t('Save this file too, so it is live the next time you open it.') : t('Live — send someone the file to bring them in'))
           })
         }))
       } else {
@@ -447,7 +453,7 @@ export class CollabUi {
       // Quiet at the bottom, because it is the nuclear option: rotation
       // re-mints the room, so every copy already sent stops syncing for good.
       // Remove (above) is the scalpel; this is the amputation.
-      if (iAmOwner) {
+      if (iAmOwner && !neverShared(store)) { // nobody has a copy to cut off before that
         // SET APART, not only last: on a phone this sheet's last row is where
         // the thumb lands, and a stray tap there asked a native confirm() to
         // stand between the reader and revoking every copy they had sent. A

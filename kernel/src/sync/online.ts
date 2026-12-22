@@ -178,6 +178,8 @@ export type CollabCreds = {
   room: string
   key: string
   on: boolean
+  /** false until someone shares the document (crdt.ts CollabCreds) */
+  shared?: false
   v: number
   owner: string
   ownerPriv: string
@@ -185,10 +187,12 @@ export type CollabCreds = {
 }
 
 /**
- * Fresh collaboration credentials, minted at DOCUMENT CREATION and LIVE by
- * default (on:true): the moment identity and keys exist, any copy of the
- * file joins the same room — "send first" needs no ceremony. "Stop sharing"
- * in the Live popover turns it off; Offline mode hard-blocks regardless.
+ * Fresh collaboration credentials, minted at DOCUMENT CREATION and switched OFF
+ * (on:false, shared:false): no file joins a room until somebody shares the
+ * document (startSharing), and saving it is not sharing it. Copies saved before
+ * that stay off; copies saved after it join. "Stop sharing" in the Live popover
+ * turns this file off again; Offline mode hard-blocks regardless. Files minted
+ * before 2026-12 were born switched on, and go on joining.
  *
  * Signed-writes scheme (v0.9.18+): the room id is the COMMITMENT to a fresh
  * ECDSA writer pubkey — `w` + base64url(SHA-256(writerPubRaw)) — so the relay
@@ -205,7 +209,10 @@ export async function mintCollab(): Promise<CollabCreds> {
   return {
     room: `${syncHost()}/d/w${b64u.enc(commit)}`,
     key: mintRoomKey(),
-    on: true,
+    // Off until somebody shares it (startSharing): saving is not sharing. Every
+    // shipped client reads `on: false` as "do not join".
+    on: false,
+    shared: false,
     v: 2,
     owner: kp.pub,
     ownerPriv: kp.priv,
@@ -1220,6 +1227,13 @@ export function sharingOn(store: Store): boolean {
   return !!c?.room && !!c.key && c.on !== false
 }
 
+/** Has nobody shared this document yet? A copy of its file connects to nobody. (One that
+ *  is off for another reason was shared once, and copies of it may be out there.) */
+export function neverShared(store: Store): boolean {
+  const c = store.doc.collab
+  return c?.on === false && c.shared === false
+}
+
 /** connect the session to the relay in doc.collab (no-op unless sharing is on) */
 export function joinFromDoc(session: SyncSession, store: Store): OnlineTransport | null {
   if (offlineEnabled()) return null // the hard no-network switch wins over everything
@@ -1293,7 +1307,8 @@ function markShared(store: Store, fn: () => void) {
 }
 
 /** flip sharing on and connect — the "Start live session" action.
- * Credentials already exist (minted at creation); this only arms them. */
+ * Credentials already exist (minted at creation, switched off); this only arms
+ * them. Call it BEFORE a copy is made to send: a copy carries `on` as it is. */
 export async function startSharing(session: SyncSession, store: Store): Promise<OnlineTransport | null> {
   if (offlineEnabled()) return null
   if (active) return active
@@ -1301,7 +1316,10 @@ export async function startSharing(session: SyncSession, store: Store): Promise<
     const creds = await mintCollab()
     markShared(store, () => { store.doc.collab = creds })
   }
-  markShared(store, () => { store.doc.collab!.on = true })
+  markShared(store, () => {
+    store.doc.collab!.on = true
+    delete store.doc.collab!.shared
+  })
   return joinFromDoc(session, store)
 }
 
@@ -1332,8 +1350,13 @@ export function stopSharing(session: SyncSession, store: Store) {
 /** revocation: mint a fresh room + key. Every previously sent copy loses
  * access; only copies saved AFTER this can join future sessions. */
 export async function rotateKeys(session: SyncSession, store: Store) {
+  // new keys do not change whether this file joins: a live one goes on in the new
+  // room, one that is off stays off
+  const { on, shared } = store.doc.collab ?? { on: false, shared: false as const }
   stopSharing(session, store)
   const fresh = await mintCollab()
+  fresh.on = on !== false
+  if (shared !== false) delete fresh.shared
   markShared(store, () => {
     // fresh keys = the revocation; carry the rotate-survivors (sync, links) from
     // the old block (kernel/src/docfields.ts COLLAB_ROTATE_KEEP). Not a commit —

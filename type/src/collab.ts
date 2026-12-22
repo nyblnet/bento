@@ -36,7 +36,7 @@ import { serializeAuto, writeUpdatedFileAs } from '../../kernel/src/save.ts';
 import { lsGet, lsSet } from '../../kernel/src/storage.ts';
 import { offlineEnabled } from '../../kernel/src/net.ts';
 import {
-  joinFromDoc, onlineTransport, rotateKeys,
+  joinFromDoc, neverShared, onlineTransport, rotateKeys,
   sharingOn, startSharing, stopSharing,
 } from './sync/online.ts';
 import { SyncSession, hostStore, type Peer, type SyncNotice } from './sync/session.ts';
@@ -124,8 +124,7 @@ export function initCollab(store: Store, editor: Editor): void {
   // the instant of the click — the state itself is already flushed/diffed.
   let stampT: number | undefined;
   store.on(() => {
-    if (!sharingOn(hostStore(store))) return;
-    clearTimeout(stampT);
+    clearTimeout(stampT); // stampInto itself leaves a file whose sharing was stopped alone
     stampT = setTimeout(() => session.stampInto(store.doc), 500) as unknown as number;
   });
 
@@ -241,8 +240,17 @@ export function initCollab(store: Store, editor: Editor): void {
     return n;
   }
 
+  /** this document went live for the first time, and its own file does not know yet */
+  let saveSoon = false;
+  function toastLive(text = '') {
+    const soon = saveSoon ? t('Save this file too, so it is live the next time you open it.') : '';
+    saveSoon = false;
+    if (text || soon) toast([text, soon].filter(Boolean).join(' '));
+  }
+
   async function goLive() {
     if (offlineEnabled()) return;
+    if (neverShared(hostStore(store))) saveSoon = true;
     session.enableSharing();
     await startSharing(session, hostStore(store));
     wireOnlineStatus();
@@ -333,7 +341,7 @@ export function initCollab(store: Store, editor: Editor): void {
     const clone = await inviteCopy(store.doc, c.ownerPriv, { withHistory });
     try {
       const ok = await writeUpdatedFileAs(await serializeAuto(clone), clone, { suffix: 'invite' });
-      if (ok) toast(t('Editor copy saved — recipients join live with edit access'));
+      if (ok) toastLive(t('Editor copy saved — recipients join live with edit access'));
     } catch {
       toast(t('Saving failed'));
     }
@@ -346,7 +354,7 @@ export function initCollab(store: Store, editor: Editor): void {
     const clone = readerCopy(store.doc);
     try {
       const ok = await writeUpdatedFileAs(await serializeAuto(clone), clone, { suffix: 'viewonly' });
-      if (ok) toast(t('View-only copy saved — it follows the live session'));
+      if (ok) toastLive(t('View-only copy saved — it follows the live session'));
     } catch {
       toast(t('Saving failed'));
     }
@@ -433,6 +441,7 @@ export function initCollab(store: Store, editor: Editor): void {
       status.classList.toggle('ok', tr!.status === 'open');
     } else {
       status.textContent = t('○ Not live — turns on when you share');
+      if (neverShared(hostStore(store))) note(t('Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.', { invite: t('Invite to edit…') }));
     }
 
     const canWrite = copyCanWrite(cme);
@@ -457,10 +466,12 @@ export function initCollab(store: Store, editor: Editor): void {
           renderPanel();
         }, t('Disconnect this document from the live session. Copies keep their last state and can rejoin if you go live again.'));
       } else {
-        action(t('Go live'), false, () => void goLive().then(renderPanel),
-          t('Connect to the live session without saving a new copy — copies you sent earlier will meet you there.'));
+        action(t('Go live'), false, () => void goLive().then(() => { toastLive(); renderPanel(); }),
+          neverShared(hostStore(store))
+            ? t('Turn on the live session for this file. Copies you saved before this do not connect; send a new one.')
+            : t('Connect to the live session without saving a new copy — copies you sent earlier will meet you there.'));
       }
-      action(t('Reset access…'), false, async () => {
+      if (!neverShared(hostStore(store))) action(t('Reset access…'), false, async () => {
         if (!confirm(t('Reset access? Every copy you’ve sent stops syncing; only copies saved after this can join.'))) return;
         await rotateKeys(session, hostStore(store));
         toast(t('Access reset — only copies saved from now on can join'));

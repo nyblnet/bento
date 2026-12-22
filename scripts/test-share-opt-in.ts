@@ -1,0 +1,149 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// Saving is not sharing: a document joins the relay only after someone shares it.
+//
+//   node --no-warnings scripts/test-share-opt-in.ts
+//
+// Credentials are minted at creation, switched off (`on: false, shared: false`).
+// Real stores, sessions and transports of slides, spaces, type and talk; the
+// WebSocket is a stand-in that only counts, so nothing can reach a relay. Held:
+//   - new, edited, saved and opened again: no socket;
+//   - sharing switches it on, in the document, before the copy is made;
+//   - files from before go on as they were: on, off, or (v0.8) with no `on`;
+//   - Reset access does not switch anything on or off;
+//   - two copies of an unshared file edited apart still merge once live, and what
+//     that state puts in a file is what these apps already put there: talk, and a
+//     file whose sharing was stopped, get nothing new;
+//   - invite and view-only copies are on, and carry no `shared` and no private key.
+
+const g = globalThis as Record<string, any>
+g.window ??= { setTimeout: (f: () => void, ms: number) => setTimeout(f, ms), clearTimeout: (h: any) => clearTimeout(h), setInterval: () => 0, clearInterval() {}, addEventListener() {} }
+g.document ??= { hidden: false, addEventListener() {} }
+g.BroadcastChannel = class { onmessage = null; addEventListener() {} postMessage() {} close() {} }
+const ls = new Map<string, string>()
+Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => ls.get(k) ?? null, setItem: (k: string, v: string) => void ls.set(k, v), removeItem: (k: string) => void ls.delete(k) } })
+const sockets: string[] = []
+g.WebSocket = class { static OPEN = 1; readyState = 0; constructor(url: string) { sockets.push(url) } addEventListener() {} send() {} close() {} }
+
+const { register } = await import('node:module')
+register('./lib/ts-resolve-hooks.mjs', import.meta.url)
+const online = await import('../kernel/src/sync/online.ts')
+const { mintCollab, joinFromDoc, startSharing, stopSharing, rotateKeys, sharingOn, disconnectOnline } = online
+const neverShared = (online as any).neverShared ?? (() => null)
+
+let failures = 0, checks = 0
+const ok = (cond: unknown, msg: string) => { checks++; if (!cond) failures++; console.log(`  ${cond ? 'ok  ' : 'FAIL'}  ${msg}`) }
+const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x))
+const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms))
+
+interface App { name: string; fresh: () => any; open: (doc: any) => { store: any; host: any; s: any }; text: (doc: any, t?: string) => string; edit: (o: any, f: (doc: any) => void) => void; keeps: boolean }
+const slides = { S: await import('../slides/src/store.ts'), Y: await import('../slides/src/sync/session.ts'), M: await import('../slides/src/model.ts'), C: await import('../slides/src/share.ts') }
+const spaces = { S: await import('../spaces/src/store.ts'), Y: await import('../spaces/src/sync/session.ts'), T: await import('../spaces/src/starter.ts'), C: await import('../spaces/src/share.ts') } as any
+const type = { S: await import('../type/src/store.ts'), Y: await import('../type/src/sync/session.ts'), M: await import('../type/src/model.ts'), C: await import('../type/src/share.ts') } as any
+const talk = { S: await import('../talk/src/store.ts'), Y: await import('../talk/src/sync/session.ts'), M: await import('../talk/src/model.ts'), C: await import('../talk/src/share.ts') } as any
+const plain = (S: any, Y: any) => (doc: any) => { const store = new S.Store(copy(doc)); return { store, host: store, s: new Y.SyncSession(store) } }
+const commit = (o: any, f: (d: any) => void) => { o.store.commit(() => f(o.store.doc)); o.s.flush() }
+const set = (get: (d: any) => any, k: string) => (d: any, t?: string) => { const n = get(d); if (t !== undefined) n[k] = t; return n[k] }
+const APPS: App[] = [
+  { name: 'slides', keeps: true, open: plain(slides.S, slides.Y), edit: commit, text: set((d) => d.slides[0].elements[0], 'html'),
+    fresh: () => { const d = slides.M.newDoc() as any; d.docId = 'd-slides'; d.slides[0].elements = [{ id: 'e', type: 'text', x: 0, y: 0, w: 9, h: 9, html: 'one' }, { id: 'f', type: 'text', x: 0, y: 0, w: 9, h: 9, html: 'two' }]; return d } },
+  { name: 'spaces', keeps: true, open: plain(spaces.S, spaces.Y), edit: commit, text: set((d) => d.pages[0].blocks[0], 'html'),
+    fresh: () => { const d = copy(spaces.T.starterDoc()); d.docId = 'd-spaces'; d.pages[0].blocks = [{ id: 'e', type: 'p', html: 'one' }, { id: 'f', type: 'p', html: 'two' }]; return d } },
+  { name: 'type', keeps: true, text: set((d) => d.body[0], 'text'),
+    open: (doc) => { const store = new type.S.Store(copy(doc)); return { store, host: type.Y.hostStore(store), s: new type.Y.SyncSession(store, () => ({ block: '' }), () => {}) } },
+    edit: (o, f) => { o.host.commit(() => f(o.store.doc)); o.s.flush() },
+    fresh: () => { const d = type.M.emptyDoc(); d.docId = 'd-type'; d.body = [{ id: 'e', kind: 'para', text: 'one' }, { id: 'f', kind: 'para', text: 'two' }]; return d } },
+  { name: 'talk', keeps: false, open: plain(talk.S, talk.Y), edit: commit, text: set((d) => d.channels[0].messages[0], 'text'),
+    fresh: () => { const d = copy((talk.M.starterDoc ?? talk.M.emptyDoc ?? talk.M.newDoc)()); d.docId = 'd-talk'; d.channels[0].messages = [{ id: 'e', by: 'a', at: 't', text: 'one' }, { id: 'f', by: 'a', at: 't', text: 'two' }]; return d } },
+]
+/** what every app does when it opens a document (tryJoin) */
+const tryJoin = (o: any) => { if (sharingOn(o.host) && o.s.shareEligible()) joinFromDoc(o.s, o.host) }
+const saved = (o: any) => { o.s.stampInto(o.store.doc); return copy(o.store.doc) }
+const close = (o: any) => disconnectOnline(o.s)
+/** sockets opened while `f` runs */
+const dialled = async (f: () => unknown) => { const n = sockets.length; await f(); await settle(); return sockets.length - n }
+
+for (const app of APPS) {
+  console.log(`\n${app.name}`)
+  let file: any, n = 0
+  {
+    const o = app.open(app.fresh()); await settle()
+    n = await dialled(async () => { tryJoin(o); app.edit(o, (d) => app.text(d, 'an edit')); file = saved(o); tryJoin(o); const p = app.open(file); tryJoin(p); app.edit(p, (d) => app.text(d, 'another')); file = saved(p); tryJoin(app.open(file)) })
+    ok(n === 0 && file.collab?.on === false && file.collab.shared === false && neverShared(o.host) === true, `new, edited, saved, opened again, twice: ${n} sockets (on ${file.collab?.on}, shared ${file.collab?.shared})`)
+  }
+  {
+    const o = app.open(file); let before: any
+    n = await dialled(async () => { o.s.enableSharing(); const p = startSharing(o.s, o.host); await p; before = copy(o.store.doc.collab) })
+    ok(n === 1 && before.on === true && !('shared' in before) && neverShared(o.host) === false, `shared: it connects, and the document says so at once (${n} socket, on ${before.on})`)
+    const live = saved(o); close(o)
+    const p = app.open(live)
+    ok(await dialled(() => tryJoin(p)) === 1, 'a copy saved after that connects when it is opened')
+    const room = p.store.doc.collab.room
+    await rotateKeys(p.s, p.host)
+    ok(p.store.doc.collab.on === true && !('shared' in p.store.doc.collab) && p.store.doc.collab.room !== room, 'Reset access on a live one: a new room, still on')
+    stopSharing(p.s, p.host)
+    const state = JSON.stringify(p.store.doc.collab.sync)
+    app.edit(p, (d) => app.text(d, 'typed after stopping'))
+    const off = saved(p)
+    ok(await dialled(() => tryJoin(app.open(off))) === 0 && off.collab.on === false && neverShared(p.host) === false, 'stopped, saved, opened again: no socket')
+    ok(JSON.stringify(off.collab.sync) === state, 'and no state is added to a file whose sharing was stopped')
+    await rotateKeys(p.s, p.host)
+    ok(p.store.doc.collab.on === false && !('shared' in p.store.doc.collab), 'Reset access on a stopped one: still off')
+  }
+  {
+    const o = app.open(file); await rotateKeys(o.s, o.host)
+    ok(o.store.doc.collab.on === false && o.store.doc.collab.shared === false, 'Reset access on one nobody shared: still off, still unshared')
+  }
+  {
+    // files from before this change
+    for (const [what, on, want] of [['on', true, 1], ['with no `on` (v0.8)', undefined, 1], ['off', false, 0]] as Array<[string, boolean | undefined, number]>) {
+      const d = app.fresh(), c = { ...(await mintCollab()) } as any
+      delete c.shared; delete c.on; if (on !== undefined) c.on = on
+      d.collab = c
+      const o = app.open(d), was = JSON.stringify(o.store.doc.collab)
+      n = await dialled(() => tryJoin(o))
+      const same = JSON.stringify(o.store.doc.collab) === was
+      const s = saved(o), stamped = !!s.collab.sync; delete s.collab.sync; close(o)
+      ok(n === want && same && JSON.stringify(s.collab) === was && stamped === (on !== false), `an older file that is ${what}: ${n} sockets, its sharing block unchanged`)
+    }
+  }
+  {
+    // two people edit copies of a file nobody shared, then go live
+    const start = app.open(app.fresh()); await settle(); const f = saved(start)
+    const P = app.open(f), Q = app.open(f)
+    app.edit(P, (d) => app.text(d, 'one, by P')); app.edit(Q, (d) => { d.title = 'by Q' })
+    const p = app.open(saved(P)), q = app.open(saved(Q))
+    const a = p.s.snapshot(), b = q.s.snapshot()
+    p.s.applySnapshot(copy(b.doc), copy(b.state)); q.s.applySnapshot(copy(a.doc), copy(a.state))
+    const both = [p, q].every((o) => app.text(o.store.doc) === 'one, by P' && o.store.doc.title === 'by Q')
+    if (app.keeps) ok(both, 'two copies edited apart while unshared: both edits survive when they meet')
+    // what that puts in the file
+    const T = app.open(app.fresh()); await settle()
+    app.edit(T, (d) => app.text(d, 'one SECRET DRAFT')); app.edit(T, (d) => app.text(d, 'one'))
+    const now = saved(T)
+    T.store.doc.collab.on = true; delete T.store.doc.collab.shared; const before = saved(T)
+    if (app.keeps) ok(JSON.stringify(now.collab.sync) === JSON.stringify(before.collab.sync), `and its file holds exactly the state a saved file held before (${JSON.stringify(now.collab.sync).length} characters)`)
+    else ok(!now.collab.sync && !JSON.stringify(now).includes('SECRET DRAFT'), 'a file nobody shared holds no sync state, as before: no text that was deleted')
+  }
+}
+
+console.log('\nthe copies people send')
+{
+  const priv = (c: any, d: any) => [d.collab.ownerPriv, d.collab.writerPriv].filter(Boolean).every((k) => !JSON.stringify(c).includes(k))
+  for (const [name, app, C] of [['slides', APPS[0], slides.C], ['spaces', APPS[1], spaces.C], ['type', APPS[2], type.C]] as Array<[string, App, any]>) {
+    const o = app.open(app.fresh()); await settle()
+    o.s.enableSharing(); await startSharing(o.s, o.host); o.s.stampInto(o.store.doc)
+    const d = copy(o.store.doc)
+    const invite = name === 'spaces' ? await C.inviteCopy(d, {}) : await C.inviteCopy(d, d.collab.ownerPriv), reader = C.readerCopy(copy(o.store.doc))
+    close(o)
+    for (const [what, c] of [['invite', invite], ['view-only copy', reader]] as Array<[string, any]>) {
+      const p = app.open(c); const k = await dialled(() => tryJoin(p)); close(p)
+      ok(k === 1 && c.collab.on === true && !('shared' in c.collab) && priv(c, d), `${name}, ${what}: it connects, and carries no owner key and no \`shared\``)
+    }
+  }
+}
+
+ok(sockets.every((u) => u.startsWith('wss://sync.bento.page/')) , `every socket above was the stand-in (${sockets.length})`)
+console.log(`\n${checks - failures}/${checks} checks passed`)
+process.exit(failures ? 1 : 0)

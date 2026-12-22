@@ -932,6 +932,8 @@ export interface BentoDoc {
     room: string
     key: string
     on?: boolean
+    /** false until someone shares the deck, then gone (kernel crdt.ts CollabCreds) */
+    shared?: false
     sync?: import('./sync/crdt').SyncStateJSON
     /**
      * Signed writes (v0.9.18+): the WRITE capability is an ECDSA P-256 keypair,

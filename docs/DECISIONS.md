@@ -18677,3 +18677,28 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-22 — Saving is not sharing: a new document stays off the relay until someone shares it
+
+This reverses "saving is the opt-in". It supersedes "Collab credentials mint-at-creation, dormant until shared" (v0.9.x)
+where that let a saved file connect, and "A shared space connects on open; a fresh one still does not" (2026-08-18) where it
+counted a saved file as shared. bento/talk already worked this way (2026-12, "A talk goes live only when its holder starts a
+live session").
+
+- **Rule.** `mintCollab` mints `on: false, shared: false`. Only `startSharing` switches a document on. Every share action
+  calls it before it writes the copy, so the copy connects. New, saved, reopened, duplicated or mailed, a document nobody
+  shared opens no socket.
+- **Files from before are not touched, and nothing guesses.** `on: true`, and v0.8 files with no `on`, join as they always
+  did. An owner's copy of a shared file and of one that was only saved are the same bytes. Turning them off would keep real
+  collaborators from meeting, and asking each time was rejected by the owner.
+- **`shared: false` says "nobody has shared this yet".** `on: false` alone also means "sharing was stopped", and the two
+  need different words: copies of a never-shared file connect to nobody, copies of a stopped one may still be out there.
+- **An unshared file keeps its sync state** in slides, spaces and type (`SyncHost.stateBeforeSharing`). Without it two copies
+  edited apart never merge once they go live. The state holds text that was deleted, so it goes only where it already went:
+  bento/talk did not save it in an unshared file and still does not, and a file whose sharing was stopped gets none added.
+- **Reset access keeps the switch as it is:** a live file goes on in its new room, a stopped one stays off. It used to switch
+  a stopped file on.
+- **Accepted cost.** Mailing a plain file no longer brings two people together. The Share panel says so, and tells an owner
+  who shares for the first time to save their own file too.
+
+Guarded by `scripts/test-share-opt-in.ts` and `scripts/test-share-opt-in-browser.mjs`.

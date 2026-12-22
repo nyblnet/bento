@@ -214,14 +214,13 @@ anim, charts, i18n, sync), shared by every app.
   self-update keep writing encrypted (save.ts serializeAuto/serializeDocInto
   are THE encryption-aware paths; serializeFile stays plain for tooling).
   Splice contract intact: the envelope is still plaintext JSON in the block.
-  mintCollab now mints on:true (decks are eligible to be live from creation)
-  — BUT auto-connect-on-open is gated by SyncSession.shareEligible():
-  connect only if the doc ARRIVED carrying collab (a saved/shared file) OR
-  the user opted in this session (saved, or "Start live session" →
-  enableSharing()). A never-saved starter/template stays dormant so the
-  anonymous bento.page/slides demo and template tire-kickers never phone
-  home (v0.9.1 fix — v0.9.0 connected every visitor). "Stop sharing" opts
-  out; Offline mode hard-blocks regardless.
+  mintCollab mints switched OFF (`on: false, shared: false`): saving is not
+  sharing, and only startSharing switches a deck on, BEFORE a copy to send is
+  written (every share action calls goLive() first). A file joins on open only
+  if `collab.on` is not false AND SyncSession.shareEligible(): the doc ARRIVED
+  carrying collab, or the user shared it this session (enableSharing()). Decks
+  saved by v0.9.1–v1.3.2 were minted on:true and still join, shared or not:
+  they cannot be told apart, so nothing guesses. "Stop sharing" opts out; Offline mode hard-blocks regardless.
 - `src/update.ts` — signed self-update: checks a release manifest at LAUNCH
   by default (localStorage 'bento-auto-check'='off' disables; toggle in
   Preferences (⚙, ⌘,); found updates badge the topbar sync button) and on demand via
@@ -455,8 +454,8 @@ anim, charts, i18n, sync), shared by every app.
   only with the CRDT state it was earned with). Credentials are minted AT
   CREATION (session.attach → mintCollab: RANDOM room id, never docId —
   re-share/fork rooms can't collide and the relay learns nothing), dormant
-  until `collab.on` (absent = true for v0.8.0 files); "Rotate keys" is
-  revocation. The saved FILE is the capability: opening a copy auto-joins
+  while `collab.on` is false (absent = true for v0.8.0 files); "Rotate keys" is
+  revocation. The FILE is the capability, once the deck is shared: opening a copy auto-joins
   (editor.connectSync joinIfShared). Saves stamp `doc.collab.sync`
   (SyncStateJSON via session.stampInto) so a copy edited OFFLINE rejoins as
   a true fork: restored regs defend its edits, relay replay vv-dedups, and

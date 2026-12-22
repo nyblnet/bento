@@ -55,7 +55,7 @@ import { stepOf } from '../steps'
 import { availablePacks, fetchPack, markFileSaved, packCoverage, packsInFile, stageForFile, unstageFromFile } from '../packs'
 import { injectFonts } from '../fonts'
 import { appConfig } from '../../../kernel/src/app.ts'
-import { disconnectOnline, joinFromDoc, mintCollab, mintInvite, mintRoomKey, onlineTransport, rotateKeys, sharingOn, startSharing, stopSharing } from '../sync/online'
+import { disconnectOnline, joinFromDoc, mintCollab, mintInvite, mintRoomKey, neverShared, onlineTransport, rotateKeys, sharingOn, startSharing, stopSharing } from '../sync/online'
 import { readerCopy, inviteCopy } from '../share'
 import { projectDoc, projectOp, type AudienceTicket } from '../audience'
 import { stripCollabSecrets } from '../envelope'
@@ -1436,7 +1436,7 @@ export class Editor {
       // password reaches the file. A viewer of an encrypted deck needs the
       // password, which is what encrypting the deck meant.
       const ok = await writeUpdatedFileAs(await serializeAuto(copy), copy, { suffix: 'audience', keepHandle: false })
-      if (ok) this.toast(t('Audience copy saved — it opens into the show and follows you while you are live'))
+      if (ok) this.toastLive(t('Audience copy saved — it opens into the show and follows you while you are live'))
     } catch {
       this.toast(t('Saving failed'))
     }
@@ -1475,7 +1475,7 @@ export class Editor {
     const clone = readerCopy(this.store.doc)
     try {
       const ok = await writeUpdatedFileAs(await serializeAuto(clone), clone, { suffix: 'viewonly' })
-      if (ok) this.toast(t('Read-only copy saved — it follows the live session, view only'))
+      if (ok) this.toastLive(t('Read-only copy saved — it follows the live session, view only'))
     } catch {
       this.toast(t('Saving failed'))
     }
@@ -1502,7 +1502,7 @@ export class Editor {
     const clone = await inviteCopy(this.store.doc, c.ownerPriv)
     try {
       const ok = await writeUpdatedFileAs(await serializeAuto(clone), clone, { suffix: 'invite' })
-      if (ok) this.toast(t('Editor copy saved — recipients join live with edit access'))
+      if (ok) this.toastLive(t('Editor copy saved — recipients join live with edit access'))
     } catch {
       this.toast(t('Saving failed'))
     }
@@ -1642,7 +1642,7 @@ export class Editor {
   private async saveAsNewDeck() {
     const clone = JSON.parse(JSON.stringify(this.store.doc)) as import('../model').BentoDoc
     clone.docId = newDocId()
-    clone.collab = await mintCollab()
+    clone.collab = await mintCollab() // switched off: a new deck is not shared until someone shares it
     this.store.replaceDoc(clone)
     this.toast(t('This is now a new deck — save it under a new name'))
     void this.save(true)
@@ -1878,6 +1878,7 @@ export class Editor {
       status.classList.toggle('ok', tr!.status === 'open')
     } else {
       status.textContent = `○ ${t('Not live — turns on when you share')}`
+      if (neverShared(this.store)) note(t('Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.', { invite: t('Invite to edit…') }))
     }
 
     // SHARE ACTIONS — sharing IS files: each button saves a copy to send, and
@@ -1916,10 +1917,12 @@ export class Editor {
           this.renderSharePanel()
         }, t('Disconnect this deck from the live session. Copies keep their last state and can rejoin if you go live again.'))
       } else {
-        action(ICONS.live, t('Go live'), () => void this.goLive().then(() => this.renderSharePanel()),
-          t('Connect to the live session without saving a new copy — copies you sent earlier will meet you there.'))
+        action(ICONS.live, t('Go live'), () => void this.goLive().then(() => { this.toastLive(); this.renderSharePanel() }),
+          neverShared(this.store)
+            ? t('Turn on the live session for this file. Copies you saved before this do not connect; send a new one.')
+            : t('Connect to the live session without saving a new copy — copies you sent earlier will meet you there.'))
       }
-      action(ICONS.key, t('Reset access…'), async () => {
+      if (!neverShared(this.store)) action(ICONS.key, t('Reset access…'), async () => {
         if (!this.session) return
         if (!confirm(t('Reset access? Every copy you’ve sent stops syncing; only copies saved after this can join.'))) return
         await rotateKeys(this.session, this.store)
@@ -1931,14 +1934,27 @@ export class Editor {
 
   /** Turn the live session on (idempotent). Sharing a copy calls this first, so
    *  "share" is one action for users — no separate start-a-session step. */
-  private async goLive() {
+  private async goLive(): Promise<void> {
     if (!this.session || offlineEnabled()) return
     // An audience copy holds the SHOW key, not the room key, and must never
     // mint or join a session of its own — its only path is the show (main.ts).
     if (this.store.doc.collab?.role === 'audience') return
+    const first = neverShared(this.store)
     this.session.enableSharing()
     await startSharing(this.session, this.store)
     this.wireOnlineStatus()
+    // The deck on disk is still switched off: until it is saved, its owner is
+    // missing from the session the next time they open it.
+    if (first) this.saveSoon = true
+  }
+
+  /** this deck went live for the first time and its own file does not know yet */
+  private saveSoon = false
+  /** Say so once, after the message `text` (or alone). */
+  private toastLive(text = '') {
+    const soon = this.saveSoon && this.store.dirty ? t('Save this file too, so it is live the next time you open it.') : ''
+    this.saveSoon = false
+    if (text || soon) this.toast([text, soon].filter(Boolean).join(' '))
   }
 
   /** "Invite to edit": ONE button for every copy type. v2 owners mint a
@@ -3778,13 +3794,6 @@ export class Editor {
       this.toast(result === 'downloaded'
         ? t('This browser can’t rewrite files in place — a fresh copy went to Downloads')
         : t('Saved'))
-      // Saving is the opt-in: a named, saved deck is "live by default" from
-      // now on (the recipient of a copy already joins on open). Connect this
-      // session too so author and recipient meet without another click.
-      if (sharingOn(this.store)) {
-        this.session?.enableSharing()
-        this.tryJoin()
-      }
       // The recovery baseline, the version checkpoint and the web note run when
       // the page is idle, so the toast and the next paint are not held behind
       // two IndexedDB writes (a large deck stalled the compositor on Wayland).

@@ -425,6 +425,8 @@ export interface TypeDoc {
     room: string;
     key: string;
     on?: boolean;
+    /** false until someone shares the document, then gone (kernel crdt.ts CollabCreds) */
+    shared?: false;
     sync?: import('./sync/crdt.ts').SyncStateJSON;
     v?: number;
     owner?: string;

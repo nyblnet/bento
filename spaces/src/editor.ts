@@ -66,7 +66,7 @@ import {
 import { canWriteInPlace, parseEnvelope } from '../../kernel/src/save.ts'
 import { offlineEnabled } from '../../kernel/src/net.ts'
 import { withoutCaps } from '../../kernel/src/docfields.ts'
-import { startSharing } from '../../kernel/src/sync/online.ts'
+import { neverShared, startSharing } from '../../kernel/src/sync/online.ts'
 import * as shareModule from './share.ts'
 import { readerNav, readingCopy } from './reading.ts'
 import { ICONS, type IconName } from './icons'
@@ -6333,6 +6333,8 @@ export class Editor {
       if (choice === null) return
       withHistory = choice
     }
+    // The space on disk stays switched off until it is saved, too
+    const first = neverShared(this.store)
     await this.goLive()
     // Committed first for the same reason slides commits its text edit: a
     // half-typed block that only exists in the DOM is not in the copy.
@@ -6352,9 +6354,10 @@ export class Editor {
     }
     const ok = await this.onShareCopy?.(out, kind)
     if (ok) {
-      this.notice(kind === 'invite'
+      const said = kind === 'invite'
         ? t('Editor copy saved — recipients join live with edit access')
-        : t('Read-only copy saved — it follows the live session, view only'))
+        : t('Read-only copy saved — it follows the live session, view only')
+      this.notice(first && this.store.dirty ? `${said} ${t('Save this file too, so it is live the next time you open it.')}` : said)
     }
   }
 

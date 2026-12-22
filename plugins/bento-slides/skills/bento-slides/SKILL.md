@@ -79,11 +79,11 @@ looked at is not finished.
    `Object.keys(doc.collab ?? {})`), read the document with `collab` removed,
    and when you write back, restore the original `collab` object exactly as it
    was (a file without it drops out of its room). If keys are present, tell the
-   user that a copy of this file can join the deck's live session. If it has already gone somewhere, the remedy
+   user that whoever has this file can join the deck's live session. If it has already gone somewhere, the remedy
    is *Share → Reset access…*; removing the keys afterwards does not retract them.
 
-   **If `collab` has a `sync` field, don't edit the block in place.** The deck
-   was saved with its live session on, and the text you change must also go into that sync
+   **If `collab` has a `sync` field, don't edit the block in place.** It is
+   the deck's sync state, and the text you change must also go into that sync
    state, or a later open can put the old text back. Use the edit tool, which
    writes both together (Node, no dependencies):
    `curl -fsSO https://bento.page/tools/bento-edit.mjs`, then

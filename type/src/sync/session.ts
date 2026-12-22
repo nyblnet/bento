@@ -120,6 +120,7 @@ function typeHost(store: Store, caret: () => { block: string }, onRemoteApplied?
     changeEvents: ['doc'],
     structureEvents: [],
     presenceEvents: [],
+    stateBeforeSharing: true,
 
     carriesMedia(ops: Op[]): boolean {
       // A type document embeds fonts and images as doc-level assets rather

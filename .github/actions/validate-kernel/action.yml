@@ -522,6 +522,12 @@ runs:
       shell: bento-step {0}
       run: node --no-warnings scripts/test-blobcache.ts
 
+    - name: saving is not sharing
+      # A document joins the relay only after someone shares it; files from
+      # before go on as they were.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-share-opt-in.ts
+
     - name: Room snapshot carries no capability fields
       # Every snapshot path (relay upload, fork broadcast, re-snap, flush-time
       # fork snap) builds from one helper that strips the never-synced fields.
