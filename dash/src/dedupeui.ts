@@ -116,7 +116,7 @@ function canvasDialog(host: DedupeHost, cv: CanvasSheet): void {
     items.push({
       id,
       label: () => {
-        const name = t('Column {col}').replace('{col}', colToLetters(c))
+        const name = t('Column {col}', { col: colToLetters(c) })
         if (!header) return name
         const cell = cv.cells[`${colToLetters(c)}${box.top + 1}`]
         const h = headText(cell?.f !== undefined ? view.computed?.get(cellKey(box.top, c)) : cell?.v)
@@ -127,7 +127,7 @@ function canvasDialog(host: DedupeHost, cv: CanvasSheet): void {
   const d = openDialog(t('Remove duplicates'))
   d.card.classList.add('dx-dedupe')
   d.card.append(d.h(t('Remove duplicates')),
-    d.note(t('Select one or more columns that contain duplicates in {range}.').replace('{range}', describeBox(box))))
+    d.note(t('Select one or more columns that contain duplicates in {range}.', { range: describeBox(box) })))
   let picker: { relabel: () => void } | null = null
   const head = d.check(t('My data has headers'), header, (v) => { header = v; picker?.relabel() })
   head.classList.add('dx-dedupe-head')

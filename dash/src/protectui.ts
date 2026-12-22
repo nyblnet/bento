@@ -32,9 +32,9 @@ export const blockMessage = (): string =>
 function hitLine(h: Hit): string {
   if (h.by === 'range' && h.range) {
     const what = h.range.desc?.trim() ? h.range.desc.trim() : h.range.ref
-    return t('Protected range: {range} on {sheet}').replace('{range}', what).replace('{sheet}', h.sheetName)
+    return t('Protected range: {range} on {sheet}', { range: what, sheet: h.sheetName })
   }
-  return t('Protected sheet: {sheet}').replace('{sheet}', h.sheetName)
+  return t('Protected sheet: {sheet}', { sheet: h.sheetName })
 }
 
 /** The block dialog: Excel's refusal, one OK. */

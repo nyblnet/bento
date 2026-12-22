@@ -365,7 +365,7 @@ export function openMultiPicker(store: Store, sheetId: string, colId: string, ri
     }
     const typed = q.value.trim().replace(/,/g, ' ')
     if (typed && !(c.col.options ?? []).includes(typed)) {
-      const add = el('button', 'dk-item dk-add-opt', t('Add option “{name}”').replace('{name}', typed))
+      const add = el('button', 'dk-item dk-add-opt', t('Add option “{name}”', { name: typed }))
       add.onmousedown = (e) => e.preventDefault()
       add.onclick = () => { write([...have, typed], typed); q.value = ''; render() }
       list.append(add)

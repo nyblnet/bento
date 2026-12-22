@@ -1191,28 +1191,6 @@ export class DashSync {
         this.setReg(DOC_NODE, 'title', [o.l, o.a])
         break
       }
-      case 'setSheet': {
-        // REMOVING a sheet (Convert to range, the undo of Format as table, the
-        // tab strip's Delete) is a TOMBSTONE. A whole-state snapshot carries
-        // none: the peer merged it and kept the sheet, and the peer's next
-        // snapshot brought it back here. `sheetDel` is the op the engine has
-        // always had for it; old builds apply it (applyDel).
-        const here = doc.sheets.some((s) => s.id === p.id)
-        if (!p.sheet && here) { push(this.sheetDel(p.id)); break }
-        // RE-INSERTING a sheet this replica buried (the undo of a removal)
-        // needs a birth NEWER than that tomb, or every replica — this one at
-        // its next settle included — keeps it dead. A sheet never seen dead
-        // still travels by snapshot, as it always has.
-        if (p.sheet && !here && this.tombs[shNode(p.id)]) {
-          const sheets = doc.sheets.slice()
-          const at = typeof p.at === 'number' ? Math.max(0, Math.min(p.at, sheets.length)) : sheets.length
-          sheets.splice(at, 0, p.sheet)
-          push(this.sheetIns({ ...doc, sheets }, p.sheet))
-          break
-        }
-        this.unsynced = true
-        break
-      }
       // SHEET STRUCTURE. Adding, removing and moving a tab used to fall to the
       // default arm, and a snapshot cannot carry what these need: a new sheet
       // arrived with no order key (so it sorted FIRST on every peer), a removed

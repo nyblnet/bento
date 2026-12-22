@@ -12,7 +12,9 @@ There is no server, so a break here would be permanent.
 bento.page; the versions are tagged development milestones, and the README's
 status is the authority. The first published version will say so here.
 
-## [Unreleased]
+## [0.3.0] — unreleased
+
+The version that came out of watching somebody use 0.2.0.
 
 - **Custom number formats speak Excel's whole code language.** Number format ▸
   Custom… takes any Excel format code and the cell shows exactly what Excel
@@ -28,8 +30,6 @@ status is the authority. The first published version will say so here.
   displays it rather than an approximation. Separators and month names stay
   the reader's own. No format change: the code is the `format` string dash
   already stores, so an older dash keeps it intact.
-
-## [Unreleased]
 
 - **An Excel file opens as a spreadsheet.** Import Excel (and dropping a
   .xlsx) used to turn every worksheet into a dataset, so a model lost its
@@ -59,8 +59,6 @@ status is the authority. The first published version will say so here.
   section of Excel's accounting format (`…;_(@_)`) was read as "this column is
   text".
 
-## [Unreleased]
-
 - **Merged cells on a spreadsheet.** Select a range and choose Merge & centre,
   Merge across, Merge cells or Unmerge cells in the cell panel (or
   `bento.merge(mode, "B2:D3")` / `bento.unmerge()` from a script). A merge
@@ -82,8 +80,6 @@ status is the authority. The first published version will say so here.
   as datasets and exports datasets only, so merges wait for the
   spreadsheet-kind .xlsx path (the `<mergeCells>` reader and writer are ready
   for it).
-
-## [Unreleased]
 
 - **Gallery and form views.** **＋ New view ▸ Gallery** lays a table's rows
   out as cards that fill the width (**Card size**: small, medium, large), each
@@ -119,8 +115,6 @@ status is the authority. The first published version will say so here.
   sync; which view is on screen is each reader's own and never an edit. Older
   builds open the file as before and keep the views untouched.
 
-## [Unreleased]
-
 - **Linked records, lookups and rollups — with a UI.** A table column's type
   chip now has a *Field kind* section: Link to another record, Lookup, Rollup,
   Multiple select, URL, Email, Phone number, Rating and Duration (and back to a
@@ -144,8 +138,6 @@ status is the authority. The first published version will say so here.
   only kinds, so a link can no longer be turned into a Number by mistake.
   Derived values are computed once per edit, not on every scroll.
 
-## [Unreleased]
-
 - **A row opens as a record card.** On a dataset, press Space on a selected
   row (or click the ⤢ that appears in the hovered row's gutter) and the
   properties panel shows that record as a form, as Airtable's expanded record
@@ -162,8 +154,6 @@ status is the authority. The first published version will say so here.
   undo, not one per digit. A cell with its own formula shows its source in the
   field and the grid's result beside it.
 
-## [Unreleased]
-
 - **＋ adds a grid.** One click on ＋ beside the sheet tabs now adds a
   spreadsheet named SheetN and puts the cursor on A1, ready to type — as in
   Excel and Google Sheets. Shift+F11 does the same (not while typing in a
@@ -171,8 +161,6 @@ status is the authority. The first published version will say so here.
   whose plain choice was a dataset; that chooser now sits on the ▾ beside ＋
   (or a right-click on ＋), offering "New spreadsheet" and "New table
   (dataset)". Existing datasets are unchanged.
-
-## [Unreleased]
 
 - **A command palette: ⌘K (Ctrl+K), or ⇧⌘P.** Type a few letters of what you
   want — "freeze", "pivot", "insert sheet", "pdf", "version" — and Enter runs
@@ -190,8 +178,6 @@ status is the authority. The first published version will say so here.
   commits the cell first (an entry the cell refuses keeps its editor, and the
   palette stays shut); Go live is offered only when the Share menu offers it.
 
-## [Unreleased]
-
 - **See who is where, and follow them.** In a live session each
   collaborator's selection is outlined over the cells in their colour, with
   their cursor ringed and their name on a flag; the sheet tabs carry a dot
@@ -205,8 +191,6 @@ status is the authority. The first published version will say so here.
   of the session, and everything a peer sends is checked before it is drawn.
   "Joined" and "left" are no longer said every time a background tab's
   heartbeat runs late.
-
-## [Unreleased]
 
 - **Adding, deleting and reordering sheets now converges under collaboration.**
   A sheet added by one collaborator used to appear FIRST in everyone else's
@@ -222,8 +206,6 @@ status is the authority. The first published version will say so here.
   from scratch and its undo) keep their order on every copy too.
 - Deleting the sheet on screen together with its neighbour in one step no
   longer stops with "grid needs a table sheet": the view moves past both.
-
-## [Unreleased]
 
 - **Excel's keys do what an Excel user's hands expect.** ⌘R (ctrl+R) fills
   right; ⌘D and ⌘R on a single cell copy the cell above / to the left; ⌘Enter
@@ -246,8 +228,6 @@ status is the authority. The first published version will say so here.
   ones included, as paste does; Alt+= names the file's rows and columns, and
   on a sorted or filtered view whose numbers are not one run of the file it
   proposes an empty =SUM() rather than a range over other cells.
-
-## [Unreleased]
 
 - **Conditional formatting has Excel's icon sets and the rules people miss.**
   Icon sets (3 arrows, 3 traffic lights, 3 symbols, 4 ratings, 5 quarters,
@@ -280,8 +260,6 @@ status is the authority. The first published version will say so here.
   print.** `value > [Target]` was documented in the rule panel but the grid
   never bound `[Target]`, so the rule matched nothing.
 
-## [Unreleased]
-
 - **Goal Seek: Data ▸ Goal Seek…** on a spreadsheet, as in Excel's What-If
   Analysis. Set cell (the selected cell is offered), To value, By changing
   cell; it finds the number that makes the formula reach the target, starting
@@ -297,8 +275,6 @@ status is the authority. The first published version will say so here.
   formulas the Set cell actually reads, so a large workbook stays responsive:
   a sheet with 20,000 unrelated formulas used to lock the page for over a
   minute on a search with no answer, and now takes under two seconds.
-
-## [Unreleased]
 
 - **A data story presents on two screens, like a slides deck.** Each story
   step has speaker notes, edited in the story panel under its caption.
@@ -317,8 +293,6 @@ status is the authority. The first published version will say so here.
   through to the grid behind it and could edit the workbook mid-presentation.
   Now it goes nowhere, and Tab stays inside the show.
 
-## [Unreleased]
-
 - **Area, Donut and Combo charts, with a secondary axis.** The chart editor's
   Type now offers Area (a line filled to the axis), Donut (a pie with Excel's
   75% hole) and Combo (pick Bar or Line per series; Excel's default — the first
@@ -330,8 +304,6 @@ status is the authority. The first published version will say so here.
   (area → line, donut → pie, combo → bar), so an earlier build still draws the
   chart, losing only the fill, the hole or the lines; a kind from a later build
   is kept and drawn as columns.
-
-## [Unreleased]
 
 - **Page setup, as in Excel, saved with the sheet.** Print ▸ Page setup… sets
   orientation, paper (Letter, A4, Legal, A3), margins and scaling — a custom
@@ -357,8 +329,6 @@ status is the authority. The first published version will say so here.
   last column onto a second page when the fitted width rounds a hair over
   the paper's.
 
-## [Unreleased]
-
 - **Flash Fill (⌘E / ctrl+E, and Data ▸ Flash Fill).** Type "John" beside
   "John Smith" and press the key: the rest of the column fills with first
   names. One or two examples are enough for last names, initials (J.S.), the
@@ -372,8 +342,6 @@ status is the authority. The first published version will say so here.
   A constant word keeps its letters even when one of them begins a source
   word: "Smith (Sales)" fills "Jones (Sales)", and "Mr. Smith" beside
   "Mark Smith" fills "Mr. Lovelace", not "Jones (Jalej)" or "Ar. Lovelace".
-
-## [Unreleased]
 
 - **Named ranges, the Excel way: a Name Box, a Name Manager and Create from
   selection.** The box left of the formula bar is a field now. Type `J2` or
@@ -394,8 +362,6 @@ status is the authority. The first published version will say so here.
   (`x.constructor`) are refused, and a rename that would make a dataset's
   formula read one of its columns instead of the name is refused rather than
   changing the answer.
-
-## [Unreleased]
 
 - **Pivot tables show values as a share, a difference, a running total or a
   rank.** Each value in the field editor has Excel's "Show values as": % of
@@ -418,8 +384,6 @@ status is the authority. The first published version will say so here.
   or Top N follows the value it ranks by — changing Sum to Max keeps it,
   removing the value clears it — and a menu picks which value it ranks by.
 
-## [Unreleased]
-
 - **Checkboxes and dropdown chips in cells.** Insert ▸ Checkbox (toolbar, or
   the Checkbox switch in the panel's Validation section) turns the selected
   spreadsheet cells into checkboxes; pressed again it turns them back. The
@@ -435,8 +399,6 @@ status is the authority. The first published version will say so here.
   cancels. Stored as an optional `check: true` on the cell — older builds
   show the boolean and keep the field.
 
-## [Unreleased]
-
 - **Cell history and Show changes.** "Show edit history" in a spreadsheet
   cell's properties (or ⌘⌥⇧H / Ctrl+Alt+Shift+H) lists the values the cell
   held before, newest first, each with the time a kept version recorded it
@@ -449,8 +411,6 @@ status is the authority. The first published version will say so here.
   already keeps (about one per two minutes of editing) and the sync session's
   own registers: nothing new is written to the file, to the browser or online,
   and a password-protected workbook, which keeps no versions, says so.
-
-## [Unreleased]
 
 - **Protect sheets and ranges against accidental edits.** In the properties
   panel's new Protection section: untick **Locked** on the cells people should
@@ -471,10 +431,6 @@ status is the authority. The first published version will say so here.
   Inserting or deleting rows and columns on an unprotected dataset still
   updates the formulas on a protected sheet that read it, as Excel does; a
   row or column shift that would move a protected range's cells is refused.
-
-## [0.3.0] — unreleased
-
-The version that came out of watching somebody use 0.2.0.
 
 - **A chart in a cell: `=SPARKLINE(data, [options])`.** Google Sheets'
   function, with its options: `charttype` line (default), column, winloss or

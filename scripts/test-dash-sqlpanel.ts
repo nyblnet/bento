@@ -127,6 +127,8 @@ const labels = (r: { items: Array<{ label: string }> }) => r.items.map((i) => i.
 
 // --- 3. create table -------------------------------------------------------------------
 const QUERY = 'SELECT Region, SUM(Value) AS Total FROM Pipeline GROUP BY Region'
+// the starter's North deals, added by hand (scripts/test-dash-starter.ts holds the same)
+const NORTH = 109450
 const north = (s: TableSheet): unknown => {
   const n = s.rids.reduce((a, [, c]) => a + c, 0)
   for (let i = 0; i < n; i++) if (readCell(s.data.region, i) === 'North') return readCell(s.data.Total, i)
@@ -143,7 +145,7 @@ const north = (s: TableSheet): unknown => {
     ok(eq(p.sheet.steps, [{ op: 'group', by: ['region'], agg: [{ fn: 'sum', of: 'value', as: 'Total' }] }]), 'its steps are the compiled query')
     ok(sqlOf(p.sheet) === QUERY, 'and it carries the query text')
     ok(eq(p.sheet.columns.map((c) => c.name), ['Region', 'Total']), 'its columns are the projection')
-    ok(north(p.sheet) === 50750, 'its stored data is the result now — last known values for any reader')
+    ok(north(p.sheet) === NORTH, 'its stored data is the result now — last known values for any reader')
     const store = new Store(doc)
     const n0 = doc.sheets.length
     store.commit(out.patch)
@@ -172,13 +174,13 @@ const north = (s: TableSheet): unknown => {
   store.commit(out.patch)
   const stored = doc.sheets[1] as TableSheet
   const src = doc.sheets[0] as TableSheet
-  ok(north(liveSheet(store, stored)) === 50750, 'live: before an edit, North is 50750')
+  ok(north(liveSheet(store, stored)) === NORTH, 'live: before an edit, North is 109450')
   // row 0 of the starter is North
   ok(readCell(src.data.region, 0) === 'North', '(the starter’s first row is North)')
   const was = readCell(src.data.value, 0) as number
   store.commit({ op: 'setCells', sheet: src.id, col: 'value', rids: [1], v: [was + 1000] })
-  ok(north(liveSheet(store, stored)) === 50750 + 1000, 'live: after a source edit, the derived sheet shows North + 1000')
-  ok(north(doc.sheets[1] as TableSheet) === 50750, 'and NOTHING was written into the document — the recompute is a view')
+  ok(north(liveSheet(store, stored)) === NORTH + 1000, 'live: after a source edit, the derived sheet shows North + 1000')
+  ok(north(doc.sheets[1] as TableSheet) === NORTH, 'and NOTHING was written into the document — the recompute is a view')
   ok(liveSheet(store, stored) === liveSheet(store, stored), 'memoised per revision: one run per edit, however often the grid asks')
   store.commit({ op: 'setCells', sheet: src.id, col: 'region', rids: [1], v: ['West'] })
   const regions = (() => { const s = liveSheet(store, stored); return Array.from({ length: s.rids[0][1] }, (_, i) => readCell(s.data.region, i)) })()
@@ -201,7 +203,7 @@ const north = (s: TableSheet): unknown => {
   // an op from a newer build
   const future = { ...stored, id: 'sql-future', steps: [{ op: 'window', over: 'x' }] } as unknown as TableSheet
   const f = liveResult(doc, future, -1)
-  ok(!f.live && f.sheet === future && north(f.sheet) === 50750, 'an op this build does not know shows last known values, never zeros')
+  ok(!f.live && f.sheet === future && north(f.sheet) === NORTH, 'an op this build does not know shows last known values, never zeros')
 }
 
 // --- 5. read-only as data ------------------------------------------------------------------------
@@ -228,7 +230,7 @@ const north = (s: TableSheet): unknown => {
   const was = readCell((doc.sheets[0] as TableSheet).data.value, 0) as number
   store.commit({ op: 'setCells', sheet: 'sheet-pipeline', col: 'value', rids: [1], v: [1] })
   ok(readCell((doc.sheets[0] as TableSheet).data.value, 0) === 1, 'the SOURCE stays editable')
-  ok(north(liveSheet(store, d)) === 50750 - was + 1, 'and the result follows it')
+  ok(north(liveSheet(store, d)) === NORTH - was + 1, 'and the result follows it')
 }
 
 // --- 6. additive -----------------------------------------------------------------------------------
@@ -240,7 +242,7 @@ const north = (s: TableSheet): unknown => {
   const back = parseDoc(JSON.stringify(doc))
   const s = back.ok ? back.doc.sheets.find((x) => x.id === 'sql-1') as TableSheet : undefined
   ok(s && s.from === 'sheet-pipeline' && sqlOf(s) === QUERY && eq(s.steps, out.sheet.steps), 'parseDoc keeps from, steps and sql')
-  ok(s && north(s) === 50750, 'and the last known values')
+  ok(s && north(s) === NORTH, 'and the last known values')
   ok(back.ok && tablesOf(back.doc).some((x) => x.name === 'Query result'), 'and the result is a table a later query can read FROM')
 }
 
@@ -258,11 +260,11 @@ const north = (s: TableSheet): unknown => {
     const r = runSql("SELECT Total FROM Totals WHERE Region = 'North'", { doc: d })
     return r.frame ? (sqlRows(r.frame, 1)[0] as Record<string, unknown> | undefined)?.Total : undefined
   }
-  ok(sqlNorth(doc) === 50750, '(the stored document still holds the creation-time value — that is the bug liveDoc answers)')
+  ok(sqlNorth(doc) === NORTH, '(the stored document still holds the creation-time value — that is the bug liveDoc answers)')
   const live = liveDoc(doc, store.revision)
   ok(sqlNorth(live) === want, `SQL over the live workbook reads the recomputed value (${sqlNorth(live)} = ${want})`)
   ok(live.sheets[0] === doc.sheets[0] && live !== doc, 'liveDoc is a view: non-derived sheets are the same objects, the document is not touched')
-  ok(north(doc.sheets[1] as TableSheet) === 50750, 'and nothing is written back into the stored sheet')
+  ok(north(doc.sheets[1] as TableSheet) === NORTH, 'and nothing is written back into the stored sheet')
   ok(liveDoc(doc, store.revision) === live, 'memoised per revision')
   const plain = starterDoc()
   ok(liveDoc(plain, 0) === plain, 'identity for a workbook with no query results')
