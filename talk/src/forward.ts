@@ -62,10 +62,15 @@ export interface Fwd {
 /** How much of the original the plain-text fallback quotes. */
 export const FALLBACK_CHARS = 600
 
+/** Longest author and channel name a forward keeps. The fallback text holds
+ *  both, and takes its room from the sender's comment. */
+export const MAX_FWD_NAME = 80
+
 const isObj = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v)
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
+const short = (v: unknown): string => [...str(v).slice(0, 4 * MAX_FWD_NAME)].slice(0, MAX_FWD_NAME).join('')
 
 /** A message's `fwd`, whatever the field holds: null when it is not one.
  *  `text` is cut to MAX_TEXT here too, since a peer may have written more. */
@@ -75,11 +80,11 @@ export function fwdOf(m: Message): Fwd | null {
   return {
     from: str(f.from),
     id: f.id,
-    name: str(f.name),
+    name: short(f.name),
     // a time a Date cannot hold is unknown, not drawn as one
     at: typeof f.at === 'number' && Math.abs(f.at) <= 8.64e15 ? f.at : 0,
     text: [...str(f.text)].slice(0, MAX_TEXT).join(''),
-    ch: str(f.ch),
+    ch: short(f.ch),
     ...(typeof f.ttl === 'number' && Number.isFinite(f.ttl) ? { ttl: f.ttl } : {}),
   }
 }
@@ -124,6 +129,37 @@ export function forwardText(comment: string, f: Fwd): string {
 }
 
 /**
+ * What forwarding message `srcId` would carry: its `fwd` and its files. Null
+ * when it is not here.
+ *
+ * WHOSE WORDS decides how long they may live (model.ts fwdTtl). Three cases:
+ *   · an ordinary message, or the comment somebody put on a forward: those are
+ *     its writer's, under the rule of the channel they are in. The files on a
+ *     commented forward are the ORIGINAL's, so they do not go with the comment;
+ *   · a forward with no comment: the original's words and files, and its time;
+ *   · a forward whose text an older build edited: the original's words are in
+ *     that text and cannot be told from the rest, so it all keeps their time.
+ */
+export function forwardOf(doc: TalkDoc, srcId: string): { fwd: Fwd; files: FileRef[] } | null {
+  const hit = findMessage(doc, srcId)
+  if (!hit) return null
+  const src = hit.message
+  const inner = fwdOf(src)
+  const own = commentOf(src)
+  const text = [...own].slice(0, MAX_TEXT).join('')
+  const mixed = !!inner && !!own.trim() && own === src.text
+  const comment = !!inner && !!own.trim() && !mixed
+  const fwd: Fwd = !inner || comment
+    ? { from: hit.channel.id, id: src.id, name: short(src.name), at: src.at, text, ch: short(hit.channel.name) }
+    : mixed ? { ...inner, name: short(src.name), text } : inner
+  const ttl = !inner || comment ? ttlOf(hit.channel) : fwdTtl(doc, src)
+  if (ttl) fwd.ttl = ttl
+  else delete fwd.ttl
+  const files = comment ? [] : filesOf(src).slice(0, MAX_FILES).map((x) => ({ key: x.key, name: x.name, mime: x.mime, size: x.size }))
+  return { fwd, files }
+}
+
+/**
  * Forward message `srcId` into channel `toId` as `who`, with an optional
  * comment. Returns the new message, or null when either is not here.
  *
@@ -131,21 +167,11 @@ export function forwardText(comment: string, f: Fwd): string {
  * copied, and the pool now has two users of those bytes.
  */
 export function forwardMessage(doc: TalkDoc, srcId: string, toId: string, who: Author, comment = '', now = Date.now()): Message | null {
-  const hit = findMessage(doc, srcId)
   const to = channelOf(doc, toId)
-  if (!hit || !to) return null
-  const src = hit.message
-  const inner = fwdOf(src)
-  const own = commentOf(src)
-  const f: Fwd = inner && !own.trim()
-    ? inner
-    : { from: hit.channel.id, id: src.id, name: src.name, at: src.at, text: [...own].slice(0, MAX_TEXT).join(''), ch: hit.channel.name }
-  // words that are themselves a forward keep the time they came with
-  const ttl = f === inner ? fwdTtl(doc, src) : ttlOf(hit.channel)
-  if (ttl) f.ttl = ttl
-  const m: Message = { id: uid('m'), by: who.by, name: who.name, at: now, text: forwardText(comment, f), fwd: { ...f } }
-  const files: FileRef[] = filesOf(src).slice(0, MAX_FILES).map((x) => ({ key: x.key, name: x.name, mime: x.mime, size: x.size }))
-  if (files.length) m.files = files
+  const what = to && forwardOf(doc, srcId)
+  if (!to || !what) return null
+  const m: Message = { id: uid('m'), by: who.by, name: who.name, at: now, text: forwardText(comment, what.fwd), fwd: { ...what.fwd } }
+  if (what.files.length) m.files = what.files
   to.messages.push(m)
   return m
 }
