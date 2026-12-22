@@ -516,6 +516,26 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-comments.ts
 
+    - name: dash comment threads rig
+      # What a thread DOES: reply, edit (stamped), delete a reply, resolve by
+      # whom and reopen byte-identically, each one a single-thread setComment
+      # that carries unknown fields through; @mention parsing over hostile
+      # names returns plain segments only; and the races — reply ∥ resolve,
+      # reply ∥ reply, edit ∥ resolve, delete ∥ reply then undo, a part that
+      # beats its thread, snapshot forks, 120 random 3-replica histories —
+      # converge with nothing lost; and an undo takes back only what the
+      # person changed, in both delivery orders. The negative control (the old
+      # whole-array register) runs in the next step, on the old engine.
+      shell: bento-step {0}
+      run: node scripts/test-dash-comment-threads.ts
+
+    - name: bento/dash comment threads with an older build in the room
+      # The real old engine (git archive of main before thread parts) writes its
+      # whole-list register among up-to-date copies: every delivery order ends
+      # in one state, and nothing an up-to-date copy wrote is lost.
+      shell: bento-step {0}
+      run: node scripts/test-dash-comment-oldbuild.ts
+
     - name: dash recovery rig
       # Every branch of the offer/no-offer decision, with no DOM and no
       # IndexedDB in it. A snapshot that cannot be parsed is not offered — a

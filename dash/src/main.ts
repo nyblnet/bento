@@ -1804,6 +1804,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   ;(window as unknown as Record<string, unknown>).__sync = sync
   // Cell history + Show changes: read the version timeline and these registers.
   mountCellHistory({ store, grid, sync, app })
+  // the @mention picker offers live collaborators' names alongside authors
+  comments.peerNames = () => sync.peers().map((p) => p.name)
 
   store.on('doc', markDirty)
   // sharing switched on/off or keys rotated: no data edit, but the file is behind
@@ -2883,6 +2885,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     formatAsTable: (args?: { range?: string; header?: boolean; freeze?: boolean }) => scriptFormatAsTable(store, grid, args),
     /** Convert to range: the table's name or id. */
     convertToRange: (table: string) => commitConvertToRange(store, table),
+    /** the Comments panel: every thread in the workbook, filterable */
+    commentsPanel: () => comments.togglePanel(),
     stats: () => ({ rows: rowCount(store.doc), bytes: docBytes(store.doc), budget: docBudget(canWriteInPlace()) }),
   }
 }

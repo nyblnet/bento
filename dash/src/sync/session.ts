@@ -260,7 +260,12 @@ export class SyncSession {
   private localPatches(patches: Patch[]): Patch[] {
     if (this.applying) return patches // remote application, not a local edit
     const doc = this.store.doc
-    const list = patches.filter((p) => committable(doc, p))
+    // A sheet this same commit brings in is there for the patches after it.
+    const brought = new Set<string>()
+    const list = patches.filter((p) => {
+      if (p.op === 'setSheet' && p.sheet) brought.add(p.id)
+      return committable(doc, p) || (p.op === 'setComment' && brought.has(p.sheet))
+    })
     if (list.length !== patches.length) {
       this.emitNotice({ code: 'patch-refused', permanent: true, ops: patches.length - list.length })
     }

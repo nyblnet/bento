@@ -154,15 +154,23 @@
 
 import { applyPatch, readCell, type Patch } from '../store.ts'
 import { APPEARANCE_FIELDS } from '../model.ts'
-import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnData, DashDoc, Sheet, TableSheet } from '../model.ts'
+import { CM_GONE, applyCommentPart, cmNode, isCmNode, isPartOp, mergeOldList, mintComment, parkThread, reconcileComments, remotePart, trueReg } from './commentsync.ts'
+import { idOf, keyComments, keyable } from '../commentparts.ts'
+import { isUnsafeKey } from './safekey.ts'
+import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnData, Comment, DashDoc, Sheet, TableSheet } from '../model.ts'
 
 /**
  * Sync format version — stamped into SyncStateJSON (`v`) and every wire frame
  * (`pv`). Mismatched state and frames are DISCARDED on sight rather than
  * misread: the file still opens, it simply rejoins as a fresh adopt. Same rule
  * as slides' SYNC_V and model.ts's frozen-policy handling.
+ *
+ * 3: comments travel as thread parts (commentsync.ts). A version 2 build keeps
+ * a part's register in its saved file and snapshot but not its value, so a copy
+ * that merged one took the part as delivered and split from the others for good.
+ * dash's own number: the kernel's SYNC_V is a different format and stays at 2.
  */
-export const SYNC_V = 2
+export const SYNC_V = 3
 
 export const DOC_NODE = '@doc'
 
@@ -198,9 +206,7 @@ export const DOC_NODE = '@doc'
  * a node id, `col:rid`). Values are never inspected — a cell may say
  * "constructor".
  */
-const UNSAFE_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype'])
-export const isUnsafeKey = (s: unknown): boolean =>
-  typeof s === 'string' && s.split(/[^A-Za-z0-9_$]+/).some((seg) => UNSAFE_KEYS.has(seg))
+export { isUnsafeKey }
 
 /** Any own object KEY at any depth that is unsafe, or any `id` that is (ids become keys later). */
 function hasUnsafeKeys(v: unknown): boolean {
@@ -887,10 +893,12 @@ export class DashSync {
     // real list, is that running state. scripts/test-dash-sheetsync.ts.
     this.namesSeen = undefined
     this.batchSheets = doc.sheets.map((s) => s.id)
+    this.cmBatch = patches.length > 1 ? new Map() : null
     try {
       for (const p of patches) this.localOne(doc, p, ops)
     } finally {
       this.batchSheets = null
+      this.cmBatch = null
       this.namesSeen = undefined
     }
     return ops
@@ -904,12 +912,39 @@ export class DashSync {
    *  against the first one's result, not against the document. */
   private namesSeen: Record<string, unknown> | undefined
 
+  /** The sheets this commit's earlier patches have already commented on, as they
+   *  left them; null outside a commit of several. */
+  private cmBatch: Map<string, DashDoc> | null = null
+
+  /**
+   * The document as the NEXT comment patch of this commit will find it. Patches
+   * are minted before any of them is applied, but the store applies them in
+   * turn: minted against the untouched thread, the second of a reply and a
+   * Resolve took the reply back.
+   */
+  private cmView(doc: DashDoc, sheetId: string): DashDoc {
+    if (!this.cmBatch) return doc
+    let v = this.cmBatch.get(sheetId)
+    if (!v) {
+      const s = doc.sheets.find((x) => x.id === sheetId) as (Sheet & { comments?: unknown }) | undefined
+      if (!s) return doc
+      v = { sheets: [{ ...s, comments: clone(s.comments) }] } as unknown as DashDoc
+      this.cmBatch.set(sheetId, v)
+    }
+    return v
+  }
+
   private localOne(doc: DashDoc, p: Patch, ops: Op[]): void {
     const push = <T extends Op>(o: T): T => {
       // Never put this copy's own keys on the wire (LOCAL_ONLY_DOC_KEYS).
       if (o.op === 'set' && ((o as unknown as SetOp).n ?? DOC_NODE) === DOC_NODE && isLocalOnlyDocKey((o as unknown as SetOp).k)) return o
       ops.push(o)
       return o
+    }
+    // A sheet brought in whole goes out as its author will hold it (keyComments).
+    if (p.op === 'setSheet' && p.sheet) {
+      keyComments(p.sheet)
+      this.cmBatch?.set(p.id, { sheets: [clone(p.sheet)] } as unknown as DashDoc) // for a comment on it later in this commit
     }
     switch (p.op) {
       case 'setCells': {
@@ -1148,11 +1183,18 @@ export class DashSync {
       }
       case 'setSheetProps': {
         const n = shNode(p.sheet)
+        const view = this.cmView(doc, p.sheet)
+        this.mintCommentList(view, p, push)
+        if (view !== doc && ('comments' in p.props || p.drop?.includes('comments'))) {
+          (view.sheets[0] as { comments?: unknown }).comments = clone(p.props.comments)
+        }
         for (const [k, v] of Object.entries(p.props)) {
+          if (k === 'comments') continue // minted above, thread by thread
           const o = push<SetOp>({ ...this.stamp(), op: 'set', n, k, v: clone(v) })
           this.setReg(n, k, [o.l, o.a])
         }
         for (const k of p.drop ?? []) {
+          if (k === 'comments') continue
           const o = push<SetOp>({ ...this.stamp(), op: 'set', n, k })
           this.setReg(n, k, [o.l, o.a])
         }
@@ -1241,6 +1283,12 @@ export class DashSync {
         }
         break
       }
+      case 'setComment': {
+        const view = this.cmView(doc, p.sheet)
+        this.mintThread(view, p, push)
+        if (view !== doc) applyPatch(view, clone(p))
+        break
+      }
       default:
         // applySteps / refreshBinding (the store refuses both today), or a
         // patch op a future build minted. Never silently dropped: the session
@@ -1250,9 +1298,60 @@ export class DashSync {
     }
   }
 
+  /** One `setComment` as per-PART registers on a virtual thread node — see
+   *  commentsync.ts. */
+  private mintThread(doc: DashDoc, p: Extract<Patch, { op: 'setComment' }>, push: <T extends Op>(o: T) => T): void {
+    const sets = mintComment(doc, p, this)
+    if (!sets) { this.unsynced = true; return }
+    const n = cmNode(p.sheet, p.id)
+    if (p.comment === undefined && sets.length) {
+      const sheet = doc.sheets.find((s) => s.id === p.sheet) as { comments?: Array<{ id?: unknown }> } | undefined
+      parkThread(this, n, sheet?.comments?.find((c) => c && c.id === p.id))
+    }
+    for (const [k, v] of sets) {
+      const o = push<SetOp>({ ...this.stamp(), op: 'set', n, k, ...(v === undefined ? {} : { v: clone(v) }) })
+      this.setReg(n, k, [o.l, o.a])
+      if (k === CM_GONE && v === true) (this.stash[n] ??= {})[k] = { v: true, r: [o.l, o.a] }
+    }
+  }
+
+  /**
+   * A whole comment list committed at once (`setSheetProps {comments}`, which
+   * only a script does) becomes the thread writes it amounts to, here at its
+   * author. As one register it could not be weighed against anybody's part, and
+   * the author, whose store takes the list as written, ended up alone with it.
+   * The patch is rewritten to the list those writes leave.
+   */
+  private mintCommentList(doc: DashDoc, p: Extract<Patch, { op: 'setSheetProps' }>, push: <T extends Op>(o: T) => T): void {
+    const drops = p.drop?.includes('comments') ?? false
+    if (!drops && !Object.hasOwn(p.props, 'comments')) return
+    const sheet = doc.sheets.find((s) => s.id === p.sheet) as (Sheet & { comments?: unknown }) | undefined
+    if (!sheet) return
+    const want = { comments: drops || !Array.isArray(p.props.comments) ? [] : clone(p.props.comments) as unknown[] }
+    keyComments(want)
+    const now = (x: { comments?: unknown }): Map<string, Comment> => new Map((Array.isArray(x.comments) ? x.comments as Comment[] : [])
+      .filter((c) => keyable(idOf(c))).reverse().map((c) => [c.id, c]))
+    const next = now(want)
+    const scratch = { sheets: [{ ...sheet, comments: clone(sheet.comments) }] } as unknown as DashDoc
+    const step = (id: string, comment?: Comment): void => {
+      const q: Extract<Patch, { op: 'setComment' }> = { op: 'setComment', sheet: p.sheet, id, comment }
+      this.mintThread(scratch, q, push)
+      applyPatch(scratch, q)
+    }
+    for (const id of now(sheet).keys()) if (!next.has(id)) step(id)
+    for (const [id, c] of [...next].reverse()) step(id, c)
+    const left = (scratch.sheets[0] as { comments?: unknown }).comments
+    p.props = { ...p.props }
+    delete p.props.comments
+    p.drop = p.drop?.filter((k) => k !== 'comments')
+    if (left === undefined) p.drop = [...(p.drop ?? []), 'comments']
+    else p.props.comments = left
+  }
+
   /** A sheet insert. Minted by localOne's `setSheet` arm (with `insertAt`,
    *  pre-apply) and called directly by the convergence rigs (post-apply). */
   sheetIns(doc: DashDoc, sheet: Sheet, insertAt?: number): InsOp {
+    keyComments(sheet)
     const ids = (this.batchSheets ?? doc.sheets.map((s) => s.id)).map((id) => shNode(id))
     let at = ids.indexOf(shNode(sheet.id))
     if (at < 0 && insertAt !== undefined) {
@@ -1328,6 +1427,7 @@ export class DashSync {
     const res: ApplyResult = { changed: false, structure: false }
     for (const op of ops) this.applyOne(doc, op, res)
     this.reconcileParked(doc)
+    if (reconcileComments(this, doc)) res.changed = true
     if (res.structure) this.rematerialize(doc)
     this.snapRids(doc)
     return res
@@ -1458,6 +1558,7 @@ export class DashSync {
     }
     for (const node of Object.keys(this.pending)) this.drainPending(doc, node, res)
     this.reconcileParked(doc)
+    if (reconcileComments(this, doc)) res.changed = true
     if (res.structure) this.rematerialize(doc)
     this.snapRids(doc)
     return res
@@ -1472,7 +1573,11 @@ export class DashSync {
     // state free of registers nothing may ever write; mergeSnapshot refuses
     // the same keys, so a stray register would be inert either way.
     if (node === DOC_NODE && isLocalOnlyDocKey(op.k)) return
+    // Before the register is consulted: two old builds' lists each say things
+    // the other does not, so the older of them is read as well.
+    if (node[0] === 's' && op.k === 'comments') { this.applyOldComments(doc, op, res); return }
     if (older(op.l, op.a, this.reg(node, op.k))) return
+    if (isCmNode(node)) { this.applyCm(doc, op, res); return }
     if (node === DOC_NODE) {
       this.setReg(node, op.k, [op.l, op.a])
       writeDocKey(doc, op.k, op.v)
@@ -1514,6 +1619,51 @@ export class DashSync {
     writeKey(target, op.k, op.v)
     res.changed = true
     if (node[0] === 's') res.structure = true // sheet name/frozen/condfmt all relayout
+  }
+
+  /**
+   * One part of a comment thread (commentsync.ts). The sheet is the only real
+   * node involved, so its liveness is the only gate: a dead sheet advances the
+   * register and draws nothing (a sheet delete beats everything inside it,
+   * §6.3), an unseen one parks the op, and a part older than the sheet's
+   * (re)birth is superseded by the payload that birth carried — `cvc`'s rules.
+   */
+  private applyCm(doc: DashDoc, op: SetOp, res: ApplyResult): void {
+    const node = op.n!
+    if (!isPartOp(node, op.k, op.v, op.l)) return
+    const sn = shNode(nodeSheet(node))
+    const sheetHere = doc.sheets.some((s) => s.id === nodeSheet(node))
+    if (!sheetHere && !this.dead(sn)) { this.pend(sn, op); return }
+    this.setReg(node, op.k, [op.l, op.a])
+    const birth = this.births[sn]
+    if (birth && !newer(op.l, op.a, birth)) return
+    if (!sheetHere || this.dead(sn)) return
+    if (applyCommentPart(this, doc, node, op.k, op.v, [op.l, op.a])) res.changed = true
+  }
+
+  /** A whole comment list, from a build that has no thread parts: see
+   *  commentsync.ts, "a build from before this file". */
+  private applyOldComments(doc: DashDoc, op: SetOp, res: ApplyResult): void {
+    const sn = op.n!
+    const sheet = doc.sheets.find((s) => s.id === nodeSheet(sn))
+    if (!sheet && !this.dead(sn)) { this.pend(sn, op); return }
+    const birth = this.births[sn]
+    // Gone, or reborn since: the registers still advance and nothing is drawn,
+    // as for one part (applyCm), or replicas that saw it sooner would differ.
+    const draw = sheet && !this.dead(sn) && !(birth && !newer(op.l, op.a, birth)) ? sheet : null
+    this.mergeOldComments(doc, nodeSheet(sn), draw, op.v, [op.l, op.a], res)
+  }
+
+  private mergeOldComments(
+    doc: DashDoc, sh: string, draw: Sheet | null, list: unknown, r: Reg, res: ApplyResult,
+    skip?: (node: string, key: string) => boolean,
+  ): void {
+    const have = (draw as { comments?: unknown } | null)?.comments
+    mergeOldList(this.regs, sh, have, list, r, (node, key, v, at) => {
+      if (isUnsafeKey(node) || isUnsafeKey(key)) return
+      this.setReg(node, key, at)
+      if (draw && applyCommentPart(this, doc, node, key, v, at)) res.changed = true
+    }, skip)
   }
 
   // --- cells ----------------------------------------------------------------
@@ -2269,6 +2419,7 @@ export class DashSync {
     }
     const birth = this.births[node]
     if (birth && !newer(op.l, op.a, birth)) return // an older create
+    if (isSheet) keyComments(op.node)
     this.births[node] = stamp
     if (!this.pos[node] || regNewer(stamp, this.pos[node].r)) {
       this.pos[node] = { p: isSheet ? DOC_NODE : shNode(nodeSheet(node)), o: op.ord, r: stamp }
@@ -2636,6 +2787,7 @@ export class DashSync {
     // one unsafe key anywhere and the WHOLE snapshot is refused. A snapshot is
     // an optimisation; ops still converge without it.
     if (hasUnsafeKeys(rstate) || hasUnsafeKeys(rdoc)) return res
+    if (Array.isArray(rdoc.sheets)) rdoc.sheets.forEach((s) => keyComments(s))
     this.lamport = Math.max(this.lamport, rstate.lamport ?? 0)
     for (const [a, s] of Object.entries(rstate.vv ?? {})) {
       if ((this.vv[a] ?? 0) < s) {
@@ -2720,12 +2872,32 @@ export class DashSync {
         // the sender's room, identity and permissions are not content
         if (node === DOC_NODE && isLocalOnlyDocKey(key)) continue
         if (!regNewer(rr, this.reg(node, key))) continue
+        if (node[0] === 's' && key === 'comments') {
+          // An old build's list. A part the sender holds a register for comes
+          // through that register instead, with its own stamp.
+          const mine = doc.sheets.find((s) => shNode(s.id) === node)
+          const b = this.births[node]
+          const theirs = rById.get(nodeSheet(node)) as { comments?: unknown } | undefined
+          if (!mine || !theirs || this.dead(node) || (b && !regNewer(rr, b))) continue
+          this.mergeOldComments(doc, mine.id, mine, theirs.comments, rr, res, (n, k) => !!rstate.regs?.[n]?.[k])
+          continue
+        }
         this.setReg(node, key, clone(rr))
         if (node !== DOC_NODE) {
           const b = this.births[node]
           if (b && !regNewer(rr, b)) continue // superseded by a whole-node assignment
         }
         if (node[0] === 'r') { this.mergeCellReg(doc, rdoc, rstate, node, key, rr); continue }
+        if (isCmNode(node)) {
+          // A comment part: its value lives in the remote thread (or in the
+          // remote stash, when the thread is gone over there).
+          const sh = shNode(nodeSheet(node))
+          const sb = this.births[sh]
+          if ((sb && !regNewer(trueReg(rr), sb)) || this.dead(sh)) continue
+          const got = remotePart(rdoc, rstate.stash, node, key, rr)
+          if (got.found && applyCommentPart(this, doc, node, key, got.v, rr)) res.changed = true
+          continue
+        }
         // A spreadsheet cell/size lives in the sheet's own sparse maps, not in
         // a property of the sheet object — the generic write below would put
         // `"g␟B7": …` at the top level of the sheet and every reader of the
@@ -2751,6 +2923,7 @@ export class DashSync {
       if (key.startsWith('names.')) this.foldNameCase(doc, key)
     }
     this.reconcileParked(doc)
+    if (reconcileComments(this, doc)) res.changed = true
     if (res.structure) this.rematerialize(doc)
     this.snapRids(doc)
     return res
@@ -3202,6 +3375,8 @@ export function committable(doc: DashDoc, p: Patch): boolean {
     // this gate asks is "is the target still there?", and for a sheet-level op
     // the target is a sheet.
     case 'setSheetProps': return doc.sheets.some((s) => s.id === p.sheet)
+    // a thread lives on a sheet of any kind; the sheet is the target
+    case 'setComment': return doc.sheets.some((s) => s.id === p.sheet)
     // `applyPatch` REFUSES a `reorderSheets` that is not a permutation of the
     // current list, and it is right to — an id left out would delete a sheet.
     // But an undo replaying an order minted before a collaborator added or

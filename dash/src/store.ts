@@ -28,6 +28,7 @@
 // agent API. That is why this lands at commit one: retrofitting op-minting
 // means rewriting the store.
 
+import { revertThread } from './commentparts.ts'
 import { t } from './i18n.ts'
 import { applySheetProps } from './rowcol.ts'
 // The one definition of "what counts as a number" — import's. A second
@@ -205,7 +206,12 @@ export type Patch =
    * it is a single LWW register, so two people adding a thread in the same
    * moment keep one of them. Keyed by id, exactly as `setView` is.
    */
-  | { op: 'setComment'; sheet: string; id: string; comment?: Comment; at?: number }
+  /**
+   * `from` marks an UNDO or REDO, and is the thread as the step being reverted
+   * left it (null = it left none). The write then takes back only what is still
+   * that way, so a collaborator's reply survives it (commentparts.ts revertThread).
+   */
+  | { op: 'setComment'; sheet: string; id: string; comment?: Comment; at?: number; from?: Comment | null }
   /**
    * Cells on a SPREADSHEET sheet (`kind: 'canvas'` — the sparse A1 map that has
    * been in the format since commit one).
@@ -826,20 +832,23 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
       const sheet = doc.sheets.find((sh) => sh.id === p.sheet) as
         (Sheet & { comments?: Comment[] }) | undefined
       if (!sheet) throw new Error(`no sheet "${p.sheet}"`)
-      const existed = sheet.comments !== undefined
-      sheet.comments ??= []
-      const at = sheet.comments.findIndex((c) => c.id === p.id)
+      if (!Array.isArray(sheet.comments)) sheet.comments = [] // a hand-edited file
+      const at = sheet.comments.findIndex((c) => !!c && c.id === p.id)
       const was = at < 0 ? undefined : sheet.comments[at]
-      if (p.comment === undefined) { if (at >= 0) sheet.comments.splice(at, 1) }
-      else if (at >= 0) sheet.comments[at] = p.comment
+      const next = p.from === undefined ? p.comment : revertThread(was, p.from, p.comment)
+      if (next === undefined) { if (at >= 0) sheet.comments.splice(at, 1) }
+      else if (at >= 0) sheet.comments[at] = next
       else if (typeof p.at === 'number' && p.at >= 0 && p.at <= sheet.comments.length) {
-        sheet.comments.splice(p.at, 0, p.comment)
-      } else sheet.comments.push(p.comment)
+        sheet.comments.splice(p.at, 0, next)
+      } else sheet.comments.push(next)
       // add-then-remove must not leave `comments: []` behind — a round trip
-      // that changes the file is a diff every other reader has to explain
-      if (!existed && sheet.comments.length === 0) delete sheet.comments
+      // that changes the file is a diff every other reader has to explain.
+      // ANY emptying drops the key, not only the first: the inverse of an add
+      // (undo) removes from an array that existed by then, and must still
+      // leave the sheet exactly as it found it.
+      if (sheet.comments.length === 0) delete sheet.comments
       return {
-        inverse: { op: 'setComment', sheet: p.sheet, id: p.id, comment: was, at: at < 0 ? undefined : at },
+        inverse: { op: 'setComment', sheet: p.sheet, id: p.id, comment: was, at: at < 0 ? undefined : at, from: next ?? null },
         touched: { sheet: p.sheet },
       }
     }

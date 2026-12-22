@@ -19093,3 +19093,43 @@ what is shown.
   Columns act on the whole range, collapsed cells included, as Excel does for grouped rows; only a filter should skip.
   The write path counts the hidden cells it changed and says so (`grid.hiddenNote`). The active cell, though, is never
   left on a hidden one: every canvas paint moves it (`landVisible`), whoever collapsed the group.
+
+## 2026-12-21 — dash comments sync per thread PART, not as one sheet register
+
+- **What.** dash comment threads travel as `setComment` patches (one thread by id), and the CRDT
+  (`dash/src/sync/commentsync.ts`, wired from `crdt.ts`) splits each thread into a virtual node
+  `m␟<sheet>␟<thread>` with four kinds of LWW register: `b` (body: anchor, author, text, edited,
+  mentions, unknown fields), `x` (deleted; its own part, so no edit crossing a delete revives a thread), `k` (resolution: resolved/resolvedBy/resolvedAt;
+  absent = open) and `y␟<reply id>` (one per reply). Reply ∥ resolve, reply ∥ reply and edit ∥ resolve
+  all keep both sides; delete beats a concurrent reply, which parks and returns if the delete is undone
+  while its register still wins.
+- **Why.** `setSheetProps {comments}` was one register for every thread on the sheet, so concurrent
+  replies/resolves silently kept one. Parts ride as ordinary `set` ops, which a
+  version 2 build pends as ops for an unknown column.
+- **dash's SYNC_V is 3** (2026-12-22, owner's decision). A version 2 build keeps the part registers it is
+  given without their values, in its saved file and its snapshot, so an up-to-date copy that opened that
+  file or merged that snapshot took parts as delivered that it never got, and the split did not heal. Now
+  the versions ignore each other: live frames both ways, relay snapshots, and saved sync state. A version 2
+  file opens with everything in it and rejoins as a fresh copy, as a version 1 file did at the last bump.
+  **The price:** no merging across the bump. Two copies saved at different moments of one version 2 session
+  hold different contents and stay different where they differed; edits made after both open do sync. dash
+  has not been released, so no such rooms exist outside development. The kernel's SYNC_V is another format
+  and stays 2. `test-dash-comment-oldbuild.ts` runs the real old build, sessions, files and snapshots.
+- **A whole list committed by a script** (`setSheetProps {comments}`, legal, never sent by the UI) is turned
+  into the thread writes it amounts to at its author, whose copy would otherwise be alone with it. A list
+  that still arrives from a peer is read as ADDITIONS only: each part in it is a write in a class below every part write (stamp − 2^52), ordered
+  within the class by the list's stamp, and a part it lacks says nothing. So copies agree in every delivery
+  order, and a list never erases or reverts a part somebody wrote.
+- **Every reply has an id of its own.** A file may omit or repeat one; opening it fills them in from the
+  list alone, so every copy mints the same ones (`keyComments`, reported as a repair). An op naming a reply
+  or thread no register can hold is refused before its register moves.
+- **A delete parks what only the file said too**, so undoing it gives that back on every copy that had it.
+- **Undo** (2026-12-22) carries the thread as the step left it (`setComment.from`) and reverts, part by
+  part, only what is still that way. A reply made since survives, a thread deleted since stays deleted,
+  and undoing the add of a comment somebody has answered leaves it. `commentparts.ts revertThread`.
+- **Order.** New threads/replies go after the last entry sorting at or before them by (at, id): a pure
+  function of the set on an array in that order (everything dash writes). A hand-reordered file can
+  list concurrent threads in different orders on two replicas — order only, never content.
+- **Mentions.** dash has no accounts: `@Name` mentions a name seen as a comment author or presence
+  name, stored as plain text plus an additive `mentions: string[]`; no notification. Names are
+  attacker-controlled and are only ever rendered with textContent.
