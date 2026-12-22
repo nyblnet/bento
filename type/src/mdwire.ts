@@ -17,6 +17,7 @@ import { exportMarkdown, fromMarkdown, type MarkdownReport } from './markdown.ts
 import { pickFile } from './embed.ts';
 import { uid, type Block, type TypeDoc } from './model.ts';
 import { t } from './i18n.ts';
+import { hasPageFurniture } from './furniture.ts';
 
 const ACCEPT = '.md,.markdown,.mdown,.mkd,.txt,text/markdown,text/plain';
 const IS_MD = /\.(md|markdown|mdown|mkd)$/i;
@@ -26,9 +27,10 @@ const IS_TAKEN = /\.(md|markdown|mdown|mkd|txt)$/i;
 const MAX_BYTES = 16 * 1024 * 1024;
 
 /** The sentences that say what Markdown could not carry. */
-function lostNote(r: MarkdownReport): string {
+function lostNote(r: MarkdownReport, doc: TypeDoc): string {
   const parts: string[] = [];
   if (r.comments || r.embeds || r.xrefs) parts.push(t('Markdown has no comments, embeds or cross-references, so those were left out.'));
+  if (hasPageFurniture(doc)) parts.push(t('Custom headers and footers, a watermark and line numbers are left out.'));
   if (r.newer) parts.push(t('Content from a newer version of bento/type was written as plain paragraphs.'));
   if (r.tracked) parts.push(t('Tracked changes were written as if accepted.'));
   return parts.length ? ' ' + parts.join(' ') : '';
@@ -48,14 +50,14 @@ function exportMd(ctx: FeatureContext): void {
   a.download = fileName(ctx.store.doc);
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
-  ctx.toast(t('Saved as Markdown') + lostNote(report));
+  ctx.toast(t('Saved as Markdown') + lostNote(report, ctx.store.doc));
 }
 
 async function copyMd(ctx: FeatureContext): Promise<void> {
   const { md, report } = exportMarkdown(ctx.store.doc);
   try {
     await navigator.clipboard.writeText(md);
-    ctx.toast(t('Copied as Markdown') + lostNote(report));
+    ctx.toast(t('Copied as Markdown') + lostNote(report, ctx.store.doc));
   } catch {
     ctx.toast(t('The clipboard is not available here.'));
   }

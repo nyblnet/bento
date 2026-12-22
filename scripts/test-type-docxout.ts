@@ -147,6 +147,12 @@ const long = docxName('x'.repeat(500));
 ok(long.length <= 125 && long.endsWith('.docx'), 'a very long title is capped');
 ok(r.name === 'Master Services Agreement.docx', 'the export is named from the title');
 
+for (const [what, extra] of [['a watermark', { watermark: { text: 'CONFIDENTIAL' } }], ['its own running head', { running: { head: { c: 'ACME' } } }], ['line numbers', { lineNumbers: {} }]] as const) {
+  const d = Object.assign(emptyDoc(), extra);
+  const x = await typeDocx(d);
+  ok(x.losses[0]?.code === 'page-furniture' && needsReport(x.losses), `a document with ${what} says it is not in the Word file`);
+}
+ok(!(await typeDocx(emptyDoc())).losses.some(l => l.code === 'page-furniture'), 'and one with none of them says nothing about it');
 { // the writer turns a newer build's kind into a paragraph; the reader is told
   const d = emptyDoc();
   d.body = [{ id: 'a', kind: 'para', text: 'before' }, { id: 'c', kind: 'callout', text: 'newer words' }] as unknown as typeof d.body;

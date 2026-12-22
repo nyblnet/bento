@@ -34,7 +34,7 @@
 // which would be the one state nobody wants back.
 
 import './palette.css';
-import { tools, menuItems, keys, registerMenuItem, registerReady, text as labelText, type FeatureContext } from './features.ts';
+import { tools, menuItems, keys, registerMenuItem, registerReady, text as labelText, type FeatureContext, chromeCommands } from './features.ts';
 import { t } from './i18n.ts';
 import { spliceText, type BlockKind } from './model.ts';
 import { commentsOnEdit } from './comments.ts';
@@ -120,12 +120,8 @@ export function commands(_ctx: FeatureContext): Command[] {
         run: c => { c.store.undo(); c.refresh(); } });
   add({ id: 'app:redo', ...splitKeys(t('Redo (⇧⌘Z)')), group: '',
         run: c => { c.store.redo(); c.refresh(); } });
-  // Bar buttons that exist only as chrome. Offered only while the button is
-  // there, so a rearranged bar costs a missing row, never a dead one.
-  for (const [id, label] of [['snap', () => t('Snapshot')], ['review', () => t('Review changes…')],
-                             ['sign', () => t('Sign…')], ['about', () => t('About bento/type')]] as const) {
-    const b = document.getElementById(id);
-    if (b instanceof HTMLButtonElement) add({ id: `app:${id}`, label: label(), group: '', run: () => b.click() });
+  for (const c of chromeCommands()) {
+    add({ id: `app:${c.id}`, label: c.label, keys: c.keys, icon: c.icon, group: '', run: () => c.run() });
   }
   // "insert table" and "style heading" find their rows: the section name is
   // the word a person reaches for before the thing's own name

@@ -178,14 +178,16 @@ export function shortcutGroups(): Array<[string, Line[]]> {
       [t('Page break before'), '⌘↵'],
     ]],
     [t('Insert'), [
-      [t('Comment'), '⇧⌘M'], [t('Citation'), '⇧⌘C'],
+      [t('Comment'), '⇧⌘M'], [t('Citation'), '⇧⌘C'], [t('Footnote'), '⌥⌘F'],
     ]],
     [t('Document'), [
       [t('Save'), '⌘S'], [t('Save a copy…'), '⇧⌘S'], [t('Print or PDF…'), '⌘P'],
       [t('Find'), '⌘F'], [t('Undo'), '⌘Z'], [t('Redo'), '⇧⌘Z'],
+      [t('Find a command…'), '⇧⌘P'], [t('Version history…'), '⌥⇧⌘H'],
     ]],
     [t('App'), [
       [t('Show or hide the outline'), '['], [t('Show or hide the Format panel'), ']'],
+      [t('Reading view'), '⇧⌘F'], [t('Focus on the current paragraph'), '⇧⌘D'],
       [t('Keyboard shortcuts'), '⌘/'], [t('Settings'), '⌘,'],
     ]],
   ];

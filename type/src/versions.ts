@@ -22,6 +22,9 @@
 
 import { readerText, type Block } from './model.ts';
 
+/** The names someone gave this browser's versions, kept beside them. */
+export const versionNamesKey = (docId: string): string => `bento-type-vnames-${docId}`;
+
 export type VersionSource = 'file' | 'device';
 
 export interface VersionIn {

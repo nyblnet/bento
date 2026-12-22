@@ -22,6 +22,7 @@
 // sharing settings never considered.
 
 import { isKnownKind } from './kinds.ts';
+import { hasPageFurniture } from './furniture.ts';
 import { exportDocx, type ExportDoc, type StyleIn } from '../../convert/src/docx-write/index.ts';
 import type { FidelityReport } from '../../convert/src/report.ts';
 import { withoutCaps } from '../../kernel/src/docfields.ts';
@@ -136,5 +137,9 @@ export async function typeDocx(doc: TypeDoc, at?: Date): Promise<TypeDocxResult>
   const losses = lossesOf(report);
   if (newer.length) losses.push({ verdict: 'approximated', code: 'newer-kind', count: newer.length, paragraphs: newer,
     detail: 'content from a newer version of bento/type is written as plain paragraphs' });
+  // nor does it know what this app draws around the text on every page; first,
+  // because a CONFIDENTIAL mark that did not travel is the loss that matters
+  if (hasPageFurniture(clean)) losses.unshift({ verdict: 'dropped', code: 'page-furniture', count: 1, paragraphs: [],
+    detail: 'custom headers and footers, a watermark and line numbers are left out' });
   return { bytes, name: docxName(clean.title), report, losses, stats };
 }

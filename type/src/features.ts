@@ -187,6 +187,14 @@ const PANELS: PanelSpec[] = [];
 const KEYS: KeySpec[] = [];
 
 export const registerTool = (t: ToolSpec): void => { TOOLS.push(t); };
+/** Actions the CHROME owns (main.ts), which no feature registers. The command
+ *  palette reads them here rather than hunting for bar buttons by id: those
+ *  moved into the File menu and took four commands with them, silently. */
+export interface ChromeCommand { id: string; label: string; keys?: string; icon?: string; run(): void }
+let CHROME: () => ChromeCommand[] = () => [];
+export const setChromeCommands = (f: () => ChromeCommand[]): void => { CHROME = f; };
+export const chromeCommands = (): ChromeCommand[] => CHROME();
+
 export const registerMenuItem = (m: MenuSpec): void => { MENU.push(m); };
 export const registerPanel = (p: PanelSpec): void => { PANELS.push(p); };
 export const registerKey = (k: KeySpec): void => { KEYS.push(k); };

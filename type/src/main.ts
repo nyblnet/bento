@@ -15,7 +15,7 @@ import { passwordGate, passwordRows } from './password.ts';
 import { initCollab } from './collab.ts';
 import { ICONS } from './icons.ts';
 import { t } from './i18n.ts';
-import { tools, menuItems, panels, matchKey, readyFns, paginatedFns, selectionFns, text as labelText, type FeatureContext } from './features.ts';
+import { tools, menuItems, setChromeCommands, panels, matchKey, readyFns, paginatedFns, selectionFns, text as labelText, type FeatureContext } from './features.ts';
 import './registry.ts';   // side-effect: every feature module registers itself
 import { i18nApi } from '../../kernel/src/i18n.ts';
 import { openAbout } from './about.ts';
@@ -452,7 +452,7 @@ const mountInsertMenu = () => {
     item.addEventListener('mousedown', e => { e.preventDefault(); menu.hidden = true; spec.run(featureCtx); });
     menu.appendChild(item);
   }
-  btn.addEventListener('click', e => { e.stopPropagation(); menu.hidden = !menu.hidden; });
+  btn.addEventListener('click', e => { e.stopPropagation(); const open = menu.hidden; closeMenus(); menu.hidden = !open; });
   document.addEventListener('click', () => { menu.hidden = true; });
   wrap.append(btn, menu);
   host.appendChild(wrap);
@@ -631,6 +631,8 @@ function closeMenus() {
     byId(trig).setAttribute('aria-expanded', 'false');
   }
   byId('moreMenu').hidden = true;
+  const insert = document.getElementById('insertMenuBtn')?.nextElementSibling;
+  if (insert instanceof HTMLElement) insert.hidden = true;
 }
 for (const [trig, id, fill] of MENUS) {
   byId(trig).setAttribute('aria-expanded', 'false');
@@ -1331,9 +1333,13 @@ addEventListener('keydown', (e) => {
  * an undoable action does not need a question in front of it.
  */
 function startFromScratch() {
+  if (store.locked) { toast(t('This is a view-only copy — it follows the live session but can’t change the document.')); return; }
+  // every paragraph would go with nothing for Review to show or reject
+  if (store.doc.track) { toast(t('Turn off Track changes first — adding or replacing whole paragraphs cannot be recorded as a change.')); return; }
   const id = uid();
   store.breakRun();
-  store.commit(d => { d.body = [{ id, kind: 'para', text: '' }]; });
+  // the notes go with the text that cited them; one ⌘Z brings both back
+  store.commit(d => { d.body = [{ id, kind: 'para', text: '' }]; d.footnotes = {}; });
   editor.render();
   paper.focus({ preventScroll: true });
   editor.setCaret({ id, at: 0 });
@@ -1342,7 +1348,20 @@ function startFromScratch() {
 }
 
 // ─────────────────────────────────────────── the corner: shortcuts, settings
-const showSettings = () => openSettings({ onTheme: () => repaginate(), isDirty: () => dirty });
+const showSettings = () => { if (!document.querySelector('.t-settings')) openSettings({ onTheme: () => repaginate(), isDirty: () => dirty }); };
+// The chrome's own actions, for the command palette: rows that belong to no
+// feature module, so the registry does not have them.
+setChromeCommands(() => [
+  { id: 'scratch', label: t('Start from scratch…'), run: startFromScratch },
+  { id: 'copy', label: t('Save a copy…'), keys: '⇧⌘S', run: () => void save(true) },
+  ...(saveSections().at(-1)![1].map(([icon, label, , run], i) => ({ id: `password-${i}`, icon, label, run }))),
+  { id: 'snap', label: t('Snapshot'), run: () => takeSnapshot(featureCtx) },
+  { id: 'review', label: t('Review changes…'), run: () => startReview(featureCtx) },
+  { id: 'sign', label: t('Sign…'), run: () => void signNow() },
+  { id: 'settings', label: t('Settings'), keys: '⌘,', run: showSettings },
+  { id: 'shortcuts', label: t('Keyboard shortcuts'), keys: '⌘/', run: openShortcuts },
+  { id: 'about', label: t('About bento/type'), run: () => showAbout() },
+]);
 byId('keys').addEventListener('click', () => openShortcuts());
 byId('prefs').addEventListener('click', showSettings);
 addEventListener('keydown', (e) => {

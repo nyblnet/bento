@@ -74,6 +74,13 @@ export const TYPE_FIELDS = {
   footnotes: 'content',
   layout: 'content',
   lineNumbers: 'content',
+  // read by cite.ts, sections.ts and xref.ts all along and declared by nobody,
+  // so every projected copy (view-only, invite, mail merge, copied JSON) lost
+  // them: citations with no sources, unnumbered clauses, broken signatures
+  bibliography: 'content',
+  citeStyle: 'content',
+  sections: 'content',
+  lang: 'content',
   styles: 'content',
   type: 'content',
   optical: 'content',

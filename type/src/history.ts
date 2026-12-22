@@ -51,9 +51,10 @@ import { t } from './i18n.ts';
 import {
   buildTimeline, groupByDay, parseNames, withName, cleanName, deltaText, pruneNotes,
   NAME_MAX, type VersionEntry, type VersionIn,
+  versionNamesKey,
 } from './versions.ts';
 
-const NAMES_KEY = (docId: string) => `bento-type-vnames-${docId}`;
+const NAMES_KEY = versionNamesKey;
 
 function readNames(docId: string): Record<string, string> {
   try { return parseNames(localStorage.getItem(NAMES_KEY(docId))); } catch { return {}; }

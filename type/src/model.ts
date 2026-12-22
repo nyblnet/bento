@@ -499,6 +499,14 @@ export interface TypeDoc {
     writerPub?: string;
     writerPriv?: string;
   };
+  /** citation sources by key (cite.ts), the citation style, automatic section
+   *  numbering (sections.ts) and the document's language (xref.ts docLang).
+   *  Each is read through its own module, which cleans it. Declared here so
+   *  docclass.ts must class them. */
+  bibliography?: unknown;
+  citeStyle?: unknown;
+  sections?: unknown;
+  lang?: unknown;
   /** unknown fields are PRESERVED — format additivity (PLATFORM §3) */
   [extra: string]: unknown;
 }

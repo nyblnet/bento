@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "Custom headers and footers, a watermark and line numbers are left out.": "Eigene Kopf- und Fußzeilen, ein Wasserzeichen und Zeilennummern werden weggelassen.",
   "Turn off Track changes first — adding or replacing whole paragraphs cannot be recorded as a change.": "Schalten Sie zuerst „Änderungen nachverfolgen“ aus – das Hinzufügen oder Ersetzen ganzer Absätze kann nicht als Änderung aufgezeichnet werden.",
   "Content from a newer version of bento/type was written as plain paragraphs.": "Inhalte aus einer neueren Version von bento/type wurden als normale Absätze geschrieben.",
   "Open and import": "Öffnen und importieren",

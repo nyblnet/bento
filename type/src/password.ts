@@ -18,6 +18,7 @@
 
 import './password.css';
 import { decryptEnvelope, setEncryptionPassword, isEncryptionActive, type EncEnvelope } from '../../kernel/src/save.ts';
+import { versionNamesKey } from './versions.ts';
 import { clearRecovery, clearVersions } from '../../kernel/src/autosave.ts';
 import { t } from './i18n.ts';
 
@@ -221,6 +222,8 @@ export function passwordRows(host: PasswordHost): Row[] {
     // the password is meant to close. From here on autosave writes none.
     const id = host.docId();
     await Promise.all([clearRecovery(id), clearVersions(id)]);
+    // and the NAMES of those versions, which can say as much ("Offer at 3M")
+    try { localStorage.removeItem(versionNamesKey(id)); } catch { /* private mode: nothing was kept */ }
     host.toast(t('Encrypted — remember this password; it cannot be recovered'));
     await host.save();
   };

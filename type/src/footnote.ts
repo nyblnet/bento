@@ -319,6 +319,9 @@ registerPanel({
     // A marker in the text, or its sidenote in the margin, opens its note.
     ctx.editor.host.addEventListener('click', e => {
       const sup = (e.target as Element | null)?.closest?.('sup.t-note') as HTMLElement | null;
+      // Reading view shows the note itself on a tap (reader.ts); two boxes on
+      // one marker covered each other. The Footnotes list still edits there.
+      if (document.documentElement.classList.contains('t-reading')) return;
       if (sup?.dataset.note) { e.preventDefault(); editNote(ctx, sup.dataset.note, sup); }
     });
     document.getElementById('deco')?.addEventListener('click', e => {

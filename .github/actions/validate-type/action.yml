@@ -311,6 +311,12 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-find-tracked.ts
 
+    - name: Type tracked-typing rig
+      # Whatever two people type and delete, reject all gives back the original
+      # exactly. A typed space used to strike text nobody had touched.
+      shell: bento-step {0}
+      run: node scripts/test-type-track-typing.ts
+
     - name: Type font rig
       # Per-selection typeface and size, and the CSS allow-list that keeps a
       # font stack from opening a second declaration in a style attribute.

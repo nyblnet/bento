@@ -388,6 +388,9 @@ H('the class map is the single source')
 {
   ok(TYPE_FIELDS.revisions === 'history' && TYPE_FIELDS.comments === 'history' &&
      TYPE_FIELDS.historySalt === 'history', 'revisions, comments and the history salt are history')
+  for (const k of ['bibliography', 'citeStyle', 'sections', 'lang'] as const) {
+    ok(TYPE_FIELDS[k] === 'content', `${k} is content: a view-only copy keeps it, and signatures over it hold`)
+  }
   ok(TYPE_FIELDS.signatures === 'content',
      'signatures are content: they sign a commitment to the history, not the history')
   ok([...HISTORY_CLASS].sort().join() === 'comments,historySalt,revisions',

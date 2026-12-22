@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Custom headers and footers, a watermark and line numbers are left out.": "独自のヘッダーとフッター、透かし、行番号は含まれません。",
   "Turn off Track changes first — adding or replacing whole paragraphs cannot be recorded as a change.": "先に変更履歴の記録をオフにしてください。段落全体の追加や置き換えは変更として記録できません。",
   "Content from a newer version of bento/type was written as plain paragraphs.": "このアプリより新しいバージョンの内容は、通常の段落として書き出されました。",
   "Open and import": "開く・読み込み",
