@@ -46,6 +46,9 @@ import { putRecovery, getRecovery, clearRecovery, pruneOld } from '../../kernel/
 import { docContentKey } from '../../kernel/src/docfields.ts'
 import { lsJson, lsSetJson, lsDel } from '../../kernel/src/storage.ts'
 import { createMenu } from '../../kernel/src/ui/menu.ts'
+import { attachTooltip } from '../../kernel/src/ui/tooltip.ts'
+import '../../kernel/src/ui/tooltip.css'
+import { glyph } from './icons.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { t, locale, setLocale, localeChoices, applyDirection, i18nApi } from './i18n.ts'
 import {
@@ -185,19 +188,17 @@ function brand(): HTMLElement {
 }
 
 /** A bar button: an icon and a label the narrow layout can drop (styles.css). */
-function barButton(label: string, glyph: SVGElement | null, tip = label, cls = ''): HTMLButtonElement {
+function barButton(label: string, ic: SVGElement | null, tip = label, cls = ''): HTMLButtonElement {
   const b = h('button', `fm-bar-btn${cls ? ' ' + cls : ''}`)
   b.type = 'button'
-  b.title = tip
   b.setAttribute('aria-label', tip)
-  if (glyph) b.append(glyph)
+  if (ic) b.append(ic)
   b.append(h('span', 'fm-label', label))
   return b
 }
 
 /** Give a bar button its words again, in the language now chosen. */
 function relabel(b: HTMLButtonElement, label: string): void {
-  b.title = label
   b.setAttribute('aria-label', label)
   const span = b.querySelector('.fm-label')
   if (span) span.textContent = label
@@ -933,16 +934,32 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
   statusLine.setAttribute('role', 'status')
   statusLine.setAttribute('aria-live', 'polite')
   const right = h('div', 'fm-right')
-  const undoBtn = barButton(t('Undo'), ICON.undo())
-  const redoBtn = barButton(t('Redo'), ICON.redo())
+  // The bar is slides': the mark and the title, history, the insert tools in
+  // the middle (the builder fills them), the views, then Save and the menu.
+  const history = h('div', 'fm-history')
+  const undoBtn = barButton(t('Undo'), ICON.undo(), t('Undo'), 'fm-icon-only')
+  const redoBtn = barButton(t('Redo'), ICON.redo(), t('Redo'), 'fm-icon-only')
+  history.append(undoBtn, redoBtn)
+  const tools = h('div', 'fm-tools')
   const saveBtn = barButton(t('Save'), ICON.save(), t('Save'), 'fm-primary')
   const sendBtn = barButton(t('Send'), ICON.send(), t('Send this form…'))
   sendBtn.dataset.send = ''
   const menu = createMenu('', t('More'), { alignEnd: true, fill: () => fillMenu() })
   menu.trigger.classList.add('fm-bar-btn', 'fm-icon')
   menu.trigger.append(ICON.more())
-  right.append(undoBtn, redoBtn, sendBtn, saveBtn, menu.root)
-  bar.append(brand(), title, tablist, statusLine, right)
+  right.append(sendBtn, saveBtn, menu.root)
+  const titleBtn = h('button', 'fm-title-btn')
+  titleBtn.type = 'button'
+  titleBtn.append(title)
+  titleBtn.addEventListener('click', () => {
+    show('build')
+    const f = panels.querySelector<HTMLInputElement>('[data-k="form|title"]')
+    f?.focus()
+    f?.select()
+  })
+  const barTips: Array<() => void> = []
+  const tipFor = (b: HTMLElement, text: string): void => { barTips.push(attachTooltip(b, text, { placement: 'bottom' })) }
+  bar.append(brand(), titleBtn, history, tools, tablist, statusLine, right)
   const notices = h('div', 'fm-notices')
   const panels = h('div', 'fm-panels')
   root.append(bar, notices, panels)
@@ -968,6 +985,7 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
   for (const tab of TABS) {
     const b = h('button', 'fm-tab')
     b.type = 'button'
+    b.dataset.icon = tab === 'build' ? 'build' : tab === 'preview' ? 'eye' : 'chart'
     b.id = `fm-tab-${tab}`
     b.dataset.tab = tab
     b.setAttribute('role', 'tab')
@@ -1035,7 +1053,7 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     unmount = null
     const into = panel[tab]
     into.replaceChildren()
-    if (tab === 'build') unmount = mountBuilder(into, { store })
+    if (tab === 'build') unmount = mountBuilder(into, { store, tools, translate: () => openTranslate({ store, status }) })
     else if (tab === 'preview') {
       unmount = mountDevicePreview(into, (screen, narrow) => mountFill(screen, { ...fillOpts(previewDoc(), true), narrow }))
     }
@@ -1066,8 +1084,16 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     relabel(sendBtn, t('Send this form…'))
     const sendWord = sendBtn.querySelector('.fm-label')
     if (sendWord) sendWord.textContent = t('Send')
-    menu.trigger.title = t('More')
+    menu.trigger.title = ''
     menu.trigger.setAttribute('aria-label', t('More'))
+    for (const off of barTips.splice(0)) off()
+    const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
+    tipFor(undoBtn, `${t('Undo')} (${mac ? '⌘Z' : 'Ctrl+Z'})`)
+    tipFor(redoBtn, `${t('Redo')} (${mac ? '⇧⌘Z' : 'Ctrl+Y'})`)
+    tipFor(saveBtn, `${t('Save')} (${mac ? '⌘S' : 'Ctrl+S'})`)
+    tipFor(sendBtn, t('Send this form…'))
+    tipFor(titleBtn, t('Rename the form'))
+    tipFor(menu.trigger, t('More'))
   }
 
   const paintChrome = (): void => {
@@ -1075,7 +1101,11 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     // neutral while sealed, like the saved file's own <title> and its file name
     const name = isBodySealed() ? 'bento/form' : `${store.doc.title || t('Untitled form')} · bento/form`
     document.title = `${store.dirty ? '• ' : ''}${name}`
-    for (const tab of TABS) tabBtn[tab].textContent = tabLabel(tab)
+    for (const tab of TABS) {
+      const b = tabBtn[tab]
+      const text = tabLabel(tab)
+      if (b.lastChild?.textContent !== text || !b.firstChild) b.replaceChildren(glyph(b.dataset.icon ?? '', 15), h('span', '', text))
+    }
     undoBtn.disabled = store.readOnly || !store.canUndo()
     redoBtn.disabled = store.readOnly || !store.canRedo()
     saveBtn.disabled = !!frozen

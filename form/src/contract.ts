@@ -376,6 +376,11 @@ export interface CollectorHost {
 
 export interface BuilderOpts {
   store: Store
+  /** A slot in the app bar for the builder's insert tools: filled on mount,
+   *  emptied on unmount. */
+  tools?: HTMLElement
+  /** Open "Translate…" (the host's dialog); the Form tab offers it. */
+  translate?: () => void
 }
 
 export interface ImportReport {

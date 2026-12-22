@@ -425,3 +425,15 @@ bento/form has not been released yet.
   paragraph), a letter picks the option it stands beside, Back returns, and
   questions that do not apply are skipped. Validation, sealing and the
   response are the same in both.
+
+- **A builder laid out like bento/slides.** The questions now sit in an
+  outline on one side (pages and questions, numbered, with their type, a mark
+  for required and conditional ones, and what still needs fixing), the form in
+  the middle as respondents will see it, and an inspector on the other side
+  with Question, Logic and Form tabs. The selected question edits in place on
+  its card; the others show a picture of their control. The bar carries insert
+  tools for the common question types, a menu of every type and Add page, with
+  names in tooltips; a new question lands right after the selected one.
+  Questions reorder by dragging their outline row, by Alt+Up and Alt+Down on
+  it, or from the card. Both side panels resize and fold away.
+
