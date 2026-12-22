@@ -136,6 +136,12 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-perf.ts
 
+    - name: Type print-together rig
+      # Running heads, a watermark and line numbers on one document: print has
+      # two returns, and git merged line numbers into only one of them.
+      shell: bento-step {0}
+      run: node scripts/test-type-print-together.ts
+
     - name: Type theme rig
       # Static checks so a theme cannot rot: both themes define the same
       # roles, the document surface is never themed, and no chrome rule

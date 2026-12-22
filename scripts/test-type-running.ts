@@ -9,7 +9,7 @@
 //      without it must print BYTE-FOR-BYTE as it did before the field existed —
 //      its pagination and its paper are what the people who exchanged it agreed
 //      on. Pinned by a sha-256 of print output recorded on the base commit
-//      (2fffc69), not by re-deriving the expectation from the code under test.
+//      (5c68b8a9e: print as it was, with #1282, before running heads, watermarks and line numbers), not by re-deriving the expectation from the code under test.
 //   2. A HOSTILE SLOT. Slot text is document text — attacker-controlled. It
 //      must reach paper escaped, on one line, and capped.
 //   3. A WRONG PAGE NUMBER. "Page 2 of 3" must be page 2 of 3 on page 2, with
@@ -54,10 +54,10 @@ function fixture(): { doc: TypeDoc; metrics: Metrics } {
 }
 
 // sha-256 of the print output for the fixture WITHOUT `running`, recorded by
-// running this very fixture against print.ts on the base commit (2fffc69).
+// running this very fixture against print.ts on the base commit (5c68b8a9e: print as it was, with #1282, before running heads, watermarks and line numbers).
 const GOLDEN: Record<string, string> = {
-  plain: 'fde894e23fa4d0a21424837b1e08cd4666c37589760a96af21f05f17b8ec27c9',
-  options: 'dd4ecb89cec8277cd4ee78fb84be8f50a8b59424084575e259b23c1f46f38693',
+  plain: '134af172e1ad866356bfb69820aa67e3f55eb364f9aed2c2746896118ff24e8f',
+  options: '864b951b91903684c90359f95d9a87eb354957db1a996119fdbcc63154ddcb98',
 };
 
 H('a document without `running` prints exactly as before the field existed');

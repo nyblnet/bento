@@ -6,7 +6,7 @@
 // What this exists to prevent, in order of cost:
 //
 //   1. A FILE WITHOUT A WATERMARK PRINTING DIFFERENTLY. Pinned by a sha-256 of
-//      print output recorded on the base commit (2fffc69) — the same fixture
+//      print output recorded on the base commit (5c68b8a9e: print as it was, with #1282, before running heads, watermarks and line numbers) — the same fixture
 //      and the same golden as scripts/test-type-running.ts, so the two pin one
 //      thing.
 //   2. MARKUP FROM THE DOCUMENT REACHING THE PRINTED PAGE. print.ts builds its
@@ -51,10 +51,10 @@ function fixture(): { doc: TypeDoc; metrics: Metrics } {
   return { doc, metrics };
 }
 
-// recorded by running this fixture against print.ts on the base commit (2fffc69)
+// recorded by running this fixture against print.ts on the base commit (5c68b8a9e: print as it was, with #1282, before running heads, watermarks and line numbers)
 const GOLDEN = {
-  plain: 'fde894e23fa4d0a21424837b1e08cd4666c37589760a96af21f05f17b8ec27c9',
-  options: 'dd4ecb89cec8277cd4ee78fb84be8f50a8b59424084575e259b23c1f46f38693',
+  plain: '134af172e1ad866356bfb69820aa67e3f55eb364f9aed2c2746896118ff24e8f',
+  options: '864b951b91903684c90359f95d9a87eb354957db1a996119fdbcc63154ddcb98',
 };
 
 H('a document without a watermark prints exactly as before the field existed');

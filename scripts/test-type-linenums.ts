@@ -7,7 +7,7 @@
 //
 //   1. AN OLD FILE THAT PRINTS DIFFERENTLY. `lineNumbers` is new; a document
 //      without it must print BYTE-FOR-BYTE as before the field existed. Pinned
-//      by a sha-256 of print output recorded on the base commit (2fffc69) — the
+//      by a sha-256 of print output recorded on the base commit (5c68b8a9e: print as it was, with #1282, before running heads, watermarks and line numbers) — the
 //      same fixture and golden as scripts/test-type-running.ts — not by
 //      re-deriving the expectation from the code under test.
 //   2. A HOSTILE VALUE. A synced document never passes parseDoc, so the reader
@@ -55,10 +55,10 @@ function fixture(): { doc: TypeDoc; metrics: Metrics } {
   };
   return { doc, metrics };
 }
-// recorded on the base commit (2fffc69); identical to test-type-running.ts's
+// recorded on the base commit (5c68b8a9e: print as it was, with #1282, before running heads, watermarks and line numbers); identical to test-type-running.ts's
 const GOLDEN = {
-  plain: 'fde894e23fa4d0a21424837b1e08cd4666c37589760a96af21f05f17b8ec27c9',
-  options: 'dd4ecb89cec8277cd4ee78fb84be8f50a8b59424084575e259b23c1f46f38693',
+  plain: '134af172e1ad866356bfb69820aa67e3f55eb364f9aed2c2746896118ff24e8f',
+  options: '864b951b91903684c90359f95d9a87eb354957db1a996119fdbcc63154ddcb98',
 };
 
 H('a document without `lineNumbers` prints exactly as before the field existed');
