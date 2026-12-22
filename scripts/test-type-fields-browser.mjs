@@ -123,7 +123,8 @@ const SURFACES = [
     await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2)
     await p.waitForFunction(() => [...document.querySelectorAll('#propsPanel input')].some((i) => /Alt/.test(i.previousElementSibling?.textContent || '')))
   } },
-  { name: 'About', scope: '.t-dlg', min: 2, open: (p) => p.click('#mark') },
+  // the theme and name fields moved from About to Settings (⚙), with Language
+  { name: 'Settings', scope: '.t-dlg', min: 3, open: (p) => p.click('#prefs') },
   // through Navigate → Results, where the find box lives: the toolbar button
   // and ⌘F do not reach it on main (reported separately; this rig is about
   // how the fields look, not how they are reached)
@@ -134,16 +135,16 @@ const SURFACES = [
   { name: 'comment box', scope: '.acts', min: 1, open: async (p) => { await selectText(p); await p.click('#tool-comment') } },
   { name: 'live-session name', scope: '.tc-name-row', min: 1, open: (p) => p.click('.tc-share-btn') },
   { name: 'Insert a field', scope: '.t-dlg', min: 1, open: async (p) => { await selectText(p); await menu(p, 'insertMenuBtn', 'Field') } },
-  { name: 'Import BibTeX', scope: '.t-dlg', min: 1, open: (p) => menu(p, 'more', 'Import BibTeX') },
+  { name: 'Import BibTeX', scope: '.t-dlg', min: 1, open: (p) => menu(p, 'mark', 'Import BibTeX') },
   { name: 'Insert citation', scope: '.t-dlg', min: 2, open: async (p) => {
-    await menu(p, 'more', 'Import BibTeX')
+    await menu(p, 'mark', 'Import BibTeX')
     await p.fill('.t-cite-paste', '@article{knuth84, author={Donald Knuth}, title={Literate Programming}, year={1984}, journal={The Computer Journal}}')
     await p.getByRole('button', { name: 'Import', exact: true }).click(); await p.waitForTimeout(200)
     await selectText(p); await p.keyboard.press('ArrowRight'); await menu(p, 'insertMenuBtn', 'Citation')
   } },
   { name: 'mail merge, two sheets', scope: '.t-dlg', min: 2, open: async (p) => {
     p.__file = DASH_FILE
-    await menu(p, 'more', 'Mail merge'); await p.waitForTimeout(600)
+    await menu(p, 'mark', 'Mail merge'); await p.waitForTimeout(600)
     await p.locator('.t-dlg select').first().waitFor()
   } },
 ]
