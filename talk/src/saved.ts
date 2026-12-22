@@ -119,6 +119,7 @@ export class Saved {
     if (editing || !acts) return
     const save = el('button', 'tk-act tk-act-save')
     save.type = 'button'
+    save.dataset.ctl = 'save' // focuskeep.ts: a repaint keeps the focus here
     save.onclick = () => this.toggle(m.id)
     acts.appendChild(save)
     this.paintSave(save, isSaved(s, m.id))
@@ -126,6 +127,7 @@ export class Saved {
     const wrap = el('div', 'bkm bkm-end tk-later')
     const more = el('button', 'tk-act tk-act-later')
     more.type = 'button'
+    more.dataset.ctl = 'later'
     more.innerHTML = MORE // a constant
     more.title = t('More actions')
     more.setAttribute('aria-label', t('More actions'))

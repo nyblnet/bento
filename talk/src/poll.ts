@@ -75,6 +75,7 @@ export function pollCard(doc: TalkDoc, m: Message, ctx: CardContext): HTMLElemen
     const b = el('button', 'tk-poll-opt' + (mine ? ' mine' : ''))
     b.type = 'button'
     b.dataset.option = String(i)
+    b.dataset.ctl = 'poll:' + i // focuskeep.ts: a peer's repaint keeps the focus here
     b.disabled = ctx.readOnly
     b.setAttribute('aria-pressed', String(mine))
     const bar = el('span', 'tk-poll-bar')

@@ -2731,6 +2731,7 @@ try {
     ok(await a.evaluate(() => document.activeElement?.id === 'tkPalInput' && document.querySelector('#tkActivityPane').hidden),
       `⌘/Ctrl K with the pane open closes it and lands in the switcher (${await a.evaluate(() => document.activeElement?.id || document.activeElement?.className)})`)
     await a.keyboard.press('Escape')
+    ok(await a.evaluate(() => document.activeElement?.id === 'tkInput'), `and Esc there hands the keyboard to the composer, not to the hidden pane (${await a.evaluate(() => document.activeElement?.id || document.activeElement?.tagName)})`)
     await a.click('#tkActivity')
     await a.keyboard.press('Control+Shift+f')
     ok(await a.evaluate(() => document.activeElement?.id === 'tkSearch' && document.querySelector('#tkActivityPane').hidden),

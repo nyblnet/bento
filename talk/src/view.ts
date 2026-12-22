@@ -1562,6 +1562,7 @@ export class View {
   private moreReactions(id: string, done: () => void): HTMLButtonElement {
     const b = el('button', 'tk-picker-more', '+')
     b.type = 'button'
+    b.dataset.ctl = 'pick-more' // focuskeep.ts
     b.title = t('More reactions')
     b.setAttribute('aria-label', t('More reactions'))
     b.setAttribute('aria-haspopup', 'dialog')

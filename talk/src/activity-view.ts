@@ -157,7 +157,9 @@ export class Activity {
       // ⌘K (the switcher, palette.ts) and ⌘⇧F (the search box) both open
       // something the pane would cover
       const key = e.key.toLowerCase()
-      if ((e.metaKey || e.ctrlKey) && (key === 'k' || (e.shiftKey && key === 'f'))) { this.hide(false); return }
+      // the composer takes the focus first, so the switcher's Esc hands it back
+      // there rather than to this pane's hidden tab
+      if ((e.metaKey || e.ctrlKey) && (key === 'k' || (e.shiftKey && key === 'f'))) { this.hide(true); return }
       if (e.key !== 'Escape' || e.defaultPrevented) return
       const on = e.target as HTMLElement | null
       if (on && this.pane.contains(on)) return // the pane's own handler
