@@ -87,6 +87,8 @@ export const ENTRIES = [
   { rig: 'test-mail-handover.ts', tier: 'fast', why: 'pure handover and print-text logic under node, well under a second' },
   { rig: 'test-mail-handover-browser.mjs', tier: 'full', why: 'four pages and two saved files driven by hand; the quick check keeps one headless load for mail (test-mail-boot-browser.mjs), and the handover logic is in test-mail-handover.ts (fast)' },
   { rig: 'test-mail-sanitize-browser.mjs', tier: 'full', why: 'about 17 s here: one page per attack, more than a hundred, so a load cannot be hidden by the next' },
+  { rig: 'test-mail-trust.ts', tier: 'fast', why: 'pure node, well under a second: which authentication header is believed and when the reader warns, the rules every trust row rests on' },
+  { rig: 'test-mail-trust-browser.mjs', tier: 'full', why: 'a browser and a shell build for five messages opened by key; the rules are in test-mail-trust.ts (fast)' },
   { rig: 'test-mail-trackers.ts', tier: 'fast', why: 'pure node, well under a second: which images are trackers and how List-Unsubscribe is read, the rules every reader row rests on' },
   { rig: 'test-mail-jmap-browser.mjs', tier: 'fast', why: 'one engine, about 2.5 s here: a JMAP account connected in the built shell against the local mock, and a saved file reopened without its token. It guards where a sign-in token may go, so the quick check runs it' },
   { rig: 'test-mail-jmap-browser.mjs', tier: 'fast', why: 'one engine, about 8 s here: a JMAP account connected in the built shell against the local mock, a saved file reopened without its token, and Send with Undo send (the undo hold jumped with the page clock, not waited out). It guards where a sign-in token may go and that an undone message is never sent, so the quick check runs it' },

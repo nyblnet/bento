@@ -149,3 +149,12 @@ runs:
       # mutation touching nothing else, and where a draft is kept.
       shell: bento-step {0}
       run: node scripts/test-mail-answer.ts
+
+    - name: Mail sender trust rig
+      # Which Authentication-Results header is believed (the topmost from the
+      # viewer's own server, or by position above hops inside it; a sender's
+      # own lower down never), DMARC fail, display names that say another
+      # address, domain or brand, xn-- and lookalike domains, links whose text
+      # is another site. Clean controls get no banner.
+      shell: bento-step {0}
+      run: node scripts/test-mail-trust.ts
