@@ -452,10 +452,61 @@ export function readXrefs(atoms: Array<{ at: number; el: Element }>): XrefRef[] 
 
 // ─────────────────────────────────────────────────────────────── filling in
 
+// ─────────────────────────────────────────────────────────────── pagination
+//
+// A 'page' or 'both' reference needs the page its caption landed on, which is a
+// MEASUREMENT, known only after a pagination pass. Until this existed nothing
+// ever supplied `pageOf`, so every such reference silently printed its label —
+// "see Table 1" where the author had asked for "see page 7".
+//
+// The pages arrive the way fields.ts's do: from the `paginated` hook, measured
+// against toc.ts's `pageOfY` (taken as an ARGUMENT, because importing toc here
+// would close model → xref → toc → render → model — see fields.ts `measure`).
+// Both the screen pass (numberXrefs) and the print pass (fillXrefsHtml) read
+// this one map by default, so paper and screen cannot disagree about page 7.
+
+let REF_PAGE_AT: Map<string, number> = new Map();
+
+/** caption block id → page, from the last pagination pass. */
+export const refPageOf = (id: string): number | undefined => REF_PAGE_AT.get(id);
+
+/** Replace the measured pages — for the paginated hook and the rig. */
+export function setRefPages(at: Map<string, number> = new Map()): void { REF_PAGE_AT = at; }
+
+/**
+ * After a pagination pass: which page every caption sits on, then re-fill the
+ * references in place (text only, never structure — the caret cannot move).
+ * `top0` is the SAME origin paginate.ts and fields.ts measure from.
+ *
+ * Returns whether any reference's TEXT changed. A changed text ("Table 1" →
+ * "Table 1 (page 5)") reflows its paragraph AFTER the pass measured it, so the
+ * caller must paginate again until this returns false — see fieldwire.ts.
+ */
+export function measureRefPages(
+  paper: HTMLElement, doc: TypeDoc, pages: readonly unknown[],
+  pageOfY: (pages: never, y: number) => number | undefined,
+): boolean {
+  const top0 = paper.getBoundingClientRect().top + (doc.page?.marginTop ?? 0);
+  const at = new Map<string, number>();
+  for (const e of captionIndex(doc.body, docLang(doc)).values()) {
+    const el = paper.querySelector<HTMLElement>(`[data-id="${CSS.escape(e.id)}"]`);
+    if (!el) continue;
+    const n = pageOfY(pages as never, el.getBoundingClientRect().top - top0);
+    if (n !== undefined) at.set(e.id, n);
+  }
+  setRefPages(at);
+  const before = [...paper.querySelectorAll<HTMLElement>('span.t-xref')].map(el => el.textContent);
+  numberXrefs(paper, doc);
+  const after = [...paper.querySelectorAll<HTMLElement>('span.t-xref')].map(el => el.textContent);
+  return after.some((x, i) => x !== before[i]);
+}
+
 /** Fill both atom kinds in a STRING of block HTML — the print path. Pure, so
- *  the rig can assert that paper renders the same words as the screen. */
+ *  the rig can assert that paper renders the same words as the screen. Pages
+ *  come from the last pagination pass unless the caller supplies its own. */
 export function fillXrefsHtml(html: string, index: Map<string, CaptionEntry>,
                               opts: { lang?: string; pageOf?: (id: string) => number | undefined } = {}): string {
+  opts = { pageOf: refPageOf, ...opts };
   return html.replace(/<span class="t-(xref|cap-num)"([^>]*)>.*?<\/span>/g, (_m, which: string, attrs: string) => {
     const id = /data-(?:xref|cap)="([^"]*)"/.exec(attrs)?.[1] ?? '';
     if (which === 'cap-num') {
@@ -476,7 +527,7 @@ export function fillXrefsHtml(html: string, index: Map<string, CaptionEntry>,
  * caret: nothing an author can put a caret in changes size or identity.
  */
 export function numberXrefs(host: HTMLElement, doc: TypeDoc,
-                            pageOf?: (id: string) => number | undefined): void {
+                            pageOf: (id: string) => number | undefined = refPageOf): void {
   const lang = docLang(doc);
   const index = captionIndex(doc.body, lang);
   for (const el of host.querySelectorAll<HTMLElement>('span.t-cap-num')) {
@@ -486,7 +537,7 @@ export function numberXrefs(host: HTMLElement, doc: TypeDoc,
   for (const el of host.querySelectorAll<HTMLElement>('span.t-xref')) {
     const style = el.dataset.style as RefStyle | undefined;
     const r = refText(index, { to: el.dataset.xref ?? '', at: 0, ...(style ? { style } : {}) },
-                      { lang, ...(pageOf ? { pageOf } : {}) });
+                      { lang, pageOf });
     el.textContent = r.text;
     el.classList.toggle('t-xref-broken', !r.ok);
     el.title = r.ok ? r.text : t('This reference points at something that is no longer in the document');
