@@ -161,6 +161,8 @@ try {
   ok(where === `Slide ${num}`, `"${where}", and the sidebar says ${num}`)
   if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT })
   ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors[0] : ''}`)
+} catch (e) {
+  ok(false, `the flow ran to its end (stopped at: ${String(e.message).split('\n')[0]})`)
 } finally {
   await browser.close()
 }
