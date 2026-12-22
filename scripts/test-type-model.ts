@@ -63,8 +63,17 @@ H('repairs are derived from the bytes, so every reader agrees');
      'the repair is positional, so two readers of these bytes produce the SAME ids');
   ok(dup.ok && dup.repaired.some(r => /duplicate id/.test(r)), 'and the repair is reported');
 
+  // A plausible kind a NEWER build wrote is KEPT verbatim, text and all (parse
+  // keeps, render sanitizes — docs/DECISIONS.md 2026-12-21 addendum; rewriting
+  // it lost the kind on save and broke every signature). A MALFORMED kind is
+  // still repaired to a paragraph, words kept — that half of this row's old
+  // promise stands.
   const weird = parseDoc(doc({ body: [{ id: 'x', kind: 'marquee', text: 'hi' }] }));
-  ok(weird.ok && weird.doc.body[0].kind === 'para', 'an unknown block kind reads as a paragraph');
+  ok(weird.ok && weird.doc.body[0].kind === ('marquee' as never) && weird.doc.body[0].text === 'hi',
+     'a newer build\'s block kind is kept, with its text');
+  const broken = parseDoc(doc({ body: [{ id: 'x', kind: '<marquee>', text: 'hi' }, { id: 'y', kind: 7, text: 'yo' }] }));
+  ok(broken.ok && broken.doc.body.every(b => b.kind === 'para') && broken.doc.body[1].text === 'yo',
+     'a malformed block kind still reads as a paragraph, text kept');
 
   const orphan = parseDoc(doc({
     body: [{ id: 'p1', kind: 'para', text: 'Hello world.', notes: [{ id: 'gone', at: 5 }] }],

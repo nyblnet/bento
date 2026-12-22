@@ -21,7 +21,13 @@
 //      its marks and anchors (forward.ts carryExtras);
 //   5. the deliberate clamps that remain (DECISIONS.md) still clamp.
 
-import { parseDoc, emptyDoc, type TypeDoc, type Block } from '../type/src/model.ts';
+import { parseDoc, emptyDoc, plainText, wordCount, type TypeDoc, type Block } from '../type/src/model.ts';
+import * as modelNs from '../type/src/model.ts';
+import { redline } from '../type/src/redline.ts';
+import { findMatches, replaceAll } from '../type/src/find.ts';
+import { changes, resolveAll } from '../type/src/track.ts';
+import { bindTokens } from '../type/src/fields.ts';
+import { spliceText } from '../type/src/model.ts';
 import { normalize, type Mark } from '../type/src/inline.ts';
 import { newKey, newHistorySalt, sign, verify } from '../type/src/canon.ts';
 import { refText } from '../type/src/xref.ts';
@@ -205,6 +211,156 @@ H('6. the deliberate clamps still clamp (DECISIONS.md 2026-12-21)');
     ok(b('i1').kind === 'para', 'an unsafe picture source is still refused');
     ok(b('c1').cell?.cols === 20, 'a table wider than MAX_TABLE_COLS is still clamped');
   }
+}
+
+H('7. a block of a KIND a later build wrote is kept, shown read-only, printed as its words');
+{
+  /** a file whose body holds two blocks of kinds this build has never heard of */
+  const future = (): TypeDoc => {
+    const d = emptyDoc();
+    d.docId = 'doc-forward-kinds';
+    d.historySalt = 'AAAAAAAAAAAAAAAAAAAAAA';
+    d.footnotes = { n1: 'Before.', n2: 'Inside the callout.', n3: 'After.' };
+    d.body = [
+      { id: 'a', kind: 'para', text: 'Opening words.', notes: [{ id: 'n1', at: 14 }] },
+      { id: 'k1', kind: 'callout' as never, text: 'Heads up: the fee changes in 2027.',
+        marks: [{ t: 'b', from: 0, to: 8 }, { t: 'glow' as Mark['t'], from: 10, to: 13, hue: 30 } as Mark],
+        notes: [{ id: 'n2', at: 34 }], tone: 'warning', icon: 'alert', level: 2,
+        cell: { table: 'ghost', cols: 3 } } as never,
+      { id: 'k2', kind: 'h4' as never, text: 'Sub-sub-heading', numbered: true } as never,
+      { id: 'z', kind: 'para', text: 'Closing words.', notes: [{ id: 'n3', at: 14 }] },
+    ];
+    return d;
+  };
+  const isKnownKind = (modelNs as { isKnownKind?: (k: unknown) => boolean }).isKnownKind;
+  ok(typeof isKnownKind === 'function', 'model.ts exports isKnownKind');
+  if (isKnownKind) {
+    ok(isKnownKind('para') && isKnownKind('embed') && !isKnownKind('callout') && !isKnownKind('constructor'),
+       'isKnownKind answers for this build\'s kinds only');
+  }
+  const src = future();
+  const p = parseDoc(J(src));
+  ok(p.ok, 'the file parses');
+  if (p.ok) {
+    const b = (id: string) => J(p.doc.body.find(x => x.id === id));
+    const s0 = (id: string) => J(src.body.find(x => x.id === id));
+    ok(b('k1') === s0('k1'), `the 'callout' block is kept verbatim — kind, marks (incl. an unknown one), notes, its own keys${b('k1') === s0('k1') ? '' : `\n          want ${s0('k1')}\n          got  ${b('k1')}`}`);
+    ok(b('k2') === s0('k2'), `the 'h4' block is kept verbatim${b('k2') === s0('k2') ? '' : `\n          got  ${b('k2')}`}`);
+    ok(!p.repaired.some(r => /callout|h4/.test(r)), 'keeping them is not reported as a repair');
+    const again = parseDoc(J(p.doc));
+    ok(again.ok && J(again.doc.body) === J(p.doc.body), 'a second open + save is a fixed point');
+    ok(plainText(p.doc).includes('Heads up: the fee changes in 2027.') && plainText(p.doc).includes('Sub-sub-heading'),
+       'plainText includes their words');
+    ok(wordCount(p.doc) === wordCount({ ...p.doc, body: p.doc.body.map(x => ({ ...x, kind: 'para' as const })) }),
+       `wordCount counts them like paragraphs (${wordCount(p.doc)})`);
+  }
+  // malformed kinds are still repaired: not a string, empty, markup, a prototype name
+  for (const bad of [42, '', '<p>', 'constructor', 'toString', '__proto__', 'x'.repeat(40)]) {
+    const d = emptyDoc();
+    d.body = [{ id: 'q', kind: bad as never, text: 'words' }];
+    const r = parseDoc(J(d));
+    ok(r.ok && r.doc.body[0].kind === 'para' && r.doc.body[0].text === 'words',
+       `a malformed kind ${J(bad).slice(0, 24)} is still read as a paragraph, words kept`);
+  }
+
+  // signatures: a newer build signs, this one opens and saves
+  const signed = future();
+  const key = await newKey();
+  signed.historySalt = newHistorySalt();
+  const sig = await sign(signed as never, key, { name: 'Newer build' });
+  const op = parseDoc(J(signed));
+  if (op.ok) {
+    const v1 = await verify(op.doc as never, sig);
+    ok(v1.ok, `a signature over blocks of unknown kinds verifies after open (${v1.why ?? 'ok'})`);
+    const sv = parseDoc(J(op.doc));
+    if (sv.ok) {
+      const v2 = await verify(sv.doc as never, sig);
+      ok(v2.ok, `…and after save + reopen (${v2.why ?? 'ok'})`);
+    }
+    // and it still notices a real change inside one
+    const tampered = JSON.parse(J(op.doc)) as TypeDoc;
+    tampered.body[1].text = 'Heads up: the fee changes in 2029.';
+    const v3 = await verify(tampered as never, sig);
+    ok(!v3.ok, 'a changed word inside the unknown block breaks the signature, as it should');
+  }
+
+
+  // nothing that rewrites text may edit it: find & replace, review, {{tokens}}
+  if (p.ok) {
+    const d = JSON.parse(J(p.doc)) as TypeDoc;
+    const k1 = J(d.body[1]);
+    ok(!findMatches(d.body, 'fee').some(m => m.id === 'k1'), 'find does not match inside it (it is read-only)');
+    const r = replaceAll(d.body, 'fee', 'FEE');
+    ok(J(r.body[1]) === k1, 'Replace all leaves it untouched');
+    const t = JSON.parse(J(p.doc)) as TypeDoc;
+    t.track = true;
+    t.body[1].marks = [...(t.body[1].marks ?? []), { t: 'ins', from: 0, to: 5, by: 'newer', at: '2026-01-01' }];
+    t.body[1].text = t.body[1].text.replace('{{x}}', '');
+    t.body[0].marks = [{ t: 'ins', from: 0, to: 7, by: 'me', at: '2026-01-01' }];
+    const tk = J(t.body[1]);
+    ok(changes(t).every(c => c.block !== 'k1') && changes(t).length === 1, 'review does not list its tracked changes');
+    resolveAll(t, false);
+    ok(J(t.body[1]) === tk && t.body[0].text === ' words.', 'reject all resolves the paragraph and leaves it untouched');
+    const f = JSON.parse(J(p.doc)) as TypeDoc;
+    f.body[1].text += ' {{title}}';
+    f.body[0].text += ' {{title}}';
+    const fk = J(f.body[1]);
+    bindTokens(f, spliceText);
+    ok(J(f.body[1]) === fk && !f.body[0].text.includes('{{title}}'), '"Turn {{…}} tokens into fields" converts the paragraph and leaves it untouched');
+  }
+  // the redline sees a change inside it
+  if (p.ok) {
+    const B = JSON.parse(J(p.doc)) as TypeDoc;
+    B.body[1].text = 'Heads up: the fee changes in 2029.';
+    const set = redline(p.doc as never, B as never, { author: 'counsel' });
+    ok(set.changes.length > 0 && J(set.changes).includes('2029'), `the redline reports a change inside an unknown block (${set.changes.length} change(s))`);
+  }
+
+  // print and the preview: its words as a paragraph, never its kind as a tag
+  if (p.ok) {
+    const metrics: Metrics = { ms: 0, pages: [{ n: 1, start: 0, end: Infinity, notes: ['n1', 'n2', 'n3'], reserved: 30 }] };
+    let html = '';
+    try { html = buildPrintDocument(p.doc, metrics); } catch (e) { ok(false, `print threw: ${(e as Error).message}`); }
+    ok(html.includes('Heads up') && html.includes('Sub-sub-heading'), 'print carries the words of both blocks');
+    ok(!/<callout|<h4|<undefined/i.test(html), 'print never writes an unknown kind (or "undefined") as a tag');
+    ok(/<p data-id="k1"[^>]*>/.test(html), 'the callout prints as a <p>');
+    // the note inside the callout keeps its place in the numbering: its marker
+    // is emitted in document order, between the notes before and after it
+    const order = [...html.matchAll(/<sup class="t-note" data-note="(n\d)"/g)].map(m => m[1]).join(',');
+    ok(order === 'n1,n2,n3', `footnote markers run through it in document order (${order})`);
+    // a hostile kind name never reaches print
+    const evil = future();
+    (evil.body[1] as { text: string }).text = '</p><script>x</script>';
+    const pe = parseDoc(J(evil));
+    if (pe.ok) {
+      const h2 = buildPrintDocument(pe.doc, metrics);
+      ok(!h2.includes('<script>x'), 'its text is escaped in print');
+    }
+  }
+}
+
+// ── 8. no local edit changes a newer block, whichever command makes it ──────
+{
+  const { Store } = await import('../type/src/store.ts');
+  const { emptyDoc: fresh } = await import('../type/src/model.ts');
+  const cb = { id: 'c', kind: 'callout', text: 'the fee', tone: 'warn' };
+  const d = fresh();
+  d.body = [{ id: 'a', kind: 'para', text: 'A' }, { ...cb }, { id: 'b', kind: 'para', text: 'B' }] as typeof d.body;
+  const s = new Store(d);
+  const at = () => JSON.stringify(s.doc.body.find(b => b.id === 'c'));
+  s.commit(x => { x.body[1].marks = [{ t: 'b', from: 0, to: 3 }]; }, { scope: { block: 'c' } });
+  ok(at() === JSON.stringify(cb), 'a command scoped to a newer block changes nothing');
+  s.undo();
+  ok(s.doc.body[0].text === 'A' && at() === JSON.stringify(cb), 'and leaves no undo step');
+  s.commit(x => { for (const b of x.body) { b.kind = 'h1'; b.align = 'center'; } });
+  ok(at() === JSON.stringify(cb), 'a whole-document edit leaves the newer block as it was');
+  ok(s.doc.body[0].kind === 'h1' && s.doc.body[2].align === 'center', 'and still edits the blocks around it');
+  s.commit(x => { x.body.reverse(); x.body.shift(); });
+  ok(s.doc.body[0].id === 'c' && at() === JSON.stringify(cb), 'it can still be moved');
+  s.commit(x => { x.body = x.body.filter(b => b.id !== 'c'); });
+  ok(at() === undefined, 'and deleted');
+  s.undo();
+  ok(at() === JSON.stringify(cb), 'and undo brings it back exactly');
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`);

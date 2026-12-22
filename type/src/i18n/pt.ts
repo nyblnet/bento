@@ -16,6 +16,8 @@ import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
   "(set by a newer version)": "(definido por uma versão mais recente)",
+  "Newer": "Mais recente",
+  "Content from a newer version of bento/type — open it in a newer version to edit": "Conteúdo de uma versão mais recente do bento/type — abra-o numa versão mais recente para o editar",
   " (downloads a copy)": " (baixa uma cópia)",
   "(empty paragraph)": "(parágrafo vazio)",
   "(no heading)": "(sem cabeçalho)",

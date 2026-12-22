@@ -18730,7 +18730,7 @@ sanitize, or is a safety bound):**
 
 | Where | Behaviour | Why it stays |
 |---|---|---|
-| parseDoc block `kind` | unknown kind → `para` (reported) | ~140 call sites switch on `kind` (render, editor, paginate, print, redline, exports); an unknown kind reaching them is not safe yet. Follow-up: an opaque, non-editable block that keeps the original verbatim. Until then a newer kind is LOST by an older build. |
+| parseDoc block `kind` | a malformed kind (not a string, not a short identifier, or a name every object answers to such as `constructor`) → `para` (reported) | a plausible newer kind is now KEPT — see the addendum below |
 | `level` | clamped to MAX_LIST_LEVEL | safety: an unclamped level once opened a billion list elements; consumers read it raw |
 | `cell.cols` | clamped to MAX_TABLE_COLS | consumers build grids from it raw |
 | image `src` | must pass SAFE_IMG | security |
@@ -18741,6 +18741,22 @@ sanitize, or is a safety bound):**
 | `type.family`, `type.size` | validated | CSS; unknown `type` keys kept |
 | `historySalt` | 22-char base64url or dropped | a malformed salt must read as missing (security) |
 | comment threads | see #1236 | its branch already carries unknown thread/message keys |
+
+**Addendum (same day, type lane): unknown block kinds are kept.** A block
+whose `kind` this build does not know but which is a plausible kind name
+(`/^[a-z][a-z0-9_-]{0,31}$/i`, not an `Object.prototype` key) is kept
+VERBATIM — kind, text, marks, anchors and its kind-specific fields (`level`,
+`cell`, `image`, `caption` are only stripped from KNOWN kinds that do not use
+them). One predicate decides (`model.ts isKnownKind`). Behaviour: render.ts
+`renderUnknown` draws it as a read-only `<p>` carrying its words (same
+`blockHtml`, same style composition), with the "from a newer version" label as
+an out-of-flow margin pseudo-element, so its box IS a paragraph's box and
+pagination cannot drift from print; print and the preview print a `<p>`
+(`tagOf`); the editor treats it as a non-text kind (moved or deleted whole, one
+undo step, never edited inside); plainText/wordCount/redline/canon/sync see its
+text like any block's. Guards: `scripts/test-type-forward.ts` §7,
+`scripts/test-type-unknown-blocks-browser.mjs`. A style record for an unknown
+kind keeps that kind too.
 
 **Already following the rule on open PRs:** #1195 (`running`), #1265
 (`watermark`), #1270 (`lineNumbers`), #1236 (`assignee`, thread/message keys).

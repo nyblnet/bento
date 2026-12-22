@@ -15,6 +15,7 @@
 
 import './props.ts';   // the properties panel — Text, Picture, Table, Caption
 import './image.ts';   // pictures — insert, embed, atomic pagination
+import './unknownblock.ts';  // a newer build's block kind: kept, shown read-only (render.ts renderUnknown)
 import './embed.ts';   // embedded Bento artifacts — a Dash chart, a Slides deck
 import './blockgrip.ts';  // the margin handle that reorders a block, and ⌥⇧↑/↓
 import './seltoolbar.ts';  // the formatting bar that appears over a selection

@@ -23,7 +23,7 @@
 // pagination is the same computation the editor already ran.
 
 import type { Block, TypeDoc } from './model.ts';
-import { safeFontFamily, readPage } from './model.ts';
+import { safeFontFamily, readPage, isKnownKind } from './model.ts';
 import { blockHtml, groupBlocks, TAG } from './render.ts';
 import type { Metrics } from './paginate.ts';
 import { captionIndex, docLang, fillXrefsHtml } from './xref.ts';
@@ -33,6 +33,9 @@ import { embedHtml } from './embed.ts';
 import { applyOptical, opticalOn } from './micro.ts';
 import { fieldContext, fillFieldsHtml, pagination } from './fields.ts';
 import { imageFraction } from './forward.ts';
+
+/** A kind this build does not know (model.ts isKnownKind) prints as a paragraph — its words, never its kind as a tag. */
+const tagOf = (b: Block): string => (isKnownKind(b.kind) ? TAG[b.kind] : 'p');
 
 export interface PrintOptions {
   /** running head text; omitted = the document title */
@@ -186,8 +189,8 @@ function bodyHtml(doc: TypeDoc, lang: string): string {
       // shows exactly what the screen does: a block's own align/sb/sa/lh/ind
       // beats its style, both beat the document's plain CSS defaults.
       const st = [docStyleCss(doc, b), blockStyle(b)].filter(Boolean).join(';');
-      out.push(`<${TAG[b.kind]} data-id="${esc(b.id)}"${st ? ` style="${esc(st)}"` : ''}>` +
-               `${blockHtml(b)}</${TAG[b.kind]}>`);
+      out.push(`<${tagOf(b)} data-id="${esc(b.id)}"${st ? ` style="${esc(st)}"` : ''}>` +
+               `${blockHtml(b)}</${tagOf(b)}>`);
     }
   }
   // The DOM pass (numberXrefs) and this string pass fill the SAME atoms from

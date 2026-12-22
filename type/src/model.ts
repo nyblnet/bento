@@ -114,6 +114,15 @@ export const IMAGE_EMBED_BUDGET = 4 * 1024 * 1024;
 export const SAFE_IMG = /^(data:image\/(png|jpe?g|gif|webp|avif|svg\+xml)[;,]|https?:\/\/|\.{0,2}\/)/i;
 
 /** The list kinds, which are the ones that carry `level` and group when rendered. */
+export { KNOWN_KINDS, isKnownKind } from './kinds.ts';
+import { isKnownKind } from './kinds.ts';
+
+/** A kind a later build may have written: short, plain, and not one of ours. */
+const FUTURE_KIND_RE = /^[a-z][a-z0-9_-]{0,31}$/i;
+/** …and never a name every plain object already answers to ('constructor',
+ *  'toString'), which would make a `table[kind]` lookup return a function. */
+const FUTURE_KIND = { test: (k: string): boolean => FUTURE_KIND_RE.test(k) && !(k in Object.prototype) };
+
 export const LIST_KINDS: ReadonlySet<BlockKind> = new Set<BlockKind>(['ul', 'ol']);
 export const isList = (k: BlockKind): boolean => LIST_KINDS.has(k);
 
@@ -663,8 +672,11 @@ export function parseDoc(raw: string): ParseResult {
   const body: Block[] = [];
   (json.body as unknown[]).forEach((b, i) => {
     if (!isObj(b)) { repaired.push(`dropped a block at ${i} that was not an object`); return; }
-    const kind: BlockKind = ['para', 'h1', 'h2', 'h3', 'quote', 'ul', 'ol', 'cell', 'image', 'caption', 'toc', 'math', 'embed'].includes(b.kind as string)
-      ? b.kind as BlockKind : 'para';
+    // A kind this build does not know is KEPT when it is a plausible kind name
+    // (a later build's 'callout' or 'h4'): see isKnownKind. Only a missing or
+    // malformed kind — not a string, or not a short identifier — is repaired.
+    const future = !isKnownKind(b.kind) && typeof b.kind === 'string' && FUTURE_KIND.test(b.kind);
+    const kind: BlockKind = isKnownKind(b.kind) ? b.kind : future ? b.kind as BlockKind : 'para';
     if (kind !== b.kind) repaired.push(`block ${i}: unknown kind ${JSON.stringify(b.kind)} read as a paragraph`);
     const text = typeof b.text === 'string' ? b.text : '';
     // ids must be unique: the redline aligns on them, so a duplicate makes one
@@ -720,7 +732,13 @@ export function parseDoc(raw: string): ParseResult {
     // when the id does not resolve, so an unknown id is never a rendering
     // failure — only a "this named style no longer exists" the panel can show.
     if (typeof b.styleId === 'string' && STYLE_ID.test(b.styleId)) out.styleId = b.styleId; else delete out.styleId;
-    delete out.level; delete out.cell; delete out.image; delete out.caption; delete out.refs; delete out.cites;
+    // A block of a kind this build does not know keeps its kind-specific
+    // fields VERBATIM — they mean something to the build that wrote them, and
+    // nothing here reads them (groupBlocks, the list and table code all ask
+    // the kind first). Only the offset atoms below are validated, because the
+    // read-only rendering of its words draws them.
+    if (!future) { delete out.level; delete out.cell; delete out.image; delete out.caption; }
+    delete out.refs; delete out.cites;
     delete out.fields;
     if (typeof b.role === 'string') out.role = b.role;
     // `level` is clamped and only kept on list kinds. A level on a paragraph
@@ -873,8 +891,9 @@ export function parseDoc(raw: string): ParseResult {
       if (usedIds.has(id)) id = `${id}~${key}`;
       if (!STYLE_ID.test(id)) continue;
       usedIds.add(id);
-      const kind: BlockKind = ['para', 'h1', 'h2', 'h3', 'quote', 'ul', 'ol', 'cell', 'image', 'caption', 'toc', 'math', 'embed']
-        .includes(raw.kind as string) ? raw.kind as BlockKind : 'para';
+      // a style for a later build's kind is kept with that kind (isKnownKind)
+      const kind: BlockKind = isKnownKind(raw.kind) ? raw.kind
+        : typeof raw.kind === 'string' && FUTURE_KIND.test(raw.kind) ? raw.kind as BlockKind : 'para';
       // a later build's style properties ride along; only the known ones are
       // validated, and only known ones reach the style sheet (docstyles.ts)
       const s: DocStyle = { id, name: typeof raw.name === 'string' && raw.name ? raw.name : id, kind };

@@ -46,7 +46,7 @@
 
 import { registerPreview, isBodySealed } from '../../kernel/src/save.ts';
 import type { Block, TypeDoc } from './model.ts';
-import { safeFontFamily, readPage } from './model.ts';
+import { safeFontFamily, readPage, isKnownKind } from './model.ts';
 import { registerReady } from './features.ts';
 import { groupBlocks, blockHtml, renderBody, TAG } from './render.ts';
 import { paginate } from './paginate.ts';
@@ -57,6 +57,9 @@ import { embedHtml } from './embed.ts';
 import { fieldContext, fillFieldsHtml, pagination } from './fields.ts';
 import { displayMathHtml } from './math.ts';
 import { imageFraction } from './forward.ts';
+
+/** A kind this build does not know (model.ts isKnownKind) prints as a paragraph — its words, never its kind as a tag. */
+const tagOf = (b: Block): string => (isKnownKind(b.kind) ? TAG[b.kind] : 'p');
 
 /** Above this the preview is trimmed, then dropped to a title card. A preview
  *  is a courtesy; it must never be why a file is large. */
@@ -167,7 +170,7 @@ function flowHtml(body: Block[], doc: TypeDoc): string {
     } else {
       const b = tok.block;
       const st = [docStyleCss(doc, b), blockStyle(b)].filter(Boolean).join(';');
-      out.push(`<${TAG[b.kind]}${st ? ` style="${esc(st)}"` : ''}>${blockHtml(b)}</${TAG[b.kind]}>`);
+      out.push(`<${tagOf(b)}${st ? ` style="${esc(st)}"` : ''}>${blockHtml(b)}</${tagOf(b)}>`);
     }
   }
   // Caption numbers and cross-references are filled from the FULL document's

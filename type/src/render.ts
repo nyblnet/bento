@@ -9,7 +9,8 @@
 // editor re-render a block at any moment without asking whether it is safe.
 
 import { toHtml, fromDom, escAttr, keepUnseenMarks, type Mark } from './inline.ts';
-import { isList, MAX_LIST_LEVEL, type Block, type TypeDoc } from './model.ts';
+import { isList, isKnownKind, MAX_LIST_LEVEL, type Block, type TypeDoc } from './model.ts';
+import { t } from './i18n.ts';
 import { captionPrefixHtml, isXrefAtom, refAtoms, readXrefs, numberXrefs } from './xref.ts';
 import { blockStyle } from './layout.ts';
 import { activeStyleId, ensureStyleSheet } from './docstyles.ts';
@@ -224,6 +225,7 @@ export function renderImage(b: Block): HTMLElement {
 let lastDoc: TypeDoc | undefined;
 
 export function renderBlock(b: Block, doc: TypeDoc | undefined = lastDoc): HTMLElement {
+  if (!isKnownKind(b.kind)) return renderUnknown(b, doc);
   if (b.kind === 'image') return renderImage(b);
   if (b.kind === 'embed') return renderEmbed(b);
   if (b.kind === 'math') {
@@ -257,6 +259,47 @@ export function renderBlock(b: Block, doc: TypeDoc | undefined = lastDoc): HTMLE
   // so it beats the stylesheet rule above for any property both set: a
   // block's own align/sb/sa/lh/ind wins over its named style, for free, by
   // CSS specificity — no coordination between the two mechanisms required.
+  const st = blockStyle(b);
+  if (st) el.setAttribute('style', st);
+  el.innerHTML = blockHtml(b);
+  return el;
+}
+
+/**
+ * A block of a kind a NEWER build wrote and this one does not know.
+ *
+ * Kept verbatim in the model (model.ts isKnownKind); drawn here as a
+ * READ-ONLY paragraph carrying its words, marks and anchors, so a reader still
+ * sees everything it says. Three properties, each load-bearing:
+ *
+ *   - It is a `<p>` with no extra boxes, and print/preview print the same
+ *     `<p>` — so its height on screen IS its height on paper, and pagination
+ *     (which measures its line boxes like any paragraph's) cannot drift from
+ *     print. The "from a newer version" label is a CSS pseudo-element in the
+ *     margin (data-label), which takes no space in the flow.
+ *   - `contenteditable=false`: the caret never lands inside, so nothing this
+ *     build would rewrite (a mark it cannot draw, a kind-specific field) is
+ *     ever read back from the DOM. The editor treats the kind as non-text, so
+ *     it is moved or deleted only WHOLE — one undo step, restoring it exactly.
+ *   - Its words go through the same `blockHtml` as every paragraph (escaped
+ *     by toHtml), so footnote markers inside it keep the document's numbering
+ *     identical to the build that wrote it.
+ */
+export function renderUnknown(b: Block, doc: TypeDoc | undefined = lastDoc): HTMLElement {
+  const el = document.createElement('p');
+  el.className = 't-unknown';
+  el.dataset.id = b.id;
+  el.dataset.kind = String(b.kind);
+  el.dataset.unknown = '1';
+  el.contentEditable = 'false';
+  const label = t('Content from a newer version of bento/type — open it in a newer version to edit');
+  el.dataset.label = t('Newer');
+  el.title = label;
+  el.setAttribute('aria-label', label);
+  // the same style composition as a paragraph's, so print (which applies
+  // docStyleCss + blockStyle to its <p>) lays it out identically
+  const sid = doc ? activeStyleId(doc, b) : undefined;
+  if (sid) el.dataset.styleId = sid;
   const st = blockStyle(b);
   if (st) el.setAttribute('style', st);
   el.innerHTML = blockHtml(b);

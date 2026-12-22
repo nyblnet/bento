@@ -5,6 +5,8 @@ import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
   "(set by a newer version)": "（新しいバージョンで設定）",
+  "Newer": "新しい版",
+  "Content from a newer version of bento/type — open it in a newer version to edit": "新しいバージョンの bento/type で作成された内容です — 編集するには新しいバージョンで開いてください",
   " (downloads a copy)": "（コピーをダウンロード）",
   "(empty paragraph)": "（空の段落）",
   "(no heading)": "（見出しなし）",
