@@ -18957,11 +18957,16 @@ Owner: bento/form. Unreleased. Stacked on the branching entry above.
   `copy`, `collects`, `sealed`, `collab`, `readonly`, `template`, `created`, `modified`, and the kernel's file
   tags `policy`, `revisions` and `trail` (the fields `sync/crdt.ts` never adopts from a peer) — `DRAFT_STRIPPED`.
   "Replace questions" puts in `mergeDraft(current, draft)`: the draft defines `title`, `description`, `pages`,
-  `quiz` (and `settings` when it brings some); every other top-level field stays the open file's, so a newer
+  `quiz` (and two settings, below); every other top-level field stays the open file's, so a newer
   build's fields survive (rule 5). It goes through `store.replaceDoc`, which keeps the live identity, key and
   responses in any case. No
   new format field: the format guide in the prompt is generated from model.ts's constants (`TYPE_NOTES` is a
   `Record<ItemType, …>`, so a new item type without a description does not compile).
+- **What the prompt tells.** `draftSource` is an ALLOWLIST: `DRAFT_CONTENT` and the settings in `DRAFT_SETTINGS`
+  (`confirm`, `progress`), the same ones a reply may set. A field added to the format later is not sent until it
+  is listed. The answer key IS sent, because a reply without it would drop it, so the dialog says so
+  (`carriesKey`). Settings merge key by key: a reply never removes or sets one of the owner's others.
+
 ## 2026-12-21 — bento/form: `settings.returnTo`, "Email my response" (owner: bento/form)
 
 - **Format, additive.** `settings.returnTo?: string`, an email address the owner chooses. It travels in every

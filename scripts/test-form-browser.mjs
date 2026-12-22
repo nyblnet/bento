@@ -1773,7 +1773,8 @@ try {
       d.title = 'Offsite'
       d.pages = [{ id: 'p1', items: [
         { id: 'pet', type: 'choice', label: 'Pet', options: [{ id: 'c', label: 'Cat' }, { id: 'd', label: 'Dog' }, { id: 'f', label: 'Fish' }] },
-        { id: 'likes', type: 'multi', label: 'Drinks', options: [{ id: 'x', label: 'Tea' }, { id: 'y', label: 'Coffee' }] },
+        // "Coffee, hot.": an option label that ends in a neutral, which a right-to-left page would move to its far side
+        { id: 'likes', type: 'multi', label: 'Drinks', options: [{ id: 'x', label: 'Tea' }, { id: 'y', label: 'Coffee, hot.' }] },
         { id: 'city', type: 'dropdown', label: 'City', options: [{ id: 'o', label: 'Oslo' }, { id: 'r', label: 'Rome' }] },
         { id: 'yn', type: 'yesno', label: 'Coming' },
         { id: 'nps', type: 'scale', label: 'Recommend', min: 0, max: 10 },
@@ -1970,6 +1971,17 @@ try {
     await tabIn('Responses').click()
     await tabIn('Summary').click()
     const rtlXs = await xsOf()
+    // a tick label is the author's words: under a right-to-left page it still
+    // reads in its own direction, the full stop after "hot", measured
+    // by where the browser draws its first and last character
+    const tickRtl = await res.evaluate(() => {
+      const tx = [...document.querySelectorAll('#fm-panel-results .fm-ch-tick')].find((e) => e.textContent.startsWith('Coffee'))
+      if (!tx || tx.getNumberOfChars() < 2) return { found: false }
+      const n = tx.getNumberOfChars()
+      return { found: true, text: tx.textContent, first: Math.round(tx.getStartPositionOfChar(0).x), last: Math.round(tx.getStartPositionOfChar(n - 1).x) }
+    })
+    ok(tickRtl.found && tickRtl.last > tickRtl.first,
+      `right to left, a chart's tick label keeps its own direction: "Coffee, hot." ends in its full stop, not starts with it (${JSON.stringify(tickRtl)})`)
     await res.evaluate(() => { document.documentElement.dir = 'ltr' })
     const rising = (a) => a.length > 1 && a.every((x, i) => i === 0 || x > a[i - 1])
     const falling = (a) => a.length > 1 && a.every((x, i) => i === 0 || x < a[i - 1])
@@ -2263,6 +2275,10 @@ try {
 
   // ---- 15. response validation rules and a closed form
   {
+    // Bounded, and a row when a control is missing: on a build without this
+    // feature the default 30 s wait would outlast the red-on-base run.
+    owner.setDefaultTimeout(5000)
+    try {
     const RULES = (settings) => ({
       format: 'bento/form', version: 1, docId: '00000000-0000-4000-8000-0000000c1053', title: 'Rules',
       collect: { pub: window.bento.doc.collect.pub, v: 1 },
@@ -2293,6 +2309,7 @@ try {
     contexts.push(phone)
     const rp = await phone.newPage()
     watch(rp, 'rules copy (phone)')
+    rp.setDefaultTimeout(5000)
     await rp.goto(pathToFileURL(rulesFile).href)
     await rp.waitForFunction(() => window.bento?.doc)
     const hints = await rp.evaluate(() => [...document.querySelectorAll('[data-fill] .fm-fill-help')].map((e) => e.textContent).join('|'))
@@ -2346,6 +2363,7 @@ try {
     writeFileSync(closedFile, await owner.evaluate(() => window.bento.serializeCopy()))
     const cp = await context.newPage()
     watch(cp, 'closed copy')
+    cp.setDefaultTimeout(5000)
     await cp.goto(pathToFileURL(closedFile).href)
     await cp.waitForFunction(() => window.bento?.doc)
     const shut = await cp.evaluate(() => ({
@@ -2484,6 +2502,10 @@ try {
     const oneOpen = await owner.evaluate(() => ({ card: !!document.querySelector('.fm-res-one .fm-res-q-h'), late: document.querySelectorAll('.fm-res-one .fm-res-late').length }))
     ok(oneOpen.card && oneOpen.late === 0, `closing in 2099: the Individual view shows the response and no mark (control) (${JSON.stringify(oneOpen)})`)
     await owner.locator('[data-tab="build"]').click()
+    } catch (e) {
+      ok(false, `validation: the rows stopped at a control that is not there (${String(e?.message ?? e).split('\n')[0]})`)
+    }
+    owner.setDefaultTimeout(30000)
   }
 
   // ---- 16. branching and endings: built by keyboard, answered along the path
@@ -2758,6 +2780,28 @@ try {
     watch(pr, 'present')
     pr.setDefaultTimeout(5000)
     try {
+    // The WINDOW's own state, from the browser: the page can say it is not
+    // fullscreen while its window still is (Chromium only; elsewhere the page's word).
+    const windowOf = async (page) => {
+      if (ENGINE !== 'chromium') return () => page.evaluate(() => document.fullscreenElement ? 'fullscreen' : 'normal')
+      const cdp = await page.context().newCDPSession(page)
+      const { windowId } = await cdp.send('Browser.getWindowForTarget')
+      return async () => (await cdp.send('Browser.getWindowBounds', { windowId })).bounds.windowState
+    }
+    const windowState = await windowOf(pr)
+    /** Esc, then wait (bounded) until the window has STAYED an ordinary one for
+     *  half a second: a single look can come before the browser has even begun
+     *  to go fullscreen, and a resize is refused while it is. */
+    const leave = async (page = pr, state = windowState) => {
+      await page.keyboard.press('Escape')
+      let now = ''
+      for (let i = 0, calm = 0; i < 60 && calm < 10; i++) {
+        now = await state()
+        calm = now === 'normal' ? calm + 1 : 0
+        await page.waitForTimeout(50)
+      }
+      return now
+    }
     await pr.goto(SHELL)
     await pr.waitForFunction(() => !!window.bento?.doc?.collect?.priv, null, { timeout: 5000 })
     const made = await pr.evaluate(() => {
@@ -2876,15 +2920,15 @@ try {
     const inside = []
     for (let i = 0; i < 6; i++) { await pr.keyboard.press('Tab'); inside.push(await pr.evaluate(() => !!document.activeElement?.closest('[data-present]'))) }
     ok(inside.every(Boolean), `Tab cycles inside the presentation (${inside})`)
-    await pr.keyboard.press('Escape')
+    const left = await leave()
     const out = await pr.evaluate(() => ({ gone: !document.querySelector('[data-present]'), focus: document.activeElement?.dataset.k, fs: !!document.fullscreenElement, cls: document.documentElement.classList.contains('fm-presenting') }))
-    ok(out.gone && out.focus === 'present' && !out.fs && !out.cls, `Esc leaves and focus is back on "Present results" (${JSON.stringify(out)})`)
+    ok(out.gone && out.focus === 'present' && !out.fs && !out.cls && left === 'normal', `Esc leaves and focus is back on "Present results" (${JSON.stringify(out)})`)
 
     // (f) the Results filter applies, and test responses stay out even when Results includes them
     const opened = async () => {
       await R.locator('[data-k="present"]').click()
       const n = await pr.evaluate(() => document.querySelector('[data-present] .fm-pr-big')?.dataset.n)
-      await pr.keyboard.press('Escape')
+      await leave()
       return n
     }
     await R.locator('.fm-res-check input').first().check()
@@ -2908,7 +2952,7 @@ try {
       const bar = o.querySelector('.fm-pr-bar').getBoundingClientRect()
       return { wide, small, bars, barIn: bar.bottom <= innerHeight + 0.5 }
     })
-    await pr.keyboard.press('Escape')
+    await leave()
     await pr.setViewportSize({ width: 1280, height: 900 })
     ok(phone.wide === 0 && phone.small === 0 && phone.bars === 3 && phone.barIn, `at 390 x 844 the slide and its controls fit, every button at least 44 px (${JSON.stringify(phone)})`)
 
@@ -2943,6 +2987,23 @@ try {
     const fresh = await pr.evaluate(() => [...document.querySelectorAll('[data-present] .fm-pr-card')].map((c) => c.textContent))
     ok(fresh[0] === 'Freshest reason' && fresh.length === 12, `the wall leads with the newest answer (${JSON.stringify(fresh.slice(0, 2))}, ${fresh.length} cards)`)
     await pr.keyboard.press('Escape')
+
+    // (i) in a window that has never presented: Esc at once, before the
+    // browser has finished going fullscreen, and the window still comes back
+    const saved = await pr.evaluate(() => window.bento.serialize())
+    const quickFile = join(tmp, 'present-quick.bento.html')
+    writeFileSync(quickFile, saved)
+    const qp = await (await newContext()).newPage()
+    watch(qp, 'present, left at once')
+    qp.setDefaultTimeout(5000)
+    await qp.goto(pathToFileURL(quickFile).href)
+    await qp.waitForFunction(() => window.bento?.doc)
+    await qp.locator('[data-tab="results"]').click()
+    const quickState = await windowOf(qp)
+    await qp.locator('#fm-panel-results [data-k="present"]').click()
+    const early = { state: await leave(qp, quickState), open: await qp.locator('[data-present]').count() }
+    ok(early.open === 0 && early.state === 'normal', `left before the browser finished going full screen, the window is not stranded there (${JSON.stringify(early)})`)
+    await qp.close()
     ok(outside().length === 0 && sockets.length === 0, 'presenting made no request')
     } catch (e) {
       ok(false, `present: the rows stopped at a control that is not there (${String(e?.message ?? e).split('\n')[0]})`)
@@ -2972,6 +3033,7 @@ try {
       ] }],
     })) === true, 'loadDoc takes a two-question quiz')
 
+    ok(await co.locator('.fm-calc-open').count() === 0, 'with no calculation there is nothing to warn about')
     // a variable, by keyboard
     ok(await co.locator('[data-k$=":add:"]').count() === 0 && await co.locator('.fm-calc-adds').count() === 0, 'no "adds" rows while the form has no calculation')
     // the form's settings are the Form tab: its row in the outline
@@ -2985,6 +3047,21 @@ try {
     ok(await co.evaluate(() => JSON.stringify(window.bento.doc.vars)) === JSON.stringify([{ id: vid, name: 'Cat points' }]), 'the name is typed in')
     ok(/No answer changes Cat points yet/.test(await lintText()), `a calculation nothing adds to is flagged (${JSON.stringify(await lintText())})`)
     ok(await co.locator('.fm-calc-token').first().textContent() === `{{var:${vid}}}`, 'its token is shown to copy into an ending')
+    // what the owner is told must be what the copy does: the weights are in it, a graded quiz's points are not
+    const told = await co.locator('.fm-calc-open').innerText()
+    const sent = await co.evaluate((id) => {
+      const d = structuredClone(window.bento.doc)
+      const was = structuredClone(d)
+      d.quiz = { on: true }
+      Object.assign(d.pages[0].items[0], { points: 777123, correct: ['c-nap'] })
+      d.pages[0].items[0].options[0].add = { [id]: 98765 }
+      window.bento.loadDoc(d)
+      const copy = JSON.stringify(window.bento.respondentCopy())
+      window.bento.loadDoc(was)
+      return { weight: copy.includes('98765'), points: copy.includes('777123'), key: copy.includes('"correct"') }
+    }, vid)
+    ok(/travels inside the form/.test(told) && /use points instead/.test(told) && sent.weight && !sent.points && !sent.key,
+      `the owner is told that what an answer adds can be read in the copy and a graded quiz's points cannot, and so it is (${JSON.stringify(sent)})`)
     // an option score, by keyboard, in the question's Question tab
     await outlineTo(co, 'c-day')
     await inspectorTab(co, 'question')
@@ -3318,6 +3395,10 @@ try {
 
   // ---- 22. answer recall, hidden fields and a prefilled link
   {
+    // Bounded, and a row when a control is missing: on a build without this
+    // feature the default 30 s wait would outlast the red-on-base run.
+    owner.setDefaultTimeout(5000)
+    try {
     const MARKUP = '<img src=x onerror="window.__pwned=1">Ada'
     const loaded = await owner.evaluate(() => window.bento.loadDoc({
       format: 'bento/form', version: 1, docId: '00000000-0000-4000-8000-0000000eca11', title: 'Recall',
@@ -3343,6 +3424,7 @@ try {
 
     const page = await context.newPage()
     watch(page, 'recall')
+    page.setDefaultTimeout(5000)
     await page.goto(`${recallUrl}#src=news%26letter&r-name=Grace&r-size=Large&nothing=1`)
     await page.waitForFunction(() => window.bento?.doc)
     const q = (id) => page.locator(`[data-item="${id}"]`)
@@ -3394,6 +3476,7 @@ try {
     // a draft the respondent typed wins over the link; a hidden field is the link's alone
     const again = await context.newPage()
     watch(again, 'recall draft')
+    again.setDefaultTimeout(5000)
     await again.goto(recallUrl)
     await again.waitForFunction(() => window.bento?.doc)
     await again.locator('[data-item="r-name"] input').fill('Typed By Hand')
@@ -3469,6 +3552,7 @@ try {
     writeFileSync(colFile, await owner.evaluate(() => window.bento.serializeCollector()))
     const col = await context.newPage()
     watch(col, 'recall collector')
+    col.setDefaultTimeout(5000)
     await col.goto(`${pathToFileURL(colFile).href}#r-name=Guest&src=kiosk`)
     await col.waitForFunction(() => window.bento?.mode === 'collector')
     await pastStart(col)
@@ -3492,6 +3576,10 @@ try {
     const colGot = await owner.evaluate((t) => window.bento.importResponses([t]), whole)
     const rs = await owner.evaluate(() => Object.values(window.bento.doc.responses).filter((r) => r.answers['r-src'] === 'kiosk').map((r) => r.answers['r-name']).sort())
     ok(colGot.added === 2 && JSON.stringify(rs) === '["Alice First","Guest"]', `both people's responses carry the hidden field from the link (${JSON.stringify(rs)})`)
+    } catch (e) {
+      ok(false, `recall: the rows stopped at a control that is not there (${String(e?.message ?? e).split('\n')[0]})`)
+    }
+    owner.setDefaultTimeout(30000)
   }
 
   // ---- 23. a form in several content languages
@@ -4596,6 +4684,37 @@ try {
     const still = await live()
     ok(/not a form this file can use: .*no pages/.test(err.p) && err.off && /No JSON object/.test(err2) && still.pages === before.pages && still.title === before.title,
       `a malformed reply shows the error, offers no button and changes nothing ("${err.p}" / "${err2}")`)
+
+    // the answer key: said before Copy prompt when the prompt will hold it, and only then
+    const keyed = async (withKey) => {
+      const was = await owner.evaluate((k) => {
+        const old = structuredClone(window.bento.doc)
+        const d = structuredClone(old)
+        d.quiz = { on: true }
+        if (k) d.pages[0].items.push({ id: 'zz-key', type: 'text', label: 'Capital of France?', points: 1, correct: ['Paris-the-key'] })
+        window.bento.loadDoc(d)
+        return old
+      }, withKey)
+      await openDraft()
+      const look = () => owner.evaluate(() => {
+        const n = document.querySelector('.fm-ai-key'), c = document.querySelector('.fm-ai-copy')
+        return { seen: !!n && n.getBoundingClientRect().height > 0 ? n.textContent : '', said: c.getAttribute('aria-describedby') === n?.id, above: !!n && n.getBoundingClientRect().bottom <= c.getBoundingClientRect().top + 1 }
+      })
+      const fresh = await look()
+      await owner.locator('.fm-ai input[value="improve"]').check()
+      const better = await look()
+      await owner.locator('.fm-ai-copy').click()
+      const prompt = await owner.locator('.fm-ai-prompt').evaluate((e) => e.value)
+      await owner.locator('.fm-ai input[value="new"]').check()
+      const again = await look()
+      await owner.keyboard.press('Escape')
+      await owner.evaluate((d) => window.bento.loadDoc(d), was)
+      return { fresh, better, again, holds: prompt.includes('Paris-the-key') }
+    }
+    const k1 = await keyed(true), k0 = await keyed(false)
+    ok(/includes the correct answers\. They go to whichever assistant/.test(k1.better.seen) && k1.better.said && k1.better.above && k1.holds && !k1.fresh.seen && !k1.again.seen && !k1.again.said,
+      `with an answer key, "Improve this form" says above Copy prompt, and to a screen reader, that the prompt includes it, as it does; "New form" does not (${JSON.stringify(k1)})`)
+    ok(!k0.better.seen && !k0.better.said && !k0.holds, `with no answer key there is no such sentence (${JSON.stringify(k0)})`)
 
     // right to left: the JSON boxes stay left to right, the draft's title follows its own script
     await owner.evaluate(() => { document.documentElement.dir = 'rtl' })

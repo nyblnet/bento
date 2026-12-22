@@ -81,7 +81,8 @@ bento/form has not been released yet.
   responses-per-day timeline leads the summary, labelled as the
   respondent's clock (by month past a year, by year past twenty). Light and
   dark each have their own colour steps; right to left, the charts read from
-  the right. A stranger's answer or clock can be any finite number, so a
+  the right, and a chart's labels, the author's words, keep their own
+  direction. A stranger's answer or clock can be any finite number, so a
   number answer of 1e20 or 1e308 still gives a few columns and a clock off
   by millennia is left out of the timeline, rather than hanging Results.
   A filter narrows Results by date range, by one answer ("Pet is Dog",
@@ -154,7 +155,8 @@ bento/form has not been released yet.
   column per calculation in the Responses table, the CSV and the bento/dash
   export, and a mean / median / lowest / highest block in Summary. The builder
   warns about a calculation nothing adds to and about a reference to one that
-  is gone. New optional fields `FormDoc.vars`, `Option.add`, `Item.addYes`,
+  is gone, and says that what each answer adds can be read in the form's file,
+  where a graded quiz's points cannot. New optional fields `FormDoc.vars`, `Option.add`, `Item.addYes`,
   `Item.addNo` and `Item.addAnswer`, and conditions whose `q` is
   `var:<id>`; plain numbers only, never an expression (DECISIONS.md
   2026-12-21).
@@ -280,8 +282,11 @@ bento/form has not been released yet.
   responses, and warns first, with the count, when answered questions would
   disappear; "Save as new form…" writes it as another owner file. A reply can
   never set the docId, key, responses, copy marks or the file's encoding
-  tags: they are dropped and named. Settings and fields the draft does not
-  define stay as the file has them.
+  tags: they are dropped and named. Of the settings it can change only the
+  confirmation message and the page counter; every other setting and field
+  stays as the file has it. The prompt holds only what a draft can change, and
+  when that includes a quiz's correct answers the dialog says so before you
+  copy it.
 - **Preview at phone, tablet or desktop size.** The owner's Preview tab gains
   a Desktop | Tablet | Mobile switch (a radio group: arrow keys move and
   select) and a Dark toggle. Mobile draws the form in a 390px screen and Tablet

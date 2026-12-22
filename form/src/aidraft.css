@@ -32,6 +32,9 @@
 .fm-ai-preview[hidden], .fm-ai-warn[hidden] { display: none; }
 .fm-ai .fm-ai-title { color: var(--ink); font-weight: 650; font-size: 14px; overflow-wrap: anywhere; }
 .fm-ai-notes { margin: 4px 0 0; padding-inline-start: 18px; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
+.fm-ai .fm-ai-key { margin: 0; font-weight: 600; }
+.fm-ai-key[hidden] { display: none; }
+.fm-ai .fm-ai-key::before { content: '⚠ '; }
 .fm-ai .fm-ai-warn { color: var(--bad); font-weight: 600; }
 .fm-ai .fm-ai-warn::before { content: '⚠ '; }
 @media (max-width: 520px) {

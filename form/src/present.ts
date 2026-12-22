@@ -424,10 +424,19 @@ export function openPresent(o: PresentOpts): () => void {
     resizeTimer = window.setTimeout(() => { if (!closed) paint() }, 120)
   }
 
+  // THE PAGE goes fullscreen, never the overlay: an element removed while the
+  // browser is still entering can leave the window fullscreen with nothing to
+  // exit (measured in Chromium's headless shell, Esc right after opening; not
+  // confirmed in a windowed browser).
+  const screen = document.documentElement
+  const leaveFullscreen = (): void => {
+    if (document.fullscreenElement === screen) document.exitFullscreen().catch(() => { /* already out */ })
+  }
+
   // leaving fullscreen by the browser's own way (its Esc, its UI) ends the
   // show, as in slides; it never drops into a half-state
   const onFs = (): void => {
-    if (document.fullscreenElement === overlay) wentFullscreen = true
+    if (document.fullscreenElement === screen) wentFullscreen = true
     else if (wentFullscreen && !closed) close()
   }
 
@@ -440,7 +449,7 @@ export function openPresent(o: PresentOpts): () => void {
     document.removeEventListener('paste', onPaste, true)
     document.removeEventListener('fullscreenchange', onFs)
     window.removeEventListener('resize', onResize)
-    if (document.fullscreenElement === overlay) document.exitFullscreen().catch(() => { /* already out */ })
+    if (wentFullscreen) leaveFullscreen()
     overlay.remove()
     document.documentElement.classList.remove('fm-presenting')
     if (o.opener.isConnected) o.opener.focus()
@@ -456,9 +465,13 @@ export function openPresent(o: PresentOpts): () => void {
   paint()
   stage.focus()
   // the Fullscreen API when the page may use it; else the overlay already
-  // fills the window
-  if (document.fullscreenEnabled && typeof overlay.requestFullscreen === 'function') {
-    overlay.requestFullscreen({ navigationUI: 'hide' }).catch(() => { /* a full-window overlay it stays */ })
+  // fills the window. The answer can come after the show was left: then the
+  // window is given back, unless another show has started since.
+  if (!document.fullscreenElement && document.fullscreenEnabled && typeof screen.requestFullscreen === 'function') {
+    screen.requestFullscreen({ navigationUI: 'hide' }).then(() => {
+      if (!closed) wentFullscreen = true
+      else if (!screen.classList.contains('fm-presenting')) leaveFullscreen()
+    }).catch(() => { /* a full-window overlay it stays */ })
   }
   return close
 }
