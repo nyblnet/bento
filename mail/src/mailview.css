@@ -264,6 +264,8 @@
 /* ── dialogs and menus ───────────────────────────────────────────────── */
 .mv-overlay {
   position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 16px;
+  /* the one cell is the screen, not the content: a long dialog scrolls inside */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   background: rgb(10 14 20 / .42);
 }
 .mv-dialog {

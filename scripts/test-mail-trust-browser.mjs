@@ -99,12 +99,20 @@ try {
     window.bento.loadDoc(JSON.stringify(d))
   }, { inbox, sent })
   await p.waitForSelector('.mv-row')
-  ok(await p.locator('.mv-row').count() === 6, 'the document loads with its six conversations')
+  // the inbox is split (screener.ts): list and automatic mail is under its own tab
+  const splits = ['people', 'news', 'receipts']
+  let shown = 0
+  for (const s of splits) { await p.click(`.mv-split[data-split="${s}"]`); shown += await p.locator('.mv-row').count() }
+  ok(shown === 6, `the document loads with its six conversations, across the splits (${shown})`)
   ok(await p.evaluate(() => document.visibilityState) === 'visible', 'the page is visible')
 
   // From the keyboard: Escape out of the reader, j until the row, Enter.
   const open = async (subject) => {
     await p.keyboard.press('Escape')
+    for (const s of splits) {
+      await p.click(`.mv-split[data-split="${s}"]`)
+      if (await p.locator('.mv-row', { hasText: subject }).count()) break
+    }
     await p.locator('body').evaluate((b) => { if (document.activeElement && document.activeElement !== b) document.activeElement.blur() })
     for (let i = 0; i < 12; i++) {
       const at = await p.evaluate((subj) => {

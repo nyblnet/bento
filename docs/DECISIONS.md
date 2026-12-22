@@ -19243,3 +19243,27 @@ Settled with Send later (`mail/src/sendlater.ts`, `scheduled.ts`, `sync.ts`,
 - **The brand list is data**, short on purpose (`BRANDS` in trust.ts): ten of the most impersonated senders
   with every domain they send from. Extending it is a data change; anything wider needs a source other than a
   hand list.
+
+## 2026-12-21 — bento/mail: what an attachment preview may show (provisional; unreleased)
+
+- **The bytes decide, never the label.** `mail/src/attsniff.ts` classifies an attachment from its magic bytes.
+  An image is previewed only when its bytes are PNG, JPEG, GIF, WebP, AVIF or BMP, and its blob is made with the
+  SNIFFED type. Bytes that claim to be an image or a PDF (by Content-Type or name) but are not are refused.
+- **HTML is never rendered**, not even in the sealed message frame: it can only be saved. **SVG is never drawn**,
+  not even as `<img src=blob:>`: it is shown as source text. Text, CSV, JSON and code are `textContent` (CSV as a
+  table of text nodes), capped.
+- **PDF is not drawn inside the app.** Measured on Chrome for Testing 158: a blob: PDF in a sandboxed iframe
+  (`sandbox=""` or `allow-same-origin`) gets no viewer at all; only an unsandboxed frame shows it, and that frame
+  is the app's own origin. So a PDF is offered in the browser's viewer in a new tab, after a confirm, with
+  `noopener` (verified: `window.opener` is null there). Its blob URL is revoked after 60 s.
+- **Every blob: URL a preview makes is revoked** when it moves on or closes; thumbnails are canvases drawn from
+  `createImageBitmap` and hold no URL. Over 15 MB, or a header claiming over 50 megapixels, waits for "Show it".
+- **A header size is only believed when a decoder would agree.** Where a file can state two sizes (a GIF's screen
+  and first frame, several AVIF `ispe` boxes) the larger counts, and an unreadable size counts as large. Thumbnails
+  are decoded without being asked for, so they run one at a time and never over 25 megapixels.
+- **A format that is not shown is not a lie.** HEIC, TIFF and the like have no preview but no warning; "not the kind
+  of file it claims to be" is said only when the claim is a format the sniffer knows, or the bytes are markup.
+- **Keys:** Space previews the focused attachment chip, ← → move inside the open preview (commands
+  `mail.att-preview`, `mail.att-next`, `mail.att-prev`). A chip with no preview still saves on click, as before.
+- **File names** are shown with direction overrides, isolates and control characters removed, and cut in the
+  middle; the end sits in its own box that never clips, so padding cannot hide the extension on a phone; the saved name has the overrides removed too.

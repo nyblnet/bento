@@ -13,8 +13,9 @@
 //     sender: From is not authenticated, so anyone could use that choice.
 //   - a link never opens by itself: the destination is shown first, with every
 //     reason to hesitate, and the reader chooses.
-//   - an attachment is offered as a file to save. It is not opened, previewed
-//     or rendered, apart from small images the HTML itself refers to by cid.
+//   - an attachment is offered as a file to save. It is never opened by
+//     itself: attpreview.ts previews it only when asked, and only what its
+//     bytes prove it to be (raster images, text, tables; never HTML or SVG).
 //   - the sender's ADDRESS is always on screen. A display name is whatever the
 //     sender typed.
 //   - tracking images are never loaded, even with images allowed, and the
@@ -29,10 +30,11 @@ import { bytesToBinary, binaryToBytes, type Address, type ParsedMessage, type Pa
 import { sanitizeHtml, inspectLink, type SafeHtml } from './sanitize.ts';
 import { messageFrame } from './frame.ts';
 import type { ThreadMessage } from './thread.ts';
+import { attachmentStrip } from './attpreview.ts';
 import { when } from './thread.ts';
+import { icon, iconButton, textButton, openDialog, openMenu, fullDate, listDate, count } from './mail-ui.ts';
 import { trustFor, trustBanner, showTrust, flagLink } from './trust-ui.ts';
 import type { TrustReport } from './trust.ts';
-import { icon, iconButton, textButton, openDialog, openMenu, fullDate, listDate, byteSize, count, download, safeName, exportOut } from './mail-ui.ts';
 import { listUnsubscribe } from './unsubscribe.ts';
 import { trackerLine, showTrackers, unsubscribe, unsubscribeTip } from './mail-privacy.ts';
 
@@ -78,15 +80,6 @@ export interface Reader {
 const CID_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const CID_MAX = 2_000_000;
 const TEXT_CAP = 300_000;
-
-/** Save one attachment: checked on the way out (outgoing.ts), and handed over
- *  as opaque bytes whatever the message calls them, so the browser is never
- *  asked to display it. The reader's chips and the Files view both save
- *  through here. */
-export function saveAttachment(ctx: AppContext, name: string, bytes: Uint8Array): void {
-  const out = exportOut(ctx, { name, content: bytesToBinary(bytes) }, 'attachment');
-  if (out) download(binaryToBytes(out.content), out.name, 'application/octet-stream');
-}
 
 const who = (a: Address): string => (a.name ? `${a.name} <${a.addr}>` : a.addr);
 
@@ -236,19 +229,8 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
     const hiddenInline = p.inline.filter((x) => !shownInline || !CID_TYPES.has(x.type) || x.bytes.length > CID_MAX);
     const list = [...p.attachments, ...hiddenInline];
     if (!list.length) return null;
-    const row = el('div', 'mv-atts');
-    list.forEach((part, i) => {
-      const name = safeName(part.filename, t('attachment {n}', { n: i + 1 }));
-      const chip = el('button', 'mv-att');
-      chip.type = 'button';
-      chip.title = t('Save {name}', { name });
-      chip.append(icon('clip', 14), el('span', 'mv-att-name', name), el('span', 'mv-att-size', byteSize(part.bytes.length)), icon('download', 14));
-      // Saved as opaque bytes whatever the message calls them: the browser is
-      // never asked to display an attachment.
-      chip.addEventListener('click', () => saveAttachment(env.ctx, name, part.bytes));
-      row.append(chip);
-    });
-    return row;
+    // a chip each; images, text and tables can be previewed (attpreview.ts)
+    return attachmentStrip(env.ctx, list);
   }
 
   /** The frame cannot report a click, so its numbered links are opened here. */

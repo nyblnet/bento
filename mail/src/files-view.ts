@@ -22,7 +22,7 @@ import { t } from './i18n.ts';
 import type { AppContext } from './ctx.ts';
 import { FileIndex, filterFiles, attachmentBytes, type FileEntry, type FileKind } from './files.ts';
 import { iconButton, icon, listDate, fullDate, byteSize, count } from './mail-ui.ts';
-import { saveAttachment } from './mail-reader.ts';
+import { saveAttachment } from './attpreview.ts';
 
 const WINDOW = 200;
 const SLICE_MS = 12;
