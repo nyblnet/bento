@@ -605,6 +605,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-promote.ts
 
+    - name: dash current-region equivalence rig
+      # The block a single click stands in ("Make A1:C40 a dataset") must
+      # answer exactly as the old full rescan did, on seeded random sheets
+      # and at the edge of the address space, while reading each cell about
+      # once: the old scan read 20k rows beside a blank-looking column 20k
+      # times over (about 30 s to open the sheet).
+      shell: bento-step {0}
+      run: node scripts/test-dash-region-equiv.ts
+
     - name: dash fill rig
       # ⌘D and the fill handle. This guards a DATA LOSS bug that shipped:
       # seeding from the computed value wrote error OBJECTS into stored

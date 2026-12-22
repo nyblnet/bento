@@ -590,6 +590,8 @@ export class Grid {
   private cvEditing: { row: number; col: number } | null = null
   /** The canvas sheet's used range, recomputed on `doc` and not on every scroll. */
   private cvUsed = { rows: 0, cols: 0 }
+  /** Does the spreadsheet hold any cell at all? Cached with `cvUsed`. */
+  private cvAny = false
   private cvDirty = true
   /** Tables placed on the grid on screen (placedgrid.ts), and what their cells
    *  show — recomputed with the used range, never per scroll. */
@@ -1869,9 +1871,13 @@ export class Grid {
     const ro = this.store.readOnly
     const cv = this.canvas
     if (cv) {
-      // O(1): the question is "is there ANY cell", never "how many". A
-      // spreadsheet is sparse and may be one entry or a hundred thousand.
-      for (const _k in cv.cells) return null
+      // The question is "is there ANY cell", never "how many" — and a `for…in`
+      // that returns at its first key is NOT O(1): V8 lists every key of a
+      // large map before yielding one. Measured 0.3 to 0.7 s at 500k cells, on
+      // every paint, and paint runs on every scroll event. So it is answered
+      // once per document change, with the used range (`cvRefresh`).
+      this.cvRefresh(cv)
+      if (this.cvAny) return null
       return {
         head: t('This sheet is empty'),
         body: ro
@@ -3148,6 +3154,9 @@ export class Grid {
     this.cvUsed = {
       rows: Math.max(used.rows, sp.rows, mr, pt.rows), cols: Math.max(used.cols, sp.cols, mc, pt.cols),
     }
+    // a used range means a key; only a sheet with none asks the map itself
+    this.cvAny = used.rows > 0 || this.placed.length > 0
+    if (!this.cvAny) for (const _k in s.cells) { this.cvAny = true; break }
   }
 
   /**

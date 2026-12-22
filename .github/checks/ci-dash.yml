@@ -386,3 +386,30 @@ jobs:
         # spreadsheet, Escape returns focus to the grid's cursor cell, and in
         # Japanese both 固定 and "freeze" find Freeze.
         run: node scripts/test-dash-palette-browser.mjs
+
+  dash-perf-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix dash
+          npm run build:single --prefix dash
+      - name: Large sheets stay usable in the built shell
+        # Timed in headless Chromium against generous budgets (ten or more
+        # times this machine's numbers): a 200k-row dataset boots, sorts,
+        # filters and scrolls; a 50k x 10 spreadsheet with 10k formulas boots,
+        # scrolls and recalculates after an edit to the cell they all read;
+        # 20k rows beside a formatted blank column open (about 30 s before
+        # currentRegion stopped rescanning; a 50k x 10 grid did not open).
+        run: node scripts/test-dash-perf-browser.mjs
