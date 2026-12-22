@@ -23,6 +23,11 @@ The version that came out of watching somebody use 0.2.0.
 - **"Save as new workbook…" leaves the live session.** The window stayed in the
   old workbook's session and sent it the new one's edits. The same goes for
   another file dropped onto a live window.
+- **Going live in one window takes the workbook's other windows live too.** They
+  are the same workbook, but the second one's edits were not passed on, and
+  saving it wrote the file as not shared. Stop sharing is still for one window.
+- **The automatic save writes a change of sharing or keys** when nothing else
+  was edited.
 - **Every workbook opens.** One whose first tab was a pivot did not open at
   all, nor one with no sheets or with a kind of sheet this build does not know
   in front. A workbook with nothing dash can draw gets a blank sheet and says

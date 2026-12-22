@@ -62,6 +62,7 @@ import { duplicateWorkbook, openVersionHistory, openReplaceJson, copyDocJson, ty
 import { ICONS, menuLabel } from './icons.ts'
 import { docBytes, docBudget, type DashDoc } from './model.ts'
 import type { Store } from './store.ts'
+import { mintCollab } from './sync/online.ts'
 import { t } from './i18n.ts'
 
 export interface SaveMenuHost {
@@ -281,9 +282,12 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
         // The `null` cast is the same KERNEL GAP dropopen.ts names: nothing
         // needed to RELEASE a handle until a document could stop belonging to
         // its file, and `adoptFileHandle` types its argument non-null.
+        // Its keys come WITH it: minted afterwards they missed the file being
+        // written, and left it marked unsaved the moment it was saved.
+        const collab = await mintCollab()
         await afterPendingWrites(store, () => {
           adoptFileHandle(null as never)
-          store.replaceDoc(duplicateWorkbook(store.doc, newDocId()))
+          store.replaceDoc({ ...duplicateWorkbook(store.doc, newDocId()), collab } as unknown as DashDoc)
         })
         const out = await saveRevision(store, (snap) => saveFile(snap, true),
           (r) => r === 'saved' || r === 'saved-as' ? 'open-file' : r === 'downloaded' ? 'download' : 'nowhere',

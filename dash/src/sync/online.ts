@@ -616,6 +616,8 @@ export class OnlineTransport implements Transport {
     } catch {
       return // wrong key / corrupted — ignore
     }
+    // hung up while it was being decrypted: another workbook may be open now
+    if (this.closed) return
     if (typeof env.q === 'number' && env.q > this.seq) this.seq = env.q
     if (env.snap === 1) {
       if (!this.vouched(env)) return
@@ -793,15 +795,18 @@ export function joinFromDoc(session: SyncSession, store: Store): OnlineTransport
  *  every share route comes through here BEFORE it writes a copy. */
 export async function startSharing(session: SyncSession, store: Store): Promise<OnlineTransport | null> {
   if (offlineEnabled()) return null
-  if (active) return active
-  const doc = store.doc as DashDoc & { collab?: CollabBlock }
-  if (!doc.collab) doc.collab = await mintCollab()
-  const was = doc.collab.on
-  doc.collab.on = true
+  if (!store.doc.collab) {
+    const creds = await mintCollab()
+    store.doc.collab ??= creds // the session may have minted while we did
+  }
+  const collab = store.doc.collab as CollabBlock
+  const was = collab.on
+  collab.on = true
   // the file has to learn it is shared, or a copy saved from it never joins
   if (was !== true) store.markUnsaved()
   session.enableSharing()
-  return joinFromDoc(session, store)
+  if (was !== true) session.announceSharing(collab.room)
+  return active ?? joinFromDoc(session, store)
 }
 
 /**
@@ -822,6 +827,7 @@ export function stopSharing(session: SyncSession, store: Store) {
     session.removeTransport(active)
     active = null
   }
+  session.declineSharing()
   const c = collabOf(store.doc)
   if (c && c.on !== false) { c.on = false; store.markUnsaved() }
 }

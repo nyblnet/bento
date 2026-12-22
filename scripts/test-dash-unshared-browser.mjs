@@ -45,7 +45,10 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH 
 const errors = []
 /** Each file is opened by somebody else: a new context, nothing remembered. */
 async function open(url) {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true })
+  return openIn(await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true }), url)
+}
+/** …unless it is a second window of the same person's: pass the first one's context. */
+async function openIn(ctx, url) {
   await ctx.route(/^https?:/, (r) => r.abort())
   await ctx.routeWebSocket(/.*/, (ws) => ws.close())
   await ctx.addInitScript(() => {
@@ -287,6 +290,120 @@ try {
       const t = await after(p), c = await collab(p)
       ok(c.room === before.room && c.on === true && t.open === 1 && t.word === 'Live' && t.sent > 0, `the same workbook handed back by a script keeps its room and its session (${JSON.stringify(t)})`)
       await p.context().close()
+    }
+  })
+
+  await section('\none workbook, and copies or windows of it that disagree', async () => {
+    const persisted = (p) => p.evaluate(() => window.__sent.filter((m) => /"p":1/.test(m)).length)
+    const toast = (p) => p.evaluate(() => document.body.innerText)
+    const drop = (p, html) => p.evaluate((h) => {
+      const dt = new DataTransfer()
+      dt.items.add(new File([h], 'Dropped.bento.html', { type: 'text/html' }))
+      for (const type of ['dragenter', 'dragover', 'drop']) document.body.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }))
+    }, html).then(() => p.waitForTimeout(400))
+    const agrees = async (p, name) => {
+      const n = await persisted(p)
+      await edit(p, `sent ${n}`)
+      await p.waitForTimeout(300)
+      const s = { open: await p.evaluate(() => window.__open.length), on: (await collab(p)).on, word: await word(p), sent: (await persisted(p)) - n }
+      ok(s.open === 1 && s.on === true && s.word === 'Live' && s.sent > 0, `${name}: still live, and says so (${JSON.stringify(s)})`)
+      ok(docIn(await save(p)).collab.on === true, '  and the file it saves is shared')
+    }
+    {
+      const p = await open(SHELL)
+      await edit(p, 'v1')
+      const earlier = await save(p)
+      await share(p, 'golive')
+      await p.waitForTimeout(300)
+      await drop(p, earlier)
+      await agrees(p, 'its own file from before it was shared, dropped onto a live window')
+      await p.context().close()
+    }
+    {
+      const p = await open(SHELL)
+      const json = await p.evaluate(() => JSON.stringify(window.bento.doc))
+      await share(p, 'golive')
+      await p.waitForTimeout(300)
+      await p.evaluate((j) => window.bento.loadDoc(j), json)
+      await agrees(p, 'JSON taken before it was shared, loaded by a script')
+      await share(p, 'stop')
+      await p.evaluate((j) => { const d = JSON.parse(j); d.collab.on = true; window.bento.loadDoc(JSON.stringify(d)) }, json)
+      await p.waitForTimeout(300)
+      ok(await p.evaluate(() => window.__open.length) === 0 && (await collab(p)).on === false && (await word(p)) === 'Share', '“Stop sharing” outlasts a copy that says it is shared')
+      await share(p, 'golive')
+      await p.waitForTimeout(300)
+      await agrees(p, 'going live again after that')
+      await p.context().close()
+    }
+    {
+      // not from `replaceWorkbook`'s two steps: the same sheet ids, so ONE replace
+      const p = await open(SHELL)
+      const d = await p.evaluate(() => { const x = JSON.parse(JSON.stringify(window.bento.doc)); x.collab.on = true; x.title = 'Shared since'; return x })
+      await drop(p, withDoc(d))
+      const ws = await sockets(p)
+      ok(ws.length === 1 && ws[0].startsWith(d.collab.room) && (await word(p)) === 'Live', `its own file, shared since, dropped onto a window that was not: joins (${ws.length}, ${await word(p)})`)
+      await p.context().close()
+    }
+    {
+      const s = await open(SHELL)
+      await edit(s, 'base')
+      const f = file(await save(s))
+      await s.context().close()
+      const A = await open(f), B = await openIn(A.context(), f), C = await openIn(A.context(), f)
+      await share(C, 'golive'); await C.waitForTimeout(300)
+      ok((await sockets(A)).length === 1 && (await sockets(B)).length === 1, 'going live in one window takes the workbook’s other windows live')
+      await agrees(B, 'the second window')
+      await share(B, 'stop'); await B.waitForTimeout(200)
+      ok((await word(A)) === 'Live' && (await word(B)) === 'Share', 'stopping is one window’s own')
+      await share(A, 'stop'); await share(A, 'golive'); await A.waitForTimeout(400)
+      ok((await word(A)) === 'Live' && (await word(B)) === 'Share', '  and another going live does not undo it')
+      const other = await openIn(A.context(), SHELL)
+      ok((await sockets(other)).length === 0 && (await word(other)) === 'Share', 'control: a different workbook in the next window is left alone')
+      await A.context().close()
+    }
+    {
+      const p = await open(SHELL)
+      await share(p, 'reset')
+      await p.waitForTimeout(300)
+      ok(/It is not shared/.test(await toast(p)), '“Reset access…” on an unshared workbook says it is not shared')
+      await p.context().close()
+      const q = await open(SHELL)
+      await share(q, 'golive'); await q.waitForTimeout(200)
+      await save(q)
+      await share(q, 'stop'); await share(q, 'golive'); await q.waitForTimeout(200)
+      const said = async (x) => /save this workbook, then send/.test(await toast(x))
+      ok(await said(q), 'going live with the file behind says to save first')
+      await q.context().close()
+    }
+    {
+      const p = await open(SHELL)
+      const f = await saveMenu(p, 'Save as new workbook…')
+      await p.waitForTimeout(400)
+      ok(docIn(f).collab?.room === (await collab(p)).room && docIn(f).collab.on === false, 'a fork’s file has the room its window has')
+      ok(await p.evaluate(() => document.querySelector('.dx-dirty').hidden), '  and is not marked unsaved the moment it is saved')
+      await p.context().close()
+    }
+    {
+      // a real file handle, so the automatic save runs
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+      await ctx.addInitScript(() => { window.__disk = [] })
+      const p = await openIn(ctx, SHELL)
+      await p.evaluate(() => {
+        window.showSaveFilePicker = async () => ({
+          name: 'Book.bento.html', kind: 'file', queryPermission: async () => 'granted', requestPermission: async () => 'granted',
+          createWritable: async () => { let t = ''; return { write: async (x) => { t += typeof x === 'string' ? x : await new Blob([x]).text() }, close: async () => { window.__disk.push(t) } } },
+          getFile: async () => new File([window.__disk.at(-1) ?? ''], 'Book.bento.html', { lastModified: 1000 + window.__disk.length }), // a moving date reads as somebody else's write
+        })
+      })
+      await edit(p, 'v1')
+      await p.keyboard.press('ControlOrMeta+s')
+      await p.waitForFunction(() => window.__disk.length > 0)
+      const last = async () => docIn(await p.evaluate(() => window.__disk.at(-1))).collab.on
+      const was = await last()
+      await share(p, 'golive')
+      await p.waitForTimeout(4000)
+      ok(was === false && (await last()) === true, `the automatic save writes that it is shared, with nothing else edited (${was} → ${await last()})`)
+      await ctx.close()
     }
   })
 

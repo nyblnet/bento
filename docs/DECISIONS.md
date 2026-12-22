@@ -19149,7 +19149,16 @@ what is shown.
 - **A session belongs to one workbook** (`SyncSession.followReplacement`). After "Save as new workbook…" in a
   live window, or another file dropped onto one, the window stayed in the old room and sent it the new
   workbook's edits, under a button that said Share. A different ROOM now ends the session, and the new
-  workbook joins its own room only if it arrived shared. Content replaced under the same room stays in it.
+  workbook joins its own room only if it arrived shared. Content replaced under the same room stays in it,
+  and the window's switch wins over the copy's, in both directions: an earlier unshared copy does not unshare
+  a live window, and a shared one does not undo "Stop sharing". A window whose sharing was never touched takes
+  the copy's, as opening it would.
+- **Going live is announced to the same workbook's other windows on this computer**, over BroadcastChannel
+  only; the same frame off the relay is ignored. A window where sharing was stopped does not follow. Stopping
+  is not announced. A window opened LATER from a file not saved since still says it is not shared.
+- **Write-back compares `fileKey`: the content, plus room, key and switch.** `contentKey` still decides
+  whether a recovery copy differs. Recovery never takes the switch from its snapshot (the snapshot is not
+  evidence: recovery.ts `FROM_LIVE`), so after a crash before a save, sharing is off again and says so.
 - **dash's own `mintCollab`** (`dash/src/sync/online.ts`) decides this, whatever the kernel's default is.
 - **Known, not changed:** dash never writes its sync state into the file (`stampInto` has no caller). Two
   people who edit saved copies apart, close them, and then go live each keep their own version of those

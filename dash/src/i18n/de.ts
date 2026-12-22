@@ -14,6 +14,7 @@ export const de: Catalog = {
   "“{sheet}” is protected in this workbook. The exported copy is not.": "„{sheet}“ ist in dieser Arbeitsmappe geschützt. Die exportierte Kopie ist es nicht.",
   "Connect to the live session without saving a new copy. Copies shared from this menu meet you there.": "Mit der Live-Sitzung verbinden, ohne eine neue Kopie zu speichern. Über dieses Menü geteilte Kopien treffen dich dort.",
   "Live — save this workbook, then send someone the file to bring them in": "Live — speichere diese Arbeitsmappe und schick dann jemandem die Datei, dann ist er dabei",
+  "Access reset — this workbook has new keys. It is not shared.": "Zugriff zurückgesetzt — diese Arbeitsmappe hat neue Schlüssel. Sie ist nicht geteilt.",
   "Cells in a table can’t be merged.": "Zellen in einer Tabelle können nicht verbunden werden.",
   "a spreadsheet here has no conditional formats yet": "ein Tabellenblatt hat hier noch keine bedingten Formate",
   "Open link (or Ctrl+click the cell)": "Link öffnen (oder Strg+Klick auf die Zelle)",

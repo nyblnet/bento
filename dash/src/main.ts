@@ -1844,6 +1844,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   sendSel()
   const share = new ShareUi({
     store,
+    unsaved: () => dirty,
     session: sync,
     toast,
     goToSheet: (id: string) => grid.setSheet(id),

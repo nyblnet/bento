@@ -39,6 +39,8 @@ import { PresenceToasts } from './sync/presence.ts'
 export interface ShareUiHost {
   store: Store
   session: SyncSession
+  /** is the file on disk behind the screen? */
+  unsaved?(): boolean
   /** a transient message the reader must not miss */
   toast(msg: string): void
   /** write a copy for someone else (share.ts builds it) */
@@ -98,6 +100,7 @@ export class ShareUi {
     host.session.onPeers(() => this.onPeersChanged())
     // another workbook on screen: join ITS room if it arrived shared, as on opening
     host.session.onAttach = () => this.tryJoin()
+    host.session.onShared = () => void this.goLive()
     this.sync()
   }
 
@@ -329,7 +332,9 @@ export class ShareUi {
           this.close()
           void rotateKeys(this.host.session, store).then(() => {
             this.sync()
-            this.host.toast(t('Access reset — only copies saved from now on can join'))
+            this.host.toast(sharingOn(store)
+              ? t('Access reset — only copies saved from now on can join')
+              : t('Access reset — this workbook has new keys. It is not shared.'))
           })
         }, 'reset')
       reset.classList.add('dx-paction-danger')
@@ -367,9 +372,9 @@ export class ShareUi {
   /** The menu's "Go live" row: on, then say so. The palette calls this too. */
   goLiveNow(): void {
     if (this.goLiveRefusal()) return
-    // The file on disk still says it is not shared, and a copy of THAT joins
-    // nothing: say to save first, and only then to send it.
-    const behind = collabOf(this.host.store.doc)?.on !== true
+    // The file on disk may still say it is not shared, or hold keys that were
+    // reset since, and a copy of THAT joins nothing: say to save first.
+    const behind = collabOf(this.host.store.doc)?.on !== true || !!this.host.unsaved?.()
     void this.goLive().then(() => this.host.toast(behind
       ? t('Live — save this workbook, then send someone the file to bring them in')
       : t('Live — send someone the file to bring them in')))

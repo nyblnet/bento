@@ -42,6 +42,7 @@ const { parseDoc } = await import('../dash/src/model.ts')
 const { Store } = await import('../dash/src/store.ts')
 const online = await import('../dash/src/sync/online.ts')
 const { SyncSession } = await import('../dash/src/sync/session.ts')
+const { SYNC_V } = await import('../dash/src/sync/crdt.ts')
 const { startSharing, stopSharing, rotateKeys, copyCanWrite, joinFromDoc, collabOf, mintCollab, disconnectOnline, readerCopy, inviteCopy } = online
 type DashDoc = import('../dash/src/model.ts').DashDoc
 
@@ -67,7 +68,7 @@ function fakeSession() {
   const made: unknown[] = []
   return {
     made,
-    enableSharing() {},
+    enableSharing() {}, announceSharing() {}, declineSharing() {},
     addTransport(factory: (docId: string, onFrame: () => void) => unknown) { made.push(factory('d', () => {})) },
     removeTransport() {},
     applySnapshot() {}, snapshot() { return null }, hello() {}, onRelayReady() {}, refused() {},
@@ -122,6 +123,50 @@ console.log('\nrotation keeps the CRDT stamp and published links (shared kernel 
     ok(collabOf(x.doc)?.on === want, `${what} is ${want ? 'still shared' : 'still off'} after a reset`)
   }
   disconnectOnline(sess as never)
+}
+
+console.log('\nonly a window on this computer can turn sharing on here, and only if it was not stopped here')
+{
+  const at = async () => {
+    const s = new Store(fresh({ ...(await mintCollab()) }))
+    const sess = new SyncSession(s); let asked = 0
+    sess.onShared = () => { asked++ }
+    const room = collabOf(s.doc)!.room
+    const frame = (x = {}) => ({ t: 'share', a: 'aaaaaaaa', room, pv: SYNC_V, ...x })
+    const p = sess as unknown as { onFrame(f: unknown): void; onLocalFrame(f: unknown): void }
+    return { sess, p, frame, asked: () => asked }
+  }
+  const w = await at()
+  w.p.onFrame(w.frame())
+  ok(w.asked() === 0, 'the same frame off the relay is ignored')
+  w.p.onLocalFrame(w.frame({ room: 'another-room' }))
+  ok(w.asked() === 0, 'one about another room is ignored')
+  w.p.onLocalFrame(w.frame())
+  ok(w.asked() === 1, 'control: from another window, about this room, it asks to go live')
+  w.sess.declineSharing()
+  w.p.onLocalFrame(w.frame())
+  ok(w.asked() === 1, 'and not once sharing was stopped in this window')
+}
+
+console.log('\na frame still being decrypted when the room is left never lands')
+{
+  const c = await mintCollab()
+  const got: unknown[] = []
+  const bytes = Uint8Array.from(atob(c.key.replace(/-/g, '+').replace(/_/g, '/')), (x) => x.charCodeAt(0))
+  const key = await crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['encrypt', 'decrypt'])
+  const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode('{"t":"bye","a":"aaaaaaaa","pv":3}')))
+  const text = JSON.stringify({ q: 1, i: b64(iv), d: b64(ct) })
+  const make = () => {
+    const tr = new online.OnlineTransport(c.room, c.key, 'd', (f) => { got.push(f) }, {} as never) as unknown as { key: unknown; onEnvelope(t: string): Promise<void>; close(): void }
+    tr.key = key
+    return tr
+  }
+  const a = make(); await a.onEnvelope(text); a.close()
+  ok(got.length === 1, `control: on an open connection it lands (${got.length})`)
+  const b = make(), landing = b.onEnvelope(text); b.close(); await landing
+  ok(got.length === 1, `hung up while it was being decrypted: dropped (${got.length})`)
 }
 
 console.log('\nminting credentials for a NEW workbook stays silent')

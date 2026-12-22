@@ -54,9 +54,13 @@ interface PresFrame { t: 'p'; a: string; p: PresenceInfo }
 interface ByeFrame { t: 'bye'; a: string }
 interface SnapFrame { t: 'snap'; a: string; doc: DashDoc; state: SyncStateJSON }
 
+/** Between windows of ONE COMPUTER only (see `onLocalFrame`): sharing was turned
+ *  on in one of them. Off the relay it means nothing and is ignored. */
+interface ShareFrame { t: 'share'; a: string; room: string }
+
 /** Every frame is stamped with the sync protocol version (`pv`); frames
  *  without the current one are dropped, because their keys do not interoperate. */
-export type Frame = (HelloFrame | OpsFrame | NeedFrame | PresFrame | ByeFrame | SnapFrame) & { pv?: number }
+export type Frame = (HelloFrame | OpsFrame | NeedFrame | PresFrame | ByeFrame | SnapFrame | ShareFrame) & { pv?: number }
 
 export interface Transport {
   readonly kind: string
@@ -157,6 +161,7 @@ export class SyncSession {
     this.docId = this.store.doc.docId
     const doc = this.store.doc
     this.bornWithCollab = !!doc.collab
+    this.declined = false
     this.explicitShare = false
     if (!doc.collab) void this.ensureCollab()
     const saved = collabOf(doc)?.sync
@@ -174,7 +179,7 @@ export class SyncSession {
     this.peersMap.clear()
     this.emitPeers()
     for (const tr of this.transports) tr.close()
-    this.transports = [new BroadcastTransport(this.docId, (f) => this.onFrame(f))]
+    this.transports = [new BroadcastTransport(this.docId, (f) => this.onLocalFrame(f))]
     for (const mk of this.makeExtraTransports) this.transports.push(mk(this.docId, (f) => this.onFrame(f)))
     this.hello()
     if (this.heartbeat) clearInterval(this.heartbeat)
@@ -269,8 +274,18 @@ export class SyncSession {
     // over first): the second, in the same turn, is adopted afresh too.
     let swapping = false
     store.replaceDoc = (next: DashDoc) => {
-      const from = collabOf(store.doc)?.room, to = collabOf(next)?.room
-      const other = from !== to || (from === undefined && store.doc.docId !== next.docId)
+      const was = collabOf(store.doc), will = collabOf(next)
+      const from = was?.room, to = will?.room
+      // The same workbook, from before the switch was last used here: the switch
+      // is this window's. Following the copy's left a live window connected under
+      // "Not live", and would undo "Stop sharing".
+      if (was && will && from && from === to && (was.on !== false) !== (will.on !== false)
+        && (was.on !== false || this.declined)) {
+        will.on = was.on
+        queueMicrotask(() => store.markUnsaved())
+      }
+      // …and one that was not joins if the copy says it is shared, as on opening
+      const other = from !== to || (from === undefined && store.doc.docId !== next.docId) || (was?.on === false && will?.on !== false)
       if (!other && !swapping) { replace(next); return }
       if (!swapping) {
         this.broadcast({ t: 'bye', a: this.actor })
@@ -348,6 +363,34 @@ export class SyncSession {
 
   get transportKinds(): string[] {
     return this.transports.map((t) => t.kind)
+  }
+
+  /** Sharing was turned on here: say so to this workbook's other windows. */
+  announceSharing(room: string) {
+    this.declined = false
+    this.transports.find((t) => t.kind === 'local')?.send({ t: 'share', a: this.actor, room, pv: SYNC_V })
+  }
+
+  /** "Stop sharing" was chosen in THIS window: another one going live is no reason to undo it. */
+  declineSharing() { this.declined = true }
+  private declined = false
+
+  /** another window of this workbook turned sharing on */
+  onShared?: () => void
+
+  /**
+   * A frame from another window on this computer. One workbook open in two
+   * windows is one workbook: with sharing turned on in the first only, the
+   * second's edits showed there but were not passed on, and saving the second
+   * wrote the file as not shared.
+   */
+  private onLocalFrame(f: Frame) {
+    if (f && typeof f === 'object' && f.t === 'share') {
+      const c = collabOf(this.store.doc)
+      if (f.pv === SYNC_V && c?.room && c.room === f.room && c.on === false && !this.declined) this.onShared?.()
+      return
+    }
+    this.onFrame(f)
   }
 
   // --- remote frames --------------------------------------------------------

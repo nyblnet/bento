@@ -14,6 +14,7 @@ export const zhHant: Catalog = {
   "“{sheet}” is protected in this workbook. The exported copy is not.": "「{sheet}」在此活頁簿中受保護，但匯出的複本不受保護。",
   "Connect to the live session without saving a new copy. Copies shared from this menu meet you there.": "無需儲存新副本即可連線即時會話。從此選單分享的副本會在那裡與你會合。",
   "Live — save this workbook, then send someone the file to bring them in": "即時協作中 — 先儲存此活頁簿，再把檔案傳給別人即可加入",
+  "Access reset — this workbook has new keys. It is not shared.": "存取已重設 — 此活頁簿已換用新金鑰，目前未分享。",
   "Cells in a table can’t be merged.": "表格中的儲存格無法合併。",
   "a spreadsheet here has no conditional formats yet": "此處的試算表尚不支援條件式格式",
   "Open link (or Ctrl+click the cell)": "開啟連結（或按住 Ctrl 點按儲存格）",

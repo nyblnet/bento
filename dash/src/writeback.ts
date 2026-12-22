@@ -62,16 +62,26 @@
 //      Access API, so there is no file to write to. Nothing is claimed; the
 //      IndexedDB snapshot stays the only backstop and main.ts already tells the
 //      author when even that is unavailable.
-//   4. UNCHANGED. Compared by CONTENT (`contentKey`, recovery.ts) against what
+//   4. UNCHANGED. Compared by content and sharing (`fileKey`) against what
 //      was last written, not by a dirty flag. `doc` events fire for reasons
 //      that do not change the document, and a workbook can be tens of MB —
 //      re-serializing and rewriting the whole shell to store identical bytes
-//      is a visible stall on the grid for no gain. Sharing recovery.ts's key
-//      also means write-back and the recovery banner can never disagree about
-//      what "changed" means.
+//      is a visible stall on the grid for no gain. The content half is
+//      recovery.ts's own `contentKey`, so write-back and the recovery banner
+//      cannot disagree about what an edit is.
 
 import { hasFileHandle, writeUpdatedFile, serializeAuto } from '../../kernel/src/save.ts'
 import { contentKey } from './recovery.ts'
+
+/**
+ * What the FILE has to hold: the content, and which room it belongs to and
+ * whether it is shared. By content alone, turning sharing on or off or resetting
+ * the keys looked like nothing to save, and the file kept the old answer.
+ */
+export function fileKey(doc: DashDoc): string {
+  const c = (doc.collab ?? {}) as { room?: unknown; key?: unknown; on?: unknown }
+  return `${contentKey(doc)}\n${JSON.stringify([c.room, c.key, c.on])}`
+}
 import type { DashDoc } from './model.ts'
 
 // --- the decision ------------------------------------------------------------
@@ -92,7 +102,7 @@ export interface PlanInput {
   readOnly: boolean
   /** a writable File System Access handle is held — `hasFileHandle()` */
   hasHandle: boolean
-  /** `contentKey` of the last bytes this session actually got onto disk, or null */
+  /** `fileKey` of the last bytes this session actually got onto disk, or null */
   lastWritten: string | null
 }
 
@@ -111,7 +121,7 @@ export function planWriteBack(input: PlanInput): Plan {
   if (input.readOnly || input.doc.readonly) return { write: false, why: 'read-only' }
   if (input.doc.template) return { write: false, why: 'template' }
   if (!input.hasHandle) return { write: false, why: 'no-handle' }
-  const key = contentKey(input.doc)
+  const key = fileKey(input.doc)
   if (input.lastWritten !== null && key === input.lastWritten) return { write: false, why: 'unchanged' }
   return { write: true, key }
 }
@@ -258,7 +268,7 @@ export class FileWriteBack {
    * would tell the author their save did not land.
    */
   adopt(doc: DashDoc): void {
-    this.lastWritten = contentKey(doc)
+    this.lastWritten = fileKey(doc)
     this.notice = freshNotice()
   }
 }
