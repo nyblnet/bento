@@ -546,6 +546,28 @@ console.log('\nundo takes back only what the person changed')
   }
 }
 
+console.log('\nops and files nobody writes')
+{
+  const good = (id: string, text: string) => ({ id, anchor: { kind: 'sheet' }, author: 'X', text, at: '2026-12-01T00:00:00.000Z' })
+  const n = 'm\u001fsh1\u001ft1'
+  const ops: Op[] = [
+    { a: 'X', s: 1, l: 5, op: 'set', n, k: 'b', v: good('t1', 'fine') } as Op,
+    { a: 'Y', s: 1, l: 6, op: 'set', n, k: 'b', v: good('somebody-else', 'renamed') } as Op,
+    { a: 'Z', s: 1, l: 9, op: 'set', n, k: 'b', v: 'not a body' } as Op,
+  ]
+  const ends = [[0, 1, 2], [2, 1, 0], [1, 0, 2], [2, 0, 1]].map((o) => { const r = new Replica('R'); for (const i of o) r.receive([ops[i]]); return fingerprint(r) })
+  ok(new Set(ends).size === 1, 'a body naming another thread, and one that is no body, end the same in any order')
+  const r = new Replica('R'); for (const o of ops) r.receive([o])
+  ok(C.sheetComments(r.sheet()).map((c) => c.id).join() === 't1', '…and the thread keeps its own id')
+  for (const bad of [{}, 'x', [null]]) {
+    const st = new Store(fresh())
+    ;(sheetOf(st.doc) as unknown as Record<string, unknown>).comments = bad
+    let said = ''
+    try { st.commit(C.addCommentPatch(sheetOf(st.doc), C.newComment(sheetOf(st.doc), { kind: 'sheet' }, 'A', 'hi'))) } catch (e) { said = String(e) }
+    ok(!said && C.sheetComments(sheetOf(st.doc)).length === 1, `a file whose comments are ${JSON.stringify(bad)} still takes a comment${said && `: ${said}`}`)
+  }
+}
+
 console.log('\nconvergence — randomized')
 {
   function mulberry32(seed: number) {

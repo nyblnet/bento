@@ -823,8 +823,8 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
       const sheet = doc.sheets.find((sh) => sh.id === p.sheet) as
         (Sheet & { comments?: Comment[] }) | undefined
       if (!sheet) throw new Error(`no sheet "${p.sheet}"`)
-      sheet.comments ??= []
-      const at = sheet.comments.findIndex((c) => c.id === p.id)
+      if (!Array.isArray(sheet.comments)) sheet.comments = [] // a hand-edited file
+      const at = sheet.comments.findIndex((c) => !!c && c.id === p.id)
       const was = at < 0 ? undefined : sheet.comments[at]
       const next = p.from === undefined ? p.comment : revertThread(was, p.from, p.comment)
       if (next === undefined) { if (at >= 0) sheet.comments.splice(at, 1) }

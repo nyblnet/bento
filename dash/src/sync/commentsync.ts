@@ -205,6 +205,7 @@ export function applyCommentPart(
   }
   if (key === CM_BODY) {
     if (!isObj(v)) return false
+    v = { ...v, id } // the node names the thread; a body cannot rename it
     if (!cur && isGone(eng, node)) {
       eng.stash[node][key] = { v: clone(v), r: [r[0], r[1]] }
       return false
@@ -296,7 +297,17 @@ const OLD = 2 ** 52
 /** Below every list: what the file held before anybody wrote to it. */
 const FILE_REG: Reg = [-Number.MAX_SAFE_INTEGER, '']
 
-const oldReg = (r: Reg): Reg => [Math.min(r[0], OLD - 1) - OLD, r[1]]
+const oldReg = (r: Reg): Reg => [Math.max(1, Math.min(r[0], OLD - 1)) - OLD, r[1]]
+
+/** The stamp a register was really written with, whichever class it is in. */
+export const trueReg = (r: Reg): Reg => (r[0] < 0 && r[1] !== '' ? [r[0] + OLD, r[1]] : r)
+
+/**
+ * Can this part op mean anything? A body must be an object, and a stamp is at
+ * least 1. Asked before the register moves: an op that advanced it and drew
+ * nothing would hide an older good one on some replicas and not others.
+ */
+export const isPartOp = (key: string, v: unknown, l: number): boolean => l >= 1 && (key !== CM_BODY || isObj(v))
 
 /** The part writes in an old build's comment list, or [] for anything else. */
 export function listParts(sheet: string, list: unknown): Array<{ node: string; key: string; v: unknown }> {

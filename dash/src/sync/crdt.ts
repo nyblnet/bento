@@ -154,7 +154,7 @@
 
 import { applyPatch, readCell, type Patch } from '../store.ts'
 import { APPEARANCE_FIELDS } from '../model.ts'
-import { CM_GONE, applyCommentPart, cmNode, isCmNode, mergeOldList, mintComment, parkThread, reconcileComments, remotePart } from './commentsync.ts'
+import { CM_GONE, applyCommentPart, cmNode, isCmNode, isPartOp, mergeOldList, mintComment, parkThread, reconcileComments, remotePart, trueReg } from './commentsync.ts'
 import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnData, DashDoc, Sheet, TableSheet } from '../model.ts'
 
 /**
@@ -1446,6 +1446,7 @@ export class DashSync {
    */
   private applyCm(doc: DashDoc, op: SetOp, res: ApplyResult): void {
     const node = op.n!
+    if (!isPartOp(op.k, op.v, op.l)) return
     const sn = shNode(nodeSheet(node))
     const sheetHere = doc.sheets.some((s) => s.id === nodeSheet(node))
     if (!sheetHere && !this.dead(sn)) { this.pend(sn, op); return }
@@ -2598,7 +2599,7 @@ export class DashSync {
           // remote stash, when the thread is gone over there).
           const sh = shNode(nodeSheet(node))
           const sb = this.births[sh]
-          if ((sb && !regNewer(rr, sb)) || this.dead(sh)) continue
+          if ((sb && !regNewer(trueReg(rr), sb)) || this.dead(sh)) continue
           const got = remotePart(rdoc, rstate.stash, node, key, rr)
           if (got.found && applyCommentPart(this, doc, node, key, got.v, rr)) res.changed = true
           continue

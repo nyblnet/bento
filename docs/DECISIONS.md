@@ -18698,6 +18698,11 @@ and its mutant rig.
   up-to-date person wrote. The price: they do not follow an old build's delete or reopen of a thread,
   nor its Resolve once one of them has resolved or reopened it. `test-dash-comment-oldbuild.ts` runs the
   real old engine.
+- **OPEN: an older build's saved file or snapshot.** It keeps the part registers it was given without their
+  values, so an up-to-date copy that opens that file, or merges that snapshot, takes parts as delivered that
+  it never got, and the split does not heal. Ops alone are fine. Options: bump SYNC_V to 3 (old and new
+  builds stop syncing), or carry the parts in a state field of their own and stop trusting the version vector
+  of a state without it. Owner's decision; PR #1365 says what each costs.
 - **Undo** (2026-12-22) carries the thread as the step left it (`setComment.from`) and reverts, part by
   part, only what is still that way. A reply made since survives, a thread deleted since stays deleted,
   and undoing the add of a comment somebody has answered leaves it. `commentparts.ts revertThread`.
