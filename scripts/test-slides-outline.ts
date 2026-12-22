@@ -41,6 +41,7 @@ import { dirname, join } from 'node:path'
 import {
   parseOutline, looksLikeOutline, outlineToSlides, fitSlides, fitFloor, OUTLINE_LIMITS, OUTLINE_LAYOUT,
   truncateHtml, htmlToPlain, type OverflowFn,
+  wearTheme,
 } from '../slides/src/outline.ts'
 import { newDoc, type Slide, type TextElement } from '../slides/src/model.ts'
 import { sanitizeSlide, withDropReport } from '../slides/src/untrusted.ts'
@@ -193,6 +194,15 @@ console.log('\nthe deck\'s theme\n')
     `body and subtitle are the deck's ink, never a shifted tint of it (${text(content, 'ltc-body')!.color})`)
   const kick = section.elements.find((e) => e.role === 'kicker') as TextElement
   ok(kick.color === pal.accent1 && kick.themeRefs?.color === 'accent1', `the section kicker is accent 1 (${kick.color})`)
+  // a built-in that already binds its colours ends the same: no old literal
+  // left sitting behind its ref
+  const bound = JSON.parse(JSON.stringify(content)) as Slide
+  const bt = text(bound, 'ltc-title')!, bb = text(bound, 'ltc-body')!
+  bt.color = '#1E2A3A'; bt.themeRefs = { color: 'tx1' }
+  bb.color = '#1E2A3AB3'; bb.themeRefs = { color: 'tx1 /a' }
+  wearTheme(bound, sd.theme, pal)
+  ok(bt.color === sd.theme.color && bb.color === sd.theme.color && bb.themeRefs?.color === 'tx1',
+    `a layout colour that is already bound is resolved too (${bt.color}, ${bb.color})`)
   // a plain new deck still looks as before where it matters: ground and ink
   const plain = build('## One\n- a')[0]
   ok(plain.background === deck.theme.background && text(plain, 'ltc-title')!.color === deck.theme.color, 'a plain new deck: its own ground and ink')

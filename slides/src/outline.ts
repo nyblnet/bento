@@ -375,12 +375,13 @@ export function outlineToSlides(
  * colour bound to a palette slot (themeRefs, so a later theme change follows)
  * with its literal already resolved, and every face the theme's — headings
  * (title, kicker) in `headingFamily` when the deck has one. The dark section
- * divider takes bg2 / tx2. A colour already bound is left alone.
+ * divider takes bg2 / tx2. A ref the layout already carries is replaced, not kept:
+ * a built-in that binds its own colours gives the same slide as one that does
+ * not, with no literal left behind its ref.
  */
-function wearTheme(slide: Slide, theme: BentoDoc['theme'], palette: Palette) {
+export function wearTheme(slide: Slide, theme: BentoDoc['theme'], palette: Palette) {
   const dark = isDark(slide.background)
   const bind = (holder: { themeRefs?: Record<string, string> }, path: string, ref: string, set: (v: string) => void) => {
-    if (holder.themeRefs?.[path]) return
     const v = resolveRef(ref, palette)
     if (!v) return
     set(v)
