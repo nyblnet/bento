@@ -315,6 +315,9 @@ export interface FillOpts {
   /** A draft in progress, restored on open (viewer state; never in the file). */
   loadDraft(): Answers | null
   saveDraft(answers: Answers | null): void
+  /** A picked file is being read; `done` settles when none is. The host keeps
+   *  the language picker off meanwhile: a redraw would take the pick with it. */
+  reading?(done: Promise<void>): void
   /** A response this window already sealed: mount on the page that hands it
    *  back, not on an empty form. Set when fill mode is drawn again in another
    *  language after Submit. */

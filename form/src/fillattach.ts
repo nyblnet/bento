@@ -21,7 +21,7 @@ import { t } from './i18n.ts'
 import type { Answer, Item } from './model.ts'
 import type { ProblemCode } from './contract.ts'
 import {
-  SIG_H, SIG_MAX_NAME, SIG_W, acceptList, acceptsFile, bytesToB64, cleanFileName, cleanMime, encodeFile, fileMax, parseSigPath, readFile, sigPath,
+  SIG_H, SIG_MAX_NAME, SIG_W, acceptList, acceptsFile, cleanFileName, cleanMime, fileMax, parseSigPath, readFile, sigPath,
   typedName, typedSig, type Point, type Strokes,
 } from './attach.ts'
 
@@ -85,16 +85,21 @@ export interface AttachHost {
   set(v: Answer | undefined): void
   /** a file refused before it was read (null: no longer) */
   refuse(code: ProblemCode | null): void
-  /** false once the form was cleared or taken down: what a slow read brings
-   *  after that belongs to somebody who has gone */
-  alive(): boolean
-  /** a file is being read; resolves false when it could not be, true when it is
-   *  in or no longer wanted. Next, Back and Submit wait for it. */
-  reading(done: Promise<boolean>): void
+  /** Read this pick, in place of one still being read. The READ belongs to the
+   *  question, not to this control: fill.ts draws the question again whenever
+   *  a condition, a page or a language changes, and calls `refresh` on
+   *  whichever control is there when the file is in. */
+  read(file: File): void
+  /** the name of the file being read, or null */
+  pending(): string | null
+  /** stop wanting it */
+  cancel(): void
 }
 
 export interface AttachControl {
   focus(): void
+  /** the answer or the read changed outside: draw it (and say `v` was attached) */
+  refresh?(v: Answer | undefined, attached: boolean): void
 }
 
 // ───────────────────────────────────────────────────────────────── signature
@@ -230,22 +235,23 @@ export function fileControl(o: AttachHost): AttachControl {
   const status = h('p', 'fm-fill-sr')
   status.setAttribute('aria-live', 'polite')
 
-  /** the latest pick: a slower earlier read never lands over it, and is let
-   *  go of at once, so nothing waits for a file nobody is sending */
-  let turn = 0
-  let letGo: ((done: boolean) => void) | null = null
   const show = (): void => {
     const f = readFile(o.current)
+    const reading = o.pending()
+    const name = reading ?? f?.name
+    const kept = chip.contains(document.activeElement)
     chip.replaceChildren()
-    chip.hidden = !f
-    pick.textContent = f ? t('Replace file…') : t('Choose a file…')
-    if (!f) return
-    const nameEl = h('span', 'fm-fill-file-name', f.name)
+    chip.hidden = name === undefined
+    pick.textContent = name !== undefined ? t('Replace file…') : t('Choose a file…')
+    if (name === undefined) return
+    // said on the screen: on a phone, or from a synced folder, a read can take a while
+    const nameEl = h('span', 'fm-fill-file-name', reading !== null ? t('Reading {name}…', { name: reading }) : name)
     nameEl.dir = 'auto'
     const remove = h('button', 'fm-btn fm-fill-file-remove', t('Remove'))
     remove.type = 'button'
-    remove.setAttribute('aria-label', t('Remove {name}', { name: f.name }))
+    remove.setAttribute('aria-label', t('Remove {name}', { name }))
     remove.addEventListener('click', () => {
+      o.cancel()
       o.current = undefined
       o.set(undefined)
       o.refuse(null)
@@ -253,7 +259,10 @@ export function fileControl(o: AttachHost): AttachControl {
       status.textContent = t('File removed.')
       input.focus()
     })
-    chip.append(nameEl, h('span', 'fm-fill-file-size', sizeText(f.size)), remove)
+    chip.append(nameEl)
+    if (reading === null && f) chip.append(h('span', 'fm-fill-file-size', sizeText(f.size)))
+    chip.append(remove)
+    if (kept) remove.focus()
   }
 
   input.addEventListener('change', () => {
@@ -264,34 +273,22 @@ export function fileControl(o: AttachHost): AttachControl {
     // by the name and type it will be stored under: what the validator reads
     if (!acceptsFile(item, cleanFileName(file.name), cleanMime(file.type))) { o.refuse('fileType'); return }
     if (file.size > fileMax(item)) { o.refuse('fileTooLarge'); return }
-    const mine = ++turn
-    letGo?.(true)
-    // said on the screen: on a phone, or from a synced folder, this can take a while
-    const shown = h('span', 'fm-fill-file-name', t('Reading {name}…', { name: file.name }))
-    shown.dir = 'auto'
-    chip.replaceChildren(shown)
-    chip.hidden = false
-    const read = file.arrayBuffer().then((buf) => {
-      if (mine !== turn || !o.alive()) return true
-      const v = encodeFile({ name: file.name, type: file.type, size: buf.byteLength, data: bytesToB64(new Uint8Array(buf)) })
-      o.refuse(null)
-      o.current = v
-      o.set(v)
-      show()
-      status.textContent = t('Attached {name}.', { name: file.name })
-      return true
-    }, () => {
-      if (mine !== turn || !o.alive()) return true
-      show()
-      o.refuse('badFile')
-      return false
-    })
-    o.reading(new Promise<boolean>((done) => { letGo = done; void read.then(done, () => done(false)) }))
+    o.refuse(null)
+    o.read(file)
+    show()
   })
 
   const row = h('div', 'fm-fill-file')
   row.append(input, pick)
   fs.append(limits, row, chip, status)
   show()
-  return { focus: () => input.focus() }
+  return {
+    focus: () => input.focus(),
+    refresh: (v, attached) => {
+      o.current = v
+      show()
+      const f = attached ? readFile(v) : null
+      if (f) status.textContent = t('Attached {name}.', { name: f.name })
+    },
+  }
 }

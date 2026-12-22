@@ -319,11 +319,20 @@ function pickLanguage(lang: HTMLSelectElement, content: ContentPicker | null): b
   return true
 }
 
-/** Run a submit with the language picker off: a redraw while a response is
- *  being sealed would put the answers back, to be sent in a second time. */
+/** what is holding a language picker off now */
+const holds = new WeakMap<HTMLSelectElement, number>()
+/** Run a submit, or the reading of a picked file, with the language picker
+ *  off: a redraw while a response is being sealed would put the answers back,
+ *  to be sent in a second time, and one during a read would lose the file. */
 async function holdingLanguage<T>(lang: HTMLSelectElement, run: () => Promise<T>): Promise<T> {
+  holds.set(lang, (holds.get(lang) ?? 0) + 1)
   lang.disabled = true
-  try { return await run() } finally { lang.disabled = false }
+  try { return await run() } finally {
+    const left = (holds.get(lang) ?? 1) - 1
+    holds.set(lang, left)
+    // a file read and a seal can overlap: the last one to end lets go
+    if (!left) lang.disabled = false
+  }
 }
 
 /**
@@ -368,6 +377,7 @@ function bootFill(doc: FormDoc, frozen?: 'version'): void {
   let sealed: Submitted | null = null
   const opts: FillOpts = {
     ...base,
+    reading: (done) => { void holdingLanguage(lang, () => done) },
     submit: (answers) => holdingLanguage(lang, async () => (sealed = await base.submit(answers))),
   }
   let unmount: Unmount | null = null
@@ -786,6 +796,7 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
     ...base,
     loadDraft: () => { const a = held; held = null; return a },
     saveDraft: (answers) => { if (redrawing) held = answers },
+    reading: (done) => { void holdingLanguage(lang, () => done) },
     submit: (answers) => holdingLanguage(lang, async () => {
       if (frozen) throw new Error('This collector is open read-only.')
       if (sealedFull(doc)) {
