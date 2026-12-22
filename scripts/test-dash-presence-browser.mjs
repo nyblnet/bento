@@ -119,7 +119,12 @@ try {
   ok(bCur === `4/${colX}`, `control: B's own cursor is on rid 4 / ${colX} (${bCur})`)
   const r1 = await ringOver(A, bActor, cell(4, colX))
   ok(r1.hit, `B's cursor (rid 4, ${colX}) is ringed over the same cell in A — ring ${fmt(r1.got)}, cell ${fmt(r1.want)}`)
-  const flag = await A.$eval(`.dx-peer-cur[data-actor="${bActor}"] .dx-peer-flag`, (e) => ({ text: e.textContent, w: e.getBoundingClientRect().width })).catch(() => null)
+  // Found and measured in ONE step: every presence frame redraws the overlay,
+  // and an element found just before a redraw measures 0 wide just after it.
+  const flag = await A.evaluate((sel) => {
+    const e = document.querySelector(sel)
+    return e && { text: e.textContent, w: e.getBoundingClientRect().width }
+  }, `.dx-peer-cur[data-actor="${bActor}"] .dx-peer-flag`)
   ok(flag?.text === 'Bea' && flag.w > 10, `the ring carries B's name flag, rendered (${JSON.stringify(flag)})`)
   const colour = await A.$eval(`.dx-peer-cur[data-actor="${bActor}"]`, (e) => getComputedStyle(e).borderTopColor).catch(() => '')
   ok(/^rgb/.test(colour) && colour !== 'rgb(136, 136, 136)', `…in B's own colour (${colour})`)
