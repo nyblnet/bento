@@ -23,6 +23,7 @@
 import type { Block } from './model'
 import { effectiveParents, tableOf, writeTable, linkCard } from './model.ts'
 import { anchorOf, blockOf, embedToMd } from './embed.ts'
+import { tocToMd, plainOf, type TocEntry } from './nav.ts'
 import type { IconName } from './icons'
 
 export interface BlockSpec {
@@ -132,6 +133,9 @@ export interface MdCtx {
   /** a canvas's cards' positions, in order: `[x, y]`, or null for a card
    *  with none (it takes a slot at read time) */
   cardsOf?: (b: Block) => Array<[number, number] | null>
+  /** a `toc` block's headings with the anchors this export gave them (nav.ts
+   *  slugger, fed every heading of the file in order) */
+  headingsOf?: (b: Block) => TocEntry[]
 }
 
 export const SPECS: BlockSpec[] = [
@@ -249,6 +253,16 @@ export const SPECS: BlockSpec[] = [
     type: 'divider', label: 'Divider', hint: '---', icon: 'divider',
     tag: 'div', custom: true, md: [/^--- $/],
     toMd: () => ['---'],
+  },
+  {
+    // A TABLE OF CONTENTS — the page's own h1–h3, drawn live (src/toc.ts).
+    // Nothing is stored but the type and a readable `html` fallback, which is
+    // what a build without this type shows (nav.ts TOC_FALLBACK says why it is
+    // a sentence and not a copy of the links). Out to Markdown as GitHub's
+    // heading anchors under a marker the importer reads back as this block.
+    type: 'toc', label: 'Table of contents', hint: 'Links to the headings on this page', icon: 'toc',
+    tag: 'div', custom: true,
+    toMd: (b, _text, indent, ctx) => tocToMd(ctx.headingsOf?.(b) ?? [], indent, plainOf(b.html)),
   },
   {
     // A CONTENT table: rows and columns of inline html, no formulas and nothing
@@ -565,8 +579,10 @@ export function sizeAttrs(b: Block, extra: string[] = []): string {
  */
 export const BLOCK_ID = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/
 /** The id goes on the FIRST line of these (a fence's info line, the
- *  `<details>` tag), the LAST non-empty line of anything else. */
-const ID_ON_FIRST = new Set(['code', 'toggle', 'view', 'canvas'])
+ *  `<details>` tag, a toc's marker — its last line is a derived link the
+ *  importer reads past, and an id there came back as a stray bullet holding
+ *  the toc's id), the LAST non-empty line of anything else. */
+const ID_ON_FIRST = new Set(['code', 'toggle', 'view', 'canvas', 'toc'])
 /** A trailing `{#id}` would break these: a table row becomes a ragged row,
  *  a `---` stops being a rule. Their ids are not written (a known loss). */
 export const NO_MD_ID = new Set(['table', 'divider'])

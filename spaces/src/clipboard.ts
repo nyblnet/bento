@@ -355,7 +355,7 @@ export function handleCopy(e: ClipboardEvent, host: ClipHost, cut: boolean): boo
   if (!found || !found.covered.ids.length) return false
   const blocks = copyOf(page, found.covered, { head: found.head, tail: found.tail })
   if (!blocks.length) return false
-  let md = toMarkdown(blocks, markdownContext(s))
+  let md = toMarkdown(blocks, markdownContext(s, page))
   const notes = definitionLines(s.doc, { ...page, blocks }, htmlToMd)
   if (notes.length) md += `\n${notes.join('\n')}\n`
   e.preventDefault()

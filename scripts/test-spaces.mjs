@@ -91,6 +91,10 @@ const RIGS = [
   // the Trash: every surface leaves a deleted page out (loads through the
   // esbuild resolve hooks itself, so node runs it directly)
   { name: 'trash', file: 'scripts/test-spaces-trash.ts' },
+  // favorites, recents, the outline and the toc block: the pure half, then
+  // the built shell in Chromium (needs build:single and build:sealtest)
+  { name: 'nav', file: 'scripts/test-spaces-nav.ts' },
+  { name: 'nav-browser', file: 'scripts/test-spaces-nav-browser.mjs' },
   { name: 'size',    file: 'scripts/test-spaces-size.mjs' },
   // Revision tracking has no timezone dependency; the browser rig needs the
   // built spaces shell and Playwright/Chrome (the CI browser job provides both).

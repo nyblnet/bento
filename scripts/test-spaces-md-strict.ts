@@ -80,6 +80,9 @@ const FIX: Record<string, () => Fixture> = {
   quote: () => ({ blocks: [b('quote', 'Said once.<br>Said twice.')] }),
   code: () => ({ blocks: [b('code', 'const a = 1\nif (a &lt; 2) {}', { lang: 'ts' })] }),
   divider: () => ({ blocks: [b('p', 'above'), b('divider'), b('p', 'below')] }),
+  // a table of contents: the marker and GitHub-anchor links out, ONE live
+  // block back (the links are the page's own headings, derived — never kept)
+  toc: () => ({ blocks: [b('toc', 'Table of contents'), b('h1', 'First part'), b('p', 'x'), b('h2', 'A detail'), b('h1', 'First part')] }),
   // alt, src, caption — `![alt](src "title")` — and the size as a Pandoc
   // attribute list, `{width=80% w=640 h=300}`
   image: () => ({ blocks: [b('image', '', { src: 'asset:abc', alt: 'A diagram', caption: 'Drawn, not "photographed"', width: 80, w: 640, h: 300 })] }),

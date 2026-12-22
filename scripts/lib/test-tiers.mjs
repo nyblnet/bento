@@ -134,6 +134,8 @@ export const ENTRIES = [
   { rig: 'test-spaces-paste.ts', tier: 'fast', why: 'pure, under 0.5 s: Markdown and plain text to blocks, the bento flavour gate, the splice and the cut' },
   { rig: 'test-spaces-field-types.ts', tier: 'fast', why: 'checkbox/url/email/phone fields in node, under 1 s (the app transpiled through ts-resolve-hooks): the hostile-url allowlist and the older-build degradation are format and security rows every change that touches fields must keep' },
   { rig: 'test-spaces-field-types-browser.mjs', tier: 'full', why: 'drives a browser (about 20 s, two themes) on the built shell; its value, filter and degradation logic are fast rows in test-spaces-field-types.ts' },
+  { rig: 'test-spaces-nav.ts', tier: 'fast', why: 'favorites, recents, outline and toc rules in node, no browser (well under a second)' },
+  { rig: 'test-spaces-nav-browser.mjs', tier: 'full', why: 'drives Chromium on two built shells (about 12 s here): stars across reloads and profiles, the outline under real scrolling, a sealed boot; its rules are fast rows in test-spaces-nav.ts' },
   { rig: 'test-slides-morph-config.ts', tier: 'fast', why: 'morph settings and the blueprint tray in node, no browser (under 0.1 s after a 1 s esbuild bundle): the gate, schema, compact and CRDT rows for el.morph, and the tray and paths-duration rules' },
   { rig: 'test-slides-morph-tray-browser.mjs', tier: 'full', why: 'drives a browser (about 15 s here): the removed tray measured mid-morph on the starter deck, a looping morph stopped by slide change, Esc and reduced motion, a 600-line morph with paths timed; its layout and duration rules are fast rows in test-slides-morph-config.ts' },
   // measured in the quick check itself, four steps at once on the runner (2026-11-28)

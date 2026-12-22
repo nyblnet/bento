@@ -18818,3 +18818,38 @@ and its mutant rig.
   marked), `validate()` reports `in-trash` (info), `home-in-trash` and `link-to-trash`, and the verbs are
   `trashPage`, `restorePage`, `purgePage`, `emptyTrash`, `trash()`. `updatePage` refuses `trashed` (the verbs keep
   the last-page rule) and a `parent` inside the Trash. `removePage` stays the direct, permanent delete.
+
+
+## 2026-12-21 — spaces: favorites and Recent are the reader's; the `toc` block stores no contents
+
+- **Favorites and Recent never enter the document.** They are reader state, like the pane width and the theme:
+  `localStorage` key `bento-sp-nav:<docId>`, value `{ fav: string[], recent: string[] }`, PAGE IDS ONLY (no
+  titles), written through the kernel's storage facade (`kernel/src/storage.ts`) so an origin without storage
+  still opens the space. Read back as untrusted (`spaces/src/nav.ts parseNav`: any shape becomes a bounded,
+  de-duplicated state; Recent ≤ 10, stars ≤ 200). A page that no longer exists is skipped at display and
+  pruned only when the reader next changes the list, so ⌘Z or a version restore brings its star back.
+  Rationale: a mailed file must not carry one reader's stars, and the bytes must not depend on who last looked.
+- **Opening a space writes nothing.** The page it opened on is held in memory and written with the reader's
+  first real change (a navigation, a star): a never-saved space mints a new docId on every load, and a write on
+  boot left one key per load behind. **At most 100 spaces' lists are kept** per browser origin (on `file://`,
+  every file on the disk): past that, lists with no stars go first, then the least recently used.
+- **A sealed space (`isBodySealed()`: password or identity seal) keeps both lists in memory only** and deletes
+  whatever an unsealed session stored under its docId. Ids are not titles, but "nothing about a sealed space
+  lingers in plaintext storage" is the rule every other path follows (autosave, versions), and the cost is only
+  that stars on a locked space last for the tab.
+- **`toc` is a block type: `{ id, type: 'toc', html }`, and `html` is a readable LINE ("Table of contents", in
+  the author's language at insert), never a copy of the links.** The contents are derived from the page's h1–h3
+  on every paint (`nav.ts outlineOf`). A build without the type shows `html` (render.ts default case) and keeps
+  the block through a save — measured on a build of main@2fffc69 (scripts/test-spaces-nav-browser.mjs with
+  `SPACES_OLD_SHELL`). A snapshot of the links was rejected: headings change after insertion, and an old build
+  presenting a stale list as the contents is a quiet lie; the line loses nothing, since the headings are still
+  on the page.
+- **Markdown: `<!-- bento:toc -->` (or `<!-- bento:toc text="…" -->` when the line is not the default) followed by
+  a list of `[Heading](#github-anchor)` links.** Anchors follow github-slugger, numbered per exported FILE (one
+  slugger over every heading the export writes). The importer reads the marker and the anchor-link lines under it
+  back as ONE `toc` block; an anchor list without the marker stays an ordinary list. A toc something points at
+  (a review thread, a `#p/<page>/<block>` link) writes its `{#id}` on the MARKER line (blocks.ts `ID_ON_FIRST`):
+  on the last line, the importer read it as a stray bullet holding the toc's id.
+- **Setting a password deletes the space's stored lists at once** (doccmds.ts, beside the versions and the
+  recovery copy), not at the reader's next star.
+- **⇧⌘F stars the page in view.** It fell through to find before (no shift test); ⌘F keeps find.

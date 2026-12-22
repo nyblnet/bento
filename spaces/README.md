@@ -84,6 +84,9 @@ load contract and format additivity.
 | `src/props.ts` | the right-hand properties panel — what a block and a page can be, and the one thing it must not cost: the page's width |
 | `src/collabui.ts` | who else is here — presence in the tree, the people panel, the live control |
 | `src/comments.ts` | review threads — markers in the end margin, the thread popover, the tree badge |
+| `src/nav.ts` | getting around, the pure half: the reader's favorites and Recent (page ids, never in the file), the outline of a page, GitHub heading anchors and the `toc` block's Markdown |
+| `src/navui.ts` | Favorites in the page list, Recent in ⌘K, the outline floating in the margin with its scroll-spy — reader-local storage keyed by `docId`, memory only for a sealed space |
+| `src/toc.ts` | the `toc` block: the page's headings drawn live; it stores only a readable fallback line |
 | `src/sync/session.ts` | the five answers the kernel cannot work out: what "empty" means, where a reader lands, what presence reports |
 | `src/agent.ts` | the agent surface — `validate()`, `outline()`, `stats()`, and the patch verbs behind `window.bento` |
 | `src/assets.ts` | content-addressed images and clips, and the image downscale |

@@ -79,6 +79,15 @@ jobs:
         # http/https/mailto/tel allowlist, the reading view links the value
         # and disables the box, and "New property" offers all ten types.
         run: node scripts/test-spaces-field-types-browser.mjs
+      - name: Favorites, Recent, the outline and the toc block in Chromium (spaces)
+        # Trusted input on the built shell: stars from a tree row, ⇧⌘F and the
+        # page ⋯ menu, reordered by drag, kept across a reload and absent in a
+        # fresh profile, ids only in storage; Recent in ⌘K; the outline beside
+        # the column, following real wheel scrolling and landing a clicked
+        # heading at the top (getBoundingClientRect); the toc block's links and
+        # its / menu insert; the unknown-type path an older build takes; and a
+        # sealed space (build:sealtest) writing nothing to localStorage.
+        run: node scripts/test-spaces-nav-browser.mjs
       - name: An encrypted space opens (one password gate, no loader failure)
         run: node scripts/test-spaces-encrypted-browser.mjs
       - name: Spaces recovery banner and recovery-off notice in Chromium

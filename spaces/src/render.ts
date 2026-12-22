@@ -25,6 +25,7 @@ import {
 import { ganttModel } from './gantt.ts'
 import { isLinkType, checkWord, columnsOf, columnIdOf } from './fieldkinds.ts'
 import { checkBox, checkChip, valueLink, openMark } from './fieldui.ts'
+import { renderToc } from './toc.ts'
 import { workloadModel, workloadOption, bucketField } from './workload.ts'
 import { todayISO } from './journal.ts'
 // THE SHARED CHART ENGINE, from the kernel and not from this app. dash already
@@ -460,6 +461,12 @@ export function renderBlock(b: Block, doc: SpacesDoc, opts: RenderOpts = {}, cal
 
     case 'embed': {
       renderEmbed(el, b, doc, opts)
+      return el
+    }
+
+    // the page's own headings as links, derived every paint (src/toc.ts)
+    case 'toc': {
+      renderToc(el, b, doc, opts)
       return el
     }
 

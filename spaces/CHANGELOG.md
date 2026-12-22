@@ -156,6 +156,33 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   `outline({ trashed: true })`; `validate()` names links that point into the
   Trash.
 
+- **Favorites, Recent and an outline — the three ways around a space people
+  look for first.** Star a page from its row in the page list (the star beside
+  ⋯), from the page's ⋯ menu, or with ⇧⌘F, and it appears under **Favorites**
+  at the top of the page list — drag to reorder, collapse when you like, drop a
+  page from the tree onto it to add one. **⌘K with nothing typed** now lists the
+  pages you opened last. And a long page carries its **outline** in the margin:
+  its headings, the one you are reading marked as you scroll, a click to jump.
+  Where there is less room it is a slim rail that opens on hover; on a phone it
+  is in the page's ⋯ menu as **Outline**.
+
+  **Your stars and your Recent list are yours, not the file's.** They live in
+  this browser, beside the panel widths and the theme, keyed to the space — a
+  space you mail to someone does not carry your favorites, and theirs never
+  reach you. Only page ids are kept, never titles; a page that is deleted drops
+  out of the list (and comes back with ⌘Z). A space with a password or the
+  identity seal keeps both lists for the open tab only and writes nothing, and
+  setting a password removes what was already stored.
+
+- **A table of contents block.** `/` → Table of contents (also under Text ▾)
+  puts a live list of the page's headings in the page; it follows every edit and
+  a click scrolls to the heading. In Markdown it is a list of links to GitHub's
+  heading anchors under an invisible `<!-- bento:toc -->` marker, which this app
+  reads back as the live block rather than a stale list; in a page exported as
+  slides it becomes the agenda. A build from before this one shows the block as
+  the line "Table of contents" and keeps it through a save — checked on a real
+  older build, not assumed.
+
 - **A timeline and a workload chart, as view layouts.** The one layout control
   cycles through two more shapes. `gantt` draws a bar per page from its start
   date to its due date, with today marked and overdue work outlined; `workload`

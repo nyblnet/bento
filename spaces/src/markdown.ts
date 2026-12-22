@@ -17,7 +17,8 @@
 // `.ts` extensions ON PURPOSE: this module is imported directly by
 // `scripts/test-spaces-model.ts`, which node resolves without a bundler.
 import { type Block, type Page, uid, writeTable, linkCard, linkCardHtml } from './model.ts'
-import { esc, externalHref } from './sanitize.ts'
+import { esc, escText, externalHref } from './sanitize.ts'
+import { TOC_MARK_RE, TOC_LINE, TOC_FALLBACK } from './nav.ts'
 import { takeDefinitions, mergeNotes, renameRefs } from './footnotes.ts'
 import { parseEmbedLine, linkEmbeds, headingsOf } from './embed.ts'
 import { keepClasses, PALETTE } from './marks.ts'
@@ -762,6 +763,21 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
     }
 
     if (!body) { para = null; quote = null; pendingId = null; pendingCaret = null; continue }
+
+    // A TABLE OF CONTENTS (nav.ts tocToMd): the marker, then the list of
+    // anchor links the export wrote under it. That list is DERIVED — it is the
+    // page's own headings — so it is read past rather than imported as a
+    // bullet list that would go stale the first time a heading changed.
+    const toc = TOC_MARK_RE.exec(body)
+    if (toc) {
+      para = null; quote = null
+      const owner = ownerFor(indent)
+      let j = i + 1
+      while (j < lines.length && TOC_LINE.test(lines[j])) j++
+      i = j - 1
+      add(mk('toc', { html: escText(toc[1]?.trim() || TOC_FALLBACK) }), owner)
+      continue
+    }
 
     // fenced code — taken whole, so nothing inside is interpreted
     const fence = /^(`{3,}|~{3,})\s*(\S*)/.exec(body)

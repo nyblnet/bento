@@ -73,6 +73,7 @@ import {
 } from './fields.ts'
 import { columnsOf, columnIdOf, chipText } from './fieldkinds.ts'
 import { esc } from './sanitize.ts'
+import { outlineOf } from './nav.ts'
 // TYPE-ONLY, and that is the whole cross-zone contract — see the header.
 import type {
   BentoDoc, Slide, SlideElement, TextElement, ShapeElement, ImageElement,
@@ -680,6 +681,28 @@ function blockChunk(b: Block, inline: Inline, ctx: Ctx): Chunk | null {
         text({ x: M + 24, y: y + 16, w: BODY_W - 48, h: h - 32, html: bodyHtml, color: ink }),
       ],
     }
+  }
+
+  // A TABLE OF CONTENTS becomes the agenda: the page's headings as a nested
+  // list (nav.ts outlineOf, the list the page draws). Not its fallback line —
+  // "Table of contents" alone on a slide is a heading with nothing under it.
+  if (b.type === 'toc') {
+    const heads = outlineOf(ctx.page)
+    if (!heads.length) return null
+    const top = Math.min(...heads.map((x) => x.level))
+    let html = ''
+    let plain = ''
+    let depth = -1
+    for (const head of heads) {
+      const d = head.level - top
+      while (depth < d) { html += '<ul>'; depth++ }
+      while (depth > d) { html += '</ul>'; depth-- }
+      html += `<li>${esc(head.text)}</li>`
+      plain += `${'  '.repeat(d)}• ${head.text}\n`
+    }
+    while (depth >= 0) { html += '</ul>'; depth-- }
+    const h = textHeight(plain.trimEnd(), BODY_W - LIST_INSET, BODY_FS) + 8
+    return { h, make: (y, ink) => [text({ x: M, y, w: BODY_W, h, html, color: ink })] }
   }
 
   if (b.type === 'pagelink') {

@@ -49,11 +49,12 @@ import { SPEC, mdLayout, withBlockId, type MdCtx } from './blocks'
 import { effectiveParents } from './model'
 import { columnsOf, columnIdOf, chipText } from './fieldkinds.ts'
 import { referencedBlocks, wikiBlockLinks, needsCaret, withCaret } from './blockrefs.ts'
+import { outlineOf, plainOf, slugger } from './nav.ts'
 import {
   issuesOf, passesFilter, sortRows, fieldByKey, optionOf, fieldsOf,
 } from './fields'
 import type { Store } from './store'
-import type { Block, SpacesDoc } from './model'
+import type { Block, SpacesDoc, Page } from './model'
 
 export interface AboutHooks {
   store: Store
@@ -576,7 +577,24 @@ function shortStamp(iso: string): string {
  * the download (below) and a copied range of blocks (clipboard.ts), so a
  * board copied out says exactly what the same board downloaded says.
  */
-export function markdownContext(store: Store): MdCtx {
+/** `one` when a single page is written, so a `toc` block's anchors are numbered over that page alone. */
+export function markdownContext(store: Store, one?: Page): MdCtx {
+  // GITHUB'S HEADING ANCHORS ARE NUMBERED PER FILE — the second "Notes" in a
+  // file is `#notes-1` — so one slugger is fed every heading this export
+  // writes, page titles included, in the order the walk below writes them.
+  // Built on the first `toc` block's request; a space without one never pays.
+  let slugOf: Map<string, string> | undefined
+  const fileSlugs = (): Map<string, string> => {
+    const slug = slugger()
+    const ids = new Map<string, string>()
+    for (const { page } of one ? [{ page: one }] : store.tree()) {
+      slug(page.title)
+      for (const b of page.blocks) {
+        if (b.type === 'h1' || b.type === 'h2' || b.type === 'h3') ids.set(b.id, slug(plainOf(b.html)))
+      }
+    }
+    return ids
+  }
   return {
     // a page in the Trash is not in the export, so a card to one is a card to
     // a page that is not there
@@ -595,6 +613,13 @@ export function markdownContext(store: Store): MdCtx {
         const x = (c as { x?: unknown }).x, y = (c as { y?: unknown }).y
         return typeof x === 'number' && typeof y === 'number' && Number.isFinite(x) && Number.isFinite(y) ? [x, y] : null
       })
+    },
+    // A `toc` block's links: its page's outline (nav.ts, the same list the
+    // screen draws), each heading with the anchor GitHub gives it in THIS file.
+    headingsOf: (b: Block) => {
+      const page = store.doc.pages.find((p) => p.blocks.includes(b))
+      const slugs = (slugOf ??= fileSlugs())
+      return outlineOf(page).map((h) => ({ level: h.level, text: h.text, slug: slugs.get(h.id) ?? '' }))
     },
     // DERIVED THE SAME WAY THE SCREEN DERIVES IT — same filter, same sort, same
     // grouping — so the file you download is the board you were looking at. A
@@ -643,7 +668,6 @@ export function markdownContext(store: Store): MdCtx {
  */
 export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
   const out: string[] = []
-  const ctx = markdownContext(store)
   // ONE traversal, store.tree() — not a second walk over index.children.
   // That second walk is how a page-tree CYCLE dropped pages out of the export
   // while they sat in the file: neither page is reachable from the root, so
@@ -667,6 +691,7 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
   // ONE PAGE is a note: that page alone, as a top-level heading, which is the
   // unit the importer reads back as one page (markdown.ts parseNote).
   const one = opts.page !== undefined ? store.index.page.get(opts.page) : undefined
+  const ctx = markdownContext(store, one)
   const walk = () => {
     for (const { page, depth } of one ? [{ page: one, depth: 0 }] : store.tree()) {
       out.push(`${'#'.repeat(Math.min(depth + 1, 6))} ${page.title}`, '')

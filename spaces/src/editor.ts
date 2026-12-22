@@ -97,6 +97,7 @@ import { setTabTitle } from './tabtitle.ts'
 import { handlePaste, handleCopy, copyBlock, type ClipHost } from './clipboard.ts'
 import { moveToTrash, trashSideRow, trashBanner, lockDeletedPage, watchTrashLinks, type TrashHost } from './trashui.ts'
 import { withoutTrash } from './trash.ts'
+import { NavUi } from './navui.ts'
 
 const CTRL = navigator.platform.toLowerCase().includes('mac') ? 'metaKey' : 'ctrlKey'
 
@@ -261,6 +262,8 @@ export class Editor {
   private comments: CommentsUi
   /** block references: copy, follow, the counts and the grouped backlinks */
   private refs!: BlockRefsUi
+  /** favorites, recents and the outline — the reader's, never the file's (navui.ts) */
+  private nav: NavUi
   private format!: FormatBar
   onSave: (() => void) | null = null
   onSaveAs: ((suffix: string) => void) | null = null
@@ -313,6 +316,17 @@ export class Editor {
       popover: (anchor, build) => this.popover(anchor, (pop) => build(pop, () => this.closeOverlay())),
       status: (msg, ms) => this.status(msg, ms),
       editable: () => !this.store.readOnly && !this.reading,
+    })
+    // BEFORE build(): the page list it paints carries the Favorites section
+    this.nav = new NavUi({
+      store: this.store,
+      main: () => this.main,
+      go: (id) => { this.store.goToPage(id); this.closeDrawer() },
+      label: (page) => this.pageLabel(page),
+      icon: (icon) => pageIcon(icon),
+      menu: (anchor, label, fill) => { this.menuAt(anchor, label, fill) },
+      status: (msg) => this.status(msg),
+      paintTree: () => this.paintTree(),
     })
     this.build()
     // AFTER build(): `main` exists by then, and the marker layer is painted
@@ -671,6 +685,8 @@ export class Editor {
     if (this.readingView) this.readB.classList.add('sp-on')
     corner.append(this.readB)
     body.append(this.pagesPanel.root, this.main, corner, this.inspPanel.root)
+    // the outline floats in the same corner, top-end of the page (navui.ts)
+    this.nav.mount(corner)
     this.root.append(bar, body)
 
     // WHICH BLOCK THE PANEL MEANS. Capture-phase on the page, because the
@@ -1059,6 +1075,9 @@ export class Editor {
     const acts = el('div', 'sp-side-acts')
     acts.append(graphB, split)
     head.append(acts)
+    // Favorites first, as in Notion and Obsidian; absent until something is starred
+    const favs = this.nav.favoritesSection()
+    if (favs) this.sidebar.append(favs)
     this.sidebar.append(head)
 
     const list = el('ul', 'sp-tree')
@@ -1112,7 +1131,7 @@ export class Editor {
       more.title = t('Page options')
       more.setAttribute('aria-label', t('Page options'))
       more.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); this.openPageMenu(page.id, more) })
-      a.append(more)
+      a.append(this.nav.starButton(page.id), more)
 
       li.append(a)
       list.append(li)
@@ -3768,6 +3787,9 @@ export class Editor {
       if (at) { e.preventDefault(); this.refs.copyLink(at.id) }
       return
     }
+    // ⇧⌘F stars the page in view. It fell through to find before, by accident
+    // (no shift test); find keeps ⌘F.
+    if (mod && e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); this.nav.toggleFavorite(s.pageId); return }
     if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); this.openFind(); return }
     if (mod && e.altKey && e.key.toLowerCase() === 'n') { e.preventDefault(); if (!this.readingView) this.newPage(); return }
     if (mod && e.shiftKey && e.key.toLowerCase() === 'j') { e.preventDefault(); if (!this.readingView) this.openJournal(); return }
@@ -3967,7 +3989,9 @@ export class Editor {
     if (i <= 0) return
     const prev = page.blocks[i - 1]
     const b = page.blocks[i]
-    if (prev.type === 'divider') { s.commit(() => { page.blocks.splice(i - 1, 1) }); this.paintPage(); this.focusBlock(id); return }
+    // a `toc` is not text either: merged into, the line vanished into its
+    // hidden fallback (toc.ts) — so, like a divider, the key removes it
+    if (prev.type === 'divider' || prev.type === 'toc') { s.commit(() => { page.blocks.splice(i - 1, 1) }); this.paintPage(); this.focusBlock(id); return }
     const at = (prev.html ?? '').length
     s.commit(() => {
       prev.html = (prev.html ?? '') + (b.html ?? '')
@@ -4289,6 +4313,7 @@ export class Editor {
         [M('alt', 'mod', 'N'), t('New page')],
         [M('shift', 'mod', 'J'), t("Today's journal")],
         [M('shift', 'mod', 'I'), t('New issue')],
+        [M('shift', 'mod', 'F'), t('Add or remove from favorites')],
       ]],
       [t('The workspace'), [
         ['[', t('Show or hide the page list')],
@@ -4489,7 +4514,8 @@ export class Editor {
       const run = () => {
         const q = input.value.trim().toLowerCase()
         results.innerHTML = ''
-        if (!q) return
+        // nothing typed: the pages this reader opened last (navui.ts)
+        if (!q) { this.nav.recentRows(results, close); at = 0; mark(); return }
         // `#` SWITCHES THE QUESTION. Full text already finds `#recipe` — it is
         // literally in the prose — but it finds it the way it finds any other
         // word: a list of pages that happen to contain the string. A leading
@@ -4571,6 +4597,7 @@ export class Editor {
         else if (e.key === 'Enter') rows()[at]?.click()
       })
       card.append(input, results)
+      run()
     }, { top: true })
   }
 
@@ -5167,6 +5194,7 @@ export class Editor {
           if (h) { h.focus(); selectAll(h) }
         })
       } })
+      this.nav.pageMenuRows(m, pageId, anchor)
 
       row(m, { icon: ICONS.plus, label: t('New page inside'), run: () => this.newPage(pageId) })
       // Moved here from ⋯ (DECISIONS 2026-09-26): it acts on ONE page, and the
