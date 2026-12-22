@@ -73,6 +73,8 @@ export const ENTRIES = [
   { rig: 'test-dash-numfmt-browser.mjs', tier: 'full', why: 'drives a browser (about 5 s here): the cell panel\'s Custom… code, its live preview and the painted colour' },
   { rig: 'test-dash-xlsx-grid.ts', tier: 'fast', why: 'xlsx worksheets as spreadsheets, import and export round trip, size guards: about 2.5 s alone (most of it the 200,001-cell guard, written stored rather than deflated to keep it there)' },
   { rig: 'test-dash-xlsx-grid-browser.mjs', tier: 'full', why: 'a browser rig beyond dash\'s one headless load: Import Excel lands a spreadsheet whose =SUM recomputes after an edit, then exports it (3 s alone, 6.7 s in a loaded quick check). The import and export themselves are in test-dash-xlsx-grid.ts (fast)' },
+  { rig: 'test-dash-merge.ts', tier: 'fast', why: 'dash merged cells in node (under 1 s): the model, the merge patches, formulas reading covered cells as empty, and the previous build keeping `merges` through a save' },
+  { rig: 'test-dash-merge-browser.mjs', tier: 'full', why: 'drives a browser (about 6 s here): merged-cell geometry, selection, arrows, typing, undo and a scrolled-off anchor in the built shell; the rules are fast rows in test-dash-merge.ts' },
   { rig: 'test-type-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for type (3 s)' },
   { rig: 'test-talk-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for talk: boots from file://, posts, reopens its saved copy (2 s)' },
   { rig: 'test-form-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for form: boots the built shell, fills a form copy and imports the sealed response (4 s)' },

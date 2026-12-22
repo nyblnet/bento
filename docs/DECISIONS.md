@@ -18736,3 +18736,39 @@ and its mutant rig.
 - **Frozen panes on a spreadsheet** are stored as `CanvasSheet.frozen` (`{rows, cols}`, sheet rows and
   columns) and round-trip through export; the canvas grid does not draw them yet.
 
+
+## 2026-12-21 — dash merged cells: a sheet field, one register, covered cells read empty
+
+- **Format.** `CanvasSheet.merges?: Array<{ r0, c0, r1, c1 }>`, 0-based and inclusive (the grid's own row/column
+  numbers), one entry per rectangle, top-left = anchor. Optional and additive: absent means none; an older dash keeps
+  it through a save (proved against the real previous build in `scripts/test-dash-merge.ts`). Readers validate on
+  every read and never repair (`dash/src/merge.ts` `mergesOf`); an overlap keeps the earlier entry; writers keep
+  every entry they were not asked to change verbatim, unknown fields included.
+- **Sync.** Written with the existing `setSheetProps`, so the whole list is ONE last-writer-wins register per sheet —
+  the bargain `validations` and `condfmt` already make. Two people merging different ranges of one sheet at the same
+  instant keep one list. No new patch op and no crdt.ts change. A per-merge register would need a crdt.ts arm and an
+  overlap rule across replicas; revisit only if concurrent merging turns out to matter.
+- **Semantics follow Excel.** Merging keeps the upper-left value (an empty anchor takes the first value in reading
+  order) and discards the others' values after asking; their formatting stays. A formula referencing a covered,
+  non-anchor cell reads it as empty, whatever is stored there (`canvasCellSource`), so a peer's concurrent write
+  under a merge converges and stays invisible until the merge is undone. Fill into a merge and paste that would
+  split one are refused with Excel's sentences.
+- **Known sync limit (review finding, not yet fixed).** Concurrent merges on one sheet keep one `merges` list, but
+  the LOSING merge's discarded values were cleared by their own per-cell writes, which do not lose — so those values
+  are gone with no merge to account for them (likewise an undo of a merge restores a list that can drop a peer's
+  later merge). Two lossless fixes were weighed and both need a maintainer call: (a) a per-merge register in
+  `dash/src/sync/crdt.ts` — an older build receiving the new key space writes it as a stray sheet property, so it
+  needs a SYNC_V bump; (b) keep covered values in the model, hidden, and clear them on Unmerge — lossless and
+  old-peer-safe, but the discarded text stays in the saved file and an older build displays it, and every reader of
+  `cells` (print, preview, find, copy, promote, to-columns) must learn to hide covered cells. Until then Excel's
+  discard stands.
+- **Spill, selection, rows.** An array result may not land on any cell of a merge, the formula's own anchor included
+  when the result is larger than one cell (`#SPILL!`, Excel's "Spill range has merged cell"). Merge refuses a
+  multi-range (⌘-click) selection with Excel's sentence; Unmerge acts per range. Merges are stored by absolute
+  position, so whatever inserts or deletes canvas rows/columns MUST move them: `shiftMerges(raw, axis, at, count)` in
+  `dash/src/merge.ts` is the rule (Excel's: shift, grow when inserted inside, shrink/drop on delete), held by
+  `scripts/test-dash-merge.ts` — PR #1135's `gridshift.ts shiftCanvas` must call it and write the result with
+  `setSheetProps`.
+- **.xlsx.** A worksheet imports as a DATASET (no merges there; `<mergeCells>` still finds the header and is reported)
+  and export writes datasets only. Merges therefore ride the spreadsheet-kind .xlsx path when it exists
+  (docs/dash-sheet-kinds.md); `mergesFromXlsx` / `mergeCellsXml` in `dash/src/xlsx.ts` are that path's codec, tested now.

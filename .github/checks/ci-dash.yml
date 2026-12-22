@@ -139,6 +139,14 @@ jobs:
         # Excel's total and recomputes when B5 is edited, and the .xlsx export
         # writes the formula back as a formula.
         run: node scripts/test-dash-xlsx-grid-browser.mjs
+      - name: Merged cells paint, select and move as one cell
+        # B2:D3 merged and centred paints ONE cell whose rect matches the
+        # B..D headers and rows 2..3, value centred; a click on D3 selects the
+        # whole merge; arrows step over it; typing writes B2; a formula reads
+        # a covered cell as empty; Unmerge from the cell panel; one undo; a
+        # merge whose anchor is scrolled off still paints; fill into a merge
+        # is refused with Excel's sentence.
+        run: node scripts/test-dash-merge-browser.mjs
       - name: Release pins in Chromium
         # bento/connect K4 (security §18/§36): this build's pins come from its
         # own bytes, a real file its ⌘S saved, and it boots under them while its

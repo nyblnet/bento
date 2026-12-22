@@ -803,6 +803,16 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-numfmt.ts
 
+    - name: dash — merged cells
+      # Merge & centre, Merge across, Merge cells and Unmerge as patches over
+      # the sheet's optional `merges` (Excel's rules: the upper-left value
+      # survives, the rest are counted before they are discarded, one undo
+      # step); a formula reads a covered cell as empty; the commit this
+      # feature branched from opens, edits and saves a file with merges and
+      # keeps them. A ref that cannot be fetched fails.
+      shell: bento-step {0}
+      run: node scripts/test-dash-merge.ts
+
     - name: dash — a table placed inside a grid
       # Tables placed inside a grid (docs/dash-unified.md): the rectangle a
       # table covers, which part of which table a grid cell is, and the parse

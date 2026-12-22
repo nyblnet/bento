@@ -416,6 +416,12 @@ export function mountPanels(host: PanelsHost): Panels {
           commit,
           rerender: () => render(true),
           value: grid.cursorValue(),
+          merge: {
+            touches: grid.selectionTouchesMerge(),
+            range: grid.sel.isRange() && grid.sel.extra.length === 0,
+            run: (mode) => { grid.mergeSelection(mode); render(true) },
+            unmerge: () => { grid.unmergeSelection(); render(true) },
+          },
           message: cellMessage,
           say: (m) => {
             // Shown until the next edit or the next selection — a refusal is

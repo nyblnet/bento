@@ -2537,6 +2537,21 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // harness can read the locale it is about to be judged in.
     i18n: i18nApi,
     addComment: () => comments.commentOnSelection(),
+    /**
+     * MERGED CELLS on the open spreadsheet sheet (merge.ts). `ref` selects an
+     * A1 range first (else the current selection is used). When values would
+     * be discarded the reader is asked, unless `discard` answers for them:
+     * true merges anyway, false refuses. Answers whether anything changed.
+     */
+    merge: (mode: 'center' | 'across' | 'cells' = 'center', ref?: string, discard?: boolean): boolean => {
+      if (ref !== undefined && !grid.selectRef(ref)) return false
+      return grid.mergeSelection(mode, discard === undefined ? undefined : () => discard)
+    },
+    unmerge: (ref?: string): boolean => {
+      if (ref !== undefined && !grid.selectRef(ref)) return false
+      return grid.unmergeSelection()
+    },
+    merges: (): string[] => grid.merges(),
     stats: () => ({ rows: rowCount(store.doc), bytes: docBytes(store.doc), budget: docBudget(canWriteInPlace()) }),
   }
 }

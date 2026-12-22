@@ -738,6 +738,44 @@ export interface CellPropsHost {
   rerender(): void
   /** the value the cursor cell SHOWS — a formula's result, not its absent `v` */
   value?: unknown
+  /** MERGED CELLS (merge.ts) — absent where the host cannot merge */
+  merge?: MergeHost
+}
+
+/** What the Merge block needs from the grid that owns the selection. */
+export interface MergeHost {
+  /** is any cell of the selection merged — what enables Unmerge */
+  touches: boolean
+  /** more than one cell selected — what enables the three merges */
+  range: boolean
+  run(mode: 'center' | 'across' | 'cells'): void
+  unmerge(): void
+}
+
+/**
+ * Excel's four merge commands, as buttons. Kept OUT of the format strip and
+ * the grid's menus (other work owns those); this panel is where a cell's
+ * shape is decided, and a merge is a cell's shape.
+ */
+export function buildMergeSection(host: HTMLElement, kit: PanelKit, m: MergeHost, readOnly: boolean): void {
+  kit.section(host, t('Merge'))
+  const wrap = document.createElement('div')
+  wrap.className = 'dp-merge'
+  const btn = (label: string, on: boolean, fn: () => void, id: string): void => {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'dp-btn dp-block'
+    b.dataset.merge = id
+    b.textContent = label
+    b.disabled = readOnly || !on
+    b.addEventListener('click', fn)
+    wrap.appendChild(b)
+  }
+  btn(t('Merge & centre'), m.range, () => m.run('center'), 'center')
+  btn(t('Merge across'), m.range, () => m.run('across'), 'across')
+  btn(t('Merge cells'), m.range, () => m.run('cells'), 'cells')
+  btn(t('Unmerge cells'), m.touches, () => m.unmerge(), 'unmerge')
+  host.appendChild(wrap)
 }
 
 /** The presets a SPREADSHEET cell offers — every kind there is, since the cell
@@ -1041,6 +1079,8 @@ export function buildCellProps(ctx: CellPropsHost): void {
   // cellfmt.ts. This kind's own contribution above it is the FORMAT block,
   // which is where its cell types are decided.
   buildAppearanceSection({ host, kit, cell: cell as Appearance | undefined, readOnly, write: style })
+
+  if (ctx.merge) buildMergeSection(host, kit, ctx.merge, readOnly)
 
   if (ctx.message) kit.note(host, ctx.message)
 }

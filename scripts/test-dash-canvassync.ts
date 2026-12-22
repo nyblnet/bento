@@ -45,6 +45,7 @@ import type { Op, SyncStateJSON } from '../dash/src/sync/crdt.ts'
 import { applyPatch } from '../dash/src/store.ts'
 import type { Patch } from '../dash/src/store.ts'
 import type { CanvasCell, CanvasSheet, DashDoc } from '../dash/src/model.ts'
+import { mergesOf, planMerge, planUnmerge, isHiddenByMerge } from '../dash/src/merge.ts'
 
 let failures = 0
 let checks = 0
@@ -310,6 +311,15 @@ function randomMutation(r: Replica, rnd: () => number): Patch[] {
     }
     case 6:
       return [{ op: 'setTitle', title: `Workbook ${Math.floor(rnd() * 1000)}` }]
+    case 7: {
+      // MERGE or UNMERGE (merge.ts) — the patches the grid commits: the
+      // discarded values and the `merges` list in ONE commit
+      const r0 = Math.floor(rnd() * 5)
+      const c0 = Math.floor(rnd() * 3)
+      const box = { top: r0, left: c0, bottom: r0 + Math.floor(rnd() * 2), right: c0 + 1 }
+      if (rnd() < 0.3) { const u = planUnmerge(sh, box); return u ? [u] : [] }
+      return planMerge(sh, box, pick(['center', 'across', 'cells'] as const))?.patches ?? []
+    }
     default:
       return []
   }
@@ -396,6 +406,53 @@ function randomMutation(r: Replica, rnd: () => number): Patch[] {
 
 const pair = () => [new Replica('A'), new Replica('B')] as const
 const cell = (r: Replica, a1: string, sheet = 'c1'): CanvasCell | undefined => cv(r.doc, sheet)?.cells[a1]
+
+{
+  // MERGED CELLS ride on `setSheetProps` — one register for the sheet's whole
+  // `merges` list, as `validations` and `condfmt` do (merge.ts header).
+  console.log('a merge and a concurrent write UNDER it converge, and the covered value reads as hidden…')
+  const [A, B] = pair()
+  const plan = planMerge(cv(A.doc, 'c1')!, { top: 1, left: 0, bottom: 2, right: 1 }, 'center')!
+  const oa = A.commit(plan.patches)
+  const ob = B.commit([{ op: 'setCanvasCells', sheet: 'c1', cells: { C9: { v: 1 }, B3: { v: 4321 } } }])
+  A.receive(ob)
+  B.receive(oa)
+  ok(A.fingerprint() === B.fingerprint(), 'merge-vs-write converged')
+  ok(A.stateFingerprint() === B.stateFingerprint(), 'and the sync state with it')
+  const ms = mergesOf(cv(B.doc, 'c1'))
+  ok(JSON.stringify(ms) === JSON.stringify([{ r0: 1, c0: 0, r1: 2, c1: 1 }]), `both replicas hold the merge A2:B3 (${JSON.stringify(ms)})`)
+  ok(cell(A, 'A2')?.align === 'center' && cell(A, 'A2')?.v === 'EMEA', `the anchor kept its value and was centred: ${JSON.stringify(cell(A, 'A2'))}`)
+  ok(isHiddenByMerge(ms, 2, 1), 'B3 — where the concurrent value landed — is covered, so it shows and computes as empty')
+}
+{
+  // KNOWN LIMIT, not a goal: the losing merge's DISCARDED values stay
+  // discarded (they were cleared by their own cell writes, which do not lose).
+  // docs/DECISIONS.md 2026-12-21 (merged cells) records it and the fix it
+  // needs; this row holds only that both replicas agree.
+  console.log('two people merge DIFFERENT ranges of one sheet at once — one list wins, on both…')
+  const [A, B] = pair()
+  const oa = A.commit(planMerge(cv(A.doc, 'c1')!, { top: 0, left: 2, bottom: 0, right: 3 }, 'cells')!.patches)
+  const ob = B.commit(planMerge(cv(B.doc, 'c1')!, { top: 6, left: 0, bottom: 7, right: 1 }, 'cells')!.patches)
+  A.receive(ob)
+  B.receive(oa)
+  ok(A.fingerprint() === B.fingerprint(), 'concurrent merges converged')
+  const ma = JSON.stringify(cv(A.doc, 'c1')?.merges)
+  ok(ma === JSON.stringify(cv(B.doc, 'c1')?.merges) && (cv(A.doc, 'c1')?.merges as unknown[]).length === 1,
+    `one register, one list — the documented bargain (${ma})`)
+}
+{
+  console.log('merge, then undo it while a peer formats the anchor — converges, the merge gone everywhere…')
+  const [A, B] = pair()
+  const oa = A.commit(planMerge(cv(A.doc, 'c1')!, { top: 0, left: 0, bottom: 0, right: 1 }, 'center')!.patches)
+  B.receive(oa)
+  const ob = B.commit([{ op: 'setCanvasCells', sheet: 'c1', cells: { A1: { ...cell(B, 'A1')!, bold: true } } }])
+  const ou = A.undo()
+  A.receive(ob)
+  B.receive(ou)
+  ok(A.fingerprint() === B.fingerprint(), 'merge-undo-vs-format converged')
+  ok(!('merges' in cv(A.doc, 'c1')!) && !('merges' in cv(B.doc, 'c1')!), 'no `merges` key left on either replica')
+  ok(cell(A, 'B1')?.v === 'Amount', `the value the merge discarded is back: ${JSON.stringify(cell(A, 'B1'))}`)
+}
 
 {
   // THE FAILURE THIS WORK EXISTS TO FIX. Whole-document snapshots made this

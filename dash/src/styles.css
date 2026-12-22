@@ -1860,3 +1860,12 @@ button.dx-pitem:hover { background: var(--hover); }
    against a real mouse where it stands; this one has the strip to itself. */
 .dg-canvas .dg-grip { right: 0; width: 6px; }
 .dg-canvas .dg-gutter { position: sticky; }
+
+/* ————— merged cells (merge.ts) —————
+   One absolutely placed cell over the rectangle, above the blank placeholders
+   that keep each row's layout (grid.ts `mergeOverlays`). Opaque, so the grid
+   lines of the cells it covers do not show through; under the row gutter
+   (z 3) and the selection outline (z 4). */
+.dg-cell.dg-merge { position: absolute; z-index: 2; background: var(--bg); }
+.dg-cell.dg-merge.dg-cursor { z-index: 2; }
+.dg-cell.dg-merged { color: transparent; }
