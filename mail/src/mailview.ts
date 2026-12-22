@@ -577,7 +577,9 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
 
   // ───────────────────────────────────────────────────────────── reader
   const openedThread = (): Thread | null => (openMsg ? index.of.get(openMsg) ?? null : null);
-  const cursorThread = (): Thread | null => (cursorMsg ? index.of.get(cursorMsg) ?? null : null);
+  /** The list's cursor. None while Files is in the list's place: a key such as
+   *  e must never act on a conversation nobody can see. */
+  const cursorThread = (): Thread | null => (cursorMsg && !files.active() ? index.of.get(cursorMsg) ?? null : null);
   /** what a key or a toolbar button acts on */
   const target = (): Thread | null => openedThread() ?? cursorThread();
 
@@ -710,7 +712,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   /** Leave the conversation that is about to go, with the cursor on the next one. */
   function stepPast(th: Thread) {
     const i = rowAt.get(th.id);
-    const next = i === undefined ? undefined : rows[i + 1] ?? rows[i - 1];
+    // from Files there is no next: the rows are of a list that is not shown
+    const next = i === undefined || files.active() ? undefined : rows[i + 1] ?? rows[i - 1];
     cursorMsg = next ? next.items[next.items.length - 1].msg.id : '';
     if (openedThread() === th) { openMsg = ''; setPane('list'); }
   }
@@ -934,7 +937,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
 
   // ────────────────────────────────────────────────────────── the cursor
   function moveCursor(by: number) {
-    if (!rows.length) return;
+    if (!rows.length || files.active()) return;
     const cur = cursorThread();
     let i = cur ? rowAt.get(cur.id) ?? -1 : -1;
     i = i < 0 ? (by > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, i + by));
