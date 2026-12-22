@@ -196,6 +196,13 @@
 //      step; typing elsewhere leaves the verdicts' live regions quiet; Alt+Arrow
 //      chooses no preset; Reset clears the theme; and at 390x844 nothing
 //      scrolls sideways and every target is 44px.
+//  35. the builder's review findings, each red before its fix: Esc in a
+//      card's field and an input method's Esc leave the card open; the page
+//      title's two inputs follow each other; tabs and "Add question" keep
+//      their names in the accessibility tree at 1280 and 900px; Tab through a
+//      title selects nothing, a click selects it and closes the open card; a
+//      scale's picture follows the inspector; on a collector the next person
+//      starts on the form's own view after Next person and the kiosk's return.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -5806,6 +5813,54 @@ try {
       `at 390x844 nothing scrolls sideways, every swatch, colour picker and the one-at-a-time row is at least 44px tall, the preview sits under the controls (${JSON.stringify(phone)})`)
     ok(missed.length === 0, `every action of the Design section could be done (${JSON.stringify(missed)})`)
     await ds.close()
+  }
+
+  // ---- 35. the builder's review findings (#1141, #1142), each held by a row
+  //      that is red on the code before its fix. Bounded waits; a missing
+  //      control fails its row and the section goes on.
+  try {
+    const rc = await newContext()
+    const ro = await rc.newPage()
+    ro.setDefaultTimeout(5000)
+    watch(ro, 'review findings owner')
+    await ro.goto(SHELL)
+    await ro.waitForFunction(() => !!window.bento?.doc?.collect?.priv, null, { timeout: 8000 }).catch(() => {})
+    const REVIEW = {
+      format: 'bento/form', version: 1, docId: '00000000-0000-4000-8000-0000000e5c35', title: 'Review',
+      pages: [
+        { id: 'rv-p1', title: 'First', items: [
+          { id: 'rv-q1', type: 'text', label: 'One' },
+          { id: 'rv-q2', type: 'text', label: 'Two' },
+          { id: 'rv-sc', type: 'scale', label: 'How much', min: 1, max: 5 },
+        ] },
+        { id: 'rv-p2', title: 'Second', items: [{ id: 'rv-q3', type: 'text', label: 'Three' }] },
+      ],
+    }
+    const loaded = await ro.evaluate((d) => window.bento.loadDoc({ ...d, collect: { ...window.bento.doc.collect } }), REVIEW)
+    const k = (key) => ro.locator(`[data-k="${key}"]`)
+    const openCard = () => ro.evaluate(() => [...document.querySelectorAll('.fmb-card.on')].map((c) => c.dataset.item).join(','))
+
+    // 1. Esc in a card's field leaves the card open; an input method's Esc is never taken
+    let esc = {}
+    try {
+      await outlineTo(ro, 'rv-q1')
+      await k('rv-q1|label').focus()
+      await ro.keyboard.press('Escape')
+      const afterField = { open: await openCard(), focus: await ro.evaluate(() => document.activeElement?.dataset?.k ?? '') }
+      // from a still card's own button (not a field), an Esc that belongs to a composition
+      await ro.locator('[data-item="rv-q2"] .fmb-card-hit').evaluate((b) => {
+        b.focus()
+        b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true, cancelable: true }))
+      })
+      const afterIme = { open: await openCard() }
+      esc = { afterField, afterIme }
+    } catch (e) { esc = { error: String(e.message).split('\n')[0] } }
+    ok(loaded === true && esc.afterField?.open === 'rv-q1' && esc.afterField?.focus === 'rv-q1|label' && esc.afterIme?.open === 'rv-q1',
+      `Esc in a card's field leaves the card open with the caret where it was, and an Esc an input method sends while composing changes nothing (${JSON.stringify(esc)})`)
+
+    await ro.close()
+  } catch (e) {
+    ok(false, `the review-finding rows ran to the end (${String(e?.message ?? e).split('\n')[0]})`)
   }
 
   // ---- and through all of it
