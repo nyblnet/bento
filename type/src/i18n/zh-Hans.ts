@@ -4,6 +4,18 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Watermark…": "水印…",
+  "Watermark": "水印",
+  "Printed faintly behind the text of every page. It is part of the document: it is saved, shared and signed with it.": "以浅色印在每一页正文的后面。它是文档的一部分：会随文档一起保存、共享和签名。",
+  "None": "无",
+  "DRAFT": "草稿",
+  "CONFIDENTIAL": "机密",
+  "DO NOT COPY": "禁止复制",
+  "SAMPLE": "样本",
+  "Your own text": "自定义文字",
+  "Direction": "方向",
+  "Diagonal": "斜向",
+  "Horizontal": "水平",
   "Header & footer…": "页眉和页脚…",
   "Header & footer": "页眉和页脚",
   "Header": "页眉",

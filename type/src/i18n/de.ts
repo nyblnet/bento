@@ -4,6 +4,18 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "Watermark…": "Wasserzeichen…",
+  "Watermark": "Wasserzeichen",
+  "Printed faintly behind the text of every page. It is part of the document: it is saved, shared and signed with it.": "Wird blass hinter dem Text jeder Seite gedruckt. Es ist Teil des Dokuments: Es wird mit ihm gespeichert, geteilt und signiert.",
+  "None": "Keins",
+  "DRAFT": "ENTWURF",
+  "CONFIDENTIAL": "VERTRAULICH",
+  "DO NOT COPY": "NICHT KOPIEREN",
+  "SAMPLE": "MUSTER",
+  "Your own text": "Eigener Text",
+  "Direction": "Ausrichtung",
+  "Diagonal": "Diagonal",
+  "Horizontal": "Horizontal",
   "Header & footer…": "Kopf- und Fußzeile…",
   "Header & footer": "Kopf- und Fußzeile",
   "Header": "Kopfzeile",

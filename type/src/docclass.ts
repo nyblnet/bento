@@ -77,6 +77,7 @@ export const TYPE_FIELDS = {
   type: 'content',
   optical: 'content',
   running: 'content',
+  watermark: 'content',
   track: 'content',
   merge: 'content',
   fonts: 'content',

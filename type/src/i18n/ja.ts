@@ -4,6 +4,18 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Watermark…": "透かし…",
+  "Watermark": "透かし",
+  "Printed faintly behind the text of every page. It is part of the document: it is saved, shared and signed with it.": "すべてのページの本文の背後に薄く印刷されます。文書の一部として、保存・共有・署名の対象になります。",
+  "None": "なし",
+  "DRAFT": "下書き",
+  "CONFIDENTIAL": "社外秘",
+  "DO NOT COPY": "複製禁止",
+  "SAMPLE": "見本",
+  "Your own text": "任意のテキスト",
+  "Direction": "向き",
+  "Diagonal": "斜め",
+  "Horizontal": "水平",
   "Header & footer…": "ヘッダーとフッター…",
   "Header & footer": "ヘッダーとフッター",
   "Header": "ヘッダー",

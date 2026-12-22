@@ -4,6 +4,18 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Watermark…": "Filigrana…",
+  "Watermark": "Filigrana",
+  "Printed faintly behind the text of every page. It is part of the document: it is saved, shared and signed with it.": "Stampata in trasparenza dietro il testo di ogni pagina. Fa parte del documento: viene salvata, condivisa e firmata con esso.",
+  "None": "Nessuna",
+  "DRAFT": "BOZZA",
+  "CONFIDENTIAL": "RISERVATO",
+  "DO NOT COPY": "NON COPIARE",
+  "SAMPLE": "FAC-SIMILE",
+  "Your own text": "Testo personalizzato",
+  "Direction": "Direzione",
+  "Diagonal": "Diagonale",
+  "Horizontal": "Orizzontale",
   "Header & footer…": "Intestazione e piè di pagina…",
   "Header & footer": "Intestazione e piè di pagina",
   "Header": "Intestazione",

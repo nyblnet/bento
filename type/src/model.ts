@@ -391,6 +391,14 @@ export interface TypeDoc {
    * read through runhead.ts `liveRunning()`, which cleans it.
    */
   running?: unknown;
+  /**
+   * A page watermark ("DRAFT", "CONFIDENTIAL") — see wmark.ts. ABSENT MEANS
+   * NONE, so every file written before this existed prints byte-for-byte as it
+   * did. Typed `unknown` ON PURPOSE: parseDoc keeps whatever a file carries
+   * (a newer build's shape included) so a signature over it still verifies;
+   * read it only through liveWatermark(), which cleans it.
+   */
+  watermark?: unknown;
   revisions: Revision[];
   /** 128-bit, base64url. Salts the history commitment every signature carries.
    *  Minted at first sign, NEVER rotated, never synced (canon.ts newHistorySalt). */
@@ -956,6 +964,12 @@ export function parseDoc(raw: string): ParseResult {
   // would delete that value on the next save and make every signature read
   // "changed" merely because the file was opened. It rides through verbatim on
   // the spread above and is cleaned where it is READ (runhead.ts liveRunning).
+  // watermark: KEPT VERBATIM. It is signed content, and a newer build may write
+  // a shape this one does not know (a longer text, an angle we never heard of,
+  // keys we have no name for) — rewriting it here would lose that build's data
+  // on re-save and make every signature over it read "changed" merely because
+  // the file was opened. Rendering cleans it at every read (wmark.ts
+  // liveWatermark), which is the only place that needs a safe shape.
   if (typeof json.docId !== 'string' || !json.docId) repaired.push('minted a missing docId');
   // Comment threads: parse totally, THEN repair. The order matters and the
   // feature's note says why — repairing before an anchor moves would clamp it
