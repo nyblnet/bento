@@ -1987,6 +1987,36 @@ try {
     ok(typed[0] === 'd-edit' && typed[1] === 0 && (await item(p, 's2'))?.text === 'Cat',
       `while a label is being written, Alt+Shift+C opens no comment and Shift+C types a C (${JSON.stringify([typed, (await item(p, 's2'))?.text])})`)
 
+    // Escape puts the popover away, never the words; the canvas closes it too
+    await p.evaluate(() => window.bento.select(['s2']))
+    await frames(p)
+    await p.locator('.d-canvas').focus()
+    await p.keyboard.press('Alt+Shift+C')
+    await frames(p)
+    await pop.locator('textarea').fill('half a thought')
+    await p.keyboard.press('Escape')
+    await frames(p)
+    const away = await pop.count()
+    await p.locator('.d-canvas').focus()
+    await p.keyboard.press('Alt+Shift+C')
+    await frames(p)
+    const back = await pop.locator('textarea').inputValue()
+    await p.locator('.d-canvas').focus()
+    await p.keyboard.press('Escape')
+    await frames(p)
+    const fromCanvas = await pop.count()
+    await p.keyboard.press('Alt+Shift+C')
+    await frames(p)
+    await pop.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await p.locator('.d-canvas').focus()
+    await p.keyboard.press('Alt+Shift+C')
+    await frames(p)
+    const dropped = await pop.locator('textarea').inputValue()
+    await p.keyboard.press('Escape')
+    await frames(p)
+    ok(away === 0 && back === 'half a thought' && fromCanvas === 0 && dropped === '',
+      `Escape closes a comment from inside it or from the canvas and keeps what was typed; Cancel drops it (${JSON.stringify([away, back, fromCanvas, dropped])})`)
+
     // a comment on s2, then Escape in the middle of dragging s2: the pin goes back with it
     await p.evaluate(() => window.bento.select(['s2']))
     await frames(p)

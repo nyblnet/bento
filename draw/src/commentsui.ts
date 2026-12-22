@@ -207,6 +207,12 @@ export class CommentsUI {
       e.preventDefault(); e.stopImmediatePropagation()
       return
     }
+    // an open popover closes from the canvas too; a drag under way goes first
+    if (e.key === 'Escape' && this.pop && !this.host.canvas.busy) {
+      this.close(true)
+      e.preventDefault(); e.stopImmediatePropagation()
+      return
+    }
     if (this.placing && e.key === 'Enter') {
       // no pointer to say where: the middle of what is on screen
       const v = this.host.canvas.viewBox()
@@ -366,6 +372,8 @@ export class CommentsUI {
     about.textContent = this.aboutText(draft.el, store.page)
     about.dir = 'auto'
     const ta = this.textBox(t('Add a comment…'))
+    const key = `new ${draft.page} ${draft.el ?? ''}`
+    this.keepDraft(ta, key)
     const who = this.nameRow()
     const err = el('p', 'd-err')
     err.setAttribute('role', 'alert')
@@ -380,15 +388,26 @@ export class CommentsUI {
         made = addThread(store.doc, { id, page: draft.page, el: draft.el, x: draft.x, y: draft.y, author, at: new Date().toISOString(), text })
       })
       if (!made) { err.textContent = t('This drawing holds as many comments as it can.'); return }
+      this.drafts.delete(key)
       this.openThread(id)
     }
     ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); post() } })
     const foot = el('div', 'd-cfoot')
-    foot.append(el('span', 'd-grow'), btn('d-btn', t('Cancel'), () => this.close(true)), btn('d-btn d-primary', t('Comment'), post))
+    foot.append(el('span', 'd-grow'), btn('d-btn', t('Cancel'), () => { this.drafts.delete(key); this.close(true) }), btn('d-btn d-primary', t('Comment'), post))
     pop.append(about, ta, who.row, err, foot)
     this.queue()
     this.place()
     requestAnimationFrame(() => ta.focus({ preventScroll: true }))
+  }
+
+  /** Words typed and not posted, by what they are for. Escape and × put the
+   *  popover away, not the words; Cancel and posting drop them. In memory only:
+   *  an unposted comment is in neither the drawing nor the browser. */
+  private drafts = new Map<string, string>()
+
+  private keepDraft(ta: HTMLTextAreaElement, key: string): void {
+    ta.value = this.drafts.get(key) ?? ''
+    ta.addEventListener('input', () => { if (ta.value) this.drafts.set(key, ta.value); else this.drafts.delete(key) })
   }
 
   private textBox(placeholder: string): HTMLTextAreaElement {
@@ -422,6 +441,7 @@ export class CommentsUI {
     pop.append(body)
     if (this.editable) {
       const ta = this.textBox(t('Reply…'))
+      this.keepDraft(ta, `reply ${id}`)
       const who = this.nameRow()
       const err = el('p', 'd-err')
       err.setAttribute('role', 'alert')
@@ -433,7 +453,7 @@ export class CommentsUI {
         let made = false
         store.changeComments(() => { made = addReply(store.doc, id, { id: uid('c'), author, at: new Date().toISOString(), text }) })
         if (!made) { err.textContent = t('This drawing holds as many comments as it can.'); return }
-        ta.value = ''
+        this.drafts.delete(`reply ${id}`)
         this.openThread(id)
         requestAnimationFrame(() => this.pop?.querySelector<HTMLTextAreaElement>('.d-ctext')?.focus({ preventScroll: true }))
       }

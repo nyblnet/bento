@@ -1091,6 +1091,9 @@ export class Canvas {
     }
   }
 
+  /** a drag of any kind is under way */
+  get busy(): boolean { return !!this.drag }
+
   cancelDrag(): void {
     const d = this.drag
     this.drag = null
