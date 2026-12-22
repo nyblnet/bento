@@ -597,3 +597,28 @@ jobs:
         # bomb waits to be asked, Esc revokes every blob: URL, and nothing is
         # requested.
         run: node scripts/test-mail-attpreview-browser.mjs
+
+  mail-quotes-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Quoted history and signatures fold behind one control, by the keyboard
+        # A reply with 40 quoted lines shows its new text and "•••"; "." and
+        # Enter unfold and fold it. A gmail_quote folds INSIDE the sealed frame
+        # into a <details> that Tab and Enter open with no script; nothing in
+        # the quote runs or loads, folded or open. Stored bytes unchanged.
+        run: node scripts/test-mail-quotes-browser.mjs

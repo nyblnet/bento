@@ -87,6 +87,8 @@ export const ENTRIES = [
   { rig: 'test-mail-handover.ts', tier: 'fast', why: 'pure handover and print-text logic under node, well under a second' },
   { rig: 'test-mail-handover-browser.mjs', tier: 'full', why: 'four pages and two saved files driven by hand; the quick check keeps one headless load for mail (test-mail-boot-browser.mjs), and the handover logic is in test-mail-handover.ts (fast)' },
   { rig: 'test-mail-sanitize-browser.mjs', tier: 'full', why: 'about 17 s here: one page per attack, more than a hundred, so a load cannot be hidden by the next' },
+  { rig: 'test-mail-quotes.ts', tier: 'fast', why: 'pure node, well under a second: which end of a message folds as trimmed content, and what never does' },
+  { rig: 'test-mail-quotes-browser.mjs', tier: 'full', why: 'a second browser load for mail (about 6 s), the folds driven by the keyboard in and out of the frame; the rules are in test-mail-quotes.ts (fast), and the quick check keeps one headless load per app' },
   { rig: 'test-mail-attsniff.ts', tier: 'fast', why: 'pure classification of attachment bytes, well under a second; what a preview may show rests on it' },
   { rig: 'test-mail-attpreview-browser.mjs', tier: 'full', why: 'the attachment preview driven by keyboard in the built shell, about 5 s; the byte rules it relies on are in test-mail-attsniff.ts (fast)' },
   { rig: 'test-mail-trust.ts', tier: 'fast', why: 'pure node, well under a second: which authentication header is believed and when the reader warns, the rules every trust row rests on' },

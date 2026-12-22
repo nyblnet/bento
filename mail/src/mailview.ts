@@ -1322,6 +1322,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     // on row 1 unselected, and Enter there selects and opens that row
     mail('mail.open', 'go', () => t('Open conversation'), ['Enter', 'o'], () => { const th = focusedRowThread() ?? cursorThread(); if (th) openThread(th); }),
     mail('mail.search', 'go', () => t('Search'), ['/'], () => { search.focus(); search.select(); setPane('list'); }),
+    // quotes.ts: the quoted history and signature folded behind "•••"
+    mail('mail.trimmed', 'go', () => t('Show or hide trimmed content'), ['.'], () => { if (openedThread()) reader.toggleTrimmed(); }),
     mail('mail.archive', 'triage', () => t('Archive'), ['e'], () => archive()),
     mail('mail.delete', 'triage', () => t('Delete'), ['#'], () => remove()),
     mail('mail.star', 'triage', () => t('Star or unstar'), ['s'], () => { const th = target(); if (th) toggleStar(th); }),

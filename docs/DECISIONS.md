@@ -19267,3 +19267,29 @@ Settled with Send later (`mail/src/sendlater.ts`, `scheduled.ts`, `sync.ts`,
   `mail.att-preview`, `mail.att-next`, `mail.att-prev`). A chip with no preview still saves on click, as before.
 - **File names** are shown with direction overrides, isolates and control characters removed, and cut in the
   middle; the end sits in its own box that never clips, so padding cannot hide the extension on a phone; the saved name has the overrides removed too.
+
+## 2026-12-21 — bento/mail: trimmed content folds in the drawing only, and HTML quotes fold inside the frame (unreleased)
+
+- **Only the drawing changes.** `mail/src/quotes.ts` finds the quoted history
+  and signature at the END of a plain-text body; the reader folds them behind
+  "•••" (key `.`, command `mail.trimmed`). Stored bytes, search, export, reply
+  quoting and the body index never see it.
+- **Conservative.** One trailing piece only, never fewer than three non-blank
+  lines, never the only content, never an answer written between or below
+  quotes, never what a forward forwards (a forward header line, or a subject
+  starting Fwd:/FW:/WG:/TR:/RV:/I:/ENC:). Attribution patterns require a digit
+  ("On Monday she wrote:" is prose). Defaults: signatures fold; a quote folds
+  when it repeats an earlier message in the conversation (half its five-word
+  runs) or is 8+ lines; a short quote of something not here stays open.
+- **HTML: the sanitizer wraps, the frame toggles.** `sanitizeHtml(..., { trim })`
+  marks quote blocks from SOURCE attributes (gmail_quote, blockquote[type=cite],
+  moz-cite-prefix, yahoo_quoted, Outlook's #divRplyFwdMsg / #appendonsend and
+  what follows them) with its own `data-q`, then wraps the trailing ones in
+  `<details data-trim><summary>•••</summary>`, created by the sanitizer and
+  removed of every marker. A message's own `<details>` stays unwrapped (not on
+  the allowlist). `<details>` opens by Tab and Enter inside the empty-sandbox
+  srcdoc frame in Chromium with no script (measured; WebKit not installed
+  here). The frame cannot report its state, so a control outside it (and `.`)
+  draws the frame again with the fold open. HTML quotes always fold by default.
+- Guarded by `scripts/test-mail-quotes.ts` (fast) and
+  `scripts/test-mail-quotes-browser.mjs` (full).
