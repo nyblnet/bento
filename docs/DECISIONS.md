@@ -18677,3 +18677,12 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-22 — kernel: a recovery write is stored when its transaction completes
+
+- **Decision.** In `kernel/src/autosave.ts` the transaction decides, never the request alone. A write is reported
+  stored on `complete`; an abort, an error or a synchronous throw is `null` (so `putRecovery` returns false). Every
+  call settles and none rejects. There is no timeout: the events are enough.
+- **Why.** Chromium refuses a value over 127 MiB (133,169,152 bytes serialized) by aborting the transaction with no
+  event on the request, so a promise waiting on the request never settled, and whatever awaited it never went on.
+  And a request can succeed in a transaction that then aborts, which was reported as stored.
