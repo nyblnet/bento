@@ -111,6 +111,7 @@ H('1. a printed key is the key')
   ok(matches('Mod+Z', press('Mod+Z', { ctrlKey: false, metaKey: true })) && matches('Mod+Z', press('Mod+z')) && !matches('Mod+Z', press('Z')), 'Mod is ⌘ or Ctrl, and is required')
   ok(matches('Mod+Shift+Z', { key: 'Z', metaKey: true, ctrlKey: false, shiftKey: true, altKey: false }), '⇧⌘Z arrives as a capital Z and still matches')
   ok(!matches('R', press('Alt+R')) && !matches('Delete', press('Shift+Delete')), 'Alt, and Shift on a named key, make another chord')
+  ok(matches('F5', press('F5')) && !matches('F5', press('Shift+F5')) && matches('Shift+F5', press('Shift+F5')) && !matches('F2', press('Shift+F2')), 'every function key is a named key: F5 and Shift+F5 are two chords')
   ok(matches('Mod+Plus', { key: '+', metaKey: false, ctrlKey: true, shiftKey: true, altKey: false }) && matches('Mod+=', press('Mod+=')), 'Plus is the + key')
   // a French keyboard types the digit row's digits with Shift: 1 must still fit the page there
   ok(matches('1', { key: '1', code: 'Digit1', metaKey: false, ctrlKey: false, shiftKey: true, altKey: false } as KeyboardEvent) && matches('1', press('1'))
