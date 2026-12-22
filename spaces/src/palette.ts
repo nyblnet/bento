@@ -61,7 +61,7 @@ try {
   tagged = (history.state as Record<string, unknown> | null)?.[OPENED_ON] === true
 } catch { /* no history to tag: Back stays off */ }
 function canGoBack(): boolean {
-  try { return tagged && history.state == null } catch { return false }
+  try { return tagged && !(history.state as Record<string, unknown> | null)?.[OPENED_ON] } catch { return false }
 }
 
 /** What the editor hands over: the commands' host, less what is built here. */

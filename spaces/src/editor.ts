@@ -306,7 +306,7 @@ export class Editor {
   /** Esc / Shift+↑↓ / marquee block selection and its group operations (blocksel.ts) */
   private bsel: BlockSel | null = null
   /** a diagram block's Mermaid source, open above its drawing (diagramedit.ts) */
-  private diagrams = new DiagramEditor({ store: () => this.store, editable: () => !this.store.readOnly && !this.reading, setType: (id, type) => this.setType(id, type) })
+  private diagrams = new DiagramEditor({ store: () => this.store, main: () => this.main, editable: () => !this.store.readOnly && !this.reading, setType: (id, type) => this.setType(id, type) })
   onSave: (() => void) | null = null
   onSaveAs: ((suffix: string) => void) | null = null
   /**
@@ -437,7 +437,16 @@ export class Editor {
       store: this.store,
       root: this.root,
       surface: () => this.main,
-      drive: (main, pageId) => this.drive(main, pageId),
+      drive: (main, pageId) => {
+        // what belongs to the surface being left: its selected blocks, an open
+        // diagram source, the outline's scroll-spy
+        if (main !== this.main) { this.bsel?.clear(); this.diagrams.close(false) }
+        this.drive(main, pageId)
+        this.binned()
+        this.nav.follow()
+      },
+      attach: (main) => { this.bsel?.attach(main); this.at.attach(main) },
+      follow: (pageId, href) => this.followAnchor(pageId, href, { push: false }),
       paint: () => this.paintPage(),
       paintAside: (main, pageId) => {
         const keep = {
@@ -810,16 +819,10 @@ export class Editor {
       }, true)
     }
 
-    // A FINGER GETS THE DRAGS A MOUSE HAD. Blocks, page rows and issue cards
-    // are all `[draggable="true"]`, and HTML5 dnd never fires from a touch —
-    // so press-and-hold replays the same dnd events those handlers already
-    // listen for. One call, delegated at the root, so anything draggable this
-    // editor grows later is covered without a second edit. See touch.ts.
-    enableTouchDrag(this.root)
-
     const s0 = this.store
-    this.bsel = new BlockSel({
-      store: s0, main: this.main, root: this.root,
+    if (this.bsel) this.bsel.mount()
+    else this.bsel = new BlockSel({
+      store: s0, main: () => this.main, root: this.root,
       editable: () => !s0.readOnly && !this.reading,
       overlayOpen: () => !!this.overlay || !!document.querySelector('[aria-modal="true"], .bkm-open'),
       repaint: () => this.paintPage(),
@@ -838,6 +841,27 @@ export class Editor {
     this.paintPage()
     this.syncHistoryButtons()
     this.syncDirty()
+    this.listenOnce()
+    // a rebuilt chrome (a language change) gets the split back
+    this.split?.rebuilt()
+  }
+
+  private listening = false
+  /**
+   * What the document and the root are listened to for. ONCE: `build()` runs
+   * again on a language change, and a second listener answered every key twice
+   * (⏎ made two blocks, a toggle toggled back) and imported a dropped file twice.
+   */
+  private listenOnce(): void {
+    if (this.listening) return
+    this.listening = true
+    // A FINGER GETS THE DRAGS A MOUSE HAD. Blocks, page rows and issue cards
+    // are all `[draggable="true"]`, and HTML5 dnd never fires from a touch —
+    // so press-and-hold replays the same dnd events those handlers already
+    // listen for. One call, delegated at the root, so anything draggable this
+    // editor grows later is covered without a second edit. See touch.ts.
+    enableTouchDrag(this.root)
+
     document.addEventListener('keydown', (e) => this.onKey(e), true)
     // Copy and cut of whole BLOCKS (clipboard.ts). On the document, because a
     // copy the block menu asks for is raised at the menu, outside the page;
@@ -865,8 +889,6 @@ export class Editor {
       const picked = collectDrop(e.dataTransfer)
       void picked.then((files) => this.importFiles(files))
     })
-    // a rebuilt chrome (a language change) gets the split back
-    this.split?.rebuilt()
   }
 
   /**
@@ -1547,6 +1569,9 @@ export class Editor {
     m.menu.addEventListener('mouseleave', end)
   }
 
+  /** A deleted page in view: the bar's insert group goes (styles.css). */
+  private binned(): void { this.root.classList.toggle('sp-binned', this.store.index.trashed.has(this.store.pageId)) }
+
   /** `aside`: the pane of a split without the focus (split.ts) — the bar is not over it. */
   private paintPage(aside = false): void {
     const s = this.store
@@ -1665,9 +1690,9 @@ export class Editor {
     if (band) { view.querySelector('.sp-page-inner')?.prepend(band); lockDeletedPage(view) }
     // nothing to insert into a deleted page: the bar's insert group leaves, as
     // it does in the reading view (styles.css)
-    this.root.classList.toggle('sp-binned', !!band)
+    if (!aside) this.binned()
     this.main.append(view)
-    this.wire(view)
+    this.wire(view, aside)
     // a typed page's chip and its empty value rows (collectionsui.ts)
     if (!this.reading) wireCollections(view, this.collectionsHost)
     view.querySelector('.sp-page-inner')?.append(this.backlinks(page.id))
@@ -1688,7 +1713,7 @@ export class Editor {
     // them at all.
     if (!this.reading) this.comments?.refresh()
     if (!this.reading) this.refs?.refresh()
-    this.bsel?.paint()
+    if (!aside) this.bsel?.paint()
     this.folds.apply(view, page)
     this.painting = false
   }
@@ -3044,19 +3069,19 @@ export class Editor {
    * Detached and restored rather than filtered at each of the fifteen sweeps:
    * one guarantee in one place cannot be forgotten by the sixteenth.
    */
-  private wire(view: HTMLElement): void {
+  private wire(view: HTMLElement, aside = false): void {
     const parked: Array<[HTMLElement, Comment]> = []
     for (const body of view.querySelectorAll<HTMLElement>('.sp-embed-body')) {
       const mark = document.createComment('embed')
       body.replaceWith(mark)
       parked.push([body, mark])
     }
-    try { this.wireOwn(view) } finally {
+    try { this.wireOwn(view, aside) } finally {
       for (const [body, mark] of parked) mark.replaceWith(body)
     }
   }
 
-  private wireOwn(view: HTMLElement): void {
+  private wireOwn(view: HTMLElement, aside: boolean): void {
     const s = this.store
 
     const title = view.querySelector<HTMLElement>('[data-page-title]')
@@ -3078,7 +3103,7 @@ export class Editor {
     for (const node of view.querySelectorAll<HTMLElement>('[data-block-id]')) {
       if (!s.readOnly && !this.reading) this.addGutter(node, node.dataset.blockId!)
     }
-    this.diagrams.wire(view)
+    this.diagrams.wire(view, aside)
 
     for (const host of view.querySelectorAll<HTMLElement>('[data-edit]')) {
       const id = host.dataset.edit!
@@ -7146,6 +7171,9 @@ export class Editor {
       duplicatePage: (id) => this.ctx?.duplicatePage(id),
       isFavorite: (id) => this.nav.isFavorite(id),
       toggleFavorite: (id) => this.nav.toggleFavorite(id),
+      openBeside: (id) => this.split?.openBeside(id),
+      toggleSplit: () => this.split?.toggle(),
+      openUpcoming: () => this.at.openUpcoming(),
       openTypes: () => openTypes(this.collectionsHost),
       openTrash: () => openTrash(this.trashHost),
       present: () => this.pres().start({ pageId: s.pageId }),

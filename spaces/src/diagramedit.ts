@@ -32,6 +32,8 @@ import { diagramBody, issueLine, modelOf } from './diagram/block.ts'
 
 export interface DiagramEditHost {
   store: () => Store
+  /** the page surface with the focus */
+  main: () => HTMLElement
   /** may diagrams be edited right now (not reading view, not read-only) */
   editable: () => boolean
   /** turn a block into another type, caret in it (the editor's setType) */
@@ -52,8 +54,8 @@ export class DiagramEditor {
   constructor(private host: DiagramEditHost) {}
 
   /** After every paint: make each diagram clickable, and restore an open one. */
-  wire(view: HTMLElement): void {
-    if (!this.host.editable()) { this.openId = null; return }
+  wire(view: HTMLElement, aside = false): void {
+    if (!this.host.editable()) { if (!aside) this.openId = null; return }
     let found = false
     for (const el of view.querySelectorAll<HTMLElement>('.sp-b-diagram[data-block-id]')) {
       const id = el.dataset.blockId!
@@ -70,10 +72,10 @@ export class DiagramEditor {
           this.open(id)
         }
       })
-      if (id === this.openId) { found = true; this.mount(el, id, this.focused) }
+      if (!aside && id === this.openId) { found = true; this.mount(el, id, this.focused) }
     }
     // the open block left the page (deleted, undone away, another page shown)
-    if (!found) this.openId = null
+    if (!found && !aside) this.openId = null
   }
 
   /**
@@ -81,7 +83,7 @@ export class DiagramEditor {
    * `id` is not a diagram on the page, so the caller can try something else.
    */
   open(id: string): boolean {
-    const el = document.querySelector<HTMLElement>(`.sp-main .sp-b-diagram[data-block-id="${CSS.escape(id)}"]`)
+    const el = this.host.main().querySelector<HTMLElement>(`.sp-b-diagram[data-block-id="${CSS.escape(id)}"]`)
     if (!el || !this.host.editable()) return false
     if (this.openId && this.openId !== id) this.close(false)
     this.openId = id
@@ -99,7 +101,7 @@ export class DiagramEditor {
     this.focused = false
     clearTimeout(this.timer)
     this.host.store().endRun()
-    const el = document.querySelector<HTMLElement>(`.sp-main .sp-b-diagram[data-block-id="${CSS.escape(id)}"]`)
+    const el = this.host.main().querySelector<HTMLElement>(`.sp-b-diagram[data-block-id="${CSS.escape(id)}"]`)
     if (!el) return
     el.classList.remove('sp-dg-editing')
     el.querySelector('.sp-dg-edit')?.remove()

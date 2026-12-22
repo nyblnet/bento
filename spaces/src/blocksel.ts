@@ -57,7 +57,8 @@ import './blocksel.css'
 export interface BlockSelHost {
   store: Store
   /** the page scroller: blocks, margins, the marquee's ground */
-  main: HTMLElement
+  /** the page surface the editor drives now — a split has two (split.ts) */
+  main(): HTMLElement
   /** where the transient pieces (the marquee, the live region) are mounted */
   root: HTMLElement
   /** false in a read-only file and in the reading view: no block ops there */
@@ -106,27 +107,38 @@ export class BlockSel {
     sink.setAttribute('aria-live', 'polite')
     // runtime chrome, never part of a saved file (PLATFORM §4)
     sink.setAttribute('data-bento-transient', '')
-    h.root.append(sink)
     this.sink = sink
+    this.mount()
 
-    h.main.addEventListener('mousedown', (e) => this.onDown(e), true)
     // A press anywhere else — the page list, the top bar, the panel — is the
     // end of the selection too, or the next ⌫ would delete blocks from a page
     // the reader has turned away from. Not while a menu or a popover is open:
     // that press is choosing what to do WITH the selection.
     document.addEventListener('mousedown', (e) => {
-      if (!this.ids.length || h.main.contains(e.target as Node) || h.overlayOpen()) return
+      if (!this.ids.length || h.main().contains(e.target as Node) || h.overlayOpen()) return
       this.clear()
     }, true)
+    document.addEventListener('copy', (e) => this.onCopy(e, false))
+    document.addEventListener('cut', (e) => this.onCopy(e, true))
+  }
+
+  /** Into the window, or back into it when a language change built it again. */
+  mount(): void {
+    this.clear()
+    this.h.root.append(this.sink)
+    this.attach(this.h.main())
+  }
+
+  /** Listen on a page surface: the window's, and a split's second one. */
+  attach(main: HTMLElement): void {
+    main.addEventListener('mousedown', (e) => this.onDown(e), true)
     // the caret arriving in any text — a click, Tab from the title, the editor
     // placing it — is the end of a block selection
-    h.main.addEventListener('focusin', (e) => {
+    main.addEventListener('focusin', (e) => {
       if (!this.ids.length) return
       const n = e.target as HTMLElement | null
       if (n?.closest?.('[data-edit], [data-cell], input, textarea, select, [contenteditable="true"]')) this.clear()
     })
-    document.addEventListener('copy', (e) => this.onCopy(e, false))
-    document.addEventListener('cut', (e) => this.onCopy(e, true))
   }
 
   /** The roots of the selection (blockops.ts rule 2), in page order. */
@@ -142,7 +154,7 @@ export class BlockSel {
    *  One query for the page, not one per block: a marquee asks per mousemove. */
   private nodes(): Map<string, HTMLElement> {
     const out = new Map<string, HTMLElement>()
-    for (const n of this.h.main.querySelectorAll<HTMLElement>('[data-block-id]')) {
+    for (const n of this.h.main().querySelectorAll<HTMLElement>('[data-block-id]')) {
       const id = n.dataset.blockId!
       if (!out.has(id) && !n.closest('.sp-props')) out.set(id, n)
     }
@@ -150,7 +162,7 @@ export class BlockSel {
   }
 
   private node(id: string): HTMLElement | null {
-    for (const n of this.h.main.querySelectorAll<HTMLElement>(`[data-block-id="${CSS.escape(id)}"]`)) {
+    for (const n of this.h.main().querySelectorAll<HTMLElement>(`[data-block-id="${CSS.escape(id)}"]`)) {
       if (!n.closest('.sp-props')) return n
     }
     return null
@@ -215,7 +227,7 @@ export class BlockSel {
    * leave the selection here, as they leave store.selection (sync/session.ts).
    */
   paint(): void {
-    const main = this.h.main
+    const main = this.h.main()
     for (const n of main.querySelectorAll<HTMLElement>('.sp-bsel')) {
       n.classList.remove('sp-bsel')
       n.removeAttribute('aria-selected')
@@ -398,7 +410,7 @@ export class BlockSel {
     this.clear()
     // now, not after a paint: nothing was repainted, and a key typed straight
     // after Enter must land in the block rather than nowhere
-    const host = this.h.main.querySelector<HTMLElement>(`[data-edit="${CSS.escape(first)}"]`)
+    const host = this.h.main().querySelector<HTMLElement>(`[data-edit="${CSS.escape(first)}"]`)
     if (!host) { this.h.focusBlock(first, true); return }
     host.focus()
     caretTo(host, Infinity)
@@ -566,7 +578,7 @@ export class BlockSel {
   private restoreCaret(id: string, at: number | null): void {
     // synchronously: the commit repainted synchronously, so the new host is
     // already there — and a key typed straight after must land in it
-    const host = this.h.main.querySelector<HTMLElement>(`[data-edit="${CSS.escape(id)}"]`)
+    const host = this.h.main().querySelector<HTMLElement>(`[data-edit="${CSS.escape(id)}"]`)
     if (!host) return
     host.focus()
     caretTo(host, at ?? Infinity)
@@ -590,8 +602,8 @@ export class BlockSel {
     // a margin: taking it as one blurred the caret (and cleared a selection)
     // every time somebody grabbed the scrollbar on Windows or Linux, where the
     // bar takes room. Outside the client box is the bar.
-    if (target === this.h.main) {
-      const m = this.h.main
+    if (target === this.h.main()) {
+      const m = this.h.main()
       const r = m.getBoundingClientRect()
       const x = e.clientX - r.left - m.clientLeft
       const y = e.clientY - r.top - m.clientTop
@@ -631,13 +643,13 @@ export class BlockSel {
    * canvas or a table has drags of its own.
    */
   private marginAt(n: HTMLElement): boolean {
-    return n === this.h.main || n.matches('.sp-page, .sp-page-inner, .sp-gutter, ul.sp-list, ol.sp-list')
+    return n === this.h.main() || n.matches('.sp-page, .sp-page-inner, .sp-gutter, ul.sp-list, ol.sp-list')
   }
 
   /** A rubber band from the margin: every block it touches is selected. */
   private marquee(down: MouseEvent): void {
     down.preventDefault()
-    const main = this.h.main
+    const main = this.h.main()
     const a = document.activeElement as HTMLElement | null
     if (a && main.contains(a)) a.blur()
     this.clear()

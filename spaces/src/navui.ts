@@ -402,6 +402,23 @@ export class NavUi {
     })
     corner.append(nav)
     this.outlineEl = nav
+    this.watch()
+    this.sig = ''
+    this.refresh(true)
+  }
+
+  /** The editor drives another surface (a split's other page, split.ts). */
+  follow(): void {
+    if (!this.outlineEl || this.watching === this.host.main()) return
+    this.watch()
+    this.sig = ''
+    this.refresh(true)
+  }
+
+  private watch(): void {
+    this.watching?.removeEventListener('scroll', this.onScroll)
+    this.mo?.disconnect()
+    this.ro?.disconnect()
     const main = this.host.main()
     this.watching = main
     main.addEventListener('scroll', this.onScroll, { passive: true })
@@ -413,8 +430,6 @@ export class NavUi {
       this.ro = new ResizeObserver(() => this.fit())
       this.ro.observe(main)
     }
-    this.sig = ''
-    this.refresh(true)
   }
 
   private unwatch(): void {

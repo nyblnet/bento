@@ -57,6 +57,10 @@ export interface SplitHost {
   paint(): void
   /** Paint `pageId` into `main` without driving it: the pane without the focus. */
   paintAside(main: HTMLElement, pageId: string): void
+  /** A second page surface was made: listen on it as on the window's own. */
+  attach(main: HTMLElement): void
+  /** Go to what a `#p/<page>/<block>` link names, in the driven surface. */
+  follow(pageId: string, href: string): void
   paintTree(): void
   /** Put the page list away if it is a phone's drawer over the page. */
   closeDrawer(): void
@@ -255,7 +259,7 @@ export class SplitView {
   // ---- commands ----------------------------------------------------------
 
   /** Open `pageId` beside the page in focus (splitstate.ts `openBeside`). */
-  openBeside(pageId: string): void {
+  openBeside(pageId: string, href = ''): void {
     const s = this.h.store
     if (!s.index.page.has(pageId)) return
     s.endRun()
@@ -273,14 +277,16 @@ export class SplitView {
     this.afterFocus()
     this.layout()
     this.h.closeDrawer()
+    if (href.startsWith(`#p/${pageId}/`)) this.h.follow(pageId, href)
     // A NEW PEEK IS A STEP IN HISTORY, as it is on a phone: the entry under it
     // keeps the first page's address, and Back (the system's or the peek's
     // own) returns to it.
     if (!was && this.peek) {
       try {
-        // null, not history.state: closing a peek without Back leaves its mark on
-        // this entry, and an entry under a peek that carries one never closes it
-        history.replaceState(null, '', `#p/${this.state.pages[0]}`)
+        // never a peek's mark: closing a peek without Back leaves it on this
+        // entry, and an entry under a peek that carries one never closes it. Any
+        // other mark stays (palette.ts: the entry the file opened on)
+        history.replaceState(isPeekEntry(history.state) ? null : history.state, '', `#p/${this.state.pages[0]}`)
         history.pushState({ [PEEK_ENTRY]: true }, '', `#p/${this.state.pages[1]}`)
         this.peekEntry = true
       } catch { /* opaque origin edge: Back in the header still closes it */ }
@@ -412,11 +418,18 @@ export class SplitView {
     this.paintOtherSoon()
   }
 
-  /** A page in the other pane that no longer exists closes that pane. */
+  /** the other pane's page, while it is not in the Trash */
+  private asideLive: string | null = null
+
+  /** A page in the other pane that is deleted — to the Trash, or for good —
+   *  closes that pane. One opened out of the Trash to be read stays. */
   private dropGone(): boolean {
     const st = this.state!
     const other: PaneIndex = st.focus === 0 ? 1 : 0
-    if (this.h.store.index.page.has(st.pages[other])) return false
+    const ix = this.h.store.index
+    const id = st.pages[other]
+    const binned = ix.trashed.has(id)
+    if (ix.page.has(id) && !(binned && this.asideLive === id)) { this.asideLive = binned ? null : id; return false }
     this.close(other)
     return true
   }
@@ -480,6 +493,7 @@ export class SplitView {
     side.className = 'sp-main'
     // ONE main landmark: the window's. The side page is a named region.
     side.setAttribute('role', 'region')
+    this.h.attach(side)
     // into the window first, then into its pane: a pane takes `main` out of
     // wherever it is
     main.replaceWith(wrap)
@@ -662,6 +676,8 @@ export class SplitView {
     const st = this.state
     if (st) {
       this.paintHead(0); this.paintHead(1)
+      const aside = st.pages[st.focus === 0 ? 1 : 0]
+      this.asideLive = s.index.trashed.has(aside) ? null : aside
       // THE KEYBOARD IS NEVER LEFT IN THE OTHER PANE. Keys typed there would
       // edit a page the editor is not driving — the store would checkpoint the
       // wrong page for undo. A click or a focus into a pane moves the focus
@@ -691,22 +707,24 @@ export class SplitView {
     return null
   }
 
-  private linkTarget(target: EventTarget | null): string | null {
+  private linkTarget(target: EventTarget | null): { id: string; href: string } | null {
     const n = target instanceof Element ? target : target instanceof Node ? target.parentElement : null
     const a = n?.closest<HTMLAnchorElement>('a[href^="#p/"]')
     if (!a || !this.h.root.contains(a)) return null
-    return pageFromHref(a.getAttribute('href') ?? '', (id) => this.h.store.index.page.has(id))
+    const href = a.getAttribute('href') ?? ''
+    const id = pageFromHref(href, (x) => this.h.store.index.page.has(x))
+    return id ? { id, href } : null
   }
 
   private sideClick(e: MouseEvent): void {
     if (!isSideClick(e, MAC)) return
     // `click` carries the primary button, `auxclick` the others: each once
     if ((e.type === 'click') !== (e.button === 0)) return
-    const id = this.linkTarget(e.target)
-    if (!id || this.h.busy()) return
+    const to = this.linkTarget(e.target)
+    if (!to || this.h.busy()) return
     e.preventDefault()
     e.stopPropagation()
-    this.openBeside(id)
+    this.openBeside(to.id, to.href)
   }
 
   private onKey(e: KeyboardEvent): void {

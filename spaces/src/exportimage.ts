@@ -285,9 +285,12 @@ function copyHtml(src: Element, c: CopyCtx, parent: CSSStyleDeclaration | Map<st
 
 // ---- the off-screen render ----------------------------------------------------------
 
+/** The page surface with the focus: one of a split's two (split.ts). */
+const surface = (): Element | null => document.querySelector('.sp-pane-on .sp-main') ?? document.querySelector('.sp-main')
+
 /** The width the page's column has on screen, so the copy lays out the same. */
 function liveWidth(): number {
-  const inner = document.querySelector<HTMLElement>('.sp-main .sp-page-inner')
+  const inner = surface()?.querySelector<HTMLElement>('.sp-page-inner')
   const w = inner?.getBoundingClientRect().width ?? 0
   return w >= 240 ? Math.round(w) : 760
 }
@@ -300,7 +303,7 @@ function groundOf(el: Element): string {
     const bg = getComputedStyle(n).backgroundColor
     if (visible(bg)) return bg
   }
-  const main = document.querySelector('.sp-main')
+  const main = surface()
   const bg = main ? getComputedStyle(main).backgroundColor : ''
   return visible(bg) ? bg : '#ffffff'
 }

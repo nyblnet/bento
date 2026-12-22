@@ -423,6 +423,94 @@ await section('copying a line that holds a date and a formula', async () => {
   await p.close()
 })
 
+await section('two pages side by side, and the features beside them', async () => {
+  const p = await open([
+    { id: 'home', title: 'Home', blocks: [{ id: 'l', type: 'p', html: 'See <a href="#p/other/deep">deep</a> and <a href="#p/other">other</a>' }, { id: 'h2', type: 'h2', html: 'Only on home' }, { id: 'h3', type: 'h2', html: 'And this' }] },
+    { id: 'other', title: 'Other', blocks: [
+      { id: 'o1', type: 'p', html: 'first line' }, { id: 'o2', type: 'p', html: 'on @2026-12-24' }, { id: 'dg', type: 'diagram', html: 'flowchart LR<br>  A --&gt; B' },
+      { id: 'oh', type: 'h2', html: 'Other heading' }, { id: 'oh2', type: 'h2', html: 'Second heading' },
+      ...Array.from({ length: 30 }, (_, i) => ({ id: `f${i}`, type: 'p', html: `filler ${i}` })),
+      { id: 'T', type: 'h1', html: 'Folded', toggle: true, collapsed: true }, { id: 'deep', type: 'p', html: 'the deep one', parent: 'T' },
+    ] },
+  ])
+  const pane = (i) => p.locator(`.sp-pane[data-pane="${i}"] .sp-main`)
+  await p.locator('.sp-main a', { hasText: 'deep' }).click({ modifiers: [MOD] })
+  await p.waitForTimeout(W * 2)
+  const deep = await pane(1).locator('[data-block-id="deep"]').boundingBox().catch(() => null)
+  ok(deep && deep.height > 5 && deep.y > 0 && deep.y < 900, `a block link opened to the side arrives at its block, through the fold (${JSON.stringify(deep)})`)
+  const outline = () => p.locator('.sp-outline').evaluate((n) => n.textContent)
+  const side = await outline()
+  await pane(0).locator('[data-edit="l"]').click({ position: { x: 5, y: 5 } })
+  await p.waitForTimeout(W)
+  const first = await outline()
+  ok(side.includes('Other heading') && !side.includes('Only on home') && first.includes('Only on home') && !first.includes('Other heading'), `the outline is the focused page's (${JSON.stringify([side.slice(0, 40), first.slice(0, 40)])})`)
+
+  // blocks selected in the second pane, while the other pane repaints
+  await pane(1).evaluate((m) => { m.scrollTop = 0 })
+  await pane(1).locator('[data-edit="o1"]').click()
+  await p.keyboard.press('Escape')
+  await p.waitForTimeout(W)
+  const marked = () => p.evaluate(() => [...document.querySelectorAll('.sp-pane')].map((n) => [...n.querySelectorAll('.sp-bsel')].map((b) => b.dataset.blockId).join()))
+  const sel = await marked()
+  await p.evaluate(() => window.bento.setTitle?.('Renamed') ?? window.bento.commit?.(() => {}))
+  await p.waitForTimeout(W * 2)
+  const still = await marked()
+  ok(sel.join('|') === '|o1' && still.join('|') === '|o1', `Esc selects the block in the second pane, and a repaint of the first leaves it selected (${JSON.stringify([sel, still])})`)
+  await p.keyboard.press('Delete')
+  await p.waitForTimeout(W)
+  ok(!(await blocks(p, 'other')).some((b) => b.id === 'o1') && (await blocks(p)).length === 3, 'Delete takes it from the page it is on')
+
+  // the same page in both panes: a diagram's source opens where it was clicked
+  await pane(0).locator('a', { hasText: 'other' }).click()
+  await p.waitForTimeout(W * 2)
+  await pane(1).locator('[data-block-id="dg"] .sp-dg-body').click()
+  await p.waitForTimeout(W * 2)
+  const src = await p.evaluate(() => [...document.querySelectorAll('.sp-pane')].map((n) => n.querySelectorAll('.sp-dg-edit').length))
+  ok(src.join() === '0,1', `a diagram's source opens in the pane it was clicked in (${src})`)
+  await p.keyboard.type(' --> C')
+  await p.waitForTimeout(500)
+  ok((await blocks(p, 'other')).find((b) => b.id === 'dg').html.includes('C') && await p.evaluate(() => document.activeElement?.classList.contains('sp-dg-src')), 'and typing in it goes on while the other pane follows')
+
+  // a date chip in the second pane answers
+  await pane(1).locator('.sp-at-date').first().click()
+  await p.waitForTimeout(W * 2)
+  ok(await p.evaluate(() => window.bento.doc.pages.some((x) => x.journal === '2026-12-24')), 'a date in the second pane opens its journal entry')
+
+  // the page of the other pane moved to the Trash
+  await p.evaluate(() => { const i = document.querySelector('.sp-tree a[href="#p/other"]'); i.focus() })
+  await p.locator('.sp-tree a[href="#p/other"]').first().click({ button: 'right' })
+  await p.getByRole('menuitem', { name: 'Move to Trash' }).click()
+  await p.waitForTimeout(W * 2)
+  ok(await p.evaluate(() => !document.querySelector('.sp-pane') && !!window.bento.doc.pages.find((x) => x.id === 'other')?.trashed), 'moving the other pane’s page to the Trash closes that pane')
+  await p.close()
+})
+
+await section('the window built again by a language change', async () => {
+  const p = await open([{ id: 'home', title: 'Home', blocks: [{ id: 'a', type: 'p', html: 'one' }, { id: 'T', type: 'toggle', html: 'fold' }, { id: 'k', type: 'p', html: 'kid', parent: 'T' }] }])
+  const speak = async (name) => {
+    await p.locator('.sp-lang').click()
+    await p.getByText(name, { exact: true }).click()
+    await p.waitForTimeout(W * 2)
+  }
+  await speak('Deutsch'); await speak('English')
+  await caretIn(p, 'a')
+  await p.keyboard.press('Enter')
+  await p.waitForTimeout(W)
+  ok((await blocks(p)).length === 4, `Enter makes one block (${(await blocks(p)).length - 3})`)
+  await caretIn(p, 'a')
+  await p.keyboard.press('Escape')
+  await p.waitForTimeout(W)
+  ok(await p.locator('.sp-main .sp-bsel').count() === 1, 'Esc still selects the block')
+  await p.keyboard.press('Escape')
+  const shown = () => p.locator('[data-block-id="k"]').isVisible()
+  const was = await shown()
+  await caretIn(p, 'T')
+  await p.keyboard.press(`${MOD}+Enter`)
+  await p.waitForTimeout(W)
+  ok(await shown() === !was, 'the fold key folds, once')
+  await p.close()
+})
+
 await browser.close()
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)

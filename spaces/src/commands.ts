@@ -147,6 +147,9 @@ export interface CommandHost {
   duplicatePage(id: string): void
   isFavorite(id: string): boolean
   toggleFavorite(id: string): void
+  openBeside(id: string): void
+  toggleSplit(): void
+  openUpcoming(): void
   openTypes(): void
   openTrash(): void
   present(): void
@@ -430,6 +433,8 @@ export function allCommands(): Command[] {
       run: (h) => h.toggleReading() },
     { id: 'view:present', section: 'View', icon: 'slideshow', label: (t) => t('Present'), keys: ['alt', 'mod', 'P'],
       keywords: ['slideshow', 'slides'], enabled: onPage, run: (h) => h.present() },
+    { id: 'view:split', section: 'View', icon: 'split', label: (t) => t('Split this page, or close the split'), keys: ['mod', '\\'],
+      keywords: ['side by side', 'pane'], enabled: onPage, run: (h) => h.toggleSplit() },
     { id: 'view:dark', section: 'View', icon: 'palette', label: (t) => t('Toggle dark mode'), keywords: ['theme', 'light', 'night'],
       run: (h) => h.toggleDark() },
     { id: 'view:graph', section: 'View', icon: 'graph', label: (t) => t('Graph'), run: (h) => h.openGraph() },
@@ -438,6 +443,9 @@ export function allCommands(): Command[] {
   out.push(
     { id: 'go:page', section: 'Go', icon: 'page', label: (t) => t('Go to page…'), keywords: ['open', 'switch'],
       run: (h) => h.pick({ title: h.t('Go to page…'), placeholder: h.t('Find a page…'), items: pageItems(h), onPick: (id) => h.goToPage(id) }) },
+    { id: 'go:beside', section: 'Go', icon: 'split', label: (t) => t('Open to the side'), keywords: ['split', 'pane', 'peek'],
+      run: (h) => h.pick({ title: h.t('Open to the side'), placeholder: h.t('Find a page…'), items: pageItems(h), onPick: (id) => h.openBeside(id) }) },
+    { id: 'go:upcoming', section: 'Go', icon: 'calendar', label: (t) => t('Upcoming…'), keywords: ['reminders', 'dates', 'agenda'], run: (h) => h.openUpcoming() },
     { id: 'go:search', section: 'Go', icon: 'search', label: (t) => t('Search all pages'), keys: ['mod', 'K'],
       run: (h) => h.openSearch() },
     // BACK STAYS IN THE SPACE. history.back() on the page the file opened on
