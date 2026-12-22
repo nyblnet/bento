@@ -619,13 +619,16 @@ console.log('\nnon-table sheets are named as what they are')
   const src = doc.sheets.find((s) => s.id === 'a')!
   for (const name of ['{n}', '$&', "$'x$`"]) {
     src.name = name
-    ok(deleteQuestion(src).startsWith(`Delete "${name}" and its `) && /its \d+ rows\?$/.test(deleteQuestion(src)),
-      `Delete asks about a sheet called ${name} by its own name (${deleteQuestion(src)})`)
     const copy = duplicateSheetPatches(doc, 'a', { at: '2026-08-09T00:00:00Z', seed: 5 })!
     ok(JSON.stringify(copy.patches).includes(JSON.stringify(`${name} (copy)`).slice(1, -1)),
-      `and its duplicate is "${name} (copy)"`)
+      `the duplicate of ${name} is "${name} (copy)"`)
     ok(viewStatusText(1, 2, [{ name, dir: 'asc' }]).endsWith(`Sorted by ${name} ▲`),
       `a column called ${name} is named as itself in the sort status`)
+  }
+  for (const name of ['{n}', '$&', "$'x$`"]) {
+    src.name = name
+    ok(deleteQuestion(src).startsWith(`Delete "${name}" and its `) && /its \d+ rows\?$/.test(deleteQuestion(src)),
+      `Delete asks about a sheet called ${name} by its own name (${deleteQuestion(src)})`)
   }
 }
 
