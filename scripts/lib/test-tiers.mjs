@@ -93,6 +93,8 @@ export const ENTRIES = [
   { rig: 'test-mail-speed-browser.mjs', tier: 'full', why: 'about 60 s here: builds a 20,000-message mailbox and times hundreds of keypresses to paint; only a change to the list, the reader or search reaches what it guards' },
   { rig: 'test-mail-snooze.ts', tier: 'fast', why: 'pure node, well under a second: the snooze time parser (DST edges, the viewer zone) and when a conversation comes back' },
   { rig: 'test-mail-snooze-browser.mjs', tier: 'full', why: 'a second browser load for mail, with the page clock driven through a day; the rules it drives are in test-mail-snooze.ts (fast), and the quick check keeps one headless load per app' },
+  { rig: 'test-mail-answer.ts', tier: 'fast', why: 'pure node, well under a second: what Answer Reply later stacks and what one Answer and clear changes' },
+  { rig: 'test-mail-answer-browser.mjs', tier: 'full', why: 'a second browser load for mail, with a stack of a hundred; the rules it drives are in test-mail-answer.ts (fast), and the quick check keeps one headless load per app' },
   { rig: 'test-mail-search-browser.mjs', tier: 'full', why: 'a second headless load for mail (the quick check keeps one, the boot rig); what a query matches is in test-mail-thread.ts (fast)' },
   { rig: 'test-mail-notes-browser.mjs', tier: 'full', why: 'one engine, a save downloaded and opened again, and typing pauses waited out; the rules are in test-mail-thread.ts and test-mail-model.ts (fast)' },
   { rig: 'test-mail-files-browser.mjs', tier: 'full', why: 'one engine driven by hand, including a 5,000-message mailbox read in slices and timed; the logic is in test-mail-files.ts (fast)' },

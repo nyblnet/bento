@@ -30,7 +30,8 @@ import type { AppContext } from './ctx.ts';
 import { uid } from './model.ts';
 import { buildMessage, summarize } from './mime.ts';
 import { openDialog, icon, count } from './mail-ui.ts';
-import { myAddress, askFrom, openComposer, draftsFolder } from './mail-compose.ts';
+import { myAddress, askFrom, openComposer } from './mail-compose.ts';
+import { draftsFolder } from './drafts.ts';
 import { trackerNames, type TrackerHit, type TrackerReason } from './trackers.ts';
 import { ONE_CLICK_BODY, type Unsubscribe, type UnsubMail, type UnsubWeb } from './unsubscribe.ts';
 

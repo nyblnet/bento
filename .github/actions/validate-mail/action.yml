@@ -141,3 +141,11 @@ runs:
       # templates[] and signatures[] are repaired deterministically.
       shell: bento-step {0}
       run: node scripts/test-mail-snippets.ts
+
+    - name: Mail Answer Reply later rig
+      # What the Answer Reply later screen stacks (the Reply later list, each
+      # answering its newest real message), that answered is read from the
+      # file, that Answer and clear keeps the draft and clears the flag in one
+      # mutation touching nothing else, and where a draft is kept.
+      shell: bento-step {0}
+      run: node scripts/test-mail-answer.ts

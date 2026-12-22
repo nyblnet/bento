@@ -516,3 +516,28 @@ jobs:
         # mailbox is unchanged and not marked changed. ⌘P prints a hostile
         # message as words in a print-only box, with nothing run or requested.
         run: node scripts/test-mail-handover-browser.mjs
+
+  mail-answer-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Answer Reply later, by the keyboard
+        # Three conversations set aside, ⇧L stacks them with a reply box each;
+        # Tab, type, ⌘↵ keeps a draft with the right In-Reply-To and References
+        # and clears that one's flag, 1 of 3; ⌘Z takes back both. A hostile
+        # subject is text, HTML is in the sealed frame, a hundred draw lazily.
+        run: node scripts/test-mail-answer-browser.mjs

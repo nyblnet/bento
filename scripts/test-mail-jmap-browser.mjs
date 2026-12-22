@@ -658,7 +658,7 @@ try {
     const row = await w.locator('.m-sched-row').textContent()
     ok(/See you tomorrow/.test(row) && /Sends Tue, Dec 22, 2026, 8:00/.test(row) && /bo@example\.org/.test(row),
       `the Scheduled list shows it with its send time (${row})`)
-    ok(/1/.test(await w.locator('.mv-side-item[data-list="scheduled"]').textContent()) && /1 message/.test(await w.locator('.mv-list-count').textContent()), 'and counts it')
+    ok(/1/.test(await w.locator('.mv-side-item[data-list="scheduled"]').textContent()) && /1 message/.test(await w.locator('.mv-list-count:visible').textContent()), 'and counts it')
 
     const api0 = m2.requests.filter((r) => r.kind === 'api').length
     await w.locator('.m-sched-cancel').focus()
