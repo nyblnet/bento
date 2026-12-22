@@ -12,7 +12,7 @@
 // node) — never markup.
 
 import type { CanvasSheet, TableSheet } from './model.ts'
-import type { Store } from './store.ts'
+import type { Patch, Store } from './store.ts'
 import type { Grid } from './grid.ts'
 import { openDialog } from './dialog.ts'
 import { currentRegion, detectHeader, describeBox, type CanvasView, type CellBox } from './promote.ts'
@@ -139,14 +139,24 @@ function canvasDialog(host: DedupeHost, cv: CanvasSheet): void {
       header, cols: [...on].map(Number), computed: view.computed, spills: view.spills,
     })
     if (out.refusal === 'spill') return t('This range holds part of a spilled array, and part of an array cannot be moved. Copy it and paste values first.')
+    if (out.refusal === 'merged') return t('To do this, all the merged cells need to be the same size.')
     if (out.refusal === 'placed-table') return t('A table sits on this range. Remove duplicates from the table itself.')
     if (out.refusal === 'no-rows') return t('There are no rows under the header to compare.')
     if (out.refusal) return t('Select at least one column.')
     const hidden = grid.hiddenNote(out.patches)
-    if (out.patches.length) store.commit(out.patches)
+    if (!wrote(store, out.patches)) return null
     host.say([dedupeMessage(out.removed, out.unique), ...(hidden ? [hidden] : [])])
     return null
   })
+}
+
+/** Commit, and say whether it took: a protected sheet refuses with its own
+ *  message, and a result line beside it would be untrue. */
+function wrote(store: Store, patches: Patch[]): boolean {
+  if (!patches.length) return true
+  const was = store.revision
+  store.commit(patches)
+  return store.revision !== was
 }
 
 function tableDialog(host: DedupeHost, sheet: TableSheet): void {
@@ -164,7 +174,7 @@ function tableDialog(host: DedupeHost, sheet: TableSheet): void {
     const out = planTableDedupe(sheet, [...on], (colId, row, rid) => grid.dataValue(row, colId, rid))
     if (out.refusal === 'packed') return t('This dataset is stored packed; its rows cannot be deleted in this build.')
     if (out.refusal) return t('Select at least one column.')
-    if (out.patches.length) store.commit(out.patches)
+    if (!wrote(store, out.patches)) return null
     host.say([dedupeMessage(out.removed, out.unique)])
     return null
   })
@@ -182,7 +192,7 @@ export function trimSelection(host: DedupeHost): void {
     const patches = out.patch ? grid.routeCanvasPatches(out.patch, 'look') : []
     const n = patches.reduce((k, p) => k + (p.op === 'setCanvasCells' ? Object.keys(p.cells).length : 0), 0)
     const hidden = grid.hiddenNote(patches)
-    if (patches.length) store.commit(patches)
+    if (!wrote(store, patches)) return
     host.say([trimMessage(n), ...(hidden ? [hidden] : [])])
     return
   }
@@ -191,6 +201,6 @@ export function trimSelection(host: DedupeHost): void {
   const hidden = hiddenSet(sheet)
   const visible = sheet.columns.filter((c) => !hidden.has(c.id))
   const out = planTableTrim(sheet, overrideKeys(sheet, store.order[sheet.id], visible, ranges))
-  if (out.patches.length) store.commit(out.patches)
+  if (!wrote(store, out.patches)) return
   host.say([trimMessage(out.changed)])
 }

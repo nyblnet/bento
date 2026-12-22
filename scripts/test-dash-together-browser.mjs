@@ -103,6 +103,53 @@ const table = { id: 't', name: 'Table1', kind: 'table', placed: { on: 'sheet-scr
   ok(await doc(() => JSON.stringify(window.bento.doc.sheets[1].data.n.v)) === '["Ann Lee","Bo Kim","Cy Doe"]', 'a table on a protected sheet is protected')
 }
 
+{
+  await load([grid({ B3: { v: 'under' } }), table])
+  const names = () => doc(() => JSON.stringify([window.bento.doc.sheets[1].data.n.v, window.bento.doc.sheets[1].data.a.v]))
+  const was = await names()
+  await click('A3'); await click('C5', { modifiers: ['Shift'] })
+  await page.evaluate(() => document.querySelector('[data-act="checkbox"]').click()); await page.waitForTimeout(120)
+  ok(await names() === was && await doc(() => window.bento.doc.sheets[0].cells.A3?.check === true), `Insert Checkbox over the table's edge makes boxes beside it and leaves its values (${await names()})`)
+  await load([grid({ B3: { v: false, check: true } }), table])
+  await click('B3'); await press('Space', 'Escape')
+  ok(await names() === was, 'Space on the table does not tick a checkbox hidden under it')
+  await load([grid({ B3: { v: 'under' } }), table])
+  await click('B3'); await click('C3', { modifiers: ['Shift'] }); await press('Control+r')
+  ok(!(await names()).includes('under'), `Ctrl+R in the table copies what it shows (${await names()})`)
+}
+
+console.log('merges and the ways to write many cells')
+{
+  await load([grid({ D1: { f: '=SUM(A1:B2)' } }, { merges: [{ r0: 0, c0: 0, r1: 1, c1: 1 }] })])
+  const covered = () => doc(() => JSON.stringify(['B1', 'A2', 'B2'].map((k) => window.bento.doc.sheets[0].cells[k] ?? null)))
+  await click('A1'); await page.keyboard.type('5'); await press('Control+Enter')
+  ok(await val('A1') === 5 && await covered() === '[null,null,null]', `Ctrl+Enter on a merge writes its one cell (${await covered()})`)
+  await page.evaluate(() => document.querySelector('[data-act="checkbox"]').click()); await page.waitForTimeout(100)
+  ok(await covered() === '[null,null,null]', `and so does Insert Checkbox (${await covered()})`)
+  await load([grid({ A1: { v: 9 } }, { merges: [{ r0: 0, c0: 1, r1: 0, c1: 2 }] })])
+  await click('A1'); await click('B1', { modifiers: ['Shift'] }); await press('Control+r')
+  ok(await val('C1') === null && /merged cells need to be the same size/.test(await text()), 'Ctrl+R across a merge is refused with a reason, as Ctrl+D is')
+}
+
+console.log('a refused edit does not report success')
+{
+  await load([grid({ A1: { v: 'Ann Lee' }, B1: { v: 'Ann' }, A2: { v: 'Bo Kim' }, A3: { v: 'Cy Doe' } }, { protect: { mode: 'block' } })])
+  await click('B1'); await press('Control+e'); await page.waitForTimeout(150)
+  ok(await val('B2') === null && !/Flash Fill changed/.test(await text()), 'Flash Fill on a protected sheet')
+  await page.keyboard.press('Escape')
+}
+
+console.log('the palette makes the sheet it names')
+{
+  await load([grid({})])
+  const kinds = () => doc(() => window.bento.doc.sheets.map((s) => s.kind).join())
+  for (const [q, want] of [['new dataset', 'canvas,table'], ['new spreadsheet', 'canvas,table,canvas']]) {
+    await press('Control+k'); await page.keyboard.type(q); await page.waitForTimeout(120); await press('Enter'); await page.waitForTimeout(150)
+    ok(await kinds() === want, `“${q}” (${await kinds()})`)
+  }
+  await page.locator('.dx-tab').first().click(); await page.waitForTimeout(100)
+}
+
 console.log('names, formulas and keys together')
 {
   await load([grid({ A1: { v: 2 }, A2: { v: 3 }, A4: { v: 'a' } })])

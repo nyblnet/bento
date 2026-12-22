@@ -72,6 +72,7 @@ import {
 import { emptyArgumentTo, FUNCTIONS } from './formula.ts'
 import { boundNames, fromXlsxFormula, toXlsxFormula, XLFN_LIVE } from './xlfn.ts'
 import { computedColumns } from './links.ts'
+import { flattenPlaced } from './tableize.ts'
 import { t } from './i18n.ts'
 import { TYPE_LABEL, readPattern } from './format.ts'
 import { readCell } from './store.ts'
@@ -108,7 +109,7 @@ export interface XlsxFinding {
   code:
     | 'date-system' | 'date-1900-bug' | 'merged-cells' | 'mixed-types'
     | 'coerce-failed' | 'no-header' | 'duplicate-header' | 'empty-header'
-    | 'formula-not-live' | 'hidden-sheet' | 'sheet-skipped' | 'time-of-day'
+    | 'formula-not-live' | 'hidden-sheet' | 'sheet-skipped' | 'table-flattened' | 'time-of-day'
     | 'leading-blanks' | 'formula-column' | 'chart-dropped' | 'renamed-sheet'
     | 'data-validation' | 'defined-name' | 'header-row' | 'totals-row'
     | 'cell-format' | 'as-spreadsheet' | 'sheet-too-large' | 'conditional-format'
@@ -2986,6 +2987,11 @@ export async function exportXlsx(
     && x.columns.some((c) => c.kind === 'link' || c.kind === 'lookup' || c.kind === 'rollup'))
   if (derived.length) opts = { ...opts, computed: { ...opts.computed, ...Object.fromEntries(derived.map((x) => [x.id, computedColumns(doc, x)])) } }
   const findings: XlsxFinding[] = []
+  // A table placed on a spreadsheet goes out where it sits, as cells: written
+  // as a sheet of its own, the formulas around it summed blanks.
+  const flat = flattenPlaced(doc)
+  doc = flat.doc
+  for (const name of flat.names) findings.push({ code: 'table-flattened', sheet: name, message: t('“{sheet}” is a table placed on a spreadsheet. The export writes it there as plain cells.', { sheet: name }) })
   const styles = new StyleBook()
   const strings = new Strings()
   const taken = new Set<string>()

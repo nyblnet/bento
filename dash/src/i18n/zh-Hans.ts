@@ -8,6 +8,7 @@ import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
   "The changing cell is in a table. Goal Seek changes a cell of the spreadsheet itself.": "可变单元格位于表格中。单变量求解只更改电子表格本身的单元格。",
+  "“{sheet}” is a table placed on a spreadsheet. The export writes it there as plain cells.": "“{sheet}”是放置在电子表格上的表格。导出时会在原位置写成普通单元格。",
   "Cells in a table can’t be merged.": "表格中的单元格不能合并。",
   "a spreadsheet here has no conditional formats yet": "此处的电子表格尚不支持条件格式",
   "Open link (or Ctrl+click the cell)": "打开链接（或按住 Ctrl 单击单元格）",

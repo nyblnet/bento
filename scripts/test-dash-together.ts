@@ -27,7 +27,14 @@ const { datasetWrite } = await import('../dash/src/grid.ts')
 const { runSql, sqlRows } = await import('../dash/src/sql.ts')
 const { goalSeek } = await import('../dash/src/goalseek.ts')
 const { flattenToSpreadsheet } = await import('../dash/src/promote.ts')
-const { convertToRange } = await import('../dash/src/tableize.ts')
+const { convertToRange, flattenPlaced } = await import('../dash/src/tableize.ts')
+const { exportXlsx } = await import('../dash/src/xlsx.ts')
+const { readZip } = await import('../kernel/src/convert/zip.ts')
+const { buildPrintable, collectViews, DEFAULT_OPTIONS } = await import('../dash/src/print.ts')
+const { Store } = await import('../dash/src/store.ts')
+const { planCanvasDedupe } = await import('../dash/src/dedupe.ts')
+const { planCanvasFlashFill } = await import('../dash/src/flashfill.ts')
+const { createTablePatch, liveSheet } = await import('../dash/src/derived.ts')
 const { fieldEditor } = await import('../dash/src/recordcard.ts')
 type DashDoc = import('../dash/src/model.ts').DashDoc
 type TableSheet = import('../dash/src/model.ts').TableSheet
@@ -122,6 +129,59 @@ const linked = (): DashDoc => ({
   ok('problem' in h && h.problem === 'change-table', 'and refuses to write the hidden cell under a table')
   const many = { id: 'm', name: 'M', kind: 'table', rids: [[1, 1]], steps: [], columns: [{ id: 't', name: 'Tags', type: 'text', kind: 'multi' }], data: { t: { enc: 'raw', v: [['a', 'b']] } } }
   ok(flattenToSpreadsheet(many as never, { sheetId: 'x', name: 'X' }).sheet.cells.A2?.v === 'a, b', 'a spreadsheet copy writes a multiple choice as its words')
+}
+
+console.log('\na table placed on a grid, for a reader that knows only cells')
+const placedDoc = (host: object = {}): DashDoc => ({
+  format: 'bento/dash', version: 1, docId: 'd', title: 'T',
+  sheets: [
+    { id: 'g', name: 'Grid', kind: 'canvas', cells: { A1: { f: '=SUM(Table1[Amount])' }, A2: { f: '=SUM(C3:C5)' }, B3: { v: 'HIDDEN' }, C4: { v: 'HIDDEN2' }, E1: { v: 'side' } }, ...host },
+    { id: 't', name: 'Table1', kind: 'table', placed: { on: 'g', r: 1, c: 1 }, rids: [[1, 3]], steps: [],
+      columns: [{ id: 'n', name: 'Name', type: 'text' }, { id: 'a', name: 'Amount', type: 'number' }],
+      data: { n: { enc: 'raw', v: ['Ann', 'Bo', 'Cy'] }, a: { enc: 'raw', v: [1, null, 3] } } },
+  ],
+} as unknown as DashDoc)
+{
+  const doc = placedDoc({ merges: [{ r0: 2, c0: 1, r1: 2, c1: 2 }] })
+  const was = JSON.stringify(doc)
+  const flat = flattenPlaced(doc).doc
+  const v = recalcWorkbook(workbookSources(flat)).get('g')!.values
+  ok(flat.sheets.length === 1 && v.get(cellKey(0, 0)) === 4 && v.get(cellKey(1, 0)) === 4, `converted to cells, both sums keep their answer, though a merge had been covered there (${String(v.get(cellKey(0, 0)))}, ${String(v.get(cellKey(1, 0)))})`)
+  ok(!JSON.stringify(flat).includes('HIDDEN'), 'and nothing the table hid surfaces, even where the table is blank')
+  ok(JSON.stringify(doc) === was && flattenPlaced(linked()).names.join() === 'Orders', 'the workbook itself is untouched')
+  const files = await readZip((await exportXlsx(doc, { store: true })).bytes)
+  const xml = [...files].filter(([k]) => /worksheets|sharedStrings/.test(k)).map(([, b]) => new TextDecoder().decode(b)).join('')
+  ok([...files.keys()].filter((k) => /worksheets\/sheet/.test(k)).length === 1 && xml.includes('Ann') && xml.includes('Amount') && !xml.includes('Table1[') && !xml.includes('HIDDEN'), '.xlsx writes the table where it sits, and no formula names a table the file lacks')
+  ok((await exportXlsx(doc, {})).findings.some((f) => f.code === 'table-flattened'), 'and says so')
+  const st = new Store(placedDoc())
+  const views = collectViews(st, 'workbook', null)
+  const html = buildPrintable(st.doc, views, DEFAULT_OPTIONS).html
+  ok(views.length === 1 && html.includes('Ann') && html.includes('Amount') && html.includes('side') && !html.includes('HIDDEN'), 'print draws it on the grid, on one sheet, without what it hides')
+}
+{
+  const hits = (ref: string, p: object): number => protectionHits(placedDoc({ protectedRanges: [{ id: 'p', ref }] }), [p as never]).length
+  const write = (rid: number, col: string): object => ({ op: 'setCells', sheet: 't', col, rids: [rid], v: ['x'] })
+  ok(hits('A1:E10', write(1, 'n')) === 1, 'a protected range covers the table inside it')
+  ok(hits('C4:C4', write(2, 'a')) === 1 && hits('C4:C4', write(2, 'n')) === 0 && hits('C4:C4', write(1, 'a')) === 0, 'cell by cell: C4 is the second row\'s Amount and nothing else')
+}
+{
+  const cv = { id: 's', name: 'S', kind: 'canvas', cells: { A1: { v: 'x' }, B1: { v: 1 }, A2: { v: 'x' }, B2: { v: 1 }, A3: { v: 'y' }, A4: { v: 'z' }, B4: { v: 3 } }, merges: [{ r0: 2, c0: 0, r1: 2, c1: 1 }] }
+  const d = planCanvasDedupe(null, cv as never, { top: 0, left: 0, bottom: 3, right: 1 }, { header: false, cols: [0, 1] })
+  ok(d.refusal === 'merged' && !d.patches.length, 'Remove duplicates refuses a range with a merge in it, as Excel does')
+  const ff = { id: 's', name: 'S', kind: 'canvas', cells: { A1: { v: 'Ann Lee' }, B1: { v: 'Ann' }, A2: { v: 'Bo Kim' }, A3: { v: 'Cy Doe' }, A4: { v: 'Di Fox' } }, merges: [{ r0: 2, c0: 1, r1: 3, c1: 1 }] }
+  const plan = planCanvasFlashFill(ff as never, { row: 0, col: 1 }, (r, c) => (ff.cells as Record<string, { v: unknown }>)['AB'[c] + (r + 1)]?.v, (r, c) => 'AB'[c] + (r + 1), { rows: 100, cols: 2 })
+  ok(JSON.stringify(Object.keys((plan.patches[0] as { cells: object }).cells)) === '["B2","B3"]' && plan.filled === 2, `Flash Fill writes no cell a merge covers (${JSON.stringify(plan.patches)})`)
+}
+{
+  const doc = linked()
+  const made = createTablePatch(doc, 'SELECT * FROM Orders', { id: 'q', name: 'Q' })
+  ok(made.ok, 'control: a query result over a linked table is made')
+  if (made.ok) {
+    doc.sheets.push(made.sheet)
+    const live = liveSheet(new Store(doc), made.sheet)
+    const shown = computedColumns(doc, live)
+    ok(!live.columns.some((c) => c.kind) && !shown.has('l') && JSON.stringify(live.data.l).includes('Tea, Cup') && JSON.stringify(live.data.r).includes('10'), 'and its links and rollups are the source\'s, not recomputed to blanks and zeros')
+  }
 }
 
 console.log('\nthe record card and the column kinds')

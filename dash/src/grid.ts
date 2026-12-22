@@ -2425,6 +2425,8 @@ export class Grid {
   private sourceAt(row: number, ci: number): FillCell {
     const cv = this.canvas
     if (cv) {
+      // in a placed table the cell on screen is the table's, not the hidden one
+      if (this.placedVal && this.placedAt(row, ci)) return { v: this.placedVal(row, ci) as FillCell['v'] }
       const cell = cv.cells[canvasKey(row, ci)]
       if (typeof cell?.f === 'string' && cell.f !== '') return { f: cell.f }
       return { v: cell && 'v' in cell ? cell.v : null }
@@ -2480,6 +2482,7 @@ export class Grid {
     }
     const rows = b.bottom - b.top + 1
     if (rows * (b.right - b.left) > FILL_MAX) return
+    if (this.refuseOverMerge(b, false)) return
     const out = new Map<number, FillCell[]>()
     for (let c = b.left + 1; c <= b.right; c++) {
       const filled: FillCell[] = []
@@ -2519,7 +2522,7 @@ export class Grid {
           if (next !== null || cv.cells[key] !== undefined) cells[key] = next
         }
       }
-      this.writeCanvas(cells)
+      this.writeCanvas(this.uncovered(cells))
       return
     }
     const vis = cols(this.sheet)
@@ -3965,6 +3968,24 @@ export class Grid {
     return true
   }
 
+  /** `cells` without the ones a merge covers: a value written there is kept,
+   *  read as empty and shown by nobody until the cells are unmerged. */
+  private uncovered(cells: Record<string, CanvasCell | null>): Record<string, CanvasCell | null> {
+    const ms = this.canvas ? this.cvMerges(this.canvas) : []
+    if (!ms.length) return cells
+    return Object.fromEntries(Object.entries(cells).filter(([k]) => {
+      const p = parseRef(k)
+      return !p || !isHiddenByMerge(ms, p.row, p.col)
+    }))
+  }
+
+  /** The keys a checkbox gesture may write: cells on screen, so neither under a
+   *  merge nor under a placed table, whose Yes/No columns are its own. */
+  private checkable(at: Array<{ row: number; col: number }>): string[] {
+    const ms = this.canvas ? this.cvMerges(this.canvas) : []
+    return at.filter((p) => !this.placedAt(p.row, p.col) && !isHiddenByMerge(ms, p.row, p.col)).map((p) => canvasKey(p.row, p.col))
+  }
+
   /** Excel refuses to fill or paste across merges it would have to split. */
   private refuseOverMerge(b: Box, partialOnly: boolean): boolean {
     const s = this.canvas
@@ -4652,7 +4673,7 @@ export class Grid {
     const pos = at ?? this.selectedPositions()
     const cv = this.canvas
     if (cv) {
-      const cells = toggleCells(cv, pos.map((p) => canvasKey(p.row, p.col)))
+      const cells = toggleCells(cv, this.checkable(pos))
       if (!Object.keys(cells).length) return false
       this.writeCanvas(cells)
       return true
@@ -4692,7 +4713,7 @@ export class Grid {
   setCheckboxes(on?: boolean): boolean {
     const cv = this.canvas
     if (!cv || this.store.readOnly) return false
-    const keys = this.selectedPositions().map((p) => canvasKey(p.row, p.col))
+    const keys = this.checkable(this.selectedPositions())
     const cells = checkboxCells(cv, keys, on)
     if (Object.keys(cells).length) this.writeCanvas(cells)
     this.paint(); this.announce()
@@ -4705,7 +4726,7 @@ export class Grid {
     const { row, col } = this.sel.cursor
     const cv = this.canvas
     if (cv) {
-      const c = cv.cells[canvasKey(row, col)]
+      const c = this.placedAt(row, col) ? undefined : cv.cells[canvasKey(row, col)]
       return isCheckCell(c) && c!.f === undefined && checkState(c!.v) !== null
     }
     return this.dsToggleable(row, col) && checkState(this.valueAt(row, col)) !== null
@@ -4731,7 +4752,8 @@ export class Grid {
   /** Is the cursor cell a spreadsheet checkbox? The panel's switch reads it. */
   cursorIsCheckbox(): boolean {
     const cv = this.canvas
-    return !!cv && isCheckCell(cv.cells[canvasKey(this.sel.cursor.row, this.sel.cursor.col)])
+    return !!cv && !this.placedAt(this.sel.cursor.row, this.sel.cursor.col)
+      && isCheckCell(cv.cells[canvasKey(this.sel.cursor.row, this.sel.cursor.col)])
   }
 
   /**

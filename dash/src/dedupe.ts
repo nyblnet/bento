@@ -44,6 +44,7 @@ import { isErr } from './formula.ts'
 import { formatRef, parseRef } from './a1.ts'
 import { cellKey, translateCellFormula } from './cellformula.ts'
 import { placedOn } from './placement.ts'
+import { mergesOf, touchesMerge } from './merge.ts'
 import { t } from './i18n.ts'
 
 // --- the comparison -----------------------------------------------------------
@@ -215,7 +216,7 @@ export interface CanvasDedupeOpts {
 }
 
 export type CanvasDedupe =
-  | { refusal: 'no-columns' | 'no-rows' | 'placed-table' | 'spill'; removed: 0; unique: 0; patches: [] }
+  | { refusal: 'no-columns' | 'no-rows' | 'placed-table' | 'spill' | 'merged'; removed: 0; unique: 0; patches: [] }
   | { refusal?: undefined; removed: number; unique: number; patches: Patch[] }
 
 /**
@@ -244,6 +245,11 @@ export function planCanvasDedupe(doc: DashDoc | null, cv: CanvasSheet, box: Box,
         return { refusal: 'placed-table', removed: 0, unique: 0, patches: [] }
       }
     }
+  }
+  // Rows close up under a merge that stays put: values would land in cells it
+  // covers, and the merge on another row. Excel refuses too.
+  if (touchesMerge(mergesOf(cv), box)) {
+    return { refusal: 'merged', removed: 0, unique: 0, patches: [] }
   }
   if (touchesSpill(cv, box, opts.computed, opts.spills)) {
     return { refusal: 'spill', removed: 0, unique: 0, patches: [] }

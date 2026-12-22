@@ -146,6 +146,14 @@ const ridsInOrder = (s: TableSheet): number[] => {
 }
 
 function stripFormula(c: Column): Column {
+  // A link's, lookup's or rollup's configuration goes too: the result holds the
+  // names and totals themselves, and recomputing them from record ids it does
+  // not have drew blanks and zeros. Other kinds (rating, URL) are how a stored
+  // value looks, and stay.
+  if (c.kind === 'link' || c.kind === 'lookup' || c.kind === 'rollup') {
+    const { formula: _g, kind: _k, to: _t, via: _v, field: _fi, agg: _a, inverseOf: _i, ...plain } = c as Column & Record<string, unknown>
+    return plain as unknown as Column
+  }
   if (!('formula' in c)) return c
   const { formula: _f, ...rest } = c as Column & { formula?: unknown }
   return rest as Column

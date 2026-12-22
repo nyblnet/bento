@@ -141,8 +141,8 @@ function floating(x: number, y: number, cls: string): HTMLElement {
  * main.ts's `retype` builds, so a column's type and its kind are one click
  * from the same chip.
  */
-export function appendKindItems(menu: HTMLElement, store: Store, colId: string, x: number, y: number, report: (m: string) => void): void {
-  const sheet = tables(store.doc).find((s) => s.columns.some((c) => c.id === colId))
+export function appendKindItems(menu: HTMLElement, store: Store, sheetId: string, colId: string, x: number, y: number, report: (m: string) => void): void {
+  const sheet = tables(store.doc).find((s) => s.id === sheetId)
   const col = sheet?.columns.find((c) => c.id === colId)
   if (!sheet || !col || col.formula) return
   // A kind column's base type belongs to its kind (KIND_BASE): picking

@@ -116,6 +116,7 @@ import {
 } from './grid.ts'
 import { cellKey, recalcWorkbook, workbookSources } from './cellformula.ts'
 import { isHiddenByMerge, mergesOf } from './merge.ts'
+import { flattenPlaced } from './tableize.ts'
 import type {
   CanvasCell, CanvasSheet, Column, DashDoc, Sheet, TableSheet,
 } from './model.ts'
@@ -409,7 +410,8 @@ export function collectViews(
   scope: Scope,
   shown: { id: string; computed?: Map<string, Vec> } | null,
 ): SheetView[] {
-  const doc = store.doc
+  // a placed table prints where it sits, not on a page of its own
+  const doc = flattenPlaced(store.doc).doc
   const wanted = (doc.sheets ?? []).filter((s) =>
     (s.kind === 'table' || s.kind === 'canvas')
     && (scope === 'workbook' || s.id === shown?.id))

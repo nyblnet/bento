@@ -8,6 +8,7 @@ import type { Catalog } from '../i18n.ts'
 
 export const es: Catalog = {
   "The changing cell is in a table. Goal Seek changes a cell of the spreadsheet itself.": "La celda que cambia está en una tabla. Buscar objetivo cambia una celda de la propia hoja de cálculo.",
+  "“{sheet}” is a table placed on a spreadsheet. The export writes it there as plain cells.": "«{sheet}» es una tabla colocada en una hoja de cálculo. La exportación la escribe allí como celdas normales.",
   "Cells in a table can’t be merged.": "Las celdas de una tabla no se pueden combinar.",
   "a spreadsheet here has no conditional formats yet": "una hoja de cálculo aquí aún no tiene formatos condicionales",
   "Open link (or Ctrl+click the cell)": "Abrir enlace (o Ctrl+clic en la celda)",

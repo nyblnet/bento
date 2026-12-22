@@ -46,6 +46,7 @@
 
 import type { CanvasCell, CanvasSheet, TableSheet } from './model.ts'
 import { readCell, type Patch } from './store.ts'
+import { isHiddenByMerge, mergesOf } from './merge.ts'
 
 // --- tokens -------------------------------------------------------------------
 
@@ -607,7 +608,9 @@ export function planCanvasFlashFill(
     return { patches: [], filled: 0, refusal: res.refusal, program: res.program, region }
   }
   const cells: Record<string, CanvasCell | null> = {}
+  const merges = mergesOf(sheet)
   for (const [i, v] of res.fills) {
+    if (isHiddenByMerge(merges, top + i, c)) continue // covered: nobody would see it
     const k = key(top + i, c)
     const had = sheet.cells[k]
     // Appearance stays: a fill writes CONTENT into a cell somebody may have

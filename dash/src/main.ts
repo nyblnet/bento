@@ -39,7 +39,7 @@ import { freezeThroughPatch } from './panels.ts'
 import { freezeAt, readFrozen } from './rowcol.ts'
 import { runSql, sqlRows } from './sql.ts'
 import { openSqlPanel } from './sqlpanel.ts'
-import { refuseDerivedWrites, liveDoc, liveSheet } from './derived.ts'
+import { isDerived, refuseDerivedWrites, liveDoc, liveSheet } from './derived.ts'
 import { mountPanels, KIT, type Panels } from './panels.ts'
 import { installStory, closeStoryEditor } from './story.ts'
 import { Dashboard } from './dashboard.ts'
@@ -2029,9 +2029,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     const col = grid.visibleColumns()[grid.sel.cursor.col]
     return col ? { sheet, colId: col.id } : null
   }
-  const palNewSheet = (row: number): void => {
-    app.querySelector<HTMLElement>('.dx-tab-add')?.click()
-    document.querySelectorAll<HTMLElement>('.dx-tab-menu-kinds .dx-tab-menu-row')[row]?.click()
+  const palNewSheet = (kind: 'table' | 'canvas'): void => {
+    app.querySelector<HTMLElement>('.dx-tab-add-more')?.click()
+    document.querySelector<HTMLElement>(`.dx-tab-menu-kinds .dx-tab-menu-row[data-kind="${kind}"]`)?.click()
   }
   installPalette({
     app,
@@ -2042,8 +2042,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       settings: () => openSettings(aboutHooks),
       versionHistory: () => openVersionHistory(aboutHooks),
       startFromScratch: () => startFromScratch(),
-      newDataset: () => palNewSheet(0),
-      newSpreadsheet: () => palNewSheet(1),
+      newDataset: () => palNewSheet('table'),
+      newSpreadsheet: () => palNewSheet('canvas'),
       // the panel's "Freeze to here" toggle, and the filter menu's unfreeze
       freeze: () => { const c = palCol(); if (c) store.commit(freezeThroughPatch(c.sheet, c.colId)) },
       unfreeze: () => { const c = palCol(); if (c) store.commit(freezeAt(c.sheet, readFrozen(c.sheet).rows, 0) as Patch) },
@@ -2700,7 +2700,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     const patches = cv ? grid.routeCanvasPatches(out.patches, 'look') : out.patches
     if (!patches.length) { showFindings(findingsEl, [{ message: t('Flash Fill found no empty cells to fill.') }]); return }
     const hidden = grid.hiddenNote(patches)
+    const was = store.revision
     store.commit(patches)
+    if (store.revision === was) return // refused (protection), and it said so
     if (hidden) showFindings(findingsEl, [{ message: hidden }])
     // what was written, not what was planned: cells under a table were dropped
     const n = patches.reduce((k, p) => k + (p.op === 'setCanvasCells' ? Object.keys(p.cells).length : p.op === 'setCells' ? p.rids.length : 0), 0)
@@ -2975,7 +2977,7 @@ function retype(store: Store, sheet: TableSheet, col: Column, x: number, y: numb
   })
   // …and the field kinds (link, lookup, rollup, rating…) under them, AFTER the
   // loop above so its handler does not claim these buttons too
-  appendKindItems(el, store, col.id, x, y, toast)
+  if (!isDerived(sheet as Sheet)) appendKindItems(el, store, sheet.id, col.id, x, y, toast)
 }
 
 // --- export -----------------------------------------------------------------

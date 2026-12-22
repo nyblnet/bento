@@ -21,6 +21,7 @@ import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
   "The changing cell is in a table. Goal Seek changes a cell of the spreadsheet itself.": "A célula a alterar está em uma tabela. Atingir meta altera uma célula da própria planilha.",
+  "“{sheet}” is a table placed on a spreadsheet. The export writes it there as plain cells.": "“{sheet}” é uma tabela colocada em uma planilha. A exportação a grava ali como células comuns.",
   "Cells in a table can’t be merged.": "As células de uma tabela não podem ser mescladas.",
   "a spreadsheet here has no conditional formats yet": "aqui uma planilha ainda não tem formatos condicionais",
   "Open link (or Ctrl+click the cell)": "Abrir link (ou Ctrl+clique na célula)",

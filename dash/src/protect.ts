@@ -57,7 +57,8 @@
 
 import { parseRange, parseRef } from './a1.ts'
 import type { Patch } from './store.ts'
-import type { CanvasCell, CanvasSheet, DashDoc, Sheet } from './model.ts'
+import type { CanvasCell, CanvasSheet, DashDoc, Sheet, TableSheet } from './model.ts'
+import { placedOn } from './placement.ts'
 
 export type ProtectMode = 'warn' | 'block'
 
@@ -344,6 +345,7 @@ export function protectionHits(doc: DashDoc, patches: readonly Patch[]): Hit[] {
     const s = sheetById(doc, sid)
     if (!s) continue
     add(wholeSheetProtection(doc, s))
+    if (s.kind === 'table') for (const h of rangesOverTable(doc, s, p)) add(h)
     if (policy === 'structure' && s.kind === 'canvas') {
       for (const { r, box } of resolvedRanges(doc, s)) {
         if (shiftReaches(p, box)) {
@@ -353,6 +355,36 @@ export function protectionHits(doc: DashDoc, patches: readonly Patch[]): Hit[] {
     }
   }
   return out
+}
+
+/**
+ * The host grid's protected ranges a patch to a table placed on it reaches. A
+ * value write is asked cell by cell; anything else (a row inserted, a column
+ * renamed) moves or rewrites the whole table, so any overlap counts.
+ */
+function rangesOverTable(doc: DashDoc, table: TableSheet, p: Patch): Hit[] {
+  const on = (table as { placed?: { on?: unknown } }).placed?.on
+  const host = typeof on === 'string' ? sheetById(doc, on) : undefined
+  if (!host || host.kind !== 'canvas') return []
+  const ranges = resolvedRanges(doc, host)
+  if (!ranges.length) return []
+  const j = placedOn(doc, host.id).find((x) => x.table.id === table.id)
+  if (!j) return []
+  const { r0, c0, r1, c1 } = j.rect
+  let boxes: Box[] = [{ top: r0, left: c0, bottom: r1, right: c1 }]
+  if (p.op === 'setCells') {
+    const col = table.columns.findIndex((c) => c.id === p.col)
+    if (col < 0) return []
+    const row = new Map<number, number>()
+    let i = 0
+    for (const [start, n] of table.rids) for (let k = 0; k < n; k++) row.set(start + k, i++)
+    boxes = p.rids.flatMap((rid) => {
+      const at = row.get(rid)
+      return at === undefined ? [] : [{ top: r0 + 1 + at, bottom: r0 + 1 + at, left: c0 + col, right: c0 + col }]
+    })
+  }
+  return ranges.filter(({ box }) => boxes.some((b) => b.top <= box.bottom && box.top <= b.bottom && b.left <= box.right && box.left <= b.right))
+    .map(({ r }) => ({ sheet: host.id, sheetName: host.name, by: 'range' as const, mode: modeOf(r.mode), range: r }))
 }
 
 /**

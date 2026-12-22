@@ -18,7 +18,8 @@ import { judgePlacements, overlaps, placedOn, tableRect, hasTotals, tableRows, t
 import { flattenToSpreadsheet, promoteRange, type CellBox, type PromoteFinding, type PromoteResult } from './promote.ts'
 import { isErr } from './formula.ts'
 import { computedColumns } from './links.ts'
-import { readCell, type Patch } from './store.ts'
+import { applyPatch, readCell, type Patch } from './store.ts'
+import { planUnmerge } from './merge.ts'
 import { mapStructured } from './a1.ts'
 import { resolveStructured, tableIndex } from './structured.ts'
 
@@ -349,6 +350,16 @@ export function convertToRange(doc: DashDoc, tableId: string): ConvertResult {
         message: `${hidden.length} cell${hidden.length === 1 ? '' : 's'} hidden under the table ${hidden.length === 1 ? 'was' : 'were'} replaced by the table's own.`,
       })
     }
+    // The rectangle becomes exactly what the table showed: a cell hidden where
+    // the table is blank must not surface, and a merge it was covering would
+    // hide the values written under it.
+    const { r0, c0, r1, c1 } = placedJ.rect
+    for (const k of Object.keys(host.cells)) {
+      const at = posOfKey(k)
+      if (!(k in cells) && at.row >= r0 && at.row <= r1 && at.col >= c0 && at.col <= c1) (cells as Record<string, CanvasCell | null>)[k] = null
+    }
+    const unmerge = planUnmerge(host, { top: r0, left: c0, bottom: r1, right: c1 })
+    if (unmerge) patches.push(unmerge)
     patches.push({ op: 'setCanvasCells', sheet: hostId, cells })
     patches.push({ op: 'setSheet', id: table.id })
   } else {
@@ -357,6 +368,25 @@ export function convertToRange(doc: DashDoc, tableId: string): ConvertResult {
     patches.push({ op: 'setSheet', id: table.id, sheet: grid, at })
   }
   return { ok: true, patches, findings }
+}
+
+/**
+ * The workbook with every placed table written into its grid as plain cells —
+ * for a reader that draws a grid from its cells alone (print, .xlsx export).
+ * Read literally, a grid lacks the table and shows what the table hides. The
+ * same document when nothing is placed; never the caller's own objects.
+ */
+export function flattenPlaced(doc: DashDoc): { doc: DashDoc; names: string[] } {
+  const names: string[] = []
+  let out = doc
+  for (const id of [...judgePlacements(doc).honoured.keys()]) {
+    const r = convertToRange(out, id)
+    if (!r.ok) continue
+    if (out === doc) out = JSON.parse(JSON.stringify(doc)) as DashDoc
+    names.push(doc.sheets.find((s) => s.id === id)!.name)
+    for (const p of r.patches) applyPatch(out, p)
+  }
+  return { doc: out, names }
 }
 
 /** 0-based row of a grid cell key (A1 spelling). */
