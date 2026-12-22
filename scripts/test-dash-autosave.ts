@@ -58,8 +58,11 @@ registerHooks({
   },
 })
 
-const { planWriteBack, nextNotice, freshNotice, FileWriteBack, fileKey } = await import('../dash/src/writeback.ts')
+const writeback = await import('../dash/src/writeback.ts')
+const { planWriteBack, nextNotice, freshNotice, FileWriteBack } = writeback
 const { contentKey } = await import('../dash/src/recovery.ts')
+/** What the file was compared by before sharing counted: content alone. */
+const fileKey = writeback.fileKey ?? contentKey
 const { FORMAT, FORMAT_VERSION } = await import('../dash/src/model.ts')
 type DashDoc = import('../dash/src/model.ts').DashDoc
 type WriteBackDeps = import('../dash/src/writeback.ts').WriteBackDeps

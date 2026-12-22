@@ -14,6 +14,8 @@ export const ja: Catalog = {
   "“{sheet}” is protected in this workbook. The exported copy is not.": "「{sheet}」はこのブックでは保護されていますが、書き出したコピーは保護されません。",
   "Connect to the live session without saving a new copy. Copies shared from this menu meet you there.": "新しいコピーを保存せずにライブセッションへ接続します。このメニューから共有したコピーがそこで合流します。",
   "Live — save this workbook, then send someone the file to bring them in": "ライブ中 — このブックを保存してからファイルを送れば参加できます",
+  "Not connected": "接続していません",
+  "This workbook is shared, but this window is not connected. Its file connects when it is opened.": "このブックは共有されていますが、このウィンドウは接続していません。ファイルを開くと接続します。",
   "Access reset — this workbook has new keys. It is not shared.": "アクセスをリセットしました — このブックの鍵は新しくなりました。共有はされていません。",
   "Cells in a table can’t be merged.": "テーブル内のセルは結合できません。",
   "a spreadsheet here has no conditional formats yet": "ここではスプレッドシートはまだ条件付き書式に対応していません",

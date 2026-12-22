@@ -83,6 +83,14 @@ const status = (p) => p.evaluate(async () => {
   document.querySelector('[data-act="share"]').click()
   return s
 })
+/** the menu's claim that nothing is sent */
+const NOTHING = 'Nothing leaves this file until you start a session.'
+const claims = (p) => p.evaluate((s) => {
+  document.querySelector('[data-act="share"]').click()
+  const w = document.querySelector('.dx-share-dd'), said = w.innerText.includes(s)
+  document.querySelector('[data-act="share"]').click()
+  return said
+}, NOTHING)
 const edit = async (p, text) => {
   await p.evaluate((v) => {
     const d = window.bento.doc, s = d.sheets.find((x) => x.kind === 'canvas')
@@ -110,6 +118,7 @@ async function staysHome(name, p) {
   await edit(p, 'after the save')
   await p.waitForTimeout(200)
   const said = [await word(p), await status(p)]
+  const nothing = [await claims(p)]
   n += (await sockets(p)).length
   await p.context().close()
   const q = await open(file(first))
@@ -121,16 +130,19 @@ async function staysHome(name, p) {
   await edit(r, 'three')
   n += (await sockets(r)).length
   said.push(await word(r), await status(r))
+  nothing.push(await claims(r))
   const on = [docIn(first).collab?.on, docIn(second).collab?.on]
   await r.context().close()
   ok(n === 0 && on.every((x) => x !== true), `${name}: no socket through two saves and two reopens (${n} opened, saved with on: ${on.join(', ')})`)
   ok(said[0] === 'Share' && said[2] === 'Share' && /Not live/.test(said[1]) && /Not live/.test(said[3]), `  and it says so, after saving and after reopening (${said.join(' | ')})`)
+  ok(nothing.every(Boolean), `  “${NOTHING}” is shown, and is true (${nothing.join(', ')})`)
 }
-/** The copy joins `room`, in one socket, with nothing clicked. */
+/** The copy joins `room`, in one socket, with nothing clicked — and never says it sends nothing. */
 async function joins(name, html, room) {
   const p = await open(file(html))
   const ws = await sockets(p)
   ok(ws.length === 1 && ws[0].startsWith(room), `${name} (${ws.length} socket${ws.length === 1 ? '' : 's'}${ws.length && !ws[0].startsWith(room) ? ', to another room' : ''})`)
+  ok(!(await claims(p)), '  and does not say that nothing leaves the file')
   await p.context().close()
 }
 
@@ -370,7 +382,9 @@ try {
       const q = await open(SHELL)
       await share(q, 'golive'); await q.waitForTimeout(200)
       await save(q)
-      await share(q, 'stop'); await share(q, 'golive'); await q.waitForTimeout(200)
+      await share(q, 'reset'); await q.waitForTimeout(300)
+      ok((await collab(q)).on === true && (await word(q)) === 'Share' && !(await claims(q)) && /Not connected/.test(await status(q)), `access reset on a SHARED workbook: this window is out, and the menu does not say nothing leaves the file (${await status(q)})`)
+      await share(q, 'golive'); await q.waitForTimeout(200)
       const said = async (x) => /save this workbook, then send/.test(await toast(x))
       ok(await said(q), 'going live with the file behind says to save first')
       await q.context().close()

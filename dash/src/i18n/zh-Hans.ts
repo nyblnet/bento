@@ -14,6 +14,8 @@ export const zhHans: Catalog = {
   "“{sheet}” is protected in this workbook. The exported copy is not.": "“{sheet}”在此工作簿中受保护，但导出的副本不受保护。",
   "Connect to the live session without saving a new copy. Copies shared from this menu meet you there.": "无需保存新副本即可连接实时会话。从此菜单共享的副本会在那里与你会合。",
   "Live — save this workbook, then send someone the file to bring them in": "实时协作中 — 先保存此工作簿，再把文件发给别人即可加入",
+  "Not connected": "未连接",
+  "This workbook is shared, but this window is not connected. Its file connects when it is opened.": "此工作簿已共享，但此窗口未连接。打开其文件时会连接。",
   "Access reset — this workbook has new keys. It is not shared.": "访问已重置 — 此工作簿已换用新密钥，目前未共享。",
   "Cells in a table can’t be merged.": "表格中的单元格不能合并。",
   "a spreadsheet here has no conditional formats yet": "此处的电子表格尚不支持条件格式",

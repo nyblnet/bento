@@ -283,7 +283,7 @@ export class ShareUi {
       status.classList.add('ok')
       status.textContent = `● ${t('Following — view only')}`
     } else {
-      status.textContent = `○ ${t('Not live — turns on when you share')}`
+      status.textContent = `○ ${sharingOn(this.host.store) ? t('Not connected') : t('Not live — turns on when you share')}`
     }
     pop.append(status)
 
@@ -295,7 +295,11 @@ export class ShareUi {
     if (st === 'off') {
       pop.append(el('div', 'dx-pnote', peers.length
         ? t('These windows are on this computer. Start a session to work with someone elsewhere.')
-        : t('Nothing leaves this file until you start a session.')))
+        // Only true of a workbook that is not shared. One that is (its access
+        // was just reset, or offline mode turned off) joins on its next opening.
+        : sharingOn(this.host.store)
+          ? t('This workbook is shared, but this window is not connected. Its file connects when it is opened.')
+          : t('Nothing leaves this file until you start a session.')))
     }
 
     pop.append(el('div', 'dx-share-label', t('Share a copy')))

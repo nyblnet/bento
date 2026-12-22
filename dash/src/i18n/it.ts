@@ -14,6 +14,8 @@ export const it: Catalog = {
   "“{sheet}” is protected in this workbook. The exported copy is not.": "“{sheet}” è protetto in questa cartella di lavoro. La copia esportata non lo è.",
   "Connect to the live session without saving a new copy. Copies shared from this menu meet you there.": "Connettiti alla sessione live senza salvare una nuova copia. Le copie condivise da questo menu ti raggiungono lì.",
   "Live — save this workbook, then send someone the file to bring them in": "In diretta — salva questa cartella di lavoro, poi manda il file a qualcuno per farlo entrare",
+  "Not connected": "Non connesso",
+  "This workbook is shared, but this window is not connected. Its file connects when it is opened.": "Questa cartella di lavoro è condivisa, ma questa finestra non è connessa. Il suo file si connette all’apertura.",
   "Access reset — this workbook has new keys. It is not shared.": "Accesso reimpostato — questa cartella di lavoro ha nuove chiavi. Non è condivisa.",
   "Cells in a table can’t be merged.": "Le celle di una tabella non possono essere unite.",
   "a spreadsheet here has no conditional formats yet": "qui un foglio di calcolo non ha ancora formati condizionali",
