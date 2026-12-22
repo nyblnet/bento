@@ -272,8 +272,11 @@ bento/form has not been released yet.
   responses, and warns first, with the count, when answered questions would
   disappear; "Save as new form…" writes it as another owner file. A reply can
   never set the docId, key, responses, copy marks or the file's encoding
-  tags: they are dropped and named. Settings and fields the draft does not
-  define stay as the file has them.
+  tags: they are dropped and named. Of the settings it can change only the
+  confirmation message and the page counter; every other setting and field
+  stays as the file has it. The prompt holds only what a draft can change, and
+  when that includes a quiz's correct answers the dialog says so before you
+  copy it.
 - **Preview at phone, tablet or desktop size.** The owner's Preview tab gains
   a Desktop | Tablet | Mobile switch (a radio group: arrow keys move and
   select) and a Dark toggle. Mobile draws the form in a 390px screen and Tablet

@@ -23,7 +23,7 @@
 import {
   FORMAT, VERSION, ITEM_TYPES, OPTION_TYPES, HAS_OPTIONS, OTHER_TYPES, COND_OPS, OTHER_ID,
   RATING_MIN_MAX, RATING_MAX_MAX, RATING_DEFAULT_MAX, MAX_PAGES, MAX_ITEMS, MAX_OPTIONS, PATTERN_MAX,
-  parseDoc, questions, otherKey,
+  allItems, parseDoc, questions, otherKey,
   type FormDoc, type ItemType, type CondOp,
 } from './model.ts'
 import { MAX_FILE_BYTES } from './attach.ts'
@@ -79,9 +79,14 @@ export const DRAFT_STRIPPED = [
 
 /** What a draft defines when it replaces the questions. Every OTHER top-level
  *  field of the open file (its identity and tags, and anything a newer build
- *  added: rule 5) stays the file's own; `settings` is kept too when the draft
- *  brings none. */
+ *  added: rule 5) stays the file's own; `settings` are merged, DRAFT_SETTINGS
+ *  from the draft and every other one from the file. */
 export const DRAFT_CONTENT = ['title', 'description', 'pages', 'quiz'] as const
+
+/** The settings a draft may set, and the only ones the prompt shows. The rest
+ *  (anything this or a newer build keeps there) are the owner's: an assistant
+ *  is not told them, a reply cannot change them, and Replace keeps them. */
+export const DRAFT_SETTINGS = ['confirm', 'progress'] as const
 
 /** A reply longer than this is not read (a form at its bounds is far smaller). */
 export const MAX_REPLY_CHARS = 2 * 1024 * 1024
@@ -115,14 +120,37 @@ export function formatGuide(): string {
 }
 
 /**
- * The questions as an assistant should see them to improve the form: no
- * identity, no key, no answers, no copy marks. Compact JSON.
+ * The questions as an assistant should see them to improve the form: ONLY what
+ * a draft can change, so no identity, key, response or mark can go along, nor
+ * a field nobody thought of here. The answer key is part of it (a reply
+ * without it would drop it), and carriesKey says when. Compact JSON.
  */
 export function draftSource(doc: FormDoc): string {
-  const out = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>
-  for (const k of DRAFT_STRIPPED) delete out[k]
+  const out: Record<string, unknown> = { format: doc.format, version: doc.version }
+  for (const k of DRAFT_CONTENT) if (doc[k] !== undefined) out[k] = doc[k]
+  const settings = draftSettings(doc.settings).kept
+  if (Object.keys(settings).length) out.settings = settings
   return JSON.stringify(out)
 }
+
+/** The settings of a document a draft may carry, and the names of the others. */
+function draftSettings(v: unknown): { kept: Record<string, unknown>; dropped: string[] } {
+  const kept: Record<string, unknown> = {}
+  const dropped: string[] = []
+  if (v && typeof v === 'object' && !Array.isArray(v)) {
+    for (const [k, x] of Object.entries(v)) {
+      if ((DRAFT_SETTINGS as readonly string[]).includes(k)) kept[k] = x
+      else dropped.push(k)
+    }
+  }
+  return { kept, dropped }
+}
+
+/** Whether draftSource tells the right answers: a key on a question, or
+ *  feedback written for one (it may say the answer). */
+export const carriesKey = (doc: FormDoc): boolean => allItems(doc).some((i) =>
+  (Array.isArray(i.correct) && i.correct.length > 0) ||
+  [i.feedbackRight, i.feedbackWrong].some((x) => typeof x === 'string' && x.trim() !== ''))
 
 export type DraftMode = 'new' | 'improve'
 
@@ -226,6 +254,10 @@ export function readDraft(reply: string): DraftResult {
   for (const k of DRAFT_STRIPPED) {
     if (Object.hasOwn(raw, k)) { stripped.push(k); delete raw[k] }
   }
+  if (Object.hasOwn(raw, 'settings')) {
+    const { kept, dropped } = draftSettings(raw.settings)
+    if (dropped.length) { stripped.push(...dropped.map((k) => `settings.${k}`)); raw.settings = kept }
+  }
   raw.format = FORMAT
   raw.version = VERSION
   raw.docId = 'draft'
@@ -287,7 +319,10 @@ export function mergeDraft(current: FormDoc, draft: FormDoc): FormDoc {
   for (const [k, v] of Object.entries(current)) {
     // the responses stay the live ones (replaceDoc): no need to copy them
     if (k === 'responses' || content.has(k)) continue
-    if (k === 'settings' && Object.hasOwn(next, 'settings')) continue
+    if (k === 'settings' && next.settings && typeof v === 'object') {
+      next.settings = { ...(JSON.parse(JSON.stringify(v)) as object), ...draftSettings(next.settings).kept }
+      continue
+    }
     if ((DRAFT_STRIPPED as readonly string[]).includes(k) || !Object.hasOwn(next, k)) next[k] = JSON.parse(JSON.stringify(v)) as unknown
   }
   next.docId = current.docId

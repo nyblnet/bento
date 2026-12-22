@@ -36,7 +36,7 @@ import * as attach from '../form/src/attach.ts'
 import type { Envelope } from '../form/src/contract.ts'
 import { mintCollectKey, seal, open, encodeFileMany, readEnvelopes } from '../form/src/seal.ts'
 import { MAX_LANGUAGES, MAX_LABEL, isLangCode } from '../form/src/model.ts'
-import { buildPrompt, extractJson, readDraft, draftSource, draftSummary, orphanedResponses, mergeDraft, formatGuide, TYPE_NOTES, DRAFT_STRIPPED } from '../form/src/aiprompt.ts'
+import { buildPrompt, extractJson, readDraft, draftSource, draftSummary, orphanedResponses, mergeDraft, carriesKey, formatGuide, TYPE_NOTES, DRAFT_STRIPPED } from '../form/src/aiprompt.ts'
 import { envelopesFromFileText, looksLikeHtml, readCollectorFile, MAX_COLLECTOR_FILE_CHARS } from '../form/src/collectorfile.ts'
 import { Store } from '../form/src/store.ts'
 import { questionsKey, versionOf, heldResponses, HELD } from '../form/src/history.ts'
@@ -1042,6 +1042,39 @@ H('Draft with AI: the prompt, and a pasted reply that can never take the file ov
   const m2 = withSettings.ok ? mergeDraft(owned as typeof cur, withSettings.doc) : null
   ok(!!m2 && m2.settings?.confirm === 'Merci' && !('quiz' in m2) && m2.description === undefined,
     'and the draft\'s own settings, quiz and description win')
+
+  // what the prompt tells an assistant: a marker in every field a draft cannot change
+  const marked = structuredClone(cur) as typeof cur & Record<string, unknown>
+  Object.assign(marked, { docId: 'MARK-id', created: 'MARK-created', policy: 'MARK-policy', collab: { key: 'MARK-collab' }, trail: ['MARK-trail'],
+    someFutureOwnerField: 'MARK-future', settings: { confirm: 'Thanks!', progress: false, ownerOnlyLater: 'MARK-setting' } })
+  marked.collect = { v: 1, pub: 'MARK-pub', priv: 'MARK-priv' }
+  marked.responses = { r1: { rid: 'MARK-rid', at: 1, rev: 'x', answers: { 'q-name': 'MARK-answer' } } }
+  const told = buildPrompt('x', 'improve', marked)
+  ok(!told.includes('MARK-') && told.includes('Thanks!') && told.includes(marked.pages[0].items[0].label),
+    `an improve prompt holds the questions and nothing a draft cannot change, a field this build does not know included (${told.match(/MARK-\w+/g)?.join() ?? 'no marker'})`)
+  const quizzed = structuredClone(cur)
+  quizzed.quiz = { on: true }
+  ok(!carriesKey(quizzed), 'a quiz with no answers set yet has no key to warn about')
+  quizzed.pages[0].items[0].correct = ['MARK-correct']
+  ok(carriesKey(quizzed) && buildPrompt('x', 'improve', quizzed).includes('MARK-correct') && !buildPrompt('x', 'new', quizzed).includes('MARK-correct'),
+    'an answer key is told apart, stays in an improve prompt (or the reply would drop it) and is never in a new-form prompt')
+  const words = structuredClone(cur)
+  words.pages[0].items[0].feedbackWrong = 'It was Paris.'
+  ok(carriesKey(words), 'feedback written for a question counts too: it may say the answer')
+
+  // settings: a draft sets its own two and loses none of the owner's
+  const mine = { ...cur, settings: { confirm: 'Old', ownerOnlyLater: { keep: true } } } as typeof cur
+  const pushy = readDraft(JSON.stringify({ title: 'z', settings: { confirm: 'New', ownerOnlyLater: 'EVIL', other: 1 }, pages: [] }))
+  const m3 = pushy.ok ? mergeDraft(mine, pushy.doc) : null
+  ok(!!m3 && JSON.stringify(m3.settings) === JSON.stringify({ confirm: 'New', ownerOnlyLater: { keep: true } }) && pushy.ok && pushy.stripped.includes('settings.ownerOnlyLater'),
+    `a reply that brings settings changes the message and neither drops nor sets the owner's other ones (${JSON.stringify(m3?.settings)})`)
+  // with the settings other features added: where responses go, closing, the kiosk's timings
+  const busy = { ...cur, settings: { confirm: 'Old', returnTo: 'owner@example.org', closesAt: '2030-01-01T00:00:00.000Z', kioskIdle: 7 } } as typeof cur
+  const steer = readDraft(JSON.stringify({ title: 'z', settings: { confirm: 'New', returnTo: 'someone-else@example.net', closed: true }, pages: [] }))
+  const m4 = steer.ok ? mergeDraft(busy, steer.doc) : null
+  ok(!!m4 && m4.settings?.returnTo === 'owner@example.org' && m4.settings?.closesAt === '2030-01-01T00:00:00.000Z' && m4.settings?.kioskIdle === 7 && !m4.settings?.closed && m4.settings?.confirm === 'New',
+    `a pasted reply cannot send the responses to another address, close the form or lose its timings (${JSON.stringify(m4?.settings)})`)
+  ok(!buildPrompt('x', 'improve', busy).includes('owner@example.org'), 'and the prompt does not tell the assistant the owner\'s address')
 }
 
 // ---- the collector's kiosk timings (settings.kioskIdle / kioskReturn)

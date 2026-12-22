@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "This prompt includes the correct answers. They go to whichever assistant you paste it into.": "このプロンプトには正解が含まれます。貼り付け先のアシスタントに正解が渡ります。",
   "What each answer adds travels inside the form, and anyone who has the file can find it. In a graded quiz, use points instead: they stay in this file.": "各回答が加える値はフォームに含まれ、ファイルを持つ人なら誰でも調べられます。採点するクイズでは代わりに配点を使ってください。配点はこのファイルにだけ残ります。",
   "Your answers are sealed in this browser. Only the form's owner can open them.": "回答はこのブラウザー内で封印されます。開けるのはフォームの作成者だけです。",
   "Start now": "今すぐ開始",
