@@ -128,7 +128,7 @@ export function openPresent(o: PresentOpts): () => void {
 
   const filter = (): ResultsFilter => ({ ...o.filter(), tests: false })
   /** 'title', then one question id per slide */
-  const slideIds = (): string[] => ['title', ...questions(store.doc).map((q) => q.id)]
+  const slideIds = (): string[] => ['title', ...questions(store.doc).filter((q) => q.type !== 'hidden').map((q) => q.id)]
 
   function titleSlide(): HTMLElement {
     const n = counted(store.doc, filter()).length
@@ -241,6 +241,10 @@ export function openPresent(o: PresentOpts): () => void {
     }
     if (PRIVATE_TYPES.includes(type)) {
       box.append(h('p', 'fm-pr-veil fm-pr-private', t('Contact details are not shown to the room.')))
+      return box
+    }
+    if (type === 'signature' || type === 'file') {
+      box.append(h('p', 'fm-pr-veil fm-pr-private', t('Signatures and files are not shown to the room.')))
       return box
     }
     const texts = s.texts?.length ? s.texts : s.otherTexts

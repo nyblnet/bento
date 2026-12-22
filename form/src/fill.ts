@@ -1394,6 +1394,13 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     reads.clear()
     held = false
     for (const k of Object.keys(answers)) delete answers[k]
+    if (o.collector) {
+      // nor is their view of the form, nor their language (rule 6)
+      forgetView(doc.docId)
+      oneAt = doc.settings?.oneAtATime === true
+      o.collector.onClear()
+      if (dead) return
+    }
     // what the link filled in comes from the link again, never from the last person
     applyPrefill()
     problems.clear()
@@ -1483,9 +1490,6 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     }
     const next = button('fm-btn fm-primary', t('Next person'), () => {
       if (!c.state().next) return
-      // one person's "one question at a time" or "whole page" is not the next one's (rule 6)
-      forgetView(doc.docId)
-      oneAt = doc.settings?.oneAtATime === true
       c.onNext()
       // the host drew the form again (another language): that mount starts blank
       if (dead) return

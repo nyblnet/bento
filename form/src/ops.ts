@@ -27,8 +27,9 @@ export function duplicate(item: Item, ids?: IdMap): Item {
   const copy = JSON.parse(JSON.stringify(item)) as Item
   copy.id = uid('q')
   ids?.set(item.id, copy.id)
+  const optionIds = new Map<string, string>()
   if (Array.isArray(copy.options)) {
-    const map = new Map<string, string>()
+    const map = optionIds
     for (const o of copy.options) {
       const id = uid('o')
       map.set(o.id, id)
@@ -40,8 +41,48 @@ export function duplicate(item: Item, ids?: IdMap): Item {
       copy.correct = copy.correct.map((c) => map.get(c)).filter((c): c is string => !!c)
     }
   }
-  if (Array.isArray(copy.rows)) for (const r of copy.rows) r.id = uid('r')
+  const rows = new Map<string, string>()
+  if (Array.isArray(copy.rows)) for (const r of copy.rows) { const id = uid('r'); rows.set(r.id, id); r.id = id }
+  // the translations of options and rows are keyed by the ids that just changed
+  for (const e of Object.values(copy.tr ?? {})) {
+    if (!e || typeof e !== 'object') continue
+    const rekey = (map: Record<string, string> | undefined, to: (id: string) => string | undefined): Record<string, string> | undefined =>
+      map && Object.fromEntries(Object.entries(map).flatMap(([k, v]) => { const n = to(k); return n ? [[n, v]] : [] }))
+    if (e.options) e.options = rekey(e.options, (id) => optionIds.get(id))
+    if (e.rows) e.rows = rekey(e.rows, (id) => rows.get(id))
+  }
   return copy
+}
+
+/** Point `{{id}}` at the copies too, in every text a copied item shows. */
+function remapTokens(item: Item, ids: IdMap): void {
+  const text = (s: string): string => s.replace(/\{\{([A-Za-z0-9_-]{1,64})\}\}/g, (m, id: string) => (ids.has(id) ? `{{${ids.get(id)}}}` : m))
+  item.label = text(item.label)
+  if (typeof item.help === 'string') item.help = text(item.help)
+  for (const e of Object.values(item.tr ?? {})) {
+    if (!e || typeof e !== 'object') continue
+    if (typeof e.label === 'string') e.label = text(e.label)
+    if (typeof e.help === 'string') e.help = text(e.help)
+  }
+}
+
+/** The options of `item` that something else speaks of: its answer key, a
+ *  condition of a question or page, a jump, an ending, a calculation or a
+ *  translation. Dropping one of these would break that without a word. */
+export function namedOptions(doc: FormDoc, item: Item): Set<string> {
+  const named = new Set<string>(Array.isArray(item.correct) ? item.correct : [])
+  const conds = (s: ShowIf | undefined): void => {
+    for (const c of [...(s?.all ?? []), ...(s?.any ?? [])]) if (c?.q === item.id && typeof c.v === 'string') named.add(c.v)
+  }
+  for (const p of doc.pages) {
+    conds(p.showIf)
+    for (const j of p.jumps ?? []) conds(j.if)
+    for (const i of p.items) conds(i.showIf)
+  }
+  for (const e of doc.endings ?? []) conds(e.showIf)
+  for (const o of item.options ?? []) if (o.add && Object.keys(o.add).length) named.add(o.id)
+  for (const e of Object.values(item.tr ?? {})) for (const id of [...Object.keys(e?.options ?? {}), ...Object.keys(e?.rows ?? {})]) named.add(id)
+  return named
 }
 
 /** Point a copied condition at the copies it was copied with: a question
@@ -88,7 +129,9 @@ export function duplicatePage(doc: FormDoc, pageId: string): Page | null {
   const copy = JSON.parse(JSON.stringify({ ...page, items: [] })) as Page
   copy.id = uid('p')
   copy.items = page.items.map((i) => duplicate(i, ids))
-  for (const i of copy.items) remapShowIf(i.showIf, ids)
+  for (const i of copy.items) { remapShowIf(i.showIf, ids); remapTokens(i, ids) }
+  // the copy's own rules look at the copy's questions
+  for (const j of copy.jumps ?? []) remapShowIf(j.if, ids)
   doc.pages.splice(at + 1, 0, copy)
   return copy
 }
@@ -132,7 +175,7 @@ export function duplicateItems(doc: FormDoc, ids: Iterable<string>): Item[] {
     const [page, i] = locate(doc, id)!
     return duplicate(page.items[i], map)
   })
-  for (const c of copies) remapShowIf(c.showIf, map)
+  for (const c of copies) { remapShowIf(c.showIf, map); remapTokens(c, map) }
   const [page, i] = locate(doc, order[order.length - 1])!
   page.items.splice(i + 1, 0, ...copies)
   return copies

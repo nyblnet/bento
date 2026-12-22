@@ -285,6 +285,7 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
     if (r.updated) parts.push(t('Updated {n}.', { n: r.updated }))
     if (r.duplicate) parts.push(t('{n} already here.', { n: r.duplicate }))
     if (rejected) parts.push(t('{n} could not be opened.', { n: rejected }))
+    if (r.stray) parts.push(t('Answers to questions this form no longer has: {n}. They are kept, and show if the question comes back.', { n: r.stray }))
     return parts.length ? parts.join(' ') : t('No responses were found in that.')
   }
 

@@ -11,6 +11,10 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Answers to questions this form no longer has: {n}. They are kept, and show if the question comes back.": "このフォームにもうない質問への回答：{n}件。保存されており、質問が戻ると表示されます。",
+  "This reads as a different form, so the old endings, calculations and translations go with the old questions.": "別のフォームと見なされるため、以前のエンディング、計算、翻訳は以前の質問と一緒に削除されます。",
+  "{name} depends on an answer that no longer exists": "{name} は、もう存在しない回答に依存しています",
+  "Signatures and files are not shown to the room.": "署名とファイルは会場には表示されません。",
   "Reading {name}…": "{name} を読み込んでいます…",
   "This prompt includes the correct answers. They go to whichever assistant you paste it into.": "このプロンプトには正解が含まれます。貼り付け先のアシスタントに正解が渡ります。",
   "What each answer adds travels inside the form, and anyone who has the file can find it. In a graded quiz, use points instead: they stay in this file.": "各回答が加える値はフォームに含まれ、ファイルを持つ人なら誰でも調べられます。採点するクイズでは代わりに配点を使ってください。配点はこのファイルにだけ残ります。",

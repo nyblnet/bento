@@ -88,7 +88,7 @@ export function lintLines(doc: FormDoc): string[] {
     switch (l.code) {
       case 'badPattern': return t('{name} has a pattern that cannot be used, so answers are not checked against it', { name })
       case 'recallMissing':
-        return l.item ? t('{name} recalls an answer to a question that does not exist', { name }) : t('The confirmation message recalls an answer to a question that does not exist')
+        return l.item ? t('{name} recalls an answer to a question that does not exist', { name: endName || name }) : t('The confirmation message recalls an answer to a question that does not exist')
       case 'recallLater': return t('{name} recalls an answer that is not given until later', { name })
       case 'noParam': return t('{name} needs a name made of letters, digits, - or _', { name: t('Hidden field') })
       case 'paramTaken': return t('Another hidden field is already called {name}', { name })
@@ -111,6 +111,7 @@ export function lintLines(doc: FormDoc): string[] {
       case 'noRows': return t('{name} needs at least one row', { name })
       case 'condMissing': return t('{name} depends on a question that no longer exists', { name })
       case 'condLater': return t('{name} depends on a question that comes after it', { name })
+      case 'condOption': return t('{name} depends on an answer that no longer exists', { name: endName || name })
       default: return t('{name} needs attention', { name })
     }
   })

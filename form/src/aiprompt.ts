@@ -24,7 +24,7 @@ import {
   FORMAT, VERSION, ITEM_TYPES, OPTION_TYPES, HAS_OPTIONS, OTHER_TYPES, COND_OPS, OTHER_ID,
   RATING_MIN_MAX, RATING_MAX_MAX, RATING_DEFAULT_MAX, MAX_PAGES, MAX_ITEMS, MAX_OPTIONS, PATTERN_MAX,
   allItems, parseDoc, questions, otherKey,
-  type FormDoc, type ItemType, type CondOp,
+  type DocTr, type FormDoc, type ItemType, type CondOp,
 } from './model.ts'
 import { MAX_FILE_BYTES } from './attach.ts'
 
@@ -168,7 +168,7 @@ export function buildPrompt(description: string, mode: DraftMode, current?: Form
   if (mode === 'improve' && current) {
     parts.push(
       '',
-      'THE CURRENT FORM (improve it; keep the ids of questions and options that keep their meaning, so answers already collected stay attached):',
+      'THE CURRENT FORM (improve it; keep the ids of questions and options that keep their meaning, so answers already collected stay attached; it may hold fields this guide does not describe, such as "jumps", "next", "add" or "tr": copy those as they are):',
       draftSource(current),
     )
   }
@@ -271,6 +271,68 @@ export function readDraft(reply: string): DraftResult {
   return { ok: true, doc: res.doc, repaired: res.repaired, stripped }
 }
 
+/** Top-level content that belongs to the questions it was written for. */
+const ATTACHED = ['endings', 'vars', 'languages', 'tr'] as const
+
+/** Whether a draft is another form and not this one improved: none of the open
+ *  form's questions is still there under its id, type and words. */
+export function isOtherForm(current: FormDoc, draft: FormDoc, improving = false): boolean {
+  if (improving) return false
+  const was = new Map(allItems(current).map((i) => [i.id, i]))
+  return !allItems(draft).some((i) => { const w = was.get(i.id); return !!w && w.type === i.type && w.label === i.label })
+}
+
+/** Whether Replace would take content with it that the draft never mentions. */
+export const dropsAttached = (current: FormDoc, draft: FormDoc, improving = false): boolean =>
+  isOtherForm(current, draft, improving) && ATTACHED.some((k) => { const v = current[k]; return Array.isArray(v) ? v.length > 0 : !!v })
+
+/** Fields of a question the format guide does not describe. */
+const ITEM_ATTACHED = ['addYes', 'addNo', 'addAnswer', 'feedbackRight', 'feedbackWrong'] as const
+
+/** See mergeDraft: what a kept question or page keeps when the draft omits it. */
+function keepAttached(current: FormDoc, next: FormDoc): void {
+  const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
+  const pages = new Map(current.pages.map((p) => [p.id, p]))
+  const items = new Map(allItems(current).map((i) => [i.id, i]))
+  for (const p of next.pages) {
+    const was = pages.get(p.id)
+    if (was) {
+      if (p.jumps === undefined && was.jumps) p.jumps = copy(was.jumps)
+      if (p.next === undefined && was.next !== undefined) p.next = was.next
+      if (p.tr === undefined && was.tr && p.title === was.title) p.tr = copy(was.tr)
+    }
+    for (const i of p.items) {
+      const w = items.get(i.id)
+      if (!w || w.type !== i.type) continue
+      for (const k of ITEM_ATTACHED) if (i[k] === undefined && w[k] !== undefined) i[k] = copy(w[k]) as never
+      const same = (key: 'options' | 'rows'): Set<string> => {
+        const old = new Map((w[key] ?? []).map((o) => [o.id, o.label]))
+        return new Set((i[key] ?? []).filter((o) => old.get(o.id) === o.label).map((o) => o.id))
+      }
+      for (const o of i.options ?? []) {
+        const add = w.options?.find((x) => x.id === o.id)?.add
+        if (o.add === undefined && add) o.add = copy(add)
+      }
+      if (i.tr === undefined && w.tr) {
+        // a translation of words that changed would say something else
+        const kept = copy(w.tr)
+        const options = same('options'), rows = same('rows')
+        for (const [code, e] of Object.entries(kept)) {
+          for (const k of Object.keys(e) as (keyof typeof e)[]) {
+            if (k === 'options' || k === 'rows') {
+              const ids = k === 'options' ? options : rows
+              const left = Object.entries(e[k] ?? {}).filter(([id]) => ids.has(id))
+              if (left.length) e[k] = Object.fromEntries(left); else delete e[k]
+            } else if (i[k] !== w[k]) delete e[k]
+          }
+          if (!Object.keys(e).length) delete kept[code]
+        }
+        if (Object.keys(kept).length) i.tr = kept
+      }
+    }
+  }
+}
+
 export interface DraftSummary {
   title: string
   pages: number
@@ -315,8 +377,15 @@ export function orphanedResponses(current: FormDoc, draft: FormDoc): number {
  * responses in any case), its theme and "one question at a time" (#1142), and
  * whatever a newer build added. A field the draft brings beyond these is
  * dropped, never adopted.
+ *
+ * What hangs on the questions follows them. A question or page that keeps its
+ * id keeps what the format guide never told the assistant about (its jumps,
+ * what its answers add, its feedback, the translations of words that did not
+ * change), or an improved form would lose its branching without a word. When
+ * the draft is a DIFFERENT form, the old form's endings, calculations and
+ * translations go with its questions.
  */
-export function mergeDraft(current: FormDoc, draft: FormDoc): FormDoc {
+export function mergeDraft(current: FormDoc, draft: FormDoc, improving = false): FormDoc {
   const from = JSON.parse(JSON.stringify(draft)) as FormDoc
   const next = JSON.parse(JSON.stringify(current)) as FormDoc
   // the responses stay the live ones (replaceDoc): no need to copy them
@@ -327,6 +396,14 @@ export function mergeDraft(current: FormDoc, draft: FormDoc): FormDoc {
   }
   if (from.settings && typeof from.settings === 'object') {
     next.settings = { ...(next.settings ?? {}), ...draftSettings(from.settings).kept }
+  }
+  if (isOtherForm(current, draft, improving)) {
+    for (const k of ATTACHED) delete next[k]
+  } else {
+    keepAttached(current, next)
+    const words: [keyof DocTr, unknown, unknown][] = [['title', current.title, next.title], ['description', current.description, next.description],
+      ['confirm', current.settings?.confirm, next.settings?.confirm]]
+    for (const e of Object.values(next.tr ?? {})) for (const [k, was, is] of words) if (e && was !== is) delete e[k]
   }
   next.docId = current.docId
   return next

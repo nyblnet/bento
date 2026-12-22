@@ -1242,8 +1242,14 @@ export function readAnswer(v: unknown): Answer | undefined {
 
 /**
  * Judge an opened envelope's payload as a response: an exact, bounded shape,
- * or null. What a respondent sent is DATA from a stranger: answers to ids this
- * form does not have are dropped, and nothing here trusts a type or a size.
+ * or null. What a respondent sent is DATA from a stranger: nothing here trusts
+ * a type or a size.
+ *
+ * An answer to a question this form does not have NOW is kept, bounded: the
+ * question may have been deleted a moment ago, and Undo, a restored version or
+ * a recovery snapshot can bring it back. Dropping the answer would lose it for
+ * good, since the same response again is a duplicate. Results and the exports
+ * read by question, so nothing shows or leaves until the question is back.
  */
 export function readResponse(doc: FormDoc, payload: unknown): Response | null {
   if (!isObj(payload)) return null
@@ -1254,6 +1260,9 @@ export function readResponse(doc: FormDoc, payload: unknown): Response | null {
   // the ONE derived key a response may carry: the text beside "Other", and
   // only for a question that offers it
   const others = new Set<string>()
+  // on the form, and never answered: a text block
+  const mute = new Set(allItems(doc).filter((i) => i.type === 'note').map((i) => i.id))
+  let extra = 0
   for (const i of questions(doc)) {
     known.add(i.id)
     if (i.other === true && OTHER_TYPES.includes(i.type)) others.add(otherKey(i.id))
@@ -1266,7 +1275,16 @@ export function readResponse(doc: FormDoc, payload: unknown): Response | null {
       if (typeof v === 'string' && v.length <= MAX_TEXT_ANSWER) clean[k] = v
       continue
     }
-    if (!known.has(k)) continue
+    if (!known.has(k)) {
+      const gone = k.endsWith(OTHER_ID) ? k.slice(0, -OTHER_ID.length) : k
+      if (!isSafeId(gone) || gone in Object.prototype || known.has(gone) || mute.has(gone) || ++extra > MAX_ITEMS) continue
+      if (gone !== k) {
+        // the text beside "Other" only where "Other" was chosen
+        const chosen = Object.hasOwn(answers, gone) ? answers[gone] : undefined
+        if ((chosen === OTHER_ID || (Array.isArray(chosen) && chosen.includes(OTHER_ID))) && typeof v === 'string' && v.length <= MAX_TEXT_ANSWER) clean[k] = v
+        continue
+      }
+    }
     const a = readAnswer(v)
     if (a !== undefined) clean[k] = a
   }
@@ -1274,12 +1292,26 @@ export function readResponse(doc: FormDoc, payload: unknown): Response | null {
   return isLangCode(lang) ? { rid, at, rev, answers: clean, lang } : { rid, at, rev, answers: clean }
 }
 
+/** How many of a response's answers are to questions this form does not have. */
+export function strayAnswers(doc: FormDoc, r: Response): number {
+  const known = new Set(questions(doc).flatMap((i) => [i.id, otherKey(i.id)]))
+  return Object.keys(r.answers).filter((k) => !known.has(k) && !k.endsWith(OTHER_ID)).length
+}
+
 /** Put a response into the owner file. The same `rid` again replaces the
- *  earlier one only when it is newer; an identical one is a duplicate. */
+ *  earlier one only when it is newer; the same one again is a duplicate,
+ *  unless it brings answers the earlier copy lacks (an older build dropped
+ *  those to a deleted question): then only those are added. */
 export function acceptResponse(doc: FormDoc, r: Response): Accepted {
   const map = (doc.responses ??= {})
   const had = Object.hasOwn(map, r.rid) ? map[r.rid] : undefined
   if (!had) { map[r.rid] = r; return 'added' }
+  if (r.at === had.at && r.rev === had.rev) {
+    const more = Object.keys(r.answers).filter((k) => !Object.hasOwn(had.answers ?? {}, k))
+    if (!more.length) return 'duplicate'
+    map[r.rid] = { ...had, answers: { ...had.answers, ...Object.fromEntries(more.map((k) => [k, r.answers[k]])) } }
+    return 'updated'
+  }
   if (r.at <= had.at) return 'duplicate'
   map[r.rid] = { ...r, ...(had.test ? { test: true } : {}) }
   return 'updated'

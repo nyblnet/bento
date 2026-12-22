@@ -11,6 +11,10 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "Answers to questions this form no longer has: {n}. They are kept, and show if the question comes back.": "Respuestas a preguntas que este formulario ya no tiene: {n}. Se conservan y se mostrarán si la pregunta vuelve.",
+  "This reads as a different form, so the old endings, calculations and translations go with the old questions.": "Parece un formulario distinto, así que los finales, cálculos y traducciones anteriores se eliminan junto con las preguntas antiguas.",
+  "{name} depends on an answer that no longer exists": "{name} depende de una respuesta que ya no existe",
+  "Signatures and files are not shown to the room.": "Las firmas y los archivos no se muestran al público.",
   "Reading {name}…": "Leyendo {name}…",
   "This prompt includes the correct answers. They go to whichever assistant you paste it into.": "Este prompt incluye las respuestas correctas. Llegarán al asistente en el que lo pegue.",
   "What each answer adds travels inside the form, and anyone who has the file can find it. In a graded quiz, use points instead: they stay in this file.": "Lo que suma cada respuesta viaja dentro del formulario, y quien tenga el archivo puede averiguarlo. En un cuestionario calificado, use puntos: se quedan en este archivo.",

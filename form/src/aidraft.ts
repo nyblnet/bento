@@ -17,7 +17,7 @@ import { allItems, type FormDoc, type Item } from './model.ts'
 import { lint } from './logic.ts'
 import type { Lint } from './contract.ts'
 import type { Store } from './store.ts'
-import { buildPrompt, carriesKey, readDraft, draftSummary, orphanedResponses, mergeDraft, type DraftMode } from './aiprompt.ts'
+import { buildPrompt, carriesKey, readDraft, draftSummary, orphanedResponses, mergeDraft, dropsAttached, type DraftMode } from './aiprompt.ts'
 
 export interface AiDraftOpts {
   store: Store
@@ -192,7 +192,11 @@ export function openAiDraft(o: AiDraftOpts): void {
       preview.append(title, counts)
       const notes: string[] = []
       if (s.unknown) notes.push(t('{n} items have a type this version does not know. They are kept and shown as text.', { n: s.unknown }))
-      for (const l of lint(res.doc)) notes.push(lintSentence(res.doc, l))
+      // what Replace would really put in: the draft with what hangs on the kept questions
+      const improving = mode() === 'improve'
+      const merged = mergeDraft(store.doc, res.doc, improving)
+      if (dropsAttached(store.doc, res.doc, improving)) notes.push(t('This reads as a different form, so the old endings, calculations and translations go with the old questions.'))
+      for (const l of lint(merged)) notes.push(lintSentence(merged, l))
       if (res.repaired.length) notes.push(t('{n} details were repaired on reading.', { n: res.repaired.length }))
       if (res.stripped.length) notes.push(t('Ignored from the answer: {list}. This file keeps its own identity, key and responses.', { list: res.stripped.join(', ') }))
       if (notes.length) {
@@ -206,6 +210,7 @@ export function openAiDraft(o: AiDraftOpts): void {
     asNew.disabled = !draft
   }
   reply.addEventListener('input', read)
+  modes.addEventListener('change', read)
   read()
 
   cancel.onclick = () => d.close()
@@ -222,7 +227,7 @@ export function openAiDraft(o: AiDraftOpts): void {
     }
     // the open file's identity, tags and fields the draft does not define;
     // replaceDoc keeps its key and responses in any case
-    const next = mergeDraft(store.doc, draft)
+    const next = mergeDraft(store.doc, draft, mode() === 'improve')
     d.close()
     store.replaceDoc(next)
     land()

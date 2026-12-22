@@ -15,6 +15,20 @@ from every earlier version, and unknown fields are preserved. Versions follow
 
 bento/form has not been released yet.
 
+- **Nothing goes missing when features meet.** A response that arrives while
+  one of its questions is deleted keeps that answer: the import says how many,
+  and Undo, a restored version or a recovered file shows it again. Replacing
+  the questions with an AI draft keeps the branching, weights, feedback and
+  unchanged translations of the questions that stay, and says so before the
+  old endings, calculations and translations of a different form go. A list
+  pasted over default options keeps every option a rule names. A duplicated
+  page's rules, recalled answers and translations are its own. A rule that
+  tests a deleted option, and an ending that recalls a deleted question, are
+  on the To-fix list. On a collector, "Clear and start over" and "Next person"
+  go back to the opening language and view. "Present results" never shows a
+  hidden field, a signature or a file. Ctrl+Z works with focus on a list, a
+  switch or a tick box.
+
 - **The new builder holds every editor.** On the outline / canvas / inspector
   builder, the Question tab has validation, a file's options, Insert answer…,
   what answers and options add to a calculation and quiz feedback; the Logic

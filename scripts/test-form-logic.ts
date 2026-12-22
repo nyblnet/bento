@@ -1136,5 +1136,15 @@ H('score: per item detail carries the feedback for its outcome')
   ok(!Object.hasOwn(score(odd, A({ c: 'a' }))!.per.c, 'feedback'), 'a feedback that is not text is never handed on')
 }
 
+H('lint: a rule on an option that is gone, an ending that recalls a question that is gone')
+{
+  const d: FormDoc = { format: 'bento/form', version: 1, docId: 'x', title: 'T', endings: [{ id: 'e1', title: 'Bye {{nope}}', text: 'ok {{c}}' }, { id: 'e2', text: 'x', showIf: { all: [{ q: 'c', op: 'is', v: 'zz' }] } }],
+    pages: [{ id: 'p1', jumps: [{ if: { all: [{ q: 'c', op: 'is', v: 'zz' }] }, to: 'p2' }], items: [{ id: 'c', type: 'choice', label: 'C', other: true, options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] }] },
+      { id: 'p2', showIf: { all: [{ q: 'c', op: 'isNot', v: 'zz' }] }, items: [{ id: 't', type: 'text', label: 'T', showIf: { any: [{ q: 'c', op: 'is', v: 'a' }, { q: 'c', op: 'is', v: '~other' }, { q: 'c', op: 'is' }] } }] }] }
+  const found = lint(d).map((l) => `${l.code}:${l.item ?? ''}`)
+  ok(['condOption:p1', 'condOption:p2', 'condOption:e2', 'recallMissing:e1'].every((x) => found.includes(x)), `each is named by its page or ending (${found.join()})`)
+  ok(!found.includes('condOption:t') && !found.includes('recallMissing:e2'), 'a live option, "Other", and a rule not finished yet are not')
+}
+
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)
 process.exit(failures ? 1 : 0)

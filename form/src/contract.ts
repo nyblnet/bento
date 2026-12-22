@@ -108,7 +108,7 @@ export interface Score { got: number; max: number; per: Record<string, ItemScore
 
 /** badPattern: a text question's `pattern` does not compile, or has a shape
  *  that could backtrack without bound; fill mode does not use it. */
-export type LintCode = 'noLabel' | 'fewOptions' | 'noRows' | 'condMissing' | 'condLater' | 'noQuestions' | 'badPattern'
+export type LintCode = 'noLabel' | 'fewOptions' | 'noRows' | 'condMissing' | 'condLater' | 'condOption' | 'noQuestions' | 'badPattern'
   | 'flowMissing' | 'flowBack' | 'flowCondMissing' | 'flowCondLater' | 'endingCondMissing' | 'pageUnreachable'
   | 'varMissing' | 'varUnused'
   /** a recall token names a question that does not exist (or a text block) */
@@ -359,6 +359,8 @@ export interface CollectState {
 
 export interface CollectorHost {
   onNext(): void
+  /** "Clear and start over": back to the language the collector opened in. */
+  onClear(): void
   state(): CollectState
   /** Called whenever state() may have changed. Returns the unsubscribe. */
   watch(fn: () => void): () => void
@@ -389,6 +391,8 @@ export interface ImportReport {
   duplicate: number
   /** envelopes for another form, undecryptable, or not a response */
   rejected: number
+  /** answers taken in that no question of the form asks now (model.ts readResponse) */
+  stray?: number
 }
 
 export interface ResultsOpts {

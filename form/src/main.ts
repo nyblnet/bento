@@ -53,7 +53,7 @@ import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { t, locale, setLocale, localeChoices, applyDirection, i18nApi } from './i18n.ts'
 import {
   FORMAT, parseDoc, isOwnerFile, sealingId, kioskIdle, kioskReturn, respondentCopy, collectorCopy, appendSealed, absorbSealed, holdsSealed, readSealed, sealedFull, duplicateAsNew, formRev, keyTravels, uid,
-  readResponse, acceptResponse, responseList,
+  readResponse, acceptResponse, strayAnswers, responseList,
   type Answers, type FormDoc, type Response,
 } from './model.ts'
 import {
@@ -757,6 +757,14 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
   let starting = true
   let sealing = false
   const bootLocale = locale()
+  /** The next person's language is the one the collector opened in, the form's
+   *  and the chrome's, not the one the last person picked. True if it moved. */
+  const resetLanguage = (): boolean => {
+    let moved = false
+    if (content?.reset()) { document.title = content.view().title || document.title; moved = true }
+    if (locale() !== bootLocale) { setLocale(bootLocale); applyDirection(); moved = true }
+    return moved
+  }
   const toStart = (): void => {
     // back to the start (auto-return, idle expiry): the next person's view is the form's own
     forgetView(doc.docId)
@@ -768,8 +776,7 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
     unmount?.()
     unmount = null
     // the language the collector opened in, the form's and the chrome's
-    if (content?.reset()) document.title = content.view().title || document.title
-    if (locale() !== bootLocale) { setLocale(bootLocale); applyDirection() }
+    resetLanguage()
     ;(document.activeElement as HTMLElement | null)?.blur?.()
     window.scrollTo(0, 0)
     draw()
@@ -805,11 +812,15 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
         idle.reset()
         // the next person starts in the language the collector opened in, not
         // the one the last person picked (fill.ts rule 6)
-        if (content?.reset()) {
-          document.title = content.view().title || document.title
+        if (resetLanguage()) {
           draw()
           main.querySelector<HTMLElement>('.fm-fill-title')?.focus()
         }
+      },
+      onClear: () => {
+        if (!resetLanguage()) return
+        draw()
+        main.querySelector<HTMLElement>('.fm-fill-title')?.focus()
       },
       ...(kioskReturn(doc) > 0 ? { returnAfter: kioskReturn(doc), toStart } : {}),
       state: collectState,
@@ -1057,6 +1068,8 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     into.replaceChildren()
     if (tab === 'build') unmount = mountBuilder(into, { store, tools, translate: () => openTranslate({ store, status }) })
     else if (tab === 'preview') {
+      // opened afresh, it shows the form as set, not as it was last tried here
+      forgetView(store.doc.docId)
       unmount = mountDevicePreview(into, (screen, narrow) => mountFill(screen, { ...fillOpts(previewDoc(), true), narrow }))
     }
     else unmount = mountResults(into, resultsOpts)
@@ -1321,8 +1334,11 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
         // this form's key only, then judged as a response, or counted rejected.
         const payload = priv && !store.readOnly ? await openEnvelope(env, { docId, priv }) : null
         const r = payload === null ? null : readResponse(store.doc, payload)
-        if (r) read.push(r)
-        else report.rejected++
+        if (r) {
+          read.push(r)
+          const n = strayAnswers(store.doc, r)
+          if (n) report.stray = (report.stray ?? 0) + n
+        } else report.rejected++
       }
     }
     if (!read.length) return report
@@ -1531,9 +1547,14 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
   redoBtn.onclick = () => store.redo()
   saveBtn.onclick = () => { void doSave() }
 
+  /** Whether the browser has an undo of its own there. A list, a tick box, a
+   *  switch, a slider or a colour has none, so ⌘Z there is the form's. */
+  const NO_UNDO = ['checkbox', 'radio', 'range', 'color', 'button', 'submit', 'reset', 'file', 'image']
   const inTextField = (el: EventTarget | null): boolean => {
     const n = el as HTMLElement | null
-    return !!n && (n.tagName === 'INPUT' || n.tagName === 'TEXTAREA' || n.tagName === 'SELECT' || n.isContentEditable)
+    if (!n) return false
+    if (n instanceof HTMLInputElement) return !NO_UNDO.includes(n.type)
+    return n.tagName === 'TEXTAREA' || n.isContentEditable
   }
   installShortcutKey(() => active ?? 'build')
   window.addEventListener('keydown', (e) => {

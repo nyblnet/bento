@@ -19027,3 +19027,19 @@ Owner: bento/form. Unreleased. Stacked on the branching entry above.
   state, never stored). Keys are shortcuts beside native controls: Enter goes on, Shift+Enter is a new line in a
   paragraph, a letter picks the option it stands beside when the key is not being typed into a field. The
   validation, the submit and the seal are the ones whole pages use.
+
+## 2026-12-22 — bento/form: answers to questions the form does not have now (owner: bento/form)
+
+- **Decision.** `readResponse` KEEPS an answer whose question is not in the form, where it used to drop it: at most
+  `MAX_ITEMS` of them, each under a safe id and of a bounded known shape, the text beside "Other" only where
+  "Other" was chosen, and never one to a text block. A question can be back a moment later (Undo, a restored
+  version, a recovery snapshot), and the same response again is a duplicate, so a dropped answer was lost for good.
+  Results and the exports read by question, so such an answer shows nowhere until its question is back; the import
+  counts them (`ImportReport.stray`).
+- **The same response again** (same `rid`, `at` and `rev`) adds only the answers the stored copy lacks. It never
+  changes one that is there.
+- **Replace questions** (`mergeDraft`): a question or page that keeps its id keeps the fields the prompt's format
+  guide does not describe (`jumps`, `next`, `add*`, `feedback*`) and the translations of unchanged words. A draft
+  that shares no question (id, type and words) with the open form is another form: `endings`, `vars`, `languages`
+  and `tr` go with the old questions, and the dialog says so first.
+- **Present results** never shows a `hidden` field (a link's customer id is for the owner), a signature or a file.

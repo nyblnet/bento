@@ -204,6 +204,13 @@
 //      title selects nothing, a click selects it and closes the open card; a
 //      scale's picture follows the inspector; on a collector the next person
 //      starts on the form's own view after Next person and the kiosk's return.
+//  36. the review of the combined branch: a response that arrives while its
+//      question is deleted keeps that answer, and Undo shows it; options a
+//      rule names survive a pasted list; Replace questions keeps branching and
+//      says when the old form's endings go; on a collector "Clear and start
+//      over" and "Next person" go back to the opening language and view;
+//      Ctrl+Z works from a list; Present results keeps hidden fields, files
+//      and signatures off the screen; Preview follows the form's settings.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -4642,8 +4649,8 @@ try {
     }
     await mo.keyboard.press('Shift+Slash')
     const sheetInPresent = await mo.locator('[data-shortcuts]').count()
-    ok(heads.length >= 3 && heads.every((x) => !x.includes('{{')) && heads.includes('Which pet, [Q1]?') && heads.includes('Hidden field: source'),
-      `present x recall x hidden fields: slide headings read [Q1] and the link name, never a token (${JSON.stringify(heads)})`)
+    ok(heads.length >= 3 && heads.every((x) => !x.includes('{{')) && heads.includes('Which pet, [Q1]?') && !heads.some((x) => /source|Hidden field/.test(x)),
+      `present x recall x hidden fields: slide headings read [Q1], never a token, and the hidden field has no slide (${JSON.stringify(heads)})`)
     ok(sheetInPresent === 0, '"?" while presenting does not open the shortcuts sheet behind the presentation')
     await mo.keyboard.press('Escape')
     await mo.waitForFunction(() => !document.querySelector('[data-present]'), null, { timeout: 3000 }).catch(() => {})
@@ -6084,6 +6091,139 @@ try {
     await ro.close()
   } catch (e) {
     ok(false, `the review-finding rows ran to the end (${String(e?.message ?? e).split('\n')[0]})`)
+  }
+
+  // ---- 36. the review of the combined branch
+  try {
+    const vc = await newContext()
+    const v = await vc.newPage()
+    v.setDefaultTimeout(5000)
+    watch(v, 'combined review')
+    await v.goto(SHELL)
+    await v.waitForFunction(() => !!window.bento?.doc?.collect?.priv, null, { timeout: 8000 })
+    const load = (d) => v.evaluate((x) => window.bento.loadDoc({ format: 'bento/form', version: 1, ...x, collect: { ...window.bento.doc.collect } }), d)
+    const vk = (key) => v.locator(`[data-k="${key}"]`)
+    const { seal, encodeCode } = await import('../form/src/seal.ts')
+    const sealed = async (rid, answers) => {
+      const to = await v.evaluate(() => ({ docId: window.bento.doc.docId, pub: window.bento.doc.collect.pub }))
+      return encodeCode(await seal({ rid, at: 1e12, rev: 'r', answers }, to))
+    }
+    const undo = () => v.locator('.fm-bar-btn[aria-label="Undo"], .fm-bar-btn[title="Undo"], button[aria-label^="Undo"]').first().click()
+
+    // an answer to a question that is deleted when it arrives
+    await load({ docId: '00000000-0000-4000-8000-0000000e3601', title: 'Late', pages: [{ id: 'p1', items: [{ id: 'k-name', type: 'text', label: 'Name' }, { id: 'k-city', type: 'text', label: 'City' }] }] })
+    const late = await sealed('late1', { 'k-name': 'Ann', 'k-city': 'Rome' })
+    await v.locator('[data-tab="build"]').click()
+    await outlineTo(v, 'k-name')
+    await v.keyboard.press('Delete')
+    const gone = await v.evaluate(() => window.bento.doc.pages[0].items.length)
+    await v.locator('[data-tab="results"]').click()
+    await v.locator('button', { hasText: 'Paste response codes' }).click()
+    await v.locator('.fm-res-codes').fill(late)
+    await v.locator('.fm-res-paste button', { hasText: /^Add$/ }).click()
+    await v.waitForFunction(() => /Added 1/.test(document.querySelector('.fm-res-live')?.textContent ?? '')).catch(() => {})
+    const told = await v.locator('.fm-res-live').innerText()
+    await undo()
+    const back = await v.evaluate(() => ({ csv: window.bento.toCSV().split(/\r?\n/)[1] ?? '', items: window.bento.doc.pages[0].items.length }))
+    ok(gone === 1 && back.items === 2 && /Ann,Rome/.test(back.csv) && /no longer has: 1\./.test(told),
+      `a response imported while its question is deleted keeps the answer: said on import, in the CSV after Undo (${JSON.stringify({ told, ...back })})`)
+
+    // a list pasted over default options that rules, an ending and a weight name
+    const O = (n) => ({ id: `d${n}`, label: `Option ${n}` })
+    const PASTE = { docId: '00000000-0000-4000-8000-0000000e3602', title: 'Paste', vars: [{ id: 'w', name: 'Sum' }], endings: [{ id: 'e', text: 'Three', showIf: { all: [{ q: 'k-pick', op: 'is', v: 'd3' }] } }], pages: [
+      { id: 'p1', jumps: [{ if: { all: [{ q: 'k-pick', op: 'is', v: 'd2' }] }, to: 'p2' }], items: [{ id: 'k-pick', type: 'choice', label: 'Drink', options: [O(1), O(2), O(3), { ...O(4), add: { w: 5 } }, O(5)] }] },
+      { id: 'p2', items: [{ id: 'k-t', type: 'text', label: 'T' }] }] }
+    await load(PASTE)
+    await v.locator('[data-tab="build"]').click()
+    await outlineTo(v, 'k-pick')
+    await vk('k-pick|opt:d1:label').focus()
+    await v.evaluate(() => {
+      const dt = new DataTransfer()
+      dt.setData('text/plain', 'Tea\nCoffee\nWater')
+      document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+    })
+    const opts = await v.evaluate(() => window.bento.doc.pages[0].items[0].options.map((o) => (/^d\d$/.test(o.id) ? `${o.id}:` : '') + o.label))
+    ok(opts.join() === 'd1:Tea,Coffee,Water,d2:Option 2,d3:Option 3,d4:Option 4', `a list pasted over default options keeps those a rule, an ending or a calculation names (${opts.join()})`)
+
+    // Ctrl+Z from a list
+    await inspectorTab(v, 'question')
+    await vk('k-pick|type').selectOption({ label: 'Short answer' })
+    const typed = await v.evaluate(() => ({ type: window.bento.doc.pages[0].items[0].type, on: document.activeElement?.tagName }))
+    await v.keyboard.press('ControlOrMeta+z')
+    const undone = await v.evaluate(() => window.bento.doc.pages[0].items[0].type)
+    ok(typed.type === 'text' && typed.on === 'SELECT' && undone === 'choice', `Ctrl+Z with focus on a list undoes the change just made there (${JSON.stringify({ ...typed, undone })})`)
+
+    // Replace questions, improving and replacing
+    const draftWith = async (improve, reply) => {
+      await v.locator('button[aria-haspopup="menu"][aria-label="More"]').first().click()
+      await v.locator('[role^="menuitem"]', { hasText: 'Draft with AI' }).click()
+      if (improve) await v.locator('.fm-ai input[value="improve"]').check()
+      await v.locator('.fm-ai-reply').fill(JSON.stringify(reply))
+      const notes = await v.locator('.fm-ai-preview').innerText()
+      await v.locator('.fm-ai-replace').click()
+      const d = await v.evaluate(() => ({ jumps: window.bento.doc.pages[0].jumps?.length ?? 0, endings: window.bento.doc.endings?.length ?? 0, add: window.bento.doc.pages[0].items[0].options?.find((o) => o.id === 'd4')?.add?.w ?? null }))
+      await undo()
+      return { notes, ...d }
+    }
+    await load(PASTE)
+    const same = await v.evaluate(() => { const d = structuredClone(window.bento.doc.pages); delete d[0].jumps; for (const o of d[0].items[0].options) delete o.add; d[0].items[0].label = 'Your drink'; return d })
+    const improved = await draftWith(true, { title: 'Better', pages: same })
+    const swapped = await draftWith(false, { title: 'Cooking', pages: [{ id: 'p1', items: [{ id: 'q1', type: 'text', label: 'Dish' }] }] })
+    ok(improved.jumps === 1 && improved.add === 5 && improved.endings === 1 && !/different form/.test(improved.notes), `an improved form keeps the jumps, weights and endings its reply left out (${JSON.stringify(improved)})`)
+    ok(swapped.endings === 0 && /different form, so the old endings/.test(swapped.notes), `a different form drops the old endings, and the dialog says so first (${JSON.stringify(swapped)})`)
+
+    // Preview follows the setting again after its own switch was used
+    await load({ docId: '00000000-0000-4000-8000-0000000e3603', title: 'Views', pages: [{ id: 'p1', items: [{ id: 'k-a', type: 'text', label: 'A' }, { id: 'k-b', type: 'text', label: 'B' }] }] })
+    const shows = () => v.locator('[data-fill] [data-item]').count()
+    await v.locator('[data-tab="preview"]').click()
+    await v.locator('[data-one-at-a-time]').click()
+    await v.locator('[data-one-at-a-time]').click()
+    const whole = await shows()
+    await v.locator('[data-tab="build"]').click()
+    await v.evaluate(() => { const d = structuredClone(window.bento.doc); d.settings = { ...d.settings, oneAtATime: true }; window.bento.loadDoc(d) })
+    await v.locator('[data-tab="preview"]').click()
+    ok(whole === 2 && await shows() === 1, `Preview opened again shows the form as it is set, not as its own switch last had it (${whole} questions, then ${await shows()})`)
+
+    // Present results: what is for the owner stays off the screen
+    await load({ docId: '00000000-0000-4000-8000-0000000e3604', title: 'Room', pages: [{ id: 'p1', items: [{ id: 'k-h', type: 'hidden', label: '', param: 'cust' }, { id: 'k-s', type: 'signature', label: 'Sign' }, { id: 'k-n', type: 'text', label: 'Note' }] }] })
+    const room = await sealed('room1', { 'k-h': 'customer-4711', 'k-s': 'typed:Ann Example', 'k-n': 'Fine' })
+    await v.evaluate((c) => window.bento.importResponses([c]), room)
+    await v.locator('[data-tab="results"]').click()
+    await vk('present').click()
+    const slides = []
+    for (let i = 0; i < 6; i++) { slides.push(await v.locator('[data-present] .fm-pr-slide').innerText()); await v.keyboard.press('ArrowRight') }
+    await v.keyboard.press('Escape')
+    const all = slides.join(' ')
+    ok(!/4711|cust/.test(all) && !/Ann Example/.test(all) && /Signatures and files are not shown to the room/.test(all) && /Fine/.test(all), 'Present results never shows a hidden field or a signature, and says so for the signature')
+
+    // the collector: language and view belong to one person, on every way out
+    await load({ docId: '00000000-0000-4000-8000-0000000e3605', title: 'Kiosk', settings: { kioskReturn: 0 }, pages: [{ id: 'p1', items: [{ id: 'k-a', type: 'text', label: 'A' }, { id: 'k-b', type: 'text', label: 'B' }] }] })
+    const kioskFile = join(tmp, 'review-collector.bento.html')
+    writeFileSync(kioskFile, await v.evaluate(() => window.bento.serializeCollector()))
+    const kp = await vc.newPage()
+    kp.setDefaultTimeout(5000)
+    watch(kp, 'combined review collector')
+    await kp.goto(pathToFileURL(kioskFile).href)
+    await kp.waitForFunction(() => window.bento?.doc)
+    await pastStart(kp)
+    const now = () => kp.evaluate(() => ({ lang: document.querySelector('.fm-lang')?.value, submit: document.querySelector('.fm-fill-submit')?.textContent, shown: document.querySelectorAll('[data-fill] [data-item]').length, a: document.querySelector('[data-item="k-a"] input')?.value ?? null }))
+    const first = await now()
+    const settle = async () => { await kp.locator('.fm-lang').selectOption('de'); await kp.locator('[data-one-at-a-time]').click(); await kp.locator('[data-item="k-a"] input').fill('Ann') }
+    await settle()
+    const hers = await now()
+    await kp.locator('[data-clear-all]').click()
+    const cleared = await now()
+    await settle()
+    await kp.locator('[data-one-at-a-time]').click()
+    await kp.locator('.fm-fill-submit').click()
+    await kp.locator('[data-next-person]:not([disabled])').click()
+    const following = await now()
+    const wanted = JSON.stringify(first)
+    ok(hers.lang === 'de' && hers.shown === 1 && first.shown === 2 && JSON.stringify(cleared) === wanted, `"Clear and start over" gives the next person the opening language and view (${JSON.stringify({ hers, cleared })})`)
+    ok(JSON.stringify(following) === wanted, `and so does "Next person", on a form in one language (${JSON.stringify(following)})`)
+    await vc.close()
+  } catch (e) {
+    ok(false, `combined review: the rows stopped at a control that is not there (${String(e?.message ?? e).split('\n')[0]})`)
   }
 
   // ---- and through all of it

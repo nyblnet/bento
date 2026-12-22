@@ -30,7 +30,7 @@
 import {
   FORMAT, ITEM_TYPES, MAX_OPTIONS, MAX_TEXT_ANSWER, OTHER_ID, VERSION, newItem, otherKey, isSafeId,
   MAX_SEALED, MAX_SEALED_BYTES, absorbSealed, holdsSealed, appendSealed, collectorCopy, duplicateAsNew, isOwnerFile, readSealed, sealedFull, sealingId,
-  KEY_FIELDS, MAX_FEEDBACK, parseDoc, respondentCopy, formRev, readAnswer, readResponse, acceptResponse, responseList, MAX_ENDINGS, MAX_JUMPS, MAX_VARS, MAX_ADD,
+  KEY_FIELDS, MAX_FEEDBACK, parseDoc, respondentCopy, formRev, readAnswer, readResponse, strayAnswers, acceptResponse, responseList, MAX_ENDINGS, MAX_JUMPS, MAX_VARS, MAX_ADD,
   kioskIdle, kioskReturn, KIOSK_IDLE_DEFAULT, KIOSK_IDLE_MAX, KIOSK_RETURN_DEFAULT, KIOSK_RETURN_MAX,
   type FormDoc, type Response,
 } from '../form/src/model.ts'
@@ -38,12 +38,12 @@ import { starterDoc } from '../form/src/starter.ts'
 import { previewContent, PREVIEW_QUESTIONS, PREVIEW_OPTIONS } from '../form/src/preview.ts'
 import * as attach from '../form/src/attach.ts'
 import { MAX_LINES, MAX_PASTE, isOutline, parseList, parseOutline } from '../form/src/outline.ts'
-import { duplicatePage, duplicateItems, moveToPage, pasteOptions, setRequired, deleteItems, itemsFromOutline } from '../form/src/ops.ts'
+import { namedOptions, duplicatePage, duplicateItems, moveToPage, pasteOptions, setRequired, deleteItems, itemsFromOutline } from '../form/src/ops.ts'
 import { MAX_ITEMS } from '../form/src/model.ts'
 import type { Envelope } from '../form/src/contract.ts'
 import { mintCollectKey, seal, open, encodeFileMany, readEnvelopes } from '../form/src/seal.ts'
 import { MAX_LANGUAGES, MAX_LABEL, isLangCode } from '../form/src/model.ts'
-import { buildPrompt, extractJson, readDraft, draftSource, draftSummary, orphanedResponses, mergeDraft, carriesKey, formatGuide, TYPE_NOTES, DRAFT_STRIPPED } from '../form/src/aiprompt.ts'
+import { buildPrompt, extractJson, readDraft, draftSource, draftSummary, orphanedResponses, mergeDraft, dropsAttached, carriesKey, formatGuide, TYPE_NOTES, DRAFT_STRIPPED } from '../form/src/aiprompt.ts'
 import { envelopesFromFileText, looksLikeHtml, readCollectorFile, MAX_COLLECTOR_FILE_CHARS } from '../form/src/collectorfile.ts'
 import { Store } from '../form/src/store.ts'
 import { questionsKey, versionOf, heldResponses, HELD } from '../form/src/history.ts'
@@ -306,7 +306,8 @@ H('readResponse: an exact, bounded shape from a stranger')
   ok(readResponse(d, { ...base, answers: ['Ada'] }) === null && readResponse(d, { ...base, answers: null }) === null, 'answers that are not an object are refused')
 
   const r = readResponse(d, { ...base, answers: { q1: 'Ada', ghost: 'boo', n1: 'to a note', q4: 3 } })
-  ok(!!r && J(r.answers) === J({ q1: 'Ada', q4: 3 }), 'answers to unknown ids and to notes are dropped')
+  ok(!!r && J(r.answers) === J({ q1: 'Ada', ghost: 'boo', q4: 3 }) && strayAnswers(d, r) === 1,
+    'an answer to a question the form does not have now is kept and counted; one to a note is dropped')
   const t = readResponse(d, { ...base, answers: { q1: { deep: 1 }, q2: true, q3: ['a', 5], q4: null } })
   ok(!!t && J(t.answers) === J({}), 'answers of the wrong type are dropped')
   const big = readResponse(d, { ...base, answers: { q1: 'x'.repeat(MAX_TEXT_ANSWER + 1), q3: ['y'.repeat(65)], q4: Infinity } })
@@ -830,7 +831,7 @@ H('hidden fields: a new item type, additive')
     const col = collectorCopy(r.doc)!
     ok(col.pages[0].items[1].param === 'src', 'so does the collector copy')
     const resp = readResponse(r.doc, { rid: 'rid1', at: 1, rev: 'x', answers: { src1: 'newsletter', name: 'Ada', stranger: 'x' } })
-    ok(!!resp && resp.answers.src1 === 'newsletter' && !('stranger' in resp.answers), 'a response carries the hidden field\'s value, keyed by its id')
+    ok(!!resp && resp.answers.src1 === 'newsletter' && strayAnswers(r.doc, resp) === 1, 'a response carries the hidden field\'s value, keyed by its id')
   }
   // what an OLDER build sees: an unknown type kept as data, shown as a note
   // with its label. The label is empty, so no field name reaches a respondent.
@@ -1390,6 +1391,58 @@ H('the Design panel\'s helpers: the verdict is theme.ts\'s own, a preset keeps u
   const full = Array.from({ length: MAX_OPTIONS - 1 }, (_, i) => ({ id: `z${i}`, label: `z${i}` }))
   pasteOptions(full, 0, ['1', '2', '3'], def, () => false, 'o')
   ok(full.length === MAX_OPTIONS, 'pasteOptions never goes past MAX_OPTIONS')
+}
+
+H('Review of the combined branch: answers, options and logic that must not go missing')
+{
+  const base: FormDoc = { format: FORMAT, version: 1, docId: 'rv', title: 'T', pages: [{ id: 'p1', items: [{ id: 'q2', type: 'text', label: 'City' }] }] }
+  // a response that arrives while its question is deleted
+  const sent = { rid: 'r1', at: 5, rev: 'v', answers: { q1: 'Ann', q2: 'Rome', pick: '~other', 'pick~other': 'Mine' } }
+  const inDoc = structuredClone(base)
+  const r1 = readResponse(inDoc, sent)!
+  ok(acceptResponse(inDoc, r1) === 'added' && J(inDoc.responses?.r1.answers) === J(sent.answers) && strayAnswers(inDoc, r1) === 2,
+    'answers to deleted questions are kept, the text beside "Other" too, and counted once each')
+  ok(acceptResponse(inDoc, readResponse(inDoc, sent)!) === 'duplicate', 'and the same response again is still a duplicate')
+  const older = structuredClone(base)
+  older.responses = { r1: { rid: 'r1', at: 5, rev: 'v', answers: { q2: 'Edited' }, test: true } }
+  ok(acceptResponse(older, r1) === 'updated' && older.responses.r1.answers.q1 === 'Ann' && older.responses.r1.answers.q2 === 'Edited' && older.responses.r1.test === true,
+    'imported again, a response brings back only the answers an older build had dropped')
+  const flood = readResponse(base, { ...sent, answers: Object.fromEntries(Array.from({ length: MAX_ITEMS + 50 }, (_, i) => [`x${i}`, 'y'])) })!
+  ok(Object.keys(flood.answers).length === MAX_ITEMS, 'and a stranger cannot fill the file with them: at most MAX_ITEMS')
+
+  // a pasted list of options
+  const opt = (id: string, label: string): { id: string; label: string } => ({ id, label })
+  const forms: FormDoc = { ...base, vars: [{ id: 'v', name: 'S' }], endings: [{ id: 'e', text: 'x', showIf: { all: [{ q: 'd', op: 'is', v: 'o3' }] } }], pages: [
+    { id: 'p1', jumps: [{ if: { all: [{ q: 'd', op: 'is', v: 'o2' }] }, to: 'p3' }], items: [{ id: 'd', type: 'dropdown', label: 'D', tr: { fr: { options: { o5: 'Cinq' } } },
+      options: [opt('o1', 'Option 1'), opt('o2', 'Option 2'), opt('o3', 'Option 3'), { ...opt('o4', 'Option 4'), add: { v: 5 } }, opt('o5', 'Option 5'), opt('o6', 'Option 6')] }] },
+    { id: 'p2', items: [] }, { id: 'p3', items: [] }] }
+  ok(J([...namedOptions(forms, forms.pages[0].items[0])].sort()) === J(['o2', 'o3', 'o4', 'o5']), 'an option a jump, an ending, a calculation or a translation speaks of is never dropped as an untouched default')
+
+  // a copied page
+  const paged: FormDoc = { ...base, pages: [{ id: 'p1', jumps: [{ if: { all: [{ q: 'c', op: 'is', v: 'b' }] }, to: 'p2' }], items: [
+    { id: 'c', type: 'choice', label: 'Colour', options: [opt('a', 'Red'), opt('b', 'Blue')], tr: { fr: { label: 'Couleur', options: { a: 'Rouge', b: 'Bleu' } } } },
+    { id: 'w', type: 'text', label: 'Why {{c}}?', help: 'not {{zz}}', tr: { fr: { label: 'Pourquoi {{c}} ?' } } }] }, { id: 'p2', items: [] }] }
+  const cp = duplicatePage(paged, 'p1')!
+  const [c2, w2] = cp.items
+  const cond = cp.jumps![0].if.all![0]
+  ok(cond.q === c2.id && cond.v === c2.options![1].id && c2.id !== 'c', "a duplicated page's rules test the copy's questions")
+  ok(w2.label === `Why {{${c2.id}}}?` && w2.help === 'not {{zz}}' && w2.tr!.fr.label === `Pourquoi {{${c2.id}}} ?`, 'and its recalled answers are the copy\'s, in every language')
+  ok(J(c2.tr!.fr.options) === J({ [c2.options![0].id]: 'Rouge', [c2.options![1].id]: 'Bleu' }) && paged.pages[0].items[0].tr!.fr.options!.a === 'Rouge', "and its options keep their translations; the original's are untouched")
+
+  // Replace questions
+  const cur: FormDoc = { ...paged, title: 'Old', languages: ['en', 'fr'], tr: { fr: { title: 'Ancien', confirm: 'Merci' } }, settings: { confirm: 'Thanks' }, vars: [{ id: 'v', name: 'S' }], endings: [{ id: 'e', text: 'Old end' }],
+    pages: [{ ...paged.pages[0], next: 'submit', items: [{ ...paged.pages[0].items[0], feedbackWrong: 'No', options: [{ ...opt('a', 'Red'), add: { v: 2 } }, opt('b', 'Blue')] }] }, { id: 'p2', items: [] }] }
+  const better = readDraft(J({ title: 'New title', pages: [{ id: 'p1', items: [{ id: 'c', type: 'choice', label: 'Colour', options: [opt('a', 'Crimson'), opt('b', 'Blue'), opt('n', 'Green')] }] }, { id: 'p2', items: [] }] }))
+  const kept = better.ok ? mergeDraft(cur, better.doc) : null
+  const q = kept?.pages[0].items[0]
+  ok(!!kept && J(kept.pages[0].jumps) === J(cur.pages[0].jumps) && kept.pages[0].next === 'submit' && J(q!.options![0].add) === J({ v: 2 }) && q!.feedbackWrong === 'No' && kept.endings?.length === 1,
+    'an improved form keeps the branching, weights, feedback and endings its reply left out')
+  ok(J(q!.tr) === J({ fr: { label: 'Couleur', options: { b: 'Bleu' } } }) && J(kept!.tr) === J({ fr: { confirm: 'Merci' } }), `and only the translations of words that did not change (${J(q!.tr)} ${J(kept!.tr)})`)
+  const other = readDraft(J({ title: 'Cooking', pages: [{ id: 'p1', items: [{ id: 'c', type: 'choice', label: 'Dish', options: [opt('a', 'Soup'), opt('b', 'Pie')] }] }] }))
+  const swapped = other.ok ? mergeDraft(cur, other.doc) : null
+  ok(!!swapped && other.ok && dropsAttached(cur, other.doc) && !swapped.endings && !swapped.vars && !swapped.tr && !swapped.languages && swapped.settings?.confirm === 'Thanks',
+    'a different form does not wear the old one\'s endings, calculations or translations, even where an id is the same')
+  ok(other.ok && !dropsAttached(cur, other.doc, true) && !dropsAttached(base, other.doc), 'asked to improve, nothing goes; with nothing attached there is nothing to say')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)

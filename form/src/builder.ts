@@ -50,7 +50,7 @@ import type { BuilderOpts, Lint, Unmount } from './contract.ts'
 import { isReturnAddress, MAX_RETURN_TO } from './returnmail.ts'
 import { designPanel } from './design.ts'
 import { glyph } from './icons.ts'
-import { duplicate, duplicateItems, duplicatePage, deleteItems, inFormOrder, itemsFromOutline, moveToPage, pasteOptions, setRequired } from './ops.ts'
+import { duplicate, duplicateItems, duplicatePage, deleteItems, inFormOrder, itemsFromOutline, moveToPage, pasteOptions, setRequired, namedOptions } from './ops.ts'
 import { isOutline, parseList, parseOutline } from './outline.ts'
 import { composing, first, openContextMenu, openTypeMenu } from './quickmenu.ts'
 import { createPanel, type Panel } from '../../kernel/src/ui/panel.ts'
@@ -423,9 +423,10 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
       case 'noRows': return t('{name} needs at least one row', { name })
       case 'condMissing': return t('{name} depends on a question that no longer exists', { name })
       case 'condLater': return t('{name} depends on a question that comes after it', { name })
+      case 'condOption': return t('{name} depends on an answer that no longer exists', { name: endingName(l.item) || name })
       case 'badPattern': return t('{name} has a pattern that cannot be used, so answers are not checked against it', { name })
       case 'recallMissing':
-        return l.item ? t('{name} recalls an answer to a question that does not exist', { name }) : t('The confirmation message recalls an answer to a question that does not exist')
+        return l.item ? t('{name} recalls an answer to a question that does not exist', { name: endingName(l.item) || name }) : t('The confirmation message recalls an answer to a question that does not exist')
       case 'recallLater': return t('{name} recalls an answer that is not given until later', { name })
       case 'noParam': return t('{name} needs a name made of letters, digits, - or _', { name: kindOf(item ?? { id: '', type: 'hidden', label: '' }) })
       case 'paramTaken': return t('Another hidden field is already called {name}', { name })
@@ -1061,6 +1062,14 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     const title = typeof e?.title === 'string' ? e.title.trim() : ''
     const name = item ? nameOf(item) : page ? pageName(page) : e ? title || t('Ending {n}', { n: ei + 1 }) : t('A question')
     return t('{name} uses a calculation that does not exist', { name })
+  }
+
+  /** An ending as a warning names it, or '' when `id` is no ending's. */
+  function endingName(id: string | undefined): string {
+    const list = Array.isArray(store.doc.endings) ? store.doc.endings : []
+    const i = id === undefined ? -1 : list.findIndex((e) => e?.id === id)
+    if (i < 0) return ''
+    return (typeof list[i].title === 'string' ? list[i].title!.trim() : '') || t('Ending {n}', { n: i + 1 })
   }
 
   /** The words of a branching warning, or null for any other code. */
@@ -2893,11 +2902,8 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     // a default name, in English (newItem's) or in the reader's language (Add option's)
     const en = key === 'rows' ? 'Row' : item.type === 'matrix' ? 'Column' : 'Option'
     const isDefault = (label: string, at: number): boolean => label === w.one(at + 1) || label === `${en} ${at + 1}`
-    // an option a condition or the answer key names is the author's, default name or not
-    const named = new Set<string>(Array.isArray(item.correct) ? item.correct : [])
-    for (const holder of [...store.doc.pages, ...allItems(store.doc)]) {
-      for (const c of [...(holder.showIf?.all ?? []), ...(holder.showIf?.any ?? [])]) if (c.q === item.id && typeof c.v === 'string') named.add(c.v)
-    }
+    // an option something else in the form speaks of is the author's, default name or not
+    const named = namedOptions(store.doc, item)
     const tag = key === 'rows' ? 'row' : 'opt'
     change(() => {
       const landed = pasteOptions(list as Option[], i, lines, isDefault, (id) => named.has(id), key === 'rows' ? 'r' : 'o')

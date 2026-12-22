@@ -11,6 +11,10 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Answers to questions this form no longer has: {n}. They are kept, and show if the question comes back.": "对本表单已删除问题的答案：{n} 个。这些答案会保留，问题恢复后即会显示。",
+  "This reads as a different form, so the old endings, calculations and translations go with the old questions.": "这看起来是另一份表单，因此旧的结束页、计算和翻译会随旧问题一起移除。",
+  "{name} depends on an answer that no longer exists": "{name} 依赖于一个已不存在的答案",
+  "Signatures and files are not shown to the room.": "签名和文件不会向现场展示。",
   "Reading {name}…": "正在读取 {name}…",
   "This prompt includes the correct answers. They go to whichever assistant you paste it into.": "此提示词包含正确答案。粘贴到哪个助手，答案就会发给哪个助手。",
   "What each answer adds travels inside the form, and anyone who has the file can find it. In a graded quiz, use points instead: they stay in this file.": "每个答案所加的分值会随表单一起发出，拿到文件的人都能查到。评分测验请改用分数设置：它只保留在本文件中。",
