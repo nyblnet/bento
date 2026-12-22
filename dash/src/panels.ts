@@ -734,6 +734,10 @@ export function mountPanels(host: PanelsHost): Panels {
         if (p) commit(p as Patch)
       },
     })
+    // Insert ▸ Checkbox, from the panel: Sheets puts it under data validation.
+    const box = KIT.check(grid.cursorIsCheckbox(), (v) => { grid.setCheckboxes(v); render(true) })
+    box.disabled = ro()
+    row(right, t('Checkbox'), box)
   }
 
   function buildSheetSection(sheet: TableSheet): void {

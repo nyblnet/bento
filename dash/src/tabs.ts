@@ -566,6 +566,7 @@ export function kindMarkSvg(kind: string): string {
 /** Every `data-act` in the top bar. */
 export type ActionId =
   | 'formula' | 'chart' | 'viz3d' | 'pivot' | 'dashboard' | 'story' | 'comment' | 'table'
+  | 'checkbox'
   | 'undo' | 'redo'
   | 'import' | 'export' | 'import-xlsx' | 'export-xlsx'
   | 'print'
@@ -633,6 +634,14 @@ export const ACTIONS: Readonly<Record<ActionId, ActionRule>> = {
     why: (k) => k === 'canvas'
       ? t('A comment anchors to a dataset’s cell, which keeps it through a sort — this is a spreadsheet.')
       : t('A comment anchors to a dataset’s cell, and this sheet has none.'),
+  },
+  // Insert ▸ Checkbox puts a checkbox in a spreadsheet CELL. A dataset's
+  // checkboxes are its Yes/No columns, which already draw as checkboxes.
+  checkbox: {
+    on: ['canvas'],
+    why: (k) => k === 'table'
+      ? t('A dataset’s checkboxes are its Yes/No columns — set the column’s type to Yes/No.')
+      : t('Checkboxes go in a spreadsheet’s cells, and this sheet has none.'),
   },
   export: {
     on: ['table'],

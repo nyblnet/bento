@@ -185,6 +185,8 @@ const ICON = {
   down: SVG('<path d="M6 8l4 4 4-4"/>'),
   // A bolt: Excel's Flash Fill glyph.
   flash: SVG('<path d="M11.2 2.6L4.6 11.2h4.8l-0.8 6.2 6.8-8.8h-4.9z"/>'),
+  // A ticked box — Insert ▸ Checkbox (checkcell.ts).
+  check: SVG('<rect x="3.4" y="3.4" width="13.2" height="13.2" rx="2.4"/><path d="M6.6 10.2l2.4 2.4 4.4-4.8"/>'),
 } as const
 
 /** A top-bar button: icon + collapsible label, the one shape the bar can shrink. */
@@ -456,6 +458,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     barBtn('pivot', ICON.pivot, t('Pivot'), t('Summarise this sheet as a pivot table')) +
     barBtn('dashboard', ICON.dashboard, t('Dashboard'), t('Show or hide the dashboard')) +
     barBtn('story', ICON.story, t('Story'), t('Build a data story from saved views')) +
+    barBtn('checkbox', ICON.check, t('Checkbox'), t('Turn the selected cells into checkboxes, or back')) +
     // COMMENT IS A TOOL, as in slides and spaces — not a floating pill over the
     // grid that was the only way in besides a shortcut nobody could guess.
     barBtn('comment', SHARED.comment, t('Comment'), t('Comment on the selected cell (⌘⌥M)')) +
@@ -2053,6 +2056,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       goLive: () => share.goLiveRefusal(),
     },
   })
+  // Insert ▸ Checkbox (checkcell.ts): pressed twice, it takes them away again.
+  app.querySelector('[data-act="checkbox"]')!.addEventListener('click', () => { grid.setCheckboxes(); grid.focusGrid() })
   // FORMAT, on a phone: the properties panel's own toggle, from the bar.
   app.querySelector('.dx-format-btn')!.addEventListener('click', () => panels?.toggle('right'))
   // …AND AN OBVIOUS CLOSE ON THE PANEL ITSELF. On a phone the drawer covers

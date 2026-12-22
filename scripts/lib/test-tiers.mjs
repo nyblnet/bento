@@ -185,6 +185,9 @@ export const ENTRIES = [
   // ---- dash: Excel's keys (2026-12-21)
   { rig: 'test-dash-excelkeys.ts', tier: 'fast', why: 'the Excel-key rules (AutoSum range, fill-handle reach, named series, ⌘arrow and ⌘End) as pure functions: under 0.2 s, no browser' },
   { rig: 'test-dash-excelkeys-browser.mjs', tier: 'full', why: '21 s here: five fresh page loads driving every Excel key and fill-handle drag with trusted input on both sheet kinds; the rules themselves are fast rows in test-dash-excelkeys.ts' },
+  // dash cell checkboxes and dropdown chips (2026-12-21)
+  { rig: 'test-dash-checkcell.ts', tier: 'fast', why: 'dash checkbox value semantics, the additive `check` field and its CRDT race, in node with the stub DOM (under 1 s)' },
+  { rig: 'test-dash-checkcell-browser.mjs', tier: 'full', why: 'drives a browser against the built dash shell (about 5 s with the boot): the click, Space and Alt+Down gestures; the rules themselves are fast rows in test-dash-checkcell.ts' },
   { rig: 'test-shell-loader.ts', tier: 'full', alone: true, why: 'its 50 ms hidden-tab splash timing fails inside the quick check on the runner (51 to 164 ms; 5 to 12 ms run alone); the release check runs it, alone' },
   { rig: 'test-dash-sparkline.ts', tier: 'fast', why: 'SPARKLINE option parsing, scaling maths, colour allowlist and xlsx export in node, no browser (0.6 s here)' },
   { rig: 'test-dash-sparkline-browser.mjs', tier: 'full', alone: true, why: 'drives a browser (about 12 s here: five page loads, one a 1000-sparkline sheet and one a 200,000-value series) and times scroll repaints against a baseline, which a busy machine skews: alone in the release check. The maths and the colour rules are fast rows in test-dash-sparkline.ts' },

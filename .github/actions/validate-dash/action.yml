@@ -868,6 +868,16 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-datavalid.ts
 
+    - name: bento/dash checkboxes and dropdown chips in cells
+      # Insert ▸ Checkbox stores TRUE/FALSE plus an additive `check` field:
+      # formulas see booleans (COUNTIF over the box), insert never destroys a
+      # value, toggling is one undo step with the mixed-selection rule, the
+      # field survives parse and an older build's writer, a toggle racing a
+      # removal converges, Yes/No columns draw as checkboxes, and list
+      # validation paints a fixed-palette chip.
+      shell: bento-step {0}
+      run: node scripts/test-dash-checkcell.ts
+
     - name: bento/dash typed entry and text in arithmetic
       # 10, $5, 15% typed into a spreadsheet then =SUM said 30 and =G13*G15
       # said 150: typing stored the text, and the engine read "15%" as 15.

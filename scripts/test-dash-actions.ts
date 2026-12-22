@@ -178,7 +178,7 @@ console.log('\nthe matrix')
   ]
   // Goal Seek aims ONE formula cell by changing ONE value cell: a spreadsheet's
   // cells, which a dataset (typed by column, formulas down whole columns) has not.
-  const spreadsheet: ActionId[] = ['goalseek', 'table']
+  const spreadsheet: ActionId[] = ['goalseek', 'table', 'checkbox']
   ok(spreadsheet.every((a) => actionApplies(a, 'canvas')),
     'every spreadsheet action runs on a spreadsheet')
   ok(spreadsheet.every((a) => KINDS.every((k) => k === 'canvas' || !actionApplies(a, k))),
@@ -211,6 +211,8 @@ console.log('\nthe matrix')
     'every cell tool runs on a dataset AND a spreadsheet')
   ok(cells.every((a) => !actionApplies(a, 'pivot') && !actionApplies(a, '')),
     'and on neither a pivot sheet nor nothing')
+  // Insert ▸ Checkbox writes a CELL property (checkcell.ts); a dataset's
+  // checkboxes are its Yes/No columns.
   ok(dataset.length + workbook.length + spreadsheet.length + sheets.length + cells.length === ACTION_IDS.length,
     `and between them that is the whole table (${dataset.length} + ${workbook.length} + ${spreadsheet.length} + ${sheets.length} + ${cells.length} = ${ACTION_IDS.length})`)
 
