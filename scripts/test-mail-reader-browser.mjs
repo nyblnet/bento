@@ -277,10 +277,14 @@ try {
   const drafts = () => p.evaluate(() => window.bento.doc.folders.find((f) => f.role === 'drafts')?.messages.map((m) => ({ raw: m.raw, subject: m.sum.subject })) ?? [])
   const inComposer = () => p.evaluate(() => {
     const c = document.querySelector('.mv-compose')
-    return { text: c.querySelector('textarea').value, made: c.querySelectorAll('img, iframe, a, style, link, script, svg:not([aria-hidden]) script, object, embed').length, frames: document.querySelectorAll('.mv-compose iframe').length }
+    // plain text, or the formatted body read as the text it shows
+    return { text: c.querySelector('textarea')?.value ?? c.querySelector('.mv-rt-body').innerText, made: c.querySelectorAll('img, iframe, a, style, link, script, svg:not([aria-hidden]) script, object, embed').length, frames: document.querySelectorAll('.mv-compose iframe').length }
   })
   const noMarkup = (text) => !/https?:\/\/(?:img|track|evil)\.example|<img|<a\s|href\s*=|<style|style\s*=|url\(|@import|javascript:/i.test(text)
-  for (const [key, prefix] of [['r', 'Re:'], ['f', 'Fwd:']]) {
+  // formatted (the default) and plain text: the composer's two bodies
+  for (const [key, prefix0, mode] of [['r', 'Re:', 'rich'], ['f', 'Fwd:', 'rich'], ['r', 'Re:', 'plain'], ['f', 'Fwd:', 'plain']]) {
+    const prefix = mode === 'plain' ? `${prefix0} (plain text)` : prefix0
+    await p.evaluate((m) => localStorage.setItem('bento-mail-compose-format', m), mode)
     await p.locator('.mv-subject').click()
     requests.length = 0
     await p.keyboard.press(key)
@@ -297,8 +301,19 @@ try {
     const decoded = raw.replace(/=\r?\n/g, '').replace(/=([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
     const content = decoded.slice(decoded.indexOf('\r\n\r\n'))
       .split(/\r?\n/).filter((l) => !/^(Subject|From|Date|To|Content-[A-Za-z-]+): |filename/.test(l)).join('\n')
-    ok(saved.length === 1 && raw.includes('text/plain') && !/text\/html/i.test(raw) && content.includes('Visible text of the message.') && noMarkup(content),
-      `${prefix} the saved draft is plain text: no HTML part, remote address, href or style`)
+    if (mode === 'plain' || key === 'f') {
+      // a forward has no quote marks, so in the formatted body it has no
+      // formatting either, and a message with none stays one text/plain part
+      ok(saved.length === 1 && raw.includes('text/plain') && !/text\/html/i.test(raw) && content.includes('Visible text of the message.') && noMarkup(content),
+        `${prefix} the saved draft is plain text: no HTML part, remote address, href or style`)
+    } else {
+      // the HTML part is the composer's own: the allowlist, with the message as text in a quote
+      const html = content.slice(content.indexOf('<!DOCTYPE html>'))
+      const tags = [...html.matchAll(/<\/?([a-zA-Z0-9]+)/g)].map((m) => m[1].toLowerCase())
+      ok(saved.length === 1 && raw.includes('text/plain') && /text\/html/i.test(raw) && html.includes('Visible text of the message.') && noMarkup(content)
+        && tags.includes('blockquote') && tags.every((t) => ['html', 'head', 'meta', 'body', 'div', 'br', 'blockquote'].includes(t)),
+        `${prefix} the saved draft's HTML is the composer's own (${[...new Set(tags)].join(' ')}): the message as text, no remote address, href or style`)
+    }
     await p.waitForTimeout(300)
     ok(requests.length === 0, `${prefix} writing and saving it requested nothing (${JSON.stringify(requests)})`)
   }

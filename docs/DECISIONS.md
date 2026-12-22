@@ -19404,3 +19404,38 @@ Settled with Send later (`mail/src/sendlater.ts`, `scheduled.ts`, `sync.ts`,
   notification permission they are `Notification`s; otherwise the in-window toast. A reminder missed while the
   file was closed shows once if the meeting has not started.
 - **Shift+J (`meet.join`) is global**, in both views. `j` stays "next conversation".
+
+## 2026-12-21 — bento/mail: formatted writing is a contenteditable behind an allowlist, never markup passed through (provisional, recommended; unreleased)
+
+- **(a) contenteditable with a strict allowlist, not Markdown with a preview.**
+  The allowlist is b, strong, i, em, u, a (href https: or mailto: only), ul,
+  ol, li, p, br, blockquote; no attribute but a checked href. Chosen because
+  the paste path can be made airtight: a paste or a drop is CANCELLED, its
+  HTML is parsed in a detached document (DOMParser: no browsing context, so an
+  `<img>` in it fetches nothing and a script never runs), read into a tree of
+  plain objects (`mail/src/richtext.ts`), and only that tree's own escaped
+  HTML is inserted. `beforeinput` refuses any insertion from paste or drop
+  that skipped the event. A stored draft takes the same road. The rig shows
+  the same markup put into the page the ordinary way IS fetched.
+- **What is sent is rebuilt from the tree**, never the element's markup:
+  multipart/alternative, text/plain first (*bold*, _italic_, "text <url>",
+  "- " and "1. " items, "> " quotes), then text/html with a line written as
+  `<div>` and no `<style>`. A message with neither formatting nor HTML stays
+  one text/plain part. http: links are not kept (https: and mailto: only).
+- **Replies and forwards still quote text.** A reply's quote is the message's
+  text in a `<blockquote>`; a forward carries the message's text as lines;
+  nothing from a received message's markup reaches the composer. This refines the 2026-11-30 "the composer has no HTML" line: the
+  composer now has HTML, only its own.
+- **Formatting keys run only inside the formatted body** and stop there
+  (`stopPropagation`): ⌘K there is "link". An app-wide ⌘K (a command palette)
+  must still check `e.target` for a text field before it runs, so that Ctrl+K
+  in a field keeps its meaning. The keys are Command entries (`compose.*`),
+  listed in the sheet. Plain text is a per-device choice (localStorage), never
+  in the file.
+- **Every insertion takes the allowlist road, a drag within the text too.**
+  A drag that starts in the text is read through the allowlist like any drop
+  and then removed from where it was (a move); the browser's own drop never
+  runs, so no flag can let outside markup in. A paste goes in through the
+  editor's own insertion so ⌘Z takes it back whole, except past 200
+  paragraphs, where that insertion slows with their square (5,000 took half
+  a minute) and the same nodes go in directly, without an undo step.

@@ -31,14 +31,20 @@ const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 try {
+// Every row runs in both of the composer's bodies, with the same expectations:
+// formatted (the default, a contenteditable) and plain text (a textarea).
+for (const MODE of ['rich', 'plain']) {
+  console.log(`\n############ ${MODE === 'rich' ? 'formatted' : 'plain text'}`)
+  const BODY = MODE === 'rich' ? '.mv-compose .mv-rt-body' : '.mv-compose textarea'
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true })
   const requests = [], errors = []
   await context.route(/^https?:/, (r) => { requests.push(r.request().url()); return r.abort() })
   await context.routeWebSocket(/.*/, (ws) => { requests.push(ws.url()); ws.close() })
-  await context.addInitScript(() => {
+  await context.addInitScript((mode) => {
+    localStorage.setItem('bento-mail-compose-format', mode)
     localStorage.setItem('bento-mail-from', 'Sam Writer <sam@acme.example>')
     delete window.showSaveFilePicker; delete Window.prototype.showSaveFilePicker
-  })
+  }, MODE)
   const p = await context.newPage()
   p.setDefaultTimeout(4000)
   p.on('pageerror', (e) => errors.push(e.message))
@@ -47,10 +53,22 @@ try {
   await p.goto(SHELL)
   await p.waitForFunction(() => window.bento?.doc && document.querySelector('.mv-row'))
   const doc = () => p.evaluate(() => JSON.parse(JSON.stringify({ templates: window.bento.doc.templates, signatures: window.bento.doc.signatures, undo: window.bento.store.undoLabel })))
-  const area = () => p.evaluate(() => {
-    const a = document.querySelector('.mv-compose textarea')
-    return a ? { value: a.value, caret: a.selectionStart } : null
-  })
+  // the body as lines of text and the caret in them, read from the page: a
+  // line is a paragraph, a quoted one starts with "> "
+  const area = () => p.evaluate((sel) => {
+    const a = document.querySelector(sel)
+    if (!a) return null
+    if (a.tagName === 'TEXTAREA') return { value: a.value, caret: a.selectionStart }
+    const s = getSelection()
+    let value = '', caret = -1
+    ;[...a.querySelectorAll('p')].forEach((line, i) => {
+      if (i) value += '\n'
+      if (line.closest('blockquote')) value += '> '
+      if (line.contains(s.focusNode)) { const r = document.createRange(); r.setStart(line, 0); r.setEnd(s.focusNode, s.focusOffset); caret = value.length + r.toString().length }
+      value += line.textContent.replace(/\u00a0/g, ' ')
+    })
+    return { value, caret, loose: [...a.childNodes].some((n) => n.nodeType === 3 && n.data.trim()) }
+  }, BODY)
   const count = (s, part) => s.split(part).length - 1
 
   try {
@@ -121,14 +139,14 @@ try {
       `the signature for the From address is in it, once, at the end (${JSON.stringify(a?.value)})`)
     ok(/Signature: Work/.test(await p.locator('.m-snip-sigbtn').textContent()), 'the composer names it')
     await p.keyboard.type('"Ana López" <ana@example.org>')
-    await p.locator('.mv-compose textarea').focus()
+    await p.locator(BODY).focus()
     await p.keyboard.press(`${MOD}+Home`)
     await p.keyboard.type(';th')
     await p.waitForSelector('.m-snip-pop')
     const opts = await p.locator('.m-snip-pop .m-snip-opt-name').allTextContents()
     ok(opts.length === 1 && opts[0] === 'Thanks', `typing ;th opens the search under the caret, filtered (${JSON.stringify(opts)})`)
     const box = await p.locator('.m-snip-pop').boundingBox()
-    const tbox = await p.locator('.mv-compose textarea').boundingBox()
+    const tbox = await p.locator(BODY).boundingBox()
     ok(box && tbox && box.y > tbox.y && box.y < tbox.y + 80 && box.x < tbox.x + 80, `and it is drawn at the caret, at the top of the text (${JSON.stringify(box)})`)
     await p.keyboard.type('x')
     await p.keyboard.press('Enter')
@@ -146,7 +164,7 @@ try {
     await p.keyboard.press(`${MOD}+Shift+z`)
     a = await area()
     ok(a.value.startsWith(`${expected}\n\nSee you `) && count(a.value, '-- \nSam Writer') === 1, 'and redo puts it back')
-    await p.evaluate((n) => { const t = document.querySelector('.mv-compose textarea'); t.setSelectionRange(n, n) }, expected.length)
+    await p.keyboard.press(`${MOD}+Home`); await p.keyboard.press('End')
 
     // Esc keeps what was typed and the composer
     await p.keyboard.type(' ;zz')
@@ -179,7 +197,7 @@ try {
 
     H('the draft and the document')
     const before = await p.evaluate(() => window.bento.doc.folders.find((f) => f.role === 'drafts')?.messages.length ?? 0)
-    await p.locator('.mv-compose textarea').focus()
+    await p.locator(BODY).focus()
     await p.keyboard.press(`${MOD}+Enter`)
     await p.waitForSelector('.mv-compose', { state: 'detached' })
     const draft = await p.evaluate((n) => {
@@ -228,7 +246,7 @@ try {
     }, 'plant'))
     await p.keyboard.press('c')
     await p.waitForSelector('.mv-compose')
-    await p.locator('.mv-compose textarea').focus()
+    await p.locator(BODY).focus()
     await p.keyboard.press(`${MOD}+Home`)
     await p.keyboard.type(';evil')
     await p.waitForSelector('.m-snip-pop')
@@ -245,7 +263,7 @@ try {
     H('the writer edits the signature')
     await p.keyboard.press('c')
     await p.waitForSelector('.mv-compose')
-    await p.locator('.mv-compose textarea').focus()
+    await p.locator(BODY).focus()
     await p.keyboard.press(`${MOD}+End`)
     await p.keyboard.type(' (mobile)')
     await p.click('.m-snip-sigbtn')
@@ -258,6 +276,35 @@ try {
     ok(a.value.endsWith('ACME, Lisbon (mobile)') && count(a.value, '-- ') === 1, `and the switch is one undo (${JSON.stringify(a.value.slice(-30))})`)
     await p.locator('.mv-compose .mv-dialog-cancel').click()
     if (await p.locator('.mv-dialog').count() > 1) await p.locator('.mv-dialog .mv-danger').click()
+
+    if (MODE === 'rich') {
+      H('around formatting')
+      await p.keyboard.press('c')
+      await p.waitForSelector('.mv-compose')
+      await p.locator(BODY).focus()
+      await p.keyboard.press(`${MOD}+Home`)
+      await p.keyboard.type('Dear ')
+      await p.keyboard.press(`${MOD}+b`); await p.keyboard.type('Ana'); await p.keyboard.press(`${MOD}+b`)
+      await p.keyboard.type(', two things:')
+      await p.keyboard.press('Enter')
+      await p.keyboard.press(`${MOD}+Shift+Digit8`)
+      await p.keyboard.type('one'); await p.keyboard.press('Enter'); await p.keyboard.type('two ;thx')
+      await p.waitForSelector('.m-snip-pop')
+      const at = await p.evaluate(() => { const r = document.querySelector('.m-snip-pop').getBoundingClientRect(), li = [...document.querySelectorAll('.mv-rt-body li')].at(-1).getBoundingClientRect(); return { dy: Math.round(r.top - li.bottom), dx: Math.round(r.left - li.left) } })
+      ok(Math.abs(at.dy) < 24 && at.dx > 0 && at.dx < 120, `in a list, the search opens at the caret (${JSON.stringify(at)})`)
+      await p.keyboard.press('Escape')
+      for (let i = 0; i < 5; i++) await p.keyboard.press('Backspace')
+      const shape = () => p.evaluate((q) => { const b = document.querySelector(q); return { bold: [...b.querySelectorAll('b,strong')].map((n) => n.textContent), items: [...b.querySelectorAll('li')].map((n) => n.textContent.trim()), sigs: (b.innerText.match(/^--\s*$/gm) ?? []).length, text: b.innerText } }, BODY)
+      await p.click('.m-snip-sigbtn')
+      await p.locator('.mv-menu .mv-menu-item', { hasText: /^Personal/ }).click()
+      let s = await shape()
+      ok(s.bold.join() === 'Ana' && s.items.join() === 'one,two' && s.sigs === 1 && !s.text.includes('ACME'), `switching the signature leaves the bold word and the list as they were (${JSON.stringify(s)})`)
+      await p.keyboard.press(`${MOD}+z`)
+      s = await shape()
+      ok(s.bold.join() === 'Ana' && s.items.join() === 'one,two' && s.sigs === 1 && s.text.includes('ACME'), `and one undo brings the first one back (${JSON.stringify(s)})`)
+      await p.locator('.mv-compose .mv-dialog-cancel').click()
+      if (await p.locator('.mv-dialog').count() > 1) await p.locator('.mv-dialog .mv-danger').click()
+    }
 
     H('from Preferences, and on the shortcut sheet')
     await p.locator('.mv-row').first().click()
@@ -289,6 +336,8 @@ try {
     await p.keyboard.press('Escape')
   } catch (e) { ok(false, `snippets: ${String(e.message).split('\n')[0]}`) }
   ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)
+  await context.close()
+}
 } finally {
   await browser.close()
 }

@@ -44,6 +44,9 @@ export interface Summary {
 }
 export interface Outgoing {
   from: Address; to: Address[]; cc?: Address[]; subject: string; text: string
+  /** a formatted message's HTML (from richtext.ts, already allowlisted): sent
+   *  beside `text` as multipart/alternative, plain text first */
+  html?: string
   date?: number; messageId?: string; inReplyTo?: string; references?: string[]
   calendar?: { method: string; text: string }
   attachments?: Array<{ filename: string; type: string; bytes: Uint8Array }>
@@ -1406,11 +1409,13 @@ export function buildMessage(m: Outgoing): string {
   head.push('MIME-Version: 1.0');
 
   let root = textPart('text/plain; charset=utf-8', m.text);
+  const html = typeof m.html === 'string' && m.html ? textPart('text/html; charset=utf-8', m.html) : null;
+  if (html && !m.calendar) root = multipart('alternative', [root, html]);
   if (m.calendar) {
     let method = '';
     for (const ch of String(m.calendar.method ?? '').toUpperCase()) if (/[A-Z0-9-]/.test(ch)) method += ch;
     const type = 'text/calendar; ' + (method ? 'method=' + method + '; ' : '') + 'charset=utf-8';
-    root = multipart('alternative', [root, textPart(type, m.calendar.text)]);
+    root = multipart('alternative', html ? [root, html, textPart(type, m.calendar.text)] : [root, textPart(type, m.calendar.text)]);
   }
   if (m.attachments && m.attachments.length) {
     const parts: Built[] = [root];

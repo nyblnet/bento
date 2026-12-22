@@ -14,8 +14,8 @@
 // Ways out today, each with a clean control and a held token:
 //   save as a download; save in place and Save as (a fake file picker); the
 //   Save button and Cmd/Ctrl+S; bento.serialize(); .ics export, all calendars
-//   and one; a message as .eml, the mailbox as .mbox, a draft as .eml, an
-//   attachment, a PDF attachment opened in a new tab, conversations saved as a
+//   and one; a message as .eml, the mailbox as .mbox, a draft as .eml (formatted:
+//   both parts), an attachment, a PDF attachment opened in a new tab, conversations saved as a
 //   new mailbox, and the crash-recovery copy in IndexedDB. A password save is a
 //   save (the same path). There is no clipboard copy yet;
 //   scripts/test-mail-grants.ts fails when a new way out appears.
@@ -257,9 +257,13 @@ try {
     await p.locator('.mv-subject').click()
     await p.keyboard.press('c')
     await p.waitForSelector('.mv-compose')
-    await p.fill('.mv-compose textarea', text)
+    await p.fill('.mv-compose .mv-compose-text', text)
+    await boldAll()
     await p.locator('.mv-compose button', { hasText: 'Download .eml' }).click()
   })
+  // a draft with no formatting is one text/plain part: bold it, so the draft
+  // has an HTML part for the token rows to cover
+  const boldAll = async () => { await p.keyboard.press('Control+a'); await p.keyboard.press('Control+b') }
   await hold(p)
   await openEml(eml('clean body', 'clean file'))
   ok((await saveEml()).made === 1 && (await saveFile()).made === 1, 'control: a clean message and a clean attachment are saved')
@@ -295,7 +299,11 @@ try {
       'a PDF attachment opened in a new tab: the token is only there once decoded, and no tab opens (attachment.content)')
   }
   ok((await saveDraftEml('a clean draft \u00fc')).made === 1, 'control: a clean draft downloads')
-  await p.fill('.mv-compose textarea', `a draft \u00fc ${TOKEN}`)
+  const draftFile = readFileSync(await p.downloads[p.downloads.length - 1].path(), 'latin1')
+  ok(/^Content-Type: multipart\/alternative;/m.test(draftFile) && draftFile.includes('Content-Type: text/html; charset=utf-8'),
+    'and it is the formatted body: a plain part and an HTML part, so the token row below covers the HTML part too')
+  await p.fill('.mv-compose .mv-compose-text', `a draft \u00fc ${TOKEN}`)
+  await boldAll()
   const draft = await made(() => p.locator('.mv-compose button', { hasText: 'Download .eml' }).click())
   ok(draft.made === 0 && draft.alert.up && draft.alert.text.includes('message') && !PIECES.some((x) => draft.alert.text.includes(x)) && await p.locator('.mv-compose').count() === 1,
     'a draft as .eml: not downloaded, and the draft stays open')

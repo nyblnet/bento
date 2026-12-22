@@ -13,6 +13,9 @@
 // Send later (sendlater.ts) is the same Send with a time, offered only when
 // the account's server can hold mail.
 //
+// The body is formatted or plain text (compose-format.ts). Either way a reply
+// or forward quotes the message's TEXT; a formatted one puts it in a quote.
+//
 // The address a message is written from is the viewer's (localStorage), not
 // the file's: the same mailbox file can be opened by someone else.
 
@@ -27,6 +30,7 @@ import { freeTime, availabilityLines } from './availability.ts';
 import { fmtDay, fmtTime } from './cal-ui.ts';
 import { attachAutocomplete } from './people-complete.ts';
 import { attachSnippets } from './snippets-ui.ts';
+import { mountBodyEditor } from './compose-format.ts';
 import { openDialog, confirmDialog, textButton, icon, mem, download, safeName, fullDate, byteSize, exportOut, decoded } from './mail-ui.ts';
 import { route, routeNote, onRouteChange, hold, setActiveSend } from './send.ts';
 import { laterButton, openSendLater, setActiveLater } from './sendlater.ts';
@@ -38,6 +42,8 @@ export interface Draft {
   cc: Address[];
   subject: string;
   text: string;
+  /** a formatted draft's HTML, read through the composer's allowlist; absent: `text` is the body */
+  html?: string;
   inReplyTo?: string;
   references?: string[];
   attachments?: Array<{ filename: string; type: string; bytes: Uint8Array }>;
@@ -177,6 +183,7 @@ export function forwardDraft(p: ParsedMessage, stored: StoredMessage, tz: string
 export function editDraft(p: ParsedMessage, stored: StoredMessage): Draft {
   return {
     to: p.to, cc: p.cc, subject: p.subject, text: p.text.replace(/\r\n?/g, '\n'),
+    html: p.html.trim() ? p.html : undefined,
     inReplyTo: p.inReplyTo || undefined, references: p.references,
     attachments: p.attachments.map((a, i) => ({ filename: a.filename || `attachment-${i + 1}`, type: a.type, bytes: a.bytes })),
     draftId: stored.id, title: t('Edit draft'), kind: 'edit',
@@ -232,11 +239,10 @@ export function openComposer(ctx: AppContext, init: Draft): void {
   attachAutocomplete(cc, ctx.store, mine, t('Cc'));
   const subject = line(init.subject);
   subject.spellcheck = true;
-  const text = el('textarea', 'mv-input mv-compose-text');
-  text.value = init.text;
-  text.setAttribute('aria-label', t('Message'));
+  // formatted or plain text (compose-format.ts); a reply's quote is plain text either way
+  const text = mountBodyEditor(ctx, { text: init.text, html: init.html });
   // snippets on `;`, and the signature for this From (before `initial` below)
-  const snip = attachSnippets(ctx, { text, to, cc, subject, from: () => from, kind: init.kind ?? 'new' });
+  const snip = attachSnippets(ctx, { text: text.field, to, cc, subject, from: () => from, kind: init.kind ?? 'new' });
   fromRow.append(snip.sigButton);
 
   const note = el('div', 'mv-compose-note');
@@ -245,7 +251,7 @@ export function openComposer(ctx: AppContext, init: Draft): void {
   const sendErr = el('div', 'mv-field-err mv-compose-err');
   sendErr.setAttribute('role', 'status');
 
-  const body: HTMLElement[] = [fromRow, field(t('To'), to), field(t('Cc'), cc), field(t('Subject'), subject), text];
+  const body: HTMLElement[] = [fromRow, field(t('To'), to), field(t('Cc'), cc), field(t('Subject'), subject), text.root];
   const atts = init.attachments ?? [];
   if (atts.length) {
     const row = el('div', 'mv-atts');
@@ -258,12 +264,12 @@ export function openComposer(ctx: AppContext, init: Draft): void {
   }
   body.push(note, sendErr);
 
-  const initial = `${to.value}\n${cc.value}\n${subject.value}\n${text.value}`;
-  const dirty = () => !!init.unsaved || `${to.value}\n${cc.value}\n${subject.value}\n${text.value}` !== initial;
+  const initial = `${to.value}\n${cc.value}\n${subject.value}\n${text.snapshot()}`;
+  const dirty = () => !!init.unsaved || `${to.value}\n${cc.value}\n${subject.value}\n${text.snapshot()}` !== initial;
 
   const source = (): string => buildMessage({
     from, to: parseAddressList(to.value), cc: parseAddressList(cc.value),
-    subject: subject.value.trim(), text: text.value.replace(/\r\n?/g, '\n'),
+    subject: subject.value.trim(), text: text.text(), html: text.html() ?? undefined,
     date: Date.now(), inReplyTo: init.inReplyTo, references: init.references,
     attachments: atts.length ? atts : undefined,
   });
@@ -284,28 +290,14 @@ export function openComposer(ctx: AppContext, init: Draft): void {
     const free = freeTime(ctx.store.doc.calendars.flatMap((c) => c.events), { now: Date.now(), tz, days: AVAIL_DAYS, me: [from.addr], hours: ctx.store.doc.workHours });
     const lines = availabilityLines(free, tz, { day: (d) => fmtDay(d, { weekday: 'short', day: 'numeric', month: 'short' }), time: (ms) => fmtTime(ms, tz) });
     if (!lines.length) { ctx.toast(t('No free time in the next {n} working days', { n: AVAIL_DAYS })); return; }
-    const at = text.selectionStart ?? text.value.length, end = text.selectionEnd ?? at;
-    const before = text.value.slice(0, at), after = text.value.slice(end);
+    const f = text.field;
+    const at = f.selectionStart, end = f.selectionEnd, whole = f.value;
+    const before = whole.slice(0, at), after = whole.slice(end);
     const block = `${before && !before.endsWith('\n') ? '\n' : ''}${lines.join('\n')}\n${after && !after.startsWith('\n') ? '\n' : ''}`;
-    const was = { value: text.value, at, end };
-    text.value = before + block + after;
-    const caret = before.length + block.length;
-    text.focus();
-    text.setSelectionRange(caret, caret);
-    // setting the value wipes the field's own undo; until the text is changed
-    // again, Ctrl+Z (⌘Z) takes the insert back
-    availUndo = { ...was, inserted: text.value };
+    f.focus();
+    f.replace(at, end, block);          // as typed, so ⌘Z takes it back
+    f.setSelectionRange(at + block.length, at + block.length);
   };
-  let availUndo: { value: string; at: number; end: number; inserted: string } | null = null;
-  text.addEventListener('keydown', (e) => {
-    if (!availUndo || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z') return;
-    const u = availUndo;
-    availUndo = null;
-    if (text.value !== u.inserted) return;
-    e.preventDefault();
-    text.value = u.value;
-    text.setSelectionRange(u.at, u.end);
-  });
   // ── Send: only when the From address can be sent from (send.ts route())
   const sendBtn = textButton(t('Send'), () => send(), 'mv-primary m-send-btn');
   sendBtn.title = t('Send (⌘↵)');
@@ -348,7 +340,7 @@ export function openComposer(ctx: AppContext, init: Draft): void {
     const out = exportOut(ctx, { raw, decoded: decoded(parseMessage(raw)) }, 'message');
     if (!out) return;
     // kind 'edit': the text already carries its signature (snippets-ui.ts), never a second
-    const again: Draft = { ...init, to: toList, cc: ccList, subject: subject.value, text: text.value, from, unsaved: true, kind: 'edit' };
+    const again: Draft = { ...init, to: toList, cc: ccList, subject: subject.value, text: text.text(), html: text.html() ?? undefined, from, unsaved: true, kind: 'edit' };
     dlg.close();                       // optimistic: it is on its way
     hold({
       raw: out.raw, accountId: r.accountId, identityId: r.identityId, draftId: init.draftId,
@@ -361,7 +353,7 @@ export function openComposer(ctx: AppContext, init: Draft): void {
 
   const dlg = openDialog({
     title: init.title ?? t('New message'), cls: 'mv-compose', body, cancel: t('Discard'),
-    onClose: () => { offRoute(); setActiveSend(null); setActiveLater(null); snip.detach(); },
+    onClose: () => { offRoute(); setActiveSend(null); setActiveLater(null); snip.detach(); text.dispose(); },
     mayDismiss: () => {
       if (!dirty()) return true;
       confirmDialog(t('Discard this message?'), t('What you have written will be lost.'), t('Discard'), () => dlg.close(), true);
@@ -398,5 +390,5 @@ export function openComposer(ctx: AppContext, init: Draft): void {
     }
   });
   // a reply starts in the text, above the quote; a new message starts at To
-  if (init.to.length) { text.focus(); text.setSelectionRange(0, 0); text.scrollTop = 0; } else to.focus();
+  if (init.to.length) text.focusStart(); else to.focus();
 }

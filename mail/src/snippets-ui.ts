@@ -25,6 +25,7 @@ import type { MailDoc, Template, Signature } from './model.ts';
 import { uid } from './model.ts';
 import { parseAddressList, type Address } from './mime.ts';
 import { openDialog, openMenu, textButton, icon, type MenuItem } from './mail-ui.ts';
+import type { TextField } from './textfield.ts';
 import {
   matchSnippets, snippetVars, expandSnippet, snippetQueryAt, normShortcut,
   pickSignature, signatureBlock, swapSignature, findSignature, VARIABLES, type SignatureAt,
@@ -32,57 +33,6 @@ import {
 
 /** The composer that is open, for the `;` command. */
 let active: { pick(): void } | null = null;
-
-// ──────────────────────────────────────────────────────── caret position
-
-/** Where the caret at `pos` is drawn, in the viewport: a mirror of the
- *  textarea with the same metrics, measured at a marker. */
-function caretRect(area: HTMLTextAreaElement, pos: number): { left: number; top: number; bottom: number } {
-  const cs = getComputedStyle(area);
-  const m = el('div');
-  for (const p of ['boxSizing', 'width', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth',
-    'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle',
-    'lineHeight', 'letterSpacing', 'wordSpacing', 'tabSize', 'textIndent', 'textTransform'] as const) {
-    (m.style as unknown as Record<string, string>)[p] = cs[p] as string;
-  }
-  m.style.position = 'fixed';
-  m.style.visibility = 'hidden';
-  m.style.whiteSpace = 'pre-wrap';
-  m.style.overflowWrap = 'break-word';
-  m.style.top = '0';
-  m.style.left = '-9999px';
-  m.textContent = area.value.slice(0, pos);
-  const mark = el('span', '', '\u200b');
-  m.append(mark);
-  document.body.append(m);
-  const r = area.getBoundingClientRect();
-  const top = r.top + mark.offsetTop - area.scrollTop;
-  const left = r.left + mark.offsetLeft - area.scrollLeft;
-  const h = mark.offsetHeight || parseFloat(cs.lineHeight) || 18;
-  m.remove();
-  return { left, top, bottom: top + h };
-}
-
-// ──────────────────────────────────────────────────── editing the text
-
-/**
- * Replace `start..end` of the textarea with `str` the way typing would, so
- * the browser's own ⌘Z takes a snippet or a signature swap back out (setting
- * `value` or setRangeText empties that history). Only while the textarea has
- * the focus; otherwise, or where execCommand is gone, setRangeText.
- */
-function replaceText(area: HTMLTextAreaElement, start: number, end: number, str: string): void {
-  const want = area.value.slice(0, start) + str + area.value.slice(end);
-  if (document.activeElement === area && (start !== end || str)) {
-    try {
-      area.setSelectionRange(start, end);
-      const done = str ? document.execCommand('insertText', false, str) : document.execCommand('delete', false);
-      if (done && area.value === want) return;
-    } catch { /* fall through */ }
-    if (area.value === want) return;
-  }
-  area.setRangeText(str, start, end, 'end');
-}
 
 /** The one changed stretch between two texts: [start, end in `a`, end in `b`]. */
 function changed(a: string, b: string): [number, number, number] {
@@ -96,7 +46,8 @@ function changed(a: string, b: string): [number, number, number] {
 // ──────────────────────────────────────────────────────── in the composer
 
 export interface ComposerParts {
-  text: HTMLTextAreaElement;
+  /** the body, plain or formatted (textfield.ts) */
+  text: TextField;
   to: HTMLInputElement;
   cc: HTMLInputElement;
   subject: HTMLInputElement;
@@ -145,7 +96,7 @@ export function attachSnippets(ctx: AppContext, parts: ComposerParts): ComposerS
     const [s, ea, eb] = changed(before, after);
     if (text.isConnected) text.focus();
     busy = true;
-    try { replaceText(text, s, ea, after.slice(s, eb)); } finally { busy = false; }
+    try { text.replace(s, ea, after.slice(s, eb)); } finally { busy = false; }
     // keep the caret where it was in what is written: shifted only when it was past the change
     const moved = caret <= s ? caret : caret >= ea ? caret + eb - ea : s;
     try { text.setSelectionRange(moved, moved); } catch { /* detached */ }
@@ -182,7 +133,7 @@ export function attachSnippets(ctx: AppContext, parts: ComposerParts): ComposerS
   pop.id = uid('snip');
   pop.setAttribute('role', 'listbox');
   pop.setAttribute('aria-label', t('Snippets'));
-  text.setAttribute('aria-autocomplete', 'list');
+  text.attr('aria-autocomplete', 'list');
   let open = false;
   let start = -1;
   let found: Template[] = [];
@@ -194,9 +145,9 @@ export function attachSnippets(ctx: AppContext, parts: ComposerParts): ComposerS
     if (!open) return;
     open = false;
     pop.remove();
-    text.removeAttribute('aria-expanded');
-    text.removeAttribute('aria-controls');
-    text.removeAttribute('aria-activedescendant');
+    text.attr('aria-expanded', null);
+    text.attr('aria-controls', null);
+    text.attr('aria-activedescendant', null);
   };
   const paint = (query: string) => {
     found = matchSnippets(doc().templates, query);
@@ -206,7 +157,7 @@ export function attachSnippets(ctx: AppContext, parts: ComposerParts): ComposerS
       pop.append(el('div', 'm-snip-none', doc().templates.length
         ? t('No snippet matches “{query}”', { query })
         : t('No snippets yet. Add them in Snippets and signatures, in the File menu.')));
-      text.removeAttribute('aria-activedescendant');
+      text.attr('aria-activedescendant', null);
     }
     found.slice(0, 8).forEach((s, i) => {
       const o = el('div', 'm-snip-opt');
@@ -221,12 +172,12 @@ export function attachSnippets(ctx: AppContext, parts: ComposerParts): ComposerS
       o.addEventListener('mousedown', (e) => e.preventDefault());   // keep the caret in the text
       o.addEventListener('click', () => { cur = i; insert(); });
       pop.append(o);
-      if (i === cur) text.setAttribute('aria-activedescendant', o.id);
+      if (i === cur) text.attr('aria-activedescendant', o.id);
     });
     found = found.slice(0, 8);
   };
   const place = () => {
-    const r = caretRect(text, start);
+    const r = text.caretRect(start);
     const w = Math.min(360, innerWidth - 16);
     pop.style.width = `${w}px`;
     pop.style.left = `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`;
@@ -242,8 +193,8 @@ export function attachSnippets(ctx: AppContext, parts: ComposerParts): ComposerS
     if (!open) {
       open = true;
       document.body.append(pop);
-      text.setAttribute('aria-expanded', 'true');
-      text.setAttribute('aria-controls', pop.id);
+      text.attr('aria-expanded', 'true');
+      text.attr('aria-controls', pop.id);
     }
     paint(q.query);
     place();
@@ -264,7 +215,7 @@ export function attachSnippets(ctx: AppContext, parts: ComposerParts): ComposerS
     const out = expandSnippet(tpl.body, vars);
     text.focus();
     busy = true;
-    try { replaceText(text, start, end, out.text); } finally { busy = false; }
+    try { text.replace(start, end, out.text); } finally { busy = false; }
     const caret = start + out.cursor;
     text.setSelectionRange(caret, caret);
     text.focus();
@@ -294,12 +245,12 @@ export function attachSnippets(ctx: AppContext, parts: ComposerParts): ComposerS
     }
   };
   const recheck = () => { if (open) update(false); };
-  text.addEventListener('input', onInput);
-  text.addEventListener('keydown', onKey);
-  text.addEventListener('click', recheck);
-  text.addEventListener('keyup', (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') recheck(); });
-  text.addEventListener('blur', close);
-  text.addEventListener('scroll', () => { if (open) place(); });
+  text.on('input', onInput);
+  text.on('keydown', onKey);
+  text.on('click', recheck);
+  text.on('keyup', (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') recheck(); });
+  text.on('blur', close);
+  text.on('scroll', () => { if (open) place(); });
 
   const me = {
     pick() {
@@ -309,7 +260,7 @@ export function attachSnippets(ctx: AppContext, parts: ComposerParts): ComposerS
       const pre = text.value.slice(0, pos);
       const lead = pre && !/\s$/.test(pre) ? ' ;' : ';';
       busy = true;
-      try { replaceText(text, pos, text.selectionEnd, lead); } finally { busy = false; }
+      try { text.replace(pos, text.selectionEnd, lead); } finally { busy = false; }
       dismissedAt = -1;
       update(true);
     },

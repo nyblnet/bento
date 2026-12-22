@@ -267,12 +267,18 @@ try {
     ])
     await p.evaluate(() => { localStorage.setItem('bento-mail-from', 'Me <you@example.com>'); window.bento.show('mail') })
     await p.evaluate(() => document.activeElement?.blur())
+    // formatted (the default) and plain text: the same lines, and one undo
+    for (const mode of ['rich', 'plain']) {
+    await p.evaluate((m) => localStorage.setItem('bento-mail-compose-format', m), mode)
+    const BODY = mode === 'rich' ? '.mv-compose .mv-rt-body' : '.mv-compose textarea'
+    const written = () => p.evaluate((q) => { const b = document.querySelector(q); return b.value ?? [...b.querySelectorAll('p')].map((x) => x.textContent.replace(/\u00a0/g, ' ')).join('\n') }, BODY)
     await p.keyboard.press('c')
     await p.waitForSelector('.mv-compose')
-    await p.fill('.mv-compose textarea', 'Hi Bo,\n')
-    await p.locator('.mv-compose textarea').press('End')
+    await p.locator(BODY).focus()
+    await p.keyboard.type('Hi Bo,')
+    await p.keyboard.press('Enter')
     await p.locator('.mv-compose button', { hasText: 'Insert availability' }).click({ timeout: 3000 })
-    const body = await p.locator('.mv-compose textarea').inputValue()
+    const body = await written()
     const want = [
       'Hi Bo,',
       'Wed 2 Dec: 10:00–17:00 (Europe/Berlin)',
@@ -281,12 +287,13 @@ try {
       'Mon 7 Dec: 09:00–17:00 (Europe/Berlin)',
       'Tue 8 Dec: 09:00–17:00 (Europe/Berlin)',
     ].join('\n')
-    ok(body.startsWith(want), `the next five working days' free time is inserted as text (${JSON.stringify(body)})`)
+    ok(body.startsWith(want), `${mode}: the next five working days' free time is inserted as text (${JSON.stringify(body)})`)
     await p.keyboard.press('Control+z')
-    ok(await p.locator('.mv-compose textarea').inputValue() === 'Hi Bo,\n', 'one undo in the message takes the insert back')
+    ok(await written() === 'Hi Bo,\n', `${mode}: one undo in the message takes the insert back`)
     await p.keyboard.press('Escape')
     if (await p.locator('.mv-compose').count()) await p.locator('.mv-dialog button', { hasText: 'Discard' }).last().click()
     await p.waitForTimeout(100)
+    }
     await p.evaluate(() => window.bento.show('calendar'))
   } catch (e) {
     ok(false, `insert availability: ${String(e.message).split('\n')[0]}`)

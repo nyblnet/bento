@@ -79,6 +79,8 @@ export const ENTRIES = [
   { rig: 'test-mail-cache-browser.mjs', tier: 'full', why: 'two engines, a browser started twice on a disk profile, a 5 s wait for a clear another tab holds up, and 10,000 timed writes' },
   { rig: 'test-mail-outgoing-browser.mjs', tier: 'full', why: 'two engines; every way out of mail driven by hand. The exact check itself is in test-mail-grants.ts (fast)' },
   { rig: 'test-mail-invite-browser.mjs', tier: 'full', why: 'two engines; the card clicked by hand. The rules are in test-mail-invite.ts (fast)' },
+  { rig: 'test-mail-richtext-browser.mjs', tier: 'full', why: 'about 42 s here since the fuzz: 26 hostile shapes, each pasted and dropped into its own draft and saved, with a 400 ms wait for a load after each (52 composers), and each reopened as a stored draft. Over the 5 s rule; the pure allowlist rows for the same shapes are in test-mail-richtext.ts (fast)' },
+  { rig: 'test-mail-richtext.ts', tier: 'fast', why: 'pure, well under a second: the allowlist and the plain and HTML writers' },
   { rig: 'test-mail-findtime-browser.mjs', tier: 'full', why: 'a second calendar browser rig, driven by keyboard (about 3 s here); only a calendar change reaches it. The arithmetic is in test-mail-findtime.ts (fast)' },
   { rig: 'test-mail-findtime.ts', tier: 'fast', why: 'pure arithmetic under node, well under a second: working hours across zones and clock changes, busy time, slots, the workHours repair' },
   { rig: 'test-mail-quickadd.ts', tier: 'fast', why: 'pure node rows, well under a second: the quick-add parser and the availability slots, reached by any change to them' },

@@ -104,13 +104,15 @@ H('every way out of the app is known');
     'mail-compose.ts: download(',          // a draft as .eml, through exportOut()
     'attpreview.ts: download(',            // an attachment, through exportOut()
     'mail-import.ts: postMessage(',        // not a way out: a private channel, only to let the page draw
-    'snippets-ui.ts: execCommand',         // not a way out: 'insertText'/'delete' into the composer's own textarea (its undo history); never 'copy'
+    'textfield.ts: execCommand',           // not a way out: 'insertText'/'delete' into the composer's own text (its undo history); never 'copy'
     'calview.ts: download(',               // .ics export, from what outgoing() returned
     'main.ts: saveFile(',                  // every save, from what outgoing() returned
     'main.ts: JSON.stringify(outgoing(',   // bento.serialize()
     'safekeep.ts: autosave',               // the crash-recovery copy, from what outgoing() returned
     'handover-ui.ts: serializeFile(',      // Save as new mailbox: a new document, from what outgoing() returned
     'handover-ui.ts: writeUpdatedFileAs(', // and the file picker (or download) it is written through
+    'compose-format.ts: clipboard',        // not a way out: READS a paste (row below: it never writes one)
+    'compose-format.ts: execCommand',      // not a way out: formatting in the composer (row below: never copy or cut)
   ];
   const WAYS = /\b(saveFile\(|serialize(?:With|File|DocInto|Auto)\(|writeUpdatedFile(?:As)?\(|writeBackupBeside\(|createObjectURL|showSaveFilePicker|createWritable|clipboard|execCommand|sendBeacon|postMessage\(|autosave|JSON\.stringify\((?:outgoing\(|store\.doc|ctx\.store\.doc)|(?<!function )download\()/g;
   const dir = new URL('../mail/src/', import.meta.url);
@@ -120,12 +122,16 @@ H('every way out of the app is known');
     for (const m of code.matchAll(WAYS)) found.add(`${file}: ${m[1].replace(/^JSON\.stringify\(outgoing\($/, 'JSON.stringify(outgoing(')}`);
   }
   eq([...found].sort(), [...KNOWN].sort(), 'exactly the known ways out, no more and no fewer');
-  // execCommand is known only as an edit of the app's own text field: never copy/cut (the clipboard is a way out)
+  // execCommand is known only as an edit of the app's own text: never copy/cut (the clipboard is a way out).
+  // The formatting commands are compose-format.ts's alone, pinned by the row after.
   const cmds: string[] = [];
-  for (const file of readdirSync(dir).filter((x) => x.endsWith('.ts'))) {
+  for (const file of readdirSync(dir).filter((x) => x.endsWith('.ts') && x !== 'compose-format.ts')) {
     for (const m of readFileSync(new URL(file, dir), 'utf8').matchAll(/execCommand\(\s*([^,)]*)/g)) cmds.push(m[1].trim());
   }
-  ok(cmds.every((c) => c === "'insertText'" || c === "'delete'"), `execCommand only inserts or deletes in a text field (${JSON.stringify(cmds)})`);
+  ok(cmds.length > 0 && cmds.every((c) => c === "'insertText'" || c === "'delete'"), `execCommand only inserts or deletes in a text field (${JSON.stringify(cmds)})`);
+  const fmt = readFileSync(new URL('compose-format.ts', dir), 'utf8');
+  ok(!/execCommand\(\s*['"](?:copy|cut)['"]|clipboard\.write|navigator\.clipboard|setData\(/.test(fmt),
+    'compose-format.ts only reads the clipboard: no copy or cut command, no clipboard write');
 }
 
 // ───────────────────────────────────────────────────────────── memoryBackend

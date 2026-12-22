@@ -282,24 +282,27 @@ try {
   await p.waitForTimeout(600)
   await p.keyboard.press('z')
   await p.locator('.mv-compose').waitFor()
-  const back = await p.evaluate(() => [...document.querySelectorAll('.mv-compose input, .mv-compose textarea')].map((i) => i.value))
+  const back = await p.evaluate(() => [...document.querySelectorAll('.mv-compose input, .mv-compose .mv-compose-text')].map((i) => i.value ?? i.innerText.trim()))
   ok(back.includes('bo@example.org') && back.includes('Undo me') && back.includes('Second thoughts.'), `z reopens the composer with everything as it was (${JSON.stringify(back)})`)
   ok(await p.locator('.m-sendbar').isHidden(), 'and the toast goes')
   // The message taken back exists nowhere else now: Esc must not drop it.
-  await p.locator('.mv-compose textarea').focus()
+  await p.locator('.mv-compose .mv-compose-text').focus()
   await p.keyboard.press('Escape')
   await p.waitForTimeout(200)
   const asked = await p.locator('.mv-dialog', { hasText: 'Discard this message?' }).count()
   ok(asked === 1 && await p.locator('.mv-compose').count() === 1, 'Esc on the composer taken back asks before discarding it, untouched as it is')
   if (asked) { await p.keyboard.press('Escape'); await p.locator('.mv-dialog', { hasText: 'Discard this message?' }).waitFor({ state: 'detached' }) }
   if (!await p.locator('.mv-compose').count()) { await p.keyboard.press('c'); await p.locator('.mv-compose .m-send-btn').waitFor(); await p.keyboard.type('bo@example.org'); await p.keyboard.press('Tab'); await p.keyboard.press('Tab'); await p.keyboard.type('Undo me'); await p.keyboard.press('Tab'); await p.keyboard.type('Second thoughts.') }
-  await p.locator('.mv-compose textarea').focus()
+  await p.locator('.mv-compose .mv-compose-text').focus()
+  // formatting survives being taken back
+  await p.keyboard.press('ControlOrMeta+a'); await p.keyboard.press('ControlOrMeta+b')
   // again, and take it back with ⌘Z this time
   await p.keyboard.press('ControlOrMeta+Enter')
   await p.locator('.m-sendbar').waitFor()
   await p.keyboard.press('ControlOrMeta+z')
   await p.locator('.mv-compose').waitFor()
-  ok(await p.locator('.mv-compose textarea').inputValue() === 'Second thoughts.', '⌘Z while the toast shows does the same')
+  ok(await p.evaluate(() => { const b = document.querySelector('.mv-compose .mv-compose-text'); return b.value ?? b.innerText.trim() }) === 'Second thoughts.', '⌘Z while the toast shows does the same')
+  ok(await p.evaluate(() => [...document.querySelectorAll('.mv-compose .mv-rt-body b, .mv-compose .mv-rt-body strong')].map((n) => n.textContent).join()) === 'Second thoughts.', 'with its formatting: the bold text is still bold')
   await p.clock.fastForward(5600)
   await p.waitForTimeout(300)
   const after0 = sends()

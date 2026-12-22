@@ -86,6 +86,9 @@ Three rules the format is built on:
   the file's identity.
 - `src/chrome.ts`: the bar (mark, title, theme, Save) and the empty
   `<main id="m-main">` the views mount into. DOM APIs and `textContent` only.
+- `src/richtext.ts` and `src/compose-format.ts`: formatted writing. The
+  allowlist a paste or a draft is read through (in a detached document, so
+  nothing in it loads), and the plain-text and HTML parts made from it.
 - `src/meetings.ts` / `src/meetings-ui.ts`: join links (a service is named only
   for its own host), the next meeting in the bar, Shift+J, and reminders
   (viewer preference, page timers only). Joining always asks first.
@@ -94,6 +97,9 @@ Three rules the format is built on:
   lazily in slices, never stored.
 - `src/saved-search.ts`, `src/saved-search-ui.ts`: saved searches
   (`doc.views`), shown under Searches in the sidebar with their unread count.
+- `src/textfield.ts`: the composer's text as plain text with a caret, over the
+  formatted body or the plain one. Snippets, signatures and Insert
+  availability write through it, so ⌘Z takes each back in either.
 - `src/snippets.ts`: the pure rules of snippets and signatures (search,
   variables, which signature a From address gets and where it goes);
   `src/snippets-ui.ts`: the `;` search in the composer, the signature menu, and
