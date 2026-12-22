@@ -31,6 +31,8 @@ import {
   relationLabel, type RelCtx,
 } from './relations.ts'
 import { relationProp, computedRows, chipRow, rollupNode } from './relationui.ts'
+import { typeOfPage, typeById, typeColumns } from './collections.ts'
+import { typedStrip } from './collectionsui.ts'
 import { workloadModel, workloadOption, bucketField } from './workload.ts'
 import { todayISO } from './journal.ts'
 // THE SHARED CHART ENGINE, from the kernel and not from this app. dash already
@@ -184,7 +186,9 @@ export function renderBlocks(page: Page, doc: SpacesDoc, opts: RenderOpts = {}):
   // page that stores none: a project nobody has given a property still lists
   // the tasks that name it.
   const computed = computedRows(page, doc, opts.relCtx ?? relCtx(doc))
-  if (head > 0 || computed.length) {
+  // …and a TYPED page always has one: its type's chip leads it (collections.ts)
+  const typed = !!typeOfPage(doc, page)
+  if (head > 0 || computed.length || typed) {
     strip = document.createElement('div')
     strip.className = 'sp-props'
     frag.appendChild(strip)
@@ -258,6 +262,9 @@ export function renderBlocks(page: Page, doc: SpacesDoc, opts: RenderOpts = {}):
     }
   })
   if (strip) strip.append(...computed)
+  // A TYPED PAGE's strip shows its type's fields in its order and keeps every
+  // other value behind "More properties" — read-time only (collectionsui.ts)
+  if (strip && typed) typedStrip(strip, page, doc, opts)
   return frag
 }
 
@@ -1566,21 +1573,38 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
     // WHICH PAGES. Named after what it answers rather than "Source", because
     // the question in the reader's head is "what is in this?" — and it says the
     // answer, not the word, when there is one.
-    const src = (b as { source?: { has?: unknown; under?: unknown; tag?: unknown } }).source
+    const src = (b as { source?: { has?: unknown; under?: unknown; tag?: unknown; type?: unknown } }).source
     const hasKey = typeof src?.has === 'string' ? src.has : ''
     const underId = typeof src?.under === 'string' ? src.under : ''
     const tagKey = typeof src?.tag === 'string' ? src.tag : ''
-    const srcLabel = hasKey ? (fieldByKey(doc, hasKey)?.label ?? hasKey)
+    const typeKey = typeof src?.type === 'string' ? src.type : ''
+    // a TYPE names itself; one that is gone says so rather than showing an id
+    const srcLabel = typeKey ? (typeById(doc, typeKey)?.name ?? t('A type that is gone'))
+      : hasKey ? (fieldByKey(doc, hasKey)?.label ?? hasKey)
       : underId ? (doc.pages.find((p) => p.id === underId)?.title || t('Untitled'))
         // the tag SAYS ITSELF — no lookup, and the hash is what makes it read
         // as a tag rather than as a page somebody happened to call "recipe"
         : tagKey ? '#' + tagKey
           : t('Issues')
     const sourceB = btn('viewSource', `${t('Pages')} · ${srcLabel}`,
-      t('Choose which pages this view holds'), !!(hasKey || underId || tagKey))
+      t('Choose which pages this view holds'), !!(hasKey || underId || tagKey || typeKey))
+
+    // A VIEW OF A TYPE MAKES ONE — "New Book", a database's New button — so
+    // a type's overview is where its pages are started, not only listed. The
+    // page goes where the type's pages go (collectionsui.ts wires it).
+    const ofType = typeKey ? typeById(doc, typeKey) : undefined
+    const newB = ofType ? btn('viewNewType', t('New {type}', { type: ofType.name }), t('A new page of this type')) : undefined
+    if (newB && ofType) {
+      newB.dataset.viewNewType = ofType.id
+      // the app's own plus — markup this file owns, never the type's name
+      const plus = document.createElement('span')
+      plus.className = 'sp-view-newico'
+      plus.innerHTML = ICONS.plus
+      newB.prepend(plus)
+    }
 
     head.append(layoutB, ...(spanB ? [spanB] : []), sourceB,
-      ...(grouped ? [groupB] : []), sortB, openB, filterB)
+      ...(grouped ? [groupB] : []), sortB, openB, filterB, ...(newB ? [newB] : []))
   }
   host.appendChild(head)
 
@@ -1630,9 +1654,11 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
     // says how to fix it, because an empty board with no explanation reads as
     // broken rather than as empty — and an empty board with issues behind a
     // filter is a DIFFERENT thing to fix
+    const ofType = typeById(doc, (b as { source?: { type?: unknown } }).source?.type)
     empty.textContent = all.length
       ? t('No issues match this filter.')
-      : t('No issues yet. Add a status field to any page and it appears here.')
+      : ofType ? t('No {type} pages yet.', { type: ofType.name })
+        : t('No issues yet. Add a status field to any page and it appears here.')
     host.appendChild(empty)
     return
   }
@@ -1836,8 +1862,13 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
     // A ROLLUP stores nothing, so "carries it" means its relation applies;
     // and every relation that points INTO these rows adds a read-only column
     // for the way back, after the stored ones (relations.ts).
-    const keys = fieldsOf(doc).map((f) => f.key).filter((k) => rows.some((r) => r.values.has(k))
+    const carried = fieldsOf(doc).map((f) => f.key).filter((k) => rows.some((r) => r.values.has(k))
       || (fieldByKey(doc, k)?.vt === 'rollup' && rows.some((r) => rollupApplies(rctx, r.page, fieldByKey(doc, k)!))))
+    // A VIEW OF A TYPE shows the type's fields as its columns, every one, in
+    // the type's order — a schema, as a Notion database shows one — and then
+    // anything else its rows carry (collections.ts typeColumns)
+    const srcType = (b as { source?: { type?: unknown } }).source?.type
+    const keys = typeof srcType === 'string' && srcType ? typeColumns(doc, srcType, carried) : carried
     const backs = fieldsOf(doc).filter((f) => f.vt === 'relation'
       && rows.some((r) => linkedFrom(rctx, r.page.id, f.key).length))
     const wrap = document.createElement('div')

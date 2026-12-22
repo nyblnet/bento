@@ -41,6 +41,7 @@ import { t, localeChoices, locale, setLocale } from './i18n'
 import { appearanceSection } from './appearance'
 import { designSection } from './designpanel'
 import { designFrontMatter, type DesignPreview } from './designs.ts'
+import { typeOfPage, withTypeFrontMatter } from './collections.ts'
 import { esc, textOf } from './sanitize'
 import { htmlToMd } from './marks.ts'
 import { definitionLines } from './footnotes.ts'
@@ -52,7 +53,7 @@ import { outlineOf, plainOf, slugger } from './nav.ts'
 import { chipText } from './fieldkinds.ts'
 import { relCtx, exportGroups, labelFor, relationMd, computedMd } from './relations.ts'
 import {
-  issuesOf, passesFilter, sortRows, fieldByKey, fieldsOf, headerLength,
+  viewRows, passesFilter, sortRows, fieldByKey, fieldsOf, headerLength,
 } from './fields'
 import type { Store } from './store'
 import type { Block, SpacesDoc, Page } from './model'
@@ -641,9 +642,11 @@ export function markdownContext(store: Store, one?: Page): MdCtx {
       const groupKey = String((b as { groupBy?: unknown }).groupBy ?? 'status')
       const grouped = String((b as { layout?: unknown }).layout ?? 'board') !== 'list'
       const field = fieldByKey(doc, groupKey)
+      // `viewRows`, the screen's own source: a view of a TYPE, a tag or a
+      // subtree exports the pages it shows, not the backlog
       const rows = sortRows(
         doc,
-        issuesOf(doc).filter((r) => passesFilter(doc, r.values, (b as { filter?: unknown }).filter, r.page)),
+        viewRows(doc, (b as { source?: unknown }).source).filter((r) => passesFilter(doc, r.values, (b as { filter?: unknown }).filter, r.page)),
         (b as { sort?: unknown }).sort)
       // the board's column order, so an export reads top-to-bottom the way the
       // board reads left-to-right
@@ -709,6 +712,11 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
   const walk = () => {
     for (const { page, depth } of one ? [{ page: one, depth: 0 }] : store.tree()) {
       out.push(`${'#'.repeat(Math.min(depth + 1, 6))} ${page.title}`, '')
+      // A PAGE TYPE (collections.ts). One page's note says it in its front
+      // matter (`type: Task`, below); the whole-space file has one front
+      // matter for many pages, so each page says it as a property line.
+      const ty = typeOfPage(store.doc, page)
+      if (ty && !one) out.push(`**${t('Page type')}:** ${ty.name}`, '')
       // Indent, blockquote markers and what separates one block from the next
       // are properties of the TREE, not of a block, so they come from the
       // registry in one pass (blocks.ts mdLayout).
@@ -765,7 +773,8 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
   // it (designs.ts designFrontMatter). Nothing is written when there is none.
   // A page's note names only a design that page sets ITSELF; the whole-space
   // file names the space's and carries the registry every page draws on.
-  return [...designFrontMatter(store.doc, one?.id), ...out].join('\n').replace(/\n{3,}/g, '\n\n')
+  return [...withTypeFrontMatter(designFrontMatter(store.doc, one?.id), one ? typeOfPage(store.doc, one)?.name : undefined), ...out]
+    .join('\n').replace(/\n{3,}/g, '\n\n')
 }
 
 /**

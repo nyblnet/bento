@@ -445,3 +445,17 @@ runs:
       # read back losslessly.
       shell: bento-step {0}
       run: node scripts/test-spaces-relation.ts
+
+    - name: Spaces page types (collections) rig
+      # docs/DECISIONS.md, 2026-12-21, "collections": `doc.types` is a map by
+      # id (synced per key), `page.type` names one; a type is an ordered
+      # subset of doc.fields, never a second schema. Type CRUD (hostile keys
+      # are no type); the header plan; setting, changing, clearing and
+      # removing a type drops no value; views of a type (ANDed, archived
+      # out, an unknown type selects nothing) and their columns; relations
+      # scoped to a type; `type: Task` front matter out and back in (kept when
+      # the space has no such type); the agent verbs; validate; an older
+      # build's parse → save and an older sync peer (the dotted key folded
+      # back); two replicas defining types at once both keep theirs.
+      shell: bento-step {0}
+      run: node scripts/test-spaces-collections.ts

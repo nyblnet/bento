@@ -69,6 +69,42 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   No new block type and no new field: everything a paste makes, an older
   build already reads.
 
+- **Page types: a Task, a Project, a Book — each page knows what it is.** Make a
+  type in the new **Types** manager (in the page list's ▾, the ⌘K palette, or
+  "Manage types…" on any page): give it a name, an icon and a colour, tick the
+  properties it has and put them in order (drag them, or use the arrows), and
+  optionally choose a template its pages start from and the page they go inside.
+  Then make a page of it from the page list's ＋, from ⌘K ("new task"), or from
+  the manager — or give an existing page a type from its ⋯ menu, from the
+  Properties panel, or by clicking the type chip under its title. A typed page
+  shows its type's properties, in the type's order, with an empty slot for each
+  one it has no value for yet. **No value is ever lost:** anything the page holds
+  that its type does not list waits behind "More properties", and changing or
+  clearing a type, or deleting it, keeps every value on every page. Adding a
+  property to a typed page adds it to the type, too.
+
+  Views understand types: choose a type under **Pages** on any view to list
+  every page of it, and a table of a type shows that type's properties as its
+  columns; the view's **New Book** button makes another. "Make overview" in the manager makes a page holding a table of all
+  of a type's pages, where new ones then go — like a database page. A relation
+  property can point at pages of one type ("Project" → Projects). Every action
+  is one undo step, and types work in shared spaces: two people adding
+  different types at once both keep theirs.
+
+  **Markdown and older versions.** A page exported on its own carries
+  `type: Task` in its front matter (the Obsidian and Capacities convention), and
+  a note imported with `type: Task` becomes a Task when the space has that type —
+  otherwise the line is kept. An older version opens a space with types, shows
+  every property on every page, keeps the types and each page's type when it
+  saves, and says a view of a type is one it cannot read. Agents can use
+  `bento.types()`, `putType`, `setType`, `removeType`, and `newPage`/`newIssue`
+  with a type; `bento.validate()` reports pages of a type that no longer exists.
+  **Also fixed:** a space's property definitions now travel with read-only copies
+  and invitations, and reach everyone in a shared space — before, a copy fell
+  back to the default properties, and a property one collaborator added never
+  arrived for the others. Two people adding a property at the same moment both
+  keep theirs.
+
 - **Relations and rollups: properties that link pages, and figures worked out
   over the pages they link.** A **Relation** property points a page at other
   pages: pick them from a search over the space (the same search as `[[`),

@@ -18930,3 +18930,72 @@ and its mutant rig.
 - **Not decided here.** Formulas, files, per-collection schemas (brief item 5 step c), a relation that limits itself to
   one page (Notion's "limit 1"), and mapping Notion's exported relations onto this type in the Notion importer (it maps
   them to labels today; a follow-up can map them here).
+
+## 2026-12-21 — bento/spaces: collections (page types), additive; `doc.fields` and `doc.types` are synced content
+
+- **Decision.** Two additive keys. `doc.types` is a MAP, type id → `{ name, icon?, color?, fields?, template?, parent?,
+  overview? }`; `page.type` is the id of the type a page is. A type is a **name, a look and an ordered subset of
+  `doc.fields`** — `fields` lists field keys, in display order — never a second schema: the one field registry stays
+  `doc.fields`, so the Status on a Task and on a Bug are one field, a board can hold both, and the tracker and every
+  file written before this mean what they meant. `template` names a `doc.templates` entry new pages of the type start
+  from, `parent` the page they are made inside, `overview` the page holding the type's table. Every key but `name` is
+  optional and an empty one is ABSENT (never `""`/`[]`); clearing a page's type DELETES `page.type`; removing the last
+  type deletes `doc.types`. Ids derive from the name (`ty-task`, suffixed when taken) so two people who each create
+  "Task" converge on one type. `color` is read only as `#rrggbb`; every lookup is `Object.hasOwn`.
+- **Values are never dropped.** A typed page's header strip draws the type's fields in the type's order (an empty slot
+  for one it has no value for yet), and every other value behind "More properties". This is READ-TIME layout
+  (collectionsui.ts `typedStrip`, collections.ts `headerPlan`): nothing about order or hiding is written, so reordering a
+  type reorders every page of it, and setting, changing or clearing a page's type, or removing the type, edits no prop
+  block. Setting a type ADDS a value block for each of its fields the page lacks (a rollup stores nothing, so none for
+  it); adding a property to a typed page through "Add property" adds it to the type in the same commit, or it would
+  vanish behind "More properties" as it appeared. Print and a forced-open render show every value.
+- **A view's `source` gains `type`**, a fourth selector ANDed with `has`/`under`/`tag`, compared as stored (a type that
+  was removed selects nothing, never everything). A table of a type has the type's fields as its columns, in order,
+  empty ones included (a schema, as a Notion database shows one), then anything else its rows carry. A relation's `to`
+  takes it too (`relations.ts scopeOf`), so "Project" can mean "a page of type Project". The Markdown export of a view
+  now uses the view's source (it used the backlog whatever the source said).
+- **Markdown.** One page's export carries `type: <Name>` in its front matter (merged into a design's fence); the
+  whole-space file says `**Page type:** <Name>` under each typed page. Import reads `type:` from front matter: front
+  matter holding only `type:`/`design:` is consumed, and the page takes the space's type of that name (any case); a
+  type the space does not have is kept as front matter, never dropped.
+- **Sync.** `types` joins `DOC_MAPS` (per-key merge, like `periods`): two people defining two types both keep theirs;
+  two edits to the SAME type converge on one whole entry (one register per type — accepted, as for a table's `rows`).
+  `page.type` is an ordinary page register, so typing a page while someone edits its status keeps both. **`fields` is
+  now declared** (`SpacesDoc.fields`, `docclass.ts`: content). It was read since the tracker shipped but never declared,
+  so the kernel's copy table treated it as an unclassified key: reader copies and invites arrived WITHOUT the schema
+  (falling back to the defaults), and collaborators never exchanged it — a property one person added did not exist for
+  the other. A type's field list names fields, so the two have to travel together. Both are whole-value content in
+  every copy that carries content.
+- **What an older build does — measured** on a build of origin/main @ 2fffc69d in Chromium, with a space made here
+  (a Book type, a Book page with an extra Status value, a table view of the type): it opens it, draws every property
+  of the Book page in page order (the type is invisible), and the view shows its banner "This view chooses its pages in
+  a way this build does not understand, so it is showing the backlog instead" over the backlog. A rename and a
+  `setField` there, then its own `serialize()`, keep `doc.types` and `doc.fields` byte for byte, `page.type`, and the
+  view's `source`; reopened here the page is a Book again with the old build's edit in it. **Its sync** (a replica
+  bound to the shape it shipped with: no `types` map, no `types`/`fields` class) applies an incoming `types.<id>` as a
+  literal dotted top-level key and never re-emits it; `parseDoc`'s `foldDottedMapKeys` folds it back when this build
+  opens that file (scripts/test-spaces-collections.ts). It applies `fields` as an unknown key (the kernel's
+  `APPLY_UNKNOWN_DOC_KEYS`) and never emits it — so a mixed room exchanges schema edits in one direction only until
+  everyone updates.
+- **A schema replaced whole is repaired, in the session binding.** `fields` is one register, so the last writer wins it
+  whole, and declaring it exposed two losses, both measured before the fix: two people each adding a property at the
+  same moment lost one of them; and a collaborator whose copy never had the schema (an invite made by a build that did
+  not carry `fields`) added a property and replaced every custom field in the space with the defaults plus theirs.
+  `keepFields` (fields.ts) decides what goes back after a remote change: an incoming list that ADDS a field was not
+  written to remove the others, so all of them are kept; a list that only removes is taken (an undo), except for a field
+  a page still holds a value for or a type still lists; an option a page still uses is kept. It only ever adds, so peers
+  that each repair converge and stop. It runs in a microtask AFTER the remote change, as a plain local op: not in the
+  host's `heal()`, which flushes against a shadow taken before the remote batch and would mint that batch a second time.
+  No undo step, no "Edited", and nothing on a read-only copy. An older peer neither repairs nor sends its schema, so a
+  property added there still reaches nobody, and its own definition is replaced by the next schema edit it receives (the
+  value keeps its readable text).
+- **A dotted `types.<id>` outranks the placed entry when folded** (docmaps.ts), the opposite of `periods`. A build that
+  does not know the map can only hold the entry its file came with, so the dotted key beside it is always the later
+  edit; keeping the placed one lost a rename made while an older peer was in the room. A type REMOVED meanwhile is not
+  seen by that peer's file and is back when it is opened on its own.
+- **One type per name.** The manager and `putType` (`name-taken`) refuse a second type of the same name in any case,
+  because a note's `type:`, `setType` and `newPage` look a type up by name.
+- **Not decided here.** Carrying types and fields along when one space is imported into another (neither travels today:
+  a page keeps its values and its `type`, which takes effect if the host has that type id). A per-type default view layout or sort, a type carried by a page template (a template saved
+  from a typed page does not remember the type), types in the graph and the sidebar beyond the page's icon, and mapping
+  a Notion export's databases onto types.

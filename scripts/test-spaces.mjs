@@ -103,6 +103,10 @@ const RIGS = [
   // back worked out (never stored), every rollup, filters, sort, a board's
   // columns and drops, Markdown, the agent verbs, and an older build's view
   { name: 'relation', file: 'scripts/test-spaces-relation.ts' },
+  // page types (collections): type CRUD, field subsets, values kept behind
+  // "More properties", views and relations of a type, Markdown `type:`, the
+  // agent verbs, what an older build and an older sync peer do, CRDT merges
+  { name: 'collections', file: 'scripts/test-spaces-collections.ts' },
   { name: 'size',    file: 'scripts/test-spaces-size.mjs' },
   // Revision tracking has no timezone dependency; the browser rig needs the
   // built spaces shell and Playwright/Chrome (the CI browser job provides both).
@@ -120,6 +124,10 @@ const RIGS = [
   // picker, chips that navigate, the way back on the target, a rollup that
   // moves when a box is ticked, a card dragged between project columns
   { name: 'relation-browser', file: 'scripts/test-spaces-relation-browser.mjs' },
+  // page types driven with trusted input in the built shell: a type made in
+  // the manager, a page of it showing exactly its fields, a view of it, one
+  // undo per action, light and dark
+  { name: 'collections-browser', file: 'scripts/test-spaces-collections-browser.mjs' },
   { name: 'encrypted-browser', file: 'scripts/test-spaces-encrypted-browser.mjs' },
   // the older-copy warning and the recovery-off notice, in the built shell
   { name: 'recovery-browser', file: 'scripts/test-spaces-recovery-browser.mjs' },

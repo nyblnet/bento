@@ -20,6 +20,7 @@ import type { Op } from '../../../kernel/src/sync/crdt.ts'
 import { SyncState } from './crdt.ts'
 import { homePage, type Block, type Page } from '../model.ts'
 import type { Store } from '../store.ts'
+import { keepFields } from '../fields.ts'
 
 /** Where this tab was looking, recorded BEFORE a remote change lands. */
 interface ViewSnapshot {
@@ -29,6 +30,8 @@ interface ViewSnapshot {
   ancestors: string[]
   /** selected block ids, by identity */
   sel: string[]
+  /** the property schema as it was — see schemaChanged */
+  fields: unknown
 }
 
 /**
@@ -72,7 +75,7 @@ function ancestorsOf(store: Store, id: string): string[] {
 }
 
 /** What a space knows about itself that the session cannot work out. */
-function spacesHost(store: Store): SyncHost {
+function spacesHost(store: Store, schemaChanged: (before: unknown) => void): SyncHost {
   return {
     store,
     engine: SyncState,
@@ -97,6 +100,7 @@ function spacesHost(store: Store): SyncHost {
         pageId: store.pageId,
         ancestors: ancestorsOf(store, store.pageId),
         sel: store.selection.slice(),
+        fields: (store.doc as { fields?: unknown }).fields,
       }
       return snap
     },
@@ -112,6 +116,9 @@ function spacesHost(store: Store): SyncHost {
       store.reindex()
 
       const snap = view as ViewSnapshot | undefined
+      // a remote change always REPLACES the schema value, never edits it in
+      // place, so identity is the whole test
+      if (snap?.fields !== undefined && snap.fields !== (store.doc as { fields?: unknown }).fields) schemaChanged(snap.fields)
       const live = (id: string): boolean => store.index.page.has(id)
       const before = store.selection
 
@@ -209,6 +216,32 @@ function carriesMedia(ops: Op[]): boolean {
  */
 export class SyncSession extends KernelSession {
   constructor(store: Store) {
-    super(spacesHost(store))
+    super(spacesHost(store, (before) => queueMicrotask(() => this.repairSchema(before))))
+    this.space = store
+  }
+  private readonly space: Store
+
+  /**
+   * Put back the properties a collaborator's schema dropped (fields.ts
+   * keepFields says which, and why it converges), as an ordinary local op.
+   *
+   * AFTER the remote change, never inside it. The host's heal() looks like the
+   * place and is not: it flushes against a shadow taken before the remote batch,
+   * so everything in that batch would be minted a second time as this copy's own.
+   * By the microtask the shadow has moved, and the diff is this repair alone.
+   *
+   * Not a commit: it is nobody's edit, so it takes no undo step and never says
+   * "Edited". A reading copy repairs nothing — it may not write.
+   */
+  private repairSchema(before: unknown): void {
+    const s = this.space
+    if (s.readOnly) return
+    const fields = keepFields(before, s.doc)
+    if (!fields) return
+    this.flush()
+    s.doc.fields = fields
+    this.flush()
+    s.reindex()
+    s.emit('page')
   }
 }

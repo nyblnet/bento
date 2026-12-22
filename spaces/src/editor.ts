@@ -67,8 +67,13 @@ import {
 } from './journal'
 import { applyTemplate, journalTemplate } from './templates.ts'
 import {
-  type TemplateHost, openTemplates, openNewPagePicker, savePageAsTemplate,
+  type TemplateHost, openTemplates, savePageAsTemplate,
 } from './templateui.ts'
+import { typeByName, addFieldToPageType, typeOfPageName } from './collections.ts'
+import {
+  type CollectionsHost, openNewPageMenu, typePageRows, openTypes, openTypeMenu, wireCollections,
+  typeSearchRows, typeSourceRows, typeButton,
+} from './collectionsui.ts'
 import { canWriteInPlace, parseEnvelope } from '../../kernel/src/save.ts'
 import { offlineEnabled } from '../../kernel/src/net.ts'
 import { withoutCaps } from '../../kernel/src/docfields.ts'
@@ -365,6 +370,7 @@ export class Editor {
       pickMedia: (id) => void this.pickMedia(id),
       openIconPicker: (pageId, anchor) => this.openIconPicker(pageId, anchor),
       openAddProperty: (pageId, anchor) => this.openAddProperty(pageId, anchor),
+      typeButton: (pageId, locked) => typeButton(this.collectionsHost, pageId, locked),
       openPageDesign: (pageId, anchor) => this.openPageDesign(pageId, anchor),
       pageIcon: (icon) => pageIcon(icon),
       openLinkCard: (id) => this.openLinkCard(id),
@@ -1080,10 +1086,11 @@ export class Editor {
     // thing you insert into the page you are on.
     const split = el('div', 'sp-newsplit')
     // Once the space HAS templates, ＋ offers them; with none it makes a blank
-    // page as it always did (openNewPagePicker returns false and the fallback
+    // page as it always did (openNewPageMenu returns false and the fallback
     // runs). The caret beside it holds the other ways a page arrives.
     const plus = iconBtn('plus', t('New page (⌘⌥N)'), () => {
-      if (!openNewPagePicker(this.templateHost, plus, () => this.newPage())) this.newPage()
+      // …and once it has TYPES, a page of each (collectionsui.ts) beside them
+      if (!openNewPageMenu(this.collectionsHost, this.templateHost, plus, () => this.newPage())) this.newPage()
     })
     plus.classList.add('sp-newpage')
     this.newPageMenu?.destroy()
@@ -1329,6 +1336,20 @@ export class Editor {
   }
   private trashLinks?: ReturnType<typeof watchTrashLinks>
 
+  /** The narrow contract src/collectionsui.ts gets — templateHost's, plus a repaint and the cell picker. */
+  private get collectionsHost(): CollectionsHost {
+    const tpl = this.templateHost
+    return {
+      get doc() { return tpl.doc },
+      get readOnly() { return tpl.readOnly },
+      get page() { return tpl.page },
+      commit: tpl.commit, goToPage: tpl.goToPage, status: tpl.status, afterCreate: tpl.afterCreate,
+      pageIcon: tpl.pageIcon, dialog: tpl.dialog, menu: tpl.menu,
+      repaint: () => this.repaint(),
+      openCellPicker: (pageId, key, anchor) => this.openCellPicker(pageId, key, anchor),
+    }
+  }
+
   newPage(parent?: string): void {
     const page = newPage(t('Untitled'))
     if (parent) page.parent = parent
@@ -1527,6 +1548,8 @@ export class Editor {
     this.root.classList.toggle('sp-binned', !!band)
     this.main.append(view)
     this.wire(view)
+    // a typed page's chip and its empty value rows (collectionsui.ts)
+    if (!this.reading) wireCollections(view, this.collectionsHost)
     view.querySelector('.sp-page-inner')?.append(this.backlinks(page.id))
     // Unlinked mentions sit BESIDE the backlinks and below them: "what links
     // here" is a fact about the space, "what could have" is a suggestion, and
@@ -2210,10 +2233,12 @@ export class Editor {
     const s = this.store
     const b = s.block(blockId)
     if (!b) return
-    const set = (src: { has?: string; under?: string; tag?: string } | undefined) => this.editView(blockId, 'source', src)
+    const set = (src: { has?: string; under?: string; tag?: string; type?: string } | undefined) => this.editView(blockId, 'source', src)
     this.menuAt(anchor, t('Which pages'), (m) => {
       caption(m, t('Which pages'))
       row(m, { icon: ICONS.board, label: t('Issues'), hint: t('Every page with a status'), run: () => set(undefined) })
+      // what a page IS, before what it carries (collectionsui.ts)
+      typeSourceRows(this.collectionsHost, m, set)
 
       // A property somebody invented is the interesting case, so it comes
       // first among the fields and lists every one the vocabulary has.
@@ -4539,6 +4564,9 @@ export class Editor {
         s.commit(() => {
           if (fields) (s.doc as { fields?: FieldSpec[] }).fields = fields
           const p = s.index.page.get(pageId)
+          // a property added to a TYPED page joins its type, in the same step —
+          // or it would vanish behind "More properties" as it appeared
+          if (p) addFieldToPageType(s.doc, p, f.key)
           // a rollup is worked out, never stored: defining it is the whole act
           if (!p || f.vt === 'rollup') return
           p.blocks.splice(headerLength(p), 0, propBlock(f, initialValue(f), newBlock('prop').id))
@@ -4638,6 +4666,9 @@ export class Editor {
           li.append(a)
           results.append(li)
         }
+        // "new task" → New Task: making a page of a type (collectionsui.ts) —
+        // AFTER the pages, so Enter on a query that names a page opens it
+        results.append(...typeSearchRows(this.collectionsHost, q, close))
         if (!results.childElementCount) results.append(el('li', 'sp-noresult', t('Nothing found')))
         at = 0
         mark()
@@ -5289,6 +5320,14 @@ export class Editor {
       if (!s.readOnly && !isIssue(page)) {
         row(m, { icon: ICONS.tag, label: t('Make this page an issue'), hint: t('Adds status, priority, assignee, estimate'),
           run: () => this.makeIssue(pageId) })
+      }
+
+      // WHAT KIND OF PAGE THIS IS — its own menu, anchored where this one was
+      {
+        const item = row(m, { icon: ICONS.tag, label: t('Page type'),
+          hint: typeOfPageName(s.doc, page) ?? t('None'),
+          run: () => openTypeMenu(this.collectionsHost, pageId, anchor) })
+        item.setAttribute('aria-haspopup', 'menu')
       }
 
       if (!s.readOnly) {
@@ -6088,6 +6127,8 @@ export class Editor {
       // is renamed, in the plan, along with the references to it
       existingNotes: s.doc.footnotes,
       idTaken: (id) => usedIds.has(id),
+      // a note's `type: Task` takes this space's Task type (collections.ts)
+      typeOf: (name) => typeByName(s.doc, name)?.id,
     })
 
     // ---- images ------------------------------------------------------------
@@ -6703,6 +6744,9 @@ export class Editor {
     row(m, { icon: ICONS.book, label: t("Today's journal"), kbd: keys('shift', 'mod', 'J'), run: () => this.openJournal() })
     row(m, { icon: ICONS.board, label: t('New issue'), kbd: keys('shift', 'mod', 'I'), run: () => this.newIssue() })
     row(m, { icon: ICONS.copy, label: t('Templates…'), run: () => openTemplates(this.templateHost) })
+    // a page of each type, and the manager (collectionsui.ts)
+    typePageRows(this.collectionsHost, m)
+    row(m, { icon: ICONS.tag, label: t('Types…'), run: () => openTypes(this.collectionsHost) })
   }
 
   private updateVersion: string | null = null

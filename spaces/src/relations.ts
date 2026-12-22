@@ -8,7 +8,7 @@
 //
 //   relation  its value, in a `prop` block, is a JSON ARRAY OF PAGE IDS, in the
 //             order they were added. The field entry may carry `to` (which
-//             pages it may point at: the `has` / `under` / `tag` selectors a
+//             pages it may point at: the `has` / `under` / `tag` / `type` selectors a
 //             view's `source` already has) and `back` (what the target pages
 //             call the way back). The readable `html` is
 //             `<Label>: [[Title]], [[Title]]` — wikilinks, so a Markdown export,
@@ -216,12 +216,14 @@ export function backLabel(f: FieldSpec): string {
 // which pages a relation may point at
 // ---------------------------------------------------------------------------
 
-/** A relation's `to`, shape-checked: only the three string selectors, or undefined. */
+/** A relation's `to`, shape-checked: only the four string selectors, or undefined.
+ *  `type` (collections.ts) is a view source's fourth, so "a Project" means the
+ *  same pages on a relation as on a board. */
 export function scopeOf(f: FieldSpec | undefined): ViewSource | undefined {
   const to = f?.to as unknown
   if (!to || typeof to !== 'object') return undefined
   const out: ViewSource = {}
-  for (const k of ['has', 'under', 'tag'] as const) {
+  for (const k of ['has', 'under', 'tag', 'type'] as const) {
     const v = (to as Record<string, unknown>)[k]
     if (typeof v === 'string' && v) out[k] = v
   }

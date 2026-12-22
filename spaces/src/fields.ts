@@ -113,8 +113,8 @@ export interface FieldSpec {
   /** shown on a new issue when nothing is chosen */
   def?: string
   /**
-   * RELATION ONLY: which pages it may point at — the same three selectors a
-   * view's `source` has (`has`, `under`, `tag`). Absent means any page.
+   * RELATION ONLY: which pages it may point at — the same selectors a
+   * view's `source` has (`has`, `under`, `tag`, `type`). Absent means any page.
    */
   to?: ViewSource
   /**
@@ -567,11 +567,26 @@ export interface ViewSource {
    * children: `tag: 'project'` selects `#project/bento` too.
    */
   tag?: string
+  /**
+   * pages OF THIS TYPE — `page.type`, a key of `doc.types` (collections.ts).
+   *
+   * The fourth selector, and the first that asks what a page IS rather than
+   * what it carries: `has: 'status'` cannot tell a Task from a Bug when both
+   * have a status, and that is the question a collection exists to answer.
+   * ANDed with the others like they are with each other.
+   *
+   * A build that predates it reports the view through `unknownSourceKeys` —
+   * "chooses its pages in a way this build does not understand" — and shows
+   * the backlog, never an empty board; the key round-trips untouched.
+   */
+  type?: string
 }
+
+const SOURCE_KEYS = new Set(['has', 'under', 'tag', 'type'])
 
 export const unknownSourceKeys = (src: unknown): string[] =>
   !src || typeof src !== 'object' ? []
-    : Object.keys(src as Record<string, unknown>).filter((k) => k !== 'has' && k !== 'under' && k !== 'tag')
+    : Object.keys(src as Record<string, unknown>).filter((k) => !SOURCE_KEYS.has(k))
 
 /** Is this page anywhere below `root`? Cycle-safe, like the tree walk. */
 function isUnder(doc: SpacesDoc, page: Page, root: string): boolean {
@@ -597,7 +612,8 @@ export function viewRows(doc: SpacesDoc, source?: unknown): IssueRow[] {
   const has = typeof src.has === 'string' ? src.has : ''
   const under = typeof src.under === 'string' ? src.under : ''
   const tag = typeof src.tag === 'string' ? src.tag : ''
-  if (!has && !under && !tag) return issuesOf(doc)
+  const type = typeof src.type === 'string' ? src.type : ''
+  if (!has && !under && !tag && !type) return issuesOf(doc)
 
   // Derived here rather than passed in, so `viewRows` keeps the one-argument
   // shape every caller already has — including the node rigs, which have no
@@ -608,6 +624,9 @@ export function viewRows(doc: SpacesDoc, source?: unknown): IssueRow[] {
   // a page in the Trash is in no view, whatever the view asks for
   for (const page of livePages(doc)) {
     if (page.archived) continue
+    // the page's own `type` register (collections.ts), compared as stored: a
+    // type that has since been removed selects nothing rather than everything
+    if (type && (page as { type?: unknown }).type !== type) continue
     if (under && !isUnder(doc, page, under)) continue
     if (tix && !pageHasTag(tix, page.id, tag)) continue
     const values = valuesOf(page)
@@ -678,6 +697,75 @@ export function withField(doc: SpacesDoc, spec: FieldSpec): FieldSpec[] {
     return current.map((f) => (f.key === spec.key ? spec : f))
   }
   return [...current, spec]
+}
+
+/**
+ * The schema after a COLLABORATOR's version of it replaced this one, with what
+ * that version should not have taken away put back — or undefined when there is
+ * nothing to put back.
+ *
+ * `doc.fields` syncs as ONE value (docclass.ts), so the last person to touch it
+ * wins whole. Two ordinary things then lose a property:
+ *   · two people each add one at the same moment, and one of them vanishes;
+ *   · somebody whose copy never had the schema — an invite made by a build that
+ *     did not carry `fields` falls back to the defaults — adds a property, and
+ *     every custom field in the space is replaced by the defaults plus theirs.
+ *
+ * So: a list that ADDS a field was written by somebody adding one, not by
+ * somebody removing the others, and every field it lacks is kept. A list that
+ * only removes is a removal (an undo, usually), and is taken — except for a
+ * field some page still carries a value for or some type still lists, because a
+ * value must keep its meaning. For a field both have, the incoming one wins,
+ * plus any option a page still uses.
+ *
+ * `prev` is the list as it was before the change; `doc` is the document after
+ * it. It only ever adds, so peers that each repair converge and stop.
+ */
+export function keepFields(prev: unknown, doc: SpacesDoc): FieldSpec[] | undefined {
+  if (!Array.isArray(prev) || !prev.length || prev === (doc as { fields?: unknown }).fields) return undefined
+  const usable = (f: unknown): f is FieldSpec => !!f && typeof f === 'object' && typeof (f as FieldSpec).key === 'string'
+  const before = prev.filter(usable)
+  const after = fieldsOf(doc).filter(usable)
+  const had = new Set(before.map((f) => f.key))
+  const now = new Map(after.map((f) => [f.key, f]))
+  const adds = after.some((f) => !had.has(f.key))
+
+  const used = new Map<string, Set<string>>()
+  for (const p of doc.pages) {
+    for (const b of p.blocks) {
+      if (b.type !== 'prop') continue
+      const { key, value } = b as { key?: unknown; value?: unknown }
+      if (typeof key !== 'string') continue
+      const vals = used.get(key) ?? new Set<string>()
+      for (const v of Array.isArray(value) ? value : [value]) if (typeof v === 'string') vals.add(v)
+      used.set(key, vals)
+    }
+  }
+  const listed = new Set<unknown>()
+  const types = (doc as { types?: unknown }).types
+  if (types && typeof types === 'object') {
+    for (const ty of Object.values(types)) {
+      const keys = (ty as { fields?: unknown } | null)?.fields
+      if (Array.isArray(keys)) for (const k of keys) listed.add(k)
+    }
+  }
+
+  let changed = false
+  const merged = after.map((f) => {
+    const old = before.find((x) => x.key === f.key)
+    if (!old || !Array.isArray(old.options)) return f
+    const opts = Array.isArray(f.options) ? f.options : []
+    const back = old.options.filter((o) => o && used.get(f.key)?.has(o.id) && !opts.some((x) => x?.id === o.id))
+    if (!back.length) return f
+    changed = true
+    return { ...f, options: [...opts, ...back] }
+  })
+  for (const f of before) {
+    if (now.has(f.key) || !(adds || used.has(f.key) || listed.has(f.key))) continue
+    merged.push(f)
+    changed = true
+  }
+  return changed ? merged : undefined
 }
 
 /**

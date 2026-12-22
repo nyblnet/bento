@@ -106,6 +106,14 @@ jobs:
         # Backspace remove; a card dragged between project columns moves;
         # "New property" makes a relation and a rollup.
         run: node scripts/test-spaces-relation-browser.mjs
+      - name: Page types (collections) in Chromium (spaces)
+        # Trusted input on the built shell, light and dark: a type made in
+        # the Types manager (name, icon, colour, fields ticked and reordered)
+        # is one commit; a new page of it from the page list's ＋ shows
+        # exactly its fields, in its order, with every other value behind
+        # "More properties"; the Type menu sets and clears a type (one undo
+        # each); a view of the type lists the page with the type's columns.
+        run: node scripts/test-spaces-collections-browser.mjs
       - name: An encrypted space opens (one password gate, no loader failure)
         run: node scripts/test-spaces-encrypted-browser.mjs
       - name: Spaces recovery banner and recovery-off notice in Chromium

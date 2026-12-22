@@ -46,6 +46,10 @@ import {
 } from './fields.ts'
 import { coerceValue, hrefOf, isLinkType, isChecked, initialValue, relIds } from './fieldkinds.ts'
 import {
+  typesOf, typeById, typeByName, typeOfPage, typeFields, pagesOfType, typeFindings, freeTypeId, putType, removeType,
+  setPageType, newPageOfType, cleanType, typeColor, pageTypeId, type TypeEntry, type PageType,
+} from './collections.ts'
+import {
   relCtx, danglingIds, outOfScope, rollupSpecOf, relationField, titleResolver, titleIn, relationRefsTo, type RelCtx,
 } from './relations.ts'
 
@@ -861,6 +865,18 @@ export function validateDoc(doc: SpacesDoc): ValidateResult {
     }
   }
 
+  // ---- page types (collections.ts) --------------------------------------
+  // Never an error: a type that is gone, or a field a type lists that the
+  // schema lacks, costs a page its layout and never a value.
+  for (const f of typeFindings(doc)) {
+    add({
+      code: f.code,
+      severity: f.code === 'type-bad-template' || f.code === 'type-bad-parent' ? 'info' : 'warning',
+      message: f.message, fix: f.fix,
+      ...(f.page ? { page: f.page, path: 'type' } : { path: f.type ? `types.${f.type}` : 'types' }),
+    })
+  }
+
   const counts: Record<Severity, number> = { error: 0, warning: 0, info: 0 }
   for (const f of findings) counts[f.severity]++
   return { ok: counts.error === 0, counts, findings }
@@ -884,6 +900,8 @@ export interface OutlineNode {
   trashed?: true
   /** the landing page */
   home?: true
+  /** the id of the page's TYPE (collections.ts), when it has one that exists */
+  type?: string
   blocks: number
   words: number
   headings?: OutlineHeading[]
@@ -901,6 +919,8 @@ export interface OutlineResult {
   blocks: number
   words: number
   tree: OutlineNode[]
+  /** the space's page types, when it has any — see types() */
+  types?: TypeReport[]
 }
 
 /**
@@ -952,6 +972,7 @@ export function outlineDoc(doc: SpacesDoc, opts: OutlineOpts = {}): OutlineResul
       ...(p.archived ? { archived: true as const } : {}),
       ...(ix.trashed.has(p.id) ? { trashed: true as const } : {}),
       ...(doc.home === p.id ? { home: true as const } : {}),
+      ...(typeOfPage(doc, p) ? { type: pageTypeId(p) } : {}),
       blocks: p.blocks.length,
       words: w,
       ...(headings.length ? { headings } : {}),
@@ -998,6 +1019,7 @@ export function outlineDoc(doc: SpacesDoc, opts: OutlineOpts = {}): OutlineResul
     blocks: live.reduce((n, p) => n + p.blocks.length, 0),
     words: tree.reduce((n, t) => n + t.words, 0),
     tree,
+    ...(typesOf(doc).length ? { types: typesReport(doc) } : {}),
   }
 }
 
@@ -1838,10 +1860,19 @@ export function planNewIssue(doc: SpacesDoc, spec: unknown): Plan<NewIssueResult
   if (parent && trashedIds(doc).has(parent)) return fail('in-trash', `parent "${parent}" is in the Trash`)
 
   const schema = fieldsOf(doc)
+  // A PAGE TYPE (collections.ts), as `pageType` — or as `type` when the schema
+  // declares no FIELD called `type`, which keeps every call written before
+  // types existed meaning what it meant.
+  const typeArg = typeArgOf(src, schema)
+  let ty: TypeEntry | undefined
+  if (typeArg !== undefined) {
+    ty = typeByName(doc, typeArg)
+    if (!ty) return noSuchType(doc, typeArg)
+  }
   const values: Record<string, unknown> = {}
   const warnings: FieldWarning[] = []
   for (const [k, v] of Object.entries(src)) {
-    if (k === 'title' || k === 'parent') continue
+    if (k === 'title' || k === 'parent' || k === 'pageType' || (k === 'type' && typeArg !== undefined && !schema.some((f) => f.key === 'type'))) continue
     const f = schema.find((x) => x.key === k)
     if (!f) return noSuchField(k, schema)
     if (v !== null && v !== undefined && !jsonSafe(v)) return fail('not-serializable', `the value for "${k}" holds something JSON cannot carry`)
@@ -1858,7 +1889,9 @@ export function planNewIssue(doc: SpacesDoc, spec: unknown): Plan<NewIssueResult
     if (w) warnings.push(w)
   }
 
-  const page = newPage(plainTitle(src.title) || 'New issue', parent ? { parent } : {})
+  const page = ty
+    ? newPageOfType(doc, ty, { title: plainTitle(src.title) || 'New issue', ...(parent ? { parent } : {}) })
+    : newPage(plainTitle(src.title) || 'New issue', parent ? { parent } : {})
   // The SEED LIST is fields.ts's, never a second copy here: a fresh issue from
   // an agent and a fresh issue from ⌘⇧I must carry the same fields, or one of
   // them makes an issue a human cannot assign — there is no "add a field"
@@ -1878,7 +1911,17 @@ export function planNewIssue(doc: SpacesDoc, spec: unknown): Plan<NewIssueResult
 
   const props = seed
     .map((f) => propBlock(f, f.key in values ? values[f.key] : initialValue(f), uid('b'), titleResolver(doc)))
-  page.blocks = [...props, newBlock('p')]
+  if (ty) {
+    // the type already seeded its own fields (and a template its body): the
+    // issue fields and the values given join the header, overriding a seed
+    const keys = new Set(props.map((b) => String((b as { key?: unknown }).key)))
+    const kept = page.blocks.filter((b) => !(b.type === 'prop' && keys.has(String((b as { key?: unknown }).key))))
+    const head = headerLength({ ...page, blocks: kept })
+    page.blocks = [...kept.slice(0, head), ...props, ...kept.slice(head)]
+    if (!page.blocks.some((b) => b.type !== 'prop')) page.blocks.push(newBlock('p'))
+  } else {
+    page.blocks = [...props, newBlock('p')]
+  }
 
   return {
     ok: true, id: page.id, blocks: page.blocks.map((b) => b.id),
@@ -1959,4 +2002,143 @@ export function commentsReport(doc: SpacesDoc, query: CommentQuery = {}): Commen
     }
   }
   return out
+}
+
+
+// ---------------------------------------------------------------------------
+// page types (collections.ts)
+// ---------------------------------------------------------------------------
+
+export interface TypeReport {
+  id: string
+  name: string
+  icon?: string
+  color?: string
+  /** the field keys it shows, in order — only those the schema declares */
+  fields: string[]
+  template?: string
+  parent?: string
+  overview?: string
+  /** how many pages are of it, archived ones included */
+  pages: number
+}
+
+/** Every type, as data — what `types()` returns and `outline().types` carries. */
+export function typesReport(doc: SpacesDoc): TypeReport[] {
+  return typesOf(doc).map((t) => ({
+    id: t.id, name: t.name,
+    ...(t.icon ? { icon: t.icon } : {}),
+    ...(typeColor(t) ? { color: typeColor(t) } : {}),
+    fields: typeFields(doc, t).map((f) => f.key),
+    ...(t.template ? { template: t.template } : {}),
+    ...(t.parent ? { parent: t.parent } : {}),
+    ...(t.overview ? { overview: t.overview } : {}),
+    pages: pagesOfType(doc, t.id).length,
+  }))
+}
+
+/** The type an argument names: `pageType`, or `type` when no FIELD is called that. */
+function typeArgOf(src: Record<string, unknown>, schema: FieldSpec[]): string | undefined {
+  if (src.pageType != null) return String(src.pageType)
+  if (src.type != null && !schema.some((f) => f.key === 'type')) return String(src.type)
+  return undefined
+}
+
+const noSuchType = (doc: SpacesDoc, want: unknown): PlanError =>
+  fail('no-such-type', `"${String(want)}" is not a type in this space. Its types are: ${typesOf(doc).map((t) => `${t.name} (${t.id})`).join(', ') || 'none yet — bento.putType({ name, fields }) makes one'}.`)
+
+export interface SetTypeResult {
+  pageId: string
+  /** the type id now set, or null when it was cleared */
+  type: string | null
+  /** the value blocks added for the type's fields the page did not have */
+  added: string[]
+}
+
+/**
+ * Give a page a type, or take it away (`null`). By id or by name.
+ *
+ * NEVER REMOVES A VALUE. The page gets a value block for each field the type
+ * lists that it lacks; a value for a field the type does not list stays on the
+ * page and is drawn behind "More properties".
+ */
+export function planSetType(doc: SpacesDoc, pageId: string, type: unknown): Plan<SetTypeResult> {
+  const page = doc.pages.find((p) => p.id === pageId)
+  if (!page) return fail('no-such-page', String(pageId))
+  if (type === null || type === undefined || type === '') {
+    return { ok: true, pageId: page.id, type: null, added: [], apply() { setPageType(doc, page, undefined, () => uid('b')) } }
+  }
+  const ty = typeByName(doc, type)
+  if (!ty) return noSuchType(doc, type)
+  // the ids are minted HERE so the result can name them before apply runs
+  const probe: Page = JSON.parse(JSON.stringify(page)) as Page
+  const added = setPageType(doc, probe, ty.id, () => uid('b'))
+  return {
+    ok: true, pageId: page.id, type: ty.id, added,
+    apply() {
+      const ids = [...added]
+      setPageType(doc, page, ty.id, () => ids.shift() ?? uid('b'))
+    },
+  }
+}
+
+export interface PutTypeResult { id: string; created: boolean }
+
+/**
+ * Define a type, or redefine one (`id` given and existing). `fields` are keys
+ * of doc.fields, in the order the type shows them; an unknown key is REFUSED,
+ * as newIssue refuses one — a typo is not data. A redefinition replaces the
+ * entry whole: pass every key you want it to keep.
+ */
+export function planPutType(doc: SpacesDoc, spec: unknown): Plan<PutTypeResult> {
+  if (!isPatch(spec)) return fail('bad-patch', 'pass { name, fields?, icon?, color?, template?, parent?, id? }')
+  const name = typeof spec.name === 'string' ? plainTitle(spec.name).trim() : ''
+  if (!name) return fail('bad-name', 'a type needs a name (a string)')
+  if (!jsonSafe(spec)) return fail('not-serializable', 'the type holds something JSON cannot carry')
+  const schema = fieldsOf(doc)
+  const fields = spec.fields === undefined ? undefined : spec.fields
+  if (fields !== undefined && (!Array.isArray(fields) || fields.some((k) => typeof k !== 'string'))) {
+    return fail('bad-patch', '`fields` is an array of field keys, in order')
+  }
+  for (const k of (fields ?? []) as string[]) if (!schema.some((f) => f.key === k)) return noSuchField(k, schema)
+  if (spec.color !== undefined && !typeColor({ color: spec.color })) return fail('bad-patch', '`color` is a #rrggbb hex colour')
+  for (const k of ['parent', 'overview'] as const) {
+    if (spec[k] != null && !doc.pages.some((p) => p.id === String(spec[k]))) return fail('no-such-page', `${k} "${String(spec[k])}"`)
+  }
+  if (spec.template != null && !(Array.isArray(doc.templates) && doc.templates.some((x) => x?.id === spec.template))) {
+    return fail('no-such-template', `"${String(spec.template)}" is not in doc.templates`)
+  }
+  const given = typeof spec.id === 'string' && spec.id ? spec.id : ''
+  if (given && /^(__proto__|constructor|prototype)$/.test(given)) return fail('bad-patch', 'that id is reserved')
+  const created = !given || !typeById(doc, given)
+  const id = given || freeTypeId(doc, name)
+  // ONE TYPE PER NAME, as the Types manager insists: `type: Task` in a note,
+  // setType(page, 'Task') and newPage(…, { type: 'Task' }) all look a type up
+  // by its name, and two Tasks would make every one of them a coin toss
+  const clash = typesOf(doc).find((x) => x.id !== id && x.name.toLowerCase() === name.toLowerCase())
+  if (clash) return fail('name-taken', `there is already a type called "${clash.name}" (${clash.id}); pass id: '${clash.id}' to redefine it`)
+  const entry: PageType = cleanType({ ...(spec as Partial<PageType>), name })
+  return { ok: true, id, created, apply() { putType(doc, id, entry) } }
+}
+
+/** Remove a type. Its pages become ordinary pages with every value kept. */
+export function planRemoveType(doc: SpacesDoc, id: unknown): Plan<{ id: string; untyped: number }> {
+  const ty = typeByName(doc, id)
+  if (!ty) return noSuchType(doc, id)
+  return { ok: true, id: ty.id, untyped: pagesOfType(doc, ty.id).length, apply() { removeType(doc, ty.id) } }
+}
+
+/**
+ * A new page of a type — the editor's own recipe (collections.ts
+ * newPageOfType): the type's template, its home page as the parent unless one
+ * is named, and a value for each of its fields.
+ */
+export function planNewTypedPage(doc: SpacesDoc, title: unknown, parent: unknown, type: unknown): Plan<{ id: string }> {
+  if (badTitle(title)) return fail('bad-title', 'title must be a string')
+  const ty = typeByName(doc, type)
+  if (!ty) return noSuchType(doc, type)
+  const owner = parent == null || parent === '' ? undefined : String(parent)
+  if (owner && !doc.pages.some((p) => p.id === owner)) return fail('no-such-page', `parent "${owner}"`)
+  const page = newPageOfType(doc, ty, { ...(plainTitle(title) ? { title: plainTitle(title) } : {}), ...(owner ? { parent: owner } : {}) })
+  return { ok: true, id: page.id, apply() { doc.pages.push(page) } }
 }

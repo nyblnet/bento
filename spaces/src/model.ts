@@ -32,6 +32,8 @@ import type { Periods } from './periods.ts'
 // A VALUE import of a leaf: trash.ts imports only types from here (and two
 // leaves of its own), so there is no cycle at run time.
 import { trashedIds, type TrashMark } from './trash.ts'
+import type { FieldSpec } from './fields.ts'
+import type { PageType } from './collections.ts'
 
 export const FORMAT = 'bento/spaces'
 export const FORMAT_VERSION = 1
@@ -380,6 +382,16 @@ export interface Page {
    * named by validate(). Older builds ignore it and show the space's design.
    */
   design?: string
+  /**
+   * The TYPE this page is — a key of `doc.types` (src/collections.ts): a Task,
+   * a Project, a Book. It decides which of the space's fields the page shows
+   * and in what order; it never removes a value. Absent = an ordinary page, the
+   * way every page written before this is. A name that matches no type renders
+   * as an ordinary page, round-trips untouched, and validate() names it. Older
+   * builds keep it (unknown page keys survive parse → save) and show every
+   * property as they always did.
+   */
+  type?: string
   /** the one page daily entries hang from, so the sidebar stays a tree */
   journalHome?: boolean
   /** out of the sidebar, still searchable and linkable, and ENUMERATED at
@@ -523,6 +535,22 @@ export interface SpacesDoc {
    * Absent until a period is started; deleted rather than emptied.
    */
   periods?: Periods
+  /**
+   * The field vocabulary (src/fields.ts): what every `prop` block's key means.
+   * Read since the tracker shipped, and DECLARED here only now — undeclared,
+   * the kernel's copy table treated it as a key nobody had classed, so a
+   * reader copy or an invite arrived without the schema (and fell back to the
+   * defaults), and collaborators never exchanged it: a property one person
+   * added did not exist for the other. Content, synced as one value.
+   */
+  fields?: FieldSpec[]
+  /**
+   * Page TYPES, by id (src/collections.ts): each a name, a look and an ordered
+   * subset of `fields`. Content, and a per-key MAP under collaboration
+   * (docmaps.ts DOC_MAPS), so two people adding two types both keep theirs.
+   * Absent until the first type; deleted, not emptied, when the last one goes.
+   */
+  types?: Record<string, PageType>
   [extra: string]: unknown
 }
 
