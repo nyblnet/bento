@@ -46,6 +46,7 @@ import type { Block, Page, SpacesDoc } from './model.ts'
 import { designAssetKeys } from './designs.ts'
 import { referencedLabels } from './footnotes.ts'
 import { relIds, relationText } from './fieldkinds.ts'
+import { refTarget } from './model.ts'
 
 /** What the deleted page carries. `by` only when a live session knows a name. */
 export interface TrashMark {
@@ -324,8 +325,8 @@ function assetRefs(pages: Page[]): Set<string> {
  *  over a document holding only those pages. */
 const noteRefs = (doc: SpacesDoc, pages: Page[]): Set<string> => referencedLabels({ ...doc, pages })
 
-/** `<a href="#p/ID">label</a>` and `#p/ID/block`, for any id in `ids`. */
-const PAGE_LINK = /<a\s[^>]*?href="#p\/([^"/]*)(?:\/[^"]*)?"[^>]*>([\s\S]*?)<\/a>/g
+/** `<a href="#p/ID">label</a>` and `#p/ID/block`, however an author's tool spelled the tag. */
+const PAGE_LINK = /<a\s[^>]*?href\s*=\s*(["'])#p\/(.*?)\1[^>]*>([\s\S]*?)<\/a>/gi
 
 /**
  * Take the Trash out of a copy that is handed to somebody else — IN PLACE, on a
@@ -339,19 +340,28 @@ const PAGE_LINK = /<a\s[^>]*?href="#p\/([^"/]*)(?:\/[^"]*)?"[^>]*>([\s\S]*?)<\/a
  * filter, a page type or a template that names one no longer does. A picture or a
  * note that a live page ALSO uses stays, because that page is still in the copy.
  *
+ * DELETED FOREVER IS NO LESS DELETED. A relation or a card can outlive the page
+ * it named (Delete forever takes the page, and the title is stored beside the
+ * relation), so a name whose page is not in the file at all goes the same way.
+ * `dead: false` leaves those alone, for an import, which reports them itself.
+ *
  * Returns what it took, for a rig to assert on.
  */
-export function dropTrash(doc: SpacesDoc): { pages: number; assets: number; notes: number; refs: number } {
+export function dropTrash(doc: SpacesDoc, o: { dead?: boolean } = {}): { pages: number; assets: number; notes: number; refs: number } {
+  if (!Array.isArray(doc.pages)) return { pages: 0, assets: 0, notes: 0, refs: 0 }
   const trash = trashedIds(doc)
-  const none = { pages: 0, assets: 0, notes: 0, refs: 0 }
-  if (!trash.size) return none
+  const known = new Set(pagesOf(doc).map((p) => p.id))
+  const unnamed = (id: string): boolean => trash.has(id) || (o.dead !== false && !known.has(id))
+  // names no page: "under" it there is nothing, as under a page in the Trash
+  let nowhere = 'gone'
+  while (known.has(nowhere)) nowhere += '-'
   const all = pagesOf(doc)
   const gone = all.filter((p) => trash.has(p.id))
   const kept = all.filter((p) => !trash.has(p.id))
 
   let refs = 0
-  const unlink = (html: string): string => html.replace(PAGE_LINK, (whole, target: string, label: string) => {
-    if (!trash.has(target)) return whole
+  const unlink = (html: string): string => html.replace(PAGE_LINK, (whole, _q: string, target: string, label: string) => {
+    if (!unnamed(refTarget(target, (id) => known.has(id)).page)) return whole
     refs++
     return label
   })
@@ -362,41 +372,45 @@ export function dropTrash(doc: SpacesDoc): { pages: number; assets: number; note
   // dropping the scope would show every page instead
   const scope = (o: unknown): void => {
     const v = o as { under?: unknown } | undefined
-    if (v && typeof v === 'object' && typeof v.under === 'string' && trash.has(v.under)) { v.under = 'gone'; refs++ }
+    if (v && typeof v === 'object' && typeof v.under === 'string' && v.under && unnamed(v.under)) { v.under = nowhere; refs++ }
   }
   /** a filter's or a clause's value, wherever it names a page */
   const names = (v: unknown): unknown => {
-    if (typeof v === 'string') { if (!trash.has(v)) return v; refs++; return 'gone' }
+    if (typeof v === 'string') { if (!v || !unnamed(v)) return v; refs++; return nowhere }
     return Array.isArray(v) ? v.map(names) : v
   }
+  const selectors = (source: unknown, filter: unknown): void => {
+    scope(source)
+    if (!filter || typeof filter !== 'object') return
+    const flt = filter as Record<string, unknown>
+    for (const c of [flt.where, flt.computed].flat()) {
+      if (c && typeof c === 'object' && relations.has(String((c as { key?: unknown }).key))) (c as { v?: unknown }).v = names((c as { v?: unknown }).v)
+    }
+    const is = flt.is as Record<string, unknown> | undefined
+    if (is && typeof is === 'object') for (const k of relations.keys()) if (Object.hasOwn(is, k)) is[k] = names(is[k])
+  }
   const clean = (blocks: Block[]): Block[] => blocks.filter((b) => {
-    if ((b.type === 'pagelink' || b.type === 'embed') && typeof b.page === 'string' && trash.has(b.page)) { refs++; return false }
+    if (!b || typeof b !== 'object') return true
+    if ((b.type === 'pagelink' || b.type === 'embed') && typeof b.page === 'string' && unnamed(b.page)) { refs++; return false }
     if (typeof b.html === 'string') b.html = unlink(b.html)
     if (typeof b.caption === 'string') b.caption = unlink(b.caption)
     if (Array.isArray(b.rows)) b.rows = b.rows.map((r) => Array.isArray(r) ? r.map((c) => typeof c === 'string' ? unlink(c) : c) : r)
     // A RELATION names its pages twice: by id, and by title in the readable
     // form an older build draws. Both go.
-    const f = b.type === 'prop' ? relations.get(String(b.key ?? '')) : undefined
-    if (f) {
-      const ids = relIds(b.value)
-      const left = ids.filter((id) => !trash.has(id))
+    if (b.type === 'prop') {
+      const f = relations.get(String(b.key ?? ''))
+      // a field the space no longer declares still holds what it held
+      const ids = f || (Array.isArray(b.value) && b.value.some((v) => typeof v === 'string' && trash.has(v))) ? relIds(b.value) : []
+      const left = ids.filter((id) => !unnamed(id))
       if (left.length !== ids.length) {
         refs += ids.length - left.length
         b.value = left
         const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-        b.html = `${esc(String(f.label || f.key))}: ${esc(relationText(left, (id) => titles.get(id))) || '—'}`
+        const label = f ? esc(String(f.label || f.key)) : String(b.html ?? '').split(':')[0]
+        b.html = `${label}: ${esc(relationText(left, (id) => titles.get(id))) || '—'}`
       }
     }
-    if (b.type === 'view') {
-      scope(b.source)
-      const flt = b.filter as Record<string, unknown> | undefined
-      if (flt && typeof flt === 'object') {
-        for (const c of [flt.where, flt.computed].flat()) {
-          if (c && typeof c === 'object' && relations.has(String((c as { key?: unknown }).key))) (c as { v?: unknown }).v = names((c as { v?: unknown }).v)
-        }
-        for (const k of relations.keys()) if (Object.hasOwn(flt, k)) flt[k] = names(flt[k])
-      }
-    }
+    if (b.type === 'view') selectors(b.source, b.filter)
     return true
   })
   for (const p of kept) if (Array.isArray(p.blocks)) p.blocks = clean(p.blocks)
@@ -404,12 +418,20 @@ export function dropTrash(doc: SpacesDoc): { pages: number; assets: number; note
   for (const f of fields) scope((f as { to?: unknown }).to)
   for (const ty of Object.values(doc.types && typeof doc.types === 'object' ? doc.types : {})) {
     if (!ty || typeof ty !== 'object') continue
-    for (const k of ['parent', 'overview'] as const) if (typeof ty[k] === 'string' && trash.has(ty[k])) { delete ty[k]; refs++ }
+    for (const k of ['parent', 'overview'] as const) if (typeof ty[k] === 'string' && unnamed(ty[k])) { delete ty[k]; refs++ }
   }
 
+  const periods = (doc as { periods?: unknown }).periods
+  if (periods && typeof periods === 'object') {
+    for (const p of Object.values(periods) as Array<{ source?: unknown; filter?: unknown } | null>) if (p && typeof p === 'object') selectors(p.source, p.filter)
+  }
+
+  // a template is still in the copy, with its cover, pictures and notes
+  const stays = [...kept, ...(Array.isArray(doc.templates) ? doc.templates : []).filter((x) => x && Array.isArray(x.blocks))
+    .map((x) => ({ ...x, blocks: x.blocks.filter((b) => b && typeof b === 'object') }) as unknown as Page)]
   let assets = 0
   if (doc.assets) {
-    const keep = assetRefs(kept)
+    const keep = assetRefs(stays)
     // the theme's faces and a design's faces are the space's, not the Trash's
     for (const f of Array.isArray(doc.fonts) ? doc.fonts : []) if (f && typeof f.asset === 'string') keep.add(f.asset)
     for (const k of designAssetKeys(doc)) keep.add(k)
@@ -421,7 +443,7 @@ export function dropTrash(doc: SpacesDoc): { pages: number; assets: number; note
 
   let notes = 0
   if (doc.footnotes && typeof doc.footnotes === 'object') {
-    const keep = noteRefs(doc, kept)
+    const keep = noteRefs(doc, stays)
     for (const k of noteRefs(doc, gone)) {
       if (keep.has(k) || !Object.hasOwn(doc.footnotes, k)) continue
       delete doc.footnotes[k]; notes++
@@ -441,20 +463,19 @@ export function dropTrash(doc: SpacesDoc): { pages: number; assets: number; note
 /**
  * The document as somebody outside the Trash would see it — a COPY, leaving
  * `doc` untouched: the pages, templates, fields and types cloned, the asset and footnote tables copied one
- * level (dropTrash deletes keys from them, never edits a value). The same
- * object back when nothing is in the Trash, so the common case costs nothing.
+ * level (dropTrash deletes keys from them, never edits a value).
  */
-export function withoutTrash(doc: SpacesDoc): SpacesDoc {
-  if (!trashedIds(doc).size) return doc
+export function withoutTrash(doc: SpacesDoc, o: { dead?: boolean } = {}): SpacesDoc {
+  if (o.dead === false && !trashedIds(doc).size) return doc
   const out: SpacesDoc = {
     ...doc,
     pages: JSON.parse(JSON.stringify(pagesOf(doc))) as Page[],
     ...(doc.assets ? { assets: { ...doc.assets } } : {}),
     // the places outside the pages that name one: copied whole, being edited
-    ...JSON.parse(JSON.stringify({ templates: doc.templates, fields: doc.fields, types: doc.types })) as Partial<SpacesDoc>,
+    ...JSON.parse(JSON.stringify({ templates: doc.templates, fields: doc.fields, types: doc.types, periods: doc.periods })) as Partial<SpacesDoc>,
     ...(doc.footnotes && typeof doc.footnotes === 'object' ? { footnotes: { ...doc.footnotes } } : {}),
   }
-  dropTrash(out)
+  dropTrash(out, o)
   return out
 }
 

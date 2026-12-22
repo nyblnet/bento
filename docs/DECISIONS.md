@@ -19479,7 +19479,9 @@ in a browser.
 - **"What is in the space" is `livePages` / `index.trashed`, never `doc.pages`.** A deleted page stays in the
   file, so every list, picker, relation, rollup, reminder, export and import asks trash.ts. A copy for somebody
   else (reading copy, page as a space, HTML, Word, slides) names it nowhere: relation ids and their stored text,
-  view scopes and filters, page types and templates included. A link into it keeps its own words, as before.
+  view and period scopes and filters, page types, templates and drawn pictures included — and a page deleted
+  forever is named no more than one in the Trash. A link into it keeps its own words, as before. An invite, a
+  view-only copy, a duplicate and the file itself still carry the Trash: they are the space (2026-12-21).
   Undo and New page keep working while a deleted page is on screen; what would write on it does not.
 - **One of each.** One clipboard writer for blocks (clipboard.ts), used by block selection, the block menu and
   ⌘C; one duplicate and one move for pages (pageops.ts), used by the page list and the command palette; one

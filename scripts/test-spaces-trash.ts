@@ -502,6 +502,37 @@ console.log('older builds: lossless, and readable as an ordinary page')
   ok(plan.pages.length === 2 && plan.pages[0].title === 'Home' && !JSON.stringify(plan).includes('ZZ'), 'an imported space leaves its Trash behind, and opens on a live page')
 }
 
+// ---- the second review: names that outlive the page, and the odd corners
+{
+  const load = (extra: Record<string, unknown>, blocks: unknown[], more: unknown[] = []): SpacesDoc => (parseDoc(JSON.stringify({
+    format: 'bento/spaces', version: 1, docId: 'd-z', title: 'T', home: 'home', fields: [{ key: 'rel', label: 'Rel', vt: 'relation' }], ...extra,
+    pages: [{ id: 'home', title: 'Home', blocks }, { id: 'other', title: 'Other', blocks: [] },
+      { id: 'secret', title: 'ZZSECRET', trashed: { at: '2026-12-01T00:00:00Z' }, blocks: [{ id: 's1', type: 'p', html: 'ZZBODY[^s]' }, { id: 's2', type: 'image', src: 'asset:pic' }] }, ...more],
+  })) as { doc: SpacesDoc }).doc
+  const names = (d: SpacesDoc) => JSON.stringify([readingCopy(d), extractSpace(d, 'home', { docId: 'n' }).doc])
+  const rel = { id: 'r', type: 'prop', key: 'rel', value: ['secret', 'other'], html: 'Rel: [[ZZSECRET]], [[Other]]' }
+  const card = { id: 'c', type: 'pagelink', page: 'secret', html: '<a href="#p/secret">ZZSECRET</a>' }
+
+  const purged = load({}, [rel, card, { id: 'l', type: 'p', html: '<a href="#p/secret">words</a>' }]); emptyTrash(purged)
+  ok(!/ZZ|secret/.test(names(purged)) && names(purged).includes('words'), 'a page deleted FOREVER is named in no copy either: relation, card or link')
+  ok(!/"secret"/.test(names(load({}, [{ id: 'v', type: 'view', html: 'v', filter: { is: { rel: ['secret'] } } }]))), 'a filter by value (`filter.is`) names it no longer')
+  const per = load({ periods: { p1: { label: 'P', from: '2026-01-01', to: '2026-01-14', source: { under: 'secret' }, filter: { where: [{ key: 'rel', op: 'is', v: 'secret' }] } } } }, [])
+  const was = JSON.stringify(per)
+  ok(!/"secret"/.test(names(per)) && JSON.stringify(per) === was, 'nor does a period, and the space keeps its own')
+  ok(!!readingCopy(load({ templates: [{ id: 't', name: 'n', blocks: [null, 7] }] }, [])), 'a malformed template block does not stop a copy')
+  const tpl = readingCopy(load({ assets: { pic: 'data:image/png;base64,AA==', cov: 'data:image/png;base64,AB==' }, footnotes: { s: 'note' }, templates: [{ id: 't', name: 'n', cover: 'asset:cov', blocks: [{ id: 'x', type: 'image', src: 'asset:pic' }, { id: 'y', type: 'p', html: 'a[^s]' }] }] }, []))
+  ok(!!tpl.assets?.pic && !!tpl.assets?.cov && !!tpl.footnotes?.s, 'a template keeps the picture and the note it shares with a deleted page')
+  const two = load({}, [], [{ id: 'sec2', title: 'ZZSEC2', trashed: { at: '2026-12-01T00:00:00Z' }, blocks: [] }])
+  two.pages.find((p) => p.id === 'secret')!.blocks.push({ id: 'q', type: 'prop', key: 'rel', value: ['sec2'], html: 'Rel: [[ZZSEC2]]' } as never)
+  const out = extractSpace(two, 'secret', { docId: 'n' }).doc
+  ok(out.pages.length === 1 && !out.pages[0].trashed && JSON.stringify(out).includes('ZZBODY') && !/ZZSEC2|sec2/.test(JSON.stringify(out)), 'a deleted page exported on purpose names no other deleted page')
+  ok(!/ZZ|"secret"/.test(names(load({ fields: [] }, [rel]))), 'a relation whose field is no longer declared')
+  ok(!/p\/secret/.test(names(load({}, [{ id: 'l', type: 'p', html: "<A class=x HREF='#p/secret/s1'>a</A> <a href=\"#p/secret\">b</a>" }]))), 'a link, however its tag is spelled')
+  const clash = readingCopy(load({}, [{ id: 'v', type: 'view', html: 'v', source: { under: 'secret' } }], [{ id: 'gone', title: 'Real', blocks: [] }]))
+  const under = (clash.pages[0].blocks[0] as { source?: { under?: string } }).source?.under
+  ok(!!under && !clash.pages.some((p) => p.id === under), `the scope that stands for "no page" is never a real one (${under})`)
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 // explicit: the resolve hooks keep an esbuild service alive behind us
 process.exit(failures ? 1 : 0)

@@ -25,7 +25,7 @@ import { allNotes, mergeNotes, renameRefs } from './footnotes.ts'
 import { projectForCopy } from '../../kernel/src/docfields.ts'
 import { relIds } from './fieldkinds.ts'
 import { SPACES_FIELDS } from './docclass.ts'
-import { trashedIds, withoutTrash, dropTrash } from './trash.ts'
+import { trashedIds, withoutTrash } from './trash.ts'
 
 /** An `<a href="#p/…">` in a block, however many attributes it carries. */
 const PAGE_LINK = /<a\s([^>]*?)href="#p\/([^"]*)"([^>]*)>([\s\S]*?)<\/a>/g
@@ -224,7 +224,17 @@ export function extractSpace(
   // taken as it is here and arrives as an ORDINARY page below — carrying its
   // mark across would hand over a file whose every page is deleted.
   const rootBinned = trashedIds(doc).has(rootId)
-  if (!rootBinned) doc = withoutTrash(doc)
+  const worn = rootBinned ? designSource(doc, rootId) : null
+  if (rootBinned) {
+    // out of the Trash first, so that whatever ELSE is in it stays behind
+    doc = { ...doc, pages: doc.pages.map((p) => {
+      if (p.id !== rootId) return p
+      const { trashed: _t, parent: _p, ...page } = p
+      if (page.design === undefined && worn?.from === 'ancestor' && typeof worn.name === 'string') page.design = worn.name
+      return page as Page
+    }) }
+  }
+  doc = withoutTrash(doc)
   const ids = subtreeIds(doc, rootId, opts.subtree !== false)
   const inSet = new Set(ids)
   const titleOf = new Map(doc.pages.map((p) => [p.id, p.title]))
@@ -333,15 +343,6 @@ export function extractSpace(
   delete out.template
   for (const [k, cls] of Object.entries(SPACES_FIELDS)) if (cls === 'history') delete out[k]
 
-  if (rootBinned) {
-    // the deleted page leaves the Trash in the copy; a subpage that was
-    // deleted on its OWN stays behind, as it would from a live page
-    const root = out.pages.find((p) => p.id === rootId)
-    if (root) delete root.trashed
-    dropTrash(out)
-    if (out.assets && !Object.keys(out.assets).length) delete out.assets
-  }
-
   return {
     doc: out,
     stats: {
@@ -407,7 +408,7 @@ export function planGraft(
 ): GraftPlan {
   // what the sender deleted does not land in this space's Trash, and an import
   // never opens on a deleted page
-  incoming = withoutTrash(incoming)
+  incoming = withoutTrash(incoming, { dead: false })
   const taken = new Set<string>()
   for (const p of host.pages) {
     taken.add(p.id)

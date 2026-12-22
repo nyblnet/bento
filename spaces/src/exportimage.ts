@@ -32,6 +32,7 @@
 // or a print). Nothing is fetched and no font is downloaded: system faces and
 // the space's own embedded faces (as data: @font-face) are all a picture has.
 
+import { withoutTrash } from './trash.ts'
 import type { SpacesDoc } from './model.ts'
 import { renderPage } from './render.ts'
 import { resolvePageDesign, fontAssetUri, assetFamily, FONT_ROLES, FONT_STACKS } from './designs.ts'
@@ -368,6 +369,10 @@ export async function drawBlock(doc: SpacesDoc, pageId: string, blockId: string,
 /** Several blocks of one page, from ONE render of it. */
 export async function drawBlocks(doc: SpacesDoc, pageId: string, ids: string[], opts: DrawOpts = {}): Promise<Map<string, Drawing>> {
   const out = new Map<string, Drawing>()
+  // a picture leaves the app: a card or an embed of a deleted page is not in it
+  // (unless the page being drawn is itself the deleted one)
+  const live = withoutTrash(doc)
+  if (live.pages.some((p) => p.id === pageId)) doc = live
   const page = doc.pages.find((p) => p.id === pageId)
   if (!page || !ids.length) return out
   const host = document.createElement('div')

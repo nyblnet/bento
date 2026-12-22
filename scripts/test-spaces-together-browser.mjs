@@ -504,7 +504,27 @@ await section('the window built again by a language change', async () => {
     await p.getByText(name, { exact: true }).click()
     await p.waitForTimeout(W * 2)
   }
-  await speak('Deutsch'); await speak('English')
+  // ONE switch: after an even number of listeners a toggle toggles back
+  await speak('Deutsch')
+  const width = () => p.evaluate(() => Math.round(document.querySelector('.sp-side').getBoundingClientRect().width))
+  await p.evaluate(() => document.activeElement?.blur())
+  const wide = await width()
+  await p.keyboard.press('[')
+  await p.waitForTimeout(400)
+  ok(await width() !== wide, `[ hides the page list (${wide} → ${await width()})`)
+  await p.keyboard.press('[')
+  await p.waitForTimeout(400)
+  const count = () => p.evaluate(() => window.bento.doc.pages.length)
+  const had = await count()
+  await p.keyboard.press(`${MOD}+Alt+n`)
+  await p.waitForTimeout(W * 2)
+  ok(await count() === had + 1, `the New page key makes one page (${await count() - had})`)
+  await drop(p, [{ name: 'Note.md', data: '# Note\n\nhi' }])
+  await p.waitForTimeout(600)
+  ok(await count() === had + 2, `a dropped note comes in once (${await count() - had - 1})`)
+  await p.keyboard.press('Escape')
+  await go(p, 'home')
+  await speak('English')
   await caretIn(p, 'a')
   await p.keyboard.press('Enter')
   await p.waitForTimeout(W)
@@ -565,6 +585,20 @@ await section('a password, and what this reader has folded', async () => {
   await p.keyboard.press(`${MOD}+Enter`)
   await p.waitForTimeout(W)
   ok(had.length === 2 && after.length === 0 && (await left()).length === 0, `folds are kept in the browser, and not once the space has a password (${JSON.stringify([had.length, after, await left()])})`)
+  await p.close()
+})
+
+await section('a canvas with a deleted page on it, as a picture', async () => {
+  const p = await open([
+    { id: 'home', title: 'Home', blocks: [{ id: 'cv', type: 'canvas' }, { id: 'c1', type: 'p', html: 'KEEPME', parent: 'cv', x: 5, y: 5 }, { id: 'c2', type: 'pagelink', page: 'gone', parent: 'cv', x: 40, y: 5 }, { id: 'c3', type: 'embed', page: 'gone', parent: 'cv', x: 5, y: 50 }] },
+    { id: 'gone', title: 'ZZGONE', blocks: [{ id: 'g', type: 'p', html: 'ZZTEXT' }], trashed: { at: '2026-12-01T00:00:00.000Z' } },
+  ])
+  await p.locator('.sp-main [data-block-id="cv"]').hover({ position: { x: 5, y: 5 } })
+  await p.locator('.sp-main [data-block-id="cv"] > .sp-gutter button[aria-label="Block options"]').click()
+  const got = p.waitForEvent('download')
+  await p.getByRole('menuitem', { name: 'Export as SVG' }).click()
+  const svg = (await import('node:fs')).readFileSync(await (await got).path(), 'utf8')
+  ok(svg.includes('KEEPME') && !svg.includes('ZZ'), `it is not in the picture (${svg.includes('KEEPME')}, ${(svg.match(/ZZ\w+/g) ?? []).join()})`)
   await p.close()
 })
 

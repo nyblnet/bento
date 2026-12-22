@@ -852,7 +852,8 @@ export class Editor {
   /**
    * What the document and the root are listened to for. ONCE: `build()` runs
    * again on a language change, and a second listener answered every key twice
-   * (⏎ made two blocks, a toggle toggled back) and imported a dropped file twice.
+   * (⌥⌘N made two pages, `[` shut the page list and opened it again) and
+   * imported a dropped file twice.
    */
   private listenOnce(): void {
     if (this.listening) return

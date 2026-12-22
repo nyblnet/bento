@@ -14,9 +14,9 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
 
 ## [Unreleased]
 
-- **After switching the interface language, a key does its work once.** Enter
-  made two blocks, and a dropped file was imported twice, until the file was
-  opened again.
+- **After switching the interface language, a shortcut does its work once.**
+  ⌥⌘N made two pages, `[` did nothing and a dropped file was imported twice,
+  until the file was opened again.
 - **Editing fixes found by typing into the page.** ⏎ on an empty bullet,
   numbered item or to-do now leaves the list — a nested item steps out one
   level, a top-level one becomes a paragraph — where it used to make another
