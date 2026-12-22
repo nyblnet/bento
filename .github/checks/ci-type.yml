@@ -563,3 +563,26 @@ jobs:
         # saved JSON and the print carry nothing; typing latency is measured
         # with it off and on.
         run: node scripts/test-type-stylecheck-browser.mjs
+  type-running-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix type
+          npm run build:single --prefix type
+      - name: Header & footer set from the dialog reach the margins, every printed page, undo and a reopened file
+        # Measured, not read back: the head inside page 1's top margin, the
+        # foot inside the last page's bottom margin, "Page n of N" on each
+        # printed page, one ⌘Z, and a file saved through the app keeps them.
+        run: node scripts/test-type-running-browser.mjs

@@ -4,6 +4,16 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Header & footer…": "Intestazione e piè di pagina…",
+  "Header & footer": "Intestazione e piè di pagina",
+  "Header": "Intestazione",
+  "Footer": "Piè di pagina",
+  "Page count": "Numero di pagine",
+  "Today's date": "Data di oggi",
+  "Add a field:": "Aggiungi un campo:",
+  "Different first page — no header or footer on page 1": "Prima pagina diversa — niente intestazione né piè di pagina a pagina 1",
+  "Preview — page {n}": "Anteprima — pagina {n}",
+  "Restore default": "Ripristina predefinito",
   "Turn on style check": "Attiva il controllo dello stile",
   "Turn off style check": "Disattiva il controllo dello stile",
   "Style check settings…": "Impostazioni del controllo dello stile…",

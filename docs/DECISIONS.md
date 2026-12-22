@@ -18762,3 +18762,31 @@ kind keeps that kind too.
 (`watermark`), #1270 (`lineNumbers`), #1236 (`assignee`, thread/message keys).
 #1313 deliberately added no new xref style because main stripped unknown
 styles; after this lands a new style value is additive.
+## 2026-12-21 — bento/type: running heads and feet are one additive `running` field (type lane)
+
+- **Decision.** A document's header and footer live in ONE optional top-level field,
+  `running: { head?: {l?, c?, r?}, foot?: {l?, c?, r?}, first?: 'same' | 'bare' }`. Each slot is a single
+  line of PLAIN TEXT with `{{token}}` placeholders, resolved per page by fields.ts's own `TOKEN` grammar and
+  `resolveField` (no second token engine): "Page {{page}} of {{pages}}", "CONFIDENTIAL — {{title}}". A slot
+  is not a block: no marks, notes or ids.
+- **Absent means today, byte for byte.** A document without `running` prints the title at the head and the page
+  number at the foot on every page, through print.ts's untouched old branch. `scripts/test-type-running.ts`
+  pins it with a sha-256 of print output recorded on the base commit, so an old file's paper cannot change.
+- **Content, not view state.** `running` is classed `content` in docclass.ts: every signature covers it (canon
+  signs everything not VOLATILE), it syncs through the bound allowlist, and a view-only copy keeps it.
+  "CONFIDENTIAL" on every page is part of what was agreed. A replica that predates the field does not emit
+  or accept it over sync (the allowlist), and keeps it in a file it opens and saves (parseDoc spreads unknown
+  fields).
+- **Stored verbatim, cleaned on read.** parseDoc does NOT normalize `running`: it is signed, and a newer build
+  may write what this one cannot read (a longer slot, an unknown `first`, another slot key). Rewriting it on
+  open would lose that value on the next save and break signatures merely by opening the file. Where it is
+  READ for rendering (runhead.ts `liveRunning`), a slot is one line (line breaks become spaces, per the
+  coordinator's "no `\n` in document text" rule), control characters are dropped and it is capped at 200
+  characters; junk reads as the default. The dialog writes back only the slots the person changed. An empty
+  band means "none", not "the default".
+- **On screen.** The editor is one continuous flow (paginate.ts), so the head is drawn in page 1's real top
+  margin and the foot in the last page's real bottom margin; interior page boundaries have no band to draw
+  into. Print draws them on every page.
+- **Not yet:** the redline/compare views ignore `running` (a changed header is not reported as a change), and
+  the no-JS preview draws no running head. Both are follow-ups.
+- **Owner:** type lane (PR claude/type-running).
