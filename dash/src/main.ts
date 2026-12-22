@@ -2365,12 +2365,12 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
         showFindings(findingsEl, [{ message: t('Nothing was split.') }])
         return
       }
+      const hidden = grid.hiddenNote(out.patches)
       // EXCEL WARNS, AND SO DOES THIS. A split's width comes out of the data,
       // so the author cannot see how far right it will reach before it goes.
       if (out.overwrites && !window.confirm(
         t('This split writes over {n} cell(s) that already hold something. Replace them?')
           .replace('{n}', String(out.overwrites)))) return
-      const hidden = grid.hiddenNote(out.patches)
       store.commit(out.patches)
       const said = [...(hidden ? [{ message: hidden }] : []), ...out.findings.map((f) => ({ message: f.message }))]
       if (said.length) showFindings(findingsEl, said)

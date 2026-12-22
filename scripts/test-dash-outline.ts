@@ -220,7 +220,7 @@ const hiddenRows = (d: DashDoc, n = 12): number[] =>
     sel.cursor = { row: r0, col: c0 }
     const back = rnd(2) === 1
     const seen = new Set<string>()
-    for (const _ of vis) { if (rnd(1) === 0 && round % 2) sel.tab(back); else sel.enter(back); seen.add(`${sel.cursor.row}:${sel.cursor.col}`) }
+    for (const _ of vis) { if (round % 2) sel.tab(back); else sel.enter(back); seen.add(`${sel.cursor.row}:${sel.cursor.col}`) }
     if (seen.size !== vis.length || sel.cursor.row !== r0 || sel.cursor.col !== c0 || !contains(sel.active, r0, c0)) bad++
   }
   ok(bad === 0, `300 random outlines (${bad} disagreements)`)
