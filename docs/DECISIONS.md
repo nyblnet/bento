@@ -19494,6 +19494,10 @@ in a browser.
   neither. What listens on the document does so once: the window is built again by a language change.
 - **The windowed page list is the accessible tree.** Folds, arrows, type-ahead and "3 of 40" come from the whole
   list, whatever rows are drawn; the one tab stop is always drawn. The keyboard moves with the arrows, not Tab.
+- **What runs on every key, page switch or timer does not search the page or the space.** Each feature's one search
+  was fast enough alone; together they doubled a page switch at 5,000 pages. The block selection answers plain typing
+  before it looks at anything; the outline refreshes once per frame, whatever asked; reminders re-read the space only
+  when its revision has moved. scripts/test-spaces-perf-browser.mjs holds the total.
 - **A formula cannot name a relation or a rollup, and a rollup cannot add up a formula.** Both are refused with a
   message, rather than settled by an evaluation order.
 - **A column layout is not nesting** for Tab on selected blocks either: a block leaves a column by being dragged.
