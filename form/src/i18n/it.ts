@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Reading {name}…": "Lettura di {name}…",
   "This prompt includes the correct answers. They go to whichever assistant you paste it into.": "Questo prompt include le risposte corrette. Arriveranno all'assistente in cui lo incolli.",
   "What each answer adds travels inside the form, and anyone who has the file can find it. In a graded quiz, use points instead: they stay in this file.": "Quanto aggiunge ogni risposta viaggia dentro il modulo e chi ha il file può scoprirlo. In un quiz con voto usa invece i punti: restano in questo file.",
   "Clear selection": "Annulla selezione",

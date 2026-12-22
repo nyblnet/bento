@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Reading {name}…": "正在读取 {name}…",
   "This prompt includes the correct answers. They go to whichever assistant you paste it into.": "此提示词包含正确答案。粘贴到哪个助手，答案就会发给哪个助手。",
   "What each answer adds travels inside the form, and anyone who has the file can find it. In a graded quiz, use points instead: they stay in this file.": "每个答案所加的分值会随表单一起发出，拿到文件的人都能查到。评分测验请改用分数设置：它只保留在本文件中。",
   "Clear selection": "取消选择",

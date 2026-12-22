@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Reading {name}…": "{name} を読み込んでいます…",
   "This prompt includes the correct answers. They go to whichever assistant you paste it into.": "このプロンプトには正解が含まれます。貼り付け先のアシスタントに正解が渡ります。",
   "What each answer adds travels inside the form, and anyone who has the file can find it. In a graded quiz, use points instead: they stay in this file.": "各回答が加える値はフォームに含まれ、ファイルを持つ人なら誰でも調べられます。採点するクイズでは代わりに配点を使ってください。配点はこのファイルにだけ残ります。",
   "Clear selection": "選択を解除",

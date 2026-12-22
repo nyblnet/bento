@@ -85,6 +85,12 @@ export interface AttachHost {
   set(v: Answer | undefined): void
   /** a file refused before it was read (null: no longer) */
   refuse(code: ProblemCode | null): void
+  /** false once the form was cleared or taken down: what a slow read brings
+   *  after that belongs to somebody who has gone */
+  alive(): boolean
+  /** a file is being read; resolves false when it could not be, or another
+   *  took its place. Next, Back and Submit wait for it. */
+  reading(done: Promise<boolean>): void
 }
 
 export interface AttachControl {
@@ -224,6 +230,8 @@ export function fileControl(o: AttachHost): AttachControl {
   const status = h('p', 'fm-fill-sr')
   status.setAttribute('aria-live', 'polite')
 
+  /** the latest pick: a slower earlier read never lands over it */
+  let turn = 0
   const show = (): void => {
     const f = readFile(o.current)
     chip.replaceChildren()
@@ -254,14 +262,27 @@ export function fileControl(o: AttachHost): AttachControl {
     // by the name and type it will be stored under: what the validator reads
     if (!acceptsFile(item, cleanFileName(file.name), cleanMime(file.type))) { o.refuse('fileType'); return }
     if (file.size > fileMax(item)) { o.refuse('fileTooLarge'); return }
-    void file.arrayBuffer().then((buf) => {
+    const mine = ++turn
+    // said on the screen: on a phone, or from a synced folder, this can take a while
+    const shown = h('span', 'fm-fill-file-name', t('Reading {name}…', { name: file.name }))
+    shown.dir = 'auto'
+    chip.replaceChildren(shown)
+    chip.hidden = false
+    o.reading(file.arrayBuffer().then((buf) => {
+      if (mine !== turn || !o.alive()) return false
       const v = encodeFile({ name: file.name, type: file.type, size: buf.byteLength, data: bytesToB64(new Uint8Array(buf)) })
       o.refuse(null)
       o.current = v
       o.set(v)
       show()
       status.textContent = t('Attached {name}.', { name: file.name })
-    }, () => o.refuse('badFile'))
+      return true
+    }, () => {
+      if (mine !== turn || !o.alive()) return false
+      show()
+      o.refuse('badFile')
+      return false
+    }))
   })
 
   const row = h('div', 'fm-fill-file')

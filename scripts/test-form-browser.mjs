@@ -3345,7 +3345,7 @@ try {
     const bytes = Buffer.from(Array.from({ length: 1500 }, (_, i) => (i * 37 + 11) % 256))
     const FNAME = '=HYPERLINK("x").bin'
     await fileIn.setInputFiles({ name: FNAME, mimeType: '', buffer: bytes })
-    await page.waitForFunction(() => !document.querySelector('[data-item="s-file"] [data-file-chip]')?.hidden)
+    await page.waitForSelector('[data-item="s-file"] .fm-fill-file-remove')
     const chip = await page.locator('[data-item="s-file"] [data-file-chip]').innerText()
     ok(chip.includes(FNAME) && /1\.5 KB/.test(chip) && /Remove/.test(chip) && await errOf() === '',
       `a file that fits is attached: its name, its size and Remove are shown, the error is gone (${JSON.stringify(chip)})`)
@@ -3405,13 +3405,13 @@ try {
     const toFile = await tabTo(() => document.activeElement?.type === 'file')
     const [chooser] = await Promise.all([mob.waitForEvent('filechooser'), mob.keyboard.press('Space')])
     await chooser.setFiles({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from([137, 80, 78, 71, 1, 2, 3]) })
-    await mob.waitForFunction(() => !document.querySelector('[data-item="s-file"] [data-file-chip]')?.hidden)
+    await mob.waitForSelector('[data-item="s-file"] .fm-fill-file-remove')
     const toRemove = await tabTo(() => /^Remove/.test(document.activeElement?.getAttribute('aria-label') ?? ''))
     await mob.keyboard.press('Enter')
     const removed = await mob.evaluate(() => ({ hidden: document.querySelector('[data-item="s-file"] [data-file-chip]')?.hidden, focus: document.activeElement?.type }))
     const [again] = await Promise.all([mob.waitForEvent('filechooser'), mob.keyboard.press('Space')])
     await again.setFiles({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from([137, 80, 78, 71, 9]) })
-    await mob.waitForFunction(() => !document.querySelector('[data-item="s-file"] [data-file-chip]')?.hidden)
+    await mob.waitForSelector('[data-item="s-file"] .fm-fill-file-remove')
     const wide = await mob.evaluate(() => ({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth, pad: document.querySelector('[data-sig-pad]').getBoundingClientRect().width, pick: document.querySelector('.fm-fill-file-pick').getBoundingClientRect().height }))
     if (SHOTS) await mob.screenshot({ path: join(SHOTS, 'signature-phone.png'), fullPage: true })
     ok(toName && typedArt.text === 'Grace Keyboard' && typedArt.w > 50 && toFile && toRemove && removed.hidden === true && removed.focus === 'file'
@@ -3427,6 +3427,61 @@ try {
     const typedOwner = await owner.locator('[data-results] [data-sig] svg text').allTextContents()
     ok(got2.added === 1 && typedOwner.includes('Grace Keyboard') && /photo\.png/.test(summary) && /=HYPERLINK/.test(summary),
       `the owner imports it too; the summary draws the typed name and lists both files (${JSON.stringify({ got2, typedOwner })})`)
+
+    // A file that takes a while to read (a phone, a synced folder), here 700 ms:
+    // on a shared device it is never the next person's, and nobody's response
+    // goes without the file they picked.
+    const slowReads = (p) => p.evaluate(() => {
+      const read = Blob.prototype.arrayBuffer
+      File.prototype.arrayBuffer = function () { return new Promise((r) => setTimeout(r, 700)).then(() => read.call(this)) }
+    })
+    await owner.evaluate(() => window.bento.loadDoc({
+      format: 'bento/form', version: 1, docId: '00000000-0000-4000-8000-00000000519b', title: 'Slow files', collect: { ...window.bento.doc.collect }, settings: { kioskReturn: 0 },
+      pages: [{ id: 'p1', items: [{ id: 'w-who', type: 'text', label: 'Who' }, { id: 'w-file', type: 'file', label: 'Paper' }] }],
+    }))
+    const slowFile = join(tmp, 'slow-collector.bento.html')
+    writeFileSync(slowFile, await owner.evaluate(() => window.bento.serializeCollector()))
+    const sc = await (await newContext()).newPage()
+    watch(sc, 'slow file on a collector')
+    sc.setDefaultTimeout(5000)
+    await sc.goto(pathToFileURL(slowFile).href)
+    await sc.waitForFunction(() => window.bento?.doc)
+    await pastStart(sc)
+    await slowReads(sc)
+    const pickOf = (n) => sc.locator('[data-item="w-file"] input[type="file"]').setInputFiles({ name: n, mimeType: 'application/pdf', buffer: Buffer.from(n) })
+    await sc.locator('[data-item="w-who"] input').fill('Ann')
+    await pickOf('ann-passport.pdf')
+    const said = await sc.locator('[data-item="w-file"] [data-file-chip]').innerText()
+    await sc.locator('[data-fill] button', { hasText: 'Clear and start over' }).click()
+    await sc.waitForTimeout(900)
+    const bobSees = await sc.locator('[data-item="w-file"]').innerText()
+    await sc.locator('[data-item="w-who"] input').fill('Bob')
+    await sc.locator('[data-fill] button[type="submit"]').click()
+    await sc.waitForSelector('[data-next-person]:not([disabled])')
+    await sc.locator('[data-next-person]').click()
+    // the next one presses Submit before the read is done
+    await sc.locator('[data-item="w-who"] input').fill('Cy')
+    await pickOf('cy.pdf')
+    await sc.locator('[data-fill] button[type="submit"]').click()
+    const tooSoon = await sc.locator('[data-next-person]').count()
+    await sc.waitForSelector('[data-next-person]:not([disabled])')
+    await sc.locator('[data-next-person]').click()
+    // and a file that cannot be read stops the Submit that waited for it
+    await sc.locator('[data-item="w-who"] input').fill('Dee')
+    await sc.evaluate(() => { File.prototype.arrayBuffer = () => new Promise((_, no) => setTimeout(() => no(new Error('gone')), 300)) })
+    await pickOf('dee.pdf')
+    await sc.locator('[data-fill] button[type="submit"]').click()
+    await sc.waitForFunction(() => document.querySelector('[data-item="w-file"] .fm-fill-err')?.hidden === false).catch(() => {})
+    await sc.waitForTimeout(100)
+    const dee = await sc.evaluate(() => ({ done: !!document.querySelector('[data-next-person]'), err: document.querySelector('[data-item="w-file"] .fm-fill-err')?.textContent ?? '' }))
+    const slowAll = await sc.evaluate(() => window.bento.serialize())
+    await sc.close()
+    await owner.evaluate((x) => window.bento.importResponses([x]), slowAll)
+    const who = await owner.evaluate(() => Object.fromEntries(Object.values(window.bento.doc.responses).filter((r) => r.answers['w-who']).map((r) => [r.answers['w-who'], r.answers['w-file']?.name ?? null])))
+    ok(who.Bob === null && !/ann-passport/.test(bobSees) && /Reading ann-passport\.pdf/.test(said),
+      `a file still being read when the form is cleared never reaches the next person's response (${JSON.stringify({ said, who })})`)
+    ok(who.Cy?.[0] === 'cy.pdf' && tooSoon === 0, `Submit pressed while a file is being read waits for it (${JSON.stringify({ who, tooSoon })})`)
+    ok(!dee.done && !!dee.err && !('Dee' in who), `a file that cannot be read says so and holds the Submit that was waiting (${JSON.stringify(dee)})`)
   }
 
   // ---- 22. answer recall, hidden fields and a prefilled link
