@@ -48,7 +48,18 @@
 //     puts the answer back to NEEDS-ACTION in one step, and Redo does not
 //     answer again; a *@domain identity never makes a colleague on the
 //     invitation "me", and the reply's name is the viewer's, never the
-//     invitation's CN.
+//     invitation's CN;
+//   - Send later (DECISIONS 2026-12-21, "send later is held by the server"):
+//     an account whose server holds no mail (maxDelayedSend 0) offers no Send
+//     later and no Scheduled list; one that holds a day (86400) does: ⌘⇧↵
+//     and the arrow keys pick Tomorrow 8:00 in the viewer's zone, the Undo
+//     hold runs first, then exactly one EmailSubmission/set carries
+//     HOLDUNTIL at that UTC instant; Monday 8:00 (past a day) is not offered,
+//     nor a custom time past it; the Scheduled list shows the message with
+//     its send time; Cancel send cancels the submission (undoStatus
+//     canceled) and the message is back in Drafts; offline, the list says
+//     the server holds them and shows nothing it cannot vouch for; a sheet
+//     left open for hours still schedules In 1 hour an hour from the pick.
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -253,6 +264,8 @@ try {
   }
   await compose('bo@example.org', 'Undo me', 'Second thoughts.')
   ok(/Sends through Work/.test(await p.locator('.mv-compose-note').textContent()), 'the From address belongs to the account: Send is there, and the note names the account')
+  ok(await p.locator('.mv-compose .m-send-btn').count() === 1 && await p.locator('.mv-compose .m-later-btn').count() === 0 && await p.locator('.mv-side-item[data-list="scheduled"]').count() === 0,
+    'a server that cannot hold mail (maxDelayedSend 0): no Send later in the composer, and no Scheduled list')
   await p.keyboard.press('ControlOrMeta+Enter')
   ok(await p.locator('.mv-compose').count() === 0, '⌘Enter closes the composer at once')
   ok(await p.locator('.m-sendbar').isVisible() && /Sending/.test(await p.locator('.m-sendbar').textContent()), `the toast says it is sending, with Undo (${await p.locator('.m-sendbar').textContent()})`)
@@ -569,6 +582,150 @@ try {
   ok(Object.keys(await remote(q)).length === 0, 'Remove takes the account\'s mail out of view')
   ok(await q.locator('.m-sync').isHidden(), 'and the bar\'s status goes')
   ok(!(await q.evaluate(() => window.bento.serialize())).includes(mock.sessionUrl), 'and the descriptor leaves the file')
+  H('send later: the server holds it')
+  {
+    // A server that holds mail for a day, and a viewer in Berlin on a Monday
+    // afternoon. The mock's clock follows the page's, jumps included.
+    const T = Date.parse('2026-12-21T14:00:00Z')            // Monday 15:00 in Berlin
+    let jumped = 0
+    const skew = T - Date.now()
+    const m2 = await startJmapMock({ futureRelease: 86400, now: () => Date.now() + skew + jumped })
+    const S2 = m2.store
+    S2.addEmail(msg(0, 'Hello there', 'Hi.'), { mailbox: 'inbox' })
+    const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 900 }, timezoneId: 'Europe/Berlin', locale: 'en-US' })
+    const stray2 = []
+    await ctx2.route(/^https?:/, (r) => (r.request().url().startsWith(m2.url) ? r.continue() : (stray2.push(r.request().url()), r.abort())))
+    const w = await ctx2.newPage()
+    w.setDefaultTimeout(8000)
+    w.on('pageerror', (e) => errors.push(e.message))
+    await w.clock.install({ time: T })
+    const ff = async (ms) => { jumped += ms; await w.clock.fastForward(ms) }
+    await w.goto(SHELL)
+    await w.waitForFunction(() => window.bento?.doc && document.querySelector('.mv-row'))
+    await w.evaluate(() => { localStorage.setItem('bento-mail-from', 'Me <me@mock.test>'); localStorage.setItem('bento-mail-undo-send', '5') })
+    await w.evaluate(() => window.bento.commands.run('app.accounts'))
+    await w.locator('.m-acct-url').focus()
+    await w.keyboard.type(m2.sessionUrl)
+    await w.keyboard.press('Tab')
+    await w.keyboard.type(m2.token)
+    await w.keyboard.press('Enter')
+    await w.waitForSelector('.m-sync[data-state="connected"]')
+    await w.keyboard.press('Escape')
+    const subs2 = (from = 0) => m2.requests.filter((r) => r.kind === 'api').slice(from).flatMap((r) => JSON.parse(r.body).methodCalls).filter((c) => c[0] === 'EmailSubmission/set')
+    await w.locator('.mv-side-item[data-list="scheduled"]').waitFor()
+    ok(true, 'a server that holds mail: the sidebar has a Scheduled list')
+
+    await w.keyboard.press('c')
+    await w.locator('.mv-compose .m-send-btn').waitFor()
+    await w.keyboard.type('bo@example.org')
+    await w.keyboard.press('Tab'); await w.keyboard.press('Tab')
+    await w.keyboard.type('See you tomorrow')
+    await w.keyboard.press('Tab')
+    await w.keyboard.type('Morning note.')
+    ok(await w.locator('.mv-compose .m-later-btn').count() === 1, 'the composer offers Send later… next to Send')
+    await w.keyboard.press('ControlOrMeta+Shift+Enter')
+    await w.locator('.m-later').waitFor()
+    const presets = await w.locator('.m-later-preset').evaluateAll((bs) => bs.map((b) => [b.dataset.preset, b.disabled, b.textContent]))
+    const tom = presets.find((x) => x[0] === 'tomorrow')
+    ok(presets.length === 3 && tom[1] === false && /Tue, Dec 22, 2026, 8:00/.test(tom[2]),
+      `⌘⇧↵ opens Send later; Tomorrow 8:00 is in the viewer's zone (${JSON.stringify(presets)})`)
+    ok(presets.find((x) => x[0] === 'monday')[1] === true, 'Monday 8:00, past what the server holds, is not offered')
+    // a custom time past the limit is refused, in words
+    await w.locator('.m-later-input').fill('2026-12-23T09:00')
+    await w.locator('.m-later .mv-dialog-foot .mv-primary').click()
+    const lerr = await w.locator('.m-later-err').textContent()
+    ok(/up to 24 hours ahead/.test(lerr) && await w.locator('.m-later').count() === 1, `a custom time past it is refused, and the sheet stays (${lerr})`)
+    await w.locator('.m-later-preset[data-preset="hour"]').focus()
+    await w.keyboard.press('ArrowDown')
+    ok(await w.evaluate(() => document.activeElement?.dataset.preset) === 'tomorrow', 'the arrow keys move between the presets')
+    const sub0 = subs2().length
+    await w.keyboard.press('Enter')
+    await w.locator('.m-later').waitFor({ state: 'detached' })
+    await w.locator('.m-sendbar').waitFor()
+    const bar = await w.locator('.m-sendbar').textContent()
+    ok(await w.locator('.mv-compose').count() === 0 && /Scheduling/.test(bar), `Enter picks it: the composer closes and the Undo hold runs first (${bar})`)
+    ok(subs2().length === sub0, 'nothing is submitted during the hold')
+    await ff(5100)
+    await w.locator('.m-toast', { hasText: 'Scheduled for' }).waitFor()
+    const made = subs2().slice(sub0)
+    const env = made[0]?.[1].create && Object.values(made[0][1].create)[0].envelope
+    ok(made.length === 1 && env?.mailFrom.parameters.HOLDUNTIL === '2026-12-22T07:00:00Z',
+      `exactly one EmailSubmission/set, HOLDUNTIL at 8:00 Berlin = 07:00Z (${JSON.stringify(made.map((c) => c[1].create))})`)
+    ok(S2.submissions.length === 1 && S2.undoStatus(S2.submissions[0]) === 'pending', 'the server holds it')
+
+    await w.locator('.mv-side-item[data-list="scheduled"]').click()
+    await w.locator('.m-sched-row').waitFor()
+    const row = await w.locator('.m-sched-row').textContent()
+    ok(/See you tomorrow/.test(row) && /Sends Tue, Dec 22, 2026, 8:00/.test(row) && /bo@example\.org/.test(row),
+      `the Scheduled list shows it with its send time (${row})`)
+    ok(/1/.test(await w.locator('.mv-side-item[data-list="scheduled"]').textContent()) && /1 message/.test(await w.locator('.mv-list-count').textContent()), 'and counts it')
+
+    const api0 = m2.requests.filter((r) => r.kind === 'api').length
+    await w.locator('.m-sched-cancel').focus()
+    await w.keyboard.press('Enter')
+    await w.locator('.m-toast', { hasText: 'Send cancelled' }).waitFor()
+    const cancel = subs2(api0)
+    ok(cancel.length === 1 && JSON.stringify(cancel[0][1].update) === JSON.stringify({ [S2.submissions[0].id]: { undoStatus: 'canceled' } }),
+      `Cancel send: one EmailSubmission/set update undoStatus canceled (${JSON.stringify(cancel.map((c) => c[1].update))})`)
+    const e2 = S2.emails.get(S2.submissions[0].emailId)
+    ok(S2.submissions[0].undoStatus === 'canceled' && [...e2.mailboxIds].join() === S2.mailboxId('drafts') && e2.keywords.has('$draft'), 'the server has it back in Drafts, as a draft')
+    await w.waitForFunction(() => window.bento.doc.folders.find((f) => f.role === 'drafts')?.messages.some((m) => m.acct && m.sum.subject === 'See you tomorrow'))
+    ok(true, 'and a sync shows it in Drafts')
+    await w.locator('.m-sched .mv-rows-none').waitFor()
+    ok(/Nothing is scheduled/.test(await w.locator('.m-sched').textContent()), 'the Scheduled list is empty')
+
+    // a sheet left open for two hours: In 1 hour is an hour from the pick,
+    // never a time already past (which the server would send at once)
+    await w.keyboard.press('c')
+    await w.locator('.mv-compose .m-later-btn').waitFor()
+    await w.keyboard.type('dee@example.org')
+    await w.keyboard.press('Tab'); await w.keyboard.press('Tab')
+    await w.keyboard.type('Left open')
+    await w.keyboard.press('ControlOrMeta+Shift+Enter')
+    await w.locator('.m-later').waitFor()
+    await ff(2 * 3600000)
+    const stalePick = await w.evaluate(() => Date.now())
+    const subStale = S2.submissions.length
+    ok(await w.evaluate(() => document.activeElement?.dataset.preset) === 'hour', 'the sheet opens on In 1 hour')
+    await w.keyboard.press('Enter')
+    await w.locator('.m-sendbar').waitFor()
+    await ff(5100)
+    await w.locator('.m-toast', { hasText: /Scheduled for|Message sent/ }).waitFor()
+    const staleSub = S2.submissions[subStale]
+    ok(!!staleSub && staleSub.sendAt - stalePick >= 3600000 && S2.undoStatus(staleSub) === 'pending',
+      `left open for two hours, In 1 hour is still an hour from the pick and held (${staleSub && new Date(staleSub.sendAt).toISOString()}, picked ${new Date(stalePick).toISOString()})`)
+    if (staleSub && S2.undoStatus(staleSub) === 'pending') {
+      await w.locator('.m-sched-row', { hasText: 'Left open' }).waitFor()
+      await w.locator('.m-sched-row', { hasText: 'Left open' }).locator('.m-sched-cancel').focus()
+      await w.keyboard.press('Enter')
+      await w.locator('.m-sched-row', { hasText: 'Left open' }).waitFor({ state: 'detached' })
+    }
+
+    // schedule again, then go offline: nothing is shown that cannot be vouched for
+    await w.keyboard.press('c')
+    await w.locator('.mv-compose .m-later-btn').waitFor()
+    await w.keyboard.type('cy@example.org')
+    await w.keyboard.press('Tab'); await w.keyboard.press('Tab')
+    await w.keyboard.type('In an hour')
+    const picked = await w.evaluate(() => Date.now())
+    await w.locator('.mv-compose .m-later-btn').click()
+    await w.locator('.m-later-preset[data-preset="hour"]').click()
+    await ff(5100)
+    await w.locator('.m-sched-row', { hasText: 'In an hour' }).waitFor()
+    const hourAt = S2.submissions.at(-1).sendAt
+    ok(hourAt - picked >= 3600000 && hourAt - picked < 3660000 + 2000, `In 1 hour is an hour from when it was picked (${new Date(hourAt).toISOString()})`)
+    await ctx2.setOffline(true)
+    await w.locator('.m-sched-unknown').waitFor()
+    const unk = await w.locator('.m-sched-unknown').textContent()
+    ok(/held by your server/.test(unk) && await w.locator('.m-sched-row').count() === 0, `offline, the list says the server holds them and shows none (${unk})`)
+    await ctx2.setOffline(false)
+    await w.locator('.m-sched-row', { hasText: 'In an hour' }).waitFor()
+    ok(true, 'back online, it is asked again and shown')
+    ok(stray2.length === 0, `nothing but the mock was requested (${JSON.stringify(stray2)})`)
+    await ctx2.close()
+    await m2.close()
+  }
+
   ok(stray.length === 0, `nothing but the mock was ever requested (${JSON.stringify(stray)})`)
   ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)
   rmSync(dir, { recursive: true, force: true })

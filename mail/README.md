@@ -106,6 +106,13 @@ Three rules the format is built on:
   back to Drafts (DECISIONS 2026-12-21, "sending is send-now"). An
   invitation's answer (`src/invite.ts`) uses the same hold when an account
   sends as the address invited, and is a reply draft otherwise.
+- `src/sendlater.ts`: Send later, offered only when the account's server can
+  hold mail (maxDelayedSend > 0); the server holds it (FUTURERELEASE), never
+  the page or the file; its preset times are `src/latertime.ts` (pure, worked
+  out again when picked). `src/scheduled.ts`: the Scheduled sidebar list (what
+  the server holds, with Cancel send), through `src/sidelists.ts`, the hook
+  for sidebar lists that are not folders (DECISIONS 2026-12-21, "send later
+  is held by the server").
 - `src/snooze.ts`: snooze, remind me if no reply, Reply later: the natural-language
   time parser ("tomorrow 9am", "in 3 days", "dec 24") in the viewer's zone, the
   presets, and when a conversation comes back. Pure. `src/mail-snooze.ts` is its

@@ -3,6 +3,11 @@
 //
 // Read-only sync of JMAP accounts (RFC 8620 / 8621) into the open document,
 // and Send through them (sender() and send(); the undo hold is send.ts').
+// Send later is a send the SERVER holds (FUTURERELEASE; DECISIONS 2026-12-21,
+// "send later is held by the server"): scheduled() lists what it holds, from
+// EmailSubmission/query, and cancelScheduled() takes one back into Drafts.
+// Neither is ever kept anywhere but memory, and both are forgotten when the
+// account goes offline or is signed out.
 //
 // WHAT GOES WHERE (DECISIONS 2026-12-21, "bento/mail: server mail is a cache").
 //   - The FILE holds the account's descriptor { id, kind: 'jmap', name,
@@ -35,7 +40,7 @@
 //
 // No DOM of its own. `fetch` is injected (the page's by default).
 
-import { openSession, JmapClient, JmapError, type JmapOptions, type RemoteMessage } from './jmap.ts';
+import { openSession, JmapClient, JmapError, type JmapOptions, type RemoteMessage, type ScheduledSend } from './jmap.ts';
 import { openCache, CacheError, type AccountCache, type CachedMailbox } from './cache.ts';
 import { Grants, chooseBackend, type GrantBackend } from './grants.ts';
 import { project, type RemoteBox, type RemoteState } from './remote.ts';
@@ -74,7 +79,17 @@ interface Rt {
   canSubmit: boolean;
   /** Who the account may send as (Identity/get); null until asked. */
   ids: Identity[] | null;
+  /** The longest the server holds a message (seconds; 0: it cannot), and
+   *  whether a session has said so yet. */
+  delayMax: number;
+  delayKnown: boolean;
+  /** What the server holds for later; null when not known (not asked yet,
+   *  offline, signed out). Memory only. */
+  scheduled: ScheduledSend[] | null;
 }
+
+/** A held message, with the account that holds it. */
+export interface Scheduled extends ScheduledSend { accountId: string; account: string }
 
 /** A sending identity: `email` may be `*@domain`. */
 export interface Identity { id: string; name: string; email: string }
@@ -83,11 +98,15 @@ export interface Identity { id: string; name: string; email: string }
  *  `none`: no JMAP account at all; `nomatch`: no account sends as it;
  *  `checking`: an account has not said yet who it sends as. */
 export type SendRoute =
-  | { ok: true; accountId: string; identityId: string; account: string }
+  | { ok: true; accountId: string; identityId: string; account: string; delayMax: number }
   | { ok: false; why: 'none' | 'nomatch' | 'checking' | 'signedout' | 'nosubmit' | 'noidentity'; account?: string };
 
 /** Why a send did not go. `maybe`: it is not known whether the server took it. */
-export type SendReason = 'signedout' | 'auth' | 'network' | 'refused' | 'mailboxes' | 'maybe' | 'failed';
+export type SendReason = 'signedout' | 'auth' | 'network' | 'refused' | 'mailboxes' | 'maybe' | 'failed'
+  /** the server cannot hold it until then (send later) */
+  | 'later'
+  /** a cancel came too late: the server has already sent it */
+  | 'gone';
 export class SendError extends Error {
   readonly reason: SendReason;
   constructor(reason: SendReason) {
@@ -248,6 +267,7 @@ export class SyncEngine {
     if (token.length < MIN_TOKEN) { this.#set(rt, 'error', 'auth'); return; }
     await this.#grants.put(id, { token, kind: 'bearer', obtained: Date.now() });
     rt.ids = null;                 // another token may send as someone else
+    rt.scheduled = null;
     await this.sync(id);
   }
 
@@ -316,7 +336,7 @@ export class SyncEngine {
     if (!mine.canSubmit) return { ok: false, why: 'nosubmit', account };
     const id = mine.ids.find((i) => i.email === a) ?? mine.ids.find((i) => identityCovers(i.email, a));
     if (!id) return { ok: false, why: 'noidentity', account };
-    return { ok: true, accountId: mine.acct.id, identityId: id.id, account };
+    return { ok: true, accountId: mine.acct.id, identityId: id.id, account, delayMax: mine.delayMax };
   }
 
   /**
@@ -325,25 +345,16 @@ export class SyncEngine {
    * (jmap.ts send()). Throws SendError. On success a sync follows, which
    * shows the message in Sent. Never retried here.
    */
-  async send(o: { accountId: string; identityId: string; raw: string }): Promise<void> {
-    const rt = this.#rt.get(o.accountId);
-    if (!rt?.acct.session) throw new SendError('signedout');
-    let grant;
-    try { grant = await this.#grants.get(o.accountId); } catch { grant = null; }
-    if (!grant) throw new SendError('signedout');
+  async send(o: { accountId: string; identityId: string; raw: string; sendAt?: number }): Promise<void> {
+    const { rt, client } = await this.#client(o.accountId);
     try {
-      const jo: JmapOptions = { sessionUrl: rt.acct.session, token: grant.token, fetch: this.#fetch, allowHosts: allowedHosts(this.#store.doc.docId, o.accountId) };
-      const client = new JmapClient(await openSession(jo), jo);
-      let boxes = rt.boxes;
-      if (!boxes.some((b) => b.role === 'drafts') || !boxes.some((b) => b.role === 'sent')) boxes = (await client.mailboxes()).list;
-      const draftsId = boxes.find((b) => b.role === 'drafts')?.id;
-      const sentId = boxes.find((b) => b.role === 'sent')?.id;
-      if (!draftsId || !sentId) throw new SendError('mailboxes');
-      await client.send({ raw: o.raw, identityId: o.identityId, draftsId, sentId });
+      const { draftsId, sentId } = await this.#roles(rt, client);
+      await client.send({ raw: o.raw, identityId: o.identityId, draftsId, sentId, ...(o.sendAt !== undefined ? { sendAt: o.sendAt } : {}) });
     } catch (e) {
       if (e instanceof SendError) throw e;
       if (e instanceof JmapError) {
         if (e.type === 'maybeSent') throw new SendError('maybe');
+        if (e.type === 'delayedSendUnsupported' || e.type === 'delayedSendTooFar') throw new SendError('later');
         if (e.kind === 'auth') throw new SendError('auth');
         if (e.kind === 'network') throw new SendError('network');
         if (e.kind === 'method') throw new SendError('refused');
@@ -351,6 +362,105 @@ export class SyncEngine {
       throw new SendError('failed');
     }
     void this.sync(o.accountId);
+  }
+
+  /** What the servers hold for later, soonest first. `unknown` lists the ids
+   *  of the accounts that may hold some but cannot be asked now (offline,
+   *  signed out, not synced yet). */
+  scheduled(): { list: Scheduled[]; unknown: string[] } {
+    const list: Scheduled[] = [];
+    const unknown: string[] = [];
+    for (const rt of this.#rt.values()) {
+      if (rt.scheduled) for (const s of rt.scheduled) list.push({ ...s, accountId: rt.acct.id, account: rt.acct.name });
+      else if (!rt.delayKnown || rt.delayMax > 0) unknown.push(rt.acct.id);
+    }
+    list.sort((a, b) => a.sendAt - b.sendAt);
+    return { list, unknown };
+  }
+
+  /** Whether any account can hold mail, or might (not asked yet). */
+  canSchedule(): boolean {
+    for (const rt of this.#rt.values()) if (!rt.delayKnown || rt.delayMax > 0 || rt.scheduled?.length) return true;
+    return false;
+  }
+
+  /** Ask the server again what it holds (Send later's own refresh). */
+  async refreshScheduled(accountId: string): Promise<void> {
+    const rt = this.#rt.get(accountId);
+    if (!rt) return;
+    try {
+      const { client } = await this.#client(accountId);
+      await this.#askScheduled(rt, client);
+    } catch { /* the next sync asks again */ }
+  }
+
+  /**
+   * Cancel a held message: the server stops it and puts it back in the
+   * account's Drafts (jmap.ts cancelScheduled()), then a sync shows it there.
+   * Throws SendError: 'gone' when the server has already sent it.
+   */
+  async cancelScheduled(accountId: string, submissionId: string): Promise<void> {
+    const { rt, client } = await this.#client(accountId);
+    try {
+      const { draftsId, sentId } = await this.#roles(rt, client);
+      await client.cancelScheduled({ submissionId, draftsId, sentId });
+    } catch (e) {
+      if (e instanceof SendError) throw e;
+      if (e instanceof JmapError) {
+        if (e.kind === 'method' && (e.type === 'cannotUnsend' || e.type === 'notFound')) {
+          if (rt.scheduled) { rt.scheduled = rt.scheduled.filter((s) => s.id !== submissionId); this.#emit(); }
+          void this.sync(accountId);
+          throw new SendError('gone');
+        }
+        if (e.kind === 'auth') throw new SendError('auth');
+        if (e.kind === 'network') throw new SendError('network');
+        if (e.kind === 'method') throw new SendError('refused');
+      }
+      throw new SendError('failed');
+    }
+    if (rt.scheduled) { rt.scheduled = rt.scheduled.filter((s) => s.id !== submissionId); this.#emit(); }
+    void this.sync(accountId);
+  }
+
+  /** A client for an account this device is signed in to. Throws SendError. */
+  async #client(accountId: string): Promise<{ rt: Rt; client: JmapClient }> {
+    const rt = this.#rt.get(accountId);
+    if (!rt?.acct.session) throw new SendError('signedout');
+    let grant;
+    try { grant = await this.#grants.get(accountId); } catch { grant = null; }
+    if (!grant) throw new SendError('signedout');
+    try {
+      const jo: JmapOptions = { sessionUrl: rt.acct.session, token: grant.token, fetch: this.#fetch, allowHosts: allowedHosts(this.#store.doc.docId, accountId) };
+      const session = await openSession(jo);
+      rt.delayMax = session.delayedSendMax;
+      rt.delayKnown = true;
+      return { rt, client: new JmapClient(session, jo) };
+    } catch (e) {
+      if (e instanceof JmapError && e.kind === 'auth') throw new SendError('auth');
+      if (e instanceof JmapError && e.kind === 'network') throw new SendError('network');
+      throw new SendError('failed');
+    }
+  }
+
+  /** The account's Drafts and Sent mailboxes. Throws SendError('mailboxes'). */
+  async #roles(rt: Rt, client: JmapClient): Promise<{ draftsId: string; sentId: string }> {
+    let boxes = rt.boxes;
+    if (!boxes.some((b) => b.role === 'drafts') || !boxes.some((b) => b.role === 'sent')) boxes = (await client.mailboxes()).list;
+    const draftsId = boxes.find((b) => b.role === 'drafts')?.id;
+    const sentId = boxes.find((b) => b.role === 'sent')?.id;
+    if (!draftsId || !sentId) throw new SendError('mailboxes');
+    return { draftsId, sentId };
+  }
+
+  /** EmailSubmission/query for what the server holds. Only where it can hold
+   *  mail at all; a failure other than the connection leaves it unknown. */
+  async #askScheduled(rt: Rt, client: JmapClient): Promise<void> {
+    if (!rt.canSubmit || rt.delayMax <= 0) { rt.scheduled = null; return; }
+    try { rt.scheduled = await client.scheduled(); } catch (e) {
+      rt.scheduled = null;
+      if (e instanceof JmapError && (e.kind === 'network' || e.kind === 'auth')) throw e;
+    }
+    this.#emit();
   }
 
   // ─────────────────────────────────────────────────────────── internals
@@ -361,6 +471,8 @@ export class SyncEngine {
     let n = 0;
     for (const id of rt.mail.keys()) if (rt.raws.has(id)) n++;
     rt.status = { state, reason, at: Date.now(), messages: n };
+    // what the server holds is shown only while it can be asked
+    if (state === 'signedout' || state === 'offline' || (state === 'error' && reason === 'auth')) rt.scheduled = null;
     this.#emit();
   }
 
@@ -375,7 +487,7 @@ export class SyncEngine {
       const rt: Rt = {
         acct: a, cache: null, boxes: [], mail: new Map(), raws: new Map(),
         status: { state: 'signedout', reason: '', at: 0, messages: 0 }, running: null, again: false, loaded: false,
-        canSubmit: false, ids: null,
+        canSubmit: false, ids: null, delayMax: 0, delayKnown: false, scheduled: null,
       };
       this.#rt.set(a.id, rt);
       void this.#boot(rt);
@@ -451,6 +563,8 @@ export class SyncEngine {
       const client = new JmapClient(session, o);
       const cache = await this.#openCache(rt);
       rt.canSubmit = session.canSubmit;
+      rt.delayMax = session.delayedSendMax;
+      rt.delayKnown = true;
       if (session.canSubmit && rt.ids === null) {
         try { rt.ids = await client.identities(); } catch (e) {
           if (e instanceof JmapError && (e.kind === 'network' || e.kind === 'auth')) throw e;
@@ -523,6 +637,8 @@ export class SyncEngine {
         }
       };
       await Promise.all(Array.from({ length: SOURCES_AT_ONCE }, worker));
+      if (!live()) return;
+      await this.#askScheduled(rt, client);
       if (!live()) return;
       this.#project();
       this.#set(rt, 'connected');

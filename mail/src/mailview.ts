@@ -58,6 +58,7 @@ import { createNotes } from './mail-notes.ts';
 import { createFilesView } from './files-view.ts';
 import { searchesSection, saveSearchDialog, keepButtonKeys } from './saved-search-ui.ts';
 import { mountHandover } from './handover-ui.ts';
+import { sideLists, onSideLists, setSideListOpener } from './sidelists.ts';
 
 export { registerMessageCard } from './mail-reader.ts';
 export type { MessageCard } from './mail-reader.ts';
@@ -68,7 +69,8 @@ const WINDOW = 200;
 const PARSE_CACHE = 24;
 
 /** 'snoozed' and 'later' are lists made from the mail, not folders (snooze.ts);
- *  'list' is one of the screener's virtual lists (screener.ts). */
+ *  'list' is one of the screener's virtual lists (screener.ts) or a sidebar
+ *  list another module keeps (sidelists.ts). */
 type Selection = { kind: 'folder' | 'label' | 'snoozed' | 'later' | 'list'; id: string };
 type Pane = 'folders' | 'list' | 'reader';
 
@@ -77,6 +79,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
 
   // ───────────────────────────────────────────────────────────── state
   let sel: Selection = { kind: 'folder', id: store.doc.folders.find((f) => f.role === 'inbox')?.id ?? store.doc.folders[0]?.id ?? '' };
+  /** the screener's list that is open, when one is ('list' also covers sidelists.ts) */
+  const splitList = (): ListId | null => (sel.kind === 'list' && LIST_IDS.includes(sel.id as ListId) ? sel.id as ListId : null);
   let queryText = '';
   let query: Query | null = null;
   let index: ThreadIndex = { threads: [], of: new Map() };
@@ -240,7 +244,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     tz: () => tz,
     index: () => index,
     inboxShown: () => !query && !files.active() && sel.kind === 'folder' && folderById(sel.id)?.role === 'inbox',
-    listShown: () => (!query && sel.kind === 'list' ? sel.id as ListId : null),
+    listShown: () => (query ? null : splitList()),
     // another split: the cursor goes, as in select(), or a key such as e would
     // act on a conversation in the split just left, which nobody can see
     redraw: () => { cursorMsg = ''; renderList(); },
@@ -359,8 +363,14 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
           folders.append(vb);
         }
         // the New senders and Screened out lists sit under the inbox (screener.ts)
-        folders.append(...splits.sideItems(!query && !files.active() && sel.kind === 'list' ? sel.id as ListId : null));
+        folders.append(...splits.sideItems(!query && !files.active() ? splitList() : null));
       }
+    }
+    for (const l of sideLists()) {
+      if (!l.shown()) continue;
+      const b = item(icon(l.icon), l.name(), l.count(), !query && !files.active() && sel.kind === 'list' && sel.id === l.id, () => select({ kind: 'list', id: l.id }), false);
+      b.dataset.list = l.id;
+      folders.append(b);
     }
 
     const filesItem = item(icon('clip'), t('Files'), 0, files.active(), () => { select(sel); showFiles(true); renderSide(); });
@@ -477,7 +487,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       const from = prev && prev.index === index && prev.rev === bodiesRev && narrows(prev.q, q) ? prev.rows : index.threads;
       rows = from.filter((th) => { const n = notes.search(th); return th.items.some((it) => matches(q, it.msg, { folder: it.folder, labels, tz, body: bodyOf, ...n })); });
       lastSearch = { q, rows, index, rev: bodiesRev };
-    } else if (sel.kind === 'list') rows = splits.listRows(sel.id as ListId);
+    } else if (sel.kind === 'list') rows = splitList() ? splits.listRows(splitList()!) : [];
     else if (sel.kind === 'label') rows = threadsLabelled(index, sel.id);
     else if (sel.kind === 'snoozed') rows = snoozedRows(index.threads, Date.now());
     else if (sel.kind === 'later') rows = laterRows(index.threads);
@@ -643,7 +653,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
 
   function emptyState(): HTMLElement {
     if (query) return noMatches(queryText);
-    if (sel.kind === 'list') { const none = el('div', 'mv-rows-none'); none.append(...splits.empty(sel.id as ListId)); return none; }
+    const list = splitList();
+    if (list) { const none = el('div', 'mv-rows-none'); none.append(...splits.empty(list)); return none; }
     if (sel.kind === 'snoozed' || sel.kind === 'later') {
       const none = el('div', 'mv-rows-none');
       none.append(el('p', '', sel.kind === 'snoozed'
@@ -663,6 +674,17 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   function renderList(keep = false, dirty: Set<string> | null = null) {
     computeRows();
     const hadFocus = rowsBox.contains(document.activeElement);
+    const side = !query && sel.kind === 'list' ? sideLists().find((l) => l.id === sel.id) : undefined;
+    if (side) {
+      listTitle.textContent = side.name();
+      listCount.textContent = side.countText();
+      const top = keep ? rowsBox.scrollTop : 0;
+      rowsBox.replaceChildren();
+      side.render(rowsBox);
+      rowsBox.scrollTop = top;
+      splits.paint();   // no split tabs over a list that is not the inbox
+      return;
+    }
     if (!keep) limit = WINDOW;
     const f = currentFolder();
     if (query) listTitle.textContent = t('Search results');
@@ -674,7 +696,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     listCount.textContent = rows.length === 1 ? t('1 conversation') : t('{n} conversations', { n: count(rows.length) });
     if (!query && sel.kind === 'list' && sel.id === 'new-senders') listCount.textContent = rows.length === 1 ? t('1 sender') : t('{n} senders', { n: count(rows.length) });
     splits.paint();
-    const lead = !query && sel.kind === 'list' ? splits.lead(sel.id as ListId) : null;
+    const lead = !query && splitList() ? splits.lead(splitList()!) : null;
     if (keep) {
       const to = Math.min(limit, rows.length);
       // syncRows keeps only rows: the screener's lead goes back on top after
@@ -1248,8 +1270,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     // the screener's verdicts are read from the document: worked out again
     splits.reset();
     if (sel.kind === 'folder' && !folderById(sel.id)) sel = { kind: 'folder', id: store.doc.folders.find((f) => f.role === 'inbox')?.id ?? store.doc.folders[0]?.id ?? '' };
-    if (sel.kind === 'list' && !LIST_IDS.includes(sel.id as ListId)) sel = { kind: 'folder', id: store.doc.folders.find((f) => f.role === 'inbox')?.id ?? store.doc.folders[0]?.id ?? '' };
     if (sel.kind === 'label' && !store.doc.labels.some((l) => l.id === sel.id)) sel = { kind: 'folder', id: store.doc.folders.find((f) => f.role === 'inbox')?.id ?? store.doc.folders[0]?.id ?? '' };
+    if (sel.kind === 'list' && !splitList() && !sideLists().some((l) => l.id === sel.id && l.shown())) sel = { kind: 'folder', id: store.doc.folders.find((f) => f.role === 'inbox')?.id ?? store.doc.folders[0]?.id ?? '' };
     if (openMsg && !index.of.has(openMsg)) openMsg = '';
     if (cursorMsg && !index.of.has(cursorMsg)) cursorMsg = '';
     if (!openMsg && view.dataset.pane === 'reader') setPane('list');
@@ -1276,6 +1298,13 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   buildToolbar();
   refresh();
   snoozing.check();
+  // sidebar lists that are not folders (sidelists.ts) repaint when they change
+  onSideLists(() => {
+    if (sel.kind === 'list' && !splitList() && !sideLists().some((l) => l.id === sel.id && l.shown())) { refresh(); return; }
+    renderSide();
+    if (sel.kind === 'list' && !splitList() && !query) renderList(true);
+  });
+  setSideListOpener((id) => { if (sideLists().some((l) => l.id === id && l.shown())) { ctx.show('mail'); select({ kind: 'list', id }); } });
 
   // Keys are commands (commands.ts): the keyboard, the shortcut sheet and the
   // tooltips all read this list.

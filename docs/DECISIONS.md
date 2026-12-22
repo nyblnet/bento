@@ -19155,3 +19155,33 @@ calendar" above.
   decline that removes a stored event still asks first.
 - Guarded by `scripts/test-mail-jmap-browser.mjs` (the invitation rows) and
   `scripts/test-mail-invite-browser.mjs` (no account: a draft, with a note).
+
+## 2026-12-21 — bento/mail: send later is held by the server, never by the file or the page (provisional, recommended; unreleased)
+
+Settled with Send later (`mail/src/sendlater.ts`, `scheduled.ts`, `sync.ts`,
+`jmap.ts`), on top of "sending is send-now" above, which it does not undo.
+
+- **Allowed because the SERVER holds it; still no local outbox.** A time is
+  asked for with FUTURERELEASE (RFC 4865 via RFC 8621 §7: `HOLDUNTIL` in the
+  envelope's mailFrom parameters, with the whole envelope given), and the
+  server keeps the message until then. Nothing waits in the page, the cache
+  or the file; once the server has accepted it the tab can close.
+- **Unavailable where the server cannot hold mail.** Offered only when the
+  sending account's submission capability says `maxDelayedSend > 0`, and
+  only for times within it (presets past it are shown disabled; a custom
+  time past it is refused in words). No fallback that "sends later while a
+  tab is open".
+- **Same way out as Send.** The same `outgoing()` check and the same Undo
+  send hold come first; the hold ends in one EmailSubmission/set. As for a
+  send now, onSuccessUpdateEmail files the message in Sent and clears
+  `$draft` when the submission is created.
+- **Scheduled is the server's list, read live.** EmailSubmission/query
+  (undoStatus `pending`) + /get + the Emails' subject, To and preview in one
+  request, after each sync and each Send later. Memory only; forgotten when
+  the account goes offline or is signed out, and the list then says the
+  server holds them instead of showing times it cannot vouch for.
+- **Cancel send** is EmailSubmission/set update `undoStatus: 'canceled'` with
+  onSuccessUpdateEmail putting the Email back in the account's Drafts as a
+  `$draft` (and out of Sent), in one request. Too late (`cannotUnsend`): it
+  says the server has already sent it.
+- Guarded by `scripts/test-mail-jmap.ts` and `scripts/test-mail-jmap-browser.mjs` (the send later rows).

@@ -25,6 +25,10 @@
 // toast words, a key (a second answer replaces the one waiting) and a check
 // that what it answers still stands when the hold ends.
 //
+// SEND LATER (sendlater.ts) goes through the same hold: `sendAt` on the
+// Outgoing, and step 2 asks the server to hold the message until then
+// (FUTURERELEASE). The server holds it, never this page.
+//
 // The hold length is a viewer preference (localStorage), never the file's.
 // Everything on screen is built with textContent.
 
@@ -34,8 +38,10 @@ import { t } from './i18n.ts';
 import type { AppContext } from './ctx.ts';
 import type { SyncEngine, SendRoute, SendReason } from './sync.ts';
 import { SendError } from './sync.ts';
-import { mem, textButton } from './mail-ui.ts';
+import { mem, textButton, fullDate } from './mail-ui.ts';
 import { isRemoteMessage } from './remote.ts';
+import { sendLaterCommand } from './sendlater.ts';
+import { mountScheduled } from './scheduled.ts';
 
 // ─────────────────────────────────────────────────────── the preference
 
@@ -104,6 +110,7 @@ function failText(r: SendReason): string {
     case 'refused': return t('Not sent: the mail server refused the message. It is in Drafts.');
     case 'mailboxes': return t('Not sent: the account has no Drafts or Sent mailbox. The message is in Drafts.');
     case 'maybe': return t('It is not known whether the message was sent. Look in Sent before sending it again. A copy is in Drafts.');
+    case 'later': return t('Not scheduled: the mail server cannot hold the message until then. It is in Drafts.');
     default: return t('Not sent: something went wrong. The message is in Drafts.');
   }
 }
@@ -128,6 +135,8 @@ export interface Outgoing {
   key?: string;
   /** asked when the hold ends: false drops it unsent (what it was for was undone meanwhile) */
   stillWanted?: () => boolean;
+  /** Send later: the server holds it until this instant (ms). */
+  sendAt?: number;
 }
 
 interface Held { o: Outgoing; deadline: number; timer: number }
@@ -135,8 +144,8 @@ const held: Held[] = [];
 let inflight = 0;
 
 let bar: HTMLElement | null = null;
-let barCount: HTMLElement | null = null;
 let barLabel: HTMLElement | null = null;
+let barCount: HTMLElement | null = null;
 let ticker = 0;
 
 function paint(): void {
@@ -144,8 +153,8 @@ function paint(): void {
   const h = held.at(-1);
   bar.hidden = !h;
   document.body.classList.toggle('m-sending', !!h);
-  if (barLabel) barLabel.textContent = h?.o.label ?? t('Sending…');
   if (!h) { clearInterval(ticker); ticker = 0; return; }
+  if (barLabel) barLabel.textContent = h.o.label ?? (h.o.sendAt === undefined ? t('Sending…') : t('Scheduling…'));
   const left = Math.max(0, Math.ceil((h.deadline - Date.now()) / 1000));
   barCount.textContent = held.length > 1 ? t('{n} s · {m} messages', { n: left, m: held.length }) : t('{n} s', { n: left });
   if (!ticker) ticker = window.setInterval(paint, 250);
@@ -193,17 +202,18 @@ function release(h: Held): void {
   const ctx = app;
   if (h.o.stillWanted && !h.o.stillWanted()) { ctx.toast(t('Not sent: what it answered was undone.')); return; }
   inflight++;
-  engine.send({ accountId: h.o.accountId, identityId: h.o.identityId, raw: h.o.raw }).then(() => {
+  const at = h.o.sendAt;
+  engine.send({ accountId: h.o.accountId, identityId: h.o.identityId, raw: h.o.raw, ...(at !== undefined ? { sendAt: at } : {}) }).then(() => {
     const id = h.o.draftId;
     if (id && !isRemoteMessage(id) && ctx.store.doc.folders.some((f) => f.messages.some((m) => m.id === id))) {
       ctx.store.commit((doc) => {
         for (const f of doc.folders) f.messages = f.messages.filter((m) => m.id !== id);
       }, t('Send message'));
     }
-    ctx.toast(h.o.sent ?? t('Message sent'));
+    ctx.toast(at === undefined || at <= Date.now() ? h.o.sent ?? t('Message sent') : t('Scheduled for {when}', { when: fullDate(at, ctx.viewerTz()) }));
   }, (e: unknown) => {
     const reason: SendReason = e instanceof SendError ? e.reason : 'failed';
-    h.o.toDrafts(t('Message not sent'));
+    h.o.toDrafts(at === undefined ? t('Message not sent') : t('Message not scheduled'));
     ctx.chrome.alert(failText(reason));
   }).finally(() => { inflight--; });
 }
@@ -216,8 +226,9 @@ export function mountSend(ctx: AppContext, sync: SyncEngine): void {
   app = ctx;
   bar = el('div', 'm-sendbar');
   bar.hidden = true;
-  const label = barLabel = el('span', 'm-sendbar-text', t('Sending…'));
+  const label = el('span', 'm-sendbar-text', t('Sending…'));
   label.setAttribute('role', 'status');
+  barLabel = label;
   barCount = el('span', 'm-sendbar-count');
   barCount.setAttribute('aria-hidden', 'true');
   // click, never pointerdown: a scroll on a touch screen must not undo
@@ -235,6 +246,7 @@ export function mountSend(ctx: AppContext, sync: SyncEngine): void {
       id: 'compose.send', group: 'write', label: () => t('Send, in the composer'), shown: '⌘↵',
       enabled: () => !!activeSend, run: () => { activeSend?.(); },
     },
+    sendLaterCommand(),
   );
 
   // ⌘Z takes back a held message before it takes back an edit: capture, so
@@ -250,6 +262,7 @@ export function mountSend(ctx: AppContext, sync: SyncEngine): void {
   }, true);
 
   addEventListener('beforeunload', (e) => { if (sending()) { e.preventDefault(); e.returnValue = ''; } });
+  mountScheduled(ctx, sync);       // what the server holds for later
 }
 
 /** The open composer's Send, for the command list (⌘↵ is the composer's own key). */
