@@ -990,6 +990,14 @@ export class Store {
    */
   say: (message: string) => void = () => {}
 
+  /**
+   * Asked FIRST by `commit` and `runEdit` — before the collaboration hook, so a
+   * refused edit is never broadcast — and false refuses the whole edit. The
+   * one seam for protected sheets and ranges (protect.ts, which says what is
+   * guarded and what is exempt). Undo, redo and remote ops do not ask.
+   */
+  guard: ((patches: Patch[]) => boolean) | null = null
+
   constructor(doc: DashDoc) {
     this.doc = doc
   }
@@ -1099,6 +1107,7 @@ export class Store {
   commit(patches: Patch | Patch[]): void {
     if (this.readOnly) return
     this.endRun()
+    if (this.guard && !this.guard(Array.isArray(patches) ? patches : [patches])) return
     const list = this.runBefore(Array.isArray(patches) ? patches : [patches])
     if (!list.length) return
     const inverse: Patch[] = []
@@ -1130,6 +1139,7 @@ export class Store {
    */
   runEdit(cellKey: string, patch: Patch | Patch[]): void {
     if (this.readOnly) return
+    if (this.guard && !this.guard(Array.isArray(patch) ? patch : [patch])) return
     if (this.runCell !== cellKey) {
       this.endRun()
       this.runCell = cellKey
