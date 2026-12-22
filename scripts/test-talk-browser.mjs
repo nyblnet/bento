@@ -4581,6 +4581,19 @@ try {
     // another of the toolbar's buttons, and still in the composer's form
     const left = await g.evaluate(() => { const a = document.activeElement; return !!a?.closest('form')?.querySelector('#tkInput') && !a.closest('[role="toolbar"]') })
     ok(first === 'fmt:bold' && left, `Shift+Tab from the composer stops on the toolbar once, then leaves it (${first}, then ${past})`)
+
+    // on a phone the text and Send share a row, whatever else the composer
+    // has; the other controls are under them, and nothing leaves the page
+    await g.setViewportSize({ width: 390, height: 844 })
+    const phone = await g.evaluate(() => {
+      const box = (e) => e.getBoundingClientRect()
+      const form = document.querySelector('#tkForm') || document.querySelector('#tkInput').form
+      const input = box(form.querySelector('#tkInput')), send = box(form.querySelector('[type="submit"]'))
+      const rest = [...form.querySelectorAll(':scope > .tk-btn:not([type="submit"])')].map(box).filter((r) => r.width)
+      return { text: Math.round(input.width), sameRow: Math.abs(input.bottom - send.bottom) < 2, under: rest.length > 0 && rest.every((r) => r.top >= input.bottom), fits: document.documentElement.scrollWidth <= innerWidth }
+    })
+    ok(phone.text >= 300 && phone.sameRow && phone.under && phone.fits, `on a phone the text has its own row with Send, the other controls under it (${JSON.stringify(phone)})`)
+    await g.setViewportSize({ width: 1200, height: 800 })
     await g.keyboard.press('Tab')
     const moves = [await at()]
     for (const k of ['ArrowRight', 'ArrowRight', 'End', 'ArrowRight', 'ArrowLeft', 'Home', 'ArrowLeft']) { await g.keyboard.press(k); moves.push(await at()) }
