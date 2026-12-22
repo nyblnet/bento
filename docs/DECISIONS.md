@@ -19232,3 +19232,35 @@ a picture inside a column is reported (`column-picture`), not dropped silently.
   formula needs; ⇧⌘E (Notion's key) wraps a selection as `$…$`. In an editable block a formula is a chip whose
   light DOM is its source text and whose drawing is in a shadow root, so every offset the editor counts, and
   `readInline`, see the text; a click unfolds it into text, and leaving the block draws it again.
+
+
+## 2026-12-21 — bento/spaces: imported frontmatter becomes fields; a Notion export imports whole
+
+- **The 2026-08-03 ruling is adopted, as it said it would be.** "Imported frontmatter is kept verbatim" named what
+  would reopen it: "a properties model shipping. At that point these blocks are the migration input." It shipped
+  (`doc.fields`, `prop` blocks, views). `spaces/src/frontprops.ts` now maps a frontmatter key onto a field when its
+  TYPE is unambiguous across every note in the import, and the `frontmatter: true` code block keeps exactly the
+  lines of the keys that were not mapped, verbatim. Nothing is lost: an unmappable key is still the author's text.
+- **What "unambiguous" means, so nobody re-derives it differently.** Judged per key across the whole import,
+  case-blind: all numbers → `number`; all `YYYY-MM-DD` → `date` (a datetime is TEXT — the field has no time, and
+  dropping it is a loss nobody would see); all lists → `labels`; all `true`/`false` → a Yes/No `select`; strings
+  with at least 3 values, at most 12 distinct and distinct ≤ 60% of the values, none over 40 characters → `select`;
+  other scalar mixes → `text` as written; anything nested, block-scalar, anchored or a list beside scalars → NOT
+  MAPPED (stays yaml). A key matching an existing field (key or label) reuses it when compatible (a select gains
+  the options it lacks, up to 12; text and person take any scalar); otherwise a new field under a free key.
+  `tags` → `#tags` in the prose (DECISIONS 2026-09-10: a tag is the `#` in the text, nothing else), only if every
+  tag is one this app can spell; `aliases` → `page.aliases`. Configuration keys (`cssclass(es)`, `publish`,
+  `permalink`, `layout`, `title`, `design(s)`) are never mapped. Database CSV columns use the same engine with a
+  select threshold of 2. Frontmatter keys are decided most-used first and add at most 100 new fields per import
+  (`MAX_FRONT_FIELDS`); a key past that stays yaml, which is lossless.
+- **A Notion database is a page with a table view of the pages under it** (`source: { under }`, a selector views
+  already had), the rows are pages with `prop` blocks, and the CSV order is the page order. No new block type, page
+  key or document key: everything an import writes, a build from before this change already reads. The node rig
+  (`scripts/test-spaces-import-notion.ts`) asserts that every block type written is registered and every `prop`
+  carries readable html.
+- **Hostile input.** Every name, cell and key goes through Maps; field and option keys are slugged and refused if
+  they name anything on `Object.prototype`. The zip reader is spaces' own (`spaces/src/zipin.ts`), not kernel
+  `readZip`, because an export needs a bounded count and total, per-entry refusals with reasons, path-traversal
+  refusal and lazy inflation; folding those options into the kernel reader is a serialized kernel change, not
+  made here.
+

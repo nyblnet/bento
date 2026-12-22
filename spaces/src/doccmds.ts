@@ -87,7 +87,7 @@ export function saveRows(m: Menu, h: DocHost): void {
     run: () => copyJson(h) })
   row(m, { icon: ICONS.code, label: t('Replace from JSON…'), desc: t('Replaces every page — ⌘Z undoes'),
     off: ro, run: () => openReplaceJson(h) })
-  row(m, { icon: ICONS.markdown, label: t('Import Markdown…'), off: ro, desc: t('A folder of .md files becomes pages, with the folder tree and the [[wikilinks]] intact.'), run: () => h.importMarkdown() })
+  row(m, { icon: ICONS.markdown, label: t('Import Markdown…'), off: ro, desc: t('A folder of .md files or a Notion export becomes pages, with the folder tree, links and databases intact.'), run: () => h.importMarkdown() })
 }
 
 /** The labels, in order — what the chrome rig holds the menu to. */

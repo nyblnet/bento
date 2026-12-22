@@ -125,6 +125,8 @@ const RIGS = [
   // against an allowlist, hostile TeX, the Markdown and deck exits, and what an
   // older build does with an equation
   { name: 'math',    file: 'scripts/test-spaces-math.ts' },
+  // a Notion export and Obsidian frontmatter → pages, fields, views; the zip reader's bounds
+  { name: 'import-notion', file: 'scripts/test-spaces-import-notion.ts' },
   { name: 'size',    file: 'scripts/test-spaces-size.mjs' },
   // Revision tracking has no timezone dependency; the browser rig needs the
   // built spaces shell and Playwright/Chrome (the CI browser job provides both).
@@ -165,6 +167,8 @@ const RIGS = [
   { name: 'together-browser', file: 'scripts/test-spaces-together-browser.mjs' },
   // equations and inline maths in the built shell: / menu, typing, undo, ⇧⌘E
   { name: 'math-browser', file: 'scripts/test-spaces-math-browser.mjs' },
+  // a Notion .zip dropped on the built shell, the report, one undo; a vault folder
+  { name: 'import-browser', file: 'scripts/test-spaces-import-browser.mjs' },
   // a sealed space (identity seal or password) on the build:sealtest shell:
   // nothing readable in IndexedDB, no preview, neutral tab title, no notice
   { name: 'sealed-browser', file: 'scripts/test-spaces-sealed-browser.mjs' },

@@ -1309,6 +1309,9 @@ export interface ImportStats {
   duplicateNames: number
   tables: number
   remoteImages: number
+  /** the names the `dangling` links asked for, distinct, first 200 — so the
+   *  report can say WHICH notes were missing, not only how many */
+  danglingNames: string[]
 }
 
 export interface ImportPlan {
@@ -1334,6 +1337,9 @@ export interface ImportPlan {
    * file.
    */
   footnotes: Record<string, string>
+  /** each note's page, by its normalised path — how a caller that planned
+   *  something per FILE (a database's rows, notion.ts) finds the page */
+  paths: Map<string, Page>
 }
 
 const normalizePath = (p: string): string =>
@@ -1404,7 +1410,7 @@ export function planImport(
   const usedLabels = new Set(Object.keys(footnotes))
   const stats: ImportStats = {
     files: src.length, pages: 0, blocks: 0, linked: 0, dangling: 0,
-    frontmatter: 0, tables: 0, remoteImages: 0, duplicateNames: 0,
+    frontmatter: 0, tables: 0, remoteImages: 0, duplicateNames: 0, danglingNames: [],
   }
 
   let rootId: string | undefined
@@ -1524,6 +1530,13 @@ export function planImport(
 
   // ---- wikilinks, once every page exists ----------------------------------
   const { index, collisions } = linkIndex(src, parsed, filePage, tops.size === 1 ? [...tops][0] : '')
+  const missing = new Set<string>()
+  const miss = (target: string): void => { if (missing.size < 200) missing.add(target.replace(/[#^].*$/, '').trim()) }
+  const look = (target: string): string | undefined => {
+    const id = index.get(linkKey(target)) ?? opts.resolveExisting?.(linkKey(target))
+    if (!id) miss(target)
+    return id
+  }
   // Where a `#^name` or `#Heading` lands: the BLOCK, on a page of this import.
   // Read after the id pass above, so a renamed block is found by its new id.
   const caretsOf = new Map<string, Map<string, Block>>()
@@ -1536,11 +1549,11 @@ export function planImport(
     const key = linkKey(target)
     // `[[#^name]]` / `[[#Heading]]` — Obsidian's link within the same note
     const pid = key ? index.get(key) ?? opts.resolveExisting?.(key) : target.trim().startsWith('#') ? here.id : undefined
+    if (!pid) miss(target)
     return pid ? refInto(byId.get(pid), pid, target, caretsOf.get(pid)) : undefined
   }
   for (const page of pages) {
-    const pl = resolvePageLinks(page.blocks, (target) =>
-      index.get(linkKey(target)) ?? opts.resolveExisting?.(linkKey(target)))
+    const pl = resolvePageLinks(page.blocks, look)
     stats.linked += pl.linked
     stats.dangling += pl.dangling
     for (const b of page.blocks) {
@@ -1582,9 +1595,10 @@ export function planImport(
 
   for (const p of pages) stats.blocks += p.blocks.length
   stats.duplicateNames = collisions
+  stats.danglingNames = [...missing].filter(Boolean)
   stats.pages = pages.length
   return {
-    pages, images, stats, footnotes,
+    pages, images, stats, footnotes, paths: filePage,
     ...(design !== undefined ? { design } : {}),
     ...(Object.keys(designs).length ? { designs } : {}),
   }

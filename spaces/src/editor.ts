@@ -54,7 +54,9 @@ import {
   clausesOf, clauseSummary, isAny, opsFor, fieldOpLabel, windowLabel, storeClauses,
   DATE_WINDOWS, type Clause, type QueryOp,
 } from './query.ts'
-import { planImport, type SourceFile } from './markdown'
+import type { SourceFile } from './markdown'
+import { planMigration, mergeFields } from './migrate'
+import { expandArchives, renderImportReport, breathe, ZIP_EXT, MAX_TEXT_BYTES, type Skipped } from './importui'
 import { extractSpace, planGraft } from './portable'
 import { headingsOf } from './embed.ts'
 import { countOutsideTags, replaceOutsideTags } from './findreplace'
@@ -150,6 +152,10 @@ const mdTrigger = (hint: string): string | undefined =>
   /^[^\p{L}\s]{1,4}\s*$/u.test(hint) ? hint.trim() : undefined
 /** What counts as a note when a folder is dropped on the app. */
 const NOTE_EXT = /\.(md|markdown|mdown|mkd)$/i
+/** …and a table: a Notion database, or any CSV, becomes pages and a view */
+const CSV_EXT = /\.csv$/i
+/** media the importer can embed; anything else in a drop is an attachment */
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp|avif|svg|bmp)$/i
 /** …and what counts as another SPACE: a saved shell, or the bare document JSON
  *  the AI round-trip hands around. Both carry the same `#bento-doc` payload. */
 const SPACE_EXT = /\.(html|htm|json)$/i
@@ -5930,6 +5936,8 @@ export class Editor {
       what.className = 'sp-note'
       what.textContent = t('Each .md file becomes a page, folders become the page tree, and [[wikilinks]] become real links. Pages are added — nothing here is replaced.')
       card.append(what)
+      // the way out of Notion, said where somebody leaving it will look
+      card.append(el('p', 'sp-note', t('A Notion export works as it downloaded: drop the .zip, or its folder. Databases become pages with properties and a table view, and frontmatter becomes properties too.')))
 
       // WHERE the arriving pages land, and it governs BOTH ways in. An import
       // that can only append at the root is an import into a pile: the point of
@@ -5953,7 +5961,7 @@ export class Editor {
       card.append(whereRow)
       const where = () => under.value || undefined
 
-      const zone = el('div', 'sp-dropzone', t('Drop .md files or a folder here'))
+      const zone = el('div', 'sp-dropzone', t('Drop .md files, a folder or a Notion .zip here'))
       zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('sp-drop') })
       zone.addEventListener('dragleave', () => zone.classList.remove('sp-drop'))
       zone.addEventListener('drop', (e) => {
@@ -5972,7 +5980,7 @@ export class Editor {
         input.type = 'file'
         input.multiple = true
         if (folder) input.webkitdirectory = true
-        else input.accept = '.md,.markdown,.mdown,.mkd,image/*'
+        else input.accept = '.md,.markdown,.mdown,.mkd,.csv,.zip,image/*'
         const at = where()
         input.addEventListener('change', () => {
           close()
@@ -6271,7 +6279,21 @@ export class Editor {
   async importFiles(picked: PickedFile[], opts: { under?: string } = {}): Promise<void> {
     const s = this.store
     if (s.readOnly) { this.notice(t('This file is open read-only')); return }
-    const notes = picked.filter((p) => NOTE_EXT.test(p.path))
+    // A ZIP IS OPENED FIRST (a Notion export, as it downloaded), so everything
+    // after this sees files exactly as if the folder had been dropped.
+    const skipped: Skipped[] = []
+    if (picked.some((p) => ZIP_EXT.test(p.path))) {
+      const ex = await expandArchives(picked, (msg) => this.status(msg, 4000))
+      picked = ex.files
+      skipped.push(...ex.skipped)
+    }
+    // notes, and the CSVs a database arrives as (importui / notion.ts)
+    const notes = picked.filter((p) => {
+      if (!NOTE_EXT.test(p.path) && !CSV_EXT.test(p.path)) return false
+      if (p.file.size <= MAX_TEXT_BYTES) return true
+      skipped.push({ path: p.path, reason: 'too-large' })
+      return false
+    })
     if (!notes.length) {
       // A space is a legitimate thing to drop on the import, and it arrives by
       // the same gesture: one route in, whatever kind of notes they are.
@@ -6291,6 +6313,7 @@ export class Editor {
       this.notice(t('Those files could not be read'))
       return
     }
+    await breathe()
 
     // Pages this space already has, so an incremental import links INTO it —
     // BY EVERY NAME they answer to. `nameIndex` carries titles and aliases and
@@ -6305,7 +6328,11 @@ export class Editor {
       usedIds.add(page.id)
       for (const b of page.blocks) usedIds.add(b.id)
     }
-    const plan = planImport(files, {
+    const others = picked.filter((p) => !NOTE_EXT.test(p.path) && !CSV_EXT.test(p.path))
+    // THE PLAN (migrate.ts): a Notion export rewritten into notes, the notes
+    // into pages, database cells and frontmatter into typed fields. Pure —
+    // nothing here has touched the document yet.
+    const mig = planMigration(files, others.map((p) => p.path), {
       rootTitle: t('Imported notes'),
       resolveExisting: (target) => existing.get(target),
       // so an imported `[^1]` that would land on a note this space already has
@@ -6314,7 +6341,10 @@ export class Editor {
       idTaken: (id) => usedIds.has(id),
       // a note's `type: Task` takes this space's Task type (collections.ts)
       typeOf: (name) => typeByName(s.doc, name)?.id,
+      fields: fieldsOf(s.doc),
     })
+    const plan = mig.plan
+    await breathe()
 
     // ---- images ------------------------------------------------------------
     // A relative path in a .md file names a file on the author's disk, and a
@@ -6324,9 +6354,10 @@ export class Editor {
     // text instead of an <img> that can only ever be broken.
     const media = new Map<string, File>()
     const byName = new Map<string, File>()
-    for (const p of picked) {
-      if (NOTE_EXT.test(p.path)) continue
-      const key = normPath(p.path)
+    const used = new Set<File>()
+    for (const p of others) {
+      // where the plan moved it — a Notion export's names lose their ids
+      const key = normPath(mig.mediaPath(p.path))
       if (!media.has(key)) media.set(key, p.file)
       const name = key.slice(key.lastIndexOf('/') + 1)
       if (!byName.has(name)) byName.set(name, p.file)
@@ -6348,6 +6379,7 @@ export class Editor {
           { size: humanBytes(embeddedBytes) },
         ))
       }
+      if (file) used.add(file)
       if (file && keepEmbedding) {
         try {
           const prepared = await prepareImage(file)
@@ -6404,61 +6436,31 @@ export class Editor {
       // empty key to the file.
       if (Object.keys(plan.footnotes).length) s.doc.footnotes = plan.footnotes
       adoptDesign(s.doc, undefined, plan.designs)
+      // the fields the databases and frontmatter brought — the WHOLE list
+      // (defaults written down beside them, fields.ts withField's reason), and
+      // only when something was added, so a plain import leaves it absent
+      // laid over the fields as they are NOW, not as they were when the plan
+      // was made: the awaits above leave room for a peer's edit (mergeFields)
+      if (mig.fields) s.doc.fields = mergeFields(fieldsOf(s.doc), mig.fields)
     })
     const designed = plan.pages.filter((p) => p.design !== undefined).length
     if (plan.pages[0]) s.goToPage(plan.pages[0].id)
     this.repaint()
     this.status(t('Imported'))
 
-    this.openOverlay(t('Imported'), (card, close) => {
-      const lines: string[] = [
-        t('{pages} page(s) and {blocks} block(s) added from {files} file(s).',
-          { pages: plan.stats.pages, blocks: plan.stats.blocks, files: plan.stats.files }),
-      ]
-      if (plan.stats.linked || plan.stats.dangling) {
-        lines.push(t('{n} of {total} wikilink(s) resolved.',
-          { n: plan.stats.linked, total: plan.stats.linked + plan.stats.dangling }))
-        // two sentences, not one: "1 of 1 resolved, the rest are text" is a
-        // sentence about nothing
-        if (plan.stats.dangling) lines.push(t('The rest name notes that were not in the selection, and are left as text.'))
-      }
-      // A shared NAME is the one import outcome the reader cannot see for
-      // themselves: the links look fine and point at the wrong note.
-      if (plan.stats.duplicateNames) {
-        lines.push(t('{n} note name(s) appear more than once, so links naming them all went to the first.',
-          { n: plan.stats.duplicateNames }))
-      }
-      if (designed) lines.push(t('{n} page(s) arrived with a design of their own.', { n: designed }))
-      if (plan.stats.frontmatter) {
-        lines.push(t('{n} page(s) had frontmatter, kept verbatim in a folded block.', { n: plan.stats.frontmatter }))
-      }
-      if (plan.stats.tables) {
-        lines.push(t('{n} table(s) imported, with their column alignment.', { n: plan.stats.tables }))
-      }
-      if (embedded) lines.push(t('{n} image(s) embedded ({size}).', { n: embedded, size: humanBytes(embeddedBytes) }))
-      if (unresolved) {
-        lines.push(t('{n} image(s) could not be opened, so their paths are kept as text. Import again with the image files included.', { n: unresolved }))
-      }
-      if (declined) {
-        lines.push(t('{n} image(s) were left as paths because embedding stopped there.', { n: declined }))
-      }
-      if (plan.stats.remoteImages) {
-        lines.push(t('{n} image(s) point at the web. Nothing loads until a reader asks.', { n: plan.stats.remoteImages }))
-      }
-      // "removes the pages", NOT "puts the space back exactly as it was".
-      // Measured: after ⌘Z the pages are byte-identical to before, but the
-      // image bytes stay — undo snapshots deliberately exclude `assets`
-      // (store.ts), and pruning them on undo would break REDO, which
-      // re-inserts blocks pointing at those very keys.
-      lines.push(t('⌘Z removes the imported pages again.'))
-      for (const line of lines) {
-        const p = document.createElement('p')
-        p.className = 'sp-note'
-        p.textContent = line
-        card.append(p)
-      }
-      card.append(plainBtn(t('Close'), close, true))
-    })
+    // what was left behind: files no note used, and attachments a space
+    // does not keep — said, with the reason, rather than silently dropped
+    for (const p of others) {
+      if (used.has(p.file)) continue
+      // named as it would have arrived — a Notion path without its ids
+      skipped.push({ path: mig.mediaPath(p.path), reason: IMAGE_FILE.test(p.path) ? 'unreferenced' : 'attachment' })
+    }
+    this.openOverlay(t('Import complete'), (card, close) => renderImportReport(card, close, {
+      report: mig.report,
+      skipped,
+      images: { embedded, bytes: embeddedBytes, unresolved, declined },
+      designed,
+    }))
   }
 
   // ---- find and replace ----------------------------------------------------
@@ -7254,7 +7256,7 @@ async function walkEntry(entry: FileSystemEntry, base: string, out: PickedFile[]
 /** Is this drop an IMPORT (markdown, or any folder) rather than an image? */
 function isImportDrop(dt: DataTransfer | null): boolean {
   if (!dt) return false
-  if ([...dt.files].some((f) => NOTE_EXT.test(f.name) || SPACE_EXT.test(f.name))) return true
+  if ([...dt.files].some((f) => NOTE_EXT.test(f.name) || SPACE_EXT.test(f.name) || CSV_EXT.test(f.name) || ZIP_EXT.test(f.name))) return true
   return [...dt.items].some((i) => i.webkitGetAsEntry?.()?.isDirectory)
 }
 

@@ -225,6 +225,14 @@ jobs:
         # left alone, ⇧⌘E on a selection, a chip unfolded and redrawn, the
         # reading view with no source field, and a save with no chip in it.
         run: node scripts/test-spaces-math-browser.mjs
+      - name: A Notion export and an Obsidian vault import into the built shell (spaces, Chromium)
+        # A .zip dropped on the window opens with the app's own bounded
+        # reader (no network): pages in the tree, the database a table of 3
+        # measured rows, hostile entries (`../`, `C:/`, a ~1000:1 run) refused
+        # and named in the report, ONE undo removes the pages and the fields
+        # together; a vault picked as a folder brings its frontmatter as
+        # fields, aliases and #tags. Light and dark.
+        run: node scripts/test-spaces-import-browser.mjs
       - name: id.bento.page passkey association files never publish a placeholder
         # scripts/well-known.mjs fills /.well-known/apple-app-site-association
         # and assetlinks.json from site-src/id-host/well-known/ for the rp,

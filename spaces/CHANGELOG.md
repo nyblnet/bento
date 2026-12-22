@@ -469,6 +469,47 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   formulas. An older copy of the app shows an equation as its TeX source, and
   saving there keeps it.
 
+- **Leaving Notion is one drag.** Drop a Notion "Markdown & CSV" export on the
+  window — the .zip exactly as it downloaded, or its unzipped folder — and it
+  arrives as pages. The 32-character ids come off every name; a page and the
+  folder of its children become one page with its subpages under it; links
+  between pages (Notion writes them as relative, %20-encoded paths) become
+  real page links; images inside the export are embedded like any other
+  imported image, and other attachments (a PDF, a recording) are named in the
+  text and in the report rather than carried. **A database arrives as a database:** its CSV becomes a page
+  holding a table view, with one page per row carrying the row's values as
+  typed properties — a "Status" column lands on the tracker's own Status (so
+  "In progress" is In progress), dates are dates (a date range gets a start
+  and an end field), numbers are numbers, checkboxes and multi-selects keep
+  their options, and the rows keep the CSV's order. A plain CSV dropped on its
+  own becomes a database the same way.
+
+  The .zip is opened by the file itself — no network, no library — and it is
+  opened warily: names that point outside the export, password-protected
+  entries and anything that expands far past its size (a "zip bomb") are left
+  out, along with caps on the number of files and the total size.
+
+- **Obsidian properties become fields.** Imported frontmatter is no longer
+  only kept as a folded block: a key whose type is not in doubt becomes a
+  property on the page — a key with a few values used across many notes (a
+  status) becomes a select, dates become dates, numbers numbers, lists labels;
+  a key that is a number in one note and a word in another stays text.
+  `aliases` become the page's aliases (and `[[links]]` by alias inside the
+  same vault now resolve), and `tags` become #tags in the page. Whatever
+  cannot be mapped — nested values, Obsidian's own settings like
+  `cssclasses` — stays in the folded block exactly as written, so nothing is
+  lost. Relative `[text](other.md)` links between notes become page links too.
+
+- **An import report that says what happened.** After any Markdown, Notion or
+  CSV import: how many pages, databases and resolved links arrived, which
+  `[[links]]` named notes that were not in the import (by name), which files
+  were not imported and why, and which new fields were added. One ⌘Z still
+  takes the whole import back — pages, values and the fields it added.
+
+  Nothing new enters the file format: an imported space is pages, `prop` and
+  `view` blocks, `doc.fields` and page aliases, all of which earlier builds
+  already read.
+
 - **A timeline and a workload chart, as view layouts.** The one layout control
   cycles through two more shapes. `gantt` draws a bar per page from its start
   date to its due date, with today marked and overdue work outlined; `workload`

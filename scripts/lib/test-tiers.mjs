@@ -75,6 +75,8 @@ export const ENTRIES = [
   { rig: 'test-spaces-ctxmenu-browser.mjs', tier: 'fast', why: 'spaces\' context menus driven by trusted input in the built shell (about 4 s alone here, 5 s inside a local quick check; one page load); the rules themselves are fast rows in test-spaces-ctxmenu.ts' },
   { rig: 'test-spaces-a11y-browser.mjs', tier: 'fast', why: 'spaces through Chromium\'s accessibility tree: landmarks, the page tree and its keys, names on every control (about 2 s here, one page load)' },
   { rig: 'test-spaces-columns.ts', tier: 'fast', why: 'spaces columns in node: the model operations, widths, Markdown, the older-build path, a CRDT merge and the deck (under 1 s after a 1 s esbuild bundle)' },
+  { rig: 'test-spaces-import-browser.mjs', tier: 'fast', why: 'the only end-to-end check of the Notion and Obsidian import: a zip dropped on the built shell, light and dark (about 3 s here)' },
+  { rig: 'test-spaces-import-notion.ts', tier: 'fast', why: 'the import plan and the zip reader\'s bounds in node, no browser (under 1 s)' },
   { rig: 'test-dash-gate-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for dash: boots behind its gate (2 s)' },
   { rig: 'test-type-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for type (3 s)' },
   { rig: 'test-talk-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for talk: boots from file://, posts, reopens its saved copy (2 s)' },

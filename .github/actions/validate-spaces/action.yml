@@ -385,6 +385,17 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-spaces-math.ts
 
+    - name: spaces Notion export and Obsidian properties import
+      # Leaving Notion is one drag: ids off every name, a page and its folder
+      # as one page, %20 links resolved to page links, a database CSV as row
+      # pages with typed values and a table view, frontmatter as fields only
+      # where the type is not in doubt (the rest stays verbatim). Hostile
+      # names, cells and keys (`__proto__`, `../`, markup) and the zip
+      # reader's bounds (count, total, ratio, under-declared size, CRC) are
+      # all asserted here; the browser half is test-spaces-import-browser.mjs.
+      shell: bento-step {0}
+      run: node scripts/test-spaces-import-notion.ts
+
     - name: Mermaid flowchart ⇄ diagram rig
       # spaces/src/diagram/: our own Mermaid flowchart parser and layered
       # layout (the mermaid library is megabytes and nothing is fetched at
