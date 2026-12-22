@@ -65,6 +65,9 @@ function aroundRange(host: HTMLElement, r: Range): [string, string] {
   const tail = document.createRange()
   tail.selectNodeContents(host)
   tail.setStart(r.endContainer, r.endOffset)
+  // a line emptied by a cut holds the engine's own placeholder <br>, which is
+  // nobody's text: kept, it became a line break after everything pasted
+  if (!host.textContent && host.childNodes.length === 1 && host.firstChild!.nodeName === 'BR') return ['', '']
   return [fragmentHtml(head.cloneContents()), fragmentHtml(tail.cloneContents())]
 }
 

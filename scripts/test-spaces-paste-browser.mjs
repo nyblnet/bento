@@ -411,6 +411,18 @@ try {
     await settle(page)
 
   })
+  await section('shell: a whole line cut and pasted back', async () => {
+    await seed(page, [{ id: 'w1', type: 'p', html: 'one <strong>bold</strong> line' }])
+    await settle(page)
+    await page.locator('[data-edit="w1"]').click()
+    await page.keyboard.press('Home')
+    await page.keyboard.press('Shift+End')
+    await page.keyboard.press('Control+x')
+    await settle(page)
+    await page.keyboard.press('Control+v')
+    await settle(page)
+    eq((await blocksOf(page)).map((b) => b.html.replace(/&nbsp;/g, ' ')), ['one <strong>bold</strong> line'], 'it is the line it was, with no line break left behind it')
+  })
   await section('shell: a paste too big for one go', async () => {
     await seed(page, [{ id: 'y1', type: 'p', html: '' }])
     await settle(page)
