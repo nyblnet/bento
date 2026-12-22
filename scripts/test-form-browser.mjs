@@ -3259,6 +3259,31 @@ try {
     ok(editor.accept.includes('.bin, image/png') && editor.accept.includes('4'),
       `the file question's inspector shows its accepted types and its largest size in KB (${JSON.stringify(editor)})`)
     if (SHOTS) await fileCard.screenshot({ path: join(SHOTS, 'signature-builder.png') })
+    // the file card's placeholder (the largest size, when none is set) is a
+    // hint to read: at least 4.5:1 on the field, light and dark, measured
+    const phContrast = () => owner.locator('[data-builder] [data-item="s-opt"]').evaluate((card) => {
+      const rgb = (s) => { const c = document.createElement('canvas').getContext('2d'); c.fillStyle = '#000'; c.fillStyle = s; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data] }
+      const over = (top, under) => [0, 1, 2].map((i) => top[i] * (top[3] / 255) + under[i] * (1 - top[3] / 255))
+      const lum = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+      const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05) }
+      const bgOf = (el) => { for (let n = el; n; n = n.parentElement) { const c = rgb(getComputedStyle(n).backgroundColor); if (c[3] === 255) return c.slice(0, 3) } return [255, 255, 255] }
+      return [...card.querySelectorAll('input[placeholder]')].filter((i) => !i.value && i.placeholder).map((i) => {
+        const bg = bgOf(i)
+        const ph = getComputedStyle(i, '::placeholder')
+        const a = parseFloat(ph.opacity)
+        const fg = rgb(ph.color)
+        return Math.round(ratio(over([fg[0], fg[1], fg[2], fg[3] * (Number.isNaN(a) ? 1 : a)], bg), bg) * 100) / 100
+      })
+    })
+    const phLight = await phContrast()
+    await owner.emulateMedia({ colorScheme: 'dark' })
+    await owner.waitForFunction(() => document.documentElement.dataset.theme === 'dark', null, { timeout: 3000 }).catch(() => {})
+    const phDark = await phContrast()
+    const darkOn = await owner.evaluate(() => document.documentElement.dataset.theme)
+    await owner.emulateMedia({ colorScheme: 'light' })
+    await owner.waitForFunction(() => document.documentElement.dataset.theme !== 'dark', null, { timeout: 3000 }).catch(() => {})
+    ok(darkOn === 'dark' && phLight.length >= 1 && phDark.length === phLight.length && [...phLight, ...phDark].every((r) => r >= 4.5),
+      `the file card's placeholders read at 4.5:1 or more, light and dark (${JSON.stringify({ light: phLight, dark: phDark, theme: darkOn })})`)
     const sigFile = join(tmp, 'sign.bento.html')
     writeFileSync(sigFile, await owner.evaluate(() => window.bento.serializeCopy()))
 

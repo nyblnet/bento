@@ -214,7 +214,8 @@ bento/form has not been released yet.
   that an owner file opened by an older build still keeps it. A file's name
   and a typed name never carry direction marks that could disguise them, a
   long or CJK typed name is fitted into the box, and a refused pick on an
-  optional file question never blocks Submit.
+  optional file question never blocks Submit. The file card's hints read at
+  4.5:1 or more in dark mode too.
 
 - **Answer recall, hidden fields and prefilled links.** A question's label or
   help, a text block or the confirmation message can recall an earlier answer:
