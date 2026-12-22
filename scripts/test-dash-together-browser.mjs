@@ -17,7 +17,9 @@ const SHELL = process.env.DASH_SHELL
   ? new URL(`file://${process.env.DASH_SHELL}`).href
   : new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href
 const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {})
-const page = await (await browser.newContext({ viewport: { width: 1280, height: 860 } })).newPage()
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } })
+await ctx.grantPermissions(['clipboard-read', 'clipboard-write']) // the headless shell grants neither by itself
+const page = await ctx.newPage()
 page.setDefaultTimeout(5000)
 const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
