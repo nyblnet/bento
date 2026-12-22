@@ -18968,10 +18968,19 @@ on top of "server mail is a cache" above.
   `news`; notifications@/receipts@-style senders, receipt subjects, no-reply senders and Auto-Submitted for
   `receipts`), cached in memory by message id. Nothing is added to the stored summary.
 - **Keys (mail view):** `y` lets the sender in, `n` screens out (only while the target conversation is waiting;
-  `n` in the calendar is quick add, scoped by view). Tab / Shift+Tab change split only while focus is on the list
-  (a click on it, or `j` / `k` from nothing, puts it there); with focus on nothing Tab moves focus into the page
-  as usual, so a keyboard user can always reach the controls; listed in the sheet as `shown` entries, handled in
-  the view's key hook.
+  `n` in the calendar is quick add, scoped by view). `}` / `{` are next / previous split from anywhere in the mail
+  view (ordinary commands, in the sheet). **Tab and Shift+Tab are never taken.** An earlier cut made Tab change
+  split while focus was on the list, which meant Tab could never leave the list in the inbox: a keyboard trap
+  (WCAG 2.1.2), found when the list became one Tab stop. Rejected for good; do not bring back a Tab binding.
+- **The strip is a WAI-ARIA tablist** (automatic activation): tabs with `role=tab`, `aria-selected`,
+  `aria-controls` on the list (which the open tab labels), and a roving tabindex, so the tabs are one Tab stop;
+  with focus on a tab ←/→ (wrapping) and Home/End move and open, Enter/Space open. New split and Edit sit beside
+  the tablist, not in it (a tablist owns only tabs).
+- **Verdicts are kept across refreshes** (`screener.ts`), keyed per conversation by its messages' ids, source
+  lengths, folders, flags and labels, and valid only while the classifier's `rev` is unchanged (rules, splits,
+  labels, folders, screening with who I wrote to and who was in before, my address, the zone). A replace, undo
+  or redo forgets them. An unrelated refresh no longer re-runs the classification of every inbox conversation
+  (about 5 ms of 6 at 5,000).
 
 ## 2026-12-21 — bento/mail: how search reads OR, groups and relative dates (unreleased)
 

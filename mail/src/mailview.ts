@@ -239,14 +239,13 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     me: () => myAddress()?.addr ?? '',
     tz: () => tz,
     index: () => index,
-    inboxShown: () => !query && sel.kind === 'folder' && folderById(sel.id)?.role === 'inbox',
+    inboxShown: () => !query && !files.active() && sel.kind === 'folder' && folderById(sel.id)?.role === 'inbox',
     listShown: () => (!query && sel.kind === 'list' ? sel.id as ListId : null),
     redraw: () => renderList(),
     showList: (id) => select({ kind: 'list', id }),
     target: () => target(),
     stepPast: (th) => stepPast(th),
     searchText: () => search.value.trim(),
-    reading: () => !!openMsg,
   });
   listPane.insertBefore(splits.strip, rowsBox);
   // ── the Files view takes the list pane's place (files-view.ts)
@@ -1233,6 +1232,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     const h = why === 'commit' ? hint : null;
     hint = null;
     if (why === 'replace') { openMsg = ''; cursorMsg = ''; parsed.clear(); bodies.clear(); bodiesRev++; }
+    if (why !== 'commit') splits.forget();
     refresh(h);
   });
 
@@ -1321,7 +1321,6 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
         // Esc with nothing left to clear leaves Files, back to the folder
         if (e.key === 'Escape') { select(sel); rowsBox.focus(); return true; }
       }
-      if (splits.key(e)) return true;
       switch (e.key) {
         // the arrow keys scroll an open conversation; j and k always move
         case 'ArrowDown': if (openMsg) return false; moveCursor(1); return true;

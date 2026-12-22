@@ -76,7 +76,9 @@ Three rules the format is built on:
 - `src/model.ts`: the format, `emptyDoc()`, `parseDoc()`. Pure, no DOM.
 - `src/rules.ts`: the rules engine. Which split a message is in, whether it
   waits as a new sender, and what a rule files or labels on import. Pure, no DOM.
-- `src/screener.ts`: the split tabs over the inbox, the New senders cards and
+- `src/screener.ts`: the split tabs over the inbox (a WAI-ARIA tablist: one
+  Tab stop, ←/→ and Home/End between tabs; `{` and `}` change split from
+  anywhere in the mail view; Tab is never taken), the New senders cards and
   lists, and the dialogs that turn decisions into rules.
 - `src/store.ts`: `Store`, one undo step per `commit`, the unsaved flag. Undo
   snapshots share the message sources rather than copying them, and never move
