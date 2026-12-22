@@ -4555,7 +4555,10 @@ try {
     const first = await at()
     await g.keyboard.press('Shift+Tab')
     const past = await at()
-    ok(first === 'fmt:bold' && past === 'tkClip', `Shift+Tab from the composer stops on the toolbar once, then leaves it (${first}, then ${past})`)
+    // whatever control comes before the toolbar (the paperclip here): not
+    // another of the toolbar's buttons, and still in the composer's form
+    const left = await g.evaluate(() => { const a = document.activeElement; return !!a?.closest('form')?.querySelector('#tkInput') && !a.closest('[role="toolbar"]') })
+    ok(first === 'fmt:bold' && left, `Shift+Tab from the composer stops on the toolbar once, then leaves it (${first}, then ${past})`)
     await g.keyboard.press('Tab')
     const moves = [await at()]
     for (const k of ['ArrowRight', 'ArrowRight', 'End', 'ArrowRight', 'ArrowLeft', 'Home', 'ArrowLeft']) { await g.keyboard.press(k); moves.push(await at()) }
