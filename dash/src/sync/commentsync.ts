@@ -205,17 +205,17 @@ export function applyCommentPart(
   }
   if (key === CM_BODY) {
     if (!isObj(v)) return false
-    v = { ...v, id } // the node names the thread; a body cannot rename it
+    const body: Record<string, unknown> = { ...v, id } // the node names the thread; a body cannot rename it
     if (!cur && isGone(eng, node)) {
-      eng.stash[node][key] = { v: clone(v), r: [r[0], r[1]] }
+      eng.stash[node][key] = { v: clone(body), r: [r[0], r[1]] }
       return false
     }
     if (!cur) {
-      const c = buildThread(clone(v), undefined, [])
+      const c = buildThread(clone(body), undefined, [])
       applyPatch(doc, { op: 'setComment', sheet: sh, id, comment: c, at: slotFor(raw, c) })
       return true
     }
-    next = buildThread(clone(v), resOf(cur), Array.isArray(cur.replies) ? cur.replies : [])
+    next = buildThread(clone(body), resOf(cur), Array.isArray(cur.replies) ? cur.replies : [])
   } else if (key === CM_RES || isReplyKey(key)) {
     if (!cur) {
       // Not here — not delivered yet, or deleted. Park under this register;
