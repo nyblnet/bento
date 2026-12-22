@@ -19468,3 +19468,30 @@ something a later change could undo without noticing.
   this size is the kernel's: the sync session's flush diffs the whole document a quarter second after every
   local change (one task of about 0.6 s at 5,000 pages, 1.3 s at 10,000), and that is a kernel
   change, reported rather than worked around.
+
+
+## 2026-12-22 — spaces: where two features meet, which one gives way
+
+Settled while combining the open spaces branches (branch `claude/spaces-integration`). Each point is a place where
+two features were right alone and wrong together; scripts/test-spaces-together-browser.mjs holds the ones that show
+in a browser.
+
+- **"What is in the space" is `livePages` / `index.trashed`, never `doc.pages`.** A deleted page stays in the
+  file, so every list, picker, relation, rollup, reminder, export and import asks trash.ts. A copy for somebody
+  else (reading copy, page as a space, HTML, Word, slides) names it nowhere: relation ids and their stored text,
+  view scopes and filters, page types and templates included. A link into it keeps its own words, as before.
+  Undo and New page keep working while a deleted page is on screen; what would write on it does not.
+- **One of each.** One clipboard writer for blocks (clipboard.ts), used by block selection, the block menu and
+  ⌘C; one duplicate and one move for pages (pageops.ts), used by the page list and the command palette; one
+  "Copy link to block" (the one that scrolls); one `.zip` entry point (importui.ts `archiveHolds` looks at the names
+  inside: notes, or a document); one copy listener for chips, formulas and mentions alike (atmentionui.ts).
+- **A block link always arrives.** `followAnchor` opens the reader's folds and the toggle headings in the way, for
+  the outline, contents, backlinks, reminders and the side pane, without editing the document.
+- **A feature that listens on the page surface attaches to each pane** (`SplitHost.attach`), and one that keeps
+  state about it lets go when the focus moves (`SplitHost.drive`). Painting the pane without the focus touches
+  neither. What listens on the document does so once: the window is built again by a language change.
+- **The windowed page list is the accessible tree.** Folds, arrows, type-ahead and "3 of 40" come from the whole
+  list, whatever rows are drawn; the one tab stop is always drawn. The keyboard moves with the arrows, not Tab.
+- **A formula cannot name a relation or a rollup, and a rollup cannot add up a formula.** Both are refused with a
+  message, rather than settled by an evaluation order.
+- **A column layout is not nesting** for Tab on selected blocks either: a block leaves a column by being dragged.
