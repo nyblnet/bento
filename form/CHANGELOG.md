@@ -15,6 +15,20 @@ from every earlier version, and unknown fields are preserved. Versions follow
 
 bento/form has not been released yet.
 
+- **The new builder holds every editor.** On the outline / canvas / inspector
+  builder, the Question tab has validation, a file's options, Insert answer…,
+  what answers and options add to a calculation and quiz feedback; the Logic
+  tab has conditions (on a calculation too), Go to a page based on the answer,
+  After this page and the flow; the Form tab has closing, endings,
+  calculations (with the note that weights travel in the copy), where
+  responses come back, the collector's timings, Prefilled link…, Translate…
+  and Design. Esc in a field and an input method's Esc leave the card open;
+  the page title's two inputs stay in step; tabs keep their names when they
+  show only icons; Tab through a title selects nothing; a card's picture
+  follows the inspector; a collector's next person starts on the form's own
+  view; Replace questions never takes a theme or settings beyond the prompt's
+  from a pasted reply.
+
 - **Themes and one question at a time meet the rest.** The trust line and
   the closed notice sit in the themed header card; the closed screen, every
   ending, the receipt, "Email my response" and the quiz review are drawn in
