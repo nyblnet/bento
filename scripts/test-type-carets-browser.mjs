@@ -248,7 +248,11 @@ try {
 
   // 8. A tab that leaves takes its caret with it.
   await A.close({ runBeforeUnload: true })  // the tab's 'bye' frame is sent from beforeunload
-  await B.waitForFunction(() => ![...document.querySelectorAll('.t-carets .t-rc')].some((g) => !g.dataset.actor.startsWith('evil')), null, { timeout: 5000 }).then(() => ok(true, 'a departed peer\'s caret is removed'), () => ok(false, 'a departed peer\'s caret is removed'))
+  // STAYS gone: a frame sent as the tab hid used to bring it back 2 ms later,
+  // so looking once could pass on the moment in between.
+  await B.waitForTimeout(600)
+  const left = await B.evaluate(() => [...document.querySelectorAll('.t-carets .t-rc')].filter((g) => !g.dataset.actor.startsWith('evil')).length)
+  ok(left === 0, `a departed peer's caret is removed, and stays removed (${left} left)`)
   await ctx.close()
 } catch (e) {
   failures++

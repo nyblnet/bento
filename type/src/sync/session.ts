@@ -178,6 +178,30 @@ export class SyncSession extends KernelSession {
     super(typeHost(store, caret, onRemoteApplied, (fn) => { fns.add(fn); return () => fns.delete(fn); }));
     this.#caretFns = fns;
     this.#caret = caret;
+    this.#stayGone();
+  }
+
+  /**
+   * A closing tab says `bye`, and THEN turns hidden, which makes the kernel
+   * send one more presence frame: peers took it for a newcomer and kept the
+   * caret of someone who had left on screen until the 75 s sweep. Say `bye`
+   * again after that frame. This listener is added after the kernel's own, so
+   * it runs after it. The right fix is in the kernel (no presence once the
+   * page is leaving); this goes when that lands.
+   */
+  #stayGone(): void {
+    if (typeof document === 'undefined') return;
+    let leaving = false;
+    addEventListener('beforeunload', () => {
+      leaving = true;
+      // "Leave site?" answered No: still here. Timers stop while it is asked,
+      // and a page that does leave never reaches this one.
+      setTimeout(() => { leaving = false; }, 1000);
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (!leaving || document.visibilityState !== 'hidden') return;
+      (this as unknown as { broadcast(f: { t: 'bye'; a: string }): void }).broadcast({ t: 'bye', a: this.actor });
+    });
   }
 
   /**
