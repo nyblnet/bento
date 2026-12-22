@@ -14,6 +14,7 @@
 
 import { el } from './chrome.ts';
 import { t } from './i18n.ts';
+import { isRemoteMessage } from './remote.ts';
 import type { AppContext } from './ctx.ts';
 import type { Folder, StoredMessage } from './model.ts';
 import { uid } from './model.ts';
@@ -255,7 +256,9 @@ export function openComposer(ctx: AppContext, init: Draft): void {
     const raw = source();
     const sum = summarize(raw);
     ctx.store.commit((doc) => {
-      if (init.draftId) {
+      // A draft from the server is a cache no file keeps (remote.ts): what was
+      // written here becomes a draft of the file's own beside it.
+      if (init.draftId && !isRemoteMessage(init.draftId)) {
         for (const f of doc.folders) {
           const m = f.messages.find((x) => x.id === init.draftId);
           if (m) { m.raw = raw; m.sum = sum; m.added = Date.now(); return; }
