@@ -388,10 +388,18 @@ runs:
       # names returns plain segments only; and the races — reply ∥ resolve,
       # reply ∥ reply, edit ∥ resolve, delete ∥ reply then undo, a part that
       # beats its thread, snapshot forks, 120 random 3-replica histories —
-      # converge with nothing lost. A negative control runs the old
-      # whole-array register and proves the race check catches it.
+      # converge with nothing lost; and an undo takes back only what the
+      # person changed, in both delivery orders. The negative control (the old
+      # whole-array register) runs in the next step, on the old engine.
       shell: bento-step {0}
       run: node scripts/test-dash-comment-threads.ts
+
+    - name: bento/dash comment threads with an older build in the room
+      # The real old engine (git archive of main before thread parts) writes its
+      # whole-list register among up-to-date copies: every delivery order ends
+      # in one state, and nothing an up-to-date copy wrote is lost.
+      shell: bento-step {0}
+      run: node scripts/test-dash-comment-oldbuild.ts
 
     - name: dash recovery rig
       # Every branch of the offer/no-offer decision, with no DOM and no

@@ -20,8 +20,10 @@
 //      and never let a name reorder or break out of the text around it.
 //   3. THE RACES. A reply and a Resolve made at the same instant must BOTH
 //      survive on every replica, whatever order the ops arrive in. The
-//      whole-array register this replaced kept one — the negative control at
-//      the foot runs that path and proves the check catches it.
+//      whole-array register this replaced kept one — the negative control in
+//      test-dash-comment-oldbuild.ts runs that path and proves it does.
+//   4. UNDO, which reverts what the person changed and nothing a collaborator
+//      did since.
 
 import { registerHooks } from 'node:module'
 
@@ -120,13 +122,13 @@ console.log('\nthread operations')
   ok(C.editCommentPatch(sheetOf(store.doc), id, '   ') === null, 'an edit to blank is refused')
 
   // resolve / reopen
-  const beforeResolve = JSON.stringify(store.doc)
+  const beforeResolve = JSON.stringify(store.doc.sheets) // not `modified`, which is a clock
   store.commit(C.setResolvedPatch(sheetOf(store.doc), id, true, 'Priya')!)
   const r = thread(store.doc, id)
   ok(r.resolved === true && r.resolvedBy === 'Priya' && typeof r.resolvedAt === 'string',
     'resolving records who resolved it and when')
   store.commit(C.setResolvedPatch(sheetOf(store.doc), id, false)!)
-  ok(JSON.stringify(store.doc) === beforeResolve,
+  ok(JSON.stringify(store.doc.sheets) === beforeResolve,
     'reopening removes all three keys — resolve → reopen is byte-identical')
 
   // delete a reply
@@ -277,6 +279,7 @@ class Replica {
   doc = fresh()
   state: InstanceType<typeof DashSync>
   undoStack: Patch[][] = []
+  redoStack: Patch[][] = []
   out: Op[] = []
   actor: string
   constructor(actor: string) {
@@ -300,9 +303,19 @@ class Replica {
     if (!e) return
     const list = e.filter((x) => committable(this.doc, x))
     const ops = this.state.local(this.doc, list)
-    for (const x of list) applyPatch(this.doc, x)
+    const inv: Patch[] = []
+    for (const x of list) inv.unshift(applyPatch(this.doc, x).inverse)
     this.state.settle(this.doc)
+    this.redoStack.push(inv)
     this.out.push(...clone(ops))
+  }
+  /** Undo of the undo, from the inverse the store would have kept. */
+  redo(): void {
+    const e = this.redoStack.pop()
+    if (!e) return
+    this.undoStack.push(e)
+    this.undo()
+    this.undoStack.push(this.redoStack.pop()!)
   }
   take(): Op[] { const o = this.out; this.out = []; return o }
   receive(ops: Op[]): void { this.state.apply(this.doc, clone(ops)) }
@@ -447,6 +460,92 @@ console.log('\nconvergence — the races a thread actually has')
   }
 }
 
+console.log('\nundo takes back only what the person changed')
+{
+  // Each case: A does `step`, B does `theirs`, A undoes. In the first order B's
+  // work reaches A before the undo; in the second they cross on the wire. Both
+  // replicas must agree and `expect` must hold on both.
+  const undoCase = (name: string, step: (a: Replica, id: string) => void, theirs: (b: Replica, id: string) => void,
+    expect: (t: Comment | undefined, order: string) => boolean, redo?: (t: Comment | undefined, order: string) => boolean): void => {
+    for (const order of ['seen first', 'crossing']) {
+      const A = new Replica('A'), B = new Replica('B')
+      const c = C.newComment(A.sheet(), { kind: 'sheet' }, 'A', 'the text')
+      A.commit(C.addCommentPatch(A.sheet(), c))
+      A.commit(C.replyPatch(A.sheet(), c.id, 'A', 'first reply'))
+      link([A, B], [0, 1])
+      step(A, c.id)
+      if (order === 'seen first') {
+        link([A, B], [0, 1])
+        theirs(B, c.id)
+        link([A, B], [1, 0])
+        A.undo()
+      } else {
+        theirs(B, c.id)
+        A.undo()
+      }
+      link([A, B], [0, 1])
+      const show = (): string => JSON.stringify(thread(A.doc, c.id) ?? null).slice(0, 220)
+      ok(fingerprint(A) === fingerprint(B) && expect(thread(A.doc, c.id), order), `${name} (${order})${expect(thread(A.doc, c.id), order) ? '' : `: ${show()}`}`)
+      if (!redo) continue
+      A.redo()
+      link([A, B], [0, 1])
+      ok(fingerprint(A) === fingerprint(B) && redo(thread(A.doc, c.id), order), `… and redo (${order})${redo(thread(A.doc, c.id), order) ? '' : `: ${show()}`}`)
+    }
+  }
+  // sorted: two replies in one millisecond have no order to assert
+  const texts = (t?: Comment): string => (t?.replies ?? []).map((r) => r.text).sort().join('|')
+  const reply = (r: Replica, id: string, text = 'their reply'): void => r.commit(C.replyPatch(r.sheet(), id, r.actor, text))
+  const both = 'first reply|their reply'
+  undoCase('undo of Resolve keeps a reply made since', (a, id) => a.commit(C.setResolvedPatch(a.sheet(), id, true, 'A')), reply,
+    (t) => t?.resolved === undefined && texts(t) === both, (t) => t?.resolved === true && texts(t) === both)
+  undoCase('undo of an edit keeps their reply and their Resolve', (a, id) => a.commit(C.editCommentPatch(a.sheet(), id, 'changed')),
+    (b, id) => { reply(b, id); b.commit(C.setResolvedPatch(b.sheet(), id, true, 'B')) },
+    (t) => t?.text === 'the text' && t.resolvedBy === 'B' && texts(t) === both, (t) => t?.text === 'changed' && texts(t) === both)
+  undoCase('undo of a reply removes that reply and no other', (a, id) => reply(a, id, 'mine'), reply,
+    (t) => texts(t) === both, (t) => texts(t) === 'first reply|mine|their reply')
+  undoCase('undo of deleting a reply puts it back beside theirs', (a, id) => a.commit(C.deleteReplyPatch(a.sheet(), id, thread(a.doc, id).replies![0].id)), reply,
+    (t) => texts(t) === both, (t) => texts(t) === 'their reply')
+  for (const [what, step] of [
+    ['Resolve', (a: Replica, id: string) => a.commit(C.setResolvedPatch(a.sheet(), id, true, 'A'))],
+    ['an edit', (a: Replica, id: string) => a.commit(C.editCommentPatch(a.sheet(), id, 'changed'))],
+    ['a reply', (a: Replica, id: string) => reply(a, id, 'mine')],
+  ] as const) {
+    undoCase(`undo of ${what} leaves a thread they deleted deleted`, step, (b, id) => b.commit(C.deleteCommentPatch(b.sheet(), id)),
+      (t) => t === undefined, (t) => t === undefined)
+  }
+  undoCase('undo of Resolve leaves their later Reopen and Resolve alone', (a, id) => a.commit(C.setResolvedPatch(a.sheet(), id, true, 'A')),
+    (b, id) => { b.commit(C.setResolvedPatch(b.sheet(), id, !thread(b.doc, id).resolved, 'B')); if (!thread(b.doc, id).resolved) b.commit(C.setResolvedPatch(b.sheet(), id, true, 'B')) },
+    (t, order) => order === 'crossing' || t?.resolvedBy === 'B')
+  undoCase('undo of Delete brings the thread back with a reply they wrote meanwhile', (a, id) => a.commit(C.deleteCommentPatch(a.sheet(), id)),
+    (b, id) => { if (thread(b.doc, id)) reply(b, id) }, (t, order) => texts(t) === (order === 'crossing' ? both : 'first reply'))
+  undoCase('…and without one they removed meanwhile', (a, id) => a.commit(C.deleteCommentPatch(a.sheet(), id)),
+    (b, id) => { if (thread(b.doc, id)) b.commit(C.deleteReplyPatch(b.sheet(), id, thread(b.doc, id).replies![0].id)) },
+    (t, order) => t !== undefined && texts(t) === (order === 'crossing' ? '' : 'first reply'))
+  {
+    // undoing the ADD of a thread somebody has answered
+    const A = new Replica('A'), B = new Replica('B')
+    const c = C.newComment(A.sheet(), { kind: 'sheet' }, 'A', 'question')
+    A.commit(C.addCommentPatch(A.sheet(), c)); link([A, B], [0, 1])
+    reply(B, c.id); link([A, B], [0, 1])
+    A.undo(); link([A, B], [0, 1])
+    ok(texts(thread(A.doc, c.id)) === 'their reply' && fingerprint(A) === fingerprint(B), 'undo of adding a comment somebody answered keeps the thread and the answer')
+  }
+  {
+    // the real Store, alone: with nobody else about, undo is still byte-exact
+    const { store, id } = seeded()
+    const st = (): string => JSON.stringify(store.doc.sheets)
+    const s0 = st()
+    store.commit(C.replyPatch(sheetOf(store.doc), id, 'x', 'r')!)
+    store.commit(C.setResolvedPatch(sheetOf(store.doc), id, true, 'x')!)
+    store.commit(C.deleteCommentPatch(sheetOf(store.doc), id)!)
+    const s1 = st()
+    store.undo(); store.undo(); store.undo()
+    ok(st() === s0, 'three undos in the store restore the file exactly')
+    store.redo(); store.redo(); store.redo()
+    ok(st() === s1, 'and three redos')
+  }
+}
+
 console.log('\nconvergence — randomized')
 {
   function mulberry32(seed: number) {
@@ -480,6 +579,7 @@ console.log('\nconvergence — randomized')
       else if (roll < 0.76 && t.replies?.length) r.commit(C.deleteReplyPatch(s, t.id, pick(t.replies).id))
       else if (roll < 0.82) r.commit(C.deleteCommentPatch(s, t.id))
       else if (roll < 0.9) r.undo()
+      else if (roll < 0.94) r.redo()
       // ship this replica's ops into the per-(from,to) FIFO queues
       const i = rs.indexOf(r)
       const ops = r.take()
@@ -508,27 +608,9 @@ console.log('\nconvergence — randomized')
   ok(bad === 0, `${SEEDS} random 3-replica histories (add/reply/resolve/reopen/edit/delete/undo) all converge`)
 }
 
-// ------------------------------------------------------- negative control
-
-console.log('\nnegative control')
-{
-  // The path this replaced: the whole array as one register on the sheet. Run
-  // the reply ∥ resolve race through it and the reply is gone on every replica.
-  const A = new Replica('A'), B = new Replica('B')
-  const c = C.newComment(A.sheet(), { kind: 'sheet' }, 'A', 'thread')
-  const whole = (s: TableSheet, next: Comment[]): Patch =>
-    ({ op: 'setSheetProps', sheet: s.id, props: { comments: next } } as Patch)
-  A.commit(whole(A.sheet(), [c]))
-  link([A, B], [0])
-  A.commit(whole(A.sheet(), [{ ...c, replies: [{ id: 'r', author: 'A', at: c.at, text: 'reply' }] }]))
-  B.commit(whole(B.sheet(), [{ ...c, resolved: true }]))
-  link([A, B], [0, 1])
-  const t = thread(A.doc, c.id)
-  const bothSurvived = t.replies?.length === 1 && t.resolved === true
-  checks++
-  if (bothSurvived) { failures++; console.log('  FAIL  the whole-array register kept both — the race check would not discriminate') }
-  else console.log('  ok    the whole-array register loses one side of reply ∥ resolve — caught')
-}
+// The negative control (the whole list as one register loses one side of
+// reply ∥ resolve) runs in test-dash-comment-oldbuild.ts, on the old engine
+// itself: here it was this engine being handed the old op, which it now merges.
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)

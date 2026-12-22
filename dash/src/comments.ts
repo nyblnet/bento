@@ -798,7 +798,9 @@ export class CommentsUI {
 
     // ⌘⌥M / Ctrl+Alt+M — Sheets' shortcut — and Shift+F2, Excel's. It cannot
     // collide with the grid's typing path, which main.ts gates on no modifier
-    // at all. `code`, not only `key`: ⌥M on a Mac types "µ".
+    // at all. With ⌘, `code` as well as `key`: ⌥M on a Mac types "µ". With Ctrl
+    // only the letter counts, because AltGr IS Ctrl+Alt on Windows: AltGr+M is
+    // how a German keyboard types µ, and that is a character, not a shortcut.
     //
     // CAPTURE phase, because select.ts maps F2 to "edit the cell" whatever the
     // Shift key says — Shift+F2 must be ours before the grid sees it. Neither
@@ -807,7 +809,10 @@ export class CommentsUI {
     this.onKey = (e: KeyboardEvent): void => {
       const tgt = e.target as HTMLElement | null
       const inField = !!tgt && (tgt.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tgt.tagName))
-      const sheetsKey = (e.metaKey || e.ctrlKey) && e.altKey && (e.code === 'KeyM' || e.key.toLowerCase() === 'm')
+      const letterM = e.key.toLowerCase() === 'm'
+      const sheetsKey = e.altKey && (e.metaKey
+        ? letterM || e.code === 'KeyM'
+        : e.ctrlKey && letterM && !e.getModifierState?.('AltGraph'))
       const excelKey = e.key === 'F2' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey
       if (!sheetsKey && !excelKey) return
       if (inField && !sheetsKey) return

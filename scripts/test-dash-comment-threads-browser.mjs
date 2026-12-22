@@ -25,7 +25,10 @@ function ok(cond, msg) {
   if (!cond) { failures++; console.log(`  FAIL  ${msg}`) } else console.log(`  ok    ${msg}`)
 }
 
-const SHELL = new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href
+// DASH_SHELL=<path> runs it against another build (the fails-on-old-code check).
+const SHELL = process.env.DASH_SHELL
+  ? new URL(`file://${process.env.DASH_SHELL}`).href
+  : new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1 })
 const page = await ctx.newPage()
@@ -181,6 +184,42 @@ await page.locator('.dxc-panel').focus()
 await page.keyboard.press('Escape')
 await page.waitForTimeout(60)
 ok(await page.locator('.dxc-panel').count() === 0, 'Escape closes the panel')
+
+// 7. AltGr+M types µ on a German keyboard, and Windows reports AltGr as
+// Ctrl+Alt. A trusted keydown, then the character ONLY if the page let the key
+// through — which is what the browser does on Windows; on Linux it will not
+// insert text for Ctrl+Alt by itself, whatever the page says.
+{
+  const cdp = await page.context().newCDPSession(page)
+  const altgr = async (key, code) => {
+    const base = { modifiers: 3 /* Alt|Ctrl */, key, code, windowsVirtualKeyCode: 77 }
+    await page.evaluate(() => { window.__down = null; addEventListener('keydown', (e) => { queueMicrotask(() => setTimeout(() => { window.__down = e.defaultPrevented }, 0)) }, { capture: true, once: true }) })
+    await cdp.send('Input.dispatchKeyEvent', { ...base, type: 'rawKeyDown' })
+    await page.waitForTimeout(40)
+    if (await page.evaluate(() => window.__down) === false) await cdp.send('Input.dispatchKeyEvent', { type: 'char', text: key, key })
+    await cdp.send('Input.dispatchKeyEvent', { ...base, type: 'keyUp' })
+    await page.waitForTimeout(80)
+  }
+  const pops = () => page.locator('.dxc-pop').count()
+  const title = page.locator('input.dx-title')
+  await title.click(); await page.keyboard.press('End')
+  await altgr('µ', 'KeyM')
+  ok((await title.inputValue()).endsWith('µ') && await pops() === 0, `µ goes into the title, and no comment opens (${await title.inputValue()})`)
+  await page.keyboard.press('Escape')
+  const cell = page.locator('.dg-sizer .dg-row[data-row="1"] .dg-cell[data-ci="0"]')
+  await cell.click(); await page.keyboard.press('F2'); await page.waitForTimeout(80)
+  await altgr('µ', 'KeyM')
+  const inCell = await page.evaluate(() => document.activeElement?.classList.contains('dg-editing') ? document.activeElement.textContent : null)
+  ok(inCell !== null && inCell.includes('µ') && await pops() === 0, `µ goes into a cell being edited, which stays open (${inCell})`)
+  await page.keyboard.press('Escape')
+  await altgr('m', 'KeyM')
+  ok(await pops() === 1, 'control: Ctrl+Alt+M still opens a comment')
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => document.querySelector('.dg-cursor').dispatchEvent(new KeyboardEvent('keydown', { key: 'µ', code: 'KeyM', metaKey: true, altKey: true, bubbles: true, cancelable: true })))
+  await page.waitForTimeout(80)
+  ok(await pops() === 1, 'control: ⌘⌥M opens one on a Mac, where the key reads µ')
+  await page.keyboard.press('Escape')
+}
 
 ok(errors.length === 0, `no page errors (${errors.join(' | ')})`)
 await browser.close()

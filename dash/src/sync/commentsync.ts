@@ -13,8 +13,10 @@
 //
 //   b          the thread's BODY — everything except its replies and its
 //              resolution (anchor, author, at, text, edited, mentions, `was`,
-//              and any field a newer build adds). Absent = the thread is
-//              deleted.
+//              and any field a newer build adds).
+//   x          DELETED — `true`, or absent for a thread that is there. Not a
+//              value of `b`: an edit crossing a delete is the later write half
+//              the time, and brought the thread back when it was.
 //   k          the RESOLUTION — `{resolved, resolvedBy, resolvedAt}`; absent
 //              means open, exactly as the file spells it.
 //   y␟<reply>  one REPLY, keyed by its id; absent = that reply was deleted.
@@ -24,13 +26,13 @@
 //   reply  ∥ reply        both survive (different reply ids)
 //   edit   ∥ resolve      both survive
 //   edit   ∥ edit         the later edit wins (same register — honest LWW)
-//   delete ∥ reply        the thread is deleted; the reply PARKS in the
-//                         engine's stash and comes back if the delete is
+//   delete ∥ anything     the thread is deleted; the reply (or edit, or
+//                         resolve) PARKS in the engine's stash and comes back if the delete is
 //                         undone, but only while its register is still the
 //                         winner — the rule the engine already applies to a
 //                         dead row's cell values.
 //
-// No node is ever born or buried: liveness is the `b` register. A part that
+// No node is ever born or buried: liveness is the `x` register. A part that
 // arrives for a thread this replica does not hold (not yet delivered, or
 // deleted) parks under its own register and `reconcileComments` replays it the
 // moment the thread exists. Delivery order therefore cannot change the result.
@@ -50,6 +52,12 @@
 
 import { applyPatch, type Patch } from '../store.ts'
 import type { Comment, DashDoc, Sheet } from '../model.ts'
+import {
+  CM_BODY, CM_GONE, CM_RES, bodyOf, buildThread, clone, cmReplyKey, idOf, isObj, keyable, resOf, revertThread,
+  slotFor, stableText, threadOf, threadParts,
+} from '../commentparts.ts'
+
+export { CM_BODY, CM_GONE, CM_RES, buildThread, cmReplyKey, slotFor, stableText, threadParts }
 
 const NS = '\u001f'
 type Reg = [number, string]
@@ -59,96 +67,7 @@ export const isCmNode = (n: string): boolean => n.charCodeAt(0) === 109 /* 'm' *
 const cmSheet = (n: string): string => n.slice(2, n.indexOf(NS, 2))
 const cmId = (n: string): string => n.slice(n.indexOf(NS, 2) + 1)
 
-export const CM_BODY = 'b'
-export const CM_RES = 'k'
-export const cmReplyKey = (rid: string): string => `y${NS}${rid}`
 const isReplyKey = (k: string): boolean => k.charCodeAt(0) === 121 /* 'y' */ && k[1] === NS
-
-/** The resolution fields, in the order a thread spells them. */
-export const RES_FIELDS = ['resolved', 'resolvedBy', 'resolvedAt'] as const
-
-const isObj = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v)
-
-const clone = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)) as T)
-
-/** Key-sorted JSON, so two equal parts compare equal whatever their key order. */
-export function stableText(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map(stableText).join(',')}]`
-  if (isObj(v)) {
-    return `{${Object.keys(v).sort().filter((k) => v[k] !== undefined)
-      .map((k) => `${JSON.stringify(k)}:${stableText(v[k])}`).join(',')}}`
-  }
-  return v === undefined ? '' : JSON.stringify(v)
-}
-
-const idOf = (c: unknown): string | undefined =>
-  isObj(c) && typeof c.id === 'string' ? c.id : undefined
-
-/** A thread id or reply id that can name a register. */
-const keyable = (id: unknown): id is string =>
-  typeof id === 'string' && id.length > 0 && !id.includes(NS)
-
-function bodyOf(c: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {}
-  for (const k of Object.keys(c)) {
-    if (k === 'replies' || (RES_FIELDS as readonly string[]).includes(k)) continue
-    out[k] = c[k]
-  }
-  return out
-}
-
-function resOf(c: Record<string, unknown>): Record<string, unknown> | undefined {
-  const out: Record<string, unknown> = {}
-  for (const k of RES_FIELDS) if (c[k] !== undefined) out[k] = c[k]
-  return Object.keys(out).length ? out : undefined
-}
-
-/** One thread, assembled the same way on every replica: body keys in the
- *  body's own order, then the resolution fields, then the replies. */
-export function buildThread(
-  body: Record<string, unknown>, res: Record<string, unknown> | undefined, replies: unknown[],
-): Comment {
-  const out: Record<string, unknown> = { ...body }
-  delete out.replies
-  for (const k of RES_FIELDS) delete out[k]
-  for (const k of RES_FIELDS) if (res && res[k] !== undefined) out[k] = res[k]
-  if (replies.length) out.replies = replies
-  return out as Comment
-}
-
-/** The parts of a thread as register key → value, or null when a reply has no
- *  id this engine can key (a hand edit) — the caller falls back to a snapshot. */
-export function threadParts(c: unknown): Map<string, unknown> | null {
-  const m = new Map<string, unknown>()
-  if (!isObj(c)) return m
-  m.set(CM_BODY, bodyOf(c))
-  const r = resOf(c)
-  if (r) m.set(CM_RES, r)
-  const reps = c.replies
-  if (reps !== undefined) {
-    if (!Array.isArray(reps)) return null
-    for (const rep of reps) {
-      if (!isObj(rep) || !keyable(rep.id)) return null
-      m.set(cmReplyKey(rep.id), rep)
-    }
-  }
-  return m
-}
-
-const sortKey = (c: unknown): [string, string] => {
-  if (!isObj(c)) return ['', '']
-  return [typeof c.at === 'string' ? c.at : '', typeof c.id === 'string' ? c.id : '']
-}
-const leq = (a: [string, string], b: [string, string]): boolean =>
-  a[0] < b[0] || (a[0] === b[0] && a[1] <= b[1])
-
-/** Where a new entry goes: after the last entry that sorts at or before it. */
-export function slotFor(list: readonly unknown[], entry: unknown): number {
-  const me = sortKey(entry)
-  for (let i = list.length - 1; i >= 0; i--) if (leq(sortKey(list[i]), me)) return i + 1
-  return 0
-}
 
 /**
  * Diff a local `setComment` into part writes, BEFORE the store applies it.
@@ -160,13 +79,36 @@ export function slotFor(list: readonly unknown[], entry: unknown): number {
  * snapshot, which is slower and always correct).
  */
 export function mintComment(
-  doc: DashDoc, p: Extract<Patch, { op: 'setComment' }>,
+  doc: DashDoc, p: Extract<Patch, { op: 'setComment' }>, eng?: Engine,
 ): Array<[string, unknown]> | null {
   if (!keyable(p.id)) return null
   const sheet = doc.sheets.find((s) => s.id === p.sheet) as (Sheet & { comments?: unknown }) | undefined
+  // An undo or redo: settle what it leaves NOW, against the thread as it is, so
+  // the parts minted below are the ones it really changes.
+  const held = new Map<string, unknown>()
+  if (p.from !== undefined && sheet) {
+    const now = threadOf(sheet, p.id)
+    const next = revertThread(now, p.from, p.comment)
+    if (now === undefined && next !== undefined && eng) {
+      // UNDOING A DELETE. Parts written while the thread was gone (somebody
+      // removed a reply, or added one) are parked here and on every replica;
+      // they are newer than this copy of the thread, so they are what returns.
+      const node = cmNode(p.sheet, p.id)
+      for (const [k, ent] of Object.entries(eng.stash[node] ?? {})) {
+        const r = eng.regs[node]?.[k]
+        // (…not a part only the FILE vouches for: a replica that never needed a
+        // register for it has nothing parked, so that one is sent.)
+        if (k !== CM_GONE && r && r[1] !== '' && cmpReg(r, ent.r) === 0) held.set(k, 'v' in ent ? ent.v : undefined)
+      }
+      delete eng.stash[node]
+    }
+    p.comment = next
+    delete p.from
+    if (held.size && isObj(next)) p.comment = overlay(next, held)
+  }
   const raw = sheet && Array.isArray(sheet.comments) ? sheet.comments as unknown[] : []
   const prev = raw.find((c) => idOf(c) === p.id)
-  if (p.comment === undefined) return prev === undefined ? [] : [[CM_BODY, undefined]]
+  if (p.comment === undefined) return prev === undefined ? [] : [[CM_GONE, true]]
   const before = threadParts(prev)
   const after = threadParts(p.comment)
   if (!before || !after) return null
@@ -184,11 +126,22 @@ export function mintComment(
   const out: Array<[string, unknown]> = []
   const keys = [...after.keys(), ...[...before.keys()].filter((k) => !after.has(k))]
   for (const k of keys) {
+    if (held.has(k)) continue // every replica restores it from its own park
     const a = after.get(k)
     if (stableText(a) === stableText(before.get(k)) && (prev !== undefined || k !== CM_BODY)) continue
     out.push([k, a])
   }
+  if (prev === undefined && eng?.regs[cmNode(p.sheet, p.id)]?.[CM_GONE]) out.push([CM_GONE, undefined])
   return out
+}
+
+/** `thread` with these parts in place of its own (undefined removes one). */
+function overlay(thread: Record<string, unknown>, parts: Map<string, unknown>): Comment {
+  const reps = (Array.isArray(thread.replies) ? thread.replies : []).filter((r) => !parts.has(cmReplyKey(String(idOf(r)))))
+  for (const [k, v] of parts) if (isReplyKey(k) && isObj(v)) reps.splice(slotFor(reps, v), 0, clone(v))
+  const res = parts.has(CM_RES) ? parts.get(CM_RES) : resOf(thread)
+  const body = parts.get(CM_BODY)
+  return buildThread(isObj(body) ? clone(body) : bodyOf(thread), isObj(res) ? clone(res) : undefined, reps)
 }
 
 interface Engine {
@@ -203,6 +156,8 @@ const commentsOf = (sheet: Sheet): unknown[] => {
   return Array.isArray(raw) ? raw : []
 }
 
+const isGone = (eng: Engine, node: string): boolean => eng.stash[node]?.[CM_GONE]?.v === true
+
 /** Park every registered part of a thread that is about to be removed. */
 export function parkThread(eng: Engine, node: string, thread: unknown): void {
   const parts = threadParts(thread)
@@ -213,7 +168,7 @@ export function parkThread(eng: Engine, node: string, thread: unknown): void {
   // stashes differ for ever about a value neither can see.
   const regs = eng.regs[node] ?? {}
   for (const [k, r] of Object.entries(regs)) {
-    if (k === CM_BODY) continue
+    if (k === CM_GONE) continue
     const v = parts.get(k)
     const st = (eng.stash[node] ??= {})
     if (st[k] && cmpReg(st[k].r, r) === 0) continue
@@ -235,14 +190,25 @@ export function applyCommentPart(
   const raw = commentsOf(sheet)
   const cur = raw.find((c) => idOf(c) === id) as Record<string, unknown> | undefined
   let next: Comment
-  if (key === CM_BODY) {
-    if (v === undefined) {
-      if (!cur) return false
+  if (key === CM_GONE) {
+    if (v !== true) {
+      // Back, if its body is here or parked: reconcileComments rebuilds it.
+      if (eng.stash[node]) delete eng.stash[node][CM_GONE]
+      return false
+    }
+    if (cur) {
       parkThread(eng, node, cur)
       applyPatch(doc, { op: 'setComment', sheet: sh, id })
-      return true
     }
+    ;(eng.stash[node] ??= {})[CM_GONE] = { v: true, r: [r[0], r[1]] }
+    return !!cur
+  }
+  if (key === CM_BODY) {
     if (!isObj(v)) return false
+    if (!cur && isGone(eng, node)) {
+      eng.stash[node][key] = { v: clone(v), r: [r[0], r[1]] }
+      return false
+    }
     if (!cur) {
       const c = buildThread(clone(v), undefined, [])
       applyPatch(doc, { op: 'setComment', sheet: sh, id, comment: c, at: slotFor(raw, c) })
@@ -288,16 +254,83 @@ export function reconcileComments(eng: Engine, doc: DashDoc): boolean {
     const sheet = doc.sheets.find((s) => s.id === cmSheet(node))
     if (!sheet) continue
     const id = cmId(node)
-    if (!commentsOf(sheet).some((c) => idOf(c) === id)) continue
     const st = eng.stash[node]
+    if (!Object.keys(st).length) { delete eng.stash[node]; continue }
+    if (isGone(eng, node)) continue
+    // The body first: it is what makes the thread the other parts land on.
+    if (!st[CM_BODY] && !commentsOf(sheet).some((c) => idOf(c) === id)) continue
     delete eng.stash[node]
-    for (const [k, ent] of Object.entries(st)) {
+    for (const [k, ent] of Object.entries(st).sort((a, b) => Number(b[0] === CM_BODY) - Number(a[0] === CM_BODY))) {
       const r = eng.regs[node]?.[k]
       if (!r || cmpReg(r, ent.r) !== 0) continue
       if (applyCommentPart(eng, doc, node, k, 'v' in ent ? ent.v : undefined, r)) changed = true
     }
   }
   return changed
+}
+
+// --- a build from before this file, in the same room ---------------------------
+//
+// Such a build writes the sheet's whole comment list as ONE register. It cannot
+// see the parts above, so its list is a list of what IT knows: a thread missing
+// from it may be one it was never told about, and a text in it may be older than
+// an edit it never saw. Taking the list as "the comments now" therefore erased
+// other people's replies, and did so on some replicas and not others, depending
+// on which arrived first.
+//
+// THE RULE: an old list only ADDS. Each part in it is a write in a class BELOW
+// every part write, ordered within the class by the list's own stamp:
+//   - anything an up-to-date build has written about a part wins over any list;
+//   - a part only lists speak of takes the newest list that has it;
+//   - a part a list does not have says nothing.
+// Parts are ordinary LWW registers, so this is order-independent for the same
+// reason the rest is, and needs no new op, no new state and no SYNC_V.
+//
+// THE COST, which is deliberate: up-to-date builds do not follow an old build's
+// delete, or its reopen, or its Resolve on a thread one of them has already
+// resolved or reopened. Losing somebody's reply is worse. (An old build can not
+// edit text or delete a reply, so nothing else is lost.)
+
+/** Below every real stamp: a lamport clock counts from 1. */
+const OLD = 2 ** 52
+/** Below every list: what the file held before anybody wrote to it. */
+const FILE_REG: Reg = [-Number.MAX_SAFE_INTEGER, '']
+
+const oldReg = (r: Reg): Reg => [Math.min(r[0], OLD - 1) - OLD, r[1]]
+
+/** The part writes in an old build's comment list, or [] for anything else. */
+export function listParts(sheet: string, list: unknown): Array<{ node: string; key: string; v: unknown }> {
+  const out: Array<{ node: string; key: string; v: unknown }> = []
+  const seen = new Set<string>()
+  for (const c of Array.isArray(list) ? list : []) {
+    const id = idOf(c)
+    if (!keyable(id) || seen.has(id)) continue
+    seen.add(id)
+    const reps = Array.isArray((c as Comment).replies) ? (c as Comment).replies! : []
+    const parts = threadParts({ ...(c as object), replies: reps.filter((r) => keyable(idOf(r))) })
+    for (const [key, v] of parts ?? []) out.push({ node: cmNode(sheet, id), key, v })
+  }
+  return out
+}
+
+/**
+ * Merge an old build's list for one sheet, stamped `r`. `set` writes one part
+ * the way the engine writes any part. Threads the file already held get a
+ * register too: a copy of the file the old build saved after deleting one has
+ * no other way to learn that this replica still has it.
+ */
+export function mergeOldList(
+  regs: Engine['regs'], sh: string, have: unknown, list: unknown, r: Reg,
+  set: (node: string, key: string, v: unknown, r: Reg) => void, skip: (node: string, key: string) => boolean = () => false,
+): void {
+  const at = oldReg(r)
+  const held = listParts(sh, have)
+  for (const p of listParts(sh, list)) {
+    const cur = regs[p.node]?.[p.key]
+    if (skip(p.node, p.key) || (cur && cmpReg(at, cur) <= 0)) continue
+    set(p.node, p.key, p.v, at)
+  }
+  for (const p of held) if (!regs[p.node]?.[p.key]) set(p.node, p.key, p.v, [...FILE_REG])
 }
 
 /** The value of one part as a remote (doc, stash) pair holds it — for a
@@ -308,11 +341,11 @@ export function remotePart(
 ): { found: boolean; v?: unknown } {
   const sheet = rdoc.sheets.find((s) => s.id === cmSheet(node))
   const thread = sheet ? commentsOf(sheet).find((c) => idOf(c) === cmId(node)) : undefined
+  if (key === CM_GONE) return { found: true, v: rstash?.[node]?.[CM_GONE]?.v === true ? true : undefined }
   if (thread !== undefined) {
     const parts = threadParts(thread)
     if (parts) return { found: true, v: parts.get(key) }
   }
-  if (key === CM_BODY) return { found: true, v: undefined } // no thread over there: deleted
   const ent = rstash?.[node]?.[key]
   if (ent && cmpReg(ent.r, r) === 0) return { found: true, v: ent.v }
   return { found: false }

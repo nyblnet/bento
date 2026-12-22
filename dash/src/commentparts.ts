@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// A comment thread as PARTS — its body, its resolution, and each reply — and
+// what an undo of one of them means. Pure functions over plain data: the store
+// (undo) and the sync engine (commentsync.ts) both read a thread this way, so
+// neither can drift from the other.
+
+import type { Comment, Sheet } from './model.ts'
+
+const NS = '\u001f'
+
+export const CM_BODY = 'b'
+export const CM_RES = 'k'
+/** true = the thread is deleted. Its own part, so no edit can undelete one. */
+export const CM_GONE = 'x'
+export const cmReplyKey = (rid: string): string => `y${NS}${rid}`
+
+/** The resolution fields, in the order a thread spells them. */
+export const RES_FIELDS = ['resolved', 'resolvedBy', 'resolvedAt'] as const
+
+export const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+
+export const clone = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)) as T)
+
+/** Key-sorted JSON, so two equal parts compare equal whatever their key order. */
+export function stableText(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stableText).join(',')}]`
+  if (isObj(v)) {
+    return `{${Object.keys(v).sort().filter((k) => v[k] !== undefined)
+      .map((k) => `${JSON.stringify(k)}:${stableText(v[k])}`).join(',')}}`
+  }
+  return v === undefined ? '' : JSON.stringify(v)
+}
+
+export const idOf = (c: unknown): string | undefined =>
+  isObj(c) && typeof c.id === 'string' ? c.id : undefined
+
+/** A thread id or reply id that can name a register. */
+export const keyable = (id: unknown): id is string =>
+  typeof id === 'string' && id.length > 0 && !id.includes(NS)
+
+export function bodyOf(c: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const k of Object.keys(c)) {
+    if (k === 'replies' || (RES_FIELDS as readonly string[]).includes(k)) continue
+    out[k] = c[k]
+  }
+  return out
+}
+
+export function resOf(c: Record<string, unknown>): Record<string, unknown> | undefined {
+  const out: Record<string, unknown> = {}
+  for (const k of RES_FIELDS) if (c[k] !== undefined) out[k] = c[k]
+  return Object.keys(out).length ? out : undefined
+}
+
+/** One thread, assembled the same way on every replica: body keys in the
+ *  body's own order, then the resolution fields, then the replies. */
+export function buildThread(
+  body: Record<string, unknown>, res: Record<string, unknown> | undefined, replies: unknown[],
+): Comment {
+  const out: Record<string, unknown> = { ...body }
+  delete out.replies
+  for (const k of RES_FIELDS) delete out[k]
+  for (const k of RES_FIELDS) if (res && res[k] !== undefined) out[k] = res[k]
+  if (replies.length) out.replies = replies
+  return out as Comment
+}
+
+/** The parts of a thread as register key → value, or null when a reply has no
+ *  id this engine can key (a hand edit) — the caller falls back to a snapshot. */
+export function threadParts(c: unknown): Map<string, unknown> | null {
+  const m = new Map<string, unknown>()
+  if (!isObj(c)) return m
+  m.set(CM_BODY, bodyOf(c))
+  const r = resOf(c)
+  if (r) m.set(CM_RES, r)
+  const reps = c.replies
+  if (reps !== undefined) {
+    if (!Array.isArray(reps)) return null
+    for (const rep of reps) {
+      if (!isObj(rep) || !keyable(rep.id)) return null
+      m.set(cmReplyKey(rep.id), rep)
+    }
+  }
+  return m
+}
+
+const sortKey = (c: unknown): [string, string] => {
+  if (!isObj(c)) return ['', '']
+  return [typeof c.at === 'string' ? c.at : '', typeof c.id === 'string' ? c.id : '']
+}
+const leq = (a: [string, string], b: [string, string]): boolean =>
+  a[0] < b[0] || (a[0] === b[0] && a[1] <= b[1])
+
+/** Where a new entry goes: after the last entry that sorts at or before it. */
+export function slotFor(list: readonly unknown[], entry: unknown): number {
+  const me = sortKey(entry)
+  for (let i = list.length - 1; i >= 0; i--) if (leq(sortKey(list[i]), me)) return i + 1
+  return 0
+}
+
+/** The thread `id` of `sheet` as it stands, or undefined. */
+export const threadOf = (sheet: Sheet, id: string): Comment | undefined => {
+  const raw = (sheet as { comments?: unknown }).comments
+  return Array.isArray(raw) ? raw.find((c) => idOf(c) === id) as Comment | undefined : undefined
+}
+
+/**
+ * What a `setComment` that REVERTS a step should leave, given the thread now.
+ *
+ * `from` is the thread as that step left it (null = it left none) and `to` is
+ * the thread before it. Between the step and its undo a collaborator may have
+ * replied, resolved, edited or deleted, and writing `to` back whole erased all
+ * of that on every replica. So an undo takes back only what is still as the
+ * person left it, one part at a time:
+ *
+ *   a part the step changed, and nobody has touched since   → goes back
+ *   a part the step did not change, or somebody has touched → stays
+ *   a thread somebody deleted                               → stays deleted
+ *   undoing an ADD, when someone else has replied           → stays, their
+ *                                                             reply with it
+ *   undoing a DELETE, when the thread is back already       → stays as it is
+ *
+ * With nothing changed in between this is exactly `to`, byte for byte.
+ */
+export function revertThread(
+  now: Comment | undefined, from: Comment | null, to: Comment | undefined,
+): Comment | undefined {
+  if (from === null) return now ?? to
+  if (now === undefined) return undefined
+  if (stableText(now) === stableText(from)) return to
+  const n = threadParts(now)
+  const f = threadParts(from)
+  if (!n || !f) return now
+  if (to === undefined) return [...n.keys()].some((k) => k[0] === 'y' && !f.has(k)) ? now : undefined
+  const t = threadParts(to)
+  if (!t) return now
+  const part = (k: string): unknown => (stableText(n.get(k)) === stableText(f.get(k)) ? t.get(k) : n.get(k))
+  const reps: unknown[] = []
+  for (const r of (now.replies ?? [])) {
+    const v = part(cmReplyKey(r.id))
+    if (v !== undefined) reps.push(v)
+  }
+  for (const r of (to.replies ?? [])) {
+    if (n.has(cmReplyKey(r.id))) continue
+    const v = part(cmReplyKey(r.id))
+    if (v !== undefined) reps.splice(slotFor(reps, v), 0, v)
+  }
+  return buildThread(part(CM_BODY) as Record<string, unknown>, part(CM_RES) as Record<string, unknown> | undefined, reps)
+}

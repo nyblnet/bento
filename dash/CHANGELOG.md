@@ -28,7 +28,9 @@ status is the authority. The first published version will say so here.
 - **A reply and a Resolve made at the same moment both survive.** Under live
   collaboration a thread now merges per part — its text, its resolution and
   each reply separately — instead of the whole sheet's comments being one
-  value where the last writer won.
+  value where the last writer won. Undo follows the same rule: it takes back
+  your own change and leaves a reply someone made since, or a thread someone
+  deleted, as it is.
 
 ## [0.3.0] — unreleased
 

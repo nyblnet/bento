@@ -154,7 +154,7 @@
 
 import { applyPatch, readCell, type Patch } from '../store.ts'
 import { APPEARANCE_FIELDS } from '../model.ts'
-import { applyCommentPart, cmNode, isCmNode, mintComment, parkThread, reconcileComments, remotePart } from './commentsync.ts'
+import { CM_GONE, applyCommentPart, cmNode, isCmNode, mergeOldList, mintComment, parkThread, reconcileComments, remotePart } from './commentsync.ts'
 import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnData, DashDoc, Sheet, TableSheet } from '../model.ts'
 
 /**
@@ -1149,7 +1149,7 @@ export class DashSync {
       }
       case 'setComment': {
         // Per-PART registers on a virtual thread node — see commentsync.ts.
-        const sets = mintComment(doc, p)
+        const sets = mintComment(doc, p, this)
         if (!sets) { this.unsynced = true; break }
         const n = cmNode(p.sheet, p.id)
         if (p.comment === undefined && sets.length) {
@@ -1159,6 +1159,7 @@ export class DashSync {
         for (const [k, v] of sets) {
           const o = push<SetOp>({ ...this.stamp(), op: 'set', n, k, ...(v === undefined ? {} : { v: clone(v) }) })
           this.setReg(n, k, [o.l, o.a])
+          if (k === CM_GONE && v === true) (this.stash[n] ??= {})[k] = { v: true, r: [o.l, o.a] }
         }
         break
       }
@@ -1389,6 +1390,9 @@ export class DashSync {
     // state free of registers nothing may ever write; mergeSnapshot refuses
     // the same keys, so a stray register would be inert either way.
     if (node === DOC_NODE && isLocalOnlyDocKey(op.k)) return
+    // Before the register is consulted: two old builds' lists each say things
+    // the other does not, so the older of them is read as well.
+    if (node[0] === 's' && op.k === 'comments') { this.applyOldComments(doc, op, res); return }
     if (older(op.l, op.a, this.reg(node, op.k))) return
     if (isCmNode(node)) { this.applyCm(doc, op, res); return }
     if (node === DOC_NODE) {
@@ -1450,6 +1454,31 @@ export class DashSync {
     if (birth && !newer(op.l, op.a, birth)) return
     if (!sheetHere || this.dead(sn)) return
     if (applyCommentPart(this, doc, node, op.k, op.v, [op.l, op.a])) res.changed = true
+  }
+
+  /** A whole comment list, from a build that has no thread parts: see
+   *  commentsync.ts, "a build from before this file". */
+  private applyOldComments(doc: DashDoc, op: SetOp, res: ApplyResult): void {
+    const sn = op.n!
+    const sheet = doc.sheets.find((s) => s.id === nodeSheet(sn))
+    if (!sheet && !this.dead(sn)) { this.pend(sn, op); return }
+    const birth = this.births[sn]
+    // Gone, or reborn since: the registers still advance and nothing is drawn,
+    // as for one part (applyCm), or replicas that saw it sooner would differ.
+    const draw = sheet && !this.dead(sn) && !(birth && !newer(op.l, op.a, birth)) ? sheet : null
+    this.mergeOldComments(doc, nodeSheet(sn), draw, op.v, [op.l, op.a], res)
+  }
+
+  private mergeOldComments(
+    doc: DashDoc, sh: string, draw: Sheet | null, list: unknown, r: Reg, res: ApplyResult,
+    skip?: (node: string, key: string) => boolean,
+  ): void {
+    const have = (draw as { comments?: unknown } | null)?.comments
+    mergeOldList(this.regs, sh, have, list, r, (node, key, v, at) => {
+      if (isUnsafeKey(node) || isUnsafeKey(key)) return
+      this.setReg(node, key, at)
+      if (draw && applyCommentPart(this, doc, node, key, v, at)) res.changed = true
+    }, skip)
   }
 
   // --- cells ----------------------------------------------------------------
@@ -2548,6 +2577,16 @@ export class DashSync {
         // the sender's room, identity and permissions are not content
         if (node === DOC_NODE && isLocalOnlyDocKey(key)) continue
         if (!regNewer(rr, this.reg(node, key))) continue
+        if (node[0] === 's' && key === 'comments') {
+          // An old build's list. A part the sender holds a register for comes
+          // through that register instead, with its own stamp.
+          const mine = doc.sheets.find((s) => shNode(s.id) === node)
+          const b = this.births[node]
+          const theirs = rById.get(nodeSheet(node)) as { comments?: unknown } | undefined
+          if (!mine || !theirs || this.dead(node) || (b && !regNewer(rr, b))) continue
+          this.mergeOldComments(doc, mine.id, mine, theirs.comments, rr, res, (n, k) => !!rstate.regs?.[n]?.[k])
+          continue
+        }
         this.setReg(node, key, clone(rr))
         if (node !== DOC_NODE) {
           const b = this.births[node]

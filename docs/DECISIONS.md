@@ -18682,15 +18682,25 @@ and its mutant rig.
 
 - **What.** dash comment threads travel as `setComment` patches (one thread by id), and the CRDT
   (`dash/src/sync/commentsync.ts`, wired from `crdt.ts`) splits each thread into a virtual node
-  `m␟<sheet>␟<thread>` with three kinds of LWW register: `b` (body: anchor, author, text, edited,
-  mentions, unknown fields; absent = deleted), `k` (resolution: resolved/resolvedBy/resolvedAt;
+  `m␟<sheet>␟<thread>` with four kinds of LWW register: `b` (body: anchor, author, text, edited,
+  mentions, unknown fields), `x` (deleted; its own part, so no edit crossing a delete revives a thread), `k` (resolution: resolved/resolvedBy/resolvedAt;
   absent = open) and `y␟<reply id>` (one per reply). Reply ∥ resolve, reply ∥ reply and edit ∥ resolve
   all keep both sides; delete beats a concurrent reply, which parks and returns if the delete is undone
   while its register still wins.
 - **Why.** `setSheetProps {comments}` was one register for every thread on the sheet, so concurrent
   replies/resolves silently kept one. Parts ride as ordinary `set` ops, so no SYNC_V bump: a build
-  without the change pends them as ops for an unknown column (inert) and simply does not see peers'
-  comment edits until it updates or a snapshot arrives.
+  without the change pends them as ops for an unknown column (inert) and does not see peers' comment
+  edits until it updates.
+- **An older build in the room** (2026-12-22) still writes the whole list. An up-to-date build reads that
+  list as ADDITIONS only: each part in it is a write in a class below every part write (stamp − 2^52),
+  ordered within the class by the list's stamp, and a part it lacks says nothing. So up-to-date copies
+  agree in every delivery order without a SYNC_V bump, and an old list never erases or reverts what an
+  up-to-date person wrote. The price: they do not follow an old build's delete or reopen of a thread,
+  nor its Resolve once one of them has resolved or reopened it. `test-dash-comment-oldbuild.ts` runs the
+  real old engine.
+- **Undo** (2026-12-22) carries the thread as the step left it (`setComment.from`) and reverts, part by
+  part, only what is still that way. A reply made since survives, a thread deleted since stays deleted,
+  and undoing the add of a comment somebody has answered leaves it. `commentparts.ts revertThread`.
 - **Order.** New threads/replies go after the last entry sorting at or before them by (at, id): a pure
   function of the set on an array in that order (everything dash writes). A hand-reordered file can
   list concurrent threads in different orders on two replicas — order only, never content.
