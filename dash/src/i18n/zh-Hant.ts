@@ -7,6 +7,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "Open link (or Ctrl+click the cell)": "開啟連結（或按住 Ctrl 點按儲存格）",
+  "dash doesn’t yet compute {fns} exactly as Excel does": "dash 尚無法完全依 Excel 的方式計算 {fns}",
   "(Blanks)": "（空白）",
   "(Select all)": "（全選）",
   "(blank)": "（空白）",

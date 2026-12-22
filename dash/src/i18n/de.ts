@@ -7,6 +7,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
+  "Open link (or Ctrl+click the cell)": "Link öffnen (oder Strg+Klick auf die Zelle)",
+  "dash doesn’t yet compute {fns} exactly as Excel does": "dash berechnet {fns} noch nicht genau wie Excel",
   "(Blanks)": "(Leer)",
   "(Select all)": "(Alle auswählen)",
   "(blank)": "(leer)",

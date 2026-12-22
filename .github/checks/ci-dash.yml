@@ -98,6 +98,19 @@ jobs:
         # dates, 3/4/2026 stays text, the formula bar shows 100% not 1, and
         # =A11+ is refused in the cell and the bar with the reason shown.
         run: node scripts/test-dash-entryparse-browser.mjs
+      - name: LET, LAMBDA and array functions typed into a spreadsheet cell
+        # =LET(x,6,y,7,x*y), =LAMBDA(x,x+1)(2) and =SEQUENCE(3,,5) are accepted
+        # at entry (an empty argument and a call straight after a LAMBDA were
+        # refused as "cannot go there"), and TEXTSPLIT, HSTACK, TAKE/VSTACK and
+        # MAP paint Excel's spilled answers, #N/A padding included, with only
+        # the anchor written into the document.
+        run: node scripts/test-dash-lambda-browser.mjs
+      - name: HYPERLINK in a spreadsheet cell opens only safe addresses
+        # The label is painted; https and mailto open on the ↗ or Ctrl/Cmd+click
+        # in a new tab with noopener,noreferrer; javascript:, data:, vbscript:
+        # and file: are plain text, carry no href anywhere, and every click
+        # opens nothing — window.open is a recorder, nothing touches the network.
+        run: node scripts/test-dash-hyperlink-browser.mjs
       - name: Dates and times in a spreadsheet cell are values
         # In New York time, with the real keyboard and a paste: 2026-03-04,
         # 2026-03-04 22:30, 9:05 and 2:30 PM store canonical values with their

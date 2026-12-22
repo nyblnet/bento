@@ -64,7 +64,7 @@
 // to be able to run (`scripts/test-dash-promote.ts`).
 
 import {
-  formatRef, formatRange, mapRefs, parseRef, qualify, REF_ERR,
+  formatRef, formatRange, formatSpan, mapRefs, parseRef, qualify, REF_ERR,
   type CellRef, type RefUnit,
 } from './a1.ts'
 import {
@@ -390,9 +390,7 @@ export function rebaseFormula(src: string, box: CellBox, dRow: number, dCol: num
   const out = mapRefs(formulaBody(src), (u: RefUnit) => {
     if (u.sheet !== undefined) {
       // another sheet: untouched, and re-qualified exactly as it was written
-      return qualify(u.sheet, u.to
-        ? `${formatRef(u.from)}:${formatRef(u.to)}`
-        : formatRef(u.from))
+      return qualify(u.sheet, u.to ? formatSpan(u.from, u.to, u.whole) : formatRef(u.from))
     }
     if (!inside(u.from) || (u.to && !inside(u.to))) { escaped = true; return REF_ERR }
     return u.to ? `${move(u.from)}:${move(u.to)}` : move(u.from)

@@ -302,7 +302,16 @@ export interface CellRecalc {
    * the cell is output rather than input.
    */
   spills: Map<string, SpillClaim>
+  /**
+   * position key → the address a HYPERLINK formula in that cell points at, as
+   * the formula computed it (unvalidated text — the grid's `safeLink` decides
+   * whether it is ever opened). Only cells whose formula names HYPERLINK.
+   */
+  links?: Map<string, string>
 }
+
+/** Does this formula name HYPERLINK, so a link-mode evaluation is worth running? */
+export const namesHyperlink = (src: string): boolean => /HYPERLINK\s*\(/i.test(src)
 
 export interface SpillClaim {
   /** the cell key of the formula that produced this value */
@@ -549,6 +558,18 @@ interface Dep {
   missing?: boolean
   /** a defined name that expands into itself — the offending spelling */
   nameCycle?: string
+  /**
+   * Where the reference sits and how big it was WRITTEN — before any clipping.
+   * `ROW(B5)` is 5 and `ROWS(A1:A10)` is 10 on a sheet that is empty, so these
+   * read the address, never the cells.
+   */
+  at?: { row: number; col: number; rows: number; cols: number }
+  /**
+   * The reference is only an ADDRESS here — the whole argument of ROW, COLUMN,
+   * ROWS or COLUMNS. Its cells are not read and it is not a dependency: `=ROW(A1)`
+   * typed into A1 is 1 in Excel, not a circular reference.
+   */
+  positional?: boolean
 }
 
 /** Cells in a rectangle, without building it — the check the cap is made of. */
@@ -588,11 +609,20 @@ export function bindRefs(src: string, scope: RefScope = NO_SHEETS): { expr: stri
       deps.push({ name, sheet, cells: [], missing: true })
       return name
     }
+    const at = {
+      row: Math.min(u.from.row, u.to?.row ?? u.from.row),
+      col: Math.min(u.from.col, u.to?.col ?? u.from.col),
+      rows: u.to ? Math.abs(u.to.row - u.from.row) + 1 : 1,
+      cols: u.to ? Math.abs(u.to.col - u.from.col) + 1 : 1,
+    }
     if (!u.to) {
-      deps.push({ name, sheet, cells: [{ ...u.from, sheet }] })
+      deps.push({ name, sheet, cells: [{ ...u.from, sheet }], at })
       return name
     }
-    if (rectSize(u.from, u.to) > RANGE_CELL_MAX) {
+    // A WHOLE column or row (`A:A`, `1:1`) is the sheet's edge by definition,
+    // not a typo, so the cap is asked of what it CLIPS to — which is what the
+    // sheet holds, and the same work as the explicit range over those cells.
+    if (!u.whole && rectSize(u.from, u.to) > RANGE_CELL_MAX) {
       deps.push({ name, sheet, cells: [], tooBig: true })
       return name
     }
@@ -604,9 +634,16 @@ export function bindRefs(src: string, scope: RefScope = NO_SHEETS): { expr: stri
     }
     if (sheet !== undefined) for (const c of cells as ScopedRef[]) c.sheet = sheet
     const width = box === null ? 0 : Math.abs(box.to.col - box.from.col) + 1
-    deps.push({ name, sheet, cells, width })
+    deps.push({ name, sheet, cells, width, at })
     return name
   })
+  // `ROW(B5)` asks where B5 IS, not what it holds — see `Dep.positional`.
+  if (/\b(?:ROWS?|COLUMNS?)\s*\(/i.test(expr)) {
+    for (const m of expr.matchAll(/\b(?:ROWS?|COLUMNS?)\s*\(\s*(_a1_\d+)\s*\)/gi)) {
+      const d = deps.find((x) => x.name === m[1])
+      if (d && !d.missing) { d.positional = true; d.cells = [] }
+    }
+  }
   // The scanner leaves `#REF!` alone (it is not a reference), so look for it in
   // the ORIGINAL text — the rewrite may have introduced names around it.
   return { expr, deps: src.includes(REF_ERR) ? [{ name: '', cells: [], dead: true }] : deps }
@@ -683,7 +720,7 @@ const ERR_NAME_CYCLE = (name: string): FormulaError =>
 export function evalCell(
   src: string,
   read: (r: ScopedRef) => Cell,
-  opts: { now?: string; cols?: Map<string, Vec>; scope?: RefScope } = {},
+  opts: { now?: string; cols?: Map<string, Vec>; scope?: RefScope; at?: { row: number; col: number } } = {},
 ): Cell {
   return evalCellArray(src, read, opts).value
 }
@@ -712,7 +749,7 @@ export interface CellResult {
 export function evalCellArray(
   src: string,
   read: (r: ScopedRef) => Cell,
-  opts: { now?: string; cols?: Map<string, Vec>; scope?: RefScope } = {},
+  opts: { now?: string; cols?: Map<string, Vec>; scope?: RefScope; at?: { row: number; col: number }; link?: boolean } = {},
 ): CellResult {
   const one = (v: Cell): CellResult => ({ value: v, rows: 1, cols: 1 })
   const { expr, deps } = bindRefs(formulaBody(src), opts.scope)
@@ -736,10 +773,14 @@ export function evalCellArray(
     // A range knows its own shape, which is what VLOOKUP and INDEX(r, row, col)
     // read to tell a 2-column table from a 20-row one.
     if (d.width !== undefined) (vec as Vec & Shaped).__cols = d.width
+    // …and where it was written, which is what ROW and COLUMN read.
+    if (d.at) (vec as Vec & Shaped).__at = d.at
     cols.set(d.name, vec)
   }
 
-  const out = evaluate(expr, { cols, n: 1, now: opts.now })
+  // `array`: a vector here is a RANGE, not a column of rows — so
+  // `CONCAT(B1:B3)` joins the three, as Excel does. `at` is this cell, for ROW().
+  const out = evaluate(expr, { cols, n: 1, now: opts.now, array: true, at: opts.at, link: opts.link })
   if (out.length <= 1) return one(out[0] ?? null)
   const shape = vecShape(out)
   return { value: out[0] ?? null, rows: shape.rows, cols: shape.cols, cells: out }
@@ -941,6 +982,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
     order: string[]
     cycles: string[]
     claims: Map<string, SpillClaim>
+    links: Map<string, string>
   }
 
   const anySpill = sheets.some((s) => s.source.spill)
@@ -1038,6 +1080,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
     }
 
     const values = new Map<string, Cell>()
+    const links = new Map<string, string>()
     const left = new Map<string, number>()
     const queue: string[] = []
     for (const [k, n] of needs) {
@@ -1148,9 +1191,17 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
       const f = formulas.get(k)!
       order.push(k)
       const res = evalCellArray(f.src, readerOf(f.at), {
-        now, cols: vectorsOf(f.at), scope: scopeOf(f.at),
+        now, cols: vectorsOf(f.at), scope: scopeOf(f.at), at: { row: f.row, col: f.col },
       })
       values.set(k, res.value)
+      // A HYPERLINK cell is evaluated a second time in link mode, so the
+      // address is whatever the formula computes — `HYPERLINK(A1, "Open")`.
+      if (namesHyperlink(f.src)) {
+        const to = evalCellArray(f.src, readerOf(f.at), {
+          now, cols: vectorsOf(f.at), scope: scopeOf(f.at), at: { row: f.row, col: f.col }, link: true,
+        }).value
+        if (typeof to === 'string' && to) links.set(k, to)
+      }
       if (res.cells && sheets[f.at]?.source.spill) {
         const a: Attempt = {
           k, at: f.at, row: f.row, col: f.col, rows: res.rows, cols: res.cols, cells: res.cells,
@@ -1214,7 +1265,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
       if (!settled.has(k)) { cycles.push(k); values.set(k, ERR_CYCLE()) }
     }
 
-    return { values, order, cycles, claims }
+    return { values, order, cycles, claims, links }
   }
 
   /** Do two passes agree about where every spill landed? */
@@ -1264,6 +1315,10 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
     out.get(keyed[Number(id.slice(0, id.indexOf(NODE_SEP)))])
   const cellOf = (id: string): string => id.slice(id.indexOf(NODE_SEP) + 1)
   for (const [id, v] of pass.values) bucket(id)?.values.set(cellOf(id), v)
+  for (const [id, to] of pass.links) {
+    const b = bucket(id)
+    if (b) (b.links ??= new Map()).set(cellOf(id), to)
+  }
   for (const id of pass.order) bucket(id)?.order.push(cellOf(id))
   for (const id of pass.cycles) bucket(id)?.cycles.push(cellOf(id))
   for (const [id, c] of pass.claims) {
