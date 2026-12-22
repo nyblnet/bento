@@ -14,6 +14,8 @@
 // the file. Everything a peer wrote reaches the screen as textContent: names,
 // channel names and message text are never markup here either (view.ts).
 
+import { claimedName } from './vouchstate.ts'
+import { whileOpen } from './whileopen.ts'
 import { t } from './i18n.ts'
 import { lsJson, lsSetJson } from '../../kernel/src/storage.ts'
 import { plain } from './md.ts'
@@ -336,6 +338,12 @@ export class Saved {
     this.fillList(body)
     d.open()
     ;(body.querySelector<HTMLElement>('.tk-hit:not(:disabled)') ?? done).focus()
+    // a listed message can disappear while the list is up
+    whileOpen(this.store, body, () => {
+      const had = body.contains(document.activeElement)
+      this.repaintList()
+      if (had) (body.querySelector<HTMLElement>('.tk-hit:not(:disabled)') ?? done).focus()
+    })
   }
 
   private repaintList(): void { if (this.dialog) this.fillList(this.dialog.body) }
@@ -353,7 +361,7 @@ export class Saved {
       const top = el('div', 'tk-meta')
       if (hit) {
         const { channel, message } = hit
-        top.appendChild(el('b', 'tk-name', message.name || t('Someone')))
+        top.appendChild(el('b', 'tk-name', claimedName(message.name) || t('Someone')))
         top.appendChild(el('span', 'tk-time', '#' + channel.name + ' · ' + when(message.at)))
         b.appendChild(top)
         b.appendChild(el('div', 'tk-text', gist(message, 240)))

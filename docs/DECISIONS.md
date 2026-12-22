@@ -19115,7 +19115,20 @@ were first merged together.
   sender's comment with it: the comment is about words that are gone, and the
   message's `text` quotes them for older builds. A comment forwarded on its own
   is its writer's words and is not affected.
-- **An expired poll takes its votes**, as it takes its reactions.
+- **Whose words a forward carries.** Forwarding a commented forward takes the
+  comment only, under its own channel's rule, and none of the original's files.
+  A forward whose text an older build edited keeps the original's time as a
+  whole, since the original's words cannot be told from the rest. Deleting a
+  channel first writes its current ttl (or none) into the forwards made from it.
+- **What is unread stays unread** when the last message read disappears: the
+  reader's mark also keeps the time of the newest message seen (`readAt`, in the
+  browser, never in the file).
+- **An expired poll takes its votes**, as it takes its reactions, and Undo of a
+  deleted poll brings them back.
+- **Known limit, mixed versions.** A build whose map list lacks `votes` or `seen`
+  keeps their changes as literal `votes.<key>` entries and never removes one, so
+  a vote or a receipt taken back can return from a file it saved. talk is
+  unreleased, so no such build is in anyone's hands but a tester's.
 - **A notification for a message that will disappear is the sealed talk's**: "New
   mention" or "New reply", no name and no quote. The operating system keeps
   notifications, and no page can reach one after its tab is closed.

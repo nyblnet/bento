@@ -45,6 +45,8 @@ export interface Held {
   pin?: unknown
   /** its reaction keys (everyone's), as they were stored */
   reacts: Record<string, number>
+  /** and, of a poll, its votes */
+  votes: Record<string, number>
   /** the pool entries its files named: bytes, and references to bytes this
    *  copy did not hold */
   assets: Record<string, string>
@@ -68,11 +70,13 @@ export function deleteHeld(doc: TalkDoc, id: string): Held | null {
     index,
     message: clone(hit.message),
     reacts: {},
+    votes: {},
     assets: {},
     blobs: {},
   }
   if (isObj(doc.pins) && Object.hasOwn(doc.pins, id)) held.pin = clone(doc.pins[id])
   if (isObj(doc.reacts)) for (const [k, v] of Object.entries(doc.reacts)) if (k.startsWith(id + ' ')) held.reacts[k] = v
+  if (isObj(doc.votes)) for (const [k, v] of Object.entries(doc.votes)) if (k.startsWith(id + ' ')) held.votes[k] = v
   for (const f of filesOf(hit.message)) {
     if (isObj(doc.assets) && typeof doc.assets[f.key] === 'string') held.assets[f.key] = doc.assets[f.key] as string
     else if (isObj(doc.blobs) && isObj(doc.blobs[f.key])) held.blobs[f.key] = clone(doc.blobs[f.key] as BlobRef)
@@ -83,7 +87,7 @@ export function deleteHeld(doc: TalkDoc, id: string): Held | null {
 
 /**
  * Put a held message back: the same id, where it was, with its files, its pin
- * and its reactions.
+ * its reactions and, of a poll, its votes.
  *
  * 'gone': its talk or its channel is not here any more (nothing changed).
  * 'here': a message with its id already is (nothing changed).
@@ -135,6 +139,12 @@ export function restoreHeld(doc: TalkDoc, held: Held): 'restored' | 'gone' | 'he
     if (doc.reacts !== undefined && !isObj(doc.reacts)) delete doc.reacts
     const reacts = (doc.reacts ??= {})
     for (const [k, v] of keys) if (!Object.hasOwn(reacts, k)) reacts[k] = v
+  }
+  const cast = Object.entries(held.votes)
+  if (cast.length) {
+    if (doc.votes !== undefined && !isObj(doc.votes)) delete doc.votes
+    const votes = (doc.votes ??= {})
+    for (const [k, v] of cast) if (!Object.hasOwn(votes, k)) votes[k] = v
   }
   return 'restored'
 }

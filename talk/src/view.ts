@@ -39,11 +39,12 @@ import { labelVoice, wireVoice } from './voice.ts'
 import { EYE, type Receipts } from './seenui.ts'
 import type { Store } from './store.ts'
 import type { ViewActions } from './commands.ts'
+import { whileOpen } from './whileopen.ts'
 import { Attention, wireJumps } from './attentionui.ts'
 import { MessageUndo } from './undotoast.ts'
 import { openTtl, paintTtlBadge, placeTtlLine } from './disappear.ts'
 import {
-  me, authorId, authorName, setAuthorName, markRead, unreadCount, mentionCount, lastRead, rememberChannel,
+  me, authorId, authorName, setAuthorName, markRead, unreadCount, mentionCount, readMark, rememberChannel,
   rememberedChannel, draft, setDraft, isMuted, setMuted, markAllRead,
 } from './viewer.ts'
 import { dayKey, dayLabel, clock, stamp, timeEl } from './when.ts'
@@ -251,7 +252,7 @@ export class View {
     // a remembered channel, if it still exists
     const remembered = rememberedChannel(this.store.doc.docId)
     if (remembered && channelOf(this.store.doc, remembered)) this.store.channelId = remembered
-    this.newFrom = lastRead(this.store.doc.docId, this.store.channelId)
+    this.newFrom = readMark(this.store.doc, this.store.channelId)
 
     this.menu = createMenu('', t('More'), { alignEnd: true, fill: (_m, _close) => this.fillMenu() })
     this.menu.trigger.classList.add('tk-btn', 'tk-icon')
@@ -748,7 +749,7 @@ export class View {
 
   private onView(): void {
     rememberChannel(this.store.doc.docId, this.store.channelId)
-    this.newFrom = lastRead(this.store.doc.docId, this.store.channelId)
+    this.newFrom = readMark(this.store.doc, this.store.channelId)
     this.shown = WINDOW
     this.setReply(null, false)
     this.editing = null
@@ -814,6 +815,8 @@ export class View {
     this.paintTyping()
     this.afterPaint?.()
     this.receipts?.paint()
+    // the message being answered is gone: the bar must not go on quoting it
+    if (this.replyTo && !findMessage(this.store.doc, this.replyTo)) this.setReply(null, false)
   }
 
   private paintList(mine: boolean): void {
@@ -955,24 +958,33 @@ export class View {
     done.type = 'button'
     const d = createDialog({ title: t('Pinned in #{name}', { name: ch.name }), content: body, actions: [done] })
     done.onclick = () => d.close()
-    for (const { message } of pinsOf(this.store.doc, ch.id)) {
-      const b = el('button', 'tk-hit')
-      b.type = 'button'
-      const top = el('div', 'tk-meta')
-      top.appendChild(el('b', 'tk-name', message.name || t('Someone')))
-      top.appendChild(el('span', 'tk-time', stamp(message.at)))
-      b.appendChild(top)
-      b.appendChild(el('div', 'tk-text', gist(message, 240)))
-      b.onclick = () => {
-        d.close()
-        if (this.query) { this.query = ''; this.$<HTMLInputElement>('tkSearch').value = ''; this.paintList(false) }
-        this.jumpTo(message.id)
+    const fill = (): void => {
+      body.replaceChildren()
+      for (const { message } of pinsOf(this.store.doc, ch.id)) {
+        const b = el('button', 'tk-hit')
+        b.type = 'button'
+        const top = el('div', 'tk-meta')
+        top.appendChild(el('b', 'tk-name', claimedName(message.name) || t('Someone')))
+        top.appendChild(el('span', 'tk-time', stamp(message.at)))
+        b.appendChild(top)
+        b.appendChild(el('div', 'tk-text', gist(message, 240)))
+        b.onclick = () => {
+          d.close()
+          if (this.query) { this.query = ''; this.$<HTMLInputElement>('tkSearch').value = ''; this.paintList(false) }
+          this.jumpTo(message.id)
+        }
+        body.appendChild(b)
       }
-      body.appendChild(b)
+      if (!body.childElementCount) body.appendChild(el('p', 'tk-dim', t('Nothing is pinned in this channel.')))
     }
-    if (!body.childElementCount) body.appendChild(el('p', 'tk-dim', t('Nothing is pinned in this channel.')))
+    fill()
     d.open()
     ;(body.querySelector<HTMLElement>('.tk-hit') ?? done).focus()
+    whileOpen(this.store, body, () => {
+      const had = body.contains(document.activeElement)
+      fill()
+      if (had) (body.querySelector<HTMLElement>('.tk-hit') ?? done).focus()
+    })
   }
 
   private pin(id: string): void {
@@ -1072,7 +1084,7 @@ export class View {
       const re = el('button', 'tk-re')
       re.type = 'button'
       if (parent) {
-        re.appendChild(el('b', '', parent.name || t('Someone')))
+        re.appendChild(el('b', '', claimedName(parent.name) || t('Someone')))
         re.appendChild(el('span', '', gist(parent, 90)))
         re.onclick = () => this.jumpTo(parent.id)
         re.dataset.ctl = 'quote'
@@ -1287,7 +1299,7 @@ export class View {
   /** Shift+Esc: every channel is read, and the "New" line goes. */
   private markAllRead(): void {
     markAllRead(this.store.doc)
-    this.newFrom = lastRead(this.store.doc.docId, this.store.channelId)
+    this.newFrom = readMark(this.store.doc, this.store.channelId)
     this.clearNewPill()
     this.paintList(false)
     this.paintChannels()
@@ -1325,7 +1337,7 @@ export class View {
     this.setReply(null, false)
     // what I just wrote is read, and so is everything above it
     markRead(this.store.doc, this.store.channelId)
-    this.newFrom = lastRead(this.store.doc.docId, this.store.channelId)
+    this.newFrom = readMark(this.store.doc, this.store.channelId)
     this.paintList(true)
     this.paintChannels()
   }
@@ -1677,7 +1689,7 @@ export class View {
     const m = id ? ch?.messages.find((x) => x.id === id) : undefined
     bar.hidden = !m
     if (m) {
-      bar.appendChild(el('span', '', t('Replying to {name}', { name: m.name || t('Someone') })))
+      bar.appendChild(el('span', '', t('Replying to {name}', { name: claimedName(m.name) || t('Someone') })))
       bar.appendChild(el('span', 'tk-replying-text', gist(m, 80)))
       const x = el('button', 'tk-btn tk-icon', '×')
       x.type = 'button'
@@ -1772,7 +1784,8 @@ export class View {
     })
   }
 
-  private confirm(title: string, text: string, okLabel: string, run: () => void, onClose?: () => void): void {
+  /** `still`: what it asks about is still here; once it is not, it closes. */
+  private confirm(title: string, text: string, okLabel: string, run: () => void, onClose?: () => void, still?: () => boolean): void {
     const body = el('div', 'tk-form')
     body.appendChild(el('p', '', text))
     const cancel = el('button', 'tk-btn', t('Cancel'))
@@ -1784,6 +1797,7 @@ export class View {
     ok.onclick = () => { d.close(); run() }
     d.open()
     ok.focus()
+    if (still) whileOpen(this.store, body, () => { if (!still()) d.close() })
   }
 
   /** "Message deleted · Undo" (undotoast.ts), made on the first delete */
@@ -1803,7 +1817,7 @@ export class View {
       this.undoBar ??= new MessageUndo(this.store, this.root.querySelector<HTMLElement>('.tk-chan')!, (s) => this.status(s))
       this.undoBar.remove(m.id)
       back()
-    }, back)
+    }, back, () => !!findMessage(this.store.doc, m.id))
   }
 
   private openExport(): void {

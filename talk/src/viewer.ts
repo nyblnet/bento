@@ -18,7 +18,7 @@
 // remembered".
 
 import { lsGet, lsSet, lsJson, lsSetJson } from '../../kernel/src/storage.ts'
-import { uid, mentionsOf, type TalkDoc, type Author, type Message } from './model.ts'
+import { FUTURE_SLACK, uid, mentionsOf, type TalkDoc, type Author, type Message } from './model.ts'
 import { unreadIn } from './activity.ts'
 
 const NAME_KEY = 'bento-author' // shared with the suite's comment author name
@@ -40,7 +40,7 @@ export function setAuthorName(name: string): void { lsSet(NAME_KEY, name.trim().
 
 export const me = (): Author => ({ by: authorId(), name: authorName() || 'Guest' })
 
-interface Marks { read: Record<string, string>; channel?: string; drafts?: Record<string, string>; muted?: Record<string, true>; notify?: true; starred?: Record<string, true>; receipts?: boolean }
+interface Marks { read: Record<string, string>; readAt?: Record<string, number>; channel?: string; drafts?: Record<string, string>; muted?: Record<string, true>; notify?: true; starred?: Record<string, true>; receipts?: boolean }
 
 const key = (docId: string): string => `bento-talk-view-${docId}`
 const load = (docId: string): Marks => {
@@ -52,21 +52,50 @@ const save = (docId: string, m: Marks): void => { lsSetJson(key(docId), m) }
 /** The id of the last message this reader has seen in a channel. */
 export const lastRead = (docId: string, channelId: string): string | undefined => load(docId).read[channelId]
 
+/** A message's time, 0 when it is none or lies further ahead than a clock can
+ *  honestly be wrong: one such message would mark everything after it read. */
+const clockOf = (m: Message, now: number): number =>
+  typeof m.at === 'number' && Number.isFinite(m.at) && m.at <= now + FUTURE_SLACK ? m.at : 0
+
+/**
+ * The read mark to count from: the last message this reader has seen that is
+ * still here. In a channel whose messages disappear, the marked message goes
+ * sooner or later, and whatever came after it is still unread. The mark keeps
+ * the time of the newest message seen (`readAt`), and what is newer counts.
+ * undefined: nothing seen is left, so everything here is new. A mark from
+ * before `readAt` was kept answers the id that is gone (nothing is called
+ * unread, as ever).
+ */
+export function readMark(doc: TalkDoc, channelId: string): string | undefined {
+  const m = load(doc.docId)
+  const mark = m.read[channelId]
+  const msgs = doc.channels.find((c) => c.id === channelId)?.messages ?? []
+  if (mark === undefined || !msgs.length || msgs.some((x) => x.id === mark)) return mark
+  const upTo = m.readAt && typeof m.readAt === 'object' && Object.hasOwn(m.readAt, channelId) ? m.readAt[channelId] : undefined
+  if (typeof upTo !== 'number') return mark
+  const now = Date.now()
+  const first = msgs.findIndex((x) => clockOf(x, now) > upTo)
+  return first < 0 ? msgs.at(-1)!.id : msgs[first - 1]?.id
+}
+
 export function markRead(doc: TalkDoc, channelId: string): void {
   const ch = doc.channels.find((c) => c.id === channelId)
   const last = ch?.messages.at(-1)?.id
   const m = load(doc.docId)
-  if (!last || m.read[channelId] === last) return
+  if (!ch || !last || m.read[channelId] === last) return
+  const now = Date.now()
   m.read[channelId] = last
+  const at = m.readAt && typeof m.readAt === 'object' ? m.readAt : {}
+  at[channelId] = ch.messages.reduce((n, x) => Math.max(n, clockOf(x, now)), 0)
+  m.readAt = at
   save(doc.docId, m)
 }
 
 /**
  * Messages in a channel this reader has not seen, written by someone else.
  *
- * Counted from the read mark's POSITION. A mark whose message was since
- * deleted is not in the list any more; then nothing is called unread, because
- * the alternative is every old message lighting up at once.
+ * Counted from the read mark's POSITION, or, when its message is gone, from
+ * where it was (readMark).
  */
 export function unreadCount(doc: TalkDoc, channelId: string, self = authorId()): number {
   return unread(doc, channelId, self).length
@@ -81,7 +110,7 @@ export function mentionCount(doc: TalkDoc, channelId: string, self = authorId())
 function unread(doc: TalkDoc, channelId: string, self: string): Message[] {
   const ch = doc.channels.find((c) => c.id === channelId)
   // one rule for the badges and the Activity inbox (activity.ts)
-  return ch ? unreadIn(ch, lastRead(doc.docId, channelId), self) : []
+  return ch ? unreadIn(ch, readMark(doc, channelId), self) : []
 }
 
 export const rememberedChannel = (docId: string): string | undefined => load(docId).channel

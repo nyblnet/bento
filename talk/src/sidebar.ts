@@ -4,7 +4,7 @@
 // The sidebar's organisation: Starred at the top, the channels, a folded
 // Archived group, and the channel browser. Also what an archived channel looks
 // like when it is open: its composer is replaced by "This channel is archived
-// · Unarchive", and its messages take no reaction, reply, edit or pin.
+// · Unarchive", and its messages take no reaction, vote, reply, edit or pin.
 //
 // view.ts keeps painting the channel buttons; arrange() runs after it and
 // moves each button into its group (channels.ts decides which). Everything
@@ -120,13 +120,13 @@ export class Sidebar {
     this.bar.setAttribute('role', 'note')
     $('tkComposer').before(this.bar)
 
-    // An archived channel's messages take no reaction, reply, edit or pin. The
+    // An archived channel's messages take no reaction, vote, reply, edit or pin. The
     // controls are hidden by sidebar.css; a reaction chip stays on show, so
     // pressing it (or Enter on it) is stopped here, before view.ts hears it.
     root.addEventListener('click', (e) => {
       if (!this.openArchived()) return
       const on = e.target as HTMLElement | null
-      if (on?.closest?.('#tkList .tk-chip, #tkList .tk-acts, #tkThreadList .tk-chip, #tkThreadList .tk-acts')) {
+      if (on?.closest?.('#tkList .tk-chip, #tkList .tk-acts, #tkList .tk-poll-opt, #tkThreadList .tk-chip, #tkThreadList .tk-acts, #tkThreadList .tk-poll-opt')) {
         e.preventDefault()
         e.stopPropagation()
       }

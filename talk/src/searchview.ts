@@ -13,6 +13,7 @@
 // day (newest first), each day read top to bottom, and each hit has the
 // message before and after it, dimmed, so it reads in its place.
 
+import { claimedName } from './vouchstate.ts'
 import { t } from './i18n.ts'
 import { plain } from './md.ts'
 import { searchTalk, isArchived, filesOf, shownFileName, type Message, type SearchHit, type TalkDoc } from './model.ts'
@@ -197,7 +198,7 @@ export function paintSearchResults(list: HTMLElement, p: SearchPaint): void {
         b.type = 'button'
         b.dataset.id = h.message.id
         const top = node('div', 'tk-meta')
-        const name = String(h.message.name ?? '') || t('Someone')
+        const name = claimedName(h.message.name) || t('Someone')
         const who = node('b', 'tk-name')
         who.appendChild(marked(name, matchRanges(name, terms)))
         top.appendChild(who)
@@ -241,7 +242,7 @@ export function paintSearchResults(list: HTMLElement, p: SearchPaint): void {
 
 function contextLine(m: Message): HTMLElement {
   const line = node('div', 'tk-ctx')
-  line.appendChild(node('b', 'tk-ctx-name', String(m.name ?? '') || t('Someone')))
+  line.appendChild(node('b', 'tk-ctx-name', claimedName(m.name) || t('Someone')))
   line.appendChild(node('span', 'tk-ctx-text', snippet(shown(m), [], 140).text))
   return line
 }

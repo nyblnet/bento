@@ -69,7 +69,7 @@ import { TALK_FIELDS, DOC_MAPS } from '../talk/src/docclass.ts'
 import { readHistory, applyImport } from '../talk/src/import.ts'
 import { writeSeen, clearSeen, readersOf, seenBy, dropDanglingSeen, seenKey } from '../talk/src/receipts.ts'
 import { setPreviewText } from '../talk/src/preview.ts'
-import { forwardMessage, fwdOf } from '../talk/src/forward.ts'
+import { forwardMessage, forwardOf, fwdOf } from '../talk/src/forward.ts'
 import { FileKeeper, applyPlan } from '../talk/src/keep.ts'
 
 let failures = 0
@@ -1005,9 +1005,16 @@ ok(TALK_SHAPE.maps.has('votes'), 'poll votes are a per-key map')
     ok(had && n === 2 && !json.includes('EXPIRED') && !json.includes('DELETED'), `${r.name}: an edit racing the expiry is in the engine's saved state, and dropParked() takes its words out`)
     ok(Object.keys((saved.collab!.sync as { tombs: object }).tombs).length === tombs, `${r.name}: every delete is still recorded`)
     const plain = clone(r.doc)
-    for (const c of plain.channels) delete c.ttl
+    for (const c of plain.channels) { delete c.ttl; delete c.ttlSet }
     plain.collab = { v: 2, room: 'w', key: 'k', on: true, sync: clone(r.engine.toJSON()) } as never
     ok(dropParked(plain) === 0 && JSON.stringify(plain).includes('DELETED-TEXT'), `${r.name}: a talk with no timer is left as the engine wrote it`)
+  }
+  for (const [name, change] of [['the timer turned off since', (d: TalkDoc) => { setTtl(d, GENERAL, 0, ANA.by, Date.now()) }], ['the timed channel deleted since', (d: TalkDoc) => { d.channels = d.channels.filter((c) => c.id !== GENERAL) }]] as const) {
+    const off = clone(a.doc)
+    change(off)
+    off.collab = { v: 2, room: 'w', key: 'k', on: true, sync: clone(a.engine.toJSON()) } as never
+    dropParked(off)
+    ok(!JSON.stringify(off).includes('EXPIRED'), `with ${name}, the words of what had expired stay out`)
   }
   // reopened from that file, the copy still refuses the message
   const saved = clone(a.doc)
@@ -1078,6 +1085,59 @@ ok(TALK_SHAPE.maps.has('votes'), 'poll votes are a per-key map')
   p.votes!['m-other 0 u-x'] = 1
   expire(p, T0 + DAY)
   ok(Object.keys(p.votes ?? {}).join() === 'm-other 0 u-x', 'an expired poll takes its votes, and no others')
+}
+
+// ---- ways a forward could still outlive, or underlive, its original --------------------
+{
+  const T0 = 1764500000000
+  const words = (d: TalkDoc): number => d.channels.flatMap((c) => c.messages).filter((m) => JSON.stringify(m).includes('SECRET')).length
+  const mk = (): { d: TalkDoc; src: string; b: string; c: string } => {
+    const d = emptyDoc('F'); const b = addChannel(d, 'b')!.id, c = addChannel(d, 'c')!.id
+    setTtl(d, GENERAL, DAY, ANA.by, T0)
+    const m = post(d, GENERAL, ANA, 'SECRET words', undefined, T0)!
+    m.files = [{ key: 'sSECRET', name: 'SECRET.pdf', mime: 'application/pdf', size: 3 }]
+    d.assets = { sSECRET: 'data:application/octet-stream;base64,AAAA' }
+    return { d, src: m.id, b, c }
+  }
+  {
+    const { d, src, b, c } = mk()
+    const one = forwardMessage(d, src, b, BEN, 'look at this', T0 + 1)!
+    const two = forwardMessage(d, one.id, c, BEN, '', T0 + 2)!
+    ok(!two.files && fwdOf(two)?.text === 'look at this', 'forwarding a commented forward takes the comment, not the original\'s files')
+    expire(d, T0 + DAY)
+    ok(words(d) === 0 && !d.assets?.sSECRET && d.channels.find((x) => x.id === c)!.messages.length === 1, 'so the file goes with the original, and the comment stays')
+  }
+  {
+    const { d, src, b, c } = mk()
+    const one = forwardMessage(d, src, b, BEN, 'note', T0 + 1)!
+    one.text = 'edited elsewhere\n' + one.text + '!' // by a build that does not know \`fwd\`
+    forwardMessage(d, one.id, c, BEN, '', T0 + 2)
+    ok(words(d) === 3 && forwardOf(d, one.id)?.fwd.ttl === DAY, 'a forward an older build edited still says how long it may live')
+    expire(d, T0 + DAY)
+    ok(words(d) === 0, 'and goes with the original, forwarded again or not')
+  }
+  {
+    const { d, src, b } = mk()
+    forwardMessage(d, src, b, BEN, 'mine', T0 + 1)
+    setTtl(d, GENERAL, 0, ANA.by, T0 + 5)
+    deleteChannel(d, GENERAL)
+    expire(d, T0 + 9 * DAY)
+    ok(words(d) === 1, 'the timer turned off and then the channel deleted: its old forwards stay')
+    const e = mk(); setTtl(e.d, GENERAL, 7 * DAY, ANA.by, T0 + 1)
+    forwardMessage(e.d, e.src, e.b, BEN, '', T0 + 2)
+    setTtl(e.d, GENERAL, DAY, ANA.by, T0 + 3)
+    deleteChannel(e.d, GENERAL)
+    expire(e.d, T0 + DAY)
+    ok(words(e.d) === 0, 'and shortened before it was deleted: they go at the shorter time')
+  }
+  {
+    // an original in a channel that keeps its messages, forwarded into one that does not
+    const d = emptyDoc('F'); const b = addChannel(d, 'b')!.id
+    const m = post(d, GENERAL, ANA, 'plain', undefined, T0)!
+    setTtl(d, b, DAY, ANA.by, T0)
+    const one = forwardMessage(d, m.id, b, BEN, '', T0 + 1)!
+    ok(forwardOf(d, one.id)?.fwd.ttl === undefined, 'words from a channel that keeps them are not called disappearing')
+  }
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

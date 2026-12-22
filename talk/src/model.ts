@@ -583,6 +583,16 @@ export function deleteChannel(doc: TalkDoc, id: string): boolean {
   for (const m of ch.messages) {
     if (doc.reacts) for (const k of Object.keys(doc.reacts)) if (k.startsWith(m.id + ' ')) delete doc.reacts[k]
   }
+  // forwards out of it keep to the rule it has NOW, which only it could tell
+  const ttl = ttlOf(ch)
+  for (const c of doc.channels) for (const m of c.messages) {
+    const f = m.fwd
+    if (!isObj(f) || f.from !== id || (typeof f.ttl === 'number' ? f.ttl : 0) === ttl) continue
+    const next: Record<string, unknown> = { ...f }
+    if (ttl) next.ttl = ttl
+    else delete next.ttl
+    m.fwd = next
+  }
   doc.channels = doc.channels.filter((c) => c.id !== id)
   if (doc.pins) for (const m of ch.messages) if (Object.hasOwn(doc.pins, m.id)) delete doc.pins[m.id]
   for (const m of ch.messages) dropVotes(doc, m.id)
@@ -1051,10 +1061,15 @@ export function adoptTtl(next: TalkDoc, open: TalkDoc): void {
 export function dropParked(doc: TalkDoc): number {
   const sync = doc.collab?.sync as { stash?: unknown } | undefined
   if (!sync || !isObj(sync.stash)) return 0
-  if (!doc.channels.some((c) => ttlOf(c) || c.messages.some((m) => fwdTtl(doc, m)))) return 0
+  // a timer turned off since counts: what expired before is still gone
+  const timed = doc.channels.some((c) => ttlOf(c) || c.ttlSet || c.messages.some((m) => fwdTtl(doc, m)))
   let n = 0
   // a message's key is "<channel id>\u001f<message id>" (kernel elKey)
-  for (const k of Object.keys(sync.stash)) if (k.includes('\u001f')) { delete sync.stash[k]; n++ }
+  // (with no timer anywhere, a deleted channel's go: it may have had one)
+  for (const k of Object.keys(sync.stash)) {
+    const i = k.indexOf('\u001f')
+    if (i > 0 && (timed || !channelOf(doc, k.slice(0, i)))) { delete sync.stash[k]; n++ }
+  }
   return n
 }
 

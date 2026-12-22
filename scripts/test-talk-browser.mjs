@@ -111,6 +111,12 @@
 //      editing, deleting and undoing far up a channel do not scroll to its
 //      end, nor does a message expiring; posting does.
 //
+//  48. found by reviewing the merged features together: a phone's channel
+//      header with every badge keeps the page its width; an archived channel
+//      takes no vote; the Forward and Saved items dialogs let go of a message
+//      that disappears; and a ✓ typed into a name is not shown in a receipt,
+//      a quote or the Forward dialog.
+//
 //  15. Export as Markdown… downloads one channel or every channel, each equal
 //      to what window.bento.markdown() returns, and in English under another
 //      interface language.
@@ -3603,6 +3609,57 @@ try {
       ok(!back.json.includes('EXPIRED-IN-RECOVERY') && back.json.includes('UNSAVED-IN-RECOVERY') && back.ttl === DAY, `restoring it brings back the unsaved message, not the expired one, and the timer stays on (${JSON.stringify({ said, ttl: back.ttl })})`)
       await r2.close()
     }
+
+    // I. a message that goes while it is quoted elsewhere on the page goes
+    // from there too; and what is unread stays unread when the last message
+    // read is the one that disappears
+    {
+      const now = Date.now()
+      const file = fileOf([
+        { id: 'm-x', by: 'u-ben', name: 'Ben', at: now - DAY + 40_000, text: 'EXPIRED-ON-SCREEN' },
+        { id: 'm-y', by: 'u-ben', name: 'Ben', at: now - 60_000, text: 'pinned and staying' }], DAY,
+      { pins: { 'm-x': { by: 'u-ben', at: now }, 'm-y': { by: 'u-ben', at: now - 1 } } })
+      file.channels.push({ id: 'c-two', name: 'two', messages: [] })
+      const open = async (name) => {
+        const pg = await dc.newPage()
+        await pg.clock.install({ time: now })
+        await pg.addInitScript(() => localStorage.setItem('bento-author', 'Ana'))
+        pages.set('/ttl-open.html', withDoc(shell, { ...file, docId: file.docId + name }))
+        await pg.goto(ORIGIN + '/ttl-open.html')
+        await pg.waitForFunction(() => window.bento?.doc)
+        return pg
+      }
+      const shows = (pg) => pg.evaluate(() => document.body.innerText.includes('EXPIRED-ON-SCREEN'))
+      const row = '#tkList .tk-msg[data-id="m-x"]'
+      const seen = {}
+      for (const [name, act] of [
+        ['reply bar', async (pg) => { await pg.hover(row); await pg.locator(row + ' .tk-act[aria-label="Reply"]').click() }],
+        ['pin list', async (pg) => { await pg.click('#tkPins') }],
+        ['delete dialog', async (pg) => {
+          await pg.evaluate(() => { const d = JSON.parse(JSON.stringify(window.bento.doc)); const id = window.bento.post('x'); d.channels[0].messages[0].by = window.bento.doc.channels[0].messages.find((m) => m.id === id).by; window.bento.loadDoc(d) })
+          await pg.hover(row); await pg.locator(row + ' .tk-act[aria-label="Delete"]').click()
+        }]]) {
+        const pg = await open(name.replace(' ', ''))
+        await act(pg)
+        const quoted = await pg.evaluate(() => [...document.querySelectorAll('#tkReplying, .bkd-card')].some((n) => n.textContent.includes('EXPIRED-ON-SCREEN')))
+        await pg.clock.runFor(110_000)
+        seen[name] = { quoted, after: await shows(pg), kept: name !== 'pin list' || await pg.$eval('.tk-pinlist', (n) => n.textContent.includes('pinned and staying')).catch(() => false) }
+        await pg.close()
+      }
+      ok(Object.values(seen).every((s) => s.quoted && !s.after && s.kept), `a message that disappears leaves the reply bar, the open pin list and the delete dialog (${JSON.stringify(seen)})`)
+
+      const u = await open('unread')
+      const badge = () => u.$eval('#tkChannels .tk-ch[data-id="c-general"] .tk-badge', (n) => n.textContent).catch(() => null)
+      await u.evaluate(() => { const d = JSON.parse(JSON.stringify(window.bento.doc)); d.channels[0].messages = [d.channels[0].messages[0]]; delete d.pins; window.bento.loadDoc(d) })
+      await u.clock.runFor(500)
+      await u.evaluate(() => { window.bento.open('c-two'); const d = JSON.parse(JSON.stringify(window.bento.doc)); d.channels[0].messages.push({ id: 'm-new', by: 'u-ben', name: 'Ben', at: Date.now(), text: 'not read yet' }); window.bento.loadDoc(d); window.bento.open('c-two') })
+      await u.clock.runFor(500)
+      const was = await badge()
+      await u.clock.runFor(110_000)
+      const still = await u.evaluate(() => window.bento.doc.channels[0].messages.map((m) => m.id).join())
+      ok(was === '1' && still === 'm-new' && await badge() === '1', `an unread message stays unread when the last one read disappears (${JSON.stringify({ was, still, now: await badge() })})`)
+      await u.close()
+    }
     await dc.close()
   }
 
@@ -5324,13 +5381,94 @@ try {
     await stay('edit', async () => { await p.hover(row); await p.click(row + ' .tk-act[aria-label="Edit"]'); await p.keyboard.type(' x'); await p.keyboard.press('Enter') })
     await stay('delete', async () => { await p.hover(row); await p.click(row + ' .tk-act[aria-label="Delete"]'); await p.click('.bkd-card .tk-danger') })
     await stay('undo', async () => { await p.locator('.tk-toast button').first().click() })
+    // a read receipt is written up to 10 s after the end was read
+    await p.click('#tkReceipts'); await p.click('#tkReceiptsOn'); await p.locator('.bkd-actions .tk-primary').click()
+    await p.evaluate(() => { document.getElementById('tkScroll').scrollTop = 1e6 })
+    await p.clock.runFor(300)
+    const wrote = () => p.evaluate(() => Object.keys(window.bento.doc.seen ?? {}).length)
+    await stay('receipt', async () => { await p.clock.runFor(12_000) })
+    ok(await wrote() === 1, 'a read receipt was written while the reader was far up')
     await stay('expiry', async () => { await p.clock.runFor(95_000) })
     ok(await p.evaluate(() => !window.bento.doc.channels[0].messages.some((m) => m.id === 'm-soon')), 'a message expired while the reader was far up')
-    ok(Object.keys(went).length === 6 && Object.values(went).every(([t, g]) => t < 200 && g > 1000), `none of these moved the reader to the end (${JSON.stringify(went)})`)
+    ok(Object.keys(went).length === 7 && Object.values(went).every(([t, g]) => t < 200 && g > 1000), `none of these moved the reader to the end (${JSON.stringify(went)})`)
     await p.evaluate(() => { document.getElementById('tkScroll').scrollTop = 40 })
     await p.fill('#tkInput', 'said now'); await p.press('#tkInput', 'Enter')
     await p.clock.runFor(400)
     ok(await gap() < 48, `posting still goes to the end (${await gap()} px from it)`)
+    await c.close()
+  }
+
+  // ---- 48. the merged features, reviewed together ------------------------------------------------------
+  {
+    const DAY = 24 * 3600_000, now = Date.now()
+    const c = await browser.newContext({ viewport: { width: 1200, height: 800 } })
+    await c.addInitScript(() => localStorage.setItem('bento-author', 'Ana'))
+    const talk = (id, channels, more = {}) => withDoc(shell, { format: 'bento/talk', version: 1, docId: 'doc-48-' + id, title: 'Merged', channels, ...more })
+    const go = async (html, size) => {
+      pages.set('/merged.html', html)
+      const p = await c.newPage()
+      if (size) await p.setViewportSize(size)
+      await p.clock.install({ time: now })
+      await p.goto(ORIGIN + '/merged.html')
+      await p.waitForFunction(() => window.bento?.doc)
+      return p
+    }
+    const ben = (id, text, at = now - 1000, more = {}) => ({ id, by: 'u-ben', name: 'Ben ✓', at, text, ...more })
+    const timer = { ttl: DAY, ttlSet: { ttl: DAY, by: 'u-ben', at: now } }
+
+    // the header with every badge there is, on a phone
+    const pins = Object.fromEntries(Array.from({ length: 12 }, (_, i) => ['m-' + i, { by: 'u-ben', at: now }]))
+    const msgs = Array.from({ length: 12 }, (_, i) => ben('m-' + i, 'line ' + i))
+    const wide = {}
+    for (const w of [375, 320]) for (const [name, extra] of [['live', {}], ['archived', { archived: { by: 'u-ben', at: now } }]]) {
+      const p = await go(talk('head' + w + name, [{ id: 'c-general', name: 'a-long-channel', topic: 'What this is about', ...timer, ...extra, messages: msgs }, { id: 'c-b', name: 'b', messages: [] }], { pins }), { width: w, height: 740 })
+      await p.evaluate(() => window.bento.open('c-general'))
+      wide[w + ' ' + name] = await p.evaluate(() => {
+        const off = [...document.querySelectorAll('.tk-chan-head > *, #tkSearch')].filter((n) => { const r = n.getBoundingClientRect(); return r.width && (r.right > innerWidth + 0.5 || r.left < -0.5) }).map((n) => n.id || n.className)
+        return [document.documentElement.scrollWidth, off.join()]
+      })
+      await p.close()
+    }
+    ok(Object.entries(wide).every(([k, [w, off]]) => w <= Number(k.split(' ')[0]) && !off), `on a phone, a channel with a timer, pins and an archive mark keeps its header on the page (${JSON.stringify(wide)})`)
+
+    // an archived channel takes no vote
+    const poll = { poll: { q: 'Q?', options: ['A', 'B'] } }
+    const v = await go(talk('vote', [{ id: 'c-general', name: 'general', messages: [ben('m-p', 'Q?', now, poll)] }, { id: 'c-b', name: 'b', messages: [] }]))
+    await v.click('#tkList .tk-poll-opt[data-option="0"]')
+    const votes = () => v.evaluate(() => Object.keys(window.bento.doc.votes ?? {}).length)
+    const open48 = await votes()
+    await v.click('#tkList .tk-poll-opt[data-option="0"]')
+    await v.evaluate(() => { window.bento.archive('c-general'); window.bento.open('c-general') })
+    await v.click('#tkList .tk-poll-opt[data-option="0"]')
+    ok(open48 === 1 && await votes() === 0, `a poll takes a vote while its channel is open, and none once it is archived (${open48}, then ${await votes()})`)
+    await v.close()
+
+    // dialogs that quote a message let go of it when it disappears
+    const seen = {}
+    for (const name of ['forward', 'saved']) {
+      const p = await go(talk(name, [{ id: 'c-general', name: 'general', ...timer, messages: [ben('m-x', 'EXPIRED-IN-DIALOG', now - DAY + 40_000), ben('m-y', 'stays')] }]))
+      const row = '#tkList [data-id="m-x"]'
+      await p.hover(row)
+      if (name === 'forward') await p.click(row + ' .tk-act-fwd')
+      else { await p.click(row + ' .tk-act-save'); await p.click('#tkSavedOpen') }
+      const card = () => p.evaluate(() => document.querySelector('.bkd-card')?.textContent.includes('EXPIRED-IN-DIALOG') ?? null)
+      const before = await card()
+      if (name === 'forward') seen.head = await p.$eval('.tk-fwd-preview .tk-fwd-head', (n) => n.textContent)
+      await p.clock.runFor(110_000)
+      seen[name] = [before, await card(), await p.evaluate(() => document.body.innerText.includes('EXPIRED-IN-DIALOG'))]
+      await p.close()
+    }
+    ok(seen.forward.join() === 'true,,false' && seen.saved.join() === 'true,false,false', `the Forward dialog closes and the saved list forgets the words (${JSON.stringify(seen)})`)
+    ok(seen.head === 'Ben in #general', `and a ✓ typed into a name is not shown in the Forward dialog (${JSON.stringify(seen.head)})`)
+
+    const n = await go(talk('tick', [{ id: 'c-general', name: 'general', messages: [ben('m-a', 'first'), ben('m-b', 'second', now, { re: 'm-a' })] }]))
+    const mine = await n.evaluate(() => window.bento.post('mine'))
+    await n.click('#tkReceipts'); await n.click('#tkReceiptsOn'); await n.locator('.bkd-actions .tk-primary').click()
+    await n.evaluate((id) => { const d = JSON.parse(JSON.stringify(window.bento.doc)); d.seen = { ...d.seen, 'c-general u-ben': { m: id, at: Date.now(), name: 'Ben ✓' } }; window.bento.loadDoc(d) }, mine)
+    await n.clock.runFor(300)
+    const said = await n.evaluate(() => ({ line: document.querySelector('.tk-seen-btn')?.textContent, quote: document.querySelector('#tkList .tk-re b')?.textContent }))
+    ok(said.line === 'Seen by Ben' && said.quote === 'Ben', `nor in a receipt or a reply's quote (${JSON.stringify(said)})`)
+    await n.close()
     await c.close()
   }
 } finally {

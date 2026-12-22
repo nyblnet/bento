@@ -499,9 +499,11 @@ mark.tk-hl { padding: 0 1px; border-radius: 3px; background: rgb(247 166 0 / 0.3
   .tk-side-open .tk-side { transform: none; }
   .tk-main { position: relative; }
   .tk-msg { padding-inline: 12px; }
-  .tk-chan-head { padding-inline: 12px; }
+  /* the badges and buttons keep their size; when they fill the row (a timer,
+     pins, archived), the search box takes the next one */
+  .tk-chan-head { padding-inline: 12px; flex-wrap: wrap; row-gap: 6px; }
   .tk-composer { padding-inline: 10px; }
-  .tk-search { flex-basis: 110px; }
+  .tk-search { flex: 1 1 110px; }
   .tk-pins-word { display: none; }
   /* floating, as on a wide screen: beside the text, five buttons leave it
      less than half the row */

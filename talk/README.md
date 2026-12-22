@@ -131,7 +131,8 @@ a password (below), light and dark themes, a phone layout, translations
   it was then, and its files. The card goes to the original while it is still
   in the talk. Files are not copied: the forward names the same bytes, so
   deleting the original keeps them. Forwarding a forward that has no comment
-  of its own forwards the original. Where it came from is a claim, like a name.
+  of its own forwards the original; one that has a comment forwards that comment,
+  without the original's files. Where it came from is a claim, like a name.
 - **#channel.** `#` in a composer offers the talk's channels, and a `#name` in
   a message is a link to that channel while one of that name exists. The text
   keeps a plain `#name`; the link is drawn when the message is shown.
@@ -350,6 +351,9 @@ a password (below), light and dark themes, a phone layout, translations
     poll takes its votes. A desktop notification for a message that will
     disappear says only "New mention" or "New reply": the system keeps it
     after the message is gone.
+  - **What is on screen follows.** A reply bar, the pin list and a delete
+    dialog that quote a message let go of it when it disappears, and what you
+    had not read stays unread when the last message you read is the one to go.
   - **Copies the browser and the sync state keep.** The recovery copy is
     rewritten without expired messages when the talk is next opened (nothing
     runs while it is closed, so until then it stays in that browser), and takes

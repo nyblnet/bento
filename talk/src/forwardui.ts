@@ -12,8 +12,9 @@
 import { t } from './i18n.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { plain } from './md.ts'
-import { channelOf, findMessage, fleeting, filesOf, shownFileName, isArchived, type Message, type TalkDoc } from './model.ts'
-import { channelChoices, channelMatches, commentOf, forwardMessage, fwdOf, splitChannels, type Fwd } from './forward.ts'
+import { channelOf, findMessage, filesOf, shownFileName, isArchived, type Message, type TalkDoc } from './model.ts'
+import { channelChoices, channelMatches, commentOf, forwardMessage, forwardOf, fwdOf, splitChannels, type Fwd } from './forward.ts'
+import { whileOpen } from './whileopen.ts'
 import { claimedName } from './vouchstate.ts'
 import type { Store } from './store.ts'
 import { me } from './viewer.ts'
@@ -53,10 +54,10 @@ export function openForward(host: ForwardHost, srcId: string): void {
   const own = commentOf(src.message).trim()
   const inner = own ? null : fwdOf(src.message)
   preview.appendChild(el('div', 'tk-fwd-head', fromWords((v) => t('{name} in #{channel}', v),
-    (inner ? inner.name : src.message.name) || t('Someone'), inner ? inner.ch : src.channel.name)))
+    claimedName(inner ? inner.name : src.message.name) || t('Someone'), inner ? inner.ch : src.channel.name)))
   preview.appendChild(el('div', 'tk-fwd-gist', plain(inner ? inner.text : own, 160) || shownFileName(filesOf(src.message)[0]?.name)))
 
-  if (fleeting(store.doc, src.channel, src.message)) {
+  if (forwardOf(store.doc, srcId)?.fwd.ttl) {
     body.appendChild(el('p', 'tk-dim', t('This message disappears, and so does its forward, at the same time.')))
   }
 
@@ -125,6 +126,8 @@ export function openForward(host: ForwardHost, srcId: string): void {
   paint()
   d.open()
   find.focus()
+  // the message can be deleted, or disappear, while its words are up here
+  whileOpen(store, body, () => { if (findMessage(store.doc, srcId)) paint(); else { d.close(); host.status(t('That message is no longer here.')) } })
 }
 
 // ───────────────────────────────────────────────────────────── the card

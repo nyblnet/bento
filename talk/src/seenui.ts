@@ -13,6 +13,7 @@
 //   line(ch, …)  the "Seen by …" line under the reader's newest message
 //   openList(…)  the "Seen by" list of one message
 
+import { claimedName } from './vouchstate.ts'
 import { t } from './i18n.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import './receipts.css'
@@ -129,9 +130,10 @@ export class Receipts {
   }
 
   private nameOf(r: Reader): string {
-    if (r.name) return r.name
+    const name = claimedName(r.name) // a ✓ in it would pose as a verified one
+    if (name) return name
     const here = this.host.peers().find((p) => p.by === r.by)
-    return here?.name || t('Someone')
+    return claimedName(here?.name) || t('Someone')
   }
 
   /**

@@ -12,11 +12,12 @@
 // marks (viewer.ts), never the talk. While the pane is open the channel under
 // it is not being read, so the view does not mark it read (View.maybeRead).
 
+import { claimedName } from './vouchstate.ts'
 import { t } from './i18n.ts'
 import { plain } from './md.ts'
 import { filesOf, shownFileName, type Message } from './model.ts'
 import type { Store } from './store.ts'
-import { authorId, lastRead, isMuted, markRead } from './viewer.ts'
+import { authorId, readMark, isMuted, markRead } from './viewer.ts'
 import { activity, allUnreads, ACTIVITY_KINDS, type ActivityKind, type ActivityItem } from './activity.ts'
 import './activity.css'
 
@@ -226,7 +227,7 @@ export class Activity {
   }
 
   private me(): string { return authorId() }
-  private marks = (channelId: string): string | undefined => lastRead(this.host.store.doc.docId, channelId)
+  private marks = (channelId: string): string | undefined => readMark(this.host.store.doc, channelId)
   private muted = (channelId: string): boolean => isMuted(this.host.store.doc.docId, channelId)
 
   /** The two entries, and the pane when it is open. Cheap enough to run on
@@ -302,7 +303,7 @@ export class Activity {
     const dot = top.appendChild(el('span', 'tk-act-dot'))
     if (x.unread) { dot.setAttribute('role', 'img'); dot.setAttribute('aria-label', t('Unread')); dot.title = t('Unread') }
     top.appendChild(el('span', 'tk-act-kind', kindLabel(kind)))
-    top.appendChild(el('b', 'tk-name', message.name || t('Someone')))
+    top.appendChild(el('b', 'tk-name', claimedName(message.name) || t('Someone')))
     top.appendChild(el('span', 'tk-time', '#' + channel.name + ' · ' + stamp(message.at)))
     b.appendChild(top)
     b.appendChild(el('div', 'tk-text', gist(message, 240)))
@@ -345,7 +346,7 @@ export class Activity {
         b.dataset.key = JSON.stringify(['u', g.channel.id, m.id])
         b.dataset.id = m.id
         const top = el('div', 'tk-meta')
-        top.appendChild(el('b', 'tk-name', m.name || t('Someone')))
+        top.appendChild(el('b', 'tk-name', claimedName(m.name) || t('Someone')))
         top.appendChild(el('span', 'tk-time', stamp(m.at)))
         b.appendChild(top)
         b.appendChild(el('div', 'tk-text', gist(m, 240)))

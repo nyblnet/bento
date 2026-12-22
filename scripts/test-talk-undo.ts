@@ -35,6 +35,7 @@ import { messageGone, SyncState, SyncEngine } from '../talk/src/sync/crdt.ts'
 import type { Op } from '../talk/src/sync/crdt.ts'
 import {
   emptyDoc, post, toggleReact, togglePin, deleteChannel, addChannel, GENERAL, bytesToAsset, assetBytes,
+  createPoll, vote, tally,
   findMessage, isPinned, reactionsOf, dropDanglingPins, type TalkDoc, type NewFile,
 } from '../talk/src/model.ts'
 import { deleteHeld, restoreHeld } from '../talk/src/undo.ts'
@@ -274,6 +275,24 @@ const deliver = (r: Replica, ops: Op[]): void => { r.engine.apply(r.doc as never
   deliver(a, gone); deliver(b, back)
   deliver(b, local(a, (x) => { x.title = 'after' }))
   ok(view(a.doc) === view(b.doc) && !a.doc.channels.some((c) => c.id === room.id), 'a restore racing its channel\'s delete converges, and the channel stays deleted')
+}
+
+// ---- a poll comes back with everyone's votes ---------------------------------------------
+{
+  const s = seed()
+  const poll = createPoll(s.d, s.d.channels[0].id, ANA, 'Lunch?', ['A', 'B'])!
+  vote(s.d, poll.id, 0, BEN.by, 1); vote(s.d, poll.id, 1, 'u-cy', 2)
+  const was = JSON.stringify(s.d.votes)
+  const one = clone(s.d)
+  const h1 = deleteHeld(one, poll.id)!
+  ok(!Object.keys(one.votes ?? {}).length && restoreHeld(one, h1) === 'restored' && JSON.stringify(one.votes) === was, 'Undo of a deleted poll brings back its votes')
+  const [a, b] = pair(s.d)
+  let held: ReturnType<typeof deleteHeld> = null
+  deliver(b, local(a, (d) => { held = deleteHeld(d, poll.id) }))
+  ok(!Object.keys(b.doc.votes ?? {}).length, 'the delete takes them on the other copy too')
+  deliver(b, local(a, (d) => { restoreHeld(d, held!) }))
+  const count = (d: TalkDoc): string => tally(d, poll.id)!.options.map((o) => o.by.join('+')).join('|')
+  ok(count(a.doc) === 'u-ben|u-cy' && count(b.doc) === 'u-ben|u-cy', `and Undo brings them back on both (${count(b.doc)})`)
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
