@@ -35,8 +35,8 @@ export class Folds {
   /** pageId → the headings this reader has folded on it */
   private state = new Map<string, Set<string>>()
   /** the page view the last apply() decorated, and its page */
-  private view: HTMLElement | null = null
-  private pageId = ''
+  /** the pages drawn now, and which page each is: two, in a split (split.ts) */
+  private views = new Map<HTMLElement, string>()
 
   constructor(private host: FoldHost) {}
 
@@ -120,7 +120,7 @@ export class Folds {
   /** Re-apply to the page in view, if it is the one that changed. */
   private refresh(pageId: string): void {
     const page = this.host.store.index.page.get(pageId)
-    if (this.view?.isConnected && this.pageId === pageId && page) this.apply(this.view, page)
+    if (page) for (const [view, id] of [...this.views]) if (view.isConnected && id === pageId) this.apply(view, page)
   }
 
   /**
@@ -129,8 +129,8 @@ export class Folds {
    * before, so a toggle re-applies rather than repaints.
    */
   apply(view: HTMLElement, page: Page): void {
-    this.view = view
-    this.pageId = page.id
+    for (const v of this.views.keys()) if (!v.isConnected) this.views.delete(v)
+    this.views.set(view, page.id)
     for (const x of view.querySelectorAll('.sp-fold, .sp-fold-more')) x.remove()
     for (const x of view.querySelectorAll('.sp-foldable, .sp-sec-shut, .sp-fold-away')) {
       x.classList.remove('sp-foldable', 'sp-sec-shut', 'sp-fold-away')
@@ -211,7 +211,9 @@ export class Folds {
     if (containerOf(b) === 'fold') {
       if (s.readOnly) return false
       s.commit(() => { b.open = !b.open }, { structure: false })
-      const view = this.view
+      // the drawing the caret is in, of the two a split can hold
+      const all = [...this.views.keys()].filter((v) => v.isConnected)
+      const view = all.find((v) => v.contains(document.activeElement)) ?? all[0]
       const el = view?.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(b.id)}"]`)
       if (view && el) {
         el.querySelector(':scope > .sp-twist')?.setAttribute('aria-expanded', String(!!b.open))
