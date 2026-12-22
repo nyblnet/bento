@@ -5,6 +5,7 @@
 // move — as pure functions over `doc.pages`, so the rules are rigged in node
 // (scripts/test-spaces-ctxmenu.ts) and the menu only commits their answer.
 
+import { trashMark } from './trash.ts'
 import type { Block, Page } from './model.ts'
 
 /** A page and everything nested under it, in `doc.pages` order, root first. */
@@ -73,7 +74,9 @@ export interface DuplicateOpts {
  * Only the root copy gets the new title; subpages keep theirs, as in Notion.
  */
 export function duplicatePages(pages: readonly Page[], id: string, o: DuplicateOpts): Page[] {
-  const ids = subtreeIds(pages, id)
+  // a subpage in the Trash was deleted: copying its parent must not make a
+  // second deleted page (nor, were its mark dropped, bring it back)
+  const ids = subtreeIds(pages.filter((p) => p.id === id || !trashMark(p)), id)
   const byId = new Map(pages.map((p) => [p.id, p]))
   const pageMap = new Map(ids.map((x) => [x, o.pageId()]))
   return ids.map((x) => {

@@ -145,6 +145,13 @@ const deep: Page[] = [
   pg('i', 'h'),
   pg('j', 'h', { archived: true }),
 ]
+// the Trash (#1319): a deleted subpage stays out of the copy, and what was under it too
+const binned = duplicatePages([
+  { id: 'r', title: 'R', blocks: [] }, { id: 'k', title: 'K', parent: 'r', blocks: [] },
+  { id: 'x', title: 'X', parent: 'r', trashed: { at: '2026-12-21T00:00:00Z' }, blocks: [] }, { id: 'xx', title: 'XX', parent: 'x', blocks: [] },
+] as never, 'r', { pageId: () => `T${++n}`, blockId: () => `U${++n}`, title: (x) => x })
+ok(binned.map((p) => p.title).join() === 'R,K', `a copy leaves out a subpage in the Trash, and its subpages (${binned.map((p) => p.title).join()})`)
+
 const dd = duplicatePages(deep, 'h', { pageId: () => `Q${++n}`, blockId: () => `C${++n}`, title: (x) => `${x} (copy)` })
 ok(dd[0].blocks[0].comments === undefined && deep[0].blocks[0].comments !== undefined, 'a BLOCK\'s threads do not travel either (the original keeps them)')
 ok(dd[0].journalHome === undefined, 'the journal\'s home page is not duplicated as a second home')

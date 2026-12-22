@@ -277,6 +277,9 @@ export class NavUi {
     b.title = tip
     b.setAttribute('aria-label', tip)
     b.setAttribute('aria-pressed', String(on))
+    // The page list is ONE tab stop (ctxmenu.ts), so its ⋯ and this are the
+    // pointer's; the keyboard has ⇧⌘F and the page's menu.
+    b.tabIndex = -1
     b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); this.toggleFavorite(pageId) })
     return b
   }

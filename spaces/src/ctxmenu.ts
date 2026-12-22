@@ -17,7 +17,7 @@
 //                the editor's own openBlockMenu, so the two cannot drift — plus
 //                the two things only a pointer-anchored menu wants: Colour
 //                (the whole block's text, through the format bar's own marks,
-//                so no format change) and Copy link to block.
+//                so no format change).
 //   a tree row   open, add a page inside, rename in place, duplicate, move to,
 //                copy link, archive, the page's full options, delete
 //   a card or a table row   open, set status, copy link, delete
@@ -307,10 +307,7 @@ export function installContextMenus(host: CtxHost): CtxApi {
           } })
           c.setAttribute('aria-haspopup', 'menu')
         }
-        const pid = s.pageId
-        row(mm, { icon: ICONS.link, label: t('Copy link to block'), run: () => {
-          void copyText(linkTo(pid, id)).then((ok) => host.notice(ok ? t('Link copied') : t('Could not copy the link')))
-        } })
+        // Copy link to block is a row of the block menu itself (blockrefsui.ts)
       },
     })
     if (m && saved && text) {
@@ -418,7 +415,7 @@ export function installContextMenus(host: CtxHost): CtxApi {
         } })
         more.setAttribute('aria-haspopup', 'menu')
         m.separator()
-        row(m, { icon: ICONS.trash, label: t('Delete…'), kbd: '⌫', desc: t('Links to it become dead'),
+        row(m, { icon: ICONS.trash, label: t('Move to Trash'), kbd: '⌫', desc: t('Restore it from the Trash at the foot of the page list'),
           run: () => host.deletePage(pageId) })
       }
     }, { returnFocus: back(), onClose: () => refocusRow(pageId) })
@@ -476,7 +473,7 @@ export function installContextMenus(host: CtxHost): CtxApi {
       } })
       if (can) {
         m.separator()
-        row(m, { icon: ICONS.trash, label: t('Delete…'), desc: t('Links to it become dead'),
+        row(m, { icon: ICONS.trash, label: t('Move to Trash'), desc: t('Restore it from the Trash at the foot of the page list'),
           run: () => host.deletePage(pageId) })
       }
     }, { returnFocus: back })

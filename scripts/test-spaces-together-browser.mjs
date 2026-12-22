@@ -128,6 +128,32 @@ await section('a favorite that is deleted', async () => {
   await p.close()
 })
 
+// ---- the right-click menu × block references --------------------------------
+await section('Copy link to block, from a right-click', async () => {
+  const p = await open([
+    { id: 'home', title: 'Home', blocks: [{ id: 'h1', type: 'p', html: 'See ' }] },
+    { id: 'long', title: 'Long page', blocks: [...Array.from({ length: 60 }, (_, i) => ({ id: `l${i}`, type: 'p', html: `line ${i}` })), { id: 'far', type: 'p', html: 'the far line' }] },
+  ])
+  await go(p, 'long')
+  await p.locator('.sp-main [data-edit="far"]').click({ button: 'right' })
+  const rows = p.locator('.bkm-open > .bkm-menu .bkm-item', { hasText: 'Copy link to block' })
+  ok(await rows.count() === 1, `the menu offers it once (${await rows.count()})`)
+  await rows.first().click()
+  await p.waitForTimeout(W)
+  await go(p, 'home')
+  await caretIn(p, 'h1')
+  await p.keyboard.press(`${MOD}+v`)
+  await p.waitForTimeout(W * 3)
+  const html = (await blocks(p)).find((b) => b.id === 'h1').html
+  ok((html.match(/href="#p\/long\/far"/g) ?? []).length === 1, `pasted, it is one link to that block (${html})`)
+  await p.locator('.sp-main [data-edit="h1"] a').click()
+  await p.waitForFunction(() => document.querySelector('.sp-main [data-edit="far"]'))
+  await p.waitForTimeout(700)
+  const at = await p.evaluate(() => { const r = document.querySelector('.sp-main [data-edit="far"]').getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), h: innerHeight } })
+  ok(at.top >= 0 && at.bottom <= at.h, `and following it scrolls to the block (${JSON.stringify(at)})`)
+  await p.close()
+})
+
 await browser.close()
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)
