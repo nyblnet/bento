@@ -24,6 +24,7 @@ import { injectFonts } from '../fonts'
 import type { Store } from '../store'
 import type { BentoDoc, TextElement } from '../model'
 import { measureElements } from '../measure'
+import { autofitActive, fitSizes } from '../autofit'
 import { ALL_THEME_FACES, BUILTIN_THEMES, applyTheme, deckText, themeMatches, tryTheme, type DeckTheme } from '../themes'
 
 export interface ThemeGalleryOpts {
@@ -80,9 +81,18 @@ const MIN_FIT = 0.7
  * renderer (measure.ts, as validate() does). Called inside the theme's
  * commit, so the theme and the fit are one undo step. Text that overflowed
  * already, or would need more than that shrink, is left as it is.
+ *
+ * A "Shrink text on overflow" box is not touched: its own pass (autofit.ts)
+ * refits it from the author's size inside the same commit, and would take a
+ * size written here for the author's choice, losing the one they made. A
+ * `preview` copy has no such pass, so those boxes are sized for it here.
  */
-export function fitAfterRestyle(doc: BentoDoc, fittedBefore: Set<string>): number {
-  const els = textsOf(doc).filter((el) => fittedBefore.has(el.id))
+export function fitAfterRestyle(doc: BentoDoc, fittedBefore: Set<string>, preview = false): number {
+  if (preview) {
+    const own = textsOf(doc).filter(autofitActive)
+    if (own.length) fitSizes(own, doc, (els) => measureElements(els, doc).map((m) => m.height)).forEach((f, i) => { own[i].fontSize = f.size })
+  }
+  const els = textsOf(doc).filter((el) => fittedBefore.has(el.id) && !autofitActive(el))
   const now = measureElements(els, doc)
   let fixed = 0
   els.forEach((el, i) => {
@@ -143,7 +153,7 @@ export function openThemeGallery(store: Store, opts: ThemeGalleryOpts = {}) {
       v = tryTheme(store.doc, slide, th, was ??= deckText(store.doc))
       // only this slide is drawn, so only its texts are measured
       if (fitted?.slide !== slide.id) fitted = { slide: slide.id, ids: fittingTexts({ ...store.doc, slides: [slide] }) }
-      fitAfterRestyle(v.preview!, fitted.ids) // the same fit as the click
+      fitAfterRestyle(v.preview!, fitted.ids, true) // the same fit as the click
       cache.set(keyOf(th), v)
     }
     return v
