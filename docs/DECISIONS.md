@@ -18863,3 +18863,17 @@ placed-table rendering):
 - **A gallery cover is only a raster image in `doc.assets`**, keyed by the cell's value; never a URL (no network,
   no read receipts) and never SVG. Forms filled by people without edit access are not this: they need the share
   zone's channel (docs/dash-unified.md) and stay deferred.
+
+## 2026-12-21 — dash field kinds: how a kind is set, and two entry rules
+
+- **Setting a kind is one commit of ordinary patches** (`dash/src/kinds.ts` `kindPatches`): leave the old
+  kind (a link writes its records' names back as text and removes its mirror), clear values a lookup/rollup
+  would hide, change the base type through `setColumn` (which converts or refuses), reshape values (text names
+  are matched to the target's first column), then the kind fields. No new patch op, so older builds, undo and
+  the CRDT all carry it as they already carry `setColumn`/`setCells`/`addColumn`.
+- **A link cell may be stored as comma text.** A text column is usually dictionary-encoded, whose dictionary
+  holds strings, so an array of rids written there lands as `"1,2"`. `ridsIn` reads both. A future encoding
+  change must keep reading the comma form.
+- **A bare number typed into a Duration is minutes** (`90` is 1:30:00); `1:30` is h:mm. Stored unit stays
+  seconds (docs/dash-unified.md).
+

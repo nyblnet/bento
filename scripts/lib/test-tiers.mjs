@@ -95,6 +95,9 @@ export const ENTRIES = [
   { rig: 'test-mail-cache-browser.mjs', tier: 'full', why: 'two engines, a browser started twice on a disk profile, a 5 s wait for a clear another tab holds up, and 10,000 timed writes' },
   { rig: 'test-mail-outgoing-browser.mjs', tier: 'full', why: 'two engines; every way out of mail driven by hand. The exact check itself is in test-mail-grants.ts (fast)' },
   { rig: 'test-mail-invite-browser.mjs', tier: 'full', why: 'two engines; the card clicked by hand. The rules are in test-mail-invite.ts (fast)' },
+  { rig: 'test-dash-links-browser.mjs', tier: 'full', why: 'a dash browser rig beyond its one headless load: two tables driven through the link picker, rollup form and star clicks (about 10 s here). The rules are in test-dash-links.ts (fast)' },
+  { rig: 'test-dash-links.ts', tier: 'fast', why: 'the field kinds\' data model and kind changes, no browser (0.6 s)' },
+  { rig: 'test-dash-links-oldshell.ts', tier: 'fast', why: 'format additivity for field kinds against two archived dash trees (1.4 s with the refs present)' },
   { rig: 'test-mail-sanitize-browser.mjs', tier: 'full', why: 'about 17 s here: one page per attack, more than a hundred, so a load cannot be hidden by the next' },
 
   // ---- platforms: what only a GitHub runner of another kind can run
