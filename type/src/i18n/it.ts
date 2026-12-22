@@ -4,6 +4,20 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "No comments match this filter.": "Nessun commento corrisponde a questo filtro.",
+  "All": "Tutti",
+  "Unresolved": "Non risolti",
+  "Resolved": "Risolti",
+  "Assigned to me": "Assegnati a me",
+  "Mentions me": "Mi menzionano",
+  "Assigned to {name}": "Assegnato a {name}",
+  "Reassign…": "Riassegna…",
+  "Assign…": "Assegna…",
+  "Unassign": "Rimuovi assegnazione",
+  "Assign this comment": "Assegna questo commento",
+  "Names are what people call themselves here — anyone can type any name.": "I nomi sono quelli che ognuno si dà qui: chiunque può digitare qualsiasi nome.",
+  "Previous comment": "Commento precedente",
+  "Next comment": "Commento successivo",
   "Turn off smart quotes and dashes": "Disattiva virgolette e trattini tipografici",
   "Turn on smart quotes and dashes": "Attiva virgolette e trattini tipografici",
   "Smart quotes and dashes on": "Virgolette e trattini tipografici attivati",

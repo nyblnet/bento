@@ -15,6 +15,20 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "No comments match this filter.": "Nenhum comentário corresponde a este filtro.",
+  "All": "Todos",
+  "Unresolved": "Não resolvidos",
+  "Resolved": "Resolvidos",
+  "Assigned to me": "Atribuídos a mim",
+  "Mentions me": "Mencionam-me",
+  "Assigned to {name}": "Atribuído a {name}",
+  "Reassign…": "Reatribuir…",
+  "Assign…": "Atribuir…",
+  "Unassign": "Remover atribuição",
+  "Assign this comment": "Atribuir este comentário",
+  "Names are what people call themselves here — anyone can type any name.": "Os nomes são os que cada pessoa usa aqui — qualquer um pode escrever qualquer nome.",
+  "Previous comment": "Comentário anterior",
+  "Next comment": "Próximo comentário",
   "Turn off smart quotes and dashes": "Desativar aspas e travessões tipográficos",
   "Turn on smart quotes and dashes": "Ativar aspas e travessões tipográficos",
   "Smart quotes and dashes on": "Aspas e travessões tipográficos ativados",

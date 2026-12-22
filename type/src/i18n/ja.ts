@@ -4,6 +4,20 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "No comments match this filter.": "このフィルターに一致するコメントはありません。",
+  "All": "すべて",
+  "Unresolved": "未解決",
+  "Resolved": "解決済み",
+  "Assigned to me": "自分に割り当て",
+  "Mentions me": "自分へのメンション",
+  "Assigned to {name}": "担当: {name}",
+  "Reassign…": "担当を変更…",
+  "Assign…": "割り当て…",
+  "Unassign": "割り当て解除",
+  "Assign this comment": "このコメントを割り当て",
+  "Names are what people call themselves here — anyone can type any name.": "ここでの名前は各自が名乗っているものです。誰でも任意の名前を入力できます。",
+  "Previous comment": "前のコメント",
+  "Next comment": "次のコメント",
   "Turn off smart quotes and dashes": "スマート引用符とダッシュをオフにする",
   "Turn on smart quotes and dashes": "スマート引用符とダッシュをオンにする",
   "Smart quotes and dashes on": "スマート引用符とダッシュ: オン",

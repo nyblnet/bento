@@ -149,6 +149,9 @@ export interface CommentThread {
   id: string; block: string; from: number; to: number;
   quote: string; messages: CommentMsg[];
   resolved?: boolean; orphan?: boolean;
+  /** who is asked to act on this thread — a self-asserted NAME, like an author
+   *  (see comments.ts `cleanAssignee`). Absent = nobody. Additive, 2026-12-21. */
+  assignee?: unknown;
 }
 
 export interface Block {

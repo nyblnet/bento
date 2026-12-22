@@ -51,6 +51,9 @@ import './comments.ts';
 // All markup/No markup/Original display modes. track.ts is the engine; this
 // is what makes an eighty-change document usable.
 import './review.ts';
+// @mentions, assigning a comment thread to someone, and the Comments panel's
+// filters (assigned to me, mentions me) — on top of comments.ts's hooks.
+import './mentions.ts';
 import './redlineview.ts';  // snapshot redlining — own panel host, see its header
 import './docxout.ts';     // ⋯ → Export to Word (.docx)…, with what Word did not get
 import './compare.ts';      // the same redline against another FILE — a view, never a merge

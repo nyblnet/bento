@@ -18849,3 +18849,30 @@ filed under that pass's `Metrics` object; print never guesses. (3) A document
 without the field prints byte-for-byte as before (pinned by scripts/test-type-linenums.ts).
 (4) The numbers are an overlay in the margin and never reflow text, so they cannot
 move a page break. Owner: type lane.
+## 2026-12-21 — bento/type: comment threads may carry an `assignee`; mentions stay plain text (type lane)
+
+**Decision.** A comment thread (`doc.comments[id]`) gains one optional field,
+`assignee: string` — a self-asserted name, exactly as self-asserted as a
+message's `author` (Bento has no accounts). Cleaned on every read
+(`comments.ts cleanAssignee`): one line, no control characters, at most 80
+characters; anything else reads as "nobody". An @mention is NOT a format
+feature: a message stores the "@Name" characters as typed, and the app draws a
+chip at render time by matching against the names the document knows (comment
+authors, tracked-change authors, live collaborators, the viewer). Filters
+("Assigned to me", "Mentions me", open, resolved) are view state in
+localStorage.
+
+**Also decided here:** `readThreadsRaw` now carries every thread and message
+key it does not know through a read and the write-back after it. Before this it
+rebuilt threads from the five keys it named, so the first comment edit in an
+older build would have erased any field a newer build added — the additivity
+rule (PLATFORM §3) applied to the inside of a thread.
+
+**Why.** Assignment is Docs' answer to "who owns this open point", and a
+contract review needs it; it needs data, so it is one additive field. A mention
+needs none: storing markup or ids in a message would make old builds show junk
+and would assert identities the app cannot verify.
+
+**Consequences.** `comments` is history-class (docclass.ts) and syncs as one
+register, so `assignee` rides live sync with no facade change. Share copies and
+the .docx export treat it as they treat comments. Owner: type lane.
