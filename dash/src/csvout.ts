@@ -15,9 +15,32 @@
 
 const TRIGGER = /^[=+\-@\t\r]/
 
+import { isErr } from './formula.ts'
+import { computedColumns } from './links.ts'
+import type { DashDoc, TableSheet } from './model.ts'
+import { readCell } from './store.ts'
+
 export function csvField(v: unknown): string {
   if (v === null || v === undefined) return ''
   let s = typeof v === 'string' ? v : String(v)
   if (typeof v === 'string' && TRIGGER.test(s)) s = `'${s}`
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+}
+
+/**
+ * A dataset as CSV text. Computed columns — formulas, links, lookups and
+ * rollups — are written as the grid shows them; their stored vectors hold
+ * nothing, or record ids.
+ */
+export function csvOf(doc: DashDoc, sheet: TableSheet): string {
+  const n = sheet.rids.reduce((a, [, c]) => a + c, 0)
+  const computed = computedColumns(doc, sheet)
+  const lines = [sheet.columns.map((c) => csvField(c.name)).join(',')]
+  for (let i = 0; i < n; i++) {
+    lines.push(sheet.columns.map((c) => {
+      const v = computed.has(c.id) ? computed.get(c.id)![i] : readCell(sheet.data[c.id], i)
+      return csvField(isErr(v) ? String(v) : Array.isArray(v) ? v.join(', ') : v)
+    }).join(','))
+  }
+  return lines.join('\r\n')
 }

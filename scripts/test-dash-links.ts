@@ -25,6 +25,9 @@ registerHooks({
   },
 })
 const { collectViews } = await import('../dash/src/print.ts')
+const { csvOf } = await import('../dash/src/csvout.ts')
+const { exportXlsx } = await import('../dash/src/xlsx.ts')
+const { readZip } = await import('../kernel/src/convert/zip.ts')
 const { buildTarget } = await import('../dash/src/find.ts')
 
 let failures = 0
@@ -324,6 +327,11 @@ console.log('\na sheet that is NOT on screen prints, searches and previews as sh
   const tgt = buildTarget(st.doc, sheet(st.doc, 'orders'), null)
   ok(tgt.valueAt('client', 1) === 'Ada, Bo' && tgt.valueAt('mail', 0) === 'ada@x.io',
     `Find over all sheets matches the names, not the ids: ${J([tgt.valueAt('client', 1), tgt.valueAt('mail', 0)])}`)
+  const csv = csvOf(st.doc, sheet(st.doc, 'orders')).split('\r\n')
+  ok(csv[2] === 'Cake,5,"Ada, Bo","ada@x.io, bo@x.io",10', `CSV writes names, lookups and formulas, not ids: ${csv[2]}`)
+  const files = await readZip((await exportXlsx(st.doc, { store: true })).bytes)
+  const all = [...files].filter(([k]) => /sharedStrings|worksheets/.test(k)).map(([, b]) => new TextDecoder().decode(b)).join('')
+  ok(all.includes('Ada, Bo') && !all.includes('1,2<') && /<v>12<\/v>/.test(all), 'and .xlsx the names and rollups, for a sheet that is not on screen')
   const d = workbook()
   d.sheets.reverse()
   const html = previewMarkup(d) ?? ''

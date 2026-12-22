@@ -71,6 +71,7 @@ import {
   nameText, translateCellFormula, validateDefinedName, type NameProblem,
 } from './cellformula.ts'
 import { FUNCTIONS } from './formula.ts'
+import { computedColumns } from './links.ts'
 import { t } from './i18n.ts'
 import { TYPE_LABEL } from './format.ts'
 import { readCell } from './store.ts'
@@ -2328,6 +2329,11 @@ const AGG_FN: Record<string, string> = {
 export async function exportXlsx(
   doc: DashDoc, opts: XlsxExportOpts = {},
 ): Promise<XlsxExportResult> {
+  // Links, lookups and rollups are derived: their stored vectors hold record
+  // ids or nothing, which is not what the reader sees or what Excel can use.
+  const derived = doc.sheets.filter((x): x is TableSheet => x.kind === 'table' && !opts.computed?.[x.id]
+    && x.columns.some((c) => c.kind === 'link' || c.kind === 'lookup' || c.kind === 'rollup'))
+  if (derived.length) opts = { ...opts, computed: { ...opts.computed, ...Object.fromEntries(derived.map((x) => [x.id, computedColumns(doc, x)])) } }
   const findings: XlsxFinding[] = []
   const styles = new StyleBook()
   const strings = new Strings()
