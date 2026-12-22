@@ -291,6 +291,16 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-compare.ts
 
+    - name: Type Word-import rig
+      # A redlined .docx from the other side must open WITH its redline:
+      # w:ins/w:del become ins/del marks with author and date (deleted text
+      # stays, marked), comments keep their anchor, replies and "done", and
+      # footnotes, lists, tables and breaks map onto the format with nothing
+      # parseDoc would repair. Hostile files (DOCTYPE entity bombs, javascript:
+      # links, 100,000-deep nesting, non-zips) refuse or import cleanly.
+      shell: bento-step {0}
+      run: node scripts/test-type-docximport.ts
+
     - name: Type hanging-punctuation rig
       # Optical margin alignment may only PAINT. A line break is held only
       # when each line's first and last character both stay on it — a check
