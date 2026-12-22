@@ -95,6 +95,8 @@ export const ENTRIES = [
   { rig: 'test-mail-reader-browser.mjs', tier: 'full', why: 'every reader row, on two engines; it took 7 s on CI with fewer rows' },
   { rig: 'test-mail-calendar-browser.mjs', tier: 'full', why: 'the calendar view driven by hand: about 8 s here (including any wait for a test slot), and only a calendar change reaches what it guards' },
   { rig: 'test-mail-cache-browser.mjs', tier: 'full', why: 'two engines, a browser started twice on a disk profile, a 5 s wait for a clear another tab holds up, and 10,000 timed writes' },
+  { rig: 'test-dash-presence-browser.mjs', tier: 'full', why: 'two live dash pages over one channel, sorting, switching sheets and following (about 13 s here). The presence gate, throttle and no-doc-write rows are in test-dash-presence.ts (fast)' },
+  { rig: 'test-dash-presence.ts', tier: 'fast', why: 'pure presence validation plus two node sessions over BroadcastChannel (about 1 s)' },
   { rig: 'test-mail-outgoing-browser.mjs', tier: 'full', why: 'two engines; every way out of mail driven by hand. The exact check itself is in test-mail-grants.ts (fast)' },
   { rig: 'test-mail-invite-browser.mjs', tier: 'full', why: 'two engines; the card clicked by hand. The rules are in test-mail-invite.ts (fast)' },
   { rig: 'test-dash-links-browser.mjs', tier: 'full', why: 'a dash browser rig beyond its one headless load: two tables driven through the link picker, rollup form and star clicks (about 10 s here). The rules are in test-dash-links.ts (fast)' },

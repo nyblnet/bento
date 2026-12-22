@@ -34,6 +34,7 @@ import { offlineEnabled } from '../../kernel/src/net.ts'
 import { canWrite, fingerprint, isOwner, isReaderCopy, type ShareKind } from './share.ts'
 import { lsGet, lsSet } from '../../kernel/src/storage.ts'
 import { safeColor } from './color.ts'
+import { PresenceToasts } from './sync/presence.ts'
 
 export interface ShareUiHost {
   store: Store
@@ -44,6 +45,8 @@ export interface ShareUiHost {
   shareCopy(kind: ShareKind): Promise<void>
   /** go to the sheet a collaborator is on */
   goToSheet(id: string): void
+  /** follow a collaborator — their sheet and cell, until you move (presenceui.ts) */
+  follow?(actor: string): void
 }
 
 export type ShareState = 'offline' | 'viewer' | 'live' | 'connecting' | 'off'
@@ -64,7 +67,8 @@ export class ShareUi {
   readonly wrap: HTMLElement
   private btn: HTMLButtonElement
   private pop: HTMLElement
-  private known = new Map<string, string>()
+  /** join / leave, said once per real arrival — never per heartbeat flap */
+  private announcer: PresenceToasts
   private watched: unknown = null
 
   constructor(host: ShareUiHost) {
@@ -87,6 +91,9 @@ export class ShareUi {
       }
       if (opening) this.render()
       this.wrap.classList.toggle('open', opening)
+    })
+    this.announcer = new PresenceToasts({
+      toast: (kind, name) => host.toast(kind === 'joined' ? t('{name} joined', { name }) : t('{name} left', { name })),
     })
     host.session.onPeers(() => this.onPeersChanged())
     this.sync()
@@ -140,16 +147,15 @@ export class ShareUi {
     }
   }
 
-  /** Arrivals and departures, quiet past a crowd (a busy room's join storm). */
+  /**
+   * Arrivals and departures, quiet past a crowd (a busy room's join storm) —
+   * and quiet through a FLAP: a hidden tab beats late, is swept, and is back
+   * on the next beat, which is not somebody leaving (PresenceToasts).
+   */
   onPeersChanged(): void {
     this.sync()
     if (this.wrap.classList.contains('open')) this.render()
-    const now = new Map(this.peers().map((p) => [p.actor, p.name]))
-    if (now.size <= 8) {
-      for (const [actor, name] of now) if (!this.known.has(actor)) this.host.toast(t('{name} joined', { name }))
-      for (const [actor, name] of this.known) if (!now.has(actor)) this.host.toast(t('{name} left', { name }))
-    }
-    this.known = now
+    this.announcer.update(this.peers())
   }
 
   /** This device's identity in the room: the key it signs with, and its role. */
@@ -222,7 +228,11 @@ export class ShareUi {
         const where = [this.roleLabel(p.role), sheet ? sheet.name : ''].filter(Boolean).join(' · ')
         if (where) item.append(el('span', 'dx-pwhere', where))
         if (p.pub) item.title = `${t('Key-verified identity')} · ${fingerprint(p.pub)}`
-        item.addEventListener('click', () => { this.close(); if (sheet) this.host.goToSheet(sheet.id) })
+        item.addEventListener('click', () => {
+          this.close()
+          if (this.host.follow) this.host.follow(p.actor)
+          else if (sheet) this.host.goToSheet(sheet.id)
+        })
         // Remove is the OWNER's: a signed revocation of ONE device key.
         const c = collabOf(doc)
         if (iAmOwner && p.pub && p.pub !== c?.owner) {

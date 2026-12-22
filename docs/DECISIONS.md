@@ -18877,3 +18877,14 @@ placed-table rendering):
 - **A bare number typed into a Duration is minutes** (`90` is 1:30:00); `1:30` is h:mm. Stored unit stays
   seconds (docs/dash-unified.md).
 
+
+## 2026-12-21 — bento/dash: peer presence carries an optional selection, by identity on a dataset
+
+- **Decision.** dash's `PresenceInfo` gains an optional `sel` (dash/src/sync/presence.ts): an A1 cursor + range
+  on a spreadsheet, and on a dataset the cursor and range corners as **rid + column id**, never row positions —
+  sort and filter are per reader, so a position names a different record on each screen. Absent `sel` = draw
+  nothing; older peers ignore it. Presence (including `sel`) is view state: never in the document, never an op.
+- **Every received presence goes through `cleanPresence`** before the peer map holds it: integers inside Excel's
+  grid, ids at most 128 chars, colour `#rgb`/`#rrggbb` only (else the sender's derived colour), name at most 48
+  code points without control/bidi characters, unknown fields dropped, sender ids short tokens. Apps adding
+  fields to dash presence extend that gate rather than reading raw frames.
