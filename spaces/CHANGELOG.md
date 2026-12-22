@@ -69,6 +69,33 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   No new block type and no new field: everything a paste makes, an older
   build already reads.
 
+- **Four more property types: Checkbox, URL, Email and Phone.** "New property"
+  now shows every type as its icon and its name, and the four new ones work
+  everywhere a property does. A **checkbox** is a real checkbox in the page's
+  header, in a table cell and on a board or gallery card, and one click (or
+  Space) ticks it, with one undo to put it back. Filter by "is checked" or "is
+  not checked", sort by it (unticked first), or group a board by it into two
+  columns, Checked and Unchecked, and drag cards between them; a workload
+  grouped by it shows the same two bars. In the reading view it shows ticked or
+  not at full strength, and cannot be changed. A **URL**, an **email address** and a
+  **phone number** are checked as you type them: a bare `example.com` becomes
+  `https://example.com`, an address that is not one is refused in place with a
+  sentence saying what would be accepted, and each opens from a small mark
+  beside it (in the reading view the value itself is the link). Filter them with
+  contains, does not contain, is empty and is not empty.
+
+  **Only web, mail and phone links ever open.** A `javascript:` or `data:`
+  address, in any spelling, is refused when typed and shown as plain text if a
+  file already holds one, and so is an address hiding invisible characters
+  (such as a right-to-left override) that could make it read as somewhere it
+  does not go. A phone number dials as its digits alone.
+
+  **An older version opens these spaces without losing anything.** It shows the
+  new properties as text ("true", the address as written), lets you edit every
+  other property, and saves them back untouched; Markdown exports them the same
+  way (`**Done:** true`). Agents get the same checks: `bento.setField` refuses a
+  value of the wrong shape and `bento.validate()` reports one already in a file.
+
 - **A timeline and a workload chart, as view layouts.** The one layout control
   cycles through two more shapes. `gantt` draws a bar per page from its start
   date to its due date, with today marked and overdue work outlined; `workload`

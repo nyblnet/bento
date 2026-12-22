@@ -32,10 +32,16 @@ import type { SpacesDoc, Page, Block } from './model'
 import { t } from './i18n.ts'
 import { buildTagIndex, pageHasTag } from './tags.ts'
 import { passesClauses, clauseCount, type Clause } from './query.ts'
+import { isChecked, checkWord, columnIdOf } from './fieldkinds.ts'
 
 /** What a field holds. Deliberately few: every one costs an editor and a
- *  permanent commitment, and a tracker needs exactly these. */
+ *  permanent commitment, and a tracker needs exactly these.
+ *
+ *  The last four are 2026-12-21's (docs/DECISIONS.md): a box, and three kinds
+ *  of address. Their value shapes, and what a build that predates them does
+ *  with each, are written down in fieldkinds.ts. */
 export type FieldType = 'select' | 'person' | 'number' | 'date' | 'text' | 'labels'
+  | 'checkbox' | 'url' | 'email' | 'phone'
 
 /**
  * What each type is called to somebody choosing one. Keys are the model's
@@ -59,12 +65,18 @@ export function fieldTypeLabel(vt: FieldType): string {
     case 'date': return t('Date')
     case 'person': return t('Person')
     case 'labels': return t('Labels')
+    case 'checkbox': return t('Checkbox')
+    case 'url': return t('URL')
+    case 'email': return t('Email')
+    case 'phone': return t('Phone')
     default: return t('Text')
   }
 }
 
 /** The types a new field can be, in the order the picker offers them. */
-export const FIELD_TYPES: FieldType[] = ['text', 'select', 'number', 'date', 'person', 'labels']
+export const FIELD_TYPES: FieldType[] = [
+  'text', 'select', 'number', 'date', 'person', 'labels', 'checkbox', 'url', 'email', 'phone',
+]
 
 export interface FieldOption {
   id: string
@@ -195,10 +207,15 @@ export function propHtml(f: FieldSpec, value: unknown): string {
   const esc = (v: unknown) =>
     String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   const label = typeof f?.label === 'string' && f.label ? f.label : String(f?.key ?? 'field')
+  // A BOX SAYS true OR false, never a dash: unticked is an answer, not an
+  // absence — and the words are frontmatter's, which is also exactly what a
+  // build that predates the type writes (String(value)), so the readable form
+  // agrees across builds. The addresses are their own readable form.
   const shown =
     f.vt === 'select' ? (optionOf(f, value)?.label ?? String(value ?? ''))
       : f.vt === 'labels' ? (Array.isArray(value) ? value.join(', ') : String(value ?? ''))
-        : String(value ?? '')
+        : f.vt === 'checkbox' ? checkWord(value)
+          : String(value ?? '')
   return `${esc(label)}: ${esc(shown) || '—'}`
 }
 
@@ -332,7 +349,9 @@ export function passesFilter(
       // would empty the board for a reason nobody could see
       if (!Array.isArray(want) || !want.length) continue
       const v = values.get(key)
-      const mine = Array.isArray(v) ? v.map(String) : [String(v ?? '')]
+      // a box is `true` or `false` even when absent — its column ids
+      // (fieldkinds.ts columnsOf) are the words its value already spells
+      const mine = Array.isArray(v) ? v.map(String) : [columnIdOf(fieldByKey(doc, key), v)]
       if (!want.some((w) => mine.includes(String(w)))) return false
     }
   }
@@ -391,6 +410,9 @@ export const unknownSortKeys = (doc: SpacesDoc, sort: unknown): string[] =>
 interface Rank { empty?: boolean; n?: number; s?: string }
 
 function rank(f: FieldSpec | undefined, v: unknown): Rank {
+  // A BOX IS NEVER BLANK: absent means unticked, so it sorts with the unticked
+  // ones — unticked first, ascending, the way every checklist reads.
+  if (f?.vt === 'checkbox') return { n: isChecked(v) ? 1 : 0 }
   if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) return { empty: true }
   if (f?.vt === 'select') {
     const at = f.options?.findIndex((o) => o.id === String(v)) ?? -1

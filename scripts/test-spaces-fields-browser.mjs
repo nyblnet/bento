@@ -174,10 +174,15 @@ const SURFACES = [
   { name: 'Export page as a space', scope: '[role=dialog]', min: 1, open: async (p) => { await saveAs(p, /^Export page as a space/); await visible(p, '[role=dialog] select').waitFor() } },
   { name: 'Export page as slides', scope: '[role=dialog]', min: 1, open: async (p) => { await saveAs(p, /^Export page as slides/); await visible(p, '[role=dialog] select').waitFor() } },
   { name: 'Save as template', scope: '[role=dialog]', min: 1, open: async (p) => { await menu(p, '.sp-rowmore', /^Save as template/); await visible(p, '#sp-tpl-name').waitFor() } },
-  { name: 'Add property', scope: '.sp-newprop', min: 2, open: async (p) => {
+  // ONE field since the type became a radio group of icons and names (the
+  // checkbox/url/email/phone change): the name box is the form's only field.
+  // The type chooser is waited for here so a half-opened form still fails, and
+  // test-spaces-field-types-browser.mjs holds its ten types.
+  { name: 'Add property', scope: '.sp-newprop', min: 1, open: async (p) => {
     await showInspector(p)
     await p.locator('.sp-insp button', { hasText: 'Add property' }).first().click()
     await visible(p, '.sp-newprop input').waitFor()
+    await visible(p, '.sp-newprop [role=radiogroup] [role=radio][aria-checked=true]').waitFor({ timeout: 5000 })
   } },
   { name: 'search', scope: '[role=dialog]', min: 1, open: async (p) => { await p.locator('button[aria-label^="Search all pages"]').click(); await visible(p, '.sp-find').waitFor() } },
   { name: 'find & replace', scope: '.sp-findbar', min: 2, open: async (p) => {

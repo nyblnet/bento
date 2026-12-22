@@ -28,6 +28,7 @@
 
 import type { SpacesDoc } from './model.ts'
 import { fieldsOf, fieldByKey, optionOf, type FieldSpec, type IssueRow } from './fields.ts'
+import { columnsOf, columnIdOf } from './fieldkinds.ts'
 
 /**
  * How many bars, before the tail is folded into one.
@@ -162,10 +163,14 @@ export function workloadModel(
 
   for (const r of rows) {
     const raw = r.values.get(by.key)
-    const id = Array.isArray(raw) ? raw.map(String).join(', ') : String(raw ?? '')
+    // a BOX buckets as its two columns, Checked and Unchecked, exactly as the
+    // board it may have inherited `groupBy` from does — absent is unticked,
+    // never "Unassigned", and "false" is never a bar of its own
+    const id = by.vt === 'checkbox' ? columnIdOf(by, raw)
+      : Array.isArray(raw) ? raw.map(String).join(', ') : String(raw ?? '')
     let bar = acc.get(id)
     if (!bar) {
-      const opt = optionOf(by, id)
+      const opt = by.vt === 'checkbox' ? columnsOf(by)?.find((o) => o.id === id) : optionOf(by, id)
       const label = id === '' ? unassignedLabel : (opt?.label ?? id)
       bar = { id, label, short: shorten(label), total: 0, count: 0, blank: 0, color: opt?.color }
       acc.set(id, bar)

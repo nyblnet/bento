@@ -23,6 +23,8 @@ import {
   type ViewSort, type FieldSpec, type ViewLayout, type IssueRow,
 } from './fields'
 import { ganttModel } from './gantt.ts'
+import { isLinkType, checkWord, columnsOf, columnIdOf } from './fieldkinds.ts'
+import { checkBox, checkChip, valueLink, openMark } from './fieldui.ts'
 import { workloadModel, workloadOption, bucketField } from './workload.ts'
 import { todayISO } from './journal.ts'
 // THE SHARED CHART ENGINE, from the kernel and not from this app. dash already
@@ -557,6 +559,23 @@ export function renderBlock(b: Block, doc: SpacesDoc, opts: RenderOpts = {}, cal
       label.textContent = f?.label ?? key
       el.appendChild(label)
 
+      // A BOX IS A BOX: a real checkbox, ticked from here in one click. The
+      // editor's field-chip wiring finds it by the same `data-edit-field` the
+      // value button carries, so it is the same writer and the same undo step.
+      if (f?.vt === 'checkbox') {
+        const box = checkBox(f, value, opts.editable === true, 'sp-prop-check')
+        if (opts.editable) box.dataset.editField = key
+        el.appendChild(box)
+        return el
+      }
+      // AN ADDRESS OPENS. With nothing to edit it, the value IS the link; with
+      // an editor, the value stays the button that edits it (every type keeps
+      // the same gesture) and a small mark beside it opens the address.
+      if (f && isLinkType(f.vt) && !opts.editable) {
+        const a = valueLink(f, value, 'sp-prop-val sp-prop-link')
+        if (a) { el.appendChild(a); return el }
+      }
+
       const val = document.createElement(opts.editable ? 'button' : 'span')
       val.className = 'sp-prop-val'
       if (opts.editable) {
@@ -576,6 +595,10 @@ export function renderBlock(b: Block, doc: SpacesDoc, opts: RenderOpts = {}, cal
       text.textContent = shownValue(f, value)
       val.appendChild(text)
       el.appendChild(val)
+      if (opts.editable && f && isLinkType(f.vt)) {
+        const open = openMark(f, value)
+        if (open) el.appendChild(open)
+      }
       return el
     }
 
@@ -1285,6 +1308,7 @@ function shownValue(f: FieldSpec | undefined, value: unknown): string {
   if (value === undefined || value === null || value === '') return '—'
   if (f?.vt === 'select') return optionOf(f, value)?.label ?? String(value)
   if (f?.vt === 'labels') return Array.isArray(value) ? value.join(', ') : String(value)
+  if (f?.vt === 'checkbox') return checkWord(value)
   return String(value)
 }
 
@@ -1539,7 +1563,12 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
     // picker and the same writer the issue's own header strip uses — one path,
     // so `value` and `html` can never fall out of step.
     const own = opts.editable && field && propBlockOf(page, groupKey)
-    if (own) {
+    // grouped by a BOX, the group chip is the box itself
+    if (field?.vt === 'checkbox') {
+      if (values.has(groupKey)) {
+        meta.appendChild(checkChip(field, values.get(groupKey), !!own, own ? { setField: own.id } : {}))
+      }
+    } else if (own) {
       const set = document.createElement('button')
       set.type = 'button'
       set.className = 'sp-issue-chip sp-issue-set'
@@ -1569,6 +1598,14 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
       }
       chip.append(document.createTextNode(shownValue(f2, v)))
       meta.appendChild(chip)
+    }
+    // EVERY BOX THE PAGE CARRIES, ticked or not, as a box you can tick from
+    // the board — the reason a checkbox is worth having on a tracker at all.
+    // Only the ones the page carries: a card is not a form for the schema.
+    for (const f2 of fieldsOf(doc)) {
+      if (f2?.vt !== 'checkbox' || f2.key === groupKey || !values.has(f2.key)) continue
+      const mine = opts.editable ? propBlockOf(page, f2.key) : undefined
+      meta.appendChild(checkChip(f2, values.get(f2.key), !!mine, mine ? { setField: mine.id } : {}))
     }
     if (meta.childElementCount) a.appendChild(meta)
     return a
@@ -1657,6 +1694,12 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
       meta.className = 'sp-issue-meta'
       for (const f of fieldsOf(doc)) {
         const v = r.values.get(f.key)
+        if (f?.vt === 'checkbox') {
+          if (!r.values.has(f.key)) continue
+          const mine = opts.editable ? propBlockOf(r.page, f.key) : undefined
+          meta.appendChild(checkChip(f, v, !!mine, mine ? { setField: mine.id } : {}))
+          continue
+        }
         if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) continue
         const chip = document.createElement('span')
         chip.className = 'sp-issue-chip'
@@ -1743,6 +1786,12 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
     // reading. An unset value is an em dash, so an empty cell is still a place
     // you can aim at.
     const fill = (into: HTMLElement, f: FieldSpec | undefined, v: unknown): void => {
+      // with no editor an address is its link; with one, the cell is the
+      // button that edits it and the link sits beside it (below)
+      if (f && isLinkType(f.vt) && !opts.editable) {
+        const a = valueLink(f, v, 'sp-view-link')
+        if (a) { into.appendChild(a); return }
+      }
       const opt = optionOf(f, v)
       if (opt) {
         const chip = document.createElement('span')
@@ -1781,16 +1830,38 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
         // of its own. It is emitted even for a page carrying no such prop block:
         // an empty cell is how the field gets ONTO that page, exactly as
         // dropping a card into a column is.
+        //
+        // A BOX IN A CELL is the box, not a button holding the word "true": the
+        // checkbox itself carries the cell's address, so the table's own cell
+        // wiring toggles it — one click, one commit, one undo. Without an
+        // editor it is the same box, disabled.
+        const box = f?.vt === 'checkbox' ? checkBox(f, v, opts.editable === true, 'sp-view-check') : null
         if (opts.editable && f) {
-          const cell = document.createElement('button')
-          cell.type = 'button'
-          cell.className = 'sp-view-cell'
+          const cell: HTMLElement = box ?? document.createElement('button')
           cell.dataset.cellPage = r.page.id
           cell.dataset.cellField = k
-          cell.title = t('Change {field}', { field: f.label })
-          cell.setAttribute('aria-label', t('Change {field}', { field: f.label }))
-          fill(cell, f, v)
-          td.appendChild(cell)
+          if (!box) {
+            ;(cell as HTMLButtonElement).type = 'button'
+            cell.className = 'sp-view-cell'
+            cell.title = t('Change {field}', { field: f.label })
+            cell.setAttribute('aria-label', t('Change {field}', { field: f.label }))
+            // an address is capped and may end in an ellipsis (styles.css), so
+            // its tooltip is the whole of it; the name stays the control's
+            if (isLinkType(f.vt) && typeof v === 'string' && v) cell.title = v
+            fill(cell, f, v)
+          }
+          const open = isLinkType(f.vt) ? openMark(f, v) : null
+          if (open) {
+            // the address and its way out stay on one line together
+            const pair = document.createElement('span')
+            pair.className = 'sp-view-addr'
+            pair.append(cell, open)
+            td.appendChild(pair)
+          } else {
+            td.appendChild(cell)
+          }
+        } else if (box) {
+          td.appendChild(box)
         } else {
           fill(td, f, v)
         }
@@ -1839,10 +1910,11 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
   // does not follow it is a board you have to read rather than glance at.
   const board = document.createElement('div')
   board.className = 'sp-board'
-  const cols = field?.options ?? []
+  // a select's options, or a box's two columns (fieldkinds.ts columnsOf)
+  const cols = columnsOf(field) ?? []
   const seen = new Set<string>()
   for (const opt of cols) {
-    const mine = rows.filter((r) => String(r.values.get(groupKey) ?? '') === opt.id)
+    const mine = rows.filter((r) => columnIdOf(field, r.values.get(groupKey)) === opt.id)
     mine.forEach((r) => seen.add(r.page.id))
     const col = document.createElement('div')
     col.className = 'sp-col'

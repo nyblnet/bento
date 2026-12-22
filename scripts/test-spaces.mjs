@@ -81,6 +81,10 @@ const RIGS = [
   // what a clipboard becomes: Markdown, plain text, the bento flavour, the
   // splice and the cut, in node; the html corpus runs in the browser rig below
   { name: 'paste',   file: 'scripts/test-spaces-paste.ts' },
+  // checkbox, url, email and phone fields: values, hostile addresses, filters,
+  // sort, Markdown, the agent verbs, and what an older build does with them.
+  // (Loads the app through scripts/lib/ts-resolve-hooks.mjs itself.)
+  { name: 'field-types', file: 'scripts/test-spaces-field-types.ts' },
   { name: 'size',    file: 'scripts/test-spaces-size.mjs' },
   // Revision tracking has no timezone dependency; the browser rig needs the
   // built spaces shell and Playwright/Chrome (the CI browser job provides both).
@@ -88,6 +92,10 @@ const RIGS = [
   { name: 'save-browser', file: 'scripts/test-spaces-save-browser.mjs' },
   // every chrome field styled, light and dark — the built shell in Chromium
   { name: 'fields-browser', file: 'scripts/test-spaces-fields-browser.mjs' },
+  // the four field types driven with trusted input in the built shell: a box
+  // toggled in a cell, a card and the header (one undo each), a url refused
+  // and accepted, links safe, light and dark
+  { name: 'field-types-browser', file: 'scripts/test-spaces-field-types-browser.mjs' },
   { name: 'encrypted-browser', file: 'scripts/test-spaces-encrypted-browser.mjs' },
   // the older-copy warning and the recovery-off notice, in the built shell
   { name: 'recovery-browser', file: 'scripts/test-spaces-recovery-browser.mjs' },

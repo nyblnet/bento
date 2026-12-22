@@ -35,9 +35,11 @@ import {
   type DropAim, type FieldSpec, type ViewFilter, type ViewSort,
 } from './fields'
 import { bucketField } from './workload.ts'
+import { isChecked, columnIdOf, valueOfColumn, initialValue } from './fieldkinds.ts'
+import { valueInput, typePicker, keepFocus } from './fieldui.ts'
 import { nextSpan } from './calendar.ts'
 import {
-  clausesOf, clauseSummary, isAny, opsFor, opLabel, numberOpLabel, windowLabel,
+  clausesOf, clauseSummary, isAny, opsFor, fieldOpLabel, windowLabel,
   DATE_WINDOWS, type Clause, type QueryOp,
 } from './query.ts'
 import { planImport, type SourceFile } from './markdown'
@@ -1796,6 +1798,10 @@ export class Editor {
   private fieldPicker(
     f: FieldSpec, cur: unknown, anchor: HTMLElement, write: (v: unknown) => void,
   ): void {
+    // A BOX HAS NO PICKER: the click is the whole gesture, and it writes the
+    // opposite of what the box showed — one click, one commit, one undo step
+    // — and the focus stays on the box, so Space ticks and unticks it in turn
+    if (f.vt === 'checkbox') { keepFocus(anchor, this.main, () => write(!isChecked(cur))); return }
     if (f.vt === 'select' && f.options?.length) {
       const now = String(cur ?? '')
       const options = f.options
@@ -1816,22 +1822,9 @@ export class Editor {
     this.closeOverlay()
     const pop = el('div', 'sp-pop')
     {
-      // free text, a number or a date: one field, committed on Enter
-      const input = document.createElement('input')
-      input.className = 'sp-find'
-      input.type = f.vt === 'number' ? 'number' : f.vt === 'date' ? 'date' : 'text'
-      input.value = String(cur ?? '')
-      input.placeholder = f.label
-      input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault()
-          const raw = input.value.trim()
-          this.closeOverlay()
-          write(f.vt === 'number' ? (raw === '' ? '' : Number(raw)) : raw)
-        }
-      })
-      input.setAttribute('aria-label', f.label)
-      pop.append(input)
+      // free text, a number, a date or an address: one field, committed on
+      // Enter — and an address that is not one is refused in place (fieldui.ts)
+      const input = valueInput(pop, f, cur, (v) => { this.closeOverlay(); write(v) })
       afterPaint(() => input.focus())
     }
     this.float(pop, anchor, { role: 'dialog', label: f.label, onEscape: () => anchor.focus?.() })
@@ -1993,7 +1986,7 @@ export class Editor {
     const f = fieldByKey(s.doc, key)
     if (!page || !f || s.readOnly) return
     const own = propBlockOf(page, key)
-    const setting = !own || String((own as { value?: unknown }).value ?? '') !== optId
+    const setting = !own || columnIdOf(f, (own as { value?: unknown }).value) !== optId
     // The no-op test is about the COLUMN, not the page array — those are
     // different orders the moment a board has two columns, and judging by page
     // adjacency let a drop that visibly did nothing rewrite doc.pages.
@@ -2007,7 +2000,7 @@ export class Editor {
     if (!setting && !order) return
 
     s.commit(() => {
-      if (setting) this.putField(page, f, optId)
+      if (setting) this.putField(page, f, valueOfColumn(f, optId))
       if (order) s.doc.pages = order
     })
     this.repaint()
@@ -2185,7 +2178,10 @@ export class Editor {
     const now = String((b as { groupBy?: unknown }).groupBy
       ?? (bars ? (bucketField(s.doc)?.key ?? '') : 'status'))
     const groupable = fieldsOf(s.doc).filter((f) =>
-      f.options?.length || (bars && (f.vt === 'person' || f.vt === 'text')))
+      f.options?.length || (bars && (f.vt === 'person' || f.vt === 'text'))
+      // a box makes a board of two columns, and a workload of two bars:
+      // Checked and Unchecked
+      || f.vt === 'checkbox')
     // The DEFAULT for this shape is what absence already means, so choosing it
     // clears the key rather than writing it down — the rule filter, source and
     // sort all follow, and what keeps a view that was fiddled with and put back
@@ -2308,7 +2304,7 @@ export class Editor {
       const buildOps = () => {
         opSel.textContent = ''
         const f = fieldNow()
-        for (const o of opsFor(f?.vt)) opt(opSel, o, f?.vt === 'number' ? numberOpLabel(o) : opLabel(o))
+        for (const o of opsFor(f?.vt)) opt(opSel, o, fieldOpLabel(f?.vt, o))
       }
       const buildValue = () => {
         valBox.textContent = ''
@@ -2317,7 +2313,7 @@ export class Editor {
         // `is empty` and `is not empty` are the two questions with no operand,
         // so the control is ABSENT rather than disabled — a greyed box invites
         // somebody to try to type in it
-        if (op === 'empty' || op === 'notEmpty') return
+        if (op === 'empty' || op === 'notEmpty' || f?.vt === 'checkbox') return
         valBox.append(valLbl)
         if (op === 'in') {
           const sel = document.createElement('select')
@@ -2357,6 +2353,8 @@ export class Editor {
         if (!input || raw !== '') {
           const c: Clause = { key: keySel.value, op }
           if (input) c.v = fieldNow()?.vt === 'number' && Number.isFinite(Number(raw)) ? Number(raw) : raw
+          // "is checked" / "is not checked": eq / ne against the implied 'true'
+          if (fieldNow()?.vt === 'checkbox') c.v = 'true'
           this.editClauses(blockId, (list) => [...list, c])
         }
         this.closeOverlay()
@@ -4387,7 +4385,7 @@ export class Editor {
           if (fields) (s.doc as { fields?: FieldSpec[] }).fields = fields
           const p = s.index.page.get(pageId)
           if (!p) return
-          p.blocks.splice(headerLength(p), 0, propBlock(f, f.def ?? '', newBlock('prop').id))
+          p.blocks.splice(headerLength(p), 0, propBlock(f, initialValue(f), newBlock('prop').id))
         })
         m.close()
         this.repaint()
@@ -4406,25 +4404,18 @@ export class Editor {
       name.type = 'text'
       name.className = 'sp-input'
       name.placeholder = t('Name')
-      const type = document.createElement('select')
-      type.className = 'sp-select'
-      for (const vt of FIELD_TYPES) {
-        const o = document.createElement('option')
-        o.value = vt
-        o.textContent = fieldTypeLabel(vt)
-        type.append(o)
-      }
-      type.value = 'text'
+      // every type as its icon and its name (fieldui.ts), not a dropdown of words
+      const type = typePicker(FIELD_TYPES, fieldTypeLabel, 'text')
       const add = el('button', 'sp-btn sp-primary', t('Add'))
       const submit = () => {
         const label = name.value.trim()
         if (!label) { name.focus(); return }
-        const spec: FieldSpec = { key: freeFieldKey(s.doc, label), label, vt: type.value as FieldSpec['vt'] }
+        const spec: FieldSpec = { key: freeFieldKey(s.doc, label), label, vt: type.value() }
         put(spec, withField(s.doc, spec))
       }
       add.addEventListener('click', submit)
       name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit() } })
-      form.append(name, type, add)
+      form.append(name, type.el, add)
       extra(m, form)
       afterPaint(() => name.focus())
     })

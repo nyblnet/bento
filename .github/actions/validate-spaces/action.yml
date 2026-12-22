@@ -357,3 +357,20 @@ runs:
       # DOM parser and runs in Chromium (ci-spaces.yml).
       shell: bento-step {0}
       run: node scripts/test-spaces-paste.ts
+
+    - name: Spaces field types rig (checkbox, url, email, phone)
+      # Four field types and the two value shapes they add to the format
+      # (docs/DECISIONS.md, 2026-12-21). A url, an email and a phone become
+      # links only through an allowlist rebuilt from the stored value, so
+      # javascript:, data: and every spelling of them a URL parser forgives
+      # are refused at entry AND rendered as text when a file already holds
+      # them. "is checked" is eq 'true' (no new operator), and an absent box
+      # is unchecked in filters, sort, columns and issues(). Markdown carries
+      # `**Reviewed:** true` and the url as text; the agent verbs refuse a
+      # value of the wrong shape. And what an OLDER build does — frozen copies
+      # of its readable form, text picker and filter from 2fffc69 — agrees
+      # with this one, so a newer file degrades to readable text, losslessly.
+      # (It loads the app through scripts/lib/ts-resolve-hooks.mjs, because the
+      # Markdown exporter reaches store.ts, whose imports are extensionless.)
+      shell: bento-step {0}
+      run: node scripts/test-spaces-field-types.ts

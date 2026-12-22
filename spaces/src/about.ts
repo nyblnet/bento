@@ -47,6 +47,7 @@ import { definitionLines } from './footnotes.ts'
 import { humanBytes } from './assets'
 import { SPEC, mdLayout, withBlockId, type MdCtx } from './blocks'
 import { effectiveParents } from './model'
+import { columnsOf, columnIdOf, chipText } from './fieldkinds.ts'
 import {
   issuesOf, passesFilter, sortRows, fieldByKey, optionOf, fieldsOf,
 } from './fields'
@@ -604,9 +605,10 @@ export function markdownContext(store: Store): MdCtx {
         (b as { sort?: unknown }).sort)
       // the board's column order, so an export reads top-to-bottom the way the
       // board reads left-to-right
-      const order = new Map((field?.options ?? []).map((o, i) => [o.id, i]))
+      const cols = columnsOf(field) ?? []
+      const order = new Map(cols.map((o, i) => [o.id, i]))
       const seat = (r: (typeof rows)[number]) =>
-        order.get(String(r.values.get(groupKey) ?? '')) ?? Number.MAX_SAFE_INTEGER
+        order.get(columnIdOf(field, r.values.get(groupKey))) ?? Number.MAX_SAFE_INTEGER
       const ordered = grouped
         ? rows.map((r, i) => ({ r, i })).sort((a, c) => (seat(a.r) - seat(c.r)) || (a.i - c.i)).map((x) => x.r)
         : rows
@@ -614,16 +616,13 @@ export function markdownContext(store: Store): MdCtx {
         id: r.page.id,
         title: r.page.title,
         group: grouped
-          ? (optionOf(field, r.values.get(groupKey))?.label ?? t('Other'))
+          ? (cols.find((o) => o.id === columnIdOf(field, r.values.get(groupKey)))?.label ?? t('Other'))
           : undefined,
         // the same chips the card shows, in the same words
         fields: fieldsOf(doc)
           .filter((f) => f.key !== groupKey)
-          .map((f) => {
-            const v = r.values.get(f.key)
-            if (v === undefined || v === null || v === '') return ''
-            return optionOf(f, v)?.label ?? (Array.isArray(v) ? v.join(', ') : String(v))
-          })
+          // a ticked box reads as its name, an unticked one as nothing
+          .map((f) => chipText(f, r.values.get(f.key), optionOf(f, r.values.get(f.key))?.label))
           .filter(Boolean).join(' · '),
       }))
     },
