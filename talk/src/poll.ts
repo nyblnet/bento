@@ -38,7 +38,7 @@ export function textIsQuestion(m: Message): boolean {
  *  row's signature, so a vote anywhere repaints exactly the rows it changes. */
 export function pollSig(doc: TalkDoc, m: Message): string {
   if (!m.poll) return ''
-  const r = tally(doc, m.id)
+  const r = pollOf(m) && tally(doc, m.id)
   return r ? JSON.stringify([r.poll, r.options.map((o) => o.by)]) : ''
 }
 
@@ -55,7 +55,7 @@ export interface CardContext {
 /** The card of a poll message, or null when the message has no poll this
  *  build can show (its text is then all there is, as in an older build). */
 export function pollCard(doc: TalkDoc, m: Message, ctx: CardContext): HTMLElement | null {
-  const r = tally(doc, m.id)
+  const r = pollOf(m) && tally(doc, m.id)
   if (!r) return null
   const card = el('div', 'tk-poll')
   card.setAttribute('role', 'group')

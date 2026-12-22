@@ -53,7 +53,7 @@
 // autolinks). Not covered: syntax only some readers add, such as `$$` maths.
 
 import { plain } from './md.ts'
-import { channelOf, filesOf, humanBytes, isPinned, messageIndex, reactionIndex, reactionsIn, shownFileName, tally, timeOf, type Message, type TalkDoc } from './model.ts'
+import { channelOf, filesOf, humanBytes, isPinned, messageIndex, pollOf, reactionIndex, reactionsIn, shownFileName, tally, timeOf, type Message, type TalkDoc } from './model.ts'
 import { commentOf, fwdOf } from './forward.ts'
 
 export interface ExportOpts {
@@ -263,7 +263,7 @@ export function toMarkdown(doc: TalkDoc, opts: ExportOpts = {}): string {
       // plain line, then the forwarded text (forward.ts). The fallback an
       // older build shows is not written twice.
       const fwd = fwdOf(m)
-      const poll = tally(doc, m.id)
+      const poll = pollOf(m) && tally(doc, m.id)
       // a poll's text is its question, unless someone edited it since
       const text = poll && m.text.trim() === poll.poll.q ? [] : body(fwd ? commentOf(m) : m.text)
       if (text.length) out.push(...text, '')

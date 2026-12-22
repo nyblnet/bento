@@ -505,5 +505,18 @@ console.log('bento/talk — the Markdown export\n')
     `a hostile forwarded name, channel name and text cannot write a heading or an author, and an open fence is closed (${JSON.stringify(sc)})`)
 }
 
+// ---- a message that is not a poll costs no search of the talk ---------------
+// Counted, not timed: one look-up per message made the export of 50,000
+// messages take 13 s.
+{
+  const d = emptyDoc('Long')
+  let reads = 0
+  const first = { by: 'u', name: 'Ana', at: 1764500000000, text: 'first' } as unknown as Message
+  Object.defineProperty(first, 'id', { enumerable: true, get: () => { reads++; return 'm-first' } })
+  d.channels[0].messages = [first, ...Array.from({ length: 300 }, (_, i): Message => ({ id: `m${i}`, by: 'u', name: 'Ana', at: 1764500000000 + i, text: `line ${i}` }))]
+  const md = toMarkdown(d)
+  ok(md.includes('line 299') && reads < 30, `exporting 301 messages without a poll does not look each one up in the talk (${reads} reads of the first id)`)
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)
