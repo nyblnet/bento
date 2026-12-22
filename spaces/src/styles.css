@@ -3177,6 +3177,113 @@ body.sp-canvas-dragging { user-select: none; cursor: grabbing; }
   .sp-cv-grip { display: none; }
 }
 
+/* ——— COLUMNS ———————————————————————————————————————————————————————————
+   Blocks side by side (src/columns.ts). The layout's body is a ROW and each
+   column takes `--sp-share` of it — a number render.ts computed from the
+   model, so the same file splits the same way at every width.
+
+   THE GAP IS WHERE A COLUMN'S GUTTER LIVES. A block's grip sits outside its
+   text, and inside the second column "outside" is the gap — so the gap is wide
+   enough to hold the grip without reaching into the column before it, and the
+   gutters inside a column tuck in to fit it. */
+.sp-b-columns {
+  --sp-col-gap: 46px;
+  margin: 6px 0; padding: 0;
+  /* the stacking rule below asks THIS box how wide it is, not the window:
+     a layout in a narrow pane stacks for the same reason one on a phone does */
+  container-type: inline-size;
+}
+.sp-columns-body { display: flex; align-items: stretch; column-gap: var(--sp-col-gap); row-gap: 8px; }
+.sp-b-column { flex: var(--sp-share, 1) 1 0%; min-width: 0; margin: 0; padding: 0; }
+.sp-column-body { min-height: 100%; }
+/* columns line up at the top: a heading's own top margin would push one
+   column's first line below its neighbour's */
+.sp-column-body > .sp-b:first-child,
+.sp-column-body > .sp-list:first-child { margin-top: 0; }
+@media (min-width: 821px) {
+  .sp-column-body .sp-gutter { inset-inline-start: -46px; }
+  .sp-column-body .sp-b-number > .sp-gutter,
+  .sp-column-body .sp-b-bullet > .sp-gutter { inset-inline-start: -62px; }
+}
+/* an empty column is still a place to write — the editor's way back in */
+.sp-col-empty {
+  display: block; width: 100%; margin: 3px 0; padding: 8px 10px;
+  font: inherit; font-size: 13.5px; text-align: start; cursor: text;
+  color: var(--ph); background: none;
+  border: 1px dashed var(--line); border-radius: var(--radius);
+}
+.sp-col-empty:hover { color: var(--muted); border-color: var(--edge); }
+.sp-col-empty:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+
+/* THE GAP HANDLE: drag to trade width between two neighbours, click for the
+   layout's own options. Invisible until the pointer is in the gap — the same
+   blue the table's column grip and the drop line use. */
+.sp-colgap {
+  position: absolute; top: 0; bottom: 0; width: 12px; z-index: 1;
+  padding: 0; border: 0; background: none;
+  cursor: col-resize;
+}
+/* THE GAP IS SHARED with the gutter of the column to its right: that column's
+   grip and + sit in it. Whichever the pointer came from wins — a hovered
+   column (whose gutter is showing) rises over the handle, so the + you can
+   see is the + you click; arriving from the left, or between lines, the
+   handle is on top. */
+.sp-columns-body > .sp-b-column:hover { z-index: 2; }
+.sp-colgap::after {
+  content: ''; position: absolute; top: 2px; bottom: 2px; left: 5px; width: 2px;
+  border-radius: 2px; background: transparent; transition: background .12s;
+}
+.sp-colgap:hover::after, .sp-colgap:focus-visible::after, body.sp-cols-resizing .sp-colgap.sp-on::after {
+  background: color-mix(in srgb, var(--blue) 70%, transparent);
+}
+.sp-colgap:focus-visible { outline: none; }
+body.sp-cols-resizing { cursor: col-resize; user-select: none; }
+
+/* WHERE A DRAGGED BLOCK WILL LAND. A vertical bar on the edge it becomes a
+   column beside, and a bar ABOVE a block for a drop before it (the editor's
+   own bar, below a block, means "after"). */
+.sp-coldrop {
+  position: fixed; width: 3px; border-radius: 2px; z-index: 30;
+  background: var(--blue); pointer-events: none;
+}
+.sp-b.sp-droptop::after {
+  content: ''; position: absolute; inset-inline: -8px; top: -2px; height: 2px;
+  background: var(--blue); border-radius: 2px;
+}
+
+/* NARROW: THE ROW BECOMES A STACK, column one first — the order the file
+   holds them in. A rendering choice, never a change to the file: the same
+   layout is a row again on the next screen up. Each column needs ~100px of
+   text to be worth having, so the threshold depends on how many there are. */
+@container (max-width: 247px) {
+  .sp-b-columns[data-n="2"] > .sp-columns-body { flex-direction: column; }
+  .sp-b-columns[data-n="2"] > .sp-colgap { display: none; }
+}
+@container (max-width: 395px) {
+  .sp-b-columns[data-n="3"] > .sp-columns-body { flex-direction: column; }
+  .sp-b-columns[data-n="3"] > .sp-colgap { display: none; }
+}
+@container (max-width: 543px) {
+  .sp-b-columns[data-n="4"] > .sp-columns-body { flex-direction: column; }
+  .sp-b-columns[data-n="4"] > .sp-colgap { display: none; }
+}
+@container (max-width: 691px) {
+  .sp-b-columns[data-n="5"] > .sp-columns-body { flex-direction: column; }
+  .sp-b-columns[data-n="5"] > .sp-colgap { display: none; }
+}
+/* …and a PHONE always stacks: two 140px columns of prose are two columns
+   nobody can read, and every phone notes app stacks them */
+@media (max-width: 640px) {
+  .sp-columns-body { flex-direction: column; }
+  .sp-colgap { display: none; }
+}
+@media print {
+  /* paper keeps the row when it fits (the container rules above still apply
+     at the paper's width); no handles, no empty-column prompt */
+  .sp-colgap, .sp-col-empty, .sp-coldrop { display: none !important; }
+  .sp-b-column { break-inside: auto; }
+}
+
 /* ——— CHARTS OF THE TRAIL ————————————————————————————————————————————————
    Burndown, burnup, cumulative flow (src/charts.ts). The svg carries no
    colours of its own beyond the band fills the schema declares, so the chrome

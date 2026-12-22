@@ -108,6 +108,24 @@ const FIX: Record<string, () => Fixture> = {
       three, b('bullet', 'its own child', { parent: three.id }), b('p', 'card four, placed by slot', { parent: c.id }), b('p', 'after the canvas')] }
   },
   chart: () => ({ blocks: [b('chart', 'Burndown — Sprint 12 (1–14 Sept)', { kind: 'burndown', period: 'pd-1' })] }),
+  // a layout of two UNEQUAL columns — the width rides as Pandoc's
+  // `{.column width="60%"}` — holding a heading, a nested list and a callout,
+  // with a paragraph after it that must come back OUTSIDE the layout
+  columns: () => {
+    const l = b('columns')
+    const c1 = b('column', '', { parent: l.id, weight: 0.6 })
+    const c2 = b('column', '', { parent: l.id, weight: 0.4 })
+    const one = b('bullet', 'one', { parent: c1.id })
+    const call = b('callout', 'Careful', { parent: c2.id, tone: 'warning' })
+    return { blocks: [b('p', 'before'), l, c1, b('h3', 'Left', { parent: c1.id }), one, b('bullet', 'nested', { parent: one.id }),
+      c2, b('p', 'Right <strong>side</strong>', { parent: c2.id }), call, b('p', 'in the callout', { parent: call.id }), b('p', 'after the layout')] }
+  },
+  // three EVEN columns write no width at all, and one of them is empty
+  column: () => {
+    const l = b('columns')
+    const c1 = b('column', '', { parent: l.id }), c2 = b('column', '', { parent: l.id }), c3 = b('column', '', { parent: l.id })
+    return { blocks: [l, c1, b('todo', 'a task', { parent: c1.id, done: false }), c2, c3, b('code', 'x = 1', { parent: c3.id, lang: 'py' })] }
+  },
 }
 
 // THE PINS — the types Markdown cannot yet carry, each with why. The reason is

@@ -22,6 +22,8 @@ import { Store } from './store'
 import { renderPage, toneLabel, paintCode } from './render'
 import { notesOnPage } from './footnotes.ts'
 import { wireCanvas, placeNewCard } from './canvas.ts'
+import { wireColumns, columnsKey, insertColumns, type ColumnsHost } from './columnsui.ts'
+import { countFromKey } from './columns.ts'
 import { enableTouchDrag } from './touch.ts'
 import { wireCharts } from './charts.ts'
 import { CODE_LANGS, langLabel, normLang } from './highlight'
@@ -1686,6 +1688,8 @@ export class Editor {
     const page = s.page
     if (!page || !this.canInsert()) return
     const at = this.caretBlock()
+    // a layout is several blocks, made in one commit (columnsui.ts)
+    if (item.type === 'columns') { insertColumns(this.columnsHost(), countFromKey(item.key), { after: at?.id }); return }
     const make = (): Block => {
       const fresh = newBlock(item.type)
       SPEC.get(item.type)?.init?.(fresh)
@@ -2668,14 +2672,14 @@ export class Editor {
         extra(m, blockFormatRow({
           type: String(blk.type ?? 'p'),
           canIndent: indentTarget(page.blocks, id).ok,
-          canOutdent: canOutdent(effectiveParents(page), id),
+          canOutdent: canOutdent(effectiveParents(page), id, page.blocks),
           indentRefusal: t('a block nests under the one above it'),
           setType: (type) => { m.close(); this.setType(id, type) },
           // NOT closed first when the gesture is refused: `indent` answers with
           // the reason, and closing the menu would take the disabled control
           // away at the moment it is explaining itself.
           indent: (deeper) => {
-            const allowed = deeper ? indentTarget(page.blocks, id).ok : canOutdent(effectiveParents(page), id)
+            const allowed = deeper ? indentTarget(page.blocks, id).ok : canOutdent(effectiveParents(page), id, page.blocks)
             if (allowed) m.close()
             this.indent(id, deeper)
           },
@@ -3087,6 +3091,8 @@ export class Editor {
         repaint: () => this.paintPage(),
         pickPage: (then) => this.openPagePicker('', null, then),
       })
+      // …and so do columns: the side drop, the gap handle, the empty column
+      wireColumns(view, this.columnsHost())
     }
 
     // "Load this image" — the reader's consent to contact one remote host.
@@ -3832,6 +3838,19 @@ export class Editor {
     }
   }
 
+  /** What columnsui.ts may ask of the editor. */
+  private columnsHost(): ColumnsHost & { merge: (id: string) => void } {
+    return {
+      page: () => this.store.page,
+      commit: (fn, opts) => this.store.commit(fn, opts),
+      repaint: () => this.paintPage(),
+      focus: (id, atEnd) => this.focusBlock(id, atEnd),
+      status: (msg) => this.status(msg),
+      menu: (anchor, label, fill) => { this.menuAt(anchor, label, fill) },
+      merge: (id) => this.mergeBack(id),
+    }
+  }
+
   private focusBlock(id: string, atEnd = true): void {
     afterPaint(() => {
       const host = this.main.querySelector<HTMLElement>(`[data-edit="${CSS.escape(id)}"]`)
@@ -4012,6 +4031,9 @@ export class Editor {
       this.splitBlock(cur.id, cur.host)
       return
     }
+    // inside a column ⌫ and ⇧⇥ mean something else (columnsui.ts)
+    if ((e.key === 'Backspace' || e.key === 'Tab')
+      && columnsKey(e, cur.id, atStart(cur.host), !(cur.host.textContent ?? '').trim(), this.columnsHost())) return
     if (e.key === 'Backspace' && atStart(cur.host)) {
       const empty = !(cur.host.textContent ?? '').trim()
       if (b.type !== 'p' && empty) { e.preventDefault(); this.setType(cur.id, 'p'); return }
@@ -4235,10 +4257,13 @@ export class Editor {
         if (aim.why === 'first') {
           this.status(t('A block nests under the one above it — this one has nothing above it'))
           this.nudge(id)
+        } else if (aim.why === 'layout') {
+          this.status(t('To put a block in a column, drag it there'))
+          this.nudge(id)
         }
         return
       }
-    } else if (!canOutdent(effectiveParents(page), id)) {
+    } else if (!canOutdent(effectiveParents(page), id, page.blocks)) {
       this.status(t('This block is not nested'))
       this.nudge(id)
       return
@@ -4874,6 +4899,7 @@ export class Editor {
       if (item.type === 'pagelink') this.insertPageCard(blockId)
       else if (item.type === 'embed') this.insertEmbed(blockId)
       else if (item.type === 'link') { this.setType(blockId, 'link'); this.openLinkCard(blockId) }
+      else if (item.type === 'columns') insertColumns(this.columnsHost(), countFromKey(item.key), { slash: blockId })
       else this.setType(blockId, item.type, item.init)
     }
     const paint = () => {
@@ -6999,6 +7025,7 @@ function deckNoteText(n: DeckNote): string {
     case 'toggle-open': return t('A fold is shown open — a slide cannot fold.')
     case 'callout-plain': return t('A callout kept its words and its kind, in a plain panel.')
     case 'canvas-flattened': return t('A canvas became a slide; the card sizes were chosen here.')
+    case 'column-picture': return t('A picture or clip inside a column stayed behind.')
     case 'table-split': return t('A table was too tall for one slide and continues on the next.')
     case 'view-derived': return t('A board became a table of the rows it stood for.')
     case 'unknown-block': return t('A block this build does not know became its text.')

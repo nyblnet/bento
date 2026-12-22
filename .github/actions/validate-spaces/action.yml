@@ -266,6 +266,23 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-spaces-blockrefs.ts
 
+    - name: Spaces columns rig
+      # Blocks side by side (spaces/src/columns.ts). Every operation — a side
+      # drop that wraps or adds a column, a move out of a column that tidies
+      # the empty column away and dissolves a layout left with one, unwrap,
+      # delete — leaves the page well-formed by the RENDERER's rule, and a
+      # refused one changes nothing; widths normalise from anything a file
+      # holds and equal ones store nothing; `::: columns` Markdown out and
+      # back (and every other `:::` left as text); an older build without the
+      # two types keeps the blocks and their parents through load and save;
+      # two people editing two columns converge on the kernel CRDT; a deck
+      # gets them side by side. (Bundled: the exporter reaches the kernel.)
+      shell: bento-step {0}
+      run: |
+        slides/node_modules/.bin/esbuild scripts/test-spaces-columns.ts --bundle --platform=node --format=esm \
+          --outfile="$RUNNER_TEMP/test-spaces-columns.mjs"
+        node "$RUNNER_TEMP/test-spaces-columns.mjs"
+
     - name: Spaces model rig
       # Properties that fail SILENTLY, and that a shipped file cannot be
       # talked out of once it exists:

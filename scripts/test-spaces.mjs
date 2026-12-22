@@ -113,6 +113,9 @@ const RIGS = [
   // where "which day is it" has two answers, Berlin has a DST night.
   // (Loads the app through scripts/lib/ts-resolve-hooks.mjs itself.)
   { name: 'formula', file: 'scripts/test-spaces-formula.ts', tzs: TZS_TRAIL },
+  // columns: the model, the Markdown, the older-build path, the CRDT and the
+  // deck (bundled: the exporter reaches the kernel's save modules)
+  { name: 'columns', file: 'scripts/test-spaces-columns.ts', bundle: true },
   { name: 'size',    file: 'scripts/test-spaces-size.mjs' },
   // Revision tracking has no timezone dependency; the browser rig needs the
   // built spaces shell and Playwright/Chrome (the CI browser job provides both).
@@ -138,6 +141,8 @@ const RIGS = [
   // preview, header and table, Due edited live, sort, one undo, light and dark
   { name: 'formula-browser', file: 'scripts/test-spaces-formula-browser.mjs' },
   { name: 'encrypted-browser', file: 'scripts/test-spaces-encrypted-browser.mjs' },
+  // columns on the built shell: drag beside, resize, drag out, phone, keys
+  { name: 'columns-browser', file: 'scripts/test-spaces-columns-browser.mjs' },
   // the older-copy warning and the recovery-off notice, in the built shell
   { name: 'recovery-browser', file: 'scripts/test-spaces-recovery-browser.mjs' },
   // the editing core under trusted keyboard and mouse, in the built shell:

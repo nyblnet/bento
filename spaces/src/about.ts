@@ -45,6 +45,7 @@ import { typeOfPage, withTypeFrontMatter } from './collections.ts'
 import { esc, textOf } from './sanitize'
 import { htmlToMd } from './marks.ts'
 import { definitionLines } from './footnotes.ts'
+import { widthPct } from './columns.ts'
 import { humanBytes } from './assets'
 import { SPEC, mdLayout, withBlockId, type MdCtx } from './blocks'
 import { effectiveParents } from './model'
@@ -617,6 +618,12 @@ export function markdownContext(store: Store, one?: Page): MdCtx {
     // one type whose text is not a single string. A table with its own inline
     // rules would be the second place `**bold**` is decided.
     inline: (html) => htmlToMd(wikiBlockLinks(html, store.doc)),
+    // a column's width, from its siblings (columns.ts) — the export writes it
+    // only when the columns are not all alike
+    widthOf: (b: Block) => {
+      const page = store.doc.pages.find((p) => p.blocks.includes(b))
+      return page ? widthPct(page.blocks, b) : undefined
+    },
     // a canvas's cards are the blocks it owns, in order — by the one parent
     // rule (model.ts effectiveParents), the same one the canvas renders by
     cardsOf: (b: Block) => {

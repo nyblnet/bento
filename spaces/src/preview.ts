@@ -133,6 +133,11 @@ const SHEET = (doc: SpacesDoc): string => {
     `.bp .sp-media-badge{font-size:13px;color:#5B6472}`,
     `.bp .sp-media-empty{margin:0 0 14px;padding:12px;border-radius:8px;`,
     `border:1px dashed #E3E8EF;color:#5B6472;font-size:13px;text-align:center}`,
+    // COLUMNS (columns.ts) stay side by side in the still; the share is the
+    // number render.ts put on each column, and a renderer that cannot read the
+    // variable still splits the row evenly
+    `.bp .sp-columns-body{display:flex;gap:28px}`,
+    `.bp .sp-b-column{flex:1 1 0;flex:var(--sp-share,1) 1 0;min-width:0}`,
     `.bp code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em}`,
     `.bp a{color:inherit;text-decoration:none;border-bottom:1px solid ${accent}}`,
     // A table with no rules is four columns of words running together, which is

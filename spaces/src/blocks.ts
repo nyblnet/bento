@@ -93,6 +93,13 @@ export interface BlockSpec {
    * nested list or code.
    */
   mdLevelChildren?: boolean
+  /**
+   * In markdown, this type is a Pandoc FENCED DIV: its own line opens it
+   * (`::: columns`) and mdLayout() writes the closing `:::` after the last of
+   * its descendants. Pandoc and markdown-it-container read it; anything else
+   * shows the fence lines as text around content that is still all there.
+   */
+  mdFence?: boolean
   /** Rendered by a dedicated case in render.ts, not by tag + inline host. */
   custom?: boolean
   /** Carries editable inline html. False for divider, image, pagelink. */
@@ -139,6 +146,9 @@ export interface MdCtx {
   /** a prop block's own lines, when its readable form needs the document
    *  (a relation's pages, by their current titles); undefined = use `text` */
   propMd?: (b: Block) => string[] | undefined
+  /** a column's width as a whole percentage of its layout, or undefined when
+   *  every column of that layout is the same width (columns.ts widthPct) */
+  widthOf?: (b: Block) => number | undefined
 }
 
 export const SPECS: BlockSpec[] = [
@@ -484,6 +494,42 @@ export const SPECS: BlockSpec[] = [
     toMd: (b, text, _indent, ctx) => ['```bento-canvas', fenceJson(b, text, ctx.cardsOf?.(b)), '```'],
   },
   {
+    // BLOCKS SIDE BY SIDE (columns.ts). A layout owns columns and a column owns
+    // blocks, through `parent`, like a callout's body — so everything in a
+    // column is an ordinary block, and an older build that has never heard of
+    // either type shows it in sequence: column one's blocks, then column two's
+    // (render.ts opens no body for an unknown type), with nothing lost.
+    //
+    // MARKDOWN: the fenced divs docs/spaces-agents.md reserved —
+    //
+    //   ::: columns
+    //   ::: column
+    //   the first column's blocks
+    //   :::
+    //   ::: {.column width="40%"}
+    //   the second's
+    //   :::
+    //   :::
+    //
+    // which is Pandoc's own spelling of columns (its beamer and reveal.js
+    // writers lay them out), and which markdown-it-container reads. The width
+    // is written only when the columns are not all the same.
+    type: 'columns', label: 'Columns', hint: 'Blocks side by side', icon: 'columns',
+    tag: 'div', custom: true, container: 'always', mdLevelChildren: true, mdFence: true,
+    toMd: () => ['::: columns'],
+  },
+  {
+    // `unlisted`: a column is only ever made as part of a layout
+    type: 'column', label: 'Column', hint: 'One column of a layout', icon: 'columns',
+    tag: 'div', custom: true, container: 'always', mdLevelChildren: true, mdFence: true, unlisted: true,
+    // a column's own `html` is normally empty; one an older build typed into is
+    // kept, as the column's first line
+    toMd: (b, text, _indent, ctx) => {
+      const pct = ctx.widthOf?.(b)
+      return [pct === undefined ? '::: column' : `::: {.column width="${pct}%"}`, ...(text ? [text] : [])]
+    },
+  },
+  {
     type: 'image', label: 'Image', hint: 'Embedded in the file', icon: 'image',
     tag: 'div', custom: true,
     // The caption is the link TITLE — `![alt](src "caption")` — which the
@@ -592,7 +638,7 @@ export const BLOCK_ID = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/
 const ID_ON_FIRST = new Set(['code', 'toggle', 'view', 'canvas', 'toc'])
 /** A trailing `{#id}` would break these: a table row becomes a ragged row,
  *  a `---` stops being a rule. Their ids are not written (a known loss). */
-export const NO_MD_ID = new Set(['table', 'divider'])
+export const NO_MD_ID = new Set(['table', 'divider', 'columns', 'column'])
 
 export function withBlockId(b: Block, lines: string[]): string[] {
   if (NO_MD_ID.has(b.type) || !BLOCK_ID.test(b.id) || b.id in Object.prototype) return lines
@@ -848,6 +894,7 @@ export function mdLayout(blocks: Block[]): MdLine[] {
   const depth = (b: Block): number => owners(b).filter(wraps).length
 
   const folds = (b: Block | undefined): boolean => !!b && SPEC.get(b.type)?.mdDetails === true
+  const fenced = (b: Block | undefined): boolean => !!b && SPEC.get(b.type)?.mdFence === true
   const out: MdLine[] = []
   const at = new Map(blocks.map((b, i) => [b.id, i]))
   blocks.forEach((b, i) => {
@@ -873,9 +920,10 @@ export function mdLayout(blocks: Block[]): MdLine[] {
     const nextOwners = next ? new Set(owners(next).map((o) => o.id)) : new Set<string>()
     const close: MdLine['close'] = []
     for (const f of [b, ...owners(b)]) {
-      if (!folds(f) || nextOwners.has(f.id)) continue
+      if (!(folds(f) || fenced(f)) || nextOwners.has(f.id)) continue
       const q = '> '.repeat(depth(f))
-      close.push({ quote: q, line: '' }, { quote: q, line: `${out[at.get(f.id)!]?.indent ?? indent}</details>` })
+      const shut = fenced(f) ? ':::' : '</details>'
+      close.push({ quote: q, line: '' }, { quote: q, line: `${out[at.get(f.id)!]?.indent ?? indent}${shut}` })
     }
     out.push({ quote: '> '.repeat(depth(b)), indent, sep, close })
   })

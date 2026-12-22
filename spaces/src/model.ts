@@ -240,6 +240,17 @@ export interface Block {
   icon?: string
 
   /**
+   * column: this column's RELATIVE width among its layout's columns.
+   *
+   * Absent = the mean of its siblings' (an even share when none has one), so
+   * equal columns store nothing. Relative, never a percentage or px: read only
+   * through columns.ts `shares()`, which normalises whatever a file holds. On
+   * the column rather than as an array on the layout so that adding, removing
+   * and resizing columns concurrently each touch their own register.
+   */
+  weight?: number
+
+  /**
    * Review threads anchored to THIS block. See `Comment` below for why they
    * live on the block rather than in one list on the page.
    */

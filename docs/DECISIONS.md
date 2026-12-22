@@ -19043,3 +19043,82 @@ and its mutant rig.
   different languages; compare `formatDate(d, "M")` instead.
 - **Not decided here.** Relations and rollups (a sibling branch), list values, per-collection schemas, a number
   format for a formula's result, and formulas over other pages.
+
+
+## 2026-12-21 — bento/spaces: columns are two container block types, and a width is a weight on each column
+
+Settled while building blocks side by side (`spaces/src/columns.ts`,
+`columnsui.ts`). Owner: spaces. Honours §2 of the 2026-08-03 spaces format
+entry ("containers are one mechanism, declared once") and the `:::columns`
+syntax `docs/spaces-agents.md` reserved.
+
+**The shape.** `{type:'columns'}` is a layout; `{type:'column', parent:<layout>}`
+is a column; anything at all is a block whose `parent` is a column. Both are
+`container: 'always'` in the registry, so render.ts opens a body for each and
+nothing in the renderer tests their names. A layout's body is a flex row; a
+column's `--sp-share` is a number render.ts computes from the model.
+
+**A width is `weight` on the COLUMN, relative, never an array on the layout.**
+A table's `cols: number[]` is one last-writer-wins register: a column added
+by one person while another drags a gap yields an array of the wrong length.
+A weight per column is one register per column, so adding, removing and
+resizing concurrently each touch their own. Weights are read only through
+`shares()`: missing, zero, negative, NaN or a string counts as the mean of
+the valid ones (an even share when none has one), no share comes out under
+10%, and EVEN shares are written as no field at all — a gap dragged back to
+the middle is byte-identical to one never dragged. Not `width` (an image's
+percentage) and not `w` (an image's pixels).
+
+**What an older build does — measured, not assumed.** A pre-columns shell
+(built from the merge-base of this branch) was given a space with a two-column
+layout: it drew every block in document order at the top level — the layout
+and each column as an empty line (an unknown type renders its `html`, which is
+''), then column one's blocks, then column two's — because render.ts opens no
+body for an unregistered type. Edited there (a word typed, ⏎ for a new line)
+and saved, the file kept both types, both weights and every `parent`, and the
+new line was born with `parent` = its column, so it appears in that column
+when a newer build opens the file. Lossless and readable. The browser rig
+re-measures the same render on every run with the two types renamed to names
+no build knows; the node rig pins load and re-save. A column's own `html`
+(only an older build's editor can put text there) is drawn as the column's
+first line and exported, never dropped.
+
+**Rules every operation keeps** (one pure function each, one `store.commit` per
+gesture, so one ⌘Z): layouts never nest (asked for inside a column, a new
+layout goes after the outer one); 2–5 columns (a sixth is refused, visibly
+nothing moves); the last block dragged out of a column takes the column with
+it and a layout left with one column dissolves into plain blocks; a block
+dragged out of a column stops belonging to it (the editor's own move keeps the
+old `parent`, which is right for plain blocks and wrong here, so drops that
+touch a layout are handled in `columnsui.ts`, capture phase). ⇧⇥ does not
+apply to a block directly in a column (`nesting.ts canOutdent` takes the page's
+blocks for this) and ⌫ never merges a line into a column. A layout is never a
+Tab target either (`indentTarget` answers `why: 'layout'`): a line Tabbed under
+the layout above it would sit in the layout's row in no column. ⌫ at the start
+of the line BELOW a layout does not merge it up into the last column (or into
+an empty column's own `html`): an empty line goes, a line with words stays.
+
+**What an older build's editor can make of a layout** (measured on the
+merge-base shell): ⏎ on the empty line it draws for a layout splits off a
+second, columnless `columns` block before the first column, and a newer build
+then draws that layout's columns one under the other, full width. Every word
+is still there and nothing is lost on save; it is untidy, not destructive, and
+no newer-build change can prevent what an older build's editor does.
+
+**One renderer fix the feature needed.** A block that owns children but has no
+body (a paragraph someone pressed Tab under) used to send them to the page's
+top level, which drew a Tab-indented line OUT of the column — or callout — it
+was typed in. Such children are now drawn in their parent's host. At the top
+level nothing changes.
+
+**Markdown** is Pandoc's own spelling, which its beamer and reveal.js writers
+already lay out as columns: `::: columns`, `::: column` or
+`::: {.column width="40%"}` (only when the widths differ), each closed by
+`:::` (`mdFence` in the registry). The importer reads exactly those two
+classes, takes the width as a number and nothing else from the attributes,
+and leaves every other `:::` line as the text it was (`:::hero`/`:::card`
+stay reserved). Both types are byte-identical in test-spaces-md-strict.
+
+**A deck** gets a text box per column side by side on one slide in the page's
+proportions, or the columns one after another when the tallest would not fit;
+a picture inside a column is reported (`column-picture`), not dropped silently.

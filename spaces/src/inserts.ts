@@ -78,6 +78,14 @@ const TABLE: Array<Omit<InsertFamily, 'items'> & { items: Entry[] }> = [
       // in it, and overwriting them threw the paragraph away; kept, they are
       // the fallback, and turning the block back gives them back.
       { type: 'toc', init: (b) => { if (!plainOf(b.html)) b.html = escText(t(TOC_FALLBACK)) } },
+      // BLOCKS SIDE BY SIDE (columns.ts), behind a rule: a layout, not a kind
+      // of text. The count is the KEY's suffix, which the editor reads back
+      // (columns.ts countFromKey) — a layout is several blocks, so it cannot
+      // be made by `init` on one. Notion offers two to five; four is where a
+      // 720px measure stops being readable, and five stays reachable by drag.
+      { type: 'columns', key: 'columns:2', label: '2 columns', hint: 'Blocks side by side', rule: true },
+      { type: 'columns', key: 'columns:3', label: '3 columns', hint: 'Blocks side by side' },
+      { type: 'columns', key: 'columns:4', label: '4 columns', hint: 'Blocks side by side' },
     ],
   },
   {

@@ -68,6 +68,7 @@ import { parseRuns } from './marks.ts'
 import type { Run } from './marks.ts'
 import { SPEC } from './blocks.ts'
 import { cardPos } from './canvas.ts'
+import { columnsOf, shares } from './columns.ts'
 import {
   viewRows, sortRows, passesFilter, fieldsOf, fieldByKey,
 } from './fields.ts'
@@ -166,6 +167,7 @@ export type DeckNoteCode =
   | 'toggle-open'       // a fold cannot fold on a slide
   | 'callout-plain'     // a callout kept its words and tone label, lost its box
   | 'canvas-flattened'  // a canvas became a slide of placed cards, sized by us
+  | 'column-picture'    // a picture or clip inside a column stayed behind
   | 'table-split'       // a table too tall for one slide, continued on the next
   | 'view-derived'      // a board became a table of the rows it stood for
   | 'unknown-block'     // a type this build has never heard of
@@ -495,6 +497,10 @@ export function pageToDeck(doc: SpacesDoc, pageId: string, opts: DeckOpts = {}):
     if (b.type === 'image') { flush(); imageSlide(deck, slides, current.title, b, ctx, ink, accent, headFamily); continue }
     if (b.type === 'media') { flush(); mediaSlide(deck, slides, current.title, b, ctx, ink, accent, headFamily); continue }
     if (b.type === 'canvas') { flush(); canvasSlide(deck, slides, current.title, b, page, eff, byId, ctx, ink, accent, headFamily); continue }
+    // COLUMNS STAY SIDE BY SIDE: one chunk holding a text box per column,
+    // packed onto the current slide like any other chunk — or, when the
+    // tallest column would not fit on a slide at all, each column in turn.
+    if (b.type === 'columns') { current.chunks.push(...columnsChunks(b, ctx)); continue }
 
     // a run of adjacent list items becomes ONE text element with real <ul>/<ol>
     if (LIST_TYPES.has(b.type)) {
@@ -740,6 +746,64 @@ function blockChunk(b: Block, inline: Inline, ctx: Ctx): Chunk | null {
 
   const h = textHeight(inline.text, BODY_W, BODY_FS)
   return { h, make: (y, ink) => [text({ x: M, y, w: BODY_W, h, html: inline.html, color: ink })] }
+}
+
+/**
+ * A layout's columns as chunks.
+ *
+ * SIDE BY SIDE when it fits: each column is a text box as wide as its share of
+ * the body (columns.ts `shares`, the numbers the page itself is drawn with),
+ * all at one y, the chunk as tall as the tallest. The type steps down as the
+ * columns narrow, because a 24px line in a 200px box is three words. When the
+ * tallest column would not fit on any slide, the columns come one after
+ * another at full width instead — every word arrives either way, which is the
+ * whole contract; only the arrangement is the estimate's to decide.
+ */
+function columnsChunks(b: Block, ctx: Ctx): Chunk[] {
+  const cols = columnsOf(ctx.page.blocks, b.id)
+  if (!cols.length) return []
+  const f = shares(cols)
+  const n = cols.length
+  const gap = 36
+  const fs = n <= 2 ? BODY_FS : n === 3 ? 20 : 18
+  const avail = BODY_W - gap * (n - 1)
+  const bodies = cols.map((c) => {
+    // a picture or a clip has no words for a text box to carry
+    if (descendants(c, ctx).some((x) => x.type === 'image' || x.type === 'media')) ctx.note('column-picture', ctx.where())
+    const lines = childLines(c, ctx)
+    return { html: lines.map((l) => l.html).join('<br>'), text: lines.map((l) => l.text).join('\n') }
+  })
+  const widths = f.map((x) => Math.max(60, Math.round(avail * x)))
+  const heights = bodies.map((x, i) => (x.text ? textHeight(x.text, widths[i], fs) : 0))
+  const h = Math.max(...heights)
+  if (!h) return []
+  if (h <= BODY_H) {
+    return [{
+      h,
+      make: (y, ink) => {
+        const out: SlideElement[] = []
+        let x = M
+        bodies.forEach((body, i) => {
+          if (body.html) out.push(text({ x, y, w: widths[i], h, html: body.html, fontSize: fs, color: ink }))
+          x += widths[i] + gap
+        })
+        return out
+      },
+    }]
+  }
+  return bodies.filter((x) => x.html).map((body) => {
+    const ch = textHeight(body.text, BODY_W, BODY_FS)
+    return { h: ch, make: (y: number, ink: string) => [text({ x: M, y, w: BODY_W, h: ch, html: body.html, color: ink })] }
+  })
+}
+
+/** Every block nested under `owner`, at any depth, in document order. */
+function descendants(owner: Block, ctx: Ctx): Block[] {
+  const eff = effectiveParents(ctx.page)
+  return ctx.page.blocks.filter((b) => {
+    for (let id = eff.get(b.id); id; id = eff.get(id)) if (id === owner.id) return true
+    return false
+  })
 }
 
 /** A container's descendants, flattened to lines in document order. */
@@ -1159,6 +1223,7 @@ const NOTE_TEXT: Record<DeckNoteCode, string> = {
   'toggle-open': 'a fold is shown open — a slide cannot fold',
   'callout-plain': 'a callout kept its words and its kind, in a plain panel',
   'canvas-flattened': 'a canvas became a slide; card sizes were chosen here',
+  'column-picture': 'a picture or clip inside a column stayed behind',
   'table-split': 'a table was too tall for one slide and continues on the next',
   'view-derived': 'a board became a table of the rows it stood for',
   'unknown-block': 'a block this build does not know became its text',
