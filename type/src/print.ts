@@ -32,6 +32,8 @@ import { docStyleCss } from './docstyles.ts';
 import { embedHtml } from './embed.ts';
 import { applyOptical, opticalOn } from './micro.ts';
 import { fieldContext, fillFieldsHtml, pagination } from './fields.ts';
+import { displayMathHtml } from './math.ts';
+import { printMathCss } from './mathcss.ts';
 import { imageFraction } from './forward.ts';
 
 /** A kind this build does not know (model.ts isKnownKind) prints as a paragraph — its words, never its kind as a tag. */
@@ -117,6 +119,30 @@ strong { font-weight: 600; }
 code { font: .88em/1 ui-monospace, SFMono-Regular, Menlo, monospace;
        background: #f1f0ec; padding: 1px 4px; border-radius: 3px; }
 a { color: #2d4a7a; text-decoration: none; }
+${printMathCss()}
+/* GEOMETRY COPIED FROM styles.css, under the editor's selectors minus .t-paper
+   and with the paper's colours written out; scripts/test-type-print-geometry.ts
+   holds every non-colour declaration here equal to its styles.css twin.
+   The same CASCADE as the editor: the figcaption rule is not scoped to caption
+   blocks there either (.t-paper figcaption also gives an embed's provenance
+   line its line-height), and .t-embed figcaption then overrides its size and
+   top margin, exactly as below. Scoping it here would make paper disagree. */
+figcaption { margin: -4px 0 14px; font-size: 14.5px; line-height: 1.5; color: #3a3d44;
+             text-align: start; hyphens: none; break-before: avoid; }
+.t-cap-num { font-weight: 600; color: #1a1a1a; margin-inline-end: .35em; }
+.t-xref { white-space: nowrap; }
+.t-toc { text-align: start; }
+.t-toc-e { color: #1a1a1a; border-bottom: 0; border-radius: 3px; padding: 1px 3px; margin-inline-end: -3px; }
+.t-toc-n, .t-toc-p { color: #3a3d44; }
+.t-secnum { color: #3a3d44; }
+.t-embed { margin: 16px 0; text-align: center; }
+.t-embed-view { display: inline-block; max-width: min(100%, var(--embed-w, 100%)); }
+.t-embed-view svg { max-width: 100%; height: auto; }
+.t-embed figcaption { margin-top: 6px; font-size: 12px; color: #3a3d44; font-style: italic; }
+.t-embed-missing { padding: 22px 14px; border: 1px dashed #c3cad4;
+  border-radius: 8px; color: #3a3d44; font-size: 12.5px; }
+/* the paper's tokens the copied formula rules refer to (a formula error's ink) */
+:root { --bad: #c0392b; }
 sup.t-note { font: 600 9px/1 -apple-system, system-ui, sans-serif; color: #7a5200;
              vertical-align: super; padding: 0 1px; }
 .t-run { position: absolute; left: ${p.marginX}px; right: ${p.marginX}px;
@@ -181,6 +207,14 @@ function bodyHtml(doc: TypeDoc, lang: string): string {
       out.push(`<figure class="t-figure" data-id="${esc(b.id)}"${al}>` +
                (im ? `<img src="${esc(im.src)}" alt="${esc(im.alt ?? '')}"${w}>` : '') +
                `</figure>`);
+    }
+    // A display formula prints TYPESET, exactly as render.ts renderBlock draws
+    // it — through the generic path below it printed its TeX source, at a
+    // height the editor never measured.
+    else if (tok.block.kind === 'math') {
+      const b = tok.block;
+      out.push(`<div class="t-mathblock" data-id="${esc(b.id)}" data-kind="math">` +
+               `${displayMathHtml(b.text)}</div>`);
     }
     else {
       const b = tok.block;
