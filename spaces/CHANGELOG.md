@@ -69,6 +69,40 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   No new block type and no new field: everything a paste makes, an older
   build already reads.
 
+- **Relations and rollups: properties that link pages, and figures worked out
+  over the pages they link.** A **Relation** property points a page at other
+  pages: pick them from a search over the space (the same search as `[[`),
+  limited if you like to the pages under one page or carrying one tag, and they
+  show as chips that open the page they name — in the page's header, in table
+  cells, as a board's columns and in the reading view. The picker stays open
+  for the next page; × or Backspace takes one off, and every pick and removal
+  is one undo step. **It works both ways without being stored twice:** a page
+  that others point at shows them automatically, under a name you choose
+  ("Tasks" on a project for a task's "Project"), and it is read off the pages
+  that point at it, so it can never disagree with them, even when several
+  people edit at once.
+
+  A **Rollup** works something out over a relation, or over its way back:
+  count, count checked, percent checked (a progress bar — over a checkbox, or
+  over a status, where Done counts), sum, average, minimum, maximum, earliest or
+  latest date, or the unique values. It is never typed and never stored: tick a
+  task's box and its project's progress moves at once. Views understand both:
+  filter by "contains" a page or "is empty", sort by a rollup, group a board by
+  a relation (a card linked to two projects is in both columns, and dragging it
+  moves it from one to the other), and tables add the rollup and the way back as
+  columns. A page that is deleted simply drops out of every relation that named
+  it, and the delete warning counts those relations with its links. A page
+  saved as its own space, or a space brought into another, keeps its relations
+  pointing at the right pages.
+
+  **Markdown and older versions.** A relation exports as Obsidian-style
+  `[[Page]]` links, by the pages' current titles, and the way back and each
+  rollup export as their worked-out text. An older version shows a relation as
+  text, keeps everything when it saves, and what its text box can write back
+  still reads as the same pages here. Agents can set a relation to page ids with
+  `bento.setField`, which refuses an id that is not a page, and
+  `bento.validate()` reports links to pages that are gone.
+
 - **Four more property types: Checkbox, URL, Email and Phone.** "New property"
   now shows every type as its icon and its name, and the four new ones work
   everywhere a property does. A **checkbox** is a real checkbox in the page's

@@ -430,3 +430,18 @@ runs:
       # resolve hooks, scripts/lib/ts-resolve-hooks.mjs, as the session rigs do.)
       shell: bento-step {0}
       run: node scripts/test-spaces-trash.ts
+
+    - name: Spaces relation and rollup rig
+      # Two field types (docs/DECISIONS.md, 2026-12-21): a relation is an
+      # array of page ids in the prop value, its readable html the pages'
+      # titles as [[wikilinks]]; a rollup stores nothing. The way back on the
+      # target is WORKED OUT from the one stored fact, so collaborators cannot
+      # make the halves disagree. Every rollup over a relation and its way
+      # back — empty, with deleted pages, with an unusable definition — and
+      # none throws. Filters (contains a page / is empty) answer as an older
+      # build does; sort by a rollup; a board grouped by a relation and what a
+      # drop writes; Markdown wikilinks by current titles; setField refuses ids
+      # that are not pages; and frozen copies of an older build's text paths
+      # read back losslessly.
+      shell: bento-step {0}
+      run: node scripts/test-spaces-relation.ts

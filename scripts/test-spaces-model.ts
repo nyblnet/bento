@@ -2333,7 +2333,7 @@ function fsTable(f: string): string {
 
   ok((ed.match(/propHtml\(/g) ?? []).length === 1,
     'editor.ts calls propHtml in exactly ONE place — applyField, the single writer')
-  ok(/private applyField\([^)]*\)[^{]*\{\s*;?\(b as Record<string, unknown>\)\.value = value\s*b\.html = propHtml\(f, value\)/.test(ed),
+  ok(/private applyField\([^)]*\)[^{]*\{\s*;?\(b as Record<string, unknown>\)\.value = value\s*b\.html = propHtml\(f, value(?:, [^\n]*)?\)/.test(ed),
     '…and that writer sets value and html together, in adjacent statements')
   ok(!/\.value = optId/.test(ed),
     'the drop handler does not assign a value of its own')
@@ -2533,7 +2533,7 @@ function fsTable(f: string): string {
   // ONE picker. A cell that opened a picker of its own would be a second place
   // for the choosing to drift from the header strip's.
   ok((ed.match(/private fieldPicker\(/g) ?? []).length === 1
-    && /this\.fieldPicker\(f, \(b as \{ value\?: unknown \}\)\.value, anchor, \(v\) => this\.setField\(blockId, v\)\)/.test(ed),
+    && /this\.fieldPicker\(f, \(b as \{ value\?: unknown \}\)\.value, anchor, \(v\) => this\.setField\(blockId, v\)[,)]/.test(ed),
     'the header strip’s picker and the cell’s are the same picker over different writers')
   ok(/private openCellPicker\([\s\S]{0,800}?this\.fieldPicker\(f, own \? \(own as \{ value\?: unknown \}\)\.value : undefined, anchor/.test(ed),
     '…and a cell standing for a value that does not exist yet opens it with nothing selected')

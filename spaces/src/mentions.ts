@@ -448,6 +448,16 @@ export interface Mention {
 /** Block types whose content is literal and must never be scanned. */
 const CODE_TYPES = new Set(['code', 'katex', 'math', 'mermaid', 'embed'])
 
+/**
+ * Block types whose html is DERIVED from a value and rewritten on every write,
+ * so it is not prose to link in. A property's readable form is
+ * `propHtml(field, value)`: a relation's names its pages as `[[Title]]` — every
+ * project would otherwise list each of its tasks as an "unlinked mention", and
+ * "Link" would splice an anchor into html the next write throws away (and that
+ * validate() then calls stale).
+ */
+const DERIVED_TYPES = new Set(['prop'])
+
 const SNIPPET_PAD = 60
 
 /**
@@ -487,7 +497,7 @@ function scanDoc(
     const blocks = Array.isArray(p.blocks) ? p.blocks : []
     for (const b of blocks) {
       if (!b || typeof b.id !== 'string') continue
-      if (typeof b.type === 'string' && CODE_TYPES.has(b.type)) continue
+      if (typeof b.type === 'string' && (CODE_TYPES.has(b.type) || DERIVED_TYPES.has(b.type))) continue
       const html = typeof b.html === 'string' ? b.html : ''
       if (!html) continue
       const { text, runs } = scanRuns(html)

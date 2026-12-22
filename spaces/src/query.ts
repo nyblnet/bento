@@ -60,7 +60,7 @@ import type { SpacesDoc, Page } from './model.ts'
 import { fieldByKey, optionOf, type FieldSpec } from './fields.ts'
 import { todayISO, stepDay } from './journal.ts'
 import { t } from './i18n.ts'
-import { isChecked } from './fieldkinds.ts'
+import { isChecked, relIds } from './fieldkinds.ts'
 
 /**
  * The operators. PERMANENT — every one of these ships into files on other
@@ -195,6 +195,13 @@ export function fieldOpLabel(vt: string | undefined, op: string): string {
     if (op === 'eq') return t('is checked')
     if (op === 'ne') return t('is not checked')
   }
+  // a relation's `eq` is MEMBERSHIP — the meaning `eq` already has for any
+  // list value, so an older build answers it the same way — and it reads as
+  // what it is: "Project contains Website relaunch"
+  if (vt === 'relation') {
+    if (op === 'eq') return t('contains')
+    if (op === 'ne') return t('does not contain')
+  }
   return opLabel(op)
 }
 
@@ -231,6 +238,10 @@ export function opsFor(vt: string | undefined): QueryOp[] {
     case 'url':
     case 'email':
     case 'phone': return ['contains', 'notContains', 'empty', 'notEmpty']
+    // contains a page / does not / points at nothing / points at something
+    case 'relation': return ['eq', 'ne', 'empty', 'notEmpty']
+    // a rollup is worked out, never stored, so there is nothing to compare
+    case 'rollup': return []
     default: return ['contains', 'notContains', 'eq', 'ne', 'empty', 'notEmpty']
   }
 }
@@ -448,6 +459,22 @@ export function clausePasses(
     const same = isChecked(value) === isChecked(c.v)
     return c.op === 'eq' ? same : !same
   }
+  // A RELATION is a list of page ids, and a page that is gone is not one of
+  // them: a value naming only deleted pages shows nothing and IS empty.
+  // `eq` is membership, exactly as storedOf answers it for any list — so a
+  // build that predates relations gives the same rows — and the older build's
+  // text box's comma-joined string reads as the same list (relIds). `contains`
+  // asks about the TITLES, which is what a reader sees.
+  if (field?.vt === 'relation') {
+    const live = relIds(value).filter((id) => doc.pages.some((p) => p.id === id))
+    if (c.op === 'empty' || c.op === 'notEmpty') return (live.length === 0) === (c.op === 'empty')
+    if (c.v === undefined || c.v === '') return undefined
+    if (c.op === 'eq' || c.op === 'ne') return live.includes(String(c.v)) === (c.op === 'eq')
+    if (c.op === 'contains' || c.op === 'notContains') {
+      const titles = live.map((id) => doc.pages.find((p) => p.id === id)?.title ?? '').join(', ').toLowerCase()
+      return titles.includes(String(c.v).toLowerCase()) === (c.op === 'contains')
+    }
+  }
   if (c.op === 'empty') return isEmptyValue(value)
   if (c.op === 'notEmpty') return !isEmptyValue(value)
   // A half-built condition is already filtered out of the list by `usable`, so
@@ -522,6 +549,8 @@ export function clauseSummary(doc: SpacesDoc, c: Clause): string {
   const op = fieldOpLabel(f?.vt, c.op)
   if (NULLARY.has(c.op)) return t('{field} {op}', { field, op })
   const value = c.op === 'in' ? windowLabel(String(c.v))
+    // a page, by its title — never its id
+    : f?.vt === 'relation' ? (doc.pages.find((p) => p.id === String(c.v))?.title || String(c.v ?? ''))
     : f?.options?.length ? (optionOf(f, c.v)?.label ?? String(c.v ?? ''))
       : String(c.v ?? '')
   return t('{field} {op} {value}', { field, op, value })

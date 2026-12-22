@@ -29,6 +29,7 @@
 import type { SpacesDoc } from './model.ts'
 import { fieldsOf, fieldByKey, optionOf, type FieldSpec, type IssueRow } from './fields.ts'
 import { columnsOf, columnIdOf } from './fieldkinds.ts'
+import { relCtx, pagesOf, relationLabel, type RelCtx } from './relations.ts'
 
 /**
  * How many bars, before the tail is folded into one.
@@ -160,18 +161,24 @@ export function workloadModel(
   // returns one.
   const acc = new Map<string, WorkloadBar>()
   let ignored = 0
+  let rctx: RelCtx | undefined
 
   for (const r of rows) {
     const raw = r.values.get(by.key)
     // a BOX buckets as its two columns, Checked and Unchecked, exactly as the
     // board it may have inherited `groupBy` from does — absent is unticked,
     // never "Unassigned", and "false" is never a bar of its own
+    // a RELATION buckets by the pages it names, labelled by their titles —
+    // never by ids (relations.ts); one naming only deleted pages names none
+    const live = by.vt === 'relation' ? pagesOf(rctx ??= relCtx(doc), raw) : []
     const id = by.vt === 'checkbox' ? columnIdOf(by, raw)
-      : Array.isArray(raw) ? raw.map(String).join(', ') : String(raw ?? '')
+      : by.vt === 'relation' ? live.map((p) => p.id).join(',')
+        : Array.isArray(raw) ? raw.map(String).join(', ') : String(raw ?? '')
     let bar = acc.get(id)
     if (!bar) {
       const opt = by.vt === 'checkbox' ? columnsOf(by)?.find((o) => o.id === id) : optionOf(by, id)
-      const label = id === '' ? unassignedLabel : (opt?.label ?? id)
+      const label = id === '' ? unassignedLabel
+        : by.vt === 'relation' ? relationLabel(rctx!, raw) : (opt?.label ?? id)
       bar = { id, label, short: shorten(label), total: 0, count: 0, blank: 0, color: opt?.color }
       acc.set(id, bar)
     }

@@ -97,6 +97,15 @@ jobs:
         # its caret; no block ops in the reading view; a selected block deleted
         # underneath (an agent verb, a remote-style write) throws nothing.
         run: node scripts/test-spaces-blocksel-browser.mjs
+      - name: Relation and rollup properties in Chromium (spaces)
+        # Trusted input on the built shell, light and dark: a page added
+        # through the relation picker (scope-limited, the [[ search) is one
+        # commit and one undo; the chip navigates; the target shows the way
+        # back with nothing stored on it; a rollup's text and its bar's
+        # measured width move when a related task's box is ticked; × and
+        # Backspace remove; a card dragged between project columns moves;
+        # "New property" makes a relation and a rollup.
+        run: node scripts/test-spaces-relation-browser.mjs
       - name: An encrypted space opens (one password gate, no loader failure)
         run: node scripts/test-spaces-encrypted-browser.mjs
       - name: Spaces recovery banner and recovery-off notice in Chromium

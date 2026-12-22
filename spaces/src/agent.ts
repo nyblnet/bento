@@ -44,7 +44,10 @@ import {
 import {
   type FieldSpec, ISSUE_FIELDS, FIELD_TYPES, fieldsOf, fieldByKey, optionOf, propBlock, propHtml, valuesOf, isIssue, headerLength,
 } from './fields.ts'
-import { coerceValue, hrefOf, isLinkType, isChecked, initialValue } from './fieldkinds.ts'
+import { coerceValue, hrefOf, isLinkType, isChecked, initialValue, relIds } from './fieldkinds.ts'
+import {
+  relCtx, danglingIds, outOfScope, rollupSpecOf, relationField, titleResolver, titleIn, relationRefsTo, type RelCtx,
+} from './relations.ts'
 
 // ---------------------------------------------------------------------------
 // shared helpers
@@ -62,6 +65,30 @@ const SHAPE_RULE: Record<string, string> = {
   url: 'A url must be an http:, https: or mailto: address with no spaces or invisible characters (a bare host like example.com gets https://).',
   email: 'An email field takes an address like name@example.com.',
   phone: 'A phone field takes digits, spaces, + ( ) - . / and an extension.',
+  relation: 'A relation takes page ids: one id, or an array of them (bento.outline() lists every page with its id).',
+  rollup: 'A rollup is worked out from its relation and stores no value: set the relation it rolls up over instead.',
+}
+
+/**
+ * A RELATION'S VALUE, checked against the document: every id must be a page,
+ * and a page its field's `to` admits. A refusal, like a bad address — an id
+ * that names nothing is a mistake in the argument, never data to keep. Null
+ * when it is fine. (A value already IN a file is another matter: validate()
+ * reports a page deleted since as `relation-dangling` and every reader skips
+ * it.)
+ */
+function relationRefusal(doc: SpacesDoc, f: FieldSpec, k: string, value: unknown): PlanError | null {
+  if (f.vt !== 'relation') return null
+  const ids = relIds(value)
+  const missing = ids.filter((id) => !doc.pages.some((p) => p.id === id))
+  if (missing.length) {
+    return fail('bad-value', `"${k}" is a relation, and ${missing.map((m) => JSON.stringify(m).slice(0, 40)).join(', ')} ${missing.length > 1 ? 'are not pages' : 'is not a page'} in this space. ${SHAPE_RULE.relation}`)
+  }
+  const outside = outOfScope(doc, f, ids)
+  if (outside.length) {
+    return fail('bad-value', `"${k}" may only point at the pages its field's \`to\` admits (${JSON.stringify(f.to)}), and ${outside.map((m) => JSON.stringify(m)).join(', ')} ${outside.length > 1 ? 'are' : 'is'} not among them.`)
+  }
+  return null
 }
 /** The field types this build edits — fields.ts FIELD_TYPES, as strings. */
 const KNOWN_FIELD_TYPES: string[] = [...FIELD_TYPES]
@@ -210,10 +237,58 @@ const LINK_RE = /href\s*=\s*["']([^"']*)["']/gi
  * them would fire on documents that are working exactly as designed, and a
  * validator that cries wolf on good documents is one an agent learns to skip.
  */
+/**
+ * What can be wrong with ONE RELATION VALUE. Separate from the generic chain
+ * because a relation's readable form is about other pages: it names them by
+ * their titles at the moment it was written, so a rename makes it STALE
+ * without making it wrong — info, refreshed by the next write. The rest:
+ *
+ *  · relation-dangling (warning): an id whose page is gone. Every reader skips
+ *    it; the id stays because deleting a page must not edit every page that
+ *    pointed at it. setField without it tidies up.
+ *  · relation-not-list (info for text — an older build's text box writes the
+ *    ids back as "a,b", which reads as the same list — a warning otherwise).
+ *  · relation-out-of-scope (info): a page the field's `to` does not admit,
+ *    because the scope was narrowed after it was linked. Kept and shown.
+ */
+function relationFindings(
+  doc: SpacesDoc, ctx: RelCtx, f: FieldSpec, b: Block, value: unknown,
+  add: (x: Omit<Finding, 'page' | 'block'>) => void,
+): void {
+  const key = String(f.key)
+  const list = Array.isArray(value) && value.every((x) => typeof x === 'string')
+  if (!list && value !== undefined && value !== null && value !== '') {
+    const text = typeof value === 'string'
+    add({ code: 'relation-not-list', severity: text ? 'info' : 'warning', path: 'value',
+      message: `"${key}" is a relation holding ${text ? 'the TEXT ' : ''}${JSON.stringify(value).slice(0, 60)}${text ? `, read as the page ids ${JSON.stringify(relIds(value)).slice(0, 60)}` : ', which names no pages'}; the format's value is an array of page ids.`,
+      fix: `bento.setField(page, '${key}', [ids…]) writes the list and its readable html together.` })
+  }
+  const gone = danglingIds(ctx, value)
+  if (gone.length) {
+    add({ code: 'relation-dangling', severity: 'warning', path: 'value',
+      message: `"${key}" names ${gone.length === 1 ? 'a page that no longer exists' : `${gone.length} pages that no longer exist`} (${gone.map((g) => JSON.stringify(g).slice(0, 30)).join(', ')}). They are skipped everywhere: no chip, no count, no way back.`,
+      fix: `Set it again without them: bento.setField(page, '${key}', [ids that exist]).` })
+  }
+  const outside = outOfScope(doc, f, value)
+  if (outside.length) {
+    add({ code: 'relation-out-of-scope', severity: 'info', path: 'value',
+      message: `"${key}" points at ${outside.map((o) => JSON.stringify(o)).join(', ')}, which its field's \`to\` (${JSON.stringify(f.to)}) does not admit — linked before the scope was narrowed. It is kept and shown.`,
+      fix: 'Leave it, or set the relation again with pages inside the scope.' })
+  }
+  const want = propHtml(f, value, titleIn(ctx))
+  if (b.html !== want) {
+    add({ code: 'prop-html-stale', severity: 'info', path: 'html',
+      message: `This relation's readable form says ${JSON.stringify(b.html ?? '')} where its pages are now ${JSON.stringify(want)} — a page was renamed, removed or the value was written without it. This build shows the pages themselves; an older build, a thumbnail and a grep read the html.`,
+      fix: `bento.setField(page, '${key}', value) rewrites it; so does the next edit in the app.` })
+  }
+}
+
 export function validateDoc(doc: SpacesDoc): ValidateResult {
   const findings: Finding[] = []
   const add = (f: Finding) => findings.push(f)
   const pages = Array.isArray(doc.pages) ? doc.pages : []
+  // built on the first relation value met, once for the whole sweep
+  let relCheck: RelCtx | undefined
   const assets = doc.assets ?? {}
 
   if (!pages.length) {
@@ -331,6 +406,23 @@ export function validateDoc(doc: SpacesDoc): ValidateResult {
   // it is INFO, never a warning: the field keeps working here as text — its
   // values show as written and round-trip untouched — it just gets no editor
   // of its own. Worth saying, because the other way to get here is a typo.
+  // A ROLLUP THAT CANNOT BE WORKED OUT shows nothing at all — no figure, no
+  // error — so it is worth a warning: the usual cause is a relation renamed
+  // or removed after the rollup was defined over it.
+  for (const f of fieldOf.values()) {
+    if (f.vt !== 'rollup') continue
+    const spec = rollupSpecOf(f)
+    const rel = spec && relationField(doc, spec.rel)
+    if (!spec || !rel) {
+      add({ code: 'bad-rollup', severity: 'warning', path: 'fields',
+        message: `Rollup "${f.key}" ${!spec ? 'has no usable `rollup` definition' : `rolls up over "${spec.rel}", which is not a relation field`}, so it shows nothing anywhere.`,
+        fix: 'Give it `rollup: { rel: <a relation field key>, fn: count | checked | percent | sum | avg | min | max | earliest | latest | unique, of?: <a field key>, back?: true }`.' })
+    } else if (spec.fn !== 'count' && (!spec.of || !fieldOf.has(spec.of))) {
+      add({ code: 'bad-rollup', severity: 'warning', path: 'fields',
+        message: `Rollup "${f.key}" works out ${spec.fn} of ${spec.of ? `"${spec.of}", which is not a field` : 'no property (`of` is missing)'}, so it reads as empty.`,
+        fix: 'Set `of` to the key of the property it reads on the related pages.' })
+    }
+  }
   for (const f of fieldOf.values()) {
     if (f.vt === undefined || KNOWN_FIELD_TYPES.includes(String(f.vt))) continue
     add({ code: 'unknown-field-type', severity: 'info', path: 'fields',
@@ -548,6 +640,15 @@ export function validateDoc(doc: SpacesDoc): ValidateResult {
           add({ ...at, code: 'unknown-field-value', severity: 'info', path: 'value',
             message: `"${String(value)}" is not one of ${key}'s options, so it is shown verbatim and grouped apart from the rest.`,
             fix: `Use an option id — ${(f.options ?? []).map((o) => o.id).join(', ')} — or declare this one in doc.fields. The value is kept either way.` })
+        } else if (f.vt === 'rollup') {
+          // INFO: an older build's text box is how a stored value gets here —
+          // the rollup is worked out all the same, and the text is kept
+          add({ ...at, code: 'rollup-has-value', severity: 'info', path: 'value',
+            message: `"${key}" is a rollup, which is worked out from its relation and stores nothing; this page's stored ${JSON.stringify(value).slice(0, 40)} is ignored.`,
+            fix: 'Remove this prop block; the rollup shows wherever its relation applies.' })
+        } else if (f.vt === 'relation') {
+          relCheck ??= relCtx(doc)
+          relationFindings(doc, relCheck, f, b, value, (x) => add({ ...at, ...x }))
         } else if (b.html !== propHtml(f, value)) {
           // THE ONE THAT MATTERS. `html` is what an older build, a
           // thumbnailer, a grep and the markdown export see, and it is ALL
@@ -1061,7 +1162,7 @@ function syncProp(doc: SpacesDoc, b: Block): void {
   const key = String((b as Record<string, unknown>).key ?? '')
   const f = key ? fieldByKey(doc, key) : undefined
   if (!f || typeof f.label !== 'string') return
-  ;(b as Record<string, unknown>).html = propHtml(f, (b as Record<string, unknown>).value)
+  ;(b as Record<string, unknown>).html = propHtml(f, (b as Record<string, unknown>).value, titleResolver(doc))
 }
 
 export function planInsertBlocks(
@@ -1435,6 +1536,8 @@ export function planRemovePage(doc: SpacesDoc, id: string, opts: RemovePageOpts 
   for (const gone of doomed) {
     for (const ref of ix.backlinks.get(gone) ?? []) if (!doomed.has(ref.pageId)) links++
   }
+  // a relation naming a removed page stops showing it too (relations.ts)
+  links += relationRefsTo(doc, doomed)
 
   return {
     ok: true, removed: [...doomed], rehomed: rehome.length, links,
@@ -1557,6 +1660,8 @@ export function planSetField(doc: SpacesDoc, pageId: string, key: unknown, value
     const c = coerceValue(f, value)
     if (!c.ok) return fail('bad-value', `"${k}" is a ${f.vt} field, and ${JSON.stringify(value).slice(0, 60)} is not a value for it. ${SHAPE_RULE[c.reason]}`)
     value = c.value
+    const r = relationRefusal(doc, f, k, value)
+    if (r) return r
   }
 
   // Normally exactly one. A page carrying TWO prop blocks for one key is a
@@ -1573,8 +1678,9 @@ export function planSetField(doc: SpacesDoc, pageId: string, key: unknown, value
     }
   }
 
-  const html = propHtml(f, value)
-  const fresh = mine.length ? null : propBlock(f, value, uid('b'))
+  const titleOf = titleResolver(doc)
+  const html = propHtml(f, value, titleOf)
+  const fresh = mine.length ? null : propBlock(f, value, uid('b'), titleOf)
   const warning = optionWarning(f, value)
   return {
     ok: true,
@@ -1681,6 +1787,14 @@ export function issuesReport(doc: SpacesDoc, query: IssueQuery = {}): IssueRepor
       // a box is true or false even when absent, so `{ done: false }` finds
       // the unticked ones — the same reading the board and the filters give
       const box = fieldByKey(doc, k)?.vt === 'checkbox' && typeof w === 'boolean'
+      // a relation is a LIST of pages: `{ project: id }` asks whether it
+      // names that page, `null` whether it names none that exist
+      if (fieldByKey(doc, k)?.vt === 'relation') {
+        const live = relIds(values.get(k)).filter((id) => doc.pages.some((p) => p.id === id))
+        const wants = Array.isArray(w) ? w : [w]
+        if (!wants.some((x) => (x === null || x === undefined ? !live.length : live.includes(String(x))))) { keep = false; break }
+        continue
+      }
       if (box ? isChecked(values.get(k)) !== w : !matches(values.get(k), w)) { keep = false; break }
     }
     if (!keep) continue
@@ -1736,6 +1850,8 @@ export function planNewIssue(doc: SpacesDoc, spec: unknown): Plan<NewIssueResult
       const c = coerceValue(f, v)
       if (!c.ok) return fail('bad-value', `"${k}" is a ${f.vt} field, and ${JSON.stringify(v).slice(0, 60)} is not a value for it. ${SHAPE_RULE[c.reason]}`)
       val = c.value
+      const r = relationRefusal(doc, f, k, val)
+      if (r) return r
     }
     values[k] = val
     const w = optionWarning(f, values[k])
@@ -1761,7 +1877,7 @@ export function planNewIssue(doc: SpacesDoc, spec: unknown): Plan<NewIssueResult
   }
 
   const props = seed
-    .map((f) => propBlock(f, f.key in values ? values[f.key] : initialValue(f), uid('b')))
+    .map((f) => propBlock(f, f.key in values ? values[f.key] : initialValue(f), uid('b'), titleResolver(doc)))
   page.blocks = [...props, newBlock('p')]
 
   return {

@@ -47,11 +47,12 @@ import { definitionLines } from './footnotes.ts'
 import { humanBytes } from './assets'
 import { SPEC, mdLayout, withBlockId, type MdCtx } from './blocks'
 import { effectiveParents } from './model'
-import { columnsOf, columnIdOf, chipText } from './fieldkinds.ts'
 import { referencedBlocks, wikiBlockLinks, needsCaret, withCaret } from './blockrefs.ts'
 import { outlineOf, plainOf, slugger } from './nav.ts'
+import { chipText } from './fieldkinds.ts'
+import { relCtx, exportGroups, labelFor, relationMd, computedMd } from './relations.ts'
 import {
-  issuesOf, passesFilter, sortRows, fieldByKey, optionOf, fieldsOf,
+  issuesOf, passesFilter, sortRows, fieldByKey, fieldsOf, headerLength,
 } from './fields'
 import type { Store } from './store'
 import type { Block, SpacesDoc, Page } from './model'
@@ -595,10 +596,20 @@ export function markdownContext(store: Store, one?: Page): MdCtx {
     }
     return ids
   }
+  // ONE walk for every relation question the export asks (relations.ts)
+  const rctx = relCtx(store.doc)
   return {
     // a page in the Trash is not in the export, so a card to one is a card to
     // a page that is not there
     titleOf: (id) => (store.index.trashed.has(id) ? undefined : store.index.page.get(id)?.title),
+    // A RELATION exports as its pages, as wikilinks, by the titles they have
+    // NOW — not the readable html, which names them as they were called when
+    // the value was last written
+    propMd: (b: Block) => {
+      const f = fieldByKey(store.doc, String((b as { key?: unknown }).key ?? ''))
+      if (f?.vt !== 'relation') return undefined
+      return [`**${String(f.label ?? f.key)}:** ${relationMd(rctx, (b as { value?: unknown }).value)}`]
+    },
     // THE SAME converter every other block's text goes through, handed to the
     // one type whose text is not a single string. A table with its own inline
     // rules would be the second place `**bold**` is decided.
@@ -636,10 +647,11 @@ export function markdownContext(store: Store, one?: Page): MdCtx {
         (b as { sort?: unknown }).sort)
       // the board's column order, so an export reads top-to-bottom the way the
       // board reads left-to-right
-      const cols = columnsOf(field) ?? []
-      const order = new Map(cols.map((o, i) => [o.id, i]))
-      const seat = (r: (typeof rows)[number]) =>
-        order.get(columnIdOf(field, r.values.get(groupKey))) ?? Number.MAX_SAFE_INTEGER
+      // the board's column order — a select's, a box's or a relation's
+      // (relations.ts exportGroups) — so an export reads top-to-bottom the way
+      // the board reads left-to-right
+      const groups = exportGroups(rctx, field, rows.map((r) => r.values))
+      const seat = (r: (typeof rows)[number]) => groups.seat(r.values.get(groupKey))
       const ordered = grouped
         ? rows.map((r, i) => ({ r, i })).sort((a, c) => (seat(a.r) - seat(c.r)) || (a.i - c.i)).map((x) => x.r)
         : rows
@@ -647,13 +659,14 @@ export function markdownContext(store: Store, one?: Page): MdCtx {
         id: r.page.id,
         title: r.page.title,
         group: grouped
-          ? (cols.find((o) => o.id === columnIdOf(field, r.values.get(groupKey)))?.label ?? t('Other'))
+          ? (groups.label(r.values.get(groupKey)) ?? t('Other'))
           : undefined,
         // the same chips the card shows, in the same words
         fields: fieldsOf(doc)
           .filter((f) => f.key !== groupKey)
-          // a ticked box reads as its name, an unticked one as nothing
-          .map((f) => chipText(f, r.values.get(f.key), optionOf(f, r.values.get(f.key))?.label))
+          // a ticked box reads as its name, an unticked one as nothing; a
+          // relation as its pages' titles, never their ids
+          .map((f) => chipText(f, r.values.get(f.key), labelFor(rctx, f, r.values.get(f.key))))
           .filter(Boolean).join(' · '),
       }))
     },
@@ -692,6 +705,7 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
   // unit the importer reads back as one page (markdown.ts parseNote).
   const one = opts.page !== undefined ? store.index.page.get(opts.page) : undefined
   const ctx = markdownContext(store, one)
+  const rctx = relCtx(store.doc)
   const walk = () => {
     for (const { page, depth } of one ? [{ page: one, depth: 0 }] : store.tree()) {
       out.push(`${'#'.repeat(Math.min(depth + 1, 6))} ${page.title}`, '')
@@ -700,6 +714,12 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
       // registry in one pass (blocks.ts mdLayout).
       const layout = mdLayout(page.blocks)
       const eff = effectiveParents(page)
+      // WHAT THE PAGE SHOWS AND DOES NOT STORE — the way back of a relation,
+      // a rollup's figure — as `**Label:** value` lines after its stored
+      // properties, the place the header strip draws them
+      const worked = computedMd(rctx, page)
+      const head = headerLength(page)
+      if (worked.length && head === 0) out.push(...worked.flatMap((l) => [l, '']))
       page.blocks.forEach((b, i) => {
         const { quote, indent, sep, close } = layout[i]
         const text = htmlToMd(wikiBlockLinks(b.html ?? '', store.doc))
@@ -726,6 +746,7 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
         // the `</details>` of every fold that ends at this block (blocks.ts)
         for (const c of close) out.push(c.line ? c.quote + c.line : c.quote.trimEnd())
         out.push(sep)
+        if (worked.length && i === head - 1) out.push(...worked.flatMap((l) => [l, '']))
       })
       // FOOTNOTE DEFINITIONS, AFTER THE PAGE THEY BELONG TO.
       //

@@ -69,9 +69,10 @@ import type { Run } from './marks.ts'
 import { SPEC } from './blocks.ts'
 import { cardPos } from './canvas.ts'
 import {
-  viewRows, sortRows, passesFilter, fieldsOf, fieldByKey, optionOf,
+  viewRows, sortRows, passesFilter, fieldsOf, fieldByKey,
 } from './fields.ts'
-import { columnsOf, columnIdOf, chipText } from './fieldkinds.ts'
+import { chipText } from './fieldkinds.ts'
+import { relCtx, exportGroups, labelFor } from './relations.ts'
 import { esc } from './sanitize.ts'
 import { outlineOf } from './nav.ts'
 // TYPE-ONLY, and that is the whole cross-zone contract — see the header.
@@ -910,19 +911,20 @@ function viewSlides(
     viewRows(doc, (b as { source?: unknown }).source)
       .filter((r) => passesFilter(doc, r.values, (b as { filter?: unknown }).filter)),
     (b as { sort?: unknown }).sort)
-  const cols = columnsOf(field) ?? []
-  const order = new Map(cols.map((o, i) => [o.id, i]))
-  const seat = (r: (typeof rows)[number]): number =>
-    order.get(columnIdOf(field, r.values.get(groupKey))) ?? Number.MAX_SAFE_INTEGER
+  // the board's columns, in its order — a select's, a box's or a relation's
+  // (relations.ts exportGroups) — and every value in words, never an id
+  const rctx = relCtx(doc)
+  const groups = exportGroups(rctx, field, rows.map((r) => r.values))
+  const seat = (r: (typeof rows)[number]): number => groups.seat(r.values.get(groupKey))
   const ordered = grouped
     ? rows.map((r, i) => ({ r, i })).sort((a, c) => (seat(a.r) - seat(c.r)) || (a.i - c.i)).map((x) => x.r)
     : rows
   const others = fieldsOf(doc).filter((f) => f.key !== groupKey)
   const lines = ordered.map((r) => ({
     title: r.page.title,
-    group: grouped ? (cols.find((o) => o.id === columnIdOf(field, r.values.get(groupKey)))?.label ?? '—') : '',
+    group: grouped ? (groups.label(r.values.get(groupKey)) ?? '—') : '',
     // a ticked box reads as its name, an unticked one as nothing (fieldkinds.ts)
-    fields: others.map((f) => chipText(f, r.values.get(f.key), optionOf(f, r.values.get(f.key))?.label))
+    fields: others.map((f) => chipText(f, r.values.get(f.key), labelFor(rctx, f, r.values.get(f.key))))
       .filter(Boolean).join(' · '),
   }))
   const heading = title || inlineForDeck(b.html).text.trim()

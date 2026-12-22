@@ -33,7 +33,12 @@ import { t } from './i18n.ts'
 import { buildTagIndex, pageHasTag } from './tags.ts'
 import { livePages } from './trash.ts'
 import { passesClauses, clauseCount, type Clause } from './query.ts'
-import { isChecked, checkWord, columnIdOf } from './fieldkinds.ts'
+import { isChecked, checkWord, columnIdOf, relationText } from './fieldkinds.ts'
+// A CYCLE, on purpose and harmless: relations.ts reads fields through this
+// file, and sortRows here asks relations.ts what a rollup adds up to. Nothing
+// either module runs at load time touches the other — the same arrangement
+// this file already has with query.ts.
+import { relCtx, rollupSortValue, relationSortText, type RelCtx, type RollupSpec } from './relations.ts'
 
 /** What a field holds. Deliberately few: every one costs an editor and a
  *  permanent commitment, and a tracker needs exactly these.
@@ -43,6 +48,8 @@ import { isChecked, checkWord, columnIdOf } from './fieldkinds.ts'
  *  with each, are written down in fieldkinds.ts. */
 export type FieldType = 'select' | 'person' | 'number' | 'date' | 'text' | 'labels'
   | 'checkbox' | 'url' | 'email' | 'phone'
+  // a page → pages link, and a figure worked out over one (relations.ts)
+  | 'relation' | 'rollup'
 
 /**
  * What each type is called to somebody choosing one. Keys are the model's
@@ -70,6 +77,8 @@ export function fieldTypeLabel(vt: FieldType): string {
     case 'url': return t('URL')
     case 'email': return t('Email')
     case 'phone': return t('Phone')
+    case 'relation': return t('Relation')
+    case 'rollup': return t('Rollup')
     default: return t('Text')
   }
 }
@@ -77,6 +86,7 @@ export function fieldTypeLabel(vt: FieldType): string {
 /** The types a new field can be, in the order the picker offers them. */
 export const FIELD_TYPES: FieldType[] = [
   'text', 'select', 'number', 'date', 'person', 'labels', 'checkbox', 'url', 'email', 'phone',
+  'relation', 'rollup',
 ]
 
 export interface FieldOption {
@@ -102,6 +112,19 @@ export interface FieldSpec {
   options?: FieldOption[]
   /** shown on a new issue when nothing is chosen */
   def?: string
+  /**
+   * RELATION ONLY: which pages it may point at — the same three selectors a
+   * view's `source` has (`has`, `under`, `tag`). Absent means any page.
+   */
+  to?: ViewSource
+  /**
+   * RELATION ONLY: what the pages it points at call the way back — "Blocked
+   * by" for a "Blocks". Absent shows "Linked from <label>". The way back is
+   * WORKED OUT at render from this field's values, never stored a second time.
+   */
+  back?: string
+  /** ROLLUP ONLY: what it adds up, over which relation (relations.ts). */
+  rollup?: RollupSpec
 }
 
 /**
@@ -197,7 +220,7 @@ export const optionOf = (f: FieldSpec | undefined, id: unknown): FieldOption | u
  * or a markdown export can see, so it has to say what the field is as well as
  * what it holds.
  */
-export function propHtml(f: FieldSpec, value: unknown): string {
+export function propHtml(f: FieldSpec, value: unknown, titleOf?: (id: string) => string | undefined): string {
   // COERCE, never assume. The schema comes out of a file someone sent you, so
   // `label` can be absent or a number — and this used to throw a TypeError
   // straight out of the public API (setField and newIssue), on exactly the
@@ -216,7 +239,12 @@ export function propHtml(f: FieldSpec, value: unknown): string {
     f.vt === 'select' ? (optionOf(f, value)?.label ?? String(value ?? ''))
       : f.vt === 'labels' ? (Array.isArray(value) ? value.join(', ') : String(value ?? ''))
         : f.vt === 'checkbox' ? checkWord(value)
-          : String(value ?? '')
+          // A RELATION READS AS ITS PAGES' TITLES, as wikilinks, never as ids
+          // — `titleOf` is how the writer (who holds the document) says what
+          // each page is called. A rollup stores nothing, so it reads as unset.
+          : f.vt === 'relation' ? relationText(value, titleOf)
+            : f.vt === 'rollup' ? ''
+              : String(value ?? '')
   return `${esc(label)}: ${esc(shown) || '—'}`
 }
 
@@ -449,10 +477,20 @@ export function sortRows(doc: SpacesDoc, rows: IssueRow[], sort: unknown): Issue
   }
   if (!keys.length) return rows
 
+  // A ROLLUP HAS NO STORED VALUE and a relation's stored value is ids, so both
+  // sort by what the reader SEES — the figure, the titles — worked out here.
+  // The context is built once, and only when one of them is a key.
+  let ctx: RelCtx | undefined
+  const at = (f: FieldSpec, r: IssueRow): Rank => {
+    if (f.vt !== 'rollup' && f.vt !== 'relation') return rank(f, r.values.get(f.key))
+    ctx ??= relCtx(doc)
+    const v = f.vt === 'rollup' ? rollupSortValue(ctx, r.page, f) : relationSortText(ctx, r.values.get(f.key))
+    return v === undefined || v === '' ? { empty: true } : typeof v === 'number' ? { n: v } : { s: v }
+  }
   // decorate-sort-undecorate: `rank` is called once per row per key rather than
   // once per comparison, which on a 500-issue board is the difference between
   // 500 lookups and ~4,500
-  const decorated = rows.map((r, i) => ({ r, i, ranks: keys.map((k) => rank(k.f, r.values.get(k.f.key))) }))
+  const decorated = rows.map((r, i) => ({ r, i, ranks: keys.map((k) => at(k.f, r)) }))
   decorated.sort((a, bq) => {
     for (let j = 0; j < keys.length; j++) {
       const x = a.ranks[j], y = bq.ranks[j]
@@ -656,8 +694,8 @@ export function freeFieldKey(doc: SpacesDoc, label: string): string {
   for (let n = 2; ; n++) if (!taken.has(`${base}-${n}`)) return `${base}-${n}`
 }
 
-export function propBlock(f: FieldSpec, value: unknown, id: string): Block {
-  return { id, type: 'prop', key: f.key, value, html: propHtml(f, value) } as Block
+export function propBlock(f: FieldSpec, value: unknown, id: string, titleOf?: (id: string) => string | undefined): Block {
+  return { id, type: 'prop', key: f.key, value, html: propHtml(f, value, titleOf) } as Block
 }
 
 /**
