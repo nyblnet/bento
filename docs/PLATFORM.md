@@ -111,8 +111,10 @@ Authoritative spec: `docs/collab-design.md`. The non-negotiables:
 - **The saved file is the capability**: opening a copy joins the session.
   Reader copies strip private keys (`writerPriv`, `ownerPriv`, invites);
   read-only is enforced cryptographically by the relay, not honour-system.
-- Credentials are minted at creation but a never-saved/never-shared doc stays
-  **dormant** — a fresh template or demo must never phone home.
+- Credentials are minted at creation but a never-saved doc stays **dormant** —
+  a fresh template or demo must never phone home. A saved one is not dormant,
+  even if nobody shared it: it joins when it is opened (slides: from its first
+  save; talk: only once someone starts a live session).
 - Engine changes (`sync/crdt.ts`) require the convergence rig
   (`node scripts/test-sync.ts`) before merge. No exceptions.
 - Relay changes require `wrangler deploy` and must stay backward-compatible
