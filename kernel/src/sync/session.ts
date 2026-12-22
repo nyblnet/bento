@@ -476,6 +476,8 @@ export class SyncSession {
   private forkPending = false
   /** what the relay has shown us it stores, while a fork is owed */
   private roomHas = new RoomHas()
+  /** what the author was told of (`untold`) */
+  private told = new Set<string>()
 
   /**
    * This replica carries offline-fork contributions that live only in its doc
@@ -539,6 +541,7 @@ export class SyncSession {
     this.shadow = JSON.stringify(doc)
     this.log = []
     this.lost.clear()
+    this.told.clear()
     this.roomHas = new RoomHas()
     this.logChanges++
     this.peersMap.clear()
@@ -1667,26 +1670,37 @@ export class SyncSession {
     const gen = this.proofGen
     tr.sendParts!(() => {
       if (gen !== this.proofGen) return []
-      const { doc, state } = this.snapshot()
-      const { parts, left } = splitSnapshot(this.state.S, doc, state, PART_MAX, this.roomHas)
+      const split = () => {
+        const { doc, state } = this.snapshot()
+        return splitSnapshot(this.state.S, doc, state, PART_MAX, this.roomHas)
+      }
+      let { parts, left, longTexts } = split()
+      if (longTexts.length) { // everything the room holds is merged by now, so these have others' typing too
+        for (const id of longTexts) this.state.resetText(id)
+        ;({ parts, left } = split())
+      }
       const frames = parts.map((p) => ({ t: 'snap', a: this.actor, pv: SYNC_V, doc: p.doc, state: p.state }) as unknown as Frame)
       if (frames.reduce((n, f) => n + JSON.stringify(f).length, 0) > PARTS_MAX) {
-        this.untold(new Map([['*', 'node']]))
+        this.untold(['*'])
         return []
       }
       this.untold(left)
       return frames.map((frame, i) => ({ frame, stored: (ok) => {
         if (ok) for (const h of parts[i].hashes) this.roomHas.nodes.add(h)
-        else this.untold(new Map(parts[i].ids.map((id) => [id, 'node'])))
+        else this.untold(parts[i].ids)
       } }))
     }, () => { if (gen === this.proofGen) this.forkSettled() })
     return true
   }
 
   /** Part of a fork no frame can carry: tell the author once, and send it when an edit makes it fit. */
-  private untold(left: Map<string, 'node' | 'text'>) {
-    const fresh = [...left].filter(([id]) => !this.lost.has(id))
-    for (const [id, what] of fresh) this.lost.set(id, what)
+  private untold(left: string[]) {
+    const fresh = left.filter((id) => !this.told.has(id))
+    for (const id of fresh) {
+      this.told.add(id)
+      const lost = this.state.lostNow(this.store.doc, id)
+      if (lost) this.lost.set(id, lost)
+    }
     if (fresh.length) this.emitNotice({ code: 'too-large', permanent: true, ops: 0, snapshot: true })
   }
 

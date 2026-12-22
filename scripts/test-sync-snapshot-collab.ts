@@ -177,7 +177,7 @@ H('every snap frame in session.ts is built by the one helper');
   // `p` is one part of a snapshot() too large for a frame (sendForkInParts), `pair` a snapshotPair()
   ok(frameSites.every((l) => /snapshotPair\(\)|\.\.\.pair \}|doc: ([sp])\.doc, state: \1\.state/.test(l)),
     'each builds from snapshotPair() or from snapshot() (which returns snapshotPair())');
-  ok(/const pair = this\.snapshotPair\(\)\n/.test(src) && /const \{ doc, state \} = this\.snapshot\(\)\n\s*const \{ parts, left \} = splitSnapshot\(this\.state\.S, doc, state,/.test(src), 'and the pair, and the parts, are cut from one of those');
+  ok(/const pair = this\.snapshotPair\(\)\n/.test(src) && /const \{ doc, state \} = this\.snapshot\(\)\n\s*return splitSnapshot\(this\.state\.S, doc, state,/.test(src), 'and the pair, and the parts, are cut from one of those');
   ok(/this\.flush\(\)\s*\n\s*return this\.snapshotPair\(\)/.test(src), 'snapshot() returns snapshotPair()');
 }
 

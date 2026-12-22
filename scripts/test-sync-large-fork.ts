@@ -184,6 +184,37 @@ console.log('\na large file opened again and again')
   ok(await until(() => els(B.doc).length === 251, 15_000), 'once there is room, the next connection sends the rest')
 }
 
+{
+  // a fork that fitted is refused, and by the time it is tried again it no longer fits
+  const { base, A, B } = await pair(), relay = relayOf(base), wait = OnlineTransport.FORK_RETRY_MS
+  const file = away(A.file(), (d) => { els(d).push(textEl('mine', 'added while away')) }); A.leave()
+  let refused = 0
+  relay.deny = (f) => (f.kind === 'fork' && !refused++ ? 'room-full' : null)
+  OnlineTransport.FORK_RETRY_MS = 1500
+  const A2 = new Client(file).join()
+  await until(() => refused > 0, 2000)
+  A2.edit((d) => { d.slides.push(slide('big', many(200, 10_000))) })
+  await until(() => B.doc.slides[1]?.elements.length === 200, WAIT)
+  const before = els(B.doc).length
+  ok(await same(A2, B) && before === 1 && els(B.doc).length === 2, `refused once, and grown past a frame before its next try: it goes in parts then (${before}, then ${els(B.doc).length} elements)`)
+  OnlineTransport.FORK_RETRY_MS = wait
+}
+{
+  // one part refused for the rate again and again, on a connection that is not started over any more
+  const { base, A, B } = await pair(), relay = relayOf(base), most = OnlineTransport.MAX_STALLS
+  const file = A.file(); A.leave(); els(file).push(...many(100, 10_000), textEl('ja', '漢'.repeat(200_000)))
+  let first = 0, refused = 0
+  relay.deny = (f) => (f.kind === 'ops' && f.len > 20_000 && (first ||= f.len) === f.len && refused < 5 ? (refused++, 'rate-limited') : null)
+  OnlineTransport.MAX_STALLS = 0
+  const A2 = new Client(file).join()
+  await until(() => refused === 5 && !A2.tr.parts.length && !A2.tr.awaitingAck.length, 15_000); await settle(200)
+  const missing = 102 - els(B.doc).length
+  ok(refused === 5 && missing > 0 && missing < 101 && owes(A2), `a part given up after ${refused} refusals: the others go, and it is still owed (${missing} elements missing)`)
+  OnlineTransport.MAX_STALLS = most
+  A2.cut()
+  ok(await same(A2, B) && await until(() => !owes(A2), WAIT), 'and the next connection brings it')
+}
+
 console.log('\ntold when something is not delivered, and only then')
 {
   const { base, A, B } = await pair()
@@ -206,11 +237,64 @@ console.log('\ntold when something is not delivered, and only then')
   A2.edit((d) => { els(d)[0].html = 'A' + els(d)[0].html }); B.edit((d) => { els(d)[0].html = els(d)[0].html + 'B' })
   ok(await until(() => /^A.*B$/s.test(els(A2.doc)[0].html), WAIT) && await same(A2, B), 'and typing in it goes on')
   const off = away(A2.file(), (d) => { els(d)[0].html = els(d)[0].html.slice(0, 40_000) }); A2.leave()
+  B.edit((d) => { els(d)[0].html = 'B first, ' + els(d)[0].html }); await settle(200)
   const back = new Client(off).join()
-  await until(() => back.notices.length > 0, WAIT)
-  ok(back.notices.length === 1 && back.notices[0].code === 'too-large', `shortened while away, which cannot go: told (${told(back)})`)
-  back.edit((d) => { els(d)[0].html += '!' })
-  ok(await same(back, B), 'and the next edit of it brings the whole text')
+  ok(await same(back, B) && els(B.doc)[0].html.startsWith('B first, ') && els(B.doc)[0].html.length < 40_100 && !back.notices.length, `shortened while away: it arrives, with what others typed meanwhile (told: ${told(back)})`)
+  B.edit((d) => { els(d)[0].html += ' then B' }); back.edit((d) => { els(d)[0].html = 'then A ' + els(d)[0].html })
+  ok(await until(() => /^then A .* then B$/s.test(els(back.doc)[0].html), WAIT) && await same(back, B) && await joinedLater(base, B), 'and both type in it again, also for someone who joins later')
+}
+{
+  // a text that fits a frame, and its history too, but not both together
+  const { A, B } = await pair()
+  const img = (n: number) => `<img src="data:,${'x'.repeat(n)}">`
+  const file = away(away(A.file(), (d) => { els(d).push(textEl('pic', img(728_000))) }), (d) => { els(d)[1].html += ' away' }); A.leave()
+  const A2 = new Client(file).join()
+  ok(await same(A2, B) && els(B.doc)[1].html.endsWith(' away') && !A2.notices.length, `a text with a picture in it, edited while away: it arrives (told: ${told(A2)})`)
+  A2.edit((d) => { els(d)[0].html += img(728_000) }); await same(A2, B)
+  A2.edit((d) => { els(d)[0].html += ' live' }); await same(A2, B)
+  const again = new Client(A2.file()); A2.leave(); again.join(); await until(() => again.tr.ws?.readyState === 1, 2000); await until(() => !owes(again), WAIT); await settle(200)
+  again.edit((d) => { els(d)[0].html = 'A' + els(d)[0].html }); B.edit((d) => { els(d)[0].html += 'B' })
+  ok(!again.notices.length && await until(() => /^A.*B$/s.test(els(B.doc)[0].html), WAIT) && await same(again, B), `one typed live: opened again, nothing is told and nobody's typing is lost (told: ${told(again)})`)
+}
+{
+  // a new long text made and edited while away, then typed in by someone else
+  let kept = 0, notices = 0
+  for (let i = 0; i < 4; i++) {
+    const { A, B } = await pair()
+    const file = away(away(A.file(), (d) => { els(d).push(textEl('long' + i, text(45_000, i + 3))) }), (d) => { els(d)[1].html += ' away' }); A.leave()
+    const A2 = new Client(file).join(); await same(A2, B)
+    B.edit((d) => { els(d)[1].html = 'B ' + els(d)[1].html }); await until(() => els(A2.doc)[1].html.startsWith('B '), 2000)
+    A2.edit((d) => { els(d)[1].html += ' A' })
+    if (await same(A2, B) && /^B .* away A$/s.test(els(B.doc)[1].html)) kept++
+    notices += A2.notices.length
+  }
+  ok(kept === 4 && !notices, `a long text made while away: what others type in it reaches its author (${kept} of 4, ${notices} notices)`)
+}
+{
+  // history that went in a part, and grew live past a frame
+  const { A, B } = await pair()
+  const file = away(away(A.file(), (d) => { els(d).push(textEl('grows', text(20_000, 5)), ...many(150, 10_000)) }), (d) => { els(d)[1].html += ' away' }); A.leave()
+  const A2 = new Client(file).join(); await same(A2, B)
+  A2.edit((d) => { els(d)[1].html += text(40_000, 9) }); await same(A2, B)
+  const again = new Client(A2.file()); A2.leave(); again.join(); await until(() => again.tr.ws?.readyState === 1, 2000); await until(() => !owes(again), WAIT); await settle(200)
+  again.edit((d) => { els(d)[1].html = 'A' + els(d)[1].html }); B.edit((d) => { els(d)[1].html += 'B' })
+  ok(!again.notices.length && await until(() => /^A.*B$/s.test(els(B.doc)[1].html), WAIT) && await same(again, B), `history from a part counts as the room's: nothing told, nobody's typing lost (told: ${told(again)})`)
+}
+{
+  // dropped mid-way on a device slow to read what the room replays
+  const { base, A, B } = await pair()
+  const file = A.file(); A.leave(); els(file).push(...many(300, 10_000))
+  const A2 = new Client(file).join()
+  await until(() => large(base) >= 3, WAIT)
+  const subtle = crypto.subtle as any, real = subtle.decrypt
+  Object.defineProperty(subtle, 'decrypt', { configurable: true, value: async (...x: any[]) => { const r = await real.apply(subtle, x); if (r.byteLength > 100_000) await settle(700); return r } })
+  relayOf(base).deny = (f) => (f.kind === 'ops' && f.len > 100_000 ? 'storage-failed' : null)
+  A2.cut(); A2.edit((d) => { d.title = 'an edit of its own' })
+  await until(() => A2.tr.ws?.readyState === 1, 4000); await settle(1500)
+  const owed = owes(A2)
+  delete subtle.decrypt; relayOf(base).deny = null
+  A2.cut()
+  ok(owed && await same(A2, B, 15_000) && els(B.doc).length === 301, 'dropped half way, and an edit stored before the replay is read: the rest is still owed, and arrives')
 }
 {
   // built live past the point where a room is given a fresh snapshot

@@ -52,6 +52,13 @@ export class RoomHas {
 
   part(S: DocShape, doc: SyncDoc, state: SyncStateJSON) {
     for (const p of splitSnapshot(S, doc, state, Infinity).parts) for (const h of p.hashes) this.nodes.add(h)
+    for (const [el, t] of Object.entries(state.txt ?? {})) {
+      this.text.add(`${el} ${t.sd}`)
+      for (const k of t.toks) {
+        if (k.id[0] !== 's') this.text.add(`${el} ${k.id.slice(0, k.id.lastIndexOf('.'))}`)
+        if (k.d) this.text.add(`${el} -${k.id}`)
+      }
+    }
   }
 
   /** Did every addition and deletion in this text come from the room? */
@@ -79,19 +86,24 @@ export class RoomHas {
  * whose nodes have not changed is the same part again.
  *
  * A node over `max` is a part of its own. The edit history of a long text can be
- * past what a frame carries when the text is not: that node goes without it.
- * `left` names what no frame can carry and the room was not seen to have.
+ * past what a frame carries when the text is not: that node goes without it, which
+ * is only right when the room has it (see `longTexts`).
+ * `left` names the nodes no frame can carry.
+ *
+ * `longTexts` names the texts whose history does not fit and the room was not seen
+ * to have. Sent as they are, they would lose to what others type in the old
+ * history, or it to them: SyncEngine.resetText them first, and split again.
  *
  * Nodes the room has as they are (`room`) are not in any part.
  */
-export function splitSnapshot(S: DocShape, doc: SyncDoc, state: SyncStateJSON, max: number, room?: RoomHas): { parts: SnapshotPart[]; left: Map<string, 'node' | 'text'> } {
-  const parts: SnapshotPart[] = [], left = new Map<string, 'node' | 'text'>()
+export function splitSnapshot(S: DocShape, doc: SyncDoc, state: SyncStateJSON, max: number, room?: RoomHas): { parts: SnapshotPart[]; left: string[]; longTexts: string[] } {
+  const parts: SnapshotPart[] = [], left: string[] = [], longTexts: string[] = []
   let part!: SnapshotPart, size = 0
   /** Make room for one node, unless the room has it or no frame can carry it. */
   const fit = (id: string, record: unknown[]): boolean => {
     const json = stable([id, ...record]), h = hash(json), need = json.length + 100
     if (room?.nodes.has(h)) return false
-    if (tooLargeForFrame(json)) { left.set(id, 'node'); return false }
+    if (tooLargeForFrame(json)) { left.push(id); return false }
     if (!part || size + need > max) {
       part = {
         doc: { [S.parents]: [] } as unknown as SyncDoc,
@@ -138,11 +150,13 @@ export function splitSnapshot(S: DocShape, doc: SyncDoc, state: SyncStateJSON, m
       const v = (state[t] as Obj | undefined)?.[id]
       if (v !== undefined) records[t] = v
     }
-    if (records.txt && tooLargeForFrame(JSON.stringify(records.txt))) {
-      if (!room?.hasText(id, records.txt as Txt)) left.set(id, 'text')
+    const record = () => [node, Object.fromEntries(own), records]
+    if (records.txt && tooLargeForFrame(stable([id, ...record()]))) {
+      const t = records.txt as Txt
       delete records.txt
+      if (!room?.hasText(id, t) && !tooLargeForFrame(stable([id, ...record()]))) longTexts.push(id)
     }
-    if (!fit(id, [node, Object.fromEntries(own), records])) return
+    if (!fit(id, record())) return
     put()
     for (const [rk, r] of own) part.state.regs[rk] = r
     for (const [t, v] of Object.entries(records)) (part.state[t as (typeof tables)[number]] as Obj)[id] = v
@@ -178,5 +192,5 @@ export function splitSnapshot(S: DocShape, doc: SyncDoc, state: SyncStateJSON, m
     }
     s.lamport = top
   }
-  return { parts, left }
+  return { parts, left, longTexts }
 }

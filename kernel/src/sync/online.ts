@@ -348,7 +348,7 @@ export class OnlineTransport implements Transport {
       onOpen: () => void
       /** replay done: (actor,seq) pairs the room holds; return true to upload a snapshot */
       onReady: (seen: Set<string>, seq: number) => boolean
-      /** an op batch or part the relay has stored, as shown to this copy */
+      /** an op batch, part or snapshot the relay has stored, as shown to this copy */
       onStored?: (frame: Frame) => void
       /** a fork snapshot is due again, and has outgrown one frame */
       onForkDue?: () => void
@@ -544,6 +544,7 @@ export class OnlineTransport implements Transport {
       // presence is out of date, and enough of it would use up the frame limit.
       this.edits.clear()
       this.parts = []
+      this.partsDone = null // `ready` asks again
       this.stopAckWait()
       this.queue = this.queue.filter((o) => o.snap)
       for (const out of this.queue.splice(0)) this.write(out)
@@ -554,7 +555,7 @@ export class OnlineTransport implements Transport {
       const data = String(ev.data)
       if (data === 'pong') { this.awaitingPong = false; return } // keepalive reply
       const read = this.onEnvelope(data).catch(() => {})
-      this.reading = Promise.all([this.reading, read])
+      this.reading = Promise.all([this.reading, read]).then(() => undefined)
     }
     const drop = (ev?: { code?: number }) => {
       if (this.ws !== ws) return
@@ -882,7 +883,10 @@ export class OnlineTransport implements Transport {
    *  another frame's. */
   private stall() {
     this.stopAckWait()
-    if (this.awaitingAck.some((o) => o.part)) this.partsDone = null
+    if (this.awaitingAck.some((o) => o.part)) { // a late ack must not count for the next part
+      this.parts = []
+      this.partsDone = null
+    }
     if (this.stalls++ < OnlineTransport.MAX_STALLS) { this.ws?.close(); return }
     this.awaitingAck = []
     this.pump()
@@ -1028,7 +1032,10 @@ export class OnlineTransport implements Transport {
     if (env.snap === 1) {
       if (!this.vouched(env)) return
       const s = payload as { doc: SyncDoc; state: SyncStateJSON }
-      if (s && s.doc && s.state) this.hooks.onSnap(s.doc, s.state)
+      if (s && s.doc && s.state) {
+        this.hooks.onStored?.({ t: 'snap', a: '', doc: s.doc, state: s.state } as Frame)
+        this.hooks.onSnap(s.doc, s.state)
+      }
       return
     }
     const frame = payload as Frame

@@ -18720,7 +18720,8 @@ content reached nobody.
   rest later.
 - **Told only when something is lost.** The room's own `snap: 1` only shortens what a joiner replays, so one that is too
   large is skipped in silence. A node no frame can hold is told once and goes when an edit makes it fit.
-- **A long text's history can be past a frame when the text is not.** Its node goes without the history. If the room was
-  not seen to have all of it, the author is told, and the next edit of that text sends it whole.
+- **A long text's history can be past a frame when the text is not.** If the room was seen to have all of it, the node goes
+  without it. If not, the copy first makes the text, as merged with everything the room holds, a whole value of now, and
+  sends that. Left at its old stamp it would duel with what others go on typing, and one side's typing would be lost.
 
 Guarded by `scripts/test-sync-large-fork.ts`.

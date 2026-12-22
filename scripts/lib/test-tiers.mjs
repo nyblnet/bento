@@ -118,7 +118,7 @@ export const ENTRIES = [
   { rig: 'test-directory-g-rows.ts', tier: 'full', why: '7 s here: security\'s option-G rows on the real directory, among them 17 browser keys renewed to their 7-day cap' },
   { rig: 'test-shell-standalone.mjs', tier: 'full', why: '9 s: every app\'s shell in a browser' },
   { rig: 'test-sync-large.ts', tier: 'full', alone: true, why: '45 s: whole sessions encrypting and sending 2 MB changes through the real relay code; it waits on the clock, so alone in the release check' },
-  { rig: 'test-sync-large-fork.ts', tier: 'full', alone: true, why: '35 s: large files reopened into rooms of the real relay code, one row at the real pace; it waits on the clock, so alone in the release check' },
+  { rig: 'test-sync-large-fork.ts', tier: 'full', alone: true, why: '60 s: large files reopened into rooms of the real relay code, one row at the real pace; it waits on the clock, so alone in the release check' },
   { rig: 'test-sync-spaces-session.ts', tier: 'full', why: '9 s: spaces over the sync session, many schedules' },
   { rig: 'test-spaces-mentions.ts', tier: 'full', why: '8 s: mentions across every page shape' },
   { rig: 'test-spaces-trail.ts', tier: 'full', why: '5 s: bundled, then run in four time zones' },

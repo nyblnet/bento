@@ -51,6 +51,8 @@ export class Relay {
   max = 0
   /** lose this many of the next stored edits */
   swallow = 0
+  /** refuse a frame with this code instead of taking it */
+  deny: ((f: { kind: string; len: number }) => string | null) | null = null
   constructor(name: string) { Relay.rooms.set(name, this) }
   /** in turn, as a Durable Object's input gate does */
   turn<T>(f: () => Promise<T>): Promise<T> { const p = this.tail.then(f, f); this.tail = p.catch(() => {}); return p }
@@ -90,10 +92,12 @@ export class RoomSocket {
   send(t: string) {
     if (this.readyState !== 1) throw new Error('closed')
     const head = t.slice(0, 80)
-    this.relay.frames.push({ kind: /"snap":1/.test(head) ? 'snap' : /"p":1/.test(head) ? 'ops' : /^\{"k"/.test(head) && /"g":/.test(t.slice(-120)) ? 'fork' : 'other', len: t.length })
+    const sent: Relay['frames'][number] = { kind: /"snap":1/.test(head) ? 'snap' : /"p":1/.test(head) ? 'ops' : /^\{"k"/.test(head) && /"g":/.test(t.slice(-120)) ? 'fork' : 'other', len: t.length }
+    this.relay.frames.push(sent)
     void this.relay.turn(async () => {
       if (!this.server || this.server.closed) return
-      const { max } = this.relay
+      const { max, deny } = this.relay, code = deny?.(sent)
+      if (code) { this.down(JSON.stringify({ ctl: 'refused', code, retryInMs: 1, k: JSON.parse(t).k })); return }
       if (this.relay.swallow && /"p":1/.test(head)) { this.relay.swallow--; return }
       if (max && t.length > max) { this.down(JSON.stringify({ ctl: 'refused', code: 'too-large', max, got: t.length, k: JSON.parse(t).k })); return }
       if (Relay.unlimited) this.server.serializeAttachment({ ...this.server.deserializeAttachment(), windowStart: 0 }) // a new window each time
