@@ -2924,6 +2924,10 @@ try {
 
   // ---- 22. answer recall, hidden fields and a prefilled link
   {
+    // Bounded, and a row when a control is missing: on a build without this
+    // feature the default 30 s wait would outlast the red-on-base run.
+    owner.setDefaultTimeout(5000)
+    try {
     const MARKUP = '<img src=x onerror="window.__pwned=1">Ada'
     const loaded = await owner.evaluate(() => window.bento.loadDoc({
       format: 'bento/form', version: 1, docId: '00000000-0000-4000-8000-0000000eca11', title: 'Recall',
@@ -2949,6 +2953,7 @@ try {
 
     const page = await context.newPage()
     watch(page, 'recall')
+    page.setDefaultTimeout(5000)
     await page.goto(`${recallUrl}#src=news%26letter&r-name=Grace&r-size=Large&nothing=1`)
     await page.waitForFunction(() => window.bento?.doc)
     const q = (id) => page.locator(`[data-item="${id}"]`)
@@ -3000,6 +3005,7 @@ try {
     // a draft the respondent typed wins over the link; a hidden field is the link's alone
     const again = await context.newPage()
     watch(again, 'recall draft')
+    again.setDefaultTimeout(5000)
     await again.goto(recallUrl)
     await again.waitForFunction(() => window.bento?.doc)
     await again.locator('[data-item="r-name"] input').fill('Typed By Hand')
@@ -3060,6 +3066,7 @@ try {
     writeFileSync(colFile, await owner.evaluate(() => window.bento.serializeCollector()))
     const col = await context.newPage()
     watch(col, 'recall collector')
+    col.setDefaultTimeout(5000)
     await col.goto(`${pathToFileURL(colFile).href}#r-name=Guest&src=kiosk`)
     await col.waitForFunction(() => window.bento?.mode === 'collector')
     await pastStart(col)
@@ -3083,6 +3090,10 @@ try {
     const colGot = await owner.evaluate((t) => window.bento.importResponses([t]), whole)
     const rs = await owner.evaluate(() => Object.values(window.bento.doc.responses).filter((r) => r.answers['r-src'] === 'kiosk').map((r) => r.answers['r-name']).sort())
     ok(colGot.added === 2 && JSON.stringify(rs) === '["Alice First","Guest"]', `both people's responses carry the hidden field from the link (${JSON.stringify(rs)})`)
+    } catch (e) {
+      ok(false, `recall: the rows stopped at a control that is not there (${String(e?.message ?? e).split('\n')[0]})`)
+    }
+    owner.setDefaultTimeout(30000)
   }
 
   // ---- 23. a form in several content languages
