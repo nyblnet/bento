@@ -346,6 +346,54 @@ await section('exporting a page of the newer blocks', async () => {
   await p.close()
 })
 
+await section('the palette and the features it grew up beside', async () => {
+  const p = await open([
+    { id: 'home', title: 'Home', blocks: [{ id: 'h', type: 'p', html: 'hello' }] },
+    { id: 'kid', title: 'Kid', parent: 'home', blocks: [] },
+    { id: 'gone', title: 'Gone', parent: 'home', blocks: [], trashed: { at: '2026-12-01T00:00:00.000Z' } },
+  ])
+  const run = async (q) => {
+    await p.keyboard.press(`${MOD}+Shift+P`)
+    await p.locator('.sp-pal-input').waitFor()
+    await p.keyboard.type(q)
+    await p.waitForTimeout(W)
+  }
+  await run('duplicate page')
+  await p.keyboard.press('Enter')
+  await p.waitForTimeout(W)
+  const pages = await p.evaluate(() => window.bento.doc.pages.map((x) => [x.title, x.parent ?? '', x.id]))
+  const copy = pages.find((x) => x[0] === 'Home (copy)')
+  ok(copy && pages.length === 5 && pages.some((x) => x[0] === 'Kid' && x[1] === copy[2]), `Duplicate page brings its subpages, not the deleted one (${JSON.stringify(pages.map((x) => x[0]))})`)
+  await go(p, 'home')
+  await run('go to page')
+  await p.keyboard.press('Enter')
+  await p.waitForTimeout(W)
+  const offered = await p.locator('.sp-pal-list [role=option]').allInnerTexts()
+  ok(offered.length === 4 && !offered.some((x) => x.includes('Gone')), `Go to page… does not offer the Trash (${JSON.stringify(offered)})`)
+  await p.keyboard.press('Escape')
+  await run('move to trash')
+  await p.keyboard.press('Enter')
+  await p.waitForTimeout(W)
+  const cut = await p.evaluate(() => !!window.bento.doc.pages.find((x) => x.id === 'home').trashed)
+  await p.evaluate(() => { location.hash = '#p/home' })
+  await p.waitForTimeout(W)
+  await run('undo')
+  await p.keyboard.press('Enter')
+  await p.waitForTimeout(W)
+  ok(cut && await p.evaluate(() => !window.bento.doc.pages.find((x) => x.id === 'home').trashed), 'Undo in the palette brings a deleted page back while it is in view')
+  for (const [q, name] of [['export page as word', /Word/], ['trash', /Trash/], ['types', /Types|types/]]) {
+    await run(q)
+    await p.keyboard.press('Enter')
+    const d = p.locator('[role=dialog]').filter({ visible: true }).last()
+    await d.waitFor()
+    const label = await d.getAttribute('aria-label') ?? await d.innerText()
+    ok(name.test(label), `"${q}" opens its dialog (${label.slice(0, 40)})`)
+    await p.keyboard.press('Escape')
+    await p.waitForTimeout(W)
+  }
+  await p.close()
+})
+
 await browser.close()
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)
