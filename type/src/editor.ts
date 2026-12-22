@@ -166,7 +166,7 @@ export class Editor {
     // the model says — which is why this path re-renders and re-places the
     // caret, and the untracked path (overwhelmingly the common one) does not.
     const tracked = tracking(this.store.doc)
-      ? trackEdit(prev, next, knownAuthor() || 'Anonymous', new Date().toISOString())
+      ? trackEdit(prev, next, knownAuthor() || 'Anonymous', new Date().toISOString(), c.at)
       : next;
     // Re-render whenever tracking CHANGED anything — not only when it restored
     // deleted characters. An insertion leaves the text identical, so the first
@@ -176,7 +176,9 @@ export class Editor {
     const rerender = tracking(this.store.doc)
       && (tracked.text !== next.text
           || JSON.stringify(tracked.marks) !== JSON.stringify(next.marks));
-    const caretAt = rerender ? caretAfter(editSpan(prev, next)) : undefined;
+    const span = editSpan(prev, next, c.at);
+    // nothing but a space swapped by the browser: the caret has not moved
+    const caretAt = !rerender ? undefined : span.added || span.removed ? caretAfter(span) : c.at;
 
     // one undo step per typing run, per block
     this.#runId ??= `type:${c.id}:${Date.now()}`;
