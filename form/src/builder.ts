@@ -525,6 +525,8 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     box.setAttribute('aria-label', t('Calculations'))
     box.append(h('h3', 'fm-build-h', t('Calculations')),
       h('p', 'fm-build-hint', t('A calculation adds up what the answers are worth: a score, a price, a personality type. Set what each answer adds on the question, test it in a condition or an ending, and show it after Submit with its token.')))
+    // the form copy computes these, so their weights are readable in it; points are not in it at all
+    if (vars.length) box.append(h('p', 'fm-build-hint fm-calc-open', t('What each answer adds travels inside the form, and anyone who has the file can find it. In a graded quiz, use points instead: they stay in this file.')))
     vars.forEach((v, vi) => {
       if (!v || typeof v !== 'object') return
       const row = h('div', 'fm-calc-var')

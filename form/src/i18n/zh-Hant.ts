@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "What each answer adds travels inside the form, and anyone who has the file can find it. In a graded quiz, use points instead: they stay in this file.": "每個答案所加的分值會隨表單一起送出，拿到檔案的人都能查到。評分測驗請改用配分設定：它只保留在本檔案中。",
   "Calculations": "計算",
   "A calculation adds up what the answers are worth: a score, a price, a personality type. Set what each answer adds on the question, test it in a condition or an ending, and show it after Submit with its token.": "計算會把答案的分值相加：分數、價格、性格類型。在問題上設定每個答案加多少，在條件或結束頁中判斷，並在提交後用其標記顯示。",
   "Calculation {n}": "計算 {n}",

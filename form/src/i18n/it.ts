@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "What each answer adds travels inside the form, and anyone who has the file can find it. In a graded quiz, use points instead: they stay in this file.": "Quanto aggiunge ogni risposta viaggia dentro il modulo e chi ha il file può scoprirlo. In un quiz con voto usa invece i punti: restano in questo file.",
   "Calculations": "Calcoli",
   "A calculation adds up what the answers are worth: a score, a price, a personality type. Set what each answer adds on the question, test it in a condition or an ending, and show it after Submit with its token.": "Un calcolo somma quanto valgono le risposte: un punteggio, un prezzo, un tipo di personalità. Indica nella domanda quanto aggiunge ogni risposta, usalo in una condizione o in un finale e mostralo dopo l’invio con il suo segnaposto.",
   "Calculation {n}": "Calcolo {n}",

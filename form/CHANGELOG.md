@@ -28,7 +28,8 @@ bento/form has not been released yet.
   column per calculation in the Responses table, the CSV and the bento/dash
   export, and a mean / median / lowest / highest block in Summary. The builder
   warns about a calculation nothing adds to and about a reference to one that
-  is gone. New optional fields `FormDoc.vars`, `Option.add`, `Item.addYes`,
+  is gone, and says that what each answer adds can be read in the form's file,
+  where a graded quiz's points cannot. New optional fields `FormDoc.vars`, `Option.add`, `Item.addYes`,
   `Item.addNo` and `Item.addAnswer`, and conditions whose `q` is
   `var:<id>`; plain numbers only, never an expression (DECISIONS.md
   2026-12-21).

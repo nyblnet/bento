@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "What each answer adds travels inside the form, and anyone who has the file can find it. In a graded quiz, use points instead: they stay in this file.": "每个答案所加的分值会随表单一起发出，拿到文件的人都能查到。评分测验请改用分数设置：它只保留在本文件中。",
   "Calculations": "计算",
   "A calculation adds up what the answers are worth: a score, a price, a personality type. Set what each answer adds on the question, test it in a condition or an ending, and show it after Submit with its token.": "计算会把答案的分值相加：分数、价格、性格类型。在问题上设置每个答案加多少，在条件或结束页中判断，并在提交后用其标记显示。",
   "Calculation {n}": "计算 {n}",
