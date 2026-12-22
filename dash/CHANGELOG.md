@@ -579,6 +579,22 @@ The version that came out of watching somebody use 0.2.0.
 - **A sheet or column name is always shown as typed.** Names holding `$&` came
   out garbled in questions, notices and the name of a duplicated sheet, and a
   sheet called `{n}` was asked about as its row count.
+- **Group rows and columns, as in Excel's Data ▸ Group.** On a spreadsheet,
+  select rows (or whole columns by their letters) and press Alt+Shift+→, or
+  Data ▸ Group; Alt+Shift+← or Data ▸ Ungroup takes a level off. Groups nest
+  up to seven levels. An outline bar beside the row numbers (and above the
+  letters) draws each group's bracket with a −/+ button that collapses and
+  expands it, and level buttons 1 2 3 … that show the outline down to that
+  level. Collapsed rows and columns leave the grid, the arrows skip them, an
+  inner group you collapsed stays collapsed when its outer group is expanded,
+  and each click is one undo step. The outline is saved in the workbook and
+  synced to collaborators (`rowOutline` / `colOutline`, optional and additive:
+  an older dash shows every row and keeps the outline through a save). The cursor never sits
+  in a collapsed group: arrows, Enter and Tab step over it. Delete, cut, paste
+  and fill change the hidden cells of a range too, as in Excel, and say how
+  many.
+- **Typing down past the bottom of the window keeps every character.** On a
+  spreadsheet, each entry below the last visible row lost its first letter.
 - **Pivot tables have a field editor, and open like any sheet.** Click a
   pivot's tab and it shows where the grid was, with its fields in the
   properties panel: drag a column (or pick it) into Rows, Columns, Values or

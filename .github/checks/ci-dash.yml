@@ -179,6 +179,14 @@ jobs:
         # show, reduced motion holds on both, Escape closes both and the
         # workbook is unchanged.
         run: node scripts/test-dash-storypresent-browser.mjs
+      - name: Group rows and columns on a spreadsheet, measured
+        # A2:A5 + Alt+Shift+→ groups rows; − takes rows 2-5 out of the grid
+        # and row 6 moves up into row 2's place (getBoundingClientRect), +
+        # restores it; ↓ skips collapsed rows; a nested group adds a level
+        # button, level 1 collapses all, undo reverses a level click; Data ▸
+        # Ungroup removes the bar; C:D by their letters group as columns and
+        # E moves left into C's place when collapsed.
+        run: node scripts/test-dash-outline-browser.mjs
       - name: Typing into a spreadsheet cell reads what was meant
         # The review's keystrokes: 10, $5, 15% then =SUM and =G13*G15 must say
         # 15.15 and 1.5 (they said 30 and 150). ISO and named-month dates are

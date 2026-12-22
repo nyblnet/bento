@@ -69,6 +69,8 @@ export const ENTRIES = [
   { rig: 'test-dash-hyperlink-browser.mjs', tier: 'full', why: 'one headless boot typing eight HYPERLINK formulas and clicking each refused one four ways: 15 s here, over the 5 s fast budget; test-dash-finance-date-fns.ts holds the safeLink refusal table in the fast tier' },
   { rig: 'test-dash-lambda-browser.mjs', tier: 'fast', why: 'one headless boot typing nine formulas into the built shell (about 4 s); entry is where an empty argument used to be refused' },
   { rig: 'test-dash-perf-browser.mjs', tier: 'full', alone: true, why: 'times large-sheet paths in a browser (about 25 s here: builds and boots three 200k to 500k-cell workbooks); its budgets are generous but it times what a busy machine slows' },
+  { rig: 'test-dash-outline.ts', tier: 'fast', why: 'the dash outline model (Data ▸ Group) in node, no browser (0.3 s)' },
+  { rig: 'test-dash-outline-browser.mjs', tier: 'full', why: 'drives a browser (about 5 s here): grouping, collapsing and level buttons on a spreadsheet, measured with getBoundingClientRect' },
   { rig: 'test-dash-gate-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for dash: boots behind its gate (2 s)' },
   { rig: 'test-dash-numfmt.ts', tier: 'fast', why: 'Excel number-format codes against TEXT(), in node with no browser (under 1 s)' },
   { rig: 'test-dash-numfmt-browser.mjs', tier: 'full', why: 'drives a browser (about 5 s here): the cell panel\'s Custom… code, its live preview and the painted colour' },

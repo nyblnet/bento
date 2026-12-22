@@ -188,6 +188,9 @@ const ICON = {
   flash: SVG('<path d="M11.2 2.6L4.6 11.2h4.8l-0.8 6.2 6.8-8.8h-4.9z"/>'),
   // A ticked box — Insert ▸ Checkbox (checkcell.ts).
   check: SVG('<rect x="3.4" y="3.4" width="13.2" height="13.2" rx="2.4"/><path d="M6.6 10.2l2.4 2.4 4.4-4.8"/>'),
+  // Data ▸ Group / Ungroup: Excel's outline bracket, with a minus / a cross-out
+  group: SVG('<path d="M5 4h-1.6v12H5"/><path d="M8 7h8M8 10h8M8 13h8"/>'),
+  ungroup: SVG('<path d="M5 4h-1.6v12H5"/><path d="M8 7h8M8 13h8"/><path d="M13 9l3 3M16 9l-3 3"/>'),
 } as const
 
 /** A top-bar button: icon + collapsible label, the one shape the bar can shrink. */
@@ -489,6 +492,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     barBtn('goalseek', ICON.goal, t('Goal Seek…'), t('Find the value of one cell that makes a formula reach a target')) +
     `<div class="dx-menu-sep"></div>` +
     barBtn('flashfill', ICON.flash, t('Flash Fill'), t('Fill the column from the example typed beside your data (⌘E)')) +
+    `<div class="dx-menu-sep"></div>` +
+    barBtn('group', ICON.group, t('Group'), t('Group the selected rows or columns (Alt+Shift+→)')) +
+    barBtn('ungroup', ICON.ungroup, t('Ungroup'), t('Ungroup the selected rows or columns (Alt+Shift+←)')) +
     `</div></div>` +
     // Share mounts here (shareui.ts) — between the tools and Save, as in slides.
     `<span class="dx-share-slot"></span>` +
@@ -872,6 +878,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   fxEl.addEventListener('focus', () => { fxValueAtFocus = fxEl.value })
   fxEl.addEventListener('input', fxTipClear)
   fxEl.addEventListener('blur', fxTipClear)
+  grid.holdCursor = () => document.activeElement === fxEl
+  fxEl.addEventListener('blur', () => grid.settleCursor())
   fxEl.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       e.preventDefault()
@@ -2153,6 +2161,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     }
     openGoalSeek({ store, sheetId: sheet.id, cursor: grid.sel?.cursor })
   })
+  app.querySelector('[data-act="group"]')!.addEventListener('click', () => { grid.outlineCommand('group') })
+  app.querySelector('[data-act="ungroup"]')!.addEventListener('click', () => { grid.outlineCommand('ungroup') })
   // ⌘P, and the browser's own print with it: every route to a printer now
   // builds the real printout rather than a page of application chrome.
   installPrint(printHost)
@@ -2530,7 +2540,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       return
     }
     // ONE commit, so one ⌘Z puts the whole paste back.
+    const hidden = grid.hiddenNote(patches)
     store.commit(patches)
+    if (hidden) notes.push({ message: hidden })
     if (plan.dropped) {
       notes.unshift({
         message: t('{n} cell(s) held an error, not a value, and pasted blank.')
@@ -2617,13 +2629,15 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
         showFindings(findingsEl, [{ message: t('Nothing was split.') }])
         return
       }
+      const hidden = grid.hiddenNote(out.patches)
       // EXCEL WARNS, AND SO DOES THIS. A split's width comes out of the data,
       // so the author cannot see how far right it will reach before it goes.
       if (out.overwrites && !window.confirm(
         t('This split writes over {n} cell(s) that already hold something. Replace them?')
           .replace('{n}', String(out.overwrites)))) return
       store.commit(out.patches)
-      if (out.findings.length) showFindings(findingsEl, out.findings.map((f) => ({ message: f.message })))
+      const said = [...(hidden ? [{ message: hidden }] : []), ...out.findings.map((f) => ({ message: f.message }))]
+      if (said.length) showFindings(findingsEl, said)
       return
     }
     if (!sheet || !col) return

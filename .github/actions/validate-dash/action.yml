@@ -491,6 +491,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-sheetsync.ts
 
+    - name: dash group rows and columns (outline model)
+      # Data ▸ Group on a spreadsheet: group, nested group to Excel's 7-level
+      # limit, ungroup, collapse/expand (an inner collapsed group stays shut),
+      # level buttons, undo byte-for-byte, hostile input validated on read,
+      # unknown keys kept, shiftOutline for row insert/delete, and the .xlsx
+      # outlineLevel/hidden/collapsed codec both ways.
+      shell: bento-step {0}
+      run: node scripts/test-dash-outline.ts
+
     - name: dash validator rig
       # 109 checks over the shapes that read as DATA rather than as damage —
       # a column shorter than the sheet has rows, a dictionary index past the
