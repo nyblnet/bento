@@ -576,6 +576,9 @@ The version that came out of watching somebody use 0.2.0.
   whether the sheet is empty, an edit no longer recalculates the workbook a
   second time just to re-letter that button, and numbers reuse their
   formatter instead of building one per cell.
+- **A sheet or column name is always shown as typed.** Names holding `$&` came
+  out garbled in questions, notices and the name of a duplicated sheet, and a
+  sheet called `{n}` was asked about as its row count.
 - **Pivot tables have a field editor, and open like any sheet.** Click a
   pivot's tab and it shows where the grid was, with its fields in the
   properties panel: drag a column (or pick it) into Rows, Columns, Values or

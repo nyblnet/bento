@@ -470,8 +470,7 @@ export function buildCondFmtSection(ctx: CondFmtCtx): void {
     kit.note(host, t('“value” is this column, and other columns bind by name — so “value > [Target] * 1.1” colours one column by comparing it with another.'))
     const bad = unknownName(rule.expr, ctx.columns)
     if (bad) {
-      kit.note(host, t('Nothing on this sheet is called {name}, so this rule matches no rows.')
-        .replace('{name}', `“${bad}”`))
+      kit.note(host, t('Nothing on this sheet is called {name}, so this rule matches no rows.', { name: `“${bad}”` }))
     }
   } else {
     kit.note(host, t('This rule came from a later build of dash. It is kept in the file and written back out unchanged, and this build paints nothing for it.'))

@@ -248,15 +248,15 @@ export function anchorValue(
 
 /** One line naming what a thread is about, for the popover head and the list. */
 export function anchorLabel(sheet: TableSheet, r: ResolvedAnchor, was?: Comment['was']): string {
-  if (r.state === 'unknown') return t('an anchor this build does not know ({kind})').replace('{kind}', r.kind)
+  if (r.state === 'unknown') return t('an anchor this build does not know ({kind})', { kind: r.kind })
   if (r.state === 'orphan') {
     const name = was?.col ?? (r.col?.name ?? '')
     return r.why === 'column'
       ? name
-        ? t('a deleted column ({name})').replace('{name}', name)
+        ? t('a deleted column ({name})', { name })
         : t('a deleted column')
       : name
-        ? t('a deleted row of {name}').replace('{name}', name)
+        ? t('a deleted row of {name}', { name })
         : t('a deleted row')
   }
   if (r.kind === 'sheet') return sheet.name || t('this sheet')
@@ -759,9 +759,9 @@ export class CommentsUI {
     const r = resolveAnchor(sheet, anchor)
     const pop = this.pop(x, y)
 
-    this.head(pop, t('Comment on {what}').replace('{what}', anchorLabel(sheet, r)))
+    this.head(pop, t('Comment on {what}', { what: anchorLabel(sheet, r) }))
     const v = anchorValue(sheet, r, this.computed())
-    if (v) this.note(pop, t('reads {value}').replace('{value}', v))
+    if (v) this.note(pop, t('reads {value}', { value: v }))
 
     const who = this.authorRow(pop)
     const ta = document.createElement('textarea')
@@ -813,18 +813,14 @@ export class CommentsUI {
       // comment in the source. A reader who cannot find the row must be told
       // that the row went, not left to conclude the comment is broken.
       this.note(pop, c.was?.value
-        ? t('The {what} this comment was on has been deleted. It read {value}.')
-          .replace('{what}', r.why === 'column' ? t('column') : t('row'))
-          .replace('{value}', c.was.value)
-        : t('The {what} this comment was on has been deleted. The comment is kept.')
-          .replace('{what}', r.why === 'column' ? t('column') : t('row')))
+        ? t('The {what} this comment was on has been deleted. It read {value}.', { what: r.why === 'column' ? t('column') : t('row'), value: c.was.value })
+        : t('The {what} this comment was on has been deleted. The comment is kept.', { what: r.why === 'column' ? t('column') : t('row') }))
     } else if (r.state === 'live' && r.kind === 'cell') {
       const now = anchorValue(sheet, r, this.computed())
       const then = c.was?.value
       this.note(pop, then && then !== now
-        ? t('now {now} — was {then} when this was written')
-          .replace('{now}', now || '—').replace('{then}', then)
-        : t('reads {value}').replace('{value}', now || '—'))
+        ? t('now {now} — was {then} when this was written', { now: now || '—', then })
+        : t('reads {value}', { value: now || '—' }))
     }
 
     const entries = document.createElement('div')
@@ -909,7 +905,7 @@ export class CommentsUI {
     }
     const sorted = [...all].sort((a, b) => rank(a) - rank(b) || (a.at < b.at ? -1 : 1))
 
-    this.head(pop, t('Comments on {sheet}').replace('{sheet}', sheet.name))
+    this.head(pop, t('Comments on {sheet}', { sheet: sheet.name }))
     if (!sorted.length) this.note(pop, t('Nothing has been flagged on this sheet yet.'))
 
     let group = -1

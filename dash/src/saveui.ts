@@ -244,7 +244,7 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
     return true
   }
   const failed = (err: unknown): void =>
-    toast(t('Save failed — {why}').replace('{why}', err instanceof Error ? err.message : String(err)))
+    toast(t('Save failed — {why}', { why: err instanceof Error ? err.message : String(err) }))
 
   // FILE operations only, as in slides: everything that goes to OTHER PEOPLE —
   // the reading copy, an invite, a view-only follower — lives in Share.

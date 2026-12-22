@@ -538,7 +538,7 @@ export function openColumnMenu(o: ColumnMenuOpts): HTMLElement | null {
     `<button data-a="desc">${esc(t('Sort Z → A'))}</button>` +
     `<div class="dx-pop-sep"></div>` +
     (live
-      ? `<div class="dfx-live"><span>${esc(t('Filtering: {what}').replace('{what}', describeFilter(live)))}</span></div>`
+      ? `<div class="dfx-live"><span>${esc(t('Filtering: {what}', { what: describeFilter(live) }))}</span></div>`
       : '') +
     `<div class="dfx-h">${esc(t('Values'))}</div>` +
     `<input class="dx-pop-in dfx-q" spellcheck="false" placeholder="${esc(t('Search these values'))}" ` +

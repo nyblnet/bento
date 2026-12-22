@@ -732,8 +732,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     const sheet = shownSheet()
     if (sheet?.kind === 'canvas') {
       bridgeBtn.hidden = false
-      bridgeBtn.textContent = t('Make {range} a dataset')
-        .replace('{range}', describeBox(bridgeBox(sheet as CanvasSheet)))
+      bridgeBtn.textContent = t('Make {range} a dataset', { range: describeBox(bridgeBox(sheet as CanvasSheet)) })
       bridgeBtn.title = t('Infer a type for each column and add a dataset sheet. The spreadsheet keeps these cells — the dataset is a copy of them.')
       return
     }
@@ -787,7 +786,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     const trimmed = trimBox(v, box) ?? box
     const guess = detectHeader(v, trimmed)
     const el = popover(x, y, [
-      `<div style="padding:6px 10px;font-weight:600">${esc(t('Make {range} a dataset').replace('{range}', describeBox(trimmed)))}</div>`,
+      `<div style="padding:6px 10px;font-weight:600">${esc(t('Make {range} a dataset', { range: describeBox(trimmed) }))}</div>`,
       `<label style="display:flex;gap:8px;align-items:flex-start;padding:4px 10px 8px;cursor:pointer">`,
       `<input type="checkbox" class="dx-hdr"${guess.header ? ' checked' : ''} style="margin-top:3px">`,
       `<span><span>${esc(t('The first row holds the column names'))}</span>`,
@@ -802,7 +801,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       const id = mintSheetId(store.doc)
       const r = promoteRange(v, box, {
         sheetId: id,
-        name: mintSheetName(store.doc, t('{name} dataset').replace('{name}', cv.name)),
+        name: mintSheetName(store.doc, t('{name} dataset', { name: cv.name })),
         header, from: cv.name, at: new Date().toISOString(),
       })
       // A REFUSAL IS A SENTENCE, never a silence and never a throw: an empty
@@ -825,7 +824,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   function openFlatten(sheet: TableSheet, x: number, y: number): void {
     if (refuseWrite(findingsEl, store)) return
     const el = popover(x, y, [
-      `<div style="padding:6px 10px;font-weight:600">${esc(t('Open "{name}" as a spreadsheet').replace('{name}', sheet.name))}</div>`,
+      `<div style="padding:6px 10px;font-weight:600">${esc(t('Open "{name}" as a spreadsheet', { name: sheet.name }))}</div>`,
       `<label style="display:flex;gap:8px;align-items:center;padding:4px 10px 8px;cursor:pointer">`,
       `<input type="checkbox" class="dx-hdr" checked>`,
       `<span>${esc(t('Write the column names into row 1'))}</span></label>`,
@@ -839,7 +838,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       const id = mintSheetId(store.doc)
       const r = flattenToSpreadsheet(sheet, {
         sheetId: id,
-        name: mintSheetName(store.doc, t('{name} copy').replace('{name}', sheet.name)),
+        name: mintSheetName(store.doc, t('{name} copy', { name: sheet.name })),
         // A calculated column stores no values — without this the copy is a
         // column of blanks under a header that promises numbers.
         computed: sheet.id === grid.showingId() ? grid.computed : undefined,
@@ -1765,8 +1764,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       dirty = true
       dirtyEl.hidden = false
       dirtyEl.title = t('The last automatic save to the file failed. Press ⌘S.')
-      toast(t('Could not save to the file automatically — {why}. Your changes are still here; press ⌘S.')
-        .replace('{why}', notice.why))
+      toast(t('Could not save to the file automatically — {why}. Your changes are still here; press ⌘S.', { why: notice.why }))
       return
     }
     // The bytes are on disk. Clearing the dot is the whole point — and it
@@ -2635,14 +2633,11 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       return
     }
     if (out.collisions.length && !window.confirm(
-      t('This split writes over the existing columns {cols}. Replace them?')
-        .replace('{cols}', out.collisions.join(', ')))) return
+      t('This split writes over the existing columns {cols}. Replace them?', { cols: out.collisions.join(', ') }))) return
     store.commit(out.patches)
     showFindings(findingsEl, [
       {
-        message: t('“{col}” split into {n} new column(s).')
-          .replace('{col}', col.name)
-          .replace('{n}', String(out.into.length)),
+        message: t('“{col}” split into {n} new column(s).', { n: String(out.into.length), col: col.name }),
       },
       ...out.findings.map((f) => ({ message: f.message })),
     ])
@@ -2753,7 +2748,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       ack)
     if (out.kind === 'failed') {
       const err = out.error
-      toast(t('Save failed — {why}').replace('{why}', err instanceof Error ? err.message : String(err)))
+      toast(t('Save failed — {why}', { why: err instanceof Error ? err.message : String(err) }))
       return
     }
     if (out.kind === 'superseded') {
@@ -2767,7 +2762,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     if (r === 'downloaded') {
       toast(t('This browser cannot write files in place, so a copy was saved to your Downloads. The file open here is unchanged.'))
     } else if (r === 'saved-as' && name) {
-      toast(t('Saved to {name}').replace('{name}', name))
+      toast(t('Saved to {name}', { name }))
     } else {
       toast(t('Saved'))
     }
@@ -3085,7 +3080,7 @@ function formulaProblem(sheet: TableSheet, expr: string): string | null {
   const fns = new Set(FUNCTIONS)
   const unknown = dependencies(expr).filter((d) => !known.has(d) && !fns.has(d.toUpperCase()))
   if (!unknown.length) return null
-  return t('No column called {name} on this sheet.').replace('{name}', `“${unknown[0]}”`)
+  return t('No column called {name} on this sheet.', { name: `“${unknown[0]}”` })
 }
 
 /** What a syntax problem says to the person typing — their words, not the parser's. */
@@ -3155,7 +3150,7 @@ async function addFormula(store: Store, sheet: TableSheet): Promise<void> {
 /** Double-clicking a computed cell edits the expression that produced it. */
 async function editFormula(store: Store, sheet: TableSheet, col: Column): Promise<void> {
   const got = await askForm({
-    title: t('Formula for “{col}”').replace('{col}', col.name),
+    title: t('Formula for “{col}”', { col: col.name }),
     fields: [{ key: 'expr', label: t('Formula'), value: col.formula ?? '', mono: true }],
     hint: t('Leave it empty to turn this back into an ordinary column.'),
     submit: t('Save formula'),
@@ -3433,9 +3428,7 @@ async function saveXlsx(
   showFindings(host, [
     ...(r.findings as unknown as Notice[]),
     ...(dropped.length ? [{
-      message: t('{n} sheet(s) are not datasets and are not in the .xlsx: {names}.')
-        .replace('{n}', String(dropped.length))
-        .replace('{names}', dropped.map((s) => s.name).join(', ')),
+      message: t('{n} sheet(s) are not datasets and are not in the .xlsx: {names}.', { n: String(dropped.length), names: dropped.map((s) => s.name).join(', ') }),
     }] : []),
   ])
 }

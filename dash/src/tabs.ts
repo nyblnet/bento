@@ -354,7 +354,7 @@ export function duplicateSheetPatches(
   const copy = structuredClone(src) as Sheet & { comments?: unknown; steps?: unknown[] }
   const newId = mintSheetId(doc, opts.seed)
   copy.id = newId
-  copy.name = mintSheetName(doc, t('{name} (copy)').replace('{name}', src.name))
+  copy.name = mintSheetName(doc, t('{name} (copy)', { name: src.name }))
   delete copy.comments
   // Provenance, in the same shape an import writes: a dash sheet always answers
   // "where did this come from?", and "it is a copy of that one" is an answer.
@@ -412,6 +412,15 @@ export function deleteSheetPlan(
 }
 
 /**
+ * What Delete asks. The count is filled before the name: t() fills one
+ * placeholder after another, so text a person typed goes last, where nothing
+ * can be spliced into it (a sheet may be called "{n}").
+ */
+export const deleteQuestion = (sheet: Sheet): string => isTable(sheet)
+  ? t('Delete "{name}" and its {n} rows?', { n: String(rowsOf(sheet)), name: sheet.name })
+  : t('Delete "{name}"?', { name: sheet.name })
+
+/**
  * The sheet ctrl+PgUp / ctrl+PgDn lands on, or null at the end of the workbook.
  *
  * NON-TABLE SHEETS ARE STEPPED OVER, not stopped on: this build cannot open a
@@ -438,7 +447,7 @@ export function describeKind(kind: string): { chip: string; why: string } {
   // sees is "Spreadsheet", the same way select() localises display labels while
   // values stay model words.
   if (kind === 'canvas') return { chip: t('Spreadsheet'), why: t('spreadsheet — cells are typed one by one, and it has no columns') }
-  return { chip: kind, why: t('{kind} sheet — not editable in this build').replace('{kind}', kind) }
+  return { chip: kind, why: t('{kind} sheet — not editable in this build', { kind }) }
 }
 
 // --- WHICH KIND A TAB IS, AT A GLANCE ----------------------------------------
@@ -1273,11 +1282,7 @@ export function mountTabs(host: TabsHost): Tabs {
     if ('refuse' in plan) { window.alert(plan.refuse); return }
     // Undoable, so the warning no longer has to say otherwise — but a sheet is
     // a lot of rows to remove on one click, so it still asks.
-    const msg = isTable(sheet)
-      ? t('Delete "{name}" and its {n} rows?')
-        .replace('{name}', sheet.name).replace('{n}', String(rowsOf(sheet)))
-      : t('Delete "{name}"?').replace('{name}', sheet.name)
-    if (!window.confirm(msg)) return
+    if (!window.confirm(deleteQuestion(sheet))) return
     commit(plan.patch)
     if (plan.show && plan.show !== showing()) grid.setSheet(plan.show)
     refresh(true)
