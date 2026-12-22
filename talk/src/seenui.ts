@@ -150,7 +150,7 @@ export class Receipts {
     const names = readers.map((r) => this.nameOf(r))
     const shown = names.slice(0, LINE_NAMES).join(', ')
     const words = names.length > LINE_NAMES
-      ? t('Seen by {names} and {n} more', { names: shown, n: names.length - LINE_NAMES })
+      ? t('Seen by {names} and {n} more', { n: names.length - LINE_NAMES, names: shown } /* names last: t() fills in order, and a name may read `{n}` */)
       : t('Seen by {names}', { names: shown })
     const box = (this.lineEl ??= el('div', 'tk-seen'))
     let b = box.firstElementChild as HTMLButtonElement | null

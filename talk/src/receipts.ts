@@ -52,7 +52,8 @@ export function seenName(v: unknown): string {
 /** One stored receipt as this build reads it, or undefined when it is not one. */
 export function readSeen(v: unknown): Seen | undefined {
   if (!isObj(v) || typeof v.m !== 'string' || !v.m) return undefined
-  const at = typeof v.at === 'number' && Number.isFinite(v.at) ? v.at : 0
+  // a time a Date cannot hold is unknown, not shown as one
+  const at = typeof v.at === 'number' && Math.abs(v.at) <= 8.64e15 ? v.at : 0
   const name = seenName(v.name)
   return name ? { m: v.m, at, name } : { m: v.m, at }
 }

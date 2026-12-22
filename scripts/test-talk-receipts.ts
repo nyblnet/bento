@@ -142,6 +142,7 @@ console.log('bento/talk — read receipts\n')
     'a receipt for a message that is not here, or that is not a receipt, says nothing; bad fields read as empty')
   ok(!rs.some((r) => r.by.includes(' ') || r.by === ''), 'a key that is not "<channel> <reader>" is nobody\'s')
   ok(readSeen(null) === undefined && readSeen({ m: '' }) === undefined && readSeen({ m: 'x', at: 1 })?.m === 'x', 'readSeen takes only an object with a message id')
+  ok(readSeen({ m: 'x', at: 1e300 })?.at === 0 && readSeen({ m: 'x', at: -1e300 })?.at === 0 && readSeen({ m: 'x', at: 8.64e15 })?.at === 8.64e15, 'a time a Date cannot hold is unknown')
   const hostile = seenName('<img src=x onerror=alert(1)>\n\u202eevil\u0000' + 'x'.repeat(200))
   ok(hostile.startsWith('<img src=x onerror=alert(1)> evil') && [...hostile].length === 60 && !/[\n\u202e\u0000]/.test(hostile),
     'a name is one line of text: no line break, no bidi override or control, at most 60 characters (markup stays characters; the view sets textContent)')
