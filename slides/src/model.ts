@@ -1533,7 +1533,9 @@ export function builtinLayouts(size?: { width: number; height: number }): Slide[
 /** A fresh slide from a layout — new slide id, element ids KEPT (lineage). */
 export function instantiateLayout(layout: Slide): Slide {
   const copy: Slide = JSON.parse(JSON.stringify(layout))
-  return { ...copy, id: uid('slide'), name: undefined, stateOf: undefined, notes: '' }
+  // a layout saved from a slide carries what that slide was: where its work
+  // stood and whose it was say nothing about the new one
+  return { ...copy, id: uid('slide'), name: undefined, stateOf: undefined, notes: '', status: undefined, owner: undefined }
 }
 
 const textHasContent = (e: SlideElement) =>

@@ -18701,5 +18701,5 @@ and its mutant rig.
 - **Colours** are UI tokens (`--muted`, `--accent`, `--blue`, `--chip`), never the deck theme: the chip is
   chrome over a picture of the slide.
 - **Follow-up.** "Save slide as layout" copies status and owner into `doc.layouts`, and instantiating that layout
-  carries them into new slides. Once #1213 (instantiateLayout) lands, clear both there. Sorter tiles (#1213)
+  would carry them into new slides; `instantiateLayout` clears both. Sorter tiles (#1213)
   get no chips yet.

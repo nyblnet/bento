@@ -232,5 +232,12 @@ console.log('\n5. two copies')
   ok(!('status' in sl(undoA.doc, 's3')), 'undo after sync is still one step')
 }
 
+console.log('\na layout saved from a slide\n')
+{
+  const { instantiateLayout } = await import('../slides/src/model.ts')
+  const made = instantiateLayout({ id: 'ly', name: 'Mine', background: '#fff', transition: 'fade', notes: '', elements: [], status: 'review', owner: 'Ann Bell' } as never)
+  ok(made.status === undefined && made.owner === undefined, `a new slide from it has no status and no owner (${made.status}, ${made.owner})`)
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)
