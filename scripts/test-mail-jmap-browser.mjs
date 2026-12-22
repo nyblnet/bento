@@ -593,7 +593,7 @@ try {
   await q.locator('.mv-overlay').waitFor({ state: 'detached' })
   await q.locator('.mv-side-item[data-role="drafts"]').click()
   await q.locator('.mv-row', { hasText: 'Unfinished' }).click()
-  await q.locator('.mv-compose textarea').focus()
+  await q.locator('.mv-compose textarea:visible, .mv-compose [contenteditable="true"]:visible').first().focus()
   await q.keyboard.press('ControlOrMeta+Home')
   await q.keyboard.type('Finished at last. ')
   await q.locator('.mv-compose button', { hasText: /^Save draft$/ }).click()
