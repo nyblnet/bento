@@ -66,6 +66,70 @@ try {
       await p.close()
     }
   }
+
+  // TRACKED REPLACE ALL. With Track changes on, Replace all must be recorded:
+  // every replaced word struck (del) and the new one inserted (ins), drawn as
+  // such on the page, and the whole sweep ONE ⌘Z. Before, find.ts spliced the
+  // text directly — an untracked edit inside a tracked contract.
+  {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    await p.route(/^https?:/, (r) => r.abort())
+    await p.goto(SHELL)
+    await p.waitForFunction(() => window.bento?.doc && document.querySelector('#paper p[data-kind=para]'))
+    await p.evaluate(() => { window.bento.store.commit((d) => { d.track = true }); window.bento.store.breakRun?.() })
+    const before = await p.evaluate(() => window.bento.serialize())
+    const hits = await p.evaluate(() => window.bento.doc.body.reduce((n, b) => n + (b.text.toLowerCase().split('payment').length - 1), 0))
+    const bb = await p.locator('#paper p[data-kind=para]').first().boundingBox()
+    await p.mouse.click(bb.x + 4, bb.y + bb.height / 2)
+    await p.keyboard.press('Control+f')
+    await p.waitForTimeout(200)
+    await p.keyboard.type('Payment')
+    await p.fill('.t-find-r', 'Settlement')
+    await p.dispatchEvent('.t-find-r', 'input')
+    await p.waitForTimeout(300)
+    await p.getByRole('button', { name: 'Replace all', exact: true }).click()
+    await p.waitForTimeout(500)
+    const after = await p.evaluate(() => {
+      const marks = window.bento.doc.body.flatMap((b) => (b.marks ?? []).filter((m) => m.t === 'ins' || m.t === 'del').map((m) => ({ t: m.t, s: b.text.slice(m.from, m.to) })))
+      const ins = [...document.querySelectorAll('#paper ins.t-trk')].map((e) => e.textContent)
+      const del = [...document.querySelectorAll('#paper del.t-trk')].map((e) => e.textContent)
+      return { marks, ins, del }
+    })
+    ok(hits > 0 && after.marks.filter((m) => m.t === 'del' && m.s.toLowerCase() === 'payment').length === hits &&
+       after.marks.filter((m) => m.t === 'ins' && m.s === 'Settlement').length === hits,
+      `tracked Replace all records ${hits} deletions of "payment" (any case) and ${hits} insertions of "Settlement" in the model`)
+    ok(after.ins.filter((x) => x === 'Settlement').length === hits && after.del.filter((x) => x.toLowerCase() === 'payment').length === hits,
+      `the page draws them as tracked changes (ins ${after.ins.length}, del ${after.del.length})`)
+    await p.click('#paper')
+    await p.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z')
+    await p.waitForTimeout(300)
+    const undone = await p.evaluate(() => window.bento.serialize())
+    ok(JSON.parse(undone).body.length && JSON.stringify(JSON.parse(undone).body) === JSON.stringify(JSON.parse(before).body),
+      'one ⌘Z undoes the whole tracked Replace all')
+
+    // Replace, pressed repeatedly, with a replacement that CONTAINS the query:
+    // each original is replaced once and the cursor never lands inside its own
+    // tracked insertion ("Payment terms terms terms…").
+    await p.fill('.t-find-r', 'Payment terms')
+    await p.dispatchEvent('.t-find-r', 'input')
+    await p.fill('.t-find-q', 'Payment')
+    await p.dispatchEvent('.t-find-q', 'input')
+    await p.waitForTimeout(200)
+    for (let i = 0; i < hits + 2; i++) {
+      await p.getByRole('button', { name: 'Replace', exact: true }).click()
+      await p.waitForTimeout(150)
+    }
+    const reader = await p.evaluate(() => window.bento.doc.body.map((b) => {
+      const del = (b.marks ?? []).filter((m) => m.t === 'del').sort((a, z) => z.from - a.from)
+      let t = b.text
+      for (const m of del) t = t.slice(0, m.from) + t.slice(m.to)
+      return t
+    }).join('\n'))
+    const terms = (reader.match(/Payment terms/gi) ?? []).length
+    ok(terms === hits && !/terms terms/i.test(reader),
+      `pressing Replace ${hits + 2} times replaces each of the ${hits} originals once (${terms} "Payment terms", no "terms terms")`)
+    await p.close()
+  }
 } finally {
   await browser.close()
 }
