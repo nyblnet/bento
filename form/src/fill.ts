@@ -24,7 +24,10 @@
 //      respondent can switch either way, and the answers, the validation and
 //      the submit are the same in both. Keys are a shortcut, never the only
 //      way: Enter goes on, a letter picks an option, and every one of those
-//      has a button or a native control beside it.
+//      has a button or a native control beside it. A letter works only while
+//      its question has focus. Next and Back put focus in the question they
+//      show; opening the form moves no focus, so a screen reader starts at the
+//      title and the words under it, not past them.
 //   8. THE THEME STYLES THE FILL ROOT ONLY (theme.ts), never the page around.
 //   9. A RECALLED ANSWER IS TEXT (recall.ts): it reaches a label through
 //      textContent, and is brought up to date as earlier answers change,
@@ -104,7 +107,7 @@ interface QNode {
   /** let go of anything that outlives the node (a media-query listener) */
   dispose?(): void
   /** one question at a time: what letter keys A, B, C… pick, in order */
-  keys?: HTMLInputElement[] | HTMLSelectElement
+  keys?: HTMLInputElement[]
   /** a file question: its answer or its read changed outside the control */
   refresh?(v: Answer | undefined, attached: boolean): void
 }
@@ -722,7 +725,9 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
 
     /** One at a time (rule 7): A, B, C… beside the options, and on them as
      *  their shortcut. The letter is a shortcut only; the option is still a
-     *  native control with its own label. */
+     *  native control with its own label. The badge shows while the letter
+     *  works, which is while the question has focus (views.css). A dropdown
+     *  has none: on a list, letters are the browser's own way to find a row. */
     let keys: QNode['keys']
     const keyed = (inputs: HTMLInputElement[]): void => {
       if (!oneAt) return
@@ -817,7 +822,6 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
         })
         sel.addEventListener('change', () => setAnswer(item.id, sel.value === '' ? undefined : opts[Number(sel.value)]?.id))
         single(sel)
-        if (oneAt) keys = sel
         break
       }
       case 'number': {
@@ -1341,6 +1345,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
       else void submit()
     })
     form.addEventListener('keydown', onEnter)
+    form.addEventListener('keydown', onLetter)
     col.replaceChildren(head, form)
 
     if (!keep || !pageId) pageId = shownPages()[0]?.id ?? null
@@ -1380,34 +1385,22 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     else void submit()
   }
 
-  /** One at a time: a letter picks the option it stands beside, when the key
-   *  is not being typed into a field. */
+  /** One at a time: a letter picks the option it stands beside, ONLY while the
+   *  question has focus (WCAG 2.1.4). A single key that worked from the page or
+   *  the header would answer for somebody who speaks to their computer, or who
+   *  leaned on a key. Never one being typed into "Other". */
   function onLetter(e: KeyboardEvent): void {
     if (!oneAt || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return
     if (!/^[a-z]$/i.test(e.key)) return
-    const target = e.target
-    if (!(target instanceof Node) || !(host.contains(target) || target === document.body)) return
-    if (typesText(target)) return
-    const keys = itemId ? nodes.get(itemId)?.keys : undefined
-    if (!keys) return
-    const n = e.key.toUpperCase().charCodeAt(0) - 65
-    if (keys instanceof HTMLSelectElement) {
-      // index 0 is "Choose…": the options follow it
-      if (n + 1 >= keys.options.length) return
-      e.preventDefault()
-      keys.selectedIndex = n + 1
-      keys.dispatchEvent(new Event('change', { bubbles: true }))
-      keys.focus()
-      return
-    }
-    const input = keys[n]
+    const node = itemId ? nodes.get(itemId) : undefined
+    if (!node?.keys || !(e.target instanceof Node) || !node.el.contains(e.target) || typesText(e.target)) return
+    const input = node.keys[e.key.toUpperCase().charCodeAt(0) - 65]
     if (!input) return
     e.preventDefault()
     if (input.type === 'radio') { if (!input.checked) { input.checked = true; input.dispatchEvent(new Event('change', { bubbles: true })) } }
     else { input.checked = !input.checked; input.dispatchEvent(new Event('change', { bubbles: true })) }
     input.focus()
   }
-  document.addEventListener('keydown', onLetter)
 
   async function submit(): Promise<void> {
     if (busy) return
@@ -1693,7 +1686,6 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     }
     dropNodes()
     themeWatch.disconnect()
-    document.removeEventListener('keydown', onLetter)
     root.replaceChildren()
   }
 }

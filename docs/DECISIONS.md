@@ -19043,3 +19043,17 @@ Owner: bento/form. Unreleased. Stacked on the branching entry above.
   describe (`jumps`, `next`, `add*`, `feedback*`) and the translations of unchanged words. "New form": all of that
   goes, with `endings`, `vars`, `languages` and `tr`. The dialog says which, before anything is replaced.
 - **Present results** never shows a `hidden` field (a link's customer id is for the owner), a signature or a file.
+
+## 2026-12-22 — bento/form: letter keys act only while the question has focus (owner: bento/form)
+
+- **Decision (the repo owner's).** One question at a time, a letter picks its option only when the key press comes
+  from inside the question (WCAG 2.1.4, "active only on focus"). It used to work from the page body, the header,
+  the language picker and the buttons, where a stray key or a spoken word answered for the person.
+- **Where focus lands.** Next and Back put it in the question they show, as before, so from the second question on
+  the letters work with no click. Opening the form, "Start" on a collector and the view switch move no focus into
+  the question: a screen reader starts at the title, the description and the line about who can read the answers,
+  not past them. There, a click anywhere in the question or Tab into it is what turns the letters on.
+- **The hint is true.** The letters are drawn only while they work (`:focus-within`, and not while the text beside
+  "Other" is being typed), at the end of the row, and
+  the shortcuts sheet says when. `aria-keyshortcuts` sits on the options, which are read when focused.
+- **A dropdown has no letter shortcut.** With focus on the list, letters are the browser's own type-to-find.

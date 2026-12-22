@@ -182,7 +182,8 @@
 //      on the screen (read from rendered pixels, against an unthemed control);
 //      the header, the cards and the progress bar are drawn where they belong
 //      (measured boxes, never a style read back); one at a time, Enter goes
-//      on, a required answer stops it with the error summary focused, a letter
+//      on, a required answer stops it with the error summary focused, a letter,
+//      only while its question has focus (and drawn only then),
 //      picks an option and never while typing, Shift+Enter is a new line, a
 //      hidden question is skipped, Back keeps answers, the transition runs and
 //      is gone under reduced motion, nothing scrolls sideways at 320px, the
@@ -5792,6 +5793,94 @@ try {
     const row = csvLines.find((l) => l.includes(',Ada,Alpha,')) ?? ''
     ok(code.length > 40 && got.added === 1 && csvLines[0].endsWith(',Notes,Extras: Xray,Extras: Yankee') && row.endsWith(',Ada,Alpha,,"ab\nc",FALSE,TRUE'),
       `on the last question a letter ticks a box and Enter submits; the sealed response reads in the owner file (${JSON.stringify(got)} ${JSON.stringify(row.slice(-60))})`)
+
+    // letters act only while the question has focus, and are drawn only then
+    const lettersDoc = await owner.evaluate(() => structuredClone(window.bento.doc))
+    await owner.evaluate(() => window.bento.loadDoc({
+      format: 'bento/form', version: 1, docId: '00000000-0000-4000-8000-0000000331e7', title: 'Letters', description: 'Two minutes.',
+      collect: { ...window.bento.doc.collect }, settings: { oneAtATime: true },
+      pages: [{ id: 'p1', items: [
+        { id: 'l-1', type: 'choice', label: 'First', required: true, options: [{ id: 'a', label: 'Red' }, { id: 'b', label: 'Blue' }] },
+        { id: 'l-2', type: 'choice', label: 'Second', other: true, options: [{ id: 'a', label: 'Cat' }, { id: 'b', label: 'Dog' }] },
+        { id: 'l-3', type: 'text', label: 'Third' },
+        { id: 'l-4', type: 'dropdown', label: 'Fourth', options: [{ id: 'a', label: 'Zebra' }, { id: 'b', label: 'Yak' }] },
+      ] }],
+    }))
+    const lettersFile = join(tmp, 'letters.bento.html')
+    writeFileSync(lettersFile, await owner.evaluate(() => window.bento.serializeCopy()))
+    await owner.evaluate((d) => window.bento.loadDoc(d), lettersDoc)
+    const lp = await context.newPage()
+    lp.setDefaultTimeout(3000)
+    watch(lp, 'letters')
+    await lp.goto(pathToFileURL(lettersFile).href)
+    await lp.waitForFunction(() => window.bento?.doc)
+    const L = () => lp.evaluate(() => {
+      const q = document.querySelector('[data-fill] .fm-fill-q')
+      return { q: q?.dataset.item, on: [...q.querySelectorAll('input:checked')].map((i) => i.closest('label').querySelector('span:not(.fm-fill-key)').textContent).join(),
+        seen: [...q.querySelectorAll('.fm-fill-key')].filter((k) => k.checkVisibility({ visibilityProperty: true })).length,
+        focus: document.activeElement === document.body ? 'page' : q.contains(document.activeElement) ? 'question' : document.activeElement.className.split(' ')[0] || document.activeElement.tagName }
+    })
+    const open0 = await L()
+    // the order Tab reaches things in, from the top: what a screen reader steps through too
+    const order = []
+    for (let i = 0; i < 9; i++) {
+      await lp.keyboard.press('Tab')
+      const at = await lp.evaluate(() => { const e = document.activeElement; return e === document.body ? 'page' : e.closest('.fm-fill-q') ? `question:${e.type ?? e.tagName}` : e.matches('.fm-lang') ? 'language' : e.matches('[data-one-at-a-time]') ? 'view' : e.closest('.fm-fill-nav') ? 'next' : e.tagName })
+      if (at === 'page') break
+      order.push(at)
+    }
+    ok(open0.focus === 'page' && open0.seen === 0 && order.indexOf('language') >= 0 && order.indexOf('language') < order.indexOf('view') && order.indexOf('view') < order.indexOf('question:radio') && order.indexOf('question:radio') < order.indexOf('next'),
+      `opening the form moves no focus past its title and description, and Tab goes from the top down: language, view, the question, Next (${JSON.stringify({ open0, order })})`)
+    // from everywhere but the question a letter is nobody's
+    const nowhere = {}
+    for (const [name, sel] of [['page body', null], ['title', '.fm-fill-title'], ['language picker', '.fm-lang'], ['view switch', '[data-one-at-a-time]'], ['Next', '.fm-fill-nav .fm-primary:not([type="submit"])']]) {
+      await lp.evaluate((x) => { document.activeElement?.blur?.(); if (x) { const e = document.querySelector(x); if (!e.matches('button, select, [tabindex]')) e.tabIndex = -1; e.focus() } }, sel)
+      const lang = await lp.locator('.fm-lang').inputValue()
+      await lp.keyboard.press('b')
+      const st = await L()
+      nowhere[name] = `${st.on || '-'}${st.seen ? ' badges' : ''}${await lp.locator('.fm-lang').inputValue() === lang ? '' : ' language changed'}${st.focus === 'question' ? ' focus moved' : ''}`
+    }
+    ok(Object.keys(nowhere).length === 5 && Object.values(nowhere).every((x) => x === '-'), `a letter pressed with focus outside the question picks nothing, and no letters are drawn (${JSON.stringify(nowhere)})`)
+    // a click on the question's words is enough
+    await lp.locator('[data-item="l-1"] legend').click()
+    const clicked = await L()
+    await lp.keyboard.press('b')
+    const one = await L()
+    ok(clicked.focus === 'question' && clicked.seen === 2 && clicked.on === '' && one.on === 'Blue', `a click anywhere in the question turns the letters on, and a letter picks (${JSON.stringify({ clicked, one })})`)
+    // from there on, Next puts focus in the question: no click needed
+    await lp.locator('.fm-fill-nav .fm-primary:not([type="submit"])').click()
+    const second = await L()
+    await lp.keyboard.press('b')
+    const two = await L()
+    ok(second.q === 'l-2' && second.focus === 'question' && second.seen === 3 && two.on === 'Dog', `after Next the letters work without a click (${JSON.stringify({ second, two })})`)
+    // typing beside "Other", and in a text answer, is typing
+    await lp.keyboard.press('c')
+    const other = lp.locator('[data-item="l-2"] input[type="text"]')
+    await other.focus()
+    await lp.keyboard.type('ab')
+    const typedOther = { text: await other.inputValue(), on: (await L()).on, seen: (await L()).seen }
+    await lp.keyboard.press('Enter')
+    await lp.keyboard.type('bab')
+    const typedText = await lp.locator('[data-item="l-3"] input').inputValue()
+    ok(typedOther.text === 'ab' && typedOther.on === 'Other' && typedOther.seen === 0 && typedText === 'bab', `letters typed beside "Other" and in a text answer are the answer, and none are drawn as keys (${JSON.stringify({ typedOther, typedText })})`)
+    // a dropdown keeps the browser's own keys, and has no shortcut from outside
+    await lp.keyboard.press('Enter')
+    await lp.evaluate(() => { document.activeElement.blur() })
+    await lp.keyboard.press('b')
+    const drop = await lp.locator('[data-item="l-4"] select').inputValue()
+    await lp.locator('[data-item="l-4"] select').focus()
+    await lp.keyboard.press('y')
+    const found = await lp.locator('[data-item="l-4"] select').evaluate((x) => x.selectedOptions[0].textContent)
+    ok(drop === '' && found === 'Yak', `on a dropdown a letter is the browser's, finding "Yak" by Y, and nothing from outside it (${JSON.stringify({ drop, found })})`)
+    if (process.env.FORM_SHOTS) {
+      await lp.locator('.fm-fill-nav .fm-btn:not(.fm-primary)').click()
+      await lp.locator('.fm-fill-nav .fm-btn:not(.fm-primary)').click()
+      await lp.evaluate(() => Promise.all(document.getAnimations().map((x) => x.finished)))
+      await lp.screenshot({ path: join(process.env.FORM_SHOTS, 'letters-on.png') })
+      await lp.evaluate(() => document.activeElement.blur())
+      await lp.screenshot({ path: join(process.env.FORM_SHOTS, 'letters-off.png') })
+    }
+    await lp.close()
 
     // the respondent's switch, motion and reflow
     const again = await context.newPage()

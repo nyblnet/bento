@@ -476,7 +476,9 @@ bento/form has not been released yet.
   **One question at a time** is a second way to answer the same form: the
   owner picks where it starts (`settings.oneAtATime`), and the respondent can
   switch either way. Enter goes on (Shift+Enter is a new line in a
-  paragraph), a letter picks the option it stands beside, Back returns, and
+  paragraph), a letter picks the option marked with it while the question has
+  focus (Next and Back put it there, and the letters show only then), Back
+  returns, and
   questions that do not apply are skipped. Validation, sealing and the
   response are the same in both.
 

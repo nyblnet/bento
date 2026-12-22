@@ -149,6 +149,10 @@ textarea.fm-input { resize: vertical; line-height: 1.45; }
   font-size: 13px; font-weight: 650; line-height: 22px; text-align: center; color: var(--ink-2);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
+/* at the end of the row, where a missing one leaves no hole; seen only while
+   the letters work (fill.ts onLetter), so the hint is never untrue */
+.fm-fill-key { order: 1; margin-inline-start: auto; visibility: hidden; }
+.fm-fill-q:focus-within:not(:has(input[type="text"]:focus)) .fm-fill-key { visibility: visible; }
 .fm-fill-opt:has(input:checked) .fm-fill-key { border-color: currentColor; color: var(--ink); }
 .fm-fill-scale { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 4px 12px; }
 .fm-fill-steps { display: flex; flex-wrap: wrap; gap: 2px; }

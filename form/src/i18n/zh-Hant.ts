@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "One question at a time: pick the option marked with that letter, while the question has focus": "一次一題：焦點在問題上時，選擇標有該字母的選項",
   "A new form drops this one's branching, endings, calculations, feedback and translations. To keep them, choose \"Improve this form\".": "新表單會捨棄本表單的跳轉、結束頁、計算、回饋和翻譯。如需保留，請選擇「改進此表單」。",
   "Kept from this form because the answer left it out: branching, calculations, feedback or translations.": "因回覆中缺少而從本表單保留的內容：跳轉、計算、回饋或翻譯。",
   "Answers to questions this form no longer has: {n}. They are kept, and show if the question comes back.": "對本表單已刪除問題的答案：{n} 個。這些答案會保留，問題恢復後即會顯示。",

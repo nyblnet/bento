@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "One question at a time: pick the option marked with that letter, while the question has focus": "1問ずつ表示：質問にフォーカスがある間、その文字が付いた選択肢を選ぶ",
   "A new form drops this one's branching, endings, calculations, feedback and translations. To keep them, choose \"Improve this form\".": "新しいフォームにすると、このフォームの分岐、エンディング、計算、フィードバック、翻訳は失われます。残すには「このフォームを改善」を選んでください。",
   "Kept from this form because the answer left it out: branching, calculations, feedback or translations.": "回答に含まれていなかったため、このフォームから引き継いだもの：分岐、計算、フィードバック、または翻訳。",
   "Answers to questions this form no longer has: {n}. They are kept, and show if the question comes back.": "このフォームにもうない質問への回答：{n}件。保存されており、質問が戻ると表示されます。",

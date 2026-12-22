@@ -63,6 +63,7 @@ function groups(mode: ShortcutMode): Group[] {
     out.push({ title: t('Filling in'), rows: [
       { label: t('Choose between the options of a question'), keys: [['↑'], ['↓']] },
       { label: t('Tick or untick a box'), keys: [['Space']] },
+      { label: t('One question at a time: pick the option marked with that letter, while the question has focus'), keys: [['A'], ['B'], ['C']] },
       { label: t('In a one-line answer: the next page, or Submit on the last one'), keys: [['Enter']] },
       { label: t('Move an item in a ranking: on its Move up or Move down button'), keys: [['Enter']] },
       { label: t('Go to a question named in the list of problems'), keys: [['Enter']] },

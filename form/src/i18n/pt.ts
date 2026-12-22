@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "One question at a time: pick the option marked with that letter, while the question has focus": "Uma pergunta por vez: escolher a opção marcada com essa letra, enquanto a pergunta tem o foco",
   "A new form drops this one's branching, endings, calculations, feedback and translations. To keep them, choose \"Improve this form\".": "Um formulário novo descarta os desvios, finais, cálculos, comentários e traduções deste. Para mantê-los, escolha \"Melhorar este formulário\".",
   "Kept from this form because the answer left it out: branching, calculations, feedback or translations.": "Mantido deste formulário porque a resposta omitiu: desvios, cálculos, comentários ou traduções.",
   "Answers to questions this form no longer has: {n}. They are kept, and show if the question comes back.": "Respostas a perguntas que este formulário não tem mais: {n}. Elas são mantidas e aparecem se a pergunta voltar.",
