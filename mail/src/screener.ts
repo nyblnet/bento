@@ -224,12 +224,20 @@ export function createSplits(d: SplitsDeps): Splits {
     choose(ids[(i + by + ids.length) % ids.length]);
   }
 
+  // the list is named by its heading (the folder), and by the open tab too
+  // while the tabs show: "Inbox People". The heading's name is never lost.
+  const heading = d.list.getAttribute('aria-labelledby') ?? '';
+  function nameList(tab: string) {
+    const by = [heading, tab].filter(Boolean).join(' ');
+    if (by) d.list.setAttribute('aria-labelledby', by); else d.list.removeAttribute('aria-labelledby');
+  }
+
   function paint() {
     // the tabs control the list: it needs an id to be pointed at
     if (!d.list.id) d.list.id = uid('mv-rows');
     const show = d.inboxShown();
     strip.hidden = !show;
-    if (!show) { d.list.removeAttribute('aria-labelledby'); return; }
+    if (!show) { nameList(''); return; }
     if (!splitIds().includes(current)) current = 'people';
     const unread = new Map<string, number>();
     for (const th of inboxThreads()) {
@@ -275,8 +283,8 @@ export function createSplits(d: SplitsDeps): Splits {
     const focused = tablist.contains(document.activeElement);
     tablist.replaceChildren(...tabs);
     tools.replaceChildren(...extra);
-    // the open tab labels the list it controls
-    d.list.setAttribute('aria-labelledby', tabId(Math.max(0, splitIds().indexOf(current))));
+    // the open tab labels the list it controls, after the folder's own name
+    nameList(tabId(Math.max(0, splitIds().indexOf(current))));
     // a tab chosen from the keyboard or a click keeps the focus on the tabs
     if (focused) tablist.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
   }

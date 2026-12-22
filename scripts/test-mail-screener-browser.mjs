@@ -122,15 +122,27 @@ try {
         controls: tabs.every((b) => rows.id && b.getAttribute('aria-controls') === rows.id),
         selected: tabs.map((b) => b.getAttribute('aria-selected')).join(),
         stops: tabs.map((b) => b.tabIndex).join(),
-        labelled: document.getElementById(rows.getAttribute('aria-labelledby'))?.dataset.split,
+        // the list is named by its heading (the folder), then by the open tab
+        labelled: document.getElementById(rows.getAttribute('aria-labelledby').split(' ').pop())?.dataset.split,
+        folder: document.getElementById(rows.getAttribute('aria-labelledby').split(' ')[0])?.textContent,
         label: list.getAttribute('aria-label'),
       }
     })
     ok(aria.allTabs && aria.controls && aria.label, `the strip is a labelled tablist of tabs controlling the list (${JSON.stringify(aria)})`)
-    ok(aria.selected === 'true,false,false' && aria.stops === '0,-1,-1' && aria.labelled === 'people', `aria-selected on the open tab, which is the one Tab stop and labels the list (${JSON.stringify(aria)})`)
+    ok(aria.selected === 'true,false,false' && aria.stops === '0,-1,-1' && aria.labelled === 'people' && aria.folder === 'Inbox', `aria-selected on the open tab, which is the one Tab stop and labels the list, after the folder's name (${JSON.stringify(aria)})`)
     await p.click('.mv-split[data-split="news"]')
     ok(await tab() === 'news', 'a click on a tab opens it')
     ok(await p.evaluate(() => document.activeElement?.dataset.split === 'news' && document.activeElement.tabIndex === 0), 'and focus is on it, now the Tab stop')
+    // j from the tab goes into the list, and the cursor does not outlive its
+    // split: a key must not act on a conversation the open split does not show
+    const selected = () => p.evaluate(() => [...document.querySelectorAll('.mv-row[aria-selected="true"] .mv-row-subject')].map((n) => n.textContent).join())
+    await p.keyboard.press('j')
+    ok(await selected() === 'Issue 42' && await p.evaluate(() => !!document.activeElement?.closest('.mv-rows')), `j from a clicked tab selects its first conversation and puts focus there (${await selected()})`)
+    await p.keyboard.press('}')
+    await p.keyboard.press('e')
+    const filed = await p.evaluate(() => JSON.parse(window.bento.serialize()).folders.find((f) => f.role === 'inbox').messages.length)
+    ok(filed === 3 && await tab() === 'receipts' && await selected() === '', `j, } and e: nothing is selected in the new split, and the one left behind is not archived (${filed} in the inbox)`)
+    await p.click('.mv-split[data-split="news"]')
     await p.keyboard.press('ArrowRight')
     ok(await tab() === 'receipts' && await p.evaluate(() => document.activeElement?.dataset.split === 'receipts'), `→ on the focused tablist: the next tab, opened and focused (${await tab()})`)
     await p.keyboard.press('ArrowRight')

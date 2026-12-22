@@ -241,7 +241,9 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     index: () => index,
     inboxShown: () => !query && !files.active() && sel.kind === 'folder' && folderById(sel.id)?.role === 'inbox',
     listShown: () => (!query && sel.kind === 'list' ? sel.id as ListId : null),
-    redraw: () => renderList(),
+    // another split: the cursor goes, as in select(), or a key such as e would
+    // act on a conversation in the split just left, which nobody can see
+    redraw: () => { cursorMsg = ''; renderList(); },
     showList: (id) => select({ kind: 'list', id }),
     target: () => target(),
     stepPast: (th) => stepPast(th),
@@ -1207,7 +1209,9 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     const th = rows[i];
     cursorMsg = th.items[th.items.length - 1].msg.id;
     paintMarks();
-    if (rowsBox.contains(document.activeElement) || focusLost(document.activeElement)) focusRow();
+    // from a split's tab too: j / k go into the list the tab opened, and Enter opens the row
+    const from = document.activeElement;
+    if (rowsBox.contains(from) || splits.strip.contains(from) || focusLost(from)) focusRow();
     const esc = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(th.id) : th.id.replace(/["\\]/g, '\\$&');
     rowsBox.querySelector(`.mv-row[data-key="${esc}"]`)?.scrollIntoView({ block: 'nearest' });
     prefetch(0);
