@@ -29,6 +29,36 @@ status is the authority. The first published version will say so here.
   the reader's own. No format change: the code is the `format` string dash
   already stores, so an older dash keeps it intact.
 
+## [Unreleased]
+
+- **An Excel file opens as a spreadsheet.** Import Excel (and dropping a
+  .xlsx) used to turn every worksheet into a dataset, so a model lost its
+  layout: the title in A1 became a column name and the `=SUM` under the
+  figures became a data row. Now a worksheet that is not one clean table
+  arrives as a spreadsheet with every cell where Excel had it: formulas live
+  in place (Excel's last value and the formula text are kept where dash has
+  no equivalent function yet), number, date and time formats, bold, italic,
+  underline, colours, fills, borders, alignment and wrap, column widths, row
+  heights, the frozen pane and data validation on its own range. A clean
+  table (a header over rows of one type each, no formulas) and every Excel
+  table still arrive as datasets, and so does a sheet over 200,000 filled
+  cells. Export to .xlsx now writes spreadsheets too, with their formulas,
+  formats, widths and heights, so the file goes back to Excel intact.
+  Array formulas (Ctrl+Shift+Enter blocks and Excel 365 spills) keep Excel's
+  results and go back out as array formulas; a spreadsheet formula that
+  points into a dataset is written one row down, past the header Excel gets;
+  editing or clearing a cell whose formula dash could not run means the edit
+  is what goes back to Excel, not the old formula.
+- **Dates with a time keep the time.** A date-and-time cell in Excel's
+  built-in `m/d/yyyy h:mm` format came in as the date alone.
+- **Export respells references to datasets and renamed sheets.** A dataset
+  formula pointing at another dataset (`=Other!B1`) was written a row short,
+  and a sheet renamed for Excel's 31-character limit left its references
+  pointing at the old name.
+- **Accounting-formatted numbers import as numbers.** The `@` in the text
+  section of Excel's accounting format (`…;_(@_)`) was read as "this column is
+  text".
+
 ## [0.3.0] — unreleased
 
 The version that came out of watching somebody use 0.2.0.

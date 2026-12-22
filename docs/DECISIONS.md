@@ -18713,3 +18713,26 @@ and its mutant rig.
   from `XLFN_LIVE`, the functions dash computes as Excel does for every argument (LET, LAMBDA and this entry's
   functions). Others keep it, and so keep Excel's cached value as before: `_xlfn.XLOOKUP(2.5,…,,-1)` must not go
   live while dash's XLOOKUP ignores match_mode/search_mode, and `_xlfn.GROUPBY` round-trips with its prefix.
+
+## 2026-12-21 — An imported worksheet is a spreadsheet unless it is one clean table
+
+- **Decision.** Both .xlsx import doors (Import Excel and a drop) call `importXlsx` with `layout: 'auto'`.
+  A worksheet lands as a **dataset** only when the dataset reading of it is lossless and unremarkable: no
+  formulas, no merged cells, a mostly-filled used range, a header row with at least one row under it, and no
+  dataset finding that apologises for the reading (`mixed-types`, `coerce-failed`, `header-row`, `no-header`,
+  `empty-header`, `duplicate-header`, `leading-blanks`, `merged-cells`, `formula-not-live`). Everything else
+  lands as a **spreadsheet** (`kind: 'canvas'`), cells at their Excel addresses, formulas not shifted.
+- **Always a dataset:** a worksheet holding an Excel table (ListObject) — its current path, until placed tables
+  land (#1218) — and one with more than 200,000 filled cells (`GRID_CELL_LIMIT`), which is the volume the
+  dataset kind exists for; the import says so.
+- **Why this way round.** A spreadsheet loses nothing, so it is the safe default; the dataset is earned by
+  evidence. The rule reuses the dataset import's own findings, so "clean" means exactly what the dataset path
+  already reports on, and a new finding there tightens it without a second list drifting.
+- **`importXlsx`'s own default stays `'dataset'`**, so library callers and existing rigs mean what they meant.
+  `'grid'` forces spreadsheets (still not for ListObjects or past the limit).
+- **Formula liveness is the existing gate (`liveFormula`), unchanged.** Cross-sheet references stay not-live
+  (cached value + `xlsxF`) even between two spreadsheets — loosening that is a follow-up once both ends are
+  known to be spreadsheets.
+- **Frozen panes on a spreadsheet** are stored as `CanvasSheet.frozen` (`{rows, cols}`, sheet rows and
+  columns) and round-trip through export; the canvas grid does not draw them yet.
+

@@ -368,6 +368,17 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-xlsx-carry.ts
 
+    - name: bento/dash xlsx — a worksheet opens as a spreadsheet
+      # An Excel model (title in A1, =SUM in B6) used to land as a dataset:
+      # the title a column name, the SUM a data row. Now `layout: 'auto'`
+      # lands it as kind 'canvas' with cells at their Excel addresses, live
+      # formulas that recompute, patterns, appearance, alignment, wrap,
+      # widths, heights, frozen panes and range rules; a clean table stays a
+      # dataset. Export writes it back and a re-import is the same sheet.
+      # Also the size guards (past XFD, a hostile <col max>, 200k cells).
+      shell: bento-step {0}
+      run: node scripts/test-dash-xlsx-grid.ts
+
     - name: bento/dash WebGL
       shell: bento-step {0}
       run: node scripts/test-dash-gl.ts
