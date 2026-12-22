@@ -61,7 +61,7 @@ import {
   type Cell, type Shaped, type SyntaxProblem, type Vec,
 } from './formula.ts'
 import {
-  expandRange, formatRef, isNameLike, mapNames, mapRefs, rewriteFormulaRefs,
+  expandRange, formatRef, isNameLike, mapNames, mapRefs, mapStructured, rewriteFormulaRefs,
   shiftRefsForInsert, parseRef, sheetQualifiers, RANGE_CELL_MAX, REF_ERR,
   type CellRef, type RangeRef, type ShiftScope,
 } from './a1.ts'
@@ -820,7 +820,12 @@ export function cellFormulaProblem(src: string, scope: RefScope = NO_SHEETS): Sy
   // `#REF!` is a reference that was deleted — a formula, not a typo
   if (named.expr.includes(REF_ERR)) return null
   const texts: string[] = []
-  const expr = mapRefs(named.expr, (u) => { texts.push(u.text); return `_ref${texts.length - 1}_` })
+  const hold = (text: string): string => { texts.push(text); return `_ref${texts.length - 1}_` }
+  // A structured reference (`Sales[Amount]`) is a reference too: it is
+  // desugared at recalc (structured.ts), so typing one must not be refused
+  // here as a stray `[`.
+  const plain = named.expr.includes('[') ? mapStructured(named.expr, (_t, _s, text) => hold(text)) : named.expr
+  const expr = mapRefs(plain, (u) => hold(u.text))
   const why = syntaxProblem(expr)
   if (!why) return null
   const back = why.near.match(/^_ref(\d+)_$/)

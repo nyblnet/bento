@@ -156,6 +156,15 @@ jobs:
         # its last row; Insert > Table places one (asking over a filled cell);
         # a file with no placed table opens with every sheet a tab.
         run: node scripts/test-dash-placedgrid-browser.mjs
+      - name: Format as table (ctrl+T) and Convert to range in the grid
+        # A 3x4 block typed with the real keyboard; ctrl+T on one cell offers
+        # A1:C4 with headers ticked and makes Table1 placed there, its header
+        # and outline measured with getBoundingClientRect over A1:C4;
+        # =SUM(Table1[Amount]) typed and computed, A1 formulas unchanged;
+        # ctrl+T inside the table refused with Excel's sentence; one ctrl+Z
+        # back to plain cells, one redo; Convert to range from the name tab
+        # restores plain cells, and one ctrl+Z the table.
+        run: node scripts/test-dash-tableize-browser.mjs
       - name: Release pins in Chromium
         # bento/connect K4 (security §18/§36): this build's pins come from its
         # own bytes, a real file its ⌘S saved, and it boots under them while its

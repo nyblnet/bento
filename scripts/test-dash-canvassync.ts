@@ -636,6 +636,11 @@ const cell = (r: Replica, a1: string, sheet = 'c1'): CanvasCell | undefined => c
   A.state.unsynced = false
   A.state.local(A.doc, [{ op: 'setCanvasCells', sheet: 'c1', cells: { A1: { v: 'x' } } }])
   ok(!A.state.unsynced, 'and a handled spreadsheet patch does not')
+  // REMOVING a sheet is a tombstone, never a snapshot: a snapshot carries no
+  // tomb, so the peer kept the sheet and its next snapshot brought it back.
+  const del = A.state.local(A.doc, [{ op: 'setSheet', id: 'c1' } as unknown as Patch])
+  ok(del.length === 1 && (del[0] as { op: string }).op === 'del' && !A.state.unsynced,
+    'setSheet removing a sheet mints one del op (a tombstone), not a snapshot')
 }
 {
   // A ROW INSERT ON A SPREADSHEET, which is the case this rig cannot exercise

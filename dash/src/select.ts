@@ -152,6 +152,14 @@ export type Action =
    */
   | { kind: 'textToColumns' }
   /**
+   * FORMAT AS TABLE — Excel's ⌘T / ctrl+T (and its older ctrl+L): the
+   * selection, or the block the cursor stands in, becomes a table placed where
+   * it is (tableize.ts). Not handled by `Grid.handleKey`; main.ts asks the
+   * header question and commits, beside `textToColumns`, because it WRITES.
+   * A browser tab keeps ⌘T for itself; an installed window hands it over.
+   */
+  | { kind: 'formatTable' }
+  /**
    * OPEN THE FIND BAR — and this map entry is why ⌘F is safe to claim at all.
    *
    * The grid is windowed: about 55 of a 5,000-row sheet's rows exist in the
@@ -302,6 +310,7 @@ export function keyToAction(e: KeyLike): Action | null {
     // Excel's both. Unclaimed it is the browser's bookmark dialog, which is
     // what a spreadsheet user gets today for reaching for fill-down.
     case 'd': return shift ? { kind: 'textToColumns' } : { kind: 'fill' }
+    case 't': case 'l': return shift ? null : { kind: 'formatTable' }
     // ⌘F and ⌘G are the two keys every application on the platform already
     // means by "find" and "find again", and both are the browser's by default
     // — which is precisely the problem, because the browser can only see the

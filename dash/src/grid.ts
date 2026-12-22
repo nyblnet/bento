@@ -659,6 +659,8 @@ export class Grid {
   onViewChange?: (text: string) => void
   /** set by the app so a type change can be routed through one place */
   onRetype?: (col: Column, x: number, y: number) => void
+  /** right-click (or the menu key) on a placed table's name tab: Convert to range lives there */
+  onPlacedMenu?: (tableId: string) => void
   /** double-clicking a computed cell edits the FORMULA, not the value */
   onEditFormula?: (col: Column) => void
 
@@ -3468,6 +3470,10 @@ export class Grid {
         this.sel.moveTo(j.rect.r0, j.rect.c0)
         this.sel.extendTo(j.rect.r1, j.rect.c1)
         this.paint(); this.announce(); this.focusGrid()
+      }
+      el.oncontextmenu = (e) => {
+        e.preventDefault(); e.stopPropagation()
+        if (el.dataset.table) this.onPlacedMenu?.(el.dataset.table)
       }
     })
     this.table.querySelectorAll<HTMLElement>('.dg-pt-chip').forEach((el) => {
