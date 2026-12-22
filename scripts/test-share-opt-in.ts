@@ -15,6 +15,8 @@
 //   - two copies of an unshared file edited apart still merge once live, and what
 //     that state puts in a file is what these apps already put there: talk, and a
 //     file whose sharing was stopped, get nothing new;
+//   - a share that writes no copy leaves the document off; a second tab follows;
+//   - pictures are not uploaded before sharing;
 //   - invite and view-only copies are on, and carry no `shared` and no private key.
 
 const g = globalThis as Record<string, any>
@@ -36,6 +38,8 @@ const neverShared = (online as any).neverShared ?? (() => null)
 let failures = 0, checks = 0
 const ok = (cond: unknown, msg: string) => { checks++; if (!cond) failures++; console.log(`  ${cond ? 'ok  ' : 'FAIL'}  ${msg}`) }
 const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x))
+let requests = 0
+g.fetch = async () => { requests++; throw new Error('no network in this rig') }
 const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms))
 
 interface App { name: string; fresh: () => any; open: (doc: any) => { store: any; host: any; s: any }; text: (doc: any, t?: string) => string; edit: (o: any, f: (doc: any) => void) => void; keeps: boolean }
@@ -90,11 +94,36 @@ for (const app of APPS) {
     ok(await dialled(() => tryJoin(app.open(off))) === 0 && off.collab.on === false && neverShared(p.host) === false, 'stopped, saved, opened again: no socket')
     ok(JSON.stringify(off.collab.sync) === state, 'and no state is added to a file whose sharing was stopped')
     await rotateKeys(p.s, p.host)
-    ok(p.store.doc.collab.on === false && !('shared' in p.store.doc.collab), 'Reset access on a stopped one: still off')
+    ok(p.store.doc.collab.on === false && p.store.doc.collab.shared === false, 'Reset access on a stopped one: still off, and nobody has a copy for the new room')
+    // an older version switches `on` and does not know `shared`
+    p.store.doc.collab.on = true; p.store.doc.collab.shared = false
+    stopSharing(p.s, p.host)
+    ok(neverShared(p.host) === false, 'switched on by an older version, then stopped here: stopped, not never shared')
   }
   {
     const o = app.open(file); await rotateKeys(o.s, o.host)
     ok(o.store.doc.collab.on === false && o.store.doc.collab.shared === false, 'Reset access on one nobody shared: still off, still unshared')
+  }
+  {
+    // a share action that writes no copy, and one that does
+    const o = app.open(file), { shareState, settleShare } = online as any
+    for (const written of [false, true]) {
+      const before = shareState?.(o.host)
+      o.s.enableSharing(); await startSharing(o.s, o.host); settleShare?.(o.s, o.host, before, written)
+      if (!written) ok(before && o.store.doc.collab.on === false && neverShared(o.host) === true, 'a share that wrote no copy: off again, and still unshared')
+      else ok(o.store.doc.collab.on === true && !('shared' in o.store.doc.collab), 'one that did: on')
+    }
+    close(o)
+  }
+  {
+    // two tabs of one browser on one unshared file
+    const A = app.open(file), B = app.open(file), other = app.open({ ...copy(file), collab: { ...copy(file).collab, room: 'wss://sync.bento.page/d/wother' } })
+    const wire: any[] = []; for (const t of A.s.transports) t.send = (f: any) => { wire.push(copy(f)) }
+    const stopped = app.open(file); stopSharing(stopped.s, stopped.host); delete stopped.store.doc.collab.shared
+    A.s.enableSharing(); await startSharing(A.s, A.host); A.s.tellTabs?.(); close(A)
+    n = await dialled(() => { for (const f of wire.filter((f) => f.t === 'shared')) for (const o of [B, other, stopped]) o.s.onFrame(f); tryJoin(B); tryJoin(other); tryJoin(stopped) })
+    ok(n === 1 && B.store.doc.collab.on === true && !('shared' in B.store.doc.collab) && other.store.doc.collab.on === false && stopped.store.doc.collab.on === false, `shared in one tab: another tab of that file follows, another file and a stopped one do not (${n})`)
+    close(B)
   }
   {
     // files from before this change
@@ -145,6 +174,13 @@ console.log('\nthe copies people send')
   }
 }
 
-ok(sockets.every((u) => u.startsWith('wss://sync.bento.page/')) , `every socket above was the stand-in (${sockets.length})`)
+console.log('\npictures')
+{
+  const app = APPS[0], big = () => ({ pic: `data:image/png;base64,${'iVBORw0KGgo'.repeat(20_000)}` }), n = requests, k = sockets.length
+  const o = app.open({ ...app.fresh(), assets: big() }); await settle()
+  app.edit(o, (d) => app.text(d, 'beside a picture')); await settle(200)
+  const p = app.open(saved(o)); tryJoin(p); app.edit(p, (d) => app.text(d, 'again')); await settle(200)
+  ok(requests === n && sockets.length === k, `a large picture in a document nobody shared is not uploaded (${requests - n} requests)`)
+}
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)

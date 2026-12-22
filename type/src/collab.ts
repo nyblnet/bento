@@ -36,7 +36,7 @@ import { serializeAuto, writeUpdatedFileAs } from '../../kernel/src/save.ts';
 import { lsGet, lsSet } from '../../kernel/src/storage.ts';
 import { offlineEnabled } from '../../kernel/src/net.ts';
 import {
-  joinFromDoc, neverShared, onlineTransport, rotateKeys,
+  joinFromDoc, neverShared, onlineTransport, rotateKeys, settleShare, shareState,
   sharingOn, startSharing, stopSharing,
 } from './sync/online.ts';
 import { SyncSession, hostStore, type Peer, type SyncNotice } from './sync/session.ts';
@@ -317,7 +317,6 @@ export function initCollab(store: Store, editor: Editor): void {
   }
 
   async function inviteToEdit() {
-    await goLive();
     const c = store.doc.collab;
     if (!(c?.room && c.key && c.v === 2 && c.ownerPriv)) {
       toast(t('Only the document owner can mint editor invites'));
@@ -335,29 +334,42 @@ export function initCollab(store: Store, editor: Editor): void {
       if (keep === null) return;
       withHistory = keep;
     }
+    const before = shareState(hostStore(store));
+    let written = false;
+    await goLive();
     session.stampInto(store.doc);
     // Built in share.ts, the one place share copies are minted (and the place
     // test-export-secrets and test-type-share inspect).
     const clone = await inviteCopy(store.doc, c.ownerPriv, { withHistory });
     try {
-      const ok = await writeUpdatedFileAs(await serializeAuto(clone), clone, { suffix: 'invite' });
-      if (ok) toastLive(t('Editor copy saved — recipients join live with edit access'));
+      written = await writeUpdatedFileAs(await serializeAuto(clone), clone, { suffix: 'invite' });
+      if (written) toastLive(t('Editor copy saved — recipients join live with edit access'));
     } catch {
       toast(t('Saving failed'));
     }
+    // no copy was written: the document is as it was
+    if (!written) saveSoon = false;
+    settleShare(session, hostStore(store), before, written);
+    wireOnlineStatus();
   }
 
   async function saveViewOnlyCopy() {
-    await goLive();
     const c = store.doc.collab;
     if (!c?.room || !c.key) { toast(t('This document has no live session to follow')); return; }
+    const before = shareState(hostStore(store));
+    let written = false;
+    await goLive();
     const clone = readerCopy(store.doc);
     try {
-      const ok = await writeUpdatedFileAs(await serializeAuto(clone), clone, { suffix: 'viewonly' });
-      if (ok) toastLive(t('View-only copy saved — it follows the live session'));
+      written = await writeUpdatedFileAs(await serializeAuto(clone), clone, { suffix: 'viewonly' });
+      if (written) toastLive(t('View-only copy saved — it follows the live session'));
     } catch {
       toast(t('Saving failed'));
     }
+    // no copy was written: the document is as it was
+    if (!written) saveSoon = false;
+    settleShare(session, hostStore(store), before, written);
+    wireOnlineStatus();
   }
 
   function renderPanel() {
@@ -466,15 +478,15 @@ export function initCollab(store: Store, editor: Editor): void {
           renderPanel();
         }, t('Disconnect this document from the live session. Copies keep their last state and can rejoin if you go live again.'));
       } else {
-        action(t('Go live'), false, () => void goLive().then(() => { toastLive(); renderPanel(); }),
+        action(t('Go live'), false, () => void goLive().then(() => { session.tellTabs(); toastLive(); renderPanel(); }),
           neverShared(hostStore(store))
-            ? t('Turn on the live session for this file. Copies you saved before this do not connect; send a new one.')
+            ? t('Turn on the live session for this file. A plain copy you saved before does not connect; send a new one.')
             : t('Connect to the live session without saving a new copy — copies you sent earlier will meet you there.'));
       }
       if (!neverShared(hostStore(store))) action(t('Reset access…'), false, async () => {
         if (!confirm(t('Reset access? Every copy you’ve sent stops syncing; only copies saved after this can join.'))) return;
         await rotateKeys(session, hostStore(store));
-        toast(t('Access reset — only copies saved from now on can join'));
+        toast(sharingOn(hostStore(store)) ? t('Access reset — only copies saved from now on can join') : t('Access reset — copies you sent before can no longer join'));
         renderPanel();
       }, t('Mints brand-new keys. Every previously sent copy stops syncing for good; share fresh copies afterwards.'));
     }

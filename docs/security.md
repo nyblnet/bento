@@ -21,7 +21,8 @@ standalone, forever, with zero knowledge of a server.
 or emailing it contacts nobody. Sharing means *Share → Invite to edit…*,
 *View-only copy…*, *Audience copy…*, *Go live*, or starting a live show. From then
 on that file, once saved, and the copies made for sharing connect each time they
-are opened.
+are opened. If you cancel while saving the copy, the file goes back to off, though
+the relay may already have its encrypted copy.
 
 So a plain file you email does not connect the two of you. To work together, send
 the copy that *Invite to edit…* saves.

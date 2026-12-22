@@ -431,11 +431,12 @@ export class CollabUi {
         // one space becomes four files.
         acts.append(el('div', 'sp-paction-sep'))
         acts.append(this.action(ICONS.broadcast, t('Go live'), neverShared(this.host.store)
-          ? t('Turn on the live session for this file. Copies you saved before this do not connect; send a new one.')
+          ? t('Turn on the live session for this file. A plain copy you saved before does not connect; send a new one.')
           : t('Connect to the live session without saving a new copy — copies you sent earlier will meet you there.'), () => {
           const first = neverShared(this.host.store)
           close()
           void this.host.goLive().then(() => {
+            this.host.session.tellTabs()
             this.sync(); this.host.paintTree()
             this.host.status(first ? t('Save this file too, so it is live the next time you open it.') : t('Live — send someone the file to bring them in'))
           })
@@ -465,7 +466,7 @@ export class CollabUi {
             close()
             void rotateKeys(this.host.session, store).then(() => {
               this.sync(); this.host.paintTree()
-              this.host.status(t('Access reset — only copies saved from now on can join'))
+              this.host.status(sharingOn(store) ? t('Access reset — only copies saved from now on can join') : t('Access reset — copies you sent before can no longer join'))
             })
           }))
       }
@@ -505,8 +506,8 @@ export class CollabUi {
    * Join the relay if this document is live AND share-eligible.
    *
    * The eligibility test is the kernel's, and it is the whole of the "a space
-   * does not phone home when it is opened" promise: a fresh starter and a
-   * template stay off the relay until somebody saves or starts a session.
+   * does not phone home when it is opened" promise: a space nobody has
+   * shared is switched off, saved or not (kernel mintCollab).
    */
   tryJoin(): void {
     const s = this.host.session

@@ -1323,6 +1323,21 @@ export async function startSharing(session: SyncSession, store: Store): Promise<
   return joinFromDoc(session, store)
 }
 
+/** How a document stands before a share action, for settleShare. */
+export const shareState = (store: Store) => ({ on: store.doc.collab?.on, shared: store.doc.collab?.shared })
+
+/**
+ * A share action is over. It switched the document on before it wrote the copy, so
+ * that the copy connects. If no copy was written (the file dialog was cancelled, or
+ * the write failed), a document that was off goes back to that.
+ */
+export function settleShare(session: SyncSession, store: Store, before: ReturnType<typeof shareState>, written: boolean) {
+  if (written) { session.tellTabs(); return }
+  if (before.on !== false) return
+  stopSharing(session, store)
+  if (before.shared === false && store.doc.collab) markShared(store, () => { store.doc.collab!.shared = false })
+}
+
 /**
  * Offline-mode disconnect: drop the relay WITHOUT touching doc.collab.on —
  * the document's sharing intent is unchanged; this viewer just won't
@@ -1343,20 +1358,23 @@ export function stopSharing(session: SyncSession, store: Store) {
     active = null
   }
   if (store.doc.collab && store.doc.collab.on !== false) {
-    markShared(store, () => { store.doc.collab!.on = false })
+    markShared(store, () => {
+      store.doc.collab!.on = false
+      delete store.doc.collab!.shared // stopped, not never shared: an older version leaves this behind
+    })
   }
 }
 
 /** revocation: mint a fresh room + key. Every previously sent copy loses
  * access; only copies saved AFTER this can join future sessions. */
 export async function rotateKeys(session: SyncSession, store: Store) {
-  // new keys do not change whether this file joins: a live one goes on in the new
-  // room, one that is off stays off
-  const { on, shared } = store.doc.collab ?? { on: false, shared: false as const }
+  // New keys do not change whether this file joins: a live one goes on in the new
+  // room; one that is off stays off, and nobody has a copy for the new room yet.
+  const on = store.doc.collab ? store.doc.collab.on !== false : false
   stopSharing(session, store)
   const fresh = await mintCollab()
-  fresh.on = on !== false
-  if (shared !== false) delete fresh.shared
+  fresh.on = on
+  if (on) delete fresh.shared
   markShared(store, () => {
     // fresh keys = the revocation; carry the rotate-survivors (sync, links) from
     // the old block (kernel/src/docfields.ts COLLAB_ROTATE_KEEP). Not a commit —

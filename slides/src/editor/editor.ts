@@ -55,7 +55,7 @@ import { stepOf } from '../steps'
 import { availablePacks, fetchPack, markFileSaved, packCoverage, packsInFile, stageForFile, unstageFromFile } from '../packs'
 import { injectFonts } from '../fonts'
 import { appConfig } from '../../../kernel/src/app.ts'
-import { disconnectOnline, joinFromDoc, mintCollab, mintInvite, mintRoomKey, neverShared, onlineTransport, rotateKeys, sharingOn, startSharing, stopSharing } from '../sync/online'
+import { disconnectOnline, joinFromDoc, mintCollab, mintInvite, mintRoomKey, neverShared, onlineTransport, rotateKeys, settleShare, shareState, sharingOn, startSharing, stopSharing } from '../sync/online'
 import { readerCopy, inviteCopy } from '../share'
 import { projectDoc, projectOp, type AudienceTicket } from '../audience'
 import { stripCollabSecrets } from '../envelope'
@@ -1421,25 +1421,28 @@ export class Editor {
    *  or any private half; blobs are inlined because a show-key copy cannot
    *  open room-key blobs. Between shows it is a plain, working deck. */
   private async saveAudienceCopy() {
-    await this.goLive()
-    const ticket = await this.audienceTicket()
-    if (!ticket) {
-      this.toast(t('Only the deck owner can issue audience tickets'))
-      return
-    }
-    this.canvas.commitTextEdit()
-    const { doc: copy, missingAssets } = projectDoc(this.store.doc, ticket)
-    copy.docId = this.store.doc.docId // same document: the audience follows THIS deck
-    if (missingAssets.length) this.toast(t('Some offloaded images are not on this machine yet and will be missing from the copy'))
-    try {
-      // serializeAuto, like every other copy written for a person: an active
-      // password reaches the file. A viewer of an encrypted deck needs the
-      // password, which is what encrypting the deck meant.
-      const ok = await writeUpdatedFileAs(await serializeAuto(copy), copy, { suffix: 'audience', keepHandle: false })
-      if (ok) this.toastLive(t('Audience copy saved — it opens into the show and follows you while you are live'))
-    } catch {
-      this.toast(t('Saving failed'))
-    }
+    await this.sharing(async () => {
+      const ticket = await this.audienceTicket()
+      if (!ticket) {
+        this.toast(t('Only the deck owner can issue audience tickets'))
+        return false
+      }
+      this.canvas.commitTextEdit()
+      const { doc: copy, missingAssets } = projectDoc(this.store.doc, ticket)
+      copy.docId = this.store.doc.docId // same document: the audience follows THIS deck
+      if (missingAssets.length) this.toast(t('Some offloaded images are not on this machine yet and will be missing from the copy'))
+      try {
+        // serializeAuto, like every other copy written for a person: an active
+        // password reaches the file. A viewer of an encrypted deck needs the
+        // password, which is what encrypting the deck meant.
+        const ok = await writeUpdatedFileAs(await serializeAuto(copy), copy, { suffix: 'audience', keepHandle: false })
+        if (ok) this.toastLive(t('Audience copy saved — it opens into the show and follows you while you are live'))
+        return !!ok
+      } catch {
+        this.toast(t('Saving failed'))
+        return false
+      }
+    })
   }
 
   /** Re-mint the audience ticket. Every audience copy handed out so far is
@@ -1466,19 +1469,22 @@ export class Editor {
    *  key + writer PUBKEY (so the relay knows the room's writer) but drops the
    *  writer PRIVATE key — the relay then rejects any op it tries to send. */
   private async saveReaderCopy() {
-    await this.goLive() // a viewer copy follows the live session — make sure there is one
-    const c = this.store.doc.collab
-    if (!c?.room || !c.key) {
-      this.toast(t('This deck has no live session to follow'))
-      return
-    }
-    const clone = readerCopy(this.store.doc)
-    try {
-      const ok = await writeUpdatedFileAs(await serializeAuto(clone), clone, { suffix: 'viewonly' })
-      if (ok) this.toastLive(t('Read-only copy saved — it follows the live session, view only'))
-    } catch {
-      this.toast(t('Saving failed'))
-    }
+    await this.sharing(async () => {
+      const c = this.store.doc.collab
+      if (!c?.room || !c.key) {
+        this.toast(t('This deck has no live session to follow'))
+        return false
+      }
+      const clone = readerCopy(this.store.doc)
+      try {
+        const ok = await writeUpdatedFileAs(await serializeAuto(clone), clone, { suffix: 'viewonly' })
+        if (ok) this.toastLive(t('Read-only copy saved — it follows the live session, view only'))
+        return !!ok
+      } catch {
+        this.toast(t('Saving failed'))
+        return false
+      }
+    })
   }
 
   /** v2 share-with-edit-access: the copy carries an owner-signed INVITE (a
@@ -1487,25 +1493,28 @@ export class Editor {
    *  chain — so the owner can later revoke this invite (cutting off every copy
    *  descended from it) or a single member key, without re-keying the room. */
   private async saveEditorCopy() {
-    await this.goLive()
-    const c = this.store.doc.collab
-    if (!(c?.room && c.key && c.v === 2 && c.ownerPriv)) {
-      this.toast(t('Only the deck owner can mint editor invites'))
-      return
-    }
-    this.canvas.commitTextEdit()
-    this.session?.stampInto(this.store.doc) // copies rejoin as true forks
-    // The invite is the only private material an editor copy may carry: the kernel
-    // allowlist (share.ts inviteCopy) drops every private half AND a legacy
-    // writerPriv, then attaches a FRESH owner-signed invite and takes the role from
-    // it — a v2 room is verified through the owner→invite→member chain.
-    const clone = await inviteCopy(this.store.doc, c.ownerPriv)
-    try {
-      const ok = await writeUpdatedFileAs(await serializeAuto(clone), clone, { suffix: 'invite' })
-      if (ok) this.toastLive(t('Editor copy saved — recipients join live with edit access'))
-    } catch {
-      this.toast(t('Saving failed'))
-    }
+    await this.sharing(async () => {
+      const c = this.store.doc.collab
+      if (!(c?.room && c.key && c.v === 2 && c.ownerPriv)) {
+        this.toast(t('Only the deck owner can mint editor invites'))
+        return false
+      }
+      this.canvas.commitTextEdit()
+      this.session?.stampInto(this.store.doc) // copies rejoin as true forks
+      // The invite is the only private material an editor copy may carry: the kernel
+      // allowlist (share.ts inviteCopy) drops every private half AND a legacy
+      // writerPriv, then attaches a FRESH owner-signed invite and takes the role from
+      // it — a v2 room is verified through the owner→invite→member chain.
+      const clone = await inviteCopy(this.store.doc, c.ownerPriv)
+      try {
+        const ok = await writeUpdatedFileAs(await serializeAuto(clone), clone, { suffix: 'invite' })
+        if (ok) this.toastLive(t('Editor copy saved — recipients join live with edit access'))
+        return !!ok
+      } catch {
+        this.toast(t('Saving failed'))
+        return false
+      }
+    })
   }
 
   /**
@@ -1917,16 +1926,16 @@ export class Editor {
           this.renderSharePanel()
         }, t('Disconnect this deck from the live session. Copies keep their last state and can rejoin if you go live again.'))
       } else {
-        action(ICONS.live, t('Go live'), () => void this.goLive().then(() => { this.toastLive(); this.renderSharePanel() }),
+        action(ICONS.live, t('Go live'), () => void this.goLive().then(() => { this.session?.tellTabs(); this.toastLive(); this.renderSharePanel() }),
           neverShared(this.store)
-            ? t('Turn on the live session for this file. Copies you saved before this do not connect; send a new one.')
+            ? t('Turn on the live session for this file. A plain copy you saved before does not connect; send a new one.')
             : t('Connect to the live session without saving a new copy — copies you sent earlier will meet you there.'))
       }
       if (!neverShared(this.store)) action(ICONS.key, t('Reset access…'), async () => {
         if (!this.session) return
         if (!confirm(t('Reset access? Every copy you’ve sent stops syncing; only copies saved after this can join.'))) return
         await rotateKeys(this.session, this.store)
-        this.toast(t('Access reset — only copies saved from now on can join'))
+        this.toast(sharingOn(this.store) ? t('Access reset — only copies saved from now on can join') : t('Access reset — copies you sent before can no longer join'))
         this.renderSharePanel()
       }, t('Mints brand-new keys. Every previously sent copy stops syncing for good; share fresh copies afterwards.'))
     }
@@ -1948,6 +1957,18 @@ export class Editor {
     if (first) this.saveSoon = true
   }
 
+  /** Go live, then write a copy to send; without a copy the deck is as it was. */
+  private async sharing(write: () => Promise<boolean>): Promise<void> {
+    const before = shareState(this.store)
+    await this.goLive()
+    let written = false
+    try { written = await write() } finally {
+      if (!written) this.saveSoon = false
+      if (this.session) settleShare(this.session, this.store, before, written)
+      this.wireOnlineStatus()
+    }
+  }
+
   /** this deck went live for the first time and its own file does not know yet */
   private saveSoon = false
   /** Say so once, after the message `text` (or alone). */
@@ -1961,9 +1982,9 @@ export class Editor {
    *  revocable invite; legacy decks and member copies pass their own
    *  capability along (a copy of the file IS the invite there). */
   private async inviteToEdit() {
-    await this.goLive()
     const c = this.store.doc.collab
-    if (c?.v === 2 && c.ownerPriv) return this.saveEditorCopy()
+    if (!c || (c.v === 2 && c.ownerPriv)) return this.saveEditorCopy()
+    await this.goLive()
     await this.save(true)
   }
 
@@ -2888,6 +2909,7 @@ export class Editor {
       presenter: {
         start: async () => {
           await this.goLive()
+          session.tellTabs()
           const ticket = await this.audienceTicket()
           if (!ticket) throw new Error('only the deck owner can broadcast')
           await session.startShow({

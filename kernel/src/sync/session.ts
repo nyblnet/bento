@@ -218,7 +218,10 @@ interface SnapFrame {
 /** every frame is stamped with the sync protocol version (`pv: SYNC_V`) by
  * send(); frames without the current pv (old builds, stale relay logs from
  * the bare-id era) are dropped in onFrame — their keys don't interoperate */
-export type Frame = (HelloFrame | OpsFrame | NeedFrame | PresFrame | ByeFrame | SnapFrame | IdqFrame) & {
+/** Between tabs of one browser only: this document is shared now. `collab` is each
+ *  copy's own and never syncs, so a second tab would stay off, and save a file that is. */
+interface SharedFrame { t: 'shared'; a: string; room: string }
+export type Frame = (HelloFrame | OpsFrame | NeedFrame | PresFrame | ByeFrame | SnapFrame | IdqFrame | SharedFrame) & {
   pv?: number
 }
 
@@ -486,6 +489,13 @@ export class SyncSession {
   /** Should this doc auto-connect to the relay on open? See attach(). */
   shareEligible(): boolean {
     return this.bornWithCollab || this.explicitShare
+  }
+
+  /** Tell other tabs of this browser that this document is shared (SharedFrame). */
+  tellTabs() {
+    const c = this.store.doc.collab
+    if (!c?.room || c.on === false) return
+    for (const tr of this.transports) if (tr.kind === 'local') tr.send({ t: 'shared', a: this.actor, room: c.room, pv: SYNC_V })
   }
 
   /** Mark that the user opted into sharing (a share action, Go live). */
@@ -869,6 +879,7 @@ export class SyncSession {
         // AND tell them our vv so ops they minted before connecting (which
         // nothing else would push) flow back to us — need→ops terminates
         this.pushPresence()
+        this.tellTabs() // a tab opened since from the file as it was
         this.send({ t: 'need', a: this.actor, vv: this.state.vv })
         // answered like a `need`: the same request is not answered again soon
         const missing = this.state.missingFor(this.log, f.vv)
@@ -902,6 +913,17 @@ export class SyncSession {
       case 'snap':
         this.applySnapshot(f.doc, f.state)
         break
+      case 'shared': {
+        // the same file, by its room, and one nobody had shared in this tab either
+        const c = this.store.doc.collab
+        if (c?.on !== false || c.shared !== false || f.room !== c.room) break
+        c.on = true
+        delete c.shared
+        this.enableSharing()
+        this.store.setDirty(true)
+        this.store.emit('doc') // the app joins, as for any document that is on
+        break
+      }
       case 'bye': {
         // behind any beat from this actor still being judged, or it would return
         const gen = this.proofGen

@@ -13,6 +13,8 @@
 //   - every way to share switches it on first: the copy it writes connects when it
 //     is opened, and its author is told to save their own file too;
 //   - “Save a copy…” is as the document is: on after sharing, off before;
+//   - a share cancelled at its file dialog leaves the document off, and a second
+//     tab of the same file follows the first;
 //   - copies meant to stay off (present-only, template, duplicate, reading) do;
 //   - a file from before (switched on, never shared) connects as it did.
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -32,13 +34,16 @@ const SAVE_TOO = 'Save this file too'
 /** A page with no network at all: `sockets` lists what it tried to open. */
 async function page() {
   const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1440, height: 900 } })
+  return { ...await tab(ctx), ctx, close: () => ctx.close() }
+}
+async function tab(ctx) {
   const sockets = []
-  await ctx.route(/^https?:/, (r) => r.abort())
-  await ctx.routeWebSocket(/^wss?:/, (ws) => { sockets.push(ws.url()) }) // never connectToServer
-  await ctx.addInitScript(() => { delete window.showSaveFilePicker })
   const p = await ctx.newPage()
+  await p.route(/^https?:/, (r) => r.abort())
+  await p.routeWebSocket(/^wss?:/, (ws) => { sockets.push(ws.url()) }) // never connectToServer
+  await p.addInitScript(() => { delete window.showSaveFilePicker })
   p.on('dialog', (d) => d.accept())
-  return { p, sockets, close: () => ctx.close() }
+  return { p, sockets }
 }
 const collabOf = (file) => JSON.parse(readFileSync(file, 'utf8').match(/id="bento-doc"[^>]*>([\s\S]*?)<\/script>/)[1]).collab
 /** Click the visible control whose text or title starts so; its label, or null. */
@@ -120,6 +125,33 @@ try {
       ok(file && k === 1 && collabOf(file).on === true, `“${label}”: the copy connects when it is opened (${k})`)
       const own = await save(x.p)
       ok(told && own && collabOf(own).on === true && await opens(own) === 1, `and its author is told to save their own file, which then connects too (${told})`)
+      await x.close()
+    }
+    {
+      // the file dialog of a share action, cancelled
+      const x = await start(plain)
+      await x.p.evaluate(() => { window.showSaveFilePicker = async () => { window.asked = (window.asked ?? 0) + 1; throw new DOMException('cancelled', 'AbortError') } })
+      for (const [label, opener] of routes.on) {
+        const n = await x.p.evaluate(() => window.asked ?? 0)
+        await press(x.p, label, opener); await x.p.waitForTimeout(700)
+        // a document with history first asks whether to include it
+        if (await x.p.evaluate((n) => (window.asked ?? 0) === n, n)) { await x.p.keyboard.press('Enter'); await x.p.waitForTimeout(700) }
+      }
+      const s = await x.p.evaluate(() => { delete window.showSaveFilePicker; return { asked: window.asked, c: window.bento.doc.collab } })
+      await x.p.keyboard.press('Escape')
+      const own = await save(x.p)
+      ok(s.asked === routes.on.length && s.c.on === false && s.c.shared === false && own && await opens(own) === 0, `a share cancelled at its file dialog (${s.asked} of ${routes.on.length}): the document stays off`)
+      await x.close()
+    }
+    {
+      // the same file in a second tab
+      const x = await start(plain), y = await tab(x.ctx)
+      await y.p.goto(pathToFileURL(plain).href); await y.p.waitForTimeout(1200)
+      await x.p.bringToFront(); await press(x.p, 'Go live'); await x.p.waitForTimeout(900)
+      const c = await y.p.evaluate(() => window.bento.doc.collab)
+      await y.p.bringToFront()
+      const own = await save(y.p)
+      ok(x.sockets.length === 1 && y.sockets.length === 1 && c.on === true && own && collabOf(own).on === true, `shared in one tab: the other follows, and saves a file that connects (${x.sockets.length}, ${y.sockets.length})`)
       await x.close()
     }
     {
