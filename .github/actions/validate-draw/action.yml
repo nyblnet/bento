@@ -144,6 +144,7 @@ runs:
       # reported, and a hostile input is refused by count, never by time. If
       # this goes red, an import can lose somebody's arrows or labels without
       # saying so, or let a link or an address from the file into a drawing.
+      shell: bento-step {0}
       run: node scripts/test-draw-excalidraw.ts
     - name: Draw draw.io export rig
       # A drawing written for draw.io must come back through the app's own
@@ -152,6 +153,7 @@ runs:
       # well-formed file in which every label is plain text (html=0) and no
       # address or markup from the drawing appears. Red here means an export
       # loses somebody's work on the way out, or hands draw.io markup.
+      shell: bento-step {0}
       run: node scripts/test-draw-drawio-out.ts
     - name: Draw Visio import rig
       # A .vsdx is an untrusted ZIP of XML parts. Its shapes must come in where
@@ -160,6 +162,7 @@ runs:
       # hostile archive (a bomb, a liar about sizes, 100,000 shapes, entities,
       # names that climb out) must be refused whole and quickly. Red here means
       # an import can lose somebody's work quietly or be made to eat memory.
+      shell: bento-step {0}
       run: node scripts/test-draw-vsdx.ts
     - name: Draw shape library rig
       # The library is two shelves of reusable items, one in the file and one
@@ -168,6 +171,7 @@ runs:
       # item gets, an insert can lose its connectors' glue or take more than
       # one undo, or what another local page wrote into storage reaches a
       # drawing uncleaned.
+      shell: bento-step {0}
       run: node scripts/test-draw-library.ts
 
     - name: Draw static preview rig
@@ -199,6 +203,7 @@ runs:
       # the timer's state machine and the golden layout of Cluster by colour.
       # Red here means a file can inflate or forge a vote, or a cluster lands
       # notes on each other.
+      shell: bento-step {0}
       run: node scripts/test-draw-workshop.ts
     - name: Draw keyboard connecting rig
       # Connecting without a pointer (Shift+C) and hearing the structure (I,
@@ -206,6 +211,7 @@ runs:
       # arrow takes it are a pure function of the page: if this goes red, a
       # screen-reader user is offered the wrong shape first, an arrow jumps
       # the wrong way, or two readers walk one drawing differently.
+      shell: bento-step {0}
       run: node scripts/test-draw-keylink.ts
 
     - name: Draw drag-out-to-create rig
@@ -276,6 +282,7 @@ runs:
       # undo step. If this goes red, a hostile file can plant a comment the
       # app cannot bound, two readers number the threads differently, or
       # deleting a shape throws its comments away.
+      shell: bento-step {0}
       run: node scripts/test-draw-comments.ts
 
     - name: Draw change shape rig
