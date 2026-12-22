@@ -1010,7 +1010,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     }
     if (grid.handleKey(e)) e.preventDefault()
   })
-  grid.onRetype = (col, x, y) => retype(store, grid.sheet, col, x, y)
+  grid.onRetype = (table, col, x, y) => retype(store, table, col, x, y)
   // Double-clicking a computed cell. It can only arrive from the dataset grid —
   // a spreadsheet has no formula COLUMNS — but the sheet is looked up rather
   // than narrowed, so a repaint that lands between the double-click and this
@@ -2956,7 +2956,7 @@ function showFindings(host: HTMLElement, findings: Notice[]): void {
  * click — which it was not when the click opened a native dialog asking the
  * reader to type the NUMBER of the type they wanted from a list.
  */
-/** `sheet` is the one on screen: a query result's columns keep their source's
+/** `sheet` is the one the chip is on: a query result's columns keep their source's
  *  ids, so finding the sheet by column id retyped the SOURCE. */
 function retype(store: Store, sheet: TableSheet, col: Column, x: number, y: number): void {
   const types: ColumnType[] = ['text', 'number', 'money', 'percent', 'date', 'bool']

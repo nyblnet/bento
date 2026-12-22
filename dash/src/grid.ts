@@ -683,8 +683,9 @@ export class Grid {
   onTotalsMenu?: (colId: string, rect: DOMRect) => void
   /** The status bar's description of the view — see `viewStatusText`. */
   onViewChange?: (text: string) => void
-  /** set by the app so a type change can be routed through one place */
-  onRetype?: (col: Column, x: number, y: number) => void
+  /** set by the app so a type change can be routed through one place. The
+   *  table is the one the chip sits on: the sheet shown, or one placed on it. */
+  onRetype?: (table: TableSheet, col: Column, x: number, y: number) => void
   /** right-click (or the menu key) on a placed table's name tab: Convert to range lives there */
   onPlacedMenu?: (tableId: string) => void
   /** double-clicking a computed cell edits the FORMULA, not the value */
@@ -4145,7 +4146,7 @@ export class Grid {
         const ph = placedHit(this.placed, row, Number(cellEl?.dataset.ci))
         if (!ph?.col) return
         const r = el.getBoundingClientRect()
-        this.onRetype?.(ph.col, r.left, r.bottom)
+        this.onRetype?.(ph.judged.table, ph.col, r.left, r.bottom)
       }
     })
     const handle = this.table.querySelector<HTMLElement>('.dg-handle')
@@ -5029,7 +5030,7 @@ export class Grid {
         e.stopPropagation()
         const col = this.sheet.columns.find((c) => c.id === el.dataset.retype)
         const r = el.getBoundingClientRect()
-        if (col) this.onRetype?.(col, r.left, r.bottom)
+        if (col) this.onRetype?.(this.sheet, col, r.left, r.bottom)
       }
     })
     // THE APPENDER'S CELLS. Selecting one is all a click does — the row is not
