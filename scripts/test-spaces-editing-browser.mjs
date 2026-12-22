@@ -96,6 +96,9 @@ console.log('\nmarkdown shortcuts\n')
     { typed: '``` ', type: 'code' },
     { typed: '```py ', type: 'code', extra: { lang: 'py' } },
     { typed: '--- ', type: 'divider' },
+    { typed: '```mermaid ', type: 'diagram', host: false },
+    { typed: '$$ ', type: 'math' },
+    { typed: '$$x^2$$', type: 'math', html: 'x^2' },
     { typed: '[!note] ', type: 'callout', extra: { tone: 'note' }, tag: 'ASIDE' },
     { typed: '[!warning] ', type: 'callout', extra: { tone: 'warning' }, tag: 'ASIDE' },
   ]
@@ -115,12 +118,15 @@ console.log('\nmarkdown shortcuts\n')
     const got = await until(([x, type]) => window.typeOf(x) === type, [id, c.type])
     const b = await model((x) => window.blockOf(x), id)
     const extraOk = Object.entries(c.extra ?? {}).every(([k, v]) => b?.[k] === v)
-    ok(got && extraOk && (b.html ?? '') === '',
+    ok(got && extraOk && (b.html ?? '') === (c.html ?? ''),
       `"${c.typed.replace(/ $/, '␠')}" turns the line into ${c.type}${c.extra ? ' ' + JSON.stringify(c.extra) : ''}, and the trigger is not left as text (got ${b?.type} ${JSON.stringify(b?.html)})`)
     // the caret follows the conversion into the new block — and this is also
     // the rig's sync point: the editor refocuses after a paint, so a click
     // made before that lands would have its focus taken back
-    if (c.type !== 'divider') {
+    if (c.host === false) {
+      // no text host: its source is edited in a field of its own, which takes the caret
+      ok(await until((x) => !!document.activeElement?.closest(`[data-block-id="${x}"]`) && document.activeElement.matches('textarea'), id), '  and the caret is in its source')
+    } else if (c.type !== 'divider') {
       ok(await caretIn(id), '  and the caret is still in it')
     }
     if (c.tag) {
@@ -275,8 +281,8 @@ console.log('\nthe / menu\n')
   const all = await p.locator('.sp-pop[role=listbox] [role=option]').count()
   ok(all >= 10, `  and it lists the block types (${all} options)`)
   await p.keyboard.type('head')
-  ok(await until(() => [...document.querySelectorAll('.sp-pop[role=listbox] [role=option]')].length === 3),
-    'typing filters it: "head" leaves the three headings')
+  ok(await until(() => [...document.querySelectorAll('.sp-pop[role=listbox] [role=option]')].length === 6),
+    'typing filters it: "head" leaves the three headings and the three toggle headings')
   const first = await p.locator('.sp-pop [role=option].sp-sel').getAttribute('data-insert')
   await p.keyboard.press('ArrowDown')
   const second = await p.locator('.sp-pop [role=option].sp-sel').getAttribute('data-insert')

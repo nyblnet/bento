@@ -43,6 +43,7 @@
 // delete. Collapsing a branch is new with it (the twisty, or ←): a VIEWER
 // preference in localStorage, never the file.
 
+import { isSource } from './paste.ts'
 import { t } from './i18n'
 import { ICONS } from './icons'
 import { row, caption, type Menu } from './menus.ts'
@@ -301,7 +302,7 @@ export function installContextMenus(host: CtxHost): CtxApi {
         // TEXT (formatbar.ts markable refuses it for the same reason), and an
         // empty block has nothing for the mark to cover
         const blk = s.block(id)
-        if (text && blk?.type !== 'code' && textLength(parseRuns(String(blk?.html ?? '')))) {
+        if (text && !isSource(blk?.type ?? '') && textLength(parseRuns(String(blk?.html ?? '')))) {
           const c = row(mm, { icon: ICONS.palette, label: t('Colour'), run: () => {
             queueMicrotask(() => firstRow(colourMenu(id, anchor, back)))
           } })

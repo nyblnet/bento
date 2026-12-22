@@ -32,6 +32,7 @@
 import {
   looksLikeMarkdown, fromPlain, fromMarkdown, fromText, fromInternal, toInternal, toMarkdown,
   spliceInto, cutBlocks, sliceHtml, mergeFootnotes, withDescendants, copyOf, LIMITS,
+  CARRY, NOT_CARRIED, tidyColumns,
 } from '../spaces/src/paste.ts'
 import { htmlToMd } from '../spaces/src/marks.ts'
 import type { Block, Page, SpacesDoc } from '../spaces/src/model.ts'
@@ -385,6 +386,28 @@ console.log('\nfootnotes — a clash is renamed, never answered by the wrong not
   mergeFootnotes(d, pasted)
   eq(d.footnotes, { 1: 'Ours.', '1-2': 'Theirs.' }, 'the pasted note is kept under a fresh label')
   eq(pasted.blocks[0].html, 'See[^1-2].', '…and the pasted reference follows it')
+}
+
+// ---- the block types that came after this format (integration) ---------------
+{
+  const { SPECS } = await import('../spaces/src/blocks.ts')
+  const missing = SPECS.map((x: { type: string }) => x.type).filter((x: string) => !Object.hasOwn(CARRY, x) && !NOT_CARRIED.has(x))
+  eq(missing, [], 'every registered block type is carried, or listed as not carried on purpose')
+  const take = (blocks: unknown[]) => fromInternal(JSON.stringify({ bento: 'spaces-blocks', v: 1, blocks }), { pageExists: () => true })!.blocks as Array<Record<string, unknown>>
+  const src = take([{ id: 'd', type: 'diagram', html: 'flowchart LR<br>  A[&quot;a&lt;br&gt;b&quot;] --&gt; B<script>x</script>' }, { id: 'm', type: 'math', html: 'a &lt; b \\\\ <i>c</i>' }])
+  eq(src.map((b) => b.type), ['diagram', 'math'], 'a diagram and an equation arrive as themselves')
+  ok(String(src[0].html).includes('<br>') && !/<(?!br>)/.test(String(src[0].html)) && String(src[0].html).includes('--&gt; B'), `the diagram's source keeps its lines and is text (${src[0].html})`)
+  ok(!/<[a-z]/.test(String(src[1].html)) && String(src[1].html).includes('a &lt; b'), `the equation's source is text (${src[1].html})`)
+  const th = take([{ id: 'h', type: 'h2', html: 'T', toggle: true, open: false }, { id: 'k', type: 'p', html: 'in', parent: 'h' }])
+  ok(th[0].toggle === true && th[0].open === false && th[1].parent === th[0].id, 'a toggle heading stays one, with what it folds')
+  ok(take([{ id: 'e', type: 'embed', page: 'x', block: 'b-1' }])[0].block === 'b-1' && take([{ id: 'e', type: 'embed', page: 'x', block: '"><img>' }])[0].block === undefined, 'an embed of one block stays one; a block id that is not one is dropped')
+  const cols = [{ id: 'L', type: 'columns' }, { id: 'A', type: 'column', parent: 'L', weight: 2 }, { id: 'a', type: 'p', html: 'left', parent: 'A' }, { id: 'B', type: 'column', parent: 'L' }, { id: 'b', type: 'p', html: 'right', parent: 'B' }]
+  const shape = (l: Array<Record<string, unknown>>) => l.map((b) => `${b.type}${b.parent ? '<' + l.find((x) => x.id === b.parent)?.type : ''}`).join(' ')
+  eq(shape(tidyColumns(take(cols) as never) as never), 'columns column<columns p<column column<columns p<column', 'a layout pastes as a layout')
+  ok(take(cols)[1].weight === 2, 'with its widths')
+  eq(shape(tidyColumns(take(cols) as never, true) as never), 'p p', 'pasted inside a column, its blocks arrive without it')
+  eq(shape(tidyColumns(take(cols.slice(1, 3)) as never) as never), 'p', 'a column on its own is what is in it')
+  eq(shape(tidyColumns(take(cols.slice(0, 3)) as never) as never), 'p', 'and so is a layout of one')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

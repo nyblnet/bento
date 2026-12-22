@@ -14,6 +14,7 @@
 // (editor.placeImage), so the bytes and the blocks that point at them land in
 // one synchronous mutation that the CRDT sees as one change.
 
+import { inColumns } from './columns.ts'
 import type { Block, Page } from './model'
 import type { Store } from './store'
 import { canonicalize, sanitizeInline, externalHref, inertBody } from './sanitize'
@@ -27,8 +28,7 @@ import { nameIndex, nameKey } from './mentions.ts'
 import { t } from './i18n'
 import {
   BENTO_MIME, fromHtml, fromInternal, fromPlain, fromText, toHtml, toInternal, toMarkdown, spliceInto,
-  mergeFootnotes, cutBlocks, copyOf, withDescendants, type Pasted, type Covered, type Landing,
-} from './paste.ts'
+  mergeFootnotes, cutBlocks, copyOf, withDescendants, type Pasted, type Covered, type Landing, isSource, tidyColumns } from './paste.ts'
 import { placeNewCard } from './canvas.ts'
 
 /** What the clipboard needs from the editor. */
@@ -171,7 +171,7 @@ export function handlePaste(e: ClipboardEvent, host: ClipHost): boolean {
 
   // SOURCE CODE TAKES TEXT. A code block's html is its text, so a paste there
   // is the clipboard's plain text and nothing else, whatever else it carries.
-  if (b.type === 'code') {
+  if (isSource(b.type)) {
     if (!text) return false
     e.preventDefault()
     document.execCommand('insertText', false, text)
@@ -197,6 +197,7 @@ export function handlePaste(e: ClipboardEvent, host: ClipHost): boolean {
 
   const pasted = readClipboard(host, dt)
   if (!pasted || !pasted.blocks.length) return false
+  tidyColumns(pasted.blocks, inColumns(page.blocks, id))
   e.preventDefault()
   // The caret, taken NOW: the commit below may wait for pictures to hash.
   const [before, after] = aroundRange(el, range)

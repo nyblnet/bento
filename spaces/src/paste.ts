@@ -37,6 +37,10 @@
 // pasted into exactly as it opens any other.
 
 // `.ts` extensions ON PURPOSE: the node rig imports this module directly.
+import { isColumn, isLayout, inColumns, columnsOf, dissolve, MIN_COLUMNS } from './columns.ts'
+import { diagramHtml, diagramSource } from './diagram/source.ts'
+import { escSource, sourceOf } from './mathtex.ts'
+import { BLOCK_ID } from './blocks.ts'
 import { type Block, type Page, type SpacesDoc, uid, writeTable, tableOf, TABLE_MAX_COLS, TABLE_MAX_ROWS, effectiveParents, linkCard, linkCardHtml } from './model.ts'
 import { canonicalize, sanitizeInline, escText, externalHref, textOf } from './sanitize.ts'
 import { parseNote, resolveWikilinks, resolvePageLinks } from './markdown.ts'
@@ -230,7 +234,7 @@ export function fromMarkdown(text: string, ctx: PasteContext = {}): Pasted {
         if (!hasText(html)) continue
       }
     }
-    if (b.type === 'code') b.html = escText(codeText(b.html ?? '').slice(0, LIMITS.code))
+    if (isSource(b.type)) b.html = sourceHtml(b.type, b.html ?? '')
     ids.add(b.id)
     out.push(b)
   }
@@ -246,7 +250,7 @@ export function fromMarkdown(text: string, ctx: PasteContext = {}): Pasted {
       const id = target ? lookup(target) : undefined
       if (id) { b.page = id; b.html = '' } else { b.type = 'p'; delete b.page; delete b.anchor }
     }
-    if (typeof b.html === 'string' && b.html && b.type !== 'code') {
+    if (typeof b.html === 'string' && b.html && !isSource(b.type)) {
       b.html = clean(resolveWikilinks(b.html, lookup).html)
     }
     if (b.type === 'table' && Array.isArray(b.rows)) {
@@ -936,15 +940,56 @@ export function sliceHtml(html: string, start: number, end: number): string {
  * `html` already is: readable, and nothing it names (a schema, a period) is
  * assumed to exist here.
  */
-const CARRY: Record<string, readonly string[]> = {
-  p: [], h1: [], h2: [], h3: [], bullet: [], number: [], quote: [], divider: [],
+export const CARRY: Readonly<Record<string, readonly string[]>> = {
+  p: [], h1: ['toggle', 'open'], h2: ['toggle', 'open'], h3: ['toggle', 'open'], bullet: [], number: [], quote: [], divider: [],
   todo: ['done'], toggle: ['open'], callout: ['tone', 'icon'], code: ['lang'],
   table: ['rows', 'cols', 'colAlign', 'header'],
   image: ['src', 'alt', 'caption', 'width', 'w', 'h'],
   media: ['src', 'kind', 'alt', 'caption', 'poster', 'controls', 'loop', 'muted', 'width', 'w', 'h'],
   link: ['url', 'title', 'desc', 'site', 'icon', 'image'],
-  pagelink: ['page'], embed: ['page', 'anchor'],
+  pagelink: ['page'], embed: ['page', 'anchor', 'block'],
   canvas: ['ratio'],
+  toc: [], columns: [], column: ['weight'],
+  diagram: [], math: [],
+}
+
+/**
+ * The registered types that are NOT carried, and why each arrives as its words:
+ * they mean something only beside this space's own schema or history. Written
+ * down so that a new type is a decision here and never an omission
+ * (scripts/test-spaces-paste.ts holds the two lists to the registry).
+ */
+export const NOT_CARRIED: ReadonlySet<string> = new Set(['prop', 'view', 'chart'])
+
+/** A block whose html is SOURCE — stored as escaped text, never inline markup. */
+export const isSource = (type: string): boolean => type === 'code' || type === 'diagram' || type === 'math'
+
+/** Source html from anywhere, rebuilt from its text in the form its type stores. */
+function sourceHtml(type: string, html: string): string {
+  if (type === 'code') return escText(codeText(html).slice(0, LIMITS.code))
+  if (type === 'diagram') return diagramHtml(diagramSource(html).slice(0, LIMITS.code))
+  return escSource(sourceOf(html).slice(0, LIMITS.code))
+}
+
+/**
+ * Columns only where they can stand: a column belongs to a layout, a layout
+ * holds two or more, and none goes inside another (columns.ts). Copying part of
+ * a layout, pasting one into a column, or a payload from anywhere can break
+ * each of those; what is in them is kept, in order, and only the frame goes.
+ */
+export function tidyColumns(blocks: Block[], insideColumn = false): Block[] {
+  const byId = new Map(blocks.map((b) => [b.id, b]))
+  for (const c of [...blocks]) {
+    if (!isColumn(c) || isLayout(byId.get(c.parent ?? ''))) continue
+    for (const b of blocks) if (b.parent === c.id) { if (c.parent) b.parent = c.parent; else delete b.parent }
+    blocks.splice(blocks.indexOf(c), 1)
+  }
+  for (const l of blocks.filter(isLayout)) {
+    let last: Block | undefined
+    for (const b of blocks) if (b.parent === l.id) { if (isColumn(b)) last = b; else if (last) b.parent = last.id; else if (l.parent) b.parent = l.parent; else delete b.parent }
+    if (insideColumn || inColumns(blocks, l.id) || columnsOf(blocks, l.id).length < MIN_COLUMNS) dissolve(blocks, l.id)
+  }
+  return blocks
 }
 
 interface Payload { bento: 'spaces-blocks'; v: 1; from?: string; blocks: Block[]; assets?: Record<string, string>; footnotes?: Record<string, string> }
@@ -1037,12 +1082,14 @@ export function fromInternal(json: string, ctx: PasteContext = {}): Pasted | nul
     if (typeof item.id === 'string') rename.set(item.id, b.id)
     const parent = typeof item.parent === 'string' ? rename.get(item.parent) : undefined
     if (parent && kept.has(parent)) b.parent = parent
-    if (b.type === 'code') b.html = escText(codeText(html).slice(0, LIMITS.code))
-    else b.html = clean(html)
+    b.html = isSource(b.type) ? sourceHtml(b.type, html) : clean(html)
     for (const k of fields ?? []) {
       if (type === 'table' && k !== 'rows') continue
       const v = item[k]
       switch (k) {
+        case 'toggle': if (v === true) b.toggle = true; break
+        case 'weight': { const n = num(v, 0.01, 100); if (n !== undefined) b.weight = n; break }
+        case 'block': if (typeof v === 'string' && BLOCK_ID.test(v)) b.block = v; break
         case 'done': case 'open': case 'header': case 'controls': case 'loop': case 'muted':
           if (typeof v === 'boolean') b[k] = v; break
         case 'lang': if (langOk(str(v, 32))) b.lang = String(v); break
@@ -1068,7 +1115,7 @@ export function fromInternal(json: string, ctx: PasteContext = {}): Pasted | nul
       }
     }
     // a card or a picture that lost what it pointed at is the text it was
-    if ((b.type === 'pagelink' || b.type === 'embed') && !b.page) { b.type = 'p'; delete b.anchor }
+    if ((b.type === 'pagelink' || b.type === 'embed') && !b.page) { b.type = 'p'; delete b.anchor; delete b.block }
     if ((b.type === 'image' || b.type === 'media') && !b.src) {
       const keep = { id: b.id, parent: b.parent }
       for (const k of Object.keys(b)) delete b[k]

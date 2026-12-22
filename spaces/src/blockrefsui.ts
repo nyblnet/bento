@@ -14,7 +14,7 @@
 // textContent, and the one html string this writes (the link a paste inserts)
 // is assembled from `esc`-escaped parts.
 
-import { BENTO_MIME } from './paste.ts'
+import { BENTO_MIME, isSource } from './paste.ts'
 import type { Store } from './store.ts'
 import { t } from './i18n.ts'
 import { ICONS } from './icons.ts'
@@ -302,7 +302,7 @@ export class BlockRefsUi {
     if (!dt || dt.files?.length || dt.types.includes(BENTO_MIME)) return
     const hostEl = (document.activeElement as HTMLElement | null)?.closest?.<HTMLElement>('[data-edit]')
     const s = this.host.store
-    if (!hostEl || s.block(hostEl.dataset.edit ?? '')?.type === 'code') return
+    if (!hostEl || isSource(s.block(hostEl.dataset.edit ?? '')?.type ?? '')) return
     const ref = this.pasted(dt.getData('text/plain').trim())
     if (!ref) return
     e.preventDefault()
