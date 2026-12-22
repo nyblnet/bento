@@ -145,16 +145,23 @@ export class NavUi {
     forgetOldSpaces(this.key())
   }
 
+  /**
+   * The pages of a list to draw. One in the Trash is hidden, not forgotten:
+   * `update` keeps its id, so restoring the page brings its star back.
+   */
+  private shown(ids: readonly string[]): Page[] {
+    const { page, trashed } = this.host.store.index
+    return livePages(ids, (id) => page.has(id) && !trashed.has(id)).map((id) => page.get(id)!)
+  }
+
   /** The starred pages that still exist, in the reader's order. */
   favorites(): Page[] {
-    const ix = this.host.store.index.page
-    return livePages(this.state.fav, (id) => ix.has(id)).map((id) => ix.get(id)!)
+    return this.shown(this.state.fav)
   }
 
   /** Recently opened pages that still exist, newest first. */
   recents(): Page[] {
-    const ix = this.host.store.index.page
-    return livePages(this.state.recent, (id) => ix.has(id)).map((id) => ix.get(id)!)
+    return this.shown(this.state.recent)
   }
 
   isFavorite(pageId: string): boolean { return isFav(this.state.fav, pageId) }

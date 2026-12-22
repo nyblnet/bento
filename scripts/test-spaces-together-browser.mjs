@@ -98,6 +98,36 @@ await section('a block of a page in the Trash', async () => {
   await p.close()
 })
 
+// ---- favorites and recents × the Trash ---------------------------------------
+await section('a favorite that is deleted', async () => {
+  const p = await open([
+    { id: 'home', title: 'Home', blocks: [{ id: 'h1', type: 'p', html: 'x' }] },
+    { id: 'star', title: 'Starred', blocks: [{ id: 's1', type: 'p', html: 'y' }] },
+  ])
+  await go(p, 'star')
+  await p.keyboard.press(`${MOD}+Shift+f`)
+  await go(p, 'home')
+  const favs = () => p.locator('.sp-fav-row').allInnerTexts()
+  const recent = async () => {
+    await p.keyboard.press(`${MOD}+k`)
+    await p.waitForTimeout(W * 2)
+    const r = await p.locator('.sp-recent').allInnerTexts()
+    await p.keyboard.press('Escape')
+    await p.waitForTimeout(W)
+    return r
+  }
+  const has = (l) => l.some((x) => x.includes('Starred'))
+  ok(has(await favs()) && has(await recent()), 'control: the page is a favorite and a recent one')
+  await p.evaluate(() => window.bento.trashPage('star'))
+  await p.waitForTimeout(W)
+  const f = await favs(), r = await recent()
+  ok(!has(f) && !has(r), `in the Trash it is in neither list (${JSON.stringify([f, r])})`)
+  await p.evaluate(() => window.bento.restorePage('star'))
+  await p.waitForTimeout(W)
+  ok(has(await favs()), 'restored, its star is back')
+  await p.close()
+})
+
 await browser.close()
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)

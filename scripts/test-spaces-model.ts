@@ -3183,7 +3183,10 @@ function fsTable(f: string): string {
 
   // the general rule, so the next bare-key shortcut cannot reintroduce this:
   // every unmodified single-character binding in onKey must ask the guard.
-  const onKey = ed.slice(ed.indexOf('private onKey('), ed.indexOf('private onKey(') + 4000)
+  // THE WHOLE METHOD, to its closing brace: a fixed length stopped short of the
+  // bindings it is about once the method grew.
+  const onKeyAt = ed.indexOf('private onKey(')
+  const onKey = ed.slice(onKeyAt, ed.indexOf('\n  }\n', onKeyAt))
   // NB the tail is captured up to the line end, not up to the first ')': the
   // guard's own parentheses are inside it, and a lazier pattern silently
   // matched nothing and failed its own assertion.

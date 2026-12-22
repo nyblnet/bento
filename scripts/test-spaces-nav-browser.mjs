@@ -209,7 +209,7 @@ try {
   // a deleted page drops out; ⌘Z brings the star back with the page
   await page.hover(treeRow('pc'))
   await page.click(`${treeRow('pc')} .sp-rowmore`)
-  await page.getByRole('menuitem', { name: /^Delete/ }).click()
+  await page.getByRole('menuitem', { name: /^(Delete|Move to Trash)/ }).click()
   await page.waitForTimeout(150)
   ok(JSON.stringify(await favTitles(page)) === '["Second page","Handbook"]', 'deleting a favorited page drops it from Favorites', await favTitles(page))
   await page.locator('.sp-main').click({ position: { x: 20, y: 20 } })
