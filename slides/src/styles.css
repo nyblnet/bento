@@ -4227,10 +4227,10 @@ input.ed-toggle { width: 16px; height: 16px; accent-color: #5E7699; cursor: poin
 :root[data-theme="dark"] .ed-a11y-pane { box-shadow: 0 12px 32px rgb(0 0 0 / 0.5); }
 /* moved aside: a row selected something under the pane (a11ycheck.ts dodge) */
 .ed-a11y-pane.is-alt { inset-inline-end: auto; inset-inline-start: 12px; }
-/* the find bar has the same corner: the pane drops below it (its wrapped,
-   replacing form is two rows) */
-.ed-canvas-wrap:has(> .ed-find:not([hidden])) > .ed-a11y-pane { inset-block-start: 58px; max-height: min(70vh, calc(100% - 130px)); }
-.ed-canvas-wrap:has(> .ed-find.ed-find-replacing:not([hidden])) > .ed-a11y-pane { inset-block-start: 124px; max-height: min(70vh, calc(100% - 196px)); }
+/* the find bar has the same corner: the pane drops below it, however tall it
+   is just now (findbar.ts keeps --find-h: a hit adds a row, a narrow canvas
+   wraps the buttons) */
+.ed-canvas-wrap:has(> .ed-find:not([hidden])) > .ed-a11y-pane { inset-block-start: calc(16px + var(--find-h, 42px)); max-height: min(70vh, calc(100% - 88px - var(--find-h, 42px))); }
 .ed-a11y-head { display: flex; align-items: center; gap: 8px; padding: 8px 6px 8px 14px; padding-inline: 14px 6px; border-block-end: 1px solid var(--line); flex: none; }
 .ed-a11y-head h2 { font-size: 13px; font-weight: 700; margin: 0; flex: 1 1 auto; min-width: 0; }
 .ed-a11y-count { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }

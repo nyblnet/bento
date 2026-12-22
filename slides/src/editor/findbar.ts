@@ -147,6 +147,8 @@ export function mountFindBar(ctx: { store: Store; host: HTMLElement; notes: Note
 
   bar.append(row1, row2, where)
   host.appendChild(bar)
+  // the accessibility pane shares the corner and sits below this (styles.css)
+  new ResizeObserver(() => { if (bar.offsetHeight) host.style.setProperty('--find-h', `${bar.offsetHeight}px`) }).observe(bar)
 
   // --- state ---------------------------------------------------------------
   let re: RegExp | null = null
@@ -203,10 +205,12 @@ export function mountFindBar(ctx: { store: Store; host: HTMLElement; notes: Note
     const h = hits[current]
     if (!h || !shown) { where.textContent = ''; where.hidden = true; return }
     const slide = store.doc.slides[slideIndex(h.field.slideId)]
-    // the number the sidebar shows: a state carries its parent's
-    const n = slideNumber(store.doc, slideIndex(slide?.stateOf ?? h.field.slideId)).replace('·', '')
+    // the number the sidebar shows (`3·` unnumbered, `—` hidden and uncounted);
+    // a state goes by its parent's
+    const n = slideNumber(store.doc, slideIndex(slide?.stateOf ?? h.field.slideId))
     const parts = [t('Slide {n}', { n })]
-    if (slide?.stateOf && slide.name) parts.push(slide.name)
+    // a hidden slide has no number to be told apart by
+    if ((slide?.stateOf || n === '—') && slide?.name) parts.push(slide.name)
     const k = h.field.kind
     if (k === 'notes') parts.push(t('Speaker notes'))
     else if (k === 'comment') parts.push(t('Comments'))
