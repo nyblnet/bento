@@ -825,3 +825,28 @@ jobs:
         # password is set (earlier snapshots purged), the loader's { locked }
         # stub before unlock, and every save after unlocking encrypted again.
         run: node scripts/test-type-password-browser.mjs
+  type-a11y-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix type
+          npm run build:single --prefix type
+      - name: Roles, names, keyboard menus and tabs, focus rings, contrast and announcements
+        # Read from Chromium's accessibility tree with real keys (a11y.ts): every
+        # control has a name, the editor is a multi-line textbox, menus and tabs
+        # work from the keyboard and Esc returns focus, the ring is visible and
+        # chrome text clears 4.5:1 in both themes, and none of it reaches the
+        # saved document or the print.
+        run: node scripts/test-type-a11y-browser.mjs

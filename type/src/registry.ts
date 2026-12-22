@@ -19,6 +19,8 @@ import './image.ts';   // pictures — insert, embed, atomic pagination
 import './unknownblock.ts';  // a newer build's block kind: kept, shown read-only (render.ts renderUnknown)
 import './embed.ts';   // embedded Bento artifacts — a Dash chart, a Slides deck
 import './watermark.ts';  // page watermarks — DRAFT, CONFIDENTIAL — on screen and in print
+// accessibility — roles, keyboard menus and tabs, names, announcements (a11y.ts)
+import './a11y.ts';
 import './blockgrip.ts';  // the margin handle that reorders a block, and ⌥⇧↑/↓
 import './reader.ts';    // Reading view: one column, no pages — phones and drafting
 import './seltoolbar.ts';  // the formatting bar that appears over a selection

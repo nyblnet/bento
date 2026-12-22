@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "Sidebar": "Barre latérale",
   "This file is encrypted.": "Ce fichier est chiffré.",
   "Enter the password to open this document.": "Saisissez le mot de passe pour ouvrir ce document.",
   "Password": "Mot de passe",

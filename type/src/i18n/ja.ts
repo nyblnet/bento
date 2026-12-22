@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Sidebar": "サイドバー",
   "This file is encrypted.": "このファイルは暗号化されています。",
   "Enter the password to open this document.": "パスワードを入力してこの文書を開きます。",
   "Password": "パスワード",
