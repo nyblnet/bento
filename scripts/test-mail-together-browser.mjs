@@ -82,6 +82,7 @@ try {
   await p.locator('.mv-toolbar button[aria-label="More"]').click()
   await p.locator('.mv-menu-item', { hasText: 'Save as new mailbox' }).click()
   ok(await p.locator('.mh-title').inputValue() === 'Kitchen quotes', 'and the new mailbox it is offered as')
+  ok(await p.locator('.mh-synced').count() === 0, 'control: with only this file\'s own mail, the dialog says nothing of a server')
   await p.keyboard.press('Escape')
 
   H('g s from Files shows the search it runs')
@@ -172,6 +173,8 @@ try {
     await w.locator('.mv-toolbar button[aria-label="More"]').click()
     await w.locator('.mv-menu-item', { hasText: 'Save as new mailbox' }).click()
     const said = await w.locator('.mh-what').textContent()
+    const synced = await w.locator('.mh-synced').allTextContents()
+    ok(synced.length === 1 && /^1 of these messages is on your mail server.*will be stored in the new file/.test(synced[0]), `the dialog says the server's mail will be stored in the new file (${JSON.stringify(synced)})`)
     const [dl] = await Promise.all([w.waitForEvent('download'), w.locator('.mv-dialog .mv-primary').click()])
     const html = readFileSync(await dl.path(), 'utf8')
     const block = /<script[^>]*id="bento-doc"[^>]*>([\s\S]*?)<\/script>/.exec(html)

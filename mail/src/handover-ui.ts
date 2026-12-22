@@ -32,6 +32,7 @@ import { t } from './i18n.ts';
 import type { AppContext } from './ctx.ts';
 import type { MailDoc } from './model.ts';
 import type { Thread, ThreadMessage } from './thread.ts';
+import { isRemoteMessage } from './remote.ts';
 import { handover, messagesOf, invitationUids } from './handover.ts';
 import { printableBody } from './print-text.ts';
 import { outgoing, HeldTokenError } from './outgoing.ts';
@@ -98,6 +99,12 @@ export function mountHandover(ctx: AppContext, host: HandoverHost): Handover {
     body.push(el('p', 'mv-dialog-text mh-what', n === 1
       ? t('1 conversation, {m} messages, copied exactly as received, with their flags and labels.', { m: count(kept.length) })
       : t('{n} conversations, {m} messages, copied exactly as received, with their flags and labels.', { n: count(n), m: count(kept.length) })));
+
+    // the mailbox itself never stores these (remote.ts): the new file will
+    const synced = kept.filter((m) => isRemoteMessage(m.id)).length;
+    if (synced) body.push(el('p', 'mv-dialog-text mh-synced', synced === 1
+      ? t('1 of these messages is on your mail server, not in this file. It will be stored in the new file.')
+      : t('{n} of these messages are on your mail server, not in this file. They will be stored in the new file.', { n: count(synced) })));
 
     const checks: Record<string, HTMLInputElement> = {};
     const check = (key: string, label: string, tip: string) => {
