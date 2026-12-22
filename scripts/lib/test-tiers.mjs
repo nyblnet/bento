@@ -69,6 +69,8 @@ export const ENTRIES = [
   { rig: 'test-dash-hyperlink-browser.mjs', tier: 'full', why: 'one headless boot typing eight HYPERLINK formulas and clicking each refused one four ways: 15 s here, over the 5 s fast budget; test-dash-finance-date-fns.ts holds the safeLink refusal table in the fast tier' },
   { rig: 'test-dash-lambda-browser.mjs', tier: 'fast', why: 'one headless boot typing nine formulas into the built shell (about 4 s); entry is where an empty argument used to be refused' },
   { rig: 'test-dash-gate-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for dash: boots behind its gate (2 s)' },
+  { rig: 'test-dash-numfmt.ts', tier: 'fast', why: 'Excel number-format codes against TEXT(), in node with no browser (under 1 s)' },
+  { rig: 'test-dash-numfmt-browser.mjs', tier: 'full', why: 'drives a browser (about 5 s here): the cell panel\'s Custom… code, its live preview and the painted colour' },
   { rig: 'test-type-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for type (3 s)' },
   { rig: 'test-talk-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for talk: boots from file://, posts, reopens its saved copy (2 s)' },
   { rig: 'test-form-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for form: boots the built shell, fills a form copy and imports the sealed response (4 s)' },

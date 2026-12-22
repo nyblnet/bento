@@ -103,7 +103,7 @@
 
 import './cellprops.css'
 import { t } from './i18n.ts'
-import { formatValue, formatTemporalValue, readPattern, typedNumber, viewerDecimal } from './format.ts'
+import { formatValue, formatTemporalValue, readPattern, typedNumber, viewerDecimal, shownCode } from './format.ts'
 import { readEntryNumber, type EntryNumber } from './import.ts'
 import { formatRef } from './a1.ts'
 import { isFormula } from './cellformula.ts'
@@ -805,8 +805,8 @@ export interface NumberFormatCtx {
   inherited?: string
   /** dataset only: the scope switch */
   scope?: { value: 'column' | 'cells'; set(v: 'column' | 'cells'): void }
-  /** the sample, printed with a candidate pattern */
-  preview(fmt: string | undefined): { text: string; sample: boolean }
+  /** the sample, printed with a candidate pattern (and its `[Red]`, if any) */
+  preview(fmt: string | undefined): { text: string; sample: boolean; color?: string }
   /** identifies the selection, so "Custom…" stays open across a rebuild */
   key: string
   locale?: string
@@ -898,6 +898,10 @@ export function buildNumberFormat(ctx: NumberFormatCtx): void {
     }
   }
 
+  // the sample's painter, set below once the sample exists — the Pattern
+  // field calls it on every keystroke, so the code previews as it is typed
+  let paint: ((f: string | undefined) => void) | null = null
+
   // THE ESCAPE HATCH — revealed only for Custom…, where it is the whole control.
   if (shown === 'custom') {
     const pat = kit.text(fmt ?? '', (v) => {
@@ -909,6 +913,9 @@ export function buildNumberFormat(ctx: NumberFormatCtx): void {
     pat.classList.add('dp-mono')
     pat.disabled = readOnly
     pat.dataset.dpField = 'pattern'
+    pat.title = t('Excel format code: positive;negative;zero;text sections, [Red] colours, [>=100] conditions')
+    pat.addEventListener('input', () => paint?.(pat.value.trim() || basis))
+    pat.setAttribute('list', codeExamples().id)
     kit.row(host, t('Pattern'), pat)
     if (focusPattern) {
       focusPattern = false
@@ -921,15 +928,46 @@ export function buildNumberFormat(ctx: NumberFormatCtx): void {
   // The live sample: what the pattern DOES, against this cell's own value. A
   // printed line under the control, not a field — it is an answer, not a
   // question, and a bordered box here read as a third control.
-  const p = ctx.preview(basis)
   const line = document.createElement('div')
   line.className = 'dp-row dp-row-sample'
   const out = document.createElement('span')
-  out.className = p.sample ? 'dc-sample dc-sample-eg' : 'dc-sample'
   out.title = t('Sample')
-  out.textContent = p.text
+  paint = (f) => {
+    const p = ctx.preview(f)
+    out.className = p.sample ? 'dc-sample dc-sample-eg' : 'dc-sample'
+    out.textContent = p.text
+    // a palette value from numfmt.ts, checked again as a value before it is a style
+    out.style.color = p.color && /^#[0-9a-f]{6}$/.test(p.color) ? p.color : ''
+  }
+  paint(basis)
   line.append(document.createElement('span'), out)
   host.appendChild(line)
+}
+
+/**
+ * Codes worth knowing, offered under the Pattern field (a `<datalist>`).
+ * Format codes are a notation, like a formula, so they are not translated.
+ */
+const CODE_EXAMPLES = [
+  '#,##0.00;[Red](#,##0.00)', '#,##0.00;[Red]-#,##0.00;"–"', '0.0,,"M"', '#,##0,"K"',
+  '0.00E+00', '# ?/?', '# ??/16', '[h]:mm', 'hh:mm:ss.000', 'dddd, mmmm d, yyyy',
+  '[>=1000000]0.0,,"M";[>=1000]0.0,"K";0', '_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)',
+  '000-00-0000', '"Total: "@',
+] as const
+
+function codeExamples(): HTMLDataListElement {
+  const id = 'dp-numfmt-codes'
+  const have = document.getElementById(id)
+  if (have instanceof HTMLDataListElement) return have
+  const list = document.createElement('datalist')
+  list.id = id
+  for (const c of CODE_EXAMPLES) {
+    const o = document.createElement('option')
+    o.value = c
+    list.appendChild(o)
+  }
+  document.body.appendChild(list)
+  return list
 }
 
 /** The sample for a spreadsheet cell: its own value, or a shape for the preset. */
@@ -940,6 +978,8 @@ export function cellPreview(
   const kind = classifyFormat(fmt).kind
   const v = !empty ? value
     : kind === 'date' ? SAMPLE_DATE : kind === 'datetime' ? SAMPLE_DATETIME : kind === 'time' ? SAMPLE_TIME : SAMPLE
+  const coded = shownCode(v, fmt)
+  if (coded) return { text: coded.text, sample: empty, ...(coded.color ? { color: coded.color } : {}) }
   return { text: formatTemporalValue(v, fmt) ?? formatValue(v, { type: valueType(v), format: fmt }), sample: empty }
 }
 

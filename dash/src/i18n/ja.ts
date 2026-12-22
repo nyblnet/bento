@@ -11,6 +11,7 @@ export const ja: Catalog = {
   "dash doesn’t yet compute {fns} exactly as Excel does": "dash はまだ {fns} を Excel とまったく同じには計算できません",
   "Sparkline": "スパークライン",
   "Cells on “{sheet}” use SPARKLINE, which Excel doesn’t have. The formulas were exported as written, with no value, and Excel shows #NAME? there until they are replaced with its own sparklines (Insert ▸ Sparklines).": "「{sheet}」のセルは SPARKLINE を使っていますが、Excel にはこの関数がありません。数式はそのまま値なしで書き出されたため、Excel 独自のスパークライン（挿入 ▸ スパークライン）に置き換えるまで、そこには #NAME? が表示されます。",
+  "Excel format code: positive;negative;zero;text sections, [Red] colours, [>=100] conditions": "Excel の表示形式コード: 正;負;ゼロ;文字列 のセクション、[Red] の色、[>=100] の条件",
   "(Blanks)": "（空白）",
   "(Select all)": "（すべて選択）",
   "(blank)": "(空白)",

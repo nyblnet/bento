@@ -126,6 +126,13 @@ jobs:
         # paint Excel's answers; NOW() paints the local clock, never the UTC
         # instant; the panel offers Date and time.
         run: node scripts/test-dash-dates-browser.mjs
+      - name: Custom number-format codes in the cell panel
+        # Custom… in the cell panel: the Pattern field previews
+        # #,##0.00;[Red](#,##0.00) while it is typed (text and computed colour),
+        # Enter stores it, and the grid paints (1,234.50) in red; fractions,
+        # [h]:mm, a text section and [Blue] scaling paint; TEXT() agrees; a
+        # bracket that is not a palette colour never reaches the style.
+        run: node scripts/test-dash-numfmt-browser.mjs
       - name: Release pins in Chromium
         # bento/connect K4 (security §18/§36): this build's pins come from its
         # own bytes, a real file its ⌘S saved, and it boots under them while its

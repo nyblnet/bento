@@ -11,6 +11,7 @@ export const zhHant: Catalog = {
   "dash doesn’t yet compute {fns} exactly as Excel does": "dash 尚無法完全依 Excel 的方式計算 {fns}",
   "Sparkline": "走勢圖",
   "Cells on “{sheet}” use SPARKLINE, which Excel doesn’t have. The formulas were exported as written, with no value, and Excel shows #NAME? there until they are replaced with its own sparklines (Insert ▸ Sparklines).": "「{sheet}」中的儲存格使用了 SPARKLINE，而 Excel 沒有這個函數。公式已按原樣匯出且不含值，在換成 Excel 自己的走勢圖（插入 ▸ 走勢圖）之前，Excel 會在那裡顯示 #NAME?。",
+  "Excel format code: positive;negative;zero;text sections, [Red] colours, [>=100] conditions": "Excel 格式代碼：正數;負數;零;文字 四個區段，[Red] 色彩，[>=100] 條件",
   "(Blanks)": "（空白）",
   "(Select all)": "（全選）",
   "(blank)": "（空白）",

@@ -29,7 +29,7 @@ import { sheetQualifiers } from './a1.ts'
 // import's own reading of a string. Both are IMPORTS rather than second
 // implementations, deliberately: two answers to "what does #,##0.00 mean", or
 // to "what day is 03/04/2026", is one wrong number waiting for a date change.
-import { formatNumber, readPattern } from './format.ts'
+import { formatNumber, readPattern, textOf as codedText } from './format.ts'
 import { coerce, inferColumn, readEntryNumber } from './import.ts'
 // Dates and times are canonical ISO TEXT, read as moments here — datetime.ts
 // says why the file never holds a serial number.
@@ -896,6 +896,11 @@ const SCALAR: Record<string, (a: Cell[]) => Cell> = {
     if (isErr(a[0])) return a[0]
     const fmt = str(a[1])
     if (!fmt) return ERR.value('TEXT needs a format to print with, like "#,##0.00"')
+    // The full Excel code engine (numfmt.ts) answers first: sections, [Red],
+    // conditions, fractions, exponents, elapsed time. It declines exactly the
+    // cases whose refusals follow.
+    const coded = codedText(a[0], fmt)
+    if (coded !== null) return coded
     // A DATE PATTERN prints a date: `TEXT(A4, "dd mmm yyyy")`. Its value must
     // BE a date (or a time, or — under a clock-only pattern — a number of
     // days, which is what `B1 - A1` over two times gives).

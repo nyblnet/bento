@@ -11,6 +11,7 @@ export const fr: Catalog = {
   "dash doesn’t yet compute {fns} exactly as Excel does": "dash ne calcule pas encore {fns} exactement comme Excel",
   "Sparkline": "Graphique sparkline",
   "Cells on “{sheet}” use SPARKLINE, which Excel doesn’t have. The formulas were exported as written, with no value, and Excel shows #NAME? there until they are replaced with its own sparklines (Insert ▸ Sparklines).": "Des cellules de « {sheet} » utilisent SPARKLINE, qu’Excel ne connaît pas. Les formules ont été exportées telles quelles, sans valeur, et Excel y affiche #NAME? jusqu’à ce qu’elles soient remplacées par ses propres graphiques sparkline (Insertion ▸ Graphiques sparkline).",
+  "Excel format code: positive;negative;zero;text sections, [Red] colours, [>=100] conditions": "Code de format Excel : sections positif;négatif;zéro;texte, couleurs [Red], conditions [>=100]",
   "(Blanks)": "(Vides)",
   "(Select all)": "(Tout sélectionner)",
   "(blank)": "(vide)",
