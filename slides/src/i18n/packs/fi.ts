@@ -81,6 +81,7 @@ export const strings: Catalog = {
   "Big number": "Iso luku",
   "Centred title": "Keskitetty otsikko",
   "Quote": "Lainaus",
+  "Theme backdrop": "Teeman tausta",
   "Themes…": "Teemat…",
   "Themes": "Teemat",
   "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "Muotoile kaikki diat uudelleen yhdellä kertaa: värit, fontit ja kaaviot. Itse valitsemasi värit pysyvät ennallaan. ⌘Z kumoaa.",

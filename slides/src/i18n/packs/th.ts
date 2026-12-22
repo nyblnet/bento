@@ -78,6 +78,7 @@ export const strings: Catalog = {
   "Big number": "ตัวเลขขนาดใหญ่",
   "Centred title": "ชื่อเรื่องกึ่งกลาง",
   "Quote": "คำพูดอ้างอิง",
+  "Theme backdrop": "พื้นหลังของธีม",
   "Themes…": "ธีม…",
   "Themes": "ธีม",
   "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "เปลี่ยนสไตล์ทุกสไลด์ในขั้นตอนเดียว: สี ฟอนต์ และแผนภูมิ สีที่คุณเลือกเองจะคงเดิม ⌘Z เลิกทำ",

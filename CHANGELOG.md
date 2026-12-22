@@ -174,6 +174,19 @@ pre-1.0.
   deck's author and names already used in the deck — no accounts. Status
   travels in the file and the live session; it is never shown in the show,
   print or exports, and audience copies and templates leave it out.
+- **Themes, part 2: backdrops and a live preview.** Four new themes — Aurora,
+  Dune, Blueprint and Bloom — lay a soft backdrop under every slide: a gentle
+  gradient, a glow of the accent colour or a faint pattern of arcs or grid
+  lines, on ordinary slides and (in their own shade) on section slides. The
+  backdrop follows the deck's colours if you change them later, stays put
+  while you edit (it is locked, so clicks go to your content), and goes away
+  when you pick a theme without one or give a slide a colour of its own.
+  "Send to back" puts things just above it, never behind it. In
+  the Themes panel, now docked beside the slide, hover over a theme (or
+  arrow to it) to see it on the slide itself before you apply it; nothing
+  changes until you click. Works offline, and older versions of Bento show
+  the same backdrop (applying a layout there puts it in front of the slide's
+  content: undo, or send it to the back).
 
 ## [1.3.2] — 2026-12-10
 

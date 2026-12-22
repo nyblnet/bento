@@ -59,6 +59,7 @@ export const zhHans: Catalog = {
   "Big number": "醒目数字",
   "Centred title": "居中标题",
   "Quote": "引用",
+  "Theme backdrop": "主题背景",
   "Themes…": "主题…",
   "Themes": "主题",
   "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "一步重新设计所有幻灯片:颜色、字体和图表。你自己选的颜色保持不变。⌘Z 可撤销。",

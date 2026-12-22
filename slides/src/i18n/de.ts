@@ -59,6 +59,7 @@ export const de: Catalog = {
   "Big number": "Große Zahl",
   "Centred title": "Zentrierter Titel",
   "Quote": "Zitat",
+  "Theme backdrop": "Design-Hintergrund",
   "Themes…": "Designs…",
   "Themes": "Designs",
   "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "Alle Folien in einem Schritt neu gestalten: Farben, Schriften und Diagramme. Selbst gewählte Farben bleiben, wie sie sind. ⌘Z macht es rückgängig.",

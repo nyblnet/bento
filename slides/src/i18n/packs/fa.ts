@@ -80,6 +80,7 @@ export const strings: Catalog = {
   "Big number": "عدد بزرگ",
   "Centred title": "عنوان در وسط",
   "Quote": "نقل‌قول",
+  "Theme backdrop": "پس‌زمینهٔ پوسته",
   "Themes…": "پوسته‌ها…",
   "Themes": "پوسته‌ها",
   "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "همهٔ اسلایدها را در یک گام دوباره سبک‌دهی کنید: رنگ‌ها، قلم‌ها و نمودارها. رنگ‌هایی که خودتان انتخاب کرده‌اید همان‌طور می‌مانند. ⌘Z برمی‌گرداند.",

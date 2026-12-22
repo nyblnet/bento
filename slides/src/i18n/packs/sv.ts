@@ -73,6 +73,7 @@ export const strings: Catalog = {
   "Big number": "Stort tal",
   "Centred title": "Centrerad rubrik",
   "Quote": "Citat",
+  "Theme backdrop": "Temabakgrund",
   "Themes…": "Teman…",
   "Themes": "Teman",
   "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "Ge alla bilder ny stil i ett steg: färger, typsnitt och diagram. Färger du själv har valt förblir som de är. ⌘Z ångrar.",

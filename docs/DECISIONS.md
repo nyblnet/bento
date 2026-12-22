@@ -19046,3 +19046,51 @@ and its mutant rig.
 - **Follow-up.** "Save slide as layout" copies status and owner into `doc.layouts`, and instantiating that layout
   carries them into new slides. Once #1213 (instantiateLayout) lands, clear both there. Sorter tiles (#1213)
   get no chips yet.
+
+## 2026-12-21 — Theme backdrops are theme-owned locked elements, not a format field; previews are render-only
+
+- **Why not `slide.background`.** It can hold a CSS gradient, but a theme ref on it is one palette slot written
+  over the WHOLE string (palette.ts `writePath`), so the first derive pass flattens a ref-bound gradient to one
+  hex, and an unbound one never follows the palette. Shapes already carry ref-bound gradient stops
+  (`fillGradient.stops.N.color`, alpha kept through `keepAlpha` and the `' /a'` mark), radial included (an older
+  shell draws the stops linear). So `slide.background` stays exactly as the theme gallery leaves it (flat, bound
+  to its slot) and a backdrop is up to three shapes. No new doc field, no model, untrusted, modelkeys or schema
+  change: older shells see ordinary locked shapes with hex literals and keep every key.
+- **Reserved ids plus a role.** `theme-backdrop` (base gradient; its opaque `fill` is the slot colour, what
+  `surfaceUnder` and an older eye read), `theme-backdrop-glow` (radial accent wash to alpha 0) and
+  `theme-backdrop-motif` (a stroked arcs or grid path built from `doc.size`), each `role: 'backdrop'`,
+  `locked: true`, full-bleed, at the bottom of the slide. Same ids on every slide: they never morph, and two
+  collaborators applying the same theme write the same CRDT nodes (`slideId U+001F elementId`) with equal
+  values, so they converge on one backdrop per slide. `isBackdrop` needs id AND role; a slide where an author's own
+  element already holds a reserved id is left flat (a duplicate id would order differently on two replicas).
+- **DIFFERENT themes chosen at the same moment** converge too, but per field and per layer, so the shared result
+  can mix the two (one theme's base with the other's pattern), as the palette can. Any theme click repairs it:
+  `dressSlide` rebuilds the layers. Accepted; nothing automatic reacts to it, so replicas never fight.
+- **The backdrop is the floor of the paint order.** `backdropFirst` (model.ts) ends every reorder: Send to back,
+  Send backward, a Layers drag or ⌘↓. Its base is opaque, so an element below it would simply vanish.
+- **Dress rule by background slot.** A theme with a `backdrop` dresses every slide, state and doc layout whose
+  `themeRefs.background` is exactly (unshifted) the page slot (`bg1`, or `tx1` on an inverted deck) or `bg2`
+  (when the theme has an emphasis backdrop). Author colours, gradients, pictures, shifted refs, and slides at
+  `LIMITS.elements` get none. Deterministic, so twice is once and A → B → A is A.
+- **Removal on swap; drop on a manual background.** Every restyle first removes the backdrop; a theme without
+  one leaves none. Every write of a slide's background in the slide panel (hex, picker, theme swatch, token)
+  ends in `redressSlide`, in the same edit: a colour that is not one of the theme's slide colours drops the
+  backdrop (it must show), and Background 1 or 2 chosen from the swatches gets the theme's backdrop for it.
+  A backdrop an author unlocks and edits is still theme-owned and is replaced by the next theme.
+- **`layoutElementIds` includes `BACKDROP_IDS`.** `applyLayout` paints unconsumed leftovers ABOVE the layout,
+  so a backdrop left over from an undressed layout would cover the content; as a known layout id it is dropped
+  instead. A SHIPPED build has no such ids: Apply layout there paints the backdrop over the content (also in a
+  live session with newer builds, since it is an ordinary reorder). No data is lost; ⌘Z or Send to back undoes
+  it, and so does the next theme or reorder in a build that knows the ids. The picker, Start from scratch and
+  Apply layout pass the built-ins through `dressLayouts`, which
+  carries the deck's backdrop (matched by id, so it stays at index 0 in the layout's colours). Other slide
+  makers (outline, templates, diagrams, suggested layouts) drop it until the next theme click: follow-up for
+  them is to call `dressLayouts`.
+- **Page size refits in the same commit** (`fitBackdrops`, only inside the user's edit, never in derive).
+- **The live preview never touches the store.** Hovering or arrowing to a tile draws `previewDoc` (a copy)
+  over the canvas surface (`canvas.showThemePreview`): no commit, touch, dirty or op, so no autosave and
+  nothing for peers. `Store.foldLocal` would fold any unannounced in-place mutation of `store.doc` into the
+  previous undo step, so the path must stay write-free; the browser rig proves it (doc bytes, sync ops,
+  IndexedDB writes, the unsaved dot, a second tab). The card docks beside the slide over a clear scrim.
+- **New themes keep fingerprints distinct** (background, ink, accent 1, body face), so `themeMatches` /
+  `galleryStyled` never confuse two; a "variant" never reuses another theme's palette.

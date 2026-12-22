@@ -59,6 +59,7 @@ export const ja: Catalog = {
   "Big number": "大きな数字",
   "Centred title": "中央揃えのタイトル",
   "Quote": "引用",
+  "Theme backdrop": "テーマの背景",
   "Themes…": "テーマ…",
   "Themes": "テーマ",
   "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "すべてのスライドを一度にスタイル変更します:色、フォント、グラフ。自分で選んだ色はそのまま残ります。⌘Z で元に戻せます。",

@@ -31,14 +31,20 @@
 //      well before and would not now takes the theme colour that reads best;
 //   7. the shell's faces the theme names are declared, and a built-in face
 //      nothing names any more is dropped.
+// …and, between 3 and 6, the theme's BACKDROP (dressSlide): a theme that has
+// one puts up to three locked, full-bleed shapes at the bottom of every slide
+// on its page (or emphasis) colour — a soft gradient, a glow, a pattern —
+// every colour a ref, so a later palette edit recolours them. A theme
+// without one takes them away again. (docs/DECISIONS.md: theme backdrops)
 // It never touches html, notes, comments, assets, code colours, colour tokens,
 // brand, morph colours, states, hidden flags or ids. One call is one edit:
 // the editor wraps it in ONE store.commit, so it is one undo step and an
 // ordinary diff for collaborators.
 
-import type { BentoDoc, Slide, SlideElement, TextElement } from './model.ts'
-import { builtinLayouts, chartColorsFor, deriveChartPalette, FONT_STACK } from './model.ts'
-import { canonicalAlphaRefs, formatThemeRef, paletteOf, parseThemeRef, resolveRef, resolveThemeRefs, setColor, type Palette } from './palette.ts'
+import type { BentoDoc, ShapeElement, Slide, SlideElement, TextElement } from './model.ts'
+import { BACKDROP_IDS, builtinLayouts, chartColorsFor, deriveChartPalette, FONT_STACK, isBackdrop } from './model.ts'
+import { canonicalAlphaRefs, formatThemeRef, keepAlpha, OWN_ALPHA, paletteOf, parseThemeRef, resolveRef, resolveThemeRefs, setColor, type Palette } from './palette.ts'
+import { LIMITS } from './untrusted.ts'
 import { syncTokenRefs } from './tokens.ts'
 import { BUILTIN_FONTS } from './fonts.ts'
 
@@ -58,6 +64,31 @@ export interface DeckTheme {
   faces?: Array<{ family: string; asset: `builtin:${string}`; weight?: string }>
   /** six series colours, the first accent1 */
   chart: string[]
+  /** the soft backdrop it lays under every slide on its page colour, and on
+   *  its emphasis colour (section slides); absent = flat slides */
+  backdrop?: BackdropSpec
+}
+
+/**
+ * One slide colour's backdrop. Every colour is a palette slot (the slide's
+ * own, its ink, or accent 1), so it follows the deck's palette afterwards.
+ *   base   a gradient from the slide's colour to that colour shifted by
+ *          `shift` % lightness (palette.ts shiftLightness), along `angle`;
+ *   glow   a radial wash of accent 1 at `alpha` (two hex digits) fading to
+ *          nothing, centred at (cx, cy) with radius r, fractions of the slide;
+ *   motif  a faint stroked pattern in accent 1 or the ink at `alpha`: arcs
+ *          about the bottom-right corner, or an 80px grid.
+ */
+export interface BackdropLayer {
+  base: { angle: number; shift: number }
+  glow?: { cx: number; cy: number; r: number; alpha: string }
+  motif?: { kind: 'arcs' | 'grid'; ink: 'accent1' | 'ink'; alpha: string }
+}
+export interface BackdropSpec {
+  /** slides on the deck's page colour (Background 1, or Text 1 on an inverted deck) */
+  page: BackdropLayer
+  /** slides on Background 2; absent = those stay flat */
+  emphasis?: BackdropLayer
 }
 
 const INSTRUMENT = { family: 'Instrument Sans', asset: 'builtin:instrument-sans', weight: '400 700' } as const
@@ -72,13 +103,16 @@ const MONO_STACK = "ui-monospace, 'SF Mono', Menlo, Consolas, 'Courier New', mon
 const CLASSIC_CHART = deriveChartPalette('#F7A600')
 
 /**
- * Eight, each held by scripts/test-slides-themes.ts to: body ink on the
+ * Twelve, each held by scripts/test-slides-themes.ts to: body ink on the
  * background ≥ 7:1; Background 2 dark and Text 2 light (the emphasis pair a
  * section slide and a table header use), ≥ 4.5:1, with white on Background 2
  * ≥ 4.5:1 too; accent 1 ≥ 3:1 on Background 2 (a kicker on a section slide);
  * the first chart colour ≥ 3:1 on the background (Classic excepted — it IS a
  * new deck's look, amber and all); every first family a system family or a
- * face the shell carries.
+ * face the shell carries. The four with a backdrop are held to the same rules
+ * on EVERY stop of it — each gradient stop with the glow and the pattern
+ * composited over it at their strongest — and no two themes share the
+ * fingerprint themeMatches reads (background, ink, accent 1, body face).
  */
 export const BUILTIN_THEMES: readonly DeckTheme[] = [
   {
@@ -151,6 +185,58 @@ export const BUILTIN_THEMES: readonly DeckTheme[] = [
     },
     heading: MONO_STACK, body: FONT_STACK,
     chart: ['#39D353', '#56B6F7', '#F7C948', '#C678DD', '#FF7B72', '#7EE0C3'],
+  },
+  {
+    id: 'aurora', name: 'Aurora', dark: true,
+    palette: {
+      bg1: '#0B1022', tx1: '#EAF0FF', bg2: '#1C2B78', tx2: '#FFFFFF', accent1: '#8AA8FF',
+      accent2: '#F7B267', accent3: '#5EE6C8', accent4: '#F28AB3', accent5: '#B79CFF', accent6: '#9BE7FF',
+    },
+    heading: INSTRUMENT_STACK, body: INSTRUMENT_STACK, faces: [INSTRUMENT],
+    chart: ['#8AA8FF', '#F7B267', '#5EE6C8', '#F28AB3', '#B79CFF', '#9BE7FF'],
+    backdrop: {
+      page: { base: { angle: 160, shift: 7 }, glow: { cx: 0.85, cy: 0.12, r: 0.7, alpha: '40' } },
+      emphasis: { base: { angle: 160, shift: -30 }, glow: { cx: 0.85, cy: 0.12, r: 0.7, alpha: '40' } },
+    },
+  },
+  {
+    id: 'dune', name: 'Dune', dark: false,
+    palette: {
+      bg1: '#FBF6EE', tx1: '#2B2016', bg2: '#22160E', tx2: '#F8EEDF', accent1: '#C2582B',
+      accent2: '#2E6E73', accent3: '#B8862B', accent4: '#7A4E8C', accent5: '#6E7F3A', accent6: '#8C5A3C',
+    },
+    heading: FRAUNCES_STACK, body: INSTRUMENT_STACK, faces: [FRAUNCES, INSTRUMENT],
+    chart: ['#C2582B', '#2E6E73', '#B8862B', '#7A4E8C', '#6E7F3A', '#8C5A3C'],
+    backdrop: {
+      page: { base: { angle: 180, shift: -5 }, motif: { kind: 'arcs', ink: 'accent1', alpha: '22' } },
+      emphasis: { base: { angle: 180, shift: 8 } },
+    },
+  },
+  {
+    id: 'blueprint', name: 'Blueprint', dark: true,
+    palette: {
+      bg1: '#0E2A47', tx1: '#E8F1FA', bg2: '#08182B', tx2: '#DCEBFA', accent1: '#FFC857',
+      accent2: '#6FD3FF', accent3: '#FF8A65', accent4: '#9CE37D', accent5: '#C9A7FF', accent6: '#7FB2E5',
+    },
+    heading: MONO_STACK, body: HELVETICA_STACK,
+    chart: ['#FFC857', '#6FD3FF', '#FF8A65', '#9CE37D', '#C9A7FF', '#7FB2E5'],
+    backdrop: {
+      page: { base: { angle: 180, shift: -30 }, motif: { kind: 'grid', ink: 'ink', alpha: '14' } },
+      emphasis: { base: { angle: 180, shift: 15 } },
+    },
+  },
+  {
+    id: 'bloom', name: 'Bloom', dark: false,
+    palette: {
+      bg1: '#FFFDFB', tx1: '#241B2F', bg2: '#1F1029', tx2: '#FBEFFF', accent1: '#D6457A',
+      accent2: '#6C4AB6', accent3: '#B7791F', accent4: '#2E8C83', accent5: '#C2417F', accent6: '#8A6E5A',
+    },
+    heading: PALATINO_STACK, body: INSTRUMENT_STACK, faces: [INSTRUMENT],
+    chart: ['#D6457A', '#6C4AB6', '#B7791F', '#2E8C83', '#C2417F', '#8A6E5A'],
+    backdrop: {
+      page: { base: { angle: 135, shift: -3 }, glow: { cx: 0.1, cy: 0.08, r: 0.75, alpha: '1F' } },
+      emphasis: { base: { angle: 135, shift: 8 }, glow: { cx: 0.1, cy: 0.08, r: 0.75, alpha: '1F' } },
+    },
   },
 ]
 
@@ -346,6 +432,8 @@ export interface ApplyResult {
   kept: number
   charts: number
   fonts: number
+  /** backdrop layers laid (a theme without a backdrop lays none and takes any away) */
+  backdrops: number
 }
 
 const HEADING_ROLES = new Set(['title', 'quote'])
@@ -412,7 +500,7 @@ function upgradeLegacyLayouts(doc: BentoDoc): number {
  * still A's fixed point. Returns what it did, for the toast and the rigs.
  */
 export function applyTheme(doc: BentoDoc, th: DeckTheme): ApplyResult {
-  const res: ApplyResult = { bound: 0, upgraded: 0, kept: 0, charts: 0, fonts: 0 }
+  const res: ApplyResult = { bound: 0, upgraded: 0, kept: 0, charts: 0, fonts: 0, backdrops: 0 }
   const t = doc.theme
   // 1. what the deck looks like now
   const before = paletteOf(doc)
@@ -424,7 +512,7 @@ export function applyTheme(doc: BentoDoc, th: DeckTheme): ApplyResult {
   const legible = new Set<SlideElement>()
   for (const s of holdersOf(doc)) s.elements.forEach((el, i) => {
     const ref = el.themeRefs?.color
-    if (el.type !== 'text' || (ref && !parseThemeRef(ref))) return // a token's colour is the token's
+    if (el.type !== 'text' || isBackdrop(el) || (ref && !parseThemeRef(ref))) return // a token's colour is the token's
     const ink = rgbOf(el.color), under = surfaceUnder(s, i)
     if (ink && under && contrastOf(ink, under) >= 3) legible.add(el)
   })
@@ -441,7 +529,7 @@ export function applyTheme(doc: BentoDoc, th: DeckTheme): ApplyResult {
   if (!galleryStyled(doc)) for (const s of holdersOf(doc)) {
     if (typeof s.background === 'string') adopt(s as unknown as Holder, 'background', before, res)
     for (const el of s.elements) {
-      if (isCopy(el)) continue // a copy follows its main (components.ts)
+      if (isCopy(el) || isBackdrop(el)) continue // a copy follows its main (components.ts); a backdrop is bound already
       const h = el as unknown as Holder
       for (const path of colourPaths(h)) adopt(h, path, before, res)
     }
@@ -463,6 +551,11 @@ export function applyTheme(doc: BentoDoc, th: DeckTheme): ApplyResult {
   else t.headingFamily = th.heading
   t.table = { ...t.table, ...themeTable(p) }
   t.chartPalette = th.chart.slice()
+
+  // 4b. the theme's backdrop on every slide (and layout) on its page or
+  // emphasis colour, now that the palette is the theme's; any other theme's
+  // goes. Its literals are resolved already, so the settle below leaves them.
+  for (const s of holdersOf(doc)) res.backdrops += dressSlide(doc, s, th, inverted)
 
   // 5. charts still on the deck's palette, and their type
   const newChart = chartColorsFor(t)
@@ -533,7 +626,7 @@ export function applyTheme(doc: BentoDoc, th: DeckTheme): ApplyResult {
   const mainOf = (el: SlideElement) => mains.get(`${el.component!.id}\u0000${el.component!.key}`)
   let rescued = false
   for (const s of holdersOf(doc)) s.elements.forEach((el, i) => {
-    if (!legible.has(el) || el.type !== 'text') return
+    if (!legible.has(el) || el.type !== 'text' || isBackdrop(el)) return
     // a component copy shows its main's colour unless it overrides it: what
     // derive will give it is the main's, now restyled
     const main = isCopy(el) && !el.component!.over?.includes('color') ? mainOf(el) : null
@@ -616,6 +709,183 @@ function facesInUse(doc: BentoDoc): (family: string) => boolean {
   }
 }
 
+
+// --- backdrops ---------------------------------------------------------------
+
+type BackdropSlot = 'bg1' | 'tx1' | 'bg2'
+
+/** The literal a ref gives in `pal`, at `alpha` (two hex digits) when one is asked for. */
+function literalFor(token: string, pal: Palette, alpha?: string): string {
+  const base = resolveRef(token, pal) ?? '#000000'
+  return alpha ? keepAlpha('#000000' + alpha, base) : base
+}
+/** The ref as canonicalAlphaRefs leaves it for this literal: the own-alpha
+ *  mark exactly where an older shell would lose the literal's alpha. */
+function canonicalRef(token: string, literal: string, pal: Palette): string {
+  const base = resolveRef(token, pal)
+  return base !== null && keepAlpha(literal, base).toLowerCase() !== base.toLowerCase() ? token + OWN_ALPHA : token
+}
+
+/** A motif's path, in slide px over the whole slide. Integers only: the same
+ *  size gives the same bytes on every replica. */
+function motifPath(kind: 'arcs' | 'grid', W: number, H: number): string {
+  const parts: string[] = []
+  if (kind === 'grid') {
+    for (let x = 80; x < W; x += 80) parts.push(`M${x} 0V${H}`)
+    for (let y = 80; y < H; y += 80) parts.push(`M0 ${y}H${W}`)
+  } else {
+    // quarter circles about the bottom-right corner, like contour lines
+    const step = Math.min(W, H) / 6
+    for (let k = 1; k <= 8; k++) {
+      const r = Math.round(k * step)
+      parts.push(`M${W - r} ${H}A${r} ${r} 0 0 1 ${W} ${H - r}`)
+    }
+  }
+  return parts.join('')
+}
+
+/**
+ * The backdrop `th` lays on a slide whose background is `slot` ('page' for
+ * the deck's page colour, 'emphasis' for Background 2): the base gradient,
+ * then the glow and the motif when the theme has them. Pure: a function of
+ * the deck's size and palette and the theme alone. Every colour carries a
+ * ref (canonical, so the derive pass after it is a fixed point) and its
+ * literal already resolved. Empty when the theme has no backdrop for it.
+ */
+export function backdropFor(doc: BentoDoc, slot: BackdropSlot, role: 'page' | 'emphasis', th: DeckTheme): ShapeElement[] {
+  const spec = role === 'page' ? th.backdrop?.page : th.backdrop?.emphasis
+  if (!spec) return []
+  const pal = paletteOf(doc)
+  const W = Math.round(doc.size.width), H = Math.round(doc.size.height)
+  // the ink on this slide: Text 2 on emphasis, else the page's pair
+  const ink = role === 'emphasis' ? 'tx2' : slot === 'tx1' ? 'bg1' : 'tx1'
+  const colour = (token: string, alpha?: string) => {
+    const lit = literalFor(token, pal, alpha)
+    return { lit, ref: canonicalRef(token, lit, pal) }
+  }
+  const frame = (id: string, shape: 'rect' | 'path') => ({
+    id, type: 'shape' as const, shape, x: 0, y: 0, w: W, h: H, rotation: 0, opacity: 1,
+    fill: 'transparent', stroke: 'transparent', strokeWidth: 0, radius: 0, role: 'backdrop', locked: true,
+  })
+  const out: ShapeElement[] = []
+  const shifted = formatThemeRef({ slot, shift: Math.max(-100, Math.min(100, Math.round(spec.base.shift))) })
+  const from = colour(slot), to = colour(shifted)
+  out.push({
+    ...frame('theme-backdrop', 'rect'),
+    // the flat colour under it: what an eye (and themes.ts surfaceUnder) reads
+    fill: from.lit,
+    fillGradient: { angle: spec.base.angle, stops: [{ at: 0, color: from.lit }, { at: 1, color: to.lit }] },
+    themeRefs: { fill: from.ref, 'fillGradient.stops.0.color': from.ref, 'fillGradient.stops.1.color': to.ref },
+  })
+  if (spec.glow) {
+    const g = spec.glow
+    const a = colour('accent1', g.alpha), z = colour('accent1', '00')
+    out.push({
+      ...frame('theme-backdrop-glow', 'rect'),
+      fillGradient: { angle: 0, kind: 'radial', cx: g.cx, cy: g.cy, r: g.r, stops: [{ at: 0, color: a.lit }, { at: 1, color: z.lit }] },
+      themeRefs: { 'fillGradient.stops.0.color': a.ref, 'fillGradient.stops.1.color': z.ref },
+    })
+  }
+  if (spec.motif) {
+    const m = spec.motif
+    const c = colour(m.ink === 'ink' ? ink : 'accent1', m.alpha)
+    out.push({
+      ...frame('theme-backdrop-motif', 'path'),
+      stroke: c.lit, strokeWidth: m.kind === 'grid' ? 1 : 1.5,
+      d: motifPath(m.kind, W, H), pathBox: [0, 0, W, H],
+      themeRefs: { stroke: c.ref },
+    })
+  }
+  return out
+}
+
+/** Take a slide's backdrop away (an author who sets the slide's own colour
+ *  wants to see it). True if there was one. */
+export function dropBackdrop(s: Slide): boolean {
+  const n = s.elements.length
+  s.elements = s.elements.filter((el) => !isBackdrop(el))
+  return s.elements.length !== n
+}
+
+/**
+ * Lay `th`'s backdrop on one slide, in place: the backdrop it had (any
+ * theme's) goes, and one goes in at the bottom when the slide's background
+ * is bound, unshifted, to the deck's page slot (Text 1 on an inverted deck)
+ * or to Background 2 and the theme has a backdrop for it. A slide in an
+ * author's own colour, a gradient or a picture gets none, and so does a
+ * slide with no room under the element ceiling. Deterministic. Returns the
+ * number of layers laid.
+ */
+export function dressSlide(doc: BentoDoc, s: Slide, th: DeckTheme | null, inverted: boolean): number {
+  dropBackdrop(s)
+  if (!th?.backdrop) return 0
+  const ref = s.themeRefs?.background ? parseThemeRef(s.themeRefs.background) : null
+  if (!ref || ref.shift !== 0 || ref.ownAlpha) return 0
+  const page: BackdropSlot = inverted ? 'tx1' : 'bg1'
+  const role = ref.slot === page ? 'page' : ref.slot === 'bg2' ? 'emphasis' : null
+  if (!role) return 0
+  // an element of the author's (a hand-made file) already holds a reserved
+  // id: a second one with it would be a duplicate id, which replicas order
+  // differently — the slide stays flat
+  if (s.elements.some((el) => (BACKDROP_IDS as readonly string[]).includes(el.id))) return 0
+  const layers = backdropFor(doc, ref.slot as BackdropSlot, role, th)
+  if (!layers.length || s.elements.length + layers.length > LIMITS.elements) return 0
+  s.elements.unshift(...layers)
+  return layers.length
+}
+
+/**
+ * After a slide's background was set by hand: the backdrop the deck's own
+ * theme has for that colour when it is one of the theme's slide colours, and
+ * none for any other. Which way round the deck goes is read off the theme's
+ * fields, not counted off the slides: this edit may have tipped the count.
+ */
+export function redressSlide(doc: BentoDoc, s: Slide): number {
+  const th = galleryStyled(doc)
+  return dressSlide(doc, s, th, !!th && rgbOf(doc.theme.background) === rgbOf(th.palette.tx1))
+}
+
+/**
+ * Layouts as the deck's theme would have them: the built-ins (or any) the
+ * picker offers, each carrying the backdrop the deck's gallery theme lays on
+ * its colour, so a slide inserted or re-laid from one wears it. The input is
+ * returned as it is when the deck wears no theme with a backdrop. Pure.
+ */
+export function dressLayouts(doc: BentoDoc, layouts: Slide[]): Slide[] {
+  const th = galleryStyled(doc)
+  if (!th?.backdrop) return layouts
+  const inverted = invertedDeck(doc)
+  return layouts.map((ly) => {
+    const copy = structuredClone(ly)
+    dressSlide(doc, copy, th, inverted)
+    return copy
+  })
+}
+
+/**
+ * After a page-size change: every slide that has a backdrop gets it again
+ * at the new size (the theme's, re-laid, when the deck still wears one;
+ * otherwise its layers are stretched to the new page). Run inside the edit
+ * that changes the size, so it is the same undo step. True if anything changed.
+ */
+export function fitBackdrops(doc: BentoDoc): boolean {
+  const th = galleryStyled(doc)
+  const inverted = invertedDeck(doc)
+  const W = Math.round(doc.size.width), H = Math.round(doc.size.height)
+  let changed = false
+  for (const s of holdersOf(doc)) {
+    if (!s.elements.some(isBackdrop)) continue
+    const was = JSON.stringify(s.elements)
+    if (th?.backdrop) dressSlide(doc, s, th, inverted)
+    else for (const el of s.elements) {
+      if (!isBackdrop(el)) continue
+      el.x = 0; el.y = 0; el.w = W; el.h = H
+    }
+    if (JSON.stringify(s.elements) !== was) changed = true
+  }
+  return changed
+}
+
 /**
  * A one-slide document showing `slide` as `th` would restyle it, for a
  * gallery tile. It is exactly what the click gives that slide, because it IS
@@ -626,16 +896,26 @@ function facesInUse(doc: BentoDoc): (family: string) => boolean {
  * (applyTheme never reads or writes them).
  */
 export function previewDoc(doc: BentoDoc, slide: Slide, th: DeckTheme): BentoDoc {
+  return tryTheme(doc, slide, th).preview
+}
+
+/** previewDoc, and whether the click would change the deck at all — both off
+ *  ONE restyled copy. `was` is the deck as deckText gives it, when the caller
+ *  (trying several themes) has it already. */
+export function tryTheme(doc: BentoDoc, slide: Slide, th: DeckTheme, was = deckText(doc)): { changed: boolean; preview: BentoDoc } {
   const at = doc.slides.indexOf(slide)
   const whole = structuredClone({ ...doc, assets: undefined }) as BentoDoc
   applyTheme(whole, th)
-  return {
+  return { changed: deckText(whole) !== was, preview: {
     ...whole,
     assets: doc.assets,
     slides: [at >= 0 ? whole.slides[at] : structuredClone(slide)],
     layouts: undefined,
-  }
+  } }
 }
+
+/** The deck as text without its assets (applyTheme never reads those). */
+export const deckText = (doc: BentoDoc): string => JSON.stringify({ ...doc, assets: undefined })
 
 /** The faces every theme names — injected while the gallery is open so each tile draws in its own type. */
 export const ALL_THEME_FACES = (): NonNullable<BentoDoc['fonts']> => {

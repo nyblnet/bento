@@ -282,16 +282,28 @@ runs:
       run: node scripts/test-layouts.ts
 
     - name: Theme gallery restyle rig
-      # slides/src/themes.ts, DOM-free: eight legible themes; built-in layouts
+      # slides/src/themes.ts, DOM-free: twelve legible themes (backdrops on
+      # every stop, glow and pattern composited); built-in layouts
       # carry a theme ref on every colour and keep their literals; a deck from
       # the old layouts restyles completely while the author's own colours,
       # faces and words stay; text that read well still reads; twice is once,
       # A → B → A is A, derive after it is a fixed point; one undo step, and a
-      # read-only store is inert.
+      # read-only store is inert. Backdrops: bound, follow a palette edit,
+      # replaced or removed by a swap, carried by dressed layouts, refitted to
+      # a new page size, kept by the paste sanitiser, converge between two
+      # collaborators.
       shell: bento-step {0}
       run: |
         slides/node_modules/.bin/esbuild scripts/test-slides-themes.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-slides-themes.mjs"
         node "$RUNNER_TEMP/test-slides-themes.mjs"
+
+    - name: Theme gallery restyle rig, every pair of themes
+      # the same rig with A → B → A tried on every pair of the twelve themes and
+      # every starter slide's tile in every theme (the step above samples both)
+      shell: bento-step {0}
+      run: |
+        slides/node_modules/.bin/esbuild scripts/test-slides-themes.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-slides-themes-every.mjs"
+        node "$RUNNER_TEMP/test-slides-themes-every.mjs" --every
 
     - name: slides asset-pruning rig
       # doc.assets was append-only: delete every slide, save, and the "empty"

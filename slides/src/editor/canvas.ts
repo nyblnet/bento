@@ -8,9 +8,9 @@ import Moveable from 'moveable'
 import Selecto from 'selecto'
 import type { Store } from '../store'
 import { t } from '../i18n'
-import { defaultShape, internAsset, ratioLocked, readableInk, uid, type ShapeElement, type SlideElement, type TableElement, type TextElement } from '../model'
+import { defaultShape, internAsset, ratioLocked, readableInk, uid, type BentoDoc, type ShapeElement, type SlideElement, type TableElement, type TextElement } from '../model'
 import { estimatedFrames, fencedElements, splitFences, toggleCodeOnSelection, type FencePart, type PartFrame } from './codefence'
-import { cssColor, renderSlide, sanitizeHtml } from '../render'
+import { cssColor, renderSlide, sanitizeHtml, slideBackground, type FieldContext } from '../render'
 import { autoformatAtCaret, autolinkAtCaret, clearAutoformat, markdownToHtml, stripMarkerEscapes, undoAutoformat } from './markdown'
 import { enterInEmptyNested } from './typedlist'
 import { inList, shiftList, shiftListHtml, undoIndent } from './listindent'
@@ -1400,6 +1400,44 @@ export class SlideCanvas {
     this.relayout()
     this.syncTargets()
     this.drawRemote()
+  }
+
+  // --- theme preview (the theme gallery's hover) --------------------------------
+
+  private themePreview: HTMLElement | null = null
+
+  /**
+   * Draw `doc`'s one slide (themes.ts previewDoc: the current slide as a
+   * theme would restyle it) over the canvas slide, at the same scale, or take
+   * it away (null). DOM only: inert, hidden from assistive tech, opaque so
+   * nothing of the live slide shows through, and never a store change. A
+   * render keeps it (the surface is replaced in place, the overlay follows it).
+   */
+  showThemePreview(doc: BentoDoc | null, fields?: FieldContext) {
+    this.themePreview?.remove()
+    this.themePreview = null
+    this.stage.classList.toggle('ed-theme-previewing', !!doc)
+    const slide = doc?.slides[0]
+    if (!doc || !slide || !this.surface) return
+    const wrap = document.createElement('div')
+    wrap.className = 'ed-theme-preview'
+    wrap.setAttribute('aria-hidden', 'true')
+    wrap.inert = true
+    wrap.style.width = `${doc.size.width}px`
+    wrap.style.height = `${doc.size.height}px`
+    wrap.style.background = slideBackground(slide.background) || slideBackground(doc.theme.background) || '#FFFFFF'
+    const drawn = renderSlide(slide, doc, { fields })
+    // a hover-reveal slide shows one set at a time, as the canvas does
+    const sets = [...new Set(slide.elements.map((e) => e.showOnHover).filter(Boolean))] as string[]
+    if (sets.length) {
+      const active = this.store.hoverPreview ?? slide.hover?.default ?? sets[0]
+      for (const node of drawn.querySelectorAll<HTMLElement>('[data-show-on-hover]')) {
+        if (node.dataset.showOnHover !== active) node.style.display = 'none'
+      }
+    }
+    wrap.appendChild(drawn)
+    this.surface.after(wrap)
+    this.themePreview = wrap
   }
 
   // --- collaborator presence (colored outlines + name tags) -----------------

@@ -77,6 +77,7 @@ export const strings: Catalog = {
   "Big number": "Nombor besar",
   "Centred title": "Tajuk di tengah",
   "Quote": "Petikan",
+  "Theme backdrop": "Latar belakang tema",
   "Themes…": "Tema…",
   "Themes": "Tema",
   "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "Gayakan semula setiap slaid dalam satu langkah: warna, fon dan carta. Warna yang anda pilih sendiri kekal seperti asal. ⌘Z membuat asal.",

@@ -84,6 +84,7 @@ export const strings: Catalog = {
   "Big number": "बड़ी संख्या",
   "Centred title": "बीच में शीर्षक",
   "Quote": "उद्धरण",
+  "Theme backdrop": "थीम का बैकग्राउंड",
   "Themes…": "थीम…",
   "Themes": "थीम",
   "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "एक ही कदम में हर स्लाइड का रूप बदलें: रंग, फ़ॉन्ट और चार्ट। आपके खुद चुने रंग जैसे हैं वैसे ही रहते हैं। ⌘Z पूर्ववत करता है।",

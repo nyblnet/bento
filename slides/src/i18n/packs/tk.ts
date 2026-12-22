@@ -100,6 +100,7 @@ export const strings: Catalog = {
   "Big number": "Uly san",
   "Centred title": "Ortadaky sözbaşy",
   "Quote": "Sitata",
+  "Theme backdrop": "Temanyň fony",
   "Themes…": "Temalar…",
   "Themes": "Temalar",
   "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "Ähli slaýdlaryň stilini bir ädimde täzeläň: reňkler, şriftler we diagrammalar. Özüňiz saýlan reňkler öňküsi ýaly galýar. ⌘Z yzyna gaýtarýar.",

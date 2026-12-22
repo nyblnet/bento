@@ -663,9 +663,12 @@ jobs:
         run: node scripts/test-slides-menus-ia-browser.mjs
       - name: The theme gallery in Chromium
         if: ${{ !cancelled() }}
-        # File ▸ Themes…, ⌘K and the slide panel open eight live previews; a
+        # File ▸ Themes…, ⌘K and the slide panel open twelve live previews; a
         # click restyles the canvas (measured), ⌘Z is one step; read-only
-        # offers none of it; 390px LTR and RTL do not scroll sideways.
+        # offers none of it; 390px LTR and RTL do not scroll sideways. Hover
+        # or arrow previews a theme ON the canvas (measured) while the doc,
+        # sync channel, IndexedDB and a second tab see nothing; an applied
+        # backdrop is locked.
         run: node scripts/test-slides-themes-browser.mjs
       - name: Figma's paint sections in Chromium
         if: ${{ !cancelled() }}

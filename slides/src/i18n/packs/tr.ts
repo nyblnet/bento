@@ -75,6 +75,7 @@ export const strings: Catalog = {
   "Big number": "Büyük sayı",
   "Centred title": "Ortalanmış başlık",
   "Quote": "Alıntı",
+  "Theme backdrop": "Tema arka planı",
   "Themes…": "Temalar…",
   "Themes": "Temalar",
   "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "Tüm slaytların stilini tek adımda değiştirin: renkler, yazı tipleri ve grafikler. Kendi seçtiğiniz renkler olduğu gibi kalır. ⌘Z geri alır.",

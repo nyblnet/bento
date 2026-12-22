@@ -84,6 +84,7 @@ export const strings: Catalog = {
   "Big number": "Велике число",
   "Centred title": "Назва по центру",
   "Quote": "Цитата",
+  "Theme backdrop": "Фон теми",
   "Themes…": "Теми…",
   "Themes": "Теми",
   "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "Змінити стиль усіх слайдів за один крок: кольори, шрифти й діаграми. Кольори, які ви обрали самі, лишаються як є. ⌘Z скасовує.",

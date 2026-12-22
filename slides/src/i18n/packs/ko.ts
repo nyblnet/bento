@@ -68,6 +68,7 @@ export const strings: Catalog = {
   "Big number": "큰 숫자",
   "Centred title": "가운데 제목",
   "Quote": "인용",
+  "Theme backdrop": "테마 배경",
   "Themes…": "테마…",
   "Themes": "테마",
   "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "모든 슬라이드의 스타일을 한 번에 바꿉니다: 색, 글꼴, 차트. 직접 고른 색은 그대로 유지됩니다. ⌘Z로 실행 취소합니다.",

@@ -72,6 +72,7 @@ export const strings: Catalog = {
   "Big number": "Groot getal",
   "Centred title": "Gecentreerde titel",
   "Quote": "Citaat",
+  "Theme backdrop": "Thema-achtergrond",
   "Themes…": "Thema's…",
   "Themes": "Thema's",
   "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "Geef alle dia's in één stap een nieuwe stijl: kleuren, lettertypen en grafieken. Kleuren die je zelf hebt gekozen blijven zoals ze zijn. ⌘Z maakt het ongedaan.",

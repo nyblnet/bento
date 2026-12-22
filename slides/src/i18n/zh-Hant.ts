@@ -59,6 +59,7 @@ export const zhHant: Catalog = {
   "Big number": "醒目數字",
   "Centred title": "置中標題",
   "Quote": "引言",
+  "Theme backdrop": "主題背景",
   "Themes…": "主題…",
   "Themes": "主題",
   "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "一步重新設計所有投影片:顏色、字型和圖表。你自己選的顏色保持不變。⌘Z 可復原。",

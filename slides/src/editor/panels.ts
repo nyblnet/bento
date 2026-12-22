@@ -6,7 +6,7 @@
 
 import { buildAutofit } from './inspector/autofit'
 import type { Store } from '../store'
-import { uid, type Slide, type SlideElement } from '../model'
+import { backdropFirst, uid, type Slide, type SlideElement } from '../model'
 import { morphPairs } from './morph'
 
 import { revealInOrder, revealTogether, removeReveal } from './reveal'
@@ -281,6 +281,7 @@ export class PropsPanel {
       const slide = this.store.slide
       if ('frame' in to) moveIntoFrame(slide, ids, to.frame, to.slot)
       else moveOutBeside(slide, ids, to.beside, to.above)
+      slide.elements = backdropFirst(slide.elements)
     }),
     rename: (id, name) => this.store.commit(() => {
       const el = this.store.element(id)
@@ -589,7 +590,7 @@ export class PropsPanel {
       const slide = this.store.slide
       const picked = slide.elements.filter((e) => ids.has(e.id))
       const rest = slide.elements.filter((e) => !ids.has(e.id))
-      slide.elements = where === 'front' ? [...rest, ...picked] : [...picked, ...rest]
+      slide.elements = backdropFirst(where === 'front' ? [...rest, ...picked] : [...picked, ...rest])
     })
   }
 
