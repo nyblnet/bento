@@ -145,7 +145,12 @@ console.log('\n4. two live sessions over the same-machine channel')
   const mk = () => { const r = parseDoc(json); if (!r.ok) throw new Error(r.err); return new Store(r.doc) }
   const sa = mk(), sb = mk()
   const A = new SyncSession(sa), B = new SyncSession(sb)
-  await sleep(150) // collab minting (async) and the hello exchange
+  // collab minting (async) and the hello exchange. Wait for them, not for a
+  // guess: on a loaded machine the ids arrived after the snapshots below.
+  const met = () => !!sa.doc.collab && !!sb.doc.collab
+    && A.peers().some((p) => p.actor === B.actor) && B.peers().some((p) => p.actor === A.actor)
+  for (let i = 0; i < 200 && !met(); i++) await sleep(50)
+  await sleep(150)
   ok(B.peers().some((p) => p.actor === A.actor) && A.peers().some((p) => p.actor === B.actor), 'control: the two sessions see each other')
   const snap = (s: InstanceType<typeof Store>, x: InstanceType<typeof SyncSession>) =>
     JSON.stringify(s.doc) + '|' + JSON.stringify(x.state.toJSON())
