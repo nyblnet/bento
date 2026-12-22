@@ -8,13 +8,19 @@
 // same system font the canvas measures with. Nothing is fetched: an <img> of
 // an SVG cannot load anything, and the SVG has no address in it to load.
 //
-// Every picture can carry the items it shows (io/embed.ts), so opening,
-// dropping or pasting it adds them back as a paste: fresh ids, connectors
+// A picture is only a picture unless the person asks for more. The dialog can
+// put the items it shows inside it (io/embed.ts), and then whoever gets it can
+// open and edit them, text hidden behind other shapes included. So that is off
+// each time the dialog opens, is never remembered, and no route that skips
+// the dialog (the menu's exports and copies) does it at all.
+//
+// Opening, dropping or pasting a picture that does carry a drawing adds its
+// items back as a paste: fresh ids, connectors
 // kept glued among themselves, one undo step. What a picture carries is read
 // like any file, as somebody else's data.
 //
-// The reader's choices (scale, background, whether to include the drawing)
-// are kept by this browser, never in the file.
+// The reader's scale and background are kept by this browser, never in the
+// file.
 
 import './exportimage.css'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
@@ -35,7 +41,7 @@ export interface PngOpts {
   transparent?: boolean
   /** only the selection (with what is in a selected frame); absent = the page */
   selectionOnly?: boolean
-  /** carry the items in the file; absent = the reader's last choice */
+  /** carry the items in the file; absent = NO, always */
   embed?: boolean
 }
 
@@ -50,7 +56,8 @@ export interface Picture {
 
 export interface Added { items: number; glued: number }
 
-interface Choice { scale: number; transparent: boolean; embed: boolean }
+/** What this browser remembers. Never whether to include the drawing. */
+interface Choice { scale: number; transparent: boolean }
 const CHOICE_KEY = 'bento-draw-export'
 const SCALES = [1, 2, 3]
 
@@ -108,8 +115,9 @@ async function raster(img: HTMLImageElement, w: number, h: number): Promise<Blob
 export interface ImageExport {
   /** the page or the selection as a PNG */
   png(opts?: PngOpts): Promise<Picture>
-  /** the page or the selection as an SVG document, with the drawing in it when the reader includes it */
-  svg(selectionOnly: boolean, embed?: boolean): string
+  /** the page or the selection as an SVG document, with the drawing in it only when `embed` is true;
+   *  `bg` as canvas.exportSvg takes it */
+  svg(selectionOnly: boolean, embed?: boolean, bg?: string | null): string
   dialog(): void
   copyPng(): Promise<boolean>
   copySvg(): Promise<boolean>
@@ -136,10 +144,9 @@ export function imageExport(ctx: {
     return {
       scale: SCALES.includes(c.scale as number) ? (c.scale as number) : 2,
       transparent: c.transparent === true,
-      embed: c.embed !== false,
     }
   }
-  const remember = (c: Choice): void => { lsSetJson(CHOICE_KEY, c) }
+  const remember = (c: Choice): void => { lsSetJson(CHOICE_KEY, { scale: c.scale, transparent: c.transparent }) }
 
   /** What a copy takes: the selection when there is one, else the page. */
   const copyScope = (): boolean => store.selection.size > 0
@@ -148,8 +155,8 @@ export function imageExport(ctx: {
     return asciiJson(sceneDoc(store.doc, store.page, canvas.exportIds(selectionOnly)))
   }
 
-  function svg(selectionOnly: boolean, embed = choice().embed): string {
-    const out = canvas.exportSvg(selectionOnly)
+  function svg(selectionOnly: boolean, embed = false, bg?: string | null): string {
+    const out = canvas.exportSvg(selectionOnly, bg)
     return embed ? svgWithScene(out, scene(selectionOnly)) : out
   }
 
@@ -161,7 +168,7 @@ export function imageExport(ctx: {
     const plain = canvas.exportSvg(only, clear ? null : canvas.paper())
     // what the picture shows, taken now: the selection, the page or the
     // drawing may change while it is drawn, and it must carry what it shows
-    const carried = (opts.embed ?? c.embed) ? scene(only) : null
+    const carried = opts.embed === true ? scene(only) : null
     const box = boxOf(plain)
     let { width, height, scale } = pixelSize(box.w, box.h, asked)
     let blob: Blob | null = null
@@ -213,8 +220,7 @@ export function imageExport(ctx: {
     }
   }
 
-  async function copySvg(): Promise<boolean> {
-    const text = svg(copyScope())
+  async function copySvg(text = svg(copyScope())): Promise<boolean> {
     const clip = navigator.clipboard
     const svgOk = typeof ClipboardItem === 'function' && typeof (ClipboardItem as unknown as { supports?: (t: string) => boolean }).supports === 'function'
       && (ClipboardItem as unknown as { supports: (t: string) => boolean }).supports('image/svg+xml')
@@ -238,6 +244,9 @@ export function imageExport(ctx: {
     // the page unless the reader picks the selection, each time: a picture
     // of one shape by surprise is worse than one click (nothing is kept)
     let only = false
+    // off each time it opens, whatever was picked last: see the header
+    let embed = false
+    let type: 'png' | 'svg' = 'png'
     const body = el('div', 'd-form d-xp')
     const preview = el('div', 'd-xp-preview')
     const img = el('img')
@@ -309,7 +318,9 @@ export function imageExport(ctx: {
       remember(c)
       const plain = canvas.exportSvg(only, c.transparent ? null : canvas.paper())
       const box = boxOf(plain)
-      const px = pixelSize(box.w, box.h, c.scale)
+      scaleRow.hidden = type === 'svg' // it has no pixels of its own
+      svgNote.hidden = type !== 'svg'
+      const px = type === 'svg' ? { width: Math.round(box.w), height: Math.round(box.h), scale: c.scale } : pixelSize(box.w, box.h, c.scale)
       size.textContent = px.scale < c.scale
         ? t('Too large at {asked}×, so it will be made at {w} × {h} px.', { asked: String(c.scale), w: String(px.width), h: String(px.height) })
         : t('{w} × {h} px', { w: String(px.width), h: String(px.height) })
@@ -317,12 +328,17 @@ export function imageExport(ctx: {
       const key = `${only}|${c.transparent}`
       if (key !== shown) { shown = key; img.src = svgUrl(plain) }
     }
+    const scaleRow = seg(t('Scale'), SCALES.map((s): [number, string] => [s, `${s}×`]), () => c.scale, (v) => { c.scale = v })
+    // true of every SVG, with or without the drawing: its words are text
+    const svgNote = el('p', 'd-hint d-xp-svgnote', t('An SVG keeps its words as text that can be read, including any behind other shapes.'))
     body.append(
       preview,
-      seg(t('Scale'), SCALES.map((s): [number, string] => [s, `${s}×`]), () => c.scale, (v) => { c.scale = v }),
+      seg<'png' | 'svg'>(t('File type'), [['png', 'PNG'], ['svg', 'SVG']], () => type, (v) => { type = v }),
+      scaleRow,
       scope(),
       check(t('Transparent background'), '', () => c.transparent, (v) => { c.transparent = v }),
-      check(t('Include the drawing'), t('Opening, dropping or pasting the picture here brings the shapes back, editable.'), () => c.embed, (v) => { c.embed = v }),
+      check(t('Include the editable drawing'), t('Anyone who gets the picture can open and edit the drawing, including text hidden behind shapes.'), () => embed, (v) => { embed = v }),
+      svgNote,
       size,
     )
     const copyB = el('button', 'd-btn', t('Copy'))
@@ -331,11 +347,17 @@ export function imageExport(ctx: {
     go.type = 'button'
     // closed (exported, copied or dismissed): back to the canvas, since the
     // menu item that opened it is gone and the focus would fall to the page
-    const dlg = createDialog({ title: t('Export as PNG'), content: body, actions: [copyB, go], onClose: () => canvas.root.focus({ preventScroll: true }) })
+    const dlg = createDialog({ title: t('Export picture'), content: body, actions: [copyB, go], onClose: () => canvas.root.focus({ preventScroll: true }) })
     const busy = (on: boolean): void => { go.disabled = copyB.disabled = on }
+    const svgText = (): string => svg(only, embed, c.transparent ? null : canvas.paper())
     go.addEventListener('click', () => {
+      if (type === 'svg') {
+        save(new Blob([svgText()], { type: 'image/svg+xml' }), `${fileBase(store.doc)}.svg`)
+        dlg.close()
+        return
+      }
       busy(true)
-      void png({ selectionOnly: only, scale: c.scale, transparent: c.transparent, embed: c.embed }).then((p) => {
+      void png({ selectionOnly: only, scale: c.scale, transparent: c.transparent, embed }).then((p) => {
         save(p.blob, `${fileBase(store.doc)}.png`)
         dlg.close()
         if (p.scale < p.asked) toast(reducedNote(p))
@@ -346,7 +368,7 @@ export function imageExport(ctx: {
     })
     copyB.addEventListener('click', () => {
       busy(true)
-      void copyPng({ selectionOnly: only, scale: c.scale, transparent: c.transparent, embed: c.embed }).then((done) => {
+      void (type === 'svg' ? copySvg(svgText()) : copyPng({ selectionOnly: only, scale: c.scale, transparent: c.transparent, embed })).then((done) => {
         if (done) dlg.close()
         else busy(false)
       })

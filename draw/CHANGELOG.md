@@ -138,13 +138,17 @@ The first slice: one person, one file, diagrams and a whiteboard.
   makes a picture of the whole page, or of the selection when "Selection
   (n items)" is picked (it starts on the page each time), at 1×, 2× or 3×,
   on the page's paper or transparent, drawn by the same code as the canvas. Copy as
-  PNG and Copy as SVG put the selection, or the page, on the clipboard. Each
-  picture can carry the items it shows: open it with "Add from a picture…",
-  drop it on the window or paste it, and they come back editable, with their
-  connectors attached, as one undo step. A picture without a drawing in it
-  is said to have none and changes nothing. Exported SVGs carry the drawing
-  too. A picture too large for the browser is made smaller, and says so. The
-  dialog remembers its choices in this browser, never in the file. A PNG or
+  PNG and Copy as SVG put the selection, or the page, on the clipboard. The
+  same dialog makes an SVG. A picture is only a picture unless you tick
+  "Include the editable drawing": then anyone who gets it can open and edit
+  the drawing, including text hidden behind shapes. The box is clear every
+  time, and no menu export, copy or script does it unasked. A picture with
+  the drawing in it opens with "Add from a picture…", dropped on the window
+  or pasted: its items come back editable, with their
+  connectors attached, as one undo step. A picture without one
+  is said to have none and changes nothing. An SVG always keeps its words as
+  readable text, including any behind other shapes. A picture too large for the browser is made smaller, and says so. The
+  dialog remembers the scale and background in this browser, never in the file. A PNG or
   SVG is named as a save names the drawing (Q3_plan.png beside
   Q3_plan.bento.html). Dropping a
   file on the window no longer opens it in place of the drawing. Scripts get

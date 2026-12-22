@@ -11,6 +11,11 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "File type": "Tipo di file",
+  "Export picture": "Esporta immagine",
+  "Include the editable drawing": "Includi il disegno modificabile",
+  "Anyone who gets the picture can open and edit the drawing, including text hidden behind shapes.": "Chi riceve l’immagine può aprire e modificare il disegno, compreso il testo nascosto dietro le forme.",
+  "An SVG keeps its words as text that can be read, including any behind other shapes.": "Un SVG conserva le parole come testo leggibile, comprese quelle dietro altre forme.",
   "{n} freehand strokes and pictures are plain boxes in the draw.io file.": "{n} tratti a mano libera e immagini sono semplici riquadri nel file draw.io.",
   "Shapes without text stay as they were ({n}).": "Le forme senza testo restano come erano ({n}).",
   "Change shape": "Cambia forma",
@@ -116,11 +121,8 @@ export const it: Catalog = {
   "The whole page": "Tutta la pagina",
   "Add from a picture…": "Aggiungi da un’immagine…",
   "A PNG or SVG exported from bento/draw": "Un PNG o SVG esportato da bento/draw",
-  "Export as PNG": "Esporta come PNG",
   "Scale": "Scala",
   "Transparent background": "Sfondo trasparente",
-  "Include the drawing": "Includi il disegno",
-  "Opening, dropping or pasting the picture here brings the shapes back, editable.": "Aprendo, trascinando o incollando qui l’immagine, le forme tornano modificabili.",
   "{w} × {h} px": "{w} × {h} px",
   "Too large at {asked}×, so it will be made at {w} × {h} px.": "Troppo grande a {asked}×, quindi verrà creata a {w} × {h} px.",
   "Too large at {asked}×, so it was made at {w} × {h} px.": "Troppo grande a {asked}×, quindi è stata creata a {w} × {h} px.",

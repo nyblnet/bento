@@ -43,3 +43,6 @@
   .d-xp-radio input { width: 20px; height: 20px; }
   .d-xp-check input { width: 20px; height: 20px; margin: 0; }
 }
+
+/* a row that does not apply to the file type (exportimage.ts) */
+.d-xp [hidden] { display: none; }

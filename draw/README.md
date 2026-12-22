@@ -111,8 +111,9 @@ follows. In short:
   of steps that gives both its path and its `hull`, the polygon connectors
   meet. **Never give a hull to a kind that has shipped:** it would move the
   connectors of drawings that exist (`test-draw-router.ts` holds the first 21).
-- An exported PNG or SVG has no outside references and can carry the items
-  it shows: a PNG in an iTXt chunk named `bento/draw`, an SVG in a
+- An exported PNG or SVG has no outside references. It carries the items it
+  shows only when the person ticks "Include the editable drawing" in the
+  export dialog, or a script passes `embed: true` to `bento.exportPng()`: a PNG in an iTXt chunk named `bento/draw`, an SVG in a
   `<metadata>` element (`src/io/embed.ts`). Opening, dropping or pasting it
   adds them back, read as carefully as any file.
 - A freehand stroke is a shape of kind `'ink'` whose points are one flat

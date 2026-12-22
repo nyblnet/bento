@@ -135,8 +135,9 @@
 //      the bottom bar is panned into view, label and all, zoom kept; a tap
 //      on an arrow leaves the copy's label open.
 //   V. PICTURES. A PNG of the page or the selection is its bounds and padding
-//      times the scale, drawn on the paper or on nothing, and carries the
-//      drawing in an iTXt chunk before IEND. That picture, chosen from the
+//      times the scale, drawn on the paper or on nothing. No export or copy
+//      carries the drawing unless the dialog's box is ticked, which is off
+//      every time; asked for, it is an iTXt chunk before IEND. That picture, chosen from the
 //      menu, dropped or pasted (and Copy as SVG's text, pasted), adds its
 //      items back as one undo step, connectors glued among themselves. A
 //      picture with no drawing, or a cut one, is said so and changes nothing.
@@ -517,7 +518,8 @@
 //      asked for transparent, ignore `selectionOnly`, take the scene
 //      after the picture is drawn rather than before, start the dialog on the
 //      selection when there is one, name the file from the bare title, or
-//      drop the dialog's onClose focus; in main.ts: drop the
+//      drop the dialog's onClose focus, make `embed` default to true in svg()
+//      or png(), or remember it; in main.ts: drop the
 //      drop or paste handling of picture files, or paste SVG text as notes
 //      -> V goes red. In io/embed.ts: write the JSON into <metadata> without
 //      esc() -> V goes red (and test-draw-embed.ts).
@@ -3769,6 +3771,23 @@ try {
     const toastSays = (words) => p.waitForFunction((w) => { const n = document.querySelector('.d-toast'); return n && !n.hidden && n.textContent.includes(w) }, words, { timeout: 8000 }).then(() => true, () => false)
     const toastGone = () => p.evaluate(() => { const n = document.querySelector('.d-toast'); if (n) n.hidden = true })
 
+    const TICK = 'Include the editable drawing'
+    const openExport = async () => {
+      await p.getByRole('button', { name: 'More', exact: true }).click()
+      await p.locator('.bkm-item', { hasText: 'Export PNG…' }).click()
+    }
+    const xp = (sel, words) => p.locator(`.bkd-card ${sel}`, { hasText: words })
+    /** The dialog's Copy, on SVG with the drawing included: the text it wrote. */
+    const copySvgWithDrawing = async (selection) => {
+      const n = await p.evaluate(() => window.__clip.length)
+      await openExport()
+      await xp('.d-xp-seg button', 'SVG').click()
+      if (selection) await xp('.d-xp-radio', 'Selection').click()
+      await xp('label', TICK).click()
+      await xp('button', /^Copy$/).click()
+      await p.waitForFunction((n) => window.__clip.length > n, n, { timeout: 5000 }).catch(() => {})
+      return p.evaluate(() => (window.__clip.filter(([ty]) => ty === 'text/plain' || ty === 'text').at(-1) ?? [])[1] ?? '')
+    }
     const api = await p.evaluate(() => typeof window.bento.exportPng === 'function' && typeof window.bento.addPicture === 'function')
     ok(api, 'bento.exportPng and bento.addPicture are there for scripts')
     const plainSvg = await p.evaluate(async () => {
@@ -3785,7 +3804,7 @@ try {
       // the page, at 2x, on its paper
       const s0 = await state()
       const box = await svgBox()
-      const png2 = await asPng({ scale: 2, transparent: false })
+      const png2 = await asPng({ scale: 2, transparent: false, embed: true })
       const v2 = await look(png2.toString('base64'))
       ok(v2.w === Math.round(box.w * 2) && v2.h === Math.round(box.h * 2), `a 2x PNG of the page is its bounds and padding times two (${v2.w} × ${v2.h} for ${box.w} × ${box.h})`)
       ok(v2.ink > 0.04 && v2.corner[3] === 255 && near(v2.corner[0], PAPER[0], 2) && near(v2.corner[2], PAPER[2], 2), `it is drawn, on the page's paper (${(v2.ink * 100).toFixed(1)}% ink, corner ${v2.corner})`)
@@ -3830,8 +3849,8 @@ try {
       await p.evaluate(() => window.bento.store.undo())
 
       // a PNG with nothing in it: said, nothing changed
-      const bare = await asPng({ scale: 1, embed: false })
-      ok(!chunkOf(bare), 'a picture made without the drawing carries no chunk')
+      const bare = await asPng({ scale: 1 })
+      ok(!chunkOf(bare), 'a picture a script asks for with no `embed` carries no chunk')
       await toastGone()
       await choose('Add from a picture…', 'bare.png', 'image/png', bare)
       ok(await toastSays('no drawing in it') && JSON.stringify((await state()).shapes) === JSON.stringify(before), 'a PNG without a drawing is said to have none, and nothing changes')
@@ -3849,7 +3868,7 @@ try {
       })
       await frames(p)
       const sbox = await svgBox(true)
-      const ps = await asPng({ scale: 3, transparent: false, selectionOnly: true })
+      const ps = await asPng({ scale: 3, transparent: false, selectionOnly: true, embed: true })
       const vs = await look(ps.toString('base64'))
       ok(vs.w === Math.round(sbox.w * 3) && vs.h === Math.round(sbox.h * 3) && vs.w < v2.w * 1.5, `a 3x PNG of the selection is the selection's size times three (${vs.w} × ${vs.h} for ${sbox.w} × ${sbox.h})`)
       // the selection changes while the picture is being drawn: it still
@@ -3857,7 +3876,7 @@ try {
       const raced = await p.evaluate(async (pair) => {
         const B = window.bento
         B.select(pair)
-        const made = B.exportPng({ scale: 1, selectionOnly: true })
+        const made = B.exportPng({ scale: 1, selectionOnly: true, embed: true })
         B.select([])
         const got = await B.addPicture(await made)
         if (got) B.store.undo()
@@ -3915,7 +3934,9 @@ try {
       await p.locator('.bkm-item', { hasText: 'Copy as SVG' }).click()
       await p.waitForFunction(() => window.__clip.length > 0, null, { timeout: 5000 }).catch(() => {})
       const svgText = await p.evaluate(() => (window.__clip.find(([ty]) => ty === 'text/plain' || ty === 'text') ?? [])[1] ?? '')
-      ok(copied && hint.includes('The selection') && svgText.startsWith('<svg') && svgText.includes('<metadata><bento:scene'), `Copy as SVG, offered for the selection, writes it as SVG text with the drawing inside (${svgText.length} chars)`)
+      ok(copied && hint.includes('The selection') && svgText.startsWith('<svg') && !/metadata|bento:scene/.test(svgText), `Copy as SVG, offered for the selection, writes it as SVG text with no drawing inside (${svgText.length} chars)`)
+      const carrying = await copySvgWithDrawing(true)
+      ok(carrying.startsWith('<svg') && carrying.includes('<metadata><bento:scene'), `the dialog, on SVG with "Include the editable drawing" ticked, copies it with the drawing inside (${carrying.length} chars)`)
       const reSvg = await p.evaluate(async (svg) => {
         const dt = new DataTransfer()
         dt.setData('text/plain', svg)
@@ -3925,7 +3946,7 @@ try {
         const n = window.bento.store.page.shapes.length - n0
         window.bento.store.undo()
         return n
-      }, svgText)
+      }, carrying)
       ok(reSvg === 3, `pasting that SVG text adds the three items back (${reSvg})`)
       await p.getByRole('button', { name: 'More', exact: true }).click()
       await p.locator('.bkm-item', { hasText: 'Copy as PNG' }).click()
@@ -3951,7 +3972,7 @@ try {
       ok(kept.ls?.scale === 3 && kept.ls?.transparent === true && !kept.inDoc, `the choice is kept in this browser, not in the drawing (${JSON.stringify(kept)})`)
       await p.getByRole('button', { name: 'More', exact: true }).click()
       await p.locator('.bkm-item', { hasText: 'Export PNG…' }).click()
-      const pressed = await p.locator('.bkd-card .d-xp-seg button[aria-pressed="true"]').textContent()
+      const pressed = await p.locator('.bkd-card .d-xp-seg button[aria-pressed="true"]', { hasText: '×' }).textContent()
       ok(pressed === '3×', `opened again, the dialog is on the last choice (${pressed})`)
       await p.keyboard.press('Escape')
 
@@ -3992,6 +4013,106 @@ try {
       ok(svgDl.suggestedFilename() === 'Q3_plan_draft.svg', `Export page as SVG names the file by the same rule (${svgDl.suggestedFilename()})`)
       await p.evaluate((was) => { window.bento.select([]); window.bento.store.doc.title = was }, oldTitle)
 
+      // A PICTURE IS ONLY A PICTURE until the box is ticked. A word hidden
+      // behind a shape, and a key no renderer reads: neither is in the bytes
+      // of any PNG, and an SVG holds the word only as a word of the picture.
+      // The drawing in a PNG is compressed, so looking for the word alone would
+      // pass on a leak: there must be no text chunk of any kind.
+      const HID = 'HIDDENWORD7731', KEY = 'UNSEENKEY7731'
+      await p.evaluate(([HID, KEY]) => {
+        window.bento.loadDoc(JSON.stringify({ format: 'bento/draw', version: 1, router: 2, title: 'Plan', pages: [{ id: 'p', name: 'p', shapes: [
+          { id: 'under', kind: 'rect', x: 20, y: 20, w: 160, h: 60, text: HID, note: KEY }, { id: 'over', kind: 'rect', x: 0, y: 0, w: 200, h: 100, fill: '#FFFFFF' },
+          { id: 'far', kind: 'rect', x: 300, y: 0, w: 80, h: 60 }, { id: 'e', kind: 'edge', from: { el: 'over' }, to: { el: 'far' } },
+        ] }] }))
+        // a browser that ticked the box in an earlier build
+        localStorage.setItem('bento-draw-export', JSON.stringify({ scale: 1, transparent: false, embed: true }))
+        // the clipboard's bytes this time, not their text
+        window.__bytes = []
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+          write: async (items) => { for (const it of items) for (const ty of it.types) { const b = new Uint8Array(await (await it.getType(ty)).arrayBuffer()); let t = ''; for (const c of b) t += String.fromCharCode(c); window.__bytes.push([ty, btoa(t)]); window.__clip.push([ty, new TextDecoder().decode(b)]) } },
+          writeText: async (s) => { window.__clip.push(['text', s]); window.__bytes.push(['text', btoa(unescape(encodeURIComponent(s)))]) },
+        } })
+      }, [HID, KEY])
+      await frames(p)
+      const types = (buf) => { const out = []; for (let at = 8; at + 12 <= buf.length; at += 12 + buf.readUInt32BE(at)) out.push(buf.toString('latin1', at + 4, at + 8)); return out }
+      const leaks = (buf) => {
+        if (buf.subarray(1, 4).toString('latin1') === 'PNG') { const t = types(buf); return t.some((x) => /^(iTXt|tEXt|zTXt|eXIf)$/.test(x)) || !t.includes('IDAT') || buf.includes(HID) || buf.includes(KEY) }
+        const text = buf.toString('utf8')
+        return !text.startsWith('<svg') || /<metadata|bento:|"shapes"/.test(text) || text.includes(KEY) || text.split(HID).length > 2
+      }
+      const downloads = async (go) => { const [d] = await Promise.all([p.waitForEvent('download'), go()]); return readFileSync(await d.path()) }
+      const copies = async (go) => {
+        const n = await p.evaluate(() => window.__bytes.length)
+        await go()
+        await p.waitForFunction((n) => window.__bytes.length > n, n, { timeout: 8000 }).catch(() => {})
+        await frames(p)
+        return Buffer.from((await p.evaluate(() => window.__bytes.at(-1)))[1], 'base64')
+      }
+      const menu = (words) => async () => { await p.getByRole('button', { name: 'More', exact: true }).click(); await p.locator('.bkm-item', { hasText: words }).click() }
+      const inDialog = (type, button, tick = false) => async () => {
+        await openExport()
+        await xp('.d-xp-seg button', type).click()
+        if (tick) await xp('label', TICK).click()
+        await xp('button', button).click()
+      }
+      const cmd = (id) => () => p.evaluate((id) => { window.bento.canvas.root.focus(); return window.bento.commands.run(id) }, id)
+      const both = async () => { await p.evaluate(() => window.bento.select(['under', 'over'])); await frames(p) }
+      const plain = {}
+      plain['menu, page as SVG'] = await downloads(menu('Export page as SVG'))
+      await both()
+      plain['menu, selection as SVG'] = await downloads(menu('Export selection as SVG'))
+      plain['menu, copy as PNG'] = await copies(menu('Copy as PNG'))
+      plain['menu, copy as SVG'] = await copies(menu('Copy as SVG'))
+      plain['palette, page as SVG'] = await downloads(cmd('export-svg'))
+      plain['palette, selection as SVG'] = await downloads(cmd('export-selection-svg'))
+      plain['dialog, PNG'] = await downloads(inDialog('PNG', /^Export$/))
+      plain['dialog, SVG'] = await downloads(inDialog('SVG', /^Export$/))
+      plain['dialog, copy PNG'] = await copies(inDialog('PNG', /^Copy$/))
+      plain['dialog, copy SVG'] = await copies(inDialog('SVG', /^Copy$/))
+      plain['bento.exportPng()'] = await asPng({})
+      plain['bento.exportSvg()'] = Buffer.from(await p.evaluate(() => window.bento.exportSvg()))
+      const leaking = Object.entries(plain).filter(([, b]) => leaks(b)).map(([k]) => k)
+      ok(leaking.length === 0 && Object.keys(plain).length === 12, `no export or copy carries the drawing unless asked, even in a browser that ticked the box in an earlier build (leaking: ${JSON.stringify(leaking)})`)
+
+      // ticked: it is in there, comes back whole, and the tick is not kept
+      await p.evaluate(() => window.bento.select([]))
+      const asked = { png: await downloads(inDialog('PNG', /^Export$/, true)), svg: await downloads(inDialog('SVG', /^Export$/, true)), copied: await copies(inDialog('PNG', /^Copy$/, true)) }
+      const came = {}
+      for (const [k, buf] of Object.entries(asked)) {
+        came[k] = leaks(buf) && await p.evaluate(async ([b64, svg, HID, KEY]) => {
+          const got = await window.bento.addPicture(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: svg ? 'image/svg+xml' : 'image/png' }))
+          const back = window.bento.store.page.shapes.slice(4)
+          if (got) window.bento.store.undo()
+          return got?.items === 4 && got?.glued === 1 && back.some((x) => x.text === HID && x.note === KEY)
+        }, [buf.toString('base64'), k === 'svg', HID, KEY])
+      }
+      ok(came.png && came.svg && came.copied, `with the box ticked, a PNG, an SVG and a copied PNG bring back every shape, the hidden word and the glued line (${JSON.stringify(came)})`)
+      await openExport()
+      const box0 = xp('label', TICK)
+      const reopened = { on: await box0.locator('input').isChecked(), words: await box0.textContent(), kept: await p.evaluate(() => localStorage.getItem('bento-draw-export')) }
+      ok(!reopened.on && !reopened.kept.includes('embed') && reopened.words.includes('Anyone who gets the picture can open and edit the drawing, including text hidden behind shapes.'),
+        `opened again the box is clear, nothing remembers it, and it says what ticking it means (${JSON.stringify(reopened)})`)
+      const note = p.locator('.bkd-card .d-xp-svgnote')
+      const n0 = await note.isVisible()
+      await xp('.d-xp-seg button', 'SVG').click()
+      ok(!n0 && await note.isVisible() && (await note.textContent()).includes('including any behind other shapes') && !(await xp('.d-xp-row', 'Scale').isVisible()),
+        'on SVG the dialog says its words stay readable text whatever is ticked, and offers no scale')
+      await p.keyboard.press('Escape'); await frames(p)
+
+      // pictures made when the drawing was always included (before 2026-12-22)
+      const OLD_PNG = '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'
+      const OLD_SVG = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-24 -24 144 72\" width=\"144\" height=\"72\" role=\"img\"><title>Old \u00b7 p</title><g transform=\"translate(0 0)\"><path d=\"M0 0H32V24H0Z\" fill=\"#EEF2F8\" stroke=\"#5B6B82\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><text font-family=\"-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif\" font-size=\"14\" text-anchor=\"middle\" fill=\"#1E2A3A\" xml:space=\"preserve\"><tspan x=\"16\" y=\"-19.5\">ol</tspan><tspan x=\"16\" y=\"-1.3\">d</tspan><tspan x=\"16\" y=\"16.9\">o</tspan><tspan x=\"16\" y=\"35.1\">n</tspan><tspan x=\"16\" y=\"53.3\">e</tspan></text></g><g transform=\"translate(64 0)\"><path d=\"M0 0H32V24H0Z\" fill=\"#EEF2F8\" stroke=\"#5B6B82\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/></g><path d=\"M 32 12 L 64 12\" fill=\"none\" stroke=\"#5B6B82\" stroke-width=\"1.5\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/><path d=\"M56 16L64 12L56 8\" fill=\"none\" stroke=\"#5B6B82\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><metadata><bento:scene xmlns:bento=\"https://bento.page/ns/draw\">{&quot;format&quot;:&quot;bento/draw&quot;,&quot;version&quot;:1,&quot;router&quot;:2,&quot;title&quot;:&quot;Old&quot;,&quot;pages&quot;:[{&quot;id&quot;:&quot;p&quot;,&quot;name&quot;:&quot;p&quot;,&quot;shapes&quot;:[{&quot;id&quot;:&quot;a&quot;,&quot;kind&quot;:&quot;rect&quot;,&quot;x&quot;:0,&quot;y&quot;:0,&quot;w&quot;:32,&quot;h&quot;:24,&quot;text&quot;:&quot;old one&quot;},{&quot;id&quot;:&quot;b&quot;,&quot;kind&quot;:&quot;rect&quot;,&quot;x&quot;:64,&quot;y&quot;:0,&quot;w&quot;:32,&quot;h&quot;:24},{&quot;id&quot;:&quot;e&quot;,&quot;kind&quot;:&quot;edge&quot;,&quot;from&quot;:{&quot;el&quot;:&quot;a&quot;,&quot;x&quot;:0,&quot;y&quot;:0},&quot;to&quot;:{&quot;el&quot;:&quot;b&quot;,&quot;x&quot;:0,&quot;y&quot;:0}}]}]}</bento:scene></metadata></svg>"
+      const earlier = await p.evaluate(async ([png, svg]) => {
+        const out = []
+        for (const b of [new Blob([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], { type: 'image/png' }), new Blob([svg], { type: 'image/svg+xml' })]) {
+          const got = await window.bento.addPicture(b)
+          out.push([got?.items, got?.glued, window.bento.store.page.shapes.some((x) => x.text === 'old one')])
+          if (got) window.bento.store.undo()
+        }
+        return out
+      }, [OLD_PNG, OLD_SVG])
+      ok(JSON.stringify(earlier) === '[[3,1,true],[3,1,true]]', `a PNG and an SVG exported by an earlier build still open as shapes (${JSON.stringify(earlier)})`)
+
       // a hostile drawing: its picture carries its labels as text, and only text
       const HOST = 'x]]></metadata><script>window.__pwned=1</script></bento:scene><img src=https://example.test/a.png onerror="window.__pwned=2">'
       await p.evaluate((HOST) => window.bento.loadDoc(JSON.stringify({ format: 'bento/draw', version: 1, router: 2, title: HOST, pages: [{ id: 'p', name: HOST, shapes: [
@@ -4005,7 +4126,7 @@ try {
         const svg = window.bento.exportSvg()
         return { svg }
       })
-      const hp = await asPng({ scale: 1 })
+      const hp = await asPng({ scale: 1, embed: true })
       const hv = await look(hp.toString('base64'))
       await choose('Add from a picture…', 'hostile.png', 'image/png', hp)
       await p.waitForFunction(() => window.bento.store.page.shapes.length === 6, null, { timeout: 8000 }).catch(() => {})
@@ -4015,9 +4136,7 @@ try {
       }))
       ok(hv.w > 100 && hr.n === 6 && hr.texts.filter((x) => x === HOST).length === 4 && hr.els === els0 && hr.pwned === null && !hostile.svg.includes('<script'),
         `a hostile drawing's picture comes back with its labels as text, and makes no element and runs nothing (${hr.n} items, ${els0} → ${hr.els} elements, __pwned ${hr.pwned})`)
-      await p.getByRole('button', { name: 'More', exact: true }).click()
-      await p.locator('.bkm-item', { hasText: 'Copy as SVG' }).click()
-      await p.waitForFunction(() => window.__clip.filter(([ty]) => ty === 'text/plain' || ty === 'text').length > 1, null, { timeout: 5000 }).catch(() => {})
+      await copySvgWithDrawing(false)
       const hsvg = await p.evaluate(() => {
         const s = window.__clip.filter(([ty]) => ty === 'text/plain' || ty === 'text').at(-1)[1]
         const d = new DOMParser().parseFromString(s, 'image/svg+xml')

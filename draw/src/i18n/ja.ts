@@ -11,6 +11,11 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "File type": "ファイル形式",
+  "Export picture": "画像を書き出す",
+  "Include the editable drawing": "編集できる図を含める",
+  "Anyone who gets the picture can open and edit the drawing, including text hidden behind shapes.": "画像を受け取った人は誰でも、図形の後ろに隠れた文字も含めて、図を開いて編集できます。",
+  "An SVG keeps its words as text that can be read, including any behind other shapes.": "SVG の文字は、ほかの図形の後ろにあるものも含めて、読み取れるテキストのまま残ります。",
   "{n} freehand strokes and pictures are plain boxes in the draw.io file.": "手描きの線と画像 {n} 件は、draw.io ファイルではただの四角形になります。",
   "Shapes without text stay as they were ({n}).": "テキストのない図形はそのままです（{n}）。",
   "Change shape": "図形を変更",
@@ -116,11 +121,8 @@ export const ja: Catalog = {
   "The whole page": "ページ全体",
   "Add from a picture…": "画像から追加…",
   "A PNG or SVG exported from bento/draw": "bento/draw から書き出した PNG または SVG",
-  "Export as PNG": "PNG として書き出す",
   "Scale": "倍率",
   "Transparent background": "背景を透明にする",
-  "Include the drawing": "図を含める",
-  "Opening, dropping or pasting the picture here brings the shapes back, editable.": "ここで画像を開く・ドロップする・貼り付けると、図形が編集できる状態で戻ります。",
   "{w} × {h} px": "{w} × {h} px",
   "Too large at {asked}×, so it will be made at {w} × {h} px.": "{asked}× では大きすぎるため、{w} × {h} px で作成します。",
   "Too large at {asked}×, so it was made at {w} × {h} px.": "{asked}× では大きすぎたため、{w} × {h} px で作成しました。",

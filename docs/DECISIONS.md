@@ -18872,10 +18872,10 @@ by one build must open in every later one.
   document, more than 50,000 items, a wrong CRC or a body that inflates past
   32 MB is refused whole with a toast, and nothing changes. The items get
   fresh ids, keep their glue among themselves, land in one undo step.
-- **The choices are the reader's.** Scale, background and "include the
-  drawing" (on by default, for SVG exports too) are kept in this browser
-  under `bento-draw-export`, never in the file. `bento.exportSvg()` is
-  unchanged: it never embeds.
+- **The choices are the reader's.** Scale and background are kept in this
+  browser under `bento-draw-export`, never in the file. Whether to include the
+  drawing is asked each time: see "a picture carries the drawing only when
+  asked", 2026-12-22. `bento.exportSvg()` never embeds.
 - **A copied PNG may arrive without it**: browsers may re-encode an image a
   page writes to the clipboard (not checked here). Copy as SVG keeps it (the
   SVG text is also written as text/plain), and an exported PNG file keeps it.
@@ -19814,3 +19814,29 @@ Provisional (recommended). Follows the two quick-connect entries above.
 
 Guarded by `scripts/test-draw-drop.ts` and section AN of
 `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-22 — bento/draw: a picture carries the drawing only when asked
+
+Decided by the repo owner. Replaces the "on by default" of the entry "a
+picture carries the drawing it shows" (2026-12-21); where the drawing goes in
+the file and how it is read back are unchanged.
+
+- **Off for every route.** An exported or copied picture holds the editable
+  drawing only when the person ticks "Include the editable drawing" in the
+  export dialog, or a script passes `embed: true` to `bento.exportPng()`. No
+  menu export, copy, palette command or script default does it. A new route
+  must not either: `embed` is an argument whose absence means no.
+- **Why.** A picture is shared as a picture. With the drawing inside, whoever
+  gets it can read text hidden behind a shape and any key kept on the items.
+- **Never remembered**, not even for the same drawing: the box is clear each
+  time the dialog opens, and an `embed` left in `bento-draw-export` by an
+  earlier build is ignored. One click costs less than one accidental share.
+- **The dialog makes SVG too**, so an SVG can still carry the drawing on
+  purpose; the menu's "Export page as SVG" is the quick, plain one.
+- **An SVG is not a flattened picture.** With or without the drawing its words
+  are text elements, including those behind other shapes. The dialog says so.
+  Only a PNG without the drawing hides what it does not show.
+- **Pictures that do carry a drawing still open**, whoever made them.
+
+Guarded by section V of `scripts/test-draw-editor-browser.mjs`: every route,
+and pictures from the build before this one.

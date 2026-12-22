@@ -11,6 +11,11 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "File type": "文件类型",
+  "Export picture": "导出图片",
+  "Include the editable drawing": "包含可编辑的绘图",
+  "Anyone who gets the picture can open and edit the drawing, including text hidden behind shapes.": "收到图片的任何人都可以打开并编辑绘图，包括隐藏在形状后面的文字。",
+  "An SVG keeps its words as text that can be read, including any behind other shapes.": "SVG 会将文字保留为可读取的文本，包括位于其他形状后面的文字。",
   "{n} freehand strokes and pictures are plain boxes in the draw.io file.": "{n} 个手绘笔画和图片在 draw.io 文件中是普通方框。",
   "Shapes without text stay as they were ({n}).": "没有文字的形状保持不变（{n}）。",
   "Change shape": "更改形状",
@@ -116,11 +121,8 @@ export const zhHans: Catalog = {
   "The whole page": "整个页面",
   "Add from a picture…": "从图片添加…",
   "A PNG or SVG exported from bento/draw": "从 bento/draw 导出的 PNG 或 SVG",
-  "Export as PNG": "导出为 PNG",
   "Scale": "缩放",
   "Transparent background": "透明背景",
-  "Include the drawing": "包含绘图",
-  "Opening, dropping or pasting the picture here brings the shapes back, editable.": "在这里打开、拖入或粘贴该图片，形状会以可编辑的方式回来。",
   "{w} × {h} px": "{w} × {h} 像素",
   "Too large at {asked}×, so it will be made at {w} × {h} px.": "在 {asked}× 下过大，因此将以 {w} × {h} 像素生成。",
   "Too large at {asked}×, so it was made at {w} × {h} px.": "在 {asked}× 下过大，因此已以 {w} × {h} 像素生成。",

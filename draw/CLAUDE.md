@@ -266,42 +266,21 @@ CI installs `playwright@1.61.1` outside the app packages and sets
 `PLAYWRIGHT_MODULE`; `check.mjs` uses `PLAYWRIGHT_MODULE` if set, else installs
 the pinned build into its cache. Never commit `dist-single/`.
 
-## Open work in flight — SNAPSHOT 2026-12-21, prune as PRs merge
+## Merging another draw branch
 
-Not on main. Numbers are PRs against `main` in nyblnet/bento.
-
-- #1139 `draw-format-panel` — Format panel (slides-style inspector), suite bar.
-- #1147 `draw-guides` — smart guides: edges, middles, equal gaps while dragging.
-- #1193 `claude/draw-quick-connect` — quick-connect arrows, Ctrl/Alt+Arrow.
-- #1224 `claude/draw-commands` — context menu, command palette, shortcuts
-  sheet and lock, from one command list.
-- #1225 `claude/draw-arrange` — align, distribute, tidy, match size, groups.
-  Stacked on #1224.
-- #1192 `claude/draw-export-image` — PNG export, copy as PNG/SVG, pictures
-  that reopen as shapes.
-- #1222 `claude/draw-mermaid-layout` — Mermaid flowchart import, deterministic
-  Tidy up.
-- #1208 `claude/draw-ink` — freehand pen, highlighter, eraser, lasso.
-- #1205 `claude/draw-images` — pictures kept inside the file.
-- #1232 `claude/draw-sync` — binds the shared sync engine (dormant by default).
-- #1234 `claude/draw-collab-ui` — live sharing, pointers and selections.
-  Stacked on #1232.
-- #1250 `claude/draw-templates` — offline templates gallery, tour welcome drawing.
-- #1261 `claude/draw-excalidraw-import` — Excalidraw drawings, libraries, pastes.
-- #1262 `claude/draw-present` — present a drawing, frames as steps.
-- #1264 `claude/draw-find-minimap` — find on canvas (Ctrl/Cmd+F), minimap.
-- `claude/draw-integration` — THROWAWAY merge of the above, showing how they
-  compose and the fix-ups that needed. Never merge it; read it before
-  resolving a conflict.
+The 2026-12-21 branches (#1139, #1147 and the `claude/draw-*` PRs) are
+combined in #1382, `claude/draw-integration`. Two are unfinished and not in
+it: `claude/draw-rich-labels` and `claude/draw-connector-binding`.
 
 Merge magnets (expect conflicts; resolve, do not pick a side):
 - `src/i18n/packed.ts` is generated: take either side, then re-run
   `node scripts/build-draw-i18n.mjs`. Never hand-merge it.
 - Catalogs (`src/i18n/*.ts`) and other lists (validate-draw steps,
   `test-tiers.mjs` entries) are unioned: keep every branch's block.
-- The editor rig's section list: in-flight branches claim Q (format panel),
+- The editor rig's section list. Taken: Q (format panel),
   R (guides), S (quick-connect), T (commands), U (arrange), V (image export),
   W (mermaid), X/Xb (sync/collab), Y (ink), Z (images), AA (present),
-  AB (Excalidraw), AC (find/minimap), AD (templates). Multi-letter ids need
-  the id parsing from the integration branch; the header's mutant list and
+  AB (Excalidraw), AC (find/minimap), AD (templates), AE to AN, AQ (the whole
+  build); AO and AP belong to the two unfinished branches. A two-letter id is
+  picked after a comma: `DRAW_SECTIONS=,AQ`. The header's mutant list and
   the WebKit `'JNOP'` set are unioned too.
