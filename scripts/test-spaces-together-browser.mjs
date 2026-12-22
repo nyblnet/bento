@@ -318,6 +318,34 @@ await section('presenting a page of the newer blocks', async () => {
   await p.close()
 })
 
+// ---- exports × the newer blocks: what only a browser draws --------------------
+await section('exporting a page of the newer blocks', async () => {
+  const p = await open([{ id: 'home', title: 'Home', blocks: [
+    { id: 'L', type: 'columns' }, { id: 'A', type: 'column', parent: 'L' }, { id: 'a', type: 'p', html: 'left side', parent: 'A' }, { id: 'B', type: 'column', parent: 'L' }, { id: 'b', type: 'p', html: 'right side', parent: 'B' },
+    { id: 'm', type: 'math', html: '\\sqrt{2}' }, { id: 'd', type: 'diagram', html: 'flowchart LR<br>  Start --&gt; Finish' },
+  ] }])
+  const save = async (row) => {
+    await p.locator('button[aria-label^="Save as"]').filter({ visible: true }).first().click()
+    await p.getByRole('menuitem', { name: row }).click()
+    const got = p.waitForEvent('download')
+    await p.locator('[role=dialog]').filter({ visible: true }).last().getByRole('button', { name: /^(Export|Download|Save)/ }).last().click()
+    return (await import('node:fs')).readFileSync(await (await got).path())
+  }
+  const html = (await save(/^Export page as HTML/)).toString('utf8')
+  const q = await ctx.newPage()
+  await q.setContent(html)
+  const see = await q.evaluate(() => {
+    const box = (e) => { const r = e?.getBoundingClientRect(); return r && { x: r.left, y: r.top, w: r.width, h: r.height } }
+    const cols = [...document.querySelectorAll('.col')].map(box), img = document.querySelector('.fig img')
+    return { side: cols.length === 2 && cols[1].x >= cols[0].x + cols[0].w && cols[0].y === cols[1].y, math: box(document.querySelector('.math math')), img: box(img), svg: img?.src.startsWith('data:image/svg+xml') && atob(img.src.split(',')[1]).includes('Finish'), scripts: document.scripts.length }
+  })
+  ok(see.side && see.math?.h > 10 && see.img?.w > 80 && see.svg && see.scripts === 0, `the web page has the columns side by side, the formula and the diagram drawn (${JSON.stringify(see)})`)
+  await q.close()
+  const names = [...(await save(/^Export page as Word/)).toString('latin1').matchAll(/word\/media\/image\d+\.png/g)].map((m) => m[0])
+  ok(new Set(names).size === 2, `the Word document carries both as pictures (${[...new Set(names)].join(', ')})`)
+  await p.close()
+})
+
 await browser.close()
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)

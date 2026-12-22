@@ -73,7 +73,8 @@ export function download(data: Uint8Array | string, name: string, type: string):
 
 /** What a block's picture is called: its title, else its kind, else the page's. */
 function blockName(doc: SpacesDoc, pageId: string, b: Block): string {
-  const own = plainText(b.html).trim()
+  // a diagram's html is its source, not its name
+  const own = b.type === 'diagram' ? '' : plainText(b.html).trim()
   const page = doc.pages.find((p) => p.id === pageId)?.title ?? ''
   return fileStem(own || page, b.type)
 }
@@ -83,7 +84,7 @@ async function exportBlockImage(h: ExportHost, pageId: string, b: Block, kind: '
   // document yet, and the picture is drawn FROM the document
   h.store.endRun()
   const doc = h.store.doc
-  const title = plainText(b.html).trim()
+  const title = b.type === 'diagram' ? '' : plainText(b.html).trim()
   try {
     const d = (await drawBlocks(doc, pageId, [b.id], { vector: kind === 'svg', title })).get(b.id)
     if (!d) { h.notice(t('That could not be drawn')); return }
@@ -106,7 +107,7 @@ async function figuresFor(doc: SpacesDoc, pageIds: string[], format: PageFormat)
   for (const pid of pageIds) {
     const page = doc.pages.find((p) => p.id === pid)
     if (!page) continue
-    const ids = page.blocks.filter(drawnInExports).map((b) => b.id)
+    const ids = page.blocks.filter((b) => drawnInExports(b, format)).map((b) => b.id)
     if (!ids.length) continue
     // a VECTOR where the block is one and the target can show it (HTML); a
     // PNG for everything Word gets and for every HTML-made drawing

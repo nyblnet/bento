@@ -33,6 +33,13 @@
 // are made in the browser (exportimage.ts) and arrive in `figures`; without one
 // such a block is written as the table of what it shows.
 
+import { headerLength } from './fields.ts'
+import { relCtx, type RelCtx } from './relations.ts'
+import { trashedIds } from './trash.ts'
+import { outlineOf } from './nav.ts'
+import { shareOf } from './columns.ts'
+import { texToTree, scanMath, sourceOf, type MathTree } from './mathtex.ts'
+import { diagramSource } from './diagram/source.ts'
 import type { Block, Page, SpacesDoc } from './model.ts'
 import { linkCard } from './model.ts'
 import { t } from './i18n.ts'
@@ -42,7 +49,6 @@ import { tokenize } from './highlight.ts'
 import { mediaPlayback } from './blocks.ts'
 import { viewEmbed, anchorOf } from './embed.ts'
 import { fieldByKey } from './fields.ts'
-import { readableOf } from './query.ts'
 import { noteOf } from './footnotes.ts'
 import {
   PLAIN, resolvePageDesign, fontStack, fontAssetUri, assetFamily, FONT_ROLES, FONT_STACKS,
@@ -50,7 +56,7 @@ import {
 } from './designs.ts'
 import {
   exportPages, blockTree, inlineSegs, plainText, notesOnPage, pictureOf, remoteHost, viewTable, toBase64,
-  inkOf, LIST_KIND,
+  inkOf, LIST_KIND, propText, workedOut, embedWhy,
   type BlockNode, type Seg, type PageNotes, type Picture, type ExportPage,
 } from './exportcommon.ts'
 
@@ -223,13 +229,17 @@ a.card:hover{border-color:var(--accent)}
 .pagelink{display:inline-flex;align-items:center;gap:.4em;padding:4px 10px;margin:.3em 0;border:1px solid var(--rule);border-radius:999px;text-decoration:none;font-weight:500}
 .prop{display:flex;gap:.8em;margin:.15em 0;font-size:.94em}
 .prop .k{color:var(--muted);min-width:7em}
+.cols{display:flex;gap:28px;align-items:flex-start;margin:.4em 0}
+.col{flex:1 1 0;min-width:0}.col>:first-child{margin-top:0}
+.math{margin:.9em 0;overflow-x:auto;overflow-y:hidden;text-align:center}
+.contents{list-style:none;padding:0;margin:.8em 0}.contents li{margin:.15em 0}.contents .l2{padding-inline-start:1.2em}.contents .l3{padding-inline-start:2.4em}
 .embed{margin:.8em 0;padding:4px 0 4px 14px;border-inline-start:2px solid var(--accent)}
 .embed>.src{font-size:.82em;color:var(--muted);margin:0 0 4px}
 .notes{margin-top:2.4em;padding-top:.8em;border-top:1px solid var(--rule);font-size:.88em;color:var(--muted)}
 .notes ol{padding-inline-start:1.4em}
 .notes a.back{text-decoration:none;margin-inline-start:.3em}
 .foot{max-width:var(--measure);margin:0 auto;padding:0 28px 40px;font-size:12px;color:var(--muted)}
-@media (max-width:600px){.page{padding:32px 18px 48px}.cover{height:150px}}
+@media (max-width:600px){.cols{flex-direction:column;gap:0}.col{width:100%}.page{padding:32px 18px 48px}.cover{height:150px}}
 @media print{
 @page{margin:18mm 16mm}
 body,.page{background:#fff}
@@ -260,6 +270,8 @@ interface Ctx {
   /** footnote labels whose back-reference id has been written on this page */
   refsDone: Set<number>
   chain: string[]
+  rel: RelCtx
+  trash: ReadonlySet<string>
 }
 
 const dataUri = (p: Picture): string => `data:${p.mime};base64,${toBase64(p.bytes)}`
@@ -274,6 +286,29 @@ function hrefFor(s: Seg, c: Ctx): string {
   return ''
 }
 
+/**
+ * A formula as MathML, from the CHECKED tree (mathtex.ts): the tags and
+ * attribute names are ones its allowlist admitted, the values escaped here.
+ */
+function mathHtml(n: MathTree | string): string {
+  if (typeof n === 'string') return escText(n)
+  const ns = n.tag === 'svg' ? ' xmlns="http://www.w3.org/2000/svg"' : ''
+  return `<${n.tag}${ns}${n.attrs.map(([k, v]) => ` ${k}="${escAttr(v)}"`).join('')}>${n.kids.map(mathHtml).join('')}</${n.tag}>`
+}
+
+/** Text with its `$…$` drawn; one that cannot be drawn stays as it was typed. */
+function words(text: string): string {
+  let out = ''
+  let at = 0
+  for (const hit of text.includes('$') ? scanMath(text) : []) {
+    const r = texToTree(hit.src, hit.display)
+    if (!r.ok) continue
+    out += escText(text.slice(at, hit.at)) + mathHtml(r.tree)
+    at = hit.end
+  }
+  return out + escText(text.slice(at))
+}
+
 /** Inline segments → html. The text is escaped; the tags are ours. */
 function inline(segs: Seg[], c: Ctx): string {
   let out = ''
@@ -285,7 +320,7 @@ function inline(segs: Seg[], c: Ctx): string {
       continue
     }
     if (s.br) { out += '<br>'; continue }
-    let h = escText(s.text)
+    let h = s.code ? escText(s.text) : words(s.text)
     if (s.code) h = `<code>${h}</code>`
     if (s.sup) h = `<sup>${h}</sup>`
     if (s.sub) h = `<sub>${h}</sub>`
@@ -331,6 +366,9 @@ function toneWord(tone: string): string {
     default: return tone
   }
 }
+
+const propHtml = (label: string, v: string, id = ''): string =>
+  `<div class="prop"${id}><span class="k">${escText(label)}</span><span class="v">${escText(v)}</span></div>`
 
 /** An id attribute for a block some link in the export points at. */
 const idOf = (b: Block, c: Ctx): string => (c.blockAnchor.has(b.id) ? ` id="${c.blockAnchor.get(b.id)}"` : '')
@@ -422,7 +460,7 @@ function block(n: BlockNode, c: Ctx): string {
     }
     case 'pagelink': {
       const target = String(b.page ?? '')
-      const page = c.doc.pages.find((p) => p.id === target)
+      const page = c.trash.has(target) ? undefined : c.doc.pages.find((p) => p.id === target)
       const title = escText(page?.title || t('Untitled'))
       if (!page) return `<p${id}><span class="pagelink dead">[[?]]</span></p>`
       const href = c.pageAnchor.get(page.id)
@@ -432,15 +470,12 @@ function block(n: BlockNode, c: Ctx): string {
       const view = viewEmbed(b, c.doc, c.chain)
       const anchor = anchorOf(b)
       if (!view.ok) {
-        const why = view.why === 'cycle' ? t('This embed is inside itself — the loop stops here.')
-          : view.why === 'depth' ? t('Embeds are not followed deeper than this.')
-            : view.why === 'no-section' ? t('No section named {name} on this page.', { name: view.anchor ?? '' })
-              : t('This embed points at a page that is not here.')
-        return `<div class="embed"${id}><p class="src">${escText(view.page?.title ?? '')}</p><p class="missing">${escText(why)}</p></div>`
+        const why = embedWhy(view.why, view.anchor)
+        return `<div class="embed"${id}><p class="src">${escText(view.why === 'trashed' ? '' : view.page?.title ?? '')}</p><p class="missing">${escText(why)}</p></div>`
       }
       const src = escText(anchor ? `${view.page.title} › ${anchor}` : view.page.title)
       const href = c.pageAnchor.get(view.page.id)
-      const inner: Ctx = { ...c, chain: [...c.chain, view.page.id] }
+      const inner: Ctx = { ...c, chain: [...c.chain, view.key] }
       const body = nodes(blockTree({ ...view.page, blocks: view.blocks }), inner)
       c.pictures = inner.pictures
       c.remote = inner.remote
@@ -460,10 +495,28 @@ function block(n: BlockNode, c: Ctx): string {
       const key = String((b as { key?: unknown }).key ?? '')
       const f = fieldByKey(c.doc, key)
       const label = typeof f?.label === 'string' && f.label ? f.label : key
-      const v = readableOf(f, (b as { value?: unknown }).value) || '—'
-      return `<div class="prop"${id}><span class="k">${escText(label)}</span><span class="v">${escText(v)}</span></div>`
+      const v = propText(c.rel, c.doc.pages.find((p) => p.blocks.includes(b)), f, (b as { value?: unknown }).value)
+      return propHtml(label, v, id)
     }
-    case 'chart': case 'canvas': case 'view':
+    case 'columns': return `<div class="cols"${id}>${kids()}</div>`
+    case 'column': {
+      const page = c.doc.pages.find((p) => p.blocks.includes(b))
+      const share = page ? shareOf(page.blocks, b) : undefined
+      return `<div class="col"${id}${share !== undefined ? ` style="flex-grow:${(share * 100).toFixed(2)}"` : ''}>${kids()}</div>`
+    }
+    case 'math': {
+      const src = sourceOf(b.html)
+      const r = src.trim() ? texToTree(src, true) : null
+      return r?.ok ? `<div class="math"${id}>${mathHtml(r.tree)}</div>` : `<pre${id}><code>${escText(src)}</code></pre>`
+    }
+    case 'toc': {
+      const page = c.doc.pages.find((p) => p.blocks.includes(b))
+      return `<ul class="contents"${id}>` + outlineOf(page).map((h) => {
+        const to = c.blockAnchor.get(h.id)
+        return `<li class="l${h.level}">${to ? `<a href="#${to}">${escText(h.text)}</a>` : escText(h.text)}</li>`
+      }).join('') + '</ul>'
+    }
+    case 'chart': case 'canvas': case 'view': case 'diagram':
       return figure(n, c)
     default:
       // AN UNKNOWN TYPE IS ITS TEXT — the format's own rule (README), so a
@@ -476,17 +529,18 @@ function block(n: BlockNode, c: Ctx): string {
 function figure(n: BlockNode, c: Ctx): string {
   const b = n.b
   const id = idOf(b, c)
-  const title = plainText(b.html).trim()
+  const title = b.type === 'diagram' ? '' : plainText(b.html).trim()
   const drawn = c.figures.get(b.id)
   if (drawn) {
     c.pictures++
-    const alt = title || (b.type === 'chart' ? t('Chart') : b.type === 'canvas' ? t('Canvas') : t('Issues'))
+    const alt = title || (b.type === 'chart' ? t('Chart') : b.type === 'canvas' ? t('Canvas') : b.type === 'diagram' ? t('Diagram') : t('Issues'))
     // a drawing copied from the page's HTML (a board, a calendar) carries its
     // own heading; a native SVG (a timeline, a workload, a chart) is the plot
     // alone, so its name is written above it as the page shows it
     const cap = drawn.mime === 'image/svg+xml' && title ? `<p class="figtitle">${escText(title)}</p>` : ''
     return `<div class="fig"${id}>${cap}${picture(drawn, alt, undefined, 'drawn')}</div>`
   }
+  if (b.type === 'diagram') return `<pre${id}><code>${escText(diagramSource(b.html))}</code></pre>`
   if (b.type === 'view') {
     const v = viewTable(c.doc, b, t('Untitled'))
     const rows = [v.head.map((h, i) => (i === 0 ? t('Page') : h)), ...v.rows.map((r) => r.cells)]
@@ -563,6 +617,8 @@ export function pageToHtml(doc: SpacesDoc, rootId: string, opts: HtmlExportOpts 
   const blockAnchor = new Map<string, string>()
   const included = new Set(list.map((e) => e.page.id))
   for (const { page } of list) {
+    // a table of contents links every heading of its page
+    if ((page.blocks ?? []).some((b) => b.type === 'toc')) for (const h of outlineOf(page)) if (!blockAnchor.has(h.id)) blockAnchor.set(h.id, `b${blockAnchor.size + 1}`)
     const text = JSON.stringify(page.blocks ?? [])
     for (const m of text.matchAll(/#p\/([^"\\/]+)\/([A-Za-z][A-Za-z0-9_-]{0,63})/g)) {
       if (included.has(m[1]) && !blockAnchor.has(m[2])) blockAnchor.set(m[2], `b${blockAnchor.size + 1}`)
@@ -570,7 +626,7 @@ export function pageToHtml(doc: SpacesDoc, rootId: string, opts: HtmlExportOpts 
   }
   const c: Ctx = {
     doc, figures: opts.figures ?? new Map(), pageAnchor, blockAnchor,
-    pictures: 0, remote: 0, scope: 'p1', refsDone: new Set(), chain: [],
+    pictures: 0, remote: 0, scope: 'p1', refsDone: new Set(), chain: [], rel: relCtx(doc), trash: trashedIds(doc),
   }
   const measure = Math.round(numeric(doc.theme?.measure, 480, 1400, 720))
   const designs: Design[] = []
@@ -594,7 +650,9 @@ export function pageToHtml(doc: SpacesDoc, rootId: string, opts: HtmlExportOpts 
       if (up) parts.push(`<p class="crumb"><a href="#${pageAnchor.get(up.page.id)}">${escText(up.page.title || t('Untitled'))}</a></p>`)
     }
     parts.push(`<h1 class="title">${escText(page.title || t('Untitled'))}</h1>`)
-    parts.push(nodes(blockTree(page), c))
+    const tree = blockTree(page)
+    const head = headerLength(page)
+    parts.push(nodes(tree.slice(0, head), c), ...workedOut(c.rel, page).map((w) => propHtml(w.label, w.text)), nodes(tree.slice(head), c))
     parts.push(notesHtml(page, c))
     // a page's own width, as the screen reads it (model.ts Page.width): a
     // board takes the room it needs unless the page says otherwise

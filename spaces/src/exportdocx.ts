@@ -28,6 +28,12 @@
 // (exportimage.ts) and PNG stand-ins for pictures Word cannot show (WebP, SVG)
 // are made in the browser and handed in.
 
+import { headerLength } from './fields.ts'
+import { relCtx, type RelCtx } from './relations.ts'
+import { trashedIds } from './trash.ts'
+import { outlineOf } from './nav.ts'
+import { sourceOf } from './mathtex.ts'
+import { diagramSource } from './diagram/source.ts'
 import type { Page, SpacesDoc } from './model.ts'
 import { linkCard } from './model.ts'
 import { t } from './i18n.ts'
@@ -35,12 +41,11 @@ import { TONE, mediaPlayback } from './blocks.ts'
 import { tokenize } from './highlight.ts'
 import { viewEmbed, anchorOf } from './embed.ts'
 import { fieldByKey } from './fields.ts'
-import { readableOf } from './query.ts'
 import { noteOf } from './footnotes.ts'
 import { PLAIN, resolvePageDesign, type Design } from './designs.ts'
 import { writeZip, type ZipEntry } from '../../kernel/src/convert/zip.ts'
 import {
-  exportPages, blockTree, inlineSegs, plainText, notesOnPage, pictureOf, remoteHost, viewTable, inkOf,
+  exportPages, blockTree, inlineSegs, plainText, notesOnPage, pictureOf, remoteHost, viewTable, inkOf, propText, workedOut, embedWhy,
   LIST_KIND, type BlockNode, type Seg, type PageNotes, type Picture,
 } from './exportcommon.ts'
 
@@ -143,6 +148,8 @@ interface Ctx {
   rtl: boolean
   width: number
   chain: string[]
+  rel: RelCtx
+  trash: ReadonlySet<string>
 }
 
 /**
@@ -455,7 +462,7 @@ function block(n: BlockNode, c: Ctx): string {
     }
     case 'pagelink': {
       const target = String(b.page ?? '')
-      const page = c.doc.pages.find((p) => p.id === target)
+      const page = c.trash.has(target) ? undefined : c.doc.pages.find((p) => p.id === target)
       const title = page?.title || t('Untitled')
       const bm = page ? c.pageMark.get(page.id) : undefined
       const text = textRuns('→ ' + title, { style: bm ? 'Hyperlink' : undefined })
@@ -463,10 +470,10 @@ function block(n: BlockNode, c: Ctx): string {
     }
     case 'embed': {
       const view = viewEmbed(b, c.doc, c.chain)
-      if (!view.ok) return note(view.why === 'cycle' ? t('This embed is inside itself — the loop stops here.') : t('This embed points at a page that is not here.'), c)
+      if (!view.ok) return note(embedWhy(view.why, view.anchor), c)
       const anchor = anchorOf(b)
       const head = para({ style: 'Caption', keepNext: true }, mark + textRuns(anchor ? `${view.page.title} › ${anchor}` : view.page.title, {}), c)
-      c.chain.push(view.page.id)
+      c.chain.push(view.key)
       try {
         const saved = { box: c.box, quote: c.quote }
         c.box = { line: c.accent, fill: c.box?.fill ?? '' }
@@ -489,15 +496,26 @@ function block(n: BlockNode, c: Ctx): string {
       const key = String((b as { key?: unknown }).key ?? '')
       const f = fieldByKey(c.doc, key)
       const label = typeof f?.label === 'string' && f.label ? f.label : key
-      const v = readableOf(f, (b as { value?: unknown }).value) || '—'
-      return para({ spacing: '<w:spacing w:before="0" w:after="40"/>' }, mark + textRuns(label + ': ', { color: c.muted }) + textRuns(v, {}), c)
+      return propPara(label, propText(c.rel, c.doc.pages.find((p) => p.blocks.includes(b)), f, (b as { value?: unknown }).value), c, mark)
     }
-    case 'chart': case 'canvas': case 'view':
+    // Word has no columns inside a page of text that would not reflow the rest
+    // of it, so side by side reads in order: the first column, then the next
+    case 'columns': case 'column': return (mark ? para({}, mark, c) : '') + kids()
+    case 'toc':
+      return outlineOf(c.doc.pages.find((p) => p.blocks.includes(b))).map((h, i) => {
+        const to = c.blockMark.get(h.id)
+        const text = textRuns(h.text, to ? { style: 'Hyperlink' } : {})
+        return nested(c, (h.level - 1) * 280, () => para({ spacing: '<w:spacing w:before="0" w:after="40"/>' }, (i ? '' : mark) + (to ? `<w:hyperlink w:anchor="${to}">${text}</w:hyperlink>` : text), c))
+      }).join('') || para({}, mark, c)
+    case 'chart': case 'canvas': case 'view': case 'diagram': case 'math':
       return figure(n, c, mark)
     default:
       return para({}, mark + runs(b.html, c), c) + kids()
   }
 }
+
+const propPara = (label: string, v: string, c: Ctx, mark = ''): string =>
+  para({ spacing: '<w:spacing w:before="0" w:after="40"/>' }, mark + textRuns(label + ': ', { color: c.muted }) + textRuns(v, {}), c)
 
 function designOf(c: Ctx): Design {
   return resolvePageDesign(c.doc, c.chain[0])?.design ?? PLAIN
@@ -505,12 +523,14 @@ function designOf(c: Ctx): Design {
 
 function figure(n: BlockNode, c: Ctx, mark: string): string {
   const b = n.b
-  const title = plainText(b.html).trim()
+  const source = b.type === 'diagram' ? diagramSource(b.html) : b.type === 'math' ? sourceOf(b.html) : undefined
+  const title = source === undefined ? plainText(b.html).trim() : b.type === 'math' ? source.trim() : ''
   const drawn = c.opts.figures?.get(b.id)
   if (drawn && (drawn.mime === 'image/png' || drawn.mime === 'image/jpeg')) {
-    const alt = title || (b.type === 'chart' ? t('Chart') : b.type === 'canvas' ? t('Canvas') : t('Issues'))
+    const alt = title || (b.type === 'chart' ? t('Chart') : b.type === 'canvas' ? t('Canvas') : b.type === 'diagram' ? t('Diagram') : b.type === 'math' ? t('Equation') : t('Issues'))
     return para({}, mark + pictureRun(drawn, alt, c), c)
   }
+  if (source !== undefined) return para({ style: 'Code' }, mark + textRuns(source, {}), c)
   if (b.type === 'view') {
     const v = viewTable(c.doc, b, t('Untitled'))
     let s = para({ style: 'Heading4', keepNext: true }, mark + textRuns(`${v.title || t('Issues')} · ${v.rows.length + v.more}`, {}), c)
@@ -653,7 +673,7 @@ export function docxParts(doc: SpacesDoc, rootId: string, opts: DocxExportOpts =
     doc, opts, rels: [], media: [], pageMark: new Map(), blockMark: new Map(), bookmarkSeq: 1, nums: [],
     footnotes: [], pictureSeq: 0, stats: { pages: list.length, pictures: 0, remote: 0, footnotes: 0 },
     indent: 0, ink: hex(L.ink, '1E2A3A'), accent: hex(L.accent, 'F7A600'), muted: hex(L.muted, '5B6472'),
-    soft: hex(L.soft, 'F5F7FA'), rule: hex(L.rule, 'E3E8EF'), rtl: doc.theme?.dir === 'rtl', width: pageW - 2880, chain: [],
+    soft: hex(L.soft, 'F5F7FA'), rule: hex(L.rule, 'E3E8EF'), rtl: doc.theme?.dir === 'rtl', width: pageW - 2880, chain: [], rel: relCtx(doc), trash: trashedIds(doc),
   }
   // the fixed relationships first, so their ids never move
   rel(c, `${REL}/styles`, 'styles.xml')
@@ -663,6 +683,7 @@ export function docxParts(doc: SpacesDoc, rootId: string, opts: DocxExportOpts =
   list.forEach((e, i) => c.pageMark.set(e.page.id, `p${i + 1}`))
   const included = new Set(list.map((e) => e.page.id))
   for (const { page } of list) {
+    if ((page.blocks ?? []).some((b) => b.type === 'toc')) for (const h of outlineOf(page)) if (!c.blockMark.has(h.id)) c.blockMark.set(h.id, `b${c.blockMark.size + 1}`)
     for (const m of JSON.stringify(page.blocks ?? []).matchAll(/#p\/([^"\\/]+)\/([A-Za-z][A-Za-z0-9_-]{0,63})/g)) {
       if (included.has(m[1]) && !c.blockMark.has(m[2])) c.blockMark.set(m[2], `b${c.blockMark.size + 1}`)
     }
@@ -676,7 +697,9 @@ export function docxParts(doc: SpacesDoc, rootId: string, opts: DocxExportOpts =
     if (cover) body += para({ pageBreak: i > 0, keepNext: true }, pictureRun(cover, '', c), c)
     const icon = typeof page.icon === 'string' && page.icon && !/^[a-z][A-Za-z]+$/.test(page.icon) ? [...page.icon].slice(0, 2).join('') + ' ' : ''
     body += para({ style: 'Title', pageBreak: i > 0 && !cover }, bookmark(c.pageMark.get(page.id), c) + textRuns(icon + (page.title || t('Untitled')), {}), c)
-    body += nodes(blockTree(page as Page), c, 0)
+    const tree = blockTree(page as Page)
+    const head = headerLength(page)
+    body += nodes(tree.slice(0, head), c, 0) + workedOut(c.rel, page).map((w) => propPara(w.label, w.text, c)).join('') + nodes(tree.slice(head), c, 0)
   })
   if (!body) body = para({}, '', c)
 

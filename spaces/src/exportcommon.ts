@@ -15,6 +15,13 @@
 // writers build their output from those runs alone — the text escaped, the
 // marks spelled by us. No string out of the file is ever pasted into markup.
 
+import { diagramKind, diagramSource } from './diagram/source.ts'
+import { trashedIds } from './trash.ts'
+import { valuesOf, type FieldSpec } from './fields.ts'
+import { relCtx, computedOf, relationLabel, rollupApplies, rollupOf, type RelCtx } from './relations.ts'
+import { pageFormulas, plainOf, renderClock, withFormulas, valueField, isFormula } from './formula.ts'
+import { t, locale } from './i18n.ts'
+import type { EmbedProblem } from './embed.ts'
 import type { Block, Page, SpacesDoc } from './model.ts'
 import { assetValue, effectiveParents } from './model.ts'
 import { parseRuns, type Mark } from './marks.ts'
@@ -50,10 +57,13 @@ export function exportPages(doc: SpacesDoc, rootId: string, subtree: boolean): E
     list.push(p)
     kids.set(p.parent, list)
   }
+  // archived pages stay behind, and so does the Trash: a deleted page must not
+  // leave in a file handed to somebody else
+  const trash = trashedIds(doc)
   const seen = new Set([root.id])
   const walk = (id: string, depth: number) => {
     for (const p of kids.get(id) ?? []) {
-      if (seen.has(p.id) || p.archived) continue
+      if (seen.has(p.id) || p.archived || trash.has(p.id)) continue
       seen.add(p.id)
       out.push({ page: p, depth })
       walk(p.id, depth + 1)
@@ -387,8 +397,12 @@ export function remoteHost(src: string, doc: SpacesDoc): string {
  * LIST or TABLE layout is already a table, and goes as one — selectable text a
  * screen reader can walk beats a picture of the same rows.
  */
-export function drawnInExports(b: Block): boolean {
+export function drawnInExports(b: Block, format: 'html' | 'docx' = 'html'): boolean {
   if (b.type === 'chart' || b.type === 'canvas') return true
+  // …a diagram this build can draw; another kind goes as its source
+  if (b.type === 'diagram') return diagramKind(diagramSource(b.html)).kind === 'flowchart'
+  // a web page has MathML; Word gets the formula as a picture
+  if (b.type === 'math') return format === 'docx'
   if (b.type !== 'view') return false
   const l = layoutOf((b as { layout?: unknown }).layout)
   return l !== 'list' && l !== 'table'
@@ -396,7 +410,7 @@ export function drawnInExports(b: Block): boolean {
 
 /** The blocks a reader can export as a PNG or SVG from their ⋯ menu. */
 export const imageExportable = (b: Block): boolean =>
-  b.type === 'chart' || b.type === 'canvas' || b.type === 'view' || b.type === 'table'
+  b.type === 'chart' || b.type === 'canvas' || b.type === 'view' || b.type === 'table' || b.type === 'diagram'
 
 // ---- file names ------------------------------------------------------------------
 
@@ -409,6 +423,55 @@ export const imageExportable = (b: Block): boolean =>
 export const fileStem = (title: string, fallback: string): string => {
   const clean = (s: string) => (s || '').normalize('NFC').replace(/[^\p{L}\p{M}\p{N}_.-]+/gu, '-').replace(/^[-.]+|[-.]+$/g, '')
   return Array.from(clean(title) || clean(fallback) || 'page').slice(0, 80).join('')
+}
+
+// ---- a page's properties, in words -------------------------------------------------
+
+/** A stored value as words: a relation by its pages' titles, never their ids. */
+export function valueText(ctx: RelCtx, f: FieldSpec | undefined, v: unknown): string {
+  return f?.vt === 'relation' ? relationLabel(ctx, v) : readableOf(valueField(fieldsOf(ctx.doc), f), v)
+}
+
+/**
+ * What a page's header SHOWS AND DOES NOT STORE, as label and words: the way
+ * back of a relation, a rollup, a formula — the lines the Markdown export
+ * writes there too (about.ts).
+ */
+export function workedOut(ctx: RelCtx, page: Page): Array<{ label: string; text: string }> {
+  const values = valuesOf(page)
+  const out = computedOf(ctx, page).map((c) => ({
+    label: c.label, text: c.kind === 'back' ? c.pages.map((p) => p.title || t('Untitled')).join(', ') : c.value.text,
+  }))
+  for (const p of pageFormulas(fieldsOf(ctx.doc), page, values, renderClock(), locale())) {
+    if (values.has(p.field.key)) continue
+    out.push({ label: String(p.field.label ?? p.field.key), text: formulaText(p) })
+  }
+  return out
+}
+
+const formulaText = (p: ReturnType<typeof pageFormulas>[number]): string =>
+  (p.compiled.ok ? readableOf({ key: '', label: '', vt: p.compiled.type ?? 'text' } as FieldSpec, plainOf(p.result.value)) : '') || '—'
+
+/** The words for one of a page's own `prop` blocks. A formula is computed, whatever an older build stored. */
+export function propText(ctx: RelCtx, page: Page | undefined, f: FieldSpec | undefined, v: unknown): string {
+  if (f && page && isFormula(f)) {
+    const p = pageFormulas(fieldsOf(ctx.doc), page, valuesOf(page), renderClock(), locale()).find((x) => x.field.key === f.key)
+    return p ? formulaText(p) : '—'
+  }
+  if (f && page && f.vt === 'rollup') return (rollupApplies(ctx, page, f) ? rollupOf(ctx, page, f)?.text : '') || '—'
+  return valueText(ctx, f, v) || '—'
+}
+
+/** Why an embed shows nothing, in the words the page uses (render.ts). */
+export function embedWhy(why: EmbedProblem, anchor: string | undefined): string {
+  switch (why) {
+    case 'cycle': return t('This embed is inside itself — the loop stops here.')
+    case 'depth': return t('Embeds are not followed deeper than this.')
+    case 'no-section': return t('No section named {name} on this page.', { name: anchor ?? '' })
+    case 'no-block': return t('The block this embed showed is no longer on this page.')
+    case 'trashed': return t('This page is in the Trash.')
+    default: return t('This embed points at a page that is not here.')
+  }
 }
 
 // ---- a view as rows ----------------------------------------------------------------
@@ -432,13 +495,15 @@ export const VIEW_ROW_CAP = 500
  * any row carries, in the schema's order.
  */
 export function viewTable(doc: SpacesDoc, b: Block, untitled: string): ViewTable {
-  const all = viewRows(doc, (b as { source?: unknown }).source)
+  const schema = fieldsOf(doc)
+  const ctx = relCtx(doc)
+  // formulas computed first, so a view filtered or sorted by one is the view
+  const all = withFormulas(viewRows(doc, (b as { source?: unknown }).source), schema, undefined, locale())
   const rows = sortRows(doc, all.filter((r) => passesFilter(doc, r.values, (b as { filter?: unknown }).filter, r.page)),
     (b as { sort?: unknown }).sort)
-  const fields = fieldsOf(doc).filter((f) => rows.some((r) => {
-    const v = r.values.get(f.key)
-    return v !== undefined && v !== null && v !== ''
-  }))
+  const cell = (r: (typeof rows)[number], f: FieldSpec): string =>
+    f.vt === 'rollup' ? (rollupApplies(ctx, r.page, f) ? rollupOf(ctx, r.page, f)?.text ?? '' : '') : valueText(ctx, f, r.values.get(f.key))
+  const fields = schema.filter((f) => rows.some((r) => cell(r, f) !== ''))
   const label = (f: { label?: unknown; key?: unknown }) =>
     typeof f.label === 'string' && f.label ? f.label : String(f.key ?? '')
   return {
@@ -446,7 +511,7 @@ export function viewTable(doc: SpacesDoc, b: Block, untitled: string): ViewTable
     head: ['', ...fields.map(label)],
     rows: rows.slice(0, VIEW_ROW_CAP).map((r) => ({
       pageId: r.page.id,
-      cells: [r.page.title || untitled, ...fields.map((f) => readableOf(f, r.values.get(f.key)))],
+      cells: [r.page.title || untitled, ...fields.map((f) => cell(r, f))],
     })),
     more: Math.max(0, rows.length - VIEW_ROW_CAP),
   }

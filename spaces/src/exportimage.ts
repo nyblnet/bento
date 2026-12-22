@@ -328,6 +328,9 @@ const r2 = (v: number): string => String(Math.round(v * 100) / 100)
 
 /** The one <svg> a block's drawing is, if it is one: a chart, a timeline, a workload. */
 function soleSvg(el: HTMLElement): SVGSVGElement | null {
+  // a diagram's figure IS the drawing, and a small one is under the size below
+  const dg = el.querySelector<SVGSVGElement>('.sp-dg-fig > svg')
+  if (dg) return dg
   const all = Array.from(el.querySelectorAll('svg')).filter((s) => {
     const r = s.getBoundingClientRect()
     return r.width >= 160 && r.height >= 80

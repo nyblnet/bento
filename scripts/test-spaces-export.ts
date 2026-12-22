@@ -441,5 +441,50 @@ print('|'.join([str('Title' in styles), str('Heading 1' in styles), str('Heading
   rmSync(tmp, { recursive: true, force: true })
 }
 
+// ---- the features that came beside this one (integration) ---------------------
+{
+  const d = {
+    format: 'bento/spaces', version: 1, title: 'S', docId: 'd',
+    fields: [
+      { key: 'due', label: 'Due', vt: 'date' }, { key: 'project', label: 'Project', vt: 'relation', back: 'Tasks' }, { key: 'est', label: 'Estimate', vt: 'number' },
+      { key: 'twice', label: 'Twice', vt: 'formula', formula: 'prop("Estimate") * 2' }, { key: 'sum', label: 'Total', vt: 'rollup', rollup: { rel: 'project', back: true, of: 'est', fn: 'sum' } },
+    ],
+    pages: [
+      { id: 'web', title: 'Website', blocks: [
+        { id: 'c0', type: 'toc', html: 'Contents' }, { id: 'hh', type: 'h1', html: 'Plan & more' },
+        { id: 'L', type: 'columns' }, { id: 'A', type: 'column', parent: 'L', weight: 3 }, { id: 'a', type: 'p', html: 'left $x^2$ for $5 and $10', parent: 'A' }, { id: 'B', type: 'column', parent: 'L' }, { id: 'b', type: 'p', html: 'right', parent: 'B' },
+        { id: 'm', type: 'math', html: '\\frac{a}{b} &lt; <script>1</script>' }, { id: 'dg', type: 'diagram', html: 'flowchart LR<br>  A[&quot;&lt;img src=x&gt;&quot;] --&gt; B' },
+        { id: 'th', type: 'h2', html: 'Folded', toggle: true, open: false }, { id: 'ti', type: 'p', html: 'inside the fold', parent: 'th' },
+        { id: 'lk', type: 'pagelink', page: 'gone', html: 'x' }, { id: 'em', type: 'embed', page: 'gone', html: 'x' },
+        { id: 'one', type: 'embed', page: 't1', block: 'body', html: 'x' },
+        { id: 'v', type: 'view', layout: 'table', html: 'Tasks', source: { has: 'project' } },
+      ] },
+      { id: 't1', title: 'Write copy', blocks: [{ id: 'p1', type: 'prop', key: 'project', value: ['web'], html: 'Project: [[Website]]' }, { id: 'p2', type: 'prop', key: 'est', value: 3, html: 'Estimate: 3' }, { id: 'body', type: 'p', html: 'one block' }] },
+      { id: 'kid', title: 'Kept child', parent: 'web', blocks: [{ id: 'k', type: 'p', html: 'kept words' }] },
+      { id: 'gone', title: 'Deleted child', parent: 'web', trashed: { at: '2026-12-21T00:00:00Z' }, blocks: [{ id: 'g', type: 'p', html: 'secret words' }] },
+      { id: 'under', title: 'Under deleted', parent: 'gone', blocks: [{ id: 'u', type: 'p', html: 'also secret' }] },
+    ],
+  } as unknown as SpacesDoc
+  const html = pageToHtml(d, 'web', { subtree: true }).html
+  const word = new TextDecoder().decode(docxParts(d, 'web', { subtree: true, now: new Date(0) }).parts.find((p) => p.name === 'word/document.xml')!.data)
+  const task = pageToHtml(d, 't1', {}).html
+  for (const [name, out] of [['HTML', html], ['Word', word]] as const) {
+    ok(out.includes('kept words') && !/secret|Deleted child|Under deleted/.test(out), `${name}: a subpage in the Trash, what is under it and its name stay out of the file`)
+    ok(out.includes('Tasks') && out.includes('Write copy') && /Total(?:<[^>]*>|: |\s)*3/.test(out), `${name}: the header says what is worked out — the way back and the rollup`)
+    ok(!/>[^<]*\bweb\b[^<]*</.test(out), `${name}: a relation reads as its page's title, never its id`)
+    ok(/Twice/.test(out) && />6</.test(out), `${name}: a table view has the formula's column, computed`)
+    ok(out.includes('one block') && !out.includes('Estimate: 3'), `${name}: an embed of one block is that block`)
+    ok(out.includes('inside the fold'), `${name}: what a toggle heading folds is there`)
+  }
+  ok(/<div class="cols">\s*<div class="col" style="flex-grow:[\d.]+"><p>left/.test(html), 'HTML: columns side by side, with their widths')
+  ok((html.match(/<math/g) ?? []).length === 2 && html.includes('for $5 and $10'), 'HTML: the equation and the inline formula are MathML, and prices are prose')
+  ok(!/<script|<img src=x/i.test(html), 'HTML: nothing in a formula or a diagram label is markup')
+  ok(/<ul class="contents"><li class="l1"><a href="#(b\d+)">Plan &amp; more<\/a>/.test(html) && new RegExp(`id="${/class="contents"><li class="l1"><a href="#(b\d+)"/.exec(html)?.[1]}"`).test(html), 'HTML: a table of contents links its headings')
+  ok(word.includes('A[&quot;&lt;img src=x&gt;&quot;] --&gt; B'), 'Word: a diagram that could not be drawn is its source, as code')
+  ok(/w:anchor="b\d+"/.test(word), 'Word: a table of contents links its headings')
+  ok(/Project<\/span><span class="v">Website</.test(task) && /Twice<\/span><span class="v">6</.test(task), 'a page\'s own properties: the relation by title, the formula computed')
+  ok(drawnInExports({ id: 'x', type: 'diagram', html: 'flowchart LR' } as Block) && !drawnInExports({ id: 'x', type: 'diagram', html: 'sequenceDiagram' } as Block) && !drawnInExports({ id: 'x', type: 'math' } as Block) && drawnInExports({ id: 'x', type: 'math' } as Block, 'docx'), 'a diagram is drawn; a formula only for Word')
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)
