@@ -131,3 +131,6 @@ below once a change is user-visible in a shipped file.
   and sends the recording as an ordinary file. Audio files whose first bytes
   are webm, ogg, m4a, mp3 or wav get an inline player (play/pause, scrubber,
   duration, 1×/1.5×/2×); video and SVG stay download-only. No format change.
+- Read receipts, opt-in: off unless a reader turns them on; then "Seen by" under
+  their newest message and in a message's controls, for the others who share.
+  Stored in the talk as the additive `seen` map; turning them off removes them.

@@ -37,9 +37,7 @@ talking.
 ## What is here
 
 Channels (create, rename, topic, delete), messages with a little markdown,
-replies, threads, @mentions, files, reactions, edit and delete of your own messages, unread marks, search with filters
-replies, threads, @mentions, files, reactions, polls, edit and delete of your own messages, unread marks, search
-replies, threads, @mentions, files, reactions, edit and delete of your own messages, unread marks, history import (below), search
+replies, threads, @mentions, files, reactions, polls, opt-in read receipts, edit and delete of your own messages, unread marks, history import (below), search with filters
 across the open talk, who is here now and who is typing, save and recovery,
 a password (below), light and dark themes, a phone layout, translations
 (below), and the scripting surface every bento app has (`window.bento`: `doc`, `read()`, `serialize()`, `loadDoc()`, `post()`,
@@ -407,6 +405,17 @@ dialog and resolves to what it added (or, as a dry run, would add).
   channel, archived ones included and marked, with its topic, message count and
   last activity, the most recently active first. Type to filter by name or
   topic; ↑ ↓ and Enter open one.
+- **Read receipts, opt-in.** *Read receipts* above your name in the sidebar
+  turns them on for you in this talk. They are **off** until you do. While
+  they are on, how far you have read each channel is written into the talk,
+  and you see how far the others who share have read: "Seen by Ana, Ben"
+  under your newest message, and the full list, with when, from the eye in
+  any of your messages' controls. If you do not share, you see nobody's (as
+  in Signal). Turning them off deletes yours from the talk; copies of the file
+  saved before that keep them, and the dialog says so. The choice is kept in
+  this browser by `docId`; what it shares is in the file. A copy that cannot
+  write shares none and shows none. A receipt is a claim, like a message's
+  author: a copy can write one under anyone's author id.
 
 ### Markdown export
 
@@ -522,12 +531,9 @@ built from the packed table, so it cannot offer a different set.
           "poll": { "q": "Lunch?", "options": ["Pizza", "Sushi"] } } ] } ],
   "assets": { "s…": "data:application/octet-stream;base64,…" },
   "reacts": { "m… 👍 u…": 1764500000000, "m… 🦊 u…": 1764500001000 },
-  "pins": { "m…": { "by": "u…", "at": 1764500000000 } } }
-  "reacts": { "m… 👍 u…": 1764500000000 },
   "pins": { "m…": { "by": "u…", "at": 1764500000000 } },
-  "votes": { "m… 0 u…": 1764500200000 } }
-  "reacts": { "m… 👍 u…": 1764500000000 },
-  "pins": { "m…": { "by": "u…", "at": 1764500000000 } },
+  "votes": { "m… 0 u…": 1764500200000 },
+  "seen": { "c-general u…": { "m": "m…", "at": 1764500000000, "name": "Ben" } },
   "previewText": true }
 ```
 
@@ -563,6 +569,14 @@ built from the packed table, so it cannot offer a different set.
   for off), who made it (an author id, a claim) and when, as one value so a
   race cannot pair one person's value with another's name; it stays when it is
   off, and names nobody when it is not the value in force.
+- `seen` is optional too: read receipts, one key per `"<channelId> <authorId>"`,
+  so two people reading at once never write the same key, and the map merges
+  per key like `pins`. `m` is the newest message that reader had seen in that
+  channel; a receipt covers every message up to it. Written only for a reader
+  who turned receipts on, at most once every 10 seconds a channel and only
+  when it moves; deleted when they turn them off, and with its channel. A
+  receipt naming a message that is not here says nothing. The author id and
+  the name are claims. A fresh talk drops them; every other copy keeps them.
 - `re` is the id of the message a reply answers, in the same channel. A thread
   is the root and everything whose `re` chain reaches it; the walk stops at a
   parent that is gone and at a cycle, so any file resolves.
@@ -591,6 +605,7 @@ built from the packed table, so it cannot offer a different set.
   rewrites (kernel `registerPreview`).
 - What a reader has read, which channels they muted, their open channel, their open thread, their draft
 - What a reader has read, which channels they muted or starred, their open channel, their open thread, their draft
+- What a reader has read (unless they share read receipts, above), which channels they muted, their open channel, their open thread, their draft
   and their name are in the browser's storage or in memory, never in the
   document.
 - `src/sync/crdt.ts` binds the shared sync engine to this shape: `channels` are
@@ -623,6 +638,7 @@ node ../scripts/test-talk-preview.ts        # what the file's thumbnail is made 
 node ../scripts/test-talk-people.ts         # the People panel: ✓, roles, joined/left, as data
 node ../scripts/test-talk-private.ts        # a private talk holds nothing of the open one, and its own keys
 node ../scripts/test-talk-voice.ts          # what is played is decided from bytes; the recorder's type and name
+node ../scripts/test-talk-receipts.ts       # opt-in read receipts: the `seen` map and its rules
 node ../scripts/test-talk-boot-browser.mjs  # the built shell boots and saves (needs Playwright)
 node ../scripts/test-talk-browser.mjs       # the UI, and two people live through the relay code
 node ../scripts/test-talk-scale.mjs         # 10,000 and 50,000 messages: times and budgets (about 25 s)

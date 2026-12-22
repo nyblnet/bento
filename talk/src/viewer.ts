@@ -8,7 +8,9 @@
 // None of it is ever written into the document. Two people opening the same
 // file are two readers — the same rule the suite follows for locale, theme and
 // reduced motion — and a read mark saved into a shared file would tell
-// everyone what one person had seen.
+// everyone what one person had seen. The one exception is a reader's own
+// choice: with read receipts turned on (`sharesSeen`, kept here), receipts.ts
+// writes how far they have read into the talk (model.ts rule 8).
 //
 // Storage goes through the kernel's guarded accessors: reading `localStorage`
 // can throw (blocked site data, sandboxed frames), and a preference must never
@@ -38,7 +40,7 @@ export function setAuthorName(name: string): void { lsSet(NAME_KEY, name.trim().
 
 export const me = (): Author => ({ by: authorId(), name: authorName() || 'Guest' })
 
-interface Marks { read: Record<string, string>; channel?: string; drafts?: Record<string, string>; muted?: Record<string, true>; notify?: true; starred?: Record<string, true> }
+interface Marks { read: Record<string, string>; channel?: string; drafts?: Record<string, string>; muted?: Record<string, true>; notify?: true; starred?: Record<string, true>; receipts?: boolean }
 
 const key = (docId: string): string => `bento-talk-view-${docId}`
 const load = (docId: string): Marks => {
@@ -151,5 +153,16 @@ export function setStarred(docId: string, channelId: string, on: boolean): void 
   if (on) starred[channelId] = true
   else delete starred[channelId]
   m.starred = starred
+  save(docId, m)
+}
+
+/** Has this reader chosen to share read receipts in this talk? OFF unless
+ *  they turned it on. The choice is theirs, kept in this browser by `docId`;
+ *  what it shares is in the file (model.ts rule 8, receipts.ts). */
+export const sharesSeen = (docId: string): boolean => load(docId).receipts === true
+export function setSharesSeen(docId: string, on: boolean): void {
+  const m = load(docId)
+  if (on) m.receipts = true
+  else delete m.receipts
   save(docId, m)
 }

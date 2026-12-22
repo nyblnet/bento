@@ -96,6 +96,7 @@ export function duplicateAsNew(doc: TalkDoc, keepMessages = true, now = new Date
     delete out.blobs
     delete out.pins // they name the old talk's messages and people
     delete out.votes // and so do votes
+    delete out.seen // and so do its read receipts
   }
   return out
 }

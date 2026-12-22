@@ -67,6 +67,7 @@ import {
 } from '../talk/src/model.ts'
 import { TALK_FIELDS, DOC_MAPS } from '../talk/src/docclass.ts'
 import { readHistory, applyImport } from '../talk/src/import.ts'
+import { writeSeen, clearSeen, readersOf, seenBy, dropDanglingSeen, seenKey } from '../talk/src/receipts.ts'
 import { setPreviewText } from '../talk/src/preview.ts'
 
 let failures = 0
@@ -857,6 +858,98 @@ ok(TALK_SHAPE.maps.has('votes'), 'poll votes are a per-key map')
   const oe = local(e, (d) => { unarchiveChannel(d, side.id); archiveChannel(d, side.id, BEN.by, 2100) })
   deliver(c, oe); deliver(e, oc)
   ok(view(c.doc) === view(e.doc), 'an unarchive racing a re-archive converges to one answer on both')
+}
+
+// ---- read receipts: two readers at once ----------------------------------------------
+// `seen` is "<channelId> <authorId>" → { m, at }: two people reading the same
+// channel at the same moment write two keys. A local change here tidies as
+// main.ts does: a receipt whose channel is known deleted goes.
+{
+  const sorted = (d: TalkDoc): string => {
+    const c = JSON.parse(view(d)) as Record<string, unknown>
+    const m = c.seen as Record<string, unknown> | undefined
+    if (m) { if (!Object.keys(m).length) delete c.seen; else c.seen = Object.fromEntries(Object.keys(m).sort().map((k) => [k, m[k]])) }
+    return JSON.stringify(c)
+  }
+  const localS = (r: Replica, fn: (d: TalkDoc) => void): Op[] => local(r, (d) => { fn(d); dropDanglingSeen(d, (id) => r.engine.dead(id)) })
+  const readers = (d: TalkDoc, ch = GENERAL): string => readersOf(d, ch).map((x) => `${x.by}@${x.m}`).sort().join()
+  ok(TALK_SHAPE.maps.has('seen'), 'read receipts are a per-key map')
+
+  const [a, b] = pair(pinSeed())
+  const [m1, m2] = a.doc.channels[0].messages.map((m) => m.id)
+  const oa = localS(a, (d) => { writeSeen(d, GENERAL, ANA, m2, 10) })
+  const ob = localS(b, (d) => { writeSeen(d, GENERAL, BEN, m1, 11) })
+  ok(oa.length === 1 && oa[0].op === 'set' && (oa[0] as { k: string }).k === `seen.${seenKey(GENERAL, ANA.by)}`, 'a receipt is one set on its own key of the map')
+  deliver(a, ob); deliver(b, oa)
+  ok(readers(a.doc) === `${ANA.by}@${m2},${BEN.by}@${m1}` && sorted(a.doc) === sorted(b.doc),
+    `two readers writing receipts at once: both survive, the same on both replicas (${readers(a.doc)})`)
+  ok(seenBy(a.doc, GENERAL, m1, ANA.by).map((r) => r.by).join() === BEN.by && seenBy(b.doc, GENERAL, m1, BEN.by).map((r) => r.by).join() === ANA.by,
+    'and each sees the other\'s')
+
+  // Ben moves on while Ana's next receipt is in flight: still two keys, each the newest
+  const na = localS(a, (d) => { writeSeen(d, GENERAL, ANA, m1, 20) })
+  const nb = localS(b, (d) => { writeSeen(d, GENERAL, BEN, m2, 21) })
+  deliver(a, nb); deliver(b, na)
+  ok(readers(a.doc) === `${ANA.by}@${m1},${BEN.by}@${m2}` && sorted(a.doc) === sorted(b.doc), 'a reader\'s next receipt replaces only their own key')
+
+  // Ben opts out while Ana writes again: his keys go everywhere, hers stays
+  const off = localS(b, (d) => { clearSeen(d, BEN.by) })
+  const again = localS(a, (d) => { writeSeen(d, GENERAL, ANA, m2, 30) })
+  deliver(a, off); deliver(b, again)
+  ok(readers(a.doc) === `${ANA.by}@${m2}` && sorted(a.doc) === sorted(b.doc), `an opt-out deletes that reader's receipts on every copy, and a receipt written meanwhile by someone else survives (${readers(b.doc)})`)
+
+  // a receipt racing its channel's delete
+  const [x, y] = pair(pinSeed())
+  let room = ''
+  deliver(y, localS(x, (d) => { room = addChannel(d, 'room')!.id; post(d, room, ANA, 'in the room', undefined, 1) }))
+  const rm = x.doc.channels.find((c) => c.id === room)!.messages[0].id
+  const late = localS(x, (d) => { writeSeen(d, room, ANA, rm, 2) })
+  const gone = localS(y, (d) => { deleteChannel(d, room) })
+  deliver(y, late); deliver(x, gone)
+  const left = Object.hasOwn(x.doc.seen ?? {}, seenKey(room, ANA.by)) || Object.hasOwn(y.doc.seen ?? {}, seenKey(room, ANA.by))
+  deliver(x, localS(y, (d) => { d.title = 'after' }))
+  ok(left && !Object.hasOwn(x.doc.seen ?? {}, seenKey(room, ANA.by)) && !Object.hasOwn(y.doc.seen ?? {}, seenKey(room, ANA.by)) && sorted(x.doc) === sorted(y.doc),
+    'dropping a channel drops its receipts: one that raced the delete is gone on every copy after the next change')
+  const [p1, p2] = pair(pinSeed())
+  deliver(p2, localS(p1, (d) => { writeSeen(d, GENERAL, ANA, d.channels[0].messages[0].id, 3) }))
+  let side = ''
+  deliver(p2, localS(p1, (d) => { side = addChannel(d, 'side')!.id; writeSeen(d, side, ANA, post(d, side, ANA, 's', undefined, 4)!.id, 5) }))
+  deliver(p1, localS(p2, (d) => { deleteChannel(d, side) }))
+  ok(readersOf(p1.doc, GENERAL).length === 1 && Object.keys(p1.doc.seen ?? {}).join() === seenKey(GENERAL, ANA.by) && sorted(p1.doc) === sorted(p2.doc),
+    'deleting a channel takes its receipts on every copy and leaves the other channels\'')
+}
+
+// ---- the mutant: receipts as ONE value must lose one ----------------------------------
+{
+  const WRONG = shape('channels', 'messages', 'text', ['reacts', 'pins'], TALK_FIELDS)
+  class Wrong extends SyncEngine { constructor(actor: string) { super(actor, WRONG) } }
+  const [a, b] = pair(pinSeed(), Wrong)
+  const [m1, m2] = a.doc.channels[0].messages.map((m) => m.id)
+  const oa = local(a, (d) => { writeSeen(d, GENERAL, ANA, m2, 10) })
+  const ob = local(b, (d) => { writeSeen(d, GENERAL, BEN, m1, 11) })
+  deliver(a, ob); deliver(b, oa)
+  const n = readersOf(a.doc, GENERAL).length
+  ok(n === 1, `mutant (seen not a map) loses a receipt: ${n} of 2 survive — so the rows above are measuring the binding`)
+}
+
+// ---- mixed versions: a copy on the shape from before receipts --------------------------
+{
+  const { seen: _seen, ...BEFORE } = TALK_FIELDS
+  void _seen
+  const OLD = shape('channels', 'messages', 'text', ['reacts', 'pins'], BEFORE)
+  class Old extends SyncEngine { constructor(actor: string) { super(actor, OLD) } }
+  const s = pinSeed()
+  const [a] = pair(s)
+  const [, old] = pair(s, Old)
+  const m1 = a.doc.channels[0].messages[0].id
+  deliver(old, local(a, (d) => { writeSeen(d, GENERAL, ANA, m1, 10) }))
+  const literal = `seen.${seenKey(GENERAL, ANA.by)}`
+  ok(Object.hasOwn(old.doc, literal) && old.doc.seen === undefined, 'a copy on the shape before receipts keeps one as a literal top-level key (nothing is lost)')
+  const quiet = local(old, (d) => { post(d, GENERAL, BEN, 'from the older copy', undefined, 12) })
+  ok(!quiet.some((o) => o.op === 'set' && String((o as { k?: string }).k).startsWith('seen')), 'and never sends it back')
+  const reopened = parseDoc(JSON.stringify(old.doc))
+  ok(reopened.ok && !Object.hasOwn(reopened.doc, literal) && readersOf(reopened.doc, GENERAL).map((r) => r.by).join() === ANA.by,
+    'opening its saved file with this build folds the key back: the receipt reads again')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

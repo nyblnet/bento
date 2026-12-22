@@ -17,7 +17,7 @@
 // 2. Nothing about the VIEWER is here: what someone has read, which channel
 //    they had open, their draft and their display name are theirs (viewer.ts),
 //    exactly as locale and theme are. Two people opening one file are two
-//    readers.
+//    readers. ONE opt-in exception, rule 8.
 //
 // 3. Reactions are a doc-level MAP, one key per (message, emoji, person), and
 //    not a field of the message. As a message field they would be one
@@ -42,6 +42,13 @@
 //    props one register per key, and an archive is one fact about one channel.
 //    A post racing an archive is a child node beside a prop, so both land.
 //    What a reader STARRED is rule 2's (viewer.ts).
+// 8. Read receipts are rule 2's exception, and only for a reader who CHOSE to
+//    share them (receipts.ts): a doc-level MAP `seen`, one key per (channel,
+//    reader), `"<channelId> <authorId>"` → `{ m, at }`, the newest message that
+//    reader has seen there. One key per reader per channel, so two people
+//    reading at once never write the same key. Nothing is written for a
+//    reader who did not opt in, and opting out deletes their keys. Like
+//    `by`, a key's author id is a CLAIM by the copy that wrote it.
 //
 // Formats are additive (docs/PLATFORM.md §3): every key this build does not
 // know is kept through load and save.
@@ -136,6 +143,11 @@ export interface Archive { by: string; at: number }
  *  (their clock). */
 export interface Pin { by: string; at: number }
 
+/** How far one reader has read in one channel (rule 8): the id of the newest
+ *  message they had seen, when (their clock), and the name they read under.
+ *  All of it is the writing copy's claim. */
+export interface Seen { m: string; at: number; name?: string; [extra: string]: unknown }
+
 export interface TalkDoc {
   format: typeof FORMAT
   version: number
@@ -154,6 +166,8 @@ export interface TalkDoc {
   /** May the file's thumbnail show the latest messages (preview.ts)? Only
    *  `true` does; absent, or anything else, shows the title and channels. */
   previewText?: boolean
+  /** `"<channelId> <authorId>"` → how far that reader has read. Rule 8. */
+  seen?: Record<string, Seen>
   assets?: Record<string, string>
   blobs?: Record<string, BlobRef>
   collab?: CollabCreds
@@ -309,6 +323,7 @@ export function parseDoc(text: string): ParseResult {
   if (doc.reacts !== undefined && !isObj(doc.reacts)) { delete doc.reacts; repaired.push('reactions') }
   if (doc.pins !== undefined && !isObj(doc.pins)) { delete doc.pins; repaired.push('pins') }
   if (doc.votes !== undefined && !isObj(doc.votes)) { delete doc.votes; repaired.push('votes') }
+  if (doc.seen !== undefined && !isObj(doc.seen)) { delete doc.seen; repaired.push('read receipts') }
   // A newer build's file opens, locked: this build may not understand what it
   // would be rewriting.
   if (doc.version > VERSION) return { ok: true, doc, repaired, frozen: 'version' }
@@ -571,6 +586,8 @@ export function deleteChannel(doc: TalkDoc, id: string): boolean {
   doc.channels = doc.channels.filter((c) => c.id !== id)
   if (doc.pins) for (const m of ch.messages) if (Object.hasOwn(doc.pins, m.id)) delete doc.pins[m.id]
   for (const m of ch.messages) dropVotes(doc, m.id)
+  // how far each reader had read in it goes with it (rule 8)
+  if (isObj(doc.seen)) for (const k of Object.keys(doc.seen)) if (k.startsWith(id + ' ')) delete doc.seen[k]
   dropUnusedAssets(doc, ch.messages.flatMap((m) => filesOf(m).map((f) => f.key)))
   return true
 }

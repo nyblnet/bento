@@ -36,6 +36,7 @@ import { openImport, importBadge } from './importui.ts'
 import { Sidebar } from './sidebar.ts'
 import { wireComposer, wireFormatKeys, relabelComposers } from './composer.ts'
 import { labelVoice, wireVoice } from './voice.ts'
+import { EYE, type Receipts } from './seenui.ts'
 import type { Store } from './store.ts'
 import type { ViewActions } from './commands.ts'
 import { Attention, wireJumps } from './attentionui.ts'
@@ -180,6 +181,8 @@ interface RowOpts {
   noQuote?: boolean
   /** the message is pinned in its channel */
   pinned?: boolean
+  /** this reader's own message, and they share read receipts: it offers "Seen by" */
+  seen?: boolean
 }
 
 /** Put `want` into `list` in order, moving as few nodes as the change needs:
@@ -229,6 +232,8 @@ export class View {
   private banners = new Set<() => void>()
   /** the tab title's count, the app badge, notifications (attentionui.ts) */
   private attention: Attention
+  /** Read receipts (seenui.ts), set by main.ts once the view exists. */
+  receipts: Receipts | null = null
 
   constructor(root: HTMLElement, host: ViewHost) {
     this.root = root
@@ -771,6 +776,7 @@ export class View {
     if (document.hidden || this.query || !this.atEnd() || this.activity?.open) return
     markRead(this.store.doc, this.store.channelId)
     this.paintChannels()
+    this.receipts?.read(this.store.channelId)
   }
 
   /** `mine`: this person made the change (follow it to the end). */
@@ -784,6 +790,7 @@ export class View {
     this.paintPeople()
     this.paintTyping()
     this.afterPaint?.()
+    this.receipts?.paint()
   }
 
   private paintList(mine: boolean): void {
@@ -832,6 +839,7 @@ export class View {
     // one pass each, not one walk a row (model.ts reactionIndex)
     const reactIdx = reactionIndex(doc)
     const byId = messageIndex(ch)
+    const sharing = this.receipts?.sharing() ?? false
     visible.forEach((m, i) => {
       const day = dayKey(m.at)
       if (!prev || dayKey(prev.at) !== day) want.push(this.divider(dayLabel(m.at), 'd' + day))
@@ -846,7 +854,7 @@ export class View {
       const reacts = reactionsIn(reactIdx, m.id)
       const parent = m.re ? byId.get(m.re) : undefined
       const editing = this.editing === m.id && !this.editingPane
-      const opts: RowOpts = { names: this.namesFor(m, known), thread: threads.get(m.id), pinned: isPinned(doc, m.id) }
+      const opts: RowOpts = { names: this.namesFor(m, known), thread: threads.get(m.id), pinned: isPinned(doc, m.id), seen: (sharing && m.by === self) || undefined }
       const sig = JSON.stringify([m.text, m.name, m.at, m.edited ?? 0, cont, reacts, m.re ?? '', parent ? [parent.name, parent.text] : m.re ? 'gone' : '', editing, m.by === self, this.store.readOnly, opts, mentionsOf(m).includes(self), fileStamp(doc, filesOf(m)), pollSig(doc, m)])
       let row = this.rows.get(m.id)
       if (!row || row.sig !== sig) {
@@ -862,6 +870,10 @@ export class View {
       prev = m
     })
     for (const id of [...this.rows.keys()]) if (!live.has(id)) this.rows.delete(id)
+    // who has read this reader's newest message, under it (read receipts)
+    const seen = this.receipts?.line(ch, visible)
+    const seenAt = seen ? want.indexOf(this.rows.get(seen.after)?.el as HTMLElement) : -1
+    if (seen && seenAt >= 0) want.splice(seenAt + 1, 0, seen.el)
     // a replaced or moved row drops the focus on <body>: hold it (focuskeep.ts)
     const held = holdFocus(list)
     placeTtlLine(want, ch, doc) // who turned disappearing messages on or off
@@ -1101,6 +1113,7 @@ export class View {
         act(ICON.edit, t('Edit'), () => { this.editing = m.id; this.editingPane = !!opts.pane; this.paintList(false); this.paintThread(false) }, 'edit')
         act(ICON.bin, t('Delete'), () => this.confirmDelete(ch, m), 'delete')
       }
+      if (own && opts.seen) act(EYE, t('Seen by'), () => this.receipts?.openList(ch.id, m.id), 'seen').classList.add('tk-act-seen')
       art.appendChild(acts)
     }
     this.rowExtra?.(art, m, editing)
