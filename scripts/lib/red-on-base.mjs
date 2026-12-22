@@ -14,9 +14,10 @@
 //     and which are source (taken from the base);
 //   - candidates: which planned steps must show red on base;
 //   - verdict: what a base run's output means (red, green or inconclusive);
-//   - waivers: the `Red-on-base: none — <reason>` trailer, for a change with
-//     no behaviour change (a refactor, a rig for behaviour that already held),
-//     read from every commit of the change (waiverMessages);
+//   - waivers: the `Red-on-base: <rig> none — <reason>` trailer, for a rig
+//     whose rows did not change behaviour (a refactor, a row for what already
+//     held), read from every commit of the change (waiverMessages). One that
+//     names no rig waives nothing (idleLines);
 //   - materialize: the base tree, with the head's rig side laid on top.
 // check.mjs runs the steps and reports; it never counts a waiver or a step it
 // could not run as shown.
@@ -135,20 +136,35 @@ export function verdict({ code, out, timedOut = false }, { added = [], source = 
 }
 
 /**
- * The waivers in commit messages: lines `Red-on-base: none — <reason>` (the
- * whole change) or `Red-on-base: <rig> none — <reason>` (one rig). A dash,
- * en dash or em dash separates the reason, which must not be empty.
+ * The waivers in commit messages: lines `Red-on-base: <rig> none — <reason>`. A
+ * dash, en dash or em dash separates the reason, which must not be empty or left as
+ * `<reason>`. A line that names no rig is listed with `rig: null`: it waives
+ * nothing (waiverFor).
  */
 export function waivers(messages) {
   const out = []
-  for (const line of String(messages).split('\n')) {
+  for (const line of String(messages).split(/\r?\n/)) {
     const m = /^\s*Red-on-base:\s*(?:(\S+)\s+)?none\s*[—–-]+\s*(\S.*)$/i.exec(line)
-    if (m) out.push({ rig: m[1] && m[1].toLowerCase() !== 'none' ? m[1] : null, reason: m[2].trim() })
+    if (m && m[2].trim() !== '<reason>') out.push({ rig: m[1] && m[1].toLowerCase() !== 'none' ? m[1] : null, reason: m[2].trim() })
   }
   return out
 }
-/** The waiver that covers `rig`, if any. */
-export const waiverFor = (list, rig) => list.find((w) => !w.rig || rig.endsWith(w.rig) || rig.split('/').pop() === w.rig)
+/**
+ * The waiver that covers `rig` (a repo path), if any: it names that rig's file or
+ * full path exactly. One without a name used to cover every rig of the change, so
+ * a reason given for one row switched the gate off for all the others.
+ */
+export const waiverFor = (list, rig) => list.find((w) => w.rig === rig || w.rig === rig.split('/').pop())
+/**
+ * What the check prints for each `Red-on-base: … none …` line that can waive nothing: one that
+ * names no rig, several, or a file `known` does not know, or that the form does not
+ * take. A line without "none" is a note on what was shown. The FAIL line of a rig that needs a waiver has the exact line for it.
+ */
+export function idleLines(messages, known = () => true) {
+  const idle = String(messages).split(/\r?\n/).filter((l) => /^\s*(?:[-*]\s+)?Red-on-base\s*:.*\bnone\b/i.test(l) && !waivers(l).some((w) => w.rig && known(w.rig)))
+  return [...new Set(idle.map((l) => l.trim().slice(0, 160)))].map((l) =>
+    `NOT A WAIVER  "${l}" waives nothing: a waiver names one rig, as Red-on-base: <rig> none — <reason>. A rig that needs one is a FAIL line, with the line to add in a later commit`)
+}
 
 /**
  * The messages a waiver may come from: every commit of the change itself, from
@@ -159,39 +175,77 @@ export const waiverFor = (list, rig) => list.find((w) => !w.rig || rig.endsWith(
  *
  * The tip is `head`, except when `head` merges something into `base` (CI's
  * checkout of a pull request: GitHub's merge commit, first parent main's tip),
- * where it is that merge's second parent, the pull request's own tip. In a
- * shallow clone (CI fetches depth 2) the history is deepened a little at a time
- * until the walk reaches the base side; `fetch` is the deepening, injectable.
- * `info` gets { commits, deepened, shallow } for the check's report.
+ * where it is that merge's second parent, the pull request's own tip.
+ *
+ * FAIL CLOSED. In a shallow clone (CI fetches depth 2) the walk can run past the
+ * base side into main's OLD commits: they are ancestors of base, but the path to
+ * them is cut. Main's history holds many waivers, and one read from it would
+ * switch this gate off. So the messages are used only when the walk is PROVEN to
+ * hold the change's own commits, all of them:
+ *   - its last commit is not cut, so the walk ended at the base side and not at
+ *     the end of the clone's history; and
+ *   - every cut commit that base reaches is an ancestor of that last commit. A
+ *     commit can be hidden from base only behind such a cut commit, and none can
+ *     be behind its own ancestor (history has no cycles). So base does not reach
+ *     the last commit, nor anything above it on the walk.
+ * (That the last commit's parent is an ancestor of base proves nothing: a side
+ * branch merged into main can reach that parent by a short path, while main's
+ * own longer path, the one through the last commit, is still cut.)
+ * Git lists the parent links and the walks are done here: `rev-list base..tip`
+ * decides when to stop by commit dates, and a skewed clock makes it list commits
+ * that base does reach, in a full clone too.
+ * Until it is proven, the history of both sides is deepened, twice as far each
+ * time; `fetch` is the deepening, injectable. Still unproven: no messages.
+ *
+ * `info` gets { commits, deepened, unproven }: how many commits' messages were
+ * read, how many times the clone was deepened, and whether it gave up.
  */
 export function waiverMessages(root, base, head = 'HEAD', { fetch = deepen, rounds = 6, info = {} } = {}) {
   const git = (...a) => execFileSync('git', ['-C', root, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 }).trim()
-  const sha = (r) => { try { return git('rev-parse', '--verify', '--quiet', `${r}^{commit}`) } catch { return '' } }
-  const baseSha = sha(base)
-  let tip = sha(head)
-  if (!baseSha || !tip) return ''
-  const parents = git('rev-list', '--parents', '-n', '1', tip).split(' ').slice(1)
-  if (parents.length === 2 && parents[0] === baseSha) tip = parents[1]
-  const shallow = () => { try { return new Set(readShallow(root)) } catch { return new Set() } }
-  const own = () => git('rev-list', '--first-parent', `${baseSha}..${tip}`).split('\n').filter(Boolean)
-  info.deepened = 0
-  for (let i = 0; ; i++) {
-    const list = own()
-    info.commits = list.length
-    // the walk ends at a commit whose parents this clone lacks: the history goes deeper
-    info.shallow = !!list.length && shallow().has(list.at(-1))
-    if (!info.shallow || i >= rounds) break
-    try { fetch(root, tip); info.deepened++ } catch { break }
-  }
-  try { return git('log', '--first-parent', '--no-merges', '--format=%B', `${baseSha}..${tip}`) } catch { return '' }
+  Object.assign(info, { commits: 0, deepened: 0, unproven: true })
+  try {
+    const sha = (r) => git('rev-parse', '--verify', '--quiet', `${r}^{commit}`)
+    const baseSha = sha(base), headSha = sha(head)
+    const [, first, second, more] = git('rev-list', '--parents', '-n', '1', headSha).split(' ')
+    const tip = first === baseSha && second && !more ? second : headSha
+    /** The change's own commits as this clone shows them, tip first, and whether that is proven. */
+    const look = () => {
+      const parents = new Map(git('rev-list', '--parents', baseSha, tip).split('\n').map((l) => { const [c, ...p] = l.split(' '); return [c, p] }))
+      const cut = readShallow(git)
+      const reach = (from) => { const seen = new Set([from]); for (const c of seen) for (const p of parents.get(c) ?? []) seen.add(p); return seen }
+      const ofBase = reach(baseSha)
+      const own = []
+      for (let c = tip; c && !ofBase.has(c); c = parents.get(c)[0]) own.push(c)
+      const last = own.at(-1), below = last ? reach(last) : null
+      return { own: own.filter((c) => parents.get(c).length < 2), proven: !last || (!cut.has(last) && [...cut].every((c) => !ofBase.has(c) || below.has(c))) }
+    }
+    let { own, proven } = look()
+    for (let i = 0; !proven; i++) {
+      if (i >= rounds) return ''
+      fetch(root, [tip, baseSha], 50 * 2 ** i)
+      info.deepened++
+      ;({ own, proven } = look())
+    }
+    const messages = own.length ? git('log', '--no-walk=unsorted', '--format=%B', ...own) : ''
+    Object.assign(info, { commits: own.length, unproven: false })
+    return messages
+  } catch { return '' } // no such commit, or a history that could not be fetched
 }
-function readShallow(root) {
-  const file = execFileSync('git', ['-C', root, 'rev-parse', '--path-format=absolute', '--git-path', 'shallow'], { encoding: 'utf8' }).trim()
-  return existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : []
+/** What the check prints about it. */
+export const waiversLine = ({ commits, deepened, unproven }) => {
+  const how = deepened ? ` (the shallow clone deepened ${deepened}×)` : ''
+  return unproven
+    ? `red on base: NO waivers read: this clone's history does not show which commits are the change's own${how}`
+    : `red on base: waivers read from the change's ${commits} commit${commits === 1 ? '' : 's'}${how}`
 }
-/** One deepening of a shallow clone, through the commit the walk starts from. */
-function deepen(root, tip) {
-  execFileSync('git', ['-C', root, 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--deepen=50', 'origin', tip], { stdio: 'ignore', timeout: 30_000 })
+/** The commits whose parents this clone lacks. Throws rather than guess. */
+function readShallow(git) {
+  const file = git('rev-parse', '--path-format=absolute', '--git-path', 'shallow')
+  return new Set(existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : [])
+}
+/** One deepening of a shallow clone, below every commit in `from`. No background gc: it would outlive the check. */
+function deepen(root, from, by) {
+  execFileSync('git', ['-C', root, '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', `--deepen=${by}`, 'origin', ...from], { stdio: 'ignore', timeout: 30_000 })
 }
 
 /**

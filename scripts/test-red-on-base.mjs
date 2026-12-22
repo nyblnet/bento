@@ -15,7 +15,8 @@
 //   - a changed row that does NOT reach it: green on base, the check FAILS
 //     (the positive control of the whole mechanism: without it, a check that
 //     never fails would pass every row here)
-//   - the same with a waiver commit: passes, and says it was waived
+//   - the same with a waiver commit: passes, and says it was waived; a waiver
+//     that names no rig waives nothing, and the check says so
 //   - a waiver in main, merged in, or in that merge's message: NOT read, so
 //     main's history cannot waive the change's rigs (on the first scenario)
 //   - CI's shape: a depth-2 clone of GitHub's merge commit; the pull request
@@ -23,17 +24,22 @@
 //     tip: waived (the check reads every commit of the change, and deepens the
 //     clone to reach them)
 //   - a new rig for a new module: red on base, the module being absent there
+//   - histories cloned as CI does, main far ahead: only the change's own waiver
+//     is read, and none when the clone cannot show which commits are its own
 // (a crash, a rigs-only change and a push to main are rows on the decisions;
 // four end-to-end runs at once keep this rig in the fast tier: a fifth
 // scenario is a second round, so fold a new row into one of the four)
 
-import { execFileSync, spawn } from 'node:child_process'
+import { execFile, execFileSync, spawn } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { candidates, rowsIn, skipHere, testSide, verdict, waiverFor, waivers } from './lib/red-on-base.mjs'
+import { promisify } from 'node:util'
+import * as rob from './lib/red-on-base.mjs'
 import { run } from './lib/run-step.mjs'
+
+const { candidates, rowsIn, skipHere, testSide, verdict, waiverFor, waiverMessages, waivers } = rob
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 let checks = 0
@@ -91,43 +97,7 @@ console.log('\nwhat a base run means')
   ok(rowsIn('✓ a\n✗ b\n  [webkit] FAIL c\nnot ok 4 d\n').fail.join() === 'b,c,4 d', 'FAIL, ✗ and not ok rows are read as red')
 }
 
-console.log('\na base run is read in full')
-{
-  // A rig that prints a lot and then calls process.exit(1), its FAIL row last (as
-  // test-ci-registered.ts does on base: 140 KB, then exit 1). While the reader is
-  // busy, output node had not yet handed to a pipe is dropped at the exit: twice on
-  // CI the base run read as "exit 1, no row printed". Base runs write to a file.
-  const dir = mkdtempSync(join(tmpdir(), 'bento-rob-capture-'))
-  const rig = join(dir, 'loud.mjs')
-  writeFileSync(rig, "for (let i = 0; i < 4000; i++) console.log('  ok    row ' + i + ' ' + 'x'.repeat(40))\nconsole.log('  FAIL  the last row')\nprocess.exit(1)\n")
-  // the reader is busy for a while, as check.mjs is while it plans or runs other base runs
-  const busy = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500)
-  const viaFile = run(process.execPath, [rig], { cwd: dir, log: join(dir, 'file.log'), capture: 'file', onSpawn: busy })
-  const f = await viaFile
-  const v = verdict(f)
-  ok(f.code === 1 && f.out.includes('row 3999') && v.kind === 'red' && v.rows.join() === 'the last row', `written to a file, the whole output is read: its last row red, so the verdict is red (${v.kind}: ${v.why}; ${f.out.length} bytes)`)
-  // the control: the same run through a pipe, with the reader as busy, loses its end
-  const p = await run(process.execPath, [rig], { cwd: dir, capture: 'pipe', onSpawn: busy })
-  ok(p.code === 1 && !p.out.includes('the last row') && verdict(p).kind === 'inconclusive', `positive control: through a pipe, with the reader busy, the end is lost and the run reads as a crash (${verdict(p).why}; ${p.out.length} bytes)`)
-  rmSync(dir, { recursive: true, force: true })
-}
-
-console.log('\nwhere it runs')
-{
-  ok(/not on a push to main/.test(skipHere({ GITHUB_EVENT_NAME: 'push' }) ?? ''), 'a push to main: not run, and says why')
-  ok(skipHere({ GITHUB_EVENT_NAME: 'pull_request' }) === null && skipHere({}) === null, 'a pull request and a local run: run')
-}
-
-console.log('\nthe waiver line')
-{
-  const w = waivers('Refactor x\n\nRed-on-base: none — a rename, nothing behaves differently\nRed-on-base: test-b.ts none - the row covers old behaviour\nRed-on-base: none —\n')
-  ok(w.length === 2 && w[0].rig === null && /a rename/.test(w[0].reason) && w[1].rig === 'test-b.ts', `a whole-change and a per-rig waiver; one with no reason is not a waiver (${w.length})`)
-  ok(!!waiverFor([w[1]], 'scripts/test-b.ts') && !waiverFor([w[1]], 'scripts/test-a.ts'), 'a per-rig waiver covers that rig only')
-  ok(waivers('Red-on-base: maybe later\n').length === 0, 'a line that is not "none — <reason>" waives nothing')
-}
-
 // ---- end to end: check.mjs in small repositories, a few at once
-console.log('\nthe check, end to end')
 const work = mkdtempSync(join(tmpdir(), 'bento-red-on-base-'))
 const STEPS = (rigs) => `name: CI (x)
 jobs:
@@ -140,12 +110,19 @@ const ok = (c, m) => { if (!c) bad++; console.log(\`  \${c ? 'ok  ' : 'FAIL'}  \
 ${rows}
 process.exit(bad ? 1 : 0)
 `
-function repo(name) {
+const exec = promisify(execFile)
+let first = null // the first one built; the others are copies of its base
+async function repo(name) {
   const dir = join(work, name)
   const put = (f, text) => { mkdirSync(dirname(join(dir, f)), { recursive: true }); writeFileSync(join(dir, f), text) }
-  const git = (...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  const git = async (...a) => (await exec('git', ['-C', dir, ...a])).stdout.trim()
+  const commit = async (msg) => { await git('add', '-A'); await git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', msg); return git('rev-parse', 'HEAD') }
+  if (first) {
+    cpSync(first.at, dir, { recursive: true })
+    return { dir, put, commit, git, base: first.base, ref: first.base }
+  }
   mkdirSync(dir, { recursive: true })
-  git('init', '-q', '-b', 'main')
+  await git('init', '-q', '-b', 'main')
   for (const f of ['scripts/check.mjs', 'scripts/lib', 'scripts/ci']) cpSync(join(root, f), join(dir, f), { recursive: true })
   // the check sets up an app's node_modules for a step on its runner: present here, and ignored
   put('.gitignore', 'node_modules/\n.cache-check/\n')
@@ -154,8 +131,9 @@ function repo(name) {
   put('kernel/src/a.ts', 'export const a = (x: number) => x + 1\n')
   put('scripts/test-a.ts', RIG("import { a } from '../kernel/src/a.ts'\nok(a(1) === 2, 'a adds one')"))
   put('.github/checks/ci-x.yml', STEPS(['test-a.ts']))
-  const commit = (msg) => { git('add', '-A'); git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', msg); return git('rev-parse', 'HEAD') }
-  const base = commit('base')
+  const base = await commit('base')
+  first = { at: `${dir}-base`, base }
+  cpSync(dir, first.at, { recursive: true })
   return { dir, put, commit, git, base, ref: base }
 }
 const check = (r, env = {}) => new Promise((done) => {
@@ -170,72 +148,172 @@ const scenarios = {
   // the change: a adds two, and the rig's row now says so; a new rig for a
   // new module c. On a branch: main meanwhile gains a commit carrying a
   // waiver, merged in by a catch-up whose own message carries one too
-  reaches(r) {
-    r.git('checkout', '-qb', 'pr')
+  async reaches(r) {
+    await r.git('checkout', '-qb', 'pr')
     r.put('kernel/src/a.ts', 'export const a = (x: number) => x + 2\n')
     r.put('scripts/test-a.ts', RIG("import { a } from '../kernel/src/a.ts'\nok(a(1) === 3, 'a adds two')"))
     r.put('kernel/src/c.ts', 'export const c = 3\n')
     r.put('scripts/test-c.ts', RIG("import { c } from '../kernel/src/c.ts'\nok(c === 3, 'c is three')"))
     r.put('.github/checks/ci-x.yml', STEPS(['test-a.ts', 'test-c.ts']))
-    r.commit('a adds two; c')
-    r.git('checkout', '-q', 'main')
+    await r.commit('a adds two; c')
+    await r.git('checkout', '-q', 'main')
     r.put('docs/main.md', 'main moves on\n')
-    r.commit('Main moves on\n\nRed-on-base: none — main\'s own commit')
-    r.git('checkout', '-q', 'pr')
-    r.git('-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', '--no-edit', '-m', 'Catch up with main\n\nRed-on-base: none — the catch-up merge', 'main')
+    await r.commit('Main moves on\n\nRed-on-base: test-a.ts none — main\'s own commit')
+    await r.git('checkout', '-q', 'pr')
+    await r.git('-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', '--no-edit', '-m', 'Catch up with main\n\nRed-on-base: test-a.ts none — the catch-up merge', 'main')
   },
-  // the change is real, but the new row tests what held before
-  misses(r) {
+  // the change is real, but the new row tests what held before: not committed yet, after a commit with a waiver that names no rig
+  async misses(r, unnamed = true) {
+    if (unnamed) { r.put('docs/notes.md', 'x\n'); await r.commit('Notes\n\nRed-on-base: none — true of one row') }
     r.put('kernel/src/a.ts', 'export const a = (x: number) => x + 1\nexport const twice = (x: number) => 2 * x\n')
     r.put('scripts/test-a.ts', RIG("import { a } from '../kernel/src/a.ts'\nok(a(1) === 2, 'a adds one')\nok(a(2) === 3, 'a adds one to two')"))
   },
-  waived(r) {
-    scenarios.misses(r)
-    r.commit('Tidy a\n\nRed-on-base: none — the new row covers behaviour that held before')
+  async waived(r) {
+    await scenarios.misses(r, false)
+    await r.commit('Tidy a\n\nRed-on-base: test-a.ts none — the new row covers behaviour that held before')
   },
   // CI: GitHub's merge commit of the pull request into main, fetched at depth 2
-  ci(r) {
-    r.git('checkout', '-qb', 'pr')
-    scenarios.waived(r)
+  async ci(r) {
+    await r.git('checkout', '-qb', 'pr')
+    await scenarios.waived(r)
     r.put('docs/notes.md', 'a later commit\n')
-    r.commit('A later commit, no waiver')
-    r.git('checkout', '-q', 'main')
+    await r.commit('A later commit, no waiver')
+    await r.git('checkout', '-q', 'main')
     r.put('docs/main.md', 'main moves on\n')
-    r.commit('Main moves on')
-    r.git('checkout', '-q', 'pr')
-    r.git('-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', '--no-edit', '-m', 'Catch up with main', 'main')
-    r.git('checkout', '-q', 'main')
-    r.git('-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', '--no-ff', '--no-edit', '-m', 'Merge pr into main', 'pr')
-    r.git('branch', 'ci')
-    r.git('reset', '-q', '--hard', 'HEAD^1')
+    await r.commit('Main moves on')
+    await r.git('checkout', '-q', 'pr')
+    await r.git('-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', '--no-edit', '-m', 'Catch up with main', 'main')
+    await r.git('checkout', '-q', 'main')
+    await r.git('-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', '--no-ff', '--no-edit', '-m', 'Merge pr into main', 'pr')
+    await r.git('branch', 'ci')
+    await r.git('reset', '-q', '--hard', 'HEAD^1')
     const clone = `${r.dir}-ci`
-    execFileSync('git', ['clone', '-q', '--depth', '2', '--branch', 'ci', `file://${r.dir}`, clone], { stdio: 'ignore' })
+    await exec('git', ['clone', '-q', '--depth', '2', '--branch', 'ci', `file://${r.dir}`, clone])
     mkdirSync(join(clone, 'slides/node_modules'), { recursive: true })
     writeFileSync(join(clone, 'slides/node_modules/.present'), '')
     r.dir = clone
     r.ref = 'HEAD^1'
   },
 }
-try {
-  const runs = {}
-  const names = Object.keys(scenarios)
-  for (let i = 0; i < names.length; i += 4) {
-    await Promise.all(names.slice(i, i + 4).map(async (n) => {
-      const r = repo(n)
-      scenarios[n](r)
-      runs[n] = await check(r)
-    }))
+// Set up together, then started here and read at the end: the checks run in
+// processes of their own while this one waits below.
+const runs = {}
+const names = Object.keys(scenarios)
+await repo('first')
+const ready = await Promise.all(names.map(async (n) => { const r = await repo(n); await scenarios[n](r); return [n, r] }))
+const started = (async () => {
+  for (let i = 0; i < ready.length; i += 4) await Promise.all(ready.slice(i, i + 4).map(async ([n, r]) => { runs[n] = await check(r) }))
+})()
+
+console.log('\na base run is read in full')
+{
+  // A rig that prints a lot and then calls process.exit(1), its FAIL row last (as
+  // test-ci-registered.ts does on base: 140 KB, then exit 1). While the reader is
+  // busy, output node had not yet handed to a pipe is dropped at the exit: twice on
+  // CI the base run read as "exit 1, no row printed". Base runs write to a file.
+  const dir = mkdtempSync(join(tmpdir(), 'bento-rob-capture-'))
+  const rig = join(dir, 'loud.mjs')
+  writeFileSync(rig, "for (let i = 0; i < 4000; i++) console.log('  ok    row ' + i + ' ' + 'x'.repeat(40))\nconsole.log('  FAIL  the last row')\nprocess.exit(1)\n")
+  // the reader is busy for a while, as check.mjs is while it plans or runs other base runs
+  const busy = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500)
+  const viaFile = run(process.execPath, [rig], { cwd: dir, log: join(dir, 'file.log'), capture: 'file' })
+  // the control: the same run through a pipe. One wait, with both of them running
+  const viaPipe = run(process.execPath, [rig], { cwd: dir, capture: 'pipe', onSpawn: busy })
+  const f = await viaFile, p = await viaPipe
+  const v = verdict(f)
+  ok(f.code === 1 && f.out.includes('row 3999') && v.kind === 'red' && v.rows.join() === 'the last row', `written to a file, the whole output is read: its last row red, so the verdict is red (${v.kind}: ${v.why}; ${f.out.length} bytes)`)
+  ok(p.code === 1 && !p.out.includes('the last row') && verdict(p).kind === 'inconclusive', `positive control: through a pipe, with the reader busy, the end is lost and the run reads as a crash (${verdict(p).why}; ${p.out.length} bytes)`)
+  rmSync(dir, { recursive: true, force: true })
+}
+
+console.log('\nwhere it runs')
+{
+  ok(/not on a push to main/.test(skipHere({ GITHUB_EVENT_NAME: 'push' }) ?? ''), 'a push to main: not run, and says why')
+  ok(skipHere({ GITHUB_EVENT_NAME: 'pull_request' }) === null && skipHere({}) === null, 'a pull request and a local run: run')
+}
+
+console.log('\nthe waiver line')
+{
+  const w = waivers('Refactor x\n\nRed-on-base: none — a rename, nothing behaves differently\nRed-on-base: test-b.ts none - the row covers old behaviour\nRed-on-base: none —\n')
+  ok(w.length === 2 && w[0].rig === null && /a rename/.test(w[0].reason) && w[1].rig === 'test-b.ts', `an unnamed line and a per-rig waiver; one with no reason is not a waiver (${w.length})`)
+  ok(!waiverFor([w[0]], 'scripts/test-a.ts') && !waiverFor(waivers('Red-on-base: none none — x\n'), 'scripts/test-a.ts') && waiverFor(w, 'scripts/test-b.ts') === w[1], 'a line that names no rig waives none, also beside one that does')
+  const idle = (text) => rob.idleLines?.(text, (rig) => /^(scripts\/)?test-[ab]\.ts$/.test(rig)) ?? null
+  const bad = ['none — x', 'none because x', 'none', 'none —', 'none none — x', 'test-a.ts test-b.ts none — x', 'test-a.ts, test-b.ts none — x', 'test-a.ts,test-b.ts none — x', 'all none — x', '* none — x', 'test-a none — x', '`test-a.ts` none — x', 'test-a.ts none — <reason>'].map((l) => `Red-on-base: ${l}`)
+  const silent = bad.filter((l) => waivers(l).some((x) => ['scripts/test-a.ts', 'scripts/test-b.ts'].some((rig) => waiverFor([x], rig))) || idle(l)?.length !== 1)
+  ok(!silent.length, `${bad.length} lines that name no rig, several or none there is: each waives nothing, and the check says so (${silent.join(' | ') || 'all'})`)
+  ok(idle('Red-on-base: test-a.ts none — x\r\nRed-on-base: scripts/test-b.ts NONE - y\n`Red-on-base:` lines, none of them\nRed-on-base: test-a.ts shown (section 12)\n')?.length === 0 && waivers('Red-on-base: test-a.ts none — x\r\n').length === 1, 'a line that names its rig, with a Windows line ending too, and a note on what was shown: not reported')
+  ok(idle(`${bad[0]}\n${bad[0]}\n`)?.length === 1, 'the same line in two commits is reported once')
+  ok(!!waiverFor([w[1]], 'scripts/test-b.ts') && !waiverFor([w[1]], 'scripts/test-a.ts'), 'a per-rig waiver covers that rig only')
+  const named = (n) => [{ rig: n, reason: 'x' }]
+  ok(!waiverFor(named('a.ts'), 'scripts/test-a.ts') && !waiverFor(named('st-b.ts'), 'scripts/test-b.ts'), 'the end of a rig\'s name is not its name: "a.ts none" does not waive test-a.ts')
+  ok(!!waiverFor(named('scripts/test-a.ts'), 'scripts/test-a.ts') && !waiverFor(named('other/test-a.ts'), 'scripts/test-a.ts'), 'its full path is, and another folder\'s file of that name is not')
+  ok(waivers('Red-on-base: maybe later\n').length === 0, 'a line that is not "none — <reason>" waives nothing')
+}
+
+console.log("\nwhose waiver it is, in CI's shape: GitHub's merge commit, cloned at depth 2")
+{
+  // Histories of empty commits, made in one git call: [name, parents, message, date].
+  const clone = async (name, commits) => {
+    const dir = join(work, `h-${name}`)
+    await exec('git', ['init', '-q', '--bare', dir])
+    const mark = new Map(commits.map(([n], i) => [n, i + 1]))
+    const stream = commits.map(([n, parents, msg = n, at], i) => `commit refs/heads/c${i}\nmark :${i + 1}\ncommitter t <t@t> ${at ?? 1700000000 + i} +0000\ndata ${Buffer.byteLength(msg)}\n${msg}\n${parents.map((p, k) => `${k ? 'merge' : 'from'} :${mark.get(p)}\n`).join('')}\n`).join('')
+    execFileSync('git', ['-C', dir, 'fast-import', '--quiet'], { input: `${stream}reset refs/heads/ci\nfrom :${commits.length}\n\n` })
+    await exec('git', ['clone', '-q', '--depth', '2', '--branch', 'ci', `file://${dir}`, `${dir}-ci`])
+    return `${dir}-ci`
   }
+  const row = (tag, n, from) => Array.from({ length: n }, (_, i) => [`${tag}${i + 1}`, i ? [`${tag}${i}`] : from ? [from] : []])
+  // main: twenty commits, one with a waiver, then the fork point
+  const old = [...row('old', 20), ['waiver', ['old20'], 'Old work\n\nRed-on-base: test-a.ts none — main\'s old commit'], ['fork', ['waiver']]]
+  const mine = ['mine', ['fork'], 'My change']
+  const mineWaived = ['mine', ['fork'], 'My change\n\nRed-on-base: test-a.ts none — my own reason']
+  const histories = {
+    far: [...old, ...row('m', 60, 'fork'), mine, ['ci', ['m60', 'mine']]],
+    // main merged a side branch that forked below the waiver. Its short path
+    // shows the waiver's parent to be base's, while main's own path is still cut
+    side: [...old, ...row('m', 90, 'fork'), ['side', ['old20']], ['merged', ['m90', 'side'], 'Merge side'], mine, ['ci', ['merged', 'mine']]],
+    early: [...old, ...row('m', 60, 'fork'), mineWaived, ['later', ['mine']], ['catchup', ['later', 'm30'], 'Merge main\n\nRed-on-base: test-a.ts none — the merge'], ['last', ['catchup']], ['ci', ['m60', 'last']]],
+    // read as a full clone: main's old commits carry later dates than its new ones
+    skew: [...old.map(([n, p, m], i) => [n, p, m, 1900000000 + i]), ...row('m', 20, 'fork'), mine, ['ci', ['m20', 'mine']]],
+    cut: [...old, ...row('m', 60, 'fork'), mineWaived, ['ci', ['m60', 'mine']]],
+  }
+  const at = Object.fromEntries(await Promise.all(Object.entries(histories).map(async ([n, commits]) => [n, await clone(n, commits)])))
+  const read = (dir, more = {}) => { const info = {}; const w = waivers(waiverMessages(dir, 'HEAD^1', 'HEAD', { info, ...more })); return { w, info, say: `${w.map((x) => x.reason).join('; ') || 'none'}; ${JSON.stringify(info)}` } }
+
+  const far = read(at.far)
+  ok(!far.w.length && far.info.commits === 1, `main 60 commits past the fork point, an old commit of main's with a waiver: not read (${far.say})`)
+  const side = read(at.side)
+  ok(!side.w.length && side.info.commits === 1, `the same with a side branch merged into main: not read (${side.say})`)
+  const early = read(at.early)
+  ok(early.w.map((x) => x.reason).join() === 'my own reason' && early.info.commits === 3, `the change's own waiver, in its first commit, main 60 ahead: still read, from its 3 commits (${early.say})`)
+
+  const skew = {}
+  const late = waivers(waiverMessages(join(work, 'h-skew'), 'ci^1', 'ci', { info: skew }))
+  ok(!late.length && skew.commits === 1, `a full clone, main's old commits dated by a clock that ran ahead: not read (${late.length}; ${JSON.stringify(skew)})`)
+
+  const cut = at.cut
+  let asked = 0
+  const never = read(cut, { fetch: () => { asked++ } })
+  ok(!never.w.length && never.info.unproven === true && asked === 6, `a history that stays cut however often it is asked for: no waivers, after 6 tries (${never.say})`)
+  execFileSync('git', ['-C', cut, 'remote', 'remove', 'origin'])
+  const gone = read(cut)
+  ok(!gone.w.length && /NO waivers read/.test(rob.waiversLine?.(gone.info) ?? ''), `a history that cannot be fetched: no waivers, and the check says so (${rob.waiversLine?.(gone.info) ?? gone.say})`)
+}
+
+try {
+  await started
+  console.log('\nthe check, end to end')
   const said = (n, re) => re.test(runs[n].out)
   if (process.env.BENTO_ROB_SHOW) for (const n of names) console.log(`----- ${n}\n${runs[n].out}`)
-  const show = (n) => `exit ${runs[n].code}; ${(runs[n].out.split('\n').find((l) => /red on base|RED |WAIVED/.test(l) && !/waivers read/.test(l)) ?? runs[n].out.trim().split('\n').slice(-3).join(' | ')).trim().slice(0, 200)}`
+  const show = (n) => `exit ${runs[n].code}; ${(runs[n].out.split('\n').find((l) => /red on base|RED |WAIVED/.test(l) && !/waivers read|NOT A WAIVER/.test(l)) ?? runs[n].out.trim().split('\n').slice(-3).join(' | ')).trim().slice(0, 200)}`
   ok(runs.reaches.code === 0 && said('reaches', /^RED {2}test-a\.ts: 1 row red on base: a adds two/m) && said('reaches', /red on base: 2 shown, 0 waived, 0 not run, 0 failed/), `a changed row that reaches the change: red on base, the check passes (${show('reaches')})`)
   ok(said('reaches', /for the pull request:\n {2}test-a\.ts: base \w+: FAIL a adds two/), 'and it prints the line for the pull request')
-  ok(runs.misses.code === 1 && said('misses', /FAIL red on base: test-a\.ts: passed on base/) && said('misses', /Red-on-base: test-a\.ts none — <reason>/), `a changed row that does not reach the change: green on base, the check FAILS and says how to waive (${show('misses')})`)
+  ok(runs.misses.code === 1 && said('misses', /^FAIL red on base: test-a\.ts: passed on base.*Red-on-base: test-a\.ts none — <reason>/m), `a changed row that does not reach the change: green on base, the check FAILS and says how to waive (${show('misses')})`)
+  ok(said('misses', /^NOT A WAIVER .*none — true of one row" waives nothing: a waiver names one rig/m) && !said('misses', /WAIVED/) && said('misses', /0 waived, 0 not run, 1 failed/), 'a commit before it has a waiver that names no rig: it waives nothing, and the check says so')
   ok(runs.waived.code === 0 && said('waived', /WAIVED {2}test-a\.ts: .*the new row covers behaviour that held before/) && said('waived', /0 shown, 1 waived/), `the same with a waiver commit: passes, printed as waived, never as shown (${show('waived')})`)
   ok(!said('reaches', /WAIVED/) && !said('reaches', /main's own commit|the catch-up merge/), `a waiver only in main's commits or in the catch-up merge's message: not read, the rigs are shown red on base (${show('reaches')})`)
   ok(runs.ci.code === 0 && said('ci', /WAIVED {2}test-a\.ts: .*the new row covers behaviour that held before/) && !said('ci', /FAIL red on base/), `a waiver in an earlier commit, then a plain commit, then a catch-up merge of main as the tip, on CI's depth-2 merge commit: waived (${show('ci')})`)
-  ok(said('ci', /waivers read from the change's 3 commits \(the shallow clone deepened 1×\)/), `and it says it deepened the clone to read them (${runs.ci.out.split('\n').find((l) => /waivers read/.test(l))?.trim()})`)
+  ok(said('ci', /waivers read from the change's 2 commits \(the shallow clone deepened 1×\)/), `and it says it deepened the clone to read them, counting the commits it read and not the merge (${runs.ci.out.split('\n').find((l) => /waivers read/.test(l))?.trim()})`)
   ok(runs.reaches.code === 0 && said('reaches', /RED {2}test-c\.ts: it needs kernel\/src\/c\.ts, which the change adds/), `a new rig for a new module: red on base (${show('reaches')})`)
 } finally {
   rmSync(work, { recursive: true, force: true })

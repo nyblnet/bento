@@ -35,11 +35,13 @@
 //                    again, its head version against the base's source, and
 //                    must go red there on a row. Green there, or a crash that
 //                    proves nothing, fails the check, unless a commit carries
-//                    `Red-on-base: none — <reason>` (or `Red-on-base: <rig>
-//                    none — <reason>`), in any of the change's own commits
+//                    `Red-on-base: <rig> none — <reason>` for that rig (a line
+//                    that names no rig, or several, waives nothing, and the
+//                    check says so), in any of the change's own commits
 //                    (first parents from the base, merges left out, so main
-//                    merged in waives nothing; a shallow clone is deepened to
-//                    read them): printed, never counted as shown. A rig
+//                    merged in waives nothing; a shallow clone is deepened
+//                    until it shows which commits those are, and if it cannot,
+//                    no waiver is read): printed, never counted as shown. A rig
 //                    this run did not run, or whose base needs a shell build
 //                    past the budget, is listed NOT RUN with the command below.
 //                    Not on a push to main: the pull request showed it.
@@ -109,7 +111,7 @@ import { enginesHere, missingFor } from './lib/prereqs.mjs'
 import { run as runCommand, running } from './lib/run-step.mjs'
 import { SEQUENTIAL_JOBS, inTier } from './lib/test-tiers.mjs'
 import { check as skipCheck } from './lib/ci-skips.mjs'
-import { candidates as robCandidates, materialize, proofLines, skipHere, testSide, verdict, waiverFor, waiverMessages, waivers } from './lib/red-on-base.mjs'
+import { candidates as robCandidates, idleLines, materialize, proofLines, skipHere, testSide, verdict, waiverFor, waiverMessages, waivers, waiversLine } from './lib/red-on-base.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const CORES = availableParallelism()
@@ -627,8 +629,10 @@ async function redOnBase() {
     return
   }
   const wi = {}
-  const ws = waivers(waiverMessages(ROOT, ref, 'HEAD', { info: wi }))
-  note(`red on base: waivers read from the change's ${wi.commits ?? 0} commit${wi.commits === 1 ? '' : 's'}${wi.deepened ? ` (the shallow clone deepened ${wi.deepened}×)` : ''}${wi.shallow ? '; older ones are past the clone\'s history' : ''}`)
+  const messages = waiverMessages(ROOT, ref, 'HEAD', { info: wi })
+  const ws = waivers(messages)
+  note(waiversLine(wi))
+  for (const l of idleLines(messages, (rig) => list.some((c) => waiverFor([{ rig }], c.rig)) || existsSync(join(ROOT, rig)) || existsSync(join(ROOT, 'scripts', rig)))) note(l)
   const cmd = (c) => `node scripts/check.mjs --red-on-base ${c.rig.split('/').pop()}${opts.ref ? ` --affected ${opts.ref}` : ''}`
   const todo = []
   let shellBudget = opts.rob ? Infinity : 1
@@ -689,10 +693,10 @@ async function redOnBase() {
       if (v.kind === 'red') {
         rob.shown++
         note(`RED  ${name}: ${v.why}${hit ? ' (cached)' : ''}${v.rows.length ? `: ${v.rows.slice(0, 3).join('; ')}${v.rows.length > 3 ? '; …' : ''}` : ''}`)
-        rob.proof.push(...proofLines(name, ref, v, headOut.get(s.id)))
+        rob.proof.push({ name, lines: proofLines(name, ref, v, headOut.get(s.id)) })
       } else {
         rob.failed++; failed++
-        note(`FAIL red on base: ${name}: ${v.why}. Make a changed row reach the change, or, for a change with no behaviour change, add a commit line: Red-on-base: ${name} none — <reason>`)
+        note(`FAIL red on base: ${name}: ${v.why}. Make a changed row reach the change, or, if this rig's rows hold behaviour that did not change, add a commit line: Red-on-base: ${name} none — <reason>`)
       }
     })
   } finally { rmSync(tree, { recursive: true, force: true }) }
@@ -844,7 +848,7 @@ if (!chosen.length) {
     }
   }
   if (rob.lines.length) console.log(rob.lines.join('\n'))
-  if (rob.proof.length) console.log(`for the pull request:\n${rob.proof.map((l) => `  ${l}`).join('\n')}`)
+  if (rob.proof.length) console.log(`for the pull request:\n${rob.proof.sort((a, b) => (a.name < b.name ? -1 : 1)).flatMap((p) => p.lines).map((l) => `  ${l}`).join('\n')}`) // by rig: base runs end in any order
   console.log(`${failed ? 'FAIL' : 'ok'}: ${count('ok')} passed, ${count('cached')} cached, ${count('FAIL')} failed, ${count('SKIP')} skipped, ${count('not here')} not here, ${count('left')} past the deadline${opts.affected && !opts.release ? `, ${left.length} left to the release check` : ''}; ${since()}${ON_CI ? '' : `; logs ${LOGS}`}`)
 }
 

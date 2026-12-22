@@ -18677,3 +18677,26 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-22 — A waiver is read from the change's own commits, and only when the clone proves which those are
+
+- **Rule.** A `Red-on-base:` waiver counts in any commit of the change itself: first parents from the change's tip
+  to the base, merge commits left out. This replaces "in the pull request's last commit message" in the
+  2026-12-06 entry. A per-rig waiver names the rig's file or its full path exactly.
+- **Fail closed.** CI clones at depth 2. A walk in a shallow clone can run past the fork point into main's old
+  commits, whose messages hold many waivers, and one of them would switch the gate off. So the check deepens the
+  clone until the parent links prove that base does not reach the walk's last commit: that commit is not cut, and
+  every cut commit base reaches is its ancestor. If that is still unproven, or the history cannot be fetched, NO
+  waiver is read, and the check says so.
+- **Not enough.** "The last commit's parent is an ancestor of base": main has real merges, and a merged side branch
+  can reach that parent while main's own path is still cut. `git rev-list base..tip`: it stops by commit dates, so a
+  skewed clock makes it list commits base does reach, in a full clone too.
+
+## 2026-12-22 — A red-on-base waiver names its rig
+
+- **Rule.** `Red-on-base: <rig> none — <reason>` is the only waiver, one line for each rig. `Red-on-base: none — <reason>`
+  waives nothing any more, and this supersedes that form in the 2026-12-06 entry. The check prints it, and any
+  other `Red-on-base: … none …` line that names no rig, several, or one there is not, as NOT A WAIVER. A rig that needs a waiver
+  fails with the exact line for it. A later commit of the change can add that line, so nothing has to be rewritten.
+- **Why.** The unnamed form covered every rig of the change. Its reason is written about one row, but in a combined
+  branch it switched the gate off for all the others (#1324: one reworded talk row, seven commits).
