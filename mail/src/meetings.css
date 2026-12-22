@@ -24,7 +24,9 @@
 }
 .m-meet-join[hidden] { display: none; }
 .m-meet-nolink .m-meet-what { border-radius: 7px; }
-.m-tools { min-width: 0; }
+/* the mailbox title gives way first, then the chip: never the buttons */
+.m-bar > .m-title { flex-shrink: 20; }
+.m-tools:has(> .m-meet:not([hidden])) { min-width: 0; }
 
 /* the bar's labels go at 1100px; the countdown stays until there is no room */
 @media (max-width: 1100px) { .m-meet-what { max-width: 200px; } }

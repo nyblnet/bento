@@ -253,7 +253,9 @@ try {
     ok(await r.evaluate(() => Object.entries(localStorage).find(([k]) => k.startsWith('bento-mail-people-'))?.[1]) === '1' && await r.locator('.mv-subject').isVisible(),
       'remembered open, the conversation still showing')
     ok(await r.locator('.mv-people').isHidden(), 'it never opens by itself on a phone')
-    await r.locator('.mv-people-toggle').click()
+    // the button is in More on a phone: the toolbar holds seven
+    await r.locator('.mv-toolbar button[aria-label="More"], .mv-toolbar button[title="More"]').first().click()
+    await r.locator('.mv-menu-item', { hasText: 'About this person' }).click()
     await r.locator('.mv-people').waitFor()
     const g = await r.evaluate(() => {
       const b = document.querySelector('.mv-people').getBoundingClientRect()

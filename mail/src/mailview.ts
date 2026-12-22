@@ -66,6 +66,7 @@ import { sideLists, onSideLists, setSideListOpener } from './sidelists.ts';
 import { mountAnswer, answerButton } from './answer.ts';
 import { mailGoCommands } from './goto.ts';
 import { wireMailMenus } from './mailctx.ts';
+import { bindSwipe } from './touch.ts';
 
 export { registerMessageCard } from './mail-reader.ts';
 export type { MessageCard } from './mail-reader.ts';
@@ -753,6 +754,12 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       if (th) { cursorMsg = th.items[th.items.length - 1].msg.id; paintMarks(); }
     }
   });
+  // swipe to triage (touch.ts): the command runs on the swiped row alone
+  bindSwipe(rowsBox, ctx, (key, id) => {
+    const th = index.of.get(key);
+    if (!th) return;
+    onRow(th, null, () => { ctx.commands.run(id); });
+  }, () => overlayOpen() || importing);
   rowsBox.addEventListener('scroll', () => {
     if (limit < rows.length && rowsBox.scrollTop + rowsBox.clientHeight > rowsBox.scrollHeight - 600) grow();
   }, { passive: true });
@@ -815,8 +822,14 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   // ───────────────────────────────────────────────────────────── reader
   /** what a context menu's row acts on, for the length of one run (mailctx.ts) */
   let aimed: { th: Thread; msg: ThreadMessage | null } | null = null;
+  /** Run `fn` on one row's conversation, whatever is open or under the cursor. */
+  const onRow = (th: Thread, msg: ThreadMessage | null, fn: () => void): void => {
+    const was = aimed;
+    aimed = { th, msg };
+    try { fn(); } finally { aimed = was; }
+  };
   const openedThread = (): Thread | null => (openMsg ? index.of.get(openMsg) ?? null : null);
-  /** The conversation a right-click menu is for; else the cursor's, while the list shows it. A search or another
+  /** The conversation a right-click menu or a swipe is for; else the cursor's, while the list shows it. A search or another
    *  split can leave the cursor on one it no longer shows, and a key such as e
    *  must never act on mail nobody can see. */
   const cursorThread = (): Thread | null => {
@@ -844,18 +857,23 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   function buildToolbar() {
     const back = tool('back', t('Back to the list'), () => closeThread());
     back.classList.add('mv-narrow-only');
+    const labelBtn = tool('tag', t('Label…'), (b) => labelMenu(b));
+    const unreadBtn = cmd(tool('mail', t('Mark unread (u)'), () => markUnread()), 'mail.unread');
+    // a phone has room for seven: these three are in More there (`folded`)
+    for (const b of [labelBtn, unreadBtn, people.button]) b.classList.add('mv-tool-fold');
+    const folded = (b: HTMLElement) => getComputedStyle(b).display === 'none';
     const g1 = el('div', 'mv-tool-group');
     g1.append(
       cmd(tool('archive', t('Archive (e)'), () => archive()), 'mail.archive'),
       cmd(tool('trash', t('Delete (#)'), () => remove()), 'mail.delete'),
       tool('folder', t('Move to…'), (b) => moveMenu(b)),
-      tool('tag', t('Label…'), (b) => labelMenu(b)),
+      labelBtn,
     );
     const g2 = el('div', 'mv-tool-group');
     const starBtn = tool('star', t('Star (s)'), () => { const th = target(); if (th) toggleStar(th); });
     starBtn.classList.add('mv-tool-star');
     cmd(starBtn, 'mail.star');
-    g2.append(starBtn, cmd(tool('mail', t('Mark unread (u)'), () => markUnread()), 'mail.unread'),
+    g2.append(starBtn, unreadBtn,
       cmd(tool('clock', t('Snooze (h)'), () => ctx.commands.run('mail.snooze')), 'mail.snooze'));
     const g3 = el('div', 'mv-tool-group mv-tool-reply');
     g3.append(
@@ -864,6 +882,9 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       cmd(tool('forward', t('Forward (f)'), () => actOnFocused('forward')), 'mail.forward'),
     );
     const more = tool('more', t('More'), (b) => openMenu(b, [
+      ...(folded(labelBtn) ? [{ label: t('Label…'), icon: 'tag', run: () => labelMenu(b) }] : []),
+      ...(folded(unreadBtn) ? [{ label: t('Mark unread'), icon: 'mail', run: () => markUnread() }] : []),
+      ...(folded(people.button) ? [{ label: people.button.getAttribute('aria-label') ?? people.button.title, icon: 'person', run: () => people.toggle() }] : []),
       { label: t('Remind me if no reply (b)'), icon: 'bell', run: () => ctx.commands.run('mail.remind') },
       { label: t('Reply later (l)'), icon: 'later', run: () => ctx.commands.run('mail.later') },
       { label: t('Export .eml'), icon: 'download', tip: t('Save the message exactly as it was received'), run: () => actOnFocused('export') },
@@ -974,6 +995,15 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     if (openedThread() === th) { openMsg = ''; setPane('list'); }
     setFlags([id], { seen: false }, t('Mark unread'));
     announce(said.unread());
+  }
+
+  /** Read or unread, whichever it is not: a swipe's choice (touch.ts). */
+  function toggleRead() {
+    const th = target();
+    if (!th) return;
+    const unread = th.items.filter((it) => !it.msg.flags.seen && !it.msg.flags.draft).map((it) => it.msg.id);
+    if (unread.length) setFlags(unread, { seen: true }, t('Mark read'));
+    else markUnread();
   }
 
   /** The messages Archive and Move act on: those in the folder being looked at, or all that are not sent or drafts. */
@@ -1300,7 +1330,9 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   }
 
   // ─────────────────────────────────────────────────────────── refresh
-  function refresh(h: Hint | null = null) {
+  /** `fresh`: another document, not a change to this one: drawn at once, since
+   *  the old mail collapsing out would push the new list down for a moment */
+  function refresh(h: Hint | null = null, fresh = false) {
     const hadFocus = view.contains(document.activeElement);
     tz = ctx.viewerTz();
     lastSearch = null;
@@ -1330,7 +1362,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     if (cursorMsg && !index.of.has(cursorMsg)) cursorMsg = '';
     if (!openMsg && view.dataset.pane === 'reader') setPane('list');
     renderSide();
-    renderList(true, fast ? new Set(h!.touched.map((id) => index.of.get(id)?.id ?? '')) : null);
+    if (fresh) renderList();
+    else renderList(true, fast ? new Set(h!.touched.map((id) => index.of.get(id)?.id ?? '')) : null);
     renderReader();
     indexBodies();
     // what had focus went away with what it was on (an archived conversation's toolbar): back to the list
@@ -1344,7 +1377,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     hint = null;
     if (why === 'replace') { openMsg = ''; cursorMsg = ''; parsed.clear(); bodies.clear(); bodiesRev++; }
     if (why !== 'commit') splits.forget();
-    refresh(h);
+    refresh(h, why === 'replace');
   });
 
   // Snooze, Remind me and Reply later (mail-snooze.ts): what is due comes back now and on a timer.
@@ -1380,6 +1413,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     mail('mail.unread', 'triage', () => t('Mark as unread'), ['u'], () => markUnread()),
     mail('mail.unsubscribe', 'triage', () => t('Unsubscribe from this list'), ['U'],
       () => { if (!(openedThread() && reader.unsubscribe())) ctx.toast(t('Open a message from a mailing list to unsubscribe.')); }),
+    { id: 'mail.read-toggle', group: 'triage', label: () => t('Mark read or unread'), view: 'mail', run: () => toggleRead() },
     mail('mail.compose', 'write', () => t('New message'), ['c'], () => openComposer(ctx, { to: [], cc: [], subject: '', text: '' })),
     mail('mail.reply', 'write', () => t('Reply'), ['r'], () => actOnFocused('reply')),
     mail('mail.reply-all', 'write', () => t('Reply all'), ['a'], () => actOnFocused('replyAll')),
@@ -1441,7 +1475,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     threadOf: (key) => index.of.get(key),
     cursorThread, openedThread,
     focusedMessage: () => (openedThread() ? reader.focused() : null),
-    on(th, msg, fn) { const was = aimed; aimed = { th, msg }; try { fn(); } finally { aimed = was; } },
+    on: onRow,
     setSeen(th, seen) {
       const ids = th.items.filter((it) => !it.msg.flags.draft && it.msg.flags.seen !== seen).map((it) => it.msg.id);
       if (ids.length) setFlags(ids, { seen }, seen ? t('Mark read') : t('Mark unread'));

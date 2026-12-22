@@ -20,6 +20,7 @@ import { undoSendPref } from './send.ts';
 import { workHoursSection } from './workhours-ui.ts';
 import { reminderPrefRow } from './meetings-ui.ts';
 import { keyTipsPref } from './tips.ts';
+import { swipePrefRows } from './touch.ts';
 
 const GROUPS: Array<[CommandGroup, () => string]> = [
   ['go', () => t('Move around')],
@@ -155,7 +156,7 @@ export function openPreferences(ctx: AppContext): void {
     ctx.prefsChanged();
   });
   zone.append(pick);
-  rows.push(zone);
+  rows.push(zone, ...swipePrefRows(ctx));
   rows.push(keyTipsPref());
   rows.push(workHoursSection(ctx));   // saved in the file, unlike the rows above
 
@@ -198,7 +199,10 @@ export function openAbout(): void {
 /** The File menu, off the wordmark: what acts on the document. */
 export function openFileMenu(ctx: AppContext, anchor: HTMLElement): void {
   const run = (id: string) => () => { ctx.commands.run(id); };
+  // a crowded phone bar hides the Save caret (touch.css): its Save as is here then
+  const caret = document.querySelector('.m-save-caret');
   const items: MenuItem[] = [
+    ...(caret && getComputedStyle(caret).display === 'none' ? [{ label: t('Save as…'), icon: 'download', run: run('file.save-as') }] : []),
     { label: t('Import mail (.eml, .mbox)…'), icon: 'import', run: run('file.import-mail') },
     { label: t('Import calendar (.ics)…'), icon: 'calendar', run: run('file.import-ics') },
     { label: t('Export all mail (.mbox)'), icon: 'download', run: run('file.export-mbox'), tip: t('Every message except Trash and Spam, as one file any mail program imports') },

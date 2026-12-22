@@ -405,3 +405,6 @@
   .mv-replybar { flex-wrap: wrap; }
   .mv-dialog-foot { flex-wrap: wrap; }
 }
+
+/* a phone's reader toolbar holds seven 44px buttons; the rest are in More */
+@media (max-width: 520px) { .mv-toolbar .mv-tool-fold { display: none; } }

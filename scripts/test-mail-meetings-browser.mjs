@@ -188,7 +188,7 @@ try {
   await p.selectOption('[data-pref="remind"]', '10')
   ok((await p.evaluate(() => window.__asked)) === 1, 'turning them on asks for notification permission')
   await p.clock.runFor(10)
-  ok(await p.locator('.m-pref-note').isVisible(), 'and, denied, says reminders show in this window')
+  ok(await p.locator('.m-pref-v .m-pref-note').isVisible(), 'and, denied, says reminders show in this window')
   // 10:01 UTC; the meeting is at 10:10, its reminder was due at 10:00: the meeting is still ahead, so it shows at once
   let tt = await toast(p)
   await p.keyboard.press('Escape')

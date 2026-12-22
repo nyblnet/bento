@@ -79,6 +79,7 @@ export const ENTRIES = [
   { rig: 'test-mail-cache-browser.mjs', tier: 'full', why: 'two engines, a browser started twice on a disk profile, a 5 s wait for a clear another tab holds up, and 10,000 timed writes' },
   { rig: 'test-mail-outgoing-browser.mjs', tier: 'full', why: 'two engines; every way out of mail driven by hand. The exact check itself is in test-mail-grants.ts (fast)' },
   { rig: 'test-mail-invite-browser.mjs', tier: 'full', why: 'two engines; the card clicked by hand. The rules are in test-mail-invite.ts (fast)' },
+  { rig: 'test-mail-touch-browser.mjs', tier: 'full', why: 'ten fresh pages on phone and tablet devices, driven by touch with settle waits: about 12 s here; the decisions it rests on are in test-mail-swipe.ts (fast)' },
   { rig: 'test-mail-ctxmenu-browser.mjs', tier: 'full', why: 'a browser rig beyond mail\'s one headless load: right-click, long-press and Shift+F10 menus and the shortcut tips driven by real input, six page loads (about 15 s)' },
   { rig: 'test-mail-richtext-browser.mjs', tier: 'full', why: 'about 42 s here since the fuzz: 26 hostile shapes, each pasted and dropped into its own draft and saved, with a 400 ms wait for a load after each (52 composers), and each reopened as a stored draft. Over the 5 s rule; the pure allowlist rows for the same shapes are in test-mail-richtext.ts (fast)' },
   { rig: 'test-mail-richtext.ts', tier: 'fast', why: 'pure, well under a second: the allowlist and the plain and HTML writers' },
