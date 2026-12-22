@@ -18677,3 +18677,17 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-22 — A waiver is read from the change's own commits, and only when the clone proves which those are
+
+- **Rule.** A `Red-on-base:` waiver counts in any commit of the change itself: first parents from the change's tip
+  to the base, merge commits left out. This replaces "in the pull request's last commit message" in the
+  2026-12-06 entry. A per-rig waiver names the rig's file or its full path exactly.
+- **Fail closed.** CI clones at depth 2. A walk in a shallow clone can run past the fork point into main's old
+  commits, whose messages hold many waivers, and one of them would switch the gate off. So the check deepens the
+  clone until the parent links prove that base does not reach the walk's last commit: that commit is not cut, and
+  every cut commit base reaches is its ancestor. If that is still unproven, or the history cannot be fetched, NO
+  waiver is read, and the check says so.
+- **Not enough.** "The last commit's parent is an ancestor of base": main has real merges, and a merged side branch
+  can reach that parent while main's own path is still cut. `git rev-list base..tip`: it stops by commit dates, so a
+  skewed clock makes it list commits base does reach, in a full clone too.
