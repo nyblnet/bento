@@ -615,7 +615,8 @@ const saveSections = (): Array<[string, Row[]]> => [
   ['', passwordRows({
     docId: () => store.doc.docId,
     save: () => save(),
-    repaint: () => paintTitle(),
+    // also DIRTY: until a save lands, the file on disk is not what this promises
+    repaint: () => markDirty(),
     toast: (m) => toast(m),
   })],
 ];
