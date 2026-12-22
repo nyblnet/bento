@@ -18677,3 +18677,38 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-22 — spaces at 10,000 pages: what a keystroke, the page list and the graph may cost
+
+Settled while making bento/spaces fast at large sizes (branch `claude/spaces-large-space-perf`). Each point is
+something a later change could undo without noticing.
+
+- **A typing run writes ONE page, and the index now depends on it.** `store.touch()` no longer rebuilds the
+  derived index per keystroke: `spaces/src/liveindex.ts` keeps it when one pass over the run's page (and the
+  page in view) proves the page and block objects, the parent and the links are what `buildIndex` recorded.
+  Other pages are not re-checked. That was already the undo contract (a run's checkpoint is the page), and it
+  is now also the index's: a new `runEdit` caller that writes a second page, or replaces a block object, gets
+  a stale backlink panel, not just a wrong undo. Structural change goes through `commit`, which always
+  rebuilds. `scripts/test-spaces-liveindex.ts` holds a kept index equal to a full rebuild.
+- **The page list is windowed past 400 rows (`spaces/src/treeview.ts`), never below.** A small space renders
+  every row exactly as before. The windowed list keeps its full height as padding, gives every drawn row
+  `aria-setsize`/`aria-posinset`, moves only by trimming and adding rows at its ends (a focused or dragged row is
+  never removed or moved by a scroll: outside the window it is pinned at its own place, with a neighbour each side
+  for Tab), and is placed from remembered geometry without a forced layout. Rows have ONE height,
+  measured, not assumed: a design that gives rows different heights breaks the arithmetic.
+- **The graph is exact below 600 pages and approximate above.** At 600 pages and more, repulsion is
+  Barnes-Hut (theta 0.9) and the layout runs in slices through a MessageChannel (timers and rAF are throttled
+  in a hidden tab), with an "Arranging N pages…" status until it lands. Below 600 the all-pairs loop and the
+  synchronous layout are unchanged, so every existing graph lays out to the same picture. A grid with the
+  exact range cutoff was tried first and rejected: at this density a cell holds hundreds of pages, so the pair
+  count barely falls. The quadtree stops splitting before its arrays are full; without that, a few hundred pages
+  a hair apart loop forever.
+- **Undo keeps the step it just took, whatever the budget.** A whole-document checkpoint larger than the
+  24 MB budget evicted itself, so ⌘Z took back the step before (measured at 10,000 pages in the built shell).
+  The newest entry is never evicted; a 42 MB space therefore holds one 42 MB checkpoint.
+- **Not done here, and why.** `content-visibility: auto` on blocks would skip layout of a long page's offscreen
+  blocks, but it implies paint containment, which clips the hover gutter (it sits outside the block's box);
+  wrapping runs of blocks in chunks would change the DOM the editor walks. The cost that remains largest at
+  this size is the kernel's: the sync session's flush diffs the whole document a quarter second after every
+  local change (one task of about 0.6 s at 5,000 pages, 1.3 s at 10,000), and that is a kernel
+  change, reported rather than worked around.

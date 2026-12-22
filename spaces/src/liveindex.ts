@@ -7,9 +7,9 @@
 // the page tree, and a link scan for the backlinks. The typing run called it on
 // EVERY keystroke (store.touch), because a run mutates `doc` in place and the
 // index is derived from `doc`. Measured in the built shell, typing into a
-// 2,000-block page: 76 ms of the keystroke at 5,000 pages and about three times
-// that at 10,000 — the whole cost of the keystroke, and growing with pages you
-// are not looking at.
+// 2,000-block page: about 116 ms a keystroke at 5,000 pages and 319 at 10,000,
+// against 18 and 29 with the rebuild gone — a cost growing with pages you are
+// not looking at.
 //
 // What a run can change is narrow by construction (store.ts): text in ONE
 // block, or a title, on the page in view. Of everything the index holds, the

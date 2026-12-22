@@ -8,8 +8,8 @@
 // (Bundled: store.ts imports './model' without an extension — see the undo rig.)
 //
 // WHY. `store.touch()` rebuilt the whole index — id maps, page tree, backlink
-// scan — on every keystroke of a typing run, which at 5,000 pages was the
-// entire cost of a keystroke (76 ms in the built shell). spaces/src/liveindex.ts
+// scan — on every keystroke of a typing run, which at 5,000 pages was most
+// of the cost of a keystroke. spaces/src/liveindex.ts
 // now keeps the index when one pass over the edited page proves nothing it is
 // derived from has moved, and rebuilds otherwise. A kept index that is wrong
 // is a backlink panel, a graph and a `[[` picker quietly describing a document

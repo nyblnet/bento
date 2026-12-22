@@ -290,9 +290,9 @@ const THETA = 0.9
  *
  * The all-pairs loop was the whole cost of opening the graph on a large
  * space: 460 ticks of n²/2 pairs is 5.7 billion distance tests at 5,000 pages
- * — measured at 54 s in the built shell, 139 s at 10,000, a frozen tab. A
+ * — about a minute in the built shell and several at 10,000, a frozen tab. A
  * uniform grid of REPULSION_RANGE cells (exact, because pairs out of range
- * contribute nothing) was tried first and measured at 31 s and 94 s: the
+ * contribute nothing) was tried first and did not save it: the
  * range is several node spacings wide, so a cell holds hundreds of pages and
  * the pair count barely falls. Grouping far pages is the only thing that
  * changes the order of growth.

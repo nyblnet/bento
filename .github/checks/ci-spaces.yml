@@ -70,14 +70,14 @@ jobs:
         # from file://. Boot, page switch, the big page, trusted keystrokes
         # (input to the laid-out frame, p95), ⌘K, the board, the graph, a
         # commit and its undo each stay inside a budget about three times what
-        # was measured when the budgets were set — the regressions they catch
-        # (a whole-document pass per keystroke, a sidebar drawing every row,
-        # the graph's all-pairs layout) were 3 to 200 times slower. Also: the
+        # was measured when the budgets were set (a whole-document pass per
+        # keystroke and the graph's all-pairs layout are far outside). Also: the
         # windowed page list keeps aria-setsize/posinset, its full height and a
-        # focused row; one sidebar drop is one undo step; undo takes back the
-        # step asked for; the sanitizer's plain-text shortcut matches the
-        # browser's parser on a random corpus; the graph lays out in slices
-        # with no long task.
+        # focused row however far it scrolls, and Tab goes on from
+        # that row; one sidebar drop is one undo step; undo takes back the step
+        # asked for; the sanitizer's plain-text shortcut matches the browser's
+        # parser on a random corpus; the graph lays out in slices, none of
+        # which holds the tab for long.
         run: node scripts/test-spaces-perf-browser.mjs
       - name: Spaces recovery banner and recovery-off notice in Chromium
         # An older recovery snapshot gets the warning with "Keep the file" the

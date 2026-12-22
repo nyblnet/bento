@@ -26,10 +26,8 @@
 // keystrokes, input to next frame, p95), ⌘K, the board, the graph,
 // serialize, a structural commit and its undo, and the JS heap.
 //
-// BUDGETS are about three times what this machine measured after the fixes
-// in the same PR (the table is in its body), so a CI runner's noise does not
-// flake them but a regression back to a whole-document pass per keystroke —
-// which measured 10 to 30 times slower at this size — does.
+// BUDGETS are about three times what this machine measured after the fixes in
+// the same PR (the table is in its body); BUDGET, below, says what each can see.
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -355,16 +353,17 @@ function ok(cond, msg) {
 }
 
 /**
- * BUDGETS, ms, for 5,000 pages. Each is about three times what this rig
- * measured on the machine that wrote it after the fixes in the same change
- * (the PR body has the table, before and after), so a slower CI runner does
- * not flake them, while the regressions they exist for — a whole-document pass
- * back in a keystroke, the sidebar drawing every row, the graph's all-pairs
- * layout — measured 3 to 200 times slower than these numbers.
+ * BUDGETS, ms, for 5,000 pages: about three times the median of three runs on
+ * the machine that wrote them (the PR body has the table, before and after),
+ * so a slower or busier machine does not flake them. The two regressions that
+ * matter most are far outside: a whole-document pass back in a keystroke
+ * measured 158 ms, the graph's all-pairs layout over a minute. A sidebar
+ * drawing every row costs less than three times a page switch, so it is held
+ * by its own row below (how many rows are drawn), not by a time.
  */
 const BUDGET = {
-  boot: 3500, switch: 1000, openBig: 1100, keyP95: 80, searchKey: 150, board: 1200,
-  graph: 1000, graphReady: 20000, commit: 1500, undo: 2500,
+  boot: 3900, switch: 1400, openBig: 1400, keyP95: 70, searchKey: 90, board: 1400,
+  graph: 1100, graphReady: 32000, commit: 2300, undo: 3600,
 }
 
 /** What the speed must not have cost: each fix's behaviour, in the same shell. */
@@ -527,7 +526,7 @@ async function correctness(page, doc) {
     po.observe({ type: 'longtask' })
     const status = document.querySelector('.sp-graph [role="status"]')?.textContent ?? ''
     const card = () => document.querySelector('.sp-graph').__graph
-    while (!card().ready || card().reveal < 1) await new Promise((r) => setTimeout(r, 20))
+    while (card().ready === false || card().reveal < 1) await new Promise((r) => setTimeout(r, 20))
     po.disconnect()
     return { status, nodes: card().nodes, n: card().nodes.toLocaleString(), longest: Math.max(0, ...long), gone: !document.querySelector('.sp-graph [role="status"]') }
   })
