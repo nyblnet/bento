@@ -162,6 +162,16 @@ status is the authority. The first published version will say so here.
   undo, not one per digit. A cell with its own formula shows its source in the
   field and the grid's result beside it.
 
+## [Unreleased]
+
+- **＋ adds a grid.** One click on ＋ beside the sheet tabs now adds a
+  spreadsheet named SheetN and puts the cursor on A1, ready to type — as in
+  Excel and Google Sheets. Shift+F11 does the same (not while typing in a
+  field or with a dialog open). It used to open a chooser
+  whose plain choice was a dataset; that chooser now sits on the ▾ beside ＋
+  (or a right-click on ＋), offering "New spreadsheet" and "New table
+  (dataset)". Existing datasets are unchanged.
+
 ## [0.3.0] — unreleased
 
 The version that came out of watching somebody use 0.2.0.

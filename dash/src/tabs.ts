@@ -747,13 +747,14 @@ export function mountTabs(host: TabsHost): Tabs {
   nav.setAttribute('aria-label', t('Sheets'))
 
   const addBtn = iconButton('dx-tab-add', '＋', t('New sheet'))
+  const moreBtn = iconButton('dx-tab-add-more', '▾', t('More kinds of sheet'))
   const allBtn = iconButton('dx-tab-all', '☰', t('All sheets'))
   const strip = document.createElement('div')
   strip.className = 'dx-tab-strip'
   const showBtn = iconButton('dx-tab-show', '⌃', t('Show sheet tabs ([)'))
   const hideBtn = iconButton('dx-tab-hide', '⌄', t('Hide sheet tabs ([)'))
 
-  nav.append(showBtn, addBtn, allBtn, strip, hideBtn)
+  nav.append(showBtn, addBtn, moreBtn, allBtn, strip, hideBtn)
   host.body.after(nav)
 
   let shut = lsGet(LS_SHUT) === '1'
@@ -1240,24 +1241,30 @@ export function mountTabs(host: TabsHost): Tabs {
       ? blankSpreadsheet(id, newSheetName(doc, t('Sheet{n}')))
       : blankSheet(id, newSheetName(doc, t('Sheet{n}')), new Date().toISOString())
     commit({ op: 'setSheet', id, sheet })
+    if (host.views?.showing()) host.views.close()
     grid.setSheet(id)
     refresh(true)
+    // A1, focused — the next key types into the new sheet, not into ＋.
+    grid.revealCell(0, 0, { focus: true })
   }
 
-  // THE TWO KINDS ARE OFFERED AT THE POINT OF CREATION, because that is the only
-  // moment the choice is cheap — and a menu of two is the plainest way to teach
-  // that the difference exists at all. A plain click still makes a dataset: it
-  // is what the app was, and what an import produces.
-  addBtn.addEventListener('click', () => {
+  // ＋ ADDS A GRID, as it does in Excel and Sheets: one click, a spreadsheet
+  // named SheetN, the cursor on A1 ready to type. It used to open a chooser
+  // (dataset or spreadsheet) and a plain click made a DATASET — the one thing
+  // nobody coming from a spreadsheet expects ＋ to do. The two kinds are still
+  // offered at the point of creation, one step aside: the ▾ beside ＋, or a
+  // right-click (long-press) on ＋ itself.
+  addBtn.addEventListener('click', () => addSheetOf('canvas'))
+  const kindsMenu = (anchor: HTMLElement): void => {
     if (ro()) return
-    const menu = popover(addBtn)
+    const menu = popover(anchor)
     // Widens the menu and lets its rows wrap — the explanation is the point of
     // this menu, and at the shared 220px it was ellipsed mid-phrase.
     menu.classList.add('dx-tab-menu-kinds')
     const row = (label: string, why: string, kind: 'table' | 'canvas'): void => {
       const b = document.createElement('button')
       b.className = 'dx-tab-menu-row'
-      b.innerHTML = ''
+      b.dataset.kind = kind
       const strong = document.createElement('span')
       strong.className = 'dx-tab-menu-title'
       strong.textContent = label
@@ -1268,9 +1275,12 @@ export function mountTabs(host: TabsHost): Tabs {
       b.addEventListener('click', () => { menu.remove(); addSheetOf(kind) })
       menu.appendChild(b)
     }
-    row(t('Dataset'), t('Typed columns — for volume, joins and charts'), 'table')
-    row(t('Spreadsheet'), t('Typed cells — for a scratch pad, and =SUM anywhere'), 'canvas')
-  })
+    row(t('New spreadsheet'), t('Typed cells — for a scratch pad, and =SUM anywhere'), 'canvas')
+    row(t('New table (dataset)'), t('Typed columns — for volume, joins and charts'), 'table')
+    menu.querySelector('button')?.focus()
+  }
+  moreBtn.addEventListener('click', () => kindsMenu(moreBtn))
+  addBtn.addEventListener('contextmenu', (e) => { e.preventDefault(); kindsMenu(addBtn) })
 
   /**
    * Every sheet in one list — the half of the overflow answer a scrolling strip
@@ -1333,6 +1343,20 @@ export function mountTabs(host: TabsHost): Tabs {
     e.preventDefault()
     e.stopImmediatePropagation()
     toggle()
+  }, true)
+
+  // Shift+F11 inserts a worksheet in Excel and Sheets alike: the same as ＋.
+  // NOT from a text field or under a dialog (the same guards as `[` and F6):
+  // it would switch the grid behind an open dialog, pull focus out of it, and
+  // the dialog's Add would then land on a sheet no longer on screen.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'F11' || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return
+    const target = e.target as HTMLElement | null
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
+    if (document.querySelector('.dx-ask-back, .dx-about-back, [aria-modal="true"]')) return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    addSheetOf('canvas')
   }, true)
 
   document.addEventListener('keydown', (e) => {
