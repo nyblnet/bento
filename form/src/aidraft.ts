@@ -17,7 +17,7 @@ import { allItems, type FormDoc, type Item } from './model.ts'
 import { lint } from './logic.ts'
 import type { Lint } from './contract.ts'
 import type { Store } from './store.ts'
-import { buildPrompt, readDraft, draftSummary, orphanedResponses, mergeDraft, type DraftMode } from './aiprompt.ts'
+import { buildPrompt, carriesKey, readDraft, draftSummary, orphanedResponses, mergeDraft, type DraftMode } from './aiprompt.ts'
 
 export interface AiDraftOpts {
   store: Store
@@ -97,6 +97,17 @@ export function openAiDraft(o: AiDraftOpts): void {
   const copyNote = el('span', 'fm-ai-note')
   copyNote.setAttribute('role', 'status')
   copyRow.append(copyBtn, copyNote)
+  // "this file sends nothing" is true and not the whole story: the prompt
+  // holds the answer key, and the owner is about to paste it somewhere
+  const keyNote = el('p', 'fm-ai-key', t('This prompt includes the correct answers. They go to whichever assistant you paste it into.'))
+  keyNote.id = 'fm-ai-key'
+  const paintKey = (): void => {
+    keyNote.hidden = !(mode() === 'improve' && carriesKey(store.doc))
+    if (keyNote.hidden) copyBtn.removeAttribute('aria-describedby')
+    else copyBtn.setAttribute('aria-describedby', keyNote.id)
+  }
+  modes.addEventListener('change', paintKey)
+  paintKey()
   // shown only when the browser refuses the clipboard: the prompt, to copy by hand
   const promptOut = el('textarea', 'fm-json fm-ai-prompt')
   promptOut.readOnly = true
@@ -119,9 +130,6 @@ export function openAiDraft(o: AiDraftOpts): void {
     if (!navigator.clipboard) { fallback(); return }
     navigator.clipboard.writeText(prompt).then(() => {
       promptOut.hidden = true
-  // the prompt and the reply are JSON and English instructions: left to right
-  // under an RTL interface too, or their braces and quotes are mirrored
-  promptOut.dir = 'ltr'
       copyNote.textContent = t('Prompt copied. Paste it into any chat assistant.')
     }, fallback)
   }
@@ -144,7 +152,7 @@ export function openAiDraft(o: AiDraftOpts): void {
   warn.setAttribute('role', 'alert')
   warn.hidden = true
 
-  body.append(modes, descLabel, copyRow, promptOut, replyLabel, problem, preview, warn)
+  body.append(modes, descLabel, keyNote, copyRow, promptOut, replyLabel, problem, preview, warn)
 
   const cancel = el('button', 'fm-bar-btn', t('Cancel'))
   cancel.type = 'button'

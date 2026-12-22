@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "This prompt includes the correct answers. They go to whichever assistant you paste it into.": "このプロンプトには正解が含まれます。貼り付け先のアシスタントに正解が渡ります。",
   "Draft with AI…": "AI で下書き…",
   "Draft with AI": "AI で下書き",
   "Any chat assistant. This file sends nothing anywhere.": "どのチャットアシスタントでも使えます。このファイルは何も送信しません。",

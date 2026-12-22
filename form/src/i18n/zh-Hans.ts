@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "This prompt includes the correct answers. They go to whichever assistant you paste it into.": "此提示词包含正确答案。粘贴到哪个助手，答案就会发给哪个助手。",
   "Draft with AI…": "用 AI 起草…",
   "Draft with AI": "用 AI 起草",
   "Any chat assistant. This file sends nothing anywhere.": "适用于任何聊天助手。此文件不会发送任何内容。",

@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "This prompt includes the correct answers. They go to whichever assistant you paste it into.": "Questo prompt include le risposte corrette. Arriveranno all'assistente in cui lo incolli.",
   "Draft with AI…": "Bozza con l’IA…",
   "Draft with AI": "Bozza con l’IA",
   "Any chat assistant. This file sends nothing anywhere.": "Con qualsiasi assistente di chat. Questo file non invia nulla.",

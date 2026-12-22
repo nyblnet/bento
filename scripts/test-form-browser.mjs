@@ -1304,6 +1304,37 @@ try {
     ok(/not a form this file can use: .*no pages/.test(err.p) && err.off && /No JSON object/.test(err2) && still.pages === before.pages && still.title === before.title,
       `a malformed reply shows the error, offers no button and changes nothing ("${err.p}" / "${err2}")`)
 
+    // the answer key: said before Copy prompt when the prompt will hold it, and only then
+    const keyed = async (withKey) => {
+      const was = await owner.evaluate((k) => {
+        const old = structuredClone(window.bento.doc)
+        const d = structuredClone(old)
+        d.quiz = { on: true }
+        if (k) d.pages[0].items.push({ id: 'zz-key', type: 'text', label: 'Capital of France?', points: 1, correct: ['Paris-the-key'] })
+        window.bento.loadDoc(d)
+        return old
+      }, withKey)
+      await openDraft()
+      const look = () => owner.evaluate(() => {
+        const n = document.querySelector('.fm-ai-key'), c = document.querySelector('.fm-ai-copy')
+        return { seen: !!n && n.getBoundingClientRect().height > 0 ? n.textContent : '', said: c.getAttribute('aria-describedby') === n?.id, above: !!n && n.getBoundingClientRect().bottom <= c.getBoundingClientRect().top + 1 }
+      })
+      const fresh = await look()
+      await owner.locator('.fm-ai input[value="improve"]').check()
+      const better = await look()
+      await owner.locator('.fm-ai-copy').click()
+      const prompt = await owner.locator('.fm-ai-prompt').evaluate((e) => e.value)
+      await owner.locator('.fm-ai input[value="new"]').check()
+      const again = await look()
+      await owner.keyboard.press('Escape')
+      await owner.evaluate((d) => window.bento.loadDoc(d), was)
+      return { fresh, better, again, holds: prompt.includes('Paris-the-key') }
+    }
+    const k1 = await keyed(true), k0 = await keyed(false)
+    ok(/includes the correct answers\. They go to whichever assistant/.test(k1.better.seen) && k1.better.said && k1.better.above && k1.holds && !k1.fresh.seen && !k1.again.seen && !k1.again.said,
+      `with an answer key, "Improve this form" says above Copy prompt, and to a screen reader, that the prompt includes it, as it does; "New form" does not (${JSON.stringify(k1)})`)
+    ok(!k0.better.seen && !k0.better.said && !k0.holds, `with no answer key there is no such sentence (${JSON.stringify(k0)})`)
+
     // right to left: the JSON boxes stay left to right, the draft's title follows its own script
     await owner.evaluate(() => { document.documentElement.dir = 'rtl' })
     await openDraft()
