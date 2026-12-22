@@ -65,6 +65,7 @@ import { mountHandover } from './handover-ui.ts';
 import { sideLists, onSideLists, setSideListOpener } from './sidelists.ts';
 import { mountAnswer, answerButton } from './answer.ts';
 import { mailGoCommands } from './goto.ts';
+import { wireMailMenus } from './mailctx.ts';
 
 export { registerMessageCard } from './mail-reader.ts';
 export type { MessageCard } from './mail-reader.ts';
@@ -352,6 +353,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     const compose = textButton(t('New message'), () => openComposer(ctx, { to: [], cc: [], subject: '', text: '' }), 'mv-primary mv-compose-btn');
     compose.prepend(icon('compose', 15));
     compose.title = t('New message (c)');
+    compose.dataset.cmd = 'mail.compose';
     top.append(compose);
 
     const folders = el('div', 'mv-side-group');
@@ -472,16 +474,18 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       actions: label ? [{
         label: t('Delete label'), kind: 'danger' as const,
         tip: t('Removes the label from every message. The messages stay.'),
-        run: () => {
-          store.commit((doc) => {
-            doc.labels = doc.labels.filter((l) => l.id !== label.id);
-            for (const f of doc.folders) for (const m of f.messages) if (m.labels.includes(label.id)) m.labels = m.labels.filter((x) => x !== label.id);
-          }, t('Delete label'));
-          if (sel.kind === 'label' && sel.id === label.id) select({ kind: 'folder', id: store.doc.folders.find((f) => f.role === 'inbox')?.id ?? store.doc.folders[0]?.id ?? '' });
-        },
+        run: () => deleteLabel(label.id),
       }, ...actions] : actions,
     });
     name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (save() !== false) dlg.close(); } });
+  }
+
+  function deleteLabel(id: string) {
+    store.commit((doc) => {
+      doc.labels = doc.labels.filter((l) => l.id !== id);
+      for (const f of doc.folders) for (const m of f.messages) if (m.labels.includes(id)) m.labels = m.labels.filter((x) => x !== id);
+    }, t('Delete label'));
+    if (sel.kind === 'label' && sel.id === id) select({ kind: 'folder', id: store.doc.folders.find((f) => f.role === 'inbox')?.id ?? store.doc.folders[0]?.id ?? '' });
   }
 
   // ─────────────────────────────────────────────────────────────── list
@@ -569,6 +573,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     star.setAttribute('aria-pressed', String(starred));
     star.title = starred ? t('Remove star') : t('Add star (s)');
     star.setAttribute('aria-label', star.title);
+    star.dataset.cmd = 'mail.star';
     star.append(icon('star', 15));
     star.tabIndex = -1;
     row.append(el('span', 'mv-row-dot'), main, star);
@@ -726,6 +731,9 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     if (hadFocus) focusRow();
   }
 
+  // a right-click opens the row's menu (mailctx.ts): it must not focus the row,
+  // which would move the cursor there
+  rowsBox.addEventListener('mousedown', (e) => { if (e.button === 2) e.preventDefault(); });
   rowsBox.addEventListener('click', (e) => {
     const target = e.target as Element;
     const row = target.closest<HTMLElement>('.mv-row');
@@ -805,11 +813,14 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   }
 
   // ───────────────────────────────────────────────────────────── reader
+  /** what a context menu's row acts on, for the length of one run (mailctx.ts) */
+  let aimed: { th: Thread; msg: ThreadMessage | null } | null = null;
   const openedThread = (): Thread | null => (openMsg ? index.of.get(openMsg) ?? null : null);
-  /** The cursor's conversation, while the list shows it. A search or another
+  /** The conversation a right-click menu is for; else the cursor's, while the list shows it. A search or another
    *  split can leave the cursor on one it no longer shows, and a key such as e
    *  must never act on mail nobody can see. */
   const cursorThread = (): Thread | null => {
+    if (aimed) return aimed.th;
     const th = cursorMsg ? index.of.get(cursorMsg) : undefined;
     return th && rows.includes(th) ? th : null;
   };
@@ -820,32 +831,37 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     return key ? index.of.get(key) ?? null : null;
   };
   /** what a key or a toolbar button acts on */
-  const target = (): Thread | null => openedThread() ?? cursorThread();
+  const target = (): Thread | null => aimed?.th ?? openedThread() ?? cursorThread();
 
   function tool(ico: string, tip: string, run: (b: HTMLButtonElement) => void, label = ''): HTMLButtonElement {
     const b: HTMLButtonElement = iconButton(ico, tip, () => run(b), label);
     return b;
   }
 
+  /** the command a button runs: its tooltip and its keyboard tip read it (tips.ts) */
+  const cmd = <T extends HTMLElement>(b: T, id: string): T => { b.dataset.cmd = id; return b; };
+
   function buildToolbar() {
     const back = tool('back', t('Back to the list'), () => closeThread());
     back.classList.add('mv-narrow-only');
     const g1 = el('div', 'mv-tool-group');
     g1.append(
-      tool('archive', t('Archive (e)'), () => archive()),
-      tool('trash', t('Delete (#)'), () => remove()),
+      cmd(tool('archive', t('Archive (e)'), () => archive()), 'mail.archive'),
+      cmd(tool('trash', t('Delete (#)'), () => remove()), 'mail.delete'),
       tool('folder', t('Move to…'), (b) => moveMenu(b)),
       tool('tag', t('Label…'), (b) => labelMenu(b)),
     );
     const g2 = el('div', 'mv-tool-group');
     const starBtn = tool('star', t('Star (s)'), () => { const th = target(); if (th) toggleStar(th); });
     starBtn.classList.add('mv-tool-star');
-    g2.append(starBtn, tool('mail', t('Mark unread (u)'), () => markUnread()), tool('clock', t('Snooze (h)'), () => ctx.commands.run('mail.snooze')));
+    cmd(starBtn, 'mail.star');
+    g2.append(starBtn, cmd(tool('mail', t('Mark unread (u)'), () => markUnread()), 'mail.unread'),
+      cmd(tool('clock', t('Snooze (h)'), () => ctx.commands.run('mail.snooze')), 'mail.snooze'));
     const g3 = el('div', 'mv-tool-group mv-tool-reply');
     g3.append(
-      tool('reply', t('Reply (r)'), () => actOnFocused('reply')),
-      tool('replyall', t('Reply all (a)'), () => actOnFocused('replyAll')),
-      tool('forward', t('Forward (f)'), () => actOnFocused('forward')),
+      cmd(tool('reply', t('Reply (r)'), () => actOnFocused('reply')), 'mail.reply'),
+      cmd(tool('replyall', t('Reply all (a)'), () => actOnFocused('replyAll')), 'mail.reply-all'),
+      cmd(tool('forward', t('Forward (f)'), () => actOnFocused('forward')), 'mail.forward'),
     );
     const more = tool('more', t('More'), (b) => openMenu(b, [
       { label: t('Remind me if no reply (b)'), icon: 'bell', run: () => ctx.commands.run('mail.remind') },
@@ -860,9 +876,9 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     toolbar.replaceChildren(back, g1, g2, g3, spacer, people.button, more);
 
     replyBar.replaceChildren(
-      tool('reply', t('Reply (r)'), () => actOnFocused('reply'), t('Reply')),
-      tool('replyall', t('Reply all (a)'), () => actOnFocused('replyAll'), t('Reply all')),
-      tool('forward', t('Forward (f)'), () => actOnFocused('forward'), t('Forward')),
+      cmd(tool('reply', t('Reply (r)'), () => actOnFocused('reply'), t('Reply')), 'mail.reply'),
+      cmd(tool('replyall', t('Reply all (a)'), () => actOnFocused('replyAll'), t('Reply all')), 'mail.reply-all'),
+      cmd(tool('forward', t('Forward (f)'), () => actOnFocused('forward'), t('Forward')), 'mail.forward'),
     );
     emptyRead.replaceChildren(icon('mail', 40), el('p', '', t('Select a conversation to read it')));
   }
@@ -978,7 +994,9 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     const i = rowAt.get(th.id);
     const next = i === undefined ? undefined : rows[i + 1] ?? rows[i - 1];
     const last = next?.items[next.items.length - 1].msg;
-    cursorMsg = last ? last.id : '';
+    // a menu aimed at another row leaves the cursor where it was
+    const cur = cursorMsg ? index.of.get(cursorMsg) : undefined;
+    if (!aimed || !cur || cur === th) cursorMsg = last ? last.id : '';
     if (openedThread() !== th) return [];
     if (!next || !last || (next.items.length === 1 && last.flags.draft)) { openMsg = ''; setPane('list'); return []; }
     openMsg = last.id;
@@ -1061,7 +1079,10 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
 
   function moveMenu(anchor: HTMLElement) {
     const th = target();
-    if (!th) return;
+    if (th) openMenu(anchor, moveChoices(th), t('Move to'));
+  }
+
+  function moveChoices(th: Thread): MenuItem[] {
     const items = movable(th);
     const from = new Set(items.map((it) => it.folder.id));
     const menu: MenuItem[] = orderedFolders()
@@ -1071,7 +1092,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
         run: () => moveTo(th, items, null, f.id, t('Move'), t('Moved to {folder}. Undo with ⌘Z.', { folder: folderName(f) })),
       }));
     menu.push({ label: t('New folder…'), icon: 'plus', run: () => folderDialog(th, items) });
-    openMenu(anchor, menu, t('Move to'));
+    return menu;
   }
 
   function folderDialog(th: Thread, items: ThreadMessage[]) {
@@ -1120,13 +1141,16 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
 
   function labelMenu(anchor: HTMLElement) {
     const th = target();
-    if (!th) return;
+    if (th) openMenu(anchor, labelChoices(th), t('Label'));
+  }
+
+  function labelChoices(th: Thread): MenuItem[] {
     const menu: MenuItem[] = store.doc.labels.map((l) => {
       const on = th.items.every((it) => it.msg.labels.includes(l.id));
       return { label: l.name, dot: hex(l.color) || '#6F7785', checked: on, run: () => setLabel(th, l.id, !on) };
     });
     menu.push({ label: t('New label…'), icon: 'plus', run: () => labelDialog(null) });
-    openMenu(anchor, menu, t('Label'));
+    return menu;
   }
 
   function exportEml(m: StoredMessage) {
@@ -1147,7 +1171,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   }
 
   function actOnFocused(what: MessageAction) {
-    let item = openedThread() ? reader.focused() : null;
+    let item = aimed ? aimed.msg ?? (aimed.th === openedThread() ? reader.focused() : aimed.th.items[aimed.th.items.length - 1]) : null;
+    if (!item) item = openedThread() ? reader.focused() : null;
     if (!item) { const th = cursorThread(); item = th ? th.items[th.items.length - 1] : null; }
     if (item) messageAction(item.msg.flags.draft && what === 'reply' ? 'edit' : what, item);
   }
@@ -1345,7 +1370,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     mail('mail.prev', 'go', () => t('Previous conversation'), ['k'], () => moveCursor(-1)),
     // the focused row first: focus put on the list with nothing selected sits
     // on row 1 unselected, and Enter there selects and opens that row
-    mail('mail.open', 'go', () => t('Open conversation'), ['Enter', 'o'], () => { const th = focusedRowThread() ?? cursorThread(); if (th) openThread(th); }),
+    mail('mail.open', 'go', () => t('Open conversation'), ['Enter', 'o'], () => { const th = (aimed ? null : focusedRowThread()) ?? cursorThread(); if (th) openThread(th); }),
     mail('mail.search', 'go', () => t('Search'), ['/'], () => { search.focus(); search.select(); setPane('list'); }),
     // quotes.ts: the quoted history and signature folded behind "•••"
     mail('mail.trimmed', 'go', () => t('Show or hide trimmed content'), ['.'], () => { if (openedThread()) reader.toggleTrimmed(); }),
@@ -1400,6 +1425,36 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   // Enter on the focused button presses it, not the page's Enter (open the conversation)
   saveList.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.stopPropagation(); });
   listHead.append(saveList);
+
+  // Right-click, long-press and Shift+F10 menus (mailctx.ts).
+  const unreadIds = (kind: 'folder' | 'label', id: string): string[] => {
+    const out: string[] = [];
+    for (const f of store.doc.folders) {
+      if (kind === 'label' && isApart(f)) continue;
+      if (kind === 'folder' && f.id !== id) continue;
+      for (const m of f.messages) if (!m.flags.seen && !m.flags.draft && (kind === 'folder' || m.labels.includes(id))) out.push(m.id);
+    }
+    return out;
+  };
+  wireMailMenus({
+    ctx, view, rowsBox, readPane, side,
+    threadOf: (key) => index.of.get(key),
+    cursorThread, openedThread,
+    focusedMessage: () => (openedThread() ? reader.focused() : null),
+    on(th, msg, fn) { const was = aimed; aimed = { th, msg }; try { fn(); } finally { aimed = was; } },
+    setSeen(th, seen) {
+      const ids = th.items.filter((it) => !it.msg.flags.draft && it.msg.flags.seen !== seen).map((it) => it.msg.id);
+      if (ids.length) setFlags(ids, { seen }, seen ? t('Mark read') : t('Mark unread'));
+    },
+    starred: threadStarred,
+    moveChoices, labelChoices,
+    exportEml: (item) => exportEml(item.msg),
+    source: (item) => messageAction('source', item),
+    unreadIn: (kind, id) => unreadIds(kind, id).length,
+    markAllRead(kind, id) { const ids = unreadIds(kind, id); if (ids.length) setFlags(ids, { seen: true }, t('Mark all as read')); },
+    renameLabel(id) { const l = store.doc.labels.find((x) => x.id === id); if (l) labelDialog(l); },
+    deleteLabel(id) { deleteLabel(id); ctx.toast(t('Label deleted. Undo with ⌘Z.')); },
+  });
 
   function exportMailbox() {
     const msgs = exportedFolders(store.doc).flatMap((f) => f.messages);

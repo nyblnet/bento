@@ -113,6 +113,8 @@ H('every way out of the app is known');
     'handover-ui.ts: writeUpdatedFileAs(', // and the file picker (or download) it is written through
     'compose-format.ts: clipboard',        // not a way out: READS a paste (row below: it never writes one)
     'compose-format.ts: execCommand',      // not a way out: formatting in the composer (row below: never copy or cut)
+    'mailctx.ts: clipboard',               // Copy address of sender, from what exportOut() returned
+    'mailctx.ts: execCommand',             // the same copy, where the clipboard API is refused
   ];
   const WAYS = /\b(saveFile\(|serialize(?:With|File|DocInto|Auto)\(|writeUpdatedFile(?:As)?\(|writeBackupBeside\(|createObjectURL|showSaveFilePicker|createWritable|clipboard|execCommand|sendBeacon|postMessage\(|autosave|JSON\.stringify\((?:outgoing\(|store\.doc|ctx\.store\.doc)|(?<!function )download\()/g;
   const dir = new URL('../mail/src/', import.meta.url);
@@ -122,13 +124,15 @@ H('every way out of the app is known');
     for (const m of code.matchAll(WAYS)) found.add(`${file}: ${m[1].replace(/^JSON\.stringify\(outgoing\($/, 'JSON.stringify(outgoing(')}`);
   }
   eq([...found].sort(), [...KNOWN].sort(), 'exactly the known ways out, no more and no fewer');
-  // execCommand is known only as an edit of the app's own text: never copy/cut (the clipboard is a way out).
-  // The formatting commands are compose-format.ts's alone, pinned by the row after.
-  const cmds: string[] = [];
+  // execCommand, per file: edits of the app's own text, and the one copy (a
+  // sender's address, from what exportOut() returned). The formatting commands
+  // are compose-format.ts's alone, pinned by the row after.
+  const cmds: Record<string, string[]> = {};
   for (const file of readdirSync(dir).filter((x) => x.endsWith('.ts') && x !== 'compose-format.ts')) {
-    for (const m of readFileSync(new URL(file, dir), 'utf8').matchAll(/execCommand\(\s*([^,)]*)/g)) cmds.push(m[1].trim());
+    const used = [...readFileSync(new URL(file, dir), 'utf8').matchAll(/execCommand\(\s*([^,)]*)/g)].map((m) => m[1].trim());
+    if (used.length) cmds[file] = [...new Set(used)].sort();
   }
-  ok(cmds.length > 0 && cmds.every((c) => c === "'insertText'" || c === "'delete'"), `execCommand only inserts or deletes in a text field (${JSON.stringify(cmds)})`);
+  eq(cmds, { 'mailctx.ts': ["'copy'"], 'textfield.ts': ["'delete'", "'insertText'"] }, 'execCommand only edits the composer\'s text, and copies in the one known place');
   const fmt = readFileSync(new URL('compose-format.ts', dir), 'utf8');
   ok(!/execCommand\(\s*['"](?:copy|cut)['"]|clipboard\.write|navigator\.clipboard|setData\(/.test(fmt),
     'compose-format.ts only reads the clipboard: no copy or cut command, no clipboard write');

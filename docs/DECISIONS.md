@@ -19454,3 +19454,19 @@ Settled with Send later (`mail/src/sendlater.ts`, `scheduled.ts`, `sync.ts`,
   Typing in a field, any modifier, or an open dialog cancels the wait.
 - **Keys taken:** `g` then `i s t d a l f c m`; `]` / `[` (open the next / previous conversation, mail view);
   `z` (undo, beside ⌘Z, Superhuman's habit). "Starred" is the search `is:starred`, not a virtual folder.
+
+## 2026-12-21 — bento/mail: a context menu acts on what it names; the clipboard is a way out; key tips are rationed
+
+- **The target is explicit.** A right-click (long press, Shift+F10) menu on a conversation, message, event,
+  folder or label acts on exactly that item, names it in the menu's first line and outlines it while open. It
+  does not move the list cursor or change the open conversation; an action that removes the item moves the
+  cursor only if the cursor was on it. Menu rows run the view's commands by id, aimed at the item for the length
+  of one run (`aimed` in mailview.ts), so a row and its key cannot diverge. Multiselect (#1140), when it lands,
+  should make a menu opened on a selected row act on the selection and say so in the same first line.
+- **The clipboard is a way out of the app.** Copy address of sender goes through `exportOut()` (outgoing.ts)
+  and is listed in `test-mail-grants.ts`; any later copy to the clipboard must do the same.
+- **Keyboard tips** (the "press e to Archive" hint after a mouse click on a keyed control) show at most once per
+  command a session and at most 5 a day per device (localStorage `bento-mail-keytips-day`), never after a touch
+  or a keyboard-activated click, and are off when Preferences ▸ Show keyboard tips is off
+  (`bento-mail-keytips`). Viewer state, never in the file. Controls say which command they run with `data-cmd`;
+  tooltips and tips read label and key from the command.

@@ -19,6 +19,7 @@ import { announce, speakUndo } from './announce.ts';
 import { installSnippetCommands } from './snippets-ui.ts';
 import { mountMeetings } from './meetings-ui.ts';
 import { registerFormatCommands } from './compose-format.ts';
+import { wireTips } from './tips.ts';
 import { openFileMenu, openSaveMenu, openHelpMenu, openShortcuts, openPreferences, openAbout } from './appmenus.ts';
 
 const NAMES: ViewName[] = ['mail', 'calendar'];
@@ -139,6 +140,7 @@ export function mountViews(store: Store, chrome: Chrome, save: (forcePicker?: bo
   });
 
   mountMeetings(ctx);   // the next-meeting chip, J, reminders
+  wireTips(commands);
   ctx.show(current);
   return ctx;
 }

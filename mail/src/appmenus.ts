@@ -19,6 +19,7 @@ import type { AppContext } from './ctx.ts';
 import { undoSendPref } from './send.ts';
 import { workHoursSection } from './workhours-ui.ts';
 import { reminderPrefRow } from './meetings-ui.ts';
+import { keyTipsPref } from './tips.ts';
 
 const GROUPS: Array<[CommandGroup, () => string]> = [
   ['go', () => t('Move around')],
@@ -155,6 +156,7 @@ export function openPreferences(ctx: AppContext): void {
   });
   zone.append(pick);
   rows.push(zone);
+  rows.push(keyTipsPref());
   rows.push(workHoursSection(ctx));   // saved in the file, unlike the rows above
 
   // Accounts: where mail comes from. The sheet itself is accounts.ts.

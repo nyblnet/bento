@@ -109,6 +109,11 @@ Three rules the format is built on:
   the "Snippets and signatures" sheet.
 - `src/i18n.ts`: the kernel's i18n engine with no catalogs yet; every interface
   string already goes through `t()`.
+- `src/ctxmenu.ts`, `src/mailctx.ts`, `src/calctx.ts`: the right-click menus
+  (also a long press and Shift+F10), ported from slides. A menu names what it
+  acts on and runs the view's commands by id, aimed at that item.
+- `src/tips.ts`: toolbar tooltips with each button's key, and the keyboard tip
+  shown when the mouse does something a key does (Preferences can turn it off).
 - `src/accounts.ts`: the Accounts sheet (add a JMAP account by session
   address and app token, sign in again, sync, remove) and the bar's sync
   status. `src/sync.ts`: read-only JMAP sync into the mail cache.

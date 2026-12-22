@@ -17,7 +17,8 @@
 //   and one; a message as .eml, the mailbox as .mbox, a draft as .eml (formatted:
 //   both parts), an attachment, a PDF attachment opened in a new tab, conversations saved as a
 //   new mailbox, and the crash-recovery copy in IndexedDB. A password save is a
-//   save (the same path). There is no clipboard copy yet;
+//   save (the same path); and a sender's address copied from the message's
+//   right-click menu (the clipboard);
 //   scripts/test-mail-grants.ts fails when a new way out appears.
 //
 // For each: nothing is written and no file picker opens, the document stays
@@ -336,6 +337,36 @@ try {
   await p.waitForTimeout(2600)
   const clean = await copies()
   ok(clean.length === 1 && clean[0].includes('Clean copy') && !PIECES.some((x) => clean[0].includes(x)), 'control: with the token taken out, the next edit writes one, without it')
+  H('the clipboard: Copy address of sender')
+  p = await start(false)
+  p.setDefaultTimeout(4000) // a missing menu fails its row in seconds
+  await hold(p)
+  const copyFrom = async (from) => {
+    await p.evaluate((from) => {
+      window.__copied = []
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (s) => { window.__copied.push(s) } } })
+      document.execCommand = () => { window.__copied.push('execCommand'); return true }
+      const raw = `From: ${from}\r\nTo: you@example.com\r\nSubject: Copy\r\nMessage-ID: <copy@x>\r\n\r\nbody\r\n`
+      const d = JSON.parse(JSON.stringify(window.bento.doc))
+      for (const f of d.folders) f.messages = []
+      d.folders.find((f) => f.role === 'inbox').messages.push({ id: 'm-copy', raw, sum: { from, fromName: '', to: [], subject: 'Copy', date: 1, snippet: '', msgid: 'copy@x', refs: [], att: 0, cal: false }, flags: { seen: true }, labels: [], added: 1 })
+      window.bento.loadDoc(JSON.stringify(d))
+      window.bento.show('mail')
+      document.querySelector('.m-alert-x')?.click()
+    }, from)
+    await p.locator('.mv-row').click()
+    await p.locator('.mv-msg-head').last().click({ button: 'right', position: { x: 120, y: 12 } })
+    await p.locator('.m-ctx-item', { hasText: 'Copy address of sender' }).click()
+    await settle(p)
+    return { copied: await p.evaluate(() => window.__copied), alert: await shown(p) }
+  }
+  try {
+  const clean = await copyFrom('ana@example.com')
+  ok(JSON.stringify(clean.copied) === '["ana@example.com"]' && !clean.alert.up, `control: a clean address is copied (${JSON.stringify(clean.copied)})`)
+  const held = await copyFrom(`x${TOKEN}@example.com`)
+  ok(held.copied.length === 0 && held.alert.up && held.alert.text.includes('sender address') && !PIECES.some((x) => held.alert.text.includes(x)),
+    `an address holding the token: nothing reaches the clipboard, and the message names the place and never the token (${JSON.stringify(held.copied)})`)
+  } catch (e) { ok(false, `the clipboard: ${String(e.message).split('\n')[0]}`) }
   await p.close()
 
   H('ordinary mail is never stopped')
