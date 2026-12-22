@@ -55,7 +55,7 @@ import { FileKeeper, applyPlan, missingKeys } from '../talk/src/keep.ts'
 import { adoptFile } from '../talk/src/tabfiles.ts'
 import { starterDoc } from '../talk/src/starter.ts'
 import { TALK_FIELDS, DOC_MAPS } from '../talk/src/docclass.ts'
-import { forwardMessage, fwdOf, commentOf, fallbackText, withComment, forwardText, splitChannels, channelRefs, channelChoices, FALLBACK_CHARS } from '../talk/src/forward.ts'
+import { forwardMessage, fwdOf, commentOf, fallbackText, withComment, forwardText, splitChannels, channelRefs, channelChoices, channelMatches, FALLBACK_CHARS } from '../talk/src/forward.ts'
 import { readerCopy, readingCopy, duplicateAsNew, forClipboard, copyCanWrite, isReaderCopy, isOwner, inviteCopy } from '../talk/src/share.ts'
 
 let failures = 0
@@ -620,6 +620,8 @@ console.log('bento/talk — the format\n')
   const pf = fwdOf(peer)!
   ok(pf.text.length === MAX_TEXT && pf.from === '' && pf.name === '' && pf.at === 0, 'a peer\'s fwd is read field by field, and its text capped on read too')
   ok([null, 'x', [], {}, { id: '' }, { id: 3 }].every((v) => fwdOf({ id: 'm', by: '', name: '', at: 0, text: '', fwd: v } as never) === null), 'a fwd that is not one is ignored')
+  const when = (at: number) => fwdOf({ id: 'm', by: '', name: '', at: 0, text: '', fwd: { id: 'x', at } } as never)!.at
+  ok(when(1e300) === 0 && when(-1e300) === 0 && when(8.64e15) === 8.64e15 && when(5) === 5, 'a time a Date cannot hold is unknown in a fwd')
   const hostile = { from: 'c', id: 'm', name: 'Eve\n\n# x', at: 1, text: '<img src=x>', ch: 'a\nb' }
   ok(fallbackText(hostile) === '↪ Forwarded from Eve # x in #a b:\n> <img src=x>', 'a name or channel name with line breaks stays on the fallback\'s one line')
   ok(forwardText('', hostile) === fallbackText(hostile), 'and an empty comment adds nothing before it')
@@ -637,6 +639,11 @@ console.log('bento/talk — the format\n')
   const d = emptyDoc('C')
   addChannel(d, 'design'); addChannel(d, 'random'); addChannel(d, 'undesigned')
   ok(channelChoices(d, 'des').join() === 'design,undesigned' && channelChoices(d, '').length === 4, 'the # list offers names that contain the query, those that start with it first')
+  // two people adding one name at the same moment leave two channels of it
+  d.channels.push({ id: 'c-twin', name: 'design', messages: [] })
+  const twins = channelMatches(d, 'design').filter((c) => c.name === 'design').map((c) => c.id)
+  ok(twins.length === 2 && new Set(twins).size === 2, `Forward… is offered both channels of one name, not the first one twice (${twins})`)
+  ok(channelChoices(d, 'design').join() === 'design,undesigned', 'the # list, which links by name, says that name once')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

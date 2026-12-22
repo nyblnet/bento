@@ -1731,6 +1731,28 @@ try {
       ok(after.pool.join() === 'sPLAN' && poolA.join() === 'sPLAN' && after.off === true, `deleting the original keeps the bytes the forward uses, in both tabs, and its card no longer jumps (${JSON.stringify({ after, poolA })})`)
       const md = await a.evaluate(() => window.bento.markdown({ channelId: 'c-general' }))
       ok(md.includes('> Forwarded from \\<img src=x onerror="window.\\_\\_pwned=18"\\> · #design · ') && !md.includes('↪'), 'the export says where a forward came from, escaped, and not twice')
+
+      // two channels of one name (added at the same moment by two people): the
+      // forward goes to the one picked. And a person named like a placeholder
+      // is shown under that name.
+      await a.evaluate(() => {
+        const d = JSON.parse(JSON.stringify(window.bento.doc))
+        d.channels = [
+          { id: 'c-general', name: 'general', messages: [{ id: 'm-odd', by: 'u-odd', name: '{channel}', at: 1764500000000, text: 'odd name' }] },
+          { id: 'c-t1', name: 'twin', messages: [] }, { id: 'c-t2', name: 'twin', messages: [] }]
+        window.bento.loadDoc(d)
+        window.bento.open('c-general')
+      })
+      await a.hover('#tkList [data-id="m-odd"]')
+      await a.click('#tkList [data-id="m-odd"] .tk-act-fwd')
+      const twins = await a.$$eval('.tk-fwd-list .tk-fwd-ch', (ns) => ns.map((n) => n.dataset.id))
+      const headed = await a.$eval('.tk-fwd-preview .tk-fwd-head', (n) => n.textContent)
+      await a.click('.tk-fwd-list .tk-fwd-ch:nth-child(3)')
+      await a.click('.bkd-card .tk-primary')
+      const went = await a.evaluate(() => { window.bento.open('c-t2'); return window.bento.doc.channels.map((x) => x.messages.length).join() })
+      const from = await a.$eval('#tkList .tk-fwd-from', (n) => n.textContent).catch(() => null)
+      ok(twins.join() === 'c-general,c-t1,c-t2' && went === '1,0,1', `two channels of one name are both offered, and the one picked gets the forward (${twins}; ${went})`)
+      ok(headed === '{channel} in #general' && from === 'Forwarded from {channel} · #general', `a name that looks like a placeholder stays that name (${JSON.stringify({ headed, from })})`)
     }
     await c.close()
   }

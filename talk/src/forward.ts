@@ -38,7 +38,7 @@
 //    ORIGINAL (its `fwd` is copied), as Slack and Signal do: a chain of
 //    forwards still says who wrote the words.
 
-import { findMessage, channelOf, filesOf, uid, MAX_TEXT, MAX_FILES, type Author, type Message, type TalkDoc, type FileRef } from './model.ts'
+import { findMessage, channelOf, filesOf, uid, MAX_TEXT, MAX_FILES, type Author, type Channel, type Message, type TalkDoc, type FileRef } from './model.ts'
 
 /** Where a forwarded message came from, and what it said then. */
 export interface Fwd {
@@ -73,7 +73,8 @@ export function fwdOf(m: Message): Fwd | null {
     from: str(f.from),
     id: f.id,
     name: str(f.name),
-    at: typeof f.at === 'number' && Number.isFinite(f.at) ? f.at : 0,
+    // a time a Date cannot hold is unknown, not drawn as one
+    at: typeof f.at === 'number' && Math.abs(f.at) <= 8.64e15 ? f.at : 0,
     text: [...str(f.text)].slice(0, MAX_TEXT).join(''),
     ch: str(f.ch),
   }
@@ -185,11 +186,17 @@ export function channelRefs(text: string, names: string[]): string[] {
   return out
 }
 
-/** The channels the `#` list offers for `query`: names that contain it, those
- *  that start with it first, at most `max`. */
-export function channelChoices(doc: TalkDoc, query: string, max = 8): string[] {
+/** The channels whose name contains `query`, those that start with it first,
+ *  at most `max`. The CHANNELS, not their names: two people adding one name at
+ *  the same moment leave two channels of it, and a forward goes to the one
+ *  that was picked. */
+export function channelMatches(doc: TalkDoc, query: string, max = 8): Channel[] {
   const q = query.toLowerCase()
-  return doc.channels.map((c) => c.name).filter((n) => n.includes(q))
-    .sort((a, b) => Number(!a.startsWith(q)) - Number(!b.startsWith(q)) || a.localeCompare(b))
+  return doc.channels.filter((c) => c.name.includes(q))
+    .sort((a, b) => Number(!a.name.startsWith(q)) - Number(!b.name.startsWith(q)) || a.name.localeCompare(b.name))
     .slice(0, max)
 }
+
+/** The names the `#` list offers for `query`, each once: a link is by name. */
+export const channelChoices = (doc: TalkDoc, query: string, max = 8): string[] =>
+  [...new Set(channelMatches(doc, query, Infinity).map((c) => c.name))].slice(0, max)

@@ -13,7 +13,7 @@ import { t } from './i18n.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { plain } from './md.ts'
 import { channelOf, findMessage, filesOf, shownFileName, type Message, type TalkDoc } from './model.ts'
-import { channelChoices, commentOf, forwardMessage, fwdOf, splitChannels, type Fwd } from './forward.ts'
+import { channelChoices, channelMatches, commentOf, forwardMessage, fwdOf, splitChannels, type Fwd } from './forward.ts'
 import type { Store } from './store.ts'
 import { me } from './viewer.ts'
 
@@ -25,6 +25,12 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''):
   if (text) n.textContent = text
   return n
 }
+
+/** Both values are somebody else's text, and t() fills its placeholders one
+ *  after another: a person named `{channel}` would be filled with the channel.
+ *  So t() gets two private-use marks, and both are filled in one pass. */
+const fromWords = (words: (v: { name: string; channel: string }) => string, name: string, channel: string): string =>
+  words({ name: '\ue000', channel: '\ue001' }).replace(/[\ue000\ue001]/g, (c) => (c === '\ue000' ? name : channel))
 
 // ───────────────────────────────────────────────────────────── the dialog
 
@@ -45,10 +51,8 @@ export function openForward(host: ForwardHost, srcId: string): void {
   // its own, the original it carries (forward.ts forwardMessage)
   const own = commentOf(src.message).trim()
   const inner = own ? null : fwdOf(src.message)
-  preview.appendChild(el('div', 'tk-fwd-head', t('{name} in #{channel}', {
-    name: (inner ? inner.name : src.message.name) || t('Someone'),
-    channel: inner ? inner.ch : src.channel.name,
-  })))
+  preview.appendChild(el('div', 'tk-fwd-head', fromWords((v) => t('{name} in #{channel}', v),
+    (inner ? inner.name : src.message.name) || t('Someone'), inner ? inner.ch : src.channel.name)))
   preview.appendChild(el('div', 'tk-fwd-gist', plain(inner ? inner.text : own, 160) || shownFileName(filesOf(src.message)[0]?.name)))
 
   const findLab = body.appendChild(el('label', '', t('Forward to')))
@@ -73,21 +77,20 @@ export function openForward(host: ForwardHost, srcId: string): void {
   let picked: string | null = null
 
   const paint = (): void => {
-    const names = channelChoices(store.doc, find.value.trim().replace(/^#+/, ''), 50)
-    list.replaceChildren(...names.map((name) => {
-      const ch = store.doc.channels.find((c) => c.name === name)!
+    const found = channelMatches(store.doc, find.value.trim().replace(/^#+/, ''), 50)
+    list.replaceChildren(...found.map((ch) => {
       const b = el('button', 'tk-fwd-ch' + (picked === ch.id ? ' on' : ''))
       b.type = 'button'
       b.dataset.id = ch.id
       b.setAttribute('role', 'option')
       b.setAttribute('aria-selected', String(picked === ch.id))
       b.appendChild(el('span', 'tk-fwd-hash', '#'))
-      b.appendChild(el('span', '', name))
+      b.appendChild(el('span', '', ch.name))
       if (ch.id === src.channel.id) b.appendChild(el('span', 'tk-dim', t('(this channel)')))
       b.onclick = () => { picked = ch.id; paint(); note.focus() }
       return b
     }))
-    if (!names.length) list.appendChild(el('p', 'tk-dim', t('No channel matches.')))
+    if (!found.length) list.appendChild(el('p', 'tk-dim', t('No channel matches.')))
     go.disabled = !picked || !channelOf(store.doc, picked)
   }
   find.oninput = paint
@@ -147,7 +150,7 @@ export function fwdCard(f: FwdView, text: (into: HTMLElement) => void, jump: (id
   icon.innerHTML = FWD_ICON // a constant
   head.appendChild(icon)
   head.appendChild(el('span', 'tk-fwd-from', f.chName
-    ? t('Forwarded from {name} · #{channel}', { name: f.name || t('Someone'), channel: f.chName })
+    ? fromWords((v) => t('Forwarded from {name} · #{channel}', v), f.name || t('Someone'), f.chName)
     : t('Forwarded from {name}', { name: f.name || t('Someone') })))
   if (when) head.appendChild(el('span', 'tk-time', when))
   if (f.live) {
