@@ -136,6 +136,21 @@ jobs:
         # what exists only where two features meet: a copied page card or block
         # link pasted once and as what it was, one .zip drop, one duplicate.
         run: node scripts/test-spaces-together-browser.mjs
+      - name: Spaces right-click menus in Chromium
+        # Trusted input on the built shell: a block's menu opens at the
+        # pointer (getBoundingClientRect), Duplicate and Colour are one ⌘Z,
+        # Shift+F10 / the ContextMenu key open it under the caret and Escape
+        # puts focus and caret back; selected text, Shift and reading view keep
+        # the browser's menu; tree rows, board cards, table rows and a canvas
+        # get theirs; a phone gets a sheet.
+        run: node scripts/test-spaces-ctxmenu-browser.mjs
+      - name: Spaces accessibility tree in Chromium
+        # CDP Accessibility.getFullAXTree: landmarks (main named for the page),
+        # the page tree as role=tree with levels, expanded/selected, one tab
+        # stop and the arrow/Home/End/type-ahead/Enter keys; every control
+        # named, every img with alt, no duplicate ids or dangling aria refs, on
+        # five page shapes and with a menu and a dialog open.
+        run: node scripts/test-spaces-a11y-browser.mjs
       - name: id.bento.page passkey association files never publish a placeholder
         # scripts/well-known.mjs fills /.well-known/apple-app-site-association
         # and assetlinks.json from site-src/id-host/well-known/ for the rp,

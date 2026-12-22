@@ -18853,3 +18853,29 @@ and its mutant rig.
 - **Setting a password deletes the space's stored lists at once** (doccmds.ts, beside the versions and the
   recovery copy), not at the reader's next star.
 - **⇧⌘F stars the page in view.** It fell through to find before (no shift test); ⌘F keeps find.
+
+
+## 2026-12-21 — Spaces: whose menu a right-click opens; the page tree is a flat ARIA tree; folds are the reader's
+
+- **Right-click is ours on a block, a page-tree row, a card, a table row and a canvas — except** over a
+  non-empty selection under the pointer, on a link inside prose, in a text field, and whenever Shift is
+  held. Those keep the browser's menu, because that is where spelling suggestions, Look Up, Translate,
+  the platform's Copy/Paste and "Open link in new tab" live, and no app menu can offer them. Shift is the
+  escape hatch for a spelling fix on an unselected word (Google Docs and VS Code spend the same modifier).
+  "Selected" is measured at the right-button PRESS, because macOS selects the word under a right-click
+  before `contextmenu` fires. Tree rows, cards and table rows are links too, but they ARE the target, so
+  they get ours. The rule is `spaces/src/ctxrules.ts`, rigged by `scripts/test-spaces-ctxmenu.ts`.
+- **A block's context menu is the block menu** (`openBlockMenu`, the grip's), plus two rows only a
+  pointer menu wants: Colour (the format bar's `sp-fg-*`/`sp-bg-*` marks over the whole block's text —
+  no new field) and Copy link to block (`#p/<page>/<block>`, already admissible per model.ts). One list,
+  so the grip and the right-click cannot drift. Every menu is the kernel menu through `menus.ts` `row()`.
+- **The sidebar stays a FLAT list** and is exposed as a tree with `aria-level`/`aria-setsize`/
+  `aria-posinset` on each `treeitem` (ARIA allows a flat tree; drag, drop, presence dots and badges are
+  all wired to the flat rows, and nesting `<ul role=group>` would rewrite each for markup a screen
+  reader does not need). One tab stop (roving tabindex); the WAI-ARIA keys are `spaces/src/treenav.ts`.
+  The row's ⋯ button is `tabindex=-1` (the same menu is Shift+F10 on the row), and the treeitem carries
+  an explicit name — title, who else is on the page, unresolved threads — so it never reads ⋯'s label.
+- **Folding a branch is a VIEWER preference** (`localStorage` `bento-sp-folded:<docId>`), never the
+  document: one reader folding a section must not fold it for everyone they send the file to, and a
+  fold is not content. The page in view is always unfolded to.
+

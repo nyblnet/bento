@@ -567,6 +567,9 @@ export function renderBlock(b: Block, doc: SpacesDoc, opts: RenderOpts = {}, cal
       box.type = 'checkbox'
       box.checked = !!b.done
       box.className = 'sp-check'
+      // named, or a screen reader says only "checkbox, not checked" — the
+      // item's words follow it in reading order, so the name is the state
+      box.setAttribute('aria-label', t('Done'))
       // the checkbox is a control, not text: it must not be inside the
       // editable host or typing would land in it
       el.appendChild(box)

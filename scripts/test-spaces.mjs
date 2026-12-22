@@ -95,6 +95,8 @@ const RIGS = [
   // the built shell in Chromium (needs build:single and build:sealtest)
   { name: 'nav', file: 'scripts/test-spaces-nav.ts' },
   { name: 'nav-browser', file: 'scripts/test-spaces-nav-browser.mjs' },
+  // the right-click rules, the page tree's keys, duplicate and move — pure
+  { name: 'ctxmenu', file: 'scripts/test-spaces-ctxmenu.ts' },
   { name: 'size',    file: 'scripts/test-spaces-size.mjs' },
   // Revision tracking has no timezone dependency; the browser rig needs the
   // built spaces shell and Playwright/Chrome (the CI browser job provides both).
@@ -126,6 +128,9 @@ const RIGS = [
   { name: 'blockrefs-browser', file: 'scripts/test-spaces-blockrefs-browser.mjs' },
   // Move to Trash, the panel, restore in place and one ⌘Z each, by trusted input
   { name: 'trash-browser', file: 'scripts/test-spaces-trash-browser.mjs' },
+  // right-click menus with trusted input, and the accessibility tree, on the built shell
+  { name: 'ctxmenu-browser', file: 'scripts/test-spaces-ctxmenu-browser.mjs' },
+  { name: 'a11y-browser', file: 'scripts/test-spaces-a11y-browser.mjs' },
   // drives the BUILT shell in Chrome; self-skips outside CI without one
   { name: 'chrome',  file: 'scripts/test-spaces-chrome.ts' },
 ]

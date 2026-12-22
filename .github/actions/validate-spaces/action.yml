@@ -342,6 +342,14 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-diagram-mermaid.ts
 
+    - name: Spaces context menus and page-tree keys (pure)
+      # When a right-click is ours and when the browser keeps its menu
+      # (selected text, a link in prose, Shift), the WAI-ARIA tree keys over
+      # the sidebar's flat rows (folded branches skipped, type-ahead, RTL),
+      # and Duplicate / Move to over doc.pages (fresh ids, never into itself).
+      shell: bento-step {0}
+      run: node scripts/test-spaces-ctxmenu.ts
+
     - name: spaces rig manifest
       # Bookkeeping, not a ninth run of the eight steps above. scripts/
       # test-spaces.mjs is the local entry point for the spaces suite (two of

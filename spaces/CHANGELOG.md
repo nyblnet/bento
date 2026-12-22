@@ -183,6 +183,35 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   the line "Table of contents" and keeps it through a save — checked on a real
   older build, not assumed.
 
+- **Right-click menus, and a page list you can drive from the keyboard.**
+  Right-click a block and its menu opens where you clicked — the same menu
+  as the block's grip, plus **Colour** (the whole block's text or background,
+  in the format bar's nine colours) and **Copy link to block**. A page in the
+  list gets open, new page inside, rename in place, duplicate (with its
+  subpages), move to…, copy link, archive and delete; a board or gallery card
+  and a table row get open, change status, copy link and delete; an empty
+  spot on a canvas gets **Add a card here**, exactly where you clicked, a
+  page card, or paste. Every action is one undo. **Shift+F10** or the menu key
+  opens the same menus from the keyboard, under the caret, and Escape puts
+  you back where you were. Over **selected text** and on a **link** in your
+  writing, the browser keeps its own menu — that is where spelling
+  suggestions, Look Up and "open in new tab" live — and holding **Shift**
+  always gives you the browser's. On a phone, Android's long press opens the
+  same menu as a bottom sheet.
+
+  **The page list is a real tree.** It is one stop for Tab; then ↑ and ↓
+  move, → opens a branch or steps into it, ← folds it or steps out, Home and
+  End jump, typing a few letters finds a page, Enter opens it, **F2**
+  renames it in place and Delete asks to delete it. Pages with subpages can
+  be **folded** — with ←, or the arrow that appears over the page's icon —
+  and the fold is yours: it is remembered in this browser, never saved into
+  the file. Screen readers hear the list as a tree with levels, "3 of 7",
+  expanded or collapsed and the page you are on; the page itself is a main
+  region named after its title, to-do checkboxes are named, a page's
+  unresolved-comment count is read as a sentence rather than fused onto its
+  title, and the icons inside buttons are no longer announced as unnamed
+  images. **Nothing in the file format changed.**
+
 - **A timeline and a workload chart, as view layouts.** The one layout control
   cycles through two more shapes. `gantt` draws a bar per page from its start
   date to its due date, with today marked and overdue work outlined; `workload`
