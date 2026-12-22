@@ -1010,7 +1010,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     }
     if (grid.handleKey(e)) e.preventDefault()
   })
-  grid.onRetype = (col, x, y) => retype(store, col, x, y)
+  grid.onRetype = (col, x, y) => retype(store, grid.sheet, col, x, y)
   // Double-clicking a computed cell. It can only arrive from the dataset grid —
   // a spreadsheet has no formula COLUMNS — but the sheet is looked up rather
   // than narrowed, so a repaint that lands between the double-click and this
@@ -2954,18 +2954,18 @@ function showFindings(host: HTMLElement, findings: Notice[]): void {
  * click — which it was not when the click opened a native dialog asking the
  * reader to type the NUMBER of the type they wanted from a list.
  */
-function retype(store: Store, col: Column, x: number, y: number): void {
+/** `sheet` is the one on screen: a query result's columns keep their source's
+ *  ids, so finding the sheet by column id retyped the SOURCE. */
+function retype(store: Store, sheet: TableSheet, col: Column, x: number, y: number): void {
   const types: ColumnType[] = ['text', 'number', 'money', 'percent', 'date', 'bool']
   const el = popover(x, y, types.map((tp) =>
     `<button data-t="${tp}"${tp === col.type ? ' class="dx-pop-on"' : ''}>` +
     `${esc(TYPE_LABEL[tp])}${tp === col.type ? ' ✓' : ''}</button>`).join(''))
-  const sheet = store.doc.sheets.find((s) =>
-    s.kind === 'table' && s.columns.some((c) => c.id === col.id)) as TableSheet | undefined
   el.querySelectorAll<HTMLElement>('button').forEach((b) => {
     b.onclick = () => {
       const next = b.dataset.t as ColumnType
       el.remove()
-      if (!sheet || next === col.type) return
+      if (next === col.type) return
       // Through the shared helper, like the panel's dropdown: a type change can
       // be refused, and this menu closes itself before the commit — so without
       // a report the reader picks a type, the menu vanishes, and nothing at all
