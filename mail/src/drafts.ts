@@ -8,6 +8,7 @@
 
 import type { Folder, MailDoc, MessageSummary } from './model.ts';
 import { uid } from './model.ts';
+import { isRemoteMessage } from './remote.ts';
 
 /** The Drafts folder, made when the file has none. */
 export function draftsFolder(folders: Folder[]): Folder {
@@ -24,10 +25,12 @@ export function draftsFolder(folders: Folder[]): Folder {
 /**
  * Keep `raw` as a draft. With `draftId`, the stored draft of that id is
  * replaced in place when it is still in the file; otherwise a new draft goes
- * in Drafts under a fresh id. Returns the id it was stored under.
+ * in Drafts under a fresh id. A draft from the server is a cache no file keeps
+ * (remote.ts): an edit of one becomes a draft of the file's own beside it.
+ * Returns the id it was stored under.
  */
 export function storeDraft(doc: MailDoc, raw: string, sum: MessageSummary, now: number, draftId?: string): string {
-  if (draftId) {
+  if (draftId && !isRemoteMessage(draftId)) {
     for (const f of doc.folders) {
       const m = f.messages.find((x) => x.id === draftId);
       if (m) { m.raw = raw; m.sum = sum; m.added = now; return m.id; }
