@@ -1082,6 +1082,21 @@ H('Draft with AI: the prompt, and a pasted reply that can never take the file ov
   ok(!!m4 && m4.settings?.returnTo === 'owner@example.org' && m4.settings?.closesAt === '2030-01-01T00:00:00.000Z' && m4.settings?.kioskIdle === 7 && !m4.settings?.closed && m4.settings?.confirm === 'New',
     `a pasted reply cannot send the responses to another address, close the form or lose its timings (${JSON.stringify(m4?.settings)})`)
   ok(!buildPrompt('x', 'improve', busy).includes('owner@example.org'), 'and the prompt does not tell the assistant the owner\'s address')
+  // the form's look (#1142): its theme and where it starts (one question at a time) are the owner's
+  const THEME = { accent: '#0a6a94', background: '#e8f2f8', header: 'solid' }
+  const styled = { ...cur, theme: THEME, settings: { confirm: 'Old', oneAtATime: true } } as typeof cur
+  const plain = readDraft(JSON.stringify({ title: 'z', pages: [] }))
+  const m5 = plain.ok ? mergeDraft(styled, plain.doc) : null
+  const restyle = readDraft(JSON.stringify({ title: 'z', theme: { accent: '#ff0000', background: '#000000' }, settings: { confirm: 'New', oneAtATime: false }, pages: [] }))
+  const m6 = restyle.ok ? mergeDraft(styled, restyle.doc) : null
+  const bare = { ...cur, settings: undefined } as typeof cur
+  delete (bare as Record<string, unknown>).theme
+  const m7 = restyle.ok ? mergeDraft(bare, restyle.doc) : null
+  ok(!!m5 && JSON.stringify(m5.theme) === JSON.stringify(THEME) && m5.settings?.oneAtATime === true
+    && !!m6 && JSON.stringify(m6.theme) === JSON.stringify(THEME) && m6.settings?.oneAtATime === true && m6.settings?.confirm === 'New'
+    && !!m7 && m7.theme === undefined && m7.settings?.oneAtATime === undefined && m7.settings?.confirm === 'New'
+    && !buildPrompt('x', 'improve', styled).includes('#e8f2f8') && !buildPrompt('x', 'improve', styled).includes('oneAtATime'),
+  `Replace keeps the theme and "one question at a time", a pasted reply sets neither (with or without them on file), and the prompt shows neither (${JSON.stringify({ m6: [m6?.theme, m6?.settings], m7: [m7?.theme, m7?.settings] })})`)
 }
 
 // ---- the collector's kiosk timings (settings.kioskIdle / kioskReturn)

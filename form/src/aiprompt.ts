@@ -309,21 +309,24 @@ export function orphanedResponses(current: FormDoc, draft: FormDoc): number {
 
 /**
  * The document "Replace questions" puts in: the draft's content over the open
- * file. Identity, key, responses and copy marks are the file's (replaceDoc
- * keeps the live ones in any case); every other top-level field the draft does
- * not define stays as the file has it.
+ * file. Only DRAFT_CONTENT and DRAFT_SETTINGS come from the draft (an
+ * allowlist, as the prompt is); every other top-level field and setting is
+ * the file's own: its identity, key and copy marks (replaceDoc keeps the live
+ * responses in any case), its theme and "one question at a time" (#1142), and
+ * whatever a newer build added. A field the draft brings beyond these is
+ * dropped, never adopted.
  */
 export function mergeDraft(current: FormDoc, draft: FormDoc): FormDoc {
-  const next = JSON.parse(JSON.stringify(draft)) as FormDoc
-  const content = new Set<string>(DRAFT_CONTENT)
-  for (const [k, v] of Object.entries(current)) {
-    // the responses stay the live ones (replaceDoc): no need to copy them
-    if (k === 'responses' || content.has(k)) continue
-    if (k === 'settings' && next.settings && typeof v === 'object') {
-      next.settings = { ...(JSON.parse(JSON.stringify(v)) as object), ...draftSettings(next.settings).kept }
-      continue
-    }
-    if ((DRAFT_STRIPPED as readonly string[]).includes(k) || !Object.hasOwn(next, k)) next[k] = JSON.parse(JSON.stringify(v)) as unknown
+  const from = JSON.parse(JSON.stringify(draft)) as FormDoc
+  const next = JSON.parse(JSON.stringify(current)) as FormDoc
+  // the responses stay the live ones (replaceDoc): no need to copy them
+  delete next.responses
+  for (const k of DRAFT_CONTENT) {
+    if (from[k] !== undefined) next[k] = from[k] as never
+    else delete next[k]
+  }
+  if (from.settings && typeof from.settings === 'object') {
+    next.settings = { ...(next.settings ?? {}), ...draftSettings(from.settings).kept }
   }
   next.docId = current.docId
   return next
