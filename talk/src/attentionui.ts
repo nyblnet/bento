@@ -14,7 +14,7 @@
 import { t } from './i18n.ts'
 import { isBodySealed } from '../../kernel/src/save.ts'
 import { Arrivals, STALE_MS, badgeOf, countAttention, noticeOf, noticeTag, tabTitle, whyFor } from './attention.ts'
-import { filesOf } from './model.ts'
+import { filesOf, fleeting } from './model.ts'
 import type { Store } from './store.ts'
 import { authorId, isMuted, mentionCount, notifyOn, setNotify, unreadCount } from './viewer.ts'
 
@@ -94,7 +94,9 @@ export class Attention {
       if (!why) continue
       if (typeof message.at === 'number' && Date.now() - message.at > STALE_MS) continue
       const { title, body } = noticeOf({
-        why, sealed, name: message.name, text: message.text, files: filesOf(message).length,
+        // the system keeps a notification after its message has disappeared,
+        // so such a message's says only what it is
+        why, sealed: sealed || fleeting(doc, channel, message), name: message.name, text: message.text, files: filesOf(message).length,
         channelName: channel.name, talkTitle: doc.title,
       }, {
         mention: t('New mention'),

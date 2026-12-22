@@ -37,7 +37,7 @@ import { lsJson, lsSetJson } from '../../kernel/src/storage.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { t } from './i18n.ts'
 import {
-  adoptTtl, channelOf, danglingReacts, expire, expiring, people, setTtl, ttlChange, ttlOf, DAY, FUTURE_SLACK, TTL_CHOICES,
+  adoptTtl, channelOf, danglingReacts, expire, expiring, fleeting, people, setTtl, ttlChange, ttlOf, DAY, FUTURE_SLACK, TTL_CHOICES,
   type Channel, type TalkDoc,
 } from './model.ts'
 import type { Store } from './store.ts'
@@ -57,8 +57,8 @@ function seenOf(doc: TalkDoc, now: number): (id: string) => number | undefined {
   const next: Record<string, number> = {}
   let changed = false
   for (const ch of doc.channels) {
-    if (!ttlOf(ch)) continue
     for (const m of ch.messages) {
+      if (!fleeting(doc, ch, m)) continue
       if (!(m.at > now + FUTURE_SLACK)) continue
       const was = Object.hasOwn(old, m.id) ? old[m.id] : undefined
       if (typeof was === 'number' && Number.isFinite(was)) next[m.id] = was
@@ -270,8 +270,9 @@ export function openTtl(store: Store, channelId: string): void {
     const c = channelOf(store.doc, channelId)
     if (!v || !c) return 0
     // the rule itself (model.ts expiring), on the channel as it would be
-    const what: TalkDoc = { ...store.doc, channels: [{ ...c, ttl: v }] }
-    return expiring(what, Date.now(), seenOf(store.doc, Date.now())).get(c.id)?.length ?? 0
+    const what: TalkDoc = { ...store.doc, channels: store.doc.channels.map((x) => (x === c ? { ...c, ttl: v } : x)) }
+    // forwards of its messages in other channels go too
+    return [...expiring(what, Date.now(), seenOf(store.doc, Date.now())).values()].reduce((n, ids) => n + ids.length, 0)
   }
   const say = (): void => {
     const n = toll()

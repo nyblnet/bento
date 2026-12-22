@@ -1002,9 +1002,12 @@ ok(TALK_SHAPE.maps.has('votes'), 'poll votes are a per-key map')
     const tombs = Object.keys((saved.collab!.sync as { tombs: object }).tombs).length
     const n = dropParked(saved)
     const json = JSON.stringify(saved)
-    ok(had && n === 1 && !json.includes('EXPIRED'), `${r.name}: an edit racing the expiry is in the engine's saved state, and dropParked() takes its words out`)
-    ok(json.includes('DELETED-TEXT') && Object.keys((saved.collab!.sync as { tombs: object }).tombs).length === tombs,
-      `${r.name}: a channel with no ttl is left as the engine wrote it, and every delete is still recorded`)
+    ok(had && n === 2 && !json.includes('EXPIRED') && !json.includes('DELETED'), `${r.name}: an edit racing the expiry is in the engine's saved state, and dropParked() takes its words out`)
+    ok(Object.keys((saved.collab!.sync as { tombs: object }).tombs).length === tombs, `${r.name}: every delete is still recorded`)
+    const plain = clone(r.doc)
+    for (const c of plain.channels) delete c.ttl
+    plain.collab = { v: 2, room: 'w', key: 'k', on: true, sync: clone(r.engine.toJSON()) } as never
+    ok(dropParked(plain) === 0 && JSON.stringify(plain).includes('DELETED-TEXT'), `${r.name}: a talk with no timer is left as the engine wrote it`)
   }
   // reopened from that file, the copy still refuses the message
   const saved = clone(a.doc)
@@ -1026,6 +1029,55 @@ ok(TALK_SHAPE.maps.has('votes'), 'poll votes are a per-key map')
   const newer = seed(); setTtl(newer, GENERAL, 30 * DAY, BEN.by, NOW + 99)
   adoptTtl(newer, open)
   ok(ttlOf(newer.channels[0]) === 30 * DAY, 'a change only the snapshot has is kept')
+}
+
+// ---- a forward does not outlive a disappearing original ----------------------------
+{
+  const T0 = 1764500000000
+  const s = seed()
+  const other = addChannel(s, 'keeps')!
+  const third = addChannel(s, 'third')!
+  setTtl(s, GENERAL, DAY, ANA.by, T0)
+  const src = post(s, GENERAL, ANA, 'FLEETING words', undefined, T0)!
+  const [a, b] = pair(s)
+  const oa = local(a, (d) => {
+    const one = forwardMessage(d, src.id, other.id, BEN, 'look', T0 + 1000)!
+    forwardMessage(d, one.id, third.id, BEN, '', T0 + 2000) // its words were typed in #keeps: it stays
+    forwardMessage(d, src.id, third.id, BEN, '', T0 + 3000)
+    const bare = forwardMessage(d, src.id, other.id, BEN, '', T0 + 4000)!
+    forwardMessage(d, bare.id, third.id, BEN, '', T0 + 5000) // a forward of a forward: the original's words
+  })
+  deliver(b, oa)
+  const holds = (d: TalkDoc): number => d.channels.flatMap((c) => c.messages).filter((m) => JSON.stringify(m).includes('FLEETING')).length
+  ok(holds(a.doc) === 5 && a.doc.channels.find((c) => c.id === other.id)!.messages.every((m) => fwdOf(m)?.ttl === DAY), `a forward out of a disappearing channel says how long it may live (${holds(a.doc)} messages hold the words)`)
+  // seed()'s own first message is far older: it goes at once, the rest do not
+  const early = clone(b.doc); expire(early, T0 + DAY - 1)
+  ok(holds(early) === 5, 'until the original\'s time is up, all of them stay')
+  const ob = local(b, (d) => { expire(d, T0 + DAY) })
+  deliver(a, ob)
+  ok(holds(a.doc) === 0 && holds(b.doc) === 0 && view(a.doc) === view(b.doc), 'then the original and every forward of it go, on both copies, in channels that keep their messages')
+  ok(a.doc.channels.find((c) => c.id === third.id)!.messages.length === 1, 'and a comment someone wrote, forwarded on its own, stays')
+
+  const g = clone(s); forwardMessage(g, src.id, other.id, BEN, '', T0 + 1)
+  g.channels = g.channels.filter((c) => c.id !== GENERAL) // its channel is deleted
+  ok(holds(g) === 1 && expire(g, T0 + DAY) === 1 && holds(g) === 0, 'with its channel deleted, a forward still keeps to the time it was forwarded with')
+  const later = seed(); const kept = addChannel(later, 'keeps')!
+  const old = post(later, GENERAL, ANA, 'FLEETING too', undefined, T0)!
+  forwardMessage(later, old.id, kept.id, BEN, '', T0 + 1)
+  setTtl(later, GENERAL, DAY, ANA.by, T0 + 5)
+  expire(later, T0 + DAY)
+  ok(holds(later) === 0, 'a timer set after the forward was made reaches it too')
+  const odd = seed(); setTtl(odd, GENERAL, DAY, ANA.by, T0)
+  odd.channels.push({ id: 'c-odd', name: 'odd', messages: [1e300, 'x', null, -5].map((at, i) => ({ id: `mo${i}`, by: 'u', name: 'E', at: T0, text: 'FLEETING', fwd: { from: GENERAL, id: 'gone', at } as never })) })
+  expire(odd, T0 + 2 * DAY)
+  ok(holds(odd) === 0, 'and no time a peer writes into a forward keeps it')
+
+  const p = seed(); setTtl(p, GENERAL, DAY, ANA.by, T0)
+  const poll = createPoll(p, GENERAL, ANA, 'Q', ['A', 'B'], false, undefined, T0)!
+  vote(p, poll.id, 0, BEN.by, T0)
+  p.votes!['m-other 0 u-x'] = 1
+  expire(p, T0 + DAY)
+  ok(Object.keys(p.votes ?? {}).join() === 'm-other 0 u-x', 'an expired poll takes its votes, and no others')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

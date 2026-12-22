@@ -19101,3 +19101,28 @@ Guarded by `scripts/test-talk-receipts.ts`, the read-receipt rows of
   in plain text at render time (`splitChannels`), for names of channels that
   exist when it is drawn, and opens the channel of that name when clicked.
   Nothing new is in the format for it.
+
+## 2026-12-22 — bento/talk: a disappearing message disappears wherever its words were copied (provisional, recommended; unreleased)
+
+Settled when the disappearing-messages, forward, polls and notification changes
+were first merged together.
+
+- **A forward keeps the original's time.** `expire()` deletes a forward when its
+  original's `at` plus the ttl of the channel it came from has passed, whatever
+  channel the forward is in, and whether the timer was set before or after the
+  forward was made. `fwd.ttl` (optional) records that ttl when forwarding, for
+  when the source channel is later deleted. The whole message goes, its
+  sender's comment with it: the comment is about words that are gone, and the
+  message's `text` quotes them for older builds. A comment forwarded on its own
+  is its writer's words and is not affected.
+- **An expired poll takes its votes**, as it takes its reactions.
+- **A notification for a message that will disappear is the sealed talk's**: "New
+  mention" or "New reply", no name and no quote. The operating system keeps
+  notifications, and no page can reach one after its tab is closed.
+- **The saved sync state is cleaned in any talk that has a timer**, not only in
+  the channels that have one, because a parked edit of an expired forward sits
+  under a channel that keeps its messages. Known cost: if a deleted message is
+  brought back with Undo on one copy while another copy edits it, a file saved
+  in between and reopened may miss that one edit.
+- **Still true:** nobody can take back what a person already saw, saved or
+  exported, and a build from before the timer enforces none of this.

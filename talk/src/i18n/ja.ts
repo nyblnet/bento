@@ -8,6 +8,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "This message disappears, and so does its forward, at the same time.": "このメッセージは消えます。転送したものも同時に消えます。",
   "Unknown time": "不明な時刻",
   "After a day": "指定日より後",
   "Before a day": "指定日より前",

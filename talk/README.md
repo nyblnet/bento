@@ -344,6 +344,12 @@ a password (below), light and dark themes, a phone layout, translations
     newer build opens that file or merges with it. A reading copy cannot write:
     it hides what has expired since it was made and leaves its file as it is.
     A newer build's file (opened read-only) is not touched.
+  - **It follows the words.** A forward goes when the original's time is up,
+    also in a channel that keeps its messages, and also when the channel it
+    came from was deleted (`fwd.ttl`); the Forward dialog says so. An expired
+    poll takes its votes. A desktop notification for a message that will
+    disappear says only "New mention" or "New reply": the system keeps it
+    after the message is gone.
   - **Copies the browser and the sync state keep.** The recovery copy is
     rewritten without expired messages when the talk is next opened (nothing
     runs while it is closed, so until then it stays in that browser), and takes

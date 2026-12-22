@@ -12,7 +12,7 @@
 import { t } from './i18n.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { plain } from './md.ts'
-import { channelOf, findMessage, filesOf, shownFileName, isArchived, type Message, type TalkDoc } from './model.ts'
+import { channelOf, findMessage, fleeting, filesOf, shownFileName, isArchived, type Message, type TalkDoc } from './model.ts'
 import { channelChoices, channelMatches, commentOf, forwardMessage, fwdOf, splitChannels, type Fwd } from './forward.ts'
 import { claimedName } from './vouchstate.ts'
 import type { Store } from './store.ts'
@@ -55,6 +55,10 @@ export function openForward(host: ForwardHost, srcId: string): void {
   preview.appendChild(el('div', 'tk-fwd-head', fromWords((v) => t('{name} in #{channel}', v),
     (inner ? inner.name : src.message.name) || t('Someone'), inner ? inner.ch : src.channel.name)))
   preview.appendChild(el('div', 'tk-fwd-gist', plain(inner ? inner.text : own, 160) || shownFileName(filesOf(src.message)[0]?.name)))
+
+  if (fleeting(store.doc, src.channel, src.message)) {
+    body.appendChild(el('p', 'tk-dim', t('This message disappears, and so does its forward, at the same time.')))
+  }
 
   const findLab = body.appendChild(el('label', '', t('Forward to')))
   const find = findLab.appendChild(el('input'))

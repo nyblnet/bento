@@ -8,6 +8,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "This message disappears, and so does its forward, at the same time.": "此訊息會自動消失，轉傳的副本也會同時消失。",
   "Unknown time": "時間不明",
   "After a day": "某天之後",
   "Before a day": "某天之前",

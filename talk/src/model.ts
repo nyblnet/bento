@@ -955,13 +955,40 @@ const bornAt = (m: Message, now: number, seen?: (id: string) => number | undefin
   return typeof s === 'number' && Number.isFinite(s) && s < at ? s : at
 }
 
+/**
+ * How long a FORWARD's words may live, counted from the original's own time:
+ * the ttl of the channel they came from as it is now, or, once that channel
+ * is gone, as it was when they were forwarded (`fwd.ttl`). 0: no limit.
+ * Without this, forwarding a message out of a disappearing channel would be a
+ * way to keep it, for everyone, past the time its channel promised.
+ */
+export function fwdTtl(doc: TalkDoc, m: Message): number {
+  const f = m.fwd
+  if (!isObj(f)) return 0
+  const src = typeof f.from === 'string' ? channelOf(doc, f.from) : undefined
+  return ttlOf(src ?? ({ ttl: f.ttl } as unknown as Channel))
+}
+
+/** Will this message disappear: by its own channel's rule, or, for a forward,
+ *  by the one its words came from? */
+export const fleeting = (doc: TalkDoc, ch: Channel, m: Message): boolean => ttlOf(ch) > 0 || fwdTtl(doc, m) > 0
+
+/** A forward whose original's time is up. */
+function fwdDue(doc: TalkDoc, m: Message, now: number, seen?: (id: string) => number | undefined): boolean {
+  const ttl = fwdTtl(doc, m)
+  if (!ttl) return false
+  const at = (m.fwd as { at?: unknown }).at
+  // no usable time, or one far in the future: from when it was forwarded
+  const from = typeof at === 'number' && Number.isFinite(at) && !(at > now + FUTURE_SLACK) ? at : bornAt(m, now, seen)
+  return from + ttl <= now
+}
+
 /** The messages expire() would delete now: channel id → message ids. */
 export function expiring(doc: TalkDoc, now = Date.now(), seen?: (id: string) => number | undefined): Map<string, string[]> {
   const out = new Map<string, string[]>()
   for (const ch of doc.channels) {
     const ttl = ttlOf(ch)
-    if (!ttl) continue
-    const ids = ch.messages.filter((m) => bornAt(m, now, seen) + ttl <= now).map((m) => m.id)
+    const ids = ch.messages.filter((m) => (ttl > 0 && bornAt(m, now, seen) + ttl <= now) || fwdDue(doc, m, now, seen)).map((m) => m.id)
     if (ids.length) out.set(ch.id, ids)
   }
   return out
@@ -969,7 +996,8 @@ export function expiring(doc: TalkDoc, now = Date.now(), seen?: (id: string) => 
 
 /**
  * Delete every message older than its channel's ttl, with what belongs to it:
- * its reactions, its pin, and the bytes of files no other message carries.
+ * its reactions, its pin, its poll's votes, and the bytes of files no other
+ * message carries. A forward goes when its original's time is up (fwdTtl).
  * Returns how many messages went. A plain change to the document, so the sync
  * engine sends it like any delete (and a delete beats a concurrent edit).
  *
@@ -984,6 +1012,7 @@ export function expire(doc: TalkDoc, now = Date.now(), seen?: (id: string) => nu
     for (const m of ch.messages) if (gone.has(m.id)) keys.push(...filesOf(m).map((f) => f.key))
     ch.messages = ch.messages.filter((m) => !gone.has(m.id))
     if (doc.reacts) for (const k of Object.keys(doc.reacts)) if (gone.has(k.slice(0, k.indexOf(' ')))) delete doc.reacts[k]
+    if (isObj(doc.votes)) for (const k of Object.keys(doc.votes)) if (gone.has(k.slice(0, k.indexOf(' ')))) delete doc.votes[k]
     if (isObj(doc.pins)) for (const id of gone) if (Object.hasOwn(doc.pins, id)) delete doc.pins[id]
     n += gone.size
   }
@@ -1009,8 +1038,9 @@ export function adoptTtl(next: TalkDoc, open: TalkDoc): void {
 }
 
 /**
- * Drop what the saved sync state keeps of messages that are gone from a
- * channel with a ttl. A change that arrives for a deleted message (its text
+ * Drop what the saved sync state keeps of messages that are gone, in a
+ * talk that has a ttl anywhere: a forward carries its channel's rule into others,
+ * and once it is gone nothing says that it did. A change that arrives for a deleted message (its text
  * edited, or its author renamed, on another copy just as it expired) is
  * parked by the engine under `stash`, in case the message comes back, and the
  * state is saved in the file: the words of an expired message with it. An
@@ -1021,12 +1051,10 @@ export function adoptTtl(next: TalkDoc, open: TalkDoc): void {
 export function dropParked(doc: TalkDoc): number {
   const sync = doc.collab?.sync as { stash?: unknown } | undefined
   if (!sync || !isObj(sync.stash)) return 0
+  if (!doc.channels.some((c) => ttlOf(c) || c.messages.some((m) => fwdTtl(doc, m)))) return 0
   let n = 0
-  for (const k of Object.keys(sync.stash)) {
-    const i = k.indexOf('\u001f') // "<channel id>\u001f<message id>" (kernel elKey)
-    const ch = i > 0 ? channelOf(doc, k.slice(0, i)) : undefined
-    if (ch && ttlOf(ch)) { delete sync.stash[k]; n++ }
-  }
+  // a message's key is "<channel id>\u001f<message id>" (kernel elKey)
+  for (const k of Object.keys(sync.stash)) if (k.includes('\u001f')) { delete sync.stash[k]; n++ }
   return n
 }
 

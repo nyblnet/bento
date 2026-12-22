@@ -8,6 +8,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
+  "This message disappears, and so does its forward, at the same time.": "Diese Nachricht verschwindet, und ihre Weiterleitung zur selben Zeit auch.",
   "Unknown time": "Unbekannte Zeit",
   "After a day": "Nach einem Tag",
   "Before a day": "Vor einem Tag",

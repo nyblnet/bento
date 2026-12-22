@@ -83,7 +83,7 @@
 //      same on a reading copy; absent from a sealed save, also after a
 //      preview was written; gone again on opting out.
 //
-//  42. read receipts are opt-in and reciprocal, between two live people: off
+//  44. read receipts are opt-in and reciprocal, between two live people: off
 //      by default (nothing in the file); Ana turns them on and her receipt is
 //      written; Ben, not sharing, writes nothing and sees no "Seen by"; Ben
 //      turns them on and reads, and Ana sees "Seen by" his name, as text
@@ -91,7 +91,7 @@
 //      off, and his receipts leave the talk on both copies, Ana no longer
 //      sees him, and he no longer sees her.
 //
-//  43. forward and #channel: Forward… on a message opens a channel picker
+//  45. forward and #channel: Forward… on a message opens a channel picker
 //      with search and a comment, and posts a forward that the other tab of
 //      the file shows as a card ("Forwarded from … · #design"), its file
 //      inside it under the same pool key; the card jumps to the original in
@@ -99,6 +99,13 @@
 //      link opens that channel; deleting the original keeps the forward's
 //      bytes and leaves its card with no jump; a hostile name, text and
 //      comment are text in the card, and the export says where it came from.
+//
+//  46. what disappears, disappears everywhere (only with every feature merged):
+//      a message past its channel's time, its forward in a channel that keeps
+//      its messages, its poll and votes, pin, receipt, reminder and saved item
+//      leave no word in search, the switcher, Activity, the pin list, Saved
+//      items, the export, every copy, the file preview, the recovery copy and
+//      what this browser stores; a notification for one never quotes it.
 //
 //  15. Export as Markdown… downloads one channel or every channel, each equal
 //      to what window.bento.markdown() returns, and in English under another
@@ -342,7 +349,7 @@
 //      Mutation, by hand (2026-12-21): talk/src/view.ts row() back to
 //      `m.name` → the row goes red.
 //
-// Mutation for 42, same way: in talk/src/seenui.ts sharing(), drop the
+// Mutation for 44, same way: in talk/src/seenui.ts sharing(), drop the
 // `sharesSeen(...)` test (everyone shares) → the rows on the default and on
 // Ben before he opts in go red. In seenui.ts setSharing(), drop the
 // clearSeen commit → the opt-out rows go red.
@@ -4936,7 +4943,7 @@ try {
     } finally { await mb.close() }
   } else console.log('  (19 needs Chromium\'s fake microphone; not run under ' + ENGINE + ')')
 
-  // ---- 42. read receipts, opt-in and reciprocal -------------------------------------------------------
+  // ---- 44. read receipts, opt-in and reciprocal -------------------------------------------------------
   {
     const w18 = relayWorld()
     const peer18 = async () => {
@@ -5028,7 +5035,7 @@ try {
     await ac.close(); await bc.close()
   }
 
-  // ---- 43. forward and #channel ------------------------------------------------------------------------
+  // ---- 45. forward and #channel ------------------------------------------------------------------------
   {
     const c = await browser.newContext({ viewport: { width: 1200, height: 800 } })
     await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
@@ -5155,6 +5162,131 @@ try {
       ok(twins.join() === 'c-general,c-t1,c-t2' && went === '1,0,1', `two channels of one name are both offered, and the one picked gets the forward (${twins}; ${went})`)
       ok(headed === '{channel} in #general' && from === 'Forwarded from {channel} · #general', `a name that looks like a placeholder stays that name (${JSON.stringify({ headed, from })})`)
     }
+    await c.close()
+  }
+
+  // ---- 46. what disappears, disappears everywhere --------------------------------------------------
+  {
+    const DAY = 24 * 3600_000, LIFE = 25_000 // how long after opening the words are up
+    const c = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+    await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await c.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    await c.addInitScript(() => {
+      delete window.showSaveFilePicker
+      localStorage.setItem('bento-author', 'Ana Example')
+      window.__notes = []
+      window.Notification = class { constructor(title, o = {}) { window.__notes.push(title + ' | ' + (o.body ?? '')) } close() {} static permission = 'granted'; static async requestPermission() { return 'granted' } }
+    })
+    const { p: probe } = await (async () => { const p = await c.newPage(); await p.goto(ORIGIN + '/fresh.html'); await p.waitForFunction(() => window.bento?.doc); return { p } })()
+    const me = await probe.evaluate(() => { const m = window.bento.post('who am I'); return window.bento.doc.channels[0].messages.find((x) => x.id === m).by })
+    await probe.close()
+    const docId = 'doc-everywhere-46'
+    const p = await c.newPage()
+    const perr = []
+    p.on('pageerror', (e) => perr.push(e.message))
+    await p.clock.install()
+    const now = Date.now(), born = now - DAY + LIFE
+    pages.set('/everywhere.html', withDoc(shell, {
+      format: 'bento/talk', version: 1, docId, title: 'Everywhere', previewText: true,
+      channels: [
+        { id: 'c-general', name: 'general', ttl: DAY, ttlSet: { ttl: DAY, by: 'u-ben', at: now - 1000 }, messages: [
+          { id: 'm-mine', by: me, name: 'Ana Example', at: born, text: 'ZANZIBAR question' },
+          { id: 'm-gone', by: 'u-ben', name: 'Ben', at: born, text: 'ZANZIBAR @Ana Example', mentions: [me], re: 'm-mine', files: [{ key: 'sZAN', name: 'ZANZIBAR.txt', mime: 'text/plain', size: 8 }] },
+          { id: 'm-poll', by: 'u-ben', name: 'Ben', at: born, text: 'ZANZIBAR?', poll: { q: 'ZANZIBAR?', options: ['ZANZIBAR yes', 'no'] } },
+          { id: 'm-stay', by: 'u-ben', name: 'Ben', at: now, text: 'LISBON stays' }] },
+        { id: 'c-keep', name: 'keep', messages: [{ id: 'm-old', by: 'u-ben', name: 'Ben', at: now - 9 * DAY, text: 'LISBON is old' }] }],
+      assets: { sZAN: 'data:application/octet-stream;base64,' + Buffer.from('ZANZIBAR').toString('base64') },
+      pins: { 'm-gone': { by: 'u-ben', at: now } }, reacts: { 'm-gone 👍 u-ben': now }, votes: { 'm-poll 0 u-ben': now },
+    }))
+    await p.goto(ORIGIN + '/everywhere.html')
+    await p.waitForFunction(() => window.bento?.doc)
+    await p.evaluate(() => { window.bento.open('c-general') })
+    // it is copied everywhere it can be while it lives
+    await p.hover('#tkList [data-id="m-gone"]')
+    await p.click('#tkList [data-id="m-gone"] .tk-act-fwd')
+    const told = await p.$eval('.tk-fwd-form', (n) => n.textContent.includes('This message disappears, and so does its forward'))
+    await p.click('.tk-fwd-list .tk-fwd-ch[data-id="c-keep"]')
+    await p.click('.bkd-card .tk-primary')
+    ok(told, 'forwarding out of a disappearing channel says that the forward disappears too')
+    await p.hover('#tkList [data-id="m-gone"]')
+    await p.click('#tkList [data-id="m-gone"] .tk-act-save')
+    await p.clock.runFor(4000) // the recovery copy is written 2.5 s after a change
+    await p.waitForTimeout(300)
+    const recovery = () => p.evaluate(async (id) => {
+      const db = await new Promise((res, rej) => { const r = indexedDB.open('bento-talk-autosave'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+      try { return (await new Promise((res) => { const r = db.transaction('recovery').objectStore('recovery').get(id); r.onsuccess = () => res(r.result) }))?.json ?? '' } catch { return '' } finally { db.close() }
+    }, docId)
+    /** every place that shows, keeps or writes a message's words */
+    const places = async () => {
+      const out = {}
+      const has = (name, text) => { out[name] = text.includes('ZANZIBAR') || text.includes(Buffer.from('ZANZIBAR').toString('base64').slice(0, 10)) }
+      has('document', await p.evaluate(() => JSON.stringify(window.bento.doc)))
+      has('read()', await p.evaluate(() => JSON.stringify(window.bento.read())))
+      has('export', await p.evaluate(() => window.bento.markdown()))
+      has('file', await p.evaluate(() => window.bento.serialize()))
+      has('forward', await p.evaluate(() => JSON.stringify(window.bento.doc.channels.find((x) => x.id === 'c-keep'))))
+      has('recovery', await recovery())
+      await p.fill('#tkSearch', 'zanzibar'); await p.clock.runFor(500)
+      has('search', await p.$$eval('#tkList .tk-hit', (ns) => ns.map((n) => n.textContent).join()))
+      await p.fill('#tkSearch', ''); await p.clock.runFor(500)
+      await p.keyboard.press('Control+k')
+      await p.fill('#tkPalInput', 'zanzibar'); await p.clock.runFor(300)
+      has('switcher', await p.$$eval('[role="option"]', (ns) => ns.map((n) => n.textContent).join()))
+      await p.keyboard.press('Escape')
+      await p.click('#tkActivity'); await p.clock.runFor(300)
+      has('activity', await p.$eval('#tkActivityPane', (n) => n.textContent))
+      await p.keyboard.press('Escape')
+      await p.click('#tkSavedOpen'); await p.clock.runFor(300)
+      has('saved items', await p.$eval('.bkd-card', (n) => n.textContent))
+      await p.keyboard.press('Escape')
+      out['pin list'] = await p.evaluate(() => !!document.querySelector('#tkPins') && !document.querySelector('#tkPins').hidden)
+      out.votes = await p.evaluate(() => Object.keys(window.bento.doc.votes ?? {}).length > 0)
+      has('storage', await p.evaluate(() => JSON.stringify({ ...localStorage })))
+      return out
+    }
+    const keys = (o, v) => Object.keys(o).filter((k) => o[k] === v)
+    const before = await places()
+    ok(keys(before, false).join() === 'storage', `while it lives, the probe finds the message in every place but the browser's settings (not in: ${keys(before, false)})`)
+    // time passes: past its day, and past the once-a-minute sweep
+    await p.clock.runFor(95_000)
+    await p.waitForTimeout(300)
+    const gone = await places()
+    ok(keys(gone, true).length === 0, `past its time, none of them holds a word of it (still in: ${keys(gone, true).join() || 'none'})`)
+    ok(await p.evaluate(() => JSON.stringify(window.bento.doc).includes('LISBON stays') && JSON.stringify(window.bento.doc).includes('LISBON is old')), 'and what had not expired is all there')
+    // (an invite and a view-only copy need a live talk; main.ts writes all four
+    // through one saveCopy, which sweeps first)
+    const copies = {}
+    for (const label of ['Save a reading copy…', 'Save a copy…']) {
+      const html = await downloadOf(p, () => menuItem(p, label))
+      copies[label] = html.includes('LISBON') && !html.includes('ZANZIBAR')
+    }
+    ok(Object.values(copies).every(Boolean), `nor does a copy it writes, its preview included (${JSON.stringify(copies)})`)
+
+    // a message that will disappear arrives while the tab is hidden: the
+    // system would keep a notification after it, so it is not quoted
+    const q = await c.newPage()
+    const fresh = Date.now()
+    const file = (ttl) => withDoc(shell, { format: 'bento/talk', version: 1, docId: 'doc-notes-46' + ttl, title: 'Notes', channels: [{ id: 'c-general', name: 'general', ...(ttl ? { ttl, ttlSet: { ttl, by: 'u-ben', at: fresh } } : {}), messages: [{ id: 'm-a', by: me, name: 'Ana Example', at: fresh, text: 'hello' }] }] })
+    const notes = {}
+    for (const ttl of [0, DAY]) {
+      pages.set('/notes.html', file(ttl))
+      const w = await c.newPage(); await w.goto(ORIGIN + '/notes.html'); await w.waitForFunction(() => window.bento?.doc)
+      await q.goto(ORIGIN + '/notes.html'); await q.waitForFunction(() => window.bento?.doc)
+      await q.evaluate((id) => {
+        const k = 'bento-talk-view-' + id
+        localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k) || '{}'), notify: true }))
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+      }, 'doc-notes-46' + ttl)
+      // the other tab posts as somebody else
+      await w.evaluate(() => { const d = JSON.parse(JSON.stringify(window.bento.doc)); d.channels[0].messages.push({ id: 'm-re', by: 'u-ben', name: 'BenName', at: Date.now(), text: 'QUOTED words', re: 'm-a' }); window.bento.loadDoc(d) })
+      await q.waitForFunction(() => window.bento.doc.channels[0].messages.some((m) => m.id === 'm-re'), null, { timeout: 5000 }).catch(() => {})
+      await q.waitForTimeout(200)
+      notes[ttl] = await q.evaluate(() => window.__notes.join('\n'))
+      await w.close()
+    }
+    ok(notes[0].includes('BenName') && notes[0].includes('QUOTED words'), `a notification says who and what (${JSON.stringify(notes[0])})`)
+    ok(notes[DAY] === 'bento/talk | New reply', `but one for a message that will disappear quotes nothing and names nobody (${JSON.stringify(notes[DAY])})`)
+    ok(perr.length === 0, `with no page error (${JSON.stringify(perr)})`)
     await c.close()
   }
 } finally {

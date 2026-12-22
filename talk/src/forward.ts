@@ -38,7 +38,7 @@
 //    ORIGINAL (its `fwd` is copied), as Slack and Signal do: a chain of
 //    forwards still says who wrote the words.
 
-import { findMessage, channelOf, filesOf, uid, MAX_TEXT, MAX_FILES, type Author, type Channel, type Message, type TalkDoc, type FileRef } from './model.ts'
+import { findMessage, channelOf, filesOf, ttlOf, fwdTtl, uid, MAX_TEXT, MAX_FILES, type Author, type Channel, type Message, type TalkDoc, type FileRef } from './model.ts'
 
 /** Where a forwarded message came from, and what it said then. */
 export interface Fwd {
@@ -54,6 +54,9 @@ export interface Fwd {
   text: string
   /** the channel's name when it was forwarded */
   ch: string
+  /** the source channel's disappearing-message time then, if it had one: the
+   *  forward goes when the original does (model.ts fwdTtl) */
+  ttl?: number
 }
 
 /** How much of the original the plain-text fallback quotes. */
@@ -77,6 +80,7 @@ export function fwdOf(m: Message): Fwd | null {
     at: typeof f.at === 'number' && Math.abs(f.at) <= 8.64e15 ? f.at : 0,
     text: [...str(f.text)].slice(0, MAX_TEXT).join(''),
     ch: str(f.ch),
+    ...(typeof f.ttl === 'number' && Number.isFinite(f.ttl) ? { ttl: f.ttl } : {}),
   }
 }
 
@@ -136,6 +140,9 @@ export function forwardMessage(doc: TalkDoc, srcId: string, toId: string, who: A
   const f: Fwd = inner && !own.trim()
     ? inner
     : { from: hit.channel.id, id: src.id, name: src.name, at: src.at, text: [...own].slice(0, MAX_TEXT).join(''), ch: hit.channel.name }
+  // words that are themselves a forward keep the time they came with
+  const ttl = f === inner ? fwdTtl(doc, src) : ttlOf(hit.channel)
+  if (ttl) f.ttl = ttl
   const m: Message = { id: uid('m'), by: who.by, name: who.name, at: now, text: forwardText(comment, f), fwd: { ...f } }
   const files: FileRef[] = filesOf(src).slice(0, MAX_FILES).map((x) => ({ key: x.key, name: x.name, mime: x.mime, size: x.size }))
   if (files.length) m.files = files

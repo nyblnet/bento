@@ -93,7 +93,9 @@ below once a change is user-visible in a shipped file.
   its header). The rule is applied to the document itself — on opening, before
   every save, copy and export, after every merge and once a minute — so no
   saved file or copy holds an expired message. Additive channel fields `ttl`
-  and `ttlSet` (who set it, to what, and when).
+  and `ttlSet` (who set it, to what, and when). A forward goes with its
+  original, a poll with its votes, and a notification for such a message
+  quotes nothing.
 - **Import history.** *⋯ → Import history…* reads a Slack export ZIP, a
   DiscordChatExporter JSON, a WhatsApp chat (.txt or .zip) or a Telegram
   result.json, says what it holds, and adds it as new channels. Imported
