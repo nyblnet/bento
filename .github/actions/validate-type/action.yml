@@ -403,6 +403,13 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-chrome.ts
 
+    - name: Type menu sections rig
+      # Registered File-menu rows group by SECTION, not by a bare order that
+      # separate branches reused: every known id has a home, an unknown one
+      # lands in Tools, and import order never changes the menu.
+      shell: bento-step {0}
+      run: node scripts/test-type-menus.ts
+
     - name: Type restore-gate rig
       # A snapshot kept in the browser (Unsaved changes banner, Version
       # history) is foreign input: on file:// any local page can write it.

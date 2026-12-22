@@ -850,3 +850,26 @@ jobs:
         # chrome text clears 4.5:1 in both themes, and none of it reaches the
         # saved document or the print.
         run: node scripts/test-type-a11y-browser.mjs
+  type-menus-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix type
+          npm run build:single --prefix type
+      - name: The File menu groups rows by section, and every row of every bar menu is reachable
+        # A merge of the open type branches put 31 rows in one 1019px list with
+        # About below the screen; this holds 40 extra rows reachable at desktop
+        # and phone sizes, light and dark, and the real rows under their captions.
+        run: node scripts/test-type-menus-browser.mjs

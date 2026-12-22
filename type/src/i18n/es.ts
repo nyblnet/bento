@@ -4,6 +4,9 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "Open and import": "Abrir e importar",
+  "View": "Ver",
+  "Tools": "Herramientas",
   "Sidebar": "Barra lateral",
   "This file is encrypted.": "Este archivo está cifrado.",
   "Enter the password to open this document.": "Introduce la contraseña para abrir este documento.",

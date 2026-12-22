@@ -4,6 +4,9 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Open and import": "打开和导入",
+  "View": "视图",
+  "Tools": "工具",
   "Sidebar": "侧边栏",
   "This file is encrypted.": "此文件已加密。",
   "Enter the password to open this document.": "输入密码以打开此文档。",
