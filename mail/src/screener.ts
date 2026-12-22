@@ -32,6 +32,7 @@ import type { MailDoc, Split } from './model.ts';
 import { uid, BUILTIN_SPLITS } from './model.ts';
 import type { Thread, ThreadIndex } from './thread.ts';
 import { threadUnread } from './thread.ts';
+import { snoozedNow } from './snooze.ts';
 import { classifier, setSenderAction, splitQueryRule, deleteSplit, type Classifier, type ThreadVerdict } from './rules.ts';
 import { icon, iconButton, textButton, openDialog, openMenu, count, type MenuItem } from './mail-ui.ts';
 
@@ -242,9 +243,10 @@ export function createSplits(d: SplitsDeps): Splits {
     if (!show) { nameList(''); return; }
     if (!splitIds().includes(current)) current = 'people';
     const unread = new Map<string, number>();
+    const now = Date.now();
     for (const th of inboxThreads()) {
       const v = verdict(th);
-      if (v.screen || !threadUnread(th)) continue;
+      if (v.screen || !threadUnread(th) || snoozedNow(th, now)) continue;
       unread.set(v.split, (unread.get(v.split) ?? 0) + 1);
     }
     const tabs: HTMLElement[] = [];
@@ -488,8 +490,9 @@ export function createSplits(d: SplitsDeps): Splits {
     held: (th) => !!verdict(th).screen,
     heldUnread() {
       let n = 0;
+      const now = Date.now();
       for (const th of inboxThreads()) {
-        if (!verdict(th).screen) continue;
+        if (!verdict(th).screen || snoozedNow(th, now)) continue;   // snoozed: left out already
         for (const it of th.items) if (it.folder.role === 'inbox' && !it.msg.flags.seen && !it.msg.flags.draft) n++;
       }
       return n;

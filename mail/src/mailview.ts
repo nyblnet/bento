@@ -359,11 +359,13 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     const unread = new Map<string, number>();
     const total = new Map<string, number>();
     const labelUnread = new Map<string, number>();
+    const at = Date.now();
+    const asleep = (m: StoredMessage): boolean => { const th = index.of.get(m.id); return !!th && snoozedNow(th, at); };
     for (const f of store.doc.folders) {
       let n = 0;
       for (const m of f.messages) {
         if (m.flags.seen || m.flags.draft) continue;
-        n++;
+        if (f.role !== 'inbox' || !asleep(m)) n++;   // the inbox does not list what is snoozed
         if (!isApart(f)) for (const l of m.labels) labelUnread.set(l, (labelUnread.get(l) ?? 0) + 1);
       }
       unread.set(f.id, n);
@@ -1269,6 +1271,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
         }
         doc.folders.push(dest);
         markSeen(doc, seen);
+        onMove(doc, new Set(th.items.map((it) => it.msg.id)), undefined);
       }, t('Move'));
       ctx.toast(t('Moved to {folder}. Undo with ⌘Z.', { folder: n }));
     };
