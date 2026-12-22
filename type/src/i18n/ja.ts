@@ -4,6 +4,12 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "View-only copy": "閲覧専用コピー",
+  "Reading view": "閲覧ビュー",
+  "Page view": "ページビュー",
+  "Notes": "注",
+  "Back to the text": "本文に戻る",
+  "Back to note {n} in the text": "本文の注 {n} に戻る",
   "Line numbers…": "行番号…",
   "Line numbers": "行番号",
   "Off": "オフ",

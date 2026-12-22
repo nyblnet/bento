@@ -20,6 +20,7 @@ import './unknownblock.ts';  // a newer build's block kind: kept, shown read-onl
 import './embed.ts';   // embedded Bento artifacts — a Dash chart, a Slides deck
 import './watermark.ts';  // page watermarks — DRAFT, CONFIDENTIAL — on screen and in print
 import './blockgrip.ts';  // the margin handle that reorders a block, and ⌥⇧↑/↓
+import './reader.ts';    // Reading view: one column, no pages — phones and drafting
 import './seltoolbar.ts';  // the formatting bar that appears over a selection
 import './find.ts';    // find and replace — panel, ⌘F, replace all
 import './focus.ts';   // writing mode — focus, typewriter scrolling, word goal (view state only)

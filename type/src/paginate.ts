@@ -146,7 +146,22 @@ const escapeHtml = (s: string) =>
  * When a state repeats — a genuine 2-cycle, not a hypothetical — the last note
  * is deferred to the next page and the loop ends.
  */
+/**
+ * Called with the host as a pass begins, before anything is measured.
+ *
+ * A pass is a MEASUREMENT of the live flow, and everything downstream of it —
+ * the page boxes, the field page numbers fieldwire.ts measures a microtask
+ * later, the contents page numbers, print, the preview a save writes — reads
+ * that measurement. Reading view (reader.ts) reflows the same flow into a
+ * narrow column, so it uses this to put the page box back for the pass and
+ * every hook that follows it: a measurement of the column would be a
+ * different, wrong, pagination that the rest of the app cannot tell apart.
+ */
+let beforeMeasure: ((host: HTMLElement) => void) | null = null;
+export const setBeforeMeasure = (f: ((host: HTMLElement) => void) | null): void => { beforeMeasure = f; };
+
 export function paginate(doc: TypeDoc, host: HTMLElement): Metrics {
+  beforeMeasure?.(host);
   const t0 = performance.now();
   const page = doc.page;
   const H = bodyHeight(page);

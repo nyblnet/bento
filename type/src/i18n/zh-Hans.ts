@@ -4,6 +4,12 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "View-only copy": "只读副本",
+  "Reading view": "阅读视图",
+  "Page view": "页面视图",
+  "Notes": "注释",
+  "Back to the text": "返回正文",
+  "Back to note {n} in the text": "返回正文中的注释 {n}",
   "Line numbers…": "行号…",
   "Line numbers": "行号",
   "Off": "关闭",
