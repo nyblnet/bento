@@ -33,11 +33,13 @@ function pageOf(doc: SpacesDoc, blockId: string) {
 /**
  * Bring a heading to the top of whatever scrolls it, smoothly unless the reader
  * asked for less motion. `scroll-margin-top` (styles.css) keeps it clear of the
- * edge. Returns false when the heading is not on the screen at all.
+ * edge. Returns false when the heading is not on the screen at all — on another
+ * page, or inside something folded — and the caller follows its link instead,
+ * which opens what hides it.
  */
 export function scrollToHeading(root: ParentNode, id: string): boolean {
   const target = root.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(id)}"]`)
-  if (!target) return false
+  if (!target?.getClientRects().length) return false
   target.scrollIntoView({ block: 'start', behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
   return true
 }

@@ -42,6 +42,8 @@ export interface NavHost {
   main(): HTMLElement
   /** open a page, and put the drawer away on a phone */
   go(pageId: string): void
+  /** follow a `#p/<page>/<block>` link, opening whatever fold hides the block */
+  follow(href: string): void
   /** the reader's name for a page (a journal entry reads as a date) */
   label(page: Page): string
   /** a page icon as markup: a set icon, or the file's emoji ESCAPED (editor pageIcon) */
@@ -370,7 +372,12 @@ export class NavUi {
   jump(id: string): void {
     const i = this.heads.findIndex((h) => h.id === id)
     if (i >= 0) this.mark(i)
-    scrollToHeading(this.host.main(), id)
+    this.toHeading(id)
+  }
+
+  /** To a heading of this page, through whatever fold hides it. */
+  private toHeading(id: string): void {
+    if (!scrollToHeading(this.host.main(), id)) this.host.follow(`#p/${this.host.store.pageId}/${id}`)
   }
 
   /**
@@ -459,7 +466,7 @@ export class NavUi {
         txt.dir = 'auto'
         txt.textContent = h.text
         a.append(dash, txt)
-        a.addEventListener('click', (e) => { e.preventDefault(); this.mark(i); scrollToHeading(this.host.main(), h.id) })
+        a.addEventListener('click', (e) => { e.preventDefault(); this.mark(i); this.toHeading(h.id) })
         li.append(a)
         list.append(li)
       })

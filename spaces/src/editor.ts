@@ -335,6 +335,7 @@ export class Editor {
     this.refs = new BlockRefsUi({
       store: this.store,
       main: () => this.main,
+      follow: (pageId, href) => this.followAnchor(pageId, href),
       popover: (anchor, build) => this.popover(anchor, (pop) => build(pop, () => this.closeOverlay())),
       status: (msg, ms) => this.status(msg, ms),
       editable: () => !this.store.readOnly && !this.reading,
@@ -344,6 +345,7 @@ export class Editor {
       store: this.store,
       main: () => this.main,
       go: (id) => { this.store.goToPage(id); this.closeDrawer() },
+      follow: (href) => this.followAnchor(this.store.pageId, href),
       label: (page) => this.pageLabel(page),
       icon: (icon) => pageIcon(icon),
       menu: (anchor, label, fill) => { this.menuAt(anchor, label, fill) },

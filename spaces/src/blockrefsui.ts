@@ -32,6 +32,8 @@ export interface RefsHost {
   store: Store
   /** the surface the current page was just painted into */
   main(): HTMLElement
+  /** go to a link's page and block, opening what hides it (the editor's followAnchor) */
+  follow(pageId: string, href: string): void
   /** the editor's popover — anchored on a desktop, a bottom sheet on a phone */
   popover(anchor: HTMLElement, build: (pop: HTMLElement, close: () => void) => void): void
   /** the quiet status line */
@@ -113,8 +115,7 @@ export class BlockRefsUi {
     const s = this.host.store
     const ref = readRef(href, s.index)
     if (!ref) return
-    s.goToPage(ref.page)
-    this.reveal(href)
+    this.host.follow(ref.page, href)
   }
 
   /**
@@ -126,7 +127,7 @@ export class BlockRefsUi {
     const node = this.host.main().querySelector<HTMLElement>(`[data-block-id="${CSS.escape(blockId)}"]`)
     if (!node) return
     for (let up: HTMLElement | null = node.parentElement; up; up = up.parentElement) {
-      if (up.hidden && up.matches('.sp-toggle-body')) up.hidden = false
+      if (up.hidden && up.matches('.sp-toggle-body, .sp-th-body')) up.hidden = false
     }
     if (scroll) {
       const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches

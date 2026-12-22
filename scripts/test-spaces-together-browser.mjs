@@ -187,6 +187,46 @@ await section('several blocks selected', async () => {
   await p.close()
 })
 
+// ---- foldable sections × links, the outline and the toc block ----------------
+await section('a link into something folded', async () => {
+  const lines = (k) => Array.from({ length: 30 }, (_, i) => ({ id: `${k}${i}`, type: 'p', html: `${k} ${i}` }))
+  const p = await open([
+    { id: 'home', title: 'Home', blocks: [
+      { id: 'toc', type: 'toc', html: 'Contents' }, { id: 'one', type: 'h1', html: 'One' }, ...lines('x'),
+      { id: 'sub', type: 'h2', html: 'Inside one' }, ...lines('y'),
+      { id: 'th', type: 'h1', html: 'Closed', toggle: true, open: false }, { id: 'deep', type: 'p', html: 'in the toggle heading', parent: 'th' }, ...lines('z'),
+    ] },
+    { id: 'from', title: 'From', blocks: [{ id: 'f1', type: 'p', html: 'to <a href="#p/home/y5">y five</a> and <a href="#p/home/deep">deep</a>' }] },
+  ])
+  const seen = (id) => p.evaluate((id) => { const r = document.querySelector(`.sp-main [data-block-id="${id}"]`)?.getBoundingClientRect(); return !!r && r.height > 0 && r.top >= 0 && r.top < innerHeight }, id)
+  const fold = async () => {
+    await p.locator('.sp-main [data-block-id="one"]').hover()
+    await p.locator('.sp-main [data-block-id="one"] .sp-fold').click()
+    await p.waitForTimeout(W)
+  }
+  const top = () => p.evaluate(() => { document.querySelector('.sp-main').scrollTop = 0 })
+  await fold()
+  ok(!(await seen('sub')), 'control: the section is folded away')
+  await p.locator('.sp-main a[data-toc="sub"]').click()
+  await p.waitForTimeout(900)
+  ok(await seen('sub'), 'the table of contents opens the section and goes to its heading')
+  await top(); await fold()
+  await p.locator('.sp-outline a', { hasText: 'Inside one' }).click()
+  await p.waitForTimeout(900)
+  ok(await seen('sub'), 'so does the outline')
+  await top(); await fold()
+  await go(p, 'from')
+  await p.locator('.sp-main a', { hasText: 'y five' }).click()
+  await p.waitForTimeout(900)
+  ok(await seen('y5'), 'and a block link from another page')
+  const before = JSON.stringify(await blocks(p))
+  await go(p, 'from')
+  await p.locator('.sp-main a', { hasText: 'deep' }).click()
+  await p.waitForTimeout(900)
+  ok(await seen('deep') && JSON.stringify(await blocks(p)) === before, 'a link into a closed toggle heading shows the block, and following it is not an edit')
+  await p.close()
+})
+
 await browser.close()
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)
