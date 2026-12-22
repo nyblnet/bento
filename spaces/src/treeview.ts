@@ -25,12 +25,14 @@
 //    can see; with forty of ten thousand in the DOM it would announce "list,
 //    40 items". Every drawn row carries aria-setsize (the whole list) and
 //    aria-posinset (its place in it), which is what ARIA defines them for.
-//  · Focus. A row that has focus — Tab walking the list, the ⋯ menu's button —
-//    is never torn out by a scroll. The window moves by trimming and adding
-//    rows at its two ends; the rows in the overlap are the same nodes and never
-//    leave the document, so the focused one keeps focus and the browser keeps
-//    scrolling it into view as Tab moves on (the next row is always drawn:
-//    the margin is OVERSCAN rows each side).
+//  · Focus, and a drag. A row that has focus — Tab walking the list, the ⋯
+//    menu's button — or that is being dragged is never torn out by a scroll,
+//    however far the list goes: the browser would drop focus to <body> (the
+//    next Tab then starts from the top of the page) and never fire `dragend`.
+//    Outside the window it is PINNED: the same node, at its own height in the
+//    list, out of flow so the padding arithmetic does not see it, with the row
+//    either side of it so that Tab and Shift+Tab still go to its neighbours.
+//    Rows that stay are never moved in the DOM (moving a node blurs it too).
 //  · Order. Rows are in document order, so reading order and tab order are the
 //    visual order, as they were.
 //
@@ -80,10 +82,14 @@ export function windowRows(
 ): TreeWindow {
   const g: Geom = { ...(geoms.get(scroller) ?? GUESS) }
   let h = g.row
-  // the drawn range, [a, b), and its nodes in order
+  // the window, [a, b), and every row in the document by index: the window's,
+  // plus at most a few pinned ones outside it
   let a = 0
   let b = 0
-  const drawn: HTMLElement[] = []
+  const nodes = new Map<number, HTMLElement>()
+  /** the row being dragged, -1 for none */
+  let dragging = -1
+  list.style.position = 'relative'
 
   const make = (i: number): HTMLElement => {
     const el = row(i)
@@ -92,32 +98,56 @@ export function windowRows(
     return el
   }
 
+  const rowOf = (at: Element | null): number => {
+    if (!at || !list.contains(at)) return -1
+    for (const [i, el] of nodes) if (el.contains(at)) return i
+    return -1
+  }
+
+  /** the focused row and the dragged one, each with its two neighbours */
+  const pins = (): Set<number> => {
+    const out = new Set<number>()
+    for (const k of [rowOf(document.activeElement), dragging]) {
+      if (k < 0) continue
+      for (const i of [k - 1, k, k + 1]) if (i >= 0 && i < count) out.add(i)
+    }
+    return out
+  }
+
   const place = (from: number, to: number): void => {
-    // trim what left the window, from both ends (the overlap never moves)
-    if (to <= a || from >= b) {
-      for (const el of drawn) el.remove()
-      drawn.length = 0
-      a = b = from
-    } else {
-      while (a < from) { drawn.shift()!.remove(); a++ }
-      while (b > to) { drawn.pop()!.remove(); b-- }
+    const keep = pins()
+    for (const [i, el] of nodes) {
+      if ((i < from || i >= to) && !keep.has(i)) { el.remove(); nodes.delete(i) }
     }
-    // grow at the top…
-    if (from < a) {
-      const frag = document.createDocumentFragment()
-      const head: HTMLElement[] = []
-      for (let i = from; i < a; i++) { const el = make(i); head.push(el); frag.append(el) }
-      list.insertBefore(frag, drawn[0] ?? null)
-      drawn.unshift(...head)
-      a = from
+    // Everything missing goes in, in document order, a run at a time, before
+    // the next row that is already there — which is never moved.
+    const want = [...keep].filter((i) => i < from || i >= to)
+    for (let i = from; i < to; i++) want.push(i)
+    want.sort((x, y) => x - y)
+    let frag: DocumentFragment | null = null
+    for (const i of want) {
+      const there = nodes.get(i)
+      if (there) {
+        if (frag) { list.insertBefore(frag, there); frag = null }
+        continue
+      }
+      const el = make(i)
+      nodes.set(i, el)
+      ;(frag ??= document.createDocumentFragment()).append(el)
     }
-    // …and at the bottom
-    if (to > b) {
-      const frag = document.createDocumentFragment()
-      for (let i = b; i < to; i++) { const el = make(i); drawn.push(el); frag.append(el) }
-      list.append(frag)
-      b = to
+    if (frag) list.append(frag)
+    for (const [i, el] of nodes) {
+      const out = i < from || i >= to
+      if (out) {
+        el.style.position = 'absolute'
+        el.style.insetInline = '0'
+        el.style.top = `${i * h}px`
+      } else if (el.style.position) {
+        el.style.position = el.style.insetInline = el.style.top = ''
+      }
     }
+    a = from
+    b = to
     const pa = `${a * h}px`
     const pb = `${(count - b) * h}px`
     if (list.style.paddingBlockStart !== pa) list.style.paddingBlockStart = pa
@@ -138,9 +168,9 @@ export function windowRows(
     // the padding IS the rows above the window, so the list's own top is row 0
     g.top = list.getBoundingClientRect().top - scroller.getBoundingClientRect().top + g.scrollTop
     g.view = scroller.clientHeight || window.innerHeight
-    if (drawn.length) {
-      const span = drawn[drawn.length - 1].getBoundingClientRect().bottom - drawn[0].getBoundingClientRect().top
-      const measured = span / drawn.length
+    if (b > a) {
+      const span = nodes.get(b - 1)!.getBoundingClientRect().bottom - nodes.get(a)!.getBoundingClientRect().top
+      const measured = span / (b - a)
       if (measured > 0) h = g.row = measured
     }
     geoms.set(scroller, { ...g })
@@ -156,6 +186,9 @@ export function windowRows(
   // scroll from showing an empty list.
   const onScroll = (): void => measure()
   scroller.addEventListener('scroll', onScroll, { passive: true })
+  // The list dies with its listeners; only the scroller outlives it.
+  list.addEventListener('dragstart', (e) => { dragging = rowOf(e.target as Element) })
+  list.addEventListener('dragend', () => { dragging = -1 })
   // The check against the real geometry. Once on the next frame — reading
   // layout there costs nothing extra, because the frame is about to lay out
   // the very same DOM — and whenever the scroller's viewport changes size.

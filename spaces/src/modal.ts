@@ -25,8 +25,5 @@ export function modalOpen(app: HTMLElement): boolean {
     if (layer === app) continue
     if (layer.matches(MODAL) || layer.querySelector(MODAL)) return true
   }
-  // The app root is normally a child of <body>; if a host ever nests it, it is
-  // skipped above only when it IS a body child, so a nested root's siblings
-  // are still walked through their own body-level ancestor.
   return false
 }

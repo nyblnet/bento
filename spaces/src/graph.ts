@@ -245,7 +245,7 @@ const TICKS = 460
  * The repulsion between nodes i < j — one pair, both ends. Shared by the two
  * ways of finding the pairs below, so they cannot disagree about the force.
  */
-function repelPair(nodes: GraphNode[], i: number, j: number): void {
+export function repelPair(nodes: GraphNode[], i: number, j: number): void {
   const a = nodes[i]
   const b = nodes[j]
   let dx = a.x - b.x
@@ -304,7 +304,7 @@ const THETA = 0.9
  * beyond the range is skipped by its centre. Every page receives its own sum,
  * which is what the pairwise loop's equal-and-opposite pushes add up to.
  */
-function repelFar(nodes: GraphNode[]): void {
+export function repelFar(nodes: GraphNode[]): void {
   const n = nodes.length
   const R2 = REPULSION_RANGE * REPULSION_RANGE
   // Positions do not move during the repulsion pass (only velocities do), so
@@ -361,7 +361,9 @@ function repelFar(nodes: GraphNode[]): void {
       my[c] += y
       if (leaf(c)) {
         if (first[c] < 0) { first[c] = i; break }
-        if (depth >= MAX_DEPTH) { next[i] = first[c]; first[c] = i; break }
+        // (…or when splitting could outgrow the arrays: a split makes at most
+        // one cell for the resident, and each page still to come at most one)
+        if (depth >= MAX_DEPTH || cells + (n - i) + 2 > cap) { next[i] = first[c]; first[c] = i; break }
         // split: move the resident page(s) one level down, then go on
         for (let j = first[c]; j >= 0;) {
           const after = next[j]
