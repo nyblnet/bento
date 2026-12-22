@@ -30,6 +30,7 @@ import './running.ts';  // header & footer — editable running heads (runhead.t
 import './cite.ts';       // citations, the bibliography and the BibTeX import
 import './footnote.ts';   // footnotes — insert (⌘⌥F), edit and delete; edits in notes.ts
 import './math.ts';      // mathematics: inline formulas and display equations
+import './linenums.ts';  // line numbers in the margin — "page 7, line 14" (linenumcore.ts)
 
 export {};
 import './link.ts';

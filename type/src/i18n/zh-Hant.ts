@@ -4,6 +4,17 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Line numbers…": "行號…",
+  "Line numbers": "行號",
+  "Off": "關閉",
+  "Restart each page": "每頁重新編號",
+  "Continuous": "連續",
+  "Count every": "編號間隔",
+  "Every line": "每一行",
+  "Every 5th line": "每 5 行",
+  "Every 10th line": "每 10 行",
+  "Every {n}th line": "每 {n} 行",
+  "Numbers every line of text in the left margin, so a reader can cite “page 7, line 14”. Tables, pictures and formulas are not numbered.": "在左邊界為每一行文字編號，方便讀者引用「第 7 頁第 14 行」。表格、圖片與公式不編號。",
   "Watermark…": "浮水印…",
   "Watermark": "浮水印",
   "Printed faintly behind the text of every page. It is part of the document: it is saved, shared and signed with it.": "以淡色印在每一頁內文的後方。它是文件的一部分：會隨文件一起儲存、分享和簽署。",

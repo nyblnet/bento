@@ -4,6 +4,17 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "Line numbers…": "Numéros de ligne…",
+  "Line numbers": "Numéros de ligne",
+  "Off": "Désactivés",
+  "Restart each page": "Recommencer à chaque page",
+  "Continuous": "Continue",
+  "Count every": "Numéroter toutes les",
+  "Every line": "Chaque ligne",
+  "Every 5th line": "Toutes les 5 lignes",
+  "Every 10th line": "Toutes les 10 lignes",
+  "Every {n}th line": "Toutes les {n} lignes",
+  "Numbers every line of text in the left margin, so a reader can cite “page 7, line 14”. Tables, pictures and formulas are not numbered.": "Numérote chaque ligne de texte dans la marge gauche, pour que l’on puisse citer « page 7, ligne 14 ». Les tableaux, images et formules ne sont pas numérotés.",
   "Watermark…": "Filigrane…",
   "Watermark": "Filigrane",
   "Printed faintly behind the text of every page. It is part of the document: it is saved, shared and signed with it.": "Imprimé en transparence derrière le texte de chaque page. Il fait partie du document : il est enregistré, partagé et signé avec lui.",

@@ -4,6 +4,17 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Line numbers…": "行号…",
+  "Line numbers": "行号",
+  "Off": "关闭",
+  "Restart each page": "每页重新编号",
+  "Continuous": "连续",
+  "Count every": "编号间隔",
+  "Every line": "每一行",
+  "Every 5th line": "每 5 行",
+  "Every 10th line": "每 10 行",
+  "Every {n}th line": "每 {n} 行",
+  "Numbers every line of text in the left margin, so a reader can cite “page 7, line 14”. Tables, pictures and formulas are not numbered.": "在左边距为每一行文字编号，便于读者引用“第 7 页第 14 行”。表格、图片和公式不编号。",
   "Watermark…": "水印…",
   "Watermark": "水印",
   "Printed faintly behind the text of every page. It is part of the document: it is saved, shared and signed with it.": "以浅色印在每一页正文的后面。它是文档的一部分：会随文档一起保存、共享和签名。",

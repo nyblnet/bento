@@ -4,6 +4,17 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Line numbers…": "行番号…",
+  "Line numbers": "行番号",
+  "Off": "オフ",
+  "Restart each page": "ページごとに振り直す",
+  "Continuous": "連続",
+  "Count every": "番号の間隔",
+  "Every line": "すべての行",
+  "Every 5th line": "5 行ごと",
+  "Every 10th line": "10 行ごと",
+  "Every {n}th line": "{n} 行ごと",
+  "Numbers every line of text in the left margin, so a reader can cite “page 7, line 14”. Tables, pictures and formulas are not numbered.": "左余白に本文の各行の番号を表示し、「7 ページ 14 行目」のように引用できるようにします。表、図、数式には番号を付けません。",
   "Watermark…": "透かし…",
   "Watermark": "透かし",
   "Printed faintly behind the text of every page. It is part of the document: it is saved, shared and signed with it.": "すべてのページの本文の背後に薄く印刷されます。文書の一部として、保存・共有・署名の対象になります。",
