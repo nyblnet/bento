@@ -16,8 +16,6 @@
   overflow: hidden;
 }
 .fm-presenting, .fm-presenting body { overflow: hidden; }
-.fm-pr:fullscreen { background: var(--surface); }
-.fm-pr::backdrop { background: var(--surface); }
 .fm-pr.fm-pr-drop { box-shadow: inset 0 0 0 4px var(--blue); }
 
 .fm-pr-stage {
