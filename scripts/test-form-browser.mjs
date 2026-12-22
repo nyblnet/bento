@@ -2600,6 +2600,7 @@ try {
       ] }],
     })) === true, 'loadDoc takes a two-question quiz')
 
+    ok(await co.locator('.fm-calc-open').count() === 0, 'with no calculation there is nothing to warn about')
     // a variable, by keyboard
     ok(await co.locator('[data-k$=":add:"]').count() === 0 && await co.locator('.fm-calc-adds').count() === 0, 'no "adds" rows while the form has no calculation')
     await k('form|var:add').focus()
@@ -2611,6 +2612,21 @@ try {
     ok(await co.evaluate(() => JSON.stringify(window.bento.doc.vars)) === JSON.stringify([{ id: vid, name: 'Cat points' }]), 'the name is typed in')
     ok(/No answer changes Cat points yet/.test(await lintText()), `a calculation nothing adds to is flagged (${JSON.stringify(await lintText())})`)
     ok(await co.locator('.fm-calc-token').first().textContent() === `{{var:${vid}}}`, 'its token is shown to copy into an ending')
+    // what the owner is told must be what the copy does: the weights are in it, a graded quiz's points are not
+    const told = await co.locator('.fm-calc-open').innerText()
+    const sent = await co.evaluate((id) => {
+      const d = structuredClone(window.bento.doc)
+      const was = structuredClone(d)
+      d.quiz = { on: true }
+      Object.assign(d.pages[0].items[0], { points: 777123, correct: ['c-nap'] })
+      d.pages[0].items[0].options[0].add = { [id]: 98765 }
+      window.bento.loadDoc(d)
+      const copy = JSON.stringify(window.bento.respondentCopy())
+      window.bento.loadDoc(was)
+      return { weight: copy.includes('98765'), points: copy.includes('777123'), key: copy.includes('"correct"') }
+    }, vid)
+    ok(/travels inside the form/.test(told) && /use points instead/.test(told) && sent.weight && !sent.points && !sent.key,
+      `the owner is told that what an answer adds can be read in the copy and a graded quiz's points cannot, and so it is (${JSON.stringify(sent)})`)
     // an option score, by keyboard: Tab from the option's label reaches nothing else first
     const addKey = `c-day|opt:c-nap:add:${vid}`
     ok(await k(addKey).count() === 1 && await k(addKey).getAttribute('aria-label') === 'A long nap adds to Cat points',

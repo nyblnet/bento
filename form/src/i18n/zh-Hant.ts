@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "What each answer adds travels inside the form, and anyone who has the file can find it. In a graded quiz, use points instead: they stay in this file.": "每個答案所加的分值會隨表單一起送出，拿到檔案的人都能查到。評分測驗請改用配分設定：它只保留在本檔案中。",
   "Your answers are sealed in this browser. Only the form's owner can open them.": "您的答案會在此瀏覽器中密封。只有表單的擁有者才能開啟。",
   "Start now": "立即開始",
   "Start": "開始",

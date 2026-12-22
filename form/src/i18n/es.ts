@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "What each answer adds travels inside the form, and anyone who has the file can find it. In a graded quiz, use points instead: they stay in this file.": "Lo que suma cada respuesta viaja dentro del formulario, y quien tenga el archivo puede averiguarlo. En un cuestionario calificado, use puntos: se quedan en este archivo.",
   "Your answers are sealed in this browser. Only the form's owner can open them.": "Sus respuestas se sellan en este navegador. Solo el propietario del formulario puede abrirlas.",
   "Start now": "Empezar ahora",
   "Start": "Empezar",
