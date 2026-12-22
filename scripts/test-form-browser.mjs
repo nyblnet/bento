@@ -1361,7 +1361,8 @@ try {
       d.title = 'Offsite'
       d.pages = [{ id: 'p1', items: [
         { id: 'pet', type: 'choice', label: 'Pet', options: [{ id: 'c', label: 'Cat' }, { id: 'd', label: 'Dog' }, { id: 'f', label: 'Fish' }] },
-        { id: 'likes', type: 'multi', label: 'Drinks', options: [{ id: 'x', label: 'Tea' }, { id: 'y', label: 'Coffee' }] },
+        // "Coffee, hot.": an option label that ends in a neutral, which a right-to-left page would move to its far side
+        { id: 'likes', type: 'multi', label: 'Drinks', options: [{ id: 'x', label: 'Tea' }, { id: 'y', label: 'Coffee, hot.' }] },
         { id: 'city', type: 'dropdown', label: 'City', options: [{ id: 'o', label: 'Oslo' }, { id: 'r', label: 'Rome' }] },
         { id: 'yn', type: 'yesno', label: 'Coming' },
         { id: 'nps', type: 'scale', label: 'Recommend', min: 0, max: 10 },
@@ -1558,6 +1559,17 @@ try {
     await tabIn('Responses').click()
     await tabIn('Summary').click()
     const rtlXs = await xsOf()
+    // a tick label is the author's words: under a right-to-left page it still
+    // reads in its own direction, the full stop after "hot", measured
+    // by where the browser draws its first and last character
+    const tickRtl = await res.evaluate(() => {
+      const tx = [...document.querySelectorAll('#fm-panel-results .fm-ch-tick')].find((e) => e.textContent.startsWith('Coffee'))
+      if (!tx || tx.getNumberOfChars() < 2) return { found: false }
+      const n = tx.getNumberOfChars()
+      return { found: true, text: tx.textContent, first: Math.round(tx.getStartPositionOfChar(0).x), last: Math.round(tx.getStartPositionOfChar(n - 1).x) }
+    })
+    ok(tickRtl.found && tickRtl.last > tickRtl.first,
+      `right to left, a chart's tick label keeps its own direction: "Coffee, hot." ends in its full stop, not starts with it (${JSON.stringify(tickRtl)})`)
     await res.evaluate(() => { document.documentElement.dir = 'ltr' })
     const rising = (a) => a.length > 1 && a.every((x, i) => i === 0 || x > a[i - 1])
     const falling = (a) => a.length > 1 && a.every((x, i) => i === 0 || x < a[i - 1])
