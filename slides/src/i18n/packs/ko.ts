@@ -13,6 +13,18 @@ import type { Catalog } from '../../i18n'
 export const label = '한국어'
 
 export const strings: Catalog = {
+  "Find": "찾기",
+  "Find and replace": "찾기 및 바꾸기",
+  "Replace with": "바꿀 내용",
+  "Replace": "바꾸기",
+  "Replace all": "모두 바꾸기",
+  "Match case": "대/소문자 구분",
+  "Whole words": "단어 단위로",
+  "Use a regular expression": "정규식 사용",
+  "{n} of {total}": "{total}개 중 {n}",
+  "No results": "결과 없음",
+  "Not a valid pattern": "올바른 패턴이 아닙니다",
+  "Replaced: {n}": "바꾼 항목: {n}",
   "View": "보기",
   "Current slide": "현재 슬라이드",
   "Slide thumbnails": "슬라이드 미리보기 이미지",

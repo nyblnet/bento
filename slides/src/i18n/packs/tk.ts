@@ -45,6 +45,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Türkmen'
 
 export const strings: Catalog = {
+  "Find": "Gözle",
+  "Find and replace": "Gözle we çalyş",
+  "Replace with": "Şuňa çalyş",
+  "Replace": "Çalyş",
+  "Replace all": "Hemmesini çalyş",
+  "Match case": "Baş we setir harplary tapawutlandyr",
+  "Whole words": "Diňe doly sözler",
+  "Use a regular expression": "Kadaly aňlatmany ulan",
+  "{n} of {total}": "{n} / {total}",
+  "No results": "Netije ýok",
+  "Not a valid pattern": "Nädogry nusga",
+  "Replaced: {n}": "Çalşyldy: {n}",
   "View": "Görnüş",
   "Current slide": "Häzirki slaýd",
   "Slide thumbnails": "Slaýdlaryň kiçi suratlary",

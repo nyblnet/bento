@@ -23,6 +23,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'ไทย'
 
 export const strings: Catalog = {
+  "Find": "ค้นหา",
+  "Find and replace": "ค้นหาและแทนที่",
+  "Replace with": "แทนที่ด้วย",
+  "Replace": "แทนที่",
+  "Replace all": "แทนที่ทั้งหมด",
+  "Match case": "ตรงตามตัวพิมพ์ใหญ่-เล็ก",
+  "Whole words": "ทั้งคำ",
+  "Use a regular expression": "ใช้นิพจน์ทั่วไป",
+  "{n} of {total}": "{n} จาก {total}",
+  "No results": "ไม่พบผลลัพธ์",
+  "Not a valid pattern": "รูปแบบไม่ถูกต้อง",
+  "Replaced: {n}": "แทนที่แล้ว: {n}",
   "View": "มุมมอง",
   "Current slide": "สไลด์ปัจจุบัน",
   "Slide thumbnails": "ภาพขนาดย่อของสไลด์",

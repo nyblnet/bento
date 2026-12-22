@@ -29,6 +29,7 @@ import { PropsPanel } from './panels'
 import { fitTabNames, iconTab, ownsArrows, slidingPill, tabBarNeed } from './inspector/controls'
 import { openCtxMenu, type CtxItem } from './ctxmenu'
 import { mountNotesPane } from './notespane'
+import { mountFindBar, isFindChord, isReplaceChord, type FindBar } from './findbar'
 import { mountHints } from './hints'
 import { labelIn } from './layerrows'
 import { startPresentation } from '../present'
@@ -199,6 +200,7 @@ export class Editor {
   private sideLayers!: HTMLElement
   private sideTokens!: HTMLElement
   private tokensPane!: TokensPane
+  private findBar?: FindBar
   private props!: HTMLElement
   private dirtyDot!: HTMLElement
   private fileChip?: HTMLElement
@@ -725,7 +727,8 @@ export class Editor {
     // the canvas over its speaker notes, as in every slide editor
     const centre = div('ed-centre')
     centre.appendChild(canvasWrap)
-    mountNotesPane(this.store, centre, corner, this.buildScope.signal)
+    const notes = mountNotesPane(this.store, centre, corner, this.buildScope.signal)
+    this.findBar = mountFindBar({ store: this.store, host: canvasWrap, notes, toast: (m) => this.toast(m), signal: this.buildScope.signal })
     main.append(this.sidebar, this.makeResizer('left'), centre, this.makeResizer('right'), this.props)
 
     this.root.append(bar, main)
@@ -3847,6 +3850,10 @@ export class Editor {
       { id: 'present', label: 'Present', keys: 'F5', scope: 'always', inField: true, match: (ev) => ev.key === 'F5', run: (ev) => this.present(!ev?.shiftKey) },
       { id: 'palette', label: 'Command palette', keys: `${MOD}K`, scope: 'always', when: canvasFree, match: (ev, mod) => mod && !ev.altKey && key(ev) === 'k', run: () => openPalette(this.commands) },
       { id: 'help', label: 'Keyboard shortcuts', keys: `? or ${MOD}/`, scope: 'always', when: canvasFree, match: (ev, mod) => (!mod && (ev.key === '?' || (ev.key === '/' && ev.shiftKey))) || (mod && !ev.shiftKey && ev.key === '/'), run: () => this.openHelp() },
+      // ⌘F is the editor's, not the browser's: the browser's find cannot see
+      // other slides, the notes or a table, and cannot replace (findbar.ts)
+      { id: 'find', label: 'Find', keys: `${MOD}F`, scope: 'always', inField: true, yields: true, when: canvasFree, match: (ev) => isFindChord(ev), run: () => this.findBar?.open() },
+      { id: 'find-replace', label: 'Find and replace', keys: MOD === '⌘' ? '⌥⌘F' : 'CtrlH', scope: 'always', inField: true, yields: true, when: canvasFree, match: (ev) => isReplaceChord(ev), run: () => this.findBar?.open({ replace: true }) },
       // The tools, one letter each as in Figma and Penpot (C stays Comment)
       { id: 'tool-select', label: 'Move', keys: 'V', scope: 'canvas', when: canvasFree, match: tool('v'), run: () => this.useTool(false) },
       // S: Select only — a drag selects and never moves (the Move tool moves).

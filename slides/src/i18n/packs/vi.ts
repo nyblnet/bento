@@ -19,6 +19,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Tiếng Việt'
 
 export const strings: Catalog = {
+  "Find": "Tìm",
+  "Find and replace": "Tìm và thay thế",
+  "Replace with": "Thay thế bằng",
+  "Replace": "Thay thế",
+  "Replace all": "Thay thế tất cả",
+  "Match case": "Khớp chữ hoa/thường",
+  "Whole words": "Toàn bộ từ",
+  "Use a regular expression": "Dùng biểu thức chính quy",
+  "{n} of {total}": "{n}/{total}",
+  "No results": "Không có kết quả",
+  "Not a valid pattern": "Mẫu không hợp lệ",
+  "Replaced: {n}": "Đã thay thế: {n}",
   "View": "Hiển thị",
   "Current slide": "Trang chiếu hiện tại",
   "Slide thumbnails": "Hình thu nhỏ trang chiếu",

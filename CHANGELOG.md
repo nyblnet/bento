@@ -17,6 +17,17 @@ pre-1.0.
   behind it, ⌘V no longer pastes onto that slide, and Space presses the
   dialog's button instead of grabbing the canvas. Esc now closes an open menu
   in the top bar.
+- **Find and replace across the whole deck.** Press ⌘F (Ctrl+F) to search
+  every slide at once: text boxes, tables, code, chart titles and labels,
+  speaker notes and comments, including hidden slides and states. Enter, F3
+  or ⌘G in the bar steps from match to match, selects it and paints it on
+  the slide; a match in the notes opens them. ⌥⌘F (Ctrl+H) adds the Replace
+  row: Replace shows a match before it changes it, and Replace all changes
+  every match in one step that a single undo takes back. Match case, whole
+  words and regular expressions (with $1 in the replacement) are one click
+  each. Fields such as {{page}} and formulas are never changed, comments are
+  found but never replaced, and what you search for is not saved anywhere.
+  Read-only viewers can search but not replace.
 
 ## [1.3.2] — 2026-12-10
 

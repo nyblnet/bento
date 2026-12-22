@@ -23,6 +23,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Norsk bokmål'
 
 export const strings: Catalog = {
+  "Find": "Søk",
+  "Find and replace": "Søk og erstatt",
+  "Replace with": "Erstatt med",
+  "Replace": "Erstatt",
+  "Replace all": "Erstatt alle",
+  "Match case": "Skill mellom store og små bokstaver",
+  "Whole words": "Hele ord",
+  "Use a regular expression": "Bruk et regulært uttrykk",
+  "{n} of {total}": "{n} av {total}",
+  "No results": "Ingen treff",
+  "Not a valid pattern": "Ikke et gyldig mønster",
+  "Replaced: {n}": "Erstattet: {n}",
   "View": "Visning",
   "Current slide": "Gjeldende lysbilde",
   "Slide thumbnails": "Lysbildeminiatyrer",

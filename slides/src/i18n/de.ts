@@ -4,6 +4,18 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "Find": "Suchen",
+  "Find and replace": "Suchen und ersetzen",
+  "Replace with": "Ersetzen durch",
+  "Replace": "Ersetzen",
+  "Replace all": "Alle ersetzen",
+  "Match case": "Groß-/Kleinschreibung beachten",
+  "Whole words": "Nur ganze Wörter",
+  "Use a regular expression": "Regulären Ausdruck verwenden",
+  "{n} of {total}": "{n} von {total}",
+  "No results": "Keine Treffer",
+  "Not a valid pattern": "Kein gültiges Muster",
+  "Replaced: {n}": "Ersetzt: {n}",
   "View": "Ansicht",
   "Current slide": "Aktuelle Folie",
   "Slide thumbnails": "Folienminiaturen",

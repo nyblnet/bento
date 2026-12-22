@@ -526,6 +526,16 @@ jobs:
         # shown and hidden by one toggle at the head of the Slideshow and zoom
         # row, which carries a dot when the slide has notes and fits at 320px.
         run: node scripts/test-slides-notes-pane-browser.mjs
+      - name: Find and replace across the deck in Chromium
+        if: ${{ !cancelled() }}
+        # ⌘F opens the bar (also while a box is being edited, seeded with the
+        # selection); Enter, F3 and ⌘G in the bar walk every slide, its notes,
+        # tables, charts and comments, painting the match inside its box, while
+        # ⌘G on the canvas is still Group; Replace shows before it replaces;
+        # Replace all keeps {{page}}, skips comments, is ONE undo step and
+        # reaches a second window; read-only gets Find only; nothing stored;
+        # RTL and 320px.
+        run: node scripts/test-slides-find-browser.mjs
       - name: Shortcuts dialog fits in Chromium
         if: ${{ !cancelled() }}
         # No key overlaps a name, in en, pt and de, desktop and phone.
