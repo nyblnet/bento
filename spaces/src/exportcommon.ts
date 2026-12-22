@@ -17,6 +17,7 @@
 
 import { diagramKind, diagramSource } from './diagram/source.ts'
 import { trashedIds } from './trash.ts'
+import { sayDates } from './atmention.ts'
 import { valuesOf, type FieldSpec } from './fields.ts'
 import { relCtx, computedOf, relationLabel, rollupApplies, rollupOf, type RelCtx } from './relations.ts'
 import { pageFormulas, plainOf, renderClock, withFormulas, valueField, isFormula } from './formula.ts'
@@ -216,6 +217,7 @@ export function inlineSegs(html: unknown, notes?: PageNotes): Seg[] {
     }
     if (run.br) { out.push({ ...base, br: true }); continue }
     if (!run.text) continue
+    if (!base.code && !run.marks.some((m) => m.tag === 'a')) run.text = sayDates(run.text, locale())
     // footnote references: only outside code, and only labels this page numbers
     if (!notes || base.code || !notes.num.size) { out.push({ ...base, text: run.text }); continue }
     let at = 0

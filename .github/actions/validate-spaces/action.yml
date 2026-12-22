@@ -415,6 +415,23 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-spaces-import-notion.ts
 
+    - name: spaces @-mentions of dates, reminders and people (several timezones)
+      # The mention is a TEXT TOKEN (@2026-12-24, ⏰@2026-12-24 09:00, @Ana),
+      # so what counts as one is a format question, and the negatives matter
+      # most: an address, @@, an impossible date or a run-on number must never
+      # become a date. The parser reads the reader's language through Intl and
+      # must cost nothing on hostile input; labels ("Tomorrow") come from the
+      # READER'S day and reminders ring in floating local time, so this runs in
+      # the journal's timezones, UTC+14 and UTC-11 included. Also: a token is
+      # kept byte for byte by the canonicaliser, never split by unlinked
+      # mentions, and leaves Markdown as [[YYYY-MM-DD]].
+      shell: bento-step {0}
+      run: |
+        for tz in UTC Europe/Berlin America/Los_Angeles Pacific/Kiritimati Pacific/Niue Australia/Lord_Howe; do
+          echo "--- $tz"
+          TZ=$tz node scripts/test-spaces-date-mentions.ts
+        done
+
     - name: Mermaid flowchart ⇄ diagram rig
       # spaces/src/diagram/: our own Mermaid flowchart parser and layered
       # layout (the mermaid library is megabytes and nothing is fetched at

@@ -16,6 +16,7 @@ import {
 import { CommentsUi, commentBadge } from './comments.ts'
 import { BlockRefsUi, fillRefRows, refHint } from './blockrefsui.ts'
 import { blockHref, linkWords } from './blockrefs.ts'
+import { AtMentions, type AtHost } from './atmentionui.ts'
 import * as collabUi from './collabui.ts'
 import { syncNoticeText } from './syncnotice.ts'
 import { Store } from './store'
@@ -24,7 +25,7 @@ import { notesOnPage } from './footnotes.ts'
 import { wireCanvas, placeNewCard } from './canvas.ts'
 import { wireColumns, columnsKey, insertColumns, type ColumnsHost } from './columnsui.ts'
 import { countFromKey } from './columns.ts'
-import { wireMathSource, liveMath, settleInline, unchip, wrapAsMath } from './maths.ts'
+import { wireMathSource, liveMath, settleInline, wrapAsMath } from './maths.ts'
 import { enableTouchDrag } from './touch.ts'
 import { wireCharts } from './charts.ts'
 import { CODE_LANGS, langLabel, normLang } from './highlight'
@@ -290,6 +291,8 @@ export class Editor {
   private ctx: CtxApi | null = null
   /** review threads — markers in the end margin, badges in the tree */
   private comments: CommentsUi
+  /** @-mentions of dates, people and pages, and reminders (atmentionui.ts) */
+  private at: AtMentions
   /** block references: copy, follow, the counts and the grouped backlinks */
   private refs!: BlockRefsUi
   /** favorites, recents and the outline — the reader's, never the file's (navui.ts) */
@@ -345,6 +348,9 @@ export class Editor {
       // else.
       this.inspClosed = localStorage.getItem('bento-sp-insp-closed') !== '0'
     } catch { /* storage throws on a locked-down origin; the defaults are fine */ }
+    // BEFORE build(): the first paint draws mention chips, and needs to know
+    // who the space's people are.
+    this.at = new AtMentions(this.atHost)
     // BEFORE build(): the first page paint draws the backlinks panel through it.
     // Everything it is handed is read lazily, when a page is painted.
     this.refs = new BlockRefsUi({
@@ -369,6 +375,8 @@ export class Editor {
     })
     this.ctx = installContextMenus(this.ctxHost())
     this.build()
+    this.at.install(this.main)
+    this.at.startReminders()
     // AFTER build(): `main` exists by then, and the marker layer is painted
     // into whatever the page paint just produced.
     this.comments = new CommentsUi({
@@ -1321,6 +1329,24 @@ export class Editor {
     this.openJournal(stepDay(String(cur.journal), n))
   }
 
+  /** What the @-mention module may do, and nothing else (atmentionui.ts). */
+  private get atHost(): AtHost {
+    const s = this.store
+    return {
+      store: s,
+      readOnly: () => s.readOnly || this.reading,
+      float: (pop, anchor, onEscape) => this.float(pop, anchor, { sheet: false, onEscape }),
+      closeOverlay: () => this.closeOverlay(),
+      dialog: (title, build) => { this.openOverlay(title, build) },
+      popover: (anchor, build) => this.popover(anchor, (pop) => build(pop, () => this.closeOverlay())),
+      openJournal: (iso) => this.openJournal(iso),
+      goTo: (pageId, blockId) => this.followAnchor(pageId, `#p/${pageId}${blockId ? `/${blockId}` : ''}`),
+      notice: (msg) => this.notice(msg),
+      peers: () => (this.collab?.peers() ?? []).map((p) => ({ name: p.name, color: p.color })),
+      me: () => { try { return localStorage.getItem('bento-author') || '' } catch { return '' } },
+    }
+  }
+
   /**
    * The narrow contract src/templateui.ts gets — the store operations it
    * needs, and nothing else. Rebuilt on every read so `page` is never a stale
@@ -1539,6 +1565,14 @@ export class Editor {
         today.addEventListener('click', () => this.openJournal())
         nav.append(today)
       }
+      // every dated line and reminder in the space (atmentionui.ts)
+      const soonB = document.createElement('button')
+      soonB.type = 'button'
+      soonB.className = 'sp-jstep sp-jupcoming'
+      soonB.textContent = t('Upcoming…')
+      soonB.title = t('Dates and reminders in this space')
+      soonB.addEventListener('click', () => this.at.openUpcoming())
+      nav.append(soonB)
       inner.prepend(nav)
 
       // THE HEADING READS AS A DATE, not as a key. The title is stored as the
@@ -1554,6 +1588,10 @@ export class Editor {
       // is untouched by any of it, so a renamed entry is still that day's.
       const h = inner.querySelector<HTMLElement>('[data-page-title]')
       if (h && page.title === iso) h.textContent = journalLabel(iso, locale())
+      // what mentions this day, and on today's entry what is coming
+      // (atmentionui.ts) — chrome outside every editable host, never the model
+      const card = this.at.journalCard(iso, page.id)
+      if (card && h) h.after(card)
     }
 
     if (trail.length) {
@@ -4153,6 +4191,14 @@ export class Editor {
       setTimeout(() => this.openPagePicker(cur.id, cur.host), 0)
       return
     }
+    // `@` — a date, a person or a page (atmentionui.ts). Asked BEFORE the
+    // character lands; the picker opens a turn later, once it has.
+    // `|| altKey`: on Windows AltGr IS Ctrl+Alt, and AltGr is how @ is typed
+    // on the German, French, Spanish, Italian and Portuguese layouts.
+    if (e.key === '@' && (!mod || e.altKey) && this.at.wantsPicker(b.type)) {
+      setTimeout(() => this.at.openPicker(cur.id, cur.host), 0)
+      return
+    }
     const mark = markKey(e, mod)
     if (mark) {
       // ALWAYS preventDefault, even with nothing selected. ⌘B is a browser
@@ -5363,7 +5409,7 @@ export class Editor {
         if (then) { then(pageId); return }
         if (!host) return
         // the two "[" that opened the picker are not content
-        const html = (host.innerHTML ?? '').replace(/\[?\[$/, '')
+        const html = readInline(host).replace(/\[?\[$/, '')
         const link = `<a href="${escapeHtml(href)}">${escapeHtml(title)}</a>&nbsp;`
         s.commit(() => { const b = s.block(blockId); if (b) b.html = sanitizeInline(html + link) })
         this.paintPage()
@@ -7463,8 +7509,7 @@ function splitAtCaret(host: HTMLElement): [string, string] {
   before.selectNodeContents(host)
   before.setEnd(r.startContainer, r.startOffset)
   const head = before.cloneContents()
-  // formula chips back to their `$…$` text first (maths.ts): the halves are html
-  const wrap = (f: DocumentFragment) => { const d = document.createElement('div'); d.append(f); unchip(d); return d.innerHTML }
+  const wrap = (f: DocumentFragment) => { const d = document.createElement('div'); d.append(f); return readInline(d) }
   return [sanitizeInline(wrap(head)), sanitizeInline(wrap(tail))]
 }
 

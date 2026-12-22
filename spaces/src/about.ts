@@ -44,6 +44,7 @@ import { designFrontMatter, type DesignPreview } from './designs.ts'
 import { typeOfPage, withTypeFrontMatter } from './collections.ts'
 import { esc, textOf } from './sanitize'
 import { htmlToMd } from './marks.ts'
+import { mentionsForMd } from './atmention.ts'
 import { definitionLines } from './footnotes.ts'
 import { widthPct } from './columns.ts'
 import { humanBytes } from './assets'
@@ -617,7 +618,7 @@ export function markdownContext(store: Store, one?: Page): MdCtx {
     // THE SAME converter every other block's text goes through, handed to the
     // one type whose text is not a single string. A table with its own inline
     // rules would be the second place `**bold**` is decided.
-    inline: (html) => htmlToMd(wikiBlockLinks(html, store.doc)),
+    inline: (html) => htmlToMd(mentionsForMd(wikiBlockLinks(html, store.doc))),
     // a column's width, from its siblings (columns.ts) — the export writes it
     // only when the columns are not all alike
     widthOf: (b: Block) => {
@@ -750,7 +751,9 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
       if (derived.length && head === 0) out.push(...derived)
       page.blocks.forEach((b, i) => {
         const { quote, indent, sep, close } = layout[i]
-        const text = htmlToMd(wikiBlockLinks(b.html ?? '', store.doc))
+        // a date mention leaves as `[[2026-12-24]]`, Obsidian's daily note
+        // (atmention.ts mentionsForMd); a person's `@Name` is already Markdown
+        const text = htmlToMd(mentionsForMd(wikiBlockLinks(b.html ?? '', store.doc)))
         // From the block registry, so a new type exports correctly the moment
         // it is declared. An UNKNOWN type — a file written by a newer build —
         // falls through to its text, which is the honest default.

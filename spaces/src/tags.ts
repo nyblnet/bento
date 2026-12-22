@@ -31,6 +31,7 @@
 // walker because `#re<b>cipe</b>` is two text nodes, the string reader because
 // it replaces a stripped tag with a space rather than closing the gap.
 
+import { tokenGaps } from './atmention.ts'
 import type { SpacesDoc, Page } from './model.ts'
 import { livePages } from './trash.ts'
 
@@ -349,8 +350,10 @@ export const TAG_CLASS = 'sp-tag'
 /** The class of an inline formula chip — maths.ts's MATH_CHIP, spelled here
  *  rather than imported because maths.ts imports this module. */
 const MATH_CHIP = 'sp-imath'
-/** Every chip an editable host can hold, which `readInline` takes back out. */
-const CHIPS = `.${TAG_CLASS},.${MATH_CHIP}`
+/** Every chip an editable host can hold, which `readInline` takes back out:
+ *  a tag, a formula, and an @-mention (atmentionui.ts AT_CLASS, spelled here
+ *  because that module imports this one). */
+const CHIPS = `.${TAG_CLASS},.${MATH_CHIP},.sp-at`
 
 /**
  * Elements a chip is never drawn inside — the DOM half of the two exclusions
@@ -436,6 +439,25 @@ export function redecorateTags(host: HTMLElement): void {
 }
 
 /**
+ * Put a space between an @-mention chip and a letter typed against it, where
+ * the stored token would otherwise stop being one (atmention.ts tokenGaps).
+ * Text nodes only: an element beside the chip bounds the token as drawn.
+ */
+export function spaceChips(root: HTMLElement): void {
+  // an empty text node may sit between the two (an edit leaves them behind)
+  const near = (chip: HTMLElement, side: 'previousSibling' | 'nextSibling'): string => {
+    let n: Node | null = chip[side]
+    while (n && n.nodeType === Node.TEXT_NODE && !n.nodeValue) n = n[side]
+    return n && (n.nodeType === Node.TEXT_NODE || (n as HTMLElement).classList?.contains('sp-at')) ? n.textContent ?? '' : ''
+  }
+  for (const chip of root.querySelectorAll<HTMLElement>('.sp-at')) {
+    const gap = tokenGaps(chip.textContent ?? '', near(chip, 'previousSibling').slice(-2), near(chip, 'nextSibling').slice(0, 4))
+    if (gap.before) chip.before(' ')
+    if (gap.after) chip.after(' ')
+  }
+}
+
+/**
  * An editable host's html WITH THE CHIPS TAKEN BACK OUT — what the model gets.
  *
  * The editor commits `host.innerHTML` on every keystroke, so without this the
@@ -449,11 +471,13 @@ export function redecorateTags(host: HTMLElement): void {
  * must cost one `querySelector`.
  */
 export function readInline(host: HTMLElement): string {
+  // (the space a token needs is added here too: see spaceChips)
   if (!host.querySelector(CHIPS)) return host.innerHTML
   const copy = host.cloneNode(true) as HTMLElement
-  // A formula chip's light DOM IS its source text (maths.ts), so unwrapping
-  // it leaves exactly the `$…$` that was typed; its drawing lives in a shadow
-  // root, which a clone never carries.
+  spaceChips(copy)
+  // An @-mention chip's light DOM IS its token (atmentionui.ts), and a formula
+  // chip's its `$…$` (maths.ts); what is drawn lives in a shadow root, which a
+  // clone never carries. So unwrapping leaves exactly what was typed.
   for (const chip of [...copy.querySelectorAll(CHIPS)]) {
     while (chip.firstChild) chip.parentNode!.insertBefore(chip.firstChild, chip)
     chip.remove()

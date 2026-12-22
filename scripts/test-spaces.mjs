@@ -134,6 +134,9 @@ const RIGS = [
   // by trusted keys on the built shell
   { name: 'commands', file: 'scripts/test-spaces-commands.ts' },
   { name: 'palette-browser', file: 'scripts/test-spaces-palette-browser.mjs' },
+  // @-mentions: date parsing and RELATIVE labels from the reader's own day,
+  // and reminders in floating local time — date code, so the journal matrix
+  { name: 'date-mentions', file: 'scripts/test-spaces-date-mentions.ts', tzs: TZS_JOURNAL },
   { name: 'size',    file: 'scripts/test-spaces-size.mjs' },
   // Revision tracking has no timezone dependency; the browser rig needs the
   // built spaces shell and Playwright/Chrome (the CI browser job provides both).
@@ -204,6 +207,9 @@ const RIGS = [
   // the same exports, and PNG/SVG of a board, triggered from the built shell's
   // own menus in Chromium, the downloads opened and measured
   { name: 'export-browser', file: 'scripts/test-spaces-export-browser.mjs' },
+  // @tom ⏎, the chip, one-commit picks, the journal click and a reminder on a
+  // mocked clock — the built shell in Chromium, trusted input
+  { name: 'mentions-browser', file: 'scripts/test-spaces-mentions-browser.mjs' },
   // drives the BUILT shell in Chrome; self-skips outside CI without one
   { name: 'chrome',  file: 'scripts/test-spaces-chrome.ts' },
 ]

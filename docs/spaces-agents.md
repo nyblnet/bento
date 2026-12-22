@@ -668,6 +668,22 @@ What is and is not a tag, since a `#` means several things:
 | `<a href="#p/abc">…</a>` | a page link — the href is an attribute, never text |
 
 Tags are case-folded for matching and keep the casing you typed for display.
+### Mentions of dates and people
+
+Write the mention as text in a block's `html`; there is no element and no field.
+
+| Written | Means |
+|---|---|
+| `@2026-12-24` | a date, shown as "Tomorrow", "Dec 24" … in the reader's language |
+| `@2026-12-24 09:00` | the same with a wall-clock time (24-hour, no zone) |
+| `⏰@2026-12-24 09:00` | a reminder. It rings only while the file is open in a browser; without a time, at 09:00 |
+| `@Ana Lima` | a person, once the space knows the name (a person field, a comment author) |
+
+The `@` must open a word and the token must end one: `x@2026-12-24` and
+`@2026-12-24x` are plain text, as is a date that does not exist. Inside `code`
+or a link's words a token is not a mention. To mention a page, use the ordinary
+page link.
+
 ### Narrowing a view
 
 `filter` is optional and every key inside it is too. **Absent means everything**,
