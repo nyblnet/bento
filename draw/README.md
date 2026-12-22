@@ -185,6 +185,8 @@ save makes permanent. A file made by a newer build (a higher `version` or
 | `src/tabs.ts` | Which "people" are this same browser in another tab: their actor ids, kept in this browser's own storage. |
 | `src/comments.ts` | Review comments: the format, its bounds and order, and the pure actions over it. |
 | `src/commentsui.ts` | The comment pins over the canvas, a thread's popover, the Comments panel and the Comment tool. |
+| `src/drop.ts` | Drag out to create: what the kind picker offers when an arrow is let go on empty paper, and where the chosen shape and its connector go. Pure. |
+| `src/droppicker.ts` | That picker: chrome built from constants, keyboard and touch, and the viewer's recent kinds (in the browser, never the file). |
 | `src/canvas.ts` | The unbounded canvas seen through a camera, and every gesture on it. Only what is on screen is in the DOM. |
 | `src/ink.ts` | Freehand ink with no DOM: the stored point list, its simplification, the outline, and hit, eraser and lasso tests. |
 | `src/inktools.ts` | The pen, highlighter, eraser and lasso gestures the canvas hands over to. |
@@ -231,6 +233,7 @@ node scripts/test-draw-i18n.ts      # every interface string, in every language
 node scripts/test-draw-quick.ts     # where a quick-connect copy goes, and that it is one step
 node scripts/test-draw-ink.ts       # freehand ink: the stored points, the outline, hostile lists
 node scripts/test-draw-images.ts    # pictures: what may be drawn, keys, pruning
+node scripts/test-draw-drop.ts      # what the drop picker offers, and where the chosen shape goes
 ```
 
 The browser rigs drive the built file with Playwright, so build first

@@ -343,6 +343,22 @@
 //      keyboard) keeps the picker open and on screen, and it still picks.
 //      Text on a shape without words leaves it a rectangle (never an
 //      invisible box), with no undo step, and a note says so.
+//  AN. DRAG OUT TO CREATE. An arrow pulled onto empty paper opens a kind
+//      picker centred under the drop point (measured), the source's kind
+//      first and focused, nothing added or recorded while it is open, the
+//      focused kind's outline at the point and the connector to its near
+//      side. An arrow
+//      key moves to Decision (its outline takes a decision's size), Enter
+//      adds a decision there, of its own size, on the grid, glued from the
+//      arrow's side, selected with its label open, as one step one undo takes
+//      back. Escape, Ctrl+Z and a press elsewhere cancel with no change and
+//      the canvas focused; with it open Ctrl+V and Ctrl+X leave the drawing
+//      alone and Alt/Ctrl+Left/Right are not the browser's Back; a plain
+//      press on an arrow still copies at once. A digit chooses; the choices come back first after a reload, kept in
+//      this browser and never in the drawing or its file. A kind this build
+//      does not know is offered as "this shape" and none of its name reaches
+//      the picker. At 390 px it stays on screen above the bottom bar with
+//      44 px buttons, and a tap chooses.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand (two-letter sections after a comma: DRAW_SECTIONS=,AD).
@@ -627,6 +643,13 @@
 //      In kindpicker.ts, close on resize again -> AM goes red (the smaller
 //      window). In swap.ts, make blankForKind false -> AM goes red (Text) and
 //      so does test-draw-swap.ts.
+//  AN. in canvas.ts: do not open the picker in onUp (the old instant copy);
+//      put the shape and the connector in two store changes; leave the ghost
+//      set in closeDrop; skip rememberKind in pickDrop; in droppicker.ts:
+//      do not clamp in place(); write the unknown kind into data-kind; do
+//      not stop the keys at the picker (an arrow key also nudges the source);
+//      drop the cut/paste and Alt/Ctrl+Left/Right preventDefault line in
+//      DropPicker.onKey (a paste lands under the open picker) -> AN goes red.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { GOLDEN } from './lib/draw-golden.mjs'
@@ -2255,6 +2278,10 @@ try {
     const pull2 = await arrows(p)
     await drag(p, arrow(pull2, 2), await toClient(p, { x: 61, y: 337 }), 8)
     await frames(p)
+    // let go there, it asks what to add (section AN): the first offer is the
+    // source's own kind, focused
+    await p.keyboard.press('Enter')
+    await frames(p)
     const all3 = await items(p)
     const dropped = fresh2(all3, [{ id: 'a' }, { id: 'b' }, ...onto])
     const dc = shapeOf(dropped), de = edgeOf(dropped)
@@ -2263,7 +2290,7 @@ try {
     ok(onto.length === 1 && onto[0].kind === 'edge' && onto[0].from.el === 'a' && onto[0].to.el === 'b',
       `pulled onto another shape, an arrow draws a connector to it and adds no shape (${JSON.stringify(onto)})`)
     ok(dropped.length === 2 && dc?.x === 0 && dc.y === 296 && de?.from.el === 'a' && de.from.side === 'bottom' && de.to.el === dc.id && de.to.side === 'top' && d1 === d0 + 2,
-      `pulled onto empty paper, it adds a copy centred where it was let go, on the grid, joined, as one step (${JSON.stringify([dc && [dc.x, dc.y], de, d1 - d0])})`)
+      `pulled onto empty paper and its own kind chosen, it adds a copy centred where it was let go, on the grid, joined, as one step (${JSON.stringify([dc && [dc.x, dc.y], de, d1 - d0])})`)
 
     // a shape turned a quarter: the arrow drawn below it adds the copy below,
     // joined from the shape's own side that faces down; Ctrl+Right joins from
@@ -2459,6 +2486,225 @@ try {
       `at 390 px, a copy below the bottom bar is panned up clear of it, label and all (${JSON.stringify(ph.down)})`)
 
     ok(requests.length === 0 && errors.length === 0 && ro.requests.length === 0 && ro.errors.length === 0, `no request and no page error (${JSON.stringify([errors, ro.errors])})`)
+    await ctx.close()
+  }
+
+  // ─────────────────────────────────────────── AN. drag out to create
+  if (section('AN. drag out to create')) {
+    const { ctx, p, requests, errors } = await fresh()
+    const put = async (q, shapes, sel = ['a']) => {
+      await q.evaluate((shapes) => {
+        const d = JSON.parse(window.bento.serialize())
+        d.pages = [{ id: 'p-1', name: 'AN', shapes }]
+        window.bento.loadDoc(JSON.stringify(d))
+      }, shapes)
+      await frames(q); await frames(q)
+      await q.evaluate((sel) => { window.bento.canvas.setCamera({ x: -300, y: -300, z: 1 }); window.bento.select(sel); window.bento.canvas.root.focus() }, sel)
+      await frames(q)
+    }
+    const box = (id, x, y, more = {}) => ({ id, kind: 'rect', x, y, w: 120, h: 80, text: id, ...more })
+    const arrows = (q) => q.evaluate(() => [...document.querySelectorAll('.d-overlay .d-h-quick')].map((c) => { const r = c.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } }))
+    // a build without arrows fails the rows below instead of stopping the run
+    const arrow = (list, i) => list[i] ?? { x: 2, y: 2 }
+    /** What is on screen and in the model while the picker may be open. */
+    const look = (q) => q.evaluate(() => {
+      const pick = document.querySelector('.d-pick')
+      const r = pick?.getBoundingClientRect()
+      const g = document.querySelector('.d-overlay .d-quick-ghost')?.getBoundingClientRect()
+      const at = document.activeElement
+      return {
+        pick: r ? { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width } : null,
+        kinds: [...document.querySelectorAll('.d-pick-btn')].map((b) => b.dataset.kind),
+        names: [...document.querySelectorAll('.d-pick-btn')].map((b) => b.getAttribute('aria-label')),
+        sizes: [...document.querySelectorAll('.d-pick-btn')].map((b) => { const q = b.getBoundingClientRect(); return [q.width, q.height] }),
+        focused: at?.classList.contains('d-pick-btn') ? at.dataset.kind : at === window.bento.canvas.root ? 'canvas' : at?.tagName ?? null,
+        caption: document.querySelector('.d-pick-cap')?.textContent ?? null,
+        ghost: g ? { x: g.x + g.width / 2, y: g.y + g.height / 2, w: g.width, h: g.height } : null,
+        line: !!document.querySelector('.d-overlay .d-ghost'),
+        lineRight: document.querySelector('.d-overlay .d-ghost')?.getBoundingClientRect().right ?? null,
+        depth: window.bento.store.undoDepth,
+        n: window.bento.store.page.shapes.length,
+        sel: [...window.bento.store.selection],
+        editing: at?.classList.contains('d-edit') ?? false,
+      }
+    })
+    /** Pull the right arrow of the selected shape to page point `to`. */
+    const pullTo = async (q, to) => { const ar = await arrows(q); await drag(q, arrow(ar, 1), await toClient(q, to), 8); await frames(q) }
+
+    // let go on empty paper: a picker at the drop point, nothing added yet
+    await p.evaluate(() => { try { localStorage.removeItem('bento-draw-recent-kinds') } catch { /* the row below says */ } })
+    await put(p, [box('a', 0, 0)])
+    const l0 = await look(p)
+    const dropAt = { x: 400, y: 40 }
+    await pullTo(p, dropAt)
+    const l1 = await look(p)
+    const dropPx = await toClient(p, dropAt)
+    ok(!!l1.pick && near((l1.pick.l + l1.pick.r) / 2, dropPx.x, 2) && l1.pick.t > dropPx.y && l1.pick.t < dropPx.y + 120,
+      `pulled onto empty paper, an arrow opens a picker centred under the drop point (${JSON.stringify([l1.pick, dropPx])})`)
+    ok(isDeepStrictEqual(l1.kinds, ['rect', 'decision', 'terminator', 'ellipse', 'sticky', 'data', 'document', 'round']) && l1.focused === 'rect' && l1.caption === 'Rectangle',
+      `it offers the source's kind first, focused, then the flowchart's steps (${JSON.stringify([l1.kinds, l1.focused, l1.caption])})`)
+    ok(l1.n === l0.n && l1.depth === l0.depth && l1.line && !!l1.ghost && near(l1.ghost.x, dropPx.x, 5) && near(l1.ghost.y, dropPx.y, 5) && near(l1.lineRight, l1.ghost.x - l1.ghost.w / 2, 2),
+      `while it is open nothing is added or recorded; the shape to be is outlined at the drop point and the connector drawn to its near side (${JSON.stringify([l1.n, l1.depth - l0.depth, l1.lineRight, l1.ghost])})`)
+
+    // the keyboard chooses: Right to Decision (its outline previewed), Enter
+    await p.keyboard.press('ArrowRight')
+    await frames(p)
+    const l2 = await look(p)
+    await p.keyboard.press('Enter')
+    await frames(p)
+    const l3 = await look(p)
+    const all = await items(p)
+    const dec = all.find((x) => x.kind === 'decision')
+    const de = all.find((x) => x.kind === 'edge')
+    const decPx = dec ? await rectOf(p, dec.id) : null
+    ok(l2.focused === 'decision' && l2.caption === 'Decision' && !!l2.ghost && near(l2.ghost.w, 150, 1) && near(l2.ghost.h, 100, 1) && near(l2.lineRight, l2.ghost.x - 75, 2) && l2.n === l0.n,
+      `an arrow key moves to Decision and the outline becomes a decision's size, still adding nothing (${JSON.stringify([l2.focused, l2.ghost])})`)
+    ok(!l3.pick && !!dec && dec.x === 328 && dec.y === -8 && dec.w === 150 && dec.h === 100 && dec.fill === undefined && dec.text === undefined
+      && !!decPx && near(decPx.x + decPx.w / 2, dropPx.x, 5) && near(decPx.y + decPx.h / 2, dropPx.y, 5),
+      `Enter adds a decision of its own default size, centred at the drop point on the grid, drawn there (${JSON.stringify([dec, decPx])})`)
+    ok(de?.from.el === 'a' && de.from.side === 'right' && de.to.el === dec?.id && de.to.side === 'left' && de.route === undefined,
+      `joined from the side the arrow was on to the decision's side that faces it, glued at both ends (${JSON.stringify(de)})`)
+    ok(l3.depth === l0.depth + 1 && isDeepStrictEqual(l3.sel, [dec?.id]) && l3.editing,
+      `as one undo step, the decision selected with its label open (${JSON.stringify([l3.depth - l0.depth, l3.sel, l3.editing])})`)
+    await p.keyboard.press('Escape')
+    await p.keyboard.press('Control+z')
+    await frames(p)
+    const undone = await items(p)
+    ok(undone.length === 1 && undone[0].id === 'a', `one undo takes the decision and its connector away together (${undone.map((x) => x.id)})`)
+
+    // Escape cancels: nothing added, nothing recorded, the canvas focused;
+    // so do Ctrl+Z and a press elsewhere, and the arrow press is unchanged
+    await put(p, [box('a', 0, 0)])
+    const before = await items(p)
+    const c0 = await look(p)
+    await pullTo(p, dropAt)
+    const c1 = await look(p)
+    await p.keyboard.press('Escape')
+    await frames(p)
+    const c2 = await look(p)
+    await p.evaluate(() => { window.bento.select(['a']); window.bento.canvas.root.focus() })
+    await frames(p)
+    await pullTo(p, dropAt)
+    const c3 = await look(p)
+    await p.keyboard.press('Control+z')
+    await frames(p)
+    const c4 = await look(p)
+    await p.evaluate(() => { window.bento.select(['a']); window.bento.canvas.root.focus() })
+    await frames(p)
+    await pullTo(p, dropAt)
+    const c5 = await look(p)
+    const far = await toClient(p, { x: 200, y: 300 })
+    await p.mouse.click(far.x, far.y)
+    await frames(p)
+    const c6 = await look(p)
+    ok(!!c1.pick && !c2.pick && !c2.line && !c2.ghost && c2.focused === 'canvas' && c2.depth === c0.depth && isDeepStrictEqual(await items(p), before),
+      `Escape closes it, takes the pending connector away and adds and records nothing; the canvas has the focus (${JSON.stringify([!!c1.pick, c2])})`)
+    ok(!!c3.pick && !c4.pick && c4.depth === c0.depth && !!c5.pick && !c6.pick && !c6.line && c6.depth === c0.depth && c6.n === before.length,
+      `Ctrl+Z and a press elsewhere close it the same way, undoing nothing (${JSON.stringify([!!c3.pick, c4.depth - c0.depth, !!c5.pick, !!c6.pick, c6.n])})`)
+    await p.evaluate(() => { window.bento.select(['a']); window.bento.canvas.root.focus() })
+    await frames(p)
+    const ar = await arrows(p)
+    await p.mouse.move(arrow(ar, 1).x, arrow(ar, 1).y)
+    await frames(p)
+    await p.mouse.down(); await p.mouse.up()
+    await frames(p)
+    const k1 = await look(p)
+    const copy = (await items(p)).find((x) => x.kind === 'rect' && x.id !== 'a')
+    await p.keyboard.press('Escape')
+    ok(!k1.pick && copy?.x === 200 && copy.y === 0 && k1.depth === c0.depth + 1,
+      `a plain press on an arrow still adds the same-kind copy at once, with no picker (${JSON.stringify([!!k1.pick, copy && [copy.x, copy.y]])})`)
+
+    // while it is open, cut and paste leave the drawing alone, and Alt+Left
+    // and Ctrl+Right are kept from the browser (its Back), as on the canvas
+    await put(p, [box('a', 0, 0), box('b', 0, 300)], ['b'])
+    await p.keyboard.press('Control+c')
+    await p.evaluate(() => { window.__keys = []; addEventListener('keydown', (e) => window.__keys.push(e), true) })
+    await p.evaluate(() => { window.bento.select(['a']); window.bento.canvas.root.focus() })
+    await frames(p)
+    const v0 = await look(p)
+    await pullTo(p, dropAt)
+    await p.keyboard.press('Control+v')
+    await p.keyboard.press('Control+x')
+    await p.keyboard.press('Alt+ArrowLeft')
+    await p.keyboard.press('Control+ArrowRight')
+    await frames(p)
+    const v1 = await look(p)
+    const kept0 = await p.evaluate(() => window.__keys.filter((e) => e.key === 'ArrowLeft' || e.key === 'ArrowRight').map((e) => e.defaultPrevented))
+    await p.keyboard.press('Escape')
+    await frames(p)
+    ok(!!v1.pick && v1.n === v0.n && v1.depth === v0.depth && isDeepStrictEqual(kept0, [true, true]) && (await items(p)).length === 2,
+      `with it open, Ctrl+V and Ctrl+X add and take nothing, and Alt+Left and Ctrl+Right are not the browser's Back (${JSON.stringify([!!v1.pick, v1.n - v0.n, v1.depth - v0.depth, kept0])})`)
+
+    // a digit chooses; the choices are remembered for this viewer, newest
+    // first, across a reload, and never written into the drawing
+    await put(p, [box('a', 0, 0)])
+    await pullTo(p, dropAt)
+    const d1 = await look(p)
+    await p.keyboard.press('5')
+    await frames(p)
+    const sticky = (await items(p)).find((x) => x.kind === 'sticky')
+    await p.keyboard.press('Escape')
+    await p.reload()
+    await p.waitForFunction(() => window.bento?.doc)
+    await put(p, [box('a', 0, 0, { kind: 'process', w: 150, h: 72 })])
+    await pullTo(p, dropAt)
+    const r1 = await look(p)
+    await p.keyboard.press('Escape')
+    const kept = await p.evaluate(async () => ({ stored: localStorage.getItem('bento-draw-recent-kinds'), doc: window.bento.serialize(), file: await window.bento.file() }))
+    const block = blockOf(kept.file) ?? ''
+    ok(d1.kinds[1] === 'decision' && d1.kinds[4] === 'sticky' && sticky?.w === 160 && sticky.h === 160,
+      `a digit chooses: 5 adds a sticky note, of a note's size (${JSON.stringify([d1.kinds, sticky && [sticky.w, sticky.h]])})`)
+    ok(isDeepStrictEqual(r1.kinds.slice(0, 4), ['process', 'sticky', 'decision', 'rect']) && r1.kinds.length === 8 && new Set(r1.kinds).size === 8,
+      `after a reload the picker offers the source's kind, then the last choices newest first, then the rest, once each (${JSON.stringify(r1.kinds)})`)
+    ok(kept.stored === '["sticky","decision"]' && !/recent/i.test(kept.doc) && !/recent/i.test(block) && block.length > 0,
+      `the choices are kept in this browser, never in the drawing or its file (${JSON.stringify([kept.stored, block.length])})`)
+
+    // a kind this build does not know: offered first as "this shape", copied
+    // as it is; its name from the file is never put into the picker
+    await put(p, [box('a', 0, 0, { kind: '<img src=x onerror="window.__pwned=1">' })])
+    await pullTo(p, dropAt)
+    const u1 = await look(p)
+    const odd = await p.evaluate(() => ({ img: document.querySelectorAll('.d-pick img, .d-pick [onerror]').length, html: document.querySelector('.d-pick')?.innerHTML.includes('onerror') ?? false }))
+    await p.keyboard.press('Enter')
+    await frames(p)
+    const u2 = (await items(p)).filter((x) => x.kind !== 'edge' && x.id !== 'a')
+    await p.keyboard.press('Escape')
+    ok(u1.names[0] === 'Same as this shape' && u1.kinds[0] === '' && odd.img === 0 && !odd.html && u2.length === 1 && u2[0].kind === '<img src=x onerror="window.__pwned=1">' && (await p.evaluate(() => window.__pwned)) === undefined,
+      `a kind this build does not know is offered as "Same as this shape" and copied as it is; nothing in the picker comes from the file (${JSON.stringify([u1.names[0], odd, u2.map((x) => x.kind)])})`)
+
+    // at 390 px: let go near the right edge and low, the picker stays on
+    // screen and clear of the bottom bar, its buttons 44 px, a tap chooses
+    const ph = await (async () => {
+      const pctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+      await pctx.route(/^https?:/, (r) => r.abort())
+      const pp = await pctx.newPage()
+      const perr = []
+      pp.on('pageerror', (er) => perr.push(er.message))
+      await pp.goto(SHELL_URL)
+      await pp.waitForFunction(() => window.bento?.doc)
+      await put(pp, [box('a', 0, 0)])
+      await pp.evaluate(() => window.bento.canvas.setCamera({ x: -40, y: -120, z: 1 }))
+      await frames(pp)
+      const edge = await pp.evaluate(() => { const c = window.bento.canvas, r = c.root.getBoundingClientRect(); return c.toPage(r.right - 12, r.bottom - 90) })
+      await pullTo(pp, edge)
+      const l = await look(pp)
+      const frame = await pp.evaluate(() => { const r = window.bento.canvas.root.getBoundingClientRect(); const f = document.querySelector('.d-foot')?.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, foot: f?.top ?? r.bottom, vw: innerWidth, sw: document.documentElement.scrollWidth } })
+      const third = await pp.evaluate(() => { const b = document.querySelectorAll('.d-pick-btn')[2]?.getBoundingClientRect(); return b ? { x: b.x + b.width / 2, y: b.y + b.height / 2 } : { x: 1, y: 1 } })
+      await pp.touchscreen.tap(third.x, third.y)
+      await frames(pp)
+      const after = await look(pp)
+      const made = (await items(pp)).find((x) => x.kind === 'terminator')
+      await pctx.close()
+      return { l, frame, after, made: made && { w: made.w, h: made.h }, perr }
+    })()
+    const pk = ph.l.pick
+    ok(!!pk && pk.l >= ph.frame.l + 7 && pk.r <= ph.frame.r - 7 && pk.t >= ph.frame.t && pk.b <= ph.frame.foot && ph.frame.sw <= ph.frame.vw
+      && ph.l.sizes.length === 8 && ph.l.sizes.every(([w, h]) => w >= 44 && h >= 44),
+      `at 390 px the picker is kept on screen, clear of the bottom bar, with 44 px buttons (${JSON.stringify([pk, ph.frame, ph.l.sizes[0]])})`)
+    ok(!ph.after.pick && isDeepStrictEqual(ph.made, { w: 150, h: 60 }) && ph.after.editing && ph.perr.length === 0,
+      `a tap on one adds that kind, its label open (${JSON.stringify([ph.made, ph.after.editing, ph.perr])})`)
+
+    ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify(errors)})`)
     await ctx.close()
   }
 

@@ -101,6 +101,8 @@ export const pt: Catalog = {
   "or": "ou",
   "No shortcut matches.": "Nenhum atalho corresponde.",
   "On a Mac, Ctrl is ⌘.": "Em um Mac, Ctrl é ⌘.",
+  "Add a connected shape": "Adicionar uma forma ligada",
+  "Same as this shape": "Igual a esta forma",
   "Nothing is connected that way": "Nada está ligado nessa direção",
   "Contents": "Conteúdo",
   "Whole page": "Página inteira",

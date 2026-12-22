@@ -82,6 +82,7 @@ export const ENTRIES = [
   { rig: 'test-draw-drawio-out.ts', tier: 'fast', why: 'the draw.io export held to the draw.io reader, with hostile labels: pure node, well under a second' },
   { rig: 'test-draw-vsdx.ts', tier: 'fast', why: 'the Visio importer and its ZIP reader against hand-built archives, hostile ones included: pure node, about a second (the largest builds 75 MB of pages to pass the budget)' },
   { rig: 'test-draw-workshop.ts', tier: 'fast', why: 'draw dot votes (a file key), the timer and Cluster by colour: pure node, well under a second' },
+  { rig: 'test-draw-drop.ts', tier: 'fast', why: 'bento/draw drag-out-to-create: what the kind picker offers and where the chosen shape goes; pure, no browser, well under a second' },
   { rig: 'test-draw-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for draw: boots the built shell, saves and reopens (about 3 s)' },
   { rig: 'test-draw-arrange.ts', tier: 'fast', why: 'draw\'s arrange actions as exact coordinates, pure node and under a second' },
   { rig: 'test-draw-commands.ts', tier: 'fast', why: 'draw\'s one list of commands, pure node and under a second: every printed chord pressed, the menus, the palette\'s order, lock' },

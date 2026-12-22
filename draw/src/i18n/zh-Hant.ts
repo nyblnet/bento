@@ -101,6 +101,8 @@ export const zhHant: Catalog = {
   "or": "或",
   "No shortcut matches.": "沒有相符的快速鍵。",
   "On a Mac, Ctrl is ⌘.": "在 Mac 上，Ctrl 即 ⌘。",
+  "Add a connected shape": "新增連接的形狀",
+  "Same as this shape": "與此形狀相同",
   "Nothing is connected that way": "該方向上沒有連接的內容",
   "Contents": "內容",
   "Whole page": "整頁",

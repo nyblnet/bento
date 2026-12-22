@@ -51,6 +51,8 @@ import { assetRefs, captionBounds, lockAspect } from './images.ts'
 import { POINTER_FRESH_MS, freeSpot, overlaps } from './place.ts'
 import { rebaseText } from './textmerge.ts'
 import { describeEdge, describeLinks, joinedTo, linkable, linkTargets, nameAndKind, nameOf, stepTarget, wayOfKey } from './keylink.ts'
+import { DropPicker, recentKinds, rememberKind } from './droppicker.ts'
+import { dropConnect, dropEnd, kindDropBox, pickable, pickerKinds, stillThere } from './drop.ts'
 
 import { voterId, voteTotal } from './workshop.ts'
 
@@ -194,6 +196,8 @@ export class Canvas {
   private hover: string | null = null
   /** the quick-connect arrow under the pointer: its copy is previewed */
   private quickHover: { src: string; side: Side } | null = null
+  /** an arrow let go on empty paper: the kind picker is open (drop.ts) */
+  private drop: { src: string; side: Side; p: Pt; edge: Edge; kind: string; clear: number; picker: DropPicker | null } | null = null
   /** a finger is the pointer: the arrows are drawn larger */
   private coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
   private target: string | null = null
@@ -387,6 +391,7 @@ export class Canvas {
     this.paintOverlay()
     this.ink.paint()
     this.placeEditor()
+    this.placeDrop()
     this.hooks.onCamera(this.cam)
   }
 
@@ -443,6 +448,7 @@ export class Canvas {
    *  replaced document. */
   rebuild(): void {
     this.closeEditor(false)
+    this.closeDrop(false)
     for (const n of this.nodes.values()) n.remove()
     this.lookup = null
     this.nodes.clear()
@@ -478,6 +484,7 @@ export class Canvas {
   }
 
   private onDoc(): void {
+    this.followDrop()
     const c = this.store.lastChange
     if (c.full || c.pageId !== this.pageShown || this.store.pageId !== this.pageShown) { this.rebuild(); return }
     this.refresh(c.ids)
@@ -785,7 +792,8 @@ export class Canvas {
         out += `<rect class="d-group-box" x="${a.x - 6}" y="${a.y - 6}" width="${b.w * z + 12}" height="${b.h * z + 12}" rx="4"/>`
       }
     }
-    const editable = !this.store.readOnly && this.tool.t === 'select' && !this.editing
+    // an open kind picker (drop.ts) is the only thing to act on
+    const editable = !this.store.readOnly && this.tool.t === 'select' && !this.editing && !this.drop
     if (one && editable && !this.drag && !this.link) {
       if (isEdge(one)) {
         const r = this.routeOf(one)
@@ -905,7 +913,10 @@ export class Canvas {
   private quickPreview(): string {
     let box: Box | null = null
     const d = this.drag
-    if (d?.k === 'connect' && d.quick) {
+    const pend = this.drop && shapeOf(this.page, this.drop.src)
+    if (this.drop && pend) {
+      box = kindDropBox(pend, this.drop.kind, this.drop.p, this.snap ? GRID : 0)
+    } else if (d?.k === 'connect' && d.quick) {
       const src = shapeOf(this.page, d.quick.src)
       const a = this.ghost?.routed.a
       const far = a && Math.hypot(d.quick.p.x - a.x, d.quick.p.y - a.y) * this.cam.z >= 40
@@ -928,13 +939,14 @@ export class Canvas {
    * edited. `box` puts the copy there instead (a drop). False when the shape
    * cannot grow one.
    */
-  quickAdd(side: Side, src: Item | null = this.single(), box: Box | null = null): boolean {
+  quickAdd(side: Side, src: Item | null = this.single(), box: Box | null = null, kind?: string): boolean {
     // not while a gesture is under way: its half-moved shapes would be
     // recorded in this step
     if (this.store.readOnly || this.drag || !quickable(src)) return false
     let made: string | null = null
     this.store.change(() => {
-      made = quickConnect(this.page, src, side, { shape: uid('s'), edge: uid('e') }, this.shapesNear, box ?? undefined, this.quickRot(src)).shape.id
+      const ids = { shape: uid('s'), edge: uid('e') }
+      made = (box && kind ? dropConnect(this.page, src, side, kind, box, ids, this.quickRot(src)) : quickConnect(this.page, src, side, ids, this.shapesNear, box ?? undefined, this.quickRot(src))).shape.id
     })
     if (!made) return false
     this.store.select([made])
@@ -969,6 +981,82 @@ export class Canvas {
    *  which meets a turned shape where it would be upright. */
   private quickRot(s: Shape): number {
     return this.store.doc.router < 2 ? 0 : (s.rot ?? 0)
+  }
+
+  /**
+   * Drag out to create (drop.ts): the kind picker at page point `p`, for the
+   * arrow on `src`'s own side `side`; the connector to `p` stays drawn until
+   * a kind is chosen or the picker is cancelled. Nothing is recorded until
+   * then. False when the shape cannot grow one.
+   */
+  private openDrop(src: Shape, side: Side, p: Pt, edge: Edge): boolean {
+    if (this.store.readOnly || !quickable(src)) return false
+    this.closeDrop(false)
+    this.setQuickHover(null)
+    const kinds = pickerKinds(src.kind, recentKinds())
+    // clear of the outline it opens with; a taller kind's may pass under it
+    const st: NonNullable<Canvas['drop']> = { src: src.id, side, p, edge, kind: kinds[0], clear: kindDropBox(src, kinds[0], p, 0).h / 2, picker: null }
+    this.drop = st
+    st.picker = new DropPicker({
+      kinds, known: pickable(src.kind), root: this.root,
+      pick: (kind) => this.pickDrop(kind),
+      cancel: (refocus) => this.closeDrop(refocus),
+      focus: (kind) => { st.kind = kind; if (this.drop === st) { this.dropGhost(); this.paintOverlay() } },
+    })
+    this.placeDrop()
+    return true
+  }
+
+  /** The pending connector, to the side of the outline that faces the
+   *  source: where the chosen shape's connector will end. */
+  private dropGhost(): void {
+    const d = this.drop
+    const src = d && shapeOf(this.page, d.src)
+    if (!d || !src || this.drag) return
+    const edge: Edge = { ...d.edge, to: dropEnd(src, kindDropBox(src, d.kind, d.p, this.snap ? GRID : 0)) }
+    this.ghost = { edge, routed: this.route(edge) }
+  }
+
+  /** The picker follows its point when the view moves. */
+  private placeDrop(): void {
+    const d = this.drop
+    if (d?.picker) d.picker.place(this.toScreen(d.p), d.clear * this.cam.z + 10, this.small)
+  }
+
+  /** Cancel the picker: nothing is added, nothing recorded. */
+  private closeDrop(refocus: boolean): void {
+    const d = this.drop
+    if (!d) return
+    this.drop = null
+    if (!this.drag) this.ghost = null
+    this.setQuickHover(null)
+    d.picker?.close()
+    if (refocus) this.root.focus()
+    this.paintOverlay()
+  }
+
+  /** The drawing changed under an open picker (an undo elsewhere, a peer):
+   *  its connector follows the source, and goes with it. */
+  private followDrop(): void {
+    const d = this.drop
+    if (!d) return
+    if (!stillThere(this.page, d.src)) { this.closeDrop(true); return }
+    this.dropGhost()
+  }
+
+  /** A kind was chosen: that shape where the arrow was let go, joined, as one
+   *  step (quickAdd), and the kind remembered for this viewer. */
+  private pickDrop(kind: string): void {
+    const d = this.drop
+    if (!d) return
+    this.drop = null
+    if (!this.drag) this.ghost = null
+    const src = stillThere(this.page, d.src)
+    if (src) rememberKind(kind)
+    if (!src || !this.quickAdd(turnSide(d.side, this.quickRot(src)), src, kindDropBox(src, kind, d.p, this.snap ? GRID : 0), kind)) {
+      this.root.focus()
+      this.paintOverlay()
+    }
   }
 
   /** Alt+arrow: select the shape joined to the selected one that lies nearest
@@ -1429,6 +1517,12 @@ export class Canvas {
         // copy there (quick.ts)
         const src = shapeOf(this.page, d.quick.src)
         const moved = Math.hypot(d.quick.p.x - r.a.x, d.quick.p.y - r.a.y) * this.cam.z >= 40
+        // pulled onto empty paper: ask what to add there (drop.ts), the
+        // connector drawn to the point until then
+        if (src && moved && dropBox(src, d.quick.p, (v) => snapV(v, this.snap)) && this.openDrop(src, d.quick.side, d.quick.p, d.edge)) {
+          this.paintOverlay()
+          return
+        }
         // the arrow is on the shape's own side: on a turned shape it points
         // that side's way on the page
         const added = !!src && this.quickAdd(turnSide(d.quick.side, this.quickRot(src)), src, moved ? dropBox(src, d.quick.p, (v) => snapV(v, this.snap)) : null)

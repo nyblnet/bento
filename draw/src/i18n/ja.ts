@@ -101,6 +101,8 @@ export const ja: Catalog = {
   "or": "または",
   "No shortcut matches.": "一致するショートカットはありません。",
   "On a Mac, Ctrl is ⌘.": "Mac では Ctrl の代わりに ⌘ を使います。",
+  "Add a connected shape": "接続した図形を追加",
+  "Same as this shape": "この図形と同じ",
   "Nothing is connected that way": "その方向には何もつながっていません",
   "Contents": "内容",
   "Whole page": "ページ全体",
