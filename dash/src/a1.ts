@@ -325,7 +325,7 @@ interface Unit {
 }
 type MapUnit = (u: Unit) => string
 /** A bare word that is not a reference, not a call and not a qualifier. */
-type MapName = (name: string) => string
+type MapName = (name: string, at: number) => string
 
 const isAlpha = (c: string): boolean => (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
 const isDigit = (c: string): boolean => c >= '0' && c <= '9'
@@ -733,7 +733,7 @@ function rewrite(
         continue
       }
       const r = refAt(i)
-      if (!r) { out += mapName ? mapName(text) : text; i = j; continue }
+      if (!r) { out += mapName ? mapName(text, i) : text; i = j; continue }
       out += map ? map(r.unit) : src.slice(i, r.end)
       i = r.end
       continue

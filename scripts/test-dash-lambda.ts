@@ -126,6 +126,21 @@ function table(title: string, rows: Array<[string, Want, string?]>): void {
   })
 }
 
+// --- 0. a workbook name spelled like a variable -------------------------------------
+
+{
+  console.log('\na defined name spelled like a LET or LAMBDA variable')
+  const calcNamed = (f: string): unknown => {
+    const d = { names: { rate: { v: 100 }, Total: { ref: 'S!$A$1' } }, sheets: [{ id: 's', name: 'S', kind: 'canvas', cells: { A1: { v: 7 }, B1: { f } } }] }
+    return recalcWorkbook(workbookSources(d as never)).get('s')!.values.get(cellKey(0, 1))
+  }
+  for (const [f, want] of [
+    ['=LET(rate,2,rate*3)', 6], ['=LAMBDA(rate,rate*3)(2)', 6], ['=LET(Rate, rate*2, Rate+1)', 201],
+    ['=LET(rate,2,rate)+rate', 102], ['=LET(x,LAMBDA(rate,rate+1),x(1)+rate)', 102],
+    ['=LET(total,2,t,"rate, total",total&t)', '2rate, total'], ['=LET(a,1,rate,a+1,b,rate*2,b)', 4], ['=LET(x,rate,x+total)', 107],
+  ] as const) { const got = calcNamed(f); ok(got === want, `${f} → ${JSON.stringify(want)}   (rate is 100 and Total is 7 outside)${got === want ? '' : `   GOT ${String(got)}`}`) }
+}
+
 // --- 1. LET ----------------------------------------------------------------------
 
 table('LET — names for the parts of a calculation', [

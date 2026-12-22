@@ -65,6 +65,7 @@ import {
   shiftRefsForInsert, parseRef, sheetQualifiers, RANGE_CELL_MAX, REF_ERR,
   type CellRef, type RangeRef, type ShiftScope,
 } from './a1.ts'
+import { bindingSpans } from './xlfn.ts'
 import { readCell } from './store.ts'
 import type { CanvasCell, CanvasSheet, DashDoc, DefinedName, Sheet, TableSheet } from './model.ts'
 import { judgePlacements, type Judged } from './placement.ts'
@@ -421,7 +422,11 @@ export function expandNames(
   for (let pass = 0; pass <= NAME_DEPTH && !cycle; pass++) {
     const round = new Set<string>()
     let hit = false
-    text = mapNames(text, (w) => {
+    // A name LET or LAMBDA binds is a variable inside its brackets, whatever
+    // the workbook calls something of that spelling: Excel's rule.
+    const bound = bindingSpans(text)
+    text = mapNames(text, (w, at) => {
+      if (bound.length && bound.some((b) => b.name === w.toLowerCase() && at >= b.from && at < b.to)) return w
       const sub = scope.lookup(w)
       if (sub === undefined) return w
       const k = w.toLowerCase()

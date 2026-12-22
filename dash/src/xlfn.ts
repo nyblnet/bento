@@ -162,6 +162,65 @@ export function boundNames(src: string): Set<string> {
 }
 
 /**
+ * WHERE each LET or LAMBDA name is that name: its own spelling in the argument
+ * list, and from the point it is bound to its closing bracket. A LET value
+ * cannot see the name it is the value of (`LET(rate, rate*2, rate)` reads the
+ * outer `rate` once), so the span opens after the value.
+ */
+export function bindingSpans(src: string): Array<{ name: string; from: number; to: number }> {
+  if (!/\b(?:LET|LAMBDA)\s*\(/i.test(src)) return []
+  const out: Array<{ name: string; from: number; to: number }> = []
+  type Frame = { fn: string; arg: number; parts: number; word: string; at: number; wait?: string; open: number[] }
+  const stack: Frame[] = []
+  const saw = (): void => { const f = stack[stack.length - 1]; if (f) f.parts++ }
+  let call = ''
+  let i = 0
+  while (i < src.length) {
+    const c = src[i]
+    if (/\s/.test(c)) { i++; continue }
+    if (/[A-Za-z_\\]/.test(c)) {
+      let j = i + 1
+      while (j < src.length && /[A-Za-z0-9_.]/.test(src[j])) j++
+      call = src.slice(i, j)
+      saw()
+      const f = stack[stack.length - 1]
+      if (f) { f.word = call; f.at = i }
+      i = j
+      continue
+    }
+    const f = stack[stack.length - 1]
+    if (c === '(') {
+      saw()
+      const fn = call.replace(/^(?:_xlfn\.)+/i, '').toUpperCase()
+      stack.push({ fn: fn === 'LET' || fn === 'LAMBDA' ? fn : '', arg: 0, parts: 0, word: '', at: 0, open: [] })
+    } else if (c === ',' && f) {
+      const bind = (name: string): void => { f.open.push(out.length); out.push({ name, from: i, to: src.length }) }
+      if (f.wait) { bind(f.wait); f.wait = undefined }
+      else if (f.fn && f.parts === 1 && f.word && (f.fn === 'LAMBDA' || f.arg % 2 === 0)) {
+        const name = f.word.toLowerCase()
+        out.push({ name, from: f.at, to: f.at + f.word.length })
+        if (f.fn === 'LET') f.wait = name
+        else bind(name)
+      }
+      f.arg++; f.parts = 0; f.word = ''
+    } else if (c === ')' && f) {
+      for (const k of f.open) out[k].to = i
+      stack.pop()
+    } else saw()
+    call = ''
+    if (c === '"' || c === "'") {
+      i++
+      while (i < src.length) { if (src[i] === c) { if (src[i + 1] === c) { i += 2; continue } break } i++ }
+    } else if (c === '[') {
+      const j = src.indexOf(']', i)
+      i = j < 0 ? src.length : j
+    }
+    i++
+  }
+  return out
+}
+
+/**
  * dash's formula text as a .xlsx `<f>` element must spell it: every function
  * newer than 2007 prefixed, every LET/LAMBDA name written `_xlpm.name`. A
  * prefix already there is left alone, so text an import kept verbatim is not
