@@ -2702,7 +2702,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     const hidden = grid.hiddenNote(patches)
     store.commit(patches)
     if (hidden) showFindings(findingsEl, [{ message: hidden }])
-    toast(t('Flash Fill changed {n} cells').replace('{n}', String(out.filled)))
+    // what was written, not what was planned: cells under a table were dropped
+    const n = patches.reduce((k, p) => k + (p.op === 'setCanvasCells' ? Object.keys(p.cells).length : p.op === 'setCells' ? p.rids.length : 0), 0)
+    toast(t('Flash Fill changed {n} cells', { n }))
   }
 
   document.addEventListener('paste', (e) => {

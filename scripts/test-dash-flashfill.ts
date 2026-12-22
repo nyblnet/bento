@@ -296,7 +296,11 @@ console.log('\n-- ⌘E, the Data menu, the action table')
   ok(/kind === 'flashFill'[\s\S]{0,400}flashFill\(\)/.test(main), 'main.ts dispatches the key')
   ok(/barBtn\('flashfill'/.test(main) && /data-act="flashfill"[\s\S]{0,80}flashFill\(\)/.test(main),
     'and the Data menu has a Flash Fill button wired to the same command')
-  ok(/function flashFill\(\)[\s\S]{0,2200}store\.commit\(out\.patches\)/.test(main), 'which commits the plan in one call')
+  // the plan goes through the grid's router first, so nothing is written into
+  // the cells under a table placed there
+  const body = /  function flashFill\(\): void \{[\s\S]*?\n  \}\n/.exec(main)?.[0] ?? ''
+  ok(/const patches = cv \? grid\.routeCanvasPatches\(out\.patches, 'look'\) : out\.patches/.test(body)
+    && body.match(/store\.commit\(/g)?.length === 1 && /store\.commit\(patches\)/.test(body), 'which commits the plan in one call')
   ok(/Flash Fill changed \{n\} cells/.test(main), 'and says how many cells it changed')
   ok('flashfill' in ACTIONS && actionApplies('flashfill', 'canvas') && actionApplies('flashfill', 'table')
     && !actionApplies('flashfill', 'pivot'), 'tabs.ts: runs on both kinds, greyed (with a reason) on a pivot')
