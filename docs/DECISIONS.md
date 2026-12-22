@@ -18687,6 +18687,7 @@ and its mutant rig.
   owns them; Preferences shows them live.
 - **The list assumes no row height.** Rows change height with density and preview lines, so anything that
   needs one (the list's window growth today; a future virtual list) measures a drawn row (`rowHeight()`), never a
-  constant. Rows within one setting are one height (two preview lines reserve both lines).
+  constant. Rows of one setting can still differ: with none or one preview line, a row with label chips is taller
+  and one with no text shorter. Two preview lines reserve both lines, so those rows are one height.
 - **A phone-width window (< 800px) ignores the reading-pane choice**: one pane at a time, as before. Off reuses
   the same `data-pane` list/reader switch at any width.

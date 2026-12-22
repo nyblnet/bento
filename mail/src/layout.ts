@@ -49,30 +49,44 @@ const K = {
 export const LIST_H_DEFAULT = 0.42;
 const LIST_H_MIN = 0.15, LIST_H_MAX = 0.85;
 const LIST_W_MIN = 240, LIST_W_MAX = 900;
+/** what layout.css leaves the list and the reader, at least, one above the other */
+const LIST_PX_MIN = 120, READ_PX_MIN = 160;
 /** a narrower window than this is a phone: one pane at a time, whatever the choice */
 export const NARROW = 800;
 
 /** the list's column: the width chosen, never so wide the reader has under 320px */
 const widthTrack = (px: number): string => `max(${LIST_W_MIN}px, min(${px}px, calc(100% - var(--mv-side-w, 212px) - 320px)))`;
 
-const get = (k: string): string | null => { try { return localStorage.getItem(k); } catch { return null; } };
-const put = (k: string, v: string | null) => {
-  try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* private mode */ }
+// Storage can refuse (private mode, blocked, full). A choice it refused is held
+// here, so it still applies until the page is closed.
+const held = new Map<string, string | null>();
+const get = (k: string): string | null => {
+  const h = held.get(k);
+  if (h !== undefined) return h;
+  try { return localStorage.getItem(k); } catch { return null; }
 };
+const put = (k: string, v: string | null) => {
+  try {
+    if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v);
+    held.delete(k);
+  } catch { held.set(k, v); }
+};
+/** a stored number; NaN when there is none (Number('') would be 0) */
+const num = (k: string): number => { const s = get(k)?.trim(); return s ? Number(s) : NaN; };
 
 /** The viewer's layout. Anything unreadable falls back to the default. */
 export function layoutPrefs(): LayoutPrefs {
   const pane = get(K.pane);
   const density = get(K.density);
-  const preview = Number(get(K.preview) ?? 1);
-  const w = Number(get(K.listW) ?? 0);
-  const h = Number(get(K.listH) ?? LIST_H_DEFAULT);
+  const preview = num(K.preview);
+  const w = num(K.listW);
+  const h = num(K.listH);
   return {
     pane: pane === 'bottom' || pane === 'off' ? pane : 'right',
     density: density === 'compact' ? 'compact' : 'comfortable',
     preview: preview === 0 || preview === 2 ? preview : 1,
     listW: Number.isFinite(w) && w > 0 ? Math.round(Math.min(LIST_W_MAX, Math.max(LIST_W_MIN, w))) : 0,
-    listH: Number.isFinite(h) ? Math.min(LIST_H_MAX, Math.max(LIST_H_MIN, h)) : LIST_H_DEFAULT,
+    listH: Number.isFinite(h) && h > 0 ? Math.min(LIST_H_MAX, Math.max(LIST_H_MIN, h)) : LIST_H_DEFAULT,
   };
 }
 
@@ -97,7 +111,7 @@ export function rowHeight(rowsBox: HTMLElement, fallback = 64): number {
 }
 
 export interface LayoutHooks {
-  /** the layout changed: rows may be a different height now */
+  /** the layout changed: rows may be a different height, and other panes on screen */
   changed(): void;
 }
 
@@ -118,7 +132,10 @@ export function mountLayout(view: HTMLElement, listPane: HTMLElement, hooks: Lay
 
   /** the list's share of the space it splits with the reader, in percent, as drawn */
   function percent(): number {
-    if (prefs.pane === 'bottom') return Math.round(prefs.listH * 100);
+    if (prefs.pane === 'bottom') {
+      const v = view.getBoundingClientRect().height, l = listPane.getBoundingClientRect().height;
+      return Math.round((v > 0 && l > 0 ? l / v : prefs.listH) * 100);
+    }
     const avail = view.getBoundingClientRect().width - sideWidth();
     const w = listPane.getBoundingClientRect().width;
     return avail > 0 && w > 0 ? Math.round((w / avail) * 100) : 0;
@@ -159,23 +176,29 @@ export function mountLayout(view: HTMLElement, listPane: HTMLElement, hooks: Lay
     split.setAttribute('aria-valuenow', String(percent()));
   }
   function setH(frac: number, keep = true) {
-    const h = Math.min(LIST_H_MAX, Math.max(LIST_H_MIN, frac));
+    // no further than it is drawn, or the next key back would seem to do nothing
+    const v = view.getBoundingClientRect().height || Infinity;
+    const h = Math.max(LIST_H_MIN, LIST_PX_MIN / v, Math.min(LIST_H_MAX, 1 - READ_PX_MIN / v, frac));
     view.style.setProperty('--mv-list-h', `${+(h * 100).toFixed(2)}%`);
     prefs.listH = h;
     if (keep) put(K.listH, String(+h.toFixed(4)));
     split.setAttribute('aria-valuenow', String(percent()));
   }
 
-  let dragging = false;
+  let dragging = false, moved = false, downX = 0, downY = 0;
   split.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
     dragging = true;
+    moved = false;
+    downX = e.clientX;
+    downY = e.clientY;
     split.classList.add('mv-split-drag');
     try { split.setPointerCapture(e.pointerId); } catch { /* not a real pointer */ }
   });
   split.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
+    if (!dragging || (!moved && e.clientX === downX && e.clientY === downY)) return;
+    moved = true;
     const r = listPane.getBoundingClientRect();
     if (prefs.pane === 'bottom') {
       const v = view.getBoundingClientRect();
@@ -186,6 +209,7 @@ export function mountLayout(view: HTMLElement, listPane: HTMLElement, hooks: Lay
     if (!dragging) return;
     dragging = false;
     split.classList.remove('mv-split-drag');
+    if (!moved) return;   // a click: the size stays the default, or as it was
     // remembered once, where the drag ends
     if (prefs.pane === 'bottom') setH(prefs.listH); else setW(currentW());
     hooks.changed();
@@ -225,6 +249,8 @@ export function mountLayout(view: HTMLElement, listPane: HTMLElement, hooks: Lay
   listeners.add(apply);
   // the share in percent depends on the window's width
   addEventListener('resize', () => split.setAttribute('aria-valuenow', String(percent())));
+  // becoming phone-width, or no longer: other panes are on screen now
+  matchMedia(`(max-width: ${NARROW - 1}px)`).addEventListener('change', () => hooks.changed());
   apply();
   return { prefs: () => prefs };
 }

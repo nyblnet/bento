@@ -29,6 +29,14 @@
 //      serialize() is the same before and after each change, and none is an
 //      undo step.
 //
+//   6. In a second window: Off, 60 rows down, Esc, u and e all return to the
+//      list's place; / from a conversation reaches the search field; a choice
+//      or a phone width that hides an open conversation closes it, and one made
+//      in the calendar leaves it open; Right, Esc does not scroll the list. The
+//      splitter's value is the drawn share at its limits, a click fixes no
+//      width, pointercancel ends a drag. Blocked storage still honours a choice
+//      for the visit, and junk in any key is the default layout.
+//
 // Every http(s) request is aborted and recorded; any is a failure.
 //
 // Red on the base (origin/main before the layout preferences): the run fails
@@ -291,6 +299,182 @@ try {
     const checked = await p.locator('.m-prefs [aria-checked="true"]').allTextContents()
     ok(checked.includes('Compact') && checked.includes('None') && checked.includes('Bottom'), `and Preferences still shows Bottom, Compact, no preview (${JSON.stringify(checked)})`)
     await p.keyboard.press('Escape')
+  })
+
+  // ── 6. a second window: what the choices do to a conversation already open,
+  //      to the list's place, and to a device that will not keep them
+  async function open(opts = {}, init) {
+    const c = await browser.newContext({ viewport: { width: 1400, height: 900 }, ...opts })
+    await c.route(/^https?:/, (r) => { requests.push(r.request().url()); return r.abort() })
+    const q = await c.newPage()
+    q.setDefaultTimeout(4000)
+    q.on('pageerror', (e) => errors.push(e.message))
+    if (init) await q.addInitScript(init)
+    await q.goto(SHELL)
+    await q.waitForFunction(() => window.bento?.doc && document.querySelector('.mv-row'))
+    await q.evaluate((messages) => {
+      const d = JSON.parse(window.bento.serialize())
+      for (const f of d.folders) f.messages = []
+      d.labels = [{ id: 'l-1', name: 'Work', color: '#3E63DD' }]
+      d.folders.find((f) => f.role === 'inbox').messages = messages
+      window.bento.loadDoc(JSON.stringify(d))
+    }, big.slice(0, 1200))
+    await q.waitForFunction(() => document.querySelectorAll('.mv-row').length >= 200)
+    const box = (sel) => q.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height } }, sel)
+    return {
+      q, box, close: () => c.close(),
+      cursor: () => q.evaluate(() => document.querySelector('.mv-row.mv-cursor .mv-row-subject')?.textContent ?? ''),
+      onScreen: () => q.evaluate(() => {
+        const n = document.querySelector('.mv-row.mv-cursor')
+        if (!n) return false
+        const r = n.getBoundingClientRect(), b = document.querySelector('.mv-rows').getBoundingClientRect()
+        return r.height > 0 && r.top >= b.top - 1 && r.bottom <= b.bottom + 1
+      }),
+      pick: async (group, label) => {
+        await q.keyboard.press('Control+Comma')
+        await q.locator(`.m-prefs [role="radiogroup"][aria-label="${group}"] button`, { hasText: label }).click()
+        await q.keyboard.press('Escape')
+        await q.waitForFunction(() => !document.querySelector('.m-prefs'))
+      },
+      share: () => q.evaluate(() => {
+        const v = document.querySelector('.mv').getBoundingClientRect(), l = document.querySelector('.mv-list').getBoundingClientRect()
+        return Math.round(l.height / v.height * 100)
+      }),
+      value: async () => Number(await q.locator('.mv-split').getAttribute('aria-valuenow')),
+    }
+  }
+  const scrollTop = (q) => q.evaluate(() => document.querySelector('.mv-rows').scrollTop)
+
+  await step('off, far down the list', async () => {
+    const w = await open()
+    await w.pick('Reading pane', 'Off')
+    await w.q.locator('.mv-rows').focus()
+    for (let i = 0; i < 60; i++) await w.q.keyboard.press('j')
+    const top = await scrollTop(w.q)
+    for (const [key, name] of [['Escape', 'Esc'], ['u', 'u'], ['e', 'e']]) {
+      const was = await w.cursor()
+      await w.q.keyboard.press('Enter')
+      await w.q.keyboard.press(key)
+      const now = await w.cursor(), want = key === 'e' ? 'Conversation 60' : was
+      ok(now === want && await w.onScreen() && Math.abs(await scrollTop(w.q) - top) < 100,
+        `Off, 60 rows down: Enter then ${name} returns the list to its place, cursor on ${want} and on screen (${now}, scroll ${top.toFixed(0)} → ${(await scrollTop(w.q)).toFixed(0)})`)
+    }
+    await w.q.keyboard.press('Enter')
+    const rows0 = await w.q.locator('.mv-row').count()
+    await w.pick('Density', 'Compact')
+    const rows1 = await w.q.locator('.mv-row').count()
+    ok(rows1 === rows0, `Off: a density change while a conversation covers the list draws no more rows (${rows0} → ${rows1})`)
+    await w.q.keyboard.press('/')
+    await w.q.keyboard.type('zzz')
+    ok(await w.q.locator('.mv-search-input').inputValue() === 'zzz' && await w.q.locator('.mv-search-input').isVisible(), 'Off: / from a conversation shows the list with the search field focused')
+    await w.close()
+  })
+  await step('a conversation that a choice hides', async () => {
+    for (const how of ['Off', 'phone width']) {
+      const w = await open()
+      await w.q.locator('.mv-row').nth(0).click()
+      await w.q.keyboard.press('/')
+      await w.q.keyboard.press('Escape')
+      ok((await w.box('.mv-read')).width > 0 && await w.q.locator('.mv-subject').isVisible(), 'Right: / keeps the open conversation beside the list')
+      if (how === 'Off') await w.pick('Reading pane', 'Off')
+      else await w.q.setViewportSize({ width: 600, height: 900 })
+      await w.q.waitForTimeout(50)
+      await w.q.locator('.mv-rows').focus()
+      await w.q.keyboard.press('ArrowDown')
+      ok(await w.cursor() === 'Conversation 1' && await w.q.locator('.mv-row.mv-open').count() === 0, `${how}: the conversation it hides is closed, so ↓ moves the cursor (${await w.cursor()})`)
+      await w.close()
+    }
+    const w = await open()
+    await w.q.locator('.mv-row').nth(0).click()
+    await w.q.evaluate(() => window.bento.show('calendar'))
+    await w.pick('Density', 'Compact')
+    const drawn = await w.q.locator('.mv-row').count()
+    await w.q.evaluate(() => window.bento.show('mail'))
+    ok(drawn === 200 && await w.q.locator('.mv-subject').isVisible(), `a choice made in the calendar draws no more rows (${drawn}) and leaves the open conversation open`)
+    await w.close()
+  })
+  await step('right: Esc leaves the list where it was scrolled', async () => {
+    const w = await open()
+    await w.q.evaluate(() => { document.querySelector('.mv-rows').scrollTop = 2000 })
+    await w.q.evaluate(() => { const b = document.querySelector('.mv-rows').getBoundingClientRect(); document.elementFromPoint(b.left + 100, b.top + 200).closest('.mv-row').click() })
+    await w.q.evaluate(() => { document.querySelector('.mv-rows').scrollTop = 0 })
+    await w.q.keyboard.press('Escape')
+    ok(await scrollTop(w.q) === 0, `Right: Esc closes the conversation and does not scroll the list beside it (${await scrollTop(w.q)})`)
+    await w.close()
+  })
+  await step('splitter limits and interruptions', async () => {
+    const w = await open({ viewport: { width: 1400, height: 520 } })
+    await w.pick('Reading pane', 'Bottom')
+    await w.q.locator('.mv-split').focus()
+    for (const [to, back] of [['End', 'ArrowUp'], ['Home', 'ArrowDown']]) {
+      await w.q.keyboard.press(to)
+      const h0 = (await w.box('.mv-list')).height, v = await w.value(), s = await w.share()
+      await w.q.keyboard.press(back)
+      const h1 = (await w.box('.mv-list')).height
+      ok(Math.abs(v - s) <= 1 && Math.abs(h1 - h0) > 5, `a short window: ${to} gives the drawn share as its value (${v}, drawn ${s}), and one ${back} moves it (${h0.toFixed(0)} → ${h1.toFixed(0)})`)
+    }
+    await w.q.setViewportSize({ width: 1400, height: 900 })
+    await w.pick('Reading pane', 'Right')
+    const at = async () => { const b = await w.q.locator('.mv-split').boundingBox(); return [b.x + b.width / 2, b.y + 300] }
+    let [x, y] = await at()
+    await w.q.mouse.move(x, y); await w.q.mouse.down(); await w.q.mouse.up()
+    ok(await w.q.evaluate(() => localStorage.getItem('bento-mail-list-width')) === null, 'a click on the splitter that moves nothing fixes no width')
+    const w0 = (await w.box('.mv-list')).width
+    await w.q.mouse.down()
+    await w.q.mouse.move(x + 60, y, { steps: 3 })
+    await w.q.evaluate(() => document.querySelector('.mv-split').dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, bubbles: true })))
+    await w.q.mouse.move(x + 200, y, { steps: 3 })
+    const w1 = (await w.box('.mv-list')).width
+    await w.q.mouse.up()
+    ok(Math.abs(w1 - w0 - 60) < 3 && await w.q.locator('.mv-split-drag').count() === 0, `pointercancel ends the drag where it was (${w0.toFixed(0)} → ${w1.toFixed(0)}), later moves do nothing`)
+    ;[x, y] = await at()
+    await w.q.mouse.dblclick(x, y)
+    ok(Math.abs((await w.box('.mv-list')).width - w0) < 1, 'a double-click puts the first width back')
+    await w.close()
+  })
+  await step('storage that throws, storage full of junk', async () => {
+    let w = await open({}, () => {
+      for (const k of ['getItem', 'setItem', 'removeItem']) Storage.prototype[k] = () => { throw new DOMException('blocked', 'SecurityError') }
+    })
+    await w.pick('Reading pane', 'Bottom')
+    await w.pick('Density', 'Compact')
+    const l = await w.box('.mv-list'), r = await w.box('.mv-read'), row = await w.box('.mv-row')
+    ok(r.top >= l.bottom - 1 && row.height < comfortable.h - 6, `with storage blocked, Bottom and Compact still hold for this visit (reader ${r.top.toFixed(0)}, list bottom ${l.bottom.toFixed(0)}, row ${row.height.toFixed(1)})`)
+    await w.close()
+    for (const junk of ['', '-1', 'constructor']) {
+      w = await open({}, `for (const k of ['reading-pane', 'density', 'preview-lines', 'list-width', 'list-height']) localStorage.setItem('bento-mail-' + k, ${JSON.stringify(junk)})`)
+      const l = await w.box('.mv-list'), r = await w.box('.mv-read'), row = await w.box('.mv-row')
+      const fits = Math.abs(l.width - 384) < 1 && r.left >= l.right - 1 && Math.abs(row.height - comfortable.h) < 0.5
+      await w.pick('Reading pane', 'Bottom')
+      ok(fits, `every key holding ${JSON.stringify(junk)}: the default layout (list ${l.width}, row ${row.height.toFixed(1)})`)
+      const s = await w.share()
+      ok(s === 42, `and Bottom gives the list its default share (${s}%)`)
+      await w.close()
+    }
+  })
+  await step('labels and empty previews', async () => {
+    const w = await open()
+    await w.q.evaluate(() => {
+      const d = JSON.parse(window.bento.serialize())
+      d.folders.find((f) => f.role === 'inbox').messages.slice(0, 40).forEach((m, i) => { if (i % 2) m.labels = ['l-1']; if (i % 3 === 0) m.sum.snippet = '' })
+      window.bento.loadDoc(JSON.stringify(d))
+    })
+    for (const density of ['Comfortable', 'Compact']) for (const lines of ['None', '1', '2']) {
+      await w.pick('Density', density)
+      await w.pick('Preview lines', lines)
+      const m = await w.q.evaluate(() => {
+        const rs = [...document.querySelectorAll('.mv-row')].slice(0, 40)
+        let seam = 0, spill = 0
+        rs.forEach((n, i) => {
+          const r = n.getBoundingClientRect()
+          if (i) seam = Math.max(seam, Math.abs(r.top - rs[i - 1].getBoundingClientRect().bottom))
+          for (const c of n.querySelectorAll('.mv-chip, .mv-row-sniptext, .mv-star')) { const b = c.getBoundingClientRect(); if (b.height) spill = Math.max(spill, b.bottom - r.bottom, r.top - b.top) }
+        })
+        return { seam, spill, heights: [...new Set(rs.map((n) => n.getBoundingClientRect().height.toFixed(1)))] }
+      })
+      ok(m.seam < 0.5 && m.spill <= 0.5, `${density}, ${lines} preview lines, some rows labelled or without text: contiguous, nothing spills out of its row (heights ${m.heights})`)
+    }
+    await w.close()
   })
 
   ok(requests.length === 0, `nothing was requested (${JSON.stringify(requests)})`)

@@ -175,12 +175,28 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   view.append(side, listPane, readPane);
   root.append(view);
 
+  const drawn = (n: Element): boolean => n.getClientRects().length > 0;
   // A conversation the viewer can no longer see (reading pane off, or a phone,
   // when the list or the folders take its place) is closed: the keys must act
-  // on the row under the cursor, not on a hidden conversation.
+  // on the row under the cursor, not on a hidden conversation. While the whole
+  // mail view is hidden (the calendar is shown) nothing can be told: shown() asks again.
+  function closeUnseen() {
+    if (!openMsg || view.dataset.pane === 'reader' || !drawn(view) || drawn(readPane)) return;
+    openMsg = '';
+    renderReader();
+    paintMarks();
+  }
+  // Where the list was when a conversation took its place: a hidden list can
+  // forget its scroll position. A list that stayed on screen is left alone.
+  let listTop = 0;
   const setPane = (p: Pane) => {
+    const was = drawn(listPane);
+    if (was) listTop = rowsBox.scrollTop;
     view.dataset.pane = p;
-    if (p !== 'reader' && openMsg && !readPane.getClientRects().length) { openMsg = ''; renderReader(); paintMarks(); }
+    closeUnseen();
+    if (was || !drawn(listPane)) return;
+    if (!rowsBox.scrollTop && listTop) rowsBox.scrollTop = listTop;
+    revealCursor();
   };
 
   // ── list pane
@@ -515,6 +531,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   // are as tall as the viewer's density and preview lines make them: measured.
   const AHEAD = 10;
   function fill() {
+    if (!drawn(rowsBox)) return;   // a hidden list has no height: it would draw every row
     let n = 0;
     while (limit < rows.length && n++ < 50 && rowsBox.scrollTop + rowsBox.clientHeight > rowsBox.scrollHeight - rowHeight(rowsBox) * AHEAD) grow();
   }
@@ -633,7 +650,6 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       return;
     }
     cursorMsg = openMsg = last.id;
-    listTop = rowsBox.scrollTop;
     setPane('reader');
     renderReader();
     paintMarks();
@@ -643,16 +659,11 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     if (unread.length) setFlags(unread, { seen: true }, t('Mark read'));
   }
 
-  // Where the list was when a conversation took its place (reading pane off,
-  // or a phone): a hidden list forgets its scroll position.
-  let listTop = 0;
   function closeThread() {
     openMsg = '';
     setPane('list');
     renderReader();
     paintMarks();
-    if (!rowsBox.scrollTop && listTop) rowsBox.scrollTop = listTop;
-    revealCursor();
   }
 
   // ───────────────────────────────────────────────────────────── actions
@@ -957,8 +968,9 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
 
   buildToolbar();
   refresh();
-  // the viewer's layout: rows change height with it, so refill and keep the cursor in view
-  mountLayout(view, listPane, { changed: () => { fill(); revealCursor(); } });
+  // the viewer's layout: rows change height with it, so refill and keep the
+  // cursor in view; and it may hide the open conversation
+  mountLayout(view, listPane, { changed: () => { closeUnseen(); fill(); revealCursor(); } });
 
   // Keys are commands (commands.ts): the keyboard, the shortcut sheet and the
   // tooltips all read this list.
@@ -968,7 +980,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     mail('mail.next', 'go', () => t('Next conversation'), ['j'], () => moveCursor(1)),
     mail('mail.prev', 'go', () => t('Previous conversation'), ['k'], () => moveCursor(-1)),
     mail('mail.open', 'go', () => t('Open conversation'), ['Enter', 'o'], () => { const th = cursorThread(); if (th) openThread(th); }),
-    mail('mail.search', 'go', () => t('Search'), ['/'], () => { search.focus(); search.select(); setPane('list'); }),
+    mail('mail.search', 'go', () => t('Search'), ['/'], () => { setPane('list'); search.focus(); search.select(); }),
     mail('mail.archive', 'triage', () => t('Archive'), ['e'], () => archive()),
     mail('mail.delete', 'triage', () => t('Delete'), ['#'], () => remove()),
     mail('mail.star', 'triage', () => t('Star or unstar'), ['s'], () => { const th = target(); if (th) toggleStar(th); }),
@@ -996,6 +1008,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     shown() {
       // dates are relative to now, and the viewer's zone may have changed
       tz = ctx.viewerTz();
+      closeUnseen();
       renderList(true);
     },
     key(e) {
