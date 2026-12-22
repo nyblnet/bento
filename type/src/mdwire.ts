@@ -66,6 +66,9 @@ const isEmptyBody = (body: Block[]): boolean =>
 /** Bring Markdown text into the document as one undoable step. Exported for the rig. */
 export function importMarkdown(ctx: FeatureContext, src: string, name = ''): number {
   if (ctx.store.locked) { ctx.toast(t('This is a view-only copy — it follows the live session but can’t change the document.')); return 0; }
+  // Whole new paragraphs carry no `ins` mark Review could list or reject, so a
+  // tracked document says no, as it does for table rows and footnotes.
+  if (ctx.store.doc.track) { ctx.toast(t('Turn off Track changes first — adding or replacing whole paragraphs cannot be recorded as a change.')); return 0; }
   const r = fromMarkdown(src, { mint: uid });
   if (!r.body.length) { ctx.toast(t('Nothing to import — the file is empty.')); return 0; }
   const caret = ctx.editor.caret();

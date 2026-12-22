@@ -15,6 +15,7 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "Turn off Track changes first — adding or replacing whole paragraphs cannot be recorded as a change.": "Desative primeiro o controle de alterações — adicionar ou substituir parágrafos inteiros não pode ser registrado como uma alteração.",
   "Import Markdown…": "Importar Markdown…",
   "Export as Markdown (.md)…": "Exportar como Markdown (.md)…",
   "Copy as Markdown": "Copiar como Markdown",

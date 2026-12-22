@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Turn off Track changes first — adding or replacing whole paragraphs cannot be recorded as a change.": "请先关闭修订跟踪——添加或替换整个段落无法记录为修订。",
   "Import Markdown…": "导入 Markdown…",
   "Export as Markdown (.md)…": "导出为 Markdown (.md)…",
   "Copy as Markdown": "复制为 Markdown",
