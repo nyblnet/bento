@@ -101,6 +101,7 @@ try {
   await page.waitForTimeout(200)
   const openBtn = page.locator('.dx-hist-open')
   ok(await openBtn.count() === 1, 'the Cell panel has "Show edit history"')
+  ok(await openBtn.evaluate((b) => b.scrollWidth <= b.clientWidth), 'and its label stays inside the button')
   await openBtn.click()
   await page.waitForSelector('.dx-hist .dx-hist-item', { timeout: 5000 }).catch(() => {})
   const dlg = await page.evaluate(() => {
