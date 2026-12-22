@@ -12,6 +12,30 @@ There is no server, so a break here would be permanent.
 bento.page; the versions are tagged development milestones, and the README's
 status is the authority. The first published version will say so here.
 
+## [Unreleased]
+
+- **Comments are threads, like Sheets and Excel 365.** Reply, edit or delete
+  your own comment or reply ("(edited)" shows, and the file records when),
+  resolve (it says who resolved it) and reopen. **Ctrl+Alt+M** (Sheets) and
+  **Shift+F2** (Excel) comment on the selected cell, or open its thread if it
+  has one; Escape closes it. Type **@** to mention a name this workbook knows
+  — a comment author or someone live in the session — picked from a list and
+  shown as a chip (there are no accounts, so nobody is notified). The 💬 pill
+  opens a **Comments panel** listing every thread in the workbook, filtered
+  by Open / Resolved / All, by sheet, and to the ones that mention you; a row
+  jumps to its cell, on its sheet. New fields (`edited`, `resolvedBy`,
+  `resolvedAt`, `mentions`) are optional and older builds keep them.
+- **A reply and a Resolve made at the same moment both survive.** Under live
+  collaboration a thread now merges per part — its text, its resolution and
+  each reply separately — instead of the whole sheet's comments being one
+  value where the last writer won. Undo follows the same rule: it takes back
+  your own change and leaves a reply someone made since, or a thread someone
+  deleted, as it is.
+- **Live sessions need the same sync version on both sides.** It is now 3. This
+  build and an earlier one ignore each other in a shared room instead of
+  drifting apart; files from an earlier build open with everything in them and
+  join the room as a new copy.
+
 ## [0.3.0] — unreleased
 
 The version that came out of watching somebody use 0.2.0.

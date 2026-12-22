@@ -20,6 +20,18 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "(edited)": "(editado)",
+  "1 reply": "1 resposta",
+  "{n} replies": "{n} respostas",
+  "Comments": "Comentários",
+  "Mentions me": "Mencionam-me",
+  "No comments match.": "Nenhum comentário corresponde.",
+  "No open comments.": "Não há comentários abertos.",
+  "Resolved by {name}": "Resolvido por {name}",
+  "Show": "Mostrar",
+  "Threads that @mention {name}": "Conversas que @mencionam {name}",
+  "Set your name in a comment first": "Defina primeiro o seu nome num comentário",
+  "whole sheet": "folha inteira",
   "(Blanks)": "(Vazios)",
   "(Select all)": "(Selecionar tudo)",
   "(blank)": "(vazio)",

@@ -298,7 +298,25 @@ export interface FlatComment {
   at: string
   text: string
   resolved: boolean
-  replies: Array<{ author: string; at: string; text: string }>
+  /** who resolved it, when it was resolved (absent while open) */
+  resolvedBy?: string
+  resolvedAt?: string
+  /** when the first comment's text was last edited */
+  edited?: string
+  /** names @mentioned anywhere in the thread */
+  mentions?: string[]
+  replies: Array<{ id?: string; author: string; at: string; text: string; edited?: string }>
+}
+
+/** Every name a thread's entries recorded as @mentioned. */
+const threadMentions = (c: Comment): string[] => {
+  const out: string[] = []
+  for (const e of [c, ...(c.replies ?? [])]) {
+    for (const n of Array.isArray(e?.mentions) ? e.mentions : []) {
+      if (typeof n === 'string' && !out.includes(n)) out.push(n)
+    }
+  }
+  return out
 }
 
 /**
@@ -332,7 +350,15 @@ export function flatComments(doc: DashDoc): FlatComment[] {
         at: c.at,
         text: c.text,
         resolved: c.resolved === true,
-        replies: (c.replies ?? []).map((x) => ({ author: x.author, at: x.at, text: x.text })),
+        ...(c.resolved === true && typeof c.resolvedBy === 'string' ? { resolvedBy: c.resolvedBy } : {}),
+        ...(c.resolved === true && typeof c.resolvedAt === 'string' ? { resolvedAt: c.resolvedAt } : {}),
+        ...(typeof c.edited === 'string' ? { edited: c.edited } : {}),
+        ...(threadMentions(c).length ? { mentions: threadMentions(c) } : {}),
+        replies: (c.replies ?? []).map((x) => ({
+          ...(typeof x.id === 'string' ? { id: x.id } : {}),
+          author: x.author, at: x.at, text: x.text,
+          ...(typeof x.edited === 'string' ? { edited: x.edited } : {}),
+        })),
       })
     }
   }
@@ -346,28 +372,21 @@ export function flatComments(doc: DashDoc): FlatComment[] {
 // and the agent API, so a comment written by assignment would be an edit with
 // no inverse and no op.
 //
-// They all ride on `setSheetProps`, which writes the WHOLE array as one value.
-// That has a real cost and it is stated rather than hidden: the inverse carries
-// the previous array (so a workbook of 500 threads makes ~75KB undo entries,
-// against a 24MB cap), and under collaboration the array is ONE last-writer-
-// wins register — two people adding a thread at the same instant keep one. That
-// is the same documented compromise slides' table `rows` makes. The fix is a
-// per-comment op keyed by id, exactly as `setView` is keyed by view id; it is
-// named in the report and is a drop-in replacement for `writeComments` below.
+// ONE THREAD PER PATCH (`setComment`, keyed by id), never the whole array. The
+// whole-array `setSheetProps` this used to write carried every thread in every
+// inverse (~75KB per keystroke at 500 threads) and was ONE last-writer-wins
+// register under collaboration, so a reply racing a Resolve kept one of the
+// two. The engine now splits each thread into parts (sync/commentsync.ts):
+// body, resolution, and one register per reply — so a reply and a resolve
+// made at the same instant both survive.
+//
+// Every factory starts from the RAW entry for its id and spreads it, so a
+// field this build has never heard of (a newer build's, a hand edit's) rides
+// through untouched — the additivity invariant (PLATFORM §3) in the one place
+// nobody would look for it. Entries this build cannot read are never touched
+// at all, because nothing rewrites the array any more.
 
-/**
- * THE FACTORIES BELOW REWRITE THE WHOLE ARRAY, so they must start from the RAW
- * one and not from `sheetComments`.
- *
- * `sheetComments` skips anything it cannot read — an entry from a newer build
- * with a shape this one does not recognise, or a hand edit. Mapping the READ
- * list back over the field would then delete every one of those as a side
- * effect of somebody clicking Reply: silent loss of another build's data, which
- * is precisely the additivity invariant (PLATFORM §3), failing in the one place
- * nobody would look for it. So entries are matched by id and passed through
- * untouched otherwise.
- */
-const rawComments = (sheet: TableSheet): unknown[] => {
+const rawComments = (sheet: Sheet): unknown[] => {
   const raw = (sheet as { comments?: unknown }).comments
   return Array.isArray(raw) ? raw : []
 }
@@ -375,14 +394,11 @@ const rawComments = (sheet: TableSheet): unknown[] => {
 const idOf = (c: unknown): string | undefined =>
   isObj(c) && typeof c.id === 'string' ? c.id : undefined
 
-/** Set the array, or DROP the key when it empties — an additive field that
- *  means "no comments" must be ABSENT, or adding and deleting one leaves the
- *  workbook changed and every reader diffs it. `freezeAt` states the same rule. */
-function writeComments(sheet: TableSheet, next: unknown[]): Patch {
-  return next.length
-    ? { op: 'setSheetProps', sheet: sheet.id, props: { comments: next } }
-    : { op: 'setSheetProps', sheet: sheet.id, props: {}, drop: ['comments'] }
-}
+const rawThread = (sheet: Sheet, id: string): Comment | undefined =>
+  rawComments(sheet).find((c) => idOf(c) === id) as Comment | undefined
+
+const put = (sheet: Sheet, id: string, comment?: Comment): Patch =>
+  ({ op: 'setComment', sheet: sheet.id, id, ...(comment ? { comment } : {}) })
 
 /** A fresh id. Random, never derived: two replicas must not mint the same one. */
 export function commentId(): string {
@@ -395,7 +411,7 @@ export function commentId(): string {
 /** Mint a comment, capturing what its anchor named at the time. */
 export function newComment(
   sheet: TableSheet, anchor: CommentAnchor, author: string, text: string,
-  computed?: Map<string, unknown[]>,
+  computed?: Map<string, unknown[]>, known: readonly string[] = [],
 ): Comment {
   const r = resolveAnchor(sheet, anchor)
   const was: NonNullable<Comment['was']> = {}
@@ -403,54 +419,256 @@ export function newComment(
   if (typeof r.row === 'number') was.row = r.row + 1
   const v = anchorValue(sheet, r, computed)
   if (v) was.value = v.length > WAS_CHARS ? `${v.slice(0, WAS_CHARS - 1)}…` : v
+  const mentions = mentionedNames(text, known)
   return {
     id: commentId(), anchor, author, text,
     at: new Date().toISOString(),
     ...(Object.keys(was).length ? { was } : {}),
+    ...(mentions.length ? { mentions } : {}),
   }
 }
 
-export function addCommentPatch(sheet: TableSheet, c: Comment): Patch {
-  return writeComments(sheet, [...rawComments(sheet), c])
+export function addCommentPatch(sheet: Sheet, c: Comment): Patch {
+  return put(sheet, c.id, c)
 }
 
 /** Nothing to reply to returns NOTHING — `commit([])` still pushes an undo
  *  entry, and a ⌘Z that visibly does nothing is a bug report (rowcol.ts). */
 export function replyPatch(
-  sheet: TableSheet, id: string, author: string, text: string,
+  sheet: Sheet, id: string, author: string, text: string, known: readonly string[] = [],
 ): Patch | null {
-  if (!sheetComments(sheet).some((c) => c.id === id)) return null
-  const reply: CommentReply = { id: commentId(), author, text, at: new Date().toISOString() }
-  return writeComments(sheet, rawComments(sheet).map((c) => {
-    if (idOf(c) !== id) return c
-    const t2 = c as Comment
-    return { ...t2, replies: [...(t2.replies ?? []), reply] }
-  }))
+  const cur = rawThread(sheet, id)
+  if (!cur || !sheetComments(sheet).some((c) => c.id === id)) return null
+  const mentions = mentionedNames(text, known)
+  const reply: CommentReply = {
+    id: commentId(), author, text, at: new Date().toISOString(),
+    ...(mentions.length ? { mentions } : {}),
+  }
+  return put(sheet, id, { ...cur, replies: [...(cur.replies ?? []), reply] })
 }
 
 /**
  * Resolve or reopen.
  *
- * Reopening DELETES the key rather than writing `false`. In memory the two are
- * the same; in the FILE they are not, and `resolved: false` would accumulate on
- * every thread anybody ever ticked, in every saved copy, forever — the argument
- * `setHidden` makes for `hidden`, with the wire hazard reversed: this key never
- * has to travel as a delete, because the whole array is rewritten anyway.
+ * Resolving records WHO and WHEN (`resolvedBy`/`resolvedAt`, as Sheets' and
+ * Excel's "Resolved by Sam" line does). Reopening DELETES all three keys
+ * rather than writing `false`: in memory the two are the same; in the FILE
+ * `resolved: false` would accumulate on every thread anybody ever ticked, in
+ * every saved copy, forever — so resolve → reopen is byte-identical.
  */
-export function setResolvedPatch(sheet: TableSheet, id: string, resolved: boolean): Patch | null {
-  const cur = sheetComments(sheet).find((c) => c.id === id)
+export function setResolvedPatch(
+  sheet: Sheet, id: string, resolved: boolean, by = '',
+): Patch | null {
+  const cur = rawThread(sheet, id)
   if (!cur || (cur.resolved === true) === resolved) return null
-  return writeComments(sheet, rawComments(sheet).map((c) => {
-    if (idOf(c) !== id) return c
-    if (resolved) return { ...(c as Comment), resolved: true }
-    const { resolved: _drop, ...rest } = c as Comment
-    return rest as Comment
-  }))
+  const { resolved: _r, resolvedBy: _b, resolvedAt: _a, ...rest } = cur
+  if (!resolved) return put(sheet, id, rest as Comment)
+  return put(sheet, id, {
+    ...rest, resolved: true,
+    ...(by ? { resolvedBy: by } : {}), resolvedAt: new Date().toISOString(),
+  } as Comment)
 }
 
-export function deleteCommentPatch(sheet: TableSheet, id: string): Patch | null {
-  if (!sheetComments(sheet).some((c) => c.id === id)) return null
-  return writeComments(sheet, rawComments(sheet).filter((c) => idOf(c) !== id))
+export function deleteCommentPatch(sheet: Sheet, id: string): Patch | null {
+  if (!rawThread(sheet, id)) return null
+  return put(sheet, id)
+}
+
+/**
+ * Edit the text of the thread's first comment (`reply` omitted) or of one
+ * reply. Stamps `edited` so every reader sees "(edited)" — a sentence that
+ * changed after somebody answered it has to say so. Unchanged text, or an
+ * entry that is not there, returns null.
+ */
+export function editCommentPatch(
+  sheet: Sheet, id: string, text: string, reply?: string, known: readonly string[] = [],
+): Patch | null {
+  const cur = rawThread(sheet, id)
+  const t2 = text.trim()
+  if (!cur || !t2) return null
+  const mentions = mentionedNames(t2, known)
+  const stamp = <T extends { text: string; mentions?: string[] }>(e: T): T => {
+    const { mentions: _m, ...rest } = e
+    return { ...rest, text: t2, edited: new Date().toISOString(), ...(mentions.length ? { mentions } : {}) } as unknown as T
+  }
+  if (reply === undefined) {
+    if (cur.text === t2) return null
+    return put(sheet, id, stamp(cur))
+  }
+  const reps = cur.replies ?? []
+  const at = reps.findIndex((r) => r && r.id === reply)
+  if (at < 0 || reps[at].text === t2) return null
+  return put(sheet, id, { ...cur, replies: reps.map((r, i) => (i === at ? stamp(r) : r)) })
+}
+
+/** Delete one reply. The thread stays — deleting the first comment is
+ *  deleting the thread, which is `deleteCommentPatch`. */
+export function deleteReplyPatch(sheet: Sheet, id: string, reply: string): Patch | null {
+  const cur = rawThread(sheet, id)
+  const reps = cur?.replies ?? []
+  if (!cur || !reps.some((r) => r && r.id === reply)) return null
+  const next = reps.filter((r) => !(r && r.id === reply))
+  const { replies: _x, ...rest } = cur
+  return put(sheet, id, (next.length ? { ...rest, replies: next } : rest) as Comment)
+}
+
+// --- @mentions ---------------------------------------------------------------
+//
+// DASH HAS NO ACCOUNTS. A mention is therefore of a NAME — one already seen in
+// this workbook as a comment author, or a collaborator's presence name — and
+// it notifies nobody: its only effects are a chip in the thread and the
+// panel's "Mentions me" filter, matched against the name this browser
+// comments as.
+//
+// EVERY NAME IS ATTACKER-CONTROLLED. Authors come from the file and from peers;
+// presence names come off the wire. So the parser returns SEGMENTS — plain
+// strings tagged text or mention — and the renderer builds them with
+// textContent. Nothing here produces markup, and nothing a name contains (a
+// `<`, a quote, an `@`, a newline, a right-to-left override) can become an
+// element or an attribute.
+
+/** Longest name that can be mentioned — a name is not a paragraph. */
+const NAME_MAX = 64
+
+/** A name fit to offer in the picker: trimmed, single-line, control and
+ *  bidi-override characters removed, bounded. '' when nothing is left. */
+export function cleanName(name: unknown): string {
+  if (typeof name !== 'string') return ''
+  // C0/C1 controls and the bidi embedding/override/isolate marks: a name must
+  // not be able to reorder the text around it in the thread.
+  const n = name.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ')
+    .replace(/\s+/g, ' ').trim()
+  return n.length > NAME_MAX ? n.slice(0, NAME_MAX).trim() : n
+}
+
+/** Every name that can be @mentioned: comment and reply authors anywhere in
+ *  the workbook, then `extra` (live presence), de-duplicated case-insensitively
+ *  in first-seen order. */
+export function knownNames(doc: DashDoc, extra: readonly string[] = []): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  const add = (n: unknown): void => {
+    const c = cleanName(n)
+    if (!c || seen.has(c.toLowerCase())) return
+    seen.add(c.toLowerCase())
+    out.push(c)
+  }
+  for (const sheet of doc.sheets) {
+    for (const c of sheetComments(sheet)) {
+      add(c.author)
+      for (const r of c.replies ?? []) add(r?.author)
+      for (const m of c.mentions ?? []) add(m)
+    }
+  }
+  for (const n of extra) add(n)
+  return out
+}
+
+export type MentionSegment = { text: string; mention?: false } | { text: string; mention: true; name: string }
+
+/** Is `c` a character that may FOLLOW a name (so "@Sam" does not match "@Samantha")? */
+const isBoundary = (c: string | undefined): boolean => c === undefined || !/[\p{L}\p{N}_]/u.test(c)
+
+/**
+ * Split text into plain runs and @mentions of KNOWN names, longest name first
+ * ("@Ann Lee" beats "@Ann"), case-insensitive. An "@" that names nobody stays
+ * plain text. `segments.map(s => s.text).join('') === text`, always.
+ */
+export function parseMentions(text: string, names: readonly string[]): MentionSegment[] {
+  const list = [...new Set(names.map(cleanName).filter(Boolean))].sort((a, b) => b.length - a.length)
+  const out: MentionSegment[] = []
+  let plain = ''
+  let i = 0
+  while (i < text.length) {
+    const ch = text[i]
+    const prev = i > 0 ? text[i - 1] : undefined
+    if (ch === '@' && isBoundary(prev)) {
+      const rest = text.slice(i + 1)
+      const low = rest.toLowerCase()
+      const hit = list.find((n) => low.startsWith(n.toLowerCase()) && isBoundary(rest[n.length]))
+      if (hit) {
+        if (plain) out.push({ text: plain })
+        plain = ''
+        out.push({ text: text.slice(i, i + 1 + hit.length), mention: true, name: hit })
+        i += 1 + hit.length
+        continue
+      }
+    }
+    plain += ch
+    i++
+  }
+  if (plain) out.push({ text: plain })
+  return out
+}
+
+/** The names a text mentions, in order, de-duplicated. */
+export function mentionedNames(text: string, names: readonly string[]): string[] {
+  const out: string[] = []
+  for (const s of parseMentions(text, names)) {
+    if (s.mention && !out.some((n) => n.toLowerCase() === s.name.toLowerCase())) out.push(s.name)
+  }
+  return out
+}
+
+/** Does this thread mention `me` anywhere — its first comment or a reply? */
+export function mentionsName(c: Comment, me: string): boolean {
+  const m = cleanName(me).toLowerCase()
+  if (!m) return false
+  const hit = (e: { text?: unknown; mentions?: unknown }): boolean =>
+    (Array.isArray(e.mentions) && e.mentions.some((n) => cleanName(n).toLowerCase() === m))
+    || (typeof e.text === 'string' && mentionedNames(e.text, [me]).length > 0)
+  return hit(c) || (c.replies ?? []).some((r) => !!r && hit(r))
+}
+
+/** The prefix being typed after an "@" right before the caret, or null. */
+export function mentionQuery(text: string, caret: number): { start: number; query: string } | null {
+  const before = text.slice(0, caret)
+  const at = before.lastIndexOf('@')
+  if (at < 0 || !isBoundary(at > 0 ? before[at - 1] : undefined)) return null
+  const q = before.slice(at + 1)
+  // a name may hold spaces ("Ann Lee"), never a line break, and is short
+  if (q.length > NAME_MAX || /[\n@]/.test(q)) return null
+  return { start: at, query: q }
+}
+
+/** Known names matching what is typed after "@": prefix matches first, then
+ *  names with a word starting there. Case-insensitive. */
+export function mentionMatches(names: readonly string[], query: string, limit = 6): string[] {
+  const q = query.toLowerCase()
+  const pre = names.filter((n) => n.toLowerCase().startsWith(q))
+  const word = names.filter((n) => !pre.includes(n) && n.toLowerCase().split(/\s+/).some((w) => w.startsWith(q)))
+  return [...pre, ...word].slice(0, limit)
+}
+
+// --- the panel's filter ------------------------------------------------------
+
+export type ThreadStatus = 'open' | 'resolved' | 'all'
+
+export interface ThreadFilter {
+  status: ThreadStatus
+  /** a sheet id, or '' for every sheet */
+  sheet: string
+  /** only threads that @mention this name ('' = no such filter) */
+  mentioning: string
+}
+
+/** The workbook's threads the panel shows: filtered, open before resolved,
+ *  newest activity first within each. */
+export function filterThreads(flat: FlatComment[], f: ThreadFilter, doc: DashDoc): FlatComment[] {
+  const bySheet = new Map(doc.sheets.map((s) => [s.id, s]))
+  const out = flat.filter((c) => {
+    if (f.status === 'open' && c.resolved) return false
+    if (f.status === 'resolved' && !c.resolved) return false
+    if (f.sheet && c.sheet !== f.sheet) return false
+    if (f.mentioning) {
+      const raw = sheetComments(bySheet.get(c.sheet)).find((x) => x.id === c.id)
+      if (!raw || !mentionsName(raw, f.mentioning)) return false
+    }
+    return true
+  })
+  const last = (c: FlatComment): string =>
+    c.replies.reduce((m, r) => (r.at > m ? r.at : m), c.at)
+  return out.sort((a, b) => Number(a.resolved) - Number(b.resolved) || (last(a) < last(b) ? 1 : last(a) > last(b) ? -1 : 0))
 }
 
 // --- who is commenting -------------------------------------------------------
@@ -495,6 +713,10 @@ export interface CommentsHost {
   grid: Grid
   /** the grid's host element — main.ts's `.dx-grid`. Markers and the pill live in it. */
   el: HTMLElement
+  /** live collaborators' presence names — offered by the @mention picker */
+  peerNames?: () => string[]
+  /** switch the grid to a sheet (the panel's jump crosses sheets); defaults to grid.setSheet */
+  showSheet?: (id: string) => void
 }
 
 /** Grid geometry this module has to agree with, read from the grid rather than
@@ -514,18 +736,28 @@ export class CommentsUI {
   private offs: Array<() => void> = []
   /** the thread just created, so its marker can announce itself once */
   private fresh: string | null = null
+  /** presence names for the picker; settable after mount (the session is built later) */
+  peerNames: () => string[] = () => []
+  private showSheet: (id: string) => void
+  /** the Comments panel, while it is open */
+  private panel: HTMLElement | null = null
+  private filter: ThreadFilter = { status: 'open', sheet: '', mentioning: '' }
 
   constructor(host: CommentsHost) {
     this.store = host.store
     this.grid = host.grid
     this.el = host.el
+    if (host.peerNames) this.peerNames = host.peerNames
+    this.showSheet = host.showSheet ?? ((id) => this.grid.setSheet(id))
 
     this.pill = document.createElement('button')
     this.pill.className = 'dxc-pill'
+    // THE PILL OPENS THE PANEL — every thread in the workbook, filterable, the
+    // way Excel's Comments pane and Sheets' comment history list them. The
+    // per-cell popover list is what a marker with several threads opens.
     this.pill.addEventListener('click', (e) => {
       e.stopPropagation()
-      const r = this.pill.getBoundingClientRect()
-      this.openList(r.left, r.top)
+      this.togglePanel()
     })
     this.el.appendChild(this.pill)
 
@@ -564,15 +796,32 @@ export class CommentsUI {
       this.refresh()
     }
 
-    // ⌘⌥M / Ctrl+Alt+M — Sheets' shortcut for the same act. It cannot collide
-    // with the grid's typing path, which main.ts gates on no modifier at all.
+    // ⌘⌥M / Ctrl+Alt+M — Sheets' shortcut — and Shift+F2, Excel's. It cannot
+    // collide with the grid's typing path, which main.ts gates on no modifier
+    // at all. With ⌘, `code` as well as `key`: ⌥M on a Mac types "µ". With Ctrl
+    // only the letter counts, because AltGr IS Ctrl+Alt on Windows: AltGr+M is
+    // how a German keyboard types µ, and that is a character, not a shortcut.
+    //
+    // CAPTURE phase, because select.ts maps F2 to "edit the cell" whatever the
+    // Shift key says — Shift+F2 must be ours before the grid sees it. Neither
+    // fires from inside a field: Shift+F2 in the formula bar is not a request
+    // to comment.
     this.onKey = (e: KeyboardEvent): void => {
-      if (!(e.metaKey || e.ctrlKey) || !e.altKey) return
-      if (e.key.toLowerCase() !== 'm') return
+      const tgt = e.target as HTMLElement | null
+      const inField = !!tgt && (tgt.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tgt.tagName))
+      const letterM = e.key.toLowerCase() === 'm'
+      const sheetsKey = e.altKey && (e.metaKey
+        ? letterM || e.code === 'KeyM'
+        : e.ctrlKey && letterM && !e.getModifierState?.('AltGraph'))
+      const excelKey = e.key === 'F2' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey
+      if (!sheetsKey && !excelKey) return
+      if (inField && !sheetsKey) return
+      if (inField && tgt?.closest('.dxc-pop, .dxc-panel')) return
       e.preventDefault()
+      e.stopPropagation()
       this.commentOnSelection()
     }
-    document.addEventListener('keydown', this.onKey)
+    document.addEventListener('keydown', this.onKey, true)
 
     this.refresh()
   }
@@ -591,11 +840,13 @@ export class CommentsUI {
   refresh(): void {
     this.paintMarkers()
     this.updatePill()
+    if (this.panel) this.renderPanel()
   }
 
   destroy(): void {
     this.obs?.disconnect()
-    document.removeEventListener('keydown', this.onKey)
+    document.removeEventListener('keydown', this.onKey, true)
+    this.closePanel()
     for (const off of this.offs) off()
     this.pill.remove()
     for (const el of this.el.querySelectorAll('.dxc-mark, .dxc-hmark')) el.remove()
@@ -607,8 +858,9 @@ export class CommentsUI {
     const all = sheetComments(sheet).length
     // THE PILL IS A LIST NOW, not the way in: adding a comment is the toolbar's
     // Comment tool (⌘⌥M), as in slides and spaces. With nothing to list it
-    // stands down instead of floating over the grid as a second entry point.
-    this.pill.hidden = all === 0
+    // stands down instead of floating over the grid as a second entry point —
+    // nothing in the WORKBOOK, since the panel it opens lists every sheet.
+    this.pill.hidden = !this.store.doc.sheets.some((s) => sheetComments(s).length > 0)
     this.pill.classList.toggle('dxc-pill-on', open > 0)
     this.pill.textContent = open ? `💬 ${open}` : '💬'
     this.pill.title = all
@@ -729,7 +981,18 @@ export class CommentsUI {
     const cell = this.el.querySelector<HTMLElement>('.dg-cell.dg-cursor')
     const r = cell?.getBoundingClientRect()
     const p = this.pill.getBoundingClientRect()
-    this.openCompose(anchor, r ? r.right : p.left, r ? r.bottom : p.top)
+    const x = r ? r.right : p.left
+    const y = r ? r.bottom : p.top
+    // A cell that already carries an open thread OPENS it, with the reply box
+    // focused — Sheets' ⌘⌥M and Excel's Shift+F2 both do this rather than
+    // starting a second thread on the same cell.
+    if (anchor.kind === 'cell') {
+      const a = anchor as { col: string; rid: number }
+      const here = sheetComments(sheet).find((c) => !c.resolved && c.anchor.kind === 'cell'
+        && (c.anchor as { col?: unknown }).col === a.col && (c.anchor as { rid?: unknown }).rid === a.rid)
+      if (here) { this.openThread(here.id, x, y); return }
+    }
+    this.openCompose(anchor, x, y)
   }
 
   /** Cell under the cursor → a cell anchor; nothing addressable → the sheet. */
@@ -763,6 +1026,7 @@ export class CommentsUI {
     ta.rows = 3
     ta.placeholder = t('What is wrong with this number?')
     pop.appendChild(ta)
+    this.mentionPicker(pop, ta)
 
     const foot = document.createElement('div')
     foot.className = 'dxc-foot'
@@ -772,7 +1036,7 @@ export class CommentsUI {
       if (!text) { ta.focus(); return }
       const live = this.sheet()
       if (!live) return
-      const c = newComment(live, anchor, author, text, this.computed())
+      const c = newComment(live, anchor, author, text, this.computed(), this.names())
       this.fresh = c.id
       this.store.commit(addCommentPatch(live, c))
       pop.remove()
@@ -798,6 +1062,7 @@ export class CommentsUI {
     if (!c) return
     const r = resolveAnchor(sheet, c.anchor)
     const pop = this.pop(x, y)
+    pop.dataset.thread = id
 
     this.head(pop, anchorLabel(sheet, r, c.was), r.state !== 'live'
       ? r.state === 'orphan' ? t('orphaned') : t('unknown anchor') : undefined)
@@ -821,26 +1086,60 @@ export class CommentsUI {
         : t('reads {value}').replace('{value}', now || '—'))
     }
 
+    if (c.resolved) {
+      this.note(pop, (c.resolvedBy
+        ? t('Resolved by {name}').replace('{name}', c.resolvedBy)
+        : t('Resolved')) + (c.resolvedAt ? ` · ${relTime(c.resolvedAt)}` : ''))
+    }
+
+    const names = this.names()
+    const me = commentAuthor().toLowerCase()
     const entries = document.createElement('div')
     entries.className = 'dxc-entries'
-    const entry = (author: string, at: string, text: string): void => {
+    const entry = (author: string, at: string, text: string, edited: unknown, replyId?: string): void => {
       const e = document.createElement('div')
       e.className = 'dxc-entry'
+      if (replyId) e.dataset.reply = replyId
       const b = document.createElement('b')
       b.textContent = author
       const when = document.createElement('span')
       when.className = 'dxc-when'
       when.textContent = relTime(at)
       when.title = at
+      e.append(b, when)
+      if (typeof edited === 'string') {
+        const ed = document.createElement('span')
+        ed.className = 'dxc-when dxc-edited'
+        ed.textContent = t('(edited)')
+        ed.title = edited
+        e.appendChild(ed)
+      }
       const p = document.createElement('p')
-      // textContent, never innerHTML: a comment is user text and the popover is
-      // in the editor's own document.
-      p.textContent = text
-      e.append(b, when, p)
+      // SEGMENTS, never innerHTML: a comment is user text, a name is user text,
+      // and the popover is in the editor's own document.
+      this.renderText(p, text, names)
+      e.appendChild(p)
+      // YOUR OWN entries can be edited and deleted, as in Sheets and Excel.
+      // "Own" is the name this browser comments as — dash has no accounts, so
+      // this is a courtesy against slips, not a permission.
+      if (!this.store.readOnly && me && cleanName(author).toLowerCase() === me) {
+        const tools = document.createElement('span')
+        tools.className = 'dxc-tools'
+        const edit = this.btn(t('Edit'), () => this.editEntry(pop, e, p, id, text, replyId), 'dxc-link')
+        tools.appendChild(edit)
+        if (replyId) {
+          tools.appendChild(this.btn(t('Delete'), () => {
+            const live = this.sheet()
+            if (live) { const pt = deleteReplyPatch(live, id, replyId); if (pt) this.store.commit(pt) }
+            this.openThread(id, x, y)
+          }, 'dxc-link dxc-danger'))
+        }
+        e.appendChild(tools)
+      }
       entries.appendChild(e)
     }
-    entry(c.author, c.at, c.text)
-    for (const rep of c.replies ?? []) entry(rep.author, rep.at, rep.text)
+    entry(c.author, c.at, c.text, c.edited)
+    for (const rep of c.replies ?? []) entry(rep.author, rep.at, rep.text, rep.edited, typeof rep.id === 'string' ? rep.id : undefined)
     pop.appendChild(entries)
 
     const who = this.authorRow(pop)
@@ -849,30 +1148,34 @@ export class CommentsUI {
     ta.rows = 2
     ta.placeholder = t('Reply…')
     pop.appendChild(ta)
+    this.mentionPicker(pop, ta)
 
     const foot = document.createElement('div')
     foot.className = 'dxc-foot'
-    const commit = (p: Patch | null): void => {
+    // A reply or a resolve keeps the thread OPEN, re-drawn, as Sheets does:
+    // you see your answer land. Only a delete closes it.
+    const commit = (p: Patch | null, close = false): void => {
       if (p) this.store.commit(p)
       pop.remove()
       this.refresh()
+      if (!close && p) this.openThread(id, x, y)
     }
     const reply = this.btn(t('Reply'), () => {
       const text = ta.value.trim()
       const author = setCommentAuthor(who.value) || t('Anonymous')
       const live = this.sheet()
       if (!text || !live) { ta.focus(); return }
-      commit(replyPatch(live, id, author, text))
+      commit(replyPatch(live, id, author, text, this.names()))
     }, 'dxc-primary')
     foot.append(
       reply,
       this.btn(c.resolved ? t('Reopen') : t('Resolve'), () => {
         const live = this.sheet()
-        if (live) commit(setResolvedPatch(live, id, !c.resolved))
+        if (live) commit(setResolvedPatch(live, id, !c.resolved, commentAuthor()))
       }),
       this.btn(t('Delete'), () => {
         const live = this.sheet()
-        if (live) commit(deleteCommentPatch(live, id))
+        if (live) commit(deleteCommentPatch(live, id), true)
       }, 'dxc-danger'),
     )
     if (r.state === 'live' && r.kind !== 'sheet') {
@@ -982,6 +1285,296 @@ export class CommentsUI {
     }
     this.grid.sel.moveTo(vrow, vcol)
     this.grid.paint()
+  }
+
+
+  // --- @mentions, editing ------------------------------------------------------
+
+  /** Names the picker offers: this workbook's authors, live presence, and you. */
+  private names(): string[] {
+    let peers: string[] = []
+    try { peers = this.peerNames() } catch { peers = [] }
+    return knownNames(this.store.doc, [...peers, commentAuthor()])
+  }
+
+  /** Comment text into `el`, @mentions as chips. Text nodes and textContent
+   *  only — a name or a comment can contain anything and must stay text. */
+  private renderText(el: HTMLElement, text: string, names: readonly string[]): void {
+    el.textContent = ''
+    for (const seg of parseMentions(text, names)) {
+      if (seg.mention) {
+        const chip = document.createElement('span')
+        chip.className = 'dxc-chip'
+        chip.textContent = seg.text
+        el.appendChild(chip)
+      } else el.appendChild(document.createTextNode(seg.text))
+    }
+  }
+
+  /**
+   * The @ picker under a textarea: type "@" and the names this workbook knows
+   * appear, filtered as you type. ↑/↓ choose, Enter or Tab inserts, Escape
+   * closes the PICKER only (the popover stays). Clicking a name inserts it.
+   */
+  private mentionPicker(pop: HTMLElement, ta: HTMLTextAreaElement): void {
+    const box = document.createElement('div')
+    box.className = 'dxc-mention'
+    box.setAttribute('role', 'listbox')
+    box.hidden = true
+    ta.insertAdjacentElement('afterend', box)
+    let items: string[] = []
+    let active = 0
+    let q: { start: number; query: string } | null = null
+    const close = (): void => { box.hidden = true; items = []; q = null }
+    const insert = (name: string): void => {
+      if (!q) return
+      const caret = ta.selectionStart ?? ta.value.length
+      const before = ta.value.slice(0, q.start)
+      const after = ta.value.slice(caret)
+      const ins = `@${name} `
+      ta.value = before + ins + after
+      const at = before.length + ins.length
+      ta.setSelectionRange(at, at)
+      close()
+      ta.focus()
+    }
+    const draw = (): void => {
+      box.textContent = ''
+      items.forEach((n, i) => {
+        const b = document.createElement('button')
+        b.type = 'button'
+        b.className = `dxc-mopt${i === active ? ' dxc-mopt-on' : ''}`
+        b.setAttribute('role', 'option')
+        b.textContent = n
+        b.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation() })
+        b.addEventListener('click', (e) => { e.stopPropagation(); insert(n) })
+        box.appendChild(b)
+      })
+      box.hidden = items.length === 0
+    }
+    const update = (): void => {
+      q = mentionQuery(ta.value, ta.selectionStart ?? ta.value.length)
+      items = q ? mentionMatches(this.names(), q.query) : []
+      active = 0
+      draw()
+    }
+    ta.addEventListener('input', update)
+    ta.addEventListener('click', update)
+    ta.addEventListener('blur', () => setTimeout(close, 150))
+    ta.addEventListener('keydown', (e) => {
+      if (box.hidden || !items.length) return
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        active = (active + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length
+        draw()
+      } else if ((e.key === 'Enter' && !e.metaKey && !e.ctrlKey) || e.key === 'Tab') {
+        e.preventDefault()
+        e.stopPropagation()
+        insert(items[active])
+      } else if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        close()
+      }
+    })
+    void pop
+  }
+
+  /** Swap one entry's text for an editor, in place. */
+  private editEntry(pop: HTMLElement, entry: HTMLElement, p: HTMLElement, id: string, text: string, replyId?: string): void {
+    if (entry.querySelector('.dxc-edit')) return
+    const ta = document.createElement('textarea')
+    ta.className = 'dxc-text dxc-edit'
+    ta.rows = 2
+    ta.value = text
+    p.replaceWith(ta)
+    this.mentionPicker(pop, ta)
+    const foot = document.createElement('div')
+    foot.className = 'dxc-foot'
+    const reopen = (): void => {
+      const r = pop.getBoundingClientRect()
+      this.openThread(id, r.left, r.top)
+    }
+    const save = this.btn(t('Save'), () => {
+      const live = this.sheet()
+      const pt = live ? editCommentPatch(live, id, ta.value, replyId, this.names()) : null
+      if (pt) this.store.commit(pt)
+      reopen()
+    }, 'dxc-primary')
+    foot.append(save, this.btn(t('Cancel'), reopen))
+    entry.querySelector('.dxc-tools')?.remove()
+    entry.appendChild(foot)
+    ta.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); save.click() }
+    })
+    ta.focus()
+    ta.setSelectionRange(ta.value.length, ta.value.length)
+  }
+
+  // --- the panel ---------------------------------------------------------------
+  //
+  // Every thread in the WORKBOOK — Excel's Comments pane, Sheets' comment
+  // history — filterable by status (open / resolved / all), by sheet, and to
+  // the threads that @mention the name you comment as. A row jumps to its cell
+  // (switching sheet if it has to) and opens the thread there.
+
+  togglePanel(): void {
+    if (this.panel) this.closePanel()
+    else this.openPanel()
+  }
+
+  openPanel(): void {
+    if (this.panel) { this.renderPanel(); return }
+    const el = document.createElement('aside')
+    el.className = 'dxc-panel'
+    el.setAttribute('role', 'complementary')
+    el.setAttribute('aria-label', t('Comments'))
+    el.tabIndex = -1
+    el.addEventListener('keydown', (e) => {
+      e.stopPropagation()
+      if (e.key === 'Escape') { e.preventDefault(); this.closePanel() }
+    })
+    document.body.appendChild(el)
+    this.panel = el
+    this.renderPanel()
+    el.focus()
+  }
+
+  closePanel(): void {
+    this.panel?.remove()
+    this.panel = null
+  }
+
+  private renderPanel(): void {
+    const el = this.panel
+    if (!el) return
+    const doc = this.store.doc
+    // keep focus on the control being used across a re-render
+    const focused = (document.activeElement as HTMLElement | null)?.dataset?.ctl
+    el.textContent = ''
+
+    const head = document.createElement('div')
+    head.className = 'dxc-phead'
+    const title = document.createElement('span')
+    title.textContent = t('Comments')
+    const shut = document.createElement('button')
+    shut.className = 'dxc-pclose'
+    shut.textContent = '✕'
+    shut.title = t('Close (Esc)')
+    shut.setAttribute('aria-label', t('Close (Esc)'))
+    shut.addEventListener('click', () => this.closePanel())
+    head.append(title, shut)
+    el.appendChild(head)
+
+    const bar = document.createElement('div')
+    bar.className = 'dxc-pfilters'
+    const status = document.createElement('select')
+    status.className = 'dxc-pstatus'
+    status.dataset.ctl = 'status'
+    status.setAttribute('aria-label', t('Show'))
+    for (const [v, label] of [['open', t('Open')], ['resolved', t('Resolved')], ['all', t('All')]] as const) {
+      const o = document.createElement('option')
+      o.value = v
+      o.textContent = label
+      status.appendChild(o)
+    }
+    status.value = this.filter.status
+    status.addEventListener('change', () => { this.filter.status = status.value as ThreadStatus; this.renderPanel() })
+    const sheetSel = document.createElement('select')
+    sheetSel.className = 'dxc-psheet'
+    sheetSel.dataset.ctl = 'sheet'
+    sheetSel.setAttribute('aria-label', t('Sheet'))
+    const all = document.createElement('option')
+    all.value = ''
+    all.textContent = t('All sheets')
+    sheetSel.appendChild(all)
+    for (const s of doc.sheets) {
+      const o = document.createElement('option')
+      o.value = s.id
+      o.textContent = s.name || t('(untitled sheet)')
+      sheetSel.appendChild(o)
+    }
+    if (this.filter.sheet && !doc.sheets.some((s) => s.id === this.filter.sheet)) this.filter.sheet = ''
+    sheetSel.value = this.filter.sheet
+    sheetSel.addEventListener('change', () => { this.filter.sheet = sheetSel.value; this.renderPanel() })
+    const me = commentAuthor()
+    const mine = document.createElement('label')
+    mine.className = 'dxc-pmine'
+    const box = document.createElement('input')
+    box.type = 'checkbox'
+    box.dataset.ctl = 'mine'
+    box.checked = !!this.filter.mentioning
+    box.disabled = !me
+    box.addEventListener('change', () => { this.filter.mentioning = box.checked ? commentAuthor() : ''; this.renderPanel() })
+    const lbl = document.createElement('span')
+    lbl.textContent = t('Mentions me')
+    mine.title = me ? t('Threads that @mention {name}').replace('{name}', me) : t('Set your name in a comment first')
+    mine.append(box, lbl)
+    bar.append(status, sheetSel, mine)
+    el.appendChild(bar)
+
+    const list = document.createElement('div')
+    list.className = 'dxc-plist'
+    const names = this.names()
+    const shown = filterThreads(flatComments(doc), this.filter, doc)
+    if (!shown.length) {
+      const empty = document.createElement('p')
+      empty.className = 'dxc-note dxc-pempty'
+      empty.textContent = this.filter.status === 'open' ? t('No open comments.') : t('No comments match.')
+      list.appendChild(empty)
+    }
+    for (const f of shown) {
+      const item = document.createElement('button')
+      item.className = `dxc-pitem${f.resolved ? ' dxc-done' : ''}`
+      item.dataset.thread = f.id
+      const where = document.createElement('span')
+      where.className = 'dxc-where'
+      where.textContent = [f.sheetName, f.ref || (f.kind === 'sheet' ? t('whole sheet') : '')].filter(Boolean).join(' · ')
+        + (f.live ? '' : ` · ${t('orphaned')}`)
+      const who = document.createElement('span')
+      who.className = 'dxc-pwho'
+      const b = document.createElement('b')
+      b.textContent = f.author
+      const when = document.createElement('span')
+      when.className = 'dxc-when'
+      when.textContent = relTime(f.at)
+      when.title = f.at
+      who.append(b, when)
+      const line = document.createElement('span')
+      line.className = 'dxc-line'
+      this.renderText(line, f.text, names)
+      item.append(where, who, line)
+      const meta: string[] = []
+      if (f.replies.length) meta.push((f.replies.length === 1 ? t('1 reply') : t('{n} replies')).replace('{n}', String(f.replies.length)))
+      if (f.resolved) meta.push(f.resolvedBy ? t('Resolved by {name}').replace('{name}', f.resolvedBy) : t('Resolved'))
+      if (meta.length) {
+        const m = document.createElement('span')
+        m.className = 'dxc-pmeta'
+        m.textContent = meta.join(' · ')
+        item.appendChild(m)
+      }
+      item.addEventListener('click', (e) => { e.stopPropagation(); this.jump(f.sheet, f.id) })
+      list.appendChild(item)
+    }
+    el.appendChild(list)
+    if (focused) el.querySelector<HTMLElement>(`[data-ctl="${focused === 'mine' ? 'mine' : focused === 'sheet' ? 'sheet' : 'status'}"]`)?.focus()
+  }
+
+  /** From the panel: show the thread's sheet, put the cursor on its cell, open it. */
+  private jump(sheetId: string, id: string): void {
+    const cur = this.sheet()
+    if (!cur || cur.id !== sheetId) this.showSheet(sheetId)
+    const sheet = this.sheet()
+    if (!sheet || sheet.id !== sheetId) return
+    const c = sheetComments(sheet).find((x) => x.id === id)
+    if (!c) return
+    const r = resolveAnchor(sheet, c.anchor)
+    if (r.state === 'live' && r.kind !== 'sheet') this.goTo(r)
+    const pr = this.panel?.getBoundingClientRect()
+    const cell = this.el.querySelector<HTMLElement>('.dg-cell.dg-cursor')?.getBoundingClientRect()
+    const x = pr ? pr.left - 312 : (cell ? cell.right : 80)
+    const y = cell && r.kind === 'cell' ? cell.top : (pr ? pr.top + 40 : 80)
+    this.openThread(id, x, y)
   }
 
   // --- popover furniture -------------------------------------------------------

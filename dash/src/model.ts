@@ -21,6 +21,7 @@
 // and reships the whole column on every edit under collab.
 
 import { validatePlacements } from './placement.ts'
+import { keyComments } from './commentparts.ts'
 
 export const FORMAT = 'bento/dash'
 export const FORMAT_VERSION = 1
@@ -991,6 +992,14 @@ export function parseDoc(json: string): ParseResult {
   // identity once and keeps it.
   const docId = typeof raw.docId === 'string' && raw.docId ? raw.docId : newDocId()
   if (docId !== raw.docId) repairs.push({ what: 'doc-id', id: '', became: docId })
+  if (!frozen) {
+    for (const s of sheets) {
+      const own = s as { comments?: unknown }
+      if (!Array.isArray(own.comments)) continue
+      own.comments = JSON.parse(JSON.stringify(own.comments)) // the caller keeps what it passed
+      for (const x of keyComments(own)) repairs.push({ what: x.id ? 'duplicate-id' : 'missing-id', ...x })
+    }
+  }
   const doc = { ...raw, format: FORMAT, version, docId, sheets } as unknown as DashDoc
   // A placement that cannot be honoured is dropped, and the table fills its own
   // sheet — what an older build shows for it anyway. NOT for a frozen file: a
@@ -1188,6 +1197,10 @@ export interface CommentReply {
   /** ISO 8601, UTC. The reader's locale formats it; the file never carries one. */
   at: string
   text: string
+  /** ISO time of the last edit of `text`; absent = never edited. Additive. */
+  edited?: string
+  /** names @mentioned in `text`, as typed — plain strings, never markup. Additive. */
+  mentions?: string[]
   [extra: string]: unknown
 }
 
@@ -1205,6 +1218,13 @@ export interface Comment {
    * interface produces no diff for every other reader to notice.
    */
   resolved?: boolean
+  /** who resolved it and when — written with `resolved`, removed with it. Additive. */
+  resolvedBy?: string
+  resolvedAt?: string
+  /** ISO time of the last edit of `text`; absent = never edited. Additive. */
+  edited?: string
+  /** names @mentioned in `text`, as typed — plain strings, never markup. Additive. */
+  mentions?: string[]
   /**
    * What the anchor NAMED when the comment was written — the column's name, the
    * 1-based row, and the cell's value as it was DISPLAYED.

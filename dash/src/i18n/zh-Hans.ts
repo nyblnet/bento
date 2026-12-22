@@ -7,6 +7,18 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "(edited)": "（已编辑）",
+  "1 reply": "1 条回复",
+  "{n} replies": "{n} 条回复",
+  "Comments": "评论",
+  "Mentions me": "提及我",
+  "No comments match.": "没有匹配的评论。",
+  "No open comments.": "没有未解决的评论。",
+  "Resolved by {name}": "已由 {name} 解决",
+  "Show": "显示",
+  "Threads that @mention {name}": "@提及 {name} 的讨论",
+  "Set your name in a comment first": "请先在评论中设置你的名字",
+  "whole sheet": "整个工作表",
   "(Blanks)": "（空白）",
   "(Select all)": "（全选）",
   "(blank)": "（空白）",
