@@ -1442,6 +1442,7 @@ export class Editor {
   /** The theme gallery: restyle the whole deck, one click = one undo step. */
   private openThemes() {
     if (this.store.readOnly) return
+    this.sorter?.close() // it covers the canvas the live preview is drawn on
     openThemeGallery(this.store, {
       beforeApply: () => this.canvas.commitTextEdit(),
       toast: (m) => this.toast(m),
@@ -5432,6 +5433,9 @@ export class Editor {
 
   /** File ▸ Check accessibility: the deck's findings, each with a jump and its fixes (a11ycheck.ts). Toggles. */
   private checkAccessibility() {
+    // the pane lives on the canvas, which the sorter covers: show it, never
+    // toggle one off that nobody could see
+    if (this.sorter?.open) { this.sorter.close(); if (this.root.querySelector('.ed-a11y-pane')) return }
     openA11yCheck({
       store: this.store,
       root: this.root,
