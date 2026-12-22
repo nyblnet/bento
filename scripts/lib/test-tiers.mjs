@@ -71,6 +71,7 @@ export const ENTRIES = [
   { rig: 'test-type-focus-browser.mjs', tier: 'full', why: 'about 15 s here: three browser contexts, 40 typed lines past a repagination, screenshot pixel sampling and a reload; the sentence and word rules themselves are in test-type-writing.ts (fast)' },
   { rig: 'test-type-stylecheck-browser.mjs', tier: 'full', why: 'about 9 s here: one page driven through the menu, the tooltip and settings, plus two 50-keystroke latency runs; the linter itself is test-type-prose.ts (fast)' },
   { rig: 'test-type-perf-browser.mjs', tier: 'full', why: 'about 20 s here: loads and types into a 150-page contract, with latency budgets that need a quiet machine; the long-document counters it guards are cheap only end to end' },
+  { rig: 'test-type-password-browser.mjs', tier: 'full', why: 'about 15 s: two 4 s waits on the autosave debounce (proving no plaintext reaches IndexedDB) and a 300k-round key derivation per unlock' },
   { rig: 'test-talk-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for talk: boots from file://, posts, reopens its saved copy (2 s)' },
   { rig: 'test-form-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for form: boots the built shell, fills a form copy and imports the sealed response (4 s)' },
   { rig: 'test-draw-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for draw: boots the built shell, saves and reopens (about 3 s)' },

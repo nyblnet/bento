@@ -9,7 +9,10 @@ import './styles.css';
 import { configureApp } from '../../kernel/src/app.ts';
 import {
   capturePristine, readEmbeddedDoc, saveFile, currentFileName, canWriteInPlace, isBodySealed,
+  parseEnvelope,
 } from '../../kernel/src/save.ts';
+import { passwordGate, passwordRows } from './password.ts';
+import { initCollab } from './collab.ts';
 import { ICONS } from './icons.ts';
 import { t } from './i18n.ts';
 import { tools, menuItems, panels, matchKey, readyFns, paginatedFns, selectionFns, text as labelText, type FeatureContext } from './features.ts';
@@ -78,6 +81,28 @@ function sampleDoc(): TypeDoc {
 }
 
 const embedded = readEmbeddedDoc() ?? '';
+// A password-protected file (a `bento/enc` envelope in the plaintext block).
+// The loader decides the app mounted by reading window.bento the moment this
+// script returns, and an app waiting for a password has no document yet — so
+// the `{ locked }` stub is published SYNCHRONOUSLY, before the gate (slides
+// learned this in 1.2.4–1.2.8: without it every loader path read as refused
+// and painted "could not start" over the gate). boot() replaces it wholesale.
+const envelope = parseEnvelope(embedded);
+if (envelope) {
+  (window as unknown as { bento: unknown }).bento = { format: FORMAT, locked: true };
+  document.title = 'bento/type';   // neutral while sealed, as the saved file's title is
+  passwordGate(envelope, boot);
+} else {
+  boot(embedded);
+}
+
+// The whole app, from a document's JSON. A FUNCTION (not top-level code) only
+// so an encrypted file can call it after its gate, which is asynchronous: the
+// shell loader may run this module as a classic script or through `new
+// Function`, where a top-level await is a syntax error. The body is left at
+// its old indentation on purpose — it is the same code it was, and re-indenting
+// twelve hundred lines would collide with every open change to this file.
+function boot(embedded: string): void {
 const parsed = parseDoc(embedded);
 let doc: TypeDoc;
 let loadNote = '';
@@ -555,6 +580,12 @@ const saveSections = (): Array<[string, Row[]]> => [
   ['', [
     [ICONS.copy, t('Save a copy…'), t('A backup of this document for yourself — same document, same live session (⇧⌘S)'), () => void save(true)],
   ]],
+  ['', passwordRows({
+    docId: () => store.doc.docId,
+    save: () => save(),
+    repaint: () => paintTitle(),
+    toast: (m) => toast(m),
+  })],
 ];
 
 const MENUS: Array<[trigger: string, menu: string, fill: () => void]> = [
@@ -1322,5 +1353,5 @@ if (window.innerWidth < 700) document.querySelector('.t-main')!.classList.add('t
 for (const f of readyFns()) f(featureCtx);
 // Live collaboration (bento-sync) — dormant unless the doc carries collab
 // creds or the user opts in via the Share button; see src/collab.ts.
-import { initCollab } from './collab.ts';
 initCollab(store, editor);
+}   // boot()
