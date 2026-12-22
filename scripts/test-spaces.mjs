@@ -107,6 +107,12 @@ const RIGS = [
   // "More properties", views and relations of a type, Markdown `type:`, the
   // agent verbs, what an older build and an older sync peer do, CRDT merges
   { name: 'collections', file: 'scripts/test-spaces-collections.ts' },
+  // formula properties: the language, hostile expressions, cycles, views, the
+  // agent verbs, Markdown and an older build. Date arithmetic and a reader's
+  // today(), so the trail's zones: Kiritimati and Niue bracket every hour
+  // where "which day is it" has two answers, Berlin has a DST night.
+  // (Loads the app through scripts/lib/ts-resolve-hooks.mjs itself.)
+  { name: 'formula', file: 'scripts/test-spaces-formula.ts', tzs: TZS_TRAIL },
   { name: 'size',    file: 'scripts/test-spaces-size.mjs' },
   // Revision tracking has no timezone dependency; the browser rig needs the
   // built spaces shell and Playwright/Chrome (the CI browser job provides both).
@@ -128,6 +134,9 @@ const RIGS = [
   // the manager, a page of it showing exactly its fields, a view of it, one
   // undo per action, light and dark
   { name: 'collections-browser', file: 'scripts/test-spaces-collections-browser.mjs' },
+  // a formula made through "New property" with trusted input: completion,
+  // preview, header and table, Due edited live, sort, one undo, light and dark
+  { name: 'formula-browser', file: 'scripts/test-spaces-formula-browser.mjs' },
   { name: 'encrypted-browser', file: 'scripts/test-spaces-encrypted-browser.mjs' },
   // the older-copy warning and the recovery-off notice, in the built shell
   { name: 'recovery-browser', file: 'scripts/test-spaces-recovery-browser.mjs' },

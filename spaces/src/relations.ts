@@ -572,6 +572,8 @@ export function computedMd(ctx: RelCtx, page: Page): string[] {
  */
 export function exportGroups(
   ctx: RelCtx, field: FieldSpec | undefined, values: Array<Map<string, unknown>>,
+  /** the columns of a field that declares none: a text formula's (formula.ts formulaColumns) */
+  worked?: FieldOption[],
 ): { seat: (v: unknown) => number; label: (v: unknown) => string | undefined } {
   if (field?.vt === 'relation') {
     const cols = relationColumns(ctx, field, values)
@@ -581,7 +583,7 @@ export function exportGroups(
       label: (v) => relationLabel(ctx, v) || cols[cols.length - 1].label,
     }
   }
-  const cols = columnsOf(field) ?? []
+  const cols = columnsOf(field) ?? worked ?? []
   const at = new Map(cols.map((c, i) => [c.id, i]))
   return {
     seat: (v) => at.get(columnIdOf(field, v)) ?? Number.MAX_SAFE_INTEGER,

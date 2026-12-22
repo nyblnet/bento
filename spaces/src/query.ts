@@ -62,6 +62,8 @@ import { fieldByKey, optionOf, type FieldSpec } from './fields.ts'
 import { todayISO, stepDay } from './journal.ts'
 import { t } from './i18n.ts'
 import { isChecked, relIds } from './fieldkinds.ts'
+import { valueField, isFormula } from './formula.ts'
+import { fieldsOf } from './fields.ts'
 
 /**
  * The operators. PERMANENT — every one of these ships into files on other
@@ -261,8 +263,10 @@ export const DATE_WINDOWS: DateWindow[] = ['today', 'week', 'month', 'past', 'fu
 /** The clauses this build can see — shape-checked, nothing else. */
 export function clausesOf(filter: unknown): Clause[] {
   if (!filter || typeof filter !== 'object') return []
-  const raw = (filter as { where?: unknown }).where
-  if (!Array.isArray(raw)) return []
+  const where = (filter as { where?: unknown }).where
+  const computed = (filter as { computed?: unknown }).computed
+  // `computed` holds the conditions on FORMULA fields — see storeClauses
+  const raw = [...(Array.isArray(where) ? where : []), ...(Array.isArray(computed) ? computed : [])]
   const out: Clause[] = []
   for (const c of raw) {
     if (!c || typeof c !== 'object') continue
@@ -273,6 +277,37 @@ export function clausesOf(filter: unknown): Clause[] {
     out.push({ key, op: op as QueryOp, v: typeof v === 'string' || typeof v === 'number' ? v : undefined })
   }
   return out
+}
+
+/**
+ * Write a clause list back onto a filter, in place.
+ *
+ * A CONDITION ON A FORMULA GOES IN ITS OWN LIST, `computed`, and that is the
+ * additivity rule rather than tidiness. A build that predates formulas would
+ * evaluate a `where` clause on one against a value no page stores — "Days left
+ * is less than 3" against nothing — and hide every row, silently. `computed`
+ * is a filter key it does not know: it applies the rest, shows MORE than was
+ * asked, and says "A filter here is newer than this build and was not
+ * applied." This build reads both lists as one (clausesOf), in that order.
+ *
+ * UNDER `any`, one formula condition takes the WHOLE list with it. "Todo OR
+ * overdue" split in two would leave the older build applying "Todo" alone and
+ * hiding the overdue rows — fewer than was asked, the thing `computed` exists
+ * to prevent.
+ *
+ * An empty list is DELETED, never stored, and `any` goes with fewer than two
+ * conditions — the rule every key of a filter follows, so a view conditioned
+ * and cleared is byte-identical to one nobody touched.
+ */
+export function storeClauses(f: Record<string, unknown>, list: Clause[], doc: SpacesDoc): void {
+  const fx = list.filter((c) => isFormula(fieldByKey(doc, c.key)))
+  const computed = fx.length && list.length > 1 && f.any === true ? list : fx
+  const where = list.filter((c) => !computed.includes(c))
+  if (where.length) f.where = where
+  else delete f.where
+  if (computed.length) f.computed = computed
+  else delete f.computed
+  if (list.length < 2) delete f.any
 }
 
 /** Is this filter's clause list ORed rather than ANDed? */
@@ -446,7 +481,8 @@ export function clausePasses(
   doc: SpacesDoc, values: Map<string, unknown>, c: Clause, page?: Page, today?: string,
 ): boolean | undefined {
   if (!OPS.has(c.op)) return undefined
-  const field = PAGE_KEYS.has(c.key) ? undefined : fieldByKey(doc, c.key)
+  // a formula is asked about as what it RETURNS (formula.ts valueField)
+  const field = PAGE_KEYS.has(c.key) ? undefined : valueField(fieldsOf(doc), fieldByKey(doc, c.key))
   const value = PAGE_KEYS.has(c.key)
     ? (c.key === ':title' ? (page?.title ?? '') : undefined)
     : values.get(c.key)
@@ -540,7 +576,7 @@ export function passesClauses(
  * the catalogs' to choose.
  */
 export function clauseSummary(doc: SpacesDoc, c: Clause): string {
-  const f = PAGE_KEYS.has(c.key) ? undefined : fieldByKey(doc, c.key)
+  const f = PAGE_KEYS.has(c.key) ? undefined : valueField(fieldsOf(doc), fieldByKey(doc, c.key))
   const field = f ? f.label : PAGE_KEYS.has(c.key) ? pageKeyLabel(c.key) : c.key
   // "Done is checked", with no value after it: the operand is implied
   if (f?.vt === 'checkbox' && (c.op === 'eq' || c.op === 'ne')) {

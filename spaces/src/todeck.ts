@@ -73,6 +73,8 @@ import {
 } from './fields.ts'
 import { chipText } from './fieldkinds.ts'
 import { relCtx, exportGroups, labelFor } from './relations.ts'
+import { withFormulas, valueField, isFormula, formulaColumns } from './formula.ts'
+import { locale } from './i18n.ts'
 import { esc } from './sanitize.ts'
 import { outlineOf } from './nav.ts'
 // TYPE-ONLY, and that is the whole cross-zone contract — see the header.
@@ -905,21 +907,23 @@ function viewSlides(
   const doc = ctx.doc
   const groupKey = String((b as { groupBy?: unknown }).groupBy ?? 'status')
   const grouped = String((b as { layout?: unknown }).layout ?? 'board') !== 'list'
-  const field = fieldByKey(doc, groupKey)
+  // formulas computed first, and read as what they return, as on screen
+  const field = valueField(fieldsOf(doc), fieldByKey(doc, groupKey))
   const rows = sortRows(
     doc,
-    viewRows(doc, (b as { source?: unknown }).source)
+    withFormulas(viewRows(doc, (b as { source?: unknown }).source), fieldsOf(doc), undefined, locale())
       .filter((r) => passesFilter(doc, r.values, (b as { filter?: unknown }).filter)),
     (b as { sort?: unknown }).sort)
   // the board's columns, in its order — a select's, a box's or a relation's
   // (relations.ts exportGroups) — and every value in words, never an id
   const rctx = relCtx(doc)
-  const groups = exportGroups(rctx, field, rows.map((r) => r.values))
+  const groups = exportGroups(rctx, field, rows.map((r) => r.values),
+    isFormula(fieldByKey(doc, groupKey)) ? formulaColumns(rows, groupKey) : undefined)
   const seat = (r: (typeof rows)[number]): number => groups.seat(r.values.get(groupKey))
   const ordered = grouped
     ? rows.map((r, i) => ({ r, i })).sort((a, c) => (seat(a.r) - seat(c.r)) || (a.i - c.i)).map((x) => x.r)
     : rows
-  const others = fieldsOf(doc).filter((f) => f.key !== groupKey)
+  const others = fieldsOf(doc).filter((f) => f.key !== groupKey).map((f) => valueField(fieldsOf(doc), f)!)
   const lines = ordered.map((r) => ({
     title: r.page.title,
     group: grouped ? (groups.label(r.values.get(groupKey)) ?? '—') : '',

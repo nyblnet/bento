@@ -20,7 +20,7 @@ import {
   fieldByKey, fieldsOf, optionOf, viewRows, headerLength, propBlockOf,
   passesFilter, filterCount, unknownFilterKeys, unknownSourceKeys,
   sortRows, unknownSortKeys, sortDirOf, layoutOf, nextLayout,
-  type ViewSort, type FieldSpec, type ViewLayout, type IssueRow,
+  type ViewSort, type FieldSpec, type ViewLayout, type IssueRow, type FieldOption,
 } from './fields'
 import { ganttModel } from './gantt.ts'
 import { isLinkType, checkWord, columnsOf, columnIdOf } from './fieldkinds.ts'
@@ -33,6 +33,8 @@ import {
 import { relationProp, computedRows, chipRow, rollupNode } from './relationui.ts'
 import { typeOfPage, typeById, typeColumns } from './collections.ts'
 import { typedStrip } from './collectionsui.ts'
+import { isFormula, valueField, withFormulas, formulaColumns } from './formula.ts'
+import { appendFormulaChips, formulaPropBlock, formulaCell } from './formulaui.ts'
 import { workloadModel, workloadOption, bucketField } from './workload.ts'
 import { todayISO } from './journal.ts'
 // THE SHARED CHART ENGINE, from the kernel and not from this app. dash already
@@ -262,6 +264,8 @@ export function renderBlocks(page: Page, doc: SpacesDoc, opts: RenderOpts = {}):
     }
   })
   if (strip) strip.append(...computed)
+  // the page's FORMULAS close its header strip — computed, never stored
+  if (strip) appendFormulaChips(strip, doc, page, opts.editable === true)
   // A TYPED PAGE's strip shows its type's fields in its order and keeps every
   // other value behind "More properties" — read-time only (collectionsui.ts)
   if (strip && typed) typedStrip(strip, page, doc, opts)
@@ -614,6 +618,10 @@ export function renderBlock(b: Block, doc: SpacesDoc, opts: RenderOpts = {}, cal
       const value = (b as { value?: unknown }).value
       el.classList.add('sp-prop')
       el.dataset.field = key
+      // a value an older build left for a FORMULA: the formula wins (formulaui.ts)
+      if (isFormula(f)) {
+        return formulaPropBlock(el, doc, doc.pages.find((p) => p.blocks.includes(b)), f!, opts.editable === true)
+      }
 
       const label = document.createElement('span')
       label.className = 'sp-prop-key'
@@ -1444,10 +1452,12 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
   const layout = String((b as { layout?: unknown }).layout ?? 'board')
   const calSpan = (b as { span?: unknown }).span
   const groupKey = String((b as { groupBy?: unknown }).groupBy ?? 'status')
-  const field = fieldByKey(doc, groupKey)
+  // a formula groups, filters and sorts as what it RETURNS (formula.ts)
+  const computedGroup = isFormula(fieldByKey(doc, groupKey))
+  const field = valueField(fieldsOf(doc), fieldByKey(doc, groupKey))
   const filter = (b as { filter?: unknown }).filter
   const sort = (b as { sort?: unknown }).sort
-  const all = viewRows(doc, (b as { source?: unknown }).source)
+  const all = withFormulas(viewRows(doc, (b as { source?: unknown }).source), fieldsOf(doc), undefined, locale())
   const rows = sortRows(doc, all.filter((r) => passesFilter(doc, r.values, filter, r.page)), sort)
   // one walk for every relation question this view asks (relations.ts)
   const rctx: RelCtx = relCtx(doc)
@@ -1684,19 +1694,22 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
     // picker and the same writer the issue's own header strip uses — one path,
     // so `value` and `html` can never fall out of step.
     const own = opts.editable && field && propBlockOf(page, groupKey)
+    // never for a FORMULA: a block an older build left for one is not its value
+    const mine = computedGroup ? undefined : own
     // grouped by a RELATION, the column already names the page — the chips
     // on the card would only say it again
     if (field?.vt === 'relation') {
       // nothing
+    // grouped by a BOX, the group chip is the box itself
     } else if (field?.vt === 'checkbox') {
       if (values.has(groupKey)) {
-        meta.appendChild(checkChip(field, values.get(groupKey), !!own, own ? { setField: own.id } : {}))
+        meta.appendChild(checkChip(field, values.get(groupKey), !!mine, mine ? { setField: mine.id } : {}))
       }
-    } else if (own) {
+    } else if (mine) {
       const set = document.createElement('button')
       set.type = 'button'
       set.className = 'sp-issue-chip sp-issue-set'
-      set.dataset.setField = own.id
+      set.dataset.setField = mine.id
       set.title = t('Change {field}', { field: field!.label })
       set.setAttribute('aria-label', t('Change {field}', { field: field!.label }))
       const cur = optionOf(field, values.get(groupKey))
@@ -1816,7 +1829,8 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
       // be the board wearing a different shape.
       const meta = document.createElement('span')
       meta.className = 'sp-issue-meta'
-      for (const f of fieldsOf(doc)) {
+      for (const f0 of fieldsOf(doc)) {
+        const f = valueField(fieldsOf(doc), f0)!
         const v = r.values.get(f.key)
         if (f?.vt === 'checkbox') {
           if (!r.values.has(f.key)) continue
@@ -1974,6 +1988,8 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
         const td = document.createElement('td')
         const f = fieldByKey(doc, k)
         const v = r.values.get(k)
+        // COMPUTED: shown, never a control — there is nothing to set
+        if (f && isFormula(f)) { td.appendChild(formulaCell(doc, f, v)); tr.appendChild(td); continue }
         // A ROLLUP CELL is read-only: there is nothing in the file to edit
         if (f?.vt === 'rollup') {
           const rv = rollupApplies(rctx, r.page, f) ? rollupOf(rctx, r.page, f) : undefined
@@ -2102,7 +2118,9 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
   // names two pages is in both columns: a board that showed it once would be
   // hiding half of what it says.
   const rel = field?.vt === 'relation' ? field : undefined
-  const cols = rel ? relationColumns(rctx, rel, rows.map((r) => r.values)) : (columnsOf(field) ?? [])
+  const cols: FieldOption[] = rel ? relationColumns(rctx, rel, rows.map((r) => r.values)) : (columnsOf(field)
+    // …or a text formula's distinct values
+    ?? (computedGroup ? formulaColumns(rows, groupKey) : []))
   const seen = new Set<string>()
   for (const opt of cols) {
     const mine = rows.filter((r) => rel
@@ -2111,7 +2129,8 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
     mine.forEach((r) => seen.add(r.page.id))
     const col = document.createElement('div')
     col.className = 'sp-col'
-    col.dataset.group = opt.id
+    // a computed column takes no drop: there is no value a card could be given
+    if (!computedGroup) col.dataset.group = opt.id
     const ch = document.createElement('div')
     ch.className = 'sp-col-head'
     const dot = document.createElement('span')

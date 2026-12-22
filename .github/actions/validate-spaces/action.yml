@@ -459,3 +459,22 @@ runs:
       # back); two replicas defining types at once both keep theirs.
       shell: bento-step {0}
       run: node scripts/test-spaces-collections.ts
+
+    - name: Formula properties (several timezones)
+      # The expression language is a security boundary — no eval, and a
+      # megabyte of '(' must be refused before it costs a stack frame — so
+      # every hostile shape is a row: length, depth, size and step bounds,
+      # constructor/__proto__ as names. Cycles are errors on every formula of
+      # the loop. Dates are civil-day arithmetic and must give the same answer
+      # in every zone, hence the loop (Kiritimati UTC+14 and Niue UTC-11
+      # bracket every hour where "which day is it" has two answers; Berlin has
+      # a DST night). Views read a formula as its result type; a
+      # condition on one is kept in `computed`, which an older build skips out
+      # loud. setField refuses a formula, validate() reports a broken one, and
+      # the Markdown export carries the computed value as text.
+      shell: bento-step {0}
+      run: |
+        for tz in UTC Europe/Berlin Pacific/Kiritimati Pacific/Niue; do
+          echo "--- $tz"
+          TZ=$tz node scripts/test-spaces-formula.ts
+        done

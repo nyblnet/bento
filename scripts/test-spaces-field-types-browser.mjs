@@ -359,9 +359,9 @@ try {
       await p.waitForTimeout(150)
       const radios = p.getByRole('radio')
       const names = await radios.allTextContents()
-      // twelve since relation and rollup (test-spaces-relation-browser.mjs)
-      ok(['Checkbox', 'URL', 'Email', 'Phone', 'Relation', 'Rollup'].every((n) => names.includes(n)) && names.length === 12,
-        `the type picker offers all twelve types (${names.join(', ')})`)
+      // thirteen: relation and rollup, and formula, have rigs of their own
+      ok(['Checkbox', 'URL', 'Email', 'Phone', 'Relation', 'Rollup', 'Formula'].every((n) => names.includes(n)) && names.length === 13,
+        `the type picker offers all thirteen types (${names.join(', ')})`)
       ok(await radios.evaluateAll((rs) => rs.every((r) => r.querySelector('svg'))), 'each with its icon')
       ok(await p.getByRole('radio', { name: 'Text' }).getAttribute('aria-checked') === 'true', 'Text is chosen to begin with')
       await p.keyboard.type('Approved')

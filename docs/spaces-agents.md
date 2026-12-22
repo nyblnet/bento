@@ -432,8 +432,8 @@ document-level** — `doc.fields`, absent means the built-in seven.
 ```
 
 **Field types (`vt`)**: `text`, `select`, `number`, `date`, `person`, `labels`,
-`checkbox`, `url`, `email`, `phone`, `relation` and `rollup`. The last six have a
-value SHAPE:
+`checkbox`, `url`, `email`, `phone`, `relation`, `rollup` and `formula`
+(computed — below). Six have a value SHAPE:
 
 | `vt` | `value` | `html` |
 |---|---|---|
@@ -450,6 +450,61 @@ phone), and anything else, `javascript:` included, shows as plain text, as
 does an address holding spaces or invisible characters (a right-to-left
 override, a zero-width space), which could make it read as another. A build
 older than these types shows them as text and saves them back untouched.
+
+**A `formula` field is COMPUTED and never stored on a page.** Its expression
+lives once, in the schema:
+
+```jsonc
+{ "key": "days-left", "label": "Days left", "vt": "formula",
+  "formula": "dateBetween(prop(\"Due\"), today(), \"days\")" }
+```
+
+There is **no `prop` block for it anywhere** — do not write one (`setField`
+refuses with `computed`; one an older build left behind is ignored, and
+`validate()` says so as `formula-has-value`, info). The value is derived every
+time a page, a view or an export is drawn, from the page's other properties.
+A formula appears on the pages that carry a property it reads (Days left where
+there is a Due); one that reads none (`today()`, `title()`) appears on every
+page that has properties. One that cannot be computed shows "Error" on the pages
+carrying any property it still names, or on every page with properties when it
+names none.
+
+The language, which has no `eval` behind it and is bounded (2,000 characters,
+64 levels of nesting, 600 parts, 20,000 evaluation steps per page):
+
+- **Properties**: `prop("Due")`, `{Due}`, or a bare one-word name (`Estimate`).
+  A name is a property's **label**, case-insensitively, else its key. A select
+  reads as its option's label (`prop("Status") == "Done"`), labels as text
+  joined with `, `, a checkbox as `true`/`false`, a date as a date.
+- **Literals and operators**: numbers, `"text"` or `'text'`, `true`, `false`;
+  `+ - * / % ^` (`^` is right-associative; `+` with text on either side joins);
+  `== != < <= > >=` (`=` and `<>` also work); `and or not` (or `&& || !`);
+  `cond ? a : b`. Method syntax works: `prop("Name").lower()`.
+- **Functions**: `if(cond, a, b)` (lazy), `concat(…)`, `length`, `contains`,
+  `lower`, `upper`, `round(n, places?)`, `floor`, `ceil`, `abs`, `min(…)`,
+  `max(…)`, `now()`, `today()`, `dateAdd(date, n, unit)`,
+  `dateSubtract(date, n, unit)`, `dateBetween(a, b, unit)` (a − b, whole units,
+  truncated), `formatDate(date, "YYYY-MM-DD")` (YYYY YY MMMM MMM MM M DD D dddd
+  ddd HH H hh h mm A, `[literal]`), `empty(x)` (`""`, `0`, `false` and unset
+  are empty), `toNumber(x)`, `format(x)`, `title()`. Units: `minutes hours days
+  weeks months quarters years` (singular too). `formatDate`'s month and weekday
+  NAMES are in the reader's language (`issues()` gives English), so compare
+  numbers (`formatDate(d, "M")`), never names.
+- **Types** are inferred: number, text, date or checkbox. Both branches of an
+  `if` must agree, except that `""` means "nothing" in either branch.
+- **Empty in, empty out**: arithmetic over an unset value is empty; division by
+  zero is empty (not an error); a comparison with nothing is `false`.
+- **Dates** are calendar days (`YYYY-MM-DD`, `THH:MM` when there is a time):
+  `today()` and `now()` are the READER's day and minute, one instant per paint.
+- A formula may read other formulas; **a cycle is an error** on every formula of
+  the loop.
+
+Views read a formula as what it returns: sort it, filter it with that type's
+operators (a number formula gets `lt`/`gt`, a date one gets `in`), group a board
+by it when it returns text or a checkbox. A table shows a column for it. A
+condition on a formula is stored in the filter's **`computed`** list rather than
+`where` (see below). `issues()` carries every page's computed values in
+`fields`, and the Markdown export writes `**Days left:** 4`.
 
 **Relations and rollups.** A relation field may declare which pages it may
 point at, `to` (the same `has` / `under` / `tag` a view's `source` takes; absent
@@ -636,6 +691,14 @@ Write no `filter` key at all rather than an empty object.
   OR them instead; `any` reaches `where` only, and `open`/`is` always AND.
 - Each condition is `{ key, op, v? }`. `key` is a field key, or `":title"` for
   the page title.
+- `computed` — conditions on **formula** fields, same shape, read together with
+  `where` (and combined by the same `any`). They live apart because a build
+  that predates formulas would evaluate one in `where` against a value no page
+  stores and hide every row; `computed` is a key it does not know, so it shows
+  a superset under its "newer than this build" banner instead. This build
+  evaluates a formula condition in `where` too, but write it in `computed`.
+  With `any: true` and at least one formula condition, put the **whole** list in
+  `computed`, so an older build never shows fewer rows than were asked for.
 
 | `op` | means | `v` |
 |---|---|---|
@@ -782,7 +845,7 @@ empty step for someone to undo.
 The verbs added after 0.1.0 return `{ok: true, …}` or `{ok: false, err, detail}`
 rather than `null`. `err` is one of `readonly`, `no-such-block`, `no-such-page`,
 `no-such-field`, `bad-patch`, `immutable`, `not-serializable`, `cycle`,
-`last-page`, `in-trash`, `not-in-trash`.
+`last-page`, `in-trash`, `not-in-trash`, `bad-value`, `computed`.
 `insertBlocks` and `newPage` keep their original shapes (ids, or `null`),
 because files and scripts already depend on them.
 
@@ -832,7 +895,12 @@ back as the ids joined by commas and which still reads as that list, a
 `to` no longer admits), `bad-rollup` (**warning**: a rollup whose `rel` is not a
 relation, or that needs an `of` it does not have — it shows nothing),
 `rollup-has-value` (**info**: a value stored for a rollup, which is ignored),
-`duplicate-prop` (two values
+`bad-formula` (**warning**: a
+formula that cannot be computed — the message says why and where, in the
+editor's words — or one with no `formula` string), `formula-cycle`
+(**warning**: a formula that reads itself back, reported on each one of the
+loop), `formula-has-value` (**info**: a stored value for a formula, which is
+ignored), `duplicate-prop` (two values
 for one field on one page; a reader takes the last), `prop-no-key`, and
 `bad-field-schema` for a `doc.fields` entry with no string `key` and `label`,
 which is an **error**: writing a value for that field throws.
@@ -1045,10 +1113,11 @@ value for a field the page does not carry yet is created in the header strip
 and the page is an ordinary document again, body intact.
 
 It refuses `no-such-page`, `no-such-field` (the key is in no schema),
-`not-serializable` and `bad-value` (a value of the wrong shape for a `checkbox`,
+`not-serializable`, `bad-value` (a value of the wrong shape for a `checkbox`,
 `url`, `email` or `phone`; for a `relation`, an id that is not a page in this
 space or one outside its `to`; ANY value for a `rollup`, which is worked out and
-never stored; the detail says what the field takes), and returns
+never stored; the detail says what the field takes) and
+`computed` (a `formula` field: set what it reads instead), and returns
 `err: 'readonly'` on a locked file. A value it accepts may be stored
 normalised: the text `"false"` as `false`, `example.com` as
 `https://example.com`, `mailto:ana@example.com` as `ana@example.com`, one page id

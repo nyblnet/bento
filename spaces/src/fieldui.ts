@@ -29,6 +29,7 @@ export function fieldTypeIcon(vt: FieldType | string | undefined): IconName {
     case 'phone': return 'phone'
     case 'relation': return 'link'
     case 'rollup': return 'chart'
+    case 'formula': return 'formula'
     default: return 'text'
   }
 }

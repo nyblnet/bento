@@ -39,6 +39,7 @@ import { isChecked, checkWord, columnIdOf, relationText } from './fieldkinds.ts'
 // either module runs at load time touches the other — the same arrangement
 // this file already has with query.ts.
 import { relCtx, rollupSortValue, relationSortText, type RelCtx, type RollupSpec } from './relations.ts'
+import { valueField } from './formula.ts'
 
 /** What a field holds. Deliberately few: every one costs an editor and a
  *  permanent commitment, and a tracker needs exactly these.
@@ -50,6 +51,8 @@ export type FieldType = 'select' | 'person' | 'number' | 'date' | 'text' | 'labe
   | 'checkbox' | 'url' | 'email' | 'phone'
   // a page → pages link, and a figure worked out over one (relations.ts)
   | 'relation' | 'rollup'
+  // COMPUTED, never stored on a page: formula.ts, docs/DECISIONS.md 2026-12-21
+  | 'formula'
 
 /**
  * What each type is called to somebody choosing one. Keys are the model's
@@ -79,6 +82,7 @@ export function fieldTypeLabel(vt: FieldType): string {
     case 'phone': return t('Phone')
     case 'relation': return t('Relation')
     case 'rollup': return t('Rollup')
+    case 'formula': return t('Formula')
     default: return t('Text')
   }
 }
@@ -86,7 +90,7 @@ export function fieldTypeLabel(vt: FieldType): string {
 /** The types a new field can be, in the order the picker offers them. */
 export const FIELD_TYPES: FieldType[] = [
   'text', 'select', 'number', 'date', 'person', 'labels', 'checkbox', 'url', 'email', 'phone',
-  'relation', 'rollup',
+  'relation', 'rollup', 'formula',
 ]
 
 export interface FieldOption {
@@ -125,6 +129,8 @@ export interface FieldSpec {
   back?: string
   /** ROLLUP ONLY: what it adds up, over which relation (relations.ts). */
   rollup?: RollupSpec
+  /** a `formula` field's expression, as typed (formula.ts) */
+  formula?: string
 }
 
 /**
@@ -313,10 +319,13 @@ export interface ViewFilter {
   where?: Clause[]
   /** the `where` list is ORed rather than ANDed. Reaches no other key. */
   any?: boolean
+  /** conditions on FORMULA fields, read as part of `where` (query.ts
+   *  storeClauses says why they are kept apart) */
+  computed?: Clause[]
 }
 
 /** Filter keys this build can evaluate. */
-const FILTER_KEYS = new Set(['is', 'open', 'where', 'any'])
+const FILTER_KEYS = new Set(['is', 'open', 'where', 'any', 'computed'])
 
 /**
  * Filter keys from a NEWER build.
@@ -470,7 +479,8 @@ function rank(f: FieldSpec | undefined, v: unknown): Rank {
 export function sortRows(doc: SpacesDoc, rows: IssueRow[], sort: unknown): IssueRow[] {
   const keys: Array<{ f: FieldSpec; dir?: 'asc' | 'desc' }> = []
   for (const s of Array.isArray(sort) ? sort : []) {
-    const f = fieldByKey(doc, String((s as ViewSort)?.key ?? ''))
+    // a formula sorts as what it RETURNS — numbers numerically, dates in order
+    const f = valueField(fieldsOf(doc), fieldByKey(doc, String((s as ViewSort)?.key ?? '')))
     // a key this build does not know is skipped, never guessed at — the view
     // then shows the order it had, which is the honest fallback
     if (f) keys.push({ f, dir: (s as ViewSort)?.dir })

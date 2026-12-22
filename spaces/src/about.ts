@@ -52,6 +52,8 @@ import { referencedBlocks, wikiBlockLinks, needsCaret, withCaret } from './block
 import { outlineOf, plainOf, slugger } from './nav.ts'
 import { chipText } from './fieldkinds.ts'
 import { relCtx, exportGroups, labelFor, relationMd, computedMd } from './relations.ts'
+import { withFormulas, valueField, isFormula, formulaColumns } from './formula.ts'
+import { formulaMdLines } from './formulaui.ts'
 import {
   viewRows, passesFilter, sortRows, fieldByKey, fieldsOf, headerLength,
 } from './fields'
@@ -641,19 +643,24 @@ export function markdownContext(store: Store, one?: Page): MdCtx {
       const doc = store.doc
       const groupKey = String((b as { groupBy?: unknown }).groupBy ?? 'status')
       const grouped = String((b as { layout?: unknown }).layout ?? 'board') !== 'list'
-      const field = fieldByKey(doc, groupKey)
-      // `viewRows`, the screen's own source: a view of a TYPE, a tag or a
-      // subtree exports the pages it shows, not the backlog
+      const field = valueField(fieldsOf(doc), fieldByKey(doc, groupKey))
       const rows = sortRows(
         doc,
-        viewRows(doc, (b as { source?: unknown }).source).filter((r) => passesFilter(doc, r.values, (b as { filter?: unknown }).filter, r.page)),
+        // `viewRows`, the screen's own source: a view of a TYPE, a tag or a
+        // subtree exports the pages it shows, not the backlog
+        // formulas computed first, so a view filtered or sorted by one exports
+        // as it reads on screen
+        withFormulas(viewRows(doc, (b as { source?: unknown }).source), fieldsOf(doc), undefined, locale())
+          .filter((r) => passesFilter(doc, r.values, (b as { filter?: unknown }).filter, r.page)),
         (b as { sort?: unknown }).sort)
       // the board's column order, so an export reads top-to-bottom the way the
       // board reads left-to-right
-      // the board's column order — a select's, a box's or a relation's
+      // the board's column order — a select's, a box's, a relation's
+      // or a formula's
       // (relations.ts exportGroups) — so an export reads top-to-bottom the way
       // the board reads left-to-right
-      const groups = exportGroups(rctx, field, rows.map((r) => r.values))
+      const groups = exportGroups(rctx, field, rows.map((r) => r.values),
+        isFormula(fieldByKey(doc, groupKey)) ? formulaColumns(rows, groupKey) : undefined)
       const seat = (r: (typeof rows)[number]) => groups.seat(r.values.get(groupKey))
       const ordered = grouped
         ? rows.map((r, i) => ({ r, i })).sort((a, c) => (seat(a.r) - seat(c.r)) || (a.i - c.i)).map((x) => x.r)
@@ -667,6 +674,8 @@ export function markdownContext(store: Store, one?: Page): MdCtx {
         // the same chips the card shows, in the same words
         fields: fieldsOf(doc)
           .filter((f) => f.key !== groupKey)
+          // a formula reads as what it returns
+          .map((f) => valueField(fieldsOf(doc), f)!)
           // a ticked box reads as its name, an unticked one as nothing; a
           // relation as its pages' titles, never their ids
           .map((f) => chipText(f, r.values.get(f.key), labelFor(rctx, f, r.values.get(f.key))))
@@ -726,8 +735,12 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
       // a rollup's figure — as `**Label:** value` lines after its stored
       // properties, the place the header strip draws them
       const worked = computedMd(rctx, page)
+      // A PAGE'S FORMULAS, as text after its own fields: `**Days left:** 4`.
+      // Computed now — the export is a snapshot, like the screen it mirrors.
+      const { lines: fx, stored: fxStored } = formulaMdLines(store.doc, page)
       const head = headerLength(page)
-      if (worked.length && head === 0) out.push(...worked.flatMap((l) => [l, '']))
+      const derived = [...worked, ...fx].flatMap((l) => [l, ''])
+      if (derived.length && head === 0) out.push(...derived)
       page.blocks.forEach((b, i) => {
         const { quote, indent, sep, close } = layout[i]
         const text = htmlToMd(wikiBlockLinks(b.html ?? '', store.doc))
@@ -735,7 +748,10 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
         // it is declared. An UNKNOWN type — a file written by a newer build —
         // falls through to its text, which is the honest default.
         const spec = SPEC.get(b.type)
-        const own = (spec?.toMd ? spec.toMd(b, text, indent, ctx) : [text]).flatMap((l) => l.split('\n'))
+        // a prop block naming a FORMULA exports what the formula computes,
+        // never the stale value an older build left in it
+        const fxLine = b.type === 'prop' ? fxStored.get(String((b as { key?: unknown }).key ?? '')) : undefined
+        const own = (fxLine !== undefined ? [fxLine] : spec?.toMd ? spec.toMd(b, text, indent, ctx) : [text]).flatMap((l) => l.split('\n'))
         const caret = referenced.has(b.id) && needsCaret(page, b.id)
           ? withCaret(b, own, !quote && !indent && eff.get(b.id) === undefined && !close.length)
           : null
@@ -754,7 +770,7 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
         // the `</details>` of every fold that ends at this block (blocks.ts)
         for (const c of close) out.push(c.line ? c.quote + c.line : c.quote.trimEnd())
         out.push(sep)
-        if (worked.length && i === head - 1) out.push(...worked.flatMap((l) => [l, '']))
+        if (derived.length && i === head - 1) out.push(...derived)
       })
       // FOOTNOTE DEFINITIONS, AFTER THE PAGE THEY BELONG TO.
       //
