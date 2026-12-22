@@ -199,6 +199,17 @@ try {
   ok(evil.pwned === null && !evil.link && evil.scripts === 0, 'a hostile file imports as text: no link, no element, nothing runs')
   ok(errors.length === 0, `no page errors (${errors.join('; ')})`)
 
+  // a tracked document refuses: imported paragraphs could not be reviewed
+  const tr = await p.evaluate(() => {
+    window.bento.store.commit((d) => { d.track = true })
+    const before = window.bento.doc.body.length
+    const dt = new DataTransfer()
+    dt.items.add(new File(['# Added\n\nquietly'], 'x.md', { type: 'text/markdown' }))
+    document.querySelector('#paper').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }))
+    return new Promise((r) => setTimeout(() => r({ before, after: window.bento.doc.body.length }), 400))
+  })
+  ok(tr.after === tr.before, `with Track changes on, an import adds nothing unrecorded (${tr.before} → ${tr.after} paragraphs)`)
+
   if (process.env.SHOT) {
     await p.click('#mark')
     await p.screenshot({ path: process.env.SHOT })

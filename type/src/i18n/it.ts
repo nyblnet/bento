@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Turn off Track changes first — adding or replacing whole paragraphs cannot be recorded as a change.": "Disattiva prima il rilevamento delle modifiche: l’aggiunta o la sostituzione di interi paragrafi non può essere registrata come modifica.",
   "Content from a newer version of bento/type was written as plain paragraphs.": "Il contenuto di una versione più recente di bento/type è stato scritto come paragrafi normali.",
   "Open and import": "Apri e importa",
   "View": "Visualizza",

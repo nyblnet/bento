@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Turn off Track changes first — adding or replacing whole paragraphs cannot be recorded as a change.": "請先關閉追蹤修訂——新增或取代整個段落無法記錄為修訂。",
   "Content from a newer version of bento/type was written as plain paragraphs.": "來自較新版本 bento/type 的內容已以一般段落寫出。",
   "Open and import": "開啟與匯入",
   "View": "檢視",
