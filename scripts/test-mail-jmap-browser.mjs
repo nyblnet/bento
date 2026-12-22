@@ -371,6 +371,15 @@ try {
   const overflow = await p.evaluate(() => [...document.querySelectorAll('.m-bar button')].filter((b) => b.offsetParent)
     .map((b) => b.getBoundingClientRect().right).filter((r) => r > innerWidth + 0.5).length)
   ok(overflow === 0 && await p.locator('.m-sync').isVisible(), `at phone width the status fits in the bar and pushes nothing off screen (${overflow} past the edge)`)
+  // Fitting to the pixel is not fitting: the row above passed here and failed
+  // on a machine with a wider font. So: a narrower phone, wider letters, and
+  // the bar's own end padding still clear.
+  const wide = await p.addStyleTag({ content: '.m-bar * { letter-spacing: .6px !important }' })
+  await p.setViewportSize({ width: 360, height: 800 })
+  const spare = await p.evaluate(() => innerWidth - Math.max(...[...document.querySelectorAll('.m-bar button')].filter((b) => b.offsetParent).map((b) => b.getBoundingClientRect().right)))
+  ok(spare >= 13.5, `and with room to spare: 360 px wide, in wider letters, the last button clears the bar's padding (${spare.toFixed(1)}px left)`)
+  await wide.evaluate((n) => n.remove())
+  await p.setViewportSize({ width: 380, height: 800 })
   await p.setViewportSize({ width: 1280, height: 900 })
 
   H('send: closing the tab during the hold sends nothing')

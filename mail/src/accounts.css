@@ -18,6 +18,10 @@
 @media (max-width: 520px) {
   .m-sync { padding: 4px 7px; min-width: 0; }
   .m-bar:has(.m-sync:not([hidden])) .m-keys-narrow { display: none; }
+  /* and the gaps and the switch close up, so the bar keeps room to spare at
+     360px in a font wider than ours, rather than fitting to the pixel */
+  .m-bar:has(.m-sync:not([hidden])), .m-bar:has(.m-sync:not([hidden])) .m-tools { gap: 4px; }
+  .m-bar:has(.m-sync:not([hidden])) .m-segbtn { padding-inline: 8px; }
 }
 
 .mv-dialog.m-accounts { width: min(100%, 560px); }
