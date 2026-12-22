@@ -77,6 +77,8 @@ export const ENTRIES = [
   { rig: 'test-spaces-columns.ts', tier: 'fast', why: 'spaces columns in node: the model operations, widths, Markdown, the older-build path, a CRDT merge and the deck (under 1 s after a 1 s esbuild bundle)' },
   { rig: 'test-spaces-import-browser.mjs', tier: 'fast', why: 'the only end-to-end check of the Notion and Obsidian import: a zip dropped on the built shell, light and dark (about 3 s here)' },
   { rig: 'test-spaces-import-notion.ts', tier: 'fast', why: 'the import plan and the zip reader\'s bounds in node, no browser (under 1 s)' },
+  { rig: 'test-spaces-present-browser.mjs', tier: 'fast', why: 'present mode in the built spaces shell, its core rows: the shortcut, the stage filled, →, the laser, Esc back to the same scroll (about 3 s)' },
+  { rig: 'test-spaces-present-browser.mjs', args: /\s--full\b/, tier: 'full', why: 'every present-mode row: follow-me across two tabs, a sealed copy in dark and German, a long section, the HUD\'s 2.6 s idle (about 14 s here); the core rows stay fast' },
   { rig: 'test-dash-gate-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for dash: boots behind its gate (2 s)' },
   { rig: 'test-type-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for type (3 s)' },
   { rig: 'test-talk-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for talk: boots from file://, posts, reopens its saved copy (2 s)' },

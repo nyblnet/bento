@@ -190,6 +190,10 @@ const RIGS = [
   { name: 'toggle-headings-browser', file: 'scripts/test-spaces-toggle-headings-browser.mjs' },
   // .docx, .odt, .html and a Google Docs zip dropped on the built shell
   { name: 'word-import-browser', file: 'scripts/test-spaces-word-import-browser.mjs' },
+  // present a page: where it splits into slides, and the follow-me token
+  { name: 'present', file: 'scripts/test-spaces-present.ts' },
+  // …and the show itself in the built shell (`--full` for every row)
+  { name: 'present-browser', file: 'scripts/test-spaces-present-browser.mjs' },
   // drives the BUILT shell in Chrome; self-skips outside CI without one
   { name: 'chrome',  file: 'scripts/test-spaces-chrome.ts' },
 ]

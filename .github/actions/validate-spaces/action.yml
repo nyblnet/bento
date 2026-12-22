@@ -562,3 +562,16 @@ runs:
       # The tree → blocks half needs a DOM and runs in Chromium (ci-spaces.yml).
       shell: bento-step {0}
       run: node scripts/test-spaces-word-import.ts
+
+    - name: Spaces present-mode split rig
+      # Present a page splits it where "Export page as slides…" does — h1,
+      # h2 and dividers, nothing inside a container — by CALLING todeck.ts's
+      # rule, and this holds the two to the same breaks on every starter
+      # page. Also: a heading's children travel with it, empty slides are
+      # dropped and a lone heading is not, the fields strip rides on the
+      # title slide, planning writes nothing, and the follow-me token in a
+      # peer's presence refuses every malformed shape. Run directly: it
+      # registers scripts/lib/ts-resolve-hooks.mjs for the app's
+      # extensionless imports.
+      shell: bento-step {0}
+      run: node scripts/test-spaces-present.ts

@@ -451,15 +451,6 @@ export function pageToDeck(doc: SpacesDoc, pageId: string, opts: DeckOpts = {}):
   const ctx: Ctx = { doc, page, note, where: () => current.title }
   const eff = effectiveParents(page)
   const byId = new Map(page.blocks.map((b) => [b.id, b]))
-  /** the nearest ancestor that OWNS its descendants (callout, toggle, canvas) */
-  const containerOf = (b: Block): Block | undefined => {
-    for (let id = eff.get(b.id); id; id = eff.get(id)) {
-      const owner = byId.get(id)
-      if (!owner) break
-      if (SPEC.get(owner.type)?.container) return owner
-    }
-    return undefined
-  }
   /** list nesting depth, counting only list ancestors */
   const listDepth = (b: Block): number => {
     let d = 0
@@ -479,22 +470,15 @@ export function pageToDeck(doc: SpacesDoc, pageId: string, opts: DeckOpts = {}):
   }
   const start = (title: string): void => { flush(); current.title = title }
 
-  // Blocks a container owns are drawn by the container, and a nested list item
-  // is drawn by the list run it belongs to.
-  const top = page.blocks.filter((b) => {
-    if (containerOf(b)) return false
-    const parent = b.parent ? byId.get(eff.get(b.id) ?? '') : undefined
-    if (parent && LIST_TYPES.has(parent.type) && LIST_TYPES.has(b.type)) return false
-    return true
-  })
+  const top = deckTopBlocks(page)
 
   for (let i = 0; i < top.length; i++) {
     const b = top[i]
     const inline = inlineForDeck(b.html)
     if (inline.links) note('link-flattened', current.title)
 
-    if (b.type === 'h1' || b.type === 'h2') { start(inline.text.trim() || 'Untitled'); continue }
-    if (b.type === 'divider') { start(''); continue }
+    const brk = deckBreak(b)
+    if (brk !== null) { start(brk); continue }
 
     // whole-slide blocks: they get the current title and the body continues
     // under the same title on the slide after.
@@ -549,6 +533,51 @@ export function pageToDeck(doc: SpacesDoc, pageId: string, opts: DeckOpts = {}):
   const notes = [...tally.values()]
   writeSlideNotes(slides, notes)
   return { doc: deck, notes, slides: slides.length }
+}
+
+/**
+ * The blocks the SECTIONING RULE walks, in page order.
+ *
+ * Blocks a container owns (callout, toggle, canvas) are drawn by the
+ * container, and a nested list item is drawn by the list run it belongs to —
+ * so neither can start a slide, however it is typed. A heading inside a toggle
+ * is part of the toggle.
+ *
+ * Exported because this rule has TWO readers: the deck export below, and the
+ * present mode (present.ts via presentplan.ts), which must split a page where
+ * the exported deck splits it. A second copy of the rule is how the two would
+ * start to disagree about where slide 3 begins.
+ */
+export function deckTopBlocks(page: Page): Block[] {
+  const eff = effectiveParents(page)
+  const byId = new Map(page.blocks.map((b) => [b.id, b]))
+  /** the nearest ancestor that OWNS its descendants (callout, toggle, canvas) */
+  const containerOf = (b: Block): Block | undefined => {
+    for (let id = eff.get(b.id); id; id = eff.get(id)) {
+      const owner = byId.get(id)
+      if (!owner) break
+      if (SPEC.get(owner.type)?.container) return owner
+    }
+    return undefined
+  }
+  return page.blocks.filter((b) => {
+    if (containerOf(b)) return false
+    const parent = b.parent ? byId.get(eff.get(b.id) ?? '') : undefined
+    if (parent && LIST_TYPES.has(parent.type) && LIST_TYPES.has(b.type)) return false
+    return true
+  })
+}
+
+/**
+ * Does this TOP-LEVEL block (see `deckTopBlocks`) start a slide — and under
+ * what title? `null` means no break; `''` a break with no title (a divider);
+ * anything else the heading's words. The reasons for exactly these three are
+ * on `pageToDeck`.
+ */
+export function deckBreak(b: Block): string | null {
+  if (b.type === 'h1' || b.type === 'h2') return inlineForDeck(b.html).text.trim() || 'Untitled'
+  if (b.type === 'divider') return ''
+  return null
 }
 
 function mintId(): string {
