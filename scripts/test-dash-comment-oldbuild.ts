@@ -366,6 +366,7 @@ console.log('\nreplies nobody could name: malformed ops, and files written by ha
   for (const [name, replies] of [
     ['a reply without an id', [{ author: 'F', at: AT, text: 'one' }]],
     ['two replies with one id', [{ id: 'd', author: 'F', at: AT, text: 'one' }, { id: 'd', author: 'F', at: AT, text: 'two' }]],
+    ['a reply called constructor', [{ id: 'constructor', author: 'F', at: AT, text: 'one' }, { id: '__proto__', author: 'F', at: AT, text: 'two' }]],
     ['an entry that is no reply', ['note to self', { id: 'd', author: 'F', at: AT, text: 'one' }]],
   ] as const) {
     const d = shared(); d.sheets[0].comments[0].replies = replies
@@ -441,6 +442,24 @@ console.log('\na thread added again, threads sharing an id, and several edits in
     const r = NEWM.parseDoc(text), ms = performance.now() - t0
     ok(r.ok && new Set(r.doc.sheets[0].comments[0].replies.map((x: any) => x.id)).size === 20000 && ms < 3000, `20,000 replies sharing one id open at once (${Math.round(ms)} ms)`)
   }
+}
+
+console.log('\none frame, one file, one commit')
+{
+  const T = JSON.stringify(shared()), node = `m${NS}sh1${NS}file1`
+  const ops = Array.from({ length: 4000 }, (_, i) => ({ a: 'X', s: i + 1, l: i + 1, op: 'set', n: node, k: `y${NS}r${i}`, v: { id: `r${i}`, author: 'X', at: AT, text: 't' } }))
+  const A = new Copy(NEW, T), t0 = performance.now()
+  A.hear({ t: 'ops', a: 'X', pv: 3, ops })
+  const ms = performance.now() - t0
+  ok(A.thread('file1')!.replies!.length === 4001 && ms < 5000, `4,000 replies in one frame do not freeze the app (${Math.round(ms)} ms)`)
+  const d = shared(); d.sheets[0].comments[0].id = 'constructor'
+  const B = new Copy(NEW, JSON.stringify(d)), C = new Copy(NEW, JSON.stringify(d)), id = B.list.find((c) => c.text === 'in the file')!.id
+  B.resolve(id); C.reply(id, 'hi'); B.store.commit({ op: 'setCells', sheet: 'sh1', col: 'a', rids: [1], v: ['cell by B'] })
+  const L = new Copy(NEW, JSON.stringify(d))
+  ok(settled([B, C, L]) && C.thread(id)!.resolved === true && L.store.doc.sheets[0].data.a.v[0] === 'cell by B', 'a thread called constructor in a file is renamed, and nothing else in the room is refused for it')
+  const N = new Copy(NEW, T), c = { id: 'z', anchor: { kind: 'sheet' }, author: 'x', at: AT, text: 'on it' }
+  N.store.commit([{ op: 'setSheet', id: 'n1', sheet: { ...clone(N.sheet), id: 'n1', name: 'New', comments: undefined } }, { op: 'setComment', sheet: 'n1', id: 'z', comment: c }])
+  ok(N.store.doc.sheets.find((s: any) => s.id === 'n1')?.comments?.length === 1, 'a new sheet and a comment on it in one commit keep the comment')
 }
 
 console.log('\nundoing a delete gives back what only the file said')

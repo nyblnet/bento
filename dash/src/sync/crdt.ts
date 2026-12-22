@@ -156,6 +156,7 @@ import { applyPatch, readCell, type Patch } from '../store.ts'
 import { APPEARANCE_FIELDS } from '../model.ts'
 import { CM_GONE, applyCommentPart, cmNode, isCmNode, isPartOp, mergeOldList, mintComment, parkThread, reconcileComments, remotePart, trueReg } from './commentsync.ts'
 import { idOf, keyComments, keyable } from '../commentparts.ts'
+import { isUnsafeKey } from './safekey.ts'
 import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnData, Comment, DashDoc, Sheet, TableSheet } from '../model.ts'
 
 /**
@@ -205,9 +206,7 @@ export const DOC_NODE = '@doc'
  * a node id, `col:rid`). Values are never inspected — a cell may say
  * "constructor".
  */
-const UNSAFE_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype'])
-export const isUnsafeKey = (s: unknown): boolean =>
-  typeof s === 'string' && s.split(/[^A-Za-z0-9_$]+/).some((seg) => UNSAFE_KEYS.has(seg))
+export { isUnsafeKey }
 
 /** Any own object KEY at any depth that is unsafe, or any `id` that is (ids become keys later). */
 function hasUnsafeKeys(v: unknown): boolean {
@@ -920,7 +919,10 @@ export class DashSync {
       return o
     }
     // A sheet brought in whole goes out as its author will hold it (keyComments).
-    if (p.op === 'setSheet' && p.sheet) keyComments(p.sheet)
+    if (p.op === 'setSheet' && p.sheet) {
+      keyComments(p.sheet)
+      this.cmBatch?.set(p.id, { sheets: [clone(p.sheet)] } as unknown as DashDoc) // for a comment on it later in this commit
+    }
     switch (p.op) {
       case 'setCells': {
         // dictLen is a local undo artefact (it truncates a dictionary this edit

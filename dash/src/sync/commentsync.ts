@@ -213,6 +213,7 @@ export function applyCommentPart(
   const raw = commentsOf(sheet)
   const cur = raw.find((c) => idOf(c) === id) as Record<string, unknown> | undefined
   let next: Comment
+  let same = false
   if (key === CM_GONE) {
     if (v !== true) {
       // Back, if its body is here or parked: reconcileComments rebuilds it.
@@ -238,6 +239,7 @@ export function applyCommentPart(
       applyPatch(doc, { op: 'setComment', sheet: sh, id, comment: c, at: slotFor(raw, c) })
       return true
     }
+    same = stableText(bodyOf(cur)) === stableText(bodyOf(body))
     next = buildThread(clone(body), resOf(cur), Array.isArray(cur.replies) ? cur.replies : [])
   } else if (key === CM_RES || isReplyKey(key)) {
     if (!cur) {
@@ -248,12 +250,14 @@ export function applyCommentPart(
       return false
     }
     if (key === CM_RES) {
+      same = stableText(resOf(cur)) === stableText(isObj(v) ? resOf(v) : undefined)
       next = buildThread(bodyOf(cur), isObj(v) ? clone(v) : undefined, Array.isArray(cur.replies) ? cur.replies : [])
     } else {
       const rid = key.slice(2)
       if (isObj(v)) v = { ...v, id: rid } // the key names the reply, as the node names the thread
       const reps = Array.isArray(cur.replies) ? [...cur.replies] : []
       const at = reps.findIndex((x) => idOf(x) === rid)
+      same = at >= 0 && stableText(reps[at]) === stableText(v)
       if (v === undefined) {
         if (at < 0) return false
         reps.splice(at, 1)
@@ -263,7 +267,9 @@ export function applyCommentPart(
       next = buildThread(bodyOf(cur), resOf(cur), reps)
     }
   } else return false // a part kind a newer build writes: the register moved, nothing to draw
-  if (stableText(next) === stableText(cur)) return false
+  // Compared by the part being written, never the whole thread: a thousand
+  // replies arriving on one thread wrote it out two thousand times.
+  if (cur && same) return false
   applyPatch(doc, { op: 'setComment', sheet: sh, id, comment: next as Comment })
   return true
 }

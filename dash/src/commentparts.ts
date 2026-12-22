@@ -6,6 +6,7 @@
 // neither can drift from the other.
 
 import type { Comment, Sheet } from './model.ts'
+import { isUnsafeKey } from './sync/safekey.ts'
 
 const NS = '\u001f'
 
@@ -36,9 +37,10 @@ export function stableText(v: unknown): string {
 export const idOf = (c: unknown): string | undefined =>
   isObj(c) && typeof c.id === 'string' ? c.id : undefined
 
-/** A thread id or reply id that can name a register. */
+/** A thread id or reply id that can name a register: the engine refuses a
+ *  prototype word in any of its keys, and a whole snapshot that holds one. */
 export const keyable = (id: unknown): id is string =>
-  typeof id === 'string' && id.length > 0 && !id.includes(NS)
+  typeof id === 'string' && id.length > 0 && !id.includes(NS) && !isUnsafeKey(id)
 
 export function bodyOf(c: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {}
@@ -83,7 +85,8 @@ export function keyComments(sheet: unknown): Array<{ id: string; became: string 
   // of 40,000 replies sharing one id took over a minute.
   const mint = (item: Record<string, unknown>, stem: string, taken: Set<string>, next: Map<string, number>): void => {
     const was = typeof item.id === 'string' ? item.id : ''
-    const base = was.split(NS).join('') || stem
+    const plain = was.split(NS).join('')
+    const base = keyable(plain) ? plain : stem
     let id = base
     let i = next.get(base) ?? 2
     while (taken.has(id)) id = `${base}~${i++}`
