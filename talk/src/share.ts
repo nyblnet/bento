@@ -18,7 +18,7 @@
 
 import { projectForCopy } from '../../kernel/src/docfields.ts'
 import { TALK_FIELDS } from './docclass.ts'
-import { newDocId, type TalkDoc } from './model.ts'
+import { dropParked, newDocId, type TalkDoc } from './model.ts'
 
 export type ShareKind = 'invite' | 'viewonly' | 'reading'
 
@@ -115,4 +115,5 @@ export function stampSync(
 ): void {
   if (!session || store.readOnly) return
   session.stampInto(store.doc)
+  dropParked(store.doc) // no words of an expired message in the saved state
 }

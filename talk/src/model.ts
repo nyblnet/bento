@@ -991,6 +991,45 @@ export function expire(doc: TalkDoc, now = Date.now(), seen?: (id: string) => nu
   return n
 }
 
+/**
+ * Take the disappearing-message rules of the talk that is OPEN into another
+ * copy of it (a recovery snapshot), where the open one was changed later. The
+ * snapshot can predate the timer: restoring it would switch the timer off and
+ * bring back what it deleted.
+ */
+export function adoptTtl(next: TalkDoc, open: TalkDoc): void {
+  const when = (c: Channel): number => ttlChange(c)?.at ?? 0
+  for (const c of next.channels) {
+    const o = channelOf(open, c.id)
+    if (!o || !(when(o) > when(c))) continue
+    if (ttlOf(o)) c.ttl = o.ttl
+    else delete c.ttl
+    c.ttlSet = JSON.parse(JSON.stringify(o.ttlSet))
+  }
+}
+
+/**
+ * Drop what the saved sync state keeps of messages that are gone from a
+ * channel with a ttl. A change that arrives for a deleted message (its text
+ * edited, or its author renamed, on another copy just as it expired) is
+ * parked by the engine under `stash`, in case the message comes back, and the
+ * state is saved in the file: the words of an expired message with it. An
+ * expired message does not come back, so nothing is owed to it. The marks
+ * that it was deleted are kept, so no other copy can bring it back either.
+ * Returns how many messages' values went.
+ */
+export function dropParked(doc: TalkDoc): number {
+  const sync = doc.collab?.sync as { stash?: unknown } | undefined
+  if (!sync || !isObj(sync.stash)) return 0
+  let n = 0
+  for (const k of Object.keys(sync.stash)) {
+    const i = k.indexOf('\u001f') // "<channel id>\u001f<message id>" (kernel elKey)
+    const ch = i > 0 ? channelOf(doc, k.slice(0, i)) : undefined
+    if (ch && ttlOf(ch)) { delete sync.stash[k]; n++ }
+  }
+  return n
+}
+
 /** Reaction keys whose message is known to be DELETED. A reaction made while
  *  its message was being deleted elsewhere (or expired) survives the merge as
  *  its own key; this finds it. `gone` decides, as for pins: a reaction can

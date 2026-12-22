@@ -46,7 +46,7 @@ import { installPalette } from './palette.ts'
 import { me, authorId } from './viewer.ts'
 import { Saved } from './saved.ts'
 import { createPoll, vote } from './model.ts'
-import { startDisappearing } from './disappear.ts'
+import { startDisappearing, sweepRecovered } from './disappear.ts'
 import { importHistory } from './importui.ts'
 import { installPreview, previewSetting } from './preview.ts'
 import { attachPeople } from './people.ts'
@@ -489,6 +489,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     if (isBodySealed()) return
     await gatherFiles()
     if (isBodySealed() || !store.dirty) return
+    sweep() // first: it is a change of its own
     const revision = store.revision
     if (await putRecovery(store.doc)) keptRevision = revision
   }
@@ -511,7 +512,12 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     if (!snap) return
     const recovered = gate(snap.json)
     if (!recovered) return
-    if (docContentKey(recovered, TALK_FIELDS) === docContentKey(store.doc, TALK_FIELDS)) return
+    const swept = sweepRecovered(recovered, store.doc) > 0
+    if (docContentKey(recovered, TALK_FIELDS) === docContentKey(store.doc, TALK_FIELDS)) {
+      if (swept) await clearRecovery(store.doc.docId)
+      return
+    }
+    if (swept) await putRecovery(recovered)
     const extra = messageCount(recovered) - messageCount(store.doc)
     view.banner(
       () => extra > 0

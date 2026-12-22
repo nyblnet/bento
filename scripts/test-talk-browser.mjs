@@ -3561,6 +3561,37 @@ try {
       'a record that says "turned off" while 30 days is in force names nobody; the badge still tells the rule')
     await f2.close()
     ok(outside.length === net0.outside && sockets === net0.sockets, 'and none of it touched the network')
+
+    // H. the browser's recovery copy: made before the timer was set, it is
+    // stripped of what has expired since, in storage too, before it is offered
+    {
+      const base = fileOf([msg('m-ex', 'EXPIRED-IN-RECOVERY', 3 * DAY), msg('m-keep', 'kept in recovery', 60_000)], 0)
+      pages.set('/ttl-rec.html', withDoc(shell, base))
+      const kept = (pg) => pg.evaluate(async (id) => {
+        if (!(await indexedDB.databases()).some((d) => d.name === 'bento-talk-autosave')) return null
+        const db = await new Promise((res, rej) => { const r = indexedDB.open('bento-talk-autosave'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+        try { return (await new Promise((res) => { const r = db.transaction('recovery').objectStore('recovery').get(id); r.onsuccess = () => res(r.result) }))?.json ?? null } finally { db.close() }
+      }, base.docId)
+      const r1 = await openIn(dc, '/ttl-rec.html')
+      await r1.evaluate(() => window.bento.post('UNSAVED-IN-RECOVERY'))
+      let held = null
+      for (let i = 0; i < 40 && !held; i++) { await r1.waitForTimeout(200); held = await kept(r1) }
+      ok(!!held?.includes('EXPIRED-IN-RECOVERY') && held.includes('UNSAVED-IN-RECOVERY'), 'with no timer set, the recovery copy holds the whole talk (the probe sees it)')
+      await r1.close()
+      const timed = JSON.parse(JSON.stringify(base))
+      timed.channels[0].ttl = DAY
+      timed.channels[0].ttlSet = { ttl: DAY, by: 'u-ana', at: Date.now() }
+      pages.set('/ttl-rec.html', withDoc(shell, timed))
+      const r2 = await openIn(dc, '/ttl-rec.html')
+      await r2.waitForSelector('#tkBanners .tk-banner', { timeout: 5000 }).catch(() => {})
+      const after = await kept(r2)
+      ok(!!after && !after.includes('EXPIRED-IN-RECOVERY') && after.includes('UNSAVED-IN-RECOVERY'), 'opened with a timer set since, the stored recovery copy loses the expired message and keeps the rest')
+      const said = await r2.$eval('#tkBanners .tk-banner', (n) => n.textContent).catch(() => null)
+      await r2.locator('#tkBanners .tk-banner button', { hasText: 'Restore' }).click({ timeout: 5000 }).catch(() => {})
+      const back = await r2.evaluate(() => ({ json: JSON.stringify(window.bento.doc), ttl: window.bento.doc.channels[0].ttl }))
+      ok(!back.json.includes('EXPIRED-IN-RECOVERY') && back.json.includes('UNSAVED-IN-RECOVERY') && back.ttl === DAY, `restoring it brings back the unsaved message, not the expired one, and the timer stays on (${JSON.stringify({ said, ttl: back.ttl })})`)
+      await r2.close()
+    }
     await dc.close()
   }
 
