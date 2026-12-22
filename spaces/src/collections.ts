@@ -326,6 +326,30 @@ export function setPageType(doc: SpacesDoc, page: Page, typeId: string | undefin
 }
 
 /**
+ * Where new pages of a type go: its `parent`, while that page exists and is
+ * not archived. An archived home would swallow every new page into a subtree
+ * the sidebar does not show, so it counts as no home at all (the stored key
+ * is left alone: unarchiving the page brings the home back).
+ */
+export function homeOfType(doc: SpacesDoc, ty: TypeEntry): string | undefined {
+  const id = typeof ty.parent === 'string' ? ty.parent : ''
+  return id && doc.pages.some((p) => p.id === id && !p.archived) ? id : undefined
+}
+
+/**
+ * The field list a type is SAVED with after an edit in the manager: the keys
+ * the person chose, in their order, then every key the type listed that this
+ * build's schema does not declare (a field a newer build added, or one a
+ * collaborator's edit has not reached yet). The form cannot show those, so it
+ * must not be the thing that deletes them.
+ */
+export function keepUnknownFields(doc: SpacesDoc, prev: unknown, chosen: string[]): string[] {
+  const known = new Set(fieldsOf(doc).map((f) => f?.key))
+  const kept = Array.isArray(prev) ? prev.filter((k): k is string => typeof k === 'string' && !!k && !known.has(k)) : []
+  return [...chosen, ...kept.filter((k) => !chosen.includes(k))]
+}
+
+/**
  * A NEW PAGE OF A TYPE — the one recipe the sidebar, ⌘K, the Types manager and
  * the agent's newPage all follow, so a Task made any of those ways is the same
  * Task: the type's template (if it has one) for the body, the type's home page
@@ -342,7 +366,7 @@ export function newPageOfType(
   if (tpl) applyTemplate(page, tpl, { ...(opts.tokens ?? {}) }, !!opts.title)
   // a STRING icon only: the entry came out of a file, and a page icon is drawn as text
   if (!page.icon && typeof ty.icon === 'string' && ty.icon) page.icon = ty.icon
-  const parent = opts.parent ?? (ty.parent && doc.pages.some((p) => p.id === ty.parent) ? ty.parent : undefined)
+  const parent = opts.parent ?? homeOfType(doc, ty)
   if (parent) page.parent = parent
   setPageType(doc, page, ty.id, () => uid('b'))
   return page

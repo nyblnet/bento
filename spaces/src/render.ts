@@ -1536,8 +1536,22 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
     const sourceB = btn('viewSource', `${t('Pages')} · ${srcLabel}`,
       t('Choose which pages this view holds'), !!(hasKey || underId || tagKey || typeKey))
 
+    // A VIEW OF A TYPE MAKES ONE — "New Book", a database's New button — so
+    // a type's overview is where its pages are started, not only listed. The
+    // page goes where the type's pages go (collectionsui.ts wires it).
+    const ofType = typeKey ? typeById(doc, typeKey) : undefined
+    const newB = ofType ? btn('viewNewType', t('New {type}', { type: ofType.name }), t('A new page of this type')) : undefined
+    if (newB && ofType) {
+      newB.dataset.viewNewType = ofType.id
+      // the app's own plus — markup this file owns, never the type's name
+      const plus = document.createElement('span')
+      plus.className = 'sp-view-newico'
+      plus.innerHTML = ICONS.plus
+      newB.prepend(plus)
+    }
+
     head.append(layoutB, ...(spanB ? [spanB] : []), sourceB,
-      ...(grouped ? [groupB] : []), sortB, openB, filterB)
+      ...(grouped ? [groupB] : []), sortB, openB, filterB, ...(newB ? [newB] : []))
   }
   host.appendChild(head)
 

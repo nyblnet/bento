@@ -1939,6 +1939,11 @@ export function planPutType(doc: SpacesDoc, spec: unknown): Plan<PutTypeResult> 
   if (given && /^(__proto__|constructor|prototype)$/.test(given)) return fail('bad-patch', 'that id is reserved')
   const created = !given || !typeById(doc, given)
   const id = given || freeTypeId(doc, name)
+  // ONE TYPE PER NAME, as the Types manager insists: `type: Task` in a note,
+  // setType(page, 'Task') and newPage(…, { type: 'Task' }) all look a type up
+  // by its name, and two Tasks would make every one of them a coin toss
+  const clash = typesOf(doc).find((x) => x.id !== id && x.name.toLowerCase() === name.toLowerCase())
+  if (clash) return fail('name-taken', `there is already a type called "${clash.name}" (${clash.id}); pass id: '${clash.id}' to redefine it`)
   const entry: PageType = cleanType({ ...(spec as Partial<PageType>), name })
   return { ok: true, id, created, apply() { putType(doc, id, entry) } }
 }

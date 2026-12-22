@@ -2192,6 +2192,9 @@ button.sp-prop-val:hover { background: var(--surface); border-color: var(--edge)
 .sp-view-btn { font-size: 12.5px; padding: 4px 9px; }
 .sp-view-btn:first-of-type { margin-inline-start: auto; }
 .sp-view-btn.sp-on { background: var(--chrome-2); border-color: var(--edge); color: var(--ink); }
+/* a view of a type's "New Book" (collections): the app's plus before the words */
+.sp-view-btn[data-view-new-type] { display: inline-flex; align-items: center; gap: 4px; }
+.sp-view-newico svg { width: 13px; height: 13px; }
 /* a field's name above its values, in the filter picker */
 .sp-fgroup { display: block; padding: 9px 9px 3px; font-size: 12px; color: var(--muted); }
 .sp-view-title { font-weight: 650; font-size: 15px; }

@@ -1062,8 +1062,10 @@ bento.newPage('Dune', parentId?, { type: 'Book' })   // → the new page's id, o
 bento.removeType('Book')             // → {ok:true, id, untyped: n} — its pages become ordinary pages
 ```
 Each is one undoable step. `putType` refuses a field key the schema does not
-declare (`no-such-field`), a colour that is not `#rrggbb`, and a `parent`,
-`overview` or `template` that does not exist; `setType` and `newPage` refuse a
+declare (`no-such-field`), a colour that is not `#rrggbb`, a `parent`,
+`overview` or `template` that does not exist, and a name another type already
+has, in any case (`name-taken`: one type per name, because `setType`, `newPage`
+and a note's `type:` look types up by name); `setType` and `newPage` refuse a
 type that does not exist (`no-such-type`, which lists the ones that do).
 `setType` adds a value block for each of the type's fields the page lacks and
 names them in `added`; it removes nothing. `newPage` with a type follows the

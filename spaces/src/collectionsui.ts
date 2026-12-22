@@ -23,7 +23,7 @@ import { fieldsOf, fieldTypeLabel, type FieldSpec } from './fields.ts'
 import { row as menuRow, caption, type Menu } from './menus.ts'
 import {
   typesOf, typeById, typeOfPage, typeFields, typeColor, headerPlan, pagesOfType, freeTypeId, putType,
-  removeType, setPageType, newPageOfType, TYPE_COLORS, type TypeEntry, type PageType,
+  removeType, setPageType, newPageOfType, homeOfType, keepUnknownFields, TYPE_COLORS, type TypeEntry, type PageType,
 } from './collections.ts'
 import { templatesOf } from './templates.ts'
 import { newPageFromTemplate, type TemplateHost } from './templateui.ts'
@@ -196,6 +196,10 @@ export function wireCollections(view: HTMLElement, host: CollectionsHost): void 
   for (const chip of view.querySelectorAll<HTMLElement>('[data-page-type]')) {
     chip.addEventListener('click', (e) => { e.preventDefault(); openTypeMenu(host, chip.dataset.pageType!, chip) })
   }
+  // a view of a type's "New Book" (render.ts): the same recipe as the page list's ＋
+  for (const b of view.querySelectorAll<HTMLElement>('[data-view-new-type]')) {
+    b.addEventListener('click', (e) => { e.preventDefault(); newTypedPage(host, b.dataset.viewNewType!) })
+  }
   for (const v of view.querySelectorAll<HTMLElement>('[data-type-field]')) {
     v.addEventListener('click', (e) => {
       e.preventDefault()
@@ -353,7 +357,7 @@ export function openOverview(host: CollectionsHost, typeId: string): void {
     newBlock('view', { html: ty.name, layout: 'table', source: { type: ty.id } }),
     newBlock('p'),
   ]
-  const home = !ty.parent
+  const home = !homeOfType(host.doc, ty)
   host.commit(() => {
     host.doc.pages.push(page)
     putType(host.doc, ty.id, { ...ty, overview: page.id, ...(home ? { parent: page.id } : {}) })
@@ -617,7 +621,9 @@ export function openTypes(host: CollectionsHost, opts: TypesOpts = {}): void {
 
       const homeSel = el('select', 'sp-select')
       opt(homeSel, '', t('The top of the page list'))
-      for (const p of host.doc.pages) if (!p.archived) opt(homeSel, p.id, p.title || t('Untitled'))
+      // the type's own home stays listed even once archived, so saving the form
+      // for some other change never quietly drops it
+      for (const p of host.doc.pages) if (!p.archived || p.id === ty?.parent) opt(homeSel, p.id, p.title || t('Untitled'))
       homeSel.value = ty?.parent && host.doc.pages.some((p) => p.id === ty.parent) ? ty.parent : ''
       box.append(field(t('New pages go inside'), homeSel, 'sp-ty-home'))
 
@@ -632,7 +638,7 @@ export function openTypes(host: CollectionsHost, opts: TypesOpts = {}): void {
         if (clash) { err.textContent = t('There is already a type called “{name}”', { name: clash.name }); name.focus(); return }
         const id = ty?.id ?? freeTypeId(host.doc, nm)
         const spec: PageType = {
-          ...(ty ?? {}), name: nm, icon, color, fields: chosen.slice(),
+          ...(ty ?? {}), name: nm, icon, color, fields: keepUnknownFields(host.doc, ty?.fields, chosen),
           template: tplSel.value || undefined, parent: homeSel.value || undefined,
         } as PageType
         host.commit(() => {

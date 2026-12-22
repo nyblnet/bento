@@ -416,14 +416,14 @@ export class PropsPanel {
       this.row(t('Journal date'), mk('span', 'sp-mono', page.journal))
     }
 
-    // A PAGE IS A RECORD when it wants to be. The properties themselves live in
-    // the page's header strip, where they are read and edited; this is the way
-    // to give the page one it does not have yet — the only route before was
-    // "Make this page an issue", which is four fields or nothing.
     // WHAT KIND OF PAGE THIS IS — a Task, a Book (collections.ts). Above the
     // properties, because the type decides which of them the page shows.
     this.row(t('Page type'), this.app.typeButton(page.id, this.app.locked()))
 
+    // A PAGE IS A RECORD when it wants to be. The properties themselves live in
+    // the page's header strip, where they are read and edited; this is the way
+    // to give the page one it does not have yet — the only route before was
+    // "Make this page an issue", which is four fields or nothing.
     if (!this.app.locked()) {
       const addProp = mk('button', 'sp-btn', t('Add property…'))
       addProp.type = 'button'
