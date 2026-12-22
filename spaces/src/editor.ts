@@ -378,7 +378,7 @@ export class Editor {
     })
     this.ctx = installContextMenus(this.ctxHost())
     this.build()
-    this.at.install(this.main)
+    this.at.install()
     this.at.startReminders()
     // AFTER build(): `main` exists by then, and the marker layer is painted
     // into whatever the page paint just produced.
@@ -745,6 +745,7 @@ export class Editor {
       if (this.store.index.page.get(moved)?.parent) this.reparentPage(moved, '')
     })
     this.main = el('main', 'sp-main')
+    this.at.attach(this.main)
 
     this.inspector = el('aside', 'sp-insp')
     this.inspector.setAttribute('aria-label', t('Properties'))
