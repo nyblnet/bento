@@ -194,6 +194,14 @@ try {
   ok(JSON.stringify(sd.body.find((b) => b.id === 'k1')) === want, 'serialize() writes the callout back exactly as it came')
   ok(JSON.stringify(sd.body.find((b) => b.id === 'k2')) === JSON.stringify(FUTURE.body[2]), 'and the h4')
 
+  H('7. formatting commands do not change it')
+  const kb = await p.locator('#paper [data-id=k1]').boundingBox()
+  await p.mouse.dblclick(kb.x + 60, kb.y + 8)
+  ok(await p.evaluate(() => !getSelection().isCollapsed), 'a word of it is selected (so the shortcuts below act on something)')
+  await p.keyboard.press('ControlOrMeta+b')
+  await p.keyboard.press('ControlOrMeta+Shift+e')
+  ok(await p.evaluate(() => JSON.stringify(window.bento.doc.body.find((b) => b.id === 'k1'))) === want, 'bold and centre leave it byte for byte')
+
   ok(errors.length === 0, `no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`)
   await p.close()
 } finally {

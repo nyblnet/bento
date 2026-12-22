@@ -20,6 +20,7 @@
 
 import type { Block, TypeDoc } from './model.ts';
 import { copyIsReceiveOnly } from './model.ts';
+import { isKnownKind } from './kinds.ts';
 import { FROM_LIVE, applyRestore, type RestoreDirection } from '../../kernel/src/docfields.ts';
 import { RESTORE_RULES } from './restorerules.ts';
 
@@ -139,10 +140,30 @@ export class Store {
     // not an edit, so ⌘Z must not take them back. Safe only because a
     // document-level undo keeps history LIVE (#apply below): undoing an
     // earlier edit restores the content of before it, never the history.
+    // A block of a kind only a NEWER build knows is read-only here (kinds.ts):
+    // it may be moved or deleted whole, never changed. Enforced at the one door
+    // every edit goes through, because some forty commands act on "the block at
+    // the caret" (bold, alignment, style, insert …) and one that forgot to ask
+    // would rewrite signed content this build cannot read. A remote edit
+    // (touch) and a load (replace) do not come this way.
+    const sealed = this.#unknownBlocks();
+    if (scope !== 'doc' && sealed.has(scope.block)) return;
     if (opts.undoable !== false && (run === null || run !== this.#run)) this.#push(this.#snap(scope));
     this.#run = opts.undoable === false ? this.#run : run;
     fn(this.#doc);
+    if (sealed.size) this.#doc.body.forEach((b, i) => {
+      const was = sealed.get(b.id);
+      if (was !== undefined && JSON.stringify(b) !== was) this.#doc.body[i] = JSON.parse(was) as Block;
+    });
     this.#emit();
+  }
+
+  /** The blocks this build must not change, as they are now, by id. Empty — and
+   *  cheap — for every document without one. */
+  #unknownBlocks(): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const b of this.#doc.body) if (!isKnownKind(b.kind)) out.set(b.id, JSON.stringify(b));
+    return out;
   }
 
   /** End the current typing run, so the next edit starts a new undo step. */

@@ -339,5 +339,29 @@ H('7. a block of a KIND a later build wrote is kept, shown read-only, printed as
   }
 }
 
+// ── 8. no local edit changes a newer block, whichever command makes it ──────
+{
+  const { Store } = await import('../type/src/store.ts');
+  const { emptyDoc: fresh } = await import('../type/src/model.ts');
+  const cb = { id: 'c', kind: 'callout', text: 'the fee', tone: 'warn' };
+  const d = fresh();
+  d.body = [{ id: 'a', kind: 'para', text: 'A' }, { ...cb }, { id: 'b', kind: 'para', text: 'B' }] as typeof d.body;
+  const s = new Store(d);
+  const at = () => JSON.stringify(s.doc.body.find(b => b.id === 'c'));
+  s.commit(x => { x.body[1].marks = [{ t: 'b', from: 0, to: 3 }]; }, { scope: { block: 'c' } });
+  ok(at() === JSON.stringify(cb), 'a command scoped to a newer block changes nothing');
+  s.undo();
+  ok(s.doc.body[0].text === 'A' && at() === JSON.stringify(cb), 'and leaves no undo step');
+  s.commit(x => { for (const b of x.body) { b.kind = 'h1'; b.align = 'center'; } });
+  ok(at() === JSON.stringify(cb), 'a whole-document edit leaves the newer block as it was');
+  ok(s.doc.body[0].kind === 'h1' && s.doc.body[2].align === 'center', 'and still edits the blocks around it');
+  s.commit(x => { x.body.reverse(); x.body.shift(); });
+  ok(s.doc.body[0].id === 'c' && at() === JSON.stringify(cb), 'it can still be moved');
+  s.commit(x => { x.body = x.body.filter(b => b.id !== 'c'); });
+  ok(at() === undefined, 'and deleted');
+  s.undo();
+  ok(at() === JSON.stringify(cb), 'and undo brings it back exactly');
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`);
 if (failures) process.exit(1);
