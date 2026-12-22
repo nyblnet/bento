@@ -11,6 +11,10 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "Copy": "Copiar",
+  "That paste could not be read": "No se ha podido leer lo pegado",
+  "Pasted the first {n} blocks — the rest was too long for one paste": "Se han pegado los primeros {n} bloques — el resto era demasiado largo para un solo pegado",
+  "Pictures from the web were kept as links — nothing was downloaded": "Las imágenes de la web se han guardado como enlaces — no se ha descargado nada",
   "A card for an address you type": "Una tarjeta para una dirección que escribas",
   "A card that opens a page": "Una tarjeta que abre una página",
   "A daily entry can be saved as a template too — its date is not saved with it.": "Una entrada diaria también puede guardarse como plantilla: su fecha no se guarda con ella.",

@@ -18677,3 +18677,33 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/spaces: structured paste, and the clipboard flavour between spaces
+
+- **What a paste makes.** Clipboard html (Google Docs, Word, Notion, GitHub, the web), Markdown and plain text
+  become blocks of types and fields the format already has (`spaces/src/paste.ts`). No new type and no new field,
+  so an older build reads a space somebody pasted into like any other. One paste is one store commit, so one ⌘Z.
+- **Nothing is fetched, and a web picture is a LINK.** The format allows an image block with an `https:` src behind
+  the reader's consent, but a paste does not make one: the picture arrives as a paragraph linking to it. Only a
+  `data:` picture (interned into `assets`, as an inserted image is) or an `asset:` the payload carries becomes an
+  image block. A mailed space must not gain a remote load because someone pasted a web page into it.
+- **The bento flavour is an interchange format, and v1 is permanent.** MIME `application/x-bento-spaces+json`,
+  payload `{ bento: "spaces-blocks", v: 1, from?, blocks, assets?, footnotes? }` (`from` is reserved and NOT
+  written: the docId would be a stable fingerprint on a clipboard every app can read). Every later build keeps
+  reading v1; a payload with another `v` is not read (the paste falls back to html and Markdown, which every copy
+  also carries). The reader REBUILDS each block from a per-type field allowlist (`CARRY` in paste.ts), mints
+  fresh ids, keeps a `parent` only when it names an earlier block of the payload, sanitizes all html, and keeps a
+  source only when it is local. A type outside the allowlist (view, chart, prop, anything newer) arrives as a
+  paragraph of its own `html` fallback. Review comments are never written to the clipboard: it is readable by
+  every app, and a comment is workspace.
+- **Copy out writes three flavours** from the exporters the app already has: text/plain is the page exporter's
+  Markdown (about.ts `markdownContext` is shared, so a copied block and a downloaded page say the same thing),
+  text/html is built with the DOM in an inert document, and the bento flavour above.
+- **Which blocks a copy takes.** Every block is its own contenteditable host, so while EDITING a mouse cannot
+  drag a native selection across blocks (measured: Chrome clamps it to one host); in reading view and a locked
+  space nothing is editable and a drag does cross them. Copy and cut therefore take, in order: the block menu's
+  *Copy*, a selection that does cross blocks (a reading-view drag; one that only touches the edge of a line —
+  a triple-click ends at offset 0 of the next — does not take that line, and what is left of one line is the
+  browser's own copy), then `store.selection`. Block
+  selection (Esc, Shift+arrows, marquee) is separate work; once it sets `store.selection`, ⌘C and ⌘X carry blocks
+  with no change here. A selection inside one block's text is left to the browser.
