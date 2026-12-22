@@ -104,6 +104,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-functions.ts
 
+    - name: bento/dash finance, date-fraction and regression functions
+      # XIRR, RATE, NPER, IPMT/PPMT, depreciation, YEARFRAC's five bases,
+      # WEEKNUM's return types, the .INTL workdays, FORECAST/TREND/GROWTH,
+      # AGGREGATE and BASE/ROMAN — each row against the number Excel's own
+      # documentation prints. And HYPERLINK's address check: only http, https
+      # and mailto may ever be opened, however the scheme is disguised.
+      shell: bento-step {0}
+      run: node scripts/test-dash-finance-date-fns.ts
+
     - name: bento/dash cell formulas
       # Evaluation ORDER. A cell computed before the cell it reads writes a
       # stale number into the document, looking authoritative.

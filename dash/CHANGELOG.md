@@ -436,6 +436,25 @@ The version that came out of watching somebody use 0.2.0.
   needs (it opened them as #NAME?), and an Excel workbook's LET, LAMBDA,
   TEXTSPLIT, TAKE and the other functions above import live. XLOOKUP, FILTER
   and the rest keep Excel's saved value, as before.
+- **Finance, date and trend functions, with Excel's answers.** XIRR and
+  XNPV over dated cash flows; RATE and NPER; IPMT, PPMT, CUMIPMT and
+  CUMPRINC for a loan schedule; SLN, DDB and DB depreciation; EFFECT,
+  NOMINAL and MIRR. YEARFRAC with all five day-count bases, DAYS360, WEEKNUM
+  (every return type, 21 for ISO) and ISOWEEKNUM, and NETWORKDAYS.INTL /
+  WORKDAY.INTL with any weekend. FORECAST (and FORECAST.LINEAR), TREND,
+  GROWTH, SLOPE, INTERCEPT, RSQ and STEYX; PERCENTRANK, RANK.AVG, and
+  AGGREGATE to total a range while ignoring its errors. BASE, DECIMAL, ROMAN
+  (all five forms: ROMAN(499,4) and ROMAN(499,FALSE) are "ID"),
+  NUMBERVALUE, UNICHAR and UNICODE. RATE and XIRR refuse with #NUM! when they
+  do not settle on a rate rather than report one that is not. An Excel
+  workbook's ROMAN, YEARFRAC, XIRR and the rest import live; a TREND or
+  GROWTH keeps Excel's saved value, since dash fits a single x and Excel's
+  multiple regression would otherwise turn into #REF!.
+- **HYPERLINK.** `=HYPERLINK("https://…", "Report")` shows "Report",
+  underlined, with a small ↗ that opens it in a new tab; Ctrl+click (⌘+click)
+  on the cell does the same, and a plain click still just selects. Only
+  http, https and mailto addresses ever open — a `javascript:`, `data:` or
+  `file:` address shows as plain text and no click does anything with it.
 
 ## [0.2.0] — 2026-08-03 (tagged, not published)
 

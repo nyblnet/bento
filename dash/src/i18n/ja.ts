@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Open link (or Ctrl+click the cell)": "リンクを開く（またはセルを Ctrl+クリック）",
   "dash doesn’t yet compute {fns} exactly as Excel does": "dash はまだ {fns} を Excel とまったく同じには計算できません",
   "(Blanks)": "（空白）",
   "(Select all)": "（すべて選択）",

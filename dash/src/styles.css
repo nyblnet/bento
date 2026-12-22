@@ -1427,6 +1427,14 @@ button.dx-pitem:hover { background: var(--hover); }
 .dg-head-row .dg-cell.dg-corner { position: sticky; left: 0; z-index: 6; }
 .dg-head-row .dg-cell.dg-gutter { z-index: 6; }
 .dg-v { position: relative; z-index: 1; }
+/* HYPERLINK cells (hyperlink.ts): underlined, with a small ↗ that opens the
+   link. Ctrl/Cmd + click on the cell does the same; a plain click selects. */
+.dg-cell.dg-link .dg-v { text-decoration: underline; text-underline-offset: 2px; color: var(--ink-2); }
+.dg-cell .dg-linkgo {
+  position: absolute; z-index: 2; right: 2px; top: 50%; translate: 0 -50%;
+  display: inline-block; padding: 1px 3px; line-height: 1; font-size: 11px; border-radius: 3px;
+  color: var(--accent-ink); background: var(--accent-wash); cursor: pointer;
+}
 
 /* ————— conditional formatting —————
    THESE COLOURS ARE DATA, NOT CHROME. A colour scale and a data bar are
