@@ -89,6 +89,7 @@ import { decoratePeer, vouchAgent as vouchPeopleAgent, vouchOpen } from './vouch
 import { SlideSorter, type SorterHost } from './sorter'
 import { decorateSidebarSections, foldSidebar, promptNewSection, renameSection, revealCurrent, sectionMenuItems, type SectionHost } from './sectionsui'
 import { labelsAfterDelete, planMove, planMoveSection, sectionsOf, type LabelChange } from '../sections'
+import { openDiagramPicker } from './diagrampicker'
 
 const i18nT = t
 
@@ -536,6 +537,7 @@ export class Editor {
       this.mediaDropdown(),
       tool('insert-table', ICONS.table, t('Table'), t('Add a table — edit cells inline; turn it into a live chart from the panel')),
       tool('insert-chart', ICONS.chart, t('Chart'), t('Add a chart — edit it visually or link it to a table so it updates live')),
+      tool('insert-diagram', ICONS.diagram, t('Diagram'), t('Add a diagram — process, cycle, timeline, pyramid, matrix, funnel, org chart or Venn, drawn in the deck’s colours as shapes you can edit and morph')),
       tool('insert-code', ICONS.code, t('Code'), t('Add a code snippet')),
     )
     const commentB = tool('comment', ICONS.comment, t('Comment'), t('Comment — click an element or a spot on the slide'))
@@ -2363,6 +2365,19 @@ export class Editor {
   }
 
   // --- layouts ---------------------------------------------------------------
+
+  /** Insert ▸ Diagram (diagrampicker.ts): under its button, or centred under
+   *  the bar when that is folded into the phone ＋ menu or ⌘K opened it. */
+  private openDiagrams() {
+    if (this.store.readOnly) return
+    for (const d of this.topbar?.querySelectorAll('.ed-dropdown.open') ?? []) d.classList.remove('open')
+    openDiagramPicker({
+      store: this.store,
+      anchor: this.topbar?.querySelector<HTMLElement>('[data-cmd="insert-diagram"]') ?? null,
+      beforeInsert: () => this.canvas.commitTextEdit(),
+      signal: this.buildScope.signal,
+    })
+  }
 
   /** Layout popover. Serves three flows: the New-slide button, the
    *  insert-gaps (both insert at a position), and Apply-to-current-slide. */
@@ -4261,6 +4276,7 @@ export class Editor {
       { id: 'insert-image', when: toolFree, label: 'Add an image', scope: 'canvas', run: () => this.pickImage() },
       { id: 'insert-table', when: toolFree, label: 'Add a table', scope: 'canvas', run: () => this.canvas.insert(this.newTable()) },
       { id: 'insert-chart', when: toolFree, label: 'Add a chart', scope: 'canvas', run: () => this.canvas.insert(defaultChart(applyChartPalette(CHART_PRESETS.bar(), this.store.doc.theme))) },
+      { id: 'insert-diagram', when: toolFree, label: 'Add a diagram…', scope: 'canvas', run: () => this.openDiagrams() },
       { id: 'insert-code', when: toolFree, label: 'Add a code snippet', scope: 'canvas', run: () => this.canvas.insert(defaultCode({ color: readableInk(this.store.slide.background) }), true) },
       { id: 'copy', label: 'Copy', keys: `${MOD}C`, scope: 'canvas', when: () => sel().length > 0, run: () => this.copySelection() },
       { id: 'delete', label: 'Delete', keys: '⌫', scope: 'canvas', when: () => writable() && sel().length > 0, run: () => this.deleteSelection() },

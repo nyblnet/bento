@@ -524,6 +524,24 @@ anim, charts, i18n, sync), shared by every app.
   keeps keys typed in it), and numbers slides with `a11y.ts slideNumber`,
   the sidebar's rule. `editor/srannounce.ts` is the editor's polite live
   region (slide + selection).
+- `src/diagrams.ts` + `src/editor/diagrampicker.ts` — Insert ▸ Diagram (also
+  ⌘K "Add a diagram…"): nine SmartArt-style kinds generated as ORDINARY shapes,
+  text and connectors. **A diagram is a group, not a type**: every member shares
+  `groupId` = a `dg-…` base (model.uid) and a `groupName`; member ids are
+  `${base}-n{i}` node, `-t{i}` label, `-c{i}` connector, `-p{i}` extra panel,
+  `-axis`. Same base + one more item keeps every id, and n{i}/t{i} survive a
+  change of kind, so a regenerated copy morphs (no UI regenerates yet: insert
+  always mints a new base). Colours are palette refs whose literal is exactly
+  `resolveRef` (no alpha colours — Venn circles and column panels use element
+  opacity, and ink is judged on the composite), so derive() after an insert is
+  a fixed point; sizes scale by slide AREA (portrait text stays readable) and
+  the rig checks five slide shapes for node overlap; connectors
+  are routed before return. Labels are emitted in READING order (diagrams.ts
+  `readingOrder`, an XY-cut: bands top-first, then gutters start-side, RTL
+  mirrored), not index order — layer order is what a screen reader reads, and
+  the a11y checker's order rule flagged cycles/timelines; ids stay t{i}. One store.commit per insert. The
+  picker is body-mounted (hard-won #9/#10); previews use `dgprev-` ids (hard-won #3).
+  Rigs: `test-slides-diagrams.ts` (rules), `-browser.mjs` (the real flow).
 - `src/sync/` — **bento-sync live collaboration** (design: docs/collab-design.md).
   `crdt.ts` is the engine (pure data, runs in node too): element node
   identity is the COMPOSITE `slideId U+001F elementId` (elKey) — bare ids

@@ -131,6 +131,17 @@ pre-1.0.
   alt text that reads out its values, every slide (quote slides included) has
   a title, all text reaches WCAG contrast against what lies behind it, and
   each slide's layer order is its reading order.
+- **Insert a diagram.** The new Diagram button (and ⌘K, Add a diagram…) draws
+  a process, cycle, timeline, pyramid, 2×2 matrix, comparison columns, funnel,
+  org chart or Venn diagram in your deck's colours, with live previews and 2–8
+  items (each preview shows how many items that kind draws). It's made of
+  ordinary shapes, text and connectors that you edit as usual, and it follows
+  theme and palette changes. Duplicate the slide, move or restyle the parts,
+  and present with Morph to animate between the two. It fits portrait and
+  square slides too. ⌘Z removes it in one step, and older versions of Bento
+  show it exactly as drawn. A screen reader reads its labels in the order you
+  see them — top to bottom, then across — even round a cycle or along a
+  timeline whose labels alternate above and below the line.
 
 ## [1.3.2] — 2026-12-10
 
