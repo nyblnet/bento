@@ -47,6 +47,22 @@ const junk = (path: string): boolean =>
 export const breathe = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
 
 /**
+ * What a .zip is: notes to unpack (Markdown, CSV, or the zips a big Notion
+ * export is split into), or ONE document (docimport.ts). Decided from the
+ * entry names alone — nothing is inflated. Anything unreadable is 'notes',
+ * because that path says why an archive could not be opened.
+ */
+export async function archiveHolds(file: File): Promise<'notes' | 'document'> {
+  if (file.size > MAX_ZIP_BYTES) return 'notes'
+  const names: string[] = []
+  try { listZip(new Uint8Array(await file.arrayBuffer()), (p) => { if (!junk(p)) names.push(p.toLowerCase()); return false }) } catch { return 'notes' }
+  const has = (re: RegExp) => names.some((n) => re.test(n))
+  if (has(/^word\/document\.xml$/) || (has(/^content\.xml$/) && has(/^mimetype$/))) return 'document'
+  if (has(/\.(md|markdown|mdown|mkd|csv|zip)$/)) return 'notes'
+  return has(/\.html?$/) ? 'document' : 'notes'
+}
+
+/**
  * Every .zip in a drop, opened in place: its entries become files with the
  * paths they had inside the archive. A zip INSIDE the zip (Notion's large
  * exports arrive as `Export-….zip` holding `Part-1.zip`) is opened too, one

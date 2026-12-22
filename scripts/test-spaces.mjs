@@ -127,6 +127,9 @@ const RIGS = [
   { name: 'math',    file: 'scripts/test-spaces-math.ts' },
   // a Notion export and Obsidian frontmatter → pages, fields, views; the zip reader's bounds
   { name: 'import-notion', file: 'scripts/test-spaces-import-notion.ts' },
+  // Word, OpenDocument and zipped web pages read into the paste mapping's
+  // html tree, on packages built in the rig, hostile ones included
+  { name: 'word-import', file: 'scripts/test-spaces-word-import.ts' },
   { name: 'size',    file: 'scripts/test-spaces-size.mjs' },
   // Revision tracking has no timezone dependency; the browser rig needs the
   // built spaces shell and Playwright/Chrome (the CI browser job provides both).
@@ -185,6 +188,8 @@ const RIGS = [
   // toggle headings and section folds driven with trusted input in the built
   // shell: fold by the chevron, reload, a fresh profile, find, links, ⌘⏎
   { name: 'toggle-headings-browser', file: 'scripts/test-spaces-toggle-headings-browser.mjs' },
+  // .docx, .odt, .html and a Google Docs zip dropped on the built shell
+  { name: 'word-import-browser', file: 'scripts/test-spaces-word-import-browser.mjs' },
   // drives the BUILT shell in Chrome; self-skips outside CI without one
   { name: 'chrome',  file: 'scripts/test-spaces-chrome.ts' },
 ]

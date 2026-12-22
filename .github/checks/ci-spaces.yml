@@ -233,6 +233,15 @@ jobs:
         # together; a vault picked as a folder brings its frontmatter as
         # fields, aliases and #tags. Light and dark.
         run: node scripts/test-spaces-import-browser.mjs
+      - name: Word, web-page and Google Docs import in Chromium (spaces)
+        # Generated packages dropped on the built shell as real Files: a .docx
+        # becomes one titled page (headings, nested lists, marks, a link, a
+        # table, a quote, code, a page break, a footnote, its picture stored
+        # in the file) and ONE ⌘Z takes it all back; a hostile web page runs
+        # nothing and fetches nothing; a Google Docs zip, LibreOffice and
+        # pandoc html, an .odt; a bomb and a traversal package refused by
+        # name; every block a type and field the format already has.
+        run: node scripts/test-spaces-word-import-browser.mjs
       - name: id.bento.page passkey association files never publish a placeholder
         # scripts/well-known.mjs fills /.well-known/apple-app-site-association
         # and assetlinks.json from site-src/id-host/well-known/ for the rp,

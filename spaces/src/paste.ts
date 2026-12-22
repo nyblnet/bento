@@ -303,6 +303,16 @@ const MONO = /\b(?:mono|monospace|courier|consolas|menlo|monaco|inconsolata|fira
 export interface HtmlOptions extends PasteContext {
   /** VS Code puts its language beside the html (`vscode-editor-data`) */
   codeLang?: string
+  /**
+   * A picture source the CALLER resolves (a file import's `bento-media:<n>`
+   * placeholder for a picture inside the package): it becomes an image block
+   * carrying that source, for the caller to replace with the bytes. Anything
+   * this does not claim is read as a paste reads it.
+   */
+  heldImage?: (src: string) => boolean
+  /** blocks one read may make, instead of LIMITS.blocks (a whole document
+   *  imported is longer than anything copied) */
+  maxBlocks?: number
 }
 
 /**
@@ -328,7 +338,18 @@ export interface HtmlOptions extends PasteContext {
  */
 export function fromHtml(html: string, opts: HtmlOptions = {}): Pasted {
   const doc = new DOMParser().parseFromString(html.slice(0, LIMITS.input), 'text/html')
-  const body = doc.body
+  return fromBody(doc.body, opts)
+}
+
+/**
+ * The same mapping, from a body already parsed INERT (DOMParser, or a
+ * document from `createHTMLDocument` — never a live one). The body is
+ * CONSUMED: junk subtrees and Word's list markers are removed from it. The
+ * file importer (docimport.ts) comes in here, so a Word or web-page file and a
+ * paste of the same text make the same blocks.
+ */
+export function fromBody(body: HTMLElement, opts: HtmlOptions = {}): Pasted {
+  const doc = body.ownerDocument
   // Word's list markers first: they are read before they are removed
   const wordList = new Map<Element, { level: number; ordered: boolean }>()
   for (const p of [...body.querySelectorAll('[style*="mso-list"]')]) {
@@ -343,6 +364,16 @@ export function fromHtml(html: string, opts: HtmlOptions = {}): Pasted {
     if (/mso-list\s*:\s*ignore/i.test(s.getAttribute('style') ?? '')) s.remove()
   }
   for (const junk of [...body.querySelectorAll(DROP)]) junk.remove()
+  // LibreOffice writes a deeper list level as a list holding only a list,
+  // AFTER the list whose item owns it (`<ul><li>a</li></ul><ul><ul><li>b`):
+  // that wrapper belongs inside the item before it
+  for (const list of [...body.querySelectorAll('ul, ol')]) {
+    const first = list.firstElementChild
+    const prev = list.previousElementSibling
+    if (!first || !/^(UL|OL)$/.test(first.tagName) || [...list.children].some((c) => c.tagName === 'LI')) continue
+    const owner = prev && /^(UL|OL)$/.test(prev.tagName) ? prev.lastElementChild : null
+    if (owner?.tagName === 'LI') owner.append(list)
+  }
 
   const w = new Walker(doc, opts, wordList)
   w.flow(body, undefined, 0)
@@ -380,7 +411,7 @@ class Walker {
   }
 
   add(type: string, extra: Partial<Block>, parent: string | undefined): Block | null {
-    if (this.blocks.length >= LIMITS.blocks) { this.truncated = true; return null }
+    if (this.blocks.length >= (this.opts.maxBlocks ?? LIMITS.blocks)) { this.truncated = true; return null }
     const b = mk(type, extra)
     if (parent) b.parent = parent
     this.blocks.push(b)
@@ -700,6 +731,10 @@ class Walker {
   image(img: HTMLElement, parent: string | undefined): void {
     const src = (img.getAttribute('src') ?? '').trim()
     const alt = (img.getAttribute('alt') ?? '').trim().slice(0, 500)
+    if (this.opts.heldImage?.(src)) {
+      this.add('image', { src, ...(alt ? { alt } : {}) }, parent)
+      return
+    }
     if (dataImage(src) && this.imageBytes + src.length <= LIMITS.images) {
       this.imageBytes += src.length
       this.add('image', { src: src.replace(/\s+/g, ''), ...(alt ? { alt } : {}) }, parent)
@@ -814,7 +849,9 @@ function marksOf(el: HTMLElement, outer: Marks, inLink: boolean): Marks {
   if (tag === 'SUP' || va === 'super') m.sup = true
   if (tag === 'SUB' || va === 'sub') m.sub = true
   if (tag === 'MARK') m.mark = true
-  if (tag === 'CODE' || tag === 'KBD' || tag === 'SAMP' || tag === 'TT' || (MONO.test(st?.fontFamily ?? '') && !outer.code)) m.code = true
+  // `<font face>` is how LibreOffice's html says a typeface
+  const face = tag === 'FONT' ? el.getAttribute('face') ?? '' : ''
+  if (tag === 'CODE' || tag === 'KBD' || tag === 'SAMP' || tag === 'TT' || ((MONO.test(st?.fontFamily ?? '') || MONO.test(face)) && !outer.code)) m.code = true
   return m
 }
 
