@@ -132,6 +132,16 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-blocks.ts
 
+    - name: Type table-structure rig
+      # Insert and delete rows and columns, delete a table, toggle its header
+      # (tableops.ts, what the right-click menu and the Table panel call): `cols`
+      # stays the same on every cell and the run a whole number of rows, ids of
+      # untouched cells never change (the redline aligns on them), an adjacent
+      # table is never merged, and a structural delete in a tracked document is
+      # refused rather than taking text with it unrecorded.
+      shell: bento-step {0}
+      run: node scripts/test-type-tableops.ts
+
     - name: Type layout rig
       # Paragraph spacing, indents and page setup, and that a page break
       # is honoured by the paginator rather than merely stored.
