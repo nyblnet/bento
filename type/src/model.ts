@@ -21,6 +21,10 @@ import { shiftRefs } from './xref.ts';
 // same arrangement, same reason: fields.ts imports only TYPES from this module,
 // so the core can call into it without a value-level cycle. See fields.ts.
 import { readFieldRefs, shiftFields, type FieldRef } from './fields.ts';
+import { rebuild, shortString, NOTE_KEYS, REF_KEYS, CITE_KEYS } from './forward.ts';
+// the DocStyle keys this build validates; a later build's style properties ride
+// along (forward.ts) and only these ever reach the style sheet (docstyles.ts)
+const STYLE_KEYS = ['id', 'name', 'kind', 'family', 'size', 'weight', 'italic', 'color', 'align', 'sb', 'sa', 'ind', 'lh'] as const;
 import { readThreadsRaw, reconcileThreads } from './comments.ts';
 
 export const FORMAT = 'bento/type';
@@ -676,7 +680,7 @@ export function parseDoc(raw: string): ParseResult {
       : undefined;
     const notes = Array.isArray(b.notes)
       ? (b.notes as NoteRef[]).filter(n => isObj(n) && typeof n.id === 'string' && NOTE_ID.test(n.id) && typeof n.at === 'number')
-          .map(n => ({ id: n.id, at: Math.max(0, Math.min(n.at, text.length)) }))
+          .map(n => rebuild(n, NOTE_KEYS, { id: n.id, at: Math.max(0, Math.min(n.at, text.length)) }))
           .sort((x, y) => x.at - y.at)
       : undefined;
 
@@ -734,8 +738,8 @@ export function parseDoc(raw: string): ParseResult {
       const c = isObj(b.cell) ? b.cell as Partial<CellRef> : undefined;
       const cols = typeof c?.cols === 'number' && c.cols >= 1 ? Math.min(Math.floor(c.cols), MAX_TABLE_COLS) : 0;
       if (c && typeof c.table === 'string' && c.table && cols) {
-        out.cell = { table: c.table, cols };
-        if (c.head === true) out.cell.head = true;
+        // a later build's placement keys (a span, a width) ride along — forward.ts
+        out.cell = rebuild(c, ['table', 'cols', 'head'], { table: c.table, cols, ...(c.head === true ? { head: true } : {}) });
         if (cols !== c.cols) repaired.push(`block ${i}: table columns ${c.cols} clamped to ${cols}`);
       } else {
         out.kind = 'para';
@@ -748,18 +752,25 @@ export function parseDoc(raw: string): ParseResult {
     if (kind === 'image') {
       const im = isObj(b.image) ? b.image as Partial<ImageRef> : undefined;
       if (im && typeof im.src === 'string' && im.src && SAFE_IMG.test(im.src)) {
-        out.image = { src: im.src };
-        if (typeof im.alt === 'string') out.image.alt = im.alt;
+        const img: ImageRef = { src: im.src };
+        if (typeof im.alt === 'string') img.alt = im.alt;
+        out.image = img;
         if (typeof im.w === 'number' && im.w > 0 && im.w <= 1) out.image.w = im.w;
-        else if (im.w !== undefined) {
-          // Dropped rather than clamped: `w` is a FRACTION of the measure, so a
-          // value outside 0–1 is not a big number, it is a different unit —
-          // most likely pixels — and guessing which would be worse than
-          // falling back to full width. Reported, because a silent repair is
-          // one the author cannot learn from.
-          repaired.push(`block ${i}: image width ${JSON.stringify(im.w)} is not a fraction of the measure — using full width`);
+        else if (typeof im.w === 'number' && Number.isFinite(im.w)) {
+          // KEPT, and drawn at full width: `w` is a FRACTION of the measure, so
+          // a value outside 0–1 is not a big number but a different unit —
+          // most likely a later build's, or pixels — and guessing which would
+          // be worse than full width. It used to be deleted, which lost it on
+          // save; now the renderers clamp (imageWidth) and the file keeps it.
+          out.image.w = im.w;
+          repaired.push(`block ${i}: image width ${JSON.stringify(im.w)} is not a fraction of the measure — drawn at full width`);
         }
-        if (im.align === 'left' || im.align === 'center' || im.align === 'right') out.image.align = im.align;
+        // any short string: render.ts and print.ts only ever write it into a
+        // data attribute, and an alignment this build does not know draws
+        // centred, the default
+        const al = shortString(im.align);
+        if (al) out.image.align = al as ImageRef['align'];
+        out.image = rebuild(im, ['src', 'alt', 'w', 'align'], out.image);
       } else {
         out.kind = 'para';
         if (!out.text && typeof im?.alt === 'string') out.text = im.alt;
@@ -768,8 +779,11 @@ export function parseDoc(raw: string): ParseResult {
     }
     if (kind === 'caption') {
       const c = isObj(b.caption) ? b.caption as Partial<CaptionRef> : undefined;
-      out.caption = { kind: c?.kind === 'figure' ? 'figure' : 'table',
-                      ...(typeof c?.of === 'string' && c.of ? { of: c.of } : {}) };
+      // An unknown caption kind (a later "equation" or "listing") is KEPT: xref.ts
+      // numbers anything that is not 'figure' as a table, at render time.
+      out.caption = rebuild(c, ['kind', 'of'], {
+        kind: (c?.kind === 'figure' ? 'figure' : shortString(c?.kind) ?? 'table') as CaptionRef['kind'],
+        ...(typeof c?.of === 'string' && c.of ? { of: c.of } : {}) });
     }
     // A dangling REFERENCE is kept, deliberately unlike a dangling note. A
     // marker with no note behind it renders as a number pointing at nothing, so
@@ -780,8 +794,14 @@ export function parseDoc(raw: string): ParseResult {
     // behaviour, and the only safe one.
     const refs = Array.isArray(b.refs)
       ? (b.refs as XrefRef[]).filter(r => isObj(r) && typeof r.to === 'string' && typeof r.at === 'number')
-          .map(r => ({ to: r.to, at: Math.max(0, Math.min(r.at, text.length)),
-                       ...(r.style === 'page' || r.style === 'both' ? { style: r.style } : {}) }))
+          // an unknown STYLE is kept (a later build's "number" or "title"): the
+          // renderer draws anything it does not know as the label, and 'label'
+          // itself stays implicit (absent), as before
+          .map(r => {
+            const st = shortString(r.style);
+            return rebuild(r, REF_KEYS, { to: r.to, at: Math.max(0, Math.min(r.at, text.length)),
+                     ...(st && st !== 'label' ? { style: st as XrefRef['style'] } : {}) });
+          })
           .sort((x, y) => x.at - y.at)
       : undefined;
     if (refs?.length) out.refs = refs;
@@ -792,11 +812,11 @@ export function parseDoc(raw: string): ParseResult {
     const cites = Array.isArray(b.cites)
       ? (b.cites as CiteRef[])
           .filter(c => isObj(c) && typeof c.at === 'number' && Array.isArray(c.keys))
-          .map(c => ({
+          .map(c => rebuild(c, CITE_KEYS, {
             at: Math.max(0, Math.min(c.at, text.length)),
             keys: c.keys.filter((k): k is string => typeof k === 'string' && !!k),
             ...(typeof c.locator === 'string' && c.locator ? { locator: c.locator } : {}),
-            ...(c.suppressAuthor === true ? { suppressAuthor: true } : {}),
+            ...(c.suppressAuthor === true ? { suppressAuthor: true as const } : {}),
           }))
           .filter(c => c.keys.length)
           .sort((x, y) => x.at - y.at)
@@ -855,6 +875,8 @@ export function parseDoc(raw: string): ParseResult {
       usedIds.add(id);
       const kind: BlockKind = ['para', 'h1', 'h2', 'h3', 'quote', 'ul', 'ol', 'cell', 'image', 'caption', 'toc', 'math', 'embed']
         .includes(raw.kind as string) ? raw.kind as BlockKind : 'para';
+      // a later build's style properties ride along; only the known ones are
+      // validated, and only known ones reach the style sheet (docstyles.ts)
       const s: DocStyle = { id, name: typeof raw.name === 'string' && raw.name ? raw.name : id, kind };
       if (typeof raw.family === 'string' && raw.family.trim()) s.family = raw.family.trim();
       const size = numClamp(raw.size, 6, 96); if (size !== undefined) s.size = size;
@@ -866,7 +888,7 @@ export function parseDoc(raw: string): ParseResult {
       const sa = numClamp(raw.sa, 0, 2000); if (sa !== undefined) s.sa = sa;
       const ind = numClamp(raw.ind, 0, 2000); if (ind !== undefined) s.ind = ind;
       const lh = numClamp(raw.lh, 0.5, 4); if (lh !== undefined) s.lh = lh;
-      styles[id] = s;
+      styles[id] = rebuild(raw, STYLE_KEYS, s);
     }
   }
 
@@ -885,10 +907,11 @@ export function parseDoc(raw: string): ParseResult {
   // the document's default type: a filtered family and a size in range, or none
   // (both are interpolated into CSS by every consumer — see readPage)
   if (isObj(json.type)) {
-    const ty: { family?: string; size?: number } = {};
-    const f = safeFontFamily(json.type.family); if (f) ty.family = f;
+    const ty0: { family?: string; size?: number } = {};
+    const f = safeFontFamily(json.type.family); if (f) ty0.family = f;
     const sz = json.type.size;
-    if (typeof sz === 'number' && Number.isFinite(sz) && sz >= 6 && sz <= 96) ty.size = sz;
+    if (typeof sz === 'number' && Number.isFinite(sz) && sz >= 6 && sz <= 96) ty0.size = sz;
+    const ty = rebuild(json.type, ['family', 'size'], ty0);   // a later build's keys ride along
     if (Object.keys(ty).length) doc.type = ty; else delete doc.type;
   } else delete doc.type;
   if (Object.keys(styles).length) doc.styles = styles; else delete doc.styles;

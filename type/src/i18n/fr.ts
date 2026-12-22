@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "(set by a newer version)": "(défini par une version plus récente)",
   " (downloads a copy)": " (télécharge une copie)",
   "(empty paragraph)": "(paragraphe vide)",
   "(no heading)": "(pas de titre)",

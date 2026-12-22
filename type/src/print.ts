@@ -32,6 +32,7 @@ import { docStyleCss } from './docstyles.ts';
 import { embedHtml } from './embed.ts';
 import { applyOptical, opticalOn } from './micro.ts';
 import { fieldContext, fillFieldsHtml, pagination } from './fields.ts';
+import { imageFraction } from './forward.ts';
 
 export interface PrintOptions {
   /** running head text; omitted = the document title */
@@ -171,7 +172,8 @@ function bodyHtml(doc: TypeDoc, lang: string): string {
     else if (tok.block.kind === 'embed') out.push(embedHtml(tok.block));
     else if (tok.block.kind === 'image') {
       const b = tok.block, im = b.image;
-      const w = im?.w ? ` style="width:${Math.round(im.w * 100)}%"` : '';
+      const wf = imageFraction(im?.w);
+      const w = wf ? ` style="width:${Math.round(wf * 100)}%"` : '';
       const al = im?.align ? ` data-align="${esc(im.align)}"` : '';
       out.push(`<figure class="t-figure" data-id="${esc(b.id)}"${al}>` +
                (im ? `<img src="${esc(im.src)}" alt="${esc(im.alt ?? '')}"${w}>` : '') +

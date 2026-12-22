@@ -15,6 +15,7 @@ export const PACKED: Record<string, ReadonlyArray<string | 0>> = {
   " (downloads a copy)": ["（コピーをダウンロード）","（下载副本）","（下載副本）"," (descarga una copia)"," (télécharge une copie)"," (lädt eine Kopie herunter)"," (scarica una copia)"," (baixa uma cópia)"],
   "(empty paragraph)": ["（空の段落）","（空段落）","（空段落）","(párrafo vacío)","(paragraphe vide)","(leerer Absatz)","(paragrafo vuoto)","(parágrafo vazio)"],
   "(no heading)": ["（見出しなし）","（无标题）","（無標題）","(sin encabezado)","(pas de titre)","(keine Überschrift)","(nessun titolo)","(sem cabeçalho)"],
+  "(set by a newer version)": ["（新しいバージョンで設定）","（由较新版本设置）","（由較新版本設定）","(definido por una versión más reciente)","(défini par une version plus récente)","(von einer neueren Version gesetzt)","(impostato da una versione più recente)","(definido por uma versão mais recente)"],
   "(untitled)": ["（無題）","（无标题）","（無標題）","(sin título)","(sans titre)","(unbenannt)","(senza titolo)","(sem título)"],
   "1 change": ["変更 1 件","1 处修订","1 處修訂","1 cambio","1 modification","1 Änderung","1 modifica","1 alteração"],
   "1 change from “{file}” to this document": ["「{file}」からこの文書への変更 1 件","从“{file}”到此文档的 1 处修订","從「{file}」到這份文件的 1 處修訂","1 cambio de «{file}» a este documento","1 modification de « {file} » vers ce document","1 Änderung von „{file}“ zu diesem Dokument","1 modifica da «{file}» a questo documento","1 alteração de “{file}” para este documento"],
