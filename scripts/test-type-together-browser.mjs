@@ -29,6 +29,8 @@ const open = async (doc) => {
   p.on('pageerror', (e) => errors.push(String(e)))
   await p.goto(base)
   await p.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
+  // every row below opens the File menu; without it, say so rather than time out
+  if (!(await p.locator('#fileMenu').count())) { ok(false, 'the bar has a File menu'); process.exit(1) }
   if (doc) await p.evaluate((x) => window.bento.loadDoc(JSON.stringify({ ...JSON.parse(window.bento.serialize()), ...x })), doc)
   await p.waitForTimeout(400)
   return p

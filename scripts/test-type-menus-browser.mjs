@@ -42,6 +42,8 @@ try {
     await p.route(/^https?:/, (r) => r.abort())
     await p.goto(SHELL)
     await p.waitForFunction(() => window.bento?.doc && document.getElementById('mark'))
+    // every row below opens the File menu; without it, say so rather than time out
+    if (!(await p.locator('#fileMenu').count())) { ok(false, 'the bar has a File menu'); process.exit(1) }
     await p.click('#mark')
     await p.waitForFunction(() => !document.getElementById('fileMenu').hidden)
     const layout = await p.evaluate(() => {

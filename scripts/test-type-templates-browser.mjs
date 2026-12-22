@@ -39,6 +39,8 @@ try {
   await p.route(/^https?:/, (r) => r.abort())
   await p.goto(SHELL)
   await p.waitForFunction(() => window.bento?.doc && document.querySelector('#paper p[data-kind=para]'))
+  // every row below opens the File menu; without it, say so rather than time out
+  if (!(await p.locator('#fileMenu').count())) { ok(false, 'the bar has a File menu'); process.exit(1) }
   ok(await p.evaluate(() => document.visibilityState === 'visible'), 'the page is visible (rAF runs)')
 
   const openGallery = async () => {

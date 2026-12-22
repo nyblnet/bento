@@ -60,6 +60,8 @@ try {
   await pg.route(/^https?:/, (rt) => rt.abort())
   await pg.goto(SHELL)
   await pg.waitForFunction(() => window.bento?.doc && document.querySelector('#paper p[data-kind=para]'))
+  // every row below opens the File menu; without it, say so rather than time out
+  if (!(await pg.locator('#fileMenu').count())) { ok(false, 'the bar has a File menu'); process.exit(1) }
   const before = await pg.evaluate(() => ({ text: window.bento.doc.body.map((b) => b.text).join('\n'), docId: window.bento.doc.docId, collab: window.bento.doc.collab }))
 
   // ---- ⋯ → Open Word document (.docx)…
