@@ -395,14 +395,16 @@ section('validate()')
 section('an older build, and the file')
 {
   const d = fixture()
-  // THE OLDER BUILD'S LOAD → SAVE: parseDoc spreads unknown doc and page keys
-  // (`...raw`, `...src`) — unchanged since the format shipped — and a save
-  // writes the parsed object. Pinned in the parser's own source, so the claim
-  // cannot drift from the code an older build runs.
-  const fs = await import('node:fs')
-  const model = fs.readFileSync(new URL('../spaces/src/model.ts', import.meta.url), 'utf8')
-  ok(/\.\.\.raw,\s*\n\s*format: FORMAT/.test(model) && /return \{ \.\.\.src, id: pid, title, blocks \} as Page/.test(model),
-    'parseDoc keeps every unknown doc-level and page-level key (the spread every older build runs)')
+  // THE OLDER BUILD'S LOAD → SAVE: parseDoc keeps doc and page keys it does
+  // not know — unchanged since the format shipped — and a save writes the
+  // parsed object. Run on keys NO build knows: what it does for these is what
+  // an older build does for `types` and `type`.
+  const odd = JSON.parse(JSON.stringify(d))
+  odd.zzDoc = { a: [1, { b: 'c' }] }
+  odd.pages[0].zzPage = ['x']
+  const kept = parseDoc(JSON.stringify(odd)) as { doc?: { zzDoc?: unknown; pages: Array<{ zzPage?: unknown }> } }
+  ok(JSON.stringify(kept.doc?.zzDoc) === JSON.stringify(odd.zzDoc) && JSON.stringify(kept.doc?.pages[0].zzPage) === '["x"]',
+    'parseDoc keeps every unknown doc-level and page-level key')
   const json = JSON.stringify(d)
   const again = parseDoc(json)
   ok(again.ok && JSON.stringify((again as { doc: SpacesDoc }).doc.types) === JSON.stringify(d.types), 'parse → save → parse keeps doc.types byte-for-byte')

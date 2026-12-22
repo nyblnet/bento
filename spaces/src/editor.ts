@@ -1430,7 +1430,7 @@ export class Editor {
       dialog: (title, build) => { this.openOverlay(title, build) },
       popover: (anchor, build) => this.popover(anchor, (pop) => build(pop, () => this.closeOverlay())),
       openJournal: (iso) => this.openJournal(iso),
-      goTo: (pageId, blockId) => this.followAnchor(pageId, `#p/${pageId}${blockId ? `/${blockId}` : ''}`),
+      goTo: (pageId, blockId) => this.followAnchor(pageId, `#p/${pageId}` + (blockId ? '/' + blockId : '')),
       notice: (msg) => this.notice(msg),
       peers: () => (this.collab?.peers() ?? []).map((p) => ({ name: p.name, color: p.color })),
       me: () => { try { return localStorage.getItem('bento-author') || '' } catch { return '' } },
