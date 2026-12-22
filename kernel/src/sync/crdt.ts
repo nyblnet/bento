@@ -373,10 +373,12 @@ function protoOp(op: Op): boolean {
 }
 export const elKey = (sl: string, el: string): string => sl + SEP + el
 
-/** `lost`: nodes, or their text, that this copy has and its peers were never sent
- *  (session.refused), by node key. diff() sends one whole when it next changes and
- *  fits, and takes it off the list. */
-interface DiffOpts { text?: boolean; lost?: Map<string, 'node' | 'text'> }
+/** A node, or its text, that this copy has and its peers were never sent
+ *  (session.refused): how large what was refused was, and whether that counted the
+ *  node's children. */
+export interface Lost { what: 'node' | 'text'; size: number; kids?: boolean }
+/** `lost`, by node key: diff() sends one whole once it is smaller and fits, and takes it off the list. */
+interface DiffOpts { text?: boolean; lost?: Map<string, Lost> }
 
 /** The most characters the relay takes in one frame (its MAX_FRAME). */
 export const RELAY_FRAME = 1_900_000
@@ -873,6 +875,20 @@ export class SyncEngine {
     try { return this.mint(before, after, opts) } catch (err) { this.vv[this.actor] = this.seq = from; throw err }
   }
 
+  /** How large a node, or its text, is now, measured as `Lost.size` was. */
+  private lostSize(node: Record<string, unknown>, { what, kids }: Pick<Lost, 'what' | 'kids'>): number {
+    return JSON.stringify(what === 'text' ? node[this.S.text] ?? null : kids || !this.S.children ? node : { ...node, [this.S.children]: 0 }).length
+  }
+
+  /** The `Lost` for an op of ours that no peer got; undefined when a later op makes it good. */
+  lostBy(op: Op): [id: string, Lost] | undefined {
+    if (op.op === 'txt') return [op.el, { what: 'text', size: JSON.stringify(op).length }]
+    if (op.op !== 'ins') return undefined
+    const node = op.node as unknown as Record<string, unknown>
+    const kids = op.kind === 'slide' && this.S.children !== null && C(this.S, op.node as Slide).length > 0
+    return [op.id, { what: 'node', kids, size: this.lostSize(node, { what: 'node', kids }) }]
+  }
+
   private mint(before: BentoDoc, after: BentoDoc, opts: DiffOpts): Op[] {
     const ops: Op[] = []
     this.seededInDiff.length = 0
@@ -921,19 +937,26 @@ export class SyncEngine {
     P(this.S, before).forEach((s) => C(this.S, s).forEach((el) => bEls.set(elKey(s.id, el.id), { sl: s.id, el })))
     P(this.S, after).forEach((s) => C(this.S, s).forEach((el) => aEls.set(elKey(s.id, el.id), { sl: s.id, el })))
 
-    // What peers never got (DiffOpts.lost) and has now changed goes whole, not as
-    // a change to something they lack.
+    // What peers never got (DiffOpts.lost) goes whole once it fits, not as a
+    // change to something they lack.
     const whole = new Set<string>()
-    for (const [id, what] of opts.lost ?? []) {
-      const el = id.includes(SEP)
-      const was = (el ? bEls.get(id)?.el : bSlides.get(id)) as Record<string, unknown> | undefined
-      const now = (el ? aEls.get(id)?.el : aSlides.get(id)) as Record<string, unknown> | undefined
-      if (was && now) {
-        const own = (n: Record<string, unknown>) => JSON.stringify(what === 'text' ? n[this.S.text] : el || !this.S.children ? n : { ...n, [this.S.children]: [] })
-        if (own(was) === own(now) || (what === 'node' && tooLargeForFrame(own(now)))) continue
-        whole.add(id)
-        if (what === 'node') (el ? bEls : bSlides).delete(id)
-      }
+    for (const [id, was] of opts.lost ?? []) {
+      const child = id.includes(SEP), from = child ? bEls.get(id) : undefined
+      const old = (child ? from?.el : bSlides.get(id)) as Record<string, unknown> | undefined
+      const now = (child ? aEls.get(id)?.el : aSlides.get(id)) as Record<string, unknown> | undefined
+      if (old && now) {
+        // smaller than what was refused, or a relay with a smaller limit would be sent it for ever
+        if (this.lostSize(now, was) >= was.size) continue
+        if (was.what === 'text') { // no text before: the differ sets the whole of it
+          const bare = { ...old, [this.S.text]: null }
+          if (child) bEls.set(id, { sl: from!.sl, el: bare as unknown as SlideElement })
+          else bSlides.set(id, bare as unknown as Slide)
+        } else {
+          if (tooLargeForFrame(JSON.stringify(child || !this.S.children ? now : { ...now, [this.S.children]: [] }))) continue
+          whole.add(id)
+          ;(child ? bEls : bSlides).delete(id)
+        }
+      } else if (!old && !now && !this.dead(id)) continue // its parent is deleted, which may be taken back
       opts.lost!.delete(id)
     }
 
@@ -992,7 +1015,7 @@ export class SyncEngine {
         // whose text lives one level up (bento/type: a block IS the paragraph)
         // would otherwise get a last-writer-wins register here, and two people
         // typing in one paragraph would silently destroy each other's work.
-        if (k === this.S.text && opts.text && !whole.has(id) && typeof bp[k] === 'string' && typeof ap[k] === 'string') {
+        if (k === this.S.text && opts.text && typeof bp[k] === 'string' && typeof ap[k] === 'string') {
           const t = this.diffText(id, bp[k] as string, ap[k] as string)
           if (t) {
             t.forEach(push)
@@ -1041,7 +1064,7 @@ export class SyncEngine {
         for (const k of new Set([...Object.keys(bp), ...Object.keys(ap)])) {
           if (k === 'id') continue
           if (JSON.stringify(bp[k]) === JSON.stringify(ap[k])) continue
-          if (k === this.S.text && opts.text && !whole.has(id) && typeof bp[this.S.text] === 'string' && typeof ap[this.S.text] === 'string') {
+          if (k === this.S.text && opts.text && typeof bp[this.S.text] === 'string' && typeof ap[this.S.text] === 'string') {
             const t = this.diffText(id, bp[this.S.text] as string, ap[this.S.text] as string)
             if (t) {
               t.forEach(push)

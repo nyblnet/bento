@@ -18693,8 +18693,10 @@ hole in its author's sequence, so peers held back everything that person did nex
   the same browser may hold the original. Both are consumed once, and everything after them agrees.
 - **It is replaced only for certain:** when the relay names the frame, when the refused size is that frame's size, or
   when its final text is over the limit (then it is not sent at all). Otherwise the op stays in the log.
-- **The value is not forgotten.** Its author is told. Their register is the newest, so the next edit of it by anyone who
-  has seen the stand-in wins everywhere. An element or text that peers never got goes whole once an edit makes it fit.
+- **The value is not forgotten.** Its author is told. Their register is the newest, so the next `set` of it by anyone who
+  has seen the stand-in wins everywhere. An element or text that peers never got goes whole once it is smaller and fits.
+  Typing is not a `set`: when a whole text was replaced by one no frame can hold, what others type in the old one does
+  not reach its author, whose next edit of it wins (as before this change).
 - **Rejected for now: an op in chunks.** It would carry those too, but shipped clients would drop the chunks and disagree.
   It needs a `SYNC_V` step, which is its own decision.
 

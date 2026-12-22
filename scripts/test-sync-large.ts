@@ -195,6 +195,31 @@ for (const how of ['', ' (refused by a relay with a smaller limit)', ' (and one 
   ok(await same(A, B) && !A.notices.length && !Object.keys(B.session.state.pending).length, `a paste into a text of 1.2 MB: all of it arrives (told: ${told(A)})`)
 }
 
+{
+  // changed again before the refusal came
+  const { base, A, B } = await pair()
+  const offline = async (...steps: Array<(d: any) => void>) => { A.leave(); for (const f of steps) { A.edit(f); A.session.flush() } A.join(); await until(() => A.tr.ws?.readyState === 1, 2000) }
+  await offline((d) => { els(d).push(textEl('p', text(2_000_000))) }, (d) => { els(d)[1].html = 'short' })
+  ok(await same(A, B) && els(B.doc)[1]?.html === 'short' && !A.notices.length, `pasted with no connection, then made small: it arrives, and nothing is told (${told(A)})`)
+  await offline((d) => { els(d).push(textEl('q', text(2_000_000))) }, (d) => { els(d).pop() })
+  A.edit((d) => { d.title = 'then this' })
+  ok(await until(() => B.doc.title === 'then this', WAIT) && await same(A, B) && !A.notices.length, `pasted, then deleted: nothing to tell (${told(A)})`)
+  await offline((d) => { d.slides[0].notes = text(2_000_000) }, (d) => { d.slides[0].notes = 'brief' })
+  ok(await same(A, B) && B.doc.slides[0].notes === 'brief' && !A.notices.length && await joinedLater(base, A), `one value, then a small one: the same (${told(A)})`)
+}
+{
+  // its slide is deleted by someone else, and put back
+  const { A, B } = await pair()
+  A.edit((d) => { d.slides.push(slide('s2', [textEl('there', 'x')])) }); await same(A, B)
+  A.edit((d) => { d.slides[1].elements.push(textEl('huge', text(2_000_000))) }); await until(() => A.notices.length > 0, WAIT)
+  B.edit((d) => { d.slides.splice(1, 1) }); await until(() => A.doc.slides.length === 1, WAIT)
+  A.edit((d) => { d.title = 'meanwhile' }); await until(() => B.doc.title === 'meanwhile', WAIT)
+  B.store.undo(); await until(() => A.doc.slides.length === 2, WAIT)
+  const back = A.doc.slides[1]?.elements.some((e: any) => e.id === 'huge')
+  A.edit((d) => { const e = d.slides[1].elements.find((x: any) => x.id === 'huge'); if (e) e.html = 'small' })
+  ok(back && await same(A, B) && B.doc.slides[1].elements.length === 2, 'its slide deleted by someone else and put back: made smaller, it still arrives')
+}
+
 console.log('\na good edit is never given up on a guess')
 {
   // a refusal that names nothing, while an edit is on its way
