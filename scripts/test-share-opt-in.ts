@@ -20,6 +20,7 @@
 const g = globalThis as Record<string, any>
 g.window ??= { setTimeout: (f: () => void, ms: number) => setTimeout(f, ms), clearTimeout: (h: any) => clearTimeout(h), setInterval: () => 0, clearInterval() {}, addEventListener() {} }
 g.document ??= { hidden: false, addEventListener() {} }
+g.addEventListener ??= () => {}
 g.BroadcastChannel = class { onmessage = null; addEventListener() {} postMessage() {} close() {} }
 const ls = new Map<string, string>()
 Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => ls.get(k) ?? null, setItem: (k: string, v: string) => void ls.set(k, v), removeItem: (k: string) => void ls.delete(k) } })
