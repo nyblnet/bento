@@ -29,9 +29,11 @@ import {
 } from './model.ts'
 import { fileList, fileStamp, readFile, sizeText, sweepFiles } from './files.ts'
 import type { Store } from './store.ts'
+import { whileOpen } from './whileopen.ts'
+import { findMessage } from './model.ts'
 import { openTtl, paintTtlBadge, placeTtlLine } from './disappear.ts'
 import {
-  me, authorId, authorName, setAuthorName, markRead, unreadCount, mentionCount, lastRead, rememberChannel,
+  me, authorId, authorName, setAuthorName, markRead, unreadCount, mentionCount, readMark, rememberChannel,
   rememberedChannel, draft, setDraft, isMuted, setMuted,
 } from './viewer.ts'
 
@@ -221,7 +223,7 @@ export class View {
     // a remembered channel, if it still exists
     const remembered = rememberedChannel(this.store.doc.docId)
     if (remembered && channelOf(this.store.doc, remembered)) this.store.channelId = remembered
-    this.newFrom = lastRead(this.store.doc.docId, this.store.channelId)
+    this.newFrom = readMark(this.store.doc, this.store.channelId)
 
     this.menu = createMenu('', t('More'), { alignEnd: true, fill: (_m, _close) => this.fillMenu() })
     this.menu.trigger.classList.add('tk-btn', 'tk-icon')
@@ -679,7 +681,7 @@ export class View {
 
   private onView(): void {
     rememberChannel(this.store.doc.docId, this.store.channelId)
-    this.newFrom = lastRead(this.store.doc.docId, this.store.channelId)
+    this.newFrom = readMark(this.store.doc, this.store.channelId)
     this.shown = WINDOW
     this.setReply(null, false)
     this.editing = null
@@ -726,6 +728,8 @@ export class View {
     this.paintChannels()
     this.paintPeople()
     this.paintTyping()
+    // the message being answered is gone: the bar must not go on quoting it
+    if (this.replyTo && !findMessage(this.store.doc, this.replyTo)) this.setReply(null, false)
   }
 
   private paintList(mine: boolean): void {
@@ -856,24 +860,33 @@ export class View {
     done.type = 'button'
     const d = createDialog({ title: t('Pinned in #{name}', { name: ch.name }), content: body, actions: [done] })
     done.onclick = () => d.close()
-    for (const { message } of pinsOf(this.store.doc, ch.id)) {
-      const b = el('button', 'tk-hit')
-      b.type = 'button'
-      const top = el('div', 'tk-meta')
-      top.appendChild(el('b', 'tk-name', message.name || t('Someone')))
-      top.appendChild(el('span', 'tk-time', (dayLabel(message.at) + ' ' + clock(message.at)).trim()))
-      b.appendChild(top)
-      b.appendChild(el('div', 'tk-text', gist(message, 240)))
-      b.onclick = () => {
-        d.close()
-        if (this.query) { this.query = ''; this.$<HTMLInputElement>('tkSearch').value = ''; this.paintList(false) }
-        this.jumpTo(message.id)
+    const fill = (): void => {
+      body.replaceChildren()
+      for (const { message } of pinsOf(this.store.doc, ch.id)) {
+        const b = el('button', 'tk-hit')
+        b.type = 'button'
+        const top = el('div', 'tk-meta')
+        top.appendChild(el('b', 'tk-name', message.name || t('Someone')))
+        top.appendChild(el('span', 'tk-time', (dayLabel(message.at) + ' ' + clock(message.at)).trim()))
+        b.appendChild(top)
+        b.appendChild(el('div', 'tk-text', gist(message, 240)))
+        b.onclick = () => {
+          d.close()
+          if (this.query) { this.query = ''; this.$<HTMLInputElement>('tkSearch').value = ''; this.paintList(false) }
+          this.jumpTo(message.id)
+        }
+        body.appendChild(b)
       }
-      body.appendChild(b)
+      if (!body.childElementCount) body.appendChild(el('p', 'tk-dim', t('Nothing is pinned in this channel.')))
     }
-    if (!body.childElementCount) body.appendChild(el('p', 'tk-dim', t('Nothing is pinned in this channel.')))
+    fill()
     d.open()
     ;(body.querySelector<HTMLElement>('.tk-hit') ?? done).focus()
+    whileOpen(this.store, body, () => {
+      const had = body.contains(document.activeElement)
+      fill()
+      if (had) (body.querySelector<HTMLElement>('.tk-hit') ?? done).focus()
+    })
   }
 
   private pin(id: string): void {
@@ -1104,7 +1117,7 @@ export class View {
     this.setReply(null, false)
     // what I just wrote is read, and so is everything above it
     markRead(this.store.doc, this.store.channelId)
-    this.newFrom = lastRead(this.store.doc.docId, this.store.channelId)
+    this.newFrom = readMark(this.store.doc, this.store.channelId)
     this.paintList(true)
     this.paintChannels()
   }
@@ -1489,7 +1502,8 @@ export class View {
     })
   }
 
-  private confirm(title: string, text: string, okLabel: string, run: () => void): void {
+  /** `still`: what it asks about is still here; once it is not, it closes. */
+  private confirm(title: string, text: string, okLabel: string, run: () => void, still?: () => boolean): void {
     const body = el('div', 'tk-form')
     body.appendChild(el('p', '', text))
     const cancel = el('button', 'tk-btn', t('Cancel'))
@@ -1501,12 +1515,13 @@ export class View {
     ok.onclick = () => { d.close(); run() }
     d.open()
     ok.focus()
+    if (still) whileOpen(this.store, body, () => { if (!still()) d.close() })
   }
 
   private confirmDelete(_ch: Channel, m: Message): void {
     this.confirm(t('Delete this message?'), gist(m, 160), t('Delete'), () => {
       this.store.commit(() => { deleteMessage(this.store.doc, m.id) })
-    })
+    }, () => !!findMessage(this.store.doc, m.id))
   }
 
   private openExport(): void {

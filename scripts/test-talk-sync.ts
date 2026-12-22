@@ -659,6 +659,13 @@ ok(TALK_SHAPE.maps.has('pins'), 'pins are a per-key map')
     ok(json.includes('DELETED-TEXT') && Object.keys((saved.collab!.sync as { tombs: object }).tombs).length === tombs,
       `${r.name}: a channel with no ttl is left as the engine wrote it, and every delete is still recorded`)
   }
+  for (const [name, change] of [['the timer turned off since', (d: TalkDoc) => { setTtl(d, GENERAL, 0, ANA.by, Date.now()) }], ['the timed channel deleted since', (d: TalkDoc) => { d.channels = d.channels.filter((c) => c.id !== GENERAL) }]] as const) {
+    const off = clone(a.doc)
+    change(off)
+    off.collab = { v: 2, room: 'w', key: 'k', on: true, sync: clone(a.engine.toJSON()) } as never
+    dropParked(off)
+    ok(!JSON.stringify(off).includes('EXPIRED'), `with ${name}, the words of what had expired stay out`)
+  }
   // reopened from that file, the copy still refuses the message
   const saved = clone(a.doc)
   const again = SyncState.fromJSON('ana2', (() => { saved.collab = { v: 2, room: 'w', key: 'k', on: true, sync: clone(a.engine.toJSON()) } as never; dropParked(saved); return saved.collab!.sync as never })())

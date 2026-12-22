@@ -627,7 +627,8 @@ export function dropParked(doc: TalkDoc): number {
   for (const k of Object.keys(sync.stash)) {
     const i = k.indexOf('\u001f') // "<channel id>\u001f<message id>" (kernel elKey)
     const ch = i > 0 ? channelOf(doc, k.slice(0, i)) : undefined
-    if (ch && ttlOf(ch)) { delete sync.stash[k]; n++ }
+    // turned off since, or its channel deleted: what expired before is still gone
+    if (i > 0 && (!ch || ttlOf(ch) || ch.ttlSet)) { delete sync.stash[k]; n++ }
   }
   return n
 }

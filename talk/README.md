@@ -121,6 +121,9 @@ a password (below), light and dark themes, a phone layout, translations
     newer build opens that file or merges with it. A reading copy cannot write:
     it hides what has expired since it was made and leaves its file as it is.
     A newer build's file (opened read-only) is not touched.
+  - **What is on screen follows.** A reply bar, the pin list and a delete
+    dialog that quote a message let go of it when it disappears, and what you
+    had not read stays unread when the last message you read is the one to go.
   - **Copies the browser and the sync state keep.** The recovery copy is
     rewritten without expired messages when the talk is next opened (nothing
     runs while it is closed, so until then it stays in that browser), and takes

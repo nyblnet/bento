@@ -1828,6 +1828,57 @@ try {
       ok(!back.json.includes('EXPIRED-IN-RECOVERY') && back.json.includes('UNSAVED-IN-RECOVERY') && back.ttl === DAY, `restoring it brings back the unsaved message, not the expired one, and the timer stays on (${JSON.stringify({ said, ttl: back.ttl })})`)
       await r2.close()
     }
+
+    // I. a message that goes while it is quoted elsewhere on the page goes
+    // from there too; and what is unread stays unread when the last message
+    // read is the one that disappears
+    {
+      const now = Date.now()
+      const file = fileOf([
+        { id: 'm-x', by: 'u-ben', name: 'Ben', at: now - DAY + 40_000, text: 'EXPIRED-ON-SCREEN' },
+        { id: 'm-y', by: 'u-ben', name: 'Ben', at: now - 60_000, text: 'pinned and staying' }], DAY,
+      { pins: { 'm-x': { by: 'u-ben', at: now }, 'm-y': { by: 'u-ben', at: now - 1 } } })
+      file.channels.push({ id: 'c-two', name: 'two', messages: [] })
+      const open = async (name) => {
+        const pg = await dc.newPage()
+        await pg.clock.install({ time: now })
+        await pg.addInitScript(() => localStorage.setItem('bento-author', 'Ana'))
+        pages.set('/ttl-open.html', withDoc(shell, { ...file, docId: file.docId + name }))
+        await pg.goto(ORIGIN + '/ttl-open.html')
+        await pg.waitForFunction(() => window.bento?.doc)
+        return pg
+      }
+      const shows = (pg) => pg.evaluate(() => document.body.innerText.includes('EXPIRED-ON-SCREEN'))
+      const row = '#tkList .tk-msg[data-id="m-x"]'
+      const seen = {}
+      for (const [name, act] of [
+        ['reply bar', async (pg) => { await pg.hover(row); await pg.locator(row + ' .tk-act[aria-label="Reply"]').click() }],
+        ['pin list', async (pg) => { await pg.click('#tkPins') }],
+        ['delete dialog', async (pg) => {
+          await pg.evaluate(() => { const d = JSON.parse(JSON.stringify(window.bento.doc)); const id = window.bento.post('x'); d.channels[0].messages[0].by = window.bento.doc.channels[0].messages.find((m) => m.id === id).by; window.bento.loadDoc(d) })
+          await pg.hover(row); await pg.locator(row + ' .tk-act[aria-label="Delete"]').click()
+        }]]) {
+        const pg = await open(name.replace(' ', ''))
+        await act(pg)
+        const quoted = await pg.evaluate(() => [...document.querySelectorAll('#tkReplying, .bkd-card')].some((n) => n.textContent.includes('EXPIRED-ON-SCREEN')))
+        await pg.clock.runFor(110_000)
+        seen[name] = { quoted, after: await shows(pg), kept: name !== 'pin list' || await pg.$eval('.tk-pinlist', (n) => n.textContent.includes('pinned and staying')).catch(() => false) }
+        await pg.close()
+      }
+      ok(Object.values(seen).every((s) => s.quoted && !s.after && s.kept), `a message that disappears leaves the reply bar, the open pin list and the delete dialog (${JSON.stringify(seen)})`)
+
+      const u = await open('unread')
+      const badge = () => u.$eval('#tkChannels .tk-ch[data-id="c-general"] .tk-badge', (n) => n.textContent).catch(() => null)
+      await u.evaluate(() => { const d = JSON.parse(JSON.stringify(window.bento.doc)); d.channels[0].messages = [d.channels[0].messages[0]]; delete d.pins; window.bento.loadDoc(d) })
+      await u.clock.runFor(500)
+      await u.evaluate(() => { window.bento.open('c-two'); const d = JSON.parse(JSON.stringify(window.bento.doc)); d.channels[0].messages.push({ id: 'm-new', by: 'u-ben', name: 'Ben', at: Date.now(), text: 'not read yet' }); window.bento.loadDoc(d); window.bento.open('c-two') })
+      await u.clock.runFor(500)
+      const was = await badge()
+      await u.clock.runFor(110_000)
+      const still = await u.evaluate(() => window.bento.doc.channels[0].messages.map((m) => m.id).join())
+      ok(was === '1' && still === 'm-new' && await badge() === '1', `an unread message stays unread when the last one read disappears (${JSON.stringify({ was, still, now: await badge() })})`)
+      await u.close()
+    }
     await dc.close()
   }
 } finally {
