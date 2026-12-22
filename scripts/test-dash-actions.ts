@@ -176,6 +176,15 @@ console.log('\nthe matrix')
     // (Settings left the bar for About's footer and ⋯ — it is not a bar action)
     'save', 'about', 'help',
   ]
+  // Goal Seek aims ONE formula cell by changing ONE value cell: a spreadsheet's
+  // cells, which a dataset (typed by column, formulas down whole columns) has not.
+  const spreadsheet: ActionId[] = ['goalseek', 'table']
+  ok(spreadsheet.every((a) => actionApplies(a, 'canvas')),
+    'every spreadsheet action runs on a spreadsheet')
+  ok(spreadsheet.every((a) => KINDS.every((k) => k === 'canvas' || !actionApplies(a, k))),
+    'and on nothing else — not a dataset, a pivot, an unknown kind, or no sheet')
+  ok(/spreadsheet/i.test(actionReason('goalseek', 'table')),
+    'Goal Seek on a dataset says to use it on a spreadsheet')
   ok(dataset.every((a) => actionApplies(a, 'table')),
     'every dataset action runs on a dataset')
   ok(dataset.every((a) => !actionApplies(a, 'canvas')),
@@ -184,14 +193,10 @@ console.log('\nthe matrix')
     'nor on a pivot sheet, nor when the grid points at nothing')
   ok(workbook.every((a) => KINDS.every((k) => actionApplies(a, k))),
     'every workbook action runs whatever is on screen')
-  // Insert ▸ Table places a table ON a grid (docs/dash-unified.md): the one
-  // action that runs on a spreadsheet and on nothing else — a dataset is
-  // already one table.
-  const spreadsheet: ActionId[] = ['table']
-  ok(spreadsheet.every((a) => actionApplies(a, 'canvas') && !actionApplies(a, 'table') && !actionApplies(a, 'pivot') && !actionApplies(a, '')),
-    'Insert ▸ Table runs on a spreadsheet, and only there')
-  ok(spreadsheet.every((a) => /dataset/i.test(actionReason(a, 'table'))),
-    'and on a dataset it says the sheet is already a dataset')
+  // Insert ▸ Table places a table ON a grid (docs/dash-unified.md); a dataset
+  // is already one table.
+  ok(/dataset/i.test(actionReason('table', 'table')),
+    'Insert ▸ Table on a dataset says the sheet is already a dataset')
   ok(dataset.length + workbook.length + spreadsheet.length === ACTION_IDS.length,
     `and between them that is the whole table (${dataset.length} + ${workbook.length} + ${spreadsheet.length} = ${ACTION_IDS.length})`)
 

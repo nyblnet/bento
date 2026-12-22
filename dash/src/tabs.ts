@@ -570,6 +570,7 @@ export type ActionId =
   | 'import' | 'export' | 'import-xlsx' | 'export-xlsx'
   | 'print'
   | 'sql'
+  | 'goalseek'
   | 'save' | 'about' | 'help'
 
 /**
@@ -644,6 +645,15 @@ export const ACTIONS: Readonly<Record<ActionId, ActionRule>> = {
     why: (k) => k === 'table'
       ? t('A table is placed on a spreadsheet’s grid — this sheet is already a dataset.')
       : t('A table is placed on a spreadsheet’s grid, and this sheet is not one.'),
+  },
+  // Goal Seek changes one CELL to make a formula reach a target. A dataset's
+  // values are typed by column and its formulas fill whole columns, so there
+  // is no single formula cell for it to aim.
+  goalseek: {
+    on: ['canvas'],
+    why: (k) => k === 'table'
+      ? t('Goal Seek changes one cell to make a formula reach a target — this is a dataset. Use it on a spreadsheet.')
+      : t('Goal Seek changes one cell to make a formula reach a target, and this sheet has no cells to change.'),
   },
   // Workbook-scoped, every one of them: they are about the FILE, and the sheet
   // in front of the reader cannot make them wrong. Excel disables none of these

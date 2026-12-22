@@ -164,6 +164,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-sparkline.ts
 
+    - name: bento/dash Goal Seek
+      # Data > Goal Seek: Excel's defaults (100 iterations, 0.001), x^2 = 49
+      # from 1 is 7 and from -1 is -7, a loan's principal and rate against the
+      # closed form, no solution and a changing cell the formula does not read
+      # say "may not have found a solution", Excel's two refusals, and nothing
+      # is written while it searches: OK is one patch, one undo.
+      shell: bento-step {0}
+      run: node scripts/test-dash-goalseek.ts
+
     - name: bento/dash cross-sheet references and what row 1 means
       # Both halves of one boundary. A per-CELL formula reaches another sheet
       # from EITHER kind of sheet — it used to work on a spreadsheet and

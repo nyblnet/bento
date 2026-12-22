@@ -56,6 +56,7 @@ import { runPivot, mountPivot, defaultPivot, newPivotSheet, isPivotSheet, readPi
 import { buildPivotFields } from './pivotfields.ts'
 import { buildSheetPreview } from './preview.ts'
 import { installPrint, openPrintDialog } from './print.ts'
+import { openGoalSeek } from './goalseekui.ts'
 import './ask.css'
 import { openColumnMenu } from './filterui.ts'
 import { installSaveMenu, adoptOpenedDoc, toast, writeExport } from './saveui.ts'
@@ -172,6 +173,7 @@ const ICON = {
   // A printer: the paper going in at the top, the platen, the sheet coming out.
   // Not another arrow — Import and Export own those, and a third would make the
   // menu three rows of the same glyph again.
+  goal: SVG('<circle cx="10" cy="10" r="6.6"/><circle cx="10" cy="10" r="3.4"/><circle cx="10" cy="10" r=".6"/>'),
   print: SVG('<path d="M6 8V3.6h8V8"/><rect x="3.4" y="8" width="13.2" height="5.4" rx="1.2"/>' +
     '<path d="M6 11.6h8v4.8H6z"/>'),
   down: SVG('<path d="M6 8l4 4 4-4"/>'),
@@ -447,6 +449,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     barBtn('print', ICON.print, t('Print…'), t('Print the view, or save it as a PDF (⌘P)')) +
     `<div class="dx-menu-sep"></div>` +
     barBtn('sql', ICON.data, t('SQL query…'), t('Ask the workbook a question in SQL; the answer can become a live table')) +
+    `<div class="dx-menu-sep"></div>` +
+    // WHAT-IF, where Excel keeps it: Data ▸ What-If Analysis ▸ Goal Seek.
+    barBtn('goalseek', ICON.goal, t('Goal Seek…'), t('Find the value of one cell that makes a formula reach a target')) +
     `</div></div>` +
     // Share mounts here (shareui.ts) — between the tools and Save, as in slides.
     `<span class="dx-share-slot"></span>` +
@@ -2064,6 +2069,15 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     },
   }
   app.querySelector('[data-act="print"]')!.addEventListener('click', () => openPrintDialog(printHost))
+  app.querySelector('[data-act="goalseek"]')!.addEventListener('click', () => {
+    const sheet = shownSheet()
+    if (!sheet || sheet.kind !== 'canvas') {
+      showFindings(findingsEl, [{ message: actionReason('goalseek', shownKind()) }])
+      gateActions(true)
+      return
+    }
+    openGoalSeek({ store, sheetId: sheet.id, cursor: grid.sel?.cursor })
+  })
   // ⌘P, and the browser's own print with it: every route to a printer now
   // builds the real printout rather than a page of application chrome.
   installPrint(printHost)
