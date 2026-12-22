@@ -16,6 +16,7 @@ import { Commands, withKey } from './commands.ts';
 import { overlayOpen } from './mail-ui.ts';
 import { announce, speakUndo } from './announce.ts';
 import { installSnippetCommands } from './snippets-ui.ts';
+import { mountMeetings } from './meetings-ui.ts';
 import { openFileMenu, openSaveMenu, openHelpMenu, openShortcuts, openPreferences, openAbout } from './appmenus.ts';
 
 const NAMES: ViewName[] = ['mail', 'calendar'];
@@ -131,6 +132,7 @@ export function mountViews(store: Store, chrome: Chrome, save: (forcePicker?: bo
     if (c && (!c.enabled || c.enabled())) { e.preventDefault(); c.run(); }
   });
 
+  mountMeetings(ctx);   // the next-meeting chip, J, reminders
   ctx.show(current);
   return ctx;
 }

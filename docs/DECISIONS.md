@@ -19386,3 +19386,21 @@ Settled with Send later (`mail/src/sendlater.ts`, `scheduled.ts`, `sync.ts`,
   occurrence a year either side of today, title/place/notes (an override's own where it has one) and organiser
   and attendee names and addresses; every word must match, case and accents ignored; at most 300 hits, the ones
   around today (never just the oldest), said when cut. Opening a hit from a hidden calendar shows that calendar again.
+
+## 2026-12-21 — bento/mail: joining a meeting asks first; reminders are local timers, off by default (unreleased)
+
+- **A join link is opened only after a dialog that shows its host.** Events can come from a stranger's
+  invitation and the file does not record which events did, so a join link (from an event's place, notes, URL
+  or conference property) gets the mail reader's link treatment: `inspectLink`'s host and warnings, then a Join
+  button, then `window.open(url, '_blank', 'noopener,noreferrer')`. Join is focused, so Shift+J then Enter is
+  the whole gesture. Do not add a path that opens a join link without the dialog (a "trusted calendar" bypass
+  needs per-event provenance first).
+- **A service is named only for its own host.** `mail/src/meetings.ts`: https only, parsed with `URL`, no
+  userinfo, no port but 443, no IP literal; "Zoom", "Google Meet" etc. only when the parsed host is the
+  service's host or a subdomain of it. Anything else https is a plain "Join meeting" link showing its real host.
+- **Reminders are viewer state and page timers.** `localStorage['bento-mail-remind']` (off by default; never in
+  the file). An event's own VALARMs are used when it has any, else the chosen default. They fire only while the
+  file is open, via `setTimeout`, recomputed on store and visibility changes, and make no request. With
+  notification permission they are `Notification`s; otherwise the in-window toast. A reminder missed while the
+  file was closed shows once if the meeting has not started.
+- **Shift+J (`meet.join`) is global**, in both views. `j` stays "next conversation".

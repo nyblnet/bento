@@ -186,3 +186,11 @@ runs:
       # workHours in the file is additive, repaired and reported.
       shell: bento-step {0}
       run: node scripts/test-mail-findtime.ts
+
+    - name: Mail meetings rig
+      # Which link joins a meeting (https only, parsed; a service named only
+      # for its own host, never a lookalike or a user-name trick), which
+      # meeting is next (a series' occurrence included), and when a reminder
+      # is due (the event's own alarms, else the default; once; never late).
+      shell: bento-step {0}
+      run: node scripts/test-mail-meetings.ts

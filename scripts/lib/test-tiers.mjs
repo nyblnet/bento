@@ -89,6 +89,7 @@ export const ENTRIES = [
   { rig: 'test-mail-handover.ts', tier: 'fast', why: 'pure handover and print-text logic under node, well under a second' },
   { rig: 'test-mail-handover-browser.mjs', tier: 'full', why: 'four pages and two saved files driven by hand; the quick check keeps one headless load for mail (test-mail-boot-browser.mjs), and the handover logic is in test-mail-handover.ts (fast)' },
   { rig: 'test-mail-sanitize-browser.mjs', tier: 'full', why: 'about 17 s here: one page per attack, more than a hundred, so a load cannot be hidden by the next' },
+  { rig: 'test-mail-meetings-browser.mjs', tier: 'full', why: 'three browser contexts on an installed clock; only a calendar or bar change reaches it, and the rules are in test-mail-meetings.ts (fast)' },
   { rig: 'test-mail-import-limits.ts', tier: 'fast', why: 'pure node, about two seconds: the saved-size estimator against the real serializer, the fit an import keeps, and hostile mbox caps' },
   { rig: 'test-mail-takeout.ts', tier: 'fast', why: 'pure node, about a second: the Takeout label parser, mapping, caps, streaming and dedup' },
   { rig: 'test-mail-takeout-browser.mjs', tier: 'full', why: 'a second headless load of the mail shell (the quick check keeps one, the boot rig); the rules are in test-mail-takeout.ts (fast)' },

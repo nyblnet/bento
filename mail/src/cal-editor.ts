@@ -18,6 +18,7 @@ import {
   applyToAll, applyToOne, buildRule, deleteOne, fmtDuration, isSeries, monthsOn, patchOf, readRule, shiftWall,
   type EventPatch, type Repeat, type RepeatKind,
 } from './cal-edit.ts';
+import { joinRow } from './meetings-ui.ts';
 import { ask, dialog, field, fmtDay, fmtOffset, popover, select, whenTimes, zoneList } from './cal-ui.ts';
 import { findTimePanel, type Finder } from './cal-findtime.ts';
 
@@ -232,6 +233,11 @@ export function openEditor(deps: EditorDeps, target: EditorTarget): void {
     const peopleBox = el('div', 'cal-peoplebox');
     peopleBox.append(people, addRow, unsent);
 
+    // a join link in the place or the notes, as they are typed
+    const join = joinRow(() => ({ x: ev.x, url: ev.url, location: location.value, notes: notes.value }), () => title.value.trim());
+    location.addEventListener('input', join.paint);
+    notes.addEventListener('input', join.paint);
+
     const error = el('p', 'cal-error');
     error.setAttribute('role', 'alert');
     error.hidden = true;
@@ -369,7 +375,7 @@ export function openEditor(deps: EditorDeps, target: EditorTarget): void {
     foot.append(del, el('span', 'cal-grow'), cancel, save);
 
     form.append(
-      title, when, allDayLabel, startRow, endRow, zoneRow,
+      title, when, join.node, allDayLabel, startRow, endRow, zoneRow,
       field(t('Repeat'), repeat, custom, ruleText), endsRow,
       field(t('Calendar'), calSel), field(t('Location'), location),
       field(t('Attendees'), peopleBox), field(t('Schedule'), finder.root), field(t('Notes'), notes),

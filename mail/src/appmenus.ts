@@ -18,6 +18,7 @@ import { keyName, type Command, type CommandGroup } from './commands.ts';
 import type { AppContext } from './ctx.ts';
 import { undoSendPref } from './send.ts';
 import { workHoursSection } from './workhours-ui.ts';
+import { reminderPrefRow } from './meetings-ui.ts';
 
 const GROUPS: Array<[CommandGroup, () => string]> = [
   ['go', () => t('Move around')],
@@ -156,6 +157,7 @@ export function openPreferences(ctx: AppContext): void {
   accounts.append(manage);
   rows.push(accounts);
   rows.push(undoSendPref());
+  rows.push(reminderPrefRow());
 
   const snips = el('div', 'm-pref');
   snips.append(el('span', 'm-pref-k', t('Snippets and signatures')));
