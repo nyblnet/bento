@@ -88,6 +88,7 @@ function typeHost(store: Store, caret: () => { block: string }, onRemoteApplied?
   return {
     store: hostStore(store, onRemoteApplied),
     engine: SyncState,
+    stateBeforeSharing: true,
 
     heal(): boolean {
       // A delete-everything race can leave a document with no blocks, which
@@ -120,7 +121,6 @@ function typeHost(store: Store, caret: () => { block: string }, onRemoteApplied?
     changeEvents: ['doc'],
     structureEvents: [],
     presenceEvents: [],
-    stateBeforeSharing: true,
 
     carriesMedia(ops: Op[]): boolean {
       // A type document embeds fonts and images as doc-level assets rather
