@@ -20,7 +20,7 @@
 // apart HERE, where the DOM is still visible, or an oversized workbook opens
 // as the starter and saves over itself.
 
-import { csvField } from './csvout.ts'
+import { csvOf } from './csvout.ts'
 import './styles.css'
 import { configureApp, appConfig } from '../../kernel/src/app.ts'
 import {
@@ -2992,18 +2992,7 @@ function retype(store: Store, col: Column, x: number, y: number): void {
  * calls this defect out by name.
  */
 function exportCsv(store: Store, sheet: TableSheet): void {
-  // csvout.ts: RFC 4180 quoting AND the formula-injection escape - a text cell
-  // starting = + - @ tab or CR must not run as a formula in whoever opens this.
-  const n = sheet.rids.reduce((a, [, c]) => a + c, 0)
-  const lines = [sheet.columns.map((c) => csvField(c.name)).join(',')]
-  for (let i = 0; i < n; i++) {
-    lines.push(sheet.columns.map((c) => {
-      const d = sheet.data[c.id]
-      const v = d?.enc === 'raw' ? d.v[i] : d?.enc === 'dict' ? (d.idx[i] == null ? null : d.dict[d.idx[i]!]) : null
-      return csvField(v)
-    }).join(','))
-  }
-  const blob = new Blob([lines.join('\r\n')], { type: 'text/csv' })
+  const blob = new Blob([csvOf(store.doc, sheet)], { type: 'text/csv' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
   a.download = `${suggestedFileName(store.doc).replace(/\.bento\.html$/, '')}.csv`
@@ -3438,7 +3427,8 @@ async function saveXlsx(
   }
   const r = await exportXlsx(liveDoc(store.doc, store.revision), {
     at: new Date(),
-    computed: shown ? { [shown.id]: shown.computed } : {},
+    computed: Object.fromEntries(store.doc.sheets.filter((s): s is TableSheet => s.kind === 'table')
+      .map((s) => [s.id, shown?.id === s.id ? shown.computed : computedColumns(store.doc, s)])),
   })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob([r.bytes as BlobPart], {
