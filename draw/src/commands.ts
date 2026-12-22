@@ -111,7 +111,8 @@ export function parseChord(chord: string): Chord {
 export function matches(chord: string, e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'> & { code?: string }): boolean {
   const c = parseChord(chord)
   if ((e.metaKey || e.ctrlKey) !== c.mod || e.altKey !== c.alt) return false
-  if (NAMED.has(c.key)) return e.key === c.key && e.shiftKey === c.shift
+  // every function key is a named key: F5 and Shift+F5 are two chords
+  if (NAMED.has(c.key) || /^F\d{1,2}$/.test(c.key)) return e.key === c.key && e.shiftKey === c.shift
   if (/^[a-z0-9]$/i.test(c.key)) {
     const digit = /\d/.test(c.key)
     if (digit ? c.shift && !e.shiftKey : e.shiftKey !== c.shift) return false
