@@ -30,6 +30,8 @@ The version that came out of watching somebody use 0.2.0.
   in a collapsed group: arrows, Enter and Tab step over it. Delete, cut, paste
   and fill change the hidden cells of a range too, as in Excel, and say how
   many.
+- **Typing down past the bottom of the window keeps every character.** On a
+  spreadsheet, each entry below the last visible row lost its first letter.
 - **Pivot tables have a field editor, and open like any sheet.** Click a
   pivot's tab and it shows where the grid was, with its fields in the
   properties panel: drag a column (or pick it) into Rows, Columns, Values or

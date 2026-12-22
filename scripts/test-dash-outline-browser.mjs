@@ -42,6 +42,7 @@ const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath
 const errors = []
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } })
 const page = await ctx.newPage()
+page.setDefaultTimeout(5000)
 page.on('pageerror', (e) => errors.push(e.message))
 await page.goto(SHELL)
 await page.waitForSelector('.dg-h[data-col]')
@@ -230,6 +231,40 @@ console.log('the cursor is always on a cell you can see')
   ok(await val('A1') === 'far', `typing with the cursor scrolled away goes to it (A1 ${await val('A1')})`)
 }
 
+console.log('text in the formula bar stays with its own cell')
+{
+  await fresh()
+  await click(cell(3, 1)) // B4
+  await click('.dx-fx-input')
+  await page.keyboard.press('End')
+  await page.keyboard.type('Q')
+  await toggle()
+  await keys('Enter')
+  ok(await val('B4') === 'B4Q' && await val('B6') === 'B6', `an edit open in the bar when the group closes goes to B4 (B4 ${await val('B4')}, B6 ${await val('B6')})`)
+  ok(await at() === 'B6', `and then the cursor moves to a cell you can see (${await at()})`)
+}
+
+console.log('entry running past the bottom of the window (no group)')
+{
+  await fresh({ rowOutline: undefined })
+  await click(cell(26, 0))
+  const bad = []
+  for (let r = 27; r <= 50; r++) { await page.keyboard.type(`x${r}`, { delay: 15 }); await keys('Enter') }
+  for (let r = 27; r <= 50; r++) if (await val(`A${r}`) !== `x${r}`) bad.push(`A${r}=${await val(`A${r}`)}`)
+  ok(!bad.length, `x27⏎ … x50⏎ lands whole in A27:A50 (${bad.length} wrong: ${bad.slice(0, 4)})`)
+  // an edit scrolled in one jump back to where a typed-into cell once took it
+  await page.mouse.wheel(0, 3000); await page.waitForTimeout(120)
+  await page.evaluate(() => { document.querySelector('.dg-scroll').scrollTop = 0 }); await page.waitForTimeout(80)
+  await click(cell(1, 0)); await page.mouse.wheel(0, 3000); await page.waitForTimeout(120)
+  await type('a', 'Enter')
+  await page.mouse.wheel(0, 3000); await page.waitForTimeout(150)
+  const seen = await page.evaluate(() => Number([...document.querySelectorAll('.dg-sizer .dg-row')].at(-5).dataset.row))
+  await click(cell(seen - 8, 0)); await page.keyboard.type('hey')
+  await page.evaluate(() => { document.querySelector('.dg-scroll').scrollTop = 0 }); await page.waitForTimeout(200)
+  ok(await rowTop(0) !== null, 'a jump to the top during an edit still draws row 1')
+  await keys('Escape')
+}
+
 console.log('Enter, Tab, arrows and jumps step over a group')
 const SHUT = { rowOutline: { levels: [[2, 4, 1]], hidden: [[2, 4]], collapsed: [5] }, colOutline: { levels: [[1, 2, 1]], hidden: [[1, 2]], collapsed: [3] } }
 {
@@ -257,6 +292,21 @@ const SHUT = { rowOutline: { levels: [[2, 4, 1]], hidden: [[2, 4]], collapsed: [
   const walk = []
   for (let i = 0; i < 4; i++) { await keys('Enter'); walk.push(await at()) }
   ok(walk.join() === 'A6,D2,D6,A2', `Enter inside A2:D6 cycles its four visible cells (${walk})`)
+}
+
+{
+  await fresh({ colOutline: { levels: [[0, 0, 1]], hidden: [[0, 0]], collapsed: [1] } })
+  await click(cell(1, 1)) // B2, with column A shut
+  await keys('Shift+Tab')
+  ok(await page.evaluate(() => !document.activeElement?.closest('.dg-sizer')), 'Shift+Tab with only collapsed columns to the left leaves the grid')
+  const cells = { A1: { v: 1 } }
+  for (let r = 10; r <= 20; r++) cells[`A${r}`] = { v: r }
+  await fresh({ cells, rowOutline: { levels: [[9, 13, 1]], hidden: [[9, 13]], collapsed: [14] } })
+  await click(cell(0, 0)); await keys('Control+ArrowDown')
+  ok(await at() === 'A15', `ctrl+↓ over blanks into a block whose top is collapsed stops on its first visible cell (${await at()})`)
+  await fresh({ rowOutline: undefined })
+  await click('.dg-ch[data-ci="2"] .dg-letter'); await keys('Shift+ArrowRight', 'Alt+Shift+ArrowRight')
+  ok(JSON.stringify(await outline('cols')) === '{"levels":[[2,3,1]]}', `a letter then Shift+→ groups both columns (${JSON.stringify(await outline('cols'))})`)
 }
 
 console.log('hidden cells are changed as in Excel, and said')

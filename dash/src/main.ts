@@ -789,6 +789,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   fxEl.addEventListener('focus', () => { fxValueAtFocus = fxEl.value })
   fxEl.addEventListener('input', fxTipClear)
   fxEl.addEventListener('blur', fxTipClear)
+  grid.holdCursor = () => document.activeElement === fxEl
+  fxEl.addEventListener('blur', () => grid.settleCursor())
   fxEl.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       e.preventDefault()

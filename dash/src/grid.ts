@@ -928,6 +928,7 @@ export class Grid {
       // was painted. Repainting then would tear down the editor that opened on
       // it, and the first character typed with it.
       const at = this.scrolledTo
+      this.scrolledTo = null
       if (this.cvEditing && at && at[0] === this.scroller.scrollTop && at[1] === this.scroller.scrollLeft) return
       this.paint()
     }, { passive: true })
@@ -1434,6 +1435,7 @@ export class Grid {
     closeListMenu()
     // A paint rebuilds the rows, and the pointed-at highlight with them.
     this.point = null
+    this.scrolledTo = null
     // Captured BEFORE any innerHTML is replaced: afterwards the previously
     // focused node is detached and `contains` answers false for it, so this is
     // the only moment the question "did the grid have focus?" can be asked.
@@ -2510,7 +2512,8 @@ export class Grid {
     // reached with Tab at all. Returning false hands the key to the browser,
     // which moves focus on, as it would out of any other control.
     if (a.kind === 'tab' && !this.sel.isRange()) {
-      const next = this.sel.cursor.col + (a.back ? -1 : 1)
+      let next = this.sel.cursor.col + (a.back ? -1 : 1)
+      if (next >= 0 && this.sel.skip) next = this.sel.skip('col', next, a.back ? -1 : 1) // -1: only collapsed columns that way
       if (next < 0 || next >= this.sel.cols) return false
     }
 
@@ -2547,6 +2550,10 @@ export class Grid {
       : null
     const cur = this.sel.cursor
     if (!runAt(hr, cur.row) && !runAt(hc, cur.col)) return
+    // Text in the formula bar belongs to the cell it was opened on. Moving the
+    // cursor under it would commit it into another cell, so this waits
+    // (`settleCursor`, when the bar lets go).
+    if (this.holdCursor?.()) return
     const near = (runs: typeof hr, i: number, axis: Axis): number => {
       const on = visibleFrom(runs, i, 1, axis)
       return on >= 0 ? on : visibleFrom(runs, i, -1, axis)
@@ -2563,6 +2570,17 @@ export class Grid {
     const ext = this.canvasExtent(s, { row, col })
     this.sel.resize(Math.max(this.sel.rows, ext.rows), Math.max(this.sel.cols, ext.cols))
     this.sel.moveTo(row, col)
+  }
+
+  /** True while something outside the grid is editing the active cell. */
+  holdCursor?: () => boolean
+
+  /** That edit is over: leave a cell that was collapsed out of sight meanwhile. */
+  settleCursor(): void {
+    const s = this.canvas
+    if (!s || (!runAt(outlineOf(s, 'rows').hidden, this.sel.cursor.row) && !runAt(outlineOf(s, 'cols').hidden, this.sel.cursor.col))) return
+    this.paint()
+    this.announce()
   }
 
   /**
@@ -2658,8 +2676,12 @@ export class Grid {
       const head = this.head.offsetHeight || ROW_H
       const top = this.scroller.scrollTop
       if (y < top + head) this.scroller.scrollTop = Math.max(0, y - head)
-      else if (y + rowH > top + this.scroller.clientHeight) {
-        this.scroller.scrollTop = y + rowH - this.scroller.clientHeight
+      else if (y + rowH + head > top + this.scroller.clientHeight) {
+        // The rows start BELOW the sticky header, so its height counts here.
+        // Without it the row stopped just past the bottom edge, focusing its
+        // editor made the browser scroll, and that repaint threw the editor
+        // away one character into the entry.
+        this.scroller.scrollTop = y + rowH + head - this.scroller.clientHeight
       }
       // …and sideways, which the dataset path never needed: its columns end.
       const lefts = this.colLefts(cv, cur.col + 2)
@@ -3323,7 +3345,7 @@ export class Grid {
     // A formula cell edits its SOURCE. Showing the computed value would make
     // every edit of a formula silently replace it with its own last result.
     cell.textContent = seed !== undefined ? seed : this.cvSourceAt(row, col)
-    cell.focus()
+    cell.focus({ preventScroll: true }) // a scroll repaints, and the editor with it
     const range = document.createRange()
     range.selectNodeContents(cell)
     if (seed !== undefined) range.collapse(false)

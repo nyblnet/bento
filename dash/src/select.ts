@@ -567,8 +567,10 @@ export class Selection {
 
   /** Drag or shift+click: the anchor stays, the head goes here. */
   extendTo(row: number, col: number): this {
-    this.active = { anchor: { ...this.active.anchor }, head: this.clamp(row, col) }
-    this.wholeCols = false
+    const head = this.clamp(row, col)
+    // Shift+→ on whole columns takes in another whole column.
+    this.wholeCols = this.wholeCols && head.row === this.active.head.row
+    this.active = { anchor: { ...this.active.anchor }, head }
     // The active cell must stay inside the selection. Shrinking a range back
     // past the cursor would otherwise leave typing landing outside the
     // highlight — visible nowhere, wrong everywhere.
@@ -584,23 +586,27 @@ export class Selection {
     const to = opts.jump
       ? this.edge(from, dr, dc, opts.filled)
       : this.clamp(from.row + dr, from.col + dc)
-    to.row = this.pastHidden('row', to.row, from.row, dr, opts.jump)
-    to.col = this.pastHidden('col', to.col, from.col, dc, opts.jump)
+    const filled = opts.jump ? opts.filled : undefined
+    to.row = this.pastHidden('row', to.row, from.row, dr, filled && ((r) => filled(r, to.col)))
+    to.col = this.pastHidden('col', to.col, from.col, dc, filled && ((c) => filled(to.row, c)))
     return opts.extend ? this.extendTo(to.row, to.col) : this.moveTo(to.row, to.col)
   }
 
   /**
    * Where a move of `d` that landed on `to` really stops: a hidden index is
    * stepped over in the direction of travel, and a move with nothing visible
-   * ahead stays put. A JUMP prefers the visible end of what it ran over — ⌘↓
-   * through a list whose last rows are collapsed stops on the last row showing.
+   * ahead stays put. A JUMP prefers the visible end of the block it ran through:
+   * ⌘↓ down a list whose last rows are collapsed stops on the last row showing.
+   * One that crossed blanks to reach a block goes on into it.
    */
-  private pastHidden(axis: 'row' | 'col', to: number, from: number, d: number, jump?: boolean): number {
+  private pastHidden(
+    axis: 'row' | 'col', to: number, from: number, d: number, filled?: (i: number) => boolean,
+  ): number {
     if (!this.skip || !d) return to
     const way = d > 0 ? 1 : -1
-    if (jump) {
+    if (filled) {
       const back = this.skip(axis, to, -way as 1 | -1)
-      if (back >= 0 && (back - from) * way > 0) return back
+      if (back >= 0 && (back - from) * way > 0 && filled(back)) return back
     }
     return this.visible(axis, to, way) ?? from
   }
