@@ -18688,21 +18688,21 @@ and its mutant rig.
   all keep both sides; delete beats a concurrent reply, which parks and returns if the delete is undone
   while its register still wins.
 - **Why.** `setSheetProps {comments}` was one register for every thread on the sheet, so concurrent
-  replies/resolves silently kept one. Parts ride as ordinary `set` ops, so no SYNC_V bump: a build
-  without the change pends them as ops for an unknown column (inert) and does not see peers' comment
-  edits until it updates.
-- **An older build in the room** (2026-12-22) still writes the whole list. An up-to-date build reads that
-  list as ADDITIONS only: each part in it is a write in a class below every part write (stamp − 2^52),
-  ordered within the class by the list's stamp, and a part it lacks says nothing. So up-to-date copies
-  agree in every delivery order without a SYNC_V bump, and an old list never erases or reverts what an
-  up-to-date person wrote. The price: they do not follow an old build's delete or reopen of a thread,
-  nor its Resolve once one of them has resolved or reopened it. `test-dash-comment-oldbuild.ts` runs the
-  real old engine.
-- **OPEN: an older build's saved file or snapshot.** It keeps the part registers it was given without their
-  values, so an up-to-date copy that opens that file, or merges that snapshot, takes parts as delivered that
-  it never got, and the split does not heal. Ops alone are fine. Options: bump SYNC_V to 3 (old and new
-  builds stop syncing), or carry the parts in a state field of their own and stop trusting the version vector
-  of a state without it. Owner's decision; PR #1365 says what each costs.
+  replies/resolves silently kept one. Parts ride as ordinary `set` ops, which a
+  version 2 build pends as ops for an unknown column.
+- **dash's SYNC_V is 3** (2026-12-22, owner's decision). A version 2 build keeps the part registers it is
+  given without their values, in its saved file and its snapshot, so an up-to-date copy that opened that
+  file or merged that snapshot took parts as delivered that it never got, and the split did not heal. Now
+  the versions ignore each other: live frames both ways, relay snapshots, and saved sync state. A version 2
+  file opens with everything in it and rejoins as a fresh copy, as a version 1 file did at the last bump.
+  **The price:** no merging across the bump. Two copies saved at different moments of one version 2 session
+  hold different contents and stay different where they differed; edits made after both open do sync. dash
+  has not been released, so no such rooms exist outside development. The kernel's SYNC_V is another format
+  and stays 2. `test-dash-comment-oldbuild.ts` runs the real old build, sessions, files and snapshots.
+- **A whole list still reaches the engine** (`setSheetProps {comments}` is a legal patch). It is read as
+  ADDITIONS only: each part in it is a write in a class below every part write (stamp − 2^52), ordered
+  within the class by the list's stamp, and a part it lacks says nothing. So copies agree in every delivery
+  order, and a list never erases or reverts a part somebody wrote.
 - **Undo** (2026-12-22) carries the thread as the step left it (`setComment.from`) and reverts, part by
   part, only what is still that way. A reply made since survives, a thread deleted since stays deleted,
   and undoing the add of a comment somebody has answered leaves it. `commentparts.ts revertThread`.

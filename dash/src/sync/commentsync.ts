@@ -285,7 +285,11 @@ export function reconcileComments(eng: Engine, doc: DashDoc): boolean {
 //   - a part only lists speak of takes the newest list that has it;
 //   - a part a list does not have says nothing.
 // Parts are ordinary LWW registers, so this is order-independent for the same
-// reason the rest is, and needs no new op, no new state and no SYNC_V.
+// reason the rest is, and needs no new op and no new state.
+//
+// Since SYNC_V 3 a build that only knows lists is not in the room at all; what
+// still arrives here is `setSheetProps {comments}` from a workbook that commits
+// one (window.bento.commit), and it may not undo anybody's part either.
 //
 // THE COST, which is deliberate: up-to-date builds do not follow an old build's
 // delete, or its reopen, or its Resolve on a thread one of them has already

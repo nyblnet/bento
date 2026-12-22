@@ -339,7 +339,8 @@ Bolding a cell while a collaborator retypes it keeps both; as one register it
 kept whichever landed second, with the two replicas' sync states in perfect
 agreement about the loss.
 
-**`SYNC_V` is 2.** A build that ignores `m` applies the whole payload, which
+**This took `SYNC_V` to 2** (it is 3 since comment threads became parts; see
+DECISIONS 2026-12-22). A build that ignores `m` applies the whole payload, which
 converges with itself and DIVERGES against one that honours it (the bolder's
 op takes the retyper's stale value while the retyper's op drops the bold).
 `session.ts` already drops a frame whose `pv` does not match, so the version

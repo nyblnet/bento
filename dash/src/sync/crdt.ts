@@ -162,8 +162,13 @@ import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnData, DashDoc
  * (`pv`). Mismatched state and frames are DISCARDED on sight rather than
  * misread: the file still opens, it simply rejoins as a fresh adopt. Same rule
  * as slides' SYNC_V and model.ts's frozen-policy handling.
+ *
+ * 3: comments travel as thread parts (commentsync.ts). A version 2 build keeps
+ * a part's register in its saved file and snapshot but not its value, so a copy
+ * that merged one took the part as delivered and split from the others for good.
+ * dash's own number: the kernel's SYNC_V is a different format and stays at 2.
  */
-export const SYNC_V = 2
+export const SYNC_V = 3
 
 export const DOC_NODE = '@doc'
 

@@ -31,6 +31,10 @@ status is the authority. The first published version will say so here.
   value where the last writer won. Undo follows the same rule: it takes back
   your own change and leaves a reply someone made since, or a thread someone
   deleted, as it is.
+- **Live sessions need the same sync version on both sides.** It is now 3. This
+  build and an earlier one ignore each other in a shared room instead of
+  drifting apart; files from an earlier build open with everything in them and
+  join the room as a new copy.
 
 ## [0.3.0] — unreleased
 

@@ -5,13 +5,17 @@
 //
 //   node scripts/test-dash-comment-oldbuild.ts     (SEEDS=400 for a deeper run)
 //
-// THE QUESTION. A build from before thread parts writes a sheet's comments as
-// ONE register, the whole list, and cannot see the parts newer builds write.
-// Two up-to-date copies receiving the same edits in different orders must still
-// end up with the same comments, and nothing an up-to-date person wrote may
-// vanish because an old build saved its list. (They once ended with one reply
-// and none.) What the old build itself shows is its own business: it ignores
-// the parts, as it did before.
+// THE QUESTION. A build from before thread parts speaks sync version 2; this one
+// speaks 3 (crdt.ts SYNC_V). In one room the two must ignore each other's live
+// frames and snapshots, both ways; a file the old build saved must open with its
+// threads intact and rejoin as a fresh copy; and the up-to-date copies must
+// always agree. At version 2 they did not: the old build's file kept the part
+// registers without their values, and 114 of 300 random rooms split for good.
+//
+// The engine-level rows (a whole list reaching `apply`) stay although the old
+// build's frames no longer get that far: a whole list is still a legal patch
+// (`setSheetProps {comments}`, window.bento.commit), and what it may not do to a
+// thread's parts is the same.
 //
 // THE OLD BUILD IS THE REAL ONE: `git archive` of dash/src and kernel/src at
 // main as this change branched from it, imported by Node — its factories, its
@@ -183,22 +187,7 @@ console.log('\nan old build\'s stale list does not undo what an up-to-date one d
   ok(texts(A.thread('file2')).split('|').length === 6 && !A.thread('file2')!.resolved, 'and all six of its replies arrive')
 }
 
-console.log('\nsnapshots: a file saved by the old build meets a copy that carried on')
-{
-  const A = new Peer(NEW, 'A'), O = new Peer(OLDB, 'O')
-  A.reply('file1', 'from A'); O.drop('file2'); const o1 = O.add('by O')
-  const C1 = new Peer(NEW, 'C') // opens the old build's file
-  C1.doc = clone(O.doc); C1.state = NEW.crdt.DashSync.fromJSON('C', clone(O.state.toJSON()))
-  const snap = (p: Peer): [any, any] => [clone(p.doc), clone(p.state.toJSON())]
-  const [ad, as] = snap(A), [cd, cs] = snap(C1)
-  A.state.mergeSnapshot(A.doc, cd, cs); C1.state.mergeSnapshot(C1.doc, ad, as)
-  const [ad2, as2] = snap(A), [cd2, cs2] = snap(C1)
-  A.state.mergeSnapshot(A.doc, cd2, cs2); C1.state.mergeSnapshot(C1.doc, ad2, as2)
-  ok(shown(A) === shown(C1), `both list the same threads (${A.list.map((c) => c.id)} / ${C1.list.map((c) => c.id)})`)
-  ok(texts(A.thread('file1')).includes('from A') && !!A.thread(o1), 'with the reply and the old build\'s thread')
-}
-
-console.log('\nrandom rooms: three up-to-date copies and one old build')
+console.log('\nrandom rooms, engine only: three up-to-date copies and whole lists from an old one')
 {
   const mulberry32 = (seed: number) => { let t = seed >>> 0; return () => { t += 0x6d2b79f5; let r = Math.imul(t ^ (t >>> 15), 1 | t); r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r; return ((r ^ (r >>> 14)) >>> 0) / 4294967296 } }
   const SEEDS = Number(process.env.SEEDS ?? 80)
@@ -237,6 +226,148 @@ console.log('\nrandom rooms: three up-to-date copies and one old build')
   }
   ok(split === 0, `${SEEDS} rooms: the up-to-date copies agree (${split} do not)`)
   ok(lost === 0, `and no reply written by one of them is missing from its thread (${lost} are)`)
+}
+
+// --- real sessions -------------------------------------------------------------
+
+/** A workbook on a session of either build, its wire replaced by queues. */
+const NEWS = await import(pathToFileURL(join(ROOT, 'dash/src/sync/session.ts')).href)
+const OLDS = await import(pathToFileURL(join(dir, 'dash/src/sync/session.ts')).href)
+const NEWM = await import(pathToFileURL(join(ROOT, 'dash/src/model.ts')).href)
+const OLDM = await import(pathToFileURL(join(dir, 'dash/src/model.ts')).href)
+ok(NEW.crdt.SYNC_V === 3 && OLDB.crdt.SYNC_V === 2, `this build speaks version ${NEW.crdt.SYNC_V}, the old one ${OLDB.crdt.SYNC_V}`)
+
+const shared = (): any => ({ ...fresh(), collab: { room: 'wR', key: 'k', on: true } })
+class Copy {
+  b: Build; store: any; s: any; out: any[] = []
+  constructor(b: Build, text: string) {
+    this.b = b
+    const r = (b === NEW ? NEWM : OLDM).parseDoc(text)
+    if (!r.ok) throw new Error(`does not open: ${r.err}`)
+    this.store = new b.store.Store(r.doc)
+    this.s = new (b === NEW ? NEWS : OLDS).SyncSession(this.store)
+    clearInterval(this.s.heartbeat)
+    for (const t of this.s.transports) t.close()
+    this.s.transports = [{ kind: 'test', send: (f: any) => this.out.push(clone(f)), close() {} }]
+  }
+  take(): any[] { const o = this.out; this.out = []; return o }
+  hear(f: any): void { this.s.onFrame(clone(f)) }
+  save(): string { const d = clone(this.store.doc); this.s.stampInto(d); return JSON.stringify(d) }
+  get sheet(): any { return this.store.doc.sheets[0] }
+  get list(): T[] { return this.b.C.sheetComments(this.sheet) }
+  thread(id: string): T | undefined { return this.list.find((c) => c.id === id) }
+  commit(p: any): void { if (p) this.store.commit(p) }
+  add(text: string): string { const c = this.b.C.newComment(this.sheet, { kind: 'sheet' }, this.s.actor, text); this.commit(this.b.C.addCommentPatch(this.sheet, c)); return c.id }
+  reply(id: string, text: string): void { this.commit(this.b.C.replyPatch(this.sheet, id, this.s.actor, text)) }
+  resolve(id: string, on = true): void { this.commit(this.b.C.setResolvedPatch(this.sheet, id, on, this.s.actor)) }
+  drop(id: string): void { this.commit(this.b.C.deleteCommentPatch(this.sheet, id)) }
+}
+const said = (c: Copy): string => JSON.stringify(c.sheet.comments ?? null)
+/** pass frames round until nobody has anything left to say */
+const quiet = (cs: Copy[]): void => {
+  for (let i = 0; i < 50; i++) {
+    let any = false
+    for (const c of cs) for (const f of c.take()) { any = true; for (const o of cs) if (o !== c) o.hear(f) }
+    if (!any) return
+  }
+  throw new Error('the room never falls silent')
+}
+
+console.log('\na real version 2 file opens with its threads intact, and rejoins as a fresh copy')
+{
+  const O = new Copy(OLDB, JSON.stringify(shared()))
+  O.reply('file1', 'one'); O.reply('file1', 'two'); O.resolve('file1'); const n = O.add('new in v2'); O.reply(n, 'answered'); O.drop('file2')
+  O.store.commit({ op: 'setCells', sheet: 'sh1', col: 'a', rids: [1], v: ['edited'] })
+  const file = O.save()
+  ok(JSON.parse(file).collab.sync?.v === 2, 'control: the file carries a version 2 sync state')
+  const A = new Copy(NEW, file), B = new Copy(NEW, file)
+  ok(said(A) === said(O), `every thread, reply and Resolve is as the old build saved it (${A.list.length} threads)`)
+  ok(texts(A.thread('file1')) === 'file reply|one|two' && A.thread('file1')!.resolved === true && texts(A.thread(n)) === 'answered' && !A.thread('file2'),
+    'by name: replies in order, resolved, and the deleted one gone')
+  const st = A.s.state.toJSON()
+  ok(st.v === 3 && !Object.keys(st.vv).length && !Object.keys(st.regs).length, 'its sync state is a fresh one, nothing read from version 2')
+  A.s.hello(); B.s.hello(); quiet([A, B])
+  ok(said(A) === said(O) && said(B) === said(O), 'two people opening it meet with nothing lost and nothing twice')
+  A.reply('file1', 'three'); B.resolve('file1', false); B.reply(n, 'four'); quiet([A, B])
+  ok(said(A) === said(B) && texts(A.thread('file1')).endsWith('three') && !A.thread('file1')!.resolved && texts(A.thread(n)) === 'answered|four', 'and carry on together, old threads included')
+  const re = new Copy(NEW, A.save())
+  ok(JSON.parse(A.save()).collab.sync.v === 3 && said(re) === said(A) && re.s.state.toJSON().vv[A.s.actor] > 0, 'saved here it carries version 3, and reopens with it')
+  const back = new Copy(OLDB, A.save())
+  ok(said(back) === said(A) && back.s.state.toJSON().v === 2 && !Object.keys(back.s.state.toJSON().vv).length, 'and the old build opens that file with every thread, as a fresh copy of its own')
+}
+
+console.log('\nlive, neither version hears the other')
+{
+  const text = JSON.stringify(shared())
+  const A = new Copy(NEW, text), O = new Copy(OLDB, text)
+  const a0 = JSON.stringify(A.store.doc), o0 = JSON.stringify(O.store.doc)
+  O.s.hello(); O.reply('file1', 'x'); O.resolve('file2'); O.store.commit({ op: 'setCells', sheet: 'sh1', col: 'a', rids: [1], v: ['old'] }); O.s.shipSnapshot()
+  const fromO = O.take()
+  ok(fromO.some((f) => f.t === 'ops') && fromO.some((f) => f.t === 'snap') && fromO.every((f) => f.pv === 2), 'control: the old build sent ops and a snapshot, stamped 2')
+  for (const f of fromO) A.hear(f)
+  ok(JSON.stringify(A.store.doc) === a0 && !A.take().length && !A.s.peers().length, 'none of it lands here, nothing is answered, and it is not listed as a person in the room')
+  // the relay hands a room's stored snapshot straight to applySnapshot
+  const snap = O.s.snapshot()
+  A.s.applySnapshot(clone(snap.doc), clone(snap.state))
+  ok(JSON.stringify(A.store.doc) === a0, 'nor does a stored version 2 room snapshot')
+  const O2 = new Copy(OLDB, text), o2 = JSON.stringify(O2.store.doc)
+  A.s.hello(); A.reply('file1', 'y'); A.drop('file2'); A.store.commit({ op: 'setCells', sheet: 'sh1', col: 'a', rids: [2], v: ['new'] }); A.s.shipSnapshot()
+  const fromA = A.take()
+  ok(fromA.some((f) => f.t === 'ops') && fromA.some((f) => f.t === 'snap') && fromA.every((f) => f.pv === 3), 'control: this build sent ops and a snapshot, stamped 3')
+  for (const f of fromA) O2.hear(f)
+  const mine = A.s.snapshot()
+  O2.s.applySnapshot(clone(mine.doc), clone(mine.state))
+  ok(JSON.stringify(O2.store.doc) === o2 && o2 === o0 && !O2.take().length && !O2.s.peers().length, 'and the old build takes nothing of it either')
+}
+
+console.log('\nrandom rooms of real sessions: the old build talks, ships snapshots and hands out its file')
+{
+  const mulberry32 = (seed: number) => { let t = seed >>> 0; return () => { t += 0x6d2b79f5; let r = Math.imul(t ^ (t >>> 15), 1 | t); r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r; return ((r ^ (r >>> 14)) >>> 0) / 4294967296 } }
+  const SEEDS = Number(process.env.SEEDS ?? 80)
+  let split = 0, opened = 0, heard = 0, leaked = 0, handed = 0
+  for (let seed = 1; seed <= SEEDS; seed++) {
+    const rnd = mulberry32(seed)
+    const pick = <X>(xs: X[]): X => xs[Math.floor(rnd() * xs.length)]
+    const text = JSON.stringify(shared())
+    const O = new Copy(OLDB, text)
+    const cs = [new Copy(NEW, text), new Copy(NEW, text), new Copy(NEW, text), O]
+    // Two people open the SAME file the old build saved, part-way through.
+    const late: Copy[] = []
+    const q = new Map<string, any[]>()
+    const all = (): Copy[] => [...cs, ...late]
+    const ship = (): void => { const xs = all(); xs.forEach((c, i) => { for (const f of c.take()) xs.forEach((_, j) => { if (j !== i) { const k = `${i}>${j}`; if (!q.has(k)) q.set(k, []); q.get(k)!.push(f) } }) }) }
+    const at = 15 + Math.floor(rnd() * 20)
+    for (let step = 0; step < 50; step++) {
+      if (step === at) {
+        // From here on somebody in the room HAS the old build's threads, by its
+        // file, and may pass one on; until here nothing may have crossed.
+        if (cs.slice(0, 3).some((c) => said(c).includes('old '))) leaked++
+        const file = O.save(); handed++
+        late.push(new Copy(NEW, file), new Copy(NEW, file))
+        if (late.some((c) => said(c) !== said(O))) opened++
+        for (const c of late) c.s.hello()
+      }
+      const c = pick(all())
+      const t = c.list.length ? pick(c.list) : undefined
+      const roll = rnd()
+      const who = c === O ? 'old' : 'new'
+      if (!t || roll < 0.2) c.add(`${who} t${step}`)
+      else if (roll < 0.5) c.reply(t.id, `${who} r${step}`)
+      else if (roll < 0.65) c.resolve(t.id, !t.resolved)
+      else if (roll < 0.72) c.drop(t.id)
+      else if (roll < 0.8 && c !== O) c.commit(NEW.C.editCommentPatch(c.sheet, t.id, `new e${step}`))
+      else if (roll < 0.9) c.store.undo()
+      else c.s.shipSnapshot()
+      ship()
+      for (let k = 0; k < 4; k++) { const ks = [...q.keys()].filter((x) => q.get(x)!.length); if (ks.length) { const x = pick(ks); all()[Number(x.split('>')[1])].hear(q.get(x)!.shift()) } }
+    }
+    for (;;) { ship(); const ks = [...q.keys()].filter((x) => q.get(x)!.length); if (!ks.length) break; for (const x of ks) all()[Number(x.split('>')[1])].hear(q.get(x)!.shift()) }
+    for (const group of [cs.slice(0, 3), late]) if (!group.every((c) => said(c) === said(group[0]))) { split++; if (split < 3) console.log(`  seed ${seed}:\n   ${said(group[0])}\n   ${said(group.find((c) => said(c) !== said(group[0]))!)}`) }
+    if (said(O).includes('new ')) heard++
+  }
+  ok(split === 0, `${SEEDS} rooms: the version 3 copies agree with those they started level with (${split} groups do not)`)
+  ok(handed === SEEDS && opened === 0, `the old build's file opened with exactly its threads, every time (${handed} files, ${opened} wrong)`)
+  ok(heard === 0 && leaked === 0, `and nothing crossed between the versions (${heard} into the old build, ${leaked} out of it)`)
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
