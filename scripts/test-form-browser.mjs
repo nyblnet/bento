@@ -5898,6 +5898,30 @@ try {
     ok(tabsOk(axWide) && tabsOk(axNarrow),
       `the view tabs, the inspector's tabs and panel and every "Add question" button have a name in the accessibility tree, at 1280px and at 900px where the tabs show only icons (${JSON.stringify({ axWide, axNarrow })})`)
 
+    // 4. moving through a title by keyboard selects nothing; a click selects it and closes the open card;
+    //    the open card's picture follows the inspector
+    let titleSel = {}
+    try {
+      await outlineTo(ro, 'rv-q2')
+      await k('rv-p2|title').focus()
+      const tabbed = { open: await openCard(), who: await ro.locator('.fmb-who-name').textContent() }
+      await k('rv-p2|title').click()
+      const clicked = { open: await openCard(), who: await ro.locator('.fmb-who-name').textContent(), focus: await ro.evaluate(() => document.activeElement?.dataset?.k ?? '') }
+      titleSel = { tabbed, clicked }
+    } catch (e) { titleSel = { error: String(e.message).split('\n')[0] } }
+    ok(titleSel.tabbed?.open === 'rv-q2' && /^Question/.test(titleSel.tabbed?.who ?? '') && titleSel.clicked?.open === '' && titleSel.clicked?.who === 'Page 2' && titleSel.clicked?.focus === 'rv-p2|title',
+      `Tab into a page title leaves the selection as it was; a click in it selects the page, closes the open card and keeps the caret there (${JSON.stringify(titleSel)})`)
+    let scale = {}
+    try {
+      await outlineTo(ro, 'rv-sc')
+      await inspectorTab(ro, 'question')
+      await k('rv-sc|max').focus()
+      await ro.keyboard.press('ControlOrMeta+a')
+      await ro.keyboard.type('7')
+      scale = { doc: await ro.evaluate(() => window.bento.doc.pages[0].items[2].max), steps: await ro.locator('[data-item="rv-sc"] .fmb-pv-step').count() }
+    } catch (e) { scale = { error: String(e.message).split('\n')[0] } }
+    ok(scale.doc === 7 && scale.steps === 7, `a scale's top set in the inspector redraws the open card's picture at once (${JSON.stringify(scale)})`)
+
     await ro.close()
   } catch (e) {
     ok(false, `the review-finding rows ran to the end (${String(e?.message ?? e).split('\n')[0]})`)

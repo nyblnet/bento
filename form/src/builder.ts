@@ -185,8 +185,6 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
   let tips: Array<() => void> = []
   let toolTips: Array<() => void> = []
   let menus: Menu[] = []
-  /** where the inspector's soft updaters start in `soft` */
-  let inspSoft = 0
   // A first item selected, so a fresh form opens on something to edit.
   const firstItem = allItems(store.doc)[0]
   let sel: Sel = firstItem ? { kind: 'item', id: firstItem.id } : { kind: 'form' }
@@ -2275,7 +2273,15 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
       two.append(listEditor(item, 'rows', 'row', false), listEditor(item, 'options', 'column', false))
       el.append(two)
     }
-    if (isKnown(item) && item.type !== 'note' && item.type !== 'hidden') el.append(preview(item, true))
+    if (isKnown(item) && item.type !== 'note' && item.type !== 'hidden') {
+      // the picture follows the inspector's edits (a scale's ends, a rating's top)
+      let pv = preview(item, true)
+      el.append(pv)
+      soft.push(() => {
+        const next = preview(item, true)
+        if (next.innerHTML !== pv.innerHTML) { pv.replaceWith(next); pv = next }
+      })
+    }
 
     // the card's foot: the switches and actions a question has
     const foot = h('div', 'fmb-card-foot')
@@ -2333,7 +2339,9 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     title.classList.add('fmb-ghost', 'fmb-ghost-page')
     title.placeholder = t('Page title (optional)')
     title.setAttribute('aria-label', t('Page {n} title', { n: pi + 1 }))
-    title.addEventListener('focus', () => { if (!(sel.kind === 'page' && sel.id === page.id)) { sel = { kind: 'page', id: page.id }; paintSelection() } })
+    // a click in the title selects the page (a full redraw: the card that was
+    // open closes, focus and caret stay); Tab only passes through
+    title.addEventListener('click', () => pick({ kind: 'page', id: page.id }))
     band.append(title)
     return band
   }
@@ -2356,7 +2364,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     desc.classList.add('fmb-ghost', 'fmb-ghost-desc')
     desc.placeholder = t('Description (optional)')
     desc.setAttribute('aria-label', t('Description (optional)'))
-    for (const f of [title, desc]) f.addEventListener('focus', () => { if (sel.kind !== 'form') { sel = { kind: 'form' }; tab = 'form'; paintSelection() } })
+    for (const f of [title, desc]) f.addEventListener('click', () => pick({ kind: 'form' }))
     head.append(title, desc)
     if (doc.quiz?.on) {
       const q = h('p', 'fmb-head-note')
@@ -2751,31 +2759,6 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     return opt ? `${scope}|${opt[1]}:${opt[2]}:label` : `${scope}|label`
   }
 
-  /** The outline's and the canvas's "on" marks, without a redraw: used when
-   *  focus moves into a field of another card's band (the page and form
-   *  headers are always editable). */
-  function paintSelection(): void {
-    if (multi.size) {
-      multi.clear()
-      for (const x of frame.querySelectorAll('.fmb-row-multi, .fmb-card-multi')) x.classList.remove('fmb-row-multi', 'fmb-card-multi')
-      frame.querySelector('.fmb-bulk')?.remove()
-    }
-    for (const r of frame.querySelectorAll<HTMLElement>('.fmb-row')) {
-      const on = (sel.kind === 'form' && r.dataset.row === 'form') || ('id' in sel && r.dataset.row === sel.id)
-      r.classList.toggle('on', on)
-      r.setAttribute('aria-selected', String(on))
-      r.tabIndex = on ? 0 : -1
-    }
-    for (const c of canvasEl.querySelectorAll<HTMLElement>('.fmb-head, .fmb-page')) {
-      c.classList.toggle('on', c.matches(selector(sel)))
-    }
-    // the inspector follows; a redraw of it alone keeps the caret where it is.
-    // Its earlier soft updaters go with it: they would pile up otherwise.
-    soft.length = inspSoft
-    inspEl.replaceChildren(inspector())
-    for (const fn of soft) fn()
-  }
-
   function render(): void {
     const active = document.activeElement
     let key = wantFocus
@@ -2804,7 +2787,6 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     const top = canvasEl.scrollTop
     outlineEl.replaceChildren(outline())
     canvasEl.replaceChildren(canvas())
-    inspSoft = soft.length
     inspEl.replaceChildren(inspector())
     canvasEl.scrollTop = top
     if (o.tools && !toolButtons.length) drawTools()
