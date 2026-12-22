@@ -250,7 +250,7 @@ function putSelection(to: DataTransfer): boolean {
     if (!(n instanceof HTMLElement)) return
     if (n.tagName === 'BR') { text += '\n'; return }
     if ((n.dataset.blockId || n.tagName === 'TR') && text && !text.endsWith('\n')) text += '\n'
-    if (n.tagName === 'TD' && text && !text.endsWith('\n')) text += '\t'
+    if ((n.tagName === 'TD' || n.tagName === 'TH') && text && !text.endsWith('\n')) text += '\t'
     n.childNodes.forEach(walk)
   }
   box.childNodes.forEach(walk)
