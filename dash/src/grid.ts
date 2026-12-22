@@ -46,6 +46,7 @@ import { readEntryNumber } from './import.ts'
 import { viewerDecimal } from './format.ts'
 import { cellFormulaProblem } from './cellformula.ts'
 import { openLink, safeLink } from './hyperlink.ts'
+import { drawSparkline, sparkKey, type SparkSpec } from './sparkline.ts'
 // The data-validation stylesheet is imported HERE rather than in datavalid.ts,
 // because this is the file that emits the markup it styles and because
 // datavalid.ts is also read by xlsx.ts, whose rig runs in node with no css
@@ -577,6 +578,11 @@ export class Grid {
   private cellValues: ReadonlyMap<string, unknown> = EMPTY_CELLS
   /** Where each HYPERLINK cell points, unvalidated — see `cvLinkAt`. */
   private cellLinks: ReadonlyMap<string, string> = EMPTY_LINKS
+  /** `=SPARKLINE(...)` cells → what they draw (sparkline.ts); undefined = none */
+  private cellSparks: ReadonlyMap<string, SparkSpec> | undefined
+  /** drawn sparklines by size and spec, cloned on paint — see `drawSparks` */
+  private sparkCache = new Map<string, SVGSVGElement>()
+  private sparkKeys = new WeakMap<SparkSpec, string>()
   /** the selection model — visible positions, never rids (see select.ts) */
   sel!: Selection
   filters: ColumnFilter[] = []
@@ -2697,6 +2703,7 @@ export class Grid {
       : undefined
     this.cellValues = rc?.values ?? EMPTY_CELLS
     this.cellLinks = rc?.links ?? EMPTY_LINKS
+    this.cellSparks = rc?.sparks
     const used = canvasUsed(s)
     const sp = rc ? spillExtent(rc) : { rows: 0, cols: 0 }
     this.cvUsed = { rows: Math.max(used.rows, sp.rows), cols: Math.max(used.cols, sp.cols) }
@@ -2882,6 +2889,7 @@ export class Grid {
 
     const box = this.sel.bounds()
     const body: string[] = []
+    const sparks: Array<{ spec: SparkSpec; w: number; h: number }> = []
     for (let i = r0; i < r1; i++) {
       const h = rs.height(i)
       const hst = h === ROW_H ? '' : `;height:${h}px`
@@ -2891,6 +2899,8 @@ export class Grid {
         const key = canvasKey(i, c)
         const cell = s.cells[key]
         const v = this.cvValueAt(i, c)
+        const spark = v === null ? this.cellSparks?.get(cellKey(i, c)) : undefined
+        if (spark) sparks.push({ spec: spark, w: this.canvasColW(s, c), h })
         const inSel = this.sel.ranges().some((rg) => contains(rg, i, c))
         const isCursor = this.sel.cursor.row === i && this.sel.cursor.col === c
         const fk = `${i}:${c}`
@@ -2931,7 +2941,7 @@ export class Grid {
           `${inSel ? ' dg-sel' : ''}${isCursor ? ' dg-cursor' : ''}${hit}${dvCls}"${dvTitle} ` +
           `role="gridcell" aria-colindex="${ariaColIndex(c)}" aria-selected="${inSel}" ` +
           `tabindex="${isCursor ? 0 : -1}" ` +
-          `data-ci="${c}" data-key="${key}" style="${st}">` +
+          `data-ci="${c}" data-key="${key}"${spark ? ' data-spark=""' : ''} style="${st}">` +
           `<span class="dg-v">${esc(canvasShown(cell, v))}</span>${dvArrow}` +
           (linked ? `<span class="dg-linkgo" role="link" title="${esc(t('Open link (or Ctrl+click the cell)'))}">↗</span>` : '') +
           '</div>')
@@ -2952,6 +2962,7 @@ export class Grid {
     surface.style.backgroundImage = ''
     this.head.innerHTML = this.canvasHeader(c0, c1, lefts, padLeft, box)
     this.table.innerHTML = body.join('') + this.canvasOutline(rs, lefts, ext) + this.antsHtml((b) => this.canvasRect(b))
+    if (sparks.length) this.drawSparks(sparks)
     this.foot.hidden = true
     this.foot.innerHTML = ''
     this.foot.removeAttribute('aria-rowindex')
@@ -2966,6 +2977,42 @@ export class Grid {
     this.wireCanvas(s, rs)
     this.restoreFocus(hadFocus)
     this.onPaint?.()
+  }
+
+  /**
+   * Put each `=SPARKLINE(...)` cell's drawing into the cell just painted.
+   *
+   * After the markup, as ELEMENTS: the paint loop builds a string, and a
+   * sparkline's colours are document data that must never be spelled into
+   * one (sparkline.ts). `sparks` is in the same order as the `[data-spark]`
+   * cells, because both were produced by the one loop.
+   *
+   * CACHED BY SIZE AND SPEC, and cloned. A paint runs on every scroll, and a
+   * sheet of a thousand sparklines repaints its visible few dozen each time;
+   * a clone of a finished <svg> is a fraction of building it. The cache is
+   * dropped whole past a bound, so a long session cannot grow it forever.
+   */
+  private drawSparks(sparks: Array<{ spec: SparkSpec; w: number; h: number }>): void {
+    const els = this.table.querySelectorAll<HTMLElement>('.dg-cell[data-spark]')
+    if (this.sparkCache.size > 4000) this.sparkCache.clear()
+    const label = t('Sparkline')
+    els.forEach((el, i) => {
+      const sp = sparks[i]
+      if (!sp) return
+      const w = Math.max(0, sp.w - 7)
+      const h = Math.max(0, sp.h - 7)
+      let k = this.sparkKeys.get(sp.spec)
+      if (k === undefined) { k = sparkKey(sp.spec); this.sparkKeys.set(sp.spec, k) }
+      const ck = `${w}x${h}:${k}`
+      let svg = this.sparkCache.get(ck)
+      // A sparkline is document data; one that cannot be drawn leaves its cell
+      // empty rather than throwing out of paint and stalling the whole grid.
+      if (!svg) {
+        try { svg = drawSparkline(document, sp.spec, w, h, label) } catch { return }
+        this.sparkCache.set(ck, svg)
+      }
+      el.appendChild(svg.cloneNode(true))
+    })
   }
 
   /** Letters, and a grip between each pair. No type, no filter, no sort: a

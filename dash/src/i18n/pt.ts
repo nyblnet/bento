@@ -22,6 +22,8 @@ import type { Catalog } from '../i18n.ts'
 export const pt: Catalog = {
   "Open link (or Ctrl+click the cell)": "Abrir link (ou Ctrl+clique na célula)",
   "dash doesn’t yet compute {fns} exactly as Excel does": "o dash ainda não calcula {fns} exatamente como o Excel",
+  "Sparkline": "Minigráfico",
+  "Cells on “{sheet}” use SPARKLINE, which Excel doesn’t have. The formulas were exported as written, with no value, and Excel shows #NAME? there until they are replaced with its own sparklines (Insert ▸ Sparklines).": "Células em “{sheet}” usam SPARKLINE, que o Excel não tem. As fórmulas foram exportadas como estavam, sem valor, e o Excel mostra #NOME? nelas até serem substituídas pelos minigráficos dele (Inserir ▸ Minigráficos).",
   "(Blanks)": "(Vazios)",
   "(Select all)": "(Selecionar tudo)",
   "(blank)": "(vazio)",

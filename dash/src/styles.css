@@ -1472,6 +1472,14 @@ button.dx-pitem:hover { background: var(--hover); }
   z-index: 0;
 }
 
+/* =SPARKLINE(...) — sparkline.ts draws it; these are its DEFAULT colours, so
+   it follows the theme until the author picks one (set inline, validated). */
+.dg-spark { position: absolute; left: 3px; top: 3px; pointer-events: none; overflow: visible; z-index: 0; }
+.dg-spark-line { fill: none; stroke: var(--accent); stroke-linejoin: round; stroke-linecap: round; }
+.dg-spark-pos, .dg-spark-neg, .dg-spark-bar1 { fill: var(--accent); }
+.dg-spark-bar2 { fill: var(--muted); }
+.dg-spark-axis { stroke: var(--muted); stroke-width: 1; }
+
 /* ————— header controls ————— */
 .dg-filter {
   color: var(--muted);

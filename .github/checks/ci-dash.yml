@@ -55,6 +55,13 @@ jobs:
         # are not colours; every cell is hovered: no handler attribute, nothing
         # runs, nothing is fetched, and the bars still draw.
         run: node scripts/test-dash-colours-browser.mjs
+      - name: =SPARKLINE draws in its cell, and a hostile colour draws nothing harmful
+        # Typed on the starter's spreadsheet: the line spans the cell's width
+        # (measured), a column sparkline is ten red rects; a file whose
+        # sparkline colours are a quote, url() or var() still draws in the
+        # theme colour with no handler, no run, no fetch; 1000 sparklines
+        # scroll at the cost of a SUM sheet plus a few ms.
+        run: node scripts/test-dash-sparkline-browser.mjs
       - name: dash first run — boot, audit locale, formula dialog, keyboard
         # A stored x-pseudo or malformed language tag still boots; swept
         # strings (Total, SUM/AVG, chart kind, xlsx/CSV notices) answer to the

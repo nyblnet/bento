@@ -155,6 +155,7 @@ export const FN_SIGNATURE: Record<string, string> = {
   SLOPE: 'SLOPE(known_ys, known_xs)',
   SMALL: 'SMALL(array, k)',
   SORT: 'SORT(array, [sort_index], [sort_order], [by_col])',
+  SPARKLINE: 'SPARKLINE(data, [options])',
   SQRT: 'SQRT(number)',
   STDEV: 'STDEV(number1, [number2], …)',
   'STDEV.P': 'STDEV.P(number1, [number2], …)',

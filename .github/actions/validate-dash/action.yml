@@ -155,6 +155,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-lambda.ts
 
+    - name: bento/dash SPARKLINE — a chart in a cell
+      # Sheets' SPARKLINE(data, [options]): the {"key","value";…} array
+      # constant and a two-column range read alike; the value is BLANK to every
+      # reader and the picture travels beside it; the line/column/winloss/bar
+      # maths; colours are an allowlist of notations (url(), var(), a quote are
+      # dropped); xlsx writes the formula with no cached value and a finding.
+      shell: bento-step {0}
+      run: node scripts/test-dash-sparkline.ts
+
     - name: bento/dash cross-sheet references and what row 1 means
       # Both halves of one boundary. A per-CELL formula reaches another sheet
       # from EITHER kind of sheet — it used to work on a spreadsheet and
