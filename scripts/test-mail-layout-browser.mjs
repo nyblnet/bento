@@ -112,6 +112,17 @@ try {
     ok(r.left >= l.right - 1 && Math.abs(r.top - l.top) < 1, `by default the reader is right of the list (list right ${l.right}, reader left ${r.left})`)
   })
 
+  // Without the choices nothing below can run: fail now, not one timeout at a time.
+  await p.keyboard.press('Control+Comma')
+  await p.locator('.m-prefs').waitFor()
+  const offered = await p.locator('.m-prefs [role="radiogroup"][aria-label="Reading pane"]').count()
+  await p.keyboard.press('Escape')
+  if (!offered) {
+    console.log('  FAIL  Preferences offers no Reading pane choice')
+    await browser.close()
+    process.exit(1)
+  }
+
   // ── 1. bottom, and the splitter
   await step('bottom', async () => {
     ok(await choose('Reading pane', 'Bottom') === 'Bottom', 'Preferences offers Reading pane: Bottom, and checks it')
