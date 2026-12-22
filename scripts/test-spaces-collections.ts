@@ -543,5 +543,16 @@ section('collaboration')
   ok(pagesOfType(d, 'bk').map((p) => p.id).join() === 'b1', 'and a page in the Trash is not counted among its type')
 }
 
+// a FORMULA (#1375) stores nothing: a type may list one, and no page is given a value or an empty slot for it
+{
+  const d = { format: 'bento/spaces', version: 1, title: 'T',
+    fields: [{ key: 'due', label: 'Due', vt: 'date' }, { key: 'left', label: 'Left', vt: 'formula', formula: 'dateBetween(prop("Due"), today(), "days")' }],
+    pages: [{ id: 'b1', title: 'B1', type: 'bk', blocks: [] }], types: { bk: { name: 'Book', fields: ['due', 'left'] } } } as unknown as SpacesDoc
+  ok(headerPlan(d, pg(d, 'b1'))!.missing.map((f) => f.key).join() === 'due', 'the formula is not an empty slot in the header')
+  let k = 0
+  seedTypeFields(d, pg(d, 'b1'), typeById(d, 'bk')!, () => `s${++k}`)
+  ok(pg(d, 'b1').blocks.map((b) => (b as { key?: string }).key).join() === 'due', 'and a new page of the type stores no value for it')
+}
+
 console.log(`\n${checks - failures}/${checks} assertions passed`)
 if (failures) process.exit(1)

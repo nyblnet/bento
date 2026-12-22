@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const zh_Hant: Catalog = {
+  "“{name}” is a relation or a rollup, which a formula cannot read.": "「{name}」是關聯或彙總，公式無法讀取。",
   "Copy": "複製",
   "That paste could not be read": "無法讀取貼上的內容",
   "Pasted the first {n} blocks — the rest was too long for one paste": "已貼上前 {n} 個區塊 — 其餘內容太長，無法一次貼上",

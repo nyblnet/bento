@@ -73,7 +73,7 @@ export const isDateV = (v: unknown): v is DateV =>
 /** Why a formula cannot be computed at all — stopped at compile time. */
 export type ErrCode =
   | 'empty' | 'tooLong' | 'tooDeep' | 'tooBig' | 'syntax' | 'unclosed'
-  | 'unknownField' | 'unknownFunction' | 'args' | 'type' | 'branches'
+  | 'unknownField' | 'unreadable' | 'unknownFunction' | 'args' | 'type' | 'branches'
   | 'propName' | 'unit' | 'cycle' | 'brokenRef'
 
 export interface FormulaError {
@@ -609,6 +609,9 @@ export function fieldNamed(fields: FieldSpec[], name: string): FieldSpec | undef
     ?? fields.find((f) => typeof f?.key === 'string' && f.key.toLowerCase() === n)
 }
 
+/** Can a formula read this property? Not a relation or a rollup (relations.ts). */
+export const isReadable = (f: Pick<FieldSpec, 'vt'>): boolean => f.vt !== 'relation' && f.vt !== 'rollup'
+
 export const isFormula = (f: Pick<FieldSpec, 'vt'> | undefined | null): boolean => f?.vt === 'formula'
 
 /** The expression a formula field carries, or '' — coerced, never trusted. */
@@ -665,6 +668,10 @@ function bind(node: Node, cx: Ctx, out: { refs: Set<string>; leaves: Set<string>
     case 'field': {
       const f = fieldNamed(cx.fields, node.name)
       if (!f) throw new Fail({ code: 'unknownField', at: node.at, name: node.name })
+      // A relation is a list of page ids and a rollup is worked out over the
+      // whole space; this language has neither. Said, not read as empty: an
+      // empty answer is one somebody would believe.
+      if (!isReadable(f)) throw new Fail({ code: 'unreadable', at: node.at, name: String(f.label ?? f.key) })
       out.refs.add(f.key)
       if (isFormula(f)) {
         const dep = compileIn(f, cx)
@@ -1338,7 +1345,7 @@ export function completionsAt(
 ): { from: number; to: number; items: Completion[] } {
   const before = src.slice(0, caret)
   const usable = (Array.isArray(fields) ? fields : [])
-    .filter((f) => f && typeof f.key === 'string' && typeof f.label === 'string' && f.key !== selfKey)
+    .filter((f) => f && typeof f.key === 'string' && typeof f.label === 'string' && f.key !== selfKey && isReadable(f))
   const match = (q: string, s: string) => s.toLowerCase().includes(q.toLowerCase())
   const rank = (q: string, s: string) => (s.toLowerCase().startsWith(q.toLowerCase()) ? 0 : 1)
   const open = openAt(before)
@@ -1436,6 +1443,7 @@ export function errorEnglish(e: FormulaError): string {
     case 'syntax': return e.name ? `Unexpected "${e.name}"${at}.` : `The formula ends too early${at}.`
     case 'unclosed': return `A quote or brace is never closed${at}.`
     case 'unknownField': return `There is no property called "${e.name}"${at}.`
+    case 'unreadable': return `A formula cannot read "${e.name}"${at}: it is a relation or a rollup.`
     case 'unknownFunction': return `There is no function called ${e.name}()${at}.`
     case 'args': return e.max === undefined
       ? `${e.name}() needs at least ${e.min} argument${e.min === 1 ? '' : 's'}${at}.`

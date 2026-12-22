@@ -50,6 +50,7 @@ export function errorText(e: FormulaError): string {
       : t('The formula ends too early.')
     case 'unclosed': return t('A quote or brace is never closed.')
     case 'unknownField': return t('There is no property called “{name}”.', { name: e.name ?? '' })
+    case 'unreadable': return t('“{name}” is a relation or a rollup, which a formula cannot read.', { name: e.name ?? '' })
     case 'unknownFunction': return t('There is no function called {name}().', { name: e.name ?? '' })
     case 'args': return t('Wrong number of values for {name}(). It is written {sig}.', { name: e.name ?? '', sig: sigOf(e.name ?? '') })
     case 'type': {

@@ -40,6 +40,7 @@
 //
 // PURE and DOM-FREE: scripts/test-spaces-collections.ts loads it in node.
 
+import { isDerived } from './fieldkinds.ts'
 import { inTrash, livePages } from './trash.ts'
 import { type SpacesDoc, type Page, newPage, uid } from './model.ts'
 import { fieldsOf, valuesOf, headerLength, propBlock, propBlockOf, type FieldSpec } from './fields.ts'
@@ -218,9 +219,9 @@ export function headerPlan(doc: SpacesDoc, page: Page): HeaderPlan | null {
     else { rest.push(b.id); more.add(b.id) }
   }
   inType.sort((a, b) => a.i - b.i)
-  // A ROLLUP stores nothing, so it is never "missing" — it shows where its
+  // A ROLLUP or a FORMULA stores nothing, so it is never "missing" — it shows where its
   // relation applies, through the computed rows, exactly as on any page.
-  const missing = wanted.filter((f) => !seen.has(f.key) && f.vt !== 'rollup' && !propBlockOf(page, f.key))
+  const missing = wanted.filter((f) => !seen.has(f.key) && !isDerived(f) && !propBlockOf(page, f.key))
   return { order: [...inType.map((x) => x.id), ...rest], more, missing }
 }
 
@@ -304,7 +305,7 @@ export function removeType(doc: SpacesDoc, id: string): number {
 export function seedTypeFields(doc: SpacesDoc, page: Page, ty: TypeEntry, newId: () => string): string[] {
   const added: string[] = []
   for (const f of typeFields(doc, ty)) {
-    if (f.vt === 'rollup' || propBlockOf(page, f.key)) continue
+    if (isDerived(f) || propBlockOf(page, f.key)) continue
     const b = propBlock(f, initialValue(f), newId())
     page.blocks.splice(headerLength(page), 0, b)
     added.push(b.id)

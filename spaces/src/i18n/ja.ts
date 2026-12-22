@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "“{name}” is a relation or a rollup, which a formula cannot read.": "「{name}」はリレーションまたはロールアップのため、数式では読み取れません。",
   "Copy": "コピー",
   "That paste could not be read": "貼り付けた内容を読み取れませんでした",
   "Pasted the first {n} blocks — the rest was too long for one paste": "最初の {n} ブロックを貼り付けました — 残りは一度に貼り付けるには長すぎます",

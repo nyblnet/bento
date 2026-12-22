@@ -673,5 +673,15 @@ section('WHAT AN OLDER BUILD DOES (frozen from origin/claude/spaces-field-types 
   ok(JSON.stringify(final.pages) === JSON.stringify(doc.pages), 'and no page gained or lost anything')
 }
 
+section('relations and rollups (#1326): refused by name, never read as empty')
+{
+  const fs = [...FIELDS, { key: 'proj', label: 'Project', vt: 'relation' }, { key: 'prog', label: 'Progress', vt: 'rollup', rollup: { rel: 'proj', fn: 'count' } }] as FieldSpec[]
+  for (const name of ['Project', 'Progress']) {
+    const e = F.compileFormula(fs, `empty(prop("${name}"))`).error
+    ok(e?.code === 'unreadable' && e.name === name && F.errorEnglish(e).includes(name), `prop("${name}") says why it cannot be read (${e ? F.errorEnglish(e) : 'compiled'})`)
+  }
+  ok(!JSON.stringify(F.completionsAt('Pro', 3, fs)).includes('Project'), 'and neither is offered while typing')
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)

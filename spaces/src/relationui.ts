@@ -22,7 +22,7 @@ import {
   relCtx, pagesOf, targetsOf, computedOf, backLabel, relationFields, rollupFnsFor, rollupFnLabel,
   ROLLUP_FNS, type RelCtx, type RollupValue, type RollupFn, type RollupSpec,
 } from './relations.ts'
-import { relIds } from './fieldkinds.ts'
+import { relIds, isDerived } from './fieldkinds.ts'
 import { buildTagIndex, tagList } from './tags.ts'
 import { namesOf } from './mentions.ts'
 import { ICONS } from './icons'
@@ -353,7 +353,7 @@ export function fieldExtras(doc: SpacesDoc, name: () => string): {
   }
   const prop = mk('select', 'sp-input')
   opt(prop, '', t('None'))
-  for (const f of fieldsOf(doc)) if (f?.vt !== 'rollup' && typeof f?.key === 'string') opt(prop, f.key, String(f.label ?? f.key))
+  for (const f of fieldsOf(doc)) if (!isDerived(f) && typeof f?.key === 'string') opt(prop, f.key, String(f.label ?? f.key))
   const fn = mk('select', 'sp-input')
   const fillFns = () => {
     const was = fn.value

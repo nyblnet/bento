@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "“{name}” is a relation or a rollup, which a formula cannot read.": "„{name}“ ist eine Relation oder ein Rollup und kann von einer Formel nicht gelesen werden.",
   "Copy": "Kopieren",
   "That paste could not be read": "Das Eingefügte konnte nicht gelesen werden",
   "Pasted the first {n} blocks — the rest was too long for one paste": "Die ersten {n} Blöcke eingefügt — der Rest war für ein Einfügen zu lang",

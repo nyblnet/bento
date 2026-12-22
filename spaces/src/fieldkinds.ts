@@ -86,6 +86,9 @@ const EMAIL = /^[^\s@<>()[\]\\,;:"'`]+@[^\s@<>()[\]\\,;:"'`]+\.[^\s@<>()[\]\\,;:
 const PHONE = /^\+?[\d\s().\-/]+((ext\.?|x|#)\s*\d+)?$/i
 
 /** Why an input was refused — a reason the picker can say in words. */
+/** Worked out when it is shown and stored on no page: a rollup or a formula. */
+export const isDerived = (f: { vt?: unknown } | undefined | null): boolean => f?.vt === 'rollup' || f?.vt === 'formula'
+
 export type Refusal = 'url' | 'email' | 'phone' | 'checkbox' | 'relation' | 'rollup'
 
 export type Coerced = { ok: true; value: unknown } | { ok: false; reason: Refusal }
