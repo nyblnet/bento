@@ -18862,3 +18862,31 @@ and its mutant rig.
   `fontSize` (2% steps, down to 70%) that fits, measured through measure.ts as `validate()` does. Text that
   overflowed already, or would need more, is left alone. It is not undone by a later theme (a size is not a
   theme value); ⌘Z is. `applyTheme` stays DOM-free; the fit lives in `editor/themegallery.ts`.
+## 2026-12-21 — slides: deck templates are compact TS data with English content; applying keeps identity
+
+- **What a template is.** `slides/src/decktemplates.ts` holds six starter decks as data in the compact authoring
+  shape (layout + role + markdown; explicit frames for charts and tables), built on demand by `buildTemplate(id,
+  size)` through `expandDoc` and `resolveThemeRefs`. No format change: a built template is an ordinary document
+  whose colours are palette-bound literals and whose own layouts are the built-ins re-coloured under `tpl-*` ids
+  (element ids kept). Faces are the shell's `builtin:` fonts or system stacks only, so a template adds no bytes.
+- **Content is English; names are localised.** Template text is placeholder content the author overwrites, and
+  once applied it is document content (PLATFORM.md §8: locale never enters the document). Localising it would be
+  about 300 strings × 30 catalogues against the shell's byte budget. Only the six template names go through
+  `t()` (in `editor/templategallery.ts`). A feature that generates deck content (outline → deck, the assistant)
+  should not assume otherwise from this precedent, nor localise these templates piecemeal.
+- **Applying keeps identity.** "Use template" goes through `parseDocInputReport(json, { live })` and
+  `store.replaceDoc` — the Replace-from-JSON contract: docId, collab, readonly and template stay the open deck's,
+  and so do its title, meta and present settings; one ⌘Z. It never mints a docId (that is "Duplicate as new
+  deck"). "Add its slides" inserts through `clipboard.ts insertSlides` after the current slide's unit (never
+  between a parent and its states), then re-derives only the inserted slides' refs against the destination
+  palette (PowerPoint's "use destination theme"); layouts are not imported on insert.
+- **Templates ship accessible, and a rig holds them to it.** Every template chart carries `alt` (`chartAlt`: kind,
+  series, every value by category); the template Quote layout gains a title slot (`lq-title`, above the quote) and
+  the template quote slides put their label there instead of in the attribution, so no slide is untitled; the
+  section divider lists its kicker before its title (paint order = reading order); chart axis words use the
+  body's muted shade (`tx1 +32%`); a look whose accent 1 fails 4.5:1 on bg2 names `kickerOnDark` (pitch: accent 2).
+  A built-in text literal that carries its own alpha (a built-in bound to `tx1 /a`) maps by role and is written
+  opaque, because `resolveThemeRefs` keeps a literal's alpha on the shade and that halved the template's contrast
+  once the theme-bound built-ins merged. `scripts/test-slides-templates.ts` computes contrast itself (WCAG, 5×5
+  samples, alpha composited over the slide and every shape below; 4.5:1, 3:1 for 24px+ or bold 18.66px+) for text,
+  table cells and chart axis/legend words, plus alt, titles and reading order, without importing the checker.

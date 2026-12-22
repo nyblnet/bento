@@ -453,6 +453,20 @@ runs:
         slides/node_modules/.bin/esbuild scripts/test-slides-agent-decks.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-slides-agent-decks.mjs"
         node "$RUNNER_TEMP/test-slides-agent-decks.mjs"
 
+    - name: Deck templates rig
+      # slides/src/decktemplates.ts ("New from template…"): every template
+      # builds at 16:9 and 4:3 into a document the gate keeps whole, with no
+      # validate() finding, a palette fixed point, fresh ids, tpl-* layouts
+      # and built-in fonts only; accessible as shipped (chart alt, a title on
+      # every slide, WCAG contrast composited, layer order = reading order);
+      # the gallery never writes innerHTML and
+      # applies through the gate with the live deck. A bundle that cannot
+      # resolve the module it tests is a red row, not a bare crash.
+      shell: bento-step {0}
+      run: |
+        slides/node_modules/.bin/esbuild scripts/test-slides-templates.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-slides-templates.mjs" || { echo "  FAIL  the rig bundles: slides/src/decktemplates.ts and everything it tests resolve"; exit 1; }
+        node "$RUNNER_TEMP/test-slides-templates.mjs"
+
     - name: Compact layouts and roles rig
       # A compact slide names a layout and its elements carry roles: the
       # layout's frames through model.ts applyLayout (the editor's own

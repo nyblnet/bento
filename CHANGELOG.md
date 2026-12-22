@@ -116,6 +116,21 @@ pre-1.0.
   deck's theme too, so a new slide on a dark deck comes out dark; their grey
   text is now the deck's text colour, slightly faded, which on a white slide
   looks almost exactly like before.
+- **New from template.** File ▸ New from template… (also in ⌘K, and at the
+  foot of the New-slide picker) opens six ready-made decks: a pitch deck, a
+  project status update, a lesson, a product launch, a research talk and a
+  sprint retrospective. Each is a complete, editable deck of 7 to 9 slides with
+  its own colours, type and layouts, charts and tables, and speaker notes that
+  coach the presenter. They are built into the file, so they work offline and
+  need no account. Use template replaces this deck's slides and theme but keeps
+  its name, document properties and live session; Add its slides puts them
+  after the current slide in this deck's own colours. ⌘Z undoes either in one
+  step. The template's layouts then appear under This document in the
+  New-slide picker, so new slides match it. Template text is in English.
+  Every template passes an accessibility review as shipped: each chart has
+  alt text that reads out its values, every slide (quote slides included) has
+  a title, all text reaches WCAG contrast against what lies behind it, and
+  each slide's layer order is its reading order.
 
 ## [1.3.2] — 2026-12-10
 
