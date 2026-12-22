@@ -1493,7 +1493,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     get doc() { return store.doc },
     store, canvas,
     save: (picker = false) => save(picker),
-    serialize: () => JSON.stringify(store.doc),
+    // a script writes this into a file: a drawing nobody shared goes out
+    // disarmed here too, or that file would dial the relay when it is opened
+    serialize: () => { if (!live.armed) live.beforeWrite(); return JSON.stringify(store.doc) },
     /** the whole file as a save would write it now (encrypted, if a password is set) */
     file: () => { dropUnusedPictures(); live.beforeWrite(); return serializeAuto(store.doc) },
     /** the live-collaboration session, or null for a copy that may send nothing */
