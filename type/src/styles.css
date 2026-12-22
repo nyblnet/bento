@@ -652,6 +652,12 @@ html, body {
   background: var(--chrome-2); border-color: var(--line); outline: none;
 }
 .t-xref-list button span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Headings joined the targets (a contract has dozens), so the list scrolls,
+   filters, and is grouped: Headings, then Tables and figures. */
+.t-xref-filter { width: 100%; margin-bottom: 8px; }
+.t-xref-list { max-height: min(52vh, 420px); overflow-y: auto; }
+.t-xref-list button[hidden], .t-xref-group[hidden] { display: none; }
+.t-xref-group { margin: 6px 8px 2px; font-size: 11px; font-weight: 600; color: var(--muted); }
 .t-xref-foot { display: flex; justify-content: flex-end; margin-top: 12px; }
 
 .t-xref-item {

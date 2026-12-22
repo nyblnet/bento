@@ -4,6 +4,11 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Nothing to refer to yet — add a heading or caption a table first": "Ancora niente a cui fare riferimento: aggiungi un titolo o una didascalia a una tabella",
+  "Insert a cross-reference to a heading or caption": "Inserisci un riferimento incrociato a un titolo o una didascalia",
+  "Reference style": "Stile del riferimento",
+  "Filter headings and captions": "Filtra titoli e didascalie",
+  "Tables and figures": "Tabelle e figure",
   "Defined terms": "Termini definiti",
   "Check defined terms": "Controlla i termini definiti",
   "No defined terms yet. A term is found where it is defined, like “Services” means … or (the “Agreement”).": "Nessun termine definito per ora. Un termine viene riconosciuto dove è definito, come “Services” means … o (the “Agreement”).",
@@ -428,7 +433,6 @@ export const it: Catalog = {
   "Insert": "Inserisci",
   "Insert a block below this one": "Inserisci un blocco sotto questo",
   "Insert a cross-reference": "Inserisci un riferimento incrociato",
-  "Insert a cross-reference to a caption": "Inserisci un riferimento incrociato a una didascalia",
   "Insert a display equation on its own line": "Inserisci un'equazione su una riga propria",
   "Insert a field": "Inserisci un campo",
   "Insert a field that the document fills in": "Inserisci un campo che il documento compila",
@@ -482,7 +486,6 @@ export const it: Catalog = {
   "Nothing matches.": "Nessuna corrispondenza.",
   "Nothing supplies “{name}” — it prints as nothing": "Nulla fornisce «{name}»: verrà stampato vuoto",
   "Nothing that looks like a BibTeX entry.": "Niente che assomigli a una voce BibTeX.",
-  "Nothing to refer to yet — caption a table first": "Ancora nulla a cui fare riferimento: aggiungi prima una didascalia a una tabella",
   "Nothing was imported.": "Non è stato importato nulla.",
   "Number sections": "Numera le sezioni",
   "Number this heading": "Numera questo titolo",

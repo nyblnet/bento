@@ -4,6 +4,11 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "Nothing to refer to yet — add a heading or caption a table first": "Todavía no hay nada a lo que hacer referencia: añade un encabezado o pon título a una tabla",
+  "Insert a cross-reference to a heading or caption": "Insertar una referencia cruzada a un encabezado o título",
+  "Reference style": "Estilo de referencia",
+  "Filter headings and captions": "Filtrar encabezados y títulos",
+  "Tables and figures": "Tablas y figuras",
   "Defined terms": "Términos definidos",
   "Check defined terms": "Revisar términos definidos",
   "No defined terms yet. A term is found where it is defined, like “Services” means … or (the “Agreement”).": "Aún no hay términos definidos. Un término se detecta donde se define, como “Services” means … o (the “Agreement”).",
@@ -428,7 +433,6 @@ export const es: Catalog = {
   "Insert": "Insertar",
   "Insert a block below this one": "Insertar un bloque debajo de este",
   "Insert a cross-reference": "Insertar una referencia cruzada",
-  "Insert a cross-reference to a caption": "Insertar una referencia cruzada a un título",
   "Insert a display equation on its own line": "Insertar una ecuación en su propia línea",
   "Insert a field": "Insertar un campo",
   "Insert a field that the document fills in": "Insertar un campo que el documento rellena",
@@ -482,7 +486,6 @@ export const es: Catalog = {
   "Nothing matches.": "No hay coincidencias.",
   "Nothing supplies “{name}” — it prints as nothing": "Nada proporciona «{name}»: se imprimirá vacío",
   "Nothing that looks like a BibTeX entry.": "No hay nada que parezca una entrada BibTeX.",
-  "Nothing to refer to yet — caption a table first": "Aún no hay nada que referenciar: primero añade un título a una tabla",
   "Nothing was imported.": "No se importó nada.",
   "Number sections": "Numerar secciones",
   "Number this heading": "Numerar este título",

@@ -4,6 +4,11 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Nothing to refer to yet — add a heading or caption a table first": "還沒有可參照的內容 — 請先新增標題或為表格加上標號",
+  "Insert a cross-reference to a heading or caption": "插入對標題或標號的交互參照",
+  "Reference style": "參照樣式",
+  "Filter headings and captions": "篩選標題和標號",
+  "Tables and figures": "表格和圖片",
   "Defined terms": "定義術語",
   "Check defined terms": "檢查定義術語",
   "No defined terms yet. A term is found where it is defined, like “Services” means … or (the “Agreement”).": "尚無定義術語。術語從其定義處識別，例如 “Services” means … 或 (the “Agreement”)。",
@@ -428,7 +433,6 @@ export const zhHant: Catalog = {
   "Insert": "插入",
   "Insert a block below this one": "在此下方插入一個區塊",
   "Insert a cross-reference": "插入交叉參照",
-  "Insert a cross-reference to a caption": "插入指向題注的交叉參照",
   "Insert a display equation on its own line": "插入獨佔一行的公式",
   "Insert a field": "插入欄位",
   "Insert a field that the document fills in": "插入由文件自動填入的欄位",
@@ -482,7 +486,6 @@ export const zhHant: Catalog = {
   "Nothing matches.": "沒有相符項目。",
   "Nothing supplies “{name}” — it prints as nothing": "沒有任何來源提供「{name}」——列印時為空白",
   "Nothing that looks like a BibTeX entry.": "沒有看起來像 BibTeX 條目的內容。",
-  "Nothing to refer to yet — caption a table first": "尚無可參照的內容 — 請先為表格加上題注",
   "Nothing was imported.": "未匯入任何內容。",
   "Number sections": "為章節編號",
   "Number this heading": "為此標題編號",

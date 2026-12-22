@@ -18876,3 +18876,21 @@ and would assert identities the app cannot verify.
 **Consequences.** `comments` is history-class (docclass.ts) and syncs as one
 register, so `assignee` rides live sync with no facade change. Share copies and
 the .docx export treat it as they treat comments. Owner: type lane.
+## 2026-12-21 — type: a cross-reference may point at a heading; no format change
+
+**Decision.** `XrefRef.to` may name a heading block (h1–h3) as well as a caption.
+A heading reference renders "Section 4.2" — the number toc.ts paints on the
+heading, from the same `headings()` (now in the dependency-free
+`type/src/sections.ts`, re-exported by toc.ts) — or the heading's title in the
+document language's quotes ("“Termination”") when the heading is unnumbered.
+The word ("Section", "Abschnitt", 節 …) and the quotes follow `doc.lang`, like
+"Table"/"Figure", never the reader's UI language: the reference is document
+content and is signed with it. The existing styles carry over unchanged
+(`label`, `page`, `both` → "Section 4.2 (page 12)").
+
+**Why no new style or field.** A new `style` value ("Clause 7 (Termination)")
+would be stripped by older parseDoc and readXrefs, rewriting signed content on
+open. Without one, an older build keeps a heading reference verbatim and shows
+`??` (it finds no caption) — loud, never wrong, healed when reopened here.
+A number+title style and a per-document label word ("Clause", "Article") are
+follow-ups that need a maintainer decision on the format. Owner: type lane.

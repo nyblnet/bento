@@ -4,6 +4,11 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "Nothing to refer to yet — add a heading or caption a table first": "Noch nichts zum Verweisen – fügen Sie eine Überschrift hinzu oder beschriften Sie eine Tabelle",
+  "Insert a cross-reference to a heading or caption": "Querverweis auf eine Überschrift oder Beschriftung einfügen",
+  "Reference style": "Verweisformat",
+  "Filter headings and captions": "Überschriften und Beschriftungen filtern",
+  "Tables and figures": "Tabellen und Abbildungen",
   "Defined terms": "Definierte Begriffe",
   "Check defined terms": "Definierte Begriffe prüfen",
   "No defined terms yet. A term is found where it is defined, like “Services” means … or (the “Agreement”).": "Noch keine definierten Begriffe. Ein Begriff wird dort erkannt, wo er definiert wird, etwa “Services” means … oder (the “Agreement”).",
@@ -428,7 +433,6 @@ export const de: Catalog = {
   "Insert": "Einfügen",
   "Insert a block below this one": "Block darunter einfügen",
   "Insert a cross-reference": "Querverweis einfügen",
-  "Insert a cross-reference to a caption": "Querverweis auf eine Beschriftung einfügen",
   "Insert a display equation on its own line": "Eine eigenständige Gleichungszeile einfügen",
   "Insert a field": "Feld einfügen",
   "Insert a field that the document fills in": "Ein Feld einfügen, das das Dokument ausfüllt",
@@ -482,7 +486,6 @@ export const de: Catalog = {
   "Nothing matches.": "Keine Übereinstimmung.",
   "Nothing supplies “{name}” — it prints as nothing": "Nichts liefert „{name}“ – es wird nichts gedruckt",
   "Nothing that looks like a BibTeX entry.": "Nichts, das wie ein BibTeX-Eintrag aussieht.",
-  "Nothing to refer to yet — caption a table first": "Noch nichts zum Verweisen vorhanden – zuerst eine Tabelle beschriften",
   "Nothing was imported.": "Es wurde nichts importiert.",
   "Number sections": "Abschnitte nummerieren",
   "Number this heading": "Diese Überschrift nummerieren",
