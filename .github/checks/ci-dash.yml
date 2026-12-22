@@ -198,6 +198,11 @@ jobs:
         # a merge over collapsed rows; tables against merges, Trim and
         # protection; autocomplete, palette and AutoSum side by side.
         run: node scripts/test-dash-together-browser.mjs
+      - name: every dash workbook opens
+        # A pivot or an unknown kind as the first tab, no sheets at all, holes
+        # where sheets should be: opened as files, and loaded over an open
+        # workbook that has none of their sheets.
+        run: node scripts/test-dash-open-any-browser.mjs
       - name: Typing into a spreadsheet cell reads what was meant
         # The review's keystrokes: 10, $5, 15% then =SUM and =G13*G15 must say
         # 15.15 and 1.5 (they said 30 and 150). ISO and named-month dates are

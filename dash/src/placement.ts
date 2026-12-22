@@ -147,3 +147,30 @@ export function validatePlacements(doc: DashDoc): Array<{ id: string; problem: P
 
 /** Canvas sheet type guard for callers holding a bare `Sheet`. */
 export const isGrid = (s: Sheet | undefined): s is CanvasSheet => !!s && s.kind === 'canvas'
+
+/** Can the grid draw this sheet: a dataset or a spreadsheet, not a pivot or a
+ *  kind this build does not know. */
+const drawable = (s: Sheet): boolean => s.kind === 'table' || s.kind === 'canvas'
+
+/**
+ * The sheet to show when nothing says which: the first tab the grid can draw,
+ * else any sheet it can. Undefined when there is none. NOT simply the first
+ * sheet: a workbook whose first tab is a pivot did not open at all.
+ */
+export function firstDrawable(doc: DashDoc): Sheet | undefined {
+  return doc.sheets.find((s) => drawable(s) && isTab(doc, s)) ?? doc.sheets.find(drawable)
+}
+
+/**
+ * Give a workbook with nothing to draw (no sheets, only a pivot, only kinds a
+ * newer build knows) a blank spreadsheet, so that it opens and the rest of it
+ * can be seen, exported and kept. True when one was added. The id is fixed:
+ * two copies of one such file must add the same sheet.
+ */
+export function ensureDrawable(doc: DashDoc): boolean {
+  if (firstDrawable(doc)) return false
+  let id = 'sheet-blank'
+  while (doc.sheets.some((s) => s.id === id)) id += '-'
+  doc.sheets.push({ id, name: 'Sheet1', kind: 'canvas', cells: {} } as CanvasSheet)
+  return true
+}

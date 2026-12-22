@@ -9,6 +9,9 @@ import type { Catalog } from '../i18n.ts'
 export const zhHans: Catalog = {
   "The changing cell is in a table. Goal Seek changes a cell of the spreadsheet itself.": "可变单元格位于表格中。单变量求解只更改电子表格本身的单元格。",
   "“{sheet}” is a table placed on a spreadsheet. The export writes it there as plain cells.": "“{sheet}”是放置在电子表格上的表格。导出时会在原位置写成普通单元格。",
+  "This workbook had no sheet dash can show, so a blank one was added. Everything else in it is kept.": "此工作簿中没有 dash 可以显示的工作表，因此添加了一个空白工作表。其他内容均已保留。",
+  "“{sheet}” has grouped rows or columns. The export leaves the groups out, so collapsed ones are shown.": "“{sheet}”包含分组的行或列。导出时不包含分组，因此已折叠的部分会显示出来。",
+  "“{sheet}” is protected in this workbook. The exported copy is not.": "“{sheet}”在此工作簿中受保护，但导出的副本不受保护。",
   "Cells in a table can’t be merged.": "表格中的单元格不能合并。",
   "a spreadsheet here has no conditional formats yet": "此处的电子表格尚不支持条件格式",
   "Open link (or Ctrl+click the cell)": "打开链接（或按住 Ctrl 单击单元格）",

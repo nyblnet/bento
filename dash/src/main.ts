@@ -39,6 +39,7 @@ import { freezeThroughPatch } from './panels.ts'
 import { freezeAt, readFrozen } from './rowcol.ts'
 import { runSql, sqlRows } from './sql.ts'
 import { openSqlPanel } from './sqlpanel.ts'
+import { ensureDrawable, firstDrawable } from './placement.ts'
 import { isDerived, refuseDerivedWrites, liveDoc, liveSheet } from './derived.ts'
 import { mountPanels, KIT, type Panels } from './panels.ts'
 import { installStory, closeStoryEditor } from './story.ts'
@@ -400,6 +401,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   document.title = tabTitle(doc.title)
   dismissSplash()
 
+  const blankAdded = ensureDrawable(doc)
   const store = new Store(doc)
   gateKinds(store)   // FIRST beforePatch hook: kind columns take only their shape
   if (frozen) store.readOnly = true
@@ -575,7 +577,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   const sumEl = app.querySelector<HTMLElement>('.dx-status-sum')!
   const viewEl = app.querySelector<HTMLElement>('.dx-status-view')!
 
-  const grid = new Grid({ el: app.querySelector<HTMLElement>('.dx-grid')!, store, sheetId: doc.sheets[0].id })
+  const grid = new Grid({ el: app.querySelector<HTMLElement>('.dx-grid')!, store, sheetId: firstDrawable(doc)!.id })
 
   // --- can this action run on the sheet in front of the reader? ---------------
   //
@@ -1670,6 +1672,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
         : t('This workbook declares rules this build does not know. It is open read-only so nothing is lost.'),
     })
   }
+  if (blankAdded) notes.push({ message: t('This workbook had no sheet dash can show, so a blank one was added. Everything else in it is kept.') })
   if (repaired) {
     notes.push({ message: t('{n} duplicate or missing id(s) were repaired so references resolve.').replace('{n}', String(repaired)) })
   }
@@ -2824,6 +2827,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       // and refusing to load a workbook whose columns disagree loses more than
       // loading it and saying so.
       const v = validateDoc(r.doc)
+      ensureDrawable(r.doc)
       store.replaceDoc(r.doc)
       showFindings(findingsEl, v.findings.filter((f) => f.severity === 'fatal') as never)
       return true

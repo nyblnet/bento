@@ -58,6 +58,7 @@ import { showChangesSince } from './cellhistoryui.ts'
 // two restore paths straight back into disagreeing about reversibility.
 import { offerUndoRestore, restoredWorkbook } from './recovery.ts'
 import { t } from './i18n.ts'
+import { firstDrawable } from './placement.ts'
 import { docBudget, docBytes, parseDoc, rowCount, type DashDoc, type DocMeta , docForExport } from './model.ts'
 
 // The update check and the theme moved to settings.ts with the surface that
@@ -106,18 +107,20 @@ export interface ReplacePlan {
 
 /**
  * Decide how to swap in `next` while the grid is showing `showing`.
- * Null means the incoming document has no table sheet — nothing to show, so
+ * Null means the incoming document has no sheet the grid draws — nothing to show, so
  * the swap is refused rather than performed into an empty screen.
  */
 export function planReplace(next: DashDoc, showing: string): ReplacePlan | null {
-  const tables = next.sheets.filter((s) => s.kind === 'table')
-  if (!tables.length) return null
+  // a spreadsheet as well as a dataset: the grid draws both, and a workbook of
+  // nothing but spreadsheets could not be dropped in or restored
+  const first = firstDrawable(next)
+  if (!first) return null
   // Keeping the reader where they were matters more than it looks: the common
   // case is an agent handing back the SAME workbook edited, which keeps every
   // sheet id, and jumping to sheet one on every round trip would be a tell
   // that something was rebuilt underneath.
-  if (tables.some((s) => s.id === showing)) return { show: showing, carry: false }
-  return { show: tables[0].id, carry: true }
+  if (next.sheets.some((s) => s.id === showing && (s.kind === 'table' || s.kind === 'canvas'))) return { show: showing, carry: false }
+  return { show: first.id, carry: true }
 }
 
 const newDocId = (): string =>

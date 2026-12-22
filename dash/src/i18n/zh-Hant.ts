@@ -9,6 +9,9 @@ import type { Catalog } from '../i18n.ts'
 export const zhHant: Catalog = {
   "The changing cell is in a table. Goal Seek changes a cell of the spreadsheet itself.": "變數儲存格位於表格中。目標搜尋只會變更試算表本身的儲存格。",
   "“{sheet}” is a table placed on a spreadsheet. The export writes it there as plain cells.": "「{sheet}」是放置在試算表上的表格。匯出時會在原位置寫成一般儲存格。",
+  "This workbook had no sheet dash can show, so a blank one was added. Everything else in it is kept.": "此活頁簿中沒有 dash 可以顯示的工作表，因此新增了一個空白工作表。其他內容均已保留。",
+  "“{sheet}” has grouped rows or columns. The export leaves the groups out, so collapsed ones are shown.": "「{sheet}」包含群組的列或欄。匯出時不包含群組，因此已摺疊的部分會顯示出來。",
+  "“{sheet}” is protected in this workbook. The exported copy is not.": "「{sheet}」在此活頁簿中受保護，但匯出的複本不受保護。",
   "Cells in a table can’t be merged.": "表格中的儲存格無法合併。",
   "a spreadsheet here has no conditional formats yet": "此處的試算表尚不支援條件式格式",
   "Open link (or Ctrl+click the cell)": "開啟連結（或按住 Ctrl 點按儲存格）",

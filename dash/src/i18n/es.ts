@@ -9,6 +9,9 @@ import type { Catalog } from '../i18n.ts'
 export const es: Catalog = {
   "The changing cell is in a table. Goal Seek changes a cell of the spreadsheet itself.": "La celda que cambia está en una tabla. Buscar objetivo cambia una celda de la propia hoja de cálculo.",
   "“{sheet}” is a table placed on a spreadsheet. The export writes it there as plain cells.": "«{sheet}» es una tabla colocada en una hoja de cálculo. La exportación la escribe allí como celdas normales.",
+  "This workbook had no sheet dash can show, so a blank one was added. Everything else in it is kept.": "Este libro no tenía ninguna hoja que dash pueda mostrar, así que se añadió una en blanco. Todo lo demás se conserva.",
+  "“{sheet}” has grouped rows or columns. The export leaves the groups out, so collapsed ones are shown.": "«{sheet}» tiene filas o columnas agrupadas. La exportación omite los grupos, así que las contraídas se muestran.",
+  "“{sheet}” is protected in this workbook. The exported copy is not.": "«{sheet}» está protegida en este libro. La copia exportada no lo está.",
   "Cells in a table can’t be merged.": "Las celdas de una tabla no se pueden combinar.",
   "a spreadsheet here has no conditional formats yet": "una hoja de cálculo aquí aún no tiene formatos condicionales",
   "Open link (or Ctrl+click the cell)": "Abrir enlace (o Ctrl+clic en la celda)",

@@ -16,6 +16,13 @@ status is the authority. The first published version will say so here.
 
 The version that came out of watching somebody use 0.2.0.
 
+- **Every workbook opens.** One whose first tab was a pivot did not open at
+  all, nor one with no sheets or with a kind of sheet this build does not know
+  in front. A workbook with nothing dash can draw gets a blank sheet and says
+  so; everything else in it is kept. A workbook of spreadsheets only can be
+  dropped in and restored from Version history.
+- **The Excel export says what it leaves behind.** Grouped rows and columns, and
+  protection, are named for each sheet that has them.
 - **Comments are threads, like Sheets and Excel 365.** Reply, edit or delete
   your own comment or reply ("(edited)" shows, and the file records when),
   resolve (it says who resolved it) and reopen. **Ctrl+Alt+M** (Sheets) and

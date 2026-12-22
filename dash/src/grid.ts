@@ -60,7 +60,7 @@ import {
   cutsMerge, expandBox, isHiddenByMerge, mergeAt, mergesOf, planMerge, planUnmerge, touchesMerge,
   type Merge, type MergeMode,
 } from './merge.ts'
-import type { Judged } from './placement.ts'
+import { firstDrawable, type Judged } from './placement.ts'
 import {
   banded, placedExtent, placedHit, placedList, placedReader, placedTextPatch, routeCanvasPatches, routeCanvasWrite,
   type PlacedHit, type PlacedRefusal,
@@ -714,6 +714,14 @@ export class Grid {
       // ants outline is "what a paste would bring", and an edit (a paste
       // included) is the moment that stops being a promise worth drawing.
       this.copyMark = null
+      // The workbook was swapped (loadDoc, a restored version, a peer's
+      // snapshot) and the sheet on screen is not in the new one: every read
+      // below would throw, and take the load down with it.
+      const now = this.store.doc.sheets.find((s) => s.id === this.sheetId)
+      if (now?.kind !== 'table' && now?.kind !== 'canvas') {
+        const next = firstDrawable(this.store.doc)
+        if (next) { this.setSheet(next.id); return }
+      }
       // A canvas sheet has no order vector and no columns to count — its extent
       // comes out of its own keys, and `paintCanvas` sizes the selection from
       // it. All this listener owes it is "the cells changed, look again".

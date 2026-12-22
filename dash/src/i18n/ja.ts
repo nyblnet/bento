@@ -9,6 +9,9 @@ import type { Catalog } from '../i18n.ts'
 export const ja: Catalog = {
   "The changing cell is in a table. Goal Seek changes a cell of the spreadsheet itself.": "変化させるセルは表の中にあります。ゴール シークはスプレッドシート自体のセルを変更します。",
   "“{sheet}” is a table placed on a spreadsheet. The export writes it there as plain cells.": "「{sheet}」はスプレッドシート上に置かれた表です。書き出しでは、その場所に通常のセルとして書き込まれます。",
+  "This workbook had no sheet dash can show, so a blank one was added. Everything else in it is kept.": "このブックには dash で表示できるシートがなかったため、空のシートを追加しました。ほかの内容はそのまま保持されます。",
+  "“{sheet}” has grouped rows or columns. The export leaves the groups out, so collapsed ones are shown.": "「{sheet}」にはグループ化された行または列があります。書き出しではグループが省かれ、折りたたまれた部分も表示されます。",
+  "“{sheet}” is protected in this workbook. The exported copy is not.": "「{sheet}」はこのブックでは保護されていますが、書き出したコピーは保護されません。",
   "Cells in a table can’t be merged.": "テーブル内のセルは結合できません。",
   "a spreadsheet here has no conditional formats yet": "ここではスプレッドシートはまだ条件付き書式に対応していません",
   "Open link (or Ctrl+click the cell)": "リンクを開く（またはセルを Ctrl+クリック）",

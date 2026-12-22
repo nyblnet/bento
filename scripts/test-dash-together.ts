@@ -153,6 +153,9 @@ const placedDoc = (host: object = {}): DashDoc => ({
   const xml = [...files].filter(([k]) => /worksheets|sharedStrings/.test(k)).map(([, b]) => new TextDecoder().decode(b)).join('')
   ok([...files.keys()].filter((k) => /worksheets\/sheet/.test(k)).length === 1 && xml.includes('Ann') && xml.includes('Amount') && !xml.includes('Table1[') && !xml.includes('HIDDEN'), '.xlsx writes the table where it sits, and no formula names a table the file lacks')
   ok((await exportXlsx(doc, {})).findings.some((f) => f.code === 'table-flattened'), 'and says so')
+  const lossy = placedDoc({ rowOutline: { levels: [[6, 7, 1]], hidden: [[6, 7]], collapsed: [8] }, protect: { mode: 'block' } })
+  const said = (await exportXlsx(lossy, {})).findings.map((f) => `${f.code}:${f.sheet}`)
+  ok(said.includes('groups-dropped:Grid') && said.includes('protection-dropped:Grid') && !(await exportXlsx(doc, {})).findings.some((f) => /dropped/.test(f.code)), `it also says when groups and protection stay behind, and only then (${said.join(', ')})`)
   const st = new Store(placedDoc())
   const views = collectViews(st, 'workbook', null)
   const html = buildPrintable(st.doc, views, DEFAULT_OPTIONS).html
