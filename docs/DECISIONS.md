@@ -18677,3 +18677,27 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — dash row/column grouping: two sheet fields, run-length, one register per axis
+
+- **Format.** `CanvasSheet.rowOutline?` / `colOutline?`: `{ levels?: [first, last, level][], hidden?: [first, last][],
+  collapsed?: number[] }`, 0-based inclusive (the grid's numbers, as `merges`), run-length so grouping 100k rows is one
+  entry; `level` 1..7 (Excel's limit); `collapsed` holds SUMMARY indices (row below / column right of the group),
+  exactly where Excel's `collapsed="1"` sits. Optional and additive; an older dash shows every row and keeps the fields.
+  Readers validate on every read (`dash/src/outline.ts outlineOf`), overlaps keep the earlier entry; writers spread the
+  stored object so unknown keys survive, and drop the field when the outline is empty.
+- **Hidden lives inside the outline**, not in a general "hidden rows" field: the spreadsheet kind had no hidden rows
+  before this. A future Hide Rows (right-click) should write the same `hidden` runs — the grid, arrows and the outline's
+  level buttons already honour rows hidden outside any group.
+- **Sync.** Written through `setSheetProps`: one last-writer-wins register per axis per sheet (`validations`/`condfmt`/
+  `merges` make the same bargain). Rows against columns never collide; two people grouping rows of one sheet at once keep
+  one outline. No crdt.ts change.
+- **Row/column insert/delete** must call `shiftOutline(raw, axis, at, count)` (Excel's rule: an insert strictly inside a
+  run grows it) and commit the result with `setSheetProps` — PR #1135's `gridshift.ts shiftCanvas` is the call site.
+- **SUBTOTAL(101-111) does not yet skip collapsed rows** on the spreadsheet kind: `formula.ts` treats 1-11 and 101-111
+  alike (no hand-hidden rows existed). It needs a second mask (`__handHidden`) in formula.ts and a canvas-range stamp in
+  cellformula.ts — the formula zone #1145 owns — so it is deferred, not guessed.
+- **Hidden by an outline is not filtered** (2026-12-22). Delete, Cut, Copy, Paste, Paste Special, Fill and Text to
+  Columns act on the whole range, collapsed cells included, as Excel does for grouped rows; only a filter should skip.
+  The write path counts the hidden cells it changed and says so (`grid.hiddenNote`). The active cell, though, is never
+  left on a hidden one: every canvas paint moves it (`landVisible`), whoever collapsed the group.

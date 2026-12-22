@@ -103,6 +103,7 @@ import { t } from './i18n.ts'
 import { formatValue, alignFor, TYPE_LABEL } from './format.ts'
 import { readCell, type Store } from './store.ts'
 import { hiddenSet, readFrozen } from './rowcol.ts'
+import { outlineOf, runAt } from './outline.ts'
 import { colToLetters } from './a1.ts'
 import { recalc, isErr, type Vec } from './formula.ts'
 import { evaluateRules, type CellStyle } from './condfmt.ts'
@@ -696,7 +697,14 @@ function canvasMarkup(
   }
 
   const widths = Array.from({ length: used.cols }, (_, c) => canvasColW(sheet, c))
-  const plan = planColumns(widths, box.w, opts.wide)
+  // What a closed group hides stays off the paper, as in Excel; the letters and
+  // numbers in the margins jump over it.
+  const hr = outlineOf(sheet, 'rows').hidden
+  const hc = outlineOf(sheet, 'cols').hidden
+  const cols = widths.map((_, c) => c).filter((c) => !runAt(hc, c))
+  const rows = Array.from({ length: used.rows }, (_, r) => r).filter((r) => !runAt(hr, r))
+  const planned = planColumns(cols.map((c) => widths[c]), box.w, opts.wide)
+  const plan = { ...planned, blocks: planned.blocks.map((b) => b.map((i) => cols[i])) }
   const m = metricsFor(plan.scale)
   const multi = plan.blocks.length > 1
 
@@ -724,7 +732,7 @@ function canvasMarkup(
       block.map((c) => `<th class="dxpr-g">${esc(colToLetters(c))}</th>`).join('') +
       `</tr></thead><tbody>`)
 
-    for (let r = 0; r < used.rows; r++) {
+    for (const r of rows) {
       const cells = block.map((c) => {
         const cell = sheet.cells[canvasKey(r, c)]
         const v = valueAt(r, c, cell)
@@ -744,7 +752,7 @@ function canvasMarkup(
     out.push(parts.join(''))
   })
 
-  return { html: out.join(''), rows: used.rows, blocks: plan.blocks.length }
+  return { html: out.join(''), rows: rows.length, blocks: plan.blocks.length }
 }
 
 export interface Printable {

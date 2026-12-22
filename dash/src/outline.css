@@ -1,0 +1,31 @@
+/* SPDX-License-Identifier: MIT */
+/* The outline bar (outlinebar.ts): Excel's brackets and +/− buttons beside the
+   row numbers and above the column letters. Outside the scroller, which is
+   inset to make room for it. */
+.ol-bar {
+  position: absolute;
+  overflow: hidden;
+  background: var(--grid-head);
+  z-index: 2;
+}
+.ol-bar[hidden] { display: none; }
+.ol-rows { border-right: 1px solid var(--line-strong); }
+.ol-cols { border-bottom: 1px solid var(--line-strong); }
+.ol-btn {
+  position: absolute;
+  box-sizing: border-box;
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  background: var(--bg);
+  color: var(--muted);
+  font: 600 10px/11px system-ui, sans-serif;
+  text-align: center;
+  cursor: pointer;
+}
+.ol-btn:hover:not(:disabled) { color: var(--ink); border-color: var(--muted); }
+.ol-btn:disabled { cursor: default; opacity: 0.6; }
+.ol-bracket { position: absolute; pointer-events: none; border-color: var(--muted); border-style: solid; border-width: 0; }
+.ol-rows .ol-bracket { border-left-width: 1.5px; border-bottom-width: 1.5px; }
+.ol-cols .ol-bracket { border-top-width: 1.5px; border-right-width: 1.5px; }

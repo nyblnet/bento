@@ -7,6 +7,21 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "{n} cell(s) in collapsed rows or columns were changed too. Undo puts them back.": "摺疊的列或欄中也有 {n} 個儲存格被變更。復原即可還原。",
+  "{ref} is in a collapsed group. Expand the group to see it.": "{ref} 位於摺疊的群組中。展開該群組即可看到。",
+  "Row outline": "列大綱",
+  "Column outline": "欄大綱",
+  "Show outline level {n}": "顯示大綱層級 {n}",
+  "Expand group": "展開群組",
+  "Collapse group": "摺疊群組",
+  "Groups can be nested at most seven levels deep.": "群組最多只能巢狀七層。",
+  "There is no group here to ungroup.": "這裡沒有可取消群組的群組。",
+  "Group": "組成群組",
+  "Ungroup": "取消群組",
+  "Group the selected rows or columns (Alt+Shift+→)": "將選取的列或欄組成群組 (Alt+Shift+→)",
+  "Ungroup the selected rows or columns (Alt+Shift+←)": "取消選取的列或欄的群組 (Alt+Shift+←)",
+  "Grouping rows and columns is for spreadsheets — a dataset’s rows sort, so group them with a pivot instead.": "將列和欄組成群組僅適用於試算表 — 資料集的列會排序，請改用樞紐分析表來分組。",
+  "Grouping rows and columns is for spreadsheets, and this sheet is not one.": "將列和欄組成群組僅適用於試算表，而此工作表不是試算表。",
   "(Blanks)": "（空白）",
   "(Select all)": "（全選）",
   "(blank)": "（空白）",

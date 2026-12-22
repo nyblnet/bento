@@ -7,6 +7,21 @@
 import type { Catalog } from '../i18n.ts'
 
 export const es: Catalog = {
+  "{n} cell(s) in collapsed rows or columns were changed too. Undo puts them back.": "También se cambiaron {n} celda(s) en filas o columnas contraídas. Deshacer las recupera.",
+  "{ref} is in a collapsed group. Expand the group to see it.": "{ref} está en un grupo contraído. Expanda el grupo para verla.",
+  "Row outline": "Esquema de filas",
+  "Column outline": "Esquema de columnas",
+  "Show outline level {n}": "Mostrar nivel de esquema {n}",
+  "Expand group": "Expandir grupo",
+  "Collapse group": "Contraer grupo",
+  "Groups can be nested at most seven levels deep.": "Los grupos se pueden anidar como máximo en siete niveles.",
+  "There is no group here to ungroup.": "Aquí no hay ningún grupo que desagrupar.",
+  "Group": "Agrupar",
+  "Ungroup": "Desagrupar",
+  "Group the selected rows or columns (Alt+Shift+→)": "Agrupar las filas o columnas seleccionadas (Alt+Mayús+→)",
+  "Ungroup the selected rows or columns (Alt+Shift+←)": "Desagrupar las filas o columnas seleccionadas (Alt+Mayús+←)",
+  "Grouping rows and columns is for spreadsheets — a dataset’s rows sort, so group them with a pivot instead.": "Agrupar filas y columnas es para hojas de cálculo — las filas de un conjunto de datos se ordenan, así que agrúpalas con una tabla dinámica.",
+  "Grouping rows and columns is for spreadsheets, and this sheet is not one.": "Agrupar filas y columnas es para hojas de cálculo, y esta hoja no lo es.",
   "(Blanks)": "(En blanco)",
   "(Select all)": "(Seleccionar todo)",
   "(blank)": "(en blanco)",
