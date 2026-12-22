@@ -80,6 +80,10 @@ const LABELS: Record<string, [Section, string]> = {
   'tab': ['enter', 'Commit and move right — inside a selected block, walk the block'],
   'tab.back': ['enter', 'Commit and move left'],
   'fill': ['enter', 'Fill the selection down from its top row'],
+  'fillRight': ['enter', 'Fill the selection right from its left column'],
+  'autoSum': ['enter', 'AutoSum — add up the numbers above, or to the left'],
+  'stamp.date': ['enter', 'Enter today’s date'],
+  'stamp.time': ['enter', 'Enter the time now'],
   'clear': ['enter', 'Clear the selected cells'],
   'cancel': ['enter', 'Cancel what you are editing'],
 
@@ -106,6 +110,9 @@ const LABELS: Record<string, [Section, string]> = {
   'panel.right': ['file', 'Show or hide the properties panel'],
   'help': ['file', 'This card'],
   'palette': ['file', 'Command palette — search every action by name'],
+  'showFormulas': ['file', 'Show formulas in the cells instead of their results'],
+  'formatCells': ['file', 'Format the selected cells'],
+  'comment': ['file', 'Comment on the active cell'],
 }
 
 /** Gestures that never reach the key map, so nothing can derive them. */
@@ -113,6 +120,8 @@ const TIPS = [
   'Just start typing over a selected cell — the first character replaces what was there. F2 (or a double-click) edits what is already in it instead.',
   'A cell that starts with “?” has to be typed that way: press F2 first, because a bare “?” opens this card.',
   'Drag the small square at the corner of the selection to fill — dash continues 1, 2, 3 and Jan, Feb, Mar, and repeats anything it cannot read as a series.',
+  'Double-click the fill square to fill down as far as the column beside it goes. Hold Ctrl (⌥ on a Mac) while dragging it to count up from a single number, or to copy a series instead of continuing it.',
+  'Ctrl+Enter (⌘Enter on a Mac) while typing puts the entry into every selected cell.',
   'Paste from Excel or Sheets lands in the cells at the cursor. Use Data ▸ Import to bring a file in as a new sheet.',
   'Right-click a cell for the clipboard, rows, columns, fill and conditional formatting. Right-click a row number or a column header for the whole row or column — insert, delete and clear, counted from the selection.',
   'Click a column letter to select it, the corner box to select the sheet, and a column header’s caret to sort or filter.',

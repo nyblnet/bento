@@ -117,6 +117,16 @@ jobs:
         # marching ants; point mode inserts references (dataset and
         # spreadsheet, other sheets by tab); Escape closes Story and Pivot.
         run: node scripts/test-dash-gestures-browser.mjs
+      - name: Excel's keys and fill handle, pressed and dragged for real
+        # On a spreadsheet and on a dataset: ⌘arrow / ⌘⇧arrow / ⌘Home / ⌘End,
+        # ⇧Space / ⌘Space, ⌘D and ⌘R (one cell copies from above / the left),
+        # ⌘Enter fills the selection with the typed entry as one undo, ⌘; and
+        # ⌘⇧; stamp static values, Alt+= proposes =SUM over the run above or
+        # left, ⌘` shows formulas without touching the file, F2 puts the caret
+        # at the end, ⇧F2 comments, ⌘1 opens the Cell panel, and the fill
+        # handle continues Mon, January, Q3, dates and 1,2 (ctrl-drag counts a
+        # single number; a double-click fills to the neighbouring column).
+        run: node scripts/test-dash-excelkeys-browser.mjs
       - name: Typing into a spreadsheet cell reads what was meant
         # The review's keystrokes: 10, $5, 15% then =SUM and =G13*G15 must say
         # 15.15 and 1.5 (they said 30 and 150). ISO and named-month dates are

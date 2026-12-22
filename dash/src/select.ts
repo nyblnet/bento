@@ -41,6 +41,8 @@
 
 // --- Ranges ----------------------------------------------------------------
 
+import { invertedFill, namedSeries } from './excelkeys.ts'
+
 export interface CellRef { row: number; col: number }
 
 /**
@@ -198,6 +200,23 @@ export type Action =
    * and a key it cannot list is a key nobody finds. paletteui.ts implements it.
    */
   | { kind: 'palette' }
+  /**
+   * EXCEL'S FIRST-TEN-MINUTES KEYS (excelkeys.ts holds their rules). Each one
+   * writes cells or opens something the selection model cannot, so
+   * `applyMotion` reports them unhandled and `Grid.handleKey` runs them.
+   *   fillRight    ⌘R — Fill Right: the LEFT column over the rest
+   *   stamp        ⌘; today / ⌘⇧; now — opens the editor holding the value
+   *   autoSum      Alt+= — opens the editor holding =SUM(the run above/left)
+   *   showFormulas ⌘` — every formula cell shows its source; view only
+   *   formatCells  ⌘1 — the properties panel, on the cell's format
+   *   comment      ⇧F2 — a comment on the active cell
+   */
+  | { kind: 'fillRight' }
+  | { kind: 'stamp'; what: 'date' | 'time' }
+  | { kind: 'autoSum' }
+  | { kind: 'showFormulas' }
+  | { kind: 'formatCells' }
+  | { kind: 'comment' }
   | { kind: 'panel'; side: 'left' | 'right' }
 
 /** Structurally a KeyboardEvent, so a real event passes straight in. */
@@ -239,6 +258,9 @@ export function keyToAction(e: KeyLike): Action | null {
   // A modifier we do not own is NOT the unmodified key. Alt+↓ opens the filter
   // menu in every spreadsheet on earth; reading it as "move down" is how a
   // shortcut silently becomes a cursor move.
+  // …with ONE exception, Excel's AutoSum. Alt+= is the chord (⌥= arrives as
+  // '≠' on a Mac keyboard, so that spelling is the same key).
+  if (e.altKey === true && !cmd && (e.key === '=' || e.key === '≠')) return { kind: 'autoSum' }
   if (e.altKey === true) return null
 
   const arrow = ARROWS[e.key]
@@ -264,7 +286,8 @@ export function keyToAction(e: KeyLike): Action | null {
     // Mac keyboards send Backspace where a PC sends Delete, and both mean
     // "empty these cells" in a grid.
     case 'Delete': case 'Backspace': return { kind: 'clear' }
-    case 'F2': return { kind: 'edit' }
+    // ⇧F2 is Excel's "insert/edit comment"; bare F2 edits the cell.
+    case 'F2': return shift ? { kind: 'comment' } : { kind: 'edit' }
     // A bare space types a space; only the modified forms select. ⌘⇧Space is
     // the whole sheet — Excel and Sheets both widen the selection one step at a
     // time (cell → column → sheet) and a user who has learned that reaches for
@@ -318,6 +341,14 @@ export function keyToAction(e: KeyLike): Action | null {
     // what a spreadsheet user gets today for reaching for fill-down.
     case 'd': return shift ? { kind: 'textToColumns' } : { kind: 'fill' }
     case 't': case 'l': return shift ? null : { kind: 'formatTable' }
+    // ⌘R is Fill Right in Excel and Sheets both. Unclaimed it reloads the page.
+    case 'r': return shift ? null : { kind: 'fillRight' }
+    // ⌘; is today and ⌘⇧; is now. With ⇧ held a US layout reports ':', so
+    // both spellings of the shifted key are the time.
+    case ';': return { kind: 'stamp', what: shift ? 'time' : 'date' }
+    case ':': return { kind: 'stamp', what: 'time' }
+    case '`': return shift ? null : { kind: 'showFormulas' }
+    case '1': return shift ? null : { kind: 'formatCells' }
     // ⌘F and ⌘G are the two keys every application on the platform already
     // means by "find" and "find again", and both are the browser's by default
     // — which is precisely the problem, because the browser can only see the
@@ -397,6 +428,7 @@ export function actionSig(a: Action): string {
     // Three keys, three rows: the field IS the difference, so leaving it out
     // would collapse bold, italic and underline into one line reading "⌘B".
     case 'style': return `style.${a.field}`
+    case 'stamp': return `stamp.${a.what}`
     default: return a.kind
   }
 }
@@ -619,7 +651,10 @@ export class Selection {
     let p = step(from)
     if (!inside(p)) return { ...from }
 
-    if (filled(p.row, p.col)) {
+    // FROM A BLANK CELL the jump stops at the FIRST filled cell it meets, even
+    // when that cell starts a block: Excel's ⌘↓ from the empty cell above a
+    // table lands on the table's first row, never its last.
+    if (filled(p.row, p.col) && filled(from.row, from.col)) {
       for (;;) {
         const next = step(p)
         if (!inside(next) || !filled(next.row, next.col)) return p
@@ -819,6 +854,11 @@ export interface MotionCtx {
   /** rows a PageUp/PageDown covers — the grid's visible row count */
   page?: number
   filled?: (row: number, col: number) => boolean
+  /**
+   * The last USED cell — Excel's ⌘End target, the bottom-right corner of the
+   * data. Absent, ⌘End goes to the selection model's last cell.
+   */
+  last?: () => { row: number; col: number }
 }
 
 /**
@@ -846,9 +886,11 @@ export function applyMotion(sel: Selection, a: Action, ctx: MotionCtx = {}): boo
       return true
     }
     case 'end': {
-      const row = a.whole ? sel.rows - 1 : sel.cursor.row
-      if (a.extend) sel.extendTo(row, sel.cols - 1)
-      else sel.moveTo(row, sel.cols - 1)
+      const last = a.whole && ctx.last ? ctx.last() : null
+      const row = last ? last.row : a.whole ? sel.rows - 1 : sel.cursor.row
+      const col = last ? last.col : sel.cols - 1
+      if (a.extend) sel.extendTo(row, col)
+      else sel.moveTo(row, col)
       return true
     }
     case 'selectAll': sel.selectAll(); return true
@@ -976,7 +1018,7 @@ export interface FillCell {
  * seeds and alternate them down the column, overwriting every other row with
  * its neighbour's value.
  */
-export type FillMode = 'copy' | 'series'
+export type FillMode = 'copy' | 'series' | 'invert'
 
 /**
  * Fill `target` cells from `seeds`.
@@ -994,6 +1036,8 @@ export function fillCells(seeds: FillCell[], target: number, mode: FillMode): Fi
       return seeds[k].f !== undefined ? { f: seeds[k].f, src: k } : { v: seeds[k].v }
     })
   }
+  // ctrl-drag: Excel's inverse — a lone number counts, a series copies
+  if (mode === 'invert') return invertedFill(seeds.map((s) => s.v), target).map((v) => ({ v }))
   return fillSeries(seeds.map((s) => s.v), target).map((v) => ({ v }))
 }
 
@@ -1095,6 +1139,11 @@ function detectSeries(values: unknown[]): ((i: number) => unknown) | null {
 
   if (!values.every((v) => typeof v === 'string' && v !== '')) return null
   const ss = values as string[]
+
+  // --- Excel's built-in lists: Mon → Tue, January → February, Q4 → Q1.
+  // Before the numbered-label rule, which would read "Q4" as "Q" then 4 → Q5.
+  const named = namedSeries(ss)
+  if (named) return named
 
   // --- ISO dates: months first, because a month step is not a constant number
   // of days and the day check would happily "fit" 31 to a January→February pair
