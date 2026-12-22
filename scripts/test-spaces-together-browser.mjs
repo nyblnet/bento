@@ -292,6 +292,32 @@ await section('a .zip dropped on the window', async () => {
   await p.close()
 })
 
+// ---- present × the newer blocks ---------------------------------------------
+await section('presenting a page of the newer blocks', async () => {
+  const p = await open([{ id: 'home', title: 'Home', blocks: [
+    { id: 't', type: 'h1', html: 'Answer', toggle: true, open: false }, { id: 'in', type: 'p', html: 'forty-two', parent: 't' },
+    { id: 'n', type: 'h1', html: 'Next' },
+    { id: 'L', type: 'columns' }, { id: 'A', type: 'column', parent: 'L' }, { id: 'a', type: 'p', html: 'left $x^2$', parent: 'A' }, { id: 'B', type: 'column', parent: 'L' }, { id: 'b', type: 'diagram', html: 'flowchart LR<br>  A --&gt; B', parent: 'B' },
+  ] }])
+  await p.keyboard.press('F5')
+  await p.waitForSelector('.sp-pres-stage, .sp-pres')
+  await p.waitForTimeout(400)
+  const text = () => p.evaluate(() => { const s = document.querySelector('.sp-pres'); return s ? s.innerText : '' })
+  const step = async () => { await p.keyboard.press('ArrowRight'); await p.waitForTimeout(250) }
+  for (let i = 0; i < 3 && !(await text()).includes('Answer'); i++) await step()
+  ok(!(await text()).includes('forty-two'), 'a toggle heading starts folded')
+  await step()
+  ok((await text()).includes('forty-two') && (await text()).includes('Answer'), '→ opens it in place')
+  await step()
+  const at = await p.evaluate(() => {
+    const s = document.querySelector('.sp-pres'), box = (q) => s.querySelector(q)?.getBoundingClientRect()
+    const a = box('[data-block-id="A"]'), b = box('[data-block-id="B"]')
+    return { side: !!a && !!b && a.width > 0 && b.left >= a.right - 1 && Math.abs(a.top - b.top) < 2, svg: (box('[data-block-id="b"] svg')?.width ?? 0) > 20, math: !!s.querySelector('math') || [...s.querySelectorAll('*')].some((x) => x.shadowRoot?.querySelector('math')) }
+  })
+  ok(at.side && at.svg && at.math, `columns stand side by side, with the diagram and the formula drawn (${JSON.stringify(at)})`)
+  await p.close()
+})
+
 await browser.close()
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)

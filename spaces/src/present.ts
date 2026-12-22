@@ -659,7 +659,10 @@ class Show {
   }
 
   private setToggle(twist: HTMLElement, open: boolean): void {
-    const body = twist.parentElement?.querySelector<HTMLElement>(':scope > .sp-toggle-body')
+    // a toggle holds its body; a toggle heading's is beside it (render.ts)
+    const el = twist.parentElement
+    const body = el?.querySelector<HTMLElement>(':scope > .sp-toggle-body')
+      ?? this.stage.querySelector<HTMLElement>(`[data-fold-of="${CSS.escape(el?.dataset.blockId ?? '')}"]`)
     twist.setAttribute('aria-expanded', String(open))
     if (body) body.hidden = !open
   }
