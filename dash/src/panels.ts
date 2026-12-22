@@ -36,6 +36,7 @@ import { t, intlLocale } from './i18n.ts'
 import { lsJson, lsSet } from '../../kernel/src/storage.ts'
 import { TYPE_LABEL, AGG_WORD, formatValue } from './format.ts'
 import { buildCellProps, buildNumberFormat, type CellRange, type PanelKit } from './cellprops.ts'
+import { openCellHistory } from './cellhistoryui.ts'
 import {
   appearancePatch, buildAppearanceSection, describeOverrideSelection,
   overrideFormatPatch, overrideKeys, type Appearance, type AppearanceEdit,
@@ -424,6 +425,7 @@ export function mountPanels(host: PanelsHost): Panels {
             run: (mode) => { grid.mergeSelection(mode); render(true) },
             unmerge: () => { grid.unmergeSelection(); render(true) },
           },
+          history: () => { openCellHistory() },
           message: cellMessage,
           say: (m) => {
             // Shown until the next edit or the next selection — a refusal is

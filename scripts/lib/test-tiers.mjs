@@ -195,6 +195,8 @@ export const ENTRIES = [
   { rig: 'test-dash-flashfill-browser.mjs', tier: 'full', why: 'drives a browser (about 10 s here): ctrl+E on a spreadsheet and the Data menu on a dataset, measured in the built shell; the engine\'s rows are fast in test-dash-flashfill.ts' },
   { rig: 'test-dash-pivot-showas.ts', tier: 'fast', why: 'pivot Show Values As, date grouping, sort and Top N against hand-computed Excel answers: pure node, under 1 s' },
   { rig: 'test-dash-pivot-showas-browser.mjs', tier: 'full', why: 'drives the pivot field editor in a browser (about 13 s here: two page loads and a save); the numbers it reaches are held in test-dash-pivot-showas.ts (fast)' },
+  { rig: 'test-dash-cellhistory.ts', tier: 'fast', why: 'dash cell history and Show changes decisions in node, no browser (under 1 s): the timeline diff, the register-to-presence mapping on the real CRDT, and the change marks' },
+  { rig: 'test-dash-cellhistory-browser.mjs', tier: 'full', why: 'drives a browser (8 s alone): eight forced autosave versions (four text, four entries whose format is part of what was typed), two tabs on one file, Version history and the grid marks; its decisions are fast rows in test-dash-cellhistory.ts' },
 ]
 
 /**

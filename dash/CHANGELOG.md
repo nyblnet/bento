@@ -435,6 +435,21 @@ status is the authority. The first published version will say so here.
   cancels. Stored as an optional `check: true` on the cell — older builds
   show the boolean and keep the field.
 
+## [Unreleased]
+
+- **Cell history and Show changes.** "Show edit history" in a spreadsheet
+  cell's properties (or ⌘⌥⇧H / Ctrl+Alt+Shift+H) lists the values the cell
+  held before, newest first, each with the time a kept version recorded it
+  and shown exactly as the formula bar shows it (`50%`, `$300.50`, a typed
+  date — never the stored 0.5 or a spurious apostrophe), and — in a live session — who last wrote it: you, or the name a collaborator
+  is announcing now. Version history gains "Show changes" beside each version:
+  every cell whose value, formula or entered form differs from it (retyping
+  5 as 500% counts; adding decimals does not) is ringed on the grid,
+  with a count and a Hide button. Both read the version timeline this browser
+  already keeps (about one per two minutes of editing) and the sync session's
+  own registers: nothing new is written to the file, to the browser or online,
+  and a password-protected workbook, which keeps no versions, says so.
+
 ## [0.3.0] — unreleased
 
 The version that came out of watching somebody use 0.2.0.
