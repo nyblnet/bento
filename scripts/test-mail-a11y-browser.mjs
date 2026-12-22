@@ -370,6 +370,22 @@ try {
     await c.locator('.cal-block[data-ev="e-lunch"]').focus()
     await c.keyboard.press('ArrowRight')
     ok(await focusedDay() === '2026-12-22', `→ from a focused event steps from that event's day (${await focusedDay()})`)
+    // Day and 3 days are the same grid with fewer columns: the cursor works there too
+    await c.keyboard.press('d')
+    const drawn = () => c.evaluate(() => [...document.querySelectorAll('.cal-wk-head [role="gridcell"]')].map((n) => n.dataset.day).join())
+    ok(await drawn() === '2026-12-22', `d opens the day the cursor is on (${await drawn()})`)
+    await c.locator('.cal-wk-head [role="gridcell"]').focus()
+    await c.keyboard.press('ArrowLeft')
+    ok(await focusedDay() === '2026-12-21' && await drawn() === '2026-12-21', `← in Day is the day before, focused (${await focusedDay()})`)
+    await c.keyboard.press('ArrowDown')
+    ok((await focusedDay()).startsWith('event:'), `↓ in Day goes to the day's first event (${await focusedDay()})`)
+    await c.keyboard.press('ArrowUp')
+    await c.keyboard.press('x')
+    ok(await drawn() === '2026-12-21,2026-12-22,2026-12-23', `x draws three days from the cursor (${await drawn()})`)
+    await c.keyboard.press('End')
+    ok(await focusedDay() === '2026-12-23', `End is the last day drawn (${await focusedDay()})`)
+    await c.keyboard.press('ArrowRight')
+    ok(await focusedDay() === '2026-12-24', `→ off the end moves on (${await focusedDay()})`)
   } catch (e) { ok(false, `calendar: ${String(e.message).split('\n')[0]}`) }
   await c.close()
 

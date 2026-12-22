@@ -19372,3 +19372,17 @@ Settled with Send later (`mail/src/sendlater.ts`, `scheduled.ts`, `sync.ts`,
   command `cal.find-time` and the sheet lists it. Inside the slot list the arrows, Home, End, Enter and Space are the
   listbox's own keys.
 
+
+## 2026-12-21 — bento/mail: calendar view keys and the calendar's own search (unreleased)
+
+- **Keys, calendar view only:** `d` Day, `x` 3 days, `w` Week, `m` Month, `a` Agenda, `t` today, `/` search
+  events (Google Calendar's letters). They are view-scoped Commands, so `d` (Files, #1288) and `x` (select,
+  #1140) in the mail view do not clash; a future calendar key must not take these.
+- **Day and 3 days are the week grid with 1 or 3 columns** (`weekSpan()` in calview.ts), never a second grid.
+  They start on the anchor day; only Week snaps to the locale's first weekday.
+- **The mode is viewer state** (`bento-mail-cal-<docId>` in localStorage), written only once the viewer picks
+  one. With none picked, under 600 px the calendar opens on Day, otherwise Month. Nothing in the file.
+- **Event search** (`mail/src/calsearch.ts`, pure) searches every calendar including hidden ones, every
+  occurrence a year either side of today, title/place/notes (an override's own where it has one) and organiser
+  and attendee names and addresses; every word must match, case and accents ignored; at most 300 hits, the ones
+  around today (never just the oldest), said when cut. Opening a hit from a hidden calendar shows that calendar again.
