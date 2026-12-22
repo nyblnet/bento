@@ -313,5 +313,14 @@ if (has(OLD)) {
   }
 }
 
+console.log('\nprinting')
+{
+  const { buildPrintable, DEFAULT_OPTIONS } = await import('../dash/src/print.ts')
+  const sheet = { id: 's', name: 'S', kind: 'canvas', cells: { A1: { v: 'Title' }, B1: { v: 'COVERED' }, C1: { v: 'beside' } }, merges: [{ r0: 0, c0: 0, r1: 0, c1: 1 }] } as unknown as CanvasSheet
+  const doc = { format: 'bento/dash', version: 1, docId: 'p', title: 'P', sheets: [sheet] } as unknown as DashDoc
+  const html = buildPrintable(doc, [{ sheet }], DEFAULT_OPTIONS).html
+  ok(mergesOf(sheet).length === 1 && html.includes('Title') && html.includes('beside') && !html.includes('COVERED'), 'a cell a merge covers prints nothing, as on screen')
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)
