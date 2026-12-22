@@ -16,7 +16,10 @@
 //      arrows and j/k move focus and selection, Enter opens, e archives and
 //      the one live region says so (exactly one live element carries it: the
 //      toast is for the eye), Tab reaches the reader, Esc comes back to the
-//      row; u and s are announced too;
+//      row; u and s are announced too; focus put on the list (a folder
+//      clicked with the mouse, Enter in the search field) leaves nothing
+//      selected, so the next j selects row 1, and a clicked folder does not
+//      keep the focus (j / Enter go to the list);
 //   3. Enter and Space on a focused bar button (File, Preferences) work that
 //      button instead of opening a conversation;
 //   4. prefers-reduced-motion: no element has a transition or an animation
@@ -189,6 +192,64 @@ try {
     ok(await ph.evaluate(() => document.activeElement?.classList.contains('mv-row')), 'Esc brings focus back to the row')
   } catch (e) { ok(false, `phone: ${String(e.message).split('\n')[0]}`) }
   await ph.close()
+
+  // focus put on the list (a mouse-picked folder, Enter in the search field)
+  // lands on the first row without selecting it: the next j selects row 1,
+  // it does not skip to row 2; and j / Enter go to the list, not to the
+  // sidebar button that was clicked
+  H('focus into the list')
+  const fl = await open()
+  try {
+    await fl.click('.mv-side-item[data-role="inbox"]')
+    ok(!(await fl.evaluate(() => !!document.activeElement?.closest('.mv-side'))), 'a folder clicked with the mouse does not keep the focus')
+    await fl.keyboard.press('j')
+    const r1 = await row(fl)
+    ok(r1?.pos === 1 && r1.selected === 'true', `click a folder, then j: the first conversation is selected (${JSON.stringify(r1)})`)
+    const subject = await fl.locator('.mv-row[aria-selected="true"] .mv-row-subject').innerText()
+    await fl.keyboard.press('Enter')
+    ok(await fl.locator('.mv-row[aria-current="true"]').count() === 1 && await fl.getByRole('region', { name: subject }).count() === 1,
+      'and Enter opens it: the folder is not re-picked')
+    await fl.keyboard.press('Escape')
+
+    // a folder picked with the KEYBOARD keeps the focus across the redraw
+    await fl.locator('.mv-side-item[data-role="sent"]').focus()
+    await fl.keyboard.press('Enter')
+    ok(await fl.evaluate(() => document.activeElement?.dataset.role) === 'sent', 'a folder picked with the keyboard keeps the focus')
+    await fl.click('.mv-side-item[data-role="inbox"]')
+
+    await fl.evaluate(() => document.activeElement?.blur())
+    await fl.keyboard.press('/')
+    await fl.keyboard.type('week')
+    await fl.keyboard.press('Enter')
+    const n = await fl.locator('.mv-row').count()
+    const firstKey = await fl.locator('.mv-row').first().getAttribute('data-key')
+    ok(n >= 2 && (await row(fl))?.pos === 1 && await fl.locator('.mv-row[aria-selected="true"]').count() === 0,
+      `search, Enter: focus on the first of ${n} results, nothing selected yet`)
+    await fl.keyboard.press('j')
+    const r2 = await row(fl)
+    ok(r2?.pos === 1 && r2.selected === 'true' && await fl.evaluate(() => document.activeElement?.dataset.key) === firstKey,
+      `search, Enter, then j: the first result is selected (${JSON.stringify(r2)})`)
+    // Enter (and o) on the focused, unselected first row selects and opens it
+    for (const key of ['Enter', 'o']) {
+      await fl.click('.mv-side-item[data-role="inbox"]')
+      await fl.keyboard.press('/')
+      await fl.keyboard.type('week')
+      await fl.keyboard.press('Enter')
+      const subj = await fl.locator('.mv-row').first().locator('.mv-row-subject').innerText()
+      const unselected = await fl.locator('.mv-row[aria-selected="true"]').count() === 0
+      await fl.keyboard.press(key)
+      ok(unselected && await fl.locator('.mv-row').first().getAttribute('aria-current') === 'true'
+        && await fl.locator('.mv-row').first().getAttribute('aria-selected') === 'true' && await fl.getByRole('region', { name: subj }).count() === 1,
+        `search, Enter, then ${key}: the first result is selected and opens (${JSON.stringify(subj)})`)
+      await fl.keyboard.press('Escape')
+    }
+    await fl.keyboard.press('j')
+    // with a cursor, focus moving into the list stays on it
+    await fl.keyboard.press('/')
+    await fl.keyboard.press('Enter')
+    ok((await row(fl))?.pos === 2, `with a row selected, Enter in the field puts focus back on it, not on row 1 (${JSON.stringify(await row(fl))})`)
+  } catch (e) { ok(false, `focus into the list: ${String(e.message).split('\n')[0]}`) }
+  await fl.close()
 
   // ───────────────────────────────────────── 3. Enter on a focused bar button
   H('Enter on a bar button')

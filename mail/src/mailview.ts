@@ -397,8 +397,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     scroll.append(folders, ...searches, labelsHead, labels);
     // only a folder picked with the KEYBOARD keeps focus: after a click, j / k
     // and Enter belong to the list, not to the button that was clicked
-    const act = document.activeElement as HTMLElement | null;
-    const was = act && side.contains(act) && act.matches(':focus-visible') ? act : null;
+    const was = sideKeyFocus();
     side.replaceChildren(top, scroll, foot);
     // a folder picked with the keyboard keeps focus across the redraw
     const again = was?.dataset.folder ? folders.querySelector<HTMLElement>(`[data-folder="${CSS.escape(was.dataset.folder)}"]`)
@@ -585,10 +584,26 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     paintRoving(rowsBox, cur);
   }
 
-  /** Put focus on the row under the cursor (the list's one tab stop). */
+  /** The sidebar control that has focus, when it got there by the keyboard. */
+  function sideKeyFocus(): HTMLElement | null {
+    const a = document.activeElement as HTMLElement | null;
+    return a && side.contains(a) && a.matches(':focus-visible') ? a : null;
+  }
+
+  /**
+   * Put focus on the row under the cursor (the list's one tab stop). With no
+   * cursor that is the first row, but focus put there does NOT select it: the
+   * next j selects row 1 (Gmail), it does not skip to row 2.
+   */
+  let placingFocus = false;
   function focusRow() {
-    const stop = paintRoving(rowsBox, index.of.get(cursorMsg)?.id ?? '');
-    stop?.focus({ preventScroll: true });
+    const cur = cursorThread();
+    const at = cur ? rowAt.get(cur.id) : undefined;
+    // the cursor row may lie past the drawn window: draw up to it
+    if (at !== undefined) while (at >= limit && limit < rows.length) grow();
+    const stop = paintRoving(rowsBox, cur?.id ?? '');
+    placingFocus = true;
+    try { stop?.focus({ preventScroll: true }); } finally { placingFocus = false; }
   }
 
   function rowMaker(): (th: Thread) => HTMLElement {
@@ -691,6 +706,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   rowsBox.addEventListener('focusin', (e) => {
     const row = (e.target as Element).closest<HTMLElement>('.mv-row');
     if (e.target === rowsBox) { focusRow(); return; }
+    if (placingFocus) return;   // focusRow put it there: the cursor stays as it is
     if (row?.dataset.key && row.dataset.key !== cursorThread()?.id) {
       const th = index.of.get(row.dataset.key);
       if (th) { cursorMsg = th.items[th.items.length - 1].msg.id; paintMarks(); }
@@ -734,6 +750,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   });
 
   function select(next: Selection) {
+    // picked with the mouse: the list takes the focus, so j / k / Enter work at once
+    const byMouse = side.contains(document.activeElement) && !sideKeyFocus();
     sel = next;
     if (next.kind === 'folder' && folderById(next.id)?.role === 'inbox') splits.home();
     if (files.active()) showFiles(false);
@@ -742,6 +760,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     setPane('list');
     renderSide();
     renderList();
+    if (byMouse && rows.length && focusLost(document.activeElement)) focusRow();
   }
 
   /** Open the conversation a message is in, at that message (from Files). */
@@ -755,6 +774,12 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   // ───────────────────────────────────────────────────────────── reader
   const openedThread = (): Thread | null => (openMsg ? index.of.get(openMsg) ?? null : null);
   const cursorThread = (): Thread | null => (cursorMsg ? index.of.get(cursorMsg) ?? null : null);
+  /** The conversation whose row has keyboard focus, if one has. */
+  const focusedRowThread = (): Thread | null => {
+    const a = document.activeElement as HTMLElement | null;
+    const key = a && rowsBox.contains(a) ? a.closest<HTMLElement>('.mv-row')?.dataset.key : undefined;
+    return key ? index.of.get(key) ?? null : null;
+  };
   /** what a key or a toolbar button acts on */
   const target = (): Thread | null => openedThread() ?? cursorThread();
 
@@ -1249,7 +1274,9 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   ctx.commands.add(
     mail('mail.next', 'go', () => t('Next conversation'), ['j'], () => moveCursor(1)),
     mail('mail.prev', 'go', () => t('Previous conversation'), ['k'], () => moveCursor(-1)),
-    mail('mail.open', 'go', () => t('Open conversation'), ['Enter', 'o'], () => { const th = cursorThread(); if (th) openThread(th); }),
+    // the focused row first: focus put on the list with nothing selected sits
+    // on row 1 unselected, and Enter there selects and opens that row
+    mail('mail.open', 'go', () => t('Open conversation'), ['Enter', 'o'], () => { const th = focusedRowThread() ?? cursorThread(); if (th) openThread(th); }),
     mail('mail.search', 'go', () => t('Search'), ['/'], () => { search.focus(); search.select(); setPane('list'); }),
     mail('mail.archive', 'triage', () => t('Archive'), ['e'], () => archive()),
     mail('mail.delete', 'triage', () => t('Delete'), ['#'], () => remove()),
