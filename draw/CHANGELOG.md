@@ -32,7 +32,7 @@ will say so here.
   the camera, page and selection back as they were. While presenting nothing
   can edit the drawing, and nothing about the talk is saved in the file.
 - **Review comments.** Pin a comment to a shape, a connector or any point of
-  the page: select it and press Shift+C, or pick the Comment tool and click.
+  the page: select it and press Alt+Shift+C, or pick the Comment tool and click.
   A thread takes replies, can be resolved and reopened, and can be deleted;
   the Comments panel lists every thread by page, unresolved or resolved, and
   takes you to one. A pin stays on its shape as it moves, at the same size at

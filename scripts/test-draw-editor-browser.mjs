@@ -278,7 +278,7 @@
 //      match the minimap floats over is brought out from under it, and Enter
 //      or an arrow while an input method composes does not step.
 //
-//  AG. COMMENTS. On a selected shape by Shift+C, the pin's point is 4 px off
+//  AG. COMMENTS. On a selected shape by Alt+Shift+C, the pin's point is 4 px off
 //      the shape's top right corner, measured, 26 px at any zoom, and follows
 //      the shape; without a name nothing posts. A reply is listed and is one
 //      undo step (Escape gives the keys back to the canvas first). Resolve
@@ -6404,14 +6404,14 @@ try {
     const atCorner = (b, c, label) => ok(!!b && near(b.left, c.x + 4) && near(b.bottom, c.y - 4) && near(b.w, 26) && near(b.h, 26),
       `${label}: the pin's point is 4 px off the corner, 26 px whatever the zoom (pin ${JSON.stringify(b)}, corner ${JSON.stringify(c)})`)
 
-    // on a shape, by keyboard: select, Shift+C, write, sign, post
+    // on a shape, by keyboard: select, Alt+Shift+C, write, sign, post
     await p.evaluate(() => window.bento.select(['s1']))
     await frames(p)
     await p.locator('.d-canvas').focus()
-    await p.keyboard.press('Shift+C')
+    await p.keyboard.press('Alt+Shift+C')
     await frames(p)
     ok(await pop.count() === 1 && await p.evaluate(() => document.activeElement?.classList.contains('d-ctext')) && (await p.evaluate(() => window.bento.canvas.tool.t)) === 'select',
-      'Shift+C on a selected shape opens a new comment with the caret in it, and leaves the connector tool alone')
+      'Alt+Shift+C on a selected shape opens a new comment with the caret in it, and leaves the connector tool alone')
     await pop.locator('textarea').fill('Is this the right box?')
     await pop.getByRole('button', { name: 'Comment', exact: true }).click()
     ok(await pop.locator('.d-err').textContent() !== '' && (await threads()).length === 0, 'without a name nothing is posted, and it says why')
@@ -6470,7 +6470,7 @@ try {
 
     // a comment at a point, with the tool and a click on empty paper
     await p.keyboard.press('Escape')
-    await p.locator('.d-bar').getByRole('button', { name: 'Comment (Shift+C)' }).click()
+    await p.locator('.d-bar').getByRole('button', { name: 'Comment (Alt+Shift+C)' }).click()
     const spot = await toClient(p, { x: 700, y: 500 })
     const was = await p.evaluate(() => JSON.stringify([[...window.bento.store.selection], window.bento.store.undoDepth, window.bento.store.page.shapes]))
     await p.mouse.click(spot.x, spot.y)
@@ -6527,26 +6527,27 @@ try {
     ok(await q.p.evaluate(() => JSON.stringify(window.bento.threads())) === want && await pins(q.p) === 2, `saved and opened again: every thread, reply and state, and both pins (${await pins(q.p)})`)
     await q.ctx.close()
 
-    // a label being written keeps its keys: Shift+C there is a capital C
+    // a label being written keeps its keys: Shift+C is a capital C, and Alt+Shift+C opens no comment
     await p.evaluate(() => window.bento.canvas.setCamera({ x: 0, y: 0, z: 1 }))
     await p.evaluate(() => window.bento.select(['s2']))
     await frames(p)
     await p.locator('.d-canvas').focus()
     await p.keyboard.press('Enter')
     await frames(p)
+    await p.keyboard.press('Alt+Shift+C')
     await p.keyboard.press('Shift+C')
     await p.keyboard.type('at')
     const typed = await p.evaluate(() => [document.activeElement?.className, document.querySelectorAll('.d-cpop').length])
     await p.keyboard.press('Escape')
     await frames(p)
     ok(typed[0] === 'd-edit' && typed[1] === 0 && (await item(p, 's2'))?.text === 'Cat',
-      `Shift+C while a label is being written types a C and opens no comment (${JSON.stringify([typed, (await item(p, 's2'))?.text])})`)
+      `while a label is being written, Alt+Shift+C opens no comment and Shift+C types a C (${JSON.stringify([typed, (await item(p, 's2'))?.text])})`)
 
     // a comment on s2, then Escape in the middle of dragging s2: the pin goes back with it
     await p.evaluate(() => window.bento.select(['s2']))
     await frames(p)
     await p.locator('.d-canvas').focus()
-    await p.keyboard.press('Shift+C')
+    await p.keyboard.press('Alt+Shift+C')
     await frames(p)
     await pop.locator('textarea').fill('On the other box')
     await p.keyboard.press('Control+Enter')
@@ -6576,7 +6577,7 @@ try {
     await p.evaluate(() => window.bento.select(['g1']))
     await frames(p)
     await p.locator('.d-canvas').focus()
-    await p.keyboard.press('Shift+C')
+    await p.keyboard.press('Alt+Shift+C')
     await frames(p)
     await pop.locator('textarea').fill('About the line')
     await p.keyboard.press('Control+Enter')
@@ -6629,7 +6630,7 @@ try {
     await r.p.locator('.d-pin[data-id="h1"]').click()
     await frames(r.p)
     ok(await r.p.locator('.d-cpop .d-centry').count() === 2 && await r.p.locator('.d-cpop textarea, .d-cpop .d-cresolve, .d-cpop .d-cdel').count() === 0
-      && await r.p.locator('.d-bar').getByRole('button', { name: 'Comment (Shift+C)' }).count() === 0, 'a reading copy shows the thread, with no reply, resolve or delete, and no comment tool')
+      && await r.p.locator('.d-bar').getByRole('button', { name: 'Comment (Alt+Shift+C)' }).count() === 0, 'a reading copy shows the thread, with no reply, resolve or delete, and no comment tool')
     ok([...requests, ...q.requests, ...r.requests].length === 0 && [...errors, ...q.errors, ...r.errors].length === 0, `no request and no page error (${JSON.stringify([requests, errors, q.errors, r.errors])})`)
     await r.ctx.close()
     await ctx.close()

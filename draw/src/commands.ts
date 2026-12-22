@@ -376,9 +376,7 @@ export function drawCommands(env: Env): Command[] {
     }
   }
 
-  // connecting by keyboard (keylink.ts): Shift+C from one selected shape;
-  // with no such shape, Shift+C is the comment's (main.ts) — the integration's
-  // provisional split of one chord two branches chose
+  // connecting by keyboard (keylink.ts): Shift+C from one selected shape
   add({
     id: 'connect-from', group: 'connector', en: msg('Connect from the selection'), keys: ['Shift+C'],
     when: () => { const it = one(); return editable() && !!it && isShape(it) && linkable(it) }, run: () => canvas.startLink(),

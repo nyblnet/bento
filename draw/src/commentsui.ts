@@ -198,8 +198,7 @@ export class CommentsUI {
   }
 
   private onKey(e: KeyboardEvent): void {
-    // a label being written inside the canvas: its keys are its own (Shift+C
-    // there is a capital C)
+    // a label being written inside the canvas: its keys are its own
     const at = e.target as HTMLElement | null
     if (at && at !== this.host.canvas.root && (at.tagName === 'TEXTAREA' || at.tagName === 'INPUT' || at.isContentEditable)) return
     if (e.key === 'Escape' && this.placing) {
@@ -215,7 +214,7 @@ export class CommentsUI {
       e.preventDefault(); e.stopImmediatePropagation()
       return
     }
-    // Shift+C (C alone is the connector) is the 'comment' command in the
+    // Alt+Shift+C (Shift+C connects from the selection) is the 'comment' command in the
     // list (main.ts, through commands.ts), so the sheet and palette have it
   }
 
@@ -589,7 +588,7 @@ export class CommentsUI {
     const shown = all.filter((x) => (this.filter === 'all' ? true : this.filter === 'resolved' ? !!x.root.resolved : !x.root.resolved))
     if (!shown.length) {
       list.append(el('p', 'd-empty', this.filter === 'resolved' ? t('No resolved comments.')
-        : all.length ? t('Nothing left to resolve.') : t('No comments yet. Press Shift+C, then click the drawing.')))
+        : all.length ? t('Nothing left to resolve.') : t('No comments yet. Press Alt+Shift+C, then click the drawing.')))
     }
     let group = '\u0000'
     for (const th of shown) {

@@ -368,7 +368,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   toolButtons.push([bDraw, isInkTool])
   bSelect.classList.add('on')
   // review comments (commentsui.ts): the tool, and the panel of every thread
-  const bComment = button(ICON.comment, () => t('Comment (Shift+C)'), () => {
+  const bComment = button(ICON.comment, () => t('Comment (Alt+Shift+C)'), () => {
     if (comments?.placing) { comments.setPlacing(false); canvas.root.focus() } else comments?.tool()
   })
   const bComments = button(ICON.comments, () => t('Comments'), () => comments?.togglePanel(), () => t('Comments'))
@@ -537,7 +537,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     { section: 'arrange', label: () => t('Auto-layout, left to right'), run: () => layout.autoLayout('LR'), off: ro },
     // only for a drawing that still has older rules: it keeps them until asked
     { section: 'arrange', label: () => t('Re-route the connectors…'), run: rerouteDialog, off: ro, show: () => store.doc.router < NEW_ROUTER },
-    { section: 'insert', label: () => t('Add a comment'), key: 'Shift+C', run: () => comments?.add(), off: ro },
+    { section: 'insert', label: () => t('Add a comment'), key: 'Alt+Shift+C', run: () => comments?.add(), off: ro },
     { section: 'view', label: () => t('Comments'), run: () => comments?.togglePanel() },
     // dot voting, the timer, clustering (workshopui.ts writes its own rows)
     { section: 'arrange', label: () => '', run: () => {}, fill: (m) => workshop.fillMenu(m) },
@@ -1324,9 +1324,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       // finding your way (findbar.ts, minimap.ts)
       { id: 'find', group: 'view', en: msg('Find on the canvas'), title: () => t('Find on the canvas'), keys: ['Mod+F'], run: () => find.open() },
       { id: 'minimap', group: 'view', en: msg('Minimap'), title: () => t('Minimap'), keys: ['Alt+Shift+M'], scope: 'app', run: () => { minimap?.toggle() } },
-      // review comments (commentsui.ts): Shift+C, as C alone is the connector;
+      // review comments (commentsui.ts): Alt+Shift+C, as Shift+C connects;
       // Escape and Enter while placing stay that module's
-      { id: 'comment', group: 'edit', en: msg('Add a comment'), title: () => t('Add a comment'), keys: ['Shift+C'], when: () => !store.readOnly, run: () => { if (comments?.placing) comments.setPlacing(false); else comments?.add() } },
+      { id: 'comment', group: 'edit', en: msg('Add a comment'), title: () => t('Add a comment'), keys: ['Alt+Shift+C'], when: () => !store.readOnly, run: () => { if (comments?.placing) comments.setPlacing(false); else comments?.add() } },
       { id: 'comments-panel', group: 'view', en: msg('Comments'), title: () => t('Comments'), run: () => { comments?.togglePanel() } },
       // what the More menu's Insert and Import sections offer, for the palette too
       { id: 'image', group: 'file', en: msg('Image…'), title: () => t('Image…'), when: () => !store.readOnly, run: () => pickImages() },
