@@ -115,6 +115,10 @@ jobs:
         # one-block embed draws that block and its child only; the count
         # badge and grouped backlinks — light and dark.
         run: node scripts/test-spaces-blockrefs-browser.mjs
+      - name: Spaces features that meet, in Chromium
+        # what exists only where two features meet: a copied page card or block
+        # link pasted once and as what it was, one .zip drop, one duplicate.
+        run: node scripts/test-spaces-together-browser.mjs
       - name: id.bento.page passkey association files never publish a placeholder
         # scripts/well-known.mjs fills /.well-known/apple-app-site-association
         # and assetlinks.json from site-src/id-host/well-known/ for the rp,

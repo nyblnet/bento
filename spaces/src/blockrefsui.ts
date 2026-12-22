@@ -14,6 +14,7 @@
 // textContent, and the one html string this writes (the link a paste inserts)
 // is assembled from `esc`-escaped parts.
 
+import { BENTO_MIME } from './paste.ts'
 import type { Store } from './store.ts'
 import { t } from './i18n.ts'
 import { ICONS } from './icons.ts'
@@ -295,7 +296,9 @@ export class BlockRefsUi {
   onPaste(e: ClipboardEvent): void {
     if (!this.host.editable()) return
     const dt = e.clipboardData
-    if (!dt || dt.files?.length) return
+    // Blocks copied from a space paste as blocks (clipboard.ts). A page card's
+    // plain text is `[[Page]]` too, and it is a card that was copied.
+    if (!dt || dt.files?.length || dt.types.includes(BENTO_MIME)) return
     const hostEl = (document.activeElement as HTMLElement | null)?.closest?.<HTMLElement>('[data-edit]')
     const s = this.host.store
     if (!hostEl || s.block(hostEl.dataset.edit ?? '')?.type === 'code') return

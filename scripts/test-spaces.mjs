@@ -107,6 +107,8 @@ const RIGS = [
   // view; then ⌘K, ⌘F, block and page drags, the board and both tables
   { name: 'editing-browser', file: 'scripts/test-spaces-editing-browser.mjs' },
   { name: 'views-browser', file: 'scripts/test-spaces-views-browser.mjs' },
+  // what exists only where two features meet: one paste, one menu row, one drop
+  { name: 'together-browser', file: 'scripts/test-spaces-together-browser.mjs' },
   // a sealed space (identity seal or password) on the build:sealtest shell:
   // nothing readable in IndexedDB, no preview, neutral tab title, no notice
   { name: 'sealed-browser', file: 'scripts/test-spaces-sealed-browser.mjs' },

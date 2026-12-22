@@ -1,0 +1,83 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// bento/spaces: features that meet each other, on the built shell, with trusted input.
+//
+// Every feature has its own rig, and each of those passes on a build that has
+// only that feature. What this file holds is the behaviour that exists only
+// where two of them meet: the same key, the same paste, the same menu row, the
+// same file dropped on the window. Each row names the pair.
+//
+//   npm run build:single --prefix spaces
+//   PLAYWRIGHT_MODULE=<path>/playwright/index.mjs node scripts/test-spaces-together-browser.mjs
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+
+let checks = 0
+let failures = 0
+function ok(cond, msg) {
+  checks++
+  if (!cond) { failures++; console.log(`  FAIL  ${msg}`) } else console.log(`  ok    ${msg}`)
+}
+const SHELL = new URL('../spaces/dist-single/Bento_Spaces.bento.html', import.meta.url).href
+const W = 60
+const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
+
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
+await ctx.route(/^https?:/, (r) => r.abort())
+
+/** A fresh tab holding these pages, open on `home`. One tab per section, so no section depends on another. */
+async function open(pages, extra = {}) {
+  const p = await ctx.newPage()
+  p.on('dialog', (d) => void d.accept())
+  p.on('pageerror', (e) => ok(false, `no page error (${e.message})`))
+  p.setDefaultTimeout(5000)
+  await p.goto(SHELL)
+  await p.waitForFunction(() => window.bento?.doc && document.querySelector('.sp-mark'))
+  await p.evaluate(({ pages, extra }) => {
+    const doc = JSON.parse(JSON.stringify(window.bento.doc))
+    Object.assign(doc, extra, { pages })
+    if (!window.bento.loadDoc(JSON.stringify(doc))) throw new Error('the rig space did not load')
+  }, { pages, extra })
+  await go(p, 'home')
+  return p
+}
+const go = async (p, id) => {
+  await p.evaluate((id) => { location.hash = `#p/${id}` }, id)
+  await p.waitForFunction((id) => document.querySelector(`.sp-tree a.sp-here[href="#p/${id}"]`), id)
+  await p.waitForTimeout(W)
+}
+const blocks = (p, id = 'home') => p.evaluate((id) => window.bento.doc.pages.find((x) => x.id === id)?.blocks ?? [], id)
+const caretIn = async (p, id) => {
+  await p.locator(`.sp-main [data-edit="${id}"]`).click()
+  await p.keyboard.press('End')
+  await p.waitForTimeout(W)
+}
+const section = async (name, run) => {
+  console.log(`\n${name}`)
+  try { await run() } catch (e) { ok(false, `${name}: the run reached its end (stopped at: ${String(e?.message ?? e).split('\n')[0]})`) }
+}
+
+// ---- block references × structured paste ------------------------------------
+await section('copying blocks, and pasting them', async () => {
+  const p = await open([
+    { id: 'home', title: 'Home', blocks: [{ id: 'h1', type: 'p', html: 'Here: ' }, { id: 'h2', type: 'pagelink', page: 'other' }] },
+    { id: 'other', title: 'Other', blocks: [{ id: 'o1', type: 'p', html: 'There' }] },
+  ])
+  // the page card, through the block menu's own Copy, and a real paste
+  await p.locator('.sp-main [data-block-id="h2"]').hover()
+  await p.locator('.sp-main [data-block-id="h2"] > .sp-gutter button[aria-label="Block options"]').click()
+  await p.getByRole('menuitem', { name: 'Copy', exact: true }).click()
+  await p.waitForTimeout(W)
+  await caretIn(p, 'h1')
+  await p.keyboard.press(`${MOD}+v`)
+  await p.waitForTimeout(W * 3)
+  const now = await blocks(p)
+  ok(now.filter((b) => b.type === 'pagelink' && b.page === 'other').length === 2 && now.find((b) => b.id === 'h1').html.trim() === 'Here:',
+    `a copied page card pastes as a page card, not as a link in the line (${now.map((b) => b.type).join(', ')}; ${JSON.stringify(now[0].html)})`)
+  await p.close()
+})
+
+await browser.close()
+console.log(`\n${checks - failures}/${checks} checks passed`)
+if (failures) process.exit(1)

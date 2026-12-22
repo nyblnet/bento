@@ -2947,6 +2947,9 @@ export class Editor {
     // an image can arrive by paste or by drop, not only through a menu —
     // and text, html or another space's blocks arrive as blocks (clipboard.ts)
     view.addEventListener('paste', (e) => {
+      // the listener above took it: a copied block link carries html as well,
+      // and reading that here too would put the link in twice
+      if (e.defaultPrevented) return
       const cur = this.blockAt(document.activeElement)
       if (handlePaste(e, this.clipHost())) return
       if (e.clipboardData?.files?.length) {
