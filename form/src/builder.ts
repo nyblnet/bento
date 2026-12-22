@@ -852,7 +852,6 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     box.setAttribute('role', 'group')
     box.setAttribute('aria-label', t('After page {n}', { n: pi + 1 }))
     box.dataset.after = page.id
-    box.append(h('span', 'fm-build-cap', t('After this page')))
     const scope = `${page.id}|jump`
 
     jumps.forEach((jump, ji) => {

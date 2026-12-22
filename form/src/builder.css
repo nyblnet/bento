@@ -44,7 +44,7 @@
 }
 .fmb-ghost:hover:not(:focus):not(:disabled) { border-color: var(--line); }
 .fmb-ghost:focus { outline: none; border-color: var(--field-line-hot); background: var(--field); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
-.fmb-ghost::placeholder { color: var(--muted); opacity: 0.75; }
+.fmb-ghost::placeholder { color: var(--muted); opacity: 1; }
 .fmb-ghost.fmb-ghost-title { font-size: 26px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.2; }
 .fmb-ghost.fmb-ghost-desc { margin-top: 6px; font-size: 14.5px; color: var(--ink-2); }
 .fmb-ghost.fmb-ghost-page { font-size: 18px; font-weight: 650; }
