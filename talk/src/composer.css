@@ -47,4 +47,11 @@
 /* on a phone the hint gives its room to the buttons */
 @media (max-width: 700px) {
   .tk-fmt-hint { display: none; }
+  /* The text keeps a row of its own, with Send; every other control sits
+     under it. In one row each control added takes its width from the text. */
+  form.tk-composer { flex-wrap: wrap; row-gap: 6px; }
+  form.tk-composer > textarea, form.tk-composer.tk-fmt-on > textarea, form.tk-composer > .tk-rec { order: 1; flex: 1 1 calc(100% - 60px); min-width: 0; }
+  form.tk-composer > button[type="submit"] { order: 2; }
+  form.tk-composer > .tk-btn:not([type="submit"]) { order: 3; }
+  .tk-fmt { padding-inline: 0 2px; }
 }
