@@ -115,7 +115,8 @@
 //      content and the chrome; a German and an English response import and
 //      summarise together, with a language column; the owner's Translate
 //      view is opened and a label translated by keyboard alone, and at
-//      390x844 it is one column with no sideways scroll.
+//      390x844 it is one column with no sideways scroll; a collector's Next
+//      person starts in the opening language and no choice is remembered.
 //  24. version history in the owner file: versions kept as the author edits
 //      and saves, listed newest first and restored by keyboard; the questions
 //      revert, a response that arrived after the version stays, one Undo brings
@@ -3259,15 +3260,18 @@ try {
     ok(editor.accept.includes('.bin, image/png') && editor.accept.includes('4'),
       `the file question's inspector shows its accepted types and its largest size in KB (${JSON.stringify(editor)})`)
     if (SHOTS) await fileCard.screenshot({ path: join(SHOTS, 'signature-builder.png') })
-    // the file card's placeholder (the largest size, when none is set) is a
-    // hint to read: at least 4.5:1 on the field, light and dark, measured
-    const phContrast = () => owner.locator('[data-builder] [data-item="s-opt"]').evaluate((card) => {
+    // every hint the builder draws in an empty field (the file question's
+    // largest size, the card's "Help text (optional)") is there to be read: at least 4.5:1 on the field, light and dark, measured
+    // (the inspector holds it, once the question is selected)
+    await outlineTo(owner, 's-opt')
+    await inspectorTab(owner, 'question')
+    const phContrast = () => owner.locator('[data-builder]').evaluate((card) => {
       const rgb = (s) => { const c = document.createElement('canvas').getContext('2d'); c.fillStyle = '#000'; c.fillStyle = s; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data] }
       const over = (top, under) => [0, 1, 2].map((i) => top[i] * (top[3] / 255) + under[i] * (1 - top[3] / 255))
       const lum = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
       const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05) }
       const bgOf = (el) => { for (let n = el; n; n = n.parentElement) { const c = rgb(getComputedStyle(n).backgroundColor); if (c[3] === 255) return c.slice(0, 3) } return [255, 255, 255] }
-      return [...card.querySelectorAll('input[placeholder]')].filter((i) => !i.value && i.placeholder).map((i) => {
+      return [...card.querySelectorAll('input[placeholder], textarea[placeholder]')].filter((i) => !i.value && i.placeholder && i.getClientRects().length).map((i) => {
         const bg = bgOf(i)
         const ph = getComputedStyle(i, '::placeholder')
         const a = parseFloat(ph.opacity)
@@ -3282,8 +3286,8 @@ try {
     const darkOn = await owner.evaluate(() => document.documentElement.dataset.theme)
     await owner.emulateMedia({ colorScheme: 'light' })
     await owner.waitForFunction(() => document.documentElement.dataset.theme !== 'dark', null, { timeout: 3000 }).catch(() => {})
-    ok(darkOn === 'dark' && phLight.length >= 1 && phDark.length === phLight.length && [...phLight, ...phDark].every((r) => r >= 4.5),
-      `the file card's placeholders read at 4.5:1 or more, light and dark (${JSON.stringify({ light: phLight, dark: phDark, theme: darkOn })})`)
+    ok(darkOn === 'dark' && phLight.length >= 3 && phDark.length === phLight.length && [...phLight, ...phDark].every((r) => r >= 4.5),
+      `the builder's placeholders, the file question's included, read at 4.5:1 or more, light and dark (${JSON.stringify({ light: phLight, dark: phDark, theme: darkOn })})`)
     const sigFile = join(tmp, 'sign.bento.html')
     writeFileSync(sigFile, await owner.evaluate(() => window.bento.serializeCopy()))
 
@@ -3695,6 +3699,34 @@ try {
       text: document.querySelector('[data-results]')?.textContent ?? '',
     }))
     ok(/German: 1/.test(summary.langs) && /English: 1/.test(summary.langs), `the summary says which languages the answers came in (${summary.langs})`)
+
+    // a collector on one device: one person's language is not the next
+    // person's, and the choice is not remembered in the browser either
+    const mlColFile = join(tmp, 'team-lunch-collector.bento.html')
+    writeFileSync(mlColFile, await owner.evaluate(() => window.bento.serializeCollector()))
+    const cp = await openIn(await newContext('', { locale: 'de-DE' }), pathToFileURL(mlColFile).href, 'multilingual collector (de)')
+    const colFirst = await cp.locator('.fm-lang').inputValue()
+    await cp.locator('.fm-lang').selectOption('en')
+    await cp.locator('[data-item="q-why"] textarea, [data-item="q-why"] input').first().fill('Bo was here')
+    await submitCode(cp, 0)
+    await cp.waitForSelector('[data-next-person]', { timeout: 6000 }).catch(() => {})
+    await cp.waitForFunction(() => !document.querySelector('[data-next-person]')?.disabled, null, { timeout: 6000 }).catch(() => {})
+    await cp.locator('[data-next-person]').click({ timeout: 3000 }).catch(() => {})
+    await cp.waitForFunction(() => !!document.querySelector('[data-item="q-why"]'), null, { timeout: 4000 }).catch(() => {})
+    const colNext = await cp.evaluate(() => ({
+      lang: document.querySelector('.fm-lang')?.value ?? '',
+      label: document.querySelector('[data-item="q-col"] .fm-fill-label')?.textContent ?? '',
+      submit: document.querySelector('[data-fill] button[type="submit"]')?.textContent ?? '',
+      why: document.querySelector('[data-item="q-why"] textarea, [data-item="q-why"] input')?.value ?? null,
+      sealed: window.bento.doc.sealed?.length ?? 0,
+    }))
+    ok(colFirst === 'de' && colNext.lang === 'de' && colNext.label.startsWith('Lieblingsfarbe') && colNext.submit === 'Absenden' && colNext.why === '' && colNext.sealed === 1,
+      `a collector's Next person starts in the language it opened in, chrome too, blank (${JSON.stringify({ colFirst, ...colNext })})`)
+    await cp.locator('.fm-lang').selectOption('en')
+    await cp.reload()
+    await cp.waitForFunction(() => window.bento?.doc)
+    ok(await cp.locator('.fm-lang').inputValue() === 'de', 'and a collector does not remember one person\'s language: reopened, it is German again')
+    await cp.close()
 
     // the Translate view, by keyboard alone
     await owner.locator('[data-tab="build"]').click()
