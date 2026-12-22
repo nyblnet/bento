@@ -11,7 +11,9 @@
 //      bottom, and undoes in one step;
 //   3. a theme change re-dresses all of them, and one undo restores the deck
 //      exactly, a "Shrink text on overflow" box included;
-//   4. Check accessibility never reports the backdrop itself.
+//   4. Check accessibility never reports the backdrop itself, sits clear of
+//      the find bar, and comes into view when asked for from the sorter;
+//   5. the find bar numbers slides as the sidebar does.
 //
 // Run: (cd slides && npm run build:single) && node scripts/test-slides-together-browser.mjs
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -24,7 +26,10 @@ const DOC = {
   theme: { background: '#FFFFFF', color: '#1E2A3A', accent: '#F7A600', fontFamily: 'system-ui, sans-serif' },
   slides: [{ id: 's1', background: '#FFFFFF', transition: 'fade', notes: '', elements: [
     text('ttl', 60, 80, 'A title', { role: 'title', fontSize: 48 }),
-    text('fit', 180, 90, 'Words that fill this small box and a good deal more, so that it has to be shrunk to stay inside it.', { fontSize: 24, autofit: { mode: 'shrink', base: 30 } }),
+    text('fit700', 300, 60, 'Words that fill this small box and a good deal more, so it has to be shrunk.', { w: 700, fontSize: 21, autofit: { mode: 'shrink', base: 30 } }),
+    text('fit560', 300, 60, 'Words that fill this small box and a good deal more, so it has to be shrunk.', { w: 560, fontSize: 21, autofit: { mode: 'shrink', base: 30 } }),
+    text('fit640', 300, 60, 'Words that fill this small box and a good deal more, so it has to be shrunk.', { w: 640, fontSize: 21, autofit: { mode: 'shrink', base: 30 } }),
+    text('fit', 180, 60, 'Words that fill this small box and a good deal more, so that it has to be shrunk to stay inside it.', { fontSize: 21, autofit: { mode: 'shrink', base: 30 } }),
   ] }],
 }
 
@@ -122,6 +127,9 @@ try {
   ok((await slides()).every((s) => s.back.length === 0), 'a flat theme takes every backdrop off')
   await undo(); await p.waitForTimeout(200)
   ok(await snap() === pre, 'one undo restores the deck exactly, the shrunk box included')
+  for (const id of ['paper', 'terminal', 'aurora']) await theme(id)
+  const boxes = await p.evaluate(() => window.bento.doc.slides[0].elements.filter((x) => x.id.startsWith('fit')).map((e) => ({ base: e.autofit?.base, size: e.fontSize })))
+  ok(boxes.length === 4 && boxes.every((b) => b.base === 30 && b.size < 30), `three themes later the shrunk boxes still know the author's size (${boxes.map((b) => `${b.size}/${b.base}`).join(' ')})`)
 
   console.log('\n4. Check accessibility\n')
   await run('Check access', 'a11y-check')
@@ -130,6 +138,27 @@ try {
   ok(!keys.some((k) => k.includes('theme-backdrop')), `the backdrop is never a finding (${keys.length} others)`)
   const contrast = keys.filter((k) => k.startsWith('contrast:') && all.slice(1, 5).some((s) => k.includes(s.id)))
   ok(contrast.length === 0, `outline text reads on it (${contrast.join() || 'no contrast finding'})`)
+  const over = async (sel) => p.$eval(sel, (e) => { const r = e.getBoundingClientRect(); const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!top && (e === top || e.contains(top)) })
+  const meet = () => p.evaluate(() => { const a = document.querySelector('.ed-find').getBoundingClientRect(), b = document.querySelector('.ed-a11y-pane').getBoundingClientRect(); return !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top) })
+  await p.mouse.click(300, 800)
+  await p.keyboard.press(`${mod}+f`); await p.waitForSelector('.ed-find-q'); await p.waitForTimeout(350)
+  ok(!(await meet()) && await over('.ed-find-q'), 'the find bar is not under the pane')
+  await p.keyboard.press('Escape'); await p.waitForTimeout(100)
+  await p.keyboard.press(mod === 'Meta' ? 'Meta+Alt+f' : 'Control+h'); await p.waitForSelector('.ed-find-r'); await p.waitForTimeout(350)
+  ok(!(await meet()), 'nor with its Replace row')
+  await p.setViewportSize({ width: 600, height: 800 }); await p.waitForTimeout(300)
+  ok(!(await meet()), 'nor on a narrow screen')
+  await p.setViewportSize({ width: 1440, height: 900 }); await p.waitForTimeout(200)
+  await p.focus('.ed-find-q'); await p.keyboard.press('Escape')
+  await run('Slide sorter', 'toggle-sorter')
+  await run('Check access', 'a11y-check'); await p.waitForTimeout(300)
+  ok(await p.$eval('.ed-a11y-pane', (e) => getComputedStyle(e).visibility === 'visible').catch(() => false), 'asked for from the sorter, the pane comes into view')
+
+  console.log('\n5. find numbers slides as the sidebar does\n')
+  await p.evaluate((j) => window.bento.loadDoc(j), JSON.stringify({ ...DOC, slides: [{ ...DOC.slides[0], id: 'h', hidden: true, elements: [] }, DOC.slides[0]] })); await p.waitForTimeout(300)
+  await p.keyboard.press(`${mod}+f`); await p.fill('.ed-find-q', 'title'); await p.keyboard.press('Enter'); await p.waitForTimeout(200)
+  const where = await p.$eval('.ed-find-where', (e) => e.textContent), num = await p.$eval('.ed-sidebar .ed-thumb[data-index="1"] .ed-thumb-num', (e) => e.textContent.trim()).catch(() => '?')
+  ok(where === `Slide ${num}`, `"${where}", and the sidebar says ${num}`)
   if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT })
   ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors[0] : ''}`)
 } finally {
