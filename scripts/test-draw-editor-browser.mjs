@@ -6013,7 +6013,10 @@ try {
     ok(near(dot2.x, dot.x, 0.5) && near(dot2.y, dot.y, 0.5), 'the dot stays where the pointer is while the board moves under it')
     const file = await p.evaluate(() => window.bento.file())
     const json = await p.evaluate(() => window.bento.serialize())
-    ok(content(json) === content(before.json) && !/dp-|laser/i.test(blockOf(file) ?? 'missing'), 'the laser and the talk are not in the drawing or the saved file')
+    // the drawing, without its sharing keys: those are random base64, and one
+    // file in a hundred has "dp-" in them by chance
+    const block = blockOf(file)
+    ok(content(json) === content(before.json) && !!block && !/dp-|laser/i.test(content(block)), 'the laser and the talk are not in the drawing or the saved file')
 
     await p.keyboard.press('Escape')
     await frames(p)
