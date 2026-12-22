@@ -982,6 +982,27 @@ body.ed-row-resizing, body.ed-row-resizing * { cursor: ns-resize; user-select: n
 .ed-hint code { font-size: 10.5px; word-break: break-all; }
 .ed-morph-warn { color: #C0392B; background: rgba(192, 57, 43, 0.08); }
 
+/* File ▸ Replace fonts… (editor/fontswap.ts): one row per family */
+.ed-fontswap-card { width: min(560px, 100%); }
+/* the LIST scrolls, inside the card: the kernel body shrinks (min-height:0)
+   but does not clip, so a long list would spill under the actions row */
+.ed-fontswap-card .ed-fontswap { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.ed-fontswap-list { display: flex; flex-direction: column; gap: 2px; }
+.ed-fontswap-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+.ed-fontswap-row:last-child { border-bottom: 0; }
+.ed-fontswap-info { flex: 1 1 220px; min-width: 0; }
+.ed-fontswap-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ed-fontswap-sample { font-size: 19px; line-height: 1.3; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ed-fontswap-meta { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.ed-fontswap-chip { flex: none; font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--chrome-2); color: var(--ink-2); }
+.ed-fontswap-not-embedded { background: var(--danger-tint); color: var(--danger); cursor: help; }
+.ed-fontswap-controls { display: flex; flex-direction: column; align-items: stretch; gap: 6px; flex: 0 0 210px; }
+.ed-fontswap-select { width: 100%; min-height: 30px; }
+.ed-fontswap-quick { font-size: 11.5px; justify-content: center; border-color: var(--line); }
+.ed-fontswap-cancel { border-color: var(--line); }
+.ed-fontswap-card .ed-btn-primary:disabled { opacity: 0.4; cursor: default; }
+@media (max-width: 480px) { .ed-fontswap-controls { flex-basis: 100%; } }
+
 .ed-btn-update {
   background: #FF9E8A !important;
   color: #0D1B2E !important;

@@ -310,6 +310,14 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-slides-font-weight.ts
 
+    - name: Replace fonts rig
+      # File ▸ Replace fonts… (fontswap.ts): every font site found, grouped by
+      # first family; the swap keeps a fallback, holds the stack gate, keeps
+      # token bindings and inheriting boxes, gives copies no override, never
+      # chains, is idempotent, settles derive in one pass and converges peers.
+      shell: bento-step {0}
+      run: node scripts/test-slides-fontswap.ts
+
     - name: Slides code colours rig
       # theme.codePalette's editor: one row per token scope from one list
       # (code.ts CODE_SCOPES), built-in colour shown when the deck has

@@ -18990,3 +18990,34 @@ and its mutant rig.
   with the signature it had; the retry fits it only while that signature still holds (an undo, or someone
   else's edit of that box, drops it), and announces (touch) only when it wrote something. The theme's
   `headingFamily` is a fit input alongside `fontFamily`.
+## 2026-12-21 — Replace fonts (slides): what a deck-wide font swap writes
+
+- **Matching is by first family**, case- and quote-blind (fonts.ts `firstFamily`): "'Lato', sans-serif" and
+  "LATO, Helvetica" are one row. The row's sample uses the group's most frequent full stack.
+- **The fallback rule (`swapFirst`).** A target that names a CSS generic is a complete stack and is written as
+  given. A bare family replaces only the first family; the old stack's tail stays as the fallback, minus any family
+  the target already names, trimmed to the 300-char stack limit, then held to the font-stack gate (a result that
+  fails falls back to the target alone, and a target that fails writes nothing). Families split on commas
+  outside quotes ("'Foo, Bar', serif" is two); an old stack with an open quote writes nothing. A bare generic
+  first family ('sans-serif') is kept as the tail, so the result never loses its generic fallback.
+- **Sites**: theme.fontFamily / codeFontFamily / headingFamily / table.fontFamily, every mode of every fontFamily
+  token, and text/code `fontFamily`, table `style.fontFamily`, chart `option.textStyle.fontFamily` in slides AND
+  doc.layouts. Rich-text `html` is not a site: the sanitizer strips every attribute, so it holds no inline font.
+  svg markup and math are not sites.
+- **Tokens stay bound.** Token values are swapped, and a bound literal is written to exactly what `syncTokenRefs`
+  writes for the moved token, so derive reads "the tokens moved", never a hand edit; no binding is dropped.
+- **Inheriting boxes** ('' fontFamily) are never given a literal; they follow theme.fontFamily.
+- **Components**: mains and copies change in the same commit, so no copy gains an override; an existing
+  fontFamily override is swapped too (it named the old font, which is gone).
+- **No chaining.** One pass against the ORIGINAL first families: A→B with B→C turns A into B. Running the same map
+  again writes nothing.
+- **One-click "Use an embedded font"** picks the face itself when the shell carries it (Instrument Sans, Fraunces),
+  else the first doc.fonts face whose bytes resolve, else the built-in Instrument Sans; a built-in face is added to
+  doc.fonts as the `builtin:` entry the starter deck writes. A code family (a code element, theme.codeFontFamily,
+  or a stack with a monospace generic) gets no one-click, since none of those faces is monospace. It only sets the
+  row; the user still confirms, so the action stays one commit. The toast counts places written, not the declared
+  face; declaring only says "“X” embedded in this file".
+- **Defaults are not changed.** New text boxes and built-in layouts still write the FONT_STACK literal after a swap;
+  changing insert defaults is a separate decision (and is the theme gallery's ground).
+- **Collab**: user-triggered only, one commit, ordinary register ops (element fontFamily/style/option, doc-level
+  theme only when a theme or token site moved, fonts only on add). Nothing reacts to content, so no op ping-pong.

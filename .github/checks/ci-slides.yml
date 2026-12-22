@@ -157,6 +157,12 @@ jobs:
         # static face's weight and italic; Bold then draws the font's own 700,
         # 1.55x wider than 400, where the old `normal` drew faux bold at 1x.
         run: node scripts/test-slides-font-weight-browser.mjs
+      - name: Replace fonts in Chromium
+        # ⌘K and File ▸ Replace fonts… open one dialog; a swap redraws the
+        # canvas (measured width), keeps the token binding and is ONE undo
+        # step; Esc writes nothing; "Use an embedded font" adds the built-in
+        # face, which loads and survives a save; a reader copy never offers it.
+        run: node scripts/test-slides-fontswap-browser.mjs
       - name: Write chrome follows the copy's role in Chromium
         # canWriteDeck is an allowlist that fails closed: an audience, reader or
         # unknown-role copy arriving in a running editor (dropped, loadDoc) gets
