@@ -7,8 +7,9 @@
 //
 // Two copies that insert at one spot mint the same order key for both nodes, and
 // every copy sorts those two by id. No key fits between them. Something put there
-// went past both for everyone, but stayed in between on its author's screen, for
-// good. The session now re-keys the second of the two (SyncEngine.untie).
+// went past both for everyone, but stayed in between on its author's screen until
+// someone else next changed the structure. The session now re-keys the second of the
+// two (SyncEngine.untie).
 //
 // Real sessions over real stores; the frames are passed on by hand. Held:
 //   - put in between, or moved in between: the author's order, everywhere; for

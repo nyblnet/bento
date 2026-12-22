@@ -18681,8 +18681,9 @@ and its mutant rig.
 ## 2026-12-22 — kernel: a tie between two order keys is broken by whoever puts something in it
 
 Two copies that insert at one spot mint the same order key for both nodes, and every copy sorts those two by id. No key
-fits between them. Something put there was past both for everyone, but in between for its author, for good, and the
-author's copy sent the same useless move at every flush.
+fits between them. Something put there was past both for everyone, but in between for its author. It stayed so until
+someone else next added, moved or deleted something, when it jumped on the author's screen, and until then the author's
+copy sent the same useless move at every flush.
 
 - **Rule.** After a local diff the session calls `SyncEngine.untie`. It walks each list as it is on screen, and re-keys
   (an ordinary `ord`) each node that its own key would put ahead of the one before it. No new op and no `SYNC_V` step:
@@ -18692,7 +18693,6 @@ author's copy sent the same useless move at every flush.
 - **Not chosen: a key no one else can mint** (an actor suffix, as dash's rows have). It would change the key of every
   insert, and do nothing for the ties in files that exist.
 - **A file saved while its author's screen was wrong** is repaired when that author's copy opens it: their order wins.
-- An older client that puts something in a tie still shows it only to itself. The next copy with this version to edit
-  that list does not see the tie as wrong, since its own screen follows the keys.
+- An older client that puts something in a tie still shows it only to itself, as before.
 
 Guarded by `scripts/test-sync-sibling-order.ts`.

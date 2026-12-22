@@ -1104,8 +1104,8 @@ export class SyncEngine {
    * After a LOCAL diff: `ord` ops for what this copy shows in an order that its own
    * keys do not give. Two copies that insert at one spot mint the SAME key for both
    * nodes, and every copy sorts those by id. No key fits between them, so a node put
-   * there got one past both: only its author saw it in between, for good. Here the
-   * second of the two is re-keyed past it. Runs apart from `diff`, whose ops for a
+   * there got one past both: only its author saw it in between. Here the second of
+   * the two is re-keyed past it. Runs apart from `diff`, whose ops for a
    * given change stay those of every shipped file (scripts/test-sync-equiv.ts).
    */
   untie(doc: BentoDoc): Op[] {
