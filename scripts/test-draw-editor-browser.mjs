@@ -2969,6 +2969,31 @@ try {
     await frames(p)
     ok((await item(p, 'check')).bold === true && await panel.getByRole('button', { name: 'Bold', exact: true }).getAttribute('aria-pressed') === 'true', 'Bold sets bold and shows it pressed')
 
+    // a field that reads Mixed: an arrow key steps every item from its own
+    // value, as one undo step for the run of presses; it never flattens them
+    await p.evaluate(() => {
+      const { store } = window.bento
+      store.change(() => { const g = (id) => store.page.shapes.find((x) => x.id === id); Object.assign(g('check'), { size: 20, sw: 4, rot: 10 }); Object.assign(g('pay'), { size: 32, sw: 7, rot: 40 }) })
+      window.bento.select(['check', 'pay'])
+    })
+    await p.waitForTimeout(750) // past the coalescing window
+    const trio = async () => (await Promise.all(['check', 'pay'].map((id) => item(p, id)))).map((x) => [x.size, x.sw, x.rot])
+    const mix0 = await depthQ()
+    const steps = []
+    for (const name of ['Text size', 'Line weight', 'Rotation']) {
+      await field(name).focus()
+      const ph = await field(name).getAttribute('placeholder')
+      await p.keyboard.press('ArrowUp'); await frames(p)
+      await p.keyboard.press('ArrowUp'); await frames(p)
+      await p.keyboard.press('ArrowDown'); await frames(p)
+      steps.push([ph, await trio()])
+    }
+    const mix1 = await depthQ()
+    ok(steps.every(([ph]) => ph === 'Mixed') && JSON.stringify(steps[2][1]) === '[[21,5,11],[33,8,41]]' && mix1 === mix0 + 3,
+      `an arrow key in a Mixed field steps each shape from its own size, weight and turn (${JSON.stringify([steps, mix0, mix1])})`)
+    for (let i = 0; i < 4; i++) await p.evaluate(() => window.bento.store.undo())
+    await frames(p)
+
     // a connector: the route is one choice of three
     await p.evaluate(() => window.bento.select(['e3']))
     await frames(p)

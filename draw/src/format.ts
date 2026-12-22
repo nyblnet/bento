@@ -227,7 +227,7 @@ export function createFormat(deps: FormatDeps): Format {
 
   /** A numeric field with its label inside, as slides draws X, Y, W and H.
    *  The label is a scrub handle: drag it sideways to change the value. */
-  const mini = (label: string, tip: string, value: number | null, commit: (v: number, key?: string) => void, opts: { unit?: string; min?: number; max?: number } = {}): HTMLElement => {
+  const mini = (label: string, tip: string, value: number | null, commit: (v: number, key?: string) => void, opts: { unit?: string; min?: number; max?: number; step?: (by: number, key: string) => void } = {}): HTMLElement => {
     const w = el('label', 'd-mini')
     w.title = tip
     const lab = el('span', 'd-scrub', label)
@@ -253,7 +253,11 @@ export function createFormat(deps: FormatDeps): Format {
       if (e.key === 'Escape') { e.preventDefault(); show(value); input.blur(); return }
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         e.preventDefault()
-        const v = clampV((read() ?? value ?? 0) + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1))
+        const by = (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1)
+        const from = read() ?? value
+        // "Mixed" is no number to step from: each item steps from its own
+        if (from === null) { opts.step?.(by, `field ${label}`); return }
+        const v = clampV(from + by)
         show(v)
         commit(v, `field ${label}`)
       }
@@ -383,7 +387,7 @@ export function createFormat(deps: FormatDeps): Format {
     const bar = el('div', 'd-toolbar')
     if (turners.length) {
       const rot = agreed(turners, (s) => (s as Shape).rot ?? 0)
-      const r = mini('∠', t('Rotation'), rot, (v, k) => canvas.setRotation(v, k), { unit: '°' })
+      const r = mini('∠', t('Rotation'), rot, (v, k) => canvas.setRotation(v, k), { unit: '°', step: (by, k) => canvas.rotate(by, k) })
       r.classList.add('d-mini-rot')
       bar.append(r, tool(icons.turn, t('Turn 15° (. and , turn it back)'), () => { canvas.rotate(15); canvas.root.focus() }))
     }
@@ -421,7 +425,7 @@ export function createFormat(deps: FormatDeps): Format {
     lineRow.append(
       select(t('Line style'), [['solid', msg('Solid')], ['dashed', msg('Dashed')], ['dotted', msg('Dotted')]], look.dash,
         (v) => canvas.setProps({ dash: v === 'solid' ? undefined : v })),
-      mini(t('Weight'), t('Line weight'), agreed(items, (it) => lookOf(it).sw), (v, k) => canvas.setProps({ sw: v }, undefined, k), { min: 0, max: 64 }),
+      mini(t('Weight'), t('Line weight'), agreed(items, (it) => lookOf(it).sw), (v, k) => canvas.setProps({ sw: v }, undefined, k), { min: 0, max: 64, step: (by, k) => canvas.nudgeProp('sw', by, 0, 64, k) }),
     )
     l.append(lineRow)
 
@@ -458,7 +462,7 @@ export function createFormat(deps: FormatDeps): Format {
     const size = agreed(items, (it) => lookOf(it).size)
     const bold = items.every((it) => lookOf(it).bold)
     sizeRow.append(
-      mini(t('Size'), t('Text size'), size, (v, k) => canvas.setProps({ size: v }, undefined, k), { min: 4, max: 400 }),
+      mini(t('Size'), t('Text size'), size, (v, k) => canvas.setProps({ size: v }, undefined, k), { min: 4, max: 400, step: (by, k) => canvas.nudgeProp('size', by, 4, 400, k) }),
       tool(icons.bold, t('Bold'), () => canvas.setProps({ bold: bold ? undefined : true }), bold),
     )
     if (shapes.length) {

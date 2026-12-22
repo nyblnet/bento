@@ -1736,13 +1736,13 @@ export class Canvas {
   }
 
   /** Turn each selected shape about its own middle. */
-  rotate(by: number): void {
+  rotate(by: number, key = 'rotate'): void {
     const ids = this.store.selection
     this.store.change(() => {
       for (const s of this.page.shapes) {
         if (isShape(s) && ids.has(s.id) && !s.locked && s.kind !== 'frame') this.setRot(s, (s.rot ?? 0) + by)
       }
-    }, 'rotate')
+    }, key)
   }
 
   /** Select the next (or previous) connector: first one on the selected shape,
@@ -1837,6 +1837,20 @@ export class Canvas {
           if (v === undefined || (k in plain && same(plain[k], v))) delete (it as Record<string, unknown>)[k]
           else (it as Record<string, unknown>)[k] = v
         }
+      }
+    }, key)
+  }
+
+  /** Step a number of each selected item from ITS OWN value: what an arrow key
+   *  does in a Format panel field that reads "Mixed". One change for all. */
+  nudgeProp(k: 'sw' | 'size', by: number, min: number, max: number, key?: string): void {
+    const sel = this.store.selection
+    this.store.change(() => {
+      for (const it of this.page.shapes) {
+        if (!sel.has(it.id)) continue
+        const v = Math.min(max, Math.max(min, Math.round((lookOf(it)[k] + by) * 100) / 100))
+        if (v === lookOf({ id: '', kind: it.kind } as Item)[k]) delete it[k]
+        else it[k] = v
       }
     }, key)
   }
