@@ -90,6 +90,8 @@ export interface CtxHost {
 export interface CtxApi {
   /** Make a freshly painted page list a tree. Called at the end of paintTree. */
   tree(list: HTMLElement): void
+  /** Duplicate a page and its subpages — the palette's command is this one. */
+  duplicatePage(id: string): void
 }
 
 interface Target {
@@ -778,7 +780,7 @@ export function installContextMenus(host: CtxHost): CtxApi {
   s.on('doc', labelMain)
   s.on('tree', labelMain)
 
-  return { tree: (list) => { tree(list); labelMain() } }
+  return { tree: (list) => { tree(list); labelMain() }, duplicatePage: duplicate }
 }
 
 /** Where the caret is inside `scope`'s editable text: the host's id and a character offset. */

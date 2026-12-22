@@ -81,6 +81,8 @@ export const ENTRIES = [
   { rig: 'test-spaces-present-browser.mjs', args: /\s--full\b/, tier: 'full', why: 'every present-mode row: follow-me across two tabs, a sealed copy in dark and German, a long section, the HUD\'s 2.6 s idle (about 14 s here); the core rows stay fast' },
   { rig: 'test-spaces-export-browser.mjs', tier: 'fast', why: 'spaces\' exports driven from the built shell\'s menus, light and dark, each download opened (4 s alone, 5 s inside a busy quick check): the only proof the PNG holds the whole board and the HTML opens without script or request' },
   { rig: 'test-spaces-export.ts', tier: 'fast', why: 'the HTML and .docx writers against a hostile document, and the package read back (1 s; the interop half skips on CI)' },
+  { rig: 'test-spaces-commands.ts', tier: 'fast', why: 'the command registry in plain node, no browser (0.3 s): completeness, every label in every catalogue, ranking and off-rules' },
+  { rig: 'test-spaces-palette-browser.mjs', tier: 'fast', why: 'the command palette driven by trusted keys on the built spaces shell (3.3 s here, one browser boot): what a change to the palette, the registry or the editor keymap must not break' },
   { rig: 'test-dash-gate-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for dash: boots behind its gate (2 s)' },
   { rig: 'test-type-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for type (3 s)' },
   { rig: 'test-talk-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for talk: boots from file://, posts, reopens its saved copy (2 s)' },

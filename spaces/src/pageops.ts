@@ -98,7 +98,12 @@ export function duplicatePages(pages: readonly Page[], id: string, o: DuplicateO
     copy.blocks = blocks.map((b: Block) => {
       const nb = { ...b, id: blockMap.get(b.id)! }
       delete nb.comments
-      if (nb.parent && blockMap.has(nb.parent)) nb.parent = blockMap.get(nb.parent)
+      if (nb.parent) {
+        const to = blockMap.get(nb.parent)
+        // a parent outside the page is dropped, as parseDoc drops it
+        if (to) nb.parent = to
+        else delete nb.parent
+      }
       return nb
     })
     return copy

@@ -598,6 +598,41 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   reaches the network: a picture that lives on the web is named, not fetched.
   And exporting changes nothing in your space — no undo step, nothing to sync.
 
+- **A command palette for everything: ⇧⌘P.** Every command the app has, by
+  name, from the keyboard: insert any block, turn the block you are in into
+  another type, move, duplicate or delete it; new page, page inside, duplicate
+  page, move page to…, rename, archive, design and width; every row of Save ▾
+  (save a copy, export, password, version history, import); the page list,
+  properties, reading view, dark mode and the graph; go to a page, back and
+  forward, today's journal; find and replace; the shortcut sheet and About.
+  Type a few letters of a name — `h2`, `tdm`, `dup page` — and the letters that
+  matched are marked; ⏎ runs it, Esc closes it and puts the caret back exactly
+  where it was. Each shortcut is shown at the end of its row, so the palette
+  teaches the keys as you use it.
+
+  Typing `>` at the start of ⌘K's search switches it to commands, as in VS Code,
+  and deleting the `>` goes back to searching pages. With nothing typed, the
+  commands you used last come first. That list lives in this browser only —
+  it is never written into the space, so a file you send does not carry it.
+
+  Nothing that edits runs where editing is off: in reading view, a reading copy
+  or a read-only file those commands are left out of the list, and if you type
+  one's name it shows dimmed with the reason rather than doing nothing silently.
+  Go to page…, Move page to… and Language take one more step in the same box
+  (Backspace on an empty query steps back). Every command is one undo step. The
+  palette is a combobox over a list for screen readers, announces how many
+  commands matched, and at phone width fills the column with finger-sized rows.
+  The `?` sheet lists ⇧⌘P and opens the palette from its own button.
+
+  The palette's Back stays inside the space: on the page the file opened on it
+  is off, because the step before that is whatever page you opened the file
+  from, and leaving would take unsaved work with it. Going back to that first
+  page — from the palette or the browser's own Back — now shows it again;
+  before, the address changed and the page you had left stayed on screen.
+
+  Rebinding the keys is the next step; the registry the palette reads
+  (`spaces/src/commands.ts`) is the list a key map will be built from.
+
 - **A timeline and a workload chart, as view layouts.** The one layout control
   cycles through two more shapes. `gantt` draws a bar per page from its start
   date to its due date, with today marked and overdue work outlined; `workload`

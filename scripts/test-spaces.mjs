@@ -130,6 +130,10 @@ const RIGS = [
   // Word, OpenDocument and zipped web pages read into the paste mapping's
   // html tree, on packages built in the rig, hostile ones included
   { name: 'word-import', file: 'scripts/test-spaces-word-import.ts' },
+  // the command palette: its registry in node, and the palette itself driven
+  // by trusted keys on the built shell
+  { name: 'commands', file: 'scripts/test-spaces-commands.ts' },
+  { name: 'palette-browser', file: 'scripts/test-spaces-palette-browser.mjs' },
   { name: 'size',    file: 'scripts/test-spaces-size.mjs' },
   // Revision tracking has no timezone dependency; the browser rig needs the
   // built spaces shell and Playwright/Chrome (the CI browser job provides both).

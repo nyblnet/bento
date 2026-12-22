@@ -270,6 +270,15 @@ jobs:
         # pandoc html, an .odt; a bomb and a traversal package refused by
         # name; every block a type and field the format already has.
         run: node scripts/test-spaces-word-import-browser.mjs
+      - name: The command palette in Chromium (spaces)
+        # Trusted keys on the built shell: ⇧⌘P opens a combobox over a
+        # listbox; Esc gives back the focus AND the caret offset; "h2" ⏎
+        # turns the caret's block into a heading as one undo step; the last
+        # command leads an empty list; ">" in ⌘K switches to commands and
+        # deleting it switches back; in reading view an editing command is
+        # listed off and ⏎ on it changes nothing, while Go to page… runs;
+        # the ? sheet links to it; dark mode toggles; 390px fits.
+        run: node scripts/test-spaces-palette-browser.mjs
       - name: id.bento.page passkey association files never publish a placeholder
         # scripts/well-known.mjs fills /.well-known/apple-app-site-association
         # and assetlinks.json from site-src/id-host/well-known/ for the rp,

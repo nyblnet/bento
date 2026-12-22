@@ -594,3 +594,14 @@ runs:
       # extensionless imports.
       shell: bento-step {0}
       run: node scripts/test-spaces-present.ts
+
+    - name: Spaces command registry
+      # The palette's one list (spaces/src/commands.ts): every / menu item,
+      # text type and Save ▾ row is a command; every label, section and
+      # "why it is off" is in every catalogue of the generated packed table;
+      # ids unique; "h2" ranks Turn into Heading 2 with a block in hand and
+      # Insert without; in reading view, a sealed copy or a read-only file
+      # every editing command is off; Duplicate page is one commit with fresh
+      # ids. Plain node: commands.ts holds no DOM.
+      shell: bento-step {0}
+      run: node scripts/test-spaces-commands.ts

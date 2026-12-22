@@ -116,10 +116,12 @@ import {
 } from './assets'
 import { setTabTitle } from './tabtitle.ts'
 import { handlePaste, handleCopy, copyBlock, type ClipHost } from './clipboard.ts'
-import { moveToTrash, trashSideRow, trashBanner, lockDeletedPage, watchTrashLinks, type TrashHost } from './trashui.ts'
+import { moveToTrash, openTrash, trashSideRow, trashBanner, lockDeletedPage, watchTrashLinks, type TrashHost } from './trashui.ts'
 import { withoutTrash } from './trash.ts'
 import { NavUi } from './navui.ts'
 import { installContextMenus, type CtxApi, type CtxHost } from './ctxmenu.ts'
+import { openPalette, type EditorHost } from './palette.ts'
+import { homePage } from './model'
 
 const CTRL = navigator.platform.toLowerCase().includes('mac') ? 'metaKey' : 'ctrlKey'
 
@@ -3949,6 +3951,9 @@ export class Editor {
     // `!e.shiftKey`: ⇧⌘S is strikethrough, and this branch had no shift test,
     // so without it the save dialog opened every time someone struck text out.
     if (mod && e.key.toLowerCase() === 's' && !e.shiftKey) { e.preventDefault(); this.onSave?.(); return }
+    // ⇧⌘P — every command, by name (palette.ts). Before ⌘P, which has no
+    // shift test of its own and would print.
+    if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p') { e.preventDefault(); this.openPalette(); return }
     if (mod && e.key.toLowerCase() === 'p') { e.preventDefault(); this.openPrint(); return }
     // BLOCK SELECTION and the block moves (blocksel.ts) — after the app-wide
     // commands above, before ⌘/ (which opens a selection's own menu) and the
@@ -4585,6 +4590,7 @@ export class Editor {
         ['↑ ↓', t('Between blocks, and between the lines of one')],
         ['← →', t('Off the edge of a block, into the next')],
         [M('mod', 'K'), t('Search all pages, with nothing selected')],
+        [M('shift', 'mod', 'P'), t('Every command, by name')],
         [M('mod', 'F'), t('Find and replace')],
         [M('alt', 'mod', 'N'), t('New page')],
         [M('shift', 'mod', 'J'), t("Today's journal")],
@@ -4627,6 +4633,12 @@ export class Editor {
         grid.append(g)
       }
       card.append(grid)
+      // THE WAY TO THE REST: this sheet lists keys, the palette every command
+      const all = el('button', 'sp-btn sp-keys-all', t('All commands…'))
+      ;(all as HTMLButtonElement).type = 'button'
+      all.append(el('kbd', 'sp-mkbd', M('shift', 'mod', 'P')))
+      all.addEventListener('click', () => this.openPalette())
+      card.append(all)
     }, { wide: true, className: 'sp-keys' })
   }
 
@@ -4828,7 +4840,7 @@ export class Editor {
   }
 
   /** ⌘K — search every page, including collapsed toggles and archived pages. */
-  openSearch(): void {
+  openSearch(initial = ''): void {
     const s = this.store
     this.openOverlay(t('Search this space'), (card, close) => {
       const input = document.createElement('input')
@@ -4836,6 +4848,9 @@ export class Editor {
       input.placeholder = t('Search all pages…')
       const results = el('ul', 'sp-results')
       const run = () => {
+        // `>` ASKS FOR A COMMAND instead of a page, as in VS Code: the
+        // palette takes over with whatever follows it (palette.ts).
+        if (input.value.startsWith('>')) { close(); this.openPalette(input.value.slice(1)); return }
         const q = input.value.trim().toLowerCase()
         results.innerHTML = ''
         // nothing typed: the pages this reader opened last (navui.ts)
@@ -4924,7 +4939,8 @@ export class Editor {
         else if (e.key === 'Enter') rows()[at]?.click()
       })
       card.append(input, results)
-      run()
+      if (initial) { input.value = initial; queueMicrotask(run) }
+      else run()
     }, { top: true })
   }
 
@@ -6985,6 +7001,71 @@ export class Editor {
     }
   }
 
+  /** ⇧⌘P, or `>` in ⌘K: every command, by name (palette.ts, commands.ts). */
+  openPalette(query = ''): void { openPalette(this.cmdHost(), query) }
+
+  /** What the palette's commands reach — one call each into what already exists. */
+  private cmdHost(): EditorHost {
+    const ed = this
+    const s = this.store
+    // the block the caret was in, captured NOW: the palette's input is about
+    // to take the focus, and `focused()` would find nothing after that
+    const blockId = this.focused()?.id ?? this.caretBlock()?.id ?? null
+    const titleAt = () => this.main.querySelector<HTMLElement>('[data-page-title]') ?? this.main
+    return {
+      store: s, blockId,
+      get reading() { return ed.reading },
+      get readingMode() { return ed.readingView },
+      get sealed() { return ed.sealed },
+      insertItem: (item) => this.insertItem(item),
+      setType: (id, type) => this.setType(id, type),
+      duplicateBlock: (id) => this.duplicateBlock(id),
+      moveBlockBefore: (id, target) => this.moveBefore(id, target),
+      moveBlockAfter: (id, target) => this.moveBlock(id, target),
+      deleteBlock: (id) => this.deleteBlock(id),
+      blockMenu: (id) => this.openBlockMenu(id, this.main.querySelector<HTMLElement>(
+        `[data-block-id="${CSS.escape(id)}"] > .sp-gutter > .sp-ghost[draggable]`) ?? this.main),
+      comment: (id) => this.comments.openNew(id),
+      newPage: (parent) => this.newPage(parent),
+      newIssue: () => this.newIssue(),
+      renamePage: () => afterPaint(() => { const h = titleAt(); h.focus(); selectAll(h) }),
+      deletePage: (id) => this.deletePage(id),
+      makeIssue: (id) => this.makeIssue(id),
+      saveAsTemplate: (id) => { const p = s.index.page.get(id); if (p) savePageAsTemplate(this.templateHost, p) },
+      templates: () => openTemplates(this.templateHost),
+      pageDesign: (id) => this.openPageDesign(id, titleAt()),
+      duplicatePage: (id) => this.ctx?.duplicatePage(id),
+      isFavorite: (id) => this.nav.isFavorite(id),
+      toggleFavorite: (id) => this.nav.toggleFavorite(id),
+      openTypes: () => openTypes(this.collectionsHost),
+      openTrash: () => openTrash(this.trashHost),
+      present: () => this.pres().start({ pageId: s.pageId }),
+      reparentPage: (id, parent) => this.reparentPage(id, parent),
+      pageLabel: (p) => this.pageLabel(p),
+      save: () => this.onSave?.(),
+      print: () => this.openPrint(),
+      readingCopy: () => { void this.saveReadingCopy() },
+      toggleReading: () => this.toggleReading(),
+      togglePane: () => this.togglePane(),
+      toggleInsp: () => this.toggleInsp(),
+      openGraph: () => this.openGraph(),
+      openSearch: (q) => this.openSearch(q),
+      openFind: () => this.openFind(),
+      openJournal: () => this.openJournal(),
+      stepJournal: (n) => this.stepJournal(n),
+      goToPage: (id) => s.goToPage(id),
+      openHelp: () => this.openHelp(),
+      openAbout: () => this.openAbout(),
+      chooseLanguage: (code) => this.chooseLanguage(code),
+      repaint: () => this.repaint(),
+      notice: (msg) => this.notice(msg),
+      docHost: () => this.docHost(),
+      exportHost: () => this.exportHost(),
+      exportDeck: () => this.openExportDeck(),
+      closeOverlay: () => this.closeOverlay(),
+    }
+  }
+
   /** The pages you can add — the page list's ＋ ▾, in shortcut order. */
   private pageRows(m: Menu): void {
     row(m, { icon: ICONS.page, label: t('New page'), kbd: keys('alt', 'mod', 'N'), run: () => this.newPage() })
@@ -7046,7 +7127,10 @@ export class Editor {
   }
 
   private fromHash(): void {
-    const id = this.resolveAnchor(location.hash)
+    // NO FRAGMENT is the entry the file opened on, which showed the home page
+    // (store.ts): Back onto it has to arrive there, or the first Back after
+    // following a link changed the address and left the page as it was
+    const id = this.resolveAnchor(location.hash) ?? (location.hash ? null : homePage(this.store.doc)?.id ?? null)
     if (id) this.followAnchor(id, location.hash, { push: false })
   }
 
