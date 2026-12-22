@@ -372,7 +372,8 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
     } else {
       body.append(el('div', 'mv-text mv-text-none', t('This message has no text.')));
     }
-    if (asText && !mine && !msg.flags.draft) trust = trustOf(p, []);
+    // shown as plain text by choice: the formatted part's links still count
+    if (asText && !mine && !msg.flags.draft) trust = trustOf(p, hasHtml ? sanitizeHtml(p.html, { remote: false }).links : []);
     const banner = trust ? trustBanner(trust) : null;
     if (banner) card.append(banner);
     if (notices.childNodes.length) card.append(notices);

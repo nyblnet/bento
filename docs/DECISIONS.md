@@ -18684,11 +18684,13 @@ and its mutant rig.
   network, nothing remembered. The reader never says "verified"; results are shown "as reported by
   <authserv-id>".
 - **Which header is believed.** Any sender can write Authentication-Results headers into its own message, below
-  the ones the receiving server prepends. Exactly ONE header is read: the topmost whose authserv-id is in the
-  organisation of one of the viewer's own servers (a non-local account's address domain or session host); with
-  none of those, the topmost Authentication-Results header, and only when every Received header above it has a
-  `by` host in that authserv-id's organisation or a bare IP (Gmail's internal hops). Below a hop from another
-  organisation it may predate delivery, and nothing is read. A header with no authserv-id (Microsoft's) is read
+  the ones the receiving server prepends. Exactly ONE header is ever read, the TOPMOST: never a lower one, even
+  one naming the viewer's own domain, which a sender can write too (it would hide a real fail above it). It is
+  believed when its authserv-id is in the organisation of one of the viewer's own servers (a non-local account's
+  address domain or session host), or when every Received header above it has a `by` host in that authserv-id's
+  organisation, or a bare IP beside at least one that does (Gmail's internal hops). Below a hop from another
+  organisation, or one whose host cannot be read, it may predate delivery, and nothing is read. Semicolons
+  inside quotes do not separate results, and DMARC reported twice counts as the failure. A header with no authserv-id (Microsoft's) is read
   only with no Received above it. Residual risk, accepted: a receiver that adds no results and does not strip a
   forged header naming its own id (RFC 8601 says it must). Believed results only ever ADD a warning (DMARC
   fail) or fill Details; a pass never suppresses another finding.
@@ -18698,7 +18700,19 @@ and its mutant rig.
   a link whose text is a web address (scheme or www.) or a known domain on another organisation's site.
   Absence of results is never a warning. Notes only (Details, Check sender): an honest IDN, a generic "Security
   Team" name from a first-time sender, Reply-To on another domain from a first-time sender, and a bare-domain
-  link text routed through a click counter (newsletters do this).
+  link text routed through a click counter (newsletters do this), and the sender's OWN site through a click
+  counter even when written as a web address (text https://www.shop.example from shop.example), unless that
+  site is a listed brand's. A display name and link text are read after NFKC with invisible format characters
+  (zero-width spaces, bidi marks) removed, so Pay\u200bPal and full-width letters still read as PayPal; in a value
+  that is SHOWN they become a visible mark.
+- **Mailing lists and bulk mail are ordinary mail.** Quiet, not strong: a DMARC fail with a List-Id where the
+  domain's own policy is p=none (a list breaks the author's signature); "ana@studio.example via Garden list" from
+  the List-Id's own organisation, unless the address is a brand's or a domain the viewer writes to; and, in
+  mail with List-Id or List-Unsubscribe, link text naming another site through a host that at least three of its
+  links use (a click counter), unless the text names a listed brand (social pages excepted) or a domain the
+  viewer writes to. Links wrapped by a mail filter (Safe Links, URL Defense) or Google's or Facebook's redirect
+  are judged by the address inside. A sender can write list headers itself; the cost is a quiet flag in place of
+  the banner, for a name that is neither a brand nor a domain the viewer uses.
 - **The brand list is data**, short on purpose (`BRANDS` in trust.ts): ten of the most impersonated senders
   with every domain they send from. Extending it is a data change; anything wider needs a source other than a
   hand list.

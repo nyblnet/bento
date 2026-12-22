@@ -69,6 +69,8 @@ export function findingText(f: Finding): string {
   const v = f.vars;
   switch (f.kind) {
     case 'dmarc': return t('{domain} says it did not send this message (DMARC failed)', { domain: v.domain });
+    case 'dmarc-list': return t('DMARC failed for {domain}. That is usual for mail passed on by a mailing list', { domain: v.domain });
+    case 'name-via': return t('{domain} sent this for {shown}, as mailing lists do', { domain: v.domain, shown: v.shown });
     case 'name-address': return t('The name shows the address {shown}, but this came from {domain}', { shown: v.shown, domain: v.domain });
     case 'name-domain': return t('The name says {shown}, but this came from {domain}', { shown: v.shown, domain: v.domain });
     case 'name-brand': return t('The name says {brand}, but this came from {domain}', { brand: v.brand, domain: v.domain });

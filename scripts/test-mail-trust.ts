@@ -98,7 +98,10 @@ H('a forged result written lower down is not read');
     'Received: from relay by mx.someone-else.example',
     'Authentication-Results: mx.receiver.example; dmarc=fail header.from=bank.example',
     'From: a@bank.example', '', 'b'].join('\r\n')).headers;
-  eq(believedAuth(other, ['receiver.example'])?.basis, 'receiver', 'a header naming another server is passed over for the viewer\'s own');
+  // Anyone can write the viewer's own domain as an authserv-id, so a lower
+  // header is no better for naming it. (This row used to ask for the lower one.)
+  eq([believedAuth(other, ['receiver.example'])?.basis, believedAuth(other, ['receiver.example'])?.parsed.by], ['position', 'mx.someone-else.example'],
+    'a lower header naming the viewer\'s own server never replaces the topmost');
   const r2 = judge({ from: 'Bank <alerts@bank.example>', head: [
     'Received: from relay.example by mx.receiver.example',
     'Authentication-Results: mx.receiver.example; dmarc=fail header.from=bank.example',
@@ -199,6 +202,108 @@ H('links whose text is another site');
     { href: 'https://shop.example/a', text: 'https://blog.shop.example/a' },
   ] });
   eq([kinds(news), news.links.map((l) => [l.index, l.strong])], [[], [[0, false]]], 'control: a newsletter footer through a click counter is flagged quietly, no banner');
+}
+
+H('calibration: the sender’s own site, look-alike names, invisible letters');
+{
+  const own = judge({ from: 'Shop Weekly <news@shop.example>', links: [
+    { href: 'https://click.mailer.example/u/7', text: 'https://www.shop.example' },
+    { href: 'https://click.mailer.example/u/8', text: 'www.shop.example' },
+  ] });
+  eq([kinds(own), own.links.map((l) => [l.index, l.strong])], [[], [[0, false], [1, false]]],
+    'control: the sender\'s own site written as a web address, through a click counter, is a quiet flag, no banner');
+  const brandOwn = judge({ from: '"PayPal" <service@paypal.com>', links: [{ href: 'https://paypal-secure-login.example/', text: 'https://www.paypal.com' }] });
+  eq(kinds(brandOwn), ['link'], 'but a listed brand\'s site opening elsewhere stays strong, even from the brand\'s own address');
+  const other = judge({ from: 'Shop Weekly <news@shop.example>', links: [{ href: 'https://evil.example/', text: 'https://www.bank.example/login' }] });
+  eq(kinds(other), ['link'], 'and another site written as a web address stays strong');
+  const wrapped = judge({ from: 'x <x@evil.example>', links: [
+    { href: 'https://evil.example/a', text: '<www.paypal.com>' },
+    { href: 'https://evil.example/b', text: 'https://www.paypal.com@evil.example/' },
+  ] });
+  eq(wrapped.links.map((l) => [l.index, l.claimed, l.strong]), [[0, 'paypal.com', true], [1, 'paypal.com', true]],
+    'link text in angle brackets, or with a user@ part, is still read as the site it shows');
+  eq(kinds(judge({ from: 'Market Outlook <news@bank.example>' })), [], 'control: "Outlook" as an ordinary word is not Microsoft');
+  eq(kinds(judge({ from: 'Amazon Web Services <no-reply@verify.signin.aws>' })), [], 'control: AWS from signin.aws, a domain it really sends from');
+  eq(kinds(judge({ from: '=?utf-8?Q?Pay=E2=80=8BPal?= <x@evil.example>' })), ['name-brand'], 'a zero-width space inside the name does not hide PayPal');
+  eq(kinds(judge({ from: '=?utf-8?B?77yw772B772Z77yw772B772M?= <x@evil.example>' })), ['name-brand'], 'nor do full-width letters');
+  eq(kinds(judge({ from: '=?utf-8?Q?service=EF=BC=A0paypal.com?= <x@evil.example>' })), ['name-address'], 'a full-width @ in the name still makes an address');
+  eq(believedAuth([
+    ['Received', 'from relay (by mx.google.com) by mx.other.example; Mon, 30 Nov 2026'],
+    ['Authentication-Results', 'mx.google.com; dmarc=pass header.from=evil.example'],
+  ]), null, 'a "by" inside a Received comment is not the hop: the header below a hop from elsewhere is not read');
+}
+
+H('forgeries inside and around the real header');
+{
+  const hidden = judge({ from: 'Bank <alerts@bank.example>', receivers: ['gmail.com'], head: [
+    'Received: from evil.example by mx.google.com',
+    'Authentication-Results: mx.google.com; dmarc=fail (p=REJECT) header.from=bank.example',
+    'Authentication-Results: gmail.com; dmarc=pass header.from=bank.example',
+  ] });
+  eq([hidden.auth?.by, kinds(hidden)], ['mx.google.com', ['dmarc']], 'a forged header naming the viewer\'s own domain does not hide the real fail above it');
+  const quoted = judge({ from: 'Bank <alerts@bank.example>', head: [
+    'Authentication-Results: mx.receiver.example; spf=pass smtp.mailfrom="x; dmarc=pass header.from=bank.example; "@evil.example; dmarc=fail header.from=bank.example',
+  ] });
+  eq([quoted.auth?.dmarc?.result, kinds(quoted)], ['fail', ['dmarc']], 'a result written inside a quoted sender address is not a result');
+  eq(judge({ from: 'Bank <alerts@bank.example>', head: [
+    'Authentication-Results: mx.receiver.example; spf=pass (domain of x) ; dmarc=pass (@evil.example) smtp.mailfrom=evil.example; dmarc=fail header.from=bank.example',
+  ] }).auth?.dmarc?.result, 'fail', 'DMARC reported twice: the failure counts');
+  const AR: [string, string] = ['Authentication-Results', 'mx.receiver.example; dmarc=fail header.from=bank.example'];
+  eq(believedAuth([['Received', 'from by ([203.0.113.9]) by mx.receiver.example; now'], AR])?.basis, 'position', 'a sender that greets as "by" does not move the hop');
+  eq(believedAuth([['Received', 'from ( ([203.0.113.9]) by mx.other.example; now'], AR]), null, 'a hop whose host cannot be read is not taken as internal');
+  eq(believedAuth([['Received', 'by 10.0.0.1 with SMTP; now'], AR]), null, 'bare addresses alone do not say whose hop it was');
+  const bidi = judge({ from: 'Ana <ana@evil\u202emoc.example>', replyTo: 'x@\u202emoc.example', firstTime: true, head: ['Authentication-Results: mx\u202e.example; dmarc=fail header.from=x.example'] });
+  ok(!/[\u200b-\u200f\u202a-\u202e]/.test(JSON.stringify([bidi.findings, bidi.auth])) && bidi.findings.length > 1, 'characters that reorder a line never reach a sentence');
+}
+
+H('ordinary mailing lists and newsletters');
+{
+  const LIST = ['List-Id: Garden list <garden.lists.example>'];
+  const via = judge({ from: '"\'ana@studio.example\' via Garden list" <garden@lists.example>', head: LIST });
+  eq([kinds(via), kinds(via, false)], [[], ['name-via']], 'an author\'s address "via" the list, from the list\'s domain, is a note');
+  eq(kinds(judge({ from: '"service@paypal.com via Garden" <garden@lists.example>', head: LIST })), ['name-address'], 'but not a brand\'s address');
+  eq(kinds(judge({ from: '"boss@example.com via Team" <x@lists.example>', head: LIST })), ['name-address'], 'nor a domain the viewer uses');
+  eq(kinds(judge({ from: '"ana@studio.example via Garden list" <x@evil.example>', head: LIST })), ['name-address'], 'nor from outside the list\'s domain');
+  const fail = (policy: string, list: boolean) => judge({ from: 'Ana <ana@studio.example>', head: [`Authentication-Results: mx.receiver.example; dmarc=fail ${policy} header.from=studio.example`, ...(list ? LIST : [])] });
+  eq([kinds(fail('(p=NONE sp=NONE dis=NONE)', true)), kinds(fail('(p=NONE)', true), false)], [[], ['dmarc-list']], 'DMARC fail on a list, where the domain asks for no action, is a note');
+  eq(kinds(fail('action=none', true)), [], 'the same as Microsoft writes it');
+  eq(kinds(fail('(p=NONE)', false)), ['dmarc'], 'but strong off a list');
+  eq(kinds(fail('(p=REJECT)', true)), ['dmarc'], 'and strong where the domain asks for rejection');
+  const counter = (texts: string[], head: string[]) => judge({ from: 'Weekly <news@shop.example>', head, links: texts.map((text, i) => ({ href: `https://click.mailer.example/u/${i}`, text })) });
+  const UNSUB = ['List-Unsubscribe: <https://click.mailer.example/off>'];
+  const foot = ['View in browser', 'https://www.partner.example/post', 'facebook.com/shop', 'Unsubscribe'];
+  const c = counter(foot, UNSUB);
+  eq([kinds(c), c.links.map((l) => l.strong)], [[], [false, false]], 'another site and a social page through the click counter every link uses: quiet flags');
+  eq(kinds(counter(foot, [])), ['link'], 'strong when the message does not say it is bulk');
+  eq(kinds(counter(['https://www.partner.example/post'], UNSUB)), ['link'], 'strong when it is the only link there');
+  eq(kinds(counter(['a', 'b', 'https://www.paypal.com/signin'], UNSUB)), ['link'], 'strong for PayPal, bulk or not');
+  const wrapped = (href: string, text = 'https://www.partner.example/post') => judge({ from: 'Ana <ana@studio.example>', links: [{ href, text }] }).links.map((l) => l.host);
+  const T = encodeURIComponent('https://www.partner.example/post');
+  eq([wrapped(`https://nam02.safelinks.protection.outlook.com/?url=${T}&data=x`), wrapped(`https://www.google.com/url?q=${T}`),
+    wrapped('https://urldefense.com/v3/__https://www.partner.example/post__;!!x'), wrapped('https://urldefense.proofpoint.com/v2/url?u=https-3A__www.partner.example_post&d=x')],
+  [[], [], [], []], 'a mail filter\'s wrapped link is judged by the address inside it');
+  eq(wrapped(`https://nam02.safelinks.protection.outlook.com/?url=${encodeURIComponent('https://evil.example/')}`), ['evil.example'], 'and one that hides another site is named by that site');
+  eq([wrapped('https://files.example/1', 'report.pdf'), wrapped('https://people.example/ana', 'ana.lima@studio.example')], [[], []], 'a file name or an email address as link text is not a site');
+  ok(!judge({ from: '"Amazon.com" <x@amazon.co.uk>', links: [{ href: 'https://youtu.be/x', text: 'https://www.youtube.com/watch?v=x' }] }).strong, 'two domains of one brand are not a mismatch');
+  ok(!judge({ from: 'PayPal <service@paypal.it>' }).strong, 'PayPal from paypal.it');
+  const ndr = '"Microsoft Outlook" <MicrosoftExchange329e71ec88ae4615bbc36ab6ce41109e@';
+  eq([kinds(judge({ from: `${ndr}example.com>` })), kinds(judge({ from: `${ndr}evil.example>` }))], [[], ['name-brand']], 'an Exchange bounce from the viewer\'s own domain is not a brand in disguise; from elsewhere it is');
+}
+
+H('hostile sizes');
+{
+  const timed = (f: () => unknown) => { const t0 = performance.now(); f(); return performance.now() - t0; };
+  const N = 200_000;
+  const big = timed(() => judge({
+    from: `"${'a@'.repeat(N)}" <x@xn--${'a'.repeat(N)}-${'b'.repeat(N)}.example>`, receivers: ['receiver.example'], firstTime: true,
+    head: [
+      ...Array.from({ length: 2000 }, () => `Received: from ${'by '.repeat(400)}`),
+      ...Array.from({ length: 300 }, () => `Authentication-Results: x.example; dkim=pass ${'a'.repeat(8000)}`),
+      `List-Id: ${'<'.repeat(N)}`,
+    ],
+    links: Array.from({ length: 500 }, () => ({ href: 'https://evil.example/', text: 'a.'.repeat(150) })),
+  }));
+  ok(big < 1500, `very long names, domains, headers and links are judged promptly (${Math.round(big)} ms)`);
 }
 
 H('no results at all: nothing to warn about');
