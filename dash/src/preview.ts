@@ -53,7 +53,8 @@ import { formatValue, alignFor, TYPE_LABEL } from './format.ts'
 import { readCell } from './store.ts'
 import { hiddenSet } from './rowcol.ts'
 import { colToLetters } from './a1.ts'
-import { recalc, isErr, type Vec } from './formula.ts'
+import { isErr, type Vec } from './formula.ts'
+import { computedColumns } from './links.ts'
 import { FORMAT } from './model.ts'
 import { safeColor } from './color.ts'
 import type {
@@ -189,11 +190,11 @@ function firstRids(sheet: TableSheet, n: number): number[] {
 
 /** Formula columns, computed, when that is cheap enough to be free. Never
  *  throws: a preview is a nicety and a broken expression is not its business. */
-function computeFormulas(sheet: TableSheet): Map<string, Vec> | null {
-  if (!sheet.columns.some((c) => c.formula)) return null
+function computeFormulas(doc: DashDoc, sheet: TableSheet): Map<string, Vec> | null {
+  if (!sheet.columns.some((c) => c.formula || c.kind)) return null
   if (rowsOf(sheet) > RECALC_ROWS) return null
   try {
-    return recalc(sheet).values
+    return computedColumns(doc, sheet)
   } catch {
     return null
   }
@@ -370,7 +371,7 @@ function tableMarkup(
   const columns = all.slice(0, tier.cols)
   const total = rowsOf(sheet)
   const rids = firstRids(sheet, tier.rows)
-  const computed = computeFormulas(sheet)
+  const computed = computeFormulas(doc, sheet)
 
   // +EDGE for the collapsed outer border: measured at 914px the table's own
   // scrollWidth was 915, so the scale was computed from a width one pixel
