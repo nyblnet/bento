@@ -25,6 +25,7 @@ import type { DashDoc } from '../model.ts'
 import { DashSync, SYNC_V, DOC_NODE, LOCAL_ONLY_DOC_KEYS, committable, type Op, type SyncStateJSON } from './crdt.ts'
 import { collabOf, copyCanWrite, mintCollab, type CollabBlock } from './online.ts'
 import { lsGet, lsJson } from '../../../kernel/src/storage.ts'
+import { actorColor, cleanPresence, isActor, sameSel, throttle, type PresenceSel } from './presence.ts'
 
 export interface PresenceInfo {
   name: string
@@ -35,6 +36,10 @@ export interface PresenceInfo {
   pub?: string
   /** capability of this copy, derived locally from its collab material */
   role?: 'owner' | 'editor' | 'viewer'
+  /** OPTIONAL, additive: where on `sheet` this person's cursor and range are
+   *  (presence.ts). Older peers send none and ignore one. View state — it never
+   *  enters the document or the CRDT. */
+  sel?: PresenceSel
 }
 
 export interface Peer extends PresenceInfo {
@@ -87,14 +92,6 @@ class BroadcastTransport implements Transport {
   }
 }
 
-const PEER_COLORS = ['#FF9E8A', '#8FA3BF', '#7FC8A9', '#E8C468', '#C792EA', '#6AB7D6', '#E88AB0', '#A9C77F']
-
-const actorColor = (actor: string): string => {
-  let h = 0
-  for (let i = 0; i < actor.length; i++) h = (h * 31 + actor.charCodeAt(i)) >>> 0
-  return PEER_COLORS[h % PEER_COLORS.length]
-}
-
 /**
  * Actor id: fresh per SESSION INSTANCE, deliberately — a reloaded tab is a new
  * replica with empty CRDT state, and the engine skips "own" ops on apply, so
@@ -105,6 +102,8 @@ const tabActor = (): string => Math.random().toString(36).slice(2, 10)
 
 const HEARTBEAT_MS = 5000
 const PEER_TTL_MS = 13000
+/** a selection drag sends at most this often (leading and trailing edge) */
+const SEL_THROTTLE_MS = 100
 
 export class SyncSession {
   readonly actor: string
@@ -124,6 +123,9 @@ export class SyncSession {
   private explicitShare = false
   /** the current sheet, for presence — view state, never in the document */
   sheet = ''
+  /** this person's cursor and range on `sheet`, for presence — view state too */
+  private selNow: PresenceSel | null = null
+  private pushSel = throttle(() => this.pushPresence(), SEL_THROTTLE_MS)
 
   constructor(store: Store) {
     this.store = store
@@ -309,7 +311,10 @@ export class SyncSession {
   // --- remote frames --------------------------------------------------------
 
   private onFrame(f: Frame) {
+    if (!f || typeof f !== 'object') return
     if (f.pv !== SYNC_V) return // old-protocol frame — ignore
+    // the sender keys the peer map and the follow state: a bounded token or nothing
+    if (!isActor(f.a)) return
     if (f.a === this.actor) return
     switch (f.t) {
       case 'hello': {
@@ -407,6 +412,7 @@ export class SyncSession {
       sheet: this.sheet,
       ...(pub ? { pub } : {}),
       ...(role ? { role } : {}),
+      ...(this.selNow ? { sel: this.selNow } : {}),
     }
   }
 
@@ -414,14 +420,36 @@ export class SyncSession {
   setSheet(id: string) {
     if (this.sheet === id) return
     this.sheet = id
+    // a selection is a position ON a sheet; it does not travel to the next one
+    this.selNow = null
     this.pushPresence()
+  }
+
+  /**
+   * The grid calls this whenever the selection may have moved. Deduped (the
+   * grid announces on every document change too, and a repaint is not a move)
+   * and throttled, so a drag across a sheet is a handful of frames.
+   */
+  setSelection(sheet: string, sel: PresenceSel | null) {
+    if (sheet !== this.sheet) { this.sheet = sheet; this.selNow = sel; this.pushPresence(); return }
+    if (sameSel(sel, this.selNow)) return
+    this.selNow = sel
+    this.pushSel()
   }
 
   private pushPresence() {
     this.send({ t: 'p', a: this.actor, p: this.presence() })
   }
 
-  private touchPeer(actor: string, p: PresenceInfo) {
+  /**
+   * EVERY FIELD IS CHECKED HERE, once, before anything can draw it: a peer is
+   * untrusted input (presence.ts `cleanPresence`). Only the cleaned fields are
+   * kept — an unknown field a newer peer sends is not ours to carry.
+   */
+  private touchPeer(actor: string, raw: unknown) {
+    const p = cleanPresence(actor, raw)
+    if (!p) return
+    if (!p.name) p.name = 'Guest'
     this.peersMap.set(actor, { ...p, actor, at: Date.now() })
     this.emitPeers()
   }

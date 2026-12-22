@@ -216,6 +216,14 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-share-dirty.ts
 
+    - name: bento/dash live presence
+      # A peer's presence (name, colour, sheet, selection) is cleaned before it
+      # is believed — bounded, finite, hex-only colour, unknown fields dropped —
+      # the `sel` field is additive, the send is throttled, and two live
+      # sessions exchanging selections leave both workbooks and CRDTs untouched.
+      shell: bento-step {0}
+      run: node scripts/test-dash-presence.ts
+
     - name: bento/dash sync inbound
       # A peer cannot set this copy's room, docId, readonly, template,
       # format, version or policy — by relay op, by snapshot, or by a frame
