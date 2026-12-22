@@ -16,6 +16,13 @@ status is the authority. The first published version will say so here.
 
 The version that came out of watching somebody use 0.2.0.
 
+- **A new workbook contacts nobody until you share it.** Saving one used to be
+  enough: opening the file again connected it to a live session. Inviting
+  someone, sending a view-only copy or **Go live** turns sharing on, before the
+  copy is written. Files you already have behave as they did.
+- **"Save as new workbook…" leaves the live session.** The window stayed in the
+  old workbook's session and sent it the new one's edits. The same goes for
+  another file dropped onto a live window.
 - **Every workbook opens.** One whose first tab was a pivot did not open at
   all, nor one with no sheets or with a kind of sheet this build does not know
   in front. A workbook with nothing dash can draw gets a blank sheet and says

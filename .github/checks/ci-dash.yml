@@ -203,6 +203,12 @@ jobs:
         # where sheets should be: opened as files, and loaded over an open
         # workbook that has none of their sheets.
         run: node scripts/test-dash-open-any-browser.mjs
+      - name: a new dash workbook contacts nobody until it is shared
+        # Every way to make one, saved and reopened twice, opens no socket; every
+        # way to share one turns it on before the copy is written; older files
+        # join as they did; a live window given another workbook leaves the room.
+        # Sockets are recorded, never opened.
+        run: node scripts/test-dash-unshared-browser.mjs
       - name: Typing into a spreadsheet cell reads what was meant
         # The review's keystrokes: 10, $5, 15% then =SUM and =G13*G15 must say
         # 15.15 and 1.5 (they said 30 and 150). ISO and named-month dates are

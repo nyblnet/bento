@@ -572,6 +572,9 @@ fast-reconnect, refusal handling, the memory-only replay bookmark, the
 BroadcastChannel same-machine transport, the hello/need/ops/p/bye/snap frames,
 and dormant-until-shared eligibility.
 
+dash's credentials are minted switched off (`collab.on: false`); `startSharing` is
+the one thing that turns them on. DECISIONS 2026-12-22.
+
 **Ported, not imported:** `online.ts`. Slides' module reaches into slides'
 store, model and update modules, so importing it would pull the whole slides
 app into dash's bundle. PLATFORM §9 already names this: the collab engine and

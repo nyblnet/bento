@@ -96,6 +96,8 @@ export class ShareUi {
       toast: (kind, name) => host.toast(kind === 'joined' ? t('{name} joined', { name }) : t('{name} left', { name })),
     })
     host.session.onPeers(() => this.onPeersChanged())
+    // another workbook on screen: join ITS room if it arrived shared, as on opening
+    host.session.onAttach = () => this.tryJoin()
     this.sync()
   }
 
@@ -305,7 +307,7 @@ export class ShareUi {
     pop.append(el('div', 'dx-menu-sep'))
     if (st === 'off') {
       pop.append(this.action(ICONS.broadcast, t('Go live'),
-        t('Connect to the live session without saving a new copy — copies you sent earlier will meet you there.'), () => {
+        t('Connect to the live session without saving a new copy. Copies shared from this menu meet you there.'), () => {
           this.close()
           this.goLiveNow()
         }, 'golive'))
@@ -365,7 +367,12 @@ export class ShareUi {
   /** The menu's "Go live" row: on, then say so. The palette calls this too. */
   goLiveNow(): void {
     if (this.goLiveRefusal()) return
-    void this.goLive().then(() => this.host.toast(t('Live — send someone the file to bring them in')))
+    // The file on disk still says it is not shared, and a copy of THAT joins
+    // nothing: say to save first, and only then to send it.
+    const behind = collabOf(this.host.store.doc)?.on !== true
+    void this.goLive().then(() => this.host.toast(behind
+      ? t('Live — save this workbook, then send someone the file to bring them in')
+      : t('Live — send someone the file to bring them in')))
   }
 
   /** Turn the live session on (idempotent). Sharing a live copy calls it first. */

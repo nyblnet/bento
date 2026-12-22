@@ -81,10 +81,9 @@ const watch = (s: InstanceType<typeof Store>) => {
 
 console.log('starting, stopping and rotating sharing mark the workbook unsaved')
 {
-  // A workbook whose sharing was STOPPED. (A new one is minted with on:true
-  // and stays dormant until opted in — starting it changes no byte of the
-  // document, so there is nothing for the file to learn; that case is below.)
-  const s = new Store(fresh({ ...(await mintCollab()), on: false })), n = watch(s), sess = fakeSession()
+  // A new workbook, as minted: its sharing is OFF until somebody shares it.
+  const s = new Store(fresh({ ...(await mintCollab()) })), n = watch(s), sess = fakeSession()
+  ok(collabOf(s.doc)?.on === false, 'a new workbook\'s credentials are minted switched off')
   await startSharing(sess as never, s)
   ok(collabOf(s.doc)?.on === true, 'sharing is on in the document')
   ok(n.unsaved === 1, `starting marks it unsaved — the file must learn it is shared (${n.unsaved})`)
@@ -114,14 +113,22 @@ console.log('\nrotation keeps the CRDT stamp and published links (shared kernel 
   ok((after.sync as { tag?: string })?.tag === 'keepme', 'the CRDT sync stamp survived the rotation')
   ok(JSON.stringify(after.links) === JSON.stringify([{ url: 'https://pub/x' }]), 'published links survived the rotation (dash uses the kernel COLLAB_ROTATE_KEEP)')
   ok(after.ownerPriv !== oldPriv, 'the owner private key is fresh — access was revoked')
+  ok(after.on === true, 'a shared workbook stays shared, under its new room')
+  for (const [what, on, want] of [['a workbook older than the switch', undefined, true], ['one whose sharing was stopped', false, false]] as const) {
+    const c = { ...(await mintCollab()) } as Record<string, unknown>
+    if (on === undefined) delete c.on; else c.on = on
+    const x = new Store(fresh(c))
+    await rotateKeys(fakeSession() as never, x)
+    ok(collabOf(x.doc)?.on === want, `${what} is ${want ? 'still shared' : 'still off'} after a reset`)
+  }
   disconnectOnline(sess as never)
 }
 
 console.log('\nminting credentials for a NEW workbook stays silent')
 {
-  // and so does opting a never-saved workbook in: its credentials were minted
-  // on:true, so `startSharing` changes no byte of the document
-  const s0 = new Store(fresh({ ...(await mintCollab()) })), n0 = watch(s0), sess0 = fakeSession()
+  // and so does starting one that already says on:true: `startSharing` changes
+  // no byte of the document
+  const s0 = new Store(fresh({ ...(await mintCollab()), on: true })), n0 = watch(s0), sess0 = fakeSession()
   await startSharing(sess0 as never, s0)
   ok(n0.unsaved === 0, 'opting in a workbook already marked on changes nothing in it, and says nothing')
   disconnectOnline(sess0 as never)
@@ -129,8 +136,36 @@ console.log('\nminting credentials for a NEW workbook stays silent')
   const s = new Store(fresh()), n = watch(s)
   new SyncSession(s)
   await new Promise((r) => setTimeout(r, 50))
-  ok(!!collabOf(s.doc)?.room, 'the session minted credentials at creation')
+  ok(!!collabOf(s.doc)?.room && collabOf(s.doc)?.on === false, 'the session minted credentials at creation, switched off')
   ok(n.unsaved === 0, 'and did NOT mark the workbook unsaved — an untouched starter must close without a warning')
+}
+
+console.log('\na session belongs to one workbook')
+{
+  const book = (docId: string, room?: string): DashDoc => ({ ...fresh(room ? { room, key: 'k', on: true } : undefined), docId }) as DashDoc
+  const live = (doc: DashDoc) => {
+    const s = new Store(doc), sess = new SyncSession(s)
+    clearInterval((sess as unknown as { heartbeat: ReturnType<typeof setInterval> }).heartbeat)
+    const sent: string[] = []
+    let open = true
+    sess.addTransport((docId) => (docId === doc.docId
+      ? { kind: 'online', send: (f: { t: string }) => { if (open) sent.push(f.t) }, close: () => { open = false } }
+      : { kind: 'off', send: () => {}, close: () => {} }) as never)
+    const edit = (v: number): number => { const n = sent.length; s.commit({ op: 'setCells', sheet: 'sh', col: 'v', rids: [1], v: [v] }); return sent.length - n }
+    const stop = (): void => { clearInterval((sess as unknown as { heartbeat: ReturnType<typeof setInterval> }).heartbeat); for (const x of (sess as unknown as { transports: Array<{ close(): void }> }).transports) x.close() }
+    return { s, sess, edit, stop, isOpen: () => open }
+  }
+  {
+    const x = live(book('a', 'wss://r/d/wA'))
+    ok(x.edit(2) > 0, 'control: an edit leaves for the room')
+    x.s.replaceDoc(book('a', 'wss://r/d/wA'))
+    ok(x.isOpen() && x.edit(3) > 0, 'the same workbook replaced (a restored version, a JSON round trip) stays in its session')
+    x.s.replaceDoc(book('b'))
+    ok(!x.isOpen() && x.edit(4) === 0, 'another one in its place hangs up, and its edits reach nobody')
+    await new Promise((r) => setTimeout(r, 50))
+    ok(!!collabOf(x.s.doc)?.room && collabOf(x.s.doc)?.room !== 'wss://r/d/wA' && collabOf(x.s.doc)?.on === false && !x.sess.shareEligible(), 'it has a room of its own, switched off')
+    x.stop()
+  }
 }
 
 console.log('\ncopyCanWrite is an allowlist that fails closed')

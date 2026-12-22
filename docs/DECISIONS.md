@@ -19133,3 +19133,25 @@ what is shown.
 - **Mentions.** dash has no accounts: `@Name` mentions a name seen as a comment author or presence
   name, stored as plain text plus an additive `mentions: string[]`; no notification. Names are
   attacker-controlled and are only ever rendered with textContent.
+
+## 2026-12-22 — a new dash workbook contacts nobody until somebody shares it
+
+- **What.** dash mints a workbook's room and keys with `collab.on: false`; only `startSharing` turns it on.
+  They were minted on, so saving was enough: every later open of the file joined a room on the relay.
+  Owner's decision: new files only.
+- **Files from before are untouched.** `on: true`, and an older file with no `on`, join on opening as they
+  did. No prompt and no guessing: such a file does not say whether anybody meant to share it. A file with no
+  `collab` block at all has never had a room; it gets one, off.
+- **Sharing turns it on first, then writes the copy.** "Invite to edit…", "View-only copy…" and "Go live"
+  (menu and palette) all go through `startSharing`. The workbook's own file is then marked unsaved, and Go
+  live says to save it before sending it, because the copy on disk still says off.
+- **"Reset access…" keeps the switch where it was.** New keys are not a decision to share or to stop.
+- **A session belongs to one workbook** (`SyncSession.followReplacement`). After "Save as new workbook…" in a
+  live window, or another file dropped onto one, the window stayed in the old room and sent it the new
+  workbook's edits, under a button that said Share. A different ROOM now ends the session, and the new
+  workbook joins its own room only if it arrived shared. Content replaced under the same room stays in it.
+- **dash's own `mintCollab`** (`dash/src/sync/online.ts`) decides this, whatever the kernel's default is.
+- **Known, not changed:** dash never writes its sync state into the file (`stampInto` has no caller). Two
+  people who edit saved copies apart, close them, and then go live each keep their own version of those
+  edits; only later edits sync. Copies that were never closed do merge.
+- Held by `scripts/test-dash-unshared-browser.mjs` and `scripts/test-dash-share-dirty.ts`.

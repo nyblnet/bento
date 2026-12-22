@@ -141,9 +141,9 @@ export class SyncSession {
 
   /**
    * Should this workbook auto-connect on open? Only if it ARRIVED carrying
-   * collab credentials (somebody saved or shared it) or the user opted in this
-   * session. A freshly created workbook mints credentials but stays dormant —
-   * the starter document must never phone home (PLATFORM §5).
+   * collab credentials or the user opted in this session — and, either way, only
+   * if they are switched on (`sharingOn`): a new workbook's are minted off, so
+   * saving and reopening it contacts nobody (PLATFORM §5).
    */
   shareEligible(): boolean {
     return this.bornWithCollab || this.explicitShare
@@ -216,6 +216,7 @@ export class SyncSession {
     if (typeof store.beforePatch === 'function' && typeof store.afterPatch === 'function') {
       store.beforePatch((patches) => this.localPatches(patches))
       store.afterPatch(() => this.afterLocal())
+      this.followReplacement()
       return
     }
     const commit = store.commit.bind(store)
@@ -250,6 +251,42 @@ export class SyncSession {
       this.shipSnapshot()
     }
   }
+
+  /**
+   * A SESSION BELONGS TO ONE WORKBOOK. When another one takes its place — a fork
+   * ("Save as new workbook…"), a file dropped onto the window — leave the room
+   * and start again as that file would on opening. Staying connected sent every
+   * edit of the new workbook to the people in the old one's room, under a Share
+   * button that said nobody was there.
+   *
+   * The ROOM says which workbook it is. Content replaced under the same room (a
+   * JSON round trip, a restored version, an import) stays in its session.
+   */
+  private followReplacement() {
+    const store = this.store
+    const replace = store.replaceDoc.bind(store)
+    // A swap can come in two steps (about.ts `replaceWorkbook` carries a sheet
+    // over first): the second, in the same turn, is adopted afresh too.
+    let swapping = false
+    store.replaceDoc = (next: DashDoc) => {
+      const from = collabOf(store.doc)?.room, to = collabOf(next)?.room
+      const other = from !== to || (from === undefined && store.doc.docId !== next.docId)
+      if (!other && !swapping) { replace(next); return }
+      if (!swapping) {
+        this.broadcast({ t: 'bye', a: this.actor })
+        swapping = true
+        queueMicrotask(() => { swapping = false; this.onAttach?.() })
+      }
+      // hung up BEFORE the store changes: its listeners run inside `replace`
+      for (const tr of this.transports) tr.close()
+      this.transports = []
+      replace(next)
+      this.attach()
+    }
+  }
+
+  /** another workbook took the place of this one, and the session is its own now */
+  onAttach?: () => void
 
   /**
    * Mint ops for patches the store is about to apply, and drop the ones that

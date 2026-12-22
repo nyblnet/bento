@@ -1871,7 +1871,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   })
   app.querySelector('.dx-share-slot')!.replaceWith(share.wrap)
   share.wrap.before(presence.avatars)
-  // A workbook that ARRIVED shared — a saved file with its session on, an
+  // A workbook that ARRIVED shared — a file saved after somebody shared it, an
   // invite, a view-only copy — rejoins its room. A fresh workbook and a
   // template do not: `shareEligible` is false until the reader shares.
   share.tryJoin()
@@ -2828,6 +2828,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       // loading it and saying so.
       const v = validateDoc(r.doc)
       ensureDrawable(r.doc)
+      // The same workbook handed back without its keys (they are left out of
+      // "Copy document JSON"): the room is this file's and stays, as in About.
+      if (!r.doc.collab && r.doc.docId === store.doc.docId && store.doc.collab) r.doc.collab = store.doc.collab
       store.replaceDoc(r.doc)
       showFindings(findingsEl, v.findings.filter((f) => f.severity === 'fatal') as never)
       return true

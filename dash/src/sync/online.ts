@@ -177,10 +177,13 @@ export type CollabCreds = {
 }
 
 /**
- * Fresh collaboration credentials, minted at DOCUMENT CREATION and live by
- * default: the moment identity and keys exist, any copy of the file joins the
- * same room. Dormancy is enforced elsewhere (SyncSession.shareEligible) so a
- * workbook nobody has saved or shared never phones home.
+ * Fresh collaboration credentials, minted at DOCUMENT CREATION and switched OFF:
+ * the file carries its room and keys, and contacts nobody until somebody shares
+ * it (`startSharing`, the one place that turns it on). They were minted on, so
+ * merely saving a workbook made every later open of it join a room on the relay.
+ * A file that says `on: true`, or is older than the field, joins as it always did.
+ *
+ * dash's own copy of this function: the kernel's default does not decide it.
  *
  * The room id COMMITS to the owner's public key — `w` + b64url(SHA-256(pub)) —
  * so the relay pins the writer key trustlessly: a viewer holds the room id but
@@ -193,7 +196,7 @@ export async function mintCollab(): Promise<CollabCreds> {
   return {
     room: `${syncHost()}/d/w${b64u.enc(commit)}`,
     key: mintRoomKey(),
-    on: true,
+    on: false,
     v: 2,
     owner: kp.pub,
     ownerPriv: kp.priv,
@@ -786,7 +789,8 @@ export function joinFromDoc(session: SyncSession, store: Store): OnlineTransport
 }
 
 /** flip sharing on and connect — the "Start live session" action. Credentials
- *  already exist (minted at creation); this only arms them. */
+ *  already exist (minted at creation, off); this is what turns them on, and
+ *  every share route comes through here BEFORE it writes a copy. */
 export async function startSharing(session: SyncSession, store: Store): Promise<OnlineTransport | null> {
   if (offlineEnabled()) return null
   if (active) return active
@@ -825,8 +829,11 @@ export function stopSharing(session: SyncSession, store: Store) {
 /** revocation: mint a fresh room + key. Every previously sent copy loses
  *  access; only copies saved AFTER this can join future sessions. */
 export async function rotateKeys(session: SyncSession, store: Store) {
+  // New keys are not a decision to share, or to stop: a workbook that was
+  // shared stays so under its new room, and one that was not stays off.
+  const shared = sharingOn(store)
   stopSharing(session, store)
-  const fresh = await mintCollab()
+  const fresh = { ...(await mintCollab()), on: shared }
   const doc = store.doc as DashDoc & { collab?: CollabBlock }
   // fresh keys = the revocation; carry the rotate-survivors (sync, links) from
   // the old block (kernel/src/docfields.ts COLLAB_ROTATE_KEEP)
