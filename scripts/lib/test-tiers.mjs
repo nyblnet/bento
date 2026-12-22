@@ -189,6 +189,8 @@ export const ENTRIES = [
   { rig: 'test-dash-sparkline-browser.mjs', tier: 'full', alone: true, why: 'drives a browser (about 12 s here: five page loads, one a 1000-sparkline sheet and one a 200,000-value series) and times scroll repaints against a baseline, which a busy machine skews: alone in the release check. The maths and the colour rules are fast rows in test-dash-sparkline.ts' },
   { rig: 'test-dash-flashfill.ts', tier: 'fast', why: 'Flash Fill\'s 41-case corpus, refusals and both sheet kinds through a Store, in node (0.3 s)' },
   { rig: 'test-dash-flashfill-browser.mjs', tier: 'full', why: 'drives a browser (about 10 s here): ctrl+E on a spreadsheet and the Data menu on a dataset, measured in the built shell; the engine\'s rows are fast in test-dash-flashfill.ts' },
+  { rig: 'test-dash-pivot-showas.ts', tier: 'fast', why: 'pivot Show Values As, date grouping, sort and Top N against hand-computed Excel answers: pure node, under 1 s' },
+  { rig: 'test-dash-pivot-showas-browser.mjs', tier: 'full', why: 'drives the pivot field editor in a browser (about 13 s here: two page loads and a save); the numbers it reaches are held in test-dash-pivot-showas.ts (fast)' },
 ]
 
 /**
