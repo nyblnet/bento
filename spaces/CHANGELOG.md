@@ -381,6 +381,48 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   a callout used to draw the line outside the callout; it is now drawn in
   place, where it was typed.
 
+- **Toggle headings, and folding any section.** Two folds, for two different
+  people.
+
+  A **toggle heading** is the author's: Heading 1, 2 or 3 with a twist in front
+  of it that folds everything nested under it, like a toggle. Make one from the
+  `/` menu or Text ▾ (Toggle heading 1–3), from Turn into, or by typing `> `
+  then `# ` on an empty line (`## ` and `### ` for the smaller ones). Turning an
+  existing heading into a toggle heading takes its section with it — every
+  block up to the next heading of the same level moves inside — so "make this
+  part collapsible" is one step. Whether it starts open or shut is saved in the
+  file, is one undo step, and is the same for everyone in a live session.
+
+  **Folding a section** is the reader's: hover any heading and a chevron in the
+  margin folds everything after it up to the next heading of the same or a
+  higher level, as in Obsidian. A line under the heading says how much is
+  folded and opens it again. This is a view of the page, not an edit: it is
+  kept for you, per space and page, on this computer, survives a reload, never
+  goes into the file, never marks it unsaved, and never folds anything for the
+  person editing beside you. The page's ⋯ menu has **Fold all sections** and
+  **Unfold all sections**; on a phone a heading's block menu folds it.
+
+  **⌘⏎** folds or opens whatever holds the caret: the section of a heading, or
+  a toggle or toggle heading. **⌘F** opens any fold a hit is inside, and a
+  link to a block inside a folded section opens it and scrolls to the block.
+  Printing shows everything — paper has no chevron.
+
+  ⏎ around a fold now lands where you can see it: inside an open toggle or
+  toggle heading as its first line, and after the whole body of a shut one. ⏎
+  at the end of a folded heading unfolds it and starts the line right under
+  it, and ⏎ at the start of a heading or a toggle opens an empty line above
+  it instead of moving its words. (A shut toggle's new line used to land
+  between the toggle and its body, which drew the body outside the toggle.)
+
+  In Markdown a toggle heading is a `<details>` whose summary is the heading,
+  `<summary><h2>…</h2></summary>`, which GitHub and Obsidian draw collapsible;
+  it comes back as the same toggle heading, and GitHub's own collapsible
+  sections in that spelling import as toggle headings. In a deck it is its
+  heading and its content. A file with toggle headings opened in an older
+  version shows each one as an ordinary heading with its content under it,
+  and keeps the fold through a save there (checked against the previous
+  build).
+
 - **A timeline and a workload chart, as view layouts.** The one layout control
   cycles through two more shapes. `gantt` draws a bar per page from its start
   date to its due date, with today marked and overdue work outlined; `workload`

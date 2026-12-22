@@ -815,6 +815,68 @@ button.sp-callout-chip:hover { text-decoration: underline; text-underline-offset
 .sp-twist[aria-expanded='true'] { transform: rotate(90deg); }
 .sp-toggle-body { flex: 1 0 100%; padding-inline-start: 22px; }
 
+/* A TOGGLE HEADING (render.ts): the toggle's twist in front of the heading's
+   words, at the heading's own size, and the body AFTER the heading — a
+   heading holds phrasing content only — indented to where the words start.
+   The words take the rest of the line, so anything a design hangs after the
+   heading (the h2 bar, a calc answer) wraps under it rather than beside it. */
+.sp-b-th { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .3em; }
+.sp-b-th > .sp-twist {
+  flex: 0 0 .9em; padding: 0; font: inherit; font-size: .8em; line-height: inherit;
+  text-align: center;
+}
+.sp-b-th > .sp-twist:hover { color: var(--ink-2); }
+.sp-b-th > .sp-text { flex: 1 1 calc(100% - 1.1em); min-width: 0; }
+.sp-th-body { padding-inline-start: 26px; }
+/* a toggle heading CARD on a canvas holds its body (render.ts): a full line
+   under the words, in body type rather than the heading's */
+.sp-b-th > .sp-th-body {
+  flex: 1 0 100%; padding-inline-start: 0; font-weight: 400; font-style: normal;
+  letter-spacing: normal; text-transform: none; color: var(--ink);
+}
+.sp-b-h1.sp-b-th > .sp-th-body { font-size: calc(1em / 1.56); }
+.sp-b-h2.sp-b-th > .sp-th-body { font-size: calc(1em / 1.25); }
+.sp-b-h3.sp-b-th > .sp-th-body { font-size: calc(1em / 1.03); }
+
+/* A SECTION FOLD (foldui.ts) — this reader's, never the document's. The
+   chevron sits in the start margin just before the heading's words, where
+   Obsidian puts it, hover-revealed like the gutter and always shown while the
+   section is folded. It is absolutely placed and spans the heading's padding
+   box with the padding inherited, so it lines up with the first line in
+   every design, whatever a design does to a heading's spacing. */
+.sp-fold {
+  position: absolute; inset-inline-start: -26px; top: 0; padding: 0; padding-top: inherit;
+  width: 24px; border: 0; background: transparent; color: var(--ghost); cursor: pointer;
+  font: inherit; line-height: inherit; opacity: 0; transition: opacity .12s;
+}
+.sp-fold svg { display: block; height: 1.65em; height: 1lh; width: 16px; margin: 0 auto; transition: transform .14s; }
+.sp-fold:hover { color: var(--ink-2); }
+.sp-b:hover > .sp-fold, .sp-fold:focus-visible, .sp-sec-shut > .sp-fold { opacity: 1; }
+.sp-fold[aria-expanded='false'] svg { transform: rotate(-90deg); }
+[dir='rtl'] .sp-fold[aria-expanded='false'] svg { transform: rotate(90deg); }
+/* the editor's gutter steps aside for it on a heading that has one */
+@media (min-width: 821px) {
+  .sp-b.sp-foldable > .sp-gutter { inset-inline-start: -78px; }
+  /* in a callout the margin is the callout's own padding and border: the
+     chevron goes outside the box, beside the grip, never across the border */
+  .sp-callout-body > .sp-b.sp-foldable > .sp-gutter { inset-inline-start: -96px; }
+  .sp-callout-body > .sp-b > .sp-fold { inset-inline-start: -44px; }
+}
+@media (hover: none) { .sp-fold { opacity: .7; } }
+/* screen only: on paper a folded section prints (and keeps its own layout —
+   a print `display: revert` here would undo every author display, the to-do's
+   flex row among them) */
+@media screen { .sp-fold-away { display: none !important; } }
+/* what a folded section holds, said under its heading — and the way to open it
+   where there is no hover to find the chevron with */
+.sp-fold-more {
+  display: inline-flex; align-items: center; gap: 4px; margin: 0 0 4px; padding: 1px 8px;
+  border: 1px solid var(--line); border-radius: 999px; background: transparent;
+  font: inherit; font-size: 12px; line-height: 18px; color: var(--muted); cursor: pointer;
+}
+.sp-fold-more::before { content: '…'; letter-spacing: 1px; }
+.sp-fold-more:hover { color: var(--ink-2); background: var(--chrome-2); }
+
 .sp-b-image figure { margin: 12px 0; }
 /* AN IMAGE ON A DARK GROUND. A photograph is fine; a screenshot, a diagram
    or a logo exported with a transparent background is a shape floating in
@@ -1257,6 +1319,10 @@ a.sp-embed-src:hover { color: var(--ink); text-decoration: underline; }
      coming out of the prose. */
   .sp-gutter .sp-ghost { width: 34px; height: 32px; }
   .sp-gutter .sp-ghost svg { width: 17px; height: 17px; }
+  /* the margin holds ONE control and it is the grip; a section folds from the
+     grip's menu here and opens from its "{n} more" line. In the reading view
+     the grip is gone, so the chevron has the margin. */
+  .sp-app:not(.sp-reading) .sp-fold { display: none; }
   .sp-title { font-size: 27px; }
 }
 
@@ -1280,7 +1346,10 @@ a.sp-embed-src:hover { color: var(--ink); text-decoration: underline; }
   .sp-bar, .bkp, .sp-side, .sp-insp, .sp-banner, .sp-gutter, .sp-scrim, .sp-langchip { display: none !important; }
   .sp-tb-tools, .sp-tb-grip { display: none !important; }
   .sp-main { overflow: visible; --sp-pad-x: 0px; --sp-pad-y: 0px; padding: 0; background: #fff; }
-  .sp-toggle-body[hidden] { display: block !important; }  /* toggles print OPEN */
+  .sp-toggle-body[hidden], .sp-th-body[hidden] { display: block !important; }  /* toggles print OPEN */
+  /* …and so does a section this reader folded on screen (its hiding rule is
+     @media screen): paper has no chevron */
+  .sp-fold, .sp-fold-more { display: none !important; }
   .sp-b-h1, .sp-b-h2, .sp-b-h3, .sp-title { break-after: avoid; }
   .sp-b-code, .sp-b-image figure, .sp-b-quote { break-inside: avoid; }
   /* A TABLE ON PAPER. The scroller is a screen affordance and would CLIP on

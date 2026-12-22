@@ -116,6 +116,9 @@ const RIGS = [
   // columns: the model, the Markdown, the older-build path, the CRDT and the
   // deck (bundled: the exporter reaches the kernel's save modules)
   { name: 'columns', file: 'scripts/test-spaces-columns.ts', bundle: true },
+  // toggle headings and section folds: the section rule, ⏎ around folds,
+  // Turn into, the Markdown round trip and what an older build sees
+  { name: 'toggle-headings', file: 'scripts/test-spaces-toggle-headings.ts', bundle: true },
   { name: 'size',    file: 'scripts/test-spaces-size.mjs' },
   // Revision tracking has no timezone dependency; the browser rig needs the
   // built spaces shell and Playwright/Chrome (the CI browser job provides both).
@@ -165,6 +168,9 @@ const RIGS = [
   // right-click menus with trusted input, and the accessibility tree, on the built shell
   { name: 'ctxmenu-browser', file: 'scripts/test-spaces-ctxmenu-browser.mjs' },
   { name: 'a11y-browser', file: 'scripts/test-spaces-a11y-browser.mjs' },
+  // toggle headings and section folds driven with trusted input in the built
+  // shell: fold by the chevron, reload, a fresh profile, find, links, ⌘⏎
+  { name: 'toggle-headings-browser', file: 'scripts/test-spaces-toggle-headings-browser.mjs' },
   // drives the BUILT shell in Chrome; self-skips outside CI without one
   { name: 'chrome',  file: 'scripts/test-spaces-chrome.ts' },
 ]

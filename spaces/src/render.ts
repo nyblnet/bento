@@ -15,7 +15,7 @@ import { sanitizeInline, inertBody, esc } from './sanitize'
 import { decorateTags } from './tags.ts'
 import { tokenize } from './highlight'
 import { t, locale } from './i18n'
-import { TAG_OF, LIST_OF, SPEC, TONE, mediaPlayback } from './blocks'
+import { TAG_OF, LIST_OF, SPEC, TONE, mediaPlayback, isToggleHeading } from './blocks'
 import {
   fieldByKey, fieldsOf, optionOf, viewRows, headerLength, propBlockOf,
   passesFilter, filterCount, unknownFilterKeys, unknownSourceKeys,
@@ -240,12 +240,25 @@ export function renderBlocks(page: Page, doc: SpacesDoc, opts: RenderOpts = {}):
     // is registry data (blocks.ts `container`), not a name test here — the
     // second container type is what turned `b.type === 'toggle'` from a fact
     // into a bug waiting for the third one.
-    const container = SPEC.get(b.type)?.container
+    //
+    // A TOGGLE HEADING is the one container whose answer is per block rather
+    // than per type (blocks.ts containerOf), and the one whose body goes AFTER
+    // it instead of inside: a heading holds phrasing content only, and a
+    // paragraph inside an <h2> would be read as part of the heading's name and
+    // set in its size and weight. `data-fold-of` ties the body to its heading.
+    const th = isToggleHeading(b)
+    const container = SPEC.get(b.type)?.container ?? (th ? 'fold' : undefined)
     if (container) {
       const body = document.createElement('div')
-      body.className = `sp-${b.type}-body`
+      body.className = th ? 'sp-th-body' : `sp-${b.type}-body`
       if (container === 'fold' && !(opts.forceOpen || b.open)) body.hidden = true
-      node.appendChild(body)
+      if (th) {
+        body.dataset.foldOf = b.id
+        // …except as a CARD on a canvas, which is one box placed by itself:
+        // there the body rides inside it, as a toggle card's does
+        if (node.classList.contains('sp-cv-card')) node.appendChild(body)
+        else node.after(body)
+      } else node.appendChild(body)
       stack.push([b.id, body, b.type])
       list = null
     } else if (kind) {
@@ -785,18 +798,18 @@ export function renderBlock(b: Block, doc: SpacesDoc, opts: RenderOpts = {}, cal
     }
 
     case 'toggle': {
-      const twist = document.createElement('button')
-      twist.className = 'sp-twist'
-      twist.type = 'button'
-      twist.setAttribute('aria-expanded', String(!!(opts.forceOpen || b.open)))
-      twist.setAttribute('aria-label', t('Toggle section'))
-      twist.textContent = '▸'
-      el.appendChild(twist)
+      el.appendChild(twistFor(b, opts))
       hostAndAnswer(el, b, opts, calc)
       return el
     }
 
     default:
+      // a toggle heading is its heading, with the toggle's twist in front of
+      // the words (the body is opened by renderBlocks, after the heading)
+      if (isToggleHeading(b)) {
+        el.classList.add('sp-b-th')
+        el.appendChild(twistFor(b, opts))
+      }
       hostAndAnswer(el, b, opts, calc)
       return el
   }
@@ -1014,6 +1027,18 @@ function calloutMark(host: HTMLElement, b: Block, known: string): void {
     return
   }
   host.innerHTML = ICONS[(TONE.get(known) ?? TONE.get('note')!).icon]
+}
+
+/** A fold's twist: a toggle's, and a toggle heading's — ONE control, so the
+ *  editor's `.sp-twist` wiring (one commit of `open`) serves both. */
+function twistFor(b: Block, opts: RenderOpts): HTMLButtonElement {
+  const twist = document.createElement('button')
+  twist.className = 'sp-twist'
+  twist.type = 'button'
+  twist.setAttribute('aria-expanded', String(!!(opts.forceOpen || b.open)))
+  twist.setAttribute('aria-label', t('Toggle section'))
+  twist.textContent = '▸'
+  return twist
 }
 
 /**
