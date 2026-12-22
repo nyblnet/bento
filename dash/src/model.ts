@@ -21,6 +21,7 @@
 // and reships the whole column on every edit under collab.
 
 import { validatePlacements } from './placement.ts'
+import { keyComments } from './commentparts.ts'
 
 export const FORMAT = 'bento/dash'
 export const FORMAT_VERSION = 1
@@ -991,6 +992,14 @@ export function parseDoc(json: string): ParseResult {
   // identity once and keeps it.
   const docId = typeof raw.docId === 'string' && raw.docId ? raw.docId : newDocId()
   if (docId !== raw.docId) repairs.push({ what: 'doc-id', id: '', became: docId })
+  if (!frozen) {
+    for (const s of sheets) {
+      const own = s as { comments?: unknown }
+      if (!Array.isArray(own.comments)) continue
+      own.comments = JSON.parse(JSON.stringify(own.comments)) // the caller keeps what it passed
+      for (const x of keyComments(own)) repairs.push({ what: x.id ? 'duplicate-id' : 'missing-id', ...x })
+    }
+  }
   const doc = { ...raw, format: FORMAT, version, docId, sheets } as unknown as DashDoc
   // A placement that cannot be honoured is dropped, and the table fills its own
   // sheet — what an older build shows for it anyway. NOT for a frozen file: a

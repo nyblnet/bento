@@ -68,8 +68,46 @@ export function buildThread(
   return out as Comment
 }
 
+/**
+ * Give every reply of every thread an id of its own, and every thread one that
+ * can name a register. A hand-written or agent-written file may leave a reply's
+ * id out or repeat one; such a reply cannot be a part, so two copies of the file
+ * could never agree about its thread again. The ids are a function of the list
+ * alone: every copy of one file mints the same. Returns what was changed.
+ */
+export function keyComments(sheet: unknown): Array<{ id: string; became: string }> {
+  const out: Array<{ id: string; became: string }> = []
+  const list = isObj(sheet) ? sheet.comments : undefined
+  if (!Array.isArray(list)) return out
+  const mint = (item: Record<string, unknown>, stem: string, taken: Set<string>): void => {
+    const was = typeof item.id === 'string' ? item.id : ''
+    const base = was.split(NS).join('') || stem
+    let id = base
+    for (let i = 2; taken.has(id); i++) id = `${base}~${i}`
+    item.id = id
+    out.push({ id: was, became: id })
+  }
+  const own = (items: unknown[]): Set<string> => new Set(items.map(idOf).filter((x): x is string => keyable(x)))
+  const threads = own(list)
+  list.forEach((c, i) => {
+    if (!isObj(c)) return
+    // (a thread with no id at all is an entry nothing here can address: left as it is)
+    if (typeof c.id === 'string' && !keyable(c.id)) mint(c, `thread-${i + 1}`, threads)
+    if (!Array.isArray(c.replies)) return
+    const taken = own(c.replies)
+    const seen = new Set<string>()
+    c.replies.forEach((r, k) => {
+      if (!isObj(r)) return
+      if (!keyable(r.id) || seen.has(r.id)) { mint(r, `reply-${k + 1}`, taken); taken.add(r.id as string) }
+      seen.add(r.id as string)
+    })
+  })
+  return out
+}
+
 /** The parts of a thread as register key → value, or null when a reply has no
- *  id this engine can key (a hand edit) — the caller falls back to a snapshot. */
+ *  id this engine can key, which `keyComments` leaves none of. An entry that is
+ *  no reply at all is not a part: it stays where it is in the file. */
 export function threadParts(c: unknown): Map<string, unknown> | null {
   const m = new Map<string, unknown>()
   if (!isObj(c)) return m
@@ -78,9 +116,10 @@ export function threadParts(c: unknown): Map<string, unknown> | null {
   if (r) m.set(CM_RES, r)
   const reps = c.replies
   if (reps !== undefined) {
-    if (!Array.isArray(reps)) return null
+    if (!Array.isArray(reps)) return m
     for (const rep of reps) {
-      if (!isObj(rep) || !keyable(rep.id)) return null
+      if (!isObj(rep)) continue
+      if (!keyable(rep.id)) return null
       m.set(cmReplyKey(rep.id), rep)
     }
   }

@@ -18699,10 +18699,15 @@ and its mutant rig.
   hold different contents and stay different where they differed; edits made after both open do sync. dash
   has not been released, so no such rooms exist outside development. The kernel's SYNC_V is another format
   and stays 2. `test-dash-comment-oldbuild.ts` runs the real old build, sessions, files and snapshots.
-- **A whole list still reaches the engine** (`setSheetProps {comments}` is a legal patch). It is read as
-  ADDITIONS only: each part in it is a write in a class below every part write (stamp − 2^52), ordered
+- **A whole list committed by a script** (`setSheetProps {comments}`, legal, never sent by the UI) is turned
+  into the thread writes it amounts to at its author, whose copy would otherwise be alone with it. A list
+  that still arrives from a peer is read as ADDITIONS only: each part in it is a write in a class below every part write (stamp − 2^52), ordered
   within the class by the list's stamp, and a part it lacks says nothing. So copies agree in every delivery
   order, and a list never erases or reverts a part somebody wrote.
+- **Every reply has an id of its own.** A file may omit or repeat one; opening it fills them in from the
+  list alone, so every copy mints the same ones (`keyComments`, reported as a repair). An op naming a reply
+  or thread no register can hold is refused before its register moves.
+- **A delete parks what only the file said too**, so undoing it gives that back on every copy that had it.
 - **Undo** (2026-12-22) carries the thread as the step left it (`setComment.from`) and reverts, part by
   part, only what is still that way. A reply made since survives, a thread deleted since stays deleted,
   and undoing the add of a comment somebody has answered leaves it. `commentparts.ts revertThread`.

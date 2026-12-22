@@ -320,14 +320,108 @@ console.log('\nlive, neither version hears the other')
   ok(JSON.stringify(O2.store.doc) === o2 && o2 === o0 && !O2.take().length && !O2.s.peers().length, 'and the old build takes nothing of it either')
 }
 
+console.log('\na whole list that reached one copy travels by its snapshot')
+{
+  const O = new Peer(OLDB, 'O'), A = new Peer(NEW, 'A'), C = new Peer(NEW, 'C')
+  O.reply('file1', 'listed'); const n = O.add('listed thread'); A.receive(O.take())
+  A.reply('file1', 'from A'); A.take()
+  C.reply('file1', 'from C'); C.take()
+  const snap = (p: Peer): [any, any] => [clone(p.doc), clone(p.state.toJSON())]
+  const [ad, as] = snap(A), [cd, cs] = snap(C)
+  C.state.mergeSnapshot(C.doc, ad, as); A.state.mergeSnapshot(A.doc, cd, cs)
+  ok(shown(A) === shown(C) && !!C.thread(n) && ['listed', 'from A', 'from C'].every((x) => texts(C.thread('file1')).includes(x)), `both copies hold the list's thread and every reply (${texts(C.thread('file1'))})`)
+}
+
+/** What a room shows, and shows again after snapshots, saving and reopening. */
+const settled = (cs: Copy[]): boolean => {
+  quiet(cs)
+  const one = new Set(cs.map(said)).size === 1
+  for (const c of cs) c.s.shipSnapshot()
+  quiet(cs)
+  const again = cs.map((c) => new Copy(NEW, c.save()))
+  for (const c of again) c.s.hello()
+  quiet(again)
+  return one && new Set(again.map(said)).size === 1 && said(again[0]) === said(cs[0])
+}
+const NS = '\u001f'
+const part = (a: string, l: number, node: string, k: string, v?: unknown): any => ({ t: 'ops', a, pv: 3, ops: [{ a, s: 1, l, op: 'set', n: node, k, ...(v === undefined ? {} : { v }) }] })
+
+console.log('\nreplies nobody could name: malformed ops, and files written by hand')
+{
+  const T = JSON.stringify(shared()), node = `m${NS}sh1${NS}file1`
+  const good = part('X', 5, node, `y${NS}r1`, { id: 'r1', author: 'X', at: AT, text: 'honest' })
+  for (const [name, bad] of [
+    ['a reply that is a string', part('Y', 6, node, `y${NS}r1`, 'junk')],
+    ['a reply with no id', part('Y', 6, node, `y${NS}r2`, { author: 'Y', at: AT, text: 'x' })],
+    ['a reply under an empty id', part('Y', 6, node, `y${NS}`, { id: '', author: 'Y', at: AT, text: 'x' })],
+    ['a reply naming somebody else\'s', part('Y', 6, node, `y${NS}r2`, { id: 'fr', author: 'Y', at: AT, text: 'x' })],
+    ['a thread whose id has a separator', part('Y', 6, `${node}${NS}z`, 'b', { author: 'Y', at: AT, text: 'x', anchor: { kind: 'sheet' } })],
+  ] as const) {
+    const A = new Copy(NEW, T), B = new Copy(NEW, T)
+    A.hear(good); A.hear(bad); B.hear(bad); B.hear(good)
+    A.resolve('file1'); B.reply('file1', 'honest too'); quiet([A, B])
+    A.commit(NEW.C.editCommentPatch(A.sheet, 'file1', 'edited'))
+    ok(settled([A, B]) && B.thread('file1')!.text === 'edited' && B.thread('file1')!.resolved === true && texts(A.thread('file1')).includes('honest too'), `${name}: the room still agrees, and later edits to the thread arrive`)
+  }
+  for (const [name, replies] of [
+    ['a reply without an id', [{ author: 'F', at: AT, text: 'one' }]],
+    ['two replies with one id', [{ id: 'd', author: 'F', at: AT, text: 'one' }, { id: 'd', author: 'F', at: AT, text: 'two' }]],
+    ['an entry that is no reply', ['note to self', { id: 'd', author: 'F', at: AT, text: 'one' }]],
+  ] as const) {
+    const d = shared(); d.sheets[0].comments[0].replies = replies
+    const A = new Copy(NEW, JSON.stringify(d)), B = new Copy(NEW, JSON.stringify(d))
+    A.reply('file1', 'a'); B.resolve('file1')
+    const fine = settled([A, B]), t = JSON.stringify(B.thread('file1'))
+    ok(fine && A.thread('file1')!.resolved === true && t.includes('"a"') && replies.every((r) => t.includes(typeof r === 'string' ? r : r.text)), `a file with ${name}: a reply and a Resolve both arrive, and nothing in it is lost`)
+  }
+}
+
+console.log('\na whole list committed by a script is the edits it amounts to')
+{
+  const T = JSON.stringify(shared())
+  const A = new Copy(NEW, T), B = new Copy(NEW, T)
+  A.commit(NEW.C.editCommentPatch(A.sheet, 'file1', 'by hand')); quiet([A, B])
+  B.reply('file1', 'meanwhile')
+  const list = clone(A.sheet.comments); list[0].text = 'by script'; list.splice(1, 1)
+  list.push({ id: 'new1', anchor: { kind: 'sheet' }, author: 'S', text: 'added', at: AT })
+  A.store.commit({ op: 'setSheetProps', sheet: 'sh1', props: { comments: list } })
+  ok(settled([A, B]) && B.thread('file1')!.text === 'by script' && !B.thread('file2') && !!B.thread('new1') && texts(A.thread('file1')).includes('meanwhile'),
+    'its edit, its removal and its new thread all arrive, and a reply made meanwhile stays')
+  A.store.undo()
+  ok(settled([A, B]) && B.thread('file1')!.text === 'by hand' && !!B.thread('file2') && !B.thread('new1'), 'and undoing it is heard too')
+  A.store.commit({ op: 'setSheetProps', sheet: 'sh1', props: {}, drop: ['comments'] })
+  ok(settled([A, B]) && !B.list.length && B.sheet.comments === undefined, 'as is dropping the list')
+}
+
+console.log('\nundoing a delete gives back what only the file said')
+{
+  const d = shared()
+  const { replies, ...body } = d.sheets[0].comments[0]
+  d.sheets[0].comments[0] = { ...body, resolved: true, replies: [...replies, { id: 'only', author: 'O', at: AT, text: 'only in this file' }] }
+  const V = JSON.stringify(d)
+  const U = new Copy(NEW, JSON.stringify(shared())), L1 = new Copy(NEW, V), L2 = new Copy(NEW, V)
+  U.drop('file1'); U.store.undo(); const live = U.take(); U.s.shipSnapshot(); const snap = U.take()
+  for (const f of [...live, ...snap]) L1.hear(f)
+  for (const f of [...snap, ...live]) L2.hear(f)
+  ok(said(L1) === said(L2) && texts(L1.thread('file1')).includes('only in this file') && L1.thread('file1')!.resolved === true, `two copies of one file agree, whichever way they heard it (${texts(L1.thread('file1'))} / ${texts(L2.thread('file1'))})`)
+}
+
 console.log('\nrandom rooms of real sessions: the old build talks, ships snapshots and hands out its file')
 {
   const mulberry32 = (seed: number) => { let t = seed >>> 0; return () => { t += 0x6d2b79f5; let r = Math.imul(t ^ (t >>> 15), 1 | t); r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r; return ((r ^ (r >>> 14)) >>> 0) / 4294967296 } }
   const SEEDS = Number(process.env.SEEDS ?? 80)
   let split = 0, opened = 0, heard = 0, leaked = 0, handed = 0
+  const RealDate = Date, realRandom = Math.random
   for (let seed = 1; seed <= SEEDS; seed++) {
     const rnd = mulberry32(seed)
     const pick = <X>(xs: X[]): X => xs[Math.floor(rnd() * xs.length)]
+    // Ids and times come from the seed, so a seed replays; and no two entries
+    // share a moment, so the lists compare byte for byte. (Threads written in
+    // one millisecond may be LISTED either way round on two copies.)
+    let clock = Date.parse('2026-12-02T00:00:00.000Z')
+    const ids = mulberry32(seed + 1e6)
+    globalThis.Date = class extends RealDate { constructor(...a: any[]) { if (a.length) super(...a as [any]); else super(clock += 7) } static now(): number { return (clock += 7) } } as never
+    Math.random = ids
     const text = JSON.stringify(shared())
     const O = new Copy(OLDB, text)
     const cs = [new Copy(NEW, text), new Copy(NEW, text), new Copy(NEW, text), O]
@@ -364,6 +458,7 @@ console.log('\nrandom rooms of real sessions: the old build talks, ships snapsho
     for (;;) { ship(); const ks = [...q.keys()].filter((x) => q.get(x)!.length); if (!ks.length) break; for (const x of ks) all()[Number(x.split('>')[1])].hear(q.get(x)!.shift()) }
     for (const group of [cs.slice(0, 3), late]) if (!group.every((c) => said(c) === said(group[0]))) { split++; if (split < 3) console.log(`  seed ${seed}:\n   ${said(group[0])}\n   ${said(group.find((c) => said(c) !== said(group[0]))!)}`) }
     if (said(O).includes('new ')) heard++
+    globalThis.Date = RealDate; Math.random = realRandom
   }
   ok(split === 0, `${SEEDS} rooms: the version 3 copies agree with those they started level with (${split} groups do not)`)
   ok(handed === SEEDS && opened === 0, `the old build's file opened with exactly its threads, every time (${handed} files, ${opened} wrong)`)

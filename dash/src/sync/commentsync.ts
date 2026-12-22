@@ -53,7 +53,7 @@
 import { applyPatch, type Patch } from '../store.ts'
 import type { Comment, DashDoc, Sheet } from '../model.ts'
 import {
-  CM_BODY, CM_GONE, CM_RES, bodyOf, buildThread, clone, cmReplyKey, idOf, isObj, keyable, resOf, revertThread,
+  CM_BODY, CM_GONE, CM_RES, bodyOf, buildThread, clone, cmReplyKey, idOf, isObj, keyComments, keyable, resOf, revertThread,
   slotFor, stableText, threadOf, threadParts,
 } from '../commentparts.ts'
 
@@ -109,6 +109,7 @@ export function mintComment(
   const raw = sheet && Array.isArray(sheet.comments) ? sheet.comments as unknown[] : []
   const prev = raw.find((c) => idOf(c) === p.id)
   if (p.comment === undefined) return prev === undefined ? [] : [[CM_GONE, true]]
+  keyComments({ comments: [p.comment] })
   const before = threadParts(prev)
   const after = threadParts(p.comment)
   if (!before || !after) return null
@@ -119,8 +120,8 @@ export function mintComment(
   const nextReps = Array.isArray(nextObj.replies) ? nextObj.replies : []
   const byId = new Map(nextReps.map((r) => [idOf(r), r]))
   const had = new Set(prevReps.map(idOf))
-  const reps = prevReps.filter((r) => byId.has(idOf(r))).map((r) => byId.get(idOf(r)))
-  for (const r of nextReps) if (!had.has(idOf(r))) reps.splice(slotFor(reps, r), 0, r)
+  const reps = prevReps.filter((r) => !isObj(r) || byId.has(idOf(r))).map((r) => (isObj(r) ? byId.get(idOf(r)) : r))
+  for (const r of nextReps) if (isObj(r) && !had.has(idOf(r))) reps.splice(slotFor(reps, r), 0, r)
   p.comment = buildThread(bodyOf(nextObj), resOf(nextObj), reps)
   if (prev === undefined) p.at = slotFor(raw, p.comment)
   const out: Array<[string, unknown]> = []
@@ -158,7 +159,10 @@ const commentsOf = (sheet: Sheet): unknown[] => {
 
 const isGone = (eng: Engine, node: string): boolean => eng.stash[node]?.[CM_GONE]?.v === true
 
-/** Park every registered part of a thread that is about to be removed. */
+/** Below every list: what the file held before anybody wrote to it. */
+const FILE_REG: Reg = [-Number.MAX_SAFE_INTEGER, '']
+
+/** Park every part of a thread that is about to be removed. */
 export function parkThread(eng: Engine, node: string, thread: unknown): void {
   const parts = threadParts(thread)
   if (!parts) return
@@ -173,6 +177,12 @@ export function parkThread(eng: Engine, node: string, thread: unknown): void {
     const st = (eng.stash[node] ??= {})
     if (st[k] && cmpReg(st[k].r, r) === 0) continue
     st[k] = v === undefined ? { r: [r[0], r[1]] } : { v: clone(v), r: [r[0], r[1]] }
+  }
+  // And what only this copy's FILE says: nobody else may have it to give back
+  // when the delete is undone. Its register says so, and any write beats it.
+  for (const [k, v] of parts) {
+    if (k in regs || eng.stash[node]?.[k]) continue
+    ;(eng.stash[node] ??= {})[k] = { v: clone(v), r: [...FILE_REG] }
   }
 }
 
@@ -228,6 +238,7 @@ export function applyCommentPart(
       next = buildThread(bodyOf(cur), isObj(v) ? clone(v) : undefined, Array.isArray(cur.replies) ? cur.replies : [])
     } else {
       const rid = key.slice(2)
+      if (isObj(v)) v = { ...v, id: rid } // the key names the reply, as the node names the thread
       const reps = Array.isArray(cur.replies) ? [...cur.replies] : []
       const at = reps.findIndex((x) => idOf(x) === rid)
       if (v === undefined) {
@@ -262,8 +273,8 @@ export function reconcileComments(eng: Engine, doc: DashDoc): boolean {
     if (!st[CM_BODY] && !commentsOf(sheet).some((c) => idOf(c) === id)) continue
     delete eng.stash[node]
     for (const [k, ent] of Object.entries(st).sort((a, b) => Number(b[0] === CM_BODY) - Number(a[0] === CM_BODY))) {
-      const r = eng.regs[node]?.[k]
-      if (!r || cmpReg(r, ent.r) !== 0) continue
+      const r = eng.regs[node]?.[k] ?? FILE_REG // no register: only the file speaks of it
+      if (cmpReg(r, ent.r) !== 0) continue
       if (applyCommentPart(eng, doc, node, k, 'v' in ent ? ent.v : undefined, r)) changed = true
     }
   }
@@ -298,8 +309,6 @@ export function reconcileComments(eng: Engine, doc: DashDoc): boolean {
 
 /** Below every real stamp: a lamport clock counts from 1. */
 const OLD = 2 ** 52
-/** Below every list: what the file held before anybody wrote to it. */
-const FILE_REG: Reg = [-Number.MAX_SAFE_INTEGER, '']
 
 const oldReg = (r: Reg): Reg => [Math.max(1, Math.min(r[0], OLD - 1)) - OLD, r[1]]
 
@@ -307,11 +316,17 @@ const oldReg = (r: Reg): Reg => [Math.max(1, Math.min(r[0], OLD - 1)) - OLD, r[1
 export const trueReg = (r: Reg): Reg => (r[0] < 0 && r[1] !== '' ? [r[0] + OLD, r[1]] : r)
 
 /**
- * Can this part op mean anything? A body must be an object, and a stamp is at
- * least 1. Asked before the register moves: an op that advanced it and drew
+ * Can this part op mean anything? A body and a reply must be objects, their ids
+ * ones that can name a register, and a stamp at least 1. Asked before the register moves: an op that advanced it and drew
  * nothing would hide an older good one on some replicas and not others.
  */
-export const isPartOp = (key: string, v: unknown, l: number): boolean => l >= 1 && (key !== CM_BODY || isObj(v))
+export const isPartOp = (node: string, key: string, v: unknown, l: number): boolean => {
+  if (!(l >= 1) || !keyable(cmId(node))) return false
+  if (key === CM_BODY) return isObj(v)
+  // absent = the reply was deleted; anything else must be a reply
+  if (key[0] === 'y') return isReplyKey(key) && keyable(key.slice(2)) && (v === undefined || isObj(v))
+  return true
+}
 
 /** The part writes in an old build's comment list, or [] for anything else. */
 export function listParts(sheet: string, list: unknown): Array<{ node: string; key: string; v: unknown }> {

@@ -155,7 +155,8 @@
 import { applyPatch, readCell, type Patch } from '../store.ts'
 import { APPEARANCE_FIELDS } from '../model.ts'
 import { CM_GONE, applyCommentPart, cmNode, isCmNode, isPartOp, mergeOldList, mintComment, parkThread, reconcileComments, remotePart, trueReg } from './commentsync.ts'
-import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnData, DashDoc, Sheet, TableSheet } from '../model.ts'
+import { idOf, keyComments, keyable } from '../commentparts.ts'
+import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnData, Comment, DashDoc, Sheet, TableSheet } from '../model.ts'
 
 /**
  * Sync format version — stamped into SyncStateJSON (`v`) and every wire frame
@@ -1131,11 +1132,14 @@ export class DashSync {
       }
       case 'setSheetProps': {
         const n = shNode(p.sheet)
+        this.mintCommentList(doc, p, push)
         for (const [k, v] of Object.entries(p.props)) {
+          if (k === 'comments') continue // minted above, thread by thread
           const o = push<SetOp>({ ...this.stamp(), op: 'set', n, k, v: clone(v) })
           this.setReg(n, k, [o.l, o.a])
         }
         for (const k of p.drop ?? []) {
+          if (k === 'comments') continue
           const o = push<SetOp>({ ...this.stamp(), op: 'set', n, k })
           this.setReg(n, k, [o.l, o.a])
         }
@@ -1153,19 +1157,7 @@ export class DashSync {
         break
       }
       case 'setComment': {
-        // Per-PART registers on a virtual thread node — see commentsync.ts.
-        const sets = mintComment(doc, p, this)
-        if (!sets) { this.unsynced = true; break }
-        const n = cmNode(p.sheet, p.id)
-        if (p.comment === undefined && sets.length) {
-          const sheet = doc.sheets.find((s) => s.id === p.sheet) as { comments?: Array<{ id?: unknown }> } | undefined
-          parkThread(this, n, sheet?.comments?.find((c) => c && c.id === p.id))
-        }
-        for (const [k, v] of sets) {
-          const o = push<SetOp>({ ...this.stamp(), op: 'set', n, k, ...(v === undefined ? {} : { v: clone(v) }) })
-          this.setReg(n, k, [o.l, o.a])
-          if (k === CM_GONE && v === true) (this.stash[n] ??= {})[k] = { v: true, r: [o.l, o.a] }
-        }
+        this.mintThread(doc, p, push)
         break
       }
       default:
@@ -1177,9 +1169,60 @@ export class DashSync {
     }
   }
 
+  /** One `setComment` as per-PART registers on a virtual thread node — see
+   *  commentsync.ts. */
+  private mintThread(doc: DashDoc, p: Extract<Patch, { op: 'setComment' }>, push: <T extends Op>(o: T) => T): void {
+    const sets = mintComment(doc, p, this)
+    if (!sets) { this.unsynced = true; return }
+    const n = cmNode(p.sheet, p.id)
+    if (p.comment === undefined && sets.length) {
+      const sheet = doc.sheets.find((s) => s.id === p.sheet) as { comments?: Array<{ id?: unknown }> } | undefined
+      parkThread(this, n, sheet?.comments?.find((c) => c && c.id === p.id))
+    }
+    for (const [k, v] of sets) {
+      const o = push<SetOp>({ ...this.stamp(), op: 'set', n, k, ...(v === undefined ? {} : { v: clone(v) }) })
+      this.setReg(n, k, [o.l, o.a])
+      if (k === CM_GONE && v === true) (this.stash[n] ??= {})[k] = { v: true, r: [o.l, o.a] }
+    }
+  }
+
+  /**
+   * A whole comment list committed at once (`setSheetProps {comments}`, which
+   * only a script does) becomes the thread writes it amounts to, here at its
+   * author. As one register it could not be weighed against anybody's part, and
+   * the author, whose store takes the list as written, ended up alone with it.
+   * The patch is rewritten to the list those writes leave.
+   */
+  private mintCommentList(doc: DashDoc, p: Extract<Patch, { op: 'setSheetProps' }>, push: <T extends Op>(o: T) => T): void {
+    const drops = p.drop?.includes('comments') ?? false
+    if (!drops && !Object.hasOwn(p.props, 'comments')) return
+    const sheet = doc.sheets.find((s) => s.id === p.sheet) as (Sheet & { comments?: unknown }) | undefined
+    if (!sheet) return
+    const want = { comments: drops || !Array.isArray(p.props.comments) ? [] : clone(p.props.comments) as unknown[] }
+    keyComments(want)
+    const now = (x: { comments?: unknown }): Map<string, Comment> => new Map((Array.isArray(x.comments) ? x.comments as Comment[] : [])
+      .filter((c) => keyable(idOf(c))).reverse().map((c) => [c.id, c]))
+    const next = now(want)
+    const scratch = { sheets: [{ ...sheet, comments: clone(sheet.comments) }] } as unknown as DashDoc
+    const step = (id: string, comment?: Comment): void => {
+      const q: Extract<Patch, { op: 'setComment' }> = { op: 'setComment', sheet: p.sheet, id, comment }
+      this.mintThread(scratch, q, push)
+      applyPatch(scratch, q)
+    }
+    for (const id of now(sheet).keys()) if (!next.has(id)) step(id)
+    for (const [id, c] of [...next].reverse()) step(id, c)
+    const left = (scratch.sheets[0] as { comments?: unknown }).comments
+    p.props = { ...p.props }
+    delete p.props.comments
+    p.drop = p.drop?.filter((k) => k !== 'comments')
+    if (left === undefined) p.drop = [...(p.drop ?? []), 'comments']
+    else p.props.comments = left
+  }
+
   /** Sheets are added by `replaceDoc` today (there is no addSheet patch), so
    *  their ops are minted explicitly by the session's structural reconciler. */
   sheetIns(doc: DashDoc, sheet: Sheet): InsOp {
+    keyComments(sheet)
     const ids = doc.sheets.map((s) => shNode(s.id))
     const at = doc.sheets.findIndex((s) => s.id === sheet.id)
     const ord = this.keyAround(DOC_NODE, ids, at < 0 ? ids.length : at)
@@ -1451,7 +1494,7 @@ export class DashSync {
    */
   private applyCm(doc: DashDoc, op: SetOp, res: ApplyResult): void {
     const node = op.n!
-    if (!isPartOp(op.k, op.v, op.l)) return
+    if (!isPartOp(node, op.k, op.v, op.l)) return
     const sn = shNode(nodeSheet(node))
     const sheetHere = doc.sheets.some((s) => s.id === nodeSheet(node))
     if (!sheetHere && !this.dead(sn)) { this.pend(sn, op); return }
@@ -2217,6 +2260,7 @@ export class DashSync {
     }
     const birth = this.births[node]
     if (birth && !newer(op.l, op.a, birth)) return // an older create
+    if (isSheet) keyComments(op.node)
     this.births[node] = stamp
     if (!this.pos[node] || regNewer(stamp, this.pos[node].r)) {
       this.pos[node] = { p: isSheet ? DOC_NODE : shNode(nodeSheet(node)), o: op.ord, r: stamp }
@@ -2500,6 +2544,7 @@ export class DashSync {
     // one unsafe key anywhere and the WHOLE snapshot is refused. A snapshot is
     // an optimisation; ops still converge without it.
     if (hasUnsafeKeys(rstate) || hasUnsafeKeys(rdoc)) return res
+    if (Array.isArray(rdoc.sheets)) rdoc.sheets.forEach((s) => keyComments(s))
     this.lamport = Math.max(this.lamport, rstate.lamport ?? 0)
     for (const [a, s] of Object.entries(rstate.vv ?? {})) {
       if ((this.vv[a] ?? 0) < s) {
