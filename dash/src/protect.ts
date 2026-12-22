@@ -331,6 +331,8 @@ export function protectionHits(doc: DashDoc, patches: readonly Patch[]): Hit[] {
       const keys = [...Object.keys(p.props), ...(p.drop ?? [])]
       if (keys.every((k) => SHEET_PROPS_ALLOWED.has(k))) continue
       add(wholeSheetProtection(doc, s))
+      // moving a table off a protected range takes its cells out from under it
+      if (s.kind === 'table' && keys.includes('placed')) for (const h of rangesOverTable(doc, s, p)) add(h)
       continue
     }
     if (policy === 'replace' && p.op === 'setSheet') {
@@ -372,15 +374,16 @@ function rangesOverTable(doc: DashDoc, table: TableSheet, p: Patch): Hit[] {
   if (!j) return []
   const { r0, c0, r1, c1 } = j.rect
   let boxes: Box[] = [{ top: r0, left: c0, bottom: r1, right: c1 }]
-  if (p.op === 'setCells') {
-    const col = table.columns.findIndex((c) => c.id === p.col)
-    if (col < 0) return []
+  if (p.op === 'setCells' || p.op === 'setOverrides') {
     const row = new Map<number, number>()
     let i = 0
     for (const [start, n] of table.rids) for (let k = 0; k < n; k++) row.set(start + k, i++)
-    boxes = p.rids.flatMap((rid) => {
+    const cells: Array<[string, number]> = p.op === 'setCells' ? p.rids.map((rid) => [p.col, rid])
+      : p.keys.map((k) => { const at = k.lastIndexOf(':'); return [k.slice(0, at), Number(k.slice(at + 1))] })
+    boxes = cells.flatMap(([id, rid]) => {
       const at = row.get(rid)
-      return at === undefined ? [] : [{ top: r0 + 1 + at, bottom: r0 + 1 + at, left: c0 + col, right: c0 + col }]
+      const col = table.columns.findIndex((c) => c.id === id)
+      return at === undefined || col < 0 ? [] : [{ top: r0 + 1 + at, bottom: r0 + 1 + at, left: c0 + col, right: c0 + col }]
     })
   }
   return ranges.filter(({ box }) => boxes.some((b) => b.top <= box.bottom && box.top <= b.bottom && b.left <= box.right && box.left <= b.right))

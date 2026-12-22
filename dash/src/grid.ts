@@ -2411,7 +2411,7 @@ export class Grid {
           const next: CanvasCell | null = cellv.v == null || cellv.v === ''
             ? (Object.keys(rest).length ? rest : null)
             : { ...rest, v: cellv.v }
-          if (next !== null || had !== undefined) cells[key] = next
+          if (next !== null || had !== undefined || this.placedAt(r, c)) cells[key] = next
         }
       })
     })
@@ -2528,7 +2528,7 @@ export class Grid {
           const src = formula && !isTextFormat(cv.cells[key]?.format)
             ? translateCellFormula(text.trim(), r - cur.row, c - cur.col) : text
           const next = canvasCellEdit(cv.cells[key], src)
-          if (next !== null || cv.cells[key] !== undefined) cells[key] = next
+          if (next !== null || cv.cells[key] !== undefined || this.placedAt(r, c)) cells[key] = next
         }
       }
       this.writeCanvas(this.uncovered(cells))
@@ -2790,7 +2790,8 @@ export class Grid {
         const next: CanvasCell | null = cell.v == null || cell.v === ''
           ? (Object.keys(rest).length ? rest : null)
           : { ...rest, v: cell.v }
-        if (next !== null || had !== undefined) cells[key] = next
+        // (in a placed table the cell to blank is the table's, whatever is hidden)
+        if (next !== null || had !== undefined || this.placedAt(r, c)) cells[key] = next
       }
     }
     this.writeCanvas(cells)
@@ -4582,7 +4583,7 @@ export class Grid {
         // from another application arrives as a string and is read the same way
         // a typed cell is, so `1,200` from Numbers means what it does here.
         const next = canvasCellPut(had, val)
-        if (next !== null || had !== undefined) cells[key] = next
+        if (next !== null || had !== undefined || this.placedAt(r, c)) cells[key] = next
       })
     })
     this.writeCanvas(cells)

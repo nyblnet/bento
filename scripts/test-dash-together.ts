@@ -162,10 +162,38 @@ const placedDoc = (host: object = {}): DashDoc => ({
   ok(views.length === 1 && html.includes('Ann') && html.includes('Amount') && html.includes('side') && !html.includes('HIDDEN'), 'print draws it on the grid, on one sheet, without what it hides')
 }
 {
+  // Both ends of a link placed, a share of a whole column, a hand-typed formula,
+  // a name into the table: paper and .xlsx must say what the grid says.
+  const doc = linked()
+  const [g, orders, items] = doc.sheets as unknown as [{ cells: Record<string, unknown> }, TableSheet, TableSheet]
+  ;(items as unknown as { placed: object }).placed = { on: 'g', r: 10, c: 1 }
+  doc.sheets.splice(1, 2, items, orders) // the linked-to table is converted first
+  doc.sheets.push({ id: 'x', name: 'Loose', kind: 'table', rids: [[1, 1]], steps: [], columns: [{ id: 'k', name: 'K', type: 'text', kind: 'link', to: 'i' }], data: { k: { enc: 'raw', v: [[2]] } } } as never)
+  items.columns.push({ id: 'sh', name: 'Share', type: 'number', formula: 'Price / SUM(Price)' } as never)
+  orders.cells = { 'n:2': { f: '=1+1', v: 'typed' } } as never
+  ;(doc as unknown as { names: object }).names = { Prices: { ref: 'Items!B1:B2' } }
+  Object.assign(g.cells, { A2: { f: '=SUM(Items[Share])' }, A3: { f: '=SUM(Prices)' } })
+  const live = recalcWorkbook(workbookSources(doc, (t) => computedColumns(doc, t) as never)).get('g')!.values
+  const want = [0, 1, 2].map((r) => live.get(cellKey(r, 0)))
+  const flat = flattenPlaced(doc).doc
+  const got = recalcWorkbook(workbookSources(flat)).get('g')!.values
+  ok(JSON.stringify(want) === '[17,1,10]' && JSON.stringify([0, 1, 2].map((r) => got.get(cellKey(r, 0)))) === '[17,1,10]', `sums over them on paper are the grid's (${want}; ${[0, 1, 2].map((r) => String(got.get(cellKey(r, 0))))})`)
+  const cells = (flat.sheets[0] as unknown as { cells: Record<string, { v?: unknown }> }).cells
+  ok(cells.C4?.v === 'Tea, Cup' && cells.D4?.v === 10 && cells.D12?.v === 0.3 && cells.B5?.v === 'typed', `and so are linked names, rollups, shares and a cell overridden by hand (${JSON.stringify([cells.C4, cells.D4, cells.D12, cells.B5])})`)
+  const loose = collectViews(new Store(doc), 'workbook', null).find((v) => v.sheet.id === 'x')
+  ok(JSON.stringify(loose?.computed?.get('k')) === '["Cup"]', 'a table elsewhere that links to a placed one still prints its names')
+  const conv = convertToRange(doc, 'i')
+  const made = conv.ok ? Object.assign({}, ...conv.patches.filter((p) => p.op === 'setCanvasCells').map((p) => (p as { cells: object }).cells)) as Record<string, { f?: string; v?: unknown }> : {}
+  ok(made.D12?.f === undefined && made.D12?.v === 0.3 && conv.ok && conv.findings.some((f) => f.code === 'column-formula-flattened'), `Convert to range keeps a share of a whole column as its values, and says so (${JSON.stringify(made.D12)})`)
+}
+{
   const hits = (ref: string, p: object): number => protectionHits(placedDoc({ protectedRanges: [{ id: 'p', ref }] }), [p as never]).length
   const write = (rid: number, col: string): object => ({ op: 'setCells', sheet: 't', col, rids: [rid], v: ['x'] })
   ok(hits('A1:E10', write(1, 'n')) === 1, 'a protected range covers the table inside it')
   ok(hits('C4:C4', write(2, 'a')) === 1 && hits('C4:C4', write(2, 'n')) === 0 && hits('C4:C4', write(1, 'a')) === 0, 'cell by cell: C4 is the second row\'s Amount and nothing else')
+  const over = (key: string): object => ({ op: 'setOverrides', sheet: 't', keys: [key], v: [{ v: 1 }] })
+  ok(hits('C4:C4', over('a:2')) === 1 && hits('C4:C4', over('n:2')) === 0, 'an override is asked cell by cell too')
+  ok(hits('C4:C4', { op: 'setSheetProps', sheet: 't', props: { placed: { on: 'g', r: 20, c: 1 } } }) === 1, 'and the table cannot be moved out from under the range')
 }
 {
   const cv = { id: 's', name: 'S', kind: 'canvas', cells: { A1: { v: 'x' }, B1: { v: 1 }, A2: { v: 'x' }, B2: { v: 1 }, A3: { v: 'y' }, A4: { v: 'z' }, B4: { v: 3 } }, merges: [{ r0: 2, c0: 0, r1: 2, c1: 1 }] }

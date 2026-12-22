@@ -118,6 +118,20 @@ const table = { id: 't', name: 'Table1', kind: 'table', placed: { on: 'sheet-scr
   ok(!(await names()).includes('under'), `Ctrl+R in the table copies what it shows (${await names()})`)
 }
 
+{
+  const t2 = JSON.parse(JSON.stringify(table)); t2.data.a.v = [null, 2, 3]
+  await load([grid({}), t2])
+  await click('C3'); await click('C5', { modifiers: ['Shift'] }); await press('Control+d')
+  const v = await doc(() => JSON.stringify(window.bento.doc.sheets[1].data.a.v))
+  ok(v === '[null,null,null]', `Ctrl+D copies a blank down a table's column (${v})`)
+  await press('Control+z')
+  ok(await doc(() => JSON.stringify(window.bento.doc.sheets[1].data.a.v)) === '[null,2,3]', 'and one undo brings the numbers back')
+  await click('E1'); await click('E2', { modifiers: ['Shift'] }); await press('Control+c')
+  await click('C4'); await press('Control+v'); await page.waitForTimeout(100)
+  const w = await doc(() => JSON.stringify(window.bento.doc.sheets[1].data.a.v))
+  ok(w === '[null,null,null]', `and pasting blank cells over them clears them (${w})`)
+}
+
 console.log('merges and the ways to write many cells')
 {
   await load([grid({ D1: { f: '=SUM(A1:B2)' } }, { merges: [{ r0: 0, c0: 0, r1: 1, c1: 1 }] })])

@@ -3578,3 +3578,14 @@ export function formulaSyntax(src: string): FormulaSyntaxProblem | null {
     throw e
   }
 }
+
+const CONTROL_FNS: ReadonlySet<string> = new Set(['IF', 'IFS', 'IFERROR', 'IFNA', 'SWITCH', 'AND', 'OR', 'NOT', 'XOR'])
+/**
+ * Does this function, given a column by name, answer row by row? `ROUND(Amount)`
+ * does; `SUM(Amount)` reads the whole column, so it cannot be rewritten as one
+ * row's cell. Anything not known to be row by row says no.
+ */
+export const answersByRow = (fn: string): boolean => {
+  const n = fn.toUpperCase()
+  return !Object.hasOwn(AGG, n) && !Object.hasOwn(RAW, n) && (Object.hasOwn(SCALAR, n) || CONTROL_FNS.has(n))
+}

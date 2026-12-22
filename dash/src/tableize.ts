@@ -16,7 +16,9 @@ import { cellKey, recalcWorkbook, workbookSources } from './cellformula.ts'
 import type { CanvasCell, CanvasSheet, DashDoc, TableSheet } from './model.ts'
 import { judgePlacements, overlaps, placedOn, tableRect, hasTotals, tableRows, type Judged } from './placement.ts'
 import { flattenToSpreadsheet, promoteRange, type CellBox, type PromoteFinding, type PromoteResult } from './promote.ts'
-import { isErr } from './formula.ts'
+import { answersByRow, isErr } from './formula.ts'
+import { placedReader } from './placedgrid.ts'
+import { optionsIn } from './kinds.ts'
 import { computedColumns } from './links.ts'
 import { applyPatch, readCell, type Patch } from './store.ts'
 import { planUnmerge } from './merge.ts'
@@ -303,6 +305,12 @@ export function convertToRange(doc: DashDoc, tableId: string): ConvertResult {
     }
   }
 
+  // …and the workbook's names that point into it.
+  const renamed = Object.entries(doc.names ?? {}).map(([k, d]) => [k, typeof d?.ref === 'string' ? { ...d, ref: rewrite(d.ref, '', -1) } : d] as const)
+  if (renamed.some(([k, d]) => d?.ref !== doc.names?.[k]?.ref)) {
+    patches.push({ op: 'setDocProps', props: { names: Object.fromEntries(renamed) } } as unknown as Patch)
+  }
+
   // 2. The table's own cells, flattened, then moved to the anchor.
   const computed = table.columns.some((c) => c.formula || c.kind) ? computedColumns(doc, table) : undefined
   const flat = flattenToSpreadsheet(table, { sheetId: hostId, name: hostName, computed, header: true })
@@ -314,13 +322,14 @@ export function convertToRange(doc: DashDoc, tableId: string): ConvertResult {
     if (typeof out.f === 'string') out.f = shiftFormula(rewrite(out.f, table.id, pos.row - 1), anchor.r, anchor.c)
     cells[key(at.row, at.col)] = out
   }
+  const asValues = new Set<string>()
   // A calculated column becomes a formula in every row, as Excel's does — when
   // every name in it is a column of this table. Otherwise its values stand,
   // which flatten already wrote, and its finding says so.
   table.columns.forEach((col, ci) => {
     if (typeof col.formula !== 'string' || !col.formula.trim()) return
     const perRow = columnFormulaToA1(table, col.formula, anchor)
-    if (!perRow) return
+    if (!perRow) { asValues.add(col.name); return }
     for (let r = 0; r < n; r++) {
       const at = key(anchor.r + 1 + r, anchor.c + ci)
       cells[at] = { ...(cells[at] ?? {}), f: perRow(anchor.r + 1 + r) }
@@ -339,7 +348,7 @@ export function convertToRange(doc: DashDoc, tableId: string): ConvertResult {
       cells[key(anchor.r + n + 1, anchor.c + ci)] = { f: `=${AGG[spec]}(${L}${anchor.r + 2}:${L}${anchor.r + n + 1})`, bold: true }
     })
   }
-  for (const f of flat.findings) if (f.code !== 'copy-not-move' && f.code !== 'column-formula-flattened') findings.push(f)
+  for (const f of flat.findings) if (f.code !== 'copy-not-move' && (f.code !== 'column-formula-flattened' || asValues.has(f.column ?? ''))) findings.push(f)
 
   if (placedJ) {
     const host = doc.sheets.find((s) => s.id === hostId) as CanvasSheet
@@ -379,9 +388,31 @@ export function convertToRange(doc: DashDoc, tableId: string): ConvertResult {
 export function flattenPlaced(doc: DashDoc): { doc: DashDoc; names: string[] } {
   const names: string[] = []
   let out = doc
-  for (const id of [...judgePlacements(doc).honoured.keys()]) {
+  for (const [id, placed] of judgePlacements(doc).honoured) {
     const r = convertToRange(out, id)
     if (!r.ok) continue
+    // THE CELLS HOLD WHAT THE GRID SHOWS, read from the workbook as it is. Not
+    // formulas made from the table's: a table it links to may be gone from
+    // `out` already, and a cell overridden by hand shows its stored value.
+    const shown = placedReader([placed], doc.modified, (t) => computedColumns(doc, t))
+    const { r0, c0, r1, c1 } = placed.rect
+    for (const p of r.patches) {
+      if (p.op !== 'setCanvasCells' || p.sheet !== placed.at.on) continue
+      const cells = p.cells as Record<string, CanvasCell | null>
+      for (let row = r0 + 1; row <= r1; row++) {
+        for (let col = c0; col <= c1; col++) {
+          const k = key(row, col)
+          if (row === r1 && hasTotals(placed.table) && cells[k]?.f) continue // a total stays live
+          const { f: _f, v: _v, ...look } = cells[k] ?? {}
+          const v = shown(row, col)
+          const err = isErr(v) ? String(v) : ''
+          // an error stays one: what sums the column shows it too
+          cells[k] = err === '#DIV/0!' ? { ...look, f: '=1/0' } : err === '#N/A' ? { ...look, f: '=NA()' }
+            : v === null || v === undefined || v === '' ? (Object.keys(look).length ? look : null)
+              : { ...look, v: err || (Array.isArray(v) ? optionsIn(v).join(', ') : v) }
+        }
+      }
+    }
     if (out === doc) out = JSON.parse(JSON.stringify(doc)) as DashDoc
     names.push(doc.sheets.find((s) => s.id === id)!.name)
     for (const p of r.patches) applyPatch(out, p)
@@ -412,7 +443,7 @@ function shiftFormula(src: string, dRow: number, dCol: number): string {
 /**
  * A calculated column's expression (`Amount * Qty`) as an A1 formula for one
  * grid row (`=B3*C3`) — or null when it names anything that is not a column of
- * this table, in which case it cannot stand on a grid by itself.
+ * this table, or reads a whole column at once: it cannot stand in one cell.
  */
 function columnFormulaToA1(t: TableSheet, expr: string, anchor: { r: number; c: number }): ((row: number) => string) | null {
   const colAt = (name: string): number =>
@@ -438,6 +469,9 @@ function columnFormulaToA1(t: TableSheet, expr: string, anchor: { r: number; c: 
     return u.text
   })
   if (unknown) return null
+  // `Amount / SUM(Amount)`: the SUM is of the column, and one cell of it is not
+  // that. A formula that reads a whole column keeps its values.
+  for (const m of expr.replace(/"[^"]*"/g, '""').matchAll(/([A-Za-z_][A-Za-z0-9_.]*)\s*\(/g)) if (!answersByRow(m[1])) return null
   return (row: number) => {
     const cell = (name: string) => `${colToLetters(anchor.c + colAt(name))}${row + 1}`
     // addresses first: the cells written next are addresses too, and must not
