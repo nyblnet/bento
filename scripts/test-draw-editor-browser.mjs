@@ -2097,8 +2097,12 @@ try {
 
     // the file has just opened: no click yet, and the keys already work
     ok(await active() === 'canvas', `the canvas has the focus once the drawing is open (${await active()})`)
+    const ring = () => p.evaluate(() => getComputedStyle(document.querySelector('.d-canvas')).boxShadow)
+    const quiet = await ring()
     await p.keyboard.press('r')
     ok(await tool() === JSON.stringify({ t: 'place', kind: 'rect' }), `R, before any click, picks the rectangle (${await tool()})`)
+    const loud = await ring()
+    ok(quiet === 'none' && loud !== 'none', `the canvas shows no focus ring as the file opens, and shows it from the first key (${JSON.stringify([quiet, loud])})`)
     await toSelect()
 
     // the focus on <body>: a tool letter, Enter and a ⌘ chord are the canvas's
