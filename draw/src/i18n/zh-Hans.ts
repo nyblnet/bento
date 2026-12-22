@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Hold {key} to pin the exact point": "按住 {key} 可固定到精确位置",
   " (downloads a copy)": "（会下载一份副本）",
   "(no text)": "（无文字）",
   "About bento/draw": "关于 bento/draw",

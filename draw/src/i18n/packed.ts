@@ -85,6 +85,7 @@ export const PACKED: Record<string, ReadonlyArray<string | 0>> = {
   "Green": ["緑","绿色","綠色","Verde","Vert","Grün","Verde","Verde"],
   "Grey": ["グレー","灰色","灰色","Gris","Gris","Grau","Grigio","Cinza"],
   "Hexagon": ["六角形","六边形","六邊形","Hexágono","Hexagone","Sechseck","Esagono","Hexágono"],
+  "Hold {key} to pin the exact point": ["{key} を押したままにすると正確な位置に固定します","按住 {key} 可固定到精确位置","按住 {key} 可固定到精確位置","Mantenga pulsada {key} para fijar el punto exacto","Maintenez {key} pour fixer le point exact","Halten Sie {key} gedrückt, um den genauen Punkt festzulegen","Tenere premuto {key} per fissare il punto esatto","Mantenha {key} pressionada para fixar o ponto exato"],
   "Import from draw.io": ["draw.io から読み込む","从 draw.io 导入","從 draw.io 匯入","Importar de draw.io","Importer depuis draw.io","Aus draw.io importieren","Importa da draw.io","Importar do draw.io"],
   "Import from draw.io…": ["draw.io から読み込む…","从 draw.io 导入…","從 draw.io 匯入…","Importar de draw.io…","Importer depuis draw.io…","Aus draw.io importieren…","Importa da draw.io…","Importar do draw.io…"],
   "Imported {pages} page(s), {items} items": ["{pages} ページ、{items} 個の項目を読み込みました","已导入 {pages} 个页面、{items} 个项目","已匯入 {pages} 個頁面、{items} 個項目","Páginas importadas: {pages}; elementos: {items}","Pages importées : {pages} ; éléments : {items}","Importiert: {pages} Seite(n), {items} Elemente","Pagine importate: {pages}; elementi: {items}","Páginas importadas: {pages}; itens: {items}"],

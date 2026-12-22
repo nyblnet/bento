@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "Hold {key} to pin the exact point": "Maintenez {key} pour fixer le point exact",
   " (downloads a copy)": " (télécharge une copie)",
   "(no text)": "(sans texte)",
   "About bento/draw": "À propos de bento/draw",

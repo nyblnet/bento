@@ -36,10 +36,11 @@ import {
 } from './model.ts'
 import { kindOf, lookOf, newShape, textBoxOf } from './kinds.ts'
 import { distToRoute, pointAlong, routeEdge } from './router.ts'
-import { anchorOf, sinCos } from './router2.ts'
+import { sinCos } from './router2.ts'
 import { routerFor } from './scene.ts'
 import { Grid } from './spatial.ts'
-import { FONT, LINE_HEIGHT, edgeMarkup, itemsBounds, labelLayout, pageSvg, shapeMarkup, type Measure } from './svg.ts'
+import { FONT, LINE_HEIGHT, edgeLabel, edgeMarkup, itemsBounds, labelLayout, pageSvg, shapeMarkup, type Measure } from './svg.ts'
+import { bindAt, cueMarkup, labelAtOf, type Binding } from './bind.ts'
 import { t } from './i18n.ts'
 
 export type Tool = { t: 'select' } | { t: 'pan' } | { t: 'place'; kind: string } | { t: 'edge' }
@@ -71,6 +72,8 @@ type Handle =
   | { k: 'rotate'; x: number; y: number }
   /** waypoint `i` of the selected connector; `add` puts a new one there */
   | { k: 'way'; i: number; add: boolean; x: number; y: number }
+  /** the selected connector's label (bind.ts): grabbed anywhere on `box` */
+  | { k: 'label'; x: number; y: number; box: Box }
 
 type Drag =
   | { k: 'pan'; sx: number; sy: number; cx: number; cy: number }
@@ -81,6 +84,8 @@ type Drag =
   | { k: 'rotate'; id: string; orig: string; rot: number; a0: number }
   | { k: 'way'; id: string; i: number; add: boolean; orig: string; start: Pt; moved: boolean }
   | { k: 'place'; kind: string; p: Pt; snap: boolean }
+  /** sliding a label along its line; `off` is the grab point's offset from the label */
+  | { k: 'label'; id: string; orig: string; moved: boolean; start: Pt; off: Pt }
   /** two fingers on the canvas: the camera only, never the drawing */
   | { k: 'pinch'; ids: [number, number]; gap: number; at: Pt; z: number }
 
@@ -159,6 +164,10 @@ export class Canvas {
   private ghost: { edge: Edge; routed: Routed } | null = null
   private hover: string | null = null
   private target: string | null = null
+  /** how a dragged connector end binds to `target`, and where the pointer was (bind.ts) */
+  private cue: { b: Binding; p: Pt; client: Pt } | null = null
+  /** a label started by a double-click on a bare connector, until it gets words */
+  private labelWas: { id: string; v: number | undefined } | null = null
   /** the waypoint the keyboard acts on; only meaningful through `activeWay()` */
   private way: { id: string; i: number } | null = null
   /** fingers on the canvas now, by pointer id */
@@ -198,6 +207,7 @@ export class Canvas {
     root.addEventListener('wheel', (e) => this.onWheel(e), { passive: false })
     root.addEventListener('keydown', (e) => this.onKey(e))
     root.addEventListener('keyup', (e) => { if (e.key === ' ') { this.spaceDown = false; this.setCursor() } })
+    for (const ev of ['keydown', 'keyup'] as const) root.addEventListener(ev, (e) => { if (e.key === 'Alt') this.altBind(e) })
     root.addEventListener('contextmenu', (e) => e.preventDefault())
     new ResizeObserver(() => { this.applyCamera() }).observe(root)
 
@@ -569,7 +579,9 @@ export class Canvas {
     let best: Handle | null = null
     let bestD = Infinity
     for (const h of this.handles) {
-      const d = Math.hypot(h.x - sx, h.y - sy)
+      let d = Math.hypot(h.x - sx, h.y - sy)
+      // anywhere on a label's plate grabs it, after any dot that is nearer
+      if (h.k === 'label' && sx >= h.box.x && sx <= h.box.x + h.box.w && sy >= h.box.y && sy <= h.box.y + h.box.h) d = Math.min(d, 7.5)
       if (d <= (touch ? 16 : h.k === 'connect' ? 9 : 8) && d < bestD) { best = h; bestD = d }
     }
     return best
@@ -597,6 +609,7 @@ export class Canvas {
       return `<rect class="${cls}" x="${p.x}" y="${p.y}" width="${s.w * z}" height="${s.h * z}"${rot}/>`
     }
     if (this.target) { const s = shapeOf(page, this.target); if (s) out += outline(s, 'd-target') }
+    if (this.target && this.cue) out += cueMarkup(this.cue.b, (p) => this.toScreen(p), this.cue.p, t('Hold {key} to pin the exact point', { key: /Mac|iP/.test(navigator.platform) ? '⌥' : 'Alt' }))
     for (const id of sel) {
       const it = itemOf(page, id)
       if (!it) continue
@@ -611,6 +624,7 @@ export class Canvas {
       if (isEdge(one)) {
         const r = this.routeOf(one)
         if (!one.locked) out += this.wayHandles(one, r)
+        if (!one.locked) out += this.labelHandle(one, r)
         if (!one.locked) for (const which of ['from', 'to'] as const) {
           const p = this.toScreen(which === 'from' ? r.a : r.b)
           this.handles.push({ k: 'end', which, x: p.x, y: p.y })
@@ -682,6 +696,20 @@ export class Canvas {
       out += `<circle class="d-h d-h-connect" cx="${x}" cy="${y}" r="5"/>`
     }
     return out
+  }
+
+  /** The label's plate, outlined, with a grip on its top: drag either to
+   *  slide the label along the line. */
+  private labelHandle(e: Edge, r: Routed): string {
+    const l = edgeLabel(e, r, this.measure)
+    if (!l) return ''
+    const z = this.cam.z
+    const a = this.toScreen({ x: l.c.x - l.w / 2, y: l.c.y - l.h / 2 })
+    const box = { x: a.x, y: a.y, w: l.w * z, h: l.h * z }
+    const gx = box.x + box.w / 2, gy = box.y - 1
+    this.handles.push({ k: 'label', x: gx, y: gy, box })
+    return `<rect class="d-label-box" x="${box.x - 2}" y="${box.y - 2}" width="${box.w + 4}" height="${box.h + 4}" rx="5"/>`
+      + `<circle class="d-h d-h-label" cx="${gx}" cy="${gy}" r="4"/>`
   }
 
   /** A handle on each waypoint, and between each two (or an end and one) a
@@ -796,7 +824,7 @@ export class Canvas {
     }
 
     if (this.tool.t === 'edge' && !ro) {
-      const from = this.endAt(p, null)
+      const from = this.endAt(p, null, e.altKey)
       this.startConnect(from, p)
       return
     }
@@ -819,6 +847,11 @@ export class Canvas {
       }
       if (h.k === 'way' && isEdge(one)) {
         this.drag = { k: 'way', id: one.id, i: h.i, add: h.add, orig: JSON.stringify(one), start: p, moved: false }
+        return
+      }
+      if (h.k === 'label' && isEdge(one)) {
+        const c = this.routeOf(one).label
+        this.drag = { k: 'label', id: one.id, orig: JSON.stringify(one), moved: false, start: p, off: { x: p.x - c.x, y: p.y - c.y } }
         return
       }
     }
@@ -892,19 +925,25 @@ export class Canvas {
   }
 
   /** The connector end a page point means: glued to the shape under it (to a
-   *  side, when the point is near that side's middle), else a free point. */
-  private endAt(p: Pt, skipEl: string | null): End {
+   *  side or a pinned point, by bind.ts; `precise` is Alt), else a free point. */
+  private endAt(p: Pt, skipEl: string | null, precise = false): End {
     const it = this.hit(p, { shapesOnly: true })
     const s = it && isShape(it) && it.kind !== 'text' && it.id !== skipEl ? it : null
-    const free: End = { x: snapV(p.x, this.snap), y: snapV(p.y, this.snap) }
-    if (!s) { this.target = null; return free }
+    const free: End = { x: snapV(p.x, this.snap && !precise), y: snapV(p.y, this.snap && !precise) }
+    if (!s) { this.target = null; this.cue = null; return free }
     this.target = s.id
-    const tol = 14 / this.cam.z
-    for (const side of SIDES) {
-      const m = anchorOf({ el: s.id, side }, s, p, this.store.doc.router)
-      if ((!s.rot || this.store.doc.router >= 2) && Math.hypot(m.x - p.x, m.y - p.y) <= tol) return { el: s.id, side, x: free.x, y: free.y }
-    }
-    return { el: s.id, x: free.x, y: free.y }
+    const b = bindAt(s, p, { precise, tol: 14 / this.cam.z, band: 8 / this.cam.z, router: this.store.doc.router })
+    this.cue = { b, p, client: this.toScreen(p) }
+    return { el: s.id, ...b.end, x: free.x, y: free.y }
+  }
+
+  /** Alt pressed or let go mid-drag: bind the end again where the pointer is. */
+  private altBind(e: KeyboardEvent): void {
+    if (this.drag?.k !== 'connect' || !this.cue) return
+    e.preventDefault()
+    const r = this.root.getBoundingClientRect()
+    const c = this.cue.client
+    this.onMove({ clientX: r.left + c.x, clientY: r.top + c.y, altKey: e.type === 'keydown', shiftKey: e.shiftKey, pointerId: -1, pointerType: 'mouse' } as PointerEvent)
   }
 
   private onMove(e: PointerEvent): void {
@@ -927,7 +966,8 @@ export class Canvas {
       // hovering a shape offers its connect dots
       if (this.tool.t !== 'select' || this.store.readOnly) return
       const r = this.root.getBoundingClientRect()
-      if (this.handleAt(e.clientX - r.left, e.clientY - r.top)) { this.root.style.cursor = 'crosshair'; return }
+      const h = this.handleAt(e.clientX - r.left, e.clientY - r.top)
+      if (h) { this.root.style.cursor = h.k === 'label' ? 'move' : 'crosshair'; return }
       this.setCursor()
       const it = this.hit(p, { shapesOnly: true })
       let id = it?.id ?? null
@@ -1003,14 +1043,28 @@ export class Canvas {
       this.paintOverlay()
       return
     }
+    if (d.k === 'label') {
+      const it = itemOf(this.page, d.id)
+      if (!it || !isEdge(it)) return
+      if (!d.moved && Math.hypot(p.x - d.start.x, p.y - d.start.y) * this.cam.z < 3) return
+      d.moved = true
+      const at = labelAtOf(this.routeOf(it).flat, { x: p.x - d.off.x, y: p.y - d.off.y })
+      // the middle is the default, and a default is not written
+      if (at === 0.5) delete it.labelAt
+      else it.labelAt = at
+      this.refresh(new Set([it.id]))
+      this.paintOverlay()
+      return
+    }
     if (d.k === 'connect') {
       const other = d.which === 'to' ? d.edge.from : d.edge.to
-      d.edge[d.which] = this.endAt(p, null)
+      d.edge[d.which] = this.endAt(p, null, e.altKey)
       // a connector from a shape to itself is drawn only on purpose: by ending
       // well inside it, not by a short drag off its own dot
       if (d.fresh && d.edge.to.el && d.edge.to.el === other.el && Math.hypot(p.x - (other.x ?? 0), p.y - (other.y ?? 0)) * this.cam.z < 40) {
         d.edge.to = { x: snapV(p.x, snap), y: snapV(p.y, snap) }
         this.target = null
+        this.cue = null
       }
       if (d.fresh) this.ghost = { edge: d.edge, routed: this.route(d.edge) }
       else this.refresh(new Set([d.edge.id]))
@@ -1038,6 +1092,7 @@ export class Canvas {
     if (d && d.k !== 'pinch' && e.pointerType === 'touch' && this.touches.size) return
     this.drag = null
     this.target = null
+    this.cue = null
     try { this.root.releasePointerCapture(e.pointerId) } catch { /* not captured */ }
     this.setCursor()
     if (!d) return
@@ -1067,6 +1122,7 @@ export class Canvas {
     }
     if (d.k === 'place') { this.place(d.kind, d.p, d.snap); return }
     if (d.k === 'resize' || d.k === 'rotate') { this.store.change(() => {}); this.paintOverlay(); return }
+    if (d.k === 'label') { if (d.moved) this.store.change(() => {}); this.paintOverlay(); return }
     if (d.k === 'way') {
       if (d.moved) this.store.change(() => {})
       if (d.moved || !d.add) this.setWay({ id: d.id, i: d.i })
@@ -1096,9 +1152,10 @@ export class Canvas {
     this.drag = null
     this.ghost = null
     this.target = null
+    this.cue = null
     if (d?.k === 'move') { this.restore(d.orig); this.refresh(new Set(d.orig.keys())) }
     if (d?.k === 'resize') { const s = shapeOf(this.page, d.id); if (s) { Object.assign(s, d.orig); this.refresh(new Set([s.id])) } }
-    if (d?.k === 'rotate' || d?.k === 'way') { this.restore(new Map([[d.id, d.orig]])); this.refresh(new Set([d.id])) }
+    if (d?.k === 'rotate' || d?.k === 'way' || d?.k === 'label') { this.restore(new Map([[d.id, d.orig]])); this.refresh(new Set([d.id])) }
     if (d?.k === 'connect' && !d.fresh && d.orig) { this.restore(new Map([[d.edge.id, d.orig]])); this.refresh(new Set([d.edge.id])) }
     this.setCursor()
     this.paintOverlay()
@@ -1110,7 +1167,17 @@ export class Canvas {
     const r = this.root.getBoundingClientRect()
     const h = this.handleAt(e.clientX - r.left, e.clientY - r.top)
     if (h?.k === 'way' && !h.add) { this.setWay({ id: this.single()!.id, i: h.i }); this.removeWay(); return }
+    if (h?.k === 'label') { this.editText(this.single()!.id); return }
     const it = this.hit(p)
+    if (it && isEdge(it) && !it.text && !it.locked) {
+      // a bare connector's new label starts where it was double-clicked;
+      // it is kept only if words are typed (closeEditor)
+      this.labelWas = { id: it.id, v: it.labelAt }
+      const at = labelAtOf(this.routeOf(it).flat, p)
+      if (at === 0.5) delete it.labelAt
+      else it.labelAt = at
+      this.refresh(new Set([it.id]))
+    }
     if (it) { this.store.select([it.id]); this.editText(it.id); return }
     // a double click on empty paper is the fastest way to a note
     const s = newShape(uid('s'), 'sticky', snapV(p.x, this.snap), snapV(p.y, this.snap))
@@ -1189,6 +1256,14 @@ export class Canvas {
     ed.ta.remove()
     this.nodes.get(ed.id)?.classList.remove('d-editing')
     const it = itemOf(this.page, ed.id)
+    const was = this.labelWas?.id === ed.id ? this.labelWas : null
+    if (was) this.labelWas = null
+    if (was && it && isEdge(it) && !(commit && value)) {
+      // no words: the place the label would have had is not kept either
+      if (was.v === undefined) delete it.labelAt
+      else it.labelAt = was.v
+      this.refresh(new Set([it.id]))
+    }
     if (commit && it && (it.text ?? '') !== value) {
       this.store.change(() => {
         if (value) it.text = value

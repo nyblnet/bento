@@ -416,22 +416,31 @@ export function edgeMarkup(e: Edge, r: Routed, measure: Measure, plate?: string)
   out += tipMarkup(e.start === undefined ? 'none' : e.start, a, dirA, len, stroke, look.sw)
   out += tipMarkup(e.end === undefined ? 'arrow' : e.end, b, dirB, len, stroke, look.sw)
 
-  const lines = typeof e.text === 'string' ? wrapLines(e.text, EDGE_LABEL_W, look.size, look.bold, measure) : []
-  if (lines.length) {
-    const c = pt(r?.label) ?? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
-    let widest = 0
-    for (const line of lines) {
-      const w = measure(line, look.size, look.bold)
-      if (isNum(w) && w > widest) widest = w
-    }
-    const lh = LINE_HEIGHT * look.size
-    const padX = 6, padY = 3
-    const w = Math.min(widest, 4000) + padX * 2
-    const h = lines.length * lh + padY * 2
+  const l = edgeLabel(e, r, measure)
+  if (l) {
+    const { c, w, h, lines, lh } = l
     out += `<rect x="${n(c.x - w / 2)}" y="${n(c.y - h / 2)}" width="${n(w)}" height="${n(h)}" rx="4" fill="${safeColor(plate, '#FFFFFF')}"/>`
-    out += textMarkup(lines, c.x, c.y - h / 2 + padY + ASCENT * look.size, lh, look.size, 'middle', look.bold, safeColor(look.color, EDGE.color))
+    out += textMarkup(lines, c.x, c.y - h / 2 + 3 + ASCENT * look.size, lh, look.size, 'middle', look.bold, safeColor(look.color, EDGE.color))
   }
   return faded(out, look.opacity)
+}
+
+/** Where a connector's label is drawn: its centre, the plate's size and its
+ *  lines, or null when it has none. The editor's label handle reads this. */
+export function edgeLabel(e: Edge, r: Routed, measure: Measure): { c: Pt; w: number; h: number; lines: string[]; lh: number } | null {
+  const look = lookOf(e)
+  const lines = typeof e.text === 'string' ? wrapLines(e.text, EDGE_LABEL_W, look.size, look.bold, measure) : []
+  if (!lines.length) return null
+  const { a, b } = routePoints(r)
+  const c = pt(r?.label) ?? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+  let widest = 0
+  for (const line of lines) {
+    const w = measure(line, look.size, look.bold)
+    if (isNum(w) && w > widest) widest = w
+  }
+  const lh = LINE_HEIGHT * look.size
+  const padX = 6, padY = 3
+  return { c, w: Math.min(widest, 4000) + padX * 2, h: lines.length * lh + padY * 2, lines, lh }
 }
 
 // ────────────────────────────────────────────────────────────────── pages

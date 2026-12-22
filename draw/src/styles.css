@@ -259,6 +259,18 @@ html, body {
 /* what an import could not bring in */
 .d-lost { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; overflow-wrap: anywhere; }
 
+/* binding a connector end (bind.ts): the snap targets, the pinned point, the hint; a label's grip */
+.d-snap { fill: #fff; stroke: #2f6fed; stroke-width: 1.5; }
+.d-snap.on, .d-pin { fill: #2f6fed; stroke: #fff; stroke-width: 1.5; }
+.d-cue-hint { font: 12px/1 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; fill: #1e2a3a; stroke: #fff; stroke-width: 3px; paint-order: stroke; stroke-linejoin: round; }
+.d-label-box { fill: none; stroke: #2f6fed; stroke-width: 1; stroke-dasharray: 3 3; }
+.d-h-label { fill: #2f6fed; stroke: #fff; }
+@media (forced-colors: active) {
+  .d-snap, .d-snap.on, .d-pin, .d-label-box { stroke: Highlight; }
+  .d-snap.on, .d-pin, .d-h-label { fill: Highlight; }
+  .d-cue-hint { fill: CanvasText; stroke: Canvas; }
+}
+
 /* ————— phone width ————— LAST, because these answer rules all over the sheet
    and a media query does not outrank a later rule of the same weight. That is
    how the properties once stretched over the whole drawing. Everything a

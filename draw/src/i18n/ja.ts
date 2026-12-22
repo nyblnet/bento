@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Hold {key} to pin the exact point": "{key} を押したままにすると正確な位置に固定します",
   " (downloads a copy)": " (コピーをダウンロードします)",
   "(no text)": "(テキストなし)",
   "About bento/draw": "bento/draw について",
