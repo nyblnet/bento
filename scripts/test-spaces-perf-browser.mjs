@@ -383,7 +383,8 @@ async function correctness(page, doc) {
         return !me || a.getAttribute('aria-setsize') !== String(sibs.length) || a.getAttribute('aria-posinset') !== String(sibs.findIndex((x) => x.id === me.id) + 1)
       }).length,
       stops: document.querySelectorAll('.sp-side > .sp-tree [tabindex="0"]').length,
-      pos: rows.map((li) => Number(li.dataset.row) + 1),
+      // (the tab stop is drawn wherever it is, out of flow)
+      pos: rows.filter((li) => li.style.position !== 'absolute').map((li) => Number(li.dataset.row) + 1),
       here: document.querySelectorAll('.sp-side .sp-treelink[aria-current="page"]').length,
       scrollH: side.scrollHeight,
       rowH: rows[0]?.getBoundingClientRect().height ?? 0,
