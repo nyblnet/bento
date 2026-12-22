@@ -53,7 +53,7 @@
 // autolinks). Not covered: syntax only some readers add, such as `$$` maths.
 
 import { plain } from './md.ts'
-import { filesOf, humanBytes, isPinned, reactionsOf, shownFileName, tally, type Channel, type Message, type TalkDoc } from './model.ts'
+import { filesOf, humanBytes, isPinned, pollOf, reactionsOf, shownFileName, tally, type Channel, type Message, type TalkDoc } from './model.ts'
 
 export interface ExportOpts {
   /** Only this channel. An id no channel has exports the title alone. */
@@ -240,7 +240,8 @@ export function toMarkdown(doc: TalkDoc, opts: ExportOpts = {}): string {
       out.push(`#### ${nameOf(m)}${has ? ` · ${clock(m.at)}` : ''}${typeof m.edited === 'number' ? ' (edited)' : ''}${isPinned(doc, m.id) ? ' (pinned)' : ''}`, '')
       const quote = quoteOf(ch, m)
       if (quote) out.push(quote, '')
-      const poll = tally(doc, m.id)
+      // asked only of a poll: tally() looks its message up in the whole talk
+      const poll = pollOf(m) && tally(doc, m.id)
       // a poll's text is its question, unless someone edited it since
       const text = poll && m.text.trim() === poll.poll.q ? [] : body(m.text)
       if (text.length) out.push(...text, '')
