@@ -3401,7 +3401,7 @@ button.sp-type-chip:focus-visible, .sp-props-more:focus-visible { outline: 2px s
 .sp-ty-fieldlbl { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; cursor: pointer; padding: 3px 0; }
 .sp-ty-vt { margin-inline-start: auto; font-size: 12px; color: var(--muted); }
 .sp-ty-arrows { display: inline-flex; gap: 2px; min-width: 52px; justify-content: flex-end; }
-.sp-ty-move { width: 24px; height: 24px; padding: 0; font-size: 13px; line-height: 1; }
+.sp-ty-move { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; font-size: 13px; line-height: 1; }
 .sp-insp-type { display: inline-flex; align-items: center; gap: 6px; }
 @media (max-width: 560px) {
   .sp-ty-looks { grid-template-columns: 1fr; }

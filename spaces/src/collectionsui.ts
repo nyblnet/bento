@@ -617,6 +617,7 @@ export function openTypes(host: CollectionsHost, opts: TypesOpts = {}): void {
       opt(tplSel, '', t('A blank page'))
       for (const x of templatesOf(host.doc)) opt(tplSel, x.id, x.name)
       tplSel.value = ty?.template && templatesOf(host.doc).some((x) => x.id === ty.template) ? ty.template : ''
+      const tplWas = tplSel.value
       box.append(field(t('New pages start from'), tplSel, 'sp-ty-tpl'))
 
       const homeSel = el('select', 'sp-select')
@@ -625,6 +626,7 @@ export function openTypes(host: CollectionsHost, opts: TypesOpts = {}): void {
       // for some other change never quietly drops it
       for (const p of host.doc.pages) if (!p.archived || p.id === ty?.parent) opt(homeSel, p.id, p.title || t('Untitled'))
       homeSel.value = ty?.parent && host.doc.pages.some((p) => p.id === ty.parent) ? ty.parent : ''
+      const homeWas = homeSel.value
       box.append(field(t('New pages go inside'), homeSel, 'sp-ty-home'))
 
       const err = el('p', 'sp-note sp-dlg-err')
@@ -637,9 +639,15 @@ export function openTypes(host: CollectionsHost, opts: TypesOpts = {}): void {
         const clash = typesOf(host.doc).find((x) => x.name.toLowerCase() === nm.toLowerCase() && x.id !== ty?.id)
         if (clash) { err.textContent = t('There is already a type called “{name}”', { name: clash.name }); name.focus(); return }
         const id = ty?.id ?? freeTypeId(host.doc, nm)
+        // the entry AS IT IS NOW, not as it was when the form opened: a
+        // collaborator (or an agent) may have set its overview meanwhile
+        const live = ty ? typeById(host.doc, ty.id) ?? ty : undefined
+        // a picker left alone changes nothing — so a template or home page that
+        // is not here (yet) is not dropped by renaming the type
         const spec: PageType = {
-          ...(ty ?? {}), name: nm, icon, color, fields: keepUnknownFields(host.doc, ty?.fields, chosen),
-          template: tplSel.value || undefined, parent: homeSel.value || undefined,
+          ...(live ?? {}), name: nm, icon, color, fields: keepUnknownFields(host.doc, live?.fields, chosen),
+          ...(tplSel.value !== tplWas ? { template: tplSel.value || undefined } : {}),
+          ...(homeSel.value !== homeWas ? { parent: homeSel.value || undefined } : {}),
         } as PageType
         host.commit(() => {
           putType(host.doc, id, spec)

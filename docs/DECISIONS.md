@@ -18810,6 +18810,25 @@ and its mutant rig.
   opens that file (scripts/test-spaces-collections.ts). It applies `fields` as an unknown key (the kernel's
   `APPLY_UNKNOWN_DOC_KEYS`) and never emits it — so a mixed room exchanges schema edits in one direction only until
   everyone updates.
-- **Not decided here.** A per-type default view layout or sort, a type carried by a page template (a template saved
+- **A schema replaced whole is repaired, in the session binding.** `fields` is one register, so the last writer wins it
+  whole, and declaring it exposed two losses, both measured before the fix: two people each adding a property at the
+  same moment lost one of them; and a collaborator whose copy never had the schema (an invite made by a build that did
+  not carry `fields`) added a property and replaced every custom field in the space with the defaults plus theirs.
+  `keepFields` (fields.ts) decides what goes back after a remote change: an incoming list that ADDS a field was not
+  written to remove the others, so all of them are kept; a list that only removes is taken (an undo), except for a field
+  a page still holds a value for or a type still lists; an option a page still uses is kept. It only ever adds, so peers
+  that each repair converge and stop. It runs in a microtask AFTER the remote change, as a plain local op: not in the
+  host's `heal()`, which flushes against a shadow taken before the remote batch and would mint that batch a second time.
+  No undo step, no "Edited", and nothing on a read-only copy. An older peer neither repairs nor sends its schema, so a
+  property added there still reaches nobody, and its own definition is replaced by the next schema edit it receives (the
+  value keeps its readable text).
+- **A dotted `types.<id>` outranks the placed entry when folded** (docmaps.ts), the opposite of `periods`. A build that
+  does not know the map can only hold the entry its file came with, so the dotted key beside it is always the later
+  edit; keeping the placed one lost a rename made while an older peer was in the room. A type REMOVED meanwhile is not
+  seen by that peer's file and is back when it is opened on its own.
+- **One type per name.** The manager and `putType` (`name-taken`) refuse a second type of the same name in any case,
+  because a note's `type:`, `setType` and `newPage` look a type up by name.
+- **Not decided here.** Carrying types and fields along when one space is imported into another (neither travels today:
+  a page keeps its values and its `type`, which takes effect if the host has that type id). A per-type default view layout or sort, a type carried by a page template (a template saved
   from a typed page does not remember the type), types in the graph and the sidebar beyond the page's icon, and mapping
   a Notion export's databases onto types.

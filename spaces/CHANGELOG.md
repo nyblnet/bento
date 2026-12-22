@@ -30,7 +30,7 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
 
   Views understand types: choose a type under **Pages** on any view to list
   every page of it, and a table of a type shows that type's properties as its
-  columns. "Make overview" in the manager makes a page holding a table of all
+  columns; the view's **New Book** button makes another. "Make overview" in the manager makes a page holding a table of all
   of a type's pages, where new ones then go — like a database page. A relation
   property can point at pages of one type ("Project" → Projects). Every action
   is one undo step, and types work in shared spaces: two people adding
@@ -47,7 +47,8 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   **Also fixed:** a space's property definitions now travel with read-only copies
   and invitations, and reach everyone in a shared space — before, a copy fell
   back to the default properties, and a property one collaborator added never
-  arrived for the others.
+  arrived for the others. Two people adding a property at the same moment both
+  keep theirs.
 
 - **Relations and rollups: properties that link pages, and figures worked out
   over the pages they link.** A **Relation** property points a page at other

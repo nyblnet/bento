@@ -42,11 +42,11 @@ register('data:text/javascript,' + encodeURIComponent(
 import type { SpacesDoc, Page, Block } from '../spaces/src/model.ts'
 import type { FieldSpec } from '../spaces/src/fields.ts'
 const { parseDoc, uid } = await import('../spaces/src/model.ts')
-const { viewRows, unknownSourceKeys, valuesOf, headerLength } = await import('../spaces/src/fields.ts')
+const { viewRows, unknownSourceKeys, valuesOf, headerLength, keepFields } = await import('../spaces/src/fields.ts')
 const {
   typesOf, typeById, typeByName, typeOfPage, typeFields, headerPlan, freeTypeId, cleanType, putType, removeType,
   setPageType, seedTypeFields, addFieldToPageType, typeColumns, withTypeFrontMatter, takeTypeLine, typeFindings,
-  typeColor, newPageOfType, pagesOfType,
+  typeColor, newPageOfType, pagesOfType, homeOfType, keepUnknownFields,
 } = await import('../spaces/src/collections.ts')
 const { scopeOf, targetsOf, outOfScope } = await import('../spaces/src/relations.ts')
 const {
@@ -57,7 +57,7 @@ const { toMarkdown } = await import('../spaces/src/about.ts')
 const { Store } = await import('../spaces/src/store.ts')
 const { SyncEngine, shape, SPACES_SHAPE } = await import('../spaces/src/sync/crdt.ts')
 const { SPACES_FIELDS } = await import('../spaces/src/docclass.ts')
-const { DOC_MAPS } = await import('../spaces/src/docmaps.ts')
+const { DOC_MAPS, foldDottedMapKeys } = await import('../spaces/src/docmaps.ts')
 const { projectForCopy } = await import('../kernel/src/docfields.ts')
 
 let checks = 0
@@ -261,6 +261,9 @@ section('Markdown: type in the front matter')
     'a type this space does not have is kept as front matter, never dropped')
   ok(by('Tagged').type === 'ty-task' && by('Tagged').blocks.some((b) => String(b.html).includes('tags: [x]')),
     'kept front matter still gives the page its type')
+  const quoted = planImport([{ path: 'Q.md', text: '---\ntype: "A: b" # mine\n---\nx' }], { rootTitle: 'I', typeOf: () => undefined })
+  ok(quoted.pages.some((p) => p.blocks.some((b) => b.html === 'type: &quot;A: b&quot; # mine')),
+    `a type this space lacks is kept as the line it came as, quotes and comment included (${JSON.stringify(quoted.pages.flatMap((p) => p.blocks.map((b) => b.html)))})`)
   const plan2 = planImport([{ path: 'D.md', text: '---\ntype: Book\n---\nx' }], { rootTitle: 'I' })
   ok(plan2.pages[0].type === undefined && plan2.pages[0].blocks.some((b) => b.html === 'type: Book'), 'with no resolver, kept as front matter')
 
@@ -292,6 +295,10 @@ section('the agent surface')
   ok(!planPutType(d, { name: '' }).ok && !planPutType(d, { name: 'X', color: 'red' }).ok && !planPutType(d, { name: 'X', parent: 'nope' }).ok,
     'no name, a non-hex colour or a parent that is no page: refused')
   ok(!planPutType(d, { id: '__proto__', name: 'X' }).ok, 'a reserved id is refused')
+  const twice = planPutType(d, { name: 'BOOK', fields: ['due'] })
+  ok(!twice.ok && twice.err === 'name-taken' && String(twice.detail).includes('ty-book'), 'a second type of the same name (any case) is refused, naming the first')
+  ok(!planPutType(d, { id: 'ty-task', name: 'Book' }).ok && planPutType(d, { id: 'ty-book', name: 'book' }).ok,
+    'renaming one type onto another is refused; a type may keep or re-case its own name')
   const re = planPutType(d, { id: 'ty-meeting', name: 'Meeting', fields: ['due'] })
   ok(re.ok && !re.created, 'redefining by id')
 
@@ -313,6 +320,17 @@ section('the agent surface')
   ok(made && ['author', 'rating', 'read'].every((k) => valuesOf(made).has(k)) && made.blocks.at(-1)?.type === 'p', 'with every field seeded and a paragraph to write in')
   const np2 = planNewTypedPage(d, 'Elsewhere', 'home', 'Book')
   ok(np2.ok && (np2.apply(), pg(d, np2.id).parent === 'home'), 'a named parent wins over the type\'s home')
+
+  // an ARCHIVED home is no home: the page would arrive where nobody can see it
+  pg(d, 'library').archived = true
+  const np3 = planNewTypedPage(d, 'Visible', undefined, 'Book')
+  ok(np3.ok && (np3.apply(), pg(d, np3.id).parent === undefined) && typeById(d, 'ty-book')?.parent === 'library',
+    'with its home archived a new page goes to the top, and the type keeps naming the home')
+  delete pg(d, 'library').archived
+  if (np3.ok) d.pages = d.pages.filter((p) => p.id !== np3.id)
+  ok(homeOfType(d, typeById(d, 'ty-book')!) === 'library', '…which is a home again once unarchived')
+  ok(keepUnknownFields(d, ['status', 'ghost-field', 'due'], ['due']).join() === 'due,ghost-field',
+    'the manager\'s form keeps a listed key the schema does not declare, and drops the one unticked')
 
   // a type with a template: the template's body, then the type's fields
   ;(d as { templates?: unknown }).templates = [{ id: 'tpl-m', name: 'Meeting', title: 'Meeting {{date:iso}}', blocks: [
@@ -462,6 +480,26 @@ section('collaboration')
   b.take(fieldOps)
   ok((b.doc.fields as FieldSpec[]).some((f) => f.key === 'room'), 'a property one person adds reaches the other — `fields` is synced now')
 
+  // THE SCHEMA IS ONE VALUE, so the last writer replaces it whole; what that
+  // takes away wrongly is put back (keepFields; the session half is in
+  // test-sync-spaces-session.ts)
+  const F = (key: string, more = {}): FieldSpec => ({ key, label: key, vt: 'text', ...more } as FieldSpec)
+  const at = (fields: unknown, values: Array<[string, unknown]> = [], types?: unknown) => ({
+    fields, ...(types ? { types } : {}),
+    pages: [{ id: 'p', title: 'P', blocks: values.map(([key, value], i) => ({ id: `v${i}`, type: 'prop', key, value, html: '' })) }],
+  }) as unknown as SpacesDoc
+  const keysOf = (f?: FieldSpec[]) => f?.map((x) => x.key).join() ?? 'nothing'
+  ok(keysOf(keepFields([F('s'), F('mine')], at([F('s'), F('theirs')]))) === 's,theirs,mine', 'two people adding a property at once: both stay')
+  ok(keysOf(keepFields([F('s'), F('undone')], at([F('s')]))) === 'nothing', 'a removal nothing uses (an undo) is taken')
+  ok(keysOf(keepFields([F('s'), F('used')], at([F('s')], [['used', 'x']]))) === 's,used', '…but not of a property a page still has a value for')
+  ok(keysOf(keepFields([F('s'), F('listed')], at([F('s')], [], { t: { name: 'T', fields: ['listed'] } }))) === 's,listed', '…nor of one a type still lists')
+  const opt = (...ids: string[]) => ({ vt: 'select', options: ids.map((id) => ({ id, label: id })) })
+  const mergedOpts = keepFields([F('s', opt('idea', 'old'))], at([F('s', opt('todo'))], [['s', 'idea']]))
+  ok(mergedOpts?.[0].options?.map((x) => x.id).join() === 'todo,idea', `an option a page still uses stays; an unused one goes with the edit (${mergedOpts?.[0].options?.map((x) => x.id)})`)
+  ok(keepFields([F('s'), F('a')], at([F('s'), F('a'), F('b')])) === undefined && keepFields(undefined, at([F('s')])) === undefined,
+    'an ordinary addition needs no repair, nor does a space that had no schema')
+  ok(keysOf(keepFields([null, 7, F('s'), F('a')], at([F('b')]))) === 'b,s,a', 'malformed entries are skipped')
+
   // AN OLDER PEER: bound to the shape it shipped with — no `types` map, no
   // `types`/`fields` in its class map. It applies an unknown key (the kernel's
   // APPLY_UNKNOWN_DOC_KEYS) and never re-emits one.
@@ -477,6 +515,15 @@ section('collaboration')
     && !Object.keys((reopened as { doc: SpacesDoc }).doc).some((k) => k.startsWith('types.')),
     'its saved file, opened here, folds it back into doc.types (foldDottedMapKeys)')
   ok(typesOf((reopened as { doc: SpacesDoc }).doc).length === 4, '…beside the types the file already had')
+  // …and an edit to a type the older peer's file ALREADY held: that peer keeps
+  // the placed entry it opened with beside the dotted one it was just sent
+  o.take(n.edit((d) => putType(d as never, 'ty-book', { ...typeById(d as never, 'ty-book')!, name: 'Novel' })))
+  const reopened2 = parseDoc(JSON.stringify(o.doc)) as { doc: SpacesDoc }
+  ok(typeById(o.doc as never, 'ty-book')?.name === 'Book' && typeById(reopened2.doc, 'ty-book')?.name === 'Novel',
+    `a type renamed while the older peer was in the room is the new name in its file, not the stale one (${typeById(reopened2.doc, 'ty-book')?.name})`)
+  const proto = JSON.parse('{"types":{},"types.__proto__":{"name":"x"},"types.a":7}') as R
+  foldDottedMapKeys(proto)
+  ok(Object.getPrototypeOf(proto.types) === Object.prototype, 'a hostile types.__proto__ key never becomes a prototype')
   o.take(n.edit((d) => { setPageType(d as never, pg(d as never, 'home'), 'ty-meeting', () => 'seed-n') }))
   ok(pg(o.doc as never, 'home').type === 'ty-meeting', 'a page\'s type reaches the older peer as an ordinary page key')
   const back = o.edit((d) => { (pg(d as never, 'home') as Page).title = 'Old peer renamed it' })

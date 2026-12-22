@@ -697,6 +697,75 @@ export function withField(doc: SpacesDoc, spec: FieldSpec): FieldSpec[] {
 }
 
 /**
+ * The schema after a COLLABORATOR's version of it replaced this one, with what
+ * that version should not have taken away put back — or undefined when there is
+ * nothing to put back.
+ *
+ * `doc.fields` syncs as ONE value (docclass.ts), so the last person to touch it
+ * wins whole. Two ordinary things then lose a property:
+ *   · two people each add one at the same moment, and one of them vanishes;
+ *   · somebody whose copy never had the schema — an invite made by a build that
+ *     did not carry `fields` falls back to the defaults — adds a property, and
+ *     every custom field in the space is replaced by the defaults plus theirs.
+ *
+ * So: a list that ADDS a field was written by somebody adding one, not by
+ * somebody removing the others, and every field it lacks is kept. A list that
+ * only removes is a removal (an undo, usually), and is taken — except for a
+ * field some page still carries a value for or some type still lists, because a
+ * value must keep its meaning. For a field both have, the incoming one wins,
+ * plus any option a page still uses.
+ *
+ * `prev` is the list as it was before the change; `doc` is the document after
+ * it. It only ever adds, so peers that each repair converge and stop.
+ */
+export function keepFields(prev: unknown, doc: SpacesDoc): FieldSpec[] | undefined {
+  if (!Array.isArray(prev) || !prev.length || prev === (doc as { fields?: unknown }).fields) return undefined
+  const usable = (f: unknown): f is FieldSpec => !!f && typeof f === 'object' && typeof (f as FieldSpec).key === 'string'
+  const before = prev.filter(usable)
+  const after = fieldsOf(doc).filter(usable)
+  const had = new Set(before.map((f) => f.key))
+  const now = new Map(after.map((f) => [f.key, f]))
+  const adds = after.some((f) => !had.has(f.key))
+
+  const used = new Map<string, Set<string>>()
+  for (const p of doc.pages) {
+    for (const b of p.blocks) {
+      if (b.type !== 'prop') continue
+      const { key, value } = b as { key?: unknown; value?: unknown }
+      if (typeof key !== 'string') continue
+      const vals = used.get(key) ?? new Set<string>()
+      for (const v of Array.isArray(value) ? value : [value]) if (typeof v === 'string') vals.add(v)
+      used.set(key, vals)
+    }
+  }
+  const listed = new Set<unknown>()
+  const types = (doc as { types?: unknown }).types
+  if (types && typeof types === 'object') {
+    for (const ty of Object.values(types)) {
+      const keys = (ty as { fields?: unknown } | null)?.fields
+      if (Array.isArray(keys)) for (const k of keys) listed.add(k)
+    }
+  }
+
+  let changed = false
+  const merged = after.map((f) => {
+    const old = before.find((x) => x.key === f.key)
+    if (!old || !Array.isArray(old.options)) return f
+    const opts = Array.isArray(f.options) ? f.options : []
+    const back = old.options.filter((o) => o && used.get(f.key)?.has(o.id) && !opts.some((x) => x?.id === o.id))
+    if (!back.length) return f
+    changed = true
+    return { ...f, options: [...opts, ...back] }
+  })
+  for (const f of before) {
+    if (now.has(f.key) || !(adds || used.has(f.key) || listed.has(f.key))) continue
+    merged.push(f)
+    changed = true
+  }
+  return changed ? merged : undefined
+}
+
+/**
  * A key for a field somebody just named.
  *
  * Keys are what `prop` blocks store and what views group by, so they outlive

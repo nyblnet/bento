@@ -426,8 +426,9 @@ export function withTypeFrontMatter(lines: string[], typeName: string | undefine
  * Take `type:` out of front matter text (the lines between the fences): the
  * name, and the text without that line. A quoted name is unquoted; a `type:`
  * with a list or nothing after it is not a type name and stays where it is.
+ * `line` is the line as written, for a caller that has to keep it.
  */
-export function takeTypeLine(yaml: string): { name?: string; rest: string } {
+export function takeTypeLine(yaml: string): { name?: string; line?: string; rest: string } {
   const lines = yaml.split('\n')
   for (let i = 0; i < lines.length; i++) {
     const m = /^type:\s*(.*?)\s*$/.exec(lines[i])
@@ -440,7 +441,7 @@ export function takeTypeLine(yaml: string): { name?: string; rest: string } {
     else v = v.replace(/\s+#.*$/, '')
     v = v.trim()
     if (!v) return { rest: yaml }
-    return { name: v.slice(0, 120), rest: [...lines.slice(0, i), ...lines.slice(i + 1)].join('\n') }
+    return { name: v.slice(0, 120), line: lines[i], rest: [...lines.slice(0, i), ...lines.slice(i + 1)].join('\n') }
   }
   return { rest: yaml }
 }

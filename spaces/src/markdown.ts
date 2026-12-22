@@ -237,6 +237,8 @@ export interface ParsedNote {
    * never lost.
    */
   type?: string
+  /** the `type:` line exactly as written, quotes and comment included — what is kept */
+  typeLine?: string
   images: PendingImage[]
   /** images pointing at the web: kept, but not loaded until a reader asks */
   remoteImages: number
@@ -579,6 +581,7 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
   // Read out first, so front matter holding only a type and a design is
   // consumed exactly as design-only front matter is.
   let typeName: string | undefined
+  let typeLine: string | undefined
   if (frontmatter !== undefined) {
     const ty = takeTypeLine(frontmatter)
     const fm = readDesignFrontMatter(ty.rest)
@@ -587,6 +590,7 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
     if (fm.onlyOurs && (design !== undefined || designs !== undefined || ty.name !== undefined)) {
       frontmatter = undefined
       typeName = ty.name
+      typeLine = ty.line
     } else if (ty.name !== undefined) {
       // kept verbatim, `type:` line and all — the page still takes the type
       typeName = ty.name
@@ -1001,6 +1005,7 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
     ...(design !== undefined ? { design } : {}),
     ...(designs !== undefined ? { designs } : {}),
     ...(typeName !== undefined ? { type: typeName } : {}),
+    ...(typeLine !== undefined ? { typeLine } : {}),
     images,
     remoteImages,
     tables,
@@ -1244,7 +1249,7 @@ export function planImport(
     } else if (note.type !== undefined && !typeId) {
       // a type this space does not have: the line it came as, kept
       stats.frontmatter++
-      page.blocks.push(...frontmatterBlocks(`type: ${note.type}`))
+      page.blocks.push(...frontmatterBlocks(note.typeLine ?? `type: ${note.type}`))
     }
     page.blocks.push(...note.blocks)
     if (note.design !== undefined && design === undefined) design = note.design

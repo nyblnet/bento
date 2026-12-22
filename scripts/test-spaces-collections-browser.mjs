@@ -251,8 +251,42 @@ try {
       const cols = await p.locator('.sp-main .sp-view-table thead th').evaluateAll((ths) => ths.map((th) => th.textContent.trim()))
       ok(cols.slice(0, 4).join('|') === 'Page|Rating|Read|Author', `its columns are the type's fields in order (${cols.join('|')})`)
       ok((await p.locator('.sp-main [data-view-source]').textContent())?.includes('Book'), 'the Pages button names the type')
+      // the view's own New button: a Book, made where Books go, in one commit
+      const n0 = await p.evaluate(() => window.bento.doc.pages.length)
+      if (SHOTS) await p.screenshot({ path: join(SHOTS, `type-view-${theme}.png`) })
+      await clickCenter(p, '.sp-main [data-view-new-type]')
+      await p.waitForTimeout(200)
+      const id = await p.evaluate(() => location.hash.replace('#p/', ''))
+      ok(await p.evaluate((x) => window.bento.doc.pages.find((pg) => pg.id === x)?.type, id) === 'ty-book'
+        && await p.evaluate(() => window.bento.doc.pages.length) === n0 + 1, 'the view\'s "New Book" makes a Book and opens it')
+      await undo(p)
+      ok(await p.evaluate(() => window.bento.doc.pages.length) === n0, 'ONE undo removes it')
+      await go(p, 'home')
       await undo(p)
       ok(await pageJson(p, 'home') === before, 'ONE undo puts the view back')
+    })
+
+    // ---- 5b. editing a type keeps what the form cannot show -----------------
+    await step('5b. Edit: rename a type changed underneath the form', async () => {
+      await go(p, 'home')
+      await clickCenter(p, '.sp-newsplit .sp-newmenu button')
+      await clickCenter(p, p.getByRole('menuitem', { name: 'Types…' }))
+      await clickCenter(p, p.locator('.sp-types-row button', { hasText: 'Edit' }))
+      // meanwhile: an overview, a key from a newer build, a field not here yet
+      await p.evaluate(() => {
+        const ty = window.bento.doc.types['ty-book']
+        window.bento.doc.types = { 'ty-book': { ...ty, overview: 'notes', template: 'tpl-later', future: 1, fields: [...ty.fields, 'later'] } }
+      })
+      await p.keyboard.press('Control+a')
+      await p.keyboard.type('Novel')
+      await p.keyboard.press('Enter')
+      await p.waitForTimeout(150)
+      const ty = await p.evaluate(() => window.bento.doc.types['ty-book'])
+      ok(ty.name === 'Novel' && ty.overview === 'notes' && ty.template === 'tpl-later' && ty.future === 1 && ty.fields.join() === 'rating,read,author,later',
+        `Save renames it and drops nothing it did not show (${JSON.stringify(ty)})`)
+      await p.keyboard.press('Escape')
+      await p.evaluate(() => { window.bento.putType({ id: 'ty-book', name: 'Book', icon: 'book', color: '#A97BE0', fields: ['rating', 'read', 'author'] }) })
+      await p.waitForTimeout(150)
     })
 
     // ---- 6. ⌘K ---------------------------------------------------------------
