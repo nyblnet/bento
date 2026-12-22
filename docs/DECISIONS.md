@@ -19501,3 +19501,20 @@ in a browser.
 - **A formula cannot name a relation or a rollup, and a rollup cannot add up a formula.** Both are refused with a
   message, rather than settled by an evaluation order.
 - **A column layout is not nesting** for Tab on selected blocks either: a block leaves a column by being dragged.
+
+## 2026-12-22 — bento/spaces packs its runtime with LZMA, in base91
+
+Follows 2026-11-20 ("Other apps stay on deflate until each is built and measured") for spaces: the same block type
+(`bento/lzma-b91`), the same flags, the same pinned `lzma1` 0.8.0 as a devDependency. Dash and type stay on deflate.
+
+- **Measured, spaces** (branch `claude/spaces-integration`, node 24, local): 770,033 B → 627,463 B, 142,570 B or 19% off.
+  Two builds of the same tree are byte-identical.
+- **Cost: opening time.** File opened to page list drawn, starter space, median of 30, builds interleaved: headless
+  Chromium 389 → 446 ms, full Chrome 418 → 553 ms. For scale, main's smaller app takes 283 and 303 ms.
+- **The splice contract holds in both directions.** Each build's own updater, driven through its own About dialog
+  against a stand-in release server (only the signature check was stubbed): 0.1.0, main and the deflate build of this
+  branch each update into the LZMA shell, and the LZMA shell updates into each of them and itself. The document that
+  opens is the one that went in, plus the sync state every updater since stamps on purpose; it can be edited, saved and
+  opened again. The same with a password set. Every copy (save a copy, duplicate, page as a space, invite, view-only,
+  reading copy), with and without a password, opens from the LZMA shell.
+- **Hosts.** Nothing new to ship: the type is already in every host's allowlist, since slides (2026-11-21).

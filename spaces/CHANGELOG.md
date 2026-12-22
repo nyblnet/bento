@@ -14,6 +14,10 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
 
 ## [Unreleased]
 
+- **The file is about 143 KB smaller.** The app inside each space is packed more
+  tightly: an empty space is 627 KB instead of 770 KB. Opening takes a little
+  longer (about a tenth of a second). Spaces saved before this open
+  and update as they always did.
 - **After switching the interface language, a shortcut does its work once.**
   ⌥⌘N made two pages, `[` did nothing and a dropped file was imported twice,
   until the file was opened again.
