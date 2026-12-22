@@ -33,6 +33,7 @@ export {};
 import './link.ts';
 import './mdwire.ts';   // Markdown in and out — Export, Copy, Import, and a dropped .md
 import './toc.ts';        // section numbering + table of contents
+import './templatewire.ts'; // Start from a template… — the gallery (templates.ts holds the documents)
 import './fieldwire.ts';  // fields' page numbers + "Turn {{…}} tokens into fields" (after toc)
 // the command palette (⇧⌘P) and the "/" menu — reads the registry when it
 // opens, so it sees every feature whatever the import order. See palette.ts.

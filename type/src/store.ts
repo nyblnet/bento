@@ -194,6 +194,22 @@ export class Store {
     this.#emit();
   }
 
+  /**
+   * Forget every undo and redo step.
+   *
+   * For an action that changes WHICH document this is — starting a new one
+   * from a template. Undo restores content and keeps identity and history live
+   * (see the header), so an undo step reaching back across an identity change
+   * would bring the old text back under the new docId, without its signatures,
+   * revisions or room: a detached copy that autosave files under the wrong id.
+   * After a new document there is nothing to undo into.
+   */
+  clearHistory(): void {
+    this.#undo.length = 0;
+    this.#redo.length = 0;
+    this.#run = null;
+  }
+
   replace(doc: TypeDoc): void {
     this.#push({ kind: 'doc', doc: clone(this.#doc) });
     this.#run = null;
