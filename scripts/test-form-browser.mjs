@@ -5858,6 +5858,24 @@ try {
     ok(loaded === true && esc.afterField?.open === 'rv-q1' && esc.afterField?.focus === 'rv-q1|label' && esc.afterIme?.open === 'rv-q1',
       `Esc in a card's field leaves the card open with the caret where it was, and an Esc an input method sends while composing changes nothing (${JSON.stringify(esc)})`)
 
+    // 2. the page title's two inputs, the page band and the inspector, follow each other
+    let titles = {}
+    try {
+      await outlineTo(ro, 'rv-p1')
+      await inspectorTab(ro, 'question')
+      await k('rv-p1|title2').focus()
+      await ro.keyboard.press('ControlOrMeta+a')
+      await ro.keyboard.type('Alpha')
+      const band = await k('rv-p1|title').inputValue()
+      await k('rv-p1|title').focus()
+      await ro.keyboard.press('End')
+      await ro.keyboard.type(' Beta')
+      const insp = await k('rv-p1|title2').inputValue()
+      titles = { band, insp, doc: await ro.evaluate(() => window.bento.doc.pages[0].title) }
+    } catch (e) { titles = { error: String(e.message).split('\n')[0] } }
+    ok(titles.band === 'Alpha' && titles.insp === 'Alpha Beta' && titles.doc === 'Alpha Beta',
+      `typing a page's title in the inspector shows in its band, and typing in the band shows in the inspector (${JSON.stringify(titles)})`)
+
     await ro.close()
   } catch (e) {
     ok(false, `the review-finding rows ran to the end (${String(e?.message ?? e).split('\n')[0]})`)
