@@ -2325,6 +2325,28 @@ try {
     watch(pr, 'present')
     pr.setDefaultTimeout(5000)
     try {
+    // The WINDOW's own state, from the browser: the page can say it is not
+    // fullscreen while its window still is (Chromium only; elsewhere the page's word).
+    const windowOf = async (page) => {
+      if (ENGINE !== 'chromium') return () => page.evaluate(() => document.fullscreenElement ? 'fullscreen' : 'normal')
+      const cdp = await page.context().newCDPSession(page)
+      const { windowId } = await cdp.send('Browser.getWindowForTarget')
+      return async () => (await cdp.send('Browser.getWindowBounds', { windowId })).bounds.windowState
+    }
+    const windowState = await windowOf(pr)
+    /** Esc, then wait (bounded) until the window has STAYED an ordinary one for
+     *  half a second: a single look can come before the browser has even begun
+     *  to go fullscreen, and a resize is refused while it is. */
+    const leave = async (page = pr, state = windowState) => {
+      await page.keyboard.press('Escape')
+      let now = ''
+      for (let i = 0, calm = 0; i < 60 && calm < 10; i++) {
+        now = await state()
+        calm = now === 'normal' ? calm + 1 : 0
+        await page.waitForTimeout(50)
+      }
+      return now
+    }
     await pr.goto(SHELL)
     await pr.waitForFunction(() => !!window.bento?.doc?.collect?.priv, null, { timeout: 5000 })
     const made = await pr.evaluate(() => {
@@ -2443,15 +2465,15 @@ try {
     const inside = []
     for (let i = 0; i < 6; i++) { await pr.keyboard.press('Tab'); inside.push(await pr.evaluate(() => !!document.activeElement?.closest('[data-present]'))) }
     ok(inside.every(Boolean), `Tab cycles inside the presentation (${inside})`)
-    await pr.keyboard.press('Escape')
+    const left = await leave()
     const out = await pr.evaluate(() => ({ gone: !document.querySelector('[data-present]'), focus: document.activeElement?.dataset.k, fs: !!document.fullscreenElement, cls: document.documentElement.classList.contains('fm-presenting') }))
-    ok(out.gone && out.focus === 'present' && !out.fs && !out.cls, `Esc leaves and focus is back on "Present results" (${JSON.stringify(out)})`)
+    ok(out.gone && out.focus === 'present' && !out.fs && !out.cls && left === 'normal', `Esc leaves and focus is back on "Present results" (${JSON.stringify(out)})`)
 
     // (f) the Results filter applies, and test responses stay out even when Results includes them
     const opened = async () => {
       await R.locator('[data-k="present"]').click()
       const n = await pr.evaluate(() => document.querySelector('[data-present] .fm-pr-big')?.dataset.n)
-      await pr.keyboard.press('Escape')
+      await leave()
       return n
     }
     await R.locator('.fm-res-check input').first().check()
@@ -2475,7 +2497,7 @@ try {
       const bar = o.querySelector('.fm-pr-bar').getBoundingClientRect()
       return { wide, small, bars, barIn: bar.bottom <= innerHeight + 0.5 }
     })
-    await pr.keyboard.press('Escape')
+    await leave()
     await pr.setViewportSize({ width: 1280, height: 900 })
     ok(phone.wide === 0 && phone.small === 0 && phone.bars === 3 && phone.barIn, `at 390 x 844 the slide and its controls fit, every button at least 44 px (${JSON.stringify(phone)})`)
 
@@ -2510,6 +2532,23 @@ try {
     const fresh = await pr.evaluate(() => [...document.querySelectorAll('[data-present] .fm-pr-card')].map((c) => c.textContent))
     ok(fresh[0] === 'Freshest reason' && fresh.length === 12, `the wall leads with the newest answer (${JSON.stringify(fresh.slice(0, 2))}, ${fresh.length} cards)`)
     await pr.keyboard.press('Escape')
+
+    // (i) in a window that has never presented: Esc at once, before the
+    // browser has finished going fullscreen, and the window still comes back
+    const saved = await pr.evaluate(() => window.bento.serialize())
+    const quickFile = join(tmp, 'present-quick.bento.html')
+    writeFileSync(quickFile, saved)
+    const qp = await (await newContext()).newPage()
+    watch(qp, 'present, left at once')
+    qp.setDefaultTimeout(5000)
+    await qp.goto(pathToFileURL(quickFile).href)
+    await qp.waitForFunction(() => window.bento?.doc)
+    await qp.locator('[data-tab="results"]').click()
+    const quickState = await windowOf(qp)
+    await qp.locator('#fm-panel-results [data-k="present"]').click()
+    const early = { state: await leave(qp, quickState), open: await qp.locator('[data-present]').count() }
+    ok(early.open === 0 && early.state === 'normal', `left before the browser finished going full screen, the window is not stranded there (${JSON.stringify(early)})`)
+    await qp.close()
     ok(outside().length === 0 && sockets.length === 0, 'presenting made no request')
     } catch (e) {
       ok(false, `present: the rows stopped at a control that is not there (${String(e?.message ?? e).split('\n')[0]})`)
