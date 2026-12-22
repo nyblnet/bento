@@ -3930,6 +3930,18 @@ function fsTable(f: string): string {
     ok(moved < 0.5, 'graph: one more tick on a settled layout barely moves anything')
   }
   {
+    // the budget holds INSIDE a tick: a big graph's one tick is far past it
+    const pages: Array<Partial<Page> & { id: string }> = Array.from({ length: 2000 }, (_, i) => ({ id: `b${i}`, blocks: [] }))
+    const cut = graphOf(space(pages))
+    const whole = graphOf(space(pages))
+    const run = layoutRun(cut, 1)
+    let stops = 0
+    while (!run.step(0)) stops++
+    layoutGraph(whole, 1)
+    ok(stops >= 10, `graph: one tick of 2,000 pages can stop part way (${stops} times)`)
+    ok(cut.nodes.every((p, i) => p.x === whole.nodes[i].x && p.y === whole.nodes[i].y), 'graph: …and lands on the same picture as in one go')
+  }
+  {
     // PAST FAR_FROM the repulsion is grouped (Barnes–Hut). The pairwise loop is
     // the definition; the grouped pass has to land near it, page by page.
     type N = Parameters<typeof repelFar>[0]
@@ -3974,7 +3986,8 @@ function fsTable(f: string): string {
     const run = layoutRun(cut, 40)
     let slices = 1
     while (!run.step(0)) slices++
-    ok(slices === 40 && cut.nodes.every((p, i) => p.x === whole.nodes[i].x && p.y === whole.nodes[i].y),
+    // (more slices than ticks: a budget is kept inside a tick too)
+    ok(slices > 40 && cut.nodes.every((p, i) => p.x === whole.nodes[i].x && p.y === whole.nodes[i].y),
       `graph: laid out in ${slices} slices, a large space is the same picture as in one go`)
   }
 }

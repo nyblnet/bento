@@ -305,6 +305,18 @@ const THETA = 0.9
  * which is what the pairwise loop's equal-and-opposite pushes add up to.
  */
 export function repelFar(nodes: GraphNode[]): void {
+  for (const _ of repelSlices(nodes)) { /* to completion */ }
+}
+
+/** Pages worked out between two chances to stop. */
+const SLICE_PAGES = 128
+
+/**
+ * repelFar with places to stop. ONE tick of a 5,000-page graph is most of half
+ * a second on a slow machine, so a budget checked between ticks was no budget:
+ * the tab stood still for a whole tick at a time.
+ */
+function* repelSlices(nodes: GraphNode[]): Generator<void> {
   const n = nodes.length
   const R2 = REPULSION_RANGE * REPULSION_RANGE
   // Positions do not move during the repulsion pass (only velocities do), so
@@ -386,6 +398,7 @@ export function repelFar(nodes: GraphNode[]): void {
   const stack = new Int32Array(cells + 64)
   const T2 = THETA * THETA
   for (let i = 0; i < n; i++) {
+    if (i && i % SLICE_PAGES === 0) yield
     const ax = X[i]
     const ay = Y[i]
     let fx = 0
@@ -449,9 +462,13 @@ export function repelFar(nodes: GraphNode[]): void {
  * are grouped (repelFar), because n² stops being a cost and becomes a hang.
  */
 export function stepLayout(g: Graph, alpha: number): void {
+  for (const _ of stepSlices(g, alpha)) { /* to completion */ }
+}
+
+function* stepSlices(g: Graph, alpha: number): Generator<void> {
   const { nodes, edges } = g
   const n = nodes.length
-  if (n >= FAR_FROM) repelFar(nodes)
+  if (n >= FAR_FROM) yield* repelSlices(nodes)
   else {
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) repelPair(nodes, i, j)
@@ -500,7 +517,8 @@ export function layoutGraph(g: Graph, ticks = TICKS): Graph {
 }
 
 /**
- * The same layout, resumable: `step(ms)` runs ticks until the budget is spent
+ * The same layout, resumable: `step(ms)` runs until the budget is spent, stopping
+ * inside a tick when it must,
  * and answers whether the layout is finished. `layoutGraph` is this run to
  * completion, so the sliced and the synchronous layouts are one computation
  * and land on the same picture.
@@ -509,6 +527,7 @@ export function layoutRun(g: Graph, ticks = TICKS): { step: (ms: number) => bool
   let alpha = 1
   let i = 0
   let done = false
+  let tick: Generator<void> | null = null
   const centre = () => {
     if (!g.nodes.length) return
     let cx = 0
@@ -531,9 +550,8 @@ export function layoutRun(g: Graph, ticks = TICKS): { step: (ms: number) => bool
       if (done) return true
       const until = ms === Infinity ? Infinity : performance.now() + ms
       while (i < ticks) {
-        stepLayout(g, alpha)
-        alpha *= 0.99
-        i++
+        tick ??= stepSlices(g, alpha)
+        if (tick.next().done) { tick = null; alpha *= 0.99; i++ }
         if (performance.now() >= until) break
       }
       if (i < ticks) return false
@@ -876,17 +894,18 @@ export function openGraphView(opts: GraphViewOpts): GraphView {
       .map((l, i) => ({ l, i }))
       .sort((p, q) => (Number(q.l.lit) - Number(p.l.lit)) || (q.l.deg - p.l.deg) || (p.i - q.i))
     const placed: Array<[number, number, number, number]> = []
+    const clashes = (x0: number, y0: number, x1: number, y1: number): boolean => {
+      for (const b of placed) if (x0 < b[2] && x1 > b[0] && y0 < b[3] && y1 > b[1]) return true
+      return false
+    }
     for (const { l } of order) {
+      // A label whose MIDDLE is already covered cannot fit whatever its width,
+      // and measuring is the slow part: 5,000 of them was a third of a second.
+      if (!l.lit && clashes(l.x - 0.5, l.y - 7, l.x + 0.5, l.y + 7)) continue
       const text = l.text.length > 34 ? `${l.text.slice(0, 33)}…` : l.text
       const w = ctx.measureText(text).width
       const box: [number, number, number, number] = [l.x - w / 2 - 2, l.y - 7, l.x + w / 2 + 2, l.y + 7]
-      if (!l.lit) {
-        let clash = false
-        for (const b of placed) {
-          if (box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]) { clash = true; break }
-        }
-        if (clash) continue
-      }
+      if (!l.lit && clashes(...box)) continue
       placed.push(box)
       ctx.globalAlpha = dim && !l.lit ? 0.25 : 1
       // a halo in the ground colour: the only thing that keeps a label legible
@@ -954,7 +973,8 @@ export function openGraphView(opts: GraphViewOpts): GraphView {
       ready = true
       arranging?.remove()
       fit()
-      draw()
+      // no draw here: the reveal's first frame is the first drawing, and doing
+      // both made the landing the longest task of the whole layout
       startReveal()
     }
     ch.port2.postMessage(0)

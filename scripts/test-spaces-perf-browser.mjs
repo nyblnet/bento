@@ -537,6 +537,20 @@ async function correctness(page, doc) {
   }
 
   // ---- the graph opens at once and lays out in slices ----
+  // THE EDITS ABOVE FIRST FINISH. A quarter second after one, the sync session
+  // compares the whole document in a single task of half a second (the kernel's,
+  // reported in DECISIONS), and it used to land in here and be counted as the
+  // graph's: this waits until the tab has been idle for a second and a half.
+  const quiet = await page.evaluate(async () => {
+    let last = performance.now()
+    const po = new PerformanceObserver(() => { last = performance.now() })
+    po.observe({ type: 'longtask' })
+    const from = last
+    while (performance.now() - last < 1500 && performance.now() - from < 15000) await new Promise((r) => setTimeout(r, 50))
+    po.disconnect()
+    return performance.now() - last >= 1500
+  })
+  ok(quiet, 'the tab is idle before the graph is timed')
   const g = await page.evaluate(async () => {
     window.bento.graph()
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
@@ -544,17 +558,26 @@ async function correctness(page, doc) {
     // own budget, `graph`; this is about the layout that runs after it
     const from = performance.now()
     const long = []
-    const po = new PerformanceObserver((l) => { for (const e of l.getEntries()) if (e.startTime >= from) long.push(e.duration) })
+    const po = new PerformanceObserver((l) => { for (const e of l.getEntries()) if (e.startTime >= from) long.push([e.startTime, e.duration]) })
     po.observe({ type: 'longtask' })
     const status = document.querySelector('.sp-graph [role="status"]')?.textContent ?? ''
     const card = () => document.querySelector('.sp-graph').__graph
+    // the moment the layout lands: its last slice takes the status line down
+    let laid = 0
+    new MutationObserver(() => { if (!laid && !document.querySelector('.sp-graph [role="status"]')) laid = performance.now() })
+      .observe(document.querySelector('.sp-graph'), { childList: true, subtree: true })
     while (card().ready === false || card().reveal < 1) await new Promise((r) => setTimeout(r, 20))
     po.disconnect()
-    return { status, nodes: card().nodes, n: card().nodes.toLocaleString(), longest: Math.max(0, ...long), gone: !document.querySelector('.sp-graph [role="status"]') }
+    return { status, nodes: card().nodes, n: card().nodes.toLocaleString(), // a task that began before the layout was done is the layout's; the
+      // reveal's frames after it are drawing (5,000 pages and 47,000 lines)
+      longest: Math.max(0, ...long.filter(([at]) => !laid || at < laid).map(([, d]) => d)),
+      frame: Math.max(0, ...long.filter(([at]) => laid && at >= laid).map(([, d]) => d)),
+      gone: !document.querySelector('.sp-graph [role="status"]') }
   })
   ok(g.status.includes(g.n), `while it lays out, the graph says so ("${g.status}")`)
   ok(g.nodes === total && g.gone, 'it then draws every page, and the status line goes')
-  ok(g.longest < 400, `no task blocks the tab for long while it lays out (longest ${g.longest.toFixed(0)} ms)`)
+  ok(g.longest < 150, `no task blocks the tab for long while it lays out (longest ${g.longest.toFixed(0)} ms)`)
+  ok(g.frame <= BUDGET.graph, `the slowest frame of its drawing ${g.frame.toFixed(0)} ms ≤ ${BUDGET.graph} ms`)
   await page.keyboard.press('Escape')
 }
 
