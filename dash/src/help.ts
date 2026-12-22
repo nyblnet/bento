@@ -84,6 +84,7 @@ const LABELS: Record<string, [Section, string]> = {
   'autoSum': ['enter', 'AutoSum — add up the numbers above, or to the left'],
   'stamp.date': ['enter', 'Enter today’s date'],
   'stamp.time': ['enter', 'Enter the time now'],
+  'flashFill': ['enter', 'Flash Fill — learn from the example typed beside your data and fill the rest of the column'],
   'clear': ['enter', 'Clear the selected cells'],
   'cancel': ['enter', 'Cancel what you are editing'],
 

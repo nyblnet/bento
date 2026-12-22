@@ -105,9 +105,12 @@ import { rangeKeys, stylePatch } from './cellprops.ts'
 import { mountComments, flatComments } from './comments.ts'
 import { mountRecovery, recoveryOffNotice } from './recovery.ts'
 import { mountDropOpen } from './dropopen.ts'
-import { Grid, canvasKey, CANVAS_MAX_ROWS, CANVAS_MAX_COLS } from './grid.ts'
+import { Grid, canvasKey, coerceForColumn, CANVAS_MAX_ROWS, CANVAS_MAX_COLS } from './grid.ts'
 import { placeTable, type PlaceTableArgs } from './placedui.ts'
 import { askConvertToRange, commitConvertToRange, formatOrInsertTable, scriptFormatAsTable, type TableizeHost } from './tableizeui.ts'
+// Flash Fill (⌘E): the program search and both kinds' plans are DOM-free in
+// flashfill.ts, rigged by scripts/test-dash-flashfill.ts.
+import { planCanvasFlashFill, planTableFlashFill } from './flashfill.ts'
 // Paste Special and Text to Columns. Both are DOM-free decisions with their
 // own rigs (scripts/test-dash-pastespecial.ts, scripts/test-dash-tocolumns.ts);
 // what lives in this file is only the gesture that calls them.
@@ -178,6 +181,8 @@ const ICON = {
   print: SVG('<path d="M6 8V3.6h8V8"/><rect x="3.4" y="8" width="13.2" height="5.4" rx="1.2"/>' +
     '<path d="M6 11.6h8v4.8H6z"/>'),
   down: SVG('<path d="M6 8l4 4 4-4"/>'),
+  // A bolt: Excel's Flash Fill glyph.
+  flash: SVG('<path d="M11.2 2.6L4.6 11.2h4.8l-0.8 6.2 6.8-8.8h-4.9z"/>'),
 } as const
 
 /** A top-bar button: icon + collapsible label, the one shape the bar can shrink. */
@@ -453,6 +458,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     `<div class="dx-menu-sep"></div>` +
     // WHAT-IF, where Excel keeps it: Data ▸ What-If Analysis ▸ Goal Seek.
     barBtn('goalseek', ICON.goal, t('Goal Seek…'), t('Find the value of one cell that makes a formula reach a target')) +
+    `<div class="dx-menu-sep"></div>` +
+    barBtn('flashfill', ICON.flash, t('Flash Fill'), t('Fill the column from the example typed beside your data (⌘E)')) +
     `</div></div>` +
     // Share mounts here (shareui.ts) — between the tools and Save, as in slides.
     `<span class="dx-share-slot"></span>` +
@@ -2124,6 +2131,14 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       e.preventDefault()
       formatOrInsertTable(tableize)
     }
+    // ⌘E — Flash Fill. Not while a field or a cell editor has the caret: there
+    // the chord is the text box's business, as ⌘B is.
+    else if (keyToAction(e)?.kind === 'flashFill') {
+      const el = e.target as HTMLElement | null
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
+      e.preventDefault()
+      flashFill()
+    }
     else {
       // ⌘B / ⌘I / ⌘U. Beside `fill` and for the same reason: `Grid.handleKey`
       // routes motion and clipboard, and a style write is neither — it is a
@@ -2570,6 +2585,48 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       },
       ...out.findings.map((f) => ({ message: f.message })),
     ])
+  }
+
+  app.querySelector('[data-act="flashfill"]')!.addEventListener('click', () => flashFill())
+
+  /**
+   * Flash Fill — Excel's ⌘E.
+   *
+   * The ACTIVE CELL's column is the target. On a SPREADSHEET the region and
+   * the sources come from around it (flashfill.ts, Excel's current region);
+   * on a DATASET the whole column fills from the other columns. Either way it
+   * is ONE commit, so one ⌘Z takes the whole fill back, and a target cell that
+   * already holds anything is never written (Excel's rule).
+   */
+  function flashFill(): void {
+    if (store.readOnly) return
+    const cur = grid.sel.cursor
+    const cv = grid.canvas
+    let out
+    if (cv) {
+      out = planCanvasFlashFill(cv, { row: cur.row, col: cur.col },
+        (r, c) => grid.shownValue(r, c), canvasKey, { rows: CANVAS_MAX_ROWS, cols: CANVAS_MAX_COLS })
+    } else {
+      let sheet: TableSheet
+      try { sheet = grid.sheet } catch { return }
+      const col = shownCols(sheet)[cur.col]
+      if (!col) return
+      out = planTableFlashFill(sheet, col.id, (text, type) => coerceForColumn(text, type as Column['type']))
+    }
+    if (!out.patches.length) {
+      showFindings(findingsEl, [{
+        message: out.refusal === 'no-example' || out.refusal === 'no-source'
+          ? t('Flash Fill needs an example: type the result you want in a cell beside your data, then press ⌘E.')
+          : out.refusal === 'computed-column'
+            ? t('A computed column is defined by its formula; Flash Fill writes values.')
+            : out.refusal === 'nothing-to-fill'
+              ? t('Flash Fill found no empty cells to fill.')
+              : t('Flash Fill didn’t find a pattern. Type one or two more examples and press ⌘E again.'),
+      }])
+      return
+    }
+    store.commit(out.patches)
+    toast(t('Flash Fill changed {n} cells').replace('{n}', String(out.filled)))
   }
 
   document.addEventListener('paste', (e) => {

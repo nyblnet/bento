@@ -571,6 +571,7 @@ export type ActionId =
   | 'print'
   | 'sql'
   | 'goalseek'
+  | 'flashfill'
   | 'save' | 'about' | 'help'
 
 /**
@@ -654,6 +655,11 @@ export const ACTIONS: Readonly<Record<ActionId, ActionRule>> = {
     why: (k) => k === 'table'
       ? t('Goal Seek changes one cell to make a formula reach a target — this is a dataset. Use it on a spreadsheet.')
       : t('Goal Seek changes one cell to make a formula reach a target, and this sheet has no cells to change.'),
+  },
+  // Flash Fill writes a column of cells, and both kinds have one.
+  flashfill: {
+    on: ['table', 'canvas'],
+    why: () => t('Flash Fill fills a column of a dataset or a spreadsheet, and this sheet is neither.'),
   },
   // Workbook-scoped, every one of them: they are about the FILE, and the sheet
   // in front of the reader cannot make them wrong. Excel disables none of these

@@ -362,6 +362,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-tocolumns.ts
 
+    - name: bento/dash Flash Fill
+      # ⌘E learns a string program from the example(s) typed beside the data:
+      # 41 example sets (first/last name, initials, email user, reorder, two
+      # columns into one, digits, area code, case) with Excel's outputs; no
+      # consistent program is a refusal, never a guess; one patch, one undo,
+      # never over a filled cell, on a spreadsheet and on a dataset.
+      shell: bento-step {0}
+      run: node scripts/test-dash-flashfill.ts
+
     - name: bento/dash side panels
       shell: bento-step {0}
       run: node scripts/test-dash-panels.ts

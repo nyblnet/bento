@@ -162,6 +162,13 @@ export type Action =
    */
   | { kind: 'formatTable' }
   /**
+   * FLASH FILL — Excel's ⌘E / ctrl+E. Learns a string program from the
+   * example(s) typed beside the data and fills the rest of the column
+   * (flashfill.ts). It WRITES CELLS, so main.ts lands it beside `fill`.
+   * Unclaimed, ctrl+E is the browser's "search from the address bar".
+   */
+  | { kind: 'flashFill' }
+  /**
    * OPEN THE FIND BAR — and this map entry is why ⌘F is safe to claim at all.
    *
    * The grid is windowed: about 55 of a 5,000-row sheet's rows exist in the
@@ -349,6 +356,9 @@ export function keyToAction(e: KeyLike): Action | null {
     case ':': return { kind: 'stamp', what: 'time' }
     case '`': return shift ? null : { kind: 'showFormulas' }
     case '1': return shift ? null : { kind: 'formatCells' }
+    // ⌘E is Excel's Flash Fill on both platforms. ⇧ is not folded in: ⌘⇧E
+    // is not Flash Fill anywhere, and a chord we do not mean stays unclaimed.
+    case 'e': return shift ? null : { kind: 'flashFill' }
     // ⌘F and ⌘G are the two keys every application on the platform already
     // means by "find" and "find again", and both are the browser's by default
     // — which is precisely the problem, because the browser can only see the
