@@ -4,6 +4,11 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Find a command…": "尋找指令…",
+  "Command palette": "指令面板",
+  "Type a command…": "輸入指令…",
+  "No matching command": "沒有符合的指令",
+  "Page break": "分頁符號",
   "Focus on the current paragraph": "專注於目前段落",
   "Leave focus mode": "結束專注模式",
   "Focus on the sentence, not the paragraph": "專注於句子而非段落",

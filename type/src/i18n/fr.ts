@@ -4,6 +4,11 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "Find a command…": "Rechercher une commande…",
+  "Command palette": "Palette de commandes",
+  "Type a command…": "Tapez une commande…",
+  "No matching command": "Aucune commande correspondante",
+  "Page break": "Saut de page",
   "Focus on the current paragraph": "Se concentrer sur le paragraphe actuel",
   "Leave focus mode": "Quitter le mode concentration",
   "Focus on the sentence, not the paragraph": "Se concentrer sur la phrase plutôt que le paragraphe",

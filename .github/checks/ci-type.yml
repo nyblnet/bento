@@ -491,3 +491,28 @@ jobs:
         # geometry, never by reading back a style this code set; and none of
         # it may reach the document, print or the saved JSON.
         run: node scripts/test-type-focus-browser.mjs
+  type-palette-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix type
+          npm run build:single --prefix type
+      - name: The command palette and the "/" menu, with real keys
+        # ⇧⌘P opens a focused dialog and does not also print; a command runs at
+        # the caret it was opened from and is one ⌘Z. "/" in an empty paragraph
+        # opens a menu at the caret (measured); its insert leaves no "/query"
+        # behind and ⌘Z never brings it back; mid-sentence, in a cell or
+        # through an IME it opens nothing.
+        run: node scripts/test-type-palette-browser.mjs

@@ -4,6 +4,11 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Find a command…": "コマンドを検索…",
+  "Command palette": "コマンドパレット",
+  "Type a command…": "コマンドを入力…",
+  "No matching command": "一致するコマンドはありません",
+  "Page break": "改ページ",
   "Focus on the current paragraph": "現在の段落に集中",
   "Leave focus mode": "集中モードを終了",
   "Focus on the sentence, not the paragraph": "段落ではなく文に集中",
