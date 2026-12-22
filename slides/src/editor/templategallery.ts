@@ -42,6 +42,7 @@ import { t } from '../i18n'
 import { renderThumbnail } from '../render'
 import type { BentoDoc } from '../model'
 import { resolveThemeRefs } from '../palette'
+import { redressSlide } from '../themes'
 import { parseDocInputReport } from '../compactload'
 import { insertSlides } from './clipboard'
 import { parentOf, unitOf } from './slidesel'
@@ -226,6 +227,7 @@ export function openTemplateGallery(store: Store, opts: TemplateGalleryOpts): vo
       // else in the deck is touched
       resolveThemeRefs({ ...d, slides: inserted, layouts: [] } as BentoDoc)
       inkForDeck(inserted, d)
+      for (const s of inserted) redressSlide(d, s)
       n = inserted.length
       if (n && opts.intoSection && head && !head.stateOf && head.section) { inserted[0].section = head.section; delete head.section }
     }, 'slides')

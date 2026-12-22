@@ -670,6 +670,12 @@ jobs:
         # sync channel, IndexedDB and a second tab see nothing; an applied
         # backdrop is locked.
         run: node scripts/test-slides-themes-browser.mjs
+      - name: Themes, outline, templates and Suggest layouts together in Chromium
+        if: ${{ !cancelled() }}
+        # A backdrop theme, then outline and template slides (they wear it),
+        # a suggested layout, another theme, Check accessibility; each one
+        # undo step.
+        run: node scripts/test-slides-together-browser.mjs
       - name: Figma's paint sections in Chromium
         if: ${{ !cancelled() }}
         # ⠿ and + on Fill/Stroke/Shadow/Blur headers; 👁 hides a paint (kept), − removes it.

@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// The deck-building features used one after another, in the packaged document.
+//
+// Each has its own rig; this one holds what only shows when they meet:
+//
+//   1. a gallery theme with a backdrop, then slides from an outline and from a
+//      template: the new slides wear the same backdrop, under their content,
+//      in the same undo step;
+//   2. Suggest layouts on such a slide leaves the backdrop full-bleed at the
+//      bottom, and undoes in one step;
+//   3. a theme change re-dresses all of them, and one undo restores the deck
+//      exactly, a "Shrink text on overflow" box included;
+//   4. Check accessibility never reports the backdrop itself.
+//
+// Run: (cd slides && npm run build:single) && node scripts/test-slides-together-browser.mjs
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+
+let checks = 0, failures = 0
+const ok = (cond, msg) => { checks++; if (!cond) failures++; console.log(`  ${cond ? 'ok  ' : 'FAIL'}  ${msg}`) }
+const text = (id, y, h, html, extra = {}) => ({ id, type: 'text', x: 90, y, w: 900, h, rotation: 0, opacity: 1, html, fontFamily: 'system-ui, sans-serif', fontSize: 30, fontWeight: 400, color: '#1E2A3A', align: 'left', valign: 'top', lineHeight: 1.4, ...extra })
+const DOC = {
+  format: 'bento/slides', version: 1, title: 'Together', size: { width: 1280, height: 720 },
+  theme: { background: '#FFFFFF', color: '#1E2A3A', accent: '#F7A600', fontFamily: 'system-ui, sans-serif' },
+  slides: [{ id: 's1', background: '#FFFFFF', transition: 'fade', notes: '', elements: [
+    text('ttl', 60, 80, 'A title', { role: 'title', fontSize: 48 }),
+    text('fit', 180, 90, 'Words that fill this small box and a good deal more, so that it has to be shrunk to stay inside it.', { fontSize: 24, autofit: { mode: 'shrink', base: 30 } }),
+  ] }],
+}
+
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const errors = []
+try {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
+  await ctx.route(/^https?:/, (r) => r.abort())
+  const p = await ctx.newPage()
+  p.setDefaultTimeout(8000)
+  p.on('pageerror', (e) => errors.push(e.message))
+  await p.goto(new URL('../slides/dist-single/Bento_Slides.bento.html', import.meta.url).href)
+  await p.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-stage-scale [data-el-id]'))
+  const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
+  await p.evaluate((j) => window.bento.loadDoc(j), JSON.stringify(DOC))
+  await p.waitForTimeout(300)
+
+  const run = async (label, id) => {
+    await p.mouse.click(700, 890)
+    await p.keyboard.press(`${mod}+k`)
+    await p.waitForSelector('.ed-cmdk')
+    await p.keyboard.type(label)
+    await p.waitForTimeout(80)
+    const got = await p.$eval('.ed-cmdk-list li[aria-selected="true"]', (li) => li.dataset.cmd).catch(() => null)
+    if (got !== id) throw new Error(`⌘K "${label}" found ${got}, not ${id}`)
+    await p.keyboard.press('Enter')
+  }
+  // `modified` is a timestamp; keys sorted, since undo may write them in another order
+  const snap = () => p.evaluate(() => JSON.stringify({ ...window.bento.doc, modified: 0 }, (_, v) =>
+    v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v))
+  const slides = () => p.evaluate(() => window.bento.doc.slides.map((s) => ({ id: s.id, ref: s.themeRefs?.background ?? '', first: s.elements[0]?.id, own: s.elements.filter((e) => e.role !== 'backdrop').length,
+    back: s.elements.map((e, i) => [e, i]).filter(([e]) => e.role === 'backdrop').map(([e, i]) => ({ i, x: e.x, y: e.y, w: e.w, h: e.h })) })))
+  const undo = () => p.evaluate(() => { window.bento.undo() })
+  const theme = async (id) => {
+    await run('Themes', 'themes')
+    await p.click(`.ed-theme-tile[data-theme="${id}"]`)
+    await p.waitForTimeout(250)
+    await p.keyboard.press('Escape')
+    await p.waitForSelector('.ed-theme-tile', { state: 'detached' })
+  }
+  // every slide on one of the theme's own colours wears the backdrop, lowest
+  const dressed = (list) => list.length > 0 && list.every((s) => s.back.length > 0 && s.back.every((b, k) => b.i === k) && s.own > 0)
+
+  console.log('\n1. a theme, then an outline and a template\n')
+  await theme('aurora')
+  ok(dressed(await slides()), 'Aurora lays its backdrop on the slide')
+  const beforeOutline = await snap()
+  await run('Slides from outline', 'slides-from-outline')
+  await p.waitForSelector('.ed-outline-text')
+  await p.fill('.ed-outline-text', '# Deck\n\n## One\n- a\n- b\n- c\n\n# Part two\n\n## Two\n- d\n- e')
+  await p.click('.bkd-actions .ed-btn-primary')
+  await p.waitForFunction(() => window.bento.doc.slides.length > 1 && !document.querySelector('.bkd-card'))
+  const out = (await slides()).slice(1)
+  ok(out.length === 4 && dressed(out), `outline slides wear it too, under their text (${out.map((s) => s.back.length).join()})`)
+  const seen = await p.$eval('.ed-stage-scale .bento-slide', (s) => {
+    const r = s.getBoundingClientRect(), b = s.querySelector('[data-el-id="theme-backdrop"]')?.getBoundingClientRect()
+    return b ? Math.max(Math.abs(b.left - r.left), Math.abs(b.right - r.right), Math.abs(b.top - r.top), Math.abs(b.bottom - r.bottom)) : 999
+  })
+  ok(seen < 2, `and it is drawn to the slide's edges (${seen.toFixed(1)}px off)`)
+  const withOutline = await snap()
+  await undo()
+  ok(await snap() === beforeOutline, 'one undo takes slides and backdrops back')
+  await p.keyboard.press(`${mod}+Shift+z`); await p.waitForTimeout(150)
+  ok(await snap() === withOutline, 'and redo returns them')
+
+  const n = (await slides()).length
+  await run('New from template', 'new-from-template')
+  await p.click('[data-template="lesson"]'); await p.waitForTimeout(120)
+  await p.click('[data-action="add"]')
+  await p.waitForFunction((k) => window.bento.doc.slides.length > k, n)
+  const all = await slides()
+  const bound = all.filter((s) => s.ref === 'bg1' || s.ref === 'bg2')
+  ok(all.length > n + 3 && bound.length > n && dressed(bound), `template slides on the theme's colours wear it as well (${bound.length} of ${all.length})`)
+
+  console.log('\n2. Suggest layouts\n')
+  const at = all.findIndex((s, i) => i > 0 && i <= 4 && s.own >= 2 && s.ref === 'bg1')
+  await p.locator(`.ed-sidebar .ed-thumb[data-index="${at}"]`).scrollIntoViewIfNeeded()
+  await p.click(`.ed-sidebar .ed-thumb[data-index="${at}"]`); await p.waitForTimeout(200)
+  await run('Suggest lay', 'suggest-layouts')
+  const offers = await p.waitForSelector('.ed-suggest-item', { timeout: 3000 }).then(() => true, () => false)
+  ok(offers, 'the slide gets suggestions')
+  if (offers) {
+    const pre = await snap(), was = (await slides())[at]
+    await p.click('.ed-suggest-item'); await p.waitForTimeout(200)
+    const now = (await slides())[at]
+    ok(await snap() !== pre && JSON.stringify(now.back) === JSON.stringify(was.back) && now.own === was.own, 'one re-arranges the content and leaves the backdrop where it was')
+    await undo()
+    ok(await snap() === pre, 'one undo')
+  }
+
+  console.log('\n3. another theme\n')
+  const pre = await snap()
+  await theme('swiss')
+  await p.waitForTimeout(300)
+  ok((await slides()).every((s) => s.back.length === 0), 'a flat theme takes every backdrop off')
+  await undo(); await p.waitForTimeout(200)
+  ok(await snap() === pre, 'one undo restores the deck exactly, the shrunk box included')
+
+  console.log('\n4. Check accessibility\n')
+  await run('Check access', 'a11y-check')
+  await p.waitForSelector('.ed-a11y-pane'); await p.waitForTimeout(400)
+  const keys = await p.$$eval('.ed-a11y-pane .ed-a11y-row', (r) => r.map((x) => x.dataset.key))
+  ok(!keys.some((k) => k.includes('theme-backdrop')), `the backdrop is never a finding (${keys.length} others)`)
+  const contrast = keys.filter((k) => k.startsWith('contrast:') && all.slice(1, 5).some((s) => k.includes(s.id)))
+  ok(contrast.length === 0, `outline text reads on it (${contrast.join() || 'no contrast finding'})`)
+  if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT })
+  ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors[0] : ''}`)
+} finally {
+  await browser.close()
+}
+console.log(`\n${checks - failures}/${checks} checks passed`)
+if (failures) process.exit(1)

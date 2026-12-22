@@ -16,6 +16,7 @@ import { uid, type Slide } from '../model'
 import { measureBoxOverflow, measureElements, measureTables } from '../measure'
 import { fitRich, fitSlides, internOutlineImages, outlineToSlides, parseOutline } from '../outline'
 import { parentOf, unitOf } from './slidesel'
+import { redressSlide } from '../themes'
 import type { Store } from '../store'
 
 /** Wait for webfonts, but never for long: fitting on fallback metrics is a
@@ -59,6 +60,8 @@ export async function addOutlineSlides(store: Store, text: string): Promise<{ at
   // as for every picture, leaves the bytes parked (undodelta never drops them)
   store.commit(() => {
     internOutlineImages(store.doc, slides as Slide[])
+    // the backdrop the deck's gallery theme lays on every other slide
+    for (const s of slides as Slide[]) redressSlide(store.doc, s)
     store.doc.slides.splice(at, 0, ...(slides as Slide[]))
   }, 'slides')
   const linked = outline.reduce((n, o) => n + (o.linkedImages ?? 0), 0)
