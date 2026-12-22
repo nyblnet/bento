@@ -259,7 +259,7 @@ export class View {
     this.$('tkRight').appendChild(this.menu.root)
 
     this.wire()
-    this.store.on('doc', () => this.paint(true))
+    this.store.on('doc', () => this.paint(this.justPosted()))
     this.store.on('remote', () => this.paint(false))
     this.store.on('view', () => this.onView())
     this.store.on('dirty', () => this.paintChrome())
@@ -788,8 +788,22 @@ export class View {
     this.receipts?.read(this.store.channelId)
   }
 
-  /** `mine`: this person made the change (follow it to the end). */
+  /** The newest message of the channel as last painted, and how many it had. */
+  private drawn = { last: '', n: 0 }
+  /** Did this copy's change add a message of this reader's at the end? Only
+   *  that is followed there. Every other change made here (a reaction, a pin,
+   *  an edit, a delete, a vote, an expired message swept away) leaves someone
+   *  reading further up where they are. */
+  private justPosted(): boolean {
+    const msgs = channelOf(this.store.doc, this.store.channelId)?.messages ?? []
+    const last = msgs.at(-1)
+    return !!last && last.by === authorId() && last.id !== this.drawn.last && msgs.length > this.drawn.n
+  }
+
+  /** `mine`: this person just posted here (follow it to the end). */
   paint(mine: boolean): void {
+    const msgs = channelOf(this.store.doc, this.store.channelId)?.messages ?? []
+    this.drawn = { last: msgs.at(-1)?.id ?? '', n: msgs.length }
     sweepFiles(this.store.doc)
     this.paintChrome()
     labelPollButtons(this.root)

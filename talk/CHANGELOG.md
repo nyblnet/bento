@@ -139,3 +139,5 @@ below once a change is user-visible in a shipped file.
 - Forward a message to another channel, with an optional comment; it shows as
   a card that goes back to the original. `#channel` in a message links to that
   channel, and `#` in the composer offers the channels.
+- Reacting to, pinning, editing or deleting an old message no longer scrolls
+  the channel to its end; posting still does.

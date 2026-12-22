@@ -107,6 +107,10 @@
 //      items, the export, every copy, the file preview, the recovery copy and
 //      what this browser stores; a notification for one never quotes it.
 //
+//  47. a change to an old message leaves the reader at it: reacting, pinning,
+//      editing, deleting and undoing far up a channel do not scroll to its
+//      end, nor does a message expiring; posting does.
+//
 //  15. Export as Markdown… downloads one channel or every channel, each equal
 //      to what window.bento.markdown() returns, and in English under another
 //      interface language.
@@ -5287,6 +5291,46 @@ try {
     ok(notes[0].includes('BenName') && notes[0].includes('QUOTED words'), `a notification says who and what (${JSON.stringify(notes[0])})`)
     ok(notes[DAY] === 'bento/talk | New reply', `but one for a message that will disappear quotes nothing and names nobody (${JSON.stringify(notes[DAY])})`)
     ok(perr.length === 0, `with no page error (${JSON.stringify(perr)})`)
+    await c.close()
+  }
+
+  // ---- 47. a change to an old message leaves the reader at it --------------------------------------
+  {
+    const c = await browser.newContext({ viewport: { width: 1200, height: 600 } })
+    await c.addInitScript(() => localStorage.setItem('bento-author', 'Ana Example'))
+    const DAY = 24 * 3600_000, now = Date.now()
+    const p = await c.newPage()
+    await p.clock.install()
+    pages.set('/stay.html', withDoc(shell, { format: 'bento/talk', version: 1, docId: 'doc-stay-47', title: 'Stay', channels: [{ id: 'c-general', name: 'general', ttl: DAY, ttlSet: { ttl: DAY, by: 'u-ben', at: now }, messages: [
+      { id: 'm-soon', by: 'u-ben', name: 'Ben', at: now - DAY + 30_000, text: 'goes soon' },
+      ...Array.from({ length: 80 }, (_, i) => ({ id: 'm-f' + i, by: 'u-ben', name: 'Ben', at: now - 3600_000 + i, text: 'line ' + i }))] }] }))
+    await p.goto(ORIGIN + '/stay.html')
+    await p.waitForFunction(() => window.bento?.doc)
+    // Ana's own message, far up: sent now, moved up in the file as if older
+    await p.evaluate(() => { const id = window.bento.post('mine'); const d = JSON.parse(JSON.stringify(window.bento.doc)); const ms = d.channels[0].messages; const m = ms.splice(ms.findIndex((x) => x.id === id), 1)[0]; m.id = 'm-mine'; ms.splice(6, 0, m); window.bento.loadDoc(d) })
+    const top = () => p.evaluate(() => Math.round(document.getElementById('tkScroll').scrollTop))
+    const gap = () => p.evaluate(() => { const s = document.getElementById('tkScroll'); return Math.round(s.scrollHeight - s.scrollTop - s.clientHeight) })
+    const row = '#tkList .tk-msg[data-id="m-mine"]'
+    const went = {}
+    const stay = async (name, act) => {
+      await p.evaluate(() => { document.getElementById('tkScroll').scrollTop = 40 })
+      await p.clock.runFor(200)
+      await act()
+      await p.clock.runFor(400)
+      went[name] = [await top(), await gap()]
+    }
+    await stay('react', async () => { await p.hover(row); await p.click(row + ' .tk-act-react'); await p.locator(row + ' .tk-picker button').first().click() })
+    await stay('pin', async () => { await p.hover(row); await p.click(row + ' .tk-act-pin') })
+    await stay('edit', async () => { await p.hover(row); await p.click(row + ' .tk-act[aria-label="Edit"]'); await p.keyboard.type(' x'); await p.keyboard.press('Enter') })
+    await stay('delete', async () => { await p.hover(row); await p.click(row + ' .tk-act[aria-label="Delete"]'); await p.click('.bkd-card .tk-danger') })
+    await stay('undo', async () => { await p.locator('.tk-toast button').first().click() })
+    await stay('expiry', async () => { await p.clock.runFor(95_000) })
+    ok(await p.evaluate(() => !window.bento.doc.channels[0].messages.some((m) => m.id === 'm-soon')), 'a message expired while the reader was far up')
+    ok(Object.keys(went).length === 6 && Object.values(went).every(([t, g]) => t < 200 && g > 1000), `none of these moved the reader to the end (${JSON.stringify(went)})`)
+    await p.evaluate(() => { document.getElementById('tkScroll').scrollTop = 40 })
+    await p.fill('#tkInput', 'said now'); await p.press('#tkInput', 'Enter')
+    await p.clock.runFor(400)
+    ok(await gap() < 48, `posting still goes to the end (${await gap()} px from it)`)
     await c.close()
   }
 } finally {
