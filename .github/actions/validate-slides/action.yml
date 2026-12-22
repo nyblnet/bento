@@ -691,6 +691,16 @@ runs:
         slides/node_modules/.bin/esbuild scripts/test-slides-contrast.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-slides-contrast.mjs"
         node "$RUNNER_TEMP/test-slides-contrast.mjs"
 
+    - name: Check accessibility rig
+      # slides/src/a11y.ts, DOM-free: the deck checker's rules (alt with ""
+      # as reviewed-decorative, contrast with WCAG's large-text rule, titles
+      # and duplicates, small text, empty boxes, colour-only charts, motion,
+      # autoplay) and the reading order by XY-cut, whose fix never changes
+      # what the slide draws or how it plays; alt "" survives the gate, the
+      # compact form and sync.
+      shell: bento-step {0}
+      run: node scripts/test-slides-a11y.ts
+
     - name: Hint key chips rig
       # A tooltip's trailing (…) becomes key chips only when it is keys,
       # a lone key like the speaker view's (L) included.

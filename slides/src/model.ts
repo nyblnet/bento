@@ -185,8 +185,11 @@ export interface ElementBase {
   /**
    * What a screen reader says for a picture, shape, chart or diagram (the
    * Export section's Accessibility field). Rendered as role="img" with this
-   * aria-label. Absent = decorative to assistive
-   * technology, exactly as before. Text elements are read as their text.
+   * aria-label. Text elements are read as their text. Three states:
+   * absent = nobody has said yet (Check accessibility lists it); "" =
+   * reviewed and decorative (HTML's own alt="", written by Mark decorative);
+   * text = described. Absent and "" both render as decorative, so every older
+   * shell draws a deck that uses "" exactly as it always did.
    */
   alt?: string
   /**

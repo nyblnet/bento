@@ -3920,6 +3920,74 @@ input.ed-toggle { width: 16px; height: 16px; accent-color: #5E7699; cursor: poin
 .ed-a11y-badge.is-fail { color: var(--danger); }
 .ed-a11y-alt { width: 100%; }
 
+/* Check accessibility (editor/a11ycheck.ts): a pane over the canvas's top
+   inline-end corner, not a modal — the canvas keeps its clicks and keys.
+   Logical insets, so it sits on the other side in RTL. Bottom-capped clear of
+   the zoom and Slideshow cluster; a phone gets it as a bottom sheet. */
+.ed-a11y-pane {
+  position: absolute; z-index: 15;
+  inset-block-start: 12px; inset-inline-end: 12px;
+  width: 320px; max-width: calc(100% - 24px);
+  max-height: min(70vh, calc(100% - 84px));
+  display: flex; flex-direction: column;
+  background: var(--surface); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 12px 32px rgb(15 23 36 / 0.18);
+  font-size: 13px;
+}
+:root[data-theme="dark"] .ed-a11y-pane { box-shadow: 0 12px 32px rgb(0 0 0 / 0.5); }
+/* moved aside: a row selected something under the pane (a11ycheck.ts dodge) */
+.ed-a11y-pane.is-alt { inset-inline-end: auto; inset-inline-start: 12px; }
+.ed-a11y-head { display: flex; align-items: center; gap: 8px; padding: 8px 6px 8px 14px; padding-inline: 14px 6px; border-block-end: 1px solid var(--line); flex: none; }
+.ed-a11y-head h2 { font-size: 13px; font-weight: 700; margin: 0; flex: 1 1 auto; min-width: 0; }
+.ed-a11y-count { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ed-a11y-x { padding: 4px; color: var(--muted); }
+.ed-a11y-x svg { width: 16px; height: 16px; }
+.ed-a11y-list, .ed-a11y-list ul { list-style: none; margin: 0; padding: 0; }
+.ed-a11y-list { overflow-y: auto; padding: 4px 0 8px; }
+.ed-a11y-none { margin: 0; padding: 18px 14px; color: var(--muted); text-align: center; }
+.ed-a11y-group + .ed-a11y-group { border-block-start: 1px solid var(--line); margin-block-start: 4px; padding-block-start: 4px; }
+.ed-a11y-slide {
+  display: block; width: 100%; text-align: start; font: inherit; font-size: 11px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted);
+  background: none; border: 0; padding: 6px 14px 4px; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ed-a11y-group.is-current > .ed-a11y-slide { color: var(--accent-ink); }
+.ed-a11y-slide:hover { color: var(--ink); }
+.ed-a11y-row { display: grid; grid-template-columns: 8px 1fr; column-gap: 8px; align-items: start; padding: 2px 8px 2px 14px; padding-inline: 14px 8px; }
+.ed-a11y-row.is-current { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.ed-a11y-dot { width: 8px; height: 8px; border-radius: 50%; margin-block-start: 11px; }
+.ed-a11y-dot.is-err { background: var(--danger); }
+.ed-a11y-dot.is-warn { background: var(--accent); }
+.ed-a11y-dot.is-tip { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
+.ed-a11y-go {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0;
+  font: inherit; color: var(--ink); text-align: start; background: none; border: 0;
+  border-radius: 6px; padding: 6px 6px; cursor: pointer;
+}
+.ed-a11y-go:hover { background: var(--chrome-2); }
+.ed-a11y-msg { line-height: 1.35; }
+.ed-a11y-what { font-size: 11.5px; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-a11y-fixes { grid-column: 2; display: flex; flex-wrap: wrap; gap: 4px; padding: 0 0 6px 6px; padding-inline: 6px 0; }
+.ed-a11y-fix {
+  font: inherit; font-size: 12px; color: var(--ink-2); background: var(--surface);
+  border: 1px solid var(--field-line); border-radius: 6px; padding: 3px 8px; cursor: pointer;
+}
+.ed-a11y-fix:hover { border-color: var(--field-line-hot); background: var(--chrome-2); }
+.ed-a11y-slide:focus-visible, .ed-a11y-go:focus-visible, .ed-a11y-fix:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+@media (max-width: 700px) {
+  .ed-a11y-pane {
+    inset-block-start: auto; inset-block-end: 0; inset-inline: 0;
+    width: auto; max-width: none; max-height: 50%;
+    border-radius: 12px 12px 0 0; border-block-end: 0;
+  }
+  .ed-a11y-pane.is-alt {
+    inset-block-start: 0; inset-block-end: auto; inset-inline: 0;
+    border-radius: 0 0 12px 12px; border-block-end: 1px solid var(--line); border-block-start: 0;
+  }
+}
+
 /* --- morph: one truth, a usable picker, a toast that can act --- */
 .ed-morph-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ed-morph-use, .ed-morph-play { height: 26px; padding: 0 10px; }

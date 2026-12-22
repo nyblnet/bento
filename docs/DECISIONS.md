@@ -18697,3 +18697,14 @@ and its mutant rig.
   markup. No format change: replace only rewrites strings in existing fields, inside one `store.commit`.
 - **The query is never persisted.** The query and replacement live in memory only (a sealed deck's words must
   not reach storage); only the three toggles are remembered (`bento-find-opts`).
+## 2026-12-21 — slides: alt "" means reviewed-decorative
+
+- **Decision.** An element's `alt` has three states. Absent = nobody has said yet (Check accessibility lists a
+  picture, diagram or chart without it). `""` = reviewed and decorative, HTML's own `alt=""`: written by Mark
+  decorative, and the inspector's field shows "Decorative". Any text = the description. Clearing the field
+  deletes the key, back to "not reviewed".
+- **Additive.** No new key: every shell already drew absent and `""` alike (no `role="img"`), and the untrusted
+  gate, the compact form and the CRDT all carry `""` as a value (`scripts/test-slides-a11y.ts` holds all three).
+  A deck that already held `alt: ""` from another tool now reads as reviewed-decorative, which is what it says.
+- **The checker writes nothing else.** Its findings are computed from the deck every time; nothing is dismissed
+  or remembered, in the file or in the browser. Every fix is an ordinary edit, one undo step each.
