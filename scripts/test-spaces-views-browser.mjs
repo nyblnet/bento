@@ -157,8 +157,8 @@ console.log('\ndrag a page in the tree\n')
   ok(await until(() => window.bento.getPage('p-tree-b')?.parent === 'p-tree-a'),
     'dropping Tree Bravo on Tree Alpha makes it Alpha\'s child page')
   const geo = await p.evaluate(([a, b]) => {
-    const ra = document.querySelector(a)?.querySelector('span:not(.sp-tree-ico)')?.getBoundingClientRect()
-    const rb = document.querySelector(b)?.querySelector('span:not(.sp-tree-ico)')?.getBoundingClientRect()
+    const ra = document.querySelector(a)?.querySelector('.sp-tree-label')?.getBoundingClientRect()
+    const rb = document.querySelector(b)?.querySelector('.sp-tree-label')?.getBoundingClientRect()
     const rows = [...document.querySelectorAll('.sp-tree a.sp-treelink')].map((x) => x.getAttribute('href'))
     return { aLeft: ra?.left, bLeft: rb?.left, next: rows[rows.indexOf('#p/p-tree-a') + 1] }
   }, [row('p-tree-a'), row('p-tree-b')])
@@ -168,7 +168,7 @@ console.log('\ndrag a page in the tree\n')
   const below = await p.evaluate(() => {
     const side = document.querySelector('.sp-tree').closest('aside, nav, .sp-side, [class*="side"]') ?? document.querySelector('.sp-tree').parentElement
     const s = side.getBoundingClientRect()
-    const last = [...side.querySelectorAll('.sp-tree, .sp-archived')].pop().getBoundingClientRect()
+    const last = [...side.querySelectorAll('.sp-tree, .sp-archived, .sp-trash-side')].pop().getBoundingClientRect()
     return { x: s.left + s.width / 2, y: Math.min(s.bottom - 20, last.bottom + 40) }
   })
   await drag(await centre(row('p-tree-b')), below)

@@ -467,6 +467,7 @@ export const zh_Hant: Catalog = {
   "Open a page to the side": "在側邊開啟頁面",
   "Split this page, or close the split": "分割此頁面，或關閉分割",
   "Move between the two pages": "在兩個頁面之間切換",
+  "Arranging {n} pages…": "正在排列 {n} 個頁面…",
   "A card for an address you type": "為你輸入的網址產生的卡片",
   "A card that opens a page": "開啟某個頁面的卡片",
   "A daily entry can be saved as a template too — its date is not saved with it.": "每日條目也可以儲存為範本——它的日期不會一起儲存。",

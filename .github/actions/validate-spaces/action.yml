@@ -633,3 +633,20 @@ runs:
       # ids. Plain node: commands.ts holds no DOM.
       shell: bento-step {0}
       run: node scripts/test-spaces-commands.ts
+
+    - name: Spaces live index rig
+      # A keystroke used to rebuild the whole derived index (id maps, page
+      # tree, backlink scan) — at 5,000 pages that was the entire cost of the
+      # keystroke. liveindex.ts keeps the index when one pass over the edited
+      # page proves nothing it derives from moved. This checks the claim the
+      # only way it can be checked: after every edit of long random sequences
+      # (pure, and through runEdit/commit/undo/redo), a kept index equals a full
+      # rebuild, map for map and object for object; a plain keystroke keeps it;
+      # links, blocks and parents changing rebuild it; the cached page tree
+      # equals the recursive walk it replaced. A planted link-blind check must
+      # fail. (Bundled: store.ts imports './model' extensionless.)
+      shell: bento-step {0}
+      run: |
+        slides/node_modules/.bin/esbuild scripts/test-spaces-liveindex.ts --bundle --platform=node --format=esm \
+          --outfile="$RUNNER_TEMP/test-spaces-liveindex.mjs"
+        node "$RUNNER_TEMP/test-spaces-liveindex.mjs"

@@ -467,6 +467,7 @@ export const de: Catalog = {
   "Open a page to the side": "Eine Seite daneben öffnen",
   "Split this page, or close the split": "Diese Seite teilen oder die Teilung schließen",
   "Move between the two pages": "Zwischen den beiden Seiten wechseln",
+  "Arranging {n} pages…": "Ordne {n} Seiten an…",
   "A card for an address you type": "Eine Karte für eine Adresse, die du eingibst",
   "A card that opens a page": "Eine Karte, die eine Seite öffnet",
   "A daily entry can be saved as a template too — its date is not saved with it.": "Auch ein Tageseintrag lässt sich als Vorlage sichern — sein Datum wird dabei nicht mitgespeichert.",

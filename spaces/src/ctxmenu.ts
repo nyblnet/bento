@@ -50,6 +50,7 @@ import { row, caption, type Menu } from './menus.ts'
 import type { Store } from './store'
 import { newBlock, uid, type Page } from './model.ts'
 import { applyMark, colourAttrs, colourOf, parseRuns, textLength, PALETTE, type MarkTag } from './marks.ts'
+import { windowRows, type TreeWindow } from './treeview.ts'
 import { treeKey, typeAhead, visibleRows, hasKids, parentsOf, siblingPositions, type TreeRow } from './treenav.ts'
 import { wantsNative, isMenuKey, type CtxKind } from './ctxrules.ts'
 import { duplicatePages, duplicateIndex, moveTargets } from './pageops.ts'
@@ -87,9 +88,18 @@ export interface CtxHost {
   pageIcon(icon: string | undefined): string
 }
 
+/** A page list with too many rows to draw them all. */
+export interface BigTree {
+  rows: ReadonlyArray<{ page: Page; depth: number }>
+  scroller: HTMLElement
+  draw(i: number): HTMLLIElement
+}
+
 export interface CtxApi {
-  /** Make a freshly painted page list a tree. Called at the end of paintTree. */
-  tree(list: HTMLElement): void
+  /** Make a freshly painted page list a tree. Called at the end of paintTree.
+   *  `big`: the rows of a list too long to draw whole, which this draws a
+   *  window of (treeview.ts) — `list` is then empty. */
+  tree(list: HTMLElement, big?: BigTree): void
   /** Duplicate a page and its subpages — the palette's command is this one. */
   duplicatePage(id: string): void
 }
@@ -524,8 +534,17 @@ export function installContextMenus(host: CtxHost): CtxApi {
   let typed = ''
   let typedAt = 0
 
+  /**
+   * A WINDOWED LIST (treeview.ts): the rows are the model's, not the DOM's, so
+   * the arrows, type-ahead, folds and "3 of 40" are those of the whole list
+   * whatever happens to be drawn. The one tab stop is always drawn.
+   */
+  let big: (BigTree & { list: HTMLElement; all: TreeRow[]; shown: number[]; stop: number; win: TreeWindow }) | null = null
+
+  /** the rows of a list, and the links that are drawn */
   const rowsOf = (list: HTMLElement): { links: HTMLAnchorElement[]; rows: TreeRow[] } => {
     const links = [...list.querySelectorAll<HTMLAnchorElement>(ROW_SEL)]
+    if (big?.list === list) return { links, rows: big.all }
     return {
       links,
       rows: links.map((a) => ({
@@ -541,6 +560,8 @@ export function installContextMenus(host: CtxHost): CtxApi {
     setTimeout(() => {
       const ae = document.activeElement
       if (ae && ae !== document.body) return
+      const i = big ? big.all.findIndex((r) => r.id === pageId) : -1
+      if (big && i >= 0) { focusRow(big.list, i); return }
       host.root.querySelector<HTMLElement>(`${ROW_SEL}[data-tree-page="${CSS.escape(pageId)}"]`)?.focus()
     }, 0)
   }
@@ -556,12 +577,8 @@ export function installContextMenus(host: CtxHost): CtxApi {
     }
     const vis = visibleRows(rows, fs)
     const pos = siblingPositions(rows)
-    const active = document.activeElement
-    let stop = links.findIndex((a) => a === active)
-    if (stop < 0 || !vis[stop]) stop = here >= 0 && vis[here] ? here : vis.indexOf(true)
-    links.forEach((a, i) => {
-      const li = a.parentElement
-      if (li) { li.setAttribute('role', 'none'); li.hidden = !vis[i] }
+    const mark = (a: HTMLAnchorElement, i: number, stop: number): void => {
+      a.parentElement?.setAttribute('role', 'none')
       a.setAttribute('role', 'treeitem')
       a.setAttribute('aria-level', String(rows[i].depth + 1))
       a.setAttribute('aria-setsize', String(pos[i].size))
@@ -573,6 +590,32 @@ export function installContextMenus(host: CtxHost): CtxApi {
       else a.removeAttribute('aria-expanded')
       a.classList.toggle('sp-folded', kids && fs.has(rows[i].id))
       a.classList.toggle('sp-haskids', kids)
+    }
+    const active = document.activeElement
+    if (big?.list === list) {
+      const b = big
+      b.win?.destroy()
+      const had = active instanceof HTMLElement && list.contains(active) ? active.closest<HTMLElement>(ROW_SEL)?.dataset.treePage : undefined
+      b.shown = rows.map((_, i) => i).filter((i) => vis[i])
+      const at = had ? rows.findIndex((r) => r.id === had) : -1
+      b.stop = at >= 0 && vis[at] ? at : here >= 0 && vis[here] ? here : b.shown[0] ?? -1
+      list.replaceChildren()
+      b.win = windowRows(list, b.scroller, b.shown.length, (k) => {
+        const i = b.shown[k]
+        const li = b.draw(i)
+        const a = li.querySelector<HTMLAnchorElement>(ROW_SEL)!
+        dress(list, a)
+        mark(a, i, b.stop)
+        return li
+      }, () => b.shown.indexOf(b.stop))
+      if (had) focusRow(list, b.stop)
+      return
+    }
+    let stop = links.findIndex((a) => a === active)
+    if (stop < 0 || !vis[stop]) stop = here >= 0 && vis[here] ? here : vis.indexOf(true)
+    links.forEach((a, i) => {
+      if (a.parentElement) a.parentElement.hidden = !vis[i]
+      mark(a, i, stop)
     })
   }
 
@@ -586,12 +629,15 @@ export function installContextMenus(host: CtxHost): CtxApi {
   }
 
   function focusRow(list: HTMLElement, i: number): void {
-    const { links } = rowsOf(list)
-    const a = links[i]
+    let a: HTMLElement | null | undefined
+    if (big?.list === list) {
+      big.stop = i
+      a = big.win.reveal(big.shown.indexOf(i))?.querySelector<HTMLElement>(ROW_SEL)
+    } else a = rowsOf(list).links[i]
     if (!a) return
-    for (const x of links) x.tabIndex = -1
+    for (const x of rowsOf(list).links) x.tabIndex = -1
     a.tabIndex = 0
-    a.focus()
+    a.focus({ preventScroll: big?.list === list })
     a.scrollIntoView({ block: 'nearest' })
   }
 
@@ -650,53 +696,61 @@ export function installContextMenus(host: CtxHost): CtxApi {
     input.addEventListener('blur', () => finish(true, false))
   }
 
-  function tree(list: HTMLElement): void {
+  /** One drawn row's own parts: its label, its name for a screen reader, its twisty. */
+  function dress(list: HTMLElement, a: HTMLAnchorElement): void {
+    // the label is what type-ahead and rename read and replace
+    const ico = a.querySelector('.sp-tree-ico')
+    ico?.setAttribute('aria-hidden', 'true')
+    const label = ico?.nextElementSibling
+    label?.classList.add('sp-tree-label')
+    // ⋯ stays for the pointer, out of the tab order: a keyboard reaches the
+    // same page menu with Shift+F10, and a treeitem holding a second tab
+    // stop is two widgets in one
+    const more = a.querySelector<HTMLElement>('.sp-rowmore')
+    if (more) more.tabIndex = -1
+    // THE ROW'S NAME, said once and in order: the title, who else is on the
+    // page, the unresolved threads. From content it would also read the ⋯
+    // button's label on every row.
+    const who = [...a.querySelectorAll<HTMLElement>('.sp-presence .sp-dot[title]')].map((d) => d.title)
+    const badge = a.querySelector<HTMLElement>('.sp-cm-badge')?.title
+    a.setAttribute('aria-label', [label?.textContent ?? '', who.join(', '), badge ?? ''].filter(Boolean).join(', '))
+    // THE TWISTY, over the icon: shown on hover and focus, and always on a
+    // folded row so a folded branch never looks like a leaf
+    if (ico) {
+      const tw = document.createElement('span')
+      tw.className = 'sp-tree-tw'
+      tw.setAttribute('aria-hidden', 'true')
+      tw.innerHTML = ICONS.chevronRight
+      tw.addEventListener('mousedown', (e) => e.stopPropagation())
+      tw.addEventListener('click', (e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        const id = a.dataset.treePage!
+        setFold(list, id, !foldSet().has(id))
+      })
+      ico.append(tw)
+    }
+  }
+
+  function tree(list: HTMLElement, whole?: BigTree): void {
     list.setAttribute('role', 'tree')
     list.setAttribute('aria-label', t('Pages'))
-    const { links } = rowsOf(list)
-    for (const a of links) {
-      // the label is what type-ahead and rename read and replace
-      const ico = a.querySelector('.sp-tree-ico')
-      ico?.setAttribute('aria-hidden', 'true')
-      const label = ico?.nextElementSibling
-      label?.classList.add('sp-tree-label')
-      // ⋯ stays for the pointer, out of the tab order: a keyboard reaches the
-      // same page menu with Shift+F10, and a treeitem holding a second tab
-      // stop is two widgets in one
-      const more = a.querySelector<HTMLElement>('.sp-rowmore')
-      if (more) more.tabIndex = -1
-      // THE ROW'S NAME, said once and in order: the title, who else is on the
-      // page, the unresolved threads. From content it would also read the ⋯
-      // button's label on every row.
-      const who = [...a.querySelectorAll<HTMLElement>('.sp-presence .sp-dot[title]')].map((d) => d.title)
-      const badge = a.querySelector<HTMLElement>('.sp-cm-badge')?.title
-      a.setAttribute('aria-label', [label?.textContent ?? '', who.join(', '), badge ?? ''].filter(Boolean).join(', '))
-      // THE TWISTY, over the icon: shown on hover and focus, and always on a
-      // folded row so a folded branch never looks like a leaf
-      if (ico) {
-        const tw = document.createElement('span')
-        tw.className = 'sp-tree-tw'
-        tw.setAttribute('aria-hidden', 'true')
-        tw.innerHTML = ICONS.chevronRight
-        tw.addEventListener('mousedown', (e) => e.stopPropagation())
-        tw.addEventListener('click', (e) => {
-          e.preventDefault()
-          e.stopPropagation()
-          const id = a.dataset.treePage!
-          setFold(list, id, !foldSet().has(id))
-        })
-        ico.append(tw)
-      }
-    }
+    big?.win.destroy()
+    big = whole ? {
+      ...whole, list, shown: [], stop: -1, win: null as unknown as TreeWindow,
+      all: whole.rows.map((r) => ({ id: r.page.id, depth: r.depth, label: host.pageLabel(r.page) })),
+    } : null
+    if (!whole) for (const a of rowsOf(list).links) dress(list, a)
     paint(list)
 
     list.addEventListener('focusin', (e) => {
       const a = (e.target as Element).closest<HTMLElement>(ROW_SEL)
       if (!a) return
       inTree = true
-      const { links: ls } = rowsOf(list)
+      const { links: ls, rows } = rowsOf(list)
       focusId = a.dataset.treePage ?? null
-      focusIdx = Math.max(0, ls.indexOf(a as HTMLAnchorElement))
+      focusIdx = Math.max(0, rows.findIndex((r) => r.id === focusId))
+      if (big?.list === list) big.stop = focusIdx
       for (const x of ls) x.tabIndex = x === a ? 0 : -1
     })
     list.addEventListener('focusout', (e) => {
@@ -718,14 +772,14 @@ export function installContextMenus(host: CtxHost): CtxApi {
     // A repaint replaced the row that had focus: put focus on its successor.
     const ae = document.activeElement
     if (inTree && (!ae || ae === document.body)) {
-      const { links: ls, rows } = rowsOf(list)
+      const { rows } = rowsOf(list)
       const vis = visibleRows(rows, foldSet())
       let i = focusId ? rows.findIndex((r) => r.id === focusId) : -1
       if (i < 0 || !vis[i]) {
         i = Math.min(focusIdx, rows.length - 1)
         while (i > 0 && !vis[i]) i--
       }
-      if (ls[i]) focusRow(list, i)
+      if (rows[i]) focusRow(list, i)
     }
   }
 
@@ -780,7 +834,7 @@ export function installContextMenus(host: CtxHost): CtxApi {
   s.on('doc', labelMain)
   s.on('tree', labelMain)
 
-  return { tree: (list) => { tree(list); labelMain() }, duplicatePage: duplicate }
+  return { tree: (list, whole) => { tree(list, whole); labelMain() }, duplicatePage: duplicate }
 }
 
 /** Where the caret is inside `scope`'s editable text: the host's id and a character offset. */

@@ -204,6 +204,22 @@ jobs:
         # calendar's print-hidden arrows stay out, and in the HTML a board
         # wider than the column keeps its size and scrolls, fitted on paper.
         run: node scripts/test-spaces-export-browser.mjs
+      - name: A 5,000-page space in Chromium, against time budgets (spaces)
+        # A seeded 5,000-page space (a tree six deep, thirty blocks a page,
+        # links, #tags, half the pages tracker issues, three 2,000-block pages,
+        # a board over every issue) spliced into the built shell and opened
+        # from file://. Boot, page switch, the big page, trusted keystrokes
+        # (input to the laid-out frame, p95), ⌘K, the board, the graph, a
+        # commit and its undo each stay inside a budget about three times what
+        # was measured when the budgets were set (a whole-document pass per
+        # keystroke and the graph's all-pairs layout are far outside). Also: the
+        # windowed page list keeps aria-setsize/posinset, its full height and a
+        # focused row however far it scrolls, and Tab goes on from
+        # that row; one sidebar drop is one undo step; undo takes back the step
+        # asked for; the sanitizer's plain-text shortcut matches the browser's
+        # parser on a random corpus; the graph lays out in slices, none of
+        # which holds the tab for long.
+        run: node scripts/test-spaces-perf-browser.mjs
       - name: Spaces recovery banner and recovery-off notice in Chromium
         # An older recovery snapshot gets the warning with "Keep the file" the
         # focused default (keeping deletes nothing; "Restore anyway" restores);

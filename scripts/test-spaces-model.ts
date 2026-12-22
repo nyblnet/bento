@@ -83,6 +83,7 @@ import {
 import type { Block, Page } from '../spaces/src/model.ts'
 import {
   buildGraph, layoutGraph, stepLayout, nodeRadius, graphBounds, TAG_EDGE_MAX,
+  layoutRun, repelFar, repelPair, FAR_FROM,
 } from '../spaces/src/graph.ts'
 import {
   parseTags, ancestorsOf, buildTagIndex, keysUnder, pagesWithTag, pageHasTag,
@@ -3927,6 +3928,54 @@ function fsTable(f: string): string {
     const moved = Math.max(...g.nodes.map((n, i) =>
       Math.hypot(n.x - before[i].x, n.y - before[i].y)))
     ok(moved < 0.5, 'graph: one more tick on a settled layout barely moves anything')
+  }
+  {
+    // PAST FAR_FROM the repulsion is grouped (Barnes–Hut). The pairwise loop is
+    // the definition; the grouped pass has to land near it, page by page.
+    type N = Parameters<typeof repelFar>[0]
+    const cloud = (n: number, at: (i: number) => [number, number]): N =>
+      Array.from({ length: n }, (_, i) => {
+        const [x, y] = at(i)
+        return { id: `n${i}`, x, y, vx: 0, vy: 0 } as unknown as N[number]
+      })
+    let s = 11
+    const rnd = () => { s = (Math.imul(s, 1103515245) + 12345) >>> 0; return s / 4294967296 }
+    const pts = Array.from({ length: 900 }, () => [rnd() * 3000, rnd() * 3000] as [number, number])
+    const exact = cloud(900, (i) => pts[i])
+    const far = cloud(900, (i) => pts[i])
+    for (let i = 0; i < 900; i++) for (let j = i + 1; j < 900; j++) repelPair(exact, i, j)
+    repelFar(far)
+    let err = 0
+    let size = 0
+    exact.forEach((p, i) => {
+      err += Math.hypot(p.vx - far[i].vx, p.vy - far[i].vy)
+      size += Math.hypot(p.vx, p.vy)
+    })
+    ok(size > 0 && err / size < 0.1,
+      `graph: the grouped repulsion is the pairwise one to within a tenth (${(100 * err / size).toFixed(1)}%)`)
+
+    // Pages on top of each other, and pages a hair apart, are what a quadtree
+    // splits forever on: 700 pairs 1e-9 apart ask for forty levels each, more
+    // cells than the arrays hold. It must end, and with real numbers.
+    const same = cloud(700, () => [5, 5])
+    repelFar(same)
+    const near = cloud(1400, (i) => { const k = i >> 1; return [(k * 137) % 2003 + (i & 1) * 1e-9, (k * 271) % 1999] })
+    repelFar(near)
+    ok([...same, ...near].every((p) => Number.isFinite(p.vx) && Number.isFinite(p.vy)) && same.some((p) => p.vx !== 0),
+      'graph: coincident and nearly coincident pages still get a finite push apart')
+
+    // the sliced layout is the synchronous one, run in pieces
+    const many: Array<Partial<Page> & { id: string }> = []
+    for (let i = 0; i < FAR_FROM + 20; i++) {
+      many.push({ id: `f${i}`, blocks: [{ id: `g${i}`, type: 'p', html: link(`f${(i * 7 + 3) % (FAR_FROM + 20)}`) } as Block] })
+    }
+    const whole = layoutGraph(graphOf(space(many)), 40)
+    const cut = graphOf(space(many))
+    const run = layoutRun(cut, 40)
+    let slices = 1
+    while (!run.step(0)) slices++
+    ok(slices === 40 && cut.nodes.every((p, i) => p.x === whole.nodes[i].x && p.y === whole.nodes[i].y),
+      `graph: laid out in ${slices} slices, a large space is the same picture as in one go`)
   }
 }
 

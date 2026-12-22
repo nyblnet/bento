@@ -214,6 +214,10 @@ const RIGS = [
   { name: 'chrome',  file: 'scripts/test-spaces-chrome.ts' },
   { name: 'split',   file: 'scripts/test-spaces-split.ts' },
   { name: 'split-browser', file: 'scripts/test-spaces-split-browser.mjs' },
+  // the typing run keeps the index only when a full rebuild would equal it
+  { name: 'liveindex', file: 'scripts/test-spaces-liveindex.ts', bundle: true },
+  // a 5,000-page space in the built shell, against time budgets
+  { name: 'perf-browser', file: 'scripts/test-spaces-perf-browser.mjs' },
 ]
 
 // A rig that exists but is not listed here would never run locally, and the

@@ -697,6 +697,33 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   file to opens it split. Only page ids are kept, and a password-protected or
   sealed space keeps the layout in memory and stores nothing at all.
 
+- **A space of thousands of pages stays quick to write in.**
+  Typing used to slow down with the size of the whole space, not the page in
+  front of you: every keystroke re-read every page to keep the backlinks
+  current. Now a keystroke checks only the page it lands on, and the rest of
+  the space is re-read only when something it depends on actually changed (a
+  link typed or removed, a block added). Measured on a 5,000-page space, a
+  keystroke in a 2,000-block page went from about 116 ms to 18.
+
+  **The page list draws only the rows you can see.** From 400 pages up, the
+  sidebar keeps its full height and its scrollbar, and draws just the part in
+  view. It still tells a screen reader how long the whole list is, and the row
+  that has focus stays put, however far the list scrolls. Switching pages in a
+  5,000-page space went from about 1.3 seconds to about half a second.
+
+  **The graph opens right away on a big space.** It used to compare every page
+  with every other page before drawing anything: about a minute of a frozen
+  window at 5,000 pages. Far-away pages are now pushed on as a group, the
+  layout runs between frames while the graph says what it is doing, and the
+  picture arrives in about ten seconds at that size. Spaces under 600 pages
+  lay out exactly as before.
+
+  Also: undo in a very large space takes back the step you just made (it could
+  take back the one before it); dropping a page below the list makes one undo
+  step, not one per time the list had been drawn; and opening a page and the
+  "Unlinked mentions" search skip work they did not need. Nothing about the
+  file changes.
+
 - **A timeline and a workload chart, as view layouts.** The one layout control
   cycles through two more shapes. `gantt` draws a bar per page from its start
   date to its due date, with today marked and overdue work outlined; `workload`

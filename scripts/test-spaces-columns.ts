@@ -400,7 +400,7 @@ console.log('\nTHE OLDER BUILD: a file with columns, read by a build that has no
   // level is the renderer's stack and its default case: pin that it is still
   // registry-driven, so an unknown type opens no body
   const render = readFileSync(join(root, 'spaces/src/render.ts'), 'utf8')
-  ok(/const container = SPEC\.get\(b\.type\)\?\.container/.test(render) && /default:\s*\n\s*hostAndAnswer\(el, b, opts, calc\)/.test(render),
+  ok(/const container = SPEC\.get\(b\.type\)\?\.container \?\? \(th \? 'fold' : undefined\)/.test(render) && /default:\s*\n[\s\S]{0,900}?\n      hostAndAnswer\(el, b, opts, calc\)/.test(render),
     'render.ts still opens a body only for a REGISTERED container, and draws an unknown type as its html')
   // and the NEW build, reading a column an older build typed into, keeps that text
   const typed = [b(LAYOUT, { id: 'L' }), b(COLUMN, { id: 'C', parent: 'L', html: 'typed in an old build' }), p('x', { parent: 'C' })]

@@ -467,6 +467,7 @@ export const it: Catalog = {
   "Open a page to the side": "Apri una pagina a lato",
   "Split this page, or close the split": "Dividi questa pagina o chiudi la divisione",
   "Move between the two pages": "Spostati tra le due pagine",
+  "Arranging {n} pages…": "Disposizione di {n} pagine…",
   "A card for an address you type": "Una scheda per un indirizzo che digiti",
   "A card that opens a page": "Una scheda che apre una pagina",
   "A daily entry can be saved as a template too — its date is not saved with it.": "Anche una voce giornaliera può essere salvata come modello: la sua data non viene salvata con essa.",
