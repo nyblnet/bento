@@ -55,6 +55,7 @@ try {
   await context.route(/^https?:/, (r) => { requests.push(r.request().url()); return r.abort() })
   await context.routeWebSocket(/.*/, (ws) => { requests.push(ws.url()); ws.close() })
   const p = await context.newPage()
+  p.setDefaultTimeout(8000)
   context.on('page', (pg) => { if (pg !== p) popups.push(pg.url()) })
   p.on('pageerror', (e) => errors.push(e.message))
   await p.goto(SHELL)
@@ -273,6 +274,8 @@ try {
   await p.waitForTimeout(300)
   ok(await p.evaluate(() => typeof window.PWNED) === 'undefined' && requests.length === 0 && popups.length === 0, `nothing ran, was requested or opened (${J(requests)})`)
   ok(errors.length === 0, `no page error (${J(errors)})`)
+} catch (e) {
+  ok(false, `stopped: ${String(e.message).split('\n')[0]}`)
 } finally {
   await browser.close()
 }

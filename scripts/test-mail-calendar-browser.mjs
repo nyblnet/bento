@@ -70,6 +70,7 @@ try {
   await context.route(/^https?:/, (r) => { requests.push(r.request().url()); return r.abort() })
   await context.routeWebSocket(/.*/, (ws) => { requests.push(ws.url()); ws.close() })
   const p = await context.newPage()
+  p.setDefaultTimeout(8000)
   context.on('page', (pg) => { if (pg !== p) popups.push(pg.url()) })
   p.on('pageerror', (e) => errors.push(e.message))
   await p.clock.setFixedTime(NOW)
@@ -539,6 +540,7 @@ try {
     const c2 = await browser.newContext({ viewport: { width: w, height: 800 }, timezoneId: 'Europe/Berlin', locale: 'en-GB' })
     await c2.route(/^https?:/, (r) => { requests.push(r.request().url()); return r.abort() })
     const q = await c2.newPage()
+    q.setDefaultTimeout(8000)
     q.on('pageerror', (e) => errors.push(e.message))
     await q.clock.setFixedTime(NOW)
     await q.goto(SHELL)
@@ -553,6 +555,7 @@ try {
       // the same file opened again in this browser (a fresh page, the same docId)
       const same = await q.evaluate(() => window.bento.serialize())
       const q2 = await c2.newPage()
+      q2.setDefaultTimeout(8000)
       await q2.clock.setFixedTime(NOW)
       await q2.goto(SHELL)
       await q2.waitForFunction(() => window.bento?.doc)
@@ -605,6 +608,8 @@ try {
 
   ok(requests.length === 0 && popups.length === 0, `the whole run made no request and opened nothing (${JSON.stringify(requests)})`)
   ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)
+} catch (e) {
+  ok(false, `stopped: ${String(e.message).split('\n')[0]}`)
 } finally {
   await browser.close()
 }

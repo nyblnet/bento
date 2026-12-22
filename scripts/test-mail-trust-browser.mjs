@@ -84,6 +84,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH 
 try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
   const p = await context.newPage()
+  p.setDefaultTimeout(8000)
   const errors = []
   const requests = []
   p.on('pageerror', (e) => errors.push(e.message))
@@ -226,6 +227,8 @@ try {
   ok(requests.length === 0, `no network request (${JSON.stringify(requests)})`)
   ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)
   await p.close()
+} catch (e) {
+  ok(false, `stopped: ${String(e.message).split('\n')[0]}`)
 } finally {
   await browser.close()
 }
