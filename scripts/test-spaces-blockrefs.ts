@@ -134,6 +134,11 @@ console.log('\n3. what [[Page# and [[Page#^ offer')
   ok(refCandidates(doc, 'Plan#', 'pb')!.every((c) => c.pageId === 'pd'), 'an EXACT title wins over a longer one containing it')
   ok(refCandidates(doc, 'Plann#', 'pb')!.every((c) => c.pageId === 'pc'), '…and a partial name still finds the page')
   ok(refCandidates(doc, 'roadmap#', 'pb', (p) => [p.title, ...(p.aliases ?? [])])!.map((c) => c.blockId).join() === 'd-1', 'an alias names the page too')
+  // the Trash (#1319): a deleted page answers to no name, so nothing in it is offered or marked
+  const binned = fixture() as { pages: Array<{ id: string; trashed?: unknown }> }
+  binned.pages.find((p) => p.id === 'pa')!.trashed = { at: '2026-12-21T00:00:00Z' }
+  ok(refCandidates(binned as never, 'Alpha#^', 'pb')!.every((c) => c.pageId !== 'pa') && refCandidates(binned as never, 'Alpha#', 'pb')!.every((c) => c.pageId !== 'pa'),
+    'a page in the Trash offers neither its blocks nor its headings')
   ok(refCandidates(doc, 'toString#^', 'pb')!.length === 0 && refCandidates(doc, '__proto__#', 'pb')!.length === 0,
     'HOSTILE page names find nothing and throw nothing')
   ok(refCandidates(doc, 'Alpha#^', 'pb', undefined, 2)!.length === 2, 'the list is capped')

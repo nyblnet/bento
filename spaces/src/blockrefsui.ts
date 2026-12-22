@@ -333,7 +333,7 @@ export class BlockRefsUi {
     const name = (hash < 0 ? inner : inner.slice(0, hash)).trim().toLowerCase()
     const frag = hash < 0 ? '' : inner.slice(hash + 1).trim()
     const page: Page | undefined = name
-      ? s.doc.pages.find((p) => namesOf(p).some((n) => String(n).trim().toLowerCase() === name))
+      ? s.doc.pages.find((p) => !s.index.trashed.has(p.id) && namesOf(p).some((n) => String(n).trim().toLowerCase() === name))
       : s.page
     if (!page) return null
     if (frag.startsWith('^')) {

@@ -21,6 +21,7 @@
 
 import { refTarget, tableOf, type Block, type Page, type SpacesDoc, type SpaceIndex, type Backlink } from './model.ts'
 import { headingsOf, plain } from './embed.ts'
+import { livePages } from './trash.ts'
 
 /** The href of a link to one block. Ids come out of a file, so a caller that
  *  writes this into an html STRING escapes it (`esc`); the DOM path sets it. */
@@ -138,8 +139,10 @@ export function refCandidates(
   let pages: Page[]
   if (!pagePart) pages = doc.pages.filter((p) => p.id === here)
   else {
-    const exact = doc.pages.filter((p) => names(p).some((n) => String(n).trim().toLowerCase() === pagePart))
-    pages = exact.length ? exact : doc.pages.filter((p) => names(p).some((n) => String(n).toLowerCase().includes(pagePart))).slice(0, 5)
+    // a page in the Trash answers to no name, as `[[Name]]` itself rules (mentions.ts)
+    const live = livePages(doc)
+    const exact = live.filter((p) => names(p).some((n) => String(n).trim().toLowerCase() === pagePart))
+    pages = exact.length ? exact : live.filter((p) => names(p).some((n) => String(n).toLowerCase().includes(pagePart))).slice(0, 5)
   }
 
   const out: RefCandidate[] = []
@@ -239,7 +242,8 @@ const SUFFIX_TYPES = new Set(['p', 'h1', 'h2', 'h3', 'bullet', 'number', 'todo',
 export function referencedBlocks(doc: SpacesDoc): Set<string> {
   const out = new Set<string>()
   const pages = new Set(doc.pages.map((p) => p.id))
-  for (const p of doc.pages) {
+  // a page in the Trash is not exported, so what it points at needs no mark
+  for (const p of livePages(doc)) {
     for (const b of p.blocks) {
       if (b.type === 'embed' && typeof b.block === 'string' && b.block) out.add(b.block)
       const src = `${b.html ?? ''}\n${Array.isArray(b.rows) ? JSON.stringify(b.rows) : ''}`

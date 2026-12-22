@@ -3769,8 +3769,8 @@ export class Editor {
       return
     }
     if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); this.openFind(); return }
-    if (mod && e.altKey && e.key.toLowerCase() === 'n') { e.preventDefault(); if (!this.reading) this.newPage(); return }
-    if (mod && e.shiftKey && e.key.toLowerCase() === 'j') { e.preventDefault(); if (!this.reading) this.openJournal(); return }
+    if (mod && e.altKey && e.key.toLowerCase() === 'n') { e.preventDefault(); if (!this.readingView) this.newPage(); return }
+    if (mod && e.shiftKey && e.key.toLowerCase() === 'j') { e.preventDefault(); if (!this.readingView) this.openJournal(); return }
     // `[` collapses the page list, `]` opens the properties panel — the pair
     // slides uses. BOTH ask the same question first.
     //
@@ -3795,7 +3795,9 @@ export class Editor {
     // for the same things, and they went on changing the space behind a view
     // that shows no way to change it (⌘⌥N and ⇧⌘J above ask the same question;
     // scripts/test-spaces-editing-browser.mjs).
-    if (mod && this.reading && (e.key.toLowerCase() === 'z' || (e.shiftKey && e.key.toLowerCase() === 'i'))) { e.preventDefault(); return }
+    // The MODE, not the lock: a page in the Trash is locked too, and undo is how
+    // a delete is taken back.
+    if (mod && ((this.readingView && e.key.toLowerCase() === 'z') || (this.reading && e.shiftKey && e.key.toLowerCase() === 'i'))) { e.preventDefault(); return }
     if (mod && e.shiftKey && e.key.toLowerCase() === 'i') { e.preventDefault(); this.newIssue(); return }
     if (mod && e.key.toLowerCase() === 'z') {
       e.preventDefault()

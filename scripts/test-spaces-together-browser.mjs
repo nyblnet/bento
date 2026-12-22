@@ -78,6 +78,26 @@ await section('copying blocks, and pasting them', async () => {
   await p.close()
 })
 
+// ---- block references × the Trash --------------------------------------------
+await section('a block of a page in the Trash', async () => {
+  const p = await open([
+    { id: 'home', title: 'Home', blocks: [{ id: 'h1', type: 'p', html: '' }, { id: 'h2', type: 'embed', page: 'old', block: 'o1', html: '<a href="#p/old/o1">Old plan</a>' }] },
+    { id: 'old', title: 'Old plan', blocks: [{ id: 'o1', type: 'p', html: 'the hidden sentence' }] },
+  ])
+  const embed = () => p.locator('.sp-main [data-block-id="h2"]').innerText()
+  ok((await embed()).includes('the hidden sentence'), 'control: the embed of one block shows it')
+  await p.evaluate(() => window.bento.trashPage('old'))
+  await p.waitForTimeout(W)
+  ok(!(await embed()).includes('the hidden sentence') && /Trash/.test(await embed()), `the embed says the page is in the Trash and shows none of it (${JSON.stringify(await embed())})`)
+  // reading view swallows ⌘Z, and a page in the Trash is locked like the reading view
+  await p.evaluate(() => { location.hash = '#p/old' })
+  await p.waitForTimeout(W)
+  await p.keyboard.press(`${MOD}+z`)
+  await p.waitForTimeout(W)
+  ok(await p.evaluate(() => window.bento.trash().length) === 0, 'with the deleted page in view, ⌘Z takes the delete back')
+  await p.close()
+})
+
 await browser.close()
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)
