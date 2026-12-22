@@ -98,9 +98,9 @@ export class NavUi {
         this.update((st) => ({ ...st, recent: pushRecent(st.recent, s.pageId) }))
       }
     }
-    s.on('page', () => { visit(); this.refresh() })
-    s.on('tree', () => this.refresh())
-    s.on('doc', () => this.refresh())
+    s.on('page', () => { visit(); this.refreshSoon() })
+    s.on('tree', () => this.refreshSoon())
+    s.on('doc', () => this.refreshSoon())
     this.lastSeen = s.pageId
     this.bootVisit = s.pageId
     this.state = { ...this.state, recent: pushRecent(this.state.recent, s.pageId) }
@@ -424,7 +424,7 @@ export class NavUi {
     main.addEventListener('scroll', this.onScroll, { passive: true })
     // a repaint replaces the page's DOM (and can change the column's width);
     // a panel opening or closing changes the room beside it
-    this.mo = new MutationObserver(() => this.refresh(true))
+    this.mo = new MutationObserver(() => this.refreshSoon(true))
     this.mo.observe(main, { childList: true })
     if (typeof ResizeObserver !== 'undefined') {
       this.ro = new ResizeObserver(() => this.fit())
@@ -442,6 +442,30 @@ export class NavUi {
     this.ro = null
     this.outlineEl = null
   }
+
+  /**
+   * ONCE per frame, whatever asked. A page switch says 'page' and 'tree' and
+   * replaces the page's DOM, and each used to measure every heading and lay the
+   * page out again: at 2,000 blocks, half the time of the switch. The timer is
+   * for a hidden tab, where a frame never comes.
+   */
+  private refreshSoon(force = false): void {
+    this.forced ||= force
+    if (this.soon) return
+    const run = (): void => {
+      if (!this.soon) return
+      cancelAnimationFrame(this.soon.raf); clearTimeout(this.soon.timer)
+      this.soon = null
+      const f = this.forced
+      this.forced = false
+      this.refresh(f)
+    }
+    this.soon = { raf: requestAnimationFrame(run), timer: setTimeout(run, 200) }
+  }
+  private soon: { raf: number; timer: ReturnType<typeof setTimeout> } | null = null
+  private forced = false
+  /** the headings' own elements, found in one walk of the page */
+  private els: Array<HTMLElement | undefined> = []
 
   /** Rebuild the list when the headings changed (or when told to), then fit and spy. */
   refresh(force = false): void {
@@ -528,8 +552,12 @@ export class NavUi {
     if (!nav || !main || nav.hidden || !this.heads.length) return
     const top = main.getBoundingClientRect().top
     this.place(main, top)
-    const tops = this.heads.map((h) => {
-      const el = main.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(h.id)}"]`)
+    if (this.els.length !== this.heads.length || this.els.some((x, i) => !x?.isConnected || x.dataset.blockId !== this.heads[i].id)) {
+      const at = new Map<string, HTMLElement>()
+      for (const x of main.querySelectorAll<HTMLElement>('[data-block-id]')) if (!at.has(x.dataset.blockId!)) at.set(x.dataset.blockId!, x)
+      this.els = this.heads.map((h) => at.get(h.id))
+    }
+    const tops = this.els.map((el) => {
       return el ? el.getBoundingClientRect().top - top : Number.POSITIVE_INFINITY
     })
     this.mark(activeHeading(tops, SPY_LINE))

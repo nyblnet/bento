@@ -676,6 +676,9 @@ export function datedMentions(doc: SpacesDoc): DatedMention[] {
     if (page.archived) continue
     for (const b of page.blocks ?? []) {
       for (const html of htmlsOf(b)) {
+        // the cheap question first: nearly no block mentions anything, and this
+        // reads the whole space (an `@` written as an entity is still an `@`)
+        if (!html.includes('@') && !html.includes('&#')) continue
         const text = tagText(html)
         const hits = scanDates(text)
         if (!hits.length) continue
@@ -731,8 +734,8 @@ export const RING_WINDOW_MS = 7 * 86400000
  * after a year, must not greet you with every reminder it ever held. Older
  * ones are still in the file and still read as dates; they just do not ring.
  */
-export function dueReminders(doc: SpacesDoc, now: number, fired: ReadonlySet<string>, seenUpTo = 0): DatedMention[] {
-  return datedMentions(doc).filter((m) => {
+export function dueReminders(doc: SpacesDoc, now: number, fired: ReadonlySet<string>, seenUpTo = 0, all = datedMentions(doc)): DatedMention[] {
+  return all.filter((m) => {
     if (!m.when.remind || fired.has(m.key)) return false
     const at = dueAt(m.when)
     return at <= now && at > seenUpTo && now - at <= RING_WINDOW_MS

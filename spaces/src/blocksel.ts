@@ -272,6 +272,9 @@ export class BlockSel {
   /** The editor's keydown hook. True when the key was spent here. */
   key(e: KeyboardEvent): boolean {
     if (!this.h.editable()) { if (this.ids.length) this.clear(); return false }
+    // PLAIN TYPING IS NEVER OURS, and this runs on every key: answered before
+    // anything looks at the page (a search of a 2,000-block page took 6 ms)
+    if (!this.ids.length && e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) return false
     if (this.h.overlayOpen() || e.isComposing) return false
     const mod = MAC ? e.metaKey : e.ctrlKey
     return this.ids.length ? this.groupKey(e, mod) : this.caretKey(e, mod)

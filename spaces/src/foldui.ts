@@ -153,7 +153,15 @@ export class Folds {
     for (const id of [...s]) if (!live.has(id)) { s.delete(id); pruned = true }
     if (pruned) this.save()
 
-    const node = (id: string) => view.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(id)}"]`)
+    // ONE walk of the page, not one per heading and per folded block
+    let at: Map<string, HTMLElement> | null = null
+    const node = (id: string): HTMLElement | undefined => {
+      if (!at) {
+        at = new Map()
+        for (const x of view.querySelectorAll<HTMLElement>('[data-block-id]')) if (!at.has(x.dataset.blockId!)) at.set(x.dataset.blockId!, x)
+      }
+      return at.get(id)
+    }
     for (const id of can) {
       const h = node(id)
       if (!h) continue

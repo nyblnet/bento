@@ -463,7 +463,7 @@ export class Editor {
       },
       paintTree: () => this.paintTree(),
       closeDrawer: () => this.closeDrawer(),
-      busy: () => !!this.overlay || !!document.querySelector('[aria-modal="true"]'),
+      busy: () => !!this.overlay || modalOpen(this.root),
       pageLabel: (p) => this.pageLabel(p),
       pageIcon: (icon) => pageIcon(icon),
     }
@@ -826,7 +826,7 @@ export class Editor {
     else this.bsel = new BlockSel({
       store: s0, main: () => this.main, root: this.root,
       editable: () => !s0.readOnly && !this.reading,
-      overlayOpen: () => !!this.overlay || !!document.querySelector('[aria-modal="true"], .bkm-open'),
+      overlayOpen: () => !!this.overlay || modalOpen(this.root) || document.getElementsByClassName('bkm-open').length > 0,
       repaint: () => this.paintPage(),
       focusBlock: (id, atEnd) => this.focusBlock(id, atEnd),
       caretBlock: () => {
@@ -7328,7 +7328,7 @@ export class Editor {
       root: this.root,
       main: () => this.main,
       editable: () => !this.store.readOnly && !this.reading,
-      busy: () => !!this.overlay || !!document.querySelector('[aria-modal="true"]'),
+      busy: () => !!this.overlay || modalOpen(this.root),
       menuAt: (anchor, label, fill, o) => this.menuAt(anchor, label, fill, o),
       blockMenu: (id, anchor, o) => this.openBlockMenu(id, anchor, o),
       pageMenu: (id, anchor) => this.openPageMenu(id, anchor),

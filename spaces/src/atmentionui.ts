@@ -826,6 +826,8 @@ export class AtMentions {
     this.timer = setInterval(() => this.check(), POLL_MS)
   }
 
+  private dated: { rev: number; doc: unknown; all: DatedMention[] } | null = null
+
   /** Ring whatever has come due. Public for the rig's clock. */
   check(): void {
     // a file left open over midnight: "Tomorrow" becomes "Today" in place,
@@ -834,7 +836,10 @@ export class AtMentions {
     if (this.day !== day || document.querySelector('.sp-at-remind:not(.sp-at-rang)')) refreshDates()
     this.day = day
     const { keys, upTo } = this.seen()
-    const due = dueReminders(this.host.store.doc, Date.now(), keys, upTo)
+    // asked every few seconds, of a space that has usually not changed since
+    const s = this.host.store
+    if (this.dated?.rev !== s.revision || this.dated.doc !== s.doc) this.dated = { rev: s.revision, doc: s.doc, all: datedMentions(s.doc) }
+    const due = dueReminders(s.doc, Date.now(), keys, upTo, this.dated.all)
     if (!due.length) return
     this.markFired(due.map((m) => m.key), keys)
     // a notice nobody has answered yet is added to, never replaced
