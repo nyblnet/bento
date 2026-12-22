@@ -165,6 +165,14 @@ jobs:
         # back to plain cells, one redo; Convert to range from the name tab
         # restores plain cells, and one ctrl+Z the table.
         run: node scripts/test-dash-tableize-browser.mjs
+      - name: Table views switch, keep their filter, and boards move cards
+        # On the starter's Pipeline: New view ▸ Kanban stacks by Stage's list
+        # (lanes and counts from the data); a real mouse drag writes one Stage
+        # cell and ⌘Z restores it; a lane's ＋ adds one row; a saved grid view
+        # restores its filter after All rows and after a sheet switch, and
+        # saves a sort into itself; a calendar drag writes the day; rename and
+        # delete write the view list; a spreadsheet tab has no bar.
+        run: node scripts/test-dash-views-browser.mjs
       - name: Release pins in Chromium
         # bento/connect K4 (security §18/§36): this build's pins come from its
         # own bytes, a real file its ⌘S saved, and it boots under them while its

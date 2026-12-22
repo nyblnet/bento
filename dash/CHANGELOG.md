@@ -83,6 +83,24 @@ status is the authority. The first published version will say so here.
   spreadsheet-kind .xlsx path (the `<mergeCells>` reader and writer are ready
   for it).
 
+## [Unreleased]
+
+- **Views on a table: saved grid views, kanban and calendar.** A bar above a
+  table shows "All rows" and every saved view as chips; **＋ New view** makes
+  a grid, kanban or calendar view, and a view's ▾ renames or deletes it. A
+  saved grid view keeps its filter, sort and hidden fields (**Hide fields**),
+  so switching away and back — or to another sheet and back — puts them back,
+  and a filter or sort changed while it is up is saved into it (one undo
+  step). A kanban stacks the rows by a category column (an enum, a column with
+  a list validation such as the starter's Stage, or any text column, chosen
+  under **Stack by**), with a lane per declared value even when empty; drag a
+  card to another lane, or press Alt+←/→ on it, and that one cell is written —
+  one undo step, one collaborator op. **＋ Add a card** adds a row already in
+  its lane. A calendar lays the rows out on a month by a date column; drag one
+  to another day to move it, time of day kept. Views are part of the file and
+  sync; which view is on screen is each reader's own and never an edit. Older
+  builds open the file as before and keep the views untouched.
+
 ## [0.3.0] — unreleased
 
 The version that came out of watching somebody use 0.2.0.

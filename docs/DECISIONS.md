@@ -18834,3 +18834,18 @@ placed-table rendering):
   re-inserting a sheet this replica has buried (the undo of a removal) to `sheetIns`, so the birth outranks the tomb.
   A sheet never seen dead still travels by whole-state snapshot, as before (so a new sheet's tab order on a peer is
   still the snapshot's — unchanged by this). Old builds already apply both ops.
+
+## 2026-12-21 — dash table views: the list is one register; which view is up is the reader's
+
+- **`TableSheet.tableViews` is written whole** by one `setSheetProps` (dash/src/views.ts `writeViews`), so under
+  collab it is ONE last-writer-wins register: two people saving different views at the same moment keep one
+  list, never a blend (the same compromise as a list cell). Per-view registers are a later, additive change if
+  that bites. An empty list drops the key, so a table whose last view is deleted saves as before views.
+- **Which view is on screen is viewer state** (dash/src/activeview.ts), not an op: a collaborator switching to a
+  kanban must not switch everyone, and a switch is not an undo step. `TableSheet.view` is only the view a file
+  opens on, written when a view is created; each reader's choice is seeded from it ONCE per sheet (at mount,
+  before any peer connects) and never re-read, so a peer creating a view does not move anyone's screen.
+- **A saved grid view's filter and sort ARE document state** (Airtable's behaviour): changing them while the view
+  is up writes them into the view as one undoable patch. The plain grid ("All rows") keeps its filters as viewer
+  state, unchanged. A grid view's hidden fields hide on top of the column's own `hidden` through `hiddenSet`, so
+  every reader of visible columns agrees.

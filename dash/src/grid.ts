@@ -4276,6 +4276,17 @@ export class Grid {
     this.keepRows(() => { this.filters = []; this.sorts = []; this.sort = null; this.applyView() })
   }
 
+  /** Replace the whole view at once — a saved table view switching in
+   *  (viewbar.ts). Still VIEW state: no checkpoint, no op, no dirty flag. */
+  setViewState(filters: ColumnFilter[], sorts: Array<{ col: string; dir: 'asc' | 'desc' }>): void {
+    this.keepRows(() => {
+      this.filters = filters
+      this.sorts = sorts
+      this.sort = sorts.length ? sorts[sorts.length - 1] : null
+      this.applyView()
+    })
+  }
+
   /**
    * A VIEW CHANGE MUST NOT MOVE THE SELECTION ONTO OTHER ROWS.
    *
