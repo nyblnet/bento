@@ -96,6 +96,35 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   way (`**Done:** true`). Agents get the same checks: `bento.setField` refuses a
   value of the wrong shape and `bento.validate()` reports one already in a file.
 
+- **Links to one block, not just one page.** "Copy link to block" in a
+  block's menu (or ⌥⇧L, Notion's key) copies a link that opens the page
+  scrolled to that block and flashes it; pasted into a block it becomes a link,
+  and pasted anywhere else it is the wikilink an Obsidian vault reads,
+  `[[Page#^id]]`. In the `[[` picker, `Page#` lists the page's headings and
+  `Page#^` its blocks, by their words. A link whose block was deleted still
+  opens the page, and says quietly that the block is gone.
+
+  **A block that is linked to shows how many places link to it**, in the end
+  margin beside it, and the count opens the list. The page's "Linked from"
+  panel groups references by the block they name, so before rewriting a
+  paragraph you can see who quotes exactly that paragraph.
+
+  **An embed can show one block** (and what is nested in it) instead of a page
+  or a section — type `Page#^` in the embed picker. It is live and read-only,
+  and its header jumps to the source. A page can embed one of its own blocks;
+  an embed inside its own target is stopped like any other loop.
+
+  **Obsidian's block references survive the trip both ways.** Importing a vault
+  reads ` ^id` markers, `[[Note#^id]]`, `[[Note#Heading]]`, `[[#^id]]` and
+  `![[Note#^id]]` into real block links and embeds, and the `^id` never stays
+  behind as text (an exponent such as `E = mc ^2` stays as written); exporting
+  writes them back the same way. Two notes using the same `^id` each keep their
+  own.
+
+  Nothing new is stored for a link. An embed of one block adds one optional
+  key, `block`; an older build shows the whole source page there instead and
+  keeps the key when it saves.
+
 - **A timeline and a workload chart, as view layouts.** The one layout control
   cycles through two more shapes. `gantt` draws a bar per page from its start
   date to its due date, with today marked and overdue work outlined; `workload`

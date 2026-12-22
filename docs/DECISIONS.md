@@ -18743,3 +18743,40 @@ and its mutant rig.
 - **Not decided here.** Relations, rollups, formulas, files and per-collection schemas (brief item 5, steps b and
   c). Mapping Markdown frontmatter or `**Label:** value` lines back onto fields on import is also not decided here:
   the export writes the readable form, and import reads it as prose, as it does for every field today.
+
+
+## 2026-12-21 — bento/spaces: block references — links are `#p/<page>/<block>`, an embed of one block is `block`
+
+- **A link to one block stores nothing new.** Its href is `#p/<page>/<block>`, which `sanitize.ts` has admitted,
+  `buildIndex` has keyed by page and `editor.resolveAnchor` has navigated to the page since before this feature.
+  So a block link written by this build is a working page link in every shipped build. Not a `data-` attribute,
+  not a new href scheme: sanitize.ts records why a new fragment form is a one-way hazard (a stricter build strips
+  it on the next edit). Targets are block ids, never positions or text, so concurrent edits cannot misdirect
+  one; deleting the block is the only way to break it, and then the link opens the page with a quiet note.
+- **An embed of one block is the existing `embed` type plus `block: "<blockId>"`** (additive, optional, absent
+  = the old behaviour). Not `anchor: "^id"`: `anchor` is matched as a heading NAME, and overloading it would make
+  a heading literally named `^x` ambiguous. The `html` fallback links `#p/<page>/<block>`. Measured on a shell
+  built from main (2fffc69) loading such a file: it shows the whole source page under the same attributed
+  header (more than was asked for, nothing lost), keeps `block` byte-for-byte through an edit and a save, and
+  its fallback link navigates to the page. That build's picker can re-point `page` and rewrite `html` while
+  leaving `block` behind; a gone `block` whose own fallback names the page alone is read as that case and the
+  embed shows the page (embed.ts `viewEmbed`).
+- **The cycle guard keys a one-block embed as `page/block`,** not as its page, so a page may embed its own block
+  (Obsidian's `![[#^id]]`); an embed inside its own target is still cut, and `embedLoops` tells the validator.
+- **Markdown is Obsidian's spelling.** A block link exports as `[[Page#^id|words]]`, a one-block embed as
+  `![[Page#^id]]`, and the target as ` ^id` on its last line (text blocks) or `^id` alone on the line after it
+  (a top-level table, fence, image…). A link to a heading whose name is unique on its page exports as
+  `[[Page#Heading]]` and needs no marker. Where Obsidian cannot spell it (a title with `[ ] | # ^`, an id with
+  `_` or a short all-digit id like `12`, which an importer must read as an exponent) the old `[words](#p/…)`
+  link and `{#id}` stay. A nested non-text block (a fence in a toggle) cannot carry a ` ^id` either: it keeps
+  `{#id}` while its link is still `[[Page#^id]]` (Obsidian opens the note), and the importer resolves `#^id`
+  to a block that arrived with `{#id}` as well as to a ` ^id` marker. This replaces `{#id}` for link
+  targets that can carry `^id`; `{#id}` remains for comment anchors and the fallbacks, and the importer reads
+  both to the same id.
+- **Imported `^name`s map to block ids without a new field.** The name becomes the block's id when it can be one
+  (a plain identifier free in the space), exactly as `{#id}` already did, so this app's own export round-trips
+  its ids; otherwise (a digit-first Obsidian id, a collision with an earlier note or the space) the block keeps a
+  fresh id and the note's links are resolved through the per-note name map, first holder wins. The `^name` text
+  never stays in a block — except a name of under four characters with no letter (`E = mc ^2`, `x ^-1`),
+  which is an exponent somebody typed and stays words (`blockrefs.ts CARET_OK`, one rule for import and export;
+  Obsidian mints six characters). No block-alias field was added: the format is unchanged for imports.

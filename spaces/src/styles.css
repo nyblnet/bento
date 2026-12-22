@@ -2659,6 +2659,66 @@ button.sp-issue-set:hover { background: var(--chrome-2); border-color: var(--edg
 }
 @media print { .sp-cm-mark, .sp-cm-row { display: none !important; } }
 
+/* ————— block references (src/blockrefsui.ts) —————
+   The count of places that link to a block shares the comment marker's end
+   margin and its shape, so the margin reads as one column of facts about the
+   line beside it; with a thread on the same block it steps below the marker.
+   The flash is where a followed link lands: the accent, fading — motion only,
+   no layout, so the prose under it never moves. */
+.sp-ref-mark {
+  position: absolute; inset-inline-end: -34px; top: 2px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 2px;
+  min-width: 21px; height: 21px; padding: 0 5px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface); color: var(--muted);
+  font: inherit; font-size: 11px; font-weight: 650; line-height: 19px;
+  cursor: pointer;
+}
+.sp-ref-mark svg { width: 11px; height: 11px; flex: none; }
+.sp-ref-mark:hover, .sp-ref-mark:focus-visible { border-color: var(--accent); color: var(--accent-ink); }
+.sp-b:has(> .sp-cm-mark) > .sp-ref-mark { top: 27px; }
+.sp-ref-pop { width: 300px; }
+.sp-ref-pophead {
+  font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--muted); padding: 4px 6px 2px;
+}
+.sp-ref-hint { margin: 8px 2px 0; color: var(--muted); font-size: 12px; }
+.sp-ref-flash { border-radius: 6px; background: color-mix(in srgb, var(--accent) 18%, transparent); }
+@media (prefers-reduced-motion: no-preference) {
+  .sp-ref-flash { animation: sp-ref-flash 1.8s ease-out forwards; }
+  @keyframes sp-ref-flash {
+    0%, 35% {
+      background: color-mix(in srgb, var(--accent) 26%, transparent);
+      box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 26%, transparent);
+    }
+    100% { background: transparent; box-shadow: 0 0 0 4px transparent; }
+  }
+}
+/* the backlinks panel: one group per referenced block, under the page's own */
+.sp-backlink-group { margin: 12px 0 0; }
+.sp-backlink-to {
+  display: flex; align-items: center; gap: 6px; min-width: 0;
+  font-size: 12.5px; color: var(--muted); text-decoration: none;
+}
+a.sp-backlink-to:hover { color: var(--ink); }
+.sp-backlink-to > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-backlink-to.sp-dead { font-style: italic; }
+.sp-backlink-ico { display: flex; flex: none; }
+.sp-backlink-ico svg { width: 13px; height: 13px; }
+.sp-backlink-group .sp-backlink-list {
+  margin-inline-start: 6px; padding-inline-start: 13px; border-inline-start: 2px solid var(--line);
+}
+.sp-backlink-group .sp-backlink-list li { margin: 4px 0; }
+/* a one-block embed's header is its way back to the source */
+.sp-embed-go { margin-inline-start: 6px; }
+@media (max-width: 820px) {
+  /* no end margin at this width: the count tucks inside the column, and the
+     line it counts gives way to it rather than running under it */
+  .sp-ref-mark { inset-inline-end: 0; }
+  .sp-b:has(> .sp-ref-mark) > [data-edit] { padding-inline-end: 36px; }
+}
+@media print { .sp-ref-mark, .sp-ref-hint { display: none !important; } .sp-ref-flash { background: none; box-shadow: none; } }
+
 /* ————— page covers ————— */
 /* A COVER IS FULL-BLEED. It belongs to the page rather than to the prose, so
    it ignores the measure and escapes the reading column's padding — which is

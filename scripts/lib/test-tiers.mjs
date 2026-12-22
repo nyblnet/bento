@@ -124,6 +124,8 @@ export const ENTRIES = [
   { rig: 'test-shell-standalone.mjs', tier: 'full', why: '9 s: every app\'s shell in a browser' },
   { rig: 'test-sync-spaces-session.ts', tier: 'full', why: '9 s: spaces over the sync session, many schedules' },
   { rig: 'test-spaces-mentions.ts', tier: 'full', why: '8 s: mentions across every page shape' },
+  { rig: 'test-spaces-blockrefs.ts', tier: 'fast', why: 'block references, pure: well under a second, so every spaces change runs it' },
+  { rig: 'test-spaces-blockrefs-browser.mjs', tier: 'full', why: 'drives the built shell in Chromium, two themes (about 15 s); the quick check boots one shell per app already' },
   { rig: 'test-spaces-trail.ts', tier: 'full', why: '5 s: bundled, then run in four time zones' },
   { rig: 'test-spaces-paste-browser.mjs', tier: 'full', why: '12 s here: the html paste corpus plus two built spaces shells in Chromium (paste, block-menu copy into a second space, cut, a 20,000-line paste); the pure mapping, the bento flavour gate and the splice are the fast node rig test-spaces-paste.ts' },
   { rig: 'test-spaces-paste.ts', tier: 'fast', why: 'pure, under 0.5 s: Markdown and plain text to blocks, the bento flavour gate, the splice and the cut' },

@@ -254,6 +254,18 @@ runs:
           --outfile="$RUNNER_TEMP/test-spaces-md-strict.mjs"
         node "$RUNNER_TEMP/test-spaces-md-strict.mjs"
 
+    - name: Spaces block references rig
+      # A link, an embed and a backlink that name ONE block (#p/<page>/<block>,
+      # an embed's `block`): the href split and a deleted target degrading to
+      # its page, backlinks grouped by the block they name, what the [[Page#
+      # and [[Page#^ picker offers, an embed of one block and its cycle guard,
+      # and Obsidian's ^id coming in — [[Note#^id]], ![[Note#^id]], ` ^id` on
+      # the target, collisions, hostile ids, no ^ left as visible text — plus
+      # extract/graft following both renames. The export's rows, which need
+      # the bundled about.ts, are in the Markdown strict rig above.
+      shell: bento-step {0}
+      run: node scripts/test-spaces-blockrefs.ts
+
     - name: Spaces model rig
       # Properties that fail SILENTLY, and that a shipped file cannot be
       # talked out of once it exists:

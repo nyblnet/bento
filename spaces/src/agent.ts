@@ -30,13 +30,13 @@
 // an undo entry that undoes nothing. Planning first also makes the whole write
 // path testable in node, where there is no store and no DOM.
 
-import { type SpacesDoc, type Page, type Block, buildIndex, isRemote, newBlock, newPage, uid, descendantsOf, linkCard, commentsOn, pageAssetKeys } from './model.ts'
+import { type SpacesDoc, type Page, type Block, buildIndex, isRemote, newBlock, newPage, uid, descendantsOf, linkCard, commentsOn, pageAssetKeys, refTarget } from './model.ts'
 import { SPECS, SPEC } from './blocks.ts'
 import { aliasesOf, nameKey } from './mentions.ts'
 import { sanitizeInline, textOf, inertBody, esc, UNWRAP } from './sanitize.ts'
 import { orphanAssets, humanBytes } from './assets.ts'
 import { designProblems, designAssetKeys, BUILT_IN_NAMES } from './designs.ts'
-import { isPageRef, anchorOf, sectionOf, embedReaches } from './embed.ts'
+import { isPageRef, anchorOf, sectionOf, embedReaches, blockOf, embedLoops } from './embed.ts'
 import { danglingRefs, orphanNotes, LABEL_OK } from './footnotes.ts'
 import {
   type FieldSpec, ISSUE_FIELDS, FIELD_TYPES, fieldsOf, fieldByKey, optionOf, propBlock, propHtml, valuesOf, isIssue, headerLength,
@@ -433,13 +433,18 @@ export function validateDoc(doc: SpacesDoc): ValidateResult {
             // every block anchor as a broken link, at severity ERROR, with a fix
             // ("remove the link") that would destroy a working link. An agent
             // acting on a false error does more damage than one told nothing.
-            const raw = href.slice(3)
-            const cut = raw.lastIndexOf('/')
-            const target = pageIx.has(raw) || cut <= 0 ? raw : raw.slice(0, cut)
+            const ref = refTarget(href.slice(3), (id) => pageIx.has(id))
+            const target = ref.page
             if (!pageIx.has(target)) {
               add({ ...at, code: 'broken-link', severity: 'error', path: 'html',
                 message: `Links to page "${target}", which does not exist — the link renders and does nothing when clicked.`,
                 fix: 'Point it at a real page id, create that page, or remove the link.' })
+            } else if (ref.block && !pageIx.get(target)!.blocks.some((x) => x.id === ref.block)) {
+              // A WARNING, not an error: the link still works — it opens the
+              // page and says the block is gone (src/blockrefsui.ts).
+              add({ ...at, code: 'missing-block', severity: 'warning', path: 'html',
+                message: `Links to block "${ref.block}" on "${pageIx.get(target)!.title}", which is no longer there — the link opens the page instead.`,
+                fix: 'Point it at a block that is on that page (#p/<pageId>/<blockId>), or link the page itself.' })
             }
           } else if (!/^(https?:|mailto:)/i.test(href)) {
             add({ ...at, code: 'dead-href', severity: 'warning', path: 'html',
@@ -469,7 +474,7 @@ export function validateDoc(doc: SpacesDoc): ValidateResult {
           add({ ...at, code: 'broken-embed', severity: 'error', path: 'page',
             message: `An embed points at "${target || '(nothing)'}", which is not a page — it renders as a note saying so instead of the content.`,
             fix: 'Set page to a real page id, or remove the block.' })
-        } else if (embedReaches(doc, p.id, target)) {
+        } else if (blockOf(b) ? embedLoops(doc, p, b) : embedReaches(doc, p.id, target)) {
           // NAMED, not merely counted: the renderer stops the loop safely (a
           // placeholder where the repeat would be), so this is not a crash
           // waiting to happen — it is content the author believes is on the
@@ -477,6 +482,10 @@ export function validateDoc(doc: SpacesDoc): ValidateResult {
           add({ ...at, code: 'embed-cycle', severity: 'error', path: 'page',
             message: `This embed of "${pageIx.get(target)?.title ?? target}" leads back to this page, so the loop is cut short and the rest of the embed is not shown.`,
             fix: 'Point the embed at a page that does not embed this one, or narrow it to a section with anchor.' })
+        } else if (blockOf(b) && !pageIx.get(target)!.blocks.some((x) => x.id === blockOf(b))) {
+          add({ ...at, code: 'no-block', severity: 'warning', path: 'block',
+            message: `No block "${blockOf(b)}" on "${pageIx.get(target)?.title ?? target}" — the embed shows a note instead of that block.`,
+            fix: 'Set block to a block id on that page, or remove block to embed the whole page.' })
         } else if (anchor && !sectionOf(pageIx.get(target)!, anchor)) {
           add({ ...at, code: 'no-section', severity: 'warning', path: 'anchor',
             message: `No heading named "${anchor}" on "${pageIx.get(target)?.title ?? target}" — the embed shows a note instead of that section.`,
@@ -772,8 +781,10 @@ export function outlineDoc(doc: SpacesDoc): OutlineResult {
       // pagelink AND embed: both name a page, and an outline that listed only
       // the first would under-report exactly the dependency that hurts most.
       if (isPageRef(b) && !links.includes(String(b.page))) links.push(String(b.page))
+      // PAGE ids, as documented: a block link names its page here
       for (const m of (b.html ?? '').matchAll(/href\s*=\s*["']#p\/([^"']+)["']/g)) {
-        if (!links.includes(m[1])) links.push(m[1])
+        const pid = refTarget(m[1], (id) => ix.page.has(id)).page
+        if (!links.includes(pid)) links.push(pid)
       }
     }
     return {

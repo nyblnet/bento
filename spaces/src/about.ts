@@ -48,6 +48,7 @@ import { humanBytes } from './assets'
 import { SPEC, mdLayout, withBlockId, type MdCtx } from './blocks'
 import { effectiveParents } from './model'
 import { columnsOf, columnIdOf, chipText } from './fieldkinds.ts'
+import { referencedBlocks, wikiBlockLinks, needsCaret, withCaret } from './blockrefs.ts'
 import {
   issuesOf, passesFilter, sortRows, fieldByKey, optionOf, fieldsOf,
 } from './fields'
@@ -578,7 +579,7 @@ export function markdownContext(store: Store): MdCtx {
     // THE SAME converter every other block's text goes through, handed to the
     // one type whose text is not a single string. A table with its own inline
     // rules would be the second place `**bold**` is decided.
-    inline: htmlToMd,
+    inline: (html) => htmlToMd(wikiBlockLinks(html, store.doc)),
     // a canvas's cards are the blocks it owns, in order — by the one parent
     // rule (model.ts effectiveParents), the same one the canvas renders by
     cardsOf: (b: Block) => {
@@ -653,6 +654,11 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
     for (const b of page.blocks) if (Array.isArray(b.comments) && b.comments.length) anchored.add(b.id)
   }
   for (const m of JSON.stringify(store.doc.pages).matchAll(/#p\/[^"\\/]+\/([A-Za-z][A-Za-z0-9_-]{0,63})/g)) anchored.add(m[1])
+  // …and the blocks a block LINK or a one-block EMBED names, which are written
+  // Obsidian's way where they can be: the link as `[[Page#^id]]` and the
+  // target with ` ^id` (src/blockrefs.ts), so a vault opened in Obsidian
+  // resolves them, and this importer reads both back to the same ids.
+  const referenced = referencedBlocks(store.doc)
   // ONE PAGE is a note: that page alone, as a top-level heading, which is the
   // unit the importer reads back as one page (markdown.ts parseNote).
   const one = opts.page !== undefined ? store.index.page.get(opts.page) : undefined
@@ -663,15 +669,19 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
       // are properties of the TREE, not of a block, so they come from the
       // registry in one pass (blocks.ts mdLayout).
       const layout = mdLayout(page.blocks)
+      const eff = effectiveParents(page)
       page.blocks.forEach((b, i) => {
         const { quote, indent, sep, close } = layout[i]
-        const text = htmlToMd(b.html ?? '')
+        const text = htmlToMd(wikiBlockLinks(b.html ?? '', store.doc))
         // From the block registry, so a new type exports correctly the moment
         // it is declared. An UNKNOWN type — a file written by a newer build —
         // falls through to its text, which is the honest default.
         const spec = SPEC.get(b.type)
         const own = (spec?.toMd ? spec.toMd(b, text, indent, ctx) : [text]).flatMap((l) => l.split('\n'))
-        const lines = anchored.has(b.id) ? withBlockId(b, own) : own
+        const caret = referenced.has(b.id) && needsCaret(page, b.id)
+          ? withCaret(b, own, !quote && !indent && eff.get(b.id) === undefined && !close.length)
+          : null
+        const lines = caret ?? (anchored.has(b.id) || referenced.has(b.id) ? withBlockId(b, own) : own)
         // PER LINE, not per returned element. A spec returns ELEMENTS, and an
         // element can hold newlines: a code block's body is one multi-line
         // string, and htmlToMd turns <br> into a newline in ordinary text. Any

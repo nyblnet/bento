@@ -85,6 +85,9 @@ const RIGS = [
   // sort, Markdown, the agent verbs, and what an older build does with them.
   // (Loads the app through scripts/lib/ts-resolve-hooks.mjs itself.)
   { name: 'field-types', file: 'scripts/test-spaces-field-types.ts' },
+  // block references: links, embeds and backlinks naming ONE block, and the
+  // Obsidian ^id import (the export's rows live in md-strict, which bundles)
+  { name: 'blockrefs', file: 'scripts/test-spaces-blockrefs.ts' },
   { name: 'size',    file: 'scripts/test-spaces-size.mjs' },
   // Revision tracking has no timezone dependency; the browser rig needs the
   // built spaces shell and Playwright/Chrome (the CI browser job provides both).
@@ -109,6 +112,9 @@ const RIGS = [
   { name: 'sealed-browser', file: 'scripts/test-spaces-sealed-browser.mjs' },
   // the html corpus on Chromium's parser, and paste/copy/cut in the built shell
   { name: 'paste-browser', file: 'scripts/test-spaces-paste-browser.mjs' },
+  // copy a link to a block, paste it, follow it; the [[Page#^ picker; a
+  // one-block embed — the built shell in Chromium, trusted input
+  { name: 'blockrefs-browser', file: 'scripts/test-spaces-blockrefs-browser.mjs' },
   // drives the BUILT shell in Chrome; self-skips outside CI without one
   { name: 'chrome',  file: 'scripts/test-spaces-chrome.ts' },
 ]

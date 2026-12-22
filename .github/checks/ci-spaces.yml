@@ -105,6 +105,16 @@ jobs:
         # the block menu's Copy round-trips losslessly into a second space
         # through a real ⌘V, and a cross-block ⌘X is one commit.
         run: node scripts/test-spaces-paste-browser.mjs
+      - name: Block references in Chromium (spaces)
+        # Trusted input on the built shell: the block menu's "Copy link to
+        # block" and ⌥⇧L put [[Page#^id]] (plain) and the in-space link (html)
+        # on the clipboard; ⌘V makes a LINK, one ⌘Z removes it; clicking it
+        # lands on the target with the block inside the viewport by
+        # getBoundingClientRect and flashed; a deleted target opens its page
+        # with a note; [[Alpha#^ and [[Alpha# list blocks and headings; a
+        # one-block embed draws that block and its child only; the count
+        # badge and grouped backlinks — light and dark.
+        run: node scripts/test-spaces-blockrefs-browser.mjs
       - name: id.bento.page passkey association files never publish a placeholder
         # scripts/well-known.mjs fills /.well-known/apple-app-site-association
         # and assetlinks.json from site-src/id-host/well-known/ for the rp,
