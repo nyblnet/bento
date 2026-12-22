@@ -792,3 +792,12 @@ jobs:
         # German; a read-only copy lists and navigates without fix buttons.
         run: node scripts/test-slides-a11ycheck-browser.mjs
 
+      - name: Icon library in Chromium
+        if: ${{ !cancelled() }}
+        # Insert ▸ Icon: the picker opens lazily, filters and walks by keyboard
+        # without the keys reaching the canvas; a pick is ONE selected path
+        # shape in the accent by theme reference, round-capped, centred
+        # (measured), undone in one ⌘Z; Moveable's box resizes it ratio-locked;
+        # a theme change recolours it and a save keeps it; a reader copy offers
+        # none of it; at 390px it sits in ＋ and the sheet fits.
+        run: node scripts/test-slides-iconlib-browser.mjs

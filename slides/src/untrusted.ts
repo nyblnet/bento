@@ -535,6 +535,7 @@ export const ELEMENT_CHECKS: Record<string, Check> = {
   strokeStyle: oneOf('solid', 'dashed', 'dotted'),
   strokeDashes: tag((v) => (Array.isArray(v) && v.length === 2 ? list(2, num(0, 1e4))(v) : DROP), { type: 'array', minItems: 2, maxItems: 2, items: { type: 'number' } }),
   strokeAlign: oneOf('inside', 'center', 'outside'),
+  strokeCap: oneOf('butt', 'round', 'square'), strokeJoin: oneOf('miter', 'round', 'bevel'),
   fills: list(LIMITS.paintLayers, paintLayer), strokes: list(LIMITS.paintLayers, strokeLayer),
   radii: tag((v) => (Array.isArray(v) && v.length === 4 ? list(4, num(0, 1e5))(v) : DROP), { type: 'array', minItems: 4, maxItems: 4, items: { type: 'number' } }),
   // the tip list is tips.ts's — one catalogue for the gate, the panel and the renderer

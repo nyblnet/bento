@@ -20,6 +20,9 @@ import { cssColor, renderSlide, renderThumbnail } from '../render'
 import { printPages } from '../printpages'
 import { openExportImagesDialog } from './exportimages'
 import { openTemplateGallery } from './templategallery'
+import { openIconPicker } from './iconpicker'
+import { iconElement } from '../iconlib'
+import { isCompoundPath } from './lineedit'
 import { adoptComponents, components, detach, mainsLost, makeComponent, promoteCopy, resetOverrides } from '../components'
 import { goToMain, selectedComponent } from './inspector/component'
 import { activeMode, bindToken, modesOf } from '../tokens'
@@ -533,6 +536,7 @@ export class Editor {
       tool('tool-frame', ICONS.frameRow, t('Frame'), t('Add a frame — what you put in it lines up in a row, a column or a grid')),
       tool('insert-text', ICONS.text, t('Text'), t('Add a text box — double-click it to edit; **bold**, *italic*, `code` and “- ” bullets format as you type')),
       this.shapeDropdown(),
+      tool('insert-icon', ICONS.iconLib, t('Icon'), t('Add an icon — search a library of line icons drawn in the deck’s accent colour; they recolour with the theme')),
       tool('insert-image', ICONS.image, t('Image'), t('Add an image — or just paste one (⌘V) straight onto the slide')),
       this.mediaDropdown(),
       tool('insert-table', ICONS.table, t('Table'), t('Add a table — edit cells inline; turn it into a live chart from the panel')),
@@ -3074,6 +3078,18 @@ export class Editor {
     return r
   }
 
+  /** Insert ▸ Icon (iconpicker.ts): a centred modal; picking inserts at the
+   *  slide's centre in accent 1 — one commit, one undo step. */
+  private openIcons() {
+    if (this.store.readOnly) return
+    for (const d of this.topbar?.querySelectorAll('.ed-dropdown.open') ?? []) d.classList.remove('open')
+    openIconPicker({ onPick: (icon) => {
+      if (this.store.readOnly) return // demoted to reader while the picker was open
+      this.canvas.commitTextEdit()
+      this.canvas.insert(iconElement(icon, this.store.doc)) // one store.commit; selects it; joins a hover preview set
+    } })
+  }
+
   // --- insert media (video / audio) --------------------------------------------------
 
   /** Media insert menu: a file (embeds) or a link (stays a URL — keeps the
@@ -4274,6 +4290,7 @@ export class Editor {
       { id: 'prev-slide', label: 'Previous slide', keys: 'PageUp', scope: 'canvas', when: canvasFree, match: (ev) => ev.key === 'PageUp', run: () => this.store.goToLinear(-1) },
       // palette only: what the topbar inserts, and its other one-click actions
       { id: 'insert-image', when: toolFree, label: 'Add an image', scope: 'canvas', run: () => this.pickImage() },
+      { id: 'insert-icon', when: toolFree, label: 'Add an icon…', scope: 'canvas', run: () => this.openIcons() },
       { id: 'insert-table', when: toolFree, label: 'Add a table', scope: 'canvas', run: () => this.canvas.insert(this.newTable()) },
       { id: 'insert-chart', when: toolFree, label: 'Add a chart', scope: 'canvas', run: () => this.canvas.insert(defaultChart(applyChartPalette(CHART_PRESETS.bar(), this.store.doc.theme))) },
       { id: 'insert-diagram', when: toolFree, label: 'Add a diagram…', scope: 'canvas', run: () => this.openDiagrams() },
@@ -4786,7 +4803,9 @@ export class Editor {
     bar.setAttribute('aria-label', t('Path'))
     const one = () => {
       const els = this.store.selectedElements
-      return els.length === 1 && els[0].type === 'shape' && els[0].shape === 'path' ? els[0] : null
+      // not on a compound path (icons, boolean results, imports): the node
+      // tools would merge its subpaths, and the bezier editor declines it anyway
+      return els.length === 1 && els[0].type === 'shape' && els[0].shape === 'path' && !isCompoundPath(els[0].d) ? els[0] : null
     }
     const kinds: Array<[NodeKind, string, string]> = [
       ['corner', ICONS.nodeCorner, t('Corner — sharp, no handles')],

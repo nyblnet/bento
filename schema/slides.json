@@ -1174,6 +1174,14 @@
             "outside"
           ]
         },
+        "strokeCap": {
+          "type": "string",
+          "enum": [
+            "butt",
+            "round",
+            "square"
+          ]
+        },
         "strokeDash": {
           "type": "number",
           "minimum": 0,
@@ -1248,6 +1256,14 @@
         },
         "strokeHidden": {
           "type": "boolean"
+        },
+        "strokeJoin": {
+          "type": "string",
+          "enum": [
+            "miter",
+            "round",
+            "bevel"
+          ]
         },
         "strokeStyle": {
           "type": "string",

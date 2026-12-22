@@ -419,6 +419,12 @@ export interface ShapeElement extends ElementBase {
    * arrows. An older shell draws it the absent way.
    */
   strokeAlign?: 'inside' | 'center' | 'outside'
+  /** How the stroke's open ends / corners are drawn (SVG stroke-linecap /
+   *  stroke-linejoin). Absent = the SVG defaults (butt, miter) — every shape
+   *  before these fields. The icon library writes round/round (Lucide's look);
+   *  an older shell ignores them and draws square-cut ends and mitred corners. */
+  strokeCap?: 'butt' | 'round' | 'square'
+  strokeJoin?: 'miter' | 'round' | 'bevel'
   /** A gradient stroke (a line: its one colour); wins over `stroke` (a line's
    *  `fill`), which stays the solid an older shell draws. */
   strokeGradient?: GradientFill
