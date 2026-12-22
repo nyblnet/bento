@@ -77,8 +77,8 @@ try {
   // ── the dialog, by keyboard alone
   const bb = await p.locator('#paper p[data-kind=para]').first().boundingBox()
   await p.mouse.click(bb.x + 4, bb.y + bb.height / 2)
-  await p.click('#more')
-  const row = p.locator('#moreMenu button', { hasText: 'Line numbers' })
+  await p.click('#mark')
+  const row = p.locator('#fileMenu button', { hasText: 'Line numbers' })
   ok(await row.count() === 1, 'the ⋯ menu offers Line numbers…')
   await row.click()
   await p.waitForSelector('.t-lndlg')

@@ -234,5 +234,12 @@ ok(one('#### deep').every(b => b.kind === 'h3'), '#### and deeper are h3');
 ok(one('Title\n=====\n\nSub\n---')[0].kind === 'h1' && one('Title\n=====\n\nSub\n---')[1].kind === 'h2', 'setext headings');
 ok(one('```\nconst a = 1;\n```')[0].marks?.[0].t === 'code', 'a fenced code line is code-marked text');
 
+{ // a block of a kind only a newer build knows is not dropped in silence
+  const d = emptyDoc();
+  d.body = [{ id: 'a', kind: 'para', text: 'before' }, { id: 'c', kind: 'callout', text: 'newer words' }, { id: 'b', kind: 'para', text: 'after' }] as unknown as typeof d.body;
+  const x = exportMarkdown(d);
+  ok(x.md === 'before\n\nnewer words\n\nafter\n' && x.report.newer === 1, `a newer build's block is written as a paragraph and reported (${JSON.stringify(x.md)})`);
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`);
 if (failures) process.exit(1);

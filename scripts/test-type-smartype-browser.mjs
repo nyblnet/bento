@@ -182,6 +182,7 @@ try {
   // ── the switch
   {
     const p = await open(browser, [{ id: 'b1', kind: 'para', text: '' }])
+    await p.click('#mark')
     const label = await p.evaluate(() => {
       const row = [...document.querySelectorAll('button, [role=menuitem]')].find((e) => /smart quotes/i.test(e.textContent ?? ''))
       row?.click()

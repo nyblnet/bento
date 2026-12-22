@@ -42,8 +42,8 @@ try {
   ok(await p.evaluate(() => document.visibilityState === 'visible'), 'the page is visible (rAF runs)')
 
   const openGallery = async () => {
-    await p.click('#more')
-    await p.locator('#moreMenu button', { hasText: 'Start from a template' }).click()
+    await p.click('#mark')
+    await p.locator('#fileMenu button', { hasText: 'Start from a template' }).click()
     await p.waitForSelector('.t-tpl-dlg')
   }
 

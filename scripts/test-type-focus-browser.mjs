@@ -79,7 +79,7 @@ const clickBlock = async (p, i) => {
   await p.waitForTimeout(50)
 }
 
-const menuRows = (p) => p.evaluate(() => [...document.querySelectorAll('#moreMenu button span')].map((s) => s.textContent))
+const menuRows = (p) => p.evaluate(() => [...document.querySelectorAll('#fileMenu button span')].map((s) => s.textContent))
 
 try {
   // ───────────────────────────────────────────── focus, paragraph granularity
@@ -87,7 +87,7 @@ try {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
     const p = await open(ctx)
 
-    await p.click('#more')
+    await p.click('#mark')
     const rows = await menuRows(p)
     ok(['Focus on the current paragraph', 'Typewriter scrolling', 'Set word goal…'].every((r) => rows.includes(r)),
       `the ⋯ menu offers focus, typewriter and a word goal (${rows.filter((r) => /ocus|ypew|goal/.test(r)).join(' | ')})`)
@@ -145,8 +145,8 @@ try {
       window.bento.loadDoc(JSON.stringify(doc))
     })
     await p.waitForTimeout(300)
-    await p.click('#more')
-    await p.click('#moreMenu button:has-text("Focus on the sentence, not the paragraph")')
+    await p.click('#mark')
+    await p.click('#fileMenu button:has-text("Focus on the sentence, not the paragraph")')
     // caret into the middle of "second"
     await p.evaluate(() => {
       const b = document.querySelectorAll('#paper [data-kind=para]')[0]
@@ -186,8 +186,8 @@ try {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } })
     const p = await open(ctx)
     const json0 = await p.evaluate(() => window.bento.serialize())
-    await p.click('#more')
-    await p.click('#moreMenu button:has-text("Typewriter scrolling")')
+    await p.click('#mark')
+    await p.click('#fileMenu button:has-text("Typewriter scrolling")')
     const jsonT = await p.evaluate(() => window.bento.serialize())
     ok(json0 === jsonT, 'turning typewriter scrolling on leaves the document byte-identical')
     // caret at the end of the last paragraph

@@ -42,6 +42,7 @@ const MD = [
 ].join('\n')
 
 const menu = async (p, label) => {
+  if (await p.locator('#fileMenu').isHidden()) await p.click('#mark')   // its rows are built as it opens
   // the item may live in the ⋯ menu (or a File menu): open whichever holds it
   const item = p.locator('button', { hasText: label }).first()
   if (!(await item.isVisible())) {
@@ -49,7 +50,7 @@ const menu = async (p, label) => {
       const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === label)
       const m = b?.closest('[id]'); return m ? m.id : null
     }, label)
-    if (opener === 'moreMenu') await p.click('#more')
+    if (opener === 'moreMenu') await p.click('#mark')
   }
   await item.click()
 }
@@ -72,11 +73,13 @@ try {
   await p.goto(SHELL)
   await p.waitForFunction(() => window.bento?.doc && document.querySelector('#paper p[data-kind=para]'))
   ok(await p.evaluate(() => document.visibilityState) === 'visible', 'the tab is visible (rAF is not throttled)')
+  await p.click('#mark')
   // the three rows exist before anything is driven through them (on a build
   // without the feature this is the red row, not a 30 s click timeout)
   const labels = await p.evaluate(() => [...document.querySelectorAll('button')].map(b => b.textContent.trim()))
   const have = ['Import Markdown…', 'Export as Markdown (.md)…', 'Copy as Markdown'].filter(l => labels.includes(l))
   ok(have.length === 3, `the menu offers Import, Export and Copy as Markdown (${have.length}/3)`)
+  await p.click('#mark')
   if (have.length < 3) throw new Error('no Markdown rows in the menu')
 
   // ── 1. import into a document with text
@@ -197,7 +200,7 @@ try {
   ok(errors.length === 0, `no page errors (${errors.join('; ')})`)
 
   if (process.env.SHOT) {
-    await p.click('#more')
+    await p.click('#mark')
     await p.screenshot({ path: process.env.SHOT })
   }
 } catch (e) {

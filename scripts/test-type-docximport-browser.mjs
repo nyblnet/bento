@@ -63,8 +63,8 @@ try {
   const before = await pg.evaluate(() => ({ text: window.bento.doc.body.map((b) => b.text).join('\n'), docId: window.bento.doc.docId, collab: window.bento.doc.collab }))
 
   // ---- ⋯ → Open Word document (.docx)…
-  await pg.click('#more')
-  const row = pg.locator('#moreMenu button', { hasText: 'Open Word document (.docx)' })
+  await pg.click('#mark')
+  const row = pg.locator('#fileMenu button', { hasText: 'Open Word document (.docx)' })
   ok(await row.count() === 1, 'the ⋯ menu has an "Open Word document (.docx)…" row')
   const [chooser] = await Promise.all([pg.waitForEvent('filechooser'), row.click()])
   ok(/\.docx/.test(await chooser.element().getAttribute('accept')), 'the file chooser asks for .docx')

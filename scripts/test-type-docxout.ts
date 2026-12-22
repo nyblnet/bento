@@ -147,5 +147,13 @@ const long = docxName('x'.repeat(500));
 ok(long.length <= 125 && long.endsWith('.docx'), 'a very long title is capped');
 ok(r.name === 'Master Services Agreement.docx', 'the export is named from the title');
 
+{ // the writer turns a newer build's kind into a paragraph; the reader is told
+  const d = emptyDoc();
+  d.body = [{ id: 'a', kind: 'para', text: 'before' }, { id: 'c', kind: 'callout', text: 'newer words' }] as unknown as typeof d.body;
+  const x = await typeDocx(d);
+  const l = x.losses.find(y => y.code === 'newer-kind');
+  ok(l?.count === 1 && l.paragraphs.join() === '2' && needsReport(x.losses), 'a newer build\'s block is reported, with its paragraph');
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`);
 process.exit(failures ? 1 : 0);

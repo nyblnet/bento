@@ -77,8 +77,8 @@ try {
   const caretBefore = await p.evaluate(() => JSON.stringify(window.bento.editor.caret()))
 
   // ⋯ → Watermark…
-  await p.click('#more')
-  const item = p.locator('#moreMenu button', { hasText: 'Watermark' })
+  await p.click('#mark')
+  const item = p.locator('#fileMenu button', { hasText: 'Watermark' })
   const hasItem = (await item.count()) === 1
   ok(hasItem, '⋯ offers Watermark…')
   if (!hasItem) throw new Error('no Watermark item: nothing further can be measured')
@@ -146,8 +146,8 @@ try {
   ok(!saved.includes('t-wmark'), 'no screen markup in the saved document')
 
   // horizontal, from the dialog
-  await p.click('#more')
-  await p.locator('#moreMenu button', { hasText: 'Watermark' }).click()
+  await p.click('#mark')
+  await p.locator('#fileMenu button', { hasText: 'Watermark' }).click()
   await p.waitForSelector('.t-wmdlg')
   await p.locator('.t-wm-angles [role=radio]', { hasText: 'Horizontal' }).click()
   await p.click('.t-wmdlg .t-primary')
@@ -168,8 +168,8 @@ try {
 
   // IME: Enter that CONFIRMS a conversion belongs to the input method — it must
   // not apply and close the dialog (a Japanese author typing 「下書き」)
-  await p.click('#more')
-  await p.locator('#moreMenu button', { hasText: 'Watermark' }).click()
+  await p.click('#mark')
+  await p.locator('#fileMenu button', { hasText: 'Watermark' }).click()
   await p.waitForSelector('.t-wmdlg')
   await p.fill('.t-wmdlg input', '')
   await p.focus('.t-wmdlg input')
@@ -200,8 +200,8 @@ try {
   ok((await p.evaluate(() => window.bento.doc.watermark ?? null)) === null, '…and one ⌘Z takes it back')
 
   // Esc closes without changing anything
-  await p.click('#more')
-  await p.locator('#moreMenu button', { hasText: 'Watermark' }).click()
+  await p.click('#mark')
+  await p.locator('#fileMenu button', { hasText: 'Watermark' }).click()
   await p.waitForSelector('.t-wmdlg')
   await p.fill('.t-wmdlg input', 'SHOULD NOT STICK')
   await p.keyboard.press('Escape')

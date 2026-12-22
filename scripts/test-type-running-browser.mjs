@@ -56,8 +56,8 @@ try {
   const caretBefore = await p.evaluate(() => JSON.stringify(window.bento.editor.caret()))
 
   // ⋯ → Header & footer…
-  await p.click('#more')
-  const item = p.locator('#moreMenu button', { hasText: 'Header & footer' })
+  await p.click('#mark')
+  const item = p.locator('#fileMenu button', { hasText: 'Header & footer' })
   const hasItem = (await item.count()) === 1
   ok(hasItem, '⋯ offers Header & footer…')
   if (!hasItem) throw new Error('no Header & footer item: nothing further can be measured')

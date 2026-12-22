@@ -139,8 +139,10 @@ try {
     await p.keyboard.press('Escape')
 
     // the ⋯ menu offers it, for anyone who does not know the chord
-    ok(await p.evaluate(() => [...document.querySelectorAll('#moreMenu button')].some((b) => /command/i.test(b.textContent))),
+    await p.click('#mark')
+    ok(await p.evaluate(() => [...document.querySelectorAll('#fileMenu button')].some((b) => /command/i.test(b.textContent))),
       'the ⋯ menu has "Find a command…"')
+    await p.click('#mark')
     ok(!errors.length, `no page errors (${errors.join(' | ')})`)
     await p.close()
   }

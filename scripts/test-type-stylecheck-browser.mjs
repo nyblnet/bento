@@ -46,8 +46,8 @@ try {
 
   // ── on, from the menu
   ok(await p.evaluate(() => !!(window.CSS && CSS.highlights)), 'this engine has the CSS Custom Highlight API')
-  await p.click('#more')
-  const item = p.locator('#moreMenu button', { hasText: 'Turn on style check' })
+  await p.click('#mark')
+  const item = p.locator('#fileMenu button', { hasText: 'Turn on style check' })
   const offered = (await item.count()) === 1
   ok(offered, 'the ⋯ menu offers "Turn on style check"')
   if (!offered) throw new Error('no Style check in this build')
@@ -177,8 +177,8 @@ try {
   ok(!traces.print, 'the print document carries nothing of style check')
 
   // ── settings: turning a kind off removes its highlight
-  await p.click('#more')
-  await p.locator('#moreMenu button', { hasText: 'Style check settings' }).click()
+  await p.click('#mark')
+  await p.locator('#fileMenu button', { hasText: 'Style check settings' }).click()
   await p.waitForSelector('.t-style-dlg')
   await p.locator('.t-style-row[data-kind="passive"] input').uncheck()
   await p.waitForTimeout(200)

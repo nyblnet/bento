@@ -43,6 +43,7 @@ function label(l: Loss): string {
     case 'font-weight-rounded': return t('A font weight is rounded to regular or bold.');
     case 'style-color-dropped': return t('A style colour is left out.');
     case 'hyperlink-dropped': return t('Links that are not web or email addresses are kept as plain text.');
+    case 'newer-kind': return t('Content from a newer version of bento/type was written as plain paragraphs.');
     default: return l.detail;
   }
 }

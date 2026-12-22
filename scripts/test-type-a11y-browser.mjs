@@ -151,6 +151,8 @@ try {
     await p.waitForTimeout(100)
     const g = await p.evaluate(async () => {
       const menu = document.getElementById('fileMenu')
+      // the menu's own section groups are unwrapped: this row makes its own
+      for (const g of menu.querySelectorAll(':scope > [role=group]')) g.replaceWith(...g.childNodes)
       const rows = [...menu.querySelectorAll(':scope > button')]
       // the first two existing rows move into a group, and a second group of
       // two fresh rows goes at the end

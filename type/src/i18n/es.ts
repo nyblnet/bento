@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "Content from a newer version of bento/type was written as plain paragraphs.": "El contenido de una versión más reciente de bento/type se escribió como párrafos normales.",
   "Open and import": "Abrir e importar",
   "View": "Ver",
   "Tools": "Herramientas",

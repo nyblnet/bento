@@ -256,8 +256,8 @@ try {
     const page = await p.evaluate(() => ({ pages: window.bento.pages.length, html: window.bento.printHtml(), ser: window.bento.serialize() }))
     // the ⋯ menu re-reads its labels as it opens, so open it to read one
     const menuLabel = async () => {
-      await p.click('#more')
-      const l = await p.evaluate(() => [...document.querySelectorAll('#moreMenu button')].map((b) => b.textContent).find((t) => t === 'Reading view' || t === 'Page view'))
+      await p.click('#mark')
+      const l = await p.evaluate(() => [...document.querySelectorAll('#fileMenu button')].map((b) => b.textContent).find((t) => t === 'Reading view' || t === 'Page view'))
       await p.keyboard.press('Escape')
       return l
     }

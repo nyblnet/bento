@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Content from a newer version of bento/type was written as plain paragraphs.": "来自较新版本 bento/type 的内容已按普通段落写出。",
   "Open and import": "打开和导入",
   "View": "视图",
   "Tools": "工具",

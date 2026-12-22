@@ -29,6 +29,7 @@ const MAX_BYTES = 16 * 1024 * 1024;
 function lostNote(r: MarkdownReport): string {
   const parts: string[] = [];
   if (r.comments || r.embeds || r.xrefs) parts.push(t('Markdown has no comments, embeds or cross-references, so those were left out.'));
+  if (r.newer) parts.push(t('Content from a newer version of bento/type was written as plain paragraphs.'));
   if (r.tracked) parts.push(t('Tracked changes were written as if accepted.'));
   return parts.length ? ' ' + parts.join(' ') : '';
 }

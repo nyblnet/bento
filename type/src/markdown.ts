@@ -46,6 +46,7 @@
 
 import { normalize, type Mark, type MarkType } from './inline.ts';
 import { sanitizeUrl } from './link.ts';
+import { isKnownKind } from './kinds.ts';
 import {
   spliceText, uid, SAFE_IMG, MAX_LIST_LEVEL, MAX_TABLE_COLS,
   type Block, type BlockKind, type CiteRef, type TypeDoc,
@@ -598,6 +599,8 @@ export interface MarkdownReport {
   xrefs: number;
   /** tracked changes, written as if accepted */
   tracked: number;
+  /** blocks of a kind only a newer build knows, written as paragraphs */
+  newer: number;
 }
 
 /** The block as its reader sees it: tracked deletions out, insertions plain. */
@@ -616,7 +619,7 @@ const TEXT_KINDS: ReadonlySet<BlockKind> = new Set<BlockKind>(['para', 'h1', 'h2
 export function exportMarkdown(doc: TypeDoc): { md: string; report: MarkdownReport } {
   const report: MarkdownReport = {
     comments: Object.values(doc.comments ?? {}).filter(c => !c.orphan).length,
-    embeds: 0, xrefs: 0, tracked: 0,
+    embeds: 0, xrefs: 0, tracked: 0, newer: 0,
   };
   const noteLabel = new Map<string, string>();
   const noteOrder: string[] = [];
@@ -694,7 +697,10 @@ export function exportMarkdown(doc: TypeDoc): { md: string; report: MarkdownRepo
     if (k === 'math') { blank(); out.push('$$', b.text.replace(/\r/g, ''), '$$', ''); prevKind = k; continue; }
     if (k === 'toc') { blank(); out.push('[TOC]', ''); prevKind = k; continue; }
     if (k === 'embed') { report.embeds++; prevKind = k; continue; }
-    if (!TEXT_KINDS.has(k)) { prevKind = k; continue; }
+    // a kind only a newer build knows: its words go out as a paragraph, and the
+    // report says so — never dropped in silence (docs/DECISIONS.md 2026-12-21)
+    if (!isKnownKind(k)) report.newer++;
+    else if (!TEXT_KINDS.has(k)) { prevKind = k; continue; }
     const txt = inline(b);
     if (!txt) continue;     // Markdown has no empty paragraph; prevKind stays
     if (isListK) {

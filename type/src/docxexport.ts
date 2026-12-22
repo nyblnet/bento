@@ -21,6 +21,7 @@
 // though the writer reads none of them: a .docx is mailed to people the
 // sharing settings never considered.
 
+import { isKnownKind } from './kinds.ts';
 import { exportDocx, type ExportDoc, type StyleIn } from '../../convert/src/docx-write/index.ts';
 import type { FidelityReport } from '../../convert/src/report.ts';
 import { withoutCaps } from '../../kernel/src/docfields.ts';
@@ -129,5 +130,11 @@ export async function typeDocx(doc: TypeDoc, at?: Date): Promise<TypeDocxResult>
     defaultSize: TYPE_SIZE,
     ...(at ? { at } : {}),
   });
-  return { bytes, name: docxName(clean.title), report, losses: lossesOf(report), stats };
+  // The writer (convert/) writes a kind it has no word for as a plain paragraph
+  // and reports nothing, so say it here. The report itself stays the writer's.
+  const newer = clean.body.flatMap((b, i) => (isKnownKind(b.kind) ? [] : [i + 1]));
+  const losses = lossesOf(report);
+  if (newer.length) losses.push({ verdict: 'approximated', code: 'newer-kind', count: newer.length, paragraphs: newer,
+    detail: 'content from a newer version of bento/type is written as plain paragraphs' });
+  return { bytes, name: docxName(clean.title), report, losses, stats };
 }

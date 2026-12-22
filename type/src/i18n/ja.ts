@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Content from a newer version of bento/type was written as plain paragraphs.": "このアプリより新しいバージョンの内容は、通常の段落として書き出されました。",
   "Open and import": "開く・読み込み",
   "View": "表示",
   "Tools": "ツール",

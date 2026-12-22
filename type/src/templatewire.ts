@@ -35,7 +35,7 @@ import { t } from './i18n.ts';
 import { registerMenuItem, type FeatureContext } from './features.ts';
 import { TEMPLATES, type Template } from './templates.ts';
 import { groupBlocks } from './render.ts';
-import { adoptFileHandle, hasFileHandle } from '../../kernel/src/save.ts';
+import { adoptFileHandle, hasFileHandle, setEncryptionPassword } from '../../kernel/src/save.ts';
 import type { Block, TypeDoc } from './model.ts';
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => {
@@ -229,6 +229,8 @@ export function openTemplate(ctx: FeatureContext, tpl: Template): void {
   ctx.store.clearHistory();
   // a different document: never let ⌘S write it over the file this tab came from
   if (hasFileHandle()) adoptFileHandle(null);
+  // nor lock it with that file's password, which nobody chose for this one
+  setEncryptionPassword(null);
   ctx.editor.render();
   ctx.refresh();
   const first = next.body.find(b => b.kind === 'para' || b.kind === 'h1') ?? next.body[0];

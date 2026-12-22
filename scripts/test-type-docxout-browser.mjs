@@ -40,8 +40,8 @@ async function open(browser) {
 
 /** Open ⋯ and click the item, as a person does; return the download's name and parts. */
 async function exportFromMenu(p) {
-  await p.click('#more')
-  const item = p.locator('#moreMenu button', { hasText: 'Export to Word (.docx)' })
+  await p.click('#mark')
+  const item = p.locator('#fileMenu button', { hasText: 'Export to Word (.docx)' })
   ok(await item.isVisible(), 'the ⋯ menu shows "Export to Word (.docx)…"')
   const [dl] = await Promise.all([p.waitForEvent('download'), item.click()])
   const name = dl.suggestedFilename()

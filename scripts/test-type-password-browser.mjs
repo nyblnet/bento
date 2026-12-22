@@ -168,6 +168,22 @@ try {
   const again = await download(r, () => r.keyboard.press('ControlOrMeta+s'))
   ok(!!again && /"format":"bento\/enc"/.test(docBlock(again)) && !again.includes(MARKER), 'a save after unlocking is encrypted again, no plaintext')
 
+  // 5b. a template is a NEW document: it does not inherit this file's password
+  const t2 = await context.newPage()
+  t2.on('pageerror', (e) => errors.push(String(e)))
+  await t2.goto(base + '/saved/1')
+  await t2.fill('.t-pwgate input', PASS)
+  await t2.keyboard.press('Enter')
+  await t2.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
+  await t2.click('#mark')
+  await t2.locator('#fileMenu button', { hasText: 'Start from a template' }).click()
+  await t2.locator('[role=dialog] button', { hasText: 'Memo' }).first().click()
+  await t2.locator('button', { hasText: 'Start new document' }).click()
+  await t2.waitForFunction(() => window.bento.doc.title === 'Memo')
+  const memo = await download(t2, () => t2.keyboard.press('ControlOrMeta+s'))
+  ok(!!memo && /"format":"bento\/type"/.test(docBlock(memo)) && !memo.includes(MARKER), 'a template opened from a password-protected file saves without the old password, and with none of its text')
+  await t2.close()
+
   // 6. Save without password
   await openSaveMenu(r)
   ok(await menuRow(r, 'Change password…').count() === 1, 'an encrypted document offers "Change password…"')
