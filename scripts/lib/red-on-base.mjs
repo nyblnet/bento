@@ -17,7 +17,7 @@
 //   - waivers: the `Red-on-base: <rig> none — <reason>` trailer, for a rig
 //     whose rows did not change behaviour (a refactor, a row for what already
 //     held), read from every commit of the change (waiverMessages). One that
-//     names no rig waives nothing (unnamedLines);
+//     names no rig waives nothing (idleLines);
 //   - materialize: the base tree, with the head's rig side laid on top.
 // check.mjs runs the steps and reports; it never counts a waiver or a step it
 // could not run as shown.
@@ -137,14 +137,15 @@ export function verdict({ code, out, timedOut = false }, { added = [], source = 
 
 /**
  * The waivers in commit messages: lines `Red-on-base: <rig> none — <reason>`. A
- * dash, en dash or em dash separates the reason, which must not be empty. A line
- * that names no rig is listed with `rig: null`: it waives nothing (waiverFor).
+ * dash, en dash or em dash separates the reason, which must not be empty or left as
+ * `<reason>`. A line that names no rig is listed with `rig: null`: it waives
+ * nothing (waiverFor).
  */
 export function waivers(messages) {
   const out = []
-  for (const line of String(messages).split('\n')) {
+  for (const line of String(messages).split(/\r?\n/)) {
     const m = /^\s*Red-on-base:\s*(?:(\S+)\s+)?none\s*[—–-]+\s*(\S.*)$/i.exec(line)
-    if (m) out.push({ rig: m[1] && m[1].toLowerCase() !== 'none' ? m[1] : null, reason: m[2].trim() })
+    if (m && m[2].trim() !== '<reason>') out.push({ rig: m[1] && m[1].toLowerCase() !== 'none' ? m[1] : null, reason: m[2].trim() })
   }
   return out
 }
@@ -154,9 +155,16 @@ export function waivers(messages) {
  * a reason given for one row switched the gate off for all the others.
  */
 export const waiverFor = (list, rig) => list.find((w) => w.rig === rig || w.rig === rig.split('/').pop())
-/** What the check prints for each waiver that names no rig, `rigs` being those of the change it could have meant. */
-export const unnamedLines = (list, rigs) => list.filter((w) => !w.rig).map((w) =>
-  `NOT A WAIVER  "Red-on-base: none — ${w.reason}" names no rig, so it waives nothing. In the change's next commit, add a line for each rig it is true of: ${rigs.map((r) => `Red-on-base: ${r.split('/').pop()} none — <reason>`).join(' | ')}`)
+/**
+ * What the check prints for each `Red-on-base:` line that can waive nothing: one that
+ * names no rig, several, or a file `known` does not know, or that the form does not
+ * take. The FAIL line of a rig that needs a waiver has the exact line for it.
+ */
+export function idleLines(messages, known = () => true) {
+  const idle = String(messages).split(/\r?\n/).filter((l) => /^\W*Red-on-base\s*:/i.test(l) && !waivers(l).some((w) => w.rig && known(w.rig)))
+  return [...new Set(idle.map((l) => l.trim().slice(0, 160)))].map((l) =>
+    `NOT A WAIVER  "${l}" waives nothing: a waiver names one rig, as Red-on-base: <rig> none — <reason>. A rig that needs one is a FAIL line, with the line to add in a later commit`)
+}
 
 /**
  * The messages a waiver may come from: every commit of the change itself, from
