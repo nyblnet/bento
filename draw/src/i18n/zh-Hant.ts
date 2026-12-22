@@ -11,9 +11,9 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
-  "Comment (Shift+C)": "評論 (Shift+C)",
+  "Comment (Alt+Shift+C)": "評論 (Alt+Shift+C)",
   "Comments": "評論",
-  "Add a comment (Shift+C)": "新增評論 (Shift+C)",
+  "Add a comment (Alt+Shift+C)": "新增評論 (Alt+Shift+C)",
   "Add a comment…": "新增評論…",
   "All": "全部",
   "Cancel": "取消",
@@ -29,7 +29,7 @@ export const zhHant: Catalog = {
   "Delete thread": "刪除評論串",
   "Enter your name first. It is kept by this browser and shown on your comments.": "請先輸入你的名字。它保存在此瀏覽器中，並顯示在你的評論上。",
   "New comment": "新評論",
-  "No comments yet. Press Shift+C, then click the drawing.": "還沒有評論。按 Shift+C，然後點選繪圖。",
+  "No comments yet. Press Alt+Shift+C, then click the drawing.": "還沒有評論。按 Alt+Shift+C，然後點選繪圖。",
   "No resolved comments.": "沒有已解決的評論。",
   "Nothing left to resolve.": "沒有待解決的評論。",
   "On a page that was deleted": "在已刪除的頁面上",

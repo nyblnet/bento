@@ -11,9 +11,9 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
-  "Comment (Shift+C)": "コメント (Shift+C)",
+  "Comment (Alt+Shift+C)": "コメント (Alt+Shift+C)",
   "Comments": "コメント",
-  "Add a comment (Shift+C)": "コメントを追加 (Shift+C)",
+  "Add a comment (Alt+Shift+C)": "コメントを追加 (Alt+Shift+C)",
   "Add a comment…": "コメントを追加…",
   "All": "すべて",
   "Cancel": "キャンセル",
@@ -29,7 +29,7 @@ export const ja: Catalog = {
   "Delete thread": "スレッドを削除",
   "Enter your name first. It is kept by this browser and shown on your comments.": "先に名前を入力してください。名前はこのブラウザーに保存され、あなたのコメントに表示されます。",
   "New comment": "新しいコメント",
-  "No comments yet. Press Shift+C, then click the drawing.": "コメントはまだありません。Shift+C を押してから、図面をクリックしてください。",
+  "No comments yet. Press Alt+Shift+C, then click the drawing.": "コメントはまだありません。Alt+Shift+C を押してから、図面をクリックしてください。",
   "No resolved comments.": "解決済みのコメントはありません。",
   "Nothing left to resolve.": "未解決のコメントはありません。",
   "On a page that was deleted": "削除されたページ上",

@@ -271,7 +271,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   const bEdge = tool(ICON.edge, () => t('Connector (C)'), { t: 'edge' }, (x) => x.t === 'edge')
   bSelect.classList.add('on')
   // review comments (commentsui.ts): the tool, and the panel of every thread
-  const bComment = button(ICON.comment, () => t('Comment (Shift+C)'), () => {
+  const bComment = button(ICON.comment, () => t('Comment (Alt+Shift+C)'), () => {
     if (comments?.placing) { comments.setPlacing(false); canvas.root.focus() } else comments?.tool()
   })
   const bComments = button(ICON.comments, () => t('Comments'), () => comments?.togglePanel(), () => t('Comments'))
@@ -393,7 +393,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       more.item(t('Export selection as SVG'), () => exportSvg(true), { off: !store.selection.size })
       more.item(t('Copy the page as text'), () => void copy(describe(store.doc), t('Copied as text')))
       more.separator()
-      more.item(t('Add a comment (Shift+C)'), () => comments?.add(), { off: store.readOnly })
+      more.item(t('Add a comment (Alt+Shift+C)'), () => comments?.add(), { off: store.readOnly })
       more.item(t('Comments'), () => comments?.togglePanel(), { selected: !!comments?.panelOpen })
       more.separator()
       more.item(t('Copy document JSON'), () => void copy(JSON.stringify(store.doc, null, 1), t('Copied document JSON')))

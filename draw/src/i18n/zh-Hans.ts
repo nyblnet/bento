@@ -11,9 +11,9 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
-  "Comment (Shift+C)": "评论 (Shift+C)",
+  "Comment (Alt+Shift+C)": "评论 (Alt+Shift+C)",
   "Comments": "评论",
-  "Add a comment (Shift+C)": "添加评论 (Shift+C)",
+  "Add a comment (Alt+Shift+C)": "添加评论 (Alt+Shift+C)",
   "Add a comment…": "添加评论…",
   "All": "全部",
   "Cancel": "取消",
@@ -29,7 +29,7 @@ export const zhHans: Catalog = {
   "Delete thread": "删除评论串",
   "Enter your name first. It is kept by this browser and shown on your comments.": "请先输入你的名字。它保存在此浏览器中，并显示在你的评论上。",
   "New comment": "新评论",
-  "No comments yet. Press Shift+C, then click the drawing.": "还没有评论。按 Shift+C，然后点击绘图。",
+  "No comments yet. Press Alt+Shift+C, then click the drawing.": "还没有评论。按 Alt+Shift+C，然后点击绘图。",
   "No resolved comments.": "没有已解决的评论。",
   "Nothing left to resolve.": "没有待解决的评论。",
   "On a page that was deleted": "在已删除的页面上",

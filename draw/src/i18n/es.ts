@@ -11,9 +11,9 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
-  "Comment (Shift+C)": "Comentario (Shift+C)",
+  "Comment (Alt+Shift+C)": "Comentario (Alt+Shift+C)",
   "Comments": "Comentarios",
-  "Add a comment (Shift+C)": "Añadir un comentario (Shift+C)",
+  "Add a comment (Alt+Shift+C)": "Añadir un comentario (Alt+Shift+C)",
   "Add a comment…": "Añada un comentario…",
   "All": "Todos",
   "Cancel": "Cancelar",
@@ -29,7 +29,7 @@ export const es: Catalog = {
   "Delete thread": "Eliminar hilo",
   "Enter your name first. It is kept by this browser and shown on your comments.": "Escriba primero su nombre. Este navegador lo guarda y se muestra en sus comentarios.",
   "New comment": "Comentario nuevo",
-  "No comments yet. Press Shift+C, then click the drawing.": "Aún no hay comentarios. Pulse Shift+C y haga clic en el dibujo.",
+  "No comments yet. Press Alt+Shift+C, then click the drawing.": "Aún no hay comentarios. Pulse Alt+Shift+C y haga clic en el dibujo.",
   "No resolved comments.": "No hay comentarios resueltos.",
   "Nothing left to resolve.": "No queda nada por resolver.",
   "On a page that was deleted": "En una página que se eliminó",

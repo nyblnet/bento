@@ -198,8 +198,7 @@ export class CommentsUI {
   }
 
   private onKey(e: KeyboardEvent): void {
-    // a label being written inside the canvas: its keys are its own (Shift+C
-    // there is a capital C)
+    // a label being written inside the canvas: its keys are its own
     const at = e.target as HTMLElement | null
     if (at && at !== this.host.canvas.root && (at.tagName === 'TEXTAREA' || at.tagName === 'INPUT' || at.isContentEditable)) return
     const mod = e.metaKey || e.ctrlKey
@@ -216,8 +215,10 @@ export class CommentsUI {
       e.preventDefault(); e.stopImmediatePropagation()
       return
     }
-    // Shift+C: C alone is the connector, so the comment is its shifted twin
-    if (!mod && !e.altKey && e.shiftKey && e.key.toLowerCase() === 'c') {
+    // Alt+Shift+C. C is the connector and Shift+C connects from the
+    // selection (#1332). Option types another character on a Mac, so the
+    // key's place counts as well as its letter.
+    if (!mod && e.altKey && e.shiftKey && (e.key.toLowerCase() === 'c' || e.code === 'KeyC')) {
       e.preventDefault(); e.stopImmediatePropagation()
       if (this.placing) this.setPlacing(false)
       else this.add()
@@ -594,7 +595,7 @@ export class CommentsUI {
     const shown = all.filter((x) => (this.filter === 'all' ? true : this.filter === 'resolved' ? !!x.root.resolved : !x.root.resolved))
     if (!shown.length) {
       list.append(el('p', 'd-empty', this.filter === 'resolved' ? t('No resolved comments.')
-        : all.length ? t('Nothing left to resolve.') : t('No comments yet. Press Shift+C, then click the drawing.')))
+        : all.length ? t('Nothing left to resolve.') : t('No comments yet. Press Alt+Shift+C, then click the drawing.')))
     }
     let group = '\u0000'
     for (const th of shown) {

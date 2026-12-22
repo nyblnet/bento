@@ -18723,8 +18723,10 @@ Provisional until bento/draw's first release (recommended). Guarded by
 - **The name is the reader's.** Asked once and kept by the browser under
   `bento-author`, the key slides uses, never taken from the network. A claim,
   not an identity.
-- **Keys.** Shift+C comments on the selection, or turns on the Comment tool
+- **Keys.** Alt+Shift+C comments on the selection, or turns on the Comment tool
   when nothing is selected (C stays the connector; draw-commands' registry
-  does not bind Shift+C). In the tool, a click places the comment on the shape
+  does not bind Alt+Shift+C; it was Shift+C until
+  the keyboard-connect branch, #1332, turned out to use that to connect from
+  the selection). In the tool, a click places the comment on the shape
   under it or at the point, and Enter places it in the middle of the view.
 
