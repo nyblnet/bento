@@ -4,6 +4,17 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Import Markdown…": "Markdown を読み込む…",
+  "Export as Markdown (.md)…": "Markdown（.md）として書き出す…",
+  "Copy as Markdown": "Markdown としてコピー",
+  "Saved as Markdown": "Markdown として保存しました",
+  "Copied as Markdown": "Markdown としてコピーしました",
+  "Markdown has no comments, embeds or cross-references, so those were left out.": "Markdown にはコメント、埋め込み、相互参照がないため、それらは含まれていません。",
+  "Tracked changes were written as if accepted.": "変更履歴は承諾済みとして書き出しました。",
+  "The clipboard is not available here.": "ここではクリップボードを使用できません。",
+  "Nothing to import — the file is empty.": "読み込むものがありません — ファイルは空です。",
+  "Imported {n} paragraphs from Markdown": "Markdown から {n} 段落を読み込みました",
+  "That file could not be read as Markdown.": "そのファイルは Markdown として読み込めませんでした。",
   "Export to Word (.docx)…": "Word に書き出す (.docx)…",
   "Exported to Word": "Word に書き出しました",
   "{name} is in your downloads. Word does not have everything this document uses:": "{name} をダウンロードしました。この文書が使っている機能のうち、Word にないものがあります：",

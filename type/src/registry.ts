@@ -30,6 +30,7 @@ import './math.ts';      // mathematics: inline formulas and display equations
 
 export {};
 import './link.ts';
+import './mdwire.ts';   // Markdown in and out — Export, Copy, Import, and a dropped .md
 import './toc.ts';        // section numbering + table of contents
 import './fieldwire.ts';  // fields' page numbers + "Turn {{…}} tokens into fields" (after toc)
 // comments — margin notes on a range of text, with replies and resolution.

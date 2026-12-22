@@ -4,6 +4,17 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Import Markdown…": "导入 Markdown…",
+  "Export as Markdown (.md)…": "导出为 Markdown (.md)…",
+  "Copy as Markdown": "复制为 Markdown",
+  "Saved as Markdown": "已另存为 Markdown",
+  "Copied as Markdown": "已复制为 Markdown",
+  "Markdown has no comments, embeds or cross-references, so those were left out.": "Markdown 不支持批注、嵌入内容和交叉引用，因此这些内容未包含在内。",
+  "Tracked changes were written as if accepted.": "修订已按全部接受的结果写出。",
+  "The clipboard is not available here.": "此处无法使用剪贴板。",
+  "Nothing to import — the file is empty.": "没有可导入的内容 — 文件为空。",
+  "Imported {n} paragraphs from Markdown": "已从 Markdown 导入 {n} 个段落",
+  "That file could not be read as Markdown.": "无法将该文件作为 Markdown 读取。",
   "Export to Word (.docx)…": "导出为 Word (.docx)…",
   "Exported to Word": "已导出为 Word",
   "{name} is in your downloads. Word does not have everything this document uses:": "{name} 已保存到下载文件夹。本文档使用的部分功能 Word 不支持：",

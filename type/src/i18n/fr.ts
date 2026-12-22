@@ -4,6 +4,17 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "Import Markdown…": "Importer du Markdown…",
+  "Export as Markdown (.md)…": "Exporter en Markdown (.md)…",
+  "Copy as Markdown": "Copier en Markdown",
+  "Saved as Markdown": "Enregistré en Markdown",
+  "Copied as Markdown": "Copié en Markdown",
+  "Markdown has no comments, embeds or cross-references, so those were left out.": "Markdown ne prend pas en charge les commentaires, les objets intégrés ni les renvois : ils ont été omis.",
+  "Tracked changes were written as if accepted.": "Les modifications suivies ont été écrites comme si elles étaient acceptées.",
+  "The clipboard is not available here.": "Le presse-papiers n’est pas disponible ici.",
+  "Nothing to import — the file is empty.": "Rien à importer : le fichier est vide.",
+  "Imported {n} paragraphs from Markdown": "{n} paragraphes importés depuis Markdown",
+  "That file could not be read as Markdown.": "Impossible de lire ce fichier en tant que Markdown.",
   "Export to Word (.docx)…": "Exporter vers Word (.docx)…",
   "Exported to Word": "Exporté vers Word",
   "{name} is in your downloads. Word does not have everything this document uses:": "{name} est dans vos téléchargements. Word ne prend pas en charge tout ce que ce document utilise :",

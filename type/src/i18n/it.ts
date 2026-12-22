@@ -4,6 +4,17 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Import Markdown…": "Importa Markdown…",
+  "Export as Markdown (.md)…": "Esporta come Markdown (.md)…",
+  "Copy as Markdown": "Copia come Markdown",
+  "Saved as Markdown": "Salvato come Markdown",
+  "Copied as Markdown": "Copiato come Markdown",
+  "Markdown has no comments, embeds or cross-references, so those were left out.": "Markdown non supporta commenti, contenuti incorporati e riferimenti incrociati, quindi sono stati omessi.",
+  "Tracked changes were written as if accepted.": "Le revisioni sono state scritte come se fossero accettate.",
+  "The clipboard is not available here.": "Gli appunti non sono disponibili qui.",
+  "Nothing to import — the file is empty.": "Niente da importare: il file è vuoto.",
+  "Imported {n} paragraphs from Markdown": "{n} paragrafi importati da Markdown",
+  "That file could not be read as Markdown.": "Impossibile leggere il file come Markdown.",
   "Export to Word (.docx)…": "Esporta in Word (.docx)…",
   "Exported to Word": "Esportato in Word",
   "{name} is in your downloads. Word does not have everything this document uses:": "{name} è nei tuoi download. Word non supporta tutto ciò che usa questo documento:",
