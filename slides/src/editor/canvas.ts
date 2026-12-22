@@ -38,6 +38,7 @@ import { canAccept, flagged, frameChildren, isFrame, layoutSlide, moveInFrame, m
 import { drawGradientOverlay } from './gradientoverlay'
 import { TransformHud, hudNum, mountModHint } from './hud'
 import { applyMorphPreview, morphGhost } from './morph'
+import { modalOpen } from './keyowner'
 
 /** How far a finger may travel and still count as a tap rather than a drag.
  *  10px matches what a thumb does on glass while trying to hold still. */
@@ -538,6 +539,8 @@ export class SlideCanvas {
    */
   private canGrabSpace(): boolean {
     if (this.editing || this.editingCell || this.isPathEditing) return false
+    // a dialog or menu over the canvas: Space presses its focused button
+    if (modalOpen()) return false
     const el = document.activeElement as HTMLElement | null
     if (!el) return true
     if (el.isContentEditable) return false

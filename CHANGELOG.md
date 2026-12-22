@@ -11,6 +11,13 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Keys typed in a dialog stay in the dialog.** With Export slides as images,
+  Compress pictures or Document properties open, Delete, the arrow keys and
+  tool letters no longer delete, move or edit what is selected on the slide
+  behind it, ⌘V no longer pastes onto that slide, and Space presses the
+  dialog's button instead of grabbing the canvas. Esc now closes an open menu
+  in the top bar.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
