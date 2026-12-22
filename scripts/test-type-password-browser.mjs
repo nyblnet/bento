@@ -175,6 +175,23 @@ try {
   const pb = plain ? docBlock(plain) : ''
   ok(!!plain && /"format":"bento\/type"/.test(pb.replace(/\\u003c/g, '<')) && plain.includes(MARKER), 'Save without password writes the document as plain bento/type again')
 
+  // 7. a password set, then the save cancelled: the file on disk is still plain,
+  // so the document must not look saved
+  const c = await context.newPage()
+  c.on('pageerror', (e) => errors.push(String(e)))
+  await c.addInitScript(() => { window.showSaveFilePicker = () => Promise.reject(new DOMException('cancelled', 'AbortError')) })
+  await c.goto(base + '/')
+  await c.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
+  const clean = await c.locator('#save').innerText()
+  await openSaveMenu(c)
+  await menuRow(c, 'Save with password…').click()
+  for (const i of await c.locator('.t-pwdlg input[type=password]').all()) await i.fill(PASS)
+  await c.locator('.t-pwdlg button[type=submit]').click()
+  await c.waitForTimeout(800)
+  const after = await c.locator('#save').innerText()
+  ok(/saved/i.test(clean) && !/saved/i.test(after), `a cancelled save after setting a password does not read as saved (${JSON.stringify(clean)} → ${JSON.stringify(after)})`)
+  await c.close()
+
   ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)
 } catch (e) {
   ok(false, `the rig could not continue: ${e.message.split('\n')[0]}`)
