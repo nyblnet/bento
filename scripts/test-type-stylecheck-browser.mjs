@@ -204,11 +204,18 @@ try {
     await p.waitForTimeout(400)
     return p.evaluate(() => { window.__stop(); const t = [...window.__times].sort((a, b) => a - b); return t[Math.floor(t.length / 2)] })
   }
-  await p.evaluate(() => window.__bentoStyleCheck.setOn(false))
-  const offMs = await typeRun()
-  await p.evaluate(() => window.__bentoStyleCheck.setOn(true))
-  await p.waitForTimeout(300)
-  const onMs = await typeRun()
+  // Off and on, twice, turn about, the best of each: one reading is good only to
+  // a frame, and where the keys fall in it is luck. A real cost is in both.
+  const off = [], on = []
+  for (let k = 0; k < 2; k++) {
+    await p.evaluate(() => window.__bentoStyleCheck.setOn(false))
+    await p.waitForTimeout(300)
+    off.push(await typeRun())
+    await p.evaluate(() => window.__bentoStyleCheck.setOn(true))
+    await p.waitForTimeout(300)
+    on.push(await typeRun())
+  }
+  const offMs = Math.min(...off), onMs = Math.min(...on)
   ok(onMs <= offMs * 1.3 + 4, `typing latency (median input→paint): ${offMs.toFixed(1)} ms off, ${onMs.toFixed(1)} ms on`)
 
   ok(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`)
