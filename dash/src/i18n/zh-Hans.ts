@@ -7,6 +7,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "{n} cell(s) in collapsed rows or columns were changed too. Undo puts them back.": "折叠的行或列中也有 {n} 个单元格被更改。撤销可恢复。",
+  "{ref} is in a collapsed group. Expand the group to see it.": "{ref} 位于折叠的分组中。展开该分组即可看到。",
   "Row outline": "行分级显示",
   "Column outline": "列分级显示",
   "Show outline level {n}": "显示分级 {n}",

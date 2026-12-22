@@ -7,6 +7,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const it: Catalog = {
+  "{n} cell(s) in collapsed rows or columns were changed too. Undo puts them back.": "Sono state modificate anche {n} celle in righe o colonne compresse. Annulla le ripristina.",
+  "{ref} is in a collapsed group. Expand the group to see it.": "{ref} è in un gruppo compresso. Espandi il gruppo per vederla.",
   "Row outline": "Struttura delle righe",
   "Column outline": "Struttura delle colonne",
   "Show outline level {n}": "Mostra livello di struttura {n}",

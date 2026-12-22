@@ -7,6 +7,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
+  "{n} cell(s) in collapsed rows or columns were changed too. Undo puts them back.": "{n} Zelle(n) in ausgeblendeten Zeilen oder Spalten wurden mitgeändert. Rückgängig stellt sie wieder her.",
+  "{ref} is in a collapsed group. Expand the group to see it.": "{ref} liegt in einer ausgeblendeten Gruppe. Blenden Sie die Gruppe ein, um die Zelle zu sehen.",
   "Row outline": "Zeilengliederung",
   "Column outline": "Spaltengliederung",
   "Show outline level {n}": "Gliederungsebene {n} anzeigen",

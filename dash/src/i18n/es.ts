@@ -7,6 +7,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const es: Catalog = {
+  "{n} cell(s) in collapsed rows or columns were changed too. Undo puts them back.": "También se cambiaron {n} celda(s) en filas o columnas contraídas. Deshacer las recupera.",
+  "{ref} is in a collapsed group. Expand the group to see it.": "{ref} está en un grupo contraído. Expanda el grupo para verla.",
   "Row outline": "Esquema de filas",
   "Column outline": "Esquema de columnas",
   "Show outline level {n}": "Mostrar nivel de esquema {n}",

@@ -18697,3 +18697,7 @@ and its mutant rig.
 - **SUBTOTAL(101-111) does not yet skip collapsed rows** on the spreadsheet kind: `formula.ts` treats 1-11 and 101-111
   alike (no hand-hidden rows existed). It needs a second mask (`__handHidden`) in formula.ts and a canvas-range stamp in
   cellformula.ts — the formula zone #1145 owns — so it is deferred, not guessed.
+- **Hidden by an outline is not filtered** (2026-12-22). Delete, Cut, Copy, Paste, Paste Special, Fill and Text to
+  Columns act on the whole range, collapsed cells included, as Excel does for grouped rows; only a filter should skip.
+  The write path counts the hidden cells it changed and says so (`grid.hiddenNote`). The active cell, though, is never
+  left on a hidden one: every canvas paint moves it (`landVisible`), whoever collapsed the group.

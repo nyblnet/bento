@@ -20,6 +20,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "{n} cell(s) in collapsed rows or columns were changed too. Undo puts them back.": "{n} célula(s) em linhas ou colunas recolhidas também foram alteradas. Desfazer as restaura.",
+  "{ref} is in a collapsed group. Expand the group to see it.": "{ref} está em um grupo recolhido. Expanda o grupo para vê-la.",
   "Row outline": "Estrutura de linhas",
   "Column outline": "Estrutura de colunas",
   "Show outline level {n}": "Mostrar nível de estrutura {n}",

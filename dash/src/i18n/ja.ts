@@ -7,6 +7,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "{n} cell(s) in collapsed rows or columns were changed too. Undo puts them back.": "折りたたまれた行または列の {n} 個のセルも変更されました。元に戻すで復元できます。",
+  "{ref} is in a collapsed group. Expand the group to see it.": "{ref} は折りたたまれたグループの中にあります。表示するにはグループを展開してください。",
   "Row outline": "行のアウトライン",
   "Column outline": "列のアウトライン",
   "Show outline level {n}": "アウトライン レベル {n} を表示",

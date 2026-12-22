@@ -26,7 +26,10 @@ The version that came out of watching somebody use 0.2.0.
   inner group you collapsed stays collapsed when its outer group is expanded,
   and each click is one undo step. The outline is saved in the workbook and
   synced to collaborators (`rowOutline` / `colOutline`, optional and additive:
-  an older dash shows every row and keeps the outline through a save).
+  an older dash shows every row and keeps the outline through a save). The cursor never sits
+  in a collapsed group: arrows, Enter and Tab step over it. Delete, cut, paste
+  and fill change the hidden cells of a range too, as in Excel, and say how
+  many.
 - **Pivot tables have a field editor, and open like any sheet.** Click a
   pivot's tab and it shows where the grid was, with its fields in the
   properties panel: drag a column (or pick it) into Rows, Columns, Values or

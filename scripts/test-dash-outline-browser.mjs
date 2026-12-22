@@ -16,6 +16,14 @@
 //   4. Data ▸ Ungroup removes the outline (and the bar with it);
 //   5. columns: C:D selected by their letters group as COLUMNS, and collapsing
 //      them moves column E left into C's place.
+//   6. the cursor is never on a collapsed cell: a collapse (or its undo) moves
+//      it to a visible one, typing lands there, and Enter, Tab, arrows, ⌘↓ and
+//      a range's own cycle step over the group;
+//   7. Delete, Cut, Paste, Fill and Paste Special over a range that spans a
+//      group change the hidden cells too (Excel's rule for grouped rows) and
+//      SAY how many; a write that changes none says nothing;
+//   8. a column picked by its letter is still that column after scrolling;
+//   9. a crafted outline of 8,000 runs scrolls without freezing the page.
 // DASH_SHELL=<path> runs it against another build (the fails-on-old-code check).
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
@@ -160,6 +168,155 @@ console.log('columns C:D')
   ok(Math.abs(eNow - cL) < 1 && eL - eNow > 150, `column E moved left into C's place (${eL} → ${eNow})`)
   await click('.ol-cols .ol-toggle')
   ok(Math.abs((await colLeft(4)) - eL) < 1, 'expanding puts E back')
+}
+
+// A fresh sheet: A1:E9 hold their own addresses, rows 3-5 are one group.
+const fresh = async (extra = {}) => {
+  await page.evaluate((extra) => {
+    const doc = JSON.parse(JSON.stringify(window.bento.doc))
+    const s = doc.sheets.find((x) => x.id === 'sheet-scratch')
+    for (const k of ['rowOutline', 'colOutline', 'rows', 'cols']) delete s[k]
+    s.cells = {}
+    for (let r = 1; r <= 9; r++) for (const c of 'ABCDE') s.cells[c + r] = { v: c + r }
+    Object.assign(s, { rowOutline: { levels: [[2, 4, 1]] } }, extra)
+    window.bento.loadDoc(JSON.stringify(doc))
+  }, extra)
+  await page.waitForTimeout(150)
+  if (!await page.$('.dg-canvas')) await click('.dx-tab[data-sheet="sheet-scratch"]')
+  await page.evaluate(() => { const g = document.querySelector('.dg-scroll'); if (g) { g.scrollTop = 0; g.scrollLeft = 0 } })
+  await page.waitForTimeout(100)
+}
+const val = (a) => page.evaluate((a) => {
+  const c = window.bento.doc.sheets.find((x) => x.id === 'sheet-scratch').cells[a]
+  return c?.f ?? c?.v ?? null
+}, a)
+/** the active cell as the reader sees it: a drawn, focusable cell with a real box */
+const at = () => page.evaluate(() => {
+  const el = document.querySelector('.dg-sizer .dg-cursor')
+  return el && el.getBoundingClientRect().height > 0 ? el.dataset.key : null
+})
+const keys = async (...ks) => { for (const k of ks) { await page.keyboard.press(k); await page.waitForTimeout(40) } }
+const type = async (text, k) => { await page.keyboard.type(text); if (k) await keys(k) }
+const said = () => page.evaluate(() => /collapsed (rows or columns|group)/.exec(document.body.innerText)?.input
+  .split('\n').find((l) => /collapsed (rows or columns|group)/.test(l)) ?? null)
+const toggle = () => click('.ol-rows .ol-toggle')
+
+console.log('the cursor is always on a cell you can see')
+{
+  await fresh()
+  await click(cell(3, 1)) // B4
+  await toggle()
+  ok(await at() === 'B6', `collapsing around B4 moves the cursor to the row after the group (${await at()})`)
+  await type('ZZ', 'Enter')
+  ok(await val('B6') === 'ZZ' && await val('B4') === 'B4', `typing lands there, not nowhere (B6 ${await val('B6')}, B4 ${await val('B4')})`)
+  await fresh()
+  await click(cell(3, 0))
+  await toggle()
+  await keys('Delete')
+  ok(await val('A4') === 'A4' && await val('A6') === null, `Delete after the collapse clears the visible cell only (A4 ${await val('A4')}, A6 ${await val('A6')})`)
+  // an undo can collapse too: expand, go inside, take the expand back
+  await fresh({ rowOutline: { levels: [[2, 4, 1]], hidden: [[2, 4]], collapsed: [5] } })
+  await toggle()
+  await click(cell(3, 2))
+  await page.evaluate(() => window.bento.undo())
+  await page.waitForTimeout(100)
+  ok(await at() === 'C6', `an undo that collapses the group moves it as well (${await at()})`)
+  // typing with the cursor scrolled out of the window
+  await fresh()
+  await click(cell(0, 0))
+  await page.mouse.wheel(0, 3000)
+  await page.waitForTimeout(150)
+  await type('far', 'Enter')
+  ok(await val('A1') === 'far', `typing with the cursor scrolled away goes to it (A1 ${await val('A1')})`)
+}
+
+console.log('Enter, Tab, arrows and jumps step over a group')
+const SHUT = { rowOutline: { levels: [[2, 4, 1]], hidden: [[2, 4]], collapsed: [5] }, colOutline: { levels: [[1, 2, 1]], hidden: [[1, 2]], collapsed: [3] } }
+{
+  await fresh(SHUT)
+  await click(cell(1, 0)) // A2, with rows 3-5 and columns B:C shut
+  await type('x', 'Enter'); await type('y', 'Enter')
+  ok(await val('A2') === 'x' && await val('A6') === 'y' && await val('A3') === 'A3', `x⏎ y⏎ from A2 fills A2 and A6 (${await val('A2')}, ${await val('A3')}, ${await val('A6')})`)
+  await click(cell(6, 0))
+  await type('p', 'Tab'); await type('q', 'Enter')
+  ok(await val('A7') === 'p' && await val('D7') === 'q' && await val('B7') === 'B7', `p⇥ q⏎ from A7 fills A7 and D7 (${await val('B7')}, ${await val('D7')})`)
+  ok(await at() === 'A8', `and Enter still comes home to column A (${await at()})`)
+  await click(cell(5, 3)) // D6
+  await keys('Shift+Enter'); const up = await at()
+  await keys('Shift+Tab'); const left = await at()
+  ok(up === 'D2' && left === 'A2', `⇧Enter and ⇧Tab step back over it (${up}, ${left})`)
+  await keys('ArrowRight'); const right = await at()
+  await keys('ArrowDown'); const down = await at()
+  ok(right === 'D2' && down === 'D6', `arrows cross both ways (${right}, ${down})`)
+  await fresh({ rowOutline: { levels: [[6, 8, 1]], hidden: [[6, 8]], collapsed: [9] } })
+  await click(cell(0, 0))
+  await keys('Control+ArrowDown')
+  ok(await at() === 'A6', `ctrl+↓ stops on the last row SHOWING when the rest are collapsed (${await at()})`)
+  await fresh(SHUT)
+  await click(cell(1, 0)); await click(cell(5, 3), { shift: true }) // A2:D6
+  const walk = []
+  for (let i = 0; i < 4; i++) { await keys('Enter'); walk.push(await at()) }
+  ok(walk.join() === 'A6,D2,D6,A2', `Enter inside A2:D6 cycles its four visible cells (${walk})`)
+}
+
+console.log('hidden cells are changed as in Excel, and said')
+{
+  const range = async () => { await fresh({ rowOutline: SHUT.rowOutline }); await click(cell(1, 0)); await click(cell(5, 0), { shift: true }) }
+  await range()
+  await keys('Delete')
+  ok(await val('A4') === null && /\b3\b/.test(await said() ?? ''), `Delete over A2:A6 clears the 3 hidden cells and says so (${await said()})`)
+  await page.evaluate(() => window.bento.undo()); await page.waitForTimeout(60)
+  ok(await val('A4') === 'A4', 'and one undo puts them back')
+  await range()
+  await keys('Control+d')
+  ok(await val('A4') === 'A2' && /\b3\b/.test(await said() ?? ''), `Fill down does the same (A4 ${await val('A4')}; ${await said()})`)
+  await range()
+  await page.evaluate(() => document.querySelector('.dg-sizer .dg-cursor').dispatchEvent(new KeyboardEvent('keydown', { key: 'x', ctrlKey: true, bubbles: true })))
+  await page.waitForTimeout(80)
+  ok(await val('A4') === null && /\b3\b/.test(await said() ?? ''), `Cut does the same (${await said()})`)
+  const paste = (text) => page.evaluate((text) => {
+    const dt = new DataTransfer(); dt.setData('text/plain', text)
+    document.querySelector('.dg-sizer .dg-cursor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+  }, text)
+  await fresh({ rowOutline: SHUT.rowOutline })
+  await click(cell(1, 0))
+  await paste('1\n2\n3\n4\n5'); await page.waitForTimeout(80)
+  ok(await val('A4') === 3 && await val('A6') === 5 && /\b3\b/.test(await said() ?? ''), `Paste runs through the group and says so (A4 ${await val('A4')}; ${await said()})`)
+  await fresh({ rowOutline: SHUT.rowOutline })
+  await click(cell(6, 0))
+  await paste('9'); await page.waitForTimeout(80)
+  ok(await val('A7') === 9 && await said() === null, `a paste that touches nothing hidden says nothing (${await said()})`)
+}
+
+console.log('a column picked by its letter, then scrolled')
+{
+  await fresh({ rowOutline: undefined })
+  await click('.dg-ch[data-ci="2"] .dg-letter')
+  await page.mouse.move(500, 500)
+  await page.mouse.wheel(0, 3000)
+  await page.waitForTimeout(150)
+  await keys('Alt+Shift+ArrowRight')
+  await page.waitForTimeout(80)
+  ok(JSON.stringify(await outline('cols')) === '{"levels":[[2,2,1]]}' && !(await outline('rows'))?.levels,
+    `groups column C, not the rows (cols ${JSON.stringify(await outline('cols'))}, rows ${JSON.stringify(await outline('rows'))})`)
+}
+
+console.log('a crafted outline does not freeze the page')
+{
+  const runs = Array.from({ length: 8000 }, (_, i) => [i * 2, i * 2, 1])
+  const time = () => page.evaluate(() => {
+    const sc = document.querySelector('.dg-scroll')
+    const t0 = performance.now()
+    for (let i = 1; i <= 3; i++) { sc.scrollTop = i * 40; sc.dispatchEvent(new Event('scroll')); sc.getBoundingClientRect() }
+    return new Promise((done) => requestAnimationFrame(() => setTimeout(() => done((performance.now() - t0) / 3), 0)))
+  })
+  const cells = { XFD1: { v: 'far' }, A900000: { v: 'deep' } }
+  await fresh({ rowOutline: undefined, cells })
+  const plain = await time()
+  await fresh({ cells, colOutline: { levels: runs, hidden: runs.map(([a, b]) => [a, b]) }, rowOutline: { levels: [[5, 900000, 1]], hidden: [[5, 900000]] } })
+  const crafted = await time()
+  // measured here: about 18,000 ms a scroll before, tens now; the bound is wide for a slow runner
+  ok(crafted < 1000, `8,000 column runs and 900,000 hidden rows: ${Math.round(crafted)} ms a scroll (${Math.round(plain)} ms with no outline)`)
 }
 
 ok(errors.length === 0, `no page errors (${errors.join(' | ')})`)

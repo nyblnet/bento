@@ -36,7 +36,7 @@ import { colToLetters, formatRef, parseRef } from './a1.ts'
 import { acceptsRef, refText, type Pos } from './pointref.ts'
 import { t } from './i18n.ts'
 import { resizeColumn, autoFitWidth, hiddenSet, readFrozen, insertRowsAt } from './rowcol.ts'
-import { outlineOf, runAt, planGroup, planUngroup, planToggle, planShowLevel, type Axis } from './outline.ts'
+import { outlineOf, runAt, visibleFrom, spanShowing, planGroup, planUngroup, planToggle, planShowLevel, type Axis } from './outline.ts'
 import { OutlineBar, type BarAct } from './outlinebar.ts'
 import {
   cellKey, isFormula, recalcSheetCells, recalcWorkbook, spillExtent, translateCellFormula,
@@ -923,7 +923,14 @@ export class Grid {
     this.noteEl = this.host.querySelector('.dg-note')!
     this.descEl = this.host.querySelector('.dg-a11y')!
     this.olBar = new OutlineBar(this.host, this.scroller, (a) => this.outlineAct(a))
-    this.scroller.addEventListener('scroll', () => this.paint(), { passive: true })
+    this.scroller.addEventListener('scroll', () => {
+      // The event for a scroll WE made (`cursorCell`) arrives a frame after it
+      // was painted. Repainting then would tear down the editor that opened on
+      // it, and the first character typed with it.
+      const at = this.scrolledTo
+      if (this.cvEditing && at && at[0] === this.scroller.scrollTop && at[1] === this.scroller.scrollLeft) return
+      this.paint()
+    }, { passive: true })
     // Point mode claims a click on a cell BEFORE the cell's own mousedown sees
     // it (capture), because that handler moves the selection and the blur it
     // causes commits the formula half-typed.
@@ -1438,6 +1445,7 @@ export class Grid {
     // moment it was pointed back at a dataset.
     this.host.classList.remove('dg-canvas')
     this.olBar.inset(null)
+    this.sel.skip = null
     this.table.style.width = ''
     const s = this.sheet
     const all = rowCount(s)
@@ -2514,7 +2522,6 @@ export class Grid {
       },
     })
     if (!moved) return false
-    this.skipCollapsed(a)
     this.scrollIntoView()
     this.paint()
     this.announce()
@@ -2522,30 +2529,92 @@ export class Grid {
   }
 
   /**
-   * An arrow that lands on a row or column collapsed into a group (outline.ts)
-   * keeps going until it reaches one the reader can see — Excel's arrows skip
-   * hidden rows the same way. If there is none that way, it steps back.
+   * The active cell is always one the reader can see. A collapse can close over
+   * it (their own click, an undo, a collaborator's), and typing would then have
+   * no cell to land in and Delete would empty one nobody is looking at. Run by
+   * every canvas paint; the key handling itself steps over what is hidden
+   * (`Selection.skip`), so this only acts when the ground moved.
+   *
+   * A single cell goes to the row after the group, which is where its + button
+   * is, or to the row above when nothing is visible below. A range stays
+   * selected and only its active cell moves, unless all of it is hidden.
    */
-  private skipCollapsed(a: ReturnType<typeof keyToAction>): void {
-    const s = this.canvas
-    if (!s || !a || a.kind !== 'move' || a.extend) return
+  private landVisible(s: CanvasSheet): void {
     const hr = outlineOf(s, 'rows').hidden
     const hc = outlineOf(s, 'cols').hidden
-    if (!hr.length && !hc.length) return
-    let { row, col } = this.sel.cursor
-    const step = (v: number, d: number, runs: typeof hr, n: number): number => {
-      if (!d || !runAt(runs, v)) return v
-      let i = v
-      while (i >= 0 && i < n && runAt(runs, i)) i += d
-      if (i < 0 || i >= n) { i = v; while (i >= 0 && i < n && runAt(runs, i)) i -= d }
-      return Math.max(0, Math.min(n - 1, i))
+    this.sel.skip = hr.length || hc.length
+      ? (axis, i, d) => visibleFrom(axis === 'row' ? hr : hc, i, d, axis === 'row' ? 'rows' : 'cols')
+      : null
+    const cur = this.sel.cursor
+    if (!runAt(hr, cur.row) && !runAt(hc, cur.col)) return
+    const near = (runs: typeof hr, i: number, axis: Axis): number => {
+      const on = visibleFrom(runs, i, 1, axis)
+      return on >= 0 ? on : visibleFrom(runs, i, -1, axis)
     }
-    row = step(row, Math.sign(a.dr), hr, CANVAS_MAX_ROWS)
-    col = step(col, Math.sign(a.dc), hc, CANVAS_MAX_COLS)
-    if (row !== this.sel.cursor.row || col !== this.sel.cursor.col) {
-      this.sel.resize(Math.max(this.sel.rows, row + 1), Math.max(this.sel.cols, col + 1))
-      this.sel.moveTo(row, col)
+    if (this.sel.isRange()) {
+      const b = normalize(this.sel.active)
+      const row = runAt(hr, cur.row) ? visibleFrom(hr, b.top, 1, 'rows') : cur.row
+      const col = runAt(hc, cur.col) ? visibleFrom(hc, b.left, 1, 'cols') : cur.col
+      if (row >= 0 && col >= 0 && row <= b.bottom && col <= b.right) { this.sel.cursor = { row, col }; return }
     }
+    const row = near(hr, cur.row, 'rows')
+    const col = near(hc, cur.col, 'cols')
+    if (row < 0 || col < 0) return // the whole axis is hidden: `noCell` says so when it matters
+    const ext = this.canvasExtent(s, { row, col })
+    this.sel.resize(Math.max(this.sel.rows, ext.rows), Math.max(this.sel.cols, ext.cols))
+    this.sel.moveTo(row, col)
+  }
+
+  /**
+   * The active canvas cell's element, scrolled to if the window has left it.
+   * Null only when there is no visible cell to land on, and that is SAID:
+   * a keystroke that goes nowhere must not look like one that was typed.
+   */
+  private cursorCell(): HTMLElement | null {
+    const at = (): HTMLElement | null => this.cellEl(this.sel.cursor.row, this.sel.cursor.col)
+    if (!at()) {
+      this.scrollIntoView()
+      this.paint()
+      this.scrolledTo = [this.scroller.scrollTop, this.scroller.scrollLeft]
+    }
+    const cell = at()
+    if (!cell) this.sayCollapsed(this.sel.cursor)
+    return cell
+  }
+
+  /** Where `cursorCell` last scrolled to, already painted. */
+  private scrolledTo: [number, number] | null = null
+
+  private sayCollapsed(at: { row: number; col: number }): void {
+    this.onNotice?.([t('{ref} is in a collapsed group. Expand the group to see it.', { ref: canvasKey(at.row, at.col) })])
+  }
+
+  /**
+   * What to say when a write reached cells inside a collapsed group, or null.
+   *
+   * EXCEL'S RULE: rows hidden by an outline are not filtered rows. Delete, Cut,
+   * Paste and Fill act on the whole range, hidden cells included (only a FILTER
+   * makes them skip). So does dash, and it says how many it changed, because
+   * nothing on screen shows it. Read BEFORE the commit: it compares contents,
+   * so clearing a blank or writing the same value is not a change.
+   */
+  hiddenNote(patches: Patch[]): string | null {
+    const s = this.canvas
+    if (!s) return null
+    const hr = outlineOf(s, 'rows').hidden
+    const hc = outlineOf(s, 'cols').hidden
+    if (!hr.length && !hc.length) return null
+    const what = (c: CanvasCell | null | undefined): string => JSON.stringify([c?.v ?? null, c?.f ?? null])
+    let n = 0
+    for (const p of patches) {
+      if (p.op !== 'setCanvasCells' || p.sheet !== s.id) continue
+      for (const [key, next] of Object.entries(p.cells)) {
+        const pos = canvasPos(key)
+        if (!pos || (!runAt(hr, pos.row) && !runAt(hc, pos.col))) continue
+        if (what(s.cells[key]) !== what(next)) n++
+      }
+    }
+    return n ? t('{n} cell(s) in collapsed rows or columns were changed too. Undo puts them back.', { n }) : null
   }
 
   /**
@@ -2557,8 +2626,7 @@ export class Grid {
     const s = this.canvas
     if (!s || this.store.readOnly) return false
     const b = this.sel.bounds()
-    const wholeCols = b.top === 0 && b.bottom >= this.sel.rows - 1 && !(b.left === 0 && b.right >= this.sel.cols - 1)
-    const axis: Axis = wholeCols ? 'cols' : 'rows'
+    const axis: Axis = this.sel.wholeCols ? 'cols' : 'rows'
     const [a, z] = axis === 'rows' ? [b.top, b.bottom] : [b.left, b.right]
     const r = kind === 'group' ? planGroup(s, axis, a, z) : planUngroup(s, axis, a, z)
     if (r.refusal === 'too-deep') this.onNotice?.([t('Groups can be nested at most seven levels deep.')])
@@ -2637,6 +2705,8 @@ export class Grid {
       if (row < 0 || row >= ext.rows || col < 0 || col >= ext.cols) return
       this.sel.resize(ext.rows, ext.cols)
       this.sel.moveTo(row, col)
+      this.landVisible(cv) // a match inside a collapsed group: go beside it, and say so
+      if (this.sel.cursor.row !== row || this.sel.cursor.col !== col) this.sayCollapsed({ row, col })
       this.scrollIntoView()
       this.paint()
       this.announce()
@@ -2785,11 +2855,20 @@ export class Grid {
     const sc = this.scroller as HTMLElement | undefined
     const seenRows = sc ? Math.ceil((sc.scrollTop + sc.clientHeight) / ROW_H) : 0
     const seenCols = sc ? Math.ceil((sc.scrollLeft + sc.clientWidth) / CANVAS_COL_W) : 0
+    // COLLAPSED ROWS TAKE NO ROOM, so the window reaches that much further, and
+    // the frontier has to be rows somebody can step onto: a sheet ruled only as
+    // far as a collapsed group's last row would be a floor under the cursor.
+    const past = (axis: Axis, need: number, seen: number, slack: number): number => {
+      const hid = outlineOf(s, axis).hidden
+      const end = Math.max(need + slack, spanShowing(hid, seen + slack, axis))
+      const on = visibleFrom(hid, end - 1, 1, axis)
+      return on >= end ? on + slack : end
+    }
     return {
       rows: Math.min(CANVAS_MAX_ROWS,
-        Math.max(used.rows, cursor.row + 1, seenRows) + FRONTIER_ROWS),
+        past('rows', Math.max(used.rows, cursor.row + 1), seenRows, FRONTIER_ROWS)),
       cols: Math.min(CANVAS_MAX_COLS,
-        Math.max(used.cols, cursor.col + 1, seenCols) + FRONTIER_COLS),
+        past('cols', Math.max(used.cols, cursor.col + 1), seenCols, FRONTIER_COLS)),
     }
   }
 
@@ -2805,48 +2884,43 @@ export class Grid {
     top: (i: number) => number; height: (i: number) => number
     total: number; first: (y: number) => number
   } {
-    const at: number[] = []
-    const hs: number[] = []
-    // GROUPED-AND-COLLAPSED rows (outline.ts) are height 0. A hidden row is
-    // one more override — the hidden RUNS are few, and a run's rows are pushed
-    // one by one only up to the extent, which is the window plus a frontier.
+    // Every stretch of rows that is not ROW_H tall: a custom height is a stretch
+    // of one, and a GROUPED-AND-COLLAPSED run (outline.ts) is one stretch of
+    // height 0 however many rows it hides — a million hidden rows are one entry.
+    const segs: Array<[number, number, number]> = []
     const hid = outlineOf(s, 'rows').hidden
-    for (const [a, b] of hid) {
-      for (let i = a; i <= b && i < n; i++) { at.push(i); hs.push(0) }
-    }
+    for (const [a, b] of hid) if (a < n) segs.push([a, Math.min(b, n - 1), 0])
     for (const k in s.rows ?? {}) {
       const i = Number(k) - 1
       const h = Number(s.rows![k])
       if (!Number.isInteger(i) || i < 0 || i >= n) continue
       if (!Number.isFinite(h) || h <= 0 || h === ROW_H) continue
       if (hid.length && runAt(hid, i)) continue
-      at.push(i)
-      hs.push(h)
+      segs.push([i, i, h])
     }
-    if (at.length > 1) {
-      const order = at.map((_, j) => j).sort((a, b) => at[a] - at[b])
-      const a2 = order.map((j) => at[j])
-      const h2 = order.map((j) => hs[j])
-      for (let j = 0; j < order.length; j++) { at[j] = a2[j]; hs[j] = h2[j] }
-    }
-    const prefix = new Array<number>(at.length + 1).fill(0)
-    for (let j = 0; j < at.length; j++) prefix[j + 1] = prefix[j] + (hs[j] - ROW_H)
-    /** how many overrides sit strictly above row `i` */
+    segs.sort((a, b) => a[0] - b[0])
+    const prefix = new Array<number>(segs.length + 1).fill(0)
+    segs.forEach(([a, b, h], j) => { prefix[j + 1] = prefix[j] + (b - a + 1) * (h - ROW_H) })
+    /** how many stretches start strictly above row `i` */
     const before = (i: number): number => {
       let lo = 0
-      let hi = at.length
+      let hi = segs.length
       while (lo < hi) {
         const m = (lo + hi) >> 1
-        if (at[m] < i) lo = m + 1
+        if (segs[m][0] < i) lo = m + 1
         else hi = m
       }
       return lo
     }
     const height = (i: number): number => {
-      const j = before(i)
-      return j < at.length && at[j] === i ? hs[j] : ROW_H
+      const j = before(i + 1) - 1
+      return j >= 0 && i <= segs[j][1] ? segs[j][2] : ROW_H
     }
-    const top = (i: number): number => i * ROW_H + prefix[before(i)]
+    const top = (i: number): number => {
+      const j = before(i) - 1
+      if (j < 0 || i > segs[j][1]) return i * ROW_H + prefix[j + 1]
+      return i * ROW_H + prefix[j] + (i - segs[j][0]) * (segs[j][2] - ROW_H)
+    }
     const first = (y: number): number => {
       let lo = 0
       let hi = n
@@ -2857,7 +2931,7 @@ export class Grid {
       }
       return Math.max(0, Math.min(lo, n - 1))
     }
-    return { top, height, total: n * ROW_H + prefix[at.length], first }
+    return { top, height, total: n * ROW_H + prefix[segs.length], first }
   }
 
   /** One column's stored width, or the default. */
@@ -2908,6 +2982,7 @@ export class Grid {
   private paintCanvas(s: CanvasSheet, hadFocus = false): void {
     this.host.classList.add('dg-canvas')
     this.olBar.inset(s)
+    this.landVisible(s)
     const ext = this.canvasExtent(s, this.sel.cursor)
     this.sel.resize(ext.rows, ext.cols)
     const rs = this.rowSizes(s, ext.rows)
@@ -3224,8 +3299,10 @@ export class Grid {
     const s = this.canvas
     if (!s || this.store.readOnly || !Object.keys(cells).length) return
     const p: Patch = { op: 'setCanvasCells', sheet: s.id, cells }
+    const said = this.hiddenNote([p])
     if (run) this.store.runEdit(run, p)
     else this.store.commit(p)
+    if (said) this.onNotice?.([said])
   }
 
   /**
@@ -4109,6 +4186,12 @@ export class Grid {
         row: Math.max(0, Math.min(rows - 1, from.row + d[0])),
         col: Math.max(0, Math.min(colsN - 1, from.col + d[1])),
       }
+      // over a collapsed group, as the plain arrows go (this sheet's own outline)
+      if (!p?.sheet && this.sel.skip) {
+        const on = d[0] ? this.sel.skip('row', next.row, d[0] > 0 ? 1 : -1) : this.sel.skip('col', next.col, d[1] > 0 ? 1 : -1)
+        if (d[0]) next.row = on >= 0 && on < rows ? on : from.row
+        else next.col = on >= 0 && on < colsN ? on : from.col
+      }
       this.pointTo(e.shiftKey ? (p?.anchor ?? from) : next, next, p?.sheet)
       return true
     }
@@ -4189,9 +4272,9 @@ export class Grid {
   typeInto(ch: string): boolean {
     if (this.editing || this.cvEditing || this.store.readOnly) return false
     if (this.canvas) {
+      const cell = this.cursorCell()
+      if (!cell) return true // said why; the key is spent, not lost quietly
       const cur = this.sel.cursor
-      const cell = this.cellEl(cur.row, cur.col)
-      if (!cell) return false
       this.editCanvas(cur.row, cur.col, cell, ch)
       return true
     }
@@ -4217,9 +4300,9 @@ export class Grid {
   editActive(): boolean {
     if (this.editing || this.cvEditing) return false
     if (this.canvas) {
+      const cell = this.cursorCell()
+      if (!cell) return true
       const cur = this.sel.cursor
-      const cell = this.cellEl(cur.row, cur.col)
-      if (!cell) return false
       this.editCanvas(cur.row, cur.col, cell)
       return true
     }

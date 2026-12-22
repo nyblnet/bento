@@ -16,8 +16,9 @@ import type { CanvasSheet, DashDoc } from '../dash/src/model.ts'
 import {
   outlineOf, groupsOf, isCollapsed, isHidden, maxLevel, MAX_LEVEL,
   planGroup, planUngroup, planCollapse, planExpand, planToggle, planShowLevel,
-  shiftOutline, outlineFromXlsx, outlineToXlsx, outlineAttrs, sheetFormatPrOutline,
+  shiftOutline, visibleFrom, spanShowing, outlineFromXlsx, outlineToXlsx, outlineAttrs, sheetFormatPrOutline,
 } from '../dash/src/outline.ts'
+import { Selection, contains } from '../dash/src/select.ts'
 
 let failures = 0
 let checks = 0
@@ -187,6 +188,65 @@ const hiddenRows = (d: DashDoc, n = 12): number[] =>
   `written back as Excel writes it: ${back.map(outlineAttrs).join('|')}`)
   ok(sheetFormatPrOutline(sheetOf(d)) === ' outlineLevelRow="7"', 'sheetFormatPr carries the deepest level')
   ok(outlineFromXlsx('cols', [{ first: 0, last: 0 }]) === undefined, 'nothing to say → no field')
+}
+
+{
+  console.log('stepping over hidden rows agrees with walking them one at a time…')
+  let bad = 0
+  let seed = 7
+  const rnd = (n: number): number => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n }
+  for (let round = 0; round < 300; round++) {
+    const N = 14
+    const hid = Array.from({ length: N }, () => rnd(3) === 0)
+    const runs = hid.flatMap((h, i) => (h ? [[i, i]] : []))
+    const st = outlineOf(sheetOf(doc({ rowOutline: { hidden: runs } })), 'rows')
+    const walk = (i: number, d: number): number => { while (i >= 0 && i < N && hid[i]) i += d; return i < 0 ? -1 : i }
+    for (let i = 0; i < N; i++) for (const d of [1, -1] as const) if (visibleFrom(st.hidden, i, d, 'rows') !== walk(i, d)) bad++
+    for (let n = 1; n < 6; n++) {
+      const end = spanShowing(st.hidden, n, 'rows')
+      let seen = 0
+      for (let i = 0; i < end; i++) if (!hid[i]) seen++
+      if (seen !== n) bad++
+    }
+    // the selection: Enter/Tab in a range visit every visible cell of it once and return
+    const sel = new Selection(N + 4, N + 4)
+    sel.skip = (_a, i, d) => visibleFrom(st.hidden, i, d, 'rows')
+    const a = rnd(N), b = rnd(N), c = rnd(N), e = rnd(N)
+    sel.moveTo(a, c).extendTo(b, e)
+    const vis: string[] = []
+    for (let r = Math.min(a, b); r <= Math.max(a, b); r++) for (let k = Math.min(c, e); k <= Math.max(c, e); k++) if (!hid[r] && !hid[k]) vis.push(`${r}:${k}`)
+    if (!sel.isRange() || !vis.length) continue
+    const [r0, c0] = vis[0].split(':').map(Number)
+    sel.cursor = { row: r0, col: c0 }
+    const back = rnd(2) === 1
+    const seen = new Set<string>()
+    for (const _ of vis) { if (rnd(1) === 0 && round % 2) sel.tab(back); else sel.enter(back); seen.add(`${sel.cursor.row}:${sel.cursor.col}`) }
+    if (seen.size !== vis.length || sel.cursor.row !== r0 || sel.cursor.col !== c0 || !contains(sel.active, r0, c0)) bad++
+  }
+  ok(bad === 0, `300 random outlines (${bad} disagreements)`)
+}
+
+{
+  console.log('a column selection stays one when the sheet grows; cells do not become one…')
+  const sel = new Selection(50, 10)
+  sel.selectCol(2)
+  sel.resize(400, 10)
+  ok(sel.wholeCols, 'picked by letter, then the extent grew')
+  sel.extendTo(20, 3)
+  ok(!sel.wholeCols, 'shift+click on a cell makes it a range of cells')
+  sel.moveTo(0, 0).extendTo(399, 0)
+  ok(!sel.wholeCols, 'rows 1..n of one column dragged by hand are cells')
+  sel.addCol(4)
+  ok(!sel.wholeCols, 'a letter added to cells does not turn them into columns')
+}
+
+{
+  console.log('an outline is read once per version, not once per column…')
+  const d = doc({ colOutline: { levels: Array.from({ length: 8000 }, (_, i) => [i * 2, i * 2, 1]) } })
+  const first = outlineOf(sheetOf(d), 'cols')
+  ok(outlineOf(sheetOf(d), 'cols') === first, 'the same stored outline gives the same reading')
+  commit(d, planCollapse(sheetOf(d), 'cols', { level: 1, first: 0, last: 0 }))
+  ok(isHidden(sheetOf(d), 'cols', 0) && !first.hidden.length, 'a commit is seen at once')
 }
 
 console.log(`\n${failures ? `${failures} FAILURES` : 'ALL PASS'} (${checks} checks)`)

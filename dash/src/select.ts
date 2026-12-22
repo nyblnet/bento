@@ -486,6 +486,24 @@ export class Selection {
    */
   private run: CellRef | null
 
+  /**
+   * Is the active selection whole COLUMNS — picked by letter, or ⌘Space?
+   *
+   * A flag and not a test on the box: a spreadsheet's extent grows as the
+   * window scrolls, so a column selected first and scrolled afterwards no
+   * longer reaches the last ruled row, and `bottom >= rows - 1` stopped
+   * recognising it. Only the gestures that pick columns set this; anything
+   * else that changes the range clears it.
+   */
+  wholeCols = false
+
+  /**
+   * How to step over rows and columns nobody can see (a spreadsheet's collapsed
+   * groups): the first visible index at or past `i` going `d`, or -1 when there
+   * is none that way. Null when nothing is hidden, which is every dataset.
+   */
+  skip: ((axis: 'row' | 'col', i: number, d: 1 | -1) => number) | null = null
+
   constructor(rows: number, cols: number) {
     this.rows = Math.max(0, rows)
     this.cols = Math.max(0, cols)
@@ -543,12 +561,14 @@ export class Selection {
     this.extra = []
     this.cursor = { ...p }
     this.run = null
+    this.wholeCols = false
     return this
   }
 
   /** Drag or shift+click: the anchor stays, the head goes here. */
   extendTo(row: number, col: number): this {
     this.active = { anchor: { ...this.active.anchor }, head: this.clamp(row, col) }
+    this.wholeCols = false
     // The active cell must stay inside the selection. Shrinking a range back
     // past the cursor would otherwise leave typing landing outside the
     // highlight — visible nowhere, wrong everywhere.
@@ -564,7 +584,33 @@ export class Selection {
     const to = opts.jump
       ? this.edge(from, dr, dc, opts.filled)
       : this.clamp(from.row + dr, from.col + dc)
+    to.row = this.pastHidden('row', to.row, from.row, dr, opts.jump)
+    to.col = this.pastHidden('col', to.col, from.col, dc, opts.jump)
     return opts.extend ? this.extendTo(to.row, to.col) : this.moveTo(to.row, to.col)
+  }
+
+  /**
+   * Where a move of `d` that landed on `to` really stops: a hidden index is
+   * stepped over in the direction of travel, and a move with nothing visible
+   * ahead stays put. A JUMP prefers the visible end of what it ran over — ⌘↓
+   * through a list whose last rows are collapsed stops on the last row showing.
+   */
+  private pastHidden(axis: 'row' | 'col', to: number, from: number, d: number, jump?: boolean): number {
+    if (!this.skip || !d) return to
+    const way = d > 0 ? 1 : -1
+    if (jump) {
+      const back = this.skip(axis, to, -way as 1 | -1)
+      if (back >= 0 && (back - from) * way > 0) return back
+    }
+    return this.visible(axis, to, way) ?? from
+  }
+
+  /** The first visible index at or past `i` going `d`, inside the grid — or null. */
+  private visible(axis: 'row' | 'col', i: number, d: 1 | -1): number | null {
+    const n = axis === 'row' ? this.rows : this.cols
+    if (i < 0 || i >= n) return null
+    const v = this.skip ? this.skip(axis, i, d) : i
+    return v < 0 || v >= n ? null : v
   }
 
   extend(dr: number, dc: number): this { return this.move(dr, dc, { extend: true }) }
@@ -628,8 +674,8 @@ export class Selection {
     // The run starts at the cell Tab was pressed FROM, and survives the move —
     // moveTo clears it, so it is restored deliberately rather than by accident.
     const start = this.run ?? { ...this.cursor }
-    const col = this.cursor.col + step
-    if (col >= 0 && col < this.cols) this.moveTo(this.cursor.row, col)
+    const col = this.visible('col', this.cursor.col + step, step)
+    if (col !== null) this.moveTo(this.cursor.row, col)
     this.run = start
     return this
   }
@@ -646,15 +692,15 @@ export class Selection {
     const step = back ? -1 : 1
     if (this.isRange()) return this.cycle(step, 0)
     if (this.run) {
-      const row = this.run.row + step
-      if (row < 0 || row >= this.rows) return this
+      const row = this.visible('row', this.run.row + step, step)
+      if (row === null) return this
       const home = { row, col: this.run.col }
       this.moveTo(home.row, home.col)
       this.run = home
       return this
     }
-    const row = this.cursor.row + step
-    if (row >= 0 && row < this.rows) this.moveTo(row, this.cursor.col)
+    const row = this.visible('row', this.cursor.row + step, step)
+    if (row !== null) this.moveTo(row, this.cursor.col)
     return this
   }
 
@@ -670,14 +716,26 @@ export class Selection {
     const b = normalize(this.active)
     let { row, col } = this.cursor
     if (!contains(this.active, row, col)) { row = b.top; col = b.left }
-    if (dc) {
-      col += dc
-      if (col > b.right) { col = b.left; row = row + 1 > b.bottom ? b.top : row + 1 }
-      else if (col < b.left) { col = b.right; row = row - 1 < b.top ? b.bottom : row - 1 }
-    } else {
-      row += dr
-      if (row > b.bottom) { row = b.top; col = col + 1 > b.right ? b.left : col + 1 }
-      else if (row < b.top) { row = b.bottom; col = col - 1 < b.left ? b.right : col - 1 }
+    // One step along an axis of the block, over anything hidden, wrapping at
+    // its edge. `null` = every index of the block on that axis is hidden.
+    const step = (axis: 'row' | 'col', i: number, d: 1 | -1): { at: number; wrapped: boolean } | null => {
+      const [lo, hi] = axis === 'row' ? [b.top, b.bottom] : [b.left, b.right]
+      const within = (v: number | null): v is number => v !== null && v >= lo && v <= hi
+      const next = i + d < lo || i + d > hi ? null : this.visible(axis, i + d, d)
+      if (within(next)) return { at: next, wrapped: false }
+      const first = this.visible(axis, d > 0 ? lo : hi, d)
+      return within(first) ? { at: first, wrapped: true } : null
+    }
+    const d = (dr || dc) > 0 ? 1 : -1
+    const along = step(dc ? 'col' : 'row', dc ? col : row, d)
+    if (along) {
+      if (dc) col = along.at
+      else row = along.at
+      const across = along.wrapped ? step(dc ? 'row' : 'col', dc ? row : col, d) : null
+      if (across) {
+        if (dc) row = across.at
+        else col = across.at
+      }
     }
     this.cursor = { row, col }
     this.run = null
@@ -688,6 +746,7 @@ export class Selection {
   selectAll(): this {
     this.active = { anchor: { row: 0, col: 0 }, head: this.clamp(this.rows - 1, this.cols - 1) }
     this.extra = []
+    this.wholeCols = false
     this.cursor = this.clamp(this.cursor.row, this.cursor.col)
     this.run = null
     return this
@@ -697,6 +756,7 @@ export class Selection {
     const { row } = this.clamp(r, 0)
     this.active = { anchor: { row, col: 0 }, head: this.clamp(row, this.cols - 1) }
     this.extra = []
+    this.wholeCols = false
     this.cursor = this.clamp(row, this.cursor.col)
     this.run = null
     return this
@@ -706,6 +766,7 @@ export class Selection {
     const { col } = this.clamp(0, c)
     this.active = { anchor: { row: 0, col }, head: this.clamp(this.rows - 1, col) }
     this.extra = []
+    this.wholeCols = true
     this.cursor = this.clamp(this.cursor.row, col)
     this.run = null
     return this
@@ -722,6 +783,7 @@ export class Selection {
       anchor: { row: 0, col: this.active.anchor.col },
       head: this.clamp(this.rows - 1, col),
     }
+    this.wholeCols = this.extra.length === 0 || this.wholeCols
     if (!contains(this.active, this.cursor.row, this.cursor.col)) {
       this.cursor = { row: this.clamp(this.cursor.row, 0).row, col: this.active.anchor.col }
     }
@@ -732,7 +794,9 @@ export class Selection {
   /** ⌘-click a column header: that whole column joins the selection. */
   addCol(c: number): this {
     const { col } = this.clamp(0, c)
+    const whole = this.wholeCols
     this.addRange({ anchor: { row: 0, col }, head: { row: this.rows - 1, col } })
+    this.wholeCols = whole // a letter added to cells is not a column selection
     this.cursor = this.clamp(this.cursor.row, col)
     return this
   }
@@ -753,6 +817,7 @@ export class Selection {
     }
     this.cursor = { ...this.active.anchor }
     this.run = null
+    this.wholeCols = false
     return this
   }
 

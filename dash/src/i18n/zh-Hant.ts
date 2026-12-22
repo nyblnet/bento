@@ -7,6 +7,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "{n} cell(s) in collapsed rows or columns were changed too. Undo puts them back.": "摺疊的列或欄中也有 {n} 個儲存格被變更。復原即可還原。",
+  "{ref} is in a collapsed group. Expand the group to see it.": "{ref} 位於摺疊的群組中。展開該群組即可看到。",
   "Row outline": "列大綱",
   "Column outline": "欄大綱",
   "Show outline level {n}": "顯示大綱層級 {n}",

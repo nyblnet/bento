@@ -103,19 +103,33 @@ function readRuns(raw: unknown, axis: Axis, withLevel: boolean): Runs {
   return normalize(out)
 }
 
+/** One axis's validated outline. Shared between readers: never write to it. */
+export interface OutlineState { levels: Runs; hidden: Runs; collapsed: Set<number> }
+
+/**
+ * The last reading of each stored outline. Validating means sorting every run,
+ * and the grid asks once per COLUMN on every scroll: 8,000 runs took 18 s a
+ * paint. An outline is written whole (`setSheetProps`), so the stored object's
+ * identity, and its three lists', says whether the reading still stands.
+ */
+const READ = new WeakMap<object, { of: unknown[]; axis: Axis; state: OutlineState }>()
+
 /** The validated outline of one axis. Never throws, never repairs the stored value. */
-export function outlineOf(sheet: Pick<CanvasSheet, 'rowOutline' | 'colOutline'> | undefined, axis: Axis): {
-  levels: Runs; hidden: Runs; collapsed: Set<number>
-} {
+export function outlineOf(sheet: Pick<CanvasSheet, 'rowOutline' | 'colOutline'> | undefined, axis: Axis): OutlineState {
   const raw = (sheet as Record<string, unknown> | undefined)?.[FIELD[axis]] as Outline | undefined
-  const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { levels: [], hidden: [], collapsed: new Set() }
+  const of = [raw.levels, raw.hidden, raw.collapsed]
+  const had = READ.get(raw)
+  if (had && had.axis === axis && had.of.every((v, i) => v === of[i])) return had.state
   const collapsed = new Set<number>()
-  if (Array.isArray(o.collapsed)) for (const v of o.collapsed) if (isIdx(v, axis)) collapsed.add(v)
-  return {
-    levels: readRuns(o.levels, axis, true),
-    hidden: readRuns(o.hidden, axis, false),
+  if (Array.isArray(raw.collapsed)) for (const v of raw.collapsed) if (isIdx(v, axis)) collapsed.add(v)
+  const state: OutlineState = {
+    levels: readRuns(raw.levels, axis, true),
+    hidden: readRuns(raw.hidden, axis, false),
     collapsed,
   }
+  READ.set(raw, { of, axis, state })
+  return state
 }
 
 /** The value of `runs` at `i` (0 where no run covers it). Binary search. */
@@ -128,6 +142,35 @@ export function runAt(runs: Runs, i: number): number {
     else hi = m
   }
   return lo < runs.length && runs[lo][0] <= i ? runs[lo][2] : 0
+}
+
+/**
+ * The first index at or past `i`, going `d`, that no run covers — or -1 when
+ * the runs reach the end of the axis. One step per run, not per row.
+ */
+export function visibleFrom(runs: Runs, i: number, d: 1 | -1, axis: Axis): number {
+  let lo = 0
+  let hi = runs.length
+  while (lo < hi) {
+    const m = (lo + hi) >> 1
+    if (runs[m][1] < i) lo = m + 1
+    else hi = m
+  }
+  let at = i
+  for (let k = lo; k >= 0 && k < runs.length && runs[k][0] <= at && at <= runs[k][1]; k += d) {
+    at = d > 0 ? runs[k][1] + 1 : runs[k][0] - 1
+  }
+  return at < 0 || at >= LIMIT[axis] ? -1 : at
+}
+
+/** How many indexes from 0 it takes to show `n` visible ones. */
+export function spanShowing(runs: Runs, n: number, axis: Axis): number {
+  let end = n
+  for (const [a, b] of runs) {
+    if (a >= end) break
+    end += b - a + 1
+  }
+  return Math.min(LIMIT[axis], end)
 }
 
 /** Is index `i` of this axis hidden? */

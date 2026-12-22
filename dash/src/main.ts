@@ -2294,7 +2294,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       return
     }
     // ONE commit, so one ⌘Z puts the whole paste back.
+    const hidden = grid.hiddenNote(patches)
     store.commit(patches)
+    if (hidden) notes.push({ message: hidden })
     if (plan.dropped) {
       notes.unshift({
         message: t('{n} cell(s) held an error, not a value, and pasted blank.')
@@ -2368,8 +2370,10 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       if (out.overwrites && !window.confirm(
         t('This split writes over {n} cell(s) that already hold something. Replace them?')
           .replace('{n}', String(out.overwrites)))) return
+      const hidden = grid.hiddenNote(out.patches)
       store.commit(out.patches)
-      if (out.findings.length) showFindings(findingsEl, out.findings.map((f) => ({ message: f.message })))
+      const said = [...(hidden ? [{ message: hidden }] : []), ...out.findings.map((f) => ({ message: f.message }))]
+      if (said.length) showFindings(findingsEl, said)
       return
     }
     if (!sheet || !col) return
