@@ -241,7 +241,7 @@ console.log('\nthe waiver line')
   const bad = ['none — x', 'none because x', 'none', 'none —', 'none none — x', 'test-a.ts test-b.ts none — x', 'test-a.ts, test-b.ts none — x', 'test-a.ts,test-b.ts none — x', 'all none — x', '* none — x', 'test-a none — x', '`test-a.ts` none — x', 'test-a.ts none — <reason>'].map((l) => `Red-on-base: ${l}`)
   const silent = bad.filter((l) => waivers(l).some((x) => ['scripts/test-a.ts', 'scripts/test-b.ts'].some((rig) => waiverFor([x], rig))) || idle(l)?.length !== 1)
   ok(!silent.length, `${bad.length} lines that name no rig, several or none there is: each waives nothing, and the check says so (${silent.join(' | ') || 'all'})`)
-  ok(idle('Red-on-base: test-a.ts none — x\r\nRed-on-base: scripts/test-b.ts NONE - y\nAbout Red-on-base: nothing\n')?.length === 0 && waivers('Red-on-base: test-a.ts none — x\r\n').length === 1, 'a line that names its rig is not reported, with a Windows line ending too')
+  ok(idle('Red-on-base: test-a.ts none — x\r\nRed-on-base: scripts/test-b.ts NONE - y\n`Red-on-base:` lines, none of them\nRed-on-base: test-a.ts shown (section 12)\n')?.length === 0 && waivers('Red-on-base: test-a.ts none — x\r\n').length === 1, 'a line that names its rig, with a Windows line ending too, and a note on what was shown: not reported')
   ok(idle(`${bad[0]}\n${bad[0]}\n`)?.length === 1, 'the same line in two commits is reported once')
   ok(!!waiverFor([w[1]], 'scripts/test-b.ts') && !waiverFor([w[1]], 'scripts/test-a.ts'), 'a per-rig waiver covers that rig only')
   const named = (n) => [{ rig: n, reason: 'x' }]

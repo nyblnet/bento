@@ -156,12 +156,12 @@ export function waivers(messages) {
  */
 export const waiverFor = (list, rig) => list.find((w) => w.rig === rig || w.rig === rig.split('/').pop())
 /**
- * What the check prints for each `Red-on-base:` line that can waive nothing: one that
+ * What the check prints for each `Red-on-base: … none …` line that can waive nothing: one that
  * names no rig, several, or a file `known` does not know, or that the form does not
- * take. The FAIL line of a rig that needs a waiver has the exact line for it.
+ * take. A line without "none" is a note on what was shown. The FAIL line of a rig that needs a waiver has the exact line for it.
  */
 export function idleLines(messages, known = () => true) {
-  const idle = String(messages).split(/\r?\n/).filter((l) => /^\W*Red-on-base\s*:/i.test(l) && !waivers(l).some((w) => w.rig && known(w.rig)))
+  const idle = String(messages).split(/\r?\n/).filter((l) => /^\s*(?:[-*]\s+)?Red-on-base\s*:.*\bnone\b/i.test(l) && !waivers(l).some((w) => w.rig && known(w.rig)))
   return [...new Set(idle.map((l) => l.trim().slice(0, 160)))].map((l) =>
     `NOT A WAIVER  "${l}" waives nothing: a waiver names one rig, as Red-on-base: <rig> none — <reason>. A rig that needs one is a FAIL line, with the line to add in a later commit`)
 }

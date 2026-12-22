@@ -18696,7 +18696,7 @@ and its mutant rig.
 
 - **Rule.** `Red-on-base: <rig> none — <reason>` is the only waiver, one line for each rig. `Red-on-base: none — <reason>`
   waives nothing any more, and this supersedes that form in the 2026-12-06 entry. The check prints it, and any
-  other `Red-on-base:` line that names no rig, several, or one there is not, as NOT A WAIVER. A rig that needs a waiver
+  other `Red-on-base: … none …` line that names no rig, several, or one there is not, as NOT A WAIVER. A rig that needs a waiver
   fails with the exact line for it. A later commit of the change can add that line, so nothing has to be rewritten.
 - **Why.** The unnamed form covered every rig of the change. Its reason is written about one row, but in a combined
   branch it switched the gate off for all the others (#1324: one reworded talk row, seven commits).
