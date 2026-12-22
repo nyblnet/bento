@@ -85,6 +85,24 @@ status is the authority. The first published version will say so here.
 
 ## [Unreleased]
 
+- **Gallery and form views.** **＋ New view ▸ Gallery** lays a table's rows
+  out as cards that fill the width (**Card size**: small, medium, large), each
+  titled by the record's primary field with the fields **Customize cards**
+  leaves shown, and a **Cover** image taken from a column naming one of the
+  document's own images (never fetched from the web). A card opens the whole
+  record beside the cards, with **Open in grid** to edit it there.
+  **＋ New view ▸ Form** is a form over the table's fields: **Edit form** sets
+  its title, description, which fields it asks for and in what order, which
+  are required, and each field's help text; **Preview** fills it in. **Submit**
+  adds one row — one undo step, one collaborator op — typed exactly as a cell
+  would be (`£1,500` is 1500, `40%` is 0.4), refusing an empty required field
+  or a value a column rule rejects with the grid's own words, every field at
+  once; the form then clears, whether Submit was clicked or Enter pressed in
+  a field. In **Edit form** a click straight after typing (Required, ↑ ↓, ✕)
+  takes on the first click and keeps the text typed. Typing in a form survives a collaborator's edit
+  landing mid-word. Both are saved on the view as new optional fields, so an
+  older build keeps them. Forms filled in by people without edit access are
+  still to come.
 - **Views on a table: saved grid views, kanban and calendar.** A bar above a
   table shows "All rows" and every saved view as chips; **＋ New view** makes
   a grid, kanban or calendar view, and a view's ▾ renames or deletes it. A

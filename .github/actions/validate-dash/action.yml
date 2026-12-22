@@ -878,3 +878,10 @@ runs:
       # filtered, sorted rows; moving a card or a record writes one cell.
       shell: bento-step {0}
       run: node scripts/test-dash-views.ts
+
+    - name: bento/dash gallery and form views
+      # A gallery's and a form's settings are additive view fields; a cover is
+      # only an image the document carries; Submit is one insertRows typed by
+      # the grid's own coercion, and refuses with the grid's own words.
+      shell: bento-step {0}
+      run: node scripts/test-dash-galleryform.ts

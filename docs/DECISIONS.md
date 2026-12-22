@@ -18849,3 +18849,17 @@ placed-table rendering):
   is up writes them into the view as one undoable patch. The plain grid ("All rows") keeps its filters as viewer
   state, unchanged. A grid view's hidden fields hide on top of the column's own `hidden` through `hiddenSet`, so
   every reader of visible columns agrees.
+
+## 2026-12-21 — dash gallery and form views: settings on the view, Submit takes what a cell takes
+
+- **Gallery and form settings are flat, optional fields on the `TableView`** (dash/src/galleryform.ts): `cardSize`,
+  `cover`, `hidden` (a gallery's shown fields reuse the grid view's list), `formTitle`, `formNote`, `formFields`
+  (`[{col, required?, help?}]`, in order). An absent `formFields` means every stored column, none required, so
+  a form made by an older build or a peer asks for everything. They ride the one `tableViews` register.
+- **A form Submit is ONE `insertRows` with its values**, coerced by the grid's `coerceForColumn` and refused only
+  where a grid editor refuses (a column rule set to `reject`) plus the form's own `required`. A warn rule does
+  not refuse in a form either. A formula typed into a form is stored as text, not as a cell formula: a form is
+  data entry.
+- **A gallery cover is only a raster image in `doc.assets`**, keyed by the cell's value; never a URL (no network,
+  no read receipts) and never SVG. Forms filled by people without edit access are not this: they need the share
+  zone's channel (docs/dash-unified.md) and stay deferred.

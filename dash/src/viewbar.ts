@@ -20,6 +20,7 @@
 //     everything that hides the grid (a pivot, the dashboard) hides the board
 //     with it. Dragging a card writes the `by` cell through views.ts's
 //     `moveCard` / `moveToDay`: one patch, one undo step, one collab op.
+//   • GALLERY and FORM boards are drawn by viewcards.ts, on the same board.
 //
 // WHICH VIEW IS UP is the reader's own (activeview.ts): switching is not an
 // edit, does not dirty the file and does not move a collaborator's screen.
@@ -36,6 +37,8 @@ import type { Column, TableSheet, TableView } from './model.ts'
 import { fromFilters } from './filter.ts'
 import { formatValue } from './format.ts'
 import { insertRowsAt } from './rowcol.ts'
+import { mountCards } from './viewcards.ts'
+import { defaultCover } from './galleryform.ts'
 import { activeView, activeViewId, setActiveView, seedActiveViews, DRAWN_KINDS } from './activeview.ts'
 import {
   calendarMonth, dayOf, defaultBy, kanbanLanes, laneOptions, moveCard, moveToDay, newViewId,
@@ -61,7 +64,7 @@ export interface ViewBar {
 const LANE_CAP = 200
 const DAY_CAP = 4
 
-const KIND_GLYPH: Record<string, string> = { grid: '▦', kanban: '▥', calendar: '▤' }
+const KIND_GLYPH: Record<string, string> = { grid: '▦', kanban: '▥', calendar: '▤', gallery: '▣', form: '☰' }
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] => {
   const e = document.createElement(tag)
@@ -209,12 +212,18 @@ export function mountViewBar(host: ViewBarHost): ViewBar {
     for (let i = 2; ; i++) if (!names.has(`${base} ${i}`)) return `${base} ${i}`
   }
 
-  const createView = (kind: 'grid' | 'kanban' | 'calendar'): void => {
+  const createView = (kind: 'grid' | 'kanban' | 'calendar' | 'gallery' | 'form'): void => {
     const s = table()
     if (!s || store.readOnly) return
-    const base = kind === 'grid' ? t('Grid view') : kind === 'kanban' ? t('Kanban') : t('Calendar')
+    const base = kind === 'grid' ? t('Grid view') : kind === 'kanban' ? t('Kanban') : kind === 'calendar' ? t('Calendar')
+      : kind === 'gallery' ? t('Gallery') : t('Form')
     const v: TableView = { id: newViewId(s), name: uniqueName(s, base), kind }
-    if (kind !== 'grid') {
+    if (kind === 'gallery') {
+      const cover = defaultCover(s)
+      if (cover) v.cover = cover
+    } else if (kind === 'form') {
+      // nothing stored: a form with no `formFields` asks for every stored field
+    } else if (kind !== 'grid') {
       const by = defaultBy(s, kind)
       if (by) v.by = by
     } else {
@@ -329,6 +338,8 @@ export function mountViewBar(host: ViewBarHost): ViewBar {
         item(pop, `${KIND_GLYPH.grid}  ${t('Grid')}`, () => createView('grid')).dataset.kind = 'grid'
         item(pop, `${KIND_GLYPH.kanban}  ${t('Kanban')}`, () => createView('kanban')).dataset.kind = 'kanban'
         item(pop, `${KIND_GLYPH.calendar}  ${t('Calendar')}`, () => createView('calendar')).dataset.kind = 'calendar'
+        item(pop, `${KIND_GLYPH.gallery}  ${t('Gallery')}`, () => createView('gallery')).dataset.kind = 'gallery'
+        item(pop, `${KIND_GLYPH.form}  ${t('Form')}`, () => createView('form')).dataset.kind = 'form'
       }))
       bar.append(add)
     }
@@ -336,7 +347,8 @@ export function mountViewBar(host: ViewBarHost): ViewBar {
     const v = activeView(s)
     const kind = boardKind(v)
     const tools = el('div', 'dxv-tools')
-    if (v && kind) {
+    if (v && (kind === 'gallery' || kind === 'form')) cards.tools(s, v, tools)
+    if (v && (kind === 'kanban' || kind === 'calendar')) {
       const label = el('label', 'dxv-by')
       label.append(el('span', '', kind === 'calendar' ? t('Date field') : t('Stack by')))
       const sel = el('select', 'dxv-by-sel')
@@ -353,9 +365,10 @@ export function mountViewBar(host: ViewBarHost): ViewBar {
       sel.addEventListener('change', () => setBy(s, v, sel.value))
       label.append(sel)
       tools.append(label)
-    } else if (v && !store.readOnly) {
+    } else if (v && kind !== 'form' && !store.readOnly) {
+      // a gallery's "Customize cards" is the same list: the fields cards show
       const n = Array.isArray(v.hidden) ? v.hidden.length : 0
-      const hide = el('button', 'dxv-hide', n ? t('Hide fields ({n})', { n }) : t('Hide fields'))
+      const hide = el('button', 'dxv-hide', kind === 'gallery' ? t('Customize cards') : n ? t('Hide fields ({n})', { n }) : t('Hide fields'))
       hide.type = 'button'
       hide.setAttribute('aria-haspopup', 'menu')
       hide.addEventListener('click', () => openPop(hide, (pop) => {
@@ -656,6 +669,21 @@ export function mountViewBar(host: ViewBarHost): ViewBar {
     board.append(body)
   }
 
+  // --- gallery and form (viewcards.ts) ------------------------------------------
+
+  const cards = mountCards({
+    store, grid, board,
+    get: (s) => getter(s),
+    saveView: (s, next) => { commitViews(s, readViews(s).map((x) => (x.id === next.id ? next : x))); refresh() },
+    openInGrid: (s, row) => {
+      switchTo(s, '')
+      const order = store.order[s.id]
+      const at = order ? order.indexOf(row) : row
+      if (at >= 0) grid.revealCell(at, 0, { focus: true })
+    },
+    redraw: () => refresh(),
+  })
+
   // --- everything --------------------------------------------------------------
 
   let covering = false
@@ -680,6 +708,17 @@ export function mountViewBar(host: ViewBarHost): ViewBar {
     // an add-card field being typed into survives a repaint from elsewhere
     if (board.contains(document.activeElement) && document.activeElement?.classList.contains('dxv-add-in')) return
     const scroll = board.querySelector('.dxv-lanes')?.scrollLeft ?? 0
+    if (kind === 'gallery' || kind === 'form') {
+      // viewcards.ts: the focused field, its text and the scroll survive
+      const top = board.scrollTop
+      cards.keepFocus(() => {
+        board.textContent = ''
+        board.dataset.kind = kind
+        if (kind === 'gallery') cards.gallery(s, v); else cards.form(s, v)
+      })
+      board.scrollTop = top
+      return
+    }
     board.textContent = ''
     board.dataset.kind = kind
     if (kind === 'kanban') drawKanban(s, v)

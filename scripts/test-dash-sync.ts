@@ -24,6 +24,9 @@ import { DashSync, committable, mergeOrder, keyBetween, spreadKey, rowNode, _int
 import type { Op } from '../dash/src/sync/crdt.ts'
 import { applyPatch } from '../dash/src/store.ts'
 import { writeViews } from '../dash/src/views.ts'
+import { submitForm, formEdit } from '../dash/src/galleryform.ts'
+import { setRidBlock } from '../dash/src/rowcol.ts'
+import { RID_BLOCK } from '../dash/src/model.ts'
 import type { Patch } from '../dash/src/store.ts'
 import type { DashDoc, TableSheet } from '../dash/src/model.ts'
 
@@ -1052,6 +1055,40 @@ const cellAt = (r: Replica, col: string, rid: number): unknown => {
   B.receive(od)
   ok(A.fingerprint() === B.fingerprint(), 'deleting the last view converged')
   ok(!('tableViews' in sheet1(B)) && !('view' in sheet1(B)), 'and the keys are gone, as in a file from before views')
+}
+
+{
+  // FORM VIEWS (viewcards.ts): a Submit is ONE insertRows carrying every value
+  // (galleryform.ts submitForm), minted in the submitter's own rid block; a
+  // form's layout is the same tableViews register as every other view. Two
+  // people submitting at once must BOTH keep their row, with its values, and a
+  // layout edit made at the same moment must not cost either row.
+  console.log('form views: concurrent submits both land, beside a form layout edit…')
+  const [A, B] = pair()
+  const form = { id: 'vf', name: 'Intake', kind: 'form', formFields: [{ col: 'region', required: true }, { col: 'amount' }] }
+  const o0 = A.commit([writeViews(sheet1(A), [form as never]) as unknown as Patch])
+  B.receive(o0)
+  const coerce = (x: string) => (x.trim() === '' ? null : Number.isFinite(Number(x)) ? Number(x) : x.trim())
+  setRidBlock(RID_BLOCK)
+  const ra = submitForm(sheet1(A), form as never, { region: 'LATAM', amount: '75' }, coerce)
+  setRidBlock(RID_BLOCK * 2)
+  const rb = submitForm(sheet1(B), form as never, { region: 'NORDICS', amount: '12' }, coerce)
+  setRidBlock(null)
+  ok(ra.ok && rb.ok, 'both forms submit')
+  if (ra.ok && rb.ok) {
+    const oa = A.commit([ra.patch])
+    const ob = B.commit([rb.patch])
+    const oc = A.commit([writeViews(sheet1(A), [formEdit.required(sheet1(A), form as never, 'amount', true)]) as unknown as Patch])
+    A.receive(ob)
+    B.receive([...oa, ...oc])
+    ok(A.fingerprint() === B.fingerprint(), 'concurrent submits and a layout edit converged')
+    const regions = (r: Replica) => { const s = sheet1(r); const out: unknown[] = []; for (const [st, n] of s.rids) for (let i = 0; i < n; i++) out.push(cellAt(r, 'region', st + i)); return out }
+    ok(regions(A).includes('LATAM') && regions(A).includes('NORDICS') && regions(B).includes('LATAM') && regions(B).includes('NORDICS'),
+      'both submitted rows are on both replicas')
+    ok(regions(A).length === 8, `and nothing else was added (${regions(A).length} rows)`)
+    const ff = (sheet1(B).tableViews as Array<{ formFields?: unknown }>)[0].formFields
+    ok(JSON.stringify(ff) === JSON.stringify([{ col: 'region', required: true }, { col: 'amount', required: true }]), 'the layout edit reached the other replica')
+  }
 }
 
 console.log(failures === 0 ? `\nALL PASS (${checks} checks)` : `\n${failures} FAILURES of ${checks} checks`)
