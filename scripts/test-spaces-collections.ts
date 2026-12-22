@@ -533,5 +533,15 @@ section('collaboration')
   ok(!JSON.stringify(back).includes('types.'), 'and it never echoes the type map back')
 }
 
+// the Trash (#1319): a type's home that is deleted takes no new page — it would be deleted as it was made
+{
+  const d = { format: 'bento/spaces', version: 1, title: 'T', pages: [
+    { id: 'home', title: 'Home', blocks: [] }, { id: 'shelf', title: 'Shelf', blocks: [], trashed: { at: '2026-12-21T00:00:00Z' } },
+    { id: 'b1', title: 'B1', type: 'bk', blocks: [] }, { id: 'b2', title: 'B2', type: 'bk', parent: 'shelf', blocks: [] },
+  ], types: { bk: { name: 'Book', fields: [], parent: 'shelf' } } } as unknown as SpacesDoc
+  ok(homeOfType(d, typeById(d, 'bk')!) === undefined, 'a home in the Trash is no home')
+  ok(pagesOfType(d, 'bk').map((p) => p.id).join() === 'b1', 'and a page in the Trash is not counted among its type')
+}
+
 console.log(`\n${checks - failures}/${checks} assertions passed`)
 if (failures) process.exit(1)

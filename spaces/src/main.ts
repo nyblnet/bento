@@ -697,6 +697,8 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version')
     },
     newPage: (title: string, parent?: string, opts?: { type?: string }) => {
       if (store.readOnly) return null
+      // not under a page in the Trash, which would make a deleted page
+      if (parent && store.index.trashed.has(parent)) return null
       // OF A TYPE: the editor's own recipe — the type's template, its home
       // page unless a parent is named, a value for each of its fields. Same
       // return shape as ever (the id, or null), so a refusal reads like one.
@@ -713,8 +715,6 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version')
       // a parent that names nothing would silently make this a ROOT page; say
       // no instead, so the caller finds out now rather than in the sidebar
       if (parent && !store.doc.pages.some((p) => p.id === parent)) return null
-      // nor under a page in the Trash, which would make a deleted page
-      if (parent && store.index.trashed.has(parent)) return null
       const page = newPage(plainTitle(title) || 'Untitled', parent ? { parent } : {})
       store.commit(() => { store.doc.pages.push(page) })
       editor.repaint()

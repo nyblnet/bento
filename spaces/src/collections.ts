@@ -40,6 +40,7 @@
 //
 // PURE and DOM-FREE: scripts/test-spaces-collections.ts loads it in node.
 
+import { inTrash, livePages } from './trash.ts'
 import { type SpacesDoc, type Page, newPage, uid } from './model.ts'
 import { fieldsOf, valuesOf, headerLength, propBlock, propBlockOf, type FieldSpec } from './fields.ts'
 import { initialValue } from './fieldkinds.ts'
@@ -174,9 +175,9 @@ export function typeFields(doc: SpacesDoc, ty: TypeEntry | undefined): FieldSpec
   return out
 }
 
-/** How many pages (archived ones included) are of this type. */
+/** How many pages (archived ones included, the Trash not) are of this type. */
 export const pagesOfType = (doc: SpacesDoc, id: string): Page[] =>
-  doc.pages.filter((p) => pageTypeId(p) === id)
+  livePages(doc).filter((p) => pageTypeId(p) === id)
 
 // ---------------------------------------------------------------------------
 // the header strip: which values show, in what order, and which wait behind
@@ -327,13 +328,14 @@ export function setPageType(doc: SpacesDoc, page: Page, typeId: string | undefin
 
 /**
  * Where new pages of a type go: its `parent`, while that page exists and is
- * not archived. An archived home would swallow every new page into a subtree
+ * not archived or in the Trash (a page made there would be deleted as it was
+ * made). An archived home would swallow every new page into a subtree
  * the sidebar does not show, so it counts as no home at all (the stored key
  * is left alone: unarchiving the page brings the home back).
  */
 export function homeOfType(doc: SpacesDoc, ty: TypeEntry): string | undefined {
   const id = typeof ty.parent === 'string' ? ty.parent : ''
-  return id && doc.pages.some((p) => p.id === id && !p.archived) ? id : undefined
+  return id && doc.pages.some((p) => p.id === id && !p.archived && !inTrash(doc, p)) ? id : undefined
 }
 
 /**

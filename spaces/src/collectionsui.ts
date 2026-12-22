@@ -15,6 +15,7 @@
 // a colour reaches a style only through collections.ts `typeColor`, which
 // admits `#rrggbb` and nothing else.
 
+import { livePages } from './trash.ts'
 import type { Page, SpacesDoc } from './model.ts'
 import { newBlock, newPage, uid } from './model.ts'
 import { t, locale } from './i18n.ts'
@@ -348,7 +349,7 @@ export function typeSearchRows(host: CollectionsHost, q: string, close: () => vo
 export function openOverview(host: CollectionsHost, typeId: string): void {
   const ty = typeById(host.doc, typeId)
   if (!ty) return
-  const have = ty.overview && host.doc.pages.find((p) => p.id === ty.overview)
+  const have = ty.overview && livePages(host.doc).find((p) => p.id === ty.overview)
   if (have) { host.goToPage(have.id); return }
   if (host.readOnly) return
   const page = newPage(ty.name, typeof ty.icon === 'string' && ty.icon ? { icon: ty.icon } : {})
@@ -409,7 +410,7 @@ export function openTypes(host: CollectionsHost, opts: TypesOpts = {}): void {
             typeFields(host.doc, ty).map((f) => String(f.label ?? f.key)).join(', '),
           ].filter(Boolean).join(' · ')))
         const acts = el('span', 'sp-types-acts')
-        const hasOverview = !!(ty.overview && host.doc.pages.some((p) => p.id === ty.overview))
+        const hasOverview = !!(ty.overview && livePages(host.doc).some((p) => p.id === ty.overview))
         if (hasOverview || !host.readOnly) {
           acts.append(button(hasOverview ? t('Overview') : t('Make overview'), () => { close(); openOverview(host, ty.id) }))
         }
@@ -624,8 +625,8 @@ export function openTypes(host: CollectionsHost, opts: TypesOpts = {}): void {
       opt(homeSel, '', t('The top of the page list'))
       // the type's own home stays listed even once archived, so saving the form
       // for some other change never quietly drops it
-      for (const p of host.doc.pages) if (!p.archived || p.id === ty?.parent) opt(homeSel, p.id, p.title || t('Untitled'))
-      homeSel.value = ty?.parent && host.doc.pages.some((p) => p.id === ty.parent) ? ty.parent : ''
+      for (const p of livePages(host.doc)) if (!p.archived || p.id === ty?.parent) opt(homeSel, p.id, p.title || t('Untitled'))
+      homeSel.value = ty?.parent && [...homeSel.options].some((o) => o.value === ty.parent) ? ty.parent : ''
       const homeWas = homeSel.value
       box.append(field(t('New pages go inside'), homeSel, 'sp-ty-home'))
 
