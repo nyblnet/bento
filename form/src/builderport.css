@@ -33,3 +33,7 @@
 
 /* the canvas: a signature's box */
 .fmb-pv-sig { height: 64px; max-width: 420px; align-items: flex-end; padding-bottom: 8px; }
+
+/* a field edited in place draws a real outline when focused, so forced
+   colours (which drop box-shadow) show it too */
+.fmb-ghost:focus-visible, .fmb-card .fm-build-opt > .fm-input:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }

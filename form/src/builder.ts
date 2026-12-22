@@ -1922,7 +1922,10 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     li.dataset.row = id
     li.tabIndex = on ? 0 : -1
     if (on) li.classList.add('on')
-    li.append(h('span', 'fmb-row-icon'), h('span', 'fmb-row-label', label))
+    const name = h('span', 'fmb-row-label', label)
+    // the author's words (a title, a label) take their own direction
+    name.dir = 'auto'
+    li.append(h('span', 'fmb-row-icon'), name)
     li.querySelector('.fmb-row-icon')?.append(glyph(icon, 15))
     li.addEventListener('click', pick)
     rowEls.set(`row:${id}`, li)
@@ -2155,6 +2158,8 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
       default:
         break
     }
+    // the author's words in the picture (options, rows, ends) take their own direction
+    for (const span of box.querySelectorAll('span')) if (!span.children.length && span.textContent) span.dir = 'auto'
     return box
   }
 
@@ -2185,6 +2190,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
       // A still card: the label, the help and a picture of the control. The
       // whole card is one button that selects it.
       const label = h('div', 'fmb-card-label')
+      label.dir = 'auto'
       soft.push(() => {
         setText(label, item.type === 'hidden' ? t('Hidden field: {name}', { name: paramOf(item) })
           : item.label.trim() || (item.type === 'note' ? t('Text block') : t('Untitled question')))
@@ -2198,7 +2204,11 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
       } else {
         el.append(label)
       }
-      if (item.help) el.append(h('p', 'fmb-card-help', item.help))
+      if (item.help) {
+        const help = h('p', 'fmb-card-help', item.help)
+        help.dir = 'auto'
+        el.append(help)
+      }
       if (isKnown(item) && item.type !== 'note' && item.type !== 'hidden') el.append(preview(item, false))
       if (!isKnown(item)) el.append(h('p', 'fmb-card-help', t('A question type this version does not know. It is kept as it is.')))
       const hit = reg(h('button', 'fmb-card-hit'), `${id}|hit`)
@@ -2442,6 +2452,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     const TABS: Array<[InspTab, string, string]> = [['question', t('Question'), 'build'], ['logic', t('Logic'), 'branch'], ['form', t('Form'), 'form']]
     for (const [k, name, ic] of TABS) {
       const b = reg(h('button', `fmb-tab${tab === k ? ' on' : ''}`), `tab:${k}`)
+      b.id = `fmb-tab-${k}`
       b.type = 'button'
       b.setAttribute('role', 'tab')
       b.setAttribute('aria-selected', String(tab === k))
@@ -2472,6 +2483,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     const whoIcon = h('span', 'fmb-who-icon')
     const whoName = h('span', 'fmb-who-name')
     const whoSub = h('span', 'fmb-who-sub')
+    whoSub.dir = 'auto'
     if (item) {
       whoIcon.append(glyph(isKnown(item) ? item.type : 'unknown', 16))
       soft.push(() => { setText(whoName, kindOf(item)); setText(whoSub, nameOf(item) === kindOf(item) ? '' : nameOf(item)) })
@@ -2490,6 +2502,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
 
     const body = h('div', 'fmb-insp-body')
     body.setAttribute('role', 'tabpanel')
+    body.setAttribute('aria-labelledby', `fmb-tab-${tab}`)
     if (tab === 'form') body.append(...formPanel())
     else if (tab === 'logic') body.append(...logicPanel(item, page))
     else if (item) body.append(...questionPanel(item))

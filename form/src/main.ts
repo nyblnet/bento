@@ -1105,6 +1105,8 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
       const b = tabBtn[tab]
       const text = tabLabel(tab)
       if (b.lastChild?.textContent !== text || !b.firstChild) b.replaceChildren(glyph(b.dataset.icon ?? '', 15), h('span', '', text))
+      // the words can be hidden at narrow widths (styles.css): the name stays
+      if (b.getAttribute('aria-label') !== text) b.setAttribute('aria-label', text)
     }
     undoBtn.disabled = store.readOnly || !store.canUndo()
     redoBtn.disabled = store.readOnly || !store.canRedo()

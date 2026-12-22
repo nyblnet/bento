@@ -137,7 +137,9 @@ const domAudit = (page) => page.evaluate(() => {
   const seen = new Map()
   for (const el of document.querySelectorAll('[id]')) seen.set(el.id, (seen.get(el.id) ?? 0) + 1)
   const dup = [...seen].filter(([, n]) => n > 1).map(([id, n]) => `${id}×${n}`)
-  const NATIVE = 'button, a[href], input, select, textarea, label, summary, [tabindex]:not([tabindex="-1"]), [role="button"][tabindex], [role="tab"]'
+  // a roving tree's rows, like a roving tablist's tabs, are reached by the
+  // arrow keys from the widget's one tab stop (the builder's outline, #1141)
+  const NATIVE = 'button, a[href], input, select, textarea, label, summary, [tabindex]:not([tabindex="-1"]), [role="button"][tabindex], [role="tab"], [role="treeitem"]'
   const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden'
   const clicky = []
   for (const el of document.body.querySelectorAll('*')) {

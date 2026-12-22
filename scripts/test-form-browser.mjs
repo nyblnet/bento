@@ -5876,6 +5876,28 @@ try {
     ok(titles.band === 'Alpha' && titles.insp === 'Alpha Beta' && titles.doc === 'Alpha Beta',
       `typing a page's title in the inspector shows in its band, and typing in the band shows in the inspector (${JSON.stringify(titles)})`)
 
+    // 3. the tabs and the add buttons keep their names in the accessibility tree, wide and narrow
+    const names = async () => {
+      const cdp = await ro.context().newCDPSession(ro)
+      const { nodes } = await cdp.send('Accessibility.getFullAXTree')
+      await cdp.detach()
+      const live = nodes.filter((n) => !n.ignored)
+      const named = (n) => String(n.name?.value ?? '').trim() !== ''
+      return {
+        tabs: live.filter((n) => n.role?.value === 'tab').map((n) => n.name?.value ?? ''),
+        unnamed: live.filter((n) => ['tab', 'tabpanel', 'button', 'treeitem'].includes(n.role?.value) && !named(n)).map((n) => n.role.value),
+        add: live.filter((n) => n.role?.value === 'button' && /^Add question/.test(n.name?.value ?? '')).length,
+      }
+    }
+    const axWide = await names().catch((e) => ({ error: String(e.message) }))
+    await ro.setViewportSize({ width: 900, height: 900 })
+    await ro.waitForTimeout(100)
+    const axNarrow = await names().catch((e) => ({ error: String(e.message) }))
+    await ro.setViewportSize({ width: 1280, height: 900 })
+    const tabsOk = (a) => Array.isArray(a.tabs) && ['Build', 'Preview', 'Results'].every((x) => a.tabs.some((n) => n.startsWith(x))) && a.unnamed.length === 0 && a.add > 0
+    ok(tabsOk(axWide) && tabsOk(axNarrow),
+      `the view tabs, the inspector's tabs and panel and every "Add question" button have a name in the accessibility tree, at 1280px and at 900px where the tabs show only icons (${JSON.stringify({ axWide, axNarrow })})`)
+
     await ro.close()
   } catch (e) {
     ok(false, `the review-finding rows ran to the end (${String(e?.message ?? e).split('\n')[0]})`)
