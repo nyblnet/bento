@@ -134,3 +134,6 @@ below once a change is user-visible in a shipped file.
 - Read receipts, opt-in: off unless a reader turns them on; then "Seen by" under
   their newest message and in a message's controls, for the others who share.
   Stored in the talk as the additive `seen` map; turning them off removes them.
+- Forward a message to another channel, with an optional comment; it shows as
+  a card that goes back to the original. `#channel` in a message links to that
+  channel, and `#` in the composer offers the channels.

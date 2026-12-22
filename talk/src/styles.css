@@ -344,6 +344,38 @@ mark.tk-hl { padding: 0 1px; border-radius: 3px; background: rgb(247 166 0 / 0.3
 .tk-mention .tk-avatar { width: 20px; height: 20px; font-size: 11px; border-radius: 6px; }
 .tk-mention.on, .tk-mention:hover { background: var(--chrome-2); }
 
+/* ————— forwards and #channel links (forwardui.ts) ————— */
+.tk-fwd {
+  margin: 3px 0 2px; padding: 4px 10px 6px; border-radius: 8px;
+  border: 1px solid var(--line); border-inline-start: 3px solid var(--blue); background: var(--surface);
+}
+.tk-fwd-head {
+  display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 1px 0; border: 0; background: none;
+  cursor: pointer; color: var(--muted); font-size: 12px; font-weight: 600; text-align: start;
+}
+.tk-fwd-head:hover:not(:disabled) { color: var(--ink); }
+.tk-fwd-head:disabled { cursor: default; }
+.tk-fwd-head:focus-visible, .tk-chlink:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.tk-fwd-icon { display: inline-flex; color: var(--blue); }
+.tk-fwd-from { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-fwd .tk-text { margin-top: 2px; }
+.tk-fwd-preview { border-style: solid; }
+.tk-fwd-preview .tk-fwd-head { cursor: default; }
+.tk-fwd-gist { color: var(--ink-2); overflow-wrap: anywhere; }
+.tk-fwd-list { display: flex; flex-direction: column; gap: 2px; max-height: 200px; overflow-y: auto; }
+.tk-fwd-ch {
+  display: flex; align-items: center; gap: 6px; padding: 5px 8px; border: 0; border-radius: 7px;
+  background: none; cursor: pointer; text-align: start;
+}
+.tk-fwd-ch:hover { background: var(--hover); }
+.tk-fwd-ch.on { background: var(--own); box-shadow: inset 3px 0 0 var(--accent); font-weight: 600; }
+.tk-fwd-hash { color: var(--muted); font-weight: 600; }
+.tk-chlink {
+  display: inline; padding: 0 3px; border: 0; border-radius: 4px; font: inherit;
+  background: rgb(63 111 209 / 0.14); color: var(--blue); font-weight: 600; cursor: pointer;
+}
+.tk-chlink:hover { text-decoration: underline; }
+
 /* ————— composer ————— */
 .tk-newpill {
   position: absolute; left: 50%; bottom: 76px; transform: translateX(-50%);

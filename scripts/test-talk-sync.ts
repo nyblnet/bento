@@ -69,6 +69,8 @@ import { TALK_FIELDS, DOC_MAPS } from '../talk/src/docclass.ts'
 import { readHistory, applyImport } from '../talk/src/import.ts'
 import { writeSeen, clearSeen, readersOf, seenBy, dropDanglingSeen, seenKey } from '../talk/src/receipts.ts'
 import { setPreviewText } from '../talk/src/preview.ts'
+import { forwardMessage, fwdOf } from '../talk/src/forward.ts'
+import { FileKeeper, applyPlan } from '../talk/src/keep.ts'
 
 let failures = 0
 let checks = 0
@@ -950,6 +952,31 @@ ok(TALK_SHAPE.maps.has('votes'), 'poll votes are a per-key map')
   const reopened = parseDoc(JSON.stringify(old.doc))
   ok(reopened.ok && !Object.hasOwn(reopened.doc, literal) && readersOf(reopened.doc, GENERAL).map((r) => r.by).join() === ANA.by,
     'opening its saved file with this build folds the key back: the receipt reads again')
+}
+
+// ---- forwards: the field crosses, and a forward outlives its original's delete -----------
+{
+  const s = seed()
+  const room = addChannel(s, 'design')!
+  post(s, room.id, BEN, 'the plan', undefined, 3, undefined, [{ key: 'sP', name: 'p.bin', mime: '', size: 50, dataUri: bytesToAsset(new Uint8Array(50).fill(3)) }])
+  const [a, b] = pair(s)
+  const orig = a.doc.channels[1].messages[0]
+  const keeper = new FileKeeper(a.doc, (m) => m.by === ANA.by)
+  let fid = ''
+  // at the same moment: Ana forwards it, Ben deletes it
+  const oa = local(a, (d) => { fid = forwardMessage(d, orig.id, GENERAL, ANA, 'fyi', 4)!.id })
+  keeper.look(a.doc, true)
+  const ob = local(b, (d) => { deleteMessage(d, orig.id) })
+  deliver(a, ob); deliver(b, oa)
+  const fa = a.doc.channels[0].messages.find((m) => m.id === fid)
+  const fb = b.doc.channels[0].messages.find((m) => m.id === fid)
+  ok(!!fa && !!fb && JSON.stringify(fwdOf(fb)) === JSON.stringify(fwdOf(fa)) && fwdOf(fb)?.id === orig.id && filesOf(fb)[0]?.key === 'sP',
+    'a forward reaches the other copy with its fwd and its file refs whole')
+  // Ben's delete dropped the bytes everywhere it could see; Ana's copy forwarded them, so it puts them back
+  const plan = keeper.look(a.doc, false)
+  deliver(b, local(a, (d) => { applyPlan(d, plan) }))
+  ok(assetBytes(a.doc, 'sP')?.length === 50 && assetBytes(b.doc, 'sP')?.length === 50 && view(a.doc) === view(b.doc),
+    `a forward racing its original's delete keeps the bytes on both replicas (restored ${plan.restore.length})`)
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

@@ -30,6 +30,7 @@ import {
   FORMAT, parseDoc, dropDanglingPins, post, editMessage, deleteMessage, toggleReact, addChannel, messageCount, threadOf, channelOf,
   type TalkDoc,
 } from './model.ts'
+import { forwardMessage } from './forward.ts'
 import { toMarkdown, type ExportOpts } from './export.ts'
 import { starterDoc } from './starter.ts'
 import { TALK_FIELDS } from './docclass.ts'
@@ -783,6 +784,8 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     poll: (q: string, options: string[], multi = false, channelId = store.channelId) => act(() => createPoll(store.doc, channelId, me(), q, options, multi))?.id ?? null,
     /** vote for option `option` of poll `id`, or take that vote back */
     vote: (id: string, option: number) => !!act(() => vote(store.doc, id, option, me().by)),
+    /** forward message `id` into `channelId`, with an optional comment: the new message's id */
+    forward: (id: string, channelId: string, comment = '') => act(() => forwardMessage(store.doc, id, channelId, me(), comment))?.id ?? null,
     addChannel: (name: string) => act(() => addChannel(store.doc, name))?.id ?? null,
     /** archive a channel for everyone (out of the list, read-only on screen,
      *  nothing deleted), or put it back. post() into one still works: model.ts */

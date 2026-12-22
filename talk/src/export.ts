@@ -10,7 +10,7 @@
 //   · dates and times are UTC, and dates are ISO (`2026-11-30`). A file whose
 //     clock times depended on who clicked would disagree with its own copies;
 //   · the words the export adds — the weekday, "(edited)", "(pinned)", "(a deleted
-//     message)", "Someone", a poll's "Poll:", "votes", "voted" — are ENGLISH whatever language the interface is
+//     message)", "Someone", a poll's "Poll:", "votes", "voted", "Forwarded from" — are ENGLISH whatever language the interface is
 //     in, and deliberately do not go through t(). They are structure, like
 //     the `#` of a heading: a talk exported by two of its members must not be
 //     two different files.
@@ -53,7 +53,8 @@
 // autolinks). Not covered: syntax only some readers add, such as `$$` maths.
 
 import { plain } from './md.ts'
-import { filesOf, humanBytes, isPinned, messageIndex, reactionIndex, reactionsIn, shownFileName, tally, timeOf, type Message, type TalkDoc } from './model.ts'
+import { channelOf, filesOf, humanBytes, isPinned, messageIndex, reactionIndex, reactionsIn, shownFileName, tally, timeOf, type Message, type TalkDoc } from './model.ts'
+import { commentOf, fwdOf } from './forward.ts'
 
 export interface ExportOpts {
   /** Only this channel. An id no channel has exports the title alone. */
@@ -222,6 +223,17 @@ function pollLines(r: NonNullable<ReturnType<typeof tally>>): string[] {
   ]
 }
 
+/** A forward's lines: `> Forwarded from Ana · #design · 2026-11-30 10:00`, a
+ *  plain line like a reply's quote, then the forwarded text as a message's
+ *  text is written. The channel is named as it is now, while it exists. */
+function forwarded(doc: TalkDoc, f: NonNullable<ReturnType<typeof fwdOf>>): string[] {
+  const ch = line(channelOf(doc, f.from)?.name ?? f.ch)
+  const out = [`> Forwarded from ${line(f.name) || 'Someone'}${ch ? ` · #${ch}` : ''}${dated(f.at) ? ` · ${dayKey(f.at)} ${clock(f.at)}` : ''}`, '']
+  const text = body(f.text)
+  if (text.length) out.push(...text, '')
+  return out
+}
+
 /** The talk as Markdown: the same string for everyone who exports it. */
 export function toMarkdown(doc: TalkDoc, opts: ExportOpts = {}): string {
   const out: string[] = [`# ${line(doc.title) || 'Untitled talk'}`, '']
@@ -247,10 +259,15 @@ export function toMarkdown(doc: TalkDoc, opts: ExportOpts = {}): string {
       out.push(`#### ${nameOf(m)}${has ? ` · ${clock(m.at)}` : ''}${typeof m.edited === 'number' ? ' (edited)' : ''}${isPinned(doc, m.id) ? ' (pinned)' : ''}`, '')
       const quote = quoteOf(byId, m)
       if (quote) out.push(quote, '')
+      // a forward: its sender's comment, then where it came from on one
+      // plain line, then the forwarded text (forward.ts). The fallback an
+      // older build shows is not written twice.
+      const fwd = fwdOf(m)
       const poll = tally(doc, m.id)
       // a poll's text is its question, unless someone edited it since
-      const text = poll && m.text.trim() === poll.poll.q ? [] : body(m.text)
+      const text = poll && m.text.trim() === poll.poll.q ? [] : body(fwd ? commentOf(m) : m.text)
       if (text.length) out.push(...text, '')
+      if (fwd) out.push(...forwarded(doc, fwd))
       if (poll) out.push(...pollLines(poll))
       // a file is named, never included, and never a link
       for (const f of filesOf(m)) out.push(`Attachment: ${line(shownFileName(f.name)) || 'unnamed file'} (${humanBytes(f.size)})`, '')

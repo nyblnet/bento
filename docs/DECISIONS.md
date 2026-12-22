@@ -19067,3 +19067,37 @@ does not change.
 Guarded by `scripts/test-talk-receipts.ts`, the read-receipt rows of
 `scripts/test-talk-sync.ts` (with a not-a-map mutant), and section 18 of
 `scripts/test-talk-browser.mjs` (two live people).
+## 2026-12-21 — bento/talk: a forward is a message with `fwd`, and its files are its own (provisional, recommended; unreleased)
+
+- **The field.** A forward is an ordinary message of the channel it was sent to,
+  written by whoever forwarded it, with an optional, additive
+  `fwd: { from, id, name, at, text, ch }`: the source channel id and message id,
+  the original author's name and time, the original's text when it was forwarded
+  (at most `MAX_TEXT`), and the channel's name then. `ch` is beyond the brief's
+  list because the fallback below must be derivable from `fwd` alone, and a
+  renamed or deleted channel would otherwise change it. Like `by` and `name`, all
+  of it is a claim by the forwarding copy: it decides how a message is drawn and
+  must never grant anything. A message field, not a doc-level map: it is written
+  once with its message and never merged per key.
+- **Forwarded files go in the forward's own `files`, not in `fwd.files`.** Same
+  refs, same pool keys, no bytes copied. Everything that counts the pool reads
+  `files` (`dropUnusedAssets`, `keep.ts`), in this build and every older one, so
+  deleting the original keeps the bytes the forward names on any copy; an older
+  build shows the files; and the copy that forwarded puts the bytes back if a
+  delete races the forward, as it does for a file it attached. `fwd.files` would
+  have needed every older build's accounting to know about it, and they cannot.
+- **`text` is the comment, then an English fallback.** An older build shows a
+  message's `text` and nothing else, so a forward's text is the comment followed
+  by `↪ Forwarded from Ana in #design:` and the first 600 characters of the
+  original as a `> ` quote. It is computed from `fwd` alone and is English
+  whatever the forwarder's interface language (as the export's structure words
+  are), so every build writes the same bytes and this one recognises them and
+  strips them (`talk/src/forward.ts` `commentOf`); editing a forward edits the
+  comment and keeps the fallback. Text an older build rewrote no longer ends with
+  the fallback and is shown whole, beside the card: nothing is lost either way.
+- **Forwarding a forward with no comment forwards the original** (its `fwd` is
+  copied), so a chain of forwards still names who wrote the words.
+- **`#name` is drawn, not stored.** Like a mention, a link to a channel is found
+  in plain text at render time (`splitChannels`), for names of channels that
+  exist when it is drawn, and opens the channel of that name when clicked.
+  Nothing new is in the format for it.
