@@ -1590,7 +1590,14 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   })
   // the keys work from the first press: the canvas has the focus once the
   // drawing is open, unless something else (a dialog, a field) already took it
-  if (!document.querySelector('.bkd-overlay')) focusBack(canvas.root)
+  if (!document.querySelector('.bkd-overlay')) {
+    // without its ring until a key is pressed: nobody tabbed here, and a blue
+    // frame round the whole drawing is the first thing a reader would see
+    const { root } = canvas
+    root.classList.add('d-quiet')
+    for (const ev of ['keydown', 'blur']) root.addEventListener(ev, () => root.classList.remove('d-quiet'), { once: true })
+    focusBack(root)
+  }
 }
 
 function importRefused(e: unknown): string {
