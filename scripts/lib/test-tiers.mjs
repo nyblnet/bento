@@ -136,6 +136,8 @@ export const ENTRIES = [
   { rig: 'test-spaces-blockrefs.ts', tier: 'fast', why: 'block references, pure: well under a second, so every spaces change runs it' },
   { rig: 'test-spaces-blockrefs-browser.mjs', tier: 'full', why: 'drives the built shell in Chromium, two themes (about 15 s); the quick check boots one shell per app already' },
   { rig: 'test-spaces-columns-browser.mjs', tier: 'full', why: '8 s in a local quick check (4.4 to 5.2 s alone): spaces columns on the built shell with trusted input, seven gestures each with its undo, a phone width and the older-build render; the model under them is fast in test-spaces-columns.ts' },
+  { rig: 'test-spaces-math.ts', tier: 'fast', why: 'under a second: the $…$ rule, the MathML allowlist over the engine\'s fixtures, hostile TeX and its bounds, Markdown and deck exits, and what an older build shows' },
+  { rig: 'test-spaces-math-browser.mjs', tier: 'full', why: '11 s here: the built spaces shell twice (light and dark), about sixty trusted keystrokes and clicks with a settle after each. The rules it drives are in test-spaces-math.ts (fast)' },
   { rig: 'test-spaces-trail.ts', tier: 'full', why: '5 s: bundled, then run in four time zones' },
   { rig: 'test-spaces-paste-browser.mjs', tier: 'full', why: '12 s here: the html paste corpus plus two built spaces shells in Chromium (paste, block-menu copy into a second space, cut, a 20,000-line paste); the pure mapping, the bento flavour gate and the splice are the fast node rig test-spaces-paste.ts' },
   { rig: 'test-spaces-paste.ts', tier: 'fast', why: 'pure, under 0.5 s: Markdown and plain text to blocks, the bento flavour gate, the splice and the cut' },

@@ -161,7 +161,7 @@ const TABLE: Array<Omit<InsertFamily, 'items'> & { items: Entry[] }> = [
   },
   {
     id: 'code', label: 'Code', icon: 'code',
-    tip: 'Add a code block',
+    tip: 'Add a code block or an equation',
     items: ['code', 'math'],
   },
 ]

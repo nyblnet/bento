@@ -155,6 +155,9 @@ export function jsonSafe(v: unknown, depth = 0): boolean {
   return false
 }
 
+/** Types whose html is source TEXT, html-escaped — never inline markup. */
+const SOURCE = new Set(['code', 'math'])
+
 const hasElements = (html: string): boolean =>
   typeof document === 'undefined'
     ? /<[a-z][a-z0-9]*(\s|\/|>)/i.test(html)
@@ -172,7 +175,8 @@ const hasElements = (html: string): boolean =>
  * (a patch replayed twice must not double-escape).
  */
 export function normalizeHtml(html: string, type: string): string {
-  if (type === 'code') return hasElements(html) ? esc(html) : html
+  // an equation's source is stored exactly as a code block's is (maths.ts)
+  if (type === 'code' || type === 'math') return hasElements(html) ? esc(html) : html
   return sanitizeInline(html)
 }
 
@@ -523,11 +527,11 @@ export function validateDoc(doc: SpacesDoc): ValidateResult {
           if (UNWRAPPED.has(tag)) { if (!unwrapped.includes(tag)) unwrapped.push(tag) }
           else if (!dropped.includes(tag)) dropped.push(tag)
         }
-        if (b.type === 'code' && (unwrapped.length || dropped.length)) {
+        if ((b.type === 'code' || b.type === 'math') && (unwrapped.length || dropped.length)) {
           add({ ...at, code: 'markup-in-code', severity: 'warning', path: 'html',
             message: `A code block's html is plain TEXT — the renderer shows its textContent, so <${(unwrapped[0] ?? dropped[0])}> disappears and takes its markup with it.`,
             fix: 'Escape it: write &lt;div&gt; rather than <div>. That is what typing into a code block stores.' })
-        } else if (b.type !== 'code') {
+        } else if (b.type !== 'code' && b.type !== 'math') {
           if (unwrapped.length) {
             add({ ...at, code: 'block-markup', severity: 'warning', path: 'html',
               message: `html is inline only, and carries block markup (<${unwrapped.join('>, <')}>). The tags are unwrapped at render and the structure is lost.`,
@@ -1287,8 +1291,8 @@ export function planUpdateBlock(doc: SpacesDoc, id: string, patch: unknown): Pla
   if (dels.includes('type')) return fail('bad-patch', 'type cannot be deleted; set it to another type instead')
 
   if (typeof sets.html === 'string') sets.html = normalizeHtml(sets.html, type)
-  else if (sets.type && typeof block.html === 'string' && (sets.type === 'code') !== (block.type === 'code')) {
-    // code stores escaped text and everything else stores inline html, so a
+  else if (sets.type && typeof block.html === 'string' && SOURCE.has(String(sets.type)) !== SOURCE.has(block.type)) {
+    // code and math store escaped text and everything else stores inline html, so a
     // retype in either direction has to re-normalize what is already there
     sets.html = normalizeHtml(block.html, type)
   }

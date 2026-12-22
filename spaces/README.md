@@ -79,6 +79,8 @@ load contract and format additivity.
 | `src/collections.ts` | page types — `doc.types` (a name, a look and an ordered subset of `doc.fields`) and `page.type`; what a typed page's header shows, never dropping a value |
 | `src/collectionsui.ts` | the type chip and "More properties", the Type menu, the Types manager, and every way to make a page of a type |
 | `src/calc.ts` | magic notes — the evaluator behind a line ending in `=`. No eval, ever |
+| `src/mathtex.ts` | maths, pure: the `$…$` rule, the limits, and slides' engine's MathML read back against an allowlist |
+| `src/maths.ts` | maths, DOM: the `math` block, the inline chips (source as light text, formula in a shadow root), ⇧⌘E |
 | `src/render.ts` | model → DOM, shared by the editor, reading view and print |
 | `src/highlight.ts` | the code lexer — text → `{kind, a, b}` ranges, no DOM, no strings |
 | `src/markdown.ts` | markdown → blocks, the folder tree → the page tree, `[[wikilinks]]` → `#p/` links. Pure and DOM-free, so the import is tested in node |

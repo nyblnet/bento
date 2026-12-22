@@ -54,6 +54,7 @@ import { trashedIds } from './trash.ts'
 import { markRefs, notesOnPage, noteOf, noteId, refId, type PageNotes } from './footnotes.ts'
 import { renderChartBlock } from './charts.ts'
 import { renderDiagram } from './diagram/block.ts'
+import { renderMathBlock, decorateMath } from './maths.ts'
 
 export interface RenderOpts {
   /** editable per-block hosts (the editor); false for reader/print */
@@ -324,6 +325,12 @@ export function renderBlock(b: Block, doc: SpacesDoc, opts: RenderOpts = {}, cal
       el.appendChild(pre)
       return el
     }
+
+    // a displayed formula: the formula on every surface, and in the editor its
+    // TeX source under it (maths.ts)
+    case 'math':
+      renderMathBlock(el, b, !!opts.editable)
+      return el
 
     case 'image': {
       const fig = document.createElement('figure')
@@ -889,6 +896,7 @@ function renderTable(b: Block, opts: RenderOpts): HTMLElement {
       td.innerHTML = opts.editable || !opts.footnotes
         ? cleanCell
         : markRefs(cleanCell, opts.footnotes, opts.footnoteScope ?? '')
+      decorateMath(td, !!opts.editable)
       decorateTags(td)
       tr.appendChild(td)
     })
@@ -1097,6 +1105,11 @@ function inlineHost(b: Block, opts: RenderOpts): HTMLElement {
   // wiped (the September integration bug). Chips skip <a>, so a footnote
   // marker is never decorated, and tags.ts readInline strips chips back out
   // of whatever an editable host commits.
+  //
+  // FORMULAS BEFORE TAGS: a `$…$` is drawn from one text node, and a tag chip
+  // drawn first would split the text a formula needed (maths.ts settleInline
+  // settles them in the same order).
+  decorateMath(inner, !!opts.editable)
   decorateTags(inner)
   if (!b.html) inner.dataset.empty = '1'
   return inner

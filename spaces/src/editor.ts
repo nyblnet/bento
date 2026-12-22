@@ -24,6 +24,7 @@ import { notesOnPage } from './footnotes.ts'
 import { wireCanvas, placeNewCard } from './canvas.ts'
 import { wireColumns, columnsKey, insertColumns, type ColumnsHost } from './columnsui.ts'
 import { countFromKey } from './columns.ts'
+import { wireMathSource, liveMath, settleInline, unchip, wrapAsMath } from './maths.ts'
 import { enableTouchDrag } from './touch.ts'
 import { wireCharts } from './charts.ts'
 import { CODE_LANGS, langLabel, normLang } from './highlight'
@@ -66,7 +67,7 @@ import { saveRows, type DocHost } from './doccmds.ts'
 import { openGraphView } from './graph.ts'
 import { pageToDeck, type DeckNote, type DeckNoteCode } from './todeck.ts'
 import {
-  redecorateTags, readInline, matchTags, pagesWithTag, tagList, keysUnder, ancestorsOf,
+  readInline, matchTags, pagesWithTag, tagList, keysUnder, ancestorsOf,
   type TagEntry,
 } from './tags.ts'
 import {
@@ -2970,8 +2971,14 @@ export class Editor {
       // A code block's host holds TEXT, not inline html, and carries colour
       // that must never reach the model. It gets its own wiring.
       if (s.block(id)?.type === 'code') { this.wireCode(id, host); continue }
+      // …and so does an equation's TeX source (maths.ts)
+      if (s.block(id)?.type === 'math') {
+        wireMathSource(host, (html) => s.runEdit(id, () => { const b = s.block(id); if (b) b.html = html }),
+          () => s.endRun(), () => this.painting)
+        continue
+      }
       host.dataset.ph = t('Type / for blocks, [[ to link a page')
-      host.addEventListener('input', () => {
+      host.addEventListener('input', (e) => {
         if (this.painting) return
         delete host.dataset.empty
         s.runEdit(id, () => {
@@ -2981,6 +2988,8 @@ export class Editor {
           if (b) b.html = readInline(host)
         })
         this.autoformat(id, host)
+        // a `$` that closes a formula draws it now (maths.ts liveMath)
+        if (s.block(id)?.type !== 'math') liveMath(host, e)
         this.ghost(id, host)
       })
       host.addEventListener('blur', () => {
@@ -2995,8 +3004,9 @@ export class Editor {
         // Chips settle on BLUR, never during a run: redrawing them per
         // keystroke would replace the nodes the caret is standing in. Blur is
         // also when a chip that grew (a caret at its end is INSIDE the <a>, so
-        // typing there appends to it) is taken apart and re-read.
-        redecorateTags(host)
+        // typing there appends to it) is taken apart and re-read — and when a
+        // formula typed or unfolded in this block is drawn again (maths.ts).
+        settleInline(host)
         // A FOOTNOTE REFERENCE TYPED INTO THIS BLOCK CHANGES THE PAGE.
         //
         // The section at the foot is derived from every block's references, so
@@ -3496,11 +3506,12 @@ export class Editor {
         if (!b) return
         const t = tableOf(b)
         const clean = canonicalize(t.rows[r]?.[c] ?? '')
-        if (clean === t.rows[r]?.[c]) return
+        // a formula typed into the cell draws when the caret leaves it (maths.ts)
+        if (clean === t.rows[r]?.[c]) { settleInline(td); return }
         t.rows[r][c] = clean
         writeTable(b, t)
         td.innerHTML = clean
-        redecorateTags(td)
+        settleInline(td)
       })
     }
 
@@ -4025,10 +4036,19 @@ export class Editor {
     // wrapping `<div>`), and only the first survives reading the host's
     // textContent, which is now how the model is written. execCommand keeps
     // the caret and fires the `input` event that repaints the colour.
-    if (b.type === 'code') {
+    // AN EQUATION'S SOURCE IS TEXT TOO, with one difference: ⏎ is DONE (the
+    // caret goes on to the next line of the page) and ⇧⏎ is the newline a
+    // multi-line formula needs — the keys its hint line shows. Esc closes it.
+    // (never while an input method is composing: its ⏎ picks a candidate)
+    if (b.type === 'math' && e.key === 'Enter' && !e.shiftKey && !mod && !e.isComposing) { e.preventDefault(); this.leaveMath(cur.id); return }
+    if (b.type === 'math' && e.key === 'Escape') { e.preventDefault(); cur.host.blur(); return }
+    // ⌫ at the start of a formula never pours its TeX into the line above (an
+    // EMPTY equation still turns back into a paragraph, below, as code does)
+    if (b.type === 'math' && e.key === 'Backspace' && atStart(cur.host) && (cur.host.textContent ?? '') !== '') { e.preventDefault(); return }
+    if (b.type === 'code' || b.type === 'math') {
       // Shift is not a modifier here: there is no "soft break" in source code,
       // so both Enters are the same newline.
-      if (e.key === 'Enter') { e.preventDefault(); insertText('\n'); return }
+      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); insertText('\n'); return }
       if (e.key === 'Tab') { e.preventDefault(); if (!e.shiftKey) insertText('  '); return }
       if (e.key === '/' || e.key === '[') return
       if (markKey(e, mod)) { e.preventDefault(); return }
@@ -4036,6 +4056,12 @@ export class Editor {
 
     // ⌘⏎ folds: a toggle or toggle heading for everyone, a section for you
     if (mod && e.key === 'Enter' && !e.shiftKey && this.folds.modEnter(b)) { e.preventDefault(); return }
+    // ⇧⌘E — an inline equation, Notion's key (maths.ts wrapAsMath)
+    if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'e' && b.type !== 'code' && b.type !== 'math') {
+      e.preventDefault()
+      wrapAsMath(cur.host, () => s.endRun())
+      return
+    }
     if (e.key === 'Enter' && !e.shiftKey && b.type !== 'code') {
       e.preventDefault()
       // ⏎ ON AN EMPTY LIST ITEM LEAVES THE LIST — one level at a time, as in
@@ -4152,6 +4178,25 @@ export class Editor {
     this.folds.reveal(s.pageId, fresh.id)
     this.paintPage()
     this.focusBlock(b.id, false)
+  }
+
+  /** ⏎ in an equation's source: on to an empty line after it, made if the
+   *  next block is not already one. One commit when a line is made. */
+  private leaveMath(id: string): void {
+    const s = this.store
+    const page = s.page
+    if (!page) return
+    const i = page.blocks.findIndex((x) => x.id === id)
+    const b = page.blocks[i]
+    if (!b) return
+    const next = page.blocks[i + 1]
+    if (next && next.type === 'p' && !next.html && next.parent === b.parent) { this.focusBlock(next.id); return }
+    const fresh = newBlock('p')
+    if (b.parent) fresh.parent = b.parent
+    placeNewCard(page, fresh)
+    s.commit(() => { page.blocks.splice(i + 1, 0, fresh) })
+    this.paintPage()
+    this.focusBlock(fresh.id)
   }
 
   private mergeBack(id: string): void {
@@ -4504,6 +4549,7 @@ export class Editor {
         [M('shift', 'mod', 'S'), t('Strikethrough')],
         [M('mod', 'E'), t('Code')],
         [M('shift', 'mod', 'H'), t('Highlight')],
+        [M('shift', 'mod', 'E'), t('Equation — or type $x^2$')],
         [M('mod', 'K'), t('Link the selected words')],
       ]],
       [t('Getting around'), [
@@ -7273,7 +7319,8 @@ function splitAtCaret(host: HTMLElement): [string, string] {
   before.selectNodeContents(host)
   before.setEnd(r.startContainer, r.startOffset)
   const head = before.cloneContents()
-  const wrap = (f: DocumentFragment) => { const d = document.createElement('div'); d.append(f); return d.innerHTML }
+  // formula chips back to their `$…$` text first (maths.ts): the halves are html
+  const wrap = (f: DocumentFragment) => { const d = document.createElement('div'); d.append(f); unchip(d); return d.innerHTML }
   return [sanitizeInline(wrap(head)), sanitizeInline(wrap(tail))]
 }
 

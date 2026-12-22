@@ -346,6 +346,12 @@ export const matchTags = (index: TagIndex, q: string): TagEntry[] =>
 /** Class on a rendered chip. Also the marker `readInline` strips. */
 export const TAG_CLASS = 'sp-tag'
 
+/** The class of an inline formula chip — maths.ts's MATH_CHIP, spelled here
+ *  rather than imported because maths.ts imports this module. */
+const MATH_CHIP = 'sp-imath'
+/** Every chip an editable host can hold, which `readInline` takes back out. */
+const CHIPS = `.${TAG_CLASS},.${MATH_CHIP}`
+
 /**
  * Elements a chip is never drawn inside — the DOM half of the two exclusions
  * `tagText` makes structurally.
@@ -377,7 +383,9 @@ export function decorateTags(host: HTMLElement): void {
   const walk = (node: Node): void => {
     for (const child of [...node.childNodes]) {
       if (child.nodeType === Node.ELEMENT_NODE) {
-        if (!NO_DESCEND.has((child as HTMLElement).tagName)) walk(child)
+        // nor inside a formula chip (maths.ts): its text is TeX, and a `#`
+        // there is a TeX character, not a tag
+        if (!NO_DESCEND.has((child as HTMLElement).tagName) && !(child as HTMLElement).classList?.contains(MATH_CHIP)) walk(child)
         continue
       }
       if (child.nodeType !== Node.TEXT_NODE) continue
@@ -441,9 +449,12 @@ export function redecorateTags(host: HTMLElement): void {
  * must cost one `querySelector`.
  */
 export function readInline(host: HTMLElement): string {
-  if (!host.querySelector('.' + TAG_CLASS)) return host.innerHTML
+  if (!host.querySelector(CHIPS)) return host.innerHTML
   const copy = host.cloneNode(true) as HTMLElement
-  for (const chip of [...copy.querySelectorAll('.' + TAG_CLASS)]) {
+  // A formula chip's light DOM IS its source text (maths.ts), so unwrapping
+  // it leaves exactly the `$…$` that was typed; its drawing lives in a shadow
+  // root, which a clone never carries.
+  for (const chip of [...copy.querySelectorAll(CHIPS)]) {
     while (chip.firstChild) chip.parentNode!.insertBefore(chip.firstChild, chip)
     chip.remove()
   }

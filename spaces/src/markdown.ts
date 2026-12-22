@@ -26,6 +26,7 @@ import { readDesignFrontMatter } from './designs.ts'
 import { blockPreview, CARET_OK } from './blockrefs.ts'
 import { takeTypeLine } from './collections.ts'
 import { diagramHtml } from './diagram/source.ts'
+import { scanMath, escSource } from './mathtex.ts'
 
 /** A tab indents four columns. Nothing here depends on the exact number; it
  *  only has to be the same everywhere so nesting is consistent. */
@@ -94,6 +95,13 @@ export function inlineHtml(src: string): string {
   // code spans first: their content is literal, so nothing below may see it
   s = s.replace(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g, (_m, _t, code: string) =>
     hold(`<code>${esc(code.replace(/^ (.*) $/, '$1'))}</code>`))
+
+  // FORMULAS NEXT, and for the same reason as code: `$a_1 * b_2$` is TeX, and
+  // left to the rules below its `_` and `*` became italics and `\{` lost its
+  // backslash. A formula is held as its own text — the `$…$` stays in the
+  // block's html, which is how spaces stores one (mathtex.ts). Only what the
+  // render rule calls a formula is held, so "$5 and $10" is prose here too.
+  s = holdMath(s, hold)
 
   // backslash escapes — held as text so the marker cannot re-trigger below
   s = s.replace(/\\([\\`*_{}[\]()#+\-.!~>|=])/g, (_m, ch: string) => hold(esc(ch)))
@@ -200,6 +208,35 @@ export function inlineHtml(src: string): string {
     (_m, pre: string, x: string) => pre + hold('<em>') + x + hold('</em>'))
 
   return esc(s).replace(/\u0000(\d+)\u0000/g, (_m, n: string) => held[Number(n)])
+}
+
+/** Every `$…$`/`$$…$$` in `s` held as escaped text (inlineHtml's first pass
+ *  after code spans). A placeholder's NUL can never be inside one.
+ *
+ *  NOT INSIDE AN ADDRESS. A link's destination, an autolink, a raw tag and a
+ *  wikilink (and a raw tag's attributes) are read by the rules below as written, and a formula
+ *  held out of one left its placeholder in the href: `?$filter=a&$top=5` and
+ *  `[[Page $x$]]` came out pointing at NULs. A `$` there is part of the
+ *  address, so those spans are skipped. */
+const ADDRESSES = [
+  /\]\(\s*<?[^\s)>]*>?(?:\s+"[^"]*")?\s*\)/g,
+  // a raw tag only when it carries an attribute: `$a<b$ and c>d` is a formula
+  /<[a-zA-Z][^<>=]*=[^<>]*>/g,
+  /!?\[\[[^\]]+\]\]/g,
+]
+function holdMath(s: string, hold: (html: string) => string): string {
+  const hits = scanMath(s)
+  if (!hits.length) return s
+  const fenced: Array<[number, number]> = []
+  for (const re of ADDRESSES) for (const m of s.matchAll(re)) fenced.push([m.index!, m.index! + m[0].length])
+  let out = ''
+  let cut = 0
+  for (const h of hits) {
+    if (fenced.some(([a, b]) => h.at < b && h.end > a)) continue
+    out += s.slice(cut, h.at) + hold(esc(s.slice(h.at, h.end)))
+    cut = h.end
+  }
+  return out + s.slice(cut)
 }
 
 /** Inline markdown → plain text, for titles (a page title is text, not html). */
@@ -838,6 +875,32 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
       if (lang === 'mermaid') { add(mk('diagram', { html: diagramHtml(buf.join('\n')) }), owner); continue }
       add(mk('code', { html: esc(buf.join('\n')), ...(fence[2] ? { lang } : {}) }), owner)
       continue
+    }
+
+    // DISPLAY MATHS: `$$` on its own line, the TeX, `$$` — or `$$…$$` as the
+    // whole line — is an equation block, what Obsidian and GitHub read as
+    // display maths. Taken whole like a fence, so nothing inside is read as
+    // markdown. `$$` that never closes is not maths: the line falls through.
+    if (body.startsWith('$$')) {
+      const one = /^\$\$(.*[^$\s].*?)\$\$$/.exec(body)
+      let src: string | null = null
+      let j = i
+      if (one && !one[1].includes('$$')) src = one[1].trim()
+      else if (!body.slice(2).includes('$$')) {
+        const buf = body.slice(2).trim() ? [body.slice(2).trim()] : []
+        for (j = i + 1; j < lines.length; j++) {
+          const t = lines[j].trim()
+          if (t.endsWith('$$')) { const last = t.slice(0, -2).trim(); if (last) buf.push(last); break }
+          buf.push(lines[j].startsWith(' '.repeat(indent)) ? lines[j].slice(indent) : lines[j])
+        }
+        if (j < lines.length) src = buf.join('\n')
+      }
+      if (src !== null) {
+        para = null; quote = null
+        add(mk('math', { html: escSource(src) }), ownerFor(indent))
+        i = j
+        continue
+      }
     }
 
     // A PIPE TABLE. This used to be kept verbatim inside a CODE BLOCK —

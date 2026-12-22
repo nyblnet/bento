@@ -1002,7 +1002,7 @@ async function browser(chrome: string, html: string): Promise<void> {
     await tap(TRIG('More actions'))
     const foldMenu = await js<any>(`(() => { const m = ${OPEN}; return { caps: [...m.querySelectorAll('.sp-menu-label')].map(c => c.textContent), keys: [...m.querySelectorAll('.bkm-item[data-insert]')].map(r => r.dataset.insert), comment: [...m.querySelectorAll('.bkm-item')].some(r => r.textContent.trim() === 'Comment') } })()`)
     await key('Escape', 0, 'Escape')
-    ok(JSON.stringify(foldMenu.caps.slice(0, 3)) === JSON.stringify(barCaps) && JSON.stringify(foldMenu.keys) === JSON.stringify(barSeq) && foldMenu.comment,
+    ok(JSON.stringify(foldMenu.caps.slice(0, barCaps.length)) === JSON.stringify(barCaps) && JSON.stringify(foldMenu.keys) === JSON.stringify(barSeq) && foldMenu.comment,
       `folded, ⋯ carries the whole insert group — the same members in order under the same captions, and Comment (${foldMenu.caps.join(', ')}; ${foldMenu.keys.length} members)`)
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
     await send('Emulation.setTouchEmulationEnabled', { enabled: false, maxTouchPoints: 1 })

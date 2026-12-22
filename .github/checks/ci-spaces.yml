@@ -217,6 +217,14 @@ jobs:
         # named, every img with alt, no duplicate ids or dangling aria refs, on
         # five page shapes and with a menu and a dialog open.
         run: node scripts/test-spaces-a11y-browser.mjs
+      - name: Equations and inline maths in Chromium (spaces)
+        # The built shell, trusted input, light and dark: an equation from the
+        # / menu, TeX typed into its source with the formula redrawn and
+        # MEASURED, a broken formula showing its source, ⌘Z in one step each,
+        # `$x^2$` drawn on its closing `$` with the model unchanged, a price
+        # left alone, ⇧⌘E on a selection, a chip unfolded and redrawn, the
+        # reading view with no source field, and a save with no chip in it.
+        run: node scripts/test-spaces-math-browser.mjs
       - name: id.bento.page passkey association files never publish a placeholder
         # scripts/well-known.mjs fills /.well-known/apple-app-site-association
         # and assetlinks.json from site-src/id-host/well-known/ for the rp,

@@ -19199,3 +19199,36 @@ a picture inside a column is reported (`column-picture`), not dropped silently.
   `borderPoint`) is unchanged from the 2026-10-09 entry.
 - **Only flowcharts draw.** Another Mermaid kind is kept verbatim and shown as its source with a note; a deck
   carries it as monospace text with the `diagram-source` note.
+
+
+## 2026-12-21 — bento/spaces maths: an equation block, inline `$…$` as text, and slides' engine imported read-only
+
+- **The format.** An equation is a `math` block whose `html` is its TeX source as html-escaped plain text, the
+  storage a `code` block has: what is stored is what was typed, so collaboration merges the typing and an older
+  build, which renders an unknown type's `html` as inline text, shows the source and loses nothing on a re-save.
+  An inline formula is the TEXT `$…$` (or `$$…$$` for display maths inside a line) in any block's `html`, the way
+  a tag is the `#` and a footnote is `[^1]` (2026-09-10): nothing is added to the format, an older build shows the
+  source as typed, and the CRDT merges it as the text it is. A mark or an element for inline maths was rejected:
+  an older build's sanitizer unwraps an unknown span and the re-save would keep the TeX without its delimiters.
+- **The `$…$` rule is slides'** (`slides/src/maths/delimiters.ts`): no space just inside the dollars, no digit
+  straight after the closing one, `\$` never a delimiter. "It costs $5 and $10" is prose in the editor, in a
+  Markdown import and in a deck. Live conversion as a `$` is typed is stricter still: a source starting with a
+  digit converts only when the caret leaves, so "$5-$" is never maths one keystroke before the "10".
+- **Markdown** is the syntax reserved on 2026-09-26: `$$` on its own lines around the source (or `$$…$$` as a
+  whole line) is an equation block, `$…$` is held away from the emphasis and backslash rules on import.
+- **The engine is `slides/src/maths`, imported read-only from spaces** (`spaces/src/mathtex.ts`), as
+  `convert/src/export.ts` already imports its delimiters. PROVISIONAL, pending a lift to `kernel/src/maths` as its
+  own serialized kernel change. Spaces depends on two entry points only (`renderMath`, `mathError`).
+- **Spaces does not trust the engine's string.** Slides inserts its MathML as markup, on the strength of the
+  engine building every attribute itself. Spaces reads the string back into a tree against an allowlist of
+  elements, attributes and CSS properties and functions (`parseMathML`), refuses the whole formula on anything
+  else, and builds DOM with `createElementNS`/`createTextNode`. Every formula in the engine's fixtures (1,738) passes;
+  `scripts/test-spaces-math.ts` holds both halves. Limits before the engine: 10,000 characters a block, 1,000 inline,
+  brace nesting 64; after it, 400,000 characters of MathML, 20,000 elements, depth 160, and a size bound
+  (`mathFits`): no length past 24em forwards or 6em backwards, no type more than 6.25× the text around it (the
+  engine's whole corpus stays under 3.5em). Rendering is lenient, as
+  slides renders (2026-09-24); a malformed formula shows its source, monospace, and the editor says why.
+- **Keys.** In an equation's source ⏎ is done (on to a new line after it) and ⇧⏎ is the newline a multi-line
+  formula needs; ⇧⌘E (Notion's key) wraps a selection as `$…$`. In an editable block a formula is a chip whose
+  light DOM is its source text and whose drawing is in a shadow root, so every offset the editor counts, and
+  `readInline`, see the text; a click unfolds it into text, and leaving the block draws it again.

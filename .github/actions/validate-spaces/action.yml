@@ -372,6 +372,19 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-spaces-mentions.ts
 
+    - name: spaces maths (equations and inline $…$)
+      # The `$…$` rule that keeps "it costs $5 and $10" prose; the engine's
+      # MathML (slides/src/maths) read back against an allowlist — every
+      # formula in the engine's own fixtures passes and hostile MathML is
+      # refused whole; hostile TeX (\href{javascript:…}, 100,000 characters,
+      # 4,000 nested braces, a macro bomb, a seeded fuzz) never throws and is
+      # bounded; `$$…$$` and `$…$` through Markdown both ways; an equation to
+      # a bento/slides deck that slides' own resolver renders; and what a
+      # build without the `math` type does with one: shows its source, loses
+      # nothing.
+      shell: bento-step {0}
+      run: node scripts/test-spaces-math.ts
+
     - name: Mermaid flowchart ⇄ diagram rig
       # spaces/src/diagram/: our own Mermaid flowchart parser and layered
       # layout (the mermaid library is megabytes and nothing is fetched at

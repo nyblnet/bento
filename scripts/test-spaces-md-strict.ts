@@ -82,6 +82,12 @@ const FIX: Record<string, () => Fixture> = {
   // Mermaid source as the editor stores it: escaped lines joined by <br>, a
   // literal `<br>` inside a label escaped like any other text
   diagram: () => ({ blocks: [b('diagram', 'flowchart LR<br>  A[&quot;a &amp; b&lt;br&gt;c&quot;] --&gt; B{Ok?}<br><br>  %% a comment'.replace(/&quot;/g, '"'))] }),
+  // two lines, a `\\` row break, `&` and `<` (escaped, as typed source is
+  // stored), and a paragraph with inline maths and a price beside it
+  math: () => ({ blocks: [
+    b('math', '\\begin{aligned} a &amp;= b_1 * c_2 \\\\\n &amp;&lt; \\{d\\} \\end{aligned}'),
+    b('p', 'So $a_1 * b_2$ and $$\\frac{x}{y}$$, at $5 and $10.'),
+  ] }),
   divider: () => ({ blocks: [b('p', 'above'), b('divider'), b('p', 'below')] }),
   // a table of contents: the marker and GitHub-anchor links out, ONE live
   // block back (the links are the page's own headings, derived — never kept)

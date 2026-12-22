@@ -121,6 +121,10 @@ const RIGS = [
   // toggle headings and section folds: the section rule, ⏎ around folds,
   // Turn into, the Markdown round trip and what an older build sees
   { name: 'toggle-headings', file: 'scripts/test-spaces-toggle-headings.ts', bundle: true },
+  // maths: the `$…$` rule (prices stay prose), the engine's MathML read back
+  // against an allowlist, hostile TeX, the Markdown and deck exits, and what an
+  // older build does with an equation
+  { name: 'math',    file: 'scripts/test-spaces-math.ts' },
   { name: 'size',    file: 'scripts/test-spaces-size.mjs' },
   // Revision tracking has no timezone dependency; the browser rig needs the
   // built spaces shell and Playwright/Chrome (the CI browser job provides both).
@@ -159,6 +163,8 @@ const RIGS = [
   { name: 'views-browser', file: 'scripts/test-spaces-views-browser.mjs' },
   // what exists only where two features meet: one paste, one menu row, one drop
   { name: 'together-browser', file: 'scripts/test-spaces-together-browser.mjs' },
+  // equations and inline maths in the built shell: / menu, typing, undo, ⇧⌘E
+  { name: 'math-browser', file: 'scripts/test-spaces-math-browser.mjs' },
   // a sealed space (identity seal or password) on the build:sealtest shell:
   // nothing readable in IndexedDB, no preview, neutral tab title, no notice
   { name: 'sealed-browser', file: 'scripts/test-spaces-sealed-browser.mjs' },

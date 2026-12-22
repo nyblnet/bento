@@ -165,7 +165,8 @@ export function allNotes(doc: SpacesDoc): Array<[string, string]> {
  * shell snippet is a shell snippet.
  */
 export function proseOf(b: Block): string[] {
-  if (b.type === 'code' || b.type === 'diagram') return []
+  // nor an equation: its html is TeX, where `[^1]` is a superscript
+  if (b.type === 'code' || b.type === 'diagram' || b.type === 'math') return []
   if (b.type === 'table' && Array.isArray(b.rows)) {
     const out: string[] = []
     for (const row of b.rows as unknown[]) {

@@ -80,6 +80,7 @@ import { esc, escText } from './sanitize.ts'
 import { outlineOf } from './nav.ts'
 import { mermaidToDiagram, PALETTE, type DElement, type Palette } from './diagram/mermaid.ts'
 import { diagramSource, diagramKind } from './diagram/source.ts'
+import { sourceOf } from './mathtex.ts'
 // TYPE-ONLY, and that is the whole cross-zone contract — see the header.
 import type {
   BentoDoc, Slide, SlideElement, TextElement, ShapeElement, ImageElement,
@@ -684,6 +685,30 @@ function blockChunk(b: Block, inline: Inline, ctx: Ctx): Chunk | null {
           fontFamily: "ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace",
         }),
       ],
+    }
+  }
+
+  if (b.type === 'math') {
+    // A FORMULA IN A DECK IS `$$…$$` IN A TEXT ELEMENT'S html: slides finds
+    // and renders it at draw time with the same engine (slides render.ts
+    // resolveMath), so the deck stores the source and nothing is lost. Lines
+    // are joined with <br>, which slides lets a display formula span (#540);
+    // `typst:` rides along, since slides reads that marker too. A `$$` inside
+    // the source would end the formula early, so such a block (which the
+    // engine could not render anyway) goes over as monospace text.
+    const src = sourceOf(b.html).trim()
+    if (!src) { ctx.note('empty-block', ctx.where()); return null }
+    const lines = src.split('\n')
+    const h = Math.max(72, lines.length * 44 + 24)
+    const ok = !src.includes('$$')
+    const html = ok ? `$$${lines.map(esc).join('<br>')}$$` : lines.map(esc).join('<br>')
+    return {
+      h,
+      make: (y, ink) => [text({
+        x: M, y, w: BODY_W, h, html, color: ink, fontSize: 28,
+        align: ok ? 'center' : 'left', valign: 'middle',
+        ...(ok ? {} : { fontFamily: "ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" }),
+      })],
     }
   }
 
