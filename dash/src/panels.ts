@@ -35,6 +35,7 @@ import './panels.css'
 import { t, intlLocale } from './i18n.ts'
 import { lsJson, lsSet } from '../../kernel/src/storage.ts'
 import { TYPE_LABEL, AGG_WORD, formatValue } from './format.ts'
+import { buildProtectionSection, mountProtection } from './protectui.ts'
 import { buildCellProps, buildNumberFormat, type CellRange, type PanelKit } from './cellprops.ts'
 import { openCellHistory } from './cellhistoryui.ts'
 import {
@@ -49,7 +50,7 @@ import { mountTabs, renameSheetPatches, type SheetViews } from './tabs.ts'
 import { inferComputedType, retypePatch } from './computedtype.ts'
 import { buildCondFmtSection, condFmtPatch, readCondFmt } from './condfmtui.ts'
 import { toast } from './saveui.ts'
-import type { CanvasSheet, Column, ColumnType, TableSheet } from './model.ts'
+import type { CanvasSheet, Column, ColumnType, Sheet, TableSheet } from './model.ts'
 import { readCell, setColumnType, type Patch, type Store } from './store.ts'
 import type { Grid } from './grid.ts'
 import {
@@ -246,6 +247,10 @@ export function mountPanels(host: PanelsHost): Panels {
   // exactly the shape of bug two people editing one screen produce.
   mountTabs({ store, grid, body, views: host.views })
 
+  // Protected sheets and ranges: the store's guard, the editor gate and the
+  // hatching (protectui.ts). Here for the reason the tabs are: one mount point.
+  const protection = mountProtection(store, grid)
+
   // --- widths and collapse, both remembered ---------------------------------
 
   const widths = { ...PANEL_DEFAULTS } as { right: number }
@@ -436,6 +441,7 @@ export function mountPanels(host: PanelsHost): Panels {
           },
         })
         buildCanvasValidationSection(canvas)
+        buildProtection(canvas, grid.sel.ranges() as CellRange[])
         buildWorkbookSection()
         applyAccordion(right)
         return
@@ -451,8 +457,16 @@ export function mountPanels(host: PanelsHost): Panels {
     buildDatasetValidationSection(sheet)
     buildCondFmtColumnSection(sheet)
     buildSheetSection(sheet)
+    buildProtection(sheet)
     buildWorkbookSection()
     applyAccordion(right)
+  }
+
+  function buildProtection(sheet: Sheet, ranges?: CellRange[]): void {
+    buildProtectionSection({
+      host: right, kit: KIT, store, sheet, ranges, readOnly: ro(), commit,
+      refresh: () => protection.refresh(), rerender: () => render(true),
+    })
   }
 
   /**

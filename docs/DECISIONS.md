@@ -19048,3 +19048,24 @@ buckets as the plain value: a gap stays a gap, a zero denominator is
 any total that does not pin the base field are blank, rank is dense. Top N
 keeps ties at the cut and re-aggregates over the kept rows, so totals are of
 what is shown.
+
+## 2026-12-21 — dash: sheet and range protection is an editor-side guard at Store.commit
+
+- **Decision.** Protect Sheet / protected ranges in dash (`dash/src/protect.ts`) are a guard against
+  ACCIDENTAL edits, not security, and say so in the UI. No password (Excel's sheet password is not
+  security; a field that implied otherwise would be a promise the file cannot keep). Reader copies remain
+  the one real read-only mechanism.
+- **The seam.** `Store.guard`, asked first by `Store.commit` and `Store.runEdit` — before the collaboration
+  `beforePatch` hook, so a refused edit is never broadcast. `PATCH_POLICY` is a `Record<Patch['op'], …>`, so
+  a new patch op does not compile until it is classified guarded or exempt; `scripts/test-dash-protect.ts`
+  holds the classification against store.ts's union and drives every guarded op through a real Store.
+  An agent adding a write path that bypasses `commit` bypasses protection: don't.
+- **Not guarded, on purpose:** undo/redo (an inverse lands whole or not at all), a collaborator's op
+  (refusing it would diverge replicas — protection is local UX, as datavalid's `reject`), the protection
+  keys themselves, workbook structure (add/delete/rename/reorder sheets), and formula-only reference
+  rewrites carried by a sheet rename or deletion (Excel updates those on protected sheets too).
+- **Format.** `Sheet.protect {mode?}`, `Sheet.protectedRanges [{id, ref, desc?, mode?}]` (one LWW register
+  each, via `setSheetProps`), `CanvasCell.unlocked: true` (absent = locked, Excel's default; rides the cell's
+  content register under collab). Older builds round-trip all three and do not enforce them. `setSheetProps`
+  keys are default-DENY on a protected sheet (allowed: protection keys, name, frozen, comments) — a new
+  sheet-level key is refused there until it is listed in `SHEET_PROPS_ALLOWED`.

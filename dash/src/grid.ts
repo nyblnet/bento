@@ -2842,6 +2842,12 @@ export class Grid {
   /** The `.dg-sizer` the overlay lives in (its children are rebuilt by every paint). */
   get sizerEl(): HTMLElement { return this.table }
 
+  /** Asked before an in-cell editor opens (`key` is the A1 address on a
+   *  spreadsheet, null on a dataset); false keeps it shut. protectui.ts's
+   *  block mode — so a locked cell refuses BEFORE anything is typed, as
+   *  Excel's does. Every write is still guarded centrally (Store.guard). */
+  editGate?: (sheet: string, key: string | null) => boolean
+
   /**
    * The status bar's aggregate over the selection — the number people select
    * cells specifically to see.
@@ -4198,6 +4204,7 @@ export class Grid {
     if (!s || this.store.readOnly || this.cvEditing) return
     const ph = this.placed.length ? placedHit(this.placed, row, col) : null
     if (ph) { this.editPlaced(ph, row, col, cell, seed); return }
+    if (this.editGate && !this.editGate(s.id, canvasKey(row, col))) return
     this.cvEditing = { row, col }
     const key = canvasKey(row, col)
     cell.classList.add('dg-editing')
@@ -5023,6 +5030,7 @@ export class Grid {
     const s = this.sheet
     const col = s.columns.find((c) => c.id === colId)
     if (!col || this.store.readOnly) return
+    if (this.editGate && !this.editGate(s.id, null)) return
     // a computed column is defined by its expression; typing over one cell
     // would be a value the formula immediately contradicts
     if (col.formula) { this.onEditFormula?.(col); return }
