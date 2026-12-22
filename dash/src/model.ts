@@ -307,6 +307,8 @@ export type Step =
 export interface TableSheet {
   /** discussion threads — see the comments block at the foot of this file */
   comments?: Comment[]
+  /** Excel-style page setup, read only through pagesetup.ts `readPageSetup` */
+  pageSetup?: PageSetup
   id: string
   name: string
   kind: 'table'
@@ -393,6 +395,8 @@ export interface TableView {
 export interface CanvasSheet {
   /** discussion threads — see the comments block at the foot of this file */
   comments?: Comment[]
+  /** Excel-style page setup, read only through pagesetup.ts `readPageSetup` */
+  pageSetup?: PageSetup
   id: string
   name: string
   kind: 'canvas'
@@ -1101,6 +1105,7 @@ export const rowCount = (doc: DashDoc): number =>
 // TYPE-ONLY and therefore erased, so this does not create a runtime cycle with
 // chart.ts/viz3d.ts, which import model.ts back.
 import type { ChartBinding } from './chart.ts'
+import type { PageSetup } from './pagesetup.ts'
 import type { Viz3dBinding } from './viz3d.ts'
 
 /**

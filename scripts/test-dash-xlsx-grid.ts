@@ -376,6 +376,31 @@ console.log('\n— review: built-in date-time format 22 keeps its time of day')
   ok(classifyFormat('m/d/yyyy h:mm') === 'date', 'format 22\'s own code still classifies as a date')
 }
 
+console.log('\n— merges, page setup and the _xlfn spelling travel both ways on a spreadsheet')
+{
+  const X = await build({
+    sheets: [{
+      name: 'M', rows: `<row r="1"><c r="A1" t="str"><v>Title</v></c></row><row r="3"><c r="A3"><f>_xlfn.LET(_xlpm.x,2,_xlpm.x*3)</f><v>6</v></c></row>`,
+      after: '<mergeCells count="3"><mergeCell ref="A1:C1"/><mergeCell ref="B1:D2"/><mergeCell ref="E1:E4"/></mergeCells>'
+        + '<conditionalFormatting sqref="A1:A9"><cfRule type="cellIs" priority="1" operator="greaterThan"><formula>1</formula></cfRule></conditionalFormatting>'
+        + '<pageSetup orientation="landscape" paperSize="9"/>',
+    }],
+  })
+  const r = await importXlsx(X, { layout: 'grid', idPrefix: 'm' })
+  const g = r.sheets[0] as CanvasSheet
+  ok(JSON.stringify(g.merges) === '[{"r0":0,"c0":0,"r1":0,"c1":2},{"r0":0,"c0":4,"r1":3,"c1":4}]', `both good merges stay merged (${JSON.stringify(g.merges)})`)
+  const said = r.findings.filter((f) => f.code === 'merged-cells')
+  ok(said.length === 1 && said[0].message.includes('B1:D2') && !said[0].message.includes('A1:C1'), 'only the overlapping one is reported')
+  ok(r.findings.some((f) => f.code === 'conditional-format' && /: 1 /.test(f.message)), 'a conditional format a spreadsheet cannot hold is counted')
+  ok((g as unknown as { pageSetup?: { orientation?: string } }).pageSetup?.orientation === 'landscape', 'page setup is read')
+  ok(cell(g, 'A3').f === '=LET(x,2,x*3)', `LET is live, without its prefixes (${cell(g, 'A3').f})`)
+  const ws = new TextDecoder().decode((await readZip((await exportXlsx({ title: 't', sheets: [g] } as unknown as DashDoc, { at: new Date(0) })).bytes)).get('xl/worksheets/sheet1.xml'))
+  ok(/<\/sheetData><mergeCells count="2"><mergeCell ref="A1:C1"\/><mergeCell ref="E1:E4"\/><\/mergeCells>/.test(ws), 'merges go back out right after the cells')
+  ok(ws.includes('_xlfn.LET(_xlpm.x,2,_xlpm.x*3)'), 'and LET with the prefixes Excel needs')
+  ok(/orientation="landscape"/.test(ws) && ws.indexOf('<mergeCells') < ws.indexOf('<pageSetup'), 'and the page setup after them')
+  ok(/<dimension ref="A1:E4"\/>/.test(ws), `the sheet's extent covers its merges (${/<dimension[^>]*>/.exec(ws)?.[0]})`)
+}
+
 console.log('\n— the format: an older reader keeps what it does not know (PLATFORM §3)')
 {
   const doc = {

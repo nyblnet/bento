@@ -82,6 +82,7 @@ import { boxRef, canvasRules, columnRule, describeRule, refBox } from './dataval
 import { mergeRef, mergesOf, parseMergeRef, type Merge } from './merge.ts'
 import { dxfXml, readCondFmt, readDxfs, writeCondFmt } from './condfmtxlsx.ts'
 import type { CellStyle } from './condfmt.ts'
+import { pageSetupFromXl, pageSetupToXl, type PageSetup } from './pagesetup.ts'
 import { isTemporalPattern, isTimeOnlyPattern } from './datetime.ts'
 
 /**
@@ -1257,6 +1258,36 @@ const BARE_REF = /^\$?[A-Za-z]{1,3}\$?[1-9]\d*(?::\$?[A-Za-z]{1,3}\$?[1-9]\d*)?$
 const NUM_LITERAL = /^-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/
 const STR_LITERAL = /^"(?:[^"]|"")*"$/
 
+/**
+ * A worksheet's print elements → `sheet.pageSetup` fields (pagesetup.ts holds
+ * the mapping; this is only the scan). Each element is looked for at most once
+ * and they sit at the END of the part, after `<sheetData>`, so the scan starts
+ * there rather than walking every cell a second time.
+ */
+function readPrintSetupXml(xml: string): PageSetup {
+  const at = xml.search(/<\/(?:[A-Za-z0-9_.-]+:)?sheetData\s*>/)
+  const tail = at >= 0 ? xml.slice(at) : ''
+  const head = at >= 0 ? xml.slice(0, Math.min(at, 4096)) : xml.slice(0, 4096)
+  const plain = (e: { a: Attrs } | undefined): Record<string, string> | undefined => {
+    if (!e) return undefined
+    const o: Record<string, string> = {}
+    for (const [k, v] of e.a) o[k.replace(/^.*:/, '')] = v
+    return o
+  }
+  const fitPr = element(head, 'pageSetUpPr')
+  const hf = element(tail, 'headerFooter')
+  const oh = hf ? element(hf.body, 'oddHeader') : undefined
+  const of = hf ? element(hf.body, 'oddFooter') : undefined
+  return pageSetupFromXl({
+    pageSetup: plain(element(tail, 'pageSetup')),
+    printOptions: plain(element(tail, 'printOptions')),
+    pageMargins: plain(element(tail, 'pageMargins')),
+    fitToPage: !!fitPr && /^(1|true)$/.test(attr(fitPr.a, 'fitToPage') ?? ''),
+    oddHeader: oh ? unescapeXml(oh.body) : undefined,
+    oddFooter: of ? unescapeXml(of.body) : undefined,
+  })
+}
+
 /** The workbook's `<definedNames>`, as far as dash can carry them. */
 function readDefinedNames(wbXml: string, findings: XlsxFinding[]): NameImport {
   const names: Record<string, DefinedName> = {}
@@ -1672,11 +1703,19 @@ export async function importXlsx(
         if (tx) tableXml.push(tx)
       }
     }
+    // PAGE SETUP (pagesetup.ts): orientation, paper, scaling, margins, print
+    // options and the header/footer, only the fields the file states. Whichever
+    // kind of sheet the worksheet lands as, it prints the same.
+    const setup = readPrintSetupXml(xml)
+    const put = (read: TableSheet | CanvasSheet): void => {
+      if (Object.keys(setup).length) (read as unknown as Record<string, unknown>).pageSetup = setup
+      sheets.push(read)
+    }
     const parsed = readSheetCells(xml, shared)
     const layout = opts.layout ?? 'dataset'
     const ctx: SheetCtx = { liveNames, drops, tables: tableXml, parsed }
     if (layout === 'dataset' || tableXml.length) {
-      sheets.push(readOneSheet(xml, name, id, shared, styles, epoch1904, findings, opts, ctx))
+      put(readOneSheet(xml, name, id, shared, styles, epoch1904, findings, opts, ctx))
       continue
     }
     if (parsed.cells.length > GRID_CELL_LIMIT) {
@@ -1684,7 +1723,7 @@ export async function importXlsx(
         code: 'sheet-too-large', sheet: name,
         message: t('“{sheet}” has {n} filled cells, more than a spreadsheet here holds comfortably, so it came in as a dataset: typed columns built for volume.', { sheet: name, n: parsed.cells.length }),
       })
-      sheets.push(readOneSheet(xml, name, id, shared, styles, epoch1904, findings, opts, ctx))
+      put(readOneSheet(xml, name, id, shared, styles, epoch1904, findings, opts, ctx))
       continue
     }
     if (layout === 'auto' && looksTabular(parsed)) {
@@ -1697,11 +1736,22 @@ export async function importXlsx(
       if (cleanTable(table, trialFindings)) {
         findings.push(...trialFindings)
         for (const [k, v] of trialDrops) drops.set(k, v)
-        sheets.push(table)
+        put(table)
         continue
       }
     }
-    sheets.push(readGridSheet(parsed, name, id, styles, epoch1904, findings, liveNames))
+    // Conditional formats belong to a dataset's columns; a spreadsheet has none,
+    // so rules that came this way are counted rather than dropped in silence.
+    const cfRules = [...elements(xml, 'conditionalFormatting')].reduce((n, e) => n + [...elements(e.body, 'cfRule')].length, 0)
+    if (cfRules) {
+      findings.push({
+        code: 'conditional-format', sheet: name,
+        message: t('Conditional formatting rules not imported from “{sheet}”: {n} ({why}). The cells keep their values.', {
+          n: cfRules, sheet: name, why: t('a spreadsheet here has no conditional formats yet'),
+        }),
+      })
+    }
+    put(readGridSheet(parsed, name, id, styles, epoch1904, findings, liveNames))
   }
   if (carryNames) shiftNamesForImport(nameImport.names, drops)
 
@@ -2457,13 +2507,18 @@ function readGridSheet(
     code: 'as-spreadsheet', sheet: name,
     message: t('“{sheet}” came in as a spreadsheet, with its cells, formulas and formatting where Excel had them.', { sheet: name }),
   })
-  if (p.merges.length) {
+  // Merges stay merged. Only one this reader cannot use (unreadable, off the
+  // sheet, overlapping an earlier one) is reported, as the dataset path does.
+  const merges = mergesFromXlsx(p.merges)
+  const placedRefs = new Set(merges.map(mergeRef))
+  const lostMerges = p.merges.filter((r) => { const m = parseMergeRef(r); return !m || !placedRefs.has(mergeRef(m)) })
+  if (lostMerges.length) {
     findings.push({
       code: 'merged-cells', sheet: name,
-      message: p.merges.length === 1
-        ? t('“{sheet}” has a merged range ({list}). Its value stays in the top-left cell only, so a heading isn’t repeated across every cell it spanned.', { sheet: name, list: p.merges[0] })
+      message: lostMerges.length === 1
+        ? t('“{sheet}” has a merged range ({list}). Its value stays in the top-left cell only, so a heading isn’t repeated across every cell it spanned.', { sheet: name, list: lostMerges[0] })
         : t('“{sheet}” has {n} merged ranges ({list}). Each keeps its value in its top-left cell only, so a heading isn’t repeated across every cell it spanned.', {
-          sheet: name, n: p.merges.length, list: `${p.merges.slice(0, 3).join(', ')}${p.merges.length > 3 ? ', …' : ''}`,
+          sheet: name, n: lostMerges.length, list: `${lostMerges.slice(0, 3).join(', ')}${lostMerges.length > 3 ? ', …' : ''}`,
         }),
     })
   }
@@ -2513,6 +2568,7 @@ function readGridSheet(
     ...(Object.keys(rows).length ? { rows } : {}),
     ...(frozen.rows || frozen.cols ? { frozen } : {}),
     ...(validations.length ? { validations } : {}),
+    ...(merges.length ? { merges: merges.map((m) => ({ ...m })) } : {}),
   }
 }
 
@@ -3310,13 +3366,19 @@ function writeSheet(
   // comes home flatter than it left and the total sorts into the data.
   const table = totalsXml ? tablePart(sheet, cols, rows, index, findings) : undefined
 
+  // PAGE SETUP, in schema order: `<sheetPr>` first of all, the print elements
+  // after the validations and before `<tableParts>`. Both are '' for a sheet
+  // with no setup, so such a sheet exports exactly as it always did.
+  const print = pageSetupToXl((sheet as unknown as Record<string, unknown>).pageSetup)
+
   return {
     xml: `${DECL}<worksheet xmlns="${MAIN_NS}" xmlns:r="${REL_NS}">` +
+      (print.sheetPr ? `<sheetPr>${print.sheetPr}</sheetPr>` : '') +
       `<dimension ref="A1:${colToLetters(Math.max(0, cols.length - 1))}${Math.max(1, lastRow)}"/>` +
       `<sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews>` +
       '<sheetFormatPr defaultRowHeight="15"/>' +
       (widths ? `<cols>${widths}</cols>` : '') +
-      `<sheetData>${out.join('')}${totalsXml}</sheetData>${cf.xml}${dv}` +
+      `<sheetData>${out.join('')}${totalsXml}</sheetData>${cf.xml}${dv}${print.tail}` +
       (table ? '<tableParts count="1"><tablePart r:id="rIdT"/></tableParts>' : '') +
       '</worksheet>',
     ...(table ? { table } : {}),
@@ -3372,6 +3434,7 @@ function writeGridSheet(
   refs: ExcelRefs,
 ): { xml: string; table?: string } {
   const byRow = new Map<number, Array<{ col: number; cell: CanvasCell }>>()
+  let sparklines = 0
   let lastRow = 0
   let lastCol = 0
   const src = typeof sheet.cells === 'object' && sheet.cells ? sheet.cells : {}
@@ -3416,7 +3479,8 @@ function writeGridSheet(
         // No cached value: dash computes it on paint and never stores it, and
         // `fullCalcOnLoad` makes every consumer compute it on open.
         const body = toExcelFormula(live.replace(/^=/, ''), sheet.name, refs)
-        cells.push(`<c r="${ref}" s="${style}"><f>${escapeXml(body)}</f></c>`)
+        if (/\bSPARKLINE\s*\(/i.test(body)) sparklines++
+        cells.push(`<c r="${ref}" s="${style}">${formulaXml(body, ref, undefined)}</c>`)
         continue
       }
       if (kept) {
@@ -3457,14 +3521,25 @@ function writeGridSheet(
     .map((e) => ruleXml(e.rule, e.ref, sheet.name, e.ref, findings))
     .filter(Boolean)
 
+  if (sparklines) {
+    findings.push({
+      code: 'formula-not-live', sheet: sheet.name,
+      message: t('Cells on “{sheet}” use SPARKLINE, which Excel doesn’t have. The formulas were exported as written, with no value, and Excel shows #NAME? there until they are replaced with its own sparklines (Insert ▸ Sparklines).', { sheet: sheet.name }),
+    })
+  }
+  for (const m of mergesOf(sheet)) { lastRow = Math.max(lastRow, m.r1); lastCol = Math.max(lastCol, m.c1) }
+  const print = pageSetupToXl((sheet as unknown as Record<string, unknown>).pageSetup)
+
   return {
     xml: `${DECL}<worksheet xmlns="${MAIN_NS}" xmlns:r="${REL_NS}">` +
+      (print.sheetPr ? `<sheetPr>${print.sheetPr}</sheetPr>` : '') +
       `<dimension ref="A1:${colToLetters(lastCol)}${lastRow + 1}"/>` +
       `<sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews>` +
       '<sheetFormatPr defaultRowHeight="15"/>' +
       (widths ? `<cols>${widths}</cols>` : '') +
-      `<sheetData>${out.join('')}</sheetData>` +
+      `<sheetData>${out.join('')}</sheetData>${mergeCellsXml(sheet as { merges?: unknown })}` +
       (dv.length ? `<dataValidations count="${dv.length}">${dv.join('')}</dataValidations>` : '') +
+      print.tail +
       '</worksheet>',
   }
 }
@@ -3671,12 +3746,10 @@ export const xlsxFileName = (title: string): string =>
 //
 // THE CODEC, BOTH WAYS, FOR THE SPREADSHEET KIND. `<mergeCells>` is a list of
 // A1 rectangles after `<sheetData>` (ECMA-376 Part 1 §18.3.1.55); dash's
-// `CanvasSheet.merges` is the same list, 0-based. Today an .xlsx worksheet
-// lands as a DATASET, which has no merges — there the merge is read only to
-// find the header (`titleRowAbove`) and reported as `merged-cells` — and
-// export writes datasets only. So these two are what the spreadsheet-kind
-// import and export (docs/dash-sheet-kinds.md: "an xlsx worksheet becomes a
-// spreadsheet") call, held by scripts/test-dash-merge.ts until then.
+// `CanvasSheet.merges` is the same list, 0-based. `readGridSheet` and
+// `writeGridSheet` call these two; a worksheet that lands as a DATASET has no
+// merges, so there one is read only to find the header (`titleRowAbove`) and
+// reported as `merged-cells`.
 
 /**
  * `<mergeCell ref>` values → merges. Validated as every file read is

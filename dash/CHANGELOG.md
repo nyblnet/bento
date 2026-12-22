@@ -331,6 +331,32 @@ status is the authority. The first published version will say so here.
   chart, losing only the fill, the hole or the lines; a kind from a later build
   is kept and drawn as columns.
 
+## [Unreleased]
+
+- **Page setup, as in Excel, saved with the sheet.** Print ▸ Page setup… sets
+  orientation, paper (Letter, A4, Legal, A3), margins and scaling — a custom
+  %, fit all columns on one page, fit all rows on one page, or fit the sheet
+  on one page — plus gridlines, row and column headings, centring on the page
+  and a header and footer with page numbers ("Page 3 of 12", the sheet name,
+  the workbook name, the date). On a spreadsheet sheet it also sets a **print
+  area** (typed, or taken from the selection) and **rows to repeat at top**,
+  which print again at the top of every page. Each choice can be left to the
+  Print dialog instead. The setup is a new optional `pageSetup` field on the
+  sheet (older builds keep it untouched), syncs to collaborators as one value,
+  is one undo step, and goes to and from Excel's `pageSetup`, `printOptions`,
+  `pageMargins` and `headerFooter` on exported and imported datasets.
+  Page numbers print through CSS `@page` margin boxes, which Chromium-based
+  browsers draw; elsewhere the page prints without them.
+  Deferred: exact margins in inches (Excel's are mapped onto narrow, normal
+  and wide), print area and title rows on dataset sheets, page break preview,
+  and Print_Area / Print_Titles in xlsx for spreadsheet sheets until dash
+  exports those sheets to Excel.
+  An Excel "fit to W pages wide by H tall" the presets cannot say (2 by 3,
+  say) shows in the dialog as its own choice and is kept on OK, never
+  rewritten to one page; and fitting to one page wide no longer drops the
+  last column onto a second page when the fitted width rounds a hair over
+  the paper's.
+
 ## [0.3.0] — unreleased
 
 The version that came out of watching somebody use 0.2.0.

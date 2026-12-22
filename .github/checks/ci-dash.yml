@@ -83,6 +83,14 @@ jobs:
         # cell; no value text under Show Icon Only; exactly INT(n×10%) cells
         # filled; a set name that is not built in draws nothing and runs nothing.
         run: node scripts/test-dash-cf-icons-browser.mjs
+      - name: Page setup reaches the paper
+        # Print ▸ Page setup… on a 120-row, 14-column spreadsheet, printed to
+        # PDF and read back page by page: landscape pages are wider than tall,
+        # the title row is on page 2 (and is not without it), Page i of n on
+        # every page, fit all columns puts the last column on page 1, fit
+        # sheet on one page is one page, Legal is 8.5x14in, a print area from
+        # the selection prints only its cells, and a hostile header is text.
+        run: node scripts/test-dash-pagesetup-browser.mjs
       - name: dash first run — boot, audit locale, formula dialog, keyboard
         # A stored x-pseudo or malformed language tag still boots; swept
         # strings (Total, SUM/AVG, chart kind, xlsx/CSV notices) answer to the

@@ -244,7 +244,7 @@ const KEEP_ENGLISH = new Map<string, string>([
 // Sheets and Airtable use for a web address.
 const SAME_AS_ENGLISH: Record<string, string[]> = {
   es: ['Total', 'Editor', 'General', 'Series', 'URL'],
-  fr: ['Auto', 'Date', 'Description', 'Format', 'Orientation', 'Portrait', 'Source', 'Surface', 'Total', 'Type', 'URL'],
+  fr: ['Auto', 'Date', 'Description', 'Format', 'Orientation', 'Portrait', 'Source', 'Surface', 'Total', 'Type', 'URL', 'Page &P'],
   // Japanese and Simplified-Chinese Excel name a new sheet "Sheet2" too, and a
   // name that matches the reader's own Excel is the whole point of the key.
   ja: ['OK', 'Sheet{n}', 'URL'],

@@ -18938,3 +18938,23 @@ placed-table rendering):
   (PLATFORM §3). An unknown kind is kept in the file and drawn as columns.
 - **Kernel gap.** Stacked/100% stacked, horizontal bar and waterfall need `kernel/src/charts.ts` (see the claude/dash-chart-kinds PR
   body); new dash types for them should be further variants of `bar`/`line`, for the same reason.
+
+## 2026-12-21 — dash page setup is a sheet field; the sheet's choice wins over the Print dialog's
+
+- **Decision (agent, dash zone; open to the maintainer).** Excel's Page Setup is `sheet.pageSetup`
+  (dash/src/pagesetup.ts): optional, every field optional, written only as one whole value through
+  `setSheetProps` (one LWW register, one undo step). A field the sheet sets wins over the reader's Print dialog
+  choice for that sheet; a field it leaves absent stays the reader's (paper size is often a fact about the
+  printer in the room, so "From the Print dialog" is offered for every choice). A workbook without the field
+  prints exactly as before (same `@page` rule, same markup).
+- **Page numbers.** Header/footer are Excel code strings (`&CPage &P of &N`), kept verbatim for xlsx, printed
+  through `@page` margin boxes on a named page per sheet. Chromium draws margin boxes with `counter(pages)`
+  (M131+, measured in the browser rig); an engine without them prints the sheet without the header/footer.
+  This supersedes print.ts's earlier "no page numbers" note for sheets that carry a setup.
+- **Print area and rows to repeat at top** are spreadsheet-sheet (canvas) fields only: a dataset's rows move with
+  every sort and filter, and its column headings already repeat on every page. The print area is clamped to the
+  used range when printed.
+- **xlsx.** Dataset sheets export/import `pageSetup`, `printOptions`, `pageMargins`, `fitToPage` and
+  `headerFooter`; margins map onto narrow/normal/wide by the left margin. `printOptions` absent on import leaves
+  gridlines/headings to dash's default (on) rather than Excel's (off). `_xlnm.Print_Area`/`_xlnm.Print_Titles`
+  codecs exist (pagesetup.ts) and wait for canvas sheets to travel through xlsx.
