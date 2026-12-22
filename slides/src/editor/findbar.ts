@@ -25,6 +25,7 @@ import { t } from '../i18n'
 import { lsJson, lsSetJson } from '../../../kernel/src/storage.ts'
 import { MOD } from './commands'
 import type { NotesPaneHandle } from './notespane'
+import { slideNumber } from '../a11y'
 import { HIT_CAP, compileQuery, fieldKey, findAll, findInPlain, replaceAll, replaceHit, type FindHit, type FindOpts } from '../findreplace'
 
 /** ⌘F on a Mac (Ctrl+F there is the text fields' forward-character), Ctrl+F elsewhere */
@@ -203,9 +204,7 @@ export function mountFindBar(ctx: { store: Store; host: HTMLElement; notes: Note
     if (!h || !shown) { where.textContent = ''; where.hidden = true; return }
     const slide = store.doc.slides[slideIndex(h.field.slideId)]
     // the number the sidebar shows: a state carries its parent's
-    const numbered = store.doc.slides.filter((s) => !s.stateOf)
-    const parent = slide?.stateOf ? store.doc.slides.find((s) => s.id === slide.stateOf) : slide
-    const n = parent ? numbered.indexOf(parent) + 1 : 0
+    const n = slideNumber(store.doc, slideIndex(slide?.stateOf ?? h.field.slideId)).replace('·', '')
     const parts = [t('Slide {n}', { n })]
     if (slide?.stateOf && slide.name) parts.push(slide.name)
     const k = h.field.kind
