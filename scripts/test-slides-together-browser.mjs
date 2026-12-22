@@ -76,6 +76,11 @@ try {
   console.log('\n1. a theme, then an outline and a template\n')
   await theme('aurora')
   ok(dressed(await slides()), 'Aurora lays its backdrop on the slide')
+  // the layout kept for older builds is not offered here: Blank already is it
+  await p.click('.ed-sidebar .ed-thumb-add, .ed-sidebar button:has-text("New slide")'); await p.waitForSelector('.ed-layoutpick-item')
+  const offered = await p.evaluate(() => ({ kept: (window.bento.doc.layouts ?? []).map((l) => l.id).join(), names: [...document.querySelectorAll('.ed-layoutpick-name')].map((e) => e.textContent), heads: [...document.querySelectorAll('.ed-layoutpick-h')].length }))
+  ok(offered.kept === 'layout-theme-backdrop' && offered.names.length === 9 && !offered.names.some((n) => /backdrop/i.test(n)) && offered.heads === 1, `the layout kept for older builds is not in the picker (${offered.names.length} layouts, ${offered.heads} heading)`)
+  await p.keyboard.press('Escape'); await p.mouse.click(700, 890)
   const beforeOutline = await snap()
   await run('Slides from outline', 'slides-from-outline')
   await p.waitForSelector('.ed-outline-text')

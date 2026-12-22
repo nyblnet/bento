@@ -1652,6 +1652,15 @@ export function applyLayout(
  * collaborators applying the same theme meet on the same CRDT nodes).
  */
 export const BACKDROP_IDS = ['theme-backdrop', 'theme-backdrop-glow', 'theme-backdrop-motif'] as const
+/**
+ * The one layout a backdrop theme keeps in `doc.layouts` (themes.ts
+ * keepBackdropLayout), for builds released before backdrops: their
+ * layoutElementIds knows only the ids that some layout holds, and Apply layout
+ * there lifts every other element above the new content, so an opaque backdrop
+ * would hide it. Holding the ids here makes those builds drop it instead. The
+ * layout picker leaves it out: the built-in Blank already wears the backdrop.
+ */
+export const BACKDROP_LAYOUT_ID = 'layout-theme-backdrop'
 /** Is this element one of a theme's backdrop layers? Id AND role, so an author's own element never is. */
 export const isBackdrop = (el: { id: string; role?: string }): boolean =>
   el.role === 'backdrop' && (BACKDROP_IDS as readonly string[]).includes(el.id)

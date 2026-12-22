@@ -185,8 +185,9 @@ pre-1.0.
   the Themes panel, now docked beside the slide, hover over a theme (or
   arrow to it) to see it on the slide itself before you apply it; nothing
   changes until you click. Works offline, and older versions of Bento show
-  the same backdrop (applying a layout there puts it in front of the slide's
-  content: undo, or send it to the back).
+  the same backdrop. Applying a layout there takes the backdrop off that
+  slide; choosing the theme again here puts it back. (Older versions list it
+  as a layout of the deck's own, "Theme backdrop".)
 
 ## [1.3.2] — 2026-12-10
 

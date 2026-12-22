@@ -7,7 +7,7 @@ import type { Store } from '../store'
 import {
   FORMAT_VERSION,
   MEDIA_EMBED_BUDGET,
-  applyChartPalette, applyLayout, builtinLayouts, defaultChart, defaultCode, defaultImage, defaultMedia, defaultShape, defaultTable, defaultText,
+  BACKDROP_LAYOUT_ID, applyChartPalette, applyLayout, builtinLayouts, defaultChart, defaultCode, defaultImage, defaultMedia, defaultShape, defaultTable, defaultText,
   instantiateLayout, isLightBg, layoutElementIds, newDocId, parseDoc, readableInk, syncLinkedChart, uid,
   paginates,
   type ChartElement, type ShapeKind, type ShapeElement, type Slide, type SlideElement, type TableElement } from '../model'
@@ -2440,7 +2440,9 @@ export class Editor {
       pick.appendChild(t)
     }
     const sections: Array<[string, Slide[], boolean]> = [[t('Built-in'), dressLayouts(doc, builtinLayouts(doc.size, paletteOf(doc))), false]]
-    if (doc.layouts?.length) sections.push([t('This document'), doc.layouts, true])
+    // the theme's own layout is for older builds (model.ts BACKDROP_LAYOUT_ID)
+    const own = (doc.layouts ?? []).filter((l) => l.id !== BACKDROP_LAYOUT_ID)
+    if (own.length) sections.push([t('This document'), own, true])
     for (const [label, layouts, custom] of sections) {
       const h = div('ed-layoutpick-h')
       h.textContent = label

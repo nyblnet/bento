@@ -841,6 +841,78 @@ console.log('\n10. a backdrop theme is one undo step\n')
   ok(laid === 5 && strip(json(store.doc)) === strip(snap), `undo after Aurora restores the deck exactly, backdrops gone (${laid} slides had one)`)
 }
 
+console.log('\n11. the layout that older builds need\n')
+{
+  const RID = 'layout-theme-backdrop'
+  const IDS = ['theme-backdrop', 'theme-backdrop-glow', 'theme-backdrop-motif']
+  const ours = (d: BentoDoc) => (d.layouts ?? []).filter((l) => l.id === RID)
+  const styled = (id: string, d = legacyDeck()) => { applyTheme(d, theme(id)); return d }
+  // what a build released before backdrops knows: only ids some layout holds
+  const released = (d: BentoDoc) => new Set([...builtinLayouts(), ...(d.layouts ?? [])].flatMap((l) => l.elements.map((e) => e.id)))
+  const relaid = (d: BentoDoc, i: number) => applyLayout(d.slides[i], builtinLayouts(d.size).find((l) => l.id === 'layout-title-content')!, released(d))
+  const over = (els: SlideElement[]) => els.some((e) => e.role === 'backdrop')
+  for (const id of ['aurora', 'dune', 'blueprint', 'bloom']) {
+    const d = styled(id)
+    const worn = d.slides.map((s, i) => i).filter((i) => d.slides[i].elements.some((e) => e.role === 'backdrop'))
+    const bare = clone(d)
+    bare.layouts = (bare.layouts ?? []).filter((l) => l.id !== RID)
+    ok(worn.length === 5 && worn.every((i) => !over(relaid(d, i))) && worn.every((i) => over(relaid(bare, i))),
+      `${id}: Apply layout in a released build drops the backdrop on all ${worn.length} slides (without the layout it covers them)`)
+    ok(json(ours(d)[0]?.elements.map((e) => e.id)) === json(IDS), `${id}: one layout, holding every backdrop id`)
+  }
+  // never piles up, never touches the author's own
+  const d = legacyDeck()
+  const mine = instantiateLayout(builtinLayouts(d.size)[1])
+  d.layouts = [{ ...mine, id: 'mine', name: 'Mine' }]
+  const seen: string[] = []
+  for (const id of ['aurora', 'dune', 'aurora', 'classic', 'bloom', 'blueprint', 'blueprint', 'swiss', 'dune']) { applyTheme(d, theme(id)); seen.push((d.layouts ?? []).map((l) => (l.id === RID ? '+' : l.id)).join('')) }
+  ok(seen.join(' ') === 'mine+ mine+ mine+ mine mine+ mine+ mine+ mine mine+', `switching themes keeps one, last, and a flat theme takes it away (${seen.join(' ')})`)
+  const e = styled('classic', styled('aurora'))
+  ok(!('layouts' in e) && !('layouts' in styled('classic')), 'a deck with no layouts of its own is left with none')
+  const f = legacyDeck(); f.layouts = []
+  ok(json(styled('classic', f).layouts) === '[]', 'a flat theme does not touch an empty list')
+  // a deck themed before this, or whose layout was deleted in an older build
+  const old = styled('aurora')
+  delete old.layouts
+  ok(tryTheme!(old, old.slides[0], theme('aurora')).changed, 'without it, a click on the theme worn is a change…')
+  const again = styled('aurora', clone(old))
+  ok(ours(again).length === 1 && !tryTheme!(again, again.slides[0], theme('aurora')).changed, '…that adds it, once')
+  const hand = clone(old)
+  redressSlide!(hand, hand.slides.find((s) => s.elements.some((x) => x.role === 'backdrop'))!)
+  const sized = clone(old)
+  sized.size = { width: 1080, height: 1080 }
+  fitBackdrops!(sized)
+  ok(ours(hand).length === 1 && canon(ours(hand)) === canon(ours(again)) && ours(sized).length === 1 && ours(sized)[0].elements.every((x) => x.w === 1080 && x.h === 1080),
+    'so does dressing one slide, or a page-size change, at the new size')
+  // the format: gate, schema keys, one undo step
+  const l = ours(again)[0]
+  ok(canon(sanitizeSlide(clone(l))) === canon(l), 'the untrusted gate keeps it whole')
+  const errs = validateDoc(again).findings.filter((x) => x.severity !== 'info' && json(x).includes('layout-theme'))
+  ok(errs.length === 0, `validate() has nothing to say about it${errs.length ? ': ' + json(errs[0]) : ''}`)
+  const store = new Store(legacyDeck())
+  store.commit(() => applyTheme(store.doc, theme('aurora')))
+  const had = ours(store.doc).length
+  store.undo()
+  const gone = ours(store.doc).length
+  store.redo()
+  ok(had === 1 && gone === 0 && ours(store.doc).length === 1, 'undo takes it back with the theme, redo returns it')
+  // two people at once
+  for (const [x, y] of [['aurora', 'aurora'], ['aurora', 'dune'], ['aurora', 'classic'], ['classic', 'blueprint']]) {
+    const mk = (actor: string) => { const doc = legacyDeck(); const st = new SyncState(actor); st.adopt(doc as never); return { doc, st, was: json(doc) } }
+    const a = mk('aaaa'), b = mk('zzzz')
+    const flush = (r: ReturnType<typeof mk>) => { const ops = r.st.diff(JSON.parse(r.was), r.doc as never, { text: true }); r.was = json(r.doc); return ops }
+    applyTheme(a.doc, theme(x)); applyTheme(b.doc, theme(y))
+    const oa = flush(a), ob = flush(b)
+    a.st.apply(a.doc as never, ob); b.st.apply(b.doc as never, oa)
+    const covered = a.doc.slides.some((s, i) => s.elements.some((q) => q.role === 'backdrop') && over(relaid(a.doc, i)))
+    ok(canon(a.doc) === canon(b.doc) && ours(a.doc).length <= 1, `${x} against ${y} at once: both copies agree, at most one layout`)
+    if (x !== 'classic' && y !== 'classic') ok(!covered, '…and a released build still covers nothing, whatever the mix')
+    applyTheme(a.doc, theme(y))
+    b.st.apply(b.doc as never, flush(a))
+    ok(canon(a.doc) === canon(b.doc) && ours(a.doc).length === (y === 'classic' ? 0 : 1), '…and the next theme click settles it')
+  }
+}
+
 // type-only use, so the import is checked
 const _t: DeckTheme | undefined = BUILTIN_THEMES[0]
 void _t

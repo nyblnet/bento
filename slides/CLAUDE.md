@@ -444,7 +444,11 @@ anim, charts, i18n, sync), shared by every app.
   ("back" is just above them: the base is opaque), `layoutElementIds`
   counts them so an undressed `applyLayout` drops
   them rather than paint them over content (pass layouts through
-  `dressLayouts` to carry them), and page-size edits call `fitBackdrops`.
+  `dressLayouts` to carry them), and page-size edits call `fitBackdrops`. A backdrop theme also keeps ONE
+  layout in `doc.layouts` (`BACKDROP_LAYOUT_ID`, `keepBackdropLayout`) holding
+  every backdrop id: builds released before backdrops drop only elements whose
+  id some layout holds, and would otherwise lift the opaque backdrop over the
+  content on Apply layout. The picker hides it; never remove it as unused.
   Not `slide.background`: a ref flattens a gradient string to one hex.
   **The hover preview is DOM-only** (`canvas.showThemePreview` over the
   surface, fed a `previewDoc` copy): never commit, touch or mutate

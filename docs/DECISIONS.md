@@ -19094,3 +19094,26 @@ and its mutant rig.
   IndexedDB writes, the unsaved dot, a second tab). The card docks beside the slide over a clear scrim.
 - **New themes keep fingerprints distinct** (background, ink, accent 1, body face), so `themeMatches` /
   `galleryStyled` never confuse two; a "variant" never reuses another theme's palette.
+
+## 2026-12-22 — A backdrop theme keeps one layout in the deck, for builds released before backdrops
+
+Supersedes the "A SHIPPED build has no such ids" part of 2026-12-21, Theme backdrops. Owner's choice.
+
+- **Why.** `applyLayout` paints every element no layout owns ABOVE the new content. Released builds know only
+  the ids held by the built-ins and by `doc.layouts`, so Apply layout there lifted the opaque backdrop over the
+  slide, which looked blank, for everyone in a live session too.
+- **What.** `applyTheme` keeps one layout, id `layout-theme-backdrop` (`BACKDROP_LAYOUT_ID`), in `doc.layouts`.
+  A released build then drops the backdrop from that slide and its text stays visible. No new field, and nothing
+  a released build reads differently. Checked against the published 1.2.9, 1.3.0 and 1.3.2, live session included.
+- **It holds all three backdrop ids**, those the theme's page does not draw as hidden shapes: a slide may wear
+  the emphasis backdrop, or a mix of two themes chosen at the same moment.
+- **One, last, rebuilt in place.** Every theme change rewrites it and a theme without a backdrop removes it, so
+  switching never piles them up. The author's own layouts are not touched. Same undo step as the theme.
+- **Hidden in this build's layout picker** (the built-in Blank already wears the backdrop). A released build lists
+  it under This document as "Theme backdrop": a blank slide in the theme, and applying it there puts a lost
+  backdrop back. The name is stored in the file, so it is English.
+- **Opening a deck writes nothing.** A deck themed before this, or whose layout someone deleted in a released
+  build, gets it at the next theme click, page-size change, or slide dressed by hand, outline or template.
+- **`doc.layouts` syncs as one register, last writer wins.** Someone saving a layout of their own at the very
+  moment another person changes theme can lose one of the two writes. That was already so for two people saving
+  layouts; a backdrop theme now writes the list too. The next theme click restores this one.

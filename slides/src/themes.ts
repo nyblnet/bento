@@ -42,7 +42,7 @@
 // ordinary diff for collaborators.
 
 import type { BentoDoc, ShapeElement, Slide, SlideElement, TextElement } from './model.ts'
-import { BACKDROP_IDS, builtinLayouts, chartColorsFor, deriveChartPalette, FONT_STACK, isBackdrop } from './model.ts'
+import { BACKDROP_IDS, BACKDROP_LAYOUT_ID, builtinLayouts, chartColorsFor, deriveChartPalette, FONT_STACK, isBackdrop } from './model.ts'
 import { canonicalAlphaRefs, formatThemeRef, keepAlpha, OWN_ALPHA, paletteOf, parseThemeRef, resolveRef, resolveThemeRefs, setColor, type Palette } from './palette.ts'
 import { LIMITS } from './untrusted.ts'
 import { syncTokenRefs } from './tokens.ts'
@@ -440,8 +440,10 @@ const HEADING_ROLES = new Set(['title', 'quote'])
 const isHeading = (el: TextElement, doc: BentoDoc) =>
   HEADING_ROLES.has(el.role ?? '') || (el.fontSize ?? 0) >= 0.055 * doc.size.height
 
-/** Every slide-shaped holder: the slides, then the document's own layouts. */
-const holdersOf = (doc: BentoDoc): Slide[] => [...doc.slides, ...(doc.layouts ?? [])]
+const isBackdropLayout = (l: Slide) => l.id === BACKDROP_LAYOUT_ID
+/** Every slide-shaped holder: the slides, then the document's own layouts (the
+ *  theme's own one apart: keepBackdropLayout makes it whole). */
+const holdersOf = (doc: BentoDoc): Slide[] => [...doc.slides, ...(doc.layouts ?? []).filter((l) => !isBackdropLayout(l))]
 
 /** The deck's heading face before the restyle: the theme's when it names one,
  *  else what most of its titles are set in when that is not the body face. */
@@ -556,6 +558,7 @@ export function applyTheme(doc: BentoDoc, th: DeckTheme): ApplyResult {
   // emphasis colour, now that the palette is the theme's; any other theme's
   // goes. Its literals are resolved already, so the settle below leaves them.
   for (const s of holdersOf(doc)) res.backdrops += dressSlide(doc, s, th, inverted)
+  keepBackdropLayout(doc, th, inverted)
 
   // 5. charts still on the deck's palette, and their type
   const newChart = chartColorsFor(t)
@@ -842,7 +845,40 @@ export function dressSlide(doc: BentoDoc, s: Slide, th: DeckTheme | null, invert
  */
 export function redressSlide(doc: BentoDoc, s: Slide): number {
   const th = galleryStyled(doc)
-  return dressSlide(doc, s, th, !!th && rgbOf(doc.theme.background) === rgbOf(th.palette.tx1))
+  const inverted = !!th && rgbOf(doc.theme.background) === rgbOf(th.palette.tx1)
+  const n = dressSlide(doc, s, th, inverted)
+  // a deck themed before the layout existed (or that lost it) gets it here
+  if (th && n && !doc.layouts?.some(isBackdropLayout)) keepBackdropLayout(doc, th, inverted)
+  return n
+}
+
+/**
+ * The layout that makes released builds treat the backdrop as a layout's own
+ * (model.ts BACKDROP_LAYOUT_ID): one per deck, always last, rebuilt for each
+ * theme and gone with a theme that has no backdrop, so switching never piles
+ * them up. It holds EVERY backdrop id — a layer this theme's page does not
+ * draw is there hidden — because a slide may carry the emphasis backdrop, or
+ * two people's themes mixed. Those builds list it under This document, where
+ * it is a blank slide in the theme; its name is in the file, so in English.
+ */
+function keepBackdropLayout(doc: BentoDoc, th: DeckTheme, inverted: boolean) {
+  const own = (doc.layouts ?? []).filter((l) => !isBackdropLayout(l))
+  if (!th.backdrop || own.length >= LIMITS.slides) {
+    if (!doc.layouts?.some(isBackdropLayout)) return
+    if (own.length) doc.layouts = own
+    else delete doc.layouts
+    return
+  }
+  const page: BackdropSlot = inverted ? 'tx1' : 'bg1'
+  const drawn = backdropFor(doc, page, 'page', th)
+  const elements = BACKDROP_IDS.map((id): ShapeElement => drawn.find((el) => el.id === id) ?? {
+    id, type: 'shape', shape: 'rect', x: 0, y: 0, w: Math.round(doc.size.width), h: Math.round(doc.size.height),
+    rotation: 0, opacity: 1, fill: 'transparent', stroke: 'transparent', strokeWidth: 0, radius: 0, role: 'backdrop', locked: true, hidden: true,
+  })
+  doc.layouts = [...own, {
+    id: BACKDROP_LAYOUT_ID, name: 'Theme backdrop', background: doc.theme.background, themeRefs: { background: page },
+    transition: 'fade', notes: '', elements,
+  }]
 }
 
 /**
@@ -873,8 +909,8 @@ export function fitBackdrops(doc: BentoDoc): boolean {
   const inverted = invertedDeck(doc)
   const W = Math.round(doc.size.width), H = Math.round(doc.size.height)
   let changed = false
-  for (const s of holdersOf(doc)) {
-    if (!s.elements.some(isBackdrop)) continue
+  for (const s of [...doc.slides, ...(doc.layouts ?? [])]) {
+    if (!s.elements.some(isBackdrop) || (th?.backdrop && isBackdropLayout(s))) continue
     const was = JSON.stringify(s.elements)
     if (th?.backdrop) dressSlide(doc, s, th, inverted)
     else for (const el of s.elements) {
@@ -882,6 +918,11 @@ export function fitBackdrops(doc: BentoDoc): boolean {
       el.x = 0; el.y = 0; el.w = W; el.h = H
     }
     if (JSON.stringify(s.elements) !== was) changed = true
+  }
+  if (th?.backdrop) {
+    const was = JSON.stringify(doc.layouts)
+    keepBackdropLayout(doc, th, inverted)
+    if (JSON.stringify(doc.layouts) !== was) changed = true
   }
   return changed
 }
