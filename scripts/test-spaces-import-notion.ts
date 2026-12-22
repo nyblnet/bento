@@ -188,6 +188,25 @@ section('Notion export: parentheses in a linked name')
   eq(rel?.k === 'list' ? rel.items : rel, ['Meeting (Q3)', 'Notes'], 'a relation to a title with ( ) keeps the title whole')
 }
 
+section('Notion export: a two-way relation, and one that points outside the export')
+{
+  const H = (k: number) => k.toString(16).padStart(32, '0')
+  const md = (t: string, k: number) => `${t.replace(/ /g, '%20')}%20${H(k)}.md`
+  const task = (k: number) => `T${k} (Tasks%20${H(1)}/${md(`T${k}`, 10 + k)})`, proj = (k: number) => `P${k} (Projects%20${H(2)}/${md(`P${k}`, 20 + k)})`
+  const m = plan([
+    { path: `Projects ${H(2)}.csv`, text: `Name,Tasks\nP1,"${task(1)}, ${task(2)}"\nP2,${task(3)}\n` },
+    { path: `Tasks ${H(1)}.csv`, text: `Name,Project,Ref\nT1,${proj(1)},Gone (Gone%20${H(99)}.md)\nT2,${proj(1)},\nT3,${proj(2)},T1 (Tasks%20${H(1)}/${md('T1', 11)})\n` },
+    ...[1, 2, 3].map((k) => ({ path: `Tasks ${H(1)}/T${k} ${H(10 + k)}.md`, text: `# T${k}\n` })),
+    ...[1, 2].map((k) => ({ path: `Projects ${H(2)}/P${k} ${H(20 + k)}.md`, text: `# P${k}\n` })),
+  ])
+  const rel = m.fields?.filter((f) => f.vt === 'relation') ?? []
+  eq(rel.map((f) => [f.label, f.back]), [['Project', 'Tasks']], 'Notion writes both sides; one is stored, and the other names the way back')
+
+  eq([props(byTitle(m, 'T1')!)['project-2'], props(byTitle(m, 'T3')!)['project-2']], [[byTitle(m, 'P1')!.id], [byTitle(m, 'P2')!.id]], 'each task points at its project page (beside the tracker\'s own text field called Project)')
+  ok(!byTitle(m, 'P1')!.blocks.some((b) => b.type === 'prop'), 'and the project stores nothing: its tasks are worked out')
+  eq([m.fields?.find((f) => f.label === 'Ref')?.vt, props(byTitle(m, 'T1')!).ref], ['labels', ['Gone']], 'a column naming a page that is not here stays its titles, all of it')
+}
+
 section('Notion export: the database')
 eq(n.report.databases, [{ title: 'Tasks', rows: 3 }], 'the `_all` CSV is the one read (3 rows, not the filtered 1)')
 const view = tasks.blocks.find((b) => b.type === 'view') as (Block & { source?: { under?: string } }) | undefined
@@ -196,8 +215,10 @@ eq(tasks.width, 'full', 'a database of many columns takes the full width')
 eq(n.plan.pages.filter((p) => p.parent === tasks.id).map((p) => p.title), ['Write spec', 'Ship it', 'No page, yet'], 'rows keep the CSV\'s order')
 const sp = props(spec)
 eq([sp.status, sp.estimate, sp.due, sp['due-end'], sp.tags, sp.done, sp.owner, sp.related],
-  ['doing', 3, '2023-12-01', '2023-12-05', ['design', 'urgent'], 'yes', 'alice', ['Notes']],
-  'each cell typed: select onto the tracker\'s own option, number, date range, multi-select, checkbox, relation')
+  ['doing', 3, '2023-12-01', '2023-12-05', ['design', 'urgent'], 'yes', 'alice', [notes.id]],
+  'each cell typed: select onto the tracker\'s own option, number, date range, multi-select, checkbox, relation to the page itself')
+eq(n.fields?.find((f) => f.key === 'related')?.vt, 'relation', '…on a relation field (#1326)')
+eq(spec.blocks.find((b) => (b as { key?: string }).key === 'related')?.html, 'Related: [[Notes]]', '…readable by title in the html an older build shows')
 eq(props(ship).status, 'done', '"Done" lands on Done')
 ok(spec.blocks.findIndex((b) => b.type !== 'prop') === Object.keys(sp).length, 'the values lead the page: the header strip')
 ok(!spec.blocks.some((b) => b.type !== 'prop' && /^(Status|Tags|Due|Estimate|Done|Owner):/.test(b.html ?? '')),

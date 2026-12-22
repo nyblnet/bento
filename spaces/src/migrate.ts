@@ -16,6 +16,7 @@
 // embeds the images, sanitizes, and commits the result in ONE step — the
 // pages, the fields they brought, and their footnotes, all under one ⌘Z.
 
+import { propHtml, headerLength } from './fields.ts'
 import { uid, type Block, type Page } from './model.ts'
 import { esc } from './sanitize.ts'
 import { planImport, type SourceFile, type ImportPlan } from './markdown.ts'
@@ -150,7 +151,9 @@ function applyDatabases(
   dbs: ReturnType<typeof planNotion>['databases'],
   planner: FieldPlanner,
   report: MigrationReport,
+  noteOfRef: (ref: string) => string | undefined,
 ): void {
+  const rels: RelationColumn[] = []
   for (const db of dbs) {
     const page = plan.paths.get(db.notePath)
     if (!page) continue
@@ -166,6 +169,8 @@ function applyDatabases(
       let raws = classifyColumn(cells)
       const present = raws.filter((r): r is Raw => !!r)
       if (!present.length) continue
+      const edges = relationEdges(plan, db, raws, noteOfRef)
+      if (edges) { rels.push({ label, edges }); continue }
       let use: FieldUse | null = planner.decide(label, present, 2)
       if (!use) {
         // a column whose cells disagree about their kind is TEXT, as written:
@@ -224,6 +229,63 @@ function applyDatabases(
     // reader can change back — Page width in the page's menu)
     if (db.columns.length >= 6) page.width = 'full'
   }
+  applyRelations(plan, rels, planner, report)
+}
+
+/** One relation column: for each row page that has any, the pages it names. */
+interface RelationColumn { label: string; edges: Map<Page, string[]> }
+
+/**
+ * A column's cells as links between pages of this import, or null when it is
+ * not a relation, or names a page the export does not hold — an id of nothing
+ * would show as nothing, where the titles (what `decide` makes of the column)
+ * still read.
+ */
+function relationEdges(
+  plan: ImportPlan, db: ReturnType<typeof planNotion>['databases'][number],
+  raws: Array<Raw | null>, noteOfRef: (ref: string) => string | undefined,
+): Map<Page, string[]> | null {
+  const edges = new Map<Page, string[]>()
+  for (let i = 0; i < raws.length; i++) {
+    const r = raws[i]
+    if (!r) continue
+    if (r.k !== 'list' || !r.refs?.length) return null
+    const row = plan.paths.get(db.rows[i].notePath)
+    const ids = r.refs.map((ref) => plan.paths.get(noteOfRef(ref) ?? '')?.id)
+    if (!row || ids.some((id) => !id)) return null
+    edges.set(row, [...new Set(ids as string[])])
+  }
+  return edges.size ? edges : null
+}
+
+/**
+ * The relation columns, written as relation fields (relations.ts).
+ *
+ * NOTION EXPORTS A TWO-WAY RELATION TWICE, once from each database: a task's
+ * Project, and the project's Tasks. Here the second is worked out from the
+ * first and never stored, so a pair that says the same thing keeps one side —
+ * the one with fewer pages to a row — and the other's name is what it calls
+ * the way back.
+ */
+function applyRelations(plan: ImportPlan, rels: RelationColumn[], planner: FieldPlanner, report: MigrationReport): void {
+  const titles = new Map(plan.pages.map((p) => [p.id, p.title]))
+  const pairs = (r: RelationColumn, flip: boolean): string =>
+    [...r.edges].flatMap(([p, ids]) => ids.map((id) => (flip ? `${id} ${p.id}` : `${p.id} ${id}`))).sort().join('\n')
+  const done = new Set<RelationColumn>()
+  for (const r of rels) {
+    if (done.has(r)) continue
+    const other = rels.find((o) => o !== r && !done.has(o) && pairs(o, true) === pairs(r, false))
+    const keep = other && other.edges.size > r.edges.size ? other : r
+    const back = other && (keep === r ? other : r)
+    done.add(r)
+    if (other) done.add(other)
+    const spec = planner.relation(keep.label, back?.label)
+    for (const [page, ids] of keep.edges) {
+      const b = { id: uid('b'), type: 'prop', key: spec.key, value: ids, html: propHtml(spec, ids, (id) => titles.get(id)) } as Block
+      page.blocks.splice(headerLength(page), 0, b)
+      report.props++
+    }
+  }
 }
 
 /**
@@ -270,7 +332,7 @@ export function planMigration(texts: SourceFile[], media: string[], opts: Migrat
     for (const page of plan.paths.values()) if (page.icon === 'folder') delete page.icon
   }
   const planner = new FieldPlanner(opts.fields)
-  applyDatabases(plan, np.databases, planner, report)
+  applyDatabases(plan, np.databases, planner, report, np.noteOfRef)
   const fm = mapFrontmatter(plan.pages, planner)
   report.frontmatterMapped = fm.mapped
   report.frontmatterKept = fm.kept

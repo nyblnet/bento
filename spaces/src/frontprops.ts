@@ -38,7 +38,7 @@ export type Raw =
   | { k: 'bool'; b: boolean; text: string }
   | { k: 'date'; iso: string; end?: string; text: string }
   | { k: 'str'; text: string }
-  | { k: 'list'; items: string[]; text: string }
+  | { k: 'list'; items: string[]; text: string; refs?: string[] }
   | { k: 'other'; text: string }
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/
@@ -119,7 +119,10 @@ export function classifyColumn(cells: string[]): Array<Raw | null> {
     if (!c) return null
     if (relation) {
       const items = c.split(/(?<=\.md\)|\))\s*,\s*/).map((p) => p.replace(RELATION_ITEM, '').trim()).filter(Boolean)
-      return { k: 'list', items, text: items.join(', ') }
+      // …and where each item pointed, beside its title: an export that holds
+      // every one of those pages has a real relation (migrate.ts)
+      const refs = c.split(/(?<=\.md\)|\))\s*,\s*/).filter((p) => p.trim()).map((p) => RELATION_ITEM.exec(p)?.[0].trim().slice(1, -1) ?? '')
+      return { k: 'list', items, text: items.join(', '), refs }
     }
     if (c === 'Yes' || c === 'No') return { k: 'bool', b: c === 'Yes', text: c }
     if (NUM_CSV.test(c)) return { k: 'num', n: Number(c.replace(/,/g, '')), text: c }
@@ -361,6 +364,18 @@ export class FieldPlanner {
     this.added.push(label)
     this.changed = true
     return vt === 'select' ? this.selectUse(spec, boolLabel) : this.plainUse(spec)
+  }
+
+  /** The field for a relation column: the space's own of that name, or a new one. */
+  relation(label: string, back?: string): FieldSpec {
+    const lk = label.toLowerCase()
+    const have = this.fields.find((f) => f.vt === 'relation' && (f.key === slug(label) || String(f.label ?? '').toLowerCase() === lk))
+    if (have) return have
+    const spec: FieldSpec = { key: this.freeKey(label), label, vt: 'relation', ...(back ? { back } : {}) }
+    this.fields.push(spec)
+    this.added.push(label)
+    this.changed = true
+    return spec
   }
 
   private hasOption(f: FieldSpec, label: string): boolean {

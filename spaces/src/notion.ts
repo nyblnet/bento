@@ -142,6 +142,9 @@ export interface NotionPlan {
   databases: DatabasePlan[]
   /** an original media path → the path planImport's images will name */
   mediaPath: (original: string) => string
+  /** a relation cell's reference (a path to a .md, or a notion.so url) → the
+   *  note it names in this export, by the page id Notion puts in both */
+  noteOfRef: (ref: string) => string | undefined
   /** was this a Notion export (ids stripped), or plain notes and CSVs */
   notion: boolean
   /** relative links between files, resolved to a page */
@@ -512,9 +515,15 @@ export function planNotion(texts: SourceFile[], media: string[]): NotionPlan {
     files.push({ path: o.path, text })
   }
 
+  const byId = new Map<string, string>()
+  for (const [orig, path] of noteAt) {
+    const id = /([0-9a-f]{32})\.md$/.exec(orig)?.[1]
+    if (id) byId.set(id, path)
+  }
   return {
     files,
     databases,
+    noteOfRef: (ref) => byId.get(/([0-9a-f]{32})(?:\.md)?(?:\?[^/]*)?$/.exec(decodeRef(ref).toLowerCase())?.[1] ?? ''),
     notion,
     linksRewritten: count.n,
     mediaPath: (original) => mediaAt.get(original.toLowerCase()) ?? original,
