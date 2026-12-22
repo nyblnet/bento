@@ -59,6 +59,7 @@ import type { SpacesDoc, Page } from './model'
 import { renderPage } from './render'
 import { homePage } from './model'
 import { resolvePageDesign, previewRules, applyPreviewRules } from './designs.ts'
+import { livePages } from './trash.ts'
 
 /** Above this the preview is trimmed, then dropped to a title card. A preview
  *  is a courtesy; it must never be why a file is large. */
@@ -219,7 +220,8 @@ function titleCard(doc: SpacesDoc): HTMLElement {
   h.textContent = doc.title || 'Untitled space'
   col.appendChild(h)
   const p = document.createElement('p')
-  const pages = doc.pages?.length ?? 0
+  // the pages a reader of the space would count — not the Trash (trash.ts)
+  const pages = Array.isArray(doc.pages) ? livePages(doc).length : 0
   p.textContent = `${pages} page${pages === 1 ? '' : 's'}`
   p.setAttribute('style', 'color:#5B6472')
   col.appendChild(p)

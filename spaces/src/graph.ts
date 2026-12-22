@@ -122,7 +122,7 @@ export function buildGraph(doc: SpacesDoc, index: SpaceIndex): Graph {
   const nodes: GraphNode[] = []
   const at = new Map<string, number>()
   for (const p of doc.pages) {
-    if (p.archived) continue
+    if (p.archived || index.trashed.has(p.id)) continue
     at.set(p.id, nodes.length)
     const seed = seedPosition(nodes.length)
     nodes.push({

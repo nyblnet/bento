@@ -28,6 +28,7 @@
 
 import type { Block, Page, SpacesDoc } from './model.ts'
 import { effectiveParents, descendantsOf } from './model.ts'
+import { trashedIds } from './trash.ts'
 
 /**
  * How many pages deep an embed chain is followed.
@@ -185,7 +186,7 @@ export function blockWithChildren(page: Page, id: string): Block[] | null {
 
 /** Why an embed has nothing to show. Each one RENDERS as a named placeholder —
  *  a blank box tells the reader nothing and looks like a bug in the app. */
-export type EmbedProblem = 'no-target' | 'missing' | 'cycle' | 'depth' | 'no-section' | 'no-block'
+export type EmbedProblem = 'no-target' | 'missing' | 'cycle' | 'depth' | 'no-section' | 'no-block' | 'trashed'
 
 export type EmbedView =
   | { ok: true; page: Page; blocks: Block[]; anchor?: string; block?: string; key: string }
@@ -210,6 +211,12 @@ export function viewEmbed(b: Block, doc: SpacesDoc, chain: readonly string[] = [
   const page = doc.pages.find((p) => p.id === target)
   const one = blockOf(b)
   if (!page) return { ok: false, why: 'missing', target, ...(anchor ? { anchor } : {}), ...(one ? { block: one } : {}) }
+  // A DELETED PAGE IS NOT SHOWN, here or anywhere: its content would otherwise
+  // live on, full size, inside every page that embedded it. The placeholder
+  // names the page and says where it went, so Restore is one click away.
+  // Asked before the one-block case below, or an embed of a single block
+  // would go on showing it.
+  if (trashedIds(doc).has(target)) return { ok: false, why: 'trashed', target, page, ...(anchor ? { anchor } : {}), ...(one ? { block: one } : {}) }
   // ONE BLOCK is keyed `page/block` in the chain, not by its page: a page may
   // embed one of its OWN blocks (Obsidian's `![[#^id]]`), which is no loop
   // unless that block's subtree reaches back — and then the same key, or the

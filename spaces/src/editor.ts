@@ -95,6 +95,8 @@ import {
 } from './assets'
 import { setTabTitle } from './tabtitle.ts'
 import { handlePaste, handleCopy, copyBlock, type ClipHost } from './clipboard.ts'
+import { moveToTrash, trashSideRow, trashBanner, lockDeletedPage, watchTrashLinks, type TrashHost } from './trashui.ts'
+import { withoutTrash } from './trash.ts'
 
 const CTRL = navigator.platform.toLowerCase().includes('mac') ? 'metaKey' : 'ctrlKey'
 
@@ -191,7 +193,17 @@ export class Editor {
   /** set while the editor is writing the DOM, so input handlers stand down */
   private painting = false
   /** reading view: the document without the machinery for changing it */
-  private reading = false
+  private readingView = false
+  /**
+   * Is the page in view LOCKED the way the reading view locks it? The reading
+   * view, or a page in the Trash — shown read-only under its band
+   * (trashui.ts). Every `this.reading` guard below asks this, so a control
+   * gated on the reading view is gated on the Trash too, including ones added
+   * later. The MODE itself (the eye, the class, Esc) is `readingView`.
+   */
+  private get reading(): boolean {
+    return this.readingView || !!this.store?.index.trashed.has(this.store.pageId)
+  }
   /**
    * This FILE is a reading copy (`doc.readonly`), not a view someone toggled.
    *
@@ -355,7 +367,7 @@ export class Editor {
     // build() rewrites className outright, so the mode has to be re-applied or
     // anything that repaints the shell (About's onRepaint, a language change)
     // silently drops the reader back into the editor.
-    if (this.reading) this.root.classList.add('sp-reading')
+    if (this.readingView) this.root.classList.add('sp-reading')
     if (this.sealed) this.root.classList.add('sp-sealed')
 
     const bar = el('header', 'sp-bar')
@@ -655,8 +667,8 @@ export class Editor {
     const corner = el('div', 'sp-corner')
     this.readB = labelBtn(ICONS.eye, t('Reading view'), t('Reading view'), () => this.toggleReading())
     this.readB.classList.add('sp-readfab', 'sp-readtoggle')
-    this.readB.setAttribute('aria-pressed', String(this.reading))
-    if (this.reading) this.readB.classList.add('sp-on')
+    this.readB.setAttribute('aria-pressed', String(this.readingView))
+    if (this.readingView) this.readB.classList.add('sp-on')
     corner.append(this.readB)
     body.append(this.pagesPanel.root, this.main, corner, this.inspPanel.root)
     this.root.append(bar, body)
@@ -735,14 +747,14 @@ export class Editor {
    */
   private toggleReading(force?: boolean): void {
     // A sealed copy has one state, and it is this one.
-    this.reading = this.sealed ? true : (force ?? !this.reading)
-    this.root.classList.toggle('sp-reading', this.reading)
-    this.readB?.classList.toggle('sp-on', this.reading)
-    this.readB?.setAttribute('aria-pressed', String(this.reading))
+    this.readingView = this.sealed ? true : (force ?? !this.readingView)
+    this.root.classList.toggle('sp-reading', this.readingView)
+    this.readB?.classList.toggle('sp-on', this.readingView)
+    this.readB?.setAttribute('aria-pressed', String(this.readingView))
     document.querySelector('.sp-findbar')?.remove()
     this.paintPage()
     this.props?.refresh()
-    this.status(this.reading ? t('Reading view — press Esc or the eye to edit') : t('Editing'))
+    this.status(this.readingView ? t('Reading view — press Esc or the eye to edit') : t('Editing'))
   }
 
   /**
@@ -1111,7 +1123,7 @@ export class Editor {
     // Archived pages are OUT OF THE WAY, never invisible: they are still
     // searchable and linkable, and someone about to share the file needs to be
     // able to see what is going with it.
-    const archived = s.doc.pages.filter((p) => p.archived)
+    const archived = s.live().filter((p) => p.archived)
     if (archived.length) {
       const det = document.createElement('details')
       det.className = 'sp-archived'
@@ -1150,6 +1162,11 @@ export class Editor {
       this.sidebar.append(det)
     }
 
+    // THE TRASH, at the foot of the list (trashui.ts); and the struck-through
+    // look of a link to a deleted page, re-derived with the tree
+    const bin = trashSideRow(this.trashHost, () => this.closeDrawer())
+    if (bin) this.sidebar.append(bin)
+    ;(this.trashLinks ??= watchTrashLinks(s)).refresh()
   }
 
   /** Re-parent a page, refusing a move that would make it its own ancestor. */
@@ -1248,6 +1265,21 @@ export class Editor {
       menu: (anchor, label, fill) => { this.menuAt(anchor, label, fill) },
     }
   }
+
+  /** The narrow contract src/trashui.ts gets, rebuilt on every read. */
+  private get trashHost(): TrashHost {
+    const s = this.store
+    return {
+      store: s,
+      get locked() { return s.readOnly },
+      dialog: (title, build) => { this.openOverlay(title, build) },
+      notice: (msg) => this.notice(msg),
+      repaint: () => this.repaint(),
+      sharing: () => !!this.collab && this.collab.state() !== 'off' && this.collab.state() !== 'offline',
+      pageIcon: (icon) => pageIcon(icon),
+    }
+  }
+  private trashLinks?: ReturnType<typeof watchTrashLinks>
 
   newPage(parent?: string): void {
     const page = newPage(t('Untitled'))
@@ -1361,6 +1393,7 @@ export class Editor {
       if (trail.length > 4) break
     }
     const view = renderPage(page, s.doc, {
+      // a page in the Trash reads as locked too (`reading`), under its band
       editable: !s.readOnly && !this.reading,
       titleOf: (id) => s.index.page.get(id)?.title,
       allowRemote: (src) => this.allowedRemote.has(src),
@@ -1439,6 +1472,11 @@ export class Editor {
       })
       view.querySelector('.sp-page-inner')?.prepend(crumb)
     }
+    const band = trashBanner(this.trashHost, page.id)
+    if (band) { view.querySelector('.sp-page-inner')?.prepend(band); lockDeletedPage(view) }
+    // nothing to insert into a deleted page: the bar's insert group leaves, as
+    // it does in the reading view (styles.css)
+    this.root.classList.toggle('sp-binned', !!band)
     this.main.append(view)
     this.wire(view)
     view.querySelector('.sp-page-inner')?.append(this.backlinks(page.id))
@@ -1449,7 +1487,7 @@ export class Editor {
     // The reader's way through the space. Only in reading mode: an editor has
     // the sidebar, the gutters and ⌘K, and a pair of chapter links under every
     // page would be furniture in the way of the writing.
-    if (this.reading) {
+    if (this.readingView) {
       const rnav = readerNav(s.doc, page.id, (id) => s.goToPage(id))
       if (rnav) view.querySelector('.sp-page-inner')?.append(rnav)
     }
@@ -3772,7 +3810,7 @@ export class Editor {
     }
     // …unless the Esc is the find bar's own: that one closes the bar, and the
     // reader stays reading (one key, one thing undone)
-    if (e.key === 'Escape' && this.reading && !this.sealed && !this.overlay && !document.querySelector('.bkm-open') && !(e.target as Element | null)?.closest?.('.sp-findbar')) { e.preventDefault(); this.toggleReading(false); return }
+    if (e.key === 'Escape' && this.readingView && !this.sealed && !this.overlay && !document.querySelector('.bkm-open') && !(e.target as Element | null)?.closest?.('.sp-findbar')) { e.preventDefault(); this.toggleReading(false); return }
     if (this.overlay) return // the overlay owns the keyboard while it is open
 
     // A TABLE CELL IS NOT A BLOCK HOST, so the block keymap below does not
@@ -4457,7 +4495,7 @@ export class Editor {
         // the tag and how much of the space carries it.
         if (q.startsWith('#')) { runTags(q.slice(1)); return }
         let n = 0
-        for (const p of s.doc.pages) {
+        for (const p of s.live()) {
           const hits: string[] = []
           if (p.title.toLowerCase().includes(q)) hits.push(p.title)
           // ⌘K FINDS A PAGE BY ITS ALIASES. An alias that reaches the `[[…]]`
@@ -4783,7 +4821,7 @@ export class Editor {
         }, { exclude: blockId, noHereHeadings: true })) return
         const q = input.value.trim().toLowerCase()
         list.innerHTML = ''
-        for (const p of s.doc.pages) {
+        for (const p of s.live()) {
           // A PAGE CANNOT EMBED ITSELF, so it is not offered. The renderer
           // stops that loop safely either way; offering it would be offering a
           // placeholder.
@@ -4969,7 +5007,7 @@ export class Editor {
         }
         const q = input.value.trim().toLowerCase()
         list.innerHTML = ''
-        for (const p of s.doc.pages) {
+        for (const p of s.live()) {
           // `[[` FINDS A PAGE BY ITS ALIASES TOO — the third of the three
           // places an alias has to reach (the resolver, ⌘K, here). Typing
           // `[[NYC` must offer the page titled "New York", or the alias only
@@ -5226,39 +5264,18 @@ export class Editor {
       }
 
       m.separator()
-      row(m, { icon: ICONS.trash, label: t('Delete…'), hint: t('Links to it become dead'),
-        run: () => this.deletePage(pageId) })
+      row(m, { icon: ICONS.trash, label: t('Move to Trash'), hint: t('Restore it from the Trash at the foot of the page list'),
+        off: s.readOnly || s.index.trashed.has(pageId), run: () => this.deletePage(pageId) })
     })
   }
 
   /**
-   * Delete a page.
-   *
-   * Its children are re-homed to ITS parent rather than deleted with it —
-   * removing a middle page should not silently take a subtree the author was
-   * not looking at. Inbound links are counted in the confirmation, because
-   * "this will break 4 links" is the fact that decides it.
+   * Delete a page: to the Trash, with everything under it (trashui.ts). It
+   * stays in the file — links to it read "in Trash" rather than going dead —
+   * until it is restored or the Trash is emptied; one ⌘Z either way.
    */
   private deletePage(pageId: string): void {
-    const s = this.store
-    const page = s.index.page.get(pageId)
-    if (!page) return
-    if (s.doc.pages.length <= 1) { this.notice(t('A space needs at least one page')); return }
-    const inbound = (s.index.backlinks.get(pageId) ?? []).length
-    const kids = s.doc.pages.filter((p) => p.parent === pageId).length
-    const parts = [t('Delete “{name}”?', { name: page.title || t('Untitled') })]
-    if (inbound) parts.push(t('{n} link(s) to it will stop working.', { n: inbound }))
-    if (kids) parts.push(t('{n} page(s) inside it move up a level.', { n: kids }))
-    if (!confirm(parts.join('\n'))) return
-    s.commit(() => {
-      for (const p of s.doc.pages) if (p.parent === pageId) {
-        if (page.parent) p.parent = page.parent
-        else delete p.parent
-      }
-      s.doc.pages.splice(s.doc.pages.findIndex((p) => p.id === pageId), 1)
-      if (s.doc.home === pageId) delete s.doc.home
-    })
-    this.repaint()
+    moveToTrash(this.trashHost, pageId)
   }
 
   // ---- images --------------------------------------------------------------
@@ -5855,9 +5872,9 @@ export class Editor {
       // Built from the REAL export, not described in the abstract — the same
       // choice openExportSpace makes, and for the same reason: the counts have
       // to move as the choice does or they are decoration.
-      let out = pageToDeck(s.doc, pick.value)
+      let out = pageToDeck(withoutTrash(s.doc), pick.value)
       const recount = (): void => {
-        out = pageToDeck(s.doc, pick.value)
+        out = pageToDeck(withoutTrash(s.doc), pick.value)
         summary.textContent = t('{n} slide(s).', { n: out.slides })
         losses.textContent = ''
         if (!out.notes.length) return
@@ -6154,7 +6171,7 @@ export class Editor {
       hits = []
       at = -1
       if (needle) {
-        for (const p of s.doc.pages) {
+        for (const p of s.live()) {
           for (const b of p.blocks) {
             const n = countOutsideTags(b.html, needle)
             for (let i = 0; i < n; i++) hits.push({ pageId: p.id, blockId: b.id })
@@ -6198,7 +6215,7 @@ export class Editor {
       // ONE commit for the whole sweep: a replace-all a user has to undo forty
       // times is not undoable in any sense they care about
       s.commit(() => {
-        for (const p of s.doc.pages) {
+        for (const p of s.live()) {
           for (const b of p.blocks) {
             if (!countOutsideTags(b.html, needle)) continue
             b.html = replaceOutsideTags(b.html!, needle, rep.value)
@@ -6291,7 +6308,7 @@ export class Editor {
         })
         return b
       }
-      const pageCount = s.doc.pages.filter((p) => !p.archived).length
+      const pageCount = s.live().filter((p) => !p.archived).length
       scope.append(
         choice(t('The whole space'), t('{n} pages, in sidebar order, with a contents page', { n: pageCount }), true, () => { whole = true }),
         choice(t('This page only'), s.page?.title || t('Untitled'), false, () => { whole = false }),

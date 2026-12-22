@@ -662,10 +662,11 @@ and it is the cheapest way to make a space find things for its reader.
 ```js
 // read
 bento.doc                                  // the live document
-bento.pages()                              // [{id, title, parent, archived, blocks}]
+bento.pages()                              // [{id, title, parent, archived, blocks, trashed?}] — every page in the file
+bento.trash()                              // the Trash: [{id, title, at, by?, subpages, restoresUnder, bytes}]
 bento.getPage(id)                          // one page, with its blocks
 bento.search(q)                            // [{pageId, title, blockId}]
-bento.outline()                            // the whole space as a tree
+bento.outline()                            // the whole space as a tree; outline({trashed: true}) adds the Trash
 bento.mentions(pageId?)                    // where a page is named but not linked
 bento.validate()                           // what is wrong or suspect
 bento.stats()                              // pages, blocks, words, bytes, biggest assets
@@ -685,6 +686,10 @@ bento.removeBlocks([ids])                  // → {ok:true, removed, missing, ad
 bento.moveBlock(id, {pageId?, afterId?, beforeId?, parent?})
 bento.updatePage(id, patch)                // → {ok:true, id} | {ok:false, err}
 bento.removePage(id, {descendants?})       // → {ok:true, removed, rehomed, links}
+bento.trashPage(id, {by?})                 // → {ok:true, id, pages} — the editor's Delete
+bento.restorePage(id)                      // → {ok:true, id, parent, pages}
+bento.purgePage(id)                        // → {ok:true, removed} — one Trash entry, forever
+bento.emptyTrash()                         // → {ok:true, removed}
 bento.loadDoc(json)                        // replace the content (one undo step); docId, collab, readonly, template and revisions stay
 
 bento.serialize()                          // the whole .bento.html file
@@ -705,7 +710,7 @@ empty step for someone to undo.
 The verbs added after 0.1.0 return `{ok: true, …}` or `{ok: false, err, detail}`
 rather than `null`. `err` is one of `readonly`, `no-such-block`, `no-such-page`,
 `no-such-field`, `bad-patch`, `immutable`, `not-serializable`, `cycle`,
-`last-page`.
+`last-page`, `in-trash`, `not-in-trash`.
 `insertBlocks` and `newPage` keep their original shapes (ids, or `null`),
 because files and scripts already depend on them.
 
@@ -768,10 +773,15 @@ The whole space in one call instead of one `getPage` per page:
 
 ```js
 bento.outline()
-// { title, docId, pages, blocks, words,
-//   tree: [{ id, title, depth, parent?, icon?, archived?, home?,
+// { title, docId, pages, inTrash, blocks, words,
+//   tree: [{ id, title, depth, parent?, icon?, archived?, trashed?, home?,
 //            blocks, words, headings: [{id, level, text}], links: [pageId] }] }
 ```
+
+The Trash is left out (`pages` and `blocks` count what is outside it, `inTrash`
+how many pages are in it). `bento.outline({ trashed: true })` appends each Trash
+entry after the tree, newest first, its subpages under it, every one marked
+`trashed: true`.
 
 In sidebar order (depth-first). Headings carry their **block id**, so what comes
 back can be handed straight to `updateBlock` or `moveBlock`. `links` is what
@@ -882,7 +892,36 @@ bento.removePage(id, {descendants: false})
 ```
 By default the pages inside it move up a level rather than disappearing with it;
 `{descendants: true}` takes the subtree. `links` in the result counts the
-inbound links that just went dead. Removing every page is refused.
+inbound links that just went dead. Removing every page is refused, and so is
+leaving only pages in the Trash, and so is removing a Trash entry that has
+subpages without `{descendants: true}` (re-homing them would bring deleted
+pages back into the space; `purgePage` is the verb for an entry). This is the
+direct, PERMANENT delete — what a person's Delete does is `trashPage`.
+
+### The Trash
+
+A deleted page stays in the file: one field on it, `trashed: { at, by? }`, and
+it and every page under it are in the Trash. Nothing moves — `parent` and its
+place in `doc.pages` are kept — so restoring is deleting the key. It is left out
+of the tree, search, `[[…]]` resolution, views, tags, the graph, backlinks,
+journal, `outline()`, `issues()`, every export and a reading copy (which carries
+no byte of it). A link to it still resolves, and is drawn struck through.
+
+```js
+bento.trashPage(id, {by?})   // the page and its subpages; refused for the last page outside the Trash
+bento.restorePage(id)        // a Trash ENTRY (the page that was deleted, not a subpage of it):
+                             // back under its old parent if that is still in the space, else top level
+bento.purgePage(id)          // one entry, forever; a subpage deleted on its own stays its own entry
+bento.emptyTrash()           // every entry, forever — one undo step
+bento.trash()                // the entries, newest first, with what each weighs
+```
+
+Do not write `trashed` through `updatePage` — it is refused, because the verbs
+keep the last-page rule and say where a restored page lands. Moving a page
+under a page in the Trash (`updatePage` with `parent`, `newIssue`, `newPage`) is
+refused too: it would delete it. `validate()` reports each entry (`in-trash`,
+info), a `home` in the Trash (`home-in-trash`) and every live link into it
+(`link-to-trash`).
 
 ### The tracker verbs, exactly
 

@@ -31,6 +31,7 @@ import type { SpacesDoc, Page, Block } from './model'
 // already carries for i18n/packed.
 import { t } from './i18n.ts'
 import { buildTagIndex, pageHasTag } from './tags.ts'
+import { livePages } from './trash.ts'
 import { passesClauses, clauseCount, type Clause } from './query.ts'
 import { isChecked, checkWord, columnIdOf } from './fieldkinds.ts'
 
@@ -479,7 +480,8 @@ export interface IssueRow {
 /** Every issue in the space, in page order, archived pages excluded. */
 export function issuesOf(doc: SpacesDoc): IssueRow[] {
   const out: IssueRow[] = []
-  for (const page of doc.pages) {
+  // …and pages in the Trash: a deleted issue is not on anybody's board
+  for (const page of livePages(doc)) {
     if (page.archived || !isIssue(page)) continue
     out.push({ page, values: valuesOf(page) })
   }
@@ -565,7 +567,8 @@ export function viewRows(doc: SpacesDoc, source?: unknown): IssueRow[] {
   const tix = tag ? buildTagIndex(doc) : null
 
   const out: IssueRow[] = []
-  for (const page of doc.pages) {
+  // a page in the Trash is in no view, whatever the view asks for
+  for (const page of livePages(doc)) {
     if (page.archived) continue
     if (under && !isUnder(doc, page, under)) continue
     if (tix && !pageHasTag(tix, page.id, tag)) continue

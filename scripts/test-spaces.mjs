@@ -88,6 +88,9 @@ const RIGS = [
   // block references: links, embeds and backlinks naming ONE block, and the
   // Obsidian ^id import (the export's rows live in md-strict, which bundles)
   { name: 'blockrefs', file: 'scripts/test-spaces-blockrefs.ts' },
+  // the Trash: every surface leaves a deleted page out (loads through the
+  // esbuild resolve hooks itself, so node runs it directly)
+  { name: 'trash', file: 'scripts/test-spaces-trash.ts' },
   { name: 'size',    file: 'scripts/test-spaces-size.mjs' },
   // Revision tracking has no timezone dependency; the browser rig needs the
   // built spaces shell and Playwright/Chrome (the CI browser job provides both).
@@ -117,6 +120,8 @@ const RIGS = [
   // copy a link to a block, paste it, follow it; the [[Page#^ picker; a
   // one-block embed — the built shell in Chromium, trusted input
   { name: 'blockrefs-browser', file: 'scripts/test-spaces-blockrefs-browser.mjs' },
+  // Move to Trash, the panel, restore in place and one ⌘Z each, by trusted input
+  { name: 'trash-browser', file: 'scripts/test-spaces-trash-browser.mjs' },
   // drives the BUILT shell in Chrome; self-skips outside CI without one
   { name: 'chrome',  file: 'scripts/test-spaces-chrome.ts' },
 ]

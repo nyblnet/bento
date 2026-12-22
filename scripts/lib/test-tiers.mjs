@@ -69,6 +69,8 @@ export const ENTRIES = [
   // or undo is the one a person meets first. Move them to full if the quick check's budget needs it.
   { rig: 'test-spaces-editing-browser.mjs', tier: 'fast', why: 'typing, undo, markdown, ⏎/⌫, the / menu, [[ and marks under trusted input: 3 s alone, 8 s inside a local quick check beside the build; one Chromium, every wait on a state, a red row costs at most a second (9 s on base); green with 16 copies side by side on 4 cores' },
   { rig: 'test-spaces-views-browser.mjs', tier: 'fast', why: '⌘K, ⌘F, block and page drags, the board and both tables under trusted input: 3 s alone, 6.6 s inside a local quick check; one Chromium, every wait on a state (7 s on base); green with 16 copies side by side on 4 cores' },
+  { rig: 'test-spaces-trash.ts', tier: 'fast', why: 'the Trash in node, no browser (about 1 s, through the esbuild resolve hooks): every surface leaves a deleted page out, the sealed copy carries none of it, restore/purge/empty, one undo each, CRDT convergence' },
+  { rig: 'test-spaces-trash-browser.mjs', tier: 'fast', why: 'the Trash by trusted input on the built shell (about 5 s, one page load): delete from the page menu, the struck link measured, restore in place, one ⌘Z each' },
   { rig: 'test-dash-gate-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for dash: boots behind its gate (2 s)' },
   { rig: 'test-type-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for type (3 s)' },
   { rig: 'test-talk-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for talk: boots from file://, posts, reopens its saved copy (2 s)' },

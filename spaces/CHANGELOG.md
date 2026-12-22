@@ -125,6 +125,37 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   key, `block`; an older build shows the whole source page there instead and
   keeps the key when it saves.
 
+- **A Trash for pages.** Deleting a page — the page's ⋯ → **Move to Trash**,
+  which used to be a permanent *Delete…* that left every link to it dead — now
+  moves it, with everything under it, to a **Trash** at the foot of the page
+  list (dragging a page onto that row does the same). It leaves the tree, ⌘K, ⌘F, the `[[` and embed pickers, every view and
+  board, tags, the graph, backlinks, the journal, unlinked mentions, the
+  Markdown and slides exports, print, a page exported as its own space and a
+  reading copy; it stays in the file. A link to it is drawn struck through with
+  **in Trash** after it instead of going dead, a card to it says the same, and
+  an embed of it shows a placeholder rather than its content.
+
+  The Trash panel lists each deleted page newest first — when, by whom when a
+  live session knows the name, how many subpages went with it, and where it
+  would go back — with search, **Restore** (under its old parent if that page is
+  still in the space, otherwise at the top level), **Delete forever** and
+  **Empty trash**, both of which ask first (Delete forever says how many links
+  stop working). Opening a deleted page shows it read-only under a band with
+  Restore beside it: nothing on it can be typed into or inserted.
+  Every one of these is a single ⌘Z. Nothing is ever purged by age: the file is
+  yours, so the panel says what the Trash weighs and leaves emptying it to you.
+
+  **A sealed reading copy carries no trace of the Trash** — not the pages, not a
+  picture or a footnote only they used, not even a link to one, which becomes
+  its own words. The format change is one optional field on the deleted page,
+  `trashed: { at, by? }`; nothing moves, so a colleague typing in a page while
+  you delete it keeps every word, and an older build shows the page as an
+  ordinary page in its old place and keeps the field through a save (see
+  `docs/DECISIONS.md`, 2026-12-21). For agents: `bento.trash()`,
+  `trashPage`, `restorePage`, `purgePage`, `emptyTrash`, and
+  `outline({ trashed: true })`; `validate()` names links that point into the
+  Trash.
+
 - **A timeline and a workload chart, as view layouts.** The one layout control
   cycles through two more shapes. `gantt` draws a bar per page from its start
   date to its due date, with today marked and overdue work outlined; `workload`

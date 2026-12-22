@@ -29,6 +29,9 @@ import { foldDottedMapKeys } from './docmaps.ts'
 // Type-only, and therefore erased: no runtime dependency, no import cycle.
 import type { Trail } from './trail.ts'
 import type { Periods } from './periods.ts'
+// A VALUE import of a leaf: trash.ts imports only types from here (and two
+// leaves of its own), so there is no cycle at run time.
+import { trashedIds, type TrashMark } from './trash.ts'
 
 export const FORMAT = 'bento/spaces'
 export const FORMAT_VERSION = 1
@@ -382,6 +385,20 @@ export interface Page {
   /** out of the sidebar, still searchable and linkable, and ENUMERATED at
    *  share time — an author archived a page precisely because it was sensitive */
   archived?: boolean
+  /**
+   * This page was deleted: it is in the Trash, with every page under it, until
+   * somebody restores it or empties the Trash (src/trash.ts, DECISIONS
+   * 2026-12-21). `{ at, by? }` as written by this build; a bare ISO string or
+   * `true` from a hand-written file means the same.
+   *
+   * ONE FIELD ON THE PAGE, nothing moved: `parent` and the page's place in
+   * `pages` are untouched, so Restore is deleting this key, a collaborator's
+   * edit to the page converges with the delete, and an OLDER build shows the
+   * page as an ordinary page where it always was — readable, and round-tripped
+   * with this field intact. Out of the tree, search, views, the graph, the
+   * backlinks, journal and every export; never out of the file on its own.
+   */
+  trashed?: TrashMark | string | boolean
   /** review threads about the page as a whole — see `Comment` */
   comments?: Comment[]
   created?: string
@@ -732,9 +749,17 @@ export interface SpaceIndex {
    * target page id → the blocks that link to it. `toBlock` is set when the
    * reference names ONE BLOCK of that page (`#p/<page>/<block>`, or an embed
    * with `block`) — the page is still the key, so every reader that only asks
-   * "what links to this page" keeps working and counts block links too.
+   * "what links to this page" keeps working and counts block links too. Never
+   * from a page in the Trash.
    */
   backlinks: Map<string, Backlink[]>
+  /**
+   * Every page in the Trash — deleted, or under a deleted page (trash.ts
+   * `trashedIds`). They stay in `page` and `block`, so a link to one still
+   * resolves and the Trash can open it; they are in no `children` list, so the
+   * tree and everything that walks it never meets them.
+   */
+  trashed: Set<string>
 }
 
 /** One reference INTO a page: where it is, and which block of the page it names. */
@@ -862,13 +887,19 @@ export function buildIndex(doc: SpacesDoc): SpaceIndex {
   const children = new Map<string, Page[]>()
   const block = new Map<string, { block: Block; pageId: string }>()
   const backlinks = new Map<string, Backlink[]>()
+  const trashed = trashedIds(doc)
 
   for (const p of doc.pages) page.set(p.id, p)
   for (const p of doc.pages) {
-    // a parent that does not resolve shows at root, never disappears
-    pushInto(children, p.parent && page.has(p.parent) ? p.parent : '', p)
+    const binned = trashed.has(p.id)
+    // a parent that does not resolve shows at root, never disappears — and a
+    // page in the Trash shows nowhere in the tree (trash.ts)
+    if (!binned) pushInto(children, p.parent && page.has(p.parent) ? p.parent : '', p)
     for (const b of p.blocks) {
       block.set(b.id, { block: b, pageId: p.id })
+      // A DELETED PAGE LINKS TO NOTHING. "Linked from" is how an author finds
+      // out who depends on a page; a page in the Trash depends on nothing.
+      if (binned) continue
       // WHERE A BLOCK'S LINKS LIVE. Normally in `html`. A table keeps its
       // content in `rows` and mirrors it into `html` as a readable fallback,
       // and `writeTable` is the one writer that keeps the two in step — so for
@@ -905,7 +936,7 @@ export function buildIndex(doc: SpacesDoc): SpaceIndex {
       }
     }
   }
-  return { page, children, block, backlinks }
+  return { page, children, block, backlinks, trashed }
 }
 
 /** A thread, with the anchor it was found at. `blockId` absent = the page. */
@@ -943,8 +974,13 @@ export const unresolvedOn = (page: Page): number =>
   commentsOn(page).reduce((n, c) => n + (c.comment.resolved ? 0 : 1), 0)
 
 /** The page a reader lands on. */
-export const homePage =(doc: SpacesDoc): Page | undefined =>
-  (doc.home ? doc.pages.find((p) => p.id === doc.home) : undefined) ?? doc.pages[0]
+/** The page a reader lands on — never one in the Trash while another exists. */
+export const homePage = (doc: SpacesDoc): Page | undefined => {
+  const trash = trashedIds(doc)
+  const live = (p: Page | undefined) => (p && !trash.has(p.id) ? p : undefined)
+  return live(doc.home ? doc.pages.find((p) => p.id === doc.home) : undefined)
+    ?? doc.pages.find((p) => !trash.has(p.id)) ?? doc.pages[0]
+}
 
 /**
  * Would loading this src touch the network?

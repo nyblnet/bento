@@ -218,10 +218,13 @@ export function openAbout(hooks: AboutHooks): void {
   // others: where the weight is. A space is big because of its images, always,
   // and a readout that says "4.2 MB" without saying that has told you nothing
   // you can act on.
-  const pages = doc.pages.length
-  const blocks = doc.pages.reduce((n, p) => n + p.blocks.length, 0)
+  // what is IN the space: the Trash is still in the file (and in the weight
+  // below), but a deleted page is not a page anybody would count
+  const live = store.live()
+  const pages = live.length
+  const blocks = live.reduce((n, p) => n + p.blocks.length, 0)
   let words = 0
-  for (const p of doc.pages) {
+  for (const p of live) {
     words += countWords(p.title)
     for (const b of p.blocks) words += countWords(textOf(b.html))
   }
@@ -575,7 +578,9 @@ function shortStamp(iso: string): string {
  */
 export function markdownContext(store: Store): MdCtx {
   return {
-    titleOf: (id) => store.index.page.get(id)?.title,
+    // a page in the Trash is not in the export, so a card to one is a card to
+    // a page that is not there
+    titleOf: (id) => (store.index.trashed.has(id) ? undefined : store.index.page.get(id)?.title),
     // THE SAME converter every other block's text goes through, handed to the
     // one type whose text is not a single string. A table with its own inline
     // rules would be the second place `**bold**` is decided.

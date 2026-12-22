@@ -386,3 +386,18 @@ runs:
       # Markdown exporter reaches store.ts, whose imports are extensionless.)
       shell: bento-step {0}
       run: node scripts/test-spaces-field-types.ts
+
+    - name: Spaces Trash rig
+      # A deleted page stays in the file with one field on it (`trashed`), so
+      # every surface that walks the pages has to leave it out. This plants one
+      # (with a subpage, a tag, an issue, a picture, a footnote and links into
+      # it) and asks each surface: the tree, search, names, mentions, tags,
+      # views, the graph, journal, embeds, the agent outline/validate/stats and
+      # verbs, a SEALED reading copy (no byte of it, searched for a marker) and
+      # a page exported as a space. Plus restore to the old parent or the top
+      # level, delete forever and empty, one ⌘Z each, two CRDT replicas
+      # converging with a colleague's edit kept, and the field surviving every
+      # path an older build takes. (It loads store.ts through the esbuild
+      # resolve hooks, scripts/lib/ts-resolve-hooks.mjs, as the session rigs do.)
+      shell: bento-step {0}
+      run: node scripts/test-spaces-trash.ts

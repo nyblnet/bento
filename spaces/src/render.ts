@@ -39,6 +39,7 @@ import { applyDesign, resolvePageDesign, type Resolved } from './designs.ts'
 import { renderCanvasHead, placeCard } from './canvas.ts'
 import { viewEmbed, anchorOf } from './embed.ts'
 import { blockPreview } from './blockrefs.ts'
+import { trashedIds } from './trash.ts'
 import { markRefs, notesOnPage, noteOf, noteId, refId, type PageNotes } from './footnotes.ts'
 import { renderChartBlock } from './charts.ts'
 
@@ -92,6 +93,11 @@ export interface RenderOpts {
    *  print draws every page at once, so a label's ids are scoped by page */
   footnoteScope?: string
   /**
+   * DERIVED, set by `renderBlocks`: the pages in the Trash (trash.ts), so a
+   * card to one says so instead of opening a deleted page as if it were live.
+   */
+  trash?: ReadonlySet<string>
+  /**
    * The design the PAGE ROOT carries (renderPage only). Absent = this page's
    * own resolved design (designs.ts resolvePageDesign); `null` = none, for a
    * caller that styles the result itself (the static preview's inline rules).
@@ -122,6 +128,7 @@ export function renderBlocks(page: Page, doc: SpacesDoc, opts: RenderOpts = {}):
   // page you are ON is a cycle at depth zero. Seeded rather than mutated: the
   // caller's opts object is not ours to write to.
   if (!opts.embedChain) opts = { ...opts, embedChain: [page.id] }
+  if (!opts.trash) opts = { ...opts, trash: trashedIds(doc) }
   // FOOTNOTE NUMBERING IS COMPUTED ONCE, HERE. It is order-of-appearance over
   // the whole page, so no block can work it out on its own — and it is derived
   // every paint rather than stored, so inserting a reference renumbers
@@ -431,6 +438,22 @@ export function renderBlock(b: Block, doc: SpacesDoc, opts: RenderOpts = {}, cal
       const title = opts.titleOf?.(target)
       a.textContent = title ?? '(missing page)'
       if (!title) a.classList.add('sp-dead')
+      // A CARD TO A DELETED PAGE says where the page went. It still opens it —
+      // that is how somebody finds the page to restore — but struck through and
+      // muted, with the reason in words for a reader who cannot see the style.
+      else if ((opts.trash ?? trashedIds(doc)).has(target)) {
+        a.classList.add('sp-in-trash')
+        // the title in its own span: a card is a flex box, and a line through
+        // the card would run through the label beside it too
+        const name = document.createElement('span')
+        name.className = 'sp-trash-title'
+        name.textContent = title
+        a.replaceChildren(name)
+        const why = document.createElement('span')
+        why.className = 'sp-trash-tag'
+        why.textContent = t('in Trash')
+        a.appendChild(why)
+      }
       el.appendChild(a)
       return el
     }
@@ -792,6 +815,7 @@ function renderEmbed(el: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpts
   const head = document.createElement(view.page ? 'a' : 'div')
   head.className = 'sp-embed-src'
   const anchor = anchorOf(b)
+  if (view.page && !view.ok && view.why === 'trashed') head.classList.add('sp-in-trash')
   if (view.page && view.block) {
     // ONE BLOCK: the header names where it lives and IS the way there — the
     // link is `#p/<page>/<block>`, which the editor follows to the source and
@@ -825,7 +849,8 @@ function renderEmbed(el: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpts
         : view.why === 'depth' ? t('Embeds are not followed deeper than this.')
           : view.why === 'no-section' ? t('No section named {name} on this page.', { name: view.anchor ?? '' })
             : view.why === 'no-block' ? t('The block this embed showed is no longer on this page.')
-              : t('This embed points at a page that is not here.')
+              : view.why === 'trashed' ? t('This page is in the Trash.')
+                : t('This embed points at a page that is not here.')
     box.appendChild(note)
     el.appendChild(box)
     return

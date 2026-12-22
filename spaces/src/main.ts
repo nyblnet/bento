@@ -33,7 +33,8 @@ import {
   planInsertBlocks, planUpdateBlock, planRemoveBlocks, planMoveBlock, planUpdatePage, planRemovePage,
   fieldsReport, issuesReport, planSetField, planNewIssue, commentsReport,
   plainTitle, badTitle,
-  type Plan, type PlanError, type IssueQuery, type CommentQuery,
+  trashReport, planTrashPage, planRestorePage, planPurgePage, planEmptyTrash,
+  type Plan, type PlanError, type IssueQuery, type CommentQuery, type OutlineOpts,
 } from './agent'
 import { starterDoc } from './starter'
 import { mentionsOf, mentionIndex } from './mentions.ts'
@@ -546,12 +547,14 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version')
     /** every page, flat — the shape an agent wants before it reads anything */
     pages: () => store.doc.pages.map((p) => ({
       id: p.id, title: p.title, parent: p.parent, archived: !!p.archived, blocks: p.blocks.length,
+      // every page in the FILE, so the Trash is flagged rather than hidden
+      ...(store.index.trashed.has(p.id) ? { trashed: true } : {}),
     })),
     getPage: (id: string) => store.doc.pages.find((p) => p.id === id) ?? null,
     search: (q: string) => {
       const needle = String(q).toLowerCase()
       const out: Array<{ pageId: string; title: string; blockId: string }> = []
-      for (const p of store.doc.pages) {
+      for (const p of store.live()) {
         for (const b of p.blocks) {
           // textOf DECODES entities; a tag-strip does not. On a block reading
           // "a &amp; b" the old regex searched "a &amp; b", so it missed the
@@ -565,7 +568,12 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version')
     /** what is WRONG or SUSPECT — see agent.ts */
     validate: (target?: SpacesDoc) => validateDoc(target ?? store.doc),
     /** the whole space as a tree, for orienting in one call */
-    outline: (target?: SpacesDoc) => outlineDoc(target ?? store.doc),
+    outline: (target?: SpacesDoc | OutlineOpts, opts?: OutlineOpts) =>
+      // `outline({ trashed: true })` as well as `outline(doc, { trashed: true })`:
+      // a document always has `pages`, an options object never does
+      target && !Array.isArray((target as SpacesDoc).pages)
+        ? outlineDoc(store.doc, target as OutlineOpts)
+        : outlineDoc((target as SpacesDoc | undefined) ?? store.doc, opts ?? {}),
     /**
      * Where this space names a page without linking to it.
      *
@@ -610,6 +618,17 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version')
     updatePage: (id: string, patch: unknown) => run(planUpdatePage(store.doc, id, patch)),
     removePage: (id: string, opts?: { descendants?: boolean }) =>
       run(planRemovePage(store.doc, id, opts ?? {})),
+
+    // ---- the Trash: a deleted page stays in the file until it is emptied ----
+    /** what is in the Trash, newest first */
+    trash: () => trashReport(store.doc),
+    /** the editor's Delete: the page and its subpages go to the Trash */
+    trashPage: (id: string, opts?: { by?: string }) => run(planTrashPage(store.doc, id, opts ?? {})),
+    /** back under its old parent if that page is still here, else top level */
+    restorePage: (id: string) => run(planRestorePage(store.doc, id)),
+    /** one Trash entry, forever */
+    purgePage: (id: string) => run(planPurgePage(store.doc, id)),
+    emptyTrash: () => run(planEmptyTrash(store.doc)),
 
     // ---- the tracker: an issue is a page ---------------------------------
     /** the schema in force — the option IDS a value must use */
@@ -676,6 +695,8 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version')
       // a parent that names nothing would silently make this a ROOT page; say
       // no instead, so the caller finds out now rather than in the sidebar
       if (parent && !store.doc.pages.some((p) => p.id === parent)) return null
+      // nor under a page in the Trash, which would make a deleted page
+      if (parent && store.index.trashed.has(parent)) return null
       const page = newPage(plainTitle(title) || 'Untitled', parent ? { parent } : {})
       store.commit(() => { store.doc.pages.push(page) })
       editor.repaint()

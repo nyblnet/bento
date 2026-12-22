@@ -1052,7 +1052,10 @@ async function browser(chrome: string, html: string): Promise<void> {
       'Other ways to save': 'Save as…', 'Print or save as PDF': 'Export PDF', 'Duplicate as a new space…': 'Duplicate as new space…',
       // the one Insert menu became slides' insert group (2026-09-26): its
       // trigger is a container, not a command, and its rows took family names
-      'Insert a block': 'Text', 'Video or audio': 'Video', 'Link to the web': 'Link card', 'Board or list': 'Board' }
+      'Insert a block': 'Text', 'Video or audio': 'Video', 'Link to the web': 'Link card', 'Board or list': 'Board',
+      // the page's Delete moves it to the Trash now (2026-12-21): the same
+      // command, under the name that says it can be undone from the Trash
+      'Delete…': 'Move to Trash' }
     const WALK = `(async () => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
       const vis = (e) => { const r = e.getBoundingClientRect(); if (r.width < 1 || r.height < 1) return false; for (let n = e; n; n = n.parentElement) { const c = getComputedStyle(n); if (c.display === 'none' || c.visibility === 'hidden') return false } return true }
