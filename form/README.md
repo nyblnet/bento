@@ -119,7 +119,9 @@ left out of the revision. Only `#rrggbb` colours and the module's own words
 reach CSS, and a colour the text cannot be read on is not used. A form can
 also open **one question at a time** (`settings.oneAtATime`); the respondent
 can switch between that and whole pages, and the answers, checks and seal are
-the same either way.
+the same either way. The builder's **Design** panel (`src/design.ts`) sets
+both, with a contrast verdict beside each colour (`src/themecheck.ts`) and a
+live preview card.
 
 The client half of **collecting online** exists and is not wired in:
 `src/box.ts` posts a sealed response to a write-only box on the relay and lets

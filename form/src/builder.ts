@@ -31,6 +31,7 @@ import { freeParam, paramOf, recallReadable } from './recall.ts'
 import { openPrefillDialog, recallHint, withInsert, type RecallChoice } from './recallui.ts'
 import type { BuilderOpts, Lint, Unmount } from './contract.ts'
 import { isReturnAddress, MAX_RETURN_TO } from './returnmail.ts'
+import { designPanel } from './design.ts'
 
 const SCALE_MIN = 0
 const SCALE_MAX = 10
@@ -1766,6 +1767,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     settings.append(button('form|prefill', t('Prefilled link…'), () => openPrefillDialog(store.doc, (i) => recallReadable(nameOf(i), tokenName)), undefined, 'fm-quiet fm-recall-btn'))
     settings.append(returnToField())
     col.append(settings)
+    col.append(designPanel({ store, change, edit, reg, soft: (fn) => soft.push(fn) }))
 
     const order = allItems(doc).filter(isQuestion)
     const total = allItems(doc).length
