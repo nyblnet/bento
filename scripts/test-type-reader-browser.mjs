@@ -150,8 +150,9 @@ try {
     ok(readPreview === beforePreview, 'a save from Reading view writes the same preview, byte for byte')
     ok(await p.evaluate(() => window.bento.printHtml()) === before.html, 'and printHtml() after the save is still the Page view print')
     // ⌘P prints (main.ts); every print path sees real pages because the fix is
-    // in the pass itself. ⇧⌘P is left out: the command palette (#1175) takes it.
-    for (const combo of ['Control+p', 'Control+Alt+p']) {
+    // in the pass itself. ⇧⌘P is the command palette and ⌘⌥P "previous
+    // change"; test-type-together-browser.mjs holds that neither prints.
+    for (const combo of ['Control+p']) {
       const n = await p.evaluate(() => document.querySelectorAll('iframe').length)
       await p.keyboard.press(combo)
       await p.waitForTimeout(250)

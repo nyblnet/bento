@@ -488,13 +488,27 @@ document.addEventListener('selectionchange', () => {
   const c = editor.caret();
   if (c && paper.contains(document.activeElement)) lastCaret = c;
 });
-styleSel.addEventListener('change', () => {
-  const c = lastCaret;
-  if (!c) return;
+/** Back to the words, with whatever was selected there still selected. */
+const backToText = () => {
+  const sel = getSelection();
+  const here = sel?.rangeCount && paper.contains(sel.getRangeAt(0).startContainer) ? sel.getRangeAt(0).cloneRange() : null;
   paper.focus({ preventScroll: true });
-  editor.setCaret(c);
-  editor.setKind(styleSel.value as BlockKind);
-  editor.setCaret(c);
+  if (here) { sel!.removeAllRanges(); sel!.addRange(here); } else editor.setCaret(lastCaret);
+};
+// With the keyboard, one arrow key on a closed list already IS a choice. It is
+// applied, and the focus stays, so the next arrow tries the next style; Enter
+// or Esc goes back to the text. A mouse has chosen once and goes straight back.
+let styleByKey = false;
+styleSel.addEventListener('pointerdown', () => { styleByKey = false; });
+styleSel.addEventListener('keydown', e => {
+  if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); backToText(); return; }
+  styleByKey = true;
+});
+styleSel.addEventListener('change', () => {
+  const kind = styleSel.value as BlockKind;
+  backToText();
+  editor.setKind(kind);
+  if (styleByKey) styleSel.focus({ preventScroll: true });
 });
 const markBtns = MARK_TOOLS.filter(m => m.t === 'b' || m.t === 'i' || m.t === 'u').map(m => {
   const b = document.createElement('button');
@@ -568,7 +582,14 @@ const fillMenu = (menu: HTMLElement, sections: Array<[string, Row[]]>) => {
       // a row without an icon keeps the column, so every label starts on one edge
       b.innerHTML = (icon || '<span class="t-ico"></span>') + `<span>${esc(text)}</span>`;
       if (tip) b.title = tip;
-      b.addEventListener('click', () => { closeMenus(); run(); });
+      b.addEventListener('click', () => {
+        // chosen from the keyboard, the row had the focus; hidden with it, the
+        // focus would fall to the page and the next key would go nowhere
+        const had = menu.contains(document.activeElement);
+        closeMenus();
+        if (had) backToText();
+        run();
+      });
       host.appendChild(b);
     }
   }
@@ -636,6 +657,8 @@ function closeMenus() {
 }
 for (const [trig, id, fill] of MENUS) {
   byId(trig).setAttribute('aria-expanded', 'false');
+  // a mouse on a menu leaves the caret, and the selection, in the text
+  for (const el of [byId(trig), byId(id)]) el.addEventListener('mousedown', e => e.preventDefault());
   byId(trig).addEventListener('click', e => {
     e.stopPropagation();
     const menu = byId(id);
@@ -1258,7 +1281,11 @@ function toast(msg: string) {
 // kernel owns the splice, the File System Access path and the download
 // fallback, so the app only has to say when and with what.
 let dirty = false;
-const markDirty = () => { dirty = true; paintTitle(); };
+const markDirty = () => { dirty = true; touched = true; paintTitle(); };
+/** Has the document changed since this PAGE opened, saved or not? A save can
+ *  be a download or a "Save as", so "nothing unsaved" does not mean the file a
+ *  reload would open has it. */
+let touched = false;
 
 function paintTitle() {
   const name = currentFileName();
@@ -1323,7 +1350,8 @@ function doPrint() {
 }
 document.getElementById('print')!.addEventListener('click', doPrint);
 addEventListener('keydown', (e) => {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'p') { e.preventDefault(); doPrint(); }
+  // plain ⌘P only: ⌘⌥P is "previous change" (review.ts), ⇧⌘P the palette
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); doPrint(); }
 });
 
 /**
@@ -1348,7 +1376,7 @@ function startFromScratch() {
 }
 
 // ─────────────────────────────────────────── the corner: shortcuts, settings
-const showSettings = () => { if (!document.querySelector('.t-settings')) openSettings({ onTheme: () => repaginate(), isDirty: () => dirty }); };
+const showSettings = () => { if (!document.querySelector('.t-settings')) openSettings({ onTheme: () => repaginate(), isDirty: () => touched }); };
 // The chrome's own actions, for the command palette: rows that belong to no
 // feature module, so the registry does not have them.
 setChromeCommands(() => [
@@ -1381,7 +1409,7 @@ addEventListener('keydown', (e) => {
 mountHints(document.body, new AbortController().signal);
 
 repaginate();
-dirty = false; paintTitle();
+dirty = false; touched = false; paintTitle();
 
 // scripting surface, per PLATFORM §7
 (window as unknown as Record<string, unknown>).bento = {

@@ -29,6 +29,9 @@ import { tracking, trackEdit, editSpan, caretAfter } from './track.ts';
 
 export interface Caret { id: string; at: number; to?: number }
 
+/** The kinds a paragraph style moves between (the bar's style picker). */
+const RESTYLED: ReadonlySet<Block['kind']> = new Set(['para', 'h1', 'h2', 'h3', 'quote', 'ul', 'ol']);
+
 export class Editor {
   readonly host: HTMLElement;
   readonly store: Store;
@@ -89,6 +92,14 @@ export class Editor {
     const sel = getSelection()!;
     sel.removeAllRanges();
     sel.addRange(r);
+  }
+
+  /** Select from one place to another, across blocks. */
+  #select(a: { id: string; at: number }, b: { id: string; at: number }): void {
+    const x = this.#el(a.id), y = this.#el(b.id);
+    const from = x && this.#pointAt(x, a.at), to = y && this.#pointAt(y, b.at);
+    if (!from || !to) return;
+    getSelection()?.setBaseAndExtent(from.node, from.offset, to.node, to.offset);
   }
 
   #el(id: string): HTMLElement | null {
@@ -657,17 +668,27 @@ export class Editor {
   setKind(kind: Block['kind']): void {
     const c = this.caret();
     if (!c) return;
+    // every paragraph the selection reaches, not only its first. A table cell,
+    // a picture or a contents block in between keeps what it is.
+    const span = this.#span();
+    const body = this.store.doc.body;
+    const at = (id: string) => body.findIndex(b => b.id === id);
+    const ids = new Set(span
+      ? body.slice(at(span.a.id), at(span.b.id) + 1).filter(b => RESTYLED.has(b.kind)).map(b => b.id)
+      : [c.id]);
+    if (!ids.size) return;
     this.store.breakRun();
     this.store.commit(d => {
-      const b = d.body.find(x => x.id === c.id);
-      if (!b) return;
-      b.kind = kind;
-      // a level left behind on a paragraph is dead data that reappears the
-      // moment somebody makes it a list again, at a depth they did not choose
-      if (!isList(kind)) delete b.level;
-    }, { scope: { block: c.id } });
+      for (const b of d.body) {
+        if (!ids.has(b.id)) continue;
+        b.kind = kind;
+        // a level left behind on a paragraph is dead data that reappears the
+        // moment somebody makes it a list again, at a depth they did not choose
+        if (!isList(kind)) delete b.level;
+      }
+    }, { scope: span ? 'doc' : { block: c.id } });
     this.render();
-    this.setCaret(c);
+    if (span) this.#select(span.a, span.b); else this.setCaret(c);
     this.onChange?.();
   }
 

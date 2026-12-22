@@ -32,6 +32,9 @@ function frame(label: string, cls: string, onClose?: () => void): Frame {
   card.setAttribute('aria-label', label);
   card.tabIndex = -1;
   const onKey = (e: KeyboardEvent) => {
+    // Esc belongs to whatever is on top: the palette can open over this dialog
+    const other = (e.target as Element | null)?.closest?.('[role=dialog]');
+    if (other && other !== card) return;
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
   };
   const close = () => {
@@ -82,7 +85,8 @@ const footer = (close: () => void) => {
 export interface SettingsHooks {
   /** Called after the theme changes: the page shadow and grid follow it. */
   onTheme(): void;
-  /** Whether the open document has unsaved changes (a language switch reloads). */
+  /** Whether a reload would lose anything: the document changed since this page
+   *  opened, even if it was saved since (a language switch reloads). */
   isDirty(): boolean;
 }
 
@@ -112,7 +116,8 @@ export function openSettings(hooks: SettingsHooks): void {
     setLocale(lang.value);
     // The bar, the panels and every label are built once at boot from t(), so
     // a new language needs a fresh start. Reloading reopens THIS file as it
-    // was last saved — so only when nothing unsaved would be lost.
+    // is on disk, which a download or a "Save as" since has not changed — so
+    // only while the document is still what was opened.
     if (!hooks.isDirty()) { location.reload(); return; }
     langNote.textContent = t('Saved for next time — the interface switches when this file is next opened. Save first, then reopen it to switch now.');
   });
