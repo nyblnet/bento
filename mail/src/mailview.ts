@@ -54,7 +54,7 @@ import type { Command } from './commands.ts';
 import { withoutRemote } from './remote.ts';
 import { announce, said } from './announce.ts';
 import { rowLabel, focusLost, paintRoving } from './mail-a11y.ts';
-import { inboxRows, snoozedRows, laterRows, onMove } from './snooze.ts';
+import { inboxRows, snoozedRows, laterRows, onMove, snoozedNow, remindOf, laterOf } from './snooze.ts';
 import { mountSnooze, snoozeMarks, sideIcon } from './mail-snooze.ts';
 import { createSplits, LIST_IDS, type ListId } from './screener.ts';
 import { classifier } from './rules.ts';
@@ -70,6 +70,8 @@ import { bindSwipe } from './touch.ts';
 import { mountLayout, rowHeight } from './layout.ts';
 import { mountMuteUi } from './mute-ui.ts';
 import { muteKeys, overrule, route, threadMuted } from './mute.ts';
+import { findNudges, automated, dismissedKeys, addDismissal, myAddresses, type Nudge } from './nudges.ts';
+import { nudgesOn, nudgeLine } from './nudges-ui.ts';
 
 export { registerMessageCard } from './mail-reader.ts';
 export type { MessageCard } from './mail-reader.ts';
@@ -83,7 +85,7 @@ const PARSE_CACHE = 24;
  *  mute.ts);
  *  'list' is one of the screener's virtual lists (screener.ts) or a sidebar
  *  list another module keeps (sidelists.ts). */
-type Selection = { kind: 'folder' | 'label' | 'snoozed' | 'later' | 'list' | 'muted'; id: string };
+type Selection = { kind: 'folder' | 'label' | 'snoozed' | 'later' | 'list' | 'muted' | 'nudges'; id: string };
 type Pane = 'folders' | 'list' | 'reader';
 
 export function mountMailView(root: HTMLElement, ctx: AppContext): View {
@@ -104,6 +106,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   let openMsg = '';
   let importing = false;
   let tz = ctx.viewerTz();
+  /** the conversations nudged in the list on screen, by thread id (nudges.ts) */
+  let nudgeOf = new Map<string, Nudge>();
 
   // ─────────────────────────────── speed: what a commit of ours touched
   // An action that knows what it changed says so before it commits, and the
@@ -401,6 +405,12 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
         }
         // the New senders and Screened out lists sit under the inbox (screener.ts)
         folders.append(...splits.sideItems(!query && !files.active() ? splitList() : null));
+        if (nudgesOn()) {
+          const fu = item(icon('reply'), t('Follow up'), currentNudges().length, !query && !files.active() && sel.kind === 'nudges',
+            () => select({ kind: 'nudges', id: '' }), false);
+          fu.classList.add('mv-side-nudges');
+          folders.append(fu);
+        }
       }
     }
     for (const l of sideLists()) {
@@ -519,6 +529,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   /** the last search's results: typing one more letter only looks again at these */
   let lastSearch: { q: Query; rows: Thread[]; index: ThreadIndex; rev: number } | null = null;
   function computeRows() {
+    nudgeOf = new Map();
     if (query) {
       const q = query;
       const labels = store.doc.labels;
@@ -528,12 +539,20 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       lastSearch = { q, rows, index, rev: bodiesRev };
     } else if (sel.kind === 'list') rows = splitList() ? splits.listRows(splitList()!) : [];
     else if (sel.kind === 'label') rows = threadsLabelled(index, sel.id);
+    else if (sel.kind === 'nudges') { rows = currentNudges().map((n) => n.thread); for (const n of currentNudges()) nudgeOf.set(n.thread.id, n); }
     else if (sel.kind === 'snoozed') rows = snoozedRows(index.threads, Date.now());
     else if (sel.kind === 'later') rows = laterRows(index.threads);
     else if (sel.kind === 'muted') { const keys = muteKeys(store.doc); rows = index.threads.filter((th) => threadMuted(th, keys)); }
     else {
       rows = threadsIn(index, sel.id);
-      if (folderById(sel.id)?.role === 'inbox') rows = splits.inboxRows(inboxRows(rows, index.threads, Date.now()));
+      if (folderById(sel.id)?.role === 'inbox') {
+        rows = splits.inboxRows(inboxRows(rows, index.threads, Date.now()));
+        // nudged conversations float to the top, each in the split it belongs to
+        const nudged = splits.inboxRows(currentNudges().map((n) => n.thread));
+        const up = new Set(nudged);
+        if (nudged.length) rows = [...nudged, ...rows.filter((th) => !up.has(th))];
+        for (const n of currentNudges()) if (up.has(n.thread)) nudgeOf.set(n.thread.id, n);
+      }
     }
     rowAt = new Map();
     rows.forEach((th, i) => rowAt.set(th.id, i));
@@ -596,6 +615,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
 
     const main = el('div', 'mv-row-main');
     main.append(top, subject, snip);
+    const nudge = nudgeOf.get(th.id);
+    if (nudge) { row.classList.add('mv-nudged'); main.append(nudgeLine(nudge, ctx.commands.keyText('mail.nudge-dismiss'))); }
     const starred = threadStarred(th);
     const star = el('button', 'mv-star');
     star.type = 'button';
@@ -704,6 +725,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
         : t('Nothing to reply to later. Press l on a conversation to put it here.')));
       return none;
     }
+    if (sel.kind === 'nudges') { const none = el('div', 'mv-rows-none'); none.append(el('p', '', t('Nothing is waiting on a follow-up.'))); return none; }
     const totalMail = store.doc.folders.reduce((n, x) => n + x.messages.length, 0);
     const f = currentFolder();
     if (totalMail && f?.role === 'inbox') { const now = Date.now(); return inboxZero(listDate(now, tz, now), fullDate(now, tz)); }
@@ -732,6 +754,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     if (query) listTitle.textContent = t('Search results');
     else if (sel.kind === 'list') listTitle.textContent = splits.title(sel.id as ListId);
     else if (sel.kind === 'muted') listTitle.textContent = t('Muted');
+    else if (sel.kind === 'nudges') listTitle.textContent = t('Follow up');
     else if (sel.kind === 'label') listTitle.textContent = store.doc.labels.find((l) => l.id === sel.id)?.name ?? t('Label');
     else if (sel.kind === 'snoozed') listTitle.textContent = t('Snoozed');
     else if (sel.kind === 'later') listTitle.textContent = t('Reply later');
@@ -771,6 +794,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     const th = index.of.get(row.dataset.key);
     if (!th) return;
     if (target.closest('.mv-star')) { toggleStar(th); return; }
+    if (target.closest('.mv-nudge-x')) { dismissNudge(th); return; }
     openThread(th);
   });
   // focus on a row puts the cursor there; focus on the box goes to the cursor row
@@ -852,6 +876,43 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     if (!th) { ctx.toast(t('That message is no longer in this mailbox.')); return; }
     openThread(th);
     if (openMsg) reader.reveal(id);
+  }
+
+  // ─────────────────────────────────────────── follow-up nudges (nudges.ts)
+  // Worked out once per change of the document, the zone or the day; the
+  // header check is cached per message and source length.
+  let nudgeCache: { hour: number; list: Nudge[] } | null = null;
+  const robots = new Map<string, { n: number; v: boolean }>();
+  function currentNudges(): Nudge[] {
+    if (!nudgesOn()) return [];
+    const now = Date.now();
+    const hour = Math.floor(now / 3_600_000);           // recomputed at least hourly, so a new day is noticed
+    if (nudgeCache && nudgeCache.hour === hour) return nudgeCache.list;
+    const list = findNudges(index, {
+      now, tz, me: myAddresses(store.doc, myAddress()?.addr ?? ''), dismissed: dismissedKeys(store.doc),
+    }, (m) => {
+      const hit = robots.get(m.id);
+      if (hit && hit.n === m.raw.length) return hit.v;
+      const v = automated(m);
+      robots.set(m.id, { n: m.raw.length, v });
+      return v;
+    });
+    // not one the person has already dealt with some other way: muted, snoozed,
+    // with a reminder of its own, set aside for a reply, or from a sender
+    // screened out or still waiting to be let in
+    const muted = muteKeys(store.doc);
+    const live = list.filter(({ thread: th }) => !threadMuted(th, muted) && !snoozedNow(th, now) && !remindOf(th) && !laterOf(th) && !splits.held(th));
+    nudgeCache = { hour, list: live };
+    return live;
+  }
+
+  function dismissNudge(th: Thread) {
+    const n = nudgeOf.get(th.id);
+    if (!n) return;
+    // the cursor moves on from a row in the list; an open conversation stays open
+    if (openedThread() !== th) stepPast(th);
+    store.commit((doc) => addDismissal(doc, n.key), t('Dismiss nudge'));
+    ctx.toast(t('Nudge dismissed. Undo with ⌘Z.'));
   }
 
   // ───────────────────────────────────────────────────────────── reader
@@ -1099,7 +1160,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     });
   }
 
-  function moveTo(th: Thread, items: ThreadMessage[], role: FolderRole | null, folderId: string, label: string, done: string) {
+  function moveTo(th: Thread, items: ThreadMessage[], role: FolderRole | null, folderId: string, label: string, done: string,
+    also?: (doc: MailDoc) => void) {
     const ids = new Set(items.filter((it) => (role ? it.folder.role !== role : it.folder.id !== folderId)).map((it) => it.msg.id));
     if (!ids.size) return;
     const seen = stepPast(th);
@@ -1122,6 +1184,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       dest.messages.push(...moved);
       markSeen(doc, seen);
       onMove(doc, new Set(th.items.map((it) => it.msg.id)), dest.role);
+      also?.(doc);
     }, label));
     ctx.toast(done);
   }
@@ -1129,7 +1192,13 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   function archive() {
     const th = target();
     if (!th || snoozing.archiveBack(th)) return;
-    moveTo(th, movable(th), 'archive', '', t('Archive'), t('Archived 1 conversation. Undo with ⌘Z.'));
+    // A follow-up with nothing in the inbox (mail I sent): done with it is dismissing it, never moving Sent mail.
+    const n = nudgeOf.get(th.id);
+    if (n && !th.items.some((it) => it.folder.role === 'inbox')) { dismissNudge(th); return; }
+    // Archiving a conversation I am waiting on is being done with it: the nudge goes too, in the same undo step,
+    // or the row would stay at the top of the inbox looking unarchived.
+    moveTo(th, movable(th), 'archive', '', t('Archive'), t('Archived 1 conversation. Undo with ⌘Z.'),
+      n?.kind === 'sent' ? (doc) => addDismissal(doc, n.key) : undefined);
   }
 
   function remove() {
@@ -1391,6 +1460,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   function refresh(h: Hint | null = null, fresh = false) {
     const hadFocus = view.contains(document.activeElement);
     tz = ctx.viewerTz();
+    nudgeCache = null;
     lastSearch = null;
     notes.reset();
     // conversations joined by hand (mail-notes.ts): a move is patched only
@@ -1412,6 +1482,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     // the screener's verdicts are read from the document: worked out again
     splits.reset();
     if (sel.kind === 'folder' && !folderById(sel.id)) sel = { kind: 'folder', id: store.doc.folders.find((f) => f.role === 'inbox')?.id ?? store.doc.folders[0]?.id ?? '' };
+    if (sel.kind === 'nudges' && !nudgesOn()) sel = { kind: 'folder', id: store.doc.folders.find((f) => f.role === 'inbox')?.id ?? store.doc.folders[0]?.id ?? '' };
     if (sel.kind === 'label' && !store.doc.labels.some((l) => l.id === sel.id)) sel = { kind: 'folder', id: store.doc.folders.find((f) => f.role === 'inbox')?.id ?? store.doc.folders[0]?.id ?? '' };
     if (sel.kind === 'list' && !splitList() && !sideLists().some((l) => l.id === sel.id && l.shown())) sel = { kind: 'folder', id: store.doc.folders.find((f) => f.role === 'inbox')?.id ?? store.doc.folders[0]?.id ?? '' };
     if (openMsg && !index.of.has(openMsg)) openMsg = '';
@@ -1503,6 +1574,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     mail('mail.person', 'go', () => t('Show or hide who a conversation is with'), ['i'], () => people.toggle()),
     ...answering.commands,
     ...muteUi.commands(),
+    { ...mail('mail.nudge-dismiss', 'triage', () => t('Dismiss follow-up nudge'), ['D'], () => { const th = target(); if (th) dismissNudge(th); }),
+      enabled: () => { const th = target(); return !!th && nudgeOf.has(th.id); } },
     { id: 'file.import-mail', group: 'file', label: () => t('Import mail'), run: () => { ctx.show('mail'); fileInput.click(); } },
     { id: 'file.export-mbox', group: 'file', label: () => t('Export all mail'), run: () => exportMailbox() },
   );
@@ -1581,6 +1654,9 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       // dates are relative to now, and the viewer's zone may have changed
       tz = ctx.viewerTz();
       closeUnseen();
+      nudgeCache = null;
+      if (sel.kind === 'nudges' && !nudgesOn()) sel = { kind: 'folder', id: store.doc.folders.find((f) => f.role === 'inbox')?.id ?? store.doc.folders[0]?.id ?? '' };
+      renderSide();
       renderList(true);
     },
     busy: () => answering.isOpen(),

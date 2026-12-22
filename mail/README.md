@@ -58,6 +58,7 @@ block like every Bento document.
 | `workHours` | optional: the owner's working hours, `{ tz, days: { mon: [["09:00", "17:00"]], … } }`; `tz` `''` reads in the viewer's zone. Repaired on load (unknown zone, bad or overlapping ranges), unknown keys kept |
 | `mutes[]` | muted conversations: `{ key, subject?, at? }`, `key` the conversation's root Message-ID. New mail that joins one by reference is filed in Archive (`src/mute.ts`) |
 | `blocks[]` | blocked senders: `{ address, at? }`, lower case. Mail from that exact address is filed in Spam; display names are never matched |
+| `nudges` | optional: `{ dismissed: [key, ...] }`, the follow-up nudges dismissed, by the conversation's root Message-ID (`src/nudges.ts`) |
 
 Three rules the format is built on:
 

@@ -713,6 +713,39 @@ try {
       await w.locator('.m-sched-row', { hasText: 'Left open' }).waitFor({ state: 'detached' })
     }
 
+    // Undo send covers a Send later too: while it is held, z and ⌘Z take the
+    // scheduling back, never the edit before it (once the server has it, the
+    // way back is Cancel send, above)
+    await w.locator('.mv-side-item[data-role="inbox"]').click()
+    await w.evaluate(() => window.bento.store.commit((d) => { d.title = 'Edited before' }, 'Rename'))
+    const steps = () => w.evaluate(() => window.bento.store.undoLabel)
+    ok(await steps() === 'Rename', 'an edit is the last undo step')
+    const lateSubs = S2.submissions.length
+    for (const key of ['z', 'ControlOrMeta+z']) {
+      await w.keyboard.press('c')
+      await w.locator('.mv-compose .m-later-btn').waitFor()
+      if (!await w.locator('.mv-compose').textContent().then((x) => /eve@example/.test(x))) {
+        await w.keyboard.type('eve@example.org')
+        await w.keyboard.press('Tab'); await w.keyboard.press('Tab')
+        await w.keyboard.type(`Held ${key}`)
+      }
+      await w.keyboard.press('ControlOrMeta+Shift+Enter')
+      await w.locator('.m-later').waitFor()
+      await w.keyboard.press('Enter')
+      await w.locator('.m-sendbar').waitFor()
+      await w.keyboard.press(key)
+      await w.locator('.mv-compose .m-later-btn').waitFor()
+      const subj = await w.locator('.mv-compose input').evaluateAll((xs) => xs.map((x) => x.value).join('|'))
+      await ff(6000)
+      ok(await w.locator('.m-sendbar').isHidden() && subj.includes(`Held ${key}`) && S2.submissions.length === lateSubs && await steps() === 'Rename',
+        `${key} while a Send later is held: back in the composer, nothing scheduled, the edit before it untouched (${subj}; ${await steps()})`)
+      await w.keyboard.press('Escape')
+      await w.locator('.mv-dialog', { hasText: 'Discard this message?' }).getByRole('button', { name: 'Discard' }).click()
+      await w.locator('.mv-compose').waitFor({ state: 'detached' })
+    }
+    await w.evaluate(() => window.bento.store.undo())
+    await w.locator('.mv-side-item[data-list="scheduled"]').click()
+
     // schedule again, then go offline: nothing is shown that cannot be vouched for
     await w.keyboard.press('c')
     await w.locator('.mv-compose .m-later-btn').waitFor()

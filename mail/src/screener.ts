@@ -81,6 +81,8 @@ export interface Splits {
   /** unread messages in the inbox from new senders waiting or screened out:
    *  the inbox's sidebar count leaves them out, as its list does */
   heldUnread(): number;
+  /** kept out of the inbox: from a new sender waiting, or one screened out */
+  held(th: Thread): boolean;
   /** the sidebar entries that go under the inbox */
   sideItems(active: ListId | null): HTMLElement[];
   /** the strip of tabs (and the New split button); paint() shows it over the inbox */
@@ -483,6 +485,7 @@ export function createSplits(d: SplitsDeps): Splits {
       return threads.filter((th) => { const v = verdict(th); return !v.screen && v.split === current; });
     },
     listRows, card, lead, empty, sideItems, strip, paint, senderMenu,
+    held: (th) => !!verdict(th).screen,
     heldUnread() {
       let n = 0;
       for (const th of inboxThreads()) {

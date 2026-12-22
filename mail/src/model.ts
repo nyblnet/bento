@@ -191,6 +191,8 @@ export interface Mute { key: string; subject?: string; at?: number; [k: string]:
  *  Their mail goes to Spam (mute.ts). */
 export interface Block { address: string; at?: number; [k: string]: unknown }
 
+export interface NudgeState { dismissed: string[]; [k: string]: unknown }
+
 export interface MailDoc {
   format: typeof FORMAT;
   version: number;
@@ -218,6 +220,9 @@ export interface MailDoc {
   mutes: Mute[];
   /** blocked senders (absent in files from before it: read as empty) */
   blocks: Block[];
+  /** follow-up nudges the person dismissed, by conversation key (nudges.ts).
+   *  Absent until the first dismissal. */
+  nudges?: NudgeState;
   /** optional; see WorkHours */
   workHours?: WorkHours;
   [k: string]: unknown;
@@ -961,6 +966,23 @@ function readBlocks(raw: unknown, n: Notes): Block[] {
   return out;
 }
 
+/**
+ * `nudges`: `{ dismissed: [conversation key, ...] }`. Absent stays absent. A
+ * value that is not an object is dropped; a `dismissed` that is not a list is
+ * read as empty; entries that are not text, and repeats, are dropped. Every
+ * repair is reported; unknown keys beside `dismissed` ride along.
+ */
+function readNudges(raw: unknown, n: Notes): NudgeState | undefined {
+  if (raw === undefined) return undefined;
+  if (!isObj(raw)) { n.repaired.push('nudges was not an object: dropped'); return undefined; }
+  const list = listOf(raw.dismissed, 'nudges.dismissed', n);
+  const keys: string[] = [];
+  let bad = 0;
+  for (const k of list) { if (isId(k) && !keys.includes(k)) keys.push(k); else bad++; }
+  if (bad) n.repaired.push(`nudges.dismissed: dropped ${bad} entr${bad === 1 ? 'y' : 'ies'} that were not text or were repeated`);
+  return { ...unknownOf(raw, ['dismissed'], n), dismissed: keys };
+}
+
 // ───────────────────────────────────────────────────────────── the document
 
 /** A new, empty mailbox. The only path to one is an absent or empty block. */
@@ -1022,7 +1044,7 @@ export function parseDoc(text: string): ParseResult {
 
   const KEYS = ['format', 'version', 'docId', 'title', 'created', 'modified',
                 'accounts', 'folders', 'labels', 'calendars', 'rules', 'templates', 'signatures',
-                'splits', 'screening', 'threads', 'views', 'workHours', 'mutes', 'blocks'];
+                'splits', 'screening', 'threads', 'views', 'workHours', 'mutes', 'blocks', 'nudges'];
   let doc: MailDoc;
   try {
     const created = isStr(json.created) ? json.created : (isStr(json.modified) ? json.modified : '');
@@ -1049,6 +1071,8 @@ export function parseDoc(text: string): ParseResult {
     if (json.threads !== undefined) doc.threads = readThreadNotes(json.threads, n);
     // additive: a file from before saved searches has none, and stays so
     if (json.views !== undefined) doc.views = readViews(json.views, n);
+    const nudges = readNudges(json.nudges, n);
+    if (nudges) doc.nudges = nudges;
     const hours = readWorkHours(json.workHours, n);
     if (hours) doc.workHours = hours;
   } catch (e) {
