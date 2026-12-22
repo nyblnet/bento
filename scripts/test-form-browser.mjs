@@ -1851,6 +1851,10 @@ try {
 
   // ---- 15. response validation rules and a closed form
   {
+    // Bounded, and a row when a control is missing: on a build without this
+    // feature the default 30 s wait would outlast the red-on-base run.
+    owner.setDefaultTimeout(5000)
+    try {
     const RULES = (settings) => ({
       format: 'bento/form', version: 1, docId: '00000000-0000-4000-8000-0000000c1053', title: 'Rules',
       collect: { pub: window.bento.doc.collect.pub, v: 1 },
@@ -1881,6 +1885,7 @@ try {
     contexts.push(phone)
     const rp = await phone.newPage()
     watch(rp, 'rules copy (phone)')
+    rp.setDefaultTimeout(5000)
     await rp.goto(pathToFileURL(rulesFile).href)
     await rp.waitForFunction(() => window.bento?.doc)
     const hints = await rp.evaluate(() => [...document.querySelectorAll('[data-fill] .fm-fill-help')].map((e) => e.textContent).join('|'))
@@ -1934,6 +1939,7 @@ try {
     writeFileSync(closedFile, await owner.evaluate(() => window.bento.serializeCopy()))
     const cp = await context.newPage()
     watch(cp, 'closed copy')
+    cp.setDefaultTimeout(5000)
     await cp.goto(pathToFileURL(closedFile).href)
     await cp.waitForFunction(() => window.bento?.doc)
     const shut = await cp.evaluate(() => ({
@@ -2067,6 +2073,10 @@ try {
     const oneOpen = await owner.evaluate(() => ({ card: !!document.querySelector('.fm-res-one .fm-res-q-h'), late: document.querySelectorAll('.fm-res-one .fm-res-late').length }))
     ok(oneOpen.card && oneOpen.late === 0, `closing in 2099: the Individual view shows the response and no mark (control) (${JSON.stringify(oneOpen)})`)
     await owner.locator('[data-tab="build"]').click()
+    } catch (e) {
+      ok(false, `validation: the rows stopped at a control that is not there (${String(e?.message ?? e).split('\n')[0]})`)
+    }
+    owner.setDefaultTimeout(30000)
   }
 
   // ---- 16. branching and endings: built by keyboard, answered along the path
