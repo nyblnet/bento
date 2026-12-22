@@ -49,6 +49,8 @@
 
 /* ————— the dialog ————— */
 
+/* In the panel's narrow value column the label takes a second line. */
+.dp-btn.dx-hist-open { white-space: normal; }
 .dx-hist-list {
   list-style: none;
   margin: 8px 0 0;
