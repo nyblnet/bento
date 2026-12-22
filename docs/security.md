@@ -47,10 +47,9 @@ read, and keeps it until about 30 days after the last connection.
 
 A *present-only* file and a *template* never carry a session.
 
-*bento/slides is the only released app with live sharing; the released bento/dash
-(0.2.0) has none. In the development builds in this repository, spaces, type and
-talk follow the rule for new files, and dash still connects when a saved file is
-opened again.*
+*bento/slides is the only released app. In the development builds in this
+repository, spaces, type and talk follow the rule for new files, and dash still
+connects when a saved file is opened again.*
 
 ## What the relay sees — and doesn't
 
