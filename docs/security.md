@@ -41,9 +41,8 @@ stopped, and a new deck made from a *template* until it is saved.
   presses *Go live* or shares a copy. Copies you made earlier still connect. What
   the relay already stored is not deleted at once; it expires as above.
 
-*This describes bento/slides, the only released app with live sharing. The
-released bento/dash (0.2.0) has none. In the development builds in this
-repository, spaces, type and dash connect when a saved file is opened again, and
+*This describes bento/slides, the only released app. In the development builds
+in this repository, spaces, type and dash connect when a saved file is opened again, and
 talk connects only after someone starts a live session.*
 
 ## What the relay sees — and doesn't
