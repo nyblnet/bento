@@ -18688,6 +18688,8 @@ copy sent the same useless move at every flush.
 - **Rule.** After a local diff the session calls `SyncEngine.untie`. It walks each list as it is on screen, and re-keys
   (an ordinary `ord`) each node that its own key would put ahead of the one before it. No new op and no `SYNC_V` step:
   every shipped client applies an `ord`.
+- **The re-key is stamped just past the position it replaces,** not at the author's clock: nobody moved that node, so a
+  drag of it by someone else at that moment wins. (At exactly equal clocks the two are compared by copy id, as ever.)
 - **Apart from `diff`.** The ops `diff` mints for a change stay those of every shipped file, byte for byte
   (`scripts/test-sync-equiv.ts`, whose baseline is never edited). `restoreLimbo` is kept apart in the same way.
 - **Not chosen: a key no one else can mint** (an actor suffix, as dash's rows have). It would change the key of every

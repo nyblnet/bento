@@ -16,6 +16,7 @@
 //     elements on a slide and for slides;
 //   - a file saved with the two orders already apart comes together when its
 //     author opens it, and then goes quiet (it used to send a move at every flush);
+//   - someone else's drag of one of the two at that moment holds;
 //   - an ordinary edit sends nothing more;
 //   - at random: every copy's order is the one its own keys give, after every edit,
 //     and all end the same.
@@ -90,13 +91,42 @@ for (const [what, list, make] of [
   const doc = start(slide('s', 'p', 'q')), A = new Copy(doc), B = new Copy(doc)
   const x = A.edit((s) => putBefore(s[0].elements, 'q', el('x'))), y = B.edit((s) => putBefore(s[0].elements, 'q', el('y')))
   A.take(y); B.take(x)
-  A.s.state.untie = () => []
+  A.s.state.untie = () => {}
   B.take(A.edit((s) => putBefore(s[0].elements, 'y', el('m'))))
   const fileA = saved(A), fileB = saved(B)
   const A2 = new Copy(fileA), B2 = new Copy(fileB), apart = A2.show() !== B2.show()
   B2.take(A2.s.log) // the repair goes out while the session opens
   ok(apart && A2.show() === B2.show() && A2.sorted(), `a file saved with the two orders apart: they come together when its author opens it (${B2.show()})`)
   ok(!A2.edit(() => {}).length && !B2.edit(() => {}).length, 'and after that neither copy sends anything until an edit')
+}
+
+{
+  // the second of the two is dragged by someone else at the same moment
+  const doc = start(slide('s', 'p', 'q')), A = new Copy(doc), B = new Copy(doc)
+  const x = A.edit((s) => putBefore(s[0].elements, 'q', el('x'))), y = B.edit((s) => putBefore(s[0].elements, 'q', el('y')))
+  A.take(y); B.take(x)
+  A.take(B.edit((s) => { s[0].elements[0].x = 1 })) // their clocks past the tie, as in any real session
+  const drag = B.edit((s) => { const e = s[0].elements; e.unshift(e.splice(e.findIndex((i: any) => i.id === 'y'), 1)[0]) })
+  const put = A.edit((s) => { putBefore(s[0].elements, 'y', el('m')) })
+  A.take(drag); B.take(put)
+  ok(A.show() === B.show() && A.show().startsWith('s(y p x'), `someone else drags the second of the two meanwhile: their move holds (${A.show()})`)
+}
+{
+  // thirty at one spot, and one that fails half way
+  const doc = start(slide('s', 'p', 'q')), all = Array.from({ length: 31 }, () => new Copy(doc))
+  const ins = all.slice(1).map((c, i) => c.edit((s) => putBefore(s[0].elements, 'q', el(`t${i + 10}`)))).flat()
+  const A = all[0], B = new Copy(doc)
+  A.take(ins); B.take(ins)
+  const first = A.edit((s) => putBefore(s[0].elements, 't11', el('m'))), then = A.edit((s) => putBefore(s[0].elements, 't12', el('n')))
+  B.take(first); B.take(then)
+  ok(first.length <= 32 && then.length <= 2 && A.show() === B.show() && A.sorted(), `thirty people at one spot: re-keyed once, not again (${first.length} ops, then ${then.length})`)
+  const C = new Copy(doc), D = new Copy(doc); C.take(ins); D.take(ins)
+  const mint = C.s.state.stamp; let left = 6; const error = console.error; console.error = () => {}
+  C.s.state.stamp = function () { if (!left--) throw new Error('planted'); return mint.call(this) }
+  const half = C.edit((s) => putBefore(s[0].elements, 't11', el('m')))
+  delete C.s.state.stamp; console.error = error
+  D.take(half); D.take(C.edit((s) => { s[0].elements[0].x = 9 }))
+  ok(half.length === 6 && half.every((o, i) => o.s === half[0].s + i) && C.show() === D.show() && D.slides[0].elements[0].x === 9, `a repair that fails half way: the edit and what was minted go out, and the next edit brings the rest (${half.length} ops)`)
 }
 
 console.log('\nordinary edits send what they always sent')

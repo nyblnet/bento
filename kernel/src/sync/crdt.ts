@@ -1107,11 +1107,15 @@ export class SyncEngine {
    * there got one past both: only its author saw it in between. Here the second of
    * the two is re-keyed past it. Runs apart from `diff`, whose ops for a
    * given change stay those of every shipped file (scripts/test-sync-equiv.ts).
+   *
+   * Nobody moved that node, so its stamp is only just past the position it
+   * replaces: someone who drags it meanwhile wins. Ops are added to `ops` as they are
+   * minted, so none is lost with its number if a later one throws.
    */
-  untie(doc: BentoDoc): Op[] {
-    const ops: Op[] = []
+  untie(doc: BentoDoc, ops: Op[]) {
     const walk = (ids: string[], parent: string, kind: 'slide' | 'element') => {
-      if (ids.some((id) => this.pos[id]?.p !== parent)) return
+      // an id twice in one list (a damaged file) has one key for two places: nothing to repair
+      if (ids.some((id) => this.pos[id]?.p !== parent) || new Set(ids).size < ids.length) return
       let last = '' // the key and id before this one, as every copy sorts them (rematerialize)
       for (let i = 0; i < ids.length; i++) {
         const id = ids[i], key = this.pos[id].o + ' ' + id
@@ -1119,7 +1123,8 @@ export class SyncEngine {
         const lo = this.pos[ids[i - 1]].o
         const next = ids.slice(i + 1).find((x) => this.pos[x].o > lo)
         const ord = keyBetween(lo, next ? this.pos[next].o : '')
-        const o: OrdOp = { ...this.stamp(), op: 'ord', kind, id, ord, ...(kind === 'element' ? { sl: parent } : {}) }
+        const l = this.pos[id].r[0] + 1
+        const o: OrdOp = { ...this.stamp(), l, op: 'ord', kind, id, ord, ...(kind === 'element' ? { sl: parent } : {}) }
         ops.push(o)
         this.pos[id] = { p: parent, o: ord, r: [o.l, o.a] }
         last = ord + ' ' + id
@@ -1127,7 +1132,6 @@ export class SyncEngine {
     }
     walk(P(this.S, doc).map((s) => s.id), DOC_NODE, 'slide')
     if (this.S.children) for (const s of P(this.S, doc)) walk(C(this.S, s).map((e) => elKey(s.id, e.id)), s.id, 'element')
-    return ops
   }
 
   // --- text RGA (M3) -------------------------------------------------------
