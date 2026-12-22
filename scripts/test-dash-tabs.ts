@@ -49,12 +49,13 @@ registerHooks({
 })
 
 const {
-  dropIndex, moveSheetPatches, nudgeSheetPatches, duplicateSheetPatches,
+  deleteQuestion, dropIndex, moveSheetPatches, nudgeSheetPatches, duplicateSheetPatches,
   deleteSheetPlan, sheetAfterDelete, stepSheet, blankSheet, mintSheetId,
   mintSheetName, renameSheetPatch, renameSheetPatches, describeKind, isTable,
 } = await import('../dash/src/tabs.ts')
 
 const { parseDoc } = await import('../dash/src/model.ts')
+const { viewStatusText } = await import('../dash/src/grid.ts')
 type DashDoc = import('../dash/src/model.ts').DashDoc
 type TableSheet = import('../dash/src/model.ts').TableSheet
 
@@ -610,6 +611,22 @@ console.log('\nnon-table sheets are named as what they are')
   // else. A future kind must carry its own name through.
   ok(describeKind('timeline').chip === 'timeline' && describeKind('timeline').why.includes('timeline'),
     'a kind this build has never heard of is reported by NAME, not guessed at')
+}
+
+{
+  console.log('a name is text, never a pattern or a placeholder…')
+  const doc = fresh()
+  const src = doc.sheets.find((s) => s.id === 'a')!
+  for (const name of ['{n}', '$&', "$'x$`"]) {
+    src.name = name
+    ok(deleteQuestion(src).startsWith(`Delete "${name}" and its `) && /its \d+ rows\?$/.test(deleteQuestion(src)),
+      `Delete asks about a sheet called ${name} by its own name (${deleteQuestion(src)})`)
+    const copy = duplicateSheetPatches(doc, 'a', { at: '2026-08-09T00:00:00Z', seed: 5 })!
+    ok(JSON.stringify(copy.patches).includes(JSON.stringify(`${name} (copy)`).slice(1, -1)),
+      `and its duplicate is "${name} (copy)"`)
+    ok(viewStatusText(1, 2, [{ name, dir: 'asc' }]).endsWith(`Sorted by ${name} ▲`),
+      `a column called ${name} is named as itself in the sort status`)
+  }
 }
 
 // ============================================================
