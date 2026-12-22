@@ -24,7 +24,7 @@ import { injectFonts } from '../fonts'
 import type { Store } from '../store'
 import type { BentoDoc, TextElement } from '../model'
 import { measureElements } from '../measure'
-import { autofitActive, fitSizes } from '../autofit'
+import { autofitActive, fitSignature, fitSizes } from '../autofit'
 import { ALL_THEME_FACES, BUILTIN_THEMES, applyTheme, deckText, themeMatches, tryTheme, type DeckTheme } from '../themes'
 
 export interface ThemeGalleryOpts {
@@ -85,12 +85,21 @@ const MIN_FIT = 0.7
  * A "Shrink text on overflow" box is not touched: its own pass (autofit.ts)
  * refits it from the author's size inside the same commit, and would take a
  * size written here for the author's choice, losing the one they made. A
- * `preview` copy has no such pass, so those boxes are sized for it here.
+ * preview has no such pass, so with `live` (the deck it previews) those boxes
+ * are sized here as the pass would: the ones whose fit the theme changes, and
+ * a component's copies after their main.
  */
-export function fitAfterRestyle(doc: BentoDoc, fittedBefore: Set<string>, preview = false): number {
-  if (preview) {
-    const own = textsOf(doc).filter(autofitActive)
+export function fitAfterRestyle(doc: BentoDoc, fittedBefore: Set<string>, live?: BentoDoc): number {
+  if (live) {
+    const was = new Map(textsOf(live).filter(autofitActive).map((el) => [el.id, fitSignature(el, live)]))
+    const own = textsOf(doc).filter(autofitActive).filter((el) => was.get(el.id) !== fitSignature(el, doc))
     if (own.length) fitSizes(own, doc, (els) => measureElements(els, doc).map((m) => m.height)).forEach((f, i) => { own[i].fontSize = f.size })
+    for (const el of textsOf(doc)) {
+      const c = el.component
+      if (!c || c.main || c.over?.includes('fontSize')) continue
+      const main = own.find((m) => m.component?.main && m.component.id === c.id && m.component.key === c.key)
+      if (main) el.fontSize = main.fontSize
+    }
   }
   const els = textsOf(doc).filter((el) => fittedBefore.has(el.id) && !autofitActive(el))
   const now = measureElements(els, doc)
@@ -153,7 +162,7 @@ export function openThemeGallery(store: Store, opts: ThemeGalleryOpts = {}) {
       v = tryTheme(store.doc, slide, th, was ??= deckText(store.doc))
       // only this slide is drawn, so only its texts are measured
       if (fitted?.slide !== slide.id) fitted = { slide: slide.id, ids: fittingTexts({ ...store.doc, slides: [slide] }) }
-      fitAfterRestyle(v.preview!, fitted.ids, true) // the same fit as the click
+      fitAfterRestyle(v.preview!, fitted.ids, { ...store.doc, slides: [slide] }) // the same fit as the click
       cache.set(keyOf(th), v)
     }
     return v
