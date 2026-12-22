@@ -384,6 +384,30 @@ anim, charts, i18n, sync), shared by every app.
   makes kernel offloadPass throw on every edit. A paste makes slides only after a click in the
   slide list (`inSlideList`: the thumbnails are not focusable) and only when
   `looksLikeOutline` says so; on the canvas the same text is a text box.
+  Every built-in colour is a literal AND a theme ref (greys are `tx1 /a`, the
+  ink at an alpha — model.ts `GREY`); pass `paletteOf(doc)` as
+  `builtinLayouts(size, palette)`'s second argument to get the deck's colours
+  (the picker and Start from scratch do; compact.ts still passes none, and the
+  boot derive resolves them).
+- **Themes** (`src/themes.ts`, dialog `editor/themegallery.ts`): eight built-in
+  themes; `applyTheme` restyles the deck in ONE commit — legacy layout literals
+  bound on their own ids, exact-match adoption of OPAQUE palette colours (role
+  ordered; only on a deck `galleryStyled` says no theme has styled yet — on a
+  styled deck an unbound colour matching the palette is the author's), theme
+  fields, charts still on the old chart palette, heading/body
+  faces (role title/quote or ≥ 5.5% of the height is a heading), settle, then
+  a legibility rescue for text the restyle made unreadable (copies via
+  `over`). Polarity: a deck whose slides sit on `tx1` takes the pair swapped.
+  Twice is once on every deck (a repeat click is no commit); A → B → A is A
+  unless B rescued text, which keeps its readable colour. A tile's preview
+  (`previewDoc`) IS the click on a copy of the whole deck — polarity and
+  copies' mains are the whole deck's call, never one slide's. No format
+  fields (docs/DECISIONS.md 2026-12-21). The gallery (DOM) adds, inside the
+  same commit and on each tile's preview, `fitAfterRestyle`: text that fitted
+  and overflows after the face swap shrinks (measure.ts, ≤ 30%). The dialog
+  runs ⌘Z / ⇧⌘Z / ⌘Y on the store itself and stops them: the editor's undo
+  command waits while a `.bkd-overlay` is up.
+  Rigs: test-slides-themes.ts, test-slides-themes-browser.mjs.
 - **Comments**: `Slide.comments` threads (author/at/text/replies/resolved) —
   saved in the file, editor-only (canvas markers + thread popover via
   editor/comments.ts; never in present/print). Anchors: element id, POINT

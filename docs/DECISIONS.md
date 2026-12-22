@@ -18816,3 +18816,49 @@ and its mutant rig.
   height (and code its width) and is not offered when they do not already fit the slot. Right-to-left text has its
   slot's left/right alignment mirrored. A list is never placed as a figure's centred caption.
 - **No format change.** A suggestion is ordinary writes on existing keys; nothing new is stored.
+## 2026-12-21 — Slides themes are applied, not referenced; what a restyle may touch
+
+- **A theme is applied, not referenced.** The theme gallery (slides/src/themes.ts) writes a theme's values into
+  fields the format already has: `theme.background`/`color`/`accent`, `theme.palette` (spread, so `hlink`,
+  `folHlink` and unknown keys survive), the faces (`fontFamily`, `headingFamily`), `chartPalette`, `table`, and
+  `doc.fonts` entries naming the shell's own `builtin:` faces. There is no `theme.id` and no new field: a deck
+  owns its theme's values from then on, and an older shell reads ordinary literals. A built-in face entry that
+  nothing in the deck names any more is dropped (a name, no bytes, so nothing is lost); every other font entry
+  is kept.
+- **Adoption is exact, opaque, once and role-ordered.** A colour becomes a ref only if it is fully opaque and
+  EXACTLY one of the deck's current palette colours (a translucent white veil is the author's pick, never
+  `bg1 /a`), and only while the deck wears no gallery theme yet — read from what a restyle writes (its look,
+  `chartPalette` and `table` defaults all exactly a built-in theme's, `galleryStyled`). On a styled deck an
+  unbound colour that matches the current palette is one the author kept; binding it on the next click is what
+  made a repeat click and A → B → A recolour it. So applying a theme twice is applying it once, on every deck,
+  and A → B → A is A except for text the legibility rescue rebound under B (below), which keeps its readable
+  colour. Ordering: a surface (background, fill, a table header) tries Background 1, Background
+  2, the accents, then the inks; ink tries the inks first. Any other colour is the author's and stays a literal.
+  Copies are left to follow their main; shadows are never adopted (depth, not brand: a light ink would light
+  them on a dark theme). html, chart options, table rows, links, notes, comments, tokens' colours, brand and
+  morph colours are never touched.
+- **Background 2 / Text 2 are the emphasis pair: dark Background 2, light Text 2.** Every built-in theme holds
+  to it (and the section layout, table headers and kickers rely on it); `scripts/test-slides-themes.ts` checks
+  the contrast rules.
+- **Polarity follows the deck's own binding.** A deck whose slides mostly sit on Text 1 (the starter deck) gets
+  the theme's Background 1/Text 1 pair the other way round, so a dark theme makes it dark and a light one light.
+- **Legibility is kept, not assumed.** Text that read at ≥ 3:1 on what it sits on (the topmost opaque shape
+  under its centre, else the slide) and would not after a restyle is rebound to the theme colour that reads
+  best there; a component copy that does so keeps that colour as an override (`over`).
+- **Built-in layout greys are `tx1 /a`.** The layouts' slate greys and card fill are the ink at an alpha
+  (pinned in model.ts beside `GREY`), so a built-in follows a dark theme. On white each lands within 16 RGB of
+  the grey it replaced. Callers pass `paletteOf(doc)` to `builtinLayouts` to get the deck's colours.
+- **Theme names are proper nouns** (Classic, Bento, Paper, Swiss, Mint, Midnight, Ember, Terminal) and are not
+  translated.
+
+## 2026-12-21 — Slides theme gallery: its own undo keys; a restyle may shrink text to keep it in its box
+
+- **The theme gallery runs ⌘Z / ⇧⌘Z / ⌘Y itself** (`store.undo()`/`redo()`, then repaints its tiles) and stops
+  the event. The editor's undo command is gated on `canvasFree` (no modal up), and the kernel dialog's
+  `.bkd-overlay` is in that modal set (claude/slides-dialog-keys), so passing the key through would undo
+  nothing; passing it AND handling it would undo twice. Other dialogs that want undo-while-open do the same.
+- **A restyle may shrink text that it alone made overflow.** In the gallery's commit (one undo step, also on the
+  tile's preview), text that fitted its box before and would not after the face swap gets the largest
+  `fontSize` (2% steps, down to 70%) that fits, measured through measure.ts as `validate()` does. Text that
+  overflowed already, or would need more, is left alone. It is not undone by a later theme (a size is not a
+  theme value); ⌘Z is. `applyTheme` stays DOM-free; the fit lives in `editor/themegallery.ts`.

@@ -21,6 +21,7 @@ import { slideLabel, syncStateFromParent } from './animate'
 import { ICONS } from '../../icons'
 import { CODE_SCOPES, DEFAULT_CODE_COLORS } from '../../code'
 import { buildBrandProps } from './brand'
+import { requestThemeGallery } from '../themegallery'
 
   // --- builders ---------------------------------------------------------------
 
@@ -302,6 +303,16 @@ export function buildThemeProps(p: PropsPanel) {
   // This section only points there — listing them again here made "theme" and
   // "tokens" look like two systems.
   section(p, t('Theme'))
+  // the whole look in one click: the gallery restyles every slide (one undo step)
+  if (!p.store.readOnly) {
+    const gallery = document.createElement('button')
+    gallery.type = 'button'
+    gallery.className = 'ed-btn ed-btn-block ed-theme-gallery-btn'
+    gallery.textContent = t('Themes…')
+    gallery.title = t('Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.')
+    gallery.addEventListener('click', () => requestThemeGallery(p.store, { toast: (m) => p.toast(m) }))
+    p.host.appendChild(gallery)
+  }
   const link = document.createElement('button')
   link.type = 'button'
   link.className = 'ed-btn ed-btn-block ed-theme-tokens'

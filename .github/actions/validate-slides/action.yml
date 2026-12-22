@@ -261,6 +261,18 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-layouts.ts
 
+    - name: Theme gallery restyle rig
+      # slides/src/themes.ts, DOM-free: eight legible themes; built-in layouts
+      # carry a theme ref on every colour and keep their literals; a deck from
+      # the old layouts restyles completely while the author's own colours,
+      # faces and words stay; text that read well still reads; twice is once,
+      # A → B → A is A, derive after it is a fixed point; one undo step, and a
+      # read-only store is inert.
+      shell: bento-step {0}
+      run: |
+        slides/node_modules/.bin/esbuild scripts/test-slides-themes.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-slides-themes.mjs"
+        node "$RUNNER_TEMP/test-slides-themes.mjs"
+
     - name: slides asset-pruning rig
       # doc.assets was append-only: delete every slide, save, and the "empty"
       # deck was still 20 MB (#442). A save now writes a copy with the

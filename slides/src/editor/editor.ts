@@ -74,6 +74,8 @@ import { deletePlan, expand, parents as selParents, range as selRange, toggle as
 import { dryRun, applyCompress, type DryRun } from './compressdeck'
 import { createDialog } from '../../../kernel/src/ui/dialog.ts'
 import { modalOpen } from './keyowner'
+import { openThemeGallery, setThemeGalleryOpener } from './themegallery'
+import { paletteOf, setColor } from '../palette'
 import '../../../kernel/src/ui/dialog.css'
 import { PresenceToasts } from './presencetoasts'
 import { looksLikeOutline, OUTLINE_LIMITS } from '../outline'
@@ -270,6 +272,7 @@ export class Editor {
     store.on('doc', () => this.syncDerived())
     store.on('doc', () => this.offerMorph())
     this.tokensPane = new TokensPane(store, { toast: (m) => this.toast(m) })
+    setThemeGalleryOpener(() => this.openThemes())
     // an undo or redo leaves in place what it added if someone has changed it since
     store.on('kept', () => this.toast(t('Kept because someone else changed it')))
     this.tokensPane.mount(this.sideTokens)
@@ -1295,6 +1298,9 @@ export class Editor {
       item(ICONS.template, t('Slides from outline…'),
         t('Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.'),
         () => this.openOutline(), 'slides-from-outline')
+      item(ICONS.palette, t('Themes…'),
+        t('Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.'),
+        () => this.openThemes(), 'themes')
     }
     item(ICONS.importDoc, t('Import PowerPoint…'),
       t('Opens the PowerPoint importer on bento.page in a new tab — it turns a .pptx into a Bento deck. Needs an internet connection.'),
@@ -1399,12 +1405,18 @@ export class Editor {
   private startFromScratch() {
     const n = this.store.doc.slides.length
     if (!window.confirm(t('Replace all {n} slides with one blank slide? ⌘Z undoes this.', { n: String(n) }))) return
-    const blank = builtinLayouts().find((l) => l.id === 'layout-blank')
+    const blank = builtinLayouts(this.store.doc.size, paletteOf(this.store.doc)).find((l) => l.id === 'layout-blank')
     if (!blank) return
     this.canvas.commitTextEdit() // a live text edit would commit ONTO the new slide
     this.store.commit(() => {
       this.store.doc.slides = [instantiateLayout(blank)]
     }, 'slides')
+  }
+
+  /** The theme gallery: restyle the whole deck, one click = one undo step. */
+  private openThemes() {
+    if (this.store.readOnly) return
+    openThemeGallery(this.store, { beforeApply: () => this.canvas.commitTextEdit(), toast: (m) => this.toast(m) })
   }
 
   /** A sealed hand-out: present-only player file, no editor, no live session. */
@@ -2363,7 +2375,7 @@ export class Editor {
       t.textContent = i18nT('Apply layout to this slide')
       pick.appendChild(t)
     }
-    const sections: Array<[string, Slide[], boolean]> = [[t('Built-in'), builtinLayouts(doc.size), false]]
+    const sections: Array<[string, Slide[], boolean]> = [[t('Built-in'), builtinLayouts(doc.size, paletteOf(doc)), false]]
     if (doc.layouts?.length) sections.push([t('This document'), doc.layouts, true])
     for (const [label, layouts, custom] of sections) {
       const h = div('ed-layoutpick-h')
@@ -2442,7 +2454,8 @@ export class Editor {
     this.store.commit(() => {
       const s = this.store.slide
       s.elements = applyLayout(s, layout, known)
-      s.background = layout.background
+      // the layout's background and where it came from (a theme slot), together
+      setColor(s as unknown as Parameters<typeof setColor>[0], 'background', layout.background, layout.themeRefs?.background ?? null)
     })
     this.store.select([])
   }
@@ -4260,6 +4273,7 @@ export class Editor {
       { id: 'replace-json', label: 'Replace from JSON…', scope: 'always', when: writable, run: () => this.openReplaceJson() },
       { id: 'start-scratch', label: 'Start from scratch…', scope: 'always', when: writable, run: () => this.startFromScratch() },
       { id: 'slides-from-outline', label: 'Slides from outline…', scope: 'always', when: writable, run: () => this.openOutline() },
+      { id: 'themes', label: 'Themes…', scope: 'always', when: writable, run: () => this.openThemes() },
       { id: 'save-copy', label: 'Save a copy…', scope: 'always', run: () => void this.save(true) },
       { id: 'language', label: 'Language', scope: 'always', run: () => this.openPreferences() },
       { id: 'speaker', label: 'Speaker view', scope: 'always', run: () => this.openSpeakerView() },

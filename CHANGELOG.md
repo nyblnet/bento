@@ -101,6 +101,21 @@ pre-1.0.
   right, and tables and code are moved but never squeezed. Because the elements
   stay the same, a duplicated slide set to Morph animates into its new
   arrangement.
+- **Themes: restyle a whole deck in one click.** File ▸ Themes… (also in ⌘K and
+  the slide panel's Theme section) shows eight themes — Classic, Bento, Paper,
+  Swiss, Mint, Midnight, Ember and Terminal — each previewing the slide you are
+  on. Pick one and every slide takes its colours, fonts and chart colours at
+  once; colours you chose yourself stay as they are (see-through ones too),
+  each tile shows exactly what clicking it will do, clicking the theme the deck
+  already has changes nothing, text that would become hard
+  to read on its new background is given a readable theme colour, a big number
+  that a wider font would push onto a second line is set a little smaller so it
+  still fits its box, and one ⌘Z (also while the gallery is open) takes the
+  whole restyle back. Works offline, and older versions of Bento open
+  a restyled deck with the same colours. The built-in layouts now follow the
+  deck's theme too, so a new slide on a dark deck comes out dark; their grey
+  text is now the deck's text colour, slightly faded, which on a white slide
+  looks almost exactly like before.
 
 ## [1.3.2] — 2026-12-10
 
