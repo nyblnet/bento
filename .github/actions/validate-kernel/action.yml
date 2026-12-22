@@ -520,6 +520,12 @@ runs:
       shell: bento-step {0}
       run: node --no-warnings scripts/test-sync-large.ts
 
+    - name: a large file reopened into a live session
+      # What was done to it while it was closed goes in parts the relay keeps
+      # for good, so a copy may send only what the room lacks.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-sync-large-fork.ts
+
     - name: the blob cache holds ciphertext only
       # Live-session media is cached in IndexedDB, which every page on the
       # same origin can read (on file://, every local file). The cache must
