@@ -15,6 +15,8 @@
 //     applies a remote change it takes no local one): so a copy that kept an
 //     expired message cannot bring it back by merging;
 //   · once a minute while the talk is open;
+//   · on the recovery snapshot this browser holds, when the talk is opened: it
+//     is rewritten without what has expired (or removed), before it is offered;
 //   · on a whole document swapped in (Replace from JSON, loadDoc, a recovered
 //     snapshot), before the swap paints it.
 //
@@ -35,7 +37,7 @@ import { lsJson, lsSetJson } from '../../kernel/src/storage.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { t } from './i18n.ts'
 import {
-  channelOf, danglingReacts, expire, expiring, people, setTtl, ttlChange, ttlOf, DAY, FUTURE_SLACK, TTL_CHOICES,
+  adoptTtl, channelOf, danglingReacts, expire, expiring, people, setTtl, ttlChange, ttlOf, DAY, FUTURE_SLACK, TTL_CHOICES,
   type Channel, type TalkDoc,
 } from './model.ts'
 import type { Store } from './store.ts'
@@ -72,6 +74,18 @@ function seenOf(doc: TalkDoc, now: number): (id: string) => number | undefined {
 export interface Sweeper {
   /** Apply the rule to the open talk now. Returns how many messages went. */
   sweep(): number
+}
+
+/**
+ * A recovery snapshot of the open talk, on its way to being offered: it takes
+ * the timers set since it was made, and loses what has expired. Returns how
+ * many messages went; main.ts then rewrites the stored snapshot, which would
+ * otherwise keep them in this browser.
+ */
+export function sweepRecovered(snap: TalkDoc, open: TalkDoc): number {
+  const now = Date.now()
+  adoptTtl(snap, open)
+  return expire(snap, now, seenOf(snap, now))
 }
 
 /**

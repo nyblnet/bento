@@ -47,7 +47,7 @@ import {
   emptyDoc, post, editMessage, deleteMessage, toggleReact, reactionsOf, addChannel, deleteChannel,
   renameChannel, GENERAL, bytesToAsset, assetBytes, filesOf, type TalkDoc, type NewFile,
   togglePin, pinsOf, isPinned, dropDanglingPins, parseDoc,
-  setTtl, ttlChange, ttlOf, expire, danglingReacts, DAY,
+  setTtl, ttlChange, ttlOf, expire, danglingReacts, adoptTtl, dropParked, DAY,
 } from '../talk/src/model.ts'
 import { TALK_FIELDS } from '../talk/src/docclass.ts'
 
@@ -630,6 +630,55 @@ ok(TALK_SHAPE.maps.has('pins'), 'pins are a per-key map')
     const back = parseDoc(JSON.stringify(old.doc))
     ok(back.ok && back.doc.channels[0].ttl === DAY, 'and its saved file still says the channel\'s messages disappear')
   }
+}
+
+// ---- the saved sync state keeps no words of an expired message ------------------
+// A change that reaches a copy after it deleted the message is parked by the
+// engine (`stash`) and the state is saved in the file. Without dropParked()
+// the name and the text below are in the file's bytes.
+{
+  const s = seed()
+  addChannel(s, 'keeps')
+  const kept = post(s, s.channels[1].id, ANA, 'gone by hand', undefined, 1000)!
+  const [a, b] = pair(s)
+  const id = a.doc.channels[0].messages[0].id
+  const oa = local(a, (d) => { setTtl(d, GENERAL, DAY, ANA.by, Date.now()); expire(d); deleteMessage(d, kept.id) })
+  const late = (d: TalkDoc, mid: string, w: string): void => { const m = d.channels.flatMap((c) => c.messages).find((x) => x.id === mid)!; m.name = `${w}-NAME`; m.text = `${w}-TEXT` }
+  const before = clone(b.doc)
+  late(b.doc, id, 'EXPIRED'); late(b.doc, kept.id, 'DELETED')
+  const ob = b.engine.diff(before as never, b.doc as never) as Op[] // whole values, as for a large edit
+  deliver(a, ob); deliver(b, oa)
+  for (const r of [a, b]) {
+    const saved = clone(r.doc)
+    saved.collab = { v: 2, room: 'w', key: 'k', on: true, sync: clone(r.engine.toJSON()) } as never
+    const had = JSON.stringify(saved).includes('EXPIRED-TEXT') && JSON.stringify(saved).includes('EXPIRED-NAME')
+    const tombs = Object.keys((saved.collab!.sync as { tombs: object }).tombs).length
+    const n = dropParked(saved)
+    const json = JSON.stringify(saved)
+    ok(had && n === 1 && !json.includes('EXPIRED'), `${r.name}: an edit racing the expiry is in the engine's saved state, and dropParked() takes its words out`)
+    ok(json.includes('DELETED-TEXT') && Object.keys((saved.collab!.sync as { tombs: object }).tombs).length === tombs,
+      `${r.name}: a channel with no ttl is left as the engine wrote it, and every delete is still recorded`)
+  }
+  // reopened from that file, the copy still refuses the message
+  const saved = clone(a.doc)
+  const again = SyncState.fromJSON('ana2', (() => { saved.collab = { v: 2, room: 'w', key: 'k', on: true, sync: clone(a.engine.toJSON()) } as never; dropParked(saved); return saved.collab!.sync as never })())
+  again.apply(saved as never, clone(ob))
+  ok(texts(saved).length === 0, 'and the file reopened still knows the message is gone, when the late edit arrives again')
+}
+
+// ---- a recovery snapshot older than the timer --------------------------------------
+{
+  const NOW = 1764500000000
+  const open = seed(); setTtl(open, GENERAL, DAY, ANA.by, NOW)
+  const snap = seed(); setTtl(snap, GENERAL, 7 * DAY, BEN.by, NOW - 5)
+  adoptTtl(snap, open)
+  ok(ttlOf(snap.channels[0]) === DAY && ttlChange(snap.channels[0])?.by === ANA.by, 'a snapshot takes the open talk\'s later timer, and who set it')
+  const off = seed(); setTtl(off, GENERAL, DAY, ANA.by, NOW - 9); setTtl(off, GENERAL, 0, ANA.by, NOW + 9)
+  adoptTtl(snap, off)
+  ok(ttlOf(snap.channels[0]) === 0, 'also when that later change turned it off')
+  const newer = seed(); setTtl(newer, GENERAL, 30 * DAY, BEN.by, NOW + 99)
+  adoptTtl(newer, open)
+  ok(ttlOf(newer.channels[0]) === 30 * DAY, 'a change only the snapshot has is kept')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
