@@ -18708,3 +18708,22 @@ and its mutant rig.
   A deck that already held `alt: ""` from another tool now reads as reviewed-decorative, which is what it says.
 - **The checker writes nothing else.** Its findings are computed from the deck every time; nothing is dismissed
   or remembered, in the file or in the browser. Every fix is an ordinary edit, one undo step each.
+## 2026-12-21 — bento/slides: a section is `Slide.section` on the slide that starts it
+
+- **Format.** A named section is the optional string `Slide.section` on the PARENT slide that starts it. It runs
+  over the parents that follow, up to the next parent that carries one; parents before the first one form an
+  untitled section that exists only in the editor. A label on a state (`stateOf`) is ignored, and a state always
+  belongs to its parent's section. There is no `doc.sections`: a doc-level key would need a docclass entry, and
+  older builds do not re-emit unknown doc keys, while a slide key rides moves, undo and live sync as an ordinary
+  slide key with no kernel, server or docclass change. Older builds show no headers; they keep the name on a
+  plain open, save and live sync, but their gated intakes (restore from version history or autosave recovery,
+  Replace from JSON / `loadDoc`, paste) re-sanitize slides and drop it, as they drop any slide key they do not
+  know.
+- **Meaning.** Editor organisation only: sections never change the show, `paginates`, `inLinearFlow`, page
+  numbers, PDF or export. Duplicating or pasting a slide never copies the label (the copy joins the section it
+  lands in), and deleting a section's first slide moves the name to the next slide that stays.
+- **Moves.** A move decides which section each moved slide JOINS and recomputes the labels from the new order
+  (`slides/src/sections.ts planMove`): a drop just under a header joins that section, a section emptied by a move
+  is gone, and whole sections moved together land on a section boundary instead of splitting another.
+- **Per viewer.** Which sections are collapsed lives in the viewer's localStorage (`bento-sections-collapsed`, by
+  docId), never in the document. The slide sorter's tiles are parent slides only.

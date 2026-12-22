@@ -184,6 +184,8 @@ export const ICONS = {
   dirNone: svg('<circle cx="12" cy="12" r="2.5" fill="currentColor"/>'),
   // side column views
   viewSlides: svg('<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8"/><path d="M12 16v4"/>'),
+  /** the slide sorter: slides laid out as a light table */
+  sorter: svg('<rect x="3" y="4" width="8" height="6" rx="1.2"/><rect x="13" y="4" width="8" height="6" rx="1.2"/><rect x="3" y="14" width="8" height="6" rx="1.2"/><rect x="13" y="14" width="8" height="6" rx="1.2"/>'),
   viewLayers: svg('<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>'),
   // the inspector's tabs: how it looks (sliders), how it moves (a path with
   // its trail), what it does when pointed at (a pointer with a tap ring)
