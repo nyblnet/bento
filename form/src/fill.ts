@@ -122,9 +122,10 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
   let draftTimer: ReturnType<typeof setTimeout> | undefined
   /** which respondent's run of the form this is: "Clear and start over" begins another */
   let run = 0
-  /** files still being read, and whether a move is already waiting for them */
+  /** files still being read, and the move (Next, Back, Submit) waiting for
+   *  them, if any: one at a time, and only the one that is current may let go */
   const reads = new Set<Promise<boolean>>()
-  let held = false
+  let hold: object | null = null
   let unwatch: (() => void) | undefined
   let vis = new Set<string>()
   let pageId: string | null = null
@@ -401,13 +402,17 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
   /** Run `then` once every file being read is in, or not at all when one could
    *  not be read (its question says so) or the form was cleared meanwhile. */
   function afterReads(then: () => void): void {
-    if (held) return
-    held = true
-    const born = run
-    void Promise.all([...reads]).then((ok) => {
-      held = false
-      if (!dead && born === run && ok.every(Boolean)) then()
-    })
+    if (hold) return
+    const mine = hold = {}
+    const settle = async (): Promise<void> => {
+      let ok = true
+      // looked at again after each wait: another file may have been picked meanwhile
+      while (ok && reads.size && hold === mine) ok = (await Promise.all([...reads])).every(Boolean)
+      if (dead || hold !== mine) return
+      hold = null
+      if (ok) then()
+    }
+    void settle()
   }
 
   function goToItem(id: string, dir: 'next' | 'back' | null): void {
@@ -1392,7 +1397,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     // a file the last person picked and that is still being read is not the next one's
     run++
     reads.clear()
-    held = false
+    hold = null
     for (const k of Object.keys(answers)) delete answers[k]
     if (o.collector) {
       // nor is their view of the form, nor their language (rule 6)

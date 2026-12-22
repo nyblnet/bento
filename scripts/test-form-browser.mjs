@@ -3473,6 +3473,31 @@ try {
     const tooSoon = await sc.locator('[data-next-person]').count()
     await sc.waitForSelector('[data-next-person]:not([disabled])')
     await sc.locator('[data-next-person]').click()
+    // a read left behind by somebody who cleared the form holds nobody up, and
+    // does not let go of the next person's own hold when it ends
+    await sc.evaluate(() => {
+      const read = Blob.prototype.arrayBuffer
+      File.prototype.arrayBuffer = function () { return new Promise((r) => setTimeout(r, Number(/\d+/.exec(this.name)?.[0] ?? 0))).then(() => read.call(this)) }
+    })
+    await sc.locator('[data-item="w-who"] input').fill('Eve')
+    await pickOf('eve-1500.pdf')
+    await sc.locator('[data-fill] button[type="submit"]').click()
+    await sc.locator('[data-fill] button', { hasText: 'Clear and start over' }).click()
+    await sc.locator('[data-item="w-who"] input').fill('Flo')
+    const from = Date.now()
+    await sc.locator('[data-fill] button[type="submit"]').click()
+    await sc.waitForSelector('[data-next-person]:not([disabled])')
+    const quick = Date.now() - from
+    await sc.locator('[data-next-person]').click()
+    // a second pick takes the place of one still being read: Submit goes with it, and does not wait for the first
+    await sc.locator('[data-item="w-who"] input').fill('Gus')
+    await pickOf('first-3000.pdf')
+    await pickOf('second-200.pdf')
+    const pressed = Date.now()
+    await sc.locator('[data-fill] button[type="submit"]').click()
+    const went = await sc.waitForSelector('[data-next-person]:not([disabled])').then(() => Date.now() - pressed, () => -1)
+    if (went >= 0) await sc.locator('[data-next-person]').click()
+    else await sc.locator('[data-fill] button', { hasText: 'Clear and start over' }).click()
     // and a file that cannot be read stops the Submit that waited for it
     await sc.locator('[data-item="w-who"] input').fill('Dee')
     await sc.evaluate(() => { File.prototype.arrayBuffer = () => new Promise((_, no) => setTimeout(() => no(new Error('gone')), 300)) })
@@ -3488,6 +3513,8 @@ try {
     ok(who.Bob === null && !/ann-passport/.test(bobSees) && /Reading ann-passport\.pdf/.test(said),
       `a file still being read when the form is cleared never reaches the next person's response (${JSON.stringify({ said, who })})`)
     ok(who.Cy?.[0] === 'cy.pdf' && tooSoon === 0, `Submit pressed while a file is being read waits for it (${JSON.stringify({ who, tooSoon })})`)
+    ok(quick < 1000 && 'Flo' in who && who.Flo === null, `a read left over from a cleared form does not hold the next person's Submit (${quick} ms)`)
+    ok(went >= 0 && went < 2000 && who.Gus?.[0] === 'second-200.pdf', `a file picked over one still being read is the one sent, without waiting for the first (${went} ms, ${JSON.stringify(who.Gus ?? null)})`)
     ok(!dee.done && !!dee.err && !('Dee' in who), `a file that cannot be read says so and holds the Submit that was waiting (${JSON.stringify(dee)})`)
   }
 
