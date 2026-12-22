@@ -714,3 +714,28 @@ jobs:
         # the fuzz: 26 hostile shapes, each pasted and dropped, saved, and
         # reopened as a stored draft, with nothing run or requested.
         run: node scripts/test-mail-richtext-browser.mjs
+
+  mail-goto-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Go-to keys pressed for real (g then i, the hint, the pickers, [ ] and z)
+        # The built shell: g i, g s, g t, g c from the calendar; the hint
+        # after g, gone when the wait runs out; g l and g f pickers by
+        # typing and arrows; Esc cancels only the g; g i in the search field
+        # is text; the ? sheet lists "g then i".
+        run: node scripts/test-mail-goto-browser.mjs

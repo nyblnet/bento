@@ -32,11 +32,19 @@ const GROUPS: Array<[CommandGroup, () => string]> = [
 /** The kbd chips for one command. */
 function chips(c: Command): HTMLElement {
   const box = el('span', 'm-keys');
-  const keys = c.shown ? [c.shown] : (c.keys ?? []).map(keyName);
+  const keys = c.shown ? [c.shown, ...(c.keys ?? []).map(keyName)] : (c.keys ?? []).map(keyName);
   keys.forEach((k, i) => {
     if (i) box.append(el('span', 'm-keys-or', t('or')));
     box.append(el('kbd', 'm-kbd', k));
   });
+  // a sequence reads "g then i" (goto.ts)
+  if (c.seq?.length === 2) {
+    if (keys.length) box.append(el('span', 'm-keys-or', t('or')));
+    const s = el('span', 'm-keys-seq');
+    s.setAttribute('aria-label', t('{first} then {second}', { first: keyName(c.seq[0]), second: keyName(c.seq[1]) }));
+    s.append(el('kbd', 'm-kbd', keyName(c.seq[0])), el('span', 'm-keys-or', t('then')), el('kbd', 'm-kbd', keyName(c.seq[1])));
+    box.append(s);
+  }
   return box;
 }
 
@@ -68,7 +76,7 @@ export function openShortcuts(ctx: AppContext): void {
   const body: HTMLElement[] = [];
   const grid = el('div', 'm-sheet');
   for (const [g, name] of GROUPS) {
-    const cmds = ctx.commands.all().filter((c) => c.group === g && (c.keys?.length || c.shown));
+    const cmds = ctx.commands.all().filter((c) => c.group === g && (c.keys?.length || c.shown || c.seq?.length));
     if (!cmds.length) continue;
     const sec = el('section', 'm-sheet-sec');
     sec.append(el('h3', 'm-sheet-head', name()));

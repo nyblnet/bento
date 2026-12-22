@@ -86,6 +86,9 @@ Three rules the format is built on:
   the file's identity.
 - `src/chrome.ts`: the bar (mark, title, theme, Save) and the empty
   `<main id="m-main">` the views mount into. DOM APIs and `textContent` only.
+- `src/keyseq.ts`, `src/goto.ts`, `src/picker.ts`: two-key sequences (`g` then
+  `i`), the hint while one is half typed, mail's go-to commands, and the
+  type-to-filter label and folder pickers.
 - `src/richtext.ts` and `src/compose-format.ts`: formatted writing. The
   allowlist a paste or a draft is read through (in a detached document, so
   nothing in it loads), and the plain-text and HTML parts made from it.

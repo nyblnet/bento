@@ -64,6 +64,7 @@ import { searchesSection, saveSearchDialog, keepButtonKeys } from './saved-searc
 import { mountHandover } from './handover-ui.ts';
 import { sideLists, onSideLists, setSideListOpener } from './sidelists.ts';
 import { mountAnswer, answerButton } from './answer.ts';
+import { mailGoCommands } from './goto.ts';
 
 export { registerMessageCard } from './mail-reader.ts';
 export type { MessageCard } from './mail-reader.ts';
@@ -1371,6 +1372,15 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     { id: 'file.import-mail', group: 'file', label: () => t('Import mail'), run: () => { ctx.show('mail'); fileInput.click(); } },
     { id: 'file.export-mbox', group: 'file', label: () => t('Export all mail'), run: () => exportMailbox() },
   );
+  // g then i, s, t, d, a, l, f; [ and ] (goto.ts)
+  ctx.commands.add(...mailGoCommands(ctx, {
+    folders: orderedFolders, labels: () => store.doc.labels, folderName,
+    folderIcon: (f) => (f.role ? ROLE_ICON[f.role] : 'folder'),
+    showFolder: (id) => { closeThread(); select({ kind: 'folder', id }); },
+    showLabel: (id) => { closeThread(); select({ kind: 'label', id }); },
+    showSearch: (text) => { closeThread(); search.value = text; runSearch(); },
+    step: (by) => { moveCursor(by); const th = cursorThread(); if (th) openThread(th); },
+  }));
 
   // Save as new mailbox and Print (handover-ui.ts)
   const handoverUi = mountHandover(ctx, {

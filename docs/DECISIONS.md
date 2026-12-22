@@ -19439,3 +19439,18 @@ Settled with Send later (`mail/src/sendlater.ts`, `scheduled.ts`, `sync.ts`,
   editor's own insertion so ⌘Z takes it back whole, except past 200
   paragraphs, where that insertion slows with their square (5,000 took half
   a minute) and the same nodes go in directly, without an undo step.
+
+## 2026-12-21 — bento/mail: two-key sequences ("g then i") are commands, and a plain key always wins
+
+- **A sequence is declared on its Command** (`seq: ['g', 'i']`, additive on the Command type in
+  `mail/src/commands.ts`), so the `?` sheet lists it ("g then i") and nothing keyed is unlisted. The rules live
+  in `mail/src/keyseq.ts` (pure; `scripts/test-mail-keyseq.ts`); `mail/src/goto.ts` draws the hint and holds
+  mail's go-to commands; `views.ts`' keydown only calls it.
+- **A first key never shadows a plain key.** It waits only when no single-key command in the current view
+  uses it. Anyone binding a plain `g` (or any first key of a sequence) takes it from the sequences in that view;
+  do not add a plain `g`.
+- **The wait is 1.2 s.** Esc while waiting cancels and is used up (it does not also close the open
+  conversation). A second key that completes nothing ends the wait and runs NOTHING: `g e` must not archive.
+  Typing in a field, any modifier, or an open dialog cancels the wait.
+- **Keys taken:** `g` then `i s t d a l f c m`; `]` / `[` (open the next / previous conversation, mail view);
+  `z` (undo, beside ⌘Z, Superhuman's habit). "Starred" is the search `is:starred`, not a virtual folder.

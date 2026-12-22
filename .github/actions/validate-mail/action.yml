@@ -204,3 +204,11 @@ runs:
       # is due (the event's own alarms, else the default; once; never late).
       shell: bento-step {0}
       run: node scripts/test-mail-meetings.ts
+
+    - name: Mail go-to sequences rig
+      # "g then i": a first key waits only when no plain key uses it, the
+      # wait runs out, Esc cancels and is used up, a second key that
+      # completes nothing runs nothing, a modifier alone changes nothing, a
+      # command that cannot run is not offered. Also the picker's filter.
+      shell: bento-step {0}
+      run: node scripts/test-mail-keyseq.ts
