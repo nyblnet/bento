@@ -1488,14 +1488,16 @@ function mount(doc: DrawDoc, repaired: string[]): void {
 
   // ── the scripting surface (docs/PLATFORM.md §7)
   const end = (v: string | { el: string; side?: Side }): End => (typeof v === 'string' ? { el: v } : v)
+  // The drawing as a script gets it. A script may write it into a file, so a
+  // drawing nobody shared goes out disarmed here as it does from a save, or
+  // that file would dial the relay when it is opened.
+  const shown = (): DrawDoc => { if (!live.armed) live.beforeWrite(); return store.doc }
   publish({
     format: FORMAT,
-    get doc() { return store.doc },
+    get doc() { return shown() },
     store, canvas,
     save: (picker = false) => save(picker),
-    // a script writes this into a file: a drawing nobody shared goes out
-    // disarmed here too, or that file would dial the relay when it is opened
-    serialize: () => { if (!live.armed) live.beforeWrite(); return JSON.stringify(store.doc) },
+    serialize: () => JSON.stringify(shown()),
     /** the whole file as a save would write it now (encrypted, if a password is set) */
     file: () => { dropUnusedPictures(); live.beforeWrite(); return serializeAuto(store.doc) },
     /** the live-collaboration session, or null for a copy that may send nothing */
