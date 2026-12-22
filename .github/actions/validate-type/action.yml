@@ -453,6 +453,16 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-fields.ts
 
+    - name: Type defined-terms rig
+      # A contract's defined terms, found where they are defined ("X" means,
+      # (the "X")) and matched where they are used. Pins the corpus, that no
+      # quoted dialogue or heading citation counts as a definition, that every
+      # position addresses block.text (tracked deletions included), the
+      # "used before definition" exemption for the defining sentence and the
+      # title, and that the scan stays linear on hostile input.
+      shell: bento-step {0}
+      run: node scripts/test-type-terms.ts
+
     - name: Type live-cells rig
       # A field bound to an embedded sheet by row label and column heading,
       # so inserting, reordering or sorting rows cannot re-point a sentence

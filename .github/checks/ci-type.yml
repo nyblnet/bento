@@ -778,3 +778,27 @@ jobs:
         # composition is not a command; posting is one undo step; a copy that
         # turns view-only refuses at post time, keeping the words typed.
         run: node scripts/test-type-composer-browser.mjs
+  type-terms-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix type
+          npm run build:single --prefix type
+      - name: Defined terms are listed, chosen, highlighted and walked, and never reach the file
+        # The Review tab's Defined terms section: the selection lands on the
+        # definition's own words, every use is highlighted over the words
+        # (measured rects), next/previous and the keyboard work, and
+        # serialize()/printHtml() are untouched.
+        run: node scripts/test-type-terms-browser.mjs
