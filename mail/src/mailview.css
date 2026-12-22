@@ -408,5 +408,6 @@
   .mv-dialog-foot { flex-wrap: wrap; }
 }
 
-/* a phone's reader toolbar holds seven 44px buttons; the rest are in More */
-@media (max-width: 520px) { .mv-toolbar .mv-tool-fold { display: none; } }
+/* a phone's reader toolbar holds seven 44px buttons, and so does a tablet's
+   beside the list; the rest are in More */
+@media (max-width: 520px), (pointer: coarse) and (max-width: 1180px) { .mv-toolbar .mv-tool-fold { display: none; } }

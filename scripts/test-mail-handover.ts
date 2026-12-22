@@ -78,6 +78,7 @@ function source(): MailDoc {
   d.templates.push({ name: 'Thanks' });
   d.signatures.push({ text: '-- me' });
   (d as Record<string, unknown>).collab = { room: 'secret-room', key: 'k' };
+  d.mutes = [{ key: 'root@secret' }]; d.blocks = [{ address: 'nemesis@example.com' }];
   (d as Record<string, unknown>).readonly = true;
   (d as Record<string, unknown>).futureTop = { anything: 1 };
   // as a file would hold it: parsed once, so the source itself needs no repair
@@ -129,8 +130,9 @@ H('a new document: its own id, no accounts, nothing of the source\'s own');
   eq(r.doc.accounts, [{ id: 'a-local', kind: 'local', name: 'On this file' }], 'no account but the local one every file has');
   ok(!JSON.stringify(r.doc).includes('mail.example.com') && !JSON.stringify(r.doc).includes('acc-work'), 'nothing of the work account is in it');
   eq([r.doc.title, r.doc.created, r.doc.modified, r.doc.format, r.doc.version], [OPTS.title, OPTS.now, OPTS.now, 'bento/mail', 1], 'the title given, and created now');
-  eq(Object.keys(r.doc).sort(), ['accounts', 'calendars', 'created', 'docId', 'folders', 'format', 'labels', 'modified', 'rules', 'signatures', 'templates', 'title', 'version'],
+  eq(Object.keys(r.doc).sort(), ['accounts', 'blocks', 'calendars', 'created', 'docId', 'folders', 'format', 'labels', 'modified', 'mutes', 'rules', 'signatures', 'templates', 'title', 'version'],
     'none of the source\'s other top-level fields (collab, readonly, an unknown one)');
+  eq([r.doc.mutes, r.doc.blocks], [[], []], 'whom the owner muted or blocked is not handed over');
   eq([r.doc.rules, r.doc.templates, r.doc.signatures], [[], [], []], 'no rules, templates or signatures unless chosen');
   eq(r.doc.calendars, [{ id: 'c-home', name: 'Calendar', color: '#3B82F6', tz: 'Europe/Lisbon', events: [] }], 'calendars not chosen: one empty calendar, in the source\'s zone');
   const again = handover(src, [th], OPTS);

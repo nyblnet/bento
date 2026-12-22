@@ -153,6 +153,9 @@ export function handover(source: MailDoc, conversationIds: Iterable<string>, opt
     rules: opts.rules ? copy(source.rules) : [],
     templates: opts.templates ? copy(source.templates) : [],
     signatures: opts.signatures ? copy(source.signatures) : [],
+    // whom the owner muted or blocked is theirs, not the reader's
+    mutes: [],
+    blocks: [],
   };
   return { doc, conversations, messages: kept.length, events };
 }

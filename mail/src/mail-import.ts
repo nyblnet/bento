@@ -37,7 +37,7 @@
 import { summarize, splitMbox, looksLikeMbox, bytesToBinary, screenMessage, IMPORT_CAPS } from './mime.ts';
 import { add, messageCost, savedChars, IMPORT_SLACK, ZERO, type Cost } from './capacity.ts';
 import { uid } from './model.ts';
-import type { Folder, MailDoc, MessageSummary, StoredMessage } from './model.ts';
+import type { Folder, FolderRole, MailDoc, MessageSummary, StoredMessage } from './model.ts';
 import { gmailHeaders, placeGmail, labelFor, folderFor, MAX_NEW_LABELS, type GmailPlacement } from './takeout.ts';
 
 export interface ImportResult {
@@ -111,10 +111,11 @@ export function knownKeys(doc: MailDoc): Set<string> {
  *
  * `rules` says where the file's own rules put a message and what they label it
  * (rules.ts). It is asked for ordinary mail only: Gmail's record of a message
- * is where the person already filed it.
+ * is where the person already filed it. `last` may overrule either (mute.ts).
  */
 export function placeImport(doc: MailDoc, res: ImportResult,
-  rules?: (m: StoredMessage, inbox: Folder) => { labels: string[]; folder?: string }): void {
+  rules?: (m: StoredMessage, inbox: Folder) => { labels: string[]; folder?: string },
+  last?: (m: StoredMessage, folder: Folder) => FolderRole | null): void {
   // new labels are created in name order, as Gmail lists them, nested ones under their parent
   const byName = new Map<string, string>();
   const names = new Set<string>();
@@ -135,7 +136,9 @@ export function placeImport(doc: MailDoc, res: ImportResult,
     }
     const v = !g && rules ? rules(m, folder) : null;
     if (v) for (const l of v.labels) if (!m.labels.includes(l)) m.labels.push(l);
-    (v?.folder ? doc.folders.find((f) => f.id === v.folder) ?? folder : folder).messages.push(m);
+    const into = v?.folder ? doc.folders.find((f) => f.id === v.folder) ?? folder : folder;
+    const instead = last?.(m, into) ?? null;
+    (instead ? folderFor(doc, instead) : into).messages.push(m);
   });
 }
 

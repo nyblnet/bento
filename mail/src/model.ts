@@ -183,6 +183,14 @@ export interface WorkHours {
   [k: string]: unknown;
 }
 
+/** A muted conversation, by its key: the root Message-ID (mute.ts). New mail
+ *  that joins it by reference stays out of the inbox. */
+export interface Mute { key: string; subject?: string; at?: number; [k: string]: unknown }
+
+/** A blocked sender: the address only, lower case, never a display name.
+ *  Their mail goes to Spam (mute.ts). */
+export interface Block { address: string; at?: number; [k: string]: unknown }
+
 export interface MailDoc {
   format: typeof FORMAT;
   version: number;
@@ -206,6 +214,10 @@ export interface MailDoc {
   /** saved searches. OPTIONAL: absent in a file that never saved one, and
    *  left absent on load (an older file is not damaged for lacking it) */
   views?: SavedView[];
+  /** muted conversations (absent in files from before it: read as empty) */
+  mutes: Mute[];
+  /** blocked senders (absent in files from before it: read as empty) */
+  blocks: Block[];
   /** optional; see WorkHours */
   workHours?: WorkHours;
   [k: string]: unknown;
@@ -902,6 +914,53 @@ function readWorkHours(raw: unknown, n: Notes): WorkHours | undefined {
   return { ...unknownOf(raw, ['tz', 'days'], n), tz, days };
 }
 
+/**
+ * Muted conversations. Each needs a non-empty text `key`; a second entry with
+ * the same key is dropped. `subject` and `at` are kept when of their type.
+ * Unknown fields ride along. Absent (a file from before mutes): empty, not a
+ * repair.
+ */
+function readMutes(raw: unknown, n: Notes): Mute[] {
+  const seen = new Set<string>();
+  const out: Mute[] = [];
+  listOf(raw, 'mutes', n, false).forEach((m, i) => {
+    if (!isObj(m) || !isId(m.key)) { n.repaired.push(`mutes[${i}]: dropped, not an object with a key`); return; }
+    if (seen.has(m.key)) { n.repaired.push(`mutes[${i}]: dropped, a second mute of the same conversation`); return; }
+    seen.add(m.key);
+    const mute: Mute = { ...unknownOf(m, ['key', 'subject', 'at'], n), key: m.key };
+    if (isStr(m.subject)) mute.subject = m.subject;
+    if (typeof m.at === 'number' && Number.isFinite(m.at)) mute.at = m.at;
+    else if (m.at !== undefined) n.repaired.push(`mutes[${i}]: dropped an at that is not a time`);
+    if (m.subject !== undefined && !isStr(m.subject)) n.repaired.push(`mutes[${i}]: dropped a subject that is not text`);
+    out.push(mute);
+  });
+  return out;
+}
+
+/**
+ * Blocked senders. An address is matched exactly, without regard to case, so
+ * it is stored trimmed and lower case (a change is reported). An entry with no
+ * address, or one with no "@", is dropped; a second entry for the same address
+ * is dropped. Unknown fields ride along. Absent: empty, not a repair.
+ */
+function readBlocks(raw: unknown, n: Notes): Block[] {
+  const seen = new Set<string>();
+  const out: Block[] = [];
+  listOf(raw, 'blocks', n, false).forEach((b, i) => {
+    if (!isObj(b) || !isStr(b.address)) { n.repaired.push(`blocks[${i}]: dropped, not an object with an address`); return; }
+    const address = b.address.trim().toLowerCase();
+    if (!address.includes('@')) { n.repaired.push(`blocks[${i}]: dropped, not an address`); return; }
+    if (seen.has(address)) { n.repaired.push(`blocks[${i}]: dropped, the address is blocked twice`); return; }
+    if (address !== b.address) n.repaired.push(`blocks[${i}]: address set to lower case`);
+    seen.add(address);
+    const block: Block = { ...unknownOf(b, ['address', 'at'], n), address };
+    if (typeof b.at === 'number' && Number.isFinite(b.at)) block.at = b.at;
+    else if (b.at !== undefined) n.repaired.push(`blocks[${i}]: dropped an at that is not a time`);
+    out.push(block);
+  });
+  return out;
+}
+
 // ───────────────────────────────────────────────────────────── the document
 
 /** A new, empty mailbox. The only path to one is an absent or empty block. */
@@ -915,7 +974,7 @@ export function emptyDoc(): MailDoc {
     folders: [folder('inbox'), folder('archive'), folder('sent'), folder('drafts'), folder('trash')],
     labels: [],
     calendars: [{ id: 'c-home', name: 'Calendar', color: DEFAULT_CALENDAR_COLOR, tz: '', events: [] }],
-    rules: [], templates: [], signatures: [],
+    rules: [], templates: [], signatures: [], mutes: [], blocks: [],
   };
 }
 
@@ -963,7 +1022,7 @@ export function parseDoc(text: string): ParseResult {
 
   const KEYS = ['format', 'version', 'docId', 'title', 'created', 'modified',
                 'accounts', 'folders', 'labels', 'calendars', 'rules', 'templates', 'signatures',
-                'splits', 'screening', 'threads', 'views', 'workHours'];
+                'splits', 'screening', 'threads', 'views', 'workHours', 'mutes', 'blocks'];
   let doc: MailDoc;
   try {
     const created = isStr(json.created) ? json.created : (isStr(json.modified) ? json.modified : '');
@@ -981,6 +1040,8 @@ export function parseDoc(text: string): ParseResult {
       rules: readRules(json.rules, n),
       templates: readTexts<Template>(json.templates, 'templates', n),
       signatures: readTexts<Signature>(json.signatures, 'signatures', n),
+      mutes: readMutes(json.mutes, n),
+      blocks: readBlocks(json.blocks, n),
     };
     // optional, additive: written only once used, so an older file reads unchanged
     if (json.splits !== undefined) doc.splits = readSplits(json.splits, n);
