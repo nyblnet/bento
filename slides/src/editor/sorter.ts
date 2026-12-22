@@ -27,10 +27,8 @@ import { labelOf, planMove, sectionsOf, type Section } from '../sections'
 import { promptNewSection, renameSection, sectionHeader, sectionMenuItems, type SectionHost } from './sectionsui'
 import type { CtxItem } from './ctxmenu'
 import { MOD } from './commands'
+import { modalOpen } from './keyowner'
 import './sorter.css'
-
-/** What the editor's MODAL counts as owning the keys, plus the palette. */
-const MODAL = '.ed-ctxmenu, dialog[open], .ed-about-overlay, .ed-gate-overlay, .ed-cmdk, .bkd-overlay, .ed-dropdown.open'
 
 /** The find chords: ⌘F and ⌥⌘F on a Mac; Ctrl+F and Ctrl+H elsewhere.
  *  Matches findbar.ts's isFindChord / isReplaceChord. */
@@ -529,7 +527,7 @@ export class SlideSorter {
   private onKey = (ev: KeyboardEvent) => {
     if (!this.open || ev.defaultPrevented) return
     // a menu, a dialog or the palette owns its keys; a field types
-    if (document.querySelector(MODAL)) return
+    if (modalOpen() || document.querySelector('.ed-cmdk')) return
     // find (⌘F, ⌥⌘F, Ctrl+H) searches the slides, so its bar lives on the
     // slide view: step back to the selected slide and let the chord through
     if (isFindChord(ev)) { this.host.goTo(this.host.store.currentIndex); this.close(); return }

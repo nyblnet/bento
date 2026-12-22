@@ -18,7 +18,7 @@
 // (The ⌘K palette keeps its keys to itself — its field stops them — and must
 // still list the commands, so it is not one of these.)
 
-export const MODAL = '.ed-about-overlay, .ed-gate-overlay, .bkd-overlay, .ed-ctxmenu, .ed-dropdown.open, dialog[open]'
+export const MODAL = '.ed-about-overlay, .ed-gate-overlay, .bkd-overlay, .ed-ctxmenu, .ed-dropdown.open, dialog[open], .ed-diagrampick'
 
 /** True while something shown over the canvas owns the keyboard. */
 export function modalOpen(root: ParentNode = document): boolean {
