@@ -29,18 +29,17 @@
 // four end-to-end runs at once keep this rig in the fast tier: a fifth
 // scenario is a second round, so fold a new row into one of the four)
 
-import { execFileSync, spawn } from 'node:child_process'
+import { execFile, execFileSync, spawn } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import * as rob from './lib/red-on-base.mjs'
 import { run } from './lib/run-step.mjs'
 
 const { candidates, rowsIn, skipHere, testSide, verdict, waiverFor, waiverMessages, waivers } = rob
 
-// git's background upkeep of the repositories below would outlive this rig
-Object.assign(process.env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'maintenance.auto', GIT_CONFIG_VALUE_0: 'false' })
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 let checks = 0
 let failures = 0
@@ -110,18 +109,19 @@ const ok = (c, m) => { if (!c) bad++; console.log(\`  \${c ? 'ok  ' : 'FAIL'}  \
 ${rows}
 process.exit(bad ? 1 : 0)
 `
+const exec = promisify(execFile)
 let first = null // the first one built; the others are copies of its base
-function repo(name) {
+async function repo(name) {
   const dir = join(work, name)
   const put = (f, text) => { mkdirSync(dirname(join(dir, f)), { recursive: true }); writeFileSync(join(dir, f), text) }
-  const git = (...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-  const commit = (msg) => { git('add', '-A'); git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', msg); return git('rev-parse', 'HEAD') }
+  const git = async (...a) => (await exec('git', ['-C', dir, ...a])).stdout.trim()
+  const commit = async (msg) => { await git('add', '-A'); await git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', msg); return git('rev-parse', 'HEAD') }
   if (first) {
     cpSync(first.at, dir, { recursive: true })
     return { dir, put, commit, git, base: first.base, ref: first.base }
   }
   mkdirSync(dir, { recursive: true })
-  git('init', '-q', '-b', 'main')
+  await git('init', '-q', '-b', 'main')
   for (const f of ['scripts/check.mjs', 'scripts/lib', 'scripts/ci']) cpSync(join(root, f), join(dir, f), { recursive: true })
   // the check sets up an app's node_modules for a step on its runner: present here, and ignored
   put('.gitignore', 'node_modules/\n.cache-check/\n')
@@ -130,7 +130,7 @@ function repo(name) {
   put('kernel/src/a.ts', 'export const a = (x: number) => x + 1\n')
   put('scripts/test-a.ts', RIG("import { a } from '../kernel/src/a.ts'\nok(a(1) === 2, 'a adds one')"))
   put('.github/checks/ci-x.yml', STEPS(['test-a.ts']))
-  const base = commit('base')
+  const base = await commit('base')
   first = { at: `${dir}-base`, base }
   cpSync(dir, first.at, { recursive: true })
   return { dir, put, commit, git, base, ref: base }
@@ -147,64 +147,60 @@ const scenarios = {
   // the change: a adds two, and the rig's row now says so; a new rig for a
   // new module c. On a branch: main meanwhile gains a commit carrying a
   // waiver, merged in by a catch-up whose own message carries one too
-  reaches(r) {
-    r.git('checkout', '-qb', 'pr')
+  async reaches(r) {
+    await r.git('checkout', '-qb', 'pr')
     r.put('kernel/src/a.ts', 'export const a = (x: number) => x + 2\n')
     r.put('scripts/test-a.ts', RIG("import { a } from '../kernel/src/a.ts'\nok(a(1) === 3, 'a adds two')"))
     r.put('kernel/src/c.ts', 'export const c = 3\n')
     r.put('scripts/test-c.ts', RIG("import { c } from '../kernel/src/c.ts'\nok(c === 3, 'c is three')"))
     r.put('.github/checks/ci-x.yml', STEPS(['test-a.ts', 'test-c.ts']))
-    r.commit('a adds two; c')
-    r.git('checkout', '-q', 'main')
+    await r.commit('a adds two; c')
+    await r.git('checkout', '-q', 'main')
     r.put('docs/main.md', 'main moves on\n')
-    r.commit('Main moves on\n\nRed-on-base: none — main\'s own commit')
-    r.git('checkout', '-q', 'pr')
-    r.git('-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', '--no-edit', '-m', 'Catch up with main\n\nRed-on-base: none — the catch-up merge', 'main')
+    await r.commit('Main moves on\n\nRed-on-base: none — main\'s own commit')
+    await r.git('checkout', '-q', 'pr')
+    await r.git('-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', '--no-edit', '-m', 'Catch up with main\n\nRed-on-base: none — the catch-up merge', 'main')
   },
   // the change is real, but the new row tests what held before
-  misses(r) {
+  async misses(r) {
     r.put('kernel/src/a.ts', 'export const a = (x: number) => x + 1\nexport const twice = (x: number) => 2 * x\n')
     r.put('scripts/test-a.ts', RIG("import { a } from '../kernel/src/a.ts'\nok(a(1) === 2, 'a adds one')\nok(a(2) === 3, 'a adds one to two')"))
   },
-  waived(r) {
-    scenarios.misses(r)
-    r.commit('Tidy a\n\nRed-on-base: none — the new row covers behaviour that held before')
+  async waived(r) {
+    await scenarios.misses(r)
+    await r.commit('Tidy a\n\nRed-on-base: none — the new row covers behaviour that held before')
   },
   // CI: GitHub's merge commit of the pull request into main, fetched at depth 2
-  ci(r) {
-    r.git('checkout', '-qb', 'pr')
-    scenarios.waived(r)
+  async ci(r) {
+    await r.git('checkout', '-qb', 'pr')
+    await scenarios.waived(r)
     r.put('docs/notes.md', 'a later commit\n')
-    r.commit('A later commit, no waiver')
-    r.git('checkout', '-q', 'main')
+    await r.commit('A later commit, no waiver')
+    await r.git('checkout', '-q', 'main')
     r.put('docs/main.md', 'main moves on\n')
-    r.commit('Main moves on')
-    r.git('checkout', '-q', 'pr')
-    r.git('-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', '--no-edit', '-m', 'Catch up with main', 'main')
-    r.git('checkout', '-q', 'main')
-    r.git('-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', '--no-ff', '--no-edit', '-m', 'Merge pr into main', 'pr')
-    r.git('branch', 'ci')
-    r.git('reset', '-q', '--hard', 'HEAD^1')
+    await r.commit('Main moves on')
+    await r.git('checkout', '-q', 'pr')
+    await r.git('-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', '--no-edit', '-m', 'Catch up with main', 'main')
+    await r.git('checkout', '-q', 'main')
+    await r.git('-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', '--no-ff', '--no-edit', '-m', 'Merge pr into main', 'pr')
+    await r.git('branch', 'ci')
+    await r.git('reset', '-q', '--hard', 'HEAD^1')
     const clone = `${r.dir}-ci`
-    execFileSync('git', ['clone', '-q', '--depth', '2', '--branch', 'ci', `file://${r.dir}`, clone], { stdio: 'ignore' })
+    await exec('git', ['clone', '-q', '--depth', '2', '--branch', 'ci', `file://${r.dir}`, clone])
     mkdirSync(join(clone, 'slides/node_modules'), { recursive: true })
     writeFileSync(join(clone, 'slides/node_modules/.present'), '')
     r.dir = clone
     r.ref = 'HEAD^1'
   },
 }
-// Started here and read at the end: the checks run in processes of their own
-// while this one waits below.
+// Set up together, then started here and read at the end: the checks run in
+// processes of their own while this one waits below.
 const runs = {}
 const names = Object.keys(scenarios)
+await repo('first')
+const ready = await Promise.all(names.map(async (n) => { const r = await repo(n); await scenarios[n](r); return [n, r] }))
 const started = (async () => {
-  for (let i = 0; i < names.length; i += 4) {
-    await Promise.all(names.slice(i, i + 4).map((n) => {
-      const r = repo(n)
-      scenarios[n](r)
-      return check(r).then((x) => { runs[n] = x })
-    }))
-  }
+  for (let i = 0; i < ready.length; i += 4) await Promise.all(ready.slice(i, i + 4).map(async ([n, r]) => { runs[n] = await check(r) }))
 })()
 
 console.log('\na base run is read in full')
@@ -248,13 +244,13 @@ console.log('\nthe waiver line')
 console.log("\nwhose waiver it is, in CI's shape: GitHub's merge commit, cloned at depth 2")
 {
   // Histories of empty commits, made in one git call: [name, parents, message, date].
-  const clone = (name, commits) => {
+  const clone = async (name, commits) => {
     const dir = join(work, `h-${name}`)
-    execFileSync('git', ['init', '-q', '--bare', dir])
+    await exec('git', ['init', '-q', '--bare', dir])
     const mark = new Map(commits.map(([n], i) => [n, i + 1]))
     const stream = commits.map(([n, parents, msg = n, at], i) => `commit refs/heads/c${i}\nmark :${i + 1}\ncommitter t <t@t> ${at ?? 1700000000 + i} +0000\ndata ${Buffer.byteLength(msg)}\n${msg}\n${parents.map((p, k) => `${k ? 'merge' : 'from'} :${mark.get(p)}\n`).join('')}\n`).join('')
     execFileSync('git', ['-C', dir, 'fast-import', '--quiet'], { input: `${stream}reset refs/heads/ci\nfrom :${commits.length}\n\n` })
-    execFileSync('git', ['clone', '-q', '--depth', '2', '--branch', 'ci', `file://${dir}`, `${dir}-ci`], { stdio: 'ignore' })
+    await exec('git', ['clone', '-q', '--depth', '2', '--branch', 'ci', `file://${dir}`, `${dir}-ci`])
     return `${dir}-ci`
   }
   const row = (tag, n, from) => Array.from({ length: n }, (_, i) => [`${tag}${i + 1}`, i ? [`${tag}${i}`] : from ? [from] : []])
@@ -262,24 +258,31 @@ console.log("\nwhose waiver it is, in CI's shape: GitHub's merge commit, cloned 
   const old = [...row('old', 20), ['waiver', ['old20'], 'Old work\n\nRed-on-base: none — main\'s old commit'], ['fork', ['waiver']]]
   const mine = ['mine', ['fork'], 'My change']
   const mineWaived = ['mine', ['fork'], 'My change\n\nRed-on-base: none — my own reason']
+  const histories = {
+    far: [...old, ...row('m', 60, 'fork'), mine, ['ci', ['m60', 'mine']]],
+    // main merged a side branch that forked below the waiver. Its short path
+    // shows the waiver's parent to be base's, while main's own path is still cut
+    side: [...old, ...row('m', 90, 'fork'), ['side', ['old20']], ['merged', ['m90', 'side'], 'Merge side'], mine, ['ci', ['merged', 'mine']]],
+    early: [...old, ...row('m', 60, 'fork'), mineWaived, ['later', ['mine']], ['catchup', ['later', 'm30'], 'Merge main\n\nRed-on-base: none — the merge'], ['last', ['catchup']], ['ci', ['m60', 'last']]],
+    // read as a full clone: main's old commits carry later dates than its new ones
+    skew: [...old.map(([n, p, m], i) => [n, p, m, 1900000000 + i]), ...row('m', 20, 'fork'), mine, ['ci', ['m20', 'mine']]],
+    cut: [...old, ...row('m', 60, 'fork'), mineWaived, ['ci', ['m60', 'mine']]],
+  }
+  const at = Object.fromEntries(await Promise.all(Object.entries(histories).map(async ([n, commits]) => [n, await clone(n, commits)])))
   const read = (dir, more = {}) => { const info = {}; const w = waivers(waiverMessages(dir, 'HEAD^1', 'HEAD', { info, ...more })); return { w, info, say: `${w.map((x) => x.reason).join('; ') || 'none'}; ${JSON.stringify(info)}` } }
 
-  const far = read(clone('far', [...old, ...row('m', 60, 'fork'), mine, ['ci', ['m60', 'mine']]]))
+  const far = read(at.far)
   ok(!far.w.length && far.info.commits === 1, `main 60 commits past the fork point, an old commit of main's with a waiver: not read (${far.say})`)
-  // main merged a side branch that forked below the waiver. Its short path
-  // shows the waiver's parent to be base's, while main's own path is still cut
-  const side = read(clone('side', [...old, ...row('m', 90, 'fork'), ['side', ['old20']], ['merged', ['m90', 'side'], 'Merge side'], mine, ['ci', ['merged', 'mine']]]))
+  const side = read(at.side)
   ok(!side.w.length && side.info.commits === 1, `the same with a side branch merged into main: not read (${side.say})`)
-  const early = read(clone('early', [...old, ...row('m', 60, 'fork'), mineWaived, ['later', ['mine']], ['catchup', ['later', 'm30'], 'Merge main\n\nRed-on-base: none — the merge'], ['last', ['catchup']], ['ci', ['m60', 'last']]]))
+  const early = read(at.early)
   ok(early.w.map((x) => x.reason).join() === 'my own reason' && early.info.commits === 3, `the change's own waiver, in its first commit, main 60 ahead: still read, from its 3 commits (${early.say})`)
 
-  // in a full clone too: main's old commits carry later dates than its new ones
-  clone('skew', [...old.map(([n, p, m], i) => [n, p, m, 1900000000 + i]), ...row('m', 20, 'fork'), mine, ['ci', ['m20', 'mine']]])
   const skew = {}
   const late = waivers(waiverMessages(join(work, 'h-skew'), 'ci^1', 'ci', { info: skew }))
   ok(!late.length && skew.commits === 1, `a full clone, main's old commits dated by a clock that ran ahead: not read (${late.length}; ${JSON.stringify(skew)})`)
 
-  const cut = clone('cut', [...old, ...row('m', 60, 'fork'), mineWaived, ['ci', ['m60', 'mine']]])
+  const cut = at.cut
   let asked = 0
   const never = read(cut, { fetch: () => { asked++ } })
   ok(!never.w.length && never.info.unproven === true && asked === 6, `a history that stays cut however often it is asked for: no waivers, after 6 tries (${never.say})`)
