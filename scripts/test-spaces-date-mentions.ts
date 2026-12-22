@@ -330,6 +330,19 @@ const iso = (w: When[]): string[] => w.map((x) => x.iso)
   eq(dangling.html, 'Due [[2026-12-24]]', '…and the literal wikilink when it does not, never a guessed date mention')
 }
 
+// ---- with the Trash: a deleted page neither rings nor is listed
+{
+  const doc = load([
+    { id: 'home', title: 'Home', blocks: [{ id: 'a', type: 'p', html: '⏰@2026-12-22 09:00 live' }] },
+    { id: 'gone', title: 'Gone', trashed: { at: '2026-12-01T00:00:00.000Z' }, blocks: [{ id: 'b', type: 'p', html: '⏰@2026-12-22 09:00 for @Ana' }] },
+    { id: 'under', title: 'Under', parent: 'gone', blocks: [{ id: 'c', type: 'p', html: '⏰@2026-12-22 09:00 deeper' }] },
+  ])
+  eq(dueReminders(doc, dueAt({ iso: '2026-12-22', time: '10:00' }), new Set()).map((m) => m.blockId), ['a'], 'a reminder on a deleted page, or under one, does not ring')
+  eq(pagesForPerson(doc, 'Ana').mentioned.length, 0, '…and a person’s list leaves deleted pages out')
+  const d2 = load([{ id: 'home', title: 'Home', blocks: [{ id: 'a', type: 'diagram', html: 'gantt<br> due @2026-12-22' }] }])
+  eq(datedMentions(d2).length, 0, 'a date in a diagram’s source is source, not a mention')
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)
 

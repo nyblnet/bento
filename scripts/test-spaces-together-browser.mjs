@@ -394,6 +394,33 @@ await section('the palette and the features it grew up beside', async () => {
   await p.close()
 })
 
+await section('copying a line that holds a date and a formula', async () => {
+  const p = await open([{ id: 'home', title: 'Home', blocks: [
+    { id: 'a', type: 'p', html: 'Ship @2026-12-24 with $x^2$ now' }, { id: 'f', type: 'p', html: 'Only $y^2$ here' },
+    { id: 'H', type: 'h1', html: 'Section', toggle: true }, { id: 'in', type: 'p', html: '⏰@2099-01-02 10:00 folded', parent: 'H' },
+  ] }])
+  const copied = (from, to) => p.evaluate(([from, to]) => {
+    const host = (id) => document.querySelector(`.sp-main [data-edit="${id}"]`)
+    const r = document.createRange()
+    r.setStart(host(from), 0); r.setEnd(host(to), host(to).childNodes.length)
+    host(from).focus()
+    getSelection().removeAllRanges(); getSelection().addRange(r)
+    let got = null
+    const see = (e) => { got = { types: [...e.clipboardData.types], text: e.clipboardData.getData('text/plain') } }
+    window.addEventListener('copy', see)
+    document.execCommand('copy')
+    window.removeEventListener('copy', see)
+    return got
+  }, [from, to])
+  const one = await copied('a', 'a')
+  ok(one?.text === 'Ship @2026-12-24 with $x^2$ now', `inside one line both chips copy as what was typed (${JSON.stringify(one)})`)
+  const f = await copied('f', 'f')
+  ok(f?.text === 'Only $y^2$ here', `a formula alone copies its source (${JSON.stringify(f)})`)
+  const many = await copied('a', 'f')
+  ok(many?.types.some((x) => /bento/.test(x)) && many.text.includes('$y^2$'), `across lines the blocks themselves are copied, chips or not (${JSON.stringify(many?.types)})`)
+  await p.close()
+})
+
 await browser.close()
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)

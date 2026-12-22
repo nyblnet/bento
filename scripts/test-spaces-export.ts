@@ -486,5 +486,12 @@ print('|'.join([str('Title' in styles), str('Heading 1' in styles), str('Heading
   ok(drawnInExports({ id: 'x', type: 'diagram', html: 'flowchart LR' } as Block) && !drawnInExports({ id: 'x', type: 'diagram', html: 'sequenceDiagram' } as Block) && !drawnInExports({ id: 'x', type: 'math' } as Block) && drawnInExports({ id: 'x', type: 'math' } as Block, 'docx'), 'a diagram is drawn; a formula only for Word')
 }
 
+// ---- dates an export has no chip for
+{
+  const said = inlineSegs('Ship @2026-12-24 by <code>@2026-12-24</code> or <a href="https://a.example/">@2026-12-24</a>').map((x) => x.text)
+  ok(said[0] === 'Ship Thursday, December 24, 2026 by ' && said.filter((x) => x === '@2026-12-24').length === 2,
+    `a date mention is said in words; one in code or a link's text is left (${JSON.stringify(said)})`)
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)
