@@ -41,10 +41,11 @@
 // with a thirty-day policy behind it; a page leaves the file only when somebody
 // presses Delete forever or Empty trash, and the panel says what that frees.
 
-import type { Page, SpacesDoc } from './model.ts'
+import type { Block, Page, SpacesDoc } from './model.ts'
 // Both pure leaves (type-only imports of model.ts), so this file stays one too.
 import { designAssetKeys } from './designs.ts'
 import { referencedLabels } from './footnotes.ts'
+import { relIds, relationText } from './fieldkinds.ts'
 
 /** What the deleted page carries. `by` only when a live session knows a name. */
 export interface TrashMark {
@@ -334,7 +335,8 @@ const PAGE_LINK = /<a\s[^>]*?href="#p\/([^"/]*)(?:\/[^"]*)?"[^>]*>([\s\S]*?)<\/a
  * deleted page in any form: not the pages, not a picture or a footnote only
  * they used, not a card or an embed pointing at them, and not a link whose
  * target would be a page id the recipient can never open. A link becomes its
- * own words; a card or an embed of a deleted page is dropped. A picture or a
+ * own words; a card or an embed of a deleted page is dropped; a relation, a
+ * filter, a page type or a template that names one no longer does. A picture or a
  * note that a live page ALSO uses stays, because that page is still in the copy.
  *
  * Returns what it took, for a rig to assert on.
@@ -348,24 +350,61 @@ export function dropTrash(doc: SpacesDoc): { pages: number; assets: number; note
   const kept = all.filter((p) => !trash.has(p.id))
 
   let refs = 0
-  for (const p of kept) {
-    const blocks = Array.isArray(p.blocks) ? p.blocks : []
-    const cut = new Set<string>()
-    for (const b of blocks) {
-      if ((b.type === 'pagelink' || b.type === 'embed') && typeof b.page === 'string' && trash.has(b.page)) {
-        cut.add(b.id); refs++
-        continue
+  const unlink = (html: string): string => html.replace(PAGE_LINK, (whole, target: string, label: string) => {
+    if (!trash.has(target)) return whole
+    refs++
+    return label
+  })
+  const titles = new Map(kept.map((p) => [p.id, p.title]))
+  const fields = (Array.isArray(doc.fields) ? doc.fields : []).filter((f) => f && typeof f === 'object')
+  const relations = new Map(fields.filter((f) => f.vt === 'relation').map((f) => [f.key, f]))
+  // "pages under X" keeps meaning "no pages", as it does with X in the Trash:
+  // dropping the scope would show every page instead
+  const scope = (o: unknown): void => {
+    const v = o as { under?: unknown } | undefined
+    if (v && typeof v === 'object' && typeof v.under === 'string' && trash.has(v.under)) { v.under = 'gone'; refs++ }
+  }
+  /** a filter's or a clause's value, wherever it names a page */
+  const names = (v: unknown): unknown => {
+    if (typeof v === 'string') { if (!trash.has(v)) return v; refs++; return 'gone' }
+    return Array.isArray(v) ? v.map(names) : v
+  }
+  const clean = (blocks: Block[]): Block[] => blocks.filter((b) => {
+    if ((b.type === 'pagelink' || b.type === 'embed') && typeof b.page === 'string' && trash.has(b.page)) { refs++; return false }
+    if (typeof b.html === 'string') b.html = unlink(b.html)
+    if (typeof b.caption === 'string') b.caption = unlink(b.caption)
+    if (Array.isArray(b.rows)) b.rows = b.rows.map((r) => Array.isArray(r) ? r.map((c) => typeof c === 'string' ? unlink(c) : c) : r)
+    // A RELATION names its pages twice: by id, and by title in the readable
+    // form an older build draws. Both go.
+    const f = b.type === 'prop' ? relations.get(String(b.key ?? '')) : undefined
+    if (f) {
+      const ids = relIds(b.value)
+      const left = ids.filter((id) => !trash.has(id))
+      if (left.length !== ids.length) {
+        refs += ids.length - left.length
+        b.value = left
+        const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        b.html = `${esc(String(f.label || f.key))}: ${esc(relationText(left, (id) => titles.get(id))) || '—'}`
       }
-      const unlink = (html: string): string => html.replace(PAGE_LINK, (whole, target: string, label: string) => {
-        if (!trash.has(target)) return whole
-        refs++
-        return label
-      })
-      if (typeof b.html === 'string') b.html = unlink(b.html)
-      if (typeof b.caption === 'string') b.caption = unlink(b.caption)
-      if (Array.isArray(b.rows)) b.rows = b.rows.map((r) => Array.isArray(r) ? r.map((c) => typeof c === 'string' ? unlink(c) : c) : r)
     }
-    if (cut.size) p.blocks = blocks.filter((b) => !cut.has(b.id))
+    if (b.type === 'view') {
+      scope(b.source)
+      const flt = b.filter as Record<string, unknown> | undefined
+      if (flt && typeof flt === 'object') {
+        for (const c of [flt.where, flt.computed].flat()) {
+          if (c && typeof c === 'object' && relations.has(String((c as { key?: unknown }).key))) (c as { v?: unknown }).v = names((c as { v?: unknown }).v)
+        }
+        for (const k of relations.keys()) if (Object.hasOwn(flt, k)) flt[k] = names(flt[k])
+      }
+    }
+    return true
+  })
+  for (const p of kept) if (Array.isArray(p.blocks)) p.blocks = clean(p.blocks)
+  for (const x of Array.isArray(doc.templates) ? doc.templates : []) if (x && Array.isArray(x.blocks)) x.blocks = clean(x.blocks as Block[])
+  for (const f of fields) scope((f as { to?: unknown }).to)
+  for (const ty of Object.values(doc.types && typeof doc.types === 'object' ? doc.types : {})) {
+    if (!ty || typeof ty !== 'object') continue
+    for (const k of ['parent', 'overview'] as const) if (typeof ty[k] === 'string' && trash.has(ty[k])) { delete ty[k]; refs++ }
   }
 
   let assets = 0
@@ -389,6 +428,10 @@ export function dropTrash(doc: SpacesDoc): { pages: number; assets: number; note
     }
   }
 
+  if (doc.footnotes && typeof doc.footnotes === 'object') {
+    for (const [k, v] of Object.entries(doc.footnotes)) if (typeof v === 'string') doc.footnotes[k] = unlink(v)
+  }
+
   doc.pages = kept
   for (const p of kept) if (p.parent && trash.has(p.parent)) delete p.parent
   if (doc.home && trash.has(doc.home)) delete doc.home
@@ -397,7 +440,7 @@ export function dropTrash(doc: SpacesDoc): { pages: number; assets: number; note
 
 /**
  * The document as somebody outside the Trash would see it — a COPY, leaving
- * `doc` untouched: the pages cloned, the asset and footnote tables copied one
+ * `doc` untouched: the pages, templates, fields and types cloned, the asset and footnote tables copied one
  * level (dropTrash deletes keys from them, never edits a value). The same
  * object back when nothing is in the Trash, so the common case costs nothing.
  */
@@ -407,6 +450,8 @@ export function withoutTrash(doc: SpacesDoc): SpacesDoc {
     ...doc,
     pages: JSON.parse(JSON.stringify(pagesOf(doc))) as Page[],
     ...(doc.assets ? { assets: { ...doc.assets } } : {}),
+    // the places outside the pages that name one: copied whole, being edited
+    ...JSON.parse(JSON.stringify({ templates: doc.templates, fields: doc.fields, types: doc.types })) as Partial<SpacesDoc>,
     ...(doc.footnotes && typeof doc.footnotes === 'object' ? { footnotes: { ...doc.footnotes } } : {}),
   }
   dropTrash(out)

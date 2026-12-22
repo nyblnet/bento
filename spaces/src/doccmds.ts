@@ -25,6 +25,8 @@ import { setTabTitle } from './tabtitle.ts'
 import { navKey } from './nav.ts'
 import { lsDel } from '../../kernel/src/storage.ts'
 import { splitKey } from './splitstate.ts'
+import { foldKey } from './ctxmenu.ts'
+import { foldsKey } from './foldui.ts'
 import { clearVersions, clearRecovery, listVersions, type Snapshot } from '../../kernel/src/autosave.ts'
 import type { Dialog } from '../../kernel/src/ui/dialog.ts'
 import { t } from './i18n'
@@ -182,6 +184,9 @@ export function openPassword(h: DocHost): void {
       // the reader's side-by-side layout too (page ids): from now on it lives
       // in memory only, as on any sealed space (split.ts)
       lsDel(splitKey(h.store.doc.docId))
+      // …and what they have folded, in the page list and on a page
+      lsDel(foldKey(h.store.doc.docId))
+      lsDel(foldsKey(h.store.doc.docId))
       close()
       h.notice(t('Password set. Save to write the space encrypted.'))
     }

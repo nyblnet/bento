@@ -368,7 +368,15 @@ export interface DeckOpts {
 export function pageToDeck(doc: SpacesDoc, pageId: string, opts: DeckOpts = {}): DeckResult {
   seq = 0
   diagramSeq = 0
-  const page = doc.pages.find((p) => p.id === pageId)
+  const found = doc.pages.find((p) => p.id === pageId)
+  // A RELATION SAYS ITS PAGES AS THEY ARE CALLED NOW: the text stored beside it
+  // is what an older build draws, wikilink brackets and old titles included
+  const rel = relCtx(doc)
+  const defs = new Map(fieldsOf(doc).filter((f) => f.vt === 'relation').map((f) => [f.key, f]))
+  const page = found && defs.size ? { ...found, blocks: found.blocks.map((b) => {
+    const f = b.type === 'prop' ? defs.get(String(b.key ?? '')) : undefined
+    return f ? { ...b, html: `${escText(String(f.label || f.key))}: ${escText(labelFor(rel, f, b.value) ?? '') || '—'}` } : b
+  }) } : found
   const theme = doc.theme ?? {}
   const bg = safeColor(theme.background, '#FFFFFF')
   const ink = safeColor(theme.color, isLight(bg) ? '#1E2A3A' : '#F5F7FA')

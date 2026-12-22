@@ -405,6 +405,9 @@ export function planGraft(
   incoming: SpacesDoc,
   opts: { under?: string } = {},
 ): GraftPlan {
+  // what the sender deleted does not land in this space's Trash, and an import
+  // never opens on a deleted page
+  incoming = withoutTrash(incoming)
   const taken = new Set<string>()
   for (const p of host.pages) {
     taken.add(p.id)

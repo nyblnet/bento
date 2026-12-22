@@ -18,6 +18,8 @@
 
 import type { Block, Page } from './model'
 import type { Store } from './store'
+import { isBodySealed } from '../../kernel/src/save.ts'
+import { lsDel } from '../../kernel/src/storage.ts'
 import { headingLevel, isToggleHeading, containerOf } from './blocks.ts'
 import { foldableHeadings, foldedAway, foldsHiding } from './sections.ts'
 import { ICONS, type IconName } from './icons'
@@ -29,6 +31,8 @@ export interface FoldHost {
 }
 
 const KEY = 'bento-sp-folds:'
+/** where a space's folds are kept — deleted when it gets a password (doccmds.ts) */
+export const foldsKey = (docId: string): string => KEY + docId
 
 export class Folds {
   private docId = ''
@@ -47,6 +51,8 @@ export class Folds {
     if (id === this.docId) return
     this.docId = id
     this.state = new Map()
+    // a sealed space's page and heading ids are not left in the open
+    if (isBodySealed()) { lsDel(foldsKey(id)); return }
     try {
       const raw = JSON.parse(localStorage.getItem(KEY + id) ?? '{}') as unknown
       if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
@@ -60,6 +66,7 @@ export class Folds {
   private save(): void {
     const out: Record<string, string[]> = {}
     for (const [page, ids] of this.state) if (ids.size) out[page] = [...ids]
+    if (isBodySealed()) { lsDel(foldsKey(this.docId)); return }
     try {
       if (Object.keys(out).length) localStorage.setItem(KEY + this.docId, JSON.stringify(out))
       else localStorage.removeItem(KEY + this.docId)

@@ -623,7 +623,7 @@ export function knownPeople(doc: SpacesDoc, extra: readonly string[] = []): stri
     out.push(n)
   }
   for (const n of extra) add(n)
-  for (const p of doc.pages ?? []) {
+  for (const p of livePages(doc)) {
     for (const c of p.comments ?? []) { add(c.author); for (const r of c.replies ?? []) add(r.author) }
     for (const b of p.blocks ?? []) {
       if (b.type === 'prop' && (b as { vt?: unknown }).vt === 'person') {

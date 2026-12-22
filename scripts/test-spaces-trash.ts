@@ -463,6 +463,45 @@ console.log('older builds: lossless, and readable as an ordinary page')
   ok(JSON.stringify(restored.pages) === JSON.stringify(plain.pages), 'restore is deleting the key: byte-identical to never having been deleted')
 }
 
+// ---- a deleted page named outside a link: relations, views, types, templates
+{
+  const { planGraft } = await import('../spaces/src/portable.ts')
+  const { pageToDeck } = await import('../spaces/src/todeck.ts')
+  const { withoutTrash } = await import('../spaces/src/trash.ts')
+  const r = parseDoc(JSON.stringify({
+    format: 'bento/spaces', version: 1, docId: 'd-x', title: 'T', home: 'home',
+    fields: [{ key: 'rel', label: 'Rel', vt: 'relation' }, { key: 'rs', label: 'Scoped', vt: 'relation', to: { under: 'secret' } }],
+    types: { 'ty-a': { name: 'A', overview: 'secret', parent: 'secret' } },
+    templates: [{ id: 't1', name: 'T1', blocks: [{ id: 'tb', type: 'pagelink', page: 'secret', html: '<a href="#p/secret">ZZSECRET</a>' }] }],
+    footnotes: { 1: 'note <a href="#p/secret">its words</a>' },
+    pages: [
+      { id: 'secret', title: 'ZZSECRET', trashed: { at: '2026-12-01T00:00:00Z' }, blocks: [{ id: 's1', type: 'p', html: 'ZZBODY' }] },
+      { id: 'home', title: 'Home', blocks: [
+        { id: 'pr', type: 'prop', key: 'rel', value: ['secret', 'other'], html: 'Rel: [[ZZSECRET]], [[Other]]' },
+        { id: 'b1', type: 'p', html: 'see[^1]' },
+        { id: 'b4', type: 'view', html: 'v', source: { under: 'secret' }, filter: { where: [{ key: 'rel', op: 'is', v: 'secret' }] } },
+      ] },
+      { id: 'other', title: 'Other', blocks: [] },
+    ],
+  }))
+  const doc = (r as { doc: SpacesDoc }).doc
+  const before = JSON.stringify(doc)
+  for (const [name, out] of [['a reading copy', readingCopy(doc)], ['a page exported as a space', extractSpace(doc, 'home', { docId: 'n' }).doc]] as const) {
+    const json = JSON.stringify(out)
+    ok(!/ZZ|"secret|p\/secret/.test(json), `${name} names a deleted page nowhere: relation, view, filter, scope, type, template or footnote`)
+    const prop = out.pages.find((p) => p.id === 'home')!.blocks.find((b) => b.id === 'pr') as { value?: unknown; html?: string }
+    ok(json.includes('note its words') && prop.html!.startsWith('Rel: ') && !prop.html!.includes('ZZ'), `…and ${name} keeps a link's own words and the relation's other pages`)
+    ok(JSON.stringify((out.pages.find((p) => p.id === 'home')!.blocks.find((b) => b.id === 'b4') as { source?: unknown }).source) !== '{}', '…a view scoped to it shows nothing, rather than every page')
+  }
+  ok(JSON.stringify(readingCopy(doc).pages.find((p) => p.id === 'home')!.blocks.find((b) => b.id === 'pr')) === JSON.stringify({ id: 'pr', type: 'prop', key: 'rel', value: ['other'], html: 'Rel: [[Other]]' }), 'the relation keeps the page that is still there, by id and by title')
+  ok(JSON.stringify(doc) === before, 'the space itself is untouched')
+  const renamed = clone(doc); renamed.pages.find((p) => p.id === 'other')!.title = 'New name'
+  const deck = JSON.stringify(pageToDeck(withoutTrash(renamed), 'home').doc)
+  ok(deck.includes('New name') && !deck.includes('ZZ') && !deck.includes('[['), 'a page as slides says a relation as its pages are called now')
+  const plan = planGraft(doc, { ...clone(doc), docId: 'd-y' })
+  ok(plan.pages.length === 2 && plan.pages[0].title === 'Home' && !JSON.stringify(plan).includes('ZZ'), 'an imported space leaves its Trash behind, and opens on a live page')
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 // explicit: the resolve hooks keep an esbuild service alive behind us
 process.exit(failures ? 1 : 0)

@@ -523,6 +523,51 @@ await section('the window built again by a language change', async () => {
   await p.close()
 })
 
+await section('selected blocks, layouts and toggle headings', async () => {
+  const p = await open([{ id: 'home', title: 'Home', blocks: [
+    { id: 'L', type: 'columns' }, { id: 'A', type: 'column', parent: 'L' }, { id: 'a', type: 'p', html: 'left', parent: 'A' }, { id: 'B', type: 'column', parent: 'L' }, { id: 'b', type: 'p', html: 'right', parent: 'B' },
+    { id: 'T', type: 'h1', html: 'Fold', toggle: true, open: false }, { id: 'x', type: 'p', html: 'next' }, { id: 'H', type: 'h1', html: 'Turn me', toggle: true, open: true },
+  ] }])
+  const get = async (id) => (await blocks(p)).find((b) => b.id === id)
+  const press = async (id, key) => { await caretIn(p, id); await p.keyboard.press('Escape'); await p.waitForTimeout(W); await p.keyboard.press(key); await p.waitForTimeout(W) }
+  await press('a', 'Shift+Tab')
+  const box = await p.locator('.sp-main [data-block-id="a"]').boundingBox()
+  ok((await get('a')).parent === 'A' && box.width > 150, `Shift+Tab on a selected block leaves it in its column (${Math.round(box.width)}px wide)`)
+  await press('x', 'Tab')
+  ok((await get('x')).parent === 'T' && await p.locator('.sp-main [data-block-id="x"]').isVisible(), 'Tab under a folded toggle heading opens it: the block stays in sight')
+  await press('H', `${MOD}+Alt+Digit2`)
+  const h = await get('H')
+  ok(h.type === 'h2' && !h.toggle, `turned into Heading 2, a toggle heading is a plain one (${JSON.stringify(h)})`)
+  await p.close()
+})
+
+await section('a password, and what this reader has folded', async () => {
+  const p = await open([
+    { id: 'home', title: 'Home', blocks: [{ id: 'h', type: 'h2', html: 'Section' }, { id: 'u', type: 'p', html: 'under' }] },
+    { id: 'kid', title: 'Kid', parent: 'home', blocks: [] },
+  ])
+  await caretIn(p, 'h')
+  await p.keyboard.press(`${MOD}+Enter`)
+  // the page in view is never folded away: fold its branch from the page itself
+  await p.locator('.sp-tree a[href="#p/home"]').focus()
+  await p.keyboard.press('ArrowLeft')
+  await p.waitForTimeout(W)
+  const left = () => p.evaluate(() => Object.keys(localStorage).filter((k) => /^bento-sp-(folds|folded):/.test(k) && k.endsWith(window.bento.doc.docId)))
+  const had = await left()
+  await p.locator('button[aria-label^="Save as"]').filter({ visible: true }).first().click()
+  await p.getByRole('menuitem', { name: /^Encrypt with password/ }).click()
+  const pw = p.locator('input[type=password]')
+  await pw.nth(0).fill('correct horse battery'); await pw.nth(1).fill('correct horse battery')
+  await pw.nth(1).press('Enter')
+  await p.waitForFunction(() => !document.querySelector('input[type=password]'))
+  const after = await left()
+  await caretIn(p, 'h')
+  await p.keyboard.press(`${MOD}+Enter`)
+  await p.waitForTimeout(W)
+  ok(had.length === 2 && after.length === 0 && (await left()).length === 0, `folds are kept in the browser, and not once the space has a password (${JSON.stringify([had.length, after, await left()])})`)
+  await p.close()
+})
+
 await browser.close()
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)

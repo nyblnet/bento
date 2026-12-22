@@ -33,7 +33,8 @@
 import { effectiveParents, type Page } from './model.ts'
 
 /** The two fields block structure is about. */
-export interface Nestable { id: string; parent?: string }
+/** `type` is read only for a column layout, whose two levels are not nesting (columns.ts). */
+export interface Nestable { id: string; parent?: string; type?: string }
 
 type Owners = Map<string, string | undefined>
 
@@ -224,7 +225,7 @@ export type Nested<T> =
   | { ok: true; blocks: T[] }
   /** 'first': the first root has nothing above it at its level (nesting.ts).
    *  'top': no root is nested, so there is nothing to move out of. */
-  | { ok: false; why: 'first' | 'top' | 'gone' }
+  | { ok: false; why: 'first' | 'top' | 'gone' | 'layout' }
 
 /**
  * Tab on a selection: each root nests under the block above it at its level.
@@ -240,6 +241,7 @@ export function indentGroup<T extends Nestable>(blocks: readonly T[], roots: rea
   const first = owners(out)
   const live = roots.filter((r) => first.has(r))
   if (!live.length) return { ok: false, why: 'gone' }
+  const typeOf = new Map(out.map((b) => [b.id, b.type]))
   let moved = 0
   for (const r of live) {
     const eff = owners(out)
@@ -249,6 +251,12 @@ export function indentGroup<T extends Nestable>(blocks: readonly T[], roots: rea
     for (let j = i - 1; j >= 0; j--) if (eff.get(out[j].id) === level) { target = out[j].id; break }
     if (target === undefined) {
       if (r === live[0]) return { ok: false, why: 'first' }
+      continue
+    }
+    // a layout holds columns and nothing else, and a column stays beside its
+    // neighbours (nesting.ts indentTarget makes the same ruling for the caret)
+    if (typeOf.get(target) === 'columns' || typeOf.get(r) === 'column') {
+      if (r === live[0]) return { ok: false, why: 'layout' }
       continue
     }
     // everything between the target and r is the target's subtree, so r
@@ -277,6 +285,11 @@ export function outdentGroup<T extends Nestable>(blocks: readonly T[], roots: re
   const live = roots.filter((r) => first.has(r))
   if (!live.length) return { ok: false, why: 'gone' }
   if (!live.some((r) => first.get(r) !== undefined)) return { ok: false, why: 'top' }
+  // a column is not a level to step out of: that is outside every column
+  // (nesting.ts canOutdent), and a column does not leave its layout
+  const typeOf = new Map(out.map((b) => [b.id, b.type]))
+  const held = (r: string): boolean => { const o = first.get(r); return typeOf.get(r) === 'column' || (o !== undefined && typeOf.get(o) === 'column') }
+  if (live.every((r) => first.get(r) === undefined || held(r))) return { ok: false, why: 'layout' }
   // Front to back by original order but each placed after the previous one:
   // the first root lands right after its parent's subtree, the next right
   // after the first (when they shared that parent), and so on.
@@ -284,7 +297,7 @@ export function outdentGroup<T extends Nestable>(blocks: readonly T[], roots: re
   for (const r of live) {
     const eff = owners(out)
     const owner = eff.get(r)
-    if (owner === undefined) continue
+    if (owner === undefined || held(r)) continue
     const grand = eff.get(owner)
     const group = withSubtrees(out, [r])
     const moving = out.filter((b) => group.has(b.id)).map((b) => (b.id === r ? reparent(b, grand) : b))

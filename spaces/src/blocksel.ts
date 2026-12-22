@@ -41,7 +41,7 @@
 import type { Store } from './store'
 import type { Block } from './model'
 import { newBlock } from './model.ts'
-import { SPEC } from './blocks'
+import { SPEC, containerOf } from './blocks'
 import { t } from './i18n'
 import { row, caption, extra, keys, type Menu } from './menus.ts'
 import { ICONS } from './icons'
@@ -487,6 +487,7 @@ export class BlockSel {
     if (!res.ok) {
       if (res.why === 'first') this.h.status(t('A block nests under the one above it — this one has nothing above it'))
       else if (res.why === 'top') this.h.status(roots.length > 1 ? t('None of these blocks is nested') : t('This block is not nested'))
+      else if (res.why === 'layout') this.h.status(deeper ? t('To put a block in a column, drag it there') : t('A block in a column stays in it — drag it out to move it'))
       this.h.nudge(roots[0])
       return
     }
@@ -498,7 +499,7 @@ export class BlockSel {
         for (const b of page.blocks) {
           if (!roots.includes(b.id) || !b.parent) continue
           const owner = page.blocks.find((x) => x.id === b.parent)
-          if (owner && SPEC.get(owner.type)?.container === 'fold' && !owner.open) owner.open = true
+          if (owner && containerOf(owner) === 'fold' && !owner.open) owner.open = true
         }
       }
     })
@@ -529,10 +530,12 @@ export class BlockSel {
       if (roots[0]) this.h.nudge(roots[0])
       return false
     }
-    if (targets.every((b) => b.type === type)) return true
+    if (targets.every((b) => b.type === type && !b.toggle)) return true
     this.commit(() => {
       for (const b of targets) {
         b.type = type
+        // Heading 2 means a plain one, as in editor.setType
+        delete b.toggle
         SPEC.get(type)?.init?.(b)
       }
     })

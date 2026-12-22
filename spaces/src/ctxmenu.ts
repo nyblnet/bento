@@ -43,6 +43,8 @@
 // delete. Collapsing a branch is new with it (the twisty, or ←): a VIEWER
 // preference in localStorage, never the file.
 
+import { isBodySealed } from '../../kernel/src/save.ts'
+import { lsDel } from '../../kernel/src/storage.ts'
 import { isSource } from './paste.ts'
 import { t } from './i18n'
 import { ICONS } from './icons'
@@ -115,8 +117,10 @@ const ROW_SEL = 'a.sp-treelink[data-tree-page]'
 
 // ---- where the viewer's folds live --------------------------------------------
 
-const foldKey = (docId: string) => `bento-sp-folded:${docId}`
+export const foldKey = (docId: string): string => `bento-sp-folded:${docId}`
 function readFolds(docId: string): Set<string> {
+  // a sealed space's page ids are not left in the open: memory only
+  if (isBodySealed()) { lsDel(foldKey(docId)); return new Set() }
   try {
     const raw = localStorage.getItem(foldKey(docId))
     const v = raw ? JSON.parse(raw) : []
@@ -124,6 +128,7 @@ function readFolds(docId: string): Set<string> {
   } catch { return new Set() }
 }
 function writeFolds(docId: string, s: Set<string>): void {
+  if (isBodySealed()) { lsDel(foldKey(docId)); return }
   try {
     if (s.size) localStorage.setItem(foldKey(docId), JSON.stringify([...s]))
     else localStorage.removeItem(foldKey(docId))

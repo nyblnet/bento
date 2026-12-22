@@ -222,5 +222,21 @@ console.log('spaces blockops')
   }
 }
 
+// a column layout is not nesting: its columns hold blocks, it holds columns
+{
+  const L = [
+    { id: 'L', type: 'columns' }, { id: 'A', type: 'column', parent: 'L' }, { id: 'a', type: 'p', parent: 'A' }, { id: 'a2', type: 'p', parent: 'A' },
+    { id: 'B', type: 'column', parent: 'L' }, { id: 'b', type: 'p', parent: 'B' }, { id: 'z', type: 'p' },
+  ]
+  eq(outdentGroup(L, ['a']), { ok: false, why: 'layout' }, 'Shift+Tab leaves a block in its column')
+  eq(outdentGroup(L, ['a', 'a2']), { ok: false, why: 'layout' }, '…and a run of them')
+  eq(indentGroup(L, ['z']), { ok: false, why: 'layout' }, 'Tab under a layout is refused: a layout holds only columns')
+  eq(indentGroup(L, ['B']), { ok: false, why: 'layout' }, 'a column never goes inside its neighbour')
+  eq(outdentGroup(L, ['B']), { ok: false, why: 'layout' }, 'nor out of its layout')
+  const r = indentGroup(L, ['a2'])
+  ok(r.ok && r.blocks.find((x) => x.id === 'a2')!.parent === 'a', 'inside a column, Tab nests as anywhere')
+  if (r.ok) { const o = outdentGroup(r.blocks, ['a2']); ok(o.ok && o.blocks.find((x) => x.id === 'a2')!.parent === 'A', '…and Shift+Tab brings it back into the column') }
+}
+
 console.log(failures ? `\n${failures} of ${checks} checks FAILED` : `  ok  ${checks} checks`)
 process.exit(failures ? 1 : 0)
