@@ -136,6 +136,16 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-spill.ts
 
+    - name: bento/dash LET, LAMBDA, text splitting and array shaping
+      # Excel 365's answers, cell by cell: LET and LAMBDA scope lexically (a
+      # lambda sees the names where it was written — 2, not the dynamic-scope
+      # 101), an uncalled lambda is #CALC!, HSTACK/VSTACK/WRAPROWS/EXPAND/
+      # TEXTSPLIT pad with #N/A, an empty result is #CALC!, an EMPTY argument
+      # is the default (SEQUENCE(3,,5) is 5,6,7), and a .xlsx says
+      # _xlfn.LET(_xlpm.x, …) both ways or Excel opens the cell as #NAME?.
+      shell: bento-step {0}
+      run: node scripts/test-dash-lambda.ts
+
     - name: bento/dash cross-sheet references and what row 1 means
       # Both halves of one boundary. A per-CELL formula reaches another sheet
       # from EITHER kind of sheet — it used to work on a spreadsheet and

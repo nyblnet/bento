@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const es: Catalog = {
+  "dash doesn’t yet compute {fns} exactly as Excel does": "dash aún no calcula {fns} exactamente como Excel",
   "(Blanks)": "(En blanco)",
   "(Select all)": "(Seleccionar todo)",
   "(blank)": "(en blanco)",

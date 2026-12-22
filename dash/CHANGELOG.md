@@ -419,6 +419,23 @@ The version that came out of watching somebody use 0.2.0.
   STDEV.P, VAR.S, VAR.P, MODE.SNGL, PERCENTILE.INC, QUARTILE.INC, RANK.EQ).
   `TRUE&"x"` is "TRUEx", not "truex". Typing `1,000,000` keeps its grouping
   and shows 1,000,000 (it showed 1000000), and `1,234.5` shows 1,234.5.
+- **LET, LAMBDA and Excel's newer array and text functions.**
+  `=LET(rate, B1, qty, B2, rate*qty*1.2)` names the parts of a calculation;
+  `=LAMBDA(x, x*1.2)(B4)` is a function written in the cell, and a LET name
+  can hold one and call it. MAP, REDUCE, SCAN, BYROW, BYCOL and MAKEARRAY
+  take a LAMBDA (or a function's name: `=BYROW(A1:C9, SUM)`). TEXTSPLIT,
+  TEXTBEFORE and TEXTAFTER split text with every option Excel has; HSTACK,
+  VSTACK, TAKE, DROP, CHOOSECOLS, CHOOSEROWS, WRAPROWS, WRAPCOLS, TOCOL,
+  TOROW and EXPAND reshape arrays and spill the result, padding with #N/A
+  as Excel does. An empty argument to these and to SEQUENCE, SORT, UNIQUE
+  and IF means the default, as in Excel: `=SEQUENCE(3,,5)` is 5, 6, 7 and
+  `=IF(TRUE,)` is 0. The older functions (LEFT, VLOOKUP, IFERROR…) still
+  refuse an empty argument, because Excel reads it there as 0, not the
+  default. `=IF(TRUE, A9)` over a blank A9 is blank, not TRUE.
+  Exported workbooks write the newer functions with the `_xlfn.` prefix Excel
+  needs (it opened them as #NAME?), and an Excel workbook's LET, LAMBDA,
+  TEXTSPLIT, TAKE and the other functions above import live. XLOOKUP, FILTER
+  and the rest keep Excel's saved value, as before.
 
 ## [0.2.0] — 2026-08-03 (tagged, not published)
 

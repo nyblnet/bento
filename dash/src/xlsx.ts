@@ -70,7 +70,8 @@ import {
 import {
   nameText, translateCellFormula, validateDefinedName, type NameProblem,
 } from './cellformula.ts'
-import { FUNCTIONS } from './formula.ts'
+import { emptyArgumentTo, FUNCTIONS } from './formula.ts'
+import { boundNames, fromXlsxFormula, toXlsxFormula, XLFN_LIVE } from './xlfn.ts'
 import { t } from './i18n.ts'
 import { TYPE_LABEL } from './format.ts'
 import { readCell } from './store.ts'
@@ -652,7 +653,10 @@ function readSheetCells(xml: string, shared: string[]): {
       if (fEl) {
         const kind = attr(fEl.a, 't') ?? ''
         const si = attr(fEl.a, 'si')
-        const body = unescapeXml(fEl.body)
+        // `_xlfn.LET` → `LET`, `_xlpm.x` → `x` — but only where dash computes
+        // the function as Excel does; `_xlfn.XLOOKUP` keeps its prefix, and
+        // so its cached value (xlfn.ts `XLFN_LIVE`)
+        const body = fromXlsxFormula(unescapeXml(fEl.body), XLFN_LIVE)
         if (kind === 'shared' && si !== undefined) {
           if (body) {
             masters.set(si, { f: body, row: rowIdx, col })
@@ -1324,25 +1328,37 @@ const LITERAL_WORDS = new Set(['TRUE', 'FALSE'])
  */
 export function liveFormula(
   src: string, known: ReadonlySet<string> = new Set(),
-): { ok: true } | { ok: false; why: string; fn?: string; name?: string } {
+): { ok: true } | { ok: false; why: string; fn?: string; name?: string; inexact?: string } {
   // A quoted literal can contain anything; strip it before looking for `!`.
   const bare = src.replace(/"[^"]*"/g, '""')
   if (/'[^']*'\s*!/.test(bare) || /[A-Za-z0-9_.$]\s*!/.test(bare.replace(/#REF!/g, ''))) {
     return { ok: false, why: 'it points at another sheet' }
   }
   if (/\[/.test(bare)) return { ok: false, why: 'it uses an external or table reference' }
+  // `x` in `LET(x, 2, x*3)` is the formula's own name, not the workbook's —
+  // and `f(4)` in `LET(f, LAMBDA(…), f(4))` calls it rather than a function.
+  const bound = /\b(?:LET|LAMBDA)\s*\(/i.test(bare) ? boundNames(src) : undefined
   CALL_RE.lastIndex = 0
   let m: RegExpExecArray | null
   while ((m = CALL_RE.exec(bare))) {
     const fn = m[1].toUpperCase()
-    if (!FN_SET.has(fn)) return { ok: false, why: `dash has no ${fn}() yet`, fn }
+    // `_xlfn.XLOOKUP` an import left prefixed: dash has XLOOKUP, but not all
+    // of it (xlfn.ts `XLFN_LIVE`), so the finding names it as inexact
+    const plain = fn.replace(/^XLFN\.(?:_XLWS\.)?/, '')
+    if (plain !== fn && FN_SET.has(plain)) return { ok: false, why: `dash's ${plain}() is not yet exactly Excel's`, inexact: plain }
+    if (!FN_SET.has(fn) && !bound?.has(fn.toLowerCase())) return { ok: false, why: `dash has no ${fn}() yet`, fn }
   }
+  // `VLOOKUP(A1,B:C,2,)` — an empty argument that Excel reads as 0 and dash
+  // would not (formula.ts `EMPTY_ARG_OK`). Excel's value stays.
+  const empty = /,\s*[,)]|\(\s*,/.test(bare) ? emptyArgumentTo(src) : null
+  if (empty) return { ok: false, why: `dash does not read an empty argument to ${empty}() yet`, inexact: empty }
   // The fourth check. `mapNames` offers exactly the words that are neither a
   // reference, a call, nor part of somebody else's syntax; the walk is only
   // reading, so every word goes back unchanged.
   let unknown: string | undefined
   mapNames(src, (w) => {
-    if (unknown === undefined && !LITERAL_WORDS.has(w.toUpperCase()) && !known.has(w.toLowerCase())) {
+    if (unknown === undefined && !LITERAL_WORDS.has(w.toUpperCase()) && !known.has(w.toLowerCase()) &&
+      !bound?.has(w.toLowerCase())) {
       unknown = w
     }
     return w
@@ -1728,6 +1744,7 @@ function readOneSheet(
   let notLive = 0
   let liveCount = 0
   const missingFns = new Set<string>()
+  const inexactFns = new Set<string>()
   const missingNames = new Set<string>()
   let formatted = 0
   let formatSkipped = 0
@@ -1813,6 +1830,7 @@ function readOneSheet(
           notLive++
           if ('fn' in live && live.fn) missingFns.add(live.fn)
           if ('name' in live && live.name) missingNames.add(live.name)
+          if ('inexact' in live && live.inexact) inexactFns.add(live.inexact)
         }
       }
     }
@@ -1859,7 +1877,9 @@ function readOneSheet(
   if (notLive) {
     const fns = [...missingFns].slice(0, 4).join(', ')
     const nms = [...missingNames].slice(0, 4).join(', ')
+    const inexact = [...inexactFns].slice(0, 4).join(', ')
     const why = fns ? t('dash doesn’t have {fns} yet', { fns })
+      : inexact ? t('dash doesn’t yet compute {fns} exactly as Excel does', { fns: inexact })
       : nms ? t('dash couldn’t follow {names}', { names: nms })
         : t('references to other sheets or outside data')
     findings.push({
@@ -2502,7 +2522,7 @@ function writeSheet(
         const cached = over && 'v' in over ? over.v : readCell(sheet.data[col.id], r)
         const cachedXml = cached === null || cached === undefined || cached === ''
           ? '' : cachedValue(cached, col.type)
-        cells.push(`<c r="${ref}" s="${style}"><f>${escapeXml(body)}</f>${cachedXml}</c>`)
+        cells.push(`<c r="${ref}" s="${style}"><f>${escapeXml(toXlsxFormula(body))}</f>${cachedXml}</c>`)
         continue
       }
 
@@ -2541,7 +2561,7 @@ function writeSheet(
       const ref = `${colToLetters(i)}${rows + 2}`
       const range = `${colToLetters(i)}2:${colToLetters(i)}${rows + 1}`
       if (typeof spec === 'object' && typeof spec.f === 'string') {
-        cells.push(`<c r="${ref}" s="${colStyle[i]}"><f>${escapeXml(spec.f.replace(/^=/, ''))}</f></c>`)
+        cells.push(`<c r="${ref}" s="${colStyle[i]}"><f>${escapeXml(toXlsxFormula(spec.f.replace(/^=/, '')))}</f></c>`)
         return
       }
       const fn = AGG_FN[spec as string]
