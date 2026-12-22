@@ -18677,3 +18677,12 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-22 — kernel: placeholders are filled in one pass over the template
+
+- **Decision.** `fill(template, vars)` in `kernel/src/fill.ts` fills `{name}` placeholders in one pass and never
+  reads an inserted value again. `t()` and the pie-label formatter in `charts.ts` use it. A placeholder with no var
+  of its own stays as written; `$&` and the like in a value stay literal.
+- **Why.** Both filled one name at a time over the running result, so a value containing "{other}" got the other
+  value spliced in. Values are often names other people choose, so one person could change what a sentence says
+  about another. New code calls `t()` or `fill()`; it does not chain `.replace('{a}', …).replace('{b}', …)`.
