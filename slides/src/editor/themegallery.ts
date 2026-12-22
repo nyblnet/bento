@@ -294,7 +294,7 @@ export function openThemeGallery(store: Store, opts: ThemeGalleryOpts = {}) {
   })
   dlg.card.classList.add('ed-themes-card')
   // docked aside over a clear scrim, so the canvas behind shows the preview
-  if (opts.preview) dlg.root.classList.add('ed-themes-overlay')
+  if (opts.preview) dlg.root.classList.add('ed-themes-live')
   done.addEventListener('click', () => dlg.close())
   // where the pointer rests, wherever it is over the dialog (after the tiles' own handler)
   dlg.root.addEventListener('mousemove', (e) => { px = e.clientX; py = e.clientY })
