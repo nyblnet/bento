@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
+  "The changing cell is in a table. Goal Seek changes a cell of the spreadsheet itself.": "Die veränderbare Zelle liegt in einer Tabelle. Die Zielwertsuche ändert eine Zelle des Tabellenblatts selbst.",
   "Cells in a table can’t be merged.": "Zellen in einer Tabelle können nicht verbunden werden.",
   "a spreadsheet here has no conditional formats yet": "ein Tabellenblatt hat hier noch keine bedingten Formate",
   "Open link (or Ctrl+click the cell)": "Link öffnen (oder Strg+Klick auf die Zelle)",

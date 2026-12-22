@@ -847,7 +847,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
         name: mintSheetName(store.doc, t('{name} copy', { name: sheet.name })),
         // A calculated column stores no values — without this the copy is a
         // column of blanks under a header that promises numbers.
-        computed: sheet.id === grid.showingId() ? grid.computed : undefined,
+        computed: sheet.id === grid.showingId() ? grid.computed : computedColumns(store.doc, sheet),
         header,
       })
       addSheet(sheet.id, r.sheet, r.findings)

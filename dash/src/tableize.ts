@@ -16,7 +16,8 @@ import { cellKey, recalcWorkbook, workbookSources } from './cellformula.ts'
 import type { CanvasCell, CanvasSheet, DashDoc, TableSheet } from './model.ts'
 import { judgePlacements, overlaps, placedOn, tableRect, hasTotals, tableRows, type Judged } from './placement.ts'
 import { flattenToSpreadsheet, promoteRange, type CellBox, type PromoteFinding, type PromoteResult } from './promote.ts'
-import { isErr, recalc } from './formula.ts'
+import { isErr } from './formula.ts'
+import { computedColumns } from './links.ts'
 import { readCell, type Patch } from './store.ts'
 import { mapStructured } from './a1.ts'
 import { resolveStructured, tableIndex } from './structured.ts'
@@ -302,7 +303,7 @@ export function convertToRange(doc: DashDoc, tableId: string): ConvertResult {
   }
 
   // 2. The table's own cells, flattened, then moved to the anchor.
-  const computed = table.columns.some((c) => c.formula) ? recalc(table, doc.modified).values : undefined
+  const computed = table.columns.some((c) => c.formula || c.kind) ? computedColumns(doc, table) : undefined
   const flat = flattenToSpreadsheet(table, { sheetId: hostId, name: hostName, computed, header: true })
   const cells: Record<string, CanvasCell> = {}
   for (const [k, cell] of Object.entries(flat.sheet.cells)) {

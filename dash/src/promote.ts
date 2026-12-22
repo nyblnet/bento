@@ -72,6 +72,7 @@ import {
 } from './cellformula.ts'
 import { isErr } from './formula.ts'
 import { coerce, encodeColumn, inferColumn, type Inference } from './import.ts'
+import { optionsIn } from './kinds.ts'
 import { readCell } from './store.ts'
 import type {
   CanvasCell, CanvasSheet, CellOverride, Column, ColumnData, TableSheet,
@@ -864,7 +865,8 @@ export function flattenToSpreadsheet(sheet: TableSheet, opts: FlattenOptions): F
         if (moved) cell.f = moved
       }
       if (cell.f === undefined && !(value === null || value === undefined)) {
-        cell.v = isErr(value) ? String(value) : value
+        // a multiple choice holds a list; a cell holds its words
+        cell.v = isErr(value) ? String(value) : Array.isArray(value) ? optionsIn(value).join(', ') : value
       }
       if (col.format) cell.format = col.format
       for (const k of ['color', 'bg', 'bold', 'align', 'note'] as const) {

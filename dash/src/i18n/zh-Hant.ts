@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "The changing cell is in a table. Goal Seek changes a cell of the spreadsheet itself.": "變數儲存格位於表格中。目標搜尋只會變更試算表本身的儲存格。",
   "Cells in a table can’t be merged.": "表格中的儲存格無法合併。",
   "a spreadsheet here has no conditional formats yet": "此處的試算表尚不支援條件式格式",
   "Open link (or Ctrl+click the cell)": "開啟連結（或按住 Ctrl 點按儲存格）",

@@ -11,10 +11,21 @@
 import { applyPatch } from '../dash/src/store.ts'
 import { parseDoc } from '../dash/src/model.ts'
 import { derivedVectors, linkRids, ridsIn, setLinkPatches, fold, computedColumns } from '../dash/src/links.ts'
+import { previewMarkup } from '../dash/src/preview.ts'
 import { formatValue } from '../dash/src/format.ts'
 import { Store, readCell, setColumnType } from '../dash/src/store.ts'
 import { kindPatches, parseDuration, formatDuration, safeHref, optionsIn, optionSlot, ratingClick, mirrorsOf, gateKindWrites, derivedFor } from '../dash/src/kinds.ts'
 import type { DashDoc, TableSheet } from '../dash/src/model.ts'
+import { registerHooks } from 'node:module'
+
+// print.ts and find.ts import their stylesheets, which node cannot load
+registerHooks({
+  load(url, context, next) {
+    return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context)
+  },
+})
+const { collectViews } = await import('../dash/src/print.ts')
+const { buildTarget } = await import('../dash/src/find.ts')
 
 let failures = 0
 let checks = 0
@@ -300,6 +311,23 @@ console.log('\nformulas, charts and pivots read lookups and rollups as shown')
   sheet(d, 'clients').columns.push({ id: 'tags', name: 'Tags', type: 'text', kind: 'lookup', via: 'orders', field: 'tag' })
   ok(vec(d, 'clients', 'tags')?.[0] === 'Tea@ada@x.io, Cake@ada@x.io, bo@x.io',
     `a lookup of a formula that reads a lookup resolves across both tables: ${J(vec(d, 'clients', 'tags')?.[0])}`)
+}
+
+console.log('\na sheet that is NOT on screen prints, searches and previews as shown')
+{
+  const st = new Store(workbook())
+  const views = collectViews(st, 'workbook', null)
+  const of = (id: string) => views.find((v) => v.sheet.id === id)!.computed
+  ok(J(of('orders')?.get('client')) === '["Ada","Ada, Bo","Bo",""]' || J(of('orders')?.get('client')) === '["Ada","Ada, Bo","Bo",null]',
+    `printing the whole workbook prints linked names: ${J(of('orders')?.get('client'))}`)
+  ok(J(of('clients')?.get('spent')) === '[8,12,0]', `and its rollups: ${J(of('clients')?.get('spent'))}`)
+  const tgt = buildTarget(st.doc, sheet(st.doc, 'orders'), null)
+  ok(tgt.valueAt('client', 1) === 'Ada, Bo' && tgt.valueAt('mail', 0) === 'ada@x.io',
+    `Find over all sheets matches the names, not the ids: ${J([tgt.valueAt('client', 1), tgt.valueAt('mail', 0)])}`)
+  const d = workbook()
+  d.sheets.reverse()
+  const html = previewMarkup(d) ?? ''
+  ok(html.includes('>Ada, Bo<') && html.includes('>ada@x.io<') && !html.includes('>1,2<'), 'the version preview draws them too')
 }
 
 console.log('\nderived values are memoised by document revision')

@@ -24,6 +24,10 @@ const { computedColumns } = await import('../dash/src/links.ts')
 const { placedReader, placedList } = await import('../dash/src/placedgrid.ts')
 const { protectionHits } = await import('../dash/src/protect.ts')
 const { datasetWrite } = await import('../dash/src/grid.ts')
+const { runSql, sqlRows } = await import('../dash/src/sql.ts')
+const { goalSeek } = await import('../dash/src/goalseek.ts')
+const { flattenToSpreadsheet } = await import('../dash/src/promote.ts')
+const { convertToRange } = await import('../dash/src/tableize.ts')
 const { fieldEditor } = await import('../dash/src/recordcard.ts')
 type DashDoc = import('../dash/src/model.ts').DashDoc
 type TableSheet = import('../dash/src/model.ts').TableSheet
@@ -101,6 +105,23 @@ const linked = (): DashDoc => ({
   const locked = linked()
   ;(locked.sheets[0] as unknown as Record<string, unknown>).protect = { mode: 'block' }
   ok(protectionHits(locked, [{ op: 'setCells', sheet: 'o', col: 'n', rids: [1], v: ['x'] }]).length === 1, 'protecting the grid protects the table on it')
+}
+
+{
+  const doc = linked()
+  const r = runSql('SELECT Items, Spend FROM Orders WHERE Spend > 8', { doc })
+  const [rows] = r.ok ? [sqlRows(r.frame)] : [[]]
+  ok(JSON.stringify(rows).includes('Tea, Cup') && rows.length === 1, `SQL reads linked names and rollups, as the grid shows them (${JSON.stringify(rows)})`)
+  const f = convertToRange(doc, 'o')
+  const cells = f.ok ? Object.assign({}, ...f.patches.filter((p) => p.op === 'setCanvasCells').map((p) => (p as { cells: object }).cells)) as Record<string, { v?: unknown }> : {}
+  ok(cells.C4?.v === 'Tea, Cup' && cells.D4?.v === 10, `converting the table to cells keeps them (${JSON.stringify([cells.C4, cells.D4])})`)
+  ;(doc.sheets[0] as unknown as { cells: object }).cells = { A1: { f: '=SUM(Orders[Spend])+F1' }, F1: { v: 1 }, C4: { v: 5 } }
+  const g = goalSeek(doc, { sheetId: 'g', setCell: 'A1', toValue: 20, changingCell: 'F1' })
+  ok('outcome' in g && Math.abs(g.outcome.x - 3) < 1e-6, `Goal Seek sees the rollup: 17 + F1 = 20 at 3 (${JSON.stringify('outcome' in g ? g.outcome.x : g)})`)
+  const h = goalSeek(doc, { sheetId: 'g', setCell: 'A1', toValue: 20, changingCell: 'C4' })
+  ok('problem' in h && h.problem === 'change-table', 'and refuses to write the hidden cell under a table')
+  const many = { id: 'm', name: 'M', kind: 'table', rids: [[1, 1]], steps: [], columns: [{ id: 't', name: 'Tags', type: 'text', kind: 'multi' }], data: { t: { enc: 'raw', v: [['a', 'b']] } } }
+  ok(flattenToSpreadsheet(many as never, { sheetId: 'x', name: 'X' }).sheet.cells.A2?.v === 'a, b', 'a spreadsheet copy writes a multiple choice as its words')
 }
 
 console.log('\nthe record card and the column kinds')

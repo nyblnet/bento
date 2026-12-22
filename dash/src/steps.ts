@@ -66,6 +66,7 @@ import { readCell } from './store.ts'
 import { compare, isBlank } from './filter.ts'
 import { planSplit, type SplitSpec } from './tocolumns.ts'
 import { dependencies, evaluate, isErr, recalc, type Cell, type EvalCtx, type Vec } from './formula.ts'
+import { computedColumns } from './links.ts'
 
 // --- what a step run reports --------------------------------------------------
 //
@@ -266,7 +267,7 @@ function matchKey(v: unknown): string {
  * author already said were wrong. Per-cell FORMULAS (`CellOverride.f`) are
  * cellformula.ts's and are not evaluated here; the stored `v` beside them is.
  */
-export function sourceOf(sheet: TableSheet): Source {
+export function sourceOf(sheet: TableSheet, doc?: DashDoc): Source {
   const n = sheet.rids.reduce((a, [, c]) => a + c, 0)
   const byId = new Map<string, Column>()
   for (const c of sheet.columns) byId.set(c.id, c)
@@ -312,8 +313,11 @@ export function sourceOf(sheet: TableSheet): Source {
       const col = byId.get(colId)
       if (!col) return undefined
       let out: Vec
-      if (col.formula) {
-        if (!computed) computed = recalc(sheet, undefined).values
+      // Links, lookups and rollups live in other sheets: with the workbook in
+      // hand a query reads the names and totals the grid shows, not record ids.
+      const linked = !!doc && (col.kind === 'link' || col.kind === 'lookup' || col.kind === 'rollup')
+      if (col.formula || linked) {
+        if (!computed) computed = doc && sheet.columns.some((c) => c.kind) ? computedColumns(doc, sheet) : recalc(sheet, undefined).values
         out = computed.get(colId) ?? new Array<Cell>(n).fill(null)
       } else {
         const d: ColumnData | undefined = sheet.data[colId]
@@ -1028,7 +1032,7 @@ function stepJoin(
         { at, op: 'join', column: leftRef })],
     }
   }
-  const rsrc = sourceOf(other)
+  const rsrc = sourceOf(other, opts.doc)
   const rframe = frameOf(rsrc)
   const rightVals = rightRef ? values(rframe, rightRef) : undefined
   if (!rightVals) {
@@ -1182,7 +1186,7 @@ function stepUnion(
           { at, op: 'union' })],
       }
     }
-    parts.push({ frame: frameOf(sourceOf(other)), label: other.name || other.id })
+    parts.push({ frame: frameOf(sourceOf(other, opts.doc)), label: other.name || other.id })
   }
 
   // Which columns the result has, in this frame's order, then anything new.
@@ -1285,7 +1289,7 @@ function resolveSheet(ref: string, opts: RunOpts): TableSheet | undefined {
 export function runSteps(
   input: TableSheet | Frame, steps: readonly Step[], opts: RunOpts = {},
 ): StepResult {
-  let frame = isFrame(input) ? input : frameOf(sourceOf(input))
+  let frame = isFrame(input) ? input : frameOf(sourceOf(input, opts.doc))
   const issues: StepIssue[] = []
   let ran = 0
   let unresolved = false

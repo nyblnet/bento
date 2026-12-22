@@ -67,7 +67,8 @@ import './find.css'
 import { formatValue } from './format.ts'
 import { readCell, type Patch, type Store } from './store.ts'
 import type { CellOverride, Column, ColumnType, DashDoc, TableSheet } from './model.ts'
-import { recalc, isErr, type Vec } from './formula.ts'
+import { isErr, type Vec } from './formula.ts'
+import { computedColumns } from './links.ts'
 import { recalcCells, cellKey, type CellSource } from './cellformula.ts'
 import { hiddenSet } from './rowcol.ts'
 import { colToLetters } from './a1.ts'
@@ -311,9 +312,7 @@ export function buildTarget(
   const visible = sheet.columns.filter((c) => !hidden.has(c.id))
   const rows = sheet.rids.reduce((a, [, c]) => a + c, 0)
 
-  const comp = computed ?? (sheet.columns.some((c) => c.formula)
-    ? recalc(sheet, doc.modified).values
-    : new Map<string, Vec>())
+  const comp = computed ?? computedColumns(doc, sheet)
 
   const rid = (row: number): number => {
     let i = 0

@@ -45,7 +45,9 @@ import {
 } from './cellformula.ts'
 import { viewerDecimal } from './format.ts'
 import { readEntryNumber } from './import.ts'
-import { isErr, recalc, type Cell, type Vec } from './formula.ts'
+import { isErr, type Cell, type Vec } from './formula.ts'
+import { computedColumns } from './links.ts'
+import { placedHit, placedList } from './placedgrid.ts'
 import type { CanvasCell, CanvasSheet, DashDoc, TableSheet } from './model.ts'
 import { t } from './i18n.ts'
 
@@ -215,7 +217,7 @@ export function solve(
 
 /** Why the dialog refuses, in Excel's words where Excel has them. */
 export type GoalProblem =
-  | 'set-ref' | 'change-ref' | 'set-formula' | 'change-value' | 'change-number' | 'to-value'
+  | 'set-ref' | 'change-ref' | 'set-formula' | 'change-value' | 'change-number' | 'change-table' | 'to-value'
 
 export function goalProblemText(p: GoalProblem): string {
   switch (p) {
@@ -224,6 +226,7 @@ export function goalProblemText(p: GoalProblem): string {
     case 'set-formula': return t('Cell must contain a formula.')
     case 'change-value': return t('Cell must contain a value.')
     case 'change-number': return t('The changing cell holds text. Goal Seek needs a number or an empty cell.')
+    case 'change-table': return t('The changing cell is in a table. Goal Seek changes a cell of the spreadsheet itself.')
     case 'to-value': return t('To value must be a number.')
   }
 }
@@ -332,7 +335,7 @@ export function goalEvaluator(
   const memo = new Map<string, Map<string, Vec> | undefined>()
   const computed = (tb: TableSheet): Map<string, Vec> | undefined => {
     if (!memo.has(tb.id)) {
-      memo.set(tb.id, tb.columns.some((c) => c.formula) ? recalc(tb, doc.modified).values : undefined)
+      memo.set(tb.id, tb.columns.some((c) => c.formula || c.kind) ? computedColumns(doc, tb) : undefined)
     }
     return memo.get(tb.id)
   }
@@ -563,13 +566,17 @@ export function goalSeek(
   const setCellObj = cv.cells[setKey]
   // A formula is what `f` holds — the same test the engine's source uses.
   const f = setCellObj?.f
-  if (typeof f !== 'string' || f.trim() === '') {
+  // Under a placed table a cell is kept but not shown: neither one the search
+  // may write nor one whose answer anybody could see.
+  const tables = placedList(doc, cv.id)
+  if (typeof f !== 'string' || f.trim() === '' || placedHit(tables, set.row, set.col)) {
     return { problem: 'set-formula' }
   }
   const target = parseTarget(req.toValue)
   if (target === null) return { problem: 'to-value' }
   const change = oneCell(req.changingCell)
   if (!change) return { problem: 'change-ref' }
+  if (placedHit(tables, change.row, change.col)) return { problem: 'change-table' }
   const changeKey = formatRef({ ...change, absRow: false, absCol: false })
   const was = cv.cells[changeKey]
   if (typeof was?.f === 'string' && was.f.trim() !== '') return { problem: 'change-value' }
