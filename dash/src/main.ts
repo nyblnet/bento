@@ -120,6 +120,7 @@ import { hiddenSet } from './rowcol.ts'
 import { mountViewBar } from './viewbar.ts'
 import { FUNCTIONS, dependencies, formulaSyntax, type FormulaSyntaxProblem } from './formula.ts'
 import { functionPicker } from './fnpicker.ts'
+import { mountRecordCard, type RecordCard } from './recordcard.ts'
 import { buildScene, defaultViz3d, mountViz3d, VIZ_TITLE, VIZ_KIND_LABEL, type Viz3dBinding, type Viz3dKind } from './viz3d.ts'
 
 // --- topbar icons -----------------------------------------------------------
@@ -840,6 +841,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // mountPanels above this would break the chaining of grid.onSelectionChange
   // that the comment at its call site is about.
   let panels: Panels | null = null
+  // The record card (recordcard.ts), assigned after mountPanels for the same reason.
+  let recordCard: RecordCard | null = null
   // ALL THREE MENUS, in one call. The cell menu, the row gutter's and the
   // column header's are wired inside gridmenu.ts so that the wiring itself is
   // reachable from `scripts/test-dash-menu.ts` — a menu that exists only in a
@@ -907,6 +910,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // does claim. ⇧Space means select-the-row in every spreadsheet, and without
     // that `!keyToAction(e)` it typed a space into the cell instead.
     if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.length === 1 && !keyToAction(e)) {
+      // Bare Space on a DATASET row expands the record (Airtable's gesture);
+      // on a spreadsheet it still types a space, and F2 types one anywhere.
+      if (e.key === ' ' && !e.shiftKey && !grid.isCanvas && recordCard?.open()) { e.preventDefault(); return }
       if (grid.typeInto(e.key)) { e.preventDefault(); return }
     }
     // BEFORE `handleKey`, and that ordering is the whole of it: ⌘X clears the
@@ -1289,6 +1295,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
 
   // Comments. AFTER mountPanels, which chains grid.onSheetChange.
   const comments = mountComments({ store, grid, el: app.querySelector<HTMLElement>('.dx-grid')! })
+  recordCard = mountRecordCard({ store, grid, panels, kit: KIT, gridEl: app.querySelector<HTMLElement>('.dx-grid')! })
 
   // A SHEET SWITCH IS NEITHER A `doc` NOR A `view` EVENT — `Grid.setSheet` just
   // repaints and calls this hook — so the chart heard nothing about one and kept
