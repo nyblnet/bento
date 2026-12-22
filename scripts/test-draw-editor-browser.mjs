@@ -3662,7 +3662,7 @@ try {
     await p.click('.d-bar [aria-label="More"]')
     const hints = await p.evaluate(() => [...document.querySelectorAll('.bkm-open .d-more-key')].map((k) => k.textContent))
     const labels = await p.evaluate(() => [...document.querySelectorAll('[aria-label], [title]')].flatMap((n) => [n.getAttribute('aria-label'), n.getAttribute('title')]).filter(Boolean))
-    ok(JSON.stringify(hints) === JSON.stringify(['Ctrl+Shift+S', 'Alt+L', 'Shift+Alt+L', 'Shift+C', 'Shift+C', 'Shift+L', 'F5', 'Ctrl+F', 'Shift+Alt+M', 'Ctrl+K', '?'])  /* integration: every branch's keyed rows */ && !/[⌘⇧]/.test(more.text) && !/\(⌘/.test(more.text),
+    ok(JSON.stringify(hints) === JSON.stringify(['Ctrl+Shift+S', 'Alt+L', 'Shift+Alt+L', 'Shift+Alt+C', 'Shift+C', 'Shift+L', 'F5', 'Ctrl+F', 'Shift+Alt+M', 'Ctrl+K', '?'])  /* integration: every branch's keyed rows */ && !/[⌘⇧]/.test(more.text) && !/\(⌘/.test(more.text),
       `the More menu shows keys at the end of a row, as the right-click menu does (${JSON.stringify(hints)})`)
     ok(labels.every((l) => !/[⌘⇧]/.test(l)) && labels.includes('Undo (Ctrl+Z)'), `no name or tooltip says ⌘ off a Mac; Undo says Ctrl+Z (${JSON.stringify(labels.filter((l) => /[⌘⇧]|Ctrl/.test(l)))})`)
     await p.keyboard.press('Escape')
@@ -6847,7 +6847,8 @@ try {
     const m2 = await midOf(p, 's2')
     await p.mouse.move(m2.x, m2.y)
     await p.mouse.down()
-    for (let i = 1; i <= 6; i++) await p.mouse.move(m2.x + 25 * i, m2.y + 15 * i)
+    // 72 px, not 150: beside the Format and Comments panels the canvas ends at 876 px
+    for (let i = 1; i <= 6; i++) await p.mouse.move(m2.x + 12 * i, m2.y + 15 * i)
     await frames(p)
     const dragged = await pinBox(p, s2t)
     await p.keyboard.press('Escape')
