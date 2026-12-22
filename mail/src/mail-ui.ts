@@ -161,10 +161,12 @@ export function openDialog(opts: {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dismiss(); return; }
     // keep Tab inside the dialog
     if (e.key === 'Tab') {
-      const f = Array.from(box.querySelectorAll<HTMLElement>('button, input, textarea, select, [tabindex]')).filter((n) => !n.hasAttribute('disabled'));
+      const f = Array.from(box.querySelectorAll<HTMLElement>('button, input, textarea, select, [tabindex]'))
+        // a hidden control cannot take the focus, so it is not an end of the ring
+        .filter((n) => !n.hasAttribute('disabled') && n.tabIndex >= 0 && n.getClientRects().length > 0);
       if (!f.length) return;
       const first = f[0], last = f[f.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === box)) { e.preventDefault(); last.focus(); }
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     }
   });

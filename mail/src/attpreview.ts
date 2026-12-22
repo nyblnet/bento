@@ -23,8 +23,9 @@
 //     viewer), and an unsandboxed blob: frame is the app's own origin. So the
 //     reader is offered the browser's own viewer in a new tab, after a
 //     question, with noopener: the tab cannot reach back into the mailbox.
-//   - a large file or a picture with a huge pixel count is decoded only when
-//     the reader asks.
+//   - a large file, or a picture with a huge or unreadable pixel count, is
+//     decoded only when the reader asks. Thumbnails, which nobody asked for,
+//     have a lower bound and are decoded one at a time.
 //   - every file name is shown as text with its direction overrides removed,
 //     and cut in the middle so the real extension stays in view.
 //
@@ -37,12 +38,14 @@ import type { Command } from './commands.ts';
 import { bytesToBinary, binaryToBytes, type Part } from './mime.ts';
 import { icon, iconButton, textButton, openDialog, confirmDialog, byteSize, count, download, safeName, exportOut, type Dialog } from './mail-ui.ts';
 import './attpreview.css';
-import { classify, decodeText, parseCsv, plainName, shownName, type Verdict } from './attsniff.ts';
+import { classify, decodeText, parseCsv, plainName, shownName, splitName, type Verdict } from './attsniff.ts';
 
 /** At most this many thumbnails per message. */
 const THUMBS = 8;
 /** No thumbnail for an image larger than this. */
 const THUMB_BYTES = 8_000_000;
+/** Nor for one with more pixels: a thumbnail is decoded without being asked for. */
+const THUMB_PIXELS = 25_000_000;
 const THUMB_W = 48, THUMB_H = 36;
 
 interface Item {
@@ -79,6 +82,12 @@ const chips = new WeakMap<Element, { ctx: AppContext; items: Item[]; i: number }
 const kindLabel = (v: Verdict): string => ({
   image: t('Image'), text: t('Text'), table: t('Table'), pdf: t('PDF document'), none: t('File'),
 })[v.kind];
+
+/** Put a file name in `box`, as text, its end always in view. */
+function fillName(box: HTMLElement, name: string): void {
+  const [stem, end] = splitName(name);
+  box.replaceChildren(el('span', 'mv-name-stem', stem), el('span', 'mv-name-end', end));
+}
 
 function save(ctx: AppContext, it: Item): void {
   // Saved as opaque bytes whatever the message calls them: the browser is
@@ -137,7 +146,8 @@ export function attachmentStrip(ctx: AppContext, parts: Part[]): HTMLElement {
     const chip = el('button', 'mv-att');
     chip.type = 'button';
     chip.dataset.kind = v.kind;
-    const name = el('span', 'mv-att-name', it.name);
+    const name = el('span', 'mv-att-name');
+    fillName(name, it.name);
     const size = el('span', 'mv-att-size', byteSize(it.part.bytes.length));
     if (v.kind === 'none') {
       // Nothing to show: the chip saves, as it always has.
@@ -153,7 +163,7 @@ export function attachmentStrip(ctx: AppContext, parts: Part[]): HTMLElement {
     chip.title = t('Preview {name} (Space)', { name: it.name });
     chip.setAttribute('aria-label', t('Preview {name}', { name: it.name }));
     let lead: Element = icon(v.kind === 'image' ? 'image' : 'clip', 14);
-    if (v.kind === 'image' && !v.big && it.part.bytes.length <= THUMB_BYTES && thumbs < THUMBS && typeof createImageBitmap === 'function') {
+    if (v.kind === 'image' && !v.big && it.part.bytes.length <= THUMB_BYTES && v.width * v.height <= THUMB_PIXELS && thumbs < THUMBS && typeof createImageBitmap === 'function') {
       thumbs++;
       lead = thumbnail(it);
       chip.classList.add('mv-att-thumbed');
@@ -172,6 +182,10 @@ export function attachmentStrip(ctx: AppContext, parts: Part[]): HTMLElement {
 
 const claimsPicture = (it: Item): boolean => /^image\//i.test(it.part.type) || /\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(plainName(it.part.filename));
 
+/** Thumbnails are decoded one after another: together, a message of small files
+ *  could ask for more than a gigabyte of pixels at once. */
+let thumbQueue: Promise<void> = Promise.resolve();
+
 /** A small picture, decoded only once the chip is on screen. No URL is made. */
 function thumbnail(it: Item): HTMLCanvasElement {
   const c = el('canvas', 'mv-att-thumb');
@@ -179,10 +193,8 @@ function thumbnail(it: Item): HTMLCanvasElement {
   c.width = THUMB_W * dpr;
   c.height = THUMB_H * dpr;
   c.setAttribute('aria-hidden', 'true');
-  let started = false;
   const draw = async () => {
-    if (started) return;
-    started = true;
+    if (!c.isConnected) return;               // the reader has moved on
     try {
       const bmp = await createImageBitmap(new Blob([it.part.bytes as BlobPart], { type: it.verdict.mime }));
       const g = c.getContext('2d');
@@ -200,12 +212,12 @@ function thumbnail(it: Item): HTMLCanvasElement {
   };
   if (typeof IntersectionObserver === 'function') {
     const io = new IntersectionObserver((seen) => {
-      if (seen.some((e) => e.isIntersecting)) { io.disconnect(); void draw(); }
+      if (seen.some((e) => e.isIntersecting)) { io.disconnect(); thumbQueue = thumbQueue.then(draw); }
     });
     // observe once it is in the document
     queueMicrotask(() => io.observe(c));
   } else {
-    void draw();
+    thumbQueue = thumbQueue.then(draw);
   }
   return c;
 }
@@ -256,6 +268,8 @@ export function openPreview(ctx: AppContext, items: Item[], i: number): void {
       live = null;
     },
   });
+  // a press on the title or a margin keeps the focus, and so the keys, in here
+  dlg.box.tabIndex = -1;
   dlg.box.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const id = e.key === 'ArrowRight' ? 'mail.att-next' : e.key === 'ArrowLeft' ? 'mail.att-prev' : '';
@@ -292,7 +306,7 @@ function render(): void {
   revokeAll(l);
   const it = l.items[l.i];
   const v = it.verdict;
-  l.title.textContent = it.name;
+  fillName(l.title, it.name);
   l.title.title = it.name;
   l.counter.textContent = t('{n} of {m}', { n: count(l.i + 1), m: count(l.items.length) });
   const many = l.items.length > 1;
@@ -328,7 +342,7 @@ function render(): void {
     });
     table.append(body);
     l.stage.append(table);
-    if (cut || cutText) l.stage.append(el('p', 'mv-attp-cut', t('Only the first {n} rows are shown. Save the file for all of it.', { n: count(rows.length) })));
+    if (cut || cutText) l.stage.append(el('p', 'mv-attp-cut', t('Only part of this table is shown. Save the file for all of it.')));
     return;
   }
   if (v.kind === 'pdf') {

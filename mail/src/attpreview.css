@@ -9,7 +9,11 @@
   background: var(--chrome); color: var(--muted); min-height: 30px; height: auto;
 }
 .mv-att-group .mv-att-save:hover { background: var(--chrome-2); color: var(--ink-2); }
-.mv-att-name { unicode-bidi: isolate; }
+/* A name in two parts (splitName): the stem gives way, the end never does. */
+.mv-att-name, .mv-attp-name { unicode-bidi: isolate; }
+.mv-att-name:has(> .mv-name-end), .mv-attp-name { display: flex; }
+.mv-name-stem { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; unicode-bidi: isolate; }
+.mv-name-end { flex: none; max-width: 100%; overflow: hidden; white-space: pre; unicode-bidi: isolate; }
 .mv-att-thumbed { padding-block: 3px; padding-inline-start: 3px; }
 .mv-att-thumb {
   flex: none; width: 48px; height: 36px; border-radius: 5px;
@@ -17,6 +21,7 @@
 }
 .mv-att[data-refused] .mv-ico-warn { color: var(--warnc); }
 
+.mv-attp:focus { outline: 0; }
 .mv-attp [hidden] { display: none !important; }
 .mv-dialog.mv-attp { width: min(100%, 1100px); height: min(100%, 92vh); }
 .mv-attp .mv-dialog-head { display: none; }
@@ -26,8 +31,7 @@
 .mv-attp-count { flex: none; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .mv-attp-info { display: flex; flex-direction: column; min-width: 0; flex: 1; margin-inline-start: 6px; }
 .mv-attp-name {
-  font-size: 15px; font-weight: 700; unicode-bidi: isolate;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 15px; font-weight: 700; overflow: hidden; white-space: nowrap;
 }
 .mv-attp-meta { color: var(--muted); font-size: 12px; }
 .mv-attp-zoom { flex: none; border-color: var(--line); }
@@ -50,7 +54,7 @@
   font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink-2);
   white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4;
 }
-.mv-attp-table { border-collapse: collapse; font-size: 12.5px; margin: 0; align-self: flex-start; }
+.mv-attp-table { width: max-content; border-collapse: collapse; font-size: 12.5px; margin: 0; align-self: flex-start; }
 .mv-attp-table th, .mv-attp-table td {
   padding: 5px 10px; border: 1px solid var(--line); text-align: start; vertical-align: top;
   max-width: 320px; overflow-wrap: anywhere; color: var(--ink-2); background: var(--field);

@@ -15,13 +15,14 @@
 //   3. HTML is never previewed whatever it claims to be; SVG is text, never a
 //      picture;
 //   4. a header that claims a huge picture, or a huge file, is decoded only on
-//      request; dimensions are read from PNG, GIF, BMP, JPEG and WebP headers;
+//      request; dimensions are read from the header, and one that
+//      a decoder would not agree with, or that cannot be read, is not small;
 //   5. text, CSV, JSON and code are text, binary is not; CSV is parsed with
 //      quotes, delimiter detection and caps;
 //   6. a file name's direction overrides are removed, and a long name is cut
 //      in the middle with the real extension kept.
 
-import { classify, sniffImage, imageSize, parseCsv, decodeText, plainName, shownName, looksLikeMarkup, CSV_ROWS, CSV_COLS, TEXT_SHOWN } from '../mail/src/attsniff.ts';
+import { classify, sniffImage, imageSize, parseCsv, decodeText, plainName, shownName, splitName, looksLikeMarkup, CSV_ROWS, CSV_COLS, CSV_CELL, TEXT_SHOWN } from '../mail/src/attsniff.ts';
 
 let checks = 0, failures = 0;
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`); } else console.log(`  ok    ${m}`); };
@@ -71,6 +72,8 @@ console.log('\n2. claims the bytes do not back');
   ok(s.kind === 'none' && s.why === 'html', 'SVG labelled image/png is refused');
   const z = classify('image/gif', 'x.gif', enc('MZ\x90\x00 an executable'));
   ok(z.kind === 'none' && z.why === 'mismatch', 'an executable labelled image/gif is refused as a mismatch');
+  const heic = classify('image/heic', 'IMG_0001.HEIC', bytes(be32(24), 'ftyp', 'heic', be32(0), 'mif1', 'heic'));
+  ok(heic.kind === 'none' && heic.why === 'unknown', `a real HEIC photo has no preview, and is not called a liar (${heic.kind} ${heic.why})`);
   const p = classify('application/pdf', 'invoice.pdf', HTML);
   ok(p.kind === 'none', 'HTML labelled application/pdf is refused');
   const q = classify('application/pdf', 'invoice.pdf', enc('%PDF-1.7\n%%EOF'));
@@ -102,6 +105,20 @@ console.log('\n4. size, from the header');
   const huge = new Uint8Array(50_000_000);
   huge.set(PNG(100, 100));
   ok(classify('image/png', 'big.png', huge).big, 'a 50 MB image waits to be asked');
+  // A size a decoder would not agree with must never read as a small one.
+  const fakeSof = [0xff, 0xc0, 0, 11, 8, 0, 1, 0, 1, 1, 1, 0x11, 0];
+  const comment = [0x20, 0x20, 0x20, 0x20, ...fakeSof, 0x20, 0x20, 0x20, 0x20];
+  const hidden = bytes([0xff, 0xd8, 0xff, 0x00, 0x00, 10, 0xff, 0xfe, 0, comment.length + 2], comment, [0xff, 0xc0, 0, 17, 8], [0x75, 0x30], [0x75, 0x30], [3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
+  ok(String(imageSize(hidden, 'image/jpeg')) === '30000,30000', `a JPEG size hidden in a comment, reached through a stuffed FF 00, is not believed (${imageSize(hidden, 'image/jpeg')})`);
+  const frame = bytes('GIF89a', le16(1), le16(1), [0x80, 0, 0], [0, 0, 0, 255, 255, 255], [0x21, 0xfe, 2, 0x2c, 0x2c, 0], [0x2c], le16(0), le16(0), le16(60000), le16(60000), [0, 2]);
+  ok(classify('image/gif', 'a.gif', frame).big, `a GIF whose first frame is larger than its screen is as large as the frame (${imageSize(frame, 'image/gif')})`);
+  const decoy = bytes(be32(28), 'ftyp', 'avif', be32(0), 'mif1', 'miaf', be32(20), 'ispe', be32(0), be32(1), be32(1), 'x'.repeat(5000), be32(20), 'ispe', be32(0), be32(30000), be32(30000));
+  ok(classify('image/avif', 'a.avif', decoy).big, `a small AVIF size planted before the real one is not believed (${imageSize(decoy, 'image/avif')})`);
+  const seq = bytes(be32(24), 'ftyp', 'avis', be32(0), 'avif', 'msf1', be32(20), 'ispe', be32(0), be32(1), be32(1));
+  ok(classify('image/avif', 'a.avif', seq).big, 'an AVIF sequence, sized by its track, waits to be asked');
+  ok(classify('image/jpeg', 'a.jpg', bytes([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0, 0, 0, 0])).big, 'a picture whose size cannot be read waits to be asked');
+  ok(!classify('image/jpeg', 'a.jpg', JPEG).big && !classify('image/gif', 'a.gif', GIF).big && !classify('image/webp', 'a.webp', WEBP).big && !classify('image/bmp', 'a.bmp', BMP).big && !classify('image/avif', 'a.avif', AVIF).big,
+    'control: an ordinary picture of each other format is decoded at once');
   ok(String(imageSize(PNG(1, 1).subarray(0, 18), 'image/png')) === '0,0', 'a truncated header gives no size, not garbage');
 }
 
@@ -120,6 +137,9 @@ ok(classify('application/zip', 'a.zip', bytes('PK', [3, 4])).kind === 'none', 'a
   ok(many.rows.length === CSV_ROWS && many.cut, `rows are capped at ${CSV_ROWS} and the cut is reported`);
   const wide = parseCsv(Array.from({ length: CSV_COLS + 10 }, (_, i) => i).join(','));
   ok(wide.rows[0].length === CSV_COLS && wide.cut, `columns are capped at ${CSV_COLS}`);
+  const lone = parseCsv(`a,b\n${'x'.repeat(CSV_CELL + 10)},2`);
+  ok(lone.cut && lone.rows[1][0].length === CSV_CELL + 1, 'a cell that was shortened is reported as cut');
+  ok(!parseCsv('a,b\n1,2').cut, 'control: a small table is not');
   const long = decodeText(enc('x'.repeat(TEXT_SHOWN + 10)));
   ok(long.text.length === TEXT_SHOWN && long.cut, 'text is capped and the cut is reported');
   ok(decodeText(new Uint8Array([0xe9]), 'iso-8859-1').text === 'é' && decodeText(new Uint8Array([0x41]), 'no-such-charset').text === 'A', 'a declared charset is used, a bogus one falls back to UTF-8');
@@ -132,6 +152,8 @@ ok(plainName('a\u2066b\u2069c\u200fd\u0000e\u001bf') === 'abcdef', 'isolates, ma
   const s = shownName(`${'very long name '.repeat(10)}.exe`);
   ok(Array.from(s).length <= 60 && s.endsWith('.exe') && s.includes('…'), `a long name is cut in the middle and keeps its extension (${s})`);
   ok(shownName('short.txt') === 'short.txt', 'a short name is unchanged');
+  ok(String(splitName('photo.jpeg')) === 'photo,.jpeg' && String(splitName('a.b')) === 'a,.b' && String(splitName('README')) === ',README' && splitName('no-dot-at-all').join('') === 'no-dot-at-all',
+    'a shown name splits before its extension, and joins back to itself');
   ok(classify('application/octet-stream', 'photo\u202Egnp.html', HTML).why === 'html', 'an override cannot hide an .html extension from the check');
 }
 

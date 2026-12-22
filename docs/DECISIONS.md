@@ -18692,7 +18692,12 @@ and its mutant rig.
   `noopener` (verified: `window.opener` is null there). Its blob URL is revoked after 60 s.
 - **Every blob: URL a preview makes is revoked** when it moves on or closes; thumbnails are canvases drawn from
   `createImageBitmap` and hold no URL. Over 15 MB, or a header claiming over 50 megapixels, waits for "Show it".
+- **A header size is only believed when a decoder would agree.** Where a file can state two sizes (a GIF's screen
+  and first frame, several AVIF `ispe` boxes) the larger counts, and an unreadable size counts as large. Thumbnails
+  are decoded without being asked for, so they run one at a time and never over 25 megapixels.
+- **A format that is not shown is not a lie.** HEIC, TIFF and the like have no preview but no warning; "not the kind
+  of file it claims to be" is said only when the claim is a format the sniffer knows, or the bytes are markup.
 - **Keys:** Space previews the focused attachment chip, ← → move inside the open preview (commands
   `mail.att-preview`, `mail.att-next`, `mail.att-prev`). A chip with no preview still saves on click, as before.
 - **File names** are shown with direction overrides, isolates and control characters removed, and cut in the
-  middle so the extension stays visible; the saved name has the overrides removed too.
+  middle; the end sits in its own box that never clips, so padding cannot hide the extension on a phone; the saved name has the overrides removed too.

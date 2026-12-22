@@ -20,7 +20,12 @@
 //   4. Esc closes, focus returns to the chip, and every blob: URL the preview
 //      made was revoked (URL.createObjectURL / revokeObjectURL are counted);
 //   5. not one network request in the whole run;
-//   6. the ? sheet lists the preview's keys.
+//   6. the ? sheet lists the preview's keys;
+//   7. thumbnails are decoded one at a time, and never a huge one by itself;
+//   8. Tab, Shift+Tab and a click on the title stay in the preview, also when
+//      there is one attachment and its previous/next buttons are hidden;
+//   9. at phone width a wide table stays inside the preview, and a name padded
+//      to push its extension out of view still shows it.
 //
 // Mutations (each went red): classify() trusting a declared image type over
 // the bytes (the classification, mislabelled and no-URL rows); dropping
@@ -93,6 +98,12 @@ try {
     URL.createObjectURL = (b) => { const u = create(b); made.push(u); return u }
     URL.revokeObjectURL = (u) => { gone.push(u); return revoke(u) }
     window.__urls = { made, gone }
+    // how many thumbnails are decoded at once, and how many pixels in one
+    const dec = window.createImageBitmap.bind(window), seen = window.__decodes = { now: 0, peak: 0, all: 0, pixels: 0 }
+    window.createImageBitmap = async (...a) => {
+      seen.all++; seen.now++; seen.peak = Math.max(seen.peak, seen.now)
+      try { const b = await dec(...a); seen.pixels = Math.max(seen.pixels, b.width * b.height); return b } finally { seen.now-- }
+    }
   })
   const p = await context.newPage()
   context.on('page', (pg) => { if (pg !== p) popups.push(pg.url()) })
@@ -100,14 +111,17 @@ try {
   p.on('pageerror', (e) => errors.push(e.message))
   await p.goto(SHELL)
   await p.waitForFunction(() => window.bento?.doc)
-  await p.evaluate(({ raw, sum }) => {
-    const d = JSON.parse(window.bento.serialize())
-    for (const f of d.folders) f.messages = []
-    d.folders.find((f) => f.role === 'inbox').messages.push({ id: 'm-files', raw, sum, flags: { seen: true }, labels: [], added: 1 })
-    window.bento.loadDoc(JSON.stringify(d))
-  }, { raw, sum: summarize(raw) })
-  await p.locator('.mv-row').first().click()
-  await p.waitForSelector('.mv-atts')
+  const openRaw = async (raw) => {
+    await p.evaluate(({ raw, sum }) => {
+      const d = JSON.parse(window.bento.serialize())
+      for (const f of d.folders) f.messages = []
+      d.folders.find((f) => f.role === 'inbox').messages.push({ id: `m-files-${sum.messageId ?? ''}-${raw.length}`, raw, sum, flags: { seen: true }, labels: [], added: 1 })
+      window.bento.loadDoc(JSON.stringify(d))
+    }, { raw, sum: summarize(raw) })
+    await p.locator('.mv-row').first().click()
+    await p.waitForSelector('.mv-atts')
+  }
+  await openRaw(raw)
   ok(await p.evaluate(() => document.visibilityState) === 'visible', 'the page is visible (a hidden one would not draw)')
 
   // ── 1. the strip
@@ -239,6 +253,70 @@ try {
   await p.keyboard.press('?')
   const sheet = await p.locator('.m-sheet').textContent().catch(() => '')
   ok(/Preview the focused attachment/.test(sheet) && /Next attachment/.test(sheet), 'the ? sheet lists the preview\'s keys')
+  await p.keyboard.press('Escape')
+
+  // ── 7. pictures are decoded one at a time, and none that is huge
+  const solo = (attachments, n) => buildMessage({ from: { name: 'Ana Ruiz', addr: 'ana@example.com' }, to: [{ name: '', addr: 'you@example.com' }],
+    subject: `More files ${n}`, date: Date.UTC(2026, 11, 20, 11), messageId: `more${n}@example.com`, text: 'Attached.\n', attachments })
+  const pic = (name, w, h) => ({ filename: name, type: 'image/png', bytes: new Uint8Array(png(w, h)) })
+  await p.evaluate(() => Object.assign(window.__decodes, { now: 0, peak: 0, all: 0, pixels: 0 }))
+  await openRaw(solo([pic('wall.png', 7000, 7000), ...[1, 2, 3, 4].map((n) => pic(`p${n}.png`, 1500, 1500))], 1))
+  await p.waitForFunction(() => document.querySelectorAll('.mv-att-thumb').length >= 4 && Array.from(document.querySelectorAll('.mv-att-thumb')).every((c) => c.dataset.drawn), null, { timeout: 15000 }).catch(() => {})
+  const dec = await p.evaluate(() => window.__decodes)
+  ok(dec.all >= 4 && dec.peak === 1, `thumbnails are decoded one at a time (${dec.all} decoded, ${dec.peak} at once)`)
+  ok(dec.all >= 4 && dec.pixels <= 25_000_000, `a 49-megapixel picture gets no thumbnail by itself (largest decoded: ${dec.pixels} pixels)`)
+
+  // ── 8. one attachment: the keys stay in the preview
+  await openRaw(solo([pic('one.png', 300, 200)], 2))
+  await p.focus('.mv-att[data-kind="image"]')
+  await p.keyboard.press('Space')
+  const inside = () => p.evaluate(() => !!document.activeElement?.closest('.mv-attp'))
+  const stays = []
+  for (const k of ['Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Tab', 'Tab', 'Tab', 'Tab', 'Tab']) { await p.keyboard.press(k); stays.push(await inside()) }
+  ok(stays.every(Boolean), `Tab and Shift+Tab never leave a preview of one attachment (${stays.map((x) => (x ? 'in' : 'OUT')).join(' ')})`)
+  await p.locator('.mv-attp-name').click()
+  ok(await inside(), 'nor does a click on its title')
+  await p.keyboard.press('Shift+Tab')
+  ok(await inside(), 'and Shift+Tab from there stays in it')
+  await p.keyboard.press('Escape')
+
+  // a file longer than the screen: the preview stays on it, and scrolls inside
+  await openRaw(solo([{ filename: 'long.log', type: 'text/plain', bytes: enc('one line of a log\n'.repeat(3000)) }], 4))
+  await p.locator('.mv-att[data-kind="text"]').click()
+  const log = await p.evaluate(() => { const r = document.querySelector('.mv-attp').getBoundingClientRect(), s = document.querySelector('.mv-attp-stage'); return { t: r.top, b: r.bottom, scrolls: s.scrollHeight > s.clientHeight } })
+  ok(log.t >= 0 && log.b <= 900 && log.scrolls, `a long text file scrolls inside the preview, which stays on screen (${JSON.stringify(log)})`)
+  await p.keyboard.press('Escape')
+
+  // ── 9. phone width
+  await p.setViewportSize({ width: 360, height: 700 })
+  const csv = Array.from({ length: 60 }, (_, r) => Array.from({ length: 30 }, (_, c) => `cell ${r} ${c}`).join(',')).join('\n')
+  await openRaw(solo([
+    { filename: `invoice.pdf${'\u00a0'.repeat(40)}.exe`, type: 'application/octet-stream', bytes: enc('MZ') },
+    { filename: `invoice.pdf${'\u00a0'.repeat(40)}.csv`, type: 'text/csv', bytes: enc(csv) },
+  ], 3))
+  // the last character of a name, laid out: is it inside the box that clips it?
+  const tail = (sel) => p.evaluate((sel) => {
+    const name = document.querySelector(sel)
+    const w = document.createTreeWalker(name, NodeFilter.SHOW_TEXT)
+    let last = null
+    while (w.nextNode()) last = w.currentNode
+    const r = document.createRange()
+    r.setStart(last, last.length - 4); r.setEnd(last, last.length)
+    const a = r.getBoundingClientRect(), b = name.getBoundingClientRect()
+    return { text: r.toString(), seen: a.width > 0 && a.left >= b.left - 1 && a.right <= b.right + 1 && b.right <= innerWidth }
+  }, sel)
+  const chip = await tail('.mv-att[data-kind="none"] .mv-att-name')
+  ok(chip.text === '.exe' && chip.seen, `on a phone, a padded name still shows its real extension (${chip.text}, ${chip.seen})`)
+  await p.locator('.mv-att[data-kind="table"]').click()
+  const box = await p.evaluate(() => { const r = document.querySelector('.mv-attp').getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom } })
+  ok(box.l >= 0 && box.r <= 360 && box.t >= 0 && box.b <= 700, `a wide table scrolls inside the preview, which stays on screen (${JSON.stringify(box)})`)
+  const cellH = await p.evaluate(() => { const c = document.querySelector('.mv-attp-table td'), r = document.createRange(); r.selectNodeContents(c); return r.getClientRects().length })
+  ok(cellH === 1, `and a short cell keeps to one line instead of a letter a line (${cellH} lines)`)
+  const head = await tail('.mv-attp-name')
+  ok(head.text === '.csv' && head.seen, `and the preview's title shows the extension (${head.text}, ${head.seen})`)
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/preview-phone.png` })
+  await p.keyboard.press('Escape')
+  ok(requests.length === 0 && popups.length === 0, 'and still nothing was requested')
 } catch (e) {
   ok(false, `the run stopped: ${e.message.split('\n')[0]}`)
 } finally {

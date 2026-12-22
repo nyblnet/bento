@@ -50,6 +50,8 @@ export const CSV_COLS = 40;
 export const CSV_CELL = 400;
 
 const RASTER = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif', 'image/bmp']);
+/** What a sender may declare that promises one of those formats. */
+const RASTER_CLAIMS = new Set([...RASTER, 'image/jpg', 'image/pjpeg', 'image/x-png', 'image/x-ms-bmp', 'image/x-bmp']);
 const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'jpe', 'gif', 'webp', 'avif', 'bmp', 'dib']);
 const HTML_EXT = new Set(['html', 'htm', 'xhtml', 'xht', 'shtml', 'mht', 'mhtml', 'hta']);
 const HTML_TYPES = new Set(['text/html', 'application/xhtml+xml', 'message/rfc822+html', 'multipart/related', 'application/x-mimearchive']);
@@ -87,6 +89,15 @@ export function shownName(name: string, max = 60): string {
   const head = chars.slice(0, Math.ceil(keep * 0.75));
   const tail = chars.slice(chars.length - ext.length - (keep - head.length), chars.length);
   return `${head.join('')}…${tail.join('')}`;
+}
+
+/** A shown name in two parts: the end is never clipped by a narrow box, so a
+ *  name padded with blanks cannot push its real extension out of view. */
+export function splitName(shown: string): [string, string] {
+  const dot = shown.lastIndexOf('.');
+  const chars = Array.from(shown);
+  const n = dot > 0 && shown.length - dot <= 12 ? Array.from(shown.slice(dot)).length : 6;
+  return chars.length <= n ? ['', shown] : [chars.slice(0, -n).join(''), chars.slice(-n).join('')];
 }
 
 export function extOf(name: string): string {
@@ -133,11 +144,32 @@ export function looksLikeMarkup(b: Uint8Array): boolean {
 
 export const isPdf = (b: Uint8Array): boolean => b.length >= 5 && ascii(b, 0, '%PDF-');
 
-/** Width and height from an image header, without decoding; [0, 0] when unknown. */
+/** A GIF's screen, or its first frame when that is larger: a decoder may grow
+ *  the picture to fit the frame. */
+function gifSize(b: Uint8Array): [number, number] {
+  let w = u16le(b, 6), h = u16le(b, 8);
+  let i = 13 + (b[10] & 0x80 ? 3 << ((b[10] & 7) + 1) : 0);
+  while (i + 9 < b.length) {
+    if (b[i] === 0x2c) {
+      w = Math.max(w, u16le(b, i + 1) + u16le(b, i + 5));
+      h = Math.max(h, u16le(b, i + 3) + u16le(b, i + 7));
+      break;
+    }
+    if (b[i] !== 0x21) break;
+    i += 2;                                 // an extension: skip its blocks
+    while (i < b.length && b[i] !== 0) i += b[i] + 1;
+    i++;
+  }
+  return [w, h];
+}
+
+/** Width and height from an image header, without decoding; [0, 0] when unknown.
+ *  It must not read LESS than a decoder would, so where a file states two
+ *  sizes the larger one counts. */
 export function imageSize(b: Uint8Array, type: string): [number, number] {
   try {
     if (type === 'image/png' && b.length >= 24 && ascii(b, 12, 'IHDR')) return [u32be(b, 16), u32be(b, 20)];
-    if (type === 'image/gif' && b.length >= 10) return [u16le(b, 6), u16le(b, 8)];
+    if (type === 'image/gif' && b.length >= 10) return gifSize(b);
     if (type === 'image/bmp' && b.length >= 26) {
       if (i32le(b, 14) === 12) return [u16le(b, 18), u16le(b, 20)];
       return [Math.abs(i32le(b, 18)), Math.abs(i32le(b, 22))];
@@ -156,6 +188,9 @@ export function imageSize(b: Uint8Array, type: string): [number, number] {
         if (b[i] !== 0xff) { i++; continue; }
         const m = b[i + 1];
         if (m === 0xff) { i++; continue; }
+        // FF 00 is a stuffed byte, not a marker, and a decoder steps over it.
+        // Read as a segment it could jump to a size hidden inside a comment.
+        if (m === 0x00) { i += 2; continue; }
         if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; }
         const len = u16be(b, i + 2);
         if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return [u16be(b, i + 7), u16be(b, i + 5)];
@@ -164,9 +199,19 @@ export function imageSize(b: Uint8Array, type: string): [number, number] {
       }
     }
     if (type === 'image/avif') {
-      // the first 'ispe' property box: 4 bytes version/flags, then width, height
-      const n = Math.min(b.length - 16, 4096);
-      for (let i = 0; i <= n; i++) if (ascii(b, i, 'ispe')) return [u32be(b, i + 8), u32be(b, i + 12)];
+      // An image sequence takes its size from its track, not read here: unknown.
+      const brands = Math.min(u32be(b, 0), b.length, 256);
+      for (let i = 8; i + 4 <= brands; i += 4) if (i !== 12 && ascii(b, i, 'avis')) return [0, 0];
+      // 'ispe' property boxes: 4 bytes version/flags, then width, height. There
+      // may be one per item, and one can be planted: the largest counts.
+      let w = 0, h = 0;
+      const n = Math.min(b.length - 16, IMAGE_BYTES_ASK);
+      for (let i = 0; i <= n; i++) {
+        if (b[i] !== 0x69 || b[i + 1] !== 0x73 || b[i + 2] !== 0x70 || b[i + 3] !== 0x65) continue;
+        const iw = u32be(b, i + 8), ih = u32be(b, i + 12);
+        if (iw * ih > w * h) { w = iw; h = ih; }
+      }
+      return [w, h];
     }
   } catch { /* a truncated header: unknown */ }
   return [0, 0];
@@ -196,11 +241,16 @@ export function classify(type: string, filename: string, bytes: Uint8Array): Ver
   const sniffed = sniffImage(bytes);
   const claimsImage = (declared.startsWith('image/') && declared !== 'image/svg+xml') || IMAGE_EXT.has(ext);
   if (claimsImage || (sniffed && (declared === '' || declared === 'application/octet-stream'))) {
-    if (!sniffed || !RASTER.has(sniffed)) return v('none', looksLikeMarkup(bytes) ? 'html' : 'mismatch');
+    if (!sniffed) {
+      if (looksLikeMarkup(bytes)) return v('none', 'html');
+      // A photo in a format not shown here (HEIC, TIFF) does not lie about itself.
+      return v('none', RASTER_CLAIMS.has(declared) || IMAGE_EXT.has(ext) ? 'mismatch' : 'unknown');
+    }
     const out = v('image', '', sniffed);
     const [w, h] = imageSize(bytes, sniffed);
     out.width = w; out.height = h;
-    out.big = bytes.length > IMAGE_BYTES_ASK || w * h > IMAGE_PIXELS_ASK;
+    // a size that cannot be read is not a small size
+    out.big = bytes.length > IMAGE_BYTES_ASK || w * h > IMAGE_PIXELS_ASK || w * h === 0;
     return out;
   }
 
@@ -241,8 +291,10 @@ export function parseCsv(text: string): { rows: string[][]; cut: boolean } {
   let quoted = false;
   let cut = false;
   const endCell = () => {
-    if (row.length < CSV_COLS) row.push(cell.length > CSV_CELL ? `${cell.slice(0, CSV_CELL)}…` : cell);
+    const long = cell.length > CSV_CELL;
+    if (row.length < CSV_COLS) row.push(long ? `${cell.slice(0, CSV_CELL)}…` : cell);
     else cut = true;
+    if (long) cut = true;
     cell = '';
   };
   const endRow = () => { endCell(); rows.push(row); row = []; };
@@ -259,7 +311,7 @@ export function parseCsv(text: string): { rows: string[][]; cut: boolean } {
     else if (c === '\n' || c === '\r') {
       if (c === '\r' && text[i + 1] === '\n') i++;
       endRow();
-      if (rows.length >= CSV_ROWS) { cut = i + 1 < text.length; return { rows, cut }; }
+      if (rows.length >= CSV_ROWS) { cut ||= i + 1 < text.length; return { rows, cut }; }
     } else if (cell.length <= CSV_CELL) cell += c;
   }
   if (cell !== '' || row.length) endRow();
