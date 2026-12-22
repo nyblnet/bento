@@ -167,6 +167,9 @@ export class SlideSorter {
       s.on('slides', () => this.rebuild()),
       s.on('current', () => { this.focusIdx = -1; this.paint(true) }),
       s.on('doc', () => this.scheduleRefresh()),
+      // something on the slide was selected (an insert from ⌘K or the topbar
+      // selects what it made): that is on the canvas this view covers
+      s.on('selection', () => { if (s.selection.length) this.close() }),
     )
     document.addEventListener('keydown', this.onKey, true)
     this.offs.push(() => document.removeEventListener('keydown', this.onKey, true))

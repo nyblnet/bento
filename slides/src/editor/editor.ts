@@ -4560,6 +4560,7 @@ export class Editor {
 
   /** Arm a draw/place tool by command id, so the topbar can show it pressed. */
   private arm(id: string, go: () => void) {
+    this.sorter?.close() // a tool draws on the canvas the sorter covers
     go()
     this.armed = this.canvas.isDrawing ? id : null
     this.refreshTools()

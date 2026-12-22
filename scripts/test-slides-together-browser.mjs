@@ -154,6 +154,22 @@ try {
   await run('Check access', 'a11y-check'); await p.waitForTimeout(300)
   ok(await p.$eval('.ed-a11y-pane', (e) => getComputedStyle(e).visibility === 'visible').catch(() => false), 'asked for from the sorter, the pane comes into view')
 
+  const sorting = () => p.evaluate(() => !!document.querySelector('.ed-centre.ed-sorting'))
+  for (const [label, id, n] of [['Add a table', 'insert-table', 1], ['Add a code', 'insert-code', 1], ['Rectangle', 'tool-rect', 0]]) {
+    await p.keyboard.press('Escape'); await p.waitForTimeout(80)
+    await run('Slide sorter', 'toggle-sorter')
+    const was = await sorting(), els = await p.evaluate(() => window.bento.doc.slides.reduce((k, s) => k + s.elements.length, 0))
+    await run(label, id); await p.waitForTimeout(250)
+    const now = await p.evaluate(() => window.bento.doc.slides.reduce((k, s) => k + s.elements.length, 0))
+    ok(was && !(await sorting()) && now === els + n, `"${label}" from the sorter shows the slide it works on (+${now - els})`)
+  }
+  await p.keyboard.press('Escape'); await p.keyboard.press('Escape')
+  await run('Slide sorter', 'toggle-sorter')
+  await run('Themes', 'themes'); await p.waitForSelector('.ed-theme-tile'); await p.waitForTimeout(200)
+  ok(!(await sorting()) && await p.$eval('.ed-stage-scale', (e) => getComputedStyle(e).visibility === 'visible'), 'Themes from the sorter shows the canvas its preview is drawn on')
+  await p.keyboard.press('Escape')
+  await p.waitForSelector('.ed-theme-tile', { state: 'detached' })
+
   console.log('\n5. find numbers slides as the sidebar does\n')
   await p.evaluate((j) => window.bento.loadDoc(j), JSON.stringify({ ...DOC, slides: [{ ...DOC.slides[0], id: 'h', hidden: true, elements: [] }, DOC.slides[0]] })); await p.waitForTimeout(300)
   await p.keyboard.press(`${mod}+f`); await p.fill('.ed-find-q', 'title'); await p.keyboard.press('Enter'); await p.waitForTimeout(200)
