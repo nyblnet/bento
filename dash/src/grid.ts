@@ -32,7 +32,8 @@ import {
   fillCells, type Action, type Box, type FillCell, type FillMode, type Range,
 } from './select.ts'
 import { buildOrder, type ColumnFilter } from './filter.ts'
-import { evaluateRules, condCellCss, dataBarHtml, type CellStyle } from './condfmt.ts'
+import { evaluateRules, condCellCss, dataBarHtml, cfIconSlot, cfIconOnly, cfNamedCols, type CellStyle } from './condfmt.ts'
+import { hydrateCfIcons } from './cficons.ts'
 import { colToLetters, formatRef, parseRef } from './a1.ts'
 import type { PresenceSel } from './sync/presence.ts'
 import { acceptsRef, refText, type Pos } from './pointref.ts'
@@ -1520,12 +1521,16 @@ export class Grid {
     this.styles.clear()
     const rules = (s as unknown as { condfmt?: Record<string, unknown[]> }).condfmt
     if (rules) {
+      const colVals = (c: Column): unknown[] => {
+        const comp = this.computed.get(c.id)
+        return Array.from({ length: all }, (_, i) => comp ? comp[i] : readCell(s.data[c.id], i))
+      }
+      // a FORMULA rule binds the sheet's other columns by name (condfmt.ts)
+      const named = cfNamedCols(s, rules, colVals)
       for (const c of cols(s)) {
         const rs = rules[c.id]
         if (!Array.isArray(rs) || !rs.length) continue
-        const comp = this.computed.get(c.id)
-        const vals = Array.from({ length: all }, (_, i) => comp ? comp[i] : readCell(s.data[c.id], i))
-        this.styles.set(c.id, evaluateRules(rs as never, vals))
+        this.styles.set(c.id, evaluateRules(rs as never, colVals(c), named))
       }
     }
     const order = this.store.order[s.id]
@@ -1592,9 +1597,10 @@ export class Grid {
             !(c.type === 'percent' && !c.format?.includes('%')) ? codeColor(v, c.format) : undefined
           if (fcc) st += `;color:${fcc}`
           const bar = dataBarHtml(cf)
+          // an icon set's "Show Icon Only" hides the value, never an error
           const shown = this.showFormulas && typeof over?.f === 'string' ? over.f
             : this.showFormulas && c.formula ? `= ${c.formula}`
-              : isErr(v) ? String(v) : formatValue(v, c)
+              : isErr(v) ? String(v) : cfIconOnly(cf) ? '' : formatValue(v, c)
           const fz = this.freeze(ci)
           // Find's marks. Every match is tinted, the current one is filled: a
           // find that highlights only where it jumped tells you nothing about
@@ -1626,12 +1632,13 @@ export class Grid {
             // Tab presses to get past the grid, and Tab already means "next
             // cell" inside it (select.ts owns that key).
             `tabindex="${isCursor ? 0 : -1}" ` +
-            `data-col="${esc(c.id)}" data-ci="${ci}" style="${fz.st}${st}">${bar}<span class="dg-v">${esc(shown)}</span>${dvArrow}</div>`
+            `data-col="${esc(c.id)}" data-ci="${ci}" style="${fz.st}${st}">${bar}${cfIconSlot(cf)}<span class="dg-v">${esc(shown)}</span>${dvArrow}</div>`
         }).join('') + '</div>')
     }
     this.paintEmptyGrid(gridN * ROW_H)
     this.head.innerHTML = this.header()
     this.table.innerHTML = body.join('') + this.outline() + this.antsHtml((b) => this.datasetRect(b))
+    hydrateCfIcons(this.table)
     // `totalsRow()` returns '' when the sheet declares no totals, but the
     // element keeps its 2px top rule and its 20px of height — so a sheet with
     // no totals drew a heavy line across the grid under nothing at all. Hide

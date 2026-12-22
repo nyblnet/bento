@@ -24,3 +24,9 @@
   box-shadow: inset 2px 0 0 var(--blue);
   font-weight: 600;
 }
+
+/* the panel's preview of the chosen set, and a cut-off's type + value pair */
+.dp-cf-icons { display: inline-flex; gap: 4px; align-items: center; }
+.dp-cf-cut { display: inline-flex; gap: 4px; min-width: 0; }
+.dp-cf-cut > select { flex: 1 1 auto; min-width: 0; }
+.dp-cf-cut > input { flex: 0 0 48px; min-width: 0; }

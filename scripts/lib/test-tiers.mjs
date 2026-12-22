@@ -104,6 +104,8 @@ export const ENTRIES = [
   { rig: 'test-dash-links-browser.mjs', tier: 'full', why: 'a dash browser rig beyond its one headless load: two tables driven through the link picker, rollup form and star clicks (about 10 s here). The rules are in test-dash-links.ts (fast)' },
   { rig: 'test-dash-links.ts', tier: 'fast', why: 'the field kinds\' data model and kind changes, no browser (0.6 s)' },
   { rig: 'test-dash-links-oldshell.ts', tier: 'fast', why: 'format additivity for field kinds against two archived dash trees (1.4 s with the refs present)' },
+  { rig: 'test-dash-cf-icons.ts', tier: 'fast', why: 'conditional-formatting thresholds (icon sets, top N%, dates) and their .xlsx round trip: pure node, under a second' },
+  { rig: 'test-dash-cf-icons-browser.mjs', tier: 'full', why: 'a browser rig beyond dash\'s one headless load: four page loads of the built shell measuring icon svgs and top-10% fills (about 3 s). The thresholds themselves are in test-dash-cf-icons.ts (fast)' },
   { rig: 'test-mail-sanitize-browser.mjs', tier: 'full', why: 'about 17 s here: one page per attack, more than a hundred, so a load cannot be hidden by the next' },
 
   // ---- convergence rigs with a deeper sweep

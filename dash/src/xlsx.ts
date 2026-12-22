@@ -52,14 +52,12 @@
 // TOTALS ROW as the column property it already is in Microsoft's schema.
 //
 // WHAT IS DELIBERATELY NOT HERE, and why, so nobody thinks it was forgotten:
-// charts, images, pivot tables, conditional formatting, comments, VBA. All of
-// them survive as unread parts on import (we drop them) and are not written on
-// export. dash's own chart tiles are derived from columns and would have to be
-// REBUILT as DrawingML, which is a larger module than this one for a feature
-// whose data is exported anyway. Conditional formatting is the one of those
-// dash could hold today (condfmt.ts) and is left for the pass that also gives
-// the four unreachable rule kinds a dialog — half of it, imported into a UI
-// that cannot show or edit it, is a rule nobody can find.
+// charts, images, pivot tables, comments, VBA. All of them survive as unread
+// parts on import (we drop them) and are not written on export. dash's own
+// chart tiles are derived from columns and would have to be REBUILT as
+// DrawingML, which is a larger module than this one for a feature whose data
+// is exported anyway. Conditional formatting IS carried, both ways, by
+// condfmtxlsx.ts — what it cannot carry it counts in a finding.
 
 import {
   readZip, writeZip, ZipError, type ZipEntry,
@@ -82,6 +80,8 @@ import type {
 } from './model.ts'
 import { boxRef, canvasRules, columnRule, describeRule, refBox } from './datavalid.ts'
 import { mergeRef, mergesOf, parseMergeRef, type Merge } from './merge.ts'
+import { dxfXml, readCondFmt, readDxfs, writeCondFmt } from './condfmtxlsx.ts'
+import type { CellStyle } from './condfmt.ts'
 import { isTemporalPattern, isTimeOnlyPattern } from './datetime.ts'
 
 /**
@@ -109,7 +109,7 @@ export interface XlsxFinding {
     | 'formula-not-live' | 'hidden-sheet' | 'sheet-skipped' | 'time-of-day'
     | 'leading-blanks' | 'formula-column' | 'chart-dropped' | 'renamed-sheet'
     | 'data-validation' | 'defined-name' | 'header-row' | 'totals-row'
-    | 'cell-format' | 'as-spreadsheet' | 'sheet-too-large'
+    | 'cell-format' | 'as-spreadsheet' | 'sheet-too-large' | 'conditional-format'
   sheet?: string
   column?: string
   message: string
@@ -413,6 +413,8 @@ interface Styles {
    * reads this one, so a dataset import is byte-for-byte what it was.
    */
   layout?: Array<{ align?: 'left' | 'center' | 'right'; wrap?: true } | undefined>
+  /** `<dxfs>` index → the style a conditional format's match wears */
+  dxfs?: CellStyle[]
 }
 
 /**
@@ -564,7 +566,7 @@ function readStyles(xml: string): Styles {
         : undefined)
     }
   }
-  return { xf, look, layout }
+  return { xf, look, layout, dxfs: readDxfs(xml) }
 }
 
 /** A stand-in code for the built-ins we classify by id. Only the letters
@@ -2090,6 +2092,30 @@ function readOneSheet(
     })
   }
 
+  // CONDITIONAL FORMATTING (condfmtxlsx.ts), onto the columns just built.
+  const firstData = firstRow + bodyStart
+  const cfIn = rowCount
+    ? readCondFmt(xml, styles.dxfs ?? [], columns, firstData, firstData + rowCount - 1,
+      (n) => serialToIso(n, epoch1904, n % 1 !== 0))
+    : null
+  if (cfIn && cfIn.skipped) {
+    findings.push({
+      code: 'conditional-format', sheet: name,
+      message: t('Conditional formatting rules not imported from “{sheet}”: {n} ({why}). The cells keep their values.', {
+        n: cfIn.skipped, sheet: name, why: cfIn.reasons.join(', '),
+      }),
+    })
+  }
+  if (cfIn && cfIn.widened) {
+    findings.push({
+      code: 'conditional-format', sheet: name,
+      message: t('Conditional formatting rules from “{sheet}” widened from part of a column to all of it, because in dash a rule belongs to the column: {n}.', {
+        n: cfIn.widened, sheet: name,
+      }),
+    })
+  }
+  const condfmt = cfIn && Object.keys(cfIn.condfmt).length ? cfIn.condfmt : null
+
   // FROZEN PANES. Excel's `ySplit` counts SHEET rows and its first one is the
   // header; a dash dataset pins its header on its own, and `frozen.rows`
   // counts DATA rows. So the `ySplit="1"` every fixture carried maps to zero
@@ -2110,6 +2136,7 @@ function readOneSheet(
     data,
     ...(Object.keys(totals).length ? { totals } : {}),
     ...(frozen.rows || frozen.cols ? { frozen } : {}),
+    ...(condfmt ? { condfmt } : {}),
     ...(Object.keys(overrides).length ? { cells: overrides } : {}),
     steps: [{
       op: 'import',
@@ -2710,6 +2737,14 @@ class StyleBook {
 
   constructor() { this.seen.set('|', 0) }
 
+  /** conditional formats' styles (condfmtxlsx.ts), deduplicated */
+  private dxfList: string[] = []
+  dxf(style: CellStyle | undefined): number {
+    const x = dxfXml(style) || '<dxf/>'
+    const at = this.dxfList.indexOf(x)
+    return at >= 0 ? at : this.dxfList.push(x) - 1
+  }
+
   /** The cellXfs index for a format code (`''` = General) and an appearance. */
   at(code: string, paint?: Paint): number {
     const sig = paint
@@ -2807,7 +2842,7 @@ class StyleBook {
           ? ` applyAlignment="1"><alignment${x.align ? ` horizontal="${x.align}"` : ''}${x.wrap ? ' wrapText="1"' : ''}/></xf>`
           : '/>')).join('')}</cellXfs>` +
       '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
-      '<dxfs count="0"/></styleSheet>'
+      `<dxfs count="${this.dxfList.length}">${this.dxfList.join('')}</dxfs></styleSheet>`
   }
 }
 
@@ -3244,6 +3279,17 @@ function writeSheet(
   // ordering here is a hard requirement rather than tidiness.
   const dv = writeValidations(cols, rows, sheet.name, findings)
 
+  // CONDITIONAL FORMATTING sits BEFORE `<dataValidations>` in CT_Worksheet.
+  const cf = writeCondFmt((sheet as { condfmt?: unknown }).condfmt, cols, rows, (st) => styles.dxf(st), isoToSerial)
+  if (cf.skipped) {
+    findings.push({
+      code: 'conditional-format', sheet: sheet.name,
+      message: t('Conditional formatting rules on “{sheet}” left out of the file, having no Excel equivalent here ({why}): {n}.', {
+        n: cf.skipped, sheet: sheet.name, why: cf.reasons.join(', '),
+      }),
+    })
+  }
+
   // THE FROZEN PANE. The header is always pinned — that is what a dataset
   // does, and every workbook this ever wrote said `ySplit="1"` — so what goes
   // out is the header PLUS whatever rows the author froze, and `frozen.cols`
@@ -3270,7 +3316,7 @@ function writeSheet(
       `<sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews>` +
       '<sheetFormatPr defaultRowHeight="15"/>' +
       (widths ? `<cols>${widths}</cols>` : '') +
-      `<sheetData>${out.join('')}${totalsXml}</sheetData>${dv}` +
+      `<sheetData>${out.join('')}${totalsXml}</sheetData>${cf.xml}${dv}` +
       (table ? '<tableParts count="1"><tablePart r:id="rIdT"/></tableParts>' : '') +
       '</worksheet>',
     ...(table ? { table } : {}),

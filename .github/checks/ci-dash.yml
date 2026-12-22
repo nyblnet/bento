@@ -70,6 +70,13 @@ jobs:
         # theme colour with no handler, no run, no fetch; 1000 sparklines
         # scroll at the cost of a SUM sheet plus a few ms.
         run: node scripts/test-dash-sparkline-browser.mjs
+      - name: Icon sets and top 10% draw on the right cells
+        # The built grid opens a 3-arrows icon set, an icon-only 5-quarters set
+        # and a top-10% rule on a number column: one svg per numeric cell, the
+        # icon Excel's 33/67% cut-offs give its value, measured inside the
+        # cell; no value text under Show Icon Only; exactly INT(n×10%) cells
+        # filled; a set name that is not built in draws nothing and runs nothing.
+        run: node scripts/test-dash-cf-icons-browser.mjs
       - name: dash first run — boot, audit locale, formula dialog, keyboard
         # A stored x-pseudo or malformed language tag still boots; swept
         # strings (Total, SUM/AVG, chart kind, xlsx/CSV notices) answer to the
