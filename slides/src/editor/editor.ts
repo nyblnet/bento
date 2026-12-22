@@ -74,6 +74,8 @@ import { createDialog } from '../../../kernel/src/ui/dialog.ts'
 import { modalOpen } from './keyowner'
 import '../../../kernel/src/ui/dialog.css'
 import { PresenceToasts } from './presencetoasts'
+import { looksLikeOutline } from '../outline'
+import { addOutlineSlides, openOutlineDialog } from './outlinedialog'
 import { BOOL_OPS, boolBlocked, boolOperands, boolUi, combine, flatten, release } from './booleans'
 import { align, distribute, flip } from './inspector/arrange'
 import type { NodeKind } from './beziereditor'
@@ -202,6 +204,10 @@ export class Editor {
   /** the slide sorter (sorter.ts), made on first use */
   private sorter: SlideSorter | null = null
   private centre!: HTMLElement
+  /** The last click landed in the slide list (and none since elsewhere):
+   *  a paste then means slides, not a text box. The thumbnails are not
+   *  focusable, so focus alone cannot say where the user is working. */
+  private inSlideList = false
   private sidebar!: HTMLElement
   /** the side column's two views: slide thumbnails, and the current slide's layers */
   private thumbs!: HTMLElement
@@ -1283,6 +1289,11 @@ export class Editor {
     item(ICONS.template, t('Start from scratch…'),
       t('Replace every slide with one blank slide. Keeps the deck’s theme, name and live session — ⌘Z undoes.'),
       () => this.startFromScratch(), 'start-scratch')
+    if (!this.store.readOnly) {
+      item(ICONS.template, t('Slides from outline…'),
+        t('Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.'),
+        () => this.openOutline(), 'slides-from-outline')
+    }
     item(ICONS.importDoc, t('Import PowerPoint…'),
       t('Opens the PowerPoint importer on bento.page in a new tab — it turns a .pptx into a Bento deck. Needs an internet connection.'),
       () => { window.open(IMPORT_PPTX_URL, '_blank', 'noopener,noreferrer') }, 'import-pptx')
@@ -1536,6 +1547,27 @@ export class Editor {
     } catch {
       this.toast(t('Couldn’t access the clipboard'))
     }
+  }
+
+  /** Slides from an outline or Markdown (outline.ts): the dialog. */
+  private openOutline() {
+    if (this.store.readOnly) return
+    this.canvas.commitTextEdit() // a live text edit must land before the slides move under it
+    openOutlineDialog((text) => this.pasteOutline(text))
+  }
+
+  /** Insert an outline's slides after the current one — the dialog and a
+   *  paste into the slide list both come here. One commit, one undo step. */
+  private async pasteOutline(text: string): Promise<boolean> {
+    const made = await addOutlineSlides(this.store, text)
+    if (!made) return false
+    this.rebuildSidebar()
+    this.store.goTo(made.at)
+    const pasted = made.n === 1 ? t('Pasted 1 slide') : t('Pasted {n} slides', { n: made.n })
+    // text the fit could not place (one line too long for an empty slide, a
+    // body past the continuation cap) still overflows: say so, never silently
+    this.toast(made.overflowing ? `${pasted}. ${t('Some text is still too long for its box')}` : pasted)
+    return true
   }
 
   /** Paste-and-apply document JSON (the counterpart of Copy document JSON). */
@@ -3179,6 +3211,9 @@ export class Editor {
     })
     document.addEventListener('drop', (ev: DragEvent) => { void this.openDroppedDeck(ev) })
 
+    document.addEventListener('pointerdown', (ev) => {
+      this.inSlideList = this.thumbs.contains(ev.target as Node | null)
+    }, true)
     document.addEventListener('paste', (ev: ClipboardEvent) => {
       if (this.presenting) return
       const a = document.activeElement as HTMLElement | null
@@ -3225,7 +3260,14 @@ export class Editor {
       this.toast(made.length === 1 ? t('Pasted 1 slide') : t('Pasted {n} slides', { n: made.length }))
       return true
     }
-    // 3) plain text → a text element; a ``` fenced block in it → a Code
+    // 3) an outline pasted into the SLIDE LIST → slides (outline.ts); with
+    // the canvas focused the same text is a text box, as it always was
+    const inList = this.inSlideList || this.thumbs.contains(document.activeElement)
+    if (inList && !this.store.readOnly && looksLikeOutline(text)) {
+      void this.pasteOutline(text)
+      return true
+    }
+    // 4) plain text → a text element; a ``` fenced block in it → a Code
     // element (with any text around it as text boxes above and below)
     if (text && text.trim()) {
       const { width } = this.store.doc.size
@@ -4207,6 +4249,7 @@ export class Editor {
       { id: 'copy-compact-json', label: 'Copy compact JSON (for agents)', scope: 'always', run: () => void this.copyDocJson(true) },
       { id: 'replace-json', label: 'Replace from JSON…', scope: 'always', when: writable, run: () => this.openReplaceJson() },
       { id: 'start-scratch', label: 'Start from scratch…', scope: 'always', when: writable, run: () => this.startFromScratch() },
+      { id: 'slides-from-outline', label: 'Slides from outline…', scope: 'always', when: writable, run: () => this.openOutline() },
       { id: 'save-copy', label: 'Save a copy…', scope: 'always', run: () => void this.save(true) },
       { id: 'language', label: 'Language', scope: 'always', run: () => this.openPreferences() },
       { id: 'speaker', label: 'Speaker view', scope: 'always', run: () => this.openSpeakerView() },

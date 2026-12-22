@@ -58,6 +58,22 @@ pre-1.0.
   whole. Sections only organise the editor: the show, slide numbers and PDF
   export are unchanged, and older versions of Bento open these files as
   before, simply without the headers.
+- **Slides from an outline or Markdown.** File ▸ Slides from outline… (or ⌘K)
+  takes notes, a Markdown file or an outline copied out of PowerPoint or Word
+  and makes one slide per heading on the deck's layouts: `#` is the title
+  slide, `##` a slide, `- ` a bullet, a later `#` a section divider, `>` lines
+  a quote slide, and `Notes:` the speaker notes. Nothing is sent anywhere and
+  no account is needed: the same text always gives the same slides. Text that
+  would not fit is made a little smaller, and a list that is still too long
+  carries on to a next slide with the same title, even for a very long
+  paste. A title too long for its slide is shortened with "…", and its full
+  text goes to the speaker notes. If some text still cannot fit (one line
+  longer than a whole slide), Bento says so. Pasting an outline after
+  clicking in the slide list does the same; pasted onto the slide it is a
+  text box, as before. The new slides wear the deck's theme — its
+  background, text colour and fonts — and follow a later theme change.
+  The new slides go in after the current one, and ⌘Z takes them all back in one step. Files made
+  this way open in older versions of Bento unchanged.
 
 ## [1.3.2] — 2026-12-10
 

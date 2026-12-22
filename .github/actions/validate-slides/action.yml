@@ -450,6 +450,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-slides-compact-layouts.ts
 
+    - name: Slides from outline rig
+      # Markdown or a PowerPoint outline → slides on the built-in layouts
+      # (compact.ts layout + role, ids kept so they morph): the grammar,
+      # deterministic output, nothing dropped by the gate, markup escaped,
+      # and the fit — shrink to a floor, then split a body onto
+      # continuation slides with the same title and ids (outline.ts).
+      shell: bento-step {0}
+      run: node scripts/test-slides-outline.ts
+
     - name: Gate parity rig (the load-report collector changes no decision)
       # main's untrusted.ts frozen from git at rig time and bundled beside
       # the branch's; every checked-in deck plus a hostile corpus goes

@@ -361,6 +361,23 @@ anim, charts, i18n, sync), shared by every app.
   then by `role` (title/subtitle/body/kicker — Role select in the element
   panel); layout supplies frame+typography, content rides along; layout-owned
   leftovers are dropped UNLESS they are text someone wrote; user extras stay.
+- **Slides from outline** (`outline.ts`, pure; `editor/outlinedialog.ts`):
+  Markdown / a PowerPoint outline → compact slides (`layout` + `role` + `md`)
+  → expandDocWithStats → `wearTheme` → sanitizeSlide, so ids are the layouts'
+  own and the slides morph, and they wear the DECK's theme (bg1/tx1/accent1
+  bound as themeRefs, bg2/tx2 on the section divider, the theme's faces), not
+  the built-ins' white / #1E2A3A / system face. Fit is measured BEFORE the one `'slides'` commit (fonts.ready
+  raced 1.5 s) with measure.ts — the instrument validate()'s `text-overflow`
+  uses: shrink 8% steps to a floor, then split the body onto continuation
+  slides; a title still too long is cut with `…` (full text to the notes).
+  The split measures only prefixes that COULD fit (a box holds at most
+  h / (size × lineHeight) lines), around the last part's length first —
+  measuring every prefix of the remainder was cubic (800 bullets froze the
+  tab 93 s). Keep html under the gate's 64 KB (it drops the field whole):
+  bodies are built in 8 000-character parts. compact.ts's layOut stacks
+  TEXT donors only — code/table/image blocks must bypass it. A paste makes slides only after a click in the
+  slide list (`inSlideList`: the thumbnails are not focusable) and only when
+  `looksLikeOutline` says so; on the canvas the same text is a text box.
 - **Comments**: `Slide.comments` threads (author/at/text/replies/resolved) —
   saved in the file, editor-only (canvas markers + thread popover via
   editor/comments.ts; never in present/print). Anchors: element id, POINT
