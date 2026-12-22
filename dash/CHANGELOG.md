@@ -206,6 +206,23 @@ status is the authority. The first published version will say so here.
   "Joined" and "left" are no longer said every time a background tab's
   heartbeat runs late.
 
+## [Unreleased]
+
+- **Adding, deleting and reordering sheets now converges under collaboration.**
+  A sheet added by one collaborator used to appear FIRST in everyone else's
+  tab strip; a deleted sheet (or one removed by undo or Convert to range)
+  stayed on the other copies and came back to everyone on the next exchange;
+  and dragging a tab to a new place did not reach anyone. Each of these now
+  travels as a small sheet insert / delete / move op (the ones every current
+  collaborator already understands — no sync version change), so every copy
+  shows the same tabs in the same order. A delete wins over an edit made
+  inside that sheet at the same time; undoing the delete brings the sheet
+  back as its deleter saw it, plus any edit made after the undo. Several
+  sheets added or removed in one step (undoing a multi-sheet delete, Start
+  from scratch and its undo) keep their order on every copy too.
+- Deleting the sheet on screen together with its neighbour in one step no
+  longer stops with "grid needs a table sheet": the view moves past both.
+
 ## [0.3.0] — unreleased
 
 The version that came out of watching somebody use 0.2.0.

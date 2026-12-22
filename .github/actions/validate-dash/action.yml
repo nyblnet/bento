@@ -420,6 +420,16 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-canvassync.ts
 
+    - name: dash sheet-structure convergence rig
+      # Adding, deleting and reordering whole sheets through the patches the
+      # app commits (setSheet, reorderSheets, and their undos): every replica
+      # lists the same sheets in the same order, a deleted sheet never comes
+      # back, and an edit racing a delete loses to it — undo of the delete
+      # restores the sheet as its deleter saw it, plus only writes newer than
+      # that restore.
+      shell: bento-step {0}
+      run: node scripts/test-dash-sheetsync.ts
+
     - name: dash validator rig
       # 109 checks over the shapes that read as DATA rather than as damage —
       # a column shorter than the sheet has rows, a dictionary index past the

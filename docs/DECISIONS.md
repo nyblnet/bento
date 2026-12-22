@@ -18888,3 +18888,23 @@ placed-table rendering):
   grid, ids at most 128 chars, colour `#rgb`/`#rrggbb` only (else the sender's derived colour), name at most 48
   code points without control/bidi characters, unknown fields dropped, sender ids short tokens. Apps adding
   fields to dash presence extend that gate rather than reading raw frames.
+
+## 2026-12-21 — dash: sheet add / delete / move are CRDT ops, and a sheet re-insert supersedes everything older inside it
+
+- **Decision.** `setSheet` (add, remove) and `reorderSheets` mint the engine's existing `ins` / `del` / `ord` ops on
+  the `s␟<id>` node in `dash/src/sync/crdt.ts` instead of falling to the whole-state snapshot. No `SYNC_V` bump:
+  every SYNC_V 2 build already applies those ops (they were minted by `sheetIns`/`sheetDel`), so the wire format
+  is unchanged. `setSheet` REPLACING an existing sheet stays on the snapshot fallback (an `ins` re-birth skips
+  the structural fields), as does any patch the engine cannot express.
+- **Rule: delete wins** (docs/dash-collab.md §6.3, slides' slide rule). A sheet's (re)birth is a whole-node
+  assignment for everything inside it — dataset cells and spreadsheet cells/sizes minted before it are
+  superseded however late they arrive; writes minted after it that land while the sheet is dead on a replica
+  are parked and replayed when the re-insert arrives. A newer re-insert over a live copy is applied as
+  delete-then-insert, so the winner's content replaces the loser's.
+- **Not yet covered (deferred):** row inserts/deletes, overrides and column ops racing an undone sheet delete
+  are not gated by the sheet's birth; the snapshot merge's rebirth path still uses `assignNode`. Rig:
+  `scripts/test-dash-sheetsync.ts` (+ `-browser.mjs`).
+- **Batches.** `local()` mints a whole commit against the pre-batch doc, so it keeps a running shadow of the
+  sheet-id order (`batchSheets`) that the `setSheet` / `reorderSheets` arms advance as `applyPatch` will; each add
+  in a multi-sheet commit is keyed against its real neighbours. The same pre-batch keying still applies to
+  `addColumn` (two columns added in one commit share a key) — pre-existing on main, not addressed here.
