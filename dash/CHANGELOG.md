@@ -549,6 +549,20 @@ The version that came out of watching somebody use 0.2.0.
   on the cell does the same, and a plain click still just selects. Only
   http, https and mailto addresses ever open — a `javascript:`, `data:` or
   `file:` address shows as plain text and no click does anything with it.
+- **A table can sit inside a spreadsheet's grid.** A table placed on a grid
+  draws there: its header row with the column names and type chips, banded
+  rows in the column's own format, its totals row, one outline and a name tab
+  — and it is no longer a tab of its own (the ☰ list still opens it as a
+  sheet). Typing, pasting, filling and Delete inside it write the TABLE, with
+  the column's type, in one undo step; the grid's own cells under it are kept,
+  hidden, never overwritten. `=SUM(Sales[Amount])` and an A1 reference into
+  the table recompute as you type. **Insert ▸ Table** places a new empty table
+  at the selection (asking first if it would hide cells that hold something),
+  and a 100,000-row table scrolls as a dataset does. Files without a placed
+  table open exactly as before. Paste Special, Text to Columns, ⌘B and the
+  Cell panel's formats respect the table too, a copy inside it takes what it
+  shows (never the hidden cells), and dragging a tab past a placed table's
+  place in the workbook moves the tab you see.
 
 ## [0.2.0] — 2026-08-03 (tagged, not published)
 

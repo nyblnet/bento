@@ -51,6 +51,11 @@ import {
   cutsMerge, expandBox, isHiddenByMerge, mergeAt, mergesOf, planMerge, planUnmerge, touchesMerge,
   type Merge, type MergeMode,
 } from './merge.ts'
+import type { Judged } from './placement.ts'
+import {
+  banded, placedExtent, placedHit, placedList, placedReader, placedTextPatch, routeCanvasPatches, routeCanvasWrite,
+  type PlacedHit, type PlacedRefusal,
+} from './placedgrid.ts'
 // The data-validation stylesheet is imported HERE rather than in datavalid.ts,
 // because this is the file that emits the markup it styles and because
 // datavalid.ts is also read by xlsx.ts, whose rig runs in node with no css
@@ -575,6 +580,10 @@ export class Grid {
   /** The canvas sheet's used range, recomputed on `doc` and not on every scroll. */
   private cvUsed = { rows: 0, cols: 0 }
   private cvDirty = true
+  /** Tables placed on the grid on screen (placedgrid.ts), and what their cells
+   *  show — recomputed with the used range, never per scroll. */
+  private placed: Judged[] = []
+  private placedVal: ((r: number, c: number) => unknown) | null = null
   private sort: { col: string; dir: 'asc' | 'desc' } | null = null
   /** formula columns, recomputed on every document change. Never stored: the
    *  document holds the EXPRESSION, and the values are derived from it, so a
@@ -1974,6 +1983,13 @@ export class Grid {
       if (this.store.readOnly) return null
       const cur = this.sel.cursor
       const key = canvasKey(cur.row, cur.col)
+      const ph = this.placed.length ? placedHit(this.placed, cur.row, cur.col) : null
+      if (ph) {
+        const r = placedTextPatch(ph, text, coerceForColumn)
+        if ('refused' in r) return this.placedRefusalText(r.refused)
+        this.store.commit(r.patches)
+        return null
+      }
       const had = this.canvas.cells[key]
       if (isFormula(text.trim()) && !isTextFormat(had?.format)) {
         const why = formulaRefusal(text.trim())
@@ -2112,7 +2128,9 @@ export class Grid {
       for (let r = b.top; r <= b.bottom; r++) {
         const line: Array<{ v: unknown; f?: string }> = []
         for (let c = b.left; c <= b.right; c++) {
-          line.push({ v: this.cvValueAt(r, c), f: cv.cells[canvasKey(r, c)]?.f })
+          // Inside a placed table the clip is what the TABLE shows: the grid
+          // cell hidden under it must not ride out on a copy (placedgrid.ts).
+          line.push({ v: this.cvValueAt(r, c), f: this.placedAt(r, c) ? undefined : cv.cells[canvasKey(r, c)]?.f })
         }
         block.push(line)
       }
@@ -2742,7 +2760,14 @@ export class Grid {
     let mr = 0
     let mc = 0
     for (const m of mergesOf(s)) { mr = Math.max(mr, m.r1 + 1); mc = Math.max(mc, m.c1 + 1) }
-    this.cvUsed = { rows: Math.max(used.rows, sp.rows, mr), cols: Math.max(used.cols, sp.cols, mc) }
+    // A PLACED TABLE is part of the used range: a 100k-row table on a grid
+    // with three cells of its own still scrolls to its last row.
+    this.placed = placedList(this.store.doc, s.id)
+    this.placedVal = this.placed.length ? placedReader(this.placed, this.store.doc.modified) : null
+    const pt = placedExtent(this.placed)
+    this.cvUsed = {
+      rows: Math.max(used.rows, sp.rows, mr, pt.rows), cols: Math.max(used.cols, sp.cols, mc, pt.cols),
+    }
   }
 
   /**
@@ -2868,6 +2893,7 @@ export class Grid {
   private cvValueAt(row: number, col: number): unknown {
     const s = this.canvas
     if (!s) return null
+    if (this.placedVal && placedHit(this.placed, row, col)) return this.placedVal(row, col)
     const cell = s.cells[canvasKey(row, col)]
     if (cell?.f !== undefined) {
       const v = this.cvComputed(row, col)
@@ -2880,6 +2906,11 @@ export class Grid {
   private cvSourceAt(row: number, col: number): string {
     const s = this.canvas
     if (!s) return ''
+    const ph = this.placed.length ? placedHit(this.placed, row, col) : null
+    if (ph) {
+      const v = this.placedVal?.(row, col)
+      return ph.part === 'row' && ph.col ? datasetEntered(v, ph.col) : v == null ? '' : String(v)
+    }
     const cell = s.cells[canvasKey(row, col)]
     if (typeof cell?.f === 'string') return cell.f
     // the ENTERED form (`100%`, `$300.50`), not the stored 1 — finding 2.8
@@ -2928,6 +2959,10 @@ export class Grid {
     const box = this.sel.bounds()
     const body: string[] = []
     const sparks: Array<{ spec: SparkSpec; w: number; h: number }> = []
+    // Placed tables' TEXT, filled in with textContent after the rows are
+    // built: a table's names and values are document content, and they never
+    // pass through markup (placedCellHtml).
+    const ptText: Array<{ v: string; chip?: string }> = []
     for (let i = r0; i < r1; i++) {
       const h = rs.height(i)
       const hst = h === ROW_H ? '' : `;height:${h}px`
@@ -2951,6 +2986,11 @@ export class Grid {
         const hit = this.findHits.has(fk)
           ? (this.findCur === fk ? ' dg-find dg-find-cur' : ' dg-find')
           : ''
+        const ph = this.placed.length ? placedHit(this.placed, i, c) : null
+        if (ph) {
+          cells.push(this.placedCellHtml(ph, v, key, c, this.canvasColW(s, c), hst, inSel, isCursor, hit, ptText))
+          continue
+        }
         let st = `width:${this.canvasColW(s, c)}px;text-align:${canvasAlign(cell, v)}${hst}`
         // A TALL ROW CENTRES ITS TEXT — unless the cell WRAPS, and then this
         // same line hides it. `line-height` set to the row height is how one
@@ -3011,6 +3051,7 @@ export class Grid {
     this.table.innerHTML = body.join('') + this.mergeOverlays(s, ms, rs, lefts, ext, { r0, r1, c0, c1 }) +
       this.canvasOutline(rs, lefts, ext) + this.antsHtml((b) => this.canvasRect(b))
     if (sparks.length) this.drawSparks(sparks)
+    if (this.placed.length) this.paintPlaced(rs, lefts, ext, { r0, r1, c0, c1 }, ptText)
     this.foot.hidden = true
     this.foot.innerHTML = ''
     this.foot.removeAttribute('aria-rowindex')
@@ -3297,6 +3338,88 @@ export class Grid {
     return true
   }
 
+  /**
+   * One cell of a table placed on this grid (placedgrid.ts).
+   *
+   * Header: the column's name and its type chip. Data rows: the value under
+   * the COLUMN's format and alignment, as the dataset grid draws it, banded by
+   * stored row. Totals: the aggregate. The markup carries no document text at
+   * all — `ptText` holds it and `paintPlaced` writes it with textContent.
+   */
+  private placedCellHtml(
+    ph: PlacedHit, v: unknown, key: string, c: number, w: number, hst: string,
+    inSel: boolean, isCursor: boolean, hit: string, ptText: Array<{ v: string; chip?: string }>,
+  ): string {
+    const col = ph.col
+    const part = ph.part === 'header' ? ' dg-pt-h' : ph.part === 'totals' ? ' dg-pt-t' : banded(ph.ri) ? ' dg-pt-r dg-pt-band' : ' dg-pt-r'
+    const align = ph.part === 'header' || !col ? 'left' : alignFor(col.type)
+    const shown = v === null || v === undefined ? ''
+      : isErr(v) ? String(v)
+        : ph.part === 'header' || !col ? String(v)
+          : formatValue(v, col)
+    const idx = ptText.length
+    ptText.push(ph.part === 'header' && col ? { v: shown, chip: TYPE_LABEL[col.type] ?? col.type } : { v: shown })
+    const why = ph.part === 'row' && col && !col.formula ? mistypedWhy(col, v) : null
+    return `<div class="dg-cell dg-pt${part}${isErr(v) ? ' dg-err' : ''}${why !== null ? ` ${INVALID_CLASS}` : ''}` +
+      `${inSel ? ' dg-sel' : ''}${isCursor ? ' dg-cursor' : ''}${hit}" ` +
+      `role="${ph.part === 'header' ? 'columnheader' : 'gridcell'}" aria-colindex="${ariaColIndex(c)}" aria-selected="${inSel}" ` +
+      `tabindex="${isCursor ? 0 : -1}" data-ci="${c}" data-key="${key}" data-pt="${idx}" ` +
+      `style="width:${w}px;text-align:${align}${hst}"><span class="dg-v"></span></div>`
+  }
+
+  /**
+   * The placed tables' text, outline and name tab, laid over the painted rows.
+   *
+   * ONE frame per table in the window, not one per row, so a 100k-row table
+   * costs the same as a three-row one. Built with createElement/textContent:
+   * a table's name is the document's, and it is never markup.
+   */
+  private paintPlaced(
+    rs: { top: (i: number) => number; height: (i: number) => number },
+    lefts: number[], ext: { rows: number; cols: number },
+    win: { r0: number; r1: number; c0: number; c1: number },
+    ptText: Array<{ v: string; chip?: string }>,
+  ): void {
+    this.table.querySelectorAll<HTMLElement>('[data-pt]').forEach((el) => {
+      const t0 = ptText[Number(el.dataset.pt)]
+      if (!t0) return
+      const v = el.firstElementChild as HTMLElement | null
+      if (v) v.textContent = t0.v
+      if (t0.chip !== undefined) {
+        const chip = document.createElement('span')
+        chip.className = 'dg-pt-chip'
+        chip.textContent = t0.chip
+        chip.title = t('Change this column’s type')
+        el.appendChild(chip)
+      }
+    })
+    for (const j of this.placed) {
+      const { rect } = j
+      if (rect.r1 < win.r0 || rect.r0 >= win.r1 || rect.c1 < win.c0 || rect.c0 >= win.c1) continue
+      if (rect.c0 >= ext.cols || rect.r0 >= ext.rows) continue
+      const cR = Math.min(rect.c1, ext.cols - 1)
+      const rB = Math.min(rect.r1, ext.rows - 1)
+      const left = lefts[rect.c0]
+      const top = rs.top(rect.r0)
+      const frame = document.createElement('div')
+      frame.className = 'dg-pt-frame'
+      frame.dataset.table = j.table.id
+      frame.style.left = `${left}px`
+      frame.style.top = `${top}px`
+      frame.style.width = `${lefts[cR + 1] - left}px`
+      frame.style.height = `${rs.top(rB) + rs.height(rB) - top}px`
+      const tab = document.createElement('button')
+      tab.type = 'button'
+      tab.className = 'dg-pt-name'
+      if (rect.r0 === 0) tab.classList.add('dg-pt-name-in')
+      tab.textContent = j.table.name
+      tab.title = t('Select this table')
+      tab.dataset.table = j.table.id
+      frame.appendChild(tab)
+      this.table.appendChild(frame)
+    }
+  }
+
   /** Letters, and a grip between each pair. No type, no filter, no sort: a
    *  spreadsheet's columns are not typed and cannot be — see the header note. */
   private canvasHeader(
@@ -3335,6 +3458,30 @@ export class Grid {
 
   private wireCanvas(s: CanvasSheet, rs: { height: (i: number) => number }): void {
     this.wireDropdowns()
+    // A placed table's name tab selects the whole table; its type chips
+    // retype the column through the app's one retype menu (main.ts).
+    this.table.querySelectorAll<HTMLElement>('.dg-pt-name').forEach((el) => {
+      el.onmousedown = (e) => {
+        e.preventDefault(); e.stopPropagation()
+        const j = this.placed.find((x) => x.table.id === el.dataset.table)
+        if (!j) return
+        this.sel.moveTo(j.rect.r0, j.rect.c0)
+        this.sel.extendTo(j.rect.r1, j.rect.c1)
+        this.paint(); this.announce(); this.focusGrid()
+      }
+    })
+    this.table.querySelectorAll<HTMLElement>('.dg-pt-chip').forEach((el) => {
+      el.onmousedown = (e) => {
+        if (e.button !== 0 || this.store.readOnly) return
+        e.preventDefault(); e.stopPropagation()
+        const cellEl = el.closest<HTMLElement>('.dg-cell')
+        const row = Number(cellEl?.parentElement?.dataset.row)
+        const ph = placedHit(this.placed, row, Number(cellEl?.dataset.ci))
+        if (!ph?.col) return
+        const r = el.getBoundingClientRect()
+        this.onRetype?.(ph.col, r.left, r.bottom)
+      }
+    })
     const handle = this.table.querySelector<HTMLElement>('.dg-handle')
     if (handle) {
       handle.onmousedown = (e) => {
@@ -3490,13 +3637,130 @@ export class Grid {
       : { op: 'setCanvasSizes', sheet: s.id, rows: { [key]: px } })
   }
 
+  /** Is (row, col) inside a table placed on the grid on screen? */
+  placedAt(row: number, col: number): boolean {
+    return this.placed.length > 0 && placedHit(this.placed, row, col) !== null
+  }
+
+  /** What a canvas cell SHOWS — inside a placed table, the table's value. */
+  shownAt(row: number, col: number): unknown {
+    return this.cvValueAt(row, col)
+  }
+
+  /**
+   * Canvas patches built outside the grid (Paste Special, Text to Columns, the
+   * Cell panel, ⌘B), routed past the tables placed on it exactly as
+   * `writeCanvas` routes its own — see placedgrid.ts `routeCanvasPatches`.
+   */
+  routeCanvasPatches(patches: Patch | readonly Patch[], how: 'content' | 'look' = 'content'): Patch[] {
+    const list = Array.isArray(patches) ? patches as readonly Patch[] : [patches as Patch]
+    const s = this.canvas
+    if (!s || !this.placed.length) return [...list]
+    return routeCanvasPatches(this.placed, s.id, list, how, coerceForColumn).patches
+  }
+
   /** Write cells into a canvas sheet. One patch, one undo step. */
   private writeCanvas(cells: Record<string, CanvasCell | null>, run?: string): void {
     const s = this.canvas
     if (!s || this.store.readOnly || !Object.keys(cells).length) return
-    const p: Patch = { op: 'setCanvasCells', sheet: s.id, cells }
+    // Inside a placed table the write goes to the TABLE, never to the grid
+    // cell hidden under it (placedgrid.ts `routeCanvasWrite`). One commit
+    // either way, so one ⌘Z undoes a paste that straddles a table's edge.
+    const routed = routeCanvasWrite(this.placed, cells, coerceForColumn)
+    const list: Patch[] = [...routed.patches]
+    if (Object.keys(routed.canvas).length) list.unshift({ op: 'setCanvasCells', sheet: s.id, cells: routed.canvas })
+    if (!list.length) return
+    const p: Patch | Patch[] = list.length === 1 ? list[0] : list
     if (run) this.store.runEdit(run, p)
     else this.store.commit(p)
+  }
+
+  /** Why a placed cell will not take what was typed, in words. */
+  private placedRefusalText(why: PlacedRefusal): string {
+    switch (why) {
+      case 'header': return t('This is the table’s header row. Its column names are edited from the table’s own sheet.')
+      case 'totals': return t('This is the table’s totals row. It is computed from the column.')
+      case 'computed': return t('This column is calculated by its formula, so its cells are not typed into.')
+      case 'formula': return t('A formula in a table belongs to the whole column. Type a value here, or add a formula column.')
+      default: return t('This cell is no longer part of the table.')
+    }
+  }
+
+  /**
+   * Edit one cell of a placed table: the grid's editor, the TABLE's write.
+   *
+   * The same gestures as `editCanvas` (Enter down, Tab right, Escape abandons)
+   * — the reader is on a grid and the keys must not change meaning at a
+   * table's edge — but the commit is the dataset path's: `setCells` on the
+   * table, the value coerced by the COLUMN's type, one undo step.
+   */
+  private editPlaced(ph: PlacedHit, row: number, col: number, cell: HTMLElement, seed?: string): void {
+    if (ph.part !== 'row' || !ph.col || ph.col.formula) {
+      // Nothing to edit here: say so where the reader is looking, and leave
+      // the cell as it was — the refusal tip is the dataset grid's own.
+      const why = this.placedRefusalText(ph.part !== 'row' ? ph.part : !ph.col ? 'gone' : 'computed')
+      this.refuse(cell, why)
+      // no editor is open, so there is nothing for Esc to cancel
+      if (this.refuseTip) this.refuseTip.textContent = why
+      cell.classList.remove('dv-refused')
+      const shown = this.refuseTip
+      setTimeout(() => { if (this.refuseTip === shown) this.dropRefusalTip() }, 2600)
+      return
+    }
+    this.cvEditing = { row, col }
+    cell.classList.add('dg-editing')
+    cell.contentEditable = 'true'
+    cell.textContent = seed !== undefined ? seed : this.cvSourceAt(row, col)
+    cell.focus()
+    const range = document.createRange()
+    range.selectNodeContents(cell)
+    if (seed !== undefined) range.collapse(false)
+    getSelection()?.removeAllRanges()
+    getSelection()?.addRange(range)
+    let done = false
+    const finish = (write: boolean, move?: 'down' | 'up' | 'right' | 'left') => {
+      if (done || !this.cvEditing) return
+      const typed = cell.textContent ?? ''
+      // Re-judged against the LIVE document: a peer may have moved the table.
+      const live = placedHit(placedList(this.store.doc, this.sheetId), row, col)
+      let patches: Patch[] = []
+      if (write && live) {
+        if (live.col && !live.col.formula && live.part === 'row') {
+          const why = this.refusal(columnRule(live.col), coerceForColumn(typed, live.col.type))
+          if (why !== null) { this.refuse(cell, why); return }
+        }
+        const r = placedTextPatch(live, typed, coerceForColumn)
+        if ('refused' in r) { this.refuse(cell, this.placedRefusalText(r.refused)); return }
+        patches = r.patches
+      }
+      cell.classList.remove('dv-refused')
+      cell.removeAttribute('title')
+      this.dropRefusalTip()
+      done = true
+      this.cvEditing = null
+      cell.contentEditable = 'false'
+      cell.classList.remove('dg-editing')
+      cell.onblur = null
+      if (patches.length) {
+        this.store.runEdit(`pt:${row}:${col}`, patches)
+        this.store.endRun()
+      }
+      if (move) {
+        if (move === 'right' || move === 'left') this.sel.tab(move === 'left')
+        else this.sel.enter(move === 'up')
+        this.scrollIntoView()
+      }
+      this.paint()
+      this.announce()
+      this.focusGrid()
+    }
+    cell.onblur = () => finish(true)
+    cell.onkeydown = (e) => {
+      e.stopPropagation()
+      if (e.key === 'Enter') { e.preventDefault(); finish(true, e.shiftKey ? 'up' : 'down'); return }
+      if (e.key === 'Tab') { e.preventDefault(); finish(true, e.shiftKey ? 'left' : 'right'); return }
+      if (e.key === 'Escape') { e.preventDefault(); finish(false) }
+    }
   }
 
   /**
@@ -3510,6 +3774,8 @@ export class Grid {
   private editCanvas(row: number, col: number, cell: HTMLElement, seed?: string): void {
     const s = this.canvas
     if (!s || this.store.readOnly || this.cvEditing) return
+    const ph = this.placed.length ? placedHit(this.placed, row, col) : null
+    if (ph) { this.editPlaced(ph, row, col, cell, seed); return }
     this.cvEditing = { row, col }
     const key = canvasKey(row, col)
     cell.classList.add('dg-editing')
@@ -3605,6 +3871,9 @@ export class Grid {
       for (let c = b.left; c <= b.right; c++) {
         const key = canvasKey(r, c)
         const had = s.cells[key]
+        // A placed table's cell is the TABLE's: routed there by writeCanvas,
+        // whatever the hidden grid cell under it holds.
+        if (this.placed.length && placedHit(this.placed, r, c)) { cells[key] = null; continue }
         if (had === undefined) continue      // never written: writing a delete
         cells[key] = canvasCellClear(had)    // for it would be a key to remove
       }

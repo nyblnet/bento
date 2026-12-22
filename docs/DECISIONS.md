@@ -18772,3 +18772,30 @@ and its mutant rig.
 - **.xlsx.** A worksheet imports as a DATASET (no merges there; `<mergeCells>` still finds the header and is reported)
   and export writes datasets only. Merges therefore ride the spreadsheet-kind .xlsx path when it exists
   (docs/dash-sheet-kinds.md); `mergesFromXlsx` / `mergeCellsXml` in `dash/src/xlsx.ts` are that path's codec, tested now.
+
+## 2026-12-21 — dash: how a table placed on a grid is drawn and written
+
+Settled with the first rendering of `TableSheet.placed` (docs/dash-unified.md build order 2,
+`dash/src/placedgrid.ts`):
+
+- **A write inside a placed table's rectangle goes to the TABLE, never to the grid cell under it.** Typing,
+  paste, fill and Delete all route through `routeCanvasWrite`: data cells become `setCells` on the table with
+  the column's coercion; header, totals and calculated-column cells are dropped. The grid's hidden cells are
+  kept untouched, as the doc's Collisions section requires. Any new canvas write path must go through
+  `Grid.writeCanvas` (which routes) or, when the patch is built outside the grid (Paste Special, Text to
+  Columns, the Cell panel, Cmd+B), through `Grid.routeCanvasPatches(p, 'content' | 'look')` before
+  `store.commit` — never commit `setCanvasCells` straight onto a grid that may carry a table. A per-cell look
+  or number format inside a table is dropped (its look is the table's banding and column format). Reads
+  follow the same rule: a copy or split inside a table takes what the table SHOWS, never the hidden cells.
+- **Tab moves are counted in tabs on screen.** Placed tables have no tab, so a drag gap or Move left/right is
+  mapped onto `doc.sheets` by `stripMovePatches`; a doc-index move would swap with a hidden table.
+- **A formula typed into a placed table's data cell is refused**, not stored as a per-cell override: an
+  override is evaluated in the table's own coordinates (placedsource.ts KNOWN LIMIT), so `=A1` typed at E5
+  would silently mean another cell. Excel's answer (a typed formula becomes a calculated column) is a later
+  change, not this one.
+- **Tab strip:** a table whose placement is honoured (`isTab` false) has no tab, except while it is the sheet
+  on screen; the ☰ list still lists and opens it as its own sheet, so chart, pivot and the dataset tools stay
+  reachable for it.
+- **New tables** are named `Table1`, `Table2`… (unique without case among sheet names, not localized, like a
+  function name) with `Column1`… text columns; Insert ▸ Table asks before hiding filled cells and refuses an
+  overlap.
