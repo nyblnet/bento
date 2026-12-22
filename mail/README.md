@@ -103,7 +103,9 @@ Three rules the format is built on:
   it out of every file (DECISIONS 2026-12-21).
 - `src/send.ts`: Send through a JMAP account, with Undo send: the message
   waits in memory, never on the server, for the undo window; a failure goes
-  back to Drafts (DECISIONS 2026-12-21, "sending is send-now").
+  back to Drafts (DECISIONS 2026-12-21, "sending is send-now"). An
+  invitation's answer (`src/invite.ts`) uses the same hold when an account
+  sends as the address invited, and is a reply draft otherwise.
 - `src/snooze.ts`: snooze, remind me if no reply, Reply later: the natural-language
   time parser ("tomorrow 9am", "in 3 days", "dec 24") in the viewer's zone, the
   presets, and when a conversation comes back. Pure. `src/mail-snooze.ts` is its

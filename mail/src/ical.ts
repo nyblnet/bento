@@ -1385,7 +1385,7 @@ export function serializeIcs(events: CalEvent[], opts?: { method?: string; name?
   return finishCalendar(L);
 }
 
-export function makeReply(ev: CalEvent, attendeeAddr: string, status: 'accepted' | 'declined' | 'tentative', name?: string): string {
+export function makeReply(ev: CalEvent, attendeeAddr: string, status: 'accepted' | 'declined' | 'tentative', name?: string, comment?: string): string {
   const L: string[] = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//bento//mail//EN', 'CALSCALE:GREGORIAN', 'METHOD:REPLY'];
   try {
     const addr = parseAddr(String(attendeeAddr ?? ''));
@@ -1404,6 +1404,10 @@ export function makeReply(ev: CalEvent, attendeeAddr: string, status: 'accepted'
       if (ev.organizer && ev.organizer.addr) L.push(organizerLine(ev.organizer));
       const known = Array.isArray(ev.attendees) ? ev.attendees.find((a) => a && a.addr === addr) : undefined;
       L.push(attendeeLine({ addr, name: name !== undefined ? name : known ? known.name : '', status: own(PARTSTAT_OUT, status) ? status : 'tentative' }));
+      // The replier's note to the organiser (RFC 5546 allows COMMENT in a REPLY). Text only.
+      // eslint-disable-next-line no-control-regex
+      const note = typeof comment === 'string' ? comment.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim() : '';
+      if (note) L.push('COMMENT:' + escText(note));
       L.push('END:VEVENT');
     }
   } catch { /* fall through with a valid, empty reply */ }

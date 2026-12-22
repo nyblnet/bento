@@ -21,6 +21,10 @@
 //      Not sent: it is put in the document's Drafts, and a message that stays
 //      on screen says why, in the app's own words.
 //
+// An invitation's answer (invite.ts) goes through the same hold, with its own
+// toast words, a key (a second answer replaces the one waiting) and a check
+// that what it answers still stands when the hold ends.
+//
 // The hold length is a viewer preference (localStorage), never the file's.
 // Everything on screen is built with textContent.
 
@@ -68,8 +72,8 @@ let engine: SyncEngine | null = null;
 let app: AppContext | null = null;
 
 /** Can `addr` be sent from, and through which account? */
-export function route(addr: string): SendRoute {
-  return engine ? engine.sender(addr) : { ok: false, why: 'none' };
+export function route(addr: string, exact = false): SendRoute {
+  return engine ? engine.sender(addr, exact) : { ok: false, why: 'none' };
 }
 
 /** Called whenever what route() answers may have changed. Returns the unsubscribe. */
@@ -117,6 +121,13 @@ export interface Outgoing {
   reopen(): void;
   /** into the document's Drafts, as one named step */
   toDrafts(label: string): void;
+  /** what the toast says while it waits ('Sending…') and once it went ('Message sent') */
+  label?: string;
+  sent?: string;
+  /** one held message per key: withdraw() takes back the one held under it */
+  key?: string;
+  /** asked when the hold ends: false drops it unsent (what it was for was undone meanwhile) */
+  stillWanted?: () => boolean;
 }
 
 interface Held { o: Outgoing; deadline: number; timer: number }
@@ -125,6 +136,7 @@ let inflight = 0;
 
 let bar: HTMLElement | null = null;
 let barCount: HTMLElement | null = null;
+let barLabel: HTMLElement | null = null;
 let ticker = 0;
 
 function paint(): void {
@@ -132,6 +144,7 @@ function paint(): void {
   const h = held.at(-1);
   bar.hidden = !h;
   document.body.classList.toggle('m-sending', !!h);
+  if (barLabel) barLabel.textContent = h?.o.label ?? t('Sending…');
   if (!h) { clearInterval(ticker); ticker = 0; return; }
   const left = Math.max(0, Math.ceil((h.deadline - Date.now()) / 1000));
   barCount.textContent = held.length > 1 ? t('{n} s · {m} messages', { n: left, m: held.length }) : t('{n} s', { n: left });
@@ -157,6 +170,17 @@ export function undoSend(): boolean {
   return true;
 }
 
+/** Take back the message held under `key`, if any (its reopen() runs). */
+export function withdraw(key: string): boolean {
+  const i = held.findIndex((h) => h.o.key === key);
+  if (i < 0) return false;
+  const [h] = held.splice(i, 1);
+  clearTimeout(h.timer);
+  paint();
+  h.o.reopen();
+  return true;
+}
+
 /** Messages held or on their way: what leaving now would affect. */
 export const sending = (): number => held.length + inflight;
 
@@ -167,6 +191,7 @@ function release(h: Held): void {
   paint();
   if (!engine || !app) return;
   const ctx = app;
+  if (h.o.stillWanted && !h.o.stillWanted()) { ctx.toast(t('Not sent: what it answered was undone.')); return; }
   inflight++;
   engine.send({ accountId: h.o.accountId, identityId: h.o.identityId, raw: h.o.raw }).then(() => {
     const id = h.o.draftId;
@@ -175,7 +200,7 @@ function release(h: Held): void {
         for (const f of doc.folders) f.messages = f.messages.filter((m) => m.id !== id);
       }, t('Send message'));
     }
-    ctx.toast(t('Message sent'));
+    ctx.toast(h.o.sent ?? t('Message sent'));
   }, (e: unknown) => {
     const reason: SendReason = e instanceof SendError ? e.reason : 'failed';
     h.o.toDrafts(t('Message not sent'));
@@ -191,7 +216,7 @@ export function mountSend(ctx: AppContext, sync: SyncEngine): void {
   app = ctx;
   bar = el('div', 'm-sendbar');
   bar.hidden = true;
-  const label = el('span', 'm-sendbar-text', t('Sending…'));
+  const label = barLabel = el('span', 'm-sendbar-text', t('Sending…'));
   label.setAttribute('role', 'status');
   barCount = el('span', 'm-sendbar-count');
   barCount.setAttribute('aria-hidden', 'true');

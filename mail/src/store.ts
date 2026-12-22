@@ -161,6 +161,14 @@ export class Store {
     return true;
   }
 
+  /** Forget the redo step on top when it is `label`: what it did outside the
+   *  document was called off (an invitation answer whose reply was not sent),
+   *  so redoing it would bring back half of it. */
+  dropRedo(label: string): void {
+    if (label && this.#redo.at(-1)?.label === label) this.#redo.pop();
+    this.#emit('undo');
+  }
+
   redo(): boolean {
     const s = this.#redo.pop();
     if (!s) return false;
