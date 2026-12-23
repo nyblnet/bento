@@ -2054,12 +2054,26 @@ export class Editor {
 
   /** Go live, then write a copy to send; without a copy the deck is as it was. */
   private async sharing(write: () => Promise<boolean>): Promise<void> {
-    const before = shareState(this.store)
-    await this.goLive()
-    let written = false
-    try { written = await write() } finally {
-      if (!written) this.saveSoon = false
-      if (this.session) settleShare(this.session, this.store, before, written)
+    // one at a time: settling a first, cancelled one would switch off what a
+    // second had just sent a copy of
+    if (this.shareBusy) return
+    this.shareBusy = true
+    try {
+      const settle = this.settleAfter()
+      await this.goLive()
+      let written = false
+      try { written = await write() } finally { settle(written) }
+    } finally { this.shareBusy = false }
+  }
+  private shareBusy = false
+
+  /** Note how sharing stands; the answer settles it once the action is over. */
+  private settleAfter(): (done: boolean) => void {
+    const before = shareState(this.store), docId = this.store.doc.docId
+    return (done) => {
+      if (!done) this.saveSoon = false
+      // another deck was opened meanwhile: its sharing is its own
+      if (this.session && this.store.doc.docId === docId) settleShare(this.session, this.store, before, done)
       this.wireOnlineStatus()
     }
   }
@@ -3314,10 +3328,13 @@ export class Editor {
       presenter: {
         start: async () => {
           // no show, no sharing: refused or failed, the deck is as it was
-          const before = shareState(this.store)
+          const c = this.store.doc.collab
+          if (c && !(c.v === 2 && c.ownerPriv)) throw new Error('only the deck owner can broadcast')
+          const settle = this.settleAfter()
           let started = false
           try {
             await this.goLive()
+            session.tellTabs() // now, not once it has started: that can wait on the relay
             const ticket = await this.audienceTicket()
             if (!ticket) throw new Error('only the deck owner can broadcast')
             await session.startShow({
@@ -3329,11 +3346,7 @@ export class Editor {
               snapshot: () => ({ doc: projectDoc(this.store.doc, ticket).doc }),
             })
             started = true
-          } finally {
-            if (!started) this.saveSoon = false
-            settleShare(session, this.store, before, started) // started: tells the other tabs
-            this.wireOnlineStatus()
-          }
+          } finally { settle(started) }
         },
         stop: () => session.endShow(),
         verbs: () => session.show,

@@ -80,7 +80,7 @@ async function arrive(kind, route, { sharedOnce = false } = {}) {
     const actions = [...pop.querySelectorAll('.ed-share-btn')].map((b) => b.getAttribute('aria-label') ?? b.textContent.trim())
     const me = pop.querySelector('.ed-share-me')?.textContent ?? ''
     btn.click()
-    return { role: window.bento.doc.collab?.role, shared: window.bento.doc.collab?.shared, actions, me, locked: document.body.classList.contains('ed-reader'), banners: document.querySelectorAll('.ed-reader-banner').length }
+    return { role: window.bento.doc.collab?.role, shared: window.bento.doc.collab?.shared, room: window.bento.doc.collab?.room, actions, me, locked: document.body.classList.contains('ed-reader'), banners: document.querySelectorAll('.ed-reader-banner').length }
   })
   await p.close()
   return { ...r, errors }
@@ -118,6 +118,7 @@ try {
   console.log('\nan owner copy nobody has shared, dropped onto the editor\n')
   {
     const r = await arrive('unshared', 'drop')
+    ok(r.room === base.room && r.shared === false, `it arrived (room ${r.room})`)
     ok(!r.locked && /Owner/.test(r.me) && UNSHARED_ACTIONS.every((a) => r.actions.includes(a)) && !r.actions.includes(RESET), `the owner's actions but “${RESET}” (${r.actions.join(', ')})`)
   }
   console.log('\nreader copy dropped onto the editor\n')

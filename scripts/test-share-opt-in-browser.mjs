@@ -204,6 +204,7 @@ try {
         window.showSaveFilePicker = async () => {
           window.asked++
           if (how === 'cancel') throw new DOMException('cancelled', 'AbortError')
+          if (how === 'hold') await new Promise((_, no) => { window.cancelIt = () => no(new DOMException('cancelled', 'AbortError')) })
           return { name: 'copy.bento.html', kind: 'file', createWritable: async () => {
             if (how === 'error') throw new DOMException('disk full', 'QuotaExceededError')
             const parts = []
@@ -242,6 +243,40 @@ try {
         ok(s.wrote && s.on === true && s.online && collabOf(f).on === true && await opens(f) === 1, `a member who stopped, copy written: live again, and the copy connects (on ${s.on})`)
         await x.close()
       }
+      for (const [who, file] of [['a member', stopped], ['an owner', plain]]) {
+        // pressed again while its dialog is open: one share at a time, or the first
+        // one's cancel would switch off what the second had sent out
+        const x = await start(file)
+        await dialog(x.p, 'hold')
+        await press(x.p, 'Invite to edit…'); await x.p.waitForTimeout(600)
+        const held = await now(x)
+        await press(x.p, 'Invite to edit…'); await x.p.waitForTimeout(600)
+        const twice = await now(x)
+        await x.p.evaluate(() => window.cancelIt()); await x.p.waitForTimeout(600)
+        const s = await now(x)
+        await dialog(x.p, 'write'); await press(x.p, 'Invite to edit…'); await x.p.waitForTimeout(1000)
+        const after = await now(x)
+        ok(held.asked === 1 && held.on === true && twice.asked === 1 && s.on === false && !s.online && after.wrote && after.on === true, `${who} presses Invite twice: one dialog (${twice.asked}), off when it is cancelled, and it works again after`)
+        await x.close()
+      }
+      {
+        // another deck is opened while the dialog waits: its sharing is its own
+        const other = as('other', {}), html = readFileSync(other, 'utf8').replace(/"docId":"[^"]+"/, '"docId":"another-deck-0001"')
+        const x = await start(stopped)
+        await dialog(x.p, 'hold')
+        await press(x.p, 'Invite to edit…'); await x.p.waitForTimeout(600)
+        await x.p.evaluate(async (html) => {
+          const dt = new DataTransfer(); dt.items.add(new File([html], 'other.bento.html', { type: 'text/html' }))
+          const at = document.querySelector('.ed-canvas-wrap')
+          for (const k of ['dragover', 'drop']) at.dispatchEvent(new DragEvent(k, { bubbles: true, cancelable: true, dataTransfer: dt }))
+        }, html)
+        await x.p.waitForTimeout(1200)
+        const id = await x.p.evaluate(() => window.bento.doc.docId), was = await now(x)
+        await x.p.evaluate(() => window.cancelIt()); await x.p.waitForTimeout(700)
+        const s = await now(x)
+        ok(id === 'another-deck-0001' && was.on === true && s.on === true, `another deck opened meanwhile, then cancelled: that one stays live (${id}, on ${s.on})`)
+        await x.close()
+      }
       {
         // no file dialog at all: the download IS the copy, never a cancel
         const x = await start(stopped)
@@ -261,7 +296,7 @@ try {
         const pressed = await speaker?.evaluate(() => { const b = document.querySelector('[data-nav="live"]'); b?.click(); return !!b })
         await x.p.waitForTimeout(1200)
         const s = await now(x)
-        ok(speaker && s.on === false && !s.online, `a member who stopped, trying to broadcast: still stopped (button ${pressed}, on ${s.on})`)
+        ok(speaker && pressed && s.on === false && !s.online && x.sockets.length === 0, `a member who stopped, trying to broadcast: still stopped, and never connected (on ${s.on}, ${x.sockets.length} sockets)`)
         await x.close()
       }
     }
