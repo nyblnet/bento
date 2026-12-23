@@ -74,10 +74,8 @@ export interface AboutHooks extends SettingsHooks {
   /** Point the grid at another sheet (and repaint it). */
   showSheet: (id: string) => void
   /**
-   * The document changed outside `Store.commit`. Document properties are
-   * written straight onto `doc.meta` (see setMeta), so nothing emits `doc` for
-   * them and the dirty flag would never light — which means "close the tab and
-   * lose it" for a field the author just typed.
+   * The file is behind the screen. (Document properties were once written straight
+   * onto `doc.meta`, where nothing else lit the dirty flag.)
    */
   onDirty: () => void
 }
@@ -276,12 +274,13 @@ export function openAbout(hooks: AboutHooks): void {
   card.append(d.h(t('Document properties')))
   const setMeta = (key: string, v: string) => {
     if (store.readOnly) return
-    const meta: DocMeta = store.doc.meta ?? (store.doc.meta = {})
+    const meta: DocMeta = { ...store.doc.meta }
     if (v) meta[key] = v
     else delete meta[key]
-    // an empty object is noise in a file whose bytes are the budget
-    if (!Object.keys(meta).length) delete store.doc.meta
-    store.touch()
+    // An edit like any other: written straight onto the document it reached nobody
+    // in a live workbook, and a copy that came back lost it. An empty object is
+    // noise in a file whose bytes are the budget.
+    store.commit(Object.keys(meta).length ? { op: 'setDocProps', props: { meta } } : { op: 'setDocProps', props: {}, drop: ['meta'] })
     hooks.onDirty()
   }
   const META: Array<[string, string]> = [

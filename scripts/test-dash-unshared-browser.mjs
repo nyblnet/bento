@@ -286,6 +286,14 @@ try {
         const back = await p.evaluate(() => window.bento.doc.sheets.length)
         ok(m[1] > n[0] && m[2] === n[1] + 1 && back === n[1], `an imported file is sent to the others, and undo takes it back (${n[0]} → ${m[1]} frames; sheets ${n[1]} → ${m[2]} → ${back})`)
       }
+      {
+        const n = await p.evaluate(() => window.__sent.filter((x) => /"p":1/.test(x)).length)
+        await p.locator('.dx-mark').first().click()
+        await p.locator('.dx-about-in').first().fill('Somebody'); await p.keyboard.press('Tab'); await p.waitForTimeout(250)
+        const m = await p.evaluate(() => window.__sent.filter((x) => /"p":1/.test(x)).length)
+        await p.keyboard.press('Escape')
+        ok(m > n && (await p.evaluate(() => window.bento.doc.meta?.author)) === 'Somebody', `a property typed in About is sent too (${n} → ${m})`)
+      }
       const f = await saveMenu(p, 'Save as new workbook…')
       const t = await after(p)
       ok(t.sent === 0 && t.open === 0 && t.word === 'Share', `“Save as new workbook…” leaves the room: its edits go nowhere, and the button is right (${JSON.stringify(t)})`)
