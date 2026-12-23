@@ -25,6 +25,7 @@
 
 import { SaveQueue } from '../../kernel/src/savequeue.ts'
 import type { DashDoc } from './model.ts'
+import { withUsedWords } from './words.ts'
 import type { Store } from './store.ts'
 
 export interface Saving {
@@ -58,7 +59,7 @@ export function savingFor(store: Store): Saving {
 
 /** The workbook as a file holds it, for the paths that write one outside the queue. */
 export function fileCopy(store: Store): DashDoc {
-  const doc = JSON.parse(JSON.stringify(store.doc)) as DashDoc
+  const doc = JSON.parse(JSON.stringify(withUsedWords(store.doc))) as DashDoc
   savingFor(store).stamp?.(doc)
   return doc
 }
@@ -129,6 +130,7 @@ export async function saveRevision<T>(
       if (saving.superseded) return SUPERSEDED
       // here, where every write of the open file passes, and in the same turn the
       // snapshot was taken
+      snapshot.sheets = withUsedWords(snapshot).sheets // the text of what was deleted stays here
       saving.stamp?.(snapshot)
       const value = await write(snapshot)
       if (landed(value) === 'open-file') ack.adopt(snapshot)

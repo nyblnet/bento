@@ -22,6 +22,7 @@
 
 import type { Store, Patch } from '../store.ts'
 import type { DashDoc } from '../model.ts'
+import { withUsedWords } from '../words.ts'
 import { DashSync, SYNC_V, DOC_NODE, LOCAL_ONLY_DOC_KEYS, committableList, type Op, type SyncStateJSON } from './crdt.ts'
 import { collabOf, copyCanWrite, mintCollab } from './online.ts'
 import { contentHash, readState, sameContent, type SavedSync } from './origin.ts'
@@ -744,7 +745,7 @@ export class SyncSession {
   snapshot(): { doc: DashDoc; state: SyncStateJSON } {
     this.begin()
     // LOCAL_ONLY_DOC_KEYS is also the receive filter (crdt.ts), so send and receive match
-    const doc = JSON.parse(JSON.stringify(this.store.doc)) as Record<string, unknown>
+    const doc = JSON.parse(JSON.stringify(withUsedWords(this.store.doc))) as Record<string, unknown>
     for (const k of LOCAL_ONLY_DOC_KEYS) delete doc[k]
     const state = JSON.parse(JSON.stringify(this.state.toJSON())) as SyncStateJSON
     const docRegs = (state.regs as Record<string, Record<string, unknown>> | undefined)?.[DOC_NODE]

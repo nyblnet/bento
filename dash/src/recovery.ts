@@ -47,6 +47,7 @@
 // callers, so they cannot drift apart again.
 
 import './recovery.css'
+import { withUsedWords } from './words.ts'
 import { getRecovery, clearRecovery, clearVersions, recoveryLooksOlder, type Snapshot } from '../../kernel/src/autosave.ts'
 import { isBodySealed } from '../../kernel/src/save.ts'
 import { planReplace } from './about.ts'
@@ -92,7 +93,8 @@ export const VOLATILE_KEYS = ['modified', 'collab'] as const
 export function contentKey(doc: DashDoc): string {
   const skip = new Set<string>(VOLATILE_KEYS)
   const rest: Record<string, unknown> = {}
-  for (const [k, v] of Object.entries(doc)) if (!skip.has(k)) rest[k] = v
+  // (a file or a backup written before words.ts lists words no row uses)
+  for (const [k, v] of Object.entries(withUsedWords(doc))) if (!skip.has(k)) rest[k] = v
   return stable(rest)
 }
 

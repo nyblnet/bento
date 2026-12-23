@@ -19390,3 +19390,19 @@ Guarded by `scripts/test-share-opt-in.ts` and `scripts/test-share-opt-in-browser
 - **Why.** Chromium refuses a value over 127 MiB (133,169,152 bytes serialized) by aborting the transaction with no
   event on the request, so a promise waiting on the request never settled, and whatever awaited it never went on.
   And a request can succeed in a transaction that then aborts, which was reported as stored.
+
+## 2026-12-23 — a file dash writes holds only the words still in it
+
+- **What.** A text column stores each word once (`enc: 'dict'`). Deleting a row or typing over a cell left the word in
+  that list, in every file and every copy. The list is now made again on the copy being written (`withUsedWords`,
+  words.ts): every save, share copy, template, export, the crash backup, the version history, "Copy document JSON",
+  and the snapshot a session uploads.
+- **Never on the open workbook.** Undo and a live session point into the list by number.
+- **Same format, same order.** Older builds read it, and two copies with different lists merge: values travel, not
+  numbers.
+- **The exception, on purpose:** the sync state in a shared workbook's own file and in an invite (dash-collab.md §6.5).
+
+## 2026-12-23 — a workbook nobody has shared carries no sync state
+
+- **Owner's decision.** Two copies of a never-shared workbook, edited apart and shared later, do not merge. With the
+  state in the file they would; but it would keep deleted text in files nobody has shared, where nobody expects it.

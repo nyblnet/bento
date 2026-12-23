@@ -57,6 +57,7 @@ import { showChangesSince } from './cellhistoryui.ts'
 // main.ts that a future edit could quietly forget to pass, which would put the
 // two restore paths straight back into disagreeing about reversibility.
 import { offerUndoRestore, restoredWorkbook } from './recovery.ts'
+import { withUsedWords } from './words.ts'
 import { t } from './i18n.ts'
 import { firstDrawable } from './placement.ts'
 import { docBudget, docBytes, parseDoc, rowCount, type DashDoc, type DocMeta , docForExport } from './model.ts'
@@ -195,7 +196,7 @@ export async function rememberVersion(doc: DashDoc): Promise<void> {
   if (isBodySealed()) return
   if (Date.now() - lastVersionAt < VERSION_EVERY_MS) return
   lastVersionAt = Date.now()
-  await addVersion(doc)
+  await addVersion(withUsedWords(doc))
 }
 
 // --- the dialog ---------------------------------------------------------------
@@ -401,7 +402,7 @@ export function openVersionHistory(hooks: AboutHooks): void {
  * copied, or null when the browser refused the clipboard.
  */
 export async function copyDocJson(doc: DashDoc): Promise<string | null> {
-  const text = JSON.stringify(docForExport(doc), null, 2)
+  const text = JSON.stringify(withUsedWords(docForExport(doc)), null, 2)
   try {
     if (!navigator.clipboard) return null
     await navigator.clipboard.writeText(text)

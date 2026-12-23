@@ -308,6 +308,12 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-snapshot-collab.ts
 
+    - name: bento/dash a written copy holds only the words still in it
+      # A deleted row's text, a typed-over cell's, a removed column's or tab's: read
+      # as raw text in every kind of copy, and undo still brings it back.
+      shell: bento-step {0}
+      run: node scripts/test-dash-words.ts
+
     - name: bento/dash copies edited apart come together
       # Whole windows against the real relay code: two saved copies edited apart
       # and taken live end the same, with both edits; what a file carries and

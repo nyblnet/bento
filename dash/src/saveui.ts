@@ -62,6 +62,7 @@ import { duplicateWorkbook, openVersionHistory, openReplaceJson, copyDocJson, ty
 import { ICONS, menuLabel } from './icons.ts'
 import { docBytes, docBudget, type DashDoc } from './model.ts'
 import type { Store } from './store.ts'
+import { withUsedWords } from './words.ts'
 import { mintCollab } from './sync/online.ts'
 import { t } from './i18n.ts'
 
@@ -369,7 +370,7 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
  */
 export async function writeExport(doc: DashDoc, suffix: string, done: string): Promise<void> {
   try {
-    const ok = await writeUpdatedFileAs(await serializeAuto(doc), doc, { suffix })
+    const ok = await writeUpdatedFileAs(await serializeAuto(withUsedWords(doc)), doc, { suffix })
     if (ok) toast(done)
   } catch (err) {
     console.error(err)

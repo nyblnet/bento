@@ -108,6 +108,7 @@ import { rangeKeys, stylePatch } from './cellprops.ts'
 import { openRemoveDuplicates, trimSelection } from './dedupeui.ts'
 import { mountComments, flatComments } from './comments.ts'
 import { mountRecovery, recoveryOffNotice } from './recovery.ts'
+import { withUsedWords } from './words.ts'
 import { mountDropOpen } from './dropopen.ts'
 import { Grid, canvasKey, coerceForColumn, CANVAS_MAX_ROWS, CANVAS_MAX_COLS } from './grid.ts'
 import { placeTable, type PlaceTableArgs } from './placedui.ts'
@@ -1703,7 +1704,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
         // debounced edit would be noise, and the fact does not change during a
         // session — but somebody editing for an hour on the assumption that a
         // crash costs them nothing deserves to know it costs them everything.
-        void putRecovery(store.doc).then((stored) => {
+        void putRecovery(withUsedWords(store.doc)).then((stored) => {
           // A REFUSED copy (too large for the per-document store) is a different
           // fact from a browser with no storage, and has its own message — see
           // onRecoveryOff below. Saying "this browser will not keep a backup"
@@ -1868,7 +1869,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
         // the state and the content have to be of one moment
         for (let at = -1; at !== store.revision;) {
           at = store.revision
-          out = await inviteCopy(store.doc)
+          out = await inviteCopy(withUsedWords(store.doc))
           if (!out) break
           if (at === store.revision) sync.stampInto(out, { edits: false })
         }

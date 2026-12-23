@@ -26,6 +26,11 @@ The version that came out of watching somebody use 0.2.0.
 - **Going live in one window takes the workbook's other windows live too.** They
   are the same workbook, but the second one's edits were not passed on, and
   saving it wrote the file as not shared. Stop sharing is still for one window.
+- **Deleted text is no longer in the files.** A deleted row's text, or what a
+  cell said before you typed over it, stayed inside every file dash wrote, a
+  view-only copy for somebody else included. Undo still brings it back. The file
+  of a shared workbook is the exception: what lets copies combine includes text
+  that was deleted. A view-only or reading copy never has it.
 - **Copies of a shared workbook edited apart come together.** Two people who
   edited saved copies and went live later each kept their own version for good.
   The file of a shared workbook now holds what is needed to combine them: which

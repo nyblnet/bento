@@ -260,6 +260,13 @@ state, `h`, a hash of the content it describes, and `log`, the edits the relay i
 not known to hold. `SyncSession.attach` takes it out of the open document, and
 ignores one whose hash or shape is wrong. DECISIONS 2026-12-23 says who carries it.
 
+**A shared workbook's file holds deleted text.** The state keeps the values of
+deleted rows, columns and cells (`stash`, `pending`), because an undo or a late edit
+can bring them back on another copy, and `log` keeps what was typed over before it was
+delivered. That is so for the owner's own file and an invite. A view-only copy, a
+reading copy, a template, an export and a workbook that is not shared hold none, in
+the state or in the document (words.ts).
+
 `state.o` is a hash of the document this copy's edits began from. The room's
 snapshot is held until the replay is over, and then:
 

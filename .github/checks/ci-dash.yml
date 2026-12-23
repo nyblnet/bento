@@ -203,6 +203,10 @@ jobs:
         # where sheets should be: opened as files, and loaded over an open
         # workbook that has none of their sheets.
         run: node scripts/test-dash-open-any-browser.mjs
+      - name: dash writes no deleted text into a file
+        # Every button that writes one is pressed and the file is read whole, as
+        # text; so are the crash backup and the version history.
+        run: node scripts/test-dash-words-browser.mjs
       - name: a new dash workbook contacts nobody until it is shared
         # Every way to make one, saved and reopened twice, opens no socket; every
         # way to share one turns it on before the copy is written; older files
