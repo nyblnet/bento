@@ -13,9 +13,12 @@
 //      exactly, a "Shrink text on overflow" box included;
 //   4. Check accessibility never reports the backdrop itself, sits clear of
 //      the find bar, and comes into view when asked for from the sorter;
-//   5. the find bar numbers slides as the sidebar does.
+//   5. the find bar numbers slides as the sidebar does;
+//   6. none of it shares the deck: every feature used, a slideshow, a save, and
+//      no socket was ever asked for, sharing still off in the deck and the file.
 //
 // Run: (cd slides && npm run build:single) && node scripts/test-slides-together-browser.mjs
+import { readFileSync } from 'node:fs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 let checks = 0, failures = 0
@@ -36,8 +39,12 @@ const DOC = {
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 const errors = []
 try {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, acceptDownloads: true })
   await ctx.route(/^https?:/, (r) => r.abort())
+  const sockets = []
+  await ctx.routeWebSocket(/.*/, (ws) => { sockets.push(ws.url()) }) // answered here, never connected
+  // ⌘S downloads, so the file can be read; that browser's first-run notice is dismissed
+  await ctx.addInitScript(() => { delete window.showSaveFilePicker; try { localStorage.setItem('bento-save-notice', 'seen') } catch {} })
   const p = await ctx.newPage()
   p.setDefaultTimeout(8000)
   p.on('pageerror', (e) => errors.push(e.message))
@@ -213,6 +220,29 @@ try {
   await p.keyboard.press(`${mod}+f`); await p.fill('.ed-find-q', 'title'); await p.keyboard.press('Enter'); await p.waitForTimeout(200)
   const where = await p.$eval('.ed-find-where', (e) => e.textContent), num = await p.$eval('.ed-sidebar .ed-thumb[data-index="1"] .ed-thumb-num', (e) => e.textContent.trim()).catch(() => '?')
   ok(where === `Slide ${num}`, `"${where}", and the sidebar says ${num}`)
+  await p.focus('.ed-find-q'); await p.keyboard.press('Escape')
+
+  console.log('\n6. nothing here shares the deck\n')
+  const count = () => p.evaluate(() => window.bento.doc.slides.reduce((k, s) => k + s.elements.length, 0))
+  const c0 = await count()
+  await run('Add an icon', 'insert-icon'); await p.waitForSelector('.bkd-card'); await p.keyboard.type('rocket'); await p.waitForTimeout(150); await p.keyboard.press('Enter'); await p.waitForTimeout(250)
+  const c1 = await count()
+  await run('Add a diagram', 'insert-diagram'); await p.waitForSelector('.ed-diagrampick'); await p.keyboard.press('Enter'); await p.waitForTimeout(250)
+  const c2 = await count()
+  await run('Set slide status', 'slide-status'); await p.waitForSelector('.ed-ctxmenu'); await p.getByText('In review', { exact: true }).first().click(); await p.waitForTimeout(150)
+  await run('Replace fonts', 'replace-fonts'); await p.waitForSelector('.bkd-card'); await p.keyboard.press('Escape')
+  await p.keyboard.press('F5'); await p.waitForSelector('.bento-present-overlay'); await p.keyboard.press('Escape'); await p.waitForSelector('.bento-present-overlay', { state: 'detached' })
+  ok(c1 > c0 && c2 > c1 && await p.evaluate(() => window.bento.doc.slides.some((s) => s.status === 'review')), 'an icon, a diagram, a status, Replace fonts and a slideshow all ran')
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.keyboard.press(`${mod}+s`)])
+  const file = readFileSync(await dl.path(), 'utf8')
+  const kept = JSON.parse(/id="bento-doc"[^>]*>([\s\S]*?)<\/script>/.exec(file)[1])
+  await p.waitForTimeout(1500)
+  const live = await p.evaluate(() => ({ on: window.bento.doc.collab?.on, shared: window.bento.doc.collab?.shared, transports: window.bento.sync.transports() }))
+  ok(sockets.length === 0 && !live.transports.includes('online'), `no socket was asked for, before the save or after it (${sockets.length})`)
+  ok(live.on === false && live.shared === false && kept.collab?.on === false && kept.collab?.shared === false, `sharing is still off, in the deck and in the file (${JSON.stringify(live)})`)
+  // control: the same page does ask for one once someone shares
+  await p.evaluate(() => { window.bento.sync.share() }); await p.waitForTimeout(1500)
+  ok(sockets.length > 0, `and it is asked for once someone shares (${sockets.length})`)
   if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT })
   ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors[0] : ''}`)
 } catch (e) {
