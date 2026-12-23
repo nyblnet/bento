@@ -7,6 +7,13 @@
 import type { Catalog } from '../i18n.ts'
 
 export const it: Catalog = {
+  "Too much has changed since to undo this in one step.": "Da allora è cambiato troppo per annullare tutto in un solo passaggio.",
+  "{where} (yours: {value})": "{where} (il tuo: {value})",
+  "and {n} more": "e altri {n}",
+  "Changed again since then, and the later version is kept: {list}.": "Modificato di nuovo in seguito; resta la versione più recente: {list}.",
+  "Unsaved changes from {when} were found, but they were made on another version of this file. Putting them in could undo other people’s work. You can open them as a separate workbook.": "Sono state trovate modifiche non salvate del {when}, ma riguardano un’altra versione di questo file. Inserirle potrebbe annullare il lavoro di altre persone. Puoi aprirle come cartella di lavoro separata.",
+  "Open separately": "Apri separatamente",
+  "This is a separate workbook now, with the changes from {when}. It is not shared. Save it under a new name.": "Ora questa è una cartella di lavoro separata, con le modifiche del {when}. Non è condivisa. Salvala con un nuovo nome.",
   "The changing cell is in a table. Goal Seek changes a cell of the spreadsheet itself.": "La cella da cambiare è in una tabella. Ricerca obiettivo cambia una cella del foglio di calcolo stesso.",
   "“{sheet}” is a table placed on a spreadsheet. The export writes it there as plain cells.": "“{sheet}” è una tabella posizionata su un foglio di calcolo. L’esportazione la scrive lì come celle semplici.",
   "This workbook had no sheet dash can show, so a blank one was added. Everything else in it is kept.": "Questa cartella di lavoro non aveva fogli che dash possa mostrare, quindi ne è stato aggiunto uno vuoto. Tutto il resto è conservato.",

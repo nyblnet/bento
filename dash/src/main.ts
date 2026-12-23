@@ -107,7 +107,7 @@ import {
 import { rangeKeys, stylePatch } from './cellprops.ts'
 import { openRemoveDuplicates, trimSelection } from './dedupeui.ts'
 import { mountComments, flatComments } from './comments.ts'
-import { mountRecovery, recoveryOffNotice } from './recovery.ts'
+import { backupCopy, mountRecovery, recoveryOffNotice } from './recovery.ts'
 import { withUsedWords } from './words.ts'
 import { mountDropOpen } from './dropopen.ts'
 import { Grid, canvasKey, coerceForColumn, CANVAS_MAX_ROWS, CANVAS_MAX_COLS } from './grid.ts'
@@ -1682,11 +1682,15 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // --- dirty + autosave
   let dirty = false
   let timer: number | undefined
+  /** edited since the last crash backup */
+  let backupDue = false
   const markDirty = () => {
     dirty = true
+    backupDue = true
     dirtyEl.hidden = false
     clearTimeout(timer)
     timer = window.setTimeout(() => {
+      backupDue = false
       // NEVER write an encrypted workbook's plaintext to IndexedDB. The kernel
       // states the rule in its own header and enforces it in neither place, so
       // every app has to remember — and the second one did not.
@@ -1704,7 +1708,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
         // debounced edit would be noise, and the fact does not change during a
         // session — but somebody editing for an hour on the assumption that a
         // crash costs them nothing deserves to know it costs them everything.
-        void putRecovery(withUsedWords(store.doc)).then((stored) => {
+        void putRecovery(backupCopy(store.doc, sync.versions)).then((stored) => {
           // A REFUSED copy (too large for the per-document store) is a different
           // fact from a browser with no storage, and has its own message — see
           // onRecoveryOff below. Saying "this browser will not keep a backup"
@@ -1751,7 +1755,12 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // saving.ts; clearing on resolve is the race this replaced.
   const ack: Acknowledge = {
     adopt: (d) => writeBack.adopt(d),
-    clean: () => { dirty = false; dirtyEl.hidden = true; dirtyEl.title = '' },
+    clean: () => {
+      dirty = false; dirtyEl.hidden = true; dirtyEl.title = ''
+      // Saved and closed before the timer, the backup was of the work BEFORE this
+      // save, and the next opening offered it as if something had been lost.
+      if (backupDue && !isBodySealed()) { backupDue = false; void putRecovery(backupCopy(store.doc, sync.versions)) }
+    },
   }
   let wbTag: HTMLElement | null = null
   async function runWriteBack(): Promise<void> {
@@ -1932,6 +1941,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       titleEl.value = next.title
       document.title = tabTitle(next.title)
     },
+    session: sync,
+    opened: () => embedded,
   }
   void mountRecovery(openHost)
   mountDropOpen({

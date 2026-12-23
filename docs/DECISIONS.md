@@ -19220,10 +19220,7 @@ what is shown.
   room that expired.
 - **What no edit describes ends that.** A version put back in place of the content, or an edit given up as too
   large, and the copy is merged as before.
-- **Known, not changed: a crash backup of a shared workbook.** Restoring one shows what was typed before the crash
-  on that screen only: nobody else gets it, and reopening the saved file can take the room's values instead. The
-  kernel stores content without `collab` in the backup, because every local file can read that store, and the
-  state holds deleted values. Putting it there is the owner's to decide.
+- **A crash backup of a shared workbook** is put back as edits: see the entry of 2026-12-23.
 - **A new name for every workbook a window takes in** (`attach`). Under the old one, what this window had sent came
   back as its own and was skipped, and what it typed next reused numbers the others had seen.
 - **A peer's clock is bounded** (`MAX_L`). One op at the largest number stopped everybody's next edit.
@@ -19406,3 +19403,20 @@ Guarded by `scripts/test-share-opt-in.ts` and `scripts/test-share-opt-in-browser
 
 - **Owner's decision.** Two copies of a never-shared workbook, edited apart and shared later, do not merge. With the
   state in the file they would; but it would keep deleted text in files nobody has shared, where nobody expects it.
+
+## 2026-12-23 — dash puts a crash backup back as edits, not as a workbook
+
+- **Owner's decision.** Work restored after a crash in a shared workbook reaches the others and stays in the file, and the
+  backup store, which every local file can read, still gets no sync state, keys or deleted text.
+- **How** (`sync/restore.ts`, dash-collab.md §6.5a). The difference between the backup and the file as it was opened is made
+  again as edits, by a one-off copy that opened that file. Swapping the backup in reached nobody, took back what others had
+  done, and left a state that no longer described the workbook.
+- **Who wins a cell both changed: whoever changed it since.** The restored edits count from the file's clock and lose a tie,
+  so what is in the session already stays, whichever arrives first. The bar names those cells and what the backup had. The
+  cost: a value typed twice, the first time delivered and the second not, comes back as the first. The bar names that too.
+- **Only into the version it was made on.** The backup says which versions of the file it belongs to (`backupOf`: up to four
+  content hashes, which tell nothing else). Into any other version of a SHARED file nothing is put: what others changed in
+  between cannot be told from what this person did. The file stays, and the backup can be opened as a workbook of its own. A
+  workbook that is not shared is swapped there, as before.
+- **Undo restore is edits as well**, so what others did after the restore stays. It is refused when the room was first heard
+  after the restore: the room may have held the same work, and going back would take it from everybody.

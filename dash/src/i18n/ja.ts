@@ -7,6 +7,13 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Too much has changed since to undo this in one step.": "その後の変更が多いため、一度に元に戻すことはできません。",
+  "{where} (yours: {value})": "{where}（あなたの値: {value}）",
+  "and {n} more": "ほか {n} 件",
+  "Changed again since then, and the later version is kept: {list}.": "その後に再び変更されたため、新しいほうを残しました: {list}。",
+  "Unsaved changes from {when} were found, but they were made on another version of this file. Putting them in could undo other people’s work. You can open them as a separate workbook.": "{when} の未保存の変更が見つかりましたが、このファイルの別のバージョンに対するものです。取り込むと他の人の作業が元に戻るおそれがあります。別のブックとして開くことができます。",
+  "Open separately": "別に開く",
+  "This is a separate workbook now, with the changes from {when}. It is not shared. Save it under a new name.": "これは {when} の変更を含む別のブックになりました。共有されていません。新しい名前で保存してください。",
   "The changing cell is in a table. Goal Seek changes a cell of the spreadsheet itself.": "変化させるセルは表の中にあります。ゴール シークはスプレッドシート自体のセルを変更します。",
   "“{sheet}” is a table placed on a spreadsheet. The export writes it there as plain cells.": "「{sheet}」はスプレッドシート上に置かれた表です。書き出しでは、その場所に通常のセルとして書き込まれます。",
   "This workbook had no sheet dash can show, so a blank one was added. Everything else in it is kept.": "このブックには dash で表示できるシートがなかったため、空のシートを追加しました。ほかの内容はそのまま保持されます。",

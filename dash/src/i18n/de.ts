@@ -7,6 +7,13 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
+  "Too much has changed since to undo this in one step.": "Seitdem hat sich zu viel geändert, um dies in einem Schritt rückgängig zu machen.",
+  "{where} (yours: {value})": "{where} (deins: {value})",
+  "and {n} more": "und {n} weitere",
+  "Changed again since then, and the later version is kept: {list}.": "Danach erneut geändert, die spätere Version bleibt: {list}.",
+  "Unsaved changes from {when} were found, but they were made on another version of this file. Putting them in could undo other people’s work. You can open them as a separate workbook.": "Nicht gespeicherte Änderungen von {when} wurden gefunden, aber sie gehören zu einer anderen Version dieser Datei. Sie einzufügen könnte die Arbeit anderer rückgängig machen. Du kannst sie als eigene Arbeitsmappe öffnen.",
+  "Open separately": "Separat öffnen",
+  "This is a separate workbook now, with the changes from {when}. It is not shared. Save it under a new name.": "Dies ist jetzt eine eigene Arbeitsmappe mit den Änderungen von {when}. Sie ist nicht geteilt. Speichere sie unter einem neuen Namen.",
   "The changing cell is in a table. Goal Seek changes a cell of the spreadsheet itself.": "Die veränderbare Zelle liegt in einer Tabelle. Die Zielwertsuche ändert eine Zelle des Tabellenblatts selbst.",
   "“{sheet}” is a table placed on a spreadsheet. The export writes it there as plain cells.": "„{sheet}“ ist eine Tabelle auf einem Tabellenblatt. Der Export schreibt sie dort als einfache Zellen.",
   "This workbook had no sheet dash can show, so a blank one was added. Everything else in it is kept.": "Diese Arbeitsmappe hatte kein Blatt, das dash anzeigen kann. Ein leeres wurde hinzugefügt; alles andere bleibt erhalten.",

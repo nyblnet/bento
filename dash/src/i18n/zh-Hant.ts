@@ -7,6 +7,13 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "Too much has changed since to undo this in one step.": "此後的變更過多，無法一步復原。",
+  "{where} (yours: {value})": "{where}（你的值：{value}）",
+  "and {n} more": "以及另外 {n} 處",
+  "Changed again since then, and the later version is kept: {list}.": "之後又有變更，已保留較新的版本：{list}。",
+  "Unsaved changes from {when} were found, but they were made on another version of this file. Putting them in could undo other people’s work. You can open them as a separate workbook.": "找到了 {when} 的未儲存變更，但它們是根據此檔案的另一個版本所做。併入它們可能會復原其他人的工作。你可以將它們開啟為單獨的活頁簿。",
+  "Open separately": "單獨開啟",
+  "This is a separate workbook now, with the changes from {when}. It is not shared. Save it under a new name.": "現在這是一個單獨的活頁簿，包含 {when} 的變更。它未共用。請以新名稱儲存。",
   "The changing cell is in a table. Goal Seek changes a cell of the spreadsheet itself.": "變數儲存格位於表格中。目標搜尋只會變更試算表本身的儲存格。",
   "“{sheet}” is a table placed on a spreadsheet. The export writes it there as plain cells.": "「{sheet}」是放置在試算表上的表格。匯出時會在原位置寫成一般儲存格。",
   "This workbook had no sheet dash can show, so a blank one was added. Everything else in it is kept.": "此活頁簿中沒有 dash 可以顯示的工作表，因此新增了一個空白工作表。其他內容均已保留。",

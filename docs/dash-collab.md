@@ -283,6 +283,30 @@ The undelivered edits go to the room as ordinary ops, so somebody who joins late
 has them whether or not the workbook is small enough for a snapshot. When the room
 lost edits that only a state still tells of, that copy sends its whole snapshot.
 
+### 6.5a Work restored after a crash
+
+The crash backup is a whole workbook with no sync state (every file on this computer
+can read that store). `mintDiff` (sync/restore.ts) turns it into edits:
+
+1. The file's own document block is parsed again: not what is on screen, which may be
+   the room's by now. The backup must name its hash (`backupOf`).
+2. `diffDocs` (docdiff.ts) says what the backup changed, as ordinary patches. A new row
+   or tab comes empty and its contents follow as cell edits: the row may have been
+   delivered before the crash, and of two inserts of one row only one counts, whole.
+   A new tab of more than 5,000 cells goes in whole.
+3. A fresh actor that opened that file mints the ops. Each gets the lowest clock it can
+   have: one past the file's, or one past the op it builds on. Its name starts `0000`,
+   so it loses ties. A later edit by anybody wins on every copy, in any order.
+4. The ops are made on a second copy of the file and must give the backup exactly.
+   If not, nothing is sent and the backup is offered as a separate workbook.
+
+They then join the log and go out like any edit. `overlaps` lists what is not on screen
+because of a later edit. In a workbook that is not shared the same ops stay in the
+window. The rig is `scripts/test-dash-restore.ts`.
+
+Found by it: a newer insert of a row that is already there moved the row and dropped
+its overrides, but left older values standing that the insert names (`applyRins`).
+
 ### 6.6 Bulk column adds cost one register per cell
 
 Because a column insert carries no values (§3), adding a fully-populated column

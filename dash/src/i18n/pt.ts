@@ -20,6 +20,13 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "Too much has changed since to undo this in one step.": "Mudou demais desde então para desfazer isto em um só passo.",
+  "{where} (yours: {value})": "{where} (o seu: {value})",
+  "and {n} more": "e mais {n}",
+  "Changed again since then, and the later version is kept: {list}.": "Alterado de novo depois, e a versão mais recente foi mantida: {list}.",
+  "Unsaved changes from {when} were found, but they were made on another version of this file. Putting them in could undo other people’s work. You can open them as a separate workbook.": "Foram encontradas alterações não salvas de {when}, mas elas foram feitas em outra versão deste arquivo. Incluí-las poderia desfazer o trabalho de outras pessoas. Você pode abri-las como uma pasta de trabalho separada.",
+  "Open separately": "Abrir separadamente",
+  "This is a separate workbook now, with the changes from {when}. It is not shared. Save it under a new name.": "Esta agora é uma pasta de trabalho separada, com as alterações de {when}. Ela não está compartilhada. Salve-a com um novo nome.",
   "The changing cell is in a table. Goal Seek changes a cell of the spreadsheet itself.": "A célula a alterar está em uma tabela. Atingir meta altera uma célula da própria planilha.",
   "“{sheet}” is a table placed on a spreadsheet. The export writes it there as plain cells.": "“{sheet}” é uma tabela colocada em uma planilha. A exportação a grava ali como células comuns.",
   "This workbook had no sheet dash can show, so a blank one was added. Everything else in it is kept.": "Esta pasta de trabalho não tinha nenhuma planilha que o dash possa mostrar, então uma em branco foi adicionada. Todo o resto foi mantido.",

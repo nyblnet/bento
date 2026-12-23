@@ -314,6 +314,13 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-words.ts
 
+    - name: bento/dash work restored after a crash reaches the others
+      # Whole windows against the real relay code: a window crashes, its file is
+      # opened again and its backup restored, before or after joining. Everybody
+      # ends the same, a later edit by somebody else stays, and random lives agree.
+      shell: bento-step {0}
+      run: node scripts/test-dash-restore.ts --lives=60
+
     - name: bento/dash copies edited apart come together
       # Whole windows against the real relay code: two saved copies edited apart
       # and taken live end the same, with both edits; what a file carries and

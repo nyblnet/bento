@@ -2288,6 +2288,13 @@ export class DashSync {
         // it took six actors to see — it needs two concurrent resurrections of
         // one row plus a later insert to amplify.
         if (wasKey !== op.ord[i]) this.relocateRow(sheet, op.sh, rid)
+        // …and its values, where nothing newer was written: a copy that hears of
+        // the two inserts the other way round has them from this one.
+        for (const [col, arr] of Object.entries(op.vals ?? {})) {
+          const r = this.reg(node, vKey(col)), cb = this.births[colNode(op.sh, col)]
+          if (!sheet.data[col] || (r && regNewer(r, stamp)) || (cb && !regNewer(stamp, cb))) continue
+          applyPatch(doc, { op: 'setCells', sheet: op.sh, col, rids: [rid], v: [clone(arr[i] ?? null)] })
+        }
         continue
       }
       const idx = this.rowIndexFor(sheet, op.sh, op.ord[i], rid)

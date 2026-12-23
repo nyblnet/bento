@@ -26,6 +26,7 @@ import { withUsedWords } from '../words.ts'
 import { DashSync, SYNC_V, DOC_NODE, LOCAL_ONLY_DOC_KEYS, committableList, type Op, type SyncStateJSON } from './crdt.ts'
 import { collabOf, copyCanWrite, mintCollab } from './online.ts'
 import { contentHash, readState, sameContent, type SavedSync } from './origin.ts'
+import { mintDiff } from './restore.ts'
 import { lsGet, lsJson } from '../../../kernel/src/storage.ts'
 import { actorColor, cleanPresence, isActor, sameSel, throttle, type PresenceSel } from './presence.ts'
 
@@ -112,6 +113,8 @@ const ASK_AGAIN_MS = 10_000
 const TELL_AGAIN_MS = 60_000
 const keyOf = (o: Op): string => `${o.a}:${o.s}`
 const PEER_TTL_MS = 13000
+/** a backup is at most a few saves old */
+const VERSIONS_KEPT = 4
 /** a selection drag sends at most this often (leading and trailing edge) */
 const SEL_THROTTLE_MS = 100
 
@@ -194,6 +197,8 @@ export class SyncSession {
     this.held = null
     this.tainted = false
     this.begun = false
+    this.joined = false
+    this.versions = saved?.h ? [saved.h] : []
     if (saved) {
       // saved during/after a shared session: restore the CRDT state so our
       // offline edits carry real registers, relay replay dedups by version
@@ -242,8 +247,68 @@ export class SyncSession {
     if (this.begun) return
     this.begun = true
     this.state.origin = contentHash(this.store.doc)
+    this.wasFile(this.state.origin)
   }
   private begun = false
+
+  /**
+   * The versions of the file that what is on screen was built on: the one opened, and
+   * the ones written since. A crash backup names them (main.ts), as hashes, and is put
+   * back as edits only into one of them (recovery.ts).
+   */
+  versions: string[] = []
+  private wasFile(h: string) {
+    this.versions = [...this.versions.filter((x) => x !== h), h].slice(-VERSIONS_KEPT)
+  }
+  /** has the room been heard out since this workbook was opened? */
+  private joined = false
+
+  /**
+   * The work a crash backup holds, as edits of the file it was made from; null when
+   * edits cannot say it. `file` is the file as it was opened, with its own state: not
+   * what is on screen, which may be the room's by now. Nothing is changed yet.
+   */
+  planRestore(file: DashDoc, backup: DashDoc): Op[] | null {
+    const saved = this.savedState(file)
+    if (saved) { const { h: _h, log: _l, ...state } = saved; return mintDiff(file, state, state.lamport ?? 0, backup) }
+    return mintDiff(file, null, 0, backup)
+  }
+
+  /**
+   * Make those edits: here, for everybody, and in what is kept for a room that is not
+   * connected. Returns the way back, or null when nothing on screen changed. It is
+   * edits too, and as old as this moment, so what others do after it stays.
+   */
+  restore(ops: Op[]): (() => boolean) | null {
+    const before = JSON.stringify(this.store.doc), joined = this.joined, docId = this.docId
+    this.makeHere(ops)
+    const after = JSON.parse(JSON.stringify(this.store.doc)) as DashDoc
+    const was = JSON.parse(before) as DashDoc
+    if (sameContent(was, after)) return null
+    const state = JSON.stringify(this.state.toJSON()), clock = this.state.lamport
+    return () => {
+      // The room came after the restore. It may have held some of this work already,
+      // and going back to before would take that from everybody.
+      if (this.docId !== docId || this.store.readOnly || (this.joined && !joined)) return false
+      const back = mintDiff(after, JSON.parse(state) as SyncStateJSON, clock, was)
+      if (back) this.makeHere(back)
+      return !!back
+    }
+  }
+  /** somebody's edits, made in this window: `restore` and its undo */
+  private makeHere(ops: Op[]) {
+    this.begin()
+    this.remember(ops)
+    this.applying = true
+    try {
+      if (this.state.apply(this.store.doc, ops).changed) this.afterRemoteChange()
+    } finally {
+      this.applying = false
+    }
+    this.broadcast({ t: 'ops', a: this.actor, ops })
+  }
+  /** the room has been replayed into this workbook */
+  onJoined?: () => void
 
   private async ensureCollab() {
     if (this.store.doc.collab) return
@@ -863,9 +928,11 @@ export class SyncSession {
       for (const [a, s] of Object.entries(held.state.vv ?? {})) if (typeof s === 'number') this.roomHas[a] = Math.max(this.roomHas[a] ?? 0, s)
       this.take(held.doc, held.state, held.tail)
     }
+    this.joined = true
     const missing = this.log.filter((o) => !this.isStored(o))
     if (missing.length) this.send({ t: 'ops', a: this.actor, ops: missing })
     this.hello()
+    this.onJoined?.()
     const owed = whole && this.onlyInState(this.roomHas)
     if (owed) this.shipSnapshot(this.transports.filter((t) => t.kind !== 'local'), true)
     return owed
@@ -895,13 +962,15 @@ export class SyncSession {
    * no state does: a workbook that will not open is a worse outcome.
    */
   stampInto(doc: DashDoc, { edits = true, budget = SYNC_STAMP_BUDGET } = {}) {
+    const h = contentHash(doc)
+    this.wasFile(h)
     const c = collabOf(doc)
     if (!c) return
     delete c.sync
     if (c.on === false || !copyCanWrite(c) || this.tainted) return
     this.begin()
     const log = edits ? this.log.filter((o) => !this.isStored(o)) : []
-    const text = JSON.stringify({ ...this.state.toJSON(), h: contentHash(doc), ...(log.length ? { log } : {}) } satisfies SavedSync)
+    const text = JSON.stringify({ ...this.state.toJSON(), h, ...(log.length ? { log } : {}) } satisfies SavedSync)
     if (text.length > budget) {
       console.warn(`[bento-sync] sync state is ${(text.length / 1024 / 1024).toFixed(1)} MB — not put into the file`)
       return

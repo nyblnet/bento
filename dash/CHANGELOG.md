@@ -31,6 +31,13 @@ The version that came out of watching somebody use 0.2.0.
   view-only copy for somebody else included. Undo still brings it back. The file
   of a shared workbook is the exception: what lets copies combine includes text
   that was deleted. A view-only or reading copy never has it.
+- **Work restored after a crash reaches everyone.** In a shared workbook,
+  Restore showed it on your screen only, over what others had done since, and
+  the file could lose it again. Now only your changes are put back. A cell
+  somebody changed since keeps their value, and the bar tells you which and what
+  you had. If the file was saved by somebody else in between, it is left alone
+  and you can open your version as a separate workbook. In any workbook, Restore
+  now keeps what you typed since opening it.
 - **Copies of a shared workbook edited apart come together.** Two people who
   edited saved copies and went live later each kept their own version for good.
   The file of a shared workbook now holds what is needed to combine them: which

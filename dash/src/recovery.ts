@@ -49,12 +49,26 @@
 import './recovery.css'
 import { withUsedWords } from './words.ts'
 import { getRecovery, clearRecovery, clearVersions, recoveryLooksOlder, type Snapshot } from '../../kernel/src/autosave.ts'
-import { isBodySealed } from '../../kernel/src/save.ts'
-import { planReplace } from './about.ts'
+import { adoptFileHandle, isBodySealed } from '../../kernel/src/save.ts'
+import { duplicateWorkbook, planReplace } from './about.ts'
 import { parseDoc, type DashDoc } from './model.ts'
 import type { Store } from './store.ts'
+import { afterPendingWrites } from './saving.ts'
+import { mintCollab, collabOf } from './sync/online.ts'
+import { contentHash } from './sync/origin.ts'
+import { overlaps, type Overlap } from './sync/restore.ts'
+import type { SyncSession } from './sync/session.ts'
+import type { Op } from './sync/crdt.ts'
 import { FROM_LIVE } from '../../kernel/src/docfields.ts'
 import { t } from './i18n.ts'
+
+// A BACKUP OF THE FILE THAT IS OPEN IS PUT BACK AS EDITS (sync/restore.ts), not as a
+// workbook: in a shared one the swap reached nobody, and its state no longer described
+// it. The backup says which versions of the file it was made on, as hashes
+// (`backupCopy`). One made on another version may lack what others did in between, and
+// nothing in it says which differences are theirs: a shared workbook then keeps the
+// file as it is and offers the backup as a workbook of its own. A workbook that is not
+// shared is swapped, as it always was.
 
 // --- the content key ---------------------------------------------------------
 
@@ -176,6 +190,20 @@ export interface DecideInput {
  */
 export { FROM_LIVE }
 
+/** What the backup store is given: the workbook, without deleted text, and the
+ *  versions of the file it was made on. The kernel leaves `collab` out. */
+export function backupCopy(doc: DashDoc, versions: string[]): DashDoc {
+  return { ...withUsedWords(doc), [MADE_ON]: versions } as DashDoc
+}
+/** in a backup only: `restoredWorkbook` takes it out */
+const MADE_ON = 'backupOf'
+function madeOn(json: string): string[] {
+  try {
+    const v = (JSON.parse(json) as Record<string, unknown>)[MADE_ON]
+    return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []
+  } catch { return [] }
+}
+
 /** The snapshot's content under the live workbook's identity. */
 export function keepLiveIdentity(next: DashDoc, live: DashDoc): DashDoc {
   const out = { ...next } as Record<string, unknown>
@@ -195,7 +223,9 @@ export function keepLiveIdentity(next: DashDoc, live: DashDoc): DashDoc {
  */
 export function restoredWorkbook(json: string, live: DashDoc): DashDoc | null {
   const res = parseDoc(json)
-  return res.ok ? keepLiveIdentity(res.doc, live) : null
+  if (!res.ok) return null
+  delete (res.doc as unknown as Record<string, unknown>)[MADE_ON]
+  return keepLiveIdentity(res.doc, live)
 }
 
 export function decide(input: DecideInput): RecoveryDecision {
@@ -235,6 +265,10 @@ export interface WorkbookHost {
    * without this it keeps showing the name of the workbook that was replaced.
    */
   afterSwap?: (doc: DashDoc) => void
+  /** the live session, and the document block of the file as it was opened: with both,
+   *  a backup can be put back as edits */
+  session?: SyncSession
+  opened?: () => string | null
 }
 
 /**
@@ -297,10 +331,112 @@ export async function mountRecovery(host: WorkbookHost): Promise<NoOfferReason |
   }
   let snapshot: Snapshot | null = null
   try { snapshot = await getRecovery(doc.docId) } catch { return 'none' }
-  const d = decide({ snapshot, doc, encrypted: false, readOnly: host.store.readOnly })
+  // Against the FILE, not the screen: the room may have been replayed by now.
+  const file = openedFile(host)
+  const d = decide({ snapshot, doc: file ?? doc, encrypted: false, readOnly: host.store.readOnly })
   if (!d.offer) return d.why
-  showRecoveryBanner(host, d.doc, d.at, d.older)
+  const same = !!file && madeOn(snapshot!.json).includes(contentHash(file))
+  const ops = same ? host.session!.planRestore(file!, d.doc) : null
+  if (ops) offerEdits(host, file!, d.doc, ops, d.at)
+  else if (file && collabOf(host.store.doc)?.on !== false) offerApart(host, d.doc, d.at)
+  else showRecoveryBanner(host, d.doc, d.at, d.older)
   return 'offered'
+}
+
+/** The file as it was opened, if it is still the workbook in this window. */
+function openedFile(host: WorkbookHost): DashDoc | null {
+  if (!host.session) return null
+  const text = host.opened?.()
+  const res = text ? parseDoc(text) : null
+  return res?.ok && res.doc.docId === host.store.doc.docId && collabOf(res.doc) ? res.doc : null
+}
+
+const whenOf = (at: number): string => new Date(at).toLocaleString([], {
+  month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+})
+
+/** An empty bar in place of the one on screen. */
+function newBar(text: string): { bar: HTMLElement; msg: HTMLElement } {
+  document.querySelector('.dxr-bar')?.remove()
+  const bar = document.createElement('div')
+  bar.className = 'dxr-bar'
+  bar.setAttribute('role', 'status')
+  const msg = document.createElement('span')
+  msg.className = 'dxr-msg'
+  msg.textContent = text
+  bar.append(msg)
+  document.body.append(bar)
+  return { bar, msg }
+}
+
+/** The backup is of the file that is open: Restore makes its changes again. */
+function offerEdits(host: WorkbookHost, file: DashDoc, backup: DashDoc, ops: Op[], at: number): void {
+  const session = host.session!, when = whenOf(at), docId = file.docId
+  const { bar, msg } = newBar(t('Unsaved changes from {when} were found in this browser.', { when }))
+  const restore = btn(t('Restore'), 'dxr-primary'), discard = btn(t('Discard'))
+  discard.addEventListener('click', () => { void clearRecovery(docId); bar.remove() })
+  restore.addEventListener('click', () => {
+    if (host.store.readOnly || host.store.doc.docId !== docId) {
+      msg.textContent = t('Those changes could not be restored into this workbook.')
+      restore.remove()
+      return
+    }
+    const undo = session.restore(ops)
+    host.afterSwap?.(host.store.doc)
+    const done = newBar('')
+    const say = () => {
+      const kept = overlaps(file, backup, host.store.doc)
+      done.msg.textContent = [t('Restored the unsaved changes from {when}.', { when }), keptText(kept)].filter(Boolean).join(' ')
+    }
+    say()
+    // the room may only be heard now, with what others did meanwhile
+    const heard = session.onJoined
+    session.onJoined = () => { heard?.(); if (done.bar.isConnected && host.store.doc.docId === docId) say() }
+    if (undo) {
+      const back = btn(t('Undo restore'))
+      back.addEventListener('click', () => {
+        if (undo()) { host.afterSwap?.(host.store.doc); done.bar.remove(); return }
+        done.msg.textContent = t('Too much has changed since to undo this in one step.')
+        back.remove()
+      })
+      done.bar.append(back)
+    }
+    done.bar.append(closeBtn(done.bar, t('Dismiss — keep the restored workbook')))
+  })
+  bar.append(restore, discard, closeBtn(bar, t('Dismiss — the changes stay in this browser')))
+}
+
+const KEPT_SHOWN = 5
+/** Which of the restored changes are not on screen, because of a later one. */
+function keptText(kept: Overlap[]): string {
+  if (!kept.length) return ''
+  const list = kept.slice(0, KEPT_SHOWN).map((o) => (o.yours === undefined ? o.where : t('{where} (yours: {value})', { where: o.where, value: o.yours })))
+  if (kept.length > KEPT_SHOWN) list.push(t('and {n} more', { n: kept.length - KEPT_SHOWN }))
+  return t('Changed again since then, and the later version is kept: {list}.', { list: list.join(', ') })
+}
+
+/** The backup is of another version of a shared file: the two are kept apart. */
+function offerApart(host: WorkbookHost, backup: DashDoc, at: number): void {
+  const when = whenOf(at), docId = host.store.doc.docId
+  const { bar, msg } = newBar(t('Unsaved changes from {when} were found, but they were made on another version of this file. Putting them in could undo other people’s work. You can open them as a separate workbook.', { when }))
+  const keep = btn(t('Keep the file'), 'dxr-primary'), apart = btn(t('Open separately'))
+  keep.addEventListener('click', () => bar.remove())
+  apart.addEventListener('click', async () => {
+    apart.disabled = true
+    const collab = await mintCollab()
+    let done = false
+    await afterPendingWrites(host.store, () => {
+      if (host.store.doc.docId !== docId) return
+      done = swapWorkbook(host, { ...duplicateWorkbook(backup), collab } as unknown as DashDoc)
+      // the file belongs to the workbook that was here (the cast: see saveui.ts)
+      if (done) adoptFileHandle(null as never)
+    })
+    if (!done) { msg.textContent = t('Those changes could not be restored into this workbook.'); apart.remove(); return }
+    const now = newBar(t('This is a separate workbook now, with the changes from {when}. It is not shared. Save it under a new name.', { when }))
+    now.bar.append(closeBtn(now.bar, t('Dismiss — keep the restored workbook')))
+  })
+  bar.append(keep, apart)
+  keep.focus?.()
 }
 
 /**
