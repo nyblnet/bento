@@ -793,6 +793,8 @@ export class SyncSession {
       this.recoverFromDiffFailure(err)
       return
     }
+    // the edit itself goes out whatever happens here
+    if (ops.length) try { this.state.untie(this.store.doc, ops) } catch (err) { console.error('[bento-sync] order repair failed', err) }
     this.shadow = JSON.stringify(this.store.doc)
     // A slide this copy just (re)inserted gets back the elements others added
     // to it while it was deleted here (crdt.ts restoreLimbo). They are other

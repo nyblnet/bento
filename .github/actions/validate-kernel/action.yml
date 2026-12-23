@@ -486,6 +486,12 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-sync-flat.ts
 
+    - name: one order for everyone after two people add at one spot
+      # Two nodes minted with the same order key: what goes in between used to
+      # stay there for its author only.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-sync-sibling-order.ts
+
     - name: bento/type under the shared engine
       # Convergence for the flat ('body', null, 'text') binding, AND a report
       # on whether what the replicas converge on is a legal bento/type
