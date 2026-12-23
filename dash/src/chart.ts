@@ -443,6 +443,18 @@ export function optionFor(
       }
     }),
   }
+  // A SCATTER'S POINTS ARE PAIRS on a value axis. Given categories and bare numbers
+  // the engine drew no point at all. An x that is not a number has no place on the
+  // axis: with none at all the points are 1, 2, 3… (Excel), else that row is left out.
+  if (type === 'scatter' && !refused) {
+    const xn = cats.map((c) => asNumber(c)), any = xn.some((x) => x !== null)
+    option.xAxis = { type: 'value' }
+    for (const s of option.series as Array<Record<string, unknown>>) {
+      s.data = (s.data as Array<number | null>).map((y, i) => [any ? xn[i] : i + 1, y]).filter(([x, y]) => x !== null && y !== null)
+      s.symbolSize = 9
+    }
+    option.tooltip = { trigger: 'item' }
+  }
   // Room for the right-hand labels: the preset's 20px is sized for none.
   if (ax2) option.grid = { ...(option.grid as Record<string, unknown> ?? {}), right: 56 }
   // charts-lite reads a PRESENT `legend` as "draw one" and ignores `show`, so
@@ -637,8 +649,55 @@ export function renderChart(
     h: plot.clientHeight || 320,
     option: optionFor(sheet, live, computed, { rows: opts.rows, palette: opts.palette }),
   }
-  const down = mountChart(el, plot)
+  const down = mountPlot(el, plot)
   return () => { down(); host.innerHTML = '' }
+}
+
+/**
+ * Mount a chart, with a GAP where a series has no value.
+ *
+ * The shared engine draws a missing point of a line, and says it in the tooltip, as
+ * zero: a number nobody typed. So those points are taken out of what it drew, and the
+ * tooltip, which it words from the same reading, is the marks' own.
+ */
+export function mountPlot(el: ChartLike, host: HTMLElement): () => void {
+  const o = el.option as { series?: Array<{ type?: string; data?: unknown[] }>; tooltip?: unknown }
+  const holes = (o.series ?? []).some((s) => (s.type === 'line' || s.type === 'bar') && s.data?.some((v) => v === null))
+  const down = mountChart(holes ? { ...el, option: { ...el.option, tooltip: { trigger: 'item' } } } : el, host)
+  const svg = host.querySelector('svg')
+  if (holes && svg) openGaps(svg, el.option)
+  return down
+}
+
+/** Break the engine's lines (`M x y L x y …`, one per line series, in order) at the
+ *  points that have no value. */
+export function openGaps(svg: SVGElement, option: Record<string, unknown>): void {
+  const lines = ((option.series ?? []) as Array<{ type?: string; data?: unknown[]; areaStyle?: unknown }>).filter((s) => s.type === 'line')
+  const strokes = [...svg.querySelectorAll('path')].filter((p) => p.getAttribute('fill') === 'none')
+  const dots = [...svg.querySelectorAll('circle')]
+  let at = 0, k = 0
+  for (const s of lines) {
+    const data = s.data ?? []
+    if (data.length < 2) continue // the engine draws none for it
+    const line = strokes[k++], mine = dots.slice(at, at + data.length)
+    at += data.length
+    if (!line || !data.some((v) => v === null)) continue
+    const nums = (line.getAttribute('d') ?? '').match(/-?\d+(?:\.\d+)?(?:e-?\d+)?/g)?.map(Number) ?? []
+    if (nums.length !== data.length * 2) continue
+    const parts: string[][] = []
+    data.forEach((v, i) => {
+      if (v === null) { mine[i]?.remove(); parts.push([]); return }
+      if (!parts.length) parts.push([])
+      parts[parts.length - 1].push(`${nums[i * 2]} ${nums[i * 2 + 1]}`)
+    })
+    const runs = parts.filter((p) => p.length)
+    if (s.areaStyle) {
+      const area = line.previousElementSibling
+      const foot = (area?.getAttribute('d') ?? '').match(/(-?[\d.e-]+) L -?[\d.e-]+ -?[\d.e-]+ Z$/)?.[1]
+      if (area && foot) area.setAttribute('d', runs.map((p) => `M ${p.join(' L ')} L ${p[p.length - 1].split(' ')[0]} ${foot} L ${p[0].split(' ')[0]} ${foot} Z`).join(' '))
+    }
+    line.setAttribute('d', runs.map((p) => `M ${p.join(' L ')}${p.length === 1 ? ` L ${p[0]}` : ''}`).join(' '))
+  }
 }
 
 /**

@@ -1,0 +1,55 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   Charts that sit on a spreadsheet (sheetchartui.ts). */
+
+.dx-sc-layer { position: absolute; inset: 0; pointer-events: none; z-index: 2; overflow: hidden; }
+.dx-sc {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  pointer-events: auto;
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  outline: none;
+  cursor: move;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.dx-sc.dx-sc-ro { cursor: default; }
+.dx-sc-on, .dx-sc:focus-visible { border-color: var(--accent-ink); box-shadow: 0 0 0 1px var(--accent-ink); }
+/* a finger that has picked a chart moves it; one that has not scrolls the sheet */
+.dx-sc-on:not(.dx-sc-ro) { touch-action: none; }
+.dx-sc-title {
+  flex: 0 0 auto;
+  padding: 8px 12px 0;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dx-sc-body { flex: 1 1 auto; min-height: 0; position: relative; display: flex; flex-direction: column; overflow: hidden; }
+.dx-sc-body svg { display: block; }
+.dx-sc-body svg text[fill="#6B7280"] { fill: var(--chart-ink); }
+.dx-sc-note { flex: 0 0 auto; padding: 4px 10px; font-size: 11.5px; line-height: 1.35; color: var(--muted); }
+.dx-sc-dead .dx-sc-note { margin: auto; text-align: center; font-size: 12.5px; }
+.dx-sc-plot { flex: 1 1 auto; min-height: 0; position: relative; }
+.dx-sc-tools { position: absolute; top: 4px; right: 4px; display: none; gap: 4px; z-index: 1; }
+.dx-sc-on .dx-sc-tools { display: flex; }
+.dx-sc-tools button {
+  font: inherit; font-size: 12px; line-height: 1; padding: 5px 8px; cursor: pointer;
+  background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 5px;
+}
+.dx-sc-h { position: absolute; width: 10px; height: 10px; display: none; background: var(--bg); border: 1px solid var(--accent-ink); border-radius: 2px; touch-action: none; }
+.dx-sc-on:not(.dx-sc-ro) .dx-sc-h { display: block; }
+.dx-sc-h::after { content: ''; position: absolute; inset: -8px; } /* a finger's size */
+.dx-sc-h[data-h="nw"] { left: -6px; top: -6px; cursor: nwse-resize; }
+.dx-sc-h[data-h="ne"] { right: -6px; top: -6px; cursor: nesw-resize; }
+.dx-sc-h[data-h="sw"] { left: -6px; bottom: -6px; cursor: nesw-resize; }
+.dx-sc-h[data-h="se"] { right: -6px; bottom: -6px; cursor: nwse-resize; }
+.dce-swap { width: 100%; border: 1px solid var(--line); justify-content: center; margin: 4px 0; }
+.dce-range-bad { border-color: var(--err-ink); }

@@ -31,6 +31,16 @@ The version that came out of watching somebody use 0.2.0.
   view-only copy for somebody else included. Undo still brings it back. The file
   of a shared workbook is the exception: what lets copies combine includes text
   that was deleted. A view-only or reading copy never has it.
+- **Charts straight from a spreadsheet's cells.** Select cells, or one cell in a
+  block, and press Chart: the chart sits on the sheet, beside the numbers. The
+  panel says which row and column it took for names, and you can change that,
+  type another range, or switch rows and columns. It follows the cells, and says
+  so when they are deleted. Move and size it with the mouse, a finger or the
+  arrow keys; Ctrl+Alt+5 goes to it. Several per sheet, in print and in view-only
+  copies too. Charts in an Excel file come in, and yours go out as real Excel
+  charts; what dash draws differently (stacked, sideways and 3D bars) is said.
+- **An empty cell is a gap in a line chart**, not a drop to zero, and scatter
+  charts draw their points. Both were wrong in every kind of chart.
 - **Work restored after a crash reaches everyone.** In a shared workbook,
   Restore showed it on your screen only, over what others had done since, and
   the file could lose it again. Now only your changes are put back. A cell

@@ -59,7 +59,7 @@ export interface Outline {
 export interface Group { level: number; first: number; last: number }
 
 /** A run list with a value per run — the one shape every operation below uses. */
-type Runs = Array<[number, number, number]>
+export type Runs = Array<[number, number, number]>
 
 const isIdx = (v: unknown, axis: Axis): v is number =>
   typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < LIMIT[axis]

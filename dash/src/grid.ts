@@ -19,7 +19,8 @@
 // is only honest if changing the type is one click away, so the header carries
 // the type as a control, not a label.
 
-import { formatValue, formatTemporalValue, shownCode, codeColor, alignFor, TYPE_LABEL, AGG_SHORT } from './format.ts'
+import { chartsOn } from './sheetchart.ts'
+import { formatValue, codeColor, alignFor, TYPE_LABEL, AGG_SHORT } from './format.ts'
 import { liveSheet, isDerived } from './derived.ts'
 import { computedColumns } from './links.ts'
 import { isTemporal } from './datetime.ts'
@@ -35,7 +36,7 @@ import {
 import { buildOrder, type ColumnFilter } from './filter.ts'
 import { evaluateRules, condCellCss, dataBarHtml, cfIconSlot, cfIconOnly, cfNamedCols, type CellStyle } from './condfmt.ts'
 import { hydrateCfIcons } from './cficons.ts'
-import { colToLetters, formatRef, parseRef } from './a1.ts'
+import { colToLetters, parseRef } from './a1.ts'
 import type { PresenceSel } from './sync/presence.ts'
 import { acceptsRef, refText, type Pos } from './pointref.ts'
 import { attachFormulaAssist } from './fnassist.ts'
@@ -436,48 +437,12 @@ const CANVAS_COL_W = 100
 const MIN_COL_W = 32
 const MIN_ROW_H = 14
 
+import { canvasKey, canvasPos, canvasShown, canvasType, canvasUsed } from './canvascell.ts'
+export { canvasKey, canvasPos, canvasShown, canvasType, canvasUsed }
+
 /** Two grids on one page must not share a `aria-describedby` target. */
 let DESC_SEQ = 0
 
-/**
- * A cell's address. `A1`, `Z10000` — the key the document is written with.
- *
- * Through `formatRef`, which is the ONLY place an address is minted: it answers
- * `#REF!` for a position that cannot exist rather than spelling something
- * plausible, and a key this file assembled by hand would be a second spelling
- * to keep in step with a1.ts's.
- */
-export const canvasKey = (row: number, col: number): string =>
-  formatRef({ row, col, absRow: false, absCol: false })
-
-/** The inverse, tolerant of the `$A$1` a hand-edited file may hold. */
-export function canvasPos(key: string): { row: number; col: number } | null {
-  const r = parseRef(key)
-  return r ? { row: r.row, col: r.col } : null
-}
-
-/**
- * One past the last row and column any cell occupies — the USED range.
- *
- * From the keys themselves, because a canvas sheet has no row count to read.
- * Keys that are not addresses are skipped rather than guessed at; validate.ts
- * reports them, and a sheet is not made shorter by junk somebody hand-edited in.
- */
-export function canvasUsed(sheet: CanvasSheet): { rows: number; cols: number } {
-  let rows = 0
-  let cols = 0
-  for (const k in sheet.cells) {
-    const p = canvasPos(k)
-    if (!p) continue
-    if (p.row + 1 > rows) rows = p.row + 1
-    if (p.col + 1 > cols) cols = p.col + 1
-  }
-  return { rows, cols }
-}
-
-/** A cell's type, read from the VALUE. There is no column to ask. */
-export const canvasType = (v: unknown): ColumnType =>
-  typeof v === 'number' ? 'number' : typeof v === 'boolean' ? 'bool' : 'text'
 
 /**
  * What the user typed, as a stored value — `canvasCellEdit`'s value, alone.
@@ -565,18 +530,6 @@ export function canvasHasFormulas(sheet: CanvasSheet): boolean {
   return false
 }
 
-/** A cell's displayed text — the cell's own `format`, over the value's type. */
-export function canvasShown(cell: CanvasCell | undefined, v: unknown): string {
-  if (isErr(v)) return String(v)
-  if (v === undefined || v === null || v === '') return ''
-  // a full Excel code (numfmt.ts): sections, scaling, fractions, [h]:mm, @
-  const coded = shownCode(v, cell?.format)
-  if (coded) return coded.text
-  // a date or time under a date/time pattern (`dd mmm yyyy`, `h:mm AM/PM`)
-  const moment = formatTemporalValue(v, cell?.format)
-  if (moment !== null) return moment
-  return formatValue(v, { type: canvasType(v), format: cell?.format })
-}
 
 export const canvasAlign = (cell: CanvasCell | undefined, v: unknown): string =>
   cell?.align ?? ((cell?.format === DATE_PATTERN && typeof v === 'string') || isTemporal(v)
@@ -1794,8 +1747,9 @@ export class Grid {
   private hasFocus(): boolean {
     const a = typeof document === 'undefined' ? null : document.activeElement
     // a view board (viewbar.ts) is drawn inside the host, OVER the grid: a
-    // form field focused there is not the grid's, and a repaint must not take it
-    return !!a && a !== document.body && this.host.contains(a) && !a.closest('.dxv-board')
+    // form field focused there is not the grid's, and a repaint must not take it.
+    // Nor a chart that sits on the cells (sheetchartui.ts).
+    return !!a && a !== document.body && this.host.contains(a) && !a.closest('.dxv-board, .dx-sc')
   }
 
   /**
@@ -2866,6 +2820,25 @@ export class Grid {
     return true
   }
 
+  // --- charts on a spreadsheet (sheetchartui.ts draws; this answers where) ---
+
+  /** Where a point of a cell is, on the sizer. */
+  chartPoint(at: { r: number; c: number; dx: number; dy: number }): { left: number; top: number } {
+    const p = this.canvasRect({ top: at.r, bottom: at.r, left: at.c, right: at.c })
+    return { left: (p?.left ?? GUTTER_W) + at.dx, top: (p?.top ?? 0) + at.dy }
+  }
+  /** The cell under a point of the sizer, and how far into it. */
+  chartCell(left: number, top: number): { r: number; c: number; dx: number; dy: number } {
+    const s = this.canvas, x = Math.max(GUTTER_W, left), y = Math.max(0, top)
+    if (!s) return { r: 0, c: 0, dx: 0, dy: 0 }
+    const n = Math.min(CANVAS_MAX_ROWS, Math.ceil(y / ROW_H) + this.sel.rows + 1), rs = this.rowSizes(s, n), r = rs.first(y)
+    let c = 0, at = GUTTER_W
+    for (let w = this.canvasColW(s, 0); at + w <= x && c < CANVAS_MAX_COLS - 1; w = this.canvasColW(s, c)) { at += w; c++ }
+    return { r, c, dx: Math.round(x - at), dy: Math.max(0, Math.round(y - rs.top(r))) }
+  }
+  /** The rows and columns that hold anything, placed tables and spills included. */
+  usedCells(): { rows: number; cols: number } { return { ...this.cvUsed } }
+
   /** The `.dg-sizer` the overlay lives in (its children are rebuilt by every paint). */
   get sizerEl(): HTMLElement { return this.table }
 
@@ -3374,7 +3347,13 @@ export class Grid {
    */
   private canvasExtent(s: CanvasSheet, cursor: { row: number; col: number }): { rows: number; cols: number } {
     this.cvRefresh(s)
-    const used = this.cvUsed
+    const used = { ...this.cvUsed }
+    // a chart past the last cell is scrolled to as well (rounded up: rows and
+    // columns narrower than usual only leave more room under it)
+    for (const { at } of chartsOn(s)) {
+      used.rows = Math.max(used.rows, at.r + Math.ceil((at.dy + at.h) / ROW_H) + 1)
+      used.cols = Math.max(used.cols, at.c + Math.ceil((at.dx + at.w) / CANVAS_COL_W) + 1)
+    }
     const sc = this.scroller as HTMLElement | undefined
     const seenRows = sc ? Math.ceil((sc.scrollTop + sc.clientHeight) / ROW_H) : 0
     const seenCols = sc ? Math.ceil((sc.scrollLeft + sc.clientWidth) / CANVAS_COL_W) : 0

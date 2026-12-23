@@ -102,6 +102,11 @@
     font-weight: 600;
     border-bottom: 1px solid #000;
   }
+  /* a chart sits in the cell its corner is in, over the ones after it */
+  .dxpr-t td.dxpr-has-chart, .dxpr-t th.dxpr-has-chart { position: relative; overflow: visible; }
+  .dxpr-chart { position: absolute; z-index: 1; overflow: hidden; background: #fff; border: 0.5px solid #999; }
+  .dxpr-chart-t { height: 26px; line-height: 30px; font-size: 13px; font-weight: 600; text-align: center; overflow: hidden; text-overflow: ellipsis; }
+  .dxpr-chart-n { height: 18px; line-height: 18px; font-size: 11px; color: #444; text-align: center; overflow: hidden; }
   .dxpr-g {
     background: #f2f2f2;
     color: #555;

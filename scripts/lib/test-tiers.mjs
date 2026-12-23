@@ -72,6 +72,8 @@ export const ENTRIES = [
   { rig: 'test-dash-unshared-browser.mjs', tier: 'full', why: 'drives a browser (about 70 s here): some 50 page loads, because each saved file is reopened as a stranger would. The rules are fast rows in test-dash-share-dirty.ts' },
   { args: /test-dash-sync-apart\.ts\s*$/, tier: 'full', why: 'waits for real relay code at the pace its limits allow (about 9 s here); the random lives run in the quick check (--lives)', sweepEnv: { SEEDS: '4000' } },
   { rig: 'test-dash-words-browser.mjs', tier: 'full', why: 'drives a browser (about 10 s here): every button that writes a file, and the crash backup. The rules are fast rows in test-dash-words.ts' },
+  { rig: 'test-dash-sheetchart.ts', tier: 'fast', why: 'charts from cells, node only (about 3 s here)' },
+  { rig: 'test-dash-sheetchart-browser.mjs', tier: 'full', why: 'drives a browser (about 25 s here): ten page loads, one of 100,000 cells. The rules are fast rows in test-dash-sheetchart.ts' },
   { rig: 'test-dash-restore.ts', tier: 'fast', why: 'work restored after a crash, whole windows against the real relay code (about 12 s here, nearly all of it waiting for frames)' },
   { rig: 'test-dash-restore-browser.mjs', tier: 'full', why: 'drives a browser (about 20 s here), waiting out the backup delay for each crash. The rules are fast rows in test-dash-restore.ts' },
   { rig: 'test-dash-sync-large.ts', tier: 'full', why: 'sends up to 6 MB per person through the real relay code at the pace its limits allow (about 16 s here, nearly all of it waiting)' },

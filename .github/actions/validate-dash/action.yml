@@ -314,6 +314,12 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-words.ts
 
+    - name: bento/dash charts from a spreadsheet's cells
+      # What a selection means by Excel's rules, what is drawn when cells change or
+      # go, two people at once, a hostile file, and Excel charts in and out.
+      shell: bento-step {0}
+      run: node scripts/test-dash-sheetchart.ts
+
     - name: bento/dash work restored after a crash reaches the others
       # Whole windows against the real relay code: a window crashes, its file is
       # opened again and its backup restored, before or after joining. Everybody

@@ -187,7 +187,9 @@ console.log('\nthe matrix')
     'Goal Seek on a dataset says to use it on a spreadsheet')
   ok(dataset.every((a) => actionApplies(a, 'table')),
     'every dataset action runs on a dataset')
-  ok(dataset.every((a) => !actionApplies(a, 'canvas')),
+  // (a chart is drawn from a spreadsheet's cells too: sheetchart.ts)
+  ok(actionApplies('chart', 'canvas') && KINDS.every((k) => k === 'canvas' || k === 'table' || !actionApplies('chart', k)), 'Chart runs on a dataset and on a spreadsheet, and on nothing else')
+  ok(dataset.filter((a) => a !== 'chart').every((a) => !actionApplies(a, 'canvas')),
     'and none of them runs on a spreadsheet — they bind to columns a spreadsheet has not got')
   ok(dataset.every((a) => !actionApplies(a, 'pivot') && !actionApplies(a, '')),
     'nor on a pivot sheet, nor when the grid points at nothing')

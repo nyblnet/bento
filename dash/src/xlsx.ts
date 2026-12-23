@@ -76,6 +76,7 @@ import { flattenPlaced } from './tableize.ts'
 import { outlineOf } from './outline.ts'
 import { hasProtection } from './protect.ts'
 import { t } from './i18n.ts'
+import { chartParts, placeCharts, readCharts, type ChartParts, type FoundChart } from './xlsxchart.ts'
 import { TYPE_LABEL, readPattern } from './format.ts'
 import { readCell, type Patch } from './store.ts'
 import type {
@@ -112,7 +113,7 @@ export interface XlsxFinding {
     | 'date-system' | 'date-1900-bug' | 'merged-cells' | 'mixed-types'
     | 'coerce-failed' | 'no-header' | 'duplicate-header' | 'empty-header'
     | 'formula-not-live' | 'hidden-sheet' | 'sheet-skipped' | 'table-flattened' | 'groups-dropped' | 'protection-dropped' | 'time-of-day'
-    | 'leading-blanks' | 'formula-column' | 'chart-dropped' | 'renamed-sheet'
+    | 'leading-blanks' | 'formula-column' | 'chart-dropped' | 'chart-changed' | 'renamed-sheet'
     | 'data-validation' | 'defined-name' | 'header-row' | 'totals-row'
     | 'cell-format' | 'as-spreadsheet' | 'sheet-too-large' | 'conditional-format'
   sheet?: string
@@ -167,7 +168,7 @@ function attrs(s: string): Attrs {
 }
 
 /** `r:id`, `id`, `x:id` — producers differ on prefixes and we do not care. */
-function attr(a: Attrs, name: string): string | undefined {
+export function attr(a: Attrs, name: string): string | undefined {
   const v = a.get(name)
   if (v !== undefined) return v
   for (const [k, val] of a) if (k === name || k.endsWith(`:${name}`)) return val
@@ -177,14 +178,14 @@ function attr(a: Attrs, name: string): string | undefined {
 const NS = '(?:[A-Za-z0-9_.-]+:)?'
 
 /** Every `<name …>…</name>` (and `<name …/>`) at any depth, in document order. */
-function* elements(xml: string, name: string): Generator<{ a: Attrs; body: string }> {
+export function* elements(xml: string, name: string): Generator<{ a: Attrs; body: string }> {
   const re = new RegExp(`<${NS}${name}(\\s[^>]*?)?\\s*(/>|>([\\s\\S]*?)</${NS}${name}\\s*>)`, 'g')
   let m: RegExpExecArray | null
   while ((m = re.exec(xml))) yield { a: attrs(m[1] ?? ''), body: m[3] ?? '' }
 }
 
 /** The first such element, or undefined. */
-function element(xml: string, name: string): { a: Attrs; body: string } | undefined {
+export function element(xml: string, name: string): { a: Attrs; body: string } | undefined {
   for (const e of elements(xml, name)) return e
   return undefined
 }
@@ -603,7 +604,7 @@ function readSharedStrings(xml: string): string[] {
 }
 
 /** Resolve a relationship id against a `.rels` part. */
-function relTargets(xml: string): Map<string, { target: string; type: string }> {
+export function relTargets(xml: string): Map<string, { target: string; type: string }> {
   const out = new Map<string, { target: string; type: string }>()
   for (const r of elements(xml, 'Relationship')) {
     const id = attr(r.a, 'Id')
@@ -614,7 +615,7 @@ function relTargets(xml: string): Map<string, { target: string; type: string }> 
 }
 
 /** Join an OPC part path with a relationship target (which may be relative). */
-function resolvePart(base: string, target: string): string {
+export function resolvePart(base: string, target: string): string {
   if (target.startsWith('/')) return target.slice(1)
   const dir = base.includes('/') ? base.slice(0, base.lastIndexOf('/') + 1) : ''
   const parts = (dir + target).split('/')
@@ -1676,6 +1677,9 @@ export async function importXlsx(
   }
 
   const sheets: Array<TableSheet | CanvasSheet> = []
+  /** charts, for when every sheet they may draw from has been read */
+  const found: Array<{ on: string; name: string; at: number; charts: FoundChart[] }> = []
+  const became = new Map<string, string>()
   const prefix = opts.idPrefix ?? `xl-${Math.floor(Date.now() % 1e8).toString(36)}`
   const usedIds = new Set<string>()
   let n = 0
@@ -1696,8 +1700,11 @@ export async function importXlsx(
       continue
     }
     // A chartsheet has no `sheetData` at all.
-    if (rel.type.endsWith('/chartsheet') || !/<(?:[A-Za-z0-9_.-]+:)?sheetData[\s>]/.test(xml)) {
-      findings.push({ code: 'chart-dropped', sheet: name, message: t('“{sheet}” is a chart sheet with no data of its own, so it was not imported.', { sheet: name }) })
+    if (rel.type.endsWith('/chartsheet') || !/<(?:[A-Za-z0-9_.-]+:)?sheetData[\s>/]/.test(xml)) {
+      // …and is a chart as large as the page: it gets a spreadsheet to sit on
+      const { charts } = readCharts(partPath, xml, text)
+      if (charts.length) found.push({ on: '', name, at: sheets.length, charts: charts.map((c) => ({ ...c, anchor: { ext: [900, 560] } })) })
+      else findings.push({ code: 'chart-dropped', sheet: name, message: t('“{sheet}” is a chart sheet with no data of its own, so it was not imported.', { sheet: name }) })
       continue
     }
     if (state === 'hidden' || state === 'veryHidden') {
@@ -1725,7 +1732,11 @@ export async function importXlsx(
     // options and the header/footer, only the fields the file states. Whichever
     // kind of sheet the worksheet lands as, it prints the same.
     const setup = readPrintSetupXml(xml)
+    const drawn = readCharts(partPath, xml, text)
+    became.set(name.toLowerCase(), id)
+    if (drawn.more) findings.push({ code: 'chart-dropped', sheet: name, message: t('Charts not imported from “{sheet}” because dash does not draw their kind: {n}.', { sheet: name, n: drawn.more }) })
     const put = (read: TableSheet | CanvasSheet): void => {
+      if (drawn.charts.length) found.push({ on: read.kind === 'canvas' ? id : '', name, at: sheets.length + 1, charts: drawn.charts })
       if (Object.keys(setup).length) (read as unknown as Record<string, unknown>).pageSetup = setup
       sheets.push(read)
     }
@@ -1744,7 +1755,8 @@ export async function importXlsx(
       put(readOneSheet(xml, name, id, shared, styles, epoch1904, findings, opts, ctx))
       continue
     }
-    if (layout === 'auto' && looksTabular(parsed)) {
+    // (a sheet with a chart on it stays one a chart can sit on)
+    if (layout === 'auto' && !drawn.charts.length && looksTabular(parsed)) {
       // The trial: read it as a dataset into SCRATCH findings and drops, and
       // keep that only if the dataset import had nothing to apologise for.
       const trialFindings: XlsxFinding[] = []
@@ -1772,6 +1784,24 @@ export async function importXlsx(
     put(readGridSheet(parsed, name, id, styles, epoch1904, findings, liveNames))
   }
   if (carryNames) shiftNamesForImport(nameImport.names, drops)
+  // Charts last: they may draw from any sheet. A dataset has no cells for a chart to sit
+  // on, so its charts get a spreadsheet of their own beside it.
+  for (const f of found.reverse()) {
+    let host = sheets.find((s): s is CanvasSheet => s.id === f.on && s.kind === 'canvas')
+    if (!host) {
+      const names = new Set(sheets.map((s) => s.name.toLowerCase())), own = became.has(f.name.toLowerCase())
+      let name = own ? t('{sheet} charts', { sheet: f.name }) : f.name
+      for (let i = 2; names.has(name.toLowerCase()); i++) name = `${f.name} ${i}`
+      host = { id: `${prefix}-c${++n}`, name, kind: 'canvas', cells: {} }
+      sheets.splice(f.at, 0, host)
+      if (own) findings.push({ code: 'chart-changed', sheet: f.name, message: t('“{sheet}” is a dataset here, which has no cells for a chart to sit on. Its charts are on “{name}”.', { sheet: f.name, name }) })
+    }
+    for (const c of placeCharts(host, f.charts, (n) => { const id = became.get(n.toLowerCase()); return id ? { id, up: [...drops].find(([k]) => k.toLowerCase() === n.toLowerCase())?.[1] ?? 0 } : undefined })) {
+      findings.push(c.gone
+        ? { code: 'chart-dropped', sheet: f.name, message: t('The chart “{title}” on “{sheet}” was not imported: {why}.', { title: c.title, sheet: f.name, why: c.lost.join('; ') }) }
+        : { code: 'chart-changed', sheet: f.name, message: t('The chart “{title}” on “{sheet}” is not quite as it was: {why}.', { title: c.title, sheet: f.name, why: c.lost.join('; ') }) })
+    }
+  }
 
   if (!sheets.length && !findings.some((f) => f.code === 'sheet-skipped')) {
     throw new ZipError('this workbook contains no worksheets')
@@ -3011,6 +3041,10 @@ export async function exportXlsx(
     if (o.some((a) => a.levels.length || a.hidden.length)) findings.push({ code: 'groups-dropped', sheet: s.name, message: t('“{sheet}” has grouped rows or columns. The export leaves the groups out, so collapsed ones are shown.', { sheet: s.name }) })
     if (hasProtection(s)) findings.push({ code: 'protection-dropped', sheet: s.name, message: t('“{sheet}” is protected in this workbook. The exported copy is not.', { sheet: s.name }) })
   }
+  // Of a dataset's chart and the dashboards there is nothing in Excel to write yet.
+  if (doc.chart) findings.push({ code: 'chart-dropped', message: t('The chart of a dataset is not in the export. A chart that sits on a spreadsheet is.') })
+  if (doc.views?.length) findings.push({ code: 'chart-dropped', message: t('Dashboards are not in the export.') })
+  const whole = doc
   const flat = flattenPlaced(doc)
   doc = flat.doc
   for (const name of flat.names) findings.push({ code: 'table-flattened', sheet: name, message: t('“{sheet}” is a table placed on a spreadsheet. The export writes it there as plain cells.', { sheet: name }) })
@@ -3046,11 +3080,14 @@ export async function exportXlsx(
     renamed: tables.map((s, i) => ({ from: s.name, to: names[i] })).filter((r) => r.from !== r.to),
   }
 
+  const drawings: Array<ChartParts | null> = tables.map((s) => (s.kind !== 'canvas' ? null
+    : chartParts(whole, whole.sheets.find((x) => x.id === s.id) as CanvasSheet, (id) => { const i = tables.findIndex((x) => x.id === id); return i < 0 ? undefined : { name: names[i], down: tables[i].kind === 'table' ? 1 : 0 } })))
+  drawings.forEach((d, i) => { for (const c of d?.fixed ?? []) findings.push({ code: 'chart-changed', sheet: tables[i].name, message: t('The chart “{title}” on “{sheet}” goes out with its numbers as they are now. It will not follow the cells in Excel.', { title: c, sheet: tables[i].name }) }) })
   for (const sheet of tables) {
     const written = sheet.kind === 'canvas'
       ? writeGridSheet(sheet, styles, strings, findings, refs)
       : writeSheet(sheet, styles, strings, opts, findings, sheetXml.length, refs)
-    sheetXml.push(written.xml)
+    sheetXml.push(drawings[sheetXml.length] ? written.xml.replace(/<\/worksheet>$/, '<drawing r:id="rIdD"/></worksheet>') : written.xml)
     tableXml.push(written.table)
   }
 
@@ -3067,6 +3104,8 @@ export async function exportXlsx(
     '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
     sheetXml.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('') +
     tableXml.map((t, i) => (t ? `<Override PartName="/xl/tables/table${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/>` : '')).join('') +
+    drawings.map((d, i) => (d ? `<Override PartName="/xl/drawings/drawing${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>` +
+      d.charts.map((_, k) => `<Override PartName="/xl/charts/chart${i + 1}_${k + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>`).join('') : '')).join('') +
     '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
     '<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>' +
     '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>' +
@@ -3110,6 +3149,14 @@ export async function exportXlsx(
       `${DECL}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
       `<Relationship Id="rIdT" Type="${REL_NS}/table" Target="../tables/table${i + 1}.xml"/></Relationships>`)
     add(`xl/tables/table${i + 1}.xml`, t)
+  })
+  const relsXml = (list: string[]): string => `${DECL}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${list.join('')}</Relationships>`
+  drawings.forEach((d, i) => {
+    if (!d) return
+    add(`xl/worksheets/_rels/sheet${i + 1}.xml.rels`, relsXml([`<Relationship Id="rIdD" Type="${REL_NS}/drawing" Target="../drawings/drawing${i + 1}.xml"/>`]))
+    add(`xl/drawings/drawing${i + 1}.xml`, DECL + d.drawing)
+    add(`xl/drawings/_rels/drawing${i + 1}.xml.rels`, relsXml(d.charts.map((_, k) => `<Relationship Id="rId${k + 1}" Type="${REL_NS}/chart" Target="../charts/chart${i + 1}_${k + 1}.xml"/>`)))
+    d.charts.forEach((c, k) => add(`xl/charts/chart${i + 1}_${k + 1}.xml`, DECL + c))
   })
   // styles LAST of the pair, because writing the sheets is what filled it in
   add('xl/styles.xml', styles.xml())

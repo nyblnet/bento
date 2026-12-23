@@ -615,11 +615,10 @@ export const ACTIONS: Readonly<Record<ActionId, ActionRule>> = {
       ? t('A formula column fills every row of a dataset. This is a spreadsheet — type = in a cell instead.')
       : t('A formula column fills every row of a dataset, and this sheet is not one.'),
   },
+  // of a dataset's columns, or of a spreadsheet's cells (sheetchart.ts)
   chart: {
-    on: ['table'],
-    why: (k) => k === 'canvas'
-      ? t('Charts bind to a dataset’s columns — this is a spreadsheet.')
-      : t('Charts bind to a dataset’s columns, and this sheet has none.'),
+    on: ['table', 'canvas'],
+    why: () => t('Charts are drawn from a sheet’s cells, and this sheet has none.'),
   },
   viz3d: {
     on: ['table'],

@@ -53,7 +53,7 @@ export const HOOK_IDS = [
   'settings', 'versionHistory', 'startFromScratch',
   'newDataset', 'newSpreadsheet',
   'freeze', 'unfreeze', 'sortAsc', 'sortDesc', 'filter',
-  'condFmt', 'validation', 'goLive',
+  'condFmt', 'validation', 'goLive', 'nextChart',
 ] as const
 export type HookId = (typeof HOOK_IDS)[number]
 
@@ -90,7 +90,8 @@ export const COMMANDS: readonly CommandSpec[] = [
   { id: 'new-dataset', label: 'New dataset', aliases: ['insert sheet', 'add sheet', 'new table', 'new tab', 'new sheet'], route: { hook: 'newDataset' }, write: true },
   { id: 'new-spreadsheet', label: 'New spreadsheet', aliases: ['insert sheet', 'add sheet', 'new worksheet', 'new tab', 'new sheet'], route: { hook: 'newSpreadsheet' }, write: true },
   { id: 'formula', label: 'Add a formula column', aliases: ['computed column', 'calculated field', 'fx'], route: { act: 'formula' } },
-  { id: 'chart', label: 'Chart the selected columns', aliases: ['insert chart', 'graph', 'plot', 'visualize'], route: { act: 'chart' } },
+  { id: 'chart', label: 'Chart the selection', aliases: ['insert chart', 'graph', 'plot', 'visualize'], route: { act: 'chart' } },
+  { id: 'next-chart', label: 'Go to the next chart on this sheet', aliases: ['select chart', 'edit chart', 'chart keyboard'], route: { hook: 'nextChart' }, chord: { key: '5', mod: true, alt: true } },
   { id: 'pivot', label: 'Summarise this sheet as a pivot table', aliases: ['pivot table', 'summarize', 'group by', 'crosstab'], route: { act: 'pivot' } },
   { id: 'dashboard', label: 'Show or hide the dashboard', aliases: ['dashboard', 'interface', 'report'], route: { act: 'dashboard' } },
   { id: 'story', label: 'Build a data story from saved views', aliases: ['story', 'presentation', 'slides'], route: { act: 'story' } },

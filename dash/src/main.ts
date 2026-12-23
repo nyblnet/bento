@@ -132,6 +132,7 @@ import {
   defaultBinding, bindingFromSelection, renderChart, chartHeading, missingColumns, type ChartBinding,
 } from './chart.ts'
 import { buildChartEditor } from './chartedit.ts'
+import { SheetCharts } from './sheetchartui.ts'
 import { readCell } from './store.ts'
 import { hiddenSet } from './rowcol.ts'
 import { mountViewBar } from './viewbar.ts'
@@ -460,7 +461,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     `<div class="dx-group dx-insert">` +
     barBtn('formula', ICON.fx, t('Formula'), t('Add a formula column')) +
     barBtn('table', ICON.table, t('Table'), t('Insert a new table at the selection')) +
-    barBtn('chart', ICON.chart, t('Chart'), t('Chart the selected columns')) +
+    barBtn('chart', ICON.chart, t('Chart'), t('Chart the selection')) +
     barBtn('viz3d', ICON.cube, t('3D'), t('Plot three numeric columns in 3D')) +
     barBtn('pivot', ICON.pivot, t('Pivot'), t('Summarise this sheet as a pivot table')) +
     barBtn('dashboard', ICON.dashboard, t('Dashboard'), t('Show or hide the dashboard')) +
@@ -1212,6 +1213,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // workbook commits nothing, so the panel is asked directly.
     if (store.readOnly) panels?.refresh()
   }
+  /** charts that sit on a spreadsheet (sheetchartui.ts) */
+  let sheetCharts!: SheetCharts
   const chartEditor = {
     key: 'chart',
     build: (host: HTMLElement, kit: typeof KIT): void => {
@@ -1246,6 +1249,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     vizDown?.(); vizDown = null; viz = null; vizSheetId = null
   })
   app.querySelector('[data-act="chart"]')!.addEventListener('click', () => {
+    if (shownKind() === 'canvas') { sheetCharts.insert(); return }
     const sheet = dataset('chart')
     if (!sheet) return
     vizDown?.(); vizDown = null; viz = null; vizSheetId = null
@@ -1853,6 +1857,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // LIVE PRESENCE (presenceui.ts): peers' selections over the grid, their dots
   // on the tabs, avatars to follow. Our own selection goes out on every move,
   // deduped and throttled by the session — view state, never the document.
+  sheetCharts = new SheetCharts({ store, grid, panels: () => panels, view: canvasView })
   const presence = mountPresence({ session: sync, grid, store, toast, goToSheet: (id: string) => grid.setSheet(id) })
   const sendSel = () => sync.setSelection(grid.showingId(), grid.presenceSel())
   const selMoved = grid.onSelectionChange
@@ -2093,6 +2098,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       validation: () => panels?.reveal(t('Validation')),
       // the Share menu's own row, its gate and its toast (shareui.ts)
       goLive: () => share.goLiveNow(),
+      nextChart: () => { if (!sheetCharts.next()) toast(t('There are no charts on this sheet.')) },
     },
     can: {
       freeze: () => (palCol() ? '' : t('This action needs a dataset sheet, and the sheet on screen is not one.')),

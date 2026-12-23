@@ -207,6 +207,10 @@ jobs:
         # Every button that writes one is pressed and the file is read whole, as
         # text; so are the crash backup and the version history.
         run: node scripts/test-dash-words-browser.mjs
+      - name: dash charts a spreadsheet's cells
+        # One press to a chart; moved, sized and edited by mouse, keys and touch;
+        # printed, exported, imported, locked, and under 50,000 cells.
+        run: node scripts/test-dash-sheetchart-browser.mjs
       - name: dash restores work after a crash into the live workbook
         # The banner's own buttons in the built app, with a fake relay: an unshared
         # workbook stays off the network, a shared one sends the work, and a file

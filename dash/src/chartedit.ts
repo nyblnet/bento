@@ -35,6 +35,14 @@ export interface ChartEditHost {
   readOnly: boolean
   /** write the next binding */
   set(next: ChartBinding): void
+  /** a chart of a spreadsheet's CELLS (sheetchartui.ts): there are no columns to pick,
+   *  so where the numbers come from is its own section */
+  cells?: {
+    /** what it is called while it has no title */
+    title: string
+    remove(series: string, next: ChartBinding): void
+    data(host: HTMLElement): void
+  }
 }
 
 const kindLabel = (k: ChartType): string =>
@@ -84,10 +92,11 @@ export function buildChartEditor(o: ChartEditHost): void {
     const s = v.trim()
     if (s) set({ title: s }); else set({}, ['title'])
   }))
-  title.placeholder = chartHeading(sheet, { ...b, title: undefined })
+  title.placeholder = o.cells ? o.cells.title : chartHeading(sheet, { ...b, title: undefined })
   title.classList.add('dce-title')
   kit.row(host, t('Title'), title)
 
+  if (!o.cells) {
   const cats = disable(kit.select(
     sheet.columns.filter((c) => !b.series.includes(c.id)).map((c) => [c.id, c.name] as const),
     b.x,
@@ -100,11 +109,14 @@ export function buildChartEditor(o: ChartEditHost): void {
     (v) => set({ aggregate: v as ChartBinding['aggregate'] })))
   agg.classList.add('dce-agg')
   kit.row(host, t('Summarise'), agg)
+  }
 
   const legend = kit.check(b.legend ?? b.series.length > 1, (v) => set({ legend: v }))
   legend.disabled = ro
   legend.classList.add('dce-legend')
   kit.row(host, t('Legend'), legend)
+
+  o.cells?.data(host)
 
   // --- series -----------------------------------------------------------------
   kit.section(host, t('Series'))
@@ -151,7 +163,11 @@ export function buildChartEditor(o: ChartEditHost): void {
         const sec = b.secondary.filter((s) => s !== id)
         if (sec.length) next.secondary = sec; else drop.push('secondary')
       }
-      set(next, drop)
+      if (o.cells) {
+        const look: ChartBinding = { ...b, ...next }
+        for (const k of drop) delete look[k]
+        if (!ro) o.cells.remove(id, look)
+      } else set(next, drop)
     })
     row.append(colour, name, rm)
     host.append(row)
@@ -185,7 +201,7 @@ export function buildChartEditor(o: ChartEditHost): void {
       host.append(sub)
     }
   })
-  if (!ro) {
+  if (!ro && !o.cells) {
     const left = sheet.columns.filter((c) => MEASURE.has(c.type) && !b.series.includes(c.id) && c.id !== b.x)
     if (left.length) {
       const add = kit.select([['', t('＋ Add series')], ...left.map((c) => [c.id, c.name] as const)], '', (v) => {
@@ -208,7 +224,7 @@ export function buildChartEditor(o: ChartEditHost): void {
       : ax.pattern ? t('{pattern}, from the column', { pattern: ax.pattern }) : t('Plain numbers')
     kit.readonlyRow(host, t('Values'), says(axisFormat(sheet, two ? left : b.series)))
     if (two) kit.readonlyRow(host, t('Secondary axis'), says(axisFormat(sheet, right)))
-    kit.readonlyRow(host, t('Categories'), isOrdered(sheet.columns.find((c) => c.id === b.x))
+    if (!o.cells) kit.readonlyRow(host, t('Categories'), isOrdered(sheet.columns.find((c) => c.id === b.x))
       ? t('In order')
       : t('No order — as they appear in the sheet'))
   }

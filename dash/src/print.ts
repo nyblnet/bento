@@ -100,6 +100,7 @@
 // by eye in a print preview is a decision nobody checks twice.
 
 import './print.css'
+import { printedCharts, type PrintedChart } from './sheetchartprint.ts'
 import { t } from './i18n.ts'
 import { formatValue, alignFor, TYPE_LABEL } from './format.ts'
 import { readCell, type Store } from './store.ts'
@@ -249,6 +250,18 @@ const canvasRowH = (s: CanvasSheet, r: number): number => {
     : ROW_H
 }
 
+/** The height on paper of what covers `at` on screen, row by row. */
+function paperHeight(s: CanvasSheet, at: { r: number; dy: number; h: number }): number {
+  let out = 0
+  for (let r = at.r, y = at.dy, left = at.h; left > 0 && r < 1048576; r++, y = 0) {
+    const own = Number(s.rows?.[String(r + 1)]), on = own > 0 ? own : GRID_ROW_H, take = Math.min(left, Math.max(0, on - y))
+    out += take * canvasRowH(s, r) / on
+    left -= take
+  }
+  return out
+}
+const GRID_ROW_H = 20 // grid.ts
+
 export interface ColumnPlan {
   /** One multiplier for every emitted width and font size. Never a transform. */
   scale: number
@@ -369,6 +382,8 @@ export interface SheetView {
   computed?: Map<string, Vec>
   /** per-cell formula results, keyed `cellKey(canonicalRow, columnIndex)` */
   cellValues?: ReadonlyMap<string, unknown>
+  /** the charts that sit on a spreadsheet, drawn */
+  charts?: PrintedChart[]
   /** the status bar's own sentence about this view */
   status?: string
 }
@@ -455,6 +470,7 @@ export function collectViews(
       order,
       computed: computed.get(sheet.id),
       cellValues: cells?.get(sheet.id)?.values,
+      ...(sheet.kind === 'canvas' ? { charts: printedCharts(store.doc, store.doc.sheets.find((x) => x.id === sheet.id) as CanvasSheet, (at) => paperHeight(sheet as CanvasSheet, at)) } : {}),
       status,
     }
   })
@@ -834,7 +850,15 @@ function canvasMarkup(
 ): { html: string; rows: number; blocks: number } {
   const opts = eff.opts
   const sheet = view.sheet as CanvasSheet
-  const used = canvasUsed(sheet)
+  const used = { ...canvasUsed(sheet) }
+  // A chart past the last cell prints too: the paper is ruled as far as it reaches.
+  const charts = (view.charts ?? []).map((ch) => {
+    let r1 = ch.at.r, c1 = ch.at.c
+    for (let h = ch.at.dy + ch.at.h - canvasRowH(sheet, r1); h > 0 && r1 < 1048575; h -= canvasRowH(sheet, r1)) r1++
+    for (let w = ch.at.dx + ch.at.w - canvasColW(sheet, c1); w > 0 && c1 < 16383; w -= canvasColW(sheet, c1)) c1++
+    used.rows = Math.max(used.rows, r1 + 1); used.cols = Math.max(used.cols, c1 + 1)
+    return { ...ch, c1 }
+  })
   // THE PRINT AREA, clamped to the used range: an area of A1:XFD1048576 in a
   // file is a billion empty cells, and a printout is not where that is paid
   // for. Empty rows and columns past the data print nothing in Excel either.
@@ -889,9 +913,34 @@ function canvasMarkup(
   }
 
   const merges = mergesOf(sheet)
+  /**
+   * A chart is put INSIDE the cell its corner is in, so it stays with its row whatever
+   * page that lands on. One wider than the columns on this page is cut at the edge and
+   * goes on beside the next ones, as a table does.
+   */
+  const chartAt = (r: number, i: number, block: number[]): string => {
+    let html = ''
+    for (const ch of charts) {
+      const c = cols[i], first = block[0] === i
+      if (ch.at.r !== r || ch.c1 < cols[block[0]] || !(ch.at.c === c || (first && ch.at.c < c))) continue
+      let before = 0 // how much of it earlier pages have shown
+      for (let k = ch.at.c; k < c; k++) before += canvasColW(sheet, k)
+      const left = ch.at.dx - before, start = Math.max(0, left)
+      const room = block.reduce((w, k) => w + (cols[k] >= c ? widths[k] : 0), 0) - start
+      const w = Math.min(ch.at.w - (start - left), room)
+      if (w <= 0) continue
+      const z = m.scale, px = (n: number): string => `${r2(n)}px`
+      html += `<div class="dxpr-chart" style="left:${px(start * z)};top:${px(ch.at.dy * z)};width:${px(w * z)};height:${px(ch.at.h * z)}">` +
+        `<div style="position:absolute;left:0;top:0;width:${px(ch.at.w)};height:${px(ch.at.h)};transform-origin:0 0;transform:scale(${r2(z * 1000) / 1000}) translateX(${px(left - start)})">` +
+        (ch.title ? `<div class="dxpr-chart-t">${esc(ch.title)}</div>` : '') +
+        ch.notes.map((n) => `<div class="dxpr-chart-n">${esc(n)}</div>`).join('') + ch.svg + '</div></div>'
+    }
+    return html
+  }
   const rowHtml = (r: number, block: number[], tag: 'td' | 'th'): string => {
     const cells = block.map((i) => {
       const c = cols[i]
+      const chart = charts.length ? chartAt(r, i, block) : ''
       // A cell a merge covers keeps its value but shows nothing, on paper as
       // on screen.
       const covered = isHiddenByMerge(merges, r, c)
@@ -903,9 +952,9 @@ function canvasMarkup(
       if (bg) st += `background:${bg};`
       if (fg) st += `color:${fg};`
       if (cell?.bold) st += 'font-weight:600;'
-      const cls = [tag === 'th' ? 'dxpr-tcell' : '', isErr(v) ? 'dxpr-err' : ''].filter(Boolean).join(' ')
+      const cls = [chart ? 'dxpr-has-chart' : '', tag === 'th' ? 'dxpr-tcell' : '', isErr(v) ? 'dxpr-err' : ''].filter(Boolean).join(' ')
       return `<${tag} style="${st}"${cls ? ` class="${cls}"` : ''}>` +
-        `${esc(canvasShown(cell, v))}${cell?.note ? '<span class="dxpr-note">•</span>' : ''}</${tag}>`
+        `${esc(canvasShown(cell, v))}${cell?.note ? '<span class="dxpr-note">•</span>' : ''}${chart}</${tag}>`
     })
     return `<tr${tag === 'th' ? ' class="dxpr-trow"' : ''} style="height:${rh(r)}px">` +
       `${g ? `<td class="dxpr-g">${r + 1}</td>` : ''}${cells.join('')}</tr>`

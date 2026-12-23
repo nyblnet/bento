@@ -19427,3 +19427,20 @@ Guarded by `scripts/test-share-opt-in.ts` and `scripts/test-share-opt-in-browser
 - **A made-up clock** counts up to 2^50 and not above, for every copy alike, and a saved state keeps it. Everybody's next edits
   come after it. **Accepted limit:** somebody who may write to the workbook can still send the very highest clock on purpose,
   and then no edit can come after theirs and copies stay different. They could as well delete everything.
+
+## 2026-12-23 — dash charts a spreadsheet's cells where they are
+
+- **Owner's decision:** charts from selected cells, with no dataset step.
+- **Format, additive.** A chart is three fields on the sheet it sits on: `chart:<id>` (its look, chart.ts's binding without
+  columns), `chartData:<id>` (one reference per series and one for the labels, as Excel keeps them; `on` names another sheet
+  by id; or `{ table }`, a table placed on the sheet) and `chartAt:<id>` (cell, offset and size). Three fields because fields
+  are what the sync engine merges: no new op and no version change. An older build keeps them and draws nothing.
+- **Never the numbers.** They are read at every draw. What is not a number is a gap; Excel plots words as zero, dash does not.
+- **Whoever adds inserting rows and columns to a spreadsheet must call `shiftCharts`** (sheetchart.ts) beside `shiftMerges` and
+  `shiftOutline`. On this branch nothing inserts them (#1135 is not in it).
+- **A line across months is drawn as one** here. The rule that a line needs an ordered axis stays for datasets.
+- **Excel.** A worksheet with a chart stays a spreadsheet on import, so the chart has cells to sit on; one that must be a
+  dataset gets a sheet beside it for its charts. Stacked and sideways bars are drawn upright and side by side, are kept in
+  the file (`xl`), and go back out as they were.
+- **The engine's gaps.** `kernel/src/charts.ts` draws a missing point of a line at zero. dash repairs its own drawing
+  (`mountPlot`, chart.ts); slides has the same fault and is not touched here.
