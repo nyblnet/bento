@@ -5554,13 +5554,13 @@ function syncNoticeText(n: import('../sync/session').SyncNotice): string {
       // "that change" would blame an edit that is fine. The count of pictures
       // still uploading is informational (the transient offload window), not
       // the cause.
-      // One change too large on its own: it used a sequence number, so this
-      // session's later changes wait behind it for everyone else. A reopened deck
-      // starts a new session, whose changes go through.
+      // One change too large on its own is held back alone: a stand-in takes its
+      // place in the log, so everything else still arrives, and it goes too once
+      // it is small enough (kernel session.ts refused, #1384).
       if (n.snapshot) return t('This deck is too large to share live in one piece. Your changes are saved in your copy, but a collaborator joining now may not receive the whole deck.')
       return n.media
-        ? t('That image is too large to share live (about 1 MB max). It’s saved in your copy, but collaborators won’t see it, or your later changes in this session. Reopen the deck to keep sharing.')
-        : t('That change is too large to share live (about 1 MB max). It’s saved in your copy, but collaborators won’t see it, or your later changes in this session. Reopen the deck to keep sharing.')
+        ? t('That image is too large to share live (about 1 MB max). It’s saved in your copy, but collaborators won’t see it. Your other changes still reach them. To share it, use a smaller image.')
+        : t('That change is too large to share live (about 1 MB max). It’s saved in your copy, but collaborators won’t see it. Your other changes still reach them. To share it, make it smaller or split it up.')
     case 'room-full':
       return t('This live session is full, so your latest change hasn’t reached collaborators yet. It’s kept in your copy and will be sent again when the session reconnects.')
     case 'storage-failed':
