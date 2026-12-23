@@ -895,14 +895,32 @@ export class DashSync {
     this.viewsSeen = undefined
     this.batchSheets = doc.sheets.map((s) => s.id)
     this.cmBatch = patches.length > 1 ? new Map() : null
+    this.claimed = patches.length > 1 ? new Set() : null
+    const seq = this.seq
     try {
       for (const p of patches) this.localOne(doc, p, ops)
+    } catch (err) {
+      // none of these is sent, so none may keep its number: everybody would wait for it
+      this.seq = seq
+      this.vv[this.actor] = seq
+      throw err
     } finally {
+      this.claimed = null
       this.batchSheets = null
       this.cmBatch = null
       this.namesSeen = undefined
     }
     return ops
+  }
+
+  /** Cells an earlier patch of this commit wrote. The document does not hold that
+   *  write yet, so a later one is not measured against it: it claims everything. */
+  private claimed: Set<string> | null = null
+  private claims(cell: string, mask: number): number {
+    if (!this.claimed) return mask
+    const again = this.claimed.has(cell)
+    if (mask || again) this.claimed.add(cell)
+    return again ? 3 : mask
   }
 
   /** the running sheet-id order during local() (see there); null otherwise */
@@ -1004,7 +1022,7 @@ export class DashSync {
         for (let i = 0; i < p.keys.length; i++) {
           const k = p.keys[i]
           const next = (p.v[i] ?? null) as CellOverride | null
-          const m = ovMask(sheet?.cells?.[k], next)
+          const m = this.claims(`${p.sheet} ${k}`, ovMask(sheet?.cells?.[k], next))
           if (!m) continue // wrote what was already there: nothing to claim
           keys.push(k)
           vals.push(next)
@@ -1034,7 +1052,7 @@ export class DashSync {
         const vals: Array<CanvasCell | null> = []
         const masks: number[] = []
         for (const [k, next] of Object.entries(p.cells)) {
-          const m = cvMask(sheet?.cells?.[k], next ?? null)
+          const m = this.claims(`${p.sheet} ${k}`, cvMask(sheet?.cells?.[k], next ?? null))
           if (!m) continue // wrote what was already there: nothing to claim
           keys.push(k)
           vals.push(next ?? null)
@@ -1106,6 +1124,7 @@ export class DashSync {
           this.localRows.push({ sh: p.sheet, rid, birth: [o.l, o.a], named: this.rnamed[n], vals })
         })
         this.rids[p.sheet] = rleCompress(flat)
+        this.mintOverrides(p.sheet, p.overrides, push)
         break
       }
       case 'deleteRows': {
@@ -1128,38 +1147,8 @@ export class DashSync {
         const at = p.at ?? ids.length
         ids.splice(at, 0, p.column.id)
         const ord = this.keyAround(shNode(p.sheet), ids.map((id) => colNode(p.sheet, id)), at)
-        const n = colNode(p.sheet, p.column.id)
-        const o = push<InsOp>({
-          ...this.stamp(), op: 'ins', n, ord, node: clone(p.column),
-          // `pack` is an author-chosen archive encoding that cannot be written
-          // into (store.ts refuses); a synced column comes back writable.
-          ...(p.data ? { enc: p.data.enc === 'dict' ? 'dict' as const : 'raw' as const } : {}),
-        })
-        // The values follow as a cell op — see InsOp. Nulls are skipped: a
-        // blank needs no register, and a fresh column is blank everywhere.
-        const keep: number[] = []
-        const vals: unknown[] = []
-        if (p.data) {
-          const rids = rleExpand(this.rids[p.sheet] ?? [])
-          rids.forEach((rid, i) => {
-            const v = readCell(p.data!, i)
-            if (v === null || v === undefined) return
-            keep.push(rid)
-            vals.push(v)
-          })
-          if (keep.length) {
-            const c = push<CellOp>({ ...this.stamp(), op: 'cell', sh: p.sheet, col: p.column.id, rids: keep, v: clone(vals) })
-            keep.forEach((rid) => this.setReg(rowNode(p.sheet, rid), vKey(p.column.id), [c.l, c.a]))
-          }
-        }
-        this.births[n] = [o.l, o.a]
-        this.pos[n] = { p: shNode(p.sheet), o: ord, r: [o.l, o.a] }
-        delete this.stash[n]
-        this.localCols.push({
-          sh: p.sheet, col: p.column.id, birth: [o.l, o.a],
-          ...(p.data ? { enc: p.data.enc === 'dict' ? 'dict' as const : 'raw' as const } : {}),
-          rids: keep, vals: clone(vals),
-        })
+        this.mintColumn(p.sheet, p.column, p.data, ord, push)
+        this.mintOverrides(p.sheet, p.overrides, push)
         break
       }
       case 'removeColumn': {
@@ -1178,6 +1167,8 @@ export class DashSync {
       }
       case 'setColumn': {
         const n = colNode(p.sheet, p.col)
+        const to = this.retyped(doc, p)
+        if (to) { this.mintColumn(p.sheet, to.column, to.data, this.pos[n]?.o ?? keyBetween('', ''), push); break }
         for (const [k, v] of Object.entries(p.patch)) {
           const o = push<SetOp>({ ...this.stamp(), op: 'set', n, k, ...(v === undefined ? {} : { v: clone(v) }) })
           this.setReg(n, k, [o.l, o.a])
@@ -1325,6 +1316,71 @@ export class DashSync {
         this.unsynced = true
         break
     }
+  }
+
+  /** A column insert and its values. Also a column whose stored values a change of
+   *  type rewrote: the new type alone left everybody else's as they were. */
+  private mintColumn(sh: string, column: Column, data: ColumnData | undefined, ord: string, push: <T extends Op>(o: T) => T): void {
+    const n = colNode(sh, column.id)
+    const o = push<InsOp>({
+      ...this.stamp(), op: 'ins', n, ord, node: clone(column),
+      // `pack` is an author-chosen archive encoding that cannot be written
+      // into (store.ts refuses); a synced column comes back writable.
+      ...(data ? { enc: data.enc === 'dict' ? 'dict' as const : 'raw' as const } : {}),
+    })
+    // The values follow as a cell op — see InsOp. Nulls are skipped: a
+    // blank needs no register, and a fresh column is blank everywhere.
+    const keep: number[] = []
+    const vals: unknown[] = []
+    if (data) {
+      const rids = rleExpand(this.rids[sh] ?? [])
+      rids.forEach((rid, i) => {
+        const v = readCell(data, i)
+        if (v === null || v === undefined) return
+        keep.push(rid)
+        vals.push(v)
+      })
+      if (keep.length) {
+        const c = push<CellOp>({ ...this.stamp(), op: 'cell', sh: sh, col: column.id, rids: keep, v: clone(vals) })
+        keep.forEach((rid) => this.setReg(rowNode(sh, rid), vKey(column.id), [c.l, c.a]))
+      }
+    }
+    this.births[n] = [o.l, o.a]
+    this.pos[n] = { p: shNode(sh), o: ord, r: [o.l, o.a] }
+    delete this.stash[n]
+    this.localCols.push({
+      sh: sh, col: column.id, birth: [o.l, o.a],
+      ...(data ? { enc: data.enc === 'dict' ? 'dict' as const : 'raw' as const } : {}),
+      rids: keep, vals: clone(vals),
+    })
+  }
+
+  /** the corrections and formats that come back with a deleted row or column */
+  private mintOverrides(sh: string, overrides: Record<string, CellOverride> | undefined, push: <T extends Op>(o: T) => T): void {
+    const keys = Object.keys(overrides ?? {})
+    if (!keys.length) return
+    const o = push<OvrOp>({ ...this.stamp(), op: 'ovr', sh, keys, v: keys.map((k) => clone(overrides![k])), m: keys.map(() => 3) })
+    for (const k of keys) {
+      const col = k.slice(0, k.indexOf(':')), node = rowNode(sh, Number(k.slice(k.indexOf(':') + 1)))
+      this.setReg(node, oKey(col), [o.l, o.a])
+      this.setReg(node, oPKey(col), [o.l, o.a])
+    }
+  }
+
+  /**
+   * The column as `setColumn` is about to leave it, when that rewrites its stored
+   * values (a change of type converts them, store.ts); null when it does not.
+   * Throws when the store will: a value cannot be read as the new type.
+   */
+  private retyped(doc: DashDoc, p: Extract<Patch, { op: 'setColumn' }>): { column: Column; data: ColumnData } | null {
+    const sheet = tableOf(doc, p.sheet), was = sheet?.data[p.col]
+    if (!sheet || !was || was.enc === 'pack' || (p.data === undefined && p.patch.type === undefined)) return null
+    const scratch = { sheets: [{ ...sheet, columns: sheet.columns.map((c) => (c.id === p.col ? clone(c) : c)), data: { [p.col]: clone(was) } }] } as unknown as DashDoc
+    applyPatch(scratch, clone(p))
+    const t = scratch.sheets[0] as TableSheet, data = t.data[p.col], n = rleCount(sheet.rids)
+    let same = data.enc === was.enc
+    for (let i = 0; same && i < n; i++) same = (readCell(data, i) ?? null) === (readCell(was, i) ?? null)
+    return same ? null : { column: t.columns.find((c) => c.id === p.col)!, data }
   }
 
   /** One `setComment` as per-PART registers on a virtual thread node — see
@@ -3418,6 +3474,53 @@ export function committable(doc: DashDoc, p: Patch): boolean {
         p.order.every((id) => doc.sheets.some((s) => s.id === id))
     default: return true
   }
+}
+
+/**
+ * The patches of one commit (or undo) that can be committed, each asked of the
+ * document as the ones before it leave it: undoing a deleted column brings the
+ * column back and then writes into it.
+ */
+export function committableList(doc: DashDoc, patches: Patch[]): Patch[] {
+  if (patches.length < 2) return patches.map((p) => fitted(doc, p)).filter((p) => committable(doc, p))
+  // only what `committable` reads: the sheets, their rows, and which columns have data
+  const view = { ...doc, sheets: doc.sheets.slice() } as DashDoc
+  const edit = (id: string): TableSheet | undefined => {
+    const i = view.sheets.findIndex((s) => s.id === id), s = view.sheets[i]
+    if (!s || s.kind !== 'table') return undefined
+    return view.sheets[i] = { ...s, columns: s.columns.slice(), data: { ...s.data } } as TableSheet
+  }
+  return patches.map((p) => fitted(view, p)).filter((p) => {
+    if (!committable(view, p)) return false
+    switch (p.op) {
+      case 'insertRows': case 'deleteRows': {
+        const s = edit(p.sheet)!, flat = rleExpand(s.rids)
+        if (p.op === 'deleteRows') { const gone = new Set(p.rids); s.rids = rleCompress(flat.filter((r) => !gone.has(r))) }
+        else s.rids = rleCompress([...flat, ...p.rids])
+        break
+      }
+      case 'addColumn': { const s = edit(p.sheet)!; s.columns.push(p.column); if (p.data) s.data[p.column.id] = p.data; break }
+      case 'removeColumn': { const s = edit(p.sheet)!; s.columns = s.columns.filter((c) => c.id !== p.col); delete s.data[p.col]; break }
+      case 'setSheet': {
+        const i = view.sheets.findIndex((s) => s.id === p.id)
+        if (!p.sheet) { if (i >= 0) view.sheets.splice(i, 1) } else if (i >= 0) view.sheets[i] = p.sheet
+        else view.sheets.push(p.sheet)
+        break
+      }
+    }
+    return true
+  })
+}
+
+/** An undone change of type carries the column's bytes by position. Rows have come
+ *  or gone since: convert the values that are there instead. */
+function fitted(doc: DashDoc, p: Patch): Patch {
+  if (p.op !== 'setColumn' || !p.data) return p
+  const s = tableOf(doc, p.sheet), d = p.data
+  const n = d.enc === 'raw' ? d.v.length : d.enc === 'dict' ? d.idx.length : -1
+  if (!s || n < 0 || n === rleCount(s.rids)) return p
+  const { data: _d, ...rest } = p
+  return rest
 }
 
 /** Exposed for the convergence rig, as store.ts does — not an app surface. */

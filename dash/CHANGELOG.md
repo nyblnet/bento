@@ -34,6 +34,11 @@ The version that came out of watching somebody use 0.2.0.
   changed only the copy they were made in. Two people changing one pivot, or
   the dashboards, at the same moment: the last one wins. An import can now be
   undone.
+- **Undo is safe in a live workbook.** Undoing an edit to something another
+  person had deleted could fail half way, or change only your copy. What still
+  has a place is undone, for everybody.
+- **Changing a column's type converts its values for everybody.** The others
+  kept the old values under the new type.
 - **The automatic save writes a change of sharing or keys** when nothing else
   was edited.
 - **Every workbook opens.** One whose first tab was a pivot did not open at

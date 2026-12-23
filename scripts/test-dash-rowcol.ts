@@ -346,8 +346,10 @@ roundTrip('insertColumn', (s) => insertColumn(s, 1, { id: 'qty', name: 'Qty', ty
 {
   const st = new Store(fresh())
   st.commit({ op: 'removeColumn', sheet: 'sh1', col: 'amount' })
-  ok(sheetOf(st.doc).cells?.['amount:2']?.v === 21,
-    'a bare removeColumn leaves the override orphaned — so this check can fail, and once did')
+  ok(sheetOf(st.doc).cells?.['amount:2'] === undefined,
+    'a bare removeColumn takes the override too: undoing an added column is one, and left it on one copy only')
+  st.undo()
+  ok(sheetOf(st.doc).cells?.['amount:2']?.v === 21, 'and undoing it puts the override back')
 }
 {
   // THE RESURRECTION. Column ids are slugged from the CSV header, so the next
@@ -356,8 +358,8 @@ roundTrip('insertColumn', (s) => insertColumn(s, 1, { id: 'qty', name: 'Qty', ty
   raw.commit({ op: 'removeColumn', sheet: 'sh1', col: 'amount' })
   raw.commit({ op: 'addColumn', sheet: 'sh1', column: { id: 'amount', name: 'Amount', type: 'number' },
     data: { enc: 'raw', v: [7, 7, 7, 7] } })
-  ok(sheetOf(raw.doc).cells?.['amount:2']?.v === 21,
-    "re-importing after a bare delete re-applies a stranger's correction to fresh data (21 over 7)")
+  ok(sheetOf(raw.doc).cells?.['amount:2'] === undefined,
+    'so re-importing after one re-applies no old correction to fresh data')
 
   const st = new Store(fresh())
   st.commit(deleteColumn(sheetOf(st.doc), 'amount'))

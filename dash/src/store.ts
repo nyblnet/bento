@@ -111,7 +111,9 @@ export type Patch =
    *  column, which has no stored values — its numbers are derived from its
    *  expression, so storing them would let a file carry a number that
    *  disagrees with the formula that produced it. */
-  | { op: 'addColumn'; sheet: string; column: Column; at?: number; data?: ColumnData }
+  | { op: 'addColumn'; sheet: string; column: Column; at?: number; data?: ColumnData;
+      /** a removed column's `cells` entries, put back with it (as insertRows') */
+      overrides?: Record<string, CellOverride> }
   | { op: 'removeColumn'; sheet: string; col: string }
   | { op: 'reorderColumns'; sheet: string; order: string[] }
   | { op: 'setMeasure'; name: string; measure?: Measure; dropEmpty?: boolean }
@@ -694,6 +696,7 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
       const at = p.at ?? sheet.columns.length
       sheet.columns.splice(at, 0, p.column)
       if (p.data) sheet.data[p.column.id] = p.data
+      if (p.overrides) sheet.cells = { ...sheet.cells, ...p.overrides }
       return {
         inverse: { op: 'removeColumn', sheet: p.sheet, col: p.column.id },
         touched: { sheet: p.sheet, cols: [p.column.id], structural: true },
@@ -707,10 +710,20 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
       const [column] = sheet.columns.splice(at, 1)
       const data = sheet.data[p.col]
       delete sheet.data[p.col]
+      // its overrides go with it, as a deleted row's do: undoing an added column
+      // is a bare removeColumn, and what was corrected in it stayed behind here
+      // and nowhere else
+      const overrides: Record<string, CellOverride> = {}
+      for (const k of Object.keys(sheet.cells ?? {})) {
+        if (k.slice(0, k.indexOf(':')) !== p.col) continue
+        overrides[k] = sheet.cells![k]
+        delete sheet.cells![k]
+      }
+      if (sheet.cells && !Object.keys(sheet.cells).length) delete sheet.cells
       // the inverse carries the column AND its data, or undoing a delete
       // returns an empty column — the same failure deleteRows had
       return {
-        inverse: { op: 'addColumn', sheet: p.sheet, column, at, ...(data ? { data } : {}) },
+        inverse: { op: 'addColumn', sheet: p.sheet, column, at, ...(data ? { data } : {}), ...(Object.keys(overrides).length ? { overrides } : {}) },
         touched: { sheet: p.sheet, cols: [p.col], structural: true },
       }
     }
@@ -1089,9 +1102,10 @@ export class Store {
    * The listener runs BEFORE the document changes because the CRDT reads what
    * a delete is about to displace; `afterPatch` is the other half.
    */
-  beforePatch(fn: (patches: Patch[]) => Patch[] | void): () => void {
+  beforePatch(fn: (patches: Patch[]) => Patch[] | void, { undo = false } = {}): () => void {
     this.patchHooks.push(fn)
-    return () => { this.patchHooks = this.patchHooks.filter((f) => f !== fn) }
+    if (undo) this.undoHooks.add(fn)
+    return () => { this.patchHooks = this.patchHooks.filter((f) => f !== fn); this.undoHooks.delete(fn) }
   }
 
   /** Listeners that run once the document HAS changed. */
@@ -1101,6 +1115,8 @@ export class Store {
   }
 
   private patchHooks: Array<(p: Patch[]) => Patch[] | void> = []
+  /** hooks whose answer stands for undo and redo too: see runBefore */
+  private undoHooks = new Set<(p: Patch[]) => Patch[] | void>()
   private appliedHooks: Array<() => void> = []
 
   /**
@@ -1108,12 +1124,17 @@ export class Store {
    * REFUSE a patch it cannot express, and dropping one there would apply half
    * an inverse and leave the undo stack describing a document that no longer
    * exists. An undo must land whole or not at all.
+   *
+   * EXCEPT WHAT IS NOT THERE ANY MORE. In a live session somebody may have
+   * deleted the column an undo writes into. That patch has nowhere to go: it
+   * threw with half the undo applied, or landed here and on nobody else's copy.
+   * The session's hook says which (`{ undo: true }`), and the rest lands.
    */
   private runBefore(list: Patch[], substitute = true): Patch[] {
     let out = list
     for (const fn of this.patchHooks) {
       const next = fn(out)
-      if (substitute && Array.isArray(next)) out = next
+      if ((substitute || this.undoHooks.has(fn)) && Array.isArray(next)) out = next
     }
     return out
   }
@@ -1296,8 +1317,7 @@ export class Store {
     // edit does, and a collaborator has to hear about it. Without this the
     // session could not see them at all and fell back to broadcasting a whole
     // state snapshot. `substitute: false` — see runBefore.
-    this.runBefore(e.inverse, false)
-    for (const p of e.inverse) {
+    for (const p of this.runBefore(e.inverse, false)) {
       const r = applyPatch(this.doc, p)
       inverse.unshift(r.inverse)
       bytes += patchBytes(r.inverse)

@@ -22,7 +22,7 @@
 
 import type { Store, Patch } from '../store.ts'
 import type { DashDoc } from '../model.ts'
-import { DashSync, SYNC_V, DOC_NODE, LOCAL_ONLY_DOC_KEYS, committable, type Op, type SyncStateJSON } from './crdt.ts'
+import { DashSync, SYNC_V, DOC_NODE, LOCAL_ONLY_DOC_KEYS, committableList, type Op, type SyncStateJSON } from './crdt.ts'
 import { collabOf, copyCanWrite, mintCollab, type CollabBlock } from './online.ts'
 import { lsGet, lsJson } from '../../../kernel/src/storage.ts'
 import { actorColor, cleanPresence, isActor, sameSel, throttle, type PresenceSel } from './presence.ts'
@@ -225,11 +225,11 @@ export class SyncSession {
    */
   private tapStore() {
     const store = this.store as Store & {
-      beforePatch?: (fn: (patches: Patch[]) => Patch[] | void) => () => void
+      beforePatch?: (fn: (patches: Patch[]) => Patch[] | void, opts?: { undo?: boolean }) => () => void
       afterPatch?: (fn: () => void) => () => void
     }
     if (typeof store.beforePatch === 'function' && typeof store.afterPatch === 'function') {
-      store.beforePatch((patches) => this.localPatches(patches))
+      store.beforePatch((patches) => this.localPatches(patches), { undo: true })
       store.afterPatch(() => this.afterLocal())
       this.followReplacement()
       return
@@ -322,12 +322,7 @@ export class SyncSession {
   private localPatches(patches: Patch[]): Patch[] {
     if (this.applying) return patches // remote application, not a local edit
     const doc = this.store.doc
-    // A sheet this same commit brings in is there for the patches after it.
-    const brought = new Set<string>()
-    const list = patches.filter((p) => {
-      if (p.op === 'setSheet' && p.sheet) brought.add(p.id)
-      return committable(doc, p) || (p.op === 'setComment' && brought.has(p.sheet))
-    })
+    const list = committableList(doc, patches)
     if (list.length !== patches.length) {
       this.emitNotice({ code: 'patch-refused', permanent: true, ops: patches.length - list.length })
     }

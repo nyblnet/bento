@@ -19187,3 +19187,15 @@ what is shown.
   replacing a pivot or a spreadsheet in place is a sheet insert that keeps its place; `setView` and other
   document properties are one register each, so the last writer wins.
 - **Still on the snapshot fallback:** replacing a DATASET in place, which nothing in the app does.
+
+## 2026-12-23 — in a live workbook an undo drops what no longer has a target
+
+- **What.** The session refuses a patch whose row, column or sheet is gone (`committableList`), and that answer
+  now stands for undo and redo too (`beforePatch(fn, { undo: true })`). The store applied such a patch anyway:
+  it threw with half the undo applied, or changed this copy and nobody else's. Other hooks still cannot take a
+  patch out of an undo.
+- **A change of type is a column insert with the converted values.** The new type alone left everybody else's
+  stored values as they were. It costs one register per value, and a cell somebody types in that column at the
+  same moment may lose to it.
+- **Removing a column takes its overrides, and undoing it puts them back** (`addColumn.overrides`), as rows do.
+- Held by `scripts/test-dash-sync-undo.ts`.

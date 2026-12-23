@@ -308,6 +308,14 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-snapshot-collab.ts
 
+    - name: bento/dash undo and type changes in a live workbook
+      # The real store and session, two windows: an undo whose target somebody
+      # deleted lands the rest of itself and does not throw; a column's
+      # corrections go and come back with it; a type change converts the values
+      # for everybody.
+      shell: bento-step {0}
+      run: node scripts/test-dash-sync-undo.ts
+
     - name: bento/dash edits too large for one relay frame
       # Whole windows against the real relay code in memory. A large paste or
       # import reaches everyone in parts, with the edits after it; what cannot be
