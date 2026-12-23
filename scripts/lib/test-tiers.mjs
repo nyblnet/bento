@@ -70,6 +70,7 @@ export const ENTRIES = [
   { rig: 'test-dash-lambda-browser.mjs', tier: 'fast', why: 'one headless boot typing nine formulas into the built shell (about 4 s); entry is where an empty argument used to be refused' },
   { rig: 'test-dash-perf-browser.mjs', tier: 'full', alone: true, why: 'times large-sheet paths in a browser (about 25 s here: builds and boots three 200k to 500k-cell workbooks); its budgets are generous but it times what a busy machine slows' },
   { rig: 'test-dash-unshared-browser.mjs', tier: 'full', why: 'drives a browser (about 70 s here): some 50 page loads, because each saved file is reopened as a stranger would. The rules are fast rows in test-dash-share-dirty.ts' },
+  { rig: 'test-dash-sync-large.ts', tier: 'full', why: 'sends up to 6 MB per person through the real relay code at the pace its limits allow (about 16 s here, nearly all of it waiting)' },
   { rig: 'test-dash-open-any-browser.mjs', tier: 'full', why: 'drives a browser (about 15 s here): 24 page loads, one per damaged or unusual workbook, as a file and through loadDoc' },
   { rig: 'test-dash-together.ts', tier: 'fast', why: 'dash features that share a cell or a formula, node only (under 1 s)' },
   { rig: 'test-dash-together-browser.mjs', tier: 'full', why: 'drives a browser (about 8 s here): dash features drawn in one cell, tables against merges and protection' },

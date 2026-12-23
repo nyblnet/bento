@@ -105,6 +105,9 @@ class BroadcastTransport implements Transport {
 const tabActor = (): string => Math.random().toString(36).slice(2, 10)
 
 const HEARTBEAT_MS = 5000
+const ASK_AGAIN_MS = 10_000
+const TELL_AGAIN_MS = 60_000
+const keyOf = (o: Op): string => `${o.a}:${o.s}`
 const PEER_TTL_MS = 13000
 /** a selection drag sends at most this often (leading and trailing edge) */
 const SEL_THROTTLE_MS = 100
@@ -115,6 +118,11 @@ export class SyncSession {
   private store: Store
   private docId = ''
   private log: Op[] = []
+  /** `actor:seq` of every op in the log, and of those the relay is known to hold */
+  private known = new Set<string>()
+  private stored = new Set<string>()
+  private askedAt = 0
+  private askTimer: ReturnType<typeof setTimeout> | null = null
   private transports: Transport[] = []
   private peersMap = new Map<string, Peer>()
   private applying = false
@@ -176,11 +184,13 @@ export class SyncSession {
     }
     this.state.adopt(doc)
     this.log = []
+    this.known.clear()
+    this.stored.clear()
     this.peersMap.clear()
     this.emitPeers()
     for (const tr of this.transports) tr.close()
     this.transports = [new BroadcastTransport(this.docId, (f) => this.onLocalFrame(f))]
-    for (const mk of this.makeExtraTransports) this.transports.push(mk(this.docId, (f) => this.onFrame(f)))
+    for (const mk of this.makeExtraTransports) this.transports.push(mk(this.docId, (f) => this.onRelayFrame(f)))
     this.hello()
     if (this.heartbeat) clearInterval(this.heartbeat)
     this.heartbeat = (globalThis as { setInterval: typeof setInterval }).setInterval(() => {
@@ -324,7 +334,7 @@ export class SyncSession {
     if (!list.length) return list
     const ops = this.state.local(doc, list)
     if (ops.length) {
-      this.log.push(...ops)
+      this.remember(ops)
       this.broadcast({ t: 'ops', a: this.actor, ops })
     }
     return list
@@ -349,7 +359,7 @@ export class SyncSession {
   /** register a factory for an additional transport (the online relay) */
   addTransport(mk: (docId: string, onFrame: (f: Frame) => void) => Transport): Transport {
     this.makeExtraTransports.push(mk)
-    const tr = mk(this.docId, (f) => this.onFrame(f))
+    const tr = mk(this.docId, (f) => this.onRelayFrame(f))
     this.transports.push(tr)
     this.broadcast({ t: 'hello', a: this.actor, vv: this.state.vv, p: this.presence() })
     return tr
@@ -395,7 +405,40 @@ export class SyncSession {
 
   // --- remote frames --------------------------------------------------------
 
-  private onFrame(f: Frame) {
+  /** A frame off the relay: what it carries, the relay holds. */
+  private onRelayFrame(f: Frame) {
+    if (f && f.t === 'ops' && Array.isArray(f.ops)) this.delivered(f.ops)
+    this.onFrame(f, true)
+  }
+
+  /** The relay holds these edits: everyone who joins is sent them. */
+  delivered(ops: Op[]) {
+    for (const o of ops) this.stored.add(keyOf(o))
+  }
+
+  private remember(ops: Op[]) {
+    for (const o of ops) {
+      const k = keyOf(o)
+      if (this.known.has(k)) continue
+      this.known.add(k)
+      this.log.push(o)
+    }
+  }
+
+  /** Ask for what is missing — not once per frame that arrives meanwhile, or a
+   *  large edit on its way would be sent again for each of them. */
+  private ask() {
+    const wait = this.askedAt + ASK_AGAIN_MS - Date.now()
+    if (wait <= 0) {
+      this.askedAt = Date.now()
+      this.send({ t: 'need', a: this.actor, vv: this.state.vv })
+    } else this.askTimer ??= setTimeout(() => {
+      this.askTimer = null
+      if (this.state.gappedActors.length) this.ask()
+    }, wait)
+  }
+
+  private onFrame(f: Frame, relay = false) {
     if (!f || typeof f !== 'object') return
     if (f.pv !== SYNC_V) return // old-protocol frame — ignore
     // the sender keys the peer map and the follow state: a bounded token or nothing
@@ -408,7 +451,8 @@ export class SyncSession {
         // tell them our vv so ops they minted before connecting flow back
         this.send({ t: 'p', a: this.actor, p: this.presence() })
         this.send({ t: 'need', a: this.actor, vv: this.state.vv })
-        const missing = this.state.missingFor(this.log, f.vv)
+        // someone who joined over the relay was sent what it holds before they asked
+        const missing = this.state.missingFor(this.log, f.vv).filter((o) => !relay || !this.stored.has(keyOf(o)))
         if (missing.length) this.send({ t: 'ops', a: this.actor, ops: missing })
         break
       }
@@ -434,7 +478,7 @@ export class SyncSession {
   }
 
   applyRemote(ops: Op[]) {
-    for (const op of ops) if (!this.log.some((o) => o.a === op.a && o.s === op.s)) this.log.push(op)
+    this.remember(ops)
     this.applying = true
     try {
       const res = this.state.apply(this.store.doc, ops)
@@ -442,9 +486,7 @@ export class SyncSession {
     } finally {
       this.applying = false
     }
-    if (this.state.gappedActors.length) {
-      this.send({ t: 'need', a: this.actor, vv: this.state.vv })
-    }
+    if (this.state.gappedActors.length) this.ask()
   }
 
   /**
@@ -576,21 +618,39 @@ export class SyncSession {
   }
 
   /**
-   * The relay refused a frame. For the PERMANENT codes those ops can never be
-   * delivered, so they leave the resend log — otherwise every peer `need`
-   * re-offers them, they are re-sent and re-refused forever. The price is real
-   * and cannot be undone: this document keeps the change, remote replicas
-   * never see it. So only the exact ops of the named frame are dropped, never
-   * a range, and never anything when the frame could not be identified.
+   * The relay refused a frame. `ops`: these can never be delivered (one edit
+   * past what a room can hold). This document keeps the change and the others
+   * never see it.
+   *
+   * It leaves the log, but not a HOLE. Peers apply a copy's edits in unbroken
+   * order and hold back everything past a missing one, so a hole also stopped
+   * every LATER edit, with nothing said about those. A stand-in with the same
+   * number takes its place: a write no copy lets into its document (crdt.ts
+   * `isLocalOnlyDocKey`). The kernel does the same (its `refused`).
+   *
+   * Without `ops` nothing is given up; the transport tries again.
    */
   refused(code: RefusalCode, ops: Op[] | null) {
     const doomed = ops ?? []
     if (doomed.length) {
-      const keys = new Set(doomed.map((o) => `${o.a}:${o.s}`))
-      this.log = this.log.filter((o) => !keys.has(`${o.a}:${o.s}`))
+      const keys = new Set(doomed.map(keyOf))
+      const standIns: Op[] = []
+      this.log = this.log.map((o) => {
+        if (!keys.has(keyOf(o))) return o
+        const s: Op = { a: o.a, s: o.s, l: o.l, op: 'set', k: 'modified' }
+        standIns.push(s)
+        return s
+      })
+      if (standIns.length) this.send({ t: 'ops', a: this.actor, ops: standIns })
+    } else {
+      // the same refusal of a kept edit, over and over: said once in a while
+      const now = Date.now(), last = this.toldAt.get(code)
+      if (last !== undefined && now - last < TELL_AGAIN_MS) return
+      this.toldAt.set(code, now)
     }
-    this.emitNotice({ code, permanent: code !== 'rate-limited', ops: doomed.length })
+    this.emitNotice({ code, permanent: doomed.length > 0, ops: doomed.length })
   }
+  private toldAt = new Map<RefusalCode, number>()
 
   // --- snapshots (online catch-up + file-fork merge) ------------------------
 
@@ -639,15 +699,25 @@ export class SyncSession {
     }
   }
 
+  /** The connection is open, and the room is about to be replayed. */
+  announce() {
+    this.pushPresence()
+  }
+
   /**
-   * Relay replay finished. `seen` holds the (actor,seq) pairs the room already
-   * has; anything in our log it lacks gets (re)sent for persistence — covering
-   * ops minted before the transport connected. Returns whether a fresh server
-   * snapshot should be uploaded (a fork just merged).
+   * Relay replay finished. `seen` holds the (actor,seq) pairs it carried;
+   * anything in our log the relay is not known to hold gets (re)sent for
+   * persistence — covering ops minted before the transport connected. Then the
+   * greeting: before the replay it told everyone we lacked everything, and they
+   * all sent it. `reset`: the room lost what it held. Returns whether a fresh
+   * server snapshot should be uploaded (a fork just merged).
    */
-  onRelayReady(seen: Set<string>): boolean {
-    const missing = this.log.filter((o) => !seen.has(`${o.a}:${o.s}`))
+  onRelayReady(seen: Set<string>, reset = false): boolean {
+    if (reset) this.stored.clear()
+    for (const k of seen) this.stored.add(k)
+    const missing = this.log.filter((o) => !this.stored.has(keyOf(o)))
     if (missing.length) this.send({ t: 'ops', a: this.actor, ops: missing })
+    this.hello()
     const fork = this.forkPending
     this.forkPending = false
     return fork

@@ -26,6 +26,10 @@ The version that came out of watching somebody use 0.2.0.
 - **Going live in one window takes the workbook's other windows live too.** They
   are the same workbook, but the second one's edits were not passed on, and
   saving it wrote the file as not shared. Stop sharing is still for one window.
+- **A large edit reaches everyone, and so does the next one.** A paste or an
+  imported sheet over about 1.4 MB went to nobody, and nothing that person did
+  afterwards arrived either, with no message. It now goes in parts. An edit over
+  40 MB still cannot, and says so; what follows it does arrive.
 - **The automatic save writes a change of sharing or keys** when nothing else
   was edited.
 - **Every workbook opens.** One whose first tab was a pivot did not open at

@@ -308,6 +308,13 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-snapshot-collab.ts
 
+    - name: bento/dash edits too large for one relay frame
+      # Whole windows against the real relay code in memory. A large paste or
+      # import reaches everyone in parts, with the edits after it; what cannot be
+      # delivered stops at itself and its author is told.
+      shell: bento-step {0}
+      run: node scripts/test-dash-sync-large.ts
+
     - name: bento/dash save race (kernel SaveQueue)
       # The unsaved dot goes out only for the revision that was written; a
       # dropped file's handle swap waits for the write in flight; an in-place

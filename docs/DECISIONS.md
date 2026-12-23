@@ -19164,3 +19164,17 @@ what is shown.
   people who edit saved copies apart, close them, and then go live each keep their own version of those
   edits; only later edits sync. Copies that were never closed do merge.
 - Held by `scripts/test-dash-unshared-browser.mjs` and `scripts/test-dash-share-dirty.ts`.
+
+## 2026-12-23 — dash sends an edit too large for one relay frame in parts
+
+- **What.** An op past the relay's frame limit goes as several stored frames that receivers put together
+  (`dash/src/sync/online.ts`, dash-collab.md §6.7). It used to be refused and dropped, and the hole it left
+  stopped every later edit from that person.
+- **Why not split the op, as the kernel does (#1384).** dash's large edits are imported sheets and columns.
+  As small ops they would cost one register per cell, in everybody's memory and in the saved file. The kernel
+  could not add a frame that shipped files do not know; dash's sync version 3 is not released, so a part
+  belongs to version 3 and needs no new number. Once 3 ships, a change to parts needs a new one.
+- **Taken from the kernel:** one stored frame in flight, pacing, exact acks, and the stand-in for an edit
+  that cannot be delivered.
+- **A refusal is said on screen.** dash had no listener for it at all.
+- Held by `scripts/test-dash-sync-large.ts`, against the real relay code.

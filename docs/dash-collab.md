@@ -278,11 +278,26 @@ fork merge and loses nothing else.
 
 ### 6.7 Ops too large for the relay
 
-A sheet insert carries the whole sheet. Past the relay's frame ceiling it is
-refused, the session drops those exact ops from the resend log (or they loop
-forever), and the user is told. The local document keeps the change; peers
-never see it. Sharing a workbook whose import exceeds the frame budget means
-sending the file, not the ops.
+The relay takes 1,900,000 characters in a frame. A sheet insert carries the whole
+sheet, and a paste is one op per column, so dash passes that easily.
+
+- `OnlineTransport` sends ONE stored frame at a time and waits for its ack. Edits
+  made meanwhile share the next frame, up to 500,000 characters. It keeps to a third
+  under the relay's limits (200 frames and 8 MiB in 10 s).
+- An op that fits no frame goes in **parts**: `#{"a","id","i","n","pv"}`, a newline,
+  and a slice of the UTF-8 bytes of the ordinary frame, encrypted and signed like
+  any stored frame. Parts arrive in order, so one that does not continue what is
+  held is dropped, and the whole is sent again when somebody lacks it.
+- Nobody uploads a snapshot while something is half sent or half received: the
+  relay deletes what a snapshot covers, and would delete the first parts.
+- A receiver holds unfinished edits from 8 senders, 64 MB each, and gives up on one
+  after 3 minutes without a new part.
+- One op over 40 MB (`MAX_EDIT`) is not sent. A stand-in with its number is
+  (`set modified`, which no copy writes), so later edits are not held back, and its
+  author is told. Before this, every later edit from that person was held back.
+- A workbook too large for a snapshot has none in the room; the room keeps the ops.
+
+Parts are part of sync version 3, which no release has.
 
 ### 6.8 Packed columns do not participate
 

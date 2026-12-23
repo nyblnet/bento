@@ -1804,6 +1804,12 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // comments. See model.ts's partitioning note.
   const sync = new SyncSession(store)
   setRidBlock(ridBase(ridBlockFor(sync.actor)))
+  // What the others will not get, or not yet. Nothing said so before.
+  sync.onNotice((n) => {
+    if (n.code === 'too-large') toast(t('One change is too large to share live. The others don’t have it. Your later changes still reach them.'))
+    else if (n.code === 'room-full') toast(t('The live session is full, so your latest changes are not reaching the others. They are kept in this workbook.'))
+    else if (n.code === 'storage-failed') toast(t('Your latest changes have not reached the others yet. Trying again.'))
+  })
   ;(window as unknown as Record<string, unknown>).__sync = sync
   // Cell history + Show changes: read the version timeline and these registers.
   mountCellHistory({ store, grid, sync, app })

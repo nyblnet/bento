@@ -58,7 +58,11 @@ async function openIn(ctx, url) {
         super(); window.__ws.push(String(u)); window.__open.push(this); this.readyState = 0
         setTimeout(() => { if (this.readyState === 3) return; this.readyState = 1; const e = new Event('open'); this.onopen?.(e); this.dispatchEvent(e); const m = new MessageEvent('message', { data: '{"ctl":"ready","q":0}' }); this.onmessage?.(m); this.dispatchEvent(m) }, 5)
       }
-      send(m) { window.__sent.push(String(m)) }
+      send(m) {
+        window.__sent.push(String(m))
+        // the relay answers every stored edit, and the next one waits for that
+        if (/^.{0,40}"p":1/.test(m)) setTimeout(() => { if (this.readyState === 1) this.onmessage?.(new MessageEvent('message', { data: JSON.stringify({ ctl: 'ack', q: this.q = (this.q ?? 0) + 1 }) })) }, 1)
+      }
       close() { this.readyState = 3; window.__open = window.__open.filter((x) => x !== this) }
     }
     Object.assign(Fake, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 })
