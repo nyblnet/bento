@@ -363,7 +363,7 @@ dismissSplash()
     share: () => {
       // same guard as editor.goLive(): an audience copy never mints a session
       const started = store.doc.collab?.role !== 'audience'
-      if (started) void startSharing(session, store)
+      if (started) void startSharing(session, store).then(() => session.tellTabs())
       return { started, online: onlineTransport()?.status ?? 'off' }
     },
     unshare: () => stopSharing(session, store),
