@@ -234,6 +234,36 @@ try {
   ok(hours.length > 2 && new Set(hours).size === hours.length, `and hours of a day (${hours.join(' | ')})`)
   ok(serial.length > 2 && serial.every((e) => /[A-Za-z]/.test(e) && /23/.test(e)), `dates kept as numbers are dates (${serial.join(' | ')})`)
 
+  console.log('labels of the axes, whole')
+  // every text of a plot against the box of its picture, as the browser lays them out
+  const outside = (sel) => [...document.querySelectorAll(sel)].flatMap((v) => { const o = v.getBoundingClientRect(); return [...v.querySelectorAll('text')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.left < o.left - 0.5 || r.right > o.right + 0.5) }).map((e) => e.textContent) })
+  const money = async (say, rows, format, look, at, opts) => {
+    const cells = {}
+    rows.forEach((r, i) => r.forEach((v, j) => { cells['ABC'[j] + (i + 1)] = { v, ...(i && j && format ? { format: Array.isArray(format) ? format[j - 1] : format } : {}), ...(i && !j && typeof v === 'number' ? { format: 'yyyy-mm-dd' } : {}) } }))
+    const wide = rows[0].length > 2
+    q = await open(write([{ id: 'g', name: 'S', kind: 'canvas', cells, 'chart:one': look, 'chartData:one': { cats: `A2:A${rows.length}`, series: [{ id: 's1', values: `B2:B${rows.length}`, name: 'B1' }, ...(wide ? [{ id: 's2', values: `C2:C${rows.length}`, name: 'C1' }] : [])] }, 'chartAt:one': { r: 0, c: 4, dx: 0, dy: 0, w: 480, h: 288, ...at } }]), opts)
+    await charts(q).first().waitFor()
+    const out = await q.evaluate(outside, '.dx-sc svg'), n = await q.evaluate(() => document.querySelectorAll('.dx-sc svg text').length), plot = await q.evaluate(() => { const v = document.querySelector('.dx-sc svg').getBoundingClientRect(), l = document.querySelector('.dx-sc svg line').getBoundingClientRect(); return l.width / v.width })
+    ok(n > 4 && !out.length && plot > 0.3, `${say}${out.length ? `: cut off ${out.join(' ')}` : ` (${Math.round(plot * 100)}% is plot)`}`)
+    await q.evaluate((f) => { window.print = () => { document.getElementById('dx-print').style.display = 'block'; window.__cut = (0, eval)(f)('#dx-print .dxpr-chart svg'); window.__seen = [...document.querySelectorAll('#dx-print .dxpr-chart svg text')].filter((e) => e.getBoundingClientRect().width).length; document.getElementById('dx-print').style.display = '' } }, `(${outside})`)
+    await act(q, 'print'); await q.waitForTimeout(150)
+    await q.evaluate(() => [...document.querySelectorAll('button')].filter((x) => x.offsetParent && x.textContent.trim() === 'Print').pop()?.click()); await q.waitForFunction(() => window.__cut).catch(() => {})
+    const cut = await q.evaluate(() => [window.__cut, window.__seen])
+    ok(cut[1] > 4 && !cut[0]?.length, `…and on paper${cut[0]?.length ? `: cut off ${cut[0].join(' ')}` : cut[1] > 4 ? '' : ': nothing measured'}`)
+    await q.close()
+  }
+  const sales = [['M', 'Sales'], ['Jan', 212000], ['Feb', 271500], ['Mar', 254000]]
+  await money('£300,000 in a chart of the usual size', sales, '£#,##0', { kind: 'bar' })
+  await money('long amounts below zero', sales.map((r, i) => (i ? [r[0], (i - 2) * 1234567890 - 5e8] : r)), '"CHF "#,##0', { kind: 'line' })
+  await money('the same in a small chart', sales.map((r, i) => (i ? [r[0], (i - 2) * 1234567890 - 5e8] : r)), '"CHF "#,##0', { kind: 'bar' }, { w: 180, h: 150 })
+  await money('an axis on each side', sales.map((r, i) => [...r, i ? r[1] * 4000 : 'Units']), ['£#,##0', '#,##0" pieces"'], { kind: 'bar', variant: 'combo', seriesType: { s1: 'bar', s2: 'line' }, secondary: ['s2'] })
+  await money('dates along the bottom', [['D', 'Sales'], [45000, 2e6], [45010, 3e6], [45100, 4e6]], '£#,##0', { kind: 'scatter' })
+  q = await open(write([{ id: 't', name: 'D', kind: 'table', rids: [[1, 2]], nextRid: 3, steps: [], columns: [{ id: 'x', name: 'X', type: 'text' }, { id: 'y', name: 'Y', type: 'money', format: '£#,##0' }], data: { x: { enc: 'raw', v: ['a', 'b'] }, y: { enc: 'raw', v: [-250000000, 300000000] } } }], { chart: { sheet: 't', binding: { x: 'x', series: ['y'], kind: 'bar', aggregate: 'none' } } }))
+  await q.waitForFunction(() => document.querySelector('.dx-chart-body svg')).catch(() => {})
+  const dcut = await q.evaluate(outside, '.dx-chart-body svg')
+  ok(await q.evaluate(() => document.querySelectorAll('.dx-chart-body svg text').length) > 4 && !dcut.length, `a dataset’s chart too${dcut.length ? `: cut off ${dcut.join(' ')}` : ''}`)
+  await q.close()
+
   console.log('large')
   const big = {}
   for (let r = 1; r <= 50_000; r++) { big[`A${r}`] = { v: r }; big[`B${r}`] = { v: (r * 7919) % 1000 } }

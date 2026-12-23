@@ -41,7 +41,7 @@
 // entirely, and a series with nothing in it renders as absent rather than as a
 // flat line at zero.
 
-import { CHART_PRESETS, mountChart, type ChartLike } from '../../kernel/src/charts.ts'
+import { CHART_PRESETS, chartSnapshotSvg, mountChart, type ChartLike } from '../../kernel/src/charts.ts'
 import type { TableSheet } from './model.ts'
 import { isErr } from './formula.ts'
 import { readCell } from './store.ts'
@@ -679,6 +679,7 @@ export function renderChart(
  * tooltip, which it words from the same reading, is the marks' own.
  */
 export function mountPlot(el: ChartLike, host: HTMLElement, from?: Record<string, unknown>): () => void {
+  el = { ...el, option: withRoom(el.option, el.w, el.h) }
   const o = el.option as { series?: Array<{ type?: string; data?: unknown[] }>; tooltip?: unknown }
   const holes = (o.series ?? []).some((s) => (s.type === 'line' || s.type === 'bar') && s.data?.some((v) => v === null))
   // What is repaired is the drawing, and a transition draws many: such a chart is shown
@@ -689,6 +690,49 @@ export function mountPlot(el: ChartLike, host: HTMLElement, from?: Record<string
   const svg = host.querySelector('svg')
   if (svg && !from) repairPlot(svg, el.option)
   return down
+}
+
+/**
+ * Margins as wide as the axis labels are. The engine's are fixed, at a width that fits
+ * `80,000`: the `£` of £300,000 was outside the picture. The labels are drawn once out of
+ * sight and measured, since only the browser knows how wide its font is. Where they would
+ * take most of a small chart, they are written smaller instead.
+ */
+export function withRoom(option: Record<string, unknown>, w: number, h: number): Record<string, unknown> {
+  const g = option.grid as { left?: number; right?: number } | undefined
+  if (!g || typeof g.left !== 'number' || typeof g.right !== 'number' || typeof document === 'undefined' || !document.body) return option
+  const probe = document.createElement('div')
+  probe.setAttribute('aria-hidden', 'true')
+  probe.style.cssText = `position:fixed;left:0;top:0;width:${w}px;height:${h}px;visibility:hidden;pointer-events:none;overflow:hidden`
+  probe.innerHTML = chartSnapshotSvg({ w, h, option }) // (the serializer has escaped its text)
+  document.body.append(probe)
+  const EDGE = 4, GAP = 8, near = (a: number, b: number): boolean => Math.abs(a - b) < 0.5
+  let left = 0, right = 0, before = 0, after = 0
+  try {
+    const svg = probe.querySelector('svg')
+    if (svg) repairPlot(svg, option)
+    const value = (option.xAxis as { type?: string } | undefined)?.type === 'value'
+    for (const q of svg?.querySelectorAll('text') ?? []) {
+      const x = Number(q.getAttribute('x')), at = q.getAttribute('text-anchor'), b = q.getBBox()
+      if (at === 'end' && near(x, g.left - GAP)) left = Math.max(left, b.width)
+      else if (at === 'start' && near(x, w - g.right + GAP)) right = Math.max(right, b.width)
+      else if (at === 'middle' && value) { before = Math.max(before, EDGE - b.x); after = Math.max(after, b.x + b.width - w + EDGE) }
+    }
+  } catch { /* nothing to measure with */ } finally { probe.remove() }
+  const axes = Array.isArray(option.yAxis) ? option.yAxis as Array<Record<string, unknown>> : [option.yAxis as Record<string, unknown> ?? {}]
+  const most = w * (axes.length > 1 ? 0.3 : 0.45)
+  const side = (now: number, label: number): { px: number; small: number } => {
+    const want = label ? Math.ceil(label) + GAP + EDGE : 0, cap = Math.max(now, most)
+    return { px: Math.max(now, Math.min(want, cap)), small: want > cap ? (cap - GAP - EDGE) / label : 1 }
+  }
+  const l = side(g.left, left), r = side(g.right, right)
+  const px = { left: Math.max(l.px, Math.min(g.left + Math.max(0, before), most)), right: Math.max(r.px, Math.min(g.right + Math.max(0, after), most)) }
+  if (px.left === g.left && px.right === g.right && l.small === 1 && r.small === 1) return option
+  const sized = axes.map((a, i) => {
+    const k = (i ? r : l).small, had = (a.axisLabel ?? {}) as { fontSize?: number }
+    return k === 1 ? a : { ...a, axisLabel: { ...had, fontSize: Math.floor((had.fontSize ?? 12) * k * 10) / 10 } }
+  })
+  return { ...option, grid: { ...g, ...px }, yAxis: Array.isArray(option.yAxis) ? sized : sized[0] }
 }
 
 /** What the engine cannot be told: gaps, and a scatter's axis that does not start at 0. */

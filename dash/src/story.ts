@@ -53,7 +53,7 @@
 import './story.css'
 import { anim } from '../../kernel/src/anim.ts'
 import { chartSnapshotSvg } from '../../kernel/src/charts.ts'
-import { mountPlot, optionFor, repairPlot, type ChartBinding } from './chart.ts'
+import { mountPlot, optionFor, repairPlot, withRoom, type ChartBinding } from './chart.ts'
 import { buildOrder, toFilters, fromFilters, type ColumnFilter } from './filter.ts'
 import { buildScene, mountViz3d, type Viz3dBinding } from './viz3d.ts'
 import type { DashDoc, TableSheet, Story, StoryStep, StoryCamera, SortKey } from './model.ts'
@@ -763,7 +763,8 @@ export function createStage(stage: HTMLElement, o: StageOpts): StoryStage {
     if (!sheet) { teardown?.(); teardown = null; showing = null; stage.replaceChildren(); return }
     if (step.viz) { settle3d(sheet, step); return }
 
-    const to = stepOption(sheet, step, o.computed?.(sheet.id))
+    const bare = stepOption(sheet, step, o.computed?.(sheet.id))
+    const to = bare && withRoom(bare, size().w, size().h) as typeof bare
     if (!to) {
       teardown?.(); teardown = null
       showing = null

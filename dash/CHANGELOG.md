@@ -39,6 +39,8 @@ The version that came out of watching somebody use 0.2.0.
   arrow keys; Ctrl+Alt+5 goes to it. Several per sheet, in print and in view-only
   copies too. Charts in an Excel file come in, and yours go out as real Excel
   charts; what dash draws differently (stacked, sideways and 3D bars) is said.
+- **The labels of a chart's axes are never cut off**, however long the amounts,
+  on screen and on paper. The `£` of £300,000 was.
 - **An empty cell is a gap in a line chart**, not a drop to zero, and scatter
   charts draw their points, dates included. Both were wrong for datasets and in
   stories too.
