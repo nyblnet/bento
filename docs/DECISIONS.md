@@ -18784,3 +18784,33 @@ copy sent the same useless move at every flush.
 - An older client that puts something in a tie still shows it only to itself, as before.
 
 Guarded by `scripts/test-sync-sibling-order.ts`.
+
+## 2026-12-22 — Saving is not sharing: a new document stays off the relay until someone shares it
+
+This reverses "saving is the opt-in". It supersedes "Collab credentials mint-at-creation, dormant until shared" (v0.9.x)
+where that let a saved file connect, and "A shared space connects on open; a fresh one still does not" (2026-08-18) where it
+counted a saved file as shared. bento/talk already worked this way (2026-12, "A talk goes live only when its holder starts a
+live session").
+
+- **Rule.** `mintCollab` mints `on: false, shared: false`. Only `startSharing` switches a document on. Every share action
+  calls it before it writes the copy, so the copy connects. New, saved, reopened, duplicated or mailed, a document nobody
+  shared opens no socket.
+- **Files from before are not touched, and nothing guesses.** `on: true`, and v0.8 files with no `on`, join as they always
+  did. An owner's copy of a shared file and of one that was only saved are the same bytes. Turning them off would keep real
+  collaborators from meeting, and asking each time was rejected by the owner.
+- **`shared: false` says "nobody has shared this yet".** `on: false` alone also means "sharing was stopped", and the two
+  need different words: copies of a never-shared file connect to nobody, copies of a stopped one may still be out there.
+- **An unshared file keeps its sync state** in slides, spaces and type (`SyncHost.stateBeforeSharing`). Without it two copies
+  edited apart never merge once they go live. The state holds text that was deleted, so it goes only where it already went:
+  bento/talk did not save it in an unshared file and still does not, and a file whose sharing was stopped gets none added.
+- **Reset access keeps the switch as it is:** a live file goes on in its new room; one that is off stays off, and counts as
+  never shared, since nobody has a copy for the new room. It used to switch a stopped file on.
+- **No copy, no sharing.** When the file dialog of a share action is cancelled, or the write fails, a document that was off goes
+  back to that (`settleShare`). It was connected meanwhile, so the relay may hold its encrypted copy for the usual 30 days.
+- **Tabs of one browser follow each other.** `collab` is each copy's own and never syncs, so sharing in one tab tells the others
+  over the BroadcastChannel (`shared`, by room id; not sent to the relay, and ignored by older versions).
+- **Accepted cost.** Mailing a plain file no longer brings two people together. The Share panel says so, and tells an owner
+  who shares for the first time to save their own file too. An owner who does not, and opens that file later, is not in the
+  session until they press Go live.
+
+Guarded by `scripts/test-share-opt-in.ts` and `scripts/test-share-opt-in-browser.mjs`.

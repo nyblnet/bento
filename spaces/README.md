@@ -213,9 +213,9 @@ pages are one document rather than one file each.
   `node scripts/shell-gate.mjs spaces/dist-single/Bento_Spaces.bento.html`, the
   same check the release runs before signing.
 - **No network needed to open, edit, read or save.** Two things use it when it is
-  there: the update check, which is opt-out, and the live session, which a saved
-  space joins when it is opened, even if nobody shared it. *Stop sharing*, then
-  saving, keeps that file off.
+  there: the update check, which is opt-out, and the live session, which a
+  space joins only after someone shares it. (A space saved before 2026-12 joins
+  whenever it is opened; *Stop sharing*, then saving, keeps that file off.)
 - **Autosave + recovery** in a per-app IndexedDB database (`bento-spaces-…`);
   encrypted spaces are never snapshotted to disk in plaintext.
 - **Signed self-update** against `releases/spaces/manifest.json`, with this

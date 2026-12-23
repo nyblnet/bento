@@ -99,7 +99,7 @@ Two ways to work with it:
    file untouched, and handle `collab` as the box above says: read without it,
    write it back exactly as it was.
 
-   **A deck saved with its live session on is the exception.** If `collab` holds a
+   **A deck with saved sync state is the exception.** If `collab` holds a
    `sync` field (check by name, as above), don't edit the block by hand: the
    text you change must also go into that sync state, or a later open can put
    the old text back. Use the edit tool, which writes the document and its

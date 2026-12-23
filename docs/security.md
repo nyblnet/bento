@@ -17,33 +17,40 @@ standalone, forever, with zero knowledge of a server.
 
 ## When a file connects to the relay
 
-**Saving a deck in bento/slides turns its live session on.** You do not have to
-press Share. The browser connects to the relay:
+**A new file connects only after someone shares it.** Saving it, opening it again
+or emailing it contacts nobody. Sharing means *Share → Invite to edit…*,
+*View-only copy…*, *Audience copy…*, *Go live*, or starting a live show. From then
+on that file, once saved, and the copies made for sharing connect each time they
+are opened. If you cancel while saving the copy, the file goes back to off, though
+the relay may already have its encrypted copy.
 
-- right after you first save a new deck, and
-- each time that saved file, or any copy of it, is opened again.
+So a plain file you email does not connect the two of you. To work together, send
+the copy that *Invite to edit…* saves.
 
-The relay then stores an **encrypted copy of the deck** that it cannot read, and
-keeps it until about 30 days after the last connection. Two people who open
-copies of the same saved file meet in the same live session, even if nobody
-pressed Share. A new deck that was never saved does not connect.
+**Files saved by bento/slides 1.3.2 or earlier are different.** Those versions
+switched the live session on when a deck was first saved, whether or not anyone
+shared it. Such a file, and every copy of it, still connects each time it is
+opened, also in a newer version, because it cannot be told apart from one that was
+really shared. The app each file carries also keeps its own rule until the file is
+updated.
 
-Some files never connect: a *present-only* file, a file whose sharing was
-stopped, and a new deck made from a *template* until it is saved.
+While a file connects, the relay stores an **encrypted copy** of it that it cannot
+read, and keeps it until about 30 days after the last connection.
 
-**To prevent it:**
+**To stop a file from connecting:**
 
-- **Before anything is sent:** turn on *Offline mode* in the About dialog before
-  you save or open the deck. It applies to that browser, not to the file: a copy
-  opened in another browser connects.
-- **For a file, for good:** once it is connected, press *Share → Stop sharing*,
-  then save. That file and copies made from it afterwards stay off until someone
-  presses *Go live* or shares a copy. Copies you made earlier still connect. What
-  the relay already stored is not deleted at once; it expires as above.
+- **That file, for good:** press *Share → Stop sharing*, then save. It and copies
+  made from it afterwards stay off until someone presses *Go live* or shares a
+  copy. Copies you made earlier still connect. What the relay already stored is
+  not deleted at once; it expires as above.
+- **Everything in one browser:** turn on *Offline mode* in the About dialog. It
+  belongs to that browser, not to the file.
 
-*This describes bento/slides, the only released app. In the development builds
-in this repository, spaces, type and dash connect when a saved file is opened again, and
-talk connects only after someone starts a live session.*
+A *present-only* file and a *template* never carry a session.
+
+*bento/slides is the only released app. In the development builds in this
+repository, spaces, type and talk follow the rule for new files, and dash still
+connects when a saved file is opened again.*
 
 ## What the relay sees — and doesn't
 
@@ -164,7 +171,7 @@ the update check *and* the relay transport are refused before they open a
 socket ([`joinFromDoc`](../slides/src/sync/online.ts) returns early;
 same-machine tab sync over BroadcastChannel is not networking and stays on).
 
-There is no telemetry and no analytics. With offline mode *off*, a saved deck
+There is no telemetry and no analytics. With offline mode *off*, a shared deck
 connects to the relay (*When a file connects to the relay*, above), and the app
 checks for updates. The update check is a bare GET for a signed release manifest — it
 carries **no identifier about you or your document**. Offline mode is the "no
