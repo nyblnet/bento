@@ -66,24 +66,26 @@ const APPS: App[] = [
 const tryJoin = (o: any) => { if (sharingOn(o.host) && o.s.shareEligible()) joinFromDoc(o.s, o.host) }
 const saved = (o: any) => { o.s.stampInto(o.store.doc); return copy(o.store.doc) }
 const close = (o: any) => disconnectOnline(o.s)
-/** sockets opened while `f` runs */
-const dialled = async (f: () => unknown) => { const n = sockets.length; await f(); await settle(); return sockets.length - n }
+/** a new document has its keys: they are made in the background, and a busy machine takes its time */
+const opened = async (o: any) => { for (let i = 0; i < 500 && !o.store.doc.collab; i++) await settle(10); return o }
+/** sockets opened while `f` runs: waits for the `want` expected, then a moment for any more */
+const dialled = async (f: () => unknown, want = 0) => { const n = sockets.length; await f(); for (let i = 0; i < 500 && sockets.length - n < want; i++) await settle(10); await settle(); return sockets.length - n }
 
 for (const app of APPS) {
   console.log(`\n${app.name}`)
   let file: any, n = 0
   {
-    const o = app.open(app.fresh()); await settle()
+    const o = await opened(app.open(app.fresh()))
     n = await dialled(async () => { tryJoin(o); app.edit(o, (d) => app.text(d, 'an edit')); file = saved(o); tryJoin(o); const p = app.open(file); tryJoin(p); app.edit(p, (d) => app.text(d, 'another')); file = saved(p); tryJoin(app.open(file)) })
     ok(n === 0 && file.collab?.on === false && file.collab.shared === false && neverShared(o.host) === true, `new, edited, saved, opened again, twice: ${n} sockets (on ${file.collab?.on}, shared ${file.collab?.shared})`)
   }
   {
     const o = app.open(file); let before: any
-    n = await dialled(async () => { o.s.enableSharing(); const p = startSharing(o.s, o.host); await p; before = copy(o.store.doc.collab) })
+    n = await dialled(async () => { o.s.enableSharing(); const p = startSharing(o.s, o.host); await p; before = copy(o.store.doc.collab) }, 1)
     ok(n === 1 && before.on === true && !('shared' in before) && neverShared(o.host) === false, `shared: it connects, and the document says so at once (${n} socket, on ${before.on})`)
     const live = saved(o); close(o)
     const p = app.open(live)
-    ok(await dialled(() => tryJoin(p)) === 1, 'a copy saved after that connects when it is opened')
+    ok(await dialled(() => tryJoin(p), 1) === 1, 'a copy saved after that connects when it is opened')
     const room = p.store.doc.collab.room
     await rotateKeys(p.s, p.host)
     ok(p.store.doc.collab.on === true && !('shared' in p.store.doc.collab) && p.store.doc.collab.room !== room, 'Reset access on a live one: a new room, still on')
@@ -121,7 +123,7 @@ for (const app of APPS) {
     const wire: any[] = []; for (const t of A.s.transports) t.send = (f: any) => { wire.push(copy(f)) }
     const stopped = app.open(file); stopSharing(stopped.s, stopped.host); delete stopped.store.doc.collab.shared
     A.s.enableSharing(); await startSharing(A.s, A.host); A.s.tellTabs?.(); close(A)
-    n = await dialled(() => { for (const f of wire.filter((f) => f.t === 'shared')) for (const o of [B, other, stopped]) o.s.onFrame(f); tryJoin(B); tryJoin(other); tryJoin(stopped) })
+    n = await dialled(() => { for (const f of wire.filter((f) => f.t === 'shared')) for (const o of [B, other, stopped]) o.s.onFrame(f); tryJoin(B); tryJoin(other); tryJoin(stopped) }, 1)
     ok(n === 1 && B.store.doc.collab.on === true && !('shared' in B.store.doc.collab) && other.store.doc.collab.on === false && stopped.store.doc.collab.on === false, `shared in one tab: another tab of that file follows, another file and a stopped one do not (${n})`)
     close(B)
   }
@@ -132,7 +134,7 @@ for (const app of APPS) {
       delete c.shared; delete c.on; if (on !== undefined) c.on = on
       d.collab = c
       const o = app.open(d), was = JSON.stringify(o.store.doc.collab)
-      n = await dialled(() => tryJoin(o))
+      n = await dialled(() => tryJoin(o), want)
       const same = JSON.stringify(o.store.doc.collab) === was
       const s = saved(o), stamped = !!s.collab.sync; delete s.collab.sync; close(o)
       ok(n === want && same && JSON.stringify(s.collab) === was && stamped === (on !== false), `an older file that is ${what}: ${n} sockets, its sharing block unchanged`)
@@ -140,7 +142,7 @@ for (const app of APPS) {
   }
   {
     // two people edit copies of a file nobody shared, then go live
-    const start = app.open(app.fresh()); await settle(); const f = saved(start)
+    const start = await opened(app.open(app.fresh())); const f = saved(start)
     const P = app.open(f), Q = app.open(f)
     app.edit(P, (d) => app.text(d, 'one, by P')); app.edit(Q, (d) => { d.title = 'by Q' })
     const p = app.open(saved(P)), q = app.open(saved(Q))
@@ -149,7 +151,7 @@ for (const app of APPS) {
     const both = [p, q].every((o) => app.text(o.store.doc) === 'one, by P' && o.store.doc.title === 'by Q')
     if (app.keeps) ok(both, 'two copies edited apart while unshared: both edits survive when they meet')
     // what that puts in the file
-    const T = app.open(app.fresh()); await settle()
+    const T = await opened(app.open(app.fresh()))
     app.edit(T, (d) => app.text(d, 'one SECRET DRAFT')); app.edit(T, (d) => app.text(d, 'one'))
     const now = saved(T)
     T.store.doc.collab.on = true; delete T.store.doc.collab.shared; const before = saved(T)
@@ -162,13 +164,13 @@ console.log('\nthe copies people send')
 {
   const priv = (c: any, d: any) => [d.collab.ownerPriv, d.collab.writerPriv].filter(Boolean).every((k) => !JSON.stringify(c).includes(k))
   for (const [name, app, C] of [['slides', APPS[0], slides.C], ['spaces', APPS[1], spaces.C], ['type', APPS[2], type.C]] as Array<[string, App, any]>) {
-    const o = app.open(app.fresh()); await settle()
+    const o = await opened(app.open(app.fresh()))
     o.s.enableSharing(); await startSharing(o.s, o.host); o.s.stampInto(o.store.doc)
     const d = copy(o.store.doc)
     const invite = name === 'spaces' ? await C.inviteCopy(d, {}) : await C.inviteCopy(d, d.collab.ownerPriv), reader = C.readerCopy(copy(o.store.doc))
     close(o)
     for (const [what, c] of [['invite', invite], ['view-only copy', reader]] as Array<[string, any]>) {
-      const p = app.open(c); const k = await dialled(() => tryJoin(p)); close(p)
+      const p = app.open(c); const k = await dialled(() => tryJoin(p), 1); close(p)
       ok(k === 1 && c.collab.on === true && !('shared' in c.collab) && priv(c, d), `${name}, ${what}: it connects, and carries no owner key and no \`shared\``)
     }
   }
@@ -177,7 +179,7 @@ console.log('\nthe copies people send')
 console.log('\npictures')
 {
   const app = APPS[0], big = () => ({ pic: `data:image/png;base64,${'iVBORw0KGgo'.repeat(20_000)}` }), n = requests, k = sockets.length
-  const o = app.open({ ...app.fresh(), assets: big() }); await settle()
+  const o = await opened(app.open({ ...app.fresh(), assets: big() }))
   app.edit(o, (d) => app.text(d, 'beside a picture')); await settle(200)
   const p = app.open(saved(o)); tryJoin(p); app.edit(p, (d) => app.text(d, 'again')); await settle(200)
   ok(requests === n && sockets.length === k, `a large picture in a document nobody shared is not uploaded (${requests - n} requests)`)
