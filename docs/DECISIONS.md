@@ -18716,3 +18716,26 @@ and its mutant rig.
   a mixed room splits (60 of 144 mixed runs diverge where all-old converged; 10 the other way). All-old rooms
   already diverge in 10 of 24 orderings of that same case. It needs two concurrent sets of one text key at one
   lamport plus a concurrent edit, and it ends when the old clients update.
+
+## 2026-12-21 — kernel sync: a live text generation writes into an element that lacks the key
+
+- **Decision.** Where the engine writes a text generation into a node (`applyTxt`, `insertElement`'s
+  re-materialize, `mergeSnapshot`'s RGA union), it writes whenever the node exists, whether or not the text key
+  is present. The old guard (`this.S.text in el`) dates from the first engine and carried no reasoning; it read
+  as "non-text elements have no html", but a generation only exists for a node someone typed into.
+- **Why.** The key is absent when the set that created it (a key going from absent to a string, a type change)
+  has not arrived yet, or arrived and lost to the generation. The previous entry makes the second case the
+  rule: a seed out-ranks the register it was derived from. The text op was merged and never written; the late
+  set then lost; that copy never showed the text while the others did. Same for a key removal at the seed's own
+  lamport: on #1254 alone that case converged in 0 of 24 actor orderings (10 of 24 on main), now 24 of 24.
+- **Rejected: the key-creating set adopts the live generation** (write `materialize(gen)` when the losing set
+  finds the key absent). The copy holding only the text op shows nothing until a set arrives, and a key REMOVAL
+  never re-creates the key: the removal-at-the-seed's-lamport case still diverges in 12 of 24 orderings.
+- **A later removal still wins.** A set (including a removal) stamped above the seed voids the generation, so
+  nothing writes the key back; the rig's positive control holds.
+- **Mixed fleets.** No wire or format change. An old peer still never writes into a missing key, so it stays as
+  it was. For a text op before its key, before or after a snapshot, a room mixing new and old copies is never
+  worse than an all-old room and converges in 48 of 144 mixed runs where all-old did not. The one worse case is
+  the same narrow one as the previous entry, with a removal as the rival: a key removal at the seed's own
+  lamport, concurrent with the edit, in a mixed room — 60 of 144 mixed runs diverge where an all-old room
+  converged (18 the other way), 30 of them where a room of #1254 and old copies converged.

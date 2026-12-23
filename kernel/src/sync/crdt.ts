@@ -1499,9 +1499,10 @@ export class SyncEngine {
       live = el
     }
     // a text generation that survived the node's death (it out-ranked the
-    // tomb) is the html authority — re-materialize over the ins payload
+    // tomb) is the html authority — re-materialize over the ins payload, with
+    // or without the key in it (see applyTxt)
     const g = this.txt[id]
-    if (g && this.S.text in live) (live as unknown as Record<string, string>)[this.S.text] = materialize(g)
+    if (g) (live as unknown as Record<string, string>)[this.S.text] = materialize(g)
   }
 
   /**
@@ -1727,7 +1728,12 @@ export class SyncEngine {
     }
     const advanced = applyTxtToState(st!, op)
     const el = this.findNode(doc, op.el)
-    if (el && this.S.text in el) {
+    // A live generation IS the text, whether or not the key exists here yet.
+    // The key is absent when the set that created it has not arrived, or lost
+    // to this generation (it was stamped at or below the seed): writing only
+    // into an existing key left this copy without the text for good, while
+    // copies that took the set first showed it.
+    if (el) {
       ;(el as unknown as Record<string, string>)[this.S.text] = materialize(st!)
       res.changed = true
     } else if (!el && edits) {
@@ -2026,7 +2032,7 @@ export class SyncEngine {
       else if (c === 0) mergeToks(lt!, rt)
       else continue
       const node = this.findNode(doc, el)
-      if (node && this.S.text in node) (node as unknown as Record<string, string>)[this.S.text] = materialize(this.txt[el])
+      if (node) (node as unknown as Record<string, string>)[this.S.text] = materialize(this.txt[el]) // key or not, as in applyTxt
       res.changed = true
     }
     if (res.structure) this.rematerialize(doc)
