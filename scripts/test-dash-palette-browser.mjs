@@ -15,7 +15,7 @@
 //      grid draws frozen columns — and a frozen cell stays put (measured with
 //      getBoundingClientRect) while the grid scrolls sideways under it.
 //   3. "insert sheet" (Excel's words) + Enter adds a sheet and shows it.
-//   4. On a spreadsheet, Chart is GREYED with the bar's own reason, and Enter on
+//   4. On a spreadsheet, Pivot is GREYED with the bar's own reason, and Enter on
 //      it runs nothing.
 //   5. A key route is the key: "find" + Enter opens the find bar.
 //   6. Escape closes it and focus is back on the grid's cursor cell; Ctrl+Shift+P
@@ -218,20 +218,23 @@ console.log('Ctrl+K, freeze, insert sheet')
   })
   ok(k2 === 'canvas', `New spreadsheet made a spreadsheet (${k2})`)
   await p.locator('.dg-scroll .dg-cell').nth(3).click()
-  const s4 = await palette(p, 'chart')
-  const chart = s4.rows.find((r) => r.id === 'chart')
-  ok(chart && chart.disabled && /spreadsheet/i.test(chart.why), `Chart is greyed, with the bar’s reason (“${chart?.why}”)`)
+  const s4 = await palette(p, 'pivot')
+  const pivot = s4.rows.find((r) => r.id === 'pivot')
+  ok(pivot && pivot.disabled && /spreadsheet/i.test(pivot.why), `Pivot is greyed, with the bar’s reason (“${pivot?.why}”)`)
   ok(s4.rows.findIndex((r) => r.disabled) >= s4.rows.filter((r) => !r.disabled).length, 'greyed rows sort after the live ones')
+  await p.keyboard.press('Control+a'); await p.keyboard.type('chart the')
+  ok((await state(p)).rows.some((r) => r.id === 'chart' && !r.disabled), 'Chart is live on a spreadsheet: it draws the selected cells')
   const freezeRow = (await (async () => { await p.keyboard.press('Control+a'); await p.keyboard.type('freeze'); return state(p) })()).rows.find((r) => r.id === 'freeze')
   ok(freezeRow?.disabled, 'Freeze is greyed on a spreadsheet too (it is a dataset verb)')
   // Enter on a greyed row runs nothing
-  await p.keyboard.press('Control+a'); await p.keyboard.type('chart the')
+  await p.keyboard.press('Control+a'); await p.keyboard.type('pivot')
+  const sheets = () => p.evaluate(() => window.bento.doc.sheets.length), n5 = await sheets()
   const s5 = await state(p)
-  if (s5.first === 'chart') {
+  if (s5.first === 'pivot') {
     await p.keyboard.press('Enter')
     await p.waitForTimeout(100)
-    ok(await p.evaluate(() => !!document.querySelector('.dx-cmdk') && document.querySelector('.dx-chart').hidden), 'Enter on a greyed row keeps the palette open and draws no chart')
-  } else ok(s5.rows.find((r) => r.id === 'chart')?.disabled, 'chart row greyed (ranked below live rows)')
+    ok(await p.evaluate(() => !!document.querySelector('.dx-cmdk')) && await sheets() === n5, 'Enter on a greyed row keeps the palette open and makes no pivot')
+  } else ok(s5.rows.find((r) => r.id === 'pivot')?.disabled, 'pivot row greyed (ranked below live rows)')
   await p.keyboard.press('Escape')
 
   // ============================================================ 5 · a key route
