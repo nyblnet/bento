@@ -18814,3 +18814,12 @@ live session").
   session until they press Go live.
 
 Guarded by `scripts/test-share-opt-in.ts` and `scripts/test-share-opt-in-browser.mjs`.
+
+## 2026-12-22 — kernel: a recovery write is stored when its transaction completes
+
+- **Decision.** In `kernel/src/autosave.ts` the transaction decides, never the request alone. A write is reported
+  stored on `complete`; an abort, an error or a synchronous throw is `null` (so `putRecovery` returns false). Every
+  call settles and none rejects. There is no timeout: the events are enough.
+- **Why.** Chromium refuses a value over 127 MiB (133,169,152 bytes serialized) by aborting the transaction with no
+  event on the request, so a promise waiting on the request never settled, and whatever awaited it never went on.
+  And a request can succeed in a transaction that then aborts, which was reported as stored.
