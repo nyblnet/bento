@@ -320,6 +320,7 @@ export class OnlineTransport implements Transport {
   private snapInFlight = false
   /** a snapshot that did not fit: not built again before the room is here */
   private snapNotBefore = 0
+  private snapNext = false
   private inbound: Promise<unknown> = Promise.resolve()
   private replaySeen = new Set<string>()
   private onFrame: (f: Frame) => void
@@ -676,6 +677,7 @@ export class OnlineTransport implements Transport {
     if (out.ops) this.hooks.onDelivered?.(out.ops)
     if (out.part && this.job && ++this.job.at >= this.job.parts) {
       if (this.job.ops) this.hooks.onDelivered?.(this.job.ops)
+      else this.snapNext = true // the room can have it as its snapshot now
       this.job = null
     }
   }
@@ -762,7 +764,7 @@ export class OnlineTransport implements Transport {
       if (reset) this.seq = env.q!
       if (typeof env.q === 'number') {
         if (env.q > this.seq) this.seq = env.q
-        this.maybeSnapshot(env.q)
+        if (this.snapNext) { this.snapNext = false; void this.uploadSnapshot(env.q) } else this.maybeSnapshot(env.q)
       }
       if (env.ctl === 'ready') {
         // `c` is the relay's possession challenge. Answer it and the ticket
@@ -895,11 +897,11 @@ export class OnlineTransport implements Transport {
     // kept for later, and `ready` asks and greets again.
     if (this.paused || this.ws?.readyState !== WebSocket.OPEN) return
     void (async () => {
+      // STORED, whatever its size: the room itself is what lacks this, and it drops
+      // a snapshot that claims no more than the one it has.
+      if (must) { this.large = [frame]; this.pump(); return }
       const bytes = new TextEncoder().encode(JSON.stringify(frame))
-      if (framed(bytes.length) > this.relayMax) {
-        if (must) { this.large = [frame]; this.pump() }
-        return
-      }
+      if (framed(bytes.length) > this.relayMax) return
       const enc = await this.encrypt(bytes)
       if (!enc) return
       // the fork snapshot is ephemeral but replaces what every peer holds; sign

@@ -1800,6 +1800,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // comments. See model.ts's partitioning note.
   const sync = new SyncSession(store)
   setRidBlock(ridBase(ridBlockFor(sync.actor)))
+  sync.onActor = (actor) => setRidBlock(ridBase(ridBlockFor(actor)))
   // Every file written from here carries the sync state, when it is shared.
   savingFor(store).stamp = (d) => sync.stampInto(d)
   // What the others will not get, or not yet. Nothing said so before.

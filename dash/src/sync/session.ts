@@ -115,7 +115,10 @@ const PEER_TTL_MS = 13000
 const SEL_THROTTLE_MS = 100
 
 export class SyncSession {
-  readonly actor: string
+  /** this copy's name in the session; a new one for every workbook it takes in */
+  actor: string
+  /** …and it has one: row ids are minted from it (main.ts) */
+  onActor?: (actor: string) => void
   state!: DashSync
   private store: Store
   private docId = ''
@@ -179,10 +182,10 @@ export class SyncSession {
     this.declined = false
     this.explicitShare = false
     if (!doc.collab) void this.ensureCollab()
-    const c = collabOf(doc)
+    const saved = this.savedState(doc)
     // it belongs in the file; here, `state` is the one that is kept up to date
-    const saved = c && c.on !== false ? readState(c.sync) : null
-    if (c) delete c.sync
+    // (a new object: a swap can hand the same one in twice)
+    if (collabOf(doc)?.sync !== undefined) { const { sync: _s, ...c } = collabOf(doc)!; doc.collab = c as DashDoc['collab'] }
     this.log = []
     this.known.clear()
     this.stored.clear()
@@ -190,7 +193,7 @@ export class SyncSession {
     this.held = null
     this.tainted = false
     this.begun = false
-    if (saved && saved.h === contentHash(doc)) {
+    if (saved) {
       // saved during/after a shared session: restore the CRDT state so our
       // offline edits carry real registers, relay replay dedups by version
       // vector, and a snapshot exchange can merge the fork BOTH ways
@@ -213,6 +216,20 @@ export class SyncSession {
       this.pushPresence()
       this.sweepPeers()
     }, HEARTBEAT_MS) as unknown as number
+  }
+
+  /** The state a file came with, if it is one and describes this content. A file is
+   *  untrusted: whatever is wrong with it, the workbook opens. */
+  private savedState(doc: DashDoc): SavedSync | null {
+    const c = collabOf(doc)
+    if (!c?.sync || c.on === false) return null
+    try {
+      const saved = readState(c.sync)
+      return saved && saved.h === contentHash(doc) ? saved : null
+    } catch (err) {
+      console.warn('[bento-sync] the file’s sync state cannot be read; opening without it:', String((err as Error)?.message ?? err))
+      return null
+    }
   }
 
   /**
@@ -338,6 +355,8 @@ export class SyncSession {
       for (const tr of this.transports) tr.close()
       this.transports = []
       replace(next)
+      this.actor = tabActor()
+      this.onActor?.(this.actor)
       this.attach()
     }
   }
@@ -454,6 +473,8 @@ export class SyncSession {
   /** A frame off the relay: what it carries, the relay holds. */
   private onRelayFrame(f: Frame) {
     if (f && f.t === 'ops' && Array.isArray(f.ops)) this.delivered(f.ops)
+    // one that was stored: what it covers, the room has
+    if (f && f.t === 'snap' && this.replaying) for (const [a, s] of Object.entries(f.state?.vv ?? {})) if (typeof s === 'number') this.replayHas[a] = Math.max(this.replayHas[a] ?? 0, s)
     this.onFrame(f, true)
   }
 
@@ -756,7 +777,8 @@ export class SyncSession {
     const state = readState(rstate)
     this.applying = true
     try {
-      if (state && this.state.origin && state.o === this.state.origin) {
+      if (!state) { this.applyTail(tail); return } // not one: nothing in it can be believed
+      if (this.state.origin && state.o === this.state.origin) {
         const news = Object.entries(state.vv).some(([a, s]) => s > (this.state.vv[a] ?? 0))
         if (!news) { this.applyTail(tail); return }
         if (!this.onlyInState(state.vv)) {
@@ -769,7 +791,7 @@ export class SyncSession {
       this.applyTail(tail)
       // Began from another version of the file, and the same as the room now: from
       // here on it began where the room did, and can come back as above.
-      if (state?.o && !this.tainted && state.o !== this.state.origin) {
+      if (state.o && !this.tainted && state.o !== this.state.origin) {
         const r = this.rebuilt(rdoc, state)
         if (r && sameContent(r.doc, this.store.doc)) this.state = r.state
       }
@@ -807,8 +829,13 @@ export class SyncSession {
     this.broadcast({ t: 'hello', a: this.actor, vv: this.state.vv, p: this.presence() })
   }
 
+  private replaying = false
+  private replayHas: Record<string, number> = {}
+
   /** The connection is open, and the room is about to be replayed. */
   announce() {
+    this.replaying = true
+    this.replayHas = {}
     this.pushPresence()
   }
 
@@ -829,6 +856,8 @@ export class SyncSession {
     this.held = null
     if (whole) { this.stored.clear(); this.roomHas = {} }
     for (const k of seen) this.stored.add(k)
+    this.replaying = false
+    for (const [a, s] of Object.entries(this.replayHas)) this.roomHas[a] = Math.max(this.roomHas[a] ?? 0, s)
     if (held) {
       for (const [a, s] of Object.entries(held.state.vv ?? {})) if (typeof s === 'number') this.roomHas[a] = Math.max(this.roomHas[a] ?? 0, s)
       this.take(held.doc, held.state, held.tail)

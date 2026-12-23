@@ -19220,6 +19220,15 @@ what is shown.
   room that expired.
 - **What no edit describes ends that.** A version put back in place of the content, or an edit given up as too
   large, and the copy is merged as before.
+- **Known, not changed: a crash backup of a shared workbook.** Restoring one shows what was typed before the crash
+  on that screen only: nobody else gets it, and reopening the saved file can take the room's values instead. The
+  kernel stores content without `collab` in the backup, because every local file can read that store, and the
+  state holds deleted values. Putting it there is the owner's to decide.
+- **A new name for every workbook a window takes in** (`attach`). Under the old one, what this window had sent came
+  back as its own and was skipped, and what it typed next reused numbers the others had seen.
+- **A peer's clock is bounded** (`MAX_L`). One op at the largest number stopped everybody's next edit.
+- **What a room has lost goes to it as a stored frame**, not as its snapshot: the relay ignores a snapshot that
+  covers no more than the one it has, and an earlier version of the file may have been first.
 - **A re-inserted sheet is what it was when it was deleted, plus what was added after** (`SyncStateJSON.born`,
   dash-collab.md §6.3). Rows, columns, overrides and column properties had no rule, and copies disagreed.
 - **Sync version stays 3.** No release has 3, and the new fields are additions to it.

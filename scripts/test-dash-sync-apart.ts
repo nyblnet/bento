@@ -14,7 +14,7 @@
 //   3. random lives: edited, saved, closed, copied, opened, live and not
 // Every save goes through saving.ts, as the app's do.
 
-import { DashSync, RoomSocket, SYNC_V, Win, content, copy, online, relayOf, settle, sharedBook, until, words } from './lib/dash-live-room.ts'
+import { DashSync, RoomSocket, SYNC_V, Store, SyncSession, Win, parseDoc, content, copy, online, relayOf, settle, sharedBook, until, words } from './lib/dash-live-room.ts'
 const saving = await import('../dash/src/saving.ts') as any
 const { setEncryptionPassword, encodeDocBody, parseEnvelope, decryptEnvelope } = await import('../kernel/src/save.ts') as any
 /** `--lives`: the random part alone, which waits for nothing */
@@ -85,6 +85,58 @@ console.log('two copies edited apart, saved, closed, reopened and taken live')
   ok(await until(() => C.see() === B.see() && C.cell('B1') === 'live' && C.cell('B2') === 'away', 5000), 'a room that expired gets it all back from the copy that comes first')
 }
 {
+  // …also when an earlier version of the file gets there before it. The relay keeps
+  // the snapshot it has when another claims no more, so the room itself stayed poor.
+  const F = await sharedBook(); const A: any = new Win(F).join(); await settle(250)
+  A.set('B1', 'one'); A.set('B2', 'two'); await settle(400)
+  const f = copy(A.file()); A.close(); await settle(50); relayOf(F).expire()
+  const X: any = new Win(F).join(); await settle(300); const Y: any = new Win(f).join(); await settle(600)
+  const Z: any = new Win(F).join()
+  ok(await until(() => Z.cell('B1') === 'one' && Z.see() === Y.see() && X.see() === Y.see(), 5000), 'and somebody who comes third has it too, when an earlier version of the file was first')
+  const stored = () => relayOf(F).frames.filter((x) => x.kind === 'ops').length, n = stored()
+  const again: any = new Win(copy(Y.file())).join(); await settle(500)
+  ok(stored() === n, 'and it is not sent again by every copy that opens')
+  for (const w of [X, Y, Z, again]) w.close()
+}
+{
+  // an invite written while the inviter is offline, who never comes back
+  const { inviteCopy } = await import('../dash/src/share.ts')
+  const F = await sharedBook(); const A: any = new Win(F).join(); await settle(300); A.leave()
+  A.set('B1', 'typed offline')
+  const inv: any = await inviteCopy(A.doc); A.session.stampInto(inv, { edits: false }); A.close()
+  const I: any = new Win(inv).join(); await settle(500); I.close()
+  const Z: any = new Win(F).join()
+  ok(await until(() => Z.cell('B1') === 'typed offline', 5000), 'what an invite alone holds reaches those who join after the person invited has left')
+  Z.close()
+}
+{
+  // a saved copy dropped onto the window that has gone on since
+  const F = await sharedBook(); const A: any = new Win(F).join(), B: any = new Win(F).join(); await settle(300)
+  A.set('B1', 'saved'); await settle(200); const f = copy(A.file())
+  for (let i = 1; i <= 3; i++) A.set(`E${i}`, `since ${i}`)
+  await until(() => B.cell('E3') === 'since 3', 4000)
+  const name = A.session.actor; let told = ''
+  A.session.onActor = (x: string) => { told = x }
+  A.store.replaceDoc((parseDoc(JSON.stringify(f)) as any).doc); await settle(500)
+  for (let i = 1; i <= 4; i++) A.set(`G${i}`, i)
+  ok(await until(() => B.cell('G4') === 4 && A.cell('E3') === 'since 3' && A.see() === B.see(), 6000), 'a saved copy dropped onto its own live window: nothing typed before or after is lost')
+  ok(A.session.actor !== name && told === A.session.actor, 'because the window goes by a new name from there')
+  A.close(); B.close()
+}
+{
+  // one op at the end of the clock, from somebody who may write
+  const F = await sharedBook(); const A: any = new Win(F).join(), B: any = new Win(F).join(); await settle(300)
+  for (const l of [Number.MAX_SAFE_INTEGER, 2 ** 50, 'x', null]) A.session.send({ t: 'ops', a: A.session.actor, ops: [{ a: `bad${typeof l}${String(l).length}`, s: 1, l, op: 'set', k: 'title', v: 'mine now' }] })
+  await settle(300)
+  A.set('B1', 'from A'); B.set('C1', 'from B')
+  const Z: any = new Win(F).join()
+  ok(await until(() => A.cell('C1') === 'from B' && B.cell('B1') === 'from A' && Z.see() === A.see() && A.see() === B.see(), 6000), 'an op with an impossible clock stops nobody’s next edit')
+  const f = copy(A.file()); f.collab.sync.lamport = Number.MAX_SAFE_INTEGER
+  const H: any = new Win(f); H.set('D1', 'typed'); H.join()
+  ok(await until(() => A.cell('D1') === 'typed' && H.cell('D1') === 'typed' && H.see() === A.see(), 6000), 'nor does a file that claims one')
+  for (const w of [A, B, Z, H]) w.close()
+}
+{
   // too large for a snapshot: the room holds only edits
   const F = await sharedBook(); F.sheets[0].cells.Z1 = { v: words(2_000_000) }
   let A: any = new Win(F), B: any = new Win(F)
@@ -142,12 +194,30 @@ console.log('\nfiles without a state, and files changed by something else')
     ['edits that are not edits', (s) => { s.log = [null, 5, { op: 'cell' }] }], ['edits with parts missing', (s) => { s.log = [{ a: 'zz', s: 1, l: 1, op: 'cell', rids: 'x' }] }],
     ['a key named __proto__', (s) => { s.births = JSON.parse('{"__proto__":[1,"a"]}') }], ['nothing in it', (s) => { for (const k of Object.keys(s)) delete s[k] }],
     ['a list', (_s) => {}],
+    ['a million million rows', (s) => { s.base = { t: Array.from({ length: 40 }, (_, i) => [i * 5e7 + 1, 5e7]) } }],
+    ['a parked edit with its lists missing', (s) => { s.pending = { 'r\u001ft\u001f9': [{ a: 'zz', s: 1, l: 1, op: 'rins', sh: 't', rids: [9] }] } }],
+    ['a parked edit of no kind', (s) => { s.pending = { x: [{ a: 'zz', s: 1, l: 1, op: 'nothing' }] } }],
   ]
   for (const [name, damage] of bad) {
     const f = copy(A.file()), s = copy(good); damage(s); f.collab.sync = name === 'a list' ? [1] : s
+    if (f.collab.sync.h === undefined && good.h) f.collab.sync.h = good.h // so that it is the shape that is refused
     let w: any = null, why = ''
     try { w = new Win(f); w.set('C1', 'edits'); w.close() } catch (e) { why = String((e as Error).message) }
     ok(!!w && w.cell('C1') === 'edits' && w.cell('B1') === 1, `a damaged state (${name}): the workbook opens and edits ${why}`)
+  }
+}
+{
+  // as text, as it would arrive: a rig that copies it runs out of stack itself
+  const F = await sharedBook(); const A: any = new Win(F); A.set('B1', 1); const f = A.file(); A.close()
+  for (const n of [3000, 20_000]) {
+    f.collab.sync.stash = '@@'
+    const text = JSON.stringify(f).replace('"@@"', '{"x":'.repeat(n) + '1' + '}'.repeat(n))
+    let why = '', st: any = null
+    try {
+      st = new Store((parseDoc(text) as any).doc); const q: any = new SyncSession(st)
+      st.commit({ op: 'setCanvasCells', sheet: 'g', cells: { C1: { v: 'edits' } } }); clearInterval(q.heartbeat); q.transports.forEach((x: any) => x.close())
+    } catch (e) { why = String((e as Error).message) }
+    ok(!why && st.doc.sheets[0].cells.C1.v === 'edits', `a damaged state (nested ${n} deep): the workbook opens and edits ${why}`)
   }
 }
 

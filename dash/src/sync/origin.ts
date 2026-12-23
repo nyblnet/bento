@@ -10,7 +10,7 @@
 
 import { readCell } from '../store.ts'
 import type { DashDoc, TableSheet } from '../model.ts'
-import { LOCAL_ONLY_DOC_KEYS, SYNC_V, hasUnsafeKeys, type Op, type SyncStateJSON } from './crdt.ts'
+import { LOCAL_ONLY_DOC_KEYS, SYNC_V, hasUnsafeKeys, validOp, type Op, type SyncStateJSON } from './crdt.ts'
 
 /** The shared content: no identity, no keys, and none of what is worked out again
  *  on opening (the row watermark, an empty overlay). */
@@ -67,12 +67,14 @@ const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'o
 const int = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0
 // (negative: what an old comment list said, commentsync.ts)
 const reg = (v: unknown): boolean => Array.isArray(v) && v.length >= 2 && Number.isSafeInteger(v[0]) && typeof v[1] === 'string'
-const rle = (b: unknown): boolean => Array.isArray(b) && b.every((r) => Array.isArray(r) && int(r[0]) && int(r[1]) && r[1] <= 50_000_000)
+/** rows as runs; bounded, because they are written out one by one */
+const rle = (b: unknown): boolean => {
+  let n = 0
+  return Array.isArray(b) && b.every((r) => Array.isArray(r) && int(r[0]) && int(r[1]) && (n += r[1]) <= MAX_ROWS)
+}
+const MAX_ROWS = 5_000_000
 const each = (v: unknown, ok: (x: unknown) => boolean): boolean => v === undefined || (obj(v) && Object.values(v).every(ok))
-const op = (v: unknown): boolean => obj(v) && typeof v.a === 'string' && int(v.s) && int(v.l) && typeof v.op === 'string'
-  && (['rids', 'keys', 'v', 'm', 'ord'] as const).every((k) => k === 'v' || k === 'ord' || v[k] === undefined || Array.isArray(v[k]))
-  && (v.op === 'set' || v.op === 'ins' || v.op === 'del' || v.op === 'ord' || typeof v.sh === 'string')
-const ops = (v: unknown): boolean => v === undefined || (Array.isArray(v) && v.every(op))
+const ops = (v: unknown): boolean => v === undefined || (Array.isArray(v) && v.every(validOp))
 
 /**
  * A state from a file or a peer, or null when it is not one this build can use.
@@ -80,7 +82,7 @@ const ops = (v: unknown): boolean => v === undefined || (Array.isArray(v) && v.e
  * opening, and the workbook did not open.
  */
 export function readState(j: unknown): SavedSync | null {
-  if (!obj(j) || j.v !== SYNC_V || !int(j.lamport) || hasUnsafeKeys(j)) return null
+  if (!obj(j) || j.v !== SYNC_V || (j.lamport !== undefined && !int(j.lamport)) || hasUnsafeKeys(j)) return null
   const s = j as unknown as SavedSync
   const fine = each(s.vv, int)
     && each(s.regs, (n) => each(n, reg))

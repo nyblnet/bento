@@ -236,6 +236,38 @@ export function isUnsafeOp(op: Op): boolean {
   return false
 }
 
+/** The highest clock an op may carry, and the highest a peer can push ours to. Apart,
+ *  so that whatever one sends, there is room above for everybody's next edits. */
+const MAX_L = 2 ** 50
+const heard = (l: unknown): number => (Number.isSafeInteger(l) ? Math.min(l as number, 2 ** 49) : 0)
+
+/** Is this an op at all: the fields its kind needs, and lists that match? One that
+ *  is not threw wherever it was applied, for a parked one at every edit. */
+export function validOp(x: unknown): x is Op {
+  if (!x || typeof x !== 'object') return false
+  const o = x as Record<string, any>
+  const str = (v: unknown): boolean => typeof v === 'string'
+  const list = (v: unknown, n?: number): v is unknown[] => Array.isArray(v) && (n === undefined || v.length === n)
+  if (!str(o.a) || !Number.isSafeInteger(o.s) || !Number.isSafeInteger(o.l) || o.l > MAX_L) return false
+  const node = str(o.n) && /^[scr]\u001f./.test(o.n)
+  const rids = list(o.rids) && o.rids.every((r) => Number.isSafeInteger(r))
+  const keys = list(o.keys) && o.keys.every(str)
+  switch (o.op) {
+    case 'set': return str(o.k) && (o.n === undefined || str(o.n))
+    case 'cell': return str(o.sh) && str(o.col) && rids && list(o.v, o.rids.length)
+    case 'ovr': case 'cvc': return str(o.sh) && keys && list(o.v, o.keys.length) && list(o.m, o.keys.length)
+    case 'cvz': return str(o.sh) && keys && list(o.v, o.keys.length)
+    case 'rins': return str(o.sh) && rids && list(o.ord, o.rids.length) && o.ord.every(str)
+      && (o.vals === undefined || (!!o.vals && typeof o.vals === 'object' && Object.values(o.vals).every((v) => list(v, o.rids.length))))
+    case 'rdel': return str(o.sh) && rids
+    case 'ins': return node && str(o.ord) && !!o.node && typeof o.node === 'object' && str(o.node.id)
+      && (o.node.kind !== 'table' || o.n[0] !== 's' || (list(o.node.rids) && list(o.node.columns) && !!o.node.data && typeof o.node.data === 'object'))
+    case 'del': return node
+    case 'ord': return node && str(o.ord)
+    default: return false
+  }
+}
+
 export const LOCAL_ONLY_DOC_KEYS: ReadonlySet<string> = new Set([
   'collab', 'docId', 'readonly', 'template', 'format', 'version', 'policy',
   // Volatile and history fields: never content, and the kernel engine's own
@@ -811,7 +843,7 @@ export class DashSync {
   static fromJSON(actor: string, j: SyncStateJSON): DashSync {
     const s = new DashSync(actor)
     if (!j || j.v !== SYNC_V) return s // unreadable state: rejoin as a fresh adopt
-    s.lamport = j.lamport ?? 0
+    s.lamport = heard(j.lamport)
     s.vv = j.vv ?? {}
     s.seq = s.vv[actor] ?? 0
     s.regs = j.regs ?? {}
@@ -1626,7 +1658,7 @@ export class DashSync {
     // The actor names keys below (`this.vv[op.a]`, `this.gap[op.a] ??= []`)
     // before anything else looks at the op, so it is checked first, and such
     // an op is not even delivered: no honest replica has that actor id.
-    if (isUnsafeKey(op.a)) return
+    if (isUnsafeKey(op.a) || !Number.isSafeInteger(op.s)) return
     const seen = this.vv[op.a] ?? 0
     if (op.s <= seen) return // duplicate
     if (op.s > seen + 1) {
@@ -1635,13 +1667,13 @@ export class DashSync {
       return
     }
     this.vv[op.a] = op.s
-    this.lamport = Math.max(this.lamport, op.l)
+    this.lamport = Math.max(this.lamport, heard(op.l))
     this.applyEffect(doc, op, res)
     const g = this.gap[op.a]
     while (g && g.length && g[0].s === this.vv[op.a] + 1) {
       const next = g.shift()!
       this.vv[op.a] = next.s
-      this.lamport = Math.max(this.lamport, next.l)
+      this.lamport = Math.max(this.lamport, heard(next.l))
       this.applyEffect(doc, next, res)
     }
   }
@@ -1649,7 +1681,7 @@ export class DashSync {
   private applyEffect(doc: DashDoc, op: Op, res: ApplyResult): void {
     // Delivered (the sequence advanced, so no gap and no `need` storm) but
     // without effect. Gap-buffered and parked ops replay through here too.
-    if (isUnsafeOp(op)) return
+    if (isUnsafeOp(op) || !validOp(op)) return
     switch (op.op) {
       case 'set': this.applySet(doc, op, res); break
       case 'cell': this.applyCell(doc, op, res); break
@@ -3059,7 +3091,7 @@ export class DashSync {
     // an optimisation; ops still converge without it.
     if (hasUnsafeKeys(rstate) || hasUnsafeKeys(rdoc)) return res
     if (Array.isArray(rdoc.sheets)) rdoc.sheets.forEach((s) => keyComments(s))
-    this.lamport = Math.max(this.lamport, rstate.lamport ?? 0)
+    this.lamport = Math.max(this.lamport, heard(rstate.lamport))
     for (const [a, s] of Object.entries(rstate.vv ?? {})) {
       if ((this.vv[a] ?? 0) < s) {
         this.vv[a] = s
