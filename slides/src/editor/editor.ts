@@ -2079,8 +2079,8 @@ export class Editor {
   private async inviteToEdit() {
     const c = this.store.doc.collab
     if (!c || (c.v === 2 && c.ownerPriv)) return this.saveEditorCopy()
-    await this.goLive()
-    await this.save(true)
+    // no copy, no sharing: cancelled or failed, the deck is as it was
+    await this.sharing(() => this.save(true))
   }
 
   /**
@@ -4181,7 +4181,9 @@ export class Editor {
     this.savedTimer = window.setTimeout(() => tag!.classList.remove('show'), holdMs)
   }
 
-  async save(forcePicker: boolean) {
+  /** Resolves true when a file was written (a download is one), false when none
+   *  was: the dialog was cancelled, the write failed, the deck was swapped. */
+  async save(forcePicker: boolean): Promise<boolean> {
     this.canvas.commitTextEdit()
     // Through the save queue (saving.ts): serialised with auto-save and
     // Update this file, written from a snapshot taken as the write starts, and
@@ -4192,7 +4194,7 @@ export class Editor {
     const out = await saveRevision(this.store, this.saveQueue,
       (snapshot) => saveFile(snapshot, forcePicker),
       () => this.session?.stampInto(this.store.doc))
-    if (out.kind === 'discarded' || out.kind === 'cancelled') return
+    if (out.kind === 'discarded' || out.kind === 'cancelled') return false
     if (out.kind === 'failed') {
       // Refused because another program changed the file: not a failure to
       // report on the console but a choice to put back in front of the author.
@@ -4201,11 +4203,11 @@ export class Editor {
       if (isDiskChange(out.error)) {
         this.showDiskChangedBanner(out.error.fileName)
         this.toast(t('Not saved — {name} was changed by another program', { name: out.error.fileName }))
-        return
+        return false
       }
       console.error(out.error)
       this.toast(t('Save failed — see console'))
-      return
+      return false
     }
     const result = out.result
     // "Save a copy…" wrote ANOTHER file and leaves you editing this one (#705):
@@ -4214,7 +4216,7 @@ export class Editor {
     // retitling to the copy, would claim the deck had become the copy.
     if ((result as string) === 'copied') {
       this.toast(t('Copy saved — you are still editing the original'))
-      return
+      return true
     }
     try {
       // the file name is knowable from here on — put it in the tab and the chip
@@ -4254,6 +4256,7 @@ export class Editor {
       console.error(err)
       this.toast(t('Save failed — see console'))
     }
+    return true // the bytes were out before anything above could throw
   }
 
   /** Run `task` when the page is idle, and at most `timeout` ms later. */
