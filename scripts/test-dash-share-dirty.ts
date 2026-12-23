@@ -180,6 +180,8 @@ console.log('\nminting credentials for a NEW workbook stays silent')
 
   const s = new Store(fresh()), n = watch(s)
   new SyncSession(s)
+  // making keys takes as long as the machine lets it
+  for (let i = 0; i < 500 && !collabOf(s.doc)?.room; i++) await new Promise((r) => setTimeout(r, 10))
   await new Promise((r) => setTimeout(r, 50))
   ok(!!collabOf(s.doc)?.room && collabOf(s.doc)?.on === false, 'the session minted credentials at creation, switched off')
   ok(n.unsaved === 0, 'and did NOT mark the workbook unsaved — an untouched starter must close without a warning')
