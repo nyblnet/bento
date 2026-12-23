@@ -30,6 +30,10 @@ The version that came out of watching somebody use 0.2.0.
   imported sheet over about 1.4 MB went to nobody, and nothing that person did
   afterwards arrived either, with no message. It now goes in parts. An edit over
   40 MB still cannot, and says so; what follows it does arrive.
+- **Imports, pivot fields, charts and dashboards reach the others live.** They
+  changed only the copy they were made in. Two people changing one pivot, or
+  the dashboards, at the same moment: the last one wins. An import can now be
+  undone.
 - **The automatic save writes a change of sharing or keys** when nothing else
   was edited.
 - **Every workbook opens.** One whose first tab was a pivot did not open at

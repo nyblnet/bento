@@ -77,7 +77,7 @@ import { outlineOf } from './outline.ts'
 import { hasProtection } from './protect.ts'
 import { t } from './i18n.ts'
 import { TYPE_LABEL, readPattern } from './format.ts'
-import { readCell } from './store.ts'
+import { readCell, type Patch } from './store.ts'
 import type {
   CanvasCell, CanvasSheet, CellOverride, Column, ColumnData, ColumnType, DashDoc,
   DataRule, DefinedName, TableSheet,
@@ -1380,6 +1380,20 @@ export function installNames(
   }
   doc.names = next
   return skipped
+}
+
+/**
+ * An import as ONE EDIT: its sheets and its names. Both import doors pushed the
+ * sheets onto the document and repainted, which no live session could see, so
+ * the others never got them. Undo takes the import back.
+ */
+export function importPatches(doc: DashDoc, sheets: DashDoc['sheets'], names?: Record<string, DefinedName>): Patch[] {
+  const bag = { names: doc.names } as DashDoc
+  installNames(bag, names)
+  return [
+    ...sheets.map((sheet): Patch => ({ op: 'setSheet', id: sheet.id, sheet })),
+    ...(bag.names && bag.names !== doc.names ? [{ op: 'setDocProps', props: { names: bag.names } } as Patch] : []),
+  ]
 }
 
 // --- formulas ------------------------------------------------------------------

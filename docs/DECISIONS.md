@@ -19178,3 +19178,12 @@ what is shown.
   that cannot be delivered.
 - **A refusal is said on screen.** dash had no listener for it at all.
 - Held by `scripts/test-dash-sync-large.ts`, against the real relay code.
+
+## 2026-12-23 — every edit dash makes has an op of its own
+
+- **What.** A CSV or Excel import, a pivot's fields, a dashboard and the chart changed only the copy they were
+  made in. The imports edited the document behind the store's back; the others went as a state snapshot, and a
+  snapshot merges only what has a register. An import is now one undoable commit (`importPatches`, xlsx.ts);
+  replacing a pivot or a spreadsheet in place is a sheet insert that keeps its place; `setView` and other
+  document properties are one register each, so the last writer wins.
+- **Still on the snapshot fallback:** replacing a DATASET in place, which nothing in the app does.

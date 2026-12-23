@@ -393,14 +393,29 @@ const replicaOf = (actor: string, ids: string[]): Replica => {
   ok(A.ids() === 'nT,c1,c2,t1', `added first because it was added first: ${A.ids()}`)
 }
 {
-  // The safety net stays: a patch the engine cannot express still ships a
-  // state snapshot. Replacing a sheet in place (a pivot's spec, a whole-sheet
-  // rewrite) is one — an `ins` re-birth would skip the sheet's columns, data
-  // and cells (SHEET_STRUCTURAL), so it is deliberately left on the fallback.
-  console.log('replacing an existing sheet still falls back to the snapshot…')
-  const A = new Replica('A')
-  const msgs = A.commit([{ op: 'setSheet', id: 'c2', sheet: canvasOf('c2', 'rewritten') }])
-  ok(A.snaps === 1 && msgs.some((m) => 'snap' in m), 'replacement armed the snapshot fallback')
+  // A pivot's fields and a rewritten spreadsheet replace the sheet in place. That
+  // went as a snapshot, and a snapshot merges only registers: it reached nobody.
+  console.log('replacing a sheet in place reaches everyone…')
+  const [A, B] = [new Replica('A'), new Replica('B')]
+  const early = B.commit([{ op: 'setCanvasCells', sheet: 'c2', cells: { C3: { v: 'typed at the same moment' } } }])
+  const msgs = A.commit([
+    { op: 'setSheet', id: 'c2', sheet: canvasOf('c2', 'rewritten') },
+    { op: 'setView', id: 'v1', view: { id: 'v1', name: 'Board', tiles: [] } as never },
+    { op: 'setView', id: 'v2', view: { id: 'v2', name: 'Second', tiles: [] } as never },
+    { op: 'setDocProps', props: { chart: { type: 'bar' } } },
+  ])
+  ok(A.snaps === 0 && msgs.every((m) => 'ops' in m), 'as ordinary ops')
+  B.receive(msgs)
+  A.receive(early)
+  ok(A.fingerprint() === B.fingerprint(), 'with somebody typing in it at the same moment, both end the same')
+  ok(B.doc.sheets.map((s) => s.id).join() === 'c1,c2,t1', 'and it keeps its place among the tabs')
+  ok((B.doc as unknown as { views: unknown[] }).views?.length === 2 && !!(B.doc as unknown as { chart: unknown }).chart, 'dashboards and the chart arrive too')
+  B.receive(A.undo())
+  ok(A.fingerprint() === B.fingerprint() && !(B.doc as unknown as { chart?: unknown }).chart, 'and so does undoing them')
+  // The safety net stays for what the engine cannot express: a dataset's rows
+  // and columns have keys of their own, which a replacement would have to retire.
+  const armed = A.commit([{ op: 'setSheet', id: 't1', sheet: tableOf('t1') }])
+  ok(A.snaps === 1 && armed.some((m) => 'snap' in m), 'replacing a DATASET in place still falls back to the snapshot')
   const none = A.commit([{ op: 'setSheet', id: 'nope', sheet: undefined }])
   ok(none.length === 0, 'removing a sheet that is not there mints nothing')
 }
@@ -433,7 +448,13 @@ const replicaOf = (actor: string, ids: string[]): Replica => {
         const sheets = r.doc.sheets
         let msgs: Msg[] = []
         if (dice < 0.1) msgs = r.undo()
-        else if (dice < 0.22) {
+        else if (dice < 0.13) {
+          const c = pick(sheets.filter((x) => x.kind === 'canvas'))
+          if (c) msgs = r.commit([{ op: 'setSheet', id: c.id, sheet: canvasOf(c.id, `again ${r.counter++}`) }])
+        } else if (dice < 0.15) {
+          const id = pick(['v1', 'v2'])
+          msgs = r.commit([{ op: 'setView', id, view: { id, name: `V${r.counter++}`, tiles: [] } as never }])
+        } else if (dice < 0.22) {
           // one to three sheets in ONE commit — a batch keys each add
           // against the list as the earlier adds left it
           const adds: Patch[] = []

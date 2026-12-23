@@ -892,6 +892,7 @@ export class DashSync {
     // the setSheet / reorderSheets arms exactly as applyPatch advances the
     // real list, is that running state. scripts/test-dash-sheetsync.ts.
     this.namesSeen = undefined
+    this.viewsSeen = undefined
     this.batchSheets = doc.sheets.map((s) => s.id)
     this.cmBatch = patches.length > 1 ? new Map() : null
     try {
@@ -911,6 +912,8 @@ export class DashSync {
    *  doc is pre-apply, so a second names patch in one commit must diff
    *  against the first one's result, not against the document. */
   private namesSeen: Record<string, unknown> | undefined
+  /** the dashboards, likewise */
+  private viewsSeen: DashDoc | undefined
 
   /** The sheets this commit's earlier patches have already commented on, as they
    *  left them; null outside a commit of several. */
@@ -1225,7 +1228,27 @@ export class DashSync {
           }
           this.namesSeen = after
         }
-        if (rest.length || (p.drop ?? []).some((k) => k !== 'names')) this.unsynced = true
+        // Everything else at the top of the document (the chart, a story) is one
+        // value: the last writer wins. It went as a snapshot, and a snapshot
+        // only merges what has a register, so it reached nobody.
+        for (const k of rest) {
+          const o = push<SetOp>({ ...this.stamp(), op: 'set', k, v: clone(p.props[k]) })
+          this.setReg(DOC_NODE, k, [o.l, o.a])
+        }
+        for (const k of p.drop ?? []) {
+          if (k === 'names') continue
+          const o = push<SetOp>({ ...this.stamp(), op: 'set', k })
+          this.setReg(DOC_NODE, k, [o.l, o.a])
+        }
+        break
+      }
+      case 'setView': {
+        // Dashboards: the whole list is one value, for the same reason.
+        this.viewsSeen ??= { sheets: [], views: clone((doc as { views?: unknown }).views) } as unknown as DashDoc
+        applyPatch(this.viewsSeen, clone(p))
+        const v = (this.viewsSeen as { views?: unknown }).views
+        const o = push<SetOp>({ ...this.stamp(), op: 'set', k: 'views', ...(v === undefined ? {} : { v: clone(v) }) })
+        this.setReg(DOC_NODE, 'views', [o.l, o.a])
         break
       }
       case 'setTitle': {
@@ -1258,11 +1281,17 @@ export class DashSync {
           order.splice(at, 1)
           break
         }
+        const old = at >= 0 ? doc.sheets.find((s) => s.id === p.id) : undefined
+        if (old && old.kind !== 'table' && p.sheet.kind !== 'table' && p.sheet.id === p.id) {
+          // REPLACING a pivot or a spreadsheet in place: an insert over a live
+          // copy is a delete-then-insert (applyIns), content included. As a
+          // snapshot it reached nobody: a snapshot merges only registers.
+          push(this.sheetIns(doc, p.sheet))
+          break
+        }
         if (at >= 0 || p.sheet.id !== p.id) {
-          // REPLACING a sheet in place (a pivot spec, a whole-sheet rewrite)
-          // stays on the snapshot fallback: an `ins` re-birth assigns every
-          // property EXCEPT the structural ones (SHEET_STRUCTURAL — columns,
-          // data, rids, cells), so it would ship the name and drop the content.
+          // A dataset's rows and columns have keys of their own, which a
+          // replacement would have to retire: it stays on the snapshot fallback.
           this.unsynced = true
           break
         }
@@ -1360,8 +1389,10 @@ export class DashSync {
       at = Math.max(0, Math.min(insertAt, ids.length))
       ids.splice(at, 0, shNode(sheet.id))
     }
-    const ord = this.keyAround(DOC_NODE, ids, at < 0 ? ids.length : at)
     const n = shNode(sheet.id)
+    // replaced in place, it keeps its place
+    const kept = insertAt === undefined && this.batchSheets && at >= 0 ? this.pos[n]?.o : undefined
+    const ord = kept ?? this.keyAround(DOC_NODE, ids, at < 0 ? ids.length : at)
     const o: InsOp = { ...this.stamp(), op: 'ins', n, ord, node: clone(sheet) }
     this.births[n] = [o.l, o.a]
     this.pos[n] = { p: DOC_NODE, o: ord, r: [o.l, o.a] }

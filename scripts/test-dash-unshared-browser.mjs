@@ -266,6 +266,15 @@ try {
       const p = await live()
       const s = await after(p)
       ok(s.open === 1 && s.sent > 0 && s.word === 'Live', `control: an edit in a live workbook does leave for its room (${JSON.stringify(s)})`)
+      {
+        const n = await p.evaluate(() => [window.__sent.length, window.bento.doc.sheets.length])
+        await p.evaluate(() => window.bento.importCsv('a,b\n1,2', 'data.csv'))
+        await p.waitForTimeout(300)
+        const m = await p.evaluate(() => [window.__sent.filter((x) => /"p":1/.test(x)).length, window.__sent.length, window.bento.doc.sheets.length])
+        await p.evaluate(() => window.bento.undo())
+        const back = await p.evaluate(() => window.bento.doc.sheets.length)
+        ok(m[1] > n[0] && m[2] === n[1] + 1 && back === n[1], `an imported file is sent to the others, and undo takes it back (${n[0]} → ${m[1]} frames; sheets ${n[1]} → ${m[2]} → ${back})`)
+      }
       const f = await saveMenu(p, 'Save as new workbook…')
       const t = await after(p)
       ok(t.sent === 0 && t.open === 0 && t.word === 'Share', `“Save as new workbook…” leaves the room: its edits go nowhere, and the button is right (${JSON.stringify(t)})`)

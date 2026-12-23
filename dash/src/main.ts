@@ -53,7 +53,7 @@ import { installTopbar, shutMenus } from './topbar.ts'
 import { ICONS as SHARED } from './icons.ts'
 import { ridBase, ridBlockFor, docForExport } from './model.ts'
 import { setRidBlock } from './rowcol.ts'
-import { importXlsx, installNames, exportXlsx, xlsxFileName } from './xlsx.ts'
+import { importXlsx, importPatches, exportXlsx, xlsxFileName } from './xlsx.ts'
 import { runPivot, mountPivot, defaultPivot, newPivotSheet, isPivotSheet, readPivotSpec, type PivotSheet, type PivotSpec } from './pivot.ts'
 import { buildPivotFields } from './pivotfields.ts'
 import { buildSheetPreview } from './preview.ts'
@@ -2944,9 +2944,7 @@ function applyImport(store: Store, host: HTMLElement, grid: Grid, text: string, 
     source,
     at: new Date().toISOString(),
   })
-  store.commit({ op: 'setTitle', title: store.doc.title })  // one checkpoint boundary
-  store.doc.sheets.push(r.sheet)
-  store.replaceDoc(store.doc)
+  store.commit(importPatches(store.doc, [r.sheet]))
   grid.setSheet(sheetId)
   showFindings(host, r.findings)
 }
@@ -3410,9 +3408,7 @@ async function pickXlsx(store: Store, host: HTMLElement, grid: Grid): Promise<vo
           names: true,
           layout: 'auto',   // the same door as a drop: see dropopen.ts
         })
-        store.doc.sheets.push(...r.sheets)
-        installNames(store.doc, r.names)
-        store.replaceDoc(store.doc)
+        if (r.sheets.length) store.commit(importPatches(store.doc, r.sheets, r.names))
         if (r.sheets.length) grid.setSheet(r.sheets[0].id)
         showFindings(host, r.findings as never)
       } catch (e) {

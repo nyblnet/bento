@@ -49,7 +49,7 @@
 // same findings and the same single undo checkpoint. The xlsx path has no such
 // shared function to borrow (main.ts's lives inside its file picker), so it is
 // spelled out below.
-import { importXlsx, installNames } from './xlsx.ts'
+import { importXlsx, importPatches } from './xlsx.ts'
 import { parseDoc } from './model.ts'
 import { swapWorkbook, type WorkbookHost } from './recovery.ts'
 import { adoptFileHandle, hasFileHandle, isBodySealed } from '../../kernel/src/save.ts'
@@ -265,9 +265,7 @@ async function openXlsx(host: DropHost, file: File): Promise<void> {
     host.notice(t('“{name}” has no worksheet dash could read.', { name: file.name }))
     return
   }
-  host.store.doc.sheets.push(...r.sheets)
-  installNames(host.store.doc, r.names)
-  host.store.replaceDoc(host.store.doc)
+  host.store.commit(importPatches(host.store.doc, r.sheets, r.names))
   host.showSheet(r.sheets[0].id)
   // The array, unflattened. One bullet per finding, the same as the menu path.
   host.notice([
