@@ -30,8 +30,9 @@ from what those programs are known to do.
 
 ## What works, partly works, or is missing
 
-**Need:** daily, weekly, sometimes. **Size of the work:** S up to two days, M about a week, L several weeks, for one
-person. All sizes are estimates.
+**Need:** daily, weekly, sometimes; a judgement, not a measurement. **Size of the work**, compared with each other and not
+in time: **S** a contained change in a few files; **M** a feature with its own screens, tests and translations; **L** changes
+how sheets are stored, shared or calculated, or needs several features at once.
 
 | What an Excel user expects | On a dash spreadsheet | Seen | Need | Size |
 |---|---|---|---|---|
@@ -90,8 +91,8 @@ Wildcards fail in `MAXIFS` too, so probably in every function with conditions. N
 
 ### Functions still missing, most used first
 
-1. **Everyday:** INDIRECT, OFFSET, TRUNC, EXACT, CHAR, CODE, CLEAN, RAND, RANDBETWEEN, ISEVEN, ISODD, ISNA, ISTEXT's
-   relatives (ISNONTEXT, ISLOGICAL, ISFORMULA), QUOTIENT, SUMSQ, LOG, SORTBY, TYPE, N.
+1. **Everyday:** INDIRECT, OFFSET, TRUNC, EXACT, CHAR, CODE, CLEAN, RAND, RANDBETWEEN, ISEVEN, ISODD, ISNA, ISNONTEXT,
+   ISLOGICAL, ISFORMULA, QUOTIENT, SUMSQ, LOG, SORTBY, TYPE, N.
 2. **Common in offices and schools:** SIN, COS, TAN and the rest of trigonometry, RADIANS, DEGREES, FACT, COMBIN, GCD, LCM,
    CONVERT, FREQUENCY, GEOMEAN, NORM.DIST and its family, T.TEST, LINEST, FORMULATEXT, ADDRESS, CELL, REGEXTEST,
    REGEXEXTRACT, REGEXREPLACE, PIVOTBY, GROUPBY.
@@ -104,12 +105,15 @@ FILTER and XLOOKUP.
 
 - **Kept:** values, formulas (also the ones dash cannot run), number formats mostly, colours, bold, merges, column widths,
   row heights, freeze, orientation, charts.
-- **Lost and said:** conditional formatting, validation lists taken from cells, protection, groups.
+- **Changed or lost, and said:** conditional formatting, validation lists taken from cells, cross-sheet formulas, hidden
+  sheets (they arrive visible).
+- **Said in one direction only:** protection and groups. Exporting a dash workbook that has them says so; importing an Excel
+  file that has them drops them silently.
 - **Lost with nothing said:** comments, links, pictures, text boxes, shapes, sparklines, fonts and sizes, strikethrough,
-  rotation, indent, border weight, red negative numbers, hidden rows, columns and sheets, the filter, defined names, print
+  rotation, indent, border weight, red negative numbers, hidden rows and columns, the filter, defined names, print
   area and repeated rows, tab colours, the author.
 
-The second list is honest. The third is where someone sends a file back to a colleague and finds out later.
+The silent list is where someone sends a file back to a colleague and finds out later.
 
 ## Where dash is already better
 
