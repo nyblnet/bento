@@ -3313,18 +3313,27 @@ export class Editor {
       onShow: (fn) => session.onShow(fn),
       presenter: {
         start: async () => {
-          await this.goLive()
-          session.tellTabs()
-          const ticket = await this.audienceTicket()
-          if (!ticket) throw new Error('only the deck owner can broadcast')
-          await session.startShow({
-            showKey: ticket.key,
-            projectOp,
-            // the PROJECTED document only — the session builds a fresh
-            // adopt-shaped state itself (a saved state's internals carry
-            // deleted slides' notes and the whole text history)
-            snapshot: () => ({ doc: projectDoc(this.store.doc, ticket).doc }),
-          })
+          // no show, no sharing: refused or failed, the deck is as it was
+          const before = shareState(this.store)
+          let started = false
+          try {
+            await this.goLive()
+            const ticket = await this.audienceTicket()
+            if (!ticket) throw new Error('only the deck owner can broadcast')
+            await session.startShow({
+              showKey: ticket.key,
+              projectOp,
+              // the PROJECTED document only — the session builds a fresh
+              // adopt-shaped state itself (a saved state's internals carry
+              // deleted slides' notes and the whole text history)
+              snapshot: () => ({ doc: projectDoc(this.store.doc, ticket).doc }),
+            })
+            started = true
+          } finally {
+            if (!started) this.saveSoon = false
+            settleShare(session, this.store, before, started) // started: tells the other tabs
+            this.wireOnlineStatus()
+          }
         },
         stop: () => session.endShow(),
         verbs: () => session.show,

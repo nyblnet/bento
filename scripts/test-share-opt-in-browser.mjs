@@ -16,7 +16,7 @@
 //   - a share cancelled at its file dialog leaves the document off, and a second
 //     tab of the same file follows the first;
 //   - slides: an invite from someone who is not the owner (a copy of their own file)
-//     settles the same way;
+//     settles the same way, as does a broadcast they may not start;
 //   - copies meant to stay off (present-only, template, duplicate, reading) do;
 //   - a file from before (switched on, never shared) connects as it did.
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -248,6 +248,20 @@ try {
         const f = await written(x.p, () => press(x.p, 'Invite to edit…')); await x.p.waitForTimeout(500)
         const s = await now(x)
         ok(f && s.on === true && s.online && await opens(f) === 1, `…the same where the browser downloads (on ${s.on})`)
+        await x.close()
+      }
+      {
+        // only the owner can broadcast: a member's try leaves sharing as it was
+        const x = await start(stopped)
+        await press(x.p, 'Slideshow', ['More ways to present']); await x.p.waitForTimeout(1500)
+        const popup = x.p.waitForEvent('popup', { timeout: 6000 }).catch(() => null)
+        await x.p.keyboard.press('s')
+        const speaker = await popup
+        await speaker?.waitForTimeout(800)
+        const pressed = await speaker?.evaluate(() => { const b = document.querySelector('[data-nav="live"]'); b?.click(); return !!b })
+        await x.p.waitForTimeout(1200)
+        const s = await now(x)
+        ok(speaker && s.on === false && !s.online, `a member who stopped, trying to broadcast: still stopped (button ${pressed}, on ${s.on})`)
         await x.close()
       }
     }
