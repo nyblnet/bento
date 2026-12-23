@@ -167,6 +167,7 @@ function spacesHost(store: Store): SyncHost {
     changeEvents: ['page'],
     structureEvents: ['tree'],
     presenceEvents: ['page', 'selection'],
+    stateBeforeSharing: true,
 
     carriesMedia,
   }

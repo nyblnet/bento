@@ -13,12 +13,48 @@ explains the security of that layer without hand-waving.
 
 **The file is the security boundary.** Live collaboration is an optional,
 end-to-end-encrypted layer beside it, and every saved copy still opens
-standalone, forever, with zero knowledge of a server. If you never turn on
-sharing, nothing about your document ever touches the network.
+standalone, forever, with zero knowledge of a server.
+
+## When a file connects to the relay
+
+**A new file connects only after someone shares it.** Saving it, opening it again
+or emailing it contacts nobody. Sharing means *Share → Invite to edit…*,
+*View-only copy…*, *Audience copy…*, *Go live*, or starting a live show. From then
+on that file, once saved, and the copies made for sharing connect each time they
+are opened. If you cancel while saving the copy, the file goes back to off, though
+the relay may already have its encrypted copy.
+
+So a plain file you email does not connect the two of you. To work together, send
+the copy that *Invite to edit…* saves.
+
+**Files saved by bento/slides 1.3.2 or earlier are different.** Those versions
+switched the live session on when a deck was first saved, whether or not anyone
+shared it. Such a file, and every copy of it, still connects each time it is
+opened, also in a newer version, because it cannot be told apart from one that was
+really shared. The app each file carries also keeps its own rule until the file is
+updated.
+
+While a file connects, the relay stores an **encrypted copy** of it that it cannot
+read, and keeps it until about 30 days after the last connection.
+
+**To stop a file from connecting:**
+
+- **That file, for good:** press *Share → Stop sharing*, then save. It and copies
+  made from it afterwards stay off until someone presses *Go live* or shares a
+  copy. Copies you made earlier still connect. What the relay already stored is
+  not deleted at once; it expires as above.
+- **Everything in one browser:** turn on *Offline mode* in the About dialog. It
+  belongs to that browser, not to the file.
+
+A *present-only* file and a *template* never carry a session.
+
+*bento/slides is the only released app. In the development builds in this
+repository, spaces, type and talk follow the rule for new files, and dash still
+connects when a saved file is opened again.*
 
 ## What the relay sees — and doesn't
 
-When you do share live, frames travel through a relay (a single Cloudflare
+While a file is connected, frames travel through a relay (a single Cloudflare
 Durable Object per room). It is **blind by construction**: your browser
 encrypts every frame with AES-GCM *before* it leaves, using a key the relay
 never receives.
@@ -31,8 +67,9 @@ never receives.
   bytes of `SHA-256(roomKey)`. It proves you hold the key without revealing
   it, so the relay won't fan ciphertext to a stranger who lacks the file.
 - **Unavoidable network metadata** — connection timing, frame sizes and
-  counts, and your IP (as any web server sees). It enforces per-socket rate
-  limits (200 frames / 10s) and expires idle rooms after ~30 days.
+  counts, and your IP address (as any web server sees). It enforces per-socket rate
+  limits (200 frames / 10s) and deletes a room about 30 days after the last
+  connection or frame.
 - **For signed rooms, the writer's public key** — public by definition, and
   already in every copy of the file (see *Signed writes* below).
 
@@ -47,8 +84,8 @@ never receives.
   filename, no schema on the wire — just `{i, d}` (an IV and a ciphertext).
 
 There is **no database of your slides to breach.** The relay's storage is an
-append-only list of encrypted op frames plus the latest client-produced
-encrypted snapshot — ciphertext end to end, verified in
+append-only list of encrypted op frames, the latest client-produced encrypted
+snapshot, and larger pictures and other assets as encrypted files — ciphertext end to end, verified in
 [`server/sync-worker/src/worker.js`](../server/sync-worker/src/worker.js). The
 server cannot produce a snapshot itself; it literally can't read one. A
 subpoena of the relay gets noise.
@@ -129,13 +166,14 @@ honour-system flag and not a permissions table someone can misconfigure.**
 
 ## Offline mode — nothing leaves this computer
 
-An **Offline switch** (in the About dialog) hard-blocks every network touch:
+An **Offline switch** (in the About dialog of slides and dash) hard-blocks every network touch:
 the update check *and* the relay transport are refused before they open a
 socket ([`joinFromDoc`](../slides/src/sync/online.ts) returns early;
 same-machine tab sync over BroadcastChannel is not networking and stays on).
 
-There is no telemetry, no analytics, no phone-home. Even with offline mode
-*off*, the update check is a bare GET for a signed release manifest — it
+There is no telemetry and no analytics. With offline mode *off*, a shared deck
+connects to the relay (*When a file connects to the relay*, above), and the app
+checks for updates. The update check is a bare GET for a signed release manifest — it
 carries **no identifier about you or your document**. Offline mode is the "no
 cloud, provably" story: flip it on and you can watch the network tab stay
 silent.

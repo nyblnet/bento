@@ -42,7 +42,7 @@ company keeps its servers on. Bento takes the other path:
 | Feature | Description |
 |---|---|
 | **Morph presenting** | Elements that share an id animate between slides — position, size, color, even gradients. Duplicate a slide, rearrange, and the motion designs itself. |
-| **Live collaboration** | E2EE (AES-GCM) with keys that live in your file, never on a server. The file itself is the invitation: anyone who opens a copy joins. Offline edits merge back precisely — our own CRDT, character-level text merging included. |
+| **Live collaboration** | E2EE (AES-GCM) with keys that live in your file, never on a server. Once you share a deck, the file itself is the invitation: anyone who opens a copy saved after that joins. A file nobody shared connects to nobody ([when a file connects](docs/security.md#when-a-file-connects-to-the-relay)). Offline edits merge back precisely — our own CRDT, character-level text merging included. |
 | **A blind relay** | The optional sync relay ([`server/sync-worker/`](server/sync-worker/)) stores ciphertext and learns nothing. Read the source; it's about one file. |
 | **Charts, built in** | Bar / line / pie / scatter drawn by our own dependency-free engine, live during presentations: tooltips, zoom, and data that morphs when a bar chart becomes a pie. |
 | **Designed for AI** | The document is plain JSON in the file, so agents edit `.bento.html` files in place and chatbots round-trip the JSON (`window.bento.loadDoc`). See [docs/agents.md](docs/agents.md). |
@@ -85,7 +85,10 @@ deep dive: [docs/architecture.md](docs/architecture.md).
 
 - Collab keys are minted client-side at document creation and live only in
   the file. Possession of the file = membership; "Rotate keys" = revocation.
-- The relay sees: ciphertext, connection timing, and a hash of the room key.
+- A new deck connects to the relay only after someone shares it. Decks saved by
+  1.3.2 or earlier connect whenever a copy is opened, shared or not; *Stop
+  sharing* or Offline mode prevents it ([docs/security.md](docs/security.md#when-a-file-connects-to-the-relay)).
+- The relay sees: ciphertext, its size and timing, your IP address, and a hash of the room key.
   It cannot read content, names, or structure.
 - Presence names are claims, not proofs — fine within a shared-key room;
   enterprise identity would need signed frames (designed, not built).

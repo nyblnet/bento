@@ -504,15 +504,17 @@ for (const [name, Transport] of [['kernel', KernelTransport], ['dash', DashTrans
     ok((await w.frames()).length === mid + 1, `${label}: another copy's hello is answered (${(await w.frames()).length - mid})`)
   }
   {
+    // this relay refuses everything, so also the small stand-in sent in the edit's place (test-sync-large.ts has the real one)
     const label = 'one edit too large on its own'
     const w = await world('too-large')
     w.edit('one')
     await w.connect()
     await wait(600)
-    ok(w.s.log.length === 0 && w.notices[0]?.code === 'too-large' && w.notices[0].permanent === true, `${label}: it leaves the log, and the notice says it won't be shared`)
+    ok(w.s.log.length === 0 && w.notices.length === 1 && w.notices[0]?.code === 'too-large' && w.notices[0].permanent === true, `${label}: it leaves the log, and the notice says it won't be shared`)
     for (let i = 0; i < 5; i++) need(w, 'new-copy', { other: i })
     await wait(1200)
-    ok((await w.frames()).length === 1, `${label}: it is never sent again`)
+    const sent = (await Promise.all(w.sockets.flatMap((ws) => ws.sent).filter((t) => (JSON.parse(t) as { p?: number }).p === 1).map(open))).flatMap((f) => f.ops)
+    ok(sent.length === 2 && sent[0].op === 'set' && sent[1].op === 'del' && sent[1].s === sent[0].s, `${label}: it is never sent again, nor is its stand-in (${sent.map((o) => o.op)})`)
     // what its notice says: later changes in this session wait behind it for
     // everyone else; a reopened deck (a new session) goes through
     const { SyncState } = await import('../slides/src/sync/crdt.ts')

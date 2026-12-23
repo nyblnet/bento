@@ -917,9 +917,8 @@ export interface BentoDoc {
    */
   layouts?: Slide[]
   /**
-   * Live-collaboration credentials (bento-sync), minted AT CREATION so any
-   * copy of the file can join once sharing is turned on ("send the file
-   * first, share later" just works). `room` is the relay WebSocket URL
+   * Live-collaboration credentials (bento-sync), minted AT CREATION, switched
+   * off; a copy saved after someone shares the deck can join. `room` is the relay WebSocket URL
    * (random id — never derived from docId), `key` the base64url AES-GCM
    * room key. `on` gates auto-join: absent = true (v0.8.0 files only carried
    * collab while actively shared). Possession of a copy IS the capability;
@@ -932,6 +931,8 @@ export interface BentoDoc {
     room: string
     key: string
     on?: boolean
+    /** false until someone shares the deck, then gone (kernel crdt.ts CollabCreds) */
+    shared?: false
     sync?: import('./sync/crdt').SyncStateJSON
     /**
      * Signed writes (v0.9.18+): the WRITE capability is an ECDSA P-256 keypair,
