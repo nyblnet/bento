@@ -115,6 +115,7 @@ export interface CollabBlock {
    * See `copyCanWrite`.
    */
   role?: 'writer' | 'reader' | 'audience'
+  /** in a FILE only: session.ts `stampInto` puts it there and `attach` takes it out */
   sync?: SyncStateJSON
 }
 
@@ -315,6 +316,7 @@ export class OnlineTransport implements Transport {
   private seq = 0
   private docId = ''
   private inReplay = true
+  private wasReady = false
   private snapInFlight = false
   /** a snapshot that did not fit: not built again before the room is here */
   private snapNotBefore = 0
@@ -325,8 +327,9 @@ export class OnlineTransport implements Transport {
     onSnap: (doc: DashDoc, state: SyncStateJSON) => void
     getSnapshot: () => { doc: DashDoc; state: SyncStateJSON }
     onOpen: () => void
-    /** `reset`: the room forgot everything it held (it expires when idle) */
-    onReady: (seen: Set<string>, seq: number, reset: boolean) => boolean
+    /** `whole`: the replay was of all the room holds: the first here, or a room
+     *  that forgot everything (it expires when idle) */
+    onReady: (seen: Set<string>, seq: number, whole: boolean) => boolean
     /** the relay has these edits */
     onDelivered?: (ops: Op[]) => void
     onRefused?: (code: RefusalCode, ops: Op[] | null) => void
@@ -771,11 +774,12 @@ export class OnlineTransport implements Transport {
           this.resolveWriteReady()
         }
         this.inReplay = false
-        const wantSnap = this.hooks.onReady(this.replaySeen, env.q ?? 0, reset)
+        const wantSnap = this.hooks.onReady(this.replaySeen, env.q ?? 0, reset || !this.wasReady)
+        this.wasReady = true
         this.replaySeen = new Set()
         // fresh rooms and just-merged forks get a snapshot immediately so late
         // joiners converge without needing the full op log
-        if (wantSnap || env.q === 0) void this.uploadSnapshot(env.q ?? 0, wantSnap)
+        if (wantSnap || env.q === 0) void this.uploadSnapshot(env.q ?? 0)
       }
       this.pump()
       return
@@ -849,10 +853,9 @@ export class OnlineTransport implements Transport {
    * Encrypt + store the current (doc, state) as the room's snapshot.
    *
    * One frame is all the relay takes, so a large workbook has none: the room then
-   * keeps every edit instead. `owed`: this copy holds edits the room has lost,
-   * which only its state still carries, so they go to it as a frame in parts.
+   * keeps every edit instead.
    */
-  async uploadSnapshot(q: number, owed = false) {
+  async uploadSnapshot(q: number) {
     if (this.snapInFlight || this.halfWay()) return
     this.snapInFlight = true
     try {
@@ -861,7 +864,6 @@ export class OnlineTransport implements Transport {
       if (!text) return
       if (text.d.length + 260 > this.relayMax) {
         this.snapNotBefore = q + 20 * SNAP_EVERY
-        if (owed) { this.large = [{ t: 'snap', ...this.head, ...snap } as Frame]; this.pump() }
         return
       }
       if (this.ws && this.ws.readyState === WebSocket.OPEN) {
@@ -882,7 +884,7 @@ export class OnlineTransport implements Transport {
     return { i: b64u.enc(iv), d: b64u.enc(new Uint8Array(ct)) }
   }
 
-  send(frame: Frame) {
+  send(frame: Frame, must = false) {
     this.head = { a: frame.a, pv: frame.pv }
     if (frame.t === 'ops') {
       for (const o of frame.ops) this.edits.set(`${o.a}:${o.s}`, o)
@@ -895,7 +897,7 @@ export class OnlineTransport implements Transport {
     void (async () => {
       const bytes = new TextEncoder().encode(JSON.stringify(frame))
       if (framed(bytes.length) > this.relayMax) {
-        if (frame.t === 'snap') { this.large = [frame]; this.pump() }
+        if (must) { this.large = [frame]; this.pump() }
         return
       }
       const enc = await this.encrypt(bytes)
@@ -963,10 +965,10 @@ function transportFor(session: SyncSession, collab: CollabBlock, docId: string, 
     }
   }
   return new OnlineTransport(collab.room, collab.key, docId, onFrame, {
-    onSnap: (doc, state) => session.applySnapshot(doc, state),
+    onSnap: (doc, state) => session.applySnapshot(doc, state, true),
     getSnapshot: () => session.snapshot(),
     onOpen: () => session.announce(),
-    onReady: (seen, _q, reset) => session.onRelayReady(seen, reset),
+    onReady: (seen, _q, whole) => session.onRelayReady(seen, whole),
     onDelivered: (ops) => session.delivered(ops),
     onRefused: (code, ops) => session.refused(code, ops),
   }, auth)
@@ -1052,6 +1054,7 @@ export async function rotateKeys(session: SyncSession, store: Store) {
   // fresh keys = the revocation; carry the rotate-survivors (sync, links) from
   // the old block (kernel/src/docfields.ts COLLAB_ROTATE_KEEP)
   doc.collab = carryThroughRotation(fresh, doc.collab)
+  session.forgetRoom()
   // revocation is only real once the FILE holds the new keys
   store.markUnsaved()
 }

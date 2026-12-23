@@ -19160,9 +19160,7 @@ what is shown.
   whether a recovery copy differs. Recovery never takes the switch from its snapshot (the snapshot is not
   evidence: recovery.ts `FROM_LIVE`), so after a crash before a save, sharing is off again and says so.
 - **dash's own `mintCollab`** (`dash/src/sync/online.ts`) decides this, whatever the kernel's default is.
-- **Known, not changed:** dash never writes its sync state into the file (`stampInto` has no caller). Two
-  people who edit saved copies apart, close them, and then go live each keep their own version of those
-  edits; only later edits sync. Copies that were never closed do merge.
+- **Changed since:** dash writes its sync state into the file of a shared workbook (2026-12-23 below).
 - Held by `scripts/test-dash-unshared-browser.mjs` and `scripts/test-dash-share-dirty.ts`.
 
 ## 2026-12-23 — dash sends an edit too large for one relay frame in parts
@@ -19199,3 +19197,30 @@ what is shown.
   same moment may lose to it.
 - **Removing a column takes its overrides, and undoing it puts them back** (`addColumn.overrides`), as rows do.
 - Held by `scripts/test-dash-sync-undo.ts`.
+
+## 2026-12-23 — a shared dash workbook's file carries its sync state
+
+- **What.** Copies of a shared workbook edited apart, saved and closed come together when they are next live.
+  dash never wrote its sync state, so each kept its own version for good.
+- **Every write, through one place.** `saveRevision` (saving.ts) stamps the snapshot it is about to write: ⌘S,
+  the automatic save, the Save menu and an in-place update. `fileCopy` does it for the paths outside the queue
+  (`bento.serialize`, a downloaded update), and an invite is stamped after its projection. The open workbook
+  itself never holds the state.
+- **What is in it** (`SavedSync`, origin.ts): the state; a hash of the content it describes; and the edits the
+  relay is not known to hold. An invite leaves the last out: the window it came from delivers them.
+- **Only while shared** (owner). `on: false`, whether never shared or stopped, a view-only copy, a template,
+  "Save as new workbook…" and every export carry none. The state holds the values of deleted rows and cells, and
+  the undelivered edits hold what was typed over.
+- **A state beside content it does not describe is ignored.** An older dash, or a script, edits the document and
+  keeps `collab` as it found it. So is one of the wrong shape: a file is untrusted.
+- **Over `SYNC_STAMP_BUDGET` (2 MB) it is left out**, and the copy comes back as one with no state does.
+- **Coming back is a rebuild, not a merge.** When both began from the same document (`SyncStateJSON.o`), the
+  returning copy takes the room's document and makes its own undelivered edits again on top (`DashSync.replay`).
+  A register-wise merge has to guess what happened from what is left; it stays for files with no state and for a
+  room that expired.
+- **What no edit describes ends that.** A version put back in place of the content, or an edit given up as too
+  large, and the copy is merged as before.
+- **A re-inserted sheet is what it was when it was deleted, plus what was added after** (`SyncStateJSON.born`,
+  dash-collab.md §6.3). Rows, columns, overrides and column properties had no rule, and copies disagreed.
+- **Sync version stays 3.** No release has 3, and the new fields are additions to it.
+- Held by `scripts/test-dash-sync-apart.ts`.

@@ -136,6 +136,7 @@ async function staysHome(name, p) {
   said.push(await word(r), await status(r))
   nothing.push(await claims(r))
   const on = [docIn(first).collab?.on, docIn(second).collab?.on]
+  ok([first, second].every((f) => docIn(f).collab?.sync === undefined), `${name}: its file carries no sync state`)
   await r.context().close()
   ok(n === 0 && on.every((x) => x !== true), `${name}: no socket through two saves and two reopens (${n} opened, saved with on: ${on.join(', ')})`)
   ok(said[0] === 'Share' && said[2] === 'Share' && /Not live/.test(said[1]) && /Not live/.test(said[3]), `  and it says so, after saving and after reopening (${said.join(' | ')})`)
@@ -221,6 +222,16 @@ try {
       ok(here.length === 1 && here[0].startsWith(room), `  this window joins the room it was sent to (${here.length})`)
       await joins('  and the copy joins it on opening', copy, room)
       ok(await p.evaluate(() => !document.querySelector('.dx-dirty').hidden), '  this file is marked unsaved: it has to learn it is shared')
+      const stamped = docIn(copy).collab.sync
+      ok(act === 'invite' ? stamped?.v === 3 && stamped.log === undefined : stamped === undefined, act === 'invite' ? '  the copy carries the sync state, so it can be edited away and come back' : '  the copy carries no sync state')
+      {
+        await edit(p, 'kept'); await p.waitForTimeout(200)
+        const own = docIn(await save(p)), api = docIn(await p.evaluate(() => window.bento.serialize()))
+        ok(own.collab.sync?.v === 3 && JSON.stringify(own.collab.sync) === JSON.stringify(api.collab.sync), '  this file carries it once saved, the same however it is written')
+        ok(!(await p.evaluate(() => 'sync' in window.bento.doc.collab)), '  and the open workbook does not')
+        ok(docIn(await saveMenu(p, 'Save as template…')).collab === undefined, '  a template made from it carries nothing')
+        ok(docIn(await saveMenu(p, 'Save a copy…')).collab.sync?.v === 3, '  “Save a copy…” writes what a save does')
+      }
       await joins('  and once saved it joins too', await save(p), room)
       await p.context().close()
     }
@@ -466,6 +477,7 @@ async function staysHomeAfterStop(p) {
   await edit(p, 'after stopping')
   await p.waitForTimeout(200)
   ok((await sockets(p)).length === before && (await word(p)) === 'Share', 'after “Stop sharing”, saving and editing open nothing new')
+  ok(docIn(saved).collab.sync === undefined, 'and the file carries no sync state')
   await p.context().close()
   await staysHome('  the stopped file', await open(file(saved)))
 }

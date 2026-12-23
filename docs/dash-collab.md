@@ -217,8 +217,10 @@ version" is neither.
 
 Ops for a dead sheet's rows and columns are book-kept (registers, births and
 tombstones advance so the states converge) and otherwise discarded. Undoing a
-sheet delete restores the sheet **as the deleter saw it**; concurrent edits
-made elsewhere in that window are gone.
+sheet delete restores the sheet **as the deleter saw it**: exactly the rows and
+columns its insert brings (`born`), plus whatever carries a later stamp than that
+insert. Earlier edits made elsewhere in that window are gone. A row or column added
+later is parked while the sheet is dead and lands when it is back.
 
 The alternative is a cascade tombstone per row, which is O(rows) in the op, in
 memory and in the file — the exact cost this design exists to avoid.
@@ -251,18 +253,28 @@ has no idea what a peer deleted — while every peer's engine gates it, so the
 edit lands on exactly one replica. A refused inverse costs one undo step; the
 alternative costs the numbers.
 
-### 6.5 Row ORDER after an offline fork merge
+### 6.5 Copies edited apart
 
-Two copies edited offline and merged by snapshot exchange (rather than by op
-log) reconcile their row order by a symmetric interleave — an element only one
-side has goes first, and a genuine conflict breaks on (birth stamp, rid). Both
-sides land on the same order; it is not necessarily the order either side
-intended. Op-based sessions are unaffected: they order by key.
+The file of a SHARED workbook carries `collab.sync` (`SavedSync`, origin.ts): the
+state, `h`, a hash of the content it describes, and `log`, the edits the relay is
+not known to hold. `SyncSession.attach` takes it out of the open document, and
+ignores one whose hash or shape is wrong. DECISIONS 2026-12-23 says who carries it.
 
-Two copies adopted at *different points* in a file's history disagree about
-which rows were baseline. Their baselines are merged (symmetrically) so both
-derive the same keys, but a third replica that never merged may order those
-rows differently until it exchanges a snapshot too.
+`state.o` is a hash of the document this copy's edits began from. The room's
+snapshot is held until the replay is over, and then:
+
+- **same `o`, and our log has every edit the room lacks:** the room's document is
+  rebuilt with those edits made again on top (`DashSync.replay`) and takes this
+  one's place. The result is what every other copy holds, by the same code.
+- **otherwise:** `mergeSnapshot`, register by register, as before. This is a file
+  with no state, or a room that expired. Rows are ordered by key when both have the
+  same baseline, and by a symmetric interleave when they do not; two copies adopted
+  at different points of a file's history can still differ in what neither has a
+  register for.
+
+The undelivered edits go to the room as ordinary ops, so somebody who joins later
+has them whether or not the workbook is small enough for a snapshot. When the room
+lost edits that only a state still tells of, that copy sends its whole snapshot.
 
 ### 6.6 Bulk column adds cost one register per cell
 

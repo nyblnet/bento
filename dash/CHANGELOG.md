@@ -26,6 +26,14 @@ The version that came out of watching somebody use 0.2.0.
 - **Going live in one window takes the workbook's other windows live too.** They
   are the same workbook, but the second one's edits were not passed on, and
   saving it wrote the file as not shared. Stop sharing is still for one window.
+- **Copies of a shared workbook edited apart come together.** Two people who
+  edited saved copies and went live later each kept their own version for good.
+  The file of a shared workbook now holds what is needed to combine them: which
+  edits it has, and those nobody else has yet. That can include text that was
+  deleted. A workbook you have not shared, one you stopped sharing, and a
+  view-only copy hold none of it.
+- **Bringing back a deleted tab gives everyone the same tab**, also when
+  somebody was adding rows or columns to it.
 - **A large edit reaches everyone, and so does the next one.** A paste or an
   imported sheet over about 1.4 MB went to nobody, and nothing that person did
   afterwards arrived either, with no message. It now goes in parts. An edit over

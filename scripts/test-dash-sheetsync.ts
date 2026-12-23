@@ -420,6 +420,25 @@ const replicaOf = (actor: string, ids: string[]): Replica => {
   ok(none.length === 0, 'removing a sheet that is not there mints nothing')
 }
 
+{
+  // A deletes the tab and undoes it; meanwhile B, who still has it, adds to it. The
+  // re-insert is the tab as A had it (§6.3), plus whatever was added after it.
+  console.log('a tab deleted and brought back while somebody adds rows and columns to it…')
+  const row = (rid: number, v: string): Patch => ({ op: 'insertRows', sheet: 't1', rids: [rid], at: [1], values: { k: [v] } }) as Patch
+  const col = (id: string): Patch => ({ op: 'addColumn', sheet: 't1', at: 0, column: { id, name: id, type: 'text' }, data: { enc: 'raw', v: ['x', 'y', 'z'] } }) as Patch
+  for (const [what, late] of [['before the undo', false], ['after it', true]] as const) {
+    const [A, B, C] = [new Replica('A'), new Replica('B'), new Replica('C')]
+    const ahead = late ? Array.from({ length: 9 }, (_, i) => B.commit([edit('c1', 'Z9', i)])) : [] // B's clock is ahead: its edits out-rank the undo
+    const b1 = B.commit([col('nc')]), b2 = B.commit([row(501, 'new')]), b3 = B.commit([{ op: 'setColumn', sheet: 't1', col: 'k', patch: { name: 'Renamed' } }]), b4 = B.commit([{ op: 'setOverrides', sheet: 't1', keys: ['n:2'], v: [{ bold: true }] } as Patch])
+    const a1 = A.delSheet('t1'), a2 = A.undo()
+    for (const m of ahead) { A.receive(m); C.receive(m) }
+    A.receive(b1); A.receive(b2); A.receive(b3); A.receive(b4) // after the undo
+    B.receive(a1); B.receive(a2) // before it was deleted there
+    C.receive(a1); C.receive(b1); C.receive(b2); C.receive(b3); C.receive(b4); C.receive(a2) // while it was gone
+    ok(A.fingerprint() === B.fingerprint() && B.fingerprint() === C.fingerprint(), `${what}: in whatever order they hear of it, all three have the same tab`)
+  }
+}
+
 // ---------------------------------------------------------------------------
 // random convergence runs
 // ---------------------------------------------------------------------------

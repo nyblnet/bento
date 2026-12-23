@@ -308,6 +308,20 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-snapshot-collab.ts
 
+    - name: bento/dash copies edited apart come together
+      # Whole windows against the real relay code: two saved copies edited apart
+      # and taken live end the same, with both edits; what a file carries and
+      # must not (a file nobody shared, a view-only copy, a stopped one); a
+      # damaged or foreign state opens. Then random lives.
+      shell: bento-step {0}
+      run: node scripts/test-dash-sync-apart.ts
+
+    - name: bento/dash random lives of a shared workbook
+      # The random part alone: edited, saved, closed, copied, opened, live or not,
+      # and every copy that was ever saved ends the same.
+      shell: bento-step {0}
+      run: node scripts/test-dash-sync-apart.ts --lives
+
     - name: bento/dash undo and type changes in a live workbook
       # The real store and session, two windows: an undo whose target somebody
       # deleted lands the rest of itself and does not throw; a column's

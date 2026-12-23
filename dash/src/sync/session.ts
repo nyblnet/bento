@@ -23,7 +23,8 @@
 import type { Store, Patch } from '../store.ts'
 import type { DashDoc } from '../model.ts'
 import { DashSync, SYNC_V, DOC_NODE, LOCAL_ONLY_DOC_KEYS, committableList, type Op, type SyncStateJSON } from './crdt.ts'
-import { collabOf, copyCanWrite, mintCollab, type CollabBlock } from './online.ts'
+import { collabOf, copyCanWrite, mintCollab } from './online.ts'
+import { contentHash, readState, sameContent, type SavedSync } from './origin.ts'
 import { lsGet, lsJson } from '../../../kernel/src/storage.ts'
 import { actorColor, cleanPresence, isActor, sameSel, throttle, type PresenceSel } from './presence.ts'
 
@@ -64,7 +65,8 @@ export type Frame = (HelloFrame | OpsFrame | NeedFrame | PresFrame | ByeFrame | 
 
 export interface Transport {
   readonly kind: string
-  send(frame: Frame): void
+  /** `must`: a snapshot peers cannot do without, however large */
+  send(frame: Frame, must?: boolean): void
   close(): void
 }
 
@@ -130,7 +132,12 @@ export class SyncSession {
   private peerListeners = new Set<() => void>()
   private noticeListeners = new Set<(n: SyncNotice) => void>()
   private makeExtraTransports: Array<(docId: string, onFrame: (f: Frame) => void) => Transport> = []
-  private forkPending = false
+  /** what the room's own snapshot covers, as last replayed */
+  private roomHas: Record<string, number> = {}
+  /** the room's snapshot and the edits after it, until the replay is over */
+  private held: { doc: DashDoc; state: SyncStateJSON; tail: Op[] } | null = null
+  /** this document changed in a way no edit says: its state describes another one */
+  private tainted = false
   private bornWithCollab = false
   private explicitShare = false
   /** the current sheet, for presence — view state, never in the document */
@@ -172,20 +179,29 @@ export class SyncSession {
     this.declined = false
     this.explicitShare = false
     if (!doc.collab) void this.ensureCollab()
-    const saved = collabOf(doc)?.sync
-    if (saved && saved.v === SYNC_V) {
+    const c = collabOf(doc)
+    // it belongs in the file; here, `state` is the one that is kept up to date
+    const saved = c && c.on !== false ? readState(c.sync) : null
+    if (c) delete c.sync
+    this.log = []
+    this.known.clear()
+    this.stored.clear()
+    this.roomHas = {}
+    this.held = null
+    this.tainted = false
+    this.begun = false
+    if (saved && saved.h === contentHash(doc)) {
       // saved during/after a shared session: restore the CRDT state so our
       // offline edits carry real registers, relay replay dedups by version
       // vector, and a snapshot exchange can merge the fork BOTH ways
-      this.state = DashSync.fromJSON(this.actor, JSON.parse(JSON.stringify(saved)) as SyncStateJSON)
-      this.forkPending = true
+      const { h: _h, log, ...state } = saved
+      this.state = DashSync.fromJSON(this.actor, state)
+      this.remember(log ?? [])
+      this.begun = true
     } else {
       this.state = new DashSync(this.actor)
     }
     this.state.adopt(doc)
-    this.log = []
-    this.known.clear()
-    this.stored.clear()
     this.peersMap.clear()
     this.emitPeers()
     for (const tr of this.transports) tr.close()
@@ -198,6 +214,18 @@ export class SyncSession {
       this.sweepPeers()
     }, HEARTBEAT_MS) as unknown as number
   }
+
+  /**
+   * Before the first edit, of ours or anybody's: note what this copy began from.
+   * Every copy of one file notes the same. Not on opening, which would read a
+   * large workbook through for somebody who only looks at it.
+   */
+  private begin() {
+    if (this.begun) return
+    this.begun = true
+    this.state.origin = contentHash(this.store.doc)
+  }
+  private begun = false
 
   private async ensureCollab() {
     if (this.store.doc.collab) return
@@ -295,8 +323,12 @@ export class SyncSession {
         queueMicrotask(() => store.markUnsaved())
       }
       // …and one that was not joins if the copy says it is shared, as on opening
-      const other = from !== to || (from === undefined && store.doc.docId !== next.docId) || (was?.on === false && will?.on !== false)
-      if (!other && !swapping) { replace(next); return }
+      const other = from !== to || !!will?.sync || (from === undefined && store.doc.docId !== next.docId) || (was?.on === false && will?.on !== false)
+      if (!other && !swapping) {
+        if (next !== store.doc) { this.tainted = true; this.begun = true; this.state.origin = undefined }
+        replace(next)
+        return
+      }
       if (!swapping) {
         this.broadcast({ t: 'bye', a: this.actor })
         swapping = true
@@ -327,6 +359,7 @@ export class SyncSession {
       this.emitNotice({ code: 'patch-refused', permanent: true, ops: patches.length - list.length })
     }
     if (!list.length) return list
+    this.begin()
     const ops = this.state.local(doc, list)
     if (ops.length) {
       this.remember(ops)
@@ -342,13 +375,26 @@ export class SyncSession {
       // a patch this engine cannot express as ops — ship the whole state
       // rather than let an edit the user believes landed reach nobody
       this.state.unsynced = false
+      this.state.origin = undefined
       this.shipSnapshot()
     }
   }
 
-  private shipSnapshot() {
+  private shipSnapshot(to: Transport[] = this.transports, must = false) {
     const s = this.snapshot()
-    this.broadcast({ t: 'snap', a: this.actor, doc: s.doc, state: s.state })
+    for (const tr of to) tr.send({ t: 'snap', a: this.actor, doc: s.doc, state: s.state, pv: SYNC_V }, must)
+  }
+
+  /** Does another window on this computer lack an edit that only our state still
+   *  tells of? The log holds this session's edits and the ones not delivered. */
+  private onlyInState(vv: Record<string, number>): boolean {
+    return Object.entries(this.state.vv).some(([a, s]) => {
+      for (let i = (vv?.[a] ?? 0) + 1; i <= s; i++) if (!this.known.has(`${a}:${i}`)) return true
+      return false
+    })
+  }
+  private tell(vv: Record<string, number>) {
+    if (this.onlyInState(vv)) this.shipSnapshot(this.transports.filter((t) => t.kind === 'local'))
   }
 
   /** register a factory for an additional transport (the online relay) */
@@ -411,6 +457,10 @@ export class SyncSession {
     for (const o of ops) this.stored.add(keyOf(o))
   }
 
+  private isStored(o: Op): boolean {
+    return this.stored.has(keyOf(o)) || o.s <= (this.roomHas[o.a] ?? 0)
+  }
+
   private remember(ops: Op[]) {
     for (const o of ops) {
       const k = keyOf(o)
@@ -447,8 +497,9 @@ export class SyncSession {
         this.send({ t: 'p', a: this.actor, p: this.presence() })
         this.send({ t: 'need', a: this.actor, vv: this.state.vv })
         // someone who joined over the relay was sent what it holds before they asked
-        const missing = this.state.missingFor(this.log, f.vv).filter((o) => !relay || !this.stored.has(keyOf(o)))
+        const missing = this.state.missingFor(this.log, f.vv).filter((o) => !relay || !this.isStored(o))
         if (missing.length) this.send({ t: 'ops', a: this.actor, ops: missing })
+        if (!relay) this.tell(f.vv)
         break
       }
       case 'ops':
@@ -474,6 +525,8 @@ export class SyncSession {
 
   applyRemote(ops: Op[]) {
     this.remember(ops)
+    if (this.held) { this.held.tail.push(...ops); return }
+    this.begin()
     this.applying = true
     try {
       const res = this.state.apply(this.store.doc, ops)
@@ -636,6 +689,7 @@ export class SyncSession {
         standIns.push(s)
         return s
       })
+      this.state.origin = undefined // this copy shows what no edit will tell the others
       if (standIns.length) this.send({ t: 'ops', a: this.actor, ops: standIns })
     } else {
       // the same refusal of a kept edit, over and over: said once in a while
@@ -662,6 +716,7 @@ export class SyncSession {
    * registers are dropped too, so a stripped value can never read as a delete.
    */
   snapshot(): { doc: DashDoc; state: SyncStateJSON } {
+    this.begin()
     // LOCAL_ONLY_DOC_KEYS is also the receive filter (crdt.ts), so send and receive match
     const doc = JSON.parse(JSON.stringify(this.store.doc)) as Record<string, unknown>
     for (const k of LOCAL_ONLY_DOC_KEYS) delete doc[k]
@@ -673,25 +728,78 @@ export class SyncSession {
     return { doc: doc as unknown as DashDoc, state }
   }
 
-  applySnapshot(rdoc: DashDoc, rstate: SyncStateJSON) {
+  /** `replay`: this is the room's own snapshot, and what followed it comes next. */
+  applySnapshot(rdoc: DashDoc, rstate: SyncStateJSON, replay = false) {
     if (!rstate || rstate.v !== SYNC_V) return // pre-v1 / foreign room snapshot
+    this.begin()
+    if (replay) { this.held = { doc: rdoc, state: rstate, tail: [] }; return }
+    this.take(rdoc, rstate, [])
+  }
+
+  /**
+   * Another copy's document and state, and the edits that came after them.
+   *
+   * TWO COPIES THAT BEGAN FROM THE SAME DOCUMENT are each that document and a set
+   * of edits. So theirs, with the edits of ours they lack made again on top, is
+   * exactly what everybody else will hold. That needs those edits: ours are in the
+   * log until the room has them, and the file keeps what was not delivered.
+   *
+   * Otherwise (an older file with no state; a room that expired) the two are
+   * merged register by register, as before.
+   */
+  private take(rdoc: DashDoc, rstate: SyncStateJSON, tail: Op[]) {
+    const state = readState(rstate)
     this.applying = true
     try {
+      if (state && this.state.origin && state.o === this.state.origin) {
+        const news = Object.entries(state.vv).some(([a, s]) => s > (this.state.vv[a] ?? 0))
+        if (!news) { this.applyTail(tail); return }
+        if (!this.onlyInState(state.vv)) {
+          const r = this.rebuilt(rdoc, state)
+          if (r) { this.become(r); return }
+        }
+      }
       const res = this.state.mergeSnapshot(this.store.doc, rdoc, rstate)
       if (res.changed) this.afterRemoteChange()
+      this.applyTail(tail)
+      // Began from another version of the file, and the same as the room now: from
+      // here on it began where the room did, and can come back as above.
+      if (state?.o && !this.tainted && state.o !== this.state.origin) {
+        const r = this.rebuilt(rdoc, state)
+        if (r && sameContent(r.doc, this.store.doc)) this.state = r.state
+      }
     } finally {
       this.applying = false
     }
   }
 
+  private applyTail(tail: Op[]) {
+    if (tail.length && this.state.apply(this.store.doc, tail).changed) this.afterRemoteChange()
+  }
+
+  private rebuilt(rdoc: DashDoc, state: SyncStateJSON): { doc: DashDoc; state: DashSync } | null {
+    try {
+      const { doc, state: st } = JSON.parse(JSON.stringify({ doc: rdoc, state })) as { doc: DashDoc; state: SyncStateJSON }
+      return DashSync.replay(this.actor, doc, st, this.log)
+    } catch (err) {
+      console.warn('[bento-sync] could not rebuild from the room’s snapshot; merging it instead', err)
+      return null
+    }
+  }
+
+  /** Show the rebuilt document in place of this one, and keep what is this copy's own. */
+  private become(r: { doc: DashDoc; state: DashSync }) {
+    const doc = this.store.doc as unknown as Record<string, unknown>, next = r.doc as unknown as Record<string, unknown>
+    for (const k of Object.keys(doc)) if (!LOCAL_ONLY_DOC_KEYS.has(k) && !(k in next)) delete doc[k]
+    for (const k of Object.keys(next)) if (!LOCAL_ONLY_DOC_KEYS.has(k)) doc[k] = next[k]
+    r.state.lamport = Math.max(r.state.lamport, this.state.lamport)
+    this.state = r.state
+    this.afterRemoteChange()
+  }
+
   /** re-announce (an online transport connected or reconnected) */
   hello() {
     this.broadcast({ t: 'hello', a: this.actor, vv: this.state.vv, p: this.presence() })
-    if (this.forkPending) {
-      // a rejoining offline fork: its contributions live in document values +
-      // restored registers, not in ops — a state snapshot is how they travel
-      this.shipSnapshot()
-    }
   }
 
   /** The connection is open, and the room is about to be replayed. */
@@ -702,43 +810,68 @@ export class SyncSession {
   /**
    * Relay replay finished. `seen` holds the (actor,seq) pairs it carried;
    * anything in our log the relay is not known to hold gets (re)sent for
-   * persistence — covering ops minted before the transport connected. Then the
-   * greeting: before the replay it told everyone we lacked everything, and they
-   * all sent it. `reset`: the room lost what it held. Returns whether a fresh
-   * server snapshot should be uploaded (a fork just merged).
+   * persistence — covering ops minted before the transport connected, and those a
+   * saved copy never delivered. Then the greeting: before the replay it told
+   * everyone we lacked everything, and they all sent it.
+   *
+   * `whole`: the replay was of everything the room holds (the first of a
+   * connection, or a room that had expired). Returns whether a fresh server
+   * snapshot should be uploaded: this copy knows edits the room has lost, and
+   * only its state still tells of them.
    */
-  onRelayReady(seen: Set<string>, reset = false): boolean {
-    if (reset) this.stored.clear()
+  onRelayReady(seen: Set<string>, whole = false): boolean {
+    const held = this.held
+    this.held = null
+    if (whole) { this.stored.clear(); this.roomHas = {} }
     for (const k of seen) this.stored.add(k)
-    const missing = this.log.filter((o) => !this.stored.has(keyOf(o)))
+    if (held) {
+      for (const [a, s] of Object.entries(held.state.vv ?? {})) if (typeof s === 'number') this.roomHas[a] = Math.max(this.roomHas[a] ?? 0, s)
+      this.take(held.doc, held.state, held.tail)
+    }
+    const missing = this.log.filter((o) => !this.isStored(o))
     if (missing.length) this.send({ t: 'ops', a: this.actor, ops: missing })
     this.hello()
-    const fork = this.forkPending
-    this.forkPending = false
-    return fork
+    const owed = whole && this.onlyInState(this.roomHas)
+    if (owed) this.shipSnapshot(this.transports.filter((t) => t.kind !== 'local'), true)
+    return owed
+  }
+
+  /** New keys, new room: it holds nothing yet. */
+  forgetRoom() {
+    this.stored.clear()
+    this.roomHas = {}
   }
 
   /**
-   * Stamp the CRDT state into doc.collab.sync so the SAVED file can rejoin as
-   * a true fork later. Called by the save path; only shared documents carry it.
+   * Put the sync state into the copy of the document that is about to be WRITTEN,
+   * so that copies edited apart come together when they are next live. `doc` is that
+   * copy, taken from the open workbook in the same moment. Every path that writes a
+   * file comes here (saving.ts): one that did not would write a different file.
    *
-   * The state is O(edits), but a long session with a big paste can still make
-   * it large, and it rides inside the FILE. Past the budget it is left out:
-   * the copy then rejoins as a fresh adopt, which loses two-way fork merge and
-   * loses nothing else. A workbook that will not open is a worse outcome than
-   * one that merges coarsely.
+   * ONLY A SHARED WORKBOOK. The state tells of deleted rows and cells, with their
+   * values; one that nobody shared, or whose sharing was stopped, carries none.
+   * Nor does a copy that cannot write.
+   *
+   * It is a state, a hash of the content it describes (origin.ts), and the edits
+   * the relay does not have. `edits: false` leaves those out, for a copy that is
+   * for somebody else: this window delivers them.
+   *
+   * Past the budget it is left out altogether, and the copy comes back as one with
+   * no state does: a workbook that will not open is a worse outcome.
    */
-  stampInto(doc: DashDoc, budget = SYNC_STAMP_BUDGET) {
-    const c = doc.collab as CollabBlock | undefined
-    if (!c || c.on === false) return
-    const state = JSON.parse(JSON.stringify(this.state.toJSON())) as SyncStateJSON
-    const bytes = JSON.stringify(state).length
-    if (bytes > budget) {
-      delete c.sync
-      console.warn(`[bento-sync] sync state is ${(bytes / 1024 / 1024).toFixed(1)} MB — not stamped into the file`)
+  stampInto(doc: DashDoc, { edits = true, budget = SYNC_STAMP_BUDGET } = {}) {
+    const c = collabOf(doc)
+    if (!c) return
+    delete c.sync
+    if (c.on === false || !copyCanWrite(c) || this.tainted) return
+    this.begin()
+    const log = edits ? this.log.filter((o) => !this.isStored(o)) : []
+    const text = JSON.stringify({ ...this.state.toJSON(), h: contentHash(doc), ...(log.length ? { log } : {}) } satisfies SavedSync)
+    if (text.length > budget) {
+      console.warn(`[bento-sync] sync state is ${(text.length / 1024 / 1024).toFixed(1)} MB — not put into the file`)
       return
     }
-    c.sync = state
+    c.sync = JSON.parse(text) as SavedSync
   }
 
   // --- plumbing -------------------------------------------------------------

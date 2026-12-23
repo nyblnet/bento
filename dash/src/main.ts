@@ -64,7 +64,7 @@ import './ask.css'
 import { openColumnMenu } from './filterui.ts'
 import { installSaveMenu, adoptOpenedDoc, toast, writeExport } from './saveui.ts'
 import { installNameBox } from './namebox.ts'
-import { savingFor, saveRevision, type Acknowledge } from './saving.ts'
+import { fileCopy, savingFor, saveRevision, type Acknowledge } from './saving.ts'
 import { dismissSplash, dismissSplashNow } from './splash.ts'
 import { t, i18nApi } from './i18n.ts'
 import {
@@ -1740,13 +1740,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // Two timers over one stream of edits means two serializations of a workbook
   // that can be tens of MB, and they would race for the one file handle.
   //
-  // NO `stamp` DEP, deliberately. slides stamps `session.stampInto(doc)` into
-  // every write-back so a copy edited offline rejoins as a fork (PLATFORM §5);
-  // dash calls `stampInto` from nowhere at all — not even ⌘S. Wiring it here
-  // and only here would make the automatic save write a DIFFERENT document
-  // from the manual one, which is a worse bug than the one it fixes. Write-back
-  // writes exactly what ⌘S writes. Stamping is dash's to add on both paths at
-  // once; the dep exists in writeback.ts so that change is one line here.
+  // NO `stamp` DEP: the sync state goes in at `saveRevision` (saving.ts), which
+  // ⌘S, the Save menu, an in-place update and this all pass, so an automatic
+  // save writes exactly what a manual one does.
   const writeBack = new FileWriteBack()
   const saving = savingFor(store)
   // What every write that reached the open file owes the screen. `clean` is
@@ -1804,6 +1800,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // comments. See model.ts's partitioning note.
   const sync = new SyncSession(store)
   setRidBlock(ridBase(ridBlockFor(sync.actor)))
+  // Every file written from here carries the sync state, when it is shared.
+  savingFor(store).stamp = (d) => sync.stampInto(d)
   // What the others will not get, or not yet. Nothing said so before.
   sync.onNotice((n) => {
     if (n.code === 'too-large') toast(t('One change is too large to share live. The others don’t have it. Your later changes still reach them.'))
@@ -1864,7 +1862,16 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       // A live copy is useless to its recipient unless this copy is live too,
       // so sharing one goes live on the way out — as in spaces and slides.
       await share.goLive()
-      const out = kind === 'invite' ? await inviteCopy(store.doc) : readerCopy(store.doc)
+      let out = kind === 'invite' ? await inviteCopy(store.doc) : readerCopy(store.doc)
+      if (out && kind === 'invite') {
+        // the state and the content have to be of one moment
+        for (let at = -1; at !== store.revision;) {
+          at = store.revision
+          out = await inviteCopy(store.doc)
+          if (!out) break
+          if (at === store.revision) sync.stampInto(out, { edits: false })
+        }
+      }
       if (!out) {
         toast(kind === 'invite'
           ? t('Only the owner of this workbook can invite people')
@@ -2812,8 +2819,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   ;(window as unknown as Record<string, unknown>).bento = {
     format: doc.format,
     get doc() { return store.doc },
-    serialize: () => serializeFile(store.doc),
-    serializeAuto: () => serializeAuto(store.doc),
+    serialize: () => serializeFile(fileCopy(store)),
+    serializeAuto: () => serializeAuto(fileCopy(store)),
     undo: () => store.undo(),
     redo: () => store.redo(),
     /** patch the workbook — the same objects the store, undo and future ops use */

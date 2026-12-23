@@ -37,6 +37,9 @@ export interface Saving {
    * new version.
    */
   superseded: boolean
+  /** put the sync state into the snapshot about to be written (sync/session.ts
+   *  `stampInto`); set by main.ts once there is a session */
+  stamp?: (snapshot: DashDoc) => void
 }
 
 const all = new WeakMap<Store, Saving>()
@@ -51,6 +54,13 @@ export function savingFor(store: Store): Saving {
     all.set(store, s)
   }
   return s
+}
+
+/** The workbook as a file holds it, for the paths that write one outside the queue. */
+export function fileCopy(store: Store): DashDoc {
+  const doc = JSON.parse(JSON.stringify(store.doc)) as DashDoc
+  savingFor(store).stamp?.(doc)
+  return doc
 }
 
 /** What a write did to the OPEN file — the only thing the dot is about. */
@@ -117,6 +127,9 @@ export async function saveRevision<T>(
       // asked for. A write queued behind an in-place update passed every
       // earlier check and would otherwise write the old shell straight back.
       if (saving.superseded) return SUPERSEDED
+      // here, where every write of the open file passes, and in the same turn the
+      // snapshot was taken
+      saving.stamp?.(snapshot)
       const value = await write(snapshot)
       if (landed(value) === 'open-file') ack.adopt(snapshot)
       return value

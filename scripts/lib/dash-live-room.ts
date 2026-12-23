@@ -109,6 +109,7 @@ export const { SyncSession } = await import('../../dash/src/sync/session.ts')
 export const { DashSync, SYNC_V } = await import('../../dash/src/sync/crdt.ts')
 export const { Store } = await import('../../dash/src/store.ts')
 export const { parseDoc } = await import('../../dash/src/model.ts')
+const saving = await import('../../dash/src/saving.ts') as any
 
 export const settle = (ms: number) => new Promise((r) => setTimeout(r, ms))
 export const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x))
@@ -162,6 +163,7 @@ export class Win {
     if (!r.ok) throw new Error(`fixture: ${JSON.stringify(r).slice(0, 200)}`)
     this.store = new Store(r.doc)
     this.session = new SyncSession(this.store)
+    saving.savingFor(this.store).stamp = (d: any) => this.session.stampInto(d) // as main.ts does
     this.session.onNotice((n: any) => this.notices.push(n))
   }
   get doc() { return this.store.doc }
@@ -176,6 +178,9 @@ export class Win {
     return this
   }
   set(k: string, v: unknown) { this.store.commit({ op: 'setCanvasCells', sheet: 'g', cells: { [k]: v === null ? null : { v } } }) }
+  /** the file ⌘S writes now (a build from before `stamp` leaves the state out) */
+  file() { return saving.fileCopy ? saving.fileCopy(this.store) : copy(this.doc) }
+  close() { this.leave(); clearInterval(this.session.heartbeat); this.session.transports.forEach((t: any) => t.close()) }
   cell(k: string) { return this.doc.sheets.find((s: any) => s.id === 'g')?.cells?.[k]?.v }
   commit(p: unknown) { this.store.commit(copy(p)) }
   cut() { this.tr.ws?.cut?.() }

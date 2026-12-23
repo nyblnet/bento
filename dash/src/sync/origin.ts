@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// What a saved sync state belongs to, and whether it can be believed.
+//
+// A state says which edits made this document. It is worthless beside another
+// document, and worse than none: two copies would agree on every register and
+// show different numbers. An older dash, a script or a hand edit changes the
+// document and carries `collab` along as it found it, so a state is saved with a
+// hash of the content it describes and is ignored beside any other.
+
+import { readCell } from '../store.ts'
+import type { DashDoc, TableSheet } from '../model.ts'
+import { LOCAL_ONLY_DOC_KEYS, SYNC_V, hasUnsafeKeys, type Op, type SyncStateJSON } from './crdt.ts'
+
+/** The shared content: no identity, no keys, and none of what is worked out again
+ *  on opening (the row watermark, an empty overlay). */
+function shared(doc: DashDoc): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  const from = doc as unknown as Record<string, unknown>
+  for (const k of Object.keys(from).sort()) if (!LOCAL_ONLY_DOC_KEYS.has(k)) out[k] = from[k]
+  out.sheets = doc.sheets.map((s) => {
+    if (s.kind !== 'table') return s
+    const { nextRid: _n, cells, ...rest } = s as TableSheet & { nextRid?: number }
+    return cells && Object.keys(cells).length ? { ...rest, cells } : rest
+  })
+  return out
+}
+
+/** 106 bits of a plain string hash: it tells documents apart, it does not prove anything. */
+export function contentHash(doc: DashDoc): string {
+  const s = JSON.stringify(shared(doc))
+  let a = 0xdeadbeef, b = 0x41c6ce57, c = 0x9e3779b9, d = 0x7f4a7c15
+  for (let i = 0; i < s.length; i++) {
+    const ch = s.charCodeAt(i)
+    a = Math.imul(a ^ ch, 2654435761); b = Math.imul(b ^ ch, 1597334677)
+    c = Math.imul(c ^ ch, 2246822507); d = Math.imul(d ^ ch, 3266489909)
+  }
+  return [a ^ (b >>> 15), b ^ (c >>> 13), c ^ (d >>> 16), d ^ (a >>> 14)].map((x) => (x >>> 0).toString(36)).join('.') + `.${s.length.toString(36)}`
+}
+
+const sorted = (_k: string, v: unknown): unknown => (v && typeof v === 'object' && !Array.isArray(v)
+  ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1))) : v)
+
+/** Do two documents say the same, however each stores it? */
+export function sameContent(x: DashDoc, y: DashDoc): boolean {
+  const flat = (doc: DashDoc): string => {
+    const d = shared(doc)
+    d.sheets = (d.sheets as DashDoc['sheets']).map((s) => {
+      if (s.kind !== 'table') return s
+      const rids = s.rids.flatMap(([a, n]) => Array.from({ length: n }, (_, i) => a + i))
+      return { ...s, rids, data: Object.fromEntries(Object.entries(s.data).map(([k, c]) => [k, c.enc === 'pack' ? c : rids.map((_, i) => readCell(c, i) ?? null)])) }
+    })
+    return JSON.stringify(d, sorted)
+  }
+  return flat(x) === flat(y)
+}
+
+/** `collab.sync` as a file carries it. */
+export interface SavedSync extends SyncStateJSON {
+  /** `contentHash` of the document it was saved with */
+  h?: string
+  /** edits the relay is not known to hold, for the next time this copy is live */
+  log?: Op[]
+}
+
+const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+const int = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0
+// (negative: what an old comment list said, commentsync.ts)
+const reg = (v: unknown): boolean => Array.isArray(v) && v.length >= 2 && Number.isSafeInteger(v[0]) && typeof v[1] === 'string'
+const rle = (b: unknown): boolean => Array.isArray(b) && b.every((r) => Array.isArray(r) && int(r[0]) && int(r[1]) && r[1] <= 50_000_000)
+const each = (v: unknown, ok: (x: unknown) => boolean): boolean => v === undefined || (obj(v) && Object.values(v).every(ok))
+const op = (v: unknown): boolean => obj(v) && typeof v.a === 'string' && int(v.s) && int(v.l) && typeof v.op === 'string'
+  && (['rids', 'keys', 'v', 'm', 'ord'] as const).every((k) => k === 'v' || k === 'ord' || v[k] === undefined || Array.isArray(v[k]))
+  && (v.op === 'set' || v.op === 'ins' || v.op === 'del' || v.op === 'ord' || typeof v.sh === 'string')
+const ops = (v: unknown): boolean => v === undefined || (Array.isArray(v) && v.every(op))
+
+/**
+ * A state from a file or a peer, or null when it is not one this build can use.
+ * A FILE IS UNTRUSTED: a state of the wrong shape threw while the workbook was
+ * opening, and the workbook did not open.
+ */
+export function readState(j: unknown): SavedSync | null {
+  if (!obj(j) || j.v !== SYNC_V || !int(j.lamport) || hasUnsafeKeys(j)) return null
+  const s = j as unknown as SavedSync
+  const fine = each(s.vv, int)
+    && each(s.regs, (n) => each(n, reg))
+    && each(s.pos, (p) => obj(p) && typeof p.p === 'string' && typeof p.o === 'string' && reg(p.r))
+    && each(s.births, reg) && each(s.tombs, reg)
+    && each(s.rpos, (k) => typeof k === 'string')
+    && each(s.rnamed, (l) => Array.isArray(l) && l.every((c) => typeof c === 'string'))
+    && each(s.base, rle)
+    && each(s.stash, (n) => each(n, (e) => obj(e) && reg(e.r)))
+    && each(s.born, (b) => obj(b) && reg(b.r) && rle(b.rids) && Array.isArray(b.cols) && b.cols.every((c) => typeof c === 'string'))
+    && each(s.pending, (p) => p !== undefined && ops(p))
+    && ops(s.log)
+    && (s.o === undefined || typeof s.o === 'string') && (s.h === undefined || typeof s.h === 'string')
+  return fine ? s : null
+}
