@@ -1410,7 +1410,7 @@ export class SyncEngine {
     dbg(nodeId, `set ${op.k}@${op.l},${op.a} APPLY ${String(JSON.stringify(op.v)).slice(0, 40)}`)
     if (nodeId !== DOC_NODE && op.k === this.S.text) {
       const gen = this.txt[nodeId]
-      if (gen && cmpReg([op.l, op.a], gen.sd) < 0) {
+      if (gen && !setBeatsSeed([op.l, op.a], gen.sd)) {
         // a live text generation outranks this set — value loses, reg advances
         this.regs[rk] = [op.l, op.a]
         return
@@ -1499,9 +1499,10 @@ export class SyncEngine {
       live = el
     }
     // a text generation that survived the node's death (it out-ranked the
-    // tomb) is the html authority — re-materialize over the ins payload
+    // tomb) is the html authority — re-materialize over the ins payload, with
+    // or without the key in it (see applyTxt)
     const g = this.txt[id]
-    if (g && this.S.text in live) (live as unknown as Record<string, string>)[this.S.text] = materialize(g)
+    if (g) (live as unknown as Record<string, string>)[this.S.text] = materialize(g)
   }
 
   /**
@@ -1679,7 +1680,7 @@ export class SyncEngine {
       return
     }
     const rr = this.regs[`${op.el} ${this.S.text}`]
-    if (rr && cmpReg(op.sd, rr) < 0) {
+    if (rr && setBeatsSeed(rr, op.sd)) {
       dbg(op.el, `txt@${op.l},${op.a} DROP reg ${JSON.stringify(rr)}`)
       return
     }
@@ -1727,7 +1728,12 @@ export class SyncEngine {
     }
     const advanced = applyTxtToState(st!, op)
     const el = this.findNode(doc, op.el)
-    if (el && this.S.text in el) {
+    // A live generation IS the text, whether or not the key exists here yet.
+    // The key is absent when the set that created it has not arrived, or lost
+    // to this generation (it was stamped at or below the seed): writing only
+    // into an existing key left this copy without the text for good, while
+    // copies that took the set first showed it.
+    if (el) {
       ;(el as unknown as Record<string, string>)[this.S.text] = materialize(st!)
       res.changed = true
     } else if (!el && edits) {
@@ -1992,7 +1998,7 @@ export class SyncEngine {
       if (!src || !dst) continue
       if (key === this.S.text) {
         const gen = this.txt[nodeId]
-        if (gen && cmpReg(rr, gen.sd) < 0) continue // generation outranks the set
+        if (gen && !setBeatsSeed(rr, gen.sd)) continue // generation outranks the set
         if (gen) delete this.txt[nodeId]
       }
       const mk = nodeId === DOC_NODE ? this.mapKey(key) : undefined
@@ -2011,7 +2017,7 @@ export class SyncEngine {
     for (const el of Object.keys(this.txt)) {
       const b = this.births[el]
       const rr = this.regs[`${el} ${this.S.text}`]
-      if ((b && this.txt[el].sd[0] < b[0]) || (rr && cmpReg(this.txt[el].sd, rr) < 0))
+      if ((b && this.txt[el].sd[0] < b[0]) || (rr && setBeatsSeed(rr, this.txt[el].sd)))
         delete this.txt[el]
     }
     for (const [el, rt] of Object.entries(rstate.txt ?? {})) {
@@ -2019,14 +2025,14 @@ export class SyncEngine {
       const b = this.births[el]
       if (b && rt.sd[0] < b[0]) continue
       const rr = this.regs[`${el} ${this.S.text}`]
-      if (rr && cmpReg(rt.sd, rr) < 0) continue
+      if (rr && setBeatsSeed(rr, rt.sd)) continue
       const lt = this.txt[el]
       const c = lt ? cmpReg(rt.sd, lt.sd) : 1
       if (c > 0) this.txt[el] = clone(rt)
       else if (c === 0) mergeToks(lt!, rt)
       else continue
       const node = this.findNode(doc, el)
-      if (node && this.S.text in node) (node as unknown as Record<string, string>)[this.S.text] = materialize(this.txt[el])
+      if (node) (node as unknown as Record<string, string>)[this.S.text] = materialize(this.txt[el]) // key or not, as in applyTxt
       res.changed = true
     }
     if (res.structure) this.rematerialize(doc)
@@ -2040,6 +2046,23 @@ export class SyncEngine {
 }
 
 const cmpReg = (x: Reg, y: Reg): number => x[0] - y[0] || (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0)
+
+/**
+ * Does a whole-value set of a text key, stamped `set`, out-rank the text
+ * generation seeded at `sd`? Only a set at a HIGHER lamport does: a seed
+ * out-ranks the register it was derived from.
+ *
+ * Not cmpReg. A seed is [max(register, birth) lamport, contentHash], minted
+ * from the very register it then duels, so their lamports are equal and
+ * cmpReg fell through to comparing 'h…' with the setter's actor id. The
+ * replica that minted the seed never asks (diffText applies its own op), so
+ * whenever the setter's id sorted above 'h' — about half of all actors —
+ * every other replica dropped the edits the minter kept: permanent, silent
+ * divergence. Comparing lamports alone matches the birth rule beside it
+ * (`sd[0] < birth[0]` voids) and is what the minter already assumed. See
+ * DECISIONS "a text seed out-ranks the register it was derived from".
+ */
+const setBeatsSeed = (set: Reg, sd: Reg): boolean => set[0] > sd[0]
 
 /** FNV-1a — deterministic content hash for RGA seed identity */
 export function contentHash(s: string): string {
