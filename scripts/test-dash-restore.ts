@@ -168,14 +168,17 @@ console.log('what says the same as nothing')
 }
 console.log('a made-up clock')
 {
-  for (const l of [2 ** 50, 2 ** 49, 2 ** 49 + 7]) {
+  for (const l of [2 ** 49, 2 ** 49 + 2 ** 20, 2 ** 50 - 1000, 2 ** 53 - 1]) {
     const file = await sharedBook(), a = new Win(file).join(), b = new Win(file).join(); await settle(80)
     const op = { a: 'evil', s: 1, l, op: 'cvc', sh: 'g', keys: ['Z9'], v: [{ v: 'EVIL' }], m: [3] }
     a.session.applyRemote([copy(op)]); b.session.applyRemote([copy(op)])
-    for (let i = 0; i < 3; i++) { a.set('Z8', `a${i}`); await settle(60); b.set('Z8', `b${i}`); await settle(60) }
-    a.set('Z9', 'repaired'); await settle(60)
-    eq([a.cell('Z8'), b.cell('Z8'), a.cell('Z9'), b.cell('Z9')], ['b2', 'b2', 'repaired', 'repaired'], `after an edit with clock 2^49 + ${l - 2 ** 49}, everybody’s next edits still count`)
-    a.close(); b.close()
+    a.set('Z8', 'a'); await settle(60); const saved = a.file()
+    const c = new Win(saved).join(), n = new Win(file).join(); await settle(150) // one from a file saved since, one new
+    const all = [a, b, c, n]
+    for (const [i, w] of all.entries()) { w.set('Z8', `z${i}`); w.set(`Y${i + 1}`, i); await settle(60) }
+    c.set('Z9', 'repaired'); await settle(80)
+    ok(all.every((w) => w.see() === a.see()) && b.cell('Z8') === 'z3' && b.cell('Z9') === 'repaired' && a.cell('Y4') === 3, `after an edit with clock ${l}, everybody’s next edits still count, in a file saved since and for a newcomer`)
+    for (const w of all) w.close()
   }
 }
 console.log('a crash before the first save since sharing')

@@ -19424,5 +19424,6 @@ Guarded by `scripts/test-share-opt-in.ts` and `scripts/test-share-opt-in-browser
   edits and no text. Without it, whatever was done from that file counted as older than everything in the room.
 - **An unanswered offer is not written over** by a colleague's edit. Once this person edits, the old backup moves to the
   version history of this browser, and the new one takes its place.
-- **A made-up clock** (`hear`, crdt.ts): from 2^49 on, an edit counts only within 2^20 of the clock a copy has. One edit with
-  the highest clock used to leave no room above it, and copies stayed different.
+- **A made-up clock** counts up to 2^50 and not above, for every copy alike, and a saved state keeps it. Everybody's next edits
+  come after it. **Accepted limit:** somebody who may write to the workbook can still send the very highest clock on purpose,
+  and then no edit can come after theirs and copies stay different. They could as well delete everything.

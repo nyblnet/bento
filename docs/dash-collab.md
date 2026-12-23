@@ -303,6 +303,13 @@ can read that store). `mintDiff` (sync/restore.ts) turns it into edits:
 4. The ops are made on a second copy of the file and must give the backup exactly.
    If not, nothing is sent and the backup is offered as a separate workbook.
 
+Limits. Restoring the same backup again after "Undo restore" loses to the undo, which
+is later among edits of one clock; the bar names the cells. That needs a second crash
+within the 2.5 seconds before the next backup. Thousands of scattered new rows in a
+workbook of several hundred thousand cells take many seconds to put back.
+An edit made on purpose with the highest clock there is (2^50) cannot be followed by
+any other: from then on copies can stay different.
+
 They then join the log and go out like any edit. `overlaps` lists what is not on screen
 because of a later edit. In a workbook that is not shared the same ops stay in the
 window. The rig is `scripts/test-dash-restore.ts`.

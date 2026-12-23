@@ -236,14 +236,15 @@ export function isUnsafeOp(op: Op): boolean {
   return false
 }
 
-/** The highest clock there is, and the highest a saved or a peer's state can push ours to. */
+/**
+ * The highest clock an op or a register may have. One rule for every copy, whatever its
+ * own clock: when it depended on that, copies disagreed about what counts. No honest
+ * workbook comes near it. An edit with a made-up clock moves everybody's past it, and
+ * there is room above, unless it is made up to be the very highest (dash-collab.md §6.5a).
+ */
 export const MAX_L = 2 ** 50
-const NEAR_L = 2 ** 49
-export const heard = (l: unknown): number => (Number.isSafeInteger(l) ? Math.min(l as number, NEAR_L) : 0)
-/** Above NEAR_L, which only a made-up clock reaches, an op counts when it is at most this
- *  far past ours. So one op cannot use up the room above it: with no higher clock left,
- *  nobody's next edit could win, and copies stayed different. */
-const L_SPAN = 2 ** 20
+/** the clock a saved or a peer's state claims; one past the highest is not believed, and leaves room */
+export const heard = (l: unknown): number => (!Number.isSafeInteger(l) ? 0 : (l as number) > MAX_L ? 2 ** 49 : l as number)
 
 /** Is this an op at all: the fields its kind needs, and lists that match? One that
  *  is not threw wherever it was applied, for a parked one at every edit. */
@@ -1681,7 +1682,7 @@ export class DashSync {
   }
   /** Move our clock past theirs; false for one no edit can have (it is delivered, with no effect). */
   private hear(l: unknown): boolean {
-    if (!Number.isSafeInteger(l) || (l as number) > Math.max(this.lamport, NEAR_L) + L_SPAN) return false
+    if (!Number.isSafeInteger(l) || (l as number) > MAX_L) return false
     this.lamport = Math.max(this.lamport, l as number)
     return true
   }

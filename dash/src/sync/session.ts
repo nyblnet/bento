@@ -413,7 +413,7 @@ export class SyncSession {
       // …and one that was not joins if the copy says it is shared, as on opening
       const other = from !== to || !!will?.sync || (from === undefined && store.doc.docId !== next.docId) || (was?.on === false && will?.on !== false)
       if (!other && !swapping) {
-        if (next !== store.doc) { this.tainted = true; this.begun = true; this.state.origin = undefined }
+        if (next !== store.doc) { this.edited = true; this.tainted = true; this.begun = true; this.state.origin = undefined }
         replace(next)
         return
       }
