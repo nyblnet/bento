@@ -7,6 +7,23 @@
 import type { Catalog } from '../i18n.ts'
 
 export const it: Catalog = {
+  "The cells for the horizontal axis are not all numbers, so the points are at 1, 2, 3…": "Le celle dell’asse orizzontale non sono tutte numeri, quindi i punti sono a 1, 2, 3…",
+  "This chart takes {n} cells, more than can be drawn. Choose fewer.": "Questo grafico prende {n} celle, più di quante se ne possano disegnare. Scegline meno.",
+  "A chart takes at most {n} series. {k} are left out.": "Un grafico accetta al massimo {n} serie. {k} sono omesse.",
+  "The first {n} columns have names": "Le prime {n} colonne contengono nomi",
+  "The chart “{title}” added up rows with the same label. From plain cells it draws each row by itself.": "Il grafico “{title}” sommava le righe con la stessa etichetta. Da celle semplici disegna ogni riga da sola.",
+  "…and {n} more charts that are not as they were.": "…e altri {n} grafici che non sono com’erano.",
+  "The chart “{title}” on “{sheet}” draws from cells that are gone, so what drew from them is not in the export.": "Il grafico “{title}” di “{sheet}” usa celle che non ci sono più, quindi quella parte non è nell’esportazione.",
+  "its points are not joined by lines": "i suoi punti non sono uniti da linee",
+  "its title no longer follows a cell": "il suo titolo non segue più una cella",
+  "its axes have no titles": "i suoi assi non hanno titoli",
+  "its scale is not logarithmic": "la sua scala non è logaritmica",
+  "its axes run from and to where dash puts them": "dash decide dove iniziano e finiscono i suoi assi",
+  "its axes are not reversed": "i suoi assi non sono invertiti",
+  "it has no trendline": "non ha una linea di tendenza",
+  "it has no error bars": "non ha barre di errore",
+  "its values are not written on it": "i suoi valori non sono scritti sopra",
+  "it draws cells that are hidden in Excel": "disegna celle nascoste in Excel",
   "a part of it is a kind of chart dash does not draw": "una parte è di un tipo che dash non disegna",
   "dash does not draw its kind, so it is shown as another": "dash non disegna quel tipo e lo mostra come un altro",
   "it is drawn flat, not in 3D": "è disegnato piatto, non in 3D",

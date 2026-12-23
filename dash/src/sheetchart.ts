@@ -20,7 +20,7 @@
 // the chart says so; what is not a number is a gap, never a zero.
 
 import { colToLetters, parseRef, REF_ERR, shiftRefsForInsert } from './a1.ts'
-import { bindingFromSelection, type ChartBinding } from './chart.ts'
+import { bindingFromSelection, dayOf, type ChartBinding } from './chart.ts'
 import { isTemporalPattern } from './datetime.ts'
 import { canvasShown } from './canvascell.ts'
 import type { CanvasCell, CanvasSheet, Column, DashDoc, Sheet, TableSheet } from './model.ts'
@@ -73,6 +73,17 @@ function readData(v: unknown): ChartData | null {
   return { series, ...(typeof v.cats === 'string' ? { cats: v.cats } : {}), ...(typeof v.on === 'string' ? { on: v.on } : {}) }
 }
 
+/** The look with only what can be drawn and written: a title that was a number stopped
+ *  every Excel export. */
+function readLook(v: Record<string, unknown>): ChartLook {
+  const out = { ...v } as Record<string, unknown>
+  for (const [k, ok] of [['title', (x: unknown) => typeof x === 'string'], ['variant', (x: unknown) => typeof x === 'string'], ['legend', (x: unknown) => typeof x === 'boolean'], ['x', (x: unknown) => typeof x === 'string'], ['colors', isObj], ['seriesType', isObj], ['xl', isObj]] as const) if (k in out && !ok(out[k])) delete out[k]
+  for (const k of ['series', 'secondary']) if (k in out) out[k] = Array.isArray(out[k]) ? (out[k] as unknown[]).filter((x) => typeof x === 'string').slice(0, MAX_SERIES) : []
+  return out as unknown as ChartLook
+}
+/** more on one sheet is not a workbook anybody made */
+const MAX_CHARTS = 500
+
 /** The charts on a sheet, in a fixed order, so every copy stacks them alike. */
 export function chartsOn(sheet: Sheet | undefined): SheetChart[] {
   if (!sheet || sheet.kind !== 'canvas') return []
@@ -84,7 +95,7 @@ export function chartsOn(sheet: Sheet | undefined): SheetChart[] {
     if (!isId(id) || !isObj(look) || typeof look.kind !== 'string' || !data) continue
     const at = isObj(s[AT + id]) ? s[AT + id] as Record<string, unknown> : {}
     out.push({
-      id, look: look as unknown as ChartLook, data,
+      id, look: readLook(look), data,
       at: {
         r: Math.floor(num(at.r, 0, 1048575, 0)), c: Math.floor(num(at.c, 0, 16383, 0)),
         dx: num(at.dx, 0, MAX_PX, 0), dy: num(at.dy, 0, MAX_PX, 0),
@@ -93,7 +104,7 @@ export function chartsOn(sheet: Sheet | undefined): SheetChart[] {
     })
   }
   const z = (c: SheetChart): number => num((c.look as { z?: unknown }).z, 0, 1e9, 0)
-  return out.sort((a, b) => z(a) - z(b) || (a.id < b.id ? -1 : 1))
+  return out.sort((a, b) => z(a) - z(b) || (a.id < b.id ? -1 : 1)).slice(0, MAX_CHARTS)
 }
 
 export const mintChartId = (): string => Math.random().toString(36).slice(2, 10)
@@ -117,6 +128,13 @@ export function boxesOf(ref: string | undefined): Box[] | null {
   if (!ref) return null
   const out: Box[] = []
   for (const part of ref.replace(/\$/g, '').split(',')) {
+    const w = /^([A-Z]{1,3}):([A-Z]{1,3})$/.exec(part.trim()), h = /^(\d{1,7}):(\d{1,7})$/.exec(part.trim())
+    if (w || h) { // whole columns, whole rows
+      const p = parseRef(w ? `${w[1]}1` : `A${h![1]}`), q = parseRef(w ? `${w[2]}1048576` : `XFD${h![2]}`)
+      if (!p || !q) return null
+      out.push({ top: Math.min(p.row, q.row), bottom: Math.max(p.row, q.row), left: Math.min(p.col, q.col), right: Math.max(p.col, q.col) })
+      continue
+    }
     const [a, b, more] = part.trim().split(':')
     const p = parseRef(a), q = b === undefined ? p : parseRef(b)
     if (!p || !q || more !== undefined) return null
@@ -148,11 +166,13 @@ export interface Layout {
   cols: number[]
   /** the first row / column names the series or labels the points */
   head: boolean
-  labels: boolean
+  /** how many: Region and City together label a point */
+  labels: number
   /** each ROW is a series (Excel's "Switch Row/Column") */
   byRow: boolean
 }
 
+const MAX_LEVELS = 5
 const blank = (v: unknown): boolean => v === null || v === undefined || v === ''
 const isNum = (rd: CellReader, r: number, c: number): boolean =>
   typeof rd.value(r, c) === 'number' && !isTemporalPattern(rd.cell(r, c)?.format)
@@ -170,11 +190,12 @@ export function readLayout(rows: number[], cols: number[], rd: CellReader): Layo
   const corner = rows.length > 1 && cols.length > 1 && blank(rd.value(rows[0], cols[0]))
   const full = (cells: Array<[number, number]>): boolean => cells.every(([r, c]) => !blank(rd.value(r, c)))
   let head = rows.length > 1 && (words(cols.length > 1 ? top.slice(1) : top) || (corner && full(top.slice(1))))
-  let labels = cols.length > 1 && (words(rows.length > 1 ? left.slice(1) : left) || (corner && full(left.slice(1))))
+  const under = (c: number): Array<[number, number]> => (rows.length > 1 ? rows.slice(1) : rows).map((r) => [r, c])
+  let labels = cols.length > 1 && (words(under(cols[0])) || (corner && full(left.slice(1)))) ? 1 : 0
+  while (labels && labels < cols.length - 1 && labels < MAX_LEVELS && words(under(cols[labels])) && cols.slice(labels + 1).some((c) => under(c).some(([r]) => isNum(rd, r, c)))) labels++
   // words all through: nothing to plot either way, so read it as numbers to come
   if (head && rows.length === 1) head = false
-  if (labels && cols.length === 1) labels = false
-  const n = rows.length - (head ? 1 : 0), m = cols.length - (labels ? 1 : 0)
+  const n = rows.length - (head ? 1 : 0), m = cols.length - labels
   return { rows, cols, head, labels, byRow: m > n }
 }
 
@@ -196,7 +217,7 @@ export function gridOf(boxes: Box[], used: { rows: number; cols: number }): { ro
 
 /** The references of a layout. `was` lends the series their ids, so colours stay. */
 export function dataOf(l: Layout, was?: CellsData): CellsData {
-  const rows = l.head ? l.rows.slice(1) : l.rows, cols = l.labels ? l.cols.slice(1) : l.cols
+  const rows = l.head ? l.rows.slice(1) : l.rows, cols = l.cols.slice(l.labels), lab = l.cols.slice(0, l.labels)
   const across = (r: number, list: number[]): string => runs(list).map(([a, b]) => boxRef({ top: r, bottom: r, left: a, right: b })).join(',')
   const down = (c: number, list: number[]): string => runs(list).map(([a, b]) => boxRef({ top: a, bottom: b, left: c, right: c })).join(',')
   const ids = new Map(was?.series.map((s) => [s.values, s.id]))
@@ -210,38 +231,40 @@ export function dataOf(l: Layout, was?: CellsData): CellsData {
   const lines = (l.byRow ? rows : cols).slice(0, MAX_SERIES)
   const series = lines.map((x, i): SeriesRef => {
     const values = l.byRow ? across(x, cols) : down(x, rows)
-    const name = l.byRow ? (l.labels ? cellRef(x, l.cols[0]) : undefined) : (l.head ? cellRef(l.rows[0], x) : undefined)
+    const name = l.byRow ? (l.labels ? across(x, lab) : undefined) : (l.head ? cellRef(l.rows[0], x) : undefined)
     return { id: id(values, i), values, ...(name ? { name } : {}) }
   })
-  const cats = l.byRow ? (l.head ? across(l.rows[0], cols) : undefined) : (l.labels ? down(l.cols[0], rows) : undefined)
+  const cats = l.byRow ? (l.head ? across(l.rows[0], cols) : undefined) : (l.labels ? runs(rows).map(([a, b]) => boxRef({ top: a, bottom: b, left: lab[0], right: lab[lab.length - 1] })).join(',') : undefined)
   return { ...(was?.on ? { on: was.on } : {}), ...(cats ? { cats } : {}), series }
 }
 
 /** The layout references came from, or null when they are not one (an imported chart
- *  may take each series from anywhere). */
+ *  may take each series from anywhere). Worked out from the corners: a series can be a
+ *  million cells long. */
 export function layoutOf(d: CellsData): Layout | null {
-  const cells = (ref: string | undefined): Array<[number, number]> | null => {
+  type Lines = { line: number[]; along: Array<[number, number]> }
+  const lines = (ref: string | undefined, byRow: boolean): Lines | null => {
     const b = boxesOf(ref)
-    if (!b || b.reduce((n, x) => n + (x.bottom - x.top + 1) * (x.right - x.left + 1), 0) > MAX_POINTS) return null
-    return b.flatMap((x) => { const l: Array<[number, number]> = []; for (let r = x.top; r <= x.bottom; r++) for (let c = x.left; c <= x.right; c++) l.push([r, c]); return l })
+    if (!b) return null
+    const L = b.map((x) => (byRow ? [x.top, x.bottom] : [x.left, x.right])), A = b.map((x): [number, number] => (byRow ? [x.left, x.right] : [x.top, x.bottom]))
+    if (L.some((x) => x[0] !== L[0][0] || x[1] !== L[0][1]) || L[0][1] - L[0][0] > MAX_LEVELS || A.some((x, i) => i && x[0] <= A[i - 1][1])) return null
+    return { line: Array.from({ length: L[0][1] - L[0][0] + 1 }, (_, i) => L[0][0] + i), along: A }
   }
-  const vals = d.series.map((s) => cells(s.values))
-  if (!vals.length || vals.some((v) => !v)) return null
-  const v = vals as Array<Array<[number, number]>>
+  const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
+  if (!d.series.length || d.series.some((x) => x.text !== undefined)) return null
   for (const byRow of [false, true]) {
-    const line = byRow ? 0 : 1, along = byRow ? 1 : 0
-    if (!v.every((l) => l.every((p) => p[line] === l[0][line]) && l.length === v[0].length && l.every((p, i) => p[along] === v[0][i][along]))) continue
-    if (v[0].length === 1 && v.length > 1 && !byRow && v.every((l) => l[0][1] === v[0][0][1])) continue
-    const pts = v[0].map((p) => p[along]), lines = v.map((l) => l[0][line])
-    if (lines.some((x, i) => i && x <= lines[i - 1])) return null
-    const cats = d.cats ? cells(d.cats) : null
-    if (d.cats && (!cats || cats.length !== pts.length || !cats.every((p, i) => p[line] === cats[0][line] && p[along] === pts[i]) || cats[0][line] >= lines[0])) return null
-    const names = d.series.map((s) => (s.name ? cells(s.name)?.[0] : undefined))
-    const named = names.some(Boolean)
-    if (d.series.some((s) => s.text !== undefined)) return null
-    if (named && !names.every((p, i) => p && p[line] === lines[i] && p[along] === names[0]![along] && p[along] < pts[0])) return null
-    const P = named ? [names[0]![along], ...pts] : pts, L = cats ? [cats[0][line], ...lines] : lines
-    return byRow ? { rows: L, cols: P, head: !!cats, labels: named, byRow } : { rows: P, cols: L, head: named, labels: !!cats, byRow }
+    const v = d.series.map((x) => lines(x.values, byRow))
+    if (v.some((x) => !x || x.line.length !== 1 || !same(x.along, v[0]!.along))) continue
+    const at = v.map((x) => x!.line[0]), along = v[0]!.along
+    if (at.some((x, i) => i && x <= at[i - 1])) continue
+    const cats = d.cats ? lines(d.cats, byRow) : null
+    if (d.cats && (!cats || !same(cats.along, along) || cats.line[cats.line.length - 1] >= at[0] || (byRow && cats.line.length > 1))) continue
+    const names = d.series.map((x) => (x.name ? lines(x.name, byRow) : null)), named = names.some(Boolean)
+    if (named && !names.every((n, i) => n && n.line.length === 1 && n.line[0] === at[i] && same(n.along, names[0]!.along) && n.along.length === 1 && n.along[0][1] < along[0][0] && (byRow || n.along[0][0] === n.along[0][1]))) continue
+    const pts = along.flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => a + i))
+    const head = named ? Array.from({ length: names[0]!.along[0][1] - names[0]!.along[0][0] + 1 }, (_, i) => names[0]!.along[0][0] + i) : []
+    const P = [...head, ...pts], L = [...(cats?.line ?? []), ...at]
+    return byRow ? { rows: L, cols: P, head: !!cats, labels: head.length, byRow } : { rows: P, cols: L, head: named, labels: cats?.line.length ?? 0, byRow }
   }
   return null
 }
@@ -253,7 +276,9 @@ export function rangeText(l: Layout): string {
 
 // --- what is drawn -----------------------------------------------------------
 
-/** Points of a series that are read. Excel's own limit for a 2-D chart. */
+/** Cells of one chart that are read; a chart of more says so instead. */
+const MAX_CELLS = 1_000_000
+/** Points of one series: every row there is. */
 const MAX_POINTS = 1_048_576
 /** Points that are drawn; more are thinned, keeping each stretch's highest and lowest. */
 const DRAWN = 600
@@ -280,22 +305,34 @@ function* walk(boxes: Box[], hid: { rows: Runs; cols: Runs }): Generator<[number
 
 /** A chart of cells as the sheet and binding chart.ts draws. `source` is the sheet the
  *  cells are on; absent when it has been deleted. */
-export function viewOf(ch: SheetChart, data: CellsData, source: { sheet: Sheet; rd: CellReader } | null): ChartView {
+export function viewOf(ch: SheetChart, data: CellsData, source: { sheet: Sheet; rd: CellReader; used?: { rows: number; cols: number } } | null): ChartView {
   const notes: string[] = []
   const gone = (): ChartView => ({ sheet: { id: ch.id, name: '', kind: 'table', rids: [], columns: [], data: {}, steps: [] }, bind: { x: 'x', series: [], kind: 'bar' }, notes, dead: true })
   if (!source) { notes.push(t('The sheet this chart was drawn from has been deleted.')); return gone() }
   const { sheet, rd } = source
+  // No further than the sheet is filled: `B:B` is as long as its numbers. The labels are
+  // cut at the same place, so that each stays with its point.
+  const end = source.used ?? { rows: Infinity, cols: Infinity }
+  const inUse = (ref: string | undefined): Box[] | null => {
+    const b = boxesOf(ref)
+    return b && b.map((x) => ({ ...x, bottom: Math.max(x.top, Math.min(x.bottom, end.rows - 1)), right: Math.max(x.left, Math.min(x.right, end.cols - 1)) }))
+  }
+  const size = (b: Box[] | null): number => (b ?? []).reduce((n, x) => n + (x.bottom - x.top + 1) * (x.right - x.left + 1), 0)
+  const all = data.series.reduce((n, x) => n + size(inUse(x.values)), 0)
+  if (all > MAX_CELLS) { notes.push(t('This chart takes {n} cells, more than can be drawn. Choose fewer.', { n: all.toLocaleString() })); return gone() }
   const hid = sheet.kind === 'canvas'
     ? { rows: outlineOf(sheet as CanvasSheet, 'rows').hidden, cols: outlineOf(sheet as CanvasSheet, 'cols').hidden } : { rows: [] as Runs, cols: [] as Runs }
   const text = (r: number, c: number): string => { const v = rd.value(r, c); return blank(v) ? '' : canvasShown(rd.cell(r, c), v) }
 
+  /** a name or a label in several cells reads as one: “North Oslo” */
+  const line = (cells: Array<[number, number]>): string => cells.map(([r, c]) => text(r, c)).filter(Boolean).join(' ')
   const cols: Array<{ s: SeriesRef; name: string; v: Array<number | null>; fmt?: string }> = []
   const lost: string[] = []
   let odd = 0
   data.series.forEach((s, i) => {
-    const nameAt = boxesOf(s.name)?.[0]
-    const name = s.text ?? ((nameAt ? text(nameAt.top, nameAt.left) : '') || t('Series {n}', { n: i + 1 }))
-    const boxes = boxesOf(s.values)
+    const nameAt = boxesOf(s.name)
+    const name = s.text ?? ((nameAt && size(nameAt) <= 16 ? line([...walk(nameAt, hid)]) : '') || t('Series {n}', { n: i + 1 }))
+    const boxes = inUse(s.values)
     if (!boxes) { lost.push(name); return }
     const v: Array<number | null> = []
     let fmt: string | undefined
@@ -310,18 +347,35 @@ export function viewOf(ch: SheetChart, data: CellsData, source: { sheet: Sheet; 
   const n = Math.max(...cols.map((c) => c.v.length))
   if (!cols.some((c) => c.v.some((x) => x !== null))) { notes.push(t('There are no numbers in {range} to draw.', { range: cols.map((c) => c.s.values).slice(0, 3).join(', ') })); return gone() }
 
-  const catBoxes = boxesOf(data.cats)
+  const catBoxes = inUse(data.cats)
   if (data.cats && !catBoxes) notes.push(t('The cells with the labels have been deleted. The points are numbered instead.'))
   const scatter = ch.look.kind === 'scatter'
-  const catCells = catBoxes ? [...walk(catBoxes, hid)] : []
+  // Several columns of labels beside a column of numbers: one label a row, and what is
+  // left empty under Region means the Region above it.
+  const v0 = inUse(cols[0].s.values)![0], upright = v0.bottom - v0.top >= v0.right - v0.left
+  const deep = catBoxes ? (upright ? catBoxes[0].right - catBoxes[0].left : catBoxes[0].bottom - catBoxes[0].top) + 1 : 1
+  const levels = deep > 1 && deep <= MAX_LEVELS && size(catBoxes) > n ? deep : 1
+  const catCells: Array<Array<[number, number]>> = []
+  if (catBoxes && levels === 1) for (const c of walk(catBoxes, hid)) catCells.push([c])
+  else if (catBoxes) {
+    const held: Array<[number, number] | undefined> = []
+    for (const b of catBoxes) for (let i = upright ? b.top : b.left; i <= (upright ? b.bottom : b.right); i++) {
+      if (runAt(upright ? hid.rows : hid.cols, i)) continue
+      const row = Array.from({ length: levels }, (_, k): [number, number] => (upright ? [i, b.left + k] : [b.top + k, i]))
+      row.forEach((c, k) => { if (k === levels - 1 || !blank(rd.value(c[0], c[1]))) { held[k] = c; for (let m = k + 1; m < levels - 1; m++) held[m] = undefined } })
+      catCells.push(held.filter((c): c is [number, number] => !!c))
+    }
+  }
   const xs: Array<string | number> = Array.from({ length: n }, (_, i) => {
     const at = catCells[i]
-    if (!at) return catBoxes && !scatter ? '' : i + 1
-    const v = rd.value(at[0], at[1])
-    return scatter && typeof v === 'number' ? v : text(at[0], at[1])
+    if (!at) return catBoxes ? '' : i + 1
+    const v = rd.value(at[0][0], at[0][1])
+    return scatter && (typeof v === 'number' || dayOf(v) !== null) ? v as string | number : line(at)
   })
+  const isX = (x: string | number): boolean => typeof x === 'number' || x === ''
+  const numeric = scatter && xs.some((x) => x !== '') && (xs.every(isX) || xs.every((x) => x === '' || dayOf(x) !== null))
   // (Excel: an x that is not all numbers is 1, 2, 3…)
-  const numeric = scatter && xs.every((x) => typeof x === 'number' || x === '')
+  if (scatter && data.cats && catBoxes && !numeric) notes.push(t('The cells for the horizontal axis are not all numbers, so the points are at 1, 2, 3…'))
 
   let keep = Array.from({ length: n }, (_, i) => i)
   if (ch.look.kind === 'pie') {
@@ -350,11 +404,11 @@ export function viewOf(ch: SheetChart, data: CellsData, source: { sheet: Sheet; 
 
 /** The rows to draw of `n`: in each stretch, where a series is highest and lowest. */
 function thin(series: Array<Array<number | null>>, n: number): number[] {
-  const step = n / (DRAWN / 2), out = new Set<number>([0, n - 1])
-  const lead = series.slice(0, 4)
+  // every series has its say, so the more of them, the longer the stretches
+  const step = n / Math.max(20, DRAWN / 2 / Math.max(1, series.length / 2)), out = new Set<number>([0, n - 1])
   for (let k = 0; k < n; k += step) {
     const a = Math.floor(k), b = Math.min(n, Math.floor(k + step))
-    for (const v of lead) {
+    for (const v of series) {
       let lo = -1, hi = -1
       for (let i = a; i < b; i++) {
         const x = v[i]
@@ -373,14 +427,15 @@ function thin(series: Array<Array<number | null>>, n: number): number[] {
 export type MakeProblem = 'shape' | 'empty'
 
 /** A chart of the selection, below-right of it as Excel puts one. */
-export function newChart(boxes: Box[], used: { rows: number; cols: number }, rd: CellReader): { look: ChartLook; data: CellsData; layout: Layout } | { problem: MakeProblem } {
+export function newChart(boxes: Box[], used: { rows: number; cols: number }, rd: CellReader): { look: ChartLook; data: CellsData; layout: Layout; cut: number } | { problem: MakeProblem } {
   const g = gridOf(boxes, used)
   if (!g) return { problem: 'shape' }
   let some = false
   for (const r of g.rows) { for (const c of g.cols) if (typeof rd.value(r, c) === 'number') { some = true; break } if (some) break }
   if (!some) return { problem: 'empty' }
   const layout = readLayout(g.rows, g.cols, rd)
-  return { look: { kind: 'bar' }, data: dataOf(layout), layout }
+  const data = dataOf(layout), lines = layout.byRow ? layout.rows.length - (layout.head ? 1 : 0) : layout.cols.length - layout.labels
+  return { look: { kind: 'bar' }, data, layout, cut: lines - data.series.length }
 }
 
 /** The same of columns of a table placed on the sheet: it follows the table's rows. */
@@ -400,8 +455,8 @@ const shiftRef = (ref: string, axis: 'row' | 'col', at: number, count: number): 
 /**
  * The patches a spreadsheet's inserted (or, `count` negative, deleted) rows or columns
  * owe every chart in the workbook: the cells they are drawn from, and, on that sheet,
- * where they sit. For whatever inserts them; nothing does yet (outline.ts and merge.ts
- * have the same function waiting).
+ * where they sit. A dataset's are inserted by the grid, which calls this beside its
+ * formulas (`shiftFormulas`); a spreadsheet's by nothing yet.
  */
 export function shiftCharts(doc: DashDoc, sheetId: string, axis: 'row' | 'col', at: number, count: number): Patch[] {
   const out: Patch[] = []
@@ -427,3 +482,51 @@ export function shiftCharts(doc: DashDoc, sheetId: string, axis: 'row' | 'col', 
   return out
 }
 
+/**
+ * A dataset's columns as a chart takes them, when cells of it are all of some columns:
+ * then the chart is of the COLUMNS and follows them wherever rows and columns go. Null
+ * for a part of it, which stays cells.
+ */
+export function asColumns(table: TableSheet, data: CellsData, look: ChartLook): { look: ChartLook; data: ChartData } | null {
+  const n = table.rids.reduce((k, [, c]) => k + c, 0)
+  const col = (ref: string | undefined): string | null => {
+    const b = boxesOf(ref)
+    return b?.length === 1 && b[0].left === b[0].right && b[0].top === 0 && b[0].bottom >= n - 1 ? table.columns[b[0].left]?.id ?? null : null
+  }
+  const series = data.series.map((s) => col(s.values)), x = col(data.cats)
+  if (!n || !x || series.some((s) => !s || s === x) || new Set(series).size !== series.length) return null
+  const to = new Map(data.series.map((s, i) => [s.id, series[i]!]))
+  const keyed = (m: unknown): Record<string, unknown> => Object.fromEntries(Object.entries((m ?? {}) as object).filter(([k]) => to.has(k)).map(([k, v]) => [to.get(k)!, v]))
+  return {
+    data: { table: table.id },
+    look: {
+      ...look, x, series: series as string[], aggregate: 'none', allowLine: true, ...(look.colors ? { colors: keyed(look.colors) as Record<string, string> } : {}),
+      ...(look.seriesType ? { seriesType: keyed(look.seriesType) as Record<string, 'bar' | 'line'> } : {}), ...(look.secondary ? { secondary: look.secondary.map((k) => to.get(k)!).filter(Boolean) } : {}),
+    },
+  }
+}
+
+/**
+ * A dataset turns back into cells of `host`, its header at (r, c): the charts drawn from
+ * it go on, from those cells. `summed`: those whose bars were totals by label, which
+ * cells cannot say; each row is a bar of its own now.
+ */
+export function chartsToCells(doc: DashDoc, table: TableSheet, host: string, r: number, c: number): { patches: Patch[]; summed: string[] } {
+  const patches: Patch[] = [], summed: string[] = [], n = table.rids.reduce((k, [, x]) => k + x, 0)
+  for (const s of doc.sheets) for (const ch of chartsOn(s)) {
+    const away = s.id === host ? {} : { on: host }
+    if (isTableData(ch.data)) {
+      if (ch.data.table !== table.id || !Array.isArray(ch.look.series)) continue
+      const at = (id: string): number => table.columns.findIndex((x) => x.id === id), down = (id: string): string => boxRef({ top: r + 1, bottom: r + n, left: c + at(id), right: c + at(id) })
+      const { x, series, aggregate, allowLine: _l, ...look } = ch.look, have = series.filter((id) => at(id) >= 0)
+      if (!n || !have.length) continue
+      if (aggregate && aggregate !== 'none') summed.push(typeof look.title === 'string' ? look.title : table.name)
+      patches.push(putChart(s.id, ch.id, { look: { ...look, kind: look.kind }, data: { ...away, ...(x && at(x) >= 0 ? { cats: down(x) } : {}), series: have.map((id) => ({ id: isId(id) ? id : `s${at(id) + 1}`, values: down(id), name: cellRef(r, c + at(id)) })) } }))
+    } else if (ch.data.on === table.id) {
+      const move = (ref: string): string => boxesOf(ref)?.map((b) => boxRef({ top: b.top + r + 1, bottom: Math.min(1048575, b.bottom + r + 1), left: b.left + c, right: b.right + c })).join(',') ?? ref
+      const { on: _on, ...d } = ch.data
+      patches.push(putChart(s.id, ch.id, { data: { ...d, ...away, ...(d.cats ? { cats: move(d.cats) } : {}), series: d.series.map((q) => ({ ...q, values: move(q.values), ...(q.name ? { name: move(q.name) } : {}) })) } }))
+    }
+  }
+  return { patches, summed }
+}

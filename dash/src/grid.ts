@@ -19,7 +19,7 @@
 // is only honest if changing the type is one click away, so the header carries
 // the type as a control, not a label.
 
-import { chartsOn } from './sheetchart.ts'
+import { chartsOn, shiftCharts } from './sheetchart.ts'
 import { formatValue, codeColor, alignFor, TYPE_LABEL, AGG_SHORT } from './format.ts'
 import { liveSheet, isDerived } from './derived.ts'
 import { computedColumns } from './links.ts'
@@ -752,6 +752,7 @@ export class Grid {
       for (const [k, ref] of names) next[k] = { ...next[k], ref }
       out.push({ op: 'setDocProps', props: { names: next } })
     }
+    out.push(...shiftCharts(this.store.doc, on.id, axis, at, count))
     return out
   }
 

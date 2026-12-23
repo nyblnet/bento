@@ -20,6 +20,23 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "The cells for the horizontal axis are not all numbers, so the points are at 1, 2, 3…": "As células do eixo horizontal não são todas números, por isso os pontos estão em 1, 2, 3…",
+  "This chart takes {n} cells, more than can be drawn. Choose fewer.": "Este gráfico usa {n} células, mais do que é possível desenhar. Escolha menos.",
+  "A chart takes at most {n} series. {k} are left out.": "Um gráfico aceita no máximo {n} séries. {k} foram omitidas.",
+  "The first {n} columns have names": "As primeiras {n} colunas têm nomes",
+  "The chart “{title}” added up rows with the same label. From plain cells it draws each row by itself.": "O gráfico “{title}” somava as linhas com o mesmo rótulo. A partir de células comuns, ele desenha cada linha separadamente.",
+  "…and {n} more charts that are not as they were.": "…e mais {n} gráficos que não estão como eram.",
+  "The chart “{title}” on “{sheet}” draws from cells that are gone, so what drew from them is not in the export.": "O gráfico “{title}” de “{sheet}” usa células que não existem mais, por isso essa parte não vai na exportação.",
+  "its points are not joined by lines": "os pontos não são ligados por linhas",
+  "its title no longer follows a cell": "o título não acompanha mais uma célula",
+  "its axes have no titles": "os eixos não têm títulos",
+  "its scale is not logarithmic": "a escala não é logarítmica",
+  "its axes run from and to where dash puts them": "o dash decide onde os eixos começam e terminam",
+  "its axes are not reversed": "os eixos não estão invertidos",
+  "it has no trendline": "não tem linha de tendência",
+  "it has no error bars": "não tem barras de erro",
+  "its values are not written on it": "os valores não aparecem nele",
+  "it draws cells that are hidden in Excel": "desenha células que estão ocultas no Excel",
   "a part of it is a kind of chart dash does not draw": "uma parte é de um tipo que o dash não desenha",
   "dash does not draw its kind, so it is shown as another": "o dash não desenha esse tipo e o mostra como outro",
   "it is drawn flat, not in 3D": "é desenhado plano, não em 3D",

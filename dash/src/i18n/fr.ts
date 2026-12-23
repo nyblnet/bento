@@ -7,6 +7,23 @@
 import type { Catalog } from '../i18n.ts'
 
 export const fr: Catalog = {
+  "The cells for the horizontal axis are not all numbers, so the points are at 1, 2, 3…": "Les cellules de l’axe horizontal ne sont pas toutes des nombres ; les points sont donc placés en 1, 2, 3…",
+  "This chart takes {n} cells, more than can be drawn. Choose fewer.": "Ce graphique prend {n} cellules, plus qu’il n’est possible d’en tracer. Choisissez-en moins.",
+  "A chart takes at most {n} series. {k} are left out.": "Un graphique accepte au plus {n} séries. {k} sont ignorées.",
+  "The first {n} columns have names": "Les {n} premières colonnes contiennent des noms",
+  "The chart “{title}” added up rows with the same label. From plain cells it draws each row by itself.": "Le graphique « {title} » additionnait les lignes de même étiquette. À partir de simples cellules, il trace chaque ligne séparément.",
+  "…and {n} more charts that are not as they were.": "…et {n} autres graphiques qui ne sont pas comme avant.",
+  "The chart “{title}” on “{sheet}” draws from cells that are gone, so what drew from them is not in the export.": "Le graphique « {title} » de « {sheet} » utilise des cellules disparues ; cette partie n’est pas dans l’export.",
+  "its points are not joined by lines": "ses points ne sont pas reliés par des lignes",
+  "its title no longer follows a cell": "son titre ne suit plus une cellule",
+  "its axes have no titles": "ses axes n’ont pas de titre",
+  "its scale is not logarithmic": "son échelle n’est pas logarithmique",
+  "its axes run from and to where dash puts them": "dash choisit où commencent et finissent ses axes",
+  "its axes are not reversed": "ses axes ne sont pas inversés",
+  "it has no trendline": "il n’a pas de courbe de tendance",
+  "it has no error bars": "il n’a pas de barres d’erreur",
+  "its values are not written on it": "ses valeurs ne sont pas affichées",
+  "it draws cells that are hidden in Excel": "il trace des cellules masquées dans Excel",
   "a part of it is a kind of chart dash does not draw": "une partie est d’un type que dash ne trace pas",
   "dash does not draw its kind, so it is shown as another": "dash ne trace pas ce type et l’affiche sous une autre forme",
   "it is drawn flat, not in 3D": "il est tracé à plat, pas en 3D",

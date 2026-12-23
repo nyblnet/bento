@@ -289,6 +289,16 @@ export interface ChartViewOpts {
 
 const PALETTE = ['#F7A600', '#5B8DEF', '#2FB47C', '#E1616C', '#8B6FD3', '#3FA9B8']
 
+/** Days since 1899-12-30 (Excel's count) of a date as dash keeps one, `2026-03-04 09:30`. */
+export const dayOf = (v: unknown): number | null => {
+  const m = typeof v === 'string' ? /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(v) : null
+  if (!m) return null
+  const n = Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] ?? 0), +(m[5] ?? 0), +(m[6] ?? 0)) / 86_400_000 + 25569
+  return Number.isFinite(n) ? n : null
+}
+/** (spreading a long list into Math.min overflows the stack) */
+const minMax = (l: number[]): number[] => { let a = Infinity, b = -Infinity; for (const x of l) { if (x < a) a = x; if (x > b) b = x } return l.length ? [a, b] : [0, 0] }
+
 const asNumber = (v: unknown): number | null => {
   if (v == null || v === '' || isErr(v)) return null
   const n = typeof v === 'number' ? v : Number(String(v).replace(/[,\s£$€¥%]/g, ''))
@@ -447,10 +457,16 @@ export function optionFor(
   // the engine drew no point at all. An x that is not a number has no place on the
   // axis: with none at all the points are 1, 2, 3… (Excel), else that row is left out.
   if (type === 'scatter' && !refused) {
-    const xn = cats.map((c) => asNumber(c)), any = xn.some((x) => x !== null)
+    const days = cats.map((c) => dayOf(c)), dates = days.some((x) => x !== null) && days.every((x, i) => x !== null || cats[i] === '')
+    const xn = dates ? days : cats.map((c) => asNumber(c)), any = xn.some((x) => x !== null)
+    // The engine's axis starts at zero, which puts dates, or 1,000 to 1,010, in one
+    // corner. As Excel does, it starts near them; `repairPlot` puts the numbers back.
+    const seen = xn.filter((x): x is number => x !== null), lo = Math.min(...minMax(seen)), hi = Math.max(...minMax(seen))
+    const step = 10 ** Math.floor(Math.log10(Math.max(hi - lo, 1e-9))), from = any && lo > 0 && (dates || hi - lo < hi / 6) ? Math.floor(lo / step) * step : 0
+    if (from || dates) option.xFrom = { at: from, dates }
     option.xAxis = { type: 'value' }
     for (const s of option.series as Array<Record<string, unknown>>) {
-      s.data = (s.data as Array<number | null>).map((y, i) => [any ? xn[i] : i + 1, y]).filter(([x, y]) => x !== null && y !== null)
+      s.data = (s.data as Array<number | null>).map((y, i) => [any ? (xn[i] === null ? null : xn[i]! - from) : i + 1, y]).filter(([x, y]) => x !== null && y !== null)
       s.symbolSize = 9
     }
     option.tooltip = { trigger: 'item' }
@@ -660,13 +676,30 @@ export function renderChart(
  * zero: a number nobody typed. So those points are taken out of what it drew, and the
  * tooltip, which it words from the same reading, is the marks' own.
  */
-export function mountPlot(el: ChartLike, host: HTMLElement): () => void {
+export function mountPlot(el: ChartLike, host: HTMLElement, from?: Record<string, unknown>): () => void {
   const o = el.option as { series?: Array<{ type?: string; data?: unknown[] }>; tooltip?: unknown }
   const holes = (o.series ?? []).some((s) => (s.type === 'line' || s.type === 'bar') && s.data?.some((v) => v === null))
-  const down = mountChart(holes ? { ...el, option: { ...el.option, tooltip: { trigger: 'item' } } } : el, host)
+  const down = mountChart(holes ? { ...el, option: { ...el.option, tooltip: { trigger: 'item' } } } : el, host, from)
   const svg = host.querySelector('svg')
-  if (holes && svg) openGaps(svg, el.option)
+  if (svg && !from) repairPlot(svg, el.option)
   return down
+}
+
+/** What the engine cannot be told: gaps, and a scatter's axis that does not start at 0. */
+export function repairPlot(svg: SVGElement, option: Record<string, unknown>): void {
+  openGaps(svg, option)
+  const x = option.xFrom as { at: number; dates: boolean } | undefined
+  if (!x) return
+  const say = (v: number): string => (x.dates
+    ? new Date((v + x.at - 25569) * 86_400_000).toLocaleDateString(undefined, { timeZone: 'UTC', day: 'numeric', month: 'short', year: '2-digit' })
+    : (v + x.at).toLocaleString(undefined, { maximumFractionDigits: 6 }))
+  for (const t of svg.querySelectorAll('text')) {
+    const s = t.textContent ?? ''
+    if (t.getAttribute('text-anchor') === 'middle' && /^-?[\d,.]+$/.test(s)) t.textContent = say(Number(s.replace(/,/g, '')))
+  }
+  const dots = [...svg.querySelectorAll('circle')] as Array<SVGCircleElement & { __tip?: { rows: Array<{ name: string }> } }>
+  const pts = ((option.series ?? []) as Array<{ data?: Array<[number, number]> }>).flatMap((s) => s.data ?? [])
+  if (dots.length === pts.length) dots.forEach((d, i) => { if (d.__tip) d.__tip.rows[0].name = `${say(pts[i][0])}, ${pts[i][1].toLocaleString()}` })
 }
 
 /** Break the engine's lines (`M x y L x y …`, one per line series, in order) at the

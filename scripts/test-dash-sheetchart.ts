@@ -59,7 +59,7 @@ console.log('what a selection means')
   eq(said(dates, 'A1:B3'), ['A2:A3', [['B1', 'B2:B3']]], 'dates are labels')
   // back to a block, and round
   const l = make(d, 'A1:C4')
-  eq([C.rangeText(C.layoutOf(l.data)), C.layoutOf(l.data).head, C.layoutOf(l.data).labels, C.layoutOf(l.data).byRow], ['A1:C4', true, true, false], 'the editor gets the block back')
+  eq([C.rangeText(C.layoutOf(l.data)), C.layoutOf(l.data).head, C.layoutOf(l.data).labels, C.layoutOf(l.data).byRow], ['A1:C4', true, 1, false], 'the editor gets the block back')
   const sw = C.dataOf({ ...C.layoutOf(l.data), byRow: true }, l.data)
   eq([sw.cats, sw.series.map((s: any) => [s.name, s.values])], ['B1:C1', [['A2', 'B2:C2'], ['A3', 'B3:C3'], ['A4', 'B4:C4']]], 'rows and columns switched')
   const back = C.dataOf({ ...C.layoutOf(sw), byRow: false }, sw)
@@ -112,6 +112,43 @@ console.log('rows and columns put in and taken out')
   ok(r.series.length === 1 && r.series[0][1][0] === 2 && /deleted/.test(r.notes[0]), '…is said, and the other one is still drawn')
   ;[a] = shift('row', 0, -4)
   ok(draw(d, { look: { kind: 'bar' }, data: a.data }).dead, 'all of it taken out: nothing is drawn')
+}
+console.log('a dataset under a chart')
+{
+  const T = { id: 't', name: 'Data', kind: 'table', rids: [[1, 4]], nextRid: 5, steps: [], columns: [{ id: 'a', name: 'A', type: 'text' }, { id: 'b', name: 'B', type: 'number' }, { id: 'c', name: 'C', type: 'number' }], data: { a: { enc: 'raw', v: ['x', 'y', 'z', 'Total'] }, b: { enc: 'raw', v: [1, 2, 3, 6] }, c: { enc: 'raw', v: [10, 20, 30, 60] } } } as any
+  const R = sheetOf([['r']], 'r'), part = { on: 't', cats: 'A1:A3', series: [{ id: 's1', values: 'B1:B3', text: 'B' }] }
+  Object.assign(R, C.putChart('r', 'p', { look: { kind: 'bar' }, data: part, at: { r: 0, c: 1, dx: 0, dy: 0, w: 300, h: 200 } }).props)
+  const d = docOf(T, R), { applyPatch } = await import('../dash/src/store.ts') as any, { convertToRange } = await import('../dash/src/tableize.ts') as any
+  const see = (doc: any) => { const r = draw(doc, C.chartsOn(doc.sheets.find((s: any) => s.id === 'r'))[0], 'r'); return [r.cats, r.series?.[0]?.[1]] }
+  const cut = (at: number, n: number, axis = 'row') => { const e = copy(d); for (const p of C.shiftCharts(e, 't', axis, at, n)) applyPatch(e, p); return C.chartsOn(e.sheets[1])[0].data }
+  eq([cut(0, -1).series[0].values, cut(1, 1).series[0].values, cut(0, -1, 'col').series[0].values], ['B1:B2', 'B1:B4', 'A1:A3'], 'rows and columns of a dataset, put in and taken out')
+  const e = copy(d), r = convertToRange(e, 't'); for (const p of r.patches) applyPatch(e, p)
+  eq(see(e), [['x', 'y', 'z'], [1, 2, 3]], 'Convert to range: the chart goes on from the same numbers')
+  const P = { ...copy(T), placed: { on: 'r', r: 3, c: 2 } }, d2 = docOf(P, copy(R)); d2.sheets[1]['chart:p'] = { kind: 'line', x: 'a', series: ['b'], aggregate: 'sum', title: 'Mine' }; d2.sheets[1]['chartData:p'] = { table: 't' }
+  const q = convertToRange(d2, 't'); for (const p of q.patches) applyPatch(d2, p)
+  eq([see(d2), q.findings.some((f: any) => /added up/.test(f.message)), C.chartsOn(d2.sheets.find((s: any) => s.id === 'r'))[0].look.title], [[['x', 'y', 'z', 'Total'], [1, 2, 3, 6]], true, 'Mine'], '…also of a table placed on the sheet, and what it no longer adds up is said')
+  const whole = C.asColumns(T, { cats: 'A1:A4', series: [{ id: 's1', values: 'B1:B1048576' }] }, { kind: 'bar', colors: { s1: '#111111' } })
+  eq([whole.data, whole.look.x, whole.look.series, whole.look.colors], [{ table: 't' }, 'a', ['b'], { b: '#111111' }], 'whole columns are the columns'); eq(C.asColumns(T, part, { kind: 'bar' }), null, 'part of them stays cells')
+}
+console.log('labels in two columns, dates, many series')
+{
+  const d = docOf(sheetOf([['Region', 'City', 'Sales'], ['North', 'Oslo', 1], [null, 'Bergen', 2], ['South', 'Rome', 3], [null, 'Bari', 4]]))
+  const m = make(d, 'A1:C5')
+  eq([m.data.cats, m.data.series.map((s: any) => s.values)], ['A2:B5', ['C2:C5']], 'two columns of words are both labels')
+  eq([draw(d, m).cats, draw(d, m).series[0][1]], [['North Oslo', 'North Bergen', 'South Rome', 'South Bari'], [1, 2, 3, 4]], '…read together, each with its number')
+  eq([C.layoutOf(m.data)?.labels, C.rangeText(C.layoutOf(m.data))], [2, 'A1:C5'], '…and the editor gets the block back')
+  const when = docOf(sheetOf([['2026-01-01', 1], ['2026-01-02', 2], ['2026-01-28', 3]], 'g', { A1: 'yyyy-mm-dd', A2: 'yyyy-mm-dd', A3: 'yyyy-mm-dd' })), xy = { look: { kind: 'scatter' }, data: { cats: 'A1:A3', series: [{ id: 's1', values: 'B1:B3' }] } }
+  const p = draw(when, xy).o.series[0].data.map((q: number[]) => q[0])
+  eq([p[1] - p[0], p[2] - p[1]], [1, 26], 'a scatter over dates keeps their distance')
+  when.sheets[0].cells.A2.v = 'soon'
+  ok(draw(when, xy).notes.some((n: string) => /1, 2, 3/.test(n)), '…and says so when they cannot be placed')
+  const near = draw(docOf(sheetOf([[1000, 1], [1001, 2], [1010, 3]])), xy).o
+  ok(near.xFrom.at > 900 && near.series[0].data[0][0] < 50, 'an axis of 1,000 to 1,010 starts near 1,000')
+  const wide = docOf(sheetOf(Array.from({ length: 3000 }, (_, i) => Array.from({ length: 6 }, (_, j) => (j === 5 && i === 1501 ? 99999 : i % 7)))))
+  ok(Math.max(...draw(wide, { look: { kind: 'line' }, data: make(wide, 'A1:F3000').data }).series[5][1]) === 99999, 'thinned, the last series keeps its peak too')
+  const t0 = Date.now(), one = docOf(sheetOf([[1]])), huge = { look: { kind: 'bar' }, data: { series: Array.from({ length: 200 }, (_, i) => ({ id: `s${i}`, values: 'A1:XFD1048576' })) } }
+  draw(one, huge); C.layoutOf(huge.data); ok(Date.now() - t0 < 500, `200 series of a whole sheet, one cell filled: ${Date.now() - t0} ms`)
+  eq(boxes('B:C'), [{ top: 0, bottom: 1048575, left: 1, right: 2 }], 'whole columns are a range')
 }
 console.log('two people')
 {
@@ -169,6 +206,15 @@ globalThis.Response = real
   ok(msgs.some((m: string) => /was not imported/.test(m)), 'a chart with no cells here is left out, and said')
   const again = await readZip((await exportXlsx(docOf(...odd.sheets), {})).bytes), xx = new TextDecoder().decode(again.get('xl/charts/chart1_1.xml'))
   ok(xx.includes('barDir val="bar"') && xx.includes('grouping val="stacked"'), 'a sideways stacked chart goes back out as one')
+  const dead = docOf(copy(d.sheets[0])); for (const k of Object.keys(dead.sheets[0])) if (/^chartData:/.test(k)) dead.sheets[0][k] = { series: [{ id: 's1', values: '#REF!' }] }
+  ok((await exportXlsx(dead, {})).findings.some((f: any) => /cells that are gone/.test(f.message)), 'a chart whose cells are gone is not exported without a word')
+  const num = docOf(copy(d.sheets[0])); num.sheets[0]['chart:k0'] = { kind: 'bar', title: 5, series: [7], colors: 'x' }
+  ok(!!(await exportXlsx(num, {})).bytes, 'a title that is a number does not stop the export')
+  const slow = await swap((n, t) => (n.endsWith('chart1_1.xml') ? t.replace(/<c:f>[^<]*<\/c:f>/, `<c:f>${'a'.repeat(200_000)}</c:f>`) + '<c:barChart >'.repeat(80_000) : t)), t1 = Date.now()
+  await importXlsx(slow, { layout: 'auto' } as any).catch(() => {}); ok(Date.now() - t1 < 4000, `a chart made to be slow to read takes ${Date.now() - t1} ms`)
+  const multi = docOf({ ...sheetOf([['R', 'C', 'S'], ['N', 'O', 1], ['N', 'B', 2]]), 'chart:m': { kind: 'bar' }, 'chartData:m': { cats: 'A2:B3', series: [{ id: 's1', values: 'C2:C3' }] } })
+  const mx = await exportXlsx(multi, {}), mb = await importXlsx(mx.bytes, { layout: 'auto' } as any)
+  ok(new TextDecoder().decode((await readZip(mx.bytes)).get('xl/charts/chart1_1.xml')).includes('multiLvlStrRef') && C.chartsOn(mb.sheets[0])[0].data.cats === 'A2:B3', 'labels in two columns go out as Excel’s and come back')
   const bad = await importXlsx(await swap((n, t) => (/charts\//.test(n) ? t.slice(0, t.length >> 1) : t)), { layout: 'auto' } as any).catch((e: any) => e)
   ok(bad.sheets?.length === 2, 'a damaged chart does not stop the file from opening')
 }
@@ -179,7 +225,7 @@ globalThis.Response = real
   const d = docOf(T, R), o = await exportXlsx(d, {}), x = new TextDecoder().decode((await readZip(o.bytes)).get('xl/charts/chart2_1.xml'))
   ok(x.includes("'Data'!$B$2:$B$3"), 'cells of a dataset are one row down in Excel, under its names')
   const back = await importXlsx(o.bytes, { layout: 'auto' } as any), c = C.chartsOn(back.sheets.find((s: any) => s.kind === 'canvas'))[0]
-  eq([c.data.series[0].values, draw(docOf(...back.sheets), c).series?.[0]?.[1]], ['B1:B2', [1, 2]], '…and back up here')
+  eq([c.data, c.look.x, c.look.series, c.look.aggregate], [{ table: back.sheets[0].id }, 'a', ['b'], 'none'], '…and back here it is a chart of its columns')
   // of a table placed on the sheet
   const P = { ...copy(T), placed: { on: 'r', r: 3, c: 2 } }, d2 = docOf(P, copy(R)); d2.sheets[1]['chart:z'] = { kind: 'bar', x: 'a', series: ['b'], aggregate: 'sum' }; d2.sheets[1]['chartData:z'] = { table: 't' }
   const o2 = await exportXlsx(d2, {}), parts = await readZip(o2.bytes), y = new TextDecoder().decode(parts.get('xl/charts/chart1_1.xml'))

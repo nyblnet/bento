@@ -23,6 +23,8 @@ import { computedColumns } from './links.ts'
 import { applyPatch, readCell, type Patch } from './store.ts'
 import { planUnmerge } from './merge.ts'
 import { mapStructured } from './a1.ts'
+import { chartsToCells } from './sheetchart.ts'
+import { t } from './i18n.ts'
 import { resolveStructured, tableIndex } from './structured.ts'
 
 const key = (row: number, col: number): string => formatRef({ row, col, absRow: false, absCol: false })
@@ -223,6 +225,8 @@ function keepValues(res: Extract<PromoteResult, { ok: true }>, source: Record<st
 const isBlank = (c: CanvasCell | undefined): boolean =>
   !c || ((c.v === undefined || c.v === null || c.v === '') && !c.f)
 
+const unsummed = (title: string): string => t('The chart “{title}” added up rows with the same label. From plain cells it draws each row by itself.', { title })
+
 export type ConvertResult =
   | { ok: true; patches: Patch[]; findings: PromoteFinding[] }
   | { ok: false; message: string }
@@ -309,6 +313,13 @@ export function convertToRange(doc: DashDoc, tableId: string): ConvertResult {
   const renamed = Object.entries(doc.names ?? {}).map(([k, d]) => [k, typeof d?.ref === 'string' ? { ...d, ref: rewrite(d.ref, '', -1) } : d] as const)
   if (renamed.some(([k, d]) => d?.ref !== doc.names?.[k]?.ref)) {
     patches.push({ op: 'setDocProps', props: { names: Object.fromEntries(renamed) } } as unknown as Patch)
+  }
+
+  // …and the charts drawn from it.
+  const charts = chartsToCells(doc, table, hostId, anchor.r, anchor.c)
+  patches.push(...charts.patches)
+  for (const title of charts.summed) {
+    findings.push({ severity: 'suspicious', code: 'chart-unsummed', message: unsummed(title) })
   }
 
   // 2. The table's own cells, flattened, then moved to the anchor.

@@ -40,6 +40,7 @@
 .dx-sc-plot { flex: 1 1 auto; min-height: 0; position: relative; }
 .dx-sc-tools { position: absolute; top: 4px; right: 4px; display: none; gap: 4px; z-index: 1; }
 .dx-sc-on .dx-sc-tools { display: flex; }
+.dx-sc-on { z-index: 1; } /* the one being worked on is on top */
 .dx-sc-tools button {
   font: inherit; font-size: 12px; line-height: 1; padding: 5px 8px; cursor: pointer;
   background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 5px;
@@ -53,3 +54,4 @@
 .dx-sc-h[data-h="se"] { right: -6px; bottom: -6px; cursor: nwse-resize; }
 .dce-swap { width: 100%; border: 1px solid var(--line); justify-content: center; margin: 4px 0; }
 .dce-range-bad { border-color: var(--err-ink); }
+@media (pointer: coarse) { .dx-sc-tools button { min-width: 44px; min-height: 40px; } }

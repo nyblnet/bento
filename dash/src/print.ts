@@ -261,6 +261,7 @@ function paperHeight(s: CanvasSheet, at: { r: number; dy: number; h: number }): 
   return out
 }
 const GRID_ROW_H = 20 // grid.ts
+const FAR_ROWS = 2000, FAR_COLS = 200
 
 export interface ColumnPlan {
   /** One multiplier for every emitted width and font size. Never a transform. */
@@ -851,13 +852,15 @@ function canvasMarkup(
   const opts = eff.opts
   const sheet = view.sheet as CanvasSheet
   const used = { ...canvasUsed(sheet) }
+  const filled = { ...used }
   // A chart past the last cell prints too: the paper is ruled as far as it reaches.
   const charts = (view.charts ?? []).map((ch) => {
     let r1 = ch.at.r, c1 = ch.at.c
     for (let h = ch.at.dy + ch.at.h - canvasRowH(sheet, r1); h > 0 && r1 < 1048575; h -= canvasRowH(sheet, r1)) r1++
     for (let w = ch.at.dx + ch.at.w - canvasColW(sheet, c1); w > 0 && c1 < 16383; w -= canvasColW(sheet, c1)) c1++
-    used.rows = Math.max(used.rows, r1 + 1); used.cols = Math.max(used.cols, c1 + 1)
-    return { ...ch, c1 }
+    // (one a million rows below the last cell is not worth a million empty rows)
+    if (r1 - filled.rows < FAR_ROWS && c1 - filled.cols < FAR_COLS) { used.rows = Math.max(used.rows, r1 + 1); used.cols = Math.max(used.cols, c1 + 1) }
+    return { ...ch, r1, c1, row: -1, above: 0, cut: false }
   })
   // THE PRINT AREA, clamped to the used range: an area of A1:XFD1048576 in a
   // file is a billion empty cells, and a printout is not where that is paid
@@ -890,6 +893,12 @@ function canvasMarkup(
   const bodyRows: number[] = []
   for (let r = top; r <= bottom; r++) if (!titleSet.has(r) && !runAt(hr, r)) bodyRows.push(r)
 
+  // The row a chart is printed with: its own, or the first one of it that is printed.
+  // Rows that are not on the paper (closed groups, above the print area) are cut off it.
+  for (const ch of charts) {
+    ch.row = bodyRows.find((r) => r >= ch.at.r && r <= ch.r1) ?? -1
+    for (let r = ch.at.r; r < ch.row; r++) if (!runAt(hr, r)) { ch.above += canvasRowH(sheet, r); if (!titleSet.has(r)) ch.cut = true }
+  }
   const cols: number[] = []
   for (let c = left; c <= right; c++) if (!runAt(hc, c)) cols.push(c)
   const widths = cols.map((c) => canvasColW(sheet, c))
@@ -922,7 +931,7 @@ function canvasMarkup(
     let html = ''
     for (const ch of charts) {
       const c = cols[i], first = block[0] === i
-      if (ch.at.r !== r || ch.c1 < cols[block[0]] || !(ch.at.c === c || (first && ch.at.c < c))) continue
+      if (ch.row !== r || ch.c1 < cols[block[0]] || !(ch.at.c === c || (first && ch.at.c < c))) continue
       let before = 0 // how much of it earlier pages have shown
       for (let k = ch.at.c; k < c; k++) before += canvasColW(sheet, k)
       const left = ch.at.dx - before, start = Math.max(0, left)
@@ -930,8 +939,8 @@ function canvasMarkup(
       const w = Math.min(ch.at.w - (start - left), room)
       if (w <= 0) continue
       const z = m.scale, px = (n: number): string => `${r2(n)}px`
-      html += `<div class="dxpr-chart" style="left:${px(start * z)};top:${px(ch.at.dy * z)};width:${px(w * z)};height:${px(ch.at.h * z)}">` +
-        `<div style="position:absolute;left:0;top:0;width:${px(ch.at.w)};height:${px(ch.at.h)};transform-origin:0 0;transform:scale(${r2(z * 1000) / 1000}) translateX(${px(left - start)})">` +
+      html += `<div class="dxpr-chart" style="left:${px(start * z)};top:${px((ch.cut ? Math.max(0, ch.at.dy - ch.above) : ch.at.dy - ch.above) * z)};width:${px(w * z)};height:${px((ch.cut ? ch.at.h - Math.max(0, ch.above - ch.at.dy) : ch.at.h) * z)}">` +
+        `<div style="position:absolute;left:0;top:0;width:${px(ch.at.w)};height:${px(ch.at.h)};transform-origin:0 0;transform:scale(${r2(z * 1000) / 1000}) translate(${px(left - start)}, ${px(ch.cut ? Math.min(0, ch.at.dy - ch.above) : 0)})">` +
         (ch.title ? `<div class="dxpr-chart-t">${esc(ch.title)}</div>` : '') +
         ch.notes.map((n) => `<div class="dxpr-chart-n">${esc(n)}</div>`).join('') + ch.svg + '</div></div>'
     }

@@ -19436,6 +19436,11 @@ Guarded by `scripts/test-share-opt-in.ts` and `scripts/test-share-opt-in-browser
   by id; or `{ table }`, a table placed on the sheet) and `chartAt:<id>` (cell, offset and size). Three fields because fields
   are what the sync engine merges: no new op and no version change. An older build keeps them and draws nothing.
 - **Never the numbers.** They are read at every draw. What is not a number is a gap; Excel plots words as zero, dash does not.
+- **Of a dataset, whole columns are the columns** (`asColumns`): the chart then names them by id and follows every edit. Part of
+  a dataset stays cells, and moves with the formulas (`Grid.shiftFormulas`), so it is wrong only where a formula is: a column
+  dragged elsewhere, or rows taken out by Remove duplicates. "Convert to range" rewrites both kinds.
+- **What a chart lost on the way from Excel is said, chart by chart.** Reading stops at 200 charts a sheet and 8 MB a chart; a
+  chart of more than 1,000,000 filled cells says so instead of being drawn.
 - **Whoever adds inserting rows and columns to a spreadsheet must call `shiftCharts`** (sheetchart.ts) beside `shiftMerges` and
   `shiftOutline`. On this branch nothing inserts them (#1135 is not in it).
 - **A line across months is drawn as one** here. The rule that a line needs an ordered axis stays for datasets.

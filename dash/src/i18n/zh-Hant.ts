@@ -7,6 +7,23 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "The cells for the horizontal axis are not all numbers, so the points are at 1, 2, 3…": "橫軸的儲存格並非全是數字，因此各點位於 1、2、3…",
+  "This chart takes {n} cells, more than can be drawn. Choose fewer.": "此圖表使用 {n} 個儲存格，超出可繪製的數量。請減少選擇。",
+  "A chart takes at most {n} series. {k} are left out.": "一個圖表最多 {n} 個數列，已略過 {k} 個。",
+  "The first {n} columns have names": "前 {n} 欄為名稱",
+  "The chart “{title}” added up rows with the same label. From plain cells it draws each row by itself.": "圖表「{title}」原先會加總標籤相同的列。改用一般儲存格後，每列單獨繪製。",
+  "…and {n} more charts that are not as they were.": "……以及另外 {n} 個與原來不同的圖表。",
+  "The chart “{title}” on “{sheet}” draws from cells that are gone, so what drew from them is not in the export.": "「{sheet}」上的圖表「{title}」引用了已不存在的儲存格，該部分未匯出。",
+  "its points are not joined by lines": "各點未以線連接",
+  "its title no longer follows a cell": "標題不再隨儲存格變化",
+  "its axes have no titles": "座標軸沒有標題",
+  "its scale is not logarithmic": "刻度不是對數刻度",
+  "its axes run from and to where dash puts them": "座標軸的起訖由 dash 決定",
+  "its axes are not reversed": "座標軸未反轉",
+  "it has no trendline": "沒有趨勢線",
+  "it has no error bars": "沒有誤差線",
+  "its values are not written on it": "未標出數值",
+  "it draws cells that are hidden in Excel": "它繪製了在 Excel 中隱藏的儲存格",
   "a part of it is a kind of chart dash does not draw": "其中一部分是 dash 不支援的圖表類型",
   "dash does not draw its kind, so it is shown as another": "dash 不支援此類型，改用其他類型顯示",
   "it is drawn flat, not in 3D": "以平面而非立體繪製",

@@ -10,17 +10,19 @@
 // bar chart.
 
 import { chartTypeOf, onSecondary, optionFor, seriesTypeOf, type ChartBinding, type ChartType } from './chart.ts'
-import { colToLetters, parseRef } from './a1.ts'
+import { colToLetters } from './a1.ts'
 import { safeColor } from './color.ts'
 import { computedColumns } from './links.ts'
 import { placementOf } from './placement.ts'
-import type { CanvasSheet, DashDoc, TableSheet } from './model.ts'
-import { boxesOf, boxRef, chartsOn, isTableData, putChart, DEFAULT_SIZE, type CellsData, type ChartAt, type ChartLook, type SheetChart, type SeriesRef } from './sheetchart.ts'
+import type { CanvasSheet, DashDoc, Sheet, TableSheet } from './model.ts'
+import { asColumns, boxesOf, boxRef, chartsOn, isTableData, putChart, DEFAULT_SIZE, type CellsData, type ChartAt, type ChartLook, type SheetChart, type SeriesRef } from './sheetchart.ts'
 import { workbookReader } from './sheetchartread.ts'
 import { attr, element, elements, escapeXml, relTargets, resolvePart, unescapeXml } from './xlsx.ts'
 import { t } from './i18n.ts'
 
 const EMU = 9525 // per px
+/** more on one sheet, or a longer part, is not a file anybody made */
+const MAX_FOUND = 200, MAX_XML = 8_000_000
 const COL_W = 100, ROW_H = 20 // grid.ts's own, for a column or row with no size of its own
 const XL_COL_W = 64
 const colPx = (s: CanvasSheet, c: number): number => { const v = s.cols?.[colToLetters(c)]; return typeof v === 'number' && v > 0 ? v : COL_W }
@@ -32,7 +34,14 @@ const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 
 // --- in ------------------------------------------------------------------------
 
+/** 0-based */
+export interface HiddenCells { rows: number[]; cols: Array<[number, number]> }
+
 export interface FoundChart {
+  /** hidden rows are left out of it (Excel's own setting for a new chart) */
+  visibleOnly: boolean
+  /** where in a group of drawings it sat, as parts of the group's box */
+  part?: [number, number, number, number]
   look: ChartLook
   /** sheet names, not ids: the sheets are not read yet */
   series: Array<{ values?: string; name?: string; text?: string; color?: string; cats?: string }>
@@ -60,14 +69,30 @@ export function readCharts(partPath: string, xml: string, text: (name: string) =
     const n = (k: string): number => { const v = Number(element(e?.body ?? '', k)?.body); return Number.isFinite(v) ? v : 0 }
     return e && [n('row'), n('col'), n('rowOff') / EMU, n('colOff') / EMU]
   }
+  const parsed = new Map<string, ReturnType<typeof readChart>>()
+  const chartOf = (p: string): ReturnType<typeof readChart> => {
+    if (!parsed.has(p)) { const x = text(p); parsed.set(p, x && x.length < MAX_XML ? readChart(x) : null) }
+    return parsed.get(p)!
+  }
   for (const kind of ['twoCellAnchor', 'oneCellAnchor', 'absoluteAnchor']) for (const an of elements(dxml, kind)) {
     if (!/graphicFrame[\s>]/.test(an.body)) continue
-    const c = element(an.body, 'chart'), rel = c && rels.get(attr(c.a, 'id') ?? '')
-    const cxml = rel && /\/chart$/.test(rel.type) ? text(resolvePart(path, rel.target)) : undefined
-    const read = cxml && readChart(cxml)
-    if (!read) { more++; continue }
-    const ext = element(an.body, 'ext'), size = ext && [Number(attr(ext.a, 'cx')) / EMU, Number(attr(ext.a, 'cy')) / EMU]
-    charts.push({ ...read, anchor: { from: four(an.body, 'from'), to: four(an.body, 'to'), ...(size && size.every((n) => n > 0) ? { ext: size as [number, number] } : {}) } })
+    const grp = element(an.body, 'grpSpPr')?.body
+    const box = (x: string | undefined, off: string, ext: string): [number, number, number, number] | null => {
+      const o = x && element(x, off), e = x && element(x, ext), n = o && e ? [attr(o.a, 'x'), attr(o.a, 'y'), attr(e.a, 'cx'), attr(e.a, 'cy')].map(Number) : []
+      return n.length === 4 && n.every(Number.isFinite) && n[2] > 0 && n[3] > 0 ? n as [number, number, number, number] : null
+    }
+    const whole = box(grp, 'chOff', 'chExt')
+    const ext = element(an.body.replace(/<(?:[\w.-]+:)?grpSp[\s>][\s\S]*$/, ''), 'ext'), size = ext && [Number(attr(ext.a, 'cx')) / EMU, Number(attr(ext.a, 'cy')) / EMU]
+    const anchor = { from: four(an.body, 'from'), to: four(an.body, 'to'), ...(size && size.every((n) => n > 0) ? { ext: size as [number, number] } : {}) }
+    // one drawing, or several grouped into one
+    for (const frame of grp === undefined ? [an] : elements(an.body, 'graphicFrame')) {
+      if (charts.length >= MAX_FOUND) { more++; continue }
+      const c = element(frame.body, 'chart'), rel = c && rels.get(attr(c.a, 'id') ?? '')
+      const read = rel && /\/chart$/.test(rel.type) ? chartOf(resolvePart(path, rel.target)) : null
+      if (!read) { more++; continue }
+      const at = whole && box(element(frame.body, 'xfrm')?.body, 'off', 'ext')
+      charts.push({ ...read, lost: [...read.lost], anchor, ...(whole && at ? { part: [(at[0] - whole[0]) / whole[2], (at[1] - whole[1]) / whole[3], at[2] / whole[2], at[3] / whole[3]] as [number, number, number, number] } : {}) })
+    }
   }
   return { charts, more }
 }
@@ -79,13 +104,23 @@ const GROUPS: Record<string, ChartType> = {
 /** drawn by their numbers, as the nearest kind */
 const NEAREST: Record<string, ChartType> = { radarChart: 'line', bubbleChart: 'scatter', stockChart: 'line', surfaceChart: 'line', surface3DChart: 'line' }
 
+/** The chart groups of a plot area, each with its name. By walking the tags once: a
+ *  pattern with an end tag in it goes over the whole part again for every start tag. */
+function* groupsOf(area: string): Generator<[string, string]> {
+  let open: { name: string; at: number } | null = null
+  for (const m of area.matchAll(/<(\/?)(?:[\w.-]+:)?(\w+Chart)\b[^>]*>/g)) {
+    if (!m[1]) open ??= m[0].endsWith('/>') ? null : { name: m[2], at: m.index + m[0].length }
+    else if (open?.name === m[2]) { yield [open.name, area.slice(open.at, m.index)]; open = null }
+  }
+}
+
 function readChart(xml: string): Omit<FoundChart, 'anchor'> | null {
   const area = element(xml, 'plotArea')?.body
   if (area === undefined) return null
   const lost: string[] = [], series: FoundChart['series'] = []
   const groups: Array<{ type: ChartType; from: number; to: number; ax: string }> = []
   const xl: Record<string, string> = {}
-  for (const g of area.matchAll(/<(?:[\w.-]+:)?(\w+Chart)[\s>]([\s\S]*?)<\/(?:[\w.-]+:)?\1\s*>/g)) {
+  for (const g of [...groupsOf(area)].map(([a, b]) => ['', a, b] as const)) {
     const type = GROUPS[g[1]] ?? NEAREST[g[1]]
     if (!type) { lost.push(t('a part of it is a kind of chart dash does not draw')); continue }
     if (NEAREST[g[1]]) lost.push(t('dash does not draw its kind, so it is shown as another'))
@@ -98,6 +133,7 @@ function readChart(xml: string): Omit<FoundChart, 'anchor'> | null {
       const group = val(g[2], 'grouping')
       if (group === 'stacked' || group === 'percentStacked') { xl.grouping = group; lost.push(t('its series are not stacked')) }
     }
+    if (type === 'scatter' && /line|smooth/i.test(val(g[2], 'scatterStyle') ?? '') && [...elements(g[2], 'ser')].some((x) => { const ln = element(x.body.split(/<(?:[\w.-]+:)?marker[\s>]/)[0], 'ln'); return !ln || !element(ln.body, 'noFill') })) lost.push(t('its points are not joined by lines'))
     const from = series.length
     for (const s of elements(g[2], 'ser')) {
       const tx = element(s.body, 'tx')?.body ?? '', name = element(tx, 'f')?.body, cached = element(tx, 'v')?.body
@@ -129,25 +165,43 @@ function readChart(xml: string): Omit<FoundChart, 'anchor'> | null {
   }
   if (Object.keys(xl).length) (look as Record<string, unknown>).xl = xl
   const head = xml.slice(0, xml.search(/<(?:[\w.-]+:)?plotArea[\s>]/)), title = element(head, 'title')
-  const said = title && textOf(title.body)
+  const linked = title && element(title.body, 'strRef')
+  const said = title && (textOf(title.body) || (linked && unescapeXml(element(linked.body, 'v')?.body ?? '')))
+  if (linked && said) lost.push(t('its title no longer follows a cell'))
+  const axes = ['catAx', 'valAx', 'dateAx', 'serAx'].flatMap((k) => [...elements(area, k)].map((e) => e.body))
+  if (axes.some((x) => element(x, 'title'))) lost.push(t('its axes have no titles'))
+  if (axes.some((x) => element(x, 'logBase'))) lost.push(t('its scale is not logarithmic'))
+  if (axes.some((x) => { const c = element(x, 'scaling')?.body ?? ''; return element(c, 'min') || element(c, 'max') })) lost.push(t('its axes run from and to where dash puts them'))
+  if (axes.some((x) => val(x, 'orientation') === 'maxMin')) lost.push(t('its axes are not reversed'))
+  if (element(area, 'trendline')) lost.push(t('it has no trendline'))
+  if (element(area, 'errBars')) lost.push(t('it has no error bars'))
+  if ([...elements(area, 'dLbls')].some((e) => ['showVal', 'showPercent', 'showCatName', 'showSerName'].some((k) => /^(?:1|true)$/.test(val(e.body, k) ?? '')))) lost.push(t('its values are not written on it'))
   if (said) look.title = said
   else if (val(head, 'autoTitleDeleted') === '1') look.title = ''
   look.legend = !!element(xml.slice(head.length), 'legend')
-  return { look, series, lost: [...new Set(lost)] }
+  return { look, series, lost: [...new Set(lost)], visibleOnly: val(xml.slice(head.length), 'plotVisOnly') !== '0' }
 }
 
 /** `'My sheet'!$B$2:$B$9` → its sheet's name and `B2:B9`; undefined for what is not cells
  *  of this workbook (a name, another file). */
 function cellsOf(f: string | undefined): { sheet: string; ref: string } | undefined {
-  if (!f) return undefined
+  if (!f || f.length > 20_000) return undefined
+  // cut at the commas that are not inside a quoted name
+  const parts: string[] = []
+  let quoted = false, from = 0
+  const src = f.replace(/^\(|\)$/g, '')
+  for (let i = 0; i <= src.length; i++) {
+    if (src[i] === "'") quoted = !quoted
+    if (i === src.length || (src[i] === ',' && !quoted)) { parts.push(src.slice(from, i)); from = i + 1 }
+  }
   let sheet: string | undefined
   const refs: string[] = []
-  for (const m of f.replace(/^\(|\)$/g, '').matchAll(/(?:'((?:[^']|'')*)'|([^'!,()]+))!([^,]+)(?:,|$)/g)) {
-    const name = m[1]?.replace(/''/g, "'") ?? m[2]
-    if (/\[/.test(name) || (sheet !== undefined && name !== sheet)) return undefined
+  for (const p of parts) {
+    const bang = p.lastIndexOf('!'), raw = p.slice(0, bang).trim()
+    const name = raw.startsWith("'") && raw.endsWith("'") ? raw.slice(1, -1).replace(/''/g, "'") : raw
+    const boxes = bang > 0 ? boxesOf(p.slice(bang + 1)) : null
+    if (!boxes || !name || /\[/.test(name) || (sheet !== undefined && name !== sheet)) return undefined
     sheet = name
-    const boxes = boxesOf(m[3])
-    if (!boxes) return undefined
     refs.push(...boxes.map(boxRef))
   }
   return sheet !== undefined && refs.length ? { sheet, ref: refs.join(',') } : undefined
@@ -158,17 +212,18 @@ function cellsOf(f: string | undefined): { sheet: string; ref: string } | undefi
  * became and how many rows its data moved up (a dataset has no header row). Returns what
  * to say about each.
  */
-export function placeCharts(host: CanvasSheet, found: FoundChart[], find: (name: string) => { id: string; up: number } | undefined): Array<{ title: string; lost: string[]; gone: boolean }> {
+export function placeCharts(host: CanvasSheet, found: FoundChart[], find: (name: string) => { id: string; up: number; hid?: HiddenCells; sheet?: Sheet } | undefined): Array<{ title: string; lost: string[]; gone: boolean }> {
   const said: Array<{ title: string; lost: string[]; gone: boolean }> = []
   found.forEach((f, n) => {
     const lost = [...f.lost]
-    let on: string | undefined
+    let on: string | undefined, src: Sheet | undefined, hides = false
     const at = (ref: string | undefined): string | undefined => {
       const c = cellsOf(ref), s = c && find(c.sheet)
       if (!c || !s || (on !== undefined && s.id !== on)) return undefined
-      const boxes = boxesOf(c.ref)!.map((b) => ({ ...b, top: b.top - s.up, bottom: b.bottom - s.up }))
+      const own = boxesOf(c.ref)!, boxes = own.map((b) => ({ ...b, top: Math.max(b.bottom > b.top + 100_000 ? 0 : -1, b.top - s.up), bottom: b.bottom - s.up }))
       if (boxes.some((b) => b.top < 0)) return undefined
-      on = s.id
+      on = s.id; src = s.sheet
+      if (s.hid && own.some((b) => s.hid!.rows.some((r) => r >= b.top && r <= b.bottom) || s.hid!.cols.some(([x, y]) => x <= b.right && y >= b.left))) hides = true
       return boxes.map(boxRef).join(',')
     }
     const series: SeriesRef[] = [], colors: Record<string, string> = {}
@@ -185,8 +240,10 @@ export function placeCharts(host: CanvasSheet, found: FoundChart[], find: (name:
     if (!series.length) { said.push({ title, lost: [t('its numbers are not in cells of this workbook')], gone: true }); return }
     if (dropped) lost.push(t('{n} of its series are not cells of this workbook and are left out', { n: dropped }))
     const data: CellsData = { ...(on && on !== host.id ? { on } : {}), ...(cats ? { cats } : {}), series }
+    if (hides && f.visibleOnly) lost.push(t('it draws cells that are hidden in Excel'))
     const look = { ...f.look, ...(Object.keys(colors).length ? { colors } : {}), z: n + 1 } as ChartLook
-    const p = putChart(host.id, `x${n + 1}`, { look, data, at: anchored(host, f.anchor) })
+    const cols = src?.kind === 'table' ? asColumns(src as TableSheet, data, look) : null
+    const p = putChart(host.id, `x${n + 1}`, { look: cols?.look ?? look, data: cols?.data ?? data, at: anchored(host, f) })
     if (p.op === 'setSheetProps') Object.assign(host, p.props)
     if (lost.length) said.push({ title, lost, gone: false })
   })
@@ -194,7 +251,8 @@ export function placeCharts(host: CanvasSheet, found: FoundChart[], find: (name:
 }
 
 /** Over the same cells as in Excel, whose columns are narrower. */
-function anchored(s: CanvasSheet, a: FoundChart['anchor']): ChartAt {
+function anchored(s: CanvasSheet, f: FoundChart): ChartAt {
+  const a = f.anchor
   const cw = (c: number): number => colPx(s, c), rh = (r: number): number => rowPx(s, r)
   const wide = (c: number, dx: number): number => (s.cols?.[colToLetters(c)] ? dx : dx * COL_W / XL_COL_W)
   const [r, c, dy, dx0] = a.from ?? [0, 0, 0, 0], dx = wide(c, dx0)
@@ -204,6 +262,13 @@ function anchored(s: CanvasSheet, a: FoundChart['anchor']): ChartAt {
     for (let i = c; i < Math.min(a.to[1], c + 200); i++) w += cw(i)
     for (let i = r; i < Math.min(a.to[0], r + 500); i++) h += rh(i)
   }
+  if (f.part) { // in a group: its own place in the group's box
+    const [px, py, pw, ph] = f.part.map((v) => Math.max(0, Math.min(1, v)))
+    let r1 = r, c1 = c, x = dx + px * w, y = dy + py * h
+    while (x >= cw(c1) && c1 < 16383) x -= cw(c1++)
+    while (y >= rh(r1) && r1 < 1048575) y -= rh(r1++)
+    return { r: r1, c: c1, dx: Math.round(x), dy: Math.round(y), w: Math.round(Math.max(120, pw * w)), h: Math.round(Math.max(80, ph * h)) }
+  }
   return { r, c, dx: Math.round(Math.min(dx, cw(c))), dy: Math.round(Math.min(dy, rh(r))), w: Math.round(Math.max(120, Math.min(4000, w))), h: Math.round(Math.max(80, Math.min(4000, h))) }
 }
 
@@ -212,7 +277,7 @@ function anchored(s: CanvasSheet, a: FoundChart['anchor']): ChartAt {
 /** Numbers beyond this many are left for the program that opens the file to read. */
 const CACHE_MAX = 20_000
 
-export interface ChartParts { drawing: string; charts: string[]; fixed: string[] }
+export interface ChartParts { drawing: string; charts: string[]; fixed: string[]; dead: string[] }
 
 /**
  * The drawing and chart parts of a sheet, or null when it has no chart. `doc` is the
@@ -223,11 +288,11 @@ export interface ChartParts { drawing: string; charts: string[]; fixed: string[]
 export function chartParts(doc: DashDoc, sheet: CanvasSheet, nameOf: (id: string) => { name: string; down: number } | undefined): ChartParts | null {
   const list = chartsOn(sheet)
   if (!list.length) return null
-  const read = workbookReader(doc, null), fixed: string[] = []
+  const read = workbookReader(doc, null), fixed: string[] = [], dead: string[] = []
   const charts: string[] = [], anchors: string[] = []
   for (const ch of list) {
-    const xml = chartXml(doc, sheet, ch, nameOf, read, fixed)
-    if (!xml) continue
+    const xml = chartXml(doc, sheet, ch, nameOf, read, fixed, dead)
+    if (!xml) { dead.push(ch.look.title || t('Chart {n}', { n: list.indexOf(ch) + 1 })); continue }
     charts.push(xml)
     const n = charts.length, e = (px: number): number => Math.round(px * EMU)
     // By the cells it covers, not its size: Excel's own columns are narrower, and charts
@@ -242,31 +307,34 @@ export function chartParts(doc: DashDoc, sheet: CanvasSheet, nameOf: (id: string
       '<xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>' +
       `<a:graphic><a:graphicData uri="${C}"><c:chart xmlns:c="${C}" r:id="rId${n}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>`)
   }
-  if (!charts.length) return null
-  return { drawing: `<xdr:wsDr xmlns:xdr="${XDR}" xmlns:a="${A}" xmlns:r="${R}">${anchors.join('')}</xdr:wsDr>`, charts, fixed }
+  if (!charts.length && !dead.length) return null
+  return { drawing: `<xdr:wsDr xmlns:xdr="${XDR}" xmlns:a="${A}" xmlns:r="${R}">${anchors.join('')}</xdr:wsDr>`, charts, fixed, dead }
 }
 
 interface OutSeries { n: number; id: string; name: string; tx: string; cat: string; val: string }
 
-function chartXml(doc: DashDoc, sheet: CanvasSheet, ch: SheetChart, nameOf: (id: string) => { name: string; down: number } | undefined, read: ReturnType<typeof workbookReader>, fixed: string[]): string | null {
+function chartXml(doc: DashDoc, sheet: CanvasSheet, ch: SheetChart, nameOf: (id: string) => { name: string; down: number } | undefined, read: ReturnType<typeof workbookReader>, fixed: string[], dead: string[]): string | null {
   const type = chartTypeOf(ch.look) ?? 'bar', scatter = type === 'scatter'
   const lit = (list: Array<string | number | null>, num: boolean, tag: 'Lit' | 'Cache'): string =>
     `<c:${num ? 'num' : 'str'}${tag}>${num ? '<c:formatCode>General</c:formatCode>' : ''}<c:ptCount val="${list.length}"/>` +
     list.map((v, i) => (v === null || v === '' ? '' : `<c:pt idx="${i}"><c:v>${escapeXml(String(v))}</c:v></c:pt>`)).join('') + `</c:${num ? 'num' : 'str'}${tag}>`
   const out: OutSeries[] = []
+  let lost = false
   let bind: ChartBinding
   if (isTableData(ch.data)) {
     const id = ch.data.table, tb = doc.sheets.find((x): x is TableSheet => x.id === id && x.kind === 'table')
     if (!tb || !Array.isArray(ch.look.series)) return null
     bind = ch.look as ChartBinding
     const comp = computedColumns(doc, tb), p = placementOf(tb)
-    const option = optionFor(tb, { ...bind, allowLine: true, kind: 'bar', variant: undefined }, comp)
+    const option = optionFor(tb, { ...bind, allowLine: true, kind: 'bar', variant: undefined, series: bind.series.filter((x) => tb.columns.some((q) => q.id === x)) }, comp)
     const cats = (option.xAxis as { data: string[] }).data, rows = tb.rids.reduce((n, [, k]) => n + k, 0)
     // summed by its labels, or a table that is not on this sheet: the numbers themselves
-    const live = p?.on === sheet.id && (bind.aggregate === 'none' || new Set(cats).size === rows)
-    const col = (cid: string): string => { const c = p!.c + tb.columns.findIndex((x) => x.id === cid); return absolute(nameOf(sheet.id)?.name ?? sheet.name, boxRef({ top: p!.r + 1, bottom: p!.r + rows, left: c, right: c })) }
+    // its cells in the file: where it is placed, or on a sheet of its own under its names
+    const own = nameOf(tb.id), at = p?.on === sheet.id ? { name: nameOf(sheet.id)?.name ?? sheet.name, r: p.r, c: p.c } : own ? { name: own.name, r: 0, c: 0 } : null
+    const live = !!at && rows > 0 && !tb.columns.some((x) => x.hidden) && (bind.aggregate === 'none' || new Set(cats).size === rows)
+    const col = (cid: string): string => { const c = at!.c + tb.columns.findIndex((x) => x.id === cid); return absolute(at!.name, boxRef({ top: at!.r + 1, bottom: at!.r + rows, left: c, right: c })) }
     ;(option.series as Array<{ name: string; data: Array<number | null> }>).forEach((s, i) => {
-      const cid = bind.series[i]
+      const cid = bind.series.filter((x) => tb.columns.some((q) => q.id === x))[i]
       out.push({
         n: s.data.length, id: cid, name: s.name, tx: `<c:v>${escapeXml(s.name)}</c:v>`,
         cat: live ? `<c:strRef><c:f>${escapeXml(col(bind.x))}</c:f>${lit(cats, false, 'Cache')}</c:strRef>` : lit(cats, false, 'Lit'),
@@ -286,13 +354,17 @@ function chartXml(doc: DashDoc, sheet: CanvasSheet, ch: SheetChart, nameOf: (id:
       if (c) {
         const nums = v.length > 0 && v.every((x) => typeof x === 'number' || x === null || x === undefined || x === '')
         const cache = v.length ? lit(v.map((x) => (nums ? (typeof x === 'number' ? x : null) : x == null ? '' : String(x))), nums, 'Cache') : ''
-        cat = nums ? `<c:numRef><c:f>${paren(c)}</c:f>${cache}</c:numRef>` : `<c:strRef><c:f>${paren(c)}</c:f>${cache}</c:strRef>`
+        const box = boxesOf(data.cats)!, wide = box[0].right > box[0].left && box[0].bottom > box[0].top
+        if (wide && !scatter) { // Region and City: Excel's own kind of label, the inner one first
+          const w = box[0].right - box[0].left + 1, n = v.length / w
+          cat = `<c:multiLvlStrRef><c:f>${paren(c)}</c:f>${v.length ? `<c:multiLvlStrCache><c:ptCount val="${n}"/>${Array.from({ length: w }, (_, k) => `<c:lvl>${Array.from({ length: n }, (_, i) => { const x = v[i * w + (w - 1 - k)]; return x === null || x === undefined || x === '' ? '' : `<c:pt idx="${i}"><c:v>${escapeXml(String(x))}</c:v></c:pt>` }).join('')}</c:lvl>`).join('')}</c:multiLvlStrCache>` : ''}</c:multiLvlStrRef>`
+        } else cat = nums ? `<c:numRef><c:f>${paren(c)}</c:f>${cache}</c:numRef>` : `<c:strRef><c:f>${paren(c)}</c:f>${cache}</c:strRef>`
       }
     }
     for (const s of data.series) {
       const v = f(s.values)
-      if (!v) continue
-      const nf = s.name ? f(s.name) : null, at = s.name ? parseRef(s.name) : null, cached = at ? src.rd.value(at.row, at.col) : undefined
+      if (!v) { lost = true; continue }
+      const nf = s.name ? f(s.name) : null, at = s.name ? boxesOf(s.name)?.[0] : null, cached = at ? src.rd.value(at.top, at.left) : undefined
       const name = s.text ?? (cached == null ? '' : String(cached)), nums = cells(s.values)
       out.push({
         n: nums.length, id: s.id, name, tx: nf ? `<c:strRef><c:f>${escapeXml(nf)}</c:f>${lit([name], false, 'Cache')}</c:strRef>` : s.text !== undefined ? `<c:v>${escapeXml(s.text)}</c:v>` : '',
@@ -302,6 +374,7 @@ function chartXml(doc: DashDoc, sheet: CanvasSheet, ch: SheetChart, nameOf: (id:
     bind = { ...ch.look, x: 'x', series: data.series.map((s) => s.id) } as ChartBinding
   }
   if (!out.length) return null
+  if (lost) dead.push(ch.look.title || out[0].name || t('Chart {n}', { n: 1 }))
   const PALETTE = ['#F7A600', '#5B8DEF', '#2FB47C', '#E1616C', '#8B6FD3', '#3FA9B8']
   const color = (id: string): string => (safeColor(bind.colors?.[id]) ?? PALETTE[bind.series.indexOf(id) % PALETTE.length])
   const hex = (id: string): string => { const m = /^#([0-9a-f]{6})$/i.exec(color(id)); return m ? m[1].toUpperCase() : 'F7A600' }

@@ -40,7 +40,8 @@ The version that came out of watching somebody use 0.2.0.
   copies too. Charts in an Excel file come in, and yours go out as real Excel
   charts; what dash draws differently (stacked, sideways and 3D bars) is said.
 - **An empty cell is a gap in a line chart**, not a drop to zero, and scatter
-  charts draw their points. Both were wrong in every kind of chart.
+  charts draw their points, dates included. Both were wrong for datasets and in
+  stories too.
 - **Work restored after a crash reaches everyone.** In a shared workbook,
   Restore showed it on your screen only, over what others had done since, and
   the file could lose it again. Now only your changes are put back. A cell

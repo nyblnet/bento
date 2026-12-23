@@ -7,6 +7,23 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "The cells for the horizontal axis are not all numbers, so the points are at 1, 2, 3…": "横轴的单元格并非全是数字，因此各点位于 1、2、3…",
+  "This chart takes {n} cells, more than can be drawn. Choose fewer.": "此图表使用 {n} 个单元格，超出可绘制的数量。请减少选择。",
+  "A chart takes at most {n} series. {k} are left out.": "一个图表最多 {n} 个系列，已略过 {k} 个。",
+  "The first {n} columns have names": "前 {n} 列为名称",
+  "The chart “{title}” added up rows with the same label. From plain cells it draws each row by itself.": "图表“{title}”原先会合计标签相同的行。改用普通单元格后，每行单独绘制。",
+  "…and {n} more charts that are not as they were.": "……以及另外 {n} 个与原来不同的图表。",
+  "The chart “{title}” on “{sheet}” draws from cells that are gone, so what drew from them is not in the export.": "“{sheet}”上的图表“{title}”引用了已不存在的单元格，该部分未导出。",
+  "its points are not joined by lines": "各点未用线连接",
+  "its title no longer follows a cell": "标题不再随单元格变化",
+  "its axes have no titles": "坐标轴没有标题",
+  "its scale is not logarithmic": "刻度不是对数刻度",
+  "its axes run from and to where dash puts them": "坐标轴的起止由 dash 决定",
+  "its axes are not reversed": "坐标轴未反转",
+  "it has no trendline": "没有趋势线",
+  "it has no error bars": "没有误差线",
+  "its values are not written on it": "未标出数值",
+  "it draws cells that are hidden in Excel": "它绘制了在 Excel 中隐藏的单元格",
   "a part of it is a kind of chart dash does not draw": "其中一部分是 dash 不支持的图表类型",
   "dash does not draw its kind, so it is shown as another": "dash 不支持此类型，改用其他类型显示",
   "it is drawn flat, not in 3D": "以平面而非三维绘制",

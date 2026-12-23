@@ -171,6 +171,23 @@ try {
   ok(await bars(q) === 4, 'a row added to the table is a bar more')
   await q.close()
 
+  console.log('a dataset under a chart')
+  const T = { id: 't', name: 'Data', kind: 'table', rids: [[1, 4]], nextRid: 5, steps: [], columns: [{ id: 'a', name: 'A', type: 'text' }, { id: 'b', name: 'B', type: 'number' }], data: { a: { enc: 'raw', v: ['x', 'y', 'z', 'Total'] }, b: { enc: 'raw', v: [1, 2, 3, 6] } } }
+  q = await open(write([T, grid({ ...chart, 'chartData:one': { on: 't', cats: 'A1:A3', series: [{ id: 's1', values: 'B1:B3' }] } })]))
+  await q.locator('.dg-row .dg-cell[role="gridcell"]').first().click({ button: 'right' }); await q.getByText('Delete row', { exact: true }).first().click().catch(() => {}); await q.waitForTimeout(150)
+  ok((await parts(q)).data.series[0].values === 'B1:B2', 'a row deleted by the menu: the chart does not take in the total under it')
+  await q.close()
+
+  console.log('two tabs, a group, a French keyboard')
+  q = await open(write([grid({ ...chart, rowOutline: { levels: [[1, 1, 1]], hidden: [[1, 1]] } }), { ...grid(chart), id: 'h', name: 'Copy' }])); await charts(q).first().click({ position: { x: 20, y: 12 } })
+  ok(await q.evaluate(() => { const e = new KeyboardEvent('keydown', { code: 'Digit5', key: '[', ctrlKey: true, altKey: true, modifierAltGraph: true, bubbles: true, cancelable: true }); document.body.dispatchEvent(e); return !e.defaultPrevented }), 'AltGr+5 is left to the keyboard')
+  await q.evaluate(() => { window.print = () => { window.__n = document.querySelectorAll('#dx-print .dxpr-chart svg').length } })
+  await q.keyboard.press('ControlOrMeta+p'); await q.waitForTimeout(400); await q.evaluate(() => [...document.querySelectorAll('button')].filter((x) => x.offsetParent && x.textContent.trim() === 'Print').pop()?.click()); await q.waitForFunction(() => window.__n !== undefined).catch(() => {})
+  ok(await q.evaluate(() => window.__n) === 1, 'a chart whose first row is in a closed group prints')
+  await q.keyboard.press('Escape'); await q.evaluate(() => [...document.querySelectorAll('.dx-tab')].find((x) => /Copy/.test(x.textContent)).click()); await q.waitForTimeout(250)
+  ok(await charts(q).count() === 1 && await q.locator('.dx-sc-on').count() === 0, 'a copied tab has a chart of its own, and none is picked there')
+  await q.close()
+
   console.log('a phone')
   q = await open(write([grid()]), { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true })
   await q.locator('.dg-cell[data-key="B3"]').tap(); await act(q, 'chart'); await charts(q).first().waitFor().catch(() => {})

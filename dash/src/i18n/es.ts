@@ -7,6 +7,23 @@
 import type { Catalog } from '../i18n.ts'
 
 export const es: Catalog = {
+  "The cells for the horizontal axis are not all numbers, so the points are at 1, 2, 3…": "Las celdas del eje horizontal no son todas números, así que los puntos están en 1, 2, 3…",
+  "This chart takes {n} cells, more than can be drawn. Choose fewer.": "Este gráfico toma {n} celdas, más de las que se pueden dibujar. Elige menos.",
+  "A chart takes at most {n} series. {k} are left out.": "Un gráfico admite como máximo {n} series. Se omiten {k}.",
+  "The first {n} columns have names": "Las primeras {n} columnas tienen nombres",
+  "The chart “{title}” added up rows with the same label. From plain cells it draws each row by itself.": "El gráfico «{title}» sumaba las filas con la misma etiqueta. Con celdas normales dibuja cada fila por separado.",
+  "…and {n} more charts that are not as they were.": "…y {n} gráficos más que no son como eran.",
+  "The chart “{title}” on “{sheet}” draws from cells that are gone, so what drew from them is not in the export.": "El gráfico «{title}» de «{sheet}» usa celdas que ya no existen, así que esa parte no va en la exportación.",
+  "its points are not joined by lines": "sus puntos no están unidos por líneas",
+  "its title no longer follows a cell": "su título ya no sigue a una celda",
+  "its axes have no titles": "sus ejes no tienen títulos",
+  "its scale is not logarithmic": "su escala no es logarítmica",
+  "its axes run from and to where dash puts them": "dash decide dónde empiezan y acaban sus ejes",
+  "its axes are not reversed": "sus ejes no están invertidos",
+  "it has no trendline": "no tiene línea de tendencia",
+  "it has no error bars": "no tiene barras de error",
+  "its values are not written on it": "sus valores no aparecen escritos",
+  "it draws cells that are hidden in Excel": "dibuja celdas que en Excel están ocultas",
   "a part of it is a kind of chart dash does not draw": "una parte es de un tipo que dash no dibuja",
   "dash does not draw its kind, so it is shown as another": "dash no dibuja ese tipo y lo muestra como otro",
   "it is drawn flat, not in 3D": "se dibuja plano, no en 3D",

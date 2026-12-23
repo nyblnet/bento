@@ -8,7 +8,7 @@
 // it would draw has changed. Every word from the document goes in as textContent.
 
 import './sheetchart.css'
-import { boxRef, boxesOf, chartsOn, dataOf, DEFAULT_SIZE, dropChart, gridOf, isTableData, layoutOf, MIN_SIZE, mintChartId, newChart, newTableChart, putChart, rangeText, readLayout, viewOf, type Box, type CellsData, type ChartAt, type ChartLook, type SheetChart } from './sheetchart.ts'
+import { asColumns, boxRef, boxesOf, chartsOn, dataOf, DEFAULT_SIZE, dropChart, gridOf, isTableData, layoutOf, MIN_SIZE, mintChartId, newChart, newTableChart, putChart, rangeText, readLayout, viewOf, type Box, type CellsData, type ChartAt, type ChartLook, type SheetChart } from './sheetchart.ts'
 import { chartHeading, mountPlot, optionFor, renderChart, type ChartBinding } from './chart.ts'
 import { buildChartEditor } from './chartedit.ts'
 import { titleOf } from './sheetcharttitle.ts'
@@ -46,6 +46,7 @@ export class SheetCharts {
   private picked: string | null = null
   private wantsFocus = false
   private drawnFor = ''
+  private on: string | undefined
   private gen = 0
   private late: ReturnType<typeof setTimeout> | undefined
   private host: SheetChartsHost
@@ -67,7 +68,9 @@ export class SheetCharts {
     }, true)
     document.addEventListener('focusin', (e) => { if (e.target instanceof Node && e.target !== document.body && !this.layer.contains(e.target)) this.wantsFocus = false })
     document.addEventListener('keydown', (e) => {
-      if (e.code === 'Digit5' && (e.ctrlKey || e.metaKey) && e.altKey) { if (this.next()) { e.preventDefault(); e.stopPropagation() } }
+      // (AltGr arrives as Ctrl+Alt, and AltGr+5 types a bracket on a French keyboard)
+      const typing = e.target instanceof Element && !!e.target.closest('input, textarea, select, [contenteditable="true"]')
+      if (e.code === 'Digit5' && (e.ctrlKey || e.metaKey) && e.altKey && !e.getModifierState('AltGraph') && !typing) { if (this.next()) { e.preventDefault(); e.stopPropagation() } }
     }, true)
     this.attach()
   }
@@ -91,6 +94,12 @@ export class SheetCharts {
     const s = this.sheet, key = `${s?.id ?? ''}|${this.gen}`
     if (key === this.drawnFor) return
     this.drawnFor = key
+    if (s?.id !== this.on) { // another tab: its charts may have the same ids (a duplicated sheet)
+      this.on = s?.id
+      this.pick(null)
+      for (const b of this.boxes.values()) { b.down(); b.box.remove() }
+      this.boxes.clear()
+    }
     const charts = this.charts(), here = new Set(charts.map((c) => c.id))
     for (const [id, b] of this.boxes) if (!here.has(id)) { b.down(); b.box.remove(); this.boxes.delete(id) }
     if (this.picked && !here.has(this.picked)) this.pick(null)
@@ -140,7 +149,7 @@ export class SheetCharts {
       return
     }
     const cells = ch.data.series.reduce((n, x) => n + (boxesOf(x.values) ?? []).reduce((m, q) => m + (q.bottom - q.top + 1) * (q.right - q.left + 1), 0), 0)
-    if (cells > SLOW && b.key && !now) {
+    if (Math.min(cells, SLOW * 50) > SLOW && b.key && !now) {
       clearTimeout(this.late)
       this.late = setTimeout(() => { this.now = true; this.gen++; this.draw(); this.now = false }, PAUSE_MS)
       return
@@ -259,7 +268,11 @@ export class SheetCharts {
       box.addEventListener('pointermove', move); box.addEventListener('pointerup', up); box.addEventListener('pointercancel', off)
     })
     box.addEventListener('keydown', (e) => {
-      if (e.target !== box) { e.stopPropagation(); return } // its buttons
+      if (e.target !== box) { // its buttons
+        if (e.key === 'Escape') { box.focus({ preventScroll: true }); e.preventDefault() }
+        e.stopPropagation()
+        return
+      }
       const ch = this.find(id), arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]
       if (e.key === 'Escape') this.toGrid()
       else if (e.key === 'Enter') { this.edit(id); (document.querySelector('.dce-type') as HTMLElement | null)?.focus() }
@@ -310,6 +323,7 @@ export class SheetCharts {
     this.gen++; this.draw()
     if (!this.find(id)) return // refused: the sheet is protected, and it said so
     this.focus(id)
+    if ('cut' in made && made.cut > 0) toast(t('A chart takes at most {n} series. {k} are left out.', { n: made.data.series.length, k: made.cut }))
     // on a phone the panel would cover the chart that was just made
     if (window.innerWidth >= PANEL_BESIDE) this.host.panels()?.reveal(t('Chart'))
     this.boxes.get(id)?.box.focus({ preventScroll: true })
@@ -360,14 +374,23 @@ export class SheetCharts {
     const l = layoutOf(data), s = this.sheet!, doc = this.host.store.doc
     const q = data.on && src ? `'${src.sheet.name.replace(/'/g, "''")}'!` : ''
     const range = kit.text(l ? `${q}${rangeText(l)}` : '', (text) => {
-      const m = /^\s*(?:'((?:[^']|'')+)'|([^'!,]+))!(.*)$/.exec(text)
-      const name = m && (m[1]?.replace(/''/g, "'") ?? m[2]).trim()
-      const on = name ? doc.sheets.find((x) => x.name.toLowerCase() === name.toLowerCase()) : s
-      const boxes = on && boxesOf((m ? m[3] : text).toUpperCase()), from = on && this.reader(on.id)
+      // `=Data!A1:B3, Data!D1:D3`: one sheet, named once or each time
+      const parts = [...text.trim().replace(/^=/, '').matchAll(/(?:(?:'((?:[^']|'')+)'|([^'!,]+))!)?([^,]+)(?:,|$)/g)]
+      const named = new Set(parts.map((m) => (m[1]?.replace(/''/g, "'") ?? m[2])?.trim().toLowerCase()).filter((x): x is string => !!x)), name = [...named][0]
+      const on = named.size > 1 ? undefined : name ? doc.sheets.find((x) => x.name.toLowerCase() === name) : s
+      const boxes = on && boxesOf(parts.map((m) => m[3]).join(',').toUpperCase()), from = on && this.reader(on.id)
       const g = boxes && from && gridOf(boxes, from.used)
       if (!on || !g || !from) { range.classList.add('dce-range-bad'); toast(t('That is not a range of cells. Try A1:D9.')); return }
       const { on: _on, ...own } = data
-      this.write(id, { data: dataOf(readLayout(g.rows, g.cols, from.rd), on.id === s.id ? own : { ...own, on: on.id }) })
+      const next = dataOf(readLayout(g.rows, g.cols, from.rd), on.id === s.id ? own : { ...own, on: on.id })
+      const look = this.find(id)?.look
+      if (on.kind === 'table' && look) {
+        // whole columns of a dataset are the columns; of a part, the names are the columns'
+        const cols = asColumns(on as TableSheet, next, look)
+        if (cols) { this.write(id, cols); return }
+        for (const x of next.series) { const c = boxesOf(x.values)?.[0].left; if (!x.name && c !== undefined) x.text = (on as TableSheet).columns[c]?.name }
+      }
+      this.write(id, { data: next })
     })
     range.disabled = ro
     range.placeholder = 'A1:D9'
@@ -386,13 +409,13 @@ export class SheetCharts {
       kit.row(host, label, c)
     }
     box(t('First row has names'), l.head, l.rows.length > 1, 'dce-head', (v) => re({ head: v }))
-    box(t('First column has names'), l.labels, l.cols.length > 1, 'dce-labels', (v) => re({ labels: v }))
+    box(l.labels > 1 ? t('The first {n} columns have names', { n: l.labels }) : t('First column has names'), l.labels > 0, l.cols.length > 1, 'dce-labels', (v) => re({ labels: v ? 1 : 0 }))
     const swap = el('dx-btn dce-swap', t('Switch rows and columns'), 'button') as HTMLButtonElement
     swap.type = 'button'
     swap.disabled = ro
     swap.addEventListener('click', () => re({ byRow: !l.byRow }))
     host.append(swap)
-    const names = l.byRow ? (l.labels ? boxRef({ top: l.rows[l.head ? 1 : 0] ?? l.rows[0], bottom: l.rows[l.rows.length - 1], left: l.cols[0], right: l.cols[0] }) : '') : l.head ? boxRef({ top: l.rows[0], bottom: l.rows[0], left: l.cols[l.labels ? 1 : 0] ?? l.cols[0], right: l.cols[l.cols.length - 1] }) : ''
+    const names = l.byRow ? (l.labels ? boxRef({ top: l.rows[l.head ? 1 : 0] ?? l.rows[0], bottom: l.rows[l.rows.length - 1], left: l.cols[0], right: l.cols[l.labels - 1] }) : '') : l.head ? boxRef({ top: l.rows[0], bottom: l.rows[0], left: l.cols[l.labels] ?? l.cols[0], right: l.cols[l.cols.length - 1] }) : ''
     kit.note(host, `${l.byRow ? t('Each row is a series.') : t('Each column is a series.')} ${names ? t('Their names are in {range}.', { range: names }) : t('They have no names.')} ${data.cats ? t('The labels are in {range}.', { range: data.cats }) : t('The points are numbered.')}`)
   }
 }

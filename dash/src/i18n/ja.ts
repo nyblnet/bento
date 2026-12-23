@@ -7,6 +7,23 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "The cells for the horizontal axis are not all numbers, so the points are at 1, 2, 3…": "横軸のセルに数値でないものがあるため、点は 1、2、3… の位置にあります。",
+  "This chart takes {n} cells, more than can be drawn. Choose fewer.": "このグラフは {n} セルを使っており、描画できる数を超えています。減らしてください。",
+  "A chart takes at most {n} series. {k} are left out.": "グラフの系列は最大 {n} 個です。{k} 個を除外しました。",
+  "The first {n} columns have names": "先頭の {n} 列は名前",
+  "The chart “{title}” added up rows with the same label. From plain cells it draws each row by itself.": "グラフ「{title}」は同じラベルの行を合計していました。通常のセルからは各行を個別に描画します。",
+  "…and {n} more charts that are not as they were.": "…ほか {n} 個のグラフも元と異なります。",
+  "The chart “{title}” on “{sheet}” draws from cells that are gone, so what drew from them is not in the export.": "「{sheet}」のグラフ「{title}」は存在しないセルを使っているため、その部分は書き出されません。",
+  "its points are not joined by lines": "点は線で結ばれていません",
+  "its title no longer follows a cell": "タイトルはセルに連動しなくなりました",
+  "its axes have no titles": "軸のタイトルがありません",
+  "its scale is not logarithmic": "対数目盛ではありません",
+  "its axes run from and to where dash puts them": "軸の範囲は dash が決めています",
+  "its axes are not reversed": "軸は反転していません",
+  "it has no trendline": "近似曲線がありません",
+  "it has no error bars": "誤差範囲がありません",
+  "its values are not written on it": "値は表示されていません",
+  "it draws cells that are hidden in Excel": "Excel で非表示のセルも描画しています",
   "a part of it is a kind of chart dash does not draw": "dash が描画できない種類の部分があります",
   "dash does not draw its kind, so it is shown as another": "dash が描画できない種類のため、別の種類で表示しています",
   "it is drawn flat, not in 3D": "3D ではなく平面で描画しています",

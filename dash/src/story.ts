@@ -52,8 +52,8 @@
 
 import './story.css'
 import { anim } from '../../kernel/src/anim.ts'
-import { chartSnapshotSvg, mountChart } from '../../kernel/src/charts.ts'
-import { optionFor, type ChartBinding } from './chart.ts'
+import { chartSnapshotSvg } from '../../kernel/src/charts.ts'
+import { mountPlot, optionFor, repairPlot, type ChartBinding } from './chart.ts'
 import { buildOrder, toFilters, fromFilters, type ColumnFilter } from './filter.ts'
 import { buildScene, mountViz3d, type Viz3dBinding } from './viz3d.ts'
 import type { DashDoc, TableSheet, Story, StoryStep, StoryCamera, SortKey } from './model.ts'
@@ -722,6 +722,8 @@ export function createStage(stage: HTMLElement, o: StageOpts): StoryStage {
   const paintFrame = (opt: Opt) => {
     const { w, h } = size()
     stage.innerHTML = chartSnapshotSvg({ w, h, option: opt })
+    const svg = stage.querySelector('svg')
+    if (svg) repairPlot(svg, opt)
   }
 
   /** Land on an option: a LIVE chart, so tooltips and wheel-zoom work at rest. */
@@ -730,7 +732,7 @@ export function createStage(stage: HTMLElement, o: StageOpts): StoryStage {
     teardown = null
     if (live) {
       const { w, h } = size()
-      teardown = mountChart({ w, h, option: opt }, stage, fromOpt)
+      teardown = mountPlot({ w, h, option: opt }, stage, fromOpt)
     } else {
       paintFrame(opt)
     }

@@ -7,6 +7,23 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
+  "The cells for the horizontal axis are not all numbers, so the points are at 1, 2, 3…": "Die Zellen für die waagerechte Achse sind nicht alle Zahlen, daher liegen die Punkte bei 1, 2, 3…",
+  "This chart takes {n} cells, more than can be drawn. Choose fewer.": "Dieses Diagramm nimmt {n} Zellen, mehr als gezeichnet werden können. Wähle weniger.",
+  "A chart takes at most {n} series. {k} are left out.": "Ein Diagramm fasst höchstens {n} Reihen. {k} fehlen.",
+  "The first {n} columns have names": "Die ersten {n} Spalten enthalten Namen",
+  "The chart “{title}” added up rows with the same label. From plain cells it draws each row by itself.": "Das Diagramm „{title}“ hat Zeilen mit gleicher Beschriftung addiert. Aus einfachen Zellen zeichnet es jede Zeile einzeln.",
+  "…and {n} more charts that are not as they were.": "…und {n} weitere Diagramme, die nicht wie zuvor sind.",
+  "The chart “{title}” on “{sheet}” draws from cells that are gone, so what drew from them is not in the export.": "Das Diagramm „{title}“ auf „{sheet}“ nutzt Zellen, die es nicht mehr gibt; dieser Teil fehlt im Export.",
+  "its points are not joined by lines": "seine Punkte sind nicht durch Linien verbunden",
+  "its title no longer follows a cell": "sein Titel folgt keiner Zelle mehr",
+  "its axes have no titles": "seine Achsen haben keine Titel",
+  "its scale is not logarithmic": "seine Skala ist nicht logarithmisch",
+  "its axes run from and to where dash puts them": "Anfang und Ende seiner Achsen bestimmt dash",
+  "its axes are not reversed": "seine Achsen sind nicht umgekehrt",
+  "it has no trendline": "es hat keine Trendlinie",
+  "it has no error bars": "es hat keine Fehlerindikatoren",
+  "its values are not written on it": "seine Werte stehen nicht darauf",
+  "it draws cells that are hidden in Excel": "es zeichnet Zellen, die in Excel ausgeblendet sind",
   "a part of it is a kind of chart dash does not draw": "ein Teil davon ist eine Diagrammart, die dash nicht zeichnet",
   "dash does not draw its kind, so it is shown as another": "dash zeichnet diese Art nicht und zeigt sie als eine andere",
   "it is drawn flat, not in 3D": "es ist flach gezeichnet, nicht in 3D",
