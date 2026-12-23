@@ -8,12 +8,11 @@
 // it would draw has changed. Every word from the document goes in as textContent.
 
 import './sheetchart.css'
-import { asColumns, boxRef, boxesOf, chartsOn, dataOf, DEFAULT_SIZE, dropChart, gridOf, isTableData, layoutOf, MIN_SIZE, mintChartId, newChart, newTableChart, putChart, rangeText, readLayout, viewOf, type Box, type CellsData, type ChartAt, type ChartLook, type SheetChart } from './sheetchart.ts'
+import { asColumns, boxRef, boxesOf, chartsOn, dataOf, DEFAULT_SIZE, dropChart, gridOf, isTableData, SHEET_CELLS, layoutOf, MIN_SIZE, mintChartId, newChart, newTableChart, putChart, rangeText, readLayout, viewOf, type Box, type CellsData, type ChartAt, type ChartLook, type SheetChart } from './sheetchart.ts'
 import { chartHeading, mountPlot, optionFor, renderChart, type ChartBinding } from './chart.ts'
 import { buildChartEditor } from './chartedit.ts'
 import { titleOf } from './sheetcharttitle.ts'
-import { workbookReader, type SheetRead } from './sheetchartread.ts'
-import { computedColumns } from './links.ts'
+import { chartColumns, workbookReader, type SheetRead } from './sheetchartread.ts'
 import { currentRegion, type CanvasView } from './promote.ts'
 import { placedOn } from './placement.ts'
 import { normalize } from './select.ts'
@@ -105,10 +104,13 @@ export class SheetCharts {
     if (this.picked && !here.has(this.picked)) this.pick(null)
     if (!s || !charts.length) return
     const read = workbookReader(this.host.store.doc, { id: s.id, value: (r, c) => this.host.grid.cellValue(r, c) })
+    this.left = { left: SHEET_CELLS }
     for (const ch of charts) this.drawOne(s, ch, read)
   }
 
   private now = false
+  /** cells still to be read in this drawing of the sheet, all its charts together */
+  private left = { left: SHEET_CELLS }
   private drawOne(s: CanvasSheet, ch: SheetChart, read: ReturnType<typeof workbookReader>, now = this.now): void {
     let b = this.boxes.get(ch.id)
     if (!b) {
@@ -138,7 +140,7 @@ export class SheetCharts {
 
     if (isTableData(ch.data)) {
       const id = ch.data.table, tb = this.host.store.doc.sheets.find((x): x is TableSheet => x.id === id && x.kind === 'table')
-      const comp = tb && computedColumns(this.host.store.doc, tb)
+      const comp = tb && chartColumns(this.host.store.doc, tb, undefined, read)
       const bind = { ...ch.look, x: String(ch.look.x ?? ''), series: Array.isArray(ch.look.series) ? ch.look.series.filter((x) => typeof x === 'string') : [] } as ChartBinding
       const title = typeof bind.title === 'string' ? bind.title : tb ? chartHeading(tb, bind) : ''
       const key = JSON.stringify(['t', bind, ch.at.w, ch.at.h, tb ? [tb.data, tb.columns, tb.cells, tb.rids] : null, comp ? [...comp] : null])
@@ -154,7 +156,7 @@ export class SheetCharts {
       this.late = setTimeout(() => { this.now = true; this.gen++; this.draw(); this.now = false }, PAUSE_MS)
       return
     }
-    const v = viewOf(ch, ch.data, read(ch.data.on ?? s.id)), option = v.dead ? null : optionFor(v.sheet, v.bind)
+    const v = viewOf(ch, ch.data, read(ch.data.on ?? s.id), this.left), option = v.dead ? null : optionFor(v.sheet, v.bind)
     const title = titleOf(ch.look, v), key = JSON.stringify([option, v.notes, title, ch.at.w, ch.at.h])
     if (key === b.key) return
     b.key = key; b.down(); b.down = () => {}

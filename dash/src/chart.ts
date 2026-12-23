@@ -463,10 +463,12 @@ export function optionFor(
     // corner. As Excel does, it starts near them; `repairPlot` puts the numbers back.
     const seen = xn.filter((x): x is number => x !== null), lo = Math.min(...minMax(seen)), hi = Math.max(...minMax(seen))
     const step = 10 ** Math.floor(Math.log10(Math.max(hi - lo, 1e-9))), from = any && lo > 0 && (dates || hi - lo < hi / 6) ? Math.floor(lo / step) * step : 0
-    if (from || dates) option.xFrom = { at: from, dates }
+    // …and names steps no finer than hundredths: a narrow axis is drawn larger.
+    const by = any && hi > lo && hi - lo < 1 ? 10 ** Math.ceil(1 - Math.log10(hi - lo)) : 1
+    if (from || dates || by > 1) option.xFrom = { at: from, dates, by }
     option.xAxis = { type: 'value' }
     for (const s of option.series as Array<Record<string, unknown>>) {
-      s.data = (s.data as Array<number | null>).map((y, i) => [any ? (xn[i] === null ? null : xn[i]! - from) : i + 1, y]).filter(([x, y]) => x !== null && y !== null)
+      s.data = (s.data as Array<number | null>).map((y, i) => [any ? (xn[i] === null ? null : (xn[i]! - from) * by) : i + 1, y]).filter(([x, y]) => x !== null && y !== null)
       s.symbolSize = 9
     }
     option.tooltip = { trigger: 'item' }
@@ -679,6 +681,10 @@ export function renderChart(
 export function mountPlot(el: ChartLike, host: HTMLElement, from?: Record<string, unknown>): () => void {
   const o = el.option as { series?: Array<{ type?: string; data?: unknown[] }>; tooltip?: unknown }
   const holes = (o.series ?? []).some((s) => (s.type === 'line' || s.type === 'bar') && s.data?.some((v) => v === null))
+  // What is repaired is the drawing, and a transition draws many: such a chart is shown
+  // at once, or it would come to rest unrepaired.
+  const odd = (x: unknown): boolean => { const p = x as { xFrom?: unknown; series?: Array<{ data?: unknown[] }> } | undefined; return !!p && (!!p.xFrom || (p.series ?? []).some((s) => s.data?.some((v) => v === null))) }
+  if (from && (odd(el.option) || odd(from))) from = undefined
   const down = mountChart(holes ? { ...el, option: { ...el.option, tooltip: { trigger: 'item' } } } : el, host, from)
   const svg = host.querySelector('svg')
   if (svg && !from) repairPlot(svg, el.option)
@@ -688,15 +694,17 @@ export function mountPlot(el: ChartLike, host: HTMLElement, from?: Record<string
 /** What the engine cannot be told: gaps, and a scatter's axis that does not start at 0. */
 export function repairPlot(svg: SVGElement, option: Record<string, unknown>): void {
   openGaps(svg, option)
-  const x = option.xFrom as { at: number; dates: boolean } | undefined
+  const x = option.xFrom as { at: number; dates: boolean; by?: number } | undefined
   if (!x) return
+  const by = x.by ?? 1, ticks = [...svg.querySelectorAll('text')].filter((q) => q.getAttribute('text-anchor') === 'middle' && /^-?[\d,.]+$/.test(q.textContent ?? '')), at = (q: Element): number => Number((q.textContent ?? '').replace(/,/g, ''))
+  const xs = ((option.series ?? []) as Array<{ data?: Array<[number, number]> }>).flatMap((s) => (s.data ?? []).map((p) => p[0] / by))
+  // what falls inside a day is told apart by the hour
+  const [lo, hi] = minMax(xs), part = (v: number): boolean => Math.abs(v + x.at - Math.round(v + x.at)) > 1e-6
+  const hours = x.dates && hi - lo < 14 && (xs.some(part) || ticks.some((q) => part(at(q) / by)))
   const say = (v: number): string => (x.dates
-    ? new Date((v + x.at - 25569) * 86_400_000).toLocaleDateString(undefined, { timeZone: 'UTC', day: 'numeric', month: 'short', year: '2-digit' })
-    : (v + x.at).toLocaleString(undefined, { maximumFractionDigits: 6 }))
-  for (const t of svg.querySelectorAll('text')) {
-    const s = t.textContent ?? ''
-    if (t.getAttribute('text-anchor') === 'middle' && /^-?[\d,.]+$/.test(s)) t.textContent = say(Number(s.replace(/,/g, '')))
-  }
+    ? new Date(Math.round((v / by + x.at - 25569) * 1440) * 60_000).toLocaleString(undefined, { timeZone: 'UTC', day: 'numeric', month: 'short', ...(hours ? { hour: '2-digit', minute: '2-digit' } : { year: '2-digit' }) })
+    : (v / by + x.at).toLocaleString(undefined, { maximumFractionDigits: Math.min(20, 6 + Math.round(Math.log10(by))) }))
+  for (const q of ticks) q.textContent = say(at(q))
   const dots = [...svg.querySelectorAll('circle')] as Array<SVGCircleElement & { __tip?: { rows: Array<{ name: string }> } }>
   const pts = ((option.series ?? []) as Array<{ data?: Array<[number, number]> }>).flatMap((s) => s.data ?? [])
   if (dots.length === pts.length) dots.forEach((d, i) => { if (d.__tip) d.__tip.rows[0].name = `${say(pts[i][0])}, ${pts[i][1].toLocaleString()}` })

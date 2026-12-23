@@ -203,6 +203,37 @@ try {
   ok(dots.length === 3 && dots[1] - dots[0] < (dots[2] - dots[1]) / 4, `a scatter draws its points, by x (${dots.join(', ')})`)
   await q.close()
 
+  // one with a gap, or a horizontal axis that starts far from zero, is redrawn by hand
+  // after the engine: also on the second step of a story, which comes in by a transition
+  const days = { id: 't', name: 'D', kind: 'table', rids: [[1, 4]], nextRid: 5, steps: [], columns: [{ id: 'd', name: 'Day', type: 'date' }, { id: 'k', name: 'K', type: 'text' }, { id: 'v', name: 'V', type: 'number' }], data: { d: { enc: 'raw', v: ['2024-01-01', '2024-01-05', '2024-01-20', '2024-01-28'] }, k: { enc: 'raw', v: ['a', 'b', 'c', 'd'] }, v: { enc: 'raw', v: [50, 60, null, 70] } } }
+  for (const [kind, x] of [['scatter', 'd'], ['line', 'k']]) {
+    const look = { x, series: ['v'], kind, aggregate: 'none', allowLine: true }
+    q = await open(write([days], { story: { steps: [{ id: 's1', sheet: 't', caption: 'one', chart: look }, { id: 's2', sheet: 't', caption: 'two', chart: look, filters: [{ col: 'k', pred: { op: 'isOneOf', values: ['b', 'c', 'd'] } }] }] } }))
+    await q.evaluate(() => document.querySelector('[data-act="story"]').click())
+    await q.waitForSelector('.ds-editor')
+    await q.locator('.ds-editor [data-act="present"]').click()
+    await q.waitForTimeout(1200)
+    await q.keyboard.press('ArrowRight')
+    await q.waitForTimeout(1500)
+    const see = await q.evaluate(() => { const v = document.querySelector('.ds-overlay .ds-stage svg'); return { x: [...v.querySelectorAll('text[text-anchor=middle]')].map((e) => e.textContent), dots: v.querySelectorAll('circle').length, pieces: [...v.querySelectorAll('path[fill=none]')].map((l) => (l.getAttribute('d').match(/M/g) ?? []).length) } })
+    if (kind === 'scatter') ok(see.dots === 2 && see.x.length > 2 && see.x.every((e) => /24|23/.test(e) && /[A-Za-z]/.test(e)), `the second step of a story keeps its dates (${see.x.join(' | ')})`)
+    else ok(see.dots === 2 && see.pieces[0] === 2, `…and its gap (${see.pieces[0]} pieces, ${see.dots} dots)`)
+    await q.close()
+  }
+  const axis = async (xs, format) => {
+    const cells = { A1: { v: 'X' }, B1: { v: 'Y' } }
+    xs.forEach((v, i) => { cells[`A${i + 2}`] = { v, ...(format ? { format } : {}) }; cells[`B${i + 2}`] = { v: i + 1 } })
+    q = await open(write([{ id: 'g', name: 'S', kind: 'canvas', cells, 'chart:one': { kind: 'scatter' }, 'chartData:one': { cats: `A2:A${xs.length + 1}`, series: [{ id: 's1', values: `B2:B${xs.length + 1}` }] }, 'chartAt:one': { r: 0, c: 3, dx: 0, dy: 0, w: 480, h: 280 } }]))
+    await charts(q).first().waitFor()
+    const l = await q.evaluate(() => [...document.querySelectorAll('.dx-sc svg text[text-anchor=middle]')].map((e) => e.textContent))
+    await q.close()
+    return l
+  }
+  const close = await axis([1.001, 1.002, 1.005]), hours = await axis(['2024-01-01 08:00', '2024-01-01 12:00', '2024-01-01 18:00']), serial = await axis([45000, 45010, 45100], 'yyyy-mm-dd')
+  ok(close.length > 2 && new Set(close).size === close.length && close.every((e) => Number(e) >= 1 && Number(e) <= 1.01), `numbers close together are told apart (${close.join(' | ')})`)
+  ok(hours.length > 2 && new Set(hours).size === hours.length, `and hours of a day (${hours.join(' | ')})`)
+  ok(serial.length > 2 && serial.every((e) => /[A-Za-z]/.test(e) && /23/.test(e)), `dates kept as numbers are dates (${serial.join(' | ')})`)
+
   console.log('large')
   const big = {}
   for (let r = 1; r <= 50_000; r++) { big[`A${r}`] = { v: r }; big[`B${r}`] = { v: (r * 7919) % 1000 } }

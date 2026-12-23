@@ -126,7 +126,9 @@ console.log('a dataset under a chart')
   eq(see(e), [['x', 'y', 'z'], [1, 2, 3]], 'Convert to range: the chart goes on from the same numbers')
   const P = { ...copy(T), placed: { on: 'r', r: 3, c: 2 } }, d2 = docOf(P, copy(R)); d2.sheets[1]['chart:p'] = { kind: 'line', x: 'a', series: ['b'], aggregate: 'sum', title: 'Mine' }; d2.sheets[1]['chartData:p'] = { table: 't' }
   const q = convertToRange(d2, 't'); for (const p of q.patches) applyPatch(d2, p)
-  eq([see(d2), q.findings.some((f: any) => /added up/.test(f.message)), C.chartsOn(d2.sheets.find((s: any) => s.id === 'r'))[0].look.title], [[['x', 'y', 'z', 'Total'], [1, 2, 3, 6]], true, 'Mine'], '…also of a table placed on the sheet, and what it no longer adds up is said')
+  eq([see(d2), q.findings.some((f: any) => /added up/.test(f.message)), C.chartsOn(d2.sheets.find((s: any) => s.id === 'r'))[0].look.title], [[['x', 'y', 'z', 'Total'], [1, 2, 3, 6]], false, 'Mine'], '…also of a table placed on the sheet, and nothing is said of adding up when every label is different')
+  const twice = docOf({ ...copy(P), data: { ...copy(P.data), a: { enc: 'raw', v: ['x', 'x', 'z', 'Total'] } } }, { ...copy(R), 'chart:p': { kind: 'bar', x: 'a', series: ['b'], aggregate: 'sum' }, 'chartData:p': { table: 't' } })
+  ok(convertToRange(twice, 't').findings.some((f: any) => /added up/.test(f.message)), '…and is said when labels were added up')
   const whole = C.asColumns(T, { cats: 'A1:A4', series: [{ id: 's1', values: 'B1:B1048576' }] }, { kind: 'bar', colors: { s1: '#111111' } })
   eq([whole.data, whole.look.x, whole.look.series, whole.look.colors], [{ table: 't' }, 'a', ['b'], { b: '#111111' }], 'whole columns are the columns'); eq(C.asColumns(T, part, { kind: 'bar' }), null, 'part of them stays cells')
 }
@@ -233,6 +235,62 @@ globalThis.Response = real
   P.data.a.v = ['x', 'x']
   const o3 = await exportXlsx(d2, {}), w = new TextDecoder().decode((await readZip(o3.bytes)).get('xl/charts/chart1_1.xml'))
   ok(w.includes('numLit') && w.includes('<c:v>3</c:v>') && o3.findings.some((f: any) => /as they are now/.test(f.message)), 'one that adds up its labels goes out as numbers, and says so')
+}
+console.log('what a second look found')
+{
+  const T = (x: any = {}): any => ({ id: 't', name: 'Data', kind: 'table', rids: [[1, 3]], nextRid: 4, steps: [], columns: [{ id: 'a', name: 'A', type: 'text' }, { id: 'b', name: 'B', type: 'number' }], data: { a: { enc: 'raw', v: ['x', 'y', 'z'] }, b: { enc: 'raw', v: [1, 2, 3] } }, ...x })
+  const put = (s: any, look: any, data: any) => Object.assign(s, C.putChart(s.id, 'q', { look, data, at: { r: 8, c: 1, dx: 0, dy: 0, w: 300, h: 200 } }).props)
+  const { chartColumns } = await import('../dash/src/sheetchartread.ts') as any, { computedColumns } = await import('../dash/src/links.ts') as any
+  const cols = chartColumns ?? computedColumns
+  // a cell of a dataset corrected by hand, and one with a formula of its own
+  const t = T({ rids: [[5, 2], [1, 1]], cells: { 'b:6': { v: 99 }, 'b:1': { f: '=B1*50' } } }), s1 = sheetOf([['r']]), d = docOf(t, s1), whole = { on: 't', cats: 'A1:A3', series: [{ id: 's1', values: 'B1:B3' }] }
+  const c = C.asColumns(t, whole, { kind: 'bar' })
+  const asCols = (optionFor(t, c.look, cols(d, t)) as any).series[0].data
+  eq([asCols, draw(d, { look: { kind: 'bar' }, data: whole }).series[0][1]], [[1, 99, 50], [1, 99, 50]], 'corrected cells and cells with a formula, as columns and as cells')
+  put(s1, c.look, c.data)
+  const x = new TextDecoder().decode((await readZip((await exportXlsx(d, {})).bytes)).get('xl/charts/chart2_1.xml'))
+  ok(/<c:v>99<\/c:v>/.test(x) && /<c:v>50<\/c:v>/.test(x), '…and in the Excel file')
+
+  // a protected report over a dataset that takes a row
+  const { protectionHits, decide } = await import('../dash/src/protect.ts') as any
+  const rep = sheetOf([['r']], 'r'); put(rep, { kind: 'bar' }, { on: 't', cats: 'A1:A2', series: [{ id: 's1', values: 'B1:B2' }] }); rep.protect = {}
+  const pd = docOf(T(), rep), ins = { op: 'insertRows', sheet: 't', rids: [9], at: [1] }, moved = C.shiftCharts(pd, 't', 'row', 1, 1)
+  eq([moved.length, decide(protectionHits(pd, [ins, ...moved]))], [1, 'allow'], 'a protected report with a chart does not stop a row going into its dataset')
+  const sly = copy(moved); sly[0].props['chartData:q'].series[0].text = 'Profit'
+  const look = [ins, C.putChart('r', 'q', { look: { kind: 'pie' } })]
+  eq([decide(protectionHits(pd, [ins, ...sly])), decide(protectionHits(pd, look)), decide(protectionHits(pd, moved))], ['block', 'block', 'block'], '…and nothing else about the chart gets through with it')
+
+  // labels
+  const six = sheetOf([['A', 'B', 'C', 'D', 'E', 'F', 'V'], ...[1, 2, 3].map((i) => [...['a', 'b', 'c', 'd', 'e', 'f'].map((q) => q + i), i])])
+  eq(draw(docOf(six), { look: { kind: 'bar' }, data: { cats: 'A2:F4', series: [{ id: 's1', values: 'G2:G4' }] } }).cats, ['b1 c1 d1 e1 f1', 'b2 c2 d2 e2 f2', 'b3 c3 d3 e3 f3'], 'six columns of labels: each stays with its row')
+  const fold = sheetOf([['N', 'o', 1], [null, 'b', 2], ['S', 'r', 3]]); fold.rowOutline = { hidden: [[0, 0]], levels: [[0, 0, 1]] }
+  eq(draw(docOf(fold), { look: { kind: 'bar' }, data: { cats: 'A1:B3', series: [{ id: 's1', values: 'C1:C3' }] } }).cats, ['N b', 'S r'], 'a Region whose own row is folded away still names the next')
+  const two = sheetOf([['N', null, 'S', null], ['o', 'b', 'r', 'i'], [1, 2, 3, 4]]); put(two, { kind: 'bar' }, { cats: 'A1:D2', series: [{ id: 's1', values: 'A3:D3' }] })
+  const lv = new TextDecoder().decode((await readZip((await exportXlsx(docOf(two), {})).bytes)).get('xl/charts/chart1_1.xml')).match(/<c:multiLvlStrCache>.*<\/c:multiLvlStrCache>/)![0]
+  ok(lv.includes('ptCount val="4"') && lv.match(/<c:lvl>/g)!.length === 2 && lv.indexOf('>i<') < lv.indexOf('>N<'), 'two rows of labels in Excel: four points of two levels')
+
+  // Excel's last row
+  const col = docOf(T(), put(sheetOf([['r']]), { kind: 'bar' }, { on: 't', series: [{ id: 's1', values: 'B1:B1048576' }] }))
+  const at = (n: number) => C.shiftCharts(col, 't', 'row', 1, n).map((p: any) => p.props['chartData:q'].series[0].values)
+  eq([at(1), at(-1)], [[], []], 'a whole column stays one when rows come and go')
+  ok(new TextDecoder().decode((await readZip((await exportXlsx(col, {})).bytes)).get('xl/charts/chart2_1.xml')).includes("$B$2:$B$1048576"), '…and does not run past the last row of Excel')
+
+  // made to be slow
+  const { elements } = await import('../dash/src/xlsx.ts') as any
+  const wide = sheetOf([['x', 1]]); wide.cells.XFD1048576 = { v: 1 }
+  let t0 = Date.now(); draw(docOf(wide), { look: { kind: 'bar' }, data: { cats: 'A1:E1048576', series: [{ id: 's', values: 'A1:A10' }] } })
+  ok(Date.now() - t0 < 700, `a million labels for ten numbers: ${Date.now() - t0} ms`)
+  t0 = Date.now(); for (const q of ['<c '.repeat(30_000), `<c${' '.repeat(30_000)}`, '<c >'.repeat(30_000)]) [...elements(q, 'c')]
+  ok(Date.now() - t0 < 700, `tags that never end: ${Date.now() - t0} ms`)
+  eq([...elements('<x:c r="1"/><c/><c a="/">t</c><c\n>u</c ><c a="b" />', 'c')].map((e: any) => [e.a.size, e.body]), [[1, ''], [0, ''], [1, 't'], [0, 'u'], [1, '']], '…and those that do are read as before')
+  const base = docOf(put(sheetOf([['a', 1], ['b', 2]]), { kind: 'bar' }, { cats: 'A1:A2', series: [{ id: 's1', values: 'B1:B2' }] })), parts = await readZip((await exportXlsx(base, {})).bytes)
+  for (const [say, junk] of [['outlines', (q: string) => q.replace('<c:ser>', `<c:ser><c:spPr>${'<a:ln >'.repeat(40_000)}</c:spPr>`)], ['charts', (q: string) => q.replace('<c:ser>', `${'<aChart '.repeat(40_000)}<c:ser>`)]] as Array<[string, (q: string) => string]>) {
+    const z = await writeZip([...parts].map(([name, b]: any) => ({ name, data: /charts\/chart/.test(name) ? new TextEncoder().encode(junk(new TextDecoder().decode(b))) : b })), {})
+    t0 = Date.now(); await importXlsx(z, { layout: 'auto' } as any).catch(() => {}); ok(Date.now() - t0 < 1500, `a chart full of ${say} with no end: ${Date.now() - t0} ms`)
+  }
+  const left = { left: 15 }, rd = workbookReader(docOf(six), null)('g'), ten = { series: [{ id: 's', values: 'G2:G4,A2:F3' }] }
+  const first = C.viewOf({ id: 'q', at: {}, look: { kind: 'bar' } }, ten, rd, left), second = C.viewOf({ id: 'q', at: {}, look: { kind: 'bar' } }, ten, rd, left)
+  eq([first.dead, second.dead, second.notes.length], [false, true, 1], 'the charts of one sheet share a limit, and one over it says so')
 }
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)

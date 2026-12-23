@@ -4,11 +4,10 @@
 // plot as on screen (sheetchartui.ts), as markup.
 
 import { chartHeading, mountPlot, optionFor, chartPlan, type ChartBinding } from './chart.ts'
-import { computedColumns } from './links.ts'
 import type { CanvasSheet, DashDoc, TableSheet } from './model.ts'
-import { chartsOn, isTableData, viewOf, type ChartAt } from './sheetchart.ts'
+import { chartsOn, isTableData, SHEET_CELLS, viewOf, type ChartAt } from './sheetchart.ts'
 import { titleOf } from './sheetcharttitle.ts'
-import { workbookReader } from './sheetchartread.ts'
+import { chartColumns, workbookReader } from './sheetchartread.ts'
 
 export interface PrintedChart { at: ChartAt; title: string; notes: string[]; svg: string }
 
@@ -30,7 +29,7 @@ function still(option: Record<string, unknown>, w: number, h: number): string {
 export function printedCharts(doc: DashDoc, sheet: CanvasSheet, tall: (at: ChartAt) => number): PrintedChart[] {
   const all = chartsOn(sheet)
   if (!all.length || typeof document === 'undefined' || typeof XMLSerializer === 'undefined') return []
-  const read = workbookReader(doc, null)
+  const read = workbookReader(doc, null), left = { left: SHEET_CELLS }
   return all.map((ch): PrintedChart => {
     const at = { ...ch.at, h: Math.max(60, Math.round(tall(ch.at))) }
     let title = '', notes: string[] = [], option: Record<string, unknown> | null = null
@@ -38,9 +37,9 @@ export function printedCharts(doc: DashDoc, sheet: CanvasSheet, tall: (at: Chart
       const id = ch.data.table, tb = doc.sheets.find((x): x is TableSheet => x.id === id && x.kind === 'table')
       const bind = { ...ch.look, x: String(ch.look.x ?? ''), series: Array.isArray(ch.look.series) ? ch.look.series : [] } as ChartBinding
       const plan = tb && chartPlan(tb, bind)
-      if (tb && plan?.drawable) { option = optionFor(tb, plan.bind, computedColumns(doc, tb)); title = typeof bind.title === 'string' ? bind.title : chartHeading(tb, plan.bind) }
+      if (tb && plan?.drawable) { option = optionFor(tb, plan.bind, chartColumns(doc, tb, undefined, read)); title = typeof bind.title === 'string' ? bind.title : chartHeading(tb, plan.bind) }
     } else {
-      const v = viewOf(ch, ch.data, read(ch.data.on ?? sheet.id))
+      const v = viewOf(ch, ch.data, read(ch.data.on ?? sheet.id), left)
       notes = v.notes; title = titleOf(ch.look, v)
       if (!v.dead) option = optionFor(v.sheet, v.bind)
     }

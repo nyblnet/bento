@@ -128,6 +128,7 @@ import { importDelimited } from './import.ts'
 import { TYPE_LABEL } from './format.ts'
 import { appendKindItems, gateKinds } from './fieldkinds.ts'
 import { computedColumns } from './links.ts'
+import { chartColumns } from './sheetchartread.ts'
 import {
   defaultBinding, bindingFromSelection, renderChart, chartHeading, missingColumns, type ChartBinding,
 } from './chart.ts'
@@ -1120,9 +1121,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       // only while the grid is showing THIS sheet. `grid.computed` is keyed by
       // column id and belongs to `grid.sheet`; handing it to another sheet's
       // chart charts one sheet's formulas under another's column names.
-      sheet.id === shownId
-        ? (grid.computed as Map<string, unknown[]>)
-        : (computedColumns(store.doc, sheet) as Map<string, unknown[]>),
+      // Cells corrected by hand, or with a formula of their own, included.
+      chartColumns(store.doc, sheet, sheet.id === shownId ? (grid.computed as Map<string, unknown[]>) : undefined),
       {
         // THE VIEW VECTOR — the same one the footer totals read in grid.ts. A
         // sort permutes it and every total is unchanged; a filter shortens it

@@ -12,11 +12,10 @@
 import { chartTypeOf, onSecondary, optionFor, seriesTypeOf, type ChartBinding, type ChartType } from './chart.ts'
 import { colToLetters } from './a1.ts'
 import { safeColor } from './color.ts'
-import { computedColumns } from './links.ts'
 import { placementOf } from './placement.ts'
 import type { CanvasSheet, DashDoc, Sheet, TableSheet } from './model.ts'
-import { asColumns, boxesOf, boxRef, chartsOn, isTableData, putChart, DEFAULT_SIZE, type CellsData, type ChartAt, type ChartLook, type SheetChart, type SeriesRef } from './sheetchart.ts'
-import { workbookReader } from './sheetchartread.ts'
+import { asColumns, boxesOf, boxRef, LAST_ROW, chartsOn, isTableData, putChart, DEFAULT_SIZE, type CellsData, type ChartAt, type ChartLook, type SheetChart, type SeriesRef } from './sheetchart.ts'
+import { chartColumns, workbookReader } from './sheetchartread.ts'
 import { attr, element, elements, escapeXml, relTargets, resolvePart, unescapeXml } from './xlsx.ts'
 import { t } from './i18n.ts'
 
@@ -108,11 +107,14 @@ const NEAREST: Record<string, ChartType> = { radarChart: 'line', bubbleChart: 's
  *  pattern with an end tag in it goes over the whole part again for every start tag. */
 function* groupsOf(area: string): Generator<[string, string]> {
   let open: { name: string; at: number } | null = null
-  for (const m of area.matchAll(/<(\/?)(?:[\w.-]+:)?(\w+Chart)\b[^>]*>/g)) {
+  for (const m of area.matchAll(/<(\/?)(?:[\w.-]+:)?(\w+Chart)\b[^<>]*>/g)) {
     if (!m[1]) open ??= m[0].endsWith('/>') ? null : { name: m[2], at: m.index + m[0].length }
     else if (open?.name === m[2]) { yield [open.name, area.slice(open.at, m.index)]; open = null }
   }
 }
+
+/** what comes before the first such element: a fill is written before its outline */
+const before = (xml: string, name: string): string => { const i = xml.search(new RegExp(`<(?:[\\w.-]+:)?${name}[\\s/>]`)); return i < 0 ? xml : xml.slice(0, i) }
 
 function readChart(xml: string): Omit<FoundChart, 'anchor'> | null {
   const area = element(xml, 'plotArea')?.body
@@ -139,7 +141,7 @@ function readChart(xml: string): Omit<FoundChart, 'anchor'> | null {
       const tx = element(s.body, 'tx')?.body ?? '', name = element(tx, 'f')?.body, cached = element(tx, 'v')?.body
       const v = element(s.body, type === 'scatter' ? 'yVal' : 'val')?.body ?? '', k = element(s.body, type === 'scatter' ? 'xVal' : 'cat')?.body ?? ''
       const sp = element(s.body.split(/<(?:[\w.-]+:)?(?:marker|dPt|dLbls|cat|val|xVal|yVal)[\s>]/)[0], 'spPr')?.body
-      const fill = sp && element(sp.replace(/<(?:[\w.-]+:)?ln[\s>][\s\S]*?<\/(?:[\w.-]+:)?ln\s*>/, (m) => (type === 'line' ? m : '')), 'srgbClr')
+      const fill = sp && element(type === 'line' ? sp : before(sp, 'ln'), 'srgbClr')
       const hex = fill && attr(fill.a, 'val')
       series.push({
         values: element(v, 'f') && unescapeXml(element(v, 'f')!.body), ...(name ? { name: unescapeXml(name) } : {}), ...(cached !== undefined ? { text: unescapeXml(cached) } : {}),
@@ -325,7 +327,7 @@ function chartXml(doc: DashDoc, sheet: CanvasSheet, ch: SheetChart, nameOf: (id:
     const id = ch.data.table, tb = doc.sheets.find((x): x is TableSheet => x.id === id && x.kind === 'table')
     if (!tb || !Array.isArray(ch.look.series)) return null
     bind = ch.look as ChartBinding
-    const comp = computedColumns(doc, tb), p = placementOf(tb)
+    const comp = chartColumns(doc, tb), p = placementOf(tb)
     const option = optionFor(tb, { ...bind, allowLine: true, kind: 'bar', variant: undefined, series: bind.series.filter((x) => tb.columns.some((q) => q.id === x)) }, comp)
     const cats = (option.xAxis as { data: string[] }).data, rows = tb.rids.reduce((n, [, k]) => n + k, 0)
     // summed by its labels, or a table that is not on this sheet: the numbers themselves
@@ -345,7 +347,8 @@ function chartXml(doc: DashDoc, sheet: CanvasSheet, ch: SheetChart, nameOf: (id:
   } else {
     const data = ch.data, on = data.on ?? sheet.id, src = read(on), to = nameOf(on)
     if (!src || !to) return null
-    const f = (ref: string): string | null => { const b = boxesOf(ref); return b && b.map((x) => absolute(to.name, boxRef({ ...x, top: x.top + to.down, bottom: x.bottom + to.down }))).join(',') }
+    // (a whole column of a dataset is one row down in Excel, and must not end below its last)
+    const f = (ref: string): string | null => { const b = boxesOf(ref)?.filter((x) => x.top + to.down <= LAST_ROW); return b?.length ? b.map((x) => absolute(to.name, boxRef({ ...x, top: x.top + to.down, bottom: Math.min(LAST_ROW, x.bottom + to.down) }))).join(',') : null }
     const cells = (ref: string): unknown[] => { const l: unknown[] = []; for (const b of boxesOf(ref) ?? []) for (let r = b.top; r <= b.bottom; r++) for (let c = b.left; c <= b.right; c++) { if (l.length > CACHE_MAX) return []; l.push(src.rd.value(r, c)) } return l }
     const paren = (s: string): string => escapeXml(s.includes(',') ? `(${s})` : s)
     let cat = ''
@@ -356,8 +359,10 @@ function chartXml(doc: DashDoc, sheet: CanvasSheet, ch: SheetChart, nameOf: (id:
         const cache = v.length ? lit(v.map((x) => (nums ? (typeof x === 'number' ? x : null) : x == null ? '' : String(x))), nums, 'Cache') : ''
         const box = boxesOf(data.cats)!, wide = box[0].right > box[0].left && box[0].bottom > box[0].top
         if (wide && !scatter) { // Region and City: Excel's own kind of label, the inner one first
-          const w = box[0].right - box[0].left + 1, n = v.length / w
-          cat = `<c:multiLvlStrRef><c:f>${paren(c)}</c:f>${v.length ? `<c:multiLvlStrCache><c:ptCount val="${n}"/>${Array.from({ length: w }, (_, k) => `<c:lvl>${Array.from({ length: n }, (_, i) => { const x = v[i * w + (w - 1 - k)]; return x === null || x === undefined || x === '' ? '' : `<c:pt idx="${i}"><c:v>${escapeXml(String(x))}</c:v></c:pt>` }).join('')}</c:lvl>`).join('')}</c:multiLvlStrCache>` : ''}</c:multiLvlStrRef>`
+          const at = boxesOf(data.series[0]?.values)?.[0], upright = !at || at.bottom - at.top >= at.right - at.left
+          const w = (upright ? box[0].right - box[0].left : box[0].bottom - box[0].top) + 1, n = v.length / w
+          if (!upright && box.length > 1) v.length = 0 // (each block is a grid of its own: Excel reads the cells)
+          cat = `<c:multiLvlStrRef><c:f>${paren(c)}</c:f>${v.length ? `<c:multiLvlStrCache><c:ptCount val="${n}"/>${Array.from({ length: w }, (_, k) => `<c:lvl>${Array.from({ length: n }, (_, i) => { const x = v[upright ? i * w + (w - 1 - k) : (w - 1 - k) * n + i]; return x === null || x === undefined || x === '' ? '' : `<c:pt idx="${i}"><c:v>${escapeXml(String(x))}</c:v></c:pt>` }).join('')}</c:lvl>`).join('')}</c:multiLvlStrCache>` : ''}</c:multiLvlStrRef>`
         } else cat = nums ? `<c:numRef><c:f>${paren(c)}</c:f>${cache}</c:numRef>` : `<c:strRef><c:f>${paren(c)}</c:f>${cache}</c:strRef>`
       }
     }

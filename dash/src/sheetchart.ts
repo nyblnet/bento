@@ -25,7 +25,7 @@ import { isTemporalPattern } from './datetime.ts'
 import { canvasShown } from './canvascell.ts'
 import type { CanvasCell, CanvasSheet, Column, DashDoc, Sheet, TableSheet } from './model.ts'
 import { outlineOf, runAt, type Runs } from './outline.ts'
-import type { Patch } from './store.ts'
+import { readCell, type Patch } from './store.ts'
 import { isUnsafeKey } from './sync/safekey.ts'
 import { t } from './i18n.ts'
 
@@ -122,6 +122,10 @@ export function dropChart(sheet: CanvasSheet, id: string): Patch {
 }
 
 // --- references --------------------------------------------------------------
+
+/** Excel's last row and column. */
+export const LAST_ROW = 1048575
+const LAST_COL = 16383
 
 /** The boxes of a reference, or null when any of it is not one (`#REF!`). */
 export function boxesOf(ref: string | undefined): Box[] | null {
@@ -278,6 +282,8 @@ export function rangeText(l: Layout): string {
 
 /** Cells of one chart that are read; a chart of more says so instead. */
 const MAX_CELLS = 1_000_000
+/** …and of all the charts of one sheet */
+export const SHEET_CELLS = 5_000_000
 /** Points of one series: every row there is. */
 const MAX_POINTS = 1_048_576
 /** Points that are drawn; more are thinned, keeping each stretch's highest and lowest. */
@@ -305,7 +311,7 @@ function* walk(boxes: Box[], hid: { rows: Runs; cols: Runs }): Generator<[number
 
 /** A chart of cells as the sheet and binding chart.ts draws. `source` is the sheet the
  *  cells are on; absent when it has been deleted. */
-export function viewOf(ch: SheetChart, data: CellsData, source: { sheet: Sheet; rd: CellReader; used?: { rows: number; cols: number } } | null): ChartView {
+export function viewOf(ch: SheetChart, data: CellsData, source: { sheet: Sheet; rd: CellReader; used?: { rows: number; cols: number } } | null, budget: { left: number } = { left: MAX_CELLS }): ChartView {
   const notes: string[] = []
   const gone = (): ChartView => ({ sheet: { id: ch.id, name: '', kind: 'table', rids: [], columns: [], data: {}, steps: [] }, bind: { x: 'x', series: [], kind: 'bar' }, notes, dead: true })
   if (!source) { notes.push(t('The sheet this chart was drawn from has been deleted.')); return gone() }
@@ -319,7 +325,8 @@ export function viewOf(ch: SheetChart, data: CellsData, source: { sheet: Sheet; 
   }
   const size = (b: Box[] | null): number => (b ?? []).reduce((n, x) => n + (x.bottom - x.top + 1) * (x.right - x.left + 1), 0)
   const all = data.series.reduce((n, x) => n + size(inUse(x.values)), 0)
-  if (all > MAX_CELLS) { notes.push(t('This chart takes {n} cells, more than can be drawn. Choose fewer.', { n: all.toLocaleString() })); return gone() }
+  if (all > Math.min(MAX_CELLS, budget.left)) { notes.push(t('This chart takes {n} cells, more than can be drawn. Choose fewer.', { n: all.toLocaleString() })); return gone() }
+  budget.left -= all
   const hid = sheet.kind === 'canvas'
     ? { rows: outlineOf(sheet as CanvasSheet, 'rows').hidden, cols: outlineOf(sheet as CanvasSheet, 'cols').hidden } : { rows: [] as Runs, cols: [] as Runs }
   const text = (r: number, c: number): string => { const v = rd.value(r, c); return blank(v) ? '' : canvasShown(rd.cell(r, c), v) }
@@ -354,22 +361,28 @@ export function viewOf(ch: SheetChart, data: CellsData, source: { sheet: Sheet; 
   // left empty under Region means the Region above it.
   const v0 = inUse(cols[0].s.values)![0], upright = v0.bottom - v0.top >= v0.right - v0.left
   const deep = catBoxes ? (upright ? catBoxes[0].right - catBoxes[0].left : catBoxes[0].bottom - catBoxes[0].top) + 1 : 1
-  const levels = deep > 1 && deep <= MAX_LEVELS && size(catBoxes) > n ? deep : 1
+  const along = (catBoxes ?? []).reduce((k, b) => k + (upright ? b.bottom - b.top : b.right - b.left) + 1, 0)
+  const levels = deep > 1 && (along > 1 || n === 1) ? Math.min(deep, MAX_LEVELS) : 1, skip = levels > 1 ? deep - levels : 0
   const catCells: Array<Array<[number, number]>> = []
-  if (catBoxes && levels === 1) for (const c of walk(catBoxes, hid)) catCells.push([c])
+  // (no more of them than there are points)
+  if (catBoxes && levels === 1) for (const c of walk(catBoxes, hid)) { if (catCells.length >= n) break; catCells.push([c]) }
   else if (catBoxes) {
     const held: Array<[number, number] | undefined> = []
-    for (const b of catBoxes) for (let i = upright ? b.top : b.left; i <= (upright ? b.bottom : b.right); i++) {
-      if (runAt(upright ? hid.rows : hid.cols, i)) continue
-      const row = Array.from({ length: levels }, (_, k): [number, number] => (upright ? [i, b.left + k] : [b.top + k, i]))
+    for (const b of catBoxes) for (let i = upright ? b.top : b.left; i <= (upright ? b.bottom : b.right) && catCells.length < n; i++) {
+      const row = Array.from({ length: levels }, (_, k): [number, number] => (upright ? [i, b.left + skip + k] : [b.top + skip + k, i]))
       row.forEach((c, k) => { if (k === levels - 1 || !blank(rd.value(c[0], c[1]))) { held[k] = c; for (let m = k + 1; m < levels - 1; m++) held[m] = undefined } })
+      // (a Region whose own row is folded away still names the rows below it)
+      if (runAt(upright ? hid.rows : hid.cols, i)) continue
       catCells.push(held.filter((c): c is [number, number] => !!c))
     }
   }
+  // a date typed in Excel is a number with a date's format
+  const dated = ([r, c]: [number, number]): boolean => { const f = rd.cell(r, c)?.format, v = rd.value(r, c); return !!f && isTemporalPattern(f) && /[dy]/i.test(f) && typeof v === 'number' && v > 0 && v < 2_958_466 }
   const xs: Array<string | number> = Array.from({ length: n }, (_, i) => {
     const at = catCells[i]
     if (!at) return catBoxes ? '' : i + 1
     const v = rd.value(at[0][0], at[0][1])
+    if (scatter && typeof v === 'number' && dated(at[0])) return new Date(Math.round((v - 25569) * 1440) * 60_000).toISOString().slice(0, 16)
     return scatter && (typeof v === 'number' || dayOf(v) !== null) ? v as string | number : line(at)
   })
   const isX = (x: string | number): boolean => typeof x === 'number' || x === ''
@@ -447,8 +460,16 @@ export function newTableChart(table: TableSheet, cols: string[]): { look: ChartL
 // --- rows and columns put in and taken out -----------------------------------
 
 const shiftRef = (ref: string, axis: 'row' | 'col', at: number, count: number): string => {
-  const parts = ref.split(',').map((p) => shiftRefsForInsert(p.trim(), axis, at, count))
-  const live = parts.filter((p) => !p.includes(REF_ERR))
+  const last = axis === 'row' ? LAST_ROW : LAST_COL
+  const live = ref.split(',').flatMap((p) => {
+    const was = boxesOf(p)?.[0], to = shiftRefsForInsert(p.trim(), axis, at, count)
+    if (!was) return to.includes(REF_ERR) ? [] : [to]
+    // a whole column stays one: it must neither end past the last row nor above it
+    if (axis === 'row' ? was.top === 0 && was.bottom >= last : was.left === 0 && was.right >= last) return [p.trim()]
+    const b = boxesOf(to)?.[0]
+    if (!b || (axis === 'row' ? b.top : b.left) > last) return []
+    return b.bottom > LAST_ROW || b.right > LAST_COL ? [boxRef({ ...b, bottom: Math.min(b.bottom, LAST_ROW), right: Math.min(b.right, LAST_COL) })] : [to]
+  })
   return live.length ? live.join(',') : REF_ERR
 }
 
@@ -513,6 +534,8 @@ export function asColumns(table: TableSheet, data: CellsData, look: ChartLook): 
  */
 export function chartsToCells(doc: DashDoc, table: TableSheet, host: string, r: number, c: number): { patches: Patch[]; summed: string[] } {
   const patches: Patch[] = [], summed: string[] = [], n = table.rids.reduce((k, [, x]) => k + x, 0)
+  // only labels that occur twice were ever added up (calculated ones: nobody knows here)
+  const repeats = (x: string): boolean => { const col = table.columns.find((q) => q.id === x), v = Array.from({ length: n }, (_, i) => readCell(table.data[x], i)); return !!col?.formula || !!col?.kind || new Set(v).size < n }
   for (const s of doc.sheets) for (const ch of chartsOn(s)) {
     const away = s.id === host ? {} : { on: host }
     if (isTableData(ch.data)) {
@@ -520,7 +543,7 @@ export function chartsToCells(doc: DashDoc, table: TableSheet, host: string, r: 
       const at = (id: string): number => table.columns.findIndex((x) => x.id === id), down = (id: string): string => boxRef({ top: r + 1, bottom: r + n, left: c + at(id), right: c + at(id) })
       const { x, series, aggregate, allowLine: _l, ...look } = ch.look, have = series.filter((id) => at(id) >= 0)
       if (!n || !have.length) continue
-      if (aggregate && aggregate !== 'none') summed.push(typeof look.title === 'string' ? look.title : table.name)
+      if (aggregate && aggregate !== 'none' && x !== undefined && repeats(x)) summed.push(typeof look.title === 'string' ? look.title : table.name)
       patches.push(putChart(s.id, ch.id, { look: { ...look, kind: look.kind }, data: { ...away, ...(x && at(x) >= 0 ? { cats: down(x) } : {}), series: have.map((id) => ({ id: isId(id) ? id : `s${at(id) + 1}`, values: down(id), name: cellRef(r, c + at(id)) })) } }))
     } else if (ch.data.on === table.id) {
       const move = (ref: string): string => boxesOf(ref)?.map((b) => boxRef({ top: b.top + r + 1, bottom: Math.min(1048575, b.bottom + r + 1), left: b.left + c, right: b.right + c })).join(',') ?? ref

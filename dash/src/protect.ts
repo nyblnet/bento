@@ -443,7 +443,21 @@ const sameButF = (a: Record<string, unknown> | null | undefined, b: Record<strin
     typeof a.f === 'string' && typeof b.f === 'string'
 }
 
+/** The cells a chart is drawn from (sheetchart.ts), moved with them and nothing else. */
+const sameButCells = (a: unknown, b: unknown): boolean => {
+  // (in one order: what was read back need not have its keys as they were written)
+  const sorted = (o: Record<string, unknown>): unknown[] => Object.keys(o).sort().map((k) => [k, o[k]])
+  const bare = (v: unknown): string | null => (isObj(v) && Array.isArray(v.series)
+    ? JSON.stringify(sorted({ ...v, on: 0, cats: 'cats' in v, series: v.series.map((s) => (isObj(s) ? sorted({ ...s, values: 0, name: 'name' in s }) : s)) })) : null)
+  const x = bare(a)
+  return x !== null && x === bare(b)
+}
+
 function isRefRewrite(doc: DashDoc, p: Patch): boolean {
+  if (p.op === 'setSheetProps') {
+    const s = sheetById(doc, p.sheet) as unknown as Record<string, unknown> | undefined, keys = Object.keys(p.props)
+    return !!s && !p.drop?.length && keys.length > 0 && keys.every((k) => k.startsWith('chartData:') && sameButCells(s[k], p.props[k]))
+  }
   if (p.op === 'setCanvasCells') {
     const s = sheetById(doc, p.sheet)
     if (!s || s.kind !== 'canvas') return false

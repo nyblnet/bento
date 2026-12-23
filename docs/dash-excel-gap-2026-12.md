@@ -89,6 +89,10 @@ how sheets are stored, shared or calculated, or needs several features at once.
 
 Wildcards fail in `MAXIFS` too, so probably in every function with conditions. None of these shows an error.
 
+**Also silent, in datasets:** a cell corrected by hand, or given its own formula, is not used by a **pivot** (three rows of
+1, 2, 3 with the 2 corrected to 99 still total 6, tested) nor, from reading the code, by a **story**. Dashboards use it, and
+so do charts since this branch.
+
 ### Functions still missing, most used first
 
 1. **Everyday:** INDIRECT, OFFSET, TRUNC, EXACT, CHAR, CODE, CLEAN, RAND, RANDBETWEEN, ISEVEN, ISODD, ISNA, ISNONTEXT,
@@ -143,7 +147,7 @@ Each step stands alone. **Before first publication** means I would not put dash 
 
 | | Step | Why here | Size | Before publication |
 |---|---|---|---|---|
-| 1 | **Right numbers.** The formulas above, adding times, wildcards. Then check every function dash has against documented results, as a test that stays | A spreadsheet that is quietly wrong loses its user for good | M | **yes** |
+| 1 | **Right numbers.** The formulas above, adding times, wildcards, corrected cells in pivots and stories. Then check every function dash has against documented results, as a test that stays | A spreadsheet that is quietly wrong loses its user for good | M | **yes** |
 | 2 | **Excel workbooks stay alive.** Cross-sheet formulas and names calculate after import | Every real model has several sheets | M | **yes** |
 | 3 | **Rows and columns.** Insert, delete and hide, moving formulas, charts, merges and names, also while others edit; the right-click menu; freeze panes | The first thing anybody tries | L | **yes** |
 | 4 | **Sort and filter** cells where they are, and in a placed table; tables that grow | The commonest job after typing | M | **yes** |

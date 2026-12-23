@@ -5,12 +5,32 @@
 
 import { cellKey, recalcWorkbook, workbookSources } from './cellformula.ts'
 import { canvasKey, canvasUsed } from './canvascell.ts'
-import { computedColumns } from './links.ts'
+import { computedColumns, ridAt } from './links.ts'
+import { readCell } from './store.ts'
 import type { CanvasSheet, DashDoc, Sheet, TableSheet } from './model.ts'
 import { placedExtent, placedHit, placedList, placedReader } from './placedgrid.ts'
 import type { CellReader } from './sheetchart.ts'
 
 export interface SheetRead { sheet: Sheet; rd: CellReader; used: { rows: number; cols: number } }
+
+/**
+ * A dataset's columns as a chart must read them: with the cells corrected by hand and
+ * the cells that hold a formula of their own, which are kept beside the columns and not
+ * in them. Read from the columns alone, a chart showed other numbers than its table.
+ */
+export function chartColumns(doc: DashDoc, tb: TableSheet, base: Map<string, unknown[]> = computedColumns(doc, tb) as Map<string, unknown[]>, read: (id: string) => SheetRead | null = workbookReader(doc, null)): Map<string, unknown[]> {
+  const over = Object.entries(tb.cells ?? {}).filter(([, o]) => o && ('v' in o || typeof o.f === 'string'))
+  if (!over.length) return base
+  const out = new Map(base), own = new Set<string>(), rows = new Map<number, number>(), n = tb.rids.reduce((k, [, c]) => k + c, 0)
+  for (let r = 0; r < n; r++) rows.set(ridAt(tb, r), r)
+  for (const [key, o] of over) {
+    const i = key.lastIndexOf(':'), id = key.slice(0, i), r = rows.get(Number(key.slice(i + 1))), c = tb.columns.findIndex((x) => x.id === id)
+    if (r === undefined || c < 0) continue
+    if (!own.has(id)) { own.add(id); const v = base.get(id); out.set(id, Array.from({ length: n }, (_, k) => (v ? v[k] : readCell(tb.data[id], k)))) }
+    out.get(id)![r] = typeof o.f === 'string' && o.f.trim() ? read(tb.id)?.rd.value(r, c) ?? null : o.v ?? null
+  }
+  return out
+}
 
 /** `shown`: the sheet on screen, which the grid has already calculated. */
 export function workbookReader(doc: DashDoc, shown: { id: string; value: (r: number, c: number) => unknown } | null): (id: string) => SheetRead | null {

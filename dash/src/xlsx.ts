@@ -181,10 +181,12 @@ const NS = '(?:[A-Za-z0-9_.-]+:)?'
 export function* elements(xml: string, name: string): Generator<{ a: Attrs; body: string }> {
   // Start tag and end tag by a pattern each: one pattern for both read the rest of the
   // file again for every start tag that has no end.
-  const open = new RegExp(`<${NS}${name}(\\s[^>]*?)?\\s*(/?)>`, 'g'), shut = new RegExp(`</${NS}${name}\\s*>`, 'g')
+  // (`<` cannot be inside a tag: without that, a tag with no end was read to the end
+  // of the file, for each of them.)
+  const open = new RegExp(`<${NS}${name}(\\s[^<>]*|/)?>`, 'g'), shut = new RegExp(`</${NS}${name}\\s*>`, 'g')
   let m: RegExpExecArray | null, more = true
   while ((m = open.exec(xml))) {
-    if (m[2]) { yield { a: attrs(m[1] ?? ''), body: '' }; continue }
+    if (m[1]?.endsWith('/')) { yield { a: attrs(m[1].slice(0, -1)), body: '' }; continue }
     if (!more) continue
     shut.lastIndex = open.lastIndex
     const e = shut.exec(xml)
@@ -1749,8 +1751,8 @@ export async function importXlsx(
     became.set(name.toLowerCase(), id)
     if (drawn.more) findings.push({ code: 'chart-dropped', sheet: name, message: t('Charts not imported from “{sheet}” because dash does not draw their kind: {n}.', { sheet: name, n: drawn.more }) })
     const put = (read: TableSheet | CanvasSheet): void => {
-      const rows = [...xml.matchAll(/<(?:[\w.-]+:)?row\s([^>]*)>/g)].filter((m) => /\shidden="(?:1|true)"/.test(` ${m[1]}`)).map((m) => Number(/\br="(\d+)"/.exec(m[1])?.[1]) - 1)
-      const cs = [...xml.matchAll(/<(?:[\w.-]+:)?col\s([^>]*)>/g)].filter((m) => /\shidden="(?:1|true)"/.test(` ${m[1]}`)).map((m): [number, number] => [Number(/\bmin="(\d+)"/.exec(m[1])?.[1]) - 1, Number(/\bmax="(\d+)"/.exec(m[1])?.[1]) - 1])
+      const rows = [...xml.matchAll(/<(?:[\w.-]+:)?row\s([^<>]*)>/g)].filter((m) => /\shidden="(?:1|true)"/.test(` ${m[1]}`)).map((m) => Number(/\br="(\d+)"/.exec(m[1])?.[1]) - 1)
+      const cs = [...xml.matchAll(/<(?:[\w.-]+:)?col\s([^<>]*)>/g)].filter((m) => /\shidden="(?:1|true)"/.test(` ${m[1]}`)).map((m): [number, number] => [Number(/\bmin="(\d+)"/.exec(m[1])?.[1]) - 1, Number(/\bmax="(\d+)"/.exec(m[1])?.[1]) - 1])
       hid.set(name.toLowerCase(), { rows, cols: cs })
       if (drawn.charts.length) found.push({ on: read.kind === 'canvas' ? id : '', name, at: sheets.length + 1, charts: drawn.charts })
       if (Object.keys(setup).length) (read as unknown as Record<string, unknown>).pageSetup = setup
