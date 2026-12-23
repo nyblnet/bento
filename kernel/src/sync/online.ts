@@ -11,7 +11,7 @@
 // length. See docs/collab-design.md.
 
 import type { Op, SyncStateJSON } from './crdt.ts'
-import { isOp } from './crdt.ts'
+import { isOp, RELAY_FRAME } from './crdt.ts'
 import type { Frame, HostStore, RefusalCode, SyncDoc, SyncSession, Transport } from './session.ts'
 import { lsGet, lsSet } from '../storage.ts'
 import { docStore, getJSON, setJSON } from '../docstore.ts'
@@ -692,7 +692,10 @@ export class OnlineTransport implements Transport {
     const want = byText ? env.got! : typeof env.bytes === 'number' ? env.bytes : null
     const size = (o: Outbound) => (byText ? o.text.length : o.bytes)
     const head = this.awaitingAck[0] ?? null
-    if (want === null) return head // room-full carries no size — order is all we have
+    // room-full carries no size — order is all we have. Too-large costs the edit its
+    // content (session.refused), so there the frame must be over the limit itself; one
+    // whose size matches `got` is.
+    if (want === null) return env.code === 'too-large' && head && head.text.length <= RELAY_FRAME ? null : head
     if (head && size(head) === want) return head
     return this.awaitingAck.find((o) => size(o) === want) ?? null
   }
@@ -774,6 +777,11 @@ export class OnlineTransport implements Transport {
       // anything that changed meanwhile starts over: nothing has left `edits` yet
       if (!out || this.ws !== ws || this.paused || this.proofP || this.inReplay) { if (out) this.pump(); return }
       for (const o of out.ops!) this.edits.delete(`${o.a}:${o.s}`)
+      if (out.text.length > RELAY_FRAME) { // one edit, and every relay refuses it: say so without sending it
+        this.hooks.onRefused?.('too-large', out.ops)
+        this.pump()
+        return
+      }
       this.write(out)
     })
   }
