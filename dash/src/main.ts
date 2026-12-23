@@ -107,7 +107,7 @@ import {
 import { rangeKeys, stylePatch } from './cellprops.ts'
 import { openRemoveDuplicates, trimSelection } from './dedupeui.ts'
 import { mountComments, flatComments } from './comments.ts'
-import { backupCopy, mountRecovery, recoveryOffNotice } from './recovery.ts'
+import { backupCopy, keepUnanswered, mountRecovery, recoveryOffNotice } from './recovery.ts'
 import { withUsedWords } from './words.ts'
 import { mountDropOpen } from './dropopen.ts'
 import { Grid, canvasKey, coerceForColumn, CANVAS_MAX_ROWS, CANVAS_MAX_COLS } from './grid.ts'
@@ -1708,7 +1708,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
         // debounced edit would be noise, and the fact does not change during a
         // session — but somebody editing for an hour on the assumption that a
         // crash costs them nothing deserves to know it costs them everything.
-        void putRecovery(backupCopy(store.doc, sync.versions)).then((stored) => {
+        void keepUnanswered(store.doc.docId, sync.edited).then((held) => held || putRecovery(backupCopy(store.doc, sync.versions))).then((stored) => {
           // A REFUSED copy (too large for the per-document store) is a different
           // fact from a browser with no storage, and has its own message — see
           // onRecoveryOff below. Saying "this browser will not keep a backup"
@@ -1759,7 +1759,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       dirty = false; dirtyEl.hidden = true; dirtyEl.title = ''
       // Saved and closed before the timer, the backup was of the work BEFORE this
       // save, and the next opening offered it as if something had been lost.
-      if (backupDue && !isBodySealed()) { backupDue = false; void putRecovery(backupCopy(store.doc, sync.versions)) }
+      if (backupDue && !isBodySealed()) { backupDue = false
+        void keepUnanswered(store.doc.docId, sync.edited).then((held) => held || putRecovery(backupCopy(store.doc, sync.versions)))
+      }
     },
   }
   let wbTag: HTMLElement | null = null
@@ -1813,6 +1815,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   sync.onActor = (actor) => setRidBlock(ridBase(ridBlockFor(actor)))
   // Every file written from here carries the sync state, when it is shared.
   savingFor(store).stamp = (d) => sync.stampInto(d)
+  savingFor(store).wrote = (d) => sync.wrote(d)
   // What the others will not get, or not yet. Nothing said so before.
   sync.onNotice((n) => {
     if (n.code === 'too-large') toast(t('One change is too large to share live. The others don’t have it. Your later changes still reach them.'))

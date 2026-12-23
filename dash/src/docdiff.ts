@@ -12,6 +12,7 @@
 
 import { readCell, type Patch } from './store.ts'
 import { LOCAL_ONLY_DOC_KEYS } from './sync/crdt.ts'
+import { tidy } from './sync/origin.ts'
 import type { CellOverride, ColumnData, DashDoc, Sheet, TableSheet } from './model.ts'
 
 type Bag = Record<string, unknown>
@@ -52,9 +53,13 @@ const TABLE = new Set(['id', 'kind', 'columns', 'data', 'rids', 'cells', 'nextRi
 const CANVAS = new Set(['id', 'kind', 'cells', 'cols', 'rows', 'comments'])
 
 function table(from: TableSheet, to: TableSheet, out: Patch[], loose: boolean): boolean {
-  const sheet = to.id, was = rows(from), now = rows(to)
+  const sheet = to.id
+  if (count(from) > MAX_ROWS || count(to) > MAX_ROWS) return false
+  // a packed column is not written to: it is as it was, beside the same rows, or no edit says it
+  const packed = new Set([...Object.keys(from.data), ...Object.keys(to.data)].filter((c) => from.data[c]?.enc === 'pack' || to.data[c]?.enc === 'pack'))
+  if (packed.size && (!same(from.rids, to.rids) || [...packed].some((c) => !same(from.data[c], to.data[c])))) return loose
+  const was = rows(from), now = rows(to)
   const had = new Set(was), has = new Set(now)
-  if (Object.values(from.data).concat(Object.values(to.data)).some((d) => d.enc === 'pack')) return same(from, to)
   const stay = was.filter((r) => has.has(r))
   if (!loose && !same(stay, now.filter((r) => had.has(r)))) return false // rows changed places: no edit says that
 
@@ -74,7 +79,7 @@ function table(from: TableSheet, to: TableSheet, out: Patch[], loose: boolean): 
     const patch = d ? { ...d.props, ...Object.fromEntries(d.drop.map((k) => [k, undefined])) } : undefined
     if (patch && 'type' in patch && to.data[c]) { out.push({ op: 'setColumn', sheet, col: c, patch, data: copy(to.data[c]) as ColumnData }); continue }
     if (patch) out.push({ op: 'setColumn', sheet, col: c, patch })
-    if (!to.data[c]) continue
+    if (!to.data[c] || packed.has(c)) continue
     const rids: number[] = [], v: unknown[] = []
     for (const r of now) {
       const x = had.has(r) ? readCell(from.data[c], wasAt.get(r)!) ?? null : null, y = readCell(to.data[c], at.get(r)!) ?? null
@@ -98,17 +103,21 @@ function table(from: TableSheet, to: TableSheet, out: Patch[], loose: boolean): 
 function emptied(s: Sheet): Sheet | null {
   if (s.kind === 'canvas') return Object.keys(s.cells ?? {}).length > MAX_LOOSE ? null : { ...s, cells: {} }
   if (s.kind !== 'table' || Object.values(s.data).some((d) => d.enc === 'pack')) return null
-  const n = s.rids.reduce((sum, [, k]) => sum + k, 0)
+  const n = count(s)
   if (n * s.columns.length > MAX_LOOSE) return null
   const data = Object.fromEntries(Object.keys(s.data).map((c) => [c, (s.data[c].enc === 'dict' ? { enc: 'dict', dict: [], idx: Array(n).fill(null) } : { enc: 'raw', v: Array(n).fill(null) }) as ColumnData]))
   const { cells: _c, ...rest } = s
   return { ...rest, data } as TableSheet
 }
 const MAX_LOOSE = 5000
+const count = (s: TableSheet): number => s.rids.reduce((sum, [, k]) => sum + k, 0)
+/** as in a saved state (sync/origin.ts): they are written out one by one */
+const MAX_ROWS = 5_000_000
 
 /** The edits, in order; null when no edits say it. `loose`: to look at, not to
  *  apply, so rows that changed places are no obstacle. */
 export function diffDocs(from: DashDoc, to: DashDoc, loose = false): Patch[] | null {
+  from = tidy(from); to = tidy(to)
   const out: Patch[] = []
   if (from.title !== to.title) out.push({ op: 'setTitle', title: to.title })
   for (const [name, measure] of Object.entries(entries(from.measures as Record<string, unknown>, to.measures as Record<string, unknown>))) {

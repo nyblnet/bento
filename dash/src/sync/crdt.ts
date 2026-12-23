@@ -236,10 +236,14 @@ export function isUnsafeOp(op: Op): boolean {
   return false
 }
 
-/** The highest clock an op may carry, and the highest a peer can push ours to. Apart,
- *  so that whatever one sends, there is room above for everybody's next edits. */
-const MAX_L = 2 ** 50
-const heard = (l: unknown): number => (Number.isSafeInteger(l) ? Math.min(l as number, 2 ** 49) : 0)
+/** The highest clock there is, and the highest a saved or a peer's state can push ours to. */
+export const MAX_L = 2 ** 50
+const NEAR_L = 2 ** 49
+export const heard = (l: unknown): number => (Number.isSafeInteger(l) ? Math.min(l as number, NEAR_L) : 0)
+/** Above NEAR_L, which only a made-up clock reaches, an op counts when it is at most this
+ *  far past ours. So one op cannot use up the room above it: with no higher clock left,
+ *  nobody's next edit could win, and copies stayed different. */
+const L_SPAN = 2 ** 20
 
 /** Is this an op at all: the fields its kind needs, and lists that match? One that
  *  is not threw wherever it was applied, for a parked one at every edit. */
@@ -1667,15 +1671,19 @@ export class DashSync {
       return
     }
     this.vv[op.a] = op.s
-    this.lamport = Math.max(this.lamport, heard(op.l))
-    this.applyEffect(doc, op, res)
+    if (this.hear(op.l)) this.applyEffect(doc, op, res)
     const g = this.gap[op.a]
     while (g && g.length && g[0].s === this.vv[op.a] + 1) {
       const next = g.shift()!
       this.vv[op.a] = next.s
-      this.lamport = Math.max(this.lamport, heard(next.l))
-      this.applyEffect(doc, next, res)
+      if (this.hear(next.l)) this.applyEffect(doc, next, res)
     }
+  }
+  /** Move our clock past theirs; false for one no edit can have (it is delivered, with no effect). */
+  private hear(l: unknown): boolean {
+    if (!Number.isSafeInteger(l) || (l as number) > Math.max(this.lamport, NEAR_L) + L_SPAN) return false
+    this.lamport = Math.max(this.lamport, l as number)
+    return true
   }
 
   private applyEffect(doc: DashDoc, op: Op, res: ApplyResult): void {
@@ -2292,7 +2300,12 @@ export class DashSync {
         // the two inserts the other way round has them from this one.
         for (const [col, arr] of Object.entries(op.vals ?? {})) {
           const r = this.reg(node, vKey(col)), cb = this.births[colNode(op.sh, col)]
-          if (!sheet.data[col] || (r && regNewer(r, stamp)) || (cb && !regNewer(stamp, cb))) continue
+          if ((r && regNewer(r, stamp)) || (cb && !regNewer(stamp, cb))) continue
+          if (!sheet.data[col]) { // its column is not here: kept for it, as below
+            const st = (this.stash[node] ??= {}), cur = st[vKey(col)]
+            if (!cur || !regNewer(cur.r, stamp)) st[vKey(col)] = { v: clone(arr[i] ?? null), r: clone(stamp) }
+            continue
+          }
           applyPatch(doc, { op: 'setCells', sheet: op.sh, col, rids: [rid], v: [clone(arr[i] ?? null)] })
         }
         continue

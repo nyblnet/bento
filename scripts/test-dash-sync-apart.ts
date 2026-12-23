@@ -27,6 +27,8 @@ const rids = (w: any): number[] => table(w).rids.flatMap(([a, n]: any) => Array.
 const cols = (w: any): string => table(w).columns.map((c: any) => c.id).join()
 /** both have both, and are the same */
 const together = (a: any, b: any, ms = 6000) => until(() => a.see() === b.see(), ms)
+/** no edits, no positions, no text: how far the clock had got (or, before that was kept, nothing) */
+const clockOnly = (f: any) => { const { v: _v, lamport: _l, o: _o, h: _h, ...rest } = f.collab.sync ?? {}; return Object.values(rest).every((x: any) => !Object.keys(x).length) }
 const reopen = (w: any) => { const f = copy(w.file()); w.close(); return new Win(f) }
 
 if (!LIVES) {
@@ -265,7 +267,7 @@ console.log('\nwhat a file carries')
   const F = await sharedBook(); let A: any = new Win(F)
   A.commit({ op: 'setCanvasCells', sheet: 'g', cells: Object.fromEntries(Array.from({ length: 30_000 }, (_, i) => [`B${i + 1}`, { v: words(60, i) }])) })
   const f = copy(A.file())
-  ok(f.collab.sync === undefined, 'past the budget the state is left out')
+  ok(clockOnly(f), 'past the budget the state is left out: only the clock is in the file')
   A.close(); A = new Win(f).join(); A.set('A1', 'fine')
   ok(await until(() => A.tr.status === 'open', 4000) && A.cell('B30000') !== undefined && A.file().collab.sync !== undefined, 'and the file opens, edits, joins and saves')
 }
@@ -280,7 +282,7 @@ console.log('\nwhat a file carries')
   const F = await sharedBook(); let A: any = new Win(F); A.set('B1', 'before')
   const old = copy(A.doc); old.sheets[0].cells.B1.v = 'an earlier version'; delete old.collab.sync
   A.store.replaceDoc(old)
-  ok(A.file().collab.sync === undefined, 'a version put back in place of the content is not described by the state, so the file carries none')
+  { const f = A.file(); ok(clockOnly(f) && !JSON.stringify(f).includes('before'), 'a version put back in place of the content is not described by the state, so the file carries none, only the clock') }
   A.close()
 }
 }

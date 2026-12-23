@@ -102,8 +102,81 @@ console.log('undo, after others went on')
   same(a2, b, 'both windows show the same'); a2.close()
   b.set('Z1', 1); await settle(40)
   const a3 = new Win(file), r3 = restore(a3, file, backup); a3.join(); await live(a3); await settle(80)
-  eq(r3.undo?.(), false, 'once the room has come in after a restore, there is no undo that could take its work away')
-  same(a3, b, '…and nothing was changed by asking'); a3.close(); b.close()
+  ok(r3.undo?.(), 'restored before the room was heard, undone after'); await settle(80)
+  eq([a3.cell('A2'), a3.cell('A3'), a3.cell('Z1')], ['theirs since', undefined, 1], '…only what the restore did is taken back')
+  same(a3, b, '…for both'); a3.close(); b.close()
+}
+console.log('restored and undone with no connection, then joined')
+{
+  const file = await sharedBook()
+  const a = new Win(file).join(), b = new Win(file).join(); await settle(80)
+  a.commit({ op: 'insertRows', sheet: 't', rids: [900], at: [1], values: { a: ['delivered'] } }); await settle(60)
+  a.leave(); a.set('A1', 'mine'); a.commit({ op: 'setCells', sheet: 't', col: 'a', rids: [2], v: ['mine'] })
+  const backup = crash(a)
+  b.set('A1', 'THEIRS'); b.commit({ op: 'setCells', sheet: 't', col: 'a', rids: [2], v: ['THEIRS'] }); await settle(60)
+  const a2 = new Win(file), r = restore(a2, file, backup); r.undo?.(); a2.join(); await live(a2); await settle(80)
+  ok(b.cell('A1') === 'THEIRS' && /"THEIRS"/.test(JSON.stringify(b.doc.sheets[1])), 'what the other person typed meanwhile is not put back')
+  ok(/"delivered"/.test(JSON.stringify(b.doc.sheets[1])), '…nor is a row taken away that the room had before the restore')
+  same(a2, b, 'both windows show the same'); a2.close(); b.close()
+}
+console.log('a change of type, a measure and a width')
+for (const early of [true, false]) {
+  const file = await sharedBook()
+  const a = new Win(file).join(), b = new Win(file).join(); await settle(80); a.leave()
+  a.commit({ op: 'setColumn', sheet: 't', col: 'b', patch: { type: 'text' }, data: { enc: 'dict', dict: ['1', '2', '3', '4'], idx: [0, 1, 2, 3] } })
+  a.commit({ op: 'setCells', sheet: 't', col: 'c', rids: [1], v: ['mine'] })
+  a.commit({ op: 'setMeasure', name: 'm', measure: { name: 'm', formula: 'SUM(b)' } }); a.commit({ op: 'setCanvasSizes', sheet: 'g', cols: { B: 200 } })
+  const backup = crash(a)
+  b.commit({ op: 'setCells', sheet: 't', col: 'b', rids: [2], v: [777] })
+  b.commit({ op: 'setColumn', sheet: 't', col: 'c', patch: { type: 'number' }, data: { enc: 'raw', v: [1, 2, 3, 4] } })
+  b.commit({ op: 'setMeasure', name: 'm', measure: { name: 'm', formula: 'MAX(b)' } }); b.commit({ op: 'setCanvasSizes', sheet: 'g', cols: { B: 90 } }); await settle(60)
+  const a2 = new Win(file); let r: any
+  if (early) r = restore(a2, file, backup)
+  a2.join(); await live(a2); if (!early) r = restore(a2, file, backup); await settle(80)
+  const t = b.doc.sheets[1].data.b
+  ok(`${t.enc === 'dict' ? t.dict[t.idx[1]] : t.v[1]}` === '777', `their first edit in a column whose type was changed stays (${early ? 'restored' : 'joined'} first)`)
+  const w = r.kept.map((k: any) => k.where)
+  ok(['Table!B 2', 'Table!C 1', 'm', 'Grid!B'].every((x) => w.includes(x)), `…and everything of A’s that did not go in is named (${w.join(', ')})`)
+  same(a2, b, 'both windows show the same'); a2.close(); b.close()
+}
+console.log('a file too large for its sync state')
+{
+  const file = await sharedBook(), a = new Win(file).join(), b = new Win(file).join(); await settle(80)
+  a.set('A2', 'old'); a.commit({ op: 'deleteRows', sheet: 't', rids: [2] }); await settle(60)
+  const saved = copy(a.doc); a.session.stampInto(saved, { budget: 10 }); a.session.wrote?.(saved)
+  ok(!saved.collab.sync || !/"y"|A2/.test(JSON.stringify(saved.collab.sync)), 'it holds no edits and no text')
+  a.leave(); a.set('A2', 'NEW WORK'); const backup = crash(a)
+  const a2 = new Win(saved).join(); await live(a2); restore(a2, saved, backup); await settle(100)
+  eq([a2.cell('A2'), b.cell('A2')], ['NEW WORK', 'NEW WORK'], 'restored work is later than what was in the file, for both')
+  same(a2, b, 'both windows show the same'); a2.close(); b.close()
+}
+console.log('every pause, with no file to write to')
+{
+  const file = await sharedBook(), a = new Win(file), saving = await import('../dash/src/saving.ts') as any
+  for (let i = 0; i < 6; i++) { a.set('A2', i); await saving.saveRevision(a.store, async () => 'nothing', () => 'nowhere', { adopt() {}, clean() {} }) }
+  for (let i = 0; i < 6; i++) { a.set('A3', i); a.file() }
+  a.set('A4', 1); const backup = crash(a), a2 = new Win(file)
+  eq(restore(a2, file, backup).how, 'edits', 'the file that was opened is still the one the backup was made on'); a2.close()
+}
+console.log('what says the same as nothing')
+{
+  const file = await sharedBook({ names: { rate: { sheet: 'g', cell: 'A1' } }, measures: { m: { name: 'm', formula: 'SUM(b)' } } })
+  for (const [what, edit] of [['the last name taken away', { op: 'setDocProps', props: { names: {} } }], ['a name spelled another way', { op: 'setDocProps', props: { names: { Rate: { sheet: 'g', cell: 'A1' } } } }], ['the last measure taken away', { op: 'setMeasure', name: 'm' }]] as const) {
+    const a = new Win(file); a.commit(edit); a.set('A2', 'x'); const backup = crash(a), a2 = new Win(file)
+    const r = restore(a2, file, backup); eq([r.how, a2.cell('A2')], ['edits', 'x'], what); a2.close()
+  }
+}
+console.log('a made-up clock')
+{
+  for (const l of [2 ** 50, 2 ** 49, 2 ** 49 + 7]) {
+    const file = await sharedBook(), a = new Win(file).join(), b = new Win(file).join(); await settle(80)
+    const op = { a: 'evil', s: 1, l, op: 'cvc', sh: 'g', keys: ['Z9'], v: [{ v: 'EVIL' }], m: [3] }
+    a.session.applyRemote([copy(op)]); b.session.applyRemote([copy(op)])
+    for (let i = 0; i < 3; i++) { a.set('Z8', `a${i}`); await settle(60); b.set('Z8', `b${i}`); await settle(60) }
+    a.set('Z9', 'repaired'); await settle(60)
+    eq([a.cell('Z8'), b.cell('Z8'), a.cell('Z9'), b.cell('Z9')], ['b2', 'b2', 'repaired', 'repaired'], `after an edit with clock 2^49 + ${l - 2 ** 49}, everybody’s next edits still count`)
+    a.close(); b.close()
+  }
 }
 console.log('a crash before the first save since sharing')
 {

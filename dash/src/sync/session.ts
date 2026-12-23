@@ -23,7 +23,7 @@
 import type { Store, Patch } from '../store.ts'
 import type { DashDoc } from '../model.ts'
 import { withUsedWords } from '../words.ts'
-import { DashSync, SYNC_V, DOC_NODE, LOCAL_ONLY_DOC_KEYS, committableList, type Op, type SyncStateJSON } from './crdt.ts'
+import { DashSync, SYNC_V, DOC_NODE, LOCAL_ONLY_DOC_KEYS, committableList, heard, type Op, type SyncStateJSON } from './crdt.ts'
 import { collabOf, copyCanWrite, mintCollab } from './online.ts'
 import { contentHash, readState, sameContent, type SavedSync } from './origin.ts'
 import { mintDiff } from './restore.ts'
@@ -197,7 +197,7 @@ export class SyncSession {
     this.held = null
     this.tainted = false
     this.begun = false
-    this.joined = false
+    this.edited = false
     this.versions = saved?.h ? [saved.h] : []
     if (saved) {
       // saved during/after a shared session: restore the CRDT state so our
@@ -258,10 +258,16 @@ export class SyncSession {
    */
   versions: string[] = []
   private wasFile(h: string) {
-    this.versions = [...this.versions.filter((x) => x !== h), h].slice(-VERSIONS_KEPT)
+    const [opened, ...since] = this.versions
+    if (opened === undefined) this.versions = [h]
+    else if (h !== opened) this.versions = [opened, ...[...since.filter((x) => x !== h), h].slice(1 - VERSIONS_KEPT)]
   }
-  /** has the room been heard out since this workbook was opened? */
-  private joined = false
+  /** A file holds this copy of the workbook. Not every save writes one. */
+  wrote(doc: DashDoc) {
+    if (doc.docId === this.docId) this.wasFile((collabOf(doc)?.sync as SavedSync | undefined)?.h ?? contentHash(doc))
+  }
+  /** has this person changed anything since the workbook was opened? */
+  edited = false
 
   /**
    * The work a crash backup holds, as edits of the file it was made from; null when
@@ -270,27 +276,26 @@ export class SyncSession {
    */
   planRestore(file: DashDoc, backup: DashDoc): Op[] | null {
     const saved = this.savedState(file)
-    if (saved) { const { h: _h, log: _l, ...state } = saved; return mintDiff(file, state, state.lamport ?? 0, backup) }
-    return mintDiff(file, null, 0, backup)
+    if (saved) { const { h: _h, log: _l, ...state } = saved; return mintDiff(file, state, heard(state.lamport) + 1, backup) }
+    return mintDiff(file, null, 1, backup)
   }
 
   /**
    * Make those edits: here, for everybody, and in what is kept for a room that is not
    * connected. Returns the way back, or null when nothing on screen changed. It is
-   * edits too, and as old as this moment, so what others do after it stays.
+   * edits too, as old as the ones it takes back, so what anybody did since stays, and
+   * so does what the room turns out to have held already.
    */
   restore(ops: Op[]): (() => boolean) | null {
-    const before = JSON.stringify(this.store.doc), joined = this.joined, docId = this.docId
+    const before = JSON.stringify(this.store.doc), open = this.store.doc
     this.makeHere(ops)
     const after = JSON.parse(JSON.stringify(this.store.doc)) as DashDoc
     const was = JSON.parse(before) as DashDoc
     if (sameContent(was, after)) return null
-    const state = JSON.stringify(this.state.toJSON()), clock = this.state.lamport
+    const state = JSON.stringify(this.state.toJSON())
     return () => {
-      // The room came after the restore. It may have held some of this work already,
-      // and going back to before would take that from everybody.
-      if (this.docId !== docId || this.store.readOnly || (this.joined && !joined)) return false
-      const back = mintDiff(after, JSON.parse(state) as SyncStateJSON, clock, was)
+      if (this.store.doc !== open || this.store.readOnly) return false
+      const back = mintDiff(after, JSON.parse(state) as SyncStateJSON, ops[0].l, was, ops)
       if (back) this.makeHere(back)
       return !!back
     }
@@ -444,6 +449,7 @@ export class SyncSession {
       this.emitNotice({ code: 'patch-refused', permanent: true, ops: patches.length - list.length })
     }
     if (!list.length) return list
+    this.edited = true
     this.begin()
     const ops = this.state.local(doc, list)
     if (ops.length) {
@@ -928,7 +934,6 @@ export class SyncSession {
       for (const [a, s] of Object.entries(held.state.vv ?? {})) if (typeof s === 'number') this.roomHas[a] = Math.max(this.roomHas[a] ?? 0, s)
       this.take(held.doc, held.state, held.tail)
     }
-    this.joined = true
     const missing = this.log.filter((o) => !this.isStored(o))
     if (missing.length) this.send({ t: 'ops', a: this.actor, ops: missing })
     this.hello()
@@ -958,21 +963,25 @@ export class SyncSession {
    * the relay does not have. `edits: false` leaves those out, for a copy that is
    * for somebody else: this window delivers them.
    *
-   * Past the budget it is left out altogether, and the copy comes back as one with
-   * no state does: a workbook that will not open is a worse outcome.
+   * Past the budget only the clock is put in, and the copy comes back as one with no
+   * state does: a workbook that will not open is a worse outcome.
    */
   stampInto(doc: DashDoc, { edits = true, budget = SYNC_STAMP_BUDGET } = {}) {
-    const h = contentHash(doc)
-    this.wasFile(h)
     const c = collabOf(doc)
     if (!c) return
     delete c.sync
-    if (c.on === false || !copyCanWrite(c) || this.tainted) return
+    if (c.on === false || !copyCanWrite(c)) return
+    const h = contentHash(doc)
+    // no edits in it, and no text: only how far the clock had got, so that what is done
+    // from this file counts as later than what is in it
+    const bare = { v: SYNC_V, lamport: this.state.lamport, vv: {}, regs: {}, pos: {}, births: {}, tombs: {}, rpos: {}, rnamed: {}, base: {}, stash: {}, o: h, h } satisfies SavedSync
+    if (this.tainted) { c.sync = bare; return }
     this.begin()
     const log = edits ? this.log.filter((o) => !this.isStored(o)) : []
     const text = JSON.stringify({ ...this.state.toJSON(), h, ...(log.length ? { log } : {}) } satisfies SavedSync)
     if (text.length > budget) {
       console.warn(`[bento-sync] sync state is ${(text.length / 1024 / 1024).toFixed(1)} MB — not put into the file`)
+      c.sync = bare
       return
     }
     c.sync = JSON.parse(text) as SavedSync

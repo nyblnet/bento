@@ -19411,12 +19411,18 @@ Guarded by `scripts/test-share-opt-in.ts` and `scripts/test-share-opt-in-browser
 - **How** (`sync/restore.ts`, dash-collab.md §6.5a). The difference between the backup and the file as it was opened is made
   again as edits, by a one-off copy that opened that file. Swapping the backup in reached nobody, took back what others had
   done, and left a state that no longer described the workbook.
-- **Who wins a cell both changed: whoever changed it since.** The restored edits count from the file's clock and lose a tie,
-  so what is in the session already stays, whichever arrives first. The bar names those cells and what the backup had. The
-  cost: a value typed twice, the first time delivered and the second not, comes back as the first. The bar names that too.
+- **Who wins a cell both changed: whoever changed it since.** The restored edits all have the one clock after the file's
+  and lose a tie to anybody, so what is in the session already stays, whichever arrives first. The bar names those cells and
+  what the backup had. The cost: a value typed twice, the first time delivered and the second not, comes back as the first. The bar names that too.
 - **Only into the version it was made on.** The backup says which versions of the file it belongs to (`backupOf`: up to four
-  content hashes, which tell nothing else). Into any other version of a SHARED file nothing is put: what others changed in
+  content hashes of files that were opened or really written, which tell nothing else). Into any other version of a SHARED file nothing is put: what others changed in
   between cannot be told from what this person did. The file stays, and the backup can be opened as a workbook of its own. A
   workbook that is not shared is swapped there, as before.
-- **Undo restore is edits as well**, so what others did after the restore stays. It is refused when the room was first heard
-  after the restore: the room may have held the same work, and going back would take it from everybody.
+- **Undo restore is edits as well**, no later than the ones it takes back: what others did stays, and so does work the room
+  held already.
+- **A shared file whose state is left out (over 2 MB, or a version put back) still says how far the clock had got.** No
+  edits and no text. Without it, whatever was done from that file counted as older than everything in the room.
+- **An unanswered offer is not written over** by a colleague's edit. Once this person edits, the old backup moves to the
+  version history of this browser, and the new one takes its place.
+- **A made-up clock** (`hear`, crdt.ts): from 2^49 on, an edit counts only within 2^20 of the clock a copy has. One edit with
+  the highest clock used to leave no room above it, and copies stayed different.

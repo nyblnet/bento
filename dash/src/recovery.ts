@@ -48,7 +48,7 @@
 
 import './recovery.css'
 import { withUsedWords } from './words.ts'
-import { getRecovery, clearRecovery, clearVersions, recoveryLooksOlder, type Snapshot } from '../../kernel/src/autosave.ts'
+import { addVersion, getRecovery, clearRecovery, clearVersions, recoveryLooksOlder, type Snapshot } from '../../kernel/src/autosave.ts'
 import { adoptFileHandle, isBodySealed } from '../../kernel/src/save.ts'
 import { duplicateWorkbook, planReplace } from './about.ts'
 import { parseDoc, type DashDoc } from './model.ts'
@@ -331,16 +331,40 @@ export async function mountRecovery(host: WorkbookHost): Promise<NoOfferReason |
   }
   let snapshot: Snapshot | null = null
   try { snapshot = await getRecovery(doc.docId) } catch { return 'none' }
-  // Against the FILE, not the screen: the room may have been replayed by now.
-  const file = openedFile(host)
-  const d = decide({ snapshot, doc: file ?? doc, encrypted: false, readOnly: host.store.readOnly })
-  if (!d.offer) return d.why
-  const same = !!file && madeOn(snapshot!.json).includes(contentHash(file))
-  const ops = same ? host.session!.planRestore(file!, d.doc) : null
-  if (ops) offerEdits(host, file!, d.doc, ops, d.at)
-  else if (file && collabOf(host.store.doc)?.on !== false) offerApart(host, d.doc, d.at)
-  else showRecoveryBanner(host, d.doc, d.at, d.older)
+  try {
+    // Against the FILE, not the screen: the room may have been replayed by now.
+    const file = openedFile(host)
+    const d = decide({ snapshot, doc: file ?? doc, encrypted: false, readOnly: host.store.readOnly })
+    if (!d.offer) return d.why
+    unanswered = { docId: doc.docId, doc: d.doc }
+    if (file && madeOn(snapshot!.json).includes(contentHash(file))) offerEdits(host, file, d.doc, d.at)
+    else if (isShared(host)) offerApart(host, d.doc, d.at, OTHER_VERSION())
+    else showRecoveryBanner(host, d.doc, d.at, d.older)
+  } catch (err) {
+    console.warn('[dash] the backup of this workbook cannot be read:', err)
+    return 'unreadable'
+  }
   return 'offered'
+}
+
+/** Live, or it was on opening: what is put in here goes to others. */
+const isShared = (host: WorkbookHost): boolean => !!host.session && !!collabOf(host.store.doc) && collabOf(host.store.doc)!.on !== false
+
+/** The backup somebody has not answered for. The store holds one per workbook, and the
+ *  next edit, a colleague's too, wrote over it. */
+let unanswered: { docId: string; doc: DashDoc } | null = null
+/**
+ * Before a new backup: true when it must wait, because the old one is still the only
+ * copy of that work and all that is new here came from others, who have it. Once this
+ * person edits, the old one moves to the version history.
+ */
+export async function keepUnanswered(docId: string, edited: boolean): Promise<boolean> {
+  if (unanswered?.docId !== docId) return false
+  if (!edited) return true
+  const { doc } = unanswered
+  unanswered = null
+  await addVersion(withUsedWords(doc))
+  return false
 }
 
 /** The file as it was opened, if it is still the workbook in this window. */
@@ -370,18 +394,28 @@ function newBar(text: string): { bar: HTMLElement; msg: HTMLElement } {
 }
 
 /** The backup is of the file that is open: Restore makes its changes again. */
-function offerEdits(host: WorkbookHost, file: DashDoc, backup: DashDoc, ops: Op[], at: number): void {
-  const session = host.session!, when = whenOf(at), docId = file.docId
+function offerEdits(host: WorkbookHost, file: DashDoc, backup: DashDoc, at: number): void {
+  const session = host.session!, when = whenOf(at), docId = file.docId, open = host.store.doc
   const { bar, msg } = newBar(t('Unsaved changes from {when} were found in this browser.', { when }))
   const restore = btn(t('Restore'), 'dxr-primary'), discard = btn(t('Discard'))
-  discard.addEventListener('click', () => { void clearRecovery(docId); bar.remove() })
-  restore.addEventListener('click', () => {
-    if (host.store.readOnly || host.store.doc.docId !== docId) {
+  discard.addEventListener('click', () => { unanswered = null; void clearRecovery(docId); bar.remove() })
+  restore.addEventListener('click', async () => {
+    restore.disabled = discard.disabled = true
+    await new Promise((r) => setTimeout(r, 20)) // a large workbook takes a while: show the press
+    if (host.store.readOnly || host.store.doc !== open) {
       msg.textContent = t('Those changes could not be restored into this workbook.')
       restore.remove()
       return
     }
-    const undo = session.restore(ops)
+    let ops: Op[] | null = null
+    try { ops = session.planRestore(file, backup) } catch (err) { console.warn('[dash] the backup cannot be made into edits:', err) }
+    if (!ops) {
+      if (isShared(host)) offerApart(host, backup, at, CANNOT())
+      else showRecoveryBanner(host, backup, at) // nobody else’s work is in it: the whole workbook
+      return
+    }
+    const undo = ops.length ? session.restore(ops) : null
+    unanswered = null
     host.afterSwap?.(host.store.doc)
     const done = newBar('')
     const say = () => {
@@ -391,7 +425,7 @@ function offerEdits(host: WorkbookHost, file: DashDoc, backup: DashDoc, ops: Op[
     say()
     // the room may only be heard now, with what others did meanwhile
     const heard = session.onJoined
-    session.onJoined = () => { heard?.(); if (done.bar.isConnected && host.store.doc.docId === docId) say() }
+    session.onJoined = () => { heard?.(); if (done.bar.isConnected && host.store.doc === open) say() }
     if (undo) {
       const back = btn(t('Undo restore'))
       back.addEventListener('click', () => {
@@ -412,13 +446,16 @@ function keptText(kept: Overlap[]): string {
   if (!kept.length) return ''
   const list = kept.slice(0, KEPT_SHOWN).map((o) => (o.yours === undefined ? o.where : t('{where} (yours: {value})', { where: o.where, value: o.yours })))
   if (kept.length > KEPT_SHOWN) list.push(t('and {n} more', { n: kept.length - KEPT_SHOWN }))
-  return t('Changed again since then, and the later version is kept: {list}.', { list: list.join(', ') })
+  return t('Not put back, because the workbook already has another version: {list}.', { list: list.join(', ') })
 }
 
-/** The backup is of another version of a shared file: the two are kept apart. */
-function offerApart(host: WorkbookHost, backup: DashDoc, at: number): void {
-  const when = whenOf(at), docId = host.store.doc.docId
-  const { bar, msg } = newBar(t('Unsaved changes from {when} were found, but they were made on another version of this file. Putting them in could undo other people’s work. You can open them as a separate workbook.', { when }))
+const OTHER_VERSION = (): string => t('Unsaved changes from {when} were found, but they were made on another version of this file. Putting them in could undo other people’s work. You can open them as a separate workbook.')
+const CANNOT = (): string => t('The unsaved changes from {when} can’t be added to this shared workbook. You can open them as a separate workbook.')
+
+/** The backup does not go into this shared workbook: the two are kept apart. */
+function offerApart(host: WorkbookHost, backup: DashDoc, at: number, why: string): void {
+  const when = whenOf(at), open = host.store.doc
+  const { bar, msg } = newBar(why.replace('{when}', () => when))
   const keep = btn(t('Keep the file'), 'dxr-primary'), apart = btn(t('Open separately'))
   keep.addEventListener('click', () => bar.remove())
   apart.addEventListener('click', async () => {
@@ -426,10 +463,10 @@ function offerApart(host: WorkbookHost, backup: DashDoc, at: number): void {
     const collab = await mintCollab()
     let done = false
     await afterPendingWrites(host.store, () => {
-      if (host.store.doc.docId !== docId) return
+      if (host.store.doc !== open) return
       done = swapWorkbook(host, { ...duplicateWorkbook(backup), collab } as unknown as DashDoc)
       // the file belongs to the workbook that was here (the cast: see saveui.ts)
-      if (done) adoptFileHandle(null as never)
+      if (done) { adoptFileHandle(null as never); unanswered = null }
     })
     if (!done) { msg.textContent = t('Those changes could not be restored into this workbook.'); apart.remove(); return }
     const now = newBar(t('This is a separate workbook now, with the changes from {when}. It is not shared. Save it under a new name.', { when }))
@@ -470,7 +507,15 @@ export function showRecoveryBanner(
   const discard = btn(t('Discard'))
   const x = closeBtn(bar, t('Dismiss — the changes stay in this browser'))
 
+  const open = host.store.doc
   restore.addEventListener('click', () => {
+    // shared since the bar came up, or another workbook by now (a rig has no session)
+    if (host.session && host.store.doc !== open) {
+      msg.textContent = t('Those changes could not be restored into this workbook.')
+      restore.remove()
+      return
+    }
+    if (isShared(host)) { offerApart(host, recovered, at, OTHER_VERSION()); return }
     // Held BEFORE the swap: `replaceDoc` empties the undo stacks, so this
     // object is the only route back to what is on screen right now.
     const before = host.store.doc
@@ -491,11 +536,13 @@ export function showRecoveryBanner(
     // only shows up once the second state is reached). Building the offer from
     // scratch has no transition to get wrong, and it is the same call About's
     // version restore makes, which is the point.
+    unanswered = null
     offerUndoRestore(host, before, t('Restored the unsaved changes from {when}.', { when }))
   })
 
   discard.addEventListener('click', () => {
-    void clear(host.store.doc.docId)
+    unanswered = null
+    void clear(open.docId)
     bar.remove()
   })
 

@@ -18,7 +18,10 @@ function usedOnly(d: ColumnData): ColumnData {
   const n = d.dict.length
   const to = new Int32Array(n).fill(-1)
   let used = 0
-  for (const k of d.idx) if (k !== null && to[k] === -1) { to[k] = 0; used++ }
+  for (const k of d.idx) {
+    if (k !== null && typeof k !== 'number') return d // a hand-made file: it still reads, so it is left alone
+    if (k !== null && to[k] === -1) { to[k] = 0; used++ }
+  }
   if (used === n) return d
   const dict: string[] = []
   for (let k = 0; k < n; k++) if (to[k] === 0) { to[k] = dict.length; dict.push(d.dict[k]) }

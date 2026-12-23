@@ -294,9 +294,12 @@ can read that store). `mintDiff` (sync/restore.ts) turns it into edits:
    or tab comes empty and its contents follow as cell edits: the row may have been
    delivered before the crash, and of two inserts of one row only one counts, whole.
    A new tab of more than 5,000 cells goes in whole.
-3. A fresh actor that opened that file mints the ops. Each gets the lowest clock it can
-   have: one past the file's, or one past the op it builds on. Its name starts `0000`,
-   so it loses ties. A later edit by anybody wins on every copy, in any order.
+3. A copy that opened that file mints the ops, all with one clock: the file's plus one.
+   Their actors are named `000`, two digits of level, and a random part. An op that
+   builds on another has a higher level, so among themselves they are in order, and
+   they lose a tie to every session's own name. An edit by anybody since wins on every
+   copy, in any order. (A clock per level would beat somebody's first edit.) Undo
+   restore is minted the same way, at the next levels.
 4. The ops are made on a second copy of the file and must give the backup exactly.
    If not, nothing is sent and the backup is offered as a separate workbook.
 
@@ -305,7 +308,8 @@ because of a later edit. In a workbook that is not shared the same ops stay in t
 window. The rig is `scripts/test-dash-restore.ts`.
 
 Found by it: a newer insert of a row that is already there moved the row and dropped
-its overrides, but left older values standing that the insert names (`applyRins`).
+its overrides, but left older values standing that the insert names, and dropped one
+whose column was deleted at that moment (`applyRins`).
 
 ### 6.6 Bulk column adds cost one register per cell
 
@@ -316,7 +320,7 @@ session. Bulk data arrives through IMPORT in practice, and import creates a
 whole SHEET, whose insert carries its rows wholesale for one op.
 
 The session refuses to stamp a sync state larger than `SYNC_STAMP_BUDGET`
-(2 MB) into the file. Such a copy rejoins as a fresh adopt: it loses two-way
+(2 MB) into the file; only the clock goes in. Such a copy rejoins as a fresh adopt: it loses two-way
 fork merge and loses nothing else.
 
 ### 6.7 Ops too large for the relay

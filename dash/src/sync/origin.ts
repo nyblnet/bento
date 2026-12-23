@@ -10,7 +10,7 @@
 
 import { readCell } from '../store.ts'
 import type { DashDoc, TableSheet } from '../model.ts'
-import { LOCAL_ONLY_DOC_KEYS, SYNC_V, hasUnsafeKeys, validOp, type Op, type SyncStateJSON } from './crdt.ts'
+import { LOCAL_ONLY_DOC_KEYS, MAX_L, SYNC_V, hasUnsafeKeys, validOp, type Op, type SyncStateJSON } from './crdt.ts'
 
 /** The shared content: no identity, no keys, and none of what is worked out again
  *  on opening (the row watermark, an empty overlay). */
@@ -41,10 +41,27 @@ export function contentHash(doc: DashDoc): string {
 const sorted = (_k: string, v: unknown): unknown => (v && typeof v === 'object' && !Array.isArray(v)
   ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1))) : v)
 
+const none = (v: unknown): boolean => !!v && typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length
+
+/** The document without empty maps that say the same as no map: what is left when the
+ *  last name, measure or column width is taken away. */
+export function tidy(doc: DashDoc): DashDoc {
+  const less = (o: object, keys: string[]): Record<string, unknown> => Object.fromEntries(Object.entries(o).filter(([k, v]) => !(keys.includes(k) && none(v))))
+  const out = less(doc, ['names', 'measures']) as unknown as DashDoc
+  out.sheets = doc.sheets.map((s) => {
+    if (s.kind === 'table') return less(s, ['cells']) as unknown as TableSheet
+    if (s.kind !== 'canvas') return s
+    const c = less(s, ['cols', 'rows'])
+    c.cells = Object.fromEntries(Object.entries(s.cells ?? {}).filter(([, v]) => !none(v)))
+    return c as unknown as typeof s
+  })
+  return out
+}
+
 /** Do two documents say the same, however each stores it? */
 export function sameContent(x: DashDoc, y: DashDoc): boolean {
   const flat = (doc: DashDoc): string => {
-    const d = shared(doc)
+    const d = shared(tidy(doc))
     d.sheets = (d.sheets as DashDoc['sheets']).map((s) => {
       if (s.kind !== 'table') return s
       const rids = s.rids.flatMap(([a, n]) => Array.from({ length: n }, (_, i) => a + i))
@@ -66,7 +83,7 @@ export interface SavedSync extends SyncStateJSON {
 const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const int = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0
 // (negative: what an old comment list said, commentsync.ts)
-const reg = (v: unknown): boolean => Array.isArray(v) && v.length >= 2 && Number.isSafeInteger(v[0]) && typeof v[1] === 'string'
+const reg = (v: unknown): boolean => Array.isArray(v) && v.length >= 2 && Number.isSafeInteger(v[0]) && (v[0] as number) <= MAX_L && typeof v[1] === 'string'
 /** rows as runs; bounded, because they are written out one by one */
 const rle = (b: unknown): boolean => {
   let n = 0

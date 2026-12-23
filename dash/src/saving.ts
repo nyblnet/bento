@@ -41,6 +41,8 @@ export interface Saving {
   /** put the sync state into the snapshot about to be written (sync/session.ts
    *  `stampInto`); set by main.ts once there is a session */
   stamp?: (snapshot: DashDoc) => void
+  /** the snapshot is in a file now (sync/session.ts `wrote`) */
+  wrote?: (snapshot: DashDoc) => void
 }
 
 const all = new WeakMap<Store, Saving>()
@@ -133,7 +135,9 @@ export async function saveRevision<T>(
       snapshot.sheets = withUsedWords(snapshot).sheets // the text of what was deleted stays here
       saving.stamp?.(snapshot)
       const value = await write(snapshot)
-      if (landed(value) === 'open-file') ack.adopt(snapshot)
+      const where = landed(value)
+      if (where !== 'nowhere') saving.wrote?.(snapshot)
+      if (where === 'open-file') ack.adopt(snapshot)
       return value
     })
   } catch (error) {

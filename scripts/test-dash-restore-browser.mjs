@@ -54,7 +54,7 @@ try {
   const save = async (p) => { const [d] = await Promise.all([p.waitForEvent('download'), p.keyboard.press('ControlOrMeta+s')]); return read(readFileSync(await d.path(), 'utf8')) }
   const crash = async (p) => { await p.waitForTimeout(3300); await p.close({ runBeforeUnload: false }) } // the backup's own delay
   const bar = (p) => p.locator('.dxr-bar')
-  const press = (p, name) => bar(p).getByRole('button', { name, exact: true }).click()
+  const press = async (p, name) => { await bar(p).getByRole('button', { name, exact: true }).click(); await p.waitForTimeout(400) }
   const stored = (p) => p.evaluate(async () => {
     const out = []
     for (const { name } of await indexedDB.databases()) {
@@ -120,6 +120,30 @@ try {
   ok((await cells(p)).A2 === 'typed' && !(await cells(p)).B9, '…holding the work from before the crash')
   const n = await p.evaluate(() => window.__sent.length); await set(p, { C1: { v: 'private' } }); await p.waitForTimeout(400)
   ok(await p.evaluate(() => window.__sent.length) === n, '…and what is typed in it goes to nobody')
+  await p.close()
+
+  console.log('the offer is not answered')
+  const wait = write('wait.bento.html', { ...on, docId: 'wait-1' })
+  const inStore = (p) => p.evaluate(async () => {
+    const out = {}
+    for (const { name } of await indexedDB.databases()) {
+      const db = await new Promise((r) => { const q = indexedDB.open(name); q.onsuccess = () => r(q.result) })
+      for (const s of db.objectStoreNames) out[s] = JSON.stringify((await new Promise((r) => { const q = db.transaction(s).objectStore(s).getAll(); q.onsuccess = () => r(q.result) })).filter((x) => x.docId === 'wait-1'))
+      db.close()
+    }
+    return out
+  })
+  p = await open(wait); await set(p, { A2: { v: 'an hour of work' } }); await crash(p)
+  p = await open(wait); await bar(p).waitFor()
+  await p.evaluate(() => {
+    const c = new BroadcastChannel('bento-sync-wait-1')
+    c.postMessage({ t: 'ops', a: 'someone', pv: 3, ops: [{ a: 'someone', s: 1, l: 5, op: 'cvc', sh: 'g', keys: ['B1'], v: [{ v: 'theirs' }], m: [3] }] })
+  })
+  await p.waitForTimeout(3300)
+  ok((await cells(p)).B1 === 'theirs' && (await inStore(p)).recovery.includes('an hour of work'), 'a colleague’s edit does not write over the backup that is on offer')
+  await set(p, { C1: { v: 'mine now' } }); await p.waitForTimeout(3300)
+  const st = await inStore(p)
+  ok(st.recovery.includes('mine now') && st.versions.includes('an hour of work'), 'one’s own next edit is backed up, and the earlier work goes to the version history')
   await p.close()
 
   ok(!errors.length, `no page errors${errors.length ? `: ${errors[0]}` : ''}`)

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
-// A crash backup as edits. Design: docs/dash-collab.md §6.7.
+// A crash backup as edits. Design: docs/dash-collab.md §6.5a.
 //
 // A backup is a whole workbook. Put on screen as one, it reached nobody else, took
 // back what they had done since, and could be lost from the file again. What this
@@ -8,10 +8,11 @@
 // that is made again as edits, in the name of a one-off copy that opened the file
 // and did nothing else. They then go where all edits go.
 //
-// THEY ARE OLD EDITS. They count from the file's own clock, not from now, and lose
-// a tie (`restoreActor`): whatever anybody did to the same cell in the session since
-// is later and stays, whichever of the two arrives first. `overlaps` finds those, so
-// that the person is told.
+// THEY ARE OLD EDITS. All have the one clock after the file's, and lose a tie to
+// anybody (`restoreActor`): whatever was done to the same cell in the session since
+// stays, whichever of the two arrives first. `overlaps` finds those, so that the person
+// is told. Where one of them builds on another (a cell in a row they add), the NAME
+// says which is later, not the clock: a later clock would beat somebody's first edit.
 
 import { diffDocs } from '../docdiff.ts'
 import type { DashDoc, TableSheet } from '../model.ts'
@@ -21,8 +22,11 @@ import { sameContent } from './origin.ts'
 
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
 
-/** Of two writes with one clock the greater name wins; sessions' names are random. */
-export const restoreActor = (): string => `0000${Math.random().toString(36).slice(2, 10)}`
+/** Of two writes with one clock the greater name wins. Sessions' names are random. */
+const PRE = '000'
+const restoreActor = (level: number, id: string): string => `${PRE}${level.toString(36).padStart(2, '0')}${id}`
+const levelOf = (o: Op): number => parseInt(o.a.slice(PRE.length, PRE.length + 2), 36)
+const LEVELS = 36 ** 2
 
 const stateOf = (actor: string, state: SyncStateJSON | null): DashSync =>
   (state ? DashSync.fromJSON(actor, copy(state)) : new DashSync(actor))
@@ -30,7 +34,8 @@ const stateOf = (actor: string, state: SyncStateJSON | null): DashSync =>
 /** What an op depends on having happened (`needs`), and what it settles (`does`). */
 function touches(o: Op): { needs: string[]; does: string[] } {
   switch (o.op) {
-    case 'set': return { needs: [o.n ?? DOC_NODE], does: [`${o.n ?? DOC_NODE} ${o.k}`] }
+    // (two spellings of one name are one name: crdt.ts foldNameCase)
+    case 'set': return { needs: [o.n ?? DOC_NODE], does: [`${o.n ?? DOC_NODE} ${o.k.startsWith('names.') ? o.k.toLowerCase() : o.k}`] }
     case 'cell': return { needs: [shNode(o.sh), colNode(o.sh, o.col), ...o.rids.map((r) => rowNode(o.sh, r))], does: o.rids.map((r) => `${o.sh} ${o.col}:${r}`) }
     case 'ovr': {
       const at = o.keys.map((k) => [k.slice(0, k.indexOf(':')), Number(k.slice(k.indexOf(':') + 1))] as const)
@@ -45,14 +50,13 @@ function touches(o: Op): { needs: string[]; does: string[] } {
 }
 
 /**
- * The edits that make `target` of `base`, or null when edits cannot say it. Each has
- * the earliest clock it can have after `clock`: one that builds on another of them (a
- * cell in a row they add) comes after that one, and the rest are all the same age.
+ * The edits that make `target` of `base`, all at `clock`, or null when edits cannot say
+ * it. `after`: they take these back, and so come later than them and than nobody else's.
  */
-export function mintDiff(base: DashDoc, state: SyncStateJSON | null, clock: number, target: DashDoc): Op[] | null {
+export function mintDiff(base: DashDoc, state: SyncStateJSON | null, clock: number, target: DashDoc, after: Op[] = []): Op[] | null {
   const patches = diffDocs(base, target)
   if (!patches) return null
-  const actor = restoreActor()
+  const id = Math.random().toString(36).slice(2, 10), actor = `${PRE}${id}`
   const store = new Store(copy(base)), sync = stateOf(actor, state)
   sync.adopt(store.doc)
   const ops: Op[] = []
@@ -67,14 +71,19 @@ export function mintDiff(base: DashDoc, state: SyncStateJSON | null, clock: numb
     sync.settle(store.doc)
     if (sync.unsynced) return null
   }
-  const level = new Map<string, number>()
+  const level = new Map<string, number>(), seq = new Map<string, number>()
+  const from = after.reduce((l, o) => Math.max(l, levelOf(o) + 1), 0)
   for (const o of ops) {
     const { needs, does } = touches(o)
     let l = 0
     for (const k of needs) l = Math.max(l, level.get(k) ?? 0)
     for (const k of does) l = Math.max(l, level.get(k) ?? 0)
     for (const k of does) level.set(k, l + 1)
-    o.l = clock + l + 1
+    if (from + l >= LEVELS) return null
+    o.l = clock
+    o.a = restoreActor(from + l, id)
+    o.s = (seq.get(o.a) ?? 0) + 1
+    seq.set(o.a, o.s)
   }
   // Not trusted: made on a second copy of the file, as everybody else will make them.
   const doc = copy(base), check = stateOf('check', state)
@@ -88,8 +97,8 @@ export function mintDiff(base: DashDoc, state: SyncStateJSON | null, clock: numb
 /** A place in a workbook where the restored work is not what is on screen. */
 export interface Overlap { where: string; yours?: string }
 
-/** Each thing the patches change, by a name of its own. */
-function places(patches: Patch[], to: DashDoc): Map<string, Overlap> {
+/** Each thing the patches change, by a name of its own. `all`: cells with nothing in them too. */
+function places(patches: Patch[], from: DashDoc, to: DashDoc, all = false): Map<string, Overlap> {
   const out = new Map<string, Overlap>()
   const sheet = (id: string) => to.sheets.find((s) => s.id === id)
   const name = (id: string): string => sheet(id)?.name ?? id
@@ -117,7 +126,7 @@ function places(patches: Patch[], to: DashDoc): Map<string, Overlap> {
         const d = (sheet(p.sheet) as TableSheet | undefined)?.data[p.column.id]
         out.set(`${p.sheet} +${p.column.id}`, { where: name(p.sheet) })
         const at = row(p.sheet)
-        if (d) for (const [r, i] of at) if (said(readCell(d, i)) !== undefined) cell(p.sheet, p.column.id, r, at, readCell(d, i))
+        if (d) for (const [r, i] of at) if (all || said(readCell(d, i)) !== undefined) cell(p.sheet, p.column.id, r, at, readCell(d, i))
         break
       }
       case 'setOverrides': { const at = row(p.sheet); p.keys.forEach((k, i) => cell(p.sheet, k.slice(0, k.indexOf(':')), Number(k.slice(k.indexOf(':') + 1)), at, (p.v[i] as { v?: unknown } | null)?.v)); break }
@@ -126,14 +135,30 @@ function places(patches: Patch[], to: DashDoc): Map<string, Overlap> {
       case 'reorderSheets': case 'reorderColumns': break // said by nothing on screen that is lost
       case 'setSheetProps': for (const k of [...Object.keys(p.props), ...(p.drop ?? [])]) out.set(`${p.sheet} .${k}`, { where: name(p.sheet) }); break
       case 'setDocProps': for (const k of [...Object.keys(p.props), ...(p.drop ?? [])]) out.set(`.${k}`, { where: to.title }); break
-      case 'setColumn': for (const k of Object.keys(p.patch)) out.set(`${p.sheet} ${p.col}.${k}`, { where: name(p.sheet) }); break
+      case 'setColumn': {
+        for (const k of Object.keys(p.patch)) out.set(`${p.sheet} ${p.col}.${k}`, { where: name(p.sheet) })
+        const was = from.sheets.find((s) => s.id === p.sheet) as TableSheet | undefined, old = was?.data[p.col]
+        if (!p.data || !old) break
+        // a change of type rewrites the column: the cells it changed
+        const at = row(p.sheet)
+        let i = 0
+        for (const [a, n] of was!.rids) for (let r = a; r < a + n; r++, i++) {
+          const v = at.has(r) ? readCell(p.data, at.get(r)!) ?? null : null
+          if (at.has(r) && v !== (readCell(old, i) ?? null)) cell(p.sheet, p.col, r, at, v)
+        }
+        break
+      }
+      case 'setMeasure': out.set(`measure ${p.name}`, { where: p.name }); break
+      case 'setCanvasSizes':
+        for (const k of [...Object.keys(p.cols ?? {}), ...Object.keys(p.rows ?? {})]) out.set(`${p.sheet} size ${k}`, { where: `${name(p.sheet)}!${k}` })
+        break
       case 'removeColumn': out.set(`${p.sheet} -${p.col}`, { where: name(p.sheet) }); break
       case 'setSheet': {
         out.set(`sheet ${p.id}`, { where: name(p.id) })
         if (p.sheet?.kind === 'canvas') for (const [k, c] of Object.entries(p.sheet.cells ?? {})) out.set(`${p.id} ${k}`, { where: `${name(p.id)}!${k}`, yours: said((c as { f?: unknown }).f ?? c.v) })
         else if (p.sheet?.kind === 'table') {
           const at = row(p.id)
-          for (const [c, d] of Object.entries(p.sheet.data)) for (const [r, i] of at) if (said(readCell(d, i)) !== undefined) cell(p.id, c, r, at, readCell(d, i))
+          for (const [c, d] of Object.entries(p.sheet.data)) for (const [r, i] of at) if (all || said(readCell(d, i)) !== undefined) cell(p.id, c, r, at, readCell(d, i))
         }
         break
       }
@@ -146,8 +171,8 @@ function places(patches: Patch[], to: DashDoc): Map<string, Overlap> {
 
 /** Where the restored work changed the file and `now` still says something else. */
 export function overlaps(base: DashDoc, backup: DashDoc, now: DashDoc): Overlap[] {
-  const mine = places(diffDocs(base, backup) ?? [], backup)
-  const still = places(diffDocs(now, backup, true) ?? [], backup)
+  const mine = places(diffDocs(base, backup) ?? [], base, backup)
+  const still = places(diffDocs(now, backup, true) ?? [], now, backup, true)
   const seen = new Set<string>(), out: Overlap[] = []
   for (const [k, o] of mine) {
     const id = `${o.where}\u0000${o.yours ?? ''}`

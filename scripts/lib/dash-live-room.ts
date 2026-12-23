@@ -179,7 +179,7 @@ export class Win {
   }
   set(k: string, v: unknown) { this.store.commit({ op: 'setCanvasCells', sheet: 'g', cells: { [k]: v === null ? null : { v } } }) }
   /** the file ⌘S writes now (a build from before `stamp` leaves the state out) */
-  file() { return saving.fileCopy ? saving.fileCopy(this.store) : copy(this.doc) }
+  file() { const f = saving.fileCopy ? saving.fileCopy(this.store) : copy(this.doc); this.session.wrote?.(f); return f }
   close() { this.leave(); clearInterval(this.session.heartbeat); this.session.transports.forEach((t: any) => t.close()) }
   cell(k: string) { return this.doc.sheets.find((s: any) => s.id === 'g')?.cells?.[k]?.v }
   commit(p: unknown) { this.store.commit(copy(p)) }
