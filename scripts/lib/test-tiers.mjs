@@ -41,7 +41,7 @@ export const TIERS = ['fast', 'full', 'deep']
 export const ENTRIES = [
   // ---- released-surface invariants: pinned in the quick check
   { rig: 'shell-gate.mjs', tier: 'fast', pin: true, why: 'the splice contract every frozen updater relies on; release.mjs runs the same gate before signing' },
-  { rig: 'test-sync.ts', tier: 'fast', pin: true, why: 'CRDT convergence: 300 seeds here, 3000 in the sweep', sweepEnv: { SEEDS: '3000' } },
+  { rig: 'test-sync.ts', tier: 'fast', pin: true, why: 'CRDT convergence: 300 seeds here, 3000 in the sweep; the whole-value-set fuzz (actors above "h") 60 here, 600 in the sweep', sweepEnv: { SEEDS: '3000', TIE_SEEDS: '600' } },
   { rig: 'test-sync-equiv.ts', tier: 'fast', pin: true, why: 'CRDT baseline vs candidate byte for byte; deeper in the sweep', sweepEnv: { SEEDS: '1000' } },
   { rig: 'test-sync-spaces.ts', tier: 'fast', pin: true, why: 'spaces under the shared CRDT; deeper in the sweep', sweepEnv: { SEEDS: '1000' } },
   { rig: 'test-sync-type.ts', tier: 'fast', pin: true, why: 'type under the shared CRDT; deeper in the sweep', sweepEnv: { SEEDS: '1000' } },
@@ -77,6 +77,7 @@ export const ENTRIES = [
   { rig: 'test-slides-together-browser.mjs', tier: 'full', why: 'about 8 s here: the theme gallery, outline, template, layout and accessibility dialogs driven one after another on one deck' },
   { rig: 'test-slides-themes-browser.mjs', tier: 'full', why: 'about 59 s here: nine page loads (a reader copy written to disk, two phone widths, the starter deck, two tabs on one file for the collab check), twelve tile previews per open, the live canvas preview with a 3 s wait past the autosave debounce to prove nothing is written, backdrops (pixels read back after a background pick and Send to back) and the undo, keyboard and ⌘K paths' },
   { rig: 'test-slides-themes.ts', args: /\s--every\b/, tier: 'full', why: 'every pair of the twelve themes round-tripped on three decks and every starter slide drawn in every theme: about 5 s here and growing with the square of the themes. The fast step runs every row, on three partners per theme and a third of the starter slides' },
+  { rig: 'test-share-opt-in-browser.mjs', tier: 'full', why: 'about 100 s: three built apps, a fresh browser for each file every Save and Share button writes. The rule itself is in test-share-opt-in.ts (fast)' },
   { rig: 'test-slides-brand-browser.mjs', tier: 'full', why: 'about 33 s here: fourteen page loads (old files with markup or a malformed brand, sync ops, light and dark, save and reopen) and the inspector driven through the file picker. The rules themselves are in test-slides-brand.ts (fast)' },
   { rig: 'test-slides-outline-browser.mjs', tier: 'full', why: 'about 16 s here: two page loads (an editable deck and a reader copy), the dialog driven through ⌘K, the File menu and ⌘Enter, and every new slide visited for its rendered geometry, plus three timed long pastes and a rich-block deck (code, maths, table, picture) visited slide by slide with an undo/redo round trip. The grammar, build and fit are fast rows in test-slides-outline.ts' },
   { rig: 'test-slides-diagrams-browser.mjs', tier: 'full', why: 'about 15 s here: five page loads (a reader copy written to disk, two phone widths), nine live previews redrawn per open, and the click, undo, keyboard and ⌘K paths. The generator rules themselves are in test-slides-diagrams.ts (fast)' },
@@ -124,6 +125,7 @@ export const ENTRIES = [
   { rig: 'test-directory-roster.ts', tier: 'full', why: '9 s: the directory roster over its full matrix' },
   { rig: 'test-directory-g-rows.ts', tier: 'full', why: '7 s here: security\'s option-G rows on the real directory, among them 17 browser keys renewed to their 7-day cap' },
   { rig: 'test-shell-standalone.mjs', tier: 'full', why: '9 s: every app\'s shell in a browser' },
+  { rig: 'test-sync-large.ts', tier: 'full', alone: true, why: '45 s: whole sessions encrypting and sending 2 MB changes through the real relay code; it waits on the clock, so alone in the release check' },
   { rig: 'test-sync-spaces-session.ts', tier: 'full', why: '9 s: spaces over the sync session, many schedules' },
   { rig: 'test-spaces-mentions.ts', tier: 'full', why: '8 s: mentions across every page shape' },
   { rig: 'test-spaces-trail.ts', tier: 'full', why: '5 s: bundled, then run in four time zones' },
