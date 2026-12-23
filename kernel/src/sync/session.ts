@@ -27,6 +27,7 @@ import {
   BLOB_INLINE_MAX,
   DOC_NODE,
   elKey,
+  tooLargeForFrame,
   type BlobRef,
   type CollabCreds,
   type Lost,
@@ -39,7 +40,8 @@ import {
 // every consumer meets them through the session.
 export type { BlobRef, CollabCreds, SyncDoc }
 import { putBlob, getBlob, dataUriToBytes, bytesToDataUri, encodedSize, MAX_BLOB } from './blobs.ts'
-import { mintCollab, cachedMemberPub, cachedMemberIdentity, importSignKey } from './online.ts'
+import { mintCollab, cachedMemberPub, cachedMemberIdentity, importSignKey, type SnapPart } from './online.ts'
+import { RoomHas, splitSnapshot } from './parts.ts'
 import { KeyProofs, signProof, roomIdOf, type KeyProof } from './keyproof.ts'
 import { IdProofs, proofHash, idNonce, idProveText, ID_PROOF_REFRESH_MS, type IdKeyProof } from './idproof.ts'
 import type { IdentityAgent, IdentityProof, PublicIdentity, ResolvedIdentity } from '../identity.ts'
@@ -222,6 +224,8 @@ export interface Transport {
   readonly kind: string
   send(frame: Frame): void
   close(): void
+  /** a snapshot too large for one frame, in parts that are stored like edits; `done` once all are */
+  sendParts?(make: () => SnapPart[], done: () => void): void
   // ——— broadcast (the online transport only; BroadcastChannel has no show) ———
   /** resolves once the socket may write (proven, or an older/relay reader) */
   writeReady?(): Promise<void>
@@ -335,6 +339,10 @@ const NEED_REPEAT_MS = 30_000
 /** A refusal that keeps the edit is told at most this often (as the transport
  *  does for a rate limit). */
 const KEPT_NOTICE_MS = 60_000
+/** Characters of JSON in one part of a large snapshot: about one edit frame, or two in a script of three bytes a character. */
+const PART_MAX = 300_000
+/** And in all the parts of one: a third of what a room holds, once encrypted. */
+const PARTS_MAX = 24_000_000
 /** The node a stand-in for an undeliverable op deletes (see `refused`). No app makes this id. */
 const STAND_IN = elKey('undelivered', 'undelivered')
 const isStandIn = (o: Op) => o.op === 'del' && o.id === STAND_IN
@@ -466,6 +474,10 @@ export class SyncSession {
 
   /** a restored offline fork still owes the room its snapshot */
   private forkPending = false
+  /** what the relay has shown us it stores, while a fork is owed */
+  private roomHas = new RoomHas()
+  /** what the author was told of (`untold`) */
+  private told = new Set<string>()
 
   /**
    * This replica carries offline-fork contributions that live only in its doc
@@ -529,6 +541,8 @@ export class SyncSession {
     this.shadow = JSON.stringify(doc)
     this.log = []
     this.lost.clear()
+    this.told.clear()
+    this.roomHas = new RoomHas()
     this.logChanges++
     this.peersMap.clear()
     this.proofs.reset()
@@ -849,7 +863,9 @@ export class SyncSession {
     try {
       // snapshotPair() rather than this.snapshot() — that calls flush(), and
       // flush() is our caller
-      this.broadcast({ t: 'snap', a: this.actor, ...this.snapshotPair() })
+      const pair = this.snapshotPair()
+      this.broadcast({ t: 'snap', a: this.actor, ...pair })
+      this.sendForkInParts(pair)
     } catch (e2) {
       // snapshot itself failed (state unserializable) — the shadow is still
       // advanced, so editing continues and the next reconnect retries
@@ -1620,9 +1636,72 @@ export class SyncSession {
   onRelayReady(seen: Set<string>): boolean {
     const missing = this.log.filter((o) => !seen.has(`${o.a}:${o.s}`))
     if (missing.length) this.send({ t: 'ops', a: this.actor, ops: missing })
-    const fork = this.forkPending
+    if (!this.forkPending) return false
+    if (this.sendForkInParts()) return false // still owed until the relay has every part
+    this.forkSettled()
+    return true
+  }
+
+  /** The relay stores this frame (the online transport): the room has what it carries. */
+  onStored(f: Frame) {
+    if (!this.forkPending) return
+    if (f.t === 'ops') this.roomHas.ops(f.ops)
+    else if (f.t === 'snap' && f.state?.v === SYNC_V) try { this.roomHas.part(this.state.S, f.doc, f.state) } catch { /* malformed: not something the room has */ }
+  }
+
+  onForkDue() {
+    this.forkPending = true
+    if (!this.sendForkInParts()) this.forkSettled()
+  }
+
+  private forkSettled() {
     this.forkPending = false
-    return fork
+    this.roomHas = new RoomHas()
+  }
+
+  /**
+   * A fork too large for one frame used to be refused, and what was added while
+   * away reached nobody. Send what the room lacks of it in parts (parts.ts). True
+   * when it is too large; the parts follow.
+   */
+  private sendForkInParts(now = this.snapshot()): boolean {
+    const tr = this.transports.find((t) => t.sendParts)
+    if (!tr || !tooLargeForFrame(JSON.stringify(now))) return false
+    const gen = this.proofGen
+    tr.sendParts!(() => {
+      if (gen !== this.proofGen) return []
+      const split = () => {
+        const { doc, state } = this.snapshot()
+        return splitSnapshot(this.state.S, doc, state, PART_MAX, this.roomHas)
+      }
+      let { parts, left, longTexts } = split()
+      if (longTexts.length) { // everything the room holds is merged by now, so these have others' typing too
+        for (const id of longTexts) this.state.resetText(id)
+        ;({ parts, left } = split())
+      }
+      const frames = parts.map((p) => ({ t: 'snap', a: this.actor, pv: SYNC_V, doc: p.doc, state: p.state }) as unknown as Frame)
+      if (frames.reduce((n, f) => n + JSON.stringify(f).length, 0) > PARTS_MAX) {
+        this.untold(['*'])
+        return []
+      }
+      this.untold(left)
+      return frames.map((frame, i) => ({ frame, stored: (ok) => {
+        if (ok) for (const h of parts[i].hashes) this.roomHas.nodes.add(h)
+        else this.untold(parts[i].ids)
+      } }))
+    }, () => { if (gen === this.proofGen) this.forkSettled() })
+    return true
+  }
+
+  /** Part of a fork no frame can carry: tell the author once, and send it when an edit makes it fit. */
+  private untold(left: string[]) {
+    const fresh = left.filter((id) => !this.told.has(id))
+    for (const id of fresh) {
+      this.told.add(id)
+      const lost = this.state.lostNow(this.store.doc, id)
+      if (lost) this.lost.set(id, lost)
+    }
+    if (fresh.length) this.emitNotice({ code: 'too-large', permanent: true, ops: 0, snapshot: true })
   }
 
   /**

@@ -880,6 +880,20 @@ export class SyncEngine {
     return JSON.stringify(what === 'text' ? node[this.S.text] ?? null : kids || !this.S.children ? node : { ...node, [this.S.children]: 0 }).length
   }
 
+  /** The `Lost` for a node peers were never sent, as it is now. */
+  lostNow(doc: BentoDoc, id: string): Lost | undefined {
+    const node = this.findNode(doc, id)
+    return node && { what: 'node', size: this.lostSize(node, { what: 'node' }) }
+  }
+
+  /** Drop a text's edit history: the text as it stands becomes a whole-value `set` of now, without an op.
+   *  The next typing in it, here or at a peer, starts a history at this same clock with a content hash
+   *  for its second half. The space sorts this stamp below any hash, so that history always wins. */
+  resetText(id: string) {
+    this.regs[`${id} ${this.S.text}`] = [++this.lamport, ` ${this.actor}`]
+    delete this.txt[id]
+  }
+
   /** The `Lost` for an op of ours that no peer got; undefined when a later op makes it good. */
   lostBy(op: Op): [id: string, Lost] | undefined {
     if (op.op === 'txt') return [op.el, { what: 'text', size: JSON.stringify(op).length }]

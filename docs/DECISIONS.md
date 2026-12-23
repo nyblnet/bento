@@ -18763,3 +18763,27 @@ hole in its author's sequence, so peers held back everything that person did nex
   It needs a `SYNC_V` step, which is its own decision.
 
 `dash/src/sync` has its own copy with the same hole and is not changed here. Guarded by `scripts/test-sync-large.ts`.
+
+## 2026-12-22 — kernel: a fork too large for one relay frame goes in parts, and only what the room lacks
+
+What was done to a file while it was closed travels as a snapshot. One past the relay's frame limit was refused, and its
+content reached nobody.
+
+- **Parts are ordinary snapshots.** `kernel/src/sync/parts.ts` cuts one into smaller valid ones. They merge in any order
+  and any number of times, in every client since 1.0.5 (measured). Each node goes with all its records, so no register
+  goes without its value, and every part has an empty `vv`: it must never claim ops it does not carry.
+- **Stored like edits (`p: 1`), not as the room's `snap: 1`,** which holds one frame. The relay never prunes them while
+  the document is too large to snapshot, and a room holds 96 MB for good. So:
+  - a copy sends only nodes it has not seen the room store as they are. Every opened file counts as a fork, so without
+    this each opening would store the whole document again;
+  - one fork may take at most 24,000,000 characters of JSON. Past that it is refused as before, and told;
+  - when the room is full the rest is not tried until the next connection.
+- **The owner of a part is the session, until the relay has it.** A dropped connection, or a file saved half way, sends the
+  rest later.
+- **Told only when something is lost.** The room's own `snap: 1` only shortens what a joiner replays, so one that is too
+  large is skipped in silence. A node no frame can hold is told once and goes when an edit makes it fit.
+- **A long text's history can be past a frame when the text is not.** If the room was seen to have all of it, the node goes
+  without it. If not, the copy first makes the text, as merged with everything the room holds, a whole value of now, and
+  sends that. Left at its old stamp it would duel with what others go on typing, and one side's typing would be lost.
+
+Guarded by `scripts/test-sync-large-fork.ts`.
