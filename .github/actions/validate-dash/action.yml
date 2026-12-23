@@ -322,6 +322,12 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-sync-apart.ts --lives
 
+    - name: bento/dash what goes between two columns added at one spot
+      # Two people add a column, or a tab, at one place and a third is put between
+      # them: it is there for everybody, and a drag at the same moment still wins.
+      shell: bento-step {0}
+      run: node scripts/test-dash-sync-order.ts
+
     - name: bento/dash undo and type changes in a live workbook
       # The real store and session, two windows: an undo whose target somebody
       # deleted lands the rest of itself and does not throw; a column's

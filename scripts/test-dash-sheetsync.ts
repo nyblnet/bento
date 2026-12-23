@@ -134,6 +134,7 @@ class Replica {
     const ops = this.state.local(this.doc, list)
     const inverse: Patch[] = []
     for (const p of list) inverse.unshift(applyPatch(this.doc, p).inverse)
+    ops.push(...(this.state.untie?.(this.doc) ?? [])) // (a build from before it has none)
     this.state.settle(this.doc)
     if (record) this.undoStack.push(inverse)
     const out: Msg[] = []

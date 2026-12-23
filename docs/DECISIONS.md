@@ -19224,3 +19224,14 @@ what is shown.
   dash-collab.md §6.3). Rows, columns, overrides and column properties had no rule, and copies disagreed.
 - **Sync version stays 3.** No release has 3, and the new fields are additions to it.
 - Held by `scripts/test-dash-sync-apart.ts`.
+
+## 2026-12-23 — dash repairs a tie in column and tab order after a local edit
+
+- **What.** Two people who add a column, or a tab, at one spot mint the same order key for both, and no key fits
+  between them, so a third one put there was in between on its author's screen only. Reproduced: every minimal
+  case, for columns and for tabs. After a local edit the session keys the second of the two again
+  (`DashSync.untie`), an ordinary `ord` op.
+- **As the kernel's #1392:** a separate step after the edit is minted, with a stamp only just past the position it
+  replaces, so somebody who drags that column at the same moment wins.
+- **Not a suffix per copy, as rows have.** It would stop new ties and leave the ones already in a file.
+- Held by `scripts/test-dash-sync-order.ts`.

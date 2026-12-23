@@ -370,6 +370,11 @@ export class SyncSession {
 
   /** after the store has applied a local commit: let parked remote ops land */
   private afterLocal() {
+    const order = this.state.untie(this.store.doc)
+    if (order.length) {
+      this.remember(order)
+      this.broadcast({ t: 'ops', a: this.actor, ops: order })
+    }
     this.state.settle(this.store.doc)
     if (this.state.unsynced) {
       // a patch this engine cannot express as ops — ship the whole state

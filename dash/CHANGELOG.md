@@ -32,6 +32,8 @@ The version that came out of watching somebody use 0.2.0.
   edits it has, and those nobody else has yet. That can include text that was
   deleted. A workbook you have not shared, one you stopped sharing, and a
   view-only copy hold none of it.
+- **A column or tab put between two that were added at one spot stays there for
+  everyone.** The others saw it after both.
 - **Bringing back a deleted tab gives everyone the same tab**, also when
   somebody was adding rows or columns to it.
 - **A large edit reaches everyone, and so does the next one.** A paste or an

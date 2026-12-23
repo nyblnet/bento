@@ -1576,6 +1576,39 @@ export class DashSync {
     }
   }
 
+  /**
+   * After the store applied a LOCAL edit: `ord` ops for columns or tabs this copy
+   * shows in an order that its own keys do not give. Two copies that add at one
+   * spot mint the SAME key for both, and everybody sorts those by id. No key fits
+   * between them, so what was put there got one past both, and only its author saw
+   * it in between. Here the second of the two is keyed again, past it. (The kernel
+   * does the same: `SyncEngine.untie`, #1392. Rows have a suffix of their own.)
+   *
+   * Nobody moved that second one, so its stamp is only just past the position it
+   * replaces: somebody who drags it meanwhile wins.
+   */
+  untie(doc: DashDoc): Op[] {
+    const ops: Op[] = []
+    const walk = (ids: string[], parent: string): void => {
+      if (ids.some((id) => this.pos[id]?.p !== parent) || new Set(ids).size < ids.length) return
+      let last = '' // as every copy sorts them (rematerialize)
+      for (let i = 0; i < ids.length; i++) {
+        const id = ids[i], key = `${this.pos[id].o} ${id}`
+        if (key > last) { last = key; continue }
+        const lo = this.pos[ids[i - 1]].o
+        const next = ids.slice(i + 1).find((x) => this.pos[x].o > lo)
+        const ord = keyBetween(lo, next ? this.pos[next].o : '')
+        const o: OrdOp = { ...this.stamp(), l: this.pos[id].r[0] + 1, op: 'ord', n: id, ord }
+        ops.push(o)
+        this.pos[id] = { p: parent, o: ord, r: [o.l, o.a] }
+        last = `${ord} ${id}`
+      }
+    }
+    walk(doc.sheets.map((s) => shNode(s.id)), DOC_NODE)
+    for (const s of doc.sheets) if (s.kind === 'table') walk(s.columns.map((c) => colNode(s.id, c.id)), shNode(s.id))
+    return ops
+  }
+
   // --- applying remote ops -------------------------------------------------
 
   apply(doc: DashDoc, ops: Op[]): ApplyResult {
