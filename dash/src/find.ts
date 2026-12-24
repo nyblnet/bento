@@ -706,16 +706,25 @@ class FindBar implements FindUI {
   /** Every sheet a search may walk — table sheets only; a pivot holds no cells. */
   private targets(): SearchTarget[] {
     const doc = this.store.doc
-    const here = this.grid.sheet
+    const here = this.here()
     const build = (sh: TableSheet): SearchTarget => buildTarget(
       doc, sh, this.store.order[sh.id] ?? null,
-      sh.id === here.id ? (this.grid.computed as Map<string, Vec>) : undefined,
+      sh.id === here?.id ? (this.grid.computed as Map<string, Vec>) : undefined,
     )
-    if (this.scope === 'sheet') return [build(here)]
+    if (this.scope === 'sheet') return here ? [build(here)] : []
     // The sheet on screen goes FIRST, so Enter walks forward from where the
     // reader is rather than from wherever the workbook happens to start.
-    const rest = doc.sheets.filter((s): s is TableSheet => s.kind === 'table' && s.id !== here.id)
-    return [build(here), ...rest.map(build)]
+    const rest = doc.sheets.filter((s): s is TableSheet => s.kind === 'table' && s.id !== here?.id)
+    return [...(here ? [build(here)] : []), ...rest.map(build)]
+  }
+  /** The dataset on screen, if it is one: `grid.sheet` throws on a spreadsheet, and from here that stopped
+   *  everything that listens for a change after this bar, the calculation included. */
+  private here(): TableSheet | undefined {
+    return this.store.doc.sheets.find((s): s is TableSheet => s.kind === 'table' && s.id === this.grid.showingId())
+  }
+  /** Is a spreadsheet among what the reader takes to be searched? Then "No matches" would not be true. */
+  private leavesOut(): boolean {
+    return this.store.doc.sheets.some((s) => s.kind === 'canvas' && (this.scope === 'book' || s.id === this.grid.showingId()))
   }
 
   private run(): void {
@@ -754,7 +763,7 @@ class FindBar implements FindUI {
   lastMs = 0
 
   private marks(): void {
-    const id = this.grid.sheet.id
+    const id = this.grid.showingId()
     const here = this.hits.filter((h) => h.sheetId === id)
     const cur = this.at >= 0 && this.hits[this.at]?.sheetId === id ? this.hits[this.at] : null
     this.grid.setFindMarks(here, cur)
@@ -768,6 +777,11 @@ class FindBar implements FindUI {
     this.countEl.textContent = n === 0
       ? t('No matches')
       : t('{i} of {n}').replace('{i}', String(this.at + 1)).replace('{n}', String(n))
+    if (this.leavesOut()) {
+      if (n === 0) this.countEl.textContent = ''
+      this.noteEl.hidden = false
+      this.noteEl.textContent = t('Find looks in datasets. Spreadsheets are not searched.')
+    }
     this.countEl.classList.toggle('none', n === 0)
     this.countEl.title = t('{n} match(es) in {ms} ms').replace('{n}', String(n))
       .replace('{ms}', String(Math.round(this.lastMs)))
@@ -776,7 +790,7 @@ class FindBar implements FindUI {
     if (cur && this.scope === 'book') {
       this.noteEl.hidden = false
       this.noteEl.textContent = `${cur.sheetName} · ${hitRef(cur)}`
-    } else if (this.noteEl.dataset.sticky !== '1') {
+    } else if (this.noteEl.dataset.sticky !== '1' && !this.leavesOut()) {
       this.noteEl.hidden = true
     }
   }
@@ -809,7 +823,7 @@ class FindBar implements FindUI {
     const h = this.hits[i]
     if (!h) return
     this.noteEl.dataset.sticky = ''
-    if (h.sheetId !== this.grid.sheet.id) {
+    if (h.sheetId !== this.grid.showingId()) {
       this.jumping = true
       try { this.grid.setSheet(h.sheetId) } finally { this.jumping = false }
     }

@@ -46,6 +46,7 @@ export const pt: Catalog = {
   "Writing the Excel file…": "Gravando o arquivo do Excel…",
   "Rows and columns are put into a spreadsheet or a dataset. This sheet is worked out from another one.": "Linhas e colunas são inseridas numa planilha ou num conjunto de dados. Esta planilha é calculada a partir de outra.",
   "Cells kept because somebody else has changed them: {n}": "Células mantidas porque outra pessoa as alterou: {n}",
+  "Find looks in datasets. Spreadsheets are not searched.": "A busca examina os conjuntos de dados. As planilhas não são examinadas.",
   "Rows kept because somebody else has filled them in: {n}": "Linhas mantidas porque outra pessoa as preencheu: {n}",
   "Columns kept because somebody else has filled them in: {n}": "Colunas mantidas porque outra pessoa as preencheu: {n}",
   "Deleting and calculating…": "Excluindo e calculando…",

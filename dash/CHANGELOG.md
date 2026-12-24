@@ -1194,6 +1194,9 @@ The version that came out of watching somebody use 0.2.0.
   spreadsheet, and `=SUM(A2:A1048576)`, a column without its heading, is
   calculated, also after a row is deleted, filled down or across, and to and from
   Excel. It said the range was too large.
+- **Find on a spreadsheet no longer stops it.** With the bar open, nothing was
+  calculated or drawn any more after the next edit. Find looks in datasets, and
+  now says so. Nor does the bar lose the cursor any more while you type in it.
 - **A validation rule that reads another tab** follows when that tab is renamed.
 - **Columns called "Constructor" or "Prototype"** reach the others in a shared
   workbook. The whole table did not.

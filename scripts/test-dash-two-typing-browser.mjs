@@ -1,0 +1,127 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// SOMEBODY ELSE'S EDIT DOES NOT TAKE THE CURSOR. Two windows of one workbook, real keys: one types letter by letter
+// (in a cell, the formula bar, a dataset, a tab's name, a comment, Find, a dialog), and between the letters the other
+// types, puts a row in above, renames a tab and sorts. Every letter arrives once, in order, where it was typed.
+// Also an input method in the middle of a word, a drag, and what is selected and scrolled to.
+//
+//   node scripts/test-dash-two-typing-browser.mjs      (needs dash/dist-single)
+
+import { createRequire } from 'node:module'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { watchScreen } from './lib/dash-exact.mjs'
+
+const require = createRequire(import.meta.url)
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? 'playwright')
+const shell = readFileSync(process.env.DASH_SHELL ?? fileURLToPath(new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url)), 'utf8')
+const BLOCK = /(<script type="application\/bento\+json" id="bento-doc">)([\s\S]*?)(<\/script>)/
+let checks = 0, failures = 0
+const eq = (a, b, m) => { checks++; const x = JSON.stringify(a), y = JSON.stringify(b); if (x !== y) failures++; console.log(`  ${x === y ? 'ok  ' : 'FAIL'}  ${m}${x === y ? '' : `: got ${x}, wanted ${y}`}`) }
+const part = async (name, f) => { console.log(name); try { await f() } catch (e) { checks++; failures++; console.log(`  FAIL  ${name}: ${String(e.message).split('\n').slice(0, 3).join(' ')}`) } }
+const dir = mkdtempSync(join(tmpdir(), 'dash-tt-'))
+let made = 0
+const b = await chromium.launch({ executablePath: process.env.CHROME_PATH })
+await watchScreen(b)
+const errors = []
+const many = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`A${i + 1}`, { v: `row ${i + 1}` }]))
+const book = () => [
+  { id: 'g', name: 'Budget', kind: 'canvas', cells: { ...many(300), B1: { v: 1 }, B2: { v: 2 }, B3: { f: '=B1+B2' } } },
+  { id: 'o', name: 'Other', kind: 'canvas', cells: { A1: { v: 'x' }, B2: { f: '=Budget!B3' } } },
+  { id: 't', name: 'People', kind: 'table', rids: [[1, 40]], nextRid: 41, steps: [], columns: [{ id: 'n', name: 'Name', type: 'text' }, { id: 'k', name: 'City', type: 'text' }], data: { n: { enc: 'raw', v: Array.from({ length: 40 }, (_, i) => `p${String(40 - i).padStart(2, '0')}`) }, k: { enc: 'raw', v: Array(40).fill('x') } } },
+]
+try {
+  const pair = async () => {
+    const file = join(dir, `${++made}.bento.html`), ctx = await b.newContext({ viewport: { width: 1300, height: 800 }, locale: 'en-US' })
+    writeFileSync(file, shell.replace(BLOCK, (_, a, _b, c) => a + JSON.stringify({ format: 'bento/dash', version: 1, docId: `tt-${made}-${process.pid}`, title: 'Two', sheets: book() }).replace(/</g, '\\u003c') + c))
+    await ctx.route(/^https?:/, (r) => r.abort()); await ctx.routeWebSocket(/.*/, (ws) => ws.close())
+    const open = async () => { const p = await ctx.newPage(); p.setDefaultTimeout(6000); p.on('pageerror', (e) => errors.push(e.message)); p.on('dialog', (d) => d.accept().catch(() => {})); await p.goto(pathToFileURL(file).href); await p.waitForFunction(() => window.bento?.doc && document.querySelector('.dg-sizer .dg-cell')); return p }
+    const A = await open(), B = await open(); await A.waitForTimeout(300); return [A, B, ctx]
+  }
+  const cell = (p, k) => p.locator(`.dg-cell[data-key="${k}"]`), at = (p, row, col) => p.locator(`.dg-row[data-row="${row}"] .dg-cell[data-col="${col}"]`)
+  const tab = (p, name) => p.locator('.dx-tab', { hasText: name }).first()
+  const held = (p, k, id = 'g') => p.evaluate(([k, id]) => { const c = window.bento.doc.sheets.find((s) => s.id === id).cells[k]; return c ? c.f ?? c.v ?? null : null }, [k, id])
+  const rowMenu = async (p, row, what) => { await p.locator(`[data-rowhead="${row - 1}"]`).click({ button: 'right' }); await p.locator(`.dx-pop [data-a="${what}"]`).click() }
+  let turn = 0
+  /** what the colleague does between two letters, each with the mouse and the keys; ends when the other window has it */
+  const does = (A, B) => ({
+    types: async () => { await tab(A, 'Budget').click(); const v = `other ${++turn}`; await cell(A, 'E1').click(); await A.keyboard.type(v); await A.keyboard.press('Enter'); await B.waitForFunction((v) => window.bento.doc.sheets[0].cells.E1?.v === v || window.bento.doc.sheets[0].cells.E2?.v === v || Object.values(window.bento.doc.sheets[0].cells).some((c) => c.v === v), v) },
+    row: async () => { await tab(A, 'Budget').click(); const n = await B.evaluate(() => Object.keys(window.bento.doc.sheets[0].lines?.r?.ins ?? []).length); await rowMenu(A, 2, 'row-above'); await B.waitForFunction((n) => Object.keys(window.bento.doc.sheets[0].lines?.r?.ins ?? []).length > n, n) },
+    renames: async () => { const v = `Side ${++turn}`; await A.locator('.dx-tab[data-sheet="o"]').dblclick(); await A.keyboard.press('ControlOrMeta+a'); await A.keyboard.type(v); await A.keyboard.press('Enter'); await B.waitForFunction((v) => window.bento.doc.sheets.some((s) => s.name === v), v) },
+  })
+  /** letter by letter; `between[i]` is done before letter i */
+  const letters = async (B, text, between) => { for (let i = 0; i < text.length; i++) { if (between[i]) { await between[i](); await B.waitForTimeout(90) } await B.keyboard.type(text[i]); await B.waitForTimeout(25) } }
+
+  await part('in a cell', async () => {
+    const [A, B, ctx] = await pair(), d = does(A, B)
+    await cell(B, 'D9').click(); await letters(B, 'Quarterly total', { 3: d.types, 6: d.row, 9: d.renames, 12: d.row }); await B.keyboard.press('Enter'); await A.waitForTimeout(300)
+    eq([await held(B, 'D11'), await held(A, 'D11'), await held(B, 'D9')], ['Quarterly total', 'Quarterly total', null], 'typed into the cell it was, two rows further down by now')
+    await cell(B, 'D12').click(); await letters(B, '=SUM(B1,B2)+Other!A1', { 6: d.row, 13: d.types }); await B.keyboard.press('Enter'); await A.waitForTimeout(300)
+    eq(await held(A, 'D13'), '=SUM(B1,B2)+Other!A1', 'a formula typed on after a row was put in keeps every letter')
+    await ctx.close()
+  })
+  await part('in the formula bar', async () => {
+    const [A, B, ctx] = await pair(), d = does(A, B)
+    await cell(B, 'D9').click(); await B.locator('.dx-fx-input').click(); await letters(B, 'Quarterly total', { 3: d.types, 6: d.row, 9: d.renames })
+    eq(await B.evaluate(() => document.activeElement?.className.includes('dx-fx-input')), true, 'the cursor is still in the bar'); await B.keyboard.press('Enter'); await A.waitForTimeout(300)
+    eq([await held(B, 'D10'), await held(A, 'D10'), await held(A, 'D9')], ['Quarterly total', 'Quarterly total', null], 'every letter, in the cell that moved')
+    await ctx.close()
+  })
+  await part('in a dataset', async () => {
+    const [A, B, ctx] = await pair(), d = does(A, B)
+    await tab(B, 'People').click(); await at(B, 5, 'k').click()
+    const above = async () => { await tab(A, 'People').click(); const n = await B.evaluate(() => window.bento.doc.sheets[2].rids.reduce((x, [, c]) => x + c, 0)); await rowMenu(A, 2, 'above'); await B.waitForFunction((n) => window.bento.doc.sheets[2].rids.reduce((x, [, c]) => x + c, 0) > n, n) }
+    const sorts = async () => { await tab(A, 'People').click(); await A.locator('.dg-filter').first().click(); await A.locator('.dx-pop').getByText(/^Sort A/).first().click(); await A.waitForTimeout(150) }
+    await letters(B, 'Rotterdam', { 2: d.types, 4: above, 6: d.renames, 7: sorts }); await B.keyboard.press('Enter'); await A.waitForTimeout(300)
+    const of = (p) => p.evaluate(() => { const t = window.bento.doc.sheets[2], v = (c) => { const x = t.data[c]; return x.enc === 'dict' ? x.idx.map((i) => (i === null ? null : x.dict[i])) : x.v }; return v('n').filter((_, i) => v('k')[i] === 'Rotterdam') })
+    eq([await of(B), await of(A)], [['p35'], ['p35']], 'every letter, with the person it was typed for')
+    await ctx.close()
+  })
+  await part('a tab’s name, a comment, Find, and a dialog', async () => {
+    const [A, B, ctx] = await pair(), d = does(A, B)
+    await B.locator('.dx-tab[data-sheet="t"]').dblclick(); await B.keyboard.press('ControlOrMeta+a'); await letters(B, 'Colleagues', { 2: d.types, 4: d.row, 6: d.renames }); await B.keyboard.press('Enter'); await A.waitForTimeout(300)
+    eq(await A.evaluate(() => window.bento.doc.sheets[2].name), 'Colleagues', 'the name of a tab')
+    await tab(B, 'Colleagues').click(); await at(B, 3, 'n').click(); await B.keyboard.press('ControlOrMeta+Alt+KeyM'); const note = B.locator('.dxc-pop textarea.dxc-text'); await note.waitFor(); await B.locator('.dxc-pop .dxc-who input').fill('Bob'); await note.click()
+    await letters(B, 'Is this right?', { 2: d.types, 5: d.row, 8: d.renames }); eq(await note.inputValue(), 'Is this right?', 'a comment')
+    await B.keyboard.press('ControlOrMeta+Enter'); await A.waitForTimeout(300)
+    eq(await A.evaluate(() => window.bento.doc.sheets[2].comments?.map((c) => c.text)), ['Is this right?'], '…is there for the other')
+    await B.keyboard.press('Escape'); await tab(B, 'Budget').click(); await cell(B, 'A2').click(); await B.keyboard.press('ControlOrMeta+f'); await B.locator('.dx-find-q').waitFor()
+    await letters(B, 'row 27', { 2: d.types, 4: d.row }); eq([await B.locator('.dx-find-q').inputValue(), await B.evaluate(() => document.activeElement?.className.includes('dx-find-q'))], ['row 27', true], 'Find'); eq(/Spreadsheets are not searched/.test(await B.locator('.dx-find').innerText()), true, '…which says that it does not look in a spreadsheet')
+    await d.types(); eq(await B.evaluate(() => { const s = window.bento.doc.sheets[0], k = Object.keys(s.cells).find((k) => s.cells[k].f); return document.querySelector(`.dg-cell[data-key="${k}"]`)?.textContent }), '3', '…and the sheet goes on calculating behind it'); await B.keyboard.press('Escape')
+    await tab(B, 'Colleagues').click(); await at(B, 3, 'n').click(); await B.keyboard.press('ControlOrMeta+f'); await B.keyboard.press('ControlOrMeta+a'); for (const c of 'p12') { await B.keyboard.type(c); await B.waitForTimeout(250) } // (slower than the search)
+    eq([await B.locator('.dx-find-q').inputValue(), await B.locator('.dx-find-count').innerText()], ['p12', '1 of 1'], 'Find in a dataset, at a pace at which it searches between the letters'); await B.keyboard.press('Escape')
+    await B.locator('[data-act="formula"]').click(); const f = B.getByPlaceholder('e.g. Price * Quantity'); await f.waitFor()
+    await letters(B, 'Name & City', { 2: d.types, 4: d.row, 6: d.renames }); eq(await f.inputValue(), 'Name & City', 'a dialog'); await B.keyboard.press('Escape')
+    await at(B, 3, 'n').click(); await B.keyboard.press('Home'); const named = B.locator('.dp-panel input, .dx-panel input, aside input').and(B.locator('[type="text"], :not([type])')).filter({ visible: true }).first(); await named.click(); await B.keyboard.press('ControlOrMeta+a')
+    await letters(B, 'Full name', { 2: d.types, 4: d.row, 6: d.renames }); await B.keyboard.press('Enter'); await A.waitForTimeout(300); eq(await A.evaluate(() => window.bento.doc.sheets[2].columns.map((c) => c.name)), ['Full name', 'City'], 'a field of the side panel')
+    await ctx.close()
+  })
+  await part('an input method in the middle of a word', async () => {
+    const [A, B, ctx] = await pair(), d = does(A, B), cdp = await ctx.newCDPSession(B)
+    const ime = (t) => cdp.send('Input.imeSetComposition', { text: t, selectionStart: t.length, selectionEnd: t.length })
+    for (const [what, start, read] of [['in a cell', async () => { await cell(B, 'D9').click(); await B.keyboard.press('F2') }, () => B.evaluate(() => document.querySelector('.dg-editing')?.textContent)], ['in the formula bar', async () => { await cell(B, 'F9').click(); await B.locator('.dx-fx-input').click() }, () => B.locator('.dx-fx-input').inputValue()]]) {
+      await start(); await ime('n'); await ime('に'); await d.types(); await d.row(); await B.waitForTimeout(100); await ime('にほ'); await ime('にほん'); await cdp.send('Input.insertText', { text: '日本' }); eq(await read(), '日本', `${what}: not cut off, and nothing twice`)
+      await B.keyboard.type('語'); await B.keyboard.press('Enter'); await A.waitForTimeout(200); eq(await A.evaluate(() => Object.values(window.bento.doc.sheets[0].cells).filter((c) => c.v === '日本語').length > 0), true, '…and it is in the cell')
+    }
+    await ctx.close()
+  })
+  await part('a drag, the selection, and where one has scrolled to', async () => {
+    const [A, B, ctx] = await pair(), d = does(A, B), sel = () => B.evaluate(() => (document.querySelector('.dx-namebox, .dx-name-box, [class*="namebox"] input')?.value ?? document.querySelector('[class*="namebox"]')?.textContent ?? '').trim())
+    const box = async (k) => { const r = await cell(B, k).boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2] }
+    await B.mouse.move(...await box('B8')); await B.mouse.down(); await B.mouse.move(...await box('C9'), { steps: 4 }); await d.types(); await B.waitForTimeout(80); await B.mouse.move(...await box('D12'), { steps: 4 }); await B.mouse.up()
+    await B.keyboard.press('Delete'); await B.keyboard.type('here'); await B.keyboard.press('ControlOrMeta+Enter'); await A.waitForTimeout(300)
+    const got = await A.evaluate(() => Object.entries(window.bento.doc.sheets[0].cells).filter(([, c]) => c.v === 'here').map(([k]) => k).sort()); eq([got.length === 15 || got, got[0]], [true, 'B10'], 'the drag goes on: 5 rows by 3 columns')
+    await cell(B, 'B8').click(); await B.keyboard.press('Shift+ArrowDown'); await d.row(); await B.waitForTimeout(150); await B.keyboard.press('Delete'); await A.waitForTimeout(250)
+    eq(await A.evaluate(() => Object.entries(window.bento.doc.sheets[0].cells).filter(([, c]) => c.v === 'here').length), 13, 'the selected cells are still the selected ones')
+    await B.evaluate(() => { document.querySelector('.dg-scroll').scrollTop = 4000 }); await B.waitForTimeout(200)
+    const top = () => B.evaluate(() => { const s = document.querySelector('.dg-scroll').getBoundingClientRect(), h = [...document.querySelectorAll('.dg-cell[data-key^="A"]')].find((e) => e.getBoundingClientRect().top >= s.top + 30); return h?.textContent }), was = await top()
+    await d.types(); await d.renames(); await B.waitForTimeout(150); eq(await top(), was, 'where one has scrolled to stays'); await d.row(); await B.waitForTimeout(150); eq(await top(), was, 'also when rows are put in above')
+    void sel; await ctx.close()
+  })
+  eq(errors, [], 'no errors on the way')
+} finally { await b.close(); rmSync(dir, { recursive: true, force: true }) }
+console.log(`\n${checks - failures}/${checks} checks passed`)
+process.exit(failures ? 1 : 0)

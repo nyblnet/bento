@@ -89,6 +89,7 @@ export const ENTRIES = [
   { rig: 'test-dash-panes-browser.mjs', tier: 'full', why: 'drives the built app (about 20 s here): frozen panes and hidden rows measured on the screen, selecting by row number, the sign on a large .xlsx. The rules are fast rows in test-dash-hide.ts' },
   { rig: 'test-dash-lines-browser.mjs', tier: 'full', why: 'drives two windows of the built app with real keys (about 45 s here), and after every step each formula on screen against a calculation from nothing. The rules are fast rows in test-dash-lines.ts' },
   { rig: 'test-dash-typing-browser.mjs', tier: 'full', why: 'drives a browser and types every value with real keys at a person\'s pace (about 45 s here), which is the point of it' },
+  { rig: 'test-dash-two-typing-browser.mjs', tier: 'full', why: 'drives two windows and types every letter with real keys between a colleague\'s edits (about 60 s here), which is the point of it' },
   { rig: 'test-dash-excelresults-browser.mjs', tier: 'full', why: 'drives a browser (about 12 s here). The answers are fast rows in test-dash-excel-docs.ts' },
   { rig: 'test-dash-restore.ts', tier: 'fast', why: 'work restored after a crash, whole windows against the real relay code (about 12 s here, nearly all of it waiting for frames)' },
   { rig: 'test-dash-restore-browser.mjs', tier: 'full', why: 'drives a browser (about 20 s here), waiting out the backup delay for each crash. The rules are fast rows in test-dash-restore.ts' },

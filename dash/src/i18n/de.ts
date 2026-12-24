@@ -33,6 +33,7 @@ export const de: Catalog = {
   "Writing the Excel file…": "Excel-Datei wird geschrieben…",
   "Rows and columns are put into a spreadsheet or a dataset. This sheet is worked out from another one.": "Zeilen und Spalten werden in ein Tabellenblatt oder einen Datensatz eingefügt. Dieses Blatt wird aus einem anderen berechnet.",
   "Cells kept because somebody else has changed them: {n}": "Zellen behalten, weil jemand anderes sie geändert hat: {n}",
+  "Find looks in datasets. Spreadsheets are not searched.": "Die Suche durchsucht Datensätze. Tabellenblätter werden nicht durchsucht.",
   "Rows kept because somebody else has filled them in: {n}": "Zeilen behalten, weil jemand anderes sie ausgefüllt hat: {n}",
   "Columns kept because somebody else has filled them in: {n}": "Spalten behalten, weil jemand anderes sie ausgefüllt hat: {n}",
   "Deleting and calculating…": "Wird gelöscht und berechnet…",

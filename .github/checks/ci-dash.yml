@@ -223,6 +223,10 @@ jobs:
         # Real keys at a person's pace in the built app: over cut-off columns and
         # rows, while a colleague edits, with two spaces, over a calculated cell.
         run: node scripts/test-dash-typing-browser.mjs
+      - name: somebody else's edit does not take the cursor in dash
+        # Two windows, real keys: letters typed in every place there is, an input
+        # method, a drag, the selection and the scroll, between a colleague's edits.
+        run: node scripts/test-dash-two-typing-browser.mjs
       - name: rows come and go in dash while somebody else is typing
         # Two windows of one workbook in the built app: the open editor, the undo
         # and the file follow; and the menu without a right click, on a phone.

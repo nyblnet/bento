@@ -1867,8 +1867,9 @@ export class Grid {
     const a = typeof document === 'undefined' ? null : document.activeElement
     // a view board (viewbar.ts) is drawn inside the host, OVER the grid: a
     // form field focused there is not the grid's, and a repaint must not take it.
-    // Nor a chart that sits on the cells (sheetchartui.ts).
-    return !!a && a !== document.body && this.host.contains(a) && !a.closest('.dxv-board, .dx-sc')
+    // Nor a chart that sits on the cells (sheetchartui.ts), nor the Find bar: its own search repaints,
+    // and so does a colleague's edit, and the rest of the word went into the cell.
+    return !!a && a !== document.body && this.host.contains(a) && !a.closest('.dxv-board, .dx-sc, .dx-find')
   }
 
   /**

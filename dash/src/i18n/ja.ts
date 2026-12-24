@@ -33,6 +33,7 @@ export const ja: Catalog = {
   "Writing the Excel file…": "Excel ファイルを書き出し中…",
   "Rows and columns are put into a spreadsheet or a dataset. This sheet is worked out from another one.": "行と列はスプレッドシートまたはデータセットに挿入します。このシートは別のシートから計算されています。",
   "Cells kept because somebody else has changed them: {n}": "ほかの人が変更したため残したセル: {n}",
+  "Find looks in datasets. Spreadsheets are not searched.": "検索の対象はデータセットです。スプレッドシートは検索されません。",
   "Rows kept because somebody else has filled them in: {n}": "ほかの人が入力したため残した行: {n}",
   "Columns kept because somebody else has filled them in: {n}": "ほかの人が入力したため残した列: {n}",
   "Deleting and calculating…": "削除して計算しています…",

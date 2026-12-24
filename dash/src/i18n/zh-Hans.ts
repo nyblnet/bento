@@ -33,6 +33,7 @@ export const zhHans: Catalog = {
   "Writing the Excel file…": "正在写入 Excel 文件…",
   "Rows and columns are put into a spreadsheet or a dataset. This sheet is worked out from another one.": "行和列只能插入到电子表格或数据集中。此工作表是由另一个工作表计算得出的。",
   "Cells kept because somebody else has changed them: {n}": "因其他人已更改而保留的单元格：{n}",
+  "Find looks in datasets. Spreadsheets are not searched.": "查找只搜索数据集，不搜索电子表格。",
   "Rows kept because somebody else has filled them in: {n}": "因其他人已填写而保留的行：{n}",
   "Columns kept because somebody else has filled them in: {n}": "因其他人已填写而保留的列：{n}",
   "Deleting and calculating…": "正在删除并计算…",
